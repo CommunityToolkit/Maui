@@ -122,9 +122,7 @@ public partial class MediaManager : IDisposable
 #else
 		PlayerViewController.UpdatesNowPlayingInfoCenter = true;
 #endif
-		var avSession = AVAudioSession.SharedInstance();
-		avSession.SetCategory(AVAudioSessionCategory.Playback);
-		avSession.SetActive(true);
+		ApplyAudioInterruptionMode();
 
 		AddPlayerObservers(ValueObserverOptions);
 		RateObserver = AVPlayer.Notifications.ObserveRateDidChange(RateChanged);
@@ -143,8 +141,20 @@ public partial class MediaManager : IDisposable
 		GC.SuppressFinalize(this);
 	}
 
+	protected virtual partial void PlatformUpdateAudioInterruptionMode()
+	{
+		ApplyAudioInterruptionMode();
+	}
+
 	protected virtual partial void PlatformPlay()
 	{
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.AdaptiveInterruption)
+		{
+			var avSession = AVAudioSession.SharedInstance();
+			avSession.SetCategory(AVAudioSessionCategory.Playback);
+			avSession.SetActive(true);
+		}
+
 		// Media that played to its end has nothing left to play: Play() starts it again from its start, as on Android.
 		if (Player is not null && PlayerItem is not null && Player.CurrentTime == PlayerItem.Duration)
 		{
@@ -416,6 +426,11 @@ public partial class MediaManager : IDisposable
 		{
 			Player.Volume = (float)MediaElement.Volume;
 		}
+
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.AdaptiveInterruption)
+		{
+			ApplyAudioInterruptionMode();
+		}
 	}
 
 
@@ -438,6 +453,11 @@ public partial class MediaManager : IDisposable
 		}
 
 		Player.Muted = MediaElement.ShouldMute;
+
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.AdaptiveInterruption)
+		{
+			ApplyAudioInterruptionMode();
+		}
 	}
 
 	protected virtual partial void PlatformUpdateShouldLoopPlayback()
@@ -628,6 +648,35 @@ public partial class MediaManager : IDisposable
 		// Using UTI format for iOS/macOS
 		return "public.mpeg-4";
 	}
+
+	void ApplyAudioInterruptionMode()
+	{
+		var avSession = AVAudioSession.SharedInstance();
+
+		switch (MediaElement.AudioInterruptionMode)
+		{
+			case Core.AudioInterruptionMode.MixWithOthers:
+				avSession.SetCategory(AVAudioSessionCategory.Playback, AVAudioSessionCategoryOptions.MixWithOthers);
+				avSession.SetActive(true);
+				break;
+			case Core.AudioInterruptionMode.DuckOthers:
+				avSession.SetCategory(AVAudioSessionCategory.Playback, AVAudioSessionCategoryOptions.DuckOthers);
+				avSession.SetActive(true);
+				break;
+			case Core.AudioInterruptionMode.NonInterrupting:
+			case Core.AudioInterruptionMode.AdaptiveInterruption when !ShouldPromoteAudioSession():
+				avSession.SetCategory(AVAudioSessionCategory.Ambient);
+				break;
+			case Core.AudioInterruptionMode.DoNotMix:
+			case Core.AudioInterruptionMode.AdaptiveInterruption when ShouldPromoteAudioSession():
+			default:
+				avSession.SetCategory(AVAudioSessionCategory.Playback);
+				avSession.SetActive(true);
+				break;
+		}
+	}
+
+	bool ShouldPromoteAudioSession() => MediaElement.Volume > 0 && !MediaElement.ShouldMute;
 
 	static TimeSpan ConvertTime(CMTime cmTime) => TimeSpan.FromSeconds(double.IsNaN(cmTime.Seconds) ? 0 : cmTime.Seconds);
 
