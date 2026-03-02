@@ -18,6 +18,12 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	public static readonly BindableProperty AspectProperty =
 		BindableProperty.Create(nameof(Aspect), typeof(Aspect), typeof(MediaElement), MediaElementDefaults.Aspect);
 
+	/// <summary>
+	/// Bindable property for the <see cref="AudioInterruptionMode"/> property.
+	/// </summary>
+	public static readonly BindableProperty AudioInterruptionModeProperty =
+		BindableProperty.Create(nameof(AudioInterruptionMode), typeof(AudioInterruptionMode), typeof(MediaElement), MediaElementDefaults.AudioInterruptionMode);
+
 
 	static readonly BindablePropertyKey currentStatePropertyKey = BindableProperty.CreateReadOnly(nameof(CurrentState), typeof(MediaElementState), typeof(MediaElement),
 			MediaElementState.None, propertyChanged: OnCurrentStatePropertyChanged);
@@ -255,6 +261,16 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	{
 		get => (Aspect)GetValue(AspectProperty);
 		set => SetValue(AspectProperty, value);
+	}
+
+	/// <summary>
+	/// Gets or sets the <see cref="AudioInterruptionMode"/> that controls how this media element
+	/// interacts with audio from other applications.
+	/// </summary>
+	public AudioInterruptionMode AudioInterruptionMode
+	{
+		get => (AudioInterruptionMode)GetValue(AudioInterruptionModeProperty);
+		set => SetValue(AudioInterruptionModeProperty, value);
 	}
 
 	/// <summary>

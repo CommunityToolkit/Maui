@@ -28,6 +28,8 @@ static class MediaElementDefaults
 
 	public const string MetadataArtworkUrl = "";
 
+	public const AudioInterruptionMode AudioInterruptionMode = Core.AudioInterruptionMode.DoNotMix;
+
 	public const MediaElementState CurrentState = MediaElementState.None;
 
 	public static TimeSpan Position { get; } = TimeSpan.Zero;
