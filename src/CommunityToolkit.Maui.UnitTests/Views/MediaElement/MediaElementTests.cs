@@ -37,6 +37,7 @@ public class MediaElementTests : BaseViewTest
 		Assert.Equal(MediaElementDefaults.Speed, mediaElement.Speed);
 		Assert.Equal(MediaElementDefaults.Volume, mediaElement.Volume);
 		Assert.Equal(MediaElementDefaults.MetadataTitle, mediaElement.MetadataTitle);
+		Assert.Equal(MediaElementDefaults.AudioInterruptionMode, mediaElement.AudioInterruptionMode);
 	}
 
 	[Fact]
@@ -144,5 +145,28 @@ public class MediaElementTests : BaseViewTest
 				Volume = -double.Epsilon
 			};
 		});
+	}
+
+	[Fact]
+	public void AudioInterruptionModeDefaultIsDoNotMix()
+	{
+		MediaElement mediaElement = new();
+		Assert.Equal(AudioInterruptionMode.DoNotMix, mediaElement.AudioInterruptionMode);
+	}
+
+	[Theory]
+	[InlineData(AudioInterruptionMode.DoNotMix)]
+	[InlineData(AudioInterruptionMode.MixWithOthers)]
+	[InlineData(AudioInterruptionMode.DuckOthers)]
+	[InlineData(AudioInterruptionMode.NonInterrupting)]
+	[InlineData(AudioInterruptionMode.AdaptiveInterruption)]
+	public void AudioInterruptionModeCanBeSetAndRetrieved(AudioInterruptionMode mode)
+	{
+		MediaElement mediaElement = new()
+		{
+			AudioInterruptionMode = mode
+		};
+
+		Assert.Equal(mode, mediaElement.AudioInterruptionMode);
 	}
 }
