@@ -433,6 +433,19 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			return;
 		}
 
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.AdaptiveInterruption)
+		{
+			var builder = new AudioAttributes.Builder();
+			builder.SetContentType(C.AudioContentTypeMovie);
+			builder.SetUsage(C.UsageMedia);
+			var audioAttributes = builder.Build();
+
+			if (audioAttributes is not null)
+			{
+				Player.SetAudioAttributes(audioAttributes, true);
+			}
+		}
+
 		// The player has no media: prepared, it would end at once and report MediaEnded for a media that never played
 		if (Player.MediaItemCount is 0)
 		{
@@ -757,10 +770,12 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		// While muted, the player stays silent: unmuting applies the MediaElement's volume (PlatformUpdateShouldMute)
 		if (MediaElement.ShouldMute)
 		{
+			ReapplyAudioFocusIfAdaptive();
 			return;
 		}
 
 		Player.Volume = (float)MediaElement.Volume;
+		ReapplyAudioFocusIfAdaptive();
 	}
 
 	protected virtual partial void PlatformUpdateShouldKeepScreenOn()
@@ -783,6 +798,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		// Unmuting restores the MediaElement's volume. It is the volume to restore, also a volume of 0: the player's volume changes reach it
 		// only while unmuted (OnVolumeChanged), and a volume set while muted is stored in it without reaching the player (PlatformUpdateVolume)
 		Player.Volume = MediaElement.ShouldMute ? 0 : (float)MediaElement.Volume;
+		ReapplyAudioFocusIfAdaptive();
 	}
 
 	protected virtual partial void PlatformUpdateShouldLoopPlayback()
@@ -793,6 +809,44 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		}
 
 		Player.RepeatMode = MediaElement.ShouldLoopPlayback ? RepeatModeUtil.RepeatToggleModeOne : RepeatModeUtil.RepeatToggleModeNone;
+	}
+
+	protected virtual partial void PlatformUpdateAudioInterruptionMode()
+	{
+		if (Player is null)
+		{
+			return;
+		}
+
+		bool handleAudioFocus;
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.AdaptiveInterruption)
+		{
+			handleAudioFocus = ShouldPromoteAudioFocus();
+		}
+		else
+		{
+			handleAudioFocus = MediaElement.AudioInterruptionMode is not (Core.AudioInterruptionMode.MixWithOthers or Core.AudioInterruptionMode.NonInterrupting);
+		}
+
+		var builder = new AudioAttributes.Builder();
+		builder.SetContentType(C.AudioContentTypeMovie);
+		builder.SetUsage(C.UsageMedia);
+		var audioAttributes = builder.Build();
+
+		if (audioAttributes is not null)
+		{
+			Player.SetAudioAttributes(audioAttributes, handleAudioFocus);
+		}
+	}
+
+	bool ShouldPromoteAudioFocus() => MediaElement.Volume > 0 && !MediaElement.ShouldMute;
+
+	void ReapplyAudioFocusIfAdaptive()
+	{
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.AdaptiveInterruption)
+		{
+			PlatformUpdateAudioInterruptionMode();
+		}
 	}
 
 	protected override void Dispose(bool disposing)
