@@ -128,6 +128,12 @@
             </HorizontalStackLayout>
         
             <VerticalStackLayout Grid.Row="8">
+                <HorizontalStackLayout Padding="0,0,0,10" Spacing="5">
+                    <Label VerticalOptions="Center" Text="Audio Interruption:" />
+                    <Picker
+                        x:Name="AudioInterruptionPicker"
+                        SelectedIndexChanged="OnAudioInterruptionModeChanged" />
+                </HorizontalStackLayout>
                 <HorizontalStackLayout Padding="0,0,0,10">
                     <Switch
                         Margin="0,0,5,0"
