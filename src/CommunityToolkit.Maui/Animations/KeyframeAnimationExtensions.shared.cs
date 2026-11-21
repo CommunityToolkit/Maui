@@ -81,9 +81,13 @@ static class KeyframeAnimationExtensions
 			(animationIds[i], originalValues[animatedProperties[i]]) = trackers[i].StartAnimationAndGetOriginalValue((double)view.GetValue(animatedProperties[i]));
 		}
 
-		var target = new KeyframeTarget(view, animatedProperties, originalValues);
 		var run = new RunningRun(animatedProperties);
 		List<BindableProperty>? propertiesTakenOverByTheApp = null;
+		Exception? frameException = null;
+
+		// MAUI plays the first step inside Commit, and every frame when the system's animations are off, where an abort would leave Commit to start an animation that no run owns
+		var isCommitting = true;
+		var target = new KeyframeTarget(view, animatedProperties, originalValues, TryAbortRunWithException);
 
 		try
 		{
@@ -92,10 +96,13 @@ static class KeyframeAnimationExtensions
 			// Recorded only now: a write in createKeyframes, such as Swing's anchor, runs PropertyChanged handlers that can start a run, which the Commit below aborts
 			runningRuns.AddOrUpdate(view, run);
 
-			// MAUI plays the first step inside Commit, where an abort would leave Commit to start an animation that no run owns; that step writes no keyframe anyway
-			var isCommitting = true;
 			new Animation(progress =>
 			{
+				if (frameException is not null)
+				{
+					return;
+				}
+
 				if (!isCommitting && TryFindPropertiesTakenOverByTheApp(view, animatedProperties, out var propertiesTakenOver))
 				{
 					propertiesTakenOverByTheApp = propertiesTakenOver;
@@ -103,7 +110,18 @@ static class KeyframeAnimationExtensions
 					return;
 				}
 
-				playKeyframes(progress);
+				// MAUI's frame callback has no catch, so a throwing PropertyChanged handler would reach its ticker and crash the app instead of faulting the run's Task
+				try
+				{
+					playKeyframes(progress);
+				}
+				catch (Exception exception)
+				{
+					if (!TryAbortRunWithException(exception))
+					{
+						throw;
+					}
+				}
 			}).Commit(view, AnimationHandle, 16, length, easing, (_, isAborted) =>
 			{
 				var runThatTookOver = GetRunThatTookOver(view, run);
@@ -113,14 +131,27 @@ static class KeyframeAnimationExtensions
 				try
 				{
 					ReturnToOriginalValues(view, animatedProperties, trackers, animationIds, target, runThatTookOver, propertiesTakenOverByTheApp);
-					animationEndedSource.TrySetResult(isAborted);
+
+					if (frameException is not null)
+					{
+						animationEndedSource.TrySetException(frameException);
+					}
+					else
+					{
+						animationEndedSource.TrySetResult(isAborted);
+					}
 				}
 				catch (Exception exception)
 				{
-					animationEndedSource.TrySetException(exception);
+					animationEndedSource.TrySetException(frameException ?? exception);
 				}
 			});
 			isCommitting = false;
+
+			if (frameException is not null && !animationEndedSource.Task.IsCompleted)
+			{
+				view.AbortAnimation(AnimationHandle);
+			}
 		}
 		catch
 		{
@@ -134,6 +165,24 @@ static class KeyframeAnimationExtensions
 			}
 
 			throw;
+		}
+
+		// A handler that ended the run before it threw leaves no Task to fault, so its exception goes on to MAUI as it would without the run
+		bool TryAbortRunWithException(Exception exception)
+		{
+			if (animationEndedSource.Task.IsCompleted)
+			{
+				return false;
+			}
+
+			frameException ??= exception;
+
+			if (!isCommitting)
+			{
+				view.AbortAnimation(AnimationHandle);
+			}
+
+			return true;
 		}
 	}
 
