@@ -14,6 +14,9 @@ namespace CommunityToolkit.Maui.Animations;
 /// Setting the y-axis rotation yourself as you stop it also takes over, except setting exactly the y-axis rotation the animation had reached: that changes nothing, so the view still returns to its original y-axis rotation.
 /// Cancelling the token while the animation runs returns the view to that rotation and ends the returned <see cref="Task"/> as canceled.
 /// With the system's animations off (for example iOS Reduce Motion or Android's "Remove animations"), also when they are switched off while the animation runs, the view ends at its original y-axis rotation.
+/// After a run that nothing else interrupted, a OneWay binding, a Style or a value you set earlier on an animated property applies again, because the animation writes at the lowest priority a handler can. A VisualState or Trigger setter does not hide the animation while it runs.
+/// Limits: a DynamicResource on an animated property is replaced by the animation's writes. When anything else sets an animated property during the run, the view ends with a local value, which outranks a OneWay binding, as it does in .NET MAUI's own animations. A TwoWay binding's source then gets one extra write before the original value.
+/// An exception thrown by a <see cref="System.ComponentModel.INotifyPropertyChanged.PropertyChanged"/> handler while the animation moves the view stops the animation, returns the view to its original value and faults the returned <see cref="Task"/> with that exception. In .NET MAUI's own animations, such as <see cref="Microsoft.Maui.Controls.ViewExtensions.RotateYToAsync(VisualElement,double,uint,Easing,CancellationToken)"/>, it reaches the platform's animation ticker, which crashes the app.
 /// </remarks>
 public partial class FlipHorizontalAnimation() : RotateAnimation(FlipHorizontalAnimationDefaults.Length)
 {

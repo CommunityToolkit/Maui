@@ -289,6 +289,43 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
+	[Fact]
+	public async Task AnimateLetsLaterSourceChangesOfAOneWayBindingReachThePlatformView()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var source = BindOneWay(view);
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+			source.Value = GetValueBetweenOriginalAndPeak();
+
+			Assert.Equal(source.Value, (double)view.GetValue(PeakProperty), peakTolerance);
+			AssertPlatformViewFollows(handler, view, nativeStateAtRest, "after a source change that followed the run");
+		});
+	}
+
+	[Fact]
+	public async Task AnimateWithAnAppWriteWhileRunningKeepsThePlatformViewInSync()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var source = BindOneWay(view);
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			var run = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () => view.SetValue(PeakProperty, GetValueBetweenOriginalAndPeak()));
+
+			await run.WaitAsync(waitTimeout);
+			source.Value = GetValueBetweenOriginalAndPeak() + (PeakValue - GetValueBetweenOriginalAndPeak()) / 2;
+
+			AssertPlatformViewFollows(handler, view, nativeStateAtRest, "after an app write during the run and a source change that followed the run");
+		});
+	}
+
 	// A late frame can end the way out at once, and a run started while the view holds its peak writes the peak over itself, which raises no PropertyChanged
 	protected Task<Task> StartAndActMidRunAsync(VisualElement view, Func<Task> startRun, Action actMidRun, Func<Task, Task>? waitForAMissedRunToEnd = null) =>
 		StartAndActMidRunAsync(view, PeakProperty, values => IsMidRun(values[^1]) && !IsAtPeak(values[^1]), startRun, actMidRun, waitForAMissedRunToEnd);
@@ -306,5 +343,30 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 	{
 		var originalValue = OriginalValues.Single(original => original.Property == PeakProperty).Value;
 		return Math.Abs(value - originalValue) >= Math.Abs(PeakValue - originalValue) / 3;
+	}
+
+	ValueSource BindOneWay(VisualElement view)
+	{
+		var source = new ValueSource { Value = (double)view.GetValue(PeakProperty) };
+		view.SetBinding(PeakProperty, new Binding(nameof(ValueSource.Value), BindingMode.OneWay, source: source));
+
+		return source;
+	}
+
+	double GetValueBetweenOriginalAndPeak() => OriginalValues.Single(original => original.Property == PeakProperty).Value + (PeakValue - OriginalValues.Single(original => original.Property == PeakProperty).Value) / 2;
+
+	sealed class ValueSource : INotifyPropertyChanged
+	{
+		public event PropertyChangedEventHandler? PropertyChanged;
+
+		public double Value
+		{
+			get;
+			set
+			{
+				field = value;
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+			}
+		}
 	}
 }

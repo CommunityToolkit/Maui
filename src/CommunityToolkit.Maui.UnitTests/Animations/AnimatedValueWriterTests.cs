@@ -1,0 +1,293 @@
+using System.ComponentModel;
+using CommunityToolkit.Maui.Animations;
+using CommunityToolkit.Maui.UnitTests.Mocks;
+using FluentAssertions;
+using Xunit;
+using MauiViewExtensions = Microsoft.Maui.Controls.ViewExtensions;
+
+namespace CommunityToolkit.Maui.UnitTests.Animations;
+
+public class AnimatedValueWriterTests : BaseAnimationTest
+{
+	const double appsValue = 0.45;
+	const double laterSourceValue = 0.35;
+	const double stateValue = 0.95;
+	const double valueBeforeTheRun = 0.8;
+	const int frameToActOn = 3;
+
+	public static TheoryData<string, string> TheFirstAnimatedPropertyOfEveryAnimation { get; } = new()
+	{
+		{ nameof(FadeAnimation), nameof(VisualElement.Opacity) },
+		{ nameof(ScaleAnimation), nameof(VisualElement.Scale) },
+		{ nameof(RotateAnimation), nameof(VisualElement.Rotation) },
+		{ nameof(FlipHorizontalAnimation), nameof(VisualElement.RotationY) },
+		{ nameof(FlipVerticalAnimation), nameof(VisualElement.RotationX) },
+		{ nameof(BounceAnimation), nameof(VisualElement.TranslationY) },
+		{ nameof(HeartbeatAnimation), nameof(VisualElement.Scale) },
+		{ nameof(RubberBandAnimation), nameof(VisualElement.ScaleX) },
+		{ nameof(ShakeAnimation), nameof(VisualElement.TranslationX) },
+		{ nameof(SwingAnimation), nameof(VisualElement.Rotation) },
+		{ nameof(TadaAnimation), nameof(VisualElement.Scale) },
+		{ nameof(WobbleAnimation), nameof(VisualElement.Rotation) },
+	};
+
+	public static TheoryData<string> ToAnimations { get; } = new()
+	{
+		nameof(FadeAnimation),
+		nameof(ScaleAnimation),
+		nameof(RotateAnimation),
+		nameof(FlipHorizontalAnimation),
+		nameof(FlipVerticalAnimation),
+	};
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(TheFirstAnimatedPropertyOfEveryAnimation))]
+	public Task Animate_WithAnotherWriteWhileItRunsOnAOneWayBoundProperty_RaisesPropertyChangedForEveryLaterChange(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = BindOneWay(view, property);
+		var lastNotifiedValue = (double)view.GetValue(property);
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == propertyName ? (double)view.GetValue(property) : lastNotifiedValue;
+		var frames = 0;
+
+		using (view.ObserveAnimationFrames(_ =>
+		{
+			if (++frames == frameToActOn)
+			{
+				view.SetValue(property, appsValue);
+			}
+		}))
+		{
+			await CreateAnimation(animationName).Animate(view, token).WaitAsync(waitTimeout, token);
+		}
+
+		source.Value = laterSourceValue;
+
+		frames.Should().BeGreaterThan(frameToActOn);
+		((double)view.GetValue(property)).Should().Be(lastNotifiedValue);
+	}, TestContext.Current.CancellationToken);
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(TheFirstAnimatedPropertyOfEveryAnimation))]
+	public Task Animate_WithAVisualStateEnteredWhileItRuns_RaisesPropertyChangedForEveryLaterChange(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var view = CreateViewInAVisualStateThatSets(property, stateValue);
+		view.EnableAnimations();
+		VisualStateManager.GoToState(view, "Normal").Should().BeTrue();
+		view.SetValue(property, valueBeforeTheRun);
+		var lastNotifiedValue = (double)view.GetValue(property);
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == propertyName ? (double)view.GetValue(property) : lastNotifiedValue;
+		var frames = 0;
+
+		using (view.ObserveAnimationFrames(_ =>
+		{
+			if (++frames == frameToActOn)
+			{
+				VisualStateManager.GoToState(view, "Pressed");
+			}
+		}))
+		{
+			await CreateAnimation(animationName).Animate(view, token).WaitAsync(waitTimeout, token);
+		}
+
+		var valueAfterTheRun = (double)view.GetValue(property);
+		var notifiedValueAfterTheRun = lastNotifiedValue;
+		VisualStateManager.GoToState(view, "Normal");
+
+		frames.Should().BeGreaterThan(frameToActOn);
+		valueAfterTheRun.Should().Be(notifiedValueAfterTheRun, "the platform view must see the value the view reports");
+		((double)view.GetValue(property)).Should().Be(lastNotifiedValue);
+	}, TestContext.Current.CancellationToken);
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(TheFirstAnimatedPropertyOfEveryAnimation))]
+	public Task Animate_OnAPropertyThatAStyleSets_LetsTheNextStyleApplyAfterTheRun(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		view.ClearValue(property);
+		view.Style = CreateStyleThatSets(property, valueBeforeTheRun);
+
+		await CreateAnimation(animationName).Animate(view, token).WaitAsync(waitTimeout, token);
+		view.Style = CreateStyleThatSets(property, laterSourceValue);
+
+		((double)view.GetValue(property)).Should().Be(laterSourceValue);
+	}, TestContext.Current.CancellationToken);
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(TheFirstAnimatedPropertyOfEveryAnimation))]
+	public Task Animate_OnAPropertyWithAnEarlierAppValueUnderAOneWayBinding_KeepsTheAppValueInCharge(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = BindOneWay(view, property);
+		view.SetValue(property, valueBeforeTheRun);
+
+		await CreateAnimation(animationName).Animate(view, token).WaitAsync(waitTimeout, token);
+		source.Value = laterSourceValue;
+
+		((double)view.GetValue(property)).Should().Be(valueBeforeTheRun, "an earlier app value outranks a OneWay binding and the run leaves it as it found it");
+	}, TestContext.Current.CancellationToken);
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(TheFirstAnimatedPropertyOfEveryAnimation))]
+	public Task Animate_OnATwoWayBoundProperty_EndsWithTheSourceAtTheOriginalValue(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var originalValue = (double)view.GetValue(property);
+		var source = new BindingSource { Value = originalValue };
+		view.SetBinding(property, new Binding(nameof(BindingSource.Value), BindingMode.TwoWay, source: source));
+
+		await CreateAnimation(animationName).Animate(view, token).WaitAsync(waitTimeout, token);
+
+		source.Value.Should().Be(originalValue);
+		((double)view.GetValue(property)).Should().Be(originalValue);
+	}, TestContext.Current.CancellationToken);
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(TheFirstAnimatedPropertyOfEveryAnimation))]
+	public Task Animate_CancelledWhileItRunsOnAOneWayBoundProperty_LetsLaterSourceChangesReachTheView(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = BindOneWay(view, property);
+		var originalValue = (double)view.GetValue(property);
+		using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+
+		var run = CreateAnimation(animationName).Animate(view, cancellation.Token);
+		await WaitForFramesAsync(view, frameToActOn, token);
+		await cancellation.CancelAsync();
+		var exception = await Record.ExceptionAsync(() => run.WaitAsync(waitTimeout, token));
+		source.Value = laterSourceValue;
+
+		exception.Should().BeAssignableTo<OperationCanceledException>();
+		originalValue.Should().NotBe(laterSourceValue);
+		((double)view.GetValue(property)).Should().Be(laterSourceValue);
+	}, TestContext.Current.CancellationToken);
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(TheFirstAnimatedPropertyOfEveryAnimation))]
+	public Task Animate_InterruptedByCancelAnimationsOnAOneWayBoundProperty_LetsLaterSourceChangesReachTheView(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = BindOneWay(view, property);
+
+		var run = CreateAnimation(animationName).Animate(view, token);
+		await WaitForFramesAsync(view, frameToActOn, token);
+		view.CancelAnimations();
+		await run.WaitAsync(waitTimeout, token);
+		source.Value = laterSourceValue;
+
+		((double)view.GetValue(property)).Should().Be(laterSourceValue);
+	}, TestContext.Current.CancellationToken);
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(ToAnimations))]
+	public Task ToAnimation_WhileItRuns_IsRunningUnderMauisHandleAndStopsForCancelAnimations(string animationName) => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var (property, handle) = GetPropertyAndMauiHandle(animationName);
+		var originalValue = (double)view.GetValue(property);
+
+		var run = CreateAnimation(animationName).Animate(view, token);
+		await WaitForFramesAsync(view, frameToActOn, token);
+		var wasRunningUnderMauisHandle = view.AnimationIsRunning(handle);
+		view.CancelAnimations();
+		await run.WaitAsync(waitTimeout, token);
+
+		wasRunningUnderMauisHandle.Should().BeTrue();
+		view.AnimationIsRunning(handle).Should().BeFalse();
+		((double)view.GetValue(property)).Should().Be(originalValue);
+	}, TestContext.Current.CancellationToken);
+
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task ScaleAnimation_WhenTheAppStartsItsOwnScaleToAsync_LeavesTheAppsScaleInCharge() => RunOnSingleThreadAsync(async token =>
+	{
+		const double appsTargetScale = 1.7;
+		var view = CreateAnimatedViewWithNonDefaultValues();
+
+		var run = new ScaleAnimation { Length = functionalTestLength }.Animate(view, token);
+		await WaitForFramesAsync(view, frameToActOn, token);
+		await MauiViewExtensions.ScaleToAsync(view, appsTargetScale, 64, Easing.Linear, token).WaitAsync(waitTimeout, token);
+		await run.WaitAsync(waitTimeout, token);
+
+		view.Scale.Should().BeApproximately(appsTargetScale, precision);
+	}, TestContext.Current.CancellationToken);
+
+	static (BindableProperty Property, string Handle) GetPropertyAndMauiHandle(string animationName) => animationName switch
+	{
+		nameof(FadeAnimation) => (VisualElement.OpacityProperty, nameof(MauiViewExtensions.FadeToAsync)),
+		nameof(ScaleAnimation) => (VisualElement.ScaleProperty, nameof(MauiViewExtensions.ScaleToAsync)),
+		nameof(RotateAnimation) => (VisualElement.RotationProperty, nameof(MauiViewExtensions.RotateToAsync)),
+		nameof(FlipHorizontalAnimation) => (VisualElement.RotationYProperty, nameof(MauiViewExtensions.RotateYToAsync)),
+		nameof(FlipVerticalAnimation) => (VisualElement.RotationXProperty, nameof(MauiViewExtensions.RotateXToAsync)),
+		_ => throw new ArgumentOutOfRangeException(nameof(animationName), animationName, null)
+	};
+
+	static Label CreateViewInAVisualStateThatSets(BindableProperty property, double value)
+	{
+		var view = new Label();
+		var pressedState = new VisualState { Name = "Pressed" };
+		pressedState.Setters.Add(new Setter { Property = property, Value = value });
+		VisualStateManager.SetVisualStateGroups(view, [new VisualStateGroup { Name = "CommonStates", States = { new VisualState { Name = "Normal" }, pressedState } }]);
+
+		return view;
+	}
+
+	static Style CreateStyleThatSets(BindableProperty property, double value) => new(typeof(Label))
+	{
+		Setters = { new Setter { Property = property, Value = value } }
+	};
+
+	static BindingSource BindOneWay(VisualElement view, BindableProperty property)
+	{
+		var source = new BindingSource { Value = (double)view.GetValue(property) };
+		view.SetBinding(property, new Binding(nameof(BindingSource.Value), BindingMode.OneWay, source: source));
+
+		return source;
+	}
+
+	static BindableProperty GetAnimatableProperty(string propertyName) => animatableProperties.Single(animatable => animatable.Name == propertyName).Property;
+
+	static BaseAnimation CreateAnimation(string animationName)
+	{
+		BaseAnimation animation = animationName switch
+		{
+			nameof(FadeAnimation) => new FadeAnimation(),
+			nameof(ScaleAnimation) => new ScaleAnimation(),
+			nameof(RotateAnimation) => new RotateAnimation(),
+			nameof(FlipHorizontalAnimation) => new FlipHorizontalAnimation(),
+			nameof(FlipVerticalAnimation) => new FlipVerticalAnimation(),
+			nameof(BounceAnimation) => new BounceAnimation(),
+			nameof(HeartbeatAnimation) => new HeartbeatAnimation(),
+			nameof(RubberBandAnimation) => new RubberBandAnimation(),
+			nameof(ShakeAnimation) => new ShakeAnimation(),
+			nameof(SwingAnimation) => new SwingAnimation(),
+			nameof(TadaAnimation) => new TadaAnimation(),
+			nameof(WobbleAnimation) => new WobbleAnimation(),
+			_ => throw new ArgumentOutOfRangeException(nameof(animationName), animationName, null)
+		};
+		animation.Length = Math.Min(animation.Length, functionalTestLength);
+
+		return animation;
+	}
+
+	sealed class BindingSource : INotifyPropertyChanged
+	{
+		public event PropertyChangedEventHandler? PropertyChanged;
+
+		public double Value
+		{
+			get;
+			set
+			{
+				field = value;
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+			}
+		}
+	}
+}

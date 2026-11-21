@@ -14,6 +14,8 @@ namespace CommunityToolkit.Maui.Animations;
 /// Cancelling the token while the animation runs returns the view to its original translation and ends the returned <see cref="Task"/> as canceled.
 /// A PropertyChanged handler that throws while the animation moves the view ends the run, returns the other animated properties to their original values and faults the returned <see cref="Task"/>; .NET MAUI leaves the property whose handler threw unable to change.
 /// A handler that sets or clears the translation while the animation writes it and then ends the animation does not keep that change: the view returns to the translation it had underneath the animation.
+/// After a run that nothing else interrupted, a OneWay binding, a Style or a value you set earlier on an animated property applies again, because the animation writes at the lowest priority a handler can. A VisualState or Trigger setter does not hide the animation while it runs.
+/// Limits: a DynamicResource on an animated property is replaced by the animation's writes. When anything else sets an animated property during the run, the view ends with a local value, which outranks a OneWay binding, as it does in .NET MAUI's own animations. A TwoWay binding's source then gets one extra write before the original value.
 /// </remarks>
 public partial class ShakeAnimation() : BaseAnimation(ShakeAnimationDefaults.Length)
 {

@@ -15,6 +15,8 @@ namespace CommunityToolkit.Maui.Animations;
 /// <see cref="BaseAnimation{TAnimatable}.Easing"/> warps the progress of the whole run, so use one within 0..1 that only increases (for example <see cref="Easing.Linear"/> or <see cref="Easing.SinInOut"/>).
 /// An easing that overshoots, such as <see cref="Easing.SpringOut"/>, plays every keyframe early and then holds the view still until <see cref="BaseAnimation{TAnimatable}.Length"/> ends; <see cref="Easing.SpringIn"/> holds the view still until late in the run; <see cref="Easing.BounceOut"/> runs through the keyframes in about the first third of the run and then moves the view back and forth within the last keyframe.
 /// The animation moves the view's anchor to its top edge while it runs. A view whose original scale, vertical scale, rotation, rotation about the x-axis or rotation about the y-axis is not the identity shifts while the anchor is at the top, and returns when the anchor is restored.
+/// After a run that nothing else interrupted, a OneWay binding, a Style or a value you set earlier on an animated property applies again, because the animation writes at the lowest priority a handler can. A VisualState or Trigger setter does not hide the animation while it runs.
+/// Limits: a DynamicResource on an animated property is replaced by the animation's writes. When anything else sets an animated property during the run, the view ends with a local value, which outranks a OneWay binding, as it does in .NET MAUI's own animations. A TwoWay binding's source then gets one extra write before the original value.
 /// </remarks>
 public partial class SwingAnimation() : BaseAnimation(SwingAnimationDefaults.Length)
 {
