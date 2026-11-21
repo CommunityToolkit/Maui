@@ -5,7 +5,7 @@ sealed class KeyframeTarget
 	readonly IReadOnlyDictionary<BindableProperty, double> originalValues;
 	readonly Dictionary<BindableProperty, TranslationComposer> translationComposers = [];
 
-	public KeyframeTarget(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties, IReadOnlyDictionary<BindableProperty, double> originalValues, Func<Exception, bool> tryAbortRunWithException)
+	public KeyframeTarget(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties, IReadOnlyDictionary<BindableProperty, double> originalValues)
 	{
 		View = view;
 		this.originalValues = originalValues;
@@ -14,7 +14,7 @@ sealed class KeyframeTarget
 		{
 			if (property == VisualElement.TranslationXProperty || property == VisualElement.TranslationYProperty)
 			{
-				translationComposers[property] = new TranslationComposer(view, property, originalValues[property], tryAbortRunWithException);
+				translationComposers[property] = new TranslationComposer(view, property, originalValues[property]);
 			}
 		}
 	}
@@ -43,7 +43,6 @@ sealed class KeyframeTarget
 		readonly VisualElement view;
 		readonly BindableProperty property;
 		readonly double originalValue;
-		readonly Func<Exception, bool> tryAbortRunWithException;
 
 		// An equal write raises no PropertyChanged, but BindableObject still stores the new box, which tells another writer's equal write apart from none.
 		// A .NET MAUI that boxed on every read would make every read look like another writer's, so it falls back to comparing values
@@ -54,12 +53,11 @@ sealed class KeyframeTarget
 		object? lastWrittenValue;
 		bool isWriting;
 
-		public TranslationComposer(VisualElement view, BindableProperty property, double originalValue, Func<Exception, bool> tryAbortRunWithException)
+		public TranslationComposer(VisualElement view, BindableProperty property, double originalValue)
 		{
 			this.view = view;
 			this.property = property;
 			this.originalValue = originalValue;
-			this.tryAbortRunWithException = tryAbortRunWithException;
 			canSeeAnEqualWrite = ReferenceEquals(view.GetValue(property), view.GetValue(property));
 		}
 
@@ -90,19 +88,7 @@ sealed class KeyframeTarget
 			if (!isWriting && WasWrittenByAnotherWriter())
 			{
 				baseValue = (double)view.GetValue(property);
-
-				// BatchCommit raises this inside another animation's frame, such as the app's TranslateToAsync, outside the run's own catch
-				try
-				{
-					WriteComposedValue();
-				}
-				catch (Exception exception)
-				{
-					if (!tryAbortRunWithException(exception))
-					{
-						throw;
-					}
-				}
+				WriteComposedValue();
 			}
 		}
 
