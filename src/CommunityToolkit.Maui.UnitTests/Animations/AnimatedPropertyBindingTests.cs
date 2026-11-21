@@ -144,6 +144,57 @@ public class AnimatedPropertyBindingTests : BaseAnimationTest
 		source.Value.Should().Be(2);
 	}
 
+	[Fact]
+	public void ManualWrite_OverAStyleSetter_OutranksTheNextStyle()
+	{
+		var view = new Label { Style = CreateScaleStyle(1.5) };
+
+		view.Scale = 2;
+		view.Style = CreateScaleStyle(laterSourceValue);
+
+		view.Scale.Should().Be(2);
+	}
+
+	[Fact]
+	public void SetValueFromRenderer_OverAStyleSetter_GivesWayToTheNextStyle()
+	{
+		var view = new Label { Style = CreateScaleStyle(1.5) };
+
+		view.SetValueFromRenderer(VisualElement.ScaleProperty, 2.0);
+		view.Style = CreateScaleStyle(laterSourceValue);
+
+		view.Scale.Should().Be(laterSourceValue);
+	}
+
+	[Fact]
+	public void ManualWrite_OnADynamicResource_DropsTheResourceLink()
+	{
+		var view = new Label { Resources = new ResourceDictionary { ["scale"] = 1.5 } };
+		view.SetDynamicResource(VisualElement.ScaleProperty, "scale");
+
+		view.Scale = 2;
+		view.Resources["scale"] = laterSourceValue;
+
+		view.Scale.Should().Be(2);
+	}
+
+	[Fact]
+	public void SetValueFromRenderer_OnADynamicResource_DropsTheResourceLinkLikeAManualWrite()
+	{
+		var view = new Label { Resources = new ResourceDictionary { ["scale"] = 1.5 } };
+		view.SetDynamicResource(VisualElement.ScaleProperty, "scale");
+
+		view.SetValueFromRenderer(VisualElement.ScaleProperty, 2.0);
+		view.Resources["scale"] = laterSourceValue;
+
+		view.Scale.Should().Be(2);
+	}
+
+	static Style CreateScaleStyle(double scale) => new(typeof(Label))
+	{
+		Setters = { new Setter { Property = VisualElement.ScaleProperty, Value = scale } }
+	};
+
 	static BindingSource BindOneWay(VisualElement view, BindableProperty property)
 	{
 		var source = new BindingSource { Value = (double)view.GetValue(property) };
