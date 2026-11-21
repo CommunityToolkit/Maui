@@ -210,6 +210,75 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 		}
 	}, TestContext.Current.CancellationToken);
 
+	// The seeker puts its offset back on the translation's write when the translation's batch commits, outside every animation's batch,
+	// so a handler that sees an unbatched write cancels inside that second write of the seeker
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(TranslatingSeekerNames))]
+	public Task Seeker_CancelledFromAPropertyChangedHandlerOfItsWriteOnTopOfTheTranslation_RestoresTheTranslationsValue(string seekerName) => RunOnSingleThreadAsync(async token =>
+	{
+		using var seekerTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var translationProperty = GetTranslationProperty(seekerName);
+		var startingTranslation = (double)view.GetValue(translationProperty);
+		var (targetX, targetY) = (view.TranslationX + translationDistance, view.TranslationY + translationDistance);
+		var lastBatchedWrite = double.NaN;
+		var translationAfterTheCancellingCommit = double.NaN;
+		var hasCancelled = false;
+
+		var movedTask = WaitForPropertyAsync(view, translationProperty, token, translation => Math.Abs(translation - startingTranslation) > precision);
+		var run = CreateSeeker(seekerName, 2 * longRunLength).Animate(view, seekerTokenSource.Token);
+		await movedTask;
+
+		var translation = view.TranslateToAsync(targetX, targetY, longRunLength, Easing.Linear, token);
+		view.PropertyChanged += CancelFromTheFirstUnbatchedWrite;
+
+		// Subscribed after the seeker's own BatchCommitted handler, so it runs once that handler's write and the restore it caused have landed
+		view.BatchCommitted += RecordTheTranslationAfterTheCancellingCommit;
+
+		try
+		{
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+			var wasTranslationInterrupted = await translation.WaitAsync(waitTimeout, token);
+			wasTranslationInterrupted.Should().BeFalse();
+		}
+		finally
+		{
+			view.PropertyChanged -= CancelFromTheFirstUnbatchedWrite;
+			view.BatchCommitted -= RecordTheTranslationAfterTheCancellingCommit;
+		}
+
+		hasCancelled.Should().BeTrue();
+		translationAfterTheCancellingCommit.Should().BeApproximately(lastBatchedWrite, precision, "the cancelled run restores the translation's own write without the seeker's offset");
+		view.TranslationX.Should().BeApproximately(targetX, precision);
+		view.TranslationY.Should().BeApproximately(targetY, precision);
+
+		// The translation ticks after the seeker in every frame, so the last batched write before the seeker's unbatched one is the translation's
+		void CancelFromTheFirstUnbatchedWrite(object? sender, PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName != translationProperty.PropertyName || hasCancelled)
+			{
+				return;
+			}
+
+			if (view.Batched)
+			{
+				lastBatchedWrite = (double)view.GetValue(translationProperty);
+				return;
+			}
+
+			hasCancelled = true;
+			seekerTokenSource.Cancel();
+		}
+
+		void RecordTheTranslationAfterTheCancellingCommit(object? sender, EventArgs e)
+		{
+			if (hasCancelled && double.IsNaN(translationAfterTheCancellingCommit))
+			{
+				translationAfterTheCancellingCommit = (double)view.GetValue(translationProperty);
+			}
+		}
+	}, TestContext.Current.CancellationToken);
+
 	// Copilot's numbers: the hop puts the view at -105 on the third frame, so the translation's last write of -105 changes nothing and raises no PropertyChanged
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task BounceAnimation_WhenTheTranslationsLastWriteEqualsTheBouncedValue_EndsAtTheTranslationsTarget() => RunOnSingleThreadAsync(async token =>
