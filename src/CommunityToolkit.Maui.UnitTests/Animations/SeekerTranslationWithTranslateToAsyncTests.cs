@@ -166,6 +166,41 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 		}
 	}, TestContext.Current.CancellationToken);
 
+	// The new run's start aborts the running one inside that run's own write, which restores the view before the new run reads its original value
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(TranslatingSeekerNames))]
+	public Task Seeker_RestartedFromAPropertyChangedHandlerOfItsOwnWrite_EndsAtTheOriginalTranslation(string seekerName) => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var translationProperty = GetTranslationProperty(seekerName);
+		var originalTranslation = (double)view.GetValue(translationProperty);
+		var translationRightAfterRestarting = double.NaN;
+		Task? restartedRun = null;
+
+		var movedTask = WaitForPropertyAsync(view, translationProperty, token, translation => Math.Abs(translation - originalTranslation) > precision);
+		var firstRun = CreateSeeker(seekerName, longRunLength).Animate(view, token);
+		await movedTask;
+
+		view.PropertyChanged += RestartFromTheSeekersNextWrite;
+
+		await firstRun.WaitAsync(waitTimeout, token);
+		await (restartedRun ?? throw new InvalidOperationException("No write restarted the seeker")).WaitAsync(waitTimeout, token);
+		translationRightAfterRestarting.Should().BeApproximately(originalTranslation, precision, "the first run restores the translation without its offset before the restarted run starts");
+		((double)view.GetValue(translationProperty)).Should().BeApproximately(originalTranslation, precision);
+
+		void RestartFromTheSeekersNextWrite(object? sender, PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName != translationProperty.PropertyName)
+			{
+				return;
+			}
+
+			view.PropertyChanged -= RestartFromTheSeekersNextWrite;
+			restartedRun = CreateSeeker(seekerName, shortRunLength).Animate(view, token);
+			translationRightAfterRestarting = (double)view.GetValue(translationProperty);
+		}
+	}, TestContext.Current.CancellationToken);
+
 	// Copilot's numbers: the hop puts the view at -105 on the third frame, so the translation's last write of -105 changes nothing and raises no PropertyChanged
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task BounceAnimation_WhenTheTranslationsLastWriteEqualsTheBouncedValue_EndsAtTheTranslationsTarget() => RunOnSingleThreadAsync(async token =>
