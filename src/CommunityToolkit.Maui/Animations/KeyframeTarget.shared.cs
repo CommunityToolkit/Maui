@@ -57,7 +57,7 @@ sealed class KeyframeTarget
 		}
 		else
 		{
-			View.SetValueFromRenderer(property, value);
+			translationComposers[property].RestoreValue(value);
 		}
 	}
 
@@ -82,6 +82,7 @@ sealed class KeyframeTarget
 		readonly BindableProperty property;
 		readonly double originalValue;
 		readonly Func<Exception, bool> tryAbortRunWithException;
+		readonly AnimatedWriteState writeState;
 
 		// An equal write raises no PropertyChanged, but BindableObject still stores the new box, which tells another writer's equal write apart from none.
 		// A .NET MAUI that boxed on every read would make every read look like another writer's, so it falls back to comparing values
@@ -90,6 +91,10 @@ sealed class KeyframeTarget
 		double baseValue;
 		double keyframeValue;
 		object? lastWrittenValue;
+
+		// BindableObject applies a write made while the property is being set, such as one from the property's own PropertyChanged, only after that set ends
+		double? deferredComposedValue;
+
 		bool isWriting;
 		bool hasStopped;
 
@@ -100,6 +105,7 @@ sealed class KeyframeTarget
 			this.originalValue = originalValue;
 			this.tryAbortRunWithException = tryAbortRunWithException;
 			canSeeAnEqualWrite = ReferenceEquals(view.GetValue(property), view.GetValue(property));
+			writeState = AnimatedPropertyTracker.GetOrCreate(view, property).WriteState;
 		}
 
 		public void Write(double keyframeValue)
@@ -117,7 +123,7 @@ sealed class KeyframeTarget
 
 			if (WasWrittenByAnotherWriter())
 			{
-				baseValue = (double)view.GetValue(property);
+				baseValue = writeState.ReadValue();
 			}
 
 			this.keyframeValue = keyframeValue;
@@ -130,8 +136,23 @@ sealed class KeyframeTarget
 			view.BatchCommitted -= HandleBatchCommitted;
 		}
 
+		// The next run's tracker reads a restore that BindableObject deferred, such as one made inside this composer's own write, from the write state
+		public void RestoreValue(double value)
+		{
+			var valueBeforeWrite = view.GetValue(property);
+
+			try
+			{
+				view.SetValueFromRenderer(property, value);
+			}
+			finally
+			{
+				writeState.RecordHandlerWrite(valueBeforeWrite, value);
+			}
+		}
+
 		// A PropertyChanged handler can end the run inside this composer's write, before lastWrittenValue holds that write
-		public double GetValueToRestore() => !isWriting && WasWrittenByAnotherWriter() ? (double)view.GetValue(property) : baseValue;
+		public double GetValueToRestore() => !isWriting && WasWrittenByAnotherWriter() ? writeState.ReadValue() : baseValue;
 
 		void HandleBatchCommitted(object? sender, EventArgs e)
 		{
@@ -139,7 +160,7 @@ sealed class KeyframeTarget
 			// the invocation list it read before a handler earlier in that list ended the run
 			if (!hasStopped && !isWriting && WasWrittenByAnotherWriter())
 			{
-				baseValue = (double)view.GetValue(property);
+				baseValue = writeState.ReadValue();
 
 				// BatchCommit raises this inside another animation's frame, such as the app's TranslateToAsync, outside the run's own catch
 				try
@@ -159,13 +180,16 @@ sealed class KeyframeTarget
 		bool WasWrittenByAnotherWriter()
 		{
 			var currentValue = view.GetValue(property);
+			var isLastWrittenValue = canSeeAnEqualWrite ? ReferenceEquals(currentValue, lastWrittenValue) : Equals(currentValue, lastWrittenValue);
 
-			return canSeeAnEqualWrite ? !ReferenceEquals(currentValue, lastWrittenValue) : !Equals(currentValue, lastWrittenValue);
+			// Once the set it waited for ends, BindableObject stores the deferred write as a new box
+			return !isLastWrittenValue && !(deferredComposedValue is double composedValue && Equals(currentValue, composedValue));
 		}
 
 		void WriteComposedValue()
 		{
 			var composedValue = keyframeValue + (baseValue - originalValue);
+			var valueBeforeWrite = view.GetValue(property);
 			isWriting = true;
 			try
 			{
@@ -177,9 +201,13 @@ sealed class KeyframeTarget
 				isWriting = false;
 
 				// Read back even when a PropertyChanged handler throws, so that does not look like another writer's write next time.
-				// A handler's own write inside this one stores another value, which no later write may count as this composer's
+				// A handler's own write inside this one stores another value, which no later write may count as this composer's.
+				// A handler's write outranks every other value source, so a box it did not replace means BindableObject deferred it
 				var storedValue = view.GetValue(property);
-				lastWrittenValue = Equals(storedValue, composedValue) ? storedValue : new object();
+				var wasDeferred = canSeeAnEqualWrite && ReferenceEquals(storedValue, valueBeforeWrite);
+
+				deferredComposedValue = wasDeferred ? composedValue : null;
+				lastWrittenValue = wasDeferred || Equals(storedValue, composedValue) ? storedValue : new object();
 			}
 		}
 	}

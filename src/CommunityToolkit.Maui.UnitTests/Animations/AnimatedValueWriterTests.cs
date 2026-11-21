@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using CommunityToolkit.Maui.Animations;
 using CommunityToolkit.Maui.UnitTests.Mocks;
 using FluentAssertions;
@@ -150,6 +150,110 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 		view.Scale.Should().Be(lastNotifiedValue);
 		view.Scale.Should().Be(laterSourceValue, "the restore was the writer's own, so the binding stays in charge");
 	}
+
+	// BindableObject applies a write made inside the property's own PropertyChanged only after the handler returns, which stores a new box
+	[Fact]
+	public void RestoreValue_CalledByAPropertyChangedHandlerInsideTheWritersOwnWrite_LetsTheNextRunOfTheChainLeaveTheBindingInCharge()
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = BindOneWayAndGetSource(view, VisualElement.ScaleProperty);
+		var writer = new AnimatedValueWriter(view, VisualElement.ScaleProperty);
+		var hasRestored = false;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (!hasRestored && e.PropertyName == nameof(VisualElement.Scale) && Math.Abs(view.Scale - 1.1) < precision)
+			{
+				hasRestored = true;
+				writer.RestoreValue(valueBeforeTheRun);
+			}
+		};
+		writer.WriteFrame(1.1);
+
+		var nextRunsWriter = new AnimatedValueWriter(view, VisualElement.ScaleProperty);
+		nextRunsWriter.WriteFrame(1.2);
+		nextRunsWriter.RestoreValue(valueBeforeTheRun);
+		source.Value = laterSourceValue;
+
+		hasRestored.Should().BeTrue();
+		view.Scale.Should().Be(laterSourceValue, "both restores were the chain's own, so the binding stays in charge");
+	}
+
+	[Fact]
+	public void ReadValue_WhileARestoreMadeInsideTheWritersOwnWriteWaitsForThatWriteToEnd_ReturnsTheRestoredValue()
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var writer = new AnimatedValueWriter(view, VisualElement.ScaleProperty);
+		double? scaleWhileTheRestoreWaits = null;
+		double? valueReadWhileTheRestoreWaits = null;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (valueReadWhileTheRestoreWaits is null && e.PropertyName == nameof(VisualElement.Scale))
+			{
+				writer.RestoreValue(valueBeforeTheRun);
+				scaleWhileTheRestoreWaits = view.Scale;
+				valueReadWhileTheRestoreWaits = writer.ReadValue();
+			}
+		};
+
+		writer.WriteFrame(1.1);
+
+		scaleWhileTheRestoreWaits.Should().Be(1.1, "BindableObject applies a write made inside the property's own PropertyChanged only after the handler returns");
+		valueReadWhileTheRestoreWaits.Should().Be(valueBeforeTheRun);
+		view.Scale.Should().Be(valueBeforeTheRun);
+	}
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[InlineData(nameof(ScaleAnimation))]
+	[InlineData(nameof(HeartbeatAnimation))]
+	[InlineData(nameof(TadaAnimation))]
+	public Task TadaAnimation_ReplacedFromAScalePropertyChangedHandlerOnAOneWayBoundScale_LetsLaterSourceChangesReachTheView(string replacingAnimationName) => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = BindOneWayAndGetSource(view, VisualElement.ScaleProperty);
+		var firstChange = WaitForAnyChangeAsync(view, CaptureValues(view), token);
+		Task? replacingRun = null;
+
+		var run = new TadaAnimation().Animate(view, token);
+		await firstChange;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (replacingRun is null && e.PropertyName == nameof(VisualElement.Scale))
+			{
+				replacingRun = CreateAnimation(replacingAnimationName).Animate(view, token);
+			}
+		};
+
+		await run.WaitAsync(waitTimeout, token);
+		await (replacingRun ?? throw new InvalidOperationException("The Scale PropertyChanged handler did not start the replacing run.")).WaitAsync(waitTimeout, token);
+		source.Value = laterSourceValue;
+
+		view.Scale.Should().Be(laterSourceValue);
+	}, TestContext.Current.CancellationToken);
+
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task TadaAnimation_CancelledFromAScalePropertyChangedHandlerOnAOneWayBoundScale_LetsLaterSourceChangesReachTheViewAfterTheNextRun() => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = BindOneWayAndGetSource(view, VisualElement.ScaleProperty);
+		using var runTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
+		var firstChange = WaitForAnyChangeAsync(view, CaptureValues(view), token);
+
+		var run = new TadaAnimation().Animate(view, runTokenSource.Token);
+		await firstChange;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (!runTokenSource.IsCancellationRequested && e.PropertyName == nameof(VisualElement.Scale))
+			{
+				runTokenSource.Cancel();
+			}
+		};
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		await CreateAnimation(nameof(HeartbeatAnimation)).Animate(view, token).WaitAsync(waitTimeout, token);
+		source.Value = laterSourceValue;
+
+		view.Scale.Should().Be(laterSourceValue);
+	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(TheFirstAnimatedPropertyOfEveryAnimation))]

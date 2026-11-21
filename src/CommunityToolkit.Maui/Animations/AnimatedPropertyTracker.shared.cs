@@ -26,7 +26,7 @@ sealed class AnimatedPropertyTracker(VisualElement view, BindableProperty proper
 	double originalValue;
 	double? valueLeftByLastAnimation;
 
-	public AnimatedWriteState WriteState { get; private set; } = new(view.GetValue(property));
+	public AnimatedWriteState WriteState { get; private set; } = new(view, property);
 
 	public static AnimatedPropertyTracker GetOrCreate(VisualElement view, BindableProperty property) =>
 		viewTrackers.GetValue(view, static _ => new()).GetOrAdd(property, (property, view) => new AnimatedPropertyTracker(view, property), view);
@@ -35,12 +35,15 @@ sealed class AnimatedPropertyTracker(VisualElement view, BindableProperty proper
 	{
 		lock (trackerLock)
 		{
+			// A run that ended inside a write of the property, such as one replaced from its PropertyChanged, has its restore deferred, so the view still shows the run's last frame
+			var valueAtRest = WriteState.TryGetWaitingDeferredWriteValue(out var waitingValue) ? waitingValue : currentValue;
+
 			// The current value is the original value only while the view is at rest: no animation of the property is running, and the value is not the
 			// partially animated one an interrupted animation left (the value the last animation left is the original one when that animation completed)
-			if (runningAnimationIds.Count is 0 && currentValue != valueLeftByLastAnimation)
+			if (runningAnimationIds.Count is 0 && valueAtRest != valueLeftByLastAnimation)
 			{
-				originalValue = currentValue;
-				WriteState = new(view.GetValue(property));
+				originalValue = valueAtRest;
+				WriteState = WriteState.CreateStateForNextChain();
 			}
 
 			runningAnimationIds.Add(++latestAnimationId);

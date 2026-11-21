@@ -167,12 +167,11 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
-	// Only Rotation is checked: the replacing run reads Scale before BindableObject applies the restore queued inside Scale's own PropertyChanged, a separate defect
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task TadaAnimation_ReplacedByAScaleAnimationStartedFromAScalePropertyChangedHandler_ReturnsRotationToItsOriginalValue() => RunOnSingleThreadAsync(async token =>
+	public Task TadaAnimation_ReplacedByAScaleAnimationStartedFromAScalePropertyChangedHandler_ReturnsTheViewToItsOriginalValues() => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
-		var originalRotation = view.Rotation;
+		var startingValues = CaptureValues(view);
 		var firstChange = WaitForAnyChangeAsync(view, CaptureValues(view), token);
 		Task? replacingRun = null;
 
@@ -188,15 +187,14 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 
 		await run.WaitAsync(waitTimeout, token);
 		await (replacingRun ?? throw new InvalidOperationException("The Scale PropertyChanged handler did not start the replacing run.")).WaitAsync(waitTimeout, token);
-		view.Rotation.Should().BeApproximately(originalRotation, precision);
+		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
-	// Only Rotation is checked, for the same reason as the ScaleAnimation case
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task TadaAnimation_ReplacedByAHeartbeatAnimationStartedFromAScalePropertyChangedHandler_ReturnsRotationToItsOriginalValue() => RunOnSingleThreadAsync(async token =>
+	public Task TadaAnimation_ReplacedByAHeartbeatAnimationStartedFromAScalePropertyChangedHandler_ReturnsTheViewToItsOriginalValues() => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
-		var originalRotation = view.Rotation;
+		var startingValues = CaptureValues(view);
 		var firstChange = WaitForAnyChangeAsync(view, CaptureValues(view), token);
 		Task? replacingRun = null;
 
@@ -212,7 +210,73 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 
 		await run.WaitAsync(waitTimeout, token);
 		await (replacingRun ?? throw new InvalidOperationException("The Scale PropertyChanged handler did not start the replacing run.")).WaitAsync(waitTimeout, token);
-		view.Rotation.Should().BeApproximately(originalRotation, precision);
+		AssertValuesEqual(view, startingValues);
+	}, TestContext.Current.CancellationToken);
+
+	// BindableObject applies the ended run's restore only after the handler returns, so the replacing run starts while the view still shows the ended run's last frame
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[InlineData(nameof(ShakeAnimation), nameof(VisualElement.TranslationX), nameof(ShakeAnimation))]
+	[InlineData(nameof(WobbleAnimation), nameof(VisualElement.TranslationX), nameof(WobbleAnimation))]
+	[InlineData(nameof(BounceAnimation), nameof(VisualElement.TranslationY), nameof(BounceAnimation))]
+	[InlineData(nameof(WobbleAnimation), nameof(VisualElement.Rotation), nameof(SwingAnimation))]
+	[InlineData(nameof(SwingAnimation), nameof(VisualElement.Rotation), nameof(TadaAnimation))]
+	[InlineData(nameof(RubberBandAnimation), nameof(VisualElement.ScaleX), nameof(RubberBandAnimation))]
+	[InlineData(nameof(TadaAnimation), nameof(VisualElement.Rotation), nameof(RotateAnimation))]
+	[InlineData(nameof(TadaAnimation), nameof(VisualElement.Scale), nameof(TadaAnimation))]
+	public Task AttentionSeeker_ReplacedFromAPropertyChangedHandlerOfAPropertyBothAnimate_ReturnsTheViewToItsOriginalValues(string seekerName, string propertyName, string replacingAnimationName) => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var startingValues = CaptureValues(view);
+		var firstChange = WaitForAnyChangeAsync(view, CaptureValues(view), token);
+		Task? replacingRun = null;
+
+		var run = CreateAnimation(seekerName, 1000).Animate(view, token);
+		await firstChange;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (replacingRun is null && e.PropertyName == propertyName)
+			{
+				replacingRun = CreateAnimation(replacingAnimationName, functionalTestLength).Animate(view, token);
+			}
+		};
+
+		await run.WaitAsync(waitTimeout, token);
+		await (replacingRun ?? throw new InvalidOperationException($"The {propertyName} PropertyChanged handler did not start the replacing run.")).WaitAsync(waitTimeout, token);
+		AssertValuesEqual(view, startingValues);
+	}, TestContext.Current.CancellationToken);
+
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task TadaAnimation_ReplacedByAScaleAnimationStartedFromAScalePropertyChangedHandler_StartsTheScaleAnimationFromTheOriginalScale() => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var originalScale = view.Scale;
+		var firstChange = WaitForAnyChangeAsync(view, CaptureValues(view), token);
+		var scalesAfterTheReplacingRunStarted = new List<double>();
+		Task? replacingRun = null;
+
+		var run = new TadaAnimation().Animate(view, token);
+		await firstChange;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != nameof(VisualElement.Scale))
+			{
+				return;
+			}
+
+			if (replacingRun is null)
+			{
+				replacingRun = new ScaleAnimation { Length = functionalTestLength }.Animate(view, token);
+			}
+			else
+			{
+				scalesAfterTheReplacingRunStarted.Add(view.Scale);
+			}
+		};
+
+		await run.WaitAsync(waitTimeout, token);
+		await (replacingRun ?? throw new InvalidOperationException("The Scale PropertyChanged handler did not start the replacing run.")).WaitAsync(waitTimeout, token);
+
+		scalesAfterTheReplacingRunStarted.Should().NotBeEmpty().And.OnlyContain(scale => scale >= originalScale - precision, "the ScaleAnimation grows the view from its original scale and returns it there");
 	}, TestContext.Current.CancellationToken);
 
 	// Armed only after the run's first frame: the test ticker plays that frame inside Commit, before the run listens to its token
@@ -226,4 +290,16 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 			}
 		};
 	}
+
+	static BaseAnimation CreateAnimation(string animationName, uint length) => animationName switch
+	{
+		nameof(BounceAnimation) => new BounceAnimation { Length = length },
+		nameof(RotateAnimation) => new RotateAnimation { Length = length },
+		nameof(RubberBandAnimation) => new RubberBandAnimation { Length = length },
+		nameof(ShakeAnimation) => new ShakeAnimation { Length = length },
+		nameof(SwingAnimation) => new SwingAnimation { Length = length },
+		nameof(TadaAnimation) => new TadaAnimation { Length = length },
+		nameof(WobbleAnimation) => new WobbleAnimation { Length = length },
+		_ => throw new ArgumentOutOfRangeException(nameof(animationName), animationName, null)
+	};
 }

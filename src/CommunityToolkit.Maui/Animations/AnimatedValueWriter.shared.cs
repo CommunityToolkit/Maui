@@ -3,9 +3,6 @@
 // Writes one run's values of one property at the handler's specificity, so the run leaves a binding's or Style's value source as it found it.
 sealed class AnimatedValueWriter
 {
-	// An equal write raises no PropertyChanged, but BindableObject still stores the new box, which tells another writer's equal write apart from none.
-	// A .NET MAUI that boxed on every read would make every read look like another writer's, so it falls back to comparing values
-	readonly bool canSeeAnEqualWrite;
 	readonly VisualElement view;
 	readonly BindableProperty property;
 	readonly AnimatedWriteState state;
@@ -17,11 +14,10 @@ sealed class AnimatedValueWriter
 	{
 		this.view = view;
 		this.property = property;
-		canSeeAnEqualWrite = ReferenceEquals(view.GetValue(property), view.GetValue(property));
 		state = AnimatedPropertyTracker.GetOrCreate(view, property).WriteState;
 	}
 
-	public double ReadValue() => (double)view.GetValue(property);
+	public double ReadValue() => state.ReadValue();
 
 	public void WriteFrame(double value)
 	{
@@ -45,15 +41,16 @@ sealed class AnimatedValueWriter
 
 			// A handler's own write inside this one stores another value, which makes it another writer's write.
 			// The queued writes of a property whose handler threw leave the same box, and a TwoWay binding's write-back of an equal value stays this run's own.
-			// A handler that rejects the write by writing back the previous value stores a new box with an equal value
+			// A handler that rejects the write by writing back the previous value stores a new box with an equal value.
+			// A write of this chain that waited for this one, such as the restore of a run that a handler ended, stays the chain's own
 			var storedValue = view.GetValue(property);
 
-			if (!Equals(storedValue, value) && !(canSeeAnEqualWrite ? ReferenceEquals(storedValue, valueBeforeWrite) : Equals(storedValue, valueBeforeWrite)))
+			if (!Equals(storedValue, value) && !state.IsSameStoredValue(storedValue, valueBeforeWrite) && !state.IsLandedDeferredWrite(storedValue))
 			{
 				state.WasWrittenByAnotherWriter = true;
 			}
 
-			state.LastWrittenValue = storedValue;
+			state.RecordHandlerWrite(valueBeforeWrite, value);
 		}
 	}
 
@@ -67,9 +64,12 @@ sealed class AnimatedValueWriter
 
 		RecordWriteByAnotherWriter();
 
+		var isHandlerWrite = !state.WasWrittenByAnotherWriter;
+		var valueBeforeWrite = view.GetValue(property);
+
 		try
 		{
-			if (!state.WasWrittenByAnotherWriter)
+			if (isHandlerWrite)
 			{
 				// A local value would outrank a OneWay binding and every Style setter for good
 				view.SetValueFromRenderer(property, value);
@@ -85,7 +85,15 @@ sealed class AnimatedValueWriter
 		{
 			// A stale state would send a later restore down the ClearValue path of a property whose handler threw
 			state.WasWrittenByAnotherWriter = false;
-			state.LastWrittenValue = view.GetValue(property);
+
+			if (isHandlerWrite)
+			{
+				state.RecordHandlerWrite(valueBeforeWrite, value);
+			}
+			else
+			{
+				state.RecordStoredValue();
+			}
 		}
 	}
 
@@ -99,7 +107,7 @@ sealed class AnimatedValueWriter
 
 		var currentValue = view.GetValue(property);
 
-		if (canSeeAnEqualWrite ? !ReferenceEquals(currentValue, state.LastWrittenValue) : !Equals(currentValue, state.LastWrittenValue))
+		if (!state.IsLastWrittenValue(currentValue) && !state.IsLandedDeferredWrite(currentValue))
 		{
 			state.WasWrittenByAnotherWriter = true;
 		}
@@ -107,9 +115,72 @@ sealed class AnimatedValueWriter
 }
 
 // Shared by every run of a chain on one view property, so a write another writer made during an earlier run is still seen by the later ones
-sealed class AnimatedWriteState(object? lastWrittenValue)
+sealed class AnimatedWriteState
 {
-	public object? LastWrittenValue { get; set; } = lastWrittenValue;
+	// An equal write raises no PropertyChanged, but BindableObject still stores the new box, which tells another writer's equal write apart from none.
+	// A .NET MAUI that boxed on every read would make every read look like another writer's, so it falls back to comparing values
+	readonly bool canSeeAnEqualWrite;
+	readonly VisualElement view;
+	readonly BindableProperty property;
+
+	// BindableObject applies a write made while the property is being set, such as one from the property's own PropertyChanged, only after that set ends
+	double? deferredWriteValue;
+
+	public AnimatedWriteState(VisualElement view, BindableProperty property)
+	{
+		this.view = view;
+		this.property = property;
+		canSeeAnEqualWrite = ReferenceEquals(view.GetValue(property), view.GetValue(property));
+		LastWrittenValue = view.GetValue(property);
+	}
+
+	public object? LastWrittenValue { get; private set; }
 
 	public bool WasWrittenByAnotherWriter { get; set; }
+
+	// A deferred write that lands after the next chain started is still the animations' own write
+	public AnimatedWriteState CreateStateForNextChain() => new(view, property)
+	{
+		deferredWriteValue = TryGetWaitingDeferredWriteValue(out var waitingValue) ? waitingValue : null
+	};
+
+	// Until a deferred write lands the view still shows the value before it, which an animation starting now must not take as its starting value
+	public double ReadValue() => TryGetWaitingDeferredWriteValue(out var waitingValue) ? waitingValue : (double)view.GetValue(property);
+
+	public bool TryGetWaitingDeferredWriteValue(out double waitingValue)
+	{
+		if (deferredWriteValue is double deferredValue && IsLastWrittenValue(view.GetValue(property)))
+		{
+			waitingValue = deferredValue;
+			return true;
+		}
+
+		waitingValue = default;
+		return false;
+	}
+
+	public bool IsSameStoredValue(object? storedValue, object? otherStoredValue) =>
+		canSeeAnEqualWrite ? ReferenceEquals(storedValue, otherStoredValue) : Equals(storedValue, otherStoredValue);
+
+	public bool IsLastWrittenValue(object? storedValue) => IsSameStoredValue(storedValue, LastWrittenValue);
+
+	// Once the set it waited for ends, BindableObject stores the deferred write as a new box
+	public bool IsLandedDeferredWrite(object? storedValue) => deferredWriteValue is double value && Equals(storedValue, value);
+
+	// A handler's write outranks every other value source, so a box it did not replace means BindableObject deferred it.
+	// Comparing values could not tell that from a handler that wrote the previous value back
+	public void RecordHandlerWrite(object? valueBeforeWrite, double writtenValue)
+	{
+		var storedValue = view.GetValue(property);
+
+		deferredWriteValue = canSeeAnEqualWrite && ReferenceEquals(storedValue, valueBeforeWrite) ? writtenValue : null;
+		LastWrittenValue = storedValue;
+	}
+
+	// A write below a VisualState's or Trigger's value leaves the stored value unchanged too, so only a handler's write can tell that it was deferred
+	public void RecordStoredValue()
+	{
+		deferredWriteValue = null;
+		LastWrittenValue = view.GetValue(property);
+	}
 }

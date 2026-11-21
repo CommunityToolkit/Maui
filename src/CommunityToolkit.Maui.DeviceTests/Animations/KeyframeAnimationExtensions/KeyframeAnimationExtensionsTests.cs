@@ -840,6 +840,50 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 		});
 	}
 
+	// BindableObject applies the ended run's restore only after the handler returns, so the replacing run starts while the view still shows the ended run's last frame
+	[Theory]
+	[InlineData(nameof(TadaAnimation), nameof(HeartbeatAnimation))]
+	[InlineData(nameof(TadaAnimation), nameof(ScaleAnimation))]
+	[InlineData(nameof(RubberBandAnimation), nameof(RubberBandAnimation))]
+	[InlineData(nameof(WobbleAnimation), nameof(ShakeAnimation))]
+	public async Task AttentionSeekerReplacedFromAPropertyChangedHandlerInsideAFrameReturnsEveryPropertyToItsOriginalValue(string seekerName, string replacingAnimationName)
+	{
+		SetupBuilder();
+
+		var (seeker, seekerValues, sharedProperty, isMidRun) = CreateSeekerAndItsMidRunCondition(seekerName, 3 * runLength);
+		var view = CreateAnimatedView(seekerValues);
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			Task? replacingRun = null;
+			var isArmed = false;
+			view.PropertyChanged += StartTheReplacingRunOnTheNextWrite;
+
+			try
+			{
+				var run = await StartAndActMidRunAsync(view, sharedProperty, isMidRun, () => seeker.Animate(view), () => isArmed = true);
+
+				await run.WaitAsync(waitTimeout);
+				await (replacingRun ?? throw new InvalidOperationException($"The {sharedProperty.PropertyName} PropertyChanged handler did not start {replacingAnimationName}.")).WaitAsync(waitTimeout);
+			}
+			finally
+			{
+				view.PropertyChanged -= StartTheReplacingRunOnTheNextWrite;
+			}
+
+			await AssertStaysAtValuesAsync(handler, view, seekerValues, $"after {replacingAnimationName}, started from a PropertyChanged handler inside a frame, replaced {seekerName}");
+
+			void StartTheReplacingRunOnTheNextWrite(object? sender, PropertyChangedEventArgs e)
+			{
+				if (isArmed && e.PropertyName == sharedProperty.PropertyName)
+				{
+					isArmed = false;
+					replacingRun = CreateReplacingAnimation(replacingAnimationName).Animate(view);
+				}
+			}
+		});
+	}
+
 	// The composer answers BatchCommitted from the invocation list MAUI read before an earlier handler ended the run, so it must not write once the run has ended
 	[Theory]
 	[InlineData(nameof(ShakeAnimation))]
@@ -1041,6 +1085,15 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 			nameof(WobbleAnimation) => (new WobbleAnimation { Distance = wobbleDistance, RotationAngle = wobbleRotationAngle, Length = seekerLength }, translationXAndRotation, VisualElement.TranslationXProperty, translationX => Math.Abs(translationX - originalTranslationX) > 2),
 			_ => throw new NotSupportedException(seekerName)
 		};
+
+	static BaseAnimation CreateReplacingAnimation(string animationName) => animationName switch
+	{
+		nameof(HeartbeatAnimation) => new HeartbeatAnimation { Length = runLength },
+		nameof(ScaleAnimation) => new ScaleAnimation { Length = runLength },
+		nameof(RubberBandAnimation) => new RubberBandAnimation { Length = runLength },
+		nameof(ShakeAnimation) => new ShakeAnimation { Length = runLength },
+		_ => throw new NotSupportedException(animationName)
+	};
 
 	// A frame before the last can write the original rotation too, so every such write moves the view and the last move follows the last frame, which the restore then undoes.
 	// The animation's handle is gone only while the restore runs, which is when the handler throws, once: MAUI leaves a property whose PropertyChanged handler threw unable to change.
