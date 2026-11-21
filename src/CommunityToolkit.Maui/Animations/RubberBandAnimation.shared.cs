@@ -30,7 +30,8 @@ public partial class RubberBandAnimation() : BaseAnimation(RubberBandAnimationDe
 
 	Animation CreateKeyframes(KeyframeTarget target)
 	{
-		var view = target.View;
+		var setScaleX = target.GetSetter(VisualElement.ScaleXProperty);
+		var setScaleY = target.GetSetter(VisualElement.ScaleYProperty);
 		var originalScaleX = target.GetOriginalValue(VisualElement.ScaleXProperty);
 		var originalScaleY = target.GetOriginalValue(VisualElement.ScaleYProperty);
 
@@ -51,7 +52,7 @@ public partial class RubberBandAnimation() : BaseAnimation(RubberBandAnimationDe
 			{ 0.75, 1.0, CreateStretchYKeyframe(0.95, 1) },
 		};
 
-		Animation CreateStretchXKeyframe(double fromFactor, double toFactor) => new(scaleX => view.ScaleX = scaleX, originalScaleX * fromFactor, originalScaleX * toFactor, Easing.SinInOut);
-		Animation CreateStretchYKeyframe(double fromFactor, double toFactor) => new(scaleY => view.ScaleY = scaleY, originalScaleY * fromFactor, originalScaleY * toFactor, Easing.SinInOut);
+		Animation CreateStretchXKeyframe(double fromFactor, double toFactor) => new(setScaleX, originalScaleX * fromFactor, originalScaleX * toFactor, Easing.SinInOut);
+		Animation CreateStretchYKeyframe(double fromFactor, double toFactor) => new(setScaleY, originalScaleY * fromFactor, originalScaleY * toFactor, Easing.SinInOut);
 	}
 }

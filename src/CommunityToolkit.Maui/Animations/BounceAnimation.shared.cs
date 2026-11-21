@@ -39,7 +39,7 @@ public partial class BounceAnimation() : BaseAnimation(BounceAnimationDefaults.L
 	Animation CreateKeyframes(KeyframeTarget target)
 	{
 		var originalTranslationY = target.GetOriginalValue(VisualElement.TranslationYProperty);
-		var setTranslationY = target.GetTranslationSetter(VisualElement.TranslationYProperty);
+		var setTranslationY = target.GetSetter(VisualElement.TranslationYProperty);
 		var firstHop = Distance;
 		var secondHop = firstHop / 2;
 		var thirdHop = firstHop * 2 / 15;

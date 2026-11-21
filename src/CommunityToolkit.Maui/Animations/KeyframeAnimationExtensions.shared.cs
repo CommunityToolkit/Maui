@@ -205,8 +205,8 @@ static class KeyframeAnimationExtensions
 
 	static void ReturnToOriginalValues(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties, AnimatedPropertyTracker[] trackers, int[] animationIds, KeyframeTarget target, RunningRun? runThatTookOver, IReadOnlyList<BindableProperty>? propertiesTakenOverByTheApp)
 	{
-		// A composer still listening would put its offset back on top of the next write by another writer
-		target.StopComposingTranslations();
+		// Before any restore write: a keyframe or composer still writing would move the view off the restored value
+		target.StopWriting();
 
 		// A throwing PropertyChanged handler must not leave later properties unrestored, or any tracker with a stale original value
 		ExceptionDispatchInfo? firstException = null;

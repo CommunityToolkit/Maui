@@ -39,7 +39,7 @@ public partial class HeartbeatAnimation() : BaseAnimation(HeartbeatAnimationDefa
 
 	Animation CreateKeyframes(KeyframeTarget target)
 	{
-		var view = target.View;
+		var setScale = target.GetSetter(VisualElement.ScaleProperty);
 		var originalScale = target.GetOriginalValue(VisualElement.ScaleProperty);
 		var beatScale = originalScale * MaximumScale;
 
@@ -51,6 +51,6 @@ public partial class HeartbeatAnimation() : BaseAnimation(HeartbeatAnimationDefa
 			{ 0.6, 1.0, CreateBeatKeyframe(beatScale, originalScale) },
 		};
 
-		Animation CreateBeatKeyframe(double fromScale, double toScale) => new(scale => view.Scale = scale, fromScale, toScale, Easing.SinInOut);
+		Animation CreateBeatKeyframe(double fromScale, double toScale) => new(setScale, fromScale, toScale, Easing.SinInOut);
 	}
 }

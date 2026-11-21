@@ -5,6 +5,8 @@ sealed class KeyframeTarget
 	readonly IReadOnlyDictionary<BindableProperty, double> originalValues;
 	readonly Dictionary<BindableProperty, TranslationComposer> translationComposers = [];
 
+	bool hasRunEnded;
+
 	public KeyframeTarget(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties, IReadOnlyDictionary<BindableProperty, double> originalValues)
 	{
 		View = view;
@@ -23,13 +25,30 @@ sealed class KeyframeTarget
 
 	public double GetOriginalValue(BindableProperty property) => originalValues[property];
 
-	public Action<double> GetTranslationSetter(BindableProperty property) => translationComposers[property].Write;
+	// MAUI plays the rest of a frame's keyframes after a write aborts the run, and those must not move the view the run has already restored
+	public Action<double> GetSetter(BindableProperty property)
+	{
+		if (translationComposers.TryGetValue(property, out var composer))
+		{
+			return composer.Write;
+		}
+
+		return value =>
+		{
+			if (!hasRunEnded)
+			{
+				View.SetValue(property, value);
+			}
+		};
+	}
 
 	public double GetValueToRestore(BindableProperty property) =>
 		translationComposers.TryGetValue(property, out var composer) ? composer.GetValueToRestore() : originalValues[property];
 
-	public void StopComposingTranslations()
+	public void StopWriting()
 	{
+		hasRunEnded = true;
+
 		foreach (var composer in translationComposers.Values)
 		{
 			composer.Stop();
@@ -52,6 +71,7 @@ sealed class KeyframeTarget
 		double keyframeValue;
 		object? lastWrittenValue;
 		bool isWriting;
+		bool hasStopped;
 
 		public TranslationComposer(VisualElement view, BindableProperty property, double originalValue)
 		{
@@ -63,6 +83,11 @@ sealed class KeyframeTarget
 
 		public void Write(double keyframeValue)
 		{
+			if (hasStopped)
+			{
+				return;
+			}
+
 			if (lastWrittenValue is null)
 			{
 				// A writer whose animation started after this run ticks after it in every frame, so its write would otherwise be the one the frame shows
@@ -78,14 +103,19 @@ sealed class KeyframeTarget
 			WriteComposedValue();
 		}
 
-		public void Stop() => view.BatchCommitted -= HandleBatchCommitted;
+		public void Stop()
+		{
+			hasStopped = true;
+			view.BatchCommitted -= HandleBatchCommitted;
+		}
 
 		public double GetValueToRestore() => WasWrittenByAnotherWriter() ? (double)view.GetValue(property) : baseValue;
 
 		void HandleBatchCommitted(object? sender, EventArgs e)
 		{
-			// A PropertyChanged handler that batches the view raises this inside this composer's own write
-			if (!isWriting && WasWrittenByAnotherWriter())
+			// A PropertyChanged handler that batches the view raises this inside this composer's own write, and MAUI raises it from
+			// the invocation list it read before a handler earlier in that list ended the run
+			if (!hasStopped && !isWriting && WasWrittenByAnotherWriter())
 			{
 				baseValue = (double)view.GetValue(property);
 				WriteComposedValue();
