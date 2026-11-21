@@ -32,6 +32,110 @@ public abstract partial class FlipAnimationTestBase<TAnimation>
 		});
 	}
 
+	// Set while the flip runs: a snapshot taken when the flip starts cannot tell it apart from MAUI's.
+	// In the turn that started the flip, on the UI thread: no frame can end the flip before the app sets it
+	[Fact]
+	public async Task FlipThatNeverTurnsTheViewKeepsAPlaneProjectionTheAppSetWhileTheFlipRuns()
+	{
+		SetupBuilder();
+
+		var originalValues = OriginalValuesFromZeroWithOtherTransformsSet;
+		var view = CreateAnimatedView(originalValues);
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			var animation = CreateAnimation();
+			animation.Rotation = 0;
+			var run = animation.Animate(view);
+
+			var appProjection = new PlaneProjection();
+			GetTransformedView(handler).Projection = appProjection;
+			Assert.False(run.IsCompleted, "The flip ended before the app set its projection.");
+
+			await run.WaitAsync(waitTimeout);
+
+			Assert.Equal(0, (double)view.GetValue(PeakProperty));
+			Assert.Same(appProjection, GetTransformedView(handler).Projection);
+		});
+	}
+
+	// .NET MAUI leaves the projection alone once the view is back at 0 with other transforms set, so the one the app sets there stays with MAUI's own animations
+	[Fact]
+	public async Task FlipThatTheAppStopsKeepsThePlaneProjectionTheAppSetAfterReturningTheViewToZero()
+	{
+		SetupBuilder();
+
+		var originalValues = OriginalValuesFromZeroWithOtherTransformsSet;
+		var view = CreateAnimatedView(originalValues);
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			var appProjection = new PlaneProjection();
+			var run = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
+			{
+				view.CancelAnimations();
+				view.SetValue(PeakProperty, 0d);
+				GetTransformedView(handler).Projection = appProjection;
+			});
+
+			await run.WaitAsync(waitTimeout);
+
+			Assert.Equal(0, (double)view.GetValue(PeakProperty));
+			Assert.Same(appProjection, GetTransformedView(handler).Projection);
+		});
+	}
+
+	// The flip's own return to 0 takes .NET MAUI's path that leaves the projection alone, so the app's projection is the one left, not a stale one of MAUI's
+	[Fact]
+	public async Task FlipThatTheAppStopsKeepsThePlaneProjectionTheAppSetWhileTheViewWasTurned()
+	{
+		SetupBuilder();
+
+		var originalValues = OriginalValuesFromZeroWithOtherTransformsSet;
+		var view = CreateAnimatedView(originalValues);
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			var appProjection = new PlaneProjection();
+			var run = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
+			{
+				view.CancelAnimations();
+				GetTransformedView(handler).Projection = appProjection;
+			});
+
+			await run.WaitAsync(waitTimeout);
+
+			Assert.Equal(0, (double)view.GetValue(PeakProperty));
+			Assert.Same(appProjection, GetTransformedView(handler).Projection);
+		});
+	}
+
+	// Whichever way the takeover's first frame lands, the projection MAUI left from the flip it took over must be cleared
+	[Fact]
+	public async Task FlipToZeroThatTakesOverATurningFlipClearsTheProjectionMauiLeft()
+	{
+		SetupBuilder();
+
+		var originalValues = OriginalValuesFromZeroWithOtherTransformsSet;
+		var view = CreateAnimatedView(originalValues);
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			Task? takeoverRun = null;
+			var turningFlipRun = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
+			{
+				var takeover = CreateAnimation();
+				takeover.Rotation = 0;
+				takeover.Length = 20;
+				takeoverRun = takeover.Animate(view);
+			});
+
+			Assert.NotNull(takeoverRun);
+			await Task.WhenAll(turningFlipRun, takeoverRun).WaitAsync(waitTimeout);
+			await AssertStaysAtOriginalValuesAsync(handler, view, originalValues, nativeStateAtRest, "after a flip to 0 that took over a turning flip");
+		});
+	}
+
 	async Task AssertFlipThatNeverTurnsTheViewKeepsAppProjectionAsync(Func<Projection> createAppProjection)
 	{
 		SetupBuilder();
