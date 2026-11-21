@@ -1,0 +1,108 @@
+﻿using CommunityToolkit.Maui.Animations;
+using CommunityToolkit.Maui.UnitTests.Mocks;
+using FluentAssertions;
+using Xunit;
+
+namespace CommunityToolkit.Maui.UnitTests.Animations;
+
+// MAUI keeps playing the rest of a frame's keyframes after code inside one of its writes aborts the run, and it raises BatchCommitted from a captured invocation list
+public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
+{
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task TadaAnimation_CancelledByAScalePropertyChangedHandler_ReturnsRotationToItsOriginalValue() => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var startingValues = CaptureValues(view);
+		using var runTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
+		CancelOnFirstChange(view, nameof(VisualElement.Scale), runTokenSource);
+
+		var run = new TadaAnimation().Animate(view, runTokenSource.Token);
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		AssertValuesEqual(view, startingValues);
+	}, TestContext.Current.CancellationToken);
+
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task RubberBandAnimation_CancelledByAScaleXPropertyChangedHandler_ReturnsScaleYToItsOriginalValue() => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var startingValues = CaptureValues(view);
+		using var runTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
+		CancelOnFirstChange(view, nameof(VisualElement.ScaleX), runTokenSource);
+
+		var run = new RubberBandAnimation().Animate(view, runTokenSource.Token);
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		AssertValuesEqual(view, startingValues);
+	}, TestContext.Current.CancellationToken);
+
+	// Only Rotation is checked: restoring TranslationX inside the composer's own write is a separate defect
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task WobbleAnimation_CancelledByATranslationXPropertyChangedHandler_ReturnsRotationToItsOriginalValue() => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var originalRotation = view.Rotation;
+		using var runTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
+		CancelOnFirstChange(view, nameof(VisualElement.TranslationX), runTokenSource);
+
+		var run = new WobbleAnimation().Animate(view, runTokenSource.Token);
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		view.Rotation.Should().BeApproximately(originalRotation, precision);
+	}, TestContext.Current.CancellationToken);
+
+	// 16 ms frames never land exactly on the 0.2 boundary of a 1000 ms run, so the frame that ends the first beat also starts the second
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task HeartbeatAnimation_CancelledByAScalePropertyChangedHandlerInTheFrameThatEndsTheFirstBeat_ReturnsScaleToItsOriginalValue() => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var startingValues = CaptureValues(view);
+		var animation = new HeartbeatAnimation { Length = 1000 };
+		var beatScale = view.Scale * animation.MaximumScale;
+		using var runTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == nameof(VisualElement.Scale) && Math.Abs(view.Scale - beatScale) < 1e-9)
+			{
+				runTokenSource.Cancel();
+			}
+		};
+
+		var run = animation.Animate(view, runTokenSource.Token);
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		AssertValuesEqual(view, startingValues);
+	}, TestContext.Current.CancellationToken);
+
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task ShakeAnimation_CancelledByABatchCommittedHandlerSubscribedBeforeTheRun_ReturnsTranslationXToItsOriginalValue() => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var startingValues = CaptureValues(view);
+		var originalTranslationX = view.TranslationX;
+		using var runTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
+		view.BatchCommitted += (_, _) =>
+		{
+			if (!runTokenSource.IsCancellationRequested && Math.Abs(view.TranslationX - originalTranslationX) > 1)
+			{
+				runTokenSource.Cancel();
+			}
+		};
+
+		var run = new ShakeAnimation { Length = 2000 }.Animate(view, runTokenSource.Token);
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		AssertValuesEqual(view, startingValues);
+	}, TestContext.Current.CancellationToken);
+
+	static void CancelOnFirstChange(VisualElement view, string propertyName, CancellationTokenSource runTokenSource)
+	{
+		view.PropertyChanged += (_, e) =>
+		{
+			if (!runTokenSource.IsCancellationRequested && e.PropertyName == propertyName)
+			{
+				runTokenSource.Cancel();
+			}
+		};
+	}
+}
