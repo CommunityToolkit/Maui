@@ -439,11 +439,13 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 			}
 
 			var hasThrown = false;
+			var valueOfTheThrowingFrame = double.NaN;
 			view.PropertyChanged += (_, e) =>
 			{
 				if (!hasThrown && e.PropertyName == PeakProperty.PropertyName)
 				{
 					hasThrown = true;
+					valueOfTheThrowingFrame = (double)view.GetValue(PeakProperty);
 					throw new InvalidOperationException("Thrown by a PropertyChanged handler inside a frame.");
 				}
 			};
@@ -453,6 +455,12 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 			Assert.True(hasThrown, "The handler never saw an animated write.");
 			Assert.IsType<InvalidOperationException>(runException);
 			Assert.False(view.AnimationIsRunning(MauiAnimationHandle), $"The failed run left {MauiAnimationHandle} running.");
+			Assert.Equal(valueOfTheThrowingFrame, (double)view.GetValue(PeakProperty), peakTolerance);
+			await WaitForTickerFramesAsync(view);
+			Assert.Equal(valueOfTheThrowingFrame, (double)view.GetValue(PeakProperty), peakTolerance);
+
+			// MAUI skips the handler update of a write whose PropertyChanged handler threw
+			handler.UpdateValue(PeakProperty.PropertyName);
 			var mismatch = FindNativeMismatch(handler, view);
 			Assert.True(mismatch is null, $"{mismatch} (after a PropertyChanged handler threw inside a frame)");
 		});

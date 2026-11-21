@@ -13,7 +13,7 @@ namespace CommunityToolkit.Maui.Animations;
 /// to the animation that took over, and returns the view itself when nothing took over.
 /// </remarks>
 // Callers already run on the view's dispatcher; the lock is defensive only.
-sealed class AnimatedPropertyTracker
+sealed class AnimatedPropertyTracker(VisualElement view, BindableProperty property)
 {
 	// A new animation of a view's property replaces the one running on it, whichever animation started them, so animations are tracked per view and property
 	static readonly ConditionalWeakTable<VisualElement, ConcurrentDictionary<BindableProperty, AnimatedPropertyTracker>> viewTrackers = new();
@@ -26,8 +26,10 @@ sealed class AnimatedPropertyTracker
 	double originalValue;
 	double? valueLeftByLastAnimation;
 
+	public AnimatedWriteState WriteState { get; private set; } = new(view.GetValue(property));
+
 	public static AnimatedPropertyTracker GetOrCreate(VisualElement view, BindableProperty property) =>
-		viewTrackers.GetValue(view, static _ => new()).GetOrAdd(property, static _ => new());
+		viewTrackers.GetValue(view, static _ => new()).GetOrAdd(property, (property, view) => new AnimatedPropertyTracker(view, property), view);
 
 	public (int AnimationId, double OriginalValue) StartAnimationAndGetOriginalValue(double currentValue)
 	{
@@ -38,6 +40,7 @@ sealed class AnimatedPropertyTracker
 			if (runningAnimationIds.Count is 0 && currentValue != valueLeftByLastAnimation)
 			{
 				originalValue = currentValue;
+				WriteState = new(view.GetValue(property));
 			}
 
 			runningAnimationIds.Add(++latestAnimationId);

@@ -324,9 +324,37 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			await run.WaitAsync(waitTimeout);
 			source.Value = GetValueBetweenOriginalAndPeak() + (PeakValue - GetValueBetweenOriginalAndPeak()) / 2;
 
-			// The run ends with the app's value, so the platform view is not at rest here, and a later source change may stay beneath it
+			// The run ends with a local value (the original, or the app's value for Bounce, Shake and Wobble), which a later source change stays beneath
 			var mismatch = FindNativeMismatch(handler, view);
 			Assert.True(mismatch is null, $"{mismatch} (after an app write during the run and a source change that followed the run)");
+			Assert.Equal(lastNotifiedValue, (double)view.GetValue(PeakProperty), peakTolerance);
+		});
+	}
+
+	[Fact]
+	public async Task AnimateWithAnAppWriteThenASecondRunKeepsThePlatformViewInSync()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var source = BindOneWayAndGetSource(view);
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == PeakProperty.PropertyName ? (double)view.GetValue(PeakProperty) : lastNotifiedValue;
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			Task? secondRun = null;
+			var firstRun = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
+			{
+				view.SetValue(PeakProperty, GetValueBetweenOriginalAndPeak());
+				secondRun = CreateAnimation().Animate(view);
+			});
+
+			await Task.WhenAll(firstRun, secondRun!).WaitAsync(waitTimeout);
+			source.Value = GetValueBetweenOriginalAndPeak() + (PeakValue - GetValueBetweenOriginalAndPeak()) / 2;
+
+			var mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} (after an app write, a second run and a source change that followed the runs)");
 			Assert.Equal(lastNotifiedValue, (double)view.GetValue(PeakProperty), peakTolerance);
 		});
 	}
@@ -359,10 +387,15 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
-			await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+			await RepeatAttemptsThatMissedTheRunAsync(async () =>
+			{
+				hasAnswered = false;
+				await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+				return hasAnswered;
+			}, () => "the handler saw no mid-run write below the peak");
+
 			source.Value = GetOriginalPeakValue() + (PeakValue - GetOriginalPeakValue()) / 4;
 
-			Assert.True(hasAnswered, "The handler never answered an animated write.");
 			var mismatch = FindNativeMismatch(handler, view);
 			Assert.True(mismatch is null, $"{mismatch} (after a handler answered an animated write and a source change that followed the run)");
 			Assert.Equal(lastNotifiedValue, (double)view.GetValue(PeakProperty), peakTolerance);
