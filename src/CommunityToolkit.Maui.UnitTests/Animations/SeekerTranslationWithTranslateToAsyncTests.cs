@@ -170,19 +170,31 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 	[MemberData(nameof(TranslatingSeekerNames))]
 	public Task Seeker_RestartedFromAPropertyChangedHandlerOfItsOwnWrite_EndsAtTheOriginalTranslation(string seekerName) => RunOnSingleThreadAsync(async token =>
 	{
+		const string tickerKeepAliveHandle = "CommunityToolkit.Maui.UnitTests.TickerKeepAlive";
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var translationProperty = GetTranslationProperty(seekerName);
 		var originalTranslation = (double)view.GetValue(translationProperty);
 		Task? restartedRun = null;
 
-		var movedTask = WaitForPropertyAsync(view, translationProperty, token, translation => Math.Abs(translation - originalTranslation) > precision);
-		var firstRun = CreateSeeker(seekerName, longRunLength).Animate(view, token);
-		await movedTask;
+		// The mock ticker stops when the aborted run leaves it nothing to tick, and restarting it ticks once inside Start, which no platform ticker does
+		new Microsoft.Maui.Controls.Animation(_ => { }).Commit(view, tickerKeepAliveHandle, length: 60_000);
 
-		view.PropertyChanged += RestartFromTheSeekersNextWrite;
+		try
+		{
+			var movedTask = WaitForPropertyAsync(view, translationProperty, token, translation => Math.Abs(translation - originalTranslation) > precision);
+			var firstRun = CreateSeeker(seekerName, longRunLength).Animate(view, token);
+			await movedTask;
 
-		await firstRun.WaitAsync(waitTimeout, token);
-		await (restartedRun ?? throw new InvalidOperationException("No write restarted the seeker")).WaitAsync(waitTimeout, token);
+			view.PropertyChanged += RestartFromTheSeekersNextWrite;
+
+			await firstRun.WaitAsync(waitTimeout, token);
+			await (restartedRun ?? throw new InvalidOperationException("No write restarted the seeker")).WaitAsync(waitTimeout, token);
+		}
+		finally
+		{
+			view.AbortAnimation(tickerKeepAliveHandle);
+		}
+
 		await WaitForTickerFramesAsync(view, 3, token);
 		((double)view.GetValue(translationProperty)).Should().BeApproximately(originalTranslation, precision, "neither run leaves its offset behind");
 
