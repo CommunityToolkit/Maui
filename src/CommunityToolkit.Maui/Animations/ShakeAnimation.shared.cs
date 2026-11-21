@@ -12,6 +12,8 @@ namespace CommunityToolkit.Maui.Animations;
 /// returning the view to its original translation. <see cref="BaseAnimation{TAnimatable}.Easing"/> shapes each movement. At most 100 swings are made.
 /// A running .NET MAUI TranslateToAsync keeps running when it starts, because that animation drives both axes in one handle. It still reaches its target, with this animation's horizontal offset on top of it. A TranslateToAsync that starts while this animation runs gets the offset on top of it too.
 /// Cancelling the token while the animation runs returns the view to its original translation and ends the returned <see cref="Task"/> as canceled.
+/// A PropertyChanged handler that throws while the animation moves the view ends the run, returns the other animated properties to their original values and faults the returned <see cref="Task"/>; .NET MAUI leaves the property whose handler threw unable to change.
+/// A handler that sets or clears the translation while the animation writes it and then ends the animation does not keep that change: the view returns to the translation it had underneath the animation.
 /// </remarks>
 public partial class ShakeAnimation() : BaseAnimation(ShakeAnimationDefaults.Length)
 {

@@ -1,4 +1,4 @@
-using CommunityToolkit.Maui.Behaviors;
+﻿using CommunityToolkit.Maui.Behaviors;
 using CommunityToolkit.Maui.Converters;
 using CommunityToolkit.Maui.Extensions;
 using CommunityToolkit.Maui.Views;
@@ -50,6 +50,7 @@ public class Options : Core.Options
 	/// </summary>
 	/// <remarks>
 	/// Default value is false.
+	/// Covers the exceptions that the animation's <see cref="Task"/> reports, such as one that a PropertyChanged handler throws inside an attention seeker's frame.
 	/// </remarks>
 	public void SetShouldSuppressExceptionsInAnimations(bool value) => ShouldSuppressExceptionsInAnimations = value;
 

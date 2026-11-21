@@ -8,6 +8,7 @@ namespace CommunityToolkit.Maui.Animations;
 /// <remarks>
 /// An attention seeker: the stretching is relative to the horizontal and vertical scale the view had before the animation started, and the animation plays over <see cref="BaseAnimation{TAnimatable}.Length"/>.
 /// The view returns to its original values when the animation completes and when it is cancelled; in the second case the returned <see cref="Task"/> ends as canceled.
+/// A PropertyChanged handler that throws while the animation moves the view ends the run, returns the other animated properties to their original values and faults the returned <see cref="Task"/>; .NET MAUI leaves the property whose handler threw unable to change.
 /// A view runs one attention seeker at a time, so an animation that starts while another one still animates the view ends the running one first.
 /// Starting it also stops a running .NET MAUI ScaleXToAsync or ScaleYToAsync.
 /// A .NET MAUI ScaleXToAsync or ScaleYToAsync that starts while this animation runs takes over: this animation ends in its next frame, the returned <see cref="Task"/> completes, the other axis returns to its original scale, and the view keeps the scale the app's animation reaches.

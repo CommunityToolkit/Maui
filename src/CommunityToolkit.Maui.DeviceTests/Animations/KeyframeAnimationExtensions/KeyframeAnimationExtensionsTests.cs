@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using CommunityToolkit.Maui.Animations;
@@ -796,6 +796,251 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 			}
 		});
 	}
+
+	// MAUI plays the rest of a frame's keyframes after a write aborts the run, and those must not move the view the cancelled run has restored
+	[Theory]
+	[InlineData(nameof(TadaAnimation))]
+	[InlineData(nameof(RubberBandAnimation))]
+	[InlineData(nameof(WobbleAnimation))]
+	public async Task AttentionSeekerCancelledFromAPropertyChangedHandlerInsideAFrameReturnsEveryPropertyToItsOriginalValue(string seekerName)
+	{
+		SetupBuilder();
+
+		var (seeker, seekerValues, cancellingProperty, isMidRun) = CreateSeekerAndItsMidRunCondition(seekerName, 3 * runLength);
+		var view = CreateAnimatedView(seekerValues);
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			using var cancellation = new CancellationTokenSource();
+			var isArmed = false;
+			view.PropertyChanged += CancelOnTheNextWrite;
+
+			try
+			{
+				var run = await StartAndActMidRunAsync(view, cancellingProperty, isMidRun, () => seeker.Animate(view, cancellation.Token), () => isArmed = true);
+
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout));
+				Assert.True(run.IsCanceled, $"The run ended {run.Status}, expected Canceled.");
+			}
+			finally
+			{
+				view.PropertyChanged -= CancelOnTheNextWrite;
+			}
+
+			await AssertStaysAtValuesAsync(handler, view, seekerValues, "after the run was cancelled from a PropertyChanged handler inside a frame");
+
+			void CancelOnTheNextWrite(object? sender, PropertyChangedEventArgs e)
+			{
+				if (isArmed && e.PropertyName == cancellingProperty.PropertyName)
+				{
+					isArmed = false;
+					cancellation.Cancel();
+				}
+			}
+		});
+	}
+
+	// The composer answers BatchCommitted from the invocation list MAUI read before an earlier handler ended the run, so it must not write once the run has ended
+	[Theory]
+	[InlineData(nameof(ShakeAnimation))]
+	[InlineData(nameof(BounceAnimation))]
+	public async Task TranslatingSeekerCancelledFromABatchCommittedHandlerReturnsTheTranslationToItsOriginalValueAndLeavesItToTheApp(string seekerName)
+	{
+		const double translationWrittenByTheApp = 55;
+		SetupBuilder();
+
+		var isShake = seekerName is nameof(ShakeAnimation);
+		var translationProperty = isShake ? VisualElement.TranslationXProperty : VisualElement.TranslationYProperty;
+		BaseAnimation seeker = isShake ? new ShakeAnimation { Length = 3 * runLength } : new BounceAnimation { Distance = bounceDistance, Length = 3 * runLength };
+		var originalTranslation = isShake ? originalTranslationX : originalTranslationY;
+		var seekerValues = new[] { (translationProperty, originalTranslation) };
+		var view = CreateAnimatedView(seekerValues);
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			using var cancellation = new CancellationTokenSource();
+			var isArmed = false;
+
+			// Subscribed before the run's composer, so MAUI's invocation list still holds the composer after this handler ended the run
+			view.BatchCommitted += CancelOnTheNextBatchCommitted;
+
+			try
+			{
+				var run = await StartAndActMidRunAsync(view, translationProperty, translation => Math.Abs(translation - originalTranslation) > 2, () => seeker.Animate(view, cancellation.Token), () => isArmed = true);
+
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout));
+				Assert.True(run.IsCanceled, $"The run ended {run.Status}, expected Canceled.");
+			}
+			finally
+			{
+				view.BatchCommitted -= CancelOnTheNextBatchCommitted;
+			}
+
+			await AssertStaysAtValuesAsync(handler, view, seekerValues, "after the run was cancelled from a BatchCommitted handler");
+
+			view.SetValue(translationProperty, translationWrittenByTheApp);
+			view.BatchBegin();
+			view.BatchCommit();
+			await WaitForTickerFramesAsync(view);
+			Assert.True(Math.Abs((double)view.GetValue(translationProperty) - translationWrittenByTheApp) <= valueTolerance, $"The cancelled run moved the translation the app wrote: it is {view.GetValue(translationProperty)}, expected {translationWrittenByTheApp}.");
+
+			void CancelOnTheNextBatchCommitted(object? sender, EventArgs e)
+			{
+				if (isArmed)
+				{
+					isArmed = false;
+					cancellation.Cancel();
+				}
+			}
+		});
+	}
+
+	// The frame callback has no catch in MAUI, so an exception of a PropertyChanged handler there would crash the app
+	[Fact]
+	public async Task SeekerWhoseHandlerThrowsOnTheFinalScaleWriteFaultsItsTaskAndReturnsEveryProperty()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(scaleAndRotation);
+		var tada = new TadaAnimation { Length = runLength };
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			var hasMovedTheScale = false;
+			var hasThrown = false;
+			view.PropertyChanged += ThrowOnTheScaleWriteThatEndsTheRun;
+
+			try
+			{
+				var exception = await Record.ExceptionAsync(() => tada.Animate(view).WaitAsync(waitTimeout));
+
+				Assert.True(exception is InvalidOperationException { Message: throwingHandlerMessage }, $"The run ended with {exception?.GetType().Name ?? "no exception"}, expected the exception of the PropertyChanged handler.");
+				Assert.True(hasThrown, "The PropertyChanged handler did not throw while Tada ran.");
+			}
+			finally
+			{
+				view.PropertyChanged -= ThrowOnTheScaleWriteThatEndsTheRun;
+			}
+
+			await AssertRestoredAfterTheThrowingPropertyAsync(handler, view, nativeStateAtRest, "after the run's frame threw");
+
+			void ThrowOnTheScaleWriteThatEndsTheRun(object? sender, PropertyChangedEventArgs e)
+			{
+				if (hasThrown || e.PropertyName != VisualElement.ScaleProperty.PropertyName || !view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle))
+				{
+					return;
+				}
+
+				if (Math.Abs(view.Scale - originalScale) > 0.02)
+				{
+					hasMovedTheScale = true;
+				}
+				else if (hasMovedTheScale && Math.Abs(view.Scale - originalScale) <= valueTolerance)
+				{
+					hasThrown = true;
+					throw new InvalidOperationException(throwingHandlerMessage);
+				}
+			}
+		});
+	}
+
+	// The composer's write after the app's TranslateToAsync frame runs inside that animation's frame, outside the seeker's own catch
+	[Fact]
+	public async Task ShakeWhoseHandlerThrowsOnTheTranslationWriteAfterTheAppsTranslateToAsyncFaultsItsTask()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView([(VisualElement.TranslationXProperty, originalTranslationX), (VisualElement.TranslationYProperty, originalTranslationY)]);
+		var shake = new ShakeAnimation { Length = 3 * runLength };
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			var isArmed = false;
+			var hasThrown = false;
+			Task<bool>? translateRun = null;
+			view.PropertyChanged += ThrowOnTheUnbatchedTranslationWrite;
+
+			try
+			{
+				var shakeRun = await StartAndActMidRunAsync(view, VisualElement.TranslationXProperty, translationX => Math.Abs(translationX - originalTranslationX) > 2, () => shake.Animate(view), () =>
+				{
+					translateRun = StartTranslateToFromTheOriginalTranslation(view, translateTargetX, translateTargetY, 3 * runLength);
+					isArmed = true;
+				});
+
+				var exception = await Record.ExceptionAsync(() => shakeRun.WaitAsync(waitTimeout));
+				await (translateRun ?? throw new InvalidOperationException("No attempt started the TranslateToAsync")).WaitAsync(waitTimeout);
+
+				Assert.True(exception is InvalidOperationException { Message: throwingHandlerMessage }, $"The run ended with {exception?.GetType().Name ?? "no exception"}, expected the exception of the PropertyChanged handler.");
+				Assert.True(hasThrown, "The PropertyChanged handler did not throw on the composer's write.");
+				Assert.False(view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle), "The seeker's animation still runs after its Task faulted.");
+			}
+			finally
+			{
+				view.PropertyChanged -= ThrowOnTheUnbatchedTranslationWrite;
+			}
+
+			void ThrowOnTheUnbatchedTranslationWrite(object? sender, PropertyChangedEventArgs e)
+			{
+				if (isArmed && !hasThrown && e.PropertyName == VisualElement.TranslationXProperty.PropertyName && !view.Batched)
+				{
+					hasThrown = true;
+					throw new InvalidOperationException(throwingHandlerMessage);
+				}
+			}
+		});
+	}
+
+	// With the system's animations off MAUI plays every frame and the finished callback inside Commit, where a run left registered would outlive its Task
+	[Fact]
+	public async Task SeekerWhoseHandlerThrowsWithTheSystemsAnimationsOffFaultsItsTaskAndLeavesNoAnimationRunning()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(scaleAndRotation);
+		var tada = new TadaAnimation { Length = runLength };
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			await DisableSystemAnimationsAsync(handler);
+
+			var hasThrown = false;
+			view.PropertyChanged += ThrowOnTheFirstScaleChange;
+
+			try
+			{
+				var exception = await Record.ExceptionAsync(() => tada.Animate(view).WaitAsync(waitTimeout));
+
+				Assert.True(exception is InvalidOperationException { Message: throwingHandlerMessage }, $"The run ended with {exception?.GetType().Name ?? "no exception"}, expected the exception of the PropertyChanged handler.");
+				Assert.True(hasThrown, "The PropertyChanged handler did not throw while Tada ran.");
+			}
+			finally
+			{
+				view.PropertyChanged -= ThrowOnTheFirstScaleChange;
+			}
+
+			Assert.False(view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle), "The failed run is still registered with MAUI.");
+			Assert.True(Math.Abs(view.Rotation - originalRotation) <= valueTolerance, $"The view's Rotation is {view.Rotation} after the failed run, expected the original {originalRotation}.");
+
+			void ThrowOnTheFirstScaleChange(object? sender, PropertyChangedEventArgs e)
+			{
+				if (!hasThrown && e.PropertyName == VisualElement.ScaleProperty.PropertyName)
+				{
+					hasThrown = true;
+					throw new InvalidOperationException(throwingHandlerMessage);
+				}
+			}
+		});
+	}
+
+	static (BaseAnimation Seeker, IReadOnlyList<(BindableProperty Property, double Value)> SeekerValues, BindableProperty CancellingProperty, Func<double, bool> IsMidRun)
+		CreateSeekerAndItsMidRunCondition(string seekerName, uint seekerLength) => seekerName switch
+		{
+			nameof(TadaAnimation) => (new TadaAnimation { Length = seekerLength }, scaleAndRotation, VisualElement.ScaleProperty, scale => Math.Abs(scale - originalScale) > 0.02),
+			nameof(RubberBandAnimation) => (new RubberBandAnimation { Length = seekerLength }, scaleXAndScaleY, VisualElement.ScaleXProperty, scaleX => Math.Abs(scaleX - originalScaleX) > 0.02),
+			nameof(WobbleAnimation) => (new WobbleAnimation { Distance = wobbleDistance, RotationAngle = wobbleRotationAngle, Length = seekerLength }, translationXAndRotation, VisualElement.TranslationXProperty, translationX => Math.Abs(translationX - originalTranslationX) > 2),
+			_ => throw new NotSupportedException(seekerName)
+		};
 
 	// A frame before the last can write the original rotation too, so every such write moves the view and the last move follows the last frame, which the restore then undoes.
 	// The animation's handle is gone only while the restore runs, which is when the handler throws, once: MAUI leaves a property whose PropertyChanged handler threw unable to change.

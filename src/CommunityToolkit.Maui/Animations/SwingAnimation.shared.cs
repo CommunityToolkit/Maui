@@ -8,6 +8,7 @@ namespace CommunityToolkit.Maui.Animations;
 /// <remarks>
 /// An attention seeker: the swings are relative to the rotation the view had before the animation started, and the animation plays over <see cref="BaseAnimation{TAnimatable}.Length"/>.
 /// The view returns to its original values when the animation completes and when it is cancelled; in the second case the returned <see cref="Task"/> ends as canceled.
+/// A PropertyChanged handler that throws while the animation moves the view ends the run, returns the other animated properties to their original values and faults the returned <see cref="Task"/>; .NET MAUI leaves the property whose handler threw unable to change.
 /// A view runs one attention seeker at a time, so an animation that starts while another one still animates the view ends the running one first.
 /// Starting it also stops a running .NET MAUI RotateToAsync, including a running <see cref="RotateAnimation"/> (but not <see cref="FlipHorizontalAnimation"/> or <see cref="FlipVerticalAnimation"/>, which rotate about the y- and x-axis).
 /// A .NET MAUI RotateToAsync that starts while this animation runs takes over: this animation ends in its next frame, the returned <see cref="Task"/> completes, the anchor returns to its original value, and the view keeps the rotation the RotateToAsync reaches.

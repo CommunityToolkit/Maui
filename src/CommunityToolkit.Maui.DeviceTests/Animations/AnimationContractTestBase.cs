@@ -72,6 +72,64 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
+	// MAUI plays the rest of a frame after a write aborts the run, so the cancelled run must not write again once it has restored the view
+	[Fact]
+	public async Task TokenCancelledFromAPropertyChangedHandlerMidRunReturnsTheViewToItsOriginalValuesAndCancelsTheTask()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			var lastRunMissedTheCancellation = "no run started";
+
+			await RepeatAttemptsThatMissedTheRunAsync(async () =>
+			{
+				using var cancellation = new CancellationTokenSource();
+				var animation = CreateAnimation();
+				animation.Length = lengthOfARunCancelledMidRun;
+				var hasCancelled = false;
+				view.PropertyChanged += CancelOnTheFirstWriteInTheMiddleOfTheRun;
+
+				try
+				{
+					var run = animation.Animate(view, cancellation.Token);
+					var runException = await Record.ExceptionAsync(() => run.WaitAsync(waitTimeout));
+
+					if (!hasCancelled)
+					{
+						lastRunMissedTheCancellation = $"the run ended {run.Status} without a write in the middle of the run";
+						return false;
+					}
+
+					Assert.IsType<OperationCanceledException>(runException, exactMatch: false);
+					Assert.True(run.IsCanceled, $"The run ended {run.Status}, expected Canceled.");
+					await AssertStaysAtOriginalValuesAsync(handler, view, OriginalValues, nativeStateAtRest, "after the run was cancelled from a PropertyChanged handler");
+					return true;
+				}
+				finally
+				{
+					view.PropertyChanged -= CancelOnTheFirstWriteInTheMiddleOfTheRun;
+				}
+
+				void CancelOnTheFirstWriteInTheMiddleOfTheRun(object? sender, PropertyChangedEventArgs e)
+				{
+					if (!hasCancelled && e.PropertyName == PeakProperty.PropertyName)
+					{
+						var value = (double)view.GetValue(PeakProperty);
+
+						if (IsMidRun(value) && !IsAtPeak(value))
+						{
+							hasCancelled = true;
+							cancellation.Cancel();
+						}
+					}
+				}
+			}, () => lastRunMissedTheCancellation);
+		});
+	}
+
 	[Fact]
 	public async Task AnimateCalledOffTheUIThreadChangesTheViewOnlyOnTheUIThread()
 	{

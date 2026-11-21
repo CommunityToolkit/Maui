@@ -8,6 +8,8 @@ namespace CommunityToolkit.Maui.Animations;
 /// <remarks>
 /// An attention seeker: the hops are relative to the vertical translation the view had before the animation started, and the animation plays over <see cref="BaseAnimation{TAnimatable}.Length"/>.
 /// The view returns to its original values when the animation completes and when it is cancelled; in the second case the returned <see cref="Task"/> ends as canceled.
+/// A PropertyChanged handler that throws while the animation moves the view ends the run, returns the other animated properties to their original values and faults the returned <see cref="Task"/>; .NET MAUI leaves the property whose handler threw unable to change.
+/// A handler that sets or clears the translation while the animation writes it and then ends the animation does not keep that change: the view returns to the translation it had underneath the animation.
 /// A view runs one attention seeker at a time, so an animation that starts while another one still animates the view ends the running one first.
 /// A running .NET MAUI TranslateToAsync keeps running when it starts, because that animation drives both axes in one handle. It still reaches its target, with this animation's vertical offset on top of it. A TranslateToAsync that starts while this animation runs gets the offset on top of it too.
 /// <see cref="BaseAnimation{TAnimatable}.Easing"/> warps the progress of the whole run, so use one within 0..1 that only increases (for example <see cref="Easing.Linear"/> or <see cref="Easing.SinInOut"/>).
