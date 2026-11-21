@@ -39,10 +39,8 @@ sealed class AnimatedValueWriter
 		{
 			isWriting = false;
 
-			// A handler's own write inside this one stores another value, which makes it another writer's write.
-			// The queued writes of a property whose handler threw leave the same box, and a TwoWay binding's write-back of an equal value stays this run's own.
-			// A handler that rejects the write by writing back the previous value stores a new box with an equal value.
-			// A write of this chain that waited for this one, such as the restore of a run that a handler ended, stays the chain's own
+			// A handler's own write inside this one, a handler that threw or wrote the previous value back, or a restore this chain waited for
+			// leaves a value that is not another writer's write
 			var storedValue = view.GetValue(property);
 
 			if (!Equals(storedValue, value) && !state.IsSameStoredValue(storedValue, valueBeforeWrite) && !state.IsLandedDeferredWrite(storedValue))

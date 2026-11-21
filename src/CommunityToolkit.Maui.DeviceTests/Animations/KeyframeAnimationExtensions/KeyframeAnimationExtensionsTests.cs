@@ -884,6 +884,109 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 		});
 	}
 
+	// The restore BindableObject applies after the handler returns must not count as another writer's write, or the binding would lose the view
+	[Theory]
+	[InlineData(nameof(TadaAnimation), nameof(ScaleAnimation))]
+	[InlineData(nameof(TadaAnimation), nameof(HeartbeatAnimation))]
+	[InlineData(nameof(TadaAnimation), nameof(TadaAnimation))]
+	public async Task AttentionSeekerReplacedFromAPropertyChangedHandlerInsideAFrameLetsLaterSourceChangesOfAOneWayBindingReachThePlatformView(string seekerName, string replacingAnimationName)
+	{
+		SetupBuilder();
+
+		var (seeker, seekerValues, sharedProperty, isMidRun) = CreateSeekerAndItsMidRunCondition(seekerName, 3 * runLength);
+		var view = CreateAnimatedView(seekerValues);
+		var source = BindScaleOneWayAndGetSource(view);
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			Task? replacingRun = null;
+			var isArmed = false;
+			var hasReplacingRunStarted = false;
+			var scalesWrittenByTheReplacingRun = new List<double>();
+			view.PropertyChanged += HandlePropertyChanged;
+
+			try
+			{
+				var run = await StartAndActMidRunAsync(view, sharedProperty, isMidRun, () => seeker.Animate(view), () => isArmed = true);
+
+				await run.WaitAsync(waitTimeout);
+				await (replacingRun ?? throw new InvalidOperationException($"The {sharedProperty.PropertyName} PropertyChanged handler did not start {replacingAnimationName}.")).WaitAsync(waitTimeout);
+			}
+			finally
+			{
+				view.PropertyChanged -= HandlePropertyChanged;
+			}
+
+			await AssertOneWayBindingReachesThePlatformViewAsync(handler, view, source, "after the replacing run ended");
+
+			if (replacingAnimationName is nameof(ScaleAnimation))
+			{
+				Assert.True(scalesWrittenByTheReplacingRun.Count > 0, "The replacing run wrote no Scale.");
+				Assert.True(scalesWrittenByTheReplacingRun.All(scale => scale >= originalScale - valueTolerance), $"The replacing run started from the ended run's last frame: it wrote {scalesWrittenByTheReplacingRun.Min()}, expected nothing below the original {originalScale}.");
+			}
+
+			void HandlePropertyChanged(object? sender, PropertyChangedEventArgs e)
+			{
+				if (e.PropertyName != sharedProperty.PropertyName)
+				{
+					return;
+				}
+
+				if (hasReplacingRunStarted)
+				{
+					scalesWrittenByTheReplacingRun.Add(view.Scale);
+				}
+				else if (isArmed)
+				{
+					isArmed = false;
+					hasReplacingRunStarted = true;
+					replacingRun = CreateReplacingAnimation(replacingAnimationName).Animate(view);
+				}
+			}
+		});
+	}
+
+	[Fact]
+	public async Task AttentionSeekerCancelledFromAPropertyChangedHandlerInsideAFrameLetsLaterSourceChangesOfAOneWayBindingReachThePlatformViewAfterAnotherRun()
+	{
+		SetupBuilder();
+
+		var (seeker, seekerValues, cancellingProperty, isMidRun) = CreateSeekerAndItsMidRunCondition(nameof(TadaAnimation), 3 * runLength);
+		var view = CreateAnimatedView(seekerValues);
+		var source = BindScaleOneWayAndGetSource(view);
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			using var cancellation = new CancellationTokenSource();
+			var isArmed = false;
+			view.PropertyChanged += CancelOnTheNextWrite;
+
+			try
+			{
+				var run = await StartAndActMidRunAsync(view, cancellingProperty, isMidRun, () => seeker.Animate(view, cancellation.Token), () => isArmed = true);
+
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout));
+				Assert.True(run.IsCanceled, $"The run ended {run.Status}, expected Canceled.");
+			}
+			finally
+			{
+				view.PropertyChanged -= CancelOnTheNextWrite;
+			}
+
+			await new HeartbeatAnimation { Length = runLength }.Animate(view).WaitAsync(waitTimeout);
+			await AssertOneWayBindingReachesThePlatformViewAsync(handler, view, source, "after a run played once the first was cancelled from a PropertyChanged handler");
+
+			void CancelOnTheNextWrite(object? sender, PropertyChangedEventArgs e)
+			{
+				if (isArmed && e.PropertyName == cancellingProperty.PropertyName)
+				{
+					isArmed = false;
+					cancellation.Cancel();
+				}
+			}
+		});
+	}
+
 	// The composer answers BatchCommitted from the invocation list MAUI read before an earlier handler ended the run, so it must not write once the run has ended
 	[Theory]
 	[InlineData(nameof(ShakeAnimation))]
@@ -1086,9 +1189,43 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 			_ => throw new NotSupportedException(seekerName)
 		};
 
+	static ScaleSource BindScaleOneWayAndGetSource(VisualElement view)
+	{
+		var source = new ScaleSource { Value = view.Scale };
+		view.SetBinding(VisualElement.ScaleProperty, new Binding(nameof(ScaleSource.Value), BindingMode.OneWay, source: source));
+
+		return source;
+	}
+
+	static async Task AssertOneWayBindingReachesThePlatformViewAsync(IPlatformViewHandler handler, VisualElement view, ScaleSource source, string moment)
+	{
+		source.Value = originalScale + 0.2;
+		await WaitForTickerFramesAsync(view);
+
+		Assert.True(Math.Abs(view.Scale - source.Value) <= valueTolerance, $"The view's Scale is {view.Scale} {moment}, expected the source's {source.Value}.");
+		var mismatch = FindNativeMismatch(handler, view);
+		Assert.True(mismatch is null, $"{mismatch} ({moment})");
+	}
+
+	sealed class ScaleSource : INotifyPropertyChanged
+	{
+		public event PropertyChangedEventHandler? PropertyChanged;
+
+		public double Value
+		{
+			get;
+			set
+			{
+				field = value;
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+			}
+		}
+	}
+
 	static BaseAnimation CreateReplacingAnimation(string animationName) => animationName switch
 	{
 		nameof(HeartbeatAnimation) => new HeartbeatAnimation { Length = runLength },
+		nameof(TadaAnimation) => new TadaAnimation { Length = runLength },
 		nameof(ScaleAnimation) => new ScaleAnimation { Length = runLength },
 		nameof(RubberBandAnimation) => new RubberBandAnimation { Length = runLength },
 		nameof(ShakeAnimation) => new ShakeAnimation { Length = runLength },

@@ -92,7 +92,6 @@ sealed class KeyframeTarget
 		double keyframeValue;
 		object? lastWrittenValue;
 
-		// BindableObject applies a write made while the property is being set, such as one from the property's own PropertyChanged, only after that set ends
 		double? deferredComposedValue;
 
 		bool isWriting;
@@ -182,7 +181,6 @@ sealed class KeyframeTarget
 			var currentValue = view.GetValue(property);
 			var isLastWrittenValue = canSeeAnEqualWrite ? ReferenceEquals(currentValue, lastWrittenValue) : Equals(currentValue, lastWrittenValue);
 
-			// Once the set it waited for ends, BindableObject stores the deferred write as a new box
 			return !isLastWrittenValue && !(deferredComposedValue is double composedValue && Equals(currentValue, composedValue));
 		}
 
@@ -200,9 +198,8 @@ sealed class KeyframeTarget
 			{
 				isWriting = false;
 
-				// Read back even when a PropertyChanged handler throws, so that does not look like another writer's write next time.
-				// A handler's own write inside this one stores another value, which no later write may count as this composer's.
-				// A handler's write outranks every other value source, so a box it did not replace means BindableObject deferred it
+				// Read back even when a handler throws, and a handler's own write inside this one is not this composer's.
+				// An unreplaced box means BindableObject deferred the write, see AnimatedWriteState.RecordHandlerWrite
 				var storedValue = view.GetValue(property);
 				var wasDeferred = canSeeAnEqualWrite && ReferenceEquals(storedValue, valueBeforeWrite);
 
