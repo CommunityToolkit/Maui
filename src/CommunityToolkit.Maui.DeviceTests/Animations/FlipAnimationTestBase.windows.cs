@@ -85,6 +85,31 @@ public abstract partial class FlipAnimationTestBase<TAnimation>
 		});
 	}
 
+	// The flip's own return to 0 takes .NET MAUI's path that leaves the projection alone, so the app's projection is the one left, not a stale one of MAUI's
+	[Fact]
+	public async Task FlipThatTheAppStopsKeepsThePlaneProjectionTheAppSetWhileTheViewWasTurned()
+	{
+		SetupBuilder();
+
+		var originalValues = OriginalValuesFromZeroWithOtherTransformsSet;
+		var view = CreateAnimatedView(originalValues);
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			var appProjection = new PlaneProjection();
+			var run = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
+			{
+				view.CancelAnimations();
+				GetTransformedView(handler).Projection = appProjection;
+			});
+
+			await run.WaitAsync(waitTimeout);
+
+			Assert.Equal(0, (double)view.GetValue(PeakProperty));
+			Assert.Same(appProjection, GetTransformedView(handler).Projection);
+		});
+	}
+
 	async Task AssertFlipThatNeverTurnsTheViewKeepsAppProjectionAsync(Func<Projection> createAppProjection)
 	{
 		SetupBuilder();
