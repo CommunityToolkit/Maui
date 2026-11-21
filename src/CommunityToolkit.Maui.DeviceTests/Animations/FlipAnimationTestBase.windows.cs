@@ -32,6 +32,59 @@ public abstract partial class FlipAnimationTestBase<TAnimation>
 		});
 	}
 
+	// Set after the flip started, so the flip cannot know it from the projection it started with.
+	// In the turn that started the flip, on the UI thread: no frame can end the flip before the app sets it
+	[Fact]
+	public async Task FlipThatNeverTurnsTheViewKeepsAPlaneProjectionTheAppSetWhileTheFlipRuns()
+	{
+		SetupBuilder();
+
+		var originalValues = OriginalValuesFromZeroWithOtherTransformsSet;
+		var view = CreateAnimatedView(originalValues);
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			var animation = CreateAnimation();
+			animation.Rotation = 0;
+			var run = animation.Animate(view);
+
+			var appProjection = new PlaneProjection();
+			GetTransformedView(handler).Projection = appProjection;
+			Assert.False(run.IsCompleted, "The flip ended before the app set its projection.");
+
+			await run.WaitAsync(waitTimeout);
+
+			Assert.Equal(0, (double)view.GetValue(PeakProperty));
+			Assert.Same(appProjection, GetTransformedView(handler).Projection);
+		});
+	}
+
+	// .NET MAUI leaves the projection alone once the view is back at 0 with other transforms set, so the one the app sets there stays with MAUI's own animations
+	[Fact]
+	public async Task FlipThatTheAppStopsKeepsThePlaneProjectionTheAppSetAfterReturningTheViewToZero()
+	{
+		SetupBuilder();
+
+		var originalValues = OriginalValuesFromZeroWithOtherTransformsSet;
+		var view = CreateAnimatedView(originalValues);
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			var appProjection = new PlaneProjection();
+			var run = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
+			{
+				view.CancelAnimations();
+				view.SetValue(PeakProperty, 0d);
+				GetTransformedView(handler).Projection = appProjection;
+			});
+
+			await run.WaitAsync(waitTimeout);
+
+			Assert.Equal(0, (double)view.GetValue(PeakProperty));
+			Assert.Same(appProjection, GetTransformedView(handler).Projection);
+		});
+	}
+
 	async Task AssertFlipThatNeverTurnsTheViewKeepsAppProjectionAsync(Func<Projection> createAppProjection)
 	{
 		SetupBuilder();
