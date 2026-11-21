@@ -1,0 +1,294 @@
+﻿using System.Diagnostics;
+using System.Globalization;
+using CommunityToolkit.Maui.Animations;
+using CommunityToolkit.Maui.Behaviors;
+using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.UnitTests.Mocks;
+using FluentAssertions;
+using FluentAssertions.Execution;
+using Xunit;
+
+namespace CommunityToolkit.Maui.UnitTests.Animations;
+
+// The mock ticker catches an exception that escapes a frame and writes it with Trace.WriteLine; MAUI's platform tickers do not catch it, so on a device it crashes the app
+public class AnimationFrameExceptionTests : BaseAnimationTest
+{
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task TadaAnimation_WhenAPropertyChangedHandlerThrowsWhileTheLastKeyframeReturnsTheScale_FaultsTheReturnedTaskInsteadOfThrowingIntoTheTicker() => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var originalRotation = view.Rotation;
+		var grownScale = view.Scale * TadaAnimationDefaults.MaximumScale;
+		var exceptionMessage = CreateUniqueExceptionMessage();
+		var hasThrown = ThrowOnTheFirstChangeAfterReachingAndGetHasThrown(view, VisualElement.ScaleProperty, grownScale, exceptionMessage);
+		using var traceRecorder = new FrameExceptionTraceRecorder(exceptionMessage);
+
+		var runException = await Record.ExceptionAsync(() => new TadaAnimation { Length = functionalTestLength }.Animate(view, token).WaitAsync(waitTimeout, token));
+
+		using var assertionScope = new AssertionScope();
+		hasThrown().Should().BeTrue();
+		traceRecorder.ExceptionsThatReachedTheTicker.Should().BeEmpty("an exception thrown inside a frame must fault the run's Task, where AnimationBehavior applies ShouldSuppressExceptionsInAnimations");
+		runException.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be(exceptionMessage);
+		view.Rotation.Should().BeApproximately(originalRotation, precision, "the properties whose handlers did not throw return to their original values");
+		view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle).Should().BeFalse();
+	}, TestContext.Current.CancellationToken);
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[InlineData(nameof(ScaleAnimation))]
+	[InlineData(nameof(FadeAnimation))]
+	[InlineData(nameof(FlipHorizontalAnimation))]
+	[InlineData(nameof(FlipVerticalAnimation))]
+	public Task ToolkitAnimation_WhenAPropertyChangedHandlerThrowsWhileTheViewReturnsToItsOriginalValue_FaultsTheReturnedTaskInsteadOfThrowingIntoTheTicker(string animationName) => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var (animation, property, valueToReach) = CreateAnimationThatReturnsTheView(animationName);
+		var exceptionMessage = CreateUniqueExceptionMessage();
+		var hasThrown = ThrowOnTheFirstChangeAfterReachingAndGetHasThrown(view, property, valueToReach, exceptionMessage);
+		using var traceRecorder = new FrameExceptionTraceRecorder(exceptionMessage);
+
+		var runException = await Record.ExceptionAsync(() => animation.Animate(view, token).WaitAsync(waitTimeout, token));
+
+		using var assertionScope = new AssertionScope();
+		hasThrown().Should().BeTrue();
+		traceRecorder.ExceptionsThatReachedTheTicker.Should().BeEmpty("an exception thrown inside a frame must fault the run's Task, where AnimationBehavior applies ShouldSuppressExceptionsInAnimations");
+		runException.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be(exceptionMessage);
+	}, TestContext.Current.CancellationToken);
+
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public void AnimationBehavior_WhenAPropertyChangedHandlerThrowsInsideAFrameAndTheOptionIsSet_SuppressesTheExceptionAndReportsItToTheTrace()
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var behavior = new AnimationBehavior { AnimationType = new TadaAnimation { Length = functionalTestLength } };
+		view.Behaviors.Add(behavior);
+		var exceptionMessage = CreateUniqueExceptionMessage();
+		var hasThrown = ThrowOnTheFirstChangeAfterReachingAndGetHasThrown(view, VisualElement.ScaleProperty, view.Scale * TadaAnimationDefaults.MaximumScale, exceptionMessage);
+		using var traceRecorder = new FrameExceptionTraceRecorder(exceptionMessage);
+
+		new Options().SetShouldSuppressExceptionsInAnimations(true);
+		Exception? escapedException;
+		try
+		{
+			escapedException = Record.Exception(() => UndisposedAsyncContext.Run(() => behavior.AnimateCommand.Execute(TestContext.Current.CancellationToken)));
+		}
+		finally
+		{
+			new Options().SetShouldSuppressExceptionsInAnimations(false);
+		}
+
+		using var assertionScope = new AssertionScope();
+		hasThrown().Should().BeTrue();
+		escapedException.Should().BeNull();
+		traceRecorder.ExceptionsThatReachedTheTicker.Should().BeEmpty("with the option set, AnimationBehavior must catch the exception; a platform ticker would crash the app");
+		traceRecorder.SuppressedExceptionReports.Should().ContainSingle();
+	}
+
+	// With the system's animations off, MAUI plays every frame and the finished callback inside Commit
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task TadaAnimation_WithSystemAnimationsOff_WhenAPropertyChangedHandlerThrows_FaultsTheTaskAndLeavesNoAnimationRunning() => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		view.DisableSystemAnimations();
+		var exceptionMessage = CreateUniqueExceptionMessage();
+		var hasThrown = ThrowOnTheFirstChangeAfterReachingAndGetHasThrown(view, VisualElement.ScaleProperty, view.Scale, exceptionMessage, shouldCountTheValueAlreadyReached: true);
+		using var traceRecorder = new FrameExceptionTraceRecorder(exceptionMessage);
+
+		var runException = await Record.ExceptionAsync(() => new TadaAnimation { Length = functionalTestLength }.Animate(view, token).WaitAsync(waitTimeout, token));
+
+		using var assertionScope = new AssertionScope();
+		hasThrown().Should().BeTrue();
+		traceRecorder.ExceptionsThatReachedTheTicker.Should().BeEmpty();
+		runException.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be(exceptionMessage);
+		view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle).Should().BeFalse("a run that ended must not leave its animation registered under the shared handle");
+	}, TestContext.Current.CancellationToken);
+
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task TadaAnimation_AfterARunWithSystemAnimationsOffFailedOnAThrowingHandler_TheNextRunKeepsTheRotationTheAppSetMeanwhile() => RunOnSingleThreadAsync(async token =>
+	{
+		const double rotationSetByTheApp = 45;
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		view.DisableSystemAnimations();
+		var exceptionMessage = CreateUniqueExceptionMessage();
+		ThrowOnTheFirstChangeAfterReachingAndGetHasThrown(view, VisualElement.ScaleProperty, view.Scale, exceptionMessage, shouldCountTheValueAlreadyReached: true);
+		using var traceRecorder = new FrameExceptionTraceRecorder(exceptionMessage);
+		await Record.ExceptionAsync(() => new TadaAnimation { Length = functionalTestLength }.Animate(view, token).WaitAsync(waitTimeout, token));
+
+		view.Rotation = rotationSetByTheApp;
+		await new TadaAnimation { Length = functionalTestLength }.Animate(view, token).WaitAsync(waitTimeout, token);
+
+		view.Rotation.Should().BeApproximately(rotationSetByTheApp, precision, "the failed run must not restore its own original rotation when the next run starts");
+	}, TestContext.Current.CancellationToken);
+
+	// Only the translation composer writes outside a batch: it answers BatchCommitted, which VisualElement raises after the batch count returned to 0
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task ShakeAnimation_WhenAPropertyChangedHandlerThrowsOnTheComposersWriteAfterTheAppsTranslateToAsyncFrame_FaultsTheReturnedTaskInsteadOfThrowingIntoTheTicker() => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var startingTranslationX = view.TranslationX;
+		var exceptionMessage = CreateUniqueExceptionMessage();
+		var hasThrown = false;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (!hasThrown && e.PropertyName == nameof(VisualElement.TranslationX) && !view.Batched)
+			{
+				hasThrown = true;
+				throw new InvalidOperationException(exceptionMessage);
+			}
+		};
+		using var traceRecorder = new FrameExceptionTraceRecorder(exceptionMessage);
+
+		var shakingTask = WaitForPropertyAsync(view, VisualElement.TranslationXProperty, token, translationX => Math.Abs(translationX - startingTranslationX) > precision);
+		var shakeRun = new ShakeAnimation { Length = 4000 }.Animate(view, token);
+		await shakingTask;
+		var translation = view.TranslateToAsync(startingTranslationX + 100, view.TranslationY, functionalTestLength, Easing.Linear, token);
+
+		var runException = await Record.ExceptionAsync(() => shakeRun.WaitAsync(waitTimeout, token));
+		await translation.WaitAsync(waitTimeout, token);
+
+		using var assertionScope = new AssertionScope();
+		hasThrown.Should().BeTrue();
+		traceRecorder.ExceptionsThatReachedTheTicker.Should().BeEmpty("the composer's write runs inside the app's TranslateToAsync frame, whose exception reaches MAUI's ticker");
+		runException.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be(exceptionMessage);
+	}, TestContext.Current.CancellationToken);
+
+	// How .NET MAUI's own animations, and v17.0.0's FadeAnimation (two awaited FadeToAsync calls), handle the same exception
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[InlineData(nameof(Microsoft.Maui.Controls.ViewExtensions.FadeToAsync))]
+	[InlineData(nameof(Microsoft.Maui.Controls.ViewExtensions.ScaleToAsync))]
+	[InlineData(nameof(Microsoft.Maui.Controls.ViewExtensions.RotateYToAsync))]
+	public Task MauiToAnimation_WhenAPropertyChangedHandlerThrowsInsideAFrame_ThrowsIntoTheTickerCompletesItsTaskAndLeavesThePropertyUnableToChange(string animationName) => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var (property, startValue, targetValue, startAnimation) = CreateMauiToAnimation(view, animationName);
+		var exceptionMessage = CreateUniqueExceptionMessage();
+		var hasThrown = ThrowOnTheFirstChangeAfterReachingAndGetHasThrown(view, property, startValue, exceptionMessage, shouldCountTheValueAlreadyReached: true);
+		using var traceRecorder = new FrameExceptionTraceRecorder(exceptionMessage);
+
+		var run = startAnimation();
+		var runException = await Record.ExceptionAsync(() => run.WaitAsync(waitTimeout, token));
+
+		hasThrown().Should().BeTrue();
+		traceRecorder.ExceptionsThatReachedTheTicker.Should().ContainSingle("MAUI's frame callback does not catch the handler's exception");
+		runException.Should().BeNull("the exception never reaches the Task MAUI returns");
+		run.Result.Should().BeFalse("the animation keeps ticking after the exception and ends normally");
+
+		var valueLeftByTheThrowingWrite = (double)view.GetValue(property);
+		valueLeftByTheThrowingWrite.Should().NotBeApproximately(targetValue, precision, "MAUI's BindableObject queues every later write of the property and never applies it");
+		view.SetValue(property, startValue);
+		((double)view.GetValue(property)).Should().Be(valueLeftByTheThrowingWrite);
+	}, TestContext.Current.CancellationToken);
+
+	static (BaseAnimation Animation, BindableProperty Property, double ValueToReach) CreateAnimationThatReturnsTheView(string animationName) => animationName switch
+	{
+		nameof(ScaleAnimation) => (new ScaleAnimation { Length = functionalTestLength }, VisualElement.ScaleProperty, ScaleAnimationDefaults.Scale),
+		nameof(FadeAnimation) => (new FadeAnimation { Length = functionalTestLength }, VisualElement.OpacityProperty, FadeAnimationDefaults.Opacity),
+		nameof(FlipHorizontalAnimation) => (new FlipHorizontalAnimation { Length = functionalTestLength }, VisualElement.RotationYProperty, FlipHorizontalAnimationDefaults.Rotation),
+		nameof(FlipVerticalAnimation) => (new FlipVerticalAnimation { Length = functionalTestLength }, VisualElement.RotationXProperty, FlipVerticalAnimationDefaults.Rotation),
+		_ => throw new ArgumentOutOfRangeException(nameof(animationName), animationName, null)
+	};
+
+	static (BindableProperty Property, double StartValue, double TargetValue, Func<Task<bool>> StartAnimation) CreateMauiToAnimation(VisualElement view, string animationName) => animationName switch
+	{
+		nameof(Microsoft.Maui.Controls.ViewExtensions.FadeToAsync) => (VisualElement.OpacityProperty, view.Opacity, 0.3, () => view.FadeToAsync(0.3, functionalTestLength)),
+		nameof(Microsoft.Maui.Controls.ViewExtensions.ScaleToAsync) => (VisualElement.ScaleProperty, view.Scale, 1.2, () => view.ScaleToAsync(1.2, functionalTestLength)),
+		nameof(Microsoft.Maui.Controls.ViewExtensions.RotateYToAsync) => (VisualElement.RotationYProperty, view.RotationY, 90, () => view.RotateYToAsync(90, functionalTestLength)),
+		_ => throw new ArgumentOutOfRangeException(nameof(animationName), animationName, null)
+	};
+
+	// Trace listeners are process-wide, so the message tells this test's exception apart from those of tests that run at the same time
+	static string CreateUniqueExceptionMessage() => string.Create(CultureInfo.InvariantCulture, $"Thrown by a PropertyChanged handler inside a frame ({Guid.NewGuid():N}).");
+
+	// Throws once: MAUI leaves a property whose PropertyChanged handler threw unable to change, so no later write raises the handler again
+	static Func<bool> ThrowOnTheFirstChangeAfterReachingAndGetHasThrown(VisualElement view, BindableProperty property, double valueToReach, string exceptionMessage, bool shouldCountTheValueAlreadyReached = false)
+	{
+		var hasReachedTheValue = shouldCountTheValueAlreadyReached;
+		var hasThrown = false;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (hasThrown || e.PropertyName != property.PropertyName)
+			{
+				return;
+			}
+
+			if (!hasReachedTheValue)
+			{
+				hasReachedTheValue = Math.Abs((double)view.GetValue(property) - valueToReach) < precision;
+				return;
+			}
+
+			hasThrown = true;
+			throw new InvalidOperationException(exceptionMessage);
+		};
+
+		return () => hasThrown;
+	}
+
+	// The mock ticker reports an exception that escaped a frame with Trace.WriteLine, AnimationBehavior one that it suppressed with Trace.TraceInformation
+	sealed class FrameExceptionTraceRecorder : TraceListener
+	{
+		readonly string exceptionMessage;
+		readonly List<string> exceptionsThatReachedTheTicker = [];
+		readonly List<string> suppressedExceptionReports = [];
+
+		public FrameExceptionTraceRecorder(string exceptionMessage)
+		{
+			this.exceptionMessage = exceptionMessage;
+			Trace.Listeners.Add(this);
+		}
+
+		public IReadOnlyList<string> ExceptionsThatReachedTheTicker
+		{
+			get
+			{
+				lock (exceptionsThatReachedTheTicker)
+				{
+					return [.. exceptionsThatReachedTheTicker];
+				}
+			}
+		}
+
+		public IReadOnlyList<string> SuppressedExceptionReports
+		{
+			get
+			{
+				lock (suppressedExceptionReports)
+				{
+					return [.. suppressedExceptionReports];
+				}
+			}
+		}
+
+		public override void TraceEvent(TraceEventCache? eventCache, string source, TraceEventType eventType, int id, string? format, params object?[]? args)
+		{
+			if (format is not null && args is not null)
+			{
+				RecordIfMatching(suppressedExceptionReports, string.Format(CultureInfo.InvariantCulture, format, args));
+			}
+		}
+
+		public override void TraceEvent(TraceEventCache? eventCache, string source, TraceEventType eventType, int id, string? message) =>
+			RecordIfMatching(suppressedExceptionReports, message);
+
+		public override void Write(string? message)
+		{
+		}
+
+		public override void WriteLine(string? message) => RecordIfMatching(exceptionsThatReachedTheTicker, message);
+
+		protected override void Dispose(bool disposing)
+		{
+			Trace.Listeners.Remove(this);
+			base.Dispose(disposing);
+		}
+
+		void RecordIfMatching(List<string> messages, string? message)
+		{
+			if (message?.Contains(exceptionMessage, StringComparison.Ordinal) is true)
+			{
+				lock (messages)
+				{
+					messages.Add(message);
+				}
+			}
+		}
+	}
+}
