@@ -234,6 +234,39 @@ public class AnimatedPropertyBindingTests : BaseAnimationTest
 		view.Scale.Should().Be(lastNotifiedScale);
 	}, TestContext.Current.CancellationToken);
 
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task HeartbeatAnimation_WithAVisualStateChangeWhileItRuns_RaisesPropertyChangedForEveryLaterChangeOfTheScale() => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateViewInAVisualStateThatSetsScale(0.95);
+		view.EnableAnimations();
+		VisualStateManager.GoToState(view, "Normal").Should().BeTrue();
+		view.Scale = 0.8;
+		var lastNotifiedScale = view.Scale;
+		view.PropertyChanged += (_, e) => lastNotifiedScale = e.PropertyName == nameof(VisualElement.Scale) ? view.Scale : lastNotifiedScale;
+		var frames = 0;
+
+		using (view.ObserveAnimationFrames(_ =>
+		{
+			if (++frames == 3)
+			{
+				VisualStateManager.GoToState(view, "Pressed");
+			}
+		}))
+		{
+			await new HeartbeatAnimation { Length = functionalTestLength }.Animate(view, token).WaitAsync(waitTimeout, token);
+		}
+
+		var scaleAfterTheRun = view.Scale;
+		var notifiedScaleAfterTheRun = lastNotifiedScale;
+		VisualStateManager.GoToState(view, "Normal");
+
+		frames.Should().BeGreaterThan(3);
+		scaleAfterTheRun.Should().Be(0.95, "the pressed state still applies after the run");
+		scaleAfterTheRun.Should().Be(notifiedScaleAfterTheRun);
+		view.Scale.Should().Be(lastNotifiedScale);
+		view.Scale.Should().Be(0.8);
+	}, TestContext.Current.CancellationToken);
+
 	[Fact]
 	public void SetValueFromRenderer_OverAnAppWriteMadeMeanwhile_LetsTheNextOneWaySourceChangeSurfaceTheAppWriteWithoutPropertyChanged()
 	{
