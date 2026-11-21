@@ -1,4 +1,5 @@
-﻿using CommunityToolkit.Maui.Animations;
+﻿using System.ComponentModel;
+using CommunityToolkit.Maui.Animations;
 using CommunityToolkit.Maui.UnitTests.Mocks;
 using FluentAssertions;
 using Xunit;
@@ -22,6 +23,13 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 	public static TheoryData<string> TranslatingSeekerNames { get; } = [nameof(BounceAnimation), nameof(ShakeAnimation), nameof(WobbleAnimation)];
 
 	public static TheoryData<string, bool> SeekersAndWhetherAPropertyChangedHandlerBatchesTheView { get; } = new()
+	{
+		{ nameof(BounceAnimation), false }, { nameof(BounceAnimation), true },
+		{ nameof(ShakeAnimation), false }, { nameof(ShakeAnimation), true },
+		{ nameof(WobbleAnimation), false }, { nameof(WobbleAnimation), true },
+	};
+
+	public static TheoryData<string, bool> SeekersAndWhetherTheAppWritesTheTranslationFirst { get; } = new()
 	{
 		{ nameof(BounceAnimation), false }, { nameof(BounceAnimation), true },
 		{ nameof(ShakeAnimation), false }, { nameof(ShakeAnimation), true },
@@ -115,6 +123,47 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
 		((double)view.GetValue(translationProperty)).Should().Be(appTranslation, "the app wrote the translation after the seeker's last frame, so nothing but the app's value is left to keep");
+	}, TestContext.Current.CancellationToken);
+
+	// The handler runs inside the seeker's own write, so the cancelled run restores the view before that write has returned
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(SeekersAndWhetherTheAppWritesTheTranslationFirst))]
+	public Task Seeker_CancelledFromAPropertyChangedHandlerOfItsOwnWrite_RestoresTheUnderlyingTranslation(string seekerName, bool doesTheAppWriteTheTranslationFirst) => RunOnSingleThreadAsync(async token =>
+	{
+		const double appTranslation = 55;
+		using var seekerTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var translationProperty = GetTranslationProperty(seekerName);
+		var underlyingTranslation = (double)view.GetValue(translationProperty);
+		var translationRightAfterCancelling = double.NaN;
+
+		var movedTask = WaitForPropertyAsync(view, translationProperty, token, translation => Math.Abs(translation - underlyingTranslation) > precision);
+		var run = CreateSeeker(seekerName, longRunLength).Animate(view, seekerTokenSource.Token);
+		await movedTask;
+
+		if (doesTheAppWriteTheTranslationFirst)
+		{
+			view.SetValue(translationProperty, appTranslation);
+			underlyingTranslation = appTranslation;
+		}
+
+		view.PropertyChanged += CancelFromTheSeekersNextWrite;
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		translationRightAfterCancelling.Should().BeApproximately(underlyingTranslation, precision, "the cancelled run restores the translation without the seeker's offset before Cancel returns");
+		((double)view.GetValue(translationProperty)).Should().BeApproximately(underlyingTranslation, precision);
+
+		void CancelFromTheSeekersNextWrite(object? sender, PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName != translationProperty.PropertyName)
+			{
+				return;
+			}
+
+			view.PropertyChanged -= CancelFromTheSeekersNextWrite;
+			seekerTokenSource.Cancel();
+			translationRightAfterCancelling = (double)view.GetValue(translationProperty);
+		}
 	}, TestContext.Current.CancellationToken);
 
 	// Copilot's numbers: the hop puts the view at -105 on the third frame, so the translation's last write of -105 changes nothing and raises no PropertyChanged
