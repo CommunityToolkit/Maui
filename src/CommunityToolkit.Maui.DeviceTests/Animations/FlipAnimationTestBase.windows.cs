@@ -110,6 +110,30 @@ public abstract partial class FlipAnimationTestBase<TAnimation>
 		});
 	}
 
+	// A takeover flip whose first write is already 0 never makes MAUI write a projection, yet the one MAUI left from the flip it took over is stale
+	[Fact]
+	public async Task FlipThatTakesOverATurningFlipWithoutTurningTheViewClearsTheProjectionMauiLeft()
+	{
+		SetupBuilder();
+
+		var originalValues = OriginalValuesFromZeroWithOtherTransformsSet;
+		var view = CreateAnimatedView(originalValues);
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			var turningFlipRun = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
+			{
+				var takeover = CreateAnimation();
+				takeover.Rotation = 0;
+				takeover.Length = 20;
+				_ = takeover.Animate(view);
+			});
+
+			await turningFlipRun.WaitAsync(waitTimeout);
+			await AssertStaysAtOriginalValuesAsync(handler, view, originalValues, nativeStateAtRest, "after a flip that took over a turning flip without turning the view");
+		});
+	}
+
 	async Task AssertFlipThatNeverTurnsTheViewKeepsAppProjectionAsync(Func<Projection> createAppProjection)
 	{
 		SetupBuilder();

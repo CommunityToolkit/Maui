@@ -1,17 +1,32 @@
 ﻿namespace CommunityToolkit.Maui.Animations;
 
-static partial class FlipProjection
+sealed partial class FlipProjection
 {
-	public static object? GetCurrent(VisualElement view)
+	FlipProjection()
 	{
-		object? projection = null;
-		GetCurrentProjection(view, ref projection);
-		return projection;
 	}
 
-	public static void RemoveIfStale(VisualElement view, object? projectionAtStart) => RemoveStaleProjection(view, projectionAtStart);
+	public static FlipProjection StartTracking(VisualElement view)
+	{
+		var flipProjection = new FlipProjection();
+		flipProjection.StartTrackingPlatformProjection(view);
+		return flipProjection;
+	}
 
-	static partial void GetCurrentProjection(VisualElement view, ref object? projection);
+	public void StopTrackingAndRemoveIfStale(VisualElement view) => StopTrackingAndRemoveStalePlatformProjection(view);
 
-	static partial void RemoveStaleProjection(VisualElement view, object? projectionAtStart);
+	// WinUI stores PlaneProjection rotations as float, so a double read back from it differs from the view's double
+	internal static bool IsWhatMauiWritesFor(VisualElement view, double projectionRotationX, double projectionRotationY, double projectionRotationZ)
+	{
+		var isViewTurned = view.RotationX != 0 || view.RotationY != 0;
+
+		return isViewTurned
+			&& (float)projectionRotationX == (float)-view.RotationX
+			&& (float)projectionRotationY == (float)-view.RotationY
+			&& (float)projectionRotationZ == (float)-view.Rotation;
+	}
+
+	partial void StartTrackingPlatformProjection(VisualElement view);
+
+	partial void StopTrackingAndRemoveStalePlatformProjection(VisualElement view);
 }

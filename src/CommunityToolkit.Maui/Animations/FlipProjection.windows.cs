@@ -3,26 +3,73 @@ using Microsoft.UI.Xaml.Media;
 
 namespace CommunityToolkit.Maui.Animations;
 
-static partial class FlipProjection
+sealed partial class FlipProjection
 {
-	static partial void GetCurrentProjection(VisualElement view, ref object? projection) => projection = GetTransformedView(view)?.Projection;
+	FrameworkElement? observedElement;
+	long projectionChangedToken;
+	PlaneProjection? lastProjectionWrittenByMaui;
+	EventHandler? handlerChangedHandler;
 
-	// .NET MAUI on Windows keeps the old PlaneProjection when RotationX and RotationY return to 0 while another transform is set.
-	// MAUI writes a new PlaneProjection whenever the view turns and never another type, so the projection the flip started with, or another type, belongs to the app and stays.
-	static partial void RemoveStaleProjection(VisualElement view, object? projectionAtStart)
+	partial void StartTrackingPlatformProjection(VisualElement view)
 	{
-		if (view.RotationX != 0 || view.RotationY != 0)
+		handlerChangedHandler = (_, _) => ObserveTransformedView(view);
+		view.HandlerChanged += handlerChangedHandler;
+		ObserveTransformedView(view);
+	}
+
+	// MAUI keeps its last PlaneProjection when X and Y return to 0 while another transform is set.
+	// Only the instance MAUI wrote during the flip is known not to be the app's.
+	partial void StopTrackingAndRemoveStalePlatformProjection(VisualElement view)
+	{
+		var element = observedElement;
+		StopObservingTransformedView();
+
+		if (handlerChangedHandler is not null)
+		{
+			view.HandlerChanged -= handlerChangedHandler;
+			handlerChangedHandler = null;
+		}
+
+		var isViewAtRest = view.RotationX == 0 && view.RotationY == 0;
+		if (isViewAtRest
+			&& lastProjectionWrittenByMaui is not null
+			&& element?.Projection is PlaneProjection current
+			&& ReferenceEquals(current, lastProjectionWrittenByMaui))
+		{
+			element.Projection = null;
+		}
+
+		lastProjectionWrittenByMaui = null;
+	}
+
+	static FrameworkElement? GetTransformedView(VisualElement view) =>
+		view.Handler is IPlatformViewHandler handler ? (handler.ContainerView ?? handler.PlatformView) as FrameworkElement : null;
+
+	void ObserveTransformedView(VisualElement view)
+	{
+		StopObservingTransformedView();
+
+		observedElement = GetTransformedView(view);
+		if (observedElement is null)
 		{
 			return;
 		}
 
-		if (GetTransformedView(view) is FrameworkElement platformView && platformView.Projection is PlaneProjection projection && !ReferenceEquals(projection, projectionAtStart))
-		{
-			platformView.Projection = null;
-		}
+		projectionChangedToken = observedElement.RegisterPropertyChangedCallback(UIElement.ProjectionProperty, (sender, _) => RecordIfWrittenByMaui(view, ((UIElement)sender).Projection));
+		RecordIfWrittenByMaui(view, observedElement.Projection);
 	}
 
-	// .NET MAUI's mappers write the transforms to the container view when the handler has one (ToPlatform())
-	static FrameworkElement? GetTransformedView(VisualElement view) =>
-		view.Handler is IPlatformViewHandler handler ? (handler.ContainerView ?? handler.PlatformView) as FrameworkElement : null;
+	void StopObservingTransformedView()
+	{
+		observedElement?.UnregisterPropertyChangedCallback(UIElement.ProjectionProperty, projectionChangedToken);
+		observedElement = null;
+	}
+
+	void RecordIfWrittenByMaui(VisualElement view, Projection? projection)
+	{
+		if (projection is PlaneProjection plane && IsWhatMauiWritesFor(view, plane.RotationX, plane.RotationY, plane.RotationZ))
+		{
+			lastProjectionWrittenByMaui = plane;
+		}
+	}
 }

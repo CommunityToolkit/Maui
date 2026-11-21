@@ -34,28 +34,34 @@ public partial class FlipVerticalAnimation() : RotateAnimation(FlipVerticalAnima
 	async Task FlipAsync(VisualElement view, CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
-		var projectionAtStart = FlipProjection.GetCurrent(view);
-		StopAnimationsOf(view, VisualElement.RotationXProperty, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateXToAsync));
-
-		var tracker = AnimatedPropertyTracker.GetOrCreate(view, VisualElement.RotationXProperty);
-		var (flipId, originalRotationX) = tracker.StartAnimationAndGetOriginalValue(view.RotationX);
-
-		var halfLength = Length / 2;
-
+		var projectionTracker = FlipProjection.StartTracking(view);
 		try
 		{
-			if (await TryFlipToRotationAsync(Rotation) && tracker.IsLatest(flipId))
+			StopAnimationsOf(view, VisualElement.RotationXProperty, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateXToAsync));
+
+			var tracker = AnimatedPropertyTracker.GetOrCreate(view, VisualElement.RotationXProperty);
+			var (flipId, originalRotationX) = tracker.StartAnimationAndGetOriginalValue(view.RotationX);
+
+			var halfLength = Length / 2;
+
+			Task<bool> TryFlipToRotationAsync(double rotationX) =>
+				TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.RotationXProperty, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateXToAsync), flipId, originalRotationX, () => view.RotateXToAsync(rotationX, halfLength, Easing, CancellationToken.None), token);
+
+			try
 			{
-				await TryFlipToRotationAsync(originalRotationX);
+				if (await TryFlipToRotationAsync(Rotation) && tracker.IsLatest(flipId))
+				{
+					await TryFlipToRotationAsync(originalRotationX);
+				}
+			}
+			finally
+			{
+				tracker.EndAnimation(flipId, view.RotationX);
 			}
 		}
 		finally
 		{
-			tracker.EndAnimation(flipId, view.RotationX);
-			FlipProjection.RemoveIfStale(view, projectionAtStart);
+			projectionTracker.StopTrackingAndRemoveIfStale(view);
 		}
-
-		Task<bool> TryFlipToRotationAsync(double rotationX) =>
-			TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.RotationXProperty, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateXToAsync), flipId, originalRotationX, () => view.RotateXToAsync(rotationX, halfLength, Easing, CancellationToken.None), token);
 	}
 }
