@@ -188,8 +188,7 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 		};
 
 		await run.WaitAsync(waitTimeout, token);
-		replacingRun.Should().NotBeNull();
-		await replacingRun!.WaitAsync(waitTimeout, token);
+		await (replacingRun ?? throw new InvalidOperationException("The Scale PropertyChanged handler did not start the replacing run.")).WaitAsync(waitTimeout, token);
 		view.Rotation.Should().BeApproximately(originalRotation, precision);
 	}, TestContext.Current.CancellationToken);
 
@@ -213,8 +212,7 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 		};
 
 		await run.WaitAsync(waitTimeout, token);
-		replacingRun.Should().NotBeNull();
-		await replacingRun!.WaitAsync(waitTimeout, token);
+		await (replacingRun ?? throw new InvalidOperationException("The Scale PropertyChanged handler did not start the replacing run.")).WaitAsync(waitTimeout, token);
 		view.Rotation.Should().BeApproximately(originalRotation, precision);
 	}, TestContext.Current.CancellationToken);
 

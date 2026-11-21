@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using CommunityToolkit.Maui.Animations;
@@ -951,7 +951,7 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 		SetupBuilder();
 
 		var view = CreateAnimatedView([(VisualElement.TranslationXProperty, originalTranslationX), (VisualElement.TranslationYProperty, originalTranslationY)]);
-		var shake = new ShakeAnimation { Length = 3 * runLength };
+		var shake = new ShakeAnimation { Length = seekerLengthFarBeyondTheWait };
 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
@@ -991,7 +991,7 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 		});
 	}
 
-	// With the system's animations off MAUI plays every frame and the finished callback inside Commit, where a run left registered would outlive its Task
+	// With the system's animations off MAUI plays the last frame and the finished callback inside Commit, where a run left registered would outlive its Task
 	[Fact]
 	public async Task SeekerWhoseHandlerThrowsWithTheSystemsAnimationsOffFaultsItsTaskAndLeavesNoAnimationRunning()
 	{

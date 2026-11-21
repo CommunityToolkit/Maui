@@ -126,7 +126,7 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 		view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle).Should().BeFalse();
 	}, TestContext.Current.CancellationToken);
 
-	// With the system's animations off, MAUI plays every frame and the finished callback inside Commit
+	// With the system's animations off, MAUI plays the last frame and the finished callback inside Commit
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task TadaAnimation_WithSystemAnimationsOff_WhenAPropertyChangedHandlerThrows_FaultsTheTaskAndLeavesNoAnimationRunning() => RunOnSingleThreadAsync(async token =>
 	{
