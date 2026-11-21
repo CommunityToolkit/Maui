@@ -14,9 +14,11 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
 		using var runTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
-		CancelOnFirstChange(view, nameof(VisualElement.Scale), runTokenSource);
+		var firstChange = WaitForAnyChangeAsync(view, CaptureValues(view), token);
 
 		var run = new TadaAnimation().Animate(view, runTokenSource.Token);
+		await firstChange;
+		CancelOnNextChange(view, nameof(VisualElement.Scale), runTokenSource);
 
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
 		AssertValuesEqual(view, startingValues);
@@ -28,9 +30,11 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
 		using var runTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
-		CancelOnFirstChange(view, nameof(VisualElement.ScaleX), runTokenSource);
+		var firstChange = WaitForAnyChangeAsync(view, CaptureValues(view), token);
 
 		var run = new RubberBandAnimation().Animate(view, runTokenSource.Token);
+		await firstChange;
+		CancelOnNextChange(view, nameof(VisualElement.ScaleX), runTokenSource);
 
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
 		AssertValuesEqual(view, startingValues);
@@ -43,9 +47,11 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var originalRotation = view.Rotation;
 		using var runTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
-		CancelOnFirstChange(view, nameof(VisualElement.TranslationX), runTokenSource);
+		var firstChange = WaitForAnyChangeAsync(view, CaptureValues(view), token);
 
 		var run = new WobbleAnimation().Animate(view, runTokenSource.Token);
+		await firstChange;
+		CancelOnNextChange(view, nameof(VisualElement.TranslationX), runTokenSource);
 
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
 		view.Rotation.Should().BeApproximately(originalRotation, precision);
@@ -95,7 +101,8 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
-	static void CancelOnFirstChange(VisualElement view, string propertyName, CancellationTokenSource runTokenSource)
+	// Armed only after the run's first frame: the test ticker plays that frame inside Commit, before the run listens to its token
+	static void CancelOnNextChange(VisualElement view, string propertyName, CancellationTokenSource runTokenSource)
 	{
 		view.PropertyChanged += (_, e) =>
 		{
