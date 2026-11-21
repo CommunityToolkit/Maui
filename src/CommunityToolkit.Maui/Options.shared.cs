@@ -50,7 +50,7 @@ public class Options : Core.Options
 	/// </summary>
 	/// <remarks>
 	/// Default value is false.
-	/// Covers the exceptions that the animation's <see cref="Task"/> reports, such as one that a PropertyChanged handler throws inside an attention seeker's frame.
+	/// Covers the exceptions that the animation's <see cref="Task"/> reports, such as one that a PropertyChanged handler throws inside an animation's frame.
 	/// </remarks>
 	public void SetShouldSuppressExceptionsInAnimations(bool value) => ShouldSuppressExceptionsInAnimations = value;
 

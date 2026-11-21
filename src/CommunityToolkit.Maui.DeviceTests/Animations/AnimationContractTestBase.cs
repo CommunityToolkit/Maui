@@ -295,7 +295,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		SetupBuilder();
 
 		var view = CreateAnimatedView(OriginalValues);
-		var source = BindOneWay(view);
+		var source = BindOneWayAndGetSource(view);
 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
@@ -313,7 +313,9 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		SetupBuilder();
 
 		var view = CreateAnimatedView(OriginalValues);
-		var source = BindOneWay(view);
+		var source = BindOneWayAndGetSource(view);
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == PeakProperty.PropertyName ? (double)view.GetValue(PeakProperty) : lastNotifiedValue;
 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
@@ -322,7 +324,48 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			await run.WaitAsync(waitTimeout);
 			source.Value = GetValueBetweenOriginalAndPeak() + (PeakValue - GetValueBetweenOriginalAndPeak()) / 2;
 
-			AssertPlatformViewFollows(handler, view, nativeStateAtRest, "after an app write during the run and a source change that followed the run");
+			// The run ends with the app's value, so the platform view is not at rest here, and a later source change may stay beneath it
+			var mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} (after an app write during the run and a source change that followed the run)");
+			Assert.Equal(lastNotifiedValue, (double)view.GetValue(PeakProperty), peakTolerance);
+		});
+	}
+
+	[Fact]
+	public async Task AnimateWhenAPropertyChangedHandlerAnswersAnAnimatedWriteKeepsThePlatformViewInSync()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var source = BindOneWayAndGetSource(view);
+		var valueTheHandlerSets = GetValueBetweenOriginalAndPeak();
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		var hasAnswered = false;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != PeakProperty.PropertyName)
+			{
+				return;
+			}
+
+			if (!hasAnswered && IsMidRun((double)view.GetValue(PeakProperty)) && !IsAtPeak((double)view.GetValue(PeakProperty)))
+			{
+				hasAnswered = true;
+				view.SetValue(PeakProperty, valueTheHandlerSets);
+			}
+
+			lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		};
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+			source.Value = GetOriginalPeakValue() + (PeakValue - GetOriginalPeakValue()) / 4;
+
+			Assert.True(hasAnswered, "The handler never answered an animated write.");
+			var mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} (after a handler answered an animated write and a source change that followed the run)");
+			Assert.Equal(lastNotifiedValue, (double)view.GetValue(PeakProperty), peakTolerance);
 		});
 	}
 
@@ -339,13 +382,11 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 	bool IsAtPeak(double value) => Math.Abs(value - PeakValue) <= peakTolerance;
 
 	// A third of the way to the peak: the run moves the view, and most of it is still ahead
-	bool IsMidRun(double value)
-	{
-		var originalValue = OriginalValues.Single(original => original.Property == PeakProperty).Value;
-		return Math.Abs(value - originalValue) >= Math.Abs(PeakValue - originalValue) / 3;
-	}
+	bool IsMidRun(double value) => Math.Abs(value - GetOriginalPeakValue()) >= Math.Abs(PeakValue - GetOriginalPeakValue()) / 3;
 
-	ValueSource BindOneWay(VisualElement view)
+	double GetOriginalPeakValue() => OriginalValues.Single(original => original.Property == PeakProperty).Value;
+
+	ValueSource BindOneWayAndGetSource(VisualElement view)
 	{
 		var source = new ValueSource { Value = (double)view.GetValue(PeakProperty) };
 		view.SetBinding(PeakProperty, new Binding(nameof(ValueSource.Value), BindingMode.OneWay, source: source));
@@ -353,7 +394,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		return source;
 	}
 
-	double GetValueBetweenOriginalAndPeak() => OriginalValues.Single(original => original.Property == PeakProperty).Value + (PeakValue - OriginalValues.Single(original => original.Property == PeakProperty).Value) / 2;
+	double GetValueBetweenOriginalAndPeak() => GetOriginalPeakValue() + (PeakValue - GetOriginalPeakValue()) / 2;
 
 	sealed class ValueSource : INotifyPropertyChanged
 	{

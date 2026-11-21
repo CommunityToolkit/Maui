@@ -73,7 +73,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 			catch
 			{
 				hasAnimationEnded = true;
-				TryRestoreAfterFailedAnimation(view, property, writer, animationId, originalValue);
+				RestoreAfterFailedAnimationIfLatest(view, property, writer, animationId, originalValue);
 				throw;
 			}
 
@@ -127,13 +127,11 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 		return false;
 	}
 
-	// Rebuilds .NET MAUI's FadeToAsync, ScaleToAsync, RotateToAsync, RotateYToAsync and RotateXToAsync under their own handle names, so CancelAnimations, AnimationIsRunning and the app's own To animation keep working.
-	// MAUI's versions write through the CLR setter, which outranks a OneWay binding and every Style setter for good, and let a throwing PropertyChanged handler reach the platform ticker.
-	// The Task is a plain TaskCompletionSource: TryAnimateAndRestoreIfStoppedAsync resumes inside the abort and must run before whatever takes over starts
+	// Replaces MAUI's FadeToAsync, ScaleToAsync, RotateToAsync, RotateYToAsync and RotateXToAsync under their handle names: MAUI's CLR-setter writes outrank bindings for good and a throwing handler crashes the ticker.
+	// A plain TaskCompletionSource, so TryAnimateAndRestoreIfStoppedAsync resumes inside the abort, before whatever takes over starts
 	private protected static Task<bool> AnimateToAsync(VisualElement view, AnimatedValueWriter writer, string animationHandle, double targetValue, uint length, Easing? easing)
 	{
 		var animationEndedSource = new TaskCompletionSource<bool>();
-		var weakView = new WeakReference<VisualElement>(view);
 		Exception? frameException = null;
 
 		// With the system's animations off, every frame and the finished callback run inside Commit, which must not see an abort
@@ -161,7 +159,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 
 		void WriteFrame(double value)
 		{
-			if (frameException is not null || !weakView.TryGetTarget(out var viewToAnimate))
+			if (frameException is not null)
 			{
 				return;
 			}
@@ -173,17 +171,23 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 			}
 			catch (Exception exception)
 			{
+				// A handler that already ended the run, then threw, must not abort the app's animation that took the handle over
+				if (animationEndedSource.Task.IsCompleted)
+				{
+					throw;
+				}
+
 				frameException = exception;
 
 				if (!isCommitting)
 				{
-					viewToAnimate.AbortAnimation(animationHandle);
+					view.AbortAnimation(animationHandle);
 				}
 			}
 		}
 	}
 
-	static void TryRestoreAfterFailedAnimation(VisualElement view, BindableProperty property, AnimatedValueWriter writer, int animationId, double originalValue)
+	static void RestoreAfterFailedAnimationIfLatest(VisualElement view, BindableProperty property, AnimatedValueWriter writer, int animationId, double originalValue)
 	{
 		if (!AnimatedPropertyTracker.GetOrCreate(view, property).IsLatest(animationId))
 		{

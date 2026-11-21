@@ -46,7 +46,7 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 	{
 		var property = GetAnimatableProperty(propertyName);
 		var view = CreateAnimatedViewWithNonDefaultValues();
-		var source = BindOneWay(view, property);
+		var source = BindOneWayAndGetSource(view, property);
 		var lastNotifiedValue = (double)view.GetValue(property);
 		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == propertyName ? (double)view.GetValue(property) : lastNotifiedValue;
 		var frames = 0;
@@ -67,6 +67,89 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 		frames.Should().BeGreaterThan(frameToActOn);
 		((double)view.GetValue(property)).Should().Be(lastNotifiedValue);
 	}, TestContext.Current.CancellationToken);
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(TheFirstAnimatedPropertyOfEveryAnimation))]
+	public Task Animate_WhenAPropertyChangedHandlerAnswersAnAnimatedWriteWithALocalWrite_RaisesPropertyChangedForEveryLaterChange(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	{
+		const double valueTheHandlerClampsTo = 0.85;
+		var property = GetAnimatableProperty(propertyName);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = BindOneWayAndGetSource(view, property);
+		var valueBeforeTheRun = (double)view.GetValue(property);
+		var lastNotifiedValue = valueBeforeTheRun;
+		var hasClamped = false;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != propertyName)
+			{
+				return;
+			}
+
+			if (!hasClamped && Math.Abs((double)view.GetValue(property) - valueBeforeTheRun) > 0.05 && Math.Abs((double)view.GetValue(property) - valueTheHandlerClampsTo) > precision)
+			{
+				hasClamped = true;
+				view.SetValue(property, valueTheHandlerClampsTo);
+			}
+
+			lastNotifiedValue = (double)view.GetValue(property);
+		};
+
+		await CreateAnimation(animationName).Animate(view, token).WaitAsync(waitTimeout, token);
+		source.Value = laterSourceValue;
+
+		hasClamped.Should().BeTrue();
+		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
+	}, TestContext.Current.CancellationToken);
+
+	[Fact]
+	public void RestoreValue_AfterAnAppWriteBetweenCreatingTheWriterAndItsFirstFrame_LeavesTheViewInSyncWithTheLastNotifiedValue()
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = BindOneWayAndGetSource(view, VisualElement.ScaleProperty);
+		var lastNotifiedValue = view.Scale;
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == nameof(VisualElement.Scale) ? view.Scale : lastNotifiedValue;
+		var writer = new AnimatedValueWriter(view, VisualElement.ScaleProperty);
+
+		view.SetValue(VisualElement.ScaleProperty, appsValue);
+		writer.WriteFrame(1.1);
+		writer.RestoreValue(valueBeforeTheRun);
+		source.Value = laterSourceValue;
+
+		view.Scale.Should().Be(lastNotifiedValue);
+	}
+
+	[Fact]
+	public void RestoreValue_CalledByAPropertyChangedHandlerInsideTheWritersOwnWrite_LetsTheBindingFollowItsSource()
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = BindOneWayAndGetSource(view, VisualElement.ScaleProperty);
+		var lastNotifiedValue = view.Scale;
+		var writer = new AnimatedValueWriter(view, VisualElement.ScaleProperty);
+		var hasRestored = false;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != nameof(VisualElement.Scale))
+			{
+				return;
+			}
+
+			if (!hasRestored && Math.Abs(view.Scale - 1.1) < precision)
+			{
+				hasRestored = true;
+				writer.RestoreValue(valueBeforeTheRun);
+			}
+
+			lastNotifiedValue = view.Scale;
+		};
+
+		writer.WriteFrame(1.1);
+		source.Value = laterSourceValue;
+
+		hasRestored.Should().BeTrue();
+		view.Scale.Should().Be(lastNotifiedValue);
+		view.Scale.Should().Be(laterSourceValue, "the restore was the writer's own, so the binding stays in charge");
+	}
 
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(TheFirstAnimatedPropertyOfEveryAnimation))]
@@ -122,7 +205,7 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 	{
 		var property = GetAnimatableProperty(propertyName);
 		var view = CreateAnimatedViewWithNonDefaultValues();
-		var source = BindOneWay(view, property);
+		var source = BindOneWayAndGetSource(view, property);
 		view.SetValue(property, valueBeforeTheRun);
 
 		await CreateAnimation(animationName).Animate(view, token).WaitAsync(waitTimeout, token);
@@ -153,7 +236,7 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 	{
 		var property = GetAnimatableProperty(propertyName);
 		var view = CreateAnimatedViewWithNonDefaultValues();
-		var source = BindOneWay(view, property);
+		var source = BindOneWayAndGetSource(view, property);
 		var originalValue = (double)view.GetValue(property);
 		using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
 
@@ -174,7 +257,7 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 	{
 		var property = GetAnimatableProperty(propertyName);
 		var view = CreateAnimatedViewWithNonDefaultValues();
-		var source = BindOneWay(view, property);
+		var source = BindOneWayAndGetSource(view, property);
 
 		var run = CreateAnimation(animationName).Animate(view, token);
 		await WaitForFramesAsync(view, frameToActOn, token);
@@ -243,7 +326,7 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 		Setters = { new Setter { Property = property, Value = value } }
 	};
 
-	static BindingSource BindOneWay(VisualElement view, BindableProperty property)
+	static BindingSource BindOneWayAndGetSource(VisualElement view, BindableProperty property)
 	{
 		var source = new BindingSource { Value = (double)view.GetValue(property) };
 		view.SetBinding(property, new Binding(nameof(BindingSource.Value), BindingMode.OneWay, source: source));

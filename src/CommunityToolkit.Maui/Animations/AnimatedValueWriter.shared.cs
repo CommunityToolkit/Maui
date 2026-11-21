@@ -7,8 +7,9 @@ sealed class AnimatedValueWriter(VisualElement view, BindableProperty property)
 	// A .NET MAUI that boxed on every read would make every read look like another writer's, so it falls back to comparing values
 	readonly bool canSeeAnEqualWrite = ReferenceEquals(view.GetValue(property), view.GetValue(property));
 
-	object? lastWrittenValue;
+	object? lastWrittenValue = view.GetValue(property);
 	bool wasWrittenByAnotherWriter;
+	bool isWriting;
 
 	public double ReadValue() => (double)view.GetValue(property);
 
@@ -16,15 +17,27 @@ sealed class AnimatedValueWriter(VisualElement view, BindableProperty property)
 	{
 		RecordWriteByAnotherWriter();
 
+		var valueBeforeWrite = view.GetValue(property);
+		isWriting = true;
+
 		try
 		{
 			view.SetValueFromRenderer(property, value);
 		}
 		finally
 		{
-			// Read back even when a PropertyChanged handler throws or answers this write, so neither looks like another writer's write next time.
-			// It also counts a TwoWay binding's write-back as this run's own write
-			lastWrittenValue = view.GetValue(property);
+			isWriting = false;
+
+			// A handler's own write inside this one stores another value, which makes it another writer's write.
+			// MAUI queues the writes of a property whose handler threw and leaves it unchanged, and a TwoWay binding's write-back of an equal value stays this run's own
+			var storedValue = view.GetValue(property);
+
+			if (!Equals(storedValue, value) && !Equals(storedValue, valueBeforeWrite))
+			{
+				wasWrittenByAnotherWriter = true;
+			}
+
+			lastWrittenValue = storedValue;
 		}
 	}
 
@@ -47,7 +60,8 @@ sealed class AnimatedValueWriter(VisualElement view, BindableProperty property)
 
 	void RecordWriteByAnotherWriter()
 	{
-		if (lastWrittenValue is null)
+		// A handler that ends the run inside this writer's own write sees the write in progress, which is not another writer's
+		if (isWriting)
 		{
 			return;
 		}

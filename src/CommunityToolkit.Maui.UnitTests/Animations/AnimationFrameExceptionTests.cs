@@ -13,6 +13,8 @@ namespace CommunityToolkit.Maui.UnitTests.Animations;
 // The mock ticker catches an exception that escapes a frame and writes it with Trace.WriteLine; MAUI's platform tickers do not catch it, so on a device it crashes the app
 public class AnimationFrameExceptionTests : BaseAnimationTest
 {
+	const double rotationOfTheAnimatedView = 30;
+
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task TadaAnimation_WhenAPropertyChangedHandlerThrowsWhileTheLastKeyframeReturnsTheScale_FaultsTheReturnedTaskInsteadOfThrowingIntoTheTicker() => RunOnSingleThreadAsync(async token =>
 	{
@@ -38,6 +40,7 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 	[InlineData(nameof(FadeAnimation))]
 	[InlineData(nameof(FlipHorizontalAnimation))]
 	[InlineData(nameof(FlipVerticalAnimation))]
+	[InlineData(nameof(RotateAnimation))]
 	public Task ToolkitAnimation_WhenAPropertyChangedHandlerThrowsWhileTheViewReturnsToItsOriginalValue_FaultsTheReturnedTaskInsteadOfThrowingIntoTheTicker(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
@@ -52,6 +55,84 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 		hasThrown().Should().BeTrue();
 		traceRecorder.ExceptionsThatReachedTheTicker.Should().BeEmpty("an exception thrown inside a frame must fault the run's Task, where AnimationBehavior applies ShouldSuppressExceptionsInAnimations");
 		runException.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be(exceptionMessage);
+		view.AnimationIsRunning(GetMauiHandle(animationName)).Should().BeFalse();
+	}, TestContext.Current.CancellationToken);
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[InlineData(nameof(ScaleAnimation))]
+	[InlineData(nameof(FadeAnimation))]
+	[InlineData(nameof(FlipHorizontalAnimation))]
+	[InlineData(nameof(FlipVerticalAnimation))]
+	[InlineData(nameof(RotateAnimation))]
+	public Task ToolkitAnimation_WhenAPropertyChangedHandlerThrowsOnTheFirstChange_FaultsTheReturnedTaskLeavesNoAnimationRunningAndKeepsTheThrowingFramesValue(string animationName) => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var (animation, property, _) = CreateAnimationThatReturnsTheView(animationName);
+		var exceptionMessage = CreateUniqueExceptionMessage();
+		var valueOfTheThrowingFrame = double.NaN;
+		view.PropertyChanged += (_, e) => valueOfTheThrowingFrame = double.IsNaN(valueOfTheThrowingFrame) && e.PropertyName == property.PropertyName ? (double)view.GetValue(property) : valueOfTheThrowingFrame;
+		var hasThrown = ThrowOnTheFirstChangeAfterReachingAndGetHasThrown(view, property, double.NaN, exceptionMessage, shouldCountTheValueAlreadyReached: true);
+		using var traceRecorder = new FrameExceptionTraceRecorder(exceptionMessage);
+
+		var runException = await Record.ExceptionAsync(() => animation.Animate(view, token).WaitAsync(waitTimeout, token));
+
+		using var assertionScope = new AssertionScope();
+		hasThrown().Should().BeTrue();
+		traceRecorder.ExceptionsThatReachedTheTicker.Should().BeEmpty();
+		runException.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be(exceptionMessage);
+		view.AnimationIsRunning(GetMauiHandle(animationName)).Should().BeFalse();
+		((double)view.GetValue(property)).Should().Be(valueOfTheThrowingFrame, "MAUI leaves the property whose handler threw unable to change");
+	}, TestContext.Current.CancellationToken);
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[InlineData(nameof(ScaleAnimation))]
+	[InlineData(nameof(FadeAnimation))]
+	[InlineData(nameof(FlipHorizontalAnimation))]
+	[InlineData(nameof(FlipVerticalAnimation))]
+	[InlineData(nameof(RotateAnimation))]
+	public Task ToolkitAnimation_WithSystemAnimationsOff_WhenAPropertyChangedHandlerThrows_FaultsTheTaskLeavesNoAnimationRunningAndLetsTheNextRunEnd(string animationName) => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		view.DisableSystemAnimations();
+		var (animation, property, _) = CreateAnimationThatReturnsTheView(animationName);
+		var exceptionMessage = CreateUniqueExceptionMessage();
+		var hasThrown = ThrowOnTheFirstChangeAfterReachingAndGetHasThrown(view, property, double.NaN, exceptionMessage, shouldCountTheValueAlreadyReached: true);
+		using var traceRecorder = new FrameExceptionTraceRecorder(exceptionMessage);
+
+		var runException = await Record.ExceptionAsync(() => animation.Animate(view, token).WaitAsync(waitTimeout, token));
+		var nextRunException = await Record.ExceptionAsync(() => CreateAnimationThatReturnsTheView(animationName).Animation.Animate(view, token).WaitAsync(waitTimeout, token));
+
+		using var assertionScope = new AssertionScope();
+		hasThrown().Should().BeTrue();
+		traceRecorder.ExceptionsThatReachedTheTicker.Should().BeEmpty();
+		runException.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be(exceptionMessage);
+		view.AnimationIsRunning(GetMauiHandle(animationName)).Should().BeFalse();
+		nextRunException.Should().BeNull("the failed run must not leave a state that breaks the next run");
+	}, TestContext.Current.CancellationToken);
+
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task ScaleAnimation_WhenAPropertyChangedHandlerStartsTheAppsScaleToAsyncAndThenThrows_DoesNotAbortTheAppsAnimationAndDoesNotSwallowTheException() => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var exceptionMessage = CreateUniqueExceptionMessage();
+		Task<bool>? appsScaleTask = null;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (appsScaleTask is null && e.PropertyName == nameof(VisualElement.Scale))
+			{
+				appsScaleTask = view.ScaleToAsync(1.7, 64);
+				throw new InvalidOperationException(exceptionMessage);
+			}
+		};
+		using var traceRecorder = new FrameExceptionTraceRecorder(exceptionMessage);
+
+		var runException = await Record.ExceptionAsync(() => new ScaleAnimation { Length = functionalTestLength }.Animate(view, token).WaitAsync(waitTimeout, token));
+		var appsScaleWasAborted = await (appsScaleTask ?? throw new InvalidOperationException("The handler did not run")).WaitAsync(waitTimeout, token);
+
+		using var assertionScope = new AssertionScope();
+		appsScaleWasAborted.Should().BeFalse("the app's animation took over the handle and the toolkit's exception handling must not abort it");
+		runException.Should().BeNull("the run ended before the exception, which therefore goes where MAUI sends it");
+		traceRecorder.ExceptionsThatReachedTheTicker.Should().ContainSingle();
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
@@ -225,12 +306,23 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 		((double)view.GetValue(property)).Should().Be(valueLeftByTheThrowingWrite);
 	}, TestContext.Current.CancellationToken);
 
+	static string GetMauiHandle(string animationName) => animationName switch
+	{
+		nameof(ScaleAnimation) => nameof(Microsoft.Maui.Controls.ViewExtensions.ScaleToAsync),
+		nameof(FadeAnimation) => nameof(Microsoft.Maui.Controls.ViewExtensions.FadeToAsync),
+		nameof(FlipHorizontalAnimation) => nameof(Microsoft.Maui.Controls.ViewExtensions.RotateYToAsync),
+		nameof(FlipVerticalAnimation) => nameof(Microsoft.Maui.Controls.ViewExtensions.RotateXToAsync),
+		nameof(RotateAnimation) => nameof(Microsoft.Maui.Controls.ViewExtensions.RotateToAsync),
+		_ => throw new ArgumentOutOfRangeException(nameof(animationName), animationName, null)
+	};
+
 	static (BaseAnimation Animation, BindableProperty Property, double ValueToReach) CreateAnimationThatReturnsTheView(string animationName) => animationName switch
 	{
 		nameof(ScaleAnimation) => (new ScaleAnimation { Length = functionalTestLength }, VisualElement.ScaleProperty, ScaleAnimationDefaults.Scale),
 		nameof(FadeAnimation) => (new FadeAnimation { Length = functionalTestLength }, VisualElement.OpacityProperty, FadeAnimationDefaults.Opacity),
 		nameof(FlipHorizontalAnimation) => (new FlipHorizontalAnimation { Length = functionalTestLength }, VisualElement.RotationYProperty, FlipHorizontalAnimationDefaults.Rotation),
 		nameof(FlipVerticalAnimation) => (new FlipVerticalAnimation { Length = functionalTestLength }, VisualElement.RotationXProperty, FlipVerticalAnimationDefaults.Rotation),
+		nameof(RotateAnimation) => (new RotateAnimation { Length = functionalTestLength }, VisualElement.RotationProperty, rotationOfTheAnimatedView + RotateAnimationDefaults.Rotation),
 		_ => throw new ArgumentOutOfRangeException(nameof(animationName), animationName, null)
 	};
 

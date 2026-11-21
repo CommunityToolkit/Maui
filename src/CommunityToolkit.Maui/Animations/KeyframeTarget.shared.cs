@@ -165,18 +165,21 @@ sealed class KeyframeTarget
 
 		void WriteComposedValue()
 		{
+			var composedValue = keyframeValue + (baseValue - originalValue);
 			isWriting = true;
 			try
 			{
 				// Adding 0 when nothing else writes the property keeps every frame exactly the keyframe's value
-				view.SetValueFromRenderer(property, keyframeValue + (baseValue - originalValue));
+				view.SetValueFromRenderer(property, composedValue);
 			}
 			finally
 			{
 				isWriting = false;
 
-				// Read back even when a PropertyChanged handler throws or answers this write, so neither looks like another writer's write next time
-				lastWrittenValue = view.GetValue(property);
+				// Read back even when a PropertyChanged handler throws, so that does not look like another writer's write next time.
+				// A handler's own write inside this one stores another value, which no later write may count as this composer's
+				var storedValue = view.GetValue(property);
+				lastWrittenValue = Equals(storedValue, composedValue) ? storedValue : new object();
 			}
 		}
 	}

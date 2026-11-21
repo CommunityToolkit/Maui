@@ -25,6 +25,8 @@ public class FadeAnimationTests : ToAnimationTestBase<FadeAnimation>
 
 	protected override FadeAnimation CreateAnimation() => new() { Opacity = fadedOpacity, Length = fadeLength };
 
+	protected override string MauiAnimationHandle => nameof(Microsoft.Maui.Controls.ViewExtensions.FadeToAsync);
+
 	protected override Task<bool> StartAppsToAnimation(VisualElement view, double target) => view.FadeToAsync(target, runLength, Easing.Linear);
 
 	// An animation started mid-fade must not take the partially faded opacity as the one to return to: the view would stay dim, also after

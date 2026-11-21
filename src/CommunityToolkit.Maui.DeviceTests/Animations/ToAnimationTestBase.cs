@@ -10,7 +10,15 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 	// Longer than the way out of every round-trip To animation here (Fade's is the longest, 800 ms), so the late frame ends it at once
 	protected virtual TimeSpan LateFrameDelay { get; } = TimeSpan.FromMilliseconds(runLength);
 
+	protected abstract string MauiAnimationHandle { get; }
+
 	protected abstract Task<bool> StartAppsToAnimation(VisualElement view, double target);
+
+	[Fact]
+	public Task ThrowingPropertyChangedHandlerFaultsTheTaskAndLeavesNoAnimationRunning() => RunWithAThrowingPropertyChangedHandlerAsync(shouldDisableSystemAnimations: false);
+
+	[Fact]
+	public Task ThrowingPropertyChangedHandlerWithSystemAnimationsOffFaultsTheTaskAndLeavesNoAnimationRunning() => RunWithAThrowingPropertyChangedHandlerAsync(shouldDisableSystemAnimations: true);
 
 	[Fact]
 	public async Task AnimationStartedMidRunStopsTheRunningOneAndReturnsTheViewToItsOriginalValues()
@@ -414,6 +422,39 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 
 			await Task.WhenAll(run, appCode, runStartedByTheApp).WaitAsync(waitTimeout);
 			AssertAtOriginalValues(handler, view, OriginalValues, nativeStateAtRest, "after both runs ended");
+		});
+	}
+
+	async Task RunWithAThrowingPropertyChangedHandlerAsync(bool shouldDisableSystemAnimations)
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			if (shouldDisableSystemAnimations)
+			{
+				await DisableSystemAnimationsAsync(handler);
+			}
+
+			var hasThrown = false;
+			view.PropertyChanged += (_, e) =>
+			{
+				if (!hasThrown && e.PropertyName == PeakProperty.PropertyName)
+				{
+					hasThrown = true;
+					throw new InvalidOperationException("Thrown by a PropertyChanged handler inside a frame.");
+				}
+			};
+
+			var runException = await Record.ExceptionAsync(() => CreateAnimation().Animate(view).WaitAsync(waitTimeout));
+
+			Assert.True(hasThrown, "The handler never saw an animated write.");
+			Assert.IsType<InvalidOperationException>(runException);
+			Assert.False(view.AnimationIsRunning(MauiAnimationHandle), $"The failed run left {MauiAnimationHandle} running.");
+			var mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} (after a PropertyChanged handler threw inside a frame)");
 		});
 	}
 }
