@@ -45,14 +45,15 @@ public partial class ScaleAnimation() : BaseAnimation(ScaleAnimationDefaults.Len
 
 		var tracker = AnimatedPropertyTracker.GetOrCreate(view, VisualElement.ScaleProperty);
 		var (scaleId, originalScale) = tracker.StartAnimationAndGetOriginalValue(view.Scale);
+		var writer = new AnimatedValueWriter(view, VisualElement.ScaleProperty);
 
 		var halfLength = Length / 2;
 
 		try
 		{
-			if (await TryScaleToValueAsync(Scale) && tracker.IsLatest(scaleId))
+			if (await TryScaleToValueAsync(Scale) && tracker.IsLatest(scaleId) && await TryScaleToValueAsync(originalScale) && tracker.IsLatest(scaleId))
 			{
-				await TryScaleToValueAsync(originalScale);
+				writer.RestoreValue(originalScale);
 			}
 		}
 		finally
@@ -61,6 +62,6 @@ public partial class ScaleAnimation() : BaseAnimation(ScaleAnimationDefaults.Len
 		}
 
 		Task<bool> TryScaleToValueAsync(double scale) =>
-			TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.ScaleProperty, nameof(Microsoft.Maui.Controls.ViewExtensions.ScaleToAsync), scaleId, originalScale, () => view.ScaleToAsync(scale, halfLength, Easing, CancellationToken.None), token);
+			TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.ScaleProperty, writer, nameof(Microsoft.Maui.Controls.ViewExtensions.ScaleToAsync), scaleId, originalScale, () => AnimateToAsync(view, writer, nameof(Microsoft.Maui.Controls.ViewExtensions.ScaleToAsync), scale, halfLength, Easing), token);
 	}
 }

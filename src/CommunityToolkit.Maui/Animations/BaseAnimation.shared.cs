@@ -57,7 +57,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 
 	// Returns false when this animation was interrupted (another animation took over, or CancelAnimations stopped it), which ends the run: the rest of the run would interrupt whatever took over.
 	// startToAnimation must not pass the token to MAUI: for a token cancelled off the UI thread, MAUI queues AbortAnimation(handle), which a newer run that took the handle before it ran would suffer.
-	private protected static async Task<bool> TryAnimateAndRestoreIfStoppedAsync(VisualElement view, BindableProperty property, string animationHandle, int animationId, double originalValue, Func<Task<bool>> startToAnimation, CancellationToken token)
+	private protected static async Task<bool> TryAnimateAndRestoreIfStoppedAsync(VisualElement view, BindableProperty property, AnimatedValueWriter writer, string animationHandle, int animationId, double originalValue, Func<Task<bool>> startToAnimation, CancellationToken token)
 	{
 		var hasAnimationEnded = false;
 		bool wasAborted;
@@ -66,7 +66,17 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 		var animation = startToAnimation();
 		await using (token.Register(() => AbortAnimationOnDispatcher(view, animationHandle, () => hasAnimationEnded)))
 		{
-			wasAborted = await animation;
+			try
+			{
+				wasAborted = await animation;
+			}
+			catch
+			{
+				hasAnimationEnded = true;
+				TryRestoreAfterFailedAnimation(view, property, writer, animationId, originalValue);
+				throw;
+			}
+
 			hasAnimationEnded = true;
 		}
 
@@ -82,7 +92,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 			// A cancelled animation has no successor to return the view to its original value
 			if (tracker.IsLatest(animationId))
 			{
-				view.SetValue(property, originalValue);
+				writer.RestoreValue(originalValue);
 			}
 
 			token.ThrowIfCancellationRequested();
@@ -105,7 +115,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 		{
 			if (!view.AnimationIsRunning(animationHandle) && (double)view.GetValue(property) == valueWhenInterrupted)
 			{
-				view.SetValue(property, originalValue);
+				writer.RestoreValue(originalValue);
 				tracker.RecordReturnToOriginalValue(animationId, originalValue);
 			}
 			else
@@ -115,6 +125,79 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 		}
 
 		return false;
+	}
+
+	// Rebuilds .NET MAUI's FadeToAsync, ScaleToAsync, RotateToAsync, RotateYToAsync and RotateXToAsync under their own handle names, so CancelAnimations, AnimationIsRunning and the app's own To animation keep working.
+	// MAUI's versions write through the CLR setter, which outranks a OneWay binding and every Style setter for good, and let a throwing PropertyChanged handler reach the platform ticker.
+	// The Task is a plain TaskCompletionSource: TryAnimateAndRestoreIfStoppedAsync resumes inside the abort and must run before whatever takes over starts
+	private protected static Task<bool> AnimateToAsync(VisualElement view, AnimatedValueWriter writer, string animationHandle, double targetValue, uint length, Easing? easing)
+	{
+		var animationEndedSource = new TaskCompletionSource<bool>();
+		var weakView = new WeakReference<VisualElement>(view);
+		Exception? frameException = null;
+
+		// With the system's animations off, every frame and the finished callback run inside Commit, which must not see an abort
+		var isCommitting = true;
+
+		new Microsoft.Maui.Controls.Animation(WriteFrame, writer.ReadValue(), targetValue, easing ?? Easing.Linear).Commit(view, animationHandle, 16, length, finished: (_, wasAborted) =>
+		{
+			if (frameException is not null)
+			{
+				animationEndedSource.TrySetException(frameException);
+			}
+			else
+			{
+				animationEndedSource.TrySetResult(wasAborted);
+			}
+		});
+		isCommitting = false;
+
+		if (frameException is not null && !animationEndedSource.Task.IsCompleted)
+		{
+			view.AbortAnimation(animationHandle);
+		}
+
+		return animationEndedSource.Task;
+
+		void WriteFrame(double value)
+		{
+			if (frameException is not null || !weakView.TryGetTarget(out var viewToAnimate))
+			{
+				return;
+			}
+
+			// A plain catch, not a filter: filters run before the handler's own finally blocks
+			try
+			{
+				writer.WriteFrame(value);
+			}
+			catch (Exception exception)
+			{
+				frameException = exception;
+
+				if (!isCommitting)
+				{
+					viewToAnimate.AbortAnimation(animationHandle);
+				}
+			}
+		}
+	}
+
+	static void TryRestoreAfterFailedAnimation(VisualElement view, BindableProperty property, AnimatedValueWriter writer, int animationId, double originalValue)
+	{
+		if (!AnimatedPropertyTracker.GetOrCreate(view, property).IsLatest(animationId))
+		{
+			return;
+		}
+
+		try
+		{
+			writer.RestoreValue(originalValue);
+		}
+		catch
+		{
+			// The exception that failed the animation is the one the returned Task reports
+		}
 	}
 
 	// Dispatch returns false only for a dispatcher that takes no more work (app closing), which leaves no animation to stop

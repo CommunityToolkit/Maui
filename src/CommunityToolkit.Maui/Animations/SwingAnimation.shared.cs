@@ -41,13 +41,12 @@ public partial class SwingAnimation() : BaseAnimation(SwingAnimationDefaults.Len
 
 	Animation CreateKeyframes(KeyframeTarget target)
 	{
-		var view = target.View;
 		var originalRotation = target.GetOriginalValue(VisualElement.RotationProperty);
 		var setRotation = target.GetKeyframeSetter(VisualElement.RotationProperty);
 		var angle = RotationAngle;
 
 		// A pendulum pivots on its top edge
-		view.AnchorY = 0;
+		target.GetKeyframeSetter(VisualElement.AnchorYProperty)(0);
 
 		return new Animation
 		{

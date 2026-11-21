@@ -39,14 +39,15 @@ public partial class FlipVerticalAnimation() : RotateAnimation(FlipVerticalAnima
 
 		var tracker = AnimatedPropertyTracker.GetOrCreate(view, VisualElement.RotationXProperty);
 		var (flipId, originalRotationX) = tracker.StartAnimationAndGetOriginalValue(view.RotationX);
+		var writer = new AnimatedValueWriter(view, VisualElement.RotationXProperty);
 
 		var halfLength = Length / 2;
 
 		try
 		{
-			if (await TryFlipToRotationAsync(Rotation) && tracker.IsLatest(flipId))
+			if (await TryFlipToRotationAsync(Rotation) && tracker.IsLatest(flipId) && await TryFlipToRotationAsync(originalRotationX) && tracker.IsLatest(flipId))
 			{
-				await TryFlipToRotationAsync(originalRotationX);
+				writer.RestoreValue(originalRotationX);
 			}
 		}
 		finally
@@ -56,6 +57,6 @@ public partial class FlipVerticalAnimation() : RotateAnimation(FlipVerticalAnima
 		}
 
 		Task<bool> TryFlipToRotationAsync(double rotationX) =>
-			TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.RotationXProperty, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateXToAsync), flipId, originalRotationX, () => view.RotateXToAsync(rotationX, halfLength, Easing, CancellationToken.None), token);
+			TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.RotationXProperty, writer, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateXToAsync), flipId, originalRotationX, () => AnimateToAsync(view, writer, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateXToAsync), rotationX, halfLength, Easing), token);
 	}
 }

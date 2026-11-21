@@ -281,7 +281,7 @@ static class KeyframeAnimationExtensions
 			var valueToRestore = target.GetValueToRestore(animatedProperties[i]);
 			try
 			{
-				view.SetValue(animatedProperties[i], valueToRestore);
+				target.RestoreValue(animatedProperties[i], valueToRestore);
 			}
 			catch (Exception exception)
 			{

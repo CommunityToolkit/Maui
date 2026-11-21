@@ -4,6 +4,7 @@ sealed class KeyframeTarget
 {
 	readonly IReadOnlyDictionary<BindableProperty, double> originalValues;
 	readonly Dictionary<BindableProperty, TranslationComposer> translationComposers = [];
+	readonly Dictionary<BindableProperty, AnimatedValueWriter> writers = [];
 
 	bool hasRunEnded;
 
@@ -17,6 +18,10 @@ sealed class KeyframeTarget
 			if (property == VisualElement.TranslationXProperty || property == VisualElement.TranslationYProperty)
 			{
 				translationComposers[property] = new TranslationComposer(view, property, originalValues[property], tryAbortRunWithException);
+			}
+			else
+			{
+				writers[property] = new AnimatedValueWriter(view, property);
 			}
 		}
 	}
@@ -33,13 +38,27 @@ sealed class KeyframeTarget
 			return composer.Write;
 		}
 
+		var writer = writers[property];
+
 		return value =>
 		{
 			if (!hasRunEnded)
 			{
-				View.SetValue(property, value);
+				writer.WriteFrame(value);
 			}
 		};
+	}
+
+	public void RestoreValue(BindableProperty property, double value)
+	{
+		if (writers.TryGetValue(property, out var writer))
+		{
+			writer.RestoreValue(value);
+		}
+		else
+		{
+			View.SetValueFromRenderer(property, value);
+		}
 	}
 
 	public double GetValueToRestore(BindableProperty property) =>
@@ -150,7 +169,7 @@ sealed class KeyframeTarget
 			try
 			{
 				// Adding 0 when nothing else writes the property keeps every frame exactly the keyframe's value
-				view.SetValue(property, keyframeValue + (baseValue - originalValue));
+				view.SetValueFromRenderer(property, keyframeValue + (baseValue - originalValue));
 			}
 			finally
 			{
