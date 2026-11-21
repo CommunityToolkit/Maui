@@ -125,7 +125,8 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 		((double)view.GetValue(translationProperty)).Should().Be(appTranslation, "the app wrote the translation after the seeker's last frame, so nothing but the app's value is left to keep");
 	}, TestContext.Current.CancellationToken);
 
-	// The handler runs inside the seeker's own write, so the cancelled run restores the view before that write has returned
+	// The handler runs inside the seeker's own write, so the cancelled run picks the value to restore before that write has returned.
+	// .NET MAUI queues the restoring write until the seeker's write ends, so only the value after the run shows what was restored
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(SeekersAndWhetherTheAppWritesTheTranslationFirst))]
 	public Task Seeker_CancelledFromAPropertyChangedHandlerOfItsOwnWrite_RestoresTheUnderlyingTranslation(string seekerName, bool doesTheAppWriteTheTranslationFirst) => RunOnSingleThreadAsync(async token =>
@@ -135,7 +136,6 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var translationProperty = GetTranslationProperty(seekerName);
 		var underlyingTranslation = (double)view.GetValue(translationProperty);
-		var translationRightAfterCancelling = double.NaN;
 
 		var movedTask = WaitForPropertyAsync(view, translationProperty, token, translation => Math.Abs(translation - underlyingTranslation) > precision);
 		var run = CreateSeeker(seekerName, longRunLength).Animate(view, seekerTokenSource.Token);
@@ -150,8 +150,8 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 		view.PropertyChanged += CancelFromTheSeekersNextWrite;
 
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
-		translationRightAfterCancelling.Should().BeApproximately(underlyingTranslation, precision, "the cancelled run restores the translation without the seeker's offset before Cancel returns");
-		((double)view.GetValue(translationProperty)).Should().BeApproximately(underlyingTranslation, precision);
+		await WaitForTickerFramesAsync(view, 3, token);
+		((double)view.GetValue(translationProperty)).Should().BeApproximately(underlyingTranslation, precision, "the cancelled run restores the translation without the seeker's offset");
 
 		void CancelFromTheSeekersNextWrite(object? sender, PropertyChangedEventArgs e)
 		{
@@ -162,11 +162,10 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 
 			view.PropertyChanged -= CancelFromTheSeekersNextWrite;
 			seekerTokenSource.Cancel();
-			translationRightAfterCancelling = (double)view.GetValue(translationProperty);
 		}
 	}, TestContext.Current.CancellationToken);
 
-	// The new run's start aborts the running one inside that run's own write, which restores the view before the new run reads its original value
+	// The new run's start aborts the running one inside that run's own write, so the aborted run picks the value to restore before that write has returned
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(TranslatingSeekerNames))]
 	public Task Seeker_RestartedFromAPropertyChangedHandlerOfItsOwnWrite_EndsAtTheOriginalTranslation(string seekerName) => RunOnSingleThreadAsync(async token =>
@@ -174,7 +173,6 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var translationProperty = GetTranslationProperty(seekerName);
 		var originalTranslation = (double)view.GetValue(translationProperty);
-		var translationRightAfterRestarting = double.NaN;
 		Task? restartedRun = null;
 
 		var movedTask = WaitForPropertyAsync(view, translationProperty, token, translation => Math.Abs(translation - originalTranslation) > precision);
@@ -185,8 +183,8 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 
 		await firstRun.WaitAsync(waitTimeout, token);
 		await (restartedRun ?? throw new InvalidOperationException("No write restarted the seeker")).WaitAsync(waitTimeout, token);
-		translationRightAfterRestarting.Should().BeApproximately(originalTranslation, precision, "the first run restores the translation without its offset before the restarted run starts");
-		((double)view.GetValue(translationProperty)).Should().BeApproximately(originalTranslation, precision);
+		await WaitForTickerFramesAsync(view, 3, token);
+		((double)view.GetValue(translationProperty)).Should().BeApproximately(originalTranslation, precision, "neither run leaves its offset behind");
 
 		void RestartFromTheSeekersNextWrite(object? sender, PropertyChangedEventArgs e)
 		{
@@ -197,7 +195,6 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 
 			view.PropertyChanged -= RestartFromTheSeekersNextWrite;
 			restartedRun = CreateSeeker(seekerName, shortRunLength).Animate(view, token);
-			translationRightAfterRestarting = (double)view.GetValue(translationProperty);
 		}
 	}, TestContext.Current.CancellationToken);
 
