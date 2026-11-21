@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using CommunityToolkit.Maui.Animations;
 using CommunityToolkit.Maui.Behaviors;
+using CommunityToolkit.Maui.UnitTests.Mocks;
 using FluentAssertions;
 using Xunit;
 
@@ -188,6 +189,130 @@ public class AnimatedPropertyBindingTests : BaseAnimationTest
 		view.Resources["scale"] = laterSourceValue;
 
 		view.Scale.Should().Be(2);
+	}
+
+	// The red rows set their values locally before binding: SetBinding must hand the property to the binding, or those rows would fail without any animation
+	[Fact]
+	public void SourceChange_OnAOneWayBindingThatReplacedLocalValues_ReachesTheViewWithoutAnyAnimation()
+	{
+		foreach (var (name, property) in animatableProperties)
+		{
+			var view = CreateAnimatedViewWithNonDefaultValues();
+			var source = BindOneWay(view, property);
+
+			source.Value = laterSourceValue;
+
+			((double)view.GetValue(property)).Should().Be(laterSourceValue, name);
+		}
+	}
+
+	// A value whose change raises no PropertyChanged never reaches the platform view, whose handler only hears PropertyChanged
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task HeartbeatAnimation_WithAnAppWriteWhileItRunsOnAOneWayBoundScale_RaisesPropertyChangedForEveryLaterChangeOfTheScale() => RunOnSingleThreadAsync(async token =>
+	{
+		const double appsScale = 2;
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = BindOneWay(view, VisualElement.ScaleProperty);
+		var lastNotifiedScale = view.Scale;
+		view.PropertyChanged += (_, e) => lastNotifiedScale = e.PropertyName == nameof(VisualElement.Scale) ? view.Scale : lastNotifiedScale;
+		var frames = 0;
+
+		using (view.ObserveAnimationFrames(_ =>
+		{
+			if (++frames == 3)
+			{
+				view.Scale = appsScale;
+			}
+		}))
+		{
+			await new HeartbeatAnimation { Length = functionalTestLength }.Animate(view, token).WaitAsync(waitTimeout, token);
+		}
+
+		source.Value = laterSourceValue;
+
+		frames.Should().BeGreaterThan(3);
+		view.Scale.Should().Be(lastNotifiedScale);
+	}, TestContext.Current.CancellationToken);
+
+	[Fact]
+	public void SetValueFromRenderer_OverAnAppWriteMadeMeanwhile_LetsTheNextOneWaySourceChangeSurfaceTheAppWriteWithoutPropertyChanged()
+	{
+		var view = new Label();
+		var source = BindOneWay(view, VisualElement.ScaleProperty);
+		view.SetValueFromRenderer(VisualElement.ScaleProperty, 3.0);
+		view.Scale = 2;
+		view.SetValueFromRenderer(VisualElement.ScaleProperty, 1.0);
+		var scaleChanges = 0;
+		view.PropertyChanged += (_, e) => scaleChanges += e.PropertyName == nameof(VisualElement.Scale) ? 1 : 0;
+
+		source.Value = laterSourceValue;
+
+		view.Scale.Should().Be(2);
+		scaleChanges.Should().Be(0);
+	}
+
+	[Fact]
+	public void SetValueFromRenderer_OverAOneWaySourceChangeMadeMeanwhile_LetsTheNextStyleSurfaceTheSourceValueWithoutPropertyChanged()
+	{
+		var view = new Label();
+		var source = BindOneWay(view, VisualElement.ScaleProperty);
+		view.SetValueFromRenderer(VisualElement.ScaleProperty, 3.0);
+		source.Value = laterSourceValue;
+		view.SetValueFromRenderer(VisualElement.ScaleProperty, 3.0);
+		view.SetValueFromRenderer(VisualElement.ScaleProperty, 1.0);
+		var scaleChanges = 0;
+		view.PropertyChanged += (_, e) => scaleChanges += e.PropertyName == nameof(VisualElement.Scale) ? 1 : 0;
+
+		view.Style = CreateScaleStyle(1.5);
+
+		view.Scale.Should().Be(laterSourceValue);
+		scaleChanges.Should().Be(0);
+	}
+
+	[Fact]
+	public void ManualWrite_UnderAVisualStateSetter_StaysHidden()
+	{
+		var view = CreateViewInAVisualStateThatSetsScale(0.9);
+
+		view.Scale = 2;
+
+		view.Scale.Should().Be(0.9);
+	}
+
+	[Fact]
+	public void SetValueFromRenderer_UnderAVisualStateSetter_Shows()
+	{
+		var view = CreateViewInAVisualStateThatSetsScale(0.9);
+
+		view.SetValueFromRenderer(VisualElement.ScaleProperty, 2.0);
+
+		view.Scale.Should().Be(2);
+	}
+
+	[Fact]
+	public void SetValueFromRenderer_WriteOfTheCurrentValue_StoresANewBoxWithoutRaisingPropertyChanged()
+	{
+		var view = new Label();
+		view.SetValueFromRenderer(VisualElement.TranslationYProperty, 5.0);
+		var storedValue = view.GetValue(VisualElement.TranslationYProperty);
+		var translationYChanges = 0;
+		view.PropertyChanged += (_, e) => translationYChanges += e.PropertyName == nameof(VisualElement.TranslationY) ? 1 : 0;
+
+		view.SetValueFromRenderer(VisualElement.TranslationYProperty, 5.0);
+
+		translationYChanges.Should().Be(0);
+		view.GetValue(VisualElement.TranslationYProperty).Should().NotBeSameAs(storedValue);
+	}
+
+	static Label CreateViewInAVisualStateThatSetsScale(double scale)
+	{
+		var view = new Label();
+		var pressedState = new VisualState { Name = "Pressed" };
+		pressedState.Setters.Add(new Setter { Property = VisualElement.ScaleProperty, Value = scale });
+		VisualStateManager.SetVisualStateGroups(view, [new VisualStateGroup { Name = "CommonStates", States = { new VisualState { Name = "Normal" }, pressedState } }]);
+		VisualStateManager.GoToState(view, "Pressed").Should().BeTrue();
+
+		return view;
 	}
 
 	static Style CreateScaleStyle(double scale) => new(typeof(Label))
