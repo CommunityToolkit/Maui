@@ -10,11 +10,15 @@ sealed partial class FlipProjection
 	PlaneProjection? lastProjectionWrittenByMaui;
 	EventHandler? handlerChangedHandler;
 
+	// .NET MAUI's mappers write the transforms to the container view when the handler has one
+	static FrameworkElement? GetTransformedView(VisualElement view) =>
+		view.Handler is IPlatformViewHandler handler ? (handler.ContainerView ?? handler.PlatformView) as FrameworkElement : null;
+
 	partial void StartTrackingPlatformProjection(VisualElement view)
 	{
+		ObserveTransformedView(view);
 		handlerChangedHandler = (_, _) => ObserveTransformedView(view);
 		view.HandlerChanged += handlerChangedHandler;
-		ObserveTransformedView(view);
 	}
 
 	// MAUI keeps its last PlaneProjection when X and Y return to 0 while another transform is set.
@@ -41,9 +45,6 @@ sealed partial class FlipProjection
 
 		lastProjectionWrittenByMaui = null;
 	}
-
-	static FrameworkElement? GetTransformedView(VisualElement view) =>
-		view.Handler is IPlatformViewHandler handler ? (handler.ContainerView ?? handler.PlatformView) as FrameworkElement : null;
 
 	void ObserveTransformedView(VisualElement view)
 	{

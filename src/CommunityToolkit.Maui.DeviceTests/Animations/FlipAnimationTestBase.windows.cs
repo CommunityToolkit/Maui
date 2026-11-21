@@ -32,7 +32,7 @@ public abstract partial class FlipAnimationTestBase<TAnimation>
 		});
 	}
 
-	// Set after the flip started, so the flip cannot know it from the projection it started with.
+	// Set while the flip runs: a snapshot taken when the flip starts cannot tell it apart from MAUI's.
 	// In the turn that started the flip, on the UI thread: no frame can end the flip before the app sets it
 	[Fact]
 	public async Task FlipThatNeverTurnsTheViewKeepsAPlaneProjectionTheAppSetWhileTheFlipRuns()
@@ -110,9 +110,9 @@ public abstract partial class FlipAnimationTestBase<TAnimation>
 		});
 	}
 
-	// A takeover flip whose first write is already 0 never makes MAUI write a projection, yet the one MAUI left from the flip it took over is stale
+	// Whichever way the takeover's first frame lands, the projection MAUI left from the flip it took over must be cleared
 	[Fact]
-	public async Task FlipThatTakesOverATurningFlipWithoutTurningTheViewClearsTheProjectionMauiLeft()
+	public async Task FlipToZeroThatTakesOverATurningFlipClearsTheProjectionMauiLeft()
 	{
 		SetupBuilder();
 
@@ -121,16 +121,18 @@ public abstract partial class FlipAnimationTestBase<TAnimation>
 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
+			Task? takeoverRun = null;
 			var turningFlipRun = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
 			{
 				var takeover = CreateAnimation();
 				takeover.Rotation = 0;
 				takeover.Length = 20;
-				_ = takeover.Animate(view);
+				takeoverRun = takeover.Animate(view);
 			});
 
-			await turningFlipRun.WaitAsync(waitTimeout);
-			await AssertStaysAtOriginalValuesAsync(handler, view, originalValues, nativeStateAtRest, "after a flip that took over a turning flip without turning the view");
+			Assert.NotNull(takeoverRun);
+			await Task.WhenAll(turningFlipRun, takeoverRun).WaitAsync(waitTimeout);
+			await AssertStaysAtOriginalValuesAsync(handler, view, originalValues, nativeStateAtRest, "after a flip to 0 that took over a turning flip");
 		});
 	}
 
