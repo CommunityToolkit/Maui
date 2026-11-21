@@ -85,7 +85,8 @@ static class KeyframeAnimationExtensions
 		List<BindableProperty>? propertiesTakenOverByTheApp = null;
 		Exception? frameException = null;
 
-		// MAUI plays the first step inside Commit, and with the system's animations off also the last frame and the finished callback, where an abort would leave Commit to start an animation that no run owns
+		// MAUI plays the first step inside Commit, and with the system's animations off also the last frame and the finished callback;
+		// an abort there would leave Commit to start an animation that no run owns
 		var isCommitting = true;
 		var target = new KeyframeTarget(view, animatedProperties, originalValues, TryAbortRunWithException);
 

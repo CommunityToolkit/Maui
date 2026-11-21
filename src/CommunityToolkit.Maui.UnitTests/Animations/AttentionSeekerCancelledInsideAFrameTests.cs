@@ -40,12 +40,11 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
-	// Only Rotation is checked: restoring TranslationX inside the composer's own write is a separate defect
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task WobbleAnimation_CancelledByATranslationXPropertyChangedHandler_ReturnsRotationToItsOriginalValue() => RunOnSingleThreadAsync(async token =>
+	public Task WobbleAnimation_CancelledByATranslationXPropertyChangedHandler_ReturnsTranslationXAndRotationToTheirOriginalValues() => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
-		var originalRotation = view.Rotation;
+		var startingValues = CaptureValues(view);
 		using var runTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
 		var firstChange = WaitForAnyChangeAsync(view, CaptureValues(view), token);
 
@@ -54,7 +53,7 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 		CancelOnNextChange(view, nameof(VisualElement.TranslationX), runTokenSource);
 
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
-		view.Rotation.Should().BeApproximately(originalRotation, precision);
+		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
 	// 16 ms frames never land exactly on the 0.2 boundary of a 1000 ms run, so the frame that ends the first beat also starts the second
@@ -102,7 +101,7 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
-	// Goes green only together with the fix for restoring a translation inside the composer's own write; the value it ends at comes from the second swing's write
+	// The frame that writes the first swing's end value also plays the second swing's keyframe, after the cancel inside that write
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task ShakeAnimation_CancelledByATranslationXPropertyChangedHandlerInTheFrameThatEndsTheFirstSwing_ReturnsTranslationXToItsOriginalValue() => RunOnSingleThreadAsync(async token =>
 	{

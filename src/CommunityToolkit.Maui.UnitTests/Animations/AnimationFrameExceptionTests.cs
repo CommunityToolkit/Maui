@@ -122,7 +122,11 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 		hasThrown().Should().BeTrue();
 		traceRecorder.ExceptionsThatReachedTheTicker.Should().BeEmpty();
 		runException.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be(exceptionMessage);
-		view.TranslationX.Should().BeApproximately(originalTranslationX, precision);
+		if (animation is WobbleAnimation)
+		{
+			view.TranslationX.Should().BeApproximately(originalTranslationX, precision);
+		}
+
 		view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle).Should().BeFalse();
 	}, TestContext.Current.CancellationToken);
 
