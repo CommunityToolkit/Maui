@@ -81,6 +81,51 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task SwingAnimation_CancelledByARotationPropertyChangedHandlerInTheFrameThatEndsTheFirstSwing_ReturnsRotationToItsOriginalValue() => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var startingValues = CaptureValues(view);
+		var animation = new SwingAnimation { Length = 1000 };
+		var firstSwingRotation = view.Rotation + animation.RotationAngle;
+		using var runTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == nameof(VisualElement.Rotation) && Math.Abs(view.Rotation - firstSwingRotation) < 1e-9)
+			{
+				runTokenSource.Cancel();
+			}
+		};
+
+		var run = animation.Animate(view, runTokenSource.Token);
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		AssertValuesEqual(view, startingValues);
+	}, TestContext.Current.CancellationToken);
+
+	// Goes green only together with the fix for restoring a translation inside the composer's own write; the value it ends at comes from the second swing's write
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task ShakeAnimation_CancelledByATranslationXPropertyChangedHandlerInTheFrameThatEndsTheFirstSwing_ReturnsTranslationXToItsOriginalValue() => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var startingValues = CaptureValues(view);
+		var animation = new ShakeAnimation { Length = 1000 };
+		var firstSwingTranslationX = view.TranslationX - animation.StartFactor;
+		using var runTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == nameof(VisualElement.TranslationX) && Math.Abs(view.TranslationX - firstSwingTranslationX) < 1e-9)
+			{
+				runTokenSource.Cancel();
+			}
+		};
+
+		var run = animation.Animate(view, runTokenSource.Token);
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		AssertValuesEqual(view, startingValues);
+	}, TestContext.Current.CancellationToken);
+
+	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task ShakeAnimation_CancelledByABatchCommittedHandlerSubscribedBeforeTheRun_ReturnsTranslationXToItsOriginalValue() => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
