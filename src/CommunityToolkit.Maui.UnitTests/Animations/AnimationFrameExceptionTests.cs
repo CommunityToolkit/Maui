@@ -82,6 +82,50 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 		traceRecorder.SuppressedExceptionReports.Should().ContainSingle();
 	}
 
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public void AnimationBehavior_WhenAPropertyChangedHandlerThrowsInsideAFrameAndTheOptionIsOff_ThrowsTheExceptionOutOfTheCommandAndNotIntoTheTicker()
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var behavior = new AnimationBehavior { AnimationType = new TadaAnimation { Length = functionalTestLength } };
+		view.Behaviors.Add(behavior);
+		var exceptionMessage = CreateUniqueExceptionMessage();
+		var hasThrown = ThrowOnTheFirstChangeAfterReachingAndGetHasThrown(view, VisualElement.ScaleProperty, view.Scale * TadaAnimationDefaults.MaximumScale, exceptionMessage);
+		using var traceRecorder = new FrameExceptionTraceRecorder(exceptionMessage);
+
+		new Options().SetShouldSuppressExceptionsInAnimations(false);
+		var escapedException = Record.Exception(() => UndisposedAsyncContext.Run(() => behavior.AnimateCommand.Execute(TestContext.Current.CancellationToken)));
+
+		using var assertionScope = new AssertionScope();
+		hasThrown().Should().BeTrue();
+		traceRecorder.ExceptionsThatReachedTheTicker.Should().BeEmpty();
+		traceRecorder.SuppressedExceptionReports.Should().BeEmpty();
+		escapedException.Should().NotBeNull().And.Match<Exception>(exception => exception.ToString().Contains(exceptionMessage, StringComparison.Ordinal));
+	}
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[InlineData(nameof(WobbleAnimation))]
+	[InlineData(nameof(HeartbeatAnimation))]
+	public Task Seeker_WhenAPropertyChangedHandlerThrowsInsideAFrame_FaultsTheReturnedTaskReturnsTheOtherPropertiesAndLeavesNoAnimationRunning(string animationName) => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var originalTranslationX = view.TranslationX;
+		var (animation, throwingProperty) = animationName is nameof(WobbleAnimation)
+			? ((BaseAnimation)new WobbleAnimation { Length = functionalTestLength }, VisualElement.RotationProperty)
+			: (new HeartbeatAnimation { Length = functionalTestLength }, VisualElement.ScaleProperty);
+		var exceptionMessage = CreateUniqueExceptionMessage();
+		var hasThrown = ThrowOnTheFirstChangeAfterReachingAndGetHasThrown(view, throwingProperty, (double)view.GetValue(throwingProperty), exceptionMessage, shouldCountTheValueAlreadyReached: true);
+		using var traceRecorder = new FrameExceptionTraceRecorder(exceptionMessage);
+
+		var runException = await Record.ExceptionAsync(() => animation.Animate(view, token).WaitAsync(waitTimeout, token));
+
+		using var assertionScope = new AssertionScope();
+		hasThrown().Should().BeTrue();
+		traceRecorder.ExceptionsThatReachedTheTicker.Should().BeEmpty();
+		runException.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be(exceptionMessage);
+		view.TranslationX.Should().BeApproximately(originalTranslationX, precision);
+		view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle).Should().BeFalse();
+	}, TestContext.Current.CancellationToken);
+
 	// With the system's animations off, MAUI plays every frame and the finished callback inside Commit
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task TadaAnimation_WithSystemAnimationsOff_WhenAPropertyChangedHandlerThrows_FaultsTheTaskAndLeavesNoAnimationRunning() => RunOnSingleThreadAsync(async token =>

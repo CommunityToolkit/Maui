@@ -135,6 +135,7 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 		using var seekerTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var translationProperty = GetTranslationProperty(seekerName);
+		var originalRotation = view.Rotation;
 		var underlyingTranslation = (double)view.GetValue(translationProperty);
 
 		var movedTask = WaitForPropertyAsync(view, translationProperty, token, translation => Math.Abs(translation - underlyingTranslation) > precision);
@@ -152,6 +153,11 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
 		await WaitForTickerFramesAsync(view, 3, token);
 		((double)view.GetValue(translationProperty)).Should().BeApproximately(underlyingTranslation, precision, "the cancelled run restores the translation without the seeker's offset");
+
+		if (seekerName is nameof(WobbleAnimation))
+		{
+			view.Rotation.Should().BeApproximately(originalRotation, precision, "the tilt keyframes that MAUI still plays in the frame that ended the run must not move the restored rotation");
+		}
 
 		void CancelFromTheSeekersNextWrite(object? sender, PropertyChangedEventArgs e)
 		{
