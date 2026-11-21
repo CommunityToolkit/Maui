@@ -1,10 +1,11 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Globalization;
 using CommunityToolkit.Maui.Animations;
 using CommunityToolkit.Maui.Behaviors;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.UnitTests.Mocks;
 using FluentAssertions;
+using FluentAssertions.Execution;
 using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Animations;
@@ -24,6 +25,7 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 
 		var runException = await Record.ExceptionAsync(() => new TadaAnimation { Length = functionalTestLength }.Animate(view, token).WaitAsync(waitTimeout, token));
 
+		using var assertionScope = new AssertionScope();
 		hasThrown().Should().BeTrue();
 		traceRecorder.ExceptionsThatReachedTheTicker.Should().BeEmpty("an exception thrown inside a frame must fault the run's Task, where AnimationBehavior applies ShouldSuppressExceptionsInAnimations");
 		runException.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be(exceptionMessage);
@@ -46,6 +48,7 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 
 		var runException = await Record.ExceptionAsync(() => animation.Animate(view, token).WaitAsync(waitTimeout, token));
 
+		using var assertionScope = new AssertionScope();
 		hasThrown().Should().BeTrue();
 		traceRecorder.ExceptionsThatReachedTheTicker.Should().BeEmpty("an exception thrown inside a frame must fault the run's Task, where AnimationBehavior applies ShouldSuppressExceptionsInAnimations");
 		runException.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be(exceptionMessage);
@@ -72,6 +75,7 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 			new Options().SetShouldSuppressExceptionsInAnimations(false);
 		}
 
+		using var assertionScope = new AssertionScope();
 		hasThrown().Should().BeTrue();
 		escapedException.Should().BeNull();
 		traceRecorder.ExceptionsThatReachedTheTicker.Should().BeEmpty("with the option set, AnimationBehavior must catch the exception; a platform ticker would crash the app");
