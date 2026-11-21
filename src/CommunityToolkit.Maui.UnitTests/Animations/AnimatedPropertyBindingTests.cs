@@ -1,0 +1,194 @@
+using System.ComponentModel;
+using CommunityToolkit.Maui.Animations;
+using CommunityToolkit.Maui.Behaviors;
+using FluentAssertions;
+using Xunit;
+
+namespace CommunityToolkit.Maui.UnitTests.Animations;
+
+public class AnimatedPropertyBindingTests : BaseAnimationTest
+{
+	const double laterSourceValue = 0.35;
+
+	public static TheoryData<string, string> AnimatedPropertiesOfEveryAnimation { get; } = new()
+	{
+		{ nameof(FadeAnimation), nameof(VisualElement.Opacity) },
+		{ nameof(ScaleAnimation), nameof(VisualElement.Scale) },
+		{ nameof(RotateAnimation), nameof(VisualElement.Rotation) },
+		{ nameof(FlipHorizontalAnimation), nameof(VisualElement.RotationY) },
+		{ nameof(FlipVerticalAnimation), nameof(VisualElement.RotationX) },
+		{ nameof(BounceAnimation), nameof(VisualElement.TranslationY) },
+		{ nameof(HeartbeatAnimation), nameof(VisualElement.Scale) },
+		{ nameof(RubberBandAnimation), nameof(VisualElement.ScaleX) },
+		{ nameof(RubberBandAnimation), nameof(VisualElement.ScaleY) },
+		{ nameof(ShakeAnimation), nameof(VisualElement.TranslationX) },
+		{ nameof(SwingAnimation), nameof(VisualElement.Rotation) },
+		{ nameof(SwingAnimation), nameof(VisualElement.AnchorY) },
+		{ nameof(TadaAnimation), nameof(VisualElement.Scale) },
+		{ nameof(TadaAnimation), nameof(VisualElement.Rotation) },
+		{ nameof(WobbleAnimation), nameof(VisualElement.TranslationX) },
+		{ nameof(WobbleAnimation), nameof(VisualElement.Rotation) },
+	};
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(AnimatedPropertiesOfEveryAnimation))]
+	public Task Animate_OnAOneWayBoundProperty_LaterSourceChangesStillReachTheView(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = BindOneWay(view, property);
+		var animation = CreateAnimation(animationName);
+
+		await animation.Animate(view, token).WaitAsync(waitTimeout, token);
+		source.Value = laterSourceValue;
+
+		((double)view.GetValue(property)).Should().Be(laterSourceValue);
+	}, TestContext.Current.CancellationToken);
+
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task HeartbeatAnimationThroughAnimationBehavior_OnAOneWayBoundScale_LaterSourceChangesStillReachTheView() => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = BindOneWay(view, VisualElement.ScaleProperty);
+		var animation = new ObservedAnimation(new HeartbeatAnimation { Length = functionalTestLength });
+		view.Behaviors.Add(new AnimationBehavior { AnimationType = animation });
+
+		((AnimationBehavior)view.Behaviors[0]).AnimateCommand.Execute(token);
+		await animation.WaitForEndedAnimationsAsync(1, token);
+		source.Value = laterSourceValue;
+
+		view.Scale.Should().Be(laterSourceValue);
+	}, TestContext.Current.CancellationToken);
+
+	// What .NET MAUI's own animations do in the same situation: ScaleToAsync writes through the CLR setter, so the binding stays but is outranked
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task MauiScaleToAsync_ThereAndBack_OnAOneWayBoundScale_LaterSourceChangesNoLongerReachTheView() => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var originalScale = view.Scale;
+		var source = BindOneWay(view, VisualElement.ScaleProperty);
+
+		await view.ScaleToAsync(1.5, functionalTestLength / 2, Easing.Linear, token).WaitAsync(waitTimeout, token);
+		await view.ScaleToAsync(originalScale, functionalTestLength / 2, Easing.Linear, token).WaitAsync(waitTimeout, token);
+		source.Value = laterSourceValue;
+
+		view.Scale.Should().Be(originalScale);
+	}, TestContext.Current.CancellationToken);
+
+	// The exact calls of v17.0.0's FadeAnimation: FadeToAsync to Opacity, then FadeToAsync back to the original opacity
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task MauiFadeToAsync_ThereAndBackLikeV17FadeAnimation_OnAOneWayBoundOpacity_LaterSourceChangesNoLongerReachTheView() => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var originalOpacity = view.Opacity;
+		var source = BindOneWay(view, VisualElement.OpacityProperty);
+
+		await view.FadeToAsync(0.3, functionalTestLength / 2, Easing.Linear, token).WaitAsync(waitTimeout, token);
+		await view.FadeToAsync(originalOpacity, functionalTestLength / 2, Easing.Linear, token).WaitAsync(waitTimeout, token);
+		source.Value = laterSourceValue;
+
+		view.Opacity.Should().Be(originalOpacity);
+	}, TestContext.Current.CancellationToken);
+
+	[Fact]
+	public void ManualWrite_OnAOneWayBoundProperty_OutranksTheBindingWithoutRemovingIt()
+	{
+		var view = new Label();
+		var source = BindOneWay(view, VisualElement.ScaleProperty);
+
+		view.Scale = 2;
+		source.Value = laterSourceValue;
+		var scaleWhileOutranked = view.Scale;
+		view.ClearValue(VisualElement.ScaleProperty);
+
+		scaleWhileOutranked.Should().Be(2);
+		view.Scale.Should().Be(laterSourceValue);
+	}
+
+	[Fact]
+	public void SetValueFromRenderer_OnAOneWayBoundProperty_GivesWayToTheNextSourceChange()
+	{
+		var view = new Label();
+		var source = BindOneWay(view, VisualElement.ScaleProperty);
+
+		view.SetValueFromRenderer(VisualElement.ScaleProperty, 2.0);
+		var scaleAfterWrite = view.Scale;
+		source.Value = laterSourceValue;
+
+		scaleAfterWrite.Should().Be(2);
+		view.Scale.Should().Be(laterSourceValue);
+	}
+
+	[Fact]
+	public void SetValueFromRenderer_OverAManualWriteThatOutranksTheBinding_LeavesTheManualWriteInCharge()
+	{
+		var view = new Label();
+		var source = BindOneWay(view, VisualElement.ScaleProperty);
+		view.Scale = 2;
+
+		view.SetValueFromRenderer(VisualElement.ScaleProperty, 3.0);
+		source.Value = laterSourceValue;
+
+		view.Scale.Should().Be(2);
+	}
+
+	[Fact]
+	public void SetValueFromRenderer_OnATwoWayBoundProperty_StillWritesTheSource()
+	{
+		var view = new Label();
+		var source = new BindingSource { Value = 1 };
+		view.SetBinding(VisualElement.ScaleProperty, new Binding(nameof(BindingSource.Value), BindingMode.TwoWay, source: source));
+
+		view.SetValueFromRenderer(VisualElement.ScaleProperty, 2.0);
+
+		source.Value.Should().Be(2);
+	}
+
+	static BindingSource BindOneWay(VisualElement view, BindableProperty property)
+	{
+		var source = new BindingSource { Value = (double)view.GetValue(property) };
+		view.SetBinding(property, new Binding(nameof(BindingSource.Value), BindingMode.OneWay, source: source));
+
+		return source;
+	}
+
+	static BindableProperty GetAnimatableProperty(string propertyName) => animatableProperties.Single(animatable => animatable.Name == propertyName).Property;
+
+	static BaseAnimation CreateAnimation(string animationName)
+	{
+		BaseAnimation animation = animationName switch
+		{
+			nameof(FadeAnimation) => new FadeAnimation(),
+			nameof(ScaleAnimation) => new ScaleAnimation(),
+			nameof(RotateAnimation) => new RotateAnimation(),
+			nameof(FlipHorizontalAnimation) => new FlipHorizontalAnimation(),
+			nameof(FlipVerticalAnimation) => new FlipVerticalAnimation(),
+			nameof(BounceAnimation) => new BounceAnimation(),
+			nameof(HeartbeatAnimation) => new HeartbeatAnimation(),
+			nameof(RubberBandAnimation) => new RubberBandAnimation(),
+			nameof(ShakeAnimation) => new ShakeAnimation(),
+			nameof(SwingAnimation) => new SwingAnimation(),
+			nameof(TadaAnimation) => new TadaAnimation(),
+			nameof(WobbleAnimation) => new WobbleAnimation(),
+			_ => throw new ArgumentOutOfRangeException(nameof(animationName), animationName, null)
+		};
+		animation.Length = Math.Min(animation.Length, functionalTestLength);
+
+		return animation;
+	}
+
+	sealed class BindingSource : INotifyPropertyChanged
+	{
+		public event PropertyChangedEventHandler? PropertyChanged;
+
+		public double Value
+		{
+			get;
+			set
+			{
+				field = value;
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+			}
+		}
+	}
+}
