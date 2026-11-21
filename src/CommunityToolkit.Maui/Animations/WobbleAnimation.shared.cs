@@ -48,10 +48,10 @@ public partial class WobbleAnimation() : BaseAnimation(WobbleAnimationDefaults.L
 
 	Animation CreateKeyframes(KeyframeTarget target)
 	{
-		var view = target.View;
 		var originalTranslationX = target.GetOriginalValue(VisualElement.TranslationXProperty);
 		var originalRotation = target.GetOriginalValue(VisualElement.RotationProperty);
-		var setTranslationX = target.GetTranslationSetter(VisualElement.TranslationXProperty);
+		var setTranslationX = target.GetSetter(VisualElement.TranslationXProperty);
+		var setRotation = target.GetSetter(VisualElement.RotationProperty);
 		var distance = Distance;
 		var angle = RotationAngle;
 
@@ -73,6 +73,6 @@ public partial class WobbleAnimation() : BaseAnimation(WobbleAnimationDefaults.L
 		};
 
 		Animation CreateSwayKeyframe(double fromOffset, double toOffset) => new(setTranslationX, originalTranslationX + fromOffset, originalTranslationX + toOffset, Easing.SinInOut);
-		Animation CreateTiltKeyframe(double fromOffset, double toOffset) => new(rotation => view.Rotation = rotation, originalRotation + fromOffset, originalRotation + toOffset, Easing.SinInOut);
+		Animation CreateTiltKeyframe(double fromOffset, double toOffset) => new(setRotation, originalRotation + fromOffset, originalRotation + toOffset, Easing.SinInOut);
 	}
 }

@@ -42,6 +42,7 @@ public partial class SwingAnimation() : BaseAnimation(SwingAnimationDefaults.Len
 	{
 		var view = target.View;
 		var originalRotation = target.GetOriginalValue(VisualElement.RotationProperty);
+		var setRotation = target.GetSetter(VisualElement.RotationProperty);
 		var angle = RotationAngle;
 
 		// A pendulum pivots on its top edge
@@ -56,6 +57,6 @@ public partial class SwingAnimation() : BaseAnimation(SwingAnimationDefaults.Len
 			{ 0.8, 1.0, CreateSwingKeyframe(-angle / 3, 0) },
 		};
 
-		Animation CreateSwingKeyframe(double fromOffset, double toOffset) => new(rotation => view.Rotation = rotation, originalRotation + fromOffset, originalRotation + toOffset, Easing.SinInOut);
+		Animation CreateSwingKeyframe(double fromOffset, double toOffset) => new(setRotation, originalRotation + fromOffset, originalRotation + toOffset, Easing.SinInOut);
 	}
 }

@@ -57,7 +57,8 @@ public partial class TadaAnimation() : BaseAnimation(TadaAnimationDefaults.Lengt
 
 	Animation CreateKeyframes(KeyframeTarget target)
 	{
-		var view = target.View;
+		var setScale = target.GetSetter(VisualElement.ScaleProperty);
+		var setRotation = target.GetSetter(VisualElement.RotationProperty);
 		var originalScale = target.GetOriginalValue(VisualElement.ScaleProperty);
 		var originalRotation = target.GetOriginalValue(VisualElement.RotationProperty);
 		var shrunkScale = originalScale * MinimumScale;
@@ -81,7 +82,7 @@ public partial class TadaAnimation() : BaseAnimation(TadaAnimationDefaults.Lengt
 			{ 0.9, 1.0, CreateTiltKeyframe(angle, 0) },
 		};
 
-		Animation CreateScaleKeyframe(double fromScale, double toScale) => new(scale => view.Scale = scale, fromScale, toScale, Easing.SinInOut);
-		Animation CreateTiltKeyframe(double fromOffset, double toOffset) => new(rotation => view.Rotation = rotation, originalRotation + fromOffset, originalRotation + toOffset, Easing.SinInOut);
+		Animation CreateScaleKeyframe(double fromScale, double toScale) => new(setScale, fromScale, toScale, Easing.SinInOut);
+		Animation CreateTiltKeyframe(double fromOffset, double toOffset) => new(setRotation, originalRotation + fromOffset, originalRotation + toOffset, Easing.SinInOut);
 	}
 }
