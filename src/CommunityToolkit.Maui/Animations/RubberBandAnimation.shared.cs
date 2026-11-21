@@ -30,8 +30,8 @@ public partial class RubberBandAnimation() : BaseAnimation(RubberBandAnimationDe
 
 	Animation CreateKeyframes(KeyframeTarget target)
 	{
-		var setScaleX = target.GetSetter(VisualElement.ScaleXProperty);
-		var setScaleY = target.GetSetter(VisualElement.ScaleYProperty);
+		var setScaleX = target.GetKeyframeSetter(VisualElement.ScaleXProperty);
+		var setScaleY = target.GetKeyframeSetter(VisualElement.ScaleYProperty);
 		var originalScaleX = target.GetOriginalValue(VisualElement.ScaleXProperty);
 		var originalScaleY = target.GetOriginalValue(VisualElement.ScaleYProperty);
 

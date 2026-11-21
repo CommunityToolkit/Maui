@@ -50,8 +50,8 @@ public partial class WobbleAnimation() : BaseAnimation(WobbleAnimationDefaults.L
 	{
 		var originalTranslationX = target.GetOriginalValue(VisualElement.TranslationXProperty);
 		var originalRotation = target.GetOriginalValue(VisualElement.RotationProperty);
-		var setTranslationX = target.GetSetter(VisualElement.TranslationXProperty);
-		var setRotation = target.GetSetter(VisualElement.RotationProperty);
+		var setTranslationX = target.GetKeyframeSetter(VisualElement.TranslationXProperty);
+		var setRotation = target.GetKeyframeSetter(VisualElement.RotationProperty);
 		var distance = Distance;
 		var angle = RotationAngle;
 

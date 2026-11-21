@@ -57,8 +57,8 @@ public partial class TadaAnimation() : BaseAnimation(TadaAnimationDefaults.Lengt
 
 	Animation CreateKeyframes(KeyframeTarget target)
 	{
-		var setScale = target.GetSetter(VisualElement.ScaleProperty);
-		var setRotation = target.GetSetter(VisualElement.RotationProperty);
+		var setScale = target.GetKeyframeSetter(VisualElement.ScaleProperty);
+		var setRotation = target.GetKeyframeSetter(VisualElement.RotationProperty);
 		var originalScale = target.GetOriginalValue(VisualElement.ScaleProperty);
 		var originalRotation = target.GetOriginalValue(VisualElement.RotationProperty);
 		var shrunkScale = originalScale * MinimumScale;
