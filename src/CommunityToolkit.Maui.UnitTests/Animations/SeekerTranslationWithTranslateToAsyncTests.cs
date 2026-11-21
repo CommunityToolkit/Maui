@@ -1,4 +1,5 @@
-﻿using CommunityToolkit.Maui.Animations;
+﻿using System.ComponentModel;
+using CommunityToolkit.Maui.Animations;
 using CommunityToolkit.Maui.UnitTests.Mocks;
 using FluentAssertions;
 using Xunit;
@@ -22,6 +23,13 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 	public static TheoryData<string> TranslatingSeekerNames { get; } = [nameof(BounceAnimation), nameof(ShakeAnimation), nameof(WobbleAnimation)];
 
 	public static TheoryData<string, bool> SeekersAndWhetherAPropertyChangedHandlerBatchesTheView { get; } = new()
+	{
+		{ nameof(BounceAnimation), false }, { nameof(BounceAnimation), true },
+		{ nameof(ShakeAnimation), false }, { nameof(ShakeAnimation), true },
+		{ nameof(WobbleAnimation), false }, { nameof(WobbleAnimation), true },
+	};
+
+	public static TheoryData<string, bool> SeekersAndWhetherTheAppWritesTheTranslationFirst { get; } = new()
 	{
 		{ nameof(BounceAnimation), false }, { nameof(BounceAnimation), true },
 		{ nameof(ShakeAnimation), false }, { nameof(ShakeAnimation), true },
@@ -115,6 +123,160 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
 		((double)view.GetValue(translationProperty)).Should().Be(appTranslation, "the app wrote the translation after the seeker's last frame, so nothing but the app's value is left to keep");
+	}, TestContext.Current.CancellationToken);
+
+	// The handler runs inside the seeker's own write, so the cancelled run picks the value to restore before that write has returned.
+	// .NET MAUI queues the restoring write until the seeker's write ends, so only the value after the run shows what was restored
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(SeekersAndWhetherTheAppWritesTheTranslationFirst))]
+	public Task Seeker_CancelledFromAPropertyChangedHandlerOfItsOwnWrite_RestoresTheUnderlyingTranslation(string seekerName, bool doesTheAppWriteTheTranslationFirst) => RunOnSingleThreadAsync(async token =>
+	{
+		const double appTranslation = 55;
+		using var seekerTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var translationProperty = GetTranslationProperty(seekerName);
+		var underlyingTranslation = (double)view.GetValue(translationProperty);
+
+		var movedTask = WaitForPropertyAsync(view, translationProperty, token, translation => Math.Abs(translation - underlyingTranslation) > precision);
+		var run = CreateSeeker(seekerName, longRunLength).Animate(view, seekerTokenSource.Token);
+		await movedTask;
+
+		if (doesTheAppWriteTheTranslationFirst)
+		{
+			view.SetValue(translationProperty, appTranslation);
+			underlyingTranslation = appTranslation;
+		}
+
+		view.PropertyChanged += CancelFromTheSeekersNextWrite;
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		await WaitForTickerFramesAsync(view, 3, token);
+		((double)view.GetValue(translationProperty)).Should().BeApproximately(underlyingTranslation, precision, "the cancelled run restores the translation without the seeker's offset");
+
+		void CancelFromTheSeekersNextWrite(object? sender, PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName != translationProperty.PropertyName)
+			{
+				return;
+			}
+
+			view.PropertyChanged -= CancelFromTheSeekersNextWrite;
+			seekerTokenSource.Cancel();
+		}
+	}, TestContext.Current.CancellationToken);
+
+	// The new run's start aborts the running one inside that run's own write, so the aborted run picks the value to restore before that write has returned
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(TranslatingSeekerNames))]
+	public Task Seeker_RestartedFromAPropertyChangedHandlerOfItsOwnWrite_EndsAtTheOriginalTranslation(string seekerName) => RunOnSingleThreadAsync(async token =>
+	{
+		const string tickerKeepAliveHandle = "CommunityToolkit.Maui.UnitTests.TickerKeepAlive";
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var translationProperty = GetTranslationProperty(seekerName);
+		var originalTranslation = (double)view.GetValue(translationProperty);
+		Task? restartedRun = null;
+
+		// The mock ticker stops when the aborted run leaves it nothing to tick, and restarting it ticks once inside Start, which no platform ticker does
+		new Microsoft.Maui.Controls.Animation(_ => { }).Commit(view, tickerKeepAliveHandle, length: 60_000);
+
+		try
+		{
+			var movedTask = WaitForPropertyAsync(view, translationProperty, token, translation => Math.Abs(translation - originalTranslation) > precision);
+			var firstRun = CreateSeeker(seekerName, longRunLength).Animate(view, token);
+			await movedTask;
+
+			view.PropertyChanged += RestartFromTheSeekersNextWrite;
+
+			await firstRun.WaitAsync(waitTimeout, token);
+			await (restartedRun ?? throw new InvalidOperationException("No write restarted the seeker")).WaitAsync(waitTimeout, token);
+		}
+		finally
+		{
+			view.AbortAnimation(tickerKeepAliveHandle);
+		}
+
+		await WaitForTickerFramesAsync(view, 3, token);
+		((double)view.GetValue(translationProperty)).Should().BeApproximately(originalTranslation, precision, "neither run leaves its offset behind");
+
+		void RestartFromTheSeekersNextWrite(object? sender, PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName != translationProperty.PropertyName)
+			{
+				return;
+			}
+
+			view.PropertyChanged -= RestartFromTheSeekersNextWrite;
+			restartedRun = CreateSeeker(seekerName, shortRunLength).Animate(view, token);
+		}
+	}, TestContext.Current.CancellationToken);
+
+	// The seeker puts its offset back on the translation's write when the translation's batch commits, outside every animation's batch,
+	// so a handler that sees an unbatched write cancels inside that second write of the seeker
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(TranslatingSeekerNames))]
+	public Task Seeker_CancelledFromAPropertyChangedHandlerOfItsWriteOnTopOfTheTranslation_RestoresTheTranslationsValue(string seekerName) => RunOnSingleThreadAsync(async token =>
+	{
+		using var seekerTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var translationProperty = GetTranslationProperty(seekerName);
+		var startingTranslation = (double)view.GetValue(translationProperty);
+		var (targetX, targetY) = (view.TranslationX + translationDistance, view.TranslationY + translationDistance);
+		var lastBatchedWrite = double.NaN;
+		var translationAfterTheCancellingCommit = double.NaN;
+		var hasCancelled = false;
+
+		var movedTask = WaitForPropertyAsync(view, translationProperty, token, translation => Math.Abs(translation - startingTranslation) > precision);
+		var run = CreateSeeker(seekerName, 2 * longRunLength).Animate(view, seekerTokenSource.Token);
+		await movedTask;
+
+		var translation = view.TranslateToAsync(targetX, targetY, longRunLength, Easing.Linear, token);
+		view.PropertyChanged += CancelFromTheFirstUnbatchedWrite;
+
+		// Subscribed after the seeker's own BatchCommitted handler, so it runs once that handler's write and the restore it caused have landed
+		view.BatchCommitted += RecordTheTranslationAfterTheCancellingCommit;
+
+		try
+		{
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+			var wasTranslationInterrupted = await translation.WaitAsync(waitTimeout, token);
+			wasTranslationInterrupted.Should().BeFalse();
+		}
+		finally
+		{
+			view.PropertyChanged -= CancelFromTheFirstUnbatchedWrite;
+			view.BatchCommitted -= RecordTheTranslationAfterTheCancellingCommit;
+		}
+
+		hasCancelled.Should().BeTrue();
+		translationAfterTheCancellingCommit.Should().BeApproximately(lastBatchedWrite, precision, "the cancelled run restores the translation's own write without the seeker's offset");
+		view.TranslationX.Should().BeApproximately(targetX, precision);
+		view.TranslationY.Should().BeApproximately(targetY, precision);
+
+		// The translation ticks after the seeker in every frame, so the last batched write before the seeker's unbatched one is the translation's
+		void CancelFromTheFirstUnbatchedWrite(object? sender, PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName != translationProperty.PropertyName || hasCancelled)
+			{
+				return;
+			}
+
+			if (view.Batched)
+			{
+				lastBatchedWrite = (double)view.GetValue(translationProperty);
+				return;
+			}
+
+			hasCancelled = true;
+			seekerTokenSource.Cancel();
+		}
+
+		void RecordTheTranslationAfterTheCancellingCommit(object? sender, EventArgs e)
+		{
+			if (hasCancelled && double.IsNaN(translationAfterTheCancellingCommit))
+			{
+				translationAfterTheCancellingCommit = (double)view.GetValue(translationProperty);
+			}
+		}
 	}, TestContext.Current.CancellationToken);
 
 	// Copilot's numbers: the hop puts the view at -105 on the third frame, so the translation's last write of -105 changes nothing and raises no PropertyChanged
