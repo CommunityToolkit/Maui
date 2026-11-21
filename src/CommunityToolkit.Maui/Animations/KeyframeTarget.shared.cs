@@ -80,7 +80,8 @@ sealed class KeyframeTarget
 
 		public void Stop() => view.BatchCommitted -= HandleBatchCommitted;
 
-		public double GetValueToRestore() => WasWrittenByAnotherWriter() ? (double)view.GetValue(property) : baseValue;
+		// A PropertyChanged handler can end the run inside this composer's write, before lastWrittenValue holds that write
+		public double GetValueToRestore() => !isWriting && WasWrittenByAnotherWriter() ? (double)view.GetValue(property) : baseValue;
 
 		void HandleBatchCommitted(object? sender, EventArgs e)
 		{
