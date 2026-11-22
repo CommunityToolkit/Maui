@@ -477,6 +477,46 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		(view.GetElapsedAnimationMilliseconds() - elapsedMillisecondsBeforeRun).Should().BeLessThan(functionalTestLength / 2, "a cancelled run aborts its animation before the first frames");
 	}, TestContext.Current.CancellationToken);
 
+	// BindableObject queues a write of a property that is being set until that write ends, so a restore made inside its PropertyChanged handler lands only after the handler returns
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(ToAnimationNames))]
+	public Task TokenCancelledFromAPropertyChangedHandlerOfTheAnimatedPropertyMidRun_ReturnsTheViewToItsStartingValuesBeforeTheTaskEnds(string animationName) => RunOnSingleThreadAsync(async token =>
+	{
+		using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var startingValues = CaptureValues(view);
+		var (property, handle) = GetPropertyAndHandle(animationName);
+		var originalValue = startingValues[IndexOf(property)];
+		var animation = CreateAnimation(animationName, 1000);
+		var peak = GetPeak(animationName, animation, originalValue);
+		view.PropertyChanged += CancelOnTheFirstWriteAThirdOfTheWayToThePeak;
+
+		var runTask = animation.Animate(view, cancellation.Token);
+
+		// An app that awaits the run on its UI thread resumes as soon as the Task ends
+		var valuesWhenTheRunEndedTask = runTask.ContinueWith(_ => CaptureValues(view), token, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runTask.WaitAsync(waitTimeout, token));
+		var valuesWhenTheRunEnded = await valuesWhenTheRunEndedTask.WaitAsync(waitTimeout, token);
+
+		cancellation.IsCancellationRequested.Should().BeTrue("the handler cancels the run in the middle of the run");
+		runTask.IsCanceled.Should().BeTrue();
+		valuesWhenTheRunEnded[IndexOf(property)].Should().BeApproximately(originalValue, precision, "a cancelled run returns the view to its original value before its Task ends");
+		AssertValuesEqual(view, startingValues);
+		view.AnimationIsRunning(handle).Should().BeFalse();
+
+		await WaitForTickerFramesAsync(view, 3, token);
+		AssertValuesEqual(view, startingValues);
+
+		void CancelOnTheFirstWriteAThirdOfTheWayToThePeak(object? sender, PropertyChangedEventArgs e)
+		{
+			if (!cancellation.IsCancellationRequested && e.PropertyName == property.PropertyName
+				&& Math.Abs((double)view.GetValue(property) - originalValue) >= Math.Abs(peak - originalValue) / 3)
+			{
+				cancellation.Cancel();
+			}
+		}
+	}, TestContext.Current.CancellationToken);
+
 	static BaseAnimation CreateAnimation(string animationName, uint length) => animationName switch
 	{
 		nameof(FadeAnimation) => new FadeAnimation { Opacity = 0.2, Length = length },
