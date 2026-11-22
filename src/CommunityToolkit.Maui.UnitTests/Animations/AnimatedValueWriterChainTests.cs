@@ -18,15 +18,20 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 	const int frameToActOn = 3;
 	const string tickerKeeperHandle = "CommunityToolkit.Maui.UnitTests.TickerKeeper";
 
-	static readonly (string Animation, string Property)[] animationsThatWriteOrComposeAProperty =
+	static readonly (string Animation, string Property)[] animationsWithAnAnimatedProperty =
 	[
+		(nameof(FadeAnimation), nameof(VisualElement.Opacity)),
+		(nameof(ScaleAnimation), nameof(VisualElement.Scale)),
+		(nameof(RotateAnimation), nameof(VisualElement.Rotation)),
+		(nameof(FlipHorizontalAnimation), nameof(VisualElement.RotationY)),
+		(nameof(FlipVerticalAnimation), nameof(VisualElement.RotationX)),
+		(nameof(TadaAnimation), nameof(VisualElement.Scale)),
+		(nameof(HeartbeatAnimation), nameof(VisualElement.Scale)),
+		(nameof(RubberBandAnimation), nameof(VisualElement.ScaleX)),
+		(nameof(SwingAnimation), nameof(VisualElement.Rotation)),
 		(nameof(BounceAnimation), nameof(VisualElement.TranslationY)),
 		(nameof(ShakeAnimation), nameof(VisualElement.TranslationX)),
 		(nameof(WobbleAnimation), nameof(VisualElement.TranslationX)),
-		(nameof(ScaleAnimation), nameof(VisualElement.Scale)),
-		(nameof(FadeAnimation), nameof(VisualElement.Opacity)),
-		(nameof(TadaAnimation), nameof(VisualElement.Scale)),
-		(nameof(SwingAnimation), nameof(VisualElement.Rotation)),
 	];
 
 	public enum HandlerStepOrder
@@ -630,7 +635,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		((double)view.GetValue(property)).Should().Be(IsTranslation(propertyName) ? appsWrittenValue : originalValue, "a run that another writer wrote during ends with a local value: the original value, or that writer's value for a translation");
 	}, TestContext.Current.CancellationToken);
 
-	// BindableObject drains the binding's write inside the animated write, so the restore of a run started or cancelled there lands over the binding's value
+	// BindableObject drains the binding's write inside the animated write, so the restore that starting or cancelling a run there queues lands over the binding's value
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(AnimationsAndWhetherToCancelTheRunAndToKeepTheTickerRunning))]
 	public Task Animate_WhenAPropertyChangedHandlerChangedTheBindingsSourceThenStartedOrCancelledARun_KeepsThePropertyInSyncAndATranslationsBindingInCharge(string animationName, string propertyName, bool shouldCancelTheRun, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
@@ -694,7 +699,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		}
 	}, TestContext.Current.CancellationToken);
 
-	// BindableObject drains the handler's writes in the handler's order, around the restore or the first write of the run the handler started or cancelled
+	// BindableObject drains the handler's writes in the handler's order, before or after the restore that starting or cancelling a run queues
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(AnimationsWithEveryHandlerStepOrder))]
 	public Task Animate_WhenAPropertyChangedHandlerChangedTheBindingsSourceAndWroteTheProperty_KeepsThePropertyInSyncAndATranslationAtTheAppsValue(string animationName, string propertyName, HandlerStepOrder stepOrder, bool shouldCancelTheRun, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
@@ -910,21 +915,6 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 	static TheoryData<string, string, bool> BuildAnimationsWithAnAnimatedPropertyAndWhetherToKeepTheTickerRunning()
 	{
 		var animations = new TheoryData<string, string, bool>();
-		(string Animation, string Property)[] animationsWithAnAnimatedProperty =
-		[
-			(nameof(FadeAnimation), nameof(VisualElement.Opacity)),
-			(nameof(ScaleAnimation), nameof(VisualElement.Scale)),
-			(nameof(RotateAnimation), nameof(VisualElement.Rotation)),
-			(nameof(FlipHorizontalAnimation), nameof(VisualElement.RotationY)),
-			(nameof(FlipVerticalAnimation), nameof(VisualElement.RotationX)),
-			(nameof(TadaAnimation), nameof(VisualElement.Scale)),
-			(nameof(HeartbeatAnimation), nameof(VisualElement.Scale)),
-			(nameof(RubberBandAnimation), nameof(VisualElement.ScaleX)),
-			(nameof(SwingAnimation), nameof(VisualElement.Rotation)),
-			(nameof(BounceAnimation), nameof(VisualElement.TranslationY)),
-			(nameof(ShakeAnimation), nameof(VisualElement.TranslationX)),
-			(nameof(WobbleAnimation), nameof(VisualElement.TranslationX)),
-		];
 
 		foreach (var (animation, property) in animationsWithAnAnimatedProperty)
 		{
@@ -939,7 +929,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 	{
 		var animations = new TheoryData<string, string, bool, bool>();
 
-		foreach (var (animation, property) in animationsThatWriteOrComposeAProperty)
+		foreach (var (animation, property) in animationsWithAnAnimatedProperty)
 		{
 			foreach (var shouldCancelTheRun in new[] { false, true })
 			{
@@ -955,7 +945,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 	{
 		var animations = new TheoryData<string, string, HandlerStepOrder, bool, bool>();
 
-		foreach (var (animation, property) in animationsThatWriteOrComposeAProperty)
+		foreach (var (animation, property) in animationsWithAnAnimatedProperty)
 		{
 			foreach (var stepOrder in Enum.GetValues<HandlerStepOrder>())
 			{
