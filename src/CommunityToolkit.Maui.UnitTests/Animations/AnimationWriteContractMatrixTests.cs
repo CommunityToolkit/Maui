@@ -92,8 +92,8 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 				yield return Invariant($"P0-a {snapshot.Moment}: {propertySnapshot.PropertyName} view {propertySnapshot.ViewValue}, platform view {propertySnapshot.PlatformValue}, last PropertyChanged {propertySnapshot.LastNotifiedValue}");
 			}
 
-			// L1: a later source change of the property whose handler threw never reaches the view, but the throwing write reached the source
-			var isPrimaryStuckAfterTheEnd = primaryPropertyName == outcome.StuckPropertyName && !ReferenceEquals(snapshot, endSnapshot);
+			// L1: a later source change of the property whose handler threw never reaches the view, but the throwing write reached the source unless the source was already out of sync at the throw
+			var isPrimaryStuckAfterTheEnd = primaryPropertyName == outcome.StuckPropertyName && (!ReferenceEquals(snapshot, endSnapshot) || outcome.WasTheTwoWaySourceOutOfSyncAtTheThrow);
 
 			// ClearValue never writes a TwoWay binding's source, so without any run the source can already differ from the view
 			var isMauisOwnSourceDesync = shadowMomentsOfTheActualOutcome.Exists(shadowMoment => shadowMoment.Moment == snapshot.Moment && shadowMoment.TwoWaySourceValue is double shadowSourceValue

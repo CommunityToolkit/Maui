@@ -77,6 +77,8 @@ sealed class MatrixOutcome
 
 	public Exception? ThrownException { get; set; }
 
+	public bool WasTheTwoWaySourceOutOfSyncAtTheThrow { get; set; }
+
 	public double ActualEndValue { get; set; } = double.NaN;
 
 	public double ActualValueAfterTheLaterChange { get; set; } = double.NaN;
@@ -1095,6 +1097,9 @@ sealed class MatrixScenarioRunner : IDisposable
 		outcome.ValueOfTheThrowingWrite = (double)view.GetValue(property);
 		outcome.PlatformValueBeforeTheThrowingWrite = platformView.GetPlatformValue(property);
 
+		// A write pushes its value to a TwoWay source before its PropertyChanged, but an app's ClearValue in the same handler never does (M8), and after the throw no write lands
+		outcome.WasTheTwoWaySourceOutOfSyncAtTheThrow = MatrixScenarios.IsTwoWayStart(scenario.Start) && source is not null && source.Value != GetExpectedTwoWaySourceValue(outcome.ValueOfTheThrowingWrite);
+
 		if (!run.HasEnded)
 		{
 			run.ThrownInsideItsWriteBeforeItEnded = exception;
@@ -1458,11 +1463,12 @@ sealed class MatrixScenarioRunner : IDisposable
 	{
 		var properties = animatedProperties.Select(animated => new PropertySnapshot(animated.PropertyName, (double)view.GetValue(animated), platformView.GetPlatformValue(animated), lastNotifiedValues[animated.PropertyName])).ToList();
 		var isTwoWay = MatrixScenarios.IsTwoWayStart(scenario.Start);
-		var viewValue = (double)view.GetValue(property);
-		double? expectedSourceValue = scenario.Start is StartingValueSource.TwoWayBindingThatRoundsBack ? Math.Round(viewValue) : viewValue;
+		double? expectedSourceValue = GetExpectedTwoWaySourceValue((double)view.GetValue(property));
 
 		return new ViewSnapshot(moment, properties, isTwoWay ? source?.Value : null, isTwoWay ? expectedSourceValue : null);
 	}
+
+	double GetExpectedTwoWaySourceValue(double viewValue) => scenario.Start is StartingValueSource.TwoWayBindingThatRoundsBack ? Math.Round(viewValue) : viewValue;
 
 	void ComputeTheExpectedOutcomes()
 	{
