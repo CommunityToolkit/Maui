@@ -26,11 +26,14 @@ enum ReplayedWriteKind
 	SourceRefreshAll,
 	BindingContextItem,
 	VisualState,
+	ClearedValue,
+	StyleAssigned,
 	ChainStarted,
 	ChainEnded,
 }
 
-sealed record ReplayedWrite(ReplayedWriteKind Kind, double Value = double.NaN, string StateName = "", bool IsEqualToTheValueItReplaced = false);
+// Limit L2 covers only an equal write made inside a write of the property: between frames the stored box tells it from the animation's own write
+sealed record ReplayedWrite(ReplayedWriteKind Kind, double Value = double.NaN, string StateName = "", bool IsAnEqualWriteInsideAWrite = false);
 
 sealed record PropertySnapshot(string PropertyName, double ViewValue, double PlatformValue, double LastNotifiedValue);
 
@@ -41,7 +44,10 @@ sealed record RunFacts(string Label, TaskStatus Status, Exception? Exception, bo
 
 sealed record ChainFacts(int Index, bool DidAnotherWriterWrite, bool WereAllOtherWritesEqualToTheValueTheyReplaced);
 
-sealed record ExpectedOutcome(string Name, IReadOnlyList<ChainOutcome> ChainOutcomes, double EndValue, double ValueAfterTheLaterChange);
+// What the shadow showed at a moment of the end, so a desync that .NET MAUI makes without any run is not blamed on the runs
+sealed record ShadowMoment(string Moment, double ViewValue, double LastNotifiedValue, double? TwoWaySourceValue);
+
+sealed record ExpectedOutcome(string Name, IReadOnlyList<ChainOutcome> ChainOutcomes, double EndValue, double ValueAfterTheLaterChange, IReadOnlyList<ShadowMoment> Moments);
 
 sealed class MatrixOutcome
 {
@@ -78,6 +84,12 @@ sealed class MatrixOutcome
 	public double ValueTheAmbiguousWriteWrote { get; set; } = double.NaN;
 
 	public bool WasTheReactionRunAbortedAtOnce { get; set; }
+
+	public bool WasTheAppsOwnAnimationAborted { get; set; }
+
+	public string? OtherAnimatedPropertyWrittenByTheApp { get; set; }
+
+	public double ValueTheAppWroteToTheOtherAnimatedProperty { get; set; } = double.NaN;
 
 	public required string Trace { get; set; }
 }
@@ -232,6 +244,7 @@ static class MatrixValues
 	public const string NormalState = "Normal";
 	public const string StateActiveAtTheStart = "Pressed";
 	public const string StateTheWriterEnters = "Selected";
+	public const string ResourceKey = "MatrixAnimatedValue";
 
 	public static IReadOnlyList<BindableProperty> AnimatableProperties { get; } =
 	[
@@ -367,6 +380,7 @@ sealed class MatrixScenarioRunner : IDisposable
 	bool isFollowUpWriteDone;
 	bool isThirdRunStarted;
 	bool isFollowUpCancelDone;
+	bool hasTheFirstRunLeftTheOriginalValue;
 
 	MatrixScenarioRunner(MatrixScenario scenario, int finalWriteFrame)
 	{
@@ -476,6 +490,12 @@ sealed class MatrixScenarioRunner : IDisposable
 				target.BindingContext = item;
 				return item;
 
+			case StartingValueSource.DynamicResource:
+				target.ClearValue(property);
+				target.Resources[MatrixValues.ResourceKey] = localValue;
+				target.SetDynamicResource(property, MatrixValues.ResourceKey);
+				return null;
+
 			default:
 				throw new ArgumentOutOfRangeException(nameof(scenario), scenario.Start, null);
 		}
@@ -501,6 +521,10 @@ sealed class MatrixScenarioRunner : IDisposable
 		else if (start is StartingValueSource.VisualStateSetterOverALocalValue)
 		{
 			VisualStateManager.GoToState(target, MatrixValues.NormalState);
+		}
+		else if (start is StartingValueSource.DynamicResource)
+		{
+			target.Resources[MatrixValues.ResourceKey] = laterValue;
 		}
 		else
 		{
@@ -577,7 +601,11 @@ sealed class MatrixScenarioRunner : IDisposable
 		}
 
 		view.PropertyChanged += RecordNotification;
-		view.PropertyChanged += HandlePropertyChanged;
+
+		if (scenario.HandlerSubscription is HandlerSubscription.BeforeTheRun)
+		{
+			view.PropertyChanged += HandlePropertyChanged;
+		}
 	}
 
 	void RecordNotification(object? sender, PropertyChangedEventArgs e)
@@ -591,6 +619,11 @@ sealed class MatrixScenarioRunner : IDisposable
 		lastNotifiedValues[notifiedProperty.PropertyName] = value;
 		notificationCount++;
 
+		if (!isScenarioOver && !isPerformingAnAct && runs.Count > 0 && runs.TrueForAll(run => run.HasEnded) && appsMauiAnimationTask?.IsCompleted is not false)
+		{
+			outcome.ChangesAfterTheLastRunEnded.Add(FormattableString.Invariant($"{notifiedProperty.PropertyName} raised PropertyChanged ({value:0.####}) after every run's Task ended, outside any act of the scenario"));
+		}
+
 		if (notifiedProperty == property)
 		{
 			trace.Add(FormattableString.Invariant($"f{ticker.FireCount}:{value:0.####}"));
@@ -598,6 +631,7 @@ sealed class MatrixScenarioRunner : IDisposable
 			if (firstRun is not null && !firstRun.HasEnded)
 			{
 				FrameOfTheLastNotification = FramesSince(firstRun);
+				hasTheFirstRunLeftTheOriginalValue |= value != originalValue;
 			}
 		}
 	}
@@ -642,6 +676,11 @@ sealed class MatrixScenarioRunner : IDisposable
 		{
 			PerformWrite(scenario.Write, isSecondWrite: false);
 		}
+
+		if (scenario.Ending is RunEnding.TokenCancelledRightAfterAnimateReturns)
+		{
+			PerformTheEnding();
+		}
 	}
 
 	void StartTheFirstRun()
@@ -649,14 +688,37 @@ sealed class MatrixScenarioRunner : IDisposable
 		isArmedToStartTheFirstRun = false;
 		originalValue = (double)view.GetValue(property);
 		lastAcceptedValue = originalValue;
-		firstRun = StartRun("first run", scenario.Animation);
+
+		if (scenario.Ending is RunEnding.TokenCancelledBeforeAnimate)
+		{
+			hasEndingStarted = true;
+			hasEndingActionStarted = true;
+			isEndingDone = true;
+			trace.Add("<token cancelled before Animate>");
+		}
+
+		firstRun = StartRun("first run", scenario.Animation, isTokenCancelledBeforeTheStart: scenario.Ending is RunEnding.TokenCancelledBeforeAnimate);
+
+		if (scenario.HandlerSubscription is HandlerSubscription.AfterAnimateReturns)
+		{
+			view.PropertyChanged += HandlePropertyChanged;
+		}
 	}
 
-	MatrixRun StartRun(string label, MatrixAnimation animation)
+	MatrixRun StartRun(string label, MatrixAnimation animation, bool isTokenCancelledBeforeTheStart = false)
 	{
 		var cancellation = new CancellationTokenSource();
 
-		return StartRunCore(label, cancellation, () => MatrixAnimations.Create(animation).Animate(view, cancellation.Token));
+		if (isTokenCancelledBeforeTheStart)
+		{
+			cancellation.Cancel();
+		}
+
+		var run = StartRunCore(label, cancellation, () => MatrixAnimations.Create(animation).Animate(view, cancellation.Token));
+
+		run.WasCancelledBeforeItEnded |= isTokenCancelledBeforeTheStart;
+
+		return run;
 	}
 
 	void ExecuteTheBehavior(string label)
@@ -759,8 +821,21 @@ sealed class MatrixScenarioRunner : IDisposable
 		return ticker.FiringDepth > 0 && FramesSince(firstRun) >= frame;
 	}
 
-	bool IsTheFinalWriteOfTheFirstRun(double value) =>
-		firstRun is not null && !firstRun.HasEnded && ticker.FiringDepth > 0 && FramesSince(firstRun) >= finalWriteFrame && (MatrixValues.IsTranslation(property) || value == originalValue);
+	bool IsTheFinalWriteOfTheFirstRun(double value)
+	{
+		if (firstRun is null || firstRun.HasEnded)
+		{
+			return false;
+		}
+
+		// With the system's animations off the frames play at once, so the calibrated frame count does not apply
+		if (scenario.SystemAnimations is SystemAnimations.OffBeforeTheRun)
+		{
+			return hasTheFirstRunLeftTheOriginalValue && value == originalValue;
+		}
+
+		return ticker.FiringDepth > 0 && (FramesSince(firstRun) >= finalWriteFrame || isSystemAnimationsSwitchDone) && (MatrixValues.IsTranslation(property) || value == originalValue);
+	}
 
 	void HandlePropertyChanged(object? sender, PropertyChangedEventArgs e)
 	{
@@ -780,6 +855,12 @@ sealed class MatrixScenarioRunner : IDisposable
 		if (IsTheRestoresPropertyChanged(value))
 		{
 			PerformTheActsOfTheRestoresPropertyChanged();
+		}
+
+		// BindableObject drains the app's queued write after the animated write's handlers returned
+		if (scenario.SecondMoment is WriteMoment.WhenTheFirstWriteLands && isFirstWriteDone && !isSecondWriteDone && IsOutsideAnAct && value == lastOtherWritersValue)
+		{
+			PerformWrite(scenario.SecondWrite, isSecondWrite: true);
 		}
 
 		if (!IsOutsideAnAct)
@@ -966,6 +1047,7 @@ sealed class MatrixScenarioRunner : IDisposable
 		{
 			case RunEnding.TokenCancelledBetweenFrames:
 			case RunEnding.TokenCancelledInsideAFramesPropertyChanged:
+			case RunEnding.TokenCancelledRightAfterAnimateReturns:
 				CancelRun(run);
 				break;
 
@@ -1061,6 +1143,42 @@ sealed class MatrixScenarioRunner : IDisposable
 				});
 				break;
 
+			case OtherWrite.AppClearsTheValue:
+				Act("app clears the value", ClearTheValue);
+				break;
+
+			case OtherWrite.StyleChanges:
+				var stylesValue = MatrixValues.GetOtherWritersValue(property, originalValue);
+				Act(FormattableString.Invariant($"app assigns a Style with {stylesValue:0.####}"), () => AssignAStyle(stylesValue));
+				break;
+
+			case OtherWrite.VisualStateLeft:
+				Act("leave the VisualState", () =>
+				{
+					var valueBefore = (double)view.GetValue(property);
+					var isInsideAWrite = IsInsideAWriteOfTheProperty();
+					VisualStateManager.GoToState(view, MatrixValues.NormalState);
+					lastOtherWritersValue = (double)view.GetValue(property);
+					replayLog.Add(new ReplayedWrite(ReplayedWriteKind.VisualState, StateName: MatrixValues.NormalState, IsAnEqualWriteInsideAWrite: isInsideAWrite && valueBefore == lastOtherWritersValue));
+				});
+				break;
+
+			case OtherWrite.AppWritesTheCurrentValue:
+				Act(FormattableString.Invariant($"app writes {currentValue:0.####}, the value the view shows"), () => WriteALocalValue(currentValue));
+				break;
+
+			case OtherWrite.AppWritesTheOtherAnimatedProperty:
+				var otherProperty = MatrixAnimations.GetAnimatedProperties(scenario.Animation)[1];
+				var otherPropertysValue = MatrixValues.GetOtherWritersValue(otherProperty, MatrixValues.GetLocalStartValue(otherProperty));
+				outcome.OtherAnimatedPropertyWrittenByTheApp = otherProperty.PropertyName;
+				outcome.ValueTheAppWroteToTheOtherAnimatedProperty = otherPropertysValue;
+				Act(FormattableString.Invariant($"app writes {otherPropertysValue:0.####} to {otherProperty.PropertyName}"), () => view.SetValue(otherProperty, otherPropertysValue));
+				break;
+
+			case OtherWrite.HandlerThrows:
+				Act("handler throws", () => ThrowFromTheHandler(firstRun ?? throw new InvalidOperationException("No first run to throw in")));
+				break;
+
 			case OtherWrite.AppStartsItsOwnMauiAnimation:
 				var target = MatrixValues.GetMauiAnimationTarget(property);
 				Act(FormattableString.Invariant($"app animates to {target:0.####}"), () =>
@@ -1091,9 +1209,28 @@ sealed class MatrixScenarioRunner : IDisposable
 	void WriteALocalValue(double value)
 	{
 		lastOtherWritersValue = value;
-		replayLog.Add(new ReplayedWrite(ReplayedWriteKind.LocalValue, value, IsEqualToTheValueItReplaced: value == (double)view.GetValue(property)));
+		replayLog.Add(new ReplayedWrite(ReplayedWriteKind.LocalValue, value, IsAnEqualWriteInsideAWrite: IsInsideAWriteOfTheProperty() && value == (double)view.GetValue(property)));
 		view.SetValue(property, value);
 	}
+
+	void ClearTheValue()
+	{
+		var valueBefore = (double)view.GetValue(property);
+		var isInsideAWrite = IsInsideAWriteOfTheProperty();
+		view.ClearValue(property);
+		lastOtherWritersValue = (double)view.GetValue(property);
+		replayLog.Add(new ReplayedWrite(ReplayedWriteKind.ClearedValue, lastOtherWritersValue, IsAnEqualWriteInsideAWrite: isInsideAWrite && valueBefore == lastOtherWritersValue));
+	}
+
+	// Inside a write BindableObject queues the setter's write, so only the setter's value can be compared with the value the view shows
+	void AssignAStyle(double value)
+	{
+		lastOtherWritersValue = value;
+		replayLog.Add(new ReplayedWrite(ReplayedWriteKind.StyleAssigned, value, IsAnEqualWriteInsideAWrite: IsInsideAWriteOfTheProperty() && value == (double)view.GetValue(property)));
+		view.Style = CreateStyle(property, value);
+	}
+
+	bool IsInsideAWriteOfTheProperty() => BindablePropertyStateReader.Read(view, property).IsBeingSet;
 
 	void ChangeTheSource(double value)
 	{
@@ -1103,7 +1240,7 @@ sealed class MatrixScenarioRunner : IDisposable
 		}
 
 		lastOtherWritersValue = value;
-		replayLog.Add(new ReplayedWrite(ReplayedWriteKind.SourceValue, value, IsEqualToTheValueItReplaced: value == (double)view.GetValue(property)));
+		replayLog.Add(new ReplayedWrite(ReplayedWriteKind.SourceValue, value, IsAnEqualWriteInsideAWrite: IsInsideAWriteOfTheProperty() && value == (double)view.GetValue(property)));
 		source.Value = value;
 	}
 
@@ -1274,6 +1411,14 @@ sealed class MatrixScenarioRunner : IDisposable
 
 	void RecordTheEnd()
 	{
+		// A throw in a PropertyChanged of ClearValue, which BindableObject never queues, leaves the property able to change, so limit L1 does not apply
+		if (outcome.StuckPropertyName is not null && !BindablePropertyStateReader.Read(view, property).IsBeingSet)
+		{
+			outcome.StuckPropertyName = null;
+		}
+
+		outcome.WasTheAppsOwnAnimationAborted = appsMauiAnimationTask is Task<bool> appsAnimationTask && appsAnimationTask.IsCompletedSuccessfully && appsAnimationTask.Result;
+
 		var lastRunToEnd = runs.Count is 0 ? null : runs.MaxBy(run => run.EndOrder);
 
 		foreach (var run in runs)
@@ -1293,6 +1438,20 @@ sealed class MatrixScenarioRunner : IDisposable
 		view.SetValue(property, MatrixValues.GetLaterLocalValue(property));
 		loop.RunPostedWork();
 		outcome.Snapshots.Add(TakeSnapshot("after a later local value"));
+
+		// A binding's write ranks below a local value, so it drops a handler value left over another writer's local value without a PropertyChanged (M3)
+		var otherAnimatedProperties = animatedProperties.Where(animated => animated != property).ToList();
+
+		if (otherAnimatedProperties.Count > 0)
+		{
+			foreach (var otherProperty in otherAnimatedProperties)
+			{
+				view.SetBinding(otherProperty, new Binding(nameof(MatrixBindingSource.Value), BindingMode.OneWay, source: new MatrixBindingSource { Value = MatrixValues.GetLaterValue(otherProperty) }));
+			}
+
+			loop.RunPostedWork();
+			outcome.Snapshots.Add(TakeSnapshot("after a OneWay binding on every other animated property"));
+		}
 	}
 
 	ViewSnapshot TakeSnapshot(string moment)
@@ -1331,9 +1490,9 @@ sealed class MatrixScenarioRunner : IDisposable
 					if (isInsideAChain)
 					{
 						didAnotherWriterWrite = true;
-						wereAllEqual &= write.IsEqualToTheValueItReplaced;
+						wereAllEqual &= write.IsAnEqualWriteInsideAWrite;
 
-						if (write.IsEqualToTheValueItReplaced)
+						if (write.IsAnEqualWriteInsideAWrite)
 						{
 							outcome.ValueTheAmbiguousWriteWrote = write.Value;
 						}
@@ -1350,16 +1509,19 @@ sealed class MatrixScenarioRunner : IDisposable
 
 		foreach (var chainOutcomes in EnumerateChainOutcomes(chains.Count))
 		{
-			var (endValue, valueAfterTheLaterChange) = Replay(chainOutcomes);
-			outcome.ExpectedOutcomes.Add(new ExpectedOutcome(string.Join("+", chainOutcomes), chainOutcomes, endValue, valueAfterTheLaterChange));
+			var moments = Replay(chainOutcomes);
+			outcome.ExpectedOutcomes.Add(new ExpectedOutcome(string.Join("+", chainOutcomes), chainOutcomes, moments[0].ViewValue, moments[1].ViewValue, moments));
 		}
 	}
 
 	// The shadow shows what the view would show had the runs never written, plus the end write each chain outcome stands for
-	(double EndValue, double ValueAfterTheLaterChange) Replay(IReadOnlyList<ChainOutcome> chainOutcomes)
+	List<ShadowMoment> Replay(IReadOnlyList<ChainOutcome> chainOutcomes)
 	{
 		var shadow = new Label();
 		var shadowSource = ApplyStartingValueSource(shadow, property, scenario);
+		var shadowsLastNotifiedValue = (double)shadow.GetValue(property);
+		shadow.PropertyChanged += (_, e) => shadowsLastNotifiedValue = e.PropertyName == property.PropertyName ? (double)shadow.GetValue(property) : shadowsLastNotifiedValue;
+		var isTwoWay = MatrixScenarios.IsTwoWayStart(scenario.Start);
 		var chainIndex = 0;
 		var chainOriginalValue = double.NaN;
 
@@ -1392,6 +1554,14 @@ sealed class MatrixScenarioRunner : IDisposable
 					VisualStateManager.GoToState(shadow, write.StateName);
 					break;
 
+				case ReplayedWriteKind.ClearedValue:
+					shadow.ClearValue(property);
+					break;
+
+				case ReplayedWriteKind.StyleAssigned:
+					shadow.Style = CreateStyle(property, write.Value);
+					break;
+
 				case ReplayedWriteKind.ChainStarted:
 					chainOriginalValue = (double)shadow.GetValue(property);
 					break;
@@ -1412,10 +1582,15 @@ sealed class MatrixScenarioRunner : IDisposable
 			}
 		}
 
-		var endValue = (double)shadow.GetValue(property);
+		List<ShadowMoment> moments = [CreateShadowMoment("at the end")];
 		ApplyTheLaterChange(shadow, shadowSource, property, scenario.Start);
+		moments.Add(CreateShadowMoment("after a later change of the starting value source"));
+		shadow.SetValue(property, MatrixValues.GetLaterLocalValue(property));
+		moments.Add(CreateShadowMoment("after a later local value"));
 
-		return (endValue, (double)shadow.GetValue(property));
+		return moments;
+
+		ShadowMoment CreateShadowMoment(string moment) => new(moment, (double)shadow.GetValue(property), shadowsLastNotifiedValue, isTwoWay ? shadowSource?.Value : null);
 	}
 
 	sealed class MatrixRun(string label, CancellationTokenSource cancellation, int fireCountAtStart)

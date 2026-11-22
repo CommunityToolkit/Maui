@@ -38,6 +38,7 @@ enum StartingValueSource
 	StyleSetter,
 	VisualStateSetterOverALocalValue,
 	OneWayBindingThroughBindingContext,
+	DynamicResource,
 }
 
 enum OtherWrite
@@ -50,6 +51,12 @@ enum OtherWrite
 	AppStartsItsOwnMauiAnimation,
 	HandlerRejectsFramesWithThePreviousValue,
 	HandlerClampsFrames,
+	AppClearsTheValue,
+	StyleChanges,
+	VisualStateLeft,
+	AppWritesTheCurrentValue,
+	AppWritesTheOtherAnimatedProperty,
+	HandlerThrows,
 }
 
 enum WriteMoment
@@ -62,6 +69,7 @@ enum WriteMoment
 	JustAfterTheEndingAction,
 	InsideTheRestoresPropertyChanged,
 	OnEveryFrame,
+	WhenTheFirstWriteLands,
 }
 
 enum RunEnding
@@ -75,6 +83,8 @@ enum RunEnding
 	CancelAnimationsBetweenFrames,
 	HandlerThrowsOnAFrame,
 	HandlerThrowsOnTheFinalWrite,
+	TokenCancelledRightAfterAnimateReturns,
+	TokenCancelledBeforeAnimate,
 }
 
 enum RestoreReaction
@@ -116,6 +126,12 @@ enum SystemAnimations
 	SwitchedOffDuringTheRun,
 }
 
+enum HandlerSubscription
+{
+	BeforeTheRun,
+	AfterAnimateReturns,
+}
+
 enum TickerTiming
 {
 	TickerRestartsInsideStart,
@@ -145,6 +161,8 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 
 	public SystemAnimations SystemAnimations { get; init; }
 
+	public HandlerSubscription HandlerSubscription { get; init; }
+
 	public string Name => Describe(includeAnimation: true);
 
 	// The rows of one group differ only in their animation, so P2-same-rule compares their outcomes
@@ -164,6 +182,7 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 		StartingValueSource.StyleSetter => "Style setter",
 		StartingValueSource.VisualStateSetterOverALocalValue => "VisualState setter over a local value",
 		StartingValueSource.OneWayBindingThroughBindingContext => "OneWay binding through BindingContext",
+		StartingValueSource.DynamicResource => "DynamicResource",
 		_ => throw new ArgumentOutOfRangeException(nameof(start), start, null)
 	};
 
@@ -187,11 +206,16 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 			OtherWrite.AppStartsItsOwnMauiAnimation => "app starts its own .NET MAUI animation",
 			OtherWrite.HandlerRejectsFramesWithThePreviousValue => "handler rejects frames by writing the previous value back",
 			OtherWrite.HandlerClampsFrames => "handler clamps frames",
+			OtherWrite.AppClearsTheValue => "app clears the value",
+			OtherWrite.StyleChanges => "app assigns a Style with a setter",
+			OtherWrite.VisualStateLeft => "the VisualState is left",
+			OtherWrite.AppWritesTheCurrentValue => "app writes the value the view shows",
+			OtherWrite.AppWritesTheOtherAnimatedProperty => "app writes the other animated property",
+			OtherWrite.HandlerThrows => "handler throws",
 			_ => throw new ArgumentOutOfRangeException(nameof(write), write, null)
 		};
 
-		var isEndingInsideAHandler = ending is RunEnding.TokenCancelledInsideAFramesPropertyChanged or RunEnding.TokenCancelledAndNewRunStartedInsideAFramesPropertyChanged
-			or RunEnding.NestedRunStartedInsideAFramesPropertyChanged or RunEnding.HandlerThrowsOnAFrame or RunEnding.HandlerThrowsOnTheFinalWrite;
+		var isEndingInsideAHandler = MatrixScenarios.IsEndingInsideAHandler(ending) || ending is RunEnding.HandlerThrowsOnTheFinalWrite;
 
 		var when = moment switch
 		{
@@ -203,6 +227,7 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 			WriteMoment.JustAfterTheEndingAction => isEndingInsideAHandler ? ", after the ending action, in the same handler" : ", just after the ending action, in the same turn",
 			WriteMoment.InsideTheRestoresPropertyChanged => " inside the restore's PropertyChanged",
 			WriteMoment.OnEveryFrame => " on every frame",
+			WriteMoment.WhenTheFirstWriteLands => " when that write lands",
 			_ => throw new ArgumentOutOfRangeException(nameof(moment), moment, null)
 		};
 
@@ -220,6 +245,8 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 		RunEnding.CancelAnimationsBetweenFrames => "CancelAnimations between frames 6 and 7",
 		RunEnding.HandlerThrowsOnAFrame => "handler throws on frame 6",
 		RunEnding.HandlerThrowsOnTheFinalWrite => "handler throws on the final write",
+		RunEnding.TokenCancelledRightAfterAnimateReturns => "token cancelled right after Animate returns",
+		RunEnding.TokenCancelledBeforeAnimate => "token cancelled before Animate",
 		_ => throw new ArgumentOutOfRangeException(nameof(ending), ending, null)
 	};
 
@@ -258,6 +285,11 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 			name.Append(" | system animations ").Append(SystemAnimations is SystemAnimations.OffBeforeTheRun ? "off" : "switched off between frames 3 and 4");
 		}
 
+		if (HandlerSubscription is HandlerSubscription.AfterAnimateReturns)
+		{
+			name.Append(" | handler subscribed after Animate returns");
+		}
+
 		name.Append(" | ").Append(DescribeWrite(Write, Moment, Ending, isSecondWrite: false));
 
 		if (SecondWrite is not OtherWrite.None)
@@ -292,7 +324,9 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 
 	string DescribeSecondAnimation() => SecondAnimation == Animation ? string.Empty : $" by {SecondAnimation}";
 
-	string DescribeSecondAnimationKind() => SecondAnimation == Animation ? string.Empty : " by another animation of the property";
+	string DescribeSecondAnimationKind() => SecondAnimation == Animation
+		? string.Empty
+		: MatrixAnimations.GetAnimationsSharingThePrimaryProperty(Animation).Contains(SecondAnimation) ? " by another animation of the property" : " by an animation that shares another animated property";
 }
 
 static class MatrixAnimations
@@ -365,6 +399,18 @@ static class MatrixAnimations
 		MatrixAnimation.Wobble => [MatrixAnimation.Shake],
 		_ => []
 	};
+
+	// Runs of these animations overlap on a property that only one of the two animates first, so both chains of that property run under different handles at once
+	public static IReadOnlyList<MatrixAnimation> GetAnimationsSharingAnotherAnimatedProperty(MatrixAnimation animation) => animation switch
+	{
+		MatrixAnimation.Tada => [MatrixAnimation.Rotate, MatrixAnimation.Swing, MatrixAnimation.Wobble],
+		MatrixAnimation.Wobble => [MatrixAnimation.Rotate, MatrixAnimation.Swing, MatrixAnimation.Tada],
+		MatrixAnimation.Rotate => [MatrixAnimation.Tada, MatrixAnimation.Wobble],
+		MatrixAnimation.Swing => [MatrixAnimation.Tada, MatrixAnimation.Wobble],
+		_ => []
+	};
+
+	public static bool HasAnotherAnimatedProperty(MatrixAnimation animation) => GetAnimatedProperties(animation).Count > 1;
 }
 
 static class MatrixScenarios
@@ -379,6 +425,7 @@ static class MatrixScenarios
 		StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue,
 		StartingValueSource.StyleSetter,
 		StartingValueSource.VisualStateSetterOverALocalValue,
+		StartingValueSource.DynamicResource,
 	];
 
 	static readonly TickerTiming[] timings = Enum.GetValues<TickerTiming>();
@@ -418,6 +465,7 @@ static class MatrixScenarios
 		AddSystemAnimationsScenarios(scenarios);
 		AddRoundingTwoWayScenarios(scenarios);
 		AddCancelledNestedRunScenarios(scenarios);
+		AddLateHandlerScenarios(scenarios);
 
 		return [.. scenarios.GroupBy(scenario => scenario.Family, StringComparer.Ordinal).SelectMany(family => family.Select((scenario, index) => scenario with { Key = FormattableString.Invariant($"{family.Key}{index:00000}") }))];
 	}
@@ -437,7 +485,7 @@ static class MatrixScenarios
 							continue;
 						}
 
-						foreach (var secondAnimation in GetSecondAnimations(animation, ending))
+						foreach (var secondAnimation in GetSecondAnimations(animation, ending, shouldIncludeAnimationsSharingAnotherProperty: true))
 						{
 							foreach (var timing in timings)
 							{
@@ -474,10 +522,40 @@ static class MatrixScenarios
 			yield return (OtherWrite.HandlerWritesTheValueItWasTold, moment);
 		}
 
-		if (start is StartingValueSource.LocalValue or StartingValueSource.OneWayBinding or StartingValueSource.VisualStateSetterOverALocalValue or StartingValueSource.StyleSetter)
+		// ClearValue is never queued, so inside a write it shows the value underneath at once
+		foreach (var moment in everyMoment.Prepend(WriteMoment.RightAfterAnimateReturns))
+		{
+			yield return (OtherWrite.AppClearsTheValue, moment);
+		}
+
+		// Not inside a write, so the stored box tells it from the animation's own write, unlike limit L2
+		yield return (OtherWrite.AppWritesTheCurrentValue, WriteMoment.RightAfterAnimateReturns);
+		yield return (OtherWrite.AppWritesTheCurrentValue, WriteMoment.BetweenFrames);
+
+		yield return (OtherWrite.AppWritesTheOtherAnimatedProperty, WriteMoment.BetweenFrames);
+		yield return (OtherWrite.AppWritesTheOtherAnimatedProperty, WriteMoment.InsideAFramesPropertyChanged);
+		yield return (OtherWrite.AppWritesTheOtherAnimatedProperty, WriteMoment.JustBeforeTheEndingAction);
+
+		yield return (OtherWrite.HandlerThrows, WriteMoment.InsideTheRestoresPropertyChanged);
+
+		if (start is StartingValueSource.DefaultValue or StartingValueSource.LocalValue or StartingValueSource.OneWayBinding or StartingValueSource.StyleSetter
+			or StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet or StartingValueSource.DynamicResource)
+		{
+			yield return (OtherWrite.StyleChanges, WriteMoment.BetweenFrames);
+			yield return (OtherWrite.StyleChanges, WriteMoment.InsideAFramesPropertyChanged);
+		}
+
+		if (start is StartingValueSource.LocalValue or StartingValueSource.OneWayBinding or StartingValueSource.VisualStateSetterOverALocalValue or StartingValueSource.StyleSetter
+			or StartingValueSource.DefaultValue or StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet)
 		{
 			yield return (OtherWrite.VisualStateEntered, WriteMoment.BetweenFrames);
 			yield return (OtherWrite.VisualStateEntered, WriteMoment.InsideAFramesPropertyChanged);
+		}
+
+		if (start is StartingValueSource.VisualStateSetterOverALocalValue)
+		{
+			yield return (OtherWrite.VisualStateLeft, WriteMoment.BetweenFrames);
+			yield return (OtherWrite.VisualStateLeft, WriteMoment.InsideAFramesPropertyChanged);
 		}
 
 		if (start is StartingValueSource.LocalValue or StartingValueSource.OneWayBinding)
@@ -500,6 +578,19 @@ static class MatrixScenarios
 			return false;
 		}
 
+		// Before its first frame on a device the run has written only Commit's first step, so only the app's own writes around the cancel meet it
+		if (ending is RunEnding.TokenCancelledRightAfterAnimateReturns)
+		{
+			return moment is WriteMoment.None
+				|| (moment is WriteMoment.JustBeforeTheEndingAction or WriteMoment.JustAfterTheEndingAction
+					&& write is OtherWrite.AppWritesALocalValue or OtherWrite.BindingSourceChanges or OtherWrite.AppClearsTheValue);
+		}
+
+		if (ending is RunEnding.TokenCancelledBeforeAnimate)
+		{
+			return moment is WriteMoment.None || (moment is WriteMoment.RightAfterAnimateReturns && write is OtherWrite.AppWritesALocalValue);
+		}
+
 		switch (write)
 		{
 			case OtherWrite.AppStartsItsOwnMauiAnimation:
@@ -511,6 +602,27 @@ static class MatrixScenarios
 			case OtherWrite.HandlerRejectsFramesWithThePreviousValue:
 			case OtherWrite.HandlerClampsFrames:
 				return ending is RunEnding.NaturalEnd or RunEnding.TokenCancelledBetweenFrames or RunEnding.TokenCancelledInsideAFramesPropertyChanged;
+
+			case OtherWrite.AppWritesTheOtherAnimatedProperty:
+				return MatrixAnimations.HasAnotherAnimatedProperty(animation)
+					&& (moment is not WriteMoment.JustBeforeTheEndingAction || ending is RunEnding.TokenCancelledInsideAFramesPropertyChanged or RunEnding.NestedRunStartedInsideAFramesPropertyChanged)
+					&& ending is not (RunEnding.HandlerThrowsOnAFrame or RunEnding.HandlerThrowsOnTheFinalWrite);
+
+			case OtherWrite.AppWritesTheCurrentValue:
+				return ending is RunEnding.NaturalEnd or RunEnding.TokenCancelledBetweenFrames or RunEnding.TokenCancelledInsideAFramesPropertyChanged or RunEnding.ReplacingRunStartedBetweenFrames;
+
+			case OtherWrite.StyleChanges:
+			case OtherWrite.VisualStateLeft:
+				return ending is not (RunEnding.HandlerThrowsOnAFrame or RunEnding.HandlerThrowsOnTheFinalWrite);
+
+			// A natural end's restore is the final write, which RunEnding.HandlerThrowsOnTheFinalWrite already throws in
+			case OtherWrite.HandlerThrows:
+				return ending switch
+				{
+					RunEnding.TokenCancelledBetweenFrames or RunEnding.TokenCancelledInsideAFramesPropertyChanged or RunEnding.CancelAnimationsBetweenFrames => true,
+					RunEnding.ReplacingRunStartedBetweenFrames => kind is not AnimatedPropertyKind.ToAnimation,
+					_ => false
+				};
 		}
 
 		return moment switch
@@ -531,13 +643,23 @@ static class MatrixScenarios
 		};
 	}
 
-	static IEnumerable<MatrixAnimation> GetSecondAnimations(MatrixAnimation animation, RunEnding ending)
+	static IEnumerable<MatrixAnimation> GetSecondAnimations(MatrixAnimation animation, RunEnding ending, bool shouldIncludeAnimationsSharingAnotherProperty = false)
 	{
 		yield return animation;
 
-		if (DoesEndingStartASecondRun(ending))
+		if (!DoesEndingStartASecondRun(ending))
 		{
-			foreach (var other in MatrixAnimations.GetAnimationsSharingThePrimaryProperty(animation))
+			yield break;
+		}
+
+		foreach (var other in MatrixAnimations.GetAnimationsSharingThePrimaryProperty(animation))
+		{
+			yield return other;
+		}
+
+		if (shouldIncludeAnimationsSharingAnotherProperty)
+		{
+			foreach (var other in MatrixAnimations.GetAnimationsSharingAnotherAnimatedProperty(animation))
 			{
 				yield return other;
 			}
@@ -557,6 +679,14 @@ static class MatrixScenarios
 			(OtherWrite.AppWritesALocalValue, WriteMoment.BetweenFrames, OtherWrite.AppWritesALocalValue, WriteMoment.InsideTheRestoresPropertyChanged, false, [RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames, RunEnding.TokenCancelledInsideAFramesPropertyChanged]),
 			(OtherWrite.BindingSourceChanges, WriteMoment.BetweenFrames, OtherWrite.AppWritesALocalValue, WriteMoment.InsideTheRestoresPropertyChanged, true, [RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames, RunEnding.TokenCancelledInsideAFramesPropertyChanged]),
 			(OtherWrite.AppWritesALocalValue, WriteMoment.BetweenFrames, OtherWrite.HandlerWritesTheValueItWasTold, WriteMoment.InsideTheRestoresPropertyChanged, false, [RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames, RunEnding.TokenCancelledInsideAFramesPropertyChanged]),
+
+			// A handler that throws while BindableObject drains the writes queued inside the animated write
+			(OtherWrite.AppWritesALocalValue, WriteMoment.InsideAFramesPropertyChanged, OtherWrite.HandlerThrows, WriteMoment.WhenTheFirstWriteLands, false, [RunEnding.NaturalEnd]),
+			(OtherWrite.AppWritesALocalValue, WriteMoment.JustBeforeTheEndingAction, OtherWrite.HandlerThrows, WriteMoment.WhenTheFirstWriteLands, false, [RunEnding.TokenCancelledInsideAFramesPropertyChanged, RunEnding.NestedRunStartedInsideAFramesPropertyChanged]),
+
+			// Each property of a two-property animation written by a different writer
+			(OtherWrite.AppWritesTheOtherAnimatedProperty, WriteMoment.RightAfterAnimateReturns, OtherWrite.AppWritesALocalValue, WriteMoment.JustBeforeTheEndingAction, false, [RunEnding.TokenCancelledBetweenFrames, RunEnding.TokenCancelledInsideAFramesPropertyChanged, RunEnding.NestedRunStartedInsideAFramesPropertyChanged]),
+			(OtherWrite.BindingSourceChanges, WriteMoment.JustBeforeTheEndingAction, OtherWrite.AppWritesTheOtherAnimatedProperty, WriteMoment.JustBeforeTheEndingAction, true, [RunEnding.TokenCancelledInsideAFramesPropertyChanged, RunEnding.NestedRunStartedInsideAFramesPropertyChanged]),
 		];
 
 		StartingValueSource[] bindingStarts = [StartingValueSource.OneWayBinding, StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet, StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues];
@@ -566,6 +696,11 @@ static class MatrixScenarios
 		{
 			foreach (var shape in shapes)
 			{
+				if ((shape.First is OtherWrite.AppWritesTheOtherAnimatedProperty || shape.Second is OtherWrite.AppWritesTheOtherAnimatedProperty) && !MatrixAnimations.HasAnotherAnimatedProperty(animation))
+				{
+					continue;
+				}
+
 				foreach (var start in shape.NeedsABinding ? bindingStarts : appOnlyStarts)
 				{
 					foreach (var ending in shape.Endings)
@@ -638,6 +773,7 @@ static class MatrixScenarios
 			(OtherWrite.AppWritesALocalValue, WriteMoment.BetweenFrames, RunEnding.NaturalEnd),
 			(OtherWrite.AppWritesALocalValue, WriteMoment.JustBeforeTheEndingAction, RunEnding.TokenCancelledInsideAFramesPropertyChanged),
 			(OtherWrite.None, WriteMoment.None, RunEnding.HandlerThrowsOnAFrame),
+			(OtherWrite.AppWritesALocalValue, WriteMoment.BetweenFrames, RunEnding.HandlerThrowsOnAFrame),
 		];
 
 		foreach (var animation in MatrixAnimations.All)
@@ -727,6 +863,15 @@ static class MatrixScenarios
 			(SystemAnimations.OffBeforeTheRun, OtherWrite.None, WriteMoment.None, RunEnding.HandlerThrowsOnAFrame),
 			(SystemAnimations.SwitchedOffDuringTheRun, OtherWrite.None, WriteMoment.None, RunEnding.NaturalEnd),
 			(SystemAnimations.SwitchedOffDuringTheRun, OtherWrite.AppWritesALocalValue, WriteMoment.RightAfterAnimateReturns, RunEnding.NaturalEnd),
+			(SystemAnimations.OffBeforeTheRun, OtherWrite.None, WriteMoment.None, RunEnding.TokenCancelledInsideAFramesPropertyChanged),
+			(SystemAnimations.OffBeforeTheRun, OtherWrite.None, WriteMoment.None, RunEnding.NestedRunStartedInsideAFramesPropertyChanged),
+			(SystemAnimations.OffBeforeTheRun, OtherWrite.AppWritesALocalValue, WriteMoment.JustBeforeTheEndingAction, RunEnding.TokenCancelledInsideAFramesPropertyChanged),
+			(SystemAnimations.OffBeforeTheRun, OtherWrite.AppWritesALocalValue, WriteMoment.JustBeforeTheEndingAction, RunEnding.NestedRunStartedInsideAFramesPropertyChanged),
+			(SystemAnimations.OffBeforeTheRun, OtherWrite.AppWritesALocalValue, WriteMoment.InsideTheRestoresPropertyChanged, RunEnding.NaturalEnd),
+			(SystemAnimations.OffBeforeTheRun, OtherWrite.AppClearsTheValue, WriteMoment.InsideAFramesPropertyChanged, RunEnding.NaturalEnd),
+			(SystemAnimations.OffBeforeTheRun, OtherWrite.VisualStateEntered, WriteMoment.InsideAFramesPropertyChanged, RunEnding.NaturalEnd),
+			(SystemAnimations.SwitchedOffDuringTheRun, OtherWrite.AppWritesALocalValue, WriteMoment.InsideAFramesPropertyChanged, RunEnding.NaturalEnd),
+			(SystemAnimations.SwitchedOffDuringTheRun, OtherWrite.None, WriteMoment.None, RunEnding.HandlerThrowsOnTheFinalWrite),
 		];
 
 		foreach (var animation in MatrixAnimations.All)
@@ -760,6 +905,44 @@ static class MatrixScenarios
 							Family = "H",
 							FollowUp = ChainFollowUp.NestedRunCancelledInsideItsThirdPropertyChanged
 						});
+					}
+				}
+			}
+		}
+	}
+
+	// A design that listens to PropertyChanged for the whole run sees an app handler subscribed after Animate returns only after its own handler (A3 review probes 1 and 6)
+	static void AddLateHandlerScenarios(List<MatrixScenario> scenarios)
+	{
+		StartingValueSource[] starts = [StartingValueSource.LocalValue, StartingValueSource.OneWayBinding, StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet, StartingValueSource.StyleSetter];
+		RunEnding[] endings = [RunEnding.NaturalEnd, RunEnding.TokenCancelledInsideAFramesPropertyChanged, RunEnding.TokenCancelledAndNewRunStartedInsideAFramesPropertyChanged, RunEnding.NestedRunStartedInsideAFramesPropertyChanged, RunEnding.HandlerThrowsOnAFrame];
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var start in starts)
+			{
+				foreach (var (write, moment) in GetWritesAndMoments(start).Where(writeAndMoment => writeAndMoment.Moment is WriteMoment.None or WriteMoment.InsideAFramesPropertyChanged
+					or WriteMoment.JustBeforeTheEndingAction or WriteMoment.JustAfterTheEndingAction or WriteMoment.InsideTheRestoresPropertyChanged))
+				{
+					if (write is OtherWrite.AppStartsItsOwnMauiAnimation or OtherWrite.AppWritesTheOtherAnimatedProperty or OtherWrite.StyleChanges or OtherWrite.VisualStateEntered)
+					{
+						continue;
+					}
+
+					foreach (var ending in endings)
+					{
+						if (!IsValidOneWriterCombination(animation, write, moment, ending))
+						{
+							continue;
+						}
+
+						foreach (var secondAnimation in GetSecondAnimations(animation, ending))
+						{
+							foreach (var timing in timings)
+							{
+								scenarios.Add(new MatrixScenario(animation, start, write, moment, ending, timing) { Family = "I", SecondAnimation = secondAnimation, HandlerSubscription = HandlerSubscription.AfterAnimateReturns });
+							}
+						}
 					}
 				}
 			}

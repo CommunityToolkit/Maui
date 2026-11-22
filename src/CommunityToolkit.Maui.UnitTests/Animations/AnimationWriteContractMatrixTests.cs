@@ -4,7 +4,7 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Animations;
 
-// Checks every scenario against the animation write contract (impl4/CONTRACT.md): P0 in every row, P1 or P2 through shadow views, the limits only in their documented form
+// Checks every scenario against the animation write contract (impl4/CONTRACT.md, draft 3): P0 in every row, P1 or P2 through shadow views, the limits only in their documented form
 public class AnimationWriteContractMatrixTests : BaseAnimationTest
 {
 	static readonly ConcurrentDictionary<string, MatrixOutcome> outcomes = new(StringComparer.Ordinal);
@@ -53,6 +53,8 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 
 		var isAmbiguousEqualWriteChain = outcome.Chains.LastOrDefault() is ChainFacts lastChain && lastChain.WereAllOtherWritesEqualToTheValueTheyReplaced;
 		var endSnapshot = outcome.Snapshots.FirstOrDefault();
+		var primaryPropertyName = MatrixAnimations.GetPrimaryProperty(outcome.Scenario.Animation).PropertyName;
+		var shadowMomentsOfTheActualOutcome = GetMatchingOutcomes(outcome).SelectMany(expected => expected.Moments).ToList();
 
 		foreach (var snapshot in outcome.Snapshots)
 		{
@@ -65,17 +67,17 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 					continue;
 				}
 
+				// L1 excuses only the writes that never land: the platform update MAUI skipped after the throw is still possible through IElementHandler.UpdateValue
 				if (propertySnapshot.PropertyName == outcome.StuckPropertyName)
 				{
-					// L1: .NET MAUI leaves IsBeingSet set on the property whose handler threw and skips the platform update of that write
-					var isAsDocumented = propertySnapshot.ViewValue == outcome.ValueOfTheThrowingWrite
-						&& (propertySnapshot.PlatformValue == outcome.PlatformValueBeforeTheThrowingWrite || propertySnapshot.PlatformValue == propertySnapshot.ViewValue);
+					yield return Invariant($"P0-a {snapshot.Moment}: {propertySnapshot.PropertyName}, whose handler threw, view {propertySnapshot.ViewValue}, platform view {propertySnapshot.PlatformValue}, last PropertyChanged {propertySnapshot.LastNotifiedValue} (throwing write {outcome.ValueOfTheThrowingWrite}, platform view before it {outcome.PlatformValueBeforeTheThrowingWrite})");
+					continue;
+				}
 
-					if (!isAsDocumented)
-					{
-						yield return Invariant($"P0-a (limit L1 not as documented) {snapshot.Moment}: {propertySnapshot.PropertyName} view {propertySnapshot.ViewValue}, platform {propertySnapshot.PlatformValue}, throwing write {outcome.ValueOfTheThrowingWrite}, platform before it {outcome.PlatformValueBeforeTheThrowingWrite}");
-					}
-
+				// Without any run, .NET MAUI shows the same value without a PropertyChanged here (a local value under an active VisualState over a TwoWay binding)
+				if (propertySnapshot.PropertyName == primaryPropertyName && shadowMomentsOfTheActualOutcome.Exists(shadowMoment => shadowMoment.Moment == snapshot.Moment
+					&& shadowMoment.ViewValue != shadowMoment.LastNotifiedValue && shadowMoment.ViewValue == propertySnapshot.ViewValue && shadowMoment.LastNotifiedValue == propertySnapshot.LastNotifiedValue))
+				{
 					continue;
 				}
 
@@ -90,8 +92,14 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 				yield return Invariant($"P0-a {snapshot.Moment}: {propertySnapshot.PropertyName} view {propertySnapshot.ViewValue}, platform view {propertySnapshot.PlatformValue}, last PropertyChanged {propertySnapshot.LastNotifiedValue}");
 			}
 
-			if (snapshot.TwoWaySourceValue is double sourceValue && snapshot.ExpectedTwoWaySourceValue is double expectedSourceValue && sourceValue != expectedSourceValue
-				&& MatrixAnimations.GetPrimaryProperty(outcome.Scenario.Animation).PropertyName != outcome.StuckPropertyName)
+			// L1: a later source change of the property whose handler threw never reaches the view, but the throwing write reached the source
+			var isPrimaryStuckAfterTheEnd = primaryPropertyName == outcome.StuckPropertyName && !ReferenceEquals(snapshot, endSnapshot);
+
+			// ClearValue never writes a TwoWay binding's source, so without any run the source can already differ from the view
+			var isMauisOwnSourceDesync = shadowMomentsOfTheActualOutcome.Exists(shadowMoment => shadowMoment.Moment == snapshot.Moment && shadowMoment.TwoWaySourceValue is double shadowSourceValue
+				&& shadowSourceValue != shadowMoment.ViewValue && shadowSourceValue == snapshot.TwoWaySourceValue && shadowMoment.ViewValue == snapshot.ExpectedTwoWaySourceValue);
+
+			if (snapshot.TwoWaySourceValue is double sourceValue && snapshot.ExpectedTwoWaySourceValue is double expectedSourceValue && sourceValue != expectedSourceValue && !isPrimaryStuckAfterTheEnd && !isMauisOwnSourceDesync)
 			{
 				yield return Invariant($"P0-b {snapshot.Moment}: the TwoWay source holds {sourceValue}, the view {expectedSourceValue}");
 			}
@@ -145,6 +153,17 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 		{
 			yield return $"P0-d: {change}";
 		}
+
+		// Not a limit: MAUI's AbortAnimation loop ends a run started under its handle only while a restore runs inside that abort
+		if (outcome.WasTheReactionRunAbortedAtOnce)
+		{
+			yield return "P0-d: the run started inside the restore's PropertyChanged ended at once without being cancelled, replaced or completed";
+		}
+
+		if (outcome.WasTheAppsOwnAnimationAborted)
+		{
+			yield return "P0-d: the app's own .NET MAUI animation that took the run over was aborted";
+		}
 	}
 
 	static IEnumerable<string> JudgeP1AndP2(MatrixOutcome outcome)
@@ -176,7 +195,15 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 		{
 			var localStartValue = MatrixValues.GetLocalStartValue(MatrixValues.AnimatableProperties.First(animatable => animatable.PropertyName == secondary.PropertyName));
 
-			if (secondary.ViewValue != localStartValue)
+			if (secondary.PropertyName == outcome.OtherAnimatedPropertyWrittenByTheApp)
+			{
+				// P2 on a local start: the original as a local value or the app's value; a handler value over the app's value fails P0-a at the binding written after the end
+				if (secondary.ViewValue != localStartValue && secondary.ViewValue != outcome.ValueTheAppWroteToTheOtherAnimatedProperty)
+				{
+					yield return Invariant($"P2-defined: {secondary.PropertyName}, which the app wrote, ends at {secondary.ViewValue} instead of its local value {localStartValue} or the app's value {outcome.ValueTheAppWroteToTheOtherAnimatedProperty}");
+				}
+			}
+			else if (secondary.ViewValue != localStartValue)
 			{
 				yield return Invariant($"P1: {secondary.PropertyName}, which nothing else wrote, ends at {secondary.ViewValue} instead of its local value {localStartValue}");
 			}
