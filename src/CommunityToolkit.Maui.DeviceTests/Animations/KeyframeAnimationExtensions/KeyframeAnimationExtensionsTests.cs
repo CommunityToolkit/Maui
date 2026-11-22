@@ -439,18 +439,6 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 	static string DescribeFrames(IEnumerable<BounceFrame> frames) =>
 		string.Join(", ", frames.Select(frame => string.Create(CultureInfo.InvariantCulture, $"{frame.Time:F0} ms: {FormatNativeValue(frame.Height)}{(frame.IsTranslating ? string.Empty : " (translation ended)")}")));
 
-	readonly record struct BounceFrame(double Time, double Height, bool IsTranslating);
-
-	readonly record struct TimeSpanOfTheBounce(double Start, double End)
-	{
-		// Android's ticker can play a frame inside the Commit that starts it, which the run committed first gets alone
-		const double tickerMismatchMilliseconds = 20;
-
-		public bool Contains(double time) => time >= Start + tickerMismatchMilliseconds && time <= End - tickerMismatchMilliseconds;
-
-		public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{Start:F0}-{End:F0} ms");
-	}
-
 	static void AssertTranslationAtTheAppsTarget(VisualElement view, string moment)
 	{
 		Assert.True(Math.Abs(view.TranslationX - translateTargetX) <= valueTolerance, $"TranslationX is {view.TranslationX} {moment}, expected the app's target {translateTargetX}.");
@@ -1260,21 +1248,6 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 		Assert.True(mismatch is null, $"{mismatch} ({moment})");
 	}
 
-	sealed class ScaleSource : INotifyPropertyChanged
-	{
-		public event PropertyChangedEventHandler? PropertyChanged;
-
-		public double Value
-		{
-			get;
-			set
-			{
-				field = value;
-				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
-			}
-		}
-	}
-
 	static BaseAnimation CreateReplacingAnimation(string animationName) => animationName switch
 	{
 		nameof(HeartbeatAnimation) => new HeartbeatAnimation { Length = runLength },
@@ -1323,5 +1296,32 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 		handler.UpdateValue(VisualElement.ScaleProperty.PropertyName);
 		handler.UpdateValue(VisualElement.RotationProperty.PropertyName);
 		await AssertStaysAtOriginalValuesAsync(handler, view, scaleAndRotation, nativeStateAtRest, moment);
+	}
+
+	readonly record struct BounceFrame(double Time, double Height, bool IsTranslating);
+
+	readonly record struct TimeSpanOfTheBounce(double Start, double End)
+	{
+		// Android's ticker can play a frame inside the Commit that starts it, which the run committed first gets alone
+		const double tickerMismatchMilliseconds = 20;
+
+		public bool Contains(double time) => time >= Start + tickerMismatchMilliseconds && time <= End - tickerMismatchMilliseconds;
+
+		public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{Start:F0}-{End:F0} ms");
+	}
+
+	sealed class ScaleSource : INotifyPropertyChanged
+	{
+		public event PropertyChangedEventHandler? PropertyChanged;
+
+		public double Value
+		{
+			get;
+			set
+			{
+				field = value;
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+			}
+		}
 	}
 }
