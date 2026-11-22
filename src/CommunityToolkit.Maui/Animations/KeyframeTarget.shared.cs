@@ -221,11 +221,11 @@ sealed class KeyframeTarget
 				{
 					writeState.StopTrackingQueuedNestedWrites();
 
-					// The restore landed over the other writer's local value. Translations end at that writer's value, and a run still going rides on it from its next frame.
-					// Not after a throw: MAUI leaves that property unable to change
+					// Translations end at the value the restore hid, and a run still going rides on it. A handler value equal to the other writer's sits over that writer's own entry,
+					// so a binding stays in charge and a later lower-ranked write that drops it shows the same value. Not after a throw: MAUI leaves that property unable to change
 					if (writeState.TryTakeWriteByAnotherWriterHiddenByARestore(out var valueWrittenByAnotherWriter) && !hasHandlerThrown)
 					{
-						view.SetValue(property, valueWrittenByAnotherWriter);
+						view.SetValueFromRenderer(property, valueWrittenByAnotherWriter);
 					}
 				}
 

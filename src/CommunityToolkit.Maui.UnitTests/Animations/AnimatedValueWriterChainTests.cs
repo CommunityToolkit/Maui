@@ -11,13 +11,36 @@ namespace CommunityToolkit.Maui.UnitTests.Animations;
 public class AnimatedValueWriterChainTests : BaseAnimationTest
 {
 	const double appsValue = 0.45;
+	const double appsValueBesideASourceChange = 0.6;
 	const double laterSourceValue = 0.35;
 	const double valueBeforeTheRun = 0.8;
 	const double stateValue = 0.95;
 	const int frameToActOn = 3;
 	const string tickerKeeperHandle = "CommunityToolkit.Maui.UnitTests.TickerKeeper";
 
+	static readonly (string Animation, string Property)[] animationsThatWriteOrComposeAProperty =
+	[
+		(nameof(BounceAnimation), nameof(VisualElement.TranslationY)),
+		(nameof(ShakeAnimation), nameof(VisualElement.TranslationX)),
+		(nameof(WobbleAnimation), nameof(VisualElement.TranslationX)),
+		(nameof(ScaleAnimation), nameof(VisualElement.Scale)),
+		(nameof(FadeAnimation), nameof(VisualElement.Opacity)),
+		(nameof(TadaAnimation), nameof(VisualElement.Scale)),
+		(nameof(SwingAnimation), nameof(VisualElement.Rotation)),
+	];
+
+	public enum HandlerStepOrder
+	{
+		ChangeSourceThenWritePropertyThenStartOrCancelRun,
+		WritePropertyThenChangeSourceThenStartOrCancelRun,
+		ChangeSourceThenStartOrCancelRunThenWriteProperty,
+	}
+
 	public static TheoryData<string, string, string, bool> ChainsOfTwoRuns { get; } = BuildChainsOfTwoRuns();
+
+	public static TheoryData<string, string, bool, bool> AnimationsAndWhetherToCancelTheRunAndToKeepTheTickerRunning { get; } = BuildAnimationsAndWhetherToCancelTheRunAndToKeepTheTickerRunning();
+
+	public static TheoryData<string, string, HandlerStepOrder, bool, bool> AnimationsWithEveryHandlerStepOrder { get; } = BuildAnimationsWithEveryHandlerStepOrder();
 
 	public static TheoryData<string, string, bool> AnimationsWithAnAnimatedPropertyAndWhetherToKeepTheTickerRunning { get; } = BuildAnimationsWithAnAnimatedPropertyAndWhetherToKeepTheTickerRunning();
 
@@ -607,6 +630,154 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		((double)view.GetValue(property)).Should().Be(IsTranslation(propertyName) ? appsWrittenValue : originalValue, "a run that another writer wrote during ends with a local value: the original value, or that writer's value for a translation");
 	}, TestContext.Current.CancellationToken);
 
+	// BindableObject drains the binding's write inside the animated write, so the restore of a run started or cancelled there lands over the binding's value
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(AnimationsAndWhetherToCancelTheRunAndToKeepTheTickerRunning))]
+	public Task Animate_WhenAPropertyChangedHandlerChangedTheBindingsSourceThenStartedOrCancelledARun_KeepsThePropertyInSyncAndATranslationsBindingInCharge(string animationName, string propertyName, bool shouldCancelTheRun, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var originalValue = (double)view.GetValue(property);
+		var valueTheSourceChangesToInTheHandler = GetValueThatStartsAndOutlastsARun(propertyName, originalValue);
+		var source = BindOneWayAndGetSource(view, property);
+		var lastNotifiedValue = originalValue;
+		var hasChangedTheSource = false;
+		Task? secondRunTask = null;
+		using var firstRunCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+
+		if (shouldKeepTheTickerRunning)
+		{
+			KeepTheTickerRunning(view);
+		}
+
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != propertyName)
+			{
+				return;
+			}
+
+			lastNotifiedValue = (double)view.GetValue(property);
+
+			if (!hasChangedTheSource && Math.Abs(lastNotifiedValue - originalValue) > GetDistanceAtWhichTheHandlerActs(propertyName))
+			{
+				hasChangedTheSource = true;
+				source.Value = valueTheSourceChangesToInTheHandler;
+				secondRunTask = StartASecondRunOrCancelTheFirstRun(view, animationName, shouldCancelTheRun, firstRunCancellation, token);
+			}
+		};
+
+		var firstRunException = await Record.ExceptionAsync(() => CreateAnimation(animationName).Animate(view, firstRunCancellation.Token).WaitAsync(waitTimeout, token));
+
+		if (secondRunTask is not null)
+		{
+			await secondRunTask.WaitAsync(waitTimeout, token);
+		}
+
+		view.AbortAnimation(tickerKeeperHandle);
+		var endValue = (double)view.GetValue(property);
+		var laterSourceValueOfTheProperty = GetValueTheSourceChangesTo(propertyName);
+		source.Value = laterSourceValueOfTheProperty;
+
+		hasChangedTheSource.Should().BeTrue();
+		AssertTheFirstRunEndedAsAsked(firstRunException, shouldCancelTheRun);
+		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
+
+		if (IsTranslation(propertyName))
+		{
+			endValue.Should().Be(valueTheSourceChangesToInTheHandler, "a translation ends at the value the last other writer wrote during the run");
+			((double)view.GetValue(property)).Should().Be(laterSourceValueOfTheProperty, "a binding that wrote the translation during the run stays in charge");
+		}
+		else
+		{
+			((double)view.GetValue(property)).Should().Be(endValue, "a run that another writer wrote during ends with a local value, which outranks a OneWay binding");
+		}
+	}, TestContext.Current.CancellationToken);
+
+	// BindableObject drains the handler's writes in the handler's order, around the restore or the first write of the run the handler started or cancelled
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(AnimationsWithEveryHandlerStepOrder))]
+	public Task Animate_WhenAPropertyChangedHandlerChangedTheBindingsSourceAndWroteTheProperty_KeepsThePropertyInSyncAndATranslationAtTheAppsValue(string animationName, string propertyName, HandlerStepOrder stepOrder, bool shouldCancelTheRun, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var originalValue = (double)view.GetValue(property);
+		var valueTheSourceChangesToInTheHandler = GetValueThatStartsAndOutlastsARun(propertyName, originalValue);
+		var appsWrittenValue = IsTranslation(propertyName) ? originalValue - 10.0 : appsValueBesideASourceChange;
+		var source = BindOneWayAndGetSource(view, property);
+		var lastNotifiedValue = originalValue;
+		var hasActed = false;
+		Task? secondRunTask = null;
+		using var firstRunCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+
+		if (shouldKeepTheTickerRunning)
+		{
+			KeepTheTickerRunning(view);
+		}
+
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != propertyName)
+			{
+				return;
+			}
+
+			lastNotifiedValue = (double)view.GetValue(property);
+
+			if (hasActed || Math.Abs(lastNotifiedValue - originalValue) <= GetDistanceAtWhichTheHandlerActs(propertyName))
+			{
+				return;
+			}
+
+			hasActed = true;
+
+			switch (stepOrder)
+			{
+				case HandlerStepOrder.ChangeSourceThenWritePropertyThenStartOrCancelRun:
+					source.Value = valueTheSourceChangesToInTheHandler;
+					view.SetValue(property, appsWrittenValue);
+					secondRunTask = StartASecondRunOrCancelTheFirstRun(view, animationName, shouldCancelTheRun, firstRunCancellation, token);
+					break;
+
+				case HandlerStepOrder.WritePropertyThenChangeSourceThenStartOrCancelRun:
+					view.SetValue(property, appsWrittenValue);
+					source.Value = valueTheSourceChangesToInTheHandler;
+					secondRunTask = StartASecondRunOrCancelTheFirstRun(view, animationName, shouldCancelTheRun, firstRunCancellation, token);
+					break;
+
+				case HandlerStepOrder.ChangeSourceThenStartOrCancelRunThenWriteProperty:
+					source.Value = valueTheSourceChangesToInTheHandler;
+					secondRunTask = StartASecondRunOrCancelTheFirstRun(view, animationName, shouldCancelTheRun, firstRunCancellation, token);
+					view.SetValue(property, appsWrittenValue);
+					break;
+
+				default:
+					throw new ArgumentOutOfRangeException(nameof(stepOrder), stepOrder, null);
+			}
+		};
+
+		var firstRunException = await Record.ExceptionAsync(() => CreateAnimation(animationName).Animate(view, firstRunCancellation.Token).WaitAsync(waitTimeout, token));
+
+		if (secondRunTask is not null)
+		{
+			await secondRunTask.WaitAsync(waitTimeout, token);
+		}
+
+		view.AbortAnimation(tickerKeeperHandle);
+		var endValue = (double)view.GetValue(property);
+		source.Value = GetValueTheSourceChangesTo(propertyName);
+
+		hasActed.Should().BeTrue();
+		AssertTheFirstRunEndedAsAsked(firstRunException, shouldCancelTheRun);
+		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
+		((double)view.GetValue(property)).Should().Be(endValue, "the run ends with a local value, which outranks a OneWay binding");
+
+		if (IsTranslation(propertyName))
+		{
+			endValue.Should().Be(appsWrittenValue, "the app's local value outranks the binding's, and a translation ends at the value another writer wrote");
+		}
+	}, TestContext.Current.CancellationToken);
+
 	// BindableObject runs a clear at once, inside the run's write, so the restore that the cancellation queues lands over the cleared value
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[InlineData(nameof(BounceAnimation), nameof(VisualElement.TranslationY))]
@@ -762,6 +933,64 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		}
 
 		return animations;
+	}
+
+	static TheoryData<string, string, bool, bool> BuildAnimationsAndWhetherToCancelTheRunAndToKeepTheTickerRunning()
+	{
+		var animations = new TheoryData<string, string, bool, bool>();
+
+		foreach (var (animation, property) in animationsThatWriteOrComposeAProperty)
+		{
+			foreach (var shouldCancelTheRun in new[] { false, true })
+			{
+				animations.Add(animation, property, shouldCancelTheRun, false);
+				animations.Add(animation, property, shouldCancelTheRun, true);
+			}
+		}
+
+		return animations;
+	}
+
+	static TheoryData<string, string, HandlerStepOrder, bool, bool> BuildAnimationsWithEveryHandlerStepOrder()
+	{
+		var animations = new TheoryData<string, string, HandlerStepOrder, bool, bool>();
+
+		foreach (var (animation, property) in animationsThatWriteOrComposeAProperty)
+		{
+			foreach (var stepOrder in Enum.GetValues<HandlerStepOrder>())
+			{
+				foreach (var shouldCancelTheRun in new[] { false, true })
+				{
+					animations.Add(animation, property, stepOrder, shouldCancelTheRun, false);
+					animations.Add(animation, property, stepOrder, shouldCancelTheRun, true);
+				}
+			}
+		}
+
+		return animations;
+	}
+
+	static Task? StartASecondRunOrCancelTheFirstRun(VisualElement view, string animationName, bool shouldCancelTheRun, CancellationTokenSource firstRunCancellation, CancellationToken token)
+	{
+		if (shouldCancelTheRun)
+		{
+			firstRunCancellation.Cancel();
+			return null;
+		}
+
+		return CreateAnimation(animationName).Animate(view, token);
+	}
+
+	static void AssertTheFirstRunEndedAsAsked(Exception? firstRunException, bool shouldCancelTheRun)
+	{
+		if (shouldCancelTheRun)
+		{
+			firstRunException.Should().BeAssignableTo<OperationCanceledException>();
+		}
+		else
+		{
+			firstRunException.Should().BeNull();
+		}
 	}
 
 	// Platform tickers play a run's first frame on a later vsync. Without another animation the mock ticker starts inside the run's start and plays that frame at once

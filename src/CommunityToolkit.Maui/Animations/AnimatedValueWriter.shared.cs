@@ -236,12 +236,16 @@ sealed class AnimatedWriteGuard(VisualElement view, BindableProperty property)
 
 	object? storedValueOfTheLandedWriteByAnotherWriter;
 
+	// Not the queue's count: another writer's write can land after the last queued write, and the re-apply must not bring back an older one over it
+	bool isTrackingQueuedNestedWrites;
+
 	public bool IsWriting { get; set; }
 
 	public void TrackQueuedNestedWrite(double value)
 	{
-		if (queuedNestedWriteValues.Count is 0)
+		if (!isTrackingQueuedNestedWrites)
 		{
+			isTrackingQueuedNestedWrites = true;
 			view.PropertyChanged += OnViewPropertyChanged;
 		}
 
@@ -250,11 +254,12 @@ sealed class AnimatedWriteGuard(VisualElement view, BindableProperty property)
 
 	public void StopTrackingQueuedNestedWrites()
 	{
-		if (queuedNestedWriteValues.Count is 0)
+		if (!isTrackingQueuedNestedWrites)
 		{
 			return;
 		}
 
+		isTrackingQueuedNestedWrites = false;
 		queuedNestedWriteValues.Clear();
 		view.PropertyChanged -= OnViewPropertyChanged;
 	}
@@ -282,26 +287,34 @@ sealed class AnimatedWriteGuard(VisualElement view, BindableProperty property)
 		}
 
 		var storedValue = view.GetValue(property);
-		var landedValue = (double)storedValue;
 
-		// A queued write of the value the view already shows lands without a PropertyChanged
-		while (queuedNestedWriteValues.TryDequeue(out var queuedValue))
+		if (TryDequeueQueuedWritesUpTo((double)storedValue))
 		{
-			if (Equals(landedValue, queuedValue))
-			{
-				if (queuedNestedWriteValues.Count is 0)
-				{
-					view.PropertyChanged -= OnViewPropertyChanged;
-				}
-
-				return;
-			}
+			return;
 		}
 
-		view.PropertyChanged -= OnViewPropertyChanged;
+		// The last other writer's write in the drain is the one a restore that lands after it hides
 		storedValueOfTheLandedWriteByAnotherWriter = storedValue;
 
 		// The current chain restores the view: a run started inside the write may not have written yet, so it queued nothing
 		AnimatedPropertyTracker.GetOrCreate(view, property).WriteState.WasWrittenByAnotherWriter = true;
+	}
+
+	// A queued write of the value the view already shows lands without a PropertyChanged
+	bool TryDequeueQueuedWritesUpTo(double landedValue)
+	{
+		if (!queuedNestedWriteValues.Contains(landedValue))
+		{
+			return false;
+		}
+
+		var dequeuedValue = queuedNestedWriteValues.Dequeue();
+
+		while (!Equals(dequeuedValue, landedValue))
+		{
+			dequeuedValue = queuedNestedWriteValues.Dequeue();
+		}
+
+		return true;
 	}
 }

@@ -437,6 +437,68 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
+	// BindableObject drains the binding's write ahead of the nested run's, so a restore can land over the binding's value
+	[Fact]
+	public async Task AnimateStartedFromAPropertyChangedHandlerThatChangedTheBindingsSourceKeepsThePlatformViewInSync()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var source = BindOneWayAndGetSource(view);
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == PeakProperty.PropertyName ? (double)view.GetValue(PeakProperty) : lastNotifiedValue;
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			Task? secondRunTask = null;
+
+			await RepeatAttemptsThatMissedTheRunAsync(async () =>
+			{
+				view.PropertyChanged += ChangeTheSourceThenStartASecondRunOnTheFirstWriteInTheMiddleOfTheRun;
+
+				try
+				{
+					await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+				}
+				finally
+				{
+					view.PropertyChanged -= ChangeTheSourceThenStartASecondRunOnTheFirstWriteInTheMiddleOfTheRun;
+				}
+
+				return secondRunTask is not null;
+			}, () => "the run ended without a write in the middle of the run");
+
+			Assert.NotNull(secondRunTask);
+			await secondRunTask.WaitAsync(waitTimeout);
+			source.Value = GetValueBetweenOriginalAndPeak() + (PeakValue - GetValueBetweenOriginalAndPeak()) / 2;
+
+			var mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} (after a handler changed the binding's source and started a second run mid-run, and a source change that followed both runs)");
+			Assert.Equal(lastNotifiedValue, (double)view.GetValue(PeakProperty), peakTolerance);
+
+			// Bounce, Shake and Wobble end at the binding's value and leave the binding in charge; the other animations end with a local value
+			if (IsPeakPropertyATranslation())
+			{
+				Assert.Equal(source.Value, (double)view.GetValue(PeakProperty), peakTolerance);
+			}
+
+			void ChangeTheSourceThenStartASecondRunOnTheFirstWriteInTheMiddleOfTheRun(object? sender, PropertyChangedEventArgs e)
+			{
+				if (secondRunTask is null && e.PropertyName == PeakProperty.PropertyName)
+				{
+					var value = (double)view.GetValue(PeakProperty);
+
+					// A binding's write of the value the frame holds counts as the run's own, as a TwoWay binding's write-back does
+					if (IsMidRun(value) && !IsAtPeak(value) && Math.Abs(value - GetValueBetweenOriginalAndPeak()) > peakTolerance)
+					{
+						source.Value = GetValueBetweenOriginalAndPeak();
+						secondRunTask = CreateAnimation().Animate(view);
+					}
+				}
+			}
+		});
+	}
+
 	// BindableObject drains the handler's write ahead of the restore that the cancellation queues, so that restore lands over the handler's value
 	[Fact]
 	public async Task TokenCancelledFromAPropertyChangedHandlerThatAlsoWroteThePropertyKeepsThePlatformViewInSync()
@@ -503,6 +565,80 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			var mismatch = FindNativeMismatch(handler, view);
 			Assert.True(mismatch is null, $"{mismatch} (after a handler wrote the property and cancelled the run mid-run, and a source change that followed the run)");
 			Assert.Equal(lastNotifiedValue, (double)view.GetValue(PeakProperty), peakTolerance);
+		});
+	}
+
+	// BindableObject drains the binding's write ahead of the restore that the cancellation queues, so that restore lands over the binding's value
+	[Fact]
+	public async Task TokenCancelledFromAPropertyChangedHandlerThatChangedTheBindingsSourceKeepsThePlatformViewInSync()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var source = BindOneWayAndGetSource(view);
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == PeakProperty.PropertyName ? (double)view.GetValue(PeakProperty) : lastNotifiedValue;
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			var lastRunMissedTheCancellation = "no run started";
+
+			await RepeatAttemptsThatMissedTheRunAsync(async () =>
+			{
+				using var cancellation = new CancellationTokenSource();
+				var animation = CreateAnimation();
+				animation.Length = lengthOfARunCancelledMidRun;
+				var hasCancelled = false;
+				view.PropertyChanged += ChangeTheSourceThenCancelOnTheFirstWriteInTheMiddleOfTheRun;
+
+				try
+				{
+					var runTask = animation.Animate(view, cancellation.Token);
+					var runException = await Record.ExceptionAsync(() => runTask.WaitAsync(waitTimeout));
+
+					if (!hasCancelled)
+					{
+						lastRunMissedTheCancellation = $"the run ended {runTask.Status} without a write in the middle of the run";
+						return false;
+					}
+
+					Assert.IsType<OperationCanceledException>(runException, exactMatch: false);
+					Assert.True(runTask.IsCanceled, $"The run ended {runTask.Status}, expected Canceled.");
+					return true;
+				}
+				finally
+				{
+					view.PropertyChanged -= ChangeTheSourceThenCancelOnTheFirstWriteInTheMiddleOfTheRun;
+				}
+
+				void ChangeTheSourceThenCancelOnTheFirstWriteInTheMiddleOfTheRun(object? sender, PropertyChangedEventArgs e)
+				{
+					if (!hasCancelled && e.PropertyName == PeakProperty.PropertyName)
+					{
+						var value = (double)view.GetValue(PeakProperty);
+
+						// A binding's write of the value the frame holds counts as the run's own, as a TwoWay binding's write-back does
+						if (IsMidRun(value) && !IsAtPeak(value) && Math.Abs(value - GetValueBetweenOriginalAndPeak()) > peakTolerance)
+						{
+							hasCancelled = true;
+							source.Value = GetValueBetweenOriginalAndPeak();
+							cancellation.Cancel();
+						}
+					}
+				}
+			}, () => lastRunMissedTheCancellation);
+
+			source.Value = GetValueBetweenOriginalAndPeak() + (PeakValue - GetValueBetweenOriginalAndPeak()) / 2;
+
+			var mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} (after a handler changed the binding's source and cancelled the run mid-run, and a source change that followed the run)");
+			Assert.Equal(lastNotifiedValue, (double)view.GetValue(PeakProperty), peakTolerance);
+
+			// Bounce, Shake and Wobble end at the binding's value and leave the binding in charge; the other animations end with a local value
+			if (IsPeakPropertyATranslation())
+			{
+				Assert.Equal(source.Value, (double)view.GetValue(PeakProperty), peakTolerance);
+			}
 		});
 	}
 
@@ -619,6 +755,8 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 	// A third of the way to the peak: the run moves the view, and most of it is still ahead
 	bool IsMidRun(double value) => Math.Abs(value - GetOriginalPeakValue()) >= Math.Abs(PeakValue - GetOriginalPeakValue()) / 3;
+
+	bool IsPeakPropertyATranslation() => PeakProperty == VisualElement.TranslationXProperty || PeakProperty == VisualElement.TranslationYProperty;
 
 	double GetOriginalPeakValue() => OriginalValues.Single(original => original.Property == PeakProperty).Value;
 
