@@ -71,17 +71,16 @@ public partial class RotateAnimation : BaseAnimation
 
 		var tracker = AnimatedPropertyTracker.GetOrCreate(view, VisualElement.RotationProperty);
 		var (rotationId, originalRotation) = tracker.StartAnimationAndGetOriginalValue(view.Rotation);
-		var writer = new AnimatedValueWriter(view, VisualElement.RotationProperty);
 
 		try
 		{
 			// Turning by Rotation from the tracked original, not from the current rotation, ends a run that interrupted another one where the first run would have ended
-			var hasTurned = await TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.RotationProperty, writer, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateToAsync), rotationId, originalRotation,
-				() => AnimateToAsync(view, writer, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateToAsync), originalRotation + Rotation, Length, Easing), token);
+			var hasTurned = await TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.RotationProperty, tracker, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateToAsync), rotationId,
+				() => AnimateToAsync(view, tracker.Writer, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateToAsync), originalRotation + Rotation, Length, Easing), token);
 
 			if (hasTurned && tracker.IsLatest(rotationId))
 			{
-				writer.RestoreValue(originalRotation);
+				await ReturnToUnderlyingValueIfLatestAsync(tracker, rotationId);
 			}
 		}
 		finally

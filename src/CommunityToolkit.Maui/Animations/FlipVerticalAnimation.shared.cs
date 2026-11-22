@@ -44,18 +44,17 @@ var projectionTracker = FlipProjection.StartTracking(view);
 
 			var tracker = AnimatedPropertyTracker.GetOrCreate(view, VisualElement.RotationXProperty);
 			var (flipId, originalRotationX) = tracker.StartAnimationAndGetOriginalValue(view.RotationX);
-			var writer = new AnimatedValueWriter(view, VisualElement.RotationXProperty);
 
 			var halfLength = Length / 2;
 
 			Task<bool> TryFlipToRotationAsync(double rotationX) =>
-				TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.RotationXProperty, writer, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateXToAsync), flipId, originalRotationX, () => AnimateToAsync(view, writer, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateXToAsync), rotationX, halfLength, Easing), token);
+				TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.RotationXProperty, tracker, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateXToAsync), flipId, () => AnimateToAsync(view, tracker.Writer, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateXToAsync), rotationX, halfLength, Easing), token);
 
 			try
 			{
 				if (await TryFlipToRotationAsync(Rotation) && tracker.IsLatest(flipId) && await TryFlipToRotationAsync(originalRotationX) && tracker.IsLatest(flipId))
 				{
-					writer.RestoreValue(originalRotationX);
+					await ReturnToUnderlyingValueIfLatestAsync(tracker, flipId);
 				}
 			}
 			finally

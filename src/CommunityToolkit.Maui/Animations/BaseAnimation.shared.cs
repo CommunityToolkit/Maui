@@ -49,15 +49,15 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 {
 	// App code after an aborted animation's await runs inside this abort and can start a run; MAUI's abort loop ends that run here, before this run takes the newest tracker id.
 	// StopRunAnimating comes second so it also stops a seeker that code started.
-	private protected static void StopAnimationsOf(VisualElement view, BindableProperty property, string animationHandle)
+	private protected static void StopAnimationsOf(VisualElement view, BindableProperty property, string animationHandle) => AnimatedWriteScope.Run(() =>
 	{
 		view.AbortAnimation(animationHandle);
 		KeyframeAnimationExtensions.StopRunAnimating(view, property);
-	}
+	});
 
 	// Returns false when this animation was interrupted (another animation took over, or CancelAnimations stopped it), which ends the run: the rest of the run would interrupt whatever took over.
 	// startToAnimation must not pass the token to MAUI: for a token cancelled off the UI thread, MAUI queues AbortAnimation(handle), which a newer run that took the handle before it ran would suffer.
-	private protected static async Task<bool> TryAnimateAndRestoreIfStoppedAsync(VisualElement view, BindableProperty property, AnimatedValueWriter writer, string animationHandle, int animationId, double originalValue, Func<Task<bool>> startToAnimation, CancellationToken token)
+	private protected static async Task<bool> TryAnimateAndRestoreIfStoppedAsync(VisualElement view, BindableProperty property, AnimatedPropertyTracker tracker, string animationHandle, int animationId, Func<Task<bool>> startToAnimation, CancellationToken token)
 	{
 		var hasAnimationEnded = false;
 		bool wasAborted;
@@ -73,7 +73,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 			catch
 			{
 				hasAnimationEnded = true;
-				RestoreAfterFailedAnimationIfLatest(view, property, writer, animationId, originalValue);
+				await ReturnToUnderlyingValueAfterAFailureAsync(tracker, animationId);
 				throw;
 			}
 
@@ -85,22 +85,10 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 			return true;
 		}
 
-		var tracker = AnimatedPropertyTracker.GetOrCreate(view, property);
-
+		// A cancelled animation has no successor to return the view
 		if (token.IsCancellationRequested)
 		{
-			// A cancelled animation has no successor to return the view to its original value
-			if (tracker.IsLatest(animationId))
-			{
-				writer.RestoreValue(originalValue);
-
-				// Cancelled inside a write of the property, such as from its PropertyChanged, BindableObject applies the restore only once that write ends: the Task must not end first
-				if ((double)view.GetValue(property) != originalValue)
-				{
-					await Task.Yield();
-				}
-			}
-
+			await ReturnToUnderlyingValueIfLatestAsync(tracker, animationId);
 			token.ThrowIfCancellationRequested();
 		}
 
@@ -111,26 +99,36 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 		}
 
 		// CancelAnimations, a new run and an attention seeker abort the animation, which resumes this method inside the abort, before whatever takes over starts in
-		// the same turn. The tracker sees the toolkit's own runs, the handle the app's own FadeToAsync, ScaleToAsync, RotateToAsync, RotateYToAsync or RotateXToAsync, the value the app's own write.
-		var valueWhenInterrupted = (double)view.GetValue(property);
+		// the same turn. The tracker sees the toolkit's own runs, the handle the app's own FadeToAsync, ScaleToAsync, RotateToAsync, RotateYToAsync or RotateXToAsync.
 		// Ending the run before the yield lets a value the app sets in this turn become the next run's original
-		tracker.EndAnimation(animationId, valueWhenInterrupted);
+		tracker.EndAnimation(animationId, (double)view.GetValue(property));
 		await Task.Yield();
 
 		if (tracker.IsLatest(animationId))
 		{
-			if (!view.AnimationIsRunning(animationHandle) && (double)view.GetValue(property) == valueWhenInterrupted)
+			if (view.AnimationIsRunning(animationHandle))
 			{
-				writer.RestoreValue(originalValue);
-				tracker.RecordReturnToOriginalValue(animationId, originalValue);
+				tracker.RecordHandOverToApp(animationId);
 			}
 			else
 			{
-				tracker.RecordHandOverToApp(animationId);
+				tracker.ReturnToUnderlyingValue();
 			}
 		}
 
 		return false;
+	}
+
+	// Inside a write of the property or an abort, the run settles once the outermost of them returned, so its Task never ends with the property's writes still queued
+	private protected static async Task ReturnToUnderlyingValueIfLatestAsync(AnimatedPropertyTracker tracker, int animationId)
+	{
+		await AnimatedWriteScope.WhenTheOutermostScopeEndsAsync();
+
+		// Queued behind a write that the toolkit does not own, the value lands only once that write returns
+		if (tracker.IsLatest(animationId) && !tracker.ReturnToUnderlyingValue())
+		{
+			await Task.Yield();
+		}
 	}
 
 	// Replaces MAUI's FadeToAsync, ScaleToAsync, RotateToAsync, RotateYToAsync and RotateXToAsync under their handle names: MAUI's CLR-setter writes outrank bindings for good and a throwing handler crashes the ticker.
@@ -158,7 +156,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 
 		if (frameException is not null && !animationEndedSource.Task.IsCompleted)
 		{
-			view.AbortAnimation(animationHandle);
+			AnimatedWriteScope.AbortAnimation(view, animationHandle);
 		}
 
 		return animationEndedSource.Task;
@@ -187,22 +185,17 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 
 				if (!isCommitting)
 				{
-					view.AbortAnimation(animationHandle);
+					AnimatedWriteScope.AbortAnimation(view, animationHandle);
 				}
 			}
 		}
 	}
 
-	static void RestoreAfterFailedAnimationIfLatest(VisualElement view, BindableProperty property, AnimatedValueWriter writer, int animationId, double originalValue)
+	static async Task ReturnToUnderlyingValueAfterAFailureAsync(AnimatedPropertyTracker tracker, int animationId)
 	{
-		if (!AnimatedPropertyTracker.GetOrCreate(view, property).IsLatest(animationId))
-		{
-			return;
-		}
-
 		try
 		{
-			writer.RestoreValue(originalValue);
+			await ReturnToUnderlyingValueIfLatestAsync(tracker, animationId);
 		}
 		catch
 		{
@@ -230,7 +223,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 	{
 		if (!hasAnimationEnded())
 		{
-			view.AbortAnimation(animationHandle);
+			AnimatedWriteScope.AbortAnimation(view, animationHandle);
 		}
 	}
 
