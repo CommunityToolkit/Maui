@@ -137,12 +137,13 @@ static class KeyframeAnimationExtensions
 				// Who took over and what the view would show without the run are known only once the write or abort that ended the run returned
 				AnimatedWriteScope.SettleAfterTheOutermostScope(() =>
 				{
+					var runThatTookOver = GetRunThatTookOver(view, run);
 					EndRun(view, run);
 
 					// Runs inside MAUI's ticker or inside the code that ended the run, neither of which may see a throwing PropertyChanged handler: the run's Task faults instead
 					try
 					{
-						ReturnToUnderlyingValues(view, animatedProperties, trackers, animationIds, propertiesTakenOverByTheApp);
+						ReturnToUnderlyingValues(view, animatedProperties, trackers, animationIds, runThatTookOver, propertiesTakenOverByTheApp);
 
 						if (frameException is not null)
 						{
@@ -173,8 +174,9 @@ static class KeyframeAnimationExtensions
 			if (!animationEndedSource.Task.IsCompleted)
 			{
 				target.StopWriting();
+				var runThatTookOver = GetRunThatTookOver(view, run);
 				EndRun(view, run);
-				ReturnToUnderlyingValues(view, animatedProperties, trackers, animationIds, propertiesTakenOverByTheApp);
+				ReturnToUnderlyingValues(view, animatedProperties, trackers, animationIds, runThatTookOver, propertiesTakenOverByTheApp);
 			}
 
 			throw;
@@ -226,6 +228,9 @@ static class KeyframeAnimationExtensions
 		}
 	}
 
+	static RunningRun? GetRunThatTookOver(VisualElement view, RunningRun run) =>
+		runningRuns.TryGetValue(view, out var currentRun) && !ReferenceEquals(currentRun, run) ? currentRun : null;
+
 	static void AbortToAnimation(VisualElement view, BindableProperty property)
 	{
 		var handle = GetToAnimationHandle(property);
@@ -262,7 +267,7 @@ static class KeyframeAnimationExtensions
 		return null;
 	}
 
-	static void ReturnToUnderlyingValues(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties, AnimatedPropertyTracker[] trackers, int[] animationIds, IReadOnlyList<BindableProperty>? propertiesTakenOverByTheApp)
+	static void ReturnToUnderlyingValues(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties, AnimatedPropertyTracker[] trackers, int[] animationIds, RunningRun? runThatTookOver, IReadOnlyList<BindableProperty>? propertiesTakenOverByTheApp)
 	{
 		// A throwing PropertyChanged handler must not leave later properties unrestored, or any tracker with a stale original value
 		ExceptionDispatchInfo? firstException = null;
@@ -271,14 +276,16 @@ static class KeyframeAnimationExtensions
 		{
 			try
 			{
-				// The app's animation owns the value now, so the next animation of the property starts from where the app leaves it, even from the value this run reached.
-				// A run that took over the property returns it when it ends; returning it now would undo what that run's start already set, such as Swing's anchor
+				// The app's animation owns the value now, so the next animation of the property starts from where the app leaves it, even from the value this run reached
 				if (propertiesTakenOverByTheApp?.Contains(animatedProperties[i]) is true)
 				{
 					trackers[i].EndAnimation(animationIds[i], (double)view.GetValue(animatedProperties[i]));
 					trackers[i].RecordHandOverToApp(animationIds[i]);
 				}
-				else if (trackers[i].IsLatest(animationIds[i]))
+
+				// A run that took over the property returns it when it ends; returning it now would undo what that run's start already set, such as Swing's anchor.
+				// A run that started inside its own start takes over the handle with a lower tracker id
+				else if (trackers[i].IsLatest(animationIds[i]) && runThatTookOver?.AnimatedProperties.Contains(animatedProperties[i]) is not true)
 				{
 					trackers[i].ReturnToUnderlyingValue();
 				}

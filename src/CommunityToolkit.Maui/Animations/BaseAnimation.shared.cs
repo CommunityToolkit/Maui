@@ -56,26 +56,18 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 	});
 
 	// Returns false when this animation was interrupted (another animation took over, or CancelAnimations stopped it), which ends the run: the rest of the run would interrupt whatever took over.
-	// The token is not passed to MAUI: for a token cancelled off the UI thread, MAUI queues AbortAnimation(handle), which a newer run that took the handle before it ran would suffer.
 	private protected static async Task<bool> TryAnimateAndRestoreIfStoppedAsync(VisualElement view, BindableProperty property, AnimatedPropertyTracker tracker, string animationHandle, int animationId, double targetValue, uint length, Easing? easing, CancellationToken token)
 	{
-		// Once MAUI's animation ended, whatever ended it, the handle may belong to the app's own animation or a newer run, which this token must not stop
-		var hasMauisAnimationEnded = false;
 		bool wasAborted;
 
-		// MAUI's animation starts first, so that a token that is already cancelled aborts it
-		var animationTask = AnimateToAsync(view, tracker.Writer, animationHandle, targetValue, length, easing, () => hasMauisAnimationEnded = true);
-		await using (token.Register(() => AbortAnimationOnDispatcher(view, animationHandle, () => hasMauisAnimationEnded)))
+		try
 		{
-			try
-			{
-				wasAborted = await animationTask;
-			}
-			catch
-			{
-				await ReturnToUnderlyingValueAfterAFailureAsync(tracker, animationId);
-				throw;
-			}
+			wasAborted = await AnimateToAsync(view, tracker.Writer, animationHandle, targetValue, length, easing, token);
+		}
+		catch
+		{
+			await ReturnToUnderlyingValueAfterAFailureAsync(tracker, animationId);
+			throw;
 		}
 
 		if (!wasAborted)
@@ -139,11 +131,14 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 	}
 
 	// Replaces MAUI's FadeToAsync, ScaleToAsync, RotateToAsync, RotateYToAsync and RotateXToAsync under their handle names: MAUI's CLR-setter writes outrank bindings for good and a throwing handler crashes the ticker.
-	// A plain TaskCompletionSource, completed once the abort or write that ended the animation returned, so TryAnimateAndRestoreIfStoppedAsync resumes before whatever takes over starts
-	static Task<bool> AnimateToAsync(VisualElement view, AnimatedValueWriter writer, string animationHandle, double targetValue, uint length, Easing? easing, Action recordMauisAnimationEnded)
+	// A plain TaskCompletionSource, completed once the abort or write that ended the animation returned, so TryAnimateAndRestoreIfStoppedAsync resumes before whatever takes over starts.
+	// The token is not passed to MAUI: for a token cancelled off the UI thread, MAUI queues AbortAnimation(handle), which a newer run that took the handle before it ran would suffer.
+	static async Task<bool> AnimateToAsync(VisualElement view, AnimatedValueWriter writer, string animationHandle, double targetValue, uint length, Easing? easing, CancellationToken token)
 	{
 		var animationEndedSource = new TaskCompletionSource<bool>();
 		Exception? frameException = null;
+
+		// Once MAUI's animation ended, whatever ended it, the handle may belong to the app's own animation or a newer run, which nothing here may stop
 		var hasMauisAnimationEnded = false;
 
 		// With the system's animations off, every frame and the finished callback run inside Commit, which must not see an abort
@@ -152,7 +147,6 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 		new Microsoft.Maui.Controls.Animation(WriteFrame, writer.ReadValue(), targetValue, easing ?? Easing.Linear).Commit(view, animationHandle, 16, length, finished: (_, wasAborted) =>
 		{
 			hasMauisAnimationEnded = true;
-			recordMauisAnimationEnded();
 
 			// A PropertyChanged handler can still throw in the write that ended the animation, and that exception faults the run
 			AnimatedWriteScope.SettleAfterTheOutermostScope(() =>
@@ -174,7 +168,11 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 			AnimatedWriteScope.AbortAnimation(view, animationHandle);
 		}
 
-		return animationEndedSource.Task;
+		// MAUI's animation starts first, so that a token that is already cancelled aborts it
+		await using (token.Register(() => AbortAnimationOnDispatcher(view, animationHandle, () => hasMauisAnimationEnded)))
+		{
+			return await animationEndedSource.Task;
+		}
 
 		void WriteFrame(double value)
 		{
@@ -200,7 +198,6 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 
 				frameException = exception;
 
-				// The app's own animation may have taken the handle over in the handler that threw
 				if (!isCommitting && !hasMauisAnimationEnded)
 				{
 					AnimatedWriteScope.AbortAnimation(view, animationHandle);

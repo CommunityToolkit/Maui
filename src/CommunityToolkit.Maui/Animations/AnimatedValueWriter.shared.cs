@@ -24,7 +24,11 @@ sealed class AnimatedValueWriter
 	object? lastSeenValue;
 	object? storedValueOfTheFirstPropertyChangedInTheCurrentWrite;
 	double lastWrittenValue;
+	double lastNotifiedValue;
 	bool isRecording;
+
+	// .NET MAUI leaves a property whose PropertyChanged handler threw being set for good, so every later write waits behind that one and never lands
+	bool hasAHandlerThrown;
 
 	// A TwoWay binding whose source raises PropertyChanged writes every changed value back inside the write, which looks exactly like a handler's equal write.
 	// A property that did not do so for the chain's first changed value has no such binding, so an equal write there is another writer's
@@ -37,13 +41,12 @@ sealed class AnimatedValueWriter
 		canSeeAnEqualWrite = ReferenceEquals(view.GetValue(property), view.GetValue(property));
 		lastSeenValue = view.GetValue(property);
 		lastWrittenValue = ReadValue();
+		lastNotifiedValue = lastWrittenValue;
 		UnderlyingValue = lastWrittenValue;
 	}
 
 	public double UnderlyingValue { get; private set; }
 
-	// .NET MAUI leaves a property whose PropertyChanged handler threw being set for good, so every later write waits behind that one and never lands
-	public bool HasAHandlerThrown { get; private set; }
 
 	public double ReadValue() => (double)view.GetValue(property);
 
@@ -52,6 +55,7 @@ sealed class AnimatedValueWriter
 		UnderlyingValue = originalValue;
 		lastSeenValue = view.GetValue(property);
 		lastWrittenValue = ReadValue();
+		lastNotifiedValue = lastWrittenValue;
 		valuesQueuedBehindAnotherWrite.Clear();
 		doesABindingWriteEveryValueBack = null;
 
@@ -73,7 +77,7 @@ sealed class AnimatedValueWriter
 
 	public void WriteFrame(double value)
 	{
-		if (!HasAHandlerThrown)
+		if (!hasAHandlerThrown)
 		{
 			Write(value);
 		}
@@ -84,14 +88,14 @@ sealed class AnimatedValueWriter
 	{
 		RecordWriteWithoutPropertyChanged();
 
-		if (HasAHandlerThrown)
+		if (hasAHandlerThrown)
 		{
 			return true;
 		}
 
-		// Another writer already moved the view there without the platform view seeing it (a lower-ranked write BindableObject stored silently under another entry)
-		// or without a TwoWay binding's source getting it (ClearValue), and only a write that changes the value reaches both
-		if (ReadValue() == UnderlyingValue && lastWrittenValue != UnderlyingValue)
+		// Another writer already moved the view there without a PropertyChanged (a lower-ranked write BindableObject stored silently under another entry),
+		// or, with ClearValue, without a TwoWay binding's source getting it; only a write that changes the value reaches the platform view and the source
+		if (ReadValue() == UnderlyingValue && lastWrittenValue != UnderlyingValue && (lastNotifiedValue != UnderlyingValue || doesABindingWriteEveryValueBack is true))
 		{
 			Write(lastWrittenValue);
 		}
@@ -135,7 +139,7 @@ sealed class AnimatedValueWriter
 		}
 		catch
 		{
-			HasAHandlerThrown = true;
+			hasAHandlerThrown = true;
 
 			// .NET MAUI hands a changed value to the platform view only after every PropertyChanged handler returned
 			view.Handler?.UpdateValue(property.PropertyName);
@@ -192,6 +196,7 @@ sealed class AnimatedValueWriter
 
 		var storedValue = view.GetValue(property);
 		lastSeenValue = storedValue;
+		lastNotifiedValue = (double)storedValue;
 
 		if (writeDepth > 0)
 		{
