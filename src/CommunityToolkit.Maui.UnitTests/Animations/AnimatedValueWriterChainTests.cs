@@ -243,6 +243,49 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		view.Scale.Should().Be(laterSourceValue, "no writer but the two runs wrote the scale, so the binding must stay in charge");
 	}, TestContext.Current.CancellationToken);
 
+	// The run joins the chain inside the restore write, so the chain's end is recorded before that write; after it, the app's later write would be forgotten
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task ScaleAnimation_StartedFromTheRestoreOfACancelledTadaThenWrittenByTheAppAndInterrupted_RaisesPropertyChangedForEveryLaterChange() => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var originalScale = view.Scale;
+		var source = BindOneWayAndGetSource(view, VisualElement.ScaleProperty);
+		var lastNotifiedValue = view.Scale;
+		var shouldStartARunOnTheRestore = false;
+		Task? runStartedOnTheRestoreTask = null;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != nameof(VisualElement.Scale))
+			{
+				return;
+			}
+
+			lastNotifiedValue = view.Scale;
+
+			if (shouldStartARunOnTheRestore && view.Scale == originalScale)
+			{
+				shouldStartARunOnTheRestore = false;
+				runStartedOnTheRestoreTask = new ScaleAnimation { Length = 2000 }.Animate(view, token);
+			}
+		};
+		using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+
+		var tadaRunTask = new TadaAnimation { Length = 2000 }.Animate(view, cancellation.Token);
+		await WaitForFramesAsync(view, 6, token);
+		shouldStartARunOnTheRestore = true;
+		cancellation.Cancel();
+		await Record.ExceptionAsync(() => tadaRunTask.WaitAsync(waitTimeout, token));
+		Assert.NotNull(runStartedOnTheRestoreTask);
+		await WaitForFramesAsync(view, 3, token);
+		view.Scale = appsValue;
+		await WaitForFramesAsync(view, 3, token);
+		var interruptingRunTask = new ScaleAnimation { Length = functionalTestLength }.Animate(view, token);
+		await Task.WhenAll(interruptingRunTask, runStartedOnTheRestoreTask).WaitAsync(waitTimeout, token);
+		source.Value = laterSourceValue;
+
+		view.Scale.Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
+	}, TestContext.Current.CancellationToken);
+
 	static void RejectScaleAbove(VisualElement view, PropertyChangedEventArgs e, ref double lastAcceptedValue, ref double lastNotifiedValue)
 	{
 		const double highestAcceptedScale = 0.9;

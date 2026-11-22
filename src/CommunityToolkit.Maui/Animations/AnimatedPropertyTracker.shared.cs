@@ -40,10 +40,21 @@ sealed class AnimatedPropertyTracker(VisualElement view, BindableProperty proper
 
 			// The current value is the original value only while the view is at rest: no animation of the property is running, and the value is not the
 			// partially animated one an interrupted animation left (the value the last animation left is the original one when that animation completed)
-			if (runningAnimationIds.Count is 0 && valueAtRest != valueLeftByLastAnimation)
+			var hasValueChangedAtRest = runningAnimationIds.Count is 0 && valueAtRest != valueLeftByLastAnimation;
+
+			if (hasValueChangedAtRest)
 			{
 				originalValue = valueAtRest;
+			}
+
+			// A write at rest after a run returned the view, such as a binding that refreshes an equal value, is where the next run starts, not another writer's write during the chain
+			if (hasValueChangedAtRest || (runningAnimationIds.Count is 0 && WriteState.HasChainEnded))
+			{
 				WriteState = WriteState.CreateStateForNextChain();
+			}
+			else
+			{
+				WriteState.ContinueChain();
 			}
 
 			runningAnimationIds.Add(++latestAnimationId);

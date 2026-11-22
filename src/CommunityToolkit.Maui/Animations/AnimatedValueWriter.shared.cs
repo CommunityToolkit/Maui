@@ -7,7 +7,6 @@ sealed class AnimatedValueWriter
 	readonly BindableProperty property;
 	readonly AnimatedWriteState state;
 
-	bool isWriting;
 	bool hasHandlerThrown;
 
 	public AnimatedValueWriter(VisualElement view, BindableProperty property)
@@ -24,7 +23,8 @@ sealed class AnimatedValueWriter
 		RecordWriteByAnotherWriter();
 
 		var valueBeforeWrite = view.GetValue(property);
-		isWriting = true;
+		var isNestedInAnotherWriteOfTheChain = state.IsWriting;
+		state.IsWriting = true;
 
 		try
 		{
@@ -37,10 +37,9 @@ sealed class AnimatedValueWriter
 		}
 		finally
 		{
-			isWriting = false;
+			state.IsWriting = isNestedInAnotherWriteOfTheChain;
 
-			// A handler's own write inside this one, a handler that threw or wrote the previous value back, or a restore this chain waited for
-			// leaves a value that is not another writer's write
+			// Not another writer's: a handler's own write inside this one, a handler that threw or wrote the previous value back, or a landed deferred write
 			var storedValue = view.GetValue(property);
 
 			if (!Equals(storedValue, value) && !state.IsSameStoredValue(storedValue, valueBeforeWrite) && !state.IsLandedDeferredWrite(storedValue))
@@ -54,6 +53,9 @@ sealed class AnimatedValueWriter
 
 	public void RestoreValue(double value)
 	{
+		// Before the write, so that a run a PropertyChanged handler of the write starts continues the chain
+		state.EndChain();
+
 		// MAUI leaves a property whose handler threw unable to change, and ClearValue would bypass that
 		if (hasHandlerThrown)
 		{
@@ -97,8 +99,8 @@ sealed class AnimatedValueWriter
 
 	void RecordWriteByAnotherWriter()
 	{
-		// A handler that ends the run inside this writer's own write sees the write in progress, which is not another writer's
-		if (isWriting)
+		// A run that a PropertyChanged handler starts or ends inside a write of this chain sees that write in progress, which is not another writer's
+		if (state.IsWriting)
 		{
 			return;
 		}
@@ -135,6 +137,14 @@ sealed class AnimatedWriteState
 	public object? LastWrittenValue { get; private set; }
 
 	public bool WasWrittenByAnotherWriter { get; set; }
+
+	public bool IsWriting { get; set; }
+
+	public bool HasChainEnded { get; private set; }
+
+	public void EndChain() => HasChainEnded = true;
+
+	public void ContinueChain() => HasChainEnded = false;
 
 	// A deferred write that lands after the next chain started is still the animations' own write
 	public AnimatedWriteState CreateStateForNextChain() => new(view, property)
