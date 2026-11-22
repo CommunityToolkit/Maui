@@ -1050,10 +1050,11 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 		var view = CreateAnimatedView(scaleAndRotation);
 		var tada = new TadaAnimation { Length = runLength };
+		var grownScale = originalScale * tada.MaximumScale;
 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
-			var hasMovedTheScale = false;
+			var hasReachedTheGrownScale = false;
 			var hasThrown = false;
 			view.PropertyChanged += ThrowOnTheScaleWriteThatEndsTheRun;
 
@@ -1071,6 +1072,7 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 			await AssertRestoredAfterTheThrowingPropertyAsync(handler, view, nativeStateAtRest, "after the run's frame threw");
 
+			// MAUI keeps the value a throwing handler saw and applies no later write, so a throw on a frame before the last would leave the view off its original scale
 			void ThrowOnTheScaleWriteThatEndsTheRun(object? sender, PropertyChangedEventArgs e)
 			{
 				if (hasThrown || e.PropertyName != VisualElement.ScaleProperty.PropertyName || !view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle))
@@ -1078,13 +1080,64 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 					return;
 				}
 
-				if (Math.Abs(view.Scale - originalScale) > 0.02)
+				// Tada also passes the original scale on its way up to the grown scale, which its last keyframe brings back to exactly the original
+				if (Math.Abs(view.Scale - grownScale) <= valueTolerance)
 				{
-					hasMovedTheScale = true;
+					hasReachedTheGrownScale = true;
 				}
-				else if (hasMovedTheScale && Math.Abs(view.Scale - originalScale) <= valueTolerance)
+				else if (hasReachedTheGrownScale && view.Scale == originalScale)
 				{
 					hasThrown = true;
+					throw new InvalidOperationException(throwingHandlerMessage);
+				}
+			}
+		});
+	}
+
+	// An app's handler can throw on any frame, and MAUI leaves that property unable to change, so the run can return only the other properties
+	[Fact]
+	public async Task SeekerWhoseHandlerThrowsMidRunFaultsItsTaskKeepsThatFramesScaleAndReturnsTheRotation()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(scaleAndRotation);
+		var tada = new TadaAnimation { Length = runLength };
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			var hasThrown = false;
+			var scaleOfTheThrowingFrame = originalScale;
+			view.PropertyChanged += ThrowOnTheFirstScaleWriteThatMovedTheView;
+
+			try
+			{
+				var exception = await Record.ExceptionAsync(() => tada.Animate(view).WaitAsync(waitTimeout));
+
+				Assert.True(exception is InvalidOperationException { Message: throwingHandlerMessage }, $"The run ended with {exception?.GetType().Name ?? "no exception"}, expected the exception of the PropertyChanged handler.");
+				Assert.True(hasThrown, "The PropertyChanged handler did not throw while Tada ran.");
+			}
+			finally
+			{
+				view.PropertyChanged -= ThrowOnTheFirstScaleWriteThatMovedTheView;
+			}
+
+			Assert.False(view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle), "The keyframe animation still runs after its frame threw.");
+			await WaitForTickerFramesAsync(view);
+			Assert.Equal(scaleOfTheThrowingFrame, view.Scale);
+			Assert.Equal(originalRotation, view.Rotation);
+
+			// MAUI skips the handler update of a write whose PropertyChanged handler threw
+			handler.UpdateValue(VisualElement.ScaleProperty.PropertyName);
+			var mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} (after a PropertyChanged handler threw inside a frame)");
+
+			// The first frame after a stall still plays the first keyframe to its end, so this throws however late the frames come
+			void ThrowOnTheFirstScaleWriteThatMovedTheView(object? sender, PropertyChangedEventArgs e)
+			{
+				if (!hasThrown && e.PropertyName == VisualElement.ScaleProperty.PropertyName && Math.Abs(view.Scale - originalScale) > 0.02)
+				{
+					hasThrown = true;
+					scaleOfTheThrowingFrame = view.Scale;
 					throw new InvalidOperationException(throwingHandlerMessage);
 				}
 			}

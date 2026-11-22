@@ -35,6 +35,49 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 		view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle).Should().BeFalse();
 	}, TestContext.Current.CancellationToken);
 
+	// The mock ticker's 16 ms frame at 208 ms falls 99.5 % into this run, within 0.001 of the original scale but before the last keyframe's end, as a device frame can
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task TadaAnimation_WhenAPropertyChangedHandlerThrowsOnAFrameJustBeforeTheLast_KeepsThatFramesScaleReturnsTheRotationAndFaultsTheTask() => RunOnSingleThreadAsync(async token =>
+	{
+		const uint lengthWithAFrameJustBeforeTheLast = 209;
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var originalScale = view.Scale;
+		var originalRotation = view.Rotation;
+		var grownScale = originalScale * TadaAnimationDefaults.MaximumScale;
+		var exceptionMessage = CreateUniqueExceptionMessage();
+		var hasReachedTheGrownScale = false;
+		var scaleOfTheThrowingFrame = double.NaN;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (!double.IsNaN(scaleOfTheThrowingFrame) || e.PropertyName != nameof(VisualElement.Scale))
+			{
+				return;
+			}
+
+			if (Math.Abs(view.Scale - grownScale) < precision)
+			{
+				hasReachedTheGrownScale = true;
+			}
+			else if (hasReachedTheGrownScale && Math.Abs(view.Scale - originalScale) < precision)
+			{
+				scaleOfTheThrowingFrame = view.Scale;
+				throw new InvalidOperationException(exceptionMessage);
+			}
+		};
+		using var traceRecorder = new FrameExceptionTraceRecorder(exceptionMessage);
+
+		var runException = await Record.ExceptionAsync(() => new TadaAnimation { Length = lengthWithAFrameJustBeforeTheLast }.Animate(view, token).WaitAsync(waitTimeout, token));
+
+		using var assertionScope = new AssertionScope();
+		double.IsNaN(scaleOfTheThrowingFrame).Should().BeFalse("the handler must throw on a frame of the last keyframe");
+		scaleOfTheThrowingFrame.Should().NotBe(originalScale, "the frame the handler threw on must come before the last keyframe's end");
+		traceRecorder.ExceptionsThatReachedTheTicker.Should().BeEmpty();
+		runException.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be(exceptionMessage);
+		view.Scale.Should().Be(scaleOfTheThrowingFrame, "MAUI leaves the property whose handler threw unable to change");
+		view.Rotation.Should().Be(originalRotation, "the properties whose handlers did not throw return to their original values");
+		view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle).Should().BeFalse();
+	}, TestContext.Current.CancellationToken);
+
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[InlineData(nameof(ScaleAnimation))]
 	[InlineData(nameof(FadeAnimation))]
