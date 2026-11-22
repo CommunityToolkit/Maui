@@ -58,6 +58,13 @@ sealed class AnimatedValueWriter
 			else
 			{
 				state.StopTrackingQueuedNestedWrites();
+
+				// A restore queued behind another writer's local value lands over it as a handler value, which a later binding write drops without a PropertyChanged.
+				// Not after a throw: MAUI leaves that property unable to change
+				if (state.TryTakeWriteByAnotherWriterHiddenByARestore(out _) && !hasHandlerThrown)
+				{
+					view.SetValue(property, view.GetValue(property));
+				}
 			}
 		}
 	}
@@ -143,6 +150,7 @@ sealed class AnimatedWriteState
 
 	// BindableObject applies a write made while the property is being set, such as one from the property's own PropertyChanged, only after that set ends
 	double? deferredWriteValue;
+	double? valueLandedByAnotherWriter;
 
 	public AnimatedWriteState(VisualElement view, BindableProperty property, AnimatedWriteGuard guard)
 	{
@@ -163,29 +171,29 @@ sealed class AnimatedWriteState
 		set => guard.IsWriting = value;
 	}
 
-	public double? ValueLandedByAnotherWriter { get; private set; }
-
 	public bool HasChainEnded { get; private set; }
 
 	public void EndChain() => HasChainEnded = true;
 
 	public void ContinueChain() => HasChainEnded = false;
 
-	public void TrackQueuedNestedWrite(double value) => guard.TrackQueuedNestedWrite(this, value);
+	public void TrackQueuedNestedWrite(double value) => guard.TrackQueuedNestedWrite(value);
 
 	public void StopTrackingQueuedNestedWrites() => guard.StopTrackingQueuedNestedWrites();
+
+	public bool TryTakeWriteByAnotherWriterHiddenByARestore(out double valueWrittenByAnotherWriter) => guard.TryTakeWriteByAnotherWriterHiddenByARestore(out valueWrittenByAnotherWriter);
 
 	public void RecordLandedWriteByAnotherWriter(double landedValue)
 	{
 		WasWrittenByAnotherWriter = true;
-		ValueLandedByAnotherWriter = landedValue;
+		valueLandedByAnotherWriter = landedValue;
 	}
 
 	public bool TryTakeValueLandedByAnotherWriter(out double landedValue)
 	{
-		if (ValueLandedByAnotherWriter is double value)
+		if (valueLandedByAnotherWriter is double value)
 		{
-			ValueLandedByAnotherWriter = null;
+			valueLandedByAnotherWriter = null;
 			landedValue = value;
 			return true;
 		}
@@ -246,11 +254,11 @@ sealed class AnimatedWriteGuard(VisualElement view, BindableProperty property)
 {
 	readonly Queue<double> queuedNestedWriteValues = new();
 
-	AnimatedWriteState? stateOfTheNewestNestedWrite;
+	object? storedValueOfTheLandedWriteByAnotherWriter;
 
 	public bool IsWriting { get; set; }
 
-	public void TrackQueuedNestedWrite(AnimatedWriteState state, double value)
+	public void TrackQueuedNestedWrite(double value)
 	{
 		if (queuedNestedWriteValues.Count is 0)
 		{
@@ -258,7 +266,6 @@ sealed class AnimatedWriteGuard(VisualElement view, BindableProperty property)
 		}
 
 		queuedNestedWriteValues.Enqueue(value);
-		stateOfTheNewestNestedWrite = state;
 	}
 
 	public void StopTrackingQueuedNestedWrites()
@@ -272,6 +279,22 @@ sealed class AnimatedWriteGuard(VisualElement view, BindableProperty property)
 		view.PropertyChanged -= OnViewPropertyChanged;
 	}
 
+	public bool TryTakeWriteByAnotherWriterHiddenByARestore(out double valueWrittenByAnotherWriter)
+	{
+		var storedValue = storedValueOfTheLandedWriteByAnotherWriter;
+		storedValueOfTheLandedWriteByAnotherWriter = null;
+		var tracker = AnimatedPropertyTracker.GetOrCreate(view, property);
+
+		if (storedValue is double landedValue && !tracker.WriteState.IsSameStoredValue(view.GetValue(property), storedValue) && !tracker.WillARunRestoreTheView())
+		{
+			valueWrittenByAnotherWriter = landedValue;
+			return true;
+		}
+
+		valueWrittenByAnotherWriter = default;
+		return false;
+	}
+
 	void OnViewPropertyChanged(object? sender, PropertyChangedEventArgs e)
 	{
 		if (e.PropertyName != property.PropertyName)
@@ -279,7 +302,8 @@ sealed class AnimatedWriteGuard(VisualElement view, BindableProperty property)
 			return;
 		}
 
-		var landedValue = (double)view.GetValue(property);
+		var storedValue = view.GetValue(property);
+		var landedValue = (double)storedValue;
 
 		// A queued write of the value the view already shows lands without a PropertyChanged
 		while (queuedNestedWriteValues.TryDequeue(out var queuedValue))
@@ -296,6 +320,9 @@ sealed class AnimatedWriteGuard(VisualElement view, BindableProperty property)
 		}
 
 		view.PropertyChanged -= OnViewPropertyChanged;
-		stateOfTheNewestNestedWrite?.RecordLandedWriteByAnotherWriter(landedValue);
+		storedValueOfTheLandedWriteByAnotherWriter = storedValue;
+
+		// The current chain restores the view: a run started inside the write may not have written yet, so it queued nothing
+		AnimatedPropertyTracker.GetOrCreate(view, property).WriteState.RecordLandedWriteByAnotherWriter(landedValue);
 	}
 }

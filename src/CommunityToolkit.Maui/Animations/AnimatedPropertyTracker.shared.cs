@@ -63,6 +63,15 @@ sealed class AnimatedPropertyTracker(VisualElement view, BindableProperty proper
 		}
 	}
 
+	// A cancelled To animation ends its run only after its restore, and a seeker's translation restore does not end the chain
+	public bool WillARunRestoreTheView()
+	{
+		lock (trackerLock)
+		{
+			return runningAnimationIds.Count > 0 && !WriteState.HasChainEnded;
+		}
+	}
+
 	public bool IsLatest(int animationId)
 	{
 		lock (trackerLock)
