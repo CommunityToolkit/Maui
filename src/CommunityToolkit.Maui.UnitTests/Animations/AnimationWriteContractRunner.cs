@@ -282,8 +282,7 @@ static class MatrixValues
 
 	public static double GetValueThatStartsTheRun(BindableProperty property, double startValue) => Pick(property, 0.6, 66, startValue + 15);
 
-	// How far a frame moves the view before a handler that rejects or clamps frames acts
-	public static double GetActingDistance(BindableProperty property) => Pick(property, 0.04, 2, 2);
+	public static double GetDistanceAtWhichTheHandlerRejectsOrClamps(BindableProperty property) => Pick(property, 0.04, 2, 2);
 
 	static bool IsRotation(BindableProperty property) => property == VisualElement.RotationProperty || property == VisualElement.RotationXProperty || property == VisualElement.RotationYProperty;
 
@@ -392,7 +391,7 @@ sealed class MatrixScenarioRunner : IDisposable
 
 	public static MatrixOutcome Run(MatrixScenario scenario)
 	{
-		using var runner = new MatrixScenarioRunner(scenario, GetFinalWriteFrame(scenario.Animation, scenario.Timing));
+		using var runner = new MatrixScenarioRunner(scenario, GetFrameOfTheFinalWrite(scenario.Animation, scenario.Timing));
 
 		return runner.Run();
 	}
@@ -407,8 +406,8 @@ sealed class MatrixScenarioRunner : IDisposable
 		}
 	}
 
-	// The frame in which a run's last write, the one that returns the view to its original value, plays
-	static int GetFinalWriteFrame(MatrixAnimation animation, TickerTiming timing) => finalWriteFrames.GetOrAdd((animation, timing), static key =>
+	// Measured by a calibration run, because the halves and keyframes of each animation end in a different frame
+	static int GetFrameOfTheFinalWrite(MatrixAnimation animation, TickerTiming timing) => finalWriteFrames.GetOrAdd((animation, timing), static key =>
 	{
 		using var calibration = new MatrixScenarioRunner(new MatrixScenario(key.Item1, StartingValueSource.LocalValue, OtherWrite.None, WriteMoment.None, RunEnding.NaturalEnd, key.Item2) { Family = "calibration" }, int.MaxValue);
 		calibration.Run();
@@ -867,7 +866,7 @@ sealed class MatrixScenarioRunner : IDisposable
 
 	void RejectOrClampTheFrame(double value)
 	{
-		var distance = MatrixValues.GetActingDistance(property);
+		var distance = MatrixValues.GetDistanceAtWhichTheHandlerRejectsOrClamps(property);
 
 		if (Math.Abs(value - originalValue) <= distance)
 		{
@@ -1356,7 +1355,7 @@ sealed class MatrixScenarioRunner : IDisposable
 		}
 	}
 
-	// A shadow view that gets every other writer's write and none of the runs' writes, then the end write of each chain's outcome
+	// The shadow shows what the view would show had the runs never written, plus the end write each chain outcome stands for
 	(double EndValue, double ValueAfterTheLaterChange) Replay(IReadOnlyList<ChainOutcome> chainOutcomes)
 	{
 		var shadow = new Label();

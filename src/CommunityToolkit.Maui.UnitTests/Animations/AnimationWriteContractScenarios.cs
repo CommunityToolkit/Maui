@@ -417,6 +417,7 @@ static class MatrixScenarios
 		AddRunStartScenarios(scenarios);
 		AddSystemAnimationsScenarios(scenarios);
 		AddRoundingTwoWayScenarios(scenarios);
+		AddCancelledNestedRunScenarios(scenarios);
 
 		return [.. scenarios.GroupBy(scenario => scenario.Family, StringComparer.Ordinal).SelectMany(family => family.Select((scenario, index) => scenario with { Key = FormattableString.Invariant($"{family.Key}{index:00000}") }))];
 	}
@@ -743,7 +744,29 @@ static class MatrixScenarios
 		}
 	}
 
-	// Family G: a TwoWay binding that answers every write with a rounded value, which only P0 can judge (review 6 probe)
+	// A nested run that the app's write in the same handler preceded, then cancelled inside its own frames (review 4 probe)
+	static void AddCancelledNestedRunScenarios(List<MatrixScenario> scenarios)
+	{
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var start in new[] { StartingValueSource.LocalValue, StartingValueSource.OneWayBinding })
+			{
+				foreach (var (write, moment) in new[] { (OtherWrite.None, WriteMoment.None), (OtherWrite.AppWritesALocalValue, WriteMoment.JustBeforeTheEndingAction) })
+				{
+					foreach (var timing in timings)
+					{
+						scenarios.Add(new MatrixScenario(animation, start, write, moment, RunEnding.NestedRunStartedInsideAFramesPropertyChanged, timing)
+						{
+							Family = "H",
+							FollowUp = ChainFollowUp.NestedRunCancelledInsideItsThirdPropertyChanged
+						});
+					}
+				}
+			}
+		}
+	}
+
+	// A TwoWay binding whose ConvertBack rounds answers every write with another value, so only P0 can judge it (review 6 probe)
 	static void AddRoundingTwoWayScenarios(List<MatrixScenario> scenarios)
 	{
 		foreach (var animation in MatrixAnimations.All)
