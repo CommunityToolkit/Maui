@@ -239,8 +239,8 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
 		var elapsedMillisecondsBeforeTheSeeker = view.GetElapsedAnimationMilliseconds();
-		var (seekerRun, appsAnimation, _) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, nameof(HeartbeatAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, _) => 1.6, appsAnimationLength, token);
-		view.AbortAnimation(nameof(MauiViewExtensions.ScaleToAsync));
+		// An await between the start and the abort would let the next frame tick the app's animation first
+		var (seekerRun, appsAnimation, _) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, nameof(HeartbeatAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, _) => 1.6, appsAnimationLength, token, actInTheTurnTheAppsAnimationStarts: () => view.AbortAnimation(nameof(MauiViewExtensions.ScaleToAsync)));
 
 		(await appsAnimation.WaitAsync(waitTimeout, token)).Should().BeTrue();
 		await seekerRun.WaitAsync(waitTimeout, token);
@@ -404,7 +404,7 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	static async Task<(Task SeekerRun, Task<bool> AppsAnimation, double AppsStart)> StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(Label view, string seekerName, string appsAnimationName,
-		Func<double, double, double> chooseTarget, uint appsLength, CancellationToken token, CancellationToken? appsToken = null)
+		Func<double, double, double> chooseTarget, uint appsLength, CancellationToken token, CancellationToken? appsToken = null, Action? actInTheTurnTheAppsAnimationStarts = null)
 	{
 		var property = GetAnimatedProperty(appsAnimationName);
 		var originalValue = (double)view.GetValue(property);
@@ -419,7 +419,9 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 			if (++frames == framesBeforeTheAppsAnimation)
 			{
 				appsStart = (double)view.GetValue(property);
-				appsAnimationStartedSource.SetResult(StartAppsAnimation(view, appsAnimationName, chooseTarget(originalValue, appsStart), appsLength, appsToken ?? token));
+				var startedAppsAnimationTask = StartAppsAnimation(view, appsAnimationName, chooseTarget(originalValue, appsStart), appsLength, appsToken ?? token);
+				actInTheTurnTheAppsAnimationStarts?.Invoke();
+				appsAnimationStartedSource.SetResult(startedAppsAnimationTask);
 			}
 		}))
 		{
