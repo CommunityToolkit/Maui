@@ -93,6 +93,12 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 			if (tracker.IsLatest(animationId))
 			{
 				writer.RestoreValue(originalValue);
+
+				// Cancelled inside a write of the property, such as from its PropertyChanged, BindableObject applies the restore only once that write ends: the Task must not end first
+				if ((double)view.GetValue(property) != originalValue)
+				{
+					await Task.Yield();
+				}
 			}
 
 			token.ThrowIfCancellationRequested();

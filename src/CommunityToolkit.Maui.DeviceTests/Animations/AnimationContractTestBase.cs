@@ -72,7 +72,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
-	// MAUI plays the rest of a frame after a write aborts the run, so the cancelled run must not write again once it has restored the view
+	// Cancelled inside a write of the property: MAUI still plays the rest of that frame, and BindableObject holds the restore until that write ends
 	[Fact]
 	public async Task TokenCancelledFromAPropertyChangedHandlerMidRunReturnsTheViewToItsOriginalValuesAndCancelsTheTask()
 	{
