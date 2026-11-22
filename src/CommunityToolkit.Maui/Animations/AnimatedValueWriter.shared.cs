@@ -48,6 +48,15 @@ sealed class AnimatedValueWriter
 			}
 
 			state.RecordHandlerWrite(valueBeforeWrite, value);
+
+			if (isNestedInAnotherWriteOfTheChain)
+			{
+				state.TrackQueuedNestedWrite(value);
+			}
+			else
+			{
+				state.StopTrackingQueuedNestedWrites();
+			}
 		}
 	}
 
@@ -122,6 +131,8 @@ sealed class AnimatedWriteState
 	readonly bool canSeeAnEqualWrite;
 	readonly VisualElement view;
 	readonly BindableProperty property;
+	// Values written while nested in another write of the chain, which BindableObject drains in order after that write ends
+	readonly Queue<double> queuedNestedWriteValues = new();
 
 	// BindableObject applies a write made while the property is being set, such as one from the property's own PropertyChanged, only after that set ends
 	double? deferredWriteValue;
@@ -145,6 +156,54 @@ sealed class AnimatedWriteState
 	public void EndChain() => HasChainEnded = true;
 
 	public void ContinueChain() => HasChainEnded = false;
+
+	public void TrackQueuedNestedWrite(double value)
+	{
+		if (queuedNestedWriteValues.Count is 0)
+		{
+			view.PropertyChanged += OnViewPropertyChanged;
+		}
+
+		queuedNestedWriteValues.Enqueue(value);
+	}
+
+	public void StopTrackingQueuedNestedWrites()
+	{
+		if (queuedNestedWriteValues.Count is 0)
+		{
+			return;
+		}
+
+		queuedNestedWriteValues.Clear();
+		view.PropertyChanged -= OnViewPropertyChanged;
+	}
+
+	void OnViewPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+	{
+		if (e.PropertyName != property.PropertyName)
+		{
+			return;
+		}
+
+		var landedValue = view.GetValue(property);
+
+		// A queued write of the value the view already shows lands without a PropertyChanged
+		while (queuedNestedWriteValues.TryDequeue(out var queuedValue))
+		{
+			if (Equals(landedValue, queuedValue))
+			{
+				if (queuedNestedWriteValues.Count is 0)
+				{
+					view.PropertyChanged -= OnViewPropertyChanged;
+				}
+
+				return;
+			}
+		}
+
+		view.PropertyChanged -= OnViewPropertyChanged;
+		WasWrittenByAnotherWriter = true;
+	}
 
 	// A deferred write that lands after the next chain started is still the animations' own write
 	public AnimatedWriteState CreateStateForNextChain() => new(view, property)

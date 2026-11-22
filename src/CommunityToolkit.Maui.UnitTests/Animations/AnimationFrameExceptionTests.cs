@@ -374,7 +374,6 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 		_ => throw new ArgumentOutOfRangeException(nameof(animationName), animationName, null)
 	};
 
-	// Trace listeners are process-wide, so the message tells this test's exception apart from those of tests that run at the same time
 	static (BaseAnimation Animation, BindableProperty ThrowingProperty, BindableProperty[] OtherAnimatedProperties) CreateSeekerWithItsThrowingAndOtherAnimatedProperties(string animationName) => animationName switch
 	{
 		nameof(WobbleAnimation) => (new WobbleAnimation { Length = functionalTestLength }, VisualElement.RotationProperty, [VisualElement.TranslationXProperty]),
@@ -382,6 +381,7 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 		_ => throw new ArgumentOutOfRangeException(nameof(animationName), animationName, null)
 	};
 
+	// Trace listeners are process-wide, so the message tells this test's exception apart from those of tests that run at the same time
 	static string CreateUniqueExceptionMessage() => string.Create(CultureInfo.InvariantCulture, $"Thrown by a PropertyChanged handler inside a frame ({Guid.NewGuid():N}).");
 
 	// Throws once: MAUI leaves a property whose PropertyChanged handler threw unable to change, so no later write raises the handler again

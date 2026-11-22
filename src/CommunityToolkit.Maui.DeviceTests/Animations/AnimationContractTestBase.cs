@@ -359,7 +359,8 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 				return secondRunTask is not null;
 			}, () => "the run ended without a write in the middle of the run");
 
-			await (secondRunTask ?? Task.CompletedTask).WaitAsync(waitTimeout);
+			Assert.NotNull(secondRunTask);
+			await secondRunTask.WaitAsync(waitTimeout);
 			source.Value = GetValueBetweenOriginalAndPeak();
 
 			Assert.Equal(source.Value, (double)view.GetValue(PeakProperty), peakTolerance);
@@ -375,6 +376,61 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 					{
 						secondRunTask = CreateAnimation().Animate(view);
 					}
+				}
+			}
+		});
+	}
+
+	// BindableObject drains the app's queued write ahead of the nested run's, so the chain must still see the app's write
+	[Fact]
+	public async Task AnimateStartedFromAPropertyChangedHandlerThatAlsoWroteThePropertyKeepsThePlatformViewInSync()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var source = BindOneWayAndGetSource(view);
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			Task? secondRunTask = null;
+
+			await RepeatAttemptsThatMissedTheRunAsync(async () =>
+			{
+				view.PropertyChanged += WriteThenStartASecondRunOnTheFirstWriteInTheMiddleOfTheRun;
+
+				try
+				{
+					await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+				}
+				finally
+				{
+					view.PropertyChanged -= WriteThenStartASecondRunOnTheFirstWriteInTheMiddleOfTheRun;
+				}
+
+				return secondRunTask is not null;
+			}, () => "the run ended without a write in the middle of the run");
+
+			Assert.NotNull(secondRunTask);
+			await secondRunTask.WaitAsync(waitTimeout);
+			source.Value = GetValueBetweenOriginalAndPeak();
+
+			AssertPlatformViewFollows(handler, view, nativeStateAtRest, "after a handler wrote the property and started a second run mid-run, and a source change that followed both runs");
+			Assert.Equal(lastNotifiedValue, (double)view.GetValue(PeakProperty), peakTolerance);
+
+			void WriteThenStartASecondRunOnTheFirstWriteInTheMiddleOfTheRun(object? sender, PropertyChangedEventArgs e)
+			{
+				if (e.PropertyName != PeakProperty.PropertyName)
+				{
+					return;
+				}
+
+				lastNotifiedValue = (double)view.GetValue(PeakProperty);
+
+				if (secondRunTask is null && IsMidRun(lastNotifiedValue) && !IsAtPeak(lastNotifiedValue))
+				{
+					view.SetValue(PeakProperty, GetValueBetweenOriginalAndPeak());
+					secondRunTask = CreateAnimation().Animate(view);
 				}
 			}
 		});

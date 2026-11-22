@@ -235,12 +235,92 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		};
 
 		await CreateAnimation(nameof(ScaleAnimation)).Animate(view, token).WaitAsync(waitTimeout, token);
-		secondRunTask.Should().NotBeNull();
-		await (secondRunTask ?? Task.CompletedTask).WaitAsync(waitTimeout, token);
+		Assert.NotNull(secondRunTask);
+		await secondRunTask.WaitAsync(waitTimeout, token);
 		source.Value = laterSourceValue;
 
 		view.Scale.Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
 		view.Scale.Should().Be(laterSourceValue, "no writer but the two runs wrote the scale, so the binding must stay in charge");
+	}, TestContext.Current.CancellationToken);
+
+	// BindableObject drains the app's queued write ahead of the nested run's, so the chain must still see the app's write
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[InlineData(nameof(ScaleAnimation), true)]
+	[InlineData(nameof(HeartbeatAnimation), true)]
+	[InlineData(nameof(TadaAnimation), true)]
+	[InlineData(nameof(ScaleAnimation), false)]
+	[InlineData(nameof(HeartbeatAnimation), false)]
+	[InlineData(nameof(TadaAnimation), false)]
+	public Task Animate_StartedFromAPropertyChangedHandlerThatAlsoWritesTheScale_KeepsTheScaleInSyncAfterASourceChange(string secondAnimationName, bool shouldWriteBeforeStartingTheRun) => RunOnSingleThreadAsync(async token =>
+	{
+		const double scaleThatStartsTheSecondRun = 0.84;
+		const double appsValue = 0.45;
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = BindOneWayAndGetSource(view, VisualElement.ScaleProperty);
+		var lastNotifiedValue = view.Scale;
+		Task? secondRunTask = null;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != nameof(VisualElement.Scale))
+			{
+				return;
+			}
+
+			lastNotifiedValue = view.Scale;
+
+			if (secondRunTask is null && view.Scale > scaleThatStartsTheSecondRun)
+			{
+				if (shouldWriteBeforeStartingTheRun)
+				{
+					view.Scale = appsValue;
+				}
+
+				secondRunTask = CreateAnimation(secondAnimationName).Animate(view, token);
+
+				if (!shouldWriteBeforeStartingTheRun)
+				{
+					view.Scale = appsValue;
+				}
+			}
+		};
+
+		await CreateAnimation(nameof(ScaleAnimation)).Animate(view, token).WaitAsync(waitTimeout, token);
+		Assert.NotNull(secondRunTask);
+		await secondRunTask.WaitAsync(waitTimeout, token);
+		source.Value = laterSourceValue;
+
+		view.Scale.Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
+	}, TestContext.Current.CancellationToken);
+
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task Animate_CancelledFromAPropertyChangedHandlerThatWroteTheScaleFirst_KeepsTheScaleInSyncAfterASourceChange() => RunOnSingleThreadAsync(async token =>
+	{
+		const double scaleThatCancelsTheRun = 0.84;
+		const double appsValue = 0.45;
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = BindOneWayAndGetSource(view, VisualElement.ScaleProperty);
+		var lastNotifiedValue = view.Scale;
+		using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != nameof(VisualElement.Scale))
+			{
+				return;
+			}
+
+			lastNotifiedValue = view.Scale;
+
+			if (!cancellation.IsCancellationRequested && view.Scale > scaleThatCancelsTheRun)
+			{
+				view.Scale = appsValue;
+				cancellation.Cancel();
+			}
+		};
+
+		await Record.ExceptionAsync(() => CreateAnimation(nameof(ScaleAnimation)).Animate(view, cancellation.Token).WaitAsync(waitTimeout, token));
+		source.Value = laterSourceValue;
+
+		view.Scale.Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
 	}, TestContext.Current.CancellationToken);
 
 	// The run joins the chain inside the restore write, so the chain's end is recorded before that write; after it, the app's later write would be forgotten
