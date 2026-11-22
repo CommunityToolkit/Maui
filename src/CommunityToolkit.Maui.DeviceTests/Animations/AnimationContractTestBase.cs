@@ -308,6 +308,78 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 	}
 
 	[Fact]
+	public async Task AnimateTwiceWithAnEqualSourceRefreshBetweenLetsLaterSourceChangesReachThePlatformView()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var source = BindOneWayAndGetSource(view);
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+
+			// A view model that refreshes a property with its current value makes the binding store a new box without a PropertyChanged on the view
+			source.Value = GetOriginalPeakValue();
+			await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+			source.Value = GetValueBetweenOriginalAndPeak();
+
+			Assert.Equal(source.Value, (double)view.GetValue(PeakProperty), peakTolerance);
+			AssertPlatformViewFollows(handler, view, nativeStateAtRest, "after two runs with an equal source refresh between them and a source change that followed them");
+		});
+	}
+
+	// A To animation writes its start value inside Commit, so a run that a PropertyChanged handler starts writes inside the running one's write
+	[Fact]
+	public async Task AnimateStartedFromAPropertyChangedHandlerMidRunLetsLaterSourceChangesReachThePlatformView()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var source = BindOneWayAndGetSource(view);
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			Task? secondRunTask = null;
+
+			await RepeatAttemptsThatMissedTheRunAsync(async () =>
+			{
+				view.PropertyChanged += StartASecondRunOnTheFirstWriteInTheMiddleOfTheRun;
+
+				try
+				{
+					await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+				}
+				finally
+				{
+					view.PropertyChanged -= StartASecondRunOnTheFirstWriteInTheMiddleOfTheRun;
+				}
+
+				return secondRunTask is not null;
+			}, () => "the run ended without a write in the middle of the run");
+
+			await (secondRunTask ?? Task.CompletedTask).WaitAsync(waitTimeout);
+			source.Value = GetValueBetweenOriginalAndPeak();
+
+			Assert.Equal(source.Value, (double)view.GetValue(PeakProperty), peakTolerance);
+			AssertPlatformViewFollows(handler, view, nativeStateAtRest, "after a run started from a PropertyChanged handler mid-run and a source change that followed both runs");
+
+			void StartASecondRunOnTheFirstWriteInTheMiddleOfTheRun(object? sender, PropertyChangedEventArgs e)
+			{
+				if (secondRunTask is null && e.PropertyName == PeakProperty.PropertyName)
+				{
+					var value = (double)view.GetValue(PeakProperty);
+
+					if (IsMidRun(value) && !IsAtPeak(value))
+					{
+						secondRunTask = CreateAnimation().Animate(view);
+					}
+				}
+			}
+		});
+	}
+
+	[Fact]
 	public async Task AnimateWithAnAppWriteWhileRunningKeepsThePlatformViewInSync()
 	{
 		SetupBuilder();

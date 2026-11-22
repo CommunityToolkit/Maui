@@ -46,6 +46,41 @@ public class AnimatedPropertyBindingTests : BaseAnimationTest
 		((double)view.GetValue(property)).Should().Be(laterSourceValue);
 	}, TestContext.Current.CancellationToken);
 
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(AnimatedPropertiesOfEveryAnimation))]
+	public Task Animate_TwiceWithAnEqualSourceRefreshBetween_LaterSourceChangesStillReachTheView(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = BindOneWay(view, property);
+
+		await CreateAnimation(animationName).Animate(view, token).WaitAsync(waitTimeout, token);
+
+		// A view model that refreshes a property with its current value makes the binding store a new box without a PropertyChanged on the view
+		source.Value = (double)view.GetValue(property);
+		await CreateAnimation(animationName).Animate(view, token).WaitAsync(waitTimeout, token);
+		source.Value = laterSourceValue;
+
+		((double)view.GetValue(property)).Should().Be(laterSourceValue);
+	}, TestContext.Current.CancellationToken);
+
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task FadeAnimation_TwiceWithABindingContextOfAnEqualValueBetween_LaterBindingContextsStillReachTheView() => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		view.SetBinding(VisualElement.OpacityProperty, new Binding(nameof(BindingSource.Value), BindingMode.OneWay));
+		view.BindingContext = new BindingSource { Value = view.Opacity };
+
+		await CreateAnimation(nameof(FadeAnimation)).Animate(view, token).WaitAsync(waitTimeout, token);
+
+		// A recycled CollectionView cell gets the next item, which can hold the same value
+		view.BindingContext = new BindingSource { Value = view.Opacity };
+		await CreateAnimation(nameof(FadeAnimation)).Animate(view, token).WaitAsync(waitTimeout, token);
+		view.BindingContext = new BindingSource { Value = laterSourceValue };
+
+		view.Opacity.Should().Be(laterSourceValue);
+	}, TestContext.Current.CancellationToken);
+
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task HeartbeatAnimationThroughAnimationBehavior_OnAOneWayBoundScale_LaterSourceChangesStillReachTheView() => RunOnSingleThreadAsync(async token =>
 	{

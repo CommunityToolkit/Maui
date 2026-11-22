@@ -28,6 +28,15 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		{ nameof(TadaAnimation), nameof(VisualElement.Scale) },
 	};
 
+	public static TheoryData<string, string> ToAnimationsWithTheirAnimatedProperty { get; } = new()
+	{
+		{ nameof(FadeAnimation), nameof(VisualElement.Opacity) },
+		{ nameof(ScaleAnimation), nameof(VisualElement.Scale) },
+		{ nameof(RotateAnimation), nameof(VisualElement.Rotation) },
+		{ nameof(FlipHorizontalAnimation), nameof(VisualElement.RotationY) },
+		{ nameof(FlipVerticalAnimation), nameof(VisualElement.RotationX) },
+	};
+
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(ChainsOfTwoRuns))]
 	public Task Animate_AfterAnAppWriteInAnEarlierRunOfTheChain_RaisesPropertyChangedForEveryLaterChange(string firstAnimationName, string secondAnimationName, string propertyName, bool shouldWriteJustBeforeTheSecondRun) => RunOnSingleThreadAsync(async token =>
@@ -167,6 +176,71 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 
 		exception.Should().BeOfType<InvalidOperationException>();
 		((double)view.GetValue(property)).Should().Be(valueOfTheThrowingFrame);
+	}, TestContext.Current.CancellationToken);
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(ToAnimationsWithTheirAnimatedProperty))]
+	public Task Animate_AfterARunWhosePropertyChangedHandlerThrewAfterAnAppWrite_LeavesTheViewAtTheThrowingFramesValue(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var shouldThrow = false;
+		var valueOfTheThrowingFrame = double.NaN;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (shouldThrow && e.PropertyName == propertyName)
+			{
+				shouldThrow = false;
+				valueOfTheThrowingFrame = (double)view.GetValue(property);
+				throw new InvalidOperationException("The handler of the throwing frame");
+			}
+		};
+
+		var failedRunTask = CreateAnimation(animationName).Animate(view, token);
+		await WaitForFramesAsync(view, 2, token);
+		view.SetValue(property, appsValue);
+		await WaitForFramesAsync(view, 2, token);
+		shouldThrow = true;
+		var exception = await Record.ExceptionAsync(() => failedRunTask.WaitAsync(waitTimeout, token));
+		await CreateAnimation(animationName).Animate(view, token).WaitAsync(waitTimeout, token);
+
+		exception.Should().BeOfType<InvalidOperationException>();
+		((double)view.GetValue(property)).Should().Be(valueOfTheThrowingFrame, ".NET MAUI leaves a property whose handler threw unable to change, so no later run may move it either");
+	}, TestContext.Current.CancellationToken);
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[InlineData(nameof(ScaleAnimation))]
+	[InlineData(nameof(HeartbeatAnimation))]
+	[InlineData(nameof(TadaAnimation))]
+	public Task Animate_StartedFromAPropertyChangedHandlerInsideAFrameOfARunningScaleAnimation_LetsTheBindingFollowItsSource(string secondAnimationName) => RunOnSingleThreadAsync(async token =>
+	{
+		const double scaleThatStartsTheSecondRun = 0.84;
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = BindOneWayAndGetSource(view, VisualElement.ScaleProperty);
+		var lastNotifiedValue = view.Scale;
+		Task? secondRunTask = null;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != nameof(VisualElement.Scale))
+			{
+				return;
+			}
+
+			lastNotifiedValue = view.Scale;
+
+			if (secondRunTask is null && view.Scale > scaleThatStartsTheSecondRun)
+			{
+				secondRunTask = CreateAnimation(secondAnimationName).Animate(view, token);
+			}
+		};
+
+		await CreateAnimation(nameof(ScaleAnimation)).Animate(view, token).WaitAsync(waitTimeout, token);
+		secondRunTask.Should().NotBeNull();
+		await (secondRunTask ?? Task.CompletedTask).WaitAsync(waitTimeout, token);
+		source.Value = laterSourceValue;
+
+		view.Scale.Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
+		view.Scale.Should().Be(laterSourceValue, "no writer but the two runs wrote the scale, so the binding must stay in charge");
 	}, TestContext.Current.CancellationToken);
 
 	static void RejectScaleAbove(VisualElement view, PropertyChangedEventArgs e, ref double lastAcceptedValue, ref double lastNotifiedValue)

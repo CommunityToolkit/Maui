@@ -20,6 +20,40 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 	[Fact]
 	public Task ThrowingPropertyChangedHandlerWithSystemAnimationsOffFaultsTheTaskAndLeavesNoAnimationRunning() => RunWithAThrowingPropertyChangedHandlerAsync(shouldDisableSystemAnimations: true);
 
+	// .NET MAUI leaves a property whose PropertyChanged handler threw unable to change, so a later run must not clear the value it is stuck at
+	[Fact]
+	public async Task NextRunAfterAnAppWriteAndAThrowingPropertyChangedHandlerLeavesTheViewAtTheThrowingFramesValue()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var shouldThrow = false;
+		var valueOfTheThrowingFrame = double.NaN;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (shouldThrow && e.PropertyName == PeakProperty.PropertyName)
+			{
+				shouldThrow = false;
+				valueOfTheThrowingFrame = (double)view.GetValue(PeakProperty);
+				throw new InvalidOperationException("Thrown by a PropertyChanged handler inside a frame.");
+			}
+		};
+
+		await RunLoadedAsync(view, async (_, _) =>
+		{
+			var failedRunTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
+			{
+				view.SetValue(PeakProperty, PeakValue);
+				shouldThrow = true;
+			});
+			var runException = await Record.ExceptionAsync(() => failedRunTask.WaitAsync(waitTimeout));
+			await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+
+			Assert.IsType<InvalidOperationException>(runException);
+			Assert.Equal(valueOfTheThrowingFrame, (double)view.GetValue(PeakProperty), peakTolerance);
+		});
+	}
+
 	[Fact]
 	public async Task AnimationStartedMidRunStopsTheRunningOneAndReturnsTheViewToItsOriginalValues()
 	{
