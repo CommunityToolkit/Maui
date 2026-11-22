@@ -63,12 +63,12 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 		bool wasAborted;
 
 		// MAUI's animation starts first, so that a token that is already cancelled aborts it
-		var animation = startToAnimation();
+		var animationTask = startToAnimation();
 		await using (token.Register(() => AbortAnimationOnDispatcher(view, animationHandle, () => hasAnimationEnded)))
 		{
 			try
 			{
-				wasAborted = await animation;
+				wasAborted = await animationTask;
 			}
 			catch
 			{
@@ -238,12 +238,12 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 	// An async method, not DispatchAsync(Func<Task>): that overload turns a cancellation into a fault and never completes when the dispatcher refuses the work
 	private protected static async Task AnimateOnDispatcherAsync(VisualElement view, Func<Task> animate)
 	{
-		Task? animation = null;
-		await ToolkitDispatcherExtensions.DispatchIfRequiredAsync(view.Dispatcher, () => animation = animate());
-		await animation!;
+		var animationTask = Task.CompletedTask;
+		await ToolkitDispatcherExtensions.DispatchIfRequiredAsync(view.Dispatcher, () => animationTask = animate());
+		await animationTask;
 	}
 
-	// MAUI reads the same ticker to decide that an animation was aborted (`AnimationExtensions.HandleTweenerFinished`)
+	// MAUI's own animations read the same ticker to decide that an animation was aborted
 	static bool AreSystemAnimationsOn(VisualElement view) =>
 		FindMauiContext(view)?.Services.GetService(typeof(IAnimationManager)) is not IAnimationManager animationManager || animationManager.Ticker.SystemEnabled;
 
