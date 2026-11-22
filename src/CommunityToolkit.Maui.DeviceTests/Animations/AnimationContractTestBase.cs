@@ -390,8 +390,9 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		var view = CreateAnimatedView(OriginalValues);
 		var source = BindOneWayAndGetSource(view);
 		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == PeakProperty.PropertyName ? (double)view.GetValue(PeakProperty) : lastNotifiedValue;
 
-		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		await RunLoadedAsync(view, async (handler, _) =>
 		{
 			Task? secondRunTask = null;
 
@@ -421,19 +422,85 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 			void WriteThenStartASecondRunOnTheFirstWriteInTheMiddleOfTheRun(object? sender, PropertyChangedEventArgs e)
 			{
-				if (e.PropertyName != PeakProperty.PropertyName)
+				if (secondRunTask is null && e.PropertyName == PeakProperty.PropertyName)
 				{
-					return;
-				}
+					var value = (double)view.GetValue(PeakProperty);
 
-				lastNotifiedValue = (double)view.GetValue(PeakProperty);
-
-				if (secondRunTask is null && IsMidRun(lastNotifiedValue) && !IsAtPeak(lastNotifiedValue))
-				{
-					view.SetValue(PeakProperty, GetValueBetweenOriginalAndPeak());
-					secondRunTask = CreateAnimation().Animate(view);
+					if (IsMidRun(value) && !IsAtPeak(value))
+					{
+						view.SetValue(PeakProperty, GetValueBetweenOriginalAndPeak());
+						secondRunTask = CreateAnimation().Animate(view);
+					}
 				}
 			}
+		});
+	}
+
+	// BindableObject drains the handler's write ahead of the restore that the cancellation queues, so that restore lands over the handler's value
+	[Fact]
+	public async Task TokenCancelledFromAPropertyChangedHandlerThatAlsoWroteThePropertyKeepsThePlatformViewInSync()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var source = BindOneWayAndGetSource(view);
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == PeakProperty.PropertyName ? (double)view.GetValue(PeakProperty) : lastNotifiedValue;
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			var lastRunMissedTheCancellation = "no run started";
+
+			await RepeatAttemptsThatMissedTheRunAsync(async () =>
+			{
+				using var cancellation = new CancellationTokenSource();
+				var animation = CreateAnimation();
+				animation.Length = lengthOfARunCancelledMidRun;
+				var hasCancelled = false;
+				view.PropertyChanged += WriteThenCancelOnTheFirstWriteInTheMiddleOfTheRun;
+
+				try
+				{
+					var runTask = animation.Animate(view, cancellation.Token);
+					var runException = await Record.ExceptionAsync(() => runTask.WaitAsync(waitTimeout));
+
+					if (!hasCancelled)
+					{
+						lastRunMissedTheCancellation = $"the run ended {runTask.Status} without a write in the middle of the run";
+						return false;
+					}
+
+					Assert.IsType<OperationCanceledException>(runException, exactMatch: false);
+					Assert.True(runTask.IsCanceled, $"The run ended {runTask.Status}, expected Canceled.");
+					return true;
+				}
+				finally
+				{
+					view.PropertyChanged -= WriteThenCancelOnTheFirstWriteInTheMiddleOfTheRun;
+				}
+
+				void WriteThenCancelOnTheFirstWriteInTheMiddleOfTheRun(object? sender, PropertyChangedEventArgs e)
+				{
+					if (!hasCancelled && e.PropertyName == PeakProperty.PropertyName)
+					{
+						var value = (double)view.GetValue(PeakProperty);
+
+						if (IsMidRun(value) && !IsAtPeak(value))
+						{
+							hasCancelled = true;
+							view.SetValue(PeakProperty, GetValueBetweenOriginalAndPeak());
+							cancellation.Cancel();
+						}
+					}
+				}
+			}, () => lastRunMissedTheCancellation);
+
+			source.Value = GetValueBetweenOriginalAndPeak() + (PeakValue - GetValueBetweenOriginalAndPeak()) / 2;
+
+			// The run ends with a local value (the original, or the app's value for Bounce, Shake and Wobble), which a later source change stays beneath
+			var mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} (after a handler wrote the property and cancelled the run mid-run, and a source change that followed the run)");
+			Assert.Equal(lastNotifiedValue, (double)view.GetValue(PeakProperty), peakTolerance);
 		});
 	}
 
