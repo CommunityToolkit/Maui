@@ -229,14 +229,14 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[InlineData(nameof(WobbleAnimation))]
 	[InlineData(nameof(HeartbeatAnimation))]
-	public Task Seeker_WhenAPropertyChangedHandlerThrowsInsideAFrame_FaultsTheReturnedTaskReturnsTheOtherPropertiesAndLeavesNoAnimationRunning(string animationName) => RunOnSingleThreadAsync(async token =>
+	public Task Seeker_WhenAPropertyChangedHandlerThrowsInsideAFrame_FaultsTheReturnedTaskKeepsTheThrowingFramesValueReturnsTheOtherPropertiesAndLeavesNoAnimationRunning(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
-		var originalTranslationX = view.TranslationX;
-		var (animation, throwingProperty) = animationName is nameof(WobbleAnimation)
-			? ((BaseAnimation)new WobbleAnimation { Length = functionalTestLength }, VisualElement.RotationProperty)
-			: (new HeartbeatAnimation { Length = functionalTestLength }, VisualElement.ScaleProperty);
+		var (animation, throwingProperty, otherAnimatedProperties) = CreateSeekerWithItsThrowingAndOtherAnimatedProperties(animationName);
+		var originalValuesOfTheOtherProperties = otherAnimatedProperties.Select(property => (double)view.GetValue(property)).ToArray();
 		var exceptionMessage = CreateUniqueExceptionMessage();
+		var valueOfTheThrowingFrame = double.NaN;
+		view.PropertyChanged += (_, e) => valueOfTheThrowingFrame = double.IsNaN(valueOfTheThrowingFrame) && e.PropertyName == throwingProperty.PropertyName ? (double)view.GetValue(throwingProperty) : valueOfTheThrowingFrame;
 		var hasThrown = ThrowOnTheFirstChangeAfterReachingAndGetHasThrown(view, throwingProperty, (double)view.GetValue(throwingProperty), exceptionMessage, shouldCountTheValueAlreadyReached: true);
 		using var traceRecorder = new FrameExceptionTraceRecorder(exceptionMessage);
 
@@ -246,11 +246,8 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 		hasThrown().Should().BeTrue();
 		traceRecorder.ExceptionsThatReachedTheTicker.Should().BeEmpty();
 		runException.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be(exceptionMessage);
-		if (animation is WobbleAnimation)
-		{
-			view.TranslationX.Should().BeApproximately(originalTranslationX, precision);
-		}
-
+		((double)view.GetValue(throwingProperty)).Should().Be(valueOfTheThrowingFrame, "MAUI leaves the property whose handler threw unable to change");
+		otherAnimatedProperties.Select(property => (double)view.GetValue(property)).Should().Equal(originalValuesOfTheOtherProperties, (actual, expected) => Math.Abs(actual - expected) < precision, "the properties whose handlers did not throw return to their original values");
 		view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle).Should().BeFalse();
 	}, TestContext.Current.CancellationToken);
 
@@ -378,6 +375,13 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 	};
 
 	// Trace listeners are process-wide, so the message tells this test's exception apart from those of tests that run at the same time
+	static (BaseAnimation Animation, BindableProperty ThrowingProperty, BindableProperty[] OtherAnimatedProperties) CreateSeekerWithItsThrowingAndOtherAnimatedProperties(string animationName) => animationName switch
+	{
+		nameof(WobbleAnimation) => (new WobbleAnimation { Length = functionalTestLength }, VisualElement.RotationProperty, [VisualElement.TranslationXProperty]),
+		nameof(HeartbeatAnimation) => (new HeartbeatAnimation { Length = functionalTestLength }, VisualElement.ScaleProperty, []),
+		_ => throw new ArgumentOutOfRangeException(nameof(animationName), animationName, null)
+	};
+
 	static string CreateUniqueExceptionMessage() => string.Create(CultureInfo.InvariantCulture, $"Thrown by a PropertyChanged handler inside a frame ({Guid.NewGuid():N}).");
 
 	// Throws once: MAUI leaves a property whose PropertyChanged handler threw unable to change, so no later write raises the handler again
