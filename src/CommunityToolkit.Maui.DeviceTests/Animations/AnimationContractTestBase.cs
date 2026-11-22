@@ -37,7 +37,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
-			var run = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view),
+			var runTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view),
 				() => AssertPlatformViewFollows(handler, view, nativeStateAtRest, "in the middle of the run"),
 				async missedRun =>
 				{
@@ -45,7 +45,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 					AssertAtOriginalValues(handler, view, OriginalValues, nativeStateAtRest, "after a run that ended before the test could act completed");
 				});
 
-			await run.WaitAsync(waitTimeout);
+			await runTask.WaitAsync(waitTimeout);
 			AssertAtOriginalValues(handler, view, OriginalValues, nativeStateAtRest, "after the run completed");
 		});
 	}
@@ -64,10 +64,10 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			animation.Length = lengthOfARunCancelledMidRun;
 
 			// On the UI thread, as from a button's Clicked handler: the cancelled run can continue inside Cancel
-			var run = await StartAndActMidRunAsync(view, () => animation.Animate(view, cancellation.Token), () => Assert.Null(Record.Exception(cancellation.Cancel)));
+			var runTask = await StartAndActMidRunAsync(view, () => animation.Animate(view, cancellation.Token), () => Assert.Null(Record.Exception(cancellation.Cancel)));
 
-			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout));
-			Assert.True(run.IsCanceled, $"The run ended {run.Status}, expected Canceled.");
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runTask.WaitAsync(waitTimeout));
+			Assert.True(runTask.IsCanceled, $"The run ended {runTask.Status}, expected Canceled.");
 			await AssertStaysAtOriginalValuesAsync(handler, view, OriginalValues, nativeStateAtRest, "after the run was cancelled");
 		});
 	}
@@ -94,17 +94,17 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 				try
 				{
-					var run = animation.Animate(view, cancellation.Token);
-					var runException = await Record.ExceptionAsync(() => run.WaitAsync(waitTimeout));
+					var runTask = animation.Animate(view, cancellation.Token);
+					var runException = await Record.ExceptionAsync(() => runTask.WaitAsync(waitTimeout));
 
 					if (!hasCancelled)
 					{
-						lastRunMissedTheCancellation = $"the run ended {run.Status} without a write in the middle of the run";
+						lastRunMissedTheCancellation = $"the run ended {runTask.Status} without a write in the middle of the run";
 						return false;
 					}
 
 					Assert.IsType<OperationCanceledException>(runException, exactMatch: false);
-					Assert.True(run.IsCanceled, $"The run ended {run.Status}, expected Canceled.");
+					Assert.True(runTask.IsCanceled, $"The run ended {runTask.Status}, expected Canceled.");
 					await AssertStaysAtOriginalValuesAsync(handler, view, OriginalValues, nativeStateAtRest, "after the run was cancelled from a PropertyChanged handler");
 					return true;
 				}
@@ -155,13 +155,13 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 				animation.Length = lengthOfARunActedOnOffTheUIThread;
 				using var cancellation = new CancellationTokenSource();
 				// The UI thread waits while a pool thread cancels, so no frame can end the run before the cancellation queued its abort
-				var run = await StartAndActMidRunAsync(view, () => Task.Run(() => animation.Animate(view, cancellation.Token)),
+				var runTask = await StartAndActMidRunAsync(view, () => Task.Run(() => animation.Animate(view, cancellation.Token)),
 					() => Assert.True(Task.Run(cancellation.Cancel).Wait(waitTimeout), "The pool thread did not cancel the token."));
 
-				var cancellationOutcome = await Record.ExceptionAsync(() => run.WaitAsync(waitTimeout));
+				var cancellationOutcome = await Record.ExceptionAsync(() => runTask.WaitAsync(waitTimeout));
 				AssertNoChangeOffTheUIThread("while a run started off the UI thread was cancelled off the UI thread");
 				Assert.IsType<OperationCanceledException>(cancellationOutcome, exactMatch: false);
-				Assert.True(run.IsCanceled, $"The run ended {run.Status}, expected Canceled.");
+				Assert.True(runTask.IsCanceled, $"The run ended {runTask.Status}, expected Canceled.");
 				await AssertStaysAtOriginalValuesAsync(handler, view, OriginalValues, nativeStateAtRest, "after a run started off the UI thread was cancelled");
 			}
 			finally
@@ -204,7 +204,8 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			await animation.WaitForEndedAnimationsAsync(2);
 
 			// The wait task completes through a continuation, so it can trail the end of the run by a moment
-			var peakError = await Record.ExceptionAsync(() => peakAgainTask!);
+			Assert.NotNull(peakAgainTask);
+			var peakError = await Record.ExceptionAsync(() => peakAgainTask);
 			Assert.True(peakError is null, "The animation triggered again did not reach its peak.");
 			AssertAtOriginalValues(handler, view, OriginalValues, nativeStateAtRest, "after the animation triggered again");
 
@@ -242,10 +243,10 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
 			// MAUI force-finishes every running animation when its ticker reports the system's animations off, as when Reduce Motion is switched on
-			var run = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () => DisableSystemAnimations(handler));
+			var runTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () => DisableSystemAnimations(handler));
 
-			await run.WaitAsync(waitTimeout);
-			Assert.True(run.IsCompletedSuccessfully, $"The run ended {run.Status}, expected it to complete.");
+			await runTask.WaitAsync(waitTimeout);
+			Assert.True(runTask.IsCompletedSuccessfully, $"The run ended {runTask.Status}, expected it to complete.");
 			await AssertStaysAtOriginalValuesAsync(handler, view, OriginalValues, nativeStateAtRest, "after the system's animations were switched off mid-run");
 		});
 	}
@@ -391,9 +392,9 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
-			var run = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () => view.SetValue(PeakProperty, GetValueBetweenOriginalAndPeak()));
+			var runTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () => view.SetValue(PeakProperty, GetValueBetweenOriginalAndPeak()));
 
-			await run.WaitAsync(waitTimeout);
+			await runTask.WaitAsync(waitTimeout);
 			source.Value = GetValueBetweenOriginalAndPeak() + (PeakValue - GetValueBetweenOriginalAndPeak()) / 2;
 
 			// The run ends with a local value (the original, or the app's value for Bounce, Shake and Wobble), which a later source change stays beneath
@@ -415,14 +416,15 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 		await RunLoadedAsync(view, async (handler, _) =>
 		{
-			Task? secondRun = null;
-			var firstRun = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
+			Task? secondRunTask = null;
+			var firstRunTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
 			{
 				view.SetValue(PeakProperty, GetValueBetweenOriginalAndPeak());
-				secondRun = CreateAnimation().Animate(view);
+				secondRunTask = CreateAnimation().Animate(view);
 			});
 
-			await Task.WhenAll(firstRun, secondRun!).WaitAsync(waitTimeout);
+			Assert.NotNull(secondRunTask);
+			await Task.WhenAll(firstRunTask, secondRunTask).WaitAsync(waitTimeout);
 			source.Value = GetValueBetweenOriginalAndPeak() + (PeakValue - GetValueBetweenOriginalAndPeak()) / 2;
 
 			var mismatch = FindNativeMismatch(handler, view);

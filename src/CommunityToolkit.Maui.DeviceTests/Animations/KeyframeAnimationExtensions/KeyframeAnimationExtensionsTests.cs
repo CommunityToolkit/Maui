@@ -72,18 +72,18 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
-			Task? wobblePeak = null;
-			Task? wobbleTiltPeak = null;
-			Task? wobbleRun = null;
+			Task? wobblePeakTask = null;
+			Task? wobbleTiltPeakTask = null;
+			Task? wobbleRunTask = null;
 			var rotationsWrittenByStartingWobble = new List<double>();
 			try
 			{
-				var swingRun = await StartAndActMidRunAsync(view, VisualElement.RotationProperty, rotation => rotation >= originalRotation + (swingAngle / 3), () => swing.Animate(view), () =>
+				var swingRunTask = await StartAndActMidRunAsync(view, VisualElement.RotationProperty, rotation => rotation >= originalRotation + (swingAngle / 3), () => swing.Animate(view), () =>
 				{
-					wobblePeak = WaitForValueAsync(view, VisualElement.TranslationXProperty, translationX => Math.Abs(translationX - (originalTranslationX - wobbleDistance)) <= valueTolerance);
-					wobbleTiltPeak = WaitForValueAsync(view, VisualElement.RotationProperty, rotation => Math.Abs(rotation - (originalRotation - wobbleRotationAngle)) <= valueTolerance);
+					wobblePeakTask = WaitForValueAsync(view, VisualElement.TranslationXProperty, translationX => Math.Abs(translationX - (originalTranslationX - wobbleDistance)) <= valueTolerance);
+					wobbleTiltPeakTask = WaitForValueAsync(view, VisualElement.RotationProperty, rotation => Math.Abs(rotation - (originalRotation - wobbleRotationAngle)) <= valueTolerance);
 					view.PropertyChanged += RecordRotation;
-					wobbleRun = wobble.Animate(view);
+					wobbleRunTask = wobble.Animate(view);
 					view.PropertyChanged -= RecordRotation;
 
 					// Android's ValueAnimator.start() ticks the new run inside Animate, so Rotation may already be a few milliseconds into Wobble.
@@ -92,11 +92,14 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 					Assert.True(view.AnchorY == originalAnchorY, $"AnchorY is {view.AnchorY} right after Wobble started, expected the original {originalAnchorY}, which only Swing's abort restores.");
 				});
 
-				await swingRun.WaitAsync(waitTimeout);
-				Assert.True(swingRun.IsCompletedSuccessfully, $"Swing ended {swingRun.Status}; a replaced attention seeker completes normally.");
+				await swingRunTask.WaitAsync(waitTimeout);
+				Assert.True(swingRunTask.IsCompletedSuccessfully, $"Swing ended {swingRunTask.Status}; a replaced attention seeker completes normally.");
 
-				await wobbleRun!.WaitAsync(waitTimeout);
-				await Task.WhenAll(wobblePeak!, wobbleTiltPeak!);
+				Assert.NotNull(wobbleRunTask);
+				Assert.NotNull(wobblePeakTask);
+				Assert.NotNull(wobbleTiltPeakTask);
+				await wobbleRunTask.WaitAsync(waitTimeout);
+				await Task.WhenAll(wobblePeakTask, wobbleTiltPeakTask);
 				AssertAtOriginalValues(handler, view, originalValues, nativeStateAtRest, "after Wobble completed");
 			}
 			finally
@@ -125,23 +128,25 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
-			Task? swingPeak = null;
-			Task? swingRun = null;
+			Task? swingPeakTask = null;
+			Task? swingRunTask = null;
 			var restoreWrites = 0;
 			var wasSwingPeakReached = false;
 			var hasSwingAnimateReturned = false;
 			try
 			{
-				var rotateRun = await StartAndActMidRunAsync(view, VisualElement.RotationProperty, rotation => rotation >= originalRotation + 20 && rotation < originalRotation + rotateAngle, () => rotateAnimation.Animate(view), () =>
+				var rotateRunTask = await StartAndActMidRunAsync(view, VisualElement.RotationProperty, rotation => rotation >= originalRotation + 20 && rotation < originalRotation + rotateAngle, () => rotateAnimation.Animate(view), () =>
 				{
-					swingPeak = WaitForValueAsync(view, VisualElement.RotationProperty, rotation => Math.Abs(rotation - (originalRotation + swingAngle)) <= valueTolerance);
+					swingPeakTask = WaitForValueAsync(view, VisualElement.RotationProperty, rotation => Math.Abs(rotation - (originalRotation + swingAngle)) <= valueTolerance);
 					view.PropertyChanged += CountRestoreWritesUntilSwingPeaks;
-					swingRun = swing.Animate(view);
+					swingRunTask = swing.Animate(view);
 					hasSwingAnimateReturned = true;
 				});
 
-				await Task.WhenAll(rotateRun, swingRun!).WaitAsync(waitTimeout);
-				await swingPeak!;
+				Assert.NotNull(swingRunTask);
+				Assert.NotNull(swingPeakTask);
+				await Task.WhenAll(rotateRunTask, swingRunTask).WaitAsync(waitTimeout);
+				await swingPeakTask;
 			}
 			finally
 			{
@@ -182,20 +187,22 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
 			Task? bounceHopsAboveTheTranslationTask = null;
-			Task? bounceRun = null;
-			var translateRun = (Task<bool>)await StartAndActMidRunAsync(view, VisualElement.TranslationXProperty, IsTranslatingX,
+			Task? bounceRunTask = null;
+			var translateRunTask = (Task<bool>)await StartAndActMidRunAsync(view, VisualElement.TranslationXProperty, IsTranslatingX,
 				() => StartTranslateToFromTheOriginalTranslation(view, translateTargetX, translateTargetY, 3 * runLength), () =>
 				{
 					// The hops ride on top of the translation, wherever a stalled UI thread has let it get to when the first hop peaks
 					bounceHopsAboveTheTranslationTask = WaitForValueAsync(view, VisualElement.TranslationYProperty, translationY => CalculateTranslationYOfTheTranslationAt(view.TranslationX) - translationY >= bounceDistance / 2);
-					bounceRun = bounce.Animate(view);
+					bounceRunTask = bounce.Animate(view);
 				});
 
-			await bounceRun!.WaitAsync(waitTimeout);
-			await bounceHopsAboveTheTranslationTask!;
+			Assert.NotNull(bounceRunTask);
+			Assert.NotNull(bounceHopsAboveTheTranslationTask);
+			await bounceRunTask.WaitAsync(waitTimeout);
+			await bounceHopsAboveTheTranslationTask;
 
 			// TranslateToAsync reports true when something interrupted it
-			var wasTranslationInterrupted = await translateRun.WaitAsync(waitTimeout);
+			var wasTranslationInterrupted = await translateRunTask.WaitAsync(waitTimeout);
 			Assert.False(wasTranslationInterrupted, "Bounce interrupted the TranslateToAsync that was running.");
 
 			AssertTranslationAtTheAppsTarget(view, "after Bounce ended and the TranslateToAsync reached its target");
@@ -215,18 +222,20 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
-			Task? firstHopPeak = null;
-			Task? bounceRun = null;
-			var translateRun = (Task<bool>)await StartAndActMidRunAsync(view, VisualElement.TranslationXProperty, IsTranslatingX,
+			Task? firstHopPeakTask = null;
+			Task? bounceRunTask = null;
+			var translateRunTask = (Task<bool>)await StartAndActMidRunAsync(view, VisualElement.TranslationXProperty, IsTranslatingX,
 				() => StartTranslateToFromTheOriginalTranslation(view, translateTargetX, translateTargetY, runLength / 3), () =>
 				{
-					firstHopPeak = WaitForValueAsync(view, VisualElement.TranslationYProperty, translationY => Math.Abs(translationY - (translateTargetY - bounceDistance)) <= valueTolerance);
-					bounceRun = bounce.Animate(view);
+					firstHopPeakTask = WaitForValueAsync(view, VisualElement.TranslationYProperty, translationY => Math.Abs(translationY - (translateTargetY - bounceDistance)) <= valueTolerance);
+					bounceRunTask = bounce.Animate(view);
 				});
 
-			var wasTranslationInterrupted = await translateRun.WaitAsync(waitTimeout);
-			await bounceRun!.WaitAsync(waitTimeout);
-			await firstHopPeak!;
+			var wasTranslationInterrupted = await translateRunTask.WaitAsync(waitTimeout);
+			Assert.NotNull(bounceRunTask);
+			Assert.NotNull(firstHopPeakTask);
+			await bounceRunTask.WaitAsync(waitTimeout);
+			await firstHopPeakTask;
 
 			Assert.False(wasTranslationInterrupted, "Bounce interrupted the TranslateToAsync that was running.");
 			AssertTranslationAtTheAppsTarget(view, "after Bounce, which outlasted the TranslateToAsync, ended");
@@ -255,13 +264,13 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 			await RepeatAttemptsThatMissedTheRunAsync(async () =>
 			{
 				frames.Clear();
-				Task? bounceRun = null;
+				Task? bounceRunTask = null;
 
 				// With half the translation ahead, the TranslateToAsync still writes TranslationY every frame while the bounce pauses at its first peak
-				var translateRun = (Task<bool>)await StartAndActMidRunAsync(view, VisualElement.TranslationXProperty, translationX => translationX >= originalTranslationX + 10 && translationX <= (originalTranslationX + translateTargetX) / 2,
+				var translateRunTask = (Task<bool>)await StartAndActMidRunAsync(view, VisualElement.TranslationXProperty, translationX => translationX >= originalTranslationX + 10 && translationX <= (originalTranslationX + translateTargetX) / 2,
 					() => StartTranslateToFromTheOriginalTranslation(view, translateTargetX, originalTranslationY, 4 * runLength), () =>
 					{
-						bounceRun = bounce.Animate(view);
+						bounceRunTask = bounce.Animate(view);
 
 						// Committed right after the bounce, in its turn, the sampler reads the bounce's time; ticking last in every frame, it sees the height that frame shows
 						CommitTickerTimeSampler(view, frameSamplerHandle, timeSinceTheBounceStarted =>
@@ -270,7 +279,8 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 				try
 				{
-					await bounceRun!.WaitAsync(waitTimeout);
+					Assert.NotNull(bounceRunTask);
+					await bounceRunTask.WaitAsync(waitTimeout);
 				}
 				finally
 				{
@@ -296,7 +306,7 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 				async Task AssertTheTranslateToEndedAtTheAppsTargetAsync()
 				{
-					var wasTranslationInterrupted = await translateRun.WaitAsync(waitTimeout);
+					var wasTranslationInterrupted = await translateRunTask.WaitAsync(waitTimeout);
 					Assert.False(wasTranslationInterrupted, "Bounce interrupted the TranslateToAsync that was running.");
 					Assert.True(Math.Abs(view.TranslationX - translateTargetX) <= valueTolerance, $"TranslationX is {view.TranslationX}, expected the app's target {translateTargetX}.");
 					Assert.True(Math.Abs(view.TranslationY - originalTranslationY) <= valueTolerance, $"TranslationY is {view.TranslationY}, expected the app's target {originalTranslationY}.");
@@ -335,37 +345,37 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 				frames.Clear();
 				var timeSinceTheBounceStarted = 0.0;
 				var translateTargetYNow = double.NaN;
-				Task<bool>? translateRun = null;
-				Task? bounceRunOfThisAttempt = null;
-				Task bounceRun;
+				Task<bool>? translateRunTask = null;
+				Task? bounceRunOfThisAttemptTask = null;
+				Task bounceRunTask;
 
 				try
 				{
 					// Still rising to the first hop's peak, so the first two hops, the high ones, are still ahead
-					bounceRun = await StartAndActMidRunAsync(view, VisualElement.TranslationYProperty,
+					bounceRunTask = await StartAndActMidRunAsync(view, VisualElement.TranslationYProperty,
 						translationYs => translationYs[^1] <= originalTranslationY - 1 && translationYs.All(translationY => translationY > originalTranslationY - bounceDistance + valueTolerance),
 						() =>
 						{
-							bounceRunOfThisAttempt = StartBounceFromTheOriginalTranslation(view, bounce);
+							bounceRunOfThisAttemptTask = StartBounceFromTheOriginalTranslation(view, bounce);
 							CommitTickerTimeSampler(view, bounceClockHandle, time => timeSinceTheBounceStarted = time);
-							return bounceRunOfThisAttempt;
+							return bounceRunOfThisAttemptTask;
 						}, () =>
 						{
 							// Translating to the height the view has now keeps the translation's own TranslationY still, so any height a frame shows comes from the hops
 							translateTargetYNow = view.TranslationY;
-							translateRun = view.TranslateToAsync(translateTargetX, translateTargetYNow, 2 * runLength, Easing.Linear);
+							translateRunTask = view.TranslateToAsync(translateTargetX, translateTargetYNow, 2 * runLength, Easing.Linear);
 
 							// Committed after both runs, the sampler ticks last in every frame and so sees the height that frame shows; the clock ticked earlier in the same frame
 							new Microsoft.Maui.Controls.Animation(_ =>
 							{
-								if (!bounceRunOfThisAttempt!.IsCompleted)
+								if (bounceRunOfThisAttemptTask?.IsCompleted is false)
 								{
 									frames.Add(new(timeSinceTheBounceStarted, translateTargetYNow - view.TranslationY, view.TranslationX < translateTargetX));
 								}
 							}).Commit(view, frameSamplerHandle, length: tickerTimeSamplerLength);
 						});
 
-					await bounceRun.WaitAsync(waitTimeout);
+					await bounceRunTask.WaitAsync(waitTimeout);
 				}
 				finally
 				{
@@ -389,7 +399,8 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 				async Task AssertTheTranslateToEndedAtTheAppsTargetAsync()
 				{
-					var wasTranslationInterrupted = await translateRun!.WaitAsync(waitTimeout);
+					Assert.NotNull(translateRunTask);
+					var wasTranslationInterrupted = await translateRunTask.WaitAsync(waitTimeout);
 					Assert.False(wasTranslationInterrupted, "Bounce interrupted the TranslateToAsync that started during it.");
 					Assert.True(Math.Abs(view.TranslationX - translateTargetX) <= valueTolerance, $"TranslationX is {view.TranslationX}, expected the app's target {translateTargetX}.");
 					Assert.True(Math.Abs(view.TranslationY - translateTargetYNow) <= valueTolerance, $"TranslationY is {view.TranslationY}, expected the app's target {translateTargetYNow}.");
@@ -457,7 +468,7 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 			using var runningTokenSource = new CancellationTokenSource();
 			using var cancelledTokenSource = new CancellationTokenSource();
 			var midRunTask = WaitForValueAsync(view, VisualElement.ScaleProperty, scale => Math.Abs(scale - originalScale) > 0.02);
-			var runningRun = new TadaAnimation { Length = seekerLengthFarBeyondTheWait }.Animate(view, runningTokenSource.Token);
+			var runningRunTask = new TadaAnimation { Length = seekerLengthFarBeyondTheWait }.Animate(view, runningTokenSource.Token);
 			await midRunTask;
 
 			var translationYChanges = 0;
@@ -465,17 +476,18 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 			try
 			{
 				// The pool thread's dispatch only queues the start, and this turn keeps the UI thread from running it until the token is cancelled
-				Task? cancelledRun = null;
+				Task? cancelledRunTask = null;
 				var didQueueTheStart = Task.Run(() =>
 				{
-					cancelledRun = new BounceAnimation { Distance = bounceDistance, Length = runLength }.Animate(view, cancelledTokenSource.Token);
+					cancelledRunTask = new BounceAnimation { Distance = bounceDistance, Length = runLength }.Animate(view, cancelledTokenSource.Token);
 				}).Wait(waitTimeout);
 				Assert.True(didQueueTheStart, "The pool thread did not queue the start.");
 				cancelledTokenSource.Cancel();
 
-				var exception = await Record.ExceptionAsync(() => cancelledRun!.WaitAsync(waitTimeout));
-				Assert.True(exception is OperationCanceledException && cancelledRun!.IsCanceled, $"The cancelled run ended {cancelledRun.Status} ({exception?.GetType().Name}), expected Canceled.");
-				Assert.False(runningRun.IsCompleted, "The cancelled run's start stopped the animation that was running.");
+				Assert.NotNull(cancelledRunTask);
+				var exception = await Record.ExceptionAsync(() => cancelledRunTask.WaitAsync(waitTimeout));
+				Assert.True(exception is OperationCanceledException && cancelledRunTask.IsCanceled, $"The cancelled run ended {cancelledRunTask.Status} ({exception?.GetType().Name}), expected Canceled.");
+				Assert.False(runningRunTask.IsCompleted, "The cancelled run's start stopped the animation that was running.");
 
 				await WaitForTickerFramesAsync(view);
 				Assert.True(view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle), "The animation that was running no longer runs.");
@@ -487,7 +499,7 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 			}
 
 			runningTokenSource.Cancel();
-			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runningRun.WaitAsync(waitTimeout));
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runningRunTask.WaitAsync(waitTimeout));
 			await AssertStaysAtOriginalValuesAsync(handler, view, scaleRotationAndTranslationY, nativeStateAtRest, "after the animation that was running was cancelled");
 
 			void CountTranslationYChanges(object? sender, PropertyChangedEventArgs e)
@@ -511,15 +523,16 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
-			Task? scaleRun = null;
-			var heartbeatRun = await StartAndActMidRunAsync(view, VisualElement.ScaleProperty, currentScale => currentScale >= originalScale + 0.05, () => heartbeat.Animate(view),
-				() => scaleRun = scaleAnimation.Animate(view));
+			Task? scaleRunTask = null;
+			var heartbeatRunTask = await StartAndActMidRunAsync(view, VisualElement.ScaleProperty, currentScale => currentScale >= originalScale + 0.05, () => heartbeat.Animate(view),
+				() => scaleRunTask = scaleAnimation.Animate(view));
 
-			await heartbeatRun.WaitAsync(waitTimeout);
-			Assert.True(heartbeatRun.IsCompletedSuccessfully, $"Heartbeat ended {heartbeatRun.Status}; a stopped attention seeker completes normally.");
-			Assert.False(scaleRun!.IsCompleted, "Heartbeat did not end when Scale started, but at its own end.");
+			await heartbeatRunTask.WaitAsync(waitTimeout);
+			Assert.True(heartbeatRunTask.IsCompletedSuccessfully, $"Heartbeat ended {heartbeatRunTask.Status}; a stopped attention seeker completes normally.");
+			Assert.NotNull(scaleRunTask);
+			Assert.False(scaleRunTask.IsCompleted, "Heartbeat did not end when Scale started, but at its own end.");
 
-			await scaleRun.WaitAsync(waitTimeout);
+			await scaleRunTask.WaitAsync(waitTimeout);
 			await AssertStaysAtOriginalValuesAsync(handler, view, scaleOnly, nativeStateAtRest, "after Scale stopped Heartbeat");
 		});
 	}
@@ -535,19 +548,19 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
-			Task? heartbeatRun = null;
-			var appScale = view.ScaleToAsync(originalScale, 3 * runLength, Easing.Linear);
-			var appCode = appScale.ContinueWith(_ => heartbeatRun = heartbeat.Animate(view), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+			Task? heartbeatRunTask = null;
+			var appScaleTask = view.ScaleToAsync(originalScale, 3 * runLength, Easing.Linear);
+			var appCodeTask = appScaleTask.ContinueWith(_ => heartbeatRunTask = heartbeat.Animate(view), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
 			// Scale's start aborts the app's ScaleToAsync, whose continuation starts Heartbeat inside that abort
-			var scaleRun = scaleAnimation.Animate(view);
-			Assert.True(heartbeatRun is not null, "The app's continuation did not run inside the abort of its ScaleToAsync.");
+			var scaleRunTask = scaleAnimation.Animate(view);
+			Assert.True(heartbeatRunTask is not null, "The app's continuation did not run inside the abort of its ScaleToAsync.");
 
-			await heartbeatRun.WaitAsync(waitTimeout);
-			Assert.True(heartbeatRun.IsCompletedSuccessfully, $"Heartbeat ended {heartbeatRun.Status}; a stopped attention seeker completes normally.");
-			Assert.False(scaleRun.IsCompleted, "Heartbeat did not end when Scale started, but at its own end.");
+			await heartbeatRunTask.WaitAsync(waitTimeout);
+			Assert.True(heartbeatRunTask.IsCompletedSuccessfully, $"Heartbeat ended {heartbeatRunTask.Status}; a stopped attention seeker completes normally.");
+			Assert.False(scaleRunTask.IsCompleted, "Heartbeat did not end when Scale started, but at its own end.");
 
-			await Task.WhenAll(scaleRun, appCode).WaitAsync(waitTimeout);
+			await Task.WhenAll(scaleRunTask, appCodeTask).WaitAsync(waitTimeout);
 			await AssertStaysAtOriginalValuesAsync(handler, view, scaleOnly, nativeStateAtRest, "after Scale stopped Heartbeat");
 		});
 	}
@@ -571,16 +584,16 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
 			var seekerMovedTask = WaitForValueAsync(view, appsProperty, value => Math.Abs(value - originalAppsValue) > valueTolerance);
-			var seekerRun = seeker.Animate(view);
+			var seekerRunTask = seeker.Animate(view);
 			await seekerMovedTask;
 
-			var appsRun = startAppsAnimation(view, appsTarget);
+			var appsRunTask = startAppsAnimation(view, appsTarget);
 
-			await seekerRun.WaitAsync(waitTimeout);
-			Assert.True(seekerRun.IsCompletedSuccessfully, $"{seekerName} ended {seekerRun.Status}; a seeker that the app's animation takes over completes normally.");
+			await seekerRunTask.WaitAsync(waitTimeout);
+			Assert.True(seekerRunTask.IsCompletedSuccessfully, $"{seekerName} ended {seekerRunTask.Status}; a seeker that the app's animation takes over completes normally.");
 
 			// .NET MAUI's To animations report true when something interrupted them
-			var wasAppsRunInterrupted = await appsRun.WaitAsync(waitTimeout);
+			var wasAppsRunInterrupted = await appsRunTask.WaitAsync(waitTimeout);
 			Assert.False(wasAppsRunInterrupted, $"{seekerName} interrupted the app's animation that started during it.");
 
 			await AssertStaysAtValuesAsync(handler, view, expectedValues, $"after the app's animation took over from {seekerName}");
@@ -634,39 +647,39 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
-			Task? heartbeatStartedByTheAnchorChange = null;
+			Task? heartbeatStartedByTheAnchorChangeTask = null;
 			view.PropertyChanged += StartHeartbeatWhenTheAnchorMovesToTheTopEdge;
-			Task swingRun;
+			Task swingRunTask;
 
 			try
 			{
-				swingRun = swing.Animate(view);
+				swingRunTask = swing.Animate(view);
 			}
 			finally
 			{
 				view.PropertyChanged -= StartHeartbeatWhenTheAnchorMovesToTheTopEdge;
 			}
 
-			await (heartbeatStartedByTheAnchorChange ?? throw new InvalidOperationException("The anchor change did not start Heartbeat.")).WaitAsync(waitTimeout);
+			await (heartbeatStartedByTheAnchorChangeTask ?? throw new InvalidOperationException("The anchor change did not start Heartbeat.")).WaitAsync(waitTimeout);
 			await WaitForTickerFramesAsync(view);
 			Assert.True(view.AnchorY == 0, $"AnchorY is {view.AnchorY} while Swing runs, expected its top-edge anchor 0.");
 
-			var rotateRun = rotateAnimation.Animate(view);
+			var rotateRunTask = rotateAnimation.Animate(view);
 
 			Assert.True(view.AnchorY == originalAnchorY, $"AnchorY is {view.AnchorY} right after Rotate started, expected the original {originalAnchorY}: Rotate must stop the running Swing.");
 
 			// Swing runs twice as long as the wait, so only Rotate can have ended it in time, however long the UI thread stalls (and lets Rotate end too)
-			await swingRun.WaitAsync(waitTimeout);
-			Assert.True(swingRun.IsCompletedSuccessfully, $"Swing ended {swingRun.Status}; a stopped attention seeker completes normally.");
+			await swingRunTask.WaitAsync(waitTimeout);
+			Assert.True(swingRunTask.IsCompletedSuccessfully, $"Swing ended {swingRunTask.Status}; a stopped attention seeker completes normally.");
 
-			await rotateRun.WaitAsync(waitTimeout);
+			await rotateRunTask.WaitAsync(waitTimeout);
 			await AssertStaysAtOriginalValuesAsync(handler, view, rotationAnchorAndScale, nativeStateAtRest, "after Rotate stopped the Swing");
 
 			void StartHeartbeatWhenTheAnchorMovesToTheTopEdge(object? sender, PropertyChangedEventArgs e)
 			{
-				if (heartbeatStartedByTheAnchorChange is null && e.PropertyName == VisualElement.AnchorYProperty.PropertyName && view.AnchorY == 0)
+				if (heartbeatStartedByTheAnchorChangeTask is null && e.PropertyName == VisualElement.AnchorYProperty.PropertyName && view.AnchorY == 0)
 				{
-					heartbeatStartedByTheAnchorChange = new HeartbeatAnimation { Length = runLength }.Animate(view);
+					heartbeatStartedByTheAnchorChangeTask = new HeartbeatAnimation { Length = runLength }.Animate(view);
 				}
 			}
 		});
@@ -687,30 +700,30 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 			await RepeatAttemptsThatMissedTheRunAsync(async () =>
 			{
-				Task? swingStartedByTheContinuation = null;
-				var appRotation = view.RotateToAsync(originalRotation, 2 * runLength);
-				_ = appRotation.ContinueWith(_ => swingStartedByTheContinuation = new SwingAnimation { RotationAngle = swingAngle, Length = runLength }.Animate(view), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+				Task? swingStartedByTheContinuationTask = null;
+				var appRotationTask = view.RotateToAsync(originalRotation, 2 * runLength);
+				_ = appRotationTask.ContinueWith(_ => swingStartedByTheContinuationTask = new SwingAnimation { RotationAngle = swingAngle, Length = runLength }.Animate(view), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
 				var swingStopwatch = Stopwatch.StartNew();
-				var swingRun = swing.Animate(view);
+				var swingRunTask = swing.Animate(view);
 
-				await (swingStartedByTheContinuation ?? throw new InvalidOperationException("The aborted RotateToAsync did not start a Swing.")).WaitAsync(waitTimeout);
+				await (swingStartedByTheContinuationTask ?? throw new InvalidOperationException("The aborted RotateToAsync did not start a Swing.")).WaitAsync(waitTimeout);
 				await WaitForTickerFramesAsync(view);
 
 				// Only a Swing that had its whole length can have reached its own end by now, which a stalled UI thread allows
 				timeTheLastSwingRan = swingStopwatch.Elapsed;
 				if (!view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle) && timeTheLastSwingRan >= TimeSpan.FromMilliseconds(swing.Length) - slowestFrameInterval)
 				{
-					await swingRun.WaitAsync(waitTimeout);
+					await swingRunTask.WaitAsync(waitTimeout);
 					await AssertStaysAtOriginalValuesAsync(handler, view, rotationAndAnchor, nativeStateAtRest, "after the surviving Swing, which ended before the test looked, completed");
 					return false;
 				}
 
-				Assert.False(swingRun.IsCompleted, "The surviving Swing ended before its length.");
+				Assert.False(swingRunTask.IsCompleted, "The surviving Swing ended before its length.");
 				Assert.True(view.AnchorY == 0, $"AnchorY is {view.AnchorY} while the surviving Swing runs, expected its top-edge anchor 0.");
 				AssertPlatformViewFollows(handler, view, nativeStateAtRest, "while the surviving Swing runs");
 
-				await swingRun.WaitAsync(waitTimeout);
+				await swingRunTask.WaitAsync(waitTimeout);
 				await AssertStaysAtOriginalValuesAsync(handler, view, rotationAndAnchor, nativeStateAtRest, "after the surviving Swing completed");
 				return true;
 			}, () => $"the surviving Swing had ended after {timeTheLastSwingRan.TotalMilliseconds:F0} ms when the test looked.");
@@ -730,9 +743,9 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 		{
 			var hasRestoreThrown = MoveTheViewAfterTheLastFrameAndThrowWhenTheScaleIsRestoredAndGetHasThrown(view);
 
-			var run = tada.Animate(view);
+			var runTask = tada.Animate(view);
 
-			var exception = await Record.ExceptionAsync(() => run.WaitAsync(waitTimeout));
+			var exception = await Record.ExceptionAsync(() => runTask.WaitAsync(waitTimeout));
 			Assert.True(exception is InvalidOperationException { Message: throwingHandlerMessage }, $"The run ended with {exception?.GetType().Name ?? "no exception"}, expected the exception of the PropertyChanged handler.");
 			Assert.True(hasRestoreThrown(), "The PropertyChanged handler did not throw while Tada restored the view.");
 
@@ -756,14 +769,14 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 			try
 			{
 				// On the UI thread, as from a button's Clicked handler: the cancelled run restores the view inside Cancel
-				var run = await StartAndActMidRunAsync(view, VisualElement.ScaleProperty, scale => Math.Abs(scale - originalScale) > 0.02, () => tada.Animate(view, cancellation.Token), () =>
+				var runTask = await StartAndActMidRunAsync(view, VisualElement.ScaleProperty, scale => Math.Abs(scale - originalScale) > 0.02, () => tada.Animate(view, cancellation.Token), () =>
 				{
 					view.PropertyChanged += ThrowWhenTheScaleIsRestored;
 					var cancelException = Record.Exception(cancellation.Cancel);
 					Assert.True(cancelException is null, $"Cancel threw {cancelException}; the exception of the handler belongs to the run's Task.");
 				});
 
-				var exception = await Record.ExceptionAsync(() => run.WaitAsync(waitTimeout));
+				var exception = await Record.ExceptionAsync(() => runTask.WaitAsync(waitTimeout));
 				Assert.True(exception is InvalidOperationException { Message: throwingHandlerMessage }, $"The run ended with {exception?.GetType().Name ?? "no exception"}, expected the exception of the PropertyChanged handler.");
 				Assert.True(hasThrown, "The PropertyChanged handler did not throw while the cancelled run restored the view.");
 			}
@@ -805,10 +818,10 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 			try
 			{
-				var run = await StartAndActMidRunAsync(view, cancellingProperty, isMidRun, () => seeker.Animate(view, cancellation.Token), () => isArmed = true);
+				var runTask = await StartAndActMidRunAsync(view, cancellingProperty, isMidRun, () => seeker.Animate(view, cancellation.Token), () => isArmed = true);
 
-				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout));
-				Assert.True(run.IsCanceled, $"The run ended {run.Status}, expected Canceled.");
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runTask.WaitAsync(waitTimeout));
+				Assert.True(runTask.IsCanceled, $"The run ended {runTask.Status}, expected Canceled.");
 			}
 			finally
 			{
@@ -843,16 +856,16 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
-			Task? replacingRun = null;
+			Task? replacingRunTask = null;
 			var isArmed = false;
 			view.PropertyChanged += StartTheReplacingRunOnTheNextWrite;
 
 			try
 			{
-				var run = await StartAndActMidRunAsync(view, sharedProperty, isMidRun, () => seeker.Animate(view), () => isArmed = true);
+				var runTask = await StartAndActMidRunAsync(view, sharedProperty, isMidRun, () => seeker.Animate(view), () => isArmed = true);
 
-				await run.WaitAsync(waitTimeout);
-				await (replacingRun ?? throw new InvalidOperationException($"The {sharedProperty.PropertyName} PropertyChanged handler did not start {replacingAnimationName}.")).WaitAsync(waitTimeout);
+				await runTask.WaitAsync(waitTimeout);
+				await (replacingRunTask ?? throw new InvalidOperationException($"The {sharedProperty.PropertyName} PropertyChanged handler did not start {replacingAnimationName}.")).WaitAsync(waitTimeout);
 			}
 			finally
 			{
@@ -866,7 +879,7 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 				if (isArmed && e.PropertyName == sharedProperty.PropertyName)
 				{
 					isArmed = false;
-					replacingRun = CreateReplacingAnimation(replacingAnimationName).Animate(view);
+					replacingRunTask = CreateReplacingAnimation(replacingAnimationName).Animate(view);
 				}
 			}
 		});
@@ -887,7 +900,7 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
-			Task? replacingRun = null;
+			Task? replacingRunTask = null;
 			var isArmed = false;
 			var hasReplacingRunStarted = false;
 			var scalesWrittenByTheReplacingRun = new List<double>();
@@ -895,10 +908,10 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 			try
 			{
-				var run = await StartAndActMidRunAsync(view, sharedProperty, isMidRun, () => seeker.Animate(view), () => isArmed = true);
+				var runTask = await StartAndActMidRunAsync(view, sharedProperty, isMidRun, () => seeker.Animate(view), () => isArmed = true);
 
-				await run.WaitAsync(waitTimeout);
-				await (replacingRun ?? throw new InvalidOperationException($"The {sharedProperty.PropertyName} PropertyChanged handler did not start {replacingAnimationName}.")).WaitAsync(waitTimeout);
+				await runTask.WaitAsync(waitTimeout);
+				await (replacingRunTask ?? throw new InvalidOperationException($"The {sharedProperty.PropertyName} PropertyChanged handler did not start {replacingAnimationName}.")).WaitAsync(waitTimeout);
 			}
 			finally
 			{
@@ -928,7 +941,7 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 				{
 					isArmed = false;
 					hasReplacingRunStarted = true;
-					replacingRun = CreateReplacingAnimation(replacingAnimationName).Animate(view);
+					replacingRunTask = CreateReplacingAnimation(replacingAnimationName).Animate(view);
 				}
 			}
 		});
@@ -951,10 +964,10 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 			try
 			{
-				var run = await StartAndActMidRunAsync(view, cancellingProperty, isMidRun, () => seeker.Animate(view, cancellation.Token), () => isArmed = true);
+				var runTask = await StartAndActMidRunAsync(view, cancellingProperty, isMidRun, () => seeker.Animate(view, cancellation.Token), () => isArmed = true);
 
-				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout));
-				Assert.True(run.IsCanceled, $"The run ended {run.Status}, expected Canceled.");
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runTask.WaitAsync(waitTimeout));
+				Assert.True(runTask.IsCanceled, $"The run ended {runTask.Status}, expected Canceled.");
 			}
 			finally
 			{
@@ -1001,10 +1014,10 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 			try
 			{
-				var run = await StartAndActMidRunAsync(view, translationProperty, translation => Math.Abs(translation - originalTranslation) > 2, () => seeker.Animate(view, cancellation.Token), () => isArmed = true);
+				var runTask = await StartAndActMidRunAsync(view, translationProperty, translation => Math.Abs(translation - originalTranslation) > 2, () => seeker.Animate(view, cancellation.Token), () => isArmed = true);
 
-				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout));
-				Assert.True(run.IsCanceled, $"The run ended {run.Status}, expected Canceled.");
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runTask.WaitAsync(waitTimeout));
+				Assert.True(runTask.IsCanceled, $"The run ended {runTask.Status}, expected Canceled.");
 			}
 			finally
 			{
@@ -1145,19 +1158,19 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 		{
 			var isArmed = false;
 			var hasThrown = false;
-			Task<bool>? translateRun = null;
+			Task<bool>? translateRunTask = null;
 			view.PropertyChanged += ThrowOnTheUnbatchedTranslationWrite;
 
 			try
 			{
-				var shakeRun = await StartAndActMidRunAsync(view, VisualElement.TranslationXProperty, translationX => Math.Abs(translationX - originalTranslationX) > 2, () => shake.Animate(view), () =>
+				var shakeRunTask = await StartAndActMidRunAsync(view, VisualElement.TranslationXProperty, translationX => Math.Abs(translationX - originalTranslationX) > 2, () => shake.Animate(view), () =>
 				{
-					translateRun = StartTranslateToFromTheOriginalTranslation(view, translateTargetX, translateTargetY, 3 * runLength);
+					translateRunTask = StartTranslateToFromTheOriginalTranslation(view, translateTargetX, translateTargetY, 3 * runLength);
 					isArmed = true;
 				});
 
-				var exception = await Record.ExceptionAsync(() => shakeRun.WaitAsync(waitTimeout));
-				await (translateRun ?? throw new InvalidOperationException("No attempt started the TranslateToAsync")).WaitAsync(waitTimeout);
+				var exception = await Record.ExceptionAsync(() => shakeRunTask.WaitAsync(waitTimeout));
+				await (translateRunTask ?? throw new InvalidOperationException("No attempt started the TranslateToAsync")).WaitAsync(waitTimeout);
 
 				Assert.True(exception is InvalidOperationException { Message: throwingHandlerMessage }, $"The run ended with {exception?.GetType().Name ?? "no exception"}, expected the exception of the PropertyChanged handler.");
 				Assert.True(hasThrown, "The PropertyChanged handler did not throw on the composer's write.");
