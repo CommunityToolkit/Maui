@@ -85,10 +85,19 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 			return true;
 		}
 
-		// A cancelled animation has no successor to return the view
+		// A cancelled animation has no successor to return the view, except the app's own animation that took the handle over as it cancelled
 		if (token.IsCancellationRequested)
 		{
-			await ReturnToUnderlyingValueIfLatestAsync(tracker, animationId);
+			if (view.AnimationIsRunning(animationHandle))
+			{
+				tracker.EndAnimation(animationId, (double)view.GetValue(property));
+				tracker.RecordHandOverToApp(animationId);
+			}
+			else
+			{
+				await ReturnToUnderlyingValueIfLatestAsync(tracker, animationId);
+			}
+
 			token.ThrowIfCancellationRequested();
 		}
 
@@ -132,29 +141,36 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 	}
 
 	// Replaces MAUI's FadeToAsync, ScaleToAsync, RotateToAsync, RotateYToAsync and RotateXToAsync under their handle names: MAUI's CLR-setter writes outrank bindings for good and a throwing handler crashes the ticker.
-	// A plain TaskCompletionSource, so TryAnimateAndRestoreIfStoppedAsync resumes inside the abort, before whatever takes over starts
+	// A plain TaskCompletionSource, completed once the abort or write that ended the animation returned, so TryAnimateAndRestoreIfStoppedAsync resumes before whatever takes over starts
 	private protected static Task<bool> AnimateToAsync(VisualElement view, AnimatedValueWriter writer, string animationHandle, double targetValue, uint length, Easing? easing)
 	{
 		var animationEndedSource = new TaskCompletionSource<bool>();
 		Exception? frameException = null;
+		var hasMauisAnimationEnded = false;
 
 		// With the system's animations off, every frame and the finished callback run inside Commit, which must not see an abort
 		var isCommitting = true;
 
 		new Microsoft.Maui.Controls.Animation(WriteFrame, writer.ReadValue(), targetValue, easing ?? Easing.Linear).Commit(view, animationHandle, 16, length, finished: (_, wasAborted) =>
 		{
-			if (frameException is not null)
+			hasMauisAnimationEnded = true;
+
+			// A PropertyChanged handler can still throw in the write that ended the animation, and that exception faults the run
+			AnimatedWriteScope.SettleAfterTheOutermostScope(() =>
 			{
-				animationEndedSource.TrySetException(frameException);
-			}
-			else
-			{
-				animationEndedSource.TrySetResult(wasAborted);
-			}
+				if (frameException is not null)
+				{
+					animationEndedSource.TrySetException(frameException);
+				}
+				else
+				{
+					animationEndedSource.TrySetResult(wasAborted);
+				}
+			});
 		});
 		isCommitting = false;
 
-		if (frameException is not null && !animationEndedSource.Task.IsCompleted)
+		if (frameException is not null && !hasMauisAnimationEnded)
 		{
 			AnimatedWriteScope.AbortAnimation(view, animationHandle);
 		}
@@ -168,6 +184,9 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 				return;
 			}
 
+			// The frame is the outermost write, so the run settles only after the catch below recorded a handler's exception
+			using var scope = AnimatedWriteScope.Enter();
+
 			// A plain catch, not a filter: filters run before the handler's own finally blocks
 			try
 			{
@@ -175,7 +194,6 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 			}
 			catch (Exception exception)
 			{
-				// A handler that already ended the run, then threw, must not abort the app's animation that took the handle over
 				if (animationEndedSource.Task.IsCompleted)
 				{
 					throw;
@@ -183,7 +201,8 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 
 				frameException = exception;
 
-				if (!isCommitting)
+				// The app's own animation may have taken the handle over in the handler that threw
+				if (!isCommitting && !hasMauisAnimationEnded)
 				{
 					AnimatedWriteScope.AbortAnimation(view, animationHandle);
 				}

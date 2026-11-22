@@ -105,6 +105,8 @@ sealed class KeyframeTarget
 				return;
 			}
 
+			using var scope = AnimatedWriteScope.Enter();
+
 			// BatchCommit raises this inside another animation's frame, such as the app's TranslateToAsync, outside the run's own catch
 			try
 			{

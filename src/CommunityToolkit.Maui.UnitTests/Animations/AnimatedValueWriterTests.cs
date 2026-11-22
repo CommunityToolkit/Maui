@@ -103,29 +103,31 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Fact]
-	public void RestoreValue_AfterAnAppWriteBetweenCreatingTheWriterAndItsFirstFrame_LeavesTheViewInSyncWithTheLastNotifiedValue()
+	public void ReturnToUnderlyingValue_AfterAnAppWriteBetweenTheStartAndTheFirstFrame_LeavesTheViewInSyncWithTheLastNotifiedValue()
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var source = BindOneWayAndGetSource(view, VisualElement.ScaleProperty);
 		var lastNotifiedValue = view.Scale;
 		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == nameof(VisualElement.Scale) ? view.Scale : lastNotifiedValue;
-		var writer = new AnimatedValueWriter(view, VisualElement.ScaleProperty);
+		var tracker = AnimatedPropertyTracker.GetOrCreate(view, VisualElement.ScaleProperty);
+		tracker.StartAnimationAndGetOriginalValue(view.Scale);
 
 		view.SetValue(VisualElement.ScaleProperty, appsValue);
-		writer.WriteFrame(1.1);
-		writer.RestoreValue(valueBeforeTheRun);
+		tracker.Writer.WriteFrame(1.1);
+		tracker.ReturnToUnderlyingValue();
 		source.Value = laterSourceValue;
 
 		view.Scale.Should().Be(lastNotifiedValue);
 	}
 
 	[Fact]
-	public void RestoreValue_CalledByAPropertyChangedHandlerInsideTheWritersOwnWrite_LetsTheBindingFollowItsSource()
+	public void ReturnToUnderlyingValue_SettledByAPropertyChangedHandlerInsideTheWritersOwnWrite_LetsTheBindingFollowItsSource()
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var source = BindOneWayAndGetSource(view, VisualElement.ScaleProperty);
 		var lastNotifiedValue = view.Scale;
-		var writer = new AnimatedValueWriter(view, VisualElement.ScaleProperty);
+		var tracker = AnimatedPropertyTracker.GetOrCreate(view, VisualElement.ScaleProperty);
+		tracker.StartAnimationAndGetOriginalValue(view.Scale);
 		var hasRestored = false;
 		view.PropertyChanged += (_, e) =>
 		{
@@ -137,13 +139,13 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 			if (!hasRestored && Math.Abs(view.Scale - 1.1) < precision)
 			{
 				hasRestored = true;
-				writer.RestoreValue(valueBeforeTheRun);
+				AnimatedWriteScope.SettleAfterTheOutermostScope(() => tracker.ReturnToUnderlyingValue());
 			}
 
 			lastNotifiedValue = view.Scale;
 		};
 
-		writer.WriteFrame(1.1);
+		tracker.Writer.WriteFrame(1.1);
 		source.Value = laterSourceValue;
 
 		hasRestored.Should().BeTrue();
@@ -151,27 +153,32 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 		view.Scale.Should().Be(laterSourceValue, "the restore was the writer's own, so the binding stays in charge");
 	}
 
-	// BindableObject applies a write made inside the property's own PropertyChanged only after the handler returns, which stores a new box
 	[Fact]
-	public void RestoreValue_CalledByAPropertyChangedHandlerInsideTheWritersOwnWrite_LetsTheNextRunOfTheChainLeaveTheBindingInCharge()
+	public void ReturnToUnderlyingValue_SettledByAPropertyChangedHandlerInsideTheWritersOwnWrite_LetsTheNextRunOfTheChainLeaveTheBindingInCharge()
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var source = BindOneWayAndGetSource(view, VisualElement.ScaleProperty);
-		var writer = new AnimatedValueWriter(view, VisualElement.ScaleProperty);
+		var tracker = AnimatedPropertyTracker.GetOrCreate(view, VisualElement.ScaleProperty);
+		var (firstRunId, _) = tracker.StartAnimationAndGetOriginalValue(view.Scale);
 		var hasRestored = false;
 		view.PropertyChanged += (_, e) =>
 		{
 			if (!hasRestored && e.PropertyName == nameof(VisualElement.Scale) && Math.Abs(view.Scale - 1.1) < precision)
 			{
 				hasRestored = true;
-				writer.RestoreValue(valueBeforeTheRun);
+				AnimatedWriteScope.SettleAfterTheOutermostScope(() =>
+				{
+					tracker.ReturnToUnderlyingValue();
+					tracker.EndAnimation(firstRunId, view.Scale);
+				});
 			}
 		};
-		writer.WriteFrame(1.1);
+		tracker.Writer.WriteFrame(1.1);
 
-		var nextRunsWriter = new AnimatedValueWriter(view, VisualElement.ScaleProperty);
-		nextRunsWriter.WriteFrame(1.2);
-		nextRunsWriter.RestoreValue(valueBeforeTheRun);
+		var (nextRunId, _) = tracker.StartAnimationAndGetOriginalValue(view.Scale);
+		tracker.Writer.WriteFrame(1.2);
+		tracker.ReturnToUnderlyingValue();
+		tracker.EndAnimation(nextRunId, view.Scale);
 		source.Value = laterSourceValue;
 
 		hasRestored.Should().BeTrue();
@@ -179,26 +186,30 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 	}
 
 	[Fact]
-	public void ReadValue_WhileARestoreMadeInsideTheWritersOwnWriteWaitsForThatWriteToEnd_ReturnsTheRestoredValue()
+	public void ReturnToUnderlyingValue_SettledInsideTheWritersOwnWrite_WritesOnlyOnceThatWriteReturned()
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
-		var writer = new AnimatedValueWriter(view, VisualElement.ScaleProperty);
-		double? scaleWhileTheRestoreWaits = null;
-		double? valueReadWhileTheRestoreWaits = null;
+		var tracker = AnimatedPropertyTracker.GetOrCreate(view, VisualElement.ScaleProperty);
+		tracker.StartAnimationAndGetOriginalValue(view.Scale);
+		double? scaleWhenTheSettlementWasRequested = null;
+		double? scaleWhenTheSettlementRan = null;
 		view.PropertyChanged += (_, e) =>
 		{
-			if (valueReadWhileTheRestoreWaits is null && e.PropertyName == nameof(VisualElement.Scale))
+			if (scaleWhenTheSettlementWasRequested is null && e.PropertyName == nameof(VisualElement.Scale))
 			{
-				writer.RestoreValue(valueBeforeTheRun);
-				scaleWhileTheRestoreWaits = view.Scale;
-				valueReadWhileTheRestoreWaits = writer.ReadValue();
+				scaleWhenTheSettlementWasRequested = view.Scale;
+				AnimatedWriteScope.SettleAfterTheOutermostScope(() =>
+				{
+					scaleWhenTheSettlementRan = view.Scale;
+					tracker.ReturnToUnderlyingValue();
+				});
 			}
 		};
 
-		writer.WriteFrame(1.1);
+		tracker.Writer.WriteFrame(1.1);
 
-		scaleWhileTheRestoreWaits.Should().Be(1.1, "BindableObject applies a write made inside the property's own PropertyChanged only after the handler returns");
-		valueReadWhileTheRestoreWaits.Should().Be(valueBeforeTheRun);
+		scaleWhenTheSettlementWasRequested.Should().Be(1.1);
+		scaleWhenTheSettlementRan.Should().Be(1.1, "the settlement waits until the write that requested it returned");
 		view.Scale.Should().Be(valueBeforeTheRun);
 	}
 

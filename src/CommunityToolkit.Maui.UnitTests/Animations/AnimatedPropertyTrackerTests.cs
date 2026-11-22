@@ -131,29 +131,27 @@ public class AnimatedPropertyTrackerTests : BaseTest
 		originalValue.Should().Be(10);
 	}
 
-	// BindableObject applies a write made inside the property's own PropertyChanged only after the handler returns
+	// A run that ends inside a write of the property settles only once that write returned, so a run that starts inside the write continues its chain
 	[Fact]
-	public void StartAnimationAndGetOriginalValue_WhileTheEndedAnimationsRestoreWaitsForTheWriteItWasMadeIn_ReturnsTheRestoredValue()
+	public void StartAnimationAndGetOriginalValue_WhileTheEndedAnimationWaitsForTheWriteItEndedIn_ReturnsTheChainsOriginalValue()
 	{
 		var view = new Label { Scale = 0.8 };
 		var tracker = AnimatedPropertyTracker.GetOrCreate(view, VisualElement.ScaleProperty);
 		var (endedAnimationId, _) = tracker.StartAnimationAndGetOriginalValue(view.Scale);
-		var writer = new AnimatedValueWriter(view, VisualElement.ScaleProperty);
 		double? scaleWhenTheNextAnimationStarted = null;
 		double? originalValueOfTheNextAnimation = null;
 		view.PropertyChanged += (_, e) =>
 		{
 			if (originalValueOfTheNextAnimation is null && e.PropertyName == nameof(VisualElement.Scale))
 			{
-				writer.RestoreValue(0.8);
-				tracker.EndAnimation(endedAnimationId, 0.8);
+				AnimatedWriteScope.SettleAfterTheOutermostScope(() => tracker.EndAnimation(endedAnimationId, view.Scale));
 				scaleWhenTheNextAnimationStarted = view.Scale;
 				var (_, originalValue) = tracker.StartAnimationAndGetOriginalValue(view.Scale);
 				originalValueOfTheNextAnimation = originalValue;
 			}
 		};
 
-		writer.WriteFrame(0.6);
+		tracker.Writer.WriteFrame(0.6);
 
 		scaleWhenTheNextAnimationStarted.Should().Be(0.6);
 		originalValueOfTheNextAnimation.Should().Be(0.8);

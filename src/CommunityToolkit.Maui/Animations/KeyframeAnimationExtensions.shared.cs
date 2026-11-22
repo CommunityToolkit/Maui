@@ -107,6 +107,9 @@ static class KeyframeAnimationExtensions
 					return;
 				}
 
+				// The frame is the outermost write, so the run settles only after the catch below recorded a handler's exception
+				using var scope = AnimatedWriteScope.Enter();
+
 				if (!isCommitting && TryFindPropertiesTakenOverByTheApp(view, animatedProperties, out var propertiesTakenOver))
 				{
 					propertiesTakenOverByTheApp = propertiesTakenOver;

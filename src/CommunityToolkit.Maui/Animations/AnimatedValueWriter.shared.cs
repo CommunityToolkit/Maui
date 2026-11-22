@@ -17,10 +17,12 @@ sealed class AnimatedValueWriter
 	// A .NET MAUI that boxed on every read would make every read look like another writer's, so it falls back to comparing values
 	readonly bool canSeeAnEqualWrite;
 
+	// Queued behind another writer's write that is still being set, such as when a run starts inside a binding's PropertyChanged, they land with a TwoWay binding's write-back after them
+	readonly List<double> valuesQueuedBehindAnotherWrite = [];
+
 	int writeDepth;
 	object? lastSeenValue;
-	double lastNotifiedValue;
-	double? valueQueuedBehindAnotherWrite;
+	double lastWrittenValue;
 	bool isRecording;
 
 	public AnimatedValueWriter(VisualElement view, BindableProperty property)
@@ -29,8 +31,8 @@ sealed class AnimatedValueWriter
 		this.property = property;
 		canSeeAnEqualWrite = ReferenceEquals(view.GetValue(property), view.GetValue(property));
 		lastSeenValue = view.GetValue(property);
-		lastNotifiedValue = ReadValue();
-		UnderlyingValue = lastNotifiedValue;
+		lastWrittenValue = ReadValue();
+		UnderlyingValue = lastWrittenValue;
 	}
 
 	public double UnderlyingValue { get; private set; }
@@ -44,7 +46,8 @@ sealed class AnimatedValueWriter
 	{
 		UnderlyingValue = originalValue;
 		lastSeenValue = view.GetValue(property);
-		lastNotifiedValue = ReadValue();
+		lastWrittenValue = ReadValue();
+		valuesQueuedBehindAnotherWrite.Clear();
 
 		if (!isRecording)
 		{
@@ -80,10 +83,11 @@ sealed class AnimatedValueWriter
 			return true;
 		}
 
-		// A lower-ranked write that BindableObject stored silently under another entry already moved the view, but neither the platform view nor the app saw it
-		if (ReadValue() == UnderlyingValue && lastNotifiedValue != UnderlyingValue)
+		// Another writer already moved the view there without the platform view seeing it (a lower-ranked write BindableObject stored silently under another entry)
+		// or without a TwoWay binding's source getting it (ClearValue), and only a write that changes the value reaches both
+		if (ReadValue() == UnderlyingValue && lastWrittenValue != UnderlyingValue)
 		{
-			Write(lastNotifiedValue);
+			Write(lastWrittenValue);
 		}
 
 		return Write(UnderlyingValue);
@@ -150,10 +154,15 @@ sealed class AnimatedValueWriter
 
 		if (wasQueued)
 		{
-			valueQueuedBehindAnotherWrite = value;
+			valuesQueuedBehindAnotherWrite.Add(value);
+		}
+		else
+		{
+			valuesQueuedBehindAnotherWrite.Clear();
 		}
 
 		lastSeenValue = storedValue;
+		lastWrittenValue = value;
 
 		return !wasQueued;
 	}
@@ -167,24 +176,20 @@ sealed class AnimatedValueWriter
 
 		var storedValue = view.GetValue(property);
 		lastSeenValue = storedValue;
-		lastNotifiedValue = (double)storedValue;
 
-		if (writeDepth is 0 || !valuesWrittenInTheCurrentWrite.Contains(lastNotifiedValue))
+		// A write equal to one the runs made inside the same write can be a TwoWay binding's write-back, which counts as the runs' own
+		if (writeDepth is 0 || !valuesWrittenInTheCurrentWrite.Contains((double)storedValue))
 		{
-			RecordStoredValue(lastNotifiedValue);
+			RecordStoredValue((double)storedValue);
 		}
 	}
 
-	// A write equal to one the runs made inside the same write can be a TwoWay binding's write-back, which counts as the runs' own
 	void RecordStoredValue(double storedValue)
 	{
-		if (valueQueuedBehindAnotherWrite == storedValue)
+		if (!valuesQueuedBehindAnotherWrite.Contains(storedValue))
 		{
-			valueQueuedBehindAnotherWrite = null;
-			return;
+			UnderlyingValue = storedValue;
 		}
-
-		UnderlyingValue = storedValue;
 	}
 
 	bool IsSameStoredValue(object? storedValue, object? otherStoredValue) =>

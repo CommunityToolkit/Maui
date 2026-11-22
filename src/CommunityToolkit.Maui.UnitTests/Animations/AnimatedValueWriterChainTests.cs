@@ -161,15 +161,16 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		var source = BindOneWayAndGetSource(view, VisualElement.ScaleProperty);
 		var lastNotifiedValue = view.Scale;
 		var lastAcceptedValue = view.Scale;
-		var writer = new AnimatedValueWriter(view, VisualElement.ScaleProperty);
+		var tracker = AnimatedPropertyTracker.GetOrCreate(view, VisualElement.ScaleProperty);
+		tracker.StartAnimationAndGetOriginalValue(view.Scale);
 		view.PropertyChanged += (_, e) => RejectScaleAbove(view, e, ref lastAcceptedValue, ref lastNotifiedValue);
 
 		foreach (var frameValue in new[] { 0.85, 0.88, 0.95, 1.0 })
 		{
-			writer.WriteFrame(frameValue);
+			tracker.Writer.WriteFrame(frameValue);
 		}
 
-		writer.RestoreValue(valueBeforeTheRun);
+		tracker.ReturnToUnderlyingValue();
 		source.Value = laterSourceValue;
 
 		view.Scale.Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
