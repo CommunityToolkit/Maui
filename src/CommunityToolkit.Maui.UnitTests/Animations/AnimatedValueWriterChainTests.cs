@@ -245,51 +245,104 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 
 	// BindableObject drains the app's queued write ahead of the nested run's, so the chain must still see the app's write
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[InlineData(nameof(ScaleAnimation), true)]
-	[InlineData(nameof(HeartbeatAnimation), true)]
-	[InlineData(nameof(TadaAnimation), true)]
-	[InlineData(nameof(ScaleAnimation), false)]
-	[InlineData(nameof(HeartbeatAnimation), false)]
-	[InlineData(nameof(TadaAnimation), false)]
-	public Task Animate_StartedFromAPropertyChangedHandlerThatAlsoWritesTheScale_KeepsTheScaleInSyncAfterASourceChange(string secondAnimationName, bool shouldWriteBeforeStartingTheRun) => RunOnSingleThreadAsync(async token =>
+	[InlineData(nameof(ScaleAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale), true, false)]
+	[InlineData(nameof(ScaleAnimation), nameof(HeartbeatAnimation), nameof(VisualElement.Scale), true, false)]
+	[InlineData(nameof(ScaleAnimation), nameof(TadaAnimation), nameof(VisualElement.Scale), true, false)]
+	[InlineData(nameof(ScaleAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale), false, false)]
+	[InlineData(nameof(ScaleAnimation), nameof(HeartbeatAnimation), nameof(VisualElement.Scale), false, false)]
+	[InlineData(nameof(ScaleAnimation), nameof(TadaAnimation), nameof(VisualElement.Scale), false, false)]
+	[InlineData(nameof(TadaAnimation), nameof(TadaAnimation), nameof(VisualElement.Scale), true, false)]
+	[InlineData(nameof(HeartbeatAnimation), nameof(HeartbeatAnimation), nameof(VisualElement.Scale), true, false)]
+	[InlineData(nameof(TadaAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale), true, false)]
+	[InlineData(nameof(HeartbeatAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale), true, false)]
+	[InlineData(nameof(TadaAnimation), nameof(TadaAnimation), nameof(VisualElement.Scale), false, false)]
+	[InlineData(nameof(HeartbeatAnimation), nameof(HeartbeatAnimation), nameof(VisualElement.Scale), false, false)]
+	[InlineData(nameof(TadaAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale), false, false)]
+	[InlineData(nameof(BounceAnimation), nameof(BounceAnimation), nameof(VisualElement.TranslationY), true, true)]
+	[InlineData(nameof(BounceAnimation), nameof(BounceAnimation), nameof(VisualElement.TranslationY), false, true)]
+	[InlineData(nameof(ShakeAnimation), nameof(ShakeAnimation), nameof(VisualElement.TranslationX), true, true)]
+	[InlineData(nameof(ShakeAnimation), nameof(ShakeAnimation), nameof(VisualElement.TranslationX), false, true)]
+	public Task Animate_StartedFromAPropertyChangedHandlerThatAlsoWritesTheProperty_KeepsThePropertyInSyncAfterASourceChange(string firstAnimationName, string secondAnimationName, string propertyName, bool shouldWriteBeforeStartingTheRun, bool shouldEndAtTheAppsValue) => RunOnSingleThreadAsync(async token =>
 	{
-		const double scaleThatStartsTheSecondRun = 0.84;
-		const double appsValue = 0.45;
+		var property = GetAnimatableProperty(propertyName);
 		var view = CreateAnimatedViewWithNonDefaultValues();
-		var source = BindOneWayAndGetSource(view, VisualElement.ScaleProperty);
-		var lastNotifiedValue = view.Scale;
+		var originalValue = (double)view.GetValue(property);
+		var appsWrittenValue = GetValueThatStartsAndOutlastsARun(propertyName, originalValue);
+		var source = BindOneWayAndGetSource(view, property);
+		var lastNotifiedValue = originalValue;
 		Task? secondRunTask = null;
 		view.PropertyChanged += (_, e) =>
 		{
-			if (e.PropertyName != nameof(VisualElement.Scale))
+			if (e.PropertyName != propertyName)
 			{
 				return;
 			}
 
-			lastNotifiedValue = view.Scale;
+			lastNotifiedValue = (double)view.GetValue(property);
 
-			if (secondRunTask is null && view.Scale > scaleThatStartsTheSecondRun)
+			if (secondRunTask is null && Math.Abs(lastNotifiedValue - originalValue) > GetDistanceThatStartsTheSecondRun(propertyName))
 			{
 				if (shouldWriteBeforeStartingTheRun)
 				{
-					view.Scale = appsValue;
+					view.SetValue(property, appsWrittenValue);
 				}
 
 				secondRunTask = CreateAnimation(secondAnimationName).Animate(view, token);
 
 				if (!shouldWriteBeforeStartingTheRun)
 				{
-					view.Scale = appsValue;
+					view.SetValue(property, appsWrittenValue);
 				}
 			}
 		};
 
-		await CreateAnimation(nameof(ScaleAnimation)).Animate(view, token).WaitAsync(waitTimeout, token);
+		await CreateAnimation(firstAnimationName).Animate(view, token).WaitAsync(waitTimeout, token);
 		Assert.NotNull(secondRunTask);
 		await secondRunTask.WaitAsync(waitTimeout, token);
-		source.Value = laterSourceValue;
+		source.Value = GetValueTheSourceChangesTo(propertyName);
 
-		view.Scale.Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
+		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
+		((double)view.GetValue(property)).Should().Be(shouldEndAtTheAppsValue ? appsWrittenValue : originalValue, "the app's write outranks the binding");
+	}, TestContext.Current.CancellationToken);
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[InlineData(nameof(ScaleAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale))]
+	[InlineData(nameof(TadaAnimation), nameof(TadaAnimation), nameof(VisualElement.Scale))]
+	[InlineData(nameof(HeartbeatAnimation), nameof(HeartbeatAnimation), nameof(VisualElement.Scale))]
+	[InlineData(nameof(TadaAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale))]
+	[InlineData(nameof(BounceAnimation), nameof(BounceAnimation), nameof(VisualElement.TranslationY))]
+	[InlineData(nameof(ShakeAnimation), nameof(ShakeAnimation), nameof(VisualElement.TranslationX))]
+	public Task Animate_StartedFromAPropertyChangedHandlerWithoutAnAppWrite_LeavesTheBindingInCharge(string firstAnimationName, string secondAnimationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var originalValue = (double)view.GetValue(property);
+		var source = BindOneWayAndGetSource(view, property);
+		var lastNotifiedValue = originalValue;
+		Task? secondRunTask = null;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != propertyName)
+			{
+				return;
+			}
+
+			lastNotifiedValue = (double)view.GetValue(property);
+
+			if (secondRunTask is null && Math.Abs(lastNotifiedValue - originalValue) > GetDistanceThatStartsTheSecondRun(propertyName))
+			{
+				secondRunTask = CreateAnimation(secondAnimationName).Animate(view, token);
+			}
+		};
+
+		await CreateAnimation(firstAnimationName).Animate(view, token).WaitAsync(waitTimeout, token);
+		Assert.NotNull(secondRunTask);
+		await secondRunTask.WaitAsync(waitTimeout, token);
+		var laterSourceValueOfTheProperty = GetValueTheSourceChangesTo(propertyName);
+		source.Value = laterSourceValueOfTheProperty;
+
+		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
+		((double)view.GetValue(property)).Should().Be(laterSourceValueOfTheProperty, "no writer but the two runs wrote the property, so the binding must stay in charge");
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
@@ -423,12 +476,22 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 			nameof(FlipVerticalAnimation) => new FlipVerticalAnimation(),
 			nameof(HeartbeatAnimation) => new HeartbeatAnimation(),
 			nameof(TadaAnimation) => new TadaAnimation(),
+			nameof(BounceAnimation) => new BounceAnimation(),
+			nameof(ShakeAnimation) => new ShakeAnimation(),
 			_ => throw new ArgumentOutOfRangeException(nameof(animationName), animationName, null)
 		};
 		animation.Length = Math.Min(animation.Length, functionalTestLength);
 
 		return animation;
 	}
+
+	static bool IsTranslation(string propertyName) => propertyName is nameof(VisualElement.TranslationX) or nameof(VisualElement.TranslationY);
+
+	static double GetDistanceThatStartsTheSecondRun(string propertyName) => IsTranslation(propertyName) ? 2.0 : 0.04;
+
+	static double GetValueThatStartsAndOutlastsARun(string propertyName, double originalValue) => IsTranslation(propertyName) ? originalValue - 20.0 : appsValue;
+
+	static double GetValueTheSourceChangesTo(string propertyName) => IsTranslation(propertyName) ? 40.0 : laterSourceValue;
 
 	static BindingSource BindOneWayAndGetSource(VisualElement view, BindableProperty property)
 	{

@@ -413,9 +413,10 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 			Assert.NotNull(secondRunTask);
 			await secondRunTask.WaitAsync(waitTimeout);
-			source.Value = GetValueBetweenOriginalAndPeak();
+			source.Value = GetValueBetweenOriginalAndPeak() + (PeakValue - GetValueBetweenOriginalAndPeak()) / 2;
 
-			AssertPlatformViewFollows(handler, view, nativeStateAtRest, "after a handler wrote the property and started a second run mid-run, and a source change that followed both runs");
+			var mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} (after a handler wrote the property and started a second run mid-run, and a source change that followed both runs)");
 			Assert.Equal(lastNotifiedValue, (double)view.GetValue(PeakProperty), peakTolerance);
 
 			void WriteThenStartASecondRunOnTheFirstWriteInTheMiddleOfTheRun(object? sender, PropertyChangedEventArgs e)

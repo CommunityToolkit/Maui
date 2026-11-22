@@ -26,7 +26,7 @@ sealed class AnimatedPropertyTracker(VisualElement view, BindableProperty proper
 	double originalValue;
 	double? valueLeftByLastAnimation;
 
-	public AnimatedWriteState WriteState { get; private set; } = new(view, property);
+	public AnimatedWriteState WriteState { get; private set; } = new(view, property, new AnimatedWriteGuard(view, property));
 
 	public static AnimatedPropertyTracker GetOrCreate(VisualElement view, BindableProperty property) =>
 		viewTrackers.GetValue(view, static _ => new()).GetOrAdd(property, (property, view) => new AnimatedPropertyTracker(view, property), view);

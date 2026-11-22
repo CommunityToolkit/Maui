@@ -1,4 +1,6 @@
-﻿namespace CommunityToolkit.Maui.Animations;
+﻿using System.ComponentModel;
+
+namespace CommunityToolkit.Maui.Animations;
 
 // Writes one run's values of one property at the handler's specificity, so the run leaves a binding's or Style's value source as it found it.
 sealed class AnimatedValueWriter
@@ -75,6 +77,7 @@ sealed class AnimatedValueWriter
 
 		var isHandlerWrite = !state.WasWrittenByAnotherWriter;
 		var valueBeforeWrite = view.GetValue(property);
+		var isNestedInAnotherWriteOfTheProperty = state.IsWriting;
 
 		try
 		{
@@ -102,6 +105,11 @@ sealed class AnimatedValueWriter
 			else
 			{
 				state.RecordStoredValue();
+			}
+
+			if (isNestedInAnotherWriteOfTheProperty)
+			{
+				state.TrackQueuedNestedWrite(value);
 			}
 		}
 	}
@@ -131,16 +139,16 @@ sealed class AnimatedWriteState
 	readonly bool canSeeAnEqualWrite;
 	readonly VisualElement view;
 	readonly BindableProperty property;
-	// Values written while nested in another write of the chain, which BindableObject drains in order after that write ends
-	readonly Queue<double> queuedNestedWriteValues = new();
+	readonly AnimatedWriteGuard guard;
 
 	// BindableObject applies a write made while the property is being set, such as one from the property's own PropertyChanged, only after that set ends
 	double? deferredWriteValue;
 
-	public AnimatedWriteState(VisualElement view, BindableProperty property)
+	public AnimatedWriteState(VisualElement view, BindableProperty property, AnimatedWriteGuard guard)
 	{
 		this.view = view;
 		this.property = property;
+		this.guard = guard;
 		canSeeAnEqualWrite = ReferenceEquals(view.GetValue(property), view.GetValue(property));
 		LastWrittenValue = view.GetValue(property);
 	}
@@ -149,7 +157,13 @@ sealed class AnimatedWriteState
 
 	public bool WasWrittenByAnotherWriter { get; set; }
 
-	public bool IsWriting { get; set; }
+	public bool IsWriting
+	{
+		get => guard.IsWriting;
+		set => guard.IsWriting = value;
+	}
+
+	public double? ValueLandedByAnotherWriter { get; private set; }
 
 	public bool HasChainEnded { get; private set; }
 
@@ -157,56 +171,31 @@ sealed class AnimatedWriteState
 
 	public void ContinueChain() => HasChainEnded = false;
 
-	public void TrackQueuedNestedWrite(double value)
+	public void TrackQueuedNestedWrite(double value) => guard.TrackQueuedNestedWrite(this, value);
+
+	public void StopTrackingQueuedNestedWrites() => guard.StopTrackingQueuedNestedWrites();
+
+	public void RecordLandedWriteByAnotherWriter(double landedValue)
 	{
-		if (queuedNestedWriteValues.Count is 0)
-		{
-			view.PropertyChanged += OnViewPropertyChanged;
-		}
-
-		queuedNestedWriteValues.Enqueue(value);
-	}
-
-	public void StopTrackingQueuedNestedWrites()
-	{
-		if (queuedNestedWriteValues.Count is 0)
-		{
-			return;
-		}
-
-		queuedNestedWriteValues.Clear();
-		view.PropertyChanged -= OnViewPropertyChanged;
-	}
-
-	void OnViewPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
-	{
-		if (e.PropertyName != property.PropertyName)
-		{
-			return;
-		}
-
-		var landedValue = view.GetValue(property);
-
-		// A queued write of the value the view already shows lands without a PropertyChanged
-		while (queuedNestedWriteValues.TryDequeue(out var queuedValue))
-		{
-			if (Equals(landedValue, queuedValue))
-			{
-				if (queuedNestedWriteValues.Count is 0)
-				{
-					view.PropertyChanged -= OnViewPropertyChanged;
-				}
-
-				return;
-			}
-		}
-
-		view.PropertyChanged -= OnViewPropertyChanged;
 		WasWrittenByAnotherWriter = true;
+		ValueLandedByAnotherWriter = landedValue;
+	}
+
+	public bool TryTakeValueLandedByAnotherWriter(out double landedValue)
+	{
+		if (ValueLandedByAnotherWriter is double value)
+		{
+			ValueLandedByAnotherWriter = null;
+			landedValue = value;
+			return true;
+		}
+
+		landedValue = default;
+		return false;
 	}
 
 	// A deferred write that lands after the next chain started is still the animations' own write
-	public AnimatedWriteState CreateStateForNextChain() => new(view, property)
+	public AnimatedWriteState CreateStateForNextChain() => new(view, property, guard)
 	{
 		deferredWriteValue = TryGetWaitingDeferredWriteValue(out var waitingValue) ? waitingValue : null
 	};
@@ -249,5 +238,64 @@ sealed class AnimatedWriteState
 	{
 		deferredWriteValue = null;
 		LastWrittenValue = view.GetValue(property);
+	}
+}
+
+// Shared by every chain of one view property: a run that starts inside a write of an earlier chain is nested in that write, and BindableObject drains both chains' queued writes in one queue
+sealed class AnimatedWriteGuard(VisualElement view, BindableProperty property)
+{
+	readonly Queue<double> queuedNestedWriteValues = new();
+
+	AnimatedWriteState? stateOfTheNewestNestedWrite;
+
+	public bool IsWriting { get; set; }
+
+	public void TrackQueuedNestedWrite(AnimatedWriteState state, double value)
+	{
+		if (queuedNestedWriteValues.Count is 0)
+		{
+			view.PropertyChanged += OnViewPropertyChanged;
+		}
+
+		queuedNestedWriteValues.Enqueue(value);
+		stateOfTheNewestNestedWrite = state;
+	}
+
+	public void StopTrackingQueuedNestedWrites()
+	{
+		if (queuedNestedWriteValues.Count is 0)
+		{
+			return;
+		}
+
+		queuedNestedWriteValues.Clear();
+		view.PropertyChanged -= OnViewPropertyChanged;
+	}
+
+	void OnViewPropertyChanged(object? sender, PropertyChangedEventArgs e)
+	{
+		if (e.PropertyName != property.PropertyName)
+		{
+			return;
+		}
+
+		var landedValue = (double)view.GetValue(property);
+
+		// A queued write of the value the view already shows lands without a PropertyChanged
+		while (queuedNestedWriteValues.TryDequeue(out var queuedValue))
+		{
+			if (Equals(landedValue, queuedValue))
+			{
+				if (queuedNestedWriteValues.Count is 0)
+				{
+					view.PropertyChanged -= OnViewPropertyChanged;
+				}
+
+				return;
+			}
+		}
+
+		view.PropertyChanged -= OnViewPropertyChanged;
+		stateOfTheNewestNestedWrite?.RecordLandedWriteByAnotherWriter(landedValue);
 	}
 }

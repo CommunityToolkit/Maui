@@ -124,6 +124,10 @@ sealed class KeyframeTarget
 			{
 				baseValue = writeState.ReadValue();
 			}
+			else if (writeState.TryTakeValueLandedByAnotherWriter(out var valueLandedByAnotherWriter))
+			{
+				baseValue = valueLandedByAnotherWriter;
+			}
 
 			this.keyframeValue = keyframeValue;
 			WriteComposedValue();
@@ -139,6 +143,7 @@ sealed class KeyframeTarget
 		public void RestoreValue(double value)
 		{
 			var valueBeforeWrite = view.GetValue(property);
+			var isNestedInAnotherWriteOfTheProperty = writeState.IsWriting;
 
 			try
 			{
@@ -147,6 +152,11 @@ sealed class KeyframeTarget
 			finally
 			{
 				writeState.RecordHandlerWrite(valueBeforeWrite, value);
+
+				if (isNestedInAnotherWriteOfTheProperty)
+				{
+					writeState.TrackQueuedNestedWrite(value);
+				}
 			}
 		}
 
@@ -188,7 +198,9 @@ sealed class KeyframeTarget
 		{
 			var composedValue = keyframeValue + (baseValue - originalValue);
 			var valueBeforeWrite = view.GetValue(property);
+			var isNestedInAnotherWriteOfTheProperty = writeState.IsWriting;
 			isWriting = true;
+			writeState.IsWriting = true;
 			try
 			{
 				// Adding 0 when nothing else writes the property keeps every frame exactly the keyframe's value
@@ -197,6 +209,16 @@ sealed class KeyframeTarget
 			finally
 			{
 				isWriting = false;
+				writeState.IsWriting = isNestedInAnotherWriteOfTheProperty;
+
+				if (isNestedInAnotherWriteOfTheProperty)
+				{
+					writeState.TrackQueuedNestedWrite(composedValue);
+				}
+				else
+				{
+					writeState.StopTrackingQueuedNestedWrites();
+				}
 
 				// Read back even when a handler throws, and a handler's own write inside this one is not this composer's.
 				// An unreplaced box means BindableObject deferred the write, see AnimatedWriteState.RecordHandlerWrite
