@@ -63,7 +63,7 @@ sealed class AnimatedPropertyTracker(VisualElement view, BindableProperty proper
 		}
 	}
 
-	// A cancelled To animation ends its run only after its restore, and a seeker's translation restore does not end the chain
+	// A cancelled To animation ends its run only after its restore
 	public bool WillARunRestoreTheView()
 	{
 		lock (trackerLock)

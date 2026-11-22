@@ -124,11 +124,6 @@ sealed class KeyframeTarget
 			{
 				baseValue = writeState.ReadValue();
 			}
-			// A restore queued behind another writer's write lands over it, so the view no longer shows the value the run must ride on
-			else if (writeState.TryTakeValueLandedByAnotherWriter(out var valueLandedByAnotherWriter))
-			{
-				baseValue = valueLandedByAnotherWriter;
-			}
 
 			this.keyframeValue = keyframeValue;
 			WriteComposedValue();
@@ -226,7 +221,7 @@ sealed class KeyframeTarget
 				{
 					writeState.StopTrackingQueuedNestedWrites();
 
-					// The restore landed over the other writer's local value, and translations end at the other writer's value.
+					// The restore landed over the other writer's local value. Translations end at that writer's value, and a run still going rides on it from its next frame.
 					// Not after a throw: MAUI leaves that property unable to change
 					if (writeState.TryTakeWriteByAnotherWriterHiddenByARestore(out var valueWrittenByAnotherWriter) && !hasHandlerThrown)
 					{

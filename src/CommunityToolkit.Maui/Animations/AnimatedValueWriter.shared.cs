@@ -60,8 +60,8 @@ sealed class AnimatedValueWriter
 				state.StopTrackingQueuedNestedWrites();
 
 				// A restore queued behind another writer's local value lands over it as a handler value, which a later binding write drops without a PropertyChanged.
-				// Not after a throw: MAUI leaves that property unable to change
-				if (state.TryTakeWriteByAnotherWriterHiddenByARestore(out _) && !hasHandlerThrown)
+				// A run that still restores the view clears that value itself. Not after a throw: MAUI leaves that property unable to change
+				if (state.TryTakeWriteByAnotherWriterHiddenByARestore(out _) && !AnimatedPropertyTracker.GetOrCreate(view, property).WillARunRestoreTheView() && !hasHandlerThrown)
 				{
 					view.SetValue(property, view.GetValue(property));
 				}
@@ -150,7 +150,6 @@ sealed class AnimatedWriteState
 
 	// BindableObject applies a write made while the property is being set, such as one from the property's own PropertyChanged, only after that set ends
 	double? deferredWriteValue;
-	double? valueLandedByAnotherWriter;
 
 	public AnimatedWriteState(VisualElement view, BindableProperty property, AnimatedWriteGuard guard)
 	{
@@ -182,25 +181,6 @@ sealed class AnimatedWriteState
 	public void StopTrackingQueuedNestedWrites() => guard.StopTrackingQueuedNestedWrites();
 
 	public bool TryTakeWriteByAnotherWriterHiddenByARestore(out double valueWrittenByAnotherWriter) => guard.TryTakeWriteByAnotherWriterHiddenByARestore(out valueWrittenByAnotherWriter);
-
-	public void RecordLandedWriteByAnotherWriter(double landedValue)
-	{
-		WasWrittenByAnotherWriter = true;
-		valueLandedByAnotherWriter = landedValue;
-	}
-
-	public bool TryTakeValueLandedByAnotherWriter(out double landedValue)
-	{
-		if (valueLandedByAnotherWriter is double value)
-		{
-			valueLandedByAnotherWriter = null;
-			landedValue = value;
-			return true;
-		}
-
-		landedValue = default;
-		return false;
-	}
 
 	// A deferred write that lands after the next chain started is still the animations' own write
 	public AnimatedWriteState CreateStateForNextChain() => new(view, property, guard)
@@ -283,9 +263,8 @@ sealed class AnimatedWriteGuard(VisualElement view, BindableProperty property)
 	{
 		var storedValue = storedValueOfTheLandedWriteByAnotherWriter;
 		storedValueOfTheLandedWriteByAnotherWriter = null;
-		var tracker = AnimatedPropertyTracker.GetOrCreate(view, property);
 
-		if (storedValue is double landedValue && !tracker.WriteState.IsSameStoredValue(view.GetValue(property), storedValue) && !tracker.WillARunRestoreTheView())
+		if (storedValue is double landedValue && !AnimatedPropertyTracker.GetOrCreate(view, property).WriteState.IsSameStoredValue(view.GetValue(property), storedValue))
 		{
 			valueWrittenByAnotherWriter = landedValue;
 			return true;
@@ -323,6 +302,6 @@ sealed class AnimatedWriteGuard(VisualElement view, BindableProperty property)
 		storedValueOfTheLandedWriteByAnotherWriter = storedValue;
 
 		// The current chain restores the view: a run started inside the write may not have written yet, so it queued nothing
-		AnimatedPropertyTracker.GetOrCreate(view, property).WriteState.RecordLandedWriteByAnotherWriter(landedValue);
+		AnimatedPropertyTracker.GetOrCreate(view, property).WriteState.WasWrittenByAnotherWriter = true;
 	}
 }

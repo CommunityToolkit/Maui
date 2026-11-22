@@ -278,6 +278,8 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 	[InlineData(nameof(TadaAnimation), nameof(TadaAnimation), nameof(VisualElement.Scale), false, false, true)]
 	[InlineData(nameof(HeartbeatAnimation), nameof(HeartbeatAnimation), nameof(VisualElement.Scale), false, false, true)]
 	[InlineData(nameof(BounceAnimation), nameof(BounceAnimation), nameof(VisualElement.TranslationY), false, true, true)]
+	[InlineData(nameof(WobbleAnimation), nameof(WobbleAnimation), nameof(VisualElement.TranslationX), true, true, true)]
+	[InlineData(nameof(WobbleAnimation), nameof(WobbleAnimation), nameof(VisualElement.TranslationX), false, true, true)]
 	public Task Animate_StartedFromAPropertyChangedHandlerThatAlsoWritesTheProperty_KeepsThePropertyInSyncAfterASourceChange(string firstAnimationName, string secondAnimationName, string propertyName, bool shouldWriteBeforeStartingTheRun, bool shouldEndAtTheAppsValue, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
 	{
 		var property = GetAnimatableProperty(propertyName);
@@ -286,12 +288,17 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		var appsWrittenValue = GetValueThatStartsAndOutlastsARun(propertyName, originalValue);
 		var source = BindOneWayAndGetSource(view, property);
 		var lastNotifiedValue = originalValue;
+		var firstRunsFirstFrameValue = double.NaN;
+		var secondRunsFirstFrameValue = double.NaN;
+		var isWaitingForTheSecondRunsFirstFrame = false;
 		Task? secondRunTask = null;
 
 		if (shouldKeepTheTickerRunning)
 		{
 			KeepTheTickerRunning(view);
 		}
+
+		using var frameObservation = view.ObserveAnimationFrames(_ => isWaitingForTheSecondRunsFirstFrame = secondRunTask is not null && double.IsNaN(secondRunsFirstFrameValue));
 
 		view.PropertyChanged += (_, e) =>
 		{
@@ -301,6 +308,17 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 			}
 
 			lastNotifiedValue = (double)view.GetValue(property);
+
+			if (double.IsNaN(firstRunsFirstFrameValue))
+			{
+				firstRunsFirstFrameValue = lastNotifiedValue;
+			}
+
+			if (isWaitingForTheSecondRunsFirstFrame)
+			{
+				isWaitingForTheSecondRunsFirstFrame = false;
+				secondRunsFirstFrameValue = lastNotifiedValue;
+			}
 
 			if (secondRunTask is null && Math.Abs(lastNotifiedValue - originalValue) > GetDistanceAtWhichTheHandlerActs(propertyName))
 			{
@@ -326,6 +344,135 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 
 		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
 		((double)view.GetValue(property)).Should().Be(shouldEndAtTheAppsValue ? appsWrittenValue : originalValue, "the app's write outranks the binding");
+
+		// Without the kept ticker the second run's first frame plays inside the first run's write, before the app's write lands
+		if (IsTranslation(propertyName) && shouldKeepTheTickerRunning)
+		{
+			(secondRunsFirstFrameValue - firstRunsFirstFrameValue).Should().BeApproximately(appsWrittenValue - originalValue, precision, "the second run's first frame must ride on the app's value, as the first run's first frame rode on the original value");
+		}
+	}, TestContext.Current.CancellationToken);
+
+	// The cancelled run restores the value it rides on, which must be the app's value and not the restore that BindableObject drained over it
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[InlineData(nameof(BounceAnimation), nameof(VisualElement.TranslationY))]
+	[InlineData(nameof(ShakeAnimation), nameof(VisualElement.TranslationX))]
+	[InlineData(nameof(WobbleAnimation), nameof(VisualElement.TranslationX))]
+	public Task Animate_StartedFromAPropertyChangedHandlerThatAlsoWroteTheTranslationAndCancelledInsideItsFirstFrame_KeepsTheAppsValueInSyncAfterASourceChange(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var originalValue = (double)view.GetValue(property);
+		var appsWrittenValue = GetValueThatStartsAndOutlastsARun(propertyName, originalValue);
+		var source = BindOneWayAndGetSource(view, property);
+		var lastNotifiedValue = originalValue;
+		var isWaitingForTheSecondRunsFirstFrame = false;
+		Task? secondRunTask = null;
+		using var secondRunCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+		KeepTheTickerRunning(view);
+
+		using var frameObservation = view.ObserveAnimationFrames(_ => isWaitingForTheSecondRunsFirstFrame = secondRunTask is not null && !secondRunCancellation.IsCancellationRequested);
+
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != propertyName)
+			{
+				return;
+			}
+
+			lastNotifiedValue = (double)view.GetValue(property);
+
+			if (isWaitingForTheSecondRunsFirstFrame)
+			{
+				isWaitingForTheSecondRunsFirstFrame = false;
+				secondRunCancellation.Cancel();
+			}
+			else if (secondRunTask is null && Math.Abs(lastNotifiedValue - originalValue) > GetDistanceAtWhichTheHandlerActs(propertyName))
+			{
+				view.SetValue(property, appsWrittenValue);
+				secondRunTask = CreateAnimation(animationName).Animate(view, secondRunCancellation.Token);
+			}
+		};
+
+		await CreateAnimation(animationName).Animate(view, token).WaitAsync(waitTimeout, token);
+		Assert.NotNull(secondRunTask);
+		var secondRunException = await Record.ExceptionAsync(() => secondRunTask.WaitAsync(waitTimeout, token));
+		view.AbortAnimation(tickerKeeperHandle);
+		source.Value = GetValueTheSourceChangesTo(propertyName);
+
+		secondRunException.Should().BeAssignableTo<OperationCanceledException>();
+		secondRunTask.IsCanceled.Should().BeTrue();
+		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
+		((double)view.GetValue(property)).Should().Be(appsWrittenValue, "a translation that another writer wrote during the run ends at that writer's value");
+	}, TestContext.Current.CancellationToken);
+
+	// The app's value that BindableObject drained in the first run's write is older than a value the app writes while the second run plays
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[InlineData(nameof(BounceAnimation), nameof(VisualElement.TranslationY), false)]
+	[InlineData(nameof(ShakeAnimation), nameof(VisualElement.TranslationX), false)]
+	[InlineData(nameof(WobbleAnimation), nameof(VisualElement.TranslationX), false)]
+	[InlineData(nameof(BounceAnimation), nameof(VisualElement.TranslationY), true)]
+	[InlineData(nameof(ShakeAnimation), nameof(VisualElement.TranslationX), true)]
+	[InlineData(nameof(WobbleAnimation), nameof(VisualElement.TranslationX), true)]
+	public Task Animate_StartedFromAPropertyChangedHandlerThatAlsoWroteTheTranslationThenWrittenByTheAppAgain_EndsInSyncAtTheAppsLaterValue(string animationName, string propertyName, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var originalValue = (double)view.GetValue(property);
+		var appsWrittenValue = GetValueThatStartsAndOutlastsARun(propertyName, originalValue);
+		var appsLaterValue = originalValue + 30.0;
+		var source = BindOneWayAndGetSource(view, property);
+		var lastNotifiedValue = originalValue;
+		var isWaitingForTheSecondRunsFirstWriteAfterTheFirstRun = false;
+		var hasTheSecondRunWritten = false;
+		var hasTheAppWrittenAgain = false;
+		Task? secondRunTask = null;
+
+		if (shouldKeepTheTickerRunning)
+		{
+			KeepTheTickerRunning(view);
+		}
+
+		using var frameObservation = view.ObserveAnimationFrames(_ =>
+		{
+			if (hasTheSecondRunWritten && !hasTheAppWrittenAgain)
+			{
+				hasTheAppWrittenAgain = true;
+				view.SetValue(property, appsLaterValue);
+			}
+
+			isWaitingForTheSecondRunsFirstWriteAfterTheFirstRun = secondRunTask is not null && !hasTheSecondRunWritten;
+		});
+
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != propertyName)
+			{
+				return;
+			}
+
+			lastNotifiedValue = (double)view.GetValue(property);
+
+			if (isWaitingForTheSecondRunsFirstWriteAfterTheFirstRun)
+			{
+				isWaitingForTheSecondRunsFirstWriteAfterTheFirstRun = false;
+				hasTheSecondRunWritten = true;
+			}
+			else if (secondRunTask is null && Math.Abs(lastNotifiedValue - originalValue) > GetDistanceAtWhichTheHandlerActs(propertyName))
+			{
+				view.SetValue(property, appsWrittenValue);
+				secondRunTask = CreateAnimation(animationName).Animate(view, token);
+			}
+		};
+
+		await CreateAnimation(animationName).Animate(view, token).WaitAsync(waitTimeout, token);
+		Assert.NotNull(secondRunTask);
+		await secondRunTask.WaitAsync(waitTimeout, token);
+		view.AbortAnimation(tickerKeeperHandle);
+		source.Value = GetValueTheSourceChangesTo(propertyName);
+
+		hasTheAppWrittenAgain.Should().BeTrue();
+		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
+		((double)view.GetValue(property)).Should().Be(appsLaterValue, "a translation ends at the value the last other writer wrote during the run");
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
@@ -343,6 +490,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 	[InlineData(nameof(SwingAnimation), nameof(SwingAnimation), nameof(VisualElement.Rotation), true)]
 	[InlineData(nameof(BounceAnimation), nameof(BounceAnimation), nameof(VisualElement.TranslationY), true)]
 	[InlineData(nameof(ShakeAnimation), nameof(ShakeAnimation), nameof(VisualElement.TranslationX), true)]
+	[InlineData(nameof(WobbleAnimation), nameof(WobbleAnimation), nameof(VisualElement.TranslationX), true)]
 	public Task Animate_StartedFromAPropertyChangedHandlerWithoutAnAppWrite_LeavesTheBindingInCharge(string firstAnimationName, string secondAnimationName, string propertyName, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
 	{
 		var property = GetAnimatableProperty(propertyName);
