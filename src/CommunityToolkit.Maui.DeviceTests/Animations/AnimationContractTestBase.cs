@@ -426,7 +426,8 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 				{
 					var value = (double)view.GetValue(PeakProperty);
 
-					if (IsMidRun(value) && !IsAtPeak(value))
+					// A handler's write of the value the frame holds counts as the run's own, as a TwoWay binding's write-back does
+					if (IsMidRun(value) && !IsAtPeak(value) && Math.Abs(value - GetValueBetweenOriginalAndPeak()) > peakTolerance)
 					{
 						view.SetValue(PeakProperty, GetValueBetweenOriginalAndPeak());
 						secondRunTask = CreateAnimation().Animate(view);
@@ -485,7 +486,8 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 					{
 						var value = (double)view.GetValue(PeakProperty);
 
-						if (IsMidRun(value) && !IsAtPeak(value))
+						// A handler's write of the value the frame holds counts as the run's own, as a TwoWay binding's write-back does
+						if (IsMidRun(value) && !IsAtPeak(value) && Math.Abs(value - GetValueBetweenOriginalAndPeak()) > peakTolerance)
 						{
 							hasCancelled = true;
 							view.SetValue(PeakProperty, GetValueBetweenOriginalAndPeak());
@@ -574,7 +576,10 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 				return;
 			}
 
-			if (!hasAnswered && IsMidRun((double)view.GetValue(PeakProperty)) && !IsAtPeak((double)view.GetValue(PeakProperty)))
+			var value = (double)view.GetValue(PeakProperty);
+
+			// A handler's write of the value the frame holds counts as the run's own, as a TwoWay binding's write-back does
+			if (!hasAnswered && IsMidRun(value) && !IsAtPeak(value) && Math.Abs(value - valueTheHandlerSets) > peakTolerance)
 			{
 				hasAnswered = true;
 				view.SetValue(PeakProperty, valueTheHandlerSets);
