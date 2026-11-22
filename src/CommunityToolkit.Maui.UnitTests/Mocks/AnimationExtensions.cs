@@ -10,6 +10,9 @@ static class AnimationExtensions
 {
 	public static void EnableAnimations(this IView view) => MockAnimationHandler.Prepare(view);
 
+	// The test fires the ticker itself, so frames run only when it says, and the mapper sees every value .NET MAUI hands to the platform view
+	public static void EnableAnimationsWithTicker(this IView view, ITicker ticker, IPropertyMapper platformViewMapper) => MockAnimationHandler.Prepare(view, ticker, platformViewMapper);
+
 	// What MAUI's ticker reports when the system's animations are off (iOS Reduce Motion, Android's "Remove animations"): every animation jumps to its end
 	public static void DisableSystemAnimations(this IView view) =>
 		(view.Handler as MockAnimationHandler ?? throw new InvalidOperationException($"Call {nameof(EnableAnimations)} first")).DisableSystemAnimations();
@@ -32,13 +35,13 @@ static class AnimationExtensions
 
 		readonly TestAnimationManager animationManager;
 
-		MockAnimationHandler(TestAnimationManager animationManager, IDispatcherProvider dispatcherProvider) : base(new PropertyMapper<IView>())
+		MockAnimationHandler(TestAnimationManager animationManager, IDispatcherProvider dispatcherProvider, IPropertyMapper mapper) : base(mapper)
 		{
 			this.animationManager = animationManager;
 			SetMauiContext(new AnimationEnabledMauiContext(animationManager, dispatcherProvider));
 		}
 
-		MockAnimationHandler() : this(new TestAnimationManager(new AsyncTicker()), new MockDispatcherProvider())
+		MockAnimationHandler() : this(new TestAnimationManager(new AsyncTicker()), new MockDispatcherProvider(), new PropertyMapper<IView>())
 		{
 		}
 
@@ -54,6 +57,13 @@ static class AnimationExtensions
 		public static T Prepare<T>(T view) where T : IView
 		{
 			view.Handler = new MockAnimationHandler();
+
+			return view;
+		}
+
+		public static T Prepare<T>(T view, ITicker ticker, IPropertyMapper mapper) where T : IView
+		{
+			view.Handler = new MockAnimationHandler(new TestAnimationManager(ticker), new MockDispatcherProvider(), mapper);
 
 			return view;
 		}

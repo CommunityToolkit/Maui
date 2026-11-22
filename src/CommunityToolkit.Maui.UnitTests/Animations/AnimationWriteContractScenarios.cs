@@ -1,0 +1,760 @@
+using System.Text;
+using CommunityToolkit.Maui.Animations;
+
+namespace CommunityToolkit.Maui.UnitTests.Animations;
+
+enum MatrixAnimation
+{
+	Fade,
+	Scale,
+	Rotate,
+	FlipHorizontal,
+	FlipVertical,
+	Tada,
+	Heartbeat,
+	RubberBand,
+	Swing,
+	Bounce,
+	Shake,
+	Wobble,
+}
+
+enum AnimatedPropertyKind
+{
+	ToAnimation,
+	KeyframeWriter,
+	Translation,
+}
+
+enum StartingValueSource
+{
+	DefaultValue,
+	LocalValue,
+	OneWayBinding,
+	TwoWayBindingWhoseSourceRaisesOnEverySet,
+	TwoWayBindingWhoseSourceIgnoresEqualValues,
+	TwoWayBindingOnAViewWithoutALocalValue,
+	TwoWayBindingThatRoundsBack,
+	StyleSetter,
+	VisualStateSetterOverALocalValue,
+	OneWayBindingThroughBindingContext,
+}
+
+enum OtherWrite
+{
+	None,
+	AppWritesALocalValue,
+	BindingSourceChanges,
+	HandlerWritesTheValueItWasTold,
+	VisualStateEntered,
+	AppStartsItsOwnMauiAnimation,
+	HandlerRejectsFramesWithThePreviousValue,
+	HandlerClampsFrames,
+}
+
+enum WriteMoment
+{
+	None,
+	RightAfterAnimateReturns,
+	BetweenFrames,
+	InsideAFramesPropertyChanged,
+	JustBeforeTheEndingAction,
+	JustAfterTheEndingAction,
+	InsideTheRestoresPropertyChanged,
+	OnEveryFrame,
+}
+
+enum RunEnding
+{
+	NaturalEnd,
+	TokenCancelledBetweenFrames,
+	TokenCancelledInsideAFramesPropertyChanged,
+	TokenCancelledAndNewRunStartedInsideAFramesPropertyChanged,
+	NestedRunStartedInsideAFramesPropertyChanged,
+	ReplacingRunStartedBetweenFrames,
+	CancelAnimationsBetweenFrames,
+	HandlerThrowsOnAFrame,
+	HandlerThrowsOnTheFinalWrite,
+}
+
+enum RestoreReaction
+{
+	None,
+	StartsARun,
+	StartsARunAndCancelsIt,
+}
+
+enum ChainFollowUp
+{
+	None,
+	AppWritesDuringTheReactionsRunThenAThirdRunReplacesIt,
+	NestedRunCancelledInsideItsThirdPropertyChanged,
+	SecondRunAfterRest,
+}
+
+enum AtRestAction
+{
+	None,
+	BindingSourceRefreshesAnEqualValue,
+	BindingSourceRaisesRefreshAll,
+	BindingContextResetToAnEqualItem,
+	AppWritesALocalValue,
+}
+
+enum RunStart
+{
+	FromAppCode,
+	InsideABindingSourceChangesPropertyChanged,
+	InsideALocalWritesPropertyChanged,
+	ByAnimationBehavior,
+}
+
+enum SystemAnimations
+{
+	On,
+	OffBeforeTheRun,
+	SwitchedOffDuringTheRun,
+}
+
+enum TickerTiming
+{
+	TickerRestartsInsideStart,
+	TickerFiresOnTheNextFrame,
+}
+
+sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Start, OtherWrite Write, WriteMoment Moment, RunEnding Ending, TickerTiming Timing)
+{
+	public required string Family { get; init; }
+
+	// A short, stable argument for the theory row, so the row's name is the readable scenario and not the argument
+	public string Key { get; init; } = string.Empty;
+
+	public MatrixAnimation SecondAnimation { get; init; } = Animation;
+
+	public OtherWrite SecondWrite { get; init; }
+
+	public WriteMoment SecondMoment { get; init; }
+
+	public RestoreReaction Reaction { get; init; }
+
+	public ChainFollowUp FollowUp { get; init; }
+
+	public AtRestAction AtRest { get; init; }
+
+	public RunStart RunStart { get; init; }
+
+	public SystemAnimations SystemAnimations { get; init; }
+
+	public string Name => Describe(includeAnimation: true);
+
+	// The rows of one group differ only in their animation, so P2-same-rule compares their outcomes
+	public string GroupName => Describe(includeAnimation: false);
+
+	public bool IsP0Only => Start is StartingValueSource.TwoWayBindingThatRoundsBack;
+
+	static string DescribeStart(StartingValueSource start) => start switch
+	{
+		StartingValueSource.DefaultValue => "default value",
+		StartingValueSource.LocalValue => "local value",
+		StartingValueSource.OneWayBinding => "OneWay binding",
+		StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet => "TwoWay binding (source raises on every set)",
+		StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues => "TwoWay binding (source ignores equal values)",
+		StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue => "TwoWay binding on a view without a local value",
+		StartingValueSource.TwoWayBindingThatRoundsBack => "TwoWay binding whose ConvertBack rounds",
+		StartingValueSource.StyleSetter => "Style setter",
+		StartingValueSource.VisualStateSetterOverALocalValue => "VisualState setter over a local value",
+		StartingValueSource.OneWayBindingThroughBindingContext => "OneWay binding through BindingContext",
+		_ => throw new ArgumentOutOfRangeException(nameof(start), start, null)
+	};
+
+	static string DescribeRunStart(RunStart runStart) => runStart switch
+	{
+		RunStart.InsideABindingSourceChangesPropertyChanged => "inside the PropertyChanged of a binding source change",
+		RunStart.InsideALocalWritesPropertyChanged => "inside the PropertyChanged of the app's local write",
+		RunStart.ByAnimationBehavior => "by AnimationBehavior",
+		_ => throw new ArgumentOutOfRangeException(nameof(runStart), runStart, null)
+	};
+
+	static string DescribeWrite(OtherWrite write, WriteMoment moment, RunEnding ending, bool isSecondWrite)
+	{
+		var what = write switch
+		{
+			OtherWrite.None => "no other writer",
+			OtherWrite.AppWritesALocalValue => isSecondWrite ? "app writes another local value" : "app writes a local value",
+			OtherWrite.BindingSourceChanges => isSecondWrite ? "binding source changes again" : "binding source changes",
+			OtherWrite.HandlerWritesTheValueItWasTold => "handler writes the value it was told",
+			OtherWrite.VisualStateEntered => "a VisualState with a setter is entered",
+			OtherWrite.AppStartsItsOwnMauiAnimation => "app starts its own .NET MAUI animation",
+			OtherWrite.HandlerRejectsFramesWithThePreviousValue => "handler rejects frames by writing the previous value back",
+			OtherWrite.HandlerClampsFrames => "handler clamps frames",
+			_ => throw new ArgumentOutOfRangeException(nameof(write), write, null)
+		};
+
+		var isEndingInsideAHandler = ending is RunEnding.TokenCancelledInsideAFramesPropertyChanged or RunEnding.TokenCancelledAndNewRunStartedInsideAFramesPropertyChanged
+			or RunEnding.NestedRunStartedInsideAFramesPropertyChanged or RunEnding.HandlerThrowsOnAFrame or RunEnding.HandlerThrowsOnTheFinalWrite;
+
+		var when = moment switch
+		{
+			WriteMoment.None => string.Empty,
+			WriteMoment.RightAfterAnimateReturns => " right after Animate returns",
+			WriteMoment.BetweenFrames => isSecondWrite ? " between frames 2 and 3 of the run that took over" : " between frames 3 and 4",
+			WriteMoment.InsideAFramesPropertyChanged => " inside frame 3's PropertyChanged",
+			WriteMoment.JustBeforeTheEndingAction => isEndingInsideAHandler ? ", before the ending action, in the same handler" : ", just before the ending action, in the same turn",
+			WriteMoment.JustAfterTheEndingAction => isEndingInsideAHandler ? ", after the ending action, in the same handler" : ", just after the ending action, in the same turn",
+			WriteMoment.InsideTheRestoresPropertyChanged => " inside the restore's PropertyChanged",
+			WriteMoment.OnEveryFrame => " on every frame",
+			_ => throw new ArgumentOutOfRangeException(nameof(moment), moment, null)
+		};
+
+		return what + when;
+	}
+
+	static string DescribeEnding(RunEnding ending, string secondAnimation) => ending switch
+	{
+		RunEnding.NaturalEnd => "natural end",
+		RunEnding.TokenCancelledBetweenFrames => "token cancelled between frames 6 and 7",
+		RunEnding.TokenCancelledInsideAFramesPropertyChanged => "token cancelled inside frame 6's PropertyChanged",
+		RunEnding.TokenCancelledAndNewRunStartedInsideAFramesPropertyChanged => $"token cancelled and a new run{secondAnimation} started inside frame 6's PropertyChanged",
+		RunEnding.NestedRunStartedInsideAFramesPropertyChanged => $"nested run{secondAnimation} started inside frame 6's PropertyChanged",
+		RunEnding.ReplacingRunStartedBetweenFrames => $"replacing run{secondAnimation} started between frames 6 and 7",
+		RunEnding.CancelAnimationsBetweenFrames => "CancelAnimations between frames 6 and 7",
+		RunEnding.HandlerThrowsOnAFrame => "handler throws on frame 6",
+		RunEnding.HandlerThrowsOnTheFinalWrite => "handler throws on the final write",
+		_ => throw new ArgumentOutOfRangeException(nameof(ending), ending, null)
+	};
+
+	static string DescribeAtRest(AtRestAction atRest) => atRest switch
+	{
+		AtRestAction.None => "nothing",
+		AtRestAction.BindingSourceRefreshesAnEqualValue => "binding source sets its equal value again",
+		AtRestAction.BindingSourceRaisesRefreshAll => "binding source raises PropertyChanged for every property",
+		AtRestAction.BindingContextResetToAnEqualItem => "BindingContext reset to an item with an equal value",
+		AtRestAction.AppWritesALocalValue => "app writes a local value",
+		_ => throw new ArgumentOutOfRangeException(nameof(atRest), atRest, null)
+	};
+
+	string Describe(bool includeAnimation)
+	{
+		var name = new StringBuilder();
+
+		if (includeAnimation)
+		{
+			name.Append(Animation).Append(" (").Append(MatrixAnimations.GetPrimaryProperty(Animation).PropertyName).Append(") | ");
+		}
+		else
+		{
+			name.Append(MatrixAnimations.GetKindClass(Animation)).Append(" | ");
+		}
+
+		name.Append(DescribeStart(Start));
+
+		if (RunStart is not RunStart.FromAppCode)
+		{
+			name.Append(" | run starts ").Append(DescribeRunStart(RunStart));
+		}
+
+		if (SystemAnimations is not SystemAnimations.On)
+		{
+			name.Append(" | system animations ").Append(SystemAnimations is SystemAnimations.OffBeforeTheRun ? "off" : "switched off between frames 3 and 4");
+		}
+
+		name.Append(" | ").Append(DescribeWrite(Write, Moment, Ending, isSecondWrite: false));
+
+		if (SecondWrite is not OtherWrite.None)
+		{
+			name.Append(", then ").Append(DescribeWrite(SecondWrite, SecondMoment, Ending, isSecondWrite: true));
+		}
+
+		name.Append(" | ").Append(DescribeEnding(Ending, includeAnimation ? DescribeSecondAnimation() : DescribeSecondAnimationKind()));
+
+		if (Reaction is not RestoreReaction.None)
+		{
+			name.Append(" | the restore's PropertyChanged ").Append(Reaction is RestoreReaction.StartsARun ? "starts a run" : "starts a run and cancels it").Append(includeAnimation ? DescribeSecondAnimation() : DescribeSecondAnimationKind());
+		}
+
+		switch (FollowUp)
+		{
+			case ChainFollowUp.AppWritesDuringTheReactionsRunThenAThirdRunReplacesIt:
+				name.Append(" | the app writes during that run, then a third run replaces it");
+				break;
+			case ChainFollowUp.NestedRunCancelledInsideItsThirdPropertyChanged:
+				name.Append(" | the nested run's token is cancelled inside its third PropertyChanged");
+				break;
+			case ChainFollowUp.SecondRunAfterRest:
+				name.Append(" | at rest: ").Append(DescribeAtRest(AtRest)).Append(" | a second run").Append(includeAnimation ? DescribeSecondAnimation() : DescribeSecondAnimationKind()).Append(" completes");
+				break;
+		}
+
+		name.Append(" | ").Append(Timing is TickerTiming.TickerRestartsInsideStart ? "ticker restarts inside Start" : "device frame timing");
+
+		return name.ToString();
+	}
+
+	string DescribeSecondAnimation() => SecondAnimation == Animation ? string.Empty : $" by {SecondAnimation}";
+
+	string DescribeSecondAnimationKind() => SecondAnimation == Animation ? string.Empty : " by another animation of the property";
+}
+
+static class MatrixAnimations
+{
+	public const uint Length = 200;
+
+	public static IReadOnlyList<MatrixAnimation> All { get; } = Enum.GetValues<MatrixAnimation>();
+
+	public static BaseAnimation Create(MatrixAnimation animation)
+	{
+		BaseAnimation created = animation switch
+		{
+			MatrixAnimation.Fade => new FadeAnimation(),
+			MatrixAnimation.Scale => new ScaleAnimation(),
+			MatrixAnimation.Rotate => new RotateAnimation(),
+			MatrixAnimation.FlipHorizontal => new FlipHorizontalAnimation(),
+			MatrixAnimation.FlipVertical => new FlipVerticalAnimation(),
+			MatrixAnimation.Tada => new TadaAnimation(),
+			MatrixAnimation.Heartbeat => new HeartbeatAnimation(),
+			MatrixAnimation.RubberBand => new RubberBandAnimation(),
+			MatrixAnimation.Swing => new SwingAnimation(),
+			MatrixAnimation.Bounce => new BounceAnimation(),
+			MatrixAnimation.Shake => new ShakeAnimation(),
+			MatrixAnimation.Wobble => new WobbleAnimation(),
+			_ => throw new ArgumentOutOfRangeException(nameof(animation), animation, null)
+		};
+		created.Length = Length;
+
+		return created;
+	}
+
+	public static BindableProperty GetPrimaryProperty(MatrixAnimation animation) => GetAnimatedProperties(animation)[0];
+
+	public static IReadOnlyList<BindableProperty> GetAnimatedProperties(MatrixAnimation animation) => animation switch
+	{
+		MatrixAnimation.Fade => [VisualElement.OpacityProperty],
+		MatrixAnimation.Scale => [VisualElement.ScaleProperty],
+		MatrixAnimation.Rotate => [VisualElement.RotationProperty],
+		MatrixAnimation.FlipHorizontal => [VisualElement.RotationYProperty],
+		MatrixAnimation.FlipVertical => [VisualElement.RotationXProperty],
+		MatrixAnimation.Tada => [VisualElement.ScaleProperty, VisualElement.RotationProperty],
+		MatrixAnimation.Heartbeat => [VisualElement.ScaleProperty],
+		MatrixAnimation.RubberBand => [VisualElement.ScaleXProperty, VisualElement.ScaleYProperty],
+		MatrixAnimation.Swing => [VisualElement.RotationProperty, VisualElement.AnchorYProperty],
+		MatrixAnimation.Bounce => [VisualElement.TranslationYProperty],
+		MatrixAnimation.Shake => [VisualElement.TranslationXProperty],
+		MatrixAnimation.Wobble => [VisualElement.TranslationXProperty, VisualElement.RotationProperty],
+		_ => throw new ArgumentOutOfRangeException(nameof(animation), animation, null)
+	};
+
+	public static AnimatedPropertyKind GetKind(MatrixAnimation animation) => animation switch
+	{
+		MatrixAnimation.Fade or MatrixAnimation.Scale or MatrixAnimation.Rotate or MatrixAnimation.FlipHorizontal or MatrixAnimation.FlipVertical => AnimatedPropertyKind.ToAnimation,
+		MatrixAnimation.Bounce or MatrixAnimation.Shake or MatrixAnimation.Wobble => AnimatedPropertyKind.Translation,
+		_ => AnimatedPropertyKind.KeyframeWriter
+	};
+
+	// P2-same-rule: To animations and keyframe writers write their own value, translations compose with another writer's absolute writes
+	public static string GetKindClass(MatrixAnimation animation) => GetKind(animation) is AnimatedPropertyKind.Translation ? "translation" : "To or keyframe writer";
+
+	// Every other animation that animates the same primary property, for runs that replace or nest inside each other
+	public static IReadOnlyList<MatrixAnimation> GetAnimationsSharingThePrimaryProperty(MatrixAnimation animation) => animation switch
+	{
+		MatrixAnimation.Scale => [MatrixAnimation.Tada, MatrixAnimation.Heartbeat],
+		MatrixAnimation.Tada => [MatrixAnimation.Scale, MatrixAnimation.Heartbeat],
+		MatrixAnimation.Heartbeat => [MatrixAnimation.Scale, MatrixAnimation.Tada],
+		MatrixAnimation.Rotate => [MatrixAnimation.Swing],
+		MatrixAnimation.Swing => [MatrixAnimation.Rotate],
+		MatrixAnimation.Shake => [MatrixAnimation.Wobble],
+		MatrixAnimation.Wobble => [MatrixAnimation.Shake],
+		_ => []
+	};
+}
+
+static class MatrixScenarios
+{
+	static readonly StartingValueSource[] mainStarts =
+	[
+		StartingValueSource.DefaultValue,
+		StartingValueSource.LocalValue,
+		StartingValueSource.OneWayBinding,
+		StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet,
+		StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues,
+		StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue,
+		StartingValueSource.StyleSetter,
+		StartingValueSource.VisualStateSetterOverALocalValue,
+	];
+
+	static readonly TickerTiming[] timings = Enum.GetValues<TickerTiming>();
+
+	public static IReadOnlyList<MatrixScenario> All { get; } = Generate();
+
+	public static IReadOnlyDictionary<string, MatrixScenario> ByKey { get; } = All.ToDictionary(scenario => scenario.Key, StringComparer.Ordinal);
+
+	public static int DistinctNameCount { get; } = All.Select(scenario => scenario.Name).Distinct(StringComparer.Ordinal).Count();
+
+	public static IReadOnlyDictionary<string, IReadOnlyList<MatrixScenario>> ByGroup { get; } = All.GroupBy(scenario => scenario.GroupName, StringComparer.Ordinal).ToDictionary(group => group.Key, group => (IReadOnlyList<MatrixScenario>)[.. group], StringComparer.Ordinal);
+
+	public static bool IsBindingStart(StartingValueSource start) => start is StartingValueSource.OneWayBinding or StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet
+		or StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues or StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue or StartingValueSource.TwoWayBindingThatRoundsBack
+		or StartingValueSource.OneWayBindingThroughBindingContext;
+
+	public static bool IsTwoWayStart(StartingValueSource start) => start is StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet or StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues
+		or StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue or StartingValueSource.TwoWayBindingThatRoundsBack;
+
+	public static bool IsEndingInsideAHandler(RunEnding ending) => ending is RunEnding.TokenCancelledInsideAFramesPropertyChanged or RunEnding.TokenCancelledAndNewRunStartedInsideAFramesPropertyChanged
+		or RunEnding.NestedRunStartedInsideAFramesPropertyChanged or RunEnding.HandlerThrowsOnAFrame;
+
+	public static bool IsEndingBetweenFrames(RunEnding ending) => ending is RunEnding.TokenCancelledBetweenFrames or RunEnding.ReplacingRunStartedBetweenFrames or RunEnding.CancelAnimationsBetweenFrames;
+
+	public static bool DoesEndingStartASecondRun(RunEnding ending) => ending is RunEnding.TokenCancelledAndNewRunStartedInsideAFramesPropertyChanged or RunEnding.NestedRunStartedInsideAFramesPropertyChanged
+		or RunEnding.ReplacingRunStartedBetweenFrames;
+
+	static List<MatrixScenario> Generate()
+	{
+		var scenarios = new List<MatrixScenario>();
+
+		AddOneWriterScenarios(scenarios);
+		AddTwoWriterScenarios(scenarios);
+		AddRestoreReactionScenarios(scenarios);
+		AddSequentialChainScenarios(scenarios);
+		AddRunStartScenarios(scenarios);
+		AddSystemAnimationsScenarios(scenarios);
+		AddRoundingTwoWayScenarios(scenarios);
+
+		return [.. scenarios.GroupBy(scenario => scenario.Family, StringComparer.Ordinal).SelectMany(family => family.Select((scenario, index) => scenario with { Key = FormattableString.Invariant($"{family.Key}{index:00000}") }))];
+	}
+
+	static void AddOneWriterScenarios(List<MatrixScenario> scenarios)
+	{
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var start in mainStarts)
+			{
+				foreach (var (write, moment) in GetWritesAndMoments(start))
+				{
+					foreach (var ending in Enum.GetValues<RunEnding>())
+					{
+						if (!IsValidOneWriterCombination(animation, write, moment, ending))
+						{
+							continue;
+						}
+
+						foreach (var secondAnimation in GetSecondAnimations(animation, ending))
+						{
+							foreach (var timing in timings)
+							{
+								scenarios.Add(new MatrixScenario(animation, start, write, moment, ending, timing) { Family = "A", SecondAnimation = secondAnimation });
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	static IEnumerable<(OtherWrite Write, WriteMoment Moment)> GetWritesAndMoments(StartingValueSource start)
+	{
+		yield return (OtherWrite.None, WriteMoment.None);
+
+		WriteMoment[] everyMoment = [WriteMoment.BetweenFrames, WriteMoment.InsideAFramesPropertyChanged, WriteMoment.JustBeforeTheEndingAction, WriteMoment.JustAfterTheEndingAction, WriteMoment.InsideTheRestoresPropertyChanged];
+
+		foreach (var moment in everyMoment.Prepend(WriteMoment.RightAfterAnimateReturns))
+		{
+			yield return (OtherWrite.AppWritesALocalValue, moment);
+		}
+
+		if (IsBindingStart(start))
+		{
+			foreach (var moment in everyMoment.Prepend(WriteMoment.RightAfterAnimateReturns))
+			{
+				yield return (OtherWrite.BindingSourceChanges, moment);
+			}
+		}
+
+		foreach (var moment in new[] { WriteMoment.InsideAFramesPropertyChanged, WriteMoment.JustBeforeTheEndingAction, WriteMoment.JustAfterTheEndingAction, WriteMoment.InsideTheRestoresPropertyChanged })
+		{
+			yield return (OtherWrite.HandlerWritesTheValueItWasTold, moment);
+		}
+
+		if (start is StartingValueSource.LocalValue or StartingValueSource.OneWayBinding or StartingValueSource.VisualStateSetterOverALocalValue or StartingValueSource.StyleSetter)
+		{
+			yield return (OtherWrite.VisualStateEntered, WriteMoment.BetweenFrames);
+			yield return (OtherWrite.VisualStateEntered, WriteMoment.InsideAFramesPropertyChanged);
+		}
+
+		if (start is StartingValueSource.LocalValue or StartingValueSource.OneWayBinding)
+		{
+			yield return (OtherWrite.AppStartsItsOwnMauiAnimation, WriteMoment.BetweenFrames);
+			yield return (OtherWrite.AppStartsItsOwnMauiAnimation, WriteMoment.InsideAFramesPropertyChanged);
+			yield return (OtherWrite.AppStartsItsOwnMauiAnimation, WriteMoment.JustBeforeTheEndingAction);
+			yield return (OtherWrite.HandlerRejectsFramesWithThePreviousValue, WriteMoment.OnEveryFrame);
+			yield return (OtherWrite.HandlerClampsFrames, WriteMoment.OnEveryFrame);
+		}
+	}
+
+	static bool IsValidOneWriterCombination(MatrixAnimation animation, OtherWrite write, WriteMoment moment, RunEnding ending)
+	{
+		var kind = MatrixAnimations.GetKind(animation);
+
+		// .NET MAUI's CancelAnimations stops only animations under its own handles, which the keyframe runs do not use
+		if (ending is RunEnding.CancelAnimationsBetweenFrames && kind is not AnimatedPropertyKind.ToAnimation)
+		{
+			return false;
+		}
+
+		switch (write)
+		{
+			case OtherWrite.AppStartsItsOwnMauiAnimation:
+				// The app's animation takes the run over at once, so only an ending in the same handler still meets the run
+				return moment is WriteMoment.JustBeforeTheEndingAction
+					? ending is RunEnding.HandlerThrowsOnAFrame or RunEnding.TokenCancelledInsideAFramesPropertyChanged
+					: ending is RunEnding.NaturalEnd;
+
+			case OtherWrite.HandlerRejectsFramesWithThePreviousValue:
+			case OtherWrite.HandlerClampsFrames:
+				return ending is RunEnding.NaturalEnd or RunEnding.TokenCancelledBetweenFrames or RunEnding.TokenCancelledInsideAFramesPropertyChanged;
+		}
+
+		return moment switch
+		{
+			WriteMoment.None or WriteMoment.BetweenFrames or WriteMoment.InsideAFramesPropertyChanged => true,
+			WriteMoment.RightAfterAnimateReturns => ending is RunEnding.NaturalEnd or RunEnding.TokenCancelledBetweenFrames or RunEnding.ReplacingRunStartedBetweenFrames,
+			WriteMoment.JustBeforeTheEndingAction => IsEndingInsideAHandler(ending) || IsEndingBetweenFrames(ending) || ending is RunEnding.HandlerThrowsOnTheFinalWrite,
+			WriteMoment.JustAfterTheEndingAction => (IsEndingInsideAHandler(ending) && ending is not RunEnding.HandlerThrowsOnAFrame) || IsEndingBetweenFrames(ending),
+
+			// A To run that another run takes over hands the view to it without a restore
+			WriteMoment.InsideTheRestoresPropertyChanged => ending switch
+			{
+				RunEnding.NaturalEnd or RunEnding.TokenCancelledBetweenFrames or RunEnding.TokenCancelledInsideAFramesPropertyChanged or RunEnding.CancelAnimationsBetweenFrames => true,
+				RunEnding.ReplacingRunStartedBetweenFrames or RunEnding.NestedRunStartedInsideAFramesPropertyChanged => kind is not AnimatedPropertyKind.ToAnimation,
+				_ => false
+			},
+			_ => false
+		};
+	}
+
+	static IEnumerable<MatrixAnimation> GetSecondAnimations(MatrixAnimation animation, RunEnding ending)
+	{
+		yield return animation;
+
+		if (DoesEndingStartASecondRun(ending))
+		{
+			foreach (var other in MatrixAnimations.GetAnimationsSharingThePrimaryProperty(animation))
+			{
+				yield return other;
+			}
+		}
+	}
+
+	// The two-write shapes that review rounds 5 to 7 and fix 4 probed
+	static void AddTwoWriterScenarios(List<MatrixScenario> scenarios)
+	{
+		(OtherWrite First, WriteMoment FirstMoment, OtherWrite Second, WriteMoment SecondMoment, bool NeedsABinding, RunEnding[] Endings)[] shapes =
+		[
+			(OtherWrite.BindingSourceChanges, WriteMoment.JustBeforeTheEndingAction, OtherWrite.AppWritesALocalValue, WriteMoment.JustBeforeTheEndingAction, true, [RunEnding.TokenCancelledInsideAFramesPropertyChanged, RunEnding.NestedRunStartedInsideAFramesPropertyChanged]),
+			(OtherWrite.AppWritesALocalValue, WriteMoment.JustBeforeTheEndingAction, OtherWrite.BindingSourceChanges, WriteMoment.JustBeforeTheEndingAction, true, [RunEnding.TokenCancelledInsideAFramesPropertyChanged, RunEnding.NestedRunStartedInsideAFramesPropertyChanged]),
+			(OtherWrite.BindingSourceChanges, WriteMoment.JustBeforeTheEndingAction, OtherWrite.AppWritesALocalValue, WriteMoment.JustAfterTheEndingAction, true, [RunEnding.TokenCancelledInsideAFramesPropertyChanged, RunEnding.NestedRunStartedInsideAFramesPropertyChanged]),
+			(OtherWrite.BindingSourceChanges, WriteMoment.JustBeforeTheEndingAction, OtherWrite.BindingSourceChanges, WriteMoment.JustAfterTheEndingAction, true, [RunEnding.TokenCancelledInsideAFramesPropertyChanged, RunEnding.NestedRunStartedInsideAFramesPropertyChanged]),
+			(OtherWrite.AppWritesALocalValue, WriteMoment.JustBeforeTheEndingAction, OtherWrite.AppWritesALocalValue, WriteMoment.BetweenFrames, false, [RunEnding.NestedRunStartedInsideAFramesPropertyChanged]),
+			(OtherWrite.AppWritesALocalValue, WriteMoment.BetweenFrames, OtherWrite.AppWritesALocalValue, WriteMoment.InsideTheRestoresPropertyChanged, false, [RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames, RunEnding.TokenCancelledInsideAFramesPropertyChanged]),
+			(OtherWrite.BindingSourceChanges, WriteMoment.BetweenFrames, OtherWrite.AppWritesALocalValue, WriteMoment.InsideTheRestoresPropertyChanged, true, [RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames, RunEnding.TokenCancelledInsideAFramesPropertyChanged]),
+			(OtherWrite.AppWritesALocalValue, WriteMoment.BetweenFrames, OtherWrite.HandlerWritesTheValueItWasTold, WriteMoment.InsideTheRestoresPropertyChanged, false, [RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames, RunEnding.TokenCancelledInsideAFramesPropertyChanged]),
+		];
+
+		StartingValueSource[] bindingStarts = [StartingValueSource.OneWayBinding, StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet, StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues];
+		StartingValueSource[] appOnlyStarts = [StartingValueSource.LocalValue, StartingValueSource.OneWayBinding, StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet];
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var shape in shapes)
+			{
+				foreach (var start in shape.NeedsABinding ? bindingStarts : appOnlyStarts)
+				{
+					foreach (var ending in shape.Endings)
+					{
+						foreach (var secondAnimation in GetSecondAnimations(animation, ending))
+						{
+							foreach (var timing in timings)
+							{
+								scenarios.Add(new MatrixScenario(animation, start, shape.First, shape.FirstMoment, ending, timing)
+								{
+									Family = "B",
+									SecondWrite = shape.Second,
+									SecondMoment = shape.SecondMoment,
+									SecondAnimation = secondAnimation
+								});
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// A run that a PropertyChanged handler of the restore starts, which review 7 and the D3 diagnosis probed
+	static void AddRestoreReactionScenarios(List<MatrixScenario> scenarios)
+	{
+		StartingValueSource[] starts = [StartingValueSource.LocalValue, StartingValueSource.OneWayBinding, StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet];
+		RunEnding[] endings = [RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames, RunEnding.TokenCancelledInsideAFramesPropertyChanged];
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var start in starts)
+			{
+				foreach (var write in IsBindingStart(start) ? new[] { OtherWrite.None, OtherWrite.AppWritesALocalValue, OtherWrite.BindingSourceChanges } : [OtherWrite.None, OtherWrite.AppWritesALocalValue])
+				{
+					foreach (var ending in endings)
+					{
+						foreach (var reaction in new[] { RestoreReaction.StartsARun, RestoreReaction.StartsARunAndCancelsIt })
+						{
+							foreach (var secondAnimation in MatrixAnimations.GetAnimationsSharingThePrimaryProperty(animation).Prepend(animation))
+							{
+								foreach (var followUp in reaction is RestoreReaction.StartsARun ? new[] { ChainFollowUp.None, ChainFollowUp.AppWritesDuringTheReactionsRunThenAThirdRunReplacesIt } : [ChainFollowUp.None])
+								{
+									foreach (var timing in timings)
+									{
+										scenarios.Add(new MatrixScenario(animation, start, write, write is OtherWrite.None ? WriteMoment.None : WriteMoment.BetweenFrames, ending, timing)
+										{
+											Family = "C",
+											Reaction = reaction,
+											SecondAnimation = secondAnimation,
+											FollowUp = followUp
+										});
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Writes at rest between two runs, which the A2 review 3 and A3 review probes found to break later runs
+	static void AddSequentialChainScenarios(List<MatrixScenario> scenarios)
+	{
+		StartingValueSource[] starts = [StartingValueSource.DefaultValue, StartingValueSource.LocalValue, StartingValueSource.OneWayBinding, StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet, StartingValueSource.StyleSetter, StartingValueSource.OneWayBindingThroughBindingContext];
+		(OtherWrite Write, WriteMoment Moment, RunEnding Ending)[] firstRuns =
+		[
+			(OtherWrite.None, WriteMoment.None, RunEnding.NaturalEnd),
+			(OtherWrite.AppWritesALocalValue, WriteMoment.BetweenFrames, RunEnding.NaturalEnd),
+			(OtherWrite.AppWritesALocalValue, WriteMoment.JustBeforeTheEndingAction, RunEnding.TokenCancelledInsideAFramesPropertyChanged),
+			(OtherWrite.None, WriteMoment.None, RunEnding.HandlerThrowsOnAFrame),
+		];
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var start in starts)
+			{
+				foreach (var firstRun in firstRuns)
+				{
+					foreach (var atRest in GetAtRestActions(start))
+					{
+						foreach (var secondAnimation in MatrixAnimations.GetAnimationsSharingThePrimaryProperty(animation).Prepend(animation))
+						{
+							foreach (var timing in timings)
+							{
+								scenarios.Add(new MatrixScenario(animation, start, firstRun.Write, firstRun.Moment, firstRun.Ending, timing)
+								{
+									Family = "D",
+									FollowUp = ChainFollowUp.SecondRunAfterRest,
+									AtRest = atRest,
+									SecondAnimation = secondAnimation
+								});
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	static IEnumerable<AtRestAction> GetAtRestActions(StartingValueSource start)
+	{
+		yield return AtRestAction.None;
+		yield return AtRestAction.AppWritesALocalValue;
+
+		if (start is StartingValueSource.OneWayBindingThroughBindingContext)
+		{
+			yield return AtRestAction.BindingContextResetToAnEqualItem;
+		}
+		else if (IsBindingStart(start))
+		{
+			yield return AtRestAction.BindingSourceRefreshesAnEqualValue;
+			yield return AtRestAction.BindingSourceRaisesRefreshAll;
+		}
+	}
+
+	// A run that starts inside another writer's write defers its first writes (A3 review probes 3 and 4)
+	static void AddRunStartScenarios(List<MatrixScenario> scenarios)
+	{
+		StartingValueSource[] starts = [StartingValueSource.DefaultValue, StartingValueSource.LocalValue, StartingValueSource.OneWayBinding, StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet];
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var start in starts)
+			{
+				foreach (var runStart in new[] { RunStart.InsideABindingSourceChangesPropertyChanged, RunStart.InsideALocalWritesPropertyChanged, RunStart.ByAnimationBehavior })
+				{
+					if (runStart is RunStart.InsideABindingSourceChangesPropertyChanged && !IsBindingStart(start))
+					{
+						continue;
+					}
+
+					(OtherWrite Write, WriteMoment Moment, RunEnding Ending)[] shapes = runStart is RunStart.ByAnimationBehavior
+						? [(OtherWrite.None, WriteMoment.None, RunEnding.NaturalEnd), (OtherWrite.None, WriteMoment.None, RunEnding.TokenCancelledBetweenFrames), (OtherWrite.AppWritesALocalValue, WriteMoment.BetweenFrames, RunEnding.ReplacingRunStartedBetweenFrames), (OtherWrite.None, WriteMoment.None, RunEnding.ReplacingRunStartedBetweenFrames)]
+						: [(OtherWrite.None, WriteMoment.None, RunEnding.NaturalEnd), (OtherWrite.None, WriteMoment.None, RunEnding.TokenCancelledBetweenFrames), (OtherWrite.AppWritesALocalValue, WriteMoment.BetweenFrames, RunEnding.NaturalEnd)];
+
+					foreach (var shape in shapes)
+					{
+						foreach (var timing in timings)
+						{
+							scenarios.Add(new MatrixScenario(animation, start, shape.Write, shape.Moment, shape.Ending, timing) { Family = "E", RunStart = runStart });
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// iOS Reduce Motion and Android's "Remove animations" play every frame inside Animate
+	static void AddSystemAnimationsScenarios(List<MatrixScenario> scenarios)
+	{
+		StartingValueSource[] starts = [StartingValueSource.LocalValue, StartingValueSource.OneWayBinding, StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet, StartingValueSource.StyleSetter];
+		(SystemAnimations Mode, OtherWrite Write, WriteMoment Moment, RunEnding Ending)[] shapes =
+		[
+			(SystemAnimations.OffBeforeTheRun, OtherWrite.None, WriteMoment.None, RunEnding.NaturalEnd),
+			(SystemAnimations.OffBeforeTheRun, OtherWrite.AppWritesALocalValue, WriteMoment.InsideAFramesPropertyChanged, RunEnding.NaturalEnd),
+			(SystemAnimations.OffBeforeTheRun, OtherWrite.HandlerWritesTheValueItWasTold, WriteMoment.InsideAFramesPropertyChanged, RunEnding.NaturalEnd),
+			(SystemAnimations.OffBeforeTheRun, OtherWrite.None, WriteMoment.None, RunEnding.HandlerThrowsOnAFrame),
+			(SystemAnimations.SwitchedOffDuringTheRun, OtherWrite.None, WriteMoment.None, RunEnding.NaturalEnd),
+			(SystemAnimations.SwitchedOffDuringTheRun, OtherWrite.AppWritesALocalValue, WriteMoment.RightAfterAnimateReturns, RunEnding.NaturalEnd),
+		];
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var start in starts)
+			{
+				foreach (var shape in shapes)
+				{
+					foreach (var timing in timings)
+					{
+						scenarios.Add(new MatrixScenario(animation, start, shape.Write, shape.Moment, shape.Ending, timing) { Family = "F", SystemAnimations = shape.Mode });
+					}
+				}
+			}
+		}
+	}
+
+	// Family G: a TwoWay binding that answers every write with a rounded value, which only P0 can judge (review 6 probe)
+	static void AddRoundingTwoWayScenarios(List<MatrixScenario> scenarios)
+	{
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var ending in new[] { RunEnding.NaturalEnd, RunEnding.TokenCancelledInsideAFramesPropertyChanged, RunEnding.NestedRunStartedInsideAFramesPropertyChanged })
+			{
+				foreach (var timing in timings)
+				{
+					scenarios.Add(new MatrixScenario(animation, StartingValueSource.TwoWayBindingThatRoundsBack, OtherWrite.None, WriteMoment.None, ending, timing) { Family = "G" });
+				}
+			}
+		}
+	}
+}
