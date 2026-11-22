@@ -47,7 +47,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		var lastNotifiedValue = (double)view.GetValue(property);
 		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == propertyName ? (double)view.GetValue(property) : lastNotifiedValue;
 
-		var firstRun = CreateAnimation(firstAnimationName).Animate(view, token);
+		var firstRunTask = CreateAnimation(firstAnimationName).Animate(view, token);
 		await WaitForFramesAsync(view, frameToActOn, token);
 		view.SetValue(property, appsValue);
 
@@ -56,8 +56,8 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 			await WaitForFramesAsync(view, 2, token);
 		}
 
-		var secondRun = CreateAnimation(secondAnimationName).Animate(view, token);
-		await Task.WhenAll(firstRun, secondRun).WaitAsync(waitTimeout, token);
+		var secondRunTask = CreateAnimation(secondAnimationName).Animate(view, token);
+		await Task.WhenAll(firstRunTask, secondRunTask).WaitAsync(waitTimeout, token);
 		source.Value = laterSourceValue;
 
 		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
@@ -103,12 +103,12 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		VisualStateManager.GoToState(view, "Normal").Should().BeTrue();
 		view.Scale = valueBeforeTheRun;
 
-		var firstRun = CreateAnimation(nameof(ScaleAnimation)).Animate(view, token);
+		var firstRunTask = CreateAnimation(nameof(ScaleAnimation)).Animate(view, token);
 		await WaitForFramesAsync(view, frameToActOn, token);
 		VisualStateManager.GoToState(view, "Pressed");
 		await WaitForFramesAsync(view, 2, token);
-		var secondRun = CreateAnimation(secondAnimationName).Animate(view, token);
-		await Task.WhenAll(firstRun, secondRun).WaitAsync(waitTimeout, token);
+		var secondRunTask = CreateAnimation(secondAnimationName).Animate(view, token);
+		await Task.WhenAll(firstRunTask, secondRunTask).WaitAsync(waitTimeout, token);
 
 		view.Scale.Should().Be(stateValue);
 	}, TestContext.Current.CancellationToken);
@@ -167,12 +167,12 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 			}
 		};
 
-		var run = CreateAnimation(animationName).Animate(view, token);
+		var runTask = CreateAnimation(animationName).Animate(view, token);
 		await WaitForFramesAsync(view, 2, token);
 		view.SetValue(property, appsValue);
 		await WaitForFramesAsync(view, 2, token);
 		shouldThrow = true;
-		var exception = await Record.ExceptionAsync(() => run.WaitAsync(waitTimeout, token));
+		var exception = await Record.ExceptionAsync(() => runTask.WaitAsync(waitTimeout, token));
 
 		exception.Should().BeOfType<InvalidOperationException>();
 		((double)view.GetValue(property)).Should().Be(valueOfTheThrowingFrame);

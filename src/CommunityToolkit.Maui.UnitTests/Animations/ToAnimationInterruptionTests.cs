@@ -21,15 +21,15 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		var startingValues = CaptureValues(view);
 		var (property, handle) = GetPropertyAndHandle(animationName);
 
-		var firstChange = WaitForAnyChangeAsync(view, startingValues, token);
-		var run = CreateAnimation(animationName, 1000).Animate(view, token);
-		await firstChange;
+		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
+		var runTask = CreateAnimation(animationName, 1000).Animate(view, token);
+		await firstChangeTask;
 
 		using var restores = new OriginalValueWrites(view, property, startingValues[IndexOf(property)]);
 		view.CancelAnimations();
-		await run.WaitAsync(waitTimeout, token);
+		await runTask.WaitAsync(waitTimeout, token);
 
-		run.IsCompletedSuccessfully.Should().BeTrue();
+		runTask.IsCompletedSuccessfully.Should().BeTrue();
 		AssertValuesEqual(view, startingValues);
 		restores.Count.Should().Be(1);
 		view.AnimationIsRunning(handle).Should().BeFalse();
@@ -47,13 +47,13 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		var originalValue = startingValues[IndexOf(property)];
 
 		var returningTask = WaitForPropertyAsync(view, property, token, value => Math.Abs(value - peak) <= precision, value => Math.Abs(value - peak) > Math.Abs(peak - originalValue) / 3);
-		var run = animation.Animate(view, token);
+		var runTask = animation.Animate(view, token);
 		await returningTask;
 
 		view.CancelAnimations();
-		await run.WaitAsync(waitTimeout, token);
+		await runTask.WaitAsync(waitTimeout, token);
 
-		run.IsCompletedSuccessfully.Should().BeTrue();
+		runTask.IsCompletedSuccessfully.Should().BeTrue();
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
@@ -68,9 +68,9 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		var startingValues = CaptureValues(view);
 		var (property, _) = GetPropertyAndHandle(animationName);
 
-		var firstChange = WaitForAnyChangeAsync(view, startingValues, token);
+		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
 		behavior.AnimateCommand.Execute(token);
-		await firstChange;
+		await firstChangeTask;
 
 		using (var restores = new OriginalValueWrites(view, property, startingValues[IndexOf(property)]))
 		{
@@ -95,20 +95,20 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		var startingValues = CaptureValues(view);
 		var (property, _) = GetPropertyAndHandle(toAnimationName);
 
-		var firstChange = WaitForAnyChangeAsync(view, startingValues, token);
-		var toAnimationRun = CreateAnimation(toAnimationName, 1000).Animate(view, token);
-		await firstChange;
+		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
+		var toAnimationRunTask = CreateAnimation(toAnimationName, 1000).Animate(view, token);
+		await firstChangeTask;
 
-		Task seekerRun;
+		Task seekerRunTask;
 		using (var restores = new OriginalValueWrites(view, property, startingValues[IndexOf(property)]))
 		{
-			seekerRun = CreateAnimation(seekerName, functionalTestLength).Animate(view, token);
+			seekerRunTask = CreateAnimation(seekerName, functionalTestLength).Animate(view, token);
 			await WaitForFramesAsync(view, 3, token);
 			restores.Count.Should().Be(0, "the interrupted To animation must leave the view to the attention seeker");
 		}
 
-		await Task.WhenAll(toAnimationRun, seekerRun).WaitAsync(waitTimeout, token);
-		toAnimationRun.IsCompletedSuccessfully.Should().BeTrue();
+		await Task.WhenAll(toAnimationRunTask, seekerRunTask).WaitAsync(waitTimeout, token);
+		toAnimationRunTask.IsCompletedSuccessfully.Should().BeTrue();
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
@@ -122,11 +122,11 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		var startingValues = CaptureValues(view);
 		var originalOpacity = view.Opacity;
 
-		var firstChange = WaitForAnyChangeAsync(view, startingValues, token);
-		var run = new FadeAnimation { Opacity = 0.2, Length = 1000 }.Animate(view, token);
-		await firstChange;
+		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
+		var runTask = new FadeAnimation { Opacity = 0.2, Length = 1000 }.Animate(view, token);
+		await firstChangeTask;
 
-		Task<bool> appFade;
+		Task<bool> appFadeTask;
 		using (var restores = new OriginalValueWrites(view, VisualElement.OpacityProperty, originalOpacity))
 		{
 			if (shouldCancelAnimationsFirst)
@@ -134,13 +134,13 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 				view.CancelAnimations();
 			}
 
-			appFade = view.FadeToAsync(appTarget, functionalTestLength, Easing.Linear, token);
+			appFadeTask = view.FadeToAsync(appTarget, functionalTestLength, Easing.Linear, token);
 			await WaitForFramesAsync(view, 3, token);
 			restores.Count.Should().Be(0, "the app's own FadeToAsync took over");
 		}
 
-		await run.WaitAsync(waitTimeout, token);
-		(await appFade.WaitAsync(waitTimeout, token)).Should().BeFalse();
+		await runTask.WaitAsync(waitTimeout, token);
+		(await appFadeTask.WaitAsync(waitTimeout, token)).Should().BeFalse();
 		view.Opacity.Should().BeApproximately(appTarget, precision);
 	}, TestContext.Current.CancellationToken);
 
@@ -162,11 +162,11 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		var (property, _) = GetPropertyAndHandle(animationName);
 		var originalValue = startingValues[IndexOf(property)];
 
-		var firstChange = WaitForAnyChangeAsync(view, startingValues, token);
-		var run = CreateAnimation(animationName, 1000).Animate(view, token);
-		await firstChange;
+		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
+		var runTask = CreateAnimation(animationName, 1000).Animate(view, token);
+		await firstChangeTask;
 
-		Task<bool> appRun;
+		Task<bool> appRunTask;
 		using (var restores = new OriginalValueWrites(view, property, originalValue))
 		{
 			if (shouldCancelAnimationsFirst)
@@ -175,9 +175,9 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 			}
 
 			// Targeting the current value keeps the app's frames from changing it, so only the AnimationIsRunning guard can tell the run that it was taken over
-			appRun = StartAppsToAnimation(animationName, view, (double)view.GetValue(property), token);
-			await run.WaitAsync(waitTimeout, token);
-			await appRun.WaitAsync(waitTimeout, token);
+			appRunTask = StartAppsToAnimation(animationName, view, (double)view.GetValue(property), token);
+			await runTask.WaitAsync(waitTimeout, token);
+			await appRunTask.WaitAsync(waitTimeout, token);
 			restores.Count.Should().Be(0, "the app's own To animation took over");
 		}
 	}, TestContext.Current.CancellationToken);
@@ -191,15 +191,15 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		var startingValues = CaptureValues(view);
 		var (property, _) = GetPropertyAndHandle(animationName);
 
-		var firstChange = WaitForAnyChangeAsync(view, startingValues, token);
-		var run = CreateAnimation(animationName, 1000).Animate(view, token);
-		await firstChange;
+		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
+		var runTask = CreateAnimation(animationName, 1000).Animate(view, token);
+		await firstChangeTask;
 
 		view.CancelAnimations();
 		view.SetValue(property, appValue);
-		await run.WaitAsync(waitTimeout, token);
+		await runTask.WaitAsync(waitTimeout, token);
 
-		run.IsCompletedSuccessfully.Should().BeTrue();
+		runTask.IsCompletedSuccessfully.Should().BeTrue();
 		((double)view.GetValue(property)).Should().Be(appValue);
 	}, TestContext.Current.CancellationToken);
 
@@ -215,9 +215,9 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		view.Behaviors.Add(fadeBehavior);
 		var startingValues = CaptureValues(view);
 
-		var firstChange = WaitForAnyChangeAsync(view, startingValues, token);
+		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
 		scaleBehavior.AnimateCommand.Execute(token);
-		await firstChange;
+		await firstChangeTask;
 
 		using (var restores = new OriginalValueWrites(view, VisualElement.ScaleProperty, startingValues[IndexOf(VisualElement.ScaleProperty)]))
 		{
@@ -241,13 +241,13 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		var startingValues = CaptureValues(view);
 		var property = GetPropertyAndHandle(animationName).Property;
 
-		var firstChange = WaitForAnyChangeAsync(view, startingValues, token);
-		var run = CreateAnimation(animationName, 1000).Animate(view, token);
-		await firstChange;
+		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
+		var runTask = CreateAnimation(animationName, 1000).Animate(view, token);
+		await firstChangeTask;
 
 		view.CancelAnimations();
 		view.SetValue(property, appValue);
-		await run.WaitAsync(waitTimeout, token);
+		await runTask.WaitAsync(waitTimeout, token);
 		((double)view.GetValue(property)).Should().Be(appValue);
 
 		await CreateAnimation(animationName, functionalTestLength).Animate(view, token).WaitAsync(waitTimeout, token);
@@ -263,12 +263,12 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		var startingValues = CaptureValues(view);
 		var property = GetPropertyAndHandle(animationName).Property;
 
-		var firstChange = WaitForAnyChangeAsync(view, startingValues, token);
-		var run = CreateAnimation(animationName, 1000).Animate(view, token);
-		await firstChange;
+		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
+		var runTask = CreateAnimation(animationName, 1000).Animate(view, token);
+		await firstChangeTask;
 
 		view.CancelAnimations();
-		await run.WaitAsync(waitTimeout, token);
+		await runTask.WaitAsync(waitTimeout, token);
 		view.SetValue(property, appValue);
 
 		await CreateAnimation(animationName, functionalTestLength).Animate(view, token).WaitAsync(waitTimeout, token);
@@ -287,13 +287,13 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		var startingValues = CaptureValues(view);
 		var property = GetPropertyAndHandle(animationName).Property;
 
-		var firstChange = WaitForAnyChangeAsync(view, startingValues, token);
-		var run = CreateAnimation(animationName, 1000).Animate(view, token);
-		await firstChange;
+		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
+		var runTask = CreateAnimation(animationName, 1000).Animate(view, token);
+		await firstChangeTask;
 
 		view.CancelAnimations();
 		view.SetValue(property, appValue);
-		await run.WaitAsync(waitTimeout, token);
+		await runTask.WaitAsync(waitTimeout, token);
 
 		behavior.AnimateCommand.Execute(token);
 		await animation.WaitForEndedAnimationsAsync(1, token);
@@ -309,14 +309,14 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		var startingValues = CaptureValues(view);
 		var property = GetPropertyAndHandle(animationName).Property;
 
-		var firstChange = WaitForAnyChangeAsync(view, startingValues, token);
-		var run = CreateAnimation(animationName, 1000).Animate(view, token);
-		await firstChange;
+		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
+		var runTask = CreateAnimation(animationName, 1000).Animate(view, token);
+		await firstChangeTask;
 
 		view.CancelAnimations();
 		view.SetValue(property, appValue);
-		var secondRun = CreateAnimation(animationName, functionalTestLength).Animate(view, token);
-		await Task.WhenAll(run, secondRun).WaitAsync(waitTimeout, token);
+		var secondRunTask = CreateAnimation(animationName, functionalTestLength).Animate(view, token);
+		await Task.WhenAll(runTask, secondRunTask).WaitAsync(waitTimeout, token);
 		((double)view.GetValue(property)).Should().BeApproximately(appValue, precision);
 	}, TestContext.Current.CancellationToken);
 
@@ -334,20 +334,20 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		var originalValue = (double)view.GetValue(property);
 
 		// A second animation keeps the ticker running, so the seeker's first frame comes a tick later, as on iOS
-		var backgroundRun = new FadeAnimation { Opacity = 0.2, Length = 700 }.Animate(view, token);
+		var backgroundRunTask = new FadeAnimation { Opacity = 0.2, Length = 700 }.Animate(view, token);
 		var changedTask = WaitForPropertyAsync(view, property, token, value => Math.Abs(value - originalValue) > 0.05);
-		var toAnimationRun = CreateAnimation(toAnimationName, 600).Animate(view, token);
+		var toAnimationRunTask = CreateAnimation(toAnimationName, 600).Animate(view, token);
 		await changedTask;
 
-		Task seekerRun;
+		Task seekerRunTask;
 		using (var restores = new OriginalValueWrites(view, property, originalValue))
 		{
-			seekerRun = CreateAnimation(seekerName, 600).Animate(view, token);
+			seekerRunTask = CreateAnimation(seekerName, 600).Animate(view, token);
 			await WaitForFramesAsync(view, 3, token);
 			restores.Count.Should().Be(0, "a restore after the yield would undo the seeker's first frames");
 		}
 
-		await Task.WhenAll(toAnimationRun, seekerRun, backgroundRun).WaitAsync(waitTimeout, token);
+		await Task.WhenAll(toAnimationRunTask, seekerRunTask, backgroundRunTask).WaitAsync(waitTimeout, token);
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
@@ -359,21 +359,21 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		var originalOpacity = view.Opacity;
 
 		// A keyframe animation keeps the ticker running, so the way back's first frame comes a tick after the way out ends, as on a device
-		var backgroundRun = new ShakeAnimation { Length = 800 }.Animate(view, token);
+		var backgroundRunTask = new ShakeAnimation { Length = 800 }.Animate(view, token);
 		var atTargetTask = WaitForPropertyAsync(view, VisualElement.OpacityProperty, token, value => value == target);
-		var run = new FadeAnimation { Opacity = target, Length = 400 }.Animate(view, token);
+		var runTask = new FadeAnimation { Opacity = target, Length = 400 }.Animate(view, token);
 		await atTargetTask;
 		view.Opacity.Should().Be(target, "still at the turn between the way out and the way back");
 
 		view.CancelAnimations();
-		await run.WaitAsync(waitTimeout, token);
+		await runTask.WaitAsync(waitTimeout, token);
 		view.Opacity.Should().Be(originalOpacity, "nothing took over, so the interrupted fade returned the view");
 
 		view.Opacity = target;
 		await new FadeAnimation { Opacity = 1, Length = functionalTestLength }.Animate(view, token).WaitAsync(waitTimeout, token);
 
 		view.Opacity.Should().BeApproximately(target, precision, "the app's own value was the view's value at rest when the second run started");
-		await backgroundRun.WaitAsync(waitTimeout, token);
+		await backgroundRunTask.WaitAsync(waitTimeout, token);
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
@@ -385,13 +385,13 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		var (property, _) = GetPropertyAndHandle(animationName);
 		var originalValue = (double)view.GetValue(property);
 
-		var firstChange = WaitForAnyChangeAsync(view, startingValues, token);
-		var run = CreateAnimation(animationName, 1000).Animate(view, token);
-		await firstChange;
+		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
+		var runTask = CreateAnimation(animationName, 1000).Animate(view, token);
+		await firstChangeTask;
 
 		var valueWhenInterrupted = (double)view.GetValue(property);
 		view.CancelAnimations();
-		await run.WaitAsync(waitTimeout, token);
+		await runTask.WaitAsync(waitTimeout, token);
 		((double)view.GetValue(property)).Should().Be(originalValue);
 
 		view.SetValue(property, valueWhenInterrupted);
@@ -409,14 +409,14 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		var (property, _) = GetPropertyAndHandle(animationName);
 		var originalValue = (double)view.GetValue(property);
 
-		var firstChange = WaitForAnyChangeAsync(view, startingValues, token);
-		var interruptedRun = CreateAnimation(animationName, 1000).Animate(view, token);
-		await firstChange;
+		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
+		var interruptedRunTask = CreateAnimation(animationName, 1000).Animate(view, token);
+		await firstChangeTask;
 
 		var valueWhenInterrupted = (double)view.GetValue(property);
-		var appRun = StartAppsToAnimation(animationName, view, valueWhenInterrupted, token);
-		await interruptedRun.WaitAsync(waitTimeout, token);
-		await appRun.WaitAsync(waitTimeout, token);
+		var appRunTask = StartAppsToAnimation(animationName, view, valueWhenInterrupted, token);
+		await interruptedRunTask.WaitAsync(waitTimeout, token);
+		await appRunTask.WaitAsync(waitTimeout, token);
 		((double)view.GetValue(property)).Should().BeApproximately(valueWhenInterrupted, precision);
 		valueWhenInterrupted.Should().NotBe(originalValue);
 
@@ -432,25 +432,26 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
 		var (property, handle) = GetPropertyAndHandle(animationName);
-		Task? runStartedByTheApp = null;
-		var appCode = AnimateThenStartARunAsync();
+		Task? runStartedByTheAppTask = null;
+		var appCodeTask = AnimateThenStartARunAsync();
 
 		// The run's start aborts the app's animation, whose continuation starts a run inside that abort; MAUI then aborts the nested run's animation before it starts the outer run's
-		var run = CreateAnimation(animationName, functionalTestLength).Animate(view, token);
-		runStartedByTheApp.Should().NotBeNull("the app's continuation runs inside the abort of its animation");
+		var runTask = CreateAnimation(animationName, functionalTestLength).Animate(view, token);
+		runStartedByTheAppTask.Should().NotBeNull("the app's continuation runs inside the abort of its animation");
+		Assert.NotNull(runStartedByTheAppTask);
 
-		await Task.WhenAll(run, appCode, runStartedByTheApp!).WaitAsync(waitTimeout, token);
+		await Task.WhenAll(runTask, appCodeTask, runStartedByTheAppTask).WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 5, token);
 
-		run.IsCompletedSuccessfully.Should().BeTrue();
-		runStartedByTheApp!.IsCompletedSuccessfully.Should().BeTrue();
+		runTask.IsCompletedSuccessfully.Should().BeTrue();
+		runStartedByTheAppTask.IsCompletedSuccessfully.Should().BeTrue();
 		view.AnimationIsRunning(handle).Should().BeFalse();
 		AssertValuesEqual(view, startingValues);
 
 		async Task AnimateThenStartARunAsync()
 		{
 			await StartAppsToAnimation(animationName, view, (double)view.GetValue(property), token);
-			runStartedByTheApp = CreateAnimation(animationName, functionalTestLength).Animate(view, token);
+			runStartedByTheAppTask = CreateAnimation(animationName, functionalTestLength).Animate(view, token);
 		}
 	}, TestContext.Current.CancellationToken);
 
@@ -464,14 +465,14 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		var (property, handle) = GetPropertyAndHandle(animationName);
 
 		// The run's animation aborts the app's on the same handle, which resumes the app's task in the turn between the run's check of the token and its registration for it
-		var appRun = StartAppsToAnimation(animationName, view, (double)view.GetValue(property), token);
-		_ = appRun.ContinueWith(_ => cancellation.Cancel(), token, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+		var appRunTask = StartAppsToAnimation(animationName, view, (double)view.GetValue(property), token);
+		_ = appRunTask.ContinueWith(_ => cancellation.Cancel(), token, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 		var elapsedMillisecondsBeforeRun = view.GetElapsedAnimationMilliseconds();
 
-		var run = CreateAnimation(animationName, functionalTestLength).Animate(view, cancellation.Token);
-		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		var runTask = CreateAnimation(animationName, functionalTestLength).Animate(view, cancellation.Token);
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runTask.WaitAsync(waitTimeout, token));
 
-		run.IsCanceled.Should().BeTrue();
+		runTask.IsCanceled.Should().BeTrue();
 		AssertValuesEqual(view, startingValues);
 		view.AnimationIsRunning(handle).Should().BeFalse();
 		(view.GetElapsedAnimationMilliseconds() - elapsedMillisecondsBeforeRun).Should().BeLessThan(functionalTestLength / 2, "a cancelled run aborts its animation before the first frames");

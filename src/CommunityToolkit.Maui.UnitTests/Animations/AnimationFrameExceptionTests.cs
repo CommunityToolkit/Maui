@@ -306,12 +306,12 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 		using var traceRecorder = new FrameExceptionTraceRecorder(exceptionMessage);
 
 		var shakingTask = WaitForPropertyAsync(view, VisualElement.TranslationXProperty, token, translationX => Math.Abs(translationX - startingTranslationX) > precision);
-		var shakeRun = new ShakeAnimation { Length = 4000 }.Animate(view, token);
+		var shakeRunTask = new ShakeAnimation { Length = 4000 }.Animate(view, token);
 		await shakingTask;
-		var translation = view.TranslateToAsync(startingTranslationX + 100, view.TranslationY, functionalTestLength, Easing.Linear, token);
+		var translationTask = view.TranslateToAsync(startingTranslationX + 100, view.TranslationY, functionalTestLength, Easing.Linear, token);
 
-		var runException = await Record.ExceptionAsync(() => shakeRun.WaitAsync(waitTimeout, token));
-		await translation.WaitAsync(waitTimeout, token);
+		var runException = await Record.ExceptionAsync(() => shakeRunTask.WaitAsync(waitTimeout, token));
+		await translationTask.WaitAsync(waitTimeout, token);
 
 		using var assertionScope = new AssertionScope();
 		hasThrown.Should().BeTrue();
@@ -332,13 +332,13 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 		var hasThrown = ThrowOnTheFirstChangeAfterReachingAndGetHasThrown(view, property, startValue, exceptionMessage, shouldCountTheValueAlreadyReached: true);
 		using var traceRecorder = new FrameExceptionTraceRecorder(exceptionMessage);
 
-		var run = startAnimation();
-		var runException = await Record.ExceptionAsync(() => run.WaitAsync(waitTimeout, token));
+		var runTask = startAnimation();
+		var runException = await Record.ExceptionAsync(() => runTask.WaitAsync(waitTimeout, token));
 
 		hasThrown().Should().BeTrue();
 		traceRecorder.ExceptionsThatReachedTheTicker.Should().ContainSingle("MAUI's frame callback does not catch the handler's exception");
 		runException.Should().BeNull("the exception never reaches the Task MAUI returns");
-		run.Result.Should().BeFalse("the animation keeps ticking after the exception and ends normally");
+		runTask.Result.Should().BeFalse("the animation keeps ticking after the exception and ends normally");
 
 		var valueLeftByTheThrowingWrite = (double)view.GetValue(property);
 		valueLeftByTheThrowingWrite.Should().NotBeApproximately(targetValue, precision, "MAUI's BindableObject queues every later write of the property and never applies it");

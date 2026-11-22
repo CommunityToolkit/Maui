@@ -14,13 +14,13 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
 		using var runTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
-		var firstChange = WaitForAnyChangeAsync(view, CaptureValues(view), token);
+		var firstChangeTask = WaitForAnyChangeAsync(view, CaptureValues(view), token);
 
-		var run = new TadaAnimation().Animate(view, runTokenSource.Token);
-		await firstChange;
+		var runTask = new TadaAnimation().Animate(view, runTokenSource.Token);
+		await firstChangeTask;
 		CancelOnNextChange(view, nameof(VisualElement.Scale), runTokenSource);
 
-		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runTask.WaitAsync(waitTimeout, token));
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
@@ -30,13 +30,13 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
 		using var runTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
-		var firstChange = WaitForAnyChangeAsync(view, CaptureValues(view), token);
+		var firstChangeTask = WaitForAnyChangeAsync(view, CaptureValues(view), token);
 
-		var run = new RubberBandAnimation().Animate(view, runTokenSource.Token);
-		await firstChange;
+		var runTask = new RubberBandAnimation().Animate(view, runTokenSource.Token);
+		await firstChangeTask;
 		CancelOnNextChange(view, nameof(VisualElement.ScaleX), runTokenSource);
 
-		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runTask.WaitAsync(waitTimeout, token));
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
@@ -46,13 +46,13 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
 		using var runTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
-		var firstChange = WaitForAnyChangeAsync(view, CaptureValues(view), token);
+		var firstChangeTask = WaitForAnyChangeAsync(view, CaptureValues(view), token);
 
-		var run = new WobbleAnimation().Animate(view, runTokenSource.Token);
-		await firstChange;
+		var runTask = new WobbleAnimation().Animate(view, runTokenSource.Token);
+		await firstChangeTask;
 		CancelOnNextChange(view, nameof(VisualElement.TranslationX), runTokenSource);
 
-		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runTask.WaitAsync(waitTimeout, token));
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
@@ -73,9 +73,9 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 			}
 		};
 
-		var run = animation.Animate(view, runTokenSource.Token);
+		var runTask = animation.Animate(view, runTokenSource.Token);
 
-		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runTask.WaitAsync(waitTimeout, token));
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
@@ -95,9 +95,9 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 			}
 		};
 
-		var run = animation.Animate(view, runTokenSource.Token);
+		var runTask = animation.Animate(view, runTokenSource.Token);
 
-		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runTask.WaitAsync(waitTimeout, token));
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
@@ -118,9 +118,9 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 			}
 		};
 
-		var run = animation.Animate(view, runTokenSource.Token);
+		var runTask = animation.Animate(view, runTokenSource.Token);
 
-		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runTask.WaitAsync(waitTimeout, token));
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
@@ -139,9 +139,9 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 			}
 		};
 
-		var run = new ShakeAnimation { Length = 2000 }.Animate(view, runTokenSource.Token);
+		var runTask = new ShakeAnimation { Length = 2000 }.Animate(view, runTokenSource.Token);
 
-		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runTask.WaitAsync(waitTimeout, token));
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
@@ -161,9 +161,9 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 			}
 		};
 
-		var run = animation.Animate(view, runTokenSource.Token);
+		var runTask = animation.Animate(view, runTokenSource.Token);
 
-		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runTask.WaitAsync(waitTimeout, token));
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
@@ -172,21 +172,21 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
-		var firstChange = WaitForAnyChangeAsync(view, CaptureValues(view), token);
-		Task? replacingRun = null;
+		var firstChangeTask = WaitForAnyChangeAsync(view, CaptureValues(view), token);
+		Task? replacingRunTask = null;
 
-		var run = new TadaAnimation().Animate(view, token);
-		await firstChange;
+		var runTask = new TadaAnimation().Animate(view, token);
+		await firstChangeTask;
 		view.PropertyChanged += (_, e) =>
 		{
-			if (replacingRun is null && e.PropertyName == nameof(VisualElement.Scale))
+			if (replacingRunTask is null && e.PropertyName == nameof(VisualElement.Scale))
 			{
-				replacingRun = new ScaleAnimation { Length = functionalTestLength }.Animate(view, token);
+				replacingRunTask = new ScaleAnimation { Length = functionalTestLength }.Animate(view, token);
 			}
 		};
 
-		await run.WaitAsync(waitTimeout, token);
-		await (replacingRun ?? throw new InvalidOperationException("The Scale PropertyChanged handler did not start the replacing run.")).WaitAsync(waitTimeout, token);
+		await runTask.WaitAsync(waitTimeout, token);
+		await (replacingRunTask ?? throw new InvalidOperationException("The Scale PropertyChanged handler did not start the replacing run.")).WaitAsync(waitTimeout, token);
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
@@ -195,21 +195,21 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
-		var firstChange = WaitForAnyChangeAsync(view, CaptureValues(view), token);
-		Task? replacingRun = null;
+		var firstChangeTask = WaitForAnyChangeAsync(view, CaptureValues(view), token);
+		Task? replacingRunTask = null;
 
-		var run = new TadaAnimation().Animate(view, token);
-		await firstChange;
+		var runTask = new TadaAnimation().Animate(view, token);
+		await firstChangeTask;
 		view.PropertyChanged += (_, e) =>
 		{
-			if (replacingRun is null && e.PropertyName == nameof(VisualElement.Scale))
+			if (replacingRunTask is null && e.PropertyName == nameof(VisualElement.Scale))
 			{
-				replacingRun = new HeartbeatAnimation { Length = functionalTestLength }.Animate(view, token);
+				replacingRunTask = new HeartbeatAnimation { Length = functionalTestLength }.Animate(view, token);
 			}
 		};
 
-		await run.WaitAsync(waitTimeout, token);
-		await (replacingRun ?? throw new InvalidOperationException("The Scale PropertyChanged handler did not start the replacing run.")).WaitAsync(waitTimeout, token);
+		await runTask.WaitAsync(waitTimeout, token);
+		await (replacingRunTask ?? throw new InvalidOperationException("The Scale PropertyChanged handler did not start the replacing run.")).WaitAsync(waitTimeout, token);
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
@@ -227,21 +227,21 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
-		var firstChange = WaitForAnyChangeAsync(view, CaptureValues(view), token);
-		Task? replacingRun = null;
+		var firstChangeTask = WaitForAnyChangeAsync(view, CaptureValues(view), token);
+		Task? replacingRunTask = null;
 
-		var run = CreateAnimation(seekerName, 1000).Animate(view, token);
-		await firstChange;
+		var runTask = CreateAnimation(seekerName, 1000).Animate(view, token);
+		await firstChangeTask;
 		view.PropertyChanged += (_, e) =>
 		{
-			if (replacingRun is null && e.PropertyName == propertyName)
+			if (replacingRunTask is null && e.PropertyName == propertyName)
 			{
-				replacingRun = CreateAnimation(replacingAnimationName, functionalTestLength).Animate(view, token);
+				replacingRunTask = CreateAnimation(replacingAnimationName, functionalTestLength).Animate(view, token);
 			}
 		};
 
-		await run.WaitAsync(waitTimeout, token);
-		await (replacingRun ?? throw new InvalidOperationException($"The {propertyName} PropertyChanged handler did not start the replacing run.")).WaitAsync(waitTimeout, token);
+		await runTask.WaitAsync(waitTimeout, token);
+		await (replacingRunTask ?? throw new InvalidOperationException($"The {propertyName} PropertyChanged handler did not start the replacing run.")).WaitAsync(waitTimeout, token);
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
@@ -250,12 +250,12 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var originalScale = view.Scale;
-		var firstChange = WaitForAnyChangeAsync(view, CaptureValues(view), token);
+		var firstChangeTask = WaitForAnyChangeAsync(view, CaptureValues(view), token);
 		var scalesAfterTheReplacingRunStarted = new List<double>();
-		Task? replacingRun = null;
+		Task? replacingRunTask = null;
 
-		var run = new TadaAnimation().Animate(view, token);
-		await firstChange;
+		var runTask = new TadaAnimation().Animate(view, token);
+		await firstChangeTask;
 		view.PropertyChanged += (_, e) =>
 		{
 			if (e.PropertyName != nameof(VisualElement.Scale))
@@ -263,9 +263,9 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 				return;
 			}
 
-			if (replacingRun is null)
+			if (replacingRunTask is null)
 			{
-				replacingRun = new ScaleAnimation { Length = functionalTestLength }.Animate(view, token);
+				replacingRunTask = new ScaleAnimation { Length = functionalTestLength }.Animate(view, token);
 			}
 			else
 			{
@@ -273,8 +273,8 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 			}
 		};
 
-		await run.WaitAsync(waitTimeout, token);
-		await (replacingRun ?? throw new InvalidOperationException("The Scale PropertyChanged handler did not start the replacing run.")).WaitAsync(waitTimeout, token);
+		await runTask.WaitAsync(waitTimeout, token);
+		await (replacingRunTask ?? throw new InvalidOperationException("The Scale PropertyChanged handler did not start the replacing run.")).WaitAsync(waitTimeout, token);
 
 		scalesAfterTheReplacingRunStarted.Should().NotBeEmpty().And.OnlyContain(scale => scale >= originalScale - precision, "the ScaleAnimation grows the view from its original scale and returns it there");
 	}, TestContext.Current.CancellationToken);

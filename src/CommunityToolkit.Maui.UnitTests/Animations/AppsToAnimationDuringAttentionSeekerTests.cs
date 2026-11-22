@@ -73,7 +73,7 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		}
 
 		view.PropertyChanged += RecordWrite;
-		Task seekerRun;
+		Task seekerRunTask;
 		using (view.ObserveAnimationFrames(_ =>
 		{
 			valuesAtEachFrame.Add((double)view.GetValue(property));
@@ -87,17 +87,17 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 			}
 		}))
 		{
-			seekerRun = CreateSeeker(seekerName).Animate(view, token);
-			var appsAnimation = await appsAnimationStartedSource.Task.WaitAsync(waitTimeout, token);
-			var wasAppsAnimationInterrupted = await appsAnimation.WaitAsync(waitTimeout, token);
+			seekerRunTask = CreateSeeker(seekerName).Animate(view, token);
+			var appsAnimationTask = await appsAnimationStartedSource.Task.WaitAsync(waitTimeout, token);
+			var wasAppsAnimationInterrupted = await appsAnimationTask.WaitAsync(waitTimeout, token);
 			wasAppsAnimationInterrupted.Should().BeFalse();
-			await seekerRun.WaitAsync(waitTimeout, token);
+			await seekerRunTask.WaitAsync(waitTimeout, token);
 			await WaitForTickerFramesAsync(view, 3, token);
 		}
 
 		view.PropertyChanged -= RecordWrite;
 
-		seekerRun.IsCompletedSuccessfully.Should().BeTrue("a seeker that another animation takes over completes, like one a ScaleAnimation or RotateAnimation takes over");
+		seekerRunTask.IsCompletedSuccessfully.Should().BeTrue("a seeker that another animation takes over completes, like one a ScaleAnimation or RotateAnimation takes over");
 		isSeekerRunningAtEachFrame[framesBeforeTheAppsAnimation].Should().BeFalse("the seeker ends in the first frame the app's animation ticks");
 		for (var frame = framesBeforeTheAppsAnimation; frame < valuesAtEachFrame.Count; frame++)
 		{
@@ -121,13 +121,13 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
 		var property = GetAnimatedProperty(appsAnimationName);
-		var (seekerRun, appsAnimation, appsStart) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, seekerName, appsAnimationName, (_, currentValue) => currentValue, appsAnimationLength, token);
+		var (seekerRunTask, appsAnimationTask, appsStart) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, seekerName, appsAnimationName, (_, currentValue) => currentValue, appsAnimationLength, token);
 
-		(await appsAnimation.WaitAsync(waitTimeout, token)).Should().BeFalse();
-		await seekerRun.WaitAsync(waitTimeout, token);
+		(await appsAnimationTask.WaitAsync(waitTimeout, token)).Should().BeFalse();
+		await seekerRunTask.WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 3, token);
 
-		seekerRun.IsCompletedSuccessfully.Should().BeTrue();
+		seekerRunTask.IsCompletedSuccessfully.Should().BeTrue();
 		AssertValuesEqual(view, CopyWithValue(startingValues, property, appsStart));
 	}, TestContext.Current.CancellationToken);
 
@@ -139,13 +139,13 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		var startingValues = CaptureValues(view);
 		var property = GetAnimatedProperty(appsAnimationName);
 		var appsTarget = double.NaN;
-		var (seekerRun, appsAnimation, _) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, seekerName, appsAnimationName, (originalValue, currentValue) => appsTarget = ChooseTargetAwayFromTheOriginal(property, originalValue, currentValue), 0, token);
+		var (seekerRunTask, appsAnimationTask, _) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, seekerName, appsAnimationName, (originalValue, currentValue) => appsTarget = ChooseTargetAwayFromTheOriginal(property, originalValue, currentValue), 0, token);
 
-		(await appsAnimation.WaitAsync(waitTimeout, token)).Should().BeFalse();
-		await seekerRun.WaitAsync(waitTimeout, token);
+		(await appsAnimationTask.WaitAsync(waitTimeout, token)).Should().BeFalse();
+		await seekerRunTask.WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 3, token);
 
-		seekerRun.IsCompletedSuccessfully.Should().BeTrue();
+		seekerRunTask.IsCompletedSuccessfully.Should().BeTrue();
 		AssertValuesEqual(view, CopyWithValue(startingValues, property, appsTarget));
 	}, TestContext.Current.CancellationToken);
 
@@ -157,16 +157,16 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
 		var property = GetAnimatedProperty(appsAnimationName);
-		var (seekerRun, appsAnimation, _) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, seekerName, appsAnimationName, (originalValue, currentValue) => ChooseTargetAwayFromTheOriginal(property, originalValue, currentValue), 10 * appsAnimationLength, token, appsTokenSource.Token);
+		var (seekerRunTask, appsAnimationTask, _) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, seekerName, appsAnimationName, (originalValue, currentValue) => ChooseTargetAwayFromTheOriginal(property, originalValue, currentValue), 10 * appsAnimationLength, token, appsTokenSource.Token);
 		await WaitForFramesAsync(view, 3, token);
 
 		await appsTokenSource.CancelAsync();
 		var valueWhenCancelled = (double)view.GetValue(property);
-		(await appsAnimation.WaitAsync(waitTimeout, token)).Should().BeTrue();
-		await seekerRun.WaitAsync(waitTimeout, token);
+		(await appsAnimationTask.WaitAsync(waitTimeout, token)).Should().BeTrue();
+		await seekerRunTask.WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 3, token);
 
-		seekerRun.IsCompletedSuccessfully.Should().BeTrue();
+		seekerRunTask.IsCompletedSuccessfully.Should().BeTrue();
 		AssertValuesEqual(view, CopyWithValue(startingValues, property, valueWhenCancelled));
 	}, TestContext.Current.CancellationToken);
 
@@ -177,7 +177,7 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		const double appsTarget = 1.6;
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
-		Task<bool>? appsScaleStartedInsideTheSeekersStart = null;
+		Task<bool>? appsScaleStartedInsideTheSeekersStartTask = null;
 		var appsStart = double.NaN;
 		var isRecordingScaleWrites = false;
 		var scaleWritesAfterTheAppsStart = new List<double>();
@@ -190,24 +190,24 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		}
 
 		view.PropertyChanged += RecordScaleWrite;
-		var appsRotation = view.RotateToAsync(view.Rotation, seekerLength, Easing.Linear, token);
-		_ = appsRotation.ContinueWith(_ =>
+		var appsRotationTask = view.RotateToAsync(view.Rotation, seekerLength, Easing.Linear, token);
+		_ = appsRotationTask.ContinueWith(_ =>
 		{
 			// MAUI writes the app's first frame before ScaleToAsync returns
 			appsStart = view.Scale;
 			isRecordingScaleWrites = true;
-			appsScaleStartedInsideTheSeekersStart = view.ScaleToAsync(appsTarget, appsAnimationLength, Easing.Linear, token);
+			appsScaleStartedInsideTheSeekersStartTask = view.ScaleToAsync(appsTarget, appsAnimationLength, Easing.Linear, token);
 		}, token, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
-		var seekerRun = CreateSeeker(nameof(TadaAnimation)).Animate(view, token);
-		var appsScale = appsScaleStartedInsideTheSeekersStart ?? throw new InvalidOperationException("Tada's start did not abort the app's RotateToAsync.");
+		var seekerRunTask = CreateSeeker(nameof(TadaAnimation)).Animate(view, token);
+		var appsScaleTask = appsScaleStartedInsideTheSeekersStartTask ?? throw new InvalidOperationException("Tada's start did not abort the app's RotateToAsync.");
 
-		await seekerRun.WaitAsync(waitTimeout, token);
-		(await appsScale.WaitAsync(waitTimeout, token)).Should().BeFalse();
+		await seekerRunTask.WaitAsync(waitTimeout, token);
+		(await appsScaleTask.WaitAsync(waitTimeout, token)).Should().BeFalse();
 		await WaitForTickerFramesAsync(view, 3, token);
 		view.PropertyChanged -= RecordScaleWrite;
 
-		seekerRun.IsCompletedSuccessfully.Should().BeTrue();
+		seekerRunTask.IsCompletedSuccessfully.Should().BeTrue();
 		var appsFrameValues = CalculateAppsFrameValues(appsStart, appsTarget);
 		scaleWritesAfterTheAppsStart.Should().OnlyContain(value => IsOneOf(value, appsFrameValues), "the seeker writes no scale after the app's ScaleToAsync started");
 		AssertValuesEqual(view, CopyWithValue(startingValues, VisualElement.ScaleProperty, appsTarget));
@@ -218,15 +218,15 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 	public Task AppsScaleToAsyncStartedInsideTheSeekersStart_LeavesNoAnimationTickingAfterItEnds() => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
-		Task<bool>? appsScaleStartedInsideTheSeekersStart = null;
-		var appsRotation = view.RotateToAsync(view.Rotation, seekerLength, Easing.Linear, token);
-		_ = appsRotation.ContinueWith(_ => appsScaleStartedInsideTheSeekersStart = view.ScaleToAsync(1.6, appsAnimationLength, Easing.Linear, token), token, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+		Task<bool>? appsScaleStartedInsideTheSeekersStartTask = null;
+		var appsRotationTask = view.RotateToAsync(view.Rotation, seekerLength, Easing.Linear, token);
+		_ = appsRotationTask.ContinueWith(_ => appsScaleStartedInsideTheSeekersStartTask = view.ScaleToAsync(1.6, appsAnimationLength, Easing.Linear, token), token, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
-		var seekerRun = new TadaAnimation { Length = 60_000 }.Animate(view, token);
-		var appsScale = appsScaleStartedInsideTheSeekersStart ?? throw new InvalidOperationException("Tada's start did not abort the app's RotateToAsync.");
+		var seekerRunTask = new TadaAnimation { Length = 60_000 }.Animate(view, token);
+		var appsScaleTask = appsScaleStartedInsideTheSeekersStartTask ?? throw new InvalidOperationException("Tada's start did not abort the app's RotateToAsync.");
 
-		await seekerRun.WaitAsync(waitTimeout, token);
-		await appsScale.WaitAsync(waitTimeout, token);
+		await seekerRunTask.WaitAsync(waitTimeout, token);
+		await appsScaleTask.WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 3, token);
 
 		view.GetTickingAnimationCount().Should().Be(0);
@@ -240,10 +240,10 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		var startingValues = CaptureValues(view);
 		var elapsedMillisecondsBeforeTheSeeker = view.GetElapsedAnimationMilliseconds();
 		// An await between the start and the abort would let the next frame tick the app's animation first
-		var (seekerRun, appsAnimation, _) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, nameof(HeartbeatAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, _) => 1.6, appsAnimationLength, token, actInTheTurnTheAppsAnimationStarts: () => view.AbortAnimation(nameof(MauiViewExtensions.ScaleToAsync)));
+		var (seekerRunTask, appsAnimationTask, _) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, nameof(HeartbeatAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, _) => 1.6, appsAnimationLength, token, actInTheTurnTheAppsAnimationStarts: () => view.AbortAnimation(nameof(MauiViewExtensions.ScaleToAsync)));
 
-		(await appsAnimation.WaitAsync(waitTimeout, token)).Should().BeTrue();
-		await seekerRun.WaitAsync(waitTimeout, token);
+		(await appsAnimationTask.WaitAsync(waitTimeout, token)).Should().BeTrue();
+		await seekerRunTask.WaitAsync(waitTimeout, token);
 
 		(view.GetElapsedAnimationMilliseconds() - elapsedMillisecondsBeforeTheSeeker).Should().BeGreaterThanOrEqualTo(seekerLength);
 		AssertValuesEqual(view, startingValues);
@@ -255,12 +255,12 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
 		var elapsedMillisecondsBeforeTheSeeker = view.GetElapsedAnimationMilliseconds();
-		var firstChange = WaitForAnyChangeAsync(view, startingValues, token);
-		var seekerRun = CreateSeeker(nameof(HeartbeatAnimation)).Animate(view, token);
-		await firstChange;
+		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
+		var seekerRunTask = CreateSeeker(nameof(HeartbeatAnimation)).Animate(view, token);
+		await firstChangeTask;
 
 		view.Scale = 1.6;
-		await seekerRun.WaitAsync(waitTimeout, token);
+		await seekerRunTask.WaitAsync(waitTimeout, token);
 
 		(view.GetElapsedAnimationMilliseconds() - elapsedMillisecondsBeforeTheSeeker).Should().BeGreaterThanOrEqualTo(seekerLength);
 		AssertValuesEqual(view, startingValues);
@@ -279,18 +279,18 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		var appsTarget = property == VisualElement.RotationProperty ? appsRotationTarget : appsScaleTarget;
 		GetSeekerProperties(seekerName).Should().NotContain(property, "the row is about a property the seeker does not animate");
 		var elapsedMillisecondsBeforeTheSeeker = view.GetElapsedAnimationMilliseconds();
-		var firstChange = WaitForAnyChangeAsync(view, startingValues, token);
-		var seekerRun = CreateSeeker(seekerName).Animate(view, token);
-		await firstChange;
+		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
+		var seekerRunTask = CreateSeeker(seekerName).Animate(view, token);
+		await firstChangeTask;
 
-		var appsAnimation = StartAppsAnimation(view, appsAnimationName, appsTarget, appsAnimationLength, token);
-		await seekerRun.WaitAsync(waitTimeout, token);
+		var appsAnimationTask = StartAppsAnimation(view, appsAnimationName, appsTarget, appsAnimationLength, token);
+		await seekerRunTask.WaitAsync(waitTimeout, token);
 		var elapsedMillisecondsWhenTheSeekerEnded = view.GetElapsedAnimationMilliseconds() - elapsedMillisecondsBeforeTheSeeker;
-		(await appsAnimation.WaitAsync(waitTimeout, token)).Should().BeFalse();
+		(await appsAnimationTask.WaitAsync(waitTimeout, token)).Should().BeFalse();
 		await WaitForTickerFramesAsync(view, 3, token);
 
 		elapsedMillisecondsWhenTheSeekerEnded.Should().BeGreaterThanOrEqualTo(seekerLength, "the app's animation of another property does not end the seeker");
-		seekerRun.IsCompletedSuccessfully.Should().BeTrue();
+		seekerRunTask.IsCompletedSuccessfully.Should().BeTrue();
 		AssertValuesEqual(view, CopyWithValue(startingValues, property, appsTarget));
 	}, TestContext.Current.CancellationToken);
 
@@ -300,19 +300,19 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
 		var elapsedMillisecondsBeforeTheSeeker = view.GetElapsedAnimationMilliseconds();
-		var firstChange = WaitForAnyChangeAsync(view, startingValues, token);
-		var seekerRun = CreateSeeker(nameof(HeartbeatAnimation)).Animate(view, token);
-		await firstChange;
+		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
+		var seekerRunTask = CreateSeeker(nameof(HeartbeatAnimation)).Animate(view, token);
+		await firstChangeTask;
 
-		var rotateRun = new RotateAnimation { Rotation = 90, Length = functionalTestLength }.Animate(view, token);
-		await rotateRun.WaitAsync(waitTimeout, token);
-		seekerRun.IsCompleted.Should().BeFalse("Rotate does not animate the scale, so it does not end Heartbeat");
-		await seekerRun.WaitAsync(waitTimeout, token);
+		var rotateRunTask = new RotateAnimation { Rotation = 90, Length = functionalTestLength }.Animate(view, token);
+		await rotateRunTask.WaitAsync(waitTimeout, token);
+		seekerRunTask.IsCompleted.Should().BeFalse("Rotate does not animate the scale, so it does not end Heartbeat");
+		await seekerRunTask.WaitAsync(waitTimeout, token);
 		var elapsedMillisecondsWhenTheSeekerEnded = view.GetElapsedAnimationMilliseconds() - elapsedMillisecondsBeforeTheSeeker;
 		await WaitForTickerFramesAsync(view, 3, token);
 
 		elapsedMillisecondsWhenTheSeekerEnded.Should().BeGreaterThanOrEqualTo(seekerLength);
-		seekerRun.IsCompletedSuccessfully.Should().BeTrue();
+		seekerRunTask.IsCompletedSuccessfully.Should().BeTrue();
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
@@ -321,14 +321,14 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
-		var (firstSeekerRun, appsAnimation, _) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, nameof(TadaAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, _) => 1.6, 10 * appsAnimationLength, token);
+		var (firstSeekerRunTask, appsAnimationTask, _) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, nameof(TadaAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, _) => 1.6, 10 * appsAnimationLength, token);
 		await WaitForFramesAsync(view, 3, token);
 
 		var scaleWhenTheSecondSeekerStarts = view.Scale;
-		var secondSeekerRun = CreateSeeker(nameof(HeartbeatAnimation)).Animate(view, token);
+		var secondSeekerRunTask = CreateSeeker(nameof(HeartbeatAnimation)).Animate(view, token);
 
-		(await appsAnimation.WaitAsync(waitTimeout, token)).Should().BeTrue("a seeker stops the app's ScaleToAsync when it starts");
-		await Task.WhenAll(firstSeekerRun, secondSeekerRun).WaitAsync(waitTimeout, token);
+		(await appsAnimationTask.WaitAsync(waitTimeout, token)).Should().BeTrue("a seeker stops the app's ScaleToAsync when it starts");
+		await Task.WhenAll(firstSeekerRunTask, secondSeekerRunTask).WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 3, token);
 
 		AssertValuesEqual(view, CopyWithValue(startingValues, VisualElement.ScaleProperty, scaleWhenTheSecondSeekerStarts));
@@ -339,9 +339,9 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 	{
 		const double appsTarget = 1.6;
 		var view = CreateAnimatedViewWithNonDefaultValues();
-		var (seekerRun, appsAnimation, _) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, nameof(HeartbeatAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, _) => appsTarget, appsAnimationLength, token);
-		await appsAnimation.WaitAsync(waitTimeout, token);
-		await seekerRun.WaitAsync(waitTimeout, token);
+		var (seekerRunTask, appsAnimationTask, _) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, nameof(HeartbeatAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, _) => appsTarget, appsAnimationLength, token);
+		await appsAnimationTask.WaitAsync(waitTimeout, token);
+		await seekerRunTask.WaitAsync(waitTimeout, token);
 
 		await new ScaleAnimation { Scale = 2, Length = functionalTestLength }.Animate(view, token).WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 3, token);
@@ -354,9 +354,9 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 	public Task ScaleAnimation_AfterTheAppsScaleToAsyncHeldTheScaleASeekerReached_ReturnsToThatScale() => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
-		var (seekerRun, appsAnimation, appsStart) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, nameof(HeartbeatAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, currentValue) => currentValue, appsAnimationLength, token);
-		await appsAnimation.WaitAsync(waitTimeout, token);
-		await seekerRun.WaitAsync(waitTimeout, token);
+		var (seekerRunTask, appsAnimationTask, appsStart) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, nameof(HeartbeatAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, currentValue) => currentValue, appsAnimationLength, token);
+		await appsAnimationTask.WaitAsync(waitTimeout, token);
+		await seekerRunTask.WaitAsync(waitTimeout, token);
 
 		await new ScaleAnimation { Scale = 2, Length = functionalTestLength }.Animate(view, token).WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 3, token);
@@ -374,14 +374,14 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		view.Behaviors.Add(behavior);
 		var startingValues = CaptureValues(view);
 
-		var firstChange = WaitForAnyChangeAsync(view, startingValues, token);
+		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
 		behavior.AnimateCommand.Execute(token);
-		await firstChange;
+		await firstChangeTask;
 		await WaitForFramesAsync(view, 2, token);
 
-		var appsAnimation = view.ScaleToAsync(appsTarget, appsAnimationLength, Easing.Linear, token);
+		var appsAnimationTask = view.ScaleToAsync(appsTarget, appsAnimationLength, Easing.Linear, token);
 		await animation.WaitForEndedAnimationsAsync(1, token);
-		(await appsAnimation.WaitAsync(waitTimeout, token)).Should().BeFalse();
+		(await appsAnimationTask.WaitAsync(waitTimeout, token)).Should().BeFalse();
 		await WaitForTickerFramesAsync(view, 3, token);
 
 		AssertValuesEqual(view, CopyWithValue(startingValues, VisualElement.ScaleProperty, appsTarget));
@@ -393,17 +393,17 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		const double appsTarget = 1.6;
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
-		var (seekerRun, appsAnimation, _) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, nameof(TadaAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, _) => appsTarget, 10 * appsAnimationLength, token);
+		var (seekerRunTask, appsAnimationTask, _) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, nameof(TadaAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, _) => appsTarget, 10 * appsAnimationLength, token);
 		await WaitForFramesAsync(view, 3, token);
 
 		view.DisableSystemAnimations();
-		await appsAnimation.WaitAsync(waitTimeout, token);
-		await seekerRun.WaitAsync(waitTimeout, token);
+		await appsAnimationTask.WaitAsync(waitTimeout, token);
+		await seekerRunTask.WaitAsync(waitTimeout, token);
 
 		AssertValuesEqual(view, CopyWithValue(startingValues, VisualElement.ScaleProperty, appsTarget));
 	}, TestContext.Current.CancellationToken);
 
-	static async Task<(Task SeekerRun, Task<bool> AppsAnimation, double AppsStart)> StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(Label view, string seekerName, string appsAnimationName,
+	static async Task<(Task SeekerRunTask, Task<bool> AppsAnimationTask, double AppsStart)> StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(Label view, string seekerName, string appsAnimationName,
 		Func<double, double, double> chooseTarget, uint appsLength, CancellationToken token, CancellationToken? appsToken = null, Action? actInTheTurnTheAppsAnimationStarts = null)
 	{
 		var property = GetAnimatedProperty(appsAnimationName);
@@ -411,8 +411,8 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		var frames = 0;
 		var appsStart = double.NaN;
 		var appsAnimationStartedSource = new TaskCompletionSource<Task<bool>>(TaskCreationOptions.RunContinuationsAsynchronously);
-		Task seekerRun;
-		Task<bool> appsAnimation;
+		Task seekerRunTask;
+		Task<bool> appsAnimationTask;
 
 		using (view.ObserveAnimationFrames(_ =>
 		{
@@ -425,13 +425,13 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 			}
 		}))
 		{
-			seekerRun = CreateSeeker(seekerName).Animate(view, token);
-			appsAnimation = await appsAnimationStartedSource.Task.WaitAsync(waitTimeout, token);
+			seekerRunTask = CreateSeeker(seekerName).Animate(view, token);
+			appsAnimationTask = await appsAnimationStartedSource.Task.WaitAsync(waitTimeout, token);
 		}
 
 		appsStart.Should().NotBe(originalValue, "the seeker has moved the property when the app's animation starts");
 
-		return (seekerRun, appsAnimation, appsStart);
+		return (seekerRunTask, appsAnimationTask, appsStart);
 	}
 
 	// On the far side of the value the app's animation starts from, so a write of the original value stands out from every value the app's animation writes
