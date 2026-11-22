@@ -95,6 +95,9 @@ sealed class AnimatedValueWriter
 				return;
 			}
 
+			// A TwoWay binding's source gets the value only from a write that changes it, and the clear below can already show that value
+			view.SetValueFromRenderer(property, value);
+
 			// MAUI drops a handler value without a PropertyChanged when a lower-ranked write lands under another entry, so the platform view would keep the old value.
 			// Clearing notifies it, and the local value is what the view had after another writer wrote
 			view.ClearValue(property);
@@ -232,34 +235,29 @@ sealed class AnimatedWriteState
 // Shared by every chain of one view property: a run that starts inside a write of an earlier chain is nested in that write, and BindableObject drains both chains' queued writes in one queue
 sealed class AnimatedWriteGuard(VisualElement view, BindableProperty property)
 {
-	readonly Queue<double> queuedNestedWriteValues = new();
+	readonly List<double> queuedNestedWriteValues = [];
 
 	object? storedValueOfTheLandedWriteByAnotherWriter;
-
-	// Not the queue's count: another writer's write can land after the last queued write, and the re-apply must not bring back an older one over it
-	bool isTrackingQueuedNestedWrites;
 
 	public bool IsWriting { get; set; }
 
 	public void TrackQueuedNestedWrite(double value)
 	{
-		if (!isTrackingQueuedNestedWrites)
+		if (queuedNestedWriteValues.Count is 0)
 		{
-			isTrackingQueuedNestedWrites = true;
 			view.PropertyChanged += OnViewPropertyChanged;
 		}
 
-		queuedNestedWriteValues.Enqueue(value);
+		queuedNestedWriteValues.Add(value);
 	}
 
 	public void StopTrackingQueuedNestedWrites()
 	{
-		if (!isTrackingQueuedNestedWrites)
+		if (queuedNestedWriteValues.Count is 0)
 		{
 			return;
 		}
 
-		isTrackingQueuedNestedWrites = false;
 		queuedNestedWriteValues.Clear();
 		view.PropertyChanged -= OnViewPropertyChanged;
 	}
@@ -288,7 +286,8 @@ sealed class AnimatedWriteGuard(VisualElement view, BindableProperty property)
 
 		var storedValue = view.GetValue(property);
 
-		if (TryDequeueQueuedWritesUpTo((double)storedValue))
+		// A TwoWay binding writes a nested write back after the writes queued behind it, so its value stays the animations' own for the whole drain
+		if (queuedNestedWriteValues.Contains((double)storedValue))
 		{
 			return;
 		}
@@ -298,23 +297,5 @@ sealed class AnimatedWriteGuard(VisualElement view, BindableProperty property)
 
 		// The current chain restores the view: a run started inside the write may not have written yet, so it queued nothing
 		AnimatedPropertyTracker.GetOrCreate(view, property).WriteState.WasWrittenByAnotherWriter = true;
-	}
-
-	// A queued write of the value the view already shows lands without a PropertyChanged
-	bool TryDequeueQueuedWritesUpTo(double landedValue)
-	{
-		if (!queuedNestedWriteValues.Contains(landedValue))
-		{
-			return false;
-		}
-
-		var dequeuedValue = queuedNestedWriteValues.Dequeue();
-
-		while (!Equals(dequeuedValue, landedValue))
-		{
-			dequeuedValue = queuedNestedWriteValues.Dequeue();
-		}
-
-		return true;
 	}
 }

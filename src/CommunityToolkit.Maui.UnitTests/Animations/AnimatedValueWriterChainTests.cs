@@ -41,11 +41,19 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		ChangeSourceThenStartOrCancelRunThenWriteProperty,
 	}
 
+	public enum WriteBetweenFrames
+	{
+		AppWritesALocalValue,
+		AppChangesTheTwoWayBindingsSource,
+	}
+
 	public static TheoryData<string, string, string, bool> ChainsOfTwoRuns { get; } = BuildChainsOfTwoRuns();
 
 	public static TheoryData<string, string, bool, bool> AnimationsAndWhetherToCancelTheRunAndToKeepTheTickerRunning { get; } = BuildAnimationsAndWhetherToCancelTheRunAndToKeepTheTickerRunning();
 
 	public static TheoryData<string, string, HandlerStepOrder, bool, bool> AnimationsWithEveryHandlerStepOrder { get; } = BuildAnimationsWithEveryHandlerStepOrder();
+
+	public static TheoryData<string, string, WriteBetweenFrames, bool> NonTranslationAnimationsWithEveryWriteBetweenFramesAndWhetherTheSourceIgnoresAnEqualValue { get; } = BuildNonTranslationAnimationsWithEveryWriteBetweenFramesAndWhetherTheSourceIgnoresAnEqualValue();
 
 	public static TheoryData<string, string, bool> AnimationsWithAnAnimatedPropertyAndWhetherToKeepTheTickerRunning { get; } = BuildAnimationsWithAnAnimatedPropertyAndWhetherToKeepTheTickerRunning();
 
@@ -783,6 +791,108 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		}
 	}, TestContext.Current.CancellationToken);
 
+	// A TwoWay binding writes each value that lands in the drain back to its source, and BindableObject drains those writes after the animation's own
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(AnimationsAndWhetherToCancelTheRunAndToKeepTheTickerRunning))]
+	public Task Animate_WhenAPropertyChangedHandlerChangedATwoWayBindingsSourceThenStartedOrCancelledARun_KeepsTheSourceAndThePropertyInSyncAndATranslationAtTheSourcesValue(string animationName, string propertyName, bool shouldCancelTheRun, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var originalValue = (double)view.GetValue(property);
+		var valueTheSourceChangesToInTheHandler = GetValueThatStartsAndOutlastsARun(propertyName, originalValue);
+		var source = BindTwoWayAndGetSource(view, property, shouldIgnoreAnEqualValue: false);
+		var lastNotifiedValue = originalValue;
+		var hasChangedTheSource = false;
+		Task? secondRunTask = null;
+		using var firstRunCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+
+		if (shouldKeepTheTickerRunning)
+		{
+			KeepTheTickerRunning(view);
+		}
+
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != propertyName)
+			{
+				return;
+			}
+
+			lastNotifiedValue = (double)view.GetValue(property);
+
+			if (!hasChangedTheSource && Math.Abs(lastNotifiedValue - originalValue) > GetDistanceAtWhichTheHandlerActs(propertyName))
+			{
+				hasChangedTheSource = true;
+				source.Value = valueTheSourceChangesToInTheHandler;
+				secondRunTask = StartASecondRunOrCancelTheFirstRun(view, animationName, shouldCancelTheRun, firstRunCancellation, token);
+			}
+		};
+
+		var firstRunException = await Record.ExceptionAsync(() => CreateAnimation(animationName).Animate(view, firstRunCancellation.Token).WaitAsync(waitTimeout, token));
+
+		if (secondRunTask is not null)
+		{
+			await secondRunTask.WaitAsync(waitTimeout, token);
+		}
+
+		view.AbortAnimation(tickerKeeperHandle);
+		var endValue = (double)view.GetValue(property);
+		var lastNotifiedValueAtTheEnd = lastNotifiedValue;
+		var sourceValueAtTheEnd = source.Value;
+		var laterSourceValueOfTheProperty = GetValueTheSourceChangesTo(propertyName);
+		source.Value = laterSourceValueOfTheProperty;
+
+		hasChangedTheSource.Should().BeTrue();
+		AssertTheFirstRunEndedAsAsked(firstRunException, shouldCancelTheRun);
+		endValue.Should().Be(lastNotifiedValueAtTheEnd, "the platform view must see the value the view reports when the runs end");
+		sourceValueAtTheEnd.Should().Be(endValue, "a TwoWay binding's source must hold the value the view shows");
+		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports after a later source change");
+
+		if (IsTranslation(propertyName))
+		{
+			endValue.Should().Be(valueTheSourceChangesToInTheHandler, "a translation ends at the value the last other writer wrote during the run");
+			((double)view.GetValue(property)).Should().Be(laterSourceValueOfTheProperty, "a binding that wrote the translation during the run stays in charge");
+		}
+	}, TestContext.Current.CancellationToken);
+
+	// A clear raises PropertyChanged without writing to a TwoWay binding's source, and the value it shows can already be the original value
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(NonTranslationAnimationsWithEveryWriteBetweenFramesAndWhetherTheSourceIgnoresAnEqualValue))]
+	public Task Animate_CancelledAfterAnotherWriterWroteBetweenFrames_ReturnsTheViewAndATwoWayBindingsSourceToTheOriginalValue(string animationName, string propertyName, WriteBetweenFrames writeBetweenFrames, bool shouldTheSourceIgnoreAnEqualValue) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var originalValue = (double)view.GetValue(property);
+		var source = BindTwoWayAndGetSource(view, property, shouldTheSourceIgnoreAnEqualValue);
+		var lastNotifiedValue = originalValue;
+		var hasWrittenBetweenFrames = false;
+		using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == propertyName ? (double)view.GetValue(property) : lastNotifiedValue;
+
+		// The run writes a frame between the other write and the cancellation, which a TwoWay binding writes to its source
+		using var frameObservation = view.ObserveAnimationFrames(_ =>
+		{
+			if (hasWrittenBetweenFrames)
+			{
+				cancellation.Cancel();
+			}
+			else if (Math.Abs(lastNotifiedValue - originalValue) > GetDistanceAtWhichTheHandlerActs(propertyName))
+			{
+				hasWrittenBetweenFrames = true;
+				WriteBetweenTwoFrames(view, property, source, writeBetweenFrames);
+			}
+		});
+
+		var runException = await Record.ExceptionAsync(() => CreateAnimation(animationName).Animate(view, cancellation.Token).WaitAsync(waitTimeout, token));
+
+		hasWrittenBetweenFrames.Should().BeTrue();
+		runException.Should().BeAssignableTo<OperationCanceledException>();
+		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
+		((double)view.GetValue(property)).Should().Be(originalValue, "a cancelled run returns the view to its original value");
+		source.Value.Should().Be(originalValue, "a TwoWay binding's source must hold the value the view shows");
+	}, TestContext.Current.CancellationToken);
+
 	// BindableObject runs a clear at once, inside the run's write, so the restore that the cancellation queues lands over the cleared value
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[InlineData(nameof(BounceAnimation), nameof(VisualElement.TranslationY))]
@@ -960,6 +1070,39 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		return animations;
 	}
 
+	static TheoryData<string, string, WriteBetweenFrames, bool> BuildNonTranslationAnimationsWithEveryWriteBetweenFramesAndWhetherTheSourceIgnoresAnEqualValue()
+	{
+		var animations = new TheoryData<string, string, WriteBetweenFrames, bool>();
+
+		foreach (var (animation, property) in animationsWithAnAnimatedProperty.Where(animated => !IsTranslation(animated.Property)))
+		{
+			foreach (var writeBetweenFrames in Enum.GetValues<WriteBetweenFrames>())
+			{
+				animations.Add(animation, property, writeBetweenFrames, false);
+				animations.Add(animation, property, writeBetweenFrames, true);
+			}
+		}
+
+		return animations;
+	}
+
+	static void WriteBetweenTwoFrames(VisualElement view, BindableProperty property, BindingSource source, WriteBetweenFrames writeBetweenFrames)
+	{
+		switch (writeBetweenFrames)
+		{
+			case WriteBetweenFrames.AppWritesALocalValue:
+				view.SetValue(property, appsValue);
+				break;
+
+			case WriteBetweenFrames.AppChangesTheTwoWayBindingsSource:
+				source.Value = appsValue;
+				break;
+
+			default:
+				throw new ArgumentOutOfRangeException(nameof(writeBetweenFrames), writeBetweenFrames, null);
+		}
+	}
+
 	static Task? StartASecondRunOrCancelTheFirstRun(VisualElement view, string animationName, bool shouldCancelTheRun, CancellationTokenSource firstRunCancellation, CancellationToken token)
 	{
 		if (shouldCancelTheRun)
@@ -1027,15 +1170,31 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		return source;
 	}
 
+	static BindingSource BindTwoWayAndGetSource(VisualElement view, BindableProperty property, bool shouldIgnoreAnEqualValue)
+	{
+		var source = new BindingSource { Value = (double)view.GetValue(property), ShouldIgnoreAnEqualValue = shouldIgnoreAnEqualValue };
+		view.SetBinding(property, new Binding(nameof(BindingSource.Value), BindingMode.TwoWay, source: source));
+
+		return source;
+	}
+
 	sealed class BindingSource : INotifyPropertyChanged
 	{
 		public event PropertyChangedEventHandler? PropertyChanged;
+
+		// Many view models skip an equal value, so a TwoWay binding's write-back of it raises nothing
+		public bool ShouldIgnoreAnEqualValue { get; init; }
 
 		public double Value
 		{
 			get;
 			set
 			{
+				if (ShouldIgnoreAnEqualValue && field.Equals(value))
+				{
+					return;
+				}
+
 				field = value;
 				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
 			}
