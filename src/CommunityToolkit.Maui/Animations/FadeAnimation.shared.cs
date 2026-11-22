@@ -66,6 +66,6 @@ public partial class FadeAnimation() : BaseAnimation(FadeAnimationDefaults.Lengt
 		}
 
 		Task<bool> TryFadeToOpacityAsync(double opacity) =>
-			TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.OpacityProperty, tracker, nameof(Microsoft.Maui.Controls.ViewExtensions.FadeToAsync), fadeId, () => AnimateToAsync(view, tracker.Writer, nameof(Microsoft.Maui.Controls.ViewExtensions.FadeToAsync), opacity, halfLength, Easing), token);
+			TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.OpacityProperty, tracker, nameof(Microsoft.Maui.Controls.ViewExtensions.FadeToAsync), fadeId, opacity, halfLength, Easing, token);
 	}
 }

@@ -22,8 +22,13 @@ sealed class AnimatedValueWriter
 
 	int writeDepth;
 	object? lastSeenValue;
+	object? storedValueOfTheFirstPropertyChangedInTheCurrentWrite;
 	double lastWrittenValue;
 	bool isRecording;
+
+	// A TwoWay binding whose source raises PropertyChanged writes every changed value back inside the write, which looks exactly like a handler's equal write.
+	// A property that did not do so for the chain's first changed value has no such binding, so an equal write there is another writer's
+	bool? doesABindingWriteEveryValueBack;
 
 	public AnimatedValueWriter(VisualElement view, BindableProperty property)
 	{
@@ -48,6 +53,7 @@ sealed class AnimatedValueWriter
 		lastSeenValue = view.GetValue(property);
 		lastWrittenValue = ReadValue();
 		valuesQueuedBehindAnotherWrite.Clear();
+		doesABindingWriteEveryValueBack = null;
 
 		if (!isRecording)
 		{
@@ -119,6 +125,7 @@ sealed class AnimatedValueWriter
 		RecordWriteWithoutPropertyChanged();
 		var valueBeforeWrite = view.GetValue(property);
 		var isOutermostWrite = writeDepth is 0;
+		var wasWrittenAgainByTheRuns = false;
 		writeDepth++;
 		valuesWrittenInTheCurrentWrite.Add(value);
 
@@ -140,6 +147,7 @@ sealed class AnimatedValueWriter
 
 			if (isOutermostWrite)
 			{
+				wasWrittenAgainByTheRuns = valuesWrittenInTheCurrentWrite.LastIndexOf(value) > 0;
 				valuesWrittenInTheCurrentWrite.Clear();
 			}
 		}
@@ -151,6 +159,14 @@ sealed class AnimatedValueWriter
 
 		var storedValue = view.GetValue(property);
 		var wasQueued = IsSameStoredValue(storedValue, valueBeforeWrite);
+
+		// Judged only when the write's own PropertyChanged came first: a handler's ClearValue inside it, for one, already showed another value
+		if (storedValueOfTheFirstPropertyChangedInTheCurrentWrite is double valueOfTheFirstPropertyChanged && valueOfTheFirstPropertyChanged == value && !wasWrittenAgainByTheRuns && (double)storedValue == value)
+		{
+			RecordWhetherAnEqualWriteFollowed(!IsSameStoredValue(storedValue, storedValueOfTheFirstPropertyChangedInTheCurrentWrite), value);
+		}
+
+		storedValueOfTheFirstPropertyChangedInTheCurrentWrite = null;
 
 		if (wasQueued)
 		{
@@ -177,10 +193,25 @@ sealed class AnimatedValueWriter
 		var storedValue = view.GetValue(property);
 		lastSeenValue = storedValue;
 
+		if (writeDepth > 0)
+		{
+			storedValueOfTheFirstPropertyChangedInTheCurrentWrite ??= storedValue;
+		}
+
 		// A write equal to one the runs made inside the same write can be a TwoWay binding's write-back, which counts as the runs' own
 		if (writeDepth is 0 || !valuesWrittenInTheCurrentWrite.Contains((double)storedValue))
 		{
 			RecordStoredValue((double)storedValue);
+		}
+	}
+
+	void RecordWhetherAnEqualWriteFollowed(bool didAnEqualWriteFollow, double value)
+	{
+		doesABindingWriteEveryValueBack ??= didAnEqualWriteFollow;
+
+		if (didAnEqualWriteFollow && doesABindingWriteEveryValueBack is false)
+		{
+			UnderlyingValue = value;
 		}
 	}
 

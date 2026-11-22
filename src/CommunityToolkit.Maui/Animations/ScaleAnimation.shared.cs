@@ -64,6 +64,6 @@ public partial class ScaleAnimation() : BaseAnimation(ScaleAnimationDefaults.Len
 		}
 
 		Task<bool> TryScaleToValueAsync(double scale) =>
-			TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.ScaleProperty, tracker, nameof(Microsoft.Maui.Controls.ViewExtensions.ScaleToAsync), scaleId, () => AnimateToAsync(view, tracker.Writer, nameof(Microsoft.Maui.Controls.ViewExtensions.ScaleToAsync), scale, halfLength, Easing), token);
+			TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.ScaleProperty, tracker, nameof(Microsoft.Maui.Controls.ViewExtensions.ScaleToAsync), scaleId, scale, halfLength, Easing, token);
 	}
 }

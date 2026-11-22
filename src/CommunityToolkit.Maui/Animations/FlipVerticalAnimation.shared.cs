@@ -48,7 +48,7 @@ var projectionTracker = FlipProjection.StartTracking(view);
 			var halfLength = Length / 2;
 
 			Task<bool> TryFlipToRotationAsync(double rotationX) =>
-				TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.RotationXProperty, tracker, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateXToAsync), flipId, () => AnimateToAsync(view, tracker.Writer, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateXToAsync), rotationX, halfLength, Easing), token);
+				TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.RotationXProperty, tracker, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateXToAsync), flipId, rotationX, halfLength, Easing, token);
 
 			try
 			{
