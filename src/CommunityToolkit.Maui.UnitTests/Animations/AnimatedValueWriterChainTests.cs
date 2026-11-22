@@ -51,6 +51,8 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 
 	public static TheoryData<string, string, bool, bool> AnimationsAndWhetherToCancelTheRunAndToKeepTheTickerRunning { get; } = BuildAnimationsAndWhetherToCancelTheRunAndToKeepTheTickerRunning();
 
+	public static TheoryData<string, string, bool, bool, bool> AnimationsAndWhetherToCancelTheRunToKeepTheTickerRunningAndForTheSourceToIgnoreAnEqualValue { get; } = BuildAnimationsAndWhetherToCancelTheRunToKeepTheTickerRunningAndForTheSourceToIgnoreAnEqualValue();
+
 	public static TheoryData<string, string, HandlerStepOrder, bool, bool> AnimationsWithEveryHandlerStepOrder { get; } = BuildAnimationsWithEveryHandlerStepOrder();
 
 	public static TheoryData<string, string, WriteBetweenFrames, bool> NonTranslationAnimationsWithEveryWriteBetweenFramesAndWhetherTheSourceIgnoresAnEqualValue { get; } = BuildNonTranslationAnimationsWithEveryWriteBetweenFramesAndWhetherTheSourceIgnoresAnEqualValue();
@@ -793,14 +795,14 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 
 	// A TwoWay binding writes each value that lands in the drain back to its source, and BindableObject drains those writes after the animation's own
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(AnimationsAndWhetherToCancelTheRunAndToKeepTheTickerRunning))]
-	public Task Animate_WhenAPropertyChangedHandlerChangedATwoWayBindingsSourceThenStartedOrCancelledARun_KeepsTheSourceAndThePropertyInSyncAndATranslationAtTheSourcesValue(string animationName, string propertyName, bool shouldCancelTheRun, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
+	[MemberData(nameof(AnimationsAndWhetherToCancelTheRunToKeepTheTickerRunningAndForTheSourceToIgnoreAnEqualValue))]
+	public Task Animate_WhenAPropertyChangedHandlerChangedATwoWayBindingsSourceThenStartedOrCancelledARun_KeepsTheSourceAndThePropertyInSyncAndATranslationAtTheSourcesValue(string animationName, string propertyName, bool shouldCancelTheRun, bool shouldKeepTheTickerRunning, bool shouldTheSourceIgnoreAnEqualValue) => RunOnSingleThreadAsync(async token =>
 	{
 		var property = GetAnimatableProperty(propertyName);
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var originalValue = (double)view.GetValue(property);
 		var valueTheSourceChangesToInTheHandler = GetValueThatStartsAndOutlastsARun(propertyName, originalValue);
-		var source = BindTwoWayAndGetSource(view, property, shouldIgnoreAnEqualValue: false);
+		var source = BindTwoWayAndGetSource(view, property, shouldTheSourceIgnoreAnEqualValue);
 		var lastNotifiedValue = originalValue;
 		var hasChangedTheSource = false;
 		Task? secondRunTask = null;
@@ -1045,6 +1047,25 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 			{
 				animations.Add(animation, property, shouldCancelTheRun, false);
 				animations.Add(animation, property, shouldCancelTheRun, true);
+			}
+		}
+
+		return animations;
+	}
+
+	static TheoryData<string, string, bool, bool, bool> BuildAnimationsAndWhetherToCancelTheRunToKeepTheTickerRunningAndForTheSourceToIgnoreAnEqualValue()
+	{
+		var animations = new TheoryData<string, string, bool, bool, bool>();
+
+		foreach (var (animation, property) in animationsWithAnAnimatedProperty)
+		{
+			foreach (var shouldCancelTheRun in new[] { false, true })
+			{
+				foreach (var shouldKeepTheTickerRunning in new[] { false, true })
+				{
+					animations.Add(animation, property, shouldCancelTheRun, shouldKeepTheTickerRunning, false);
+					animations.Add(animation, property, shouldCancelTheRun, shouldKeepTheTickerRunning, true);
+				}
 			}
 		}
 
