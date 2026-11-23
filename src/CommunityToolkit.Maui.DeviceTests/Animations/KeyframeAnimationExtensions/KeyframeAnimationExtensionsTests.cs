@@ -730,26 +730,69 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 		});
 	}
 
-	// MAUI calls the finished callback from its ticker, so an exception escaping it would crash the app
+	// MAUI calls the finished callback from its ticker, so an exception escaping the run's end write there would crash the app
 	[Fact]
-	public async Task SeekerWhoseRestoreThrowsAtTheEndFaultsItsTaskAndRestoresEveryProperty()
+	public async Task SeekerWhoseEndWriteThrowsFaultsItsTaskAndEndsEveryPropertyAtTheValueTheAppWroteMidRun()
 	{
+		const double scaleTheAppWritesMidRun = 3;
+		const double rotationTheAppWritesMidRun = 99;
+
 		SetupBuilder();
 
 		var view = CreateAnimatedView(scaleAndRotation);
 		var tada = new TadaAnimation { Length = runLength };
+		IReadOnlyList<(BindableProperty Property, double Value)> valuesTheAppWroteMidRun = [(VisualElement.ScaleProperty, scaleTheAppWritesMidRun), (VisualElement.RotationProperty, rotationTheAppWritesMidRun)];
 
-		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		await RunLoadedAsync(view, async (handler, _) =>
 		{
-			var hasRestoreThrown = MoveTheViewAfterTheLastFrameAndThrowWhenTheScaleIsRestoredAndGetHasThrown(view);
+			var hasWrittenMidRun = false;
+			var hasThrown = false;
+			view.PropertyChanged += WriteBothPropertiesMidRunThenThrowWhenTheRunEndsTheScaleThere;
 
-			var runTask = tada.Animate(view);
+			try
+			{
+				await RepeatAttemptsThatMissedTheRunAsync(async () =>
+				{
+					var exception = await Record.ExceptionAsync(() => tada.Animate(view).WaitAsync(waitTimeout));
 
-			var exception = await Record.ExceptionAsync(() => runTask.WaitAsync(waitTimeout));
-			Assert.True(exception is InvalidOperationException { Message: throwingHandlerMessage }, $"The run ended with {exception?.GetType().Name ?? "no exception"}, expected the exception of the PropertyChanged handler.");
-			Assert.True(hasRestoreThrown(), "The PropertyChanged handler did not throw while Tada restored the view.");
+					// Only a UI thread that stalled for the whole run leaves no frame that tilted the view, and such a run ends at the original values
+					if (!hasWrittenMidRun)
+					{
+						Assert.True(exception is null, $"The run ended with {exception}, expected it to complete.");
+						return false;
+					}
 
-			await AssertRestoredAfterTheThrowingPropertyAsync(handler, view, nativeStateAtRest, "after the run's restore threw");
+					Assert.True(exception is InvalidOperationException { Message: throwingHandlerMessage }, $"The run ended with {exception?.GetType().Name ?? "no exception"}, expected the exception of the PropertyChanged handler.");
+					Assert.True(hasThrown, "The PropertyChanged handler did not throw while Tada ended the scale at the value the app wrote.");
+					return true;
+				}, () => "no frame tilted the view while Tada ran.");
+			}
+			finally
+			{
+				view.PropertyChanged -= WriteBothPropertiesMidRunThenThrowWhenTheRunEndsTheScaleThere;
+			}
+
+			Assert.False(view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle), "The keyframe animation still runs after the run's end write threw.");
+			await AssertStaysAtValuesAsync(handler, view, valuesTheAppWroteMidRun, "after the run's end write threw");
+
+			// Tada's later frames move the view off the app's values, so the end write changes the scale. The handle is gone only while the run ends the view,
+			// and the handler throws once: .NET MAUI leaves a property whose PropertyChanged handler threw unable to change
+			void WriteBothPropertiesMidRunThenThrowWhenTheRunEndsTheScaleThere(object? sender, PropertyChangedEventArgs e)
+			{
+				var isKeyframeAnimationRunning = view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle);
+
+				if (isKeyframeAnimationRunning && !hasWrittenMidRun && e.PropertyName == VisualElement.RotationProperty.PropertyName && view.Rotation != originalRotation)
+				{
+					hasWrittenMidRun = true;
+					view.Scale = scaleTheAppWritesMidRun;
+					view.Rotation = rotationTheAppWritesMidRun;
+				}
+				else if (!isKeyframeAnimationRunning && hasWrittenMidRun && !hasThrown && e.PropertyName == VisualElement.ScaleProperty.PropertyName && view.Scale == scaleTheAppWritesMidRun)
+				{
+					hasThrown = true;
+					throw new InvalidOperationException(throwingHandlerMessage);
+				}
+			}
 		});
 	}
 
@@ -1123,14 +1166,16 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 			}
 
 			Assert.False(view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle), "The keyframe animation still runs after its frame threw.");
+
+			// .NET MAUI itself skips the platform update of a write whose PropertyChanged handler threw
+			var mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} (after a PropertyChanged handler threw inside a frame)");
+
 			await WaitForTickerFramesAsync(view);
 			Assert.Equal(scaleOfTheThrowingFrame, view.Scale);
 			Assert.Equal(originalRotation, view.Rotation);
-
-			// MAUI skips the handler update of a write whose PropertyChanged handler threw
-			handler.UpdateValue(VisualElement.ScaleProperty.PropertyName);
-			var mismatch = FindNativeMismatch(handler, view);
-			Assert.True(mismatch is null, $"{mismatch} (after a PropertyChanged handler threw inside a frame)");
+			mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} (a few frames after a PropertyChanged handler threw inside a frame)");
 
 			// The first frame after a stall still plays the first keyframe to its end, so this throws however late the frames come
 			void ThrowOnTheFirstScaleWriteThatMovedTheView(object? sender, PropertyChangedEventArgs e)
@@ -1181,6 +1226,10 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 				view.PropertyChanged -= ThrowOnTheUnbatchedTranslationWrite;
 			}
 
+			// .NET MAUI itself skips the platform update of a write whose PropertyChanged handler threw, and queues every later write of that translation for good
+			var mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} (after a PropertyChanged handler threw on the seeker's translation write and the TranslateToAsync ended)");
+
 			void ThrowOnTheUnbatchedTranslationWrite(object? sender, PropertyChangedEventArgs e)
 			{
 				if (isArmed && !hasThrown && e.PropertyName == VisualElement.TranslationXProperty.PropertyName && !view.Batched)
@@ -1222,6 +1271,10 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 			Assert.False(view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle), "The failed run is still registered with MAUI.");
 			Assert.True(Math.Abs(view.Rotation - originalRotation) <= valueTolerance, $"The view's Rotation is {view.Rotation} after the failed run, expected the original {originalRotation}.");
+
+			// .NET MAUI itself skips the platform update of a write whose PropertyChanged handler threw
+			var mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} (after a PropertyChanged handler threw with the system's animations off)");
 
 			void ThrowOnTheFirstScaleChange(object? sender, PropertyChangedEventArgs e)
 			{
@@ -1271,43 +1324,13 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 		_ => throw new NotSupportedException(animationName)
 	};
 
-	// A frame before the last can write the original rotation too, so every such write moves the view and the last move follows the last frame, which the restore then undoes.
-	// The animation's handle is gone only while the restore runs, which is when the handler throws, once: MAUI leaves a property whose PropertyChanged handler threw unable to change.
-	static Func<bool> MoveTheViewAfterTheLastFrameAndThrowWhenTheScaleIsRestoredAndGetHasThrown(VisualElement view)
-	{
-		var hasMovedTheView = false;
-		var hasThrown = false;
-		view.PropertyChanged += HandlePropertyChanged;
-
-		return () => hasThrown;
-
-		void HandlePropertyChanged(object? sender, PropertyChangedEventArgs e)
-		{
-			var isKeyframeAnimationRunning = view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle);
-
-			if (isKeyframeAnimationRunning && e.PropertyName == VisualElement.RotationProperty.PropertyName && view.Rotation == originalRotation)
-			{
-				hasMovedTheView = true;
-				view.Scale = 3;
-				view.Rotation = 99;
-			}
-			else if (!isKeyframeAnimationRunning && hasMovedTheView && !hasThrown && e.PropertyName == VisualElement.ScaleProperty.PropertyName && view.Scale == originalScale)
-			{
-				hasThrown = true;
-				throw new InvalidOperationException(throwingHandlerMessage);
-			}
-		}
-	}
-
-	// The handler that threw kept .NET MAUI from mapping that one property to the platform view, which nothing but the app can do afterwards
+	// .NET MAUI itself skips the platform update of a write whose PropertyChanged handler threw, and the run writes that property no more
 	async Task AssertRestoredAfterTheThrowingPropertyAsync(IPlatformViewHandler handler, VisualElement view, string nativeStateAtRest, string moment)
 	{
-		Assert.True(Math.Abs(view.Rotation - originalRotation) <= valueTolerance, $"The view's Rotation is {view.Rotation} {moment}, expected the original {originalRotation}, which the restore writes after the property whose handler threw.");
+		Assert.True(Math.Abs(view.Rotation - originalRotation) <= valueTolerance, $"The view's Rotation is {view.Rotation} {moment}, expected the original {originalRotation}, which the run writes after the property whose handler threw.");
 		Assert.True(Math.Abs(view.Scale - originalScale) <= valueTolerance, $"The view's Scale is {view.Scale} {moment}, expected the original {originalScale}.");
 		Assert.False(view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle), $"The keyframe animation still runs {moment}.");
 
-		handler.UpdateValue(VisualElement.ScaleProperty.PropertyName);
-		handler.UpdateValue(VisualElement.RotationProperty.PropertyName);
 		await AssertStaysAtOriginalValuesAsync(handler, view, scaleAndRotation, nativeStateAtRest, moment);
 	}
 
