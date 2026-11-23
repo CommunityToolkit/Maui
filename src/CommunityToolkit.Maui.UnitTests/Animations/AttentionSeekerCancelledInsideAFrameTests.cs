@@ -245,7 +245,7 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
-	// Taken over inside its own write, the seeker hands the view over without returning it first (CONTRACT C3b): returning it later would undo the new run's start
+	// Taken over inside its own write, the seeker hands the view over without returning it first (AnimationWriteContract.md C3b): returning it later would undo the new run's start
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task TadaAnimation_ReplacedByAScaleAnimationStartedFromAScalePropertyChangedHandler_GrowsTheScaleFromTheFrameItTookOver() => RunOnSingleThreadAsync(async token =>
 	{

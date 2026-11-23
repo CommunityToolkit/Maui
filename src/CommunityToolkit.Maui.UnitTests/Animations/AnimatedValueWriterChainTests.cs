@@ -1027,7 +1027,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		source.Value.Should().Be(originalValue, "a TwoWay binding's source must hold the value the view shows");
 	}, TestContext.Current.CancellationToken);
 
-	// CONTRACT L7: .NET MAUI never writes a clear to a binding's source, and a source that raises no PropertyChanged never writes back, so the run cannot see that binding
+	// AnimationWriteContract.md L7: .NET MAUI never writes a clear to a binding's source, and a source that raises no PropertyChanged never writes back, so the run cannot see that binding
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(AnimationsWhoseFinalFrameWritesTheOriginalValue))]
 	public Task Animate_TwoWayClearRightBeforeTheFinalWriteWithASourceThatRaisesNoPropertyChanged_LeavesTheSourceAtTheRunsLastChange(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
@@ -1060,7 +1060,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		valueOfTheRunsLastChange.Should().NotBe(valueTheClearShowed, "the clear must move the view");
 		((double)view.GetValue(property)).Should().Be(valueTheClearShowed, "a run ends at the value the clear showed");
 		lastNotifiedValue.Should().Be(valueTheClearShowed, "the platform view must see the value the view reports");
-		source.Value.Should().Be(valueOfTheRunsLastChange, "the source keeps the value of the run's last change before the clear (CONTRACT L7)");
+		source.Value.Should().Be(valueOfTheRunsLastChange, "the source keeps the value of the run's last change before the clear (AnimationWriteContract.md L7)");
 	}, TestContext.Current.CancellationToken);
 
 	// The app's write reaches the source and the clear after it never does, so the source keeps the app's value, as it would without the run (AnimationWriteContract.md L7)

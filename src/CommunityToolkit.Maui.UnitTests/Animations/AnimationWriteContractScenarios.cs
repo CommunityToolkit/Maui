@@ -464,7 +464,7 @@ static class MatrixScenarios
 	public static bool DoesEndingStartASecondRun(RunEnding ending) => GetTheTakeoverAlone(ending) is RunEnding.TokenCancelledAndNewRunStartedInsideAFramesPropertyChanged or RunEnding.NestedRunStartedInsideAFramesPropertyChanged
 		or RunEnding.ReplacingRunStartedBetweenFrames;
 
-	// A token cancelled in the same turn as a takeover meets the run at the same moments as the takeover alone; only the run's Task status tells them apart (CONTRACT P0-d)
+	// A token cancelled in the same turn as a takeover meets the run at the same moments as the takeover alone; only the run's Task status tells them apart (AnimationWriteContract.md P0-d)
 	public static RunEnding GetTheTakeoverAlone(RunEnding ending) => ending switch
 	{
 		RunEnding.CancelAnimationsThenTokenCancelledBetweenFrames => RunEnding.CancelAnimationsBetweenFrames,
@@ -691,7 +691,7 @@ static class MatrixScenarios
 		}
 	}
 
-	// The two-write shapes that review rounds 5 to 7 and fix 4 probed
+	// Two other writes in one run, because the second one can land inside the cancel, nested run or restore that follows the first
 	static void AddTwoWriterScenarios(List<MatrixScenario> scenarios)
 	{
 		(OtherWrite First, WriteMoment FirstMoment, OtherWrite Second, WriteMoment SecondMoment, bool NeedsABinding, RunEnding[] Endings)[] shapes =
@@ -749,7 +749,7 @@ static class MatrixScenarios
 		}
 	}
 
-	// A run that a PropertyChanged handler of the restore starts, which review 7 and the D3 diagnosis probed
+	// A run that a PropertyChanged handler of the restore starts
 	static void AddRestoreReactionScenarios(List<MatrixScenario> scenarios)
 	{
 		StartingValueSource[] starts = [StartingValueSource.LocalValue, StartingValueSource.OneWayBinding, StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet];
@@ -788,7 +788,7 @@ static class MatrixScenarios
 		}
 	}
 
-	// Writes at rest between two runs, which the A2 review 3 and A3 review probes found to break later runs
+	// Writes at rest between two runs, because what a run leaves behind can break the next run
 	static void AddSequentialChainScenarios(List<MatrixScenario> scenarios)
 	{
 		StartingValueSource[] starts = [StartingValueSource.DefaultValue, StartingValueSource.LocalValue, StartingValueSource.OneWayBinding, StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet, StartingValueSource.StyleSetter, StartingValueSource.OneWayBindingThroughBindingContext];
@@ -844,7 +844,7 @@ static class MatrixScenarios
 		}
 	}
 
-	// A run that starts inside another writer's write defers its first writes (A3 review probes 3 and 4)
+	// A run that starts inside another writer's write defers its first writes
 	static void AddRunStartScenarios(List<MatrixScenario> scenarios)
 	{
 		StartingValueSource[] starts = [StartingValueSource.DefaultValue, StartingValueSource.LocalValue, StartingValueSource.OneWayBinding, StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet];
@@ -914,7 +914,7 @@ static class MatrixScenarios
 		}
 	}
 
-	// A nested run that the app's write in the same handler preceded, then cancelled inside its own frames (review 4 probe)
+	// A nested run that the app's write in the same handler preceded, then cancelled inside its own frames
 	static void AddCancelledNestedRunScenarios(List<MatrixScenario> scenarios)
 	{
 		foreach (var animation in MatrixAnimations.All)
@@ -936,7 +936,7 @@ static class MatrixScenarios
 		}
 	}
 
-	// A design that listens to PropertyChanged for the whole run sees an app handler subscribed after Animate returns only after its own handler (A3 review probes 1 and 6)
+	// A design that listens to PropertyChanged for the whole run sees an app handler subscribed after Animate returns only after its own handler
 	static void AddLateHandlerScenarios(List<MatrixScenario> scenarios)
 	{
 		StartingValueSource[] starts = [StartingValueSource.LocalValue, StartingValueSource.OneWayBinding, StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet, StartingValueSource.StyleSetter];
@@ -975,7 +975,7 @@ static class MatrixScenarios
 	}
 
 	// A final frame that writes exactly the value a clear or a VisualState left just showed is an equal write, which never reaches a TwoWay binding's source (M5, M8, M9),
-	// and one after a Style that BindableObject stored silently leaves the platform view behind (M3) (redesign review 1)
+	// and one after a Style that BindableObject stored silently leaves the platform view behind (M3)
 	static void AddJustBeforeTheFinalWriteScenarios(List<MatrixScenario> scenarios)
 	{
 		(OtherWrite Write, StartingValueSource[] Starts)[] oneWriterShapes =
@@ -1024,7 +1024,7 @@ static class MatrixScenarios
 		}
 	}
 
-	// A TwoWay binding whose ConvertBack rounds answers every write with another value, so only P0 can judge it (review 6 probe)
+	// A TwoWay binding whose ConvertBack rounds answers every write with another value, so only P0 can judge it
 	static void AddRoundingTwoWayScenarios(List<MatrixScenario> scenarios)
 	{
 		foreach (var animation in MatrixAnimations.All)

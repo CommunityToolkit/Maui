@@ -677,7 +677,7 @@ sealed class MatrixScenarioRunner : IDisposable
 		}
 	}
 
-	// CONTRACT P0-d: once a run stopped animating, all it still changes lands in one turn, its end write, so a value another writer sets after that turn stays.
+	// AnimationWriteContract.md P0-d: once a run stopped animating, all it still changes lands in one turn, its end write, so a value another writer sets after that turn stays.
 	// A change counts as a run's only when nothing else explains it
 	void CheckThatNoRunWritesAfterItsEndWrite(BindableProperty notifiedProperty, double value, bool isAlreadyReportedAsAChangeAfterEveryRunEnded)
 	{
@@ -1507,7 +1507,7 @@ sealed class MatrixScenarioRunner : IDisposable
 			_ => false
 		};
 
-		// CONTRACT cell C3b: a run that another run of its property takes over may hand the view to it without a restore, so no restore's PropertyChanged comes to act in
+		// AnimationWriteContract.md cell C3b: a run that another run of its property takes over may hand the view to it without a restore, so no restore's PropertyChanged comes to act in
 		var wasHandedOverWithoutARestore = isFirstWritePending && !isEndingPending && !isSecondWritePending && !isReactionPending && !isFollowUpPending
 			&& scenario.Moment is WriteMoment.InsideTheRestoresPropertyChanged
 			&& MatrixScenarios.GetTheTakeoverAlone(scenario.Ending) is RunEnding.NestedRunStartedInsideAFramesPropertyChanged or RunEnding.ReplacingRunStartedBetweenFrames

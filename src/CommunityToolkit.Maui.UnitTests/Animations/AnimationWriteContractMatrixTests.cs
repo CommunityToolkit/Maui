@@ -4,7 +4,7 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Animations;
 
-// Checks every scenario against the animation write contract (impl4/CONTRACT.md, draft 4): P0 in every row, P1 or P2 through shadow views, the limits only in their documented form
+// Checks every scenario against the animation write contract (AnimationWriteContract.md): P0 in every row, P1 or P2 through shadow views, the limits only in their documented form
 public class AnimationWriteContractMatrixTests : BaseAnimationTest
 {
 	// .NET MAUI's FadeToAsync ends at 0.15000000000000002 where the shadow replays its target, 0.15
