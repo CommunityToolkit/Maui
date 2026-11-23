@@ -25,6 +25,7 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 	const double originalScale = 0.8;
 	const double originalScaleX = 0.9;
 	const double originalScaleY = 1.2;
+	const double scaleOfTheReplacingScaleAnimation = 1.2;
 	const string throwingHandlerMessage = "Thrown by a PropertyChanged handler.";
 
 	// So long that only the test ends the seeker within the wait, never the seeker's own end, also when the UI thread stalls for seconds
@@ -928,7 +929,7 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 		});
 	}
 
-	// The restore BindableObject applies after the handler returns must not count as another writer's write, or the binding would lose the view
+	// BindableObject applies the replacing run's start only after the handler returns, and that write must not count as another writer's, or the binding would lose the view
 	[Theory]
 	[InlineData(nameof(TadaAnimation), nameof(ScaleAnimation))]
 	[InlineData(nameof(TadaAnimation), nameof(HeartbeatAnimation))]
@@ -946,6 +947,7 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 			Task? replacingRunTask = null;
 			var isArmed = false;
 			var hasReplacingRunStarted = false;
+			var scaleOfTheFrameTakenOver = double.NaN;
 			var scalesWrittenByTheReplacingRun = new List<double>();
 			view.PropertyChanged += HandlePropertyChanged;
 
@@ -963,10 +965,17 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 			await AssertOneWayBindingReachesThePlatformViewAsync(handler, view, source, "after the replacing run ended");
 
+			// Taken over inside its own write, the seeker hands the view over without returning it first: returning it later would undo the new run's start.
+			// So the ScaleAnimation grows from the scale of that frame, as a ScaleAnimation that takes over a running one does
 			if (replacingAnimationName is nameof(ScaleAnimation))
 			{
-				Assert.True(scalesWrittenByTheReplacingRun.Count > 0, "The replacing run wrote no Scale.");
-				Assert.True(scalesWrittenByTheReplacingRun.All(scale => scale >= originalScale - valueTolerance), $"The replacing run started from the ended run's last frame: it wrote {scalesWrittenByTheReplacingRun.Min()}, expected nothing below the original {originalScale}.");
+				var scalesUpToThePeak = scalesWrittenByTheReplacingRun.TakeWhile(scale => Math.Abs(scale - scaleOfTheReplacingScaleAnimation) > valueTolerance).ToList();
+				var scalesWritten = string.Join(", ", scalesWrittenByTheReplacingRun.Select(FormatNativeValue));
+
+				Assert.True(scalesUpToThePeak.Count < scalesWrittenByTheReplacingRun.Count, $"The replacing ScaleAnimation never reached its peak {scaleOfTheReplacingScaleAnimation}: it wrote {scalesWritten}.");
+				Assert.True(!scalesUpToThePeak.Contains(originalScale), $"{seekerName} wrote its original scale {originalScale} after the ScaleAnimation took over; it must hand the view over. Scales written: {scalesWritten}.");
+				Assert.True(scalesUpToThePeak.All(scale => scale >= scaleOfTheFrameTakenOver - valueTolerance) && scalesUpToThePeak.SequenceEqual(scalesUpToThePeak.Order()),
+					$"The ScaleAnimation did not grow from the scale {scaleOfTheFrameTakenOver} of the frame it took over: it wrote {scalesWritten}.");
 			}
 
 			void HandlePropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -984,6 +993,7 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 				{
 					isArmed = false;
 					hasReplacingRunStarted = true;
+					scaleOfTheFrameTakenOver = view.Scale;
 					replacingRunTask = CreateReplacingAnimation(replacingAnimationName).Animate(view);
 				}
 			}
@@ -1318,7 +1328,7 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 	{
 		nameof(HeartbeatAnimation) => new HeartbeatAnimation { Length = runLength },
 		nameof(TadaAnimation) => new TadaAnimation { Length = runLength },
-		nameof(ScaleAnimation) => new ScaleAnimation { Length = runLength },
+		nameof(ScaleAnimation) => new ScaleAnimation { Scale = scaleOfTheReplacingScaleAnimation, Length = runLength },
 		nameof(RubberBandAnimation) => new RubberBandAnimation { Length = runLength },
 		nameof(ShakeAnimation) => new ShakeAnimation { Length = runLength },
 		_ => throw new NotSupportedException(animationName)
