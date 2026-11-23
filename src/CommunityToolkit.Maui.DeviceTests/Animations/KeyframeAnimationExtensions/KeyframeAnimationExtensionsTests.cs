@@ -973,7 +973,8 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 				var scalesWritten = string.Join(", ", scalesWrittenByTheReplacingRun.Select(FormatNativeValue));
 
 				Assert.True(scalesUpToThePeak.Count < scalesWrittenByTheReplacingRun.Count, $"The replacing ScaleAnimation never reached its peak {scaleOfTheReplacingScaleAnimation}: it wrote {scalesWritten}.");
-				Assert.True(!scalesUpToThePeak.Contains(originalScale), $"{seekerName} wrote its original scale {originalScale} after the ScaleAnimation took over; it must hand the view over. Scales written: {scalesWritten}.");
+				var originalScaleWrites = scalesUpToThePeak.Count(scale => scale == originalScale);
+				Assert.True(originalScaleWrites is 0, $"{seekerName} wrote its original scale {originalScale} {originalScaleWrites} time(s) after the ScaleAnimation took over; it must hand the view over. Scales written: {scalesWritten}.");
 				Assert.True(scalesUpToThePeak.All(scale => scale >= scaleOfTheFrameTakenOver - valueTolerance) && scalesUpToThePeak.SequenceEqual(scalesUpToThePeak.Order()),
 					$"The ScaleAnimation did not grow from the scale {scaleOfTheFrameTakenOver} of the frame it took over: it wrote {scalesWritten}.");
 			}
