@@ -688,6 +688,35 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
+	// The binding writes the run's frames back only from the moment it is set, after the run already saw frames that no binding wrote back
+	[Fact]
+	public async Task TwoWayBindingSetMidRunEndsAtTheSourcesValue()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var source = new ValueSource { Value = GetValueBetweenOriginalAndPeak() };
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == PeakProperty.PropertyName ? (double)view.GetValue(PeakProperty) : lastNotifiedValue;
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			var runTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view),
+				() => view.SetBinding(PeakProperty, new Binding(nameof(ValueSource.Value), BindingMode.TwoWay, source: source)));
+
+			await runTask.WaitAsync(waitTimeout);
+			AssertThePeakPropertyIs(view, GetValueBetweenOriginalAndPeak(), "after a TwoWay binding was set during the run");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a TwoWay binding was set during the run");
+			AssertTheTwoWaySourceHoldsTheViewsValue(view, source, "after a TwoWay binding was set during the run");
+
+			source.Value = GetValueBetweenOriginalAndPeak() + (PeakValue - GetValueBetweenOriginalAndPeak()) / 2;
+
+			AssertThePeakPropertyIs(view, source.Value, "after a source change that followed the run: the TwoWay binding set during the run stays in charge");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a source change that followed the run");
+			AssertTheTwoWaySourceHoldsTheViewsValue(view, source, "after a source change that followed the run");
+		});
+	}
+
 	// A VisualState setter outranks the binding but not the run's frames, and leaving the state clears the setter's value with whatever the run left above it
 	[Fact]
 	public async Task VisualStateEnteredWhileRunningThenLeftShowsTheBindingsValue()
