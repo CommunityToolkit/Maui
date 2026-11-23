@@ -366,6 +366,7 @@ sealed class MatrixScenarioRunner : IDisposable
 	readonly List<MatrixRun> runs = [];
 	readonly List<ReplayedWrite> replayLog = [];
 	readonly Dictionary<string, double> lastNotifiedValues = new(StringComparer.Ordinal);
+	readonly List<(string PropertyName, double Value)> valuesThatOtherWritersQueued = [];
 	readonly MatrixOutcome outcome;
 	readonly int finalWriteFrame;
 
@@ -677,7 +678,7 @@ sealed class MatrixScenarioRunner : IDisposable
 	// Only a change that nothing else can explain is a run's: not another writer's write, not a frame of a run that still animates the property, not the app's own animation
 	void CheckThatNoRunWritesAfterItsEndWrite(BindableProperty notifiedProperty, double value, bool isAlreadyReportedAsAChangeAfterEveryRunEnded)
 	{
-		if (isScenarioOver || IsAnotherWriterWriting || IsTheAppsOwnAnimationRunning)
+		if (isScenarioOver || IsAnotherWriterWriting || IsTheAppsOwnAnimationRunning || TryTakeAWriteThatAnotherWriterQueued(notifiedProperty, value))
 		{
 			return;
 		}
@@ -708,6 +709,20 @@ sealed class MatrixScenarioRunner : IDisposable
 		{
 			outcome.WritesAfterARunsEndWrite.Add(FormattableString.Invariant($"{notifiedProperty.PropertyName} changed to {value:0.####} after every run that animates it ended, outside another writer's write"));
 		}
+	}
+
+	bool TryTakeAWriteThatAnotherWriterQueued(BindableProperty notifiedProperty, double value)
+	{
+		var index = valuesThatOtherWritersQueued.IndexOf((notifiedProperty.PropertyName, value));
+
+		if (index < 0)
+		{
+			return false;
+		}
+
+		valuesThatOtherWritersQueued.RemoveAt(index);
+
+		return true;
 	}
 
 	void StartTheScenario()
@@ -1251,7 +1266,7 @@ sealed class MatrixScenarioRunner : IDisposable
 				Act("enter a VisualState", () =>
 				{
 					replayLog.Add(new ReplayedWrite(ReplayedWriteKind.VisualState, StateName: MatrixValues.StateTheWriterEnters));
-					WriteAsAnotherWriter(() => VisualStateManager.GoToState(view, MatrixValues.StateTheWriterEnters));
+					WriteAsAnotherWriter(property, MatrixValues.GetEnteredStateValue(property), () => VisualStateManager.GoToState(view, MatrixValues.StateTheWriterEnters));
 				});
 				break;
 
@@ -1284,7 +1299,7 @@ sealed class MatrixScenarioRunner : IDisposable
 				var otherPropertysValue = MatrixValues.GetOtherWritersValue(otherProperty, MatrixValues.GetLocalStartValue(otherProperty));
 				outcome.OtherAnimatedPropertyWrittenByTheApp = otherProperty.PropertyName;
 				outcome.ValueTheAppWroteToTheOtherAnimatedProperty = otherPropertysValue;
-				Act(FormattableString.Invariant($"app writes {otherPropertysValue:0.####} to {otherProperty.PropertyName}"), () => WriteAsAnotherWriter(() => view.SetValue(otherProperty, otherPropertysValue)));
+				Act(FormattableString.Invariant($"app writes {otherPropertysValue:0.####} to {otherProperty.PropertyName}"), () => WriteAsAnotherWriter(otherProperty, otherPropertysValue, () => view.SetValue(otherProperty, otherPropertysValue)));
 				break;
 
 			case OtherWrite.HandlerThrows:
@@ -1322,7 +1337,7 @@ sealed class MatrixScenarioRunner : IDisposable
 	{
 		lastOtherWritersValue = value;
 		replayLog.Add(new ReplayedWrite(ReplayedWriteKind.LocalValue, value, IsAnEqualWriteInsideAWrite: IsInsideAWriteOfTheProperty() && value == (double)view.GetValue(property)));
-		WriteAsAnotherWriter(() => view.SetValue(property, value));
+		WriteAsAnotherWriter(property, value, () => view.SetValue(property, value));
 	}
 
 	void ClearTheValue()
@@ -1339,7 +1354,7 @@ sealed class MatrixScenarioRunner : IDisposable
 	{
 		lastOtherWritersValue = value;
 		replayLog.Add(new ReplayedWrite(ReplayedWriteKind.StyleAssigned, value, IsAnEqualWriteInsideAWrite: IsInsideAWriteOfTheProperty() && value == (double)view.GetValue(property)));
-		WriteAsAnotherWriter(() => view.Style = CreateStyle(property, value));
+		WriteAsAnotherWriter(property, value, () => view.Style = CreateStyle(property, value));
 	}
 
 	bool IsInsideAWriteOfTheProperty() => BindablePropertyStateReader.Read(view, property).IsBeingSet;
@@ -1353,10 +1368,21 @@ sealed class MatrixScenarioRunner : IDisposable
 
 		lastOtherWritersValue = value;
 		replayLog.Add(new ReplayedWrite(ReplayedWriteKind.SourceValue, value, IsAnEqualWriteInsideAWrite: IsInsideAWriteOfTheProperty() && value == (double)view.GetValue(property)));
-		WriteAsAnotherWriter(() => source.Value = value);
+		WriteAsAnotherWriter(property, value, () => source.Value = value);
 	}
 
-	// BindableObject queues a write made while the property is being set, and that write lands in the drain of the outer write, outside this scope
+	// BindableObject queues a write made while the property is being set and lands it after that set returned, outside this write, so its value tells it apart then
+	void WriteAsAnotherWriter(BindableProperty writtenProperty, double valueItLands, Action write)
+	{
+		if (BindablePropertyStateReader.Read(view, writtenProperty).IsBeingSet)
+		{
+			valuesThatOtherWritersQueued.Add((writtenProperty.PropertyName, valueItLands));
+		}
+
+		WriteAsAnotherWriter(write);
+	}
+
+	// ClearValue, which leaving a VisualState uses too, is never queued, and the other writes here write the value the view already shows
 	void WriteAsAnotherWriter(Action write)
 	{
 		anotherWritersWriteDepth++;
