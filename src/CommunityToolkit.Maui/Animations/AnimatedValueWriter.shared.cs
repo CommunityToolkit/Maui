@@ -25,7 +25,12 @@ sealed class AnimatedValueWriter
 	object? storedValueOfTheFirstPropertyChangedInTheCurrentWrite;
 	double lastWrittenValue;
 	double lastNotifiedValue;
+	double valueShownBeforeTheLastChange;
 	bool isRecording;
+
+	// .NET MAUI hands a value to a TwoWay binding's source only in a write that changes it, never in a ClearValue or a VisualState left,
+	// so the source surely holds the view's value only when the runs' own write made the last change
+	bool isTheLastNotifiedChangeTheRunsOwn = true;
 
 	// .NET MAUI leaves a property whose PropertyChanged handler threw being set for good, so every later write waits behind that one and never lands
 	bool hasAHandlerThrown;
@@ -42,6 +47,7 @@ sealed class AnimatedValueWriter
 		lastSeenValue = view.GetValue(property);
 		lastWrittenValue = ReadValue();
 		lastNotifiedValue = lastWrittenValue;
+		valueShownBeforeTheLastChange = lastWrittenValue;
 		UnderlyingValue = lastWrittenValue;
 	}
 
@@ -55,6 +61,8 @@ sealed class AnimatedValueWriter
 		lastSeenValue = view.GetValue(property);
 		lastWrittenValue = ReadValue();
 		lastNotifiedValue = lastWrittenValue;
+		valueShownBeforeTheLastChange = lastWrittenValue;
+		isTheLastNotifiedChangeTheRunsOwn = true;
 		valuesQueuedBehindAnotherWrite.Clear();
 		doesABindingWriteEveryValueBack = null;
 
@@ -93,10 +101,10 @@ sealed class AnimatedValueWriter
 		}
 
 		// Another writer already moved the view there without a PropertyChanged (a lower-ranked write BindableObject stored silently under another entry),
-		// or, with ClearValue, without a TwoWay binding's source getting it; only a write that changes the value reaches the platform view and the source
-		if (ReadValue() == UnderlyingValue && lastWrittenValue != UnderlyingValue && (lastNotifiedValue != UnderlyingValue || doesABindingWriteEveryValueBack is true))
+		// or after the runs' last change, a ClearValue for one, maybe without a TwoWay binding's source getting it
+		if (ReadValue() == UnderlyingValue && (lastNotifiedValue != UnderlyingValue || (!isTheLastNotifiedChangeTheRunsOwn && doesABindingWriteEveryValueBack is true)))
 		{
-			Write(lastWrittenValue);
+			WriteAValueThatLeavesTheUnderlyingValue();
 		}
 
 		return Write(UnderlyingValue);
@@ -119,6 +127,19 @@ sealed class AnimatedValueWriter
 
 		lastSeenValue = storedValue;
 		RecordStoredValue((double)storedValue);
+	}
+
+	// Only a write that changes the value reaches the platform view and a TwoWay binding's source, so the end write comes right after one of a value the view showed or the runs wrote
+	void WriteAValueThatLeavesTheUnderlyingValue()
+	{
+		var valueThatLeavesIt = lastNotifiedValue != UnderlyingValue ? lastNotifiedValue
+			: lastWrittenValue != UnderlyingValue ? lastWrittenValue
+			: valueShownBeforeTheLastChange;
+
+		if (valueThatLeavesIt != UnderlyingValue)
+		{
+			Write(valueThatLeavesIt);
+		}
 	}
 
 	// Returns false when the write is queued, behind another writer's write or inside one of the runs' own writes
@@ -196,20 +217,32 @@ sealed class AnimatedValueWriter
 		}
 
 		var storedValue = view.GetValue(property);
+		var notifiedValue = (double)storedValue;
 		lastSeenValue = storedValue;
-		lastNotifiedValue = (double)storedValue;
+
+		if (notifiedValue != lastNotifiedValue)
+		{
+			valueShownBeforeTheLastChange = lastNotifiedValue;
+		}
+
+		lastNotifiedValue = notifiedValue;
 
 		if (writeDepth > 0)
 		{
 			storedValueOfTheFirstPropertyChangedInTheCurrentWrite ??= storedValue;
 		}
 
-		// A write equal to one the runs made inside the same write can be a TwoWay binding's write-back, which counts as the runs' own
-		if (writeDepth is 0 || !valuesWrittenInTheCurrentWrite.Contains((double)storedValue))
+		isTheLastNotifiedChangeTheRunsOwn = IsTheRunsOwnChange(notifiedValue);
+
+		if (!isTheLastNotifiedChangeTheRunsOwn)
 		{
-			RecordStoredValue((double)storedValue);
+			UnderlyingValue = notifiedValue;
 		}
 	}
+
+	// A write equal to one the runs made inside the same write can be a TwoWay binding's write-back, which counts as the runs' own
+	bool IsTheRunsOwnChange(double notifiedValue) =>
+		(writeDepth > 0 && valuesWrittenInTheCurrentWrite.Contains(notifiedValue)) || valuesQueuedBehindAnotherWrite.Contains(notifiedValue);
 
 	void RecordWhetherAnEqualWriteFollowed(bool didAnEqualWriteFollow, double value)
 	{
