@@ -50,7 +50,8 @@ public class FadeAnimationTests : ToAnimationTestBase<FadeAnimation>
 				opacities => opacities.All(opacity => opacity > fadedOpacity + opacityTolerance) && opacities[^1] < originalOpacity - 0.2,
 				() => animation.Trigger(behavior, CancellationToken.None), () => fadedAgainTask = TriggerAgainAndWaitForFadeOutAsync(border, behavior), _ => animation.WaitForEndedAnimationsAsync(1));
 
-			await AssertOriginalOpacityAfterTriggeredAgainAsync(handler, border, behavior, animation, fadedAgainTask!);
+			Assert.NotNull(fadedAgainTask);
+			await AssertOriginalOpacityAfterTriggeredAgainAsync(handler, border, behavior, animation, fadedAgainTask);
 		});
 	}
 
@@ -73,7 +74,8 @@ public class FadeAnimationTests : ToAnimationTestBase<FadeAnimation>
 				opacities => opacities.Any(opacity => opacity <= fadedOpacity + opacityTolerance) && opacities[^1] >= fadedOpacity + 0.3 && opacities[^1] < originalOpacity - opacityTolerance,
 				() => animation.Trigger(behavior, CancellationToken.None), () => fadedAgainTask = TriggerAgainAndWaitForFadeOutAsync(border, behavior), _ => animation.WaitForEndedAnimationsAsync(1));
 
-			await AssertOriginalOpacityAfterTriggeredAgainAsync(handler, border, behavior, animation, fadedAgainTask!);
+			Assert.NotNull(fadedAgainTask);
+			await AssertOriginalOpacityAfterTriggeredAgainAsync(handler, border, behavior, animation, fadedAgainTask);
 		});
 	}
 
@@ -103,10 +105,12 @@ public class FadeAnimationTests : ToAnimationTestBase<FadeAnimation>
 					fadedAgainTask = WaitForOpacityAsync(border, opacity => opacity <= fadedOpacity + opacityTolerance);
 					secondFade = secondAnimation.Animate(border);
 				});
-			await Task.WhenAll(firstFade, secondFade!).WaitAsync(waitTimeout);
+			Assert.NotNull(secondFade);
+			Assert.NotNull(fadedAgainTask);
+			await Task.WhenAll(firstFade, secondFade).WaitAsync(waitTimeout);
 
 			// The wait task completes through a continuation, so it can trail the end of the run by a moment
-			Assert.True(await Record.ExceptionAsync(() => fadedAgainTask!) is null, "The second animation did not fade the view out.");
+			Assert.True(await Record.ExceptionAsync(() => fadedAgainTask) is null, "The second animation did not fade the view out.");
 			AssertOpacity(handler, border, originalOpacity, "after both animations ended");
 		});
 	}
