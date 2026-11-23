@@ -37,7 +37,7 @@ public partial class FlipVerticalAnimation() : RotateAnimation(FlipVerticalAnima
 	async Task FlipAsync(VisualElement view, CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
-var projectionTracker = FlipProjection.StartTracking(view);
+		var projectionTracker = FlipProjection.StartTracking(view);
 		try
 		{
 			StopAnimationsOf(view, VisualElement.RotationXProperty, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateXToAsync));
