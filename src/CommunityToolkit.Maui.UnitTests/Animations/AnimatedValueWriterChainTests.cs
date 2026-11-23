@@ -53,6 +53,12 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		ByGivingItsBindingContext,
 	}
 
+	public enum EndOfTheRun
+	{
+		NaturalEnd,
+		TokenCancelledBetweenFrames,
+	}
+
 	public static TheoryData<string, string, string, bool> ChainsOfTwoRuns { get; } = BuildChainsOfTwoRuns();
 
 	public static TheoryData<string, string, bool, bool> AnimationsAndWhetherToCancelTheRunAndToKeepTheTickerRunning { get; } = BuildAnimationsAndWhetherToCancelTheRunAndToKeepTheTickerRunning();
@@ -68,6 +74,10 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 	public static TheoryData<string, string> AnimationsWithAnAnimatedProperty { get; } = new(animationsWithAnAnimatedProperty);
 
 	public static TheoryData<string, string, TwoWayBindingStartedMidRun> AnimationsWithEveryWayATwoWayBindingStartsMidRun { get; } = BuildAnimationsWithEveryWayATwoWayBindingStartsMidRun();
+
+	public static TheoryData<string, TwoWayBindingStartedMidRun, EndOfTheRun, string> AnimationsWithEveryWayATwoWayBindingStartsMidRunEveryEndAndTickerTiming { get; } = BuildAnimationsWithEveryWayATwoWayBindingStartsMidRunEveryEndAndTickerTiming();
+
+	public static TheoryData<string, string> AnimationsWithEveryTickerTiming { get; } = BuildAnimationsWithEveryTickerTiming();
 
 	// RotateAnimation's final frame turns the view by its full Rotation, so its end write changes the value again
 	public static TheoryData<string, string> AnimationsWhoseFinalFrameWritesTheOriginalValue { get; } = new(animationsWithAnAnimatedProperty.Where(animated => animated.Animation is not nameof(RotateAnimation)));
@@ -1228,6 +1238,96 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		}
 	}, TestContext.Current.CancellationToken);
 
+	// Started inside a frame's write with a source that holds that frame, such a binding's first write-back is an equal write, which looks like another writer's
+	// until the next changed value is written back too (AnimationWriteContract.md, Other writer)
+	[Theory]
+	[MemberData(nameof(AnimationsWithEveryWayATwoWayBindingStartsMidRunEveryEndAndTickerTiming))]
+	public void Animate_TwoWayBindingWhoseSourceHoldsTheFrameStartedInsideThatFramesPropertyChanged_EndsAtTheOriginalValueOrTheBindingsValue(string animationName, TwoWayBindingStartedMidRun bindingStart, EndOfTheRun endOfTheRun, string tickerTimingName)
+	{
+		const double endTolerance = 1e-9;
+		var animation = Enum.Parse<MatrixAnimation>(animationName);
+		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		var largestDistanceOfARunWithoutAnotherWriter = MeasureTheLargestDistanceFromTheOriginalValue(animation, timing, view => PrepareATwoWayBindingThatStartsMidRun(view, property, bindingStart));
+		using var rig = new ManualFrameRig(timing);
+		PrepareATwoWayBindingThatStartsMidRun(rig.View, property, bindingStart);
+		var originalValue = rig.GetValue(property);
+		BindingSource? source = null;
+		var bindingsValue = double.NaN;
+		var largestDistance = 0.0;
+		using var cancellation = new CancellationTokenSource();
+
+		rig.View.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != property.PropertyName)
+			{
+				return;
+			}
+
+			var value = rig.GetValue(property);
+			largestDistance = Math.Max(largestDistance, Math.Abs(value - originalValue));
+
+			if (source is null && rig.IsFiringAFrame && rig.FrameCount >= frameToActOn && value != originalValue)
+			{
+				bindingsValue = value;
+				source = new BindingSource { Value = value };
+				StartATwoWayBinding(rig.View, property, source, bindingStart);
+			}
+		};
+
+		var runTask = MatrixAnimations.Create(animation).Animate(rig.View, cancellation.Token);
+		rig.PumpUntil(() => runTask.IsCompleted && rig.View.GetTickingAnimationCount() is 0, () => CancelFromFrame(rig, cancellation, endOfTheRun));
+		rig.PumpQuietFrames();
+
+		var endValue = rig.GetValue(property);
+		var description = FormattableString.Invariant($"{animation}, binding started {bindingStart} with {bindingsValue}, {endOfTheRun}: original {originalValue}, {rig.DescribeSync(property)}, source {source?.Value}, largest distance {largestDistance} (a run alone {largestDistanceOfARunWithoutAnotherWriter}), {runTask.Status}");
+		Assert.NotNull(source);
+		Assert.True(Math.Abs(endValue - originalValue) <= endTolerance || Math.Abs(endValue - bindingsValue) <= endTolerance, "the run ends at the original value or at the binding's value: " + description);
+		Assert.True(Math.Abs(source.Value - endValue) <= endTolerance, "the source holds the value the view shows: " + description);
+		Assert.True(rig.IsInSync(property), description);
+		Assert.Empty(rig.EscapedExceptions);
+
+		if (MatrixValues.IsTranslation(property))
+		{
+			Assert.True(largestDistance <= largestDistanceOfARunWithoutAnotherWriter + endTolerance, "a translation does not drift away: " + description);
+		}
+	}
+
+	// Nothing else writes the property: the source only starts telling the binding about the values the binding wrote to it
+	[Theory]
+	[MemberData(nameof(AnimationsWithEveryTickerTiming))]
+	public void Animate_TwoWayBindingWhoseSourceStartsRaisingPropertyChangedMidRun_EndsAtTheOriginalValue(string animationName, string tickerTimingName)
+	{
+		const double endTolerance = 1e-9;
+		var animation = Enum.Parse<MatrixAnimation>(animationName);
+		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		var largestDistanceOfARunWithoutAnotherWriter = MeasureTheLargestDistanceFromTheOriginalValue(animation, timing, _ => { });
+		using var rig = new ManualFrameRig(timing);
+		var originalValue = rig.GetValue(property);
+		var source = new SourceThatStartsRaisingPropertyChangedLater { Value = originalValue };
+		rig.View.SetBinding(property, new Binding(nameof(SourceThatStartsRaisingPropertyChangedLater.Value), BindingMode.TwoWay, source: source));
+		var largestDistance = 0.0;
+
+		rig.View.PropertyChanged += (_, e) => largestDistance = e.PropertyName == property.PropertyName ? Math.Max(largestDistance, Math.Abs(rig.GetValue(property) - originalValue)) : largestDistance;
+
+		var runTask = MatrixAnimations.Create(animation).Animate(rig.View, TestContext.Current.CancellationToken);
+		rig.PumpUntil(() => runTask.IsCompleted && rig.View.GetTickingAnimationCount() is 0, () => source.IsRaisingPropertyChanged |= rig.FrameCount >= frameToActOn);
+		rig.PumpQuietFrames();
+
+		var description = FormattableString.Invariant($"{animation}: original {originalValue}, {rig.DescribeSync(property)}, source {source.Value}, largest distance {largestDistance} (a run alone {largestDistanceOfARunWithoutAnotherWriter})");
+		Assert.True(Math.Abs(rig.GetValue(property) - originalValue) <= endTolerance, "a run that nothing else wrote returns to the original value: " + description);
+		Assert.Equal(rig.GetValue(property), source.Value);
+		Assert.True(rig.IsInSync(property), description);
+		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
+		Assert.Empty(rig.EscapedExceptions);
+
+		if (MatrixValues.IsTranslation(property))
+		{
+			Assert.True(largestDistance <= largestDistanceOfARunWithoutAnotherWriter + endTolerance, "a translation does not drift away: " + description);
+		}
+	}
+
 	// BindableObject runs a clear at once, inside the run's write, and the cancelled run settles after that write, so it ends at the value the clear showed
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[InlineData(nameof(BounceAnimation), nameof(VisualElement.TranslationY))]
@@ -1455,6 +1555,42 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		return animations;
 	}
 
+	static TheoryData<string, TwoWayBindingStartedMidRun, EndOfTheRun, string> BuildAnimationsWithEveryWayATwoWayBindingStartsMidRunEveryEndAndTickerTiming()
+	{
+		var rows = new TheoryData<string, TwoWayBindingStartedMidRun, EndOfTheRun, string>();
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var bindingStart in Enum.GetValues<TwoWayBindingStartedMidRun>())
+			{
+				foreach (var endOfTheRun in Enum.GetValues<EndOfTheRun>())
+				{
+					foreach (var timing in Enum.GetValues<TickerTiming>())
+					{
+						rows.Add(animation.ToString(), bindingStart, endOfTheRun, timing.ToString());
+					}
+				}
+			}
+		}
+
+		return rows;
+	}
+
+	static TheoryData<string, string> BuildAnimationsWithEveryTickerTiming()
+	{
+		var rows = new TheoryData<string, string>();
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var timing in Enum.GetValues<TickerTiming>())
+			{
+				rows.Add(animation.ToString(), timing.ToString());
+			}
+		}
+
+		return rows;
+	}
+
 	static void StartATwoWayBinding(VisualElement view, BindableProperty property, BindingSource source, TwoWayBindingStartedMidRun bindingStart)
 	{
 		switch (bindingStart)
@@ -1470,6 +1606,41 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 			default:
 				throw new ArgumentOutOfRangeException(nameof(bindingStart), bindingStart, null);
 		}
+	}
+
+	// A binding declared without a BindingContext applies the property's default value
+	static void PrepareATwoWayBindingThatStartsMidRun(VisualElement view, BindableProperty property, TwoWayBindingStartedMidRun bindingStart)
+	{
+		if (bindingStart is TwoWayBindingStartedMidRun.ByGivingItsBindingContext)
+		{
+			view.SetBinding(property, new Binding(nameof(BindingSource.Value), BindingMode.TwoWay));
+		}
+	}
+
+	static void CancelFromFrame(ManualFrameRig rig, CancellationTokenSource cancellation, EndOfTheRun endOfTheRun)
+	{
+		const int frameOfTheCancel = 7;
+
+		if (endOfTheRun is EndOfTheRun.TokenCancelledBetweenFrames && rig.FrameCount >= frameOfTheCancel && !cancellation.IsCancellationRequested)
+		{
+			cancellation.Cancel();
+		}
+	}
+
+	static double MeasureTheLargestDistanceFromTheOriginalValue(MatrixAnimation animation, TickerTiming timing, Action<VisualElement> prepareView)
+	{
+		using var rig = new ManualFrameRig(timing);
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		prepareView(rig.View);
+		var originalValue = rig.GetValue(property);
+		var largestDistance = 0.0;
+
+		rig.View.PropertyChanged += (_, e) => largestDistance = e.PropertyName == property.PropertyName ? Math.Max(largestDistance, Math.Abs(rig.GetValue(property) - originalValue)) : largestDistance;
+
+		var runTask = MatrixAnimations.Create(animation).Animate(rig.View);
+		rig.PumpUntil(() => runTask.IsCompleted);
+
+		return largestDistance;
 	}
 
 	static void WriteBetweenTwoFrames(VisualElement view, BindableProperty property, BindingSource source, WriteBetweenFrames writeBetweenFrames)
@@ -1642,5 +1813,27 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 	sealed class SourceThatRaisesNoPropertyChanged
 	{
 		public double Value { get; set; }
+	}
+
+	// A view model that turns its notifications on late hands a TwoWay binding the values it got only from then on
+	sealed class SourceThatStartsRaisingPropertyChangedLater : INotifyPropertyChanged
+	{
+		public event PropertyChangedEventHandler? PropertyChanged;
+
+		public bool IsRaisingPropertyChanged { get; set; }
+
+		public double Value
+		{
+			get;
+			set
+			{
+				field = value;
+
+				if (IsRaisingPropertyChanged)
+				{
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+				}
+			}
+		}
 	}
 }

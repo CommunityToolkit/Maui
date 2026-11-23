@@ -40,6 +40,7 @@ enum StartingValueSource
 	OneWayBindingThroughBindingContext,
 	DynamicResource,
 	TwoWayBindingWithoutABindingContext,
+	TwoWayBindingWhoseSourceConvertsUnits,
 }
 
 enum OtherWrite
@@ -60,6 +61,9 @@ enum OtherWrite
 	HandlerThrows,
 	AppSetsATwoWayBinding,
 	BindingContextGivenToATwoWayBinding,
+	HandlerSnapsFramesToAGrid,
+	AppSetsATwoWayBindingToTheCurrentValue,
+	BindingContextWithTheCurrentValueGivenToATwoWayBinding,
 }
 
 enum WriteMoment
@@ -91,6 +95,9 @@ enum RunEnding
 	TokenCancelledBeforeAnimate,
 	CancelAnimationsThenTokenCancelledBetweenFrames,
 	ReplacingRunStartedThenTokenCancelledBetweenFrames,
+	AnimationBehaviorOfAnotherAnimationTriggeredBetweenFrames,
+	TokenCancelledInsideTheEndWriteOfANaturalEnd,
+	TokenCancelledInTheTurnOfANaturalEnd,
 }
 
 enum RestoreReaction
@@ -176,6 +183,10 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 
 	public bool IsP0Only => Start is StartingValueSource.TwoWayBindingThatRoundsBack;
 
+	// Every other write of these rows answers a frame of the run inside its write, so a translation's frames keep riding on the original value (AnimationWriteContract.md, translation frames)
+	public bool IsJudgedByTheTranslationFrameRule => MatrixAnimations.GetKind(Animation) is AnimatedPropertyKind.Translation && SecondWrite is OtherWrite.None && Family is "A" or "G" or "I" or "M"
+		&& Write is OtherWrite.None or OtherWrite.HandlerWritesTheValueItWasTold or OtherWrite.HandlerClampsFrames or OtherWrite.HandlerRejectsFramesWithThePreviousValue or OtherWrite.HandlerSnapsFramesToAGrid;
+
 	static string DescribeStart(StartingValueSource start) => start switch
 	{
 		StartingValueSource.DefaultValue => "default value",
@@ -190,6 +201,7 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 		StartingValueSource.OneWayBindingThroughBindingContext => "OneWay binding through BindingContext",
 		StartingValueSource.DynamicResource => "DynamicResource",
 		StartingValueSource.TwoWayBindingWithoutABindingContext => "TwoWay binding declared without a BindingContext",
+		StartingValueSource.TwoWayBindingWhoseSourceConvertsUnits => "TwoWay binding whose source converts units",
 		_ => throw new ArgumentOutOfRangeException(nameof(start), start, null)
 	};
 
@@ -221,6 +233,9 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 			OtherWrite.HandlerThrows => "handler throws",
 			OtherWrite.AppSetsATwoWayBinding => "app sets a TwoWay binding",
 			OtherWrite.BindingContextGivenToATwoWayBinding => "the TwoWay binding is given its BindingContext",
+			OtherWrite.HandlerSnapsFramesToAGrid => "handler snaps frames to a grid",
+			OtherWrite.AppSetsATwoWayBindingToTheCurrentValue => "app sets a TwoWay binding whose source holds the value the view shows",
+			OtherWrite.BindingContextWithTheCurrentValueGivenToATwoWayBinding => "the TwoWay binding is given a BindingContext that holds the value the view shows",
 			_ => throw new ArgumentOutOfRangeException(nameof(write), write, null)
 		};
 
@@ -259,6 +274,9 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 		RunEnding.TokenCancelledBeforeAnimate => "token cancelled before Animate",
 		RunEnding.CancelAnimationsThenTokenCancelledBetweenFrames => "CancelAnimations, then the token cancelled in the same turn, between frames 6 and 7",
 		RunEnding.ReplacingRunStartedThenTokenCancelledBetweenFrames => $"replacing run{secondAnimation} started, then the first run's token cancelled in the same turn, between frames 6 and 7",
+		RunEnding.AnimationBehaviorOfAnotherAnimationTriggeredBetweenFrames => "an AnimationBehavior of another animation triggered between frames 6 and 7",
+		RunEnding.TokenCancelledInsideTheEndWriteOfANaturalEnd => "natural end, its token cancelled inside the PropertyChanged of its end write",
+		RunEnding.TokenCancelledInTheTurnOfANaturalEnd => "natural end, its token cancelled in that turn, before its Task ended",
 		_ => throw new ArgumentOutOfRangeException(nameof(ending), ending, null)
 	};
 
@@ -457,20 +475,27 @@ static class MatrixScenarios
 
 	public static bool IsBindingStart(StartingValueSource start) => start is StartingValueSource.OneWayBinding or StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet
 		or StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues or StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue or StartingValueSource.TwoWayBindingThatRoundsBack
-		or StartingValueSource.OneWayBindingThroughBindingContext or StartingValueSource.TwoWayBindingWithoutABindingContext;
+		or StartingValueSource.OneWayBindingThroughBindingContext or StartingValueSource.TwoWayBindingWithoutABindingContext or StartingValueSource.TwoWayBindingWhoseSourceConvertsUnits;
 
 	public static bool IsTwoWayStart(StartingValueSource start) => start is StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet or StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues
-		or StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue or StartingValueSource.TwoWayBindingThatRoundsBack or StartingValueSource.TwoWayBindingWithoutABindingContext;
+		or StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue or StartingValueSource.TwoWayBindingThatRoundsBack or StartingValueSource.TwoWayBindingWithoutABindingContext
+		or StartingValueSource.TwoWayBindingWhoseSourceConvertsUnits;
+
+	public static bool DoesTheAppSetATwoWayBinding(OtherWrite write) => write is OtherWrite.AppSetsATwoWayBinding or OtherWrite.AppSetsATwoWayBindingToTheCurrentValue;
 
 	// A binding the app sets during the run stays in charge after it, so P0-b and the later change follow its source
-	public static bool HasATwoWayBinding(MatrixScenario scenario) => IsTwoWayStart(scenario.Start) || scenario.Write is OtherWrite.AppSetsATwoWayBinding;
+	public static bool HasATwoWayBinding(MatrixScenario scenario) => IsTwoWayStart(scenario.Start) || DoesTheAppSetATwoWayBinding(scenario.Write);
 
-	public static bool HasABinding(MatrixScenario scenario) => IsBindingStart(scenario.Start) || scenario.Write is OtherWrite.AppSetsATwoWayBinding;
+	public static bool HasABinding(MatrixScenario scenario) => IsBindingStart(scenario.Start) || DoesTheAppSetATwoWayBinding(scenario.Write);
+
+	// A TwoWay binding writes every changed value back, so an equal write inside the run's write can be its write-back (AnimationWriteContract.md L2)
+	public static bool DoesABindingWriteEveryValueBack(MatrixScenario scenario) => IsTwoWayStart(scenario.Start) && scenario.Start is not StartingValueSource.TwoWayBindingWithoutABindingContext;
 
 	public static bool IsEndingInsideAHandler(RunEnding ending) => ending is RunEnding.TokenCancelledInsideAFramesPropertyChanged or RunEnding.TokenCancelledAndNewRunStartedInsideAFramesPropertyChanged
 		or RunEnding.NestedRunStartedInsideAFramesPropertyChanged or RunEnding.HandlerThrowsOnAFrame;
 
-	public static bool IsEndingBetweenFrames(RunEnding ending) => GetTheTakeoverAlone(ending) is RunEnding.TokenCancelledBetweenFrames or RunEnding.ReplacingRunStartedBetweenFrames or RunEnding.CancelAnimationsBetweenFrames;
+	public static bool IsEndingBetweenFrames(RunEnding ending) => GetTheTakeoverAlone(ending) is RunEnding.TokenCancelledBetweenFrames or RunEnding.ReplacingRunStartedBetweenFrames or RunEnding.CancelAnimationsBetweenFrames
+		or RunEnding.AnimationBehaviorOfAnotherAnimationTriggeredBetweenFrames;
 
 	public static bool DoesEndingStartASecondRun(RunEnding ending) => GetTheTakeoverAlone(ending) is RunEnding.TokenCancelledAndNewRunStartedInsideAFramesPropertyChanged or RunEnding.NestedRunStartedInsideAFramesPropertyChanged
 		or RunEnding.ReplacingRunStartedBetweenFrames;
@@ -498,6 +523,11 @@ static class MatrixScenarios
 		AddLateHandlerScenarios(scenarios);
 		AddJustBeforeTheFinalWriteScenarios(scenarios);
 		AddTwoWayBindingThatStartsMidRunScenarios(scenarios);
+		AddRestoreReactionToAnAnimationBehaviorScenarios(scenarios);
+		AddTwoWayBindingThatStartsWritingBackWithAnEqualWriteScenarios(scenarios);
+		AddUnitConvertingTwoWayScenarios(scenarios);
+		AddSnappingHandlerScenarios(scenarios);
+		AddCancelAtTheNaturalEndScenarios(scenarios);
 
 		return [.. scenarios.GroupBy(scenario => scenario.Family, StringComparer.Ordinal).SelectMany(family => family.Select((scenario, index) => scenario with { Key = FormattableString.Invariant($"{family.Key}{index:00000}") }))];
 	}
@@ -606,6 +636,12 @@ static class MatrixScenarios
 		var kind = MatrixAnimations.GetKind(animation);
 		ending = GetTheTakeoverAlone(ending);
 
+		// Their own families generate these endings
+		if (ending is RunEnding.AnimationBehaviorOfAnotherAnimationTriggeredBetweenFrames or RunEnding.TokenCancelledInsideTheEndWriteOfANaturalEnd or RunEnding.TokenCancelledInTheTurnOfANaturalEnd)
+		{
+			return false;
+		}
+
 		// .NET MAUI's CancelAnimations stops only animations under its own handles, which the keyframe runs do not use
 		if (ending is RunEnding.CancelAnimationsBetweenFrames && kind is not AnimatedPropertyKind.ToAnimation)
 		{
@@ -635,6 +671,7 @@ static class MatrixScenarios
 
 			case OtherWrite.HandlerRejectsFramesWithThePreviousValue:
 			case OtherWrite.HandlerClampsFrames:
+			case OtherWrite.HandlerSnapsFramesToAGrid:
 				return ending is RunEnding.NaturalEnd or RunEnding.TokenCancelledBetweenFrames or RunEnding.TokenCancelledInsideAFramesPropertyChanged;
 
 			case OtherWrite.AppWritesTheOtherAnimatedProperty:
@@ -1064,6 +1101,147 @@ static class MatrixScenarios
 								}
 							}
 						}
+					}
+				}
+			}
+		}
+	}
+
+	// AnimationBehavior stops every running animation of its view, attention seekers too, before its own run starts
+	static void AddRestoreReactionToAnAnimationBehaviorScenarios(List<MatrixScenario> scenarios)
+	{
+		StartingValueSource[] starts = [StartingValueSource.LocalValue, StartingValueSource.OneWayBinding, StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet];
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var start in starts)
+			{
+				foreach (var write in IsBindingStart(start) ? new[] { OtherWrite.None, OtherWrite.AppWritesALocalValue, OtherWrite.BindingSourceChanges } : [OtherWrite.None, OtherWrite.AppWritesALocalValue])
+				{
+					foreach (var reaction in new[] { RestoreReaction.StartsARun, RestoreReaction.StartsARunAndCancelsIt })
+					{
+						foreach (var secondAnimation in MatrixAnimations.GetAnimationsSharingThePrimaryProperty(animation).Prepend(animation))
+						{
+							foreach (var timing in timings)
+							{
+								scenarios.Add(new MatrixScenario(animation, start, write, write is OtherWrite.None ? WriteMoment.None : WriteMoment.BetweenFrames, RunEnding.AnimationBehaviorOfAnotherAnimationTriggeredBetweenFrames, timing)
+								{
+									Family = "C",
+									Reaction = reaction,
+									SecondAnimation = secondAnimation
+								});
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Set inside a frame's write, such a binding's first write-back is an equal write, which looks like another writer's until the next changed value is written back too
+	static void AddTwoWayBindingThatStartsWritingBackWithAnEqualWriteScenarios(List<MatrixScenario> scenarios)
+	{
+		(OtherWrite Write, StartingValueSource[] Starts)[] writers =
+		[
+			(OtherWrite.AppSetsATwoWayBindingToTheCurrentValue, [StartingValueSource.LocalValue, StartingValueSource.DefaultValue, StartingValueSource.OneWayBinding]),
+			(OtherWrite.BindingContextWithTheCurrentValueGivenToATwoWayBinding, [StartingValueSource.TwoWayBindingWithoutABindingContext]),
+		];
+		RunEnding[] endings = [RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames, RunEnding.CancelAnimationsBetweenFrames, RunEnding.ReplacingRunStartedBetweenFrames];
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var (write, starts) in writers)
+			{
+				foreach (var start in starts)
+				{
+					foreach (var moment in new[] { WriteMoment.BetweenFrames, WriteMoment.InsideAFramesPropertyChanged })
+					{
+						foreach (var ending in endings.Where(ending => IsValidOneWriterCombination(animation, write, moment, ending)))
+						{
+							foreach (var secondAnimation in GetSecondAnimations(animation, ending, shouldIncludeAnimationsSharingAnotherProperty: true))
+							{
+								foreach (var timing in timings)
+								{
+									scenarios.Add(new MatrixScenario(animation, start, write, moment, ending, timing) { Family = "K", SecondAnimation = secondAnimation });
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// A source that stores another unit (pixels, radians, percent) writes the run's values back one rounding step off
+	static void AddUnitConvertingTwoWayScenarios(List<MatrixScenario> scenarios)
+	{
+		(OtherWrite Write, WriteMoment Moment)[] writes = [(OtherWrite.None, WriteMoment.None), (OtherWrite.BindingSourceChanges, WriteMoment.BetweenFrames), (OtherWrite.AppWritesALocalValue, WriteMoment.BetweenFrames)];
+		RunEnding[] endings = [RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames, RunEnding.ReplacingRunStartedBetweenFrames, RunEnding.CancelAnimationsBetweenFrames];
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var (write, moment) in writes)
+			{
+				foreach (var ending in endings.Where(ending => IsValidOneWriterCombination(animation, write, moment, ending)))
+				{
+					foreach (var secondAnimation in GetSecondAnimations(animation, ending))
+					{
+						foreach (var timing in timings)
+						{
+							scenarios.Add(new MatrixScenario(animation, StartingValueSource.TwoWayBindingWhoseSourceConvertsUnits, write, moment, ending, timing) { Family = "L", SecondAnimation = secondAnimation });
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// An answer that is not the frame's value holds the run's offset, which a translation must not add again in the next frame
+	static void AddSnappingHandlerScenarios(List<MatrixScenario> scenarios)
+	{
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var start in new[] { StartingValueSource.LocalValue, StartingValueSource.OneWayBinding })
+			{
+				foreach (var ending in new[] { RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames, RunEnding.TokenCancelledInsideAFramesPropertyChanged })
+				{
+					foreach (var timing in timings)
+					{
+						scenarios.Add(new MatrixScenario(animation, start, OtherWrite.HandlerSnapsFramesToAGrid, WriteMoment.OnEveryFrame, ending, timing) { Family = "M" });
+					}
+				}
+			}
+		}
+	}
+
+	// A token cancelled once the run reached its end, but before its Task ended, ends the Task canceled (AnimationWriteContract.md P0-d, Task status)
+	static void AddCancelAtTheNaturalEndScenarios(List<MatrixScenario> scenarios)
+	{
+		foreach (var animation in MatrixAnimations.All)
+		{
+			var kind = MatrixAnimations.GetKind(animation);
+
+			foreach (var start in mainStarts)
+			{
+				foreach (var timing in timings)
+				{
+					// A translation's final frame already shows the other writer's value, so only another kind's end write raises a PropertyChanged then.
+					// Under an active VisualState the app's local value never shows, so the run's end write shows nothing new
+					if (kind is not AnimatedPropertyKind.Translation && start is not StartingValueSource.VisualStateSetterOverALocalValue)
+					{
+						scenarios.Add(new MatrixScenario(animation, start, OtherWrite.AppWritesALocalValue, WriteMoment.BetweenFrames, RunEnding.TokenCancelledInsideTheEndWriteOfANaturalEnd, timing) { Family = "N" });
+					}
+
+					// Rotate's final frame turns the view by its full Rotation, so its end write changes the value with no other writer too
+					if (animation is MatrixAnimation.Rotate)
+					{
+						scenarios.Add(new MatrixScenario(animation, start, OtherWrite.None, WriteMoment.None, RunEnding.TokenCancelledInsideTheEndWriteOfANaturalEnd, timing) { Family = "N" });
+					}
+
+					// A To run's Task ends in the turn of its end write; a keyframe run's Task ends in a later turn
+					if (kind is not AnimatedPropertyKind.ToAnimation)
+					{
+						scenarios.Add(new MatrixScenario(animation, start, OtherWrite.None, WriteMoment.None, RunEnding.TokenCancelledInTheTurnOfANaturalEnd, timing) { Family = "N" });
 					}
 				}
 			}

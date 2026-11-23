@@ -1,0 +1,208 @@
+using System.ComponentModel;
+using CommunityToolkit.Maui.UnitTests.Mocks;
+using Xunit;
+
+namespace CommunityToolkit.Maui.UnitTests.Animations;
+
+// A translation rides on another writer's value, never on an answer to its own frame, which already holds the run's offset (AnimationWriteContract.md, translation frames)
+public class TranslationAnswerTests : BaseAnimationTest
+{
+	const double halfPixel = 0.5;
+	const double gridStep = 4;
+	const int repeatedRuns = 5;
+
+	// Off the half-pixel and grid steps, so the snapping answers differ from most frames
+	const double offsetFromTheGrid = 0.3;
+
+	public static TheoryData<string, string> TranslationsWithEveryTickerTiming { get; } = BuildTranslationsWithEveryTickerTiming();
+
+	[Theory]
+	[MemberData(nameof(TranslationsWithEveryTickerTiming))]
+	public void Animate_PropertyChangedHandlerThatSnapsTheTranslationToHalfPixels_KeepsTheFramesWithinTheKeyframeRangeAndEndsAtItsLastAnswer(string animationName, string tickerTimingName)
+	{
+		var animation = Enum.Parse<MatrixAnimation>(animationName);
+		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		var (lowestOffset, highestOffset) = MeasureTheKeyframeRange(animation, timing);
+		using var rig = new ManualFrameRig(timing);
+		rig.View.SetValue(property, rig.GetValue(property) + offsetFromTheGrid);
+		var originalValue = rig.GetValue(property);
+		var snapper = new HalfPixelSnapper(rig.View, property);
+		var notifiedValues = RecordTheNotifiedValues(rig, property);
+
+		var runTask = MatrixAnimations.Create(animation).Animate(rig.View, TestContext.Current.CancellationToken);
+		rig.PumpUntil(() => runTask.IsCompleted && rig.View.GetTickingAnimationCount() is 0);
+		rig.PumpQuietFrames();
+
+		var description = FormattableString.Invariant($"{animation}: original {originalValue}, keyframe range [{lowestOffset}, {highestOffset}], answers {snapper.AnswerCount}, last answer {snapper.LastAnswer}, {rig.DescribeSync(property)}; frames {string.Join(", ", notifiedValues)}");
+		Assert.True(snapper.AnswerCount > 0, "the handler must answer a frame: " + description);
+		AssertWithinTheKeyframeRange(notifiedValues, originalValue, lowestOffset, highestOffset, halfPixel, description);
+		Assert.True(rig.GetValue(property) == snapper.LastAnswer, "the run ends at the value the other writer left (AnimationWriteContract.md P2-other-writer): " + description);
+		Assert.True(rig.IsInSync(property), description);
+		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
+	// Its ConvertBack rounds, so only P0 judges the end (AnimationWriteContract.md); the frames must still stay in range
+	[Theory]
+	[MemberData(nameof(TranslationsWithEveryTickerTiming))]
+	public void Animate_TwoWayBindingToAViewModelThatSnapsToAGrid_KeepsTheFramesWithinTheKeyframeRange(string animationName, string tickerTimingName)
+	{
+		var animation = Enum.Parse<MatrixAnimation>(animationName);
+		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		var (lowestOffset, highestOffset) = MeasureTheKeyframeRange(animation, timing);
+		using var rig = new ManualFrameRig(timing);
+		var viewModel = new GridViewModel { Value = rig.GetValue(property) };
+		rig.View.SetBinding(property, new Binding(nameof(GridViewModel.Value), BindingMode.TwoWay, source: viewModel));
+		var originalValue = rig.GetValue(property);
+		var notifiedValues = RecordTheNotifiedValues(rig, property);
+
+		var runTask = MatrixAnimations.Create(animation).Animate(rig.View, TestContext.Current.CancellationToken);
+		rig.PumpUntil(() => runTask.IsCompleted && rig.View.GetTickingAnimationCount() is 0);
+		rig.PumpQuietFrames();
+
+		var description = FormattableString.Invariant($"{animation}: original {originalValue}, keyframe range [{lowestOffset}, {highestOffset}], {rig.DescribeSync(property)}, source {viewModel.Value}; frames {string.Join(", ", notifiedValues)}");
+		AssertWithinTheKeyframeRange(notifiedValues, originalValue, lowestOffset, highestOffset, gridStep, description);
+		Assert.True(rig.IsInSync(property), description);
+		Assert.Equal(rig.GetValue(property), viewModel.Value);
+		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
+	[Theory]
+	[MemberData(nameof(TranslationsWithEveryTickerTiming))]
+	public void Animate_RepeatedRunsWithAHandlerThatSnapsTheTranslation_KeepEachRunsFramesAroundItsOwnStart(string animationName, string tickerTimingName)
+	{
+		var animation = Enum.Parse<MatrixAnimation>(animationName);
+		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		var (lowestOffset, highestOffset) = MeasureTheKeyframeRange(animation, timing);
+		using var rig = new ManualFrameRig(timing);
+		rig.View.SetValue(property, rig.GetValue(property) + offsetFromTheGrid);
+		var snapper = new HalfPixelSnapper(rig.View, property);
+
+		for (var run = 1; run <= repeatedRuns; run++)
+		{
+			var startValue = rig.GetValue(property);
+			var notifiedValues = RecordTheNotifiedValues(rig, property);
+			var runTask = MatrixAnimations.Create(animation).Animate(rig.View, TestContext.Current.CancellationToken);
+			rig.PumpUntil(() => runTask.IsCompleted && rig.View.GetTickingAnimationCount() is 0);
+			rig.PumpQuietFrames();
+
+			var description = FormattableString.Invariant($"{animation} run {run}: start {startValue}, keyframe range [{lowestOffset}, {highestOffset}], {rig.DescribeSync(property)}; frames {string.Join(", ", notifiedValues)}");
+			AssertWithinTheKeyframeRange(notifiedValues, startValue, lowestOffset, highestOffset, halfPixel, description);
+			Assert.True(rig.IsInSync(property), description);
+			Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
+		}
+
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
+	static void AssertWithinTheKeyframeRange(IEnumerable<double> values, double rideBase, double lowestOffset, double highestOffset, double step, string description)
+	{
+		foreach (var value in values)
+		{
+			Assert.True(value >= rideBase + lowestOffset - step && value <= rideBase + highestOffset + step, FormattableString.Invariant($"{value} left the keyframe range around {rideBase}: ") + description);
+		}
+	}
+
+	static (double Lowest, double Highest) MeasureTheKeyframeRange(MatrixAnimation animation, TickerTiming timing)
+	{
+		using var rig = new ManualFrameRig(timing);
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		var originalValue = rig.GetValue(property);
+		var notifiedValues = RecordTheNotifiedValues(rig, property);
+		var runTask = MatrixAnimations.Create(animation).Animate(rig.View);
+		rig.PumpUntil(() => runTask.IsCompleted);
+
+		return (notifiedValues.Min() - originalValue, notifiedValues.Max() - originalValue);
+	}
+
+	static List<double> RecordTheNotifiedValues(ManualFrameRig rig, BindableProperty property)
+	{
+		var notifiedValues = new List<double>();
+		rig.View.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == property.PropertyName)
+			{
+				notifiedValues.Add(rig.GetValue(property));
+			}
+		};
+
+		return notifiedValues;
+	}
+
+	static TheoryData<string, string> BuildTranslationsWithEveryTickerTiming()
+	{
+		var rows = new TheoryData<string, string>();
+
+		foreach (var animation in MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.Translation))
+		{
+			foreach (var timing in Enum.GetValues<TickerTiming>())
+			{
+				rows.Add(animation.ToString(), timing.ToString());
+			}
+		}
+
+		return rows;
+	}
+
+	// Snaps every value the view shows to the platform's pixel grid, as an app that avoids blurry text might
+	sealed class HalfPixelSnapper
+	{
+		readonly VisualElement view;
+		readonly BindableProperty property;
+
+		public HalfPixelSnapper(VisualElement view, BindableProperty property)
+		{
+			this.view = view;
+			this.property = property;
+			view.PropertyChanged += SnapToHalfPixels;
+		}
+
+		public int AnswerCount { get; private set; }
+
+		public double LastAnswer { get; private set; } = double.NaN;
+
+		void SnapToHalfPixels(object? sender, PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName != property.PropertyName)
+			{
+				return;
+			}
+
+			var value = (double)view.GetValue(property);
+			var snappedValue = Math.Round(value / halfPixel) * halfPixel;
+
+			if (snappedValue != value)
+			{
+				AnswerCount++;
+				LastAnswer = snappedValue;
+				view.SetValue(property, snappedValue);
+			}
+		}
+	}
+
+	sealed class GridViewModel : INotifyPropertyChanged
+	{
+		public event PropertyChangedEventHandler? PropertyChanged;
+
+		public double Value
+		{
+			get;
+			set
+			{
+				var snappedValue = Math.Round(value / gridStep) * gridStep;
+
+				if (field.Equals(snappedValue))
+				{
+					return;
+				}
+
+				field = snappedValue;
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+			}
+		}
+	}
+}

@@ -34,7 +34,7 @@ enum ReplayedWriteKind
 }
 
 // Limit L2 covers only an equal write made inside a write of the property: between frames the stored box tells it from the animation's own write
-sealed record ReplayedWrite(ReplayedWriteKind Kind, double Value = double.NaN, string StateName = "", bool IsAnEqualWriteInsideAWrite = false);
+sealed record ReplayedWrite(ReplayedWriteKind Kind, double Value = double.NaN, string StateName = "", bool IsAnEqualWriteInsideAWrite = false, bool DoesItAnswerTheChainsFirstChange = false);
 
 sealed record PropertySnapshot(string PropertyName, double ViewValue, double PlatformValue, double LastNotifiedValue);
 
@@ -87,6 +87,16 @@ sealed class MatrixOutcome
 	public double ActualValueAfterTheLaterChange { get; set; } = double.NaN;
 
 	public double ValueTheAmbiguousWriteWrote { get; set; } = double.NaN;
+
+	public bool AreTheEqualWritesInsideAWriteHandlerWrites { get; set; }
+
+	public bool DidTheEqualWritesAnswerTheChainsFirstChange { get; set; }
+
+	public double OriginalValue { get; set; } = double.NaN;
+
+	public List<double> FramesOfTheFirstRun { get; } = [];
+
+	public (double Lowest, double Highest) KeyframeOffsets { get; set; }
 
 	public bool WasTheReactionRunAbortedAtOnce { get; set; }
 
@@ -214,9 +224,12 @@ sealed class MatrixBindingSource : INotifyPropertyChanged
 
 	public bool ShouldIgnoreEqualValues { get; init; }
 
+	// Above 1 the source stores another unit, as pixels for device-independent units, so a value can come back one rounding step off
+	public double UnitsPerValue { get; init; } = 1;
+
 	public double Value
 	{
-		get;
+		get => field / UnitsPerValue;
 		set
 		{
 			if (ShouldIgnoreEqualValues && field.Equals(value))
@@ -224,7 +237,7 @@ sealed class MatrixBindingSource : INotifyPropertyChanged
 				return;
 			}
 
-			field = value;
+			field = value * UnitsPerValue;
 			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
 		}
 	}
@@ -305,6 +318,12 @@ static class MatrixValues
 
 	public static double GetDistanceAtWhichTheHandlerRejectsOrClamps(BindableProperty property) => Pick(property, 0.04, 2, 2);
 
+	// Powers of two, so a snapped value snaps to itself again
+	public static double GetGridStep(BindableProperty property) => Pick(property, 0.0625, 0.5, 0.5);
+
+	// Pixels per device-independent unit on a 420 dpi Android screen
+	public const double PixelsPerUnit = 2.625;
+
 	static bool IsRotation(BindableProperty property) => property == VisualElement.RotationProperty || property == VisualElement.RotationXProperty || property == VisualElement.RotationYProperty;
 
 	static double Pick(BindableProperty property, double unitValue, double rotationValue, double translationValue) =>
@@ -354,6 +373,7 @@ sealed class MatrixScenarioRunner : IDisposable
 	const int quietFrameCount = 4;
 
 	static readonly ConcurrentDictionary<(MatrixAnimation, TickerTiming), int> finalWriteFrames = new();
+	static readonly ConcurrentDictionary<(MatrixAnimation, TickerTiming), (double Lowest, double Highest)> keyframeOffsets = new();
 
 	readonly MatrixScenario scenario;
 	readonly ManualFrameLoop loop = new();
@@ -373,6 +393,7 @@ sealed class MatrixScenarioRunner : IDisposable
 
 	MatrixBindingSource? source;
 	AnimationBehavior? behavior;
+	AnimationBehavior? behaviorOfAnotherAnimation;
 	string? pendingBehaviorRunLabel;
 	CancellationTokenSource? pendingBehaviorCancellation;
 	Task? appsMauiAnimationTask;
@@ -382,6 +403,7 @@ sealed class MatrixScenarioRunner : IDisposable
 	int actCount;
 	int endCount;
 	int notificationCount;
+	int changesOfThePropertyInTheChain;
 	int notificationsOfTheRunThatTookOver;
 	int currentTurn;
 	int anotherWritersWriteDepth;
@@ -415,6 +437,10 @@ sealed class MatrixScenarioRunner : IDisposable
 	}
 
 	int FrameOfTheLastNotification { get; set; }
+
+	double LowestFrameOfTheFirstRun { get; set; } = double.PositiveInfinity;
+
+	double HighestFrameOfTheFirstRun { get; set; } = double.NegativeInfinity;
 
 	bool IsOutsideAnAct => !isPerformingAnAct;
 
@@ -450,13 +476,34 @@ sealed class MatrixScenarioRunner : IDisposable
 	}
 
 	// Measured by a calibration run, because the halves and keyframes of each animation end in a different frame
-	static int GetFrameOfTheFinalWrite(MatrixAnimation animation, TickerTiming timing) => finalWriteFrames.GetOrAdd((animation, timing), static key =>
+	static int GetFrameOfTheFinalWrite(MatrixAnimation animation, TickerTiming timing)
 	{
-		using var calibration = new MatrixScenarioRunner(new MatrixScenario(key.Item1, StartingValueSource.LocalValue, OtherWrite.None, WriteMoment.None, RunEnding.NaturalEnd, key.Item2) { Family = "calibration" }, int.MaxValue);
-		calibration.Run();
+		Calibrate(animation, timing);
 
-		return calibration.FrameOfTheLastNotification;
-	});
+		return finalWriteFrames[(animation, timing)];
+	}
+
+	// The offsets from the original value that the frames of a run alone reach
+	static (double Lowest, double Highest) GetKeyframeOffsets(MatrixAnimation animation, TickerTiming timing)
+	{
+		Calibrate(animation, timing);
+
+		return keyframeOffsets[(animation, timing)];
+	}
+
+	static void Calibrate(MatrixAnimation animation, TickerTiming timing)
+	{
+		if (finalWriteFrames.ContainsKey((animation, timing)) && keyframeOffsets.ContainsKey((animation, timing)))
+		{
+			return;
+		}
+
+		using var calibration = new MatrixScenarioRunner(new MatrixScenario(animation, StartingValueSource.LocalValue, OtherWrite.None, WriteMoment.None, RunEnding.NaturalEnd, timing) { Family = "calibration" }, int.MaxValue);
+		calibration.Run();
+		var originalValue = MatrixValues.GetLocalStartValue(MatrixAnimations.GetPrimaryProperty(animation));
+		keyframeOffsets[(animation, timing)] = (Math.Min(0, calibration.LowestFrameOfTheFirstRun - originalValue), Math.Max(0, calibration.HighestFrameOfTheFirstRun - originalValue));
+		finalWriteFrames[(animation, timing)] = calibration.FrameOfTheLastNotification;
+	}
 
 	static MatrixBindingSource? ApplyStartingValueSource(Label target, BindableProperty property, MatrixScenario scenario)
 	{
@@ -528,6 +575,9 @@ sealed class MatrixScenarioRunner : IDisposable
 			case StartingValueSource.TwoWayBindingWithoutABindingContext:
 				target.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.TwoWay));
 				return null;
+
+			case StartingValueSource.TwoWayBindingWhoseSourceConvertsUnits:
+				return Bind(target, property, new MatrixBindingSource { UnitsPerValue = MatrixValues.PixelsPerUnit, Value = localValue }, BindingMode.TwoWay);
 
 			default:
 				throw new ArgumentOutOfRangeException(nameof(scenario), scenario.Start, null);
@@ -614,6 +664,8 @@ sealed class MatrixScenarioRunner : IDisposable
 			isScenarioOver = true;
 			CheckThatNothingChangesAfterTheLastRun();
 			RecordTheEnd();
+			outcome.OriginalValue = originalValue;
+			outcome.KeyframeOffsets = scenario.IsJudgedByTheTranslationFrameRule ? GetKeyframeOffsets(scenario.Animation, scenario.Timing) : default;
 			ComputeTheExpectedOutcomes();
 		}
 		catch (Exception exception)
@@ -672,6 +724,7 @@ sealed class MatrixScenarioRunner : IDisposable
 
 		if (notifiedProperty == property)
 		{
+			changesOfThePropertyInTheChain++;
 			trace.Add(FormattableString.Invariant($"f{ticker.FireCount}:{value:0.####}"));
 
 			if (firstRun is not null && !firstRun.HasEnded)
@@ -695,6 +748,7 @@ sealed class MatrixScenarioRunner : IDisposable
 
 		if (runsOfTheProperty.Exists(run => !run.HasEnded && !run.HasStoppedAnimating))
 		{
+			RecordAFrameOfTheFirstRun(notifiedProperty, value, runsOfTheProperty);
 			return;
 		}
 
@@ -717,6 +771,20 @@ sealed class MatrixScenarioRunner : IDisposable
 		{
 			outcome.WritesAfterARunsEndWrite.Add(FormattableString.Invariant($"{notifiedProperty.PropertyName} changed to {value:0.####} after every run that animates it ended, outside another writer's write"));
 		}
+	}
+
+	// Only while the first run animates the property alone, so every recorded value is one of its frames; a translation's end write lands after its keyframes ended
+	void RecordAFrameOfTheFirstRun(BindableProperty notifiedProperty, double value, List<MatrixRun> runsOfTheProperty)
+	{
+		if (notifiedProperty != property || firstRun is null || firstRun.HasStoppedAnimating || !runsOfTheProperty.TrueForAll(run => ReferenceEquals(run, firstRun) || run.HasEnded)
+			|| (MatrixValues.IsTranslation(property) && !view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle)))
+		{
+			return;
+		}
+
+		outcome.FramesOfTheFirstRun.Add(value);
+		LowestFrameOfTheFirstRun = Math.Min(LowestFrameOfTheFirstRun, value);
+		HighestFrameOfTheFirstRun = Math.Max(HighestFrameOfTheFirstRun, value);
 	}
 
 	bool TryTakeAWriteThatAnotherWriterQueued(BindableProperty notifiedProperty, double value)
@@ -842,6 +910,7 @@ sealed class MatrixScenarioRunner : IDisposable
 		if (runs.TrueForAll(run => run.HasEnded))
 		{
 			replayLog.Add(new ReplayedWrite(ReplayedWriteKind.ChainStarted));
+			changesOfThePropertyInTheChain = 0;
 		}
 
 		// A run that takes over any animated property of a running run ends that run, so whatever that run still changes is its end write
@@ -944,6 +1013,10 @@ sealed class MatrixScenarioRunner : IDisposable
 		return ticker.FiringDepth > 0 && (FramesSince(firstRun) >= finalWriteFrame || isSystemAnimationsSwitchDone) && (MatrixValues.IsTranslation(property) || value == originalValue || IsTheEndWriteOfARotation(value));
 	}
 
+	// The end write moves the view from the final frame to the other writer's value, or, for Rotate alone, from its full Rotation back to the original value
+	bool IsTheEndWriteOfANaturalEndOfTheFirstRun(double value) => firstRun is not null && !firstRun.HasEnded && ticker.FiringDepth > 0 && FramesSince(firstRun) >= finalWriteFrame
+		&& value == (isFirstWriteDone ? lastOtherWritersValue : originalValue);
+
 	// RotateAnimation's last frame shows the original rotation turned by its full Rotation, and a design that ends at another writer's value never shows the original again,
 	// so its separate end write is the first change away from the last frame's value
 	bool IsTheEndWriteOfARotation(double value) => scenario.Animation is MatrixAnimation.Rotate && value != originalValue + MatrixAnimations.RotationOfARotateRun;
@@ -981,7 +1054,14 @@ sealed class MatrixScenarioRunner : IDisposable
 
 		if (scenario.Moment is WriteMoment.OnEveryFrame && IsInsideAFrameOfTheFirstRun(1))
 		{
-			RejectOrClampTheFrame(value);
+			if (scenario.Write is OtherWrite.HandlerSnapsFramesToAGrid)
+			{
+				SnapTheFrame(value);
+			}
+			else
+			{
+				RejectOrClampTheFrame(value);
+			}
 		}
 
 		if (!isFirstWriteDone && scenario.Moment is WriteMoment.InsideAFramesPropertyChanged && IsInsideAFrameOfTheFirstRun(writeFrame))
@@ -994,6 +1074,10 @@ sealed class MatrixScenarioRunner : IDisposable
 			PerformTheEnding();
 		}
 		else if (!hasEndingStarted && scenario.Ending is RunEnding.HandlerThrowsOnTheFinalWrite && IsTheFinalWriteOfTheFirstRun(value))
+		{
+			PerformTheEnding();
+		}
+		else if (!hasEndingStarted && scenario.Ending is RunEnding.TokenCancelledInsideTheEndWriteOfANaturalEnd && IsTheEndWriteOfANaturalEndOfTheFirstRun(value))
 		{
 			PerformTheEnding();
 		}
@@ -1053,6 +1137,18 @@ sealed class MatrixScenarioRunner : IDisposable
 		finally
 		{
 			isPerformingAnAct = wasPerformingAnAct;
+		}
+	}
+
+	void SnapTheFrame(double value)
+	{
+		var step = MatrixValues.GetGridStep(property);
+		var snappedValue = Math.Round(value / step) * step;
+
+		if (snappedValue != value)
+		{
+			isFirstWriteDone = true;
+			Act(FormattableString.Invariant($"handler snaps to {snappedValue:0.####}"), () => WriteALocalValue(snappedValue));
 		}
 	}
 
@@ -1201,6 +1297,15 @@ sealed class MatrixScenarioRunner : IDisposable
 				CancelTheViewsAnimations();
 				break;
 
+			case RunEnding.AnimationBehaviorOfAnotherAnimationTriggeredBetweenFrames:
+				TriggerAnAnimationBehaviorOfAnotherAnimation();
+				break;
+
+			case RunEnding.TokenCancelledInsideTheEndWriteOfANaturalEnd:
+			case RunEnding.TokenCancelledInTheTurnOfANaturalEnd:
+				CancelRun(run);
+				break;
+
 			case RunEnding.CancelAnimationsThenTokenCancelledBetweenFrames:
 				CancelTheViewsAnimations();
 				CancelRun(run);
@@ -1230,6 +1335,26 @@ sealed class MatrixScenarioRunner : IDisposable
 		}
 
 		view.CancelAnimations();
+	}
+
+	// AnimationBehavior stops every running animation of its view, attention seekers too. Its own run is a To animation of another property,
+	// because a keyframe run would take over a keyframe run that the restore started
+	void TriggerAnAnimationBehaviorOfAnotherAnimation()
+	{
+		foreach (var run in runs.Where(run => !run.HasEnded))
+		{
+			run.RecordThatItStoppedAnimating();
+		}
+
+		var otherAnimation = new[] { MatrixAnimation.Fade, MatrixAnimation.FlipVertical }.First(candidate => !MatrixAnimations.GetAnimatedProperties(candidate).Any(animatedProperties.Contains));
+		behaviorOfAnotherAnimation ??= new AnimationBehavior { AnimationType = MatrixAnimations.Create(otherAnimation) };
+
+		if (!view.Behaviors.Contains(behaviorOfAnotherAnimation))
+		{
+			view.Behaviors.Add(behaviorOfAnotherAnimation);
+		}
+
+		behaviorOfAnotherAnimation.AnimateCommand.Execute(CancellationToken.None);
 	}
 
 	void ThrowFromTheHandler(MatrixRun run)
@@ -1332,9 +1457,17 @@ sealed class MatrixScenarioRunner : IDisposable
 				Act(FormattableString.Invariant($"app sets a TwoWay binding to {boundValue:0.####}"), () => SetATwoWayBinding(boundValue));
 				break;
 
+			case OtherWrite.AppSetsATwoWayBindingToTheCurrentValue:
+				Act(FormattableString.Invariant($"app sets a TwoWay binding to {currentValue:0.####}, the value the view shows"), () => SetATwoWayBinding(currentValue));
+				break;
+
 			case OtherWrite.BindingContextGivenToATwoWayBinding:
 				var bindingContextsValue = MatrixValues.GetOtherWritersValue(property, originalValue);
 				Act(FormattableString.Invariant($"BindingContext given with {bindingContextsValue:0.####}"), () => GiveTheTwoWayBindingItsBindingContext(bindingContextsValue));
+				break;
+
+			case OtherWrite.BindingContextWithTheCurrentValueGivenToATwoWayBinding:
+				Act(FormattableString.Invariant($"BindingContext given with {currentValue:0.####}, the value the view shows"), () => GiveTheTwoWayBindingItsBindingContext(currentValue));
 				break;
 
 			case OtherWrite.AppStartsItsOwnMauiAnimation:
@@ -1367,7 +1500,8 @@ sealed class MatrixScenarioRunner : IDisposable
 	void WriteALocalValue(double value)
 	{
 		lastOtherWritersValue = value;
-		replayLog.Add(new ReplayedWrite(ReplayedWriteKind.LocalValue, value, IsAnEqualWriteInsideAWrite: IsInsideAWriteOfTheProperty() && value == (double)view.GetValue(property)));
+		replayLog.Add(new ReplayedWrite(ReplayedWriteKind.LocalValue, value, IsAnEqualWriteInsideAWrite: IsInsideAWriteOfTheProperty() && value == (double)view.GetValue(property),
+			DoesItAnswerTheChainsFirstChange: changesOfThePropertyInTheChain is 1));
 		WriteAsAnotherWriter(property, value, () => view.SetValue(property, value));
 	}
 
@@ -1576,6 +1710,7 @@ sealed class MatrixScenarioRunner : IDisposable
 			{
 				StartATurn();
 				ticker.FireFrame();
+				PerformTheActsOfTheTurnThatEndedAFrame();
 			}
 			else if (!loop.HasPostedWork)
 			{
@@ -1601,6 +1736,16 @@ sealed class MatrixScenarioRunner : IDisposable
 		}
 
 		loop.RunPostedWork(StartATurn);
+	}
+
+	// A keyframe run's MAUI animation ends in the frame that plays its end, and its Task ends in a later turn
+	void PerformTheActsOfTheTurnThatEndedAFrame()
+	{
+		if (!hasEndingStarted && scenario.Ending is RunEnding.TokenCancelledInTheTurnOfANaturalEnd && firstRun is not null && !firstRun.HasEnded && FramesSince(firstRun) >= finalWriteFrame
+			&& !view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle))
+		{
+			PerformTheEnding();
+		}
 	}
 
 	// A frame the ticker fires inside Start belongs to the turn that started the run, so only the frame loop's own steps start a turn
@@ -1686,6 +1831,8 @@ sealed class MatrixScenarioRunner : IDisposable
 		var isInsideAChain = false;
 		var didAnotherWriterWrite = false;
 		var wereAllEqual = true;
+		var areTheEqualWritesHandlerWrites = true;
+		var didTheEqualWritesAnswerTheFirstChange = true;
 
 		foreach (var write in replayLog)
 		{
@@ -1711,6 +1858,8 @@ sealed class MatrixScenarioRunner : IDisposable
 						if (write.IsAnEqualWriteInsideAWrite)
 						{
 							outcome.ValueTheAmbiguousWriteWrote = write.Value;
+							areTheEqualWritesHandlerWrites &= write.Kind is ReplayedWriteKind.LocalValue;
+							didTheEqualWritesAnswerTheFirstChange &= write.DoesItAnswerTheChainsFirstChange;
 						}
 					}
 
@@ -1722,6 +1871,9 @@ sealed class MatrixScenarioRunner : IDisposable
 		{
 			outcome.Chains.Add(new ChainFacts(i, chains[i].DidAnotherWriterWrite, chains[i].DidAnotherWriterWrite && chains[i].WereAllEqual));
 		}
+
+		outcome.AreTheEqualWritesInsideAWriteHandlerWrites = areTheEqualWritesHandlerWrites;
+		outcome.DidTheEqualWritesAnswerTheChainsFirstChange = didTheEqualWritesAnswerTheFirstChange;
 
 		AddTheExpectedOutcomesOfAReplay(replayLog, doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn: false);
 

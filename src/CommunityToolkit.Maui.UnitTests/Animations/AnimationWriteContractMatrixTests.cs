@@ -19,7 +19,7 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 	public void Animate_KeepsTheAnimationWriteContract(string scenarioKey)
 	{
 		var outcome = GetOutcome(MatrixScenarios.ByKey[scenarioKey]);
-		var failures = JudgeP0(outcome).Concat(JudgeP1AndP2(outcome)).Concat(JudgeTheSameRule(outcome)).ToList();
+		var failures = JudgeP0(outcome).Concat(JudgeP1AndP2(outcome)).Concat(JudgeTheSameRule(outcome)).Concat(JudgeTheTranslationFrames(outcome)).ToList();
 
 		if (failures.Count > 0)
 		{
@@ -262,6 +262,32 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 		}
 	}
 
+	// Riding on an answer to its own frame would add the run's offset again in every frame (AnimationWriteContract.md, translation frames)
+	static IEnumerable<string> JudgeTheTranslationFrames(MatrixOutcome outcome)
+	{
+		if (!outcome.Scenario.IsJudgedByTheTranslationFrameRule || outcome.ScenarioProblems.Count > 0)
+		{
+			yield break;
+		}
+
+		var step = GetTheStepOfTheAnswers(outcome.Scenario);
+		var (lowestOffset, highestOffset) = outcome.KeyframeOffsets;
+		var lowestAllowed = outcome.OriginalValue + lowestOffset - step - shadowValueTolerance;
+		var highestAllowed = outcome.OriginalValue + highestOffset + step + shadowValueTolerance;
+
+		var indexOutOfRange = outcome.FramesOfTheFirstRun.FindIndex(frame => frame < lowestAllowed || frame > highestAllowed);
+
+		if (indexOutOfRange >= 0)
+		{
+			yield return Invariant($"Translation frames: the first run wrote {outcome.FramesOfTheFirstRun[indexOutOfRange]}, outside its keyframe offsets [{lowestOffset}, {highestOffset}] around the original value {outcome.OriginalValue}, widened by {step}");
+		}
+	}
+
+	// The matrix cannot tell the rounding binding's write-back from the run's own frame, and the snapping handler's answer lands up to half a step away
+	static double GetTheStepOfTheAnswers(MatrixScenario scenario) => scenario.Start is StartingValueSource.TwoWayBindingThatRoundsBack ? 0.5
+		: scenario.Write is OtherWrite.HandlerSnapsFramesToAGrid ? MatrixValues.GetGridStep(MatrixAnimations.GetPrimaryProperty(scenario.Animation))
+		: 0;
+
 	static bool IsJudgedAsP2(MatrixOutcome outcome) =>
 		!outcome.Scenario.IsP0Only && outcome.ScenarioProblems.Count is 0 && outcome.Chains.Count > 0
 		&& outcome.Chains[^1].DidAnotherWriterWrite && !outcome.Chains[^1].WereAllOtherWritesEqualToTheValueTheyReplaced
@@ -275,7 +301,29 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 	static bool IsTheShadowsValue(double viewValue, double shadowValue) => Math.Abs(viewValue - shadowValue) < shadowValueTolerance;
 
 	static IEnumerable<ExpectedOutcome> GetAllowedOutcomes(MatrixOutcome outcome) =>
-		outcome.ExpectedOutcomes.Where(expected => expected.ChainOutcomes.Select((chainOutcome, index) => IsAllowed(outcome.Chains[index], chainOutcome)).All(isAllowed => isAllowed));
+		outcome.ExpectedOutcomes.Where(expected => expected.ChainOutcomes.Select((chainOutcome, index) => IsAllowed(outcome.Chains[index], chainOutcome)).All(isAllowed => isAllowed) && IsTheDocumentedOutcomeOfAnEqualWrite(outcome, expected));
+
+	// AnimationWriteContract.md L2: in a chain that one run plays alone, a handler's equal write inside a frame counts as the animation's own for a translation, under a binding
+	// that writes every value back, or when it answers the chain's first change, so the run ends at the original value; otherwise it counts as another writer's, so the run
+	// ends at its value. The value after the later change follows .NET MAUI either way: the handler's write is a real local value
+	static bool IsTheDocumentedOutcomeOfAnEqualWrite(MatrixOutcome outcome, ExpectedOutcome expected)
+	{
+		var scenario = outcome.Scenario;
+		var doesASecondRunAnimateTheProperty = MatrixScenarios.DoesEndingStartASecondRun(scenario.Ending) && MatrixAnimations.GetAnimatedProperties(scenario.SecondAnimation).Contains(MatrixAnimations.GetPrimaryProperty(scenario.Animation));
+
+		if (outcome.Chains.Count is not 1 || !outcome.Chains[0].WereAllOtherWritesEqualToTheValueTheyReplaced || !outcome.AreTheEqualWritesInsideAWriteHandlerWrites || doesASecondRunAnimateTheProperty)
+		{
+			return true;
+		}
+
+		var isTheEqualWriteTheAnimationsOwn = MatrixAnimations.GetKind(scenario.Animation) is AnimatedPropertyKind.Translation
+			|| MatrixScenarios.DoesABindingWriteEveryValueBack(scenario) || outcome.DidTheEqualWritesAnswerTheChainsFirstChange;
+		var documentedEndValue = isTheEqualWriteTheAnimationsOwn
+			? outcome.OriginalValue
+			: outcome.ExpectedOutcomes.First(other => !other.DoTheEqualWritesInsideAWriteCountAsTheAnimationsOwn && other.ChainOutcomes[0] is ChainOutcome.UnderlyingValue).EndValue;
+
+		return IsTheShadowsValue(expected.EndValue, documentedEndValue);
+	}
 
 	static bool IsAllowed(ChainFacts chain, ChainOutcome chainOutcome)
 	{
