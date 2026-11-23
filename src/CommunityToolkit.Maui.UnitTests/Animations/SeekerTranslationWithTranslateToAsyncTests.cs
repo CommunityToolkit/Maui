@@ -368,6 +368,47 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 		((double)view.GetValue(property)).Should().BeApproximately(targetTranslation, precision);
 	}, TestContext.Current.CancellationToken);
 
+	// A translation that moves only the other axis writes the seeker's axis too, with the same value in every frame, after the seeker's own write
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(TranslatingSeekerNames))]
+	public Task TranslateToAsync_StartedWhileASeekerRunsAndHoldingItsAxisStill_ShowsTheSeekersOffsetOnTopOfTheTranslationEveryFrame(string seekerName) => RunOnSingleThreadAsync(async token =>
+	{
+		const int framesBeforeTheTranslation = 3;
+		const uint seekerLength = 320;
+		const uint translationLength = 160;
+		var property = GetTranslationProperty(seekerName);
+		var seekerOffsets = await RecordSeekerOffsetsAtEachFrameAsync(seekerName, seekerLength, property, token);
+
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var valuesAtEachFrame = new List<double>();
+		var translationStart = double.NaN;
+		Task<bool>? translation = null;
+
+		using (view.ObserveAnimationFrames(_ =>
+		{
+			valuesAtEachFrame.Add((double)view.GetValue(property));
+			if (valuesAtEachFrame.Count == framesBeforeTheTranslation)
+			{
+				translationStart = (double)view.GetValue(property);
+				var (targetX, targetY) = property == VisualElement.TranslationYProperty ? (view.TranslationX + translationDistance, translationStart) : (translationStart, view.TranslationY + translationDistance);
+				translation = view.TranslateToAsync(targetX, targetY, translationLength, Easing.Linear, token);
+			}
+		}))
+		{
+			await CreateSeeker(seekerName, seekerLength).Animate(view, token).WaitAsync(waitTimeout, token);
+		}
+
+		var wasTranslationInterrupted = await (translation ?? throw new InvalidOperationException("No frame started the translation")).WaitAsync(waitTimeout, token);
+		wasTranslationInterrupted.Should().BeFalse();
+		valuesAtEachFrame.Should().HaveCount(seekerOffsets.Count);
+		for (var frame = framesBeforeTheTranslation; frame < seekerOffsets.Count; frame++)
+		{
+			valuesAtEachFrame[frame].Should().BeApproximately(translationStart + seekerOffsets[frame], precision, $"frame {frame} shows the translation that holds the axis still plus the seeker's offset");
+		}
+
+		((double)view.GetValue(property)).Should().BeApproximately(translationStart, precision);
+	}, TestContext.Current.CancellationToken);
+
 	// Cancelled mid-hop, the seeker must stop adding its last offset to the frames the translation still writes
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(TranslatingSeekerNames))]

@@ -39,7 +39,7 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 			}
 		};
 
-		await RunLoadedAsync(view, async (_, _) =>
+		await RunLoadedAsync(view, async (handler, _) =>
 		{
 			var failedRunTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
 			{
@@ -51,6 +51,10 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 
 			Assert.IsType<InvalidOperationException>(runException);
 			Assert.Equal(valueOfTheThrowingFrame, (double)view.GetValue(PeakProperty), peakTolerance);
+
+			// .NET MAUI itself skips the platform update of a write whose PropertyChanged handler threw
+			var mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} (after a PropertyChanged handler threw inside a frame and a later run)");
 		});
 	}
 
@@ -498,13 +502,15 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 			Assert.IsType<InvalidOperationException>(runException);
 			Assert.False(view.AnimationIsRunning(MauiAnimationHandle), $"The failed run left {MauiAnimationHandle} running.");
 			Assert.Equal(valueOfTheThrowingFrame, (double)view.GetValue(PeakProperty), peakTolerance);
-			await WaitForTickerFramesAsync(view);
-			Assert.Equal(valueOfTheThrowingFrame, (double)view.GetValue(PeakProperty), peakTolerance);
 
-			// MAUI skips the handler update of a write whose PropertyChanged handler threw
-			handler.UpdateValue(PeakProperty.PropertyName);
+			// .NET MAUI itself skips the platform update of a write whose PropertyChanged handler threw
 			var mismatch = FindNativeMismatch(handler, view);
 			Assert.True(mismatch is null, $"{mismatch} (after a PropertyChanged handler threw inside a frame)");
+
+			await WaitForTickerFramesAsync(view);
+			Assert.Equal(valueOfTheThrowingFrame, (double)view.GetValue(PeakProperty), peakTolerance);
+			mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} (a few frames after a PropertyChanged handler threw inside a frame)");
 		});
 	}
 }

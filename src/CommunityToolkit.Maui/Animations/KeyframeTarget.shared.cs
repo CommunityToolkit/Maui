@@ -60,6 +60,7 @@ sealed class KeyframeTarget
 	{
 		double keyframeValue;
 		double underlyingValueOfTheLastWrite;
+		double composedValueOfTheLastWrite;
 
 		bool isWriting;
 		bool isListeningToBatches;
@@ -100,7 +101,8 @@ sealed class KeyframeTarget
 
 			writer.RecordWriteWithoutPropertyChanged();
 
-			if (writer.UnderlyingValue == underlyingValueOfTheLastWrite)
+			// A TranslateToAsync that moves only the other axis replaces this frame's value with the same underlying value in every frame
+			if (writer.UnderlyingValue == underlyingValueOfTheLastWrite && writer.ReadValue() == composedValueOfTheLastWrite)
 			{
 				return;
 			}
@@ -125,12 +127,14 @@ sealed class KeyframeTarget
 		{
 			writer.RecordWriteWithoutPropertyChanged();
 			underlyingValueOfTheLastWrite = writer.UnderlyingValue;
+
+			// Adding 0 when nothing else writes the property keeps every frame exactly the keyframe's value
+			composedValueOfTheLastWrite = keyframeValue + (underlyingValueOfTheLastWrite - originalValue);
 			isWriting = true;
 
 			try
 			{
-				// Adding 0 when nothing else writes the property keeps every frame exactly the keyframe's value
-				writer.WriteFrame(keyframeValue + (underlyingValueOfTheLastWrite - originalValue));
+				writer.WriteFrame(composedValueOfTheLastWrite);
 			}
 			finally
 			{

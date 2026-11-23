@@ -12,7 +12,7 @@ public abstract partial class AnimationTestBase
 	protected static double GetNativeOpacity(IPlatformViewHandler handler) => GetTransformedView(handler).Alpha;
 
 	// .NET MAUI's mappers write to the container view when the handler has one (ToPlatform())
-	static AView GetTransformedView(IPlatformViewHandler handler) => (AView)(handler.ContainerView ?? handler.PlatformView!);
+	static AView GetTransformedView(IPlatformViewHandler handler) => (AView)(handler.ContainerView ?? handler.PlatformView ?? throw new InvalidOperationException("The handler has no platform view."));
 
 	static string DescribeNativeValues(IPlatformViewHandler handler) => DescribeNativeValues(GetTransformedView(handler));
 
