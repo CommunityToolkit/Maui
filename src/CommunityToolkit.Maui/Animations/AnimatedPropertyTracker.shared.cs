@@ -40,7 +40,6 @@ sealed class AnimatedPropertyTracker
 			Writer.StartRecording(currentValue);
 		}
 
-		// A run that a PropertyChanged handler of the chain's last write starts continues the chain
 		hasChainEnded = false;
 		runningAnimationIds.Add(++latestAnimationId);
 
@@ -53,13 +52,14 @@ sealed class AnimatedPropertyTracker
 	public bool HasALaterRunTakenOver(int animationId) => animationId != latestAnimationId && runningAnimationIds.Contains(latestAnimationId);
 
 	// Returns false when BindableObject queued the write behind another writer's write that is still being set
-	public bool ReturnToUnderlyingValue()
+	public bool TryReturnToUnderlyingValue()
 	{
+		// Before the write, so that a run a PropertyChanged handler of the write starts continues the chain
 		hasChainEnded = true;
 
 		try
 		{
-			return Writer.WriteUnderlyingValue();
+			return Writer.TryWriteUnderlyingValue();
 		}
 		finally
 		{

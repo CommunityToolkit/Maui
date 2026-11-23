@@ -114,7 +114,7 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 
 		view.SetValue(VisualElement.ScaleProperty, appsValue);
 		tracker.Writer.WriteFrame(1.1);
-		tracker.ReturnToUnderlyingValue();
+		tracker.TryReturnToUnderlyingValue();
 		source.Value = laterSourceValue;
 
 		view.Scale.Should().Be(lastNotifiedValue);
@@ -139,7 +139,7 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 			if (!hasRestored && Math.Abs(view.Scale - 1.1) < precision)
 			{
 				hasRestored = true;
-				AnimatedWriteScope.SettleAfterTheOutermostScope(() => tracker.ReturnToUnderlyingValue());
+				AnimatedWriteScope.SettleAfterTheOutermostScope(() => tracker.TryReturnToUnderlyingValue());
 			}
 
 			lastNotifiedValue = view.Scale;
@@ -168,7 +168,7 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 				hasRestored = true;
 				AnimatedWriteScope.SettleAfterTheOutermostScope(() =>
 				{
-					tracker.ReturnToUnderlyingValue();
+					tracker.TryReturnToUnderlyingValue();
 					tracker.EndAnimation(firstRunId, view.Scale);
 				});
 			}
@@ -177,7 +177,7 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 
 		var (nextRunId, _) = tracker.StartAnimationAndGetOriginalValue(view.Scale);
 		tracker.Writer.WriteFrame(1.2);
-		tracker.ReturnToUnderlyingValue();
+		tracker.TryReturnToUnderlyingValue();
 		tracker.EndAnimation(nextRunId, view.Scale);
 		source.Value = laterSourceValue;
 
@@ -201,7 +201,7 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 				AnimatedWriteScope.SettleAfterTheOutermostScope(() =>
 				{
 					scaleWhenTheSettlementRan = view.Scale;
-					tracker.ReturnToUnderlyingValue();
+					tracker.TryReturnToUnderlyingValue();
 				});
 			}
 		};

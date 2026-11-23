@@ -97,7 +97,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 			return true;
 		}
 
-		// CancelAnimations, a new run and an attention seeker abort the animation, which resumes this method inside the abort, before whatever takes over starts in
+		// CancelAnimations, a new run and an attention seeker abort the animation, which resumes this method once the abort returned, before whatever takes over starts in
 		// the same turn. The tracker sees the toolkit's own runs, the handle the app's own FadeToAsync, ScaleToAsync, RotateToAsync, RotateYToAsync or RotateXToAsync.
 		// Ending the run before the yield lets a value the app sets in this turn become the next run's original
 		tracker.EndAnimation(animationId, (double)view.GetValue(property));
@@ -111,7 +111,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 			}
 			else
 			{
-				tracker.ReturnToUnderlyingValue();
+				tracker.TryReturnToUnderlyingValue();
 			}
 		}
 
@@ -124,7 +124,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 		await AnimatedWriteScope.WhenTheOutermostScopeEndsAsync();
 
 		// Queued behind a write that the toolkit does not own, the value lands only once that write returns
-		if (tracker.IsLatest(animationId) && !tracker.ReturnToUnderlyingValue())
+		if (tracker.IsLatest(animationId) && !tracker.TryReturnToUnderlyingValue())
 		{
 			await Task.Yield();
 		}

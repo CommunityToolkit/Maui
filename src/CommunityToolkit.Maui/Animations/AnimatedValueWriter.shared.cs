@@ -17,7 +17,7 @@ sealed class AnimatedValueWriter
 	// A .NET MAUI that boxed on every read would make every read look like another writer's, so it falls back to comparing values
 	readonly bool canSeeAnEqualWrite;
 
-	// Queued behind another writer's write that is still being set, such as when a run starts inside a binding's PropertyChanged, they land with a TwoWay binding's write-back after them
+	// A run that starts inside another writer's PropertyChanged writes behind that write, and its values land later, each followed by a TwoWay binding's write-back
 	readonly List<double> valuesQueuedBehindAnotherWrite = [];
 
 	int writeDepth;
@@ -46,7 +46,6 @@ sealed class AnimatedValueWriter
 	}
 
 	public double UnderlyingValue { get; private set; }
-
 
 	public double ReadValue() => (double)view.GetValue(property);
 
@@ -84,7 +83,7 @@ sealed class AnimatedValueWriter
 	}
 
 	// Returns false when BindableObject queued the write behind another writer's write that is still being set
-	public bool WriteUnderlyingValue()
+	public bool TryWriteUnderlyingValue()
 	{
 		RecordWriteWithoutPropertyChanged();
 
@@ -122,6 +121,7 @@ sealed class AnimatedValueWriter
 		RecordStoredValue((double)storedValue);
 	}
 
+	// Returns false when the write is queued, behind another writer's write or inside one of the runs' own writes
 	bool Write(double value)
 	{
 		using var scope = AnimatedWriteScope.Enter();
@@ -156,11 +156,12 @@ sealed class AnimatedValueWriter
 			}
 		}
 
-		if (!isOutermostWrite)
-		{
-			return false;
-		}
+		return isOutermostWrite && TryRecordLandedWrite(value, valueBeforeWrite, wasWrittenAgainByTheRuns);
+	}
 
+	// Returns false when BindableObject queued the write behind another writer's write that is still being set
+	bool TryRecordLandedWrite(double value, object? valueBeforeWrite, bool wasWrittenAgainByTheRuns)
+	{
 		var storedValue = view.GetValue(property);
 		var wasQueued = IsSameStoredValue(storedValue, valueBeforeWrite);
 

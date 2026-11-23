@@ -170,7 +170,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 			tracker.Writer.WriteFrame(frameValue);
 		}
 
-		tracker.ReturnToUnderlyingValue();
+		tracker.TryReturnToUnderlyingValue();
 		source.Value = laterSourceValue;
 
 		view.Scale.Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
