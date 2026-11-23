@@ -39,6 +39,7 @@ enum StartingValueSource
 	VisualStateSetterOverALocalValue,
 	OneWayBindingThroughBindingContext,
 	DynamicResource,
+	TwoWayBindingWithoutABindingContext,
 }
 
 enum OtherWrite
@@ -57,6 +58,8 @@ enum OtherWrite
 	AppWritesTheCurrentValue,
 	AppWritesTheOtherAnimatedProperty,
 	HandlerThrows,
+	AppSetsATwoWayBinding,
+	BindingContextGivenToATwoWayBinding,
 }
 
 enum WriteMoment
@@ -186,6 +189,7 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 		StartingValueSource.VisualStateSetterOverALocalValue => "VisualState setter over a local value",
 		StartingValueSource.OneWayBindingThroughBindingContext => "OneWay binding through BindingContext",
 		StartingValueSource.DynamicResource => "DynamicResource",
+		StartingValueSource.TwoWayBindingWithoutABindingContext => "TwoWay binding declared without a BindingContext",
 		_ => throw new ArgumentOutOfRangeException(nameof(start), start, null)
 	};
 
@@ -215,6 +219,8 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 			OtherWrite.AppWritesTheCurrentValue => "app writes the value the view shows",
 			OtherWrite.AppWritesTheOtherAnimatedProperty => "app writes the other animated property",
 			OtherWrite.HandlerThrows => "handler throws",
+			OtherWrite.AppSetsATwoWayBinding => "app sets a TwoWay binding",
+			OtherWrite.BindingContextGivenToATwoWayBinding => "the TwoWay binding is given its BindingContext",
 			_ => throw new ArgumentOutOfRangeException(nameof(write), write, null)
 		};
 
@@ -451,10 +457,15 @@ static class MatrixScenarios
 
 	public static bool IsBindingStart(StartingValueSource start) => start is StartingValueSource.OneWayBinding or StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet
 		or StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues or StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue or StartingValueSource.TwoWayBindingThatRoundsBack
-		or StartingValueSource.OneWayBindingThroughBindingContext;
+		or StartingValueSource.OneWayBindingThroughBindingContext or StartingValueSource.TwoWayBindingWithoutABindingContext;
 
 	public static bool IsTwoWayStart(StartingValueSource start) => start is StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet or StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues
-		or StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue or StartingValueSource.TwoWayBindingThatRoundsBack;
+		or StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue or StartingValueSource.TwoWayBindingThatRoundsBack or StartingValueSource.TwoWayBindingWithoutABindingContext;
+
+	// A binding the app sets during the run stays in charge after it, so P0-b and the later change follow its source
+	public static bool HasATwoWayBinding(MatrixScenario scenario) => IsTwoWayStart(scenario.Start) || scenario.Write is OtherWrite.AppSetsATwoWayBinding;
+
+	public static bool HasABinding(MatrixScenario scenario) => IsBindingStart(scenario.Start) || scenario.Write is OtherWrite.AppSetsATwoWayBinding;
 
 	public static bool IsEndingInsideAHandler(RunEnding ending) => ending is RunEnding.TokenCancelledInsideAFramesPropertyChanged or RunEnding.TokenCancelledAndNewRunStartedInsideAFramesPropertyChanged
 		or RunEnding.NestedRunStartedInsideAFramesPropertyChanged or RunEnding.HandlerThrowsOnAFrame;
@@ -486,6 +497,7 @@ static class MatrixScenarios
 		AddCancelledNestedRunScenarios(scenarios);
 		AddLateHandlerScenarios(scenarios);
 		AddJustBeforeTheFinalWriteScenarios(scenarios);
+		AddTwoWayBindingThatStartsMidRunScenarios(scenarios);
 
 		return [.. scenarios.GroupBy(scenario => scenario.Family, StringComparer.Ordinal).SelectMany(family => family.Select((scenario, index) => scenario with { Key = FormattableString.Invariant($"{family.Key}{index:00000}") }))];
 	}
@@ -1018,6 +1030,40 @@ static class MatrixScenarios
 							SecondWrite = second,
 							SecondMoment = WriteMoment.JustBeforeTheFinalWrite
 						});
+					}
+				}
+			}
+		}
+	}
+
+	// A TwoWay binding set, or given its BindingContext, mid-run writes the run's frames back only from then on, after the run already saw frames that no binding wrote back
+	static void AddTwoWayBindingThatStartsMidRunScenarios(List<MatrixScenario> scenarios)
+	{
+		(OtherWrite Write, StartingValueSource[] Starts)[] writers =
+		[
+			(OtherWrite.AppSetsATwoWayBinding, [StartingValueSource.LocalValue, StartingValueSource.DefaultValue, StartingValueSource.OneWayBinding]),
+			(OtherWrite.BindingContextGivenToATwoWayBinding, [StartingValueSource.TwoWayBindingWithoutABindingContext]),
+		];
+		RunEnding[] endings = [RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames, RunEnding.CancelAnimationsBetweenFrames, RunEnding.ReplacingRunStartedBetweenFrames];
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var (write, starts) in writers)
+			{
+				foreach (var start in starts)
+				{
+					foreach (var moment in new[] { WriteMoment.BetweenFrames, WriteMoment.InsideAFramesPropertyChanged })
+					{
+						foreach (var ending in endings.Where(ending => IsValidOneWriterCombination(animation, write, moment, ending)))
+						{
+							foreach (var secondAnimation in GetSecondAnimations(animation, ending, shouldIncludeAnimationsSharingAnotherProperty: true))
+							{
+								foreach (var timing in timings)
+								{
+									scenarios.Add(new MatrixScenario(animation, start, write, moment, ending, timing) { Family = "K", SecondAnimation = secondAnimation });
+								}
+							}
+						}
 					}
 				}
 			}

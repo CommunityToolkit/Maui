@@ -47,6 +47,12 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		AppChangesTheTwoWayBindingsSource,
 	}
 
+	public enum TwoWayBindingStartedMidRun
+	{
+		BySetBinding,
+		ByGivingItsBindingContext,
+	}
+
 	public static TheoryData<string, string, string, bool> ChainsOfTwoRuns { get; } = BuildChainsOfTwoRuns();
 
 	public static TheoryData<string, string, bool, bool> AnimationsAndWhetherToCancelTheRunAndToKeepTheTickerRunning { get; } = BuildAnimationsAndWhetherToCancelTheRunAndToKeepTheTickerRunning();
@@ -60,6 +66,8 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 	public static TheoryData<string, string, bool> AnimationsWithAnAnimatedPropertyAndWhetherToKeepTheTickerRunning { get; } = BuildAnimationsWithAnAnimatedPropertyAndWhetherToKeepTheTickerRunning();
 
 	public static TheoryData<string, string> AnimationsWithAnAnimatedProperty { get; } = new(animationsWithAnAnimatedProperty);
+
+	public static TheoryData<string, string, TwoWayBindingStartedMidRun> AnimationsWithEveryWayATwoWayBindingStartsMidRun { get; } = BuildAnimationsWithEveryWayATwoWayBindingStartsMidRun();
 
 	// RotateAnimation's final frame turns the view by its full Rotation, so its end write changes the value again
 	public static TheoryData<string, string> AnimationsWhoseFinalFrameWritesTheOriginalValue { get; } = new(animationsWithAnAnimatedProperty.Where(animated => animated.Animation is not nameof(RotateAnimation)));
@@ -1156,6 +1164,70 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		source.Value.Should().Be((double)twoWayBoundView.GetValue(property), "a TwoWay binding's source must hold the value the view shows");
 	}, TestContext.Current.CancellationToken);
 
+	// Such a binding writes back only from then on, so its write-backs of the run's frames are not another writer's equal writes (AnimationWriteContract.md, Other writer)
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(AnimationsWithEveryWayATwoWayBindingStartsMidRun))]
+	public Task Animate_TwoWayBindingThatStartsWritingBackMidRun_EndsAtTheBindingsValue(string animationName, string propertyName, TwoWayBindingStartedMidRun bindingStart) => RunOnSingleThreadAsync(async token =>
+	{
+		const double endTolerance = 1e-9;
+		var property = GetAnimatableProperty(propertyName);
+		var largestDistanceOfARunWithoutAnotherWriter = await MeasureTheLargestDistanceFromTheOriginalValueAsync(animationName, property, token);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var bindingsValue = GetValueOfATwoWayBindingThatStartsMidRun(propertyName);
+		var source = new BindingSource { Value = bindingsValue };
+
+		if (bindingStart is TwoWayBindingStartedMidRun.ByGivingItsBindingContext)
+		{
+			view.SetBinding(property, new Binding(nameof(BindingSource.Value), BindingMode.TwoWay));
+		}
+
+		// Read after SetBinding: a binding without a BindingContext applies the property's default value
+		var originalValue = (double)view.GetValue(property);
+		var lastNotifiedValue = originalValue;
+		var valuesNotifiedSinceTheBindingStarted = new List<double>();
+		var hasTheBindingStarted = false;
+		var frames = 0;
+
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != propertyName)
+			{
+				return;
+			}
+
+			lastNotifiedValue = (double)view.GetValue(property);
+
+			if (hasTheBindingStarted)
+			{
+				valuesNotifiedSinceTheBindingStarted.Add(lastNotifiedValue);
+			}
+		};
+
+		using (view.ObserveAnimationFrames(_ =>
+		{
+			if (++frames == frameToActOn)
+			{
+				hasTheBindingStarted = true;
+				StartATwoWayBinding(view, property, source, bindingStart);
+			}
+		}))
+		{
+			await CreateAnimation(animationName).Animate(view, token).WaitAsync(waitTimeout, token);
+		}
+
+		hasTheBindingStarted.Should().BeTrue("the binding must start while the run plays");
+		originalValue.Should().NotBe(bindingsValue, "the end must tell the binding's value from the original value");
+		((double)view.GetValue(property)).Should().BeApproximately(bindingsValue, endTolerance, "a run that a binding wrote during ends at the binding's value (AnimationWriteContract.md P2-other-writer)");
+		lastNotifiedValue.Should().BeApproximately(bindingsValue, endTolerance, "the platform view must see the value the view reports");
+		source.Value.Should().BeApproximately(bindingsValue, endTolerance, "a TwoWay binding's source must hold the value the view shows");
+
+		if (IsTranslation(propertyName))
+		{
+			valuesNotifiedSinceTheBindingStarted.Should().OnlyContain(value => Math.Abs(value - bindingsValue) <= largestDistanceOfARunWithoutAnotherWriter + endTolerance,
+				"a translation rides on the binding's value without drifting away from it");
+		}
+	}, TestContext.Current.CancellationToken);
+
 	// BindableObject runs a clear at once, inside the run's write, and the cancelled run settles after that write, so it ends at the value the clear showed
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[InlineData(nameof(BounceAnimation), nameof(VisualElement.TranslationY))]
@@ -1368,6 +1440,38 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		return animations;
 	}
 
+	static TheoryData<string, string, TwoWayBindingStartedMidRun> BuildAnimationsWithEveryWayATwoWayBindingStartsMidRun()
+	{
+		var animations = new TheoryData<string, string, TwoWayBindingStartedMidRun>();
+
+		foreach (var (animation, property) in animationsWithAnAnimatedProperty)
+		{
+			foreach (var bindingStart in Enum.GetValues<TwoWayBindingStartedMidRun>())
+			{
+				animations.Add(animation, property, bindingStart);
+			}
+		}
+
+		return animations;
+	}
+
+	static void StartATwoWayBinding(VisualElement view, BindableProperty property, BindingSource source, TwoWayBindingStartedMidRun bindingStart)
+	{
+		switch (bindingStart)
+		{
+			case TwoWayBindingStartedMidRun.BySetBinding:
+				view.SetBinding(property, new Binding(nameof(BindingSource.Value), BindingMode.TwoWay, source: source));
+				break;
+
+			case TwoWayBindingStartedMidRun.ByGivingItsBindingContext:
+				view.BindingContext = source;
+				break;
+
+			default:
+				throw new ArgumentOutOfRangeException(nameof(bindingStart), bindingStart, null);
+		}
+	}
+
 	static void WriteBetweenTwoFrames(VisualElement view, BindableProperty property, BindingSource source, WriteBetweenFrames writeBetweenFrames)
 	{
 		switch (writeBetweenFrames)
@@ -1444,6 +1548,13 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 
 	static double GetValueTheSourceChangesTo(string propertyName) => IsTranslation(propertyName) ? 40.0 : laterSourceValue;
 
+	static double GetValueOfATwoWayBindingThatStartsMidRun(string propertyName) => propertyName switch
+	{
+		nameof(VisualElement.TranslationX) or nameof(VisualElement.TranslationY) => 40.0,
+		nameof(VisualElement.Rotation) or nameof(VisualElement.RotationX) or nameof(VisualElement.RotationY) => 55.0,
+		_ => laterSourceValue
+	};
+
 	static BindingSource BindOneWayAndGetSource(VisualElement view, BindableProperty property)
 	{
 		var source = new BindingSource { Value = (double)view.GetValue(property) };
@@ -1476,6 +1587,19 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		}
 
 		return framesBeforeTheLastChange;
+	}
+
+	static async Task<double> MeasureTheLargestDistanceFromTheOriginalValueAsync(string animationName, BindableProperty property, CancellationToken token)
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var originalValue = (double)view.GetValue(property);
+		var largestDistance = 0.0;
+
+		view.PropertyChanged += (_, e) => largestDistance = e.PropertyName == property.PropertyName ? Math.Max(largestDistance, Math.Abs((double)view.GetValue(property) - originalValue)) : largestDistance;
+
+		await CreateAnimation(animationName).Animate(view, token).WaitAsync(waitTimeout, token);
+
+		return largestDistance;
 	}
 
 	static List<double> RecordNotifiedValues(VisualElement view, BindableProperty property)

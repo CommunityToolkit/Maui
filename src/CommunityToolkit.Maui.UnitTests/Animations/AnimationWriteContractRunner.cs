@@ -25,6 +25,7 @@ enum ReplayedWriteKind
 	SourceValue,
 	SourceRefreshAll,
 	BindingContextItem,
+	TwoWayBindingSet,
 	VisualState,
 	ClearedValue,
 	StyleAssigned,
@@ -524,6 +525,10 @@ sealed class MatrixScenarioRunner : IDisposable
 				target.SetDynamicResource(property, MatrixValues.ResourceKey);
 				return null;
 
+			case StartingValueSource.TwoWayBindingWithoutABindingContext:
+				target.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.TwoWay));
+				return null;
+
 			default:
 				throw new ArgumentOutOfRangeException(nameof(scenario), scenario.Start, null);
 		}
@@ -547,19 +552,19 @@ sealed class MatrixScenarioRunner : IDisposable
 		}
 	}
 
-	static void ApplyTheLaterChange(Label target, MatrixBindingSource? targetSource, BindableProperty property, StartingValueSource start)
+	static void ApplyTheLaterChange(Label target, MatrixBindingSource? targetSource, BindableProperty property, MatrixScenario scenario)
 	{
 		var laterValue = MatrixValues.GetLaterValue(property);
 
-		if (MatrixScenarios.IsBindingStart(start) && targetSource is not null)
+		if (MatrixScenarios.HasABinding(scenario) && targetSource is not null)
 		{
 			targetSource.Value = laterValue;
 		}
-		else if (start is StartingValueSource.VisualStateSetterOverALocalValue)
+		else if (scenario.Start is StartingValueSource.VisualStateSetterOverALocalValue)
 		{
 			VisualStateManager.GoToState(target, MatrixValues.NormalState);
 		}
-		else if (start is StartingValueSource.DynamicResource)
+		else if (scenario.Start is StartingValueSource.DynamicResource)
 		{
 			target.Resources[MatrixValues.ResourceKey] = laterValue;
 		}
@@ -1236,7 +1241,7 @@ sealed class MatrixScenarioRunner : IDisposable
 		outcome.PlatformValueBeforeTheThrowingWrite = platformView.GetPlatformValue(property);
 
 		// A write pushes its value to a TwoWay source before its PropertyChanged, but an app's ClearValue in the same handler never does (M8), and after the throw no write lands
-		outcome.WasTheTwoWaySourceOutOfSyncAtTheThrow = MatrixScenarios.IsTwoWayStart(scenario.Start) && source is not null && source.Value != GetExpectedTwoWaySourceValue(outcome.ValueOfTheThrowingWrite);
+		outcome.WasTheTwoWaySourceOutOfSyncAtTheThrow = MatrixScenarios.HasATwoWayBinding(scenario) && source is not null && source.Value != GetExpectedTwoWaySourceValue(outcome.ValueOfTheThrowingWrite);
 
 		if (!run.HasEnded)
 		{
@@ -1322,6 +1327,16 @@ sealed class MatrixScenarioRunner : IDisposable
 				Act("handler throws", () => ThrowFromTheHandler(firstRun ?? throw new InvalidOperationException("No first run to throw in")));
 				break;
 
+			case OtherWrite.AppSetsATwoWayBinding:
+				var boundValue = MatrixValues.GetOtherWritersValue(property, originalValue);
+				Act(FormattableString.Invariant($"app sets a TwoWay binding to {boundValue:0.####}"), () => SetATwoWayBinding(boundValue));
+				break;
+
+			case OtherWrite.BindingContextGivenToATwoWayBinding:
+				var bindingContextsValue = MatrixValues.GetOtherWritersValue(property, originalValue);
+				Act(FormattableString.Invariant($"BindingContext given with {bindingContextsValue:0.####}"), () => GiveTheTwoWayBindingItsBindingContext(bindingContextsValue));
+				break;
+
 			case OtherWrite.AppStartsItsOwnMauiAnimation:
 				var target = MatrixValues.GetMauiAnimationTarget(property);
 				Act(FormattableString.Invariant($"app animates to {target:0.####}"), () =>
@@ -1371,6 +1386,24 @@ sealed class MatrixScenarioRunner : IDisposable
 		lastOtherWritersValue = value;
 		replayLog.Add(new ReplayedWrite(ReplayedWriteKind.StyleAssigned, value, IsAnEqualWriteInsideAWrite: IsInsideAWriteOfTheProperty() && value == (double)view.GetValue(property)));
 		WriteAsAnotherWriter(property, value, () => view.Style = CreateStyle(property, value));
+	}
+
+	void SetATwoWayBinding(double value)
+	{
+		var bindingSource = new MatrixBindingSource { Value = value };
+		lastOtherWritersValue = value;
+		replayLog.Add(new ReplayedWrite(ReplayedWriteKind.TwoWayBindingSet, value, IsAnEqualWriteInsideAWrite: IsInsideAWriteOfTheProperty() && value == (double)view.GetValue(property)));
+		source = bindingSource;
+		WriteAsAnotherWriter(property, value, () => Bind(view, property, bindingSource, BindingMode.TwoWay));
+	}
+
+	void GiveTheTwoWayBindingItsBindingContext(double value)
+	{
+		var item = new MatrixBindingSource { Value = value };
+		lastOtherWritersValue = value;
+		replayLog.Add(new ReplayedWrite(ReplayedWriteKind.BindingContextItem, value, IsAnEqualWriteInsideAWrite: IsInsideAWriteOfTheProperty() && value == (double)view.GetValue(property)));
+		source = item;
+		WriteAsAnotherWriter(property, value, () => view.BindingContext = item);
 	}
 
 	bool IsInsideAWriteOfTheProperty() => BindablePropertyStateReader.Read(view, property).IsBeingSet;
@@ -1619,7 +1652,7 @@ sealed class MatrixScenarioRunner : IDisposable
 		outcome.Snapshots.Add(TakeSnapshot(EndMoments.AtTheEnd));
 		outcome.ActualEndValue = (double)view.GetValue(property);
 
-		ApplyTheLaterChange(view, source, property, scenario.Start);
+		ApplyTheLaterChange(view, source, property, scenario);
 		loop.RunPostedWork(StartATurn);
 		outcome.Snapshots.Add(TakeSnapshot(EndMoments.AfterALaterChangeOfTheStartingValueSource));
 		outcome.ActualValueAfterTheLaterChange = (double)view.GetValue(property);
@@ -1639,7 +1672,7 @@ sealed class MatrixScenarioRunner : IDisposable
 	ViewSnapshot TakeSnapshot(string moment)
 	{
 		var properties = animatedProperties.Select(animated => new PropertySnapshot(animated.PropertyName, (double)view.GetValue(animated), platformView.GetPlatformValue(animated), lastNotifiedValues[animated.PropertyName])).ToList();
-		var isTwoWay = MatrixScenarios.IsTwoWayStart(scenario.Start);
+		var isTwoWay = MatrixScenarios.HasATwoWayBinding(scenario);
 		double? expectedSourceValue = GetExpectedTwoWaySourceValue((double)view.GetValue(property));
 
 		return new ViewSnapshot(moment, properties, isTwoWay ? source?.Value : null, isTwoWay ? expectedSourceValue : null);
@@ -1719,7 +1752,7 @@ sealed class MatrixScenarioRunner : IDisposable
 		var shadowSource = ApplyStartingValueSource(shadow, property, scenario);
 		var shadowsLastNotifiedValue = (double)shadow.GetValue(property);
 		shadow.PropertyChanged += (_, e) => shadowsLastNotifiedValue = e.PropertyName == property.PropertyName ? (double)shadow.GetValue(property) : shadowsLastNotifiedValue;
-		var isTwoWay = MatrixScenarios.IsTwoWayStart(scenario.Start);
+		var isTwoWay = MatrixScenarios.HasATwoWayBinding(scenario);
 		var chainIndex = 0;
 		var chainOriginalValue = double.NaN;
 
@@ -1746,6 +1779,10 @@ sealed class MatrixScenarioRunner : IDisposable
 				case ReplayedWriteKind.BindingContextItem:
 					shadowSource = new MatrixBindingSource { Value = write.Value };
 					shadow.BindingContext = shadowSource;
+					break;
+
+				case ReplayedWriteKind.TwoWayBindingSet:
+					shadowSource = Bind(shadow, property, new MatrixBindingSource { Value = write.Value }, BindingMode.TwoWay);
 					break;
 
 				case ReplayedWriteKind.VisualState:
@@ -1781,7 +1818,7 @@ sealed class MatrixScenarioRunner : IDisposable
 		}
 
 		List<ShadowMoment> moments = [CreateShadowMoment(EndMoments.AtTheEnd)];
-		ApplyTheLaterChange(shadow, shadowSource, property, scenario.Start);
+		ApplyTheLaterChange(shadow, shadowSource, property, scenario);
 		moments.Add(CreateShadowMoment(EndMoments.AfterALaterChangeOfTheStartingValueSource));
 		shadow.SetValue(property, MatrixValues.GetLaterLocalValue(property));
 		moments.Add(CreateShadowMoment(EndMoments.AfterALaterLocalValue));
