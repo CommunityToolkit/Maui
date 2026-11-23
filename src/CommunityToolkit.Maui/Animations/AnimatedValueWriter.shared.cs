@@ -16,6 +16,10 @@ sealed class AnimatedValueWriter
 	// in one queue with the other writers' writes made there
 	readonly List<double> valuesWrittenInTheCurrentWrite = [];
 
+	// A run that an earlier PropertyChanged handler starts inside the write writes the value that PropertyChanged shows, but BindableObject queues it behind that write,
+	// where it lands without a PropertyChanged: until another value shows, a PropertyChanged that shows it is another writer's
+	readonly List<int> indicesOfTheRunsWritesQueuedAtTheValueShown = [];
+
 	// An equal write raises no PropertyChanged, but BindableObject still stores the new box, which tells another writer's equal write apart from none.
 	// A .NET MAUI that boxed on every read would make every read look like another writer's, so it falls back to comparing values
 	readonly bool canSeeAnEqualWrite;
@@ -23,7 +27,7 @@ sealed class AnimatedValueWriter
 	// A run that starts inside another writer's PropertyChanged writes behind that write, and its values land later, each followed by a TwoWay binding's write-back
 	readonly List<double> valuesQueuedBehindAnotherWrite = [];
 
-	// A translation's frame already holds the offset of the value it rides on, so an equal answer to it is another writer's only once another writer moved that value (AnimationWriteContract.md L2)
+	// A translation's frame already holds the offset of the value it rides on, so an equal answer to it is another writer's only once another writer wrote in the chain (AnimationWriteContract.md L2)
 	readonly bool isATranslation;
 
 	// .NET MAUI clamps Opacity to 0..1, so a frame outside that range would come back in its own PropertyChanged as another writer's value
@@ -32,6 +36,14 @@ sealed class AnimatedValueWriter
 	int writeDepth;
 	object? lastSeenValue;
 	object? storedValueOfTheFirstPropertyChangedInTheCurrentWrite;
+
+	// ClearValue, a VisualState left and a Trigger left are never queued: made by a PropertyChanged handler that runs before this writer's, such a write replaces the frame
+	// before this writer sees it, and when it reveals the frame's value no PropertyChanged tells of it. Only the stored box tells the revealed value from the frame
+	object? boxOfTheOutermostWrite;
+
+	// A .NET MAUI whose coerce or conversion stored a new box would make every frame look revealed, so the box check waits until a frame's own box came back
+	bool hasSeenTheBoxOfAFrameInItsPropertyChanged;
+
 	double lastWrittenValue;
 	double lastNotifiedValue;
 	double valueShownBeforeTheLastChange;
@@ -61,6 +73,11 @@ sealed class AnimatedValueWriter
 	bool isTheNextChangeTheChainsFirst;
 
 	bool hasAnotherWriterWrittenInTheChain;
+
+	// A binding that wrote two changed values back can stop writing back at another writer's write (a BindingContext switched to an item that raises
+	// no PropertyChanged, for one), so the first equal write after that write is a handler's one-time write if the next changed value is not written back
+	double? valueLeftByTheFirstEqualWriteAfterAnotherWritersWrite;
+	bool hasAnotherWriterWrittenSinceTheLastEqualWrite;
 
 	public AnimatedValueWriter(VisualElement view, BindableProperty property)
 	{
@@ -98,6 +115,8 @@ sealed class AnimatedValueWriter
 		hasABindingWrittenTwoChangedValuesBackExactly = false;
 		isTheNextChangeTheChainsFirst = true;
 		hasAnotherWriterWrittenInTheChain = false;
+		valueLeftByTheFirstEqualWriteAfterAnotherWritersWrite = null;
+		hasAnotherWriterWrittenSinceTheLastEqualWrite = false;
 
 		if (!isRecording)
 		{
@@ -176,6 +195,8 @@ sealed class AnimatedValueWriter
 		RecordStoredValue((double)storedValue);
 	}
 
+	internal static bool AreEqualUpToRoundOff(double value, double otherValue) => Math.Abs(value - otherValue) <= relativeRoundOff * Math.Max(1, Math.Max(Math.Abs(value), Math.Abs(otherValue)));
+
 	// Only a write that changes the value reaches the platform view and a TwoWay binding's source, so the end write comes right after one of a value the view showed or the runs wrote
 	void WriteAValueThatLeavesTheUnderlyingValue()
 	{
@@ -203,12 +224,22 @@ sealed class AnimatedValueWriter
 		var valueBeforeWrite = view.GetValue(property);
 		var isOutermostWrite = writeDepth is 0;
 		var wasWrittenAgainByTheRuns = false;
+		object box = value;
 		writeDepth++;
 		valuesWrittenInTheCurrentWrite.Add(value);
 
+		if (isOutermostWrite)
+		{
+			boxOfTheOutermostWrite = box;
+		}
+		else if (valueBeforeWrite is double shownValue && shownValue == value)
+		{
+			indicesOfTheRunsWritesQueuedAtTheValueShown.Add(valuesWrittenInTheCurrentWrite.Count - 1);
+		}
+
 		try
 		{
-			view.SetValueFromRenderer(property, value);
+			view.SetValueFromRenderer(property, box);
 		}
 		catch
 		{
@@ -224,9 +255,12 @@ sealed class AnimatedValueWriter
 
 			if (isOutermostWrite)
 			{
+				boxOfTheOutermostWrite = null;
+
 				// A run started inside this write writes there too, so the value it lands on is no answer either, even one rounding step from the frame
 				wasWrittenAgainByTheRuns = valuesWrittenInTheCurrentWrite.LastIndexOf(value) > 0 || valuesWrittenInTheCurrentWrite.LastIndexOf(ReadValue()) > 0;
 				valuesWrittenInTheCurrentWrite.Clear();
+				indicesOfTheRunsWritesQueuedAtTheValueShown.Clear();
 			}
 		}
 
@@ -280,13 +314,18 @@ sealed class AnimatedValueWriter
 		}
 
 		lastNotifiedValue = notifiedValue;
+		var hasAHandlerRevealedTheFramesValue = false;
 
-		if (writeDepth > 0)
+		if (writeDepth > 0 && storedValueOfTheFirstPropertyChangedInTheCurrentWrite is null)
 		{
-			storedValueOfTheFirstPropertyChangedInTheCurrentWrite ??= storedValue;
+			storedValueOfTheFirstPropertyChangedInTheCurrentWrite = storedValue;
+			hasSeenTheBoxOfAFrameInItsPropertyChanged |= ReferenceEquals(storedValue, boxOfTheOutermostWrite);
+			hasAHandlerRevealedTheFramesValue = hasSeenTheBoxOfAFrameInItsPropertyChanged && boxOfTheOutermostWrite is double framesValue && framesValue == notifiedValue
+				&& !ReferenceEquals(storedValue, boxOfTheOutermostWrite);
 		}
 
-		isTheLastNotifiedChangeTheRunsOwn = IsTheRunsOwnChange(notifiedValue);
+		indicesOfTheRunsWritesQueuedAtTheValueShown.RemoveAll(index => valuesWrittenInTheCurrentWrite[index] != notifiedValue);
+		isTheLastNotifiedChangeTheRunsOwn = !hasAHandlerRevealedTheFramesValue && IsTheRunsOwnChange(notifiedValue);
 
 		if (!isTheLastNotifiedChangeTheRunsOwn)
 		{
@@ -299,6 +338,7 @@ sealed class AnimatedValueWriter
 	void DecideAgainWhetherABindingWritesBack()
 	{
 		changedValuesWrittenBackExactlyInARow = 0;
+		hasAnotherWriterWrittenSinceTheLastEqualWrite = true;
 
 		if (doesABindingWriteEveryValueBack is false)
 		{
@@ -308,7 +348,7 @@ sealed class AnimatedValueWriter
 
 	// A write within round-off of one the runs made inside the same write can be a TwoWay binding's write-back, which the write's end classifies (AnimationWriteContract.md L2)
 	bool IsTheRunsOwnChange(double notifiedValue) =>
-		(writeDepth > 0 && valuesWrittenInTheCurrentWrite.Exists(writtenValue => AreEqualUpToRoundOff(writtenValue, notifiedValue)))
+		(writeDepth > 0 && valuesWrittenInTheCurrentWrite.Where((_, index) => !indicesOfTheRunsWritesQueuedAtTheValueShown.Contains(index)).Any(writtenValue => AreEqualUpToRoundOff(writtenValue, notifiedValue)))
 		|| IsQueuedBehindAnotherWrite(notifiedValue);
 
 	bool IsQueuedBehindAnotherWrite(double value) => valuesQueuedBehindAnotherWrite.Exists(queuedValue => AreEqualUpToRoundOff(queuedValue, value));
@@ -358,6 +398,8 @@ sealed class AnimatedValueWriter
 		underlyingValueBeforeAPossibleFirstWriteBack = null;
 		doesABindingWriteEveryValueBack = true;
 		valueLeftByAnEqualWriteThatMayBeAnotherWriters = isTheNextChangeTheChainsFirst || hasABindingWrittenTwoChangedValuesBackExactly ? null : landedValue;
+		valueLeftByTheFirstEqualWriteAfterAnotherWritersWrite = hasABindingWrittenTwoChangedValuesBackExactly && hasAnotherWriterWrittenSinceTheLastEqualWrite ? landedValue : null;
+		hasAnotherWriterWrittenSinceTheLastEqualWrite = false;
 	}
 
 	// A binding that writes every value back would have written this one back too
@@ -367,7 +409,12 @@ sealed class AnimatedValueWriter
 		{
 			RecordAnEqualWriteAsAnotherWritersValue(valueLeftByTheEqualWrite);
 		}
+		else if (valueLeftByTheFirstEqualWriteAfterAnotherWritersWrite is double valueLeftAfterAnotherWritersWrite)
+		{
+			RecordAnEqualWriteAsAnotherWritersValue(valueLeftAfterAnotherWritersWrite);
+		}
 
+		valueLeftByTheFirstEqualWriteAfterAnotherWritersWrite = null;
 		changedValuesWrittenBackExactlyInARow = 0;
 		hasABindingWrittenTwoChangedValuesBackExactly = false;
 		valueLeftByAnEqualWriteThatMayBeAnotherWriters = null;
@@ -400,9 +447,8 @@ sealed class AnimatedValueWriter
 		hasAnotherWriterWrittenInTheChain = true;
 		underlyingValueBeforeAPossibleFirstWriteBack = null;
 		valueLeftByAnEqualWriteThatMayBeAnotherWriters = null;
+		valueLeftByTheFirstEqualWriteAfterAnotherWritersWrite = null;
 	}
-
-	internal static bool AreEqualUpToRoundOff(double value, double otherValue) => Math.Abs(value - otherValue) <= relativeRoundOff * Math.Max(1, Math.Max(Math.Abs(value), Math.Abs(otherValue)));
 
 	bool IsSameStoredValue(object? storedValue, object? otherStoredValue) =>
 		canSeeAnEqualWrite ? ReferenceEquals(storedValue, otherStoredValue) : Equals(storedValue, otherStoredValue);

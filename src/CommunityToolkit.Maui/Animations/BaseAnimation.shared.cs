@@ -24,6 +24,10 @@ public abstract partial class BaseAnimation<TAnimatable>(uint defaultLength = Ba
 	/// <summary>
 	/// Gets or sets the easing function to use for the animation
 	/// </summary>
+	/// <remarks>
+	/// The Toolkit's animations play a <see langword="null"/> easing, which XAML's {x:Null} or a binding to a view model's easing that is still null sets, linearly, as .NET MAUI's own animations do.
+	/// An exception that the easing throws faults the <see cref="Task"/> their <see cref="Animate"/> returned.
+	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWay)]
 	public partial Easing Easing { get; set; } = BaseAnimationDefaults.Easing;
 
@@ -165,7 +169,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 			if (!hasWrittenTheLastFrame)
 			{
 				hasWrittenTheLastFrame = progress >= 1;
-				WriteFrame(startValue + ((targetValue - startValue) * animationEasing.Ease(progress)));
+				WriteFrameAt(progress);
 			}
 		}).Commit(view, animationHandle, 16, length, finished: (_, wasAborted) =>
 		{
@@ -198,7 +202,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 			return await animationEndedSource.Task;
 		}
 
-		void WriteFrame(double value)
+		void WriteFrameAt(double progress)
 		{
 			if (frameException is not null)
 			{
@@ -208,10 +212,10 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 			// The frame is the outermost write, so the run settles only after the catch below recorded a handler's exception
 			using var scope = AnimatedWriteScope.Enter();
 
-			// A plain catch, not a filter: filters run before the handler's own finally blocks
+			// A plain catch, not a filter: filters run before the handler's own finally blocks. The Easing is app code that runs in the frame, as a handler does
 			try
 			{
-				writer.WriteFrame(value);
+				writer.WriteFrame(startValue + ((targetValue - startValue) * animationEasing.Ease(progress)));
 			}
 			catch (Exception exception)
 			{

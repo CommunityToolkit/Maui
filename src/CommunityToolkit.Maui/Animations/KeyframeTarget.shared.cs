@@ -37,9 +37,21 @@ sealed class KeyframeTarget
 
 		return value =>
 		{
-			if (!hasRunEnded)
+			if (hasRunEnded)
 			{
-				writer.WriteFrame(value);
+				return;
+			}
+
+			foreach (var composer in translationComposers.Values)
+			{
+				composer.RecordTheWritesBeforeAnotherWriteOfTheRun();
+			}
+
+			writer.WriteFrame(value);
+
+			foreach (var composer in translationComposers.Values)
+			{
+				composer.RecordTheWritesInsideThatWriteAsAnswers();
 			}
 		};
 	}
@@ -62,6 +74,7 @@ sealed class KeyframeTarget
 		double rideBase;
 		double valueShownAfterTheLastWrite;
 		int? otherWritersWriteCountAfterTheLastWrite;
+		int otherWritersWriteCountBeforeAnotherWriteOfTheRun;
 
 		bool isWriting;
 		bool isListeningToBatches;
@@ -89,6 +102,26 @@ sealed class KeyframeTarget
 		{
 			hasStopped = true;
 			view.BatchCommitted -= HandleBatchCommitted;
+		}
+
+		public void RecordTheWritesBeforeAnotherWriteOfTheRun()
+		{
+			writer.RecordWriteWithoutPropertyChanged();
+			otherWritersWriteCountBeforeAnotherWriteOfTheRun = writer.OtherWritersWriteCount;
+		}
+
+		// A handler of another animated property can write the translation inside the run's write of that property, as one that snaps the view to whole pixels
+		// whenever the rotation changes does: that answers the frame as a write inside this composer's own write does. A write before it still moves the ride base
+		public void RecordTheWritesInsideThatWriteAsAnswers()
+		{
+			if (hasStopped || otherWritersWriteCountAfterTheLastWrite != otherWritersWriteCountBeforeAnotherWriteOfTheRun)
+			{
+				return;
+			}
+
+			writer.RecordWriteWithoutPropertyChanged();
+			otherWritersWriteCountAfterTheLastWrite = writer.OtherWritersWriteCount;
+			valueShownAfterTheLastWrite = writer.ReadValue();
 		}
 
 		void HandleBatchCommitted(object? sender, EventArgs e)
@@ -125,7 +158,7 @@ sealed class KeyframeTarget
 			}
 		}
 
-		// Riding on a write made inside this composer's own write, which answers its frame, would add the run's offset again in every frame, and so would riding
+		// Riding on a write made inside one of the run's writes, which answers its frame, would add the run's offset again in every frame, and so would riding
 		// on an equal write of the value the view showed after it, such as a TwoWay source that raises PropertyChanged again makes between frames (AnimationWriteContract.md L9)
 		bool HasAnotherWriterMovedTheValueSinceTheLastWrite() =>
 			writer.OtherWritersWriteCount != otherWritersWriteCountAfterTheLastWrite && !AnimatedValueWriter.AreEqualUpToRoundOff(writer.UnderlyingValue, valueShownAfterTheLastWrite);

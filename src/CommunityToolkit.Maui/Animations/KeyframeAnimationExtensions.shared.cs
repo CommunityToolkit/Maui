@@ -22,7 +22,7 @@ static class KeyframeAnimationExtensions
 	}
 
 	public static async Task AnimateKeyframesAsync(this VisualElement view, IReadOnlyList<BindableProperty> animatedProperties,
-		Func<KeyframeTarget, Animation> createKeyframes, uint length, Easing easing, CancellationToken token)
+		Func<KeyframeTarget, Animation> createKeyframes, uint length, Easing? easing, CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
 
@@ -57,9 +57,12 @@ static class KeyframeAnimationExtensions
 		token.ThrowIfCancellationRequested();
 	}
 
-	static void StartRun(VisualElement view, RunningRun run, Func<KeyframeTarget, Animation> createKeyframes, uint length, Easing easing, TaskCompletionSource animationEndedSource)
+	static void StartRun(VisualElement view, RunningRun run, Func<KeyframeTarget, Animation> createKeyframes, uint length, Easing? easing, TaskCompletionSource animationEndedSource)
 	{
 		var animatedProperties = run.AnimatedProperties;
+
+		// .NET MAUI's own animations play a null Easing linearly
+		var progressEasing = easing ?? Easing.Linear;
 
 		// Aborting the running keyframe animation returns the view to its underlying values before this run reads them.
 		// A "To" animation that outlives this run would otherwise finish at its target after this run restored the view
@@ -125,7 +128,7 @@ static class KeyframeAnimationExtensions
 				try
 				{
 					// Eased here, not by Commit: MAUI's finished step plays progress 1 uneased, which with an Ease(1) below 1 is another frame
-					playKeyframes(easing.Ease(progress));
+					playKeyframes(progressEasing.Ease(progress));
 				}
 				catch (Exception exception)
 				{
