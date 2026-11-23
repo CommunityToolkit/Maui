@@ -113,7 +113,7 @@ sealed class ManualFrameLoop : SynchronizationContext
 
 	public override SynchronizationContext CreateCopy() => this;
 
-	// Each posted continuation is a turn of its own, as on a UI thread
+	// Each posted continuation is a turn of its own, as on a UI thread, which the end-write check counts
 	public void RunPostedWork(Action startATurn)
 	{
 		// A continuation that keeps posting itself would otherwise hang the test instead of failing the row
@@ -674,8 +674,8 @@ sealed class MatrixScenarioRunner : IDisposable
 		}
 	}
 
-	// CONTRACT P0-d: a run that stopped animating lands its end write of a property in one turn and writes that property no more, so a value another writer sets afterwards stays.
-	// Only a change that nothing else can explain is a run's: not another writer's write, not a frame of a run that still animates the property, not the app's own animation
+	// CONTRACT P0-d: once a run stopped animating, all it still changes lands in one turn, its end write, so a value another writer sets after that turn stays.
+	// A change counts as a run's only when nothing else explains it
 	void CheckThatNoRunWritesAfterItsEndWrite(BindableProperty notifiedProperty, double value, bool isAlreadyReportedAsAChangeAfterEveryRunEnded)
 	{
 		if (isScenarioOver || IsAnotherWriterWriting || IsTheAppsOwnAnimationRunning || TryTakeAWriteThatAnotherWriterQueued(notifiedProperty, value))
@@ -938,7 +938,7 @@ sealed class MatrixScenarioRunner : IDisposable
 
 	// RotateAnimation's last frame shows the original rotation turned by its full Rotation, and a design that ends at another writer's value never shows the original again,
 	// so its separate end write is the first change away from the last frame's value
-	bool IsTheEndWriteOfARotation(double value) => scenario.Animation is MatrixAnimation.Rotate && value != originalValue + MatrixAnimations.TurnOfARotateRun;
+	bool IsTheEndWriteOfARotation(double value) => scenario.Animation is MatrixAnimation.Rotate && value != originalValue + MatrixAnimations.RotationOfARotateRun;
 
 	void HandlePropertyChanged(object? sender, PropertyChangedEventArgs e)
 	{
@@ -1382,7 +1382,7 @@ sealed class MatrixScenarioRunner : IDisposable
 		WriteAsAnotherWriter(write);
 	}
 
-	// ClearValue, which leaving a VisualState uses too, is never queued, and the other writes here write the value the view already shows
+	// For writes BindableObject never queues (ClearValue, which leaving a VisualState uses too) or that write the value the view already shows
 	void WriteAsAnotherWriter(Action write)
 	{
 		anotherWritersWriteDepth++;

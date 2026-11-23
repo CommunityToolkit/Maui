@@ -338,11 +338,11 @@ static class MatrixAnimations
 	public const uint Length = 200;
 
 	// Created on first use, not while the theory rows are discovered
-	static readonly Lazy<double> turnOfARotateRun = new(() => ((RotateAnimation)Create(MatrixAnimation.Rotate)).Rotation);
+	static readonly Lazy<double> rotationOfARotateRun = new(() => ((RotateAnimation)Create(MatrixAnimation.Rotate)).Rotation);
 
 	public static IReadOnlyList<MatrixAnimation> All { get; } = Enum.GetValues<MatrixAnimation>();
 
-	public static double TurnOfARotateRun => turnOfARotateRun.Value;
+	public static double RotationOfARotateRun => rotationOfARotateRun.Value;
 
 	public static BaseAnimation Create(MatrixAnimation animation)
 	{
@@ -627,7 +627,7 @@ static class MatrixScenarios
 					&& (moment is not WriteMoment.JustBeforeTheEndingAction || ending is RunEnding.TokenCancelledInsideAFramesPropertyChanged or RunEnding.NestedRunStartedInsideAFramesPropertyChanged)
 					&& ending is not (RunEnding.HandlerThrowsOnAFrame or RunEnding.HandlerThrowsOnTheFinalWrite);
 
-			// Setting the value the view shows as you stop the run counts as another writer too (CONTRACT P2, the To remarks)
+			// As you stop the run, setting the value the view shows counts as another writer too (the To remarks)
 			case OtherWrite.AppWritesTheCurrentValue:
 				return moment is WriteMoment.JustAfterTheEndingAction
 					? IsEndingBetweenFrames(ending)
