@@ -136,15 +136,16 @@ public class AnimationDispatchTests : BaseTest
 
 		// The pool thread's dispatch only queues the start, and this turn keeps the dispatcher from running it until the token is cancelled
 		dispatcherThread.ShouldWaitForDispatchedWork = false;
-		Task? cancelledAnimation = null;
+		Task? cancelledAnimationTask = null;
 		Task.Run(() =>
 		{
-			cancelledAnimation = new BounceAnimation { Length = animationLength }.Animate(view, cancelledAnimationTokenSource.Token);
+			cancelledAnimationTask = new BounceAnimation { Length = animationLength }.Animate(view, cancelledAnimationTokenSource.Token);
 		}, token).Wait(token);
 		Task.Run(cancelledAnimationTokenSource.Cancel, token).Wait(token);
 
-		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelledAnimation!.WaitAsync(waitTimeout, token));
-		Assert.True(cancelledAnimation!.IsCanceled, $"The cancelled run ended {cancelledAnimation.Status}, expected Canceled.");
+		Assert.NotNull(cancelledAnimationTask);
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelledAnimationTask.WaitAsync(waitTimeout, token));
+		Assert.True(cancelledAnimationTask.IsCanceled, $"The cancelled run ended {cancelledAnimationTask.Status}, expected Canceled.");
 		Assert.False(runningAnimation.IsCompleted, "The cancelled run's start stopped the animation that was running.");
 		await dispatcherThread.WaitForChangeAsync(view);
 		Assert.True(view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle), "The animation that was running no longer runs.");

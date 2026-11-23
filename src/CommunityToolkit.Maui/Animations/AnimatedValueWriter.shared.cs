@@ -104,7 +104,7 @@ sealed class AnimatedValueWriter
 	{
 		if (!hasAHandlerThrown)
 		{
-			Write(value);
+			TryWrite(value);
 		}
 	}
 
@@ -125,7 +125,7 @@ sealed class AnimatedValueWriter
 			WriteAValueThatLeavesTheUnderlyingValue();
 		}
 
-		return Write(UnderlyingValue);
+		return TryWrite(UnderlyingValue);
 	}
 
 	// Called before a value is computed from UnderlyingValue, since an equal write between two writes raises no PropertyChanged
@@ -156,12 +156,12 @@ sealed class AnimatedValueWriter
 
 		if (valueThatLeavesIt != UnderlyingValue)
 		{
-			Write(valueThatLeavesIt);
+			TryWrite(valueThatLeavesIt);
 		}
 	}
 
 	// Returns false when the write is queued, behind another writer's write or inside one of the runs' own writes
-	bool Write(double value)
+	bool TryWrite(double value)
 	{
 		using var scope = AnimatedWriteScope.Enter();
 

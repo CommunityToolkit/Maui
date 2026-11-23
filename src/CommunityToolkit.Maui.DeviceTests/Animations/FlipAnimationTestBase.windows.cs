@@ -46,13 +46,13 @@ public abstract partial class FlipAnimationTestBase<TAnimation>
 		{
 			var animation = CreateAnimation();
 			animation.Rotation = 0;
-			var run = animation.Animate(view);
+			var runTask = animation.Animate(view);
 
 			var appProjection = new PlaneProjection();
 			GetTransformedView(handler).Projection = appProjection;
-			Assert.False(run.IsCompleted, "The flip ended before the app set its projection.");
+			Assert.False(runTask.IsCompleted, "The flip ended before the app set its projection.");
 
-			await run.WaitAsync(waitTimeout);
+			await runTask.WaitAsync(waitTimeout);
 
 			Assert.Equal(0, (double)view.GetValue(PeakProperty));
 			Assert.Same(appProjection, GetTransformedView(handler).Projection);
@@ -71,14 +71,14 @@ public abstract partial class FlipAnimationTestBase<TAnimation>
 		await RunLoadedAsync(view, async (handler, _) =>
 		{
 			var appProjection = new PlaneProjection();
-			var run = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
+			var runTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
 			{
 				view.CancelAnimations();
 				view.SetValue(PeakProperty, 0d);
 				GetTransformedView(handler).Projection = appProjection;
 			});
 
-			await run.WaitAsync(waitTimeout);
+			await runTask.WaitAsync(waitTimeout);
 
 			Assert.Equal(0, (double)view.GetValue(PeakProperty));
 			Assert.Same(appProjection, GetTransformedView(handler).Projection);
@@ -97,13 +97,13 @@ public abstract partial class FlipAnimationTestBase<TAnimation>
 		await RunLoadedAsync(view, async (handler, _) =>
 		{
 			var appProjection = new PlaneProjection();
-			var run = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
+			var runTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
 			{
 				view.CancelAnimations();
 				GetTransformedView(handler).Projection = appProjection;
 			});
 
-			await run.WaitAsync(waitTimeout);
+			await runTask.WaitAsync(waitTimeout);
 
 			Assert.Equal(0, (double)view.GetValue(PeakProperty));
 			Assert.Same(appProjection, GetTransformedView(handler).Projection);
@@ -121,17 +121,17 @@ public abstract partial class FlipAnimationTestBase<TAnimation>
 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
-			Task? takeoverRun = null;
+			Task? takeoverRunTask = null;
 			var turningFlipRun = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
 			{
 				var takeover = CreateAnimation();
 				takeover.Rotation = 0;
 				takeover.Length = 20;
-				takeoverRun = takeover.Animate(view);
+				takeoverRunTask = takeover.Animate(view);
 			});
 
-			Assert.NotNull(takeoverRun);
-			await Task.WhenAll(turningFlipRun, takeoverRun).WaitAsync(waitTimeout);
+			Assert.NotNull(takeoverRunTask);
+			await Task.WhenAll(turningFlipRun, takeoverRunTask).WaitAsync(waitTimeout);
 			await AssertStaysAtOriginalValuesAsync(handler, view, originalValues, nativeStateAtRest, "after a flip to 0 that took over a turning flip");
 		});
 	}

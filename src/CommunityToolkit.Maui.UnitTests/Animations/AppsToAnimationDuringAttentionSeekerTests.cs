@@ -111,7 +111,7 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 
 		var appsFrameValues = CalculateAppsFrameValues(appsStart, appsTarget);
 		writesAfterTheAppsStart.Should().OnlyContain(value => IsOneOf(value, appsFrameValues), "nothing but the app's animation writes the property after it started");
-		AssertValuesEqual(view, CopyWithValue(startingValues, property, appsTarget));
+		AssertValuesEqual(view, ReplaceValue(startingValues, property, appsTarget));
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
@@ -128,7 +128,7 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		await WaitForTickerFramesAsync(view, 3, token);
 
 		seekerRunTask.IsCompletedSuccessfully.Should().BeTrue();
-		AssertValuesEqual(view, CopyWithValue(startingValues, property, appsStart));
+		AssertValuesEqual(view, ReplaceValue(startingValues, property, appsStart));
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
@@ -146,7 +146,7 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		await WaitForTickerFramesAsync(view, 3, token);
 
 		seekerRunTask.IsCompletedSuccessfully.Should().BeTrue();
-		AssertValuesEqual(view, CopyWithValue(startingValues, property, appsTarget));
+		AssertValuesEqual(view, ReplaceValue(startingValues, property, appsTarget));
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
@@ -167,7 +167,7 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		await WaitForTickerFramesAsync(view, 3, token);
 
 		seekerRunTask.IsCompletedSuccessfully.Should().BeTrue();
-		AssertValuesEqual(view, CopyWithValue(startingValues, property, valueWhenCancelled));
+		AssertValuesEqual(view, ReplaceValue(startingValues, property, valueWhenCancelled));
 	}, TestContext.Current.CancellationToken);
 
 	// Tada stops the app's ScaleToAsync before its RotateToAsync, whose continuation starts a ScaleToAsync that MAUI ticks before Tada in every frame
@@ -210,7 +210,7 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		seekerRunTask.IsCompletedSuccessfully.Should().BeTrue();
 		var appsFrameValues = CalculateAppsFrameValues(appsStart, appsTarget);
 		scaleWritesAfterTheAppsStart.Should().OnlyContain(value => IsOneOf(value, appsFrameValues), "the seeker writes no scale after the app's ScaleToAsync started");
-		AssertValuesEqual(view, CopyWithValue(startingValues, VisualElement.ScaleProperty, appsTarget));
+		AssertValuesEqual(view, ReplaceValue(startingValues, VisualElement.ScaleProperty, appsTarget));
 	}, TestContext.Current.CancellationToken);
 
 	// MAUI plays a run's first step inside Commit; stopping the run there would leave Commit to start an animation that keeps ticking for the run's whole length
@@ -292,7 +292,7 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 
 		elapsedMillisecondsWhenTheSeekerEnded.Should().BeGreaterThanOrEqualTo(seekerLength, "the app's animation of another property does not end the seeker");
 		seekerRunTask.IsCompletedSuccessfully.Should().BeTrue();
-		AssertValuesEqual(view, CopyWithValue(startingValues, property, appsTarget));
+		AssertValuesEqual(view, ReplaceValue(startingValues, property, appsTarget));
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
@@ -332,7 +332,7 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		await Task.WhenAll(firstSeekerRunTask, secondSeekerRunTask).WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 3, token);
 
-		AssertValuesEqual(view, CopyWithValue(startingValues, VisualElement.ScaleProperty, scaleWhenTheSecondSeekerStarts));
+		AssertValuesEqual(view, ReplaceValue(startingValues, VisualElement.ScaleProperty, scaleWhenTheSecondSeekerStarts));
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
@@ -385,7 +385,7 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		(await appsAnimationTask.WaitAsync(waitTimeout, token)).Should().BeFalse();
 		await WaitForTickerFramesAsync(view, 3, token);
 
-		AssertValuesEqual(view, CopyWithValue(startingValues, VisualElement.ScaleProperty, appsTarget));
+		AssertValuesEqual(view, ReplaceValue(startingValues, VisualElement.ScaleProperty, appsTarget));
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
@@ -401,7 +401,7 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		await appsAnimationTask.WaitAsync(waitTimeout, token);
 		await seekerRunTask.WaitAsync(waitTimeout, token);
 
-		AssertValuesEqual(view, CopyWithValue(startingValues, VisualElement.ScaleProperty, appsTarget));
+		AssertValuesEqual(view, ReplaceValue(startingValues, VisualElement.ScaleProperty, appsTarget));
 	}, TestContext.Current.CancellationToken);
 
 	static async Task<(Task SeekerRunTask, Task<bool> AppsAnimationTask, double AppsStart)> StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(Label view, string seekerName, string appsAnimationName,
@@ -447,13 +447,6 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 	static bool IsOneOf(double value, double[] allowedValues) => allowedValues.Any(allowedValue => Math.Abs(allowedValue - value) <= precision);
 
 	static int IndexOf(BindableProperty property) => Array.FindIndex(animatableProperties, animatableProperty => animatableProperty.Property == property);
-
-	static double[] CopyWithValue(double[] values, BindableProperty property, double value)
-	{
-		var result = values.ToArray();
-		result[IndexOf(property)] = value;
-		return result;
-	}
 
 	static Task<bool> StartAppsAnimation(VisualElement view, string appsAnimationName, double target, uint length, CancellationToken token) => appsAnimationName switch
 	{

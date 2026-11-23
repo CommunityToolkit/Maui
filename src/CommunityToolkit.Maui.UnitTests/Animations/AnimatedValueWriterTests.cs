@@ -222,20 +222,20 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var source = BindOneWayAndGetSource(view, VisualElement.ScaleProperty);
 		var firstChange = WaitForAnyChangeAsync(view, CaptureValues(view), token);
-		Task? replacingRun = null;
+		Task? replacingRunTask = null;
 
-		var run = new TadaAnimation().Animate(view, token);
+		var runTask = new TadaAnimation().Animate(view, token);
 		await firstChange;
 		view.PropertyChanged += (_, e) =>
 		{
-			if (replacingRun is null && e.PropertyName == nameof(VisualElement.Scale))
+			if (replacingRunTask is null && e.PropertyName == nameof(VisualElement.Scale))
 			{
-				replacingRun = CreateAnimation(replacingAnimationName).Animate(view, token);
+				replacingRunTask = CreateAnimation(replacingAnimationName).Animate(view, token);
 			}
 		};
 
-		await run.WaitAsync(waitTimeout, token);
-		await (replacingRun ?? throw new InvalidOperationException("The Scale PropertyChanged handler did not start the replacing run.")).WaitAsync(waitTimeout, token);
+		await runTask.WaitAsync(waitTimeout, token);
+		await (replacingRunTask ?? throw new InvalidOperationException("The Scale PropertyChanged handler did not start the replacing run.")).WaitAsync(waitTimeout, token);
 		source.Value = laterSourceValue;
 
 		view.Scale.Should().Be(laterSourceValue);
@@ -249,7 +249,7 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 		using var runTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
 		var firstChange = WaitForAnyChangeAsync(view, CaptureValues(view), token);
 
-		var run = new TadaAnimation().Animate(view, runTokenSource.Token);
+		var runTask = new TadaAnimation().Animate(view, runTokenSource.Token);
 		await firstChange;
 		view.PropertyChanged += (_, e) =>
 		{
@@ -259,7 +259,7 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 			}
 		};
 
-		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runTask.WaitAsync(waitTimeout, token));
 		await CreateAnimation(nameof(HeartbeatAnimation)).Animate(view, token).WaitAsync(waitTimeout, token);
 		source.Value = laterSourceValue;
 
@@ -355,10 +355,10 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 		var originalValue = (double)view.GetValue(property);
 		using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
 
-		var run = CreateAnimation(animationName).Animate(view, cancellation.Token);
+		var runTask = CreateAnimation(animationName).Animate(view, cancellation.Token);
 		await WaitForFramesAsync(view, frameToActOn, token);
 		await cancellation.CancelAsync();
-		var exception = await Record.ExceptionAsync(() => run.WaitAsync(waitTimeout, token));
+		var exception = await Record.ExceptionAsync(() => runTask.WaitAsync(waitTimeout, token));
 		source.Value = laterSourceValue;
 
 		exception.Should().BeAssignableTo<OperationCanceledException>();
@@ -374,10 +374,10 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var source = BindOneWayAndGetSource(view, property);
 
-		var run = CreateAnimation(animationName).Animate(view, token);
+		var runTask = CreateAnimation(animationName).Animate(view, token);
 		await WaitForFramesAsync(view, frameToActOn, token);
 		view.CancelAnimations();
-		await run.WaitAsync(waitTimeout, token);
+		await runTask.WaitAsync(waitTimeout, token);
 		source.Value = laterSourceValue;
 
 		((double)view.GetValue(property)).Should().Be(laterSourceValue);
@@ -391,11 +391,11 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 		var (property, handle) = GetPropertyAndMauiHandle(animationName);
 		var originalValue = (double)view.GetValue(property);
 
-		var run = CreateAnimation(animationName).Animate(view, token);
+		var runTask = CreateAnimation(animationName).Animate(view, token);
 		await WaitForFramesAsync(view, frameToActOn, token);
 		var wasRunningUnderMauisHandle = view.AnimationIsRunning(handle);
 		view.CancelAnimations();
-		await run.WaitAsync(waitTimeout, token);
+		await runTask.WaitAsync(waitTimeout, token);
 
 		wasRunningUnderMauisHandle.Should().BeTrue();
 		view.AnimationIsRunning(handle).Should().BeFalse();
@@ -408,10 +408,10 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 		const double appsTargetScale = 1.7;
 		var view = CreateAnimatedViewWithNonDefaultValues();
 
-		var run = new ScaleAnimation { Length = functionalTestLength }.Animate(view, token);
+		var runTask = new ScaleAnimation { Length = functionalTestLength }.Animate(view, token);
 		await WaitForFramesAsync(view, frameToActOn, token);
 		await MauiViewExtensions.ScaleToAsync(view, appsTargetScale, 64, Easing.Linear, token).WaitAsync(waitTimeout, token);
-		await run.WaitAsync(waitTimeout, token);
+		await runTask.WaitAsync(waitTimeout, token);
 
 		view.Scale.Should().BeApproximately(appsTargetScale, precision);
 	}, TestContext.Current.CancellationToken);

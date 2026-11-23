@@ -139,7 +139,7 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 		var underlyingTranslation = (double)view.GetValue(translationProperty);
 
 		var movedTask = WaitForPropertyAsync(view, translationProperty, token, translation => Math.Abs(translation - underlyingTranslation) > precision);
-		var run = CreateSeeker(seekerName, longRunLength).Animate(view, seekerTokenSource.Token);
+		var runTask = CreateSeeker(seekerName, longRunLength).Animate(view, seekerTokenSource.Token);
 		await movedTask;
 
 		if (doesTheAppWriteTheTranslationFirst)
@@ -150,7 +150,7 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 
 		view.PropertyChanged += CancelFromTheSeekersNextWrite;
 
-		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runTask.WaitAsync(waitTimeout, token));
 		await WaitForTickerFramesAsync(view, 3, token);
 		((double)view.GetValue(translationProperty)).Should().BeApproximately(underlyingTranslation, precision, "the cancelled run restores the translation without the seeker's offset");
 
@@ -180,7 +180,7 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var translationProperty = GetTranslationProperty(seekerName);
 		var originalTranslation = (double)view.GetValue(translationProperty);
-		Task? restartedRun = null;
+		Task? restartedRunTask = null;
 
 		// The mock ticker stops when the aborted run leaves it nothing to tick, and restarting it ticks once inside Start, which no platform ticker does
 		new Microsoft.Maui.Controls.Animation(_ => { }).Commit(view, tickerKeepAliveHandle, length: 60_000);
@@ -188,13 +188,13 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 		try
 		{
 			var movedTask = WaitForPropertyAsync(view, translationProperty, token, translation => Math.Abs(translation - originalTranslation) > precision);
-			var firstRun = CreateSeeker(seekerName, longRunLength).Animate(view, token);
+			var firstRunTask = CreateSeeker(seekerName, longRunLength).Animate(view, token);
 			await movedTask;
 
 			view.PropertyChanged += RestartFromTheSeekersNextWrite;
 
-			await firstRun.WaitAsync(waitTimeout, token);
-			await (restartedRun ?? throw new InvalidOperationException("No write restarted the seeker")).WaitAsync(waitTimeout, token);
+			await firstRunTask.WaitAsync(waitTimeout, token);
+			await (restartedRunTask ?? throw new InvalidOperationException("No write restarted the seeker")).WaitAsync(waitTimeout, token);
 		}
 		finally
 		{
@@ -212,7 +212,7 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 			}
 
 			view.PropertyChanged -= RestartFromTheSeekersNextWrite;
-			restartedRun = CreateSeeker(seekerName, shortRunLength).Animate(view, token);
+			restartedRunTask = CreateSeeker(seekerName, shortRunLength).Animate(view, token);
 		}
 	}, TestContext.Current.CancellationToken);
 
@@ -232,10 +232,10 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 		var hasCancelled = false;
 
 		var movedTask = WaitForPropertyAsync(view, translationProperty, token, translation => Math.Abs(translation - startingTranslation) > precision);
-		var run = CreateSeeker(seekerName, 2 * longRunLength).Animate(view, seekerTokenSource.Token);
+		var runTask = CreateSeeker(seekerName, 2 * longRunLength).Animate(view, seekerTokenSource.Token);
 		await movedTask;
 
-		var translation = view.TranslateToAsync(targetX, targetY, longRunLength, Easing.Linear, token);
+		var translationTask = view.TranslateToAsync(targetX, targetY, longRunLength, Easing.Linear, token);
 		view.PropertyChanged += CancelFromTheFirstUnbatchedWrite;
 
 		// Subscribed after the seeker's own BatchCommitted handler, so it runs once that handler's write and the restore it caused have landed
@@ -243,8 +243,8 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 
 		try
 		{
-			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(waitTimeout, token));
-			var wasTranslationInterrupted = await translation.WaitAsync(waitTimeout, token);
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runTask.WaitAsync(waitTimeout, token));
+			var wasTranslationInterrupted = await translationTask.WaitAsync(waitTimeout, token);
 			wasTranslationInterrupted.Should().BeFalse();
 		}
 		finally
@@ -382,7 +382,7 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var valuesAtEachFrame = new List<double>();
 		var translationStart = double.NaN;
-		Task<bool>? translation = null;
+		Task<bool>? translationTask = null;
 
 		using (view.ObserveAnimationFrames(_ =>
 		{
@@ -391,14 +391,14 @@ public class SeekerTranslationWithTranslateToAsyncTests : BaseAnimationTest
 			{
 				translationStart = (double)view.GetValue(property);
 				var (targetX, targetY) = property == VisualElement.TranslationYProperty ? (view.TranslationX + translationDistance, translationStart) : (translationStart, view.TranslationY + translationDistance);
-				translation = view.TranslateToAsync(targetX, targetY, translationLength, Easing.Linear, token);
+				translationTask = view.TranslateToAsync(targetX, targetY, translationLength, Easing.Linear, token);
 			}
 		}))
 		{
 			await CreateSeeker(seekerName, seekerLength).Animate(view, token).WaitAsync(waitTimeout, token);
 		}
 
-		var wasTranslationInterrupted = await (translation ?? throw new InvalidOperationException("No frame started the translation")).WaitAsync(waitTimeout, token);
+		var wasTranslationInterrupted = await (translationTask ?? throw new InvalidOperationException("No frame started the translation")).WaitAsync(waitTimeout, token);
 		wasTranslationInterrupted.Should().BeFalse();
 		valuesAtEachFrame.Should().HaveCount(seekerOffsets.Count);
 		for (var frame = framesBeforeTheTranslation; frame < seekerOffsets.Count; frame++)
