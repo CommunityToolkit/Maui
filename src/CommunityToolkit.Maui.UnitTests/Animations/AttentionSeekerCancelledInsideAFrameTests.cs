@@ -245,13 +245,16 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
+	// Taken over inside its own write, the seeker hands the view over without returning it first (CONTRACT C3b): returning it later would undo the new run's start
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task TadaAnimation_ReplacedByAScaleAnimationStartedFromAScalePropertyChangedHandler_StartsTheScaleAnimationFromTheOriginalScale() => RunOnSingleThreadAsync(async token =>
+	public Task TadaAnimation_ReplacedByAScaleAnimationStartedFromAScalePropertyChangedHandler_GrowsTheScaleFromTheFrameItTookOver() => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var originalScale = view.Scale;
+		var replacingAnimation = new ScaleAnimation { Length = functionalTestLength };
 		var firstChangeTask = WaitForAnyChangeAsync(view, CaptureValues(view), token);
-		var scalesAfterTheReplacingRunStarted = new List<double>();
+		var scaleOfTheFrameTakenOver = double.NaN;
+		var scalesWrittenAfterTheTakeover = new List<double>();
 		Task? replacingRunTask = null;
 
 		var runTask = new TadaAnimation().Animate(view, token);
@@ -265,18 +268,23 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 
 			if (replacingRunTask is null)
 			{
-				replacingRunTask = new ScaleAnimation { Length = functionalTestLength }.Animate(view, token);
+				scaleOfTheFrameTakenOver = view.Scale;
+				replacingRunTask = replacingAnimation.Animate(view, token);
 			}
 			else
 			{
-				scalesAfterTheReplacingRunStarted.Add(view.Scale);
+				scalesWrittenAfterTheTakeover.Add(view.Scale);
 			}
 		};
 
 		await runTask.WaitAsync(waitTimeout, token);
 		await (replacingRunTask ?? throw new InvalidOperationException("The Scale PropertyChanged handler did not start the replacing run.")).WaitAsync(waitTimeout, token);
 
-		scalesAfterTheReplacingRunStarted.Should().NotBeEmpty().And.OnlyContain(scale => scale >= originalScale - precision, "the ScaleAnimation grows the view from its original scale and returns it there");
+		var scalesUpToThePeak = scalesWrittenAfterTheTakeover.TakeWhile(scale => Math.Abs(scale - replacingAnimation.Scale) > precision).ToList();
+		scalesUpToThePeak.Count.Should().BeLessThan(scalesWrittenAfterTheTakeover.Count, "the ScaleAnimation reaches its peak");
+		scalesUpToThePeak.Should().NotContain(originalScale, "the seeker hands the view over without writing its original scale");
+		scalesUpToThePeak.Should().OnlyContain(scale => scale >= scaleOfTheFrameTakenOver, "the ScaleAnimation grows from the scale of the frame it took over").And.BeInAscendingOrder("the ScaleAnimation never shrinks before its peak");
+		view.Scale.Should().Be(originalScale, "the run ends at the original scale");
 	}, TestContext.Current.CancellationToken);
 
 	// Armed only after the run's first frame: the test ticker plays that frame inside Commit, before the run listens to its token
