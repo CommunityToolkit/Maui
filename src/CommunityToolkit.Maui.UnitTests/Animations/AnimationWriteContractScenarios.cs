@@ -41,6 +41,7 @@ enum StartingValueSource
 	DynamicResource,
 	TwoWayBindingWithoutABindingContext,
 	TwoWayBindingWhoseSourceConvertsUnits,
+	TwoWayBindingWhoseSourcePostsPropertyChanged,
 }
 
 enum OtherWrite
@@ -67,6 +68,11 @@ enum OtherWrite
 	AppSetsAOneWayToSourceBinding,
 	StyleWithABindingSetterAssigned,
 	VisualStateWithABindingSetterEnteredThenLeft,
+	HandlerWritesTheValueItWasToldOneRoundingStepOff,
+	HandlerMirrorsToPixelsAndWritesBackARoundTripThatDiffers,
+	HandlerAnswersAFrameFartherThenTheNextWithinRoundOff,
+	BindingSourceRaisesPropertyChangedAgain,
+	BindingSourceRaisesPropertyChangedForEveryProperty,
 }
 
 enum WriteMoment
@@ -81,6 +87,9 @@ enum WriteMoment
 	OnEveryFrame,
 	WhenTheFirstWriteLands,
 	JustBeforeTheFinalWrite,
+	InsideTheFirstChangesPropertyChanged,
+	InsideTheNextChangesPropertyChanged,
+	InsideAFramesPropertyChangedTwoFramesLater,
 }
 
 enum RunEnding
@@ -162,6 +171,23 @@ enum TickerTiming
 	TickerFiresOnTheNextFrame,
 }
 
+// Ease(1) below 1 leaves a keyframe run's last frame a step short of its end, which .NET MAUI's finished step would play (AnimationWriteContract.md M10)
+enum MatrixEasing
+{
+	Linear,
+	SinIn,
+	EndsJustBelowOne,
+}
+
+// .NET MAUI clamps Opacity to 0..1, so a fade whose frames leave that range shows another value than it writes (AnimationWriteContract.md M11).
+// SpringOut overshoots its target by about a tenth, so only a few frames leave the range and the others still raise PropertyChanged for the writers to act in
+enum FadeOvershoot
+{
+	None,
+	SpringOutPastZero,
+	SpringOutPastOne,
+}
+
 sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Start, OtherWrite Write, WriteMoment Moment, RunEnding Ending, TickerTiming Timing)
 {
 	public required string Family { get; init; }
@@ -189,6 +215,10 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 
 	public LaterStep LaterStep { get; init; }
 
+	public MatrixEasing Easing { get; init; }
+
+	public FadeOvershoot FadeOvershoot { get; init; }
+
 	public string Name => Describe(includeAnimation: true);
 
 	// The rows of one group differ only in their animation, so P2-same-rule compares their outcomes
@@ -196,9 +226,12 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 
 	public bool IsP0Only => Start is StartingValueSource.TwoWayBindingThatRoundsBack;
 
-	// Every other write of these rows answers a frame of the run inside its write, so a translation's frames keep riding on the original value (AnimationWriteContract.md, translation frames)
-	public bool IsJudgedByTheTranslationFrameRule => MatrixAnimations.GetKind(Animation) is AnimatedPropertyKind.Translation && SecondWrite is OtherWrite.None && Family is "A" or "G" or "I" or "M"
-		&& Write is OtherWrite.None or OtherWrite.HandlerWritesTheValueItWasTold or OtherWrite.HandlerClampsFrames or OtherWrite.HandlerRejectsFramesWithThePreviousValue or OtherWrite.HandlerSnapsFramesToAGrid;
+	// Every other write of these rows answers a frame of the run inside its write, or writes again between frames the value the view shows,
+	// so a translation's frames keep riding on the original value (AnimationWriteContract.md, translation frames)
+	public bool IsJudgedByTheTranslationFrameRule => MatrixAnimations.GetKind(Animation) is AnimatedPropertyKind.Translation && SecondWrite is OtherWrite.None && Family is "A" or "G" or "I" or "M" or "P" or "Q"
+		&& Write is OtherWrite.None or OtherWrite.HandlerWritesTheValueItWasTold or OtherWrite.HandlerClampsFrames or OtherWrite.HandlerRejectsFramesWithThePreviousValue or OtherWrite.HandlerSnapsFramesToAGrid
+			or OtherWrite.HandlerWritesTheValueItWasToldOneRoundingStepOff or OtherWrite.HandlerMirrorsToPixelsAndWritesBackARoundTripThatDiffers or OtherWrite.HandlerAnswersAFrameFartherThenTheNextWithinRoundOff
+			or OtherWrite.BindingSourceRaisesPropertyChangedAgain or OtherWrite.BindingSourceRaisesPropertyChangedForEveryProperty;
 
 	static string DescribeStart(StartingValueSource start) => start switch
 	{
@@ -215,6 +248,7 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 		StartingValueSource.DynamicResource => "DynamicResource",
 		StartingValueSource.TwoWayBindingWithoutABindingContext => "TwoWay binding declared without a BindingContext",
 		StartingValueSource.TwoWayBindingWhoseSourceConvertsUnits => "TwoWay binding whose source converts units",
+		StartingValueSource.TwoWayBindingWhoseSourcePostsPropertyChanged => "TwoWay binding whose source posts its PropertyChanged",
 		_ => throw new ArgumentOutOfRangeException(nameof(start), start, null)
 	};
 
@@ -252,6 +286,11 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 			OtherWrite.AppSetsAOneWayToSourceBinding => "app sets a OneWayToSource binding",
 			OtherWrite.StyleWithABindingSetterAssigned => "app assigns a Style whose setter is a binding",
 			OtherWrite.VisualStateWithABindingSetterEnteredThenLeft => "a VisualState whose setter is a binding is entered, and left between frames 5 and 6,",
+			OtherWrite.HandlerWritesTheValueItWasToldOneRoundingStepOff => "handler writes the value it was told one rounding step off",
+			OtherWrite.HandlerMirrorsToPixelsAndWritesBackARoundTripThatDiffers => "handler mirrors the value to pixels and writes back a round trip that differs",
+			OtherWrite.HandlerAnswersAFrameFartherThenTheNextWithinRoundOff => "handler answers frame 3 with a farther value, then frame 4 one rounding step off,",
+			OtherWrite.BindingSourceRaisesPropertyChangedAgain => "binding source raises PropertyChanged again without a change",
+			OtherWrite.BindingSourceRaisesPropertyChangedForEveryProperty => "binding source raises PropertyChanged for every property",
 			_ => throw new ArgumentOutOfRangeException(nameof(write), write, null)
 		};
 
@@ -269,6 +308,9 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 			WriteMoment.OnEveryFrame => " on every frame",
 			WriteMoment.WhenTheFirstWriteLands => " when that write lands",
 			WriteMoment.JustBeforeTheFinalWrite => " just before the first run's final write",
+			WriteMoment.InsideTheFirstChangesPropertyChanged => " inside the PropertyChanged of the run's first change",
+			WriteMoment.InsideTheNextChangesPropertyChanged => " inside the PropertyChanged of the next change",
+			WriteMoment.InsideAFramesPropertyChangedTwoFramesLater => " inside a frame's PropertyChanged two frames later",
 			_ => throw new ArgumentOutOfRangeException(nameof(moment), moment, null)
 		};
 
@@ -368,6 +410,16 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 			name.Append(" | after the end: ").Append(LaterStep is LaterStep.StyleAssigned ? "a later Style" : "a later ClearValue");
 		}
 
+		if (Easing is not MatrixEasing.Linear)
+		{
+			name.Append(" | easing ").Append(Easing is MatrixEasing.SinIn ? "SinIn" : "whose Ease(1) is just below 1");
+		}
+
+		if (FadeOvershoot is not FadeOvershoot.None)
+		{
+			name.Append(" | fade ").Append(FadeOvershoot is FadeOvershoot.SpringOutPastZero ? "to 0.05 with SpringOut" : "to 1 with SpringOut");
+		}
+
 		name.Append(" | ").Append(Timing is TickerTiming.TickerRestartsInsideStart ? "ticker restarts inside Start" : "device frame timing");
 
 		return name.ToString();
@@ -390,6 +442,25 @@ static class MatrixAnimations
 	public static IReadOnlyList<MatrixAnimation> All { get; } = Enum.GetValues<MatrixAnimation>();
 
 	public static double RotationOfARotateRun => rotationOfARotateRun.Value;
+
+	public static BaseAnimation Create(MatrixAnimation animation, MatrixEasing easing, FadeOvershoot fadeOvershoot)
+	{
+		var created = Create(animation);
+		created.Easing = easing switch
+		{
+			MatrixEasing.SinIn => Easing.SinIn,
+			MatrixEasing.EndsJustBelowOne => new Easing(progress => progress * (1 - 1e-9)),
+			_ => created.Easing
+		};
+
+		if (created is FadeAnimation fade && fadeOvershoot is not FadeOvershoot.None)
+		{
+			fade.Opacity = fadeOvershoot is FadeOvershoot.SpringOutPastZero ? 0.05 : 1;
+			fade.Easing = Easing.SpringOut;
+		}
+
+		return created;
+	}
 
 	public static BaseAnimation Create(MatrixAnimation animation)
 	{
@@ -496,11 +567,12 @@ static class MatrixScenarios
 
 	public static bool IsBindingStart(StartingValueSource start) => start is StartingValueSource.OneWayBinding or StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet
 		or StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues or StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue or StartingValueSource.TwoWayBindingThatRoundsBack
-		or StartingValueSource.OneWayBindingThroughBindingContext or StartingValueSource.TwoWayBindingWithoutABindingContext or StartingValueSource.TwoWayBindingWhoseSourceConvertsUnits;
+		or StartingValueSource.OneWayBindingThroughBindingContext or StartingValueSource.TwoWayBindingWithoutABindingContext or StartingValueSource.TwoWayBindingWhoseSourceConvertsUnits
+		or StartingValueSource.TwoWayBindingWhoseSourcePostsPropertyChanged;
 
 	public static bool IsTwoWayStart(StartingValueSource start) => start is StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet or StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues
 		or StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue or StartingValueSource.TwoWayBindingThatRoundsBack or StartingValueSource.TwoWayBindingWithoutABindingContext
-		or StartingValueSource.TwoWayBindingWhoseSourceConvertsUnits;
+		or StartingValueSource.TwoWayBindingWhoseSourceConvertsUnits or StartingValueSource.TwoWayBindingWhoseSourcePostsPropertyChanged;
 
 	public static bool DoesTheAppSetATwoWayBinding(OtherWrite write) => write is OtherWrite.AppSetsATwoWayBinding or OtherWrite.AppSetsATwoWayBindingToTheCurrentValue;
 
@@ -510,7 +582,7 @@ static class MatrixScenarios
 	public static bool HasABinding(MatrixScenario scenario) => IsBindingStart(scenario.Start) || DoesTheAppSetATwoWayBinding(scenario.Write);
 
 	// A TwoWay binding writes every changed value back, so an equal write inside the run's write can be its write-back (AnimationWriteContract.md L2)
-	public static bool DoesABindingWriteEveryValueBack(MatrixScenario scenario) => IsTwoWayStart(scenario.Start) && scenario.Start is not StartingValueSource.TwoWayBindingWithoutABindingContext;
+	public static bool DoesABindingWriteEveryValueBack(MatrixScenario scenario) => IsTwoWayStart(scenario.Start) && scenario.Start is not (StartingValueSource.TwoWayBindingWithoutABindingContext or StartingValueSource.TwoWayBindingWhoseSourcePostsPropertyChanged);
 
 	public static bool IsEndingInsideAHandler(RunEnding ending) => ending is RunEnding.TokenCancelledInsideAFramesPropertyChanged or RunEnding.TokenCancelledAndNewRunStartedInsideAFramesPropertyChanged
 		or RunEnding.NestedRunStartedInsideAFramesPropertyChanged or RunEnding.HandlerThrowsOnAFrame;
@@ -550,6 +622,13 @@ static class MatrixScenarios
 		AddSnappingHandlerScenarios(scenarios);
 		AddCancelAtTheNaturalEndScenarios(scenarios);
 		AddBindingsThatKeepTheFrameUnderThemScenarios(scenarios);
+		AddRestoreReactionWithAnEasingThatEndsBelowOneScenarios(scenarios);
+		AddFadeThatLeavesZeroToOneScenarios(scenarios);
+		AddUnitConvertingTwoWayWithOneWriteInsideAFrameScenarios(scenarios);
+		AddRoundOffAnswerScenarios(scenarios);
+		AddFartherThenRoundOffAnswerScenarios(scenarios);
+		AddEqualAnswerAfterAnotherWriterScenarios(scenarios);
+		AddFrameWrittenAgainBetweenFramesScenarios(scenarios);
 
 		return [.. scenarios.GroupBy(scenario => scenario.Family, StringComparer.Ordinal).SelectMany(family => family.Select((scenario, index) => scenario with { Key = FormattableString.Invariant($"{family.Key}{index:00000}") }))];
 	}
@@ -1304,6 +1383,204 @@ static class MatrixScenarios
 								}
 							}
 						}
+					}
+				}
+			}
+		}
+	}
+
+	// .NET MAUI's finished step plays progress 1 again while it still holds the handle, so with an easing whose Ease(1) is below 1 it can raise the PropertyChanged that shows R (AnimationWriteContract.md M10)
+	static void AddRestoreReactionWithAnEasingThatEndsBelowOneScenarios(List<MatrixScenario> scenarios)
+	{
+		StartingValueSource[] starts = [StartingValueSource.LocalValue, StartingValueSource.OneWayBinding, StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet];
+
+		foreach (var animation in MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is not AnimatedPropertyKind.ToAnimation))
+		{
+			foreach (var start in starts)
+			{
+				foreach (var reaction in new[] { RestoreReaction.StartsARun, RestoreReaction.StartsARunAndCancelsIt })
+				{
+					foreach (var secondAnimation in MatrixAnimations.GetAnimationsSharingThePrimaryProperty(animation).Prepend(animation))
+					{
+						foreach (var easing in new[] { MatrixEasing.SinIn, MatrixEasing.EndsJustBelowOne })
+						{
+							foreach (var timing in timings)
+							{
+								scenarios.Add(new MatrixScenario(animation, start, OtherWrite.None, WriteMoment.None, RunEnding.NaturalEnd, timing)
+								{
+									Family = "C",
+									Reaction = reaction,
+									SecondAnimation = secondAnimation,
+									Easing = easing
+								});
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// A fade with an easing that overshoots past 0 or 1 writes frames that .NET MAUI clamps (AnimationWriteContract.md M11)
+	static void AddFadeThatLeavesZeroToOneScenarios(List<MatrixScenario> scenarios)
+	{
+		foreach (var start in mainStarts)
+		{
+			foreach (var (write, moment) in GetWritesAndMoments(start))
+			{
+				foreach (var ending in Enum.GetValues<RunEnding>())
+				{
+					// From the default opacity 1, the way back overshoots 1 and stays there, so no PropertyChanged comes at the final write
+					var isTheFinalWriteAnEqualWrite = start is StartingValueSource.DefaultValue or StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue
+						&& (ending is RunEnding.HandlerThrowsOnTheFinalWrite || (ending is RunEnding.NaturalEnd && moment is WriteMoment.InsideTheRestoresPropertyChanged));
+
+					if (!IsValidOneWriterCombination(MatrixAnimation.Fade, write, moment, ending) || isTheFinalWriteAnEqualWrite)
+					{
+						continue;
+					}
+
+					// From the default opacity 1, a fade to 1 does not move the view
+					foreach (var fadeOvershoot in new[] { FadeOvershoot.SpringOutPastZero, FadeOvershoot.SpringOutPastOne }.Where(overshoot => overshoot is not FadeOvershoot.SpringOutPastOne || start is not (StartingValueSource.DefaultValue or StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue)))
+					{
+						foreach (var timing in timings)
+						{
+							scenarios.Add(new MatrixScenario(MatrixAnimation.Fade, start, write, moment, ending, timing) { Family = "O", FadeOvershoot = fadeOvershoot });
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// One write of another value inside a frame must not turn the converting source's later write-backs into another writer's values (AnimationWriteContract.md L2, round-off)
+	static void AddUnitConvertingTwoWayWithOneWriteInsideAFrameScenarios(List<MatrixScenario> scenarios)
+	{
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var write in new[] { OtherWrite.AppWritesALocalValue, OtherWrite.VisualStateEntered, OtherWrite.BindingSourceChanges })
+			{
+				foreach (var ending in new[] { RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames })
+				{
+					foreach (var timing in timings)
+					{
+						scenarios.Add(new MatrixScenario(animation, StartingValueSource.TwoWayBindingWhoseSourceConvertsUnits, write, WriteMoment.InsideAFramesPropertyChanged, ending, timing) { Family = "L", LaterStep = LaterStep.StyleAssigned });
+					}
+				}
+			}
+		}
+	}
+
+	// A handler's answer one rounding step from the frame is classified like an equal write (AnimationWriteContract.md L2), and so is a view model that mirrors the view in pixels by hand
+	static void AddRoundOffAnswerScenarios(List<MatrixScenario> scenarios)
+	{
+		StartingValueSource[] starts = [StartingValueSource.LocalValue, StartingValueSource.OneWayBinding, StartingValueSource.StyleSetter, StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet];
+		(OtherWrite Write, WriteMoment Moment)[] answers =
+		[
+			(OtherWrite.HandlerWritesTheValueItWasToldOneRoundingStepOff, WriteMoment.InsideAFramesPropertyChanged),
+			(OtherWrite.HandlerWritesTheValueItWasToldOneRoundingStepOff, WriteMoment.InsideTheFirstChangesPropertyChanged),
+			(OtherWrite.HandlerMirrorsToPixelsAndWritesBackARoundTripThatDiffers, WriteMoment.OnEveryFrame),
+		];
+		RunEnding[] endings = [RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames, RunEnding.ReplacingRunStartedBetweenFrames, RunEnding.CancelAnimationsBetweenFrames];
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var start in starts)
+			{
+				foreach (var (write, moment) in answers)
+				{
+					foreach (var ending in endings.Where(ending => ending is not RunEnding.CancelAnimationsBetweenFrames || MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.ToAnimation))
+					{
+						foreach (var laterStep in new[] { LaterStep.None, LaterStep.StyleAssigned })
+						{
+							foreach (var timing in timings)
+							{
+								scenarios.Add(new MatrixScenario(animation, start, write, moment, ending, timing) { Family = "Q", LaterStep = laterStep });
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// A handler whose farther answer is followed by one within round-off: that later answer is the handler's too, not a binding's write-back
+	static void AddFartherThenRoundOffAnswerScenarios(List<MatrixScenario> scenarios)
+	{
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var start in new[] { StartingValueSource.LocalValue, StartingValueSource.OneWayBinding })
+			{
+				foreach (var ending in new[] { RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames, RunEnding.TokenCancelledInsideAFramesPropertyChanged })
+				{
+					foreach (var timing in timings)
+					{
+						scenarios.Add(new MatrixScenario(animation, start, OtherWrite.HandlerAnswersAFrameFartherThenTheNextWithinRoundOff, WriteMoment.OnEveryFrame, ending, timing) { Family = "M", LaterStep = LaterStep.StyleAssigned });
+					}
+				}
+			}
+		}
+	}
+
+	// After another writer's change, an equal write that the next changed value does not repeat was a one-time write, not a binding that started writing back
+	static void AddEqualAnswerAfterAnotherWriterScenarios(List<MatrixScenario> scenarios)
+	{
+		(OtherWrite First, StartingValueSource[] Starts)[] firstWriters =
+		[
+			(OtherWrite.AppWritesALocalValue, [StartingValueSource.LocalValue, StartingValueSource.OneWayBinding, StartingValueSource.StyleSetter]),
+			(OtherWrite.BindingSourceChanges, [StartingValueSource.OneWayBinding]),
+		];
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var (first, starts) in firstWriters)
+			{
+				foreach (var start in starts)
+				{
+					foreach (var secondMoment in new[] { WriteMoment.InsideTheNextChangesPropertyChanged, WriteMoment.InsideAFramesPropertyChangedTwoFramesLater })
+					{
+						// Tada holds its Scale from frame 4 to its last frames, so a change two frames after the write comes only after any cancel could
+						foreach (var ending in new[] { RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames }.Where(ending => ending is RunEnding.NaturalEnd || animation is not MatrixAnimation.Tada || secondMoment is not WriteMoment.InsideAFramesPropertyChangedTwoFramesLater))
+						{
+							foreach (var timing in timings)
+							{
+								scenarios.Add(new MatrixScenario(animation, start, first, WriteMoment.BetweenFrames, ending, timing)
+								{
+									Family = "B",
+									SecondWrite = OtherWrite.HandlerWritesTheValueItWasTold,
+									SecondMoment = secondMoment,
+									LaterStep = LaterStep.StyleAssigned
+								});
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// A TwoWay source that raises PropertyChanged without a change, or posts it as a source raising it off the UI thread does, makes .NET MAUI write the frame it holds again between frames (AnimationWriteContract.md L9)
+	static void AddFrameWrittenAgainBetweenFramesScenarios(List<MatrixScenario> scenarios)
+	{
+		StartingValueSource[] twoWayStarts = [StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet, StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues, StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue];
+		RunEnding[] endings = [RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames];
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var ending in endings)
+			{
+				foreach (var timing in timings)
+				{
+					foreach (var start in twoWayStarts)
+					{
+						foreach (var write in new[] { OtherWrite.BindingSourceRaisesPropertyChangedAgain, OtherWrite.BindingSourceRaisesPropertyChangedForEveryProperty })
+						{
+							scenarios.Add(new MatrixScenario(animation, start, write, WriteMoment.BetweenFrames, ending, timing) { Family = "P" });
+						}
+					}
+
+					foreach (var (write, moment) in new[] { (OtherWrite.None, WriteMoment.None), (OtherWrite.AppWritesALocalValue, WriteMoment.BetweenFrames) })
+					{
+						scenarios.Add(new MatrixScenario(animation, StartingValueSource.TwoWayBindingWhoseSourcePostsPropertyChanged, write, moment, ending, timing) { Family = "P" });
 					}
 				}
 			}

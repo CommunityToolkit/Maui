@@ -13,6 +13,8 @@ public class CancellationAtTheNaturalEndTests : BaseAnimationTest
 
 	public static TheoryData<string, string> KeyframeAnimationsWithEveryTickerTiming { get; } = BuildRows(MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is not AnimatedPropertyKind.ToAnimation));
 
+	public static TheoryData<string, string> TranslationsWithEveryTickerTiming { get; } = BuildRows(MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.Translation));
+
 	public static TheoryData<string> TickerTimings { get; } = [.. Enum.GetNames<TickerTiming>()];
 
 	// A source change mid-run makes the end write move the view from the final frame's original value to the source's value, inside the run
@@ -39,6 +41,50 @@ public class CancellationAtTheNaturalEndTests : BaseAnimationTest
 
 		var description = FormattableString.Invariant($"{animation}: {runTask.Status}, {rig.DescribeSync(property)}");
 		Assert.True(wasThePendingRunCancelledInsideTheEndWrite(), description);
+		Assert.Equal(TaskStatus.Canceled, runTask.Status);
+		Assert.Equal(sourcesNewValue, rig.GetValue(property));
+		Assert.True(rig.IsInSync(property), description);
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
+	// A translation rides on the source's value, so its final frame, not its end write, is the last change: the token is cancelled inside that frame, before the Task ended
+	[Theory]
+	[MemberData(nameof(TranslationsWithEveryTickerTiming))]
+	public void Animate_TokenCancelledInsideTheLastChangeOfANaturalEndOfATranslation_EndsCanceledAtTheSourcesValue(string animationName, string tickerTimingName)
+	{
+		var animation = Enum.Parse<MatrixAnimation>(animationName);
+		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		var originalValue = rig.GetValue(property);
+		var source = new MatrixBindingSource { Value = originalValue };
+		rig.View.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.OneWay, source: source));
+		var sourcesNewValue = MatrixValues.GetOtherWritersValue(property, originalValue);
+		using var cancellation = new CancellationTokenSource();
+		var hasTheSourceChanged = false;
+		var wasTheRunPendingAtTheCancel = false;
+		var wasTheCancelInsideAFrame = false;
+
+		var runTask = MatrixAnimations.Create(animation).Animate(rig.View, cancellation.Token);
+		rig.View.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == property.PropertyName && hasTheSourceChanged && !cancellation.IsCancellationRequested && rig.GetValue(property) == sourcesNewValue)
+			{
+				wasTheRunPendingAtTheCancel = !runTask.IsCompleted;
+				wasTheCancelInsideAFrame = rig.IsFiringAFrame;
+				cancellation.Cancel();
+			}
+		};
+
+		rig.PumpUntil(() => rig.FrameCount >= frameOfTheSourceChange);
+		source.Value = sourcesNewValue;
+		hasTheSourceChanged = true;
+		rig.PumpUntil(() => runTask.IsCompleted && rig.View.GetTickingAnimationCount() is 0);
+		rig.PumpQuietFrames();
+
+		var description = FormattableString.Invariant($"{animation}: {runTask.Status}, {rig.DescribeSync(property)}");
+		Assert.True(cancellation.IsCancellationRequested, "no PropertyChanged showed the source's value: " + description);
+		Assert.True(wasTheRunPendingAtTheCancel, "the run's Task had ended before the cancel: " + description);
+		Assert.True(wasTheCancelInsideAFrame, "the last change was not a frame: " + description);
 		Assert.Equal(TaskStatus.Canceled, runTask.Status);
 		Assert.Equal(sourcesNewValue, rig.GetValue(property));
 		Assert.True(rig.IsInSync(property), description);

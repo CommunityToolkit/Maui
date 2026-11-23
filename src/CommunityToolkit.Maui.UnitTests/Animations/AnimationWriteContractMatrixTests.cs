@@ -59,8 +59,12 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 		var primaryPropertyName = MatrixAnimations.GetPrimaryProperty(outcome.Scenario.Animation).PropertyName;
 		var shadowMomentsOfTheActualOutcome = GetShadowMomentsOfMauisOwnDesyncs(outcome);
 
+		ViewSnapshot? previousSnapshot = null;
+
 		foreach (var snapshot in outcome.Snapshots)
 		{
+			var isTheLimitL2ShapeOfThePrimaryProperty = false;
+
 			foreach (var propertySnapshot in snapshot.Properties)
 			{
 				var isInSync = propertySnapshot.ViewValue == propertySnapshot.PlatformValue && propertySnapshot.ViewValue == propertySnapshot.LastNotifiedValue;
@@ -84,11 +88,12 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 					continue;
 				}
 
-				// L2: an equal-value write that counted as the animation's own surfaces only at a later lower-ranked write
-				if (isAmbiguousEqualWriteChain && endSnapshot is not null && !ReferenceEquals(snapshot, endSnapshot)
+				// L2: an equal-value write that counted as the animation's own surfaces only at a later lower-ranked write, which leaves the platform view where it was
+				if (isAmbiguousEqualWriteChain && previousSnapshot is not null
 					&& propertySnapshot.ViewValue == outcome.ValueTheAmbiguousWriteWrote
-					&& propertySnapshot.PlatformValue == endSnapshot.Properties.First(endProperty => endProperty.PropertyName == propertySnapshot.PropertyName).ViewValue)
+					&& propertySnapshot.PlatformValue == previousSnapshot.Properties.First(previousProperty => previousProperty.PropertyName == propertySnapshot.PropertyName).PlatformValue)
 				{
+					isTheLimitL2ShapeOfThePrimaryProperty |= propertySnapshot.PropertyName == primaryPropertyName;
 					continue;
 				}
 
@@ -102,10 +107,16 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 			var isMauisOwnSourceDesync = shadowMomentsOfTheActualOutcome.Exists(shadowMoment => shadowMoment.Moment == snapshot.Moment && shadowMoment.TwoWaySourceValue is double shadowSourceValue
 				&& shadowSourceValue != shadowMoment.ViewValue && shadowSourceValue == snapshot.TwoWaySourceValue && shadowMoment.ViewValue == snapshot.ExpectedTwoWaySourceValue);
 
-			if (snapshot.TwoWaySourceValue is double sourceValue && snapshot.ExpectedTwoWaySourceValue is double expectedSourceValue && sourceValue != expectedSourceValue && !isPrimaryStuckAfterTheEnd && !isMauisOwnSourceDesync)
+			// The lower write that shows the equal write's value under limit L2 stores it silently, so a TwoWay source keeps what the platform view shows
+			var isTheSourceLeftWhereTheLimitL2ShapeLeftIt = isTheLimitL2ShapeOfThePrimaryProperty && snapshot.TwoWaySourceValue == previousSnapshot?.TwoWaySourceValue;
+
+			if (snapshot.TwoWaySourceValue is double sourceValue && snapshot.ExpectedTwoWaySourceValue is double expectedSourceValue && sourceValue != expectedSourceValue && !isPrimaryStuckAfterTheEnd && !isMauisOwnSourceDesync
+				&& !isTheSourceLeftWhereTheLimitL2ShapeLeftIt)
 			{
 				yield return Invariant($"P0-b {snapshot.Moment}: the TwoWay source holds {sourceValue}, the view {expectedSourceValue}");
 			}
+
+			previousSnapshot = snapshot;
 		}
 
 		foreach (var run in outcome.Runs)
@@ -293,9 +304,9 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 		}
 	}
 
-	// The matrix cannot tell the rounding binding's write-back from the run's own frame, and the snapping handler's answer lands up to half a step away
+	// The matrix cannot tell the rounding binding's write-back from the run's own frame, and a snapping or farther answer lands up to a grid step away
 	static double GetTheStepOfTheAnswers(MatrixScenario scenario) => scenario.Start is StartingValueSource.TwoWayBindingThatRoundsBack ? 0.5
-		: scenario.Write is OtherWrite.HandlerSnapsFramesToAGrid ? MatrixValues.GetGridStep(MatrixAnimations.GetPrimaryProperty(scenario.Animation))
+		: scenario.Write is OtherWrite.HandlerSnapsFramesToAGrid or OtherWrite.HandlerAnswersAFrameFartherThenTheNextWithinRoundOff ? MatrixValues.GetGridStep(MatrixAnimations.GetPrimaryProperty(scenario.Animation))
 		: 0;
 
 	static bool IsJudgedAsP2(MatrixOutcome outcome) =>

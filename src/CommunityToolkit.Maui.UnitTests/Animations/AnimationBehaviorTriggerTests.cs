@@ -1,5 +1,7 @@
 using System.ComponentModel;
+using CommunityToolkit.Maui.Animations;
 using CommunityToolkit.Maui.Behaviors;
+using CommunityToolkit.Maui.Extensions;
 using CommunityToolkit.Maui.UnitTests.Mocks;
 using Xunit;
 
@@ -92,6 +94,40 @@ public class AnimationBehaviorTriggerTests : BaseAnimationTest
 				reactionTask = MatrixAnimations.Create(reaction).Animate(view);
 			}
 		}
+	}
+
+	// CancelAnimations stops only .NET MAUI's own animations, which the Toolkit's To animations use; an animation under another handle, such as BackgroundColorTo, keeps running
+	[Theory]
+	[InlineData(nameof(MatrixAnimation.Scale), true)]
+	[InlineData(nameof(MatrixAnimation.Tada), true)]
+	[InlineData(nameof(ColorAnimationExtensions.BackgroundColorTo), false)]
+	public void AnimateCommand_StopsMauisOwnAnimationsAndTheAttentionSeekers(string runningAnimationName, bool shouldTheTriggerStopIt)
+	{
+		using var rig = new ManualFrameRig(TickerTiming.TickerFiresOnTheNextFrame);
+		var view = rig.View;
+		var behavior = new AnimationBehavior { AnimationType = MatrixAnimations.Create(MatrixAnimation.Fade) };
+		view.Behaviors.Add(behavior);
+		var runningTask = runningAnimationName is nameof(ColorAnimationExtensions.BackgroundColorTo)
+			? (Task)view.BackgroundColorTo(Colors.Red, length: 10 * MatrixAnimations.Length, token: TestContext.Current.CancellationToken)
+			: CreateARunThatOutlastsTheTrigger(Enum.Parse<MatrixAnimation>(runningAnimationName)).Animate(view, TestContext.Current.CancellationToken);
+		rig.PumpUntil(() => rig.FrameCount >= framesBeforeTheTrigger);
+		Assert.False(runningTask.IsCompleted);
+
+		behavior.AnimateCommand.Execute(TestContext.Current.CancellationToken);
+		rig.RunPostedWork();
+		rig.FireFrame();
+
+		Assert.Equal(shouldTheTriggerStopIt, runningTask.IsCompleted);
+		rig.PumpUntil(() => runningTask.IsCompleted && view.GetTickingAnimationCount() is 0);
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
+	static BaseAnimation CreateARunThatOutlastsTheTrigger(MatrixAnimation animation)
+	{
+		var created = MatrixAnimations.Create(animation);
+		created.Length = 10 * MatrixAnimations.Length;
+
+		return created;
 	}
 
 	static MatrixAnimation GetReactionThatSharesNoPropertyWith(MatrixAnimation seeker) =>
