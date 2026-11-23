@@ -57,7 +57,7 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 		var isAmbiguousEqualWriteChain = outcome.Chains.LastOrDefault() is ChainFacts lastChain && lastChain.WereAllOtherWritesEqualToTheValueTheyReplaced;
 		var endSnapshot = outcome.Snapshots.FirstOrDefault();
 		var primaryPropertyName = MatrixAnimations.GetPrimaryProperty(outcome.Scenario.Animation).PropertyName;
-		var shadowMomentsOfTheActualOutcome = GetMatchingOutcomes(outcome).SelectMany(expected => expected.Moments).ToList();
+		var shadowMomentsOfTheActualOutcome = GetShadowMomentsWithoutAHandlerValueOfTheRuns(outcome);
 
 		foreach (var snapshot in outcome.Snapshots)
 		{
@@ -173,6 +173,11 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 			yield return "P0-d: the app's own .NET MAUI animation that took the run over was aborted";
 		}
 	}
+
+	// A shadow that ends a chain with R as a handler value replays the runs' own write, and over a lower value that write makes the very desync P2-restore-handler must not make (M3),
+	// so only the other shadows of the actual outcome tell a desync that .NET MAUI makes without the runs
+	static List<ShadowMoment> GetShadowMomentsWithoutAHandlerValueOfTheRuns(MatrixOutcome outcome) =>
+		[.. GetMatchingOutcomes(outcome).Where(expected => !expected.ChainOutcomes.Contains(ChainOutcome.OriginalValueAsAHandlerValue)).SelectMany(expected => expected.Moments)];
 
 	static IEnumerable<string> JudgeP1AndP2(MatrixOutcome outcome)
 	{
