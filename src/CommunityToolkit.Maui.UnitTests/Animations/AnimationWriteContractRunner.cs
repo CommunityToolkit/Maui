@@ -32,6 +32,9 @@ enum ReplayedWriteKind
 	VisualState,
 	ClearedValue,
 	StyleAssigned,
+	BindingContextItemThatRaisesNoPropertyChanged,
+	BindingContextCleared,
+	BindingRemoved,
 	ChainStarted,
 	ChainEnded,
 }
@@ -232,10 +235,14 @@ sealed class MatrixBindingSource : INotifyPropertyChanged
 
 	public bool ShouldIgnoreEqualValues { get; init; }
 
+	// A plain item: a TwoWay binding still writes the view's changes into it, but nothing it holds reaches the view again
+	public bool ShouldRaisePropertyChanged { get; init; } = true;
+
 	// Above 1 the source stores another unit, as pixels for device-independent units, so a value can come back one rounding step off
 	public double UnitsPerValue { get; init; } = 1;
 
-	// A source that raises PropertyChanged off the UI thread makes .NET MAUI apply its value later, between frames
+	// A PropertyChanged that reaches .NET MAUI after the setter returned makes it apply the value later, between frames: one raised off the UI thread,
+	// which .NET MAUI posts, or one the source posts to the UI thread itself, as Dispatcher.Dispatch does
 	public Action<Action>? PostPropertyChanged { get; init; }
 
 	public double Value
@@ -261,7 +268,13 @@ sealed class MatrixBindingSource : INotifyPropertyChanged
 		}
 	}
 
-	public void RaiseValueChangedAgain() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+	public void RaiseValueChangedAgain()
+	{
+		if (ShouldRaisePropertyChanged)
+		{
+			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+		}
+	}
 
 	public void RaiseRefreshAll() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
 }
@@ -634,6 +647,12 @@ sealed class MatrixScenarioRunner : IDisposable
 
 			case StartingValueSource.TwoWayBindingWhoseSourcePostsPropertyChanged:
 				return Bind(target, property, new MatrixBindingSource { Value = localValue, PostPropertyChanged = postPropertyChanged }, BindingMode.TwoWay);
+
+			case StartingValueSource.TwoWayBindingThroughBindingContext:
+				var twoWayItem = new MatrixBindingSource { Value = localValue };
+				target.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.TwoWay));
+				target.BindingContext = twoWayItem;
+				return twoWayItem;
 
 			default:
 				throw new ArgumentOutOfRangeException(nameof(scenario), scenario.Start, null);
@@ -1108,6 +1127,12 @@ sealed class MatrixScenarioRunner : IDisposable
 
 	void HandlePropertyChanged(object? sender, PropertyChangedEventArgs e)
 	{
+		if (scenario.Write is OtherWrite.HandlerSnapsTheTranslationInsideTheRotationsPropertyChanged && e.PropertyName == VisualElement.RotationProperty.PropertyName && !isScenarioOver && IsOutsideAnAct && IsInsideAFrameOfTheFirstRun(1))
+		{
+			SnapTheFrame((double)view.GetValue(property));
+			return;
+		}
+
 		if (e.PropertyName != property.PropertyName || isScenarioOver)
 		{
 			return;
@@ -1150,6 +1175,8 @@ sealed class MatrixScenarioRunner : IDisposable
 				case OtherWrite.HandlerAnswersAFrameFartherThenTheNextWithinRoundOff:
 					AnswerAFrameFartherThenTheNextWithinRoundOff(value);
 					break;
+				case OtherWrite.HandlerSnapsTheTranslationInsideTheRotationsPropertyChanged:
+					break;
 				default:
 					RejectOrClampTheFrame(value);
 					break;
@@ -1166,9 +1193,11 @@ sealed class MatrixScenarioRunner : IDisposable
 			PerformWrite(scenario.Write, isSecondWrite: false);
 		}
 
+		// The rows of the revealing moment choose starts where the write reveals the original value
 		if (isFirstWriteDone && !isSecondWriteDone && IsInsideAFrameOfTheFirstRun(1) && firstRun is not null
 			&& ((scenario.SecondMoment is WriteMoment.InsideTheNextChangesPropertyChanged && value != lastOtherWritersValue)
-				|| (scenario.SecondMoment is WriteMoment.InsideAFramesPropertyChangedTwoFramesLater && FramesSince(firstRun) >= frameOfTheFirstWrite + 2)))
+				|| (scenario.SecondMoment is WriteMoment.InsideAFramesPropertyChangedTwoFramesLater && FramesSince(firstRun) >= frameOfTheFirstWrite + 2)
+				|| (scenario.SecondMoment is WriteMoment.InsideTheFirstLaterFrameThatShowsTheValueItReveals && FramesSince(firstRun) > frameOfTheFirstWrite && value == originalValue)))
 		{
 			PerformWrite(scenario.SecondWrite, isSecondWrite: true);
 		}
@@ -1352,7 +1381,8 @@ sealed class MatrixScenarioRunner : IDisposable
 		}
 
 		// A run that holds its value for some frames, as Tada does, raises no PropertyChanged there, so a second write that waits for a change comes later
-		var isASecondWriteInsideAFrameStillToCome = scenario.SecondMoment is WriteMoment.InsideTheNextChangesPropertyChanged or WriteMoment.InsideAFramesPropertyChangedTwoFramesLater && !isSecondWriteDone;
+		var isASecondWriteInsideAFrameStillToCome = scenario.SecondMoment is WriteMoment.InsideTheNextChangesPropertyChanged or WriteMoment.InsideAFramesPropertyChangedTwoFramesLater or WriteMoment.InsideTheFirstLaterFrameThatShowsTheValueItReveals
+			&& !isSecondWriteDone;
 
 		if (!hasEndingStarted && MatrixScenarios.IsEndingBetweenFrames(scenario.Ending) && IsFirstRunRunning && FramesSince(firstRun) >= endingFrame && IsAwayFromTheOriginalValue && !isASecondWriteInsideAFrameStillToCome)
 		{
@@ -1667,6 +1697,40 @@ sealed class MatrixScenarioRunner : IDisposable
 					replayLog.Add(new ReplayedWrite(ReplayedWriteKind.VisualState, StateName: MatrixValues.StateWithABindingSetter));
 					WriteAsAnotherWriter(property, MatrixValues.GetEnteredStateValue(property), () => VisualStateManager.GoToState(view, MatrixValues.StateWithABindingSetter));
 					lastOtherWritersValue = MatrixValues.GetEnteredStateValue(property);
+				});
+				break;
+
+			case OtherWrite.BindingContextSwitchedToAnItemThatRaisesNoPropertyChanged:
+				var plainItemsValue = MatrixValues.GetOtherWritersValue(property, originalValue);
+				Act(FormattableString.Invariant($"BindingContext switched to an item with {plainItemsValue:0.####} that raises no PropertyChanged"), () =>
+				{
+					var plainItem = new MatrixBindingSource { Value = plainItemsValue, ShouldRaisePropertyChanged = false };
+					lastOtherWritersValue = plainItemsValue;
+					replayLog.Add(new ReplayedWrite(ReplayedWriteKind.BindingContextItemThatRaisesNoPropertyChanged, plainItemsValue));
+					source = plainItem;
+					WriteAsAnotherWriter(property, plainItemsValue, () => view.BindingContext = plainItem);
+				});
+				break;
+
+			// Without a source the binding writes the property's default value
+			case OtherWrite.BindingContextSetToNull:
+				Act("BindingContext set to null", () =>
+				{
+					replayLog.Add(new ReplayedWrite(ReplayedWriteKind.BindingContextCleared));
+					source = null;
+					WriteAsAnotherWriter(property, (double)property.DefaultValue, () => view.BindingContext = null);
+					lastOtherWritersValue = (double)view.GetValue(property);
+				});
+				break;
+
+			case OtherWrite.AppRemovesTheBindingAndWritesALocalValue:
+				var valueAfterTheRemove = MatrixValues.GetOtherWritersValue(property, originalValue);
+				Act(FormattableString.Invariant($"app removes the binding and writes {valueAfterTheRemove:0.####}"), () =>
+				{
+					replayLog.Add(new ReplayedWrite(ReplayedWriteKind.BindingRemoved));
+					source = null;
+					WriteAsAnotherWriter(() => view.RemoveBinding(property));
+					WriteALocalValue(valueAfterTheRemove);
 				});
 				break;
 
@@ -2230,6 +2294,21 @@ sealed class MatrixScenarioRunner : IDisposable
 
 				case ReplayedWriteKind.StyleAssigned:
 					shadow.Style = CreateStyle(property, write.Value);
+					break;
+
+				case ReplayedWriteKind.BindingContextItemThatRaisesNoPropertyChanged:
+					shadowSource = new MatrixBindingSource { Value = write.Value, ShouldRaisePropertyChanged = false };
+					shadow.BindingContext = shadowSource;
+					break;
+
+				case ReplayedWriteKind.BindingContextCleared:
+					shadowSource = null;
+					shadow.BindingContext = null;
+					break;
+
+				case ReplayedWriteKind.BindingRemoved:
+					shadowSource = null;
+					shadow.RemoveBinding(property);
 					break;
 
 				case ReplayedWriteKind.ChainStarted:

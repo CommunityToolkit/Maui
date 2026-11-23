@@ -306,7 +306,8 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 
 	// The matrix cannot tell the rounding binding's write-back from the run's own frame, and a snapping or farther answer lands up to a grid step away
 	static double GetTheStepOfTheAnswers(MatrixScenario scenario) => scenario.Start is StartingValueSource.TwoWayBindingThatRoundsBack ? 0.5
-		: scenario.Write is OtherWrite.HandlerSnapsFramesToAGrid or OtherWrite.HandlerAnswersAFrameFartherThenTheNextWithinRoundOff ? MatrixValues.GetGridStep(MatrixAnimations.GetPrimaryProperty(scenario.Animation))
+		: scenario.Write is OtherWrite.HandlerSnapsFramesToAGrid or OtherWrite.HandlerSnapsTheTranslationInsideTheRotationsPropertyChanged or OtherWrite.HandlerAnswersAFrameFartherThenTheNextWithinRoundOff
+			? MatrixValues.GetGridStep(MatrixAnimations.GetPrimaryProperty(scenario.Animation))
 		: 0;
 
 	static bool IsJudgedAsP2(MatrixOutcome outcome) =>

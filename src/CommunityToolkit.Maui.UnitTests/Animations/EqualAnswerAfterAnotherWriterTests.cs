@@ -23,6 +23,8 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 		BindingContextSwitchedToAnItemThatRaisesNoPropertyChanged,
 		BindingContextSwitchedToAnItemThatRaisesPropertyChanged,
 		SourceChanges,
+		BindingContextSetToNull,
+		BindingRemovedThenTheAppWritesALocalValue,
 	}
 
 	public enum TranslationWriter
@@ -39,11 +41,13 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 
 	public static TheoryData<string, StartingValue, string> AnimationsWithEveryStartAndTickerTiming { get; } = BuildRows(MatrixAnimations.All, Enum.GetValues<StartingValue>());
 
-	public static TheoryData<string, BindingChange, string> AnimationsWithEveryBindingChangeAndTickerTiming { get; } = BuildRows(MatrixAnimations.All, Enum.GetValues<BindingChange>());
+	public static TheoryData<string, BindingChange, int, string> AnimationsWithEveryBindingChangeEchoFrameAndTickerTiming { get; } = BuildBindingChangeRows();
 
 	public static TheoryData<string, TranslationWriter, string> TranslationsWithEveryWriterAndTickerTiming { get; } = BuildRows(MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.Translation), Enum.GetValues<TranslationWriter>());
 
 	public static TheoryData<string, Takeover, string> AnimationsWithEveryTakeoverAndTickerTiming { get; } = BuildRows(MatrixAnimations.All, Enum.GetValues<Takeover>());
+
+	public static TheoryData<string> EveryAnimation { get; } = [.. MatrixAnimations.All.Select(animation => animation.ToString())];
 
 	// The next changed value goes unanswered, so the answer was a one-time write, not a binding that started writing back
 	[Theory]
@@ -96,10 +100,50 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 		Assert.Empty(rig.EscapedExceptions);
 	}
 
-	// A TwoWay binding that keeps writing back makes every equal write inside a frame look like its write-back (limit L2); one that stopped writing back does not
+	// The animation's own first change of the value is the chain's first change even after the app's write, so the answer to it counts as the animation's own, for a translation too.
+	// On a device the first frame comes after Animate returned, so the app's write lands before it
 	[Theory]
-	[MemberData(nameof(AnimationsWithEveryBindingChangeAndTickerTiming))]
-	public void Animate_TwoWayBindingChangesThenAHandlerAnswersAFrameOnce_EndsAsDocumented(string animationName, BindingChange bindingChange, string tickerTimingName)
+	[MemberData(nameof(EveryAnimation))]
+	public void Animate_AppWritesBeforeTheFirstFrameThenAHandlerAnswersTheFirstChangeOnce_EndsAtTheAppsValue(string animationName)
+	{
+		var animation = Enum.Parse<MatrixAnimation>(animationName);
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		using var rig = new ManualFrameRig(TickerTiming.TickerFiresOnTheNextFrame);
+		var view = rig.View;
+		var appsValue = MatrixValues.GetOtherWritersValue(property, rig.GetValue(property));
+		var hasTheAppWritten = false;
+		var answered = double.NaN;
+
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == property.PropertyName && hasTheAppWritten && double.IsNaN(answered) && rig.IsFiringAFrame && rig.GetValue(property) != appsValue)
+			{
+				answered = rig.GetValue(property);
+				view.SetValue(property, answered);
+			}
+		};
+
+		var runTask = MatrixAnimations.Create(animation).Animate(view, TestContext.Current.CancellationToken);
+		var framesBeforeTheAppsWrite = rig.FrameCount;
+		view.SetValue(property, appsValue);
+		hasTheAppWritten = true;
+		rig.PumpUntil(() => runTask.IsCompleted && view.GetTickingAnimationCount() is 0);
+		rig.PumpQuietFrames();
+
+		var description = FormattableString.Invariant($"{animation}: app wrote {appsValue} after {framesBeforeTheAppsWrite} frames, answered {answered}, {runTask.Status}, {rig.DescribeSync(property)}");
+		Assert.Equal(0, framesBeforeTheAppsWrite);
+		Assert.False(double.IsNaN(answered), "no change was answered: " + description);
+		Assert.True(rig.GetValue(property) == appsValue, "the run ends as AnimationWriteContract.md L2 documents: " + description);
+		Assert.True(rig.IsInSync(property), description);
+		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
+	// A TwoWay binding that keeps writing back makes every equal write inside a frame look like its write-back (limit L2); one that stopped writing back does not,
+	// also when it wrote two changed values back before the change and the answer comes in the first changed frame after it
+	[Theory]
+	[MemberData(nameof(AnimationsWithEveryBindingChangeEchoFrameAndTickerTiming))]
+	public void Animate_TwoWayBindingChangesThenAHandlerAnswersAFrameOnce_EndsAsDocumented(string animationName, BindingChange bindingChange, int framesFromTheChangeToTheEcho, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
@@ -115,7 +159,7 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 
 		view.PropertyChanged += (_, e) =>
 		{
-			if (e.PropertyName == property.PropertyName && frameOfTheChange >= 0 && double.IsNaN(answered) && rig.IsFiringAFrame && rig.FrameCount >= frameOfTheChange + framesFromTheOtherWriteToTheEcho)
+			if (e.PropertyName == property.PropertyName && frameOfTheChange >= 0 && double.IsNaN(answered) && rig.IsFiringAFrame && rig.FrameCount >= frameOfTheChange + framesFromTheChangeToTheEcho)
 			{
 				answered = rig.GetValue(property);
 				view.SetValue(property, answered);
@@ -143,13 +187,20 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 				case BindingChange.SourceChanges:
 					firstItem.Value = bindingsValue;
 					break;
+				case BindingChange.BindingContextSetToNull:
+					view.BindingContext = null;
+					break;
+				case BindingChange.BindingRemovedThenTheAppWritesALocalValue:
+					view.RemoveBinding(property);
+					view.SetValue(property, bindingsValue);
+					break;
 			}
 		});
 		rig.PumpQuietFrames();
 
 		var endValue = rig.GetValue(property);
-		var doesTheBindingKeepWritingBack = bindingChange is not BindingChange.BindingContextSwitchedToAnItemThatRaisesNoPropertyChanged;
-		var description = FormattableString.Invariant($"{animation}, {bindingChange} in frame {frameOfTheChange}: answered {answered}, end {endValue}, {runTask.Status}, {rig.DescribeSync(property)}");
+		var doesTheBindingKeepWritingBack = bindingChange is BindingChange.BindingContextSwitchedToAnItemThatRaisesPropertyChanged or BindingChange.SourceChanges;
+		var description = FormattableString.Invariant($"{animation}, {bindingChange} in frame {frameOfTheChange}, answer {framesFromTheChangeToTheEcho} frames later: answered {answered}, end {endValue}, {runTask.Status}, {rig.DescribeSync(property)}");
 		Assert.False(double.IsNaN(answered), "no frame was answered: " + description);
 		Assert.True(endValue == (doesTheBindingKeepWritingBack ? bindingsValue : answered), "the run ends as AnimationWriteContract.md L2 documents: " + description);
 		Assert.True(rig.IsInSync(property), description);
@@ -332,6 +383,27 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 
 	static void ApplyALaterStyle(Label view, BindableProperty property) =>
 		view.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = MatrixValues.GetLaterStyleValue(property) } } };
+
+	static TheoryData<string, BindingChange, int, string> BuildBindingChangeRows()
+	{
+		var rows = new TheoryData<string, BindingChange, int, string>();
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var bindingChange in Enum.GetValues<BindingChange>())
+			{
+				foreach (var framesFromTheChangeToTheEcho in new[] { 1, framesFromTheOtherWriteToTheEcho })
+				{
+					foreach (var timing in Enum.GetValues<TickerTiming>())
+					{
+						rows.Add(animation.ToString(), bindingChange, framesFromTheChangeToTheEcho, timing.ToString());
+					}
+				}
+			}
+		}
+
+		return rows;
+	}
 
 	static TheoryData<string, TDimension, string> BuildRows<TDimension>(IEnumerable<MatrixAnimation> animations, IEnumerable<TDimension> dimension)
 	{

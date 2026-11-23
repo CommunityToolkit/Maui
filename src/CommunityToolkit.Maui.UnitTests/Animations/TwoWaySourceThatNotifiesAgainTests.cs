@@ -16,6 +16,7 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		PostsEveryPropertyChanged,
 		None,
 		AppWritesTheValueTheViewShows,
+		PostsEveryPropertyChangedToTheUIThread,
 	}
 
 	public static TheoryData<string, SourceAct, string> AnimationsWithEveryActAndTickerTiming { get; } = BuildRows();
@@ -31,7 +32,7 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		var expectedEndValue = act switch
 		{
 			SourceAct.None => played.OriginalValue,
-			SourceAct.PostsEveryPropertyChanged => played.LastValueWrittenAgainBeforeTheEnd,
+			SourceAct.PostsEveryPropertyChanged or SourceAct.PostsEveryPropertyChangedToTheUIThread => played.LastValueWrittenAgainBeforeTheEnd,
 			_ => played.ValueWhenItActed
 		};
 		var description = FormattableString.Invariant($"{animation}, the source {act} between frames {frameOfTheAct} and {frameOfTheAct + 1}: acted at {played.ValueWhenItActed}, end {played.EndValue} (expected {expectedEndValue}), source {played.SourceValue}, {played.Sync}, largest distance from {played.OriginalValue} {played.LargestDistanceFromTheOriginalValue} (a run alone {largestDistanceOfARunAlone}), {played.Status}");
@@ -54,7 +55,12 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		using var rig = new ManualFrameRig(timing, shouldStartFromLocalValues: false);
 		var view = rig.View;
 		var originalValue = rig.GetValue(property);
-		var source = new SourceThatNotifiesAgain(act is SourceAct.PostsEveryPropertyChanged) { Value = originalValue };
+		var source = act switch
+		{
+			SourceAct.PostsEveryPropertyChanged => new SourceThatNotifiesAgain(PostToTheCurrentContext) { Value = originalValue },
+			SourceAct.PostsEveryPropertyChangedToTheUIThread => CreateASourceThatPostsToTheUIThread(originalValue),
+			_ => new SourceThatNotifiesAgain() { Value = originalValue }
+		};
 		view.SetBinding(property, new Binding(nameof(SourceThatNotifiesAgain.Value), BindingMode.TwoWay, source: source));
 		var valueWhenItActed = double.NaN;
 		var largestDistance = 0.0;
@@ -92,6 +98,26 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		return new PlayedRun(originalValue, valueWhenItActed, lastValueWrittenAgainBeforeTheEnd, rig.GetValue(property), source.Value, rig.IsInSync(property), rig.DescribeSync(property), largestDistance, runTask.Status);
 	}
 
+	static void PostToTheCurrentContext(Action raise)
+	{
+		if (SynchronizationContext.Current is SynchronizationContext context)
+		{
+			context.Post(_ => raise(), null);
+		}
+		else
+		{
+			raise();
+		}
+	}
+
+	// As a view model does that hands every PropertyChanged to Dispatcher.Dispatch or MainThread.BeginInvokeOnMainThread, which queue it on the UI thread even from the UI thread
+	static SourceThatNotifiesAgain CreateASourceThatPostsToTheUIThread(double originalValue)
+	{
+		var uiThread = SynchronizationContext.Current ?? throw new InvalidOperationException("The rig runs the test on a UI thread's SynchronizationContext");
+
+		return new SourceThatNotifiesAgain(raise => uiThread.Post(_ => raise(), null)) { Value = originalValue };
+	}
+
 	static TheoryData<string, SourceAct, string> BuildRows()
 	{
 		var rows = new TheoryData<string, SourceAct, string>();
@@ -112,8 +138,9 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 
 	sealed record PlayedRun(double OriginalValue, double ValueWhenItActed, double LastValueWrittenAgainBeforeTheEnd, double EndValue, double SourceValue, bool IsInSync, string Sync, double LargestDistanceFromTheOriginalValue, TaskStatus Status);
 
-	// Raises PropertyChanged again on request, or posts every PropertyChanged as a source that raises it off the UI thread does, which .NET MAUI then applies between frames
-	sealed class SourceThatNotifiesAgain(bool shouldPostEveryPropertyChanged) : INotifyPropertyChanged
+	// Raises PropertyChanged again on request, or posts every PropertyChanged, which .NET MAUI then applies between frames: a source that raises it off the UI thread,
+	// which .NET MAUI posts to the UI thread, and a source that posts it to the UI thread itself both reach .NET MAUI after the setter returned
+	sealed class SourceThatNotifiesAgain(Action<Action>? postPropertyChanged = null) : INotifyPropertyChanged
 	{
 		public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -126,17 +153,17 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 			{
 				field = value;
 
-				if (shouldPostEveryPropertyChanged && SynchronizationContext.Current is SynchronizationContext context)
+				if (postPropertyChanged is null)
 				{
-					context.Post(_ =>
-					{
-						PostedPropertyChangedRaised?.Invoke(Value);
-						RaisePropertyChanged(nameof(Value));
-					}, null);
+					RaisePropertyChanged(nameof(Value));
 				}
 				else
 				{
-					RaisePropertyChanged(nameof(Value));
+					postPropertyChanged(() =>
+					{
+						PostedPropertyChangedRaised?.Invoke(Value);
+						RaisePropertyChanged(nameof(Value));
+					});
 				}
 			}
 		}

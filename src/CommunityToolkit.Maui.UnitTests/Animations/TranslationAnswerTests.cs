@@ -16,6 +16,8 @@ public class TranslationAnswerTests : BaseAnimationTest
 
 	public static TheoryData<string, string> TranslationsWithEveryTickerTiming { get; } = BuildTranslationsWithEveryTickerTiming();
 
+	public static TheoryData<string> EveryTickerTiming { get; } = [.. Enum.GetValues<TickerTiming>().Select(timing => timing.ToString())];
+
 	[Theory]
 	[MemberData(nameof(TranslationsWithEveryTickerTiming))]
 	public void Animate_PropertyChangedHandlerThatSnapsTheTranslationToHalfPixels_KeepsTheFramesWithinTheKeyframeRangeAndEndsAtItsLastAnswer(string animationName, string tickerTimingName)
@@ -35,6 +37,33 @@ public class TranslationAnswerTests : BaseAnimationTest
 		rig.PumpQuietFrames();
 
 		var description = FormattableString.Invariant($"{animation}: original {originalValue}, keyframe range [{lowestOffset}, {highestOffset}], answers {snapper.AnswerCount}, last answer {snapper.LastAnswer}, {rig.DescribeSync(property)}; frames {string.Join(", ", notifiedValues)}");
+		Assert.True(snapper.AnswerCount > 0, "the handler must answer a frame: " + description);
+		AssertWithinTheKeyframeRange(notifiedValues, originalValue, lowestOffset, highestOffset, halfPixel, description);
+		Assert.True(rig.GetValue(property) == snapper.LastAnswer, "the run ends at the value the other writer left (AnimationWriteContract.md P2-other-writer): " + description);
+		Assert.True(rig.IsInSync(property), description);
+		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
+	// Wobble writes the translation first and the rotation second in every frame, so a handler of the rotation's PropertyChanged snaps the translation inside the run's write too
+	[Theory]
+	[MemberData(nameof(EveryTickerTiming))]
+	public void Animate_WobbleWithAHandlerOfTheRotationThatSnapsTheTranslation_KeepsTheFramesWithinTheKeyframeRangeAndEndsAtItsLastAnswer(string tickerTimingName)
+	{
+		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
+		var property = VisualElement.TranslationXProperty;
+		var (lowestOffset, highestOffset) = MeasureTheKeyframeRange(MatrixAnimation.Wobble, timing);
+		using var rig = new ManualFrameRig(timing);
+		rig.View.SetValue(property, rig.GetValue(property) + offsetFromTheGrid);
+		var originalValue = rig.GetValue(property);
+		var snapper = new HalfPixelSnapper(rig.View, property, VisualElement.RotationProperty);
+		var notifiedValues = RecordTheNotifiedValues(rig, property);
+
+		var runTask = MatrixAnimations.Create(MatrixAnimation.Wobble).Animate(rig.View, TestContext.Current.CancellationToken);
+		rig.PumpUntil(() => runTask.IsCompleted && rig.View.GetTickingAnimationCount() is 0);
+		rig.PumpQuietFrames();
+
+		var description = FormattableString.Invariant($"Wobble: original {originalValue}, keyframe range [{lowestOffset}, {highestOffset}], answers {snapper.AnswerCount}, last answer {snapper.LastAnswer}, {rig.DescribeSync(property)}; frames {string.Join(", ", notifiedValues)}");
 		Assert.True(snapper.AnswerCount > 0, "the handler must answer a frame: " + description);
 		AssertWithinTheKeyframeRange(notifiedValues, originalValue, lowestOffset, highestOffset, halfPixel, description);
 		Assert.True(rig.GetValue(property) == snapper.LastAnswer, "the run ends at the value the other writer left (AnimationWriteContract.md P2-other-writer): " + description);
@@ -148,16 +177,18 @@ public class TranslationAnswerTests : BaseAnimationTest
 		return rows;
 	}
 
-	// Snaps every value the view shows to the platform's pixel grid, as an app that avoids blurry text might
+	// Snaps every value the view shows to the platform's pixel grid, as an app that avoids blurry text might, whenever the property or the one it watches changes
 	sealed class HalfPixelSnapper
 	{
 		readonly VisualElement view;
 		readonly BindableProperty property;
+		readonly BindableProperty watchedProperty;
 
-		public HalfPixelSnapper(VisualElement view, BindableProperty property)
+		public HalfPixelSnapper(VisualElement view, BindableProperty property, BindableProperty? watchedProperty = null)
 		{
 			this.view = view;
 			this.property = property;
+			this.watchedProperty = watchedProperty ?? property;
 			view.PropertyChanged += SnapToHalfPixels;
 		}
 
@@ -167,7 +198,7 @@ public class TranslationAnswerTests : BaseAnimationTest
 
 		void SnapToHalfPixels(object? sender, PropertyChangedEventArgs e)
 		{
-			if (e.PropertyName != property.PropertyName)
+			if (e.PropertyName != watchedProperty.PropertyName)
 			{
 				return;
 			}
