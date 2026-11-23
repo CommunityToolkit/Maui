@@ -115,6 +115,9 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 			}
 		}
 
+		// Cancelled before its Task ended, the run ends as canceled even after something took it over
+		token.ThrowIfCancellationRequested();
+
 		return false;
 	}
 

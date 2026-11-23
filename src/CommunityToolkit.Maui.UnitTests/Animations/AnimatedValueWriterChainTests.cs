@@ -646,6 +646,64 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		((double)view.GetValue(property)).Should().Be(appsWrittenValue, "a run that another writer wrote during ends at that writer's value");
 	}, TestContext.Current.CancellationToken);
 
+	// The run's end must wait for the binding's write to land, or it would overwrite the binding's value
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(AnimationsWithAnAnimatedPropertyAndWhetherToKeepTheTickerRunning))]
+	public Task Animate_TokenCancelledInsideThePropertyChangedOfABindingsWrite_EndsInSyncAfterALaterSourceChange(string animationName, string propertyName, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var originalValue = (double)view.GetValue(property);
+		var sourcesValue = GetValueThatStartsAndOutlastsARun(propertyName, originalValue);
+		var laterSourcesValue = GetValueTheSourceChangesTo(propertyName);
+		var source = BindOneWayAndGetSource(view, property);
+		var lastNotifiedValue = originalValue;
+		var hasChangedTheSource = false;
+		using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+
+		if (shouldKeepTheTickerRunning)
+		{
+			KeepTheTickerRunning(view);
+		}
+
+		// Between frames, so the binding's write is not inside one of the run's writes
+		using var frameObservation = view.ObserveAnimationFrames(_ =>
+		{
+			if (!hasChangedTheSource && Math.Abs((double)view.GetValue(property) - originalValue) > GetDistanceAtWhichTheHandlerActs(propertyName))
+			{
+				hasChangedTheSource = true;
+				source.Value = sourcesValue;
+			}
+		});
+
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != propertyName)
+			{
+				return;
+			}
+
+			lastNotifiedValue = (double)view.GetValue(property);
+
+			if (hasChangedTheSource && lastNotifiedValue == sourcesValue && !cancellation.IsCancellationRequested)
+			{
+				cancellation.Cancel();
+			}
+		};
+
+		var runException = await Record.ExceptionAsync(() => CreateAnimation(animationName).Animate(view, cancellation.Token).WaitAsync(waitTimeout, token));
+		view.AbortAnimation(tickerKeeperHandle);
+
+		runException.Should().BeAssignableTo<OperationCanceledException>();
+		((double)view.GetValue(property)).Should().Be(sourcesValue, "a run ends at the value the binding wrote during it");
+		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
+
+		source.Value = laterSourcesValue;
+
+		((double)view.GetValue(property)).Should().Be(laterSourcesValue, "the binding that wrote stays in charge");
+		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports after a later change");
+	}, TestContext.Current.CancellationToken);
+
 	// BindableObject drains the binding's write inside the animated write, so the restore that starting or cancelling a run there queues lands over the binding's value
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(AnimationsAndWhetherToCancelTheRunAndToKeepTheTickerRunning))]

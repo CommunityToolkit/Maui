@@ -518,6 +518,45 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		}
 	}, TestContext.Current.CancellationToken);
 
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(ToAnimationNames))]
+	public Task TokenCancelledAfterCancelAnimationsInTheSameTurn_EndsCanceled(string animationName) => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var startingValues = CaptureValues(view);
+		using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+
+		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
+		var runTask = CreateAnimation(animationName, 1000).Animate(view, cancellation.Token);
+		await firstChangeTask;
+
+		view.CancelAnimations();
+		cancellation.Cancel();
+		await Record.ExceptionAsync(() => runTask.WaitAsync(waitTimeout, token));
+
+		runTask.Status.Should().Be(TaskStatus.Canceled, "the token was cancelled before the run's Task ended");
+	}, TestContext.Current.CancellationToken);
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(ToAnimationNames))]
+	public Task CancelAnimationsThenTheAppSetsTheInterruptedValueInTheSameTurn_KeepsThatValue(string animationName) => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var startingValues = CaptureValues(view);
+		var (property, _) = GetPropertyAndHandle(animationName);
+
+		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
+		var runTask = CreateAnimation(animationName, 1000).Animate(view, token);
+		await firstChangeTask;
+
+		var valueWhenInterrupted = (double)view.GetValue(property);
+		view.CancelAnimations();
+		view.SetValue(property, valueWhenInterrupted);
+		await runTask.WaitAsync(waitTimeout, token);
+
+		((double)view.GetValue(property)).Should().Be(valueWhenInterrupted, "setting the value the view shows counts as another writer, so the run ends there");
+	}, TestContext.Current.CancellationToken);
+
 	static BaseAnimation CreateAnimation(string animationName, uint length) => animationName switch
 	{
 		nameof(FadeAnimation) => new FadeAnimation { Opacity = 0.2, Length = length },
