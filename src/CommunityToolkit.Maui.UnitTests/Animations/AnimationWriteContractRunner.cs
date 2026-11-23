@@ -26,6 +26,9 @@ enum ReplayedWriteKind
 	SourceRefreshAll,
 	BindingContextItem,
 	TwoWayBindingSet,
+	OneWayToSourceBindingSet,
+	StyleWithABindingSetterAssigned,
+	FrameKeptUnderABinding,
 	VisualState,
 	ClearedValue,
 	StyleAssigned,
@@ -48,7 +51,8 @@ sealed record ChainFacts(int Index, bool DidAnotherWriterWrite, bool WereAllOthe
 // What the shadow showed at a moment of the end, so a desync that .NET MAUI makes without any run is not blamed on the runs
 sealed record ShadowMoment(string Moment, double ViewValue, double LastNotifiedValue, double? TwoWaySourceValue);
 
-sealed record ExpectedOutcome(string Name, IReadOnlyList<ChainOutcome> ChainOutcomes, double EndValue, double ValueAfterTheLaterChange, IReadOnlyList<ShadowMoment> Moments, bool DoTheEqualWritesInsideAWriteCountAsTheAnimationsOwn);
+sealed record ExpectedOutcome(string Name, IReadOnlyList<ChainOutcome> ChainOutcomes, double EndValue, double ValueAfterTheLaterChange, double ValueAfterTheLaterStep, IReadOnlyList<ShadowMoment> Moments,
+	bool DoTheEqualWritesInsideAWriteCountAsTheAnimationsOwn, bool DoesTheShadowKeepTheFrameUnderABinding);
 
 sealed class MatrixOutcome
 {
@@ -85,6 +89,10 @@ sealed class MatrixOutcome
 	public double ActualEndValue { get; set; } = double.NaN;
 
 	public double ActualValueAfterTheLaterChange { get; set; } = double.NaN;
+
+	public double ActualValueAfterTheLaterStep { get; set; } = double.NaN;
+
+	public double ValueOfTheFrameKeptUnderABinding { get; set; } = double.NaN;
 
 	public double ValueTheAmbiguousWriteWrote { get; set; } = double.NaN;
 
@@ -265,6 +273,7 @@ static class MatrixValues
 	public const string NormalState = "Normal";
 	public const string StateActiveAtTheStart = "Pressed";
 	public const string StateTheWriterEnters = "Selected";
+	public const string StateWithABindingSetter = "Focused";
 	public const string ResourceKey = "MatrixAnimatedValue";
 
 	public static IReadOnlyList<BindableProperty> AnimatableProperties { get; } =
@@ -312,6 +321,8 @@ static class MatrixValues
 
 	public static double GetEnteredStateValue(BindableProperty property) => Pick(property, 0.65, 85, 85);
 
+	public static double GetLaterStyleValue(BindableProperty property) => Pick(property, 0.15, 33, 22);
+
 	public static double GetMauiAnimationTarget(BindableProperty property) => property == VisualElement.OpacityProperty ? 0.15 : Pick(property, 1.7, 222, 140);
 
 	public static double GetValueThatStartsTheRun(BindableProperty property, double startValue) => Pick(property, 0.6, 66, startValue + 15);
@@ -337,6 +348,8 @@ static class EndMoments
 	public const string AfterALaterChangeOfTheStartingValueSource = "after a later change of the starting value source";
 	public const string AfterALaterLocalValue = "after a later local value";
 	public const string AfterAOneWayBindingOnEveryOtherAnimatedProperty = "after a OneWay binding on every other animated property";
+	public const string AfterALaterStyle = "after a later Style";
+	public const string AfterALaterClearValue = "after a later ClearValue";
 }
 
 // Reads MAUI's internal state of a property only to observe it: library code never does this
@@ -368,6 +381,7 @@ sealed class MatrixScenarioRunner : IDisposable
 {
 	const int writeFrame = 3;
 	const int endingFrame = 6;
+	const int frameThatLeavesTheVisualStateWithABindingSetter = 5;
 	const int frameOfTheSecondWriteInTheRunThatTookOver = 2;
 	const int maximumFrames = 1500;
 	const int quietFrameCount = 4;
@@ -424,6 +438,7 @@ sealed class MatrixScenarioRunner : IDisposable
 	bool isThirdRunStarted;
 	bool isFollowUpCancelDone;
 	bool hasTheFirstRunLeftTheOriginalValue;
+	bool isTheVisualStateWithABindingSetterLeft;
 
 	MatrixScenarioRunner(MatrixScenario scenario, int finalWriteFrame)
 	{
@@ -524,6 +539,14 @@ sealed class MatrixScenarioRunner : IDisposable
 			VisualStateManager.GoToState(target, MatrixValues.NormalState);
 		}
 
+		if (scenario.Write is OtherWrite.VisualStateWithABindingSetterEnteredThenLeft)
+		{
+			var stateWithABindingSetter = new VisualState { Name = MatrixValues.StateWithABindingSetter };
+			stateWithABindingSetter.Setters.Add(new Setter { Property = property, Value = new Binding(nameof(MatrixBindingSource.Value), BindingMode.OneWay, source: new MatrixBindingSource { Value = MatrixValues.GetEnteredStateValue(property) }) });
+			VisualStateManager.SetVisualStateGroups(target, [new VisualStateGroup { Name = "CommonStates", States = { new VisualState { Name = MatrixValues.NormalState }, stateWithABindingSetter } }]);
+			VisualStateManager.GoToState(target, MatrixValues.NormalState);
+		}
+
 		switch (scenario.Start)
 		{
 			case StartingValueSource.DefaultValue:
@@ -592,6 +615,23 @@ sealed class MatrixScenarioRunner : IDisposable
 	}
 
 	static Style CreateStyle(BindableProperty property, double value) => new(typeof(Label)) { Setters = { new Setter { Property = property, Value = value } } };
+
+	static Style CreateStyleWithABindingSetter(BindableProperty property, double value) =>
+		new(typeof(Label)) { Setters = { new Setter { Property = property, Value = new Binding(nameof(MatrixBindingSource.Value), BindingMode.OneWay, source: new MatrixBindingSource { Value = value }) } } };
+
+	static void ApplyTheLaterStep(Label target, BindableProperty property, LaterStep laterStep)
+	{
+		switch (laterStep)
+		{
+			case LaterStep.StyleAssigned:
+				target.Style = CreateStyle(property, MatrixValues.GetLaterStyleValue(property));
+				break;
+
+			case LaterStep.ValueCleared:
+				target.ClearValue(property);
+				break;
+		}
+	}
 
 	// A binding's write ranks below a local value, so it drops a handler value left over another writer's local value without a PropertyChanged (M3)
 	static void BindOneWayToALaterValue(Label target, IEnumerable<BindableProperty> properties)
@@ -1184,6 +1224,11 @@ sealed class MatrixScenarioRunner : IDisposable
 		{
 			PerformWrite(scenario.Write, isSecondWrite: false);
 		}
+		// Between frames whatever moment entered it: a run can hold its value for several frames, which then raise no PropertyChanged to leave it in
+		else if (IsTheVisualStateWithABindingSetterToBeLeft() && IsFirstRunRunning && FramesSince(firstRun) >= frameThatLeavesTheVisualStateWithABindingSetter)
+		{
+			LeaveTheVisualStateWithABindingSetter();
+		}
 
 		if (IsJustBeforeTheFinalWriteOfTheFirstRun)
 		{
@@ -1470,6 +1515,36 @@ sealed class MatrixScenarioRunner : IDisposable
 				Act(FormattableString.Invariant($"BindingContext given with {currentValue:0.####}, the value the view shows"), () => GiveTheTwoWayBindingItsBindingContext(currentValue));
 				break;
 
+			case OtherWrite.AppSetsAOneWayToSourceBinding:
+				Act("app sets a OneWayToSource binding", () =>
+				{
+					RecordTheFrameABindingKeepsUnderIt();
+					replayLog.Add(new ReplayedWrite(ReplayedWriteKind.OneWayToSourceBindingSet));
+					WriteAsAnotherWriter(() => Bind(view, property, new MatrixBindingSource(), BindingMode.OneWayToSource));
+				});
+				break;
+
+			// The setter's binding ranks below the frame it keeps under it, so its value never shows during the run
+			case OtherWrite.StyleWithABindingSetterAssigned:
+				var bindingSettersValue = MatrixValues.GetOtherWritersValue(property, originalValue);
+				Act(FormattableString.Invariant($"app assigns a Style whose setter binds {bindingSettersValue:0.####}"), () =>
+				{
+					RecordTheFrameABindingKeepsUnderIt();
+					replayLog.Add(new ReplayedWrite(ReplayedWriteKind.StyleWithABindingSetterAssigned, bindingSettersValue));
+					WriteAsAnotherWriter(() => view.Style = CreateStyleWithABindingSetter(property, bindingSettersValue));
+				});
+				break;
+
+			case OtherWrite.VisualStateWithABindingSetterEnteredThenLeft:
+				Act("enter a VisualState whose setter is a binding", () =>
+				{
+					RecordTheFrameABindingKeepsUnderIt();
+					replayLog.Add(new ReplayedWrite(ReplayedWriteKind.VisualState, StateName: MatrixValues.StateWithABindingSetter));
+					WriteAsAnotherWriter(property, MatrixValues.GetEnteredStateValue(property), () => VisualStateManager.GoToState(view, MatrixValues.StateWithABindingSetter));
+					lastOtherWritersValue = MatrixValues.GetEnteredStateValue(property);
+				});
+				break;
+
 			case OtherWrite.AppStartsItsOwnMauiAnimation:
 				var target = MatrixValues.GetMauiAnimationTarget(property);
 				Act(FormattableString.Invariant($"app animates to {target:0.####}"), () =>
@@ -1522,8 +1597,32 @@ sealed class MatrixScenarioRunner : IDisposable
 		WriteAsAnotherWriter(property, value, () => view.Style = CreateStyle(property, value));
 	}
 
+	bool IsTheVisualStateWithABindingSetterToBeLeft() => scenario.Write is OtherWrite.VisualStateWithABindingSetterEnteredThenLeft && isFirstWriteDone && !isTheVisualStateWithABindingSetterLeft;
+
+	void LeaveTheVisualStateWithABindingSetter()
+	{
+		isTheVisualStateWithABindingSetterLeft = true;
+		Act("leave the VisualState whose setter is a binding", () =>
+		{
+			WriteAsAnotherWriter(() => VisualStateManager.GoToState(view, MatrixValues.NormalState));
+			lastOtherWritersValue = (double)view.GetValue(property);
+			replayLog.Add(new ReplayedWrite(ReplayedWriteKind.VisualState, StateName: MatrixValues.NormalState));
+		});
+	}
+
+	// SetBinding moves the top entry into the binding's slot when it ranks above it: during a run that entry is the run's frame (AnimationWriteContract.md L8)
+	void RecordTheFrameABindingKeepsUnderIt()
+	{
+		if (runs.Exists(run => !run.HasEnded && run.Animates(property)))
+		{
+			outcome.ValueOfTheFrameKeptUnderABinding = (double)view.GetValue(property);
+			replayLog.Add(new ReplayedWrite(ReplayedWriteKind.FrameKeptUnderABinding, outcome.ValueOfTheFrameKeptUnderABinding));
+		}
+	}
+
 	void SetATwoWayBinding(double value)
 	{
+		RecordTheFrameABindingKeepsUnderIt();
 		var bindingSource = new MatrixBindingSource { Value = value };
 		lastOtherWritersValue = value;
 		replayLog.Add(new ReplayedWrite(ReplayedWriteKind.TwoWayBindingSet, value, IsAnEqualWriteInsideAWrite: IsInsideAWriteOfTheProperty() && value == (double)view.GetValue(property)));
@@ -1660,7 +1759,8 @@ sealed class MatrixScenarioRunner : IDisposable
 			return false;
 		}
 
-		var isFirstWritePending = scenario.Write is not OtherWrite.None && scenario.Moment is not (WriteMoment.None or WriteMoment.OnEveryFrame) && !isFirstWriteDone;
+		var isFirstWritePending = scenario.Write is not OtherWrite.None && scenario.Moment is not (WriteMoment.None or WriteMoment.OnEveryFrame)
+			&& (!isFirstWriteDone || IsTheVisualStateWithABindingSetterToBeLeft());
 		var isEndingPending = scenario.Ending is not RunEnding.NaturalEnd && !isEndingDone;
 		var isSecondWritePending = scenario.SecondWrite is not OtherWrite.None && !isSecondWriteDone;
 		var isReactionPending = scenario.Reaction is not RestoreReaction.None && !isReactionDone;
@@ -1674,7 +1774,7 @@ sealed class MatrixScenarioRunner : IDisposable
 			_ => false
 		};
 
-		// AnimationWriteContract.md cell C3b: a run that another run of its property takes over may hand the view to it without a restore, so no restore's PropertyChanged comes to act in
+		// AnimationWriteContract.md, cell "Takeover inside a write": a run that another run of its property takes over may hand the view to it without a restore, so no restore's PropertyChanged comes to act in
 		var wasHandedOverWithoutARestore = isFirstWritePending && !isEndingPending && !isSecondWritePending && !isReactionPending && !isFollowUpPending
 			&& scenario.Moment is WriteMoment.InsideTheRestoresPropertyChanged
 			&& MatrixScenarios.GetTheTakeoverAlone(scenario.Ending) is RunEnding.NestedRunStartedInsideAFramesPropertyChanged or RunEnding.ReplacingRunStartedBetweenFrames
@@ -1802,6 +1902,14 @@ sealed class MatrixScenarioRunner : IDisposable
 		outcome.Snapshots.Add(TakeSnapshot(EndMoments.AfterALaterChangeOfTheStartingValueSource));
 		outcome.ActualValueAfterTheLaterChange = (double)view.GetValue(property);
 
+		if (scenario.LaterStep is not LaterStep.None)
+		{
+			ApplyTheLaterStep(view, property, scenario.LaterStep);
+			loop.RunPostedWork(StartATurn);
+			outcome.Snapshots.Add(TakeSnapshot(scenario.LaterStep is LaterStep.StyleAssigned ? EndMoments.AfterALaterStyle : EndMoments.AfterALaterClearValue));
+			outcome.ActualValueAfterTheLaterStep = (double)view.GetValue(property);
+		}
+
 		view.SetValue(property, MatrixValues.GetLaterLocalValue(property));
 		loop.RunPostedWork(StartATurn);
 		outcome.Snapshots.Add(TakeSnapshot(EndMoments.AfterALaterLocalValue));
@@ -1849,6 +1957,10 @@ sealed class MatrixScenarioRunner : IDisposable
 					isInsideAChain = false;
 					break;
 
+				// Only the limit L8 replay writes it
+				case ReplayedWriteKind.FrameKeptUnderABinding:
+					break;
+
 				default:
 					if (isInsideAChain)
 					{
@@ -1875,30 +1987,39 @@ sealed class MatrixScenarioRunner : IDisposable
 		outcome.AreTheEqualWritesInsideAWriteHandlerWrites = areTheEqualWritesHandlerWrites;
 		outcome.DidTheEqualWritesAnswerTheChainsFirstChange = didTheEqualWritesAnswerTheFirstChange;
 
-		AddTheExpectedOutcomesOfAReplay(replayLog, doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn: false);
+		AddTheExpectedOutcomesOfAReplay(replayLog, doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn: false, doesTheShadowKeepTheFrameUnderABinding: false);
 
 		// Limit L2 holds per write: in a chain with other writes too, the equal writes made inside a write may count as the animation's own, as a replay without them shows
 		var writesWithoutTheEqualWritesInsideAWrite = replayLog.Where(write => !write.IsAnEqualWriteInsideAWrite).ToList();
 
 		if (writesWithoutTheEqualWritesInsideAWrite.Count != replayLog.Count)
 		{
-			AddTheExpectedOutcomesOfAReplay(writesWithoutTheEqualWritesInsideAWrite, doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn: true);
+			AddTheExpectedOutcomesOfAReplay(writesWithoutTheEqualWritesInsideAWrite, doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn: true, doesTheShadowKeepTheFrameUnderABinding: false);
+		}
+
+		// Limit L8: the shadow shows the frame that the binding kept under it, as .NET MAUI does on the view
+		if (replayLog.Exists(write => write.Kind is ReplayedWriteKind.FrameKeptUnderABinding))
+		{
+			AddTheExpectedOutcomesOfAReplay(replayLog, doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn: false, doesTheShadowKeepTheFrameUnderABinding: true);
 		}
 	}
 
-	void AddTheExpectedOutcomesOfAReplay(IReadOnlyList<ReplayedWrite> writes, bool doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn)
+	void AddTheExpectedOutcomesOfAReplay(IReadOnlyList<ReplayedWrite> writes, bool doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn, bool doesTheShadowKeepTheFrameUnderABinding)
 	{
-		var nameSuffix = doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn ? " (limit L2: the equal writes inside a write count as the animation's own)" : string.Empty;
+		var nameSuffix = (doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn ? " (limit L2: the equal writes inside a write count as the animation's own)" : string.Empty)
+			+ (doesTheShadowKeepTheFrameUnderABinding ? " (limit L8: the frame stays under the binding)" : string.Empty);
 
 		foreach (var chainOutcomes in EnumerateChainOutcomes(outcome.Chains.Count))
 		{
-			var moments = Replay(writes, chainOutcomes);
-			outcome.ExpectedOutcomes.Add(new ExpectedOutcome(string.Join("+", chainOutcomes) + nameSuffix, chainOutcomes, moments[0].ViewValue, moments[1].ViewValue, moments, doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn));
+			var moments = Replay(writes, chainOutcomes, doesTheShadowKeepTheFrameUnderABinding);
+			var valueAfterTheLaterStep = scenario.LaterStep is LaterStep.None ? double.NaN : moments[2].ViewValue;
+			outcome.ExpectedOutcomes.Add(new ExpectedOutcome(string.Join("+", chainOutcomes) + nameSuffix, chainOutcomes, moments[0].ViewValue, moments[1].ViewValue, valueAfterTheLaterStep, moments,
+				doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn, doesTheShadowKeepTheFrameUnderABinding));
 		}
 	}
 
 	// The shadow shows what the view would show had the runs never written, plus the end write each chain outcome stands for
-	List<ShadowMoment> Replay(IReadOnlyList<ReplayedWrite> writes, IReadOnlyList<ChainOutcome> chainOutcomes)
+	List<ShadowMoment> Replay(IReadOnlyList<ReplayedWrite> writes, IReadOnlyList<ChainOutcome> chainOutcomes, bool doesTheShadowKeepTheFrameUnderABinding)
 	{
 		var shadow = new Label();
 		var shadowSource = ApplyStartingValueSource(shadow, property, scenario);
@@ -1937,6 +2058,22 @@ sealed class MatrixScenarioRunner : IDisposable
 					shadowSource = Bind(shadow, property, new MatrixBindingSource { Value = write.Value }, BindingMode.TwoWay);
 					break;
 
+				case ReplayedWriteKind.OneWayToSourceBindingSet:
+					Bind(shadow, property, new MatrixBindingSource(), BindingMode.OneWayToSource);
+					break;
+
+				case ReplayedWriteKind.StyleWithABindingSetterAssigned:
+					shadow.Style = CreateStyleWithABindingSetter(property, write.Value);
+					break;
+
+				case ReplayedWriteKind.FrameKeptUnderABinding:
+					if (doesTheShadowKeepTheFrameUnderABinding)
+					{
+						shadow.SetValueFromRenderer(property, write.Value);
+					}
+
+					break;
+
 				case ReplayedWriteKind.VisualState:
 					VisualStateManager.GoToState(shadow, write.StateName);
 					break;
@@ -1972,6 +2109,12 @@ sealed class MatrixScenarioRunner : IDisposable
 		List<ShadowMoment> moments = [CreateShadowMoment(EndMoments.AtTheEnd)];
 		ApplyTheLaterChange(shadow, shadowSource, property, scenario);
 		moments.Add(CreateShadowMoment(EndMoments.AfterALaterChangeOfTheStartingValueSource));
+
+		if (scenario.LaterStep is not LaterStep.None)
+		{
+			ApplyTheLaterStep(shadow, property, scenario.LaterStep);
+			moments.Add(CreateShadowMoment(scenario.LaterStep is LaterStep.StyleAssigned ? EndMoments.AfterALaterStyle : EndMoments.AfterALaterClearValue));
+		}
 		shadow.SetValue(property, MatrixValues.GetLaterLocalValue(property));
 		moments.Add(CreateShadowMoment(EndMoments.AfterALaterLocalValue));
 

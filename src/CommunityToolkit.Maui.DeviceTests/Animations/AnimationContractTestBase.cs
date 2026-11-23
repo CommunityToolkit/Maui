@@ -426,7 +426,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 				{
 					var value = (double)view.GetValue(PeakProperty);
 
-					// A handler's write of the value the frame holds counts as the run's own, as a TwoWay binding's write-back does
+					// Only a value the frame does not hold: an equal write there can count as the run's own (AnimationWriteContract.md L2)
 					if (IsMidRun(value) && !IsAtPeak(value) && Math.Abs(value - GetValueBetweenOriginalAndPeak()) > peakTolerance)
 					{
 						view.SetValue(PeakProperty, GetValueBetweenOriginalAndPeak());
@@ -496,7 +496,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 					{
 						var value = (double)view.GetValue(PeakProperty);
 
-						// A handler's write of the value the frame holds counts as the run's own, as a TwoWay binding's write-back does
+						// Only a value the frame does not hold: an equal write there can count as the run's own (AnimationWriteContract.md L2)
 						if (IsMidRun(value) && !IsAtPeak(value) && Math.Abs(value - GetValueBetweenOriginalAndPeak()) > peakTolerance)
 						{
 							hasCancelled = true;
@@ -636,7 +636,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 			var value = (double)view.GetValue(PeakProperty);
 
-			// A handler's write of the value the frame holds counts as the run's own, as a TwoWay binding's write-back does
+			// Only a value the frame does not hold: an equal write there can count as the run's own (AnimationWriteContract.md L2)
 			if (!hasAnswered && IsMidRun(value) && !IsAtPeak(value) && Math.Abs(value - valueTheHandlerSets) > peakTolerance)
 			{
 				hasAnswered = true;
@@ -714,6 +714,225 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			AssertThePeakPropertyIs(view, source.Value, "after a source change that followed the run: the TwoWay binding set during the run stays in charge");
 			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a source change that followed the run");
 			AssertTheTwoWaySourceHoldsTheViewsValue(view, source, "after a source change that followed the run");
+		});
+	}
+
+	// .NET MAUI's SetBinding keeps the frame the view shows under the binding, where a later Style lands without a PropertyChanged (AnimationWriteContract.md L8)
+	[Fact]
+	public async Task TwoWayBindingSetMidRunKeepsTheFrameUnderItForALaterStyle()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var source = new ValueSource { Value = GetValueBetweenOriginalAndPeak() };
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		var frameKeptUnderTheBinding = double.NaN;
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == PeakProperty.PropertyName ? (double)view.GetValue(PeakProperty) : lastNotifiedValue;
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			var runTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
+			{
+				frameKeptUnderTheBinding = (double)view.GetValue(PeakProperty);
+				view.SetBinding(PeakProperty, new Binding(nameof(ValueSource.Value), BindingMode.TwoWay, source: source));
+			});
+
+			await runTask.WaitAsync(waitTimeout);
+			AssertThePeakPropertyIs(view, source.Value, "after a TwoWay binding was set during the run");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a TwoWay binding was set during the run");
+			var endValue = (double)view.GetValue(PeakProperty);
+			var nativeStateAtTheEnd = DescribeNativeState(handler);
+
+			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = PeakProperty, Value = GetValueBeyondTheOriginalValue() } } };
+
+			var value = (double)view.GetValue(PeakProperty);
+			Assert.True(value.Equals(frameKeptUnderTheBinding), $"The view's {PeakProperty.PropertyName} is {value} after a later Style, expected the frame {frameKeptUnderTheBinding} that the binding kept under it.");
+			Assert.True(lastNotifiedValue.Equals(endValue), $"The later Style raised a {PeakProperty.PropertyName} PropertyChanged ({lastNotifiedValue}); .NET MAUI stores it under the kept frame without one.");
+			Assert.True(DescribeNativeState(handler) == nativeStateAtTheEnd, $"The platform view changed after the later Style ({DescribeNativeState(handler)}); without a PropertyChanged it keeps {nativeStateAtTheEnd}.");
+		});
+	}
+
+	// Set inside a frame's write, the binding's first write-back is an equal write, which the next changed value, written back too, shows to be the binding's (AnimationWriteContract.md, Other writer)
+	[Fact]
+	public async Task TwoWayBindingWhoseSourceHoldsTheFrameSetInsideThatFramesPropertyChangedEndsAtTheOriginalValues()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		ValueSource? source = null;
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			await RepeatAttemptsThatMissedTheRunAsync(async () =>
+			{
+				view.PropertyChanged += SetABindingToTheFrameInTheMiddleOfTheRun;
+
+				try
+				{
+					await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+				}
+				finally
+				{
+					view.PropertyChanged -= SetABindingToTheFrameInTheMiddleOfTheRun;
+				}
+
+				return source is not null;
+			}, () => "the run ended without a write in the middle of the run");
+
+			Assert.NotNull(source);
+			await AssertStaysAtOriginalValuesAsync(handler, view, OriginalValues, nativeStateAtRest, "after a TwoWay binding whose source held the frame was set inside that frame's PropertyChanged");
+			AssertTheTwoWaySourceHoldsTheViewsValue(view, source, "after a TwoWay binding whose source held the frame was set inside that frame's PropertyChanged");
+
+			source.Value = GetValueBetweenOriginalAndPeak();
+
+			AssertThePeakPropertyIs(view, source.Value, "after a source change that followed the run: the binding set during the run is in charge");
+			var mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} (after a source change that followed the run)");
+
+			void SetABindingToTheFrameInTheMiddleOfTheRun(object? sender, PropertyChangedEventArgs e)
+			{
+				if (source is null && e.PropertyName == PeakProperty.PropertyName)
+				{
+					var value = (double)view.GetValue(PeakProperty);
+
+					if (IsMidRun(value) && !IsAtPeak(value))
+					{
+						source = new ValueSource { Value = value };
+						view.SetBinding(PeakProperty, new Binding(nameof(ValueSource.Value), BindingMode.TwoWay, source: source));
+					}
+				}
+			}
+		});
+	}
+
+	// The source sends each value back one rounding step off, which is still the run's own value (AnimationWriteContract.md, Other writer)
+	[Fact]
+	public async Task TwoWayBindingWhoseSourceConvertsUnitsEndsAtTheOriginalValues()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var source = new PixelsSource { Value = GetOriginalPeakValue() };
+		view.SetBinding(PeakProperty, new Binding(nameof(PixelsSource.Value), BindingMode.TwoWay, source: source));
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+
+			await AssertStaysAtOriginalValuesAsync(handler, view, OriginalValues, nativeStateAtRest, "after a run whose TwoWay source stores pixels");
+			var value = (double)view.GetValue(PeakProperty);
+			Assert.True(source.Value.Equals(value), $"The source holds {source.Value} ({source.Pixels} pixels), but the view's {PeakProperty.PropertyName} is {value}.");
+		});
+	}
+
+	// An answer to a frame already holds the run's offset, so a translation must not ride on it; the run ends at the last answer (AnimationWriteContract.md, Translation frames)
+	[Fact]
+	public async Task PropertyChangedHandlerThatSnapsEveryFrameToAGridKeepsTheFramesInRangeAndEndsAtItsLastAnswer()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var gridStep = PeakProperty == VisualElement.OpacityProperty || PeakProperty == VisualElement.ScaleProperty || PeakProperty == VisualElement.ScaleXProperty ? 0.0625 : 0.5;
+		var originalValue = GetOriginalPeakValue();
+		var largestDistanceOfTheKeyframes = Math.Abs(PeakValue - originalValue);
+		var notifiedValues = new List<double>();
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		var lastAnswer = double.NaN;
+
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != PeakProperty.PropertyName)
+			{
+				return;
+			}
+
+			var value = (double)view.GetValue(PeakProperty);
+			notifiedValues.Add(value);
+			lastNotifiedValue = value;
+			var snappedValue = Math.Round(value / gridStep) * gridStep;
+
+			if (snappedValue != value)
+			{
+				lastAnswer = snappedValue;
+				view.SetValue(PeakProperty, snappedValue);
+			}
+		};
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+
+			Assert.False(double.IsNaN(lastAnswer), "The handler never snapped a frame.");
+			var value = (double)view.GetValue(PeakProperty);
+			Assert.True(value.Equals(lastAnswer), $"The view's {PeakProperty.PropertyName} is {value} after the run, expected the handler's last answer {lastAnswer}.");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a run whose frames a handler snapped to a grid");
+
+			if (PeakProperty == VisualElement.TranslationXProperty || PeakProperty == VisualElement.TranslationYProperty)
+			{
+				var indexOutOfRange = notifiedValues.FindIndex(notified => Math.Abs(notified - originalValue) > largestDistanceOfTheKeyframes + gridStep + peakTolerance);
+				Assert.True(indexOutOfRange < 0, $"The view showed {(indexOutOfRange < 0 ? 0 : notifiedValues[indexOutOfRange])}, farther than {largestDistanceOfTheKeyframes + gridStep} from its original {originalValue}: the translation rode on the handler's answers. Values: {string.Join(", ", notifiedValues)}");
+			}
+		});
+	}
+
+	// A token cancelled before the Task ended ends the run canceled, also from inside the write that ends it (AnimationWriteContract.md P0-d)
+	[Fact]
+	public async Task TokenCancelledInsideTheEndWriteOfANaturalEndCancelsTheTask()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var source = BindOneWayAndGetSource(view);
+		var sourcesValue = GetValueBetweenOriginalAndPeak();
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		var hasTheSourceChanged = false;
+		var wasTheEndWriteCancelled = false;
+		using var cancellation = new CancellationTokenSource();
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == PeakProperty.PropertyName ? (double)view.GetValue(PeakProperty) : lastNotifiedValue;
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			view.PropertyChanged += CancelInsideTheEndWrite;
+
+			try
+			{
+				var runTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view, cancellation.Token), () =>
+				{
+					source.Value = sourcesValue;
+					hasTheSourceChanged = true;
+				});
+				var runException = await Record.ExceptionAsync(() => runTask.WaitAsync(waitTimeout));
+
+				// A translation's keyframes ride on the source's value, so its final frame already shows it and its end write changes nothing
+				if (PeakProperty == VisualElement.TranslationXProperty || PeakProperty == VisualElement.TranslationYProperty)
+				{
+					Assert.False(wasTheEndWriteCancelled, "A translation's end write raised a PropertyChanged after its final frame showed the source's value.");
+					Assert.True(runTask.IsCompletedSuccessfully, $"The run ended {runTask.Status}, expected it to complete.");
+				}
+				else
+				{
+					Assert.True(wasTheEndWriteCancelled, "The run's end write raised no PropertyChanged to cancel in.");
+					Assert.IsType<OperationCanceledException>(runException, exactMatch: false);
+					Assert.True(runTask.IsCanceled, $"The run ended {runTask.Status}, expected Canceled.");
+				}
+			}
+			finally
+			{
+				view.PropertyChanged -= CancelInsideTheEndWrite;
+			}
+
+			AssertThePeakPropertyIs(view, sourcesValue, "after the run whose token was cancelled inside its end write");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after the run whose token was cancelled inside its end write");
+
+			// The run's frames never show the source's value, so its first change to that value after the source changed is the end write
+			void CancelInsideTheEndWrite(object? sender, PropertyChangedEventArgs e)
+			{
+				if (hasTheSourceChanged && !wasTheEndWriteCancelled && e.PropertyName == PeakProperty.PropertyName && (double)view.GetValue(PeakProperty) == sourcesValue)
+				{
+					wasTheEndWriteCancelled = true;
+					cancellation.Cancel();
+				}
+			}
 		});
 	}
 
@@ -879,6 +1098,63 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
+	// AnimationBehavior stops the run inside its aborts and returns the view once they returned, so .NET MAUI's abort loop cannot end a run that this return starts (AnimationWriteContract.md P0-d, L3)
+	[Fact]
+	public async Task RunStartedFromTheEndWriteOfARunThatAnAnimationBehaviorStoppedPlaysToItsEnd()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var behaviorsAnimation = new ObservedAnimation(OriginalValues.Any(original => original.Property == VisualElement.OpacityProperty) ? new FlipVerticalAnimation { Length = runLength } : new FadeAnimation { Length = runLength });
+		var behavior = new AnimationBehavior { AnimationType = behaviorsAnimation };
+		view.Behaviors.Add(behavior);
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			var isWaitingForTheEndWrite = false;
+			Task? runStartedFromTheEndWriteTask = null;
+			Task? peakOfTheRunStartedFromTheEndWriteTask = null;
+			view.PropertyChanged += StartARunOnTheEndWrite;
+
+			try
+			{
+				var stoppedRunTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
+				{
+					isWaitingForTheEndWrite = true;
+					behaviorsAnimation.Trigger(behavior, CancellationToken.None);
+				});
+
+				await stoppedRunTask.WaitAsync(waitTimeout);
+			}
+			finally
+			{
+				view.PropertyChanged -= StartARunOnTheEndWrite;
+			}
+
+			Assert.True(runStartedFromTheEndWriteTask is not null, $"The stopped run's end raised no {PeakProperty.PropertyName} PropertyChanged.");
+			await runStartedFromTheEndWriteTask.WaitAsync(waitTimeout);
+			Assert.True(runStartedFromTheEndWriteTask.IsCompletedSuccessfully, $"The run started from the end write ended {runStartedFromTheEndWriteTask.Status}, expected it to complete.");
+
+			// The wait task completes through a continuation, so it can trail the end of the run by a moment
+			Assert.NotNull(peakOfTheRunStartedFromTheEndWriteTask);
+			var peakError = await Record.ExceptionAsync(() => peakOfTheRunStartedFromTheEndWriteTask);
+			Assert.True(peakError is null, "The run started from the stopped run's end write did not reach its peak: it was ended before it played.");
+			await behaviorsAnimation.WaitForEndedAnimationsAsync(1);
+			await AssertStaysAtOriginalValuesAsync(handler, view, OriginalValues, nativeStateAtRest, "after the run started from the stopped run's end write and the behavior's animation ended");
+
+			// No frame of the stopped run follows the trigger, so the first change is its end write
+			void StartARunOnTheEndWrite(object? sender, PropertyChangedEventArgs e)
+			{
+				if (isWaitingForTheEndWrite && e.PropertyName == PeakProperty.PropertyName)
+				{
+					isWaitingForTheEndWrite = false;
+					peakOfTheRunStartedFromTheEndWriteTask = WaitForPeakAsync(view);
+					runStartedFromTheEndWriteTask = CreateAnimation().Animate(view);
+				}
+			}
+		});
+	}
+
 	// A late frame can end the way out at once, and a run started while the view holds its peak writes the peak over itself, which raises no PropertyChanged
 	protected Task<Task> StartAndActMidRunAsync(VisualElement view, Func<Task> startRun, Action actMidRun, Func<Task, Task>? waitForAMissedRunToEnd = null) =>
 		StartAndActMidRunAsync(view, PeakProperty, values => IsMidRun(values[^1]) && !IsAtPeak(values[^1]), startRun, actMidRun, waitForAMissedRunToEnd);
@@ -945,7 +1221,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 				{
 					var value = (double)view.GetValue(PeakProperty);
 
-					// A binding's write of the value the frame holds counts as the run's own, as a TwoWay binding's write-back does
+					// Only a source value the frame does not hold: an equal write there can count as the run's own (AnimationWriteContract.md L2)
 					if (IsMidRun(value) && !IsAtPeak(value) && Math.Abs(value - GetValueBetweenOriginalAndPeak()) > peakTolerance)
 					{
 						source.Value = GetValueBetweenOriginalAndPeak();
@@ -1003,7 +1279,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 					{
 						var value = (double)view.GetValue(PeakProperty);
 
-						// A binding's write of the value the frame holds counts as the run's own, as a TwoWay binding's write-back does
+						// Only a source value the frame does not hold: an equal write there can count as the run's own (AnimationWriteContract.md L2)
 						if (IsMidRun(value) && !IsAtPeak(value) && Math.Abs(value - GetValueBetweenOriginalAndPeak()) > peakTolerance)
 						{
 							hasCancelled = true;
@@ -1077,6 +1353,26 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 	// On the other side of the original value from the peak, so it is neither a value the view holds at rest nor the run's first extreme
 	double GetValueBeyondTheOriginalValue() => GetOriginalPeakValue() - (PeakValue - GetOriginalPeakValue()) / 10;
+
+	// Stores pixels on a 420 dpi Android screen, as a view model that works in pixels does, so a value can come back one rounding step off
+	sealed class PixelsSource : INotifyPropertyChanged
+	{
+		const double pixelsPerUnit = 2.625;
+
+		public event PropertyChangedEventHandler? PropertyChanged;
+
+		public double Pixels { get; private set; }
+
+		public double Value
+		{
+			get => Pixels / pixelsPerUnit;
+			set
+			{
+				Pixels = value * pixelsPerUnit;
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+			}
+		}
+	}
 
 	sealed class ValueSource : INotifyPropertyChanged
 	{

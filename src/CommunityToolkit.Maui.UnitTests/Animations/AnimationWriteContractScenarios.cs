@@ -64,6 +64,9 @@ enum OtherWrite
 	HandlerSnapsFramesToAGrid,
 	AppSetsATwoWayBindingToTheCurrentValue,
 	BindingContextWithTheCurrentValueGivenToATwoWayBinding,
+	AppSetsAOneWayToSourceBinding,
+	StyleWithABindingSetterAssigned,
+	VisualStateWithABindingSetterEnteredThenLeft,
 }
 
 enum WriteMoment
@@ -145,6 +148,14 @@ enum HandlerSubscription
 	AfterAnimateReturns,
 }
 
+// A step after the end that removes the handler's entry: a Style ranks below a binding's value, ClearValue removes only a local value (AnimationWriteContract.md L8)
+enum LaterStep
+{
+	None,
+	StyleAssigned,
+	ValueCleared,
+}
+
 enum TickerTiming
 {
 	TickerRestartsInsideStart,
@@ -175,6 +186,8 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 	public SystemAnimations SystemAnimations { get; init; }
 
 	public HandlerSubscription HandlerSubscription { get; init; }
+
+	public LaterStep LaterStep { get; init; }
 
 	public string Name => Describe(includeAnimation: true);
 
@@ -236,6 +249,9 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 			OtherWrite.HandlerSnapsFramesToAGrid => "handler snaps frames to a grid",
 			OtherWrite.AppSetsATwoWayBindingToTheCurrentValue => "app sets a TwoWay binding whose source holds the value the view shows",
 			OtherWrite.BindingContextWithTheCurrentValueGivenToATwoWayBinding => "the TwoWay binding is given a BindingContext that holds the value the view shows",
+			OtherWrite.AppSetsAOneWayToSourceBinding => "app sets a OneWayToSource binding",
+			OtherWrite.StyleWithABindingSetterAssigned => "app assigns a Style whose setter is a binding",
+			OtherWrite.VisualStateWithABindingSetterEnteredThenLeft => "a VisualState whose setter is a binding is entered, and left between frames 5 and 6,",
 			_ => throw new ArgumentOutOfRangeException(nameof(write), write, null)
 		};
 
@@ -345,6 +361,11 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 			case ChainFollowUp.SecondRunAfterRest:
 				name.Append(" | at rest: ").Append(DescribeAtRest(AtRest)).Append(" | a second run").Append(includeAnimation ? DescribeSecondAnimation() : DescribeSecondAnimationKind()).Append(" completes");
 				break;
+		}
+
+		if (LaterStep is not LaterStep.None)
+		{
+			name.Append(" | after the end: ").Append(LaterStep is LaterStep.StyleAssigned ? "a later Style" : "a later ClearValue");
 		}
 
 		name.Append(" | ").Append(Timing is TickerTiming.TickerRestartsInsideStart ? "ticker restarts inside Start" : "device frame timing");
@@ -528,6 +549,7 @@ static class MatrixScenarios
 		AddUnitConvertingTwoWayScenarios(scenarios);
 		AddSnappingHandlerScenarios(scenarios);
 		AddCancelAtTheNaturalEndScenarios(scenarios);
+		AddBindingsThatKeepTheFrameUnderThemScenarios(scenarios);
 
 		return [.. scenarios.GroupBy(scenario => scenario.Family, StringComparer.Ordinal).SelectMany(family => family.Select((scenario, index) => scenario with { Key = FormattableString.Invariant($"{family.Key}{index:00000}") }))];
 	}
@@ -1242,6 +1264,46 @@ static class MatrixScenarios
 					if (kind is not AnimatedPropertyKind.ToAnimation)
 					{
 						scenarios.Add(new MatrixScenario(animation, start, OtherWrite.None, WriteMoment.None, RunEnding.TokenCancelledInTheTurnOfANaturalEnd, timing) { Family = "N" });
+					}
+				}
+			}
+		}
+	}
+
+	// .NET MAUI's SetBinding, also a Style's or VisualState's setter whose value is a binding, keeps the frame the view shows under the binding, where a later Style
+	// or ClearValue finds it (AnimationWriteContract.md L8). The later steps check every binding a run meets mid-run
+	static void AddBindingsThatKeepTheFrameUnderThemScenarios(List<MatrixScenario> scenarios)
+	{
+		StartingValueSource[] starts = [StartingValueSource.DefaultValue, StartingValueSource.LocalValue, StartingValueSource.OneWayBinding];
+		(OtherWrite Write, StartingValueSource[] Starts, LaterStep[] LaterSteps)[] writers =
+		[
+			(OtherWrite.AppSetsATwoWayBinding, starts, [LaterStep.StyleAssigned, LaterStep.ValueCleared]),
+			(OtherWrite.AppSetsATwoWayBindingToTheCurrentValue, starts, [LaterStep.StyleAssigned, LaterStep.ValueCleared]),
+			(OtherWrite.BindingContextGivenToATwoWayBinding, [StartingValueSource.TwoWayBindingWithoutABindingContext], [LaterStep.StyleAssigned, LaterStep.ValueCleared]),
+			(OtherWrite.AppSetsAOneWayToSourceBinding, starts, [LaterStep.None, LaterStep.StyleAssigned, LaterStep.ValueCleared]),
+			(OtherWrite.StyleWithABindingSetterAssigned, starts, [LaterStep.None, LaterStep.StyleAssigned, LaterStep.ValueCleared]),
+			(OtherWrite.VisualStateWithABindingSetterEnteredThenLeft, starts, [LaterStep.None, LaterStep.StyleAssigned, LaterStep.ValueCleared]),
+		];
+		RunEnding[] endings = [RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames, RunEnding.CancelAnimationsBetweenFrames, RunEnding.ReplacingRunStartedBetweenFrames];
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var (write, writersStarts, laterSteps) in writers)
+			{
+				foreach (var start in writersStarts)
+				{
+					foreach (var moment in new[] { WriteMoment.BetweenFrames, WriteMoment.InsideAFramesPropertyChanged })
+					{
+						foreach (var ending in endings.Where(ending => IsValidOneWriterCombination(animation, write, moment, ending)))
+						{
+							foreach (var laterStep in laterSteps)
+							{
+								foreach (var timing in timings)
+								{
+									scenarios.Add(new MatrixScenario(animation, start, write, moment, ending, timing) { Family = "K", LaterStep = laterStep });
+								}
+							}
+						}
 					}
 				}
 			}

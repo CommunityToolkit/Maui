@@ -175,11 +175,16 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 	}
 
 	// Only a shadow with every other write and no write of the runs shows what .NET MAUI does without them: R as a handler value is the runs' own write, which over a lower value
-	// makes the very desync P2-restore-handler must not make (M3), and limit L2's replay leaves out writes another writer did make
+	// makes the very desync P2-restore-handler must not make (M3), and limit L2's replay leaves out writes another writer did make.
 	static List<ShadowMoment> GetShadowMomentsOfMauisOwnDesyncs(MatrixOutcome outcome) =>
 		[.. GetMatchingOutcomes(outcome)
-			.Where(expected => !expected.ChainOutcomes.Contains(ChainOutcome.OriginalValueAsAHandlerValue) && !expected.DoTheEqualWritesInsideAWriteCountAsTheAnimationsOwn)
-			.SelectMany(expected => expected.Moments)];
+			.Where(expected => !expected.ChainOutcomes.Contains(ChainOutcome.OriginalValueAsAHandlerValue) && !expected.DoTheEqualWritesInsideAWriteCountAsTheAnimationsOwn && !expected.DoesTheShadowKeepTheFrameUnderABinding)
+			.SelectMany(expected => expected.Moments),
+
+		// Limit L8's shadow excuses only a desync that shows the frame a binding kept under it, whatever the run ended with above that frame
+		.. GetMatchingOutcomes(outcome)
+			.Where(expected => expected.DoesTheShadowKeepTheFrameUnderABinding)
+			.SelectMany(expected => expected.Moments.Where(moment => moment.ViewValue == outcome.ValueOfTheFrameKeptUnderABinding))];
 
 	static IEnumerable<string> JudgeP1AndP2(MatrixOutcome outcome)
 	{
@@ -200,7 +205,12 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 				var rule = !lastChain.DidAnotherWriterWrite ? "P1" : lastChain.WereAllOtherWritesEqualToTheValueTheyReplaced ? "P1 or P2 (limit L2)" : "P2-defined";
 				var allowed = GetAllowedOutcomes(outcome).Select(expected => Invariant($"{expected.Name} = ({expected.EndValue}, {expected.ValueAfterTheLaterChange})"));
 
-				yield return Invariant($"{rule}: {primaryProperty.PropertyName} ends at {outcome.ActualEndValue} and shows {outcome.ActualValueAfterTheLaterChange} after a later change of its starting value source; allowed (end, after the change): {string.Join("; ", allowed)}");
+				var laterStep = outcome.Scenario.LaterStep is LaterStep.None ? string.Empty : Invariant($", then {outcome.ActualValueAfterTheLaterStep} after the later step");
+				var allowedWithTheLaterStep = outcome.Scenario.LaterStep is LaterStep.None
+					? allowed
+					: GetAllowedOutcomes(outcome).Select(expected => Invariant($"{expected.Name} = ({expected.EndValue}, {expected.ValueAfterTheLaterChange}, {expected.ValueAfterTheLaterStep})"));
+
+				yield return Invariant($"{rule}: {primaryProperty.PropertyName} ends at {outcome.ActualEndValue} and shows {outcome.ActualValueAfterTheLaterChange} after a later change of its starting value source{laterStep}; allowed (end, after the change{(outcome.Scenario.LaterStep is LaterStep.None ? string.Empty : ", after the later step")}): {string.Join("; ", allowedWithTheLaterStep)}");
 			}
 		}
 
@@ -296,16 +306,16 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 	static HashSet<ChainOutcome> GetLastChainOutcomesThatMatch(MatrixOutcome outcome) => [.. GetMatchingOutcomes(outcome).Select(expected => expected.ChainOutcomes[^1])];
 
 	static List<ExpectedOutcome> GetMatchingOutcomes(MatrixOutcome outcome) =>
-		[.. GetAllowedOutcomes(outcome).Where(expected => IsTheShadowsValue(outcome.ActualEndValue, expected.EndValue) && IsTheShadowsValue(outcome.ActualValueAfterTheLaterChange, expected.ValueAfterTheLaterChange))];
+		[.. GetAllowedOutcomes(outcome).Where(expected => IsTheShadowsValue(outcome.ActualEndValue, expected.EndValue) && IsTheShadowsValue(outcome.ActualValueAfterTheLaterChange, expected.ValueAfterTheLaterChange)
+			&& (outcome.Scenario.LaterStep is LaterStep.None || IsTheShadowsValue(outcome.ActualValueAfterTheLaterStep, expected.ValueAfterTheLaterStep)))];
 
 	static bool IsTheShadowsValue(double viewValue, double shadowValue) => Math.Abs(viewValue - shadowValue) < shadowValueTolerance;
 
 	static IEnumerable<ExpectedOutcome> GetAllowedOutcomes(MatrixOutcome outcome) =>
 		outcome.ExpectedOutcomes.Where(expected => expected.ChainOutcomes.Select((chainOutcome, index) => IsAllowed(outcome.Chains[index], chainOutcome)).All(isAllowed => isAllowed) && IsTheDocumentedOutcomeOfAnEqualWrite(outcome, expected));
 
-	// AnimationWriteContract.md L2: in a chain that one run plays alone, a handler's equal write inside a frame counts as the animation's own for a translation, under a binding
-	// that writes every value back, or when it answers the chain's first change, so the run ends at the original value; otherwise it counts as another writer's, so the run
-	// ends at its value. The value after the later change follows .NET MAUI either way: the handler's write is a real local value
+	// AnimationWriteContract.md L2, in a chain that one run plays alone: only the end is documented, since the handler's write is a real local value whatever the Toolkit
+	// counts it as, so the value after the later change follows .NET MAUI
 	static bool IsTheDocumentedOutcomeOfAnEqualWrite(MatrixOutcome outcome, ExpectedOutcome expected)
 	{
 		var scenario = outcome.Scenario;
