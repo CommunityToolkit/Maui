@@ -14,6 +14,9 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 
 	protected abstract Task<bool> StartAppsToAnimation(VisualElement view, double target);
 
+	// A round-trip animation's last frame shows the original value again
+	protected virtual double ValueOfTheFinalFrame => OriginalValues.Single(original => original.Property == PeakProperty).Value;
+
 	[Fact]
 	public Task ThrowingPropertyChangedHandlerFaultsTheTaskAndLeavesNoAnimationRunning() => RunWithAThrowingPropertyChangedHandlerAsync(shouldDisableSystemAnimations: false);
 
@@ -469,6 +472,85 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 			await Task.WhenAll(runTask, appCodeTask, runStartedByTheAppTask).WaitAsync(waitTimeout);
 			AssertAtOriginalValues(handler, view, OriginalValues, nativeStateAtRest, "after both runs ended");
 		});
+	}
+
+	// .NET MAUI's finished step plays progress 1 again while it still holds the handle (AnimationWriteContract.md M10): writing the frame there would show it over the app's value,
+	// and a run that the app's write starts would lose its animation when MAUI then removes the handle
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task AppWriteInsideTheFinalFrameEndsAtTheAppsValueWithoutTheFrameWrittenAgain(bool shouldStartARunWhereTheAppsWriteLands)
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var originalValue = OriginalValues.Single(original => original.Property == PeakProperty).Value;
+		var appsValue = originalValue + ((PeakValue - originalValue) / 2);
+		var lastNotifiedValue = originalValue;
+		var hasTheRunLeftTheValueOfTheFinalFrame = false;
+		var hasTheAppWritten = false;
+		var valuesAfterTheAppsWrite = new List<double>();
+		Task? runStartedWhereTheAppsWriteLandedTask = null;
+		view.PropertyChanged += WriteInsideTheFinalFrame;
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == PeakProperty.PropertyName ? (double)view.GetValue(PeakProperty) : lastNotifiedValue;
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+			Assert.True(hasTheAppWritten, $"No PropertyChanged showed the final frame's {ValueOfTheFinalFrame}.");
+
+			if (shouldStartARunWhereTheAppsWriteLands)
+			{
+				Assert.NotNull(runStartedWhereTheAppsWriteLandedTask);
+				await runStartedWhereTheAppsWriteLandedTask.WaitAsync(waitTimeout);
+				Assert.True(valuesAfterTheAppsWrite.Exists(value => value != appsValue), $"The run started where the app's write landed never moved the view: it lost its animation. Values: {string.Join(", ", valuesAfterTheAppsWrite)}");
+			}
+			else
+			{
+				Assert.False(valuesAfterTheAppsWrite.Contains(ValueOfTheFinalFrame), $"The final frame's {ValueOfTheFinalFrame} was written again after the app's write. Values: {string.Join(", ", valuesAfterTheAppsWrite)}");
+			}
+
+			var moment = shouldStartARunWhereTheAppsWriteLands ? "after the app wrote inside the final frame and a run started where that write landed" : "after the app wrote inside the final frame";
+			Assert.Equal(appsValue, (double)view.GetValue(PeakProperty), peakTolerance);
+			Assert.Equal(lastNotifiedValue, (double)view.GetValue(PeakProperty));
+			var mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} ({moment})");
+
+			await WaitForTickerFramesAsync(view);
+			Assert.Equal(appsValue, (double)view.GetValue(PeakProperty), peakTolerance);
+			mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} (a few frames {moment})");
+		});
+
+		void WriteInsideTheFinalFrame(object? sender, PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName != PeakProperty.PropertyName)
+			{
+				return;
+			}
+
+			var value = (double)view.GetValue(PeakProperty);
+
+			if (hasTheAppWritten)
+			{
+				valuesAfterTheAppsWrite.Add(value);
+
+				if (shouldStartARunWhereTheAppsWriteLands && runStartedWhereTheAppsWriteLandedTask is null && value == appsValue)
+				{
+					runStartedWhereTheAppsWriteLandedTask = CreateAnimation().Animate(view);
+				}
+
+				return;
+			}
+
+			hasTheRunLeftTheValueOfTheFinalFrame |= value != ValueOfTheFinalFrame;
+
+			if (hasTheRunLeftTheValueOfTheFinalFrame && value == ValueOfTheFinalFrame)
+			{
+				hasTheAppWritten = true;
+				view.SetValue(PeakProperty, appsValue);
+			}
+		}
 	}
 
 	async Task RunWithAThrowingPropertyChangedHandlerAsync(bool shouldDisableSystemAnimations)

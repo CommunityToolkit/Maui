@@ -17,4 +17,6 @@ public class ShakeAnimationTests : AnimationContractTestBase<ShakeAnimation>
 	protected override double PeakValue => originalTranslationX - startFactor;
 
 	protected override ShakeAnimation CreateAnimation() => new() { StartFactor = startFactor, ReducingAmount = reducingAmount, Length = runLength };
+
+	protected override bool DoesALaterFrameShowTheOriginalValueAfterAnotherWriter => false;
 }

@@ -21,6 +21,9 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 	protected abstract TAnimation CreateAnimation();
 
+	// Rotate's last frame is turned by its full Rotation, and a translation's frames ride on another writer's value, so no later frame is sure to show the original value again
+	protected virtual bool DoesALaterFrameShowTheOriginalValueAfterAnotherWriter => true;
+
 	// Makes a missed attempt rare
 	const uint lengthOfARunCancelledMidRun = 3 * runLength;
 
@@ -1314,6 +1317,178 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
+	// .NET MAUI's own animations play a null Easing linearly, which XAML's {x:Null} or a binding to a view model's Easing that is still null sets
+	[Fact]
+	public async Task AnimateWithANullEasingPlaysAndReturnsTheViewToItsOriginalValues()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			var animation = CreateAnimation();
+			animation.SetValue(BaseAnimation.EasingProperty, null);
+			var peakTask = WaitForPeakAsync(view);
+
+			await animation.Animate(view).WaitAsync(waitTimeout);
+
+			// The wait task completes through a continuation, so it can trail the end of the run by a moment
+			var peakError = await Record.ExceptionAsync(() => peakTask);
+			Assert.True(peakError is null, "The run with a null Easing did not reach its peak.");
+			await AssertStaysAtOriginalValuesAsync(handler, view, OriginalValues, nativeStateAtRest, "after a run with a null Easing");
+		});
+	}
+
+	// The Easing runs inside the frame, as a PropertyChanged handler does, so its exception faults the run instead of reaching the platform's animation ticker (AnimationWriteContract.md P0-d)
+	[Fact]
+	public async Task AnimateWithAnEasingThatThrowsFaultsTheTaskAndReturnsTheViewToItsOriginalValues()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var easingsException = new InvalidOperationException("Thrown by the animation's Easing.");
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			var animation = CreateAnimation();
+			animation.Easing = new Easing(progress => progress >= 0.5 ? throw easingsException : progress);
+
+			var runException = await Record.ExceptionAsync(() => animation.Animate(view).WaitAsync(waitTimeout));
+
+			Assert.Same(easingsException, runException);
+			await AssertStaysAtOriginalValuesAsync(handler, view, OriginalValues, nativeStateAtRest, "after a run whose Easing threw");
+		});
+	}
+
+	// Leaving a VisualState is never queued: inside a frame's PropertyChanged it removes the frame at once, and when the value underneath is the frame's value no
+	// PropertyChanged tells of it. The handler subscribes before Animate, as XAML and constructors do, so it runs before the Toolkit's (AnimationWriteContract.md, Other writer)
+	[Fact]
+	public async Task VisualStateLeftInsideTheFrameThatShowsTheValueUnderneathEndsAtThatValue()
+	{
+		const string stateWithASetter = "CommunityToolkit.Maui.DeviceTests.StateWithASetter";
+		const string stateWithoutSetters = "CommunityToolkit.Maui.DeviceTests.StateWithoutSetters";
+
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var originalValue = GetOriginalPeakValue();
+		var lastNotifiedValue = originalValue;
+		var hasEnteredTheState = false;
+		var valueWhenTheStateWasLeft = double.NaN;
+		var didTheViewLeaveTheState = false;
+
+		// .NET MAUI itself goes to Normal, PointerOver, Focused and the like, which these names never match, so only the test changes the state
+		VisualStateManager.SetVisualStateGroups(view,
+		[
+			new VisualStateGroup
+			{
+				Name = "CommunityToolkit.Maui.DeviceTests.AnimationStates",
+				States =
+				{
+					new VisualState { Name = stateWithoutSetters },
+					new VisualState { Name = stateWithASetter, Setters = { new Setter { Property = PeakProperty, Value = GetValueBeyondTheOriginalValue() } } }
+				}
+			}
+		]);
+		view.PropertyChanged += LeaveTheStateInsideTheFrameThatShowsTheValueUnderneath;
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == PeakProperty.PropertyName ? (double)view.GetValue(PeakProperty) : lastNotifiedValue;
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			var runTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
+			{
+				Assert.True(VisualStateManager.GoToState(view, stateWithASetter), "The view did not enter the VisualState.");
+				hasEnteredTheState = true;
+			});
+
+			await runTask.WaitAsync(waitTimeout);
+
+			Assert.False(double.IsNaN(valueWhenTheStateWasLeft), "No frame of the run came after the VisualState was entered.");
+			Assert.True(didTheViewLeaveTheState, "The view did not leave the VisualState.");
+			var moment = FormattableString.Invariant($"after the VisualState was left inside the PropertyChanged of a frame that showed {valueWhenTheStateWasLeft}");
+			AssertThePeakPropertyIs(view, originalValue, moment);
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, moment);
+
+			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = PeakProperty, Value = GetValueBetweenOriginalAndPeak() } } };
+
+			AssertThePeakPropertyIs(view, originalValue, "after a later Style: the original local value outranks it");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a later Style");
+		});
+
+		void LeaveTheStateInsideTheFrameThatShowsTheValueUnderneath(object? sender, PropertyChangedEventArgs e)
+		{
+			if (!hasEnteredTheState || !double.IsNaN(valueWhenTheStateWasLeft) || e.PropertyName != PeakProperty.PropertyName)
+			{
+				return;
+			}
+
+			var value = (double)view.GetValue(PeakProperty);
+
+			if (value == originalValue || !DoesALaterFrameShowTheOriginalValueAfterAnotherWriter)
+			{
+				valueWhenTheStateWasLeft = value;
+				didTheViewLeaveTheState = VisualStateManager.GoToState(view, stateWithoutSetters);
+			}
+		}
+	}
+
+	// A TwoWay binding that wrote the frames back stops at the switch, so a one-time equal answer to the next change is the handler's, which the run ends at (AnimationWriteContract.md L2)
+	[Fact]
+	public async Task TwoWayBindingSwitchedToAPlainItemMidRunThenAOneTimeEqualAnswerToTheNextChangeEndsAtTheAnswer()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var plainItemsValue = GetValueBetweenOriginalAndPeak();
+		var plainItem = new PlainItem { Value = plainItemsValue };
+		view.ClearValue(PeakProperty);
+		view.SetBinding(PeakProperty, new Binding(nameof(ValueSource.Value), BindingMode.TwoWay));
+		view.BindingContext = new ValueSource { Value = GetOriginalPeakValue() };
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		var hasSwitched = false;
+		var answered = double.NaN;
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == PeakProperty.PropertyName ? (double)view.GetValue(PeakProperty) : lastNotifiedValue;
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			view.PropertyChanged += AnswerTheNextChangeOnce;
+
+			try
+			{
+				var runTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
+				{
+					view.BindingContext = plainItem;
+					hasSwitched = true;
+				});
+
+				await runTask.WaitAsync(waitTimeout);
+			}
+			finally
+			{
+				view.PropertyChanged -= AnswerTheNextChangeOnce;
+			}
+
+			Assert.False(double.IsNaN(answered), "No change came after the BindingContext was switched.");
+			AssertThePeakPropertyIs(view, answered, "after a one-time equal answer to the change after the BindingContext was switched to an item that raises no PropertyChanged");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a one-time equal answer to the change after the BindingContext was switched");
+
+			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = PeakProperty, Value = GetValueBeyondTheOriginalValue() } } };
+
+			AssertThePeakPropertyIs(view, answered, "after a later Style: the answer's local value outranks it");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a later Style");
+		});
+
+		void AnswerTheNextChangeOnce(object? sender, PropertyChangedEventArgs e)
+		{
+			if (hasSwitched && double.IsNaN(answered) && e.PropertyName == PeakProperty.PropertyName && (double)view.GetValue(PeakProperty) != plainItemsValue)
+			{
+				answered = (double)view.GetValue(PeakProperty);
+				view.SetValue(PeakProperty, answered);
+			}
+		}
+	}
+
 	// A late frame can end the way out at once, and a run started while the view holds its peak writes the peak over itself, which raises no PropertyChanged
 	protected Task<Task> StartAndActMidRunAsync(VisualElement view, Func<Task> startRun, Action actMidRun, Func<Task, Task>? waitForAMissedRunToEnd = null) =>
 		StartAndActMidRunAsync(view, PeakProperty, values => IsMidRun(values[^1]) && !IsAtPeak(values[^1]), startRun, actMidRun, waitForAMissedRunToEnd);
@@ -1531,6 +1706,12 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
 			}
 		}
+	}
+
+	// A TwoWay binding still writes the view's changes into it, but nothing it holds reaches the view again
+	sealed class PlainItem
+	{
+		public double Value { get; set; }
 	}
 
 	sealed class ValueSource : INotifyPropertyChanged

@@ -18,6 +18,10 @@ public class RotateAnimationTests : ToAnimationTestBase<RotateAnimation>
 
 	protected override RotateAnimation CreateAnimation() => new() { Rotation = rotation, Length = runLength };
 
+	protected override bool DoesALaterFrameShowTheOriginalValueAfterAnotherWriter => false;
+
+	protected override double ValueOfTheFinalFrame => PeakValue;
+
 	protected override string MauiAnimationHandle => nameof(Microsoft.Maui.Controls.ViewExtensions.RotateToAsync);
 
 	protected override Task<bool> StartAppsToAnimation(VisualElement view, double target) => view.RotateToAsync(target, runLength, Easing.Linear);

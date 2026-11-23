@@ -17,6 +17,8 @@ public class BounceAnimationTests : AnimationContractTestBase<BounceAnimation>
 
 	protected override BounceAnimation CreateAnimation() => new() { Distance = distance, Length = runLength };
 
+	protected override bool DoesALaterFrameShowTheOriginalValueAfterAnotherWriter => false;
+
 	// With SinIn, Ease(1) is just below 1, so the last fall stops a step short of rest, which .NET MAUI's finished step would play while it still holds the handle;
 	// a seeker started from that PropertyChanged would lose its animation (AnimationWriteContract.md M10)
 	[Fact]

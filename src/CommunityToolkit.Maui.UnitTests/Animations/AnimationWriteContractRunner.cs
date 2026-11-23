@@ -39,6 +39,122 @@ enum ReplayedWriteKind
 	ChainEnded,
 }
 
+static class MatrixValues
+{
+	public const string NormalState = "Normal";
+	public const string StateActiveAtTheStart = "Pressed";
+	public const string StateTheWriterEnters = "Selected";
+	public const string StateWithABindingSetter = "Focused";
+	public const string ResourceKey = "MatrixAnimatedValue";
+
+	// Pixels per device-independent unit on a 420 dpi Android screen
+	public const double PixelsPerUnit = 2.625;
+
+	// The relative round-off AnimationWriteContract.md allows between a frame and its write-back
+	const double relativeRoundOff = 1e-12;
+
+	public static IReadOnlyList<BindableProperty> AnimatableProperties { get; } =
+	[
+		VisualElement.OpacityProperty,
+		VisualElement.ScaleProperty,
+		VisualElement.ScaleXProperty,
+		VisualElement.ScaleYProperty,
+		VisualElement.RotationProperty,
+		VisualElement.RotationXProperty,
+		VisualElement.RotationYProperty,
+		VisualElement.TranslationXProperty,
+		VisualElement.TranslationYProperty,
+		VisualElement.AnchorXProperty,
+		VisualElement.AnchorYProperty,
+	];
+
+	public static bool IsTranslation(BindableProperty property) => property == VisualElement.TranslationXProperty || property == VisualElement.TranslationYProperty;
+
+	public static double GetLocalStartValue(BindableProperty property) => property.PropertyName switch
+	{
+		nameof(VisualElement.Opacity) => 0.9,
+		nameof(VisualElement.Scale) => 0.8,
+		nameof(VisualElement.ScaleX) => 1.1,
+		nameof(VisualElement.ScaleY) => 0.9,
+		nameof(VisualElement.Rotation) => 30,
+		nameof(VisualElement.RotationX) => 20,
+		nameof(VisualElement.RotationY) => 10,
+		nameof(VisualElement.TranslationX) => 12,
+		nameof(VisualElement.TranslationY) => 7,
+		nameof(VisualElement.AnchorX) => 0.3,
+		nameof(VisualElement.AnchorY) => 0.7,
+		_ => throw new ArgumentOutOfRangeException(nameof(property), property.PropertyName, null)
+	};
+
+	public static double GetOtherWritersValue(BindableProperty property, double startValue) => Pick(property, 0.45, -66, startValue - 20);
+
+	public static double GetOtherWritersSecondValue(BindableProperty property, double startValue) => Pick(property, 0.55, -77, startValue + 30);
+
+	public static double GetLaterValue(BindableProperty property) => Pick(property, 0.35, 55, 40);
+
+	public static double GetLaterLocalValue(BindableProperty property) => Pick(property, 0.25, 44, 25);
+
+	public static double GetStateValueAtTheStart(BindableProperty property) => Pick(property, 0.95, 95, 95);
+
+	public static double GetEnteredStateValue(BindableProperty property) => Pick(property, 0.65, 85, 85);
+
+	public static double GetLaterStyleValue(BindableProperty property) => Pick(property, 0.15, 33, 22);
+
+	public static double GetMauiAnimationTarget(BindableProperty property) => property == VisualElement.OpacityProperty ? 0.15 : Pick(property, 1.7, 222, 140);
+
+	public static double GetValueThatStartsTheRun(BindableProperty property, double startValue) => Pick(property, 0.6, 66, startValue + 15);
+
+	public static double GetDistanceAtWhichTheHandlerRejectsOrClamps(BindableProperty property) => Pick(property, 0.04, 2, 2);
+
+	// Powers of two, so a snapped value snaps to itself again
+	public static double GetGridStep(BindableProperty property) => Pick(property, 0.0625, 0.5, 0.5);
+
+	public static bool AreEqualUpToRoundOff(double value, double otherValue) => Math.Abs(value - otherValue) <= relativeRoundOff * Math.Max(1, Math.Max(Math.Abs(value), Math.Abs(otherValue)));
+
+	public static double GetOneRoundingStepFrom(double value) => value + (1e-13 * Math.Max(1, Math.Abs(value)));
+
+	static bool IsRotation(BindableProperty property) => property == VisualElement.RotationProperty || property == VisualElement.RotationXProperty || property == VisualElement.RotationYProperty;
+
+	static double Pick(BindableProperty property, double unitValue, double rotationValue, double translationValue) =>
+		IsTranslation(property) ? translationValue : IsRotation(property) ? rotationValue : unitValue;
+}
+
+// The view and its shadows take the same steps after the end, and the judge matches their moments by these names
+static class EndMoments
+{
+	public const string AtTheEnd = "at the end";
+	public const string AfterALaterChangeOfTheStartingValueSource = "after a later change of the starting value source";
+	public const string AfterALaterLocalValue = "after a later local value";
+	public const string AfterAOneWayBindingOnEveryOtherAnimatedProperty = "after a OneWay binding on every other animated property";
+	public const string AfterALaterStyle = "after a later Style";
+	public const string AfterALaterClearValue = "after a later ClearValue";
+}
+
+// Reads MAUI's internal state of a property only to observe it: library code never does this
+static class BindablePropertyStateReader
+{
+	const int isBeingSetAttribute = 1 << 1;
+
+	static readonly MethodInfo getContext = typeof(BindableObject).GetMethod("GetContext", BindingFlags.NonPublic | BindingFlags.Instance, [typeof(BindableProperty)])
+		?? throw new InvalidOperationException("BindableObject.GetContext not found");
+
+	public static (bool IsBeingSet, int QueuedWrites) Read(BindableObject bindable, BindableProperty property)
+	{
+		var context = getContext.Invoke(bindable, [property]);
+
+		if (context is null)
+		{
+			return (false, 0);
+		}
+
+		var contextType = context.GetType();
+		var attributes = System.Convert.ToInt32(contextType.GetField("Attributes")?.GetValue(context), CultureInfo.InvariantCulture);
+		var queuedWrites = contextType.GetField("DelayedSetters")?.GetValue(context) as ICollection;
+
+		return ((attributes & isBeingSetAttribute) is not 0, queuedWrites?.Count ?? 0);
+	}
+}
+
 // Limit L2 covers only an equal write made inside a write of the property: between frames the stored box tells it from the animation's own write
 sealed record ReplayedWrite(ReplayedWriteKind Kind, double Value = double.NaN, string StateName = "", bool IsAnEqualWriteInsideAWrite = false, bool DoesItAnswerTheChainsFirstChange = false);
 
@@ -292,122 +408,6 @@ sealed class MatrixHandlerException(string message) : Exception(message);
 sealed class MatrixBehaviorAnimation(Func<VisualElement, CancellationToken, Task> startRun) : BaseAnimation
 {
 	public override Task Animate(VisualElement view, CancellationToken token = default) => startRun(view, token);
-}
-
-static class MatrixValues
-{
-	public const string NormalState = "Normal";
-	public const string StateActiveAtTheStart = "Pressed";
-	public const string StateTheWriterEnters = "Selected";
-	public const string StateWithABindingSetter = "Focused";
-	public const string ResourceKey = "MatrixAnimatedValue";
-
-	public static IReadOnlyList<BindableProperty> AnimatableProperties { get; } =
-	[
-		VisualElement.OpacityProperty,
-		VisualElement.ScaleProperty,
-		VisualElement.ScaleXProperty,
-		VisualElement.ScaleYProperty,
-		VisualElement.RotationProperty,
-		VisualElement.RotationXProperty,
-		VisualElement.RotationYProperty,
-		VisualElement.TranslationXProperty,
-		VisualElement.TranslationYProperty,
-		VisualElement.AnchorXProperty,
-		VisualElement.AnchorYProperty,
-	];
-
-	public static bool IsTranslation(BindableProperty property) => property == VisualElement.TranslationXProperty || property == VisualElement.TranslationYProperty;
-
-	public static double GetLocalStartValue(BindableProperty property) => property.PropertyName switch
-	{
-		nameof(VisualElement.Opacity) => 0.9,
-		nameof(VisualElement.Scale) => 0.8,
-		nameof(VisualElement.ScaleX) => 1.1,
-		nameof(VisualElement.ScaleY) => 0.9,
-		nameof(VisualElement.Rotation) => 30,
-		nameof(VisualElement.RotationX) => 20,
-		nameof(VisualElement.RotationY) => 10,
-		nameof(VisualElement.TranslationX) => 12,
-		nameof(VisualElement.TranslationY) => 7,
-		nameof(VisualElement.AnchorX) => 0.3,
-		nameof(VisualElement.AnchorY) => 0.7,
-		_ => throw new ArgumentOutOfRangeException(nameof(property), property.PropertyName, null)
-	};
-
-	public static double GetOtherWritersValue(BindableProperty property, double startValue) => Pick(property, 0.45, -66, startValue - 20);
-
-	public static double GetOtherWritersSecondValue(BindableProperty property, double startValue) => Pick(property, 0.55, -77, startValue + 30);
-
-	public static double GetLaterValue(BindableProperty property) => Pick(property, 0.35, 55, 40);
-
-	public static double GetLaterLocalValue(BindableProperty property) => Pick(property, 0.25, 44, 25);
-
-	public static double GetStateValueAtTheStart(BindableProperty property) => Pick(property, 0.95, 95, 95);
-
-	public static double GetEnteredStateValue(BindableProperty property) => Pick(property, 0.65, 85, 85);
-
-	public static double GetLaterStyleValue(BindableProperty property) => Pick(property, 0.15, 33, 22);
-
-	public static double GetMauiAnimationTarget(BindableProperty property) => property == VisualElement.OpacityProperty ? 0.15 : Pick(property, 1.7, 222, 140);
-
-	public static double GetValueThatStartsTheRun(BindableProperty property, double startValue) => Pick(property, 0.6, 66, startValue + 15);
-
-	public static double GetDistanceAtWhichTheHandlerRejectsOrClamps(BindableProperty property) => Pick(property, 0.04, 2, 2);
-
-	// Powers of two, so a snapped value snaps to itself again
-	public static double GetGridStep(BindableProperty property) => Pick(property, 0.0625, 0.5, 0.5);
-
-	// Pixels per device-independent unit on a 420 dpi Android screen
-	public const double PixelsPerUnit = 2.625;
-
-	// The relative round-off AnimationWriteContract.md allows between a frame and its write-back
-	const double relativeRoundOff = 1e-12;
-
-	public static bool AreEqualUpToRoundOff(double value, double otherValue) => Math.Abs(value - otherValue) <= relativeRoundOff * Math.Max(1, Math.Max(Math.Abs(value), Math.Abs(otherValue)));
-
-	public static double GetOneRoundingStepFrom(double value) => value + (1e-13 * Math.Max(1, Math.Abs(value)));
-
-	static bool IsRotation(BindableProperty property) => property == VisualElement.RotationProperty || property == VisualElement.RotationXProperty || property == VisualElement.RotationYProperty;
-
-	static double Pick(BindableProperty property, double unitValue, double rotationValue, double translationValue) =>
-		IsTranslation(property) ? translationValue : IsRotation(property) ? rotationValue : unitValue;
-}
-
-// The view and its shadows take the same steps after the end, and the judge matches their moments by these names
-static class EndMoments
-{
-	public const string AtTheEnd = "at the end";
-	public const string AfterALaterChangeOfTheStartingValueSource = "after a later change of the starting value source";
-	public const string AfterALaterLocalValue = "after a later local value";
-	public const string AfterAOneWayBindingOnEveryOtherAnimatedProperty = "after a OneWay binding on every other animated property";
-	public const string AfterALaterStyle = "after a later Style";
-	public const string AfterALaterClearValue = "after a later ClearValue";
-}
-
-// Reads MAUI's internal state of a property only to observe it: library code never does this
-static class BindablePropertyStateReader
-{
-	const int isBeingSetAttribute = 1 << 1;
-
-	static readonly MethodInfo getContext = typeof(BindableObject).GetMethod("GetContext", BindingFlags.NonPublic | BindingFlags.Instance, [typeof(BindableProperty)])
-		?? throw new InvalidOperationException("BindableObject.GetContext not found");
-
-	public static (bool IsBeingSet, int QueuedWrites) Read(BindableObject bindable, BindableProperty property)
-	{
-		var context = getContext.Invoke(bindable, [property]);
-
-		if (context is null)
-		{
-			return (false, 0);
-		}
-
-		var contextType = context.GetType();
-		var attributes = System.Convert.ToInt32(contextType.GetField("Attributes")?.GetValue(context), CultureInfo.InvariantCulture);
-		var queuedWrites = contextType.GetField("DelayedSetters")?.GetValue(context) as ICollection;
-
-		return ((attributes & isBeingSetAttribute) is not 0, queuedWrites?.Count ?? 0);
-	}
 }
 
 sealed class MatrixScenarioRunner : IDisposable
