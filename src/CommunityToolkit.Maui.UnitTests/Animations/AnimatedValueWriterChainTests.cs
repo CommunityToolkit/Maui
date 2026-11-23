@@ -1063,6 +1063,80 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		source.Value.Should().Be(valueOfTheRunsLastChange, "the source keeps the value of the run's last change before the clear (CONTRACT L7)");
 	}, TestContext.Current.CancellationToken);
 
+	// The app's write reaches the source and the clear after it never does, so the source keeps the app's value, as it would without the run (AnimationWriteContract.md L7)
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(AnimationsWhoseFinalFrameWritesTheOriginalValue))]
+	public Task Animate_TwoWayAppWriteAndClearRightBeforeTheFinalWriteWithASourceThatRaisesNoPropertyChanged_LeavesTheSourceAtTheAppsValue(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var framesBeforeTheFinalChange = await CountFramesBeforeTheFinalChangeOfATwoWayBoundRunAsync(animationName, property, token);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = new SourceThatRaisesNoPropertyChanged { Value = (double)view.GetValue(property) };
+		view.SetBinding(property, new Binding(nameof(SourceThatRaisesNoPropertyChanged.Value), BindingMode.TwoWay, source: source));
+		var lastNotifiedValue = (double)view.GetValue(property);
+		var frames = 0;
+		var valueOfTheRunsLastChange = double.NaN;
+		var valueTheClearShowed = double.NaN;
+
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == propertyName ? (double)view.GetValue(property) : lastNotifiedValue;
+
+		using (view.ObserveAnimationFrames(_ =>
+		{
+			if (++frames == framesBeforeTheFinalChange)
+			{
+				valueOfTheRunsLastChange = (double)view.GetValue(property);
+				view.SetValue(property, appsValue);
+				view.ClearValue(property);
+				valueTheClearShowed = (double)view.GetValue(property);
+			}
+		}))
+		{
+			await CreateAnimation(animationName).Animate(view, token).WaitAsync(waitTimeout, token);
+		}
+
+		valueOfTheRunsLastChange.Should().NotBe(appsValue, "the source must tell the app's value from the run's last change");
+		valueTheClearShowed.Should().NotBe(appsValue, "the clear must move the view away from the app's value");
+		((double)view.GetValue(property)).Should().Be(valueTheClearShowed, "a run ends at the value the clear showed");
+		lastNotifiedValue.Should().Be(valueTheClearShowed, "the platform view must see the value the view reports");
+		source.Value.Should().Be(appsValue, "the app's write reached the source and the clear never does");
+	}, TestContext.Current.CancellationToken);
+
+	// A OneWayToSource binding never writes a value back, so the run cannot see it, and a clear never reaches its source (AnimationWriteContract.md L7)
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(AnimationsWhoseFinalFrameWritesTheOriginalValue))]
+	public Task Animate_OneWayToSourceClearRightBeforeTheFinalWrite_LeavesTheSourceAtTheRunsLastChange(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var framesBeforeTheFinalChange = await CountFramesBeforeTheFinalChangeOfATwoWayBoundRunAsync(animationName, property, token);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = new BindingSource { Value = (double)view.GetValue(property) };
+		view.SetBinding(property, new Binding(nameof(BindingSource.Value), BindingMode.OneWayToSource, source: source));
+		var lastNotifiedValue = (double)view.GetValue(property);
+		var frames = 0;
+		var valueOfTheRunsLastChange = double.NaN;
+		var valueTheClearShowed = double.NaN;
+
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == propertyName ? (double)view.GetValue(property) : lastNotifiedValue;
+
+		using (view.ObserveAnimationFrames(_ =>
+		{
+			if (++frames == framesBeforeTheFinalChange)
+			{
+				valueOfTheRunsLastChange = (double)view.GetValue(property);
+				view.ClearValue(property);
+				valueTheClearShowed = (double)view.GetValue(property);
+			}
+		}))
+		{
+			await CreateAnimation(animationName).Animate(view, token).WaitAsync(waitTimeout, token);
+		}
+
+		valueOfTheRunsLastChange.Should().NotBe(valueTheClearShowed, "the clear must move the view");
+		((double)view.GetValue(property)).Should().Be(valueTheClearShowed, "a run ends at the value the clear showed");
+		lastNotifiedValue.Should().Be(valueTheClearShowed, "the platform view must see the value the view reports");
+		source.Value.Should().Be(valueOfTheRunsLastChange, "the source keeps the value of the run's last change, which the clear never writes");
+	}, TestContext.Current.CancellationToken);
+
 	// The run re-asserts its end only after another writer moved the view; a TwoWay binding's write-back of the run's own values is not one
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(AnimationsWithAnAnimatedProperty))]
