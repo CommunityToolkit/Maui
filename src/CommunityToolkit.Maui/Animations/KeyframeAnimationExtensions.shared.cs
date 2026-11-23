@@ -17,7 +17,7 @@ static class KeyframeAnimationExtensions
 	{
 		if (runningRuns.TryGetValue(view, out var run) && run.AnimatedProperties.Contains(property))
 		{
-			view.AbortAnimation(AnimationHandle);
+			AnimatedWriteScope.AbortAnimation(view, AnimationHandle);
 		}
 	}
 
@@ -27,6 +27,7 @@ static class KeyframeAnimationExtensions
 		token.ThrowIfCancellationRequested();
 
 		var animationEndedSource = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var run = new RunningRun(animatedProperties);
 
 		// The dispatch is not cancellable: a start that runs always leaves a run for the registration below to abort, so the view is never left mid-animation.
 		// A token cancelled while the start waited skips it, because StartRun would stop an unrelated run and animate the view before anything could abort it.
@@ -39,7 +40,7 @@ static class KeyframeAnimationExtensions
 				return;
 			}
 
-			StartRun(view, animatedProperties, createKeyframes, length, easing, animationEndedSource);
+			StartRun(view, run, createKeyframes, length, easing, animationEndedSource);
 		}, CancellationToken.None);
 
 		if (wasCancelledBeforeStart)
@@ -48,7 +49,7 @@ static class KeyframeAnimationExtensions
 		}
 
 		bool wasAborted;
-		await using (token.Register(() => AbortOnDispatcher(view, animationEndedSource.Task)))
+		await using (token.Register(() => AbortOnDispatcher(view, run)))
 		{
 			wasAborted = await animationEndedSource.Task;
 		}
@@ -59,17 +60,21 @@ static class KeyframeAnimationExtensions
 		}
 	}
 
-	static void StartRun(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties,
-		Func<KeyframeTarget, Animation> createKeyframes, uint length, Easing easing, TaskCompletionSource<bool> animationEndedSource)
+	static void StartRun(VisualElement view, RunningRun run, Func<KeyframeTarget, Animation> createKeyframes, uint length, Easing easing, TaskCompletionSource<bool> animationEndedSource)
 	{
-		// Aborting the running keyframe animation returns the view to its original values before this run reads them
-		view.AbortAnimation(AnimationHandle);
+		var animatedProperties = run.AnimatedProperties;
 
+		// Aborting the running keyframe animation returns the view to its underlying values before this run reads them.
 		// A "To" animation that outlives this run would otherwise finish at its target after this run restored the view
-		foreach (var property in animatedProperties)
+		AnimatedWriteScope.Run(() =>
 		{
-			AbortToAnimation(view, property);
-		}
+			view.AbortAnimation(AnimationHandle);
+
+			foreach (var property in animatedProperties)
+			{
+				AbortToAnimation(view, property);
+			}
+		});
 
 		// The trackers, not the current values, know the original values while an animation of the same property, such as a ScaleAnimation, runs or was interrupted
 		var trackers = new AnimatedPropertyTracker[animatedProperties.Count];
@@ -81,7 +86,6 @@ static class KeyframeAnimationExtensions
 			(animationIds[i], originalValues[animatedProperties[i]]) = trackers[i].StartAnimationAndGetOriginalValue((double)view.GetValue(animatedProperties[i]));
 		}
 
-		var run = new RunningRun(animatedProperties);
 		List<BindableProperty>? propertiesTakenOverByTheApp = null;
 		Exception? frameException = null;
 
@@ -104,10 +108,13 @@ static class KeyframeAnimationExtensions
 					return;
 				}
 
+				// The frame is the outermost write, so the run settles only after the catch below recorded a handler's exception
+				using var scope = AnimatedWriteScope.Enter();
+
 				if (!isCommitting && TryFindPropertiesTakenOverByTheApp(view, animatedProperties, out var propertiesTakenOver))
 				{
 					propertiesTakenOverByTheApp = propertiesTakenOver;
-					view.AbortAnimation(AnimationHandle);
+					AnimatedWriteScope.AbortAnimation(view, AnimationHandle);
 					return;
 				}
 
@@ -125,33 +132,42 @@ static class KeyframeAnimationExtensions
 				}
 			}).Commit(view, AnimationHandle, 16, length, easing, (_, isAborted) =>
 			{
-				var runThatTookOver = GetRunThatTookOver(view, run);
-				EndRun(view, run);
+				run.HasMauisAnimationEnded = true;
 
-				// Runs inside MAUI's ticker or inside the code that aborted the run, neither of which may see a throwing PropertyChanged handler: the run's Task faults instead
-				try
-				{
-					ReturnToOriginalValues(view, animatedProperties, trackers, animationIds, target, runThatTookOver, propertiesTakenOverByTheApp);
+				// Before any restore write: a keyframe or composer still writing would move the view off the restored value
+				target.StopWriting();
 
-					if (frameException is not null)
-					{
-						animationEndedSource.TrySetException(frameException);
-					}
-					else
-					{
-						animationEndedSource.TrySetResult(isAborted);
-					}
-				}
-				catch (Exception exception)
+				// Who took over and what the view would show without the run are known only once the write or abort that ended the run returned
+				AnimatedWriteScope.SettleAfterTheOutermostScope(() =>
 				{
-					animationEndedSource.TrySetException(frameException ?? exception);
-				}
+					var runThatTookOver = GetRunThatTookOver(view, run);
+					EndRun(view, run);
+
+					// Runs inside MAUI's ticker or inside the code that ended the run, neither of which may see a throwing PropertyChanged handler: the run's Task faults instead
+					try
+					{
+						ReturnToUnderlyingValues(view, animatedProperties, trackers, animationIds, runThatTookOver, propertiesTakenOverByTheApp);
+
+						if (frameException is not null)
+						{
+							animationEndedSource.TrySetException(frameException);
+						}
+						else
+						{
+							animationEndedSource.TrySetResult(isAborted);
+						}
+					}
+					catch (Exception exception)
+					{
+						animationEndedSource.TrySetException(frameException ?? exception);
+					}
+				});
 			});
 			isCommitting = false;
 
-			if (frameException is not null && !animationEndedSource.Task.IsCompleted)
+			if (frameException is not null && !run.HasMauisAnimationEnded)
 			{
-				view.AbortAnimation(AnimationHandle);
+				AnimatedWriteScope.AbortAnimation(view, AnimationHandle);
 			}
 		}
 		catch
@@ -160,9 +176,10 @@ static class KeyframeAnimationExtensions
 			// With animations disabled, Commit runs the finished callback itself, which has already restored the view
 			if (!animationEndedSource.Task.IsCompleted)
 			{
+				target.StopWriting();
 				var runThatTookOver = GetRunThatTookOver(view, run);
 				EndRun(view, run);
-				ReturnToOriginalValues(view, animatedProperties, trackers, animationIds, target, runThatTookOver, propertiesTakenOverByTheApp);
+				ReturnToUnderlyingValues(view, animatedProperties, trackers, animationIds, runThatTookOver, propertiesTakenOverByTheApp);
 			}
 
 			throw;
@@ -178,9 +195,9 @@ static class KeyframeAnimationExtensions
 
 			frameException ??= exception;
 
-			if (!isCommitting)
+			if (!isCommitting && !run.HasMauisAnimationEnded)
 			{
-				view.AbortAnimation(AnimationHandle);
+				AnimatedWriteScope.AbortAnimation(view, AnimationHandle);
 			}
 
 			return true;
@@ -253,35 +270,28 @@ static class KeyframeAnimationExtensions
 		return null;
 	}
 
-	static void ReturnToOriginalValues(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties, AnimatedPropertyTracker[] trackers, int[] animationIds, KeyframeTarget target, RunningRun? runThatTookOver, IReadOnlyList<BindableProperty>? propertiesTakenOverByTheApp)
+	static void ReturnToUnderlyingValues(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties, AnimatedPropertyTracker[] trackers, int[] animationIds, RunningRun? runThatTookOver, IReadOnlyList<BindableProperty>? propertiesTakenOverByTheApp)
 	{
-		// Before any restore write: a keyframe or composer still writing would move the view off the restored value
-		target.StopWriting();
-
 		// A throwing PropertyChanged handler must not leave later properties unrestored, or any tracker with a stale original value
 		ExceptionDispatchInfo? firstException = null;
 
 		for (var i = 0; i < animatedProperties.Count; i++)
 		{
-			// The run that took over returns its properties when it ends; restoring them now would undo what its start already set, such as Swing's anchor
-			if (runThatTookOver?.AnimatedProperties.Contains(animatedProperties[i]) is true)
-			{
-				trackers[i].EndAnimation(animationIds[i], (double)view.GetValue(animatedProperties[i]));
-				continue;
-			}
-
-			// The app's animation owns the value now, so the next animation of the property starts from where the app leaves it, even from the value this run reached
-			if (propertiesTakenOverByTheApp?.Contains(animatedProperties[i]) is true)
-			{
-				trackers[i].EndAnimation(animationIds[i], (double)view.GetValue(animatedProperties[i]));
-				trackers[i].RecordHandOverToApp(animationIds[i]);
-				continue;
-			}
-
-			var valueToRestore = target.GetValueToRestore(animatedProperties[i]);
 			try
 			{
-				target.RestoreValue(animatedProperties[i], valueToRestore);
+				// The app's animation owns the value now, so the next animation of the property starts from where the app leaves it, even from the value this run reached
+				if (propertiesTakenOverByTheApp?.Contains(animatedProperties[i]) is true)
+				{
+					trackers[i].EndAnimation(animationIds[i], (double)view.GetValue(animatedProperties[i]));
+					trackers[i].RecordHandOverToApp(animationIds[i]);
+				}
+
+				// A run that took over the property returns it when it ends; returning it now would undo what that run's start already set, such as Swing's anchor.
+				// A seeker that started inside this run's start takes over the handle with an earlier tracker id
+				else if (!trackers[i].HasALaterRunTakenOver(animationIds[i]) && runThatTookOver?.AnimatedProperties.Contains(animatedProperties[i]) is not true)
+				{
+					trackers[i].TryReturnToUnderlyingValue();
+				}
 			}
 			catch (Exception exception)
 			{
@@ -289,7 +299,7 @@ static class KeyframeAnimationExtensions
 			}
 			finally
 			{
-				trackers[i].EndAnimation(animationIds[i], valueToRestore);
+				trackers[i].EndAnimation(animationIds[i], (double)view.GetValue(animatedProperties[i]));
 			}
 		}
 
@@ -297,31 +307,33 @@ static class KeyframeAnimationExtensions
 	}
 
 	// Dispatch returns false only for a dispatcher that takes no more work (app closing), which leaves no animation to stop
-	static void AbortOnDispatcher(VisualElement view, Task animationEndedTask)
+	static void AbortOnDispatcher(VisualElement view, RunningRun run)
 	{
 		var dispatcher = view.Dispatcher;
 
 		if (dispatcher.IsDispatchRequired)
 		{
-			dispatcher.Dispatch(() => AbortIfRunning(view, animationEndedTask));
+			dispatcher.Dispatch(() => AbortIfRunning(view, run));
 		}
 		else
 		{
-			AbortIfRunning(view, animationEndedTask);
+			AbortIfRunning(view, run);
 		}
 	}
 
-	static void AbortIfRunning(VisualElement view, Task animationEndedTask)
+	static void AbortIfRunning(VisualElement view, RunningRun run)
 	{
-		// Once this run ended the handle may belong to a newer run, which this token must not stop
-		if (!animationEndedTask.IsCompleted)
+		// Once this run's animation ended the handle may belong to a newer run, which this token must not stop, even before this run settled
+		if (!run.HasMauisAnimationEnded)
 		{
-			view.AbortAnimation(AnimationHandle);
+			AnimatedWriteScope.AbortAnimation(view, AnimationHandle);
 		}
 	}
 
 	sealed class RunningRun(IReadOnlyList<BindableProperty> animatedProperties)
 	{
 		public IReadOnlyList<BindableProperty> AnimatedProperties { get; } = animatedProperties;
+
+		public bool HasMauisAnimationEnded { get; set; }
 	}
 }

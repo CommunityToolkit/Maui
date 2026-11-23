@@ -161,15 +161,16 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		var source = BindOneWayAndGetSource(view, VisualElement.ScaleProperty);
 		var lastNotifiedValue = view.Scale;
 		var lastAcceptedValue = view.Scale;
-		var writer = new AnimatedValueWriter(view, VisualElement.ScaleProperty);
+		var tracker = AnimatedPropertyTracker.GetOrCreate(view, VisualElement.ScaleProperty);
+		tracker.StartAnimationAndGetOriginalValue(view.Scale);
 		view.PropertyChanged += (_, e) => RejectScaleAbove(view, e, ref lastAcceptedValue, ref lastNotifiedValue);
 
 		foreach (var frameValue in new[] { 0.85, 0.88, 0.95, 1.0 })
 		{
-			writer.WriteFrame(frameValue);
+			tracker.Writer.WriteFrame(frameValue);
 		}
 
-		writer.RestoreValue(valueBeforeTheRun);
+		tracker.TryReturnToUnderlyingValue();
 		source.Value = laterSourceValue;
 
 		view.Scale.Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
@@ -286,39 +287,39 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 
 	// BindableObject drains the app's queued write ahead of the nested run's, so the chain must still see the app's write
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[InlineData(nameof(ScaleAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale), true, false, false)]
-	[InlineData(nameof(ScaleAnimation), nameof(HeartbeatAnimation), nameof(VisualElement.Scale), true, false, false)]
-	[InlineData(nameof(ScaleAnimation), nameof(TadaAnimation), nameof(VisualElement.Scale), true, false, false)]
-	[InlineData(nameof(ScaleAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale), false, false, false)]
-	[InlineData(nameof(ScaleAnimation), nameof(HeartbeatAnimation), nameof(VisualElement.Scale), false, false, false)]
-	[InlineData(nameof(ScaleAnimation), nameof(TadaAnimation), nameof(VisualElement.Scale), false, false, false)]
-	[InlineData(nameof(TadaAnimation), nameof(TadaAnimation), nameof(VisualElement.Scale), true, false, false)]
-	[InlineData(nameof(HeartbeatAnimation), nameof(HeartbeatAnimation), nameof(VisualElement.Scale), true, false, false)]
-	[InlineData(nameof(TadaAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale), true, false, false)]
-	[InlineData(nameof(HeartbeatAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale), true, false, false)]
-	[InlineData(nameof(TadaAnimation), nameof(TadaAnimation), nameof(VisualElement.Scale), false, false, false)]
-	[InlineData(nameof(HeartbeatAnimation), nameof(HeartbeatAnimation), nameof(VisualElement.Scale), false, false, false)]
-	[InlineData(nameof(TadaAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale), false, false, false)]
-	[InlineData(nameof(BounceAnimation), nameof(BounceAnimation), nameof(VisualElement.TranslationY), true, true, false)]
-	[InlineData(nameof(BounceAnimation), nameof(BounceAnimation), nameof(VisualElement.TranslationY), false, true, false)]
-	[InlineData(nameof(ShakeAnimation), nameof(ShakeAnimation), nameof(VisualElement.TranslationX), true, true, false)]
-	[InlineData(nameof(ShakeAnimation), nameof(ShakeAnimation), nameof(VisualElement.TranslationX), false, true, false)]
-	[InlineData(nameof(TadaAnimation), nameof(TadaAnimation), nameof(VisualElement.Scale), true, false, true)]
-	[InlineData(nameof(HeartbeatAnimation), nameof(HeartbeatAnimation), nameof(VisualElement.Scale), true, false, true)]
-	[InlineData(nameof(RubberBandAnimation), nameof(RubberBandAnimation), nameof(VisualElement.ScaleX), true, false, true)]
-	[InlineData(nameof(SwingAnimation), nameof(SwingAnimation), nameof(VisualElement.Rotation), true, false, true)]
-	[InlineData(nameof(TadaAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale), true, false, true)]
-	[InlineData(nameof(ScaleAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale), true, false, true)]
-	[InlineData(nameof(ScaleAnimation), nameof(TadaAnimation), nameof(VisualElement.Scale), true, false, true)]
-	[InlineData(nameof(FadeAnimation), nameof(FadeAnimation), nameof(VisualElement.Opacity), true, false, true)]
-	[InlineData(nameof(BounceAnimation), nameof(BounceAnimation), nameof(VisualElement.TranslationY), true, true, true)]
-	[InlineData(nameof(ShakeAnimation), nameof(ShakeAnimation), nameof(VisualElement.TranslationX), true, true, true)]
-	[InlineData(nameof(TadaAnimation), nameof(TadaAnimation), nameof(VisualElement.Scale), false, false, true)]
-	[InlineData(nameof(HeartbeatAnimation), nameof(HeartbeatAnimation), nameof(VisualElement.Scale), false, false, true)]
-	[InlineData(nameof(BounceAnimation), nameof(BounceAnimation), nameof(VisualElement.TranslationY), false, true, true)]
-	[InlineData(nameof(WobbleAnimation), nameof(WobbleAnimation), nameof(VisualElement.TranslationX), true, true, true)]
-	[InlineData(nameof(WobbleAnimation), nameof(WobbleAnimation), nameof(VisualElement.TranslationX), false, true, true)]
-	public Task Animate_StartedFromAPropertyChangedHandlerThatAlsoWritesTheProperty_KeepsThePropertyInSyncAfterASourceChange(string firstAnimationName, string secondAnimationName, string propertyName, bool shouldWriteBeforeStartingTheRun, bool shouldEndAtTheAppsValue, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
+	[InlineData(nameof(ScaleAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale), true, false)]
+	[InlineData(nameof(ScaleAnimation), nameof(HeartbeatAnimation), nameof(VisualElement.Scale), true, false)]
+	[InlineData(nameof(ScaleAnimation), nameof(TadaAnimation), nameof(VisualElement.Scale), true, false)]
+	[InlineData(nameof(ScaleAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale), false, false)]
+	[InlineData(nameof(ScaleAnimation), nameof(HeartbeatAnimation), nameof(VisualElement.Scale), false, false)]
+	[InlineData(nameof(ScaleAnimation), nameof(TadaAnimation), nameof(VisualElement.Scale), false, false)]
+	[InlineData(nameof(TadaAnimation), nameof(TadaAnimation), nameof(VisualElement.Scale), true, false)]
+	[InlineData(nameof(HeartbeatAnimation), nameof(HeartbeatAnimation), nameof(VisualElement.Scale), true, false)]
+	[InlineData(nameof(TadaAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale), true, false)]
+	[InlineData(nameof(HeartbeatAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale), true, false)]
+	[InlineData(nameof(TadaAnimation), nameof(TadaAnimation), nameof(VisualElement.Scale), false, false)]
+	[InlineData(nameof(HeartbeatAnimation), nameof(HeartbeatAnimation), nameof(VisualElement.Scale), false, false)]
+	[InlineData(nameof(TadaAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale), false, false)]
+	[InlineData(nameof(BounceAnimation), nameof(BounceAnimation), nameof(VisualElement.TranslationY), true, false)]
+	[InlineData(nameof(BounceAnimation), nameof(BounceAnimation), nameof(VisualElement.TranslationY), false, false)]
+	[InlineData(nameof(ShakeAnimation), nameof(ShakeAnimation), nameof(VisualElement.TranslationX), true, false)]
+	[InlineData(nameof(ShakeAnimation), nameof(ShakeAnimation), nameof(VisualElement.TranslationX), false, false)]
+	[InlineData(nameof(TadaAnimation), nameof(TadaAnimation), nameof(VisualElement.Scale), true, true)]
+	[InlineData(nameof(HeartbeatAnimation), nameof(HeartbeatAnimation), nameof(VisualElement.Scale), true, true)]
+	[InlineData(nameof(RubberBandAnimation), nameof(RubberBandAnimation), nameof(VisualElement.ScaleX), true, true)]
+	[InlineData(nameof(SwingAnimation), nameof(SwingAnimation), nameof(VisualElement.Rotation), true, true)]
+	[InlineData(nameof(TadaAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale), true, true)]
+	[InlineData(nameof(ScaleAnimation), nameof(ScaleAnimation), nameof(VisualElement.Scale), true, true)]
+	[InlineData(nameof(ScaleAnimation), nameof(TadaAnimation), nameof(VisualElement.Scale), true, true)]
+	[InlineData(nameof(FadeAnimation), nameof(FadeAnimation), nameof(VisualElement.Opacity), true, true)]
+	[InlineData(nameof(BounceAnimation), nameof(BounceAnimation), nameof(VisualElement.TranslationY), true, true)]
+	[InlineData(nameof(ShakeAnimation), nameof(ShakeAnimation), nameof(VisualElement.TranslationX), true, true)]
+	[InlineData(nameof(TadaAnimation), nameof(TadaAnimation), nameof(VisualElement.Scale), false, true)]
+	[InlineData(nameof(HeartbeatAnimation), nameof(HeartbeatAnimation), nameof(VisualElement.Scale), false, true)]
+	[InlineData(nameof(BounceAnimation), nameof(BounceAnimation), nameof(VisualElement.TranslationY), false, true)]
+	[InlineData(nameof(WobbleAnimation), nameof(WobbleAnimation), nameof(VisualElement.TranslationX), true, true)]
+	[InlineData(nameof(WobbleAnimation), nameof(WobbleAnimation), nameof(VisualElement.TranslationX), false, true)]
+	public Task Animate_StartedFromAPropertyChangedHandlerThatAlsoWritesTheProperty_KeepsThePropertyInSyncAfterASourceChange(string firstAnimationName, string secondAnimationName, string propertyName, bool shouldWriteBeforeStartingTheRun, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
 	{
 		var property = GetAnimatableProperty(propertyName);
 		var view = CreateAnimatedViewWithNonDefaultValues();
@@ -381,7 +382,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		source.Value = GetValueTheSourceChangesTo(propertyName);
 
 		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
-		((double)view.GetValue(property)).Should().Be(shouldEndAtTheAppsValue ? appsWrittenValue : originalValue, "the app's write outranks the binding");
+		((double)view.GetValue(property)).Should().Be(appsWrittenValue, "a run that another writer wrote during ends at that writer's value, and the app's local write outranks the binding");
 
 		// Without the kept ticker the second run's first frame plays inside the first run's write, before the app's write lands
 		if (IsTranslation(propertyName) && shouldKeepTheTickerRunning)
@@ -600,7 +601,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		view.Scale.Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
 	}, TestContext.Current.CancellationToken);
 
-	// The restore of a run cancelled inside its own write lands after the handler's write, so it would hide that local value
+	// A run cancelled inside its own write settles only after the handler's write landed, so it ends at that local value
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(AnimationsWithAnAnimatedPropertyAndWhetherToKeepTheTickerRunning))]
 	public Task Animate_TokenCancelledFromAPropertyChangedHandlerThatAlsoWroteTheProperty_KeepsThePropertyInSyncAfterASourceChange(string animationName, string propertyName, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
@@ -642,13 +643,13 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		runException.Should().BeAssignableTo<OperationCanceledException>();
 		runTask.IsCanceled.Should().BeTrue();
 		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
-		((double)view.GetValue(property)).Should().Be(IsTranslation(propertyName) ? appsWrittenValue : originalValue, "a run that another writer wrote during ends with a local value: the original value, or that writer's value for a translation");
+		((double)view.GetValue(property)).Should().Be(appsWrittenValue, "a run that another writer wrote during ends at that writer's value");
 	}, TestContext.Current.CancellationToken);
 
 	// BindableObject drains the binding's write inside the animated write, so the restore that starting or cancelling a run there queues lands over the binding's value
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(AnimationsAndWhetherToCancelTheRunAndToKeepTheTickerRunning))]
-	public Task Animate_WhenAPropertyChangedHandlerChangedTheBindingsSourceThenStartedOrCancelledARun_KeepsThePropertyInSyncAndATranslationsBindingInCharge(string animationName, string propertyName, bool shouldCancelTheRun, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
+	public Task Animate_WhenAPropertyChangedHandlerChangedTheBindingsSourceThenStartedOrCancelledARun_KeepsThePropertyInSyncAndTheBindingInCharge(string animationName, string propertyName, bool shouldCancelTheRun, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
 	{
 		var property = GetAnimatableProperty(propertyName);
 		var view = CreateAnimatedViewWithNonDefaultValues();
@@ -697,22 +698,14 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		hasChangedTheSource.Should().BeTrue();
 		AssertTheFirstRunEndedAsAsked(firstRunException, shouldCancelTheRun);
 		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
-
-		if (IsTranslation(propertyName))
-		{
-			endValue.Should().Be(valueTheSourceChangesToInTheHandler, "a translation ends at the value the last other writer wrote during the run");
-			((double)view.GetValue(property)).Should().Be(laterSourceValueOfTheProperty, "a binding that wrote the translation during the run stays in charge");
-		}
-		else
-		{
-			((double)view.GetValue(property)).Should().Be(endValue, "a run that another writer wrote during ends with a local value, which outranks a OneWay binding");
-		}
+		endValue.Should().Be(valueTheSourceChangesToInTheHandler, "a run ends at the value the last other writer wrote during the run");
+		((double)view.GetValue(property)).Should().Be(laterSourceValueOfTheProperty, "a binding that wrote the property during the run stays in charge");
 	}, TestContext.Current.CancellationToken);
 
 	// BindableObject drains the handler's writes in the handler's order, before or after the restore that starting or cancelling a run queues
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(AnimationsWithEveryHandlerStepOrder))]
-	public Task Animate_WhenAPropertyChangedHandlerChangedTheBindingsSourceAndWroteTheProperty_KeepsThePropertyInSyncAndATranslationAtTheAppsValue(string animationName, string propertyName, HandlerStepOrder stepOrder, bool shouldCancelTheRun, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
+	public Task Animate_WhenAPropertyChangedHandlerChangedTheBindingsSourceAndWroteTheProperty_KeepsThePropertyInSyncAndEndsAtTheAppsValue(string animationName, string propertyName, HandlerStepOrder stepOrder, bool shouldCancelTheRun, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
 	{
 		var property = GetAnimatableProperty(propertyName);
 		var view = CreateAnimatedViewWithNonDefaultValues();
@@ -785,12 +778,8 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		hasActed.Should().BeTrue();
 		AssertTheFirstRunEndedAsAsked(firstRunException, shouldCancelTheRun);
 		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
-		((double)view.GetValue(property)).Should().Be(endValue, "the run ends with a local value, which outranks a OneWay binding");
-
-		if (IsTranslation(propertyName))
-		{
-			endValue.Should().Be(appsWrittenValue, "the app's local value outranks the binding's, and a translation ends at the value another writer wrote");
-		}
+		((double)view.GetValue(property)).Should().Be(endValue, "the run ends at the app's local value, which outranks a OneWay binding");
+		endValue.Should().Be(appsWrittenValue, "the app's local value outranks the binding's, and a run ends at the value another writer left");
 	}, TestContext.Current.CancellationToken);
 
 	// A TwoWay binding writes each value that lands in the drain back to its source, and BindableObject drains those writes after the animation's own
@@ -860,7 +849,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 	// A clear raises PropertyChanged without writing to a TwoWay binding's source, and the value it shows can already be the original value
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(NonTranslationAnimationsWithEveryWriteBetweenFramesAndWhetherTheSourceIgnoresAnEqualValue))]
-	public Task Animate_CancelledAfterAnotherWriterWroteBetweenFrames_ReturnsTheViewAndATwoWayBindingsSourceToTheOriginalValue(string animationName, string propertyName, WriteBetweenFrames writeBetweenFrames, bool shouldTheSourceIgnoreAnEqualValue) => RunOnSingleThreadAsync(async token =>
+	public Task Animate_CancelledAfterAnotherWriterWroteBetweenFrames_ReturnsTheViewAndATwoWayBindingsSourceToTheOtherWritersValue(string animationName, string propertyName, WriteBetweenFrames writeBetweenFrames, bool shouldTheSourceIgnoreAnEqualValue) => RunOnSingleThreadAsync(async token =>
 	{
 		var property = GetAnimatableProperty(propertyName);
 		var view = CreateAnimatedViewWithNonDefaultValues();
@@ -891,16 +880,16 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		hasWrittenBetweenFrames.Should().BeTrue();
 		runException.Should().BeAssignableTo<OperationCanceledException>();
 		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
-		((double)view.GetValue(property)).Should().Be(originalValue, "a cancelled run returns the view to its original value");
-		source.Value.Should().Be(originalValue, "a TwoWay binding's source must hold the value the view shows");
+		((double)view.GetValue(property)).Should().Be(appsValue, "a cancelled run that another writer wrote during ends at that writer's value");
+		source.Value.Should().Be(appsValue, "a TwoWay binding's source must hold the value the view shows");
 	}, TestContext.Current.CancellationToken);
 
-	// BindableObject runs a clear at once, inside the run's write, so the restore that the cancellation queues lands over the cleared value
+	// BindableObject runs a clear at once, inside the run's write, and the cancelled run settles after that write, so it ends at the value the clear showed
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[InlineData(nameof(BounceAnimation), nameof(VisualElement.TranslationY))]
 	[InlineData(nameof(ShakeAnimation), nameof(VisualElement.TranslationX))]
 	[InlineData(nameof(WobbleAnimation), nameof(VisualElement.TranslationX))]
-	public Task Animate_TokenCancelledFromAPropertyChangedHandlerThatClearedTheTranslation_ReturnsTheViewToTheTranslationUnderTheRun(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	public Task Animate_TokenCancelledFromAPropertyChangedHandlerThatClearedTheTranslation_EndsAtTheClearedValue(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
 	{
 		var property = GetAnimatableProperty(propertyName);
 		var view = CreateAnimatedViewWithNonDefaultValues();
@@ -933,7 +922,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		view.AbortAnimation(tickerKeeperHandle);
 
 		runException.Should().BeAssignableTo<OperationCanceledException>();
-		((double)view.GetValue(property)).Should().Be(originalValue, "the cancelled run's restore lands after the clear");
+		((double)view.GetValue(property)).Should().Be((double)property.DefaultValue, "the clear is another writer's write, which the cancelled run ends at");
 		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
 	}, TestContext.Current.CancellationToken);
 

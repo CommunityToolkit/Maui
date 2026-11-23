@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 namespace CommunityToolkit.Maui.Animations;
 
 /// <summary>
-/// Tracks the value a property of a view had before the animations of that property started, so the animations return the view to it.
+/// Tracks the runs of one property of a view as one chain, so the animations return the view to the value it would show without them.
 /// </summary>
 /// <remarks>
 /// An animation that starts while another animation of the same property still runs, for example when an <see cref="Behaviors.AnimationBehavior"/>
@@ -12,106 +12,85 @@ namespace CommunityToolkit.Maui.Animations;
 /// original value is the value the property had before the first of these animations started. An interrupted animation leaves returning the view
 /// to the animation that took over, and returns the view itself when nothing took over.
 /// </remarks>
-// Callers already run on the view's dispatcher; the lock is defensive only.
-sealed class AnimatedPropertyTracker(VisualElement view, BindableProperty property)
+sealed class AnimatedPropertyTracker
 {
 	// A new animation of a view's property replaces the one running on it, whichever animation started them, so animations are tracked per view and property
 	static readonly ConditionalWeakTable<VisualElement, ConcurrentDictionary<BindableProperty, AnimatedPropertyTracker>> viewTrackers = new();
-
-	readonly Lock trackerLock = new();
 
 	readonly HashSet<int> runningAnimationIds = [];
 
 	int latestAnimationId;
 	double originalValue;
 	double? valueLeftByLastAnimation;
+	bool hasChainEnded;
 
-	public AnimatedWriteState WriteState { get; private set; } = new(view, property, new AnimatedWriteGuard(view, property));
+	AnimatedPropertyTracker(VisualElement view, BindableProperty property) => Writer = new AnimatedValueWriter(view, property);
+
+	public AnimatedValueWriter Writer { get; }
 
 	public static AnimatedPropertyTracker GetOrCreate(VisualElement view, BindableProperty property) =>
 		viewTrackers.GetValue(view, static _ => new()).GetOrAdd(property, (property, view) => new AnimatedPropertyTracker(view, property), view);
 
 	public (int AnimationId, double OriginalValue) StartAnimationAndGetOriginalValue(double currentValue)
 	{
-		lock (trackerLock)
+		// The current value starts a new chain unless an interrupted run left it partially animated for the run that takes over
+		if (runningAnimationIds.Count is 0 && (hasChainEnded || currentValue != valueLeftByLastAnimation))
 		{
-			// A run that ended inside a write of the property, such as one replaced from its PropertyChanged, has its restore deferred, so the view still shows the run's last frame
-			var valueAtRest = WriteState.TryGetWaitingDeferredWriteValue(out var waitingValue) ? waitingValue : currentValue;
+			originalValue = currentValue;
+			Writer.StartRecording(currentValue);
+		}
 
-			// The current value is the original value only while the view is at rest: no animation of the property is running, and the value is not the
-			// partially animated one an interrupted animation left (the value the last animation left is the original one when that animation completed)
-			var hasValueChangedAtRest = runningAnimationIds.Count is 0 && valueAtRest != valueLeftByLastAnimation;
+		hasChainEnded = false;
+		runningAnimationIds.Add(++latestAnimationId);
 
-			if (hasValueChangedAtRest)
-			{
-				originalValue = valueAtRest;
-			}
+		return (latestAnimationId, originalValue);
+	}
 
-			// A write at rest after a run returned the view, such as a binding that refreshes an equal value, is where the next run starts, not another writer's write during the chain
-			if (hasValueChangedAtRest || (runningAnimationIds.Count is 0 && WriteState.HasChainEnded))
-			{
-				WriteState = WriteState.CreateStateForNextChain();
-			}
-			else
-			{
-				WriteState.ContinueChain();
-			}
+	public bool IsLatest(int animationId) => animationId == latestAnimationId;
 
-			runningAnimationIds.Add(++latestAnimationId);
+	// A run that started and ended inside this run's own start, such as one a PropertyChanged handler of Swing's anchor write started, took nothing over
+	public bool HasALaterRunTakenOver(int animationId) => animationId != latestAnimationId && runningAnimationIds.Contains(latestAnimationId);
 
-			return (latestAnimationId, originalValue);
+	// Returns false when BindableObject queued the write behind another writer's write that is still being set
+	public bool TryReturnToUnderlyingValue()
+	{
+		// Before the write, so that a run a PropertyChanged handler of the write starts continues the chain
+		hasChainEnded = true;
+
+		try
+		{
+			return Writer.TryWriteUnderlyingValue();
+		}
+		finally
+		{
+			StopRecordingIfTheChainIsOver();
 		}
 	}
 
-	// A cancelled To animation ends its run only after its restore
-	public bool WillARunRestoreTheView()
+	public void EndAnimation(int animationId, double currentValue)
 	{
-		lock (trackerLock)
+		if (runningAnimationIds.Remove(animationId) && runningAnimationIds.Count is 0)
 		{
-			return runningAnimationIds.Count > 0 && !WriteState.HasChainEnded;
-		}
-	}
-
-	public bool IsLatest(int animationId)
-	{
-		lock (trackerLock)
-		{
-			return animationId == latestAnimationId;
-		}
-	}
-
-	// An interrupted run ends before it returns the view, so the value it left is the original value, not the one it was interrupted at
-	public void RecordReturnToOriginalValue(int animationId, double restoredValue)
-	{
-		lock (trackerLock)
-		{
-			if (animationId == latestAnimationId && runningAnimationIds.Count is 0)
-			{
-				valueLeftByLastAnimation = restoredValue;
-			}
+			valueLeftByLastAnimation = currentValue;
+			StopRecordingIfTheChainIsOver();
 		}
 	}
 
 	// An app animation or write that took over at the interrupted value leaves that value at rest, so the next animation must start from it, not from the original value before the interrupted one
 	public void RecordHandOverToApp(int animationId)
 	{
-		lock (trackerLock)
+		if (animationId == latestAnimationId && runningAnimationIds.Count is 0)
 		{
-			if (animationId == latestAnimationId && runningAnimationIds.Count is 0)
-			{
-				valueLeftByLastAnimation = null;
-			}
+			valueLeftByLastAnimation = null;
+			Writer.StopRecording();
 		}
 	}
 
-	public void EndAnimation(int animationId, double currentValue)
+	void StopRecordingIfTheChainIsOver()
 	{
-		lock (trackerLock)
+		if (hasChainEnded && runningAnimationIds.Count is 0)
 		{
-			if (runningAnimationIds.Remove(animationId) && runningAnimationIds.Count is 0)
-			{
-				valueLeftByLastAnimation = currentValue;
-			}
+			Writer.StopRecording();
 		}
 	}
 }

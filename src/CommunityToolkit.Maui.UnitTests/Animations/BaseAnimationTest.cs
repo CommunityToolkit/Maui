@@ -160,6 +160,14 @@ public abstract class BaseAnimationTest : BaseTest
 
 	protected static double[] CaptureValues(VisualElement view) => [.. animatableProperties.Select(property => (double)view.GetValue(property.Property))];
 
+	protected static double[] ReplaceValue(double[] values, BindableProperty property, double value)
+	{
+		var replaced = values.ToArray();
+		replaced[Array.FindIndex(animatableProperties, animatable => animatable.Property == property)] = value;
+
+		return replaced;
+	}
+
 	protected static bool HasAnyValueChanged(double[] currentValues, double[] baseline) =>
 		currentValues.Zip(baseline).Any(pair => Math.Abs(pair.First - pair.Second) > precision);
 

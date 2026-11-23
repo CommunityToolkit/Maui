@@ -154,7 +154,7 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task ScaleAnimation_WhenAPropertyChangedHandlerStartsTheAppsScaleToAsyncAndThenThrows_DoesNotAbortTheAppsAnimationAndDoesNotSwallowTheException() => RunOnSingleThreadAsync(async token =>
+	public Task ScaleAnimation_WhenAPropertyChangedHandlerStartsTheAppsScaleToAsyncAndThenThrows_DoesNotAbortTheAppsAnimationAndFaultsTheRun() => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var exceptionMessage = CreateUniqueExceptionMessage();
@@ -174,8 +174,8 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 
 		using var assertionScope = new AssertionScope();
 		appsScaleWasAborted.Should().BeFalse("the app's animation took over the handle and the toolkit's exception handling must not abort it");
-		runException.Should().BeNull("the run ended before the exception, which therefore goes where MAUI sends it");
-		traceRecorder.ExceptionsThatReachedTheTicker.Should().ContainSingle();
+		runException.Should().BeOfType<InvalidOperationException>("the run's Task was still pending when its own write threw, even though the app's animation had just taken it over").Which.Message.Should().Be(exceptionMessage);
+		traceRecorder.ExceptionsThatReachedTheTicker.Should().BeEmpty();
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
