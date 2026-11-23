@@ -97,14 +97,15 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 			return true;
 		}
 
-		// CancelAnimations, a new run and an attention seeker abort the animation, which resumes this method once the abort returned, before whatever takes over starts in
-		// the same turn. The tracker sees the toolkit's own runs, the handle the app's own FadeToAsync, ScaleToAsync, RotateToAsync, RotateYToAsync or RotateXToAsync.
 		// Ending the run before the yield lets a value the app sets in this turn become the next run's original
 		tracker.EndAnimation(animationId, (double)view.GetValue(property));
+
+		// The abort (CancelAnimations, a new run, an attention seeker) resumes this method before whatever took over starts in the same turn
 		await Task.Yield();
 
 		if (tracker.IsLatest(animationId))
 		{
+			// The tracker sees only the toolkit's runs; the app's own FadeToAsync, ScaleToAsync, RotateToAsync, RotateYToAsync or RotateXToAsync holds the handle
 			if (view.AnimationIsRunning(animationHandle))
 			{
 				tracker.RecordHandOverToApp(animationId);
@@ -121,6 +122,13 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 		return false;
 	}
 
+	// Cancelled before its Task ended, the run ends as canceled even once it played to its end
+	private protected static async Task ReturnToUnderlyingValueAtTheNaturalEndAsync(AnimatedPropertyTracker tracker, int animationId, CancellationToken token)
+	{
+		await ReturnToUnderlyingValueIfLatestAsync(tracker, animationId);
+		token.ThrowIfCancellationRequested();
+	}
+
 	// Inside a write of the property or an abort, the run settles once the outermost of them returned, so its Task never ends with the property's writes still queued
 	private protected static async Task ReturnToUnderlyingValueIfLatestAsync(AnimatedPropertyTracker tracker, int animationId)
 	{
@@ -133,11 +141,10 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 		}
 	}
 
-	// Replaces MAUI's FadeToAsync, ScaleToAsync, RotateToAsync, RotateYToAsync and RotateXToAsync under their handle names: MAUI's CLR-setter writes outrank bindings for good and a throwing handler crashes the ticker.
-	// A plain TaskCompletionSource, completed once the abort or write that ended the animation returned, so TryAnimateAndRestoreIfStoppedAsync resumes before whatever takes over starts.
-	// The token is not passed to MAUI: for a token cancelled off the UI thread, MAUI queues AbortAnimation(handle), which a newer run that took the handle before it ran would suffer.
+	// Not MAUI's own FadeToAsync and the other To animations under the same handles: their local writes outrank bindings for good, and a throwing handler crashes the ticker
 	static async Task<bool> AnimateToAsync(VisualElement view, AnimatedValueWriter writer, string animationHandle, double targetValue, uint length, Easing? easing, CancellationToken token)
 	{
+		// Continues inline once the abort or write that ended the animation returned, so the caller resumes before whatever takes over starts
 		var animationEndedSource = new TaskCompletionSource<bool>();
 		Exception? frameException = null;
 
@@ -171,6 +178,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 			AnimatedWriteScope.AbortAnimation(view, animationHandle);
 		}
 
+		// Not passed to MAUI, which queues AbortAnimation(handle) for a token cancelled off the UI thread, when a newer run can own the handle.
 		// MAUI's animation starts first, so that a token that is already cancelled aborts it
 		await using (token.Register(() => AbortAnimationOnDispatcher(view, animationHandle, () => hasMauisAnimationEnded)))
 		{

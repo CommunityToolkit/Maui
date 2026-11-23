@@ -26,7 +26,7 @@ static class KeyframeAnimationExtensions
 	{
 		token.ThrowIfCancellationRequested();
 
-		var animationEndedSource = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var animationEndedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		var run = new RunningRun(animatedProperties);
 
 		// The dispatch is not cancellable: a start that runs always leaves a run for the registration below to abort, so the view is never left mid-animation.
@@ -48,19 +48,16 @@ static class KeyframeAnimationExtensions
 			token.ThrowIfCancellationRequested();
 		}
 
-		bool wasAborted;
 		await using (token.Register(() => AbortOnDispatcher(view, run)))
 		{
-			wasAborted = await animationEndedSource.Task;
+			await animationEndedSource.Task;
 		}
 
-		if (wasAborted)
-		{
-			token.ThrowIfCancellationRequested();
-		}
+		// Cancelled before its Task ended, the run ends as canceled even once it played to its end
+		token.ThrowIfCancellationRequested();
 	}
 
-	static void StartRun(VisualElement view, RunningRun run, Func<KeyframeTarget, Animation> createKeyframes, uint length, Easing easing, TaskCompletionSource<bool> animationEndedSource)
+	static void StartRun(VisualElement view, RunningRun run, Func<KeyframeTarget, Animation> createKeyframes, uint length, Easing easing, TaskCompletionSource animationEndedSource)
 	{
 		var animatedProperties = run.AnimatedProperties;
 
@@ -130,7 +127,7 @@ static class KeyframeAnimationExtensions
 						throw;
 					}
 				}
-			}).Commit(view, AnimationHandle, 16, length, easing, (_, isAborted) =>
+			}).Commit(view, AnimationHandle, 16, length, easing, (_, _) =>
 			{
 				run.HasMauisAnimationEnded = true;
 
@@ -154,7 +151,7 @@ static class KeyframeAnimationExtensions
 						}
 						else
 						{
-							animationEndedSource.TrySetResult(isAborted);
+							animationEndedSource.TrySetResult();
 						}
 					}
 					catch (Exception exception)

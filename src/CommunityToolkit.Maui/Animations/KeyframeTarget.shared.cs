@@ -59,8 +59,9 @@ sealed class KeyframeTarget
 	sealed class TranslationComposer(VisualElement view, AnimatedValueWriter writer, double originalValue, Func<Exception, bool> tryAbortRunWithException)
 	{
 		double keyframeValue;
-		double underlyingValueOfTheLastWrite;
-		double composedValueOfTheLastWrite;
+		double rideBase;
+		double valueShownAfterTheLastWrite;
+		int? otherWritersWriteCountAfterTheLastWrite;
 
 		bool isWriting;
 		bool isListeningToBatches;
@@ -101,8 +102,9 @@ sealed class KeyframeTarget
 
 			writer.RecordWriteWithoutPropertyChanged();
 
-			// A TranslateToAsync that moves only the other axis replaces this frame's value with the same underlying value in every frame
-			if (writer.UnderlyingValue == underlyingValueOfTheLastWrite && writer.ReadValue() == composedValueOfTheLastWrite)
+			// An answer to this composer's own frame, such as a snapped value, already holds the run's offset, so only another writer's later write needs the frame again.
+			// A TranslateToAsync that moves only the other axis writes this axis's unchanged value in every frame, which is such a write
+			if (writer.OtherWritersWriteCount == otherWritersWriteCountAfterTheLastWrite && writer.ReadValue() == valueShownAfterTheLastWrite)
 			{
 				return;
 			}
@@ -126,19 +128,25 @@ sealed class KeyframeTarget
 		void WriteComposedValue()
 		{
 			writer.RecordWriteWithoutPropertyChanged();
-			underlyingValueOfTheLastWrite = writer.UnderlyingValue;
 
-			// Adding 0 when nothing else writes the property keeps every frame exactly the keyframe's value
-			composedValueOfTheLastWrite = keyframeValue + (underlyingValueOfTheLastWrite - originalValue);
+			// Riding on a write made inside this composer's own write, which answers its frame, would add the run's offset again in every frame
+			if (writer.OtherWritersWriteCount != otherWritersWriteCountAfterTheLastWrite)
+			{
+				rideBase = writer.UnderlyingValue;
+			}
+
 			isWriting = true;
 
 			try
 			{
-				writer.WriteFrame(composedValueOfTheLastWrite);
+				// Adding 0 when nothing else writes the property keeps every frame exactly the keyframe's value
+				writer.WriteFrame(keyframeValue + (rideBase - originalValue));
 			}
 			finally
 			{
 				isWriting = false;
+				otherWritersWriteCountAfterTheLastWrite = writer.OtherWritersWriteCount;
+				valueShownAfterTheLastWrite = writer.ReadValue();
 			}
 		}
 	}

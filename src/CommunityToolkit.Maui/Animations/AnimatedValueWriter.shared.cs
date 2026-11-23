@@ -6,6 +6,9 @@ namespace CommunityToolkit.Maui.Animations;
 // Every write of another kind removes the handler's entry first, so whatever another writer leaves on view is that value, and the chain's last run ends there.
 sealed class AnimatedValueWriter
 {
+	// A TwoWay source that stores another unit, such as radians or pixels, writes the run's value back one rounding step off
+	const double relativeRoundOff = 1e-12;
+
 	readonly VisualElement view;
 	readonly BindableProperty property;
 
@@ -19,6 +22,9 @@ sealed class AnimatedValueWriter
 
 	// A run that starts inside another writer's PropertyChanged writes behind that write, and its values land later, each followed by a TwoWay binding's write-back
 	readonly List<double> valuesQueuedBehindAnotherWrite = [];
+
+	// A translation's frame already holds the offset of the value it rides on, so an equal answer to it is never another writer's (AnimationWriteContract.md L2)
+	readonly bool isATranslation;
 
 	int writeDepth;
 	object? lastSeenValue;
@@ -39,11 +45,19 @@ sealed class AnimatedValueWriter
 	// A property that did not do so for the first changed value since the last other writer's change has no such binding, so an equal write there is another writer's
 	bool? doesABindingWriteEveryValueBack;
 
+	// A binding that starts writing back during the chain looks like another writer's equal write until the next changed value is written back too
+	double? underlyingValueBeforeAPossibleFirstWriteBack;
+
+	// A handler that snaps or clamps frames sometimes lands one rounding step from the frame, which a source that converts units never tells apart, so once a write
+	// inside the runs' writes answered a frame with a farther value, an answer within round-off is that writer's too (AnimationWriteContract.md L2)
+	bool hasAFrameBeenAnsweredWithAnotherValue;
+
 	public AnimatedValueWriter(VisualElement view, BindableProperty property)
 	{
 		this.view = view;
 		this.property = property;
 		canSeeAnEqualWrite = ReferenceEquals(view.GetValue(property), view.GetValue(property));
+		isATranslation = property == VisualElement.TranslationXProperty || property == VisualElement.TranslationYProperty;
 		lastSeenValue = view.GetValue(property);
 		lastWrittenValue = ReadValue();
 		lastNotifiedValue = lastWrittenValue;
@@ -52,6 +66,8 @@ sealed class AnimatedValueWriter
 	}
 
 	public double UnderlyingValue { get; private set; }
+
+	public int OtherWritersWriteCount { get; private set; }
 
 	public double ReadValue() => (double)view.GetValue(property);
 
@@ -65,6 +81,8 @@ sealed class AnimatedValueWriter
 		isTheLastNotifiedChangeTheRunsOwn = true;
 		valuesQueuedBehindAnotherWrite.Clear();
 		doesABindingWriteEveryValueBack = null;
+		underlyingValueBeforeAPossibleFirstWriteBack = null;
+		hasAFrameBeenAnsweredWithAnotherValue = false;
 
 		if (!isRecording)
 		{
@@ -236,8 +254,9 @@ sealed class AnimatedValueWriter
 
 		if (!isTheLastNotifiedChangeTheRunsOwn)
 		{
-			UnderlyingValue = notifiedValue;
+			RecordAnotherWritersValue(notifiedValue);
 			ForgetThatNoBindingWritesBack();
+			hasAFrameBeenAnsweredWithAnotherValue |= writeDepth > 0;
 		}
 	}
 
@@ -252,26 +271,57 @@ sealed class AnimatedValueWriter
 
 	// A write equal to one the runs made inside the same write can be a TwoWay binding's write-back, which counts as the runs' own
 	bool IsTheRunsOwnChange(double notifiedValue) =>
-		(writeDepth > 0 && valuesWrittenInTheCurrentWrite.Contains(notifiedValue)) || valuesQueuedBehindAnotherWrite.Contains(notifiedValue);
+		(writeDepth > 0 && valuesWrittenInTheCurrentWrite.Exists(writtenValue => writtenValue == notifiedValue || (!hasAFrameBeenAnsweredWithAnotherValue && AreEqualUpToRoundOff(writtenValue, notifiedValue))))
+		|| IsQueuedBehindAnotherWrite(notifiedValue);
+
+	bool IsQueuedBehindAnotherWrite(double value) => valuesQueuedBehindAnotherWrite.Exists(queuedValue => AreEqualUpToRoundOff(queuedValue, value));
 
 	void RecordWhetherAnEqualWriteFollowed(bool didAnEqualWriteFollow, double value)
 	{
-		doesABindingWriteEveryValueBack ??= didAnEqualWriteFollow;
-
-		if (didAnEqualWriteFollow && doesABindingWriteEveryValueBack is false)
+		if (doesABindingWriteEveryValueBack is null)
 		{
-			UnderlyingValue = value;
+			doesABindingWriteEveryValueBack = didAnEqualWriteFollow;
+
+			// Write-backs that go on past the next changed value come from a binding, which wrote the earlier equal write too
+			if (didAnEqualWriteFollow && underlyingValueBeforeAPossibleFirstWriteBack is double underlyingValueBefore)
+			{
+				UnderlyingValue = underlyingValueBefore;
+			}
+
+			underlyingValueBeforeAPossibleFirstWriteBack = null;
+		}
+		else if (didAnEqualWriteFollow && doesABindingWriteEveryValueBack is false)
+		{
+			var underlyingValueBefore = UnderlyingValue;
+
+			if (!isATranslation)
+			{
+				RecordAnotherWritersValue(value);
+			}
+
+			underlyingValueBeforeAPossibleFirstWriteBack = underlyingValueBefore;
+			doesABindingWriteEveryValueBack = null;
 		}
 	}
 
 	void RecordStoredValue(double storedValue)
 	{
-		if (!valuesQueuedBehindAnotherWrite.Contains(storedValue))
+		if (!IsQueuedBehindAnotherWrite(storedValue))
 		{
-			UnderlyingValue = storedValue;
+			RecordAnotherWritersValue(storedValue);
 			ForgetThatNoBindingWritesBack();
 		}
 	}
+
+	// Returning later to the value from before an earlier equal write would undo this write
+	void RecordAnotherWritersValue(double value)
+	{
+		UnderlyingValue = value;
+		OtherWritersWriteCount++;
+		underlyingValueBeforeAPossibleFirstWriteBack = null;
+	}
+
+	static bool AreEqualUpToRoundOff(double value, double otherValue) => Math.Abs(value - otherValue) <= relativeRoundOff * Math.Max(1, Math.Max(Math.Abs(value), Math.Abs(otherValue)));
 
 	bool IsSameStoredValue(object? storedValue, object? otherStoredValue) =>
 		canSeeAnEqualWrite ? ReferenceEquals(storedValue, otherStoredValue) : Equals(storedValue, otherStoredValue);

@@ -8,6 +8,10 @@ namespace CommunityToolkit.Maui.Behaviors;
 /// <summary>
 /// The <see cref="AnimationBehavior"/> is a behavior that shows an animation on any <see cref="VisualElement"/> when the <see cref="AnimateCommand"/> is called.
 /// </summary>
+/// <remarks>
+/// Each trigger first stops the view's running animations, the attention seekers included, and then starts <see cref="AnimationType"/>.
+/// A stopped animation returns the view to its original values at once, unless something takes over.
+/// </remarks>
 public partial class AnimationBehavior : EventToCommandBehavior
 {
 	const string animateCommandSetterWarning =
@@ -124,10 +128,14 @@ public partial class AnimationBehavior : EventToCommandBehavior
 
 	static Task StopRunningAnimationsAndAnimate(VisualElement view, BaseAnimation animationType, CancellationToken token)
 	{
-		view.CancelAnimations();
+		// A stopped run returns to rest only after both aborts returned, so MAUI's abort loop cannot end an animation that the return to rest starts
+		AnimatedWriteScope.Run(() =>
+		{
+			view.CancelAnimations();
 
-		// CancelAnimations stops only .NET MAUI's own animations; a running keyframe animation would keep moving the view this animation starts from
-		view.AbortAnimation(KeyframeAnimationExtensions.AnimationHandle);
+			// CancelAnimations stops only .NET MAUI's own animations; a running keyframe animation would keep moving the view this animation starts from
+			view.AbortAnimation(KeyframeAnimationExtensions.AnimationHandle);
+		});
 
 		token.ThrowIfCancellationRequested();
 		return animationType.Animate(view, token);
@@ -176,10 +184,10 @@ public partial class AnimationBehavior : EventToCommandBehavior
 		{
 			// We must `await` `AnimationType.Animate()` here in order to properly implement `Options.ShouldSuppressExceptionsInAnimations`
 			// Returning the `Task` would cause the `OnAnimate()` method to return immediately, before `AnimationType.Animate()` has completed. Returning immediately exits our try/catch block and thus negates our opportunity to handle any Exceptions which breaks `Options.ShouldSuppressExceptionsInAnimations`.
-			Task? animation = null;
+			Task? animationTask = null;
 			// From another thread, MAUI would dispatch the aborts and the new run's start separately, letting the view return to rest for a frame in between.
-			await ToolkitDispatcherExtensions.DispatchIfRequiredAsync(view.Dispatcher, () => animation = StopRunningAnimationsAndAnimate(view, animationType, token), CancellationToken.None);
-			await animation!;
+			await ToolkitDispatcherExtensions.DispatchIfRequiredAsync(view.Dispatcher, () => animationTask = StopRunningAnimationsAndAnimate(view, animationType, token), CancellationToken.None);
+			await (animationTask ?? throw new InvalidOperationException("The dispatcher returned without starting the animation"));
 		}
 		catch (OperationCanceledException) when (token.IsCancellationRequested)
 		{
