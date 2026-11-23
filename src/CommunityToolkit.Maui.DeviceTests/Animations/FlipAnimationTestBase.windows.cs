@@ -122,7 +122,7 @@ public abstract partial class FlipAnimationTestBase<TAnimation>
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
 			Task? takeoverRunTask = null;
-			var turningFlipRun = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
+			var turningFlipRunTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
 			{
 				var takeover = CreateAnimation();
 				takeover.Rotation = 0;
@@ -131,7 +131,7 @@ public abstract partial class FlipAnimationTestBase<TAnimation>
 			});
 
 			Assert.NotNull(takeoverRunTask);
-			await Task.WhenAll(turningFlipRun, takeoverRunTask).WaitAsync(waitTimeout);
+			await Task.WhenAll(turningFlipRunTask, takeoverRunTask).WaitAsync(waitTimeout);
 			await AssertStaysAtOriginalValuesAsync(handler, view, originalValues, nativeStateAtRest, "after a flip to 0 that took over a turning flip");
 		});
 	}

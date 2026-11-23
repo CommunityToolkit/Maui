@@ -29,6 +29,35 @@ public class FadeAnimationTests : ToAnimationTestBase<FadeAnimation>
 
 	protected override Task<bool> StartAppsToAnimation(VisualElement view, double target) => view.FadeToAsync(target, runLength, Easing.Linear);
 
+	// .NET MAUI clamps Opacity to 0..1, so a frame that overshoots it must not come back as another writer's value (AnimationWriteContract.md M11)
+	[Theory]
+	[InlineData(0.8, 0.0)]
+	[InlineData(0.2, 1.0)]
+	public async Task FadeWhoseEasingOvershootsPastZeroOrOneEndsAtTheOriginalOpacity(double originalOpacityOfTheView, double opacityToFadeTo)
+	{
+		SetupBuilder();
+
+		IReadOnlyList<(BindableProperty Property, double Value)> originalValues = [(VisualElement.OpacityProperty, originalOpacityOfTheView)];
+		var view = CreateAnimatedView(originalValues);
+		var lastNotifiedOpacity = view.Opacity;
+		view.PropertyChanged += (_, e) => lastNotifiedOpacity = e.PropertyName == nameof(VisualElement.Opacity) ? view.Opacity : lastNotifiedOpacity;
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			await new FadeAnimation { Opacity = opacityToFadeTo, Easing = Easing.SpringOut, Length = fadeLength }.Animate(view).WaitAsync(waitTimeout);
+
+			await AssertStaysAtOriginalValuesAsync(handler, view, originalValues, nativeStateAtRest, "after a fade whose easing overshot past 0 or 1");
+			Assert.Equal(lastNotifiedOpacity, view.Opacity);
+
+			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = VisualElement.OpacityProperty, Value = 0.5 } } };
+
+			var mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} (after a later Style)");
+			Assert.Equal(originalOpacityOfTheView, view.Opacity, opacityTolerance);
+			Assert.Equal(lastNotifiedOpacity, view.Opacity);
+		});
+	}
+
 	// An animation started mid-fade must not take the partially faded opacity as the one to return to: the view would stay dim, also after
 	// every later animation.
 	[Fact]

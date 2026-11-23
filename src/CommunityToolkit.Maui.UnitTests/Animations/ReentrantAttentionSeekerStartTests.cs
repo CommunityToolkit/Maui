@@ -20,12 +20,12 @@ public class ReentrantAttentionSeekerStartTests : BaseAnimationTest
 		var startingValues = CaptureValues(view);
 		Task? seekerStartedDuringSwingsStart = null;
 		view.PropertyChanged += StartASeekerWhenTheAnchorMovesToTheTopEdge;
-		Task swingRun;
+		Task swingRunTask;
 
 		try
 		{
 			// Swing moves the anchor while it creates its keyframes, before its animation starts and aborts the seeker the handler started
-			swingRun = new SwingAnimation { Length = seekerLength }.Animate(view, token);
+			swingRunTask = new SwingAnimation { Length = seekerLength }.Animate(view, token);
 		}
 		finally
 		{
@@ -35,15 +35,15 @@ public class ReentrantAttentionSeekerStartTests : BaseAnimationTest
 		await (seekerStartedDuringSwingsStart ?? throw new InvalidOperationException("The anchor change did not start a seeker.")).WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 3, token);
 
-		swingRun.IsCompleted.Should().BeFalse();
+		swingRunTask.IsCompleted.Should().BeFalse();
 		view.AnchorY.Should().Be(0, "the running Swing pivots on the view's top edge");
 
-		var rotateRun = new RotateAnimation { Rotation = 180, Length = functionalTestLength }.Animate(view, token);
+		var rotateRunTask = new RotateAnimation { Rotation = 180, Length = functionalTestLength }.Animate(view, token);
 
 		view.AnchorY.Should().Be(originalAnchorY, "Rotate stops the running Swing, which returns the anchor before Rotate starts");
-		await swingRun.WaitAsync(waitTimeout, token);
-		rotateRun.IsCompleted.Should().BeFalse("Swing ends when Rotate starts, not at its own end");
-		await rotateRun.WaitAsync(waitTimeout, token);
+		await swingRunTask.WaitAsync(waitTimeout, token);
+		rotateRunTask.IsCompleted.Should().BeFalse("Swing ends when Rotate starts, not at its own end");
+		await rotateRunTask.WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 5, token);
 
 		AssertValuesEqual(view, startingValues);
@@ -67,15 +67,15 @@ public class ReentrantAttentionSeekerStartTests : BaseAnimationTest
 		_ = appRotation.ContinueWith(_ => swingStartedDuringTheStart = new SwingAnimation { Length = seekerLength }.Animate(view, token), token, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
 		// The Swing's start aborts the app's RotateToAsync, whose continuation starts a Swing that the first Swing's own animation then aborts.
-		var swingRun = new SwingAnimation { Length = 3 * functionalTestLength }.Animate(view, token);
+		var swingRunTask = new SwingAnimation { Length = 3 * functionalTestLength }.Animate(view, token);
 
 		await (swingStartedDuringTheStart ?? throw new InvalidOperationException("The aborted RotateToAsync did not start a Swing.")).WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 3, token);
 
-		swingRun.IsCompleted.Should().BeFalse();
+		swingRunTask.IsCompleted.Should().BeFalse();
 		view.AnchorY.Should().Be(0, "the running Swing pivots on the view's top edge");
 
-		await swingRun.WaitAsync(waitTimeout, token);
+		await swingRunTask.WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 5, token);
 
 		AssertValuesEqual(view, startingValues);

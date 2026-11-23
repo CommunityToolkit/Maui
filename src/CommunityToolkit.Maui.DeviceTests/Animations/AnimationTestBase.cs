@@ -98,31 +98,31 @@ public abstract partial class AnimationTestBase : CommunityToolkitHandlerTestBas
 	protected static async Task<Task> StartAndActMidRunAsync(VisualElement view, BindableProperty property, Func<IReadOnlyList<double>, bool> isMidRun,
 		Func<Task> startRun, Action actMidRun, Func<Task, Task>? waitForAMissedRunToEnd = null)
 	{
-		Task? runActedOn = null;
+		Task? runActedOnTask = null;
 		IReadOnlyList<double> valuesOfTheLastMissedRun = [];
 
 		await RepeatAttemptsThatMissedTheRunAsync(async () =>
 		{
 			var valuesWritten = new List<double>();
 			var midRunValueWrittenSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			Task run;
+			Task runTask;
 
 			view.PropertyChanged += RecordValue;
 			try
 			{
-				run = startRun();
+				runTask = startRun();
 
 				while (true)
 				{
-					await Task.WhenAny(midRunValueWrittenSource.Task, run).WaitAsync(waitTimeout);
+					await Task.WhenAny(midRunValueWrittenSource.Task, runTask).WaitAsync(waitTimeout);
 
 					var isLastValueMidRun = valuesWritten.Count > 0 && isMidRun(valuesWritten);
 
-					if (run.IsCompleted)
+					if (runTask.IsCompleted)
 					{
 						if (isLastValueMidRun)
 						{
-							throw new XunitException($"The run ended {run.Status}{(run.Exception is null ? string.Empty : $" with {run.Exception}")} and left the view in the middle of the run: it wrote {property.PropertyName} {string.Join(", ", valuesWritten.Select(FormatNativeValue))}.");
+							throw new XunitException($"The run ended {runTask.Status}{(runTask.Exception is null ? string.Empty : $" with {runTask.Exception}")} and left the view in the middle of the run: it wrote {property.PropertyName} {string.Join(", ", valuesWritten.Select(FormatNativeValue))}.");
 						}
 
 						break;
@@ -131,7 +131,7 @@ public abstract partial class AnimationTestBase : CommunityToolkitHandlerTestBas
 					if (isLastValueMidRun)
 					{
 						actMidRun();
-						runActedOn = run;
+						runActedOnTask = runTask;
 						return true;
 					}
 
@@ -145,10 +145,10 @@ public abstract partial class AnimationTestBase : CommunityToolkitHandlerTestBas
 			}
 
 			valuesOfTheLastMissedRun = valuesWritten;
-			await (waitForAMissedRunToEnd?.Invoke(run) ?? run).WaitAsync(waitTimeout);
+			await (waitForAMissedRunToEnd?.Invoke(runTask) ?? runTask).WaitAsync(waitTimeout);
 
 			// The end channel a waitForAMissedRunToEnd reads never reports a fault of the run itself; the run has completed, so this surfaces it at once
-			await run;
+			await runTask;
 			return false;
 
 			void RecordValue(object? sender, PropertyChangedEventArgs e)
@@ -165,7 +165,7 @@ public abstract partial class AnimationTestBase : CommunityToolkitHandlerTestBas
 			}
 		}, () => $"the run wrote {property.PropertyName} {string.Join(", ", valuesOfTheLastMissedRun.Select(FormatNativeValue))}.");
 
-		return runActedOn ?? throw new InvalidOperationException("No attempt acted on a run.");
+		return runActedOnTask ?? throw new InvalidOperationException("No attempt acted on a run.");
 	}
 
 	protected static Task<Task> StartAndActMidRunAsync(VisualElement view, BindableProperty property, Func<double, bool> isMidRun, Func<Task> startRun, Action actMidRun) =>
@@ -291,7 +291,7 @@ public abstract partial class AnimationTestBase : CommunityToolkitHandlerTestBas
 	protected sealed partial class ObservedAnimation(BaseAnimation animation) : BaseAnimation
 	{
 		readonly Channel<bool> endedAnimations = Channel.CreateUnbounded<bool>();
-		Task? latestRun;
+		Task? latestRunTask;
 
 		public async Task WaitForEndedAnimationsAsync(int count)
 		{
@@ -304,12 +304,12 @@ public abstract partial class AnimationTestBase : CommunityToolkitHandlerTestBas
 		// On the UI thread, AnimationBehavior starts the animation inside Execute
 		public Task Trigger(AnimationBehavior behavior, CancellationToken token)
 		{
-			latestRun = null;
+			latestRunTask = null;
 			behavior.AnimateCommand.Execute(token);
-			return latestRun ?? throw new InvalidOperationException("The behavior did not start the animation inside Execute.");
+			return latestRunTask ?? throw new InvalidOperationException("The behavior did not start the animation inside Execute.");
 		}
 
-		public override Task Animate(VisualElement view, CancellationToken token = default) => latestRun = AnimateAndReportTheEndAsync(view, token);
+		public override Task Animate(VisualElement view, CancellationToken token = default) => latestRunTask = AnimateAndReportTheEndAsync(view, token);
 
 		async Task AnimateAndReportTheEndAsync(VisualElement view, CancellationToken token)
 		{

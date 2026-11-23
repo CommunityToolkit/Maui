@@ -21,7 +21,7 @@ public abstract partial class FlipAnimationTestBase<TAnimation> : ToAnimationTes
 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
-			var run = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view),
+			var runTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view),
 				() => AssertPlatformViewFollows(handler, view, nativeStateAtRest, "in the middle of the flip"),
 				async missedRun =>
 				{
@@ -29,7 +29,7 @@ public abstract partial class FlipAnimationTestBase<TAnimation> : ToAnimationTes
 					await AssertStaysAtOriginalValuesAsync(handler, view, originalValues, nativeStateAtRest, "after a flip that ended before the test could act, from 0 with other transforms set");
 				});
 
-			await run.WaitAsync(waitTimeout);
+			await runTask.WaitAsync(waitTimeout);
 			await AssertStaysAtOriginalValuesAsync(handler, view, originalValues, nativeStateAtRest, "after a flip from 0 with other transforms set");
 		});
 	}
