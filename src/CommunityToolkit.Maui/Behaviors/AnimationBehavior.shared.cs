@@ -9,7 +9,8 @@ namespace CommunityToolkit.Maui.Behaviors;
 /// The <see cref="AnimationBehavior"/> is a behavior that shows an animation on any <see cref="VisualElement"/> when the <see cref="AnimateCommand"/> is called.
 /// </summary>
 /// <remarks>
-/// Each trigger first stops the view's running animations, the attention seekers included, and then starts <see cref="AnimationType"/>.
+/// Each trigger first stops .NET MAUI's own animations of the view (<see cref="Microsoft.Maui.Controls.ViewExtensions.CancelAnimations(VisualElement)"/>), which include the Toolkit's Fade, Scale, Rotate and flip animations,
+/// and a running attention seeker, and then starts <see cref="AnimationType"/>. An animation under another handle, such as a color animation, keeps running.
 /// A stopped animation returns the view to its original values at once, unless something takes over.
 /// </remarks>
 public partial class AnimationBehavior : EventToCommandBehavior

@@ -125,12 +125,16 @@ sealed class KeyframeTarget
 			}
 		}
 
+		// Riding on a write made inside this composer's own write, which answers its frame, would add the run's offset again in every frame, and so would riding
+		// on an equal write of the value the view showed after it, such as a TwoWay source that raises PropertyChanged again makes between frames (AnimationWriteContract.md L9)
+		bool HasAnotherWriterMovedTheValueSinceTheLastWrite() =>
+			writer.OtherWritersWriteCount != otherWritersWriteCountAfterTheLastWrite && !AnimatedValueWriter.AreEqualUpToRoundOff(writer.UnderlyingValue, valueShownAfterTheLastWrite);
+
 		void WriteComposedValue()
 		{
 			writer.RecordWriteWithoutPropertyChanged();
 
-			// Riding on a write made inside this composer's own write, which answers its frame, would add the run's offset again in every frame
-			if (writer.OtherWritersWriteCount != otherWritersWriteCountAfterTheLastWrite)
+			if (otherWritersWriteCountAfterTheLastWrite is null || HasAnotherWriterMovedTheValueSinceTheLastWrite())
 			{
 				rideBase = writer.UnderlyingValue;
 			}

@@ -154,7 +154,20 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 		// With the system's animations off, every frame and the finished callback run inside Commit, which must not see an abort
 		var isCommitting = true;
 
-		new Microsoft.Maui.Controls.Animation(WriteFrame, writer.ReadValue(), targetValue, easing ?? Easing.Linear).Commit(view, animationHandle, 16, length, finished: (_, wasAborted) =>
+		// MAUI's finished step writes the last frame again while it still holds the handle, and over another writer's value that write would start
+		// PropertyChanged handlers whose run under this handle MAUI then removes
+		var hasWrittenTheLastFrame = false;
+		var startValue = writer.ReadValue();
+		var animationEasing = easing ?? Easing.Linear;
+
+		new Microsoft.Maui.Controls.Animation(progress =>
+		{
+			if (!hasWrittenTheLastFrame)
+			{
+				hasWrittenTheLastFrame = progress >= 1;
+				WriteFrame(startValue + ((targetValue - startValue) * animationEasing.Ease(progress)));
+			}
+		}).Commit(view, animationHandle, 16, length, finished: (_, wasAborted) =>
 		{
 			hasMauisAnimationEnded = true;
 

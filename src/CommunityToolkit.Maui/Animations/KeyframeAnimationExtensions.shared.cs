@@ -98,12 +98,18 @@ static class KeyframeAnimationExtensions
 			// Recorded only now: a write in createKeyframes, such as Swing's anchor, runs PropertyChanged handlers that can start a run, which the Commit below aborts
 			runningRuns.AddOrUpdate(view, run);
 
+			// MAUI's finished step plays the step again at progress 1 while it still holds the handle and then removes the handle,
+			// so a run started from a PropertyChanged of that write would lose its animation
+			var hasPlayedTheLastFrame = false;
+
 			new Animation(progress =>
 			{
-				if (frameException is not null)
+				if (frameException is not null || hasPlayedTheLastFrame)
 				{
 					return;
 				}
+
+				hasPlayedTheLastFrame = progress >= 1;
 
 				// The frame is the outermost write, so the run settles only after the catch below recorded a handler's exception
 				using var scope = AnimatedWriteScope.Enter();
@@ -118,7 +124,8 @@ static class KeyframeAnimationExtensions
 				// MAUI's frame callback has no catch, so a throwing PropertyChanged handler would reach its ticker and crash the app instead of faulting the run's Task
 				try
 				{
-					playKeyframes(progress);
+					// Eased here, not by Commit: MAUI's finished step plays progress 1 uneased, which with an Ease(1) below 1 is another frame
+					playKeyframes(easing.Ease(progress));
 				}
 				catch (Exception exception)
 				{
@@ -127,8 +134,14 @@ static class KeyframeAnimationExtensions
 						throw;
 					}
 				}
-			}).Commit(view, AnimationHandle, 16, length, easing, (_, _) =>
+			}).Commit(view, AnimationHandle, 16, length, Easing.Linear, (_, _) =>
 			{
+				// MAUI's finished step still calls this when the step it played first ended the run
+				if (run.HasMauisAnimationEnded)
+				{
+					return;
+				}
+
 				run.HasMauisAnimationEnded = true;
 
 				// Before any restore write: a keyframe or composer still writing would move the view off the restored value
