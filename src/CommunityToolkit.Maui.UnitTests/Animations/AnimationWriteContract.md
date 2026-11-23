@@ -15,7 +15,8 @@ A change to the write behavior names the rule it changes here, with its reason, 
 - **R**: the value the property had when its chain started (the "original value"). With a VisualState setter active at the start, R is the state's value.
 - **Platform view**: the value the handler read the last time .NET MAUI called `Handler.UpdateValue` for the property. MAUI does that after every `PropertyChanged` subscriber returned, and only when the value changed (`Element.OnBindablePropertySet`).
 - **Last PropertyChanged**: the value the property had at its last `PropertyChanged`, as the first subscriber saw it.
-- **Other writer**: anything except the runs of the chain that writes the property during the chain: app code (`SetValue`, a CLR setter, `ClearValue`), a binding whose source changed, a VisualState entered or left, a Style assigned, a PropertyChanged handler's write, or the app's own .NET MAUI animation (`FadeToAsync`, `ScaleToAsync`, `TranslateToAsync`, ...). A TwoWay binding's write-back of the run's own value is not another writer. `ClearValue`, a Style assigned and a VisualState left count as writes because they reach the same mechanism: they remove the handler's entry (M2, M4).
+- **Other writer**: anything except the runs of the chain that writes the property during the chain: app code (`SetValue`, a CLR setter, `ClearValue`), a binding whose source changed, a binding set during the chain or given its BindingContext then, a VisualState entered or left, a Style assigned, a PropertyChanged handler's write, or the app's own .NET MAUI animation (`FadeToAsync`, `ScaleToAsync`, `TranslateToAsync`, ...). A TwoWay binding's write-back of the run's own value is not another writer. `ClearValue`, a Style assigned and a VisualState left count as writes because they reach the same mechanism: they remove the handler's entry (M2, M4).
+  - A binding set during the chain, or given its BindingContext then, writes its source's value like a source change. Reason: a TwoWay one writes the run's values back only from that moment on, after the run already saw values that no binding wrote back, so the run must not take those write-backs for another writer's equal writes.
 - **Underlying value**: what the view would show had the runs never written. The matrix computes it on a shadow view that gets every other writer's write and none of the runs' writes.
 - **Property kinds**: **To** (Fade, Scale, Rotate, FlipHorizontal, FlipVertical), **keyframe writer** (Tada, Heartbeat, RubberBand, Swing, Wobble's Rotation), **translation** (Bounce, Shake, Wobble's TranslationX).
 - **Stopped**: a run stops animating when its token is cancelled, when a run that animates any of its properties starts (it takes the run over), or, for a To run, when `CancelAnimations` stops it.
@@ -152,6 +153,10 @@ Dimensions beyond the basic writers and endings:
   - One writer: the app clears the value, assigns a Style, or writes the value the view shows, each over every main start; the VisualState left, over its start.
   - Over a OneWay and the three TwoWay starts: a VisualState entered between frames 3 and 4, then left at that moment; an app write, then a clear, both at that moment; a source change, then a clear, both at that moment.
   - Reason: other writers that act only in frame 3 never meet a clear right before a final frame that writes exactly the value it shows (an equal write, which never reaches a TwoWay source: P0-b), nor a Style that BindableObject stores silently there (the platform view keeps the frame before: P0-a).
+- Family K: a TwoWay binding that starts writing back mid-run. The app sets a TwoWay binding (over a local value, the default value and a OneWay binding), or a TwoWay binding declared without a BindingContext is given one, between frames 3 and 4 or inside frame 3's PropertyChanged.
+  - Endings: natural end, token cancelled, `CancelAnimations` (To runs) and a replacing run (every animation that shares a property), both ticker timings.
+  - The shadow replays the same `SetBinding` or BindingContext. P0-b checks that binding's source, and the later change is a change of that source.
+  - Reason: other writers that change a binding's source meet a binding that wrote back from the run's first frame on, never one that starts writing back mid-run (see Other writer).
 
 How a row runs:
 
@@ -160,4 +165,4 @@ How a row runs:
 - An other writer acts in frame 3 (between frames, or inside that frame's PropertyChanged). The ending acts in the first frame from 6 on in which the view is away from R and from the last other writer's value (Heartbeat and Bounce pass R mid-run, where a restore would raise no PropertyChanged). "The restore's PropertyChanged" is the first PropertyChanged after the ending action started; for a natural end, the first one that shows R in or after the frame of the last write (measured by a calibration run per animation and timing), or, for Rotate, the first one there that leaves R plus Rotation (C3a).
 - Every animation runs for 200 ms.
 - Rows of one group (same scenario, every animation) run together once, so P2-same-rule compares their outcomes.
-- Size: 98,292 rows plus 1 fact, about 20 s per run.
+- Size: 99,268 rows plus 1 fact, about 20 s per run.
