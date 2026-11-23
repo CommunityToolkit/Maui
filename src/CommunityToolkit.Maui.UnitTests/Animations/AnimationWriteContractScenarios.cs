@@ -85,6 +85,8 @@ enum RunEnding
 	HandlerThrowsOnTheFinalWrite,
 	TokenCancelledRightAfterAnimateReturns,
 	TokenCancelledBeforeAnimate,
+	CancelAnimationsThenTokenCancelledBetweenFrames,
+	ReplacingRunStartedThenTokenCancelledBetweenFrames,
 }
 
 enum RestoreReaction
@@ -247,6 +249,8 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 		RunEnding.HandlerThrowsOnTheFinalWrite => "handler throws on the final write",
 		RunEnding.TokenCancelledRightAfterAnimateReturns => "token cancelled right after Animate returns",
 		RunEnding.TokenCancelledBeforeAnimate => "token cancelled before Animate",
+		RunEnding.CancelAnimationsThenTokenCancelledBetweenFrames => "CancelAnimations, then the token cancelled in the same turn, between frames 6 and 7",
+		RunEnding.ReplacingRunStartedThenTokenCancelledBetweenFrames => $"replacing run{secondAnimation} started, then the first run's token cancelled in the same turn, between frames 6 and 7",
 		_ => throw new ArgumentOutOfRangeException(nameof(ending), ending, null)
 	};
 
@@ -333,7 +337,12 @@ static class MatrixAnimations
 {
 	public const uint Length = 200;
 
+	// Created on first use, not while the theory rows are discovered
+	static readonly Lazy<double> turnOfARotateRun = new(() => ((RotateAnimation)Create(MatrixAnimation.Rotate)).Rotation);
+
 	public static IReadOnlyList<MatrixAnimation> All { get; } = Enum.GetValues<MatrixAnimation>();
+
+	public static double TurnOfARotateRun => turnOfARotateRun.Value;
 
 	public static BaseAnimation Create(MatrixAnimation animation)
 	{
@@ -448,10 +457,18 @@ static class MatrixScenarios
 	public static bool IsEndingInsideAHandler(RunEnding ending) => ending is RunEnding.TokenCancelledInsideAFramesPropertyChanged or RunEnding.TokenCancelledAndNewRunStartedInsideAFramesPropertyChanged
 		or RunEnding.NestedRunStartedInsideAFramesPropertyChanged or RunEnding.HandlerThrowsOnAFrame;
 
-	public static bool IsEndingBetweenFrames(RunEnding ending) => ending is RunEnding.TokenCancelledBetweenFrames or RunEnding.ReplacingRunStartedBetweenFrames or RunEnding.CancelAnimationsBetweenFrames;
+	public static bool IsEndingBetweenFrames(RunEnding ending) => GetTheTakeoverAlone(ending) is RunEnding.TokenCancelledBetweenFrames or RunEnding.ReplacingRunStartedBetweenFrames or RunEnding.CancelAnimationsBetweenFrames;
 
-	public static bool DoesEndingStartASecondRun(RunEnding ending) => ending is RunEnding.TokenCancelledAndNewRunStartedInsideAFramesPropertyChanged or RunEnding.NestedRunStartedInsideAFramesPropertyChanged
+	public static bool DoesEndingStartASecondRun(RunEnding ending) => GetTheTakeoverAlone(ending) is RunEnding.TokenCancelledAndNewRunStartedInsideAFramesPropertyChanged or RunEnding.NestedRunStartedInsideAFramesPropertyChanged
 		or RunEnding.ReplacingRunStartedBetweenFrames;
+
+	// A token cancelled in the same turn as a takeover meets the run at the same moments as the takeover alone; only the run's Task status tells them apart (CONTRACT P0-d)
+	public static RunEnding GetTheTakeoverAlone(RunEnding ending) => ending switch
+	{
+		RunEnding.CancelAnimationsThenTokenCancelledBetweenFrames => RunEnding.CancelAnimationsBetweenFrames,
+		RunEnding.ReplacingRunStartedThenTokenCancelledBetweenFrames => RunEnding.ReplacingRunStartedBetweenFrames,
+		_ => ending
+	};
 
 	static List<MatrixScenario> Generate()
 	{
@@ -531,6 +548,7 @@ static class MatrixScenarios
 		// Not inside a write, so the stored box tells it from the animation's own write, unlike limit L2
 		yield return (OtherWrite.AppWritesTheCurrentValue, WriteMoment.RightAfterAnimateReturns);
 		yield return (OtherWrite.AppWritesTheCurrentValue, WriteMoment.BetweenFrames);
+		yield return (OtherWrite.AppWritesTheCurrentValue, WriteMoment.JustAfterTheEndingAction);
 
 		yield return (OtherWrite.AppWritesTheOtherAnimatedProperty, WriteMoment.BetweenFrames);
 		yield return (OtherWrite.AppWritesTheOtherAnimatedProperty, WriteMoment.InsideAFramesPropertyChanged);
@@ -571,6 +589,7 @@ static class MatrixScenarios
 	static bool IsValidOneWriterCombination(MatrixAnimation animation, OtherWrite write, WriteMoment moment, RunEnding ending)
 	{
 		var kind = MatrixAnimations.GetKind(animation);
+		ending = GetTheTakeoverAlone(ending);
 
 		// .NET MAUI's CancelAnimations stops only animations under its own handles, which the keyframe runs do not use
 		if (ending is RunEnding.CancelAnimationsBetweenFrames && kind is not AnimatedPropertyKind.ToAnimation)
@@ -594,9 +613,9 @@ static class MatrixScenarios
 		switch (write)
 		{
 			case OtherWrite.AppStartsItsOwnMauiAnimation:
-				// The app's animation takes the run over at once, so only an ending in the same handler still meets the run
+				// The app's animation takes the run over at once, so only an ending in the same handler or turn still meets the run
 				return moment is WriteMoment.JustBeforeTheEndingAction
-					? ending is RunEnding.HandlerThrowsOnAFrame or RunEnding.TokenCancelledInsideAFramesPropertyChanged
+					? ending is RunEnding.HandlerThrowsOnAFrame or RunEnding.TokenCancelledInsideAFramesPropertyChanged or RunEnding.TokenCancelledBetweenFrames
 					: ending is RunEnding.NaturalEnd;
 
 			case OtherWrite.HandlerRejectsFramesWithThePreviousValue:
@@ -608,8 +627,11 @@ static class MatrixScenarios
 					&& (moment is not WriteMoment.JustBeforeTheEndingAction || ending is RunEnding.TokenCancelledInsideAFramesPropertyChanged or RunEnding.NestedRunStartedInsideAFramesPropertyChanged)
 					&& ending is not (RunEnding.HandlerThrowsOnAFrame or RunEnding.HandlerThrowsOnTheFinalWrite);
 
+			// Setting the value the view shows as you stop the run counts as another writer too (CONTRACT P2, the To remarks)
 			case OtherWrite.AppWritesTheCurrentValue:
-				return ending is RunEnding.NaturalEnd or RunEnding.TokenCancelledBetweenFrames or RunEnding.TokenCancelledInsideAFramesPropertyChanged or RunEnding.ReplacingRunStartedBetweenFrames;
+				return moment is WriteMoment.JustAfterTheEndingAction
+					? IsEndingBetweenFrames(ending)
+					: ending is RunEnding.NaturalEnd or RunEnding.TokenCancelledBetweenFrames or RunEnding.TokenCancelledInsideAFramesPropertyChanged or RunEnding.ReplacingRunStartedBetweenFrames;
 
 			case OtherWrite.StyleChanges:
 			case OtherWrite.VisualStateLeft:

@@ -4,9 +4,12 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Animations;
 
-// Checks every scenario against the animation write contract (impl4/CONTRACT.md, draft 3): P0 in every row, P1 or P2 through shadow views, the limits only in their documented form
+// Checks every scenario against the animation write contract (impl4/CONTRACT.md, draft 4): P0 in every row, P1 or P2 through shadow views, the limits only in their documented form
 public class AnimationWriteContractMatrixTests : BaseAnimationTest
 {
+	// .NET MAUI's FadeToAsync ends at 0.15000000000000002 where the shadow replays its target, 0.15
+	const double shadowValueTolerance = 1e-9;
+
 	static readonly ConcurrentDictionary<string, MatrixOutcome> outcomes = new(StringComparer.Ordinal);
 
 	public static IEnumerable<TheoryDataRow<string>> Scenarios { get; } = [.. MatrixScenarios.All.Select(scenario => new TheoryDataRow<string>(scenario.Key) { TestDisplayName = $"Matrix {scenario.Family}: {scenario.Name}" })];
@@ -154,6 +157,11 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 			yield return $"P0-d: {change}";
 		}
 
+		foreach (var write in outcome.WritesAfterARunsEndWrite)
+		{
+			yield return $"P0-d: {write}";
+		}
+
 		// Not a limit: MAUI's AbortAnimation loop ends a run started under its handle only while a restore runs inside that abort
 		if (outcome.WasTheReactionRunAbortedAtOnce)
 		{
@@ -255,7 +263,9 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 	static HashSet<ChainOutcome> GetLastChainOutcomesThatMatch(MatrixOutcome outcome) => [.. GetMatchingOutcomes(outcome).Select(expected => expected.ChainOutcomes[^1])];
 
 	static List<ExpectedOutcome> GetMatchingOutcomes(MatrixOutcome outcome) =>
-		[.. GetAllowedOutcomes(outcome).Where(expected => expected.EndValue == outcome.ActualEndValue && expected.ValueAfterTheLaterChange == outcome.ActualValueAfterTheLaterChange)];
+		[.. GetAllowedOutcomes(outcome).Where(expected => IsTheShadowsValue(outcome.ActualEndValue, expected.EndValue) && IsTheShadowsValue(outcome.ActualValueAfterTheLaterChange, expected.ValueAfterTheLaterChange))];
+
+	static bool IsTheShadowsValue(double viewValue, double shadowValue) => Math.Abs(viewValue - shadowValue) < shadowValueTolerance;
 
 	static IEnumerable<ExpectedOutcome> GetAllowedOutcomes(MatrixOutcome outcome) =>
 		outcome.ExpectedOutcomes.Where(expected => expected.ChainOutcomes.Select((chainOutcome, index) => IsAllowed(outcome.Chains[index], chainOutcome)).All(isAllowed => isAllowed));
