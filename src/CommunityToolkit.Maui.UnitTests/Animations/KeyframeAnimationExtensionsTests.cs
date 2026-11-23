@@ -13,6 +13,8 @@ public class KeyframeAnimationExtensionsTests : BaseAnimationTest
 {
 	const double originalScale = 0.8;
 	const double originalRotation = 30;
+	const double appsMidRunScale = 3;
+	const double appsMidRunRotation = 99;
 	const double originalAnchorY = 0.7;
 
 	[Fact(Timeout = (int)TestDuration.Long)]
@@ -280,18 +282,18 @@ public class KeyframeAnimationExtensionsTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task TadaAnimation_WhenAPropertyChangedHandlerThrowsWhileTheCompletedRunRestoresTheView_FaultsTheRunWithThatExceptionAndRestoresEveryProperty() => RunOnSingleThreadAsync(async token =>
+	public Task TadaAnimation_WhenAPropertyChangedHandlerThrowsWhileTheCompletedRunReturnsTheView_FaultsTheRunWithThatExceptionAndReturnsEveryProperty() => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
-		var hasRestoreThrown = MoveTheViewAfterTheLastFrameAndThrowWhenTheScaleIsRestoredAndGetHasThrown(view);
+		var hasRestoreThrown = WriteBothPropertiesMidRunAndThrowWhenTheRunReturnsTheScaleAndGetHasThrown(view);
 
 		var run = new TadaAnimation { Length = functionalTestLength }.Animate(view, token);
 
 		var runException = await Assert.ThrowsAsync<InvalidOperationException>(() => run.WaitAsync(waitTimeout, token));
 		runException.Message.Should().Be("Thrown by a PropertyChanged handler.");
 		hasRestoreThrown().Should().BeTrue();
-		view.Rotation.Should().BeApproximately(originalRotation, precision, "the properties after the throwing one are restored too");
-		view.Scale.Should().BeApproximately(originalScale, precision);
+		view.Rotation.Should().BeApproximately(appsMidRunRotation, precision, "the properties after the throwing one get their end value too: the value the app wrote during the run");
+		view.Scale.Should().BeApproximately(appsMidRunScale, precision, "MAUI leaves the property whose handler threw at the value of that write");
 		view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle).Should().BeFalse();
 	}, TestContext.Current.CancellationToken);
 
@@ -346,7 +348,7 @@ public class KeyframeAnimationExtensionsTests : BaseAnimationTest
 		var behavior = new AnimationBehavior { AnimationType = new TadaAnimation { Length = functionalTestLength } };
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		view.Behaviors.Add(behavior);
-		MoveTheViewAfterTheLastFrameAndThrowWhenTheScaleIsRestoredAndGetHasThrown(view);
+		WriteBothPropertiesMidRunAndThrowWhenTheRunReturnsTheScaleAndGetHasThrown(view);
 		var traceMessages = new List<string>();
 		using var traceListener = new InformationRecordingTraceListener(traceMessages);
 
@@ -366,23 +368,23 @@ public class KeyframeAnimationExtensionsTests : BaseAnimationTest
 		}
 	}
 
-	// A frame before the last can write the original rotation too, so every such write moves the view and the last move follows the last frame, which the restore then undoes.
-	// The animation's handle is gone only while the restore runs, which is when the handler throws, once: MAUI leaves a property whose PropertyChanged handler threw unable to change.
-	static Func<bool> MoveTheViewAfterTheLastFrameAndThrowWhenTheScaleIsRestoredAndGetHasThrown(VisualElement view)
+	// The frames after the app's writes move the view off them, and the run ends at the values the app wrote. The animation's handle is gone only while the run
+	// returns the view, which is when the handler throws, once: MAUI leaves a property whose PropertyChanged handler threw unable to change.
+	static Func<bool> WriteBothPropertiesMidRunAndThrowWhenTheRunReturnsTheScaleAndGetHasThrown(VisualElement view)
 	{
-		var hasMovedTheView = false;
+		var hasWrittenMidRun = false;
 		var hasThrown = false;
 		view.PropertyChanged += (_, e) =>
 		{
 			var isKeyframeAnimationRunning = view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle);
 
-			if (isKeyframeAnimationRunning && e.PropertyName == nameof(VisualElement.Rotation) && view.Rotation == originalRotation)
+			if (isKeyframeAnimationRunning && !hasWrittenMidRun && e.PropertyName == nameof(VisualElement.Rotation) && view.Rotation != originalRotation)
 			{
-				hasMovedTheView = true;
-				view.Scale = 3;
-				view.Rotation = 99;
+				hasWrittenMidRun = true;
+				view.Scale = appsMidRunScale;
+				view.Rotation = appsMidRunRotation;
 			}
-			else if (!isKeyframeAnimationRunning && hasMovedTheView && !hasThrown && e.PropertyName == nameof(VisualElement.Scale) && view.Scale == originalScale)
+			else if (!isKeyframeAnimationRunning && hasWrittenMidRun && !hasThrown && e.PropertyName == nameof(VisualElement.Scale) && view.Scale == appsMidRunScale)
 			{
 				hasThrown = true;
 				throw new InvalidOperationException("Thrown by a PropertyChanged handler.");

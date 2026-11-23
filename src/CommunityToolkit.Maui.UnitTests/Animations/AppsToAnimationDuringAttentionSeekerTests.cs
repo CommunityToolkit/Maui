@@ -232,7 +232,7 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		view.GetTickingAnimationCount().Should().Be(0);
 	}, TestContext.Current.CancellationToken);
 
-	// Aborted in the turn it started, the app's animation never wrote a value of its own, so nothing took over
+	// Aborted in the turn it started, the app's animation took nothing over, but its start wrote the value the view showed as a local value, which is where the seeker ends
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task AppsToAnimationAbortedBeforeItsFirstFrame_LeavesTheSeekerRunningToItsEnd() => RunOnSingleThreadAsync(async token =>
 	{
@@ -240,13 +240,14 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		var startingValues = CaptureValues(view);
 		var elapsedMillisecondsBeforeTheSeeker = view.GetElapsedAnimationMilliseconds();
 		// An await between the start and the abort would let the next frame tick the app's animation first
-		var (seekerRunTask, appsAnimationTask, _) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, nameof(HeartbeatAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, _) => 1.6, appsAnimationLength, token, actInTheTurnTheAppsAnimationStarts: () => view.AbortAnimation(nameof(MauiViewExtensions.ScaleToAsync)));
+		var (seekerRunTask, appsAnimationTask, appsStartValue) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, nameof(HeartbeatAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, _) => 1.6, appsAnimationLength, token, actInTheTurnTheAppsAnimationStarts: () => view.AbortAnimation(nameof(MauiViewExtensions.ScaleToAsync)));
 
 		(await appsAnimationTask.WaitAsync(waitTimeout, token)).Should().BeTrue();
 		await seekerRunTask.WaitAsync(waitTimeout, token);
 
 		(view.GetElapsedAnimationMilliseconds() - elapsedMillisecondsBeforeTheSeeker).Should().BeGreaterThanOrEqualTo(seekerLength);
-		AssertValuesEqual(view, startingValues);
+		view.Scale.Should().Be(appsStartValue, "a run that another writer wrote during ends at that writer's value");
+		AssertValuesEqual(view, ReplaceValue(startingValues, VisualElement.ScaleProperty, appsStartValue));
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
@@ -263,7 +264,7 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		await seekerRunTask.WaitAsync(waitTimeout, token);
 
 		(view.GetElapsedAnimationMilliseconds() - elapsedMillisecondsBeforeTheSeeker).Should().BeGreaterThanOrEqualTo(seekerLength);
-		AssertValuesEqual(view, startingValues);
+		AssertValuesEqual(view, ReplaceValue(startingValues, VisualElement.ScaleProperty, 1.6));
 	}, TestContext.Current.CancellationToken);
 
 	// A seeker is only ended by a To animation of a property it animates, so the others cannot tell a seeker's end from its running on

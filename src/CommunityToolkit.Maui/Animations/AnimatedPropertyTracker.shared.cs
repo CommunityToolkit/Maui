@@ -49,6 +49,9 @@ sealed class AnimatedPropertyTracker
 
 	public bool IsLatest(int animationId) => animationId == latestAnimationId;
 
+	// A run that started and ended inside this run's own start, such as one a PropertyChanged handler of Swing's anchor write started, took nothing over
+	public bool HasALaterRunTakenOver(int animationId) => animationId != latestAnimationId && runningAnimationIds.Contains(latestAnimationId);
+
 	// Returns false when BindableObject queued the write behind another writer's write that is still being set
 	public bool ReturnToUnderlyingValue()
 	{

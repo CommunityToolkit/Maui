@@ -284,8 +284,8 @@ static class KeyframeAnimationExtensions
 				}
 
 				// A run that took over the property returns it when it ends; returning it now would undo what that run's start already set, such as Swing's anchor.
-				// A run that started inside its own start takes over the handle with a lower tracker id
-				else if (trackers[i].IsLatest(animationIds[i]) && runThatTookOver?.AnimatedProperties.Contains(animatedProperties[i]) is not true)
+				// A seeker that started inside this run's start takes over the handle with an earlier tracker id
+				else if (!trackers[i].HasALaterRunTakenOver(animationIds[i]) && runThatTookOver?.AnimatedProperties.Contains(animatedProperties[i]) is not true)
 				{
 					trackers[i].ReturnToUnderlyingValue();
 				}
