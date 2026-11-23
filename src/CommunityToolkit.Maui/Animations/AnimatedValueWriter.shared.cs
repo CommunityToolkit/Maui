@@ -36,7 +36,7 @@ sealed class AnimatedValueWriter
 	bool hasAHandlerThrown;
 
 	// A TwoWay binding whose source raises PropertyChanged writes every changed value back inside the write, which looks exactly like a handler's equal write.
-	// A property that did not do so for the chain's first changed value has no such binding, so an equal write there is another writer's
+	// A property that did not do so for the first changed value since the last other writer's change has no such binding, so an equal write there is another writer's
 	bool? doesABindingWriteEveryValueBack;
 
 	public AnimatedValueWriter(VisualElement view, BindableProperty property)
@@ -237,6 +237,16 @@ sealed class AnimatedValueWriter
 		if (!isTheLastNotifiedChangeTheRunsOwn)
 		{
 			UnderlyingValue = notifiedValue;
+			ForgetThatNoBindingWritesBack();
+		}
+	}
+
+	// A binding set, or given a BindingContext, during the chain starts writing back only then
+	void ForgetThatNoBindingWritesBack()
+	{
+		if (doesABindingWriteEveryValueBack is false)
+		{
+			doesABindingWriteEveryValueBack = null;
 		}
 	}
 
@@ -259,6 +269,7 @@ sealed class AnimatedValueWriter
 		if (!valuesQueuedBehindAnotherWrite.Contains(storedValue))
 		{
 			UnderlyingValue = storedValue;
+			ForgetThatNoBindingWritesBack();
 		}
 	}
 
