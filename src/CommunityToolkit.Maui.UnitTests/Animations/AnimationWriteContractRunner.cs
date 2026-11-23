@@ -47,7 +47,7 @@ sealed record ChainFacts(int Index, bool DidAnotherWriterWrite, bool WereAllOthe
 // What the shadow showed at a moment of the end, so a desync that .NET MAUI makes without any run is not blamed on the runs
 sealed record ShadowMoment(string Moment, double ViewValue, double LastNotifiedValue, double? TwoWaySourceValue);
 
-sealed record ExpectedOutcome(string Name, IReadOnlyList<ChainOutcome> ChainOutcomes, double EndValue, double ValueAfterTheLaterChange, IReadOnlyList<ShadowMoment> Moments);
+sealed record ExpectedOutcome(string Name, IReadOnlyList<ChainOutcome> ChainOutcomes, double EndValue, double ValueAfterTheLaterChange, IReadOnlyList<ShadowMoment> Moments, bool DoTheEqualWritesInsideAWriteCountAsTheAnimationsOwn);
 
 sealed class MatrixOutcome
 {
@@ -1674,23 +1674,25 @@ sealed class MatrixScenarioRunner : IDisposable
 			outcome.Chains.Add(new ChainFacts(i, chains[i].DidAnotherWriterWrite, chains[i].DidAnotherWriterWrite && chains[i].WereAllEqual));
 		}
 
-		AddTheExpectedOutcomesOfAReplay(replayLog, string.Empty);
+		AddTheExpectedOutcomesOfAReplay(replayLog, doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn: false);
 
 		// Limit L2 holds per write: in a chain with other writes too, the equal writes made inside a write may count as the animation's own, as a replay without them shows
 		var writesWithoutTheEqualWritesInsideAWrite = replayLog.Where(write => !write.IsAnEqualWriteInsideAWrite).ToList();
 
 		if (writesWithoutTheEqualWritesInsideAWrite.Count != replayLog.Count)
 		{
-			AddTheExpectedOutcomesOfAReplay(writesWithoutTheEqualWritesInsideAWrite, " (limit L2: the equal writes inside a write count as the animation's own)");
+			AddTheExpectedOutcomesOfAReplay(writesWithoutTheEqualWritesInsideAWrite, doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn: true);
 		}
 	}
 
-	void AddTheExpectedOutcomesOfAReplay(IReadOnlyList<ReplayedWrite> writes, string nameSuffix)
+	void AddTheExpectedOutcomesOfAReplay(IReadOnlyList<ReplayedWrite> writes, bool doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn)
 	{
+		var nameSuffix = doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn ? " (limit L2: the equal writes inside a write count as the animation's own)" : string.Empty;
+
 		foreach (var chainOutcomes in EnumerateChainOutcomes(outcome.Chains.Count))
 		{
 			var moments = Replay(writes, chainOutcomes);
-			outcome.ExpectedOutcomes.Add(new ExpectedOutcome(string.Join("+", chainOutcomes) + nameSuffix, chainOutcomes, moments[0].ViewValue, moments[1].ViewValue, moments));
+			outcome.ExpectedOutcomes.Add(new ExpectedOutcome(string.Join("+", chainOutcomes) + nameSuffix, chainOutcomes, moments[0].ViewValue, moments[1].ViewValue, moments, doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn));
 		}
 	}
 
