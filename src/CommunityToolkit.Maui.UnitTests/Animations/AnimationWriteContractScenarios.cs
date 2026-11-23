@@ -70,6 +70,7 @@ enum WriteMoment
 	InsideTheRestoresPropertyChanged,
 	OnEveryFrame,
 	WhenTheFirstWriteLands,
+	JustBeforeTheFinalWrite,
 }
 
 enum RunEnding
@@ -230,6 +231,7 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 			WriteMoment.InsideTheRestoresPropertyChanged => " inside the restore's PropertyChanged",
 			WriteMoment.OnEveryFrame => " on every frame",
 			WriteMoment.WhenTheFirstWriteLands => " when that write lands",
+			WriteMoment.JustBeforeTheFinalWrite => " just before the first run's final write",
 			_ => throw new ArgumentOutOfRangeException(nameof(moment), moment, null)
 		};
 
@@ -483,6 +485,7 @@ static class MatrixScenarios
 		AddRoundingTwoWayScenarios(scenarios);
 		AddCancelledNestedRunScenarios(scenarios);
 		AddLateHandlerScenarios(scenarios);
+		AddJustBeforeTheFinalWriteScenarios(scenarios);
 
 		return [.. scenarios.GroupBy(scenario => scenario.Family, StringComparer.Ordinal).SelectMany(family => family.Select((scenario, index) => scenario with { Key = FormattableString.Invariant($"{family.Key}{index:00000}") }))];
 	}
@@ -965,6 +968,56 @@ static class MatrixScenarios
 								scenarios.Add(new MatrixScenario(animation, start, write, moment, ending, timing) { Family = "I", SecondAnimation = secondAnimation, HandlerSubscription = HandlerSubscription.AfterAnimateReturns });
 							}
 						}
+					}
+				}
+			}
+		}
+	}
+
+	// A final frame that writes exactly the value a clear or a VisualState left just showed is an equal write, which never reaches a TwoWay binding's source (M5, M8, M9),
+	// and one after a Style that BindableObject stored silently leaves the platform view behind (M3) (redesign review 1)
+	static void AddJustBeforeTheFinalWriteScenarios(List<MatrixScenario> scenarios)
+	{
+		(OtherWrite Write, StartingValueSource[] Starts)[] oneWriterShapes =
+		[
+			(OtherWrite.AppClearsTheValue, mainStarts),
+			(OtherWrite.VisualStateLeft, [StartingValueSource.VisualStateSetterOverALocalValue]),
+			(OtherWrite.StyleChanges, mainStarts),
+			(OtherWrite.AppWritesTheCurrentValue, mainStarts),
+		];
+
+		// Over a binding, a VisualState is active only once a writer entered it
+		(OtherWrite First, WriteMoment FirstMoment, OtherWrite Second)[] twoWriterShapes =
+		[
+			(OtherWrite.VisualStateEntered, WriteMoment.BetweenFrames, OtherWrite.VisualStateLeft),
+			(OtherWrite.AppWritesALocalValue, WriteMoment.JustBeforeTheFinalWrite, OtherWrite.AppClearsTheValue),
+			(OtherWrite.BindingSourceChanges, WriteMoment.JustBeforeTheFinalWrite, OtherWrite.AppClearsTheValue),
+		];
+
+		StartingValueSource[] bindingStarts = [StartingValueSource.OneWayBinding, StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet, StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues, StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue];
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var timing in timings)
+			{
+				foreach (var (write, starts) in oneWriterShapes)
+				{
+					foreach (var start in starts)
+					{
+						scenarios.Add(new MatrixScenario(animation, start, write, WriteMoment.JustBeforeTheFinalWrite, RunEnding.NaturalEnd, timing) { Family = "J" });
+					}
+				}
+
+				foreach (var (first, firstMoment, second) in twoWriterShapes)
+				{
+					foreach (var start in bindingStarts)
+					{
+						scenarios.Add(new MatrixScenario(animation, start, first, firstMoment, RunEnding.NaturalEnd, timing)
+						{
+							Family = "J",
+							SecondWrite = second,
+							SecondMoment = WriteMoment.JustBeforeTheFinalWrite
+						});
 					}
 				}
 			}

@@ -423,6 +423,9 @@ sealed class MatrixScenarioRunner : IDisposable
 
 	bool IsFirstRunRunning => firstRun is not null && !firstRun.HasEnded;
 
+	// The calibrated frame plays the first run's final write, so the turn before it is the last one in which another writer can act before that write
+	bool IsJustBeforeTheFinalWriteOfTheFirstRun => firstRun is not null && !firstRun.HasEnded && FramesSince(firstRun) >= finalWriteFrame - 1;
+
 	// Heartbeat and Bounce pass their original value in mid-run frames, and a translation passes the value it rides on, where ending the run would restore nothing and raise no PropertyChanged.
 	// A handler that rejects every frame keeps the view at its original value for good
 	bool IsAwayFromTheOriginalValue => scenario.Moment is WriteMoment.OnEveryFrame
@@ -1079,6 +1082,19 @@ sealed class MatrixScenarioRunner : IDisposable
 		if (!isFirstWriteDone && scenario.Moment is WriteMoment.BetweenFrames && IsFirstRunRunning && FramesSince(firstRun) >= writeFrame)
 		{
 			PerformWrite(scenario.Write, isSecondWrite: false);
+		}
+
+		if (IsJustBeforeTheFinalWriteOfTheFirstRun)
+		{
+			if (!isFirstWriteDone && scenario.Moment is WriteMoment.JustBeforeTheFinalWrite)
+			{
+				PerformWrite(scenario.Write, isSecondWrite: false);
+			}
+
+			if (!isSecondWriteDone && scenario.SecondMoment is WriteMoment.JustBeforeTheFinalWrite)
+			{
+				PerformWrite(scenario.SecondWrite, isSecondWrite: true);
+			}
 		}
 
 		if (!hasEndingStarted && MatrixScenarios.IsEndingBetweenFrames(scenario.Ending) && IsFirstRunRunning && FramesSince(firstRun) >= endingFrame && IsAwayFromTheOriginalValue)

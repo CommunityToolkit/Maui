@@ -59,6 +59,11 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 
 	public static TheoryData<string, string, bool> AnimationsWithAnAnimatedPropertyAndWhetherToKeepTheTickerRunning { get; } = BuildAnimationsWithAnAnimatedPropertyAndWhetherToKeepTheTickerRunning();
 
+	public static TheoryData<string, string> AnimationsWithAnAnimatedProperty { get; } = new(animationsWithAnAnimatedProperty);
+
+	// RotateAnimation's final frame turns the view by its full Rotation, so its end write changes the value again
+	public static TheoryData<string, string> AnimationsWhoseFinalFrameWritesTheOriginalValue { get; } = new(animationsWithAnAnimatedProperty.Where(animated => animated.Animation is not nameof(RotateAnimation)));
+
 	public static TheoryData<string, string> AnimationsThatEndTheirRunsAtAnOriginalValue { get; } = new()
 	{
 		{ nameof(FadeAnimation), nameof(VisualElement.Opacity) },
@@ -942,6 +947,141 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		source.Value.Should().Be(appsValue, "a TwoWay binding's source must hold the value the view shows");
 	}, TestContext.Current.CancellationToken);
 
+	// The final frame then writes exactly the value the clear showed: an equal write, which never reaches the source, as the clear itself never does
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(AnimationsWithAnAnimatedProperty))]
+	public Task Animate_TwoWayClearRightBeforeTheFinalWrite_KeepsTheSourceAndThePlatformViewAtTheViewsValue(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var framesBeforeTheFinalChange = await CountFramesBeforeTheFinalChangeOfATwoWayBoundRunAsync(animationName, property, token);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = BindTwoWayAndGetSource(view, property, shouldIgnoreAnEqualValue: false);
+		var lastNotifiedValue = (double)view.GetValue(property);
+		var frames = 0;
+		var valueTheClearShowed = double.NaN;
+		var wasTheRunGoingAtTheClear = false;
+		Task? runTask = null;
+
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == propertyName ? (double)view.GetValue(property) : lastNotifiedValue;
+
+		using (view.ObserveAnimationFrames(_ =>
+		{
+			if (++frames == framesBeforeTheFinalChange)
+			{
+				wasTheRunGoingAtTheClear = runTask?.IsCompleted is not true;
+				view.ClearValue(property);
+				valueTheClearShowed = (double)view.GetValue(property);
+			}
+		}))
+		{
+			runTask = CreateAnimation(animationName).Animate(view, token);
+			await runTask.WaitAsync(waitTimeout, token);
+		}
+
+		wasTheRunGoingAtTheClear.Should().BeTrue("the clear must land before the run's final write");
+		((double)view.GetValue(property)).Should().Be(valueTheClearShowed, "a run ends at the value the clear showed");
+		lastNotifiedValue.Should().Be(valueTheClearShowed, "the platform view must see the value the view reports");
+		source.Value.Should().Be(valueTheClearShowed, "a TwoWay binding's source must hold the value the view shows");
+	}, TestContext.Current.CancellationToken);
+
+	// The run's last change already showed the value the clear shows, but the app's write between them reached the source, which the clear never writes
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[InlineData(nameof(HeartbeatAnimation), nameof(VisualElement.Scale))]
+	public Task Animate_TwoWayAppWriteAndClearAfterAMidRunFrameAtTheOriginalValueThenCancelled_KeepsTheSourceAtTheViewsValue(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var originalValue = (double)view.GetValue(property);
+		var source = BindTwoWayAndGetSource(view, property, shouldIgnoreAnEqualValue: false);
+		var lastNotifiedValue = originalValue;
+		var hasLeftTheOriginalValue = false;
+		var valueTheClearShowed = double.NaN;
+		using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == propertyName)
+			{
+				lastNotifiedValue = (double)view.GetValue(property);
+				hasLeftTheOriginalValue |= lastNotifiedValue != originalValue;
+			}
+		};
+
+		using var frameObservation = view.ObserveAnimationFrames(_ =>
+		{
+			if (double.IsNaN(valueTheClearShowed) && hasLeftTheOriginalValue && lastNotifiedValue == originalValue)
+			{
+				view.SetValue(property, appsValue);
+				view.ClearValue(property);
+				valueTheClearShowed = (double)view.GetValue(property);
+				cancellation.Cancel();
+			}
+		});
+
+		var runException = await Record.ExceptionAsync(() => CreateAnimation(animationName).Animate(view, cancellation.Token).WaitAsync(waitTimeout, token));
+
+		valueTheClearShowed.Should().Be(originalValue, "the run passes its original value mid-run, and the clear shows the value underneath");
+		runException.Should().BeAssignableTo<OperationCanceledException>();
+		((double)view.GetValue(property)).Should().Be(originalValue, "a cancelled run ends at the value the clear showed");
+		lastNotifiedValue.Should().Be(originalValue, "the platform view must see the value the view reports");
+		source.Value.Should().Be(originalValue, "a TwoWay binding's source must hold the value the view shows");
+	}, TestContext.Current.CancellationToken);
+
+	// CONTRACT L7: .NET MAUI never writes a clear to a binding's source, and a source that raises no PropertyChanged never writes back, so the run cannot see that binding
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(AnimationsWhoseFinalFrameWritesTheOriginalValue))]
+	public Task Animate_TwoWayClearRightBeforeTheFinalWriteWithASourceThatRaisesNoPropertyChanged_LeavesTheSourceAtTheRunsLastChange(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var framesBeforeTheFinalChange = await CountFramesBeforeTheFinalChangeOfATwoWayBoundRunAsync(animationName, property, token);
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var source = new SourceThatRaisesNoPropertyChanged { Value = (double)view.GetValue(property) };
+		view.SetBinding(property, new Binding(nameof(SourceThatRaisesNoPropertyChanged.Value), BindingMode.TwoWay, source: source));
+		var lastNotifiedValue = (double)view.GetValue(property);
+		var frames = 0;
+		var valueOfTheRunsLastChange = double.NaN;
+		var valueTheClearShowed = double.NaN;
+
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == propertyName ? (double)view.GetValue(property) : lastNotifiedValue;
+
+		using (view.ObserveAnimationFrames(_ =>
+		{
+			if (++frames == framesBeforeTheFinalChange)
+			{
+				valueOfTheRunsLastChange = (double)view.GetValue(property);
+				view.ClearValue(property);
+				valueTheClearShowed = (double)view.GetValue(property);
+			}
+		}))
+		{
+			await CreateAnimation(animationName).Animate(view, token).WaitAsync(waitTimeout, token);
+		}
+
+		valueOfTheRunsLastChange.Should().NotBe(valueTheClearShowed, "the clear must move the view");
+		((double)view.GetValue(property)).Should().Be(valueTheClearShowed, "a run ends at the value the clear showed");
+		lastNotifiedValue.Should().Be(valueTheClearShowed, "the platform view must see the value the view reports");
+		source.Value.Should().Be(valueOfTheRunsLastChange, "the source keeps the value of the run's last change before the clear (CONTRACT L7)");
+	}, TestContext.Current.CancellationToken);
+
+	// The run re-asserts its end only after another writer moved the view; a TwoWay binding's write-back of the run's own values is not one
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(AnimationsWithAnAnimatedProperty))]
+	public Task Animate_TwoWayBoundWithoutAnotherWriter_RaisesThePropertyChangedSequenceOfAViewWithALocalValue(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	{
+		var property = GetAnimatableProperty(propertyName);
+		var viewWithALocalValue = CreateAnimatedViewWithNonDefaultValues();
+		var twoWayBoundView = CreateAnimatedViewWithNonDefaultValues();
+		var source = BindTwoWayAndGetSource(twoWayBoundView, property, shouldIgnoreAnEqualValue: false);
+		var valuesOfTheViewWithALocalValue = RecordNotifiedValues(viewWithALocalValue, property);
+		var valuesOfTheTwoWayBoundView = RecordNotifiedValues(twoWayBoundView, property);
+
+		await CreateAnimation(animationName).Animate(viewWithALocalValue, token).WaitAsync(waitTimeout, token);
+		await CreateAnimation(animationName).Animate(twoWayBoundView, token).WaitAsync(waitTimeout, token);
+
+		valuesOfTheTwoWayBoundView.Should().Equal(valuesOfTheViewWithALocalValue, "a run that nothing else wrote ends with its final write, without writing a value it already left");
+		source.Value.Should().Be((double)twoWayBoundView.GetValue(property), "a TwoWay binding's source must hold the value the view shows");
+	}, TestContext.Current.CancellationToken);
+
 	// BindableObject runs a clear at once, inside the run's write, and the cancelled run settles after that write, so it ends at the value the clear showed
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[InlineData(nameof(BounceAnimation), nameof(VisualElement.TranslationY))]
@@ -1246,6 +1386,38 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		return source;
 	}
 
+	// Counted on a TwoWay-bound view, whose frames are those of the run a test then acts in
+	static async Task<int> CountFramesBeforeTheFinalChangeOfATwoWayBoundRunAsync(string animationName, BindableProperty property, CancellationToken token)
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		BindTwoWayAndGetSource(view, property, shouldIgnoreAnEqualValue: false);
+		var frames = 0;
+		var framesBeforeTheLastChange = 0;
+
+		view.PropertyChanged += (_, e) => framesBeforeTheLastChange = e.PropertyName == property.PropertyName ? frames : framesBeforeTheLastChange;
+
+		using (view.ObserveAnimationFrames(_ => frames++))
+		{
+			await CreateAnimation(animationName).Animate(view, token).WaitAsync(waitTimeout, token);
+		}
+
+		return framesBeforeTheLastChange;
+	}
+
+	static List<double> RecordNotifiedValues(VisualElement view, BindableProperty property)
+	{
+		var notifiedValues = new List<double>();
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == property.PropertyName)
+			{
+				notifiedValues.Add((double)view.GetValue(property));
+			}
+		};
+
+		return notifiedValues;
+	}
+
 	sealed class BindingSource : INotifyPropertyChanged
 	{
 		public event PropertyChangedEventHandler? PropertyChanged;
@@ -1267,5 +1439,10 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
 			}
 		}
+	}
+
+	sealed class SourceThatRaisesNoPropertyChanged
+	{
+		public double Value { get; set; }
 	}
 }
