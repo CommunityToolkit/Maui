@@ -1,5 +1,4 @@
-﻿using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
+﻿using System.Globalization;
 using System.Net;
 using System.Net.Mail;
 using System.Text.RegularExpressions;
@@ -12,8 +11,6 @@ namespace CommunityToolkit.Maui.Behaviors;
 /// The validation is achieved through a regular expression that is used to verify whether or not the text input is a valid e-mail address.
 /// It can be overridden to customize the validation through the properties it inherits from <see cref="ValidationBehavior"/>.
 /// </summary>
-[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)]
-[RequiresUnreferencedCode($"{nameof(EmailValidationBehavior)} is not trim safe because it uses bindings with string paths.")]
 public partial class EmailValidationBehavior : TextValidationBehavior
 {
 	/// <summary>
@@ -39,8 +36,11 @@ public partial class EmailValidationBehavior : TextValidationBehavior
 	}
 
 	/// <inheritdoc /> 
+	/// <exception cref="ArgumentNullException">Thrown when <paramref name="bindable"/> is <see langword="null"/>.</exception>
 	protected override void OnAttachedTo(VisualElement bindable)
 	{
+		ArgumentNullException.ThrowIfNull(bindable);
+
 		// Assign Keyboard.Email if the user has not specified a specific Keyboard layout
 		if (bindable is InputView inputView && inputView.Keyboard == Keyboard.Default)
 		{
@@ -51,8 +51,11 @@ public partial class EmailValidationBehavior : TextValidationBehavior
 	}
 
 	/// <inheritdoc /> 
+	/// <exception cref="ArgumentNullException">Thrown when <paramref name="bindable"/> is <see langword="null"/>.</exception>
 	protected override void OnDetachingFrom(VisualElement bindable)
 	{
+		ArgumentNullException.ThrowIfNull(bindable);
+
 		// Assign Keyboard.Default if the user has not specified a different Keyboard layout
 		if (bindable is InputView inputView && inputView.Keyboard == Keyboard.Email)
 		{

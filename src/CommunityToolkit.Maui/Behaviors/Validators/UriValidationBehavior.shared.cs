@@ -1,13 +1,10 @@
-﻿using System.Diagnostics.CodeAnalysis;
-using CommunityToolkit.Maui.Core;
+﻿using CommunityToolkit.Maui.Core;
 
 namespace CommunityToolkit.Maui.Behaviors;
 
 /// <summary>
 /// The <see cref="UriValidationBehavior"/> is a behavior that allows users to determine whether or not text input is a valid URI. For example, an <see cref="Entry"/> control can be styled differently depending on whether a valid or an invalid URI is provided. Additional properties handling validation are inherited from <see cref="ValidationBehavior"/>.
 /// </summary>
-[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)]
-[RequiresUnreferencedCode($"{nameof(UriValidationBehavior)} is not trim safe because it uses bindings with string paths.")]
 public partial class UriValidationBehavior : TextValidationBehavior
 {
 	/// <summary>
@@ -18,5 +15,5 @@ public partial class UriValidationBehavior : TextValidationBehavior
 
 	/// <inheritdoc/>
 	protected override async ValueTask<bool> ValidateAsync(string? value, CancellationToken token)
-		=> await base.ValidateAsync(value, token).ConfigureAwait(false) && Uri.IsWellFormedUriString(value, UriKind);
+		=> await base.ValidateAsync(value, token) && Uri.IsWellFormedUriString(value, UriKind);
 }

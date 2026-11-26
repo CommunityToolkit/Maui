@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using System.Windows.Input;
+using Microsoft.Maui.Controls.Internals;
 
 namespace CommunityToolkit.Maui.Behaviors;
 
@@ -31,8 +33,6 @@ public enum ValidationFlags
 /// <summary>
 /// The <see cref="ValidationBehavior"/> allows users to create custom validation behaviors. All the validation behaviors in the Xamarin Community Toolkit inherit from this behavior, to expose a number of shared properties. Users can inherit from this class to create a custom validation behavior currently not supported through the Xamarin Community Toolkit. This behavios cannot be used directly as it's abstract.
 /// </summary>
-[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)]
-[RequiresUnreferencedCode($"{nameof(ValidationBehavior)} is not trim safe because it uses bindings with string paths.")]
 public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, IDisposable
 {
 	/// <summary>
@@ -52,6 +52,11 @@ public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, 
 	CancellationTokenSource? validationTokenSource;
 
 	bool isDisposed;
+
+	bool hasValidated;
+
+	// MAUI has no public way to read which binding a BindableProperty has, and a binding that the user set on Value must survive
+	bool isValueBoundByBehavior;
 
 	/// <summary>
 	/// Initialize a new instance of ValidationBehavior
@@ -102,6 +107,10 @@ public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, 
 	/// <summary>
 	/// Provides an enumerated value that specifies how to handle validation. This is a bindable property.
 	/// </summary>
+	/// <remarks>
+	/// The flags decide when <see cref="Value"/> is validated. Once the behavior has validated a value, a change of a validation rule (for example <see cref="TextValidationBehavior.MinimumLength"/>), of <see cref="ValidStyle"/>, of <see cref="InvalidStyle"/> or of <see cref="Flags"/> validates the current <see cref="Value"/>, whatever the flags, so that <see cref="IsValid"/> follows the current rules.
+	/// <see cref="ValidationFlags.ForceMakeValidWhenFocused"/> still keeps a focused view valid.
+	/// </remarks>
 	[BindableProperty(PropertyChangedMethodName = nameof(OnValidationPropertyChanged))]
 	public partial ValidationFlags Flags { get; set; } = ValidationBehaviorDefaults.Flags;
 
@@ -114,6 +123,12 @@ public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, 
 	/// <summary>
 	/// Allows the user to override the property that will be used as the value to validate. This is a bindable property.
 	/// </summary>
+	/// <remarks>
+	/// A name that matches a <see cref="BindableProperty"/> on the view (for example <c>Text</c>, <c>IsChecked</c> or <c>SelectedItem</c>) is safe to use with trimming and NativeAOT.
+	/// To validate any other property, set this property to <see langword="null"/> first, then bind <see cref="Value"/> with a compiled binding, which the behavior leaves untouched.
+	/// Any other non-empty name (a CLR property, a dotted path, a typo) throws an <see cref="ArgumentException"/> when the behavior attaches, or when the name changes while attached (a trace warning instead when exceptions in behaviors are suppressed).
+	/// Exception: while the name has its default (<see cref="DefaultValuePropertyName"/>, set or not), for example before a binding on it delivers or after it loses its value, a view without that BindableProperty only gets a trace warning and <see cref="Value"/> stays unbound until the name changes.
+	/// </remarks>
 	[BindableProperty(DefaultValueCreatorMethodName = nameof(GetDefaultValuePropertyName), PropertyChangedMethodName = nameof(OnValuePropertyNamePropertyChanged))]
 	public partial string? ValuePropertyName { get; set; }
 
@@ -153,6 +168,11 @@ public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, 
 	/// <summary>
 	/// Used when a property in <see cref="ValidationBehavior"/> changes to update the validation state
 	/// </summary>
+	/// <remarks>
+	/// Once the behavior has validated a value, this method validates the current <see cref="Value"/> whatever <see cref="Flags"/> includes, so that <see cref="IsValid"/> follows the new property value.
+	/// Before that, it validates the value only when <see cref="Flags"/> includes the current state of the view, as for a new <see cref="Value"/>.
+	/// <see cref="ValidationFlags.ForceMakeValidWhenFocused"/> still keeps a focused view valid.
+	/// </remarks>
 	/// <param name="bindable"></param>
 	/// <param name="oldValue"></param>
 	/// <param name="newValue"></param>
@@ -161,7 +181,9 @@ public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, 
 		try
 		{
 			var validationBehavior = (ValidationBehavior)bindable;
-			await validationBehavior.UpdateStateAsync(validationBehavior.View, validationBehavior.Flags, false);
+
+			// The last result can be stale even when Flags does not include the current state of the view, for example ValidateOnValueChanged after the view lost the focus
+			await validationBehavior.UpdateStateAsync(validationBehavior.View, validationBehavior.Flags, validationBehavior.hasValidated);
 		}
 		catch (Exception ex) when (Options.ShouldSuppressExceptionsInBehaviors)
 		{
@@ -199,37 +221,43 @@ public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, 
 	protected virtual object? Decorate(object? value) => value;
 
 	/// <inheritdoc/>
-	protected override async void OnAttachedTo(VisualElement bindable)
+	/// <exception cref="ArgumentNullException">Thrown when <paramref name="bindable"/> is <see langword="null"/>.</exception>
+	/// <exception cref="ArgumentException">Thrown when <see cref="ValuePropertyName"/> names no BindableProperty on <paramref name="bindable"/>, unless exceptions in behaviors are suppressed or the name has its default (<see cref="DefaultValuePropertyName"/>).</exception>
+	protected override void OnAttachedTo(VisualElement bindable)
 	{
+		ArgumentNullException.ThrowIfNull(bindable);
+
+		// Resolved here, not in the async void ValidateOnAttaching, because a throw there would crash the app
+		if (!IsValuePropertyNameValidFor(bindable))
+		{
+			ReportOrTraceInvalidValuePropertyName(bindable);
+		}
+
 		base.OnAttachedTo(bindable);
 
-		await isAttachingSemaphoreSlim.WaitAsync();
-
-		try
-		{
-			currentStatus = ValidationFlags.ValidateOnAttaching;
-
-			OnValuePropertyNamePropertyChanged();
-			await UpdateStateAsync(View, Flags, false);
-		}
-		finally
-		{
-			isAttachingSemaphoreSlim.Release();
-		}
+		ValidateOnAttaching();
 	}
 
 	/// <inheritdoc/>
+	/// <exception cref="ArgumentNullException">Thrown when <paramref name="bindable"/> is <see langword="null"/>.</exception>
 	protected override void OnDetachingFrom(VisualElement bindable)
 	{
-		RemoveBinding(ValueProperty);
+		ArgumentNullException.ThrowIfNull(bindable);
+
+		RemoveValueBindingOfBehavior();
 
 		currentStatus = ValidationFlags.None;
+		hasValidated = false;
 		base.OnDetachingFrom(bindable);
 	}
 
 	/// <inheritdoc/>
-	protected override async void OnViewPropertyChanged(VisualElement sender, PropertyChangedEventArgs e)
+	/// <exception cref="ArgumentNullException">Thrown when <paramref name="sender"/> or <paramref name="e"/> is <see langword="null"/>.</exception>
+	protected override void OnViewPropertyChanged(VisualElement sender, PropertyChangedEventArgs e)
 	{
+		ArgumentNullException.ThrowIfNull(sender);
+		ArgumentNullException.ThrowIfNull(e);
+
 		base.OnViewPropertyChanged(sender, e);
 
 		if (e.PropertyName == VisualElement.IsFocusedProperty.PropertyName)
@@ -240,7 +268,7 @@ public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, 
 				false => ValidationFlags.ValidateOnUnfocused
 			};
 
-			await UpdateStateAsync(View, Flags, false);
+			UpdateStateOnFocusChanged();
 		}
 	}
 
@@ -249,8 +277,18 @@ public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, 
 
 	static async void OnValuePropertyChanged(BindableObject bindable, object oldValue, object newValue)
 	{
-		await ((ValidationBehavior)bindable).OnValuePropertyChanged(CancellationToken.None);
-		OnValidationPropertyChanged(bindable, oldValue, newValue);
+		var validationBehavior = (ValidationBehavior)bindable;
+		await validationBehavior.OnValuePropertyChanged(CancellationToken.None);
+
+		try
+		{
+			// Unlike a rule change (OnValidationPropertyChanged), a new value is validated only when Flags includes ValidateOnValueChanged
+			await validationBehavior.UpdateStateAsync(validationBehavior.View, validationBehavior.Flags, false);
+		}
+		catch (Exception ex) when (Options.ShouldSuppressExceptionsInBehaviors)
+		{
+			Trace.TraceInformation("{0}", ex);
+		}
 	}
 
 	static void OnValuePropertyNamePropertyChanged(BindableObject bindable, object oldValue, object newValue)
@@ -263,6 +301,25 @@ public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, 
 		=> ((ValidationBehavior)bindable).DefaultValuePropertyName;
 
 	void OnIsValidPropertyChanged() => IsNotValid = !IsValid;
+
+	async void ValidateOnAttaching()
+	{
+		await isAttachingSemaphoreSlim.WaitAsync();
+
+		try
+		{
+			currentStatus = ValidationFlags.ValidateOnAttaching;
+
+			BindValueToValuePropertyName();
+			await UpdateStateAsync(View, Flags, false);
+		}
+		finally
+		{
+			isAttachingSemaphoreSlim.Release();
+		}
+	}
+
+	async void UpdateStateOnFocusChanged() => await UpdateStateAsync(View, Flags, false);
 
 	async Task OnValuePropertyChanged(CancellationToken token)
 	{
@@ -280,11 +337,101 @@ public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, 
 
 	void OnValuePropertyNamePropertyChanged()
 	{
-		SetBinding(ValueProperty, new Binding
+		if (View is not VisualElement view || string.IsNullOrEmpty(ValuePropertyName))
 		{
-			Path = ValuePropertyName,
-			Source = View
+			RemoveValueBindingOfBehavior();
+			return;
+		}
+
+		if (!TryGetViewBindableProperty(view, ValuePropertyName, out var viewProperty))
+		{
+			RemoveValueBindingOfBehavior();
+			ReportOrTraceInvalidValuePropertyName(view);
+			return;
+		}
+
+		BindValueTo(view, viewProperty);
+	}
+
+	void BindValueToValuePropertyName()
+	{
+		if (View is VisualElement view
+			&& !string.IsNullOrEmpty(ValuePropertyName)
+			&& TryGetViewBindableProperty(view, ValuePropertyName, out var viewProperty))
+		{
+			BindValueTo(view, viewProperty);
+			return;
+		}
+
+		RemoveValueBindingOfBehavior();
+	}
+
+	void BindValueTo(VisualElement view, BindableProperty viewProperty)
+	{
+		SetBinding(ValueProperty, new TypedBinding<VisualElement, object?>(
+			getter: source => (source.GetValue(viewProperty), true),
+			setter: null,
+			handlers: [Tuple.Create<Func<VisualElement, object?>, string>(static source => source, viewProperty.PropertyName)])
+		{
+			Source = view
 		});
+		isValueBoundByBehavior = true;
+	}
+
+	void RemoveValueBindingOfBehavior()
+	{
+		if (!isValueBoundByBehavior)
+		{
+			return;
+		}
+
+		RemoveBinding(ValueProperty);
+		isValueBoundByBehavior = false;
+	}
+
+	bool IsValuePropertyNameValidFor(VisualElement view)
+		=> string.IsNullOrEmpty(ValuePropertyName) || TryGetViewBindableProperty(view, ValuePropertyName, out _);
+
+	bool HasDefaultValuePropertyName => string.Equals(ValuePropertyName, DefaultValuePropertyName, StringComparison.Ordinal);
+
+	void ReportOrTraceInvalidValuePropertyName(VisualElement view)
+	{
+		if (HasDefaultValuePropertyName)
+		{
+			TraceDefaultValuePropertyNameIsInvalid(view);
+		}
+		else
+		{
+			ReportInvalidValuePropertyName(view);
+		}
+	}
+
+	// A binding on ValuePropertyName that has not delivered yet, or lost its value, leaves the default in place, and the bound name may be valid once it arrives
+	void TraceDefaultValuePropertyNameIsInvalid(VisualElement view)
+		=> Trace.TraceWarning("{0}", $"{GetType().Name}.{nameof(ValuePropertyName)} has its default '{ValuePropertyName}', which names no BindableProperty on {view.GetType().Name}, so {nameof(Value)} stays unbound. "
+			+ $"Set {nameof(ValuePropertyName)} to a BindableProperty name, or to {{x:Null}} and bind {nameof(Value)} with a compiled binding. A later change of {nameof(ValuePropertyName)} is checked again.");
+
+	[SuppressMessage("Usage", "CA2208:Instantiate argument exceptions correctly", Justification = "The invalid argument is the ValuePropertyName property.")]
+	void ReportInvalidValuePropertyName(VisualElement view)
+	{
+		var message = $"{GetType().Name}.{nameof(ValuePropertyName)} '{ValuePropertyName}' names no public static BindableProperty field '{ValuePropertyName}Property' on {view.GetType().Name}. "
+			+ $"Name a BindableProperty, or set {nameof(ValuePropertyName)}=\"{{x:Null}}\" and bind {nameof(Value)} with a compiled binding, for example Value=\"{{Binding {ValuePropertyName}, Source={{x:Reference myView}}, x:DataType={view.GetType().Name}}}\".";
+
+		if (Options.ShouldSuppressExceptionsInBehaviors)
+		{
+			Trace.TraceWarning("{0}", message);
+			return;
+		}
+
+		throw new ArgumentException(message, nameof(ValuePropertyName));
+	}
+
+	// view.GetType() carries MAUI's DynamicallyAccessedMembers(PublicFields) on VisualElement, which keeps the "<Name>Property" fields
+	static bool TryGetViewBindableProperty(VisualElement view, string propertyName, [NotNullWhen(true)] out BindableProperty? viewProperty)
+	{
+		var field = view.GetType().GetField(propertyName + "Property", BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy);
+		viewProperty = field?.GetValue(null) as BindableProperty;
+		return viewProperty is not null;
 	}
 
 	async ValueTask UpdateStateAsync(VisualElement? view, ValidationFlags flags, bool isForced, CancellationToken? parentToken = null)
@@ -303,6 +450,7 @@ public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, 
 		else if (isForced || (currentStatus != ValidationFlags.None && flags.HasFlag(currentStatus)))
 		{
 			IsRunning = true;
+			hasValidated = true;
 
 			using var tokenSource = new CancellationTokenSource();
 			var token = parentToken ?? tokenSource.Token;
@@ -314,6 +462,7 @@ public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, 
 
 				if (token.IsCancellationRequested)
 				{
+					StopRunningUnlessSuperseded(tokenSource);
 					return;
 				}
 
@@ -323,6 +472,7 @@ public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, 
 			}
 			catch (TaskCanceledException)
 			{
+				StopRunningUnlessSuperseded(tokenSource);
 				return;
 			}
 			catch (Exception ex) when (Options.ShouldSuppressExceptionsInBehaviors)
@@ -332,6 +482,12 @@ public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, 
 				IsRunning = false;
 
 				Trace.TraceInformation("{0}", ex);
+			}
+			catch (OperationCanceledException)
+			{
+				// Not swallowed like TaskCanceledException above, so that the caller still sees it
+				StopRunningUnlessSuperseded(tokenSource);
+				throw;
 			}
 		}
 
@@ -372,11 +528,22 @@ public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, 
 			validationTokenSource = newTokenSource;
 		}
 	}
+
+	// A newer validation that replaced this one in validationTokenSource owns IsRunning; otherwise, as after a cancellation through the caller's token, nothing else resets it
+	// Checking tokenSource.IsCancellationRequested is not enough: a newer validation cancels nothing when an older validation that finished has already cleared validationTokenSource
+	void StopRunningUnlessSuperseded(CancellationTokenSource tokenSource)
+	{
+		if (validationTokenSource != tokenSource)
+		{
+			return;
+		}
+
+		validationTokenSource = null;
+		IsRunning = false;
+	}
 }
 
 /// <inheritdoc />
-[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)]
-[RequiresUnreferencedCode($"{nameof(ValidationBehavior)} is not trim safe because it uses bindings with string paths.")]
 public abstract class ValidationBehavior<T> : ValidationBehavior
 {
 	/// <summary>
@@ -391,10 +558,15 @@ public abstract class ValidationBehavior<T> : ValidationBehavior
 	/// <summary>
 	/// Decorate value
 	/// </summary>
+	/// <remarks>
+	/// Called before each validation: <see cref="ValidateAsync(T, CancellationToken)"/> receives the value that this method returns, for example the text after <see cref="TextValidationBehavior.DecorationFlags"/> are applied.
+	/// The base implementation returns <paramref name="value"/> unchanged.
+	/// </remarks>
 	protected virtual T? Decorate(T? value) => value;
 
 	/// <inheritdoc />
-	protected override object? Decorate(object? value) => (T?)value;
+	/// <remarks>Casts <paramref name="value"/> to <typeparamref name="T"/> and returns the result of <see cref="Decorate(T)"/>.</remarks>
+	protected override object? Decorate(object? value) => Decorate((T?)value);
 
 	/// <summary>
 	/// Validate value

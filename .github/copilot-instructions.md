@@ -19,10 +19,24 @@ This document provides guidelines for using GitHub Copilot to contribute to the 
 * Avoid using Xamarin.Forms-specific code unless there is a direct .NET MAUI equivalent.
 * Follow the project's coding style and best practices as outlined in the [contributing](https://github.com/CommunityToolkit/Maui/blob/main/CONTRIBUTING.md) document.
 
+### .NET and .NET MAUI Versions
+* The libraries pin the first .NET SDK of each major version (11.0.100) and the oldest .NET MAUI release they support (`MauiPackageVersion` in `Directory.Build.props`), so apps can use any later release.
+* Raise a pinned version only when a bug fix or a feature requires it. `MauiPackageVersion` is 11.0.10, not 11.0.0: .NET MAUI 11.0.0 crashes on iOS 17 and earlier when a view with a managed KVO observer is collected (dotnet/maui#38662).
+* The sample app builds with the latest .NET MAUI release in CI: its build step passes `-p:MauiPackageVersion="*"`. Don't pin the sample's `Microsoft.Maui.Controls` to a different version than the libraries: two .NET MAUI versions in one Windows app fail PRI generation (PRI277).
+* The device test app builds with the pinned `MauiPackageVersion`, so the device tests run on the .NET MAUI version that the packages declare.
+* The Build workflow runs the unit tests on the pinned `MauiPackageVersion` and again on the latest .NET MAUI release (`-p:MauiPackageVersion="*"`), because servicing releases change behavior (dotnet/maui#38063). A failure in either run stops the packages.
+
+### Newest OS versions
+* Interim, until CommunityToolkit/Maui#3438 (nightly bump bot) lands: check the Android API level, iOS runtime, Xcode and Windows runner of the device test workflows against the newest GA releases and recommend a bump; the list is in [.github/instructions/trimming-aot.instructions.md](https://github.com/CommunityToolkit/Maui/blob/main/.github/instructions/trimming-aot.instructions.md#newest-os-versions-interim).
+
+### Trimming and NativeAOT
+* The four packages must stay fully trim-safe and NativeAOT-safe: every `IL2xxx`, `IL3xxx` and `IL4xxx` warning is a build error. Never add reflection on unannotated types, string-path bindings, or `[RequiresUnreferencedCode]`/`[RequiresDynamicCode]` on a public API. A trim or AOT (`IL`) warning suppression needs maintainer approval and proof; an `eng/trim-audit/allow.tsv` line needs maintainer approval and a reason that names the issue or upstream blocker.
+* The rules, the local checks and the platform support table are in [.github/instructions/trimming-aot.instructions.md](https://github.com/CommunityToolkit/Maui/blob/main/.github/instructions/trimming-aot.instructions.md). Read it before changing package code, MSBuild files or source generators, and flag violations when reviewing.
+
 ### C# File Naming
 * Platform-suffix naming is required for files in projects that produce NuGet packages.
 * Determine package-producing projects by checking for NuGet metadata in the `.csproj` (for example `PackageId`) and by following the pack targets in `.github/workflows/dotnet-build.yml`.
-* For package-producing projects, C# files must use one of these patterns: `*.shared.cs`, `*.net.cs`, `*.ios.cs`, `*.macos.cs`, `*.macios.cs`, `*.android.cs`, `*.windows.cs`, `*.tizen.cs`.
+* For package-producing projects, C# files must use one of these patterns: `*.shared.cs`, `*.net.cs`, `*.ios.cs`, `*.macos.cs`, `*.macios.cs`, `*.android.cs`, `*.windows.cs`.
 * Projects that do not produce NuGet packages (for example samples, tests, analyzers, and benchmarks) should keep standard `*.cs` naming, ignoring generated patterns like `*.xaml.cs` and `*.Designer.cs`.
 
 ## Best Practices
@@ -30,8 +44,11 @@ This document provides guidelines for using GitHub Copilot to contribute to the 
 * Include a **CancellationToken** as a parameter for methods returning **Task** or **ValueTask**.
 * Use **is** for null checking and type checking.
 * Use file-scoped namespaces to reduce code verbosity.
+* Write comments only to explain **why** (a non-intuitive decision, a platform quirk or workaround, code that looks out of scope); never to explain **what** the code does. Use descriptive names instead.
 * Avoid using the **!** null forgiving operator.
 * Follow naming conventions for enums and property names.
+* Code that reads or formats with **CurrentCulture** or takes a **CultureInfo** must be tested in Turkish (tr-TR, az-Latn-AZ) and the other notorious cultures; see `.github/instructions/culture.instructions.md`.
+* Handler lifecycle: confirmed in .NET MAUI 11.0.10, `CreatePlatformView` runs once per handler in a real app; do not ask for guards against a second call; see `.github/instructions/handler-lifecycle.instructions.md`.
 
 ### Element Positioning (enforced as build warnings)
 StyleCop rules SA1201, SA1202, SA1204, SA1214, and SA1215 are reported as **build warnings** via `.editorconfig`. Always write new and modified C# code in the correct order so no warnings are introduced:
@@ -62,6 +79,31 @@ StyleCop rules SA1201, SA1202, SA1204, SA1214, and SA1215 are reported as **buil
 
 ### Units
 * Use the standard units and most well accepted units when possible. For instance Hectopascals are used on UWP/Android and iOS uses Kilopascals so we have chosen Hectopascals.
+
+### Comments
+* Never write a comment that explains what the code does: the names of types, members and variables carry that. When code seems to need a "what" comment, rename it or extract a well-named method instead.
+* Write a comment only when it explains why: a non-intuitive decision, a platform quirk or workaround (with the issue link), an ordering or timing constraint, or code that looks unexpected or out of scope.
+* Keep XML documentation comments on public APIs: they document the contract for callers.
+
+e.g.
+
+```csharp
+// Avoid - the comment repeats the code
+// Check whether the user can retry
+if (attempts < 3 && !isCancelled)
+{
+}
+
+// Prefer - the name says what the code does
+var canRetry = attempts < maximumAttempts && !isCancelled;
+if (canRetry)
+{
+}
+
+// Prefer - a comment that explains why
+// AVPlayerItem reports an indefinite duration until its asset has loaded, so wait for ReadyToPlay before reading it
+await readyToPlay.Task.WaitAsync(token);
+```
 
 ### Pattern matching
 #### Null checking
@@ -94,6 +136,25 @@ e.g.
 if (something is Bucket bucket)
 {
    bucket.Empty();
+}
+```
+
+#### Property patterns (non-null checks)
+* Never use the empty property pattern `is { }` (e.g. `x is { } value`) to check for a non-null value and bind it: it is hard to read.
+* Use a **type pattern** (`x is Type value`) instead, with the expression's exact type (for a nullable value type `Size?`, `is Size size`).
+* For a pure non-null check with no binding, use `is not null`.
+
+e.g.
+
+```csharp
+// Avoid
+if (someColor is { } color && color != Colors.Transparent)
+{
+}
+
+// Prefer
+if (someColor is Color color && color != Colors.Transparent)
+{
 }
 ```
 
@@ -148,6 +209,19 @@ Follow the style used by the [.NET Foundation](https://github.com/dotnet/runtime
 * We will use `camelCaseFieldName` for naming internal or private fields in both instance and static implementations
 
 Read and follow our [Pull Request template](https://github.com/CommunityToolkit/Maui/blob/main/.github/PULL_REQUEST_TEMPLATE.md)
+
+## Device Tests
+* Platform code that the `net11.0` unit tests cannot reach is covered by device tests that run inside real apps on Android, iOS, Mac Catalyst and Windows, built like dotnet/maui's device tests (xUnit, dotnet/maui's test runner, XHarness).
+* There is one test app for every shipped package: `src/CommunityToolkit.Maui.DeviceTests` (`CommunityToolkit.Maui`, `.Core`, `.MediaElement` and `.Camera`).
+* Give every test class a `[Category(TestCategory.X)]` and name platform-specific test files with the same suffixes as the libraries (`.android.cs`, `.ios.cs`, `.macos.cs`, `.macios.cs`, `.windows.cs`). How to write them is in [src/CommunityToolkit.Maui.DeviceTests/README.md](https://github.com/CommunityToolkit/Maui/blob/main/src/CommunityToolkit.Maui.DeviceTests/README.md).
+* Device tests run on the newest release of every supported major iOS and Android version (Android 17: 37.2, the newest, on a 16 KB page-size image, and 37.0 with 4 KB pages; `.github/workflows/device-tests.yml`). A PR that raises an OS minimum, adds a supported major version, or changes the device-test CI must keep that true; flag a PR that drops or skips one.
+* `dotnet test` does not run them. Use `eng/devices/run.ps1`, which runs every platform the machine can run and is the command of the `Device Tests` workflow on every pull request (one `-Platform` per job), or one platform's script (`android.ps1`, `ios.ps1`, `catalyst.ps1` or `windows.ps1`), as described in [eng/devices/LOCAL.md](https://github.com/CommunityToolkit/Maui/blob/main/eng/devices/LOCAL.md) and [eng/devices/README.md](https://github.com/CommunityToolkit/Maui/blob/main/eng/devices/README.md).
+
+## Failing and Flaky Tests
+* A failed CI run blocks a release. Keep every unit-test and device-test check green.
+* Fixing a flaky test is welcome: find the race (in the test, the library or the platform), prove it with evidence (logs, stacks, repeated runs) and fix the cause.
+* Never delete, skip, weaken or blanket-retry a valid test to get green. Improve the test instead.
+* Retry only infrastructure failures and proven platform crashes with a narrow signature. `eng/devices` retries a leg once on CI for infrastructure failures and for the three Android platform crashes listed in `eng/devices/README.md`, only when the crash explains every failure, and shows every retry in the run summary and `gate.json`.
 
 ## Submitting Contributions
 1.	Fork the repository and create a new branch for your changes.

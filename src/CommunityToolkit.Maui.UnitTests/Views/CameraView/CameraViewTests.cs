@@ -62,6 +62,109 @@ public class CameraViewTests : BaseViewTest
 	}
 
 	[Fact]
+	public void OnMediaCaptured_WithAThrowingSubscriber_RaisesMediaCaptureFailedOnceWithItsMessageAndThrowsNothing()
+	{
+		var failures = new List<string>();
+		EventHandler<MediaCaptureFailedEventArgs> failureHandler = (_, e) => failures.Add(e.FailureReason);
+		cameraView.MediaCaptureFailed += failureHandler;
+		cameraView.MediaCaptured += ThrowingSubscriber;
+
+		var exception = Record.Exception(() => ((ICameraView)cameraView).OnMediaCaptured(new MemoryStream()));
+
+		Assert.Null(exception);
+		Assert.Equal(["The subscriber failed."], failures);
+		GC.KeepAlive(failureHandler);
+	}
+
+	[Fact]
+	public void OnMediaCaptured_WithoutAThrowingSubscriber_RaisesNoMediaCaptureFailed()
+	{
+		var failures = new List<string>();
+		EventHandler<MediaCaptureFailedEventArgs> failureHandler = (_, e) => failures.Add(e.FailureReason);
+		cameraView.MediaCaptureFailed += failureHandler;
+		cameraView.MediaCaptured += (_, _) => { };
+
+		((ICameraView)cameraView).OnMediaCaptured(new MemoryStream());
+
+		Assert.Empty(failures);
+		GC.KeepAlive(failureHandler);
+	}
+
+	[Fact]
+	public void OnMediaCaptured_WithAThrowingSubscriber_DoesNotCallTheSubscribersAfterIt()
+	{
+		var wasLaterSubscriberCalled = false;
+		EventHandler<MediaCapturedEventArgs> laterSubscriber = (_, _) => wasLaterSubscriberCalled = true;
+		cameraView.MediaCaptured += ThrowingSubscriber;
+		cameraView.MediaCaptured += laterSubscriber;
+
+		((ICameraView)cameraView).OnMediaCaptured(new MemoryStream());
+
+		Assert.False(wasLaterSubscriberCalled);
+		GC.KeepAlive(laterSubscriber);
+	}
+
+	[Theory(Timeout = (int)TestDuration.Short)]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task CaptureImage_WhenAMediaCapturedSubscriberThrows_ReturnsTheImageAndRaisesMediaCaptureFailedOnce(bool answersLaterOnAnotherThread)
+	{
+		var failures = new List<string>();
+		EventHandler<MediaCaptureFailedEventArgs> failureHandler = (_, e) => failures.Add(e.FailureReason);
+		cameraView.MediaCaptureFailed += failureHandler;
+		cameraView.MediaCaptured += ThrowingSubscriber;
+		var image = new MemoryStream();
+		Exception? answerException = null;
+		var answered = new TaskCompletionSource();
+
+		ValueTask TakePlatformPicture(CancellationToken token)
+		{
+			if (answersLaterOnAnotherThread)
+			{
+				_ = Task.Run(() =>
+				{
+					answerException = Record.Exception(() => ((ICameraView)cameraView).OnMediaCaptured(image));
+					answered.SetResult();
+				}, CancellationToken.None);
+			}
+			else
+			{
+				answerException = Record.Exception(() => ((ICameraView)cameraView).OnMediaCaptured(image));
+				answered.SetResult();
+			}
+
+			return ValueTask.CompletedTask;
+		}
+
+		var captured = await cameraView.CaptureImage(TakePlatformPicture, TestContext.Current.CancellationToken);
+		await answered.Task.WaitAsync(TestContext.Current.CancellationToken);
+
+		Assert.Same(image, captured);
+		Assert.Null(answerException);
+		Assert.Equal(["The subscriber failed."], failures);
+		GC.KeepAlive(failureHandler);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CaptureImage_AfterAMediaCapturedSubscriberThrew_CapturesAgain()
+	{
+		cameraView.MediaCaptured += ThrowingSubscriber;
+
+		ValueTask TakePlatformPicture(CancellationToken token)
+		{
+			((ICameraView)cameraView).OnMediaCaptured(new MemoryStream());
+			return ValueTask.CompletedTask;
+		}
+
+		var first = await cameraView.CaptureImage(TakePlatformPicture, TestContext.Current.CancellationToken);
+		var second = await cameraView.CaptureImage(TakePlatformPicture, TestContext.Current.CancellationToken);
+
+		Assert.NotSame(first, second);
+	}
+
+	static void ThrowingSubscriber(object? sender, MediaCapturedEventArgs e) => throw new InvalidOperationException("The subscriber failed.");
+
+	[Fact]
 	public async Task StartVideoRecording_ShouldThrowException()
 	{
 		var imageData = new MemoryStream();
@@ -88,7 +191,7 @@ public class CameraViewTests : BaseViewTest
 
 		((ICameraView)cameraView).OnMediaCapturedFailed(failureMessage);
 
-		var mediaCaptureFailedEventArgs = await mediaCaptureFailedTcs.Task;
+		var mediaCaptureFailedEventArgs = await mediaCaptureFailedTcs.Task.WaitAsync(TestContext.Current.CancellationToken);
 
 		Assert.True(wasEventRaised);
 		Assert.Equal(failureMessage, mediaCaptureFailedEventArgs.FailureReason);
@@ -99,5 +202,183 @@ public class CameraViewTests : BaseViewTest
 			wasEventRaised = true;
 			mediaCaptureFailedTcs.SetResult(e);
 		}
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task OnErrorOccurred_RaisesErrorOccurredEvent()
+	{
+		Exception failureException = new CameraException("Proof that this test passes");
+
+		bool wasEventRaised = false;
+		var errorOccurredTcs = new TaskCompletionSource<ErrorOccurredEventArgs>();
+		cameraView.ErrorOccurred += HandleErrorOccurred;
+
+		((ICameraView)cameraView).OnErrorOccurred(failureException);
+
+		var errorOccurredEventArgs = await errorOccurredTcs.Task.WaitAsync(TestContext.Current.CancellationToken);
+
+		Assert.True(wasEventRaised);
+		Assert.Equal(failureException, errorOccurredEventArgs.Exception);
+
+		void HandleErrorOccurred(object? sender, ErrorOccurredEventArgs e)
+		{
+			cameraView.ErrorOccurred -= HandleErrorOccurred;
+			wasEventRaised = true;
+			errorOccurredTcs.SetResult(e);
+		}
+	}
+
+	// ICommand.Execute cannot return the task of the work that a command starts: an exception that escaped a command would reach no caller and
+	// end the app, and an app that binds the command in XAML cannot catch it. Without a handler (a view that is not shown, or whose handler was
+	// disconnected) every command fails: the failure must reach the app once, through the event that describes it.
+	[Fact]
+	public void CaptureImageCommand_WithoutHandler_RaisesMediaCaptureFailedOnceAndLetsNothingEscape()
+	{
+		var failures = new List<string>();
+		EventHandler<MediaCaptureFailedEventArgs> handleMediaCaptureFailed = (_, e) => failures.Add(e.FailureReason);
+		cameraView.MediaCaptureFailed += handleMediaCaptureFailed;
+
+		var escaped = ExecuteRecordingEscapedExceptions(() => cameraView.CaptureImageCommand.Execute(CancellationToken.None));
+
+		Assert.Empty(escaped);
+		Assert.Equal("Unable to retrieve Handler", Assert.Single(failures));
+		GC.KeepAlive(handleMediaCaptureFailed);
+	}
+
+	[Fact]
+	public void CaptureImageCommand_WithCancelledToken_EndsWithoutEventAndLetsNothingEscape()
+	{
+		var failures = new List<string>();
+		EventHandler<MediaCaptureFailedEventArgs> handleMediaCaptureFailed = (_, e) => failures.Add(e.FailureReason);
+		cameraView.MediaCaptureFailed += handleMediaCaptureFailed;
+		using var cancellationTokenSource = new CancellationTokenSource();
+		cancellationTokenSource.Cancel();
+
+		var escaped = ExecuteRecordingEscapedExceptions(() => cameraView.CaptureImageCommand.Execute(cancellationTokenSource.Token));
+
+		Assert.Empty(escaped);
+		Assert.Empty(failures);
+		GC.KeepAlive(handleMediaCaptureFailed);
+	}
+
+	[Fact]
+	public void StartCameraPreviewCommand_WithoutHandler_RaisesErrorOccurredOnceAndLetsNothingEscape()
+	{
+		var errors = new List<Exception>();
+		EventHandler<ErrorOccurredEventArgs> handleErrorOccurred = (_, e) => errors.Add(e.Exception);
+		cameraView.ErrorOccurred += handleErrorOccurred;
+
+		var escaped = ExecuteRecordingEscapedExceptions(() => cameraView.StartCameraPreviewCommand.Execute(CancellationToken.None));
+
+		Assert.Empty(escaped);
+		Assert.Equal("Unable to retrieve Handler", Assert.IsType<InvalidOperationException>(Assert.Single(errors)).Message);
+		GC.KeepAlive(handleErrorOccurred);
+	}
+
+	[Fact]
+	public void StopCameraPreviewCommand_WithoutHandler_RaisesErrorOccurredOnceAndLetsNothingEscape()
+	{
+		var errors = new List<Exception>();
+		EventHandler<ErrorOccurredEventArgs> handleErrorOccurred = (_, e) => errors.Add(e.Exception);
+		cameraView.ErrorOccurred += handleErrorOccurred;
+
+		var escaped = ExecuteRecordingEscapedExceptions(() => cameraView.StopCameraPreviewCommand.Execute(null));
+
+		Assert.Empty(escaped);
+		Assert.Equal("Unable to retrieve Handler", Assert.IsType<InvalidOperationException>(Assert.Single(errors)).Message);
+		GC.KeepAlive(handleErrorOccurred);
+	}
+
+	[Fact]
+	public void StartVideoRecordingCommand_WithoutHandler_RaisesMediaCaptureFailedOnceAndLetsNothingEscape()
+	{
+		var failures = new List<string>();
+		EventHandler<MediaCaptureFailedEventArgs> handleMediaCaptureFailed = (_, e) => failures.Add(e.FailureReason);
+		cameraView.MediaCaptureFailed += handleMediaCaptureFailed;
+		using var stream = new MemoryStream();
+
+		var escaped = ExecuteRecordingEscapedExceptions(() => cameraView.StartVideoRecordingCommand.Execute(stream));
+
+		Assert.Empty(escaped);
+		Assert.Equal("Unable to retrieve Handler", Assert.Single(failures));
+		GC.KeepAlive(handleMediaCaptureFailed);
+	}
+
+	[Fact]
+	public void StopVideoRecordingCommand_WithoutHandler_RaisesMediaCaptureFailedOnceAndLetsNothingEscape()
+	{
+		var failures = new List<string>();
+		EventHandler<MediaCaptureFailedEventArgs> handleMediaCaptureFailed = (_, e) => failures.Add(e.FailureReason);
+		cameraView.MediaCaptureFailed += handleMediaCaptureFailed;
+
+		var escaped = ExecuteRecordingEscapedExceptions(() => cameraView.StopVideoRecordingCommand.Execute(CancellationToken.None));
+
+		Assert.Empty(escaped);
+		Assert.Equal("Unable to retrieve Handler", Assert.Single(failures));
+		GC.KeepAlive(handleMediaCaptureFailed);
+	}
+
+	// An async void command posts its exceptions to the SynchronizationContext that was current when it started, which rethrows them in an
+	// app, and the app ends.
+	static IReadOnlyList<Exception> ExecuteRecordingEscapedExceptions(Action execute)
+	{
+		var recorder = new AsyncVoidExceptionRecorder();
+		var previous = SynchronizationContext.Current;
+		SynchronizationContext.SetSynchronizationContext(recorder);
+
+		try
+		{
+			execute();
+		}
+		catch (Exception ex)
+		{
+			recorder.Add(ex);
+		}
+		finally
+		{
+			SynchronizationContext.SetSynchronizationContext(previous);
+		}
+
+		return recorder.Exceptions;
+	}
+
+	sealed class AsyncVoidExceptionRecorder : SynchronizationContext
+	{
+		readonly List<Exception> exceptions = [];
+
+		public IReadOnlyList<Exception> Exceptions
+		{
+			get
+			{
+				lock (exceptions)
+				{
+					return [.. exceptions];
+				}
+			}
+		}
+
+		public void Add(Exception exception)
+		{
+			lock (exceptions)
+			{
+				exceptions.Add(exception);
+			}
+		}
+
+		public override void Post(SendOrPostCallback d, object? state)
+		{
+			try
+			{
+				d(state);
+			}
+			catch (Exception ex)
+			{
+				Add(ex);
+			}
+		}
+
+		public override void Send(SendOrPostCallback d, object? state) => Post(d, state);
+
+		public override SynchronizationContext CreateCopy() => this;
 	}
 }

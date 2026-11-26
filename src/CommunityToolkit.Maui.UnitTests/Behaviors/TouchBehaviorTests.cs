@@ -1,17 +1,18 @@
 ﻿using CommunityToolkit.Maui.Behaviors;
 using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.UnitTests.Mocks;
 using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Behaviors;
 
-public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElement>(new TouchBehavior(), new View())
+public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElement>(new TouchBehavior(), new MockView())
 {
 	readonly TouchBehavior touchBehavior = new();
 
 	[Fact]
 	public void VerifyAttachToViewSucceeds()
 	{
-		var view = new View();
+		var view = new MockView();
 		view.Behaviors.Add(touchBehavior);
 
 		Assert.Single(view.Behaviors.OfType<TouchBehavior>());
@@ -94,7 +95,7 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		const double updatedDefaultOpacity = 0.9;
 		const double updatedHoveredOpacity = 0.7;
 
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 		Assert.Null(touchBehavior.DefaultOpacity);
 		Assert.Null(touchBehavior.HoveredOpacity);
@@ -119,7 +120,7 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 	[Fact]
 	public void HoverEdgeCaseTests()
 	{
-		AttachTouchBehaviorToVisualElement(new View());
+		AttachTouchBehaviorToVisualElement(new MockView());
 		Assert.NotNull(touchBehavior.Element);
 		Assert.Throws<NotSupportedException>(() => touchBehavior.HandleHover((HoverStatus)(-1)));
 		Assert.Throws<NotSupportedException>(() => touchBehavior.HandleHover((HoverStatus)(Enum.GetValues<HoverStatus>().Length + 1)));
@@ -136,7 +137,7 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		const double updatedDefaultOpacity = 0.9;
 		const double updatedHoveredOpacity = 0.7;
 
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 		Assert.Null(touchBehavior.DefaultOpacity);
 		Assert.Null(touchBehavior.HoveredOpacity);
@@ -162,7 +163,7 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		const int updatedDefaultTranslation = 10;
 		const int updatedHoveredTranslation = 20;
 
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 		touchBehavior.DefaultTranslationX = updatedDefaultTranslation;
 		touchBehavior.DefaultTranslationY = updatedDefaultTranslation;
@@ -191,7 +192,7 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		const int updatedDefaultTranslation = 10;
 		const int updatedPressedTranslation = 20;
 
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 		touchBehavior.DefaultTranslationX = updatedDefaultTranslation;
 		touchBehavior.DefaultTranslationY = updatedDefaultTranslation;
@@ -220,7 +221,7 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		const int updatedDefaultScale = 10;
 		const int updatedHoveredScale = 20;
 
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 
 		touchBehavior.DefaultScale = updatedDefaultScale;
@@ -244,7 +245,7 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		const int updatedDefaultScale = 10;
 		const int updatedPressedScale = 20;
 
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 		touchBehavior.DefaultScale = updatedDefaultScale;
 		touchBehavior.PressedScale = updatedPressedScale;
@@ -267,7 +268,7 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		const int updatedDefaultRotation = 10;
 		const int updatedHoveredRotation = 20;
 
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 		touchBehavior.DefaultRotation = updatedDefaultRotation;
 		touchBehavior.DefaultRotationX = updatedDefaultRotation;
@@ -302,7 +303,7 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		const int updatedDefaultRotation = 10;
 		const int updatedPressedRotation = 20;
 
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 		touchBehavior.DefaultRotation = updatedDefaultRotation;
 		touchBehavior.DefaultRotationX = updatedDefaultRotation;
@@ -335,7 +336,7 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 	[Fact]
 	public async Task VerifyHoverBackgroundColorChange()
 	{
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 		var defaultColor = Colors.Red;
 		var hoverColor = Colors.Blue;
@@ -343,22 +344,22 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		touchBehavior.DefaultBackgroundColor = defaultColor;
 		touchBehavior.HoveredBackgroundColor = hoverColor;
 
-		Assert.Equal(TouchBehaviorDefaults.DefaultBackgroundColor, view.BackgroundColor);
+		Assert.Equal(TouchBehaviorDefaults.DefaultBackgroundColor, ShownBackgroundColor(view));
 
 		await touchBehavior.ForceUpdateState(TestContext.Current.CancellationToken, false);
-		Assert.Equal(defaultColor, view.BackgroundColor);
+		Assert.Equal(defaultColor, ShownBackgroundColor(view));
 
 		touchBehavior.HandleHover(HoverStatus.Entered);
-		Assert.Equal(hoverColor, view.BackgroundColor);
+		Assert.Equal(hoverColor, ShownBackgroundColor(view));
 
 		touchBehavior.HandleHover(HoverStatus.Exited);
-		Assert.Equal(defaultColor, view.BackgroundColor);
+		Assert.Equal(defaultColor, ShownBackgroundColor(view));
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task VerifyPressedBackgroundColorChange()
 	{
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 
 		var defaultColor = Colors.Red;
@@ -367,29 +368,29 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		touchBehavior.DefaultBackgroundColor = defaultColor;
 		touchBehavior.PressedBackgroundColor = pressedColor;
 
-		Assert.Equal(TouchBehaviorDefaults.DefaultBackgroundColor, view.BackgroundColor);
+		Assert.Equal(TouchBehaviorDefaults.DefaultBackgroundColor, ShownBackgroundColor(view));
 
 		await touchBehavior.ForceUpdateState(TestContext.Current.CancellationToken, false);
-		Assert.Equal(defaultColor, view.BackgroundColor);
+		Assert.Equal(defaultColor, ShownBackgroundColor(view));
 
 		touchBehavior.HandleTouch(TouchStatus.Started);
-		Assert.Equal(pressedColor, view.BackgroundColor);
+		Assert.Equal(pressedColor, ShownBackgroundColor(view));
 
 		touchBehavior.HandleTouch(TouchStatus.Canceled);
-		Assert.Equal(defaultColor, view.BackgroundColor);
+		Assert.Equal(defaultColor, ShownBackgroundColor(view));
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task TestRaiseLongPressCompleted()
 	{
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 		var hasLongPressCompleted = false;
 		var longPressCompletedTCS = new TaskCompletionSource<bool>();
 		touchBehavior.LongPressCompleted += HandleLongPressCompleted;
 
 		touchBehavior.RaiseLongPressCompleted();
-		hasLongPressCompleted = await longPressCompletedTCS.Task;
+		hasLongPressCompleted = await longPressCompletedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 
 		Assert.True(hasLongPressCompleted);
 
@@ -405,7 +406,7 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task TestRaiseEvent()
 	{
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 		var hasTouchCompleted = false;
 		var touchCompletedTCS = new TaskCompletionSource<bool>();
@@ -414,7 +415,7 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		Assert.False(hasTouchCompleted);
 
 		touchBehavior.RaiseTouchGestureCompleted();
-		hasTouchCompleted = await touchCompletedTCS.Task;
+		hasTouchCompleted = await touchCompletedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 
 		Assert.True(hasTouchCompleted);
 
@@ -432,7 +433,7 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 	{
 		TouchInteractionStatus? firstInteractionResult = null, finalInteractionResult = null;
 
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 
 		var interactionStatusChangedCompletedTCS = new TaskCompletionSource<TouchInteractionStatus>();
@@ -443,14 +444,14 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		Assert.Equal(firstInteractionResult, finalInteractionResult);
 
 		touchBehavior.HandleUserInteraction(TouchInteractionStatus.Started);
-		firstInteractionResult = await interactionStatusChangedCompletedTCS.Task;
+		firstInteractionResult = await interactionStatusChangedCompletedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 
 		Assert.Equal(TouchInteractionStatus.Started, firstInteractionResult);
 		Assert.Equal(firstInteractionResult, touchBehavior.CurrentInteractionStatus);
 
 		interactionStatusChangedCompletedTCS = new TaskCompletionSource<TouchInteractionStatus>();
 		touchBehavior.HandleUserInteraction(TouchInteractionStatus.Completed);
-		finalInteractionResult = await interactionStatusChangedCompletedTCS.Task;
+		finalInteractionResult = await interactionStatusChangedCompletedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 
 		Assert.Equal(TouchInteractionStatus.Completed, finalInteractionResult);
 		Assert.Equal(finalInteractionResult, touchBehavior.CurrentInteractionStatus);
@@ -469,7 +470,7 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 	{
 		HoverStatus? firstHoverStatusResult = null, finalHoverStatusResult = null;
 
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 
 		var hoverStatusChangedTCS = new TaskCompletionSource<HoverStatus>();
@@ -480,14 +481,14 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		Assert.Equal(firstHoverStatusResult, finalHoverStatusResult);
 
 		touchBehavior.HandleHover(HoverStatus.Entered);
-		firstHoverStatusResult = await hoverStatusChangedTCS.Task;
+		firstHoverStatusResult = await hoverStatusChangedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 
 		Assert.Equal(HoverStatus.Entered, firstHoverStatusResult);
 		Assert.Equal(firstHoverStatusResult, touchBehavior.CurrentHoverStatus);
 
 		hoverStatusChangedTCS = new TaskCompletionSource<HoverStatus>();
 		touchBehavior.HandleHover(HoverStatus.Exited);
-		finalHoverStatusResult = await hoverStatusChangedTCS.Task;
+		finalHoverStatusResult = await hoverStatusChangedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 
 		Assert.Equal(HoverStatus.Exited, finalHoverStatusResult);
 		Assert.Equal(finalHoverStatusResult, touchBehavior.CurrentHoverStatus);
@@ -506,7 +507,7 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 	{
 		HoverState? firstHoverStateResult = null, finalHoverStateResult = null;
 
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 
 		var hoverStateChangedTCS = new TaskCompletionSource<HoverState>();
@@ -517,14 +518,14 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		Assert.Equal(firstHoverStateResult, finalHoverStateResult);
 
 		touchBehavior.HandleHover(HoverStatus.Entered);
-		firstHoverStateResult = await hoverStateChangedTCS.Task;
+		firstHoverStateResult = await hoverStateChangedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 
 		Assert.Equal(HoverState.Hovered, firstHoverStateResult);
 		Assert.Equal(firstHoverStateResult, touchBehavior.CurrentHoverState);
 
 		hoverStateChangedTCS = new TaskCompletionSource<HoverState>();
 		touchBehavior.HandleHover(HoverStatus.Exited);
-		finalHoverStateResult = await hoverStateChangedTCS.Task;
+		finalHoverStateResult = await hoverStateChangedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 
 		Assert.Equal(HoverState.Default, finalHoverStateResult);
 		Assert.Equal(finalHoverStateResult, touchBehavior.CurrentHoverState);
@@ -538,6 +539,45 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		}
 	}
 
+	// This target framework has no platform view, so the behavior itself raises the Clicked of a Button for a tap.
+	[Fact]
+	public void VerifyCompletedTouchClicksAButtonWithoutAPlatformViewOnce()
+	{
+		var clicks = 0;
+		var button = new Button();
+		button.Clicked += (_, _) => clicks++;
+		AttachTouchBehaviorToVisualElement(button);
+
+		Assert.False(touchBehavior.IsClickedRaisedByPlatformView);
+
+		touchBehavior.HandleTouch(TouchStatus.Started);
+		touchBehavior.HandleTouch(TouchStatus.Completed);
+		Assert.Equal(1, clicks);
+
+		touchBehavior.HandleTouch(TouchStatus.Started);
+		touchBehavior.HandleTouch(TouchStatus.Canceled);
+		Assert.Equal(1, clicks);
+	}
+
+	// The hover status is updated before the hover state, so a HoverStatusChanged handler still reads the previous state.
+	[Fact]
+	public void VerifyHoverStateChangedHandlersSeeTheHoverStatusOfTheSameChange()
+	{
+		var view = new MockView();
+		AttachTouchBehaviorToVisualElement(view);
+
+		var statesSeen = new List<(HoverState State, HoverStatus Status)>();
+		var statusesSeen = new List<(HoverStatus Status, HoverState State)>();
+		touchBehavior.HoverStateChanged += (_, e) => statesSeen.Add((e.State, touchBehavior.CurrentHoverStatus));
+		touchBehavior.HoverStatusChanged += (_, e) => statusesSeen.Add((e.Status, touchBehavior.CurrentHoverState));
+
+		touchBehavior.HandleHover(HoverStatus.Entered);
+		touchBehavior.HandleHover(HoverStatus.Exited);
+
+		Assert.Equal([(HoverState.Hovered, HoverStatus.Entered), (HoverState.Default, HoverStatus.Exited)], statesSeen);
+		Assert.Equal([(HoverStatus.Entered, HoverState.Default), (HoverStatus.Exited, HoverState.Hovered)], statusesSeen);
+	}
+
 	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task TestRaiseTouchGestureCompletedEvent()
 	{
@@ -547,7 +587,7 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		const bool commandParameter = true;
 		touchBehavior.CommandParameter = commandParameter;
 
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 
 		var touchGestureCompletedTCS = new TaskCompletionSource<object?>();
@@ -558,13 +598,13 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		Assert.Null(completedTouchGestureCompletedCommandParameter);
 
 		touchBehavior.HandleTouch(TouchStatus.Started);
-		startedTouchStateChanged = await touchStateChangedTCS.Task;
+		startedTouchStateChanged = await touchStateChangedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 		Assert.Equal(TouchState.Pressed, startedTouchStateChanged);
 
 		touchStateChangedTCS = new TaskCompletionSource<TouchState>();
 		touchBehavior.HandleTouch(TouchStatus.Completed);
-		completedTouchGestureCompletedCommandParameter = await touchGestureCompletedTCS.Task;
-		completedTouchStateChanged = await touchStateChangedTCS.Task;
+		completedTouchGestureCompletedCommandParameter = await touchGestureCompletedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
+		completedTouchStateChanged = await touchStateChangedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 
 		Assert.Equal(commandParameter, completedTouchGestureCompletedCommandParameter);
 		Assert.Equal(completedTouchGestureCompletedCommandParameter, touchBehavior.CommandParameter);
@@ -574,12 +614,12 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		touchStateChangedTCS = new TaskCompletionSource<TouchState>();
 
 		touchBehavior.HandleTouch(TouchStatus.Started);
-		await touchStateChangedTCS.Task;
+		await touchStateChangedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 
 		touchStateChangedTCS = new TaskCompletionSource<TouchState>();
 		touchBehavior.HandleTouch(TouchStatus.Canceled);
 
-		canceledTouchStateChanged = await touchStateChangedTCS.Task;
+		canceledTouchStateChanged = await touchStateChangedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 
 		Assert.Equal(TouchStatus.Canceled, touchBehavior.CurrentTouchStatus);
 		Assert.Equal(TouchState.Default, canceledTouchStateChanged);
@@ -611,7 +651,7 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		touchBehavior.LongPressCommandParameter = longPressCompletedParameter;
 		touchBehavior.CurrentInteractionStatus = TouchInteractionStatus.Started;
 
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 
 		var longPressCompletedTCS = new TaskCompletionSource<object?>();
@@ -622,8 +662,8 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		Assert.Null(longPressCompletedCommandParameter);
 
 		touchBehavior.RaiseLongPressCompleted();
-		await longPressCommandTCS.Task;
-		raiseLongPressCompletedCommandParameter = await longPressCompletedTCS.Task;
+		await longPressCommandTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
+		raiseLongPressCompletedCommandParameter = await longPressCompletedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 
 		Assert.Equal(longPressCompletedParameter, raiseLongPressCompletedCommandParameter);
 
@@ -631,8 +671,8 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		longPressCommandTCS = new TaskCompletionSource();
 
 		touchBehavior.HandleTouch(TouchStatus.Started);
-		longPressCompletedCommandParameter = await longPressCompletedTCS.Task;
-		await longPressCommandTCS.Task;
+		longPressCompletedCommandParameter = await longPressCompletedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
+		await longPressCommandTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 		touchBehavior.HandleTouch(TouchStatus.Completed);
 
 		Assert.Equal(longPressCompletedParameter, longPressCompletedCommandParameter);
@@ -643,8 +683,8 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		touchBehavior.HandleUserInteraction(TouchInteractionStatus.Started);
 
 		touchBehavior.HandleTouch(TouchStatus.Started);
-		longPressCanceledTouchGestureCompletedCommandParameter = await longPressCompletedTCS.Task;
-		await longPressCommandTCS.Task;
+		longPressCanceledTouchGestureCompletedCommandParameter = await longPressCompletedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
+		await longPressCommandTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 		touchBehavior.HandleTouch(TouchStatus.Canceled);
 
 		Assert.Equal(longPressCompletedParameter, longPressCanceledTouchGestureCompletedCommandParameter);
@@ -668,7 +708,7 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 	public async Task VerifyIsToggledChangesState()
 	{
 		TouchStatus? touchStatus;
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 
 		var touchStatusChangedTCS = new TaskCompletionSource<TouchStatus>();
@@ -678,25 +718,25 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 
 		touchStatusChangedTCS = new TaskCompletionSource<TouchStatus>();
 		touchBehavior.HandleTouch(TouchStatus.Started);
-		touchStatus = await touchStatusChangedTCS.Task;
+		touchStatus = await touchStatusChangedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 
 		Assert.Equal(TouchStatus.Started, touchStatus);
 
 		touchStatusChangedTCS = new TaskCompletionSource<TouchStatus>();
 		touchBehavior.HandleTouch(TouchStatus.Completed);
-		touchStatus = await touchStatusChangedTCS.Task;
+		touchStatus = await touchStatusChangedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 
 		Assert.Equal(TouchStatus.Completed, touchStatus);
 
 		touchStatusChangedTCS = new TaskCompletionSource<TouchStatus>();
 		touchBehavior.HandleTouch(TouchStatus.Started);
-		touchStatus = await touchStatusChangedTCS.Task;
+		touchStatus = await touchStatusChangedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 
 		Assert.Equal(TouchStatus.Started, touchStatus);
 
 		touchStatusChangedTCS = new TaskCompletionSource<TouchStatus>();
 		touchBehavior.HandleTouch(TouchStatus.Completed);
-		touchStatus = await touchStatusChangedTCS.Task;
+		touchStatus = await touchStatusChangedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 
 		Assert.Equal(TouchStatus.Completed, touchStatus);
 
@@ -713,7 +753,7 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 	public void CanExecuteTest()
 	{
 		var canExecute = false;
-		var view = new View();
+		var view = new MockView();
 
 		var touchBehaviorCommandTCS = new TaskCompletionSource();
 
@@ -774,12 +814,12 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		// element is null
 		Assert.False(touchCompletedTCS.Task.IsCompleted);
 
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 
 		touchBehavior.RaiseTouchGestureCompleted();
-		var touchCompletedResult = await touchCompletedTCS.Task;
-		var commandResult = await touchCommandTCS.Task;
+		var touchCompletedResult = await touchCompletedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
+		var commandResult = await touchCommandTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 
 		Assert.Equal(touchGestureCompletedParameter, touchCompletedResult);
 		Assert.True(commandResult);
@@ -816,12 +856,12 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		// element is null
 		Assert.False(longPressCompletedTCS.Task.IsCompleted);
 
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 
 		touchBehavior.RaiseLongPressCompleted();
-		var longPressCompletedResult = await longPressCompletedTCS.Task;
-		var longPressCommandResult = await longPressCommandTCS.Task;
+		var longPressCompletedResult = await longPressCompletedTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
+		var longPressCommandResult = await longPressCommandTCS.Task.WaitAsync(TestContext.Current.CancellationToken);
 
 		// Event fires and LongPressCommand executes when Element is not null
 		Assert.Equal(longPressCompletedParameter, longPressCompletedResult);
@@ -1003,10 +1043,10 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 	[Fact]
 	public void ChangeVisualElementTest()
 	{
-		var view = new View();
+		var view = new MockView();
 		AttachTouchBehaviorToVisualElement(view);
 
-		Assert.IsType<View>(touchBehavior.Element);
+		Assert.IsType<View>(touchBehavior.Element, exactMatch: false);
 
 		var button = new Button();
 		AttachTouchBehaviorToVisualElement(button);
@@ -1095,23 +1135,512 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 
 		// Verify Default is set when Hover Active but not set
 		touchBehavior.HandleHover(HoverStatus.Entered);
-		Assert.Equal(touchBehavior.DefaultBackgroundColor, image.BackgroundColor);
+		Assert.Equal(touchBehavior.DefaultBackgroundColor, ShownBackgroundColor(image));
 
 		touchBehavior.HoveredBackgroundColor = Colors.RosyBrown;
 
 		// Verify Pressed is set when Hover + Press simultaneously active
 		touchBehavior.HandleTouch(TouchStatus.Started);
 		touchBehavior.HandleHover(HoverStatus.Entered);
-		Assert.Equal(touchBehavior.PressedBackgroundColor, image.BackgroundColor);
+		Assert.Equal(touchBehavior.PressedBackgroundColor, ShownBackgroundColor(image));
 
 		// Verify Hovered is set when Hover active
 		touchBehavior.HandleTouch(TouchStatus.Completed);
-		Assert.Equal(touchBehavior.HoveredBackgroundColor, image.BackgroundColor);
+		Assert.Equal(touchBehavior.HoveredBackgroundColor, ShownBackgroundColor(image));
 
 		// Verify Default is set when neither active
 		touchBehavior.HandleHover(HoverStatus.Exited);
-		Assert.Equal(touchBehavior.DefaultBackgroundColor, image.BackgroundColor);
+		Assert.Equal(touchBehavior.DefaultBackgroundColor, ShownBackgroundColor(image));
 	}
+
+	// A colour that the behavior set on the element would take the place of the binding or DynamicResource, and the element would stop
+	// following its source.
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public void VerifyBackgroundColorFromABindingOrDynamicResourceKeepsFollowingItsSource(bool isDynamicResource, bool touchFirst)
+	{
+		const string colorKey = "TouchBackground";
+		var viewModel = new BackgroundColorViewModel { Color = Colors.Red };
+		var view = new MockView { BindingContext = viewModel, Resources = new ResourceDictionary { [colorKey] = Colors.Red } };
+
+		if (isDynamicResource)
+		{
+			view.SetDynamicResource(VisualElement.BackgroundColorProperty, colorKey);
+		}
+		else
+		{
+			view.SetBinding(VisualElement.BackgroundColorProperty, nameof(BackgroundColorViewModel.Color));
+		}
+
+		AttachTouchBehaviorToVisualElement(view);
+		Assert.Equal(Colors.Red, ShownBackgroundColor(view));
+
+		if (touchFirst)
+		{
+			touchBehavior.HandleTouch(TouchStatus.Started);
+			touchBehavior.HandleTouch(TouchStatus.Completed);
+			Assert.Equal(Colors.Red, ShownBackgroundColor(view));
+		}
+
+		if (isDynamicResource)
+		{
+			view.Resources[colorKey] = Colors.Green;
+		}
+		else
+		{
+			viewModel.Color = Colors.Green;
+		}
+
+		Assert.Equal(Colors.Green, ShownBackgroundColor(view));
+	}
+
+	// A colour that the attach set as a value would hide the app's source for good, also one without a colour yet (a CollectionView item
+	// gets its BindingContext after the attach).
+	[Theory]
+	[InlineData("Binding")]
+	[InlineData("BindingContextAfterTheAttach")]
+	[InlineData("DynamicResource")]
+	[InlineData("Style")]
+	public void VerifyBackgroundColorSourceWithoutAColorAtTheAttachShowsItsLaterColor(string source)
+	{
+		const string colorKey = "TouchBackground";
+		var viewModel = new BackgroundColorViewModel { Color = null };
+		var view = new MockView { Resources = new ResourceDictionary { [colorKey] = null! } };
+
+		switch (source)
+		{
+			case "Binding":
+				view.BindingContext = viewModel;
+				view.SetBinding(VisualElement.BackgroundColorProperty, nameof(BackgroundColorViewModel.Color));
+				break;
+			case "BindingContextAfterTheAttach":
+				view.SetBinding(VisualElement.BackgroundColorProperty, nameof(BackgroundColorViewModel.Color));
+				break;
+			case "DynamicResource":
+				view.SetDynamicResource(VisualElement.BackgroundColorProperty, colorKey);
+				break;
+			case "Style":
+				view.Style = CreateBackgroundStyle(null);
+				break;
+		}
+
+		touchBehavior.PressedScale = 0.9;
+		AttachTouchBehaviorToVisualElement(view);
+		touchBehavior.HandleTouch(TouchStatus.Started);
+		touchBehavior.HandleTouch(TouchStatus.Completed);
+		Assert.Null(view.BackgroundColor);
+
+		switch (source)
+		{
+			case "Binding":
+				viewModel.Color = Colors.Green;
+				break;
+			case "BindingContextAfterTheAttach":
+				viewModel.Color = Colors.Green;
+				view.BindingContext = viewModel;
+				break;
+			case "DynamicResource":
+				view.Resources[colorKey] = Colors.Green;
+				break;
+			case "Style":
+				view.Style = CreateBackgroundStyle(Colors.Green);
+				break;
+		}
+
+		Assert.Equal(Colors.Green, ShownBackgroundColor(view));
+	}
+
+	[Fact]
+	public void VerifyBackgroundBindingWithoutABrushShowsItsLatestBrushWhenTheStateColorEnds()
+	{
+		var viewModel = new BackgroundColorViewModel();
+		var view = new MockView { BackgroundColor = Colors.Red, BindingContext = viewModel };
+		view.SetBinding(VisualElement.BackgroundProperty, nameof(BackgroundColorViewModel.Brush));
+		touchBehavior.PressedBackgroundColor = Colors.Yellow;
+		AttachTouchBehaviorToVisualElement(view);
+
+		touchBehavior.HandleTouch(TouchStatus.Started);
+		Assert.Equal(Colors.Yellow, ShownBackgroundColor(view));
+
+		var appBrush = new SolidColorBrush(Colors.Blue);
+		viewModel.Brush = appBrush;
+		Assert.Equal(Colors.Yellow, ShownBackgroundColor(view));
+
+		touchBehavior.HandleTouch(TouchStatus.Completed);
+		Assert.Same(appBrush, view.Background);
+	}
+
+	static Style CreateBackgroundStyle(Color? color) => new(typeof(MockView))
+	{
+		Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = color } }
+	};
+
+	[Theory]
+	[InlineData("Binding")]
+	[InlineData("DynamicResource")]
+	[InlineData("LocalValue")]
+	[InlineData("Style")]
+	public void VerifyStateWithoutAColorOfItsOwnGivesTheAppsBackgroundColorBack(string source)
+	{
+		const string colorKey = "TouchBackground";
+		var viewModel = new BackgroundColorViewModel { Color = Colors.Red };
+		var view = new MockView { BindingContext = viewModel, Resources = new ResourceDictionary { [colorKey] = Colors.Red } };
+
+		switch (source)
+		{
+			case "Binding":
+				view.SetBinding(VisualElement.BackgroundColorProperty, nameof(BackgroundColorViewModel.Color));
+				break;
+			case "DynamicResource":
+				view.SetDynamicResource(VisualElement.BackgroundColorProperty, colorKey);
+				break;
+			case "LocalValue":
+				view.BackgroundColor = Colors.Red;
+				break;
+			case "Style":
+				view.Style = CreateBackgroundStyle(Colors.Red);
+				break;
+		}
+
+		touchBehavior.PressedBackgroundColor = Colors.Yellow;
+		AttachTouchBehaviorToVisualElement(view);
+		Assert.Equal(Colors.Red, ShownBackgroundColor(view));
+
+		touchBehavior.HandleTouch(TouchStatus.Started);
+		Assert.Equal(Colors.Yellow, ShownBackgroundColor(view));
+
+		touchBehavior.HandleTouch(TouchStatus.Completed);
+		Assert.Equal(Colors.Red, ShownBackgroundColor(view));
+
+		switch (source)
+		{
+			case "Binding":
+				viewModel.Color = Colors.Green;
+				break;
+			case "DynamicResource":
+				view.Resources[colorKey] = Colors.Green;
+				break;
+			case "LocalValue":
+				view.BackgroundColor = Colors.Green;
+				break;
+			case "Style":
+				view.Style = CreateBackgroundStyle(Colors.Green);
+				break;
+		}
+
+		Assert.Equal(Colors.Green, ShownBackgroundColor(view));
+
+		touchBehavior.HandleTouch(TouchStatus.Started);
+		Assert.Equal(Colors.Yellow, ShownBackgroundColor(view));
+
+		touchBehavior.HandleTouch(TouchStatus.Completed);
+		Assert.Equal(Colors.Green, ShownBackgroundColor(view));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void VerifyAppColorChangedWhileTheHoveredColorIsShownAppearsWhenTheHoverEnds(bool isDynamicResource)
+	{
+		const string colorKey = "TouchBackground";
+		var viewModel = new BackgroundColorViewModel { Color = Colors.Red };
+		var view = new MockView { BindingContext = viewModel, Resources = new ResourceDictionary { [colorKey] = Colors.Red } };
+
+		if (isDynamicResource)
+		{
+			view.SetDynamicResource(VisualElement.BackgroundColorProperty, colorKey);
+		}
+		else
+		{
+			view.SetBinding(VisualElement.BackgroundColorProperty, nameof(BackgroundColorViewModel.Color));
+		}
+
+		touchBehavior.HoveredBackgroundColor = Colors.Yellow;
+		AttachTouchBehaviorToVisualElement(view);
+
+		touchBehavior.HandleHover(HoverStatus.Entered);
+		Assert.Equal(Colors.Yellow, ShownBackgroundColor(view));
+
+		if (isDynamicResource)
+		{
+			view.Resources[colorKey] = Colors.Green;
+		}
+		else
+		{
+			viewModel.Color = Colors.Green;
+		}
+
+		Assert.Equal(Colors.Yellow, ShownBackgroundColor(view));
+
+		touchBehavior.HandleHover(HoverStatus.Exited);
+		Assert.Equal(Colors.Green, ShownBackgroundColor(view));
+	}
+
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	public void VerifyUnpaintedElementKeepsTheColorOfTheAttach(bool hasPressedColor, bool hasHoveredColor)
+	{
+		var view = new MockView();
+		touchBehavior.PressedScale = 0.9;
+		touchBehavior.PressedBackgroundColor = hasPressedColor ? Colors.Yellow : null;
+		touchBehavior.HoveredBackgroundColor = hasHoveredColor ? Colors.Yellow : null;
+		var attachColor = TouchBehaviorDefaults.DefaultBackgroundColor;
+
+		AttachTouchBehaviorToVisualElement(view);
+		Assert.Equal(attachColor, ShownBackgroundColor(view));
+
+		touchBehavior.HandleTouch(TouchStatus.Started);
+		Assert.Equal(hasPressedColor ? Colors.Yellow : attachColor, ShownBackgroundColor(view));
+
+		touchBehavior.HandleTouch(TouchStatus.Completed);
+		Assert.Equal(attachColor, ShownBackgroundColor(view));
+
+		touchBehavior.HandleHover(HoverStatus.Entered);
+		Assert.Equal(hasHoveredColor ? Colors.Yellow : attachColor, ShownBackgroundColor(view));
+
+		touchBehavior.HandleHover(HoverStatus.Exited);
+		Assert.Equal(attachColor, ShownBackgroundColor(view));
+
+		touchBehavior.Element = null;
+		Assert.Equal(attachColor, ShownBackgroundColor(view));
+	}
+
+	[Theory]
+	[InlineData("Binding")]
+	[InlineData("DynamicResource")]
+	[InlineData("LocalValue")]
+	[InlineData("Style")]
+	public void VerifyDetachWhileAStateColorIsShownGivesTheAppsBackgroundColorBack(string source)
+	{
+		const string colorKey = "TouchBackground";
+		var viewModel = new BackgroundColorViewModel { Color = Colors.Red };
+		var view = new MockView { BindingContext = viewModel, Resources = new ResourceDictionary { [colorKey] = Colors.Red } };
+
+		switch (source)
+		{
+			case "Binding":
+				view.SetBinding(VisualElement.BackgroundColorProperty, nameof(BackgroundColorViewModel.Color));
+				break;
+			case "DynamicResource":
+				view.SetDynamicResource(VisualElement.BackgroundColorProperty, colorKey);
+				break;
+			case "LocalValue":
+				view.BackgroundColor = Colors.Red;
+				break;
+			case "Style":
+				view.Style = CreateBackgroundStyle(Colors.Red);
+				break;
+		}
+
+		touchBehavior.HoveredBackgroundColor = Colors.Yellow;
+		AttachTouchBehaviorToVisualElement(view);
+
+		touchBehavior.HandleHover(HoverStatus.Entered);
+		Assert.Equal(Colors.Yellow, ShownBackgroundColor(view));
+
+		touchBehavior.Element = null;
+		Assert.Equal(Colors.Red, ShownBackgroundColor(view));
+
+		ChangeAppColor(Colors.Green);
+		Assert.Equal(Colors.Green, ShownBackgroundColor(view));
+
+		// Attached again while the hover goes on, so the hovered colour shows until the hover ends
+		touchBehavior.Element = view;
+		Assert.Equal(Colors.Yellow, ShownBackgroundColor(view));
+
+		touchBehavior.HandleHover(HoverStatus.Exited);
+		Assert.Equal(Colors.Green, ShownBackgroundColor(view));
+
+		ChangeAppColor(Colors.Red);
+		Assert.Equal(Colors.Red, ShownBackgroundColor(view));
+
+		void ChangeAppColor(Color color)
+		{
+			switch (source)
+			{
+				case "Binding":
+					viewModel.Color = color;
+					break;
+				case "DynamicResource":
+					view.Resources[colorKey] = color;
+					break;
+				case "LocalValue":
+					view.BackgroundColor = color;
+					break;
+				case "Style":
+					view.Style = CreateBackgroundStyle(color);
+					break;
+			}
+		}
+	}
+
+	[Fact]
+	public void VerifyColorTheAppSetWhileAStateColorIsShownStaysAfterTheDetach()
+	{
+		var view = new MockView { BackgroundColor = Colors.Red };
+		touchBehavior.HoveredBackgroundColor = Colors.Yellow;
+		AttachTouchBehaviorToVisualElement(view);
+
+		touchBehavior.HandleHover(HoverStatus.Entered);
+		Assert.Equal(Colors.Yellow, ShownBackgroundColor(view));
+
+		view.BackgroundColor = Colors.Green;
+		touchBehavior.Element = null;
+
+		Assert.Equal(Colors.Green, ShownBackgroundColor(view));
+	}
+
+	[Fact]
+	public void VerifyStateColorLeavesTheAppsBackgroundColorAlone()
+	{
+		var view = new MockView { BackgroundColor = Colors.Red };
+		touchBehavior.PressedBackgroundColor = Colors.Yellow;
+		AttachTouchBehaviorToVisualElement(view);
+
+		var backgroundColorChanges = new List<Color?>();
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == VisualElement.BackgroundColorProperty.PropertyName)
+			{
+				backgroundColorChanges.Add(view.BackgroundColor);
+			}
+		};
+
+		touchBehavior.HandleTouch(TouchStatus.Started);
+		Assert.Equal(Colors.Yellow, ShownBackgroundColor(view));
+		Assert.Equal(Colors.Red, view.BackgroundColor);
+
+		touchBehavior.HandleTouch(TouchStatus.Completed);
+		Assert.Equal(Colors.Red, ShownBackgroundColor(view));
+
+		touchBehavior.HandleTouch(TouchStatus.Started);
+		touchBehavior.Element = null;
+		Assert.Equal(Colors.Red, ShownBackgroundColor(view));
+		Assert.Empty(backgroundColorChanges);
+		Assert.True(Brush.IsNullOrEmpty(view.Background));
+	}
+
+	[Fact]
+	public void VerifyColorTheAppSetWhileAStateColorIsShownAppearsWhenTheStateEnds()
+	{
+		var view = new MockView { BackgroundColor = Colors.Red };
+		touchBehavior.PressedBackgroundColor = Colors.Yellow;
+		AttachTouchBehaviorToVisualElement(view);
+
+		touchBehavior.HandleTouch(TouchStatus.Started);
+		view.BackgroundColor = Colors.Green;
+		Assert.Equal(Colors.Yellow, ShownBackgroundColor(view));
+
+		touchBehavior.HandleTouch(TouchStatus.Completed);
+		Assert.Equal(Colors.Green, ShownBackgroundColor(view));
+	}
+
+	[Fact]
+	public void VerifyBackgroundTheAppSetWhileAStateColorIsShownStays()
+	{
+		var view = new MockView { BackgroundColor = Colors.Red };
+		touchBehavior.PressedBackgroundColor = Colors.Yellow;
+		AttachTouchBehaviorToVisualElement(view);
+
+		touchBehavior.HandleTouch(TouchStatus.Started);
+		var appBrush = new SolidColorBrush(Colors.Blue);
+		view.Background = appBrush;
+
+		touchBehavior.HandleTouch(TouchStatus.Completed);
+		touchBehavior.HandleTouch(TouchStatus.Started);
+		touchBehavior.Element = null;
+
+		Assert.Same(appBrush, view.Background);
+		Assert.Equal(Colors.Blue, appBrush.Color);
+	}
+
+	[Fact]
+	public void VerifyBackgroundTheAppSetWhileAStateColorIsShownStaysAfterTheDetach()
+	{
+		var view = new MockView { BackgroundColor = Colors.Red };
+		touchBehavior.PressedBackgroundColor = Colors.Yellow;
+		AttachTouchBehaviorToVisualElement(view);
+
+		touchBehavior.HandleTouch(TouchStatus.Started);
+		var appBrush = new SolidColorBrush(Colors.Blue);
+		view.Background = appBrush;
+		touchBehavior.Element = null;
+
+		Assert.Same(appBrush, view.Background);
+		Assert.Equal(Colors.Blue, appBrush.Color);
+	}
+
+	[Fact]
+	public void VerifyElementWithABackgroundOfItsOwnKeepsIt()
+	{
+		var appBrush = new SolidColorBrush(Colors.Blue);
+		var view = new MockView { Background = appBrush };
+		touchBehavior.PressedBackgroundColor = Colors.Yellow;
+		AttachTouchBehaviorToVisualElement(view);
+
+		touchBehavior.HandleTouch(TouchStatus.Started);
+		Assert.Same(appBrush, view.Background);
+		Assert.Equal(Colors.Blue, appBrush.Color);
+
+		touchBehavior.HandleTouch(TouchStatus.Completed);
+		Assert.Same(appBrush, view.Background);
+	}
+
+	[Fact]
+	public async Task VerifyAppBackgroundSetDuringTheGiveBackAnimationStays()
+	{
+		var view = new MockView { BackgroundColor = Colors.Red };
+		view.EnableAnimations();
+		touchBehavior.PressedBackgroundColor = Colors.Yellow;
+		touchBehavior.PressedAnimationDuration = 0;
+		touchBehavior.DefaultAnimationDuration = 400;
+		AttachTouchBehaviorToVisualElement(view);
+
+		touchBehavior.HandleTouch(TouchStatus.Started);
+		touchBehavior.HandleTouch(TouchStatus.Completed);
+		await Task.Delay(60, TestContext.Current.CancellationToken);
+		var appBrush = new SolidColorBrush(Colors.Blue);
+		view.Background = appBrush;
+		await Task.Delay(1500, TestContext.Current.CancellationToken);
+
+		Assert.Same(appBrush, view.Background);
+	}
+
+	[Fact]
+	public void VerifyVisualStateBackgroundOverTheBehaviorsBrushDoesNotLeaveItBehind()
+	{
+		var view = new MockView { BackgroundColor = Colors.Red };
+		VisualStateManager.SetVisualStateGroups(view,
+		[
+			new VisualStateGroup
+			{
+				Name = "CommonStates",
+				States =
+				{
+					new VisualState { Name = "Normal" },
+					new VisualState { Name = "Disabled", Setters = { new Setter { Property = VisualElement.BackgroundProperty, Value = new SolidColorBrush(Colors.Gray) } } }
+				}
+			}
+		]);
+		touchBehavior.HoveredBackgroundColor = Colors.Blue;
+		AttachTouchBehaviorToVisualElement(view);
+
+		touchBehavior.HandleHover(HoverStatus.Entered);
+		view.IsEnabled = false;
+		touchBehavior.HandleHover(HoverStatus.Exited);
+		view.IsEnabled = true;
+		Assert.Equal(Colors.Red, ShownBackgroundColor(view));
+
+		touchBehavior.HandleHover(HoverStatus.Entered);
+		Assert.Equal(Colors.Blue, ShownBackgroundColor(view));
+	}
+
+	static Color? ShownBackgroundColor(VisualElement element) => ((IView)element).Background is SolidPaint solidPaint ? solidPaint.Color : null;
 
 	[Fact]
 	public void VerifyOpacityStateMachine()
@@ -1308,6 +1837,34 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 	{
 		element.Behaviors.Add(touchBehavior);
 		touchBehavior.Element = element;
+	}
+
+	sealed class BackgroundColorViewModel : System.ComponentModel.INotifyPropertyChanged
+	{
+		Color? color = Colors.Transparent;
+		Brush? brush;
+
+		public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+		public Color? Color
+		{
+			get => color;
+			set
+			{
+				color = value;
+				PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Color)));
+			}
+		}
+
+		public Brush? Brush
+		{
+			get => brush;
+			set
+			{
+				brush = value;
+				PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Brush)));
+			}
+		}
 	}
 
 	sealed class TouchBehaviorViewModel

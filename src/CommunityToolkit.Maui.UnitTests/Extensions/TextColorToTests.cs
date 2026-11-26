@@ -33,8 +33,7 @@ namespace CommunityToolkit.Maui.UnitTests.Extensions
 			var label = new Label { TextColor = Colors.Blue };
 			label.EnableAnimations();
 
-			// Ensure CancellationToken has expired
-			await Task.Delay(100, TestContext.Current.CancellationToken);
+			await WaitForCancellationAsync(cts.Token, TestContext.Current.CancellationToken);
 
 			await Assert.ThrowsAsync<OperationCanceledException>(() => label.TextColorTo(Colors.Green, token: cts.Token));
 		}
@@ -42,7 +41,7 @@ namespace CommunityToolkit.Maui.UnitTests.Extensions
 		[Fact(Timeout = (int)TestDuration.Short)]
 		public async Task TextColorTo_CancellationTokenCanceled()
 		{
-			var cts = new CancellationTokenSource();
+			using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
 			var label = new Label { TextColor = Colors.Blue };
 			label.EnableAnimations();
@@ -118,6 +117,78 @@ namespace CommunityToolkit.Maui.UnitTests.Extensions
 #pragma warning disable CS8625 // Cannot convert null literal to non-nullable reference type.
 			await Assert.ThrowsAsync<ArgumentNullException>(() => label.TextColorTo(null, token: TestContext.Current.CancellationToken));
 #pragma warning restore CS8625 // Cannot convert null literal to non-nullable reference type.
+		}
+
+		[Fact]
+		public void LabelTextColorTo_DoesNotAllowZeroRate()
+		{
+			Color originalTextColor = Colors.Blue;
+
+			var label = new Label { TextColor = originalTextColor };
+			label.EnableAnimations();
+
+			// Thrown by the call itself, before an animation starts: .NET MAUI divides by the rate on every frame of the platform's animation ticker
+			Assert.Throws<ArgumentOutOfRangeException>("rate", () => { _ = label.TextColorTo(Colors.Red, rate: 0, token: TestContext.Current.CancellationToken); });
+
+			// The generated TextColorTo names its animation nameof(TextColorTo)
+			Assert.False(label.AnimationIsRunning("TextColorTo"));
+			Assert.Equal(originalTextColor, label.TextColor);
+		}
+
+		[Fact(Timeout = (int)TestDuration.Short)]
+		public async Task LabelTextColorTo_VerifyColorChangedForSmallestRate()
+		{
+			Color originalTextColor = Colors.Blue, updatedTextColor = Colors.Red;
+
+			var label = new Label { TextColor = originalTextColor };
+			label.EnableAnimations();
+
+			var isSuccessful = await label.TextColorTo(updatedTextColor, rate: 1, token: TestContext.Current.CancellationToken);
+
+			Assert.True(isSuccessful);
+			Assert.Equal(updatedTextColor, label.TextColor);
+		}
+
+		[Fact]
+		public async Task NestedTextStyleViewTextColorTo_VerifyColorChanged()
+		{
+			Color originalTextColor = Colors.Blue, updatedTextColor = Colors.Red;
+
+			var textStyleView = new TextStyleViewContainer.NestedTextStyleView { TextColor = originalTextColor };
+			textStyleView.EnableAnimations();
+
+			var isSuccessful = await textStyleView.TextColorTo(updatedTextColor, token: TestContext.Current.CancellationToken);
+
+			Assert.True(isSuccessful);
+			Assert.Equal(updatedTextColor, textStyleView.TextColor);
+		}
+
+		[Fact]
+		public async Task InternalNestedTextStyleViewTextColorTo_VerifyColorChanged()
+		{
+			Color originalTextColor = Colors.Blue, updatedTextColor = Colors.Red;
+
+			var textStyleView = new TextStyleViewContainer.InternalNestedTextStyleView { TextColor = originalTextColor };
+			textStyleView.EnableAnimations();
+
+			var isSuccessful = await textStyleView.TextColorTo(updatedTextColor, token: TestContext.Current.CancellationToken);
+
+			Assert.True(isSuccessful);
+			Assert.Equal(updatedTextColor, textStyleView.TextColor);
+		}
+
+		[Fact]
+		public async Task TextStyleViewNestedInGenericClassTextColorTo_VerifyColorChanged()
+		{
+			Color originalTextColor = Colors.Blue, updatedTextColor = Colors.Red;
+
+			var textStyleView = new GenericTextStyleViewContainer<int>.GenericNestedTextStyleView { TextColor = originalTextColor };
+			textStyleView.EnableAnimations();
+
+			var isSuccessful = await textStyleView.TextColorTo(updatedTextColor, token: TestContext.Current.CancellationToken);
+
+			Assert.True(isSuccessful);
+			Assert.Equal(updatedTextColor, textStyleView.TextColor);
 		}
 
 		[Fact]
@@ -208,7 +279,7 @@ namespace CommunityToolkit.Maui.UnitTests.Extensions
 			{
 				if (control.Assembly == executingAssembly)
 				{
-					Assert.Equal(control.IsPublic, generatedType.IsPublic);
+					Assert.Equal(control.IsVisible, generatedType.IsPublic);
 				}
 			}
 		}
@@ -217,7 +288,7 @@ namespace CommunityToolkit.Maui.UnitTests.Extensions
 		{
 			return from type in Assembly.GetExecutingAssembly().GetTypes()
 				   where type.Name.StartsWith("ColorAnimationExtensions_")
-				   let method = type.GetMethods().Single(m => m.Name.StartsWith("TextColorTo"))
+				   let method = type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly).Single(m => m.Name.StartsWith("TextColorTo"))
 				   let control = method.GetParameters()[0].ParameterType
 				   select (type, control);
 		}
@@ -259,6 +330,39 @@ namespace Unique.Namespace.TextStyle
 	public class ClassConstraint
 	{
 
+	}
+
+	public class TextStyleViewContainer
+	{
+		public class NestedTextStyleView : View, ITextStyle
+		{
+			public Color TextColor { get; set; } = new();
+
+			public Font Font { get; set; }
+
+			public double CharacterSpacing { get; set; }
+		}
+
+		internal class InternalNestedTextStyleView : View, ITextStyle
+		{
+			public Color TextColor { get; set; } = new();
+
+			public Font Font { get; set; }
+
+			public double CharacterSpacing { get; set; }
+		}
+	}
+
+	public class GenericTextStyleViewContainer<T>
+	{
+		public class GenericNestedTextStyleView : View, ITextStyle
+		{
+			public Color TextColor { get; set; } = new();
+
+			public Font Font { get; set; }
+
+			public double CharacterSpacing { get; set; }
+		}
 	}
 
 	class InternalTextStyleView : View, ICustomTextStyle

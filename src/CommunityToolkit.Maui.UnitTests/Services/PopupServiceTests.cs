@@ -26,6 +26,38 @@ public class PopupServiceTests : BaseViewTest
 	}
 
 	[Fact]
+	public void HideSoftInputOnTapped_PopupShownViaWindowNavigation_InheritsFromPresentingWindowNotLastWindow()
+	{
+		var app = ServiceProvider.GetRequiredService<IApplication>() as MockApplication;
+		Assert.NotNull(app);
+
+		// Window 0 (presenting, NOT the last window): HideSoftInputOnTapped = true.
+		var window0 = Application.Current!.Windows[0];
+		var page0 = new MockPage(new MockPageViewModel());
+		page0.HideSoftInputOnTapped = true;
+		window0.Page = page0;
+
+		// Open a second window (now the LAST window) with the opposite setting: HideSoftInputOnTapped = false.
+		var page1 = new MockPage(new MockPageViewModel());
+		page1.HideSoftInputOnTapped = false;
+		app!.OpenWindow(new Window { Page = page1 });
+
+		// Show a popup via the FIRST (non-last) window's Navigation.
+		var popupService = ServiceProvider.GetRequiredService<IPopupService>();
+		popupService.ShowPopup<MockPageViewModel>(window0.Navigation);
+
+		// The popup is pushed onto window0's modal stack; inspect the resulting PopupPage.
+		var modalPage = Assert.Single(window0.Navigation.ModalStack);
+		var popupPage = Assert.IsType<PopupPage>(modalPage);
+
+		// The popup must inherit the PRESENTING window's value (true), not the last window's (false).
+		Assert.True(popupPage.HideSoftInputOnTapped,
+			"Expected the popup to inherit HideSoftInputOnTapped from the PRESENTING window (true). " +
+			"It inherited from the LAST window instead. got: " + popupPage.HideSoftInputOnTapped +
+			", expected: True.");
+	}
+
+	[Fact]
 	public void AddPopup_RegistersViewInServiceCollection()
 	{
 		// Arrange
@@ -55,8 +87,8 @@ public class PopupServiceTests : BaseViewTest
 		Assert.Contains(services, sd => sd.ServiceType == typeof(PopupViewModel));
 	}
 
-	[Fact]
-	public void ShowPopupAsync_UsingNavigation_WithViewType_ShowsPopup()
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowPopupAsync_UsingNavigation_WithViewType_ShowsPopup()
 	{
 		// Arrange
 		var popupService = ServiceProvider.GetRequiredService<IPopupService>();
@@ -65,8 +97,11 @@ public class PopupServiceTests : BaseViewTest
 		popupService.ShowPopup<MockPageViewModel>(navigation);
 
 		// Assert
-		Assert.Single(navigation.ModalStack);
-		Assert.IsType<PopupPage>(navigation.ModalStack[0]);
+		var modalPage = Assert.Single(navigation.ModalStack);
+		var popupPage = Assert.IsType<PopupPage>(modalPage);
+
+		var popup = (MockSelfClosingPopup)(popupPage.Content.PopupBorder.Content ?? throw new InvalidOperationException("Popup content cannot be null"));
+		await popup.WaitUntilClosedAsync(TestContext.Current.CancellationToken);
 	}
 
 	[Fact]
@@ -84,8 +119,8 @@ public class PopupServiceTests : BaseViewTest
 		popupService.ShowPopup<MockPopup>(page);
 
 		// Assert
-		Assert.Single(navigation.ModalStack);
-		Assert.IsType<PopupPage>(navigation.ModalStack[0]);
+		var modalPage = Assert.Single(navigation.ModalStack);
+		Assert.IsType<PopupPage>(modalPage);
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
@@ -109,12 +144,13 @@ public class PopupServiceTests : BaseViewTest
 		}
 
 		// Assert
-		Assert.Single(shell.Navigation.ModalStack);
-		Assert.IsType<PopupPage>(shell.Navigation.ModalStack[0]);
+		var modalPage = Assert.Single(shell.Navigation.ModalStack);
+		var popupPage = Assert.IsType<PopupPage>(modalPage);
 
-		var popupPage = (PopupPage)shell.Navigation.ModalStack[0];
 		var popup = (ShortLivedSelfClosingPopup)(popupPage.Content.PopupBorder.Content ?? throw new InvalidOperationException("Popup content cannot be null"));
 		Assert.Equal((Color)shellParameters[nameof(View.BackgroundColor)], popup.BackgroundColor);
+
+		await popup.WaitUntilClosedAsync(TestContext.Current.CancellationToken);
 	}
 
 	[Fact(Timeout = (int)TestDuration.Long)]
@@ -279,7 +315,7 @@ public class PopupServiceTests : BaseViewTest
 		var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1));
 
 		// Act
-		await Task.Delay(100, TestContext.Current.CancellationToken);
+		await WaitForCancellationAsync(cts.Token, TestContext.Current.CancellationToken);
 
 		if (Application.Current?.Windows[0].Page is not Page page)
 		{
@@ -295,7 +331,7 @@ public class PopupServiceTests : BaseViewTest
 	{
 		// Arrange
 		var popupService = ServiceProvider.GetRequiredService<IPopupService>();
-		var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1));
+		using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
 		// Act
 		await cts.CancelAsync();
@@ -445,7 +481,7 @@ public class PopupServiceTests : BaseViewTest
 		Application.Current.Windows[0].Page = shell;
 
 		var popupService = ServiceProvider.GetRequiredService<IPopupService>();
-		var cts = new CancellationTokenSource();
+		using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 		await cts.CancelAsync();
 
 		// Act / Assert
@@ -550,8 +586,8 @@ public class PopupServiceTests : BaseViewTest
 		popupService.ShowPopup<MockPopup>(page.Navigation);
 
 		// Assert
-		Assert.Single(page.Navigation.ModalStack);
-		Assert.IsType<PopupPage>(page.Navigation.ModalStack[0]);
+		var modalPage = Assert.Single(page.Navigation.ModalStack);
+		Assert.IsType<PopupPage>(modalPage);
 
 		// Act 
 		var popupResult = await popupService.ClosePopupAsync(page.Navigation, TestContext.Current.CancellationToken);
@@ -577,8 +613,8 @@ public class PopupServiceTests : BaseViewTest
 		popupService.ShowPopup<MockPopup>(page);
 
 		// Assert
-		Assert.Single(page.Navigation.ModalStack);
-		Assert.IsType<PopupPage>(page.Navigation.ModalStack[0]);
+		var modalPage = Assert.Single(page.Navigation.ModalStack);
+		Assert.IsType<PopupPage>(modalPage);
 
 		// Act 
 		var popupResult = await popupService.ClosePopupAsync(page, TestContext.Current.CancellationToken);
@@ -604,8 +640,8 @@ public class PopupServiceTests : BaseViewTest
 		popupService.ShowPopup<MockPopup>(page.Navigation);
 
 		// Assert
-		Assert.Single(page.Navigation.ModalStack);
-		Assert.IsType<PopupPage>(page.Navigation.ModalStack[0]);
+		var modalPage = Assert.Single(page.Navigation.ModalStack);
+		Assert.IsType<PopupPage>(modalPage);
 
 		// Act 
 		var popupResult = await popupService.ClosePopupAsync(page.Navigation, expectedResult, TestContext.Current.CancellationToken);
@@ -632,8 +668,8 @@ public class PopupServiceTests : BaseViewTest
 		popupService.ShowPopup<MockPopup>(page);
 
 		// Assert
-		Assert.Single(page.Navigation.ModalStack);
-		Assert.IsType<PopupPage>(page.Navigation.ModalStack[0]);
+		var modalPage = Assert.Single(page.Navigation.ModalStack);
+		Assert.IsType<PopupPage>(modalPage);
 
 		// Act 
 		var popupResult = await popupService.ClosePopupAsync(page.Navigation, expectedResult, TestContext.Current.CancellationToken);
@@ -644,8 +680,8 @@ public class PopupServiceTests : BaseViewTest
 		Assert.False(popupResult.WasDismissedByTappingOutsideOfPopup);
 	}
 
-	[Fact]
-	public void ShowPopup_WithRegisteredPopup_ShouldOnlyConstructViewModelOnce()
+	[Fact(Timeout = (int)TestDuration.Medium)]
+	public async Task ShowPopup_WithRegisteredPopup_ShouldOnlyConstructViewModelOnce()
 	{
 		// Arrange
 		SingleConstructionViewModel.ConstructorCallCount = 0;
@@ -663,6 +699,10 @@ public class PopupServiceTests : BaseViewTest
 
 		// Assert
 		Assert.Equal(1, SingleConstructionViewModel.ConstructorCallCount);
+
+		var popupPage = (PopupPage)page.Navigation.ModalStack[0];
+		var popup = (MockSelfClosingPopup)(popupPage.Content.PopupBorder.Content ?? throw new InvalidOperationException("Popup content cannot be null"));
+		await popup.WaitUntilClosedAsync(TestContext.Current.CancellationToken);
 	}
 
 	[Fact]
@@ -728,7 +768,7 @@ sealed class ShortLivedSelfClosingPopup(ShortLivedMockPageViewModel viewModel) :
 
 class MockSelfClosingPopup : Popup<object?>, IQueryAttributable, IDisposable
 {
-	readonly TaskCompletionSource popupClosedTCS = new();
+	readonly TaskCompletionSource popupClosedTCS = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 	CancellationTokenSource? cancellationTokenSource;
 
@@ -752,6 +792,10 @@ class MockSelfClosingPopup : Popup<object?>, IQueryAttributable, IDisposable
 	public object? Result { get; }
 
 	public TimeSpan DisplayDuration { get; }
+
+	// A test that shows this popup without awaiting its result awaits this before it ends. If the popup closes itself during a later test, the Shell
+	// navigation of that close resets the static routes .NET MAUI keeps for the later test's Shell, which then fails to navigate and crashes the test process.
+	public Task WaitUntilClosedAsync(CancellationToken token) => popupClosedTCS.Task.WaitAsync(token);
 
 	public void Dispose()
 	{

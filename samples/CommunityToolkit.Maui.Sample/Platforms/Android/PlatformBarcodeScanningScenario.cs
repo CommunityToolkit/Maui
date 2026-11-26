@@ -1,4 +1,11 @@
+// Qualifying 'Android.App.Application' inside this namespace would resolve against the
+// 'CommunityToolkit.Maui.Android' namespace the MediaElement source generator emits, so it
+// needs 'global::'. The bare 'Application' name would also be ambiguous with
+// Microsoft.Maui.Controls.Application. The analyzer callback updates the UI, so it runs on
+// the app's main executor (as CameraManager.android.cs does for its camera callbacks).
 using AndroidX.Camera.Core;
+using AndroidX.Core.Content;
+
 
 namespace CommunityToolkit.Maui.Sample;
 
@@ -16,12 +23,12 @@ public partial class PlatformBarcodeScanningScenario
 	{
 		lazyUseCase = new Lazy<UseCase>(() =>
 		{
-			var imageAnalysis =
-				new ImageAnalysis.Builder()
-					.SetBackpressureStrategy(ImageAnalysis.StrategyKeepOnlyLatest)
-					.Build();
+			var imageAnalysisBuilder = new ImageAnalysis.Builder();
+			imageAnalysisBuilder.SetBackpressureStrategy(ImageAnalysis.StrategyKeepOnlyLatest);
+			var imageAnalysis = imageAnalysisBuilder.Build() ?? throw new InvalidOperationException("CameraX did not build the ImageAnalysis.");
 
-			imageAnalysis.SetAnalyzer(Android.Runtime.AndroidEnvironment.MainThreadExecutor, new BarcodeAnalyzer(() => Command));
+			imageAnalysis.SetAnalyzer(ContextCompat.GetMainExecutor(global::Android.App.Application.Context) ?? throw new InvalidOperationException("Unable to retrieve the main executor."), new BarcodeAnalyzer(() => Command));
+
 		
 			return imageAnalysis;
 		});

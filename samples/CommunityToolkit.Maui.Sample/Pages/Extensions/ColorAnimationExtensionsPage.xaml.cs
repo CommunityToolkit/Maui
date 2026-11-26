@@ -14,10 +14,13 @@ public partial class ColorAnimationExtensionsPage : BasePage<ColorAnimationExten
 		.GetFields(BindingFlags.Static | BindingFlags.Public)
 		.ToDictionary(c => c.Name, c => (Easing)(c.GetValue(null) ?? throw new InvalidOperationException()));
 
+	readonly HeadlineView headlineView = new("My text color is animated by the generated TextColorTo extension method");
+
 	public ColorAnimationExtensionsPage(ColorAnimationExtensionsViewModel colorAnimationExtensionsViewModel)
 		: base(colorAnimationExtensionsViewModel)
 	{
 		InitializeComponent();
+		HeadlineLayout.Add(headlineView);
 	}
 
 	protected override void OnAppearing()
@@ -42,7 +45,8 @@ public partial class ColorAnimationExtensionsPage : BasePage<ColorAnimationExten
 			duration = 1500;
 		}
 
-		if (!uint.TryParse(RateInput.Text, out var rate))
+		// The rate is the time between two frames of the animation, so it must be at least 1 ms: BackgroundColorTo and TextColorTo cannot animate with a rate of 0
+		if (!uint.TryParse(RateInput.Text, out var rate) || rate is 0)
 		{
 			rate = 16;
 		}
@@ -50,8 +54,32 @@ public partial class ColorAnimationExtensionsPage : BasePage<ColorAnimationExten
 		var easing = easings.ElementAtOrDefault(EasingPicker.SelectedIndex).Value;
 
 		await Task.WhenAll(ColorBorder.BackgroundColorTo(color, rate, duration, easing),
-							TextColorToDescriptionLabel.TextColorTo(color, rate, duration, easing));
+							TextColorToDescriptionLabel.TextColorTo(color, rate, duration, easing),
+							headlineView.TextColorTo(color, rate, duration, easing));
 
 		SetPickersRandomValue();
+	}
+
+	// Deriving from a MAUI text control would make the generator reuse that control's TextColorTo, so this view only implements ITextStyle
+	// Partial for CsWinRT1028 (an error on Windows): a class that implements WinRT interfaces, even through its base class, must be partial
+	internal sealed partial class HeadlineView : ContentView, ITextStyle
+	{
+		readonly Label label;
+
+		public HeadlineView(string text)
+		{
+			label = new Label { Text = text };
+			Content = label;
+		}
+
+		public Color TextColor
+		{
+			get => label.TextColor;
+			set => label.TextColor = value;
+		}
+
+		public Microsoft.Maui.Font Font => ((ITextStyle)label).Font;
+
+		public double CharacterSpacing => ((ITextStyle)label).CharacterSpacing;
 	}
 }

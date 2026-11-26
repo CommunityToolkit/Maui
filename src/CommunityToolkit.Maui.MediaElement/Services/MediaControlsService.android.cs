@@ -1,8 +1,8 @@
 ﻿using System.Diagnostics.CodeAnalysis;
-using System.Runtime.Versioning;
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
+using Android.Graphics;
 using Android.OS;
 using AndroidX.Core.App;
 using AndroidX.Media3.Session;
@@ -12,17 +12,25 @@ using Resource = Microsoft.Maui.Controls.Resource;
 
 namespace CommunityToolkit.Maui.Media.Services;
 
-[SupportedOSPlatform("Android26.0")]
 [IntentFilter(["androidx.media3.session.MediaSessionService"])]
 [Service(Exported = false, Enabled = true, Name = "communityToolkit.maui.media.services", ForegroundServiceType = ForegroundService.TypeMediaPlayback)]
 sealed partial class MediaControlsService : Service
 {
+	const int mediaNotificationId = 1;
+	internal const int StragglerCancelDelayMilliseconds = 500;
+
 	readonly WeakEventManager taskRemovedEventManager = new();
+	readonly Handler cancelStragglerHandler = new(Looper.MainLooper ?? throw new InvalidOperationException("The main looper cannot be null"));
+
+	readonly NotificationArtworkCache artworkCache = new();
 
 	bool isDisposed;
 
 	PlayerNotificationManager? playerNotificationManager;
 	NotificationCompat.Builder? notificationBuilder;
+
+	MediaSession? notificationSession;
+	PlatformMediaElement? legacyNotificationPlayer;
 
 	public event EventHandler TaskRemoved
 	{
@@ -54,6 +62,7 @@ sealed partial class MediaControlsService : Service
 		taskRemovedEventManager.HandleEvent(this, EventArgs.Empty, nameof(TaskRemoved));
 
 		playerNotificationManager?.SetPlayer(null);
+		legacyNotificationPlayer = null;
 		NotificationManager?.CancelAll();
 	}
 
@@ -62,6 +71,15 @@ sealed partial class MediaControlsService : Service
 		base.OnDestroy();
 
 		playerNotificationManager?.SetPlayer(null);
+		legacyNotificationPlayer = null;
+		// The binder of a former binding can keep the destroyed service alive: the MediaStyle of its notification must not keep the media
+		// session alive with it (and, through the session's player, the MediaElement's platform view)
+		notificationBuilder?.SetStyle(null);
+		notificationBuilder?.SetContentTitle((string?)null);
+		notificationBuilder?.SetContentText((string?)null);
+		notificationBuilder?.SetLargeIcon((Bitmap?)null);
+		artworkCache.Clear();
+		notificationSession = null;
 		NotificationManager?.CancelAll();
 		if (!OperatingSystem.IsAndroidVersionAtLeast(33))
 		{
@@ -89,16 +107,37 @@ sealed partial class MediaControlsService : Service
 			SetLegacyNotifications(session, mediaElement);
 		}
 
+		// SystemUI's media card falls back to "<app> is running..." when neither the notification nor the session has a title at the moment
+		// it reads them, and it does not re-read the session when the metadata arrives later.
+		notificationBuilder.SetContentTitle(mediaElement.MediaMetadata?.Title);
+		notificationBuilder.SetContentText(mediaElement.MediaMetadata?.Artist);
+		// SystemUI takes the artwork of its card from the notification's large icon while the session has none yet
+		notificationBuilder.SetLargeIcon(artworkCache.GetOrDecode(mediaElement.MediaMetadata?.ArtworkData));
 		notificationBuilder.SetStyle(style);
-		NotificationManagerCompat.From(Platform.AppContext)?.Notify(1, notificationBuilder.Build());
+		notificationSession = session;
+		var notification = notificationBuilder.Build() ?? throw new InvalidOperationException("The notification cannot be null");
+
+		// StartForeground's notification reaches the NotificationManager later from a system queue, so a Notify can be overtaken by it.
+		// Below Android 13 the PlayerNotificationManager posts under the same id with Notify, which a queued StartForeground update could overtake.
+		if (OperatingSystem.IsAndroidVersionAtLeast(33) && ForegroundServiceType is not ForegroundService.TypeNone)
+		{
+			StartForeground(mediaNotificationId, notification, ForegroundService.TypeMediaPlayback);
+		}
+		else
+		{
+			NotificationManagerCompat.From(Platform.AppContext)?.Notify(mediaNotificationId, notification);
+		}
 	}
 
 	[MemberNotNull(nameof(playerNotificationManager))]
 	public void SetLegacyNotifications(in MediaSession session, in PlatformMediaElement mediaElement)
 	{
 		ArgumentNullException.ThrowIfNull(session);
-		playerNotificationManager ??= new PlayerNotificationManager.Builder(Platform.AppContext, 1, "1").Build()
-									  ?? throw new InvalidOperationException("PlayerNotificationManager cannot be null");
+		// Its notification replaces the one of the service (same id): like that one, it opens the app when it is tapped
+		playerNotificationManager ??= new PlayerNotificationManager.Builder(Platform.AppContext, mediaNotificationId, "1")
+			.SetMediaDescriptionAdapter(new DefaultMediaDescriptionAdapter(CreateActivityPendingIntent()))
+			?.Build()
+			?? throw new InvalidOperationException("PlayerNotificationManager cannot be null");
 
 		playerNotificationManager.SetUseFastForwardAction(true);
 		playerNotificationManager.SetUseFastForwardActionInCompactView(true);
@@ -113,11 +152,45 @@ sealed partial class MediaControlsService : Service
 		playerNotificationManager.SetVisibility(NotificationCompat.VisibilityPublic);
 		playerNotificationManager.SetMediaSessionToken(session.PlatformToken);
 		playerNotificationManager.SetPlayer(mediaElement);
+		legacyNotificationPlayer = mediaElement;
 		playerNotificationManager.SetColorized(true);
 		playerNotificationManager.SetShowPlayButtonIfPlaybackIsSuppressed(true);
 		playerNotificationManager.SetSmallIcon(Resource.Drawable.media3_notification_small_icon);
 		playerNotificationManager.SetPriority(NotificationCompat.PriorityDefault);
 		playerNotificationManager.SetUseChronometer(true);
+	}
+
+	// The service keeps running while another MediaElement is bound to it, so OnDestroy does not run when one of them goes away: the
+	// notification must then forget the session and the player of that MediaElement, or it keeps them (and, through the player, the
+	// MediaElement's platform view) alive. The notification of another MediaElement is left alone.
+	public void ForgetSession(in MediaSession session, in PlatformMediaElement mediaElement)
+	{
+		if (ReferenceEquals(notificationSession, session))
+		{
+			notificationBuilder?.SetStyle(null);
+			notificationBuilder?.SetContentTitle((string?)null);
+			notificationBuilder?.SetContentText((string?)null);
+			notificationBuilder?.SetLargeIcon((Bitmap?)null);
+			artworkCache.Clear();
+			notificationSession = null;
+		}
+
+		if (ReferenceEquals(legacyNotificationPlayer, mediaElement))
+		{
+			playerNotificationManager?.SetPlayer(null);
+			legacyNotificationPlayer = null;
+		}
+	}
+
+	// Android 11 defers a cancel while a post of the same notification is queued, leaving the notification behind; leaving the foreground
+	// first lets the cancels win.
+	public void LeaveForegroundBeforeStopping()
+	{
+		playerNotificationManager?.SetPlayer(null);
+		legacyNotificationPlayer = null;
+		StopForeground(StopForegroundFlags.Detach);
+		NotificationManager?.Cancel(mediaNotificationId);
+		cancelStragglerHandler.PostDelayed(() => NotificationManager?.Cancel(mediaNotificationId), StragglerCancelDelayMilliseconds);
 	}
 
 	protected override void Dispose(bool disposing)
@@ -126,11 +199,13 @@ sealed partial class MediaControlsService : Service
 		{
 			if (disposing)
 			{
+				artworkCache.Clear();
 				NotificationManager?.Dispose();
 				NotificationManager = null;
 
 				playerNotificationManager?.Dispose();
 				playerNotificationManager = null;
+				legacyNotificationPlayer = null;
 
 				if (!OperatingSystem.IsAndroidVersionAtLeast(33))
 				{
@@ -183,12 +258,12 @@ sealed partial class MediaControlsService : Service
 		{
 			if (notificationBuilder.Build() is Notification notification)
 			{
-				StartForeground(1, notification, ForegroundService.TypeMediaPlayback);
+				StartForeground(mediaNotificationId, notification, ForegroundService.TypeMediaPlayback);
 			}
 		}
 		else
 		{
-			StartForeground(1, notificationBuilder.Build());
+			StartForeground(mediaNotificationId, notificationBuilder.Build());
 		}
 	}
 }

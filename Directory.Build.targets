@@ -30,12 +30,6 @@
     <Compile Remove="**\windows\**\*.cs" />
     <None Include="**\windows\**\*.cs" Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder)" />
   </ItemGroup>
-  <ItemGroup Condition="$(TargetFramework.Contains('-tizen')) != true ">
-    <Compile Remove="**\*.tizen.cs" />
-    <None Include="**\*.tizen.cs" Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder)" />
-    <Compile Remove="**\tizen\**\*.cs" />
-    <None Include="**\tizen\**\*.cs" Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder)" />
-  </ItemGroup> 
   <ItemGroup Condition="!($(TargetFramework.StartsWith('net')) == true AND $(TargetFramework.EndsWith('.0')) == true AND $(TargetFramework.Contains('-')) != true)"> <!-- e.g net6.0 or net7.0 -->
     <Compile Remove="**\*.net.cs" />
     <None Include="**\*.net.cs" Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder)" />
@@ -47,7 +41,52 @@
   <PropertyGroup Condition="!$([MSBuild]::IsOSPlatform('osx')) AND !$([MSBuild]::IsOSPlatform('windows')) AND ($(TargetFrameworks.Contains('-ios')) OR $(TargetFrameworks.Contains('-maccatalyst')))">
      <TargetFrameworks>$(NetVersion);$(NetVersion)-android</TargetFrameworks>
      <TargetFrameworks Condition="'$(OutputType)' == 'Exe'">$(NetVersion)-android</TargetFrameworks>
-     <TargetFrameworks Condition="'$(IncludeTizenTargetFrameworks)' == 'true'">$(TargetFrameworks);$(NetVersion)-tizen</TargetFrameworks>
   </PropertyGroup>
+
+  <!--
+    .NET 11 "runtime async" (C# 15 / .NET 11) sets bit 0x2000 on the MethodImplAttributes of every async
+    method (a.k.a. MethodImplOptions.Async). It is a CoreCLR-only preview feature: Mono
+    (Android/iOS with UseMonoRuntime=true, and Blazor WebAssembly) cannot execute runtime-async IL.
+    #3331 enables it ONLY on the net11.0-windows TFM (CoreCLR). The bare net11.0 asset - consumed by a
+    Blazor WebAssembly app or a UseMonoRuntime=true MAUI app - must contain no runtime-async methods; the
+    UnitTests guard (Tests_RuntimeAsync_ShippedAssemblies) enforces that.
+  -->
+  <PropertyGroup Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'windows'
+                      AND '$([MSBuild]::GetTargetFrameworkVersion($(TargetFramework)))' >= '11.0'
+                      AND !$(Features.Contains('runtime-async'))">
+    <Features>$(Features);runtime-async=on</Features>
+  </PropertyGroup>
+
+  <!-- Selected by name, not by IsAotCompatible, so deleting IsAotCompatible from a package project cannot switch the gate off. -->
+  <PropertyGroup>
+    <_IsTrimAndAotPackageProject Condition="'$(MSBuildProjectName)' == 'CommunityToolkit.Maui' OR '$(MSBuildProjectName)' == 'CommunityToolkit.Maui.Core' OR '$(MSBuildProjectName)' == 'CommunityToolkit.Maui.Camera' OR '$(MSBuildProjectName)' == 'CommunityToolkit.Maui.MediaElement'">true</_IsTrimAndAotPackageProject>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(_IsTrimAndAotPackageProject)' == 'true' AND '$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'windows'">
+    <!-- Level 2 also reports CsWinRT AOT issues that the default level hides (the CommunityToolkit.Mvvm setting). -->
+    <CsWinRTAotWarningLevel>2</CsWinRTAotWarningLevel>
+  </PropertyGroup>
+
+  <!--
+    Microsoft.Maui.Controls turns the trim analyzer off unless TrimMode is full, so a MAUI update could silently stop the trim/AOT gate; fail loudly instead.
+  -->
+  <Target Name="EnsureTrimAndAotAnalyzersAreOn" BeforeTargets="CoreCompile"
+          Condition="'$(_IsTrimAndAotPackageProject)' == 'true'">
+    <PropertyGroup>
+      <_TrimAotGuardFix>Why this matters: CommunityToolkit.Maui packages must stay trim-safe and NativeAOT-safe (issue #3381), and these analyzers are the build-time gate that catches a regression. What to do: keep IsAotCompatible=true and TrimMode=full in the project file, and do not set EnableTrimAnalyzer, EnableAotAnalyzer or EnableSingleFileAnalyzer on the command line or in a props file. A global TrimMode (for example -p:TrimMode=partial on an app that references this project) overrides the project's TrimMode=full. See .github/instructions/trimming-aot.instructions.md.</_TrimAotGuardFix>
+    </PropertyGroup>
+    <Error Condition="'$(IsAotCompatible)' != 'true'"
+           Code="CTMTRIM004"
+           Text="$(MSBuildProjectName) ($(TargetFramework)): IsAotCompatible is not true (IsAotCompatible='$(IsAotCompatible)'), so the trim and AOT analyzers are off. $(_TrimAotGuardFix)" />
+    <Error Condition="'$(EnableTrimAnalyzer)' != 'true'"
+           Code="CTMTRIM001"
+           Text="$(MSBuildProjectName) ($(TargetFramework)): the trim analyzer is off (EnableTrimAnalyzer='$(EnableTrimAnalyzer)'). $(_TrimAotGuardFix)" />
+    <Error Condition="'$(EnableAotAnalyzer)' != 'true'"
+           Code="CTMTRIM002"
+           Text="$(MSBuildProjectName) ($(TargetFramework)): the AOT analyzer is off (EnableAotAnalyzer='$(EnableAotAnalyzer)'). $(_TrimAotGuardFix)" />
+    <Error Condition="'$(EnableSingleFileAnalyzer)' != 'true'"
+           Code="CTMTRIM003"
+           Text="$(MSBuildProjectName) ($(TargetFramework)): the single-file analyzer is off (EnableSingleFileAnalyzer='$(EnableSingleFileAnalyzer)'). $(_TrimAotGuardFix)" />
+  </Target>
 
 </Project>

@@ -10,10 +10,13 @@ namespace CommunityToolkit.Maui.UnitTests.Views;
 public class PopupTests : BaseViewTest
 {
 	[Fact]
-	public void PopupBackgroundColor_DefaultValue_ShouldBeWhite()
+	public void PopupBackgroundColor_DefaultValue_ShouldBeNull_AndDisplayedWhite()
 	{
 		var popup = new Popup();
-		Assert.Equal(Colors.White, popup.BackgroundColor);
+		var popupPage = new PopupPage(popup, PopupOptions.Empty);
+
+		Assert.Null(popup.BackgroundColor);
+		Assert.Equal(Colors.White, popupPage.Content.PopupBorder.BackgroundColor);
 	}
 
 	[Fact]
@@ -176,8 +179,8 @@ public class PopupTests : BaseViewTest
 		showPopupAsyncTask = page.ShowPopupAsync(popup, token: TestContext.Current.CancellationToken);
 
 		// Assert
-		Assert.Single(page.Navigation.ModalStack);
-		Assert.IsType<PopupPage>(page.Navigation.ModalStack[0]);
+		var modalPage = Assert.Single(page.Navigation.ModalStack);
+		Assert.IsType<PopupPage>(modalPage);
 
 		// Act
 		await popup.CloseAsync(TestContext.Current.CancellationToken);
