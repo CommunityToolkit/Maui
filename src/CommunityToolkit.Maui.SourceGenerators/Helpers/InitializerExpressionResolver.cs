@@ -96,28 +96,7 @@ static class InitializerExpressionResolver
 			? nullableType.TypeArguments[0]
 			: type;
 
-	static bool ReferencesFileLocalType(ITypeSymbol? type)
-	{
-		switch (type)
-		{
-			case IArrayTypeSymbol arrayType:
-				return ReferencesFileLocalType(arrayType.ElementType);
-			case IPointerTypeSymbol pointerType:
-				return ReferencesFileLocalType(pointerType.PointedAtType);
-			case INamedTypeSymbol namedType:
-				for (var current = namedType; current is not null; current = current.ContainingType)
-				{
-					if (current.IsFileLocal || current.TypeArguments.Any(ReferencesFileLocalType))
-					{
-						return true;
-					}
-				}
-
-				return false;
-			default:
-				return false;
-		}
-	}
+	static bool ReferencesFileLocalType(ITypeSymbol? type) => GeneratedTypeNames.FindFileLocalType(type) is not null;
 
 	static bool IsWritePosition(IdentifierNameSyntax identifier)
 	{
@@ -441,7 +420,7 @@ static class InitializerExpressionResolver
 		if (typeSymbol is INamedTypeSymbol { TypeKind: TypeKind.Enum } enumType)
 		{
 			var qualifiedType = enumType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-			var underlyingValue = FormatPrimitiveValue(value);
+			var underlyingValue = ConstantFormatter.Format(value);
 			return underlyingValue.StartsWith("-", StringComparison.Ordinal)
 				? $"({qualifiedType})({underlyingValue})"
 				: $"({qualifiedType}){underlyingValue}";
@@ -449,38 +428,13 @@ static class InitializerExpressionResolver
 
 		if (typeSymbol is not null && RequiresExplicitCastToKeepType(typeSymbol.SpecialType))
 		{
-			return $"({typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})({FormatPrimitiveValue(value)})";
+			return $"({typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})({ConstantFormatter.Format(value)})";
 		}
 
-		return FormatPrimitiveValue(value);
+		return ConstantFormatter.Format(value);
 	}
 
 	// A bare integer literal is an int, so boxing it would register Int32 instead of the declared narrower type
 	static bool RequiresExplicitCastToKeepType(SpecialType specialType) =>
 		specialType is SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_IntPtr or SpecialType.System_UIntPtr;
-
-	static string FormatPrimitiveValue(object value) => value switch
-	{
-		bool b => b ? "true" : "false",
-		char c => SymbolDisplay.FormatLiteral(c, quote: true),
-		string s => SymbolDisplay.FormatLiteral(s, quote: true),
-		float f => float.IsPositiveInfinity(f) ? "float.PositiveInfinity"
-			: float.IsNegativeInfinity(f) ? "float.NegativeInfinity"
-			: float.IsNaN(f) ? "float.NaN"
-			: global::System.FormattableString.Invariant($"{f}f"),
-		double d => double.IsPositiveInfinity(d) ? "double.PositiveInfinity"
-			: double.IsNegativeInfinity(d) ? "double.NegativeInfinity"
-			: double.IsNaN(d) ? "double.NaN"
-			: FormattableString.Invariant($"{d}d"),
-		decimal m => FormattableString.Invariant($"{m}m"),
-		byte b => b.ToString(CultureInfo.InvariantCulture),
-		sbyte sb => sb.ToString(CultureInfo.InvariantCulture),
-		short s => s.ToString(CultureInfo.InvariantCulture),
-		ushort us => us.ToString(CultureInfo.InvariantCulture),
-		int i => i.ToString(CultureInfo.InvariantCulture),
-		uint u => FormattableString.Invariant($"{u}u"),
-		long l => FormattableString.Invariant($"{l}L"),
-		ulong ul => FormattableString.Invariant($"{ul}UL"),
-		_ => value.ToString() ?? "null"
-	};
 }

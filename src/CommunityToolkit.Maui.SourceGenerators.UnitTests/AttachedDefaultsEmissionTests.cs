@@ -92,10 +92,10 @@ public class AttachedDefaultsEmissionTests : BaseTest
 	{
 		var source = GeneratedCodeCompilation.Run(defaultsSource, cultureName, TestContext.Current.CancellationToken).GetSource("DefaultsHost.g.cs");
 
-		Assert.Contains("(double)(-0.0)", source, StringComparison.Ordinal);
+		Assert.Contains("(double)(-0.0d)", source, StringComparison.Ordinal);
 		Assert.Contains("(float)(-0f)", source, StringComparison.Ordinal);
-		Assert.Contains("(object)(double)(-0.0)", source, StringComparison.Ordinal);
-		Assert.Contains("new double[] { -0.0, 0 }", source, StringComparison.Ordinal);
+		Assert.Contains("(object)(double)(-0.0d)", source, StringComparison.Ordinal);
+		Assert.Contains("new double[] { -0.0d, 0d }", source, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -105,7 +105,7 @@ public class AttachedDefaultsEmissionTests : BaseTest
 
 		Assert.Contains("static _ => new string[] { \"a\" }", source, StringComparison.Ordinal);
 		Assert.Contains("static _ => new object[] { \"a\" }", source, StringComparison.Ordinal);
-		Assert.Contains("static _ => new double[] { -0.0, 0 }", source, StringComparison.Ordinal);
+		Assert.Contains("static _ => new double[] { -0.0d, 0d }", source, StringComparison.Ordinal);
 		Assert.Equal(1, CountOccurrences(source, "null, null, null, null, Create)"));
 	}
 

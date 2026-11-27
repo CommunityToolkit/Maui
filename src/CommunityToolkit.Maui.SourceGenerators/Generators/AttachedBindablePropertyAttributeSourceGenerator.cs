@@ -454,7 +454,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 	}
 
 	static bool IsAttachedBindablePropertyAttribute(AttributeData attributeData) =>
-		attributeData.AttributeClass?.OriginalDefinition is { MetadataName: "AttachedBindablePropertyAttribute`1", ContainingNamespace: { Name: "Maui", ContainingNamespace.Name: "CommunityToolkit" } };
+		SymbolMatching.IsAttribute(attributeData, "CommunityToolkit.Maui.AttachedBindablePropertyAttribute`1");
 
 	// A containing type that is not partial gets a second, partial declaration from the generated file, which is CS0260 on the user's own type.
 	static bool IsRecordWithNonPartialDeclaration(INamedTypeSymbol hostSymbol, CancellationToken cancellationToken)
@@ -536,7 +536,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			return false;
 		}
 
-		var fileLocalHostType = GeneratedTypeNames.GetFileLocalTypeInChain(hostSymbol);
+		var fileLocalHostType = GeneratedTypeNames.FindFileLocalType(hostSymbol);
 		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, hostSymbol.Name, fileLocalHostType?.Name, cancellationToken);
 		if (!callbacks.Diagnostics.IsEmpty)
 		{
@@ -556,7 +556,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		}
 
 		var defaultValueArgument = attributeData.NamedArguments.FirstOrDefault(static argument => argument.Key is "DefaultValue").Value;
-		var fileLocalType = FindFileLocalType(typeArg) ?? (defaultValueArgument.IsNull ? null : FindFileLocalType(defaultValueArgument));
+		var fileLocalType = GeneratedTypeNames.FindFileLocalType(typeArg) ?? (defaultValueArgument.IsNull ? null : FindFileLocalType(defaultValueArgument));
 		if (fileLocalType is not null)
 		{
 			diagnostics.Add(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalTypeInAttachedProperty, attributeLocation, propertyName, fileLocalType.Name));
@@ -697,34 +697,13 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 	{
 		if (constant.Kind is TypedConstantKind.Array)
 		{
-			var fileLocalArrayType = constant.Type is not null ? FindFileLocalType(constant.Type) : null;
+			var fileLocalArrayType = GeneratedTypeNames.FindFileLocalType(constant.Type);
 			return fileLocalArrayType ?? constant.Values.Select(FindFileLocalType).FirstOrDefault(static type => type is not null);
 		}
 
 		var isTypeOrEnum = constant.Kind is TypedConstantKind.Type or TypedConstantKind.Enum;
 		var referencedType = constant.Kind is TypedConstantKind.Type ? constant.Value as ITypeSymbol : constant.Type;
-		return isTypeOrEnum && referencedType is not null ? FindFileLocalType(referencedType) : null;
-	}
-
-	static ITypeSymbol? FindFileLocalType(ITypeSymbol type)
-	{
-		switch (type)
-		{
-			case IArrayTypeSymbol arrayType:
-				return FindFileLocalType(arrayType.ElementType);
-			case INamedTypeSymbol namedType:
-				for (var current = namedType; current is not null; current = current.ContainingType)
-				{
-					if (current.IsFileLocal)
-					{
-						return current;
-					}
-				}
-
-				return namedType.TypeArguments.Select(FindFileLocalType).FirstOrDefault(static found => found is not null);
-			default:
-				return null;
-		}
+		return isTypeOrEnum ? GeneratedTypeNames.FindFileLocalType(referencedType) : null;
 	}
 
 	static bool HasNonEmptyArrayDefaultValue(AttributeData attributeData)
@@ -1051,7 +1030,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			: GetFormattedConstantValue(element);
 	}
 
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static string GetFormattedConstantValue(TypedConstant constant)
 	{
 		if (constant.IsNull)
@@ -1061,42 +1039,9 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		return constant.Value switch
 		{
-			true => "true",
-			false => "false",
-			int intVal => intVal.ToString(CultureInfo.InvariantCulture),
-			byte byteVal => byteVal.ToString(CultureInfo.InvariantCulture),
-			sbyte sbyteVal => sbyteVal.ToString(CultureInfo.InvariantCulture),
-			short shortVal => shortVal.ToString(CultureInfo.InvariantCulture),
-			ushort ushortVal => ushortVal.ToString(CultureInfo.InvariantCulture),
-			long longVal => FormattableString.Invariant($"{longVal}L"),
-			uint uintVal => FormattableString.Invariant($"{uintVal}U"),
-			ulong ulongVal => FormattableString.Invariant($"{ulongVal}UL"),
-			double doubleVal => doubleVal switch
-			{
-				double.NaN => "double.NaN",
-				double.PositiveInfinity => "double.PositiveInfinity",
-				double.NegativeInfinity => "double.NegativeInfinity",
-				double.Epsilon => "double.Epsilon",
-				double.MaxValue => "double.MaxValue",
-				double.MinValue => "double.MinValue",
-				0d when BitConverter.DoubleToInt64Bits(doubleVal) < 0 => "-0.0",
-				_ => doubleVal.ToString("G17", CultureInfo.InvariantCulture)
-			},
-			float floatVal => floatVal switch
-			{
-				float.NaN => "float.NaN",
-				float.PositiveInfinity => "float.PositiveInfinity",
-				float.NegativeInfinity => "float.NegativeInfinity",
-				float.Epsilon => "float.Epsilon",
-				float.MaxValue => "float.MaxValue",
-				float.MinValue => "float.MinValue",
-				0f when BitConverter.DoubleToInt64Bits(floatVal) < 0 => "-0f",
-				_ => FormattableString.Invariant($"{floatVal:G9}f")
-			},
-			char charVal => SymbolDisplay.FormatLiteral(charVal, quote: true),
-			string stringVal => SymbolDisplay.FormatLiteral(stringVal, quote: true),
 			ITypeSymbol typeSymbol => $"typeof({typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})",
-			_ => "null"
+			null => "null",
+			var value => ConstantFormatter.Format(value),
 		};
 	}
 }

@@ -101,9 +101,9 @@ public class AttachedArrayDefaultTests : BaseTest
 		var source = GeneratedCodeCompilation.Run(ownTypeDefaultsSource, cultureName, TestContext.Current.CancellationToken).GetSource("OwnTypeHost.g.cs");
 
 		var sourceWithoutSpaces = source.Replace(" ", string.Empty, StringComparison.Ordinal);
-		Assert.Contains("newobject[]{(byte)(1),(short)(2),(double)(3),(sbyte)(-5),(ushort)(6),(char)('c'),(float)(4.5f),(long)(7L),(uint)(8U),(global::OwnTypeDefaults.Signed)(1)}", sourceWithoutSpaces, StringComparison.Ordinal);
+		Assert.Contains("newobject[]{(byte)(1),(short)(2),(double)(3d),(sbyte)(-5),(ushort)(6),(char)('c'),(float)(4.5f),(long)(7L),(uint)(8U),(global::OwnTypeDefaults.Signed)(1)}", sourceWithoutSpaces, StringComparison.Ordinal);
 		Assert.Contains("(object)(byte)(1)", sourceWithoutSpaces, StringComparison.Ordinal);
-		Assert.Contains("(object)(double)(2)", sourceWithoutSpaces, StringComparison.Ordinal);
+		Assert.Contains("(object)(double)(2d)", sourceWithoutSpaces, StringComparison.Ordinal);
 		Assert.Contains("(object)(global::OwnTypeDefaults.Signed)(-1)", sourceWithoutSpaces, StringComparison.Ordinal);
 		Assert.Contains("(global::OwnTypeDefaults.Signed)(-1)", sourceWithoutSpaces, StringComparison.Ordinal);
 		Assert.Contains("newglobal::OwnTypeDefaults.Signed[]{(global::OwnTypeDefaults.Signed)(-1),(global::OwnTypeDefaults.Signed)(1)}", sourceWithoutSpaces, StringComparison.Ordinal);

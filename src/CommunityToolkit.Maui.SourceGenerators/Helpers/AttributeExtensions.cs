@@ -46,8 +46,7 @@ static class AttributeExtensions
 		var text = new StringBuilder();
 		foreach (var attribute in symbol.GetAttributes())
 		{
-			if (attribute.AttributeClass?.ToDisplayString() is string attributeName
-				&& Array.IndexOf(forwardedAttributeNames, attributeName) >= 0)
+			if (attribute.AttributeClass is not null && forwardedAttributeNames.Any(name => SymbolMatching.IsAttribute(attribute, name)))
 			{
 				text.Append('[')
 					.Append(attribute.AttributeClass.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))

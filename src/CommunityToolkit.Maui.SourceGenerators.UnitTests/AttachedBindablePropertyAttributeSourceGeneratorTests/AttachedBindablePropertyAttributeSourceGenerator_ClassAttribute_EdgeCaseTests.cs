@@ -696,7 +696,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator_ClassAttribute_Edg
                 /// <summary>
                 /// Attached BindableProperty for the Pi property.
                 /// </summary>
-                public static readonly global::Microsoft.Maui.Controls.BindableProperty PiProperty = global::Microsoft.Maui.Controls.BindableProperty.CreateAttached("Pi", typeof(double), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}), (double)3.1400000000000001, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+                public static readonly global::Microsoft.Maui.Controls.BindableProperty PiProperty = global::Microsoft.Maui.Controls.BindableProperty.CreateAttached("Pi", typeof(double), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}), (double)3.14d, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
                 /// <summary>
                 /// Gets Pi for the <paramref name = "bindable"/> child element.
                 /// </summary>

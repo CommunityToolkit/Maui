@@ -40,7 +40,7 @@ public class ResolvedDefaultValueConversionTests
 		{ "short", "unchecked((short)-1)", "(short)(-1)" },
 		{ "ushort", "checked((ushort)7)", "(ushort)(7)" },
 		{ "nint", "checked((nint)7)", "(nint)(7)" },
-		{ "nuint", "checked((nuint)7)", "(nuint)(7u)" },
+		{ "nuint", "checked((nuint)7)", "(nuint)(7U)" },
 		{ "object", "unchecked((short)-1)", "(short)(-1)" },
 	};
 

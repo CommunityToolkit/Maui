@@ -452,8 +452,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	static bool IsStaticBindablePropertyField(ISymbol member) =>
 		member is IFieldSymbol { IsStatic: true, Type: INamedTypeSymbol fieldType } && IsMauiBindablePropertyType(fieldType);
 
-	static bool IsMauiBindablePropertyType(INamedTypeSymbol type) =>
-		type is { Name: "BindableProperty", ContainingNamespace: { Name: "Controls", ContainingNamespace: { Name: "Maui", ContainingNamespace: { Name: "Microsoft", ContainingNamespace.IsGlobalNamespace: true } } } };
+	static bool IsMauiBindablePropertyType(INamedTypeSymbol type) => SymbolMatching.IsNamedType(type, "Microsoft.Maui.Controls.BindableProperty");
 
 	static BindablePropertySemanticValues CreateIndexerSemanticValues(GeneratorAttributeSyntaxContext context, IndexerDeclarationSyntax indexerDeclarationSyntax, CancellationToken cancellationToken)
 	{
@@ -500,8 +499,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		return false;
 	}
 
-	static bool HasBindablePropertyAttribute(IPropertySymbol propertySymbol) =>
-		propertySymbol.GetAttributes().Any(static attribute => attribute.AttributeClass is { Name: "BindablePropertyAttribute", ContainingNamespace: { Name: "Maui", ContainingNamespace.Name: "CommunityToolkit" } });
+	static bool HasBindablePropertyAttribute(IPropertySymbol propertySymbol) => SymbolMatching.HasAttribute(propertySymbol, "CommunityToolkit.Maui.BindablePropertyAttribute");
 
 	static bool IsDeclaredBefore(IPropertySymbol otherProperty, PropertyDeclarationSyntax propertyDeclarationSyntax)
 	{
@@ -534,7 +532,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.UnsupportedSetterAccessibility, location, propertySymbol.Name);
 		}
 
-		var fileLocalHost = GeneratedTypeNames.GetFileLocalTypeInChain(propertySymbol.ContainingType);
+		var fileLocalHost = GeneratedTypeNames.FindFileLocalType(propertySymbol.ContainingType);
 		if (fileLocalHost is not null)
 		{
 			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalBindablePropertyHost, location, propertySymbol.Name, fileLocalHost.Name);
@@ -783,7 +781,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	// typeof(dynamic) is CS1962: at run time a dynamic property is an object property
 	static string GetFormattedTypeOfOperandType(ITypeSymbol typeSymbol) => typeSymbol.TypeKind is TypeKind.Dynamic ? "object" : GetFormattedReturnType(typeSymbol);
 
-	static bool IsObsolete(IPropertySymbol propertySymbol) => propertySymbol.GetAttributes().Any(static attribute => attribute.AttributeClass?.ToDisplayString() is "System.ObsoleteAttribute");
+	static bool IsObsolete(IPropertySymbol propertySymbol) => SymbolMatching.HasAttribute(propertySymbol, "System.ObsoleteAttribute");
 
 	static void AppendInitializingField(StringBuilder sb, in BindablePropertyModel info)
 	{

@@ -139,7 +139,7 @@ static class CallbackMethodResolver
 			return (name, CheckConvertedMethod(method, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHostName));
 		}
 
-		var fileLocalType = GeneratedTypeNames.GetFileLocalTypeInChain(method.ContainingType);
+		var fileLocalType = GeneratedTypeNames.FindFileLocalType(method.ContainingType);
 		if (fileLocalType is not null)
 		{
 			return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalType.Name));
@@ -187,7 +187,7 @@ static class CallbackMethodResolver
 			? ImmutableArray<ISymbol>.Empty
 			: (symbolInfo.Symbol is null ? symbolInfo.CandidateSymbols : [symbolInfo.Symbol]).Where(IsCallbackCandidate).ToImmutableArray();
 
-		var fileLocalType = boundCallbacks.Select(static symbol => symbol.ContainingType).Where(static type => type is not null).Select(GeneratedTypeNames.GetFileLocalTypeInChain).FirstOrDefault(static type => type is not null);
+		var fileLocalType = boundCallbacks.Select(static symbol => symbol.ContainingType).Where(static type => type is not null).Select(GeneratedTypeNames.FindFileLocalType).FirstOrDefault(static type => type is not null);
 		if (fileLocalType is not null)
 		{
 			return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalType.Name));
@@ -447,7 +447,7 @@ static class CallbackMethodResolver
 
 	static bool CannotBeUsedAsDelegate(IMethodSymbol method) =>
 		(method.IsPartialDefinition && method.PartialImplementationPart is null)
-		|| method.GetAttributes().Any(static attribute => attribute.AttributeClass is { Name: "ConditionalAttribute", ContainingNamespace: { Name: "Diagnostics", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } });
+		|| SymbolMatching.HasAttribute(method, "System.Diagnostics.ConditionalAttribute");
 
 	static INamedTypeSymbol? GetHostType(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, CancellationToken cancellationToken)
 	{
@@ -475,23 +475,8 @@ static class CallbackMethodResolver
 		return false;
 	}
 
-	static INamedTypeSymbol? FindFileLocalContainingType(ImmutableArray<ISymbol> candidates, bool isCalledThroughQualifiedType)
-	{
-		if (!isCalledThroughQualifiedType || candidates.Length is 0)
-		{
-			return null;
-		}
-
-		for (var type = candidates[0].ContainingType; type is not null; type = type.ContainingType)
-		{
-			if (type.IsFileLocal)
-			{
-				return type;
-			}
-		}
-
-		return null;
-	}
+	static INamedTypeSymbol? FindFileLocalContainingType(ImmutableArray<ISymbol> candidates, bool isCalledThroughQualifiedType) =>
+		isCalledThroughQualifiedType && candidates.Length is not 0 ? GeneratedTypeNames.FindFileLocalType(candidates[0].ContainingType) : null;
 
 	static bool TryGetQualifiedNameofOperand(ExpressionSyntax expression, out MemberAccessExpressionSyntax qualifiedOperand)
 	{

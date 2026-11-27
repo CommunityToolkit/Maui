@@ -10,17 +10,34 @@ static class GeneratedTypeNames
 	public static string GetNameWithTypeParameters(INamedTypeSymbol type) =>
 		type.TypeParameters.IsEmpty ? type.Name : $"{type.Name}<{string.Join(", ", type.TypeParameters.Select(static typeParameter => typeParameter.Name))}>";
 
-	public static INamedTypeSymbol? GetFileLocalTypeInChain(INamedTypeSymbol type)
+	// The generated file cannot name a file-local type, so every type the generated code writes is searched: containing types, the type arguments of each of them, array element types and pointer targets.
+	public static INamedTypeSymbol? FindFileLocalType(ITypeSymbol? type)
 	{
-		for (var current = type; current is not null; current = current.ContainingType)
+		switch (type)
 		{
-			if (current.IsFileLocal)
-			{
-				return current;
-			}
-		}
+			case IArrayTypeSymbol arrayType:
+				return FindFileLocalType(arrayType.ElementType);
+			case IPointerTypeSymbol pointerType:
+				return FindFileLocalType(pointerType.PointedAtType);
+			case INamedTypeSymbol namedType:
+				for (var current = namedType; current is not null; current = current.ContainingType)
+				{
+					if (current.IsFileLocal)
+					{
+						return current;
+					}
 
-		return null;
+					var fileLocalTypeArgument = current.TypeArguments.Select(FindFileLocalType).FirstOrDefault(static found => found is not null);
+					if (fileLocalTypeArgument is not null)
+					{
+						return fileLocalTypeArgument;
+					}
+				}
+
+				return null;
+			default:
+				return null;
+		}
 	}
 
 	// ISymbol.Name never carries the '@' of a verbatim identifier, so a name that is a keyword must be re-escaped wherever it is written as code. Contextual keywords are escaped too because C# rejects file, required and scoped as type names unless they are written with '@'.
