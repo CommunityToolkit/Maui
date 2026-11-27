@@ -294,7 +294,76 @@ public class ToRunStartedInsideASeekersStartTests : BaseAnimationTest
 		}
 	}
 
+	// A token cancelled off the UI thread queues its abort, so the seeker's stop of that To run restores the view, from the frame the ticker fired inside the To run's start,
+	// and the PropertyChanged of that restore starts one more To run, which the seeker stops too
+	[Theory]
+	[MemberData(nameof(SeekersAndTheToRunsOfTheirProperties))]
+	public void Animate_ToRunStartedInsideTheRestoreThatTheSeekersStopOfAnotherToRunWrites_IsStoppedToo(string seekerName, string toRunName)
+	{
+		// The tests run one at a time, and BaseTest sets the provider again for the next one
+		var dispatcher = new DispatcherThatQueuesWhileAskedTo();
+		DispatcherProvider.SetCurrent(new SingleDispatcherProvider(dispatcher));
+		using var rig = new ManualFrameRig(TickerTiming.TickerRestartsInsideStart);
+		var view = rig.View;
+		var property = GetProperty(toRunName);
+		var originalValues = MatrixValues.AnimatableProperties.ToDictionary(animatable => animatable, rig.GetValue);
+		var originalTranslationY = view.TranslationY;
+		using var firstToRunCancellation = new CancellationTokenSource();
+		Task? firstToRunTask = null;
+		Task? secondToRunTask = null;
+		var isArmed = false;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (isArmed && e.PropertyName == VisualElement.TranslationYProperty.PropertyName && view.TranslationY == originalTranslationY)
+			{
+				isArmed = false;
+				firstToRunTask = CreateToRun(toRunName).Animate(view, firstToRunCancellation.Token);
+				dispatcher.IsQueueing = true;
+				firstToRunCancellation.Cancel();
+				dispatcher.IsQueueing = false;
+			}
+			else if (firstToRunTask is not null && secondToRunTask is null && e.PropertyName == property.PropertyName && rig.GetValue(property) == originalValues[property])
+			{
+				secondToRunTask = CreateToRun(toRunName).Animate(view, TestContext.Current.CancellationToken);
+			}
+		};
+
+		var bounceTask = new BounceAnimation { Length = replacedRunLength }.Animate(view, TestContext.Current.CancellationToken);
+
+		for (var frame = 0; frame < 4 || view.TranslationY == originalTranslationY; frame++)
+		{
+			Assert.True(frame < 40, "the Bounce never left its resting value");
+			rig.FireFrame();
+		}
+
+		isArmed = true;
+		var seekerTask = CreateSeeker(seekerName).Animate(view, TestContext.Current.CancellationToken);
+		isArmed = false;
+		Assert.True(firstToRunTask is not null && dispatcher.QueuedWorkCount > 0, "the first To run did not start, or its token's abort was not queued");
+		Assert.True(secondToRunTask is not null, "the restore of the first To run did not start the second one");
+		rig.RunPostedWork();
+		var isTheSecondToRunOverOneTurnAfterTheSeekersStart = secondToRunTask.IsCompleted;
+		dispatcher.RunQueuedWork();
+		rig.PumpUntil(() => seekerTask.IsCompleted && bounceTask.IsCompleted && firstToRunTask.IsCompleted && secondToRunTask.IsCompleted && view.GetTickingAnimationCount() is 0);
+		rig.PumpQuietFrames();
+
+		var description = FormattableString.Invariant($"{seekerName} + {toRunName}: {rig.DescribeSync(property)} (original {originalValues[property]}), seeker {seekerTask.Status}, first To run {firstToRunTask.Status}, second To run {secondToRunTask.Status}");
+		Assert.Empty(rig.EscapedExceptions);
+		Assert.True(isTheSecondToRunOverOneTurnAfterTheSeekersStart, "the seeker stops the second To run as it starts: " + description);
+		Assert.Equal(TaskStatus.Canceled, firstToRunTask.Status);
+		Assert.Equal(TaskStatus.RanToCompletion, secondToRunTask.Status);
+		Assert.Equal(TaskStatus.RanToCompletion, seekerTask.Status);
+		Assert.True(MatrixValues.AnimatableProperties.All(animatable => rig.GetValue(animatable) == originalValues[animatable]), "P1: every property ends at its original value: " + description);
+		Assert.True(rig.IsInSync(property), "P0-a at the end: " + description);
+
+		view.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = MatrixValues.GetLaterStyleValue(property) } } };
+		rig.RunPostedWork();
+		Assert.True(rig.IsInSync(property), "P0-a after a later Style: " + rig.DescribeSync(property) + "; " + description);
+	}
+
 	public static TheoryData<string> EveryTickerTiming { get; } = [.. Enum.GetValues<TickerTiming>().Select(timing => timing.ToString())];
+
+	public static TheoryData<string, string> SeekersAndTheToRunsOfTheirProperties { get; } = [.. EnumerateSeekersAndTheToRunsOfTheirProperties().Select(pair => (pair.Seeker, pair.ToRun))];
 
 	static BindableProperty GetProperty(string toRunName) => toRunName is nameof(ScaleAnimation) ? VisualElement.ScaleProperty : VisualElement.RotationProperty;
 
@@ -322,7 +391,7 @@ public class ToRunStartedInsideASeekersStartTests : BaseAnimationTest
 		return changes;
 	}
 
-	static IEnumerable<(string Seeker, string ToRun)> SeekersAndTheToRunsOfTheirProperties() =>
+	static IEnumerable<(string Seeker, string ToRun)> EnumerateSeekersAndTheToRunsOfTheirProperties() =>
 	[
 		(nameof(TadaAnimation), nameof(ScaleAnimation)),
 		(nameof(HeartbeatAnimation), nameof(ScaleAnimation)),
@@ -335,7 +404,7 @@ public class ToRunStartedInsideASeekersStartTests : BaseAnimationTest
 	{
 		var rows = new TheoryData<string, string, Start, Ending, string>();
 
-		foreach (var (seeker, toRun) in SeekersAndTheToRunsOfTheirProperties())
+		foreach (var (seeker, toRun) in EnumerateSeekersAndTheToRunsOfTheirProperties())
 		{
 			foreach (var start in Enum.GetValues<Start>())
 			{
@@ -363,7 +432,7 @@ public class ToRunStartedInsideASeekersStartTests : BaseAnimationTest
 	{
 		var rows = new TheoryData<string, string, string>();
 
-		foreach (var (seeker, toRun) in SeekersAndTheToRunsOfTheirProperties())
+		foreach (var (seeker, toRun) in EnumerateSeekersAndTheToRunsOfTheirProperties())
 		{
 			foreach (var timing in Enum.GetValues<TickerTiming>())
 			{
@@ -377,5 +446,48 @@ public class ToRunStartedInsideASeekersStartTests : BaseAnimationTest
 	sealed class PlayAnimationTriggerAction(Func<BaseAnimation> createAnimation, List<Task> startedTasks) : TriggerAction<VisualElement>
 	{
 		protected override void Invoke(VisualElement sender) => startedTasks.Add(createAnimation().Animate(sender, TestContext.Current.CancellationToken));
+	}
+
+	// The UI thread's dispatcher as seen from another thread while asked to: a token cancelled there queues its abort until the UI thread gets to it
+	sealed class DispatcherThatQueuesWhileAskedTo : IDispatcher
+	{
+		readonly Queue<Action> queuedWork = new();
+
+		public bool IsQueueing { get; set; }
+
+		public int QueuedWorkCount => queuedWork.Count;
+
+		public bool IsDispatchRequired => IsQueueing;
+
+		public IDispatcherTimer CreateTimer() => throw new NotSupportedException();
+
+		public bool Dispatch(Action action)
+		{
+			if (IsQueueing)
+			{
+				queuedWork.Enqueue(action);
+			}
+			else
+			{
+				action();
+			}
+
+			return true;
+		}
+
+		public bool DispatchDelayed(TimeSpan delay, Action action) => throw new NotSupportedException();
+
+		public void RunQueuedWork()
+		{
+			while (queuedWork.TryDequeue(out var work))
+			{
+				work();
+			}
+		}
+	}
+
+	sealed class SingleDispatcherProvider(IDispatcher dispatcher) : IDispatcherProvider
+	{
+		public IDispatcher GetForCurrentThread() => dispatcher;
 	}
 }

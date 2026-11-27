@@ -66,7 +66,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 
 		try
 		{
-			wasAborted = await AnimateToAsync(view, tracker.Writer, animationHandle, targetValue, length, easing, token);
+			wasAborted = await AnimateToAsync(view, tracker, animationHandle, targetValue, length, easing, token);
 		}
 		catch
 		{
@@ -146,8 +146,10 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 	}
 
 	// Not MAUI's own FadeToAsync and the other To animations under the same handles: their local writes outrank bindings for good, and a throwing handler crashes the ticker
-	static async Task<bool> AnimateToAsync(VisualElement view, AnimatedValueWriter writer, string animationHandle, double targetValue, uint length, Easing? easing, CancellationToken token)
+	static async Task<bool> AnimateToAsync(VisualElement view, AnimatedPropertyTracker tracker, string animationHandle, double targetValue, uint length, Easing? easing, CancellationToken token)
 	{
+		var writer = tracker.Writer;
+
 		// Continues inline once the abort or write that ended the animation returned, so the caller resumes before whatever takes over starts
 		var animationEndedSource = new TaskCompletionSource<bool>();
 		Exception? frameException = null;
@@ -164,30 +166,43 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 		var startValue = writer.ReadValue();
 		var animationEasing = easing ?? Easing.Linear;
 
-		new Microsoft.Maui.Controls.Animation(progress =>
-		{
-			if (!hasWrittenTheLastFrame)
-			{
-				hasWrittenTheLastFrame = progress >= 1;
-				WriteFrameAt(progress);
-			}
-		}).Commit(view, animationHandle, 16, length, finished: (_, wasAborted) =>
-		{
-			hasMauisAnimationEnded = true;
+		tracker.RecordThatAToAnimationStarted(animationEndedSource);
 
-			// A PropertyChanged handler can still throw in the write that ended the animation, and that exception faults the run
-			AnimatedWriteScope.SettleAfterTheOutermostScope(() =>
+		try
+		{
+			new Microsoft.Maui.Controls.Animation(progress =>
 			{
-				if (frameException is not null)
+				if (!hasWrittenTheLastFrame)
 				{
-					animationEndedSource.TrySetException(frameException);
+					hasWrittenTheLastFrame = progress >= 1;
+					WriteFrameAt(progress);
 				}
-				else
+			}).Commit(view, animationHandle, 16, length, finished: (_, wasAborted) =>
+			{
+				hasMauisAnimationEnded = true;
+				tracker.RecordThatAToAnimationEnded(animationEndedSource);
+
+				// A PropertyChanged handler can still throw in the write that ended the animation, and that exception faults the run
+				AnimatedWriteScope.SettleAfterTheOutermostScope(() =>
 				{
-					animationEndedSource.TrySetResult(wasAborted);
-				}
+					if (frameException is not null)
+					{
+						animationEndedSource.TrySetException(frameException);
+					}
+					else
+					{
+						animationEndedSource.TrySetResult(wasAborted);
+					}
+				});
 			});
-		});
+		}
+		catch
+		{
+			// Commit throws for a view without an IAnimationManager before it starts anything
+			tracker.RecordThatAToAnimationEnded(animationEndedSource);
+			throw;
+		}
+
 		isCommitting = false;
 
 		if (frameException is not null && !hasMauisAnimationEnded)

@@ -76,6 +76,8 @@ static class KeyframeAnimationExtensions
 			}
 		});
 
+		StopTheToolkitsToAnimationsStartedInsideTheAborts(view, animatedProperties);
+
 		// The trackers, not the current values, know the original values while an animation of the same property, such as a ScaleAnimation, runs or was interrupted
 		var trackers = new AnimatedPropertyTracker[animatedProperties.Count];
 		var animationIds = new int[animatedProperties.Count];
@@ -214,6 +216,23 @@ static class KeyframeAnimationExtensions
 			}
 
 			return true;
+		}
+	}
+
+	// The restore of the run aborted above settles only as those aborts return, and app code continues inside them, so either can start a ScaleAnimation or RotateAnimation
+	// of these properties, which this run stops as one that ran before (AnimationWriteContract.md, Stopped). The app's own .NET MAUI animation started there takes the property
+	// over in the first frame instead
+	static void StopTheToolkitsToAnimationsStartedInsideTheAborts(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties)
+	{
+		foreach (var property in animatedProperties)
+		{
+			var tracker = AnimatedPropertyTracker.GetOrCreate(view, property);
+
+			// A To run whose token was cancelled off the UI thread restores the view when this stops it, and that restore can start one more
+			while (tracker.IsTheToolkitsToAnimationRunning && GetToAnimationHandle(property) is string handle && view.AnimationIsRunning(handle))
+			{
+				AnimatedWriteScope.AbortAnimation(view, handle);
+			}
 		}
 	}
 

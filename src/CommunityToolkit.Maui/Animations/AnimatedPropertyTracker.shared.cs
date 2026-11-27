@@ -24,6 +24,9 @@ sealed class AnimatedPropertyTracker
 	double? valueLeftByLastAnimation;
 	bool hasChainEnded;
 
+	// The handle of a To animation does not tell a ScaleAnimation's or RotateAnimation's own .NET MAUI animation from the app's ScaleToAsync or RotateToAsync
+	object? runningToAnimation;
+
 	AnimatedPropertyTracker(VisualElement view, BindableProperty property) => Writer = new AnimatedValueWriter(view, property);
 
 	public AnimatedValueWriter Writer { get; }
@@ -45,6 +48,8 @@ sealed class AnimatedPropertyTracker
 
 		return (latestAnimationId, originalValue);
 	}
+
+	public bool IsTheToolkitsToAnimationRunning => runningToAnimation is not null;
 
 	public bool IsLatest(int animationId) => animationId == latestAnimationId;
 
@@ -73,6 +78,17 @@ sealed class AnimatedPropertyTracker
 		{
 			valueLeftByLastAnimation = currentValue;
 			StopRecordingIfTheChainIsOver();
+		}
+	}
+
+	public void RecordThatAToAnimationStarted(object toAnimation) => runningToAnimation = toAnimation;
+
+	// A To animation that starts under the same handle aborts the one before it only after it recorded itself
+	public void RecordThatAToAnimationEnded(object toAnimation)
+	{
+		if (ReferenceEquals(runningToAnimation, toAnimation))
+		{
+			runningToAnimation = null;
 		}
 	}
 
