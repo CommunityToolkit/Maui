@@ -14,10 +14,10 @@ sealed class ManualFrameRig : IDisposable
 	readonly PlatformViewRecorder platformView = new();
 	readonly Dictionary<string, double> lastNotifiedValues = new(StringComparer.Ordinal);
 
-	public ManualFrameRig(TickerTiming timing, bool shouldStartFromLocalValues = true)
+	public ManualFrameRig(TickerTiming timing, bool shouldStartFromLocalValues = true, bool doesTheFrameInsideStartSeeNoTimePass = false)
 	{
 		SynchronizationContext.SetSynchronizationContext(loop);
-		Ticker = new ManualFrameTicker(timing is TickerTiming.TickerRestartsInsideStart);
+		Ticker = new ManualFrameTicker(timing is TickerTiming.TickerRestartsInsideStart, doesTheFrameInsideStartSeeNoTimePass);
 		View.EnableAnimationsWithTicker(Ticker, platformView.Mapper);
 
 		foreach (var property in MatrixValues.AnimatableProperties)

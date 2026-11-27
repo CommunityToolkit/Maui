@@ -6,6 +6,12 @@ using Animation = Microsoft.Maui.Animations.Animation;
 
 namespace CommunityToolkit.Maui.UnitTests.Mocks;
 
+// Android's ticker fires a frame inside Start, right after .NET MAUI's AnimationManager read the clock, so that frame advances the animations by no time at all
+interface ITickerThatMeasuresItsFrames
+{
+	int MillisecondsSinceTheLastFrame { get; }
+}
+
 static class AnimationExtensions
 {
 	public static void EnableAnimations(this IView view) => MockAnimationHandler.Prepare(view);
@@ -223,6 +229,7 @@ static class AnimationExtensions
 			void OnFire()
 			{
 				var hasTicked = false;
+				var millisecondsOfThisTick = Ticker is ITickerThatMeasuresItsFrames measuredTicker ? measuredTicker.MillisecondsSinceTheLastFrame : millisecondTickIncrement;
 				var animationsList = this.animations.ToList();
 				animationsList.ForEach(AnimationTick);
 
@@ -249,10 +256,10 @@ static class AnimationExtensions
 					if (!hasTicked)
 					{
 						hasTicked = true;
-						ElapsedMilliseconds += millisecondTickIncrement;
+						ElapsedMilliseconds += millisecondsOfThisTick;
 					}
 
-					animation.Tick(millisecondTickIncrement);
+					animation.Tick(millisecondsOfThisTick);
 					if (animation.HasFinished)
 					{
 						this.animations.Remove(animation);

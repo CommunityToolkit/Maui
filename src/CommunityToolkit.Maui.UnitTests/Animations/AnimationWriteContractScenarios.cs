@@ -43,6 +43,7 @@ enum StartingValueSource
 	TwoWayBindingWhoseSourceConvertsUnits,
 	TwoWayBindingWhoseSourcePostsPropertyChanged,
 	TwoWayBindingThroughBindingContext,
+	TwoWayBindingThatRoundsBackWithALocalValueSetAfterIt,
 }
 
 enum OtherWrite
@@ -163,12 +164,14 @@ enum HandlerSubscription
 	AfterAnimateReturns,
 }
 
-// A step after the end that removes the handler's entry: a Style ranks below a binding's value, ClearValue removes only a local value (AnimationWriteContract.md L8)
+// A step after the end that removes the handler's entry: a Style ranks below a binding's value, ClearValue removes only a local value (AnimationWriteContract.md L8).
+// A TwoWay binding's later source change writes at the handler's specificity too, so only a Style right after the end shows what lies under the run's end value
 enum LaterStep
 {
 	None,
 	StyleAssigned,
 	ValueCleared,
+	StyleAssignedRightAfterTheEnd,
 }
 
 enum TickerTiming
@@ -210,6 +213,9 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 
 	public RestoreReaction Reaction { get; init; }
 
+	// The run the restore's PropertyChanged starts, when it is not the second animation: a To animation started inside the start of the attention seeker that replaces the first run
+	public MatrixAnimation? ReactionAnimation { get; init; }
+
 	public ChainFollowUp FollowUp { get; init; }
 
 	public AtRestAction AtRest { get; init; }
@@ -226,12 +232,18 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 
 	public FadeOvershoot FadeOvershoot { get; init; }
 
+	// A run of 0 ms, or a To animation whose halves last 0 ms, gets a progress of 0 / 0 from .NET MAUI in a frame that sees no time pass (AnimationWriteContract.md P0-e)
+	public uint Length { get; init; } = MatrixAnimations.Length;
+
+	// Android's ticker fires its first frame inside Start, right after .NET MAUI's AnimationManager read the clock
+	public bool DoesTheFrameInsideStartSeeNoTimePass { get; init; }
+
 	public string Name => Describe(includeAnimation: true);
 
 	// The rows of one group differ only in their animation, so P2-same-rule compares their outcomes
 	public string GroupName => Describe(includeAnimation: false);
 
-	public bool IsP0Only => Start is StartingValueSource.TwoWayBindingThatRoundsBack;
+	public bool IsP0Only => Start is StartingValueSource.TwoWayBindingThatRoundsBack or StartingValueSource.TwoWayBindingThatRoundsBackWithALocalValueSetAfterIt;
 
 	// Every other write of these rows answers a frame of the run inside its write, or writes again between frames the value the view shows,
 	// so a translation's frames keep riding on the original value (AnimationWriteContract.md, translation frames)
@@ -249,6 +261,7 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 		StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues => "TwoWay binding (source ignores equal values)",
 		StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue => "TwoWay binding on a view without a local value",
 		StartingValueSource.TwoWayBindingThatRoundsBack => "TwoWay binding whose ConvertBack rounds",
+		StartingValueSource.TwoWayBindingThatRoundsBackWithALocalValueSetAfterIt => "TwoWay binding whose ConvertBack rounds, with a local value set after it",
 		StartingValueSource.StyleSetter => "Style setter",
 		StartingValueSource.VisualStateSetterOverALocalValue => "VisualState setter over a local value",
 		StartingValueSource.OneWayBindingThroughBindingContext => "OneWay binding through BindingContext",
@@ -402,7 +415,7 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 
 		if (Reaction is not RestoreReaction.None)
 		{
-			name.Append(" | the restore's PropertyChanged ").Append(Reaction is RestoreReaction.StartsARun ? "starts a run" : "starts a run and cancels it").Append(includeAnimation ? DescribeSecondAnimation() : DescribeSecondAnimationKind());
+			name.Append(" | the restore's PropertyChanged ").Append(Reaction is RestoreReaction.StartsARun ? "starts a run" : "starts a run and cancels it").Append(includeAnimation ? DescribeTheReactionsAnimation() : DescribeTheReactionsAnimationKind());
 		}
 
 		switch (FollowUp)
@@ -411,7 +424,7 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 				name.Append(" | the app writes during that run, then a third run replaces it");
 				break;
 			case ChainFollowUp.NestedRunCancelledInsideItsThirdPropertyChanged:
-				name.Append(" | the nested run's token is cancelled inside its third PropertyChanged");
+				name.Append(" | the ").Append(MatrixScenarios.GetTheTakeoverAlone(Ending) is RunEnding.ReplacingRunStartedBetweenFrames ? "replacing" : "nested").Append(" run's token is cancelled inside its third PropertyChanged");
 				break;
 			case ChainFollowUp.SecondRunAfterRest:
 				name.Append(" | at rest: ").Append(DescribeAtRest(AtRest)).Append(" | a second run").Append(includeAnimation ? DescribeSecondAnimation() : DescribeSecondAnimationKind()).Append(" completes");
@@ -420,7 +433,12 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 
 		if (LaterStep is not LaterStep.None)
 		{
-			name.Append(" | after the end: ").Append(LaterStep is LaterStep.StyleAssigned ? "a later Style" : "a later ClearValue");
+			name.Append(" | after the end: ").Append(LaterStep switch
+			{
+				LaterStep.StyleAssigned => "a later Style",
+				LaterStep.StyleAssignedRightAfterTheEnd => "a Style right after the end",
+				_ => "a later ClearValue"
+			});
 		}
 
 		if (Easing is not MatrixEasing.Linear)
@@ -438,12 +456,22 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 			name.Append(" | fade ").Append(FadeOvershoot is FadeOvershoot.SpringOutPastZero ? "to 0.05 with SpringOut" : "to 1 with SpringOut");
 		}
 
-		name.Append(" | ").Append(Timing is TickerTiming.TickerRestartsInsideStart ? "ticker restarts inside Start" : "device frame timing");
+		if (Length != MatrixAnimations.Length)
+		{
+			name.Append(" | Length ").Append(Length);
+		}
+
+		name.Append(" | ").Append(DoesTheFrameInsideStartSeeNoTimePass ? "Android's ticker, whose frame inside Start sees no time pass"
+			: Timing is TickerTiming.TickerRestartsInsideStart ? "ticker restarts inside Start" : "device frame timing");
 
 		return name.ToString();
 	}
 
 	string DescribeSecondAnimation() => SecondAnimation == Animation ? string.Empty : $" by {SecondAnimation}";
+
+	string DescribeTheReactionsAnimation() => ReactionAnimation is MatrixAnimation reactionAnimation ? $" by {reactionAnimation}" : DescribeSecondAnimation();
+
+	string DescribeTheReactionsAnimationKind() => ReactionAnimation is null ? DescribeSecondAnimationKind() : " by a To animation of the property";
 
 	string DescribeSecondAnimationKind() => SecondAnimation == Animation
 		? string.Empty
@@ -588,11 +616,13 @@ static class MatrixScenarios
 
 	public static bool IsBindingStart(StartingValueSource start) => start is StartingValueSource.OneWayBinding or StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet
 		or StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues or StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue or StartingValueSource.TwoWayBindingThatRoundsBack
+		or StartingValueSource.TwoWayBindingThatRoundsBackWithALocalValueSetAfterIt
 		or StartingValueSource.OneWayBindingThroughBindingContext or StartingValueSource.TwoWayBindingWithoutABindingContext or StartingValueSource.TwoWayBindingWhoseSourceConvertsUnits
 		or StartingValueSource.TwoWayBindingWhoseSourcePostsPropertyChanged or StartingValueSource.TwoWayBindingThroughBindingContext;
 
 	public static bool IsTwoWayStart(StartingValueSource start) => start is StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet or StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues
-		or StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue or StartingValueSource.TwoWayBindingThatRoundsBack or StartingValueSource.TwoWayBindingWithoutABindingContext
+		or StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue or StartingValueSource.TwoWayBindingThatRoundsBack or StartingValueSource.TwoWayBindingThatRoundsBackWithALocalValueSetAfterIt
+		or StartingValueSource.TwoWayBindingWithoutABindingContext
 		or StartingValueSource.TwoWayBindingWhoseSourceConvertsUnits or StartingValueSource.TwoWayBindingWhoseSourcePostsPropertyChanged or StartingValueSource.TwoWayBindingThroughBindingContext;
 
 	public static bool DoesTheAppSetATwoWayBinding(OtherWrite write) => write is OtherWrite.AppSetsATwoWayBinding or OtherWrite.AppSetsATwoWayBindingToTheCurrentValue;
@@ -629,6 +659,7 @@ static class MatrixScenarios
 		AddOneWriterScenarios(scenarios);
 		AddTwoWriterScenarios(scenarios);
 		AddRestoreReactionScenarios(scenarios);
+		AddToRunStartedInsideASeekersStartScenarios(scenarios);
 		AddSequentialChainScenarios(scenarios);
 		AddRunStartScenarios(scenarios);
 		AddSystemAnimationsScenarios(scenarios);
@@ -654,6 +685,7 @@ static class MatrixScenarios
 		AddBindingThatStopsWritingBackThenAnEqualAnswerScenarios(scenarios);
 		AddSnapOfTheTranslationInsideTheRotationsWriteScenarios(scenarios);
 		AddNullEasingScenarios(scenarios);
+		AddShortRunOnAndroidsTickerScenarios(scenarios);
 
 		return [.. scenarios.GroupBy(scenario => scenario.Family, StringComparer.Ordinal).SelectMany(family => family.Select((scenario, index) => scenario with { Key = FormattableString.Invariant($"{family.Key}{index:00000}") }))];
 	}
@@ -957,6 +989,46 @@ static class MatrixScenarios
 								}
 							}
 						}
+					}
+				}
+			}
+		}
+	}
+
+	// The restore of the seeker that another seeker replaces settles only once the replacing seeker's aborts returned, so a ScaleAnimation or RotateAnimation that its
+	// PropertyChanged starts starts inside that seeker's start, which stops it (AnimationWriteContract.md, Stopped)
+	static void AddToRunStartedInsideASeekersStartScenarios(List<MatrixScenario> scenarios)
+	{
+		(MatrixAnimation Replaced, MatrixAnimation Replacing, MatrixAnimation ToRun)[] seekers =
+		[
+			(MatrixAnimation.Heartbeat, MatrixAnimation.Tada, MatrixAnimation.Scale),
+			(MatrixAnimation.Tada, MatrixAnimation.Heartbeat, MatrixAnimation.Scale),
+			(MatrixAnimation.Swing, MatrixAnimation.Tada, MatrixAnimation.Rotate),
+			(MatrixAnimation.Swing, MatrixAnimation.Wobble, MatrixAnimation.Rotate),
+		];
+		StartingValueSource[] starts = [StartingValueSource.LocalValue, StartingValueSource.OneWayBinding, StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet];
+
+		foreach (var (replaced, replacing, toRun) in seekers)
+		{
+			foreach (var start in starts)
+			{
+				foreach (var (reaction, followUp) in new[]
+				{
+					(RestoreReaction.StartsARun, ChainFollowUp.None),
+					(RestoreReaction.StartsARun, ChainFollowUp.NestedRunCancelledInsideItsThirdPropertyChanged),
+					(RestoreReaction.StartsARunAndCancelsIt, ChainFollowUp.None),
+				})
+				{
+					foreach (var timing in timings)
+					{
+						scenarios.Add(new MatrixScenario(replaced, start, OtherWrite.None, WriteMoment.None, RunEnding.ReplacingRunStartedBetweenFrames, timing)
+						{
+							Family = "C",
+							SecondAnimation = replacing,
+							Reaction = reaction,
+							ReactionAnimation = toRun,
+							FollowUp = followUp
+						});
 					}
 				}
 			}
@@ -1721,6 +1793,34 @@ static class MatrixScenarios
 		}
 	}
 
+	// Android's ticker fires inside Start with no time passed, so .NET MAUI reports the progress of a 0 ms animation, or of a 0 ms half of one, as 0 / 0 = NaN
+	static void AddShortRunOnAndroidsTickerScenarios(List<MatrixScenario> scenarios)
+	{
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var start in mainStarts)
+			{
+				foreach (var (write, moment, ending) in new[]
+				{
+					(OtherWrite.None, WriteMoment.None, RunEnding.NaturalEnd),
+					(OtherWrite.None, WriteMoment.None, RunEnding.TokenCancelledRightAfterAnimateReturns),
+					(OtherWrite.AppWritesALocalValue, WriteMoment.RightAfterAnimateReturns, RunEnding.NaturalEnd),
+				})
+				{
+					foreach (var length in new uint[] { 0, 1 })
+					{
+						scenarios.Add(new MatrixScenario(animation, start, write, moment, ending, TickerTiming.TickerRestartsInsideStart)
+						{
+							Family = "R",
+							Length = length,
+							DoesTheFrameInsideStartSeeNoTimePass = true,
+						});
+					}
+				}
+			}
+		}
+	}
+
 	// A TwoWay binding whose ConvertBack rounds answers every write with another value, so only P0 can judge it
 	static void AddRoundingTwoWayScenarios(List<MatrixScenario> scenarios)
 	{
@@ -1731,6 +1831,30 @@ static class MatrixScenarios
 				foreach (var timing in timings)
 				{
 					scenarios.Add(new MatrixScenario(animation, StartingValueSource.TwoWayBindingThatRoundsBack, OtherWrite.None, WriteMoment.None, ending, timing) { Family = "G" });
+				}
+			}
+		}
+
+		// The binding's answer lies over the value it moved under itself, or one set after it, an app's write or a VisualState, which a Style right after the end shows (AnimationWriteContract.md, Other writer)
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var start in new[] { StartingValueSource.TwoWayBindingThatRoundsBack, StartingValueSource.TwoWayBindingThatRoundsBackWithALocalValueSetAfterIt })
+			{
+				foreach (var (write, moment) in new[] { (OtherWrite.None, WriteMoment.None), (OtherWrite.AppWritesALocalValue, WriteMoment.BetweenFrames), (OtherWrite.VisualStateEntered, WriteMoment.BetweenFrames) })
+				{
+					// The binding answers a local value set after it, so a run from it shows the answer between frames, where an ending between frames never finds the view away from it
+					foreach (var ending in start is StartingValueSource.TwoWayBindingThatRoundsBack
+						? new[] { RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames, RunEnding.TokenCancelledInsideAFramesPropertyChanged }
+						: [RunEnding.NaturalEnd, RunEnding.TokenCancelledInsideAFramesPropertyChanged])
+					{
+						foreach (var laterStep in new[] { LaterStep.StyleAssignedRightAfterTheEnd, LaterStep.StyleAssigned })
+						{
+							foreach (var timing in timings)
+							{
+								scenarios.Add(new MatrixScenario(animation, start, write, moment, ending, timing) { Family = "G", LaterStep = laterStep });
+							}
+						}
+					}
 				}
 			}
 		}

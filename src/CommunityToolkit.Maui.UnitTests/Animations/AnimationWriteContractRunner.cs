@@ -128,6 +128,14 @@ static class EndMoments
 	public const string AfterAOneWayBindingOnEveryOtherAnimatedProperty = "after a OneWay binding on every other animated property";
 	public const string AfterALaterStyle = "after a later Style";
 	public const string AfterALaterClearValue = "after a later ClearValue";
+	public const string AfterAStyleRightAfterTheEnd = "after a Style right after the end";
+
+	public static string Of(LaterStep laterStep) => laterStep switch
+	{
+		LaterStep.StyleAssigned => AfterALaterStyle,
+		LaterStep.StyleAssignedRightAfterTheEnd => AfterAStyleRightAfterTheEnd,
+		_ => AfterALaterClearValue
+	};
 }
 
 // Reads MAUI's internal state of a property only to observe it: library code never does this
@@ -170,8 +178,11 @@ sealed record ChainFacts(int Index, bool DidAnotherWriterWrite, bool WereAllOthe
 // What the shadow showed at a moment of the end, so a desync that .NET MAUI makes without any run is not blamed on the runs
 sealed record ShadowMoment(string Moment, double ViewValue, double LastNotifiedValue, double? TwoWaySourceValue);
 
+// A calibration run plays the first run alone, so everything that changes its frames is part of the key
+sealed record CalibrationKey(MatrixAnimation Animation, TickerTiming Timing, MatrixEasing Easing, FadeOvershoot FadeOvershoot, uint Length, bool DoesTheFrameInsideStartSeeNoTimePass);
+
 sealed record ExpectedOutcome(string Name, IReadOnlyList<ChainOutcome> ChainOutcomes, double EndValue, double ValueAfterTheLaterChange, double ValueAfterTheLaterStep, IReadOnlyList<ShadowMoment> Moments,
-	bool DoTheEqualWritesInsideAWriteCountAsTheAnimationsOwn, bool DoesTheShadowKeepTheFrameUnderABinding);
+	bool DoTheEqualWritesInsideAWriteCountAsTheAnimationsOwn, bool DoesTheShadowKeepTheFrameUnderABinding, bool DoesTheShadowWriteTheOriginalValueAfterAFrame = false);
 
 sealed class MatrixOutcome
 {
@@ -271,10 +282,14 @@ sealed class ManualFrameLoop : SynchronizationContext
 	}
 }
 
-// The mock ticker of EnableAnimations fires its first frame inside Start; a device ticker fires it on the next vsync
-sealed class ManualFrameTicker(bool shouldFireInsideStart) : Ticker
+// The mock ticker of EnableAnimations fires its first frame inside Start; a device ticker fires it on the next vsync, except Android's, which fires it inside Start
+// right after .NET MAUI's AnimationManager read the clock, so that no time passed for it
+sealed class ManualFrameTicker(bool shouldFireInsideStart, bool doesTheFrameInsideStartSeeNoTimePass = false) : Ticker, ITickerThatMeasuresItsFrames
 {
+	const int frameMilliseconds = 16;
+
 	bool isRunning;
+	bool isFiringInsideStart;
 
 	public override bool IsRunning => isRunning;
 
@@ -283,6 +298,8 @@ sealed class ManualFrameTicker(bool shouldFireInsideStart) : Ticker
 	public int FiringDepth { get; private set; }
 
 	public List<Exception> EscapedExceptions { get; } = [];
+
+	public int MillisecondsSinceTheLastFrame => isFiringInsideStart && doesTheFrameInsideStartSeeNoTimePass ? 0 : frameMilliseconds;
 
 	public override void Start()
 	{
@@ -295,7 +312,16 @@ sealed class ManualFrameTicker(bool shouldFireInsideStart) : Ticker
 
 		if (shouldFireInsideStart)
 		{
-			FireFrame();
+			isFiringInsideStart = true;
+
+			try
+			{
+				FireFrame();
+			}
+			finally
+			{
+				isFiringInsideStart = false;
+			}
 		}
 	}
 
@@ -419,8 +445,8 @@ sealed class MatrixScenarioRunner : IDisposable
 	const int maximumFrames = 1500;
 	const int quietFrameCount = 4;
 
-	static readonly ConcurrentDictionary<(MatrixAnimation, TickerTiming, MatrixEasing, FadeOvershoot), int> finalWriteFrames = new();
-	static readonly ConcurrentDictionary<(MatrixAnimation, TickerTiming, MatrixEasing, FadeOvershoot), (double Lowest, double Highest)> keyframeOffsets = new();
+	static readonly ConcurrentDictionary<CalibrationKey, int> finalWriteFrames = new();
+	static readonly ConcurrentDictionary<CalibrationKey, (double Lowest, double Highest)> keyframeOffsets = new();
 
 	readonly MatrixScenario scenario;
 	readonly ManualFrameLoop loop = new();
@@ -432,6 +458,7 @@ sealed class MatrixScenarioRunner : IDisposable
 	readonly IReadOnlyList<BindableProperty> otherAnimatedProperties;
 	readonly List<string> trace = [];
 	readonly List<MatrixRun> runs = [];
+	readonly List<MatrixRun> runsWhoseStartIsRunning = [];
 	readonly List<ReplayedWrite> replayLog = [];
 	readonly Dictionary<string, double> lastNotifiedValues = new(StringComparer.Ordinal);
 	readonly List<(string PropertyName, double Value)> valuesThatOtherWritersQueued = [];
@@ -483,7 +510,7 @@ sealed class MatrixScenarioRunner : IDisposable
 	{
 		this.scenario = scenario;
 		this.finalWriteFrame = finalWriteFrame;
-		ticker = new ManualFrameTicker(scenario.Timing is TickerTiming.TickerRestartsInsideStart);
+		ticker = new ManualFrameTicker(scenario.Timing is TickerTiming.TickerRestartsInsideStart, scenario.DoesTheFrameInsideStartSeeNoTimePass);
 		property = MatrixAnimations.GetPrimaryProperty(scenario.Animation);
 		animatedProperties = [.. MatrixAnimations.GetAnimatedProperties(scenario.Animation).Concat(MatrixAnimations.GetAnimatedProperties(scenario.SecondAnimation)).Distinct()];
 		otherAnimatedProperties = [.. animatedProperties.Where(animated => animated != property)];
@@ -529,10 +556,10 @@ sealed class MatrixScenarioRunner : IDisposable
 		}
 	}
 
-	static (MatrixAnimation, TickerTiming, MatrixEasing, FadeOvershoot) GetCalibrationKey(MatrixScenario scenario) => (scenario.Animation, scenario.Timing, scenario.Easing, scenario.FadeOvershoot);
+	static CalibrationKey GetCalibrationKey(MatrixScenario scenario) => new(scenario.Animation, scenario.Timing, scenario.Easing, scenario.FadeOvershoot, scenario.Length, scenario.DoesTheFrameInsideStartSeeNoTimePass);
 
 	// Measured by a calibration run, because the halves and keyframes of each animation end in a different frame
-	static int GetFrameOfTheFinalWrite((MatrixAnimation, TickerTiming, MatrixEasing, FadeOvershoot) key)
+	static int GetFrameOfTheFinalWrite(CalibrationKey key)
 	{
 		Calibrate(key);
 
@@ -540,21 +567,28 @@ sealed class MatrixScenarioRunner : IDisposable
 	}
 
 	// The offsets from the original value that the frames of a run alone reach
-	static (double Lowest, double Highest) GetKeyframeOffsets((MatrixAnimation, TickerTiming, MatrixEasing, FadeOvershoot) key)
+	static (double Lowest, double Highest) GetKeyframeOffsets(CalibrationKey key)
 	{
 		Calibrate(key);
 
 		return keyframeOffsets[key];
 	}
 
-	static void Calibrate((MatrixAnimation Animation, TickerTiming Timing, MatrixEasing Easing, FadeOvershoot FadeOvershoot) key)
+	static void Calibrate(CalibrationKey key)
 	{
 		if (finalWriteFrames.ContainsKey(key) && keyframeOffsets.ContainsKey(key))
 		{
 			return;
 		}
 
-		var calibrationScenario = new MatrixScenario(key.Animation, StartingValueSource.LocalValue, OtherWrite.None, WriteMoment.None, RunEnding.NaturalEnd, key.Timing) { Family = "calibration", Easing = key.Easing, FadeOvershoot = key.FadeOvershoot };
+		var calibrationScenario = new MatrixScenario(key.Animation, StartingValueSource.LocalValue, OtherWrite.None, WriteMoment.None, RunEnding.NaturalEnd, key.Timing)
+		{
+			Family = "calibration",
+			Easing = key.Easing,
+			FadeOvershoot = key.FadeOvershoot,
+			Length = key.Length,
+			DoesTheFrameInsideStartSeeNoTimePass = key.DoesTheFrameInsideStartSeeNoTimePass,
+		};
 		using var calibration = new MatrixScenarioRunner(calibrationScenario, int.MaxValue);
 		calibration.Run();
 		var originalValue = MatrixValues.GetLocalStartValue(MatrixAnimations.GetPrimaryProperty(key.Animation));
@@ -617,6 +651,14 @@ sealed class MatrixScenarioRunner : IDisposable
 				target.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.TwoWay, new RoundingBackConverter(), source: roundingSource));
 				return roundingSource;
 
+			// SetBinding moves an earlier local value under the binding, while a local value set after it stays a local value
+			case StartingValueSource.TwoWayBindingThatRoundsBackWithALocalValueSetAfterIt:
+				target.ClearValue(property);
+				var sourceUnderALocalValue = new MatrixBindingSource { Value = localValue };
+				target.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.TwoWay, new RoundingBackConverter(), source: sourceUnderALocalValue));
+				target.SetValue(property, localValue);
+				return sourceUnderALocalValue;
+
 			case StartingValueSource.StyleSetter:
 				target.ClearValue(property);
 				target.Style = CreateStyle(property, localValue);
@@ -676,6 +718,7 @@ sealed class MatrixScenarioRunner : IDisposable
 		switch (laterStep)
 		{
 			case LaterStep.StyleAssigned:
+			case LaterStep.StyleAssignedRightAfterTheEnd:
 				target.Style = CreateStyle(property, MatrixValues.GetLaterStyleValue(property));
 				break;
 
@@ -1003,9 +1046,19 @@ sealed class MatrixScenarioRunner : IDisposable
 		return run.Task;
 	}
 
-	// Only the first run plays the scenario's easing and fade, so the runs that take it over stay the same in every row
-	BaseAnimation CreateTheAnimation(string label, MatrixAnimation animation) =>
-		label is "first run" ? MatrixAnimations.Create(animation, scenario.Easing, scenario.FadeOvershoot) : MatrixAnimations.Create(animation);
+	// Only the first run plays the scenario's easing, fade and length, so the runs that take it over stay the same in every row
+	BaseAnimation CreateTheAnimation(string label, MatrixAnimation animation)
+	{
+		if (label is not "first run")
+		{
+			return MatrixAnimations.Create(animation);
+		}
+
+		var firstRunsAnimation = MatrixAnimations.Create(animation, scenario.Easing, scenario.FadeOvershoot);
+		firstRunsAnimation.Length = scenario.Length;
+
+		return firstRunsAnimation;
+	}
 
 	MatrixRun StartRunCore(string label, MatrixAnimation animation, CancellationTokenSource cancellation, Func<Task> animate)
 	{
@@ -1015,8 +1068,13 @@ sealed class MatrixScenarioRunner : IDisposable
 			changesOfThePropertyInTheChain = 0;
 		}
 
-		// A run that takes over any animated property of a running run ends that run, so whatever that run still changes is its end write
-		foreach (var takenOver in runs.Where(running => !running.HasEnded && MatrixAnimations.GetAnimatedProperties(animation).Any(running.Animates)))
+		// A run that takes over any animated property of a running run ends that run, so whatever that run still changes is its end write.
+		// The matrix starts a To run inside a seeker's start only in the restore of the run that seeker replaces, where the seeker stops it instead
+		var seekerWhoseStartIsRunning = MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.ToAnimation
+			? runsWhoseStartIsRunning.LastOrDefault(starting => MatrixAnimations.GetKind(starting.Animation) is not AnimatedPropertyKind.ToAnimation)
+			: null;
+
+		foreach (var takenOver in runs.Where(running => !running.HasEnded && running != seekerWhoseStartIsRunning && MatrixAnimations.GetAnimatedProperties(animation).Any(running.Animates)))
 		{
 			takenOver.RecordThatItStoppedAnimating();
 		}
@@ -1043,7 +1101,18 @@ sealed class MatrixScenarioRunner : IDisposable
 			firstRun = run;
 		}
 
-		run.Task = animate();
+		run.RunWhoseStartWasRunning = runsWhoseStartIsRunning.LastOrDefault();
+		runsWhoseStartIsRunning.Add(run);
+
+		try
+		{
+			run.Task = animate();
+		}
+		finally
+		{
+			runsWhoseStartIsRunning.Remove(run);
+		}
+
 		run.HasStartReturned = true;
 		run.Task.ContinueWith(_ => RecordTheEndOf(run), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
@@ -1222,6 +1291,11 @@ sealed class MatrixScenarioRunner : IDisposable
 		}
 	}
 
+	// AnimationWriteContract.md, Stopped: an attention seeker stops a To run of its properties that starts inside its start, as one that ran before
+	static bool IsStoppedByTheSeekerInWhoseStartItStarted(MatrixRun run) =>
+		MatrixAnimations.GetKind(run.Animation) is AnimatedPropertyKind.ToAnimation && run.RunWhoseStartWasRunning is MatrixRun seeker
+		&& MatrixAnimations.GetKind(seeker.Animation) is not AnimatedPropertyKind.ToAnimation && seeker.Animates(MatrixAnimations.GetPrimaryProperty(run.Animation));
+
 	bool IsTheRestoresPropertyChanged(double value)
 	{
 		var isWaitingForTheRestore = (scenario.Moment is WriteMoment.InsideTheRestoresPropertyChanged && !isFirstWriteDone)
@@ -1258,7 +1332,7 @@ sealed class MatrixScenarioRunner : IDisposable
 				isReactionDone = true;
 				Act("the restore's handler starts a run", () =>
 				{
-					reactionRun = StartRun("reaction run", scenario.SecondAnimation);
+					reactionRun = StartRun("reaction run", scenario.ReactionAnimation ?? scenario.SecondAnimation);
 
 					if (scenario.Reaction is RestoreReaction.StartsARunAndCancelsIt)
 					{
@@ -1975,7 +2049,8 @@ sealed class MatrixScenarioRunner : IDisposable
 		var isSecondWritePending = scenario.SecondWrite is not OtherWrite.None && !isSecondWriteDone;
 		var isReactionPending = scenario.Reaction is not RestoreReaction.None && !isReactionDone;
 		// L3: .NET MAUI's AbortAnimation loops while its handle exists, so it also aborts a run started inside the abort it is running
-		outcome.WasTheReactionRunAbortedAtOnce = reactionRun is not null && reactionRun.HasEnded && reactionRun.FramesBeforeItEnded <= 1 && !reactionRun.WasCancelledBeforeItEnded;
+		outcome.WasTheReactionRunAbortedAtOnce = reactionRun is not null && reactionRun.HasEnded && reactionRun.FramesBeforeItEnded <= 1 && !reactionRun.WasCancelledBeforeItEnded
+			&& !IsStoppedByTheSeekerInWhoseStartItStarted(reactionRun);
 
 		var isFollowUpPending = scenario.FollowUp switch
 		{
@@ -2107,16 +2182,24 @@ sealed class MatrixScenarioRunner : IDisposable
 		outcome.Snapshots.Add(TakeSnapshot(EndMoments.AtTheEnd));
 		outcome.ActualEndValue = (double)view.GetValue(property);
 
+		if (scenario.LaterStep is LaterStep.StyleAssignedRightAfterTheEnd)
+		{
+			ApplyTheLaterStep(view, property, scenario.LaterStep);
+			loop.RunPostedWork(StartATurn);
+			outcome.Snapshots.Add(TakeSnapshot(EndMoments.AfterAStyleRightAfterTheEnd));
+			outcome.ActualValueAfterTheLaterStep = (double)view.GetValue(property);
+		}
+
 		ApplyTheLaterChange(view, source, property, scenario);
 		loop.RunPostedWork(StartATurn);
 		outcome.Snapshots.Add(TakeSnapshot(EndMoments.AfterALaterChangeOfTheStartingValueSource));
 		outcome.ActualValueAfterTheLaterChange = (double)view.GetValue(property);
 
-		if (scenario.LaterStep is not LaterStep.None)
+		if (scenario.LaterStep is LaterStep.StyleAssigned or LaterStep.ValueCleared)
 		{
 			ApplyTheLaterStep(view, property, scenario.LaterStep);
 			loop.RunPostedWork(StartATurn);
-			outcome.Snapshots.Add(TakeSnapshot(scenario.LaterStep is LaterStep.StyleAssigned ? EndMoments.AfterALaterStyle : EndMoments.AfterALaterClearValue));
+			outcome.Snapshots.Add(TakeSnapshot(EndMoments.Of(scenario.LaterStep)));
 			outcome.ActualValueAfterTheLaterStep = (double)view.GetValue(property);
 		}
 
@@ -2141,7 +2224,7 @@ sealed class MatrixScenarioRunner : IDisposable
 		return new ViewSnapshot(moment, properties, isTwoWay ? source?.Value : null, isTwoWay ? expectedSourceValue : null);
 	}
 
-	double GetExpectedTwoWaySourceValue(double viewValue) => scenario.Start is StartingValueSource.TwoWayBindingThatRoundsBack ? Math.Round(viewValue) : viewValue;
+	double GetExpectedTwoWaySourceValue(double viewValue) => scenario.IsP0Only ? Math.Round(viewValue) : viewValue;
 
 	void ComputeTheExpectedOutcomes()
 	{
@@ -2212,24 +2295,37 @@ sealed class MatrixScenarioRunner : IDisposable
 		{
 			AddTheExpectedOutcomesOfAReplay(replayLog, doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn: false, doesTheShadowKeepTheFrameUnderABinding: true);
 		}
+
+		// Limit L10: a binding whose ConvertBack does not give back the original value answers any write of it with another value, .NET MAUI's own last write of it too
+		if (scenario.IsP0Only && GetExpectedTwoWaySourceValue(MatrixValues.GetLocalStartValue(property)) != MatrixValues.GetLocalStartValue(property))
+		{
+			AddTheExpectedOutcomesOfAReplay(replayLog, doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn: false, doesTheShadowKeepTheFrameUnderABinding: false, doesTheShadowWriteTheOriginalValueAfterAFrame: true);
+		}
 	}
 
-	void AddTheExpectedOutcomesOfAReplay(IReadOnlyList<ReplayedWrite> writes, bool doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn, bool doesTheShadowKeepTheFrameUnderABinding)
+	void AddTheExpectedOutcomesOfAReplay(IReadOnlyList<ReplayedWrite> writes, bool doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn, bool doesTheShadowKeepTheFrameUnderABinding, bool doesTheShadowWriteTheOriginalValueAfterAFrame = false)
 	{
 		var nameSuffix = (doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn ? " (limit L2: the equal writes inside a write count as the animation's own)" : string.Empty)
-			+ (doesTheShadowKeepTheFrameUnderABinding ? " (limit L8: the frame stays under the binding)" : string.Empty);
+			+ (doesTheShadowKeepTheFrameUnderABinding ? " (limit L8: the frame stays under the binding)" : string.Empty)
+			+ (doesTheShadowWriteTheOriginalValueAfterAFrame ? " (limit L10: the binding answers the original value with another value)" : string.Empty);
 
 		foreach (var chainOutcomes in EnumerateChainOutcomes(outcome.Chains.Count))
 		{
-			var moments = Replay(writes, chainOutcomes, doesTheShadowKeepTheFrameUnderABinding);
-			var valueAfterTheLaterStep = scenario.LaterStep is LaterStep.None ? double.NaN : moments[2].ViewValue;
-			outcome.ExpectedOutcomes.Add(new ExpectedOutcome(string.Join("+", chainOutcomes) + nameSuffix, chainOutcomes, moments[0].ViewValue, moments[1].ViewValue, valueAfterTheLaterStep, moments,
-				doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn, doesTheShadowKeepTheFrameUnderABinding));
+			if (doesTheShadowWriteTheOriginalValueAfterAFrame && !chainOutcomes.All(chainOutcome => chainOutcome is ChainOutcome.OriginalValueAsAHandlerValue))
+			{
+				continue;
+			}
+
+			var moments = Replay(writes, chainOutcomes, doesTheShadowKeepTheFrameUnderABinding, doesTheShadowWriteTheOriginalValueAfterAFrame);
+			var valueAfterTheLaterChange = moments.First(moment => moment.Moment == EndMoments.AfterALaterChangeOfTheStartingValueSource).ViewValue;
+			var valueAfterTheLaterStep = scenario.LaterStep is LaterStep.None ? double.NaN : moments.First(moment => moment.Moment == EndMoments.Of(scenario.LaterStep)).ViewValue;
+			outcome.ExpectedOutcomes.Add(new ExpectedOutcome(string.Join("+", chainOutcomes) + nameSuffix, chainOutcomes, moments[0].ViewValue, valueAfterTheLaterChange, valueAfterTheLaterStep, moments,
+				doTheEqualWritesInsideAWriteCountAsTheAnimationsOwn, doesTheShadowKeepTheFrameUnderABinding, doesTheShadowWriteTheOriginalValueAfterAFrame));
 		}
 	}
 
 	// The shadow shows what the view would show had the runs never written, plus the end write each chain outcome stands for
-	List<ShadowMoment> Replay(IReadOnlyList<ReplayedWrite> writes, IReadOnlyList<ChainOutcome> chainOutcomes, bool doesTheShadowKeepTheFrameUnderABinding)
+	List<ShadowMoment> Replay(IReadOnlyList<ReplayedWrite> writes, IReadOnlyList<ChainOutcome> chainOutcomes, bool doesTheShadowKeepTheFrameUnderABinding, bool doesTheShadowWriteTheOriginalValueAfterAFrame)
 	{
 		var shadow = new Label();
 		var shadowSource = ApplyStartingValueSource(shadow, property, scenario);
@@ -2319,6 +2415,12 @@ sealed class MatrixScenarioRunner : IDisposable
 					switch (chainOutcomes[chainIndex++])
 					{
 						case ChainOutcome.OriginalValueAsAHandlerValue:
+							// The run writes its frames before its end write, so the binding answers that end write as it answers a change
+							if (doesTheShadowWriteTheOriginalValueAfterAFrame)
+							{
+								shadow.SetValueFromRenderer(property, MatrixValues.GetOtherWritersValue(property, chainOriginalValue));
+							}
+
 							shadow.SetValueFromRenderer(property, chainOriginalValue);
 							break;
 
@@ -2332,13 +2434,20 @@ sealed class MatrixScenarioRunner : IDisposable
 		}
 
 		List<ShadowMoment> moments = [CreateShadowMoment(EndMoments.AtTheEnd)];
+
+		if (scenario.LaterStep is LaterStep.StyleAssignedRightAfterTheEnd)
+		{
+			ApplyTheLaterStep(shadow, property, scenario.LaterStep);
+			moments.Add(CreateShadowMoment(EndMoments.AfterAStyleRightAfterTheEnd));
+		}
+
 		ApplyTheLaterChange(shadow, shadowSource, property, scenario);
 		moments.Add(CreateShadowMoment(EndMoments.AfterALaterChangeOfTheStartingValueSource));
 
-		if (scenario.LaterStep is not LaterStep.None)
+		if (scenario.LaterStep is LaterStep.StyleAssigned or LaterStep.ValueCleared)
 		{
 			ApplyTheLaterStep(shadow, property, scenario.LaterStep);
-			moments.Add(CreateShadowMoment(scenario.LaterStep is LaterStep.StyleAssigned ? EndMoments.AfterALaterStyle : EndMoments.AfterALaterClearValue));
+			moments.Add(CreateShadowMoment(EndMoments.Of(scenario.LaterStep)));
 		}
 		shadow.SetValue(property, MatrixValues.GetLaterLocalValue(property));
 		moments.Add(CreateShadowMoment(EndMoments.AfterALaterLocalValue));
@@ -2368,6 +2477,8 @@ sealed class MatrixScenarioRunner : IDisposable
 		public Task Task { get; set; } = Task.CompletedTask;
 
 		public bool HasStartReturned { get; set; }
+
+		public MatrixRun? RunWhoseStartWasRunning { get; set; }
 
 		public int FramesBeforeItEnded { get; set; }
 

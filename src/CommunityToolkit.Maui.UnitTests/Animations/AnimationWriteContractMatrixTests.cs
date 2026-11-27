@@ -103,9 +103,10 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 			// L1: a later source change of the property whose handler threw never reaches the view, but the throwing write reached the source unless the source was already out of sync at the throw
 			var isPrimaryStuckAfterTheEnd = primaryPropertyName == outcome.StuckPropertyName && (!ReferenceEquals(snapshot, endSnapshot) || outcome.WasTheTwoWaySourceOutOfSyncAtTheThrow);
 
-			// ClearValue never writes a TwoWay binding's source, so without any run the source can already differ from the view
+			// ClearValue never writes a TwoWay binding's source, and a lower write that BindableObject stores silently never reaches it, so without any run the source can already differ from the view
+			var primaryViewValue = snapshot.Properties.First(propertySnapshot => propertySnapshot.PropertyName == primaryPropertyName).ViewValue;
 			var isMauisOwnSourceDesync = shadowMomentsOfTheActualOutcome.Exists(shadowMoment => shadowMoment.Moment == snapshot.Moment && shadowMoment.TwoWaySourceValue is double shadowSourceValue
-				&& shadowSourceValue != shadowMoment.ViewValue && shadowSourceValue == snapshot.TwoWaySourceValue && shadowMoment.ViewValue == snapshot.ExpectedTwoWaySourceValue);
+				&& shadowSourceValue != shadowMoment.ViewValue && shadowSourceValue == snapshot.TwoWaySourceValue && shadowMoment.ViewValue == primaryViewValue);
 
 			// The lower write that shows the equal write's value under limit L2 stores it silently, so a TwoWay source keeps what the platform view shows
 			var isTheSourceLeftWhereTheLimitL2ShapeLeftIt = isTheLimitL2ShapeOfThePrimaryProperty && snapshot.TwoWaySourceValue == previousSnapshot?.TwoWaySourceValue;
@@ -187,9 +188,15 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 
 	// Only a shadow with every other write and no write of the runs shows what .NET MAUI does without them: R as a handler value is the runs' own write, which over a lower value
 	// makes the very desync P2-restore-handler must not make (M3), and limit L2's replay leaves out writes another writer did make.
-	static List<ShadowMoment> GetShadowMomentsOfMauisOwnDesyncs(MatrixOutcome outcome) =>
-		[.. GetMatchingOutcomes(outcome)
-			.Where(expected => !expected.ChainOutcomes.Contains(ChainOutcome.OriginalValueAsAHandlerValue) && !expected.DoTheEqualWritesInsideAWriteCountAsTheAnimationsOwn && !expected.DoesTheShadowKeepTheFrameUnderABinding)
+	// P1 and P2 do not judge a P0-only row's end, so its shadows excuse a desync whatever the row ended at; limit L10's shadow writes R after a frame, as the run does
+	static List<ShadowMoment> GetShadowMomentsOfMauisOwnDesyncs(MatrixOutcome outcome) => outcome.Scenario.IsP0Only
+		? [.. GetAllowedOutcomes(outcome)
+			.Where(expected => !expected.DoTheEqualWritesInsideAWriteCountAsTheAnimationsOwn && !expected.DoesTheShadowKeepTheFrameUnderABinding
+				&& (expected.DoesTheShadowWriteTheOriginalValueAfterAFrame || !expected.ChainOutcomes.Contains(ChainOutcome.OriginalValueAsAHandlerValue)))
+			.SelectMany(expected => expected.Moments)]
+		: [.. GetMatchingOutcomes(outcome)
+			.Where(expected => !expected.ChainOutcomes.Contains(ChainOutcome.OriginalValueAsAHandlerValue) && !expected.DoTheEqualWritesInsideAWriteCountAsTheAnimationsOwn && !expected.DoesTheShadowKeepTheFrameUnderABinding
+				&& !expected.DoesTheShadowWriteTheOriginalValueAfterAFrame)
 			.SelectMany(expected => expected.Moments),
 
 		// Limit L8's shadow excuses only a desync that shows the frame a binding kept under it, whatever the run ended with above that frame
@@ -305,7 +312,7 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 	}
 
 	// The matrix cannot tell the rounding binding's write-back from the run's own frame, and a snapping or farther answer lands up to a grid step away
-	static double GetTheStepOfTheAnswers(MatrixScenario scenario) => scenario.Start is StartingValueSource.TwoWayBindingThatRoundsBack ? 0.5
+	static double GetTheStepOfTheAnswers(MatrixScenario scenario) => scenario.IsP0Only ? 0.5
 		: scenario.Write is OtherWrite.HandlerSnapsFramesToAGrid or OtherWrite.HandlerSnapsTheTranslationInsideTheRotationsPropertyChanged or OtherWrite.HandlerAnswersAFrameFartherThenTheNextWithinRoundOff
 			? MatrixValues.GetGridStep(MatrixAnimations.GetPrimaryProperty(scenario.Animation))
 		: 0;
