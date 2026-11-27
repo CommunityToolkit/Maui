@@ -11,7 +11,7 @@ namespace CommunityToolkit.Maui.Behaviors;
 /// <remarks>
 /// Each trigger first stops .NET MAUI's own animations of the view (<see cref="Microsoft.Maui.Controls.ViewExtensions.CancelAnimations(VisualElement)"/>), which include the Toolkit's Fade, Scale, Rotate and flip animations,
 /// and a running attention seeker, and then starts <see cref="AnimationType"/>. An animation under another handle, such as a color animation, keeps running.
-/// A stopped animation returns the view to its original values at once, unless something takes over.
+/// A stopped attention seeker returns the view to its original values at once. A stopped Fade, Scale, Rotate or flip animation does so right after the trigger returns, on the next turn of the UI thread. Something that takes over keeps its own value. .NET MAUI's own animations, such as your FadeToAsync, stay where they were stopped.
 /// </remarks>
 public partial class AnimationBehavior : EventToCommandBehavior
 {

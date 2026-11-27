@@ -18,13 +18,13 @@ public class WobbleAnimationTests : AnimationContractTestBase<WobbleAnimation>
 
 	protected override double PeakValue => originalTranslationX - distance;
 
+	protected override bool DoesALaterFrameShowTheOriginalValueAfterAnotherWriter => false;
+
 	[Fact]
 	public Task RotateAnimationStartedInTheRestoreOfABounceThatThisAnimationReplacesIsStoppedAndTheViewReturnsToItsOriginalRotation() =>
 		AssertAToRunStartedInTheRestoreOfAReplacedBounceIsStoppedAsync(VisualElement.RotationProperty, () => new RotateAnimation { Length = runLength });
 
 	protected override WobbleAnimation CreateAnimation() => new() { Distance = distance, RotationAngle = rotationAngle, Length = runLength };
-
-	protected override bool DoesALaterFrameShowTheOriginalValueAfterAnotherWriter => false;
 
 	// Wobble writes its translation, then its rotation, in every frame, so a handler of the rotation that snaps the translation writes inside the run's write, which answers
 	// the frame and must not move the sways (AnimationWriteContract.md, Translation frames)

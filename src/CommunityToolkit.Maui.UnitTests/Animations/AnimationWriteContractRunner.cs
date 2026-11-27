@@ -30,6 +30,7 @@ enum ReplayedWriteKind
 	StyleWithABindingSetterAssigned,
 	FrameKeptUnderABinding,
 	VisualState,
+	TriggerSwitched,
 	ClearedValue,
 	StyleAssigned,
 	BindingContextItemThatRaisesNoPropertyChanged,
@@ -45,6 +46,7 @@ static class MatrixValues
 	public const string StateActiveAtTheStart = "Pressed";
 	public const string StateTheWriterEnters = "Selected";
 	public const string StateWithABindingSetter = "Focused";
+	public const string TriggersValueWhenOn = "TriggerIsOn";
 	public const string ResourceKey = "MatrixAnimatedValue";
 
 	// Pixels per device-independent unit on a 420 dpi Android screen
@@ -440,7 +442,7 @@ sealed class MatrixScenarioRunner : IDisposable
 {
 	const int writeFrame = 3;
 	const int endingFrame = 6;
-	const int frameThatLeavesTheVisualStateWithABindingSetter = 5;
+	const int frameThatLeavesTheStateWithABindingSetter = 5;
 	const int frameOfTheSecondWriteInTheRunThatTookOver = 2;
 	const int maximumFrames = 1500;
 	const int quietFrameCount = 4;
@@ -499,7 +501,7 @@ sealed class MatrixScenarioRunner : IDisposable
 	bool isThirdRunStarted;
 	bool isFollowUpCancelDone;
 	bool hasTheFirstRunLeftTheOriginalValue;
-	bool isTheVisualStateWithABindingSetterLeft;
+	bool isTheStateWithABindingSetterLeft;
 	int frameOfTheFirstWrite;
 	int frameOfTheFartherAnswer = -1;
 	int frameOfTheLastMirroredAnswer = -1;
@@ -622,6 +624,13 @@ sealed class MatrixScenarioRunner : IDisposable
 			stateWithABindingSetter.Setters.Add(new Setter { Property = property, Value = new Binding(nameof(MatrixBindingSource.Value), BindingMode.OneWay, source: new MatrixBindingSource { Value = MatrixValues.GetEnteredStateValue(property) }) });
 			VisualStateManager.SetVisualStateGroups(target, [new VisualStateGroup { Name = "CommonStates", States = { new VisualState { Name = MatrixValues.NormalState }, stateWithABindingSetter } }]);
 			VisualStateManager.GoToState(target, MatrixValues.NormalState);
+		}
+
+		if (scenario.Write is OtherWrite.DataTriggerWithABindingSetterEnteredThenLeft)
+		{
+			var dataTrigger = new DataTrigger(typeof(Label)) { Binding = new Binding(nameof(VisualElement.StyleId), source: RelativeBindingSource.Self), Value = MatrixValues.TriggersValueWhenOn };
+			dataTrigger.Setters.Add(new Setter { Property = property, Value = new Binding(nameof(MatrixBindingSource.Value), BindingMode.OneWay, source: new MatrixBindingSource { Value = MatrixValues.GetEnteredStateValue(property) }) });
+			target.Triggers.Add(dataTrigger);
 		}
 
 		switch (scenario.Start)
@@ -1436,9 +1445,9 @@ sealed class MatrixScenarioRunner : IDisposable
 			PerformWrite(scenario.Write, isSecondWrite: false);
 		}
 		// Between frames whatever moment entered it: a run can hold its value for several frames, which then raise no PropertyChanged to leave it in
-		else if (IsTheVisualStateWithABindingSetterToBeLeft() && IsFirstRunRunning && FramesSince(firstRun) >= frameThatLeavesTheVisualStateWithABindingSetter)
+		else if (IsTheStateWithABindingSetterToBeLeft() && IsFirstRunRunning && FramesSince(firstRun) >= frameThatLeavesTheStateWithABindingSetter)
 		{
-			LeaveTheVisualStateWithABindingSetter();
+			LeaveTheStateWithABindingSetter();
 		}
 
 		if (IsJustBeforeTheFinalWriteOfTheFirstRun)
@@ -1774,6 +1783,16 @@ sealed class MatrixScenarioRunner : IDisposable
 				});
 				break;
 
+			case OtherWrite.DataTriggerWithABindingSetterEnteredThenLeft:
+				Act("enter a DataTrigger whose setter is a binding", () =>
+				{
+					RecordTheFrameABindingKeepsUnderIt();
+					replayLog.Add(new ReplayedWrite(ReplayedWriteKind.TriggerSwitched, StateName: MatrixValues.TriggersValueWhenOn));
+					WriteAsAnotherWriter(property, MatrixValues.GetEnteredStateValue(property), () => view.StyleId = MatrixValues.TriggersValueWhenOn);
+					lastOtherWritersValue = MatrixValues.GetEnteredStateValue(property);
+				});
+				break;
+
 			case OtherWrite.BindingContextSwitchedToAnItemThatRaisesNoPropertyChanged:
 				var plainItemsValue = MatrixValues.GetOtherWritersValue(property, originalValue);
 				Act(FormattableString.Invariant($"BindingContext switched to an item with {plainItemsValue:0.####} that raises no PropertyChanged"), () =>
@@ -1881,16 +1900,29 @@ sealed class MatrixScenarioRunner : IDisposable
 		WriteAsAnotherWriter(property, value, () => view.Style = CreateStyle(property, value));
 	}
 
-	bool IsTheVisualStateWithABindingSetterToBeLeft() => scenario.Write is OtherWrite.VisualStateWithABindingSetterEnteredThenLeft && isFirstWriteDone && !isTheVisualStateWithABindingSetterLeft;
+	bool IsTheStateWithABindingSetterToBeLeft() => scenario.Write is (OtherWrite.VisualStateWithABindingSetterEnteredThenLeft or OtherWrite.DataTriggerWithABindingSetterEnteredThenLeft) && isFirstWriteDone && !isTheStateWithABindingSetterLeft;
 
-	void LeaveTheVisualStateWithABindingSetter()
+	void LeaveTheStateWithABindingSetter()
 	{
-		isTheVisualStateWithABindingSetterLeft = true;
-		Act("leave the VisualState whose setter is a binding", () =>
+		isTheStateWithABindingSetterLeft = true;
+		var isATrigger = scenario.Write is OtherWrite.DataTriggerWithABindingSetterEnteredThenLeft;
+		Act(isATrigger ? "leave the DataTrigger whose setter is a binding" : "leave the VisualState whose setter is a binding", () =>
 		{
-			WriteAsAnotherWriter(() => VisualStateManager.GoToState(view, MatrixValues.NormalState));
+			WriteAsAnotherWriter(() =>
+			{
+				if (isATrigger)
+				{
+					view.StyleId = string.Empty;
+				}
+				else
+				{
+					VisualStateManager.GoToState(view, MatrixValues.NormalState);
+				}
+			});
 			lastOtherWritersValue = (double)view.GetValue(property);
-			replayLog.Add(new ReplayedWrite(ReplayedWriteKind.VisualState, StateName: MatrixValues.NormalState));
+			replayLog.Add(isATrigger
+				? new ReplayedWrite(ReplayedWriteKind.TriggerSwitched, StateName: string.Empty)
+				: new ReplayedWrite(ReplayedWriteKind.VisualState, StateName: MatrixValues.NormalState));
 		});
 	}
 
@@ -2044,7 +2076,7 @@ sealed class MatrixScenarioRunner : IDisposable
 		}
 
 		var isFirstWritePending = scenario.Write is not OtherWrite.None && scenario.Moment is not (WriteMoment.None or WriteMoment.OnEveryFrame)
-			&& (!isFirstWriteDone || IsTheVisualStateWithABindingSetterToBeLeft());
+			&& (!isFirstWriteDone || IsTheStateWithABindingSetterToBeLeft());
 		var isEndingPending = scenario.Ending is not RunEnding.NaturalEnd && !isEndingDone;
 		var isSecondWritePending = scenario.SecondWrite is not OtherWrite.None && !isSecondWriteDone;
 		var isReactionPending = scenario.Reaction is not RestoreReaction.None && !isReactionDone;
@@ -2382,6 +2414,10 @@ sealed class MatrixScenarioRunner : IDisposable
 
 				case ReplayedWriteKind.VisualState:
 					VisualStateManager.GoToState(shadow, write.StateName);
+					break;
+
+				case ReplayedWriteKind.TriggerSwitched:
+					shadow.StyleId = write.StateName;
 					break;
 
 				case ReplayedWriteKind.ClearedValue:

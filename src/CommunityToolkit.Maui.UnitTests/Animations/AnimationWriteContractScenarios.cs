@@ -70,6 +70,7 @@ enum OtherWrite
 	AppSetsAOneWayToSourceBinding,
 	StyleWithABindingSetterAssigned,
 	VisualStateWithABindingSetterEnteredThenLeft,
+	DataTriggerWithABindingSetterEnteredThenLeft,
 	HandlerWritesTheValueItWasToldOneRoundingStepOff,
 	HandlerMirrorsToPixelsAndWritesBackARoundTripThatDiffers,
 	HandlerAnswersAFrameFartherThenTheNextWithinRoundOff,
@@ -307,6 +308,7 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 			OtherWrite.AppSetsAOneWayToSourceBinding => "app sets a OneWayToSource binding",
 			OtherWrite.StyleWithABindingSetterAssigned => "app assigns a Style whose setter is a binding",
 			OtherWrite.VisualStateWithABindingSetterEnteredThenLeft => "a VisualState whose setter is a binding is entered, and left between frames 5 and 6,",
+			OtherWrite.DataTriggerWithABindingSetterEnteredThenLeft => "a DataTrigger whose setter is a binding is entered, and left between frames 5 and 6,",
 			OtherWrite.HandlerWritesTheValueItWasToldOneRoundingStepOff => "handler writes the value it was told one rounding step off",
 			OtherWrite.HandlerMirrorsToPixelsAndWritesBackARoundTripThatDiffers => "handler mirrors the value to pixels and writes back a round trip that differs",
 			OtherWrite.HandlerAnswersAFrameFartherThenTheNextWithinRoundOff => "handler answers frame 3 with a farther value, then frame 4 one rounding step off,",
@@ -1446,7 +1448,7 @@ static class MatrixScenarios
 		}
 	}
 
-	// .NET MAUI's SetBinding, also a Style's or VisualState's setter whose value is a binding, keeps the frame the view shows under the binding, where a later Style
+	// .NET MAUI's SetBinding, also a Style's, VisualState's or Trigger's setter whose value is a binding, keeps the frame the view shows under the binding, where a later Style
 	// or ClearValue finds it (AnimationWriteContract.md L8). The later steps check every binding a run meets mid-run
 	static void AddBindingsThatKeepTheFrameUnderThemScenarios(List<MatrixScenario> scenarios)
 	{
@@ -1459,6 +1461,7 @@ static class MatrixScenarios
 			(OtherWrite.AppSetsAOneWayToSourceBinding, starts, [LaterStep.None, LaterStep.StyleAssigned, LaterStep.ValueCleared]),
 			(OtherWrite.StyleWithABindingSetterAssigned, starts, [LaterStep.None, LaterStep.StyleAssigned, LaterStep.ValueCleared]),
 			(OtherWrite.VisualStateWithABindingSetterEnteredThenLeft, starts, [LaterStep.None, LaterStep.StyleAssigned, LaterStep.ValueCleared]),
+			(OtherWrite.DataTriggerWithABindingSetterEnteredThenLeft, starts, [LaterStep.None, LaterStep.StyleAssigned, LaterStep.ValueCleared]),
 		];
 		RunEnding[] endings = [RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames, RunEnding.CancelAnimationsBetweenFrames, RunEnding.ReplacingRunStartedBetweenFrames];
 

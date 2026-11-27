@@ -12,10 +12,10 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 
 	protected abstract string MauiAnimationHandle { get; }
 
-	protected abstract Task<bool> StartAppsToAnimation(VisualElement view, double target);
-
 	// A round-trip animation's last frame shows the original value again
 	protected virtual double ValueOfTheFinalFrame => OriginalValues.Single(original => original.Property == PeakProperty).Value;
+
+	protected abstract Task<bool> StartAppsToAnimation(VisualElement view, double target);
 
 	[Fact]
 	public Task ThrowingPropertyChangedHandlerFaultsTheTaskAndLeavesNoAnimationRunning() => RunWithAThrowingPropertyChangedHandlerAsync(shouldDisableSystemAnimations: false);

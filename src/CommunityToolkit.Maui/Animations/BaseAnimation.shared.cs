@@ -31,6 +31,7 @@ public abstract partial class BaseAnimation<TAnimatable>(uint defaultLength = Ba
 	/// <remarks>
 	/// The Toolkit's animations play a <see langword="null"/> easing, which XAML's {x:Null} or a binding to a view model's easing that is still null sets, linearly, as .NET MAUI's own animations do.
 	/// An exception that the easing throws faults the <see cref="Task"/> their <see cref="Animate"/> returned.
+	/// An <see cref="OperationCanceledException"/> that the easing throws ends that <see cref="Task"/> as canceled instead, as in any async method, and awaiting it throws that exception.
 	/// A frame for which the easing returns NaN or an infinity is skipped, where .NET MAUI's own animations write it to the platform view.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWay)]

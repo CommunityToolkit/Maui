@@ -19,10 +19,10 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 	// The first extreme of each run, from OriginalValues
 	protected abstract double PeakValue { get; }
 
-	protected abstract TAnimation CreateAnimation();
-
 	// Rotate's last frame is turned by its full Rotation, and a translation's frames ride on another writer's value, so no later frame is sure to show the original value again
 	protected virtual bool DoesALaterFrameShowTheOriginalValueAfterAnotherWriter => true;
+
+	protected abstract TAnimation CreateAnimation();
 
 	// Makes a missed attempt rare
 	const uint lengthOfARunCancelledMidRun = 3 * runLength;
@@ -1648,6 +1648,41 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 			mismatch = FindNativeMismatch(handler, view);
 			Assert.True(mismatch is null && (double)view.GetValue(toRunsProperty) == originalValue, $"{mismatch} (after a later Style: the original local value outranks it, and the view shows {view.GetValue(toRunsProperty)})");
+		});
+	}
+
+	// A seeker that app code starts while a ScaleAnimation or RotateAnimation of its property runs takes that animation over, so it returns the view to the value before that animation started
+	protected async Task AssertASeekerStartedWhileAToRunRunsTakesItOverAsync(BindableProperty toRunsProperty, Func<BaseAnimation> createToRun)
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var originalValue = (double)view.GetValue(toRunsProperty);
+		var lastNotifiedValue = originalValue;
+		Task? seekerTask = null;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == toRunsProperty.PropertyName)
+			{
+				lastNotifiedValue = (double)view.GetValue(toRunsProperty);
+			}
+		};
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			var toRunTask = await StartAndActMidRunAsync(view, toRunsProperty, value => Math.Abs(value - originalValue) > peakTolerance,
+				() => createToRun().Animate(view), () => seekerTask = CreateAnimation().Animate(view));
+
+			await toRunTask.WaitAsync(waitTimeout);
+			Assert.NotNull(seekerTask);
+			await seekerTask.WaitAsync(waitTimeout);
+			await WaitForTickerFramesAsync(view);
+
+			var value = (double)view.GetValue(toRunsProperty);
+			Assert.True(value.Equals(originalValue), $"The view's {toRunsProperty.PropertyName} is {value} after the seeker took the {toRunsProperty.PropertyName} animation over, expected the value before that animation, {originalValue}.");
+			var mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} (after the seeker took the animation over)");
+			Assert.True(lastNotifiedValue.Equals(value), $"The last {toRunsProperty.PropertyName} PropertyChanged showed {lastNotifiedValue}, but the view's {toRunsProperty.PropertyName} is {value}.");
 		});
 	}
 
