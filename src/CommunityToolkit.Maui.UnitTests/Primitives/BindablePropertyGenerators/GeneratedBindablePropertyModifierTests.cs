@@ -69,19 +69,6 @@ public class GeneratedBindablePropertyModifierTests : BaseTest
 	}
 
 	[Fact]
-	public void OverrideOfABaseBindableProperty_CreatesASecondBindablePropertyThatTheBasePropertyDoesNotReach()
-	{
-		var host = new DerivedOverridingBindableHost();
-
-		host.Name = "derived";
-		host.SetValue(BaseBindableHost.NameProperty, "through base property");
-
-		Assert.NotSame(BaseBindableHost.NameProperty, DerivedOverridingBindableHost.NameProperty);
-		Assert.Equal("derived", host.GetValue(DerivedOverridingBindableHost.NameProperty));
-		Assert.Equal("derived", host.Name);
-	}
-
-	[Fact]
 	public void VirtualBindablePropertyWithCreatorInitializer_GivesEveryInstanceItsOwnDefaultThroughADerivedOverrideThatCallsBase()
 	{
 		var first = new DerivedCreatorVirtualHost();
@@ -97,7 +84,9 @@ public class GeneratedBindablePropertyModifierTests : BaseTest
 	{
 		var host = new DerivedCreatorVirtualReadingGetValueHost();
 
-		Assert.Throws<InvalidOperationException>(() => host.Items);
+		var exception = Assert.Throws<InvalidOperationException>(() => host.Items);
+
+		Assert.Contains("CreatorVirtualHost.Items must return its default value from base.Items or a field, not from GetValue(ItemsProperty), because the default value is still being created.", exception.Message, StringComparison.Ordinal);
 		Assert.Equal(new List<int> { 1 }, new CreatorVirtualHost().Items);
 	}
 
@@ -214,18 +203,6 @@ public partial class NewVirtualModifierHost : ModifierBaseHost
 {
 	[BindableProperty]
 	public new virtual partial string Label { get; set; } = "";
-}
-
-public partial class BaseBindableHost : BindableObject
-{
-	[BindableProperty]
-	public virtual partial string Name { get; set; } = "";
-}
-
-public partial class DerivedOverridingBindableHost : BaseBindableHost
-{
-	[BindableProperty]
-	public override partial string Name { get; set; } = "";
 }
 
 public partial class CreatorVirtualHost : BindableObject

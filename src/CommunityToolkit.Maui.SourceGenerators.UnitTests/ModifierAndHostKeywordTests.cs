@@ -90,7 +90,7 @@ public class ModifierAndHostKeywordTests : BaseTest
 	[InlineData("")]
 	[InlineData("tr-TR")]
 	[InlineData("az-Latn-AZ")]
-	public void OverrideOfABaseBindableProperty_CompilesAndReportsOnlyTheHidingWarningWithoutTheShippedPragma(string cultureName)
+	public void OverrideOfABaseBindableProperty_ReportsOnlyTheHidingErrorWithoutTheShippedPragma(string cultureName)
 	{
 		const string source = sourcePrefix +
 			"""
@@ -181,14 +181,42 @@ public class ModifierAndHostKeywordTests : BaseTest
 
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
-		Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG026");
+		var info = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG026");
+		Assert.Contains("attributes on the record itself generate nothing", info.Text, StringComparison.Ordinal);
+		Assert.Contains(result.Findings, static finding => finding.Id is "CS0260");
+		Assert.Contains(result.Sources.Values, static generated => generated.Contains("BarProperty", StringComparison.Ordinal));
+		Assert.DoesNotContain(result.Sources.Values, static generated => generated.Contains("FooProperty", StringComparison.Ordinal));
 	}
 
 	[Theory]
 	[InlineData("")]
 	[InlineData("tr-TR")]
 	[InlineData("az-Latn-AZ")]
-	public void BindablePropertyOverridingABindableProperty_ReportsAWarningOnTheOverride(string cultureName)
+	public void BindablePropertyOverridingABindableProperty_ReportsAnErrorOnThePropertyIdentifierOfTheOverride(string cultureName)
+	{
+		const string overrideDeclaration = "public partial class DerivedView : BaseView { [BindableProperty] public override partial string A { get; set; } = \"\"; }";
+		const string source = sourcePrefix +
+			"""
+			public partial class BaseView : View { [BindableProperty] public virtual partial string A { get; set; } = ""; }
+			""" + "\n" + overrideDeclaration;
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		var error = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG027");
+		Assert.Equal(DiagnosticSeverity.Error, error.Severity);
+		Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, error.FilePath);
+
+		var overrideLine = source.ReplaceLineEndings("\n").Split('\n').ToList().FindIndex(static line => line.Contains("DerivedView", StringComparison.Ordinal));
+		var identifierColumn = overrideDeclaration.IndexOf("string A", StringComparison.Ordinal) + "string ".Length;
+		Assert.Equal(overrideLine, error.LineSpan.Start.Line);
+		Assert.Equal(identifierColumn, error.LineSpan.Start.Character);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void BindablePropertyOverridingABindableProperty_MessageAsksToRemoveBothTheAttributeAndPartial(string cultureName)
 	{
 		const string source = sourcePrefix +
 			"""
@@ -198,8 +226,8 @@ public class ModifierAndHostKeywordTests : BaseTest
 
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
-		var warning = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG027");
-		Assert.Equal(DiagnosticSeverity.Warning, warning.Severity);
+		var error = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG027");
+		Assert.Contains("remove both [BindableProperty] and 'partial'", error.Text, StringComparison.Ordinal);
 	}
 
 	[Theory]

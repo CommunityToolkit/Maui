@@ -43,6 +43,8 @@ public record AttachedBindablePropertyModel(string PropertyName, string Formatte
 	                                                 /// <summary>
 	                                                 /// Gets {PropertyName} for the <paramref name = "bindable"/> child element.
 	                                                 /// </summary>
+	                                                 /// <param name = "bindable">The element to read {PropertyName} from.</param>
+	                                                 /// <returns>The current {PropertyName} value of <paramref name = "bindable"/>.</returns>
 	                                                 """;
 
 	public string EffectiveSetterMethodXmlDocumentation => SetterMethodXmlDocumentation ??
@@ -52,6 +54,8 @@ public record AttachedBindablePropertyModel(string PropertyName, string Formatte
 	                                                        /// <summary>
 	                                                        /// Sets {PropertyName} for the <paramref name = "bindable"/> child element.
 	                                                        /// </summary>
+	                                                        /// <param name = "bindable">The element to set {PropertyName} on.</param>
+	                                                        /// <param name = "value">The new {PropertyName} value.</param>
 	                                                        """;
 }
 

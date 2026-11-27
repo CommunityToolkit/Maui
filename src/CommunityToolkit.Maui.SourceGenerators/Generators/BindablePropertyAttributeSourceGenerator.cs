@@ -424,7 +424,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 		if (hasInitializer && bindablePropertyModel.DefaultValueCreatorMethodName is not "null")
 		{
-			diagnostics.Add(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.InitializerIgnoredBecauseCreatorIsSet, propertyDeclarationSyntax.Identifier.GetLocation(), propertySymbol.Name, bindablePropertyModel.DefaultValueCreatorMethodName));
+			diagnostics.Add(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.InitializerIgnoredBecauseCreatorIsSet, propertyDeclarationSyntax.Identifier.GetLocation(), propertySymbol.Name, GetCreatorMethodNameAsWritten(attributeData), propertyDeclarationSyntax.Initializer?.Value.ToString().Trim() ?? string.Empty));
 		}
 
 		if (OverridesBindableProperty(propertySymbol))
@@ -433,6 +433,12 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		}
 
 		return new(propertyInfo, ImmutableArray.Create(bindablePropertyModel), diagnostics.ToImmutable());
+	}
+
+	static string GetCreatorMethodNameAsWritten(AttributeData attributeData)
+	{
+		var creatorArgument = attributeData.NamedArguments.FirstOrDefault(static argument => argument.Key is "DefaultValueCreatorMethodName").Value;
+		return creatorArgument.Value is string creatorMethodName ? creatorMethodName.Trim() : string.Empty;
 	}
 
 	// The base's generated field is not visible while this generator runs, so the base's attribute stands in for it; a compiled base exposes the field itself.

@@ -375,7 +375,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			return emptyAttachedBindablePropertySemanticValues;
 		}
 
-		return ExtractAttachedBindableProperties(classSymbol, context.Attributes, semanticModel, true, cancellationToken);
+		return ExtractAttachedBindableProperties(classSymbol, context.Attributes, semanticModel, shouldSkipNonPartialRecord: true, cancellationToken);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -390,11 +390,11 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			return emptyAttachedBindablePropertySemanticValues;
 		}
 
-		return ExtractAttachedBindableProperties(constructorSymbol.ContainingType, context.Attributes, semanticModel, false, cancellationToken);
+		return ExtractAttachedBindableProperties(constructorSymbol.ContainingType, context.Attributes, semanticModel, shouldSkipNonPartialRecord: false, cancellationToken);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	static AttachedBindablePropertySemanticValues ExtractAttachedBindableProperties(INamedTypeSymbol classSymbol, ImmutableArray<AttributeData> attributes, SemanticModel semanticModel, bool skipNonPartialRecord, CancellationToken cancellationToken)
+	static AttachedBindablePropertySemanticValues ExtractAttachedBindableProperties(INamedTypeSymbol classSymbol, ImmutableArray<AttributeData> attributes, SemanticModel semanticModel, bool shouldSkipNonPartialRecord, CancellationToken cancellationToken)
 	{
 		var @namespace = classSymbol.ContainingNamespace.ToDisplayString();
 		var className = classSymbol.Name;
@@ -413,7 +413,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		// Class-level attributes on a non-partial record compiled in 17.0.0 without a generated partial, so emitting one would break that build with CS0260.
 		// Constructor-level attributes already failed to build, so they keep generating and surface CS0260 on the user's declaration.
-		if (skipNonPartialRecord && IsRecordWithNonPartialDeclaration(classSymbol, cancellationToken))
+		if (shouldSkipNonPartialRecord && IsRecordWithNonPartialDeclaration(classSymbol, cancellationToken))
 		{
 			diagnostics.Add(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.NonPartialAttachedPropertyRecordHost, classSymbol.Locations.FirstOrDefault(), classSymbol.Name));
 			return new(classInfo, ImmutableArray<AttachedBindablePropertyModel>.Empty, diagnostics.ToImmutable());

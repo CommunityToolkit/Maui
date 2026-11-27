@@ -72,7 +72,7 @@ public sealed class GeneratedBindablePropertyDefaultValueTests : CommunityToolki
 	{
 		var host = new DeviceConvertedInitializerHost();
 
-		AotSafeAssert.Equal(new Thickness(10), host.Margin2);
+		AotSafeAssert.Equal(new Thickness(10), host.UniformSpacing);
 	}
 
 	[Fact]
@@ -181,7 +181,7 @@ public partial class DeviceConvertedInitializerHost : View
 	public partial ImageSource Source { get; set; } = "a.png";
 
 	[BindableProperty]
-	public partial Thickness Margin2 { get; set; } = 10;
+	public partial Thickness UniformSpacing { get; set; } = 10;
 }
 
 public partial class DeviceNamedArgumentHost : View

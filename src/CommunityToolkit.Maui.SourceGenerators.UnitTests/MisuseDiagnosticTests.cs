@@ -6,6 +6,7 @@ namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
 
 public class MisuseDiagnosticTests
 {
+	const string invalidAttachedNameId = "MCTSG008";
 	const string callbackNotFoundId = "MCTSG010";
 	const string callbackNotStaticId = "MCTSG011";
 	const string callbackSignatureId = "MCTSG012";
@@ -35,55 +36,58 @@ public class MisuseDiagnosticTests
 	public static TheoryData<string> CallbackArgumentNames => [.. callbackShapes.Keys];
 
 	[Theory]
-	[MemberData(nameof(CallbackArgumentNames))]
-	public void InstanceCallback_IsReportedAsNotStatic(string argumentName)
+	[CultureMemberData(nameof(CallbackArgumentNames))]
+	public void InstanceCallback_IsReportedAsNotStatic(string cultureName, string argumentName)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource(argumentName, "nameof(Callback)", CreateCallbackMethod(argumentName, isStatic: false), string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertReported(source, callbackNotStaticId, DiagnosticSeverity.Error, $"{argumentName} =");
+			AssertReported(cultureName, source, callbackNotStaticId, DiagnosticSeverity.Error, $"{argumentName} =");
 		}
 	}
 
 	[Theory]
-	[MemberData(nameof(CallbackArgumentNames))]
-	public void MissingCallback_IsReportedAsNotFound(string argumentName)
+	[CultureMemberData(nameof(CallbackArgumentNames))]
+	public void MissingCallback_IsReportedAsNotFound(string cultureName, string argumentName)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource(argumentName, "\"Misspelled\"", string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertReported(source, callbackNotFoundId, DiagnosticSeverity.Error, $"{argumentName} =");
+			AssertReported(cultureName, source, callbackNotFoundId, DiagnosticSeverity.Error, $"{argumentName} =");
 		}
 	}
 
 	[Theory]
-	[MemberData(nameof(CallbackArgumentNames))]
-	public void CallbackWithIncompatibleSignature_IsReported(string argumentName)
+	[CultureMemberData(nameof(CallbackArgumentNames))]
+	public void CallbackWithIncompatibleSignature_IsReported(string cultureName, string argumentName)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource(argumentName, "nameof(Callback)", "static void Callback(string text) { }", string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertReported(source, callbackSignatureId, DiagnosticSeverity.Error, $"{argumentName} =");
+			AssertReported(cultureName, source, callbackSignatureId, DiagnosticSeverity.Error, $"{argumentName} =");
 		}
 	}
 
-	[Fact]
-	public void CallbackReturningTheWrongType_IsReported()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void CallbackReturningTheWrongType_IsReported(string cultureName)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource("ValidateValueMethodName", "nameof(Callback)", "static string Callback(BindableObject bindable, object value) => string.Empty;", string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertReported(source, callbackSignatureId, DiagnosticSeverity.Error, "ValidateValueMethodName =");
+			AssertReported(cultureName, source, callbackSignatureId, DiagnosticSeverity.Error, "ValidateValueMethodName =");
 		}
 	}
 
 	[Theory]
-	[MemberData(nameof(CallbackArgumentNames))]
-	public void InstanceOverloadChosenByTheDelegate_IsReportedAsNotStatic(string argumentName)
+	[CultureMemberData(nameof(CallbackArgumentNames))]
+	public void InstanceOverloadChosenByTheDelegate_IsReportedAsNotStatic(string cultureName, string argumentName)
 	{
 		var wrongShapeStaticOverload = "static void Callback(string text) { }";
 		var instanceOverload = CreateCallbackMethod(argumentName, isStatic: false);
@@ -92,15 +96,15 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource(argumentName, "nameof(Callback)", $"{wrongShapeStaticOverload} {instanceOverload}", string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertReported(source, callbackNotStaticId, DiagnosticSeverity.Error, $"{argumentName} =");
+			AssertReported(cultureName, source, callbackNotStaticId, DiagnosticSeverity.Error, $"{argumentName} =");
 		}
 	}
 
 	public static TheoryData<bool, string> TwoGlobalUsingStaticTypesCases { get; } = CreateTwoGlobalUsingStaticTypesCases();
 
 	[Theory]
-	[MemberData(nameof(TwoGlobalUsingStaticTypesCases))]
-	public void CallbackNamedInTwoGlobalUsingStaticTypes_IsCalledThroughTheTypeCSharpPicks(bool isWrongShapeFirst, string expression)
+	[CultureMemberData(nameof(TwoGlobalUsingStaticTypesCases))]
+	public void CallbackNamedInTwoGlobalUsingStaticTypes_IsCalledThroughTheTypeCSharpPicks(string cultureName, bool isWrongShapeFirst, string expression)
 	{
 		const string wrongShapeType = "public static class WrongShape { public static void Callback(string text) { } }";
 		const string rightShapeType = "public static class RightShape { public static void Callback(BindableObject bindable, object oldValue, object newValue) { } }";
@@ -113,7 +117,7 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource("PropertyChangedMethodName", expression, string.Empty, string.Empty, string.Empty, importedTypes, string.Empty);
 
-			AssertSilentAndCompiles([new UserSourceFile(GeneratedCodeCompilation.DefaultSourceFilePath, source), new UserSourceFile("GlobalUsings.cs", globalUsings)]);
+			AssertSilentAndCompiles(cultureName, [new UserSourceFile(GeneratedCodeCompilation.DefaultSourceFilePath, source), new UserSourceFile("GlobalUsings.cs", globalUsings)]);
 		}
 	}
 
@@ -124,25 +128,28 @@ public class MisuseDiagnosticTests
 	};
 
 	[Theory]
-	[MemberData(nameof(NonIdentifierCallbackStringCases))]
-	public void CallbackStringThatIsAnExpressionConvertingToTheDelegate_StaysSilentAndCompiles(string expression, string hostMembers)
+	[CultureMemberData(nameof(NonIdentifierCallbackStringCases))]
+	public void CallbackStringThatIsAnExpressionConvertingToTheDelegate_StaysSilentAndCompiles(string cultureName, string expression, string hostMembers)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource("PropertyChangedMethodName", expression, hostMembers, string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertSilentAndCompiles(source);
+			AssertSilentAndCompiles(cultureName, source);
 		}
 	}
 
-	[Fact]
-	public void CallbackStringThatIsAnExpressionNotConvertingToTheDelegate_IsStillReported()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void CallbackStringThatIsAnExpressionNotConvertingToTheDelegate_IsStillReported(string cultureName)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource("PropertyChangedMethodName", "\"Misspelled \"", string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertReported(source, callbackNotFoundId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+			AssertReported(cultureName, source, callbackNotFoundId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
 		}
 	}
 
@@ -180,33 +187,33 @@ public class MisuseDiagnosticTests
 	public static TheoryData<string> UsingStaticCallbackExpressions => ["nameof(Callback)", "\"Callback\""];
 
 	[Theory]
-	[MemberData(nameof(UsingStaticCallbackExpressions))]
-	public void CallbackFromUsingStaticImport_IsCalledThroughItsDeclaringType(string expression)
+	[CultureMemberData(nameof(UsingStaticCallbackExpressions))]
+	public void CallbackFromUsingStaticImport_IsCalledThroughItsDeclaringType(string cultureName, string expression)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource("PropertyChangedMethodName", expression, string.Empty, string.Empty, string.Empty, importedCallbacksType, "using static Misuse.Callbacks.ImportedCallbacks;");
 
-			AssertSilentAndCompiles(source);
-			AssertGeneratedCodeContains(source, "global::Misuse.Callbacks.ImportedCallbacks.Callback");
+			AssertSilentAndCompiles(cultureName, source);
+			AssertGeneratedCodeContains(cultureName, source, "global::Misuse.Callbacks.ImportedCallbacks.Callback");
 		}
 	}
 
 	[Theory]
-	[MemberData(nameof(UsingStaticCallbackExpressions))]
-	public void CallbackFromGlobalUsingStaticImport_StaysSilentAndCompiles(string expression)
+	[CultureMemberData(nameof(UsingStaticCallbackExpressions))]
+	public void CallbackFromGlobalUsingStaticImport_StaysSilentAndCompiles(string cultureName, string expression)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource("PropertyChangedMethodName", expression, string.Empty, string.Empty, string.Empty, importedCallbacksType, string.Empty);
 
-			AssertSilentAndCompiles([new UserSourceFile(GeneratedCodeCompilation.DefaultSourceFilePath, source), new UserSourceFile("GlobalUsings.cs", globalUsingStaticImport)]);
+			AssertSilentAndCompiles(cultureName, [new UserSourceFile(GeneratedCodeCompilation.DefaultSourceFilePath, source), new UserSourceFile("GlobalUsings.cs", globalUsingStaticImport)]);
 		}
 	}
 
 	[Theory]
-	[MemberData(nameof(UsingStaticCallbackExpressions))]
-	public void CallbackFromGlobalUsingStaticImportOnStaticAttachedHost_StaysSilentAndCompiles(string expression)
+	[CultureMemberData(nameof(UsingStaticCallbackExpressions))]
+	public void CallbackFromGlobalUsingStaticImportOnStaticAttachedHost_StaysSilentAndCompiles(string cultureName, string expression)
 	{
 		var source = $$"""
 			using CommunityToolkit.Maui;
@@ -221,23 +228,29 @@ public class MisuseDiagnosticTests
 			}
 			""";
 
-		AssertSilentAndCompiles([new UserSourceFile(GeneratedCodeCompilation.DefaultSourceFilePath, source), new UserSourceFile("GlobalUsings.cs", globalUsingStaticImport)]);
+		AssertSilentAndCompiles(cultureName, [new UserSourceFile(GeneratedCodeCompilation.DefaultSourceFilePath, source), new UserSourceFile("GlobalUsings.cs", globalUsingStaticImport)]);
 	}
 
-	[Fact]
-	public void ExplicitGenericCallbackFromUsingStaticImport_IsCalledThroughItsDeclaringType()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void ExplicitGenericCallbackFromUsingStaticImport_IsCalledThroughItsDeclaringType(string cultureName)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource("PropertyChangedMethodName", "\"Callback<int>\"", string.Empty, string.Empty, string.Empty, genericCallbacksType, "using static Misuse.Callbacks.GenericCallbacks;");
 
-			AssertSilentAndCompiles(source);
-			AssertGeneratedCodeContains(source, "global::Misuse.Callbacks.GenericCallbacks.Callback<int>");
+			AssertSilentAndCompiles(cultureName, source);
+			AssertGeneratedCodeContains(cultureName, source, "global::Misuse.Callbacks.GenericCallbacks.Callback<int>");
 		}
 	}
 
-	[Fact]
-	public void ExplicitGenericCallbackFromFileLocalUsingStaticImport_IsReportedAsFileLocal()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void ExplicitGenericCallbackFromFileLocalUsingStaticImport_IsReportedAsFileLocal(string cultureName)
 	{
 		const string fileLocalGenericCallbacksType = "file static class FileLocalCallbacks { public static void Callback<T>(BindableObject bindable, object oldValue, object newValue) { } }";
 
@@ -245,23 +258,23 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource("PropertyChangedMethodName", "\"Callback<int>\"", string.Empty, string.Empty, string.Empty, fileLocalGenericCallbacksType, "using static Misuse.FileLocalCallbacks;");
 
-			AssertReported(source, fileLocalCallbackTypeId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
-			AssertReportedMessageContains(source, fileLocalCallbackTypeId, "'FileLocalCallbacks'");
+			AssertReported(cultureName, source, fileLocalCallbackTypeId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+			AssertReportedMessageContains(cultureName, source, fileLocalCallbackTypeId, "'FileLocalCallbacks'");
 		}
 	}
 
 	public static TheoryData<string> PaddedUsingStaticCallbackExpressions => ["\" Callback\"", "\"Callback \"", "\"\\tCallback\\n\""];
 
 	[Theory]
-	[MemberData(nameof(PaddedUsingStaticCallbackExpressions))]
-	public void CallbackNameWithSurroundingWhitespaceFromUsingStaticImport_IsCalledThroughItsDeclaringType(string expression)
+	[CultureMemberData(nameof(PaddedUsingStaticCallbackExpressions))]
+	public void CallbackNameWithSurroundingWhitespaceFromUsingStaticImport_IsCalledThroughItsDeclaringType(string cultureName, string expression)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource("PropertyChangedMethodName", expression, string.Empty, string.Empty, string.Empty, importedCallbacksType, "using static Misuse.Callbacks.ImportedCallbacks;");
 
-			AssertSilentAndCompiles(source);
-			AssertGeneratedCodeContains(source, "global::Misuse.Callbacks.ImportedCallbacks.Callback");
+			AssertSilentAndCompiles(cultureName, source);
+			AssertGeneratedCodeContains(cultureName, source, "global::Misuse.Callbacks.ImportedCallbacks.Callback");
 		}
 	}
 
@@ -278,15 +291,15 @@ public class MisuseDiagnosticTests
 	public static TheoryData<string> PaddedUsingStaticFieldCallbackExpressions => ["\" OnChangedField\"", "\"OnChangedField \"", "\"\\tOnChangedField\\n\""];
 
 	[Theory]
-	[MemberData(nameof(PaddedUsingStaticFieldCallbackExpressions))]
-	public void CallbackFieldNameWithSurroundingWhitespaceFromUsingStaticImport_IsCalledThroughItsDeclaringType(string expression)
+	[CultureMemberData(nameof(PaddedUsingStaticFieldCallbackExpressions))]
+	public void CallbackFieldNameWithSurroundingWhitespaceFromUsingStaticImport_IsCalledThroughItsDeclaringType(string cultureName, string expression)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource("PropertyChangedMethodName", expression, string.Empty, string.Empty, string.Empty, paddedFieldCallbackType, "using static Misuse.Callbacks.Fields;");
 
-			AssertSilentAndCompiles(source);
-			AssertGeneratedCodeContains(source, "global::Misuse.Callbacks.Fields.OnChangedField");
+			AssertSilentAndCompiles(cultureName, source);
+			AssertGeneratedCodeContains(cultureName, source, "global::Misuse.Callbacks.Fields.OnChangedField");
 		}
 	}
 
@@ -318,15 +331,15 @@ public class MisuseDiagnosticTests
 	};
 
 	[Theory]
-	[MemberData(nameof(DottedCallbackStringsFromFileScopedUsings))]
-	public void DottedCallbackStringWhoseFirstNameComesFromFileScopedUsing_IsQualified(string expression, string usings, string expectedText)
+	[CultureMemberData(nameof(DottedCallbackStringsFromFileScopedUsings))]
+	public void DottedCallbackStringWhoseFirstNameComesFromFileScopedUsing_IsQualified(string cultureName, string expression, string usings, string expectedText)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource("PropertyChangedMethodName", expression, string.Empty, string.Empty, string.Empty, elsewhereCallbacksType, usings);
 
-			AssertSilentAndCompiles(source);
-			AssertGeneratedCodeContains(source, expectedText);
+			AssertSilentAndCompiles(cultureName, source);
+			AssertGeneratedCodeContains(cultureName, source, expectedText);
 		}
 	}
 
@@ -340,8 +353,8 @@ public class MisuseDiagnosticTests
 	};
 
 	[Theory]
-	[MemberData(nameof(DottedCallbackStringsTheGeneratedFileSees))]
-	public void DottedCallbackStringTheGeneratedFileCanResolve_StaysSilentAndKeepsItsText(string expression, string globalUsings, string expectedText)
+	[CultureMemberData(nameof(DottedCallbackStringsTheGeneratedFileSees))]
+	public void DottedCallbackStringTheGeneratedFileCanResolve_StaysSilentAndKeepsItsText(string cultureName, string expression, string globalUsings, string expectedText)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
@@ -352,14 +365,17 @@ public class MisuseDiagnosticTests
 				sourceFiles.Add(new UserSourceFile("GlobalUsings.cs", globalUsings));
 			}
 
-			AssertSilentAndCompiles(sourceFiles);
-			AssertGeneratedCodeContains(sourceFiles, expectedText);
-			AssertGeneratedCodeDoesNotContain(sourceFiles, expectedText.StartsWith("global::", StringComparison.Ordinal) ? "global::global::" : "global::Misuse.Elsewhere");
+			AssertSilentAndCompiles(cultureName, sourceFiles);
+			AssertGeneratedCodeContains(cultureName, sourceFiles, expectedText);
+			AssertGeneratedCodeDoesNotContain(cultureName, sourceFiles, expectedText.StartsWith("global::", StringComparison.Ordinal) ? "global::global::" : "global::Misuse.Elsewhere");
 		}
 	}
 
-	[Fact]
-	public void ExplicitGenericCallbackWithTypeArgumentFromFileScopedUsing_QualifiesTheTypeArgument()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void ExplicitGenericCallbackWithTypeArgumentFromFileScopedUsing_QualifiesTheTypeArgument(string cultureName)
 	{
 		const string types = """
 			namespace Models
@@ -380,13 +396,16 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource("PropertyChangedMethodName", "\"Callback<Item>\"", string.Empty, string.Empty, string.Empty, types, "using Misuse.Models;\nusing static Misuse.Callbacks.GenericCallbacks;");
 
-			AssertSilentAndCompiles(source);
-			AssertGeneratedCodeContains(source, "global::Misuse.Callbacks.GenericCallbacks.Callback<global::Misuse.Models.Item>");
+			AssertSilentAndCompiles(cultureName, source);
+			AssertGeneratedCodeContains(cultureName, source, "global::Misuse.Callbacks.GenericCallbacks.Callback<global::Misuse.Models.Item>");
 		}
 	}
 
-	[Fact]
-	public void ExplicitGenericCallbackFromGlobalUsingStaticImportOnFileLocalAttachedHost_ReportsOnlyTheHostInfo()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void ExplicitGenericCallbackFromGlobalUsingStaticImportOnFileLocalAttachedHost_ReportsOnlyTheHostInfo(string cultureName)
 	{
 		const string source = """
 			global using static Misuse.Callbacks.GenericCallbacks;
@@ -407,11 +426,14 @@ public class MisuseDiagnosticTests
 			file partial class FileLocalHost : View;
 			""";
 
-		AssertReported(source, fileLocalAttachedHostId, DiagnosticSeverity.Info, "AttachedBindableProperty<int>");
+		AssertReported(cultureName, source, fileLocalAttachedHostId, DiagnosticSeverity.Info, "AttachedBindableProperty<int>");
 	}
 
-	[Fact]
-	public void SimpleNameCallbackInBaseOfFileLocalAttachedHost_NamesTheFileLocalHostInTheMessage()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void SimpleNameCallbackInBaseOfFileLocalAttachedHost_NamesTheFileLocalHostInTheMessage(string cultureName)
 	{
 		const string source = """
 			using CommunityToolkit.Maui;
@@ -428,8 +450,8 @@ public class MisuseDiagnosticTests
 			file partial class FileLocalHost : BaseHost;
 			""";
 
-		AssertReportedMessageContains(source, fileLocalCallbackTypeId, "the file-local type 'FileLocalHost'");
-		AssertReportedMessageDoesNotContain(source, fileLocalCallbackTypeId, "declared in the file-local type");
+		AssertReportedMessageContains(cultureName, source, fileLocalCallbackTypeId, "the file-local type 'FileLocalHost'");
+		AssertReportedMessageDoesNotContain(cultureName, source, fileLocalCallbackTypeId, "declared in the file-local type");
 	}
 
 	const string otherCallbacksWithWrongShapeType = "public static class OtherCallbacks { public static void WrongShape(string text) { } public static void Callback(BindableObject bindable, object oldValue, object newValue) { } }";
@@ -449,26 +471,29 @@ public class MisuseDiagnosticTests
 	};
 
 	[Theory]
-	[MemberData(nameof(DottedCallbackStringsThatDoNotBuild))]
-	public void DottedCallbackStringThatDoesNotBuild_IsReportedOnTheAttribute(string expression, string expectedId, string otherTypes)
+	[CultureMemberData(nameof(DottedCallbackStringsThatDoNotBuild))]
+	public void DottedCallbackStringThatDoesNotBuild_IsReportedOnTheAttribute(string cultureName, string expression, string expectedId, string otherTypes)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource("PropertyChangedMethodName", expression, string.Empty, string.Empty, string.Empty, otherTypes, string.Empty);
 
-			AssertReported(source, expectedId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+			AssertReported(cultureName, source, expectedId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
 		}
 	}
 
-	[Fact]
-	public void DottedCallbackStringNamingAnInstanceMethodThroughTheHostType_IsReportedAsNotStatic()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void DottedCallbackStringNamingAnInstanceMethodThroughTheHostType_IsReportedAsNotStatic(string cultureName)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource("PropertyChangedMethodName", "\"Host.OnInstance\"", "void OnInstance(BindableObject bindable, object oldValue, object newValue) { }", string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertReported(source, callbackNotStaticId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
-			AssertReportedMessageContains(source, callbackNotStaticId, "static method of 'Host'");
+			AssertReported(cultureName, source, callbackNotStaticId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+			AssertReportedMessageContains(cultureName, source, callbackNotStaticId, "static method of 'Host'");
 		}
 	}
 
@@ -480,17 +505,17 @@ public class MisuseDiagnosticTests
 	};
 
 	[Theory]
-	[MemberData(nameof(DottedCallbackStringsThatBuild))]
-	public void DottedCallbackStringThatBuilds_StaysSilentAndKeepsItsText(string expression, string otherTypes)
+	[CultureMemberData(nameof(DottedCallbackStringsThatBuild))]
+	public void DottedCallbackStringThatBuilds_StaysSilentAndKeepsItsText(string cultureName, string expression, string otherTypes)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource("PropertyChangedMethodName", expression, string.Empty, string.Empty, string.Empty, otherTypes, string.Empty);
 
-			AssertSilentAndCompiles(source);
-			AssertGeneratedCodeContains(source, $", {expression.Trim('"')},");
-			AssertGeneratedCodeDoesNotContain([new UserSourceFile(GeneratedCodeCompilation.DefaultSourceFilePath, source)], "global::Misuse.OtherCallbacks");
-			AssertGeneratedCodeDoesNotContain([new UserSourceFile(GeneratedCodeCompilation.DefaultSourceFilePath, source)], "global::Misuse.Singleton");
+			AssertSilentAndCompiles(cultureName, source);
+			AssertGeneratedCodeContains(cultureName, source, $", {expression.Trim('"')},");
+			AssertGeneratedCodeDoesNotContain(cultureName, [new UserSourceFile(GeneratedCodeCompilation.DefaultSourceFilePath, source)], "global::Misuse.OtherCallbacks");
+			AssertGeneratedCodeDoesNotContain(cultureName, [new UserSourceFile(GeneratedCodeCompilation.DefaultSourceFilePath, source)], "global::Misuse.Singleton");
 		}
 	}
 
@@ -504,15 +529,15 @@ public class MisuseDiagnosticTests
 	};
 
 	[Theory]
-	[MemberData(nameof(CallbackStringsWithNameofThatBuild))]
-	public void CallbackStringContainingNameofThatBuilds_StaysSilentAndKeepsItsText(string expression)
+	[CultureMemberData(nameof(CallbackStringsWithNameofThatBuild))]
+	public void CallbackStringContainingNameofThatBuilds_StaysSilentAndKeepsItsText(string cultureName, string expression)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource("PropertyChangedMethodName", expression, callbackFactoryHostMember, string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertSilentAndCompiles(source);
-			AssertGeneratedCodeContains(source, expression.Trim('"'));
+			AssertSilentAndCompiles(cultureName, source);
+			AssertGeneratedCodeContains(cultureName, source, expression.Trim('"'));
 		}
 	}
 
@@ -524,19 +549,16 @@ public class MisuseDiagnosticTests
 	};
 
 	[Theory]
-	[MemberData(nameof(CallbackStringsWithNameofThatDoNotBuild))]
-	public void CallbackStringContainingNameofThatDoesNotBuild_DoesNotCrashTheGenerator(string expression)
+	[CultureMemberData(nameof(CallbackStringsWithNameofThatDoNotBuild))]
+	public void CallbackStringContainingNameofThatDoesNotBuild_DoesNotCrashTheGenerator(string cultureName, string expression)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource("PropertyChangedMethodName", expression, callbackFactoryHostMember, string.Empty, string.Empty, string.Empty, string.Empty);
 
-			foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
-			{
-				var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
-				Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "CS8785");
-			}
+			Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "CS8785");
 		}
 	}
 
@@ -551,8 +573,8 @@ public class MisuseDiagnosticTests
 	};
 
 	[Theory]
-	[MemberData(nameof(DottedCallbackStringsOfReferencedLibraryTypes))]
-	public void DottedCallbackStringOfALibraryTypeTheGeneratedFileCanResolve_StaysSilentAndKeepsItsText(string scenario, string librarySource, string callbackText, string globalUsings)
+	[CultureMemberData(nameof(DottedCallbackStringsOfReferencedLibraryTypes))]
+	public void DottedCallbackStringOfALibraryTypeTheGeneratedFileCanResolve_StaysSilentAndKeepsItsText(string cultureName, string scenario, string librarySource, string callbackText, string globalUsings)
 	{
 		var library = ModifierAndHostKeywordTests.CompileToMetadataReference($"using Microsoft.Maui.Controls;\n{librarySource}");
 
@@ -571,16 +593,19 @@ public class MisuseDiagnosticTests
 				sourceFiles.Add(new UserSourceFile("SourceNamespace.cs", "namespace Probe.Lib { public static class SourceOnly { } }"));
 			}
 
-			AssertSilentAndCompiles(sourceFiles, [library]);
-			AssertGeneratedCodeContains(sourceFiles, $", {callbackText},", [library]);
-			AssertGeneratedCodeDoesNotContain(sourceFiles, $"global::Misuse.{callbackText.Split('.')[0]}", [library]);
-			AssertGeneratedCodeDoesNotContain(sourceFiles, $"global::{callbackText.Split('.')[0]}", [library]);
-			AssertGeneratedCodeDoesNotContain(sourceFiles, $"global::Probe.Lib.{callbackText.Split('.')[0]}", [library]);
+			AssertSilentAndCompiles(cultureName, sourceFiles, [library]);
+			AssertGeneratedCodeContains(cultureName, sourceFiles, $", {callbackText},", [library]);
+			AssertGeneratedCodeDoesNotContain(cultureName, sourceFiles, $"global::Misuse.{callbackText.Split('.')[0]}", [library]);
+			AssertGeneratedCodeDoesNotContain(cultureName, sourceFiles, $"global::{callbackText.Split('.')[0]}", [library]);
+			AssertGeneratedCodeDoesNotContain(cultureName, sourceFiles, $"global::Probe.Lib.{callbackText.Split('.')[0]}", [library]);
 		}
 	}
 
-	[Fact]
-	public void DottedCallbackStringWhoseFirstNameIsAmbiguousAtTheAttributeButNotInTheGeneratedFile_StaysSilentAndKeepsItsText()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void DottedCallbackStringWhoseFirstNameIsAmbiguousAtTheAttributeButNotInTheGeneratedFile_StaysSilentAndKeepsItsText(string cultureName)
 	{
 		const string callbackTypes = """
 			namespace Probe.A
@@ -604,13 +629,16 @@ public class MisuseDiagnosticTests
 				new("CallbackTypes.cs", $"using Microsoft.Maui.Controls;\n{callbackTypes}"),
 			};
 
-			AssertSilentAndCompiles(sourceFiles);
-			AssertGeneratedCodeContains(sourceFiles, ", Callbacks.OnChanged,");
+			AssertSilentAndCompiles(cultureName, sourceFiles);
+			AssertGeneratedCodeContains(cultureName, sourceFiles, ", Callbacks.OnChanged,");
 		}
 	}
 
-	[Fact]
-	public void QualifiedNameofCallbackWhenTheHostDeclaresAMethodWithTheSameName_CallsTheQualifiedMethod()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void QualifiedNameofCallbackWhenTheHostDeclaresAMethodWithTheSameName_CallsTheQualifiedMethod(string cultureName)
 	{
 		const string hostMembers = "static void Callback(BindableObject bindable, object oldValue, object newValue) { }";
 
@@ -618,51 +646,66 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource("PropertyChangedMethodName", "nameof(OtherCallbacks.Callback)", hostMembers, string.Empty, string.Empty, otherCallbacksInNestedNamespaceType, "using Misuse.Callbacks;");
 
-			AssertSilentAndCompiles(source);
-			AssertGeneratedCodeContains(source, "global::Misuse.Callbacks.OtherCallbacks.Callback");
+			AssertSilentAndCompiles(cultureName, source);
+			AssertGeneratedCodeContains(cultureName, source, "global::Misuse.Callbacks.OtherCallbacks.Callback");
 		}
 	}
 
-	[Fact]
-	public void SimpleNameCallbackOnFileLocalAttachedHost_IsReported()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void SimpleNameCallbackOnFileLocalAttachedHost_IsReported(string cultureName)
 	{
 		var source = CreateAttachedSource("[AttachedBindableProperty<int>(\"Rank\", PropertyChangedMethodName = nameof(OnChanged))]", "file partial class FileLocalHost : View", "static void OnChanged(BindableObject bindable, object oldValue, object newValue) { }");
 
-		AssertReported(source, fileLocalCallbackTypeId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+		AssertReported(cultureName, source, fileLocalCallbackTypeId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
 	}
 
-	[Fact]
-	public void ExplicitGenericInstanceCallback_IsReportedAsNotStatic()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void ExplicitGenericInstanceCallback_IsReportedAsNotStatic(string cultureName)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource("PropertyChangedMethodName", "\"Callback<int>\"", "void Callback<T>(BindableObject bindable, object oldValue, object newValue) { }", string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertReported(source, callbackNotStaticId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+			AssertReported(cultureName, source, callbackNotStaticId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
 		}
 	}
 
-	[Fact]
-	public void ExplicitGenericConditionalCallback_IsReportedAsHavingNoBody()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void ExplicitGenericConditionalCallback_IsReportedAsHavingNoBody(string cultureName)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource("PropertyChangedMethodName", "\"Callback<int>\"", "[System.Diagnostics.Conditional(\"DEBUG\")] static void Callback<T>(BindableObject bindable, object oldValue, object newValue) { }", string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertReported(source, callbackHasNoBodyId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+			AssertReported(cultureName, source, callbackHasNoBodyId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
 		}
 	}
 
-	[Fact]
-	public void ExplicitGenericCallbackOnFileLocalAttachedHost_IsReported()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void ExplicitGenericCallbackOnFileLocalAttachedHost_IsReported(string cultureName)
 	{
 		var source = CreateAttachedSource("[AttachedBindableProperty<int>(\"Rank\", PropertyChangedMethodName = \"OnChanged<int>\")]", "file partial class FileLocalHost : View", "static void OnChanged<T>(BindableObject bindable, object oldValue, object newValue) { }");
 
-		AssertReported(source, fileLocalCallbackTypeId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+		AssertReported(cultureName, source, fileLocalCallbackTypeId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
 	}
 
-	[Fact]
-	public void SimpleNameCallbackInBaseOfFileLocalAttachedHost_IsReported()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void SimpleNameCallbackInBaseOfFileLocalAttachedHost_IsReported(string cultureName)
 	{
 		var source = $$"""
 			using CommunityToolkit.Maui;
@@ -679,11 +722,14 @@ public class MisuseDiagnosticTests
 			file partial class FileLocalHost : BaseHost;
 			""";
 
-		AssertReported(source, fileLocalCallbackTypeId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+		AssertReported(cultureName, source, fileLocalCallbackTypeId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
 	}
 
-	[Fact]
-	public void QualifiedCallbackOnFileLocalAttachedHost_StaysSilentWhenTheTypeIsNotFileLocal()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void QualifiedCallbackOnFileLocalAttachedHost_StaysSilentWhenTheTypeIsNotFileLocal(string cultureName)
 	{
 		var source = $$"""
 			using CommunityToolkit.Maui;
@@ -700,12 +746,12 @@ public class MisuseDiagnosticTests
 			file partial class FileLocalHost : View;
 			""";
 
-		AssertReported(source, fileLocalAttachedHostId, DiagnosticSeverity.Info, "AttachedBindableProperty<int>");
+		AssertReported(cultureName, source, fileLocalAttachedHostId, DiagnosticSeverity.Info, "AttachedBindableProperty<int>");
 	}
 
 	[Theory]
-	[MemberData(nameof(CallbackArgumentNames))]
-	public void CallbackThroughAnUnboundGenericType_IsReported(string argumentName)
+	[CultureMemberData(nameof(CallbackArgumentNames))]
+	public void CallbackThroughAnUnboundGenericType_IsReported(string cultureName, string argumentName)
 	{
 		var (returnType, parameters) = callbackShapes[argumentName];
 		var otherTypes = $$"""
@@ -719,12 +765,15 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource(argumentName, "nameof(Other<>.Callback)", string.Empty, string.Empty, string.Empty, otherTypes, string.Empty);
 
-			AssertReported(source, unboundGenericCallbackTypeId, DiagnosticSeverity.Error, $"{argumentName} =");
+			AssertReported(cultureName, source, unboundGenericCallbackTypeId, DiagnosticSeverity.Error, $"{argumentName} =");
 		}
 	}
 
-	[Fact]
-	public void CallbackThroughAConstructedGenericType_StaysSilentAndCompiles()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void CallbackThroughAConstructedGenericType_StaysSilentAndCompiles(string cultureName)
 	{
 		const string otherTypes = """
 			public static class Other<T>
@@ -737,45 +786,57 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource("PropertyChangedMethodName", "nameof(Other<int>.Callback)", string.Empty, string.Empty, string.Empty, otherTypes, string.Empty);
 
-			AssertSilentAndCompiles(source);
+			AssertSilentAndCompiles(cultureName, source);
 		}
 	}
 
-	[Fact]
-	public void PartialCallbackWithoutImplementation_IsReported()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void PartialCallbackWithoutImplementation_IsReported(string cultureName)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource("PropertyChangedMethodName", "nameof(Callback)", "static partial void Callback(BindableObject bindable, object oldValue, object newValue);", string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertReported(source, callbackHasNoBodyId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+			AssertReported(cultureName, source, callbackHasNoBodyId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
 		}
 	}
 
-	[Fact]
-	public void ConditionalCallback_IsReported()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void ConditionalCallback_IsReported(string cultureName)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource("PropertyChangedMethodName", "nameof(Callback)", "[System.Diagnostics.Conditional(\"NEVER_DEFINED\")] static void Callback(BindableObject bindable, object oldValue, object newValue) { }", string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertReported(source, callbackHasNoBodyId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+			AssertReported(cultureName, source, callbackHasNoBodyId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
 		}
 	}
 
-	[Fact]
-	public void PartialCallbackWithImplementation_StaysSilentAndCompiles()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void PartialCallbackWithImplementation_StaysSilentAndCompiles(string cultureName)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource("PropertyChangedMethodName", "nameof(Callback)", "static partial void Callback(BindableObject bindable, object oldValue, object newValue); static partial void Callback(BindableObject bindable, object oldValue, object newValue) { }", string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertSilentAndCompiles(source);
+			AssertSilentAndCompiles(cultureName, source);
 		}
 	}
 
-	[Fact]
-	public void QualifiedCallbackInFileLocalType_IsReported()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void QualifiedCallbackInFileLocalType_IsReported(string cultureName)
 	{
 		const string fileLocalCallbacks = """
 			file static class FileCallbacks
@@ -788,12 +849,15 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource("PropertyChangedMethodName", "nameof(FileCallbacks.Callback)", string.Empty, string.Empty, string.Empty, fileLocalCallbacks, string.Empty);
 
-			AssertReported(source, fileLocalCallbackTypeId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+			AssertReported(cultureName, source, fileLocalCallbackTypeId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
 		}
 	}
 
-	[Fact]
-	public void BodylessStaticPartialHostWithCallbackInAnotherPart_StaysSilentAndCompiles()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void BodylessStaticPartialHostWithCallbackInAnotherPart_StaysSilentAndCompiles(string cultureName)
 	{
 		var source = """
 			using CommunityToolkit.Maui;
@@ -810,11 +874,14 @@ public class MisuseDiagnosticTests
 			}
 			""";
 
-		AssertSilentAndCompiles(source);
+		AssertSilentAndCompiles(cultureName, source);
 	}
 
-	[Fact]
-	public void BodylessHostWithCallbackInBaseClass_StaysSilentAndCompiles()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void BodylessHostWithCallbackInBaseClass_StaysSilentAndCompiles(string cultureName)
 	{
 		var source = """
 			using CommunityToolkit.Maui;
@@ -831,14 +898,14 @@ public class MisuseDiagnosticTests
 			public partial class Host : BaseHost;
 			""";
 
-		AssertSilentAndCompiles(source);
+		AssertSilentAndCompiles(cultureName, source);
 	}
 
 	public static TheoryData<string> SilentCallbackScenarioNames => [.. silentCallbackScenarios.Keys];
 
 	[Theory]
-	[MemberData(nameof(SilentCallbackScenarioNames))]
-	public void CallbackThatCSharpAccepts_StaysSilentAndCompiles(string scenarioName)
+	[CultureMemberData(nameof(SilentCallbackScenarioNames))]
+	public void CallbackThatCSharpAccepts_StaysSilentAndCompiles(string cultureName, string scenarioName)
 	{
 		var scenario = silentCallbackScenarios[scenarioName];
 
@@ -846,12 +913,15 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource(scenario.ArgumentName, scenario.Expression, scenario.HostMembers, scenario.BaseMembers, scenario.OuterMembers, scenario.OtherTypes, scenario.Usings);
 
-			AssertSilentAndCompiles(source);
+			AssertSilentAndCompiles(cultureName, source);
 		}
 	}
 
-	[Fact]
-	public void QualifiedNameofCallback_IsCalledThroughItsFullyQualifiedType()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void QualifiedNameofCallback_IsCalledThroughItsFullyQualifiedType(string cultureName)
 	{
 		var scenario = silentCallbackScenarios["QualifiedNameof"];
 
@@ -859,12 +929,9 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource(scenario.ArgumentName, scenario.Expression, scenario.HostMembers, scenario.BaseMembers, scenario.OuterMembers, scenario.OtherTypes, scenario.Usings);
 
-			foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
-			{
-				var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
-				Assert.Contains(result.Sources.Values, static generated => generated.Contains("global::Misuse.Callbacks.OtherCallbacks.Callback", StringComparison.Ordinal));
-			}
+			Assert.Contains(result.Sources.Values, static generated => generated.Contains("global::Misuse.Callbacks.OtherCallbacks.Callback", StringComparison.Ordinal));
 		}
 	}
 
@@ -886,43 +953,65 @@ public class MisuseDiagnosticTests
 	}
 
 	[Theory]
-	[MemberData(nameof(ProtectedFamilyAccessibilities))]
-	public void ProtectedFamilyAccessibilityOnStaticHost_IsReportedOnTheAttribute(string argumentName, string modifier)
+	[CultureMemberData(nameof(ProtectedFamilyAccessibilities))]
+	public void ProtectedFamilyAccessibilityOnStaticHost_IsReportedOnTheAttribute(string cultureName, string argumentName, string modifier)
 	{
 		var source = CreateAttachedSource($"[AttachedBindableProperty<int>(\"Rank\", {argumentName} = AccessModifier.{modifier})]", "public static partial class StaticHost");
 
-		AssertReported(source, protectedAccessibilityOnStaticHostId, DiagnosticSeverity.Error, "AttachedBindableProperty<int>");
+		AssertReported(cultureName, source, protectedAccessibilityOnStaticHostId, DiagnosticSeverity.Error, "AttachedBindableProperty<int>");
 	}
 
 	[Theory]
-	[InlineData("GetterAccessibility", "Public")]
-	[InlineData("SetterAccessibility", "Internal")]
-	[InlineData("SetterAccessibility", "Private")]
-	[InlineData("SetterAccessibility", "None")]
-	[InlineData("BindablePropertyAccessibility", "Internal")]
-	public void NonProtectedAccessibilityOnStaticHost_StaysSilent(string argumentName, string modifier)
+	[InlineData("", "GetterAccessibility", "Public")]
+	[InlineData("tr-TR", "GetterAccessibility", "Public")]
+	[InlineData("az-Latn-AZ", "GetterAccessibility", "Public")]
+	[InlineData("", "SetterAccessibility", "Internal")]
+	[InlineData("tr-TR", "SetterAccessibility", "Internal")]
+	[InlineData("az-Latn-AZ", "SetterAccessibility", "Internal")]
+	[InlineData("", "SetterAccessibility", "Private")]
+	[InlineData("tr-TR", "SetterAccessibility", "Private")]
+	[InlineData("az-Latn-AZ", "SetterAccessibility", "Private")]
+	[InlineData("", "SetterAccessibility", "None")]
+	[InlineData("tr-TR", "SetterAccessibility", "None")]
+	[InlineData("az-Latn-AZ", "SetterAccessibility", "None")]
+	[InlineData("", "BindablePropertyAccessibility", "Internal")]
+	[InlineData("tr-TR", "BindablePropertyAccessibility", "Internal")]
+	[InlineData("az-Latn-AZ", "BindablePropertyAccessibility", "Internal")]
+	public void NonProtectedAccessibilityOnStaticHost_StaysSilent(string cultureName, string argumentName, string modifier)
 	{
 		var source = CreateAttachedSource($"[AttachedBindableProperty<int>(\"Rank\", {argumentName} = AccessModifier.{modifier})]", "public static partial class StaticHost");
 
-		AssertSilentAndCompiles(source);
+		AssertSilentAndCompiles(cultureName, source);
 	}
 
 	[Theory]
-	[InlineData("GetterAccessibility", "Protected")]
-	[InlineData("SetterAccessibility", "ProtectedInternal")]
-	[InlineData("BindablePropertyAccessibility", "PrivateProtected")]
-	public void ProtectedFamilyAccessibilityOnInstanceHost_StaysSilent(string argumentName, string modifier)
+	[InlineData("", "GetterAccessibility", "Protected")]
+	[InlineData("tr-TR", "GetterAccessibility", "Protected")]
+	[InlineData("az-Latn-AZ", "GetterAccessibility", "Protected")]
+	[InlineData("", "SetterAccessibility", "ProtectedInternal")]
+	[InlineData("tr-TR", "SetterAccessibility", "ProtectedInternal")]
+	[InlineData("az-Latn-AZ", "SetterAccessibility", "ProtectedInternal")]
+	[InlineData("", "BindablePropertyAccessibility", "PrivateProtected")]
+	[InlineData("tr-TR", "BindablePropertyAccessibility", "PrivateProtected")]
+	[InlineData("az-Latn-AZ", "BindablePropertyAccessibility", "PrivateProtected")]
+	public void ProtectedFamilyAccessibilityOnInstanceHost_StaysSilent(string cultureName, string argumentName, string modifier)
 	{
 		var source = CreateAttachedSource($"[AttachedBindableProperty<int>(\"Rank\", {argumentName} = AccessModifier.{modifier})]", "public partial class InstanceHost : View");
 
-		AssertSilentAndCompiles(source);
+		AssertSilentAndCompiles(cultureName, source);
 	}
 
 	[Theory]
-	[InlineData("Foo", "foo")]
-	[InlineData("Id", "id")]
-	[InlineData("Item", "item")]
-	public void ReadOnlyBindablePropertiesWithTheSameKeyName_AreReportedOnTheLaterOne(string firstName, string secondName)
+	[InlineData("", "Foo", "foo")]
+	[InlineData("tr-TR", "Foo", "foo")]
+	[InlineData("az-Latn-AZ", "Foo", "foo")]
+	[InlineData("", "Id", "id")]
+	[InlineData("tr-TR", "Id", "id")]
+	[InlineData("az-Latn-AZ", "Id", "id")]
+	[InlineData("", "Item", "item")]
+	[InlineData("tr-TR", "Item", "item")]
+	[InlineData("az-Latn-AZ", "Item", "item")]
+	public void ReadOnlyBindablePropertiesWithTheSameKeyName_AreReportedOnTheLaterOne(string cultureName, string firstName, string secondName)
 	{
 		var source = CreateBindablePropertySource($$"""
 			[BindableProperty]
@@ -932,23 +1021,29 @@ public class MisuseDiagnosticTests
 			public partial string {{secondName}} { get; private set; }
 			""");
 
-		AssertReported(source, readOnlyKeyNameCollisionId, DiagnosticSeverity.Error, $"string {secondName} {{");
+		AssertReported(cultureName, source, readOnlyKeyNameCollisionId, DiagnosticSeverity.Error, $"string {secondName} {{");
 	}
 
 	// Only a titlecase letter (which is not lowercase, so a valid attached name) and its uppercase twin lowercase to the same first character.
-	[Fact]
-	public void ReadOnlyAttachedPropertiesWithTheSameKeyName_AreReportedOnTheLaterOne()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void ReadOnlyAttachedPropertiesWithTheSameKeyName_AreReportedOnTheLaterOne(string cultureName)
 	{
 		var source = CreateAttachedSource("""
 			[AttachedBindableProperty<string>("\u01C5Item", SetterAccessibility = AccessModifier.Private)]
 			[AttachedBindableProperty<string>("\u01C4Item", SetterAccessibility = AccessModifier.Private)]
 			""", "public partial class Host : View");
 
-		AssertReported(source, readOnlyKeyNameCollisionId, DiagnosticSeverity.Error, "\"\\u01C4Item\"");
+		AssertReported(cultureName, source, readOnlyKeyNameCollisionId, DiagnosticSeverity.Error, "\"\\u01C4Item\"");
 	}
 
-	[Fact]
-	public void ReadOnlyPropertiesWithDifferentKeyNamesOrOnlyOneReadOnly_StaySilent()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void ReadOnlyPropertiesWithDifferentKeyNamesOrOnlyOneReadOnly_StaySilent(string cultureName)
 	{
 		var source = CreateBindablePropertySource("""
 			[BindableProperty]
@@ -961,22 +1056,28 @@ public class MisuseDiagnosticTests
 			public partial string Bar { get; private set; }
 			""");
 
-		AssertSilentAndCompiles(source);
+		AssertSilentAndCompiles(cultureName, source);
 	}
 
-	[Fact]
-	public void AttachedPropertyNamedTwiceOnOneClass_IsReportedOnTheSecondAttribute()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void AttachedPropertyNamedTwiceOnOneClass_IsReportedOnTheSecondAttribute(string cultureName)
 	{
 		var source = CreateAttachedSource("""
 			[AttachedBindableProperty<int>("Rank")]
 			[AttachedBindableProperty<string>("Rank")]
 			""", "public partial class Host : View");
 
-		AssertReported(source, duplicateAttachedNameId, DiagnosticSeverity.Error, "AttachedBindableProperty<string>");
+		AssertReported(cultureName, source, duplicateAttachedNameId, DiagnosticSeverity.Error, "AttachedBindableProperty<string>");
 	}
 
-	[Fact]
-	public void AttachedPropertyNamedOnTheClassAndOnAConstructor_IsReportedOnTheConstructorAttribute()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void AttachedPropertyNamedOnTheClassAndOnAConstructor_IsReportedOnTheConstructorAttribute(string cultureName)
 	{
 		var source = $$"""
 			using CommunityToolkit.Maui;
@@ -992,11 +1093,14 @@ public class MisuseDiagnosticTests
 			}
 			""";
 
-		AssertReported(source, duplicateAttachedNameId, DiagnosticSeverity.Error, "    [AttachedBindableProperty<int>(\"Rank\")]");
+		AssertReported(cultureName, source, duplicateAttachedNameId, DiagnosticSeverity.Error, "    [AttachedBindableProperty<int>(\"Rank\")]");
 	}
 
-	[Fact]
-	public void AttachedPropertiesWithDistinctNamesOrOnDistinctHosts_StaySilent()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void AttachedPropertiesWithDistinctNamesOrOnDistinctHosts_StaySilent(string cultureName)
 	{
 		var source = $$"""
 			using CommunityToolkit.Maui;
@@ -1017,102 +1121,132 @@ public class MisuseDiagnosticTests
 			}
 			""";
 
-		AssertSilentAndCompiles(source);
+		AssertSilentAndCompiles(cultureName, source);
 	}
 
-	[Fact]
-	public void InitializerUnderCSharp13_IsReportedOnTheProperty()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void InitializerUnderCSharp13_IsReportedOnTheProperty(string cultureName)
 	{
 		var source = CreateBindablePropertySource("""
 			[BindableProperty]
 			public partial int Number { get; set; } = 10;
 			""");
 
-		AssertReported(source, initializerNeedsCSharp14Id, DiagnosticSeverity.Error, "int Number", LanguageVersion.CSharp13);
+		AssertReported(cultureName, source, initializerNeedsCSharp14Id, DiagnosticSeverity.Error, "int Number", LanguageVersion.CSharp13);
 	}
 
-	[Fact]
-	public void PropertyWithoutInitializerUnderCSharp13_StaysSilent()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void PropertyWithoutInitializerUnderCSharp13_StaysSilent(string cultureName)
 	{
 		var source = CreateBindablePropertySource("""
 			[BindableProperty]
 			public partial int Number { get; set; }
 			""");
 
-		AssertSilentAndCompiles(source, LanguageVersion.CSharp13);
+		AssertSilentAndCompiles(cultureName, source, LanguageVersion.CSharp13);
 	}
 
 	[Theory]
-	[InlineData(LanguageVersion.CSharp14)]
-	[InlineData(LanguageVersion.Latest)]
-	[InlineData(LanguageVersion.Preview)]
-	public void InitializerUnderCSharp14OrNewer_StaysSilent(LanguageVersion languageVersion)
+	[InlineData("", LanguageVersion.CSharp14)]
+	[InlineData("tr-TR", LanguageVersion.CSharp14)]
+	[InlineData("az-Latn-AZ", LanguageVersion.CSharp14)]
+	[InlineData("", LanguageVersion.Latest)]
+	[InlineData("tr-TR", LanguageVersion.Latest)]
+	[InlineData("az-Latn-AZ", LanguageVersion.Latest)]
+	[InlineData("", LanguageVersion.Preview)]
+	[InlineData("tr-TR", LanguageVersion.Preview)]
+	[InlineData("az-Latn-AZ", LanguageVersion.Preview)]
+	public void InitializerUnderCSharp14OrNewer_StaysSilent(string cultureName, LanguageVersion languageVersion)
 	{
 		var source = CreateBindablePropertySource("""
 			[BindableProperty]
 			public partial int Number { get; set; } = 10;
 			""");
 
-		AssertSilentAndCompiles(source, languageVersion);
+		AssertSilentAndCompiles(cultureName, source, languageVersion);
 	}
 
-	[Fact]
-	public void StaticBindableProperty_IsReportedOnTheProperty()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void StaticBindableProperty_IsReportedOnTheProperty(string cultureName)
 	{
 		var source = CreateBindablePropertySource("""
 			[BindableProperty]
 			public static partial int Number { get; set; }
 			""");
 
-		AssertReported(source, staticPropertyId, DiagnosticSeverity.Error, "int Number");
+		AssertReported(cultureName, source, staticPropertyId, DiagnosticSeverity.Error, "int Number");
 	}
 
-	[Fact]
-	public void NonPartialBindableProperty_IsReportedOnTheProperty()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void NonPartialBindableProperty_IsReportedOnTheProperty(string cultureName)
 	{
 		var source = CreateBindablePropertySource("""
 			[BindableProperty]
 			public int Number { get; set; }
 			""");
 
-		AssertReported(source, nonPartialPropertyId, DiagnosticSeverity.Error, "int Number");
+		AssertReported(cultureName, source, nonPartialPropertyId, DiagnosticSeverity.Error, "int Number");
 	}
 
-	[Fact]
-	public void SetOnlyBindableProperty_IsReportedOnTheProperty()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void SetOnlyBindableProperty_IsReportedOnTheProperty(string cultureName)
 	{
 		var source = CreateBindablePropertySource("""
 			[BindableProperty]
 			public partial int Number { set; }
 			""");
 
-		AssertReported(source, setOnlyPropertyId, DiagnosticSeverity.Error, "int Number");
+		AssertReported(cultureName, source, setOnlyPropertyId, DiagnosticSeverity.Error, "int Number");
 	}
 
-	[Fact]
-	public void PartialIndexerWithBindableProperty_IsReportedInsteadOfSkippedSilently()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void PartialIndexerWithBindableProperty_IsReportedInsteadOfSkippedSilently(string cultureName)
 	{
 		var source = CreateBindablePropertySource("""
 			[BindableProperty]
 			public partial int this[int index] { get; set; }
 			""");
 
-		AssertReported(source, indexerId, DiagnosticSeverity.Error, "int this[int index]");
+		AssertReported(cultureName, source, indexerId, DiagnosticSeverity.Error, "int this[int index]");
 	}
 
-	[Fact]
-	public void NonPartialIndexer_StaysSilentAndCompiles()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void NonPartialIndexer_StaysSilentAndCompiles(string cultureName)
 	{
 		var source = CreateBindablePropertySource("""
 			[BindableProperty]
 			public int this[int index] { get => index; set { } }
 			""");
 
-		AssertSilentAndCompiles(source);
+		AssertSilentAndCompiles(cultureName, source);
 	}
 
-	[Fact]
-	public void BindablePropertyOnPartialImplementation_PointsToTheDefiningDeclaration()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void BindablePropertyOnPartialImplementation_PointsToTheDefiningDeclaration(string cultureName)
 	{
 		var source = CreateBindablePropertySource("""
 			public partial int Number { get; set; }
@@ -1121,25 +1255,28 @@ public class MisuseDiagnosticTests
 			public partial int Number { get => field; set => field = value; }
 			""");
 
-		AssertReported(source, nonPartialPropertyId, DiagnosticSeverity.Error, "get => field");
+		AssertReported(cultureName, source, nonPartialPropertyId, DiagnosticSeverity.Error, "get => field");
 	}
 
-	[Fact]
-	public void AttachedPropertyOnFileLocalHost_IsReportedAsInfoAndStillGenerated()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void AttachedPropertyOnFileLocalHost_IsReportedAsInfoAndStillGenerated(string cultureName)
 	{
 		var source = CreateAttachedSource("[AttachedBindableProperty<int>(\"Rank\")]", "file partial class FileLocalHost : View");
 
-		AssertReported(source, fileLocalAttachedHostId, DiagnosticSeverity.Info, "AttachedBindableProperty<int>");
+		AssertReported(cultureName, source, fileLocalAttachedHostId, DiagnosticSeverity.Info, "AttachedBindableProperty<int>");
 
-		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
-		{
-			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
-			Assert.Contains(result.Sources.Values, static generated => generated.Contains("RankProperty", StringComparison.Ordinal));
-		}
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+		Assert.Contains(result.Sources.Values, static generated => generated.Contains("RankProperty", StringComparison.Ordinal));
 	}
 
-	[Fact]
-	public void AttachedPropertyOnHostNestedInFileLocalType_IsReportedAsInfo()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void AttachedPropertyOnHostNestedInFileLocalType_IsReportedAsInfo(string cultureName)
 	{
 		var source = $$"""
 			using CommunityToolkit.Maui;
@@ -1156,11 +1293,14 @@ public class MisuseDiagnosticTests
 			}
 			""";
 
-		AssertReported(source, fileLocalAttachedHostId, DiagnosticSeverity.Info, "AttachedBindableProperty<int>");
+		AssertReported(cultureName, source, fileLocalAttachedHostId, DiagnosticSeverity.Info, "AttachedBindableProperty<int>");
 	}
 
-	[Fact]
-	public void InitializerAndDefaultValueCreator_ReportsInfoAndKeepsTheCreator()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void InitializerAndDefaultValueCreator_ReportsInfoAndKeepsTheCreator(string cultureName)
 	{
 		var source = CreateBindablePropertySource("""
 			[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber))]
@@ -1169,17 +1309,62 @@ public class MisuseDiagnosticTests
 			static object CreateNumber(BindableObject bindable) => 20;
 			""");
 
-		AssertReported(source, initializerIgnoredId, DiagnosticSeverity.Info, "int Number");
+		AssertReported(cultureName, source, initializerIgnoredId, DiagnosticSeverity.Info, "int Number");
 
-		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
-		{
-			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
-			Assert.Contains(result.Sources.Values, static generated => generated.Contains("CreateNumber", StringComparison.Ordinal));
-		}
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+		Assert.Contains(result.Sources.Values, static generated => generated.Contains("CreateNumber", StringComparison.Ordinal));
 	}
 
-	[Fact]
-	public void InitializerWithoutCreatorOrCreatorWithoutInitializer_StaysSilent()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void InitializerAndDefaultValueCreator_MessageShowsTheCreatorAndInitializerAsWritten(string cultureName)
+	{
+		var source = CreateBindablePropertySource("""
+			[BindableProperty(DefaultValueCreatorMethodName = "Factory.Create")]
+			public partial int Number { get; set; } = 10 +  5;
+
+			static class Factory
+			{
+			    public static object Create(BindableObject bindable) => 20;
+			}
+			""");
+
+		AssertReportedMessageContains(cultureName, source, initializerIgnoredId, "The initializer '10 +  5' of 'Number' is ignored because DefaultValueCreatorMethodName is set to 'Factory.Create'");
+	}
+
+	[Theory]
+	[InlineData("", "rank")]
+	[InlineData("tr-TR", "rank")]
+	[InlineData("az-Latn-AZ", "rank")]
+	[InlineData("", "ıtem")]
+	[InlineData("tr-TR", "ıtem")]
+	[InlineData("az-Latn-AZ", "ıtem")]
+	public void AttachedPropertyNameStartingWithALowercaseLetter_IsReportedWithTheRealRule(string cultureName, string propertyName)
+	{
+		var source = CreateAttachedSource($"[AttachedBindableProperty<int>(\"{propertyName}\")]", "partial class NamedHost : View");
+
+		AssertReportedMessageContains(cultureName, source, invalidAttachedNameId, "does not start with a lowercase letter");
+		AssertReportedMessageDoesNotContain(cultureName, source, invalidAttachedNameId, "uppercase");
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void AttachedPropertyNameStartingWithAnUnderscore_StaysSilentAndCompiles(string cultureName)
+	{
+		var source = CreateAttachedSource("[AttachedBindableProperty<int>(\"_Rank\")]", "partial class UnderscoreHost : View");
+
+		AssertSilentAndCompiles(cultureName, source);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void InitializerWithoutCreatorOrCreatorWithoutInitializer_StaysSilent(string cultureName)
 	{
 		var source = CreateBindablePropertySource("""
 			[BindableProperty]
@@ -1191,7 +1376,7 @@ public class MisuseDiagnosticTests
 			static object CreateNumber(BindableObject bindable) => 20;
 			""");
 
-		AssertSilentAndCompiles(source);
+		AssertSilentAndCompiles(cultureName, source);
 	}
 
 	static readonly IReadOnlyDictionary<string, CallbackScenario> silentCallbackScenarios = new Dictionary<string, CallbackScenario>(StringComparer.Ordinal)
@@ -1347,26 +1532,23 @@ public class MisuseDiagnosticTests
 		}
 		""";
 
-	static void AssertReported(string source, string expectedId, DiagnosticSeverity expectedSeverity, string lineMarker, LanguageVersion languageVersion = LanguageVersion.Preview)
+	static void AssertReported(string cultureName, string source, string expectedId, DiagnosticSeverity expectedSeverity, string lineMarker, LanguageVersion languageVersion = LanguageVersion.Preview)
 	{
 		var expectedLine = GetFirstLineContaining(source, lineMarker);
 
-		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
-		{
-			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, languageVersion: languageVersion);
-			var report = FormatReport(result);
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, languageVersion: languageVersion);
+		var report = FormatReport(result);
 
-			Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id is "CS8785"), $"[{cultureName}] A generator crashed:{Environment.NewLine}{report}");
+		Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id is "CS8785"), $"[{cultureName}] A generator crashed:{Environment.NewLine}{report}");
 
-			var toolkitDiagnostic = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
-			Assert.True(toolkitDiagnostic.Id == expectedId, $"[{cultureName}] Expected {expectedId}:{Environment.NewLine}{report}");
-			Assert.Equal(expectedSeverity, toolkitDiagnostic.Severity);
-			Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, toolkitDiagnostic.FilePath);
-			Assert.True(toolkitDiagnostic.LineSpan.Start.Line == expectedLine, $"[{cultureName}] {expectedId} is on line {toolkitDiagnostic.LineSpan.Start.Line}, expected line {expectedLine} (\"{lineMarker}\"):{Environment.NewLine}{report}");
+		var toolkitDiagnostic = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
+		Assert.True(toolkitDiagnostic.Id == expectedId, $"[{cultureName}] Expected {expectedId}:{Environment.NewLine}{report}");
+		Assert.Equal(expectedSeverity, toolkitDiagnostic.Severity);
+		Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, toolkitDiagnostic.FilePath);
+		Assert.True(toolkitDiagnostic.LineSpan.Start.Line == expectedLine, $"[{cultureName}] {expectedId} is on line {toolkitDiagnostic.LineSpan.Start.Line}, expected line {expectedLine} (\"{lineMarker}\"):{Environment.NewLine}{report}");
 
-			var errorsInGeneratedFiles = result.AllDiagnostics.Where(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error && diagnostic.FilePath != GeneratedCodeCompilation.DefaultSourceFilePath).ToList();
-			Assert.True(errorsInGeneratedFiles.Count is 0, $"[{cultureName}] The generated files have errors:{Environment.NewLine}{report}");
-		}
+		var errorsInGeneratedFiles = result.AllDiagnostics.Where(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error && diagnostic.FilePath != GeneratedCodeCompilation.DefaultSourceFilePath).ToList();
+		Assert.True(errorsInGeneratedFiles.Count is 0, $"[{cultureName}] The generated files have errors:{Environment.NewLine}{report}");
 	}
 
 	static TheoryData<bool, string> CreateTwoGlobalUsingStaticTypesCases()
@@ -1383,80 +1565,59 @@ public class MisuseDiagnosticTests
 		return cases;
 	}
 
-	static void AssertReportedMessageContains(string source, string expectedId, string expectedText)
+	static void AssertReportedMessageContains(string cultureName, string source, string expectedId, string expectedText)
 	{
-		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
-		{
-			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
-			var toolkitDiagnostic = Assert.Single(result.AllDiagnostics, diagnostic => diagnostic.Id == expectedId);
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+		var toolkitDiagnostic = Assert.Single(result.AllDiagnostics, diagnostic => diagnostic.Id == expectedId);
 
-			Assert.Contains(expectedText, toolkitDiagnostic.Text, StringComparison.Ordinal);
-		}
+		Assert.Contains(expectedText, toolkitDiagnostic.Text, StringComparison.Ordinal);
 	}
 
-	static void AssertReportedMessageDoesNotContain(string source, string expectedId, string unexpectedText)
+	static void AssertReportedMessageDoesNotContain(string cultureName, string source, string expectedId, string unexpectedText)
 	{
-		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
-		{
-			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
-			var toolkitDiagnostic = Assert.Single(result.AllDiagnostics, diagnostic => diagnostic.Id == expectedId);
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+		var toolkitDiagnostic = Assert.Single(result.AllDiagnostics, diagnostic => diagnostic.Id == expectedId);
 
-			Assert.DoesNotContain(unexpectedText, toolkitDiagnostic.Text, StringComparison.Ordinal);
-		}
+		Assert.DoesNotContain(unexpectedText, toolkitDiagnostic.Text, StringComparison.Ordinal);
 	}
 
-	static void AssertGeneratedCodeContains(string source, string expectedText)
+	static void AssertGeneratedCodeContains(string cultureName, string source, string expectedText)
 	{
-		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
-		{
-			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
-			Assert.Contains(result.Sources.Values, generated => generated.Contains(expectedText, StringComparison.Ordinal));
-		}
+		Assert.Contains(result.Sources.Values, generated => generated.Contains(expectedText, StringComparison.Ordinal));
 	}
 
-	static void AssertGeneratedCodeContains(IReadOnlyList<UserSourceFile> sourceFiles, string expectedText, IReadOnlyList<MetadataReference>? extraReferences = null)
+	static void AssertGeneratedCodeContains(string cultureName, IReadOnlyList<UserSourceFile> sourceFiles, string expectedText, IReadOnlyList<MetadataReference>? extraReferences = null)
 	{
-		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
-		{
-			var result = GeneratedCodeCompilation.Run(sourceFiles, cultureName, TestContext.Current.CancellationToken, extraReferences);
+		var result = GeneratedCodeCompilation.Run(sourceFiles, cultureName, TestContext.Current.CancellationToken, extraReferences);
 
-			Assert.Contains(result.Sources.Values, generated => generated.Contains(expectedText, StringComparison.Ordinal));
-		}
+		Assert.Contains(result.Sources.Values, generated => generated.Contains(expectedText, StringComparison.Ordinal));
 	}
 
-	static void AssertGeneratedCodeDoesNotContain(IReadOnlyList<UserSourceFile> sourceFiles, string unexpectedText, IReadOnlyList<MetadataReference>? extraReferences = null)
+	static void AssertGeneratedCodeDoesNotContain(string cultureName, IReadOnlyList<UserSourceFile> sourceFiles, string unexpectedText, IReadOnlyList<MetadataReference>? extraReferences = null)
 	{
-		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
-		{
-			var result = GeneratedCodeCompilation.Run(sourceFiles, cultureName, TestContext.Current.CancellationToken, extraReferences);
+		var result = GeneratedCodeCompilation.Run(sourceFiles, cultureName, TestContext.Current.CancellationToken, extraReferences);
 
-			Assert.DoesNotContain(result.Sources.Values, generated => generated.Contains(unexpectedText, StringComparison.Ordinal));
-		}
+		Assert.DoesNotContain(result.Sources.Values, generated => generated.Contains(unexpectedText, StringComparison.Ordinal));
 	}
 
-	static void AssertSilentAndCompiles(IReadOnlyList<UserSourceFile> sourceFiles, IReadOnlyList<MetadataReference>? extraReferences = null)
+	static void AssertSilentAndCompiles(string cultureName, IReadOnlyList<UserSourceFile> sourceFiles, IReadOnlyList<MetadataReference>? extraReferences = null)
 	{
-		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
-		{
-			var result = GeneratedCodeCompilation.Run(sourceFiles, cultureName, TestContext.Current.CancellationToken, extraReferences);
-			var report = FormatReport(result);
+		var result = GeneratedCodeCompilation.Run(sourceFiles, cultureName, TestContext.Current.CancellationToken, extraReferences);
+		var report = FormatReport(result);
 
-			Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal) || diagnostic.Id is "CS8785"), $"[{cultureName}] Unexpected toolkit diagnostic:{Environment.NewLine}{report}");
-			Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error), $"[{cultureName}] The code does not compile:{Environment.NewLine}{report}");
-		}
+		Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal) || diagnostic.Id is "CS8785"), $"[{cultureName}] Unexpected toolkit diagnostic:{Environment.NewLine}{report}");
+		Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error), $"[{cultureName}] The code does not compile:{Environment.NewLine}{report}");
 	}
 
-	static void AssertSilentAndCompiles(string source, LanguageVersion languageVersion = LanguageVersion.Preview)
+	static void AssertSilentAndCompiles(string cultureName, string source, LanguageVersion languageVersion = LanguageVersion.Preview)
 	{
-		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
-		{
-			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, languageVersion: languageVersion);
-			var report = FormatReport(result);
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, languageVersion: languageVersion);
+		var report = FormatReport(result);
 
-			Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal) || diagnostic.Id is "CS8785"), $"[{cultureName}] Unexpected toolkit diagnostic:{Environment.NewLine}{report}");
-			Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error), $"[{cultureName}] The code does not compile:{Environment.NewLine}{report}");
-		}
+		Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal) || diagnostic.Id is "CS8785"), $"[{cultureName}] Unexpected toolkit diagnostic:{Environment.NewLine}{report}");
+		Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error), $"[{cultureName}] The code does not compile:{Environment.NewLine}{report}");
 	}
 
 	static int GetFirstLineContaining(string source, string marker)

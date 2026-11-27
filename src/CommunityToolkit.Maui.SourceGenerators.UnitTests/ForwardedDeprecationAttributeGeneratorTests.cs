@@ -5,7 +5,7 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
 
-public class ForwardedDeprecationAttributesTests
+public class ForwardedDeprecationAttributeGeneratorTests
 {
 	const string userSourcePath = "LegacyHost.cs";
 	const string hostMetadataName = "DeprecationRepro.LegacyHost";

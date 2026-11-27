@@ -4,7 +4,7 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Primitives.BindablePropertyGenerators;
 
-public class ForwardedDeprecationAttributeTests : BaseTest
+public class ForwardedDeprecationAttributeRuntimeTests : BaseTest
 {
 	[Fact]
 	public void RatingViewFillWhenTappedProperty_IsObsolete_LikeItsProperty()

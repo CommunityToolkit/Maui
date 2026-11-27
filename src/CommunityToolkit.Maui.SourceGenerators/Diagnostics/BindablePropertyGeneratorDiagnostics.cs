@@ -36,7 +36,7 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor InvalidAttachedPropertyName = new(
 		"MCTSG008",
 		"[AttachedBindableProperty] name is not valid",
-		"The name {0} is not valid for an attached property; use a non-empty identifier that starts with an uppercase letter",
+		"The name {0} is not valid for an attached property; use a non-empty identifier that does not start with a lowercase letter",
 		category,
 		DiagnosticSeverity.Error,
 		true);
@@ -148,7 +148,7 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor InitializerIgnoredBecauseCreatorIsSet = new(
 		"MCTSG022",
 		"[BindableProperty] initializer is ignored",
-		"The initializer of '{0}' is ignored because DefaultValueCreatorMethodName is set to '{1}'; remove one of them",
+		"The initializer '{2}' of '{0}' is ignored because DefaultValueCreatorMethodName is set to '{1}'; remove one of them",
 		category,
 		DiagnosticSeverity.Info,
 		true);
@@ -180,7 +180,7 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor NonPartialAttachedPropertyRecordHost = new(
 		"MCTSG026",
 		"[AttachedBindableProperty] record host is not partial",
-		"The record '{0}' or a type that contains it is not partial, so [AttachedBindableProperty] generates nothing for it; add the 'partial' modifier",
+		"The record '{0}' or a type that contains it is not partial, so the [AttachedBindableProperty] attributes on the record itself generate nothing; add the 'partial' modifier",
 		category,
 		DiagnosticSeverity.Info,
 		true);
@@ -188,9 +188,9 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor OverrideHidesBaseBindableProperty = new(
 		"MCTSG027",
 		"[BindableProperty] on an override hides the base BindableProperty",
-		"'{0}' overrides a property that already has a BindableProperty, so [BindableProperty] registers a second '{2}Property' that hides '{1}.{2}Property'; remove [BindableProperty] from the override",
+		"'{0}' overrides a property that already has a BindableProperty, so [BindableProperty] registers a second '{2}Property' that hides '{1}.{2}Property'; remove both [BindableProperty] and 'partial' from the override and write it with a body (removing only the attribute leaves error CS9248)",
 		category,
-		DiagnosticSeverity.Warning,
+		DiagnosticSeverity.Error,
 		true);
 
 	public static readonly DiagnosticDescriptor FileLocalTypeInAttachedProperty = new(
@@ -209,7 +209,7 @@ static class BindablePropertyGeneratorDiagnostics
 		DiagnosticSeverity.Error,
 		true);
 
-	static readonly ImmutableDictionary<string, DiagnosticDescriptor> descriptorsById = ImmutableDictionary.CreateRange(StringComparer.Ordinal,
+	internal static readonly ImmutableDictionary<string, DiagnosticDescriptor> DescriptorsById = ImmutableDictionary.CreateRange(StringComparer.Ordinal,
 	[
 		CreateEntry(UnsupportedPropertyAccessibility),
 		CreateEntry(ExplicitInterfaceImplementation),
@@ -242,7 +242,7 @@ static class BindablePropertyGeneratorDiagnostics
 	{
 		foreach (var diagnosticInfo in diagnostics.AsSpan())
 		{
-			context.ReportDiagnostic(diagnosticInfo.ToDiagnostic(descriptorsById[diagnosticInfo.DescriptorId]));
+			context.ReportDiagnostic(diagnosticInfo.ToDiagnostic(DescriptorsById[diagnosticInfo.DescriptorId]));
 		}
 	}
 
