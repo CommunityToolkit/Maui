@@ -226,6 +226,7 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
   * Start its name with `Try` and return `true` on success.
   * Return any other result through an `out` parameter. The parameter is `null` when the method returns `false`, and `[NotNullWhen(true)]` tells the compiler it isn't `null` when the method returns `true`.
   * A method that only answers a question, such as `IsLatest(animationId)`, is not a `Try` method.
+  * Exception: an async `Try<Verb>Async` method can't have an `out` parameter. It returns `Task<<Success>Or<Failure>>`, a union such as `PopupResultOrException`, instead of `bool` + `out`. It never throws for the operation's own failures, and it still throws `ArgumentNullException` (at the call) for invalid arguments.
 
   ```csharp
   public bool TryGetTracker(VisualElement view, [NotNullWhen(true)] out AnimatedPropertyTracker? tracker)
@@ -240,7 +241,7 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
 * **Union types (C# 15) are named like any other type.**
   * Use a noun for what the cases have in common, such as `Pet`. Never add a `Union` suffix.
   * When the cases are a result and its failure, and the success case already has the concept's name, use `<Success>Or<Failure>`, such as `PopupResultOrException`.
-  * Never start a type name with `Try`. It is reserved for Try-Parse methods.
+  * Never start a type name with `Try`. `Try` is reserved for methods: Try-Parse methods, and async Try methods that return a result-or-failure union.
 
 ### Property Names
 
