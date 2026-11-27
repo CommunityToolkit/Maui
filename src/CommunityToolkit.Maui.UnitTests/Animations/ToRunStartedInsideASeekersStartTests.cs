@@ -88,7 +88,7 @@ public class ToRunStartedInsideASeekersStartTests : BaseAnimationTest
 		}
 
 		Task? seekerTaskFromTheBehavior = null;
-		var behavior = new AnimationBehavior { AnimationType = new MatrixBehaviorAnimation((target, token) => seekerTaskFromTheBehavior = CreateSeeker(seekerName).Animate(target, seekerCancellation.Token)) };
+		var behavior = new AnimationBehavior { AnimationType = new MatrixBehaviorAnimation((target, token) => seekerTaskFromTheBehavior = CreateSeeker(seekerName).Animate(target, token)) };
 		view.Behaviors.Add(behavior);
 
 		for (var frame = 0; frame < 4 || (replacedTask is not null && rig.GetValue(watchedProperty) == watchedValue); frame++)
@@ -102,7 +102,8 @@ public class ToRunStartedInsideASeekersStartTests : BaseAnimationTest
 
 		if (start is Start.InsideTheRestoreThroughAnAnimationBehavior)
 		{
-			behavior.AnimateCommand.Execute(TestContext.Current.CancellationToken);
+			// The behavior's command swallows only the cancellation of the token it was given, which is the one the seeker runs with
+			behavior.AnimateCommand.Execute(seekerCancellation.Token);
 			seekerTask = seekerTaskFromTheBehavior ?? throw new InvalidOperationException("The behavior did not start the seeker");
 		}
 		else
