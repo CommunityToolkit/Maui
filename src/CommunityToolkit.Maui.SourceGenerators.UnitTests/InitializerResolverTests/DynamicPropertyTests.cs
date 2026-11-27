@@ -58,6 +58,29 @@ public class DynamicPropertyTests : BaseTest
 		Assert.DoesNotContain("typeof(dynamic)", source, StringComparison.Ordinal);
 	}
 
+	// Without the cast, SetValue binds through the C# runtime binder, which is not trim-safe or NativeAOT-safe; every other test still passes because Microsoft.CSharp is referenced.
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void DynamicPropertySetter_PassesTheValueAsObject(string cultureName)
+	{
+		var source = GetSourceWithoutSpaces("/Probe.DynamicView.g.cs", cultureName);
+
+		Assert.Contains("SetValue(ValueProperty,(object?)value)", source, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void ReadOnlyDynamicPropertySetter_PassesTheValueAsObjectThroughTheKey(string cultureName)
+	{
+		var source = GetSourceWithoutSpaces("/Probe.ReadOnlyDynamicView.g.cs", cultureName);
+
+		Assert.Contains("SetValue(valuePropertyKey,(object?)value)", source, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void DynamicProperty_KeepsDynamicAsTheDeclaredPropertyType()
 	{
@@ -67,8 +90,8 @@ public class DynamicPropertyTests : BaseTest
 	}
 
 	// The generator's formatter writes casts as "(dynamic? )", so spaces are not part of what is asserted.
-	static string GetSourceWithoutSpaces(string fileNameEnd) =>
-		GeneratedCodeCompilation.Run(dynamicPropertiesSource, "", TestContext.Current.CancellationToken)
+	static string GetSourceWithoutSpaces(string fileNameEnd, string cultureName = "") =>
+		GeneratedCodeCompilation.Run(dynamicPropertiesSource, cultureName, TestContext.Current.CancellationToken)
 			.GetSource(fileNameEnd)
 			.Replace(" ", string.Empty, StringComparison.Ordinal);
 }
