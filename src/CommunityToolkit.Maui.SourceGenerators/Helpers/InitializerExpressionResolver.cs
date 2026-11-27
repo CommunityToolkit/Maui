@@ -383,6 +383,7 @@ static class InitializerExpressionResolver
 		}
 
 		// For const or static readonly field references used as standalone identifiers
+		// A host field declared in another partial file is assigned before the generated BindableProperty reads it only because Roslyn orders generated trees after user trees; C# leaves that order undefined.
 		if (symbol is IFieldSymbol { IsConst: true } or IFieldSymbol { IsStatic: true, IsReadOnly: true })
 		{
 			var containingType = symbol.ContainingType;

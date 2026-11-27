@@ -109,7 +109,7 @@ public class ResolvedDefaultValueConversionTests
 	{
 		var generatedSource = RunWithoutSpaces(CreateSource(propertyType, initializer, isReadOnly: false), "");
 
-		Assert.Contains($"typeof(TestNamespace.TestView),{expectedDefaultValueText},", generatedSource, StringComparison.Ordinal);
+		Assert.Contains($"typeof(global::TestNamespace.TestView),{expectedDefaultValueText},", generatedSource, StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -121,7 +121,7 @@ public class ResolvedDefaultValueConversionTests
 		var generatedSource = RunWithoutSpaces(CreateSource(propertyType, initializer, isReadOnly: false), "");
 
 		Assert.Contains("CreateDefaultValue", generatedSource, StringComparison.Ordinal);
-		Assert.Contains($"typeof(TestNamespace.TestView),null,", generatedSource, StringComparison.Ordinal);
+		Assert.Contains($"typeof(global::TestNamespace.TestView),null,", generatedSource, StringComparison.Ordinal);
 	}
 
 	[Theory]
