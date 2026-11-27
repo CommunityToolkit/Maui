@@ -17,6 +17,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	static readonly BindablePropertySemanticValues emptyBindablePropertySemanticValues = new(default, []);
 
 	const string typeOutputsTrackingName = "BindablePropertyTypes";
+	const string modelsTrackingName = "BindablePropertyModels";
 	const string bindablePropertyFullName = "global::Microsoft.Maui.Controls.BindableProperty";
 
 	static readonly SymbolDisplayFormat returnTypeFormat = SymbolDisplayFormat.CSharpErrorMessageFormat.RemoveMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.UseAsterisksInMultiDimensionalArrays);
@@ -36,11 +37,12 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		var provider = context.SyntaxProvider.ForAttributeWithMetadataName("CommunityToolkit.Maui.BindablePropertyAttribute",
 				IsNonEmptyPropertyDeclarationSyntax, SemanticTransform)
 			.Where(static x => x.ClassInformation != default || !x.BindableProperties.IsEmpty)
+			.WithTrackingName(modelsTrackingName)
 			.Collect()
 			.SelectMany(static (semanticValues, _) => GroupByDeclaringType(semanticValues))
 			.WithTrackingName(typeOutputsTrackingName);
 
-		context.RegisterSourceOutput(provider, static (context, typeOutput) => ExecuteTypeOutput(context, typeOutput));
+		context.RegisterSourceOutput(provider, ExecuteTypeOutput);
 	}
 
 	static ImmutableArray<BindablePropertyTypeOutput> GroupByDeclaringType(ImmutableArray<BindablePropertySemanticValues> semanticValues)

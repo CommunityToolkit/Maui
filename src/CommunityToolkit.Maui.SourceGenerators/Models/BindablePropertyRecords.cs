@@ -1,5 +1,4 @@
 ﻿using CommunityToolkit.Maui.SourceGenerators.Helpers;
-using Microsoft.CodeAnalysis;
 
 namespace CommunityToolkit.Maui.SourceGenerators.Models;
 
@@ -22,7 +21,7 @@ public record BindablePropertyModel(string PropertyName, string ReturnTypeName, 
 	public string InitializingPropertyName => $"IsInitializing{PropertyName}";
 }
 
-public record AttachedBindablePropertyModel(string PropertyName, string FormattedReturnTypeName, string NonNullableReturnTypeDisplayName, string NonNullableTypeOfName, string DeclaringTypeName, string DefaultValue, string DefaultBindingMode, string ValidateValueMethodName, string PropertyChangedMethodName, string PropertyChangingMethodName, string CoerceValueMethodName, string DefaultValueCreatorMethodName, string? GetterAccessibility, string? SetterAccessibility, string BindablePropertyAccessibility, bool IsDeclaringTypeNullable, string? BindablePropertyXmlDocumentation, string? GetterMethodXmlDocumentation, string? SetterMethodXmlDocumentation, bool IsReadOnlyBindableProperty)
+public record AttachedBindablePropertyModel(string PropertyName, string FormattedReturnTypeName, string NonNullableReturnTypeDisplayName, string NonNullableTypeOfName, string DefaultValue, string DefaultBindingMode, string ValidateValueMethodName, string PropertyChangedMethodName, string PropertyChangingMethodName, string CoerceValueMethodName, string DefaultValueCreatorMethodName, string? GetterAccessibility, string? SetterAccessibility, string BindablePropertyAccessibility, string? BindablePropertyXmlDocumentation, string? GetterMethodXmlDocumentation, string? SetterMethodXmlDocumentation, bool IsReadOnlyBindableProperty)
 {
 	public string BindablePropertyName => $"{PropertyName}Property";
 	public string BindablePropertyKeyName => $"{char.ToLowerInvariant(PropertyName[0])}{PropertyName[1..]}PropertyKey";
@@ -53,9 +52,6 @@ public record AttachedBindablePropertyModel(string PropertyName, string Formatte
 	                                                        /// Sets {PropertyName} for the <paramref name = "bindable"/> child element.
 	                                                        /// </summary>
 	                                                        """;
-
-	internal static bool ShouldPostpendNullableToType(ITypeSymbol typeSymbol, bool isDeclaringTypeNullable)
-		=> isDeclaringTypeNullable && typeSymbol.OriginalDefinition.SpecialType is not SpecialType.System_Nullable_T;
 }
 
 public record BindablePropertySemanticValues(ClassInformation ClassInformation, EquatableArray<BindablePropertyModel> BindableProperties);

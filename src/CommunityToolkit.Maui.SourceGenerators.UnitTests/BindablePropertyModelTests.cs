@@ -1,8 +1,6 @@
 using System.Globalization;
 using CommunityToolkit.Maui.SourceGenerators.Models;
 using CommunityToolkit.Maui.SourceGenerators.UnitTests;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
 
 namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
@@ -13,10 +11,6 @@ public class BindablePropertyModelTests : BaseTest
 	public void BindablePropertyName_ReturnsCorrectPropertyName()
 	{
 		// Arrange
-		var compilation = CreateCompilation("public class TestClass { public string TestProperty { get; set; } }");
-		var typeSymbol = compilation.GetTypeByMetadataName("TestClass")!;
-		var propertySymbol = typeSymbol.GetMembers("TestProperty").OfType<IPropertySymbol>().First();
-
 		var model = new BindablePropertyModel(
 			"TestProperty",
 			"string",
@@ -47,10 +41,6 @@ public class BindablePropertyModelTests : BaseTest
 	public void BindablePropertyModel_WithAllParameters_StoresCorrectValues()
 	{
 		// Arrange
-		var compilation = CreateCompilation("public class TestClass { public string TestProperty { get; set; } }");
-		var typeSymbol = compilation.GetTypeByMetadataName("TestClass")!;
-		var propertySymbol = typeSymbol.GetMembers("TestProperty").OfType<IPropertySymbol>().First();
-
 		const string propertyName = "TestProperty";
 		const string defaultBindingMode = "Microsoft.Maui.Controls.BindingMode.TwoWay";
 		const string validateValueMethodName = "ValidateValue";
@@ -122,10 +112,6 @@ public class BindablePropertyModelTests : BaseTest
 	public void SemanticValues_WithClassInfoAndProperties_StoresCorrectValues()
 	{
 		// Arrange
-		var compilation = CreateCompilation("public class TestClass { public string TestProperty { get; set; } }");
-		var typeSymbol = compilation.GetTypeByMetadataName("TestClass")!;
-		var propertySymbol = typeSymbol.GetMembers("TestProperty").OfType<IPropertySymbol>().First();
-
 		var classInfo = new ClassInformation("TestClass", "public", "TestNamespace");
 		var bindableProperty = new BindablePropertyModel(
 			"TestProperty",
@@ -161,15 +147,6 @@ public class BindablePropertyModelTests : BaseTest
 	public void BindablePropertyName_WithInitializer_ReturnsCorrectEffectiveDefaultValueCreatorMethodName()
 	{
 		// Arrange
-		var compilation = CreateCompilation(
-			/* language=C#-test */
-			//lang=csharp
-			"""
-			public class TestClass { public string TestProperty { get; set; } = "Initial Value"; }");
-			""");
-		var typeSymbol = compilation.GetTypeByMetadataName("TestClass")!;
-		var propertySymbol = typeSymbol.GetMembers("TestProperty").OfType<IPropertySymbol>().First();
-
 		const string propertyName = "TestProperty";
 		const bool hasInitializer = true;
 
@@ -203,15 +180,6 @@ public class BindablePropertyModelTests : BaseTest
 	public void BindablePropertyName_WithInitializerAndDefaulValueCreator_ReturnsCorrectEffectiveDefaultValueCreatorMethodName()
 	{
 		// Arrange
-		var compilation = CreateCompilation(
-			/* language=C#-test */
-			//lang=csharp
-			"""
-			public class TestClass { public string TestProperty { get; set; } = "Initial Value"; }
-			""");
-		var typeSymbol = compilation.GetTypeByMetadataName("TestClass")!;
-		var propertySymbol = typeSymbol.GetMembers("TestProperty").OfType<IPropertySymbol>().First();
-
 		const string propertyName = "TestProperty";
 		const bool hasInitializer = true;
 
@@ -252,12 +220,8 @@ public class BindablePropertyModelTests : BaseTest
 			// The generators run inside the app developer's compiler, so a Turkish machine must not turn "IsBusy" into "ısBusyPropertyKey".
 			CultureInfo.CurrentCulture = new CultureInfo(cultureName);
 
-			var compilation = CreateCompilation("public class TestClass { public bool IsBusy { get; set; } }");
-			var typeSymbol = compilation.GetTypeByMetadataName("TestClass") ?? throw new InvalidOperationException("TestClass was not found");
-			var propertySymbol = typeSymbol.GetMembers("IsBusy").OfType<IPropertySymbol>().First();
-
 			var model = new BindablePropertyModel("IsBusy", "bool", "bool", "TestClass", "Microsoft.Maui.Controls.BindingMode.OneWay", "null", "null", "null", "null", "null", string.Empty, true, string.Empty, false, "public", null);
-			var attachedModel = new AttachedBindablePropertyModel("IsBusy", "bool", "bool", "global::System.Boolean", "TestClass", "null", "Microsoft.Maui.Controls.BindingMode.OneWay", "null", "null", "null", "null", "null", null, null, "public", false, null, null, null, true);
+			var attachedModel = new AttachedBindablePropertyModel("IsBusy", "bool", "bool", "global::System.Boolean", "null", "Microsoft.Maui.Controls.BindingMode.OneWay", "null", "null", "null", "null", "null", null, null, "public", null, null, null, true);
 
 			Assert.Equal("isBusyPropertyKey", model.BindablePropertyKeyName);
 			Assert.Equal("isBusyPropertyKey", attachedModel.BindablePropertyKeyName);
@@ -266,20 +230,5 @@ public class BindablePropertyModelTests : BaseTest
 		{
 			CultureInfo.CurrentCulture = originalCulture;
 		}
-	}
-
-	static Compilation CreateCompilation(string source)
-	{
-		var syntaxTree = CSharpSyntaxTree.ParseText(source);
-		var references = new[]
-		{
-			MetadataReference.CreateFromFile(typeof(object).Assembly.Location)
-		};
-
-		return CSharpCompilation.Create(
-			"TestAssembly",
-			[syntaxTree],
-			references,
-			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 	}
 }

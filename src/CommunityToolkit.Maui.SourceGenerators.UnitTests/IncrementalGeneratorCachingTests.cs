@@ -8,12 +8,16 @@ namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
 
 public class IncrementalGeneratorCachingTests
 {
+	const string attachedConstructorCaseName = "AttachedConstructorAndMerge";
 	const string unrelatedSourceBeforeEdit = "namespace Other; public class Unrelated { }";
 	const string unrelatedSourceAfterEdit = "namespace Other; public class Unrelated { public int Edited; }";
 
 	static readonly string[] pipelineStepNames =
 	[
 		"result_ForAttributeWithMetadataName",
+		"BindablePropertyModels",
+		"AttachedBindablePropertyModels",
+		"AttachedBindablePropertyConstructorModels",
 		"BindablePropertyTypes",
 		"AttachedBindablePropertyTypes"
 	];
@@ -35,12 +39,14 @@ public class IncrementalGeneratorCachingTests
 	{
 		nameof(BindablePropertyAttributeSourceGenerator) => new GeneratorCase(static () => new BindablePropertyAttributeSourceGenerator(), BindablePropertyHostSource("HostOne", "Rank"), BindablePropertyHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
 		nameof(AttachedBindablePropertyAttributeSourceGenerator) => new GeneratorCase(static () => new AttachedBindablePropertyAttributeSourceGenerator(), AttachedHostSource("HostOne", "Rank"), AttachedHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
+		attachedConstructorCaseName => new GeneratorCase(static () => new AttachedBindablePropertyAttributeSourceGenerator(), AttachedConstructorHostSource("HostOne", "Rank"), AttachedMergedHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
 		_ => throw new ArgumentOutOfRangeException(nameof(generatorName), generatorName, null)
 	};
 
 	[Theory]
 	[InlineData(nameof(BindablePropertyAttributeSourceGenerator))]
 	[InlineData(nameof(AttachedBindablePropertyAttributeSourceGenerator))]
+	[InlineData(attachedConstructorCaseName)]
 	public void EditInUnrelatedFile_ServesEveryPipelineStepFromCache(string generatorName)
 	{
 		var generatorCase = CreateCase(generatorName);
@@ -65,6 +71,7 @@ public class IncrementalGeneratorCachingTests
 	[Theory]
 	[InlineData(nameof(BindablePropertyAttributeSourceGenerator))]
 	[InlineData(nameof(AttachedBindablePropertyAttributeSourceGenerator))]
+	[InlineData(attachedConstructorCaseName)]
 	public void EditInsideAnnotatedType_RegeneratesOnlyThatType(string generatorName)
 	{
 		var generatorCase = CreateCase(generatorName);
@@ -94,6 +101,7 @@ public class IncrementalGeneratorCachingTests
 	[Theory]
 	[InlineData(nameof(BindablePropertyAttributeSourceGenerator))]
 	[InlineData(nameof(AttachedBindablePropertyAttributeSourceGenerator))]
+	[InlineData(attachedConstructorCaseName)]
 	public void TrackedPipelineOutputs_HoldNoSymbolsSyntaxOrCompilations(string generatorName)
 	{
 		var generatorCase = CreateCase(generatorName);
@@ -205,6 +213,35 @@ public class IncrementalGeneratorCachingTests
 
 		[AttachedBindableProperty<int>("{{propertyName}}")]
 		public partial class {{typeName}} : View { }
+		""";
+
+	static string AttachedConstructorHostSource(string typeName, string propertyName) =>
+		$$"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace Probe;
+
+		public partial class {{typeName}} : View
+		{
+			[AttachedBindableProperty<int>("{{propertyName}}")]
+			public {{typeName}}() { }
+		}
+		""";
+
+	static string AttachedMergedHostSource(string typeName, string propertyName) =>
+		$$"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace Probe;
+
+		[AttachedBindableProperty<int>("{{propertyName}}")]
+		public partial class {{typeName}} : View
+		{
+			[AttachedBindableProperty<string>("Label")]
+			public {{typeName}}() { }
+		}
 		""";
 
 	sealed record GeneratorCase(Func<IIncrementalGenerator> CreateGenerator, string FirstHostSource, string SecondHostSource, string FirstHintName, string SecondHintName);

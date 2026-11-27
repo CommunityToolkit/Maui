@@ -18,6 +18,8 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 	static readonly AttachedBindablePropertySemanticValues emptyAttachedBindablePropertySemanticValues = new(default, []);
 
 	const string typeOutputsTrackingName = "AttachedBindablePropertyTypes";
+	const string classModelsTrackingName = "AttachedBindablePropertyModels";
+	const string constructorModelsTrackingName = "AttachedBindablePropertyConstructorModels";
 	const string bindablePropertyFullName = "global::Microsoft.Maui.Controls.BindableProperty";
 	const string bindableObjectFullName = "global::Microsoft.Maui.Controls.BindableObject";
 
@@ -34,18 +36,20 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		var classProvider = context.SyntaxProvider.ForAttributeWithMetadataName("CommunityToolkit.Maui.AttachedBindablePropertyAttribute`1",
 				IsNonEmptyClassDeclarationSyntax, SemanticTransform)
 			.Where(static x => x.ClassInformation != default || !x.BindableProperties.IsEmpty)
+			.WithTrackingName(classModelsTrackingName)
 			.Collect();
 
 		var constructorProvider = context.SyntaxProvider.ForAttributeWithMetadataName("CommunityToolkit.Maui.AttachedBindablePropertyAttribute`1",
 				IsNonEmptyConstructorDeclarationSyntax, SemanticTransformConstructor)
 			.Where(static x => x.ClassInformation != default || !x.BindableProperties.IsEmpty)
+			.WithTrackingName(constructorModelsTrackingName)
 			.Collect();
 
 		var typeOutputs = classProvider.Combine(constructorProvider)
 			.SelectMany(static (providers, _) => CreateTypeOutputs(MergeByDeclaringType(providers.Left.AddRange(providers.Right))))
 			.WithTrackingName(typeOutputsTrackingName);
 
-		context.RegisterSourceOutput(typeOutputs, static (sourceProductionContext, typeOutput) => ExecuteTypeOutput(sourceProductionContext, typeOutput));
+		context.RegisterSourceOutput(typeOutputs, ExecuteTypeOutput);
 	}
 
 	// A type can declare attached properties on the class and on several constructors; all of them belong into one generated file.
@@ -393,14 +397,17 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		for (int i = 0; i < attributes.Length; i++)
 		{
 			var attributeData = attributes[i];
-			attachedBindablePropertyModels[i] = CreateAttachedBindablePropertyModel(attributeData, classSymbol);
+			attachedBindablePropertyModels[i] = CreateAttachedBindablePropertyModel(attributeData);
 		}
 
 		return new(classInfo, ImmutableArray.Create(attachedBindablePropertyModels).AsEquatableArray());
 	}
 
+	static bool ShouldPostpendNullableToType(ITypeSymbol typeSymbol, bool isDeclaringTypeNullable)
+		=> isDeclaringTypeNullable && typeSymbol.OriginalDefinition.SpecialType is not SpecialType.System_Nullable_T;
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	static AttachedBindablePropertyModel CreateAttachedBindablePropertyModel(AttributeData attributeData, INamedTypeSymbol declaringType)
+	static AttachedBindablePropertyModel CreateAttachedBindablePropertyModel(AttributeData attributeData)
 	{
 		if (attributeData.AttributeClass is null || attributeData.ConstructorArguments.Length is 0)
 		{
@@ -421,7 +428,8 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		var typeArg = (attributeData.AttributeClass?.TypeArguments.FirstOrDefault()) ?? throw new InvalidOperationException("Could not determine property type from attribute");
 		var isDeclaringTypeNullable = (bool)(attributeData.NamedArguments.SingleOrDefault(kvp => kvp.Key == "IsNullable").Value.Value ?? false);
 
-		var defaultValue = GetDefaultValueString(attributeData, typeArg, AttachedBindablePropertyModel.ShouldPostpendNullableToType(typeArg, isDeclaringTypeNullable));
+		var shouldPostpendNullable = ShouldPostpendNullableToType(typeArg, isDeclaringTypeNullable);
+		var defaultValue = GetDefaultValueString(attributeData, typeArg, shouldPostpendNullable);
 		var defaultBindingMode = attributeData.GetNamedTypeArgumentsAttributeValueForDefaultBindingMode("DefaultBindingMode", "(global::Microsoft.Maui.Controls.BindingMode)0");
 		var validateValueMethodName = attributeData.GetNamedMethodGroupArgumentsAttributeValueByNameAsString("ValidateValueMethodName");
 		var propertyChangedMethodName = attributeData.GetNamedMethodGroupArgumentsAttributeValueByNameAsString("PropertyChangedMethodName");
@@ -440,7 +448,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		var isReadOnly = GetIsReadOnlyBindableProperty(attributeData);
 
-		var shouldPostpendNullable = AttachedBindablePropertyModel.ShouldPostpendNullableToType(typeArg, isDeclaringTypeNullable);
 		// Nullable Reference Types cannot be used in the `typeof()` operator
 		var nonNullableReturnType = ConvertToNonNullableTypeSymbol(typeArg);
 
@@ -449,7 +456,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			GetFormattedReturnType(typeArg, shouldPostpendNullable),
 			nonNullableReturnType.ToString(),
 			GetFormattedTypeForTypeOf(nonNullableReturnType),
-			declaringType.ToString(),
 			defaultValue,
 			defaultBindingMode,
 			validateValueMethodName,
@@ -460,7 +466,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			getterAccessibility,
 			setterAccessibility,
 			bindablePropertyAccessibility,
-			isDeclaringTypeNullable,
 			bindablePropertyXMLDocumentation,
 			getterMethodXMLDocumentation,
 			setterMethodXMLDocumentation,
