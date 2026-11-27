@@ -116,7 +116,9 @@ public class AttachedDefaultsEmissionTests : BaseTest
 	{
 		var source = GeneratedCodeCompilation.Run(defaultsSource, "", TestContext.Current.CancellationToken).GetSource("DefaultsHost.g.cs");
 
-		Assert.DoesNotContain("static _ => (string[])[]", source, StringComparison.Ordinal);
+		var emptyRegistration = source.Split("CreateAttached(", StringSplitOptions.None).Single(static part => part.StartsWith("\"Empty\"", StringComparison.Ordinal));
+		var registrationEnd = emptyRegistration[..emptyRegistration.IndexOf(';', StringComparison.Ordinal)];
+		Assert.EndsWith("null, null, null, null, null)", registrationEnd.TrimEnd(), StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -144,6 +146,7 @@ public class AttachedDefaultsEmissionTests : BaseTest
 		"""
 		using CommunityToolkit.Maui;
 		using Microsoft.Maui.Controls;
+		using System.Collections.Generic;
 
 		namespace FileLocalDefaults;
 
@@ -151,9 +154,27 @@ public class AttachedDefaultsEmissionTests : BaseTest
 		{
 		}
 
+		file enum SecretEnum
+		{
+			A
+		}
+
+		file class SecretOuter
+		{
+			public class Inner
+			{
+			}
+		}
+
 		[AttachedBindableProperty<System.Type>("Kind", DefaultValue = typeof(Secret))]
 		[AttachedBindableProperty<object>("BoxedKind", DefaultValue = typeof(Secret))]
 		[AttachedBindableProperty<System.Type[]>("Kinds", DefaultValue = new[] { typeof(Secret) })]
+		[AttachedBindableProperty<Secret>("TypeArgument")]
+		[AttachedBindableProperty<List<Secret>>("GenericTypeArgument")]
+		[AttachedBindableProperty<object>("BoxedEnum", DefaultValue = SecretEnum.A)]
+		[AttachedBindableProperty<System.Type>("NestedKind", DefaultValue = typeof(SecretOuter.Inner))]
+		[AttachedBindableProperty<object>("EmptySecrets", DefaultValue = new SecretEnum[0])]
+		[AttachedBindableProperty<object[]>("NestedSecrets", DefaultValue = new object[] { new SecretEnum[0] })]
 		public partial class FileLocalTypeofHost : View
 		{
 		}
@@ -163,11 +184,60 @@ public class AttachedDefaultsEmissionTests : BaseTest
 	[InlineData("")]
 	[InlineData("tr-TR")]
 	[InlineData("az-Latn-AZ")]
-	public void FileLocalTypeInDefault_IsReportedOnTheAttribute_InsteadOfBreakingTheGeneratedFile(string cultureName)
+	public void FileLocalTypeInAttribute_IsReportedOnItsAttribute_InsteadOfBreakingTheGeneratedFile(string cultureName)
 	{
 		var result = GeneratedCodeCompilation.Run(fileLocalTypeofSource, cultureName, TestContext.Current.CancellationToken);
 
-		Assert.Equal(3, result.AllDiagnostics.Count(static diagnostic => diagnostic.Id is "MCTSG028"));
+		var attributeLines = fileLocalTypeofSource.Split('\n')
+			.Select(static (line, index) => (line, index))
+			.Where(static pair => pair.line.TrimStart().StartsWith("[AttachedBindableProperty", StringComparison.Ordinal))
+			.Select(static pair => pair.index)
+			.ToList();
+		var reported = result.AllDiagnostics.Where(static diagnostic => diagnostic.Id is "MCTSG028").ToList();
+
+		Assert.True(attributeLines.Count == reported.Count, string.Join("; ", reported.Select(static r => r.LineSpan.Start.Line + r.Text)));
+		Assert.All(reported, static diagnostic => Assert.EndsWith("UserSource.cs", diagnostic.FilePath, StringComparison.Ordinal));
+		Assert.Equal(attributeLines, reported.Select(static diagnostic => diagnostic.LineSpan.Start.Line).Order().ToList());
 		Assert.DoesNotContain(result.Diagnostics, static diagnostic => diagnostic.Contains("CS0234", StringComparison.Ordinal));
+		Assert.DoesNotContain(result.Findings, static finding => finding.Id.StartsWith("CS", StringComparison.Ordinal));
+	}
+
+	const string attributeLineDocumentationSource =
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace AttributeDocs;
+
+		[AttachedBindableProperty<int>("Old",
+			GetterMethodXmlDocumentation = "/// <summary>Gets Old</summary>\n[System.Obsolete(\"use New\")]")]
+		[AttachedBindableProperty<int>("Cr",
+			GetterMethodXmlDocumentation = "<summary>\rline two</summary>")]
+		[AttachedBindableProperty<int>("Star",
+			GetterMethodXmlDocumentation = "<summary>Matches a/*b</summary>\nsecond line")]
+		public partial class AttributeDocsHost : View
+		{
+		}
+		""";
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void DocumentationWithAttributeLoneCarriageReturnOrSlashStar_CompilesWithoutDiagnostics(string cultureName)
+	{
+		GeneratedCodeCompilation.AssertCompilesCleanly(attributeLineDocumentationSource, cultureName, "AttributeDocsHost");
+	}
+
+	[Fact]
+	public void ObsoleteAttributeLineInDocumentation_StaysAnAttributeOnTheGetter()
+	{
+		var source = GeneratedCodeCompilation.Run(attributeLineDocumentationSource, "", TestContext.Current.CancellationToken).GetSource("AttributeDocsHost.g.cs");
+
+		Assert.Contains("[System.Obsolete(\"use New\")]", source, StringComparison.Ordinal);
+		Assert.DoesNotContain("/// [System.Obsolete", source, StringComparison.Ordinal);
+		Assert.Contains("/// line two", source, StringComparison.Ordinal);
 	}
 }

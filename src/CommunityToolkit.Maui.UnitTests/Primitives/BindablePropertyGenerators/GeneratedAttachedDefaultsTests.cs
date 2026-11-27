@@ -63,6 +63,14 @@ public class GeneratedAttachedDefaultsTests : BaseTest
 	}
 
 	[Fact]
+	public void NonEmptyArrayDefault_StillExposesTheValueOnTheBindableProperty()
+	{
+		var defaultValue = Assert.IsType<string[]>(ArrayDefaultHost.TagsProperty.DefaultValue);
+
+		Assert.Equal(["a"], defaultValue);
+	}
+
+	[Fact]
 	public void MutatingOneTargetsArrayDefault_LeavesOtherTargetsDefaultUnchanged()
 	{
 		var mutatedTarget = new Label();

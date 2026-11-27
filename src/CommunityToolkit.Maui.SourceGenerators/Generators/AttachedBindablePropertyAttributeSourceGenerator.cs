@@ -579,7 +579,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		var defaultValueCreatorMethodName = callbacks.GetExpression("DefaultValueCreatorMethodName");
 		if (defaultValueCreatorMethodName is "null" && HasNonEmptyArrayDefaultValue(attributeData))
 		{
-			// An array is mutable, so all targets must not share the one instance that DefaultValue holds.
+			// An array is mutable, so targets must not share the one instance that DefaultValue holds.
 			defaultValueCreatorMethodName = $"static _ => {defaultValue}";
 		}
 
@@ -702,7 +702,8 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 	{
 		if (constant.Kind is TypedConstantKind.Array)
 		{
-			return constant.Values.Select(FindFileLocalType).FirstOrDefault(static type => type is not null);
+			var fileLocalArrayType = constant.Type is not null ? FindFileLocalType(constant.Type) : null;
+			return fileLocalArrayType ?? constant.Values.Select(FindFileLocalType).FirstOrDefault(static type => type is not null);
 		}
 
 		var isTypeOrEnum = constant.Kind is TypedConstantKind.Type or TypedConstantKind.Enum;
@@ -716,8 +717,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		{
 			case IArrayTypeSymbol arrayType:
 				return FindFileLocalType(arrayType.ElementType);
-			case IPointerTypeSymbol pointerType:
-				return FindFileLocalType(pointerType.PointedAtType);
 			case INamedTypeSymbol namedType:
 				for (var current = namedType; current is not null; current = current.ContainingType)
 				{
@@ -820,19 +819,39 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		return PrefixDocumentationLines(xmlDocumentation.Value.ToString());
 	}
 
-	// A line without the comment prefix is code to the compiler (CS1519 in the .g.cs); a block comment is left alone because its inner lines need no prefix.
+	// A line without the comment prefix is code to the compiler (CS1519 in the .g.cs). Attribute and directive lines compiled in 17.0.0, and block comment lines need no prefix, so all three stay as written.
 	static string? PrefixDocumentationLines(string? documentation)
 	{
-		if (documentation is null || documentation.Contains("/*", StringComparison.Ordinal))
+		if (documentation is null)
 		{
-			return documentation;
+			return null;
 		}
 
-		var lines = documentation.Replace("\r\n", "\n").Split('\n');
+		var lines = documentation
+			.Replace("\r\n", "\n")
+			.Replace('\r', '\n')
+			.Replace('\u0085', '\n')
+			.Replace('\u2028', '\n')
+			.Replace('\u2029', '\n')
+			.Split('\n');
+		var isInsideBlockComment = false;
 		for (var i = 0; i < lines.Length; i++)
 		{
 			var trimmedLine = lines[i].Trim();
-			if (trimmedLine.Length > 0 && !trimmedLine.StartsWith("//", StringComparison.Ordinal))
+			if (isInsideBlockComment)
+			{
+				isInsideBlockComment = !trimmedLine.Contains("*/", StringComparison.Ordinal);
+				continue;
+			}
+
+			if (trimmedLine.StartsWith("/*", StringComparison.Ordinal))
+			{
+				isInsideBlockComment = !trimmedLine.Contains("*/", StringComparison.Ordinal);
+				continue;
+			}
+
+			var isAlreadyValidLine = trimmedLine.Length is 0 || trimmedLine.StartsWith("//", StringComparison.Ordinal) || trimmedLine[0] is '[' or '#';
+			if (!isAlreadyValidLine)
 			{
 				lines[i] = $"/// {trimmedLine}";
 			}
