@@ -23,13 +23,13 @@ static partial class GeneratedCodeCompilation
 
 	public const string DefaultSourceFilePath = "UserSource.cs";
 
-	public static GeneratedCodeResult Run(string source, string cultureName, CancellationToken cancellationToken, IReadOnlyList<MetadataReference>? extraReferences = null, bool isStrict = false) =>
-		Run([new UserSourceFile(DefaultSourceFilePath, source)], cultureName, cancellationToken, extraReferences, isStrict);
+	public static GeneratedCodeResult Run(string source, string cultureName, CancellationToken cancellationToken, IReadOnlyList<MetadataReference>? extraReferences = null, bool isStrict = false, LanguageVersion languageVersion = LanguageVersion.Preview) =>
+		Run([new UserSourceFile(DefaultSourceFilePath, source)], cultureName, cancellationToken, extraReferences, isStrict, languageVersion);
 
 	/// <summary>
 	/// Runs the generators over several source files, for example partial classes declared across files.
 	/// </summary>
-	public static GeneratedCodeResult Run(IReadOnlyList<UserSourceFile> sourceFiles, string cultureName, CancellationToken cancellationToken, IReadOnlyList<MetadataReference>? extraReferences = null, bool isStrict = false)
+	public static GeneratedCodeResult Run(IReadOnlyList<UserSourceFile> sourceFiles, string cultureName, CancellationToken cancellationToken, IReadOnlyList<MetadataReference>? extraReferences = null, bool isStrict = false, LanguageVersion languageVersion = LanguageVersion.Preview)
 	{
 		var originalCulture = CultureInfo.CurrentCulture;
 		var originalUiCulture = CultureInfo.CurrentUICulture;
@@ -38,7 +38,7 @@ static partial class GeneratedCodeCompilation
 			CultureInfo.CurrentCulture = new CultureInfo(cultureName);
 			CultureInfo.CurrentUICulture = new CultureInfo(cultureName);
 
-			var parseOptions = new CSharpParseOptions(LanguageVersion.Preview, DocumentationMode.Diagnose);
+			var parseOptions = new CSharpParseOptions(languageVersion, DocumentationMode.Diagnose);
 			var compilation = CSharpCompilation.Create(
 				"GeneratedCodeAssembly",
 				sourceFiles.Select(file => CSharpSyntaxTree.ParseText(SourceText.From(file.Text, Encoding.UTF8), parseOptions, file.Path, cancellationToken)),

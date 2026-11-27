@@ -1,5 +1,6 @@
 ﻿using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Text;
 using CommunityToolkit.Maui.SourceGenerators.Helpers;
@@ -375,6 +376,11 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 	static BindablePropertySemanticValues SemanticTransform(GeneratorAttributeSyntaxContext context, CancellationToken cancellationToken)
 	{
+		if (context.TargetNode is IndexerDeclarationSyntax indexerDeclarationSyntax)
+		{
+			return CreateIndexerSemanticValues(context, indexerDeclarationSyntax, cancellationToken);
+		}
+
 		var propertyDeclarationSyntax = Unsafe.As<PropertyDeclarationSyntax>(context.TargetNode);
 		var semanticModel = context.SemanticModel;
 		var propertySymbol = (IPropertySymbol?)ModelExtensions.GetDeclaredSymbol(semanticModel, propertyDeclarationSyntax, cancellationToken);
@@ -398,7 +404,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 		var propertyInfo = new ClassInformation(className, classAccessibility, @namespace, containingTypes, genericTypeParameters, GeneratedTypeNames.GetContainingTypeKeywords(propertySymbol.ContainingType), GeneratedTypeNames.GetTypeIdentity(propertySymbol.ContainingType));
 
-		var declarationDiagnostic = GetDeclarationDiagnostic(propertySymbol, propertyDeclarationSyntax);
+		var declarationDiagnostic = GetDeclarationDiagnostic(propertySymbol, propertyDeclarationSyntax, hasInitializer);
 		if (declarationDiagnostic is not null)
 		{
 			return new(propertyInfo, ImmutableArray<BindablePropertyModel>.Empty, ImmutableArray.Create(declarationDiagnostic));
@@ -408,6 +414,20 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		var (isReadOnlyBindableProperty, setterAccessibility) = GetSetterAccessibility(propertySymbol);
 		var propertyAccessibility = GetPropertyAccessibility(propertySymbol);
 
+		if (isReadOnlyBindableProperty && TryCreateReadOnlyKeyNameCollisionDiagnostic(propertySymbol, propertyDeclarationSyntax, out var keyNameCollisionDiagnostic))
+		{
+			return new(propertyInfo, ImmutableArray<BindablePropertyModel>.Empty, ImmutableArray.Create(keyNameCollisionDiagnostic));
+		}
+
+		// A duplicated attribute is already a compiler error (CS0579); the first one is enough to keep generating the rest of the type.
+		var attributeData = context.Attributes[0];
+
+		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, propertySymbol.ContainingType.Name, cancellationToken);
+		if (!callbacks.Diagnostics.IsEmpty)
+		{
+			return new(propertyInfo, ImmutableArray<BindablePropertyModel>.Empty, callbacks.Diagnostics);
+		}
+
 		// Resolve initializer expression to a fully qualified string for use as defaultValue
 		string? resolvedInitializer = null;
 		if (hasInitializer && propertyDeclarationSyntax.Initializer is not null)
@@ -415,14 +435,74 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			InitializerExpressionResolver.TryResolve(propertyDeclarationSyntax.Initializer.Value, semanticModel, out resolvedInitializer);
 		}
 
-		// A duplicated attribute is already a compiler error (CS0579); the first one is enough to keep generating the rest of the type.
-		var attributeData = context.Attributes[0];
-		var bindablePropertyModel = CreateBindablePropertyModel(attributeData, propertySymbol, doesContainNewKeyword, isReadOnlyBindableProperty, setterAccessibility, hasInitializer, propertyAccessibility, resolvedInitializer);
+		var bindablePropertyModel = CreateBindablePropertyModel(callbacks, attributeData, propertySymbol, doesContainNewKeyword, isReadOnlyBindableProperty, setterAccessibility, hasInitializer, propertyAccessibility, resolvedInitializer);
+
+		if (hasInitializer && bindablePropertyModel.DefaultValueCreatorMethodName is not "null")
+		{
+			var initializerIgnoredDiagnostic = DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.InitializerIgnoredBecauseCreatorIsSet, propertyDeclarationSyntax.Identifier.GetLocation(), propertySymbol.Name, bindablePropertyModel.DefaultValueCreatorMethodName);
+			return new(propertyInfo, ImmutableArray.Create(bindablePropertyModel), ImmutableArray.Create(initializerIgnoredDiagnostic));
+		}
 
 		return new(propertyInfo, ImmutableArray.Create(bindablePropertyModel));
 	}
 
-	static DiagnosticInfo? GetDeclarationDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax)
+	static BindablePropertySemanticValues CreateIndexerSemanticValues(GeneratorAttributeSyntaxContext context, IndexerDeclarationSyntax indexerDeclarationSyntax, CancellationToken cancellationToken)
+	{
+		var indexerSymbol = (IPropertySymbol?)ModelExtensions.GetDeclaredSymbol(context.SemanticModel, indexerDeclarationSyntax, cancellationToken);
+		if (indexerSymbol is null || !indexerSymbol.IsPartialDefinition)
+		{
+			return emptyBindablePropertySemanticValues;
+		}
+
+		var containingType = indexerSymbol.ContainingType;
+		var classInformation = new ClassInformation(containingType.Name, SyntaxFacts.GetText(containingType.DeclaredAccessibility), containingType.ContainingNamespace.ToDisplayString(), GetContainingTypes(containingType), GetGenericTypeParameters(containingType), GeneratedTypeNames.GetContainingTypeKeywords(containingType), GeneratedTypeNames.GetTypeIdentity(containingType));
+		var diagnostic = DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.BindablePropertyOnIndexer, indexerDeclarationSyntax.ThisKeyword.GetLocation(), indexerSymbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat));
+
+		return new(classInformation, ImmutableArray<BindablePropertyModel>.Empty, ImmutableArray.Create(diagnostic));
+	}
+
+	// Of two read-only properties with the same key name, the one declared later (file path, then position) is reported, so the result does not depend on the order the compiler visits them in.
+	static bool TryCreateReadOnlyKeyNameCollisionDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, [NotNullWhen(true)] out DiagnosticInfo? diagnostic)
+	{
+		diagnostic = null;
+		var keyName = GetReadOnlyKeyName(propertySymbol.Name);
+
+		foreach (var otherProperty in propertySymbol.ContainingType.GetMembers().OfType<IPropertySymbol>())
+		{
+			if (SymbolEqualityComparer.Default.Equals(otherProperty, propertySymbol) || !IsDeclaredBefore(otherProperty, propertyDeclarationSyntax) || !HasBindablePropertyAttribute(otherProperty))
+			{
+				continue;
+			}
+
+			var isOtherReadOnly = otherProperty.SetMethod is null || GetSetterAccessibility(otherProperty).IsReadOnlyBindableProperty;
+			if (isOtherReadOnly && GetReadOnlyKeyName(otherProperty.Name).Equals(keyName, StringComparison.Ordinal))
+			{
+				diagnostic = DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.ReadOnlyKeyNameCollision, propertyDeclarationSyntax.Identifier.GetLocation(), propertySymbol.Name, keyName, propertySymbol.ContainingType.Name);
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	static string GetReadOnlyKeyName(string propertyName) => $"{char.ToLowerInvariant(propertyName[0])}{propertyName[1..]}PropertyKey";
+
+	static bool HasBindablePropertyAttribute(IPropertySymbol propertySymbol) =>
+		propertySymbol.GetAttributes().Any(static attribute => attribute.AttributeClass is { Name: "BindablePropertyAttribute", ContainingNamespace: { Name: "Maui", ContainingNamespace.Name: "CommunityToolkit" } });
+
+	static bool IsDeclaredBefore(IPropertySymbol otherProperty, PropertyDeclarationSyntax propertyDeclarationSyntax)
+	{
+		var otherReference = otherProperty.DeclaringSyntaxReferences.FirstOrDefault();
+		if (otherReference is null)
+		{
+			return false;
+		}
+
+		var pathComparison = string.CompareOrdinal(otherReference.SyntaxTree.FilePath, propertyDeclarationSyntax.SyntaxTree.FilePath);
+		return pathComparison < 0 || (pathComparison is 0 && otherReference.Span.Start < propertyDeclarationSyntax.Span.Start);
+	}
+
+	static DiagnosticInfo? GetDeclarationDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, bool hasInitializer)
 	{
 		var location = propertyDeclarationSyntax.Identifier.GetLocation();
 
@@ -441,8 +521,31 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.UnsupportedSetterAccessibility, location, propertySymbol.Name);
 		}
 
+		if (propertySymbol.IsStatic)
+		{
+			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.StaticBindableProperty, location, propertySymbol.Name);
+		}
+
+		if (!propertySymbol.IsPartialDefinition)
+		{
+			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.NonPartialBindableProperty, location, propertySymbol.Name);
+		}
+
+		if (propertySymbol.GetMethod is null)
+		{
+			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.SetOnlyBindableProperty, location, propertySymbol.Name);
+		}
+
+		if (hasInitializer && !IsCSharp14OrNewer(propertyDeclarationSyntax.SyntaxTree))
+		{
+			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.InitializerRequiresCSharp14, location, propertySymbol.Name);
+		}
+
 		return null;
 	}
+
+	static bool IsCSharp14OrNewer(SyntaxTree syntaxTree) =>
+		syntaxTree.Options is not CSharpParseOptions parseOptions || parseOptions.LanguageVersion.MapSpecifiedToEffectiveVersion() >= LanguageVersion.CSharp14;
 
 	static bool IsSupportedPropertyAccessibility(Accessibility accessibility) =>
 		accessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal;
@@ -559,18 +662,18 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		return sb.ToString();
 	}
 
-	static BindablePropertyModel CreateBindablePropertyModel(in AttributeData attributeData, IPropertySymbol propertySymbol, in bool doesContainNewKeyword, in bool isReadOnly, in string? setterAccessibility, in bool hasInitializer, in string? propertyAccessibility, in string? resolvedInitializerExpression)
+	static BindablePropertyModel CreateBindablePropertyModel(CallbackResolution callbacks, in AttributeData attributeData, IPropertySymbol propertySymbol, in bool doesContainNewKeyword, in bool isReadOnly, in string? setterAccessibility, in bool hasInitializer, in string? propertyAccessibility, in string? resolvedInitializerExpression)
 	{
 		var declaringType = propertySymbol.ContainingType;
 		var propertyName = propertySymbol.Name;
 		var returnType = propertySymbol.Type;
 
-		var coerceValueMethodName = attributeData.GetNamedMethodGroupArgumentsAttributeValueByNameAsString(nameof(BindablePropertyModel.CoerceValueMethodName));
+		var coerceValueMethodName = callbacks.GetExpression("CoerceValueMethodName");
 		var defaultBindingMode = attributeData.GetNamedTypeArgumentsAttributeValueForDefaultBindingMode(nameof(BindablePropertyModel.DefaultBindingMode), "(Microsoft.Maui.Controls.BindingMode)0");
-		var defaultValueCreatorMethodName = attributeData.GetNamedMethodGroupArgumentsAttributeValueByNameAsString(nameof(BindablePropertyModel.DefaultValueCreatorMethodName));
-		var propertyChangedMethodName = attributeData.GetNamedMethodGroupArgumentsAttributeValueByNameAsString(nameof(BindablePropertyModel.PropertyChangedMethodName));
-		var propertyChangingMethodName = attributeData.GetNamedMethodGroupArgumentsAttributeValueByNameAsString(nameof(BindablePropertyModel.PropertyChangingMethodName));
-		var validateValueMethodName = attributeData.GetNamedMethodGroupArgumentsAttributeValueByNameAsString(nameof(BindablePropertyModel.ValidateValueMethodName));
+		var defaultValueCreatorMethodName = callbacks.GetExpression("DefaultValueCreatorMethodName");
+		var propertyChangedMethodName = callbacks.GetExpression("PropertyChangedMethodName");
+		var propertyChangingMethodName = callbacks.GetExpression("PropertyChangingMethodName");
+		var validateValueMethodName = callbacks.GetExpression("ValidateValueMethodName");
 		var newKeywordText = doesContainNewKeyword ? "new " : string.Empty;
 
 		// Only use the resolved initializer when there's no explicit DefaultValueCreatorMethodName
@@ -606,7 +709,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 
-		return node is PropertyDeclarationSyntax { AttributeLists.Count: > 0 };
+		return node is PropertyDeclarationSyntax { AttributeLists.Count: > 0 } or IndexerDeclarationSyntax { AttributeLists.Count: > 0 };
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]

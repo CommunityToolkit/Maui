@@ -7,6 +7,19 @@ MCTSG006 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnost
 MCTSG007 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
 MCTSG008 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
 MCTSG009 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
+MCTSG010 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
+MCTSG011 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
+MCTSG012 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
+MCTSG013 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
+MCTSG014 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
+MCTSG015 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
+MCTSG016 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
+MCTSG017 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
+MCTSG018 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
+MCTSG019 | BindablePropertyGenerator | Warning | BindablePropertyGeneratorDiagnostics
+MCTSG020 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
+MCTSG021 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
+MCTSG022 | BindablePropertyGenerator | Info | BindablePropertyGeneratorDiagnostics
 
 ### Changed Rules
 

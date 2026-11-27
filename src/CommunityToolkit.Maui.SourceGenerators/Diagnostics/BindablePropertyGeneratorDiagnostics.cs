@@ -49,6 +49,110 @@ static class BindablePropertyGeneratorDiagnostics
 		DiagnosticSeverity.Error,
 		true);
 
+	public static readonly DiagnosticDescriptor CallbackMethodNotFound = new(
+		"MCTSG010",
+		"Callback method was not found",
+		"{0} names '{1}', but '{2}' has no static method, field or property with that name",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
+	public static readonly DiagnosticDescriptor CallbackMethodNotStatic = new(
+		"MCTSG011",
+		"Callback method must be static",
+		"{0} names '{1}', which is not static; declare it as a static method of '{2}'",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
+	public static readonly DiagnosticDescriptor CallbackMethodSignatureMismatch = new(
+		"MCTSG012",
+		"Callback method has the wrong signature",
+		"{0} names '{1}', which cannot be converted to {2}; use the signature {3}",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
+	public static readonly DiagnosticDescriptor ProtectedAccessibilityOnStaticHost = new(
+		"MCTSG013",
+		"[AttachedBindableProperty] accessibility is not valid on a static class",
+		"{0} = {1} is not valid for the attached property '{2}' because the host '{3}' is static and static classes cannot declare protected members; use Public, Internal, Private or None",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
+	public static readonly DiagnosticDescriptor DuplicateAttachedPropertyName = new(
+		"MCTSG014",
+		"[AttachedBindableProperty] name is declared twice",
+		"The attached property '{0}' is already declared on '{1}'; declare each name once per host",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
+	public static readonly DiagnosticDescriptor ReadOnlyKeyNameCollision = new(
+		"MCTSG015",
+		"Read-only properties share a key name",
+		"The read-only property '{0}' would use the key '{1}', which another read-only property of '{2}' already uses; rename one of them so that they differ by more than the case of the first letter",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
+	public static readonly DiagnosticDescriptor InitializerRequiresCSharp14 = new(
+		"MCTSG016",
+		"[BindableProperty] initializer requires C# 14",
+		"The initializer of '{0}' needs C# 14 because the generated property reads the 'field' keyword; set LangVersion to 14 or later, or remove the initializer",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
+	public static readonly DiagnosticDescriptor StaticBindableProperty = new(
+		"MCTSG017",
+		"[BindableProperty] property cannot be static",
+		"The [BindableProperty] property '{0}' is static; bindable properties store their values per instance, so declare an instance property",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
+	public static readonly DiagnosticDescriptor NonPartialBindableProperty = new(
+		"MCTSG018",
+		"[BindableProperty] property must be partial",
+		"The [BindableProperty] property '{0}' must be a partial property; add the 'partial' modifier",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
+	public static readonly DiagnosticDescriptor FileLocalAttachedPropertyHost = new(
+		"MCTSG019",
+		"[AttachedBindableProperty] host is file-local",
+		"The host '{0}' is file-local, so the generated members are emitted into a separate internal type that the host's own code cannot call; declare the host without 'file'",
+		category,
+		DiagnosticSeverity.Warning,
+		true);
+
+	public static readonly DiagnosticDescriptor SetOnlyBindableProperty = new(
+		"MCTSG020",
+		"[BindableProperty] property needs a getter",
+		"The [BindableProperty] property '{0}' has no getter; add 'get;' so the generated property can return the bindable value",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
+	public static readonly DiagnosticDescriptor BindablePropertyOnIndexer = new(
+		"MCTSG021",
+		"[BindableProperty] cannot be used on an indexer",
+		"[BindableProperty] is not supported on the indexer '{0}'; remove the attribute",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
+	public static readonly DiagnosticDescriptor InitializerIgnoredBecauseCreatorIsSet = new(
+		"MCTSG022",
+		"[BindableProperty] initializer is ignored",
+		"The initializer of '{0}' is ignored because DefaultValueCreatorMethodName is set to '{1}'; remove one of them",
+		category,
+		DiagnosticSeverity.Info,
+		true);
+
 	static readonly ImmutableDictionary<string, DiagnosticDescriptor> descriptorsById = ImmutableDictionary.CreateRange(StringComparer.Ordinal,
 	[
 		CreateEntry(UnsupportedPropertyAccessibility),
@@ -56,6 +160,19 @@ static class BindablePropertyGeneratorDiagnostics
 		CreateEntry(UnsupportedSetterAccessibility),
 		CreateEntry(InvalidAttachedPropertyName),
 		CreateEntry(InvalidAttachedPropertyAccessibility),
+		CreateEntry(CallbackMethodNotFound),
+		CreateEntry(CallbackMethodNotStatic),
+		CreateEntry(CallbackMethodSignatureMismatch),
+		CreateEntry(ProtectedAccessibilityOnStaticHost),
+		CreateEntry(DuplicateAttachedPropertyName),
+		CreateEntry(ReadOnlyKeyNameCollision),
+		CreateEntry(InitializerRequiresCSharp14),
+		CreateEntry(StaticBindableProperty),
+		CreateEntry(NonPartialBindableProperty),
+		CreateEntry(FileLocalAttachedPropertyHost),
+		CreateEntry(SetOnlyBindableProperty),
+		CreateEntry(BindablePropertyOnIndexer),
+		CreateEntry(InitializerIgnoredBecauseCreatorIsSet),
 	]);
 
 	public static void Report(SourceProductionContext context, EquatableArray<DiagnosticInfo> diagnostics)

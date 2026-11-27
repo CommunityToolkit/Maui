@@ -1,0 +1,591 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
+
+namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
+
+public class MisuseDiagnosticTests
+{
+	const string callbackNotFoundId = "MCTSG010";
+	const string callbackNotStaticId = "MCTSG011";
+	const string callbackSignatureId = "MCTSG012";
+	const string protectedAccessibilityOnStaticHostId = "MCTSG013";
+	const string duplicateAttachedNameId = "MCTSG014";
+	const string readOnlyKeyNameCollisionId = "MCTSG015";
+	const string initializerNeedsCSharp14Id = "MCTSG016";
+	const string staticPropertyId = "MCTSG017";
+	const string nonPartialPropertyId = "MCTSG018";
+	const string fileLocalAttachedHostId = "MCTSG019";
+	const string setOnlyPropertyId = "MCTSG020";
+	const string indexerId = "MCTSG021";
+	const string initializerIgnoredId = "MCTSG022";
+
+	static readonly Dictionary<string, (string ReturnType, string Parameters)> callbackShapes = new(StringComparer.Ordinal)
+	{
+		["ValidateValueMethodName"] = ("bool", "BindableObject bindable, object value"),
+		["PropertyChangedMethodName"] = ("void", "BindableObject bindable, object oldValue, object newValue"),
+		["PropertyChangingMethodName"] = ("void", "BindableObject bindable, object oldValue, object newValue"),
+		["CoerceValueMethodName"] = ("object", "BindableObject bindable, object value"),
+		["DefaultValueCreatorMethodName"] = ("object", "BindableObject bindable"),
+	};
+
+	public static TheoryData<string> CallbackArgumentNames => [.. callbackShapes.Keys];
+
+	[Theory]
+	[MemberData(nameof(CallbackArgumentNames))]
+	public void InstanceCallback_IsReportedAsNotStatic(string argumentName)
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource(argumentName, "nameof(Callback)", CreateCallbackMethod(argumentName, isStatic: false), string.Empty, string.Empty, string.Empty, string.Empty);
+
+			AssertReported(source, callbackNotStaticId, DiagnosticSeverity.Error, $"{argumentName} =");
+		}
+	}
+
+	[Theory]
+	[MemberData(nameof(CallbackArgumentNames))]
+	public void MissingCallback_IsReportedAsNotFound(string argumentName)
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource(argumentName, "\"Misspelled\"", string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
+
+			AssertReported(source, callbackNotFoundId, DiagnosticSeverity.Error, $"{argumentName} =");
+		}
+	}
+
+	[Theory]
+	[MemberData(nameof(CallbackArgumentNames))]
+	public void CallbackWithIncompatibleSignature_IsReported(string argumentName)
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource(argumentName, "nameof(Callback)", "static void Callback(string text) { }", string.Empty, string.Empty, string.Empty, string.Empty);
+
+			AssertReported(source, callbackSignatureId, DiagnosticSeverity.Error, $"{argumentName} =");
+		}
+	}
+
+	[Fact]
+	public void CallbackReturningTheWrongType_IsReported()
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("ValidateValueMethodName", "nameof(Callback)", "static string Callback(BindableObject bindable, object value) => string.Empty;", string.Empty, string.Empty, string.Empty, string.Empty);
+
+			AssertReported(source, callbackSignatureId, DiagnosticSeverity.Error, "ValidateValueMethodName =");
+		}
+	}
+
+	public static TheoryData<string> SilentCallbackScenarioNames => [.. silentCallbackScenarios.Keys];
+
+	[Theory]
+	[MemberData(nameof(SilentCallbackScenarioNames))]
+	public void CallbackThatCSharpAccepts_StaysSilentAndCompiles(string scenarioName)
+	{
+		var scenario = silentCallbackScenarios[scenarioName];
+
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource(scenario.ArgumentName, scenario.Expression, scenario.HostMembers, scenario.BaseMembers, scenario.OuterMembers, scenario.OtherTypes, scenario.Usings);
+
+			AssertSilentAndCompiles(source);
+		}
+	}
+
+	[Fact]
+	public void QualifiedNameofCallback_IsCalledThroughItsFullyQualifiedType()
+	{
+		var scenario = silentCallbackScenarios["QualifiedNameof"];
+
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource(scenario.ArgumentName, scenario.Expression, scenario.HostMembers, scenario.BaseMembers, scenario.OuterMembers, scenario.OtherTypes, scenario.Usings);
+
+			foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
+			{
+				var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+				Assert.Contains(result.Sources.Values, static generated => generated.Contains("global::Misuse.Callbacks.OtherCallbacks.Callback", StringComparison.Ordinal));
+			}
+		}
+	}
+
+	public static TheoryData<string, string> ProtectedFamilyAccessibilities
+	{
+		get
+		{
+			var data = new TheoryData<string, string>();
+			foreach (var argumentName in new[] { "GetterAccessibility", "SetterAccessibility", "BindablePropertyAccessibility" })
+			{
+				foreach (var modifier in new[] { "Protected", "PrivateProtected", "ProtectedInternal" })
+				{
+					data.Add(argumentName, modifier);
+				}
+			}
+
+			return data;
+		}
+	}
+
+	[Theory]
+	[MemberData(nameof(ProtectedFamilyAccessibilities))]
+	public void ProtectedFamilyAccessibilityOnStaticHost_IsReportedOnTheAttribute(string argumentName, string modifier)
+	{
+		var source = CreateAttachedSource($"[AttachedBindableProperty<int>(\"Rank\", {argumentName} = AccessModifier.{modifier})]", "public static partial class StaticHost");
+
+		AssertReported(source, protectedAccessibilityOnStaticHostId, DiagnosticSeverity.Error, "AttachedBindableProperty<int>");
+	}
+
+	[Theory]
+	[InlineData("GetterAccessibility", "Public")]
+	[InlineData("SetterAccessibility", "Internal")]
+	[InlineData("SetterAccessibility", "Private")]
+	[InlineData("SetterAccessibility", "None")]
+	[InlineData("BindablePropertyAccessibility", "Internal")]
+	public void NonProtectedAccessibilityOnStaticHost_StaysSilent(string argumentName, string modifier)
+	{
+		var source = CreateAttachedSource($"[AttachedBindableProperty<int>(\"Rank\", {argumentName} = AccessModifier.{modifier})]", "public static partial class StaticHost");
+
+		AssertSilentAndCompiles(source);
+	}
+
+	[Theory]
+	[InlineData("GetterAccessibility", "Protected")]
+	[InlineData("SetterAccessibility", "ProtectedInternal")]
+	[InlineData("BindablePropertyAccessibility", "PrivateProtected")]
+	public void ProtectedFamilyAccessibilityOnInstanceHost_StaysSilent(string argumentName, string modifier)
+	{
+		var source = CreateAttachedSource($"[AttachedBindableProperty<int>(\"Rank\", {argumentName} = AccessModifier.{modifier})]", "public partial class InstanceHost : View");
+
+		AssertSilentAndCompiles(source);
+	}
+
+	[Theory]
+	[InlineData("Foo", "foo")]
+	[InlineData("Id", "id")]
+	[InlineData("Item", "item")]
+	public void ReadOnlyBindablePropertiesWithTheSameKeyName_AreReportedOnTheLaterOne(string firstName, string secondName)
+	{
+		var source = CreateBindablePropertySource($$"""
+			[BindableProperty]
+			public partial string {{firstName}} { get; private set; }
+
+			[BindableProperty]
+			public partial string {{secondName}} { get; private set; }
+			""");
+
+		AssertReported(source, readOnlyKeyNameCollisionId, DiagnosticSeverity.Error, $"string {secondName} {{");
+	}
+
+	// Only a titlecase letter (which is not lowercase, so a valid attached name) and its uppercase twin lowercase to the same first character.
+	[Fact]
+	public void ReadOnlyAttachedPropertiesWithTheSameKeyName_AreReportedOnTheLaterOne()
+	{
+		var source = CreateAttachedSource("""
+			[AttachedBindableProperty<string>("\u01C5Item", SetterAccessibility = AccessModifier.Private)]
+			[AttachedBindableProperty<string>("\u01C4Item", SetterAccessibility = AccessModifier.Private)]
+			""", "public partial class Host : View");
+
+		AssertReported(source, readOnlyKeyNameCollisionId, DiagnosticSeverity.Error, "\"\\u01C4Item\"");
+	}
+
+	[Fact]
+	public void ReadOnlyPropertiesWithDifferentKeyNamesOrOnlyOneReadOnly_StaySilent()
+	{
+		var source = CreateBindablePropertySource("""
+			[BindableProperty]
+			public partial string Foo { get; private set; }
+
+			[BindableProperty]
+			public partial string foo { get; set; }
+
+			[BindableProperty]
+			public partial string Bar { get; private set; }
+			""");
+
+		AssertSilentAndCompiles(source);
+	}
+
+	[Fact]
+	public void AttachedPropertyNamedTwiceOnOneClass_IsReportedOnTheSecondAttribute()
+	{
+		var source = CreateAttachedSource("""
+			[AttachedBindableProperty<int>("Rank")]
+			[AttachedBindableProperty<string>("Rank")]
+			""", "public partial class Host : View");
+
+		AssertReported(source, duplicateAttachedNameId, DiagnosticSeverity.Error, "AttachedBindableProperty<string>");
+	}
+
+	[Fact]
+	public void AttachedPropertyNamedOnTheClassAndOnAConstructor_IsReportedOnTheConstructorAttribute()
+	{
+		var source = $$"""
+			using CommunityToolkit.Maui;
+			using Microsoft.Maui.Controls;
+
+			namespace Misuse;
+
+			[AttachedBindableProperty<int>("Rank")]
+			public partial class Host : View
+			{
+			    [AttachedBindableProperty<int>("Rank")]
+			    public Host() { }
+			}
+			""";
+
+		AssertReported(source, duplicateAttachedNameId, DiagnosticSeverity.Error, "    [AttachedBindableProperty<int>(\"Rank\")]");
+	}
+
+	[Fact]
+	public void AttachedPropertiesWithDistinctNamesOrOnDistinctHosts_StaySilent()
+	{
+		var source = $$"""
+			using CommunityToolkit.Maui;
+			using Microsoft.Maui.Controls;
+
+			namespace Misuse;
+
+			[AttachedBindableProperty<int>("Rank")]
+			[AttachedBindableProperty<int>("RANK")]
+			[AttachedBindableProperty<int>("Order")]
+			public partial class FirstHost : View
+			{
+			}
+
+			[AttachedBindableProperty<int>("Rank")]
+			public partial class SecondHost : View
+			{
+			}
+			""";
+
+		AssertSilentAndCompiles(source);
+	}
+
+	[Fact]
+	public void InitializerUnderCSharp13_IsReportedOnTheProperty()
+	{
+		var source = CreateBindablePropertySource("""
+			[BindableProperty]
+			public partial int Number { get; set; } = 10;
+			""");
+
+		AssertReported(source, initializerNeedsCSharp14Id, DiagnosticSeverity.Error, "int Number", LanguageVersion.CSharp13);
+	}
+
+	[Fact]
+	public void PropertyWithoutInitializerUnderCSharp13_StaysSilent()
+	{
+		var source = CreateBindablePropertySource("""
+			[BindableProperty]
+			public partial int Number { get; set; }
+			""");
+
+		AssertSilentAndCompiles(source, LanguageVersion.CSharp13);
+	}
+
+	[Theory]
+	[InlineData(LanguageVersion.CSharp14)]
+	[InlineData(LanguageVersion.Latest)]
+	[InlineData(LanguageVersion.Preview)]
+	public void InitializerUnderCSharp14OrNewer_StaysSilent(LanguageVersion languageVersion)
+	{
+		var source = CreateBindablePropertySource("""
+			[BindableProperty]
+			public partial int Number { get; set; } = 10;
+			""");
+
+		AssertSilentAndCompiles(source, languageVersion);
+	}
+
+	[Fact]
+	public void StaticBindableProperty_IsReportedOnTheProperty()
+	{
+		var source = CreateBindablePropertySource("""
+			[BindableProperty]
+			public static partial int Number { get; set; }
+			""");
+
+		AssertReported(source, staticPropertyId, DiagnosticSeverity.Error, "int Number");
+	}
+
+	[Fact]
+	public void NonPartialBindableProperty_IsReportedOnTheProperty()
+	{
+		var source = CreateBindablePropertySource("""
+			[BindableProperty]
+			public int Number { get; set; }
+			""");
+
+		AssertReported(source, nonPartialPropertyId, DiagnosticSeverity.Error, "int Number");
+	}
+
+	[Fact]
+	public void SetOnlyBindableProperty_IsReportedOnTheProperty()
+	{
+		var source = CreateBindablePropertySource("""
+			[BindableProperty]
+			public partial int Number { set; }
+			""");
+
+		AssertReported(source, setOnlyPropertyId, DiagnosticSeverity.Error, "int Number");
+	}
+
+	[Fact]
+	public void PartialIndexerWithBindableProperty_IsReportedInsteadOfSkippedSilently()
+	{
+		var source = CreateBindablePropertySource("""
+			[BindableProperty]
+			public partial int this[int index] { get; set; }
+			""");
+
+		AssertReported(source, indexerId, DiagnosticSeverity.Error, "int this[int index]");
+	}
+
+	[Fact]
+	public void AttachedPropertyOnFileLocalHost_IsReportedAsWarningAndStillGenerated()
+	{
+		var source = CreateAttachedSource("[AttachedBindableProperty<int>(\"Rank\")]", "file partial class FileLocalHost : View");
+
+		AssertReported(source, fileLocalAttachedHostId, DiagnosticSeverity.Warning, "AttachedBindableProperty<int>");
+
+		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
+		{
+			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+			Assert.Contains(result.Sources.Values, static generated => generated.Contains("RankProperty", StringComparison.Ordinal));
+		}
+	}
+
+	[Fact]
+	public void AttachedPropertyOnHostNestedInFileLocalType_IsReportedAsWarning()
+	{
+		var source = $$"""
+			using CommunityToolkit.Maui;
+			using Microsoft.Maui.Controls;
+
+			namespace Misuse;
+
+			file partial class FileLocalOuter
+			{
+			    [AttachedBindableProperty<int>("Rank")]
+			    public partial class NestedHost : View
+			    {
+			    }
+			}
+			""";
+
+		AssertReported(source, fileLocalAttachedHostId, DiagnosticSeverity.Warning, "AttachedBindableProperty<int>");
+	}
+
+	[Fact]
+	public void InitializerAndDefaultValueCreator_ReportsInfoAndKeepsTheCreator()
+	{
+		var source = CreateBindablePropertySource("""
+			[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber))]
+			public partial int Number { get; set; } = 10;
+
+			static object CreateNumber(BindableObject bindable) => 20;
+			""");
+
+		AssertReported(source, initializerIgnoredId, DiagnosticSeverity.Info, "int Number");
+
+		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
+		{
+			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+			Assert.Contains(result.Sources.Values, static generated => generated.Contains("CreateNumber", StringComparison.Ordinal));
+		}
+	}
+
+	[Fact]
+	public void InitializerWithoutCreatorOrCreatorWithoutInitializer_StaysSilent()
+	{
+		var source = CreateBindablePropertySource("""
+			[BindableProperty]
+			public partial int WithInitializer { get; set; } = 10;
+
+			[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber))]
+			public partial int WithCreator { get; set; }
+
+			static object CreateNumber(BindableObject bindable) => 20;
+			""");
+
+		AssertSilentAndCompiles(source);
+	}
+
+	static readonly IReadOnlyDictionary<string, CallbackScenario> silentCallbackScenarios = new Dictionary<string, CallbackScenario>(StringComparer.Ordinal)
+	{
+		["CovariantReturn"] = new("DefaultValueCreatorMethodName", "nameof(Callback)", "static string Callback(BindableObject bindable) => string.Empty;"),
+		["ContravariantParameters"] = new("PropertyChangedMethodName", "nameof(Callback)", "static void Callback(object bindable, object oldValue, object newValue) { }"),
+		["NullableAnnotatedParameters"] = new("PropertyChangedMethodName", "nameof(Callback)", "static void Callback(BindableObject bindable, object? oldValue, object? newValue) { }"),
+		["BaseClassStatic"] = new("PropertyChangedMethodName", "nameof(Callback)", string.Empty, BaseMembers: "protected static void Callback(BindableObject bindable, object oldValue, object newValue) { }"),
+		["Overloads"] = new("PropertyChangedMethodName", "nameof(Callback)", "static void Callback(string text) { } static void Callback(BindableObject bindable, object oldValue, object newValue) { }"),
+		["DelegateTypedStaticField"] = new("PropertyChangedMethodName", "nameof(Callback)", "static readonly BindableProperty.BindingPropertyChangedDelegate Callback = static (bindable, oldValue, newValue) => { };"),
+		["DelegateTypedStaticProperty"] = new("PropertyChangedMethodName", "nameof(Callback)", "static BindableProperty.BindingPropertyChangedDelegate Callback { get; } = static (bindable, oldValue, newValue) => { };"),
+		["GenericStaticMethod"] = new("PropertyChangedMethodName", "nameof(Callback)", "static void Callback<T>(BindableObject bindable, T oldValue, T newValue) { }"),
+		["OuterClassStatic"] = new("PropertyChangedMethodName", "nameof(Callback)", string.Empty, OuterMembers: "static void Callback(BindableObject bindable, object oldValue, object newValue) { }"),
+		["QualifiedStringLiteral"] = new("PropertyChangedMethodName", "\"OtherCallbacks.Callback\"", string.Empty, OtherTypes: otherCallbacksInSameNamespaceType),
+		["QualifiedNameof"] = new("PropertyChangedMethodName", "nameof(OtherCallbacks.Callback)", string.Empty, OtherTypes: otherCallbacksInNestedNamespaceType, Usings: "using Misuse.Callbacks;"),
+		["NullLiteral"] = new("PropertyChangedMethodName", "null", string.Empty),
+	};
+
+	const string otherCallbacksInSameNamespaceType = """
+		public static class OtherCallbacks
+		{
+		    public static void Callback(BindableObject bindable, object oldValue, object newValue) { }
+		}
+		""";
+
+	const string otherCallbacksInNestedNamespaceType = """
+		namespace Callbacks
+		{
+		    public static class OtherCallbacks
+		    {
+		        public static void Callback(BindableObject bindable, object oldValue, object newValue) { }
+		    }
+		}
+		""";
+
+	delegate string CallbackSourceFactory(string argumentName, string expression, string hostMembers, string baseMembers, string outerMembers, string otherTypes, string usings);
+
+	static readonly CallbackSourceFactory[] callbackSourceFactories = [CreateBindablePropertyCallbackSource, CreateAttachedCallbackSource];
+
+	static string CreateCallbackMethod(string argumentName, bool isStatic)
+	{
+		var (returnType, parameters) = callbackShapes[argumentName];
+		var body = returnType is "void" ? "{ }" : "{ throw new System.NotImplementedException(); }";
+		return $"{(isStatic ? "static " : string.Empty)}{returnType} Callback({parameters}) {body}";
+	}
+
+	static string CreateBindablePropertyCallbackSource(string argumentName, string expression, string hostMembers, string baseMembers, string outerMembers, string otherTypes, string usings)
+	{
+		var host = $$"""
+			public partial class Host : BaseHost
+			{
+			    [BindableProperty({{argumentName}} = {{expression}})]
+			    public partial string Text { get; set; }
+
+			    {{hostMembers}}
+			}
+			""";
+
+		return CreateCallbackFile(host, baseMembers, outerMembers, otherTypes, usings);
+	}
+
+	static string CreateAttachedCallbackSource(string argumentName, string expression, string hostMembers, string baseMembers, string outerMembers, string otherTypes, string usings)
+	{
+		var host = $$"""
+			[AttachedBindableProperty<string>("Rank", {{argumentName}} = {{expression}})]
+			public partial class Host : BaseHost
+			{
+			    {{hostMembers}}
+			}
+			""";
+
+		return CreateCallbackFile(host, baseMembers, outerMembers, otherTypes, usings);
+	}
+
+	static string CreateCallbackFile(string host, string baseMembers, string outerMembers, string otherTypes, string usings)
+	{
+		var wrappedHost = outerMembers.Length is 0
+			? host
+			: $$"""
+				public partial class Outer
+				{
+				    {{outerMembers}}
+
+				    {{host}}
+				}
+				""";
+
+		return $$"""
+			using CommunityToolkit.Maui;
+			using Microsoft.Maui.Controls;
+			{{usings}}
+
+			namespace Misuse
+			{
+			    {{otherTypes}}
+
+			    public class BaseHost : View
+			    {
+			        {{baseMembers}}
+			    }
+
+			    {{wrappedHost}}
+			}
+			""";
+	}
+
+	static string CreateBindablePropertySource(string members) => $$"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace Misuse;
+
+		public partial class Host : View
+		{
+		    {{members}}
+		}
+		""";
+
+	static string CreateAttachedSource(string attributes, string hostDeclaration) => $$"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace Misuse;
+
+		{{attributes}}
+		{{hostDeclaration}}
+		{
+		}
+		""";
+
+	static void AssertReported(string source, string expectedId, DiagnosticSeverity expectedSeverity, string lineMarker, LanguageVersion languageVersion = LanguageVersion.Preview)
+	{
+		var expectedLine = GetFirstLineContaining(source, lineMarker);
+
+		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
+		{
+			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, languageVersion: languageVersion);
+			var report = FormatReport(result);
+
+			Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id is "CS8785"), $"[{cultureName}] A generator crashed:{Environment.NewLine}{report}");
+
+			var toolkitDiagnostic = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
+			Assert.True(toolkitDiagnostic.Id == expectedId, $"[{cultureName}] Expected {expectedId}:{Environment.NewLine}{report}");
+			Assert.Equal(expectedSeverity, toolkitDiagnostic.Severity);
+			Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, toolkitDiagnostic.FilePath);
+			Assert.True(toolkitDiagnostic.LineSpan.Start.Line == expectedLine, $"[{cultureName}] {expectedId} is on line {toolkitDiagnostic.LineSpan.Start.Line}, expected line {expectedLine} (\"{lineMarker}\"):{Environment.NewLine}{report}");
+
+			var errorsInGeneratedFiles = result.AllDiagnostics.Where(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error && diagnostic.FilePath != GeneratedCodeCompilation.DefaultSourceFilePath).ToList();
+			Assert.True(errorsInGeneratedFiles.Count is 0, $"[{cultureName}] The generated files have errors:{Environment.NewLine}{report}");
+		}
+	}
+
+	static void AssertSilentAndCompiles(string source, LanguageVersion languageVersion = LanguageVersion.Preview)
+	{
+		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
+		{
+			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, languageVersion: languageVersion);
+			var report = FormatReport(result);
+
+			Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal) || diagnostic.Id is "CS8785"), $"[{cultureName}] Unexpected toolkit diagnostic:{Environment.NewLine}{report}");
+			Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error), $"[{cultureName}] The code does not compile:{Environment.NewLine}{report}");
+		}
+	}
+
+	static int GetFirstLineContaining(string source, string marker)
+	{
+		var lines = source.ReplaceLineEndings("\n").Split('\n');
+		var index = Array.FindIndex(lines, line => line.Contains(marker, StringComparison.Ordinal));
+		Assert.True(index >= 0, $"The marker \"{marker}\" is not in the source.");
+		return index;
+	}
+
+	static string FormatReport(GeneratedCodeResult result) =>
+		string.Join(Environment.NewLine, result.AllDiagnostics.Where(static diagnostic => diagnostic.Severity >= DiagnosticSeverity.Info).Select(static diagnostic => $"{diagnostic.Severity} {diagnostic.Text}"));
+
+	sealed record CallbackScenario(string ArgumentName, string Expression, string HostMembers, string BaseMembers = "", string OuterMembers = "", string OtherTypes = "", string Usings = "");
+}
