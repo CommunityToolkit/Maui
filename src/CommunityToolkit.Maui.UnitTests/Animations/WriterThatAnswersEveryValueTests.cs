@@ -93,6 +93,8 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 
 	public static TheoryData<string, AnsweringSource, string> RunStartedInsideAFrameRows { get; } = BuildRunStartedInsideAFrameRows();
 
+	public static TheoryData<string, AnsweringSource, string> CancelledAfterTheFirstAnswerRows { get; } = BuildCancelledAfterTheFirstAnswerRows();
+
 	[Theory]
 	[MemberData(nameof(SourceRows))]
 	public void Animate_TwoWayBindingWhoseSourceAnswersEveryValue_EndsAtItsAnswerToTheValueFromBeforeItsAnswers(string animationName, AnsweringSource answeringSource, Setup setup, Ending ending, string tickerTimingName)
@@ -517,6 +519,50 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		Assert.True(rig.IsInSync(property), "P0-a after a later Style: " + rig.DescribeSync(property) + "; " + description);
 	}
 
+	// Limit L10, part 2: a run cancelled before the binding answered two changed values in a row with another value ends at its one answer, which the binding keeps
+	// above the local value under it, so a later lower write shows that value without a PropertyChanged while the platform view keeps the answer
+	[Theory]
+	[MemberData(nameof(CancelledAfterTheFirstAnswerRows))]
+	public void Animate_TwoWayBindingWhoseSourceRoundsEveryValueCancelledAfterItsFirstAnswer_EndsAtThatAnswerAboveTheLocalValue(string animationName, AnsweringSource answeringSource, string tickerTimingName)
+	{
+		var animation = Enum.Parse<MatrixAnimation>(animationName);
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
+		var view = rig.View;
+		var originalValue = GetAFixedValueOf(answeringSource, property, MatrixValues.GetLocalStartValue(property));
+		var convertBack = GetConvertBack(answeringSource, property, originalValue);
+		var answersToTheRunsFrames = new AnswerLog(() => rig.IsFiringAFrame);
+		var readSource = SetUp(view, property, answeringSource, Setup.LocalValueSetAfterTheBinding, originalValue, answersToTheRunsFrames);
+		rig.RunPostedWork();
+
+		using var cancellation = new CancellationTokenSource();
+		var runTask = MatrixAnimations.Create(animation).Animate(view, cancellation.Token);
+		rig.PumpUntil(() => runTask.IsCompleted && view.GetTickingAnimationCount() is 0, () =>
+		{
+			if (!runTask.IsCompleted && !cancellation.IsCancellationRequested && answersToTheRunsFrames.AnswersWithAnotherValueInARow is 1)
+			{
+				cancellation.Cancel();
+			}
+		});
+		rig.PumpQuietFrames();
+
+		var endValue = rig.GetValue(property);
+		var description = FormattableString.Invariant($"{animation}, {answeringSource}: original {originalValue}, the one answer {answersToTheRunsFrames.LastAnswerWithAnotherValue}, {rig.DescribeSync(property)}, source {readSource()}, {runTask.Status}");
+		Assert.Equal(TaskStatus.Canceled, runTask.Status);
+		Assert.False(answersToTheRunsFrames.HasAnsweredTwoChangedValuesInARowWithAnotherValue, "the source answered only once before the cancel: " + description);
+		Assert.Empty(rig.EscapedExceptions);
+		Assert.True(answersToTheRunsFrames.LastAnswerWithAnotherValue is double oneAnswer && endValue.Equals(oneAnswer), "the run ends at the one answer: " + description);
+		Assert.True(rig.IsInSync(property), "P0-a at the end: " + description);
+		Assert.True(readSource().Equals(convertBack(endValue)), "P0-b at the end: " + description);
+
+		view.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = MatrixValues.GetLaterStyleValue(property) } } };
+		rig.RunPostedWork();
+
+		var descriptionAfterTheStyle = rig.DescribeSync(property) + "; " + description;
+		Assert.True(rig.GetValue(property).Equals(originalValue), "after a later Style the view shows the local value under the binding's answer: " + descriptionAfterTheStyle);
+		Assert.True(rig.GetPlatformValue(property).Equals(endValue) && rig.GetLastNotifiedValue(property).Equals(endValue), "after a later Style the platform view keeps the answer: " + descriptionAfterTheStyle);
+	}
+
 	static double SnapToTheGrid(double value, double gridStep) => Math.Round(value / gridStep) * gridStep;
 
 	static FrameHandlerRun PlayUnderAFrameHandler(MatrixAnimation animation, BindableProperty property, FrameHandler frameHandler, PlainTwoWayStart start, bool hasTheBinding, HandlerEnding ending, TickerTiming timing)
@@ -878,6 +924,24 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		return rows;
 	}
 
+	static TheoryData<string, AnsweringSource, string> BuildCancelledAfterTheFirstAnswerRows()
+	{
+		var rows = new TheoryData<string, AnsweringSource, string>();
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var answeringSource in new[] { AnsweringSource.ConverterThatRoundsToWholeNumbers, AnsweringSource.ConverterThatRoundsToHundredths, AnsweringSource.IntViewModel })
+			{
+				foreach (var timing in Enum.GetValues<TickerTiming>())
+				{
+					rows.Add(animation.ToString(), answeringSource, timing.ToString());
+				}
+			}
+		}
+
+		return rows;
+	}
+
 	readonly record struct FrameHandlerRun(double EndValue, double SourceAtTheEnd, int Answers, bool IsInSyncAtTheEnd, bool IsInSyncAfterALaterStyle, string Description);
 
 	// Stores hundredths of a unit, or whole degrees and units for rotations and translations, as a slider bound to a view model often does
@@ -908,11 +972,27 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 
 		public bool HasAnsweredTwoChangedValuesInARowWithAnotherValue => answers.Zip(answers.Skip(1)).Any(pair => IsAnotherValue(pair.First) && IsAnotherValue(pair.Second));
 
+		public int AnswersWithAnotherValueInARow { get; private set; }
+
+		public double? LastAnswerWithAnotherValue { get; private set; }
+
 		public void Record(double pushed, double? answered)
 		{
-			if (isAFrameFiring())
+			if (!isAFrameFiring())
 			{
-				answers.Add((pushed, answered));
+				return;
+			}
+
+			answers.Add((pushed, answered));
+
+			if (IsAnotherValue((pushed, answered)))
+			{
+				AnswersWithAnotherValueInARow++;
+				LastAnswerWithAnotherValue = answered;
+			}
+			else
+			{
+				AnswersWithAnotherValueInARow = 0;
 			}
 		}
 

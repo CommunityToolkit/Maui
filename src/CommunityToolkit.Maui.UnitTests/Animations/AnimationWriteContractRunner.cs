@@ -699,6 +699,11 @@ sealed class MatrixScenarioRunner : IDisposable
 			case StartingValueSource.TwoWayBindingWhoseSourcePostsPropertyChanged:
 				return Bind(target, property, new MatrixBindingSource { Value = localValue, PostPropertyChanged = postPropertyChanged }, BindingMode.TwoWay);
 
+			case StartingValueSource.TwoWayBindingThatRoundsBackWhoseSourcePostsPropertyChanged:
+				var postingRoundingSource = new MatrixBindingSource { Value = localValue, PostPropertyChanged = postPropertyChanged };
+				target.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.TwoWay, new RoundingBackConverter(), source: postingRoundingSource));
+				return postingRoundingSource;
+
 			case StartingValueSource.TwoWayBindingThroughBindingContext:
 				var twoWayItem = new MatrixBindingSource { Value = localValue };
 				target.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.TwoWay));

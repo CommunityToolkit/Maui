@@ -44,6 +44,7 @@ enum StartingValueSource
 	TwoWayBindingWhoseSourcePostsPropertyChanged,
 	TwoWayBindingThroughBindingContext,
 	TwoWayBindingThatRoundsBackWithALocalValueSetAfterIt,
+	TwoWayBindingThatRoundsBackWhoseSourcePostsPropertyChanged,
 }
 
 enum OtherWrite
@@ -244,7 +245,8 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 	// The rows of one group differ only in their animation, so P2-same-rule compares their outcomes
 	public string GroupName => Describe(includeAnimation: false);
 
-	public bool IsP0Only => Start is StartingValueSource.TwoWayBindingThatRoundsBack or StartingValueSource.TwoWayBindingThatRoundsBackWithALocalValueSetAfterIt;
+	public bool IsP0Only => Start is StartingValueSource.TwoWayBindingThatRoundsBack or StartingValueSource.TwoWayBindingThatRoundsBackWithALocalValueSetAfterIt
+		or StartingValueSource.TwoWayBindingThatRoundsBackWhoseSourcePostsPropertyChanged;
 
 	// Every other write of these rows answers a frame of the run inside its write, or writes again between frames the value the view shows,
 	// so a translation's frames keep riding on the original value (AnimationWriteContract.md, translation frames)
@@ -270,6 +272,7 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 		StartingValueSource.TwoWayBindingWithoutABindingContext => "TwoWay binding declared without a BindingContext",
 		StartingValueSource.TwoWayBindingWhoseSourceConvertsUnits => "TwoWay binding whose source converts units",
 		StartingValueSource.TwoWayBindingWhoseSourcePostsPropertyChanged => "TwoWay binding whose source posts its PropertyChanged",
+		StartingValueSource.TwoWayBindingThatRoundsBackWhoseSourcePostsPropertyChanged => "TwoWay binding whose ConvertBack rounds and whose source posts its PropertyChanged",
 		StartingValueSource.TwoWayBindingThroughBindingContext => "TwoWay binding through BindingContext",
 		_ => throw new ArgumentOutOfRangeException(nameof(start), start, null)
 	};
@@ -620,12 +623,14 @@ static class MatrixScenarios
 		or StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues or StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue or StartingValueSource.TwoWayBindingThatRoundsBack
 		or StartingValueSource.TwoWayBindingThatRoundsBackWithALocalValueSetAfterIt
 		or StartingValueSource.OneWayBindingThroughBindingContext or StartingValueSource.TwoWayBindingWithoutABindingContext or StartingValueSource.TwoWayBindingWhoseSourceConvertsUnits
-		or StartingValueSource.TwoWayBindingWhoseSourcePostsPropertyChanged or StartingValueSource.TwoWayBindingThroughBindingContext;
+		or StartingValueSource.TwoWayBindingWhoseSourcePostsPropertyChanged or StartingValueSource.TwoWayBindingThatRoundsBackWhoseSourcePostsPropertyChanged
+		or StartingValueSource.TwoWayBindingThroughBindingContext;
 
 	public static bool IsTwoWayStart(StartingValueSource start) => start is StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet or StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues
 		or StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue or StartingValueSource.TwoWayBindingThatRoundsBack or StartingValueSource.TwoWayBindingThatRoundsBackWithALocalValueSetAfterIt
 		or StartingValueSource.TwoWayBindingWithoutABindingContext
-		or StartingValueSource.TwoWayBindingWhoseSourceConvertsUnits or StartingValueSource.TwoWayBindingWhoseSourcePostsPropertyChanged or StartingValueSource.TwoWayBindingThroughBindingContext;
+		or StartingValueSource.TwoWayBindingWhoseSourceConvertsUnits or StartingValueSource.TwoWayBindingWhoseSourcePostsPropertyChanged or StartingValueSource.TwoWayBindingThatRoundsBackWhoseSourcePostsPropertyChanged
+		or StartingValueSource.TwoWayBindingThroughBindingContext;
 
 	public static bool DoesTheAppSetATwoWayBinding(OtherWrite write) => write is OtherWrite.AppSetsATwoWayBinding or OtherWrite.AppSetsATwoWayBindingToTheCurrentValue;
 
@@ -635,7 +640,8 @@ static class MatrixScenarios
 	public static bool HasABinding(MatrixScenario scenario) => IsBindingStart(scenario.Start) || DoesTheAppSetATwoWayBinding(scenario.Write);
 
 	// A TwoWay binding writes every changed value back, so an equal write inside the run's write can be its write-back (AnimationWriteContract.md L2)
-	public static bool DoesABindingWriteEveryValueBack(MatrixScenario scenario) => IsTwoWayStart(scenario.Start) && scenario.Start is not (StartingValueSource.TwoWayBindingWithoutABindingContext or StartingValueSource.TwoWayBindingWhoseSourcePostsPropertyChanged);
+	public static bool DoesABindingWriteEveryValueBack(MatrixScenario scenario) => IsTwoWayStart(scenario.Start) && scenario.Start is not (StartingValueSource.TwoWayBindingWithoutABindingContext or StartingValueSource.TwoWayBindingWhoseSourcePostsPropertyChanged
+		or StartingValueSource.TwoWayBindingThatRoundsBackWhoseSourcePostsPropertyChanged);
 
 	public static bool IsEndingInsideAHandler(RunEnding ending) => ending is RunEnding.TokenCancelledInsideAFramesPropertyChanged or RunEnding.TokenCancelledAndNewRunStartedInsideAFramesPropertyChanged
 		or RunEnding.NestedRunStartedInsideAFramesPropertyChanged or RunEnding.HandlerThrowsOnAFrame;
@@ -1679,9 +1685,13 @@ static class MatrixScenarios
 						}
 					}
 
-					foreach (var (write, moment) in new[] { (OtherWrite.None, WriteMoment.None), (OtherWrite.AppWritesALocalValue, WriteMoment.BetweenFrames) })
+					// A source that rounds every value it posts makes .NET MAUI write the run's frame again rounded, which a translation must not ride on (Translation frames)
+					foreach (var start in new[] { StartingValueSource.TwoWayBindingWhoseSourcePostsPropertyChanged, StartingValueSource.TwoWayBindingThatRoundsBackWhoseSourcePostsPropertyChanged })
 					{
-						scenarios.Add(new MatrixScenario(animation, StartingValueSource.TwoWayBindingWhoseSourcePostsPropertyChanged, write, moment, ending, timing) { Family = "P" });
+						foreach (var (write, moment) in new[] { (OtherWrite.None, WriteMoment.None), (OtherWrite.AppWritesALocalValue, WriteMoment.BetweenFrames) })
+						{
+							scenarios.Add(new MatrixScenario(animation, start, write, moment, ending, timing) { Family = "P" });
+						}
 					}
 				}
 			}
