@@ -85,9 +85,37 @@ sealed class AnimatedValueWriter
 	int changedValuesAnsweredWithAnotherValueInARow;
 	double valueLeftOutsideTheRunsWrites;
 
+	// .NET MAUI removes the handler's entry before it stores a lower write and raises PropertyChanging (M2), so a PropertyChanging inside the run's write that finds another box
+	// than the last PropertyChanged showed comes from a local or VisualState value, which stays under the runs' writes (AnimationWriteContract.md, Other writer)
+	bool doesTheNextChangeRankBelowTheRunsWrites;
+
+	// A TwoWay binding stores its own answers at the handler's specificity, over the frame (M1), so they leave nothing under the runs' writes
+	bool doTheAnswersRankBelowTheRunsWrites;
+	bool didTheAnswersInARowRankBelowTheRunsWrites;
+	double valueLeftOutsideTheBindingsOwnAnswers;
+
+	// The answering writer answers each of the runs' writes once, first in the drain, so a later write of the same rank inside the same write is another writer's.
+	// A reveal by a write that is never queued lands before the drain, so it never takes the slot of a binding's queued answer
+	bool hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity;
+	bool hasTheRunsLastWriteBeenAnsweredBelowIt;
+	double answerToTheRunsLastWriteAtTheHandlersSpecificity;
+
+	// A handler's answer one rounding step from the frame, a snap of 20.999999999999996 to 21 for one, counts as the run's own value but stays under the runs' writes too
+	bool wasTheRunsLastWriteAnsweredWithinRoundOffBelowIt;
+
+	// A handler that writes every value, also one it leaves unchanged, makes an unchanged frame its local value, which the next answer's change finds under the run's write
+	// instead of its previous answer; its equal write then answers a value already its own
+	double? lastAnswerThatRanksBelowTheRunsWrites;
+	double valueFoundUnderTheRunsWritesByTheNextChange;
+	bool doesTheAnsweringWriterWriteItsValuesAgain;
+
 	// A handler's own local answer stays under an end write that it leaves unanswered, where the next lower write would show it (M3), so the run returns to that answer
 	double? valueLeftByTheLastAnswer;
 	bool wasTheLastWriteAnswered;
+	bool wasTheLastWriteWrittenBack;
+
+	// A run started inside the end write writes its first frame there too, which hides the answer to the end write, so that run's own end write decides the end
+	bool hasARunStartedInsideTheLastWriteWrittenThere;
 
 	public AnimatedValueWriter(VisualElement view, BindableProperty property)
 	{
@@ -102,6 +130,7 @@ sealed class AnimatedValueWriter
 		valueShownBeforeTheLastChange = lastWrittenValue;
 		UnderlyingValue = lastWrittenValue;
 		valueLeftOutsideTheRunsWrites = lastWrittenValue;
+		valueLeftOutsideTheBindingsOwnAnswers = lastWrittenValue;
 	}
 
 	public double UnderlyingValue { get; private set; }
@@ -131,11 +160,17 @@ sealed class AnimatedValueWriter
 		doesAWriterAnswerEveryValue = false;
 		changedValuesAnsweredWithAnotherValueInARow = 0;
 		valueLeftOutsideTheRunsWrites = originalValue;
+		doTheAnswersRankBelowTheRunsWrites = false;
+		didTheAnswersInARowRankBelowTheRunsWrites = false;
+		valueLeftOutsideTheBindingsOwnAnswers = originalValue;
+		lastAnswerThatRanksBelowTheRunsWrites = null;
+		doesTheAnsweringWriterWriteItsValuesAgain = false;
 		valueLeftByTheLastAnswer = null;
 
 		if (!isRecording)
 		{
 			isRecording = true;
+			view.PropertyChanging += RecordPropertyChanging;
 			view.PropertyChanged += RecordPropertyChanged;
 		}
 	}
@@ -145,6 +180,7 @@ sealed class AnimatedValueWriter
 		if (isRecording)
 		{
 			isRecording = false;
+			view.PropertyChanging -= RecordPropertyChanging;
 			view.PropertyChanged -= RecordPropertyChanged;
 		}
 	}
@@ -190,13 +226,21 @@ sealed class AnimatedValueWriter
 			return false;
 		}
 
+		if (hasARunStartedInsideTheLastWriteWrittenThere)
+		{
+			return true;
+		}
+
 		// An end write that changed nothing confirms nothing, and a handler value left over such an equal write would show it at the next lower write (M3)
 		if (valueLeftByAnEqualWriteThatMayBeAnotherWriters is double valueLeftByTheEqualWrite)
 		{
 			RecordAnEqualWriteAsAnotherWritersValue(valueLeftByTheEqualWrite);
 		}
 
-		if (doesAWriterAnswerEveryValue && !wasTheLastWriteAnswered && valueLeftByTheLastAnswer is double lastAnswer)
+		// Over a handler's answers, a TwoWay binding's write-back of the end write is its write-back of the run's own value, not an answer
+		var isTheEndWriteAnswered = wasTheLastWriteAnswered || (wasTheLastWriteWrittenBack && doesTheAnsweringWriterWriteItsValuesAgain);
+
+		if (doesAWriterAnswerEveryValue && doTheAnswersRankBelowTheRunsWrites && !isTheEndWriteAnswered && valueLeftByTheLastAnswer is double lastAnswer)
 		{
 			UnderlyingValue = lastAnswer;
 		}
@@ -262,6 +306,10 @@ sealed class AnimatedValueWriter
 		{
 			boxOfTheOutermostWrite = box;
 			wasTheLastWriteAnswered = false;
+			wasTheLastWriteWrittenBack = false;
+			hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity = false;
+			hasTheRunsLastWriteBeenAnsweredBelowIt = false;
+			wasTheRunsLastWriteAnsweredWithinRoundOffBelowIt = false;
 		}
 		else if (valueBeforeWrite is double shownValue && shownValue == value)
 		{
@@ -303,6 +351,7 @@ sealed class AnimatedValueWriter
 	{
 		var storedValue = view.GetValue(property);
 		var wasQueued = IsSameStoredValue(storedValue, valueBeforeWrite);
+		hasARunStartedInsideTheLastWriteWrittenThere = wasWrittenAgainByTheRuns;
 
 		// Judged only when the write's own PropertyChanged came first: a handler's ClearValue inside it, for one, already showed another value
 		if (storedValueOfTheFirstPropertyChangedInTheCurrentWrite is double valueOfTheFirstPropertyChanged && valueOfTheFirstPropertyChanged == value && !wasWrittenAgainByTheRuns)
@@ -310,6 +359,12 @@ sealed class AnimatedValueWriter
 			RecordWhetherAnEqualWriteFollowed(storedValue, value);
 			RecordWhetherAWriterAnsweredTheWrite(storedValue, value);
 			isTheNextChangeTheChainsFirst = false;
+		}
+		else if (storedValueOfTheFirstPropertyChangedInTheCurrentWrite is not null && !wasWrittenAgainByTheRuns && hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity
+			&& !AreEqualUpToRoundOff(answerToTheRunsLastWriteAtTheHandlersSpecificity, value))
+		{
+			// A binding queued its answer before a reveal removed the frame, so the answer is still its answer to the frame
+			RecordAnAnswerWithAnotherValue(answerToTheRunsLastWriteAtTheHandlersSpecificity);
 		}
 
 		storedValueOfTheFirstPropertyChangedInTheCurrentWrite = null;
@@ -338,6 +393,10 @@ sealed class AnimatedValueWriter
 
 		var storedValue = view.GetValue(property);
 		var notifiedValue = (double)storedValue;
+
+		// A handler that runs before this writer's and reveals a value with a write that is never queued raises that PropertyChanged first,
+		// and the write's own PropertyChanged then reaches this writer showing the same box
+		var isALaterCallOfAPropertyChangedAlreadySeen = IsSameStoredValue(storedValue, lastSeenValue);
 		lastSeenValue = storedValue;
 
 		if (notifiedValue != lastNotifiedValue)
@@ -348,9 +407,11 @@ sealed class AnimatedValueWriter
 		lastNotifiedValue = notifiedValue;
 		var hasAHandlerRevealedTheFramesValue = false;
 
-		// A write inside the run's write that comes after the frame's own PropertyChanged answers that frame
-		var isAnAnswerToTheRunsFrame = writeDepth > 0 && storedValueOfTheFirstPropertyChangedInTheCurrentWrite is double valueOfTheFirstPropertyChanged
-			&& valueOfTheFirstPropertyChanged == valuesWrittenInTheCurrentWrite[0];
+		// BindableObject queues a binding's answer before any other writer's write inside the run's write, so the first write of each rank that lands after the write's
+		// first PropertyChanged answers the run's write
+		var doesTheChangeRankBelowTheRunsWrites = doesTheNextChangeRankBelowTheRunsWrites;
+		var isAnAnswerToTheRunsWrite = writeDepth > 0 && storedValueOfTheFirstPropertyChangedInTheCurrentWrite is not null && !isALaterCallOfAPropertyChangedAlreadySeen
+			&& !(doesTheChangeRankBelowTheRunsWrites ? hasTheRunsLastWriteBeenAnsweredBelowIt : hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity);
 
 		if (writeDepth > 0 && storedValueOfTheFirstPropertyChangedInTheCurrentWrite is null)
 		{
@@ -365,7 +426,18 @@ sealed class AnimatedValueWriter
 
 		if (!isTheLastNotifiedChangeTheRunsOwn)
 		{
-			if (isAnAnswerToTheRunsFrame)
+			if (isAnAnswerToTheRunsWrite && doesTheChangeRankBelowTheRunsWrites)
+			{
+				hasTheRunsLastWriteBeenAnsweredBelowIt = true;
+			}
+			else if (isAnAnswerToTheRunsWrite)
+			{
+				hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity = true;
+				answerToTheRunsLastWriteAtTheHandlersSpecificity = notifiedValue;
+			}
+
+			// The writer that answers every value answers at one rank, so under it a write of the other rank is another writer's, also as a frame's only answer
+			if (isAnAnswerToTheRunsWrite && !(doesAWriterAnswerEveryValue && doesTheChangeRankBelowTheRunsWrites != doTheAnswersRankBelowTheRunsWrites))
 			{
 				RecordAnAnswer(notifiedValue);
 			}
@@ -376,10 +448,43 @@ sealed class AnimatedValueWriter
 
 			DecideAgainWhetherABindingWritesBack();
 		}
+		else if (writeDepth > 0)
+		{
+			// A run that wrote again inside the write gets its own answer
+			hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity = false;
+			hasTheRunsLastWriteBeenAnsweredBelowIt = false;
+
+			if (doesTheNextChangeRankBelowTheRunsWrites)
+			{
+				wasTheRunsLastWriteAnsweredWithinRoundOffBelowIt = true;
+				lastAnswerThatRanksBelowTheRunsWrites = notifiedValue;
+			}
+		}
+
+		doesTheNextChangeRankBelowTheRunsWrites = false;
+	}
+
+	void RecordPropertyChanging(object? sender, Microsoft.Maui.Controls.PropertyChangingEventArgs e)
+	{
+		if (e.PropertyName != property.PropertyName || writeDepth is 0)
+		{
+			return;
+		}
+
+		var storedValue = view.GetValue(property);
+		doesTheNextChangeRankBelowTheRunsWrites = !IsSameStoredValue(storedValue, lastSeenValue);
+		valueFoundUnderTheRunsWritesByTheNextChange = (double)storedValue;
 	}
 
 	void RecordAnAnswer(double answer)
 	{
+		if (doesTheNextChangeRankBelowTheRunsWrites)
+		{
+			doesTheAnsweringWriterWriteItsValuesAgain |= lastAnswerThatRanksBelowTheRunsWrites is double previousAnswer && valueFoundUnderTheRunsWritesByTheNextChange != previousAnswer;
+			lastAnswerThatRanksBelowTheRunsWrites = answer;
+			valueLeftOutsideTheBindingsOwnAnswers = answer;
+		}
+
 		if (doesAWriterAnswerEveryValue)
 		{
 			OtherWritersWriteCount++;
@@ -396,7 +501,9 @@ sealed class AnimatedValueWriter
 	{
 		RecordAnotherWritersValue(value);
 		valueLeftOutsideTheRunsWrites = value;
+		valueLeftOutsideTheBindingsOwnAnswers = value;
 		valueLeftByTheLastAnswer = null;
+		lastAnswerThatRanksBelowTheRunsWrites = null;
 	}
 
 	// A source that ignores equal values never writes back the value the runs' previous write already gave it
@@ -417,14 +524,50 @@ sealed class AnimatedValueWriter
 			return;
 		}
 
+		if (AreEqualUpToRoundOff(landedValue, value))
+		{
+			RecordAWriteBackOfTheRunsValue(landedValue);
+			return;
+		}
+
+		RecordAnAnswerWithAnotherValue(landedValue);
+	}
+
+	void RecordAnAnswerWithAnotherValue(double answer)
+	{
 		wasTheLastWriteAnswered = true;
-		valueLeftByTheLastAnswer = landedValue;
-		changedValuesAnsweredWithAnotherValueInARow = AreEqualUpToRoundOff(landedValue, value) ? 0 : changedValuesAnsweredWithAnotherValueInARow + 1;
+		valueLeftByTheLastAnswer = answer;
+
+		// A binding's own answers and values that rank below the runs' writes come from two writers, so a streak of one does not go on with the other.
+		// A binding answers first when it answers at all, so a write it answered is its answer
+		var doesTheAnswerRankBelowTheWrite = !hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity && hasTheRunsLastWriteBeenAnsweredBelowIt;
+
+		if (didTheAnswersInARowRankBelowTheRunsWrites != doesTheAnswerRankBelowTheWrite)
+		{
+			changedValuesAnsweredWithAnotherValueInARow = 0;
+			didTheAnswersInARowRankBelowTheRunsWrites = doesTheAnswerRankBelowTheWrite;
+		}
+
+		changedValuesAnsweredWithAnotherValueInARow++;
 
 		if (!doesAWriterAnswerEveryValue && changedValuesAnsweredWithAnotherValueInARow >= 2)
 		{
 			doesAWriterAnswerEveryValue = true;
-			UnderlyingValue = valueLeftOutsideTheRunsWrites;
+			doTheAnswersRankBelowTheRunsWrites = doesTheAnswerRankBelowTheWrite;
+			UnderlyingValue = doTheAnswersRankBelowTheRunsWrites ? valueLeftOutsideTheRunsWrites : valueLeftOutsideTheBindingsOwnAnswers;
+		}
+	}
+
+	// Equal or one rounding step off: a TwoWay binding's write-back of the run's own value, or an answering writer's answer to a value already its own
+	void RecordAWriteBackOfTheRunsValue(double landedValue)
+	{
+		wasTheLastWriteWrittenBack = true;
+		changedValuesAnsweredWithAnotherValueInARow = 0;
+
+		// Over a handler's answers, a TwoWay binding's write-back leaves the handler's last answer under the frames, unless the handler writes every value itself
+		if (!doesAWriterAnswerEveryValue || !doTheAnswersRankBelowTheRunsWrites || doesTheAnsweringWriterWriteItsValuesAgain || wasTheRunsLastWriteAnsweredWithinRoundOffBelowIt)
+		{
+			valueLeftByTheLastAnswer = landedValue;
 		}
 	}
 

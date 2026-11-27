@@ -115,13 +115,15 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
 		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
 		var view = rig.View;
-		var (originalValue, readSource, readTheHandlersLastAnswer) = SetUpTheAnswerer(rig, property, answerer);
+		var (originalValue, readSource, readTheHandlersLastAnswer, hasTheHandlerLeftAFrameUnchangedBetweenItsAnswers) = SetUpTheAnswerer(rig, property, answerer);
 
 		using var cancellation = new CancellationTokenSource();
 		var hasTheEndingActed = false;
 		var valueWhenTheEndingActed = double.NaN;
 		var hasShownTheTurnedValue = false;
 		var hasTheReactionStarted = false;
+		bool? hadTheHandlerLeftAFrameUnchangedBetweenItsAnswersAtTheRestore = null;
+		double? handlersLastAnswerAtTheRestore = null;
 		Task? reactionTask = null;
 		var reactionBehavior = new AnimationBehavior { AnimationType = MatrixAnimations.Create(reactionAnimation ?? animation) };
 		view.Behaviors.Add(reactionBehavior);
@@ -136,6 +138,11 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 			var value = rig.GetValue(property);
 			hasShownTheTurnedValue |= animation is MatrixAnimation.Rotate && value == originalValue + MatrixAnimations.RotationOfARotateRun;
 			var isTheRestore = (ending is Ending.NaturalEnd ? hasShownTheTurnedValue : hasTheEndingActed) && value == originalValue;
+			if (isTheRestore && hadTheHandlerLeftAFrameUnchangedBetweenItsAnswersAtTheRestore is null)
+			{
+				hadTheHandlerLeftAFrameUnchangedBetweenItsAnswersAtTheRestore = hasTheHandlerLeftAFrameUnchangedBetweenItsAnswers();
+				handlersLastAnswerAtTheRestore = readTheHandlersLastAnswer();
+			}
 
 			if (isTheRestore && !hasTheReactionStarted && reactionAnimation is MatrixAnimation reactionToStart)
 			{
@@ -182,20 +189,27 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 			Answerer.HandlerThatSnapsEveryValue => SnapToTheGrid(originalValue, MatrixValues.GetGridStep(property)),
 			_ => originalValue
 		};
+
+		// Limit L11: a handler that writes every value, also one it leaves unchanged, answers an end write on its grid with an equal write, which looks like a TwoWay
+		// binding's write-back of the run's value until the handler left a frame unchanged between two answers; until then that end write returns to its last answer.
+		// A To run started inside the end write writes there too, so its own end write decides
+		var doesTheRestoreDecideTheEnd = !hasTheReactionStarted || reactionAnimation is not MatrixAnimation startedReaction || MatrixAnimations.GetKind(startedReaction) is not AnimatedPropertyKind.ToAnimation;
+		var isTheLimitL11Shape = answerer is Answerer.HandlerThatSnapsEveryValue && doesTheRestoreDecideTheEnd && hadTheHandlerLeftAFrameUnchangedBetweenItsAnswersAtTheRestore is false
+			&& rig.GetValue(property) == handlersLastAnswerAtTheRestore;
 		var description = FormattableString.Invariant($"{animation} then {reactionAnimation}, {answerer}, {ending}: original {originalValue}, value when the ending acted {valueWhenTheEndingActed}, reaction started {hasTheReactionStarted}, {rig.DescribeSync(property)}, source {readSource()}, run {runTask.Status}, reaction {reactionTask?.Status}");
 		// A source that rounds a scale to whole numbers holds it at its original value, so its restore changes nothing and raises no PropertyChanged
 		var doesTheRestoreChangeTheValue = ending is Ending.NaturalEnd || valueWhenTheEndingActed != originalValue;
 		Assert.True(reactionAnimation is null || hasTheReactionStarted || !doesTheRestoreChangeTheValue, "the restore's PropertyChanged came: " + description);
 		Assert.Empty(rig.EscapedExceptions);
 		Assert.True(rig.IsInSync(property), "P0-a: " + description);
-		Assert.True(rig.GetValue(property) == expectedEnd, "the chain ends at the answer to the original value: " + description);
+		Assert.True(rig.GetValue(property) == expectedEnd || isTheLimitL11Shape, "the chain ends at the answer to the original value: " + description);
 
 		view.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = MatrixValues.GetLaterStyleValue(property) } } };
 		rig.RunPostedWork();
 		Assert.True(rig.IsInSync(property), "P0-a after a later Style: " + rig.DescribeSync(property) + "; " + description);
 	}
 
-	static (double OriginalValue, Func<double> ReadSource, Func<double?> ReadTheHandlersLastAnswer) SetUpTheAnswerer(ManualFrameRig rig, BindableProperty property, Answerer answerer)
+	static (double OriginalValue, Func<double> ReadSource, Func<double?> ReadTheHandlersLastAnswer, Func<bool> HasTheHandlerLeftAFrameUnchangedBetweenItsAnswers) SetUpTheAnswerer(ManualFrameRig rig, BindableProperty property, Answerer answerer)
 	{
 		var view = rig.View;
 		var gridStep = MatrixValues.GetGridStep(property);
@@ -204,6 +218,9 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 			: Math.Round(MatrixValues.GetLocalStartValue(property));
 		Func<double> readSource = () => double.NaN;
 		double? handlersLastAnswer = null;
+		double? handlersLastWrite = null;
+		var hasTheHandlerLeftAFrameUnchangedSinceItsLastAnswer = false;
+		var hasTheHandlerLeftAFrameUnchangedBetweenItsAnswers = false;
 
 		switch (answerer)
 		{
@@ -246,17 +263,24 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 
 				if (snappedValue != value)
 				{
+					hasTheHandlerLeftAFrameUnchangedBetweenItsAnswers |= hasTheHandlerLeftAFrameUnchangedSinceItsLastAnswer && handlersLastAnswer is not null;
+					hasTheHandlerLeftAFrameUnchangedSinceItsLastAnswer = false;
 					handlersLastAnswer = snappedValue;
+				}
+				else if (value != handlersLastWrite)
+				{
+					hasTheHandlerLeftAFrameUnchangedSinceItsLastAnswer = true;
 				}
 
 				if (answerer is Answerer.HandlerThatSnapsEveryValue || snappedValue != value)
 				{
+					handlersLastWrite = snappedValue;
 					view.SetValue(property, snappedValue);
 				}
 			};
 		}
 
-		return (originalValue, readSource, () => handlersLastAnswer);
+		return (originalValue, readSource, () => handlersLastAnswer, () => hasTheHandlerLeftAFrameUnchangedBetweenItsAnswers);
 	}
 
 	static double SnapToTheGrid(double value, double gridStep) => Math.Round(value / gridStep) * gridStep;

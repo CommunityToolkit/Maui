@@ -260,6 +260,7 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		shadowsLastNotifiedValue = (double)shadow.GetValue(property);
 		var hasTheOtherWriterWritten = false;
 		var hadTheSourceAnsweredTwoChangedValuesInARowBeforeTheWrite = false;
+		var valueTheOtherWriterLeft = double.NaN;
 
 		// Subscribed before Animate, as an app's handler usually is, so it runs before the Toolkit's
 		view.PropertyChanged += (_, e) =>
@@ -275,6 +276,12 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 			WriteInsideAFrame(view, property, otherWrite);
 			isTheOtherWriterWriting = false;
 			WriteInsideAFrame(shadow, property, otherWrite);
+			valueTheOtherWriterLeft = otherWrite switch
+			{
+				OtherWriteInsideAFrame.AppWritesALocalValue => MatrixValues.GetOtherWritersValue(property, MatrixValues.GetLocalStartValue(property)),
+				OtherWriteInsideAFrame.VisualStateEntered => GetAFixedValueOf(answeringSource, property, MatrixValues.GetEnteredStateValue(property)),
+				_ => (double)shadow.GetValue(property)
+			};
 		};
 
 		using var cancellation = new CancellationTokenSource();
@@ -292,15 +299,18 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		var doesTheSourceAnswerEveryValue = answersToTheRunsFrames.HasAnsweredTwoChangedValuesInARowWithAnotherValue;
 		var endValue = rig.GetValue(property);
 		var shadowsValue = (double)shadow.GetValue(property);
-		var description = FormattableString.Invariant($"{animation}, {answeringSource}, {lowerValue}, {otherWrite} inside frame {frameOfTheWrite}'s PropertyChanged, {ending}: original {originalValue}, answers every value {doesTheSourceAnswerEveryValue} (before the write {hadTheSourceAnsweredTwoChangedValuesInARowBeforeTheWrite}), {rig.DescribeSync(property)}, source {readSource()} (shadow {shadowsValue}, its source {readShadowsSource()}), {runTask.Status}");
+		var description = FormattableString.Invariant($"{animation}, {answeringSource}, {lowerValue}, {otherWrite} inside frame {frameOfTheWrite}'s PropertyChanged ({valueTheOtherWriterLeft}), {ending}: original {originalValue}, answers every value {doesTheSourceAnswerEveryValue} (before the write {hadTheSourceAnsweredTwoChangedValuesInARowBeforeTheWrite}), {rig.DescribeSync(property)}, source {readSource()} (shadow {shadowsValue}, its source {readShadowsSource()}), {runTask.Status}");
 		Assert.True(hasTheOtherWriterWritten, description);
 		Assert.Empty(rig.EscapedExceptions);
 		Assert.True(rig.IsInSync(property), "P0-a at the end: " + description);
 		Assert.True(readSource().Equals(convertBack(endValue)), "P0-b at the end: " + description);
 
+		// A source that raises PropertyChanged only for a change already holds the other writer's value, as it converted it, so it leaves the end write of that value unanswered
+		var isTheOtherWritersValueAnEndThatTheSourceLeftUnanswered = answeringSource is AnsweringSource.IntViewModelThatRaisesOnlyForChanges && endValue.Equals(valueTheOtherWriterLeft);
+
 		if (doesTheSourceAnswerEveryValue)
 		{
-			Assert.True(endValue.Equals(shadowsValue), "the run ends at the other writer's value, as the binding answered it: " + description);
+			Assert.True(endValue.Equals(shadowsValue) || isTheOtherWritersValueAnEndThatTheSourceLeftUnanswered, "the run ends at the other writer's value, as the binding answered it: " + description);
 		}
 
 		var laterStyleValue = MatrixValues.GetLaterStyleValue(property);
@@ -314,24 +324,21 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		Assert.True(rig.IsInSync(property) || hasTheShadowTheSameDesync || hasTheLimitL10Shape, "P0-a after a later Style: " + rig.DescribeSync(property) + "; " + description);
 	}
 
-	// Limit L10: removing the binding writes nothing, so the end write goes unanswered as under a handler that answers only some values, whose last answer
-	// stays under the end as a local value; the run returns to the binding's last answer, which nothing keeps there any more
+	// A binding's answers rank at the handler's specificity, so none of them stays under the end write: once the binding is removed, which writes nothing,
+	// the unanswered end write is the end (AnimationWriteContract.md, Other writer)
 	[Theory]
 	[MemberData(nameof(RemovedBindingRows))]
-	public void Animate_TwoWayBindingRemovedAfterItAnsweredEveryValue_EndsAtItsLastAnswerAboveTheValueUnderIt(string animationName, AnsweringSource answeringSource, LowerValue lowerValue, Ending ending, string tickerTimingName)
+	public void Animate_TwoWayBindingRemovedAfterItAnsweredEveryValue_EndsAtTheOriginalValueInSync(string animationName, AnsweringSource answeringSource, LowerValue lowerValue, Ending ending, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
 		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
 		var view = rig.View;
-		var shadow = new Label();
 		var originalValue = GetAFixedValueOf(answeringSource, property, MatrixValues.GetLocalStartValue(property));
 		var answersToTheRunsFrames = new AnswerLog(() => rig.IsFiringAFrame);
 		var setup = lowerValue is LowerValue.LocalValueSetBeforeTheBinding ? Setup.LocalValueSetBeforeTheBinding : Setup.LocalValueSetAfterTheBinding;
 		SetUp(view, property, answeringSource, setup, originalValue, answersToTheRunsFrames);
-		SetUp(shadow, property, answeringSource, setup, originalValue, new AnswerLog(() => false));
 		var hasTheBindingBeenRemoved = false;
-		double? lastAnswerBeforeTheRemoval = null;
 		var didTheSourceAnswerTwoChangedValuesInARowBeforeTheRemoval = false;
 
 		using var cancellation = new CancellationTokenSource();
@@ -341,10 +348,8 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 			if (!hasTheBindingBeenRemoved && !runTask.IsCompleted && rig.FrameCount >= frameOfTheRemoval)
 			{
 				hasTheBindingBeenRemoved = true;
-				lastAnswerBeforeTheRemoval = answersToTheRunsFrames.LastAnswer;
 				didTheSourceAnswerTwoChangedValuesInARowBeforeTheRemoval = answersToTheRunsFrames.HasAnsweredTwoChangedValuesInARowWithAnotherValue;
 				view.RemoveBinding(property);
-				shadow.RemoveBinding(property);
 			}
 
 			if (ending is Ending.TokenCancelledBetweenFrames && !runTask.IsCompleted && rig.FrameCount >= frameOfTheCancellation && !cancellation.IsCancellationRequested)
@@ -355,22 +360,22 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		rig.PumpQuietFrames();
 
 		var endValue = rig.GetValue(property);
-		var description = FormattableString.Invariant($"{animation}, {answeringSource}, {lowerValue}, {ending}: original {originalValue}, answered every value before the removal {didTheSourceAnswerTwoChangedValuesInARowBeforeTheRemoval}, last answer then {lastAnswerBeforeTheRemoval}, {rig.DescribeSync(property)}, shadow {shadow.GetValue(property)}, {runTask.Status}");
+		var description = FormattableString.Invariant($"{animation}, {answeringSource}, {lowerValue}, {ending}: original {originalValue}, answered every value before the removal {didTheSourceAnswerTwoChangedValuesInARowBeforeTheRemoval}, {rig.DescribeSync(property)}, {runTask.Status}");
 		Assert.True(hasTheBindingBeenRemoved, description);
 		Assert.Empty(rig.EscapedExceptions);
 		Assert.True(rig.IsInSync(property), "P0-a at the end: " + description);
 
 		if (didTheSourceAnswerTwoChangedValuesInARowBeforeTheRemoval)
 		{
-			Assert.True(lastAnswerBeforeTheRemoval is double lastAnswer && endValue.Equals(lastAnswer), "limit L10: the run ends at the binding's last answer: " + description);
+			Assert.True(endValue.Equals(originalValue), "the run ends at the original value: " + description);
 		}
 
 		view.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = MatrixValues.GetLaterStyleValue(property) } } };
-		shadow.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = MatrixValues.GetLaterStyleValue(property) } } };
 		rig.RunPostedWork();
 
-		var hasTheLimitL10Shape = rig.GetValue(property) == (double)shadow.GetValue(property) && rig.GetPlatformValue(property) == endValue;
-		Assert.True(rig.IsInSync(property) || hasTheLimitL10Shape, "P0-a after a later Style, or limit L10's shape: " + rig.DescribeSync(property) + "; " + description);
+		// Limit L10: a source that answered only once before its binding was removed is a one-time answerer, whose answer the run ends at
+		var hasTheLimitL10Shape = !didTheSourceAnswerTwoChangedValuesInARowBeforeTheRemoval && rig.GetValue(property) == originalValue && rig.GetPlatformValue(property) == endValue;
+		Assert.True(rig.IsInSync(property) || hasTheLimitL10Shape, "P0-a after a later Style: " + rig.DescribeSync(property) + "; " + description);
 	}
 
 	static double SnapToTheGrid(double value, double gridStep) => Math.Round(value / gridStep) * gridStep;
@@ -724,8 +729,6 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		readonly List<(double Pushed, double? Answered)> answers = [];
 
 		public bool HasAnsweredTwoChangedValuesInARowWithAnotherValue => answers.Zip(answers.Skip(1)).Any(pair => IsAnotherValue(pair.First) && IsAnotherValue(pair.Second));
-
-		public double? LastAnswer => answers.LastOrDefault(answer => answer.Answered is not null).Answered;
 
 		public void Record(double pushed, double? answered)
 		{
