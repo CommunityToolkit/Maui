@@ -62,6 +62,50 @@ public class FileLocalInitializerTests
 		}
 		""";
 
+	// Constant folding must not name the file-local enum in a cast either.
+	const string boxedFileLocalValuesSource =
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace Probe;
+
+		file static class Defaults
+		{
+			public enum Kind { A, B }
+		}
+
+		file struct FileLocalStruct
+		{
+			public int Number;
+		}
+
+		public partial class Boxed : View
+		{
+			[BindableProperty]
+			public partial object Tag { get; set; } = Defaults.Kind.B;
+
+			[BindableProperty]
+			public partial object Value { get; set; } = default(FileLocalStruct);
+		}
+		""";
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void GeneratedCode_CompilesAndUsesTheCreator_WhenBoxedInitializerNamesFileLocalTypes(string cultureName)
+	{
+		GeneratedCodeCompilation.AssertCompilesCleanly(boxedFileLocalValuesSource, cultureName, "Probe.Boxed.g.cs");
+
+		var generatedSource = GeneratedCodeCompilation.Run(boxedFileLocalValuesSource, cultureName, TestContext.Current.CancellationToken).GetSource("Probe.Boxed.g.cs");
+		Assert.DoesNotContain("global::Probe.Defaults", generatedSource, StringComparison.Ordinal);
+		Assert.Contains("CreateDefaultTag", generatedSource, StringComparison.Ordinal);
+		Assert.Contains("CreateDefaultValue", generatedSource, StringComparison.Ordinal);
+	}
+
 	[Theory]
 	[InlineData("")]
 	[InlineData("tr-TR")]

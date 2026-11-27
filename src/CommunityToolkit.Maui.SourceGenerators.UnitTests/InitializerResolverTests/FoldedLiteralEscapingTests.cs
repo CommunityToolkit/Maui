@@ -49,7 +49,7 @@ public class FoldedLiteralEscapingTests : BaseTest
 		Assert.Contains((char)characterCode, characterLiteralValues);
 	}
 
-	// Guards the candidate's title claim: the compiler parses the generator's string-backed SourceText directly, so a lone surrogate is never re-encoded to U+FFFD. Expected to pass with and without the fix.
+	// The compiler parses the generator's string-backed SourceText directly, so a lone surrogate is never re-encoded to U+FFFD.
 	[Theory]
 	[InlineData("")]
 	[InlineData("tr-TR")]

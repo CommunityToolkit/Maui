@@ -21,8 +21,8 @@ static class InitializerExpressionResolver
 		var typeInfo = semanticModel.GetTypeInfo(expression);
 		var conversion = semanticModel.GetConversion(expression);
 
-		// A user-defined conversion (Brush = Colors.Red, Thickness = 10) builds a new, mutable instance, so it must run once per
-		// instance through the default value creator instead of being shared through a static default value.
+		// The resolved text keeps the source type, which BindableProperty.Create rejects, and a cast would share one converted instance
+		// (ImageSource = "a.png" creates a mutable FileImageSource), so the creator evaluates it per instance.
 		if (conversion.IsUserDefined)
 		{
 			resolvedExpressionString = null;
@@ -41,6 +41,12 @@ static class InitializerExpressionResolver
 		var constantValue = semanticModel.GetConstantValue(expression);
 		if (constantValue.HasValue)
 		{
+			if (IsFileLocalOrNestedInFileLocalType(typeInfo.Type))
+			{
+				resolvedExpressionString = null;
+				return false;
+			}
+
 			return TryConvertToPropertyType(FormatConstantValue(constantValue.Value, typeInfo.Type), typeInfo, conversion, out resolvedExpressionString);
 		}
 
@@ -111,7 +117,26 @@ static class InitializerExpressionResolver
 			return false;
 		}
 
-		return hostType.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared);
+		var explicitStaticConstructors = hostType.StaticConstructors.Where(static constructor => !constructor.IsImplicitlyDeclared).ToList();
+		if (explicitStaticConstructors.Count is 0)
+		{
+			return false;
+		}
+
+		var hasInitializer = field.DeclaringSyntaxReferences
+			.Select(static reference => reference.GetSyntax())
+			.OfType<VariableDeclaratorSyntax>()
+			.Any(static declarator => declarator.Initializer is not null);
+		if (!hasInitializer)
+		{
+			return true;
+		}
+
+		return explicitStaticConstructors
+			.SelectMany(static constructor => constructor.DeclaringSyntaxReferences)
+			.Select(static reference => reference.GetSyntax())
+			.SelectMany(static constructorSyntax => constructorSyntax.DescendantNodes().OfType<IdentifierNameSyntax>())
+			.Any(identifier => string.Equals(identifier.Identifier.ValueText, field.Name, StringComparison.Ordinal));
 	}
 
 	static string EscapeKeywordIdentifier(string name) =>
@@ -209,8 +234,8 @@ static class InitializerExpressionResolver
 					}
 				}
 
-				resolvedExpressionString = "default";
-				return true;
+				resolvedExpressionString = null;
+				return false;
 
 			case InvocationExpressionSyntax:
 				// Invocations (e.g. Guid.NewGuid(), TimeSpan.FromSeconds(5)) may return different
@@ -374,8 +399,17 @@ static class InitializerExpressionResolver
 				: $"({qualifiedType}){underlyingValue}";
 		}
 
+		if (typeSymbol is not null && RequiresExplicitCastToKeepType(typeSymbol.SpecialType))
+		{
+			return $"({typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})({FormatPrimitiveValue(value)})";
+		}
+
 		return FormatPrimitiveValue(value);
 	}
+
+	// A bare integer literal is an int, so boxing it would register Int32 instead of the declared narrower type
+	static bool RequiresExplicitCastToKeepType(SpecialType specialType) =>
+		specialType is SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_IntPtr or SpecialType.System_UIntPtr;
 
 	static string FormatPrimitiveValue(object value) => value switch
 	{

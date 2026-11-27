@@ -19,10 +19,14 @@ public class StaticConstructorAndNamedArgumentTests
 		{
 			static readonly string title;
 			static readonly string untouched = "x";
+			static readonly string reassigned = "before";
+			static readonly int unrelated;
 
 			static TestView()
 			{
 				title = "set in static constructor";
+				reassigned = "after";
+				unrelated = 1;
 			}
 
 			[BindableProperty]
@@ -36,6 +40,9 @@ public class StaticConstructorAndNamedArgumentTests
 
 			[BindableProperty]
 			public partial string Untouched { get; set; } = untouched;
+
+			[BindableProperty]
+			public partial string Reassigned { get; set; } = reassigned;
 		}
 		""";
 
@@ -95,6 +102,7 @@ public class StaticConstructorAndNamedArgumentTests
 	[InlineData("Title")]
 	[InlineData("Qualified")]
 	[InlineData("ReadOnlyTitle")]
+	[InlineData("Reassigned")]
 	public void FieldAssignedInStaticConstructor_UsesTheDefaultValueCreator(string propertyName)
 	{
 		var generatedSource = RunWithoutWhitespace(staticConstructorAssignedFieldSource, "");
@@ -104,11 +112,12 @@ public class StaticConstructorAndNamedArgumentTests
 	}
 
 	[Fact]
-	public void StaticReadOnlyFieldOfTheHostWithAnInitializer_UsesTheDefaultValueCreatorWhenAStaticConstructorExists()
+	public void StaticReadOnlyFieldWithAnInitializerThatTheStaticConstructorNeverAssigns_StillResolves()
 	{
 		var generatedSource = RunWithoutWhitespace(staticConstructorAssignedFieldSource, "");
 
-		Assert.Contains("CreateDefaultUntouched", generatedSource, StringComparison.Ordinal);
+		Assert.DoesNotContain("CreateDefaultUntouched", generatedSource, StringComparison.Ordinal);
+		Assert.Contains("global::TestNamespace.TestView.untouched", generatedSource, StringComparison.Ordinal);
 	}
 
 	[Fact]

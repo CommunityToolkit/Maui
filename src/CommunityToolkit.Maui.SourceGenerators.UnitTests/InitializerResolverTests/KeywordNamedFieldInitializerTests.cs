@@ -69,7 +69,7 @@ public class KeywordNamedFieldInitializerTests : BaseTest
 		Assert.Contains("global::Probe.KeywordFieldView.@class", generatedSourceWithoutWhitespace, StringComparison.Ordinal);
 	}
 
-	// Expected to pass today: the member-access path copies Identifier.Text, which keeps the @, so it isolates the bug to the bare-identifier path.
+	// The qualified form takes the member-access path, so it guards that path separately from the bare identifier.
 	[Fact]
 	public void Control_QualifiedKeywordNamedConstInitializer_CompilesWithoutDiagnostics()
 	{

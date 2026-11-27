@@ -39,6 +39,32 @@ public class GeneratedBindablePropertyStaticConstructorValueTests : BaseTest
 	}
 
 	[Fact]
+	public void StringPropertyInitializedFromFieldWithInitializerThatTheStaticConstructorNeverAssigns_ReturnsTheInitializerValue()
+	{
+		var bindable = new StaticConstructorAssignedFieldsBindable();
+
+		Assert.Equal("untouched value", bindable.Untouched);
+	}
+
+	[Fact]
+	public void StringPropertyInitializedFromFieldWithInitializerThatTheStaticConstructorReassigns_ReturnsTheStaticConstructorValue()
+	{
+		var bindable = new StaticConstructorAssignedFieldsBindable();
+
+		Assert.Equal(StaticConstructorAssignedFieldsBindable.TitleAssignedInStaticConstructor, bindable.Reassigned);
+	}
+
+	[Fact]
+	public void ClearValueOnPropertyInitializedFromReassignedField_RestoresTheStaticConstructorValue()
+	{
+		var bindable = new StaticConstructorAssignedFieldsBindable { Reassigned = "changed" };
+
+		bindable.ClearValue(StaticConstructorAssignedFieldsBindable.ReassignedProperty);
+
+		Assert.Equal(StaticConstructorAssignedFieldsBindable.TitleAssignedInStaticConstructor, bindable.Reassigned);
+	}
+
+	[Fact]
 	public void ThicknessPropertyInitializedFromFieldAssignedInStaticConstructor_ReturnsTheStaticConstructorValue()
 	{
 		var bindable = new StaticConstructorAssignedFieldsBindable();
@@ -54,12 +80,15 @@ public partial class StaticConstructorAssignedFieldsBindable : BindableObject
 
 	static readonly string title;
 	static readonly Thickness inset;
+	static readonly string untouched = "untouched value";
+	static readonly string reassigned = "before";
 
 	// The generated BindableProperty fields are static field initializers, which C# runs before this constructor's body.
 	static StaticConstructorAssignedFieldsBindable()
 	{
 		title = TitleAssignedInStaticConstructor;
 		inset = new Thickness(InsetAssignedInStaticConstructor);
+		reassigned = TitleAssignedInStaticConstructor;
 	}
 
 	[BindableProperty]
@@ -70,6 +99,12 @@ public partial class StaticConstructorAssignedFieldsBindable : BindableObject
 
 	[BindableProperty]
 	public partial string ReadOnlyTitle { get; private set; } = title;
+
+	[BindableProperty]
+	public partial string Untouched { get; set; } = untouched;
+
+	[BindableProperty]
+	public partial string Reassigned { get; set; } = reassigned;
 
 	[BindableProperty]
 	public partial Thickness Inset { get; set; } = inset;

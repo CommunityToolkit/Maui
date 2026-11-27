@@ -296,6 +296,20 @@ public class GeneratedBindablePropertyDefaultValueConversionTests : BaseTest
 	}
 
 	[Fact]
+	public void FoldedNarrowIntegerInitializers_DefaultToTheirOwnTypes()
+	{
+		var host = new FoldedNarrowIntegerInitializerHost();
+
+		Assert.IsType<byte>(host.GetValue(FoldedNarrowIntegerInitializerHost.LevelProperty));
+		Assert.IsType<short>(host.GetValue(FoldedNarrowIntegerInitializerHost.OffsetProperty));
+		Assert.IsType<nint>(host.GetValue(FoldedNarrowIntegerInitializerHost.HandleProperty));
+		Assert.IsType<short>(host.GetValue(FoldedNarrowIntegerInitializerHost.TagProperty));
+		Assert.Equal((byte)5, host.Level);
+		Assert.Equal((short)-1, host.Offset);
+		Assert.Equal((nint)7, host.Handle);
+	}
+
+	[Fact]
 	public void BrushInitializer_DefaultsToTheConvertedBrush()
 	{
 		var first = new BrushInitializerHost();
@@ -351,179 +365,150 @@ public class GeneratedBindablePropertyDefaultValueConversionTests : BaseTest
 
 public enum ConversionMode { Off, On }
 
+public partial class FoldedNarrowIntegerInitializerHost : View
+{
+	[BindableProperty]
+	public partial byte Level { get; set; } = checked((byte)5);
+
+	[BindableProperty]
+	public partial short Offset { get; set; } = unchecked((short)-1);
+
+	[BindableProperty]
+	public partial nint Handle { get; set; } = checked((nint)7);
+
+	[BindableProperty]
+	public partial object Tag { get; set; } = unchecked((short)-1);
+}
+
 
 public partial class DoubleInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial double Amount { get; set; } = 1;
 }
 
 public partial class ReadOnlyDoubleInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial double Amount { get; private set; } = 1;
 }
 
 public partial class FloatInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial float Amount { get; set; } = 2;
 }
 
 public partial class ReadOnlyFloatInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial float Amount { get; private set; } = 2;
 }
 
 public partial class LongInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial long Amount { get; set; } = 1;
 }
 
 public partial class ReadOnlyLongInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial long Amount { get; private set; } = 1;
 }
 
 public partial class DecimalInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial decimal Amount { get; set; } = 3;
 }
 
 public partial class ReadOnlyDecimalInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial decimal Amount { get; private set; } = 3;
 }
 
 public partial class ByteInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial byte Amount { get; set; } = 1;
 }
 
 public partial class ReadOnlyByteInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial byte Amount { get; private set; } = 1;
 }
 
 public partial class ShortInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial short Amount { get; set; } = -1;
 }
 
 public partial class ReadOnlyShortInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial short Amount { get; private set; } = -1;
 }
 
 public partial class UIntInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial uint Amount { get; set; } = 1;
 }
 
 public partial class ReadOnlyUIntInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial uint Amount { get; private set; } = 1;
 }
 
 public partial class ULongInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial ulong Amount { get; set; } = 1;
 }
 
 public partial class ReadOnlyULongInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial ulong Amount { get; private set; } = 1;
 }
 
 public partial class NativeIntInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial nint Amount { get; set; } = 1;
 }
 
 public partial class ReadOnlyNativeIntInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial nint Amount { get; private set; } = 1;
 }
 
 public partial class NegatedDoubleInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial double Amount { get; set; } = -1;
 }
 
 public partial class ReadOnlyNegatedDoubleInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial double Amount { get; private set; } = -1;
 }
 
 public partial class ArithmeticDoubleInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial double Amount { get; set; } = 1 + 2;
 }
 
 public partial class ReadOnlyArithmeticDoubleInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial double Amount { get; private set; } = 1 + 2;
 }
@@ -546,64 +531,48 @@ public partial class ReadOnlyConstantDoubleInitializerHost : View
 
 public partial class NullableDoubleInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial double? Amount { get; set; } = 1;
 }
 
 public partial class ReadOnlyNullableDoubleInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial double? Amount { get; private set; } = 1;
 }
 
 public partial class EnumFromZeroInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial ConversionMode Amount { get; set; } = 0;
 }
 
 public partial class ReadOnlyEnumFromZeroInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial ConversionMode Amount { get; private set; } = 0;
 }
 
 public partial class EnumMemberInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial ConversionMode Amount { get; set; } = ConversionMode.On;
 }
 
 public partial class ReadOnlyEnumMemberInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial ConversionMode Amount { get; private set; } = ConversionMode.On;
 }
 
 public partial class ExactDoubleInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial double Amount { get; set; } = 1.0;
 }
 
 public partial class BoxedObjectInitializerHost : View
 {
-	public const int DefaultAmount = 4;
-
 	[BindableProperty]
 	public partial object Amount { get; set; } = 1;
 }

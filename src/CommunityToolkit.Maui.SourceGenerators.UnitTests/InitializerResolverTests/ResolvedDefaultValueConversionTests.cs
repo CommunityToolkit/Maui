@@ -32,6 +32,50 @@ public class ResolvedDefaultValueConversionTests
 		{ "string", "\"a\"", "\"a\"" },
 	};
 
+	// checked(...) and unchecked(...) are not resolved symbolically, so these take the constant-folding path.
+	public static TheoryData<string, string, string> FoldedNarrowIntegerCases { get; } = new()
+	{
+		{ "byte", "checked((byte)5)", "(byte)(5)" },
+		{ "sbyte", "checked((sbyte)-5)", "(sbyte)(-5)" },
+		{ "short", "unchecked((short)-1)", "(short)(-1)" },
+		{ "ushort", "checked((ushort)7)", "(ushort)(7)" },
+		{ "nint", "checked((nint)7)", "(nint)(7)" },
+		{ "nuint", "checked((nuint)7)", "(nuint)(7u)" },
+		{ "object", "unchecked((short)-1)", "(short)(-1)" },
+	};
+
+	[Theory]
+	[MemberData(nameof(FoldedNarrowIntegerCases))]
+	public void FoldedNarrowIntegerInitializer_IsCastToItsOwnType(string propertyType, string initializer, string expectedCastText)
+	{
+		var generatedSource = RunWithoutSpaces(CreateSource(propertyType, initializer, isReadOnly: false), "");
+
+		Assert.Contains(expectedCastText, generatedSource, StringComparison.Ordinal);
+	}
+
+	public static TheoryData<string, string, string> FoldedNarrowIntegerCompileCases { get; } = CreateFoldedNarrowIntegerCompileCases();
+
+	[Theory]
+	[MemberData(nameof(FoldedNarrowIntegerCompileCases))]
+	public void FoldedNarrowIntegerInitializers_CompileWithoutErrors(string cultureName, string propertyType, string initializer)
+	{
+		GeneratedCodeCompilation.AssertCompilesCleanly(CreateSource(propertyType, initializer, isReadOnly: false), cultureName, hostFileName);
+	}
+
+	static TheoryData<string, string, string> CreateFoldedNarrowIntegerCompileCases()
+	{
+		var cases = new TheoryData<string, string, string>();
+		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
+		{
+			foreach (var row in FoldedNarrowIntegerCases)
+			{
+				cases.Add(cultureName, row.Data.Item1, row.Data.Item2);
+			}
+		}
+
+		return cases;
+	}
+
 	[Theory]
 	[MemberData(nameof(NumericAndEnumConversionCases))]
 	public void InitializerNeedingAnImplicitConversion_IsCastToThePropertyType(string propertyType, string initializer, string expectedCastText)

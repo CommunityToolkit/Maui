@@ -81,6 +81,22 @@ public class GeneratedBindablePropertyInitializerShapeTests : BaseTest
 		Assert.Equal(1, host.Count);
 	}
 
+	[Fact]
+	public void BoxedFileLocalEnumInitializer_DefaultsToTheEnumMember()
+	{
+		var host = new FileLocalBoxedDefaultsHost();
+
+		Assert.Equal(FileLocalDefaults.Kind.B, host.Tag);
+	}
+
+	[Fact]
+	public void BoxedFileLocalStructInitializer_DefaultsToTheBoxedStruct()
+	{
+		var host = new FileLocalBoxedDefaultsHost();
+
+		Assert.IsType<FileLocalStruct>(host.Boxed);
+	}
+
 	sealed class CultureScope : IDisposable
 	{
 		readonly System.Globalization.CultureInfo previousCulture = System.Globalization.CultureInfo.CurrentCulture;
@@ -120,6 +136,20 @@ public partial class FileLocalDefaultsHost : View
 
 	[BindableProperty]
 	public partial int Count { get; set; } = (int)FileLocalDefaults.Kind.B;
+}
+
+file struct FileLocalStruct
+{
+	public int Number;
+}
+
+public partial class FileLocalBoxedDefaultsHost : View
+{
+	[BindableProperty]
+	public partial object Tag { get; set; } = FileLocalDefaults.Kind.B;
+
+	[BindableProperty]
+	public partial object Boxed { get; set; } = default(FileLocalStruct);
 }
 
 public partial class DoubleNegatedStaticFieldHost : View
