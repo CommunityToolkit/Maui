@@ -1,9 +1,14 @@
-namespace CommunityToolkit.Maui.Sample.Controls;
+namespace CommunityToolkit.Maui.Sample.Views;
 
 public partial class BindablePropertyDemoGauge : Label
 {
 	public const int MinimumLevel = 0;
 	public const int MaximumLevel = 10;
+
+	public BindablePropertyDemoGauge()
+	{
+		UpdateText();
+	}
 
 	[BindableProperty(DefaultBindingMode = BindingMode.TwoWay, PropertyChangedMethodName = nameof(OnLevelChanged), CoerceValueMethodName = nameof(CoerceLevel))]
 	public partial int Level { get; set; } = 5;
@@ -17,18 +22,13 @@ public partial class BindablePropertyDemoGauge : Label
 	[BindableProperty]
 	public partial string Summary { get; }
 
-	public BindablePropertyDemoGauge()
-	{
-		UpdateText();
-	}
-
 	static object CoerceLevel(BindableObject bindable, object value)
 		=> Math.Clamp((int)value, MinimumLevel, MaximumLevel);
 
 	static void OnLevelChanged(BindableObject bindable, object oldValue, object newValue)
 	{
 		var gauge = (BindablePropertyDemoGauge)bindable;
-		gauge.SetValue(changeCountPropertyKey, gauge.ChangeCount + 1);
+		gauge.ChangeCount++;
 		gauge.UpdateText();
 	}
 

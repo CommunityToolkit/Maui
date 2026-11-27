@@ -84,9 +84,11 @@
          the child; 10.0.20 through 10.0.110 and 11.0.0-rc.1 cast it. Remove this once the source generator adds the child. -->
     <MauiXaml Update="Pages\Layouts\StateContainerPage.xaml" Inflator="XamlC" />
 
-    <!-- BindablePropertySourceGeneratorsPage sets the attached properties of a host declared in this project. The XAML source generator
-         cannot see the Get and Set methods that [AttachedBindableProperty<T>] generates (one source generator cannot read another's output) and
-         reports MAUIX2002, so XamlC compiles this page: it runs after the C# compiler and sees them. -->
+    <!-- The XAML source generator recognizes [BindableProperty] (dotnet/maui#32597, matched by the full name
+         CommunityToolkit.Maui.BindablePropertyAttribute, so that attribute must keep its namespace and name) but not
+         [AttachedBindableProperty<T>]. It cannot see the generated EmphasisProperty, GetEmphasis and SetEmphasis of a host in this project and
+         reports MAUIX2002. XamlC runs after the C# compiler and sees them. MAUI 11 deprecates XamlC (MAUI1001).
+         Remove this once the XAML source generator recognizes [AttachedBindableProperty<T>]. -->
     <MauiXaml Update="Pages\Extensions\BindablePropertySourceGeneratorsPage.xaml" Inflator="XamlC" />
   </ItemGroup>
 

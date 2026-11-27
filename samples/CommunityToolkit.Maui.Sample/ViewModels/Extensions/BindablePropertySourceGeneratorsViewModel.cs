@@ -17,5 +17,5 @@ public partial class BindablePropertySourceGeneratorsViewModel : BaseViewModel
 	public partial int Emphasis { get; set; } = 2;
 
 	[ObservableProperty]
-	public partial int StampedOrder { get; set; }
+	public partial double AppliedFontSize { get; set; }
 }
