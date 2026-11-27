@@ -57,6 +57,7 @@ public class GeneratedBindablePropertyModifierTests : BaseTest
 
 		Assert.Equal("required", host.GetValue(RequiredModifierHost.NameProperty));
 		Assert.Equal("tag", host.Tag);
+		Assert.Equal("tag", host.GetValue(RequiredModifierHost.TagProperty));
 	}
 
 	[Fact]
@@ -65,6 +66,43 @@ public class GeneratedBindablePropertyModifierTests : BaseTest
 		var host = new NewVirtualModifierHost { Label = "new" };
 
 		Assert.Equal("new", host.GetValue(NewVirtualModifierHost.LabelProperty));
+		Assert.Equal("", ((ModifierBaseHost)host).Label);
+	}
+
+	[Fact]
+	public void OverrideOfABaseBindableProperty_CreatesASecondBindablePropertyThatTheBasePropertyDoesNotReach()
+	{
+		var host = new DerivedOverridingBindableHost();
+
+		host.Name = "derived";
+		host.SetValue(BaseBindableHost.NameProperty, "through base property");
+
+		Assert.NotSame(BaseBindableHost.NameProperty, DerivedOverridingBindableHost.NameProperty);
+		Assert.Equal("derived", host.GetValue(DerivedOverridingBindableHost.NameProperty));
+		Assert.Equal("derived", host.Name);
+	}
+
+	[Fact]
+	public void VirtualBindablePropertyWithCreatorInitializer_GivesEveryInstanceItsOwnDefaultThroughADerivedOverrideThatCallsBase()
+	{
+		var first = new DerivedCreatorVirtualHost();
+		var second = new DerivedCreatorVirtualHost();
+
+		Assert.Equal(new List<int> { 1 }, first.Items);
+		Assert.Equal(new List<int> { 1 }, second.Items);
+		Assert.NotSame(first.Items, second.Items);
+	}
+
+	[Fact]
+	public void OverrideBindablePropertyWithCreatorInitializer_ReadsItsInitializerAndRoundTrips()
+	{
+		var host = new OverridingCreatorHost();
+
+		Assert.Equal(new List<int> { 2 }, host.Items);
+
+		host.Items = new List<int> { 3 };
+
+		Assert.Equal(new List<int> { 3 }, host.GetValue(OverridingCreatorHost.ItemsProperty));
 	}
 
 	[Fact]
@@ -168,6 +206,44 @@ public partial class NewVirtualModifierHost : ModifierBaseHost
 {
 	[BindableProperty]
 	public new virtual partial string Label { get; set; } = "";
+}
+
+public partial class BaseBindableHost : BindableObject
+{
+	[BindableProperty]
+	public virtual partial string Name { get; set; } = "";
+}
+
+public partial class DerivedOverridingBindableHost : BaseBindableHost
+{
+	[BindableProperty]
+	public override partial string Name { get; set; } = "";
+}
+
+public partial class CreatorVirtualHost : BindableObject
+{
+	[BindableProperty]
+	public virtual partial List<int> Items { get; set; } = new List<int> { 1 };
+}
+
+public class DerivedCreatorVirtualHost : CreatorVirtualHost
+{
+	public override List<int> Items
+	{
+		get => base.Items;
+		set => base.Items = value;
+	}
+}
+
+public class CreatorOverrideBase : BindableObject
+{
+	public virtual List<int> Items { get; set; } = [];
+}
+
+public partial class OverridingCreatorHost : CreatorOverrideBase
+{
+	[BindableProperty]
+	public override partial List<int> Items { get; set; } = new List<int> { 2 };
 }
 
 public partial class PrivateGetterModifierHost : BindableObject

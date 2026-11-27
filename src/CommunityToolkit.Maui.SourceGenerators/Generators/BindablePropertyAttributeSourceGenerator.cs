@@ -417,7 +417,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			InitializerExpressionResolver.TryResolve(propertyDeclarationSyntax.Initializer.Value, semanticModel, out resolvedInitializer);
 		}
 
-		var bindablePropertyModel = CreateBindablePropertyModel(callbacks, attributeData, propertySymbol, doesContainNewKeyword, isReadOnlyBindableProperty, setterAccessibility, hasInitializer, propertyAccessibility, resolvedInitializer);
+		var bindablePropertyModel = CreateBindablePropertyModel(callbacks, attributeData, propertySymbol, propertyDeclarationSyntax, doesContainNewKeyword, isReadOnlyBindableProperty, setterAccessibility, hasInitializer, propertyAccessibility, resolvedInitializer);
 
 		if (hasInitializer && bindablePropertyModel.DefaultValueCreatorMethodName is not "null")
 		{
@@ -578,9 +578,14 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		};
 	}
 
-	static string GetModifierText(IPropertySymbol propertySymbol)
+	static string GetModifierText(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax)
 	{
 		var modifiers = new StringBuilder();
+		if (propertyDeclarationSyntax.Modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.UnsafeKeyword)))
+		{
+			modifiers.Append("unsafe ");
+		}
+
 		if (propertySymbol.IsRequired)
 		{
 			modifiers.Append("required ");
@@ -689,7 +694,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		return sb.ToString();
 	}
 
-	static BindablePropertyModel CreateBindablePropertyModel(CallbackResolution callbacks, in AttributeData attributeData, IPropertySymbol propertySymbol, in bool doesContainNewKeyword, in bool isReadOnly, in string? setterAccessibility, in bool hasInitializer, in string? propertyAccessibility, in string? resolvedInitializerExpression)
+	static BindablePropertyModel CreateBindablePropertyModel(CallbackResolution callbacks, in AttributeData attributeData, IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, in bool doesContainNewKeyword, in bool isReadOnly, in string? setterAccessibility, in bool hasInitializer, in string? propertyAccessibility, in string? resolvedInitializerExpression)
 	{
 		var declaringType = propertySymbol.ContainingType;
 		var propertyName = propertySymbol.Name;
@@ -709,7 +714,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		// Nullable Reference Types cannot be used in the `typeof()` operator
 		var nonNullableReturnTypeName = GetFormattedReturnType(ConvertToNonNullableTypeSymbol(returnType));
 
-		return new BindablePropertyModel(propertyName, GetFormattedReturnType(returnType), nonNullableReturnTypeName, declaringType.ToString(), defaultBindingMode, validateValueMethodName, propertyChangedMethodName, propertyChangingMethodName, coerceValueMethodName, defaultValueCreatorMethodName, newKeywordText, isReadOnly, setterAccessibility, hasInitializer, propertyAccessibility, effectiveResolvedInitializer, IsObsolete(propertySymbol), GetModifierText(propertySymbol), propertySymbol.SetMethod?.IsInitOnly is true, GetGetterAccessibility(propertySymbol));
+		return new BindablePropertyModel(propertyName, GetFormattedReturnType(returnType), nonNullableReturnTypeName, declaringType.ToString(), defaultBindingMode, validateValueMethodName, propertyChangedMethodName, propertyChangingMethodName, coerceValueMethodName, defaultValueCreatorMethodName, newKeywordText, isReadOnly, setterAccessibility, hasInitializer, propertyAccessibility, effectiveResolvedInitializer, IsObsolete(propertySymbol), GetModifierText(propertySymbol, propertyDeclarationSyntax), propertySymbol.SetMethod?.IsInitOnly is true, GetGetterAccessibility(propertySymbol));
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]

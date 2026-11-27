@@ -35,7 +35,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 #endif
 
 		var classProvider = context.SyntaxProvider.ForAttributeWithMetadataName("CommunityToolkit.Maui.AttachedBindablePropertyAttribute`1",
-				IsNonEmptyClassDeclarationSyntax, SemanticTransform)
+				IsNonEmptyClassOrRecordDeclarationSyntax, SemanticTransform)
 			.Where(static x => x.ClassInformation != default || !x.BindableProperties.IsEmpty)
 			.WithTrackingName(classModelsTrackingName)
 			.Collect();
@@ -358,9 +358,9 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static AttachedBindablePropertySemanticValues SemanticTransform(GeneratorAttributeSyntaxContext context, CancellationToken cancellationToken)
 	{
-		var classDeclarationSyntax = (TypeDeclarationSyntax)context.TargetNode;
+		var typeDeclarationSyntax = (TypeDeclarationSyntax)context.TargetNode;
 		var semanticModel = context.SemanticModel;
-		var classSymbol = (INamedTypeSymbol?)ModelExtensions.GetDeclaredSymbol(semanticModel, classDeclarationSyntax, cancellationToken);
+		var classSymbol = (INamedTypeSymbol?)ModelExtensions.GetDeclaredSymbol(semanticModel, typeDeclarationSyntax, cancellationToken);
 
 		if (classSymbol is null)
 		{
@@ -402,6 +402,14 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		var attachedBindablePropertyModels = ImmutableArray.CreateBuilder<AttachedBindablePropertyModel>(attributes.Length);
 		var diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
+
+		// Records compiled without a generated partial in 17.0.0, so emitting one would break their build with CS0260.
+		if (IsRecordWithNonPartialDeclaration(classSymbol, cancellationToken))
+		{
+			diagnostics.Add(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.NonPartialAttachedPropertyRecordHost, classSymbol.Locations.FirstOrDefault(), classSymbol.Name));
+			return new(classInfo, ImmutableArray<AttachedBindablePropertyModel>.Empty, diagnostics.ToImmutable());
+		}
+
 		var allHostAttributes = GetAllAttachedAttributesOfHost(classSymbol);
 
 		foreach (var attributeData in attributes)
@@ -438,6 +446,24 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 	static bool IsAttachedBindablePropertyAttribute(AttributeData attributeData) =>
 		attributeData.AttributeClass?.OriginalDefinition is { MetadataName: "AttachedBindablePropertyAttribute`1", ContainingNamespace: { Name: "Maui", ContainingNamespace.Name: "CommunityToolkit" } };
+
+	static bool IsRecordWithNonPartialDeclaration(INamedTypeSymbol hostSymbol, CancellationToken cancellationToken)
+	{
+		if (!hostSymbol.IsRecord)
+		{
+			return false;
+		}
+
+		foreach (var reference in hostSymbol.DeclaringSyntaxReferences)
+		{
+			if (reference.GetSyntax(cancellationToken) is TypeDeclarationSyntax declaration && !declaration.Modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
 
 	static bool IsHostFileLocal(INamedTypeSymbol hostSymbol)
 	{
@@ -786,10 +812,10 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	static bool IsNonEmptyClassDeclarationSyntax(SyntaxNode node, CancellationToken cancellationToken)
+	static bool IsNonEmptyClassOrRecordDeclarationSyntax(SyntaxNode node, CancellationToken cancellationToken)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
-		return node is ClassDeclarationSyntax { AttributeLists.Count: > 0 } or RecordDeclarationSyntax { AttributeLists.Count: > 0 };
+		return node is ClassDeclarationSyntax { AttributeLists.Count: > 0 } or RecordDeclarationSyntax { AttributeLists.Count: > 0, ClassOrStructKeyword.RawKind: not (int)SyntaxKind.StructKeyword };
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]

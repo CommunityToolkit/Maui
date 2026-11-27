@@ -1,3 +1,4 @@
+using Microsoft.CodeAnalysis;
 using Xunit;
 
 namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
@@ -67,10 +68,65 @@ public class ModifierAndHostKeywordTests : BaseTest
 	[MemberData(nameof(HostCases))]
 	public void AttachedBindablePropertyOnHost_EmitsTheHostsRealKeywordAndCompilesCleanly(string cultureName, string source, string expectedHeader)
 	{
+		GeneratedCodeCompilation.AssertCompilesCleanly(source, cultureName, "Probe.");
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+		Assert.Contains(result.Sources.Values, generated => generated.Contains(expectedHeader, StringComparison.Ordinal));
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void BindablePropertyWithUnsafeModifier_CopiesTheModifierAndCompilesCleanly(string cultureName)
+	{
+		const string source = sourcePrefix + "public partial class UnsafeView : View { [BindableProperty] public unsafe partial int A { get; set; } }";
+
+		GeneratedCodeCompilation.AssertCompilesCleanlyAllowingUnsafe(source, cultureName, "Probe.");
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void OverrideOfABaseBindableProperty_CompilesAndReportsOnlyTheHidingWarningWithoutTheShippedPragma(string cultureName)
+	{
+		const string source = sourcePrefix +
+			"""
+			public partial class BaseView : View { [BindableProperty] public virtual partial string A { get; set; } = ""; }
+			public partial class DerivedView : BaseView { [BindableProperty] public override partial string A { get; set; } = ""; }
+			""";
+
+		GeneratedCodeCompilation.AssertCompilesCleanly(source, cultureName, "Probe.");
+
+		var strict = GeneratedCodeCompilation.RunStrict(source, cultureName);
+		Assert.Contains(strict.Findings, static finding => finding.Id is "CS0108");
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void AttachedBindablePropertyOnNonPartialRecord_GeneratesNothingAndReportsAnInfoOnTheHost(string cultureName)
+	{
+		const string source =
+			"""
+			using CommunityToolkit.Maui;
+
+			namespace Probe;
+
+			[AttachedBindableProperty<int>("Foo")]
+			public record NonPartialRecord;
+			""";
+
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
-		Assert.Empty(result.Diagnostics);
-		Assert.Contains(result.Sources.Values, generated => generated.Contains(expectedHeader, StringComparison.Ordinal));
+		Assert.Empty(result.Findings);
+		Assert.DoesNotContain(result.Sources.Values, static generated => generated.Contains("NonPartialRecord", StringComparison.Ordinal));
+		var info = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG026");
+		Assert.Equal(DiagnosticSeverity.Info, info.Severity);
+		Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, info.FilePath);
+		Assert.Equal(5, info.LineSpan.Start.Line);
 	}
 
 	public static TheoryData<string, string, string> HostCases { get; } = CreateHostCases();
@@ -111,6 +167,10 @@ public class ModifierAndHostKeywordTests : BaseTest
 			("public partial record Host { [AttachedBindableProperty<int>(\"Foo\")] public Host() { } }", "partial record Host"),
 			("public partial record struct Host { [AttachedBindableProperty<int>(\"Foo\")] public Host(int value) : this() { } }", "partial record struct Host"),
 			("public partial struct Host { [AttachedBindableProperty<int>(\"Foo\")] public Host(int value) { } }", "partial struct Host"),
+			("public partial record PrimaryHost(int X) { [AttachedBindableProperty<int>(\"Foo\")] public PrimaryHost() : this(0) { } }", "partial record PrimaryHost"),
+			("[AttachedBindableProperty<int>(\"Foo\")] public partial record GenericHost<T> { }", "partial record GenericHost"),
+			("[AttachedBindableProperty<int>(\"Foo\", PropertyChangedMethodName = nameof(OnChanged))] public partial record CallbackRecordHost { static void OnChanged(BindableObject bindable, object oldValue, object newValue) { } }", "partial record CallbackRecordHost"),
+			("public partial struct CallbackStructHost { [AttachedBindableProperty<int>(\"Foo\", PropertyChangedMethodName = nameof(OnChanged))] public CallbackStructHost(int value) { } static void OnChanged(BindableObject bindable, object oldValue, object newValue) { } }", "partial struct CallbackStructHost"),
 			("public partial class Outer { public partial record Host { [AttachedBindableProperty<int>(\"Foo\")] public Host() { } } }", "partial record Host")
 		};
 
@@ -138,5 +198,13 @@ public class ModifierAndHostKeywordTests : BaseTest
 		return data;
 	}
 
-	static string GetHostAccessPath(string source) => source.StartsWith("public partial class Outer", StringComparison.Ordinal) ? "Outer.Host" : "Host";
+	static string GetHostAccessPath(string source) => source switch
+	{
+		_ when source.StartsWith("public partial class Outer", StringComparison.Ordinal) => "Outer.Host",
+		_ when source.Contains("PrimaryHost", StringComparison.Ordinal) => "PrimaryHost",
+		_ when source.Contains("GenericHost", StringComparison.Ordinal) => "GenericHost<int>",
+		_ when source.Contains("CallbackRecordHost", StringComparison.Ordinal) => "CallbackRecordHost",
+		_ when source.Contains("CallbackStructHost", StringComparison.Ordinal) => "CallbackStructHost",
+		_ => "Host"
+	};
 }

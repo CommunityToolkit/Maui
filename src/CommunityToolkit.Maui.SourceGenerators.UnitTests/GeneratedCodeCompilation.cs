@@ -23,13 +23,13 @@ static partial class GeneratedCodeCompilation
 
 	public const string DefaultSourceFilePath = "UserSource.cs";
 
-	public static GeneratedCodeResult Run(string source, string cultureName, CancellationToken cancellationToken, IReadOnlyList<MetadataReference>? extraReferences = null, bool isStrict = false, LanguageVersion languageVersion = LanguageVersion.Preview) =>
-		Run([new UserSourceFile(DefaultSourceFilePath, source)], cultureName, cancellationToken, extraReferences, isStrict, languageVersion);
+	public static GeneratedCodeResult Run(string source, string cultureName, CancellationToken cancellationToken, IReadOnlyList<MetadataReference>? extraReferences = null, bool isStrict = false, LanguageVersion languageVersion = LanguageVersion.Preview, bool allowUnsafe = false) =>
+		Run([new UserSourceFile(DefaultSourceFilePath, source)], cultureName, cancellationToken, extraReferences, isStrict, languageVersion, allowUnsafe);
 
 	/// <summary>
 	/// Runs the generators over several source files, for example partial classes declared across files.
 	/// </summary>
-	public static GeneratedCodeResult Run(IReadOnlyList<UserSourceFile> sourceFiles, string cultureName, CancellationToken cancellationToken, IReadOnlyList<MetadataReference>? extraReferences = null, bool isStrict = false, LanguageVersion languageVersion = LanguageVersion.Preview)
+	public static GeneratedCodeResult Run(IReadOnlyList<UserSourceFile> sourceFiles, string cultureName, CancellationToken cancellationToken, IReadOnlyList<MetadataReference>? extraReferences = null, bool isStrict = false, LanguageVersion languageVersion = LanguageVersion.Preview, bool allowUnsafe = false)
 	{
 		var originalCulture = CultureInfo.CurrentCulture;
 		var originalUiCulture = CultureInfo.CurrentUICulture;
@@ -43,7 +43,7 @@ static partial class GeneratedCodeCompilation
 				"GeneratedCodeAssembly",
 				sourceFiles.Select(file => CSharpSyntaxTree.ParseText(SourceText.From(file.Text, Encoding.UTF8), parseOptions, file.Path, cancellationToken)),
 				[.. GeneratorCultureTests.GetReferences(), .. extraReferences ?? []],
-				new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable, warningLevel: 9999)
+				new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable, warningLevel: 9999, allowUnsafe: allowUnsafe)
 					.WithSpecificDiagnosticOptions(new Dictionary<string, ReportDiagnostic>
 					{
 						{ BindablePropertyDiagnostic.BindablePropertyAttributeExperimentalDiagnosticId, ReportDiagnostic.Suppress }
@@ -89,17 +89,23 @@ static partial class GeneratedCodeCompilation
 	public static void AssertCompilesCleanly(string source, string cultureName, params string[] expectedFileNameFragments) =>
 		AssertCompilesCleanly(source, cultureName, [], [], expectedFileNameFragments);
 
+	public static void AssertCompilesCleanlyAllowingUnsafe(string source, string cultureName, params string[] expectedFileNameFragments) =>
+		AssertCompilesCleanly(source, cultureName, [], [], allowUnsafe: true, expectedFileNameFragments);
+
 	/// <summary>
 	/// The shipped output must report nothing; the strict output may report only the known categories and the diagnostic IDs the source itself declares.
 	/// </summary>
-	public static void AssertCompilesCleanly(string source, string cultureName, IReadOnlyList<MetadataReference> extraReferences, IReadOnlyList<string> additionalExpectedIds, params string[] expectedFileNameFragments)
+	public static void AssertCompilesCleanly(string source, string cultureName, IReadOnlyList<MetadataReference> extraReferences, IReadOnlyList<string> additionalExpectedIds, params string[] expectedFileNameFragments) =>
+		AssertCompilesCleanly(source, cultureName, extraReferences, additionalExpectedIds, allowUnsafe: false, expectedFileNameFragments);
+
+	static void AssertCompilesCleanly(string source, string cultureName, IReadOnlyList<MetadataReference> extraReferences, IReadOnlyList<string> additionalExpectedIds, bool allowUnsafe, params string[] expectedFileNameFragments)
 	{
-		var shipped = Run(source, cultureName, TestContext.Current.CancellationToken, extraReferences);
+		var shipped = Run(source, cultureName, TestContext.Current.CancellationToken, extraReferences, allowUnsafe: allowUnsafe);
 
 		Assert.True(shipped.Diagnostics.Count == 0, string.Join(Environment.NewLine, shipped.Diagnostics));
 		AssertContainsFiles(shipped, expectedFileNameFragments);
 
-		var strict = RunStrict(source, cultureName, extraReferences);
+		var strict = Run(source, cultureName, TestContext.Current.CancellationToken, extraReferences, isStrict: true, allowUnsafe: allowUnsafe);
 		var expectedIds = GetExpectedStrictIds(source, additionalExpectedIds);
 		var unexpected = strict.Findings.Where(finding => !expectedIds.Contains(finding.Id)).Select(static finding => finding.Text).ToList();
 

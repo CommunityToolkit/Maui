@@ -177,6 +177,14 @@ static class BindablePropertyGeneratorDiagnostics
 		DiagnosticSeverity.Error,
 		true);
 
+	public static readonly DiagnosticDescriptor NonPartialAttachedPropertyRecordHost = new(
+		"MCTSG026",
+		"[AttachedBindableProperty] record host is not partial",
+		"The record '{0}' is not partial, so no members are generated for [AttachedBindableProperty]; make the host partial so [AttachedBindableProperty] can generate its members",
+		category,
+		DiagnosticSeverity.Info,
+		true);
+
 	static readonly ImmutableDictionary<string, DiagnosticDescriptor> descriptorsById = ImmutableDictionary.CreateRange(StringComparer.Ordinal,
 	[
 		CreateEntry(UnsupportedPropertyAccessibility),
@@ -200,6 +208,7 @@ static class BindablePropertyGeneratorDiagnostics
 		CreateEntry(FileLocalCallbackType),
 		CreateEntry(CallbackTypeIsUnboundGeneric),
 		CreateEntry(CallbackMethodHasNoBody),
+		CreateEntry(NonPartialAttachedPropertyRecordHost),
 	]);
 
 	public static void Report(SourceProductionContext context, EquatableArray<DiagnosticInfo> diagnostics)
