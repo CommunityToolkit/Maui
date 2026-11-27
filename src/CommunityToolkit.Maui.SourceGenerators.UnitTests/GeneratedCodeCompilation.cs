@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using CommunityToolkit.Maui.SourceGenerators.Generators;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
 using Xunit;
 
@@ -23,13 +24,13 @@ static partial class GeneratedCodeCompilation
 
 	public const string DefaultSourceFilePath = "UserSource.cs";
 
-	public static GeneratedCodeResult Run(string source, string cultureName, CancellationToken cancellationToken, IReadOnlyList<MetadataReference>? extraReferences = null, bool isStrict = false, LanguageVersion languageVersion = LanguageVersion.Preview, bool allowUnsafe = false) =>
-		Run([new UserSourceFile(DefaultSourceFilePath, source)], cultureName, cancellationToken, extraReferences, isStrict, languageVersion, allowUnsafe);
+	public static GeneratedCodeResult Run(string source, string cultureName, CancellationToken cancellationToken, IReadOnlyList<MetadataReference>? extraReferences = null, bool isStrict = false, LanguageVersion languageVersion = LanguageVersion.Preview, bool allowUnsafe = false, IReadOnlyList<IIncrementalGenerator>? extraGenerators = null) =>
+		Run([new UserSourceFile(DefaultSourceFilePath, source)], cultureName, cancellationToken, extraReferences, isStrict, languageVersion, allowUnsafe, extraGenerators);
 
 	/// <summary>
 	/// Runs the generators over several source files, for example partial classes declared across files.
 	/// </summary>
-	public static GeneratedCodeResult Run(IReadOnlyList<UserSourceFile> sourceFiles, string cultureName, CancellationToken cancellationToken, IReadOnlyList<MetadataReference>? extraReferences = null, bool isStrict = false, LanguageVersion languageVersion = LanguageVersion.Preview, bool allowUnsafe = false)
+	public static GeneratedCodeResult Run(IReadOnlyList<UserSourceFile> sourceFiles, string cultureName, CancellationToken cancellationToken, IReadOnlyList<MetadataReference>? extraReferences = null, bool isStrict = false, LanguageVersion languageVersion = LanguageVersion.Preview, bool allowUnsafe = false, IReadOnlyList<IIncrementalGenerator>? extraGenerators = null)
 	{
 		var originalCulture = CultureInfo.CurrentCulture;
 		var originalUiCulture = CultureInfo.CurrentUICulture;
@@ -50,7 +51,7 @@ static partial class GeneratedCodeCompilation
 					}));
 
 			var driver = CSharpGeneratorDriver.Create(
-				[new BindablePropertyAttributeSourceGenerator().AsSourceGenerator(), new AttachedBindablePropertyAttributeSourceGenerator().AsSourceGenerator(), new TextColorToGenerator().AsSourceGenerator()],
+				[new BindablePropertyAttributeSourceGenerator().AsSourceGenerator(), new AttachedBindablePropertyAttributeSourceGenerator().AsSourceGenerator(), new TextColorToGenerator().AsSourceGenerator(), .. (extraGenerators ?? []).Select(static generator => generator.AsSourceGenerator())],
 				parseOptions: parseOptions);
 			driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var generatorDiagnostics, cancellationToken);
 
@@ -63,8 +64,16 @@ static partial class GeneratedCodeCompilation
 			var generatedSources = generatedTrees.ToDictionary(static tree => GetGeneratorFolderAndFileName(tree.FilePath), tree => tree.GetText(cancellationToken).ToString(), StringComparer.Ordinal);
 			var generatedPaths = generatedTrees.Select(static tree => tree.FilePath).ToHashSet(StringComparer.Ordinal);
 
+			// Analyzers see the compilation after every generator has run, exactly like in a real build.
+			var analyzerDiagnostics = outputCompilation
+				.WithAnalyzers([new BindablePropertyCallbackAnalyzer()])
+				.GetAnalyzerDiagnosticsAsync(cancellationToken)
+				.GetAwaiter()
+				.GetResult();
+
 			var compilationAndGeneratorDiagnostics = outputCompilation.GetDiagnostics(cancellationToken)
 				.Concat(generatorDiagnostics)
+				.Concat(analyzerDiagnostics)
 				.ToList();
 
 			var diagnostics = compilationAndGeneratorDiagnostics

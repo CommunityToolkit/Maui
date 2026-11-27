@@ -538,9 +538,8 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		var fileLocalHostType = GeneratedTypeNames.FindFileLocalType(hostSymbol);
 		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, hostSymbol.Name, fileLocalHostType?.Name, cancellationToken);
-		if (!callbacks.Diagnostics.IsEmpty)
+		if (!callbacks.CanBeGenerated)
 		{
-			diagnostics.AddRange(callbacks.Diagnostics);
 			return false;
 		}
 

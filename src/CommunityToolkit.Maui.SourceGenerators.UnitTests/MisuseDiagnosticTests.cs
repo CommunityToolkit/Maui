@@ -1547,8 +1547,10 @@ public class MisuseDiagnosticTests
 		Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, toolkitDiagnostic.FilePath);
 		Assert.True(toolkitDiagnostic.LineSpan.Start.Line == expectedLine, $"[{cultureName}] {expectedId} is on line {toolkitDiagnostic.LineSpan.Start.Line}, expected line {expectedLine} (\"{lineMarker}\"):{Environment.NewLine}{report}");
 
+		// A missing callback or a body-less partial one is written by name, because another generator may still supply it; the user's own error is the MCTSG diagnostic.
+		var isCallbackAnotherGeneratorCouldSupply = expectedId is callbackNotFoundId or callbackHasNoBodyId;
 		var errorsInGeneratedFiles = result.AllDiagnostics.Where(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error && diagnostic.FilePath != GeneratedCodeCompilation.DefaultSourceFilePath).ToList();
-		Assert.True(errorsInGeneratedFiles.Count is 0, $"[{cultureName}] The generated files have errors:{Environment.NewLine}{report}");
+		Assert.True(isCallbackAnotherGeneratorCouldSupply || errorsInGeneratedFiles.Count is 0, $"[{cultureName}] The generated files have errors:{Environment.NewLine}{report}");
 	}
 
 	static TheoryData<bool, string> CreateTwoGlobalUsingStaticTypesCases()

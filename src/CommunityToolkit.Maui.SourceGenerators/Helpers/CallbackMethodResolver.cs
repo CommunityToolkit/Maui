@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 
 /// <summary>
-/// Checks the callback names of [BindableProperty] and [AttachedBindableProperty] against the declaring type with C# rules, so a mistake is reported on the user's attribute instead of inside the generated file.
+/// Checks the callback names of [BindableProperty] and [AttachedBindableProperty] against the declaring type with C# rules. The generators use the expressions; the callback analyzer reports the diagnostics, because only it sees the code that other generators write.
 /// </summary>
 static class CallbackMethodResolver
 {
@@ -522,5 +522,8 @@ static class CallbackMethodResolver
 
 public sealed record CallbackResolution(ImmutableDictionary<string, string> Expressions, ImmutableArray<DiagnosticInfo> Diagnostics)
 {
+	// A callback that is missing or has no body can still be written by another source generator, which runs after this one sees the compilation; every other problem can only be fixed in the user's code.
+	public bool CanBeGenerated => Diagnostics.All(static diagnostic => diagnostic.DescriptorId == BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound.Id || diagnostic.DescriptorId == BindablePropertyGeneratorDiagnostics.CallbackMethodHasNoBody.Id);
+
 	public string GetExpression(string argumentName) => Expressions[argumentName];
 }

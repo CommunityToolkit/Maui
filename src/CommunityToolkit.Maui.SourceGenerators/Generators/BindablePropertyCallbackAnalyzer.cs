@@ -1,0 +1,112 @@
+using System.Collections.Immutable;
+using CommunityToolkit.Maui.SourceGenerators.Helpers;
+using CommunityToolkit.Maui.SourceGenerators.Models;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
+
+namespace CommunityToolkit.Maui.SourceGenerators;
+
+/// <summary>
+/// Reports the callback rules (MCTSG010, MCTSG011, MCTSG012, MCTSG023, MCTSG024, MCTSG025) of [BindableProperty] and [AttachedBindableProperty].
+/// An analyzer runs after every source generator, so a callback that another generator writes resolves, and #pragma, [SuppressMessage] and .editorconfig work.
+/// </summary>
+[DiagnosticAnalyzer(Microsoft.CodeAnalysis.LanguageNames.CSharp)]
+public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
+{
+	const string bindablePropertyAttributeMetadataName = "CommunityToolkit.Maui.BindablePropertyAttribute";
+	const string attachedBindablePropertyAttributeMetadataName = "CommunityToolkit.Maui.AttachedBindablePropertyAttribute`1";
+
+	static readonly ImmutableArray<DiagnosticDescriptor> supportedDiagnostics =
+	[
+		BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound,
+		BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic,
+		BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch,
+		BindablePropertyGeneratorDiagnostics.FileLocalCallbackType,
+		BindablePropertyGeneratorDiagnostics.CallbackTypeIsUnboundGeneric,
+		BindablePropertyGeneratorDiagnostics.CallbackMethodHasNoBody,
+	];
+
+	public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => supportedDiagnostics;
+
+	public override void Initialize(AnalysisContext context)
+	{
+		context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+		context.EnableConcurrentExecution();
+		context.RegisterCompilationStartAction(static compilationContext =>
+		{
+			var compilation = compilationContext.Compilation;
+			if (compilation.GetTypeByMetadataName(bindablePropertyAttributeMetadataName) is null && compilation.GetTypeByMetadataName(attachedBindablePropertyAttributeMetadataName) is null)
+			{
+				return;
+			}
+
+			compilationContext.RegisterSymbolAction(AnalyzeProperty, SymbolKind.Property);
+			compilationContext.RegisterSymbolAction(AnalyzeType, SymbolKind.NamedType);
+			compilationContext.RegisterSymbolAction(AnalyzeConstructor, SymbolKind.Method);
+		});
+	}
+
+	static void AnalyzeProperty(SymbolAnalysisContext context)
+	{
+		var property = (IPropertySymbol)context.Symbol;
+		if (property.IsIndexer)
+		{
+			return;
+		}
+
+		// A duplicated attribute is already a compiler error (CS0579); the generator uses the first one, so does this analyzer.
+		var attributeData = property.GetAttributes().FirstOrDefault(static attribute => SymbolMatching.IsAttribute(attribute, bindablePropertyAttributeMetadataName));
+		if (attributeData is not null)
+		{
+			ReportCallbackDiagnostics(context, attributeData, property.ContainingType.Name, fileLocalHostName: null);
+		}
+	}
+
+	static void AnalyzeType(SymbolAnalysisContext context) =>
+		ReportAttachedCallbackDiagnostics(context, (INamedTypeSymbol)context.Symbol);
+
+	static void AnalyzeConstructor(SymbolAnalysisContext context)
+	{
+		var method = (IMethodSymbol)context.Symbol;
+		if (method.MethodKind is MethodKind.Constructor)
+		{
+			ReportAttachedCallbackDiagnostics(context, method.ContainingType, method.GetAttributes());
+		}
+	}
+
+	static void ReportAttachedCallbackDiagnostics(SymbolAnalysisContext context, INamedTypeSymbol hostSymbol) =>
+		ReportAttachedCallbackDiagnostics(context, hostSymbol, hostSymbol.GetAttributes());
+
+	static void ReportAttachedCallbackDiagnostics(SymbolAnalysisContext context, INamedTypeSymbol hostSymbol, ImmutableArray<AttributeData> attributes)
+	{
+		var fileLocalHostName = GeneratedTypeNames.FindFileLocalType(hostSymbol)?.Name;
+		foreach (var attributeData in attributes)
+		{
+			if (SymbolMatching.IsAttribute(attributeData, attachedBindablePropertyAttributeMetadataName) && attributeData.ConstructorArguments.Length is not 0)
+			{
+				ReportCallbackDiagnostics(context, attributeData, hostSymbol.Name, fileLocalHostName);
+			}
+		}
+	}
+
+	static void ReportCallbackDiagnostics(SymbolAnalysisContext context, AttributeData attributeData, string declaringTypeName, string? fileLocalHostName)
+	{
+		if (attributeData.ApplicationSyntaxReference is not SyntaxReference attributeReference || attributeReference.GetSyntax(context.CancellationToken) is not AttributeSyntax attributeSyntax)
+		{
+			return;
+		}
+
+		// A symbol action has no semantic model, and the analyzer driver already serves the shared cached model through Compilation.GetSemanticModel.
+#pragma warning disable RS1030
+		var semanticModel = context.Compilation.GetSemanticModel(attributeSyntax.SyntaxTree);
+#pragma warning restore RS1030
+		var resolution = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, declaringTypeName, fileLocalHostName, context.CancellationToken);
+		foreach (var diagnosticInfo in resolution.Diagnostics)
+		{
+			var location = diagnosticInfo.FilePath.Length is 0 ? attributeSyntax.GetLocation() : Location.Create(attributeSyntax.SyntaxTree, diagnosticInfo.TextSpan);
+			var descriptor = BindablePropertyGeneratorDiagnostics.DescriptorsById[diagnosticInfo.DescriptorId];
+			context.ReportDiagnostic(Diagnostic.Create(descriptor, location, diagnosticInfo.MessageArguments.AsImmutableArray().Cast<object?>().ToArray()));
+		}
+	}
+}

@@ -406,9 +406,9 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		var attributeData = context.Attributes[0];
 
 		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, propertySymbol.ContainingType.Name, null, cancellationToken);
-		if (!callbacks.Diagnostics.IsEmpty)
+		if (!callbacks.CanBeGenerated)
 		{
-			return new(propertyInfo, ImmutableArray<BindablePropertyModel>.Empty, callbacks.Diagnostics);
+			return new(propertyInfo, ImmutableArray<BindablePropertyModel>.Empty, ImmutableArray<DiagnosticInfo>.Empty);
 		}
 
 		// Resolve initializer expression to a fully qualified string for use as defaultValue
