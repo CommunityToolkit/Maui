@@ -122,6 +122,9 @@ sealed class AnimatedValueWriter
 	// A run started inside the end write writes its first frame there too, which hides the answer to the end write, so that run's own end write decides the end
 	bool hasARunStartedInsideTheLastWriteWrittenThere;
 
+	// Between the runs' writes, a write below the handler's specificity first removes the frame (M2), so its PropertyChanging shows the value under it
+	bool doesTheNextWriteOutsideTheRunsWritesRankBelowTheHandlersSpecificity;
+
 	public AnimatedValueWriter(VisualElement view, BindableProperty property)
 	{
 		this.view = view;
@@ -141,6 +144,12 @@ sealed class AnimatedValueWriter
 	public double UnderlyingValue { get; private set; }
 
 	public int OtherWritersWriteCount { get; private set; }
+
+	// A TwoWay binding writes at the handler's specificity (M1), so a translation can tell its answer to a frame, written between frames by a source that posts
+	// its PropertyChanged, from the app's write (AnimationWriteContract.md, Translation frames)
+	public int WritesOutsideTheRunsWritesBelowTheHandlersSpecificityCount { get; private set; }
+
+	public bool WasTheRunsLastWriteAnsweredInsideIt => wasTheLastWriteAnswered || wasTheLastWriteWrittenBack;
 
 	public double ReadValue() => (double)view.GetValue(property);
 
@@ -436,6 +445,11 @@ sealed class AnimatedValueWriter
 
 		if (!isTheLastNotifiedChangeTheRunsOwn)
 		{
+			if (writeDepth is 0 && doesTheNextWriteOutsideTheRunsWritesRankBelowTheHandlersSpecificity)
+			{
+				WritesOutsideTheRunsWritesBelowTheHandlersSpecificityCount++;
+			}
+
 			if (isAnAnswerToTheRunsWrite && doesTheChangeRankBelowTheRunsWrites)
 			{
 				answersAwaitedBelowTheRunsWrites--;
@@ -477,16 +491,24 @@ sealed class AnimatedValueWriter
 		}
 
 		doesTheNextChangeRankBelowTheRunsWrites = false;
+		doesTheNextWriteOutsideTheRunsWritesRankBelowTheHandlersSpecificity = false;
 	}
 
 	void RecordPropertyChanging(object? sender, Microsoft.Maui.Controls.PropertyChangingEventArgs e)
 	{
-		if (e.PropertyName != property.PropertyName || writeDepth is 0)
+		if (e.PropertyName != property.PropertyName)
 		{
 			return;
 		}
 
 		var storedValue = view.GetValue(property);
+
+		if (writeDepth is 0)
+		{
+			doesTheNextWriteOutsideTheRunsWritesRankBelowTheHandlersSpecificity = (double)storedValue != lastNotifiedValue;
+			return;
+		}
+
 		doesTheNextChangeRankBelowTheRunsWrites = !IsSameStoredValue(storedValue, lastSeenValue) && !boxesWrittenInTheCurrentWrite.Exists(box => ReferenceEquals(box, storedValue));
 		valueFoundUnderTheRunsWritesByTheNextChange = (double)storedValue;
 	}
@@ -686,6 +708,12 @@ sealed class AnimatedValueWriter
 
 	void RecordStoredValue(double storedValue)
 	{
+		// A write that changes the value without a PropertyChanged was stored under another entry, below the handler's specificity (M2)
+		if (storedValue != lastNotifiedValue)
+		{
+			WritesOutsideTheRunsWritesBelowTheHandlersSpecificityCount++;
+		}
+
 		if (!IsQueuedBehindAnotherWrite(storedValue))
 		{
 			RecordAWriteOutsideTheRunsWrites(storedValue);

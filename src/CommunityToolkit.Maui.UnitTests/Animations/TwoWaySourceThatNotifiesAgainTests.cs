@@ -33,11 +33,24 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		TokenCancelledBetweenFrames,
 	}
 
+	public enum WriteBetweenFrames
+	{
+		SourceRoundsToTwoUnits,
+		SourceRoundsToFiveUnits,
+		AppSetsTheSourceAQuarterUnitFromTheValueShown,
+		AppSetsTheSourceHalfAUnitFromTheValueShown,
+		AppSetsTheSourceThreeUnitsFromTheValueShown,
+	}
+
 	public static TheoryData<string, SourceAct, string> AnimationsWithEveryActAndTickerTiming { get; } = BuildRows();
 
 	public static TheoryData<string, ConvertingSource, Ending, string> AnimationsWithEveryConvertingSourceEndingAndTickerTiming { get; } = BuildConvertingSourceRows();
 
 	public static TheoryData<string, int, string> TranslationsWithTriggerCountsAndTickerTiming { get; } = BuildAnimationBehaviorRows();
+
+	public static TheoryData<string, WriteBetweenFrames, string> TranslationsWithEveryWriteBetweenFramesAndTickerTiming { get; } = BuildWriteBetweenFramesRows();
+
+	public static TheoryData<string, string> TranslationsWithTickerTiming { get; } = BuildTranslationRows();
 
 	[Theory]
 	[MemberData(nameof(AnimationsWithEveryActAndTickerTiming))]
@@ -151,6 +164,141 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		Assert.True(largestDistanceOfEachRun.TrueForAll(distance => distance <= largestDistanceOfARunAlone + GetTheStepOfTheAnswers(ConvertingSource.IntViewModelThatPosts) + 1e-9), "a run rode on its own frames written again: " + description);
 	}
 
+	// A TwoWay binding's write between frames within half a unit of the frame is the frame written again, as a source that stores whole units or finer and posts its
+	// PropertyChanged writes it; any other write between frames moves the ride base, a coarser source's answer too (AnimationWriteContract.md, Translation frames)
+	[Theory]
+	[MemberData(nameof(TranslationsWithEveryWriteBetweenFramesAndTickerTiming))]
+	public void Animate_PostingTwoWaySourceThatWritesBetweenFrames_RidesOnlyOnWritesMoreThanHalfAUnitFromTheValueShown(string animationName, WriteBetweenFrames writeBetweenFrames, string tickerTimingName)
+	{
+		const int frameOfTheAppsWrite = 3;
+		const double halfAUnit = 0.5;
+
+		var animation = Enum.Parse<MatrixAnimation>(animationName);
+		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		var step = writeBetweenFrames switch
+		{
+			WriteBetweenFrames.SourceRoundsToTwoUnits => 2,
+			WriteBetweenFrames.SourceRoundsToFiveUnits => 5,
+			_ => 1
+		};
+		var originalValue = Math.Round(MatrixValues.GetLocalStartValue(property) / step) * step;
+		var framesAlone = PlayAloneAndRecordTheFrames(animation, timing, originalValue);
+		using var rig = new ManualFrameRig(timing, shouldStartFromLocalValues: false);
+		var view = rig.View;
+		var source = new SourceThatNotifiesAgain(CreateAPostToTheUIThread(), step > 1 ? step : 0) { Value = originalValue };
+		view.SetBinding(property, new Binding(nameof(SourceThatNotifiesAgain.Value), BindingMode.TwoWay, source: source));
+		rig.RunPostedWork();
+
+		var expectedRideBase = originalValue;
+		var valueShownAfterTheLastFrame = originalValue;
+		var hasTheAppWritten = step > 1;
+		var frames = new Dictionary<int, double>();
+		var expectedRideBases = new Dictionary<int, double>();
+		source.PostedPropertyChangedRaised += value =>
+		{
+			if (Math.Abs(value - valueShownAfterTheLastFrame) > halfAUnit)
+			{
+				expectedRideBase = value;
+			}
+		};
+
+		// A frame that crosses a keyframe's end writes that keyframe's last value first, so only the last write of each frame is compared
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == property.PropertyName && rig.IsFiringAFrame)
+			{
+				frames[rig.FrameCount] = rig.GetValue(property);
+				expectedRideBases[rig.FrameCount] = expectedRideBase;
+				valueShownAfterTheLastFrame = rig.GetValue(property);
+			}
+		};
+
+		var runTask = MatrixAnimations.Create(animation).Animate(view, TestContext.Current.CancellationToken);
+		var frameOfTheEnd = int.MaxValue;
+		runTask.ContinueWith(_ => frameOfTheEnd = rig.FrameCount, TaskContinuationOptions.ExecuteSynchronously);
+		rig.PumpUntil(() => runTask.IsCompleted && view.GetTickingAnimationCount() is 0, () =>
+		{
+			if (!hasTheAppWritten && rig.FrameCount >= frameOfTheAppsWrite && !runTask.IsCompleted)
+			{
+				hasTheAppWritten = true;
+				source.Value = rig.GetValue(property) + writeBetweenFrames switch
+				{
+					WriteBetweenFrames.AppSetsTheSourceAQuarterUnitFromTheValueShown => 0.25,
+					WriteBetweenFrames.AppSetsTheSourceHalfAUnitFromTheValueShown => halfAUnit,
+					_ => 3
+				};
+			}
+		});
+		rig.PumpQuietFrames();
+
+		// The frame in which the run ends holds its end write too, the frame written again (limit L9)
+		var mismatches = frames.Where(frame => frame.Key < frameOfTheEnd && frame.Value != framesAlone[frame.Key] + (expectedRideBases[frame.Key] - originalValue))
+			.Select(frame => FormattableString.Invariant($"frame {frame.Key}: {frame.Value}, expected {framesAlone[frame.Key] + (expectedRideBases[frame.Key] - originalValue)} (ride base {expectedRideBases[frame.Key]})"));
+		var description = FormattableString.Invariant($"{animation}, {writeBetweenFrames}: original {originalValue}, frames {string.Join(", ", frames.OrderBy(frame => frame.Key).Select(frame => frame.Value))}, {rig.DescribeSync(property)}, source {source.Value}, {runTask.Status}");
+		Assert.True(hasTheAppWritten, description);
+		Assert.True(frames.Count > frameOfTheAppsWrite, description);
+		Assert.False(mismatches.Any(), string.Join("; ", mismatches) + ": " + description);
+		Assert.True(rig.IsInSync(property), description);
+		Assert.True(source.Value == rig.GetValue(property), "P0-b: " + description);
+		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
+	}
+
+	// The app's TranslateToAsync writes local values, which the seeker rides on, while the int view model's posted answers to the seeker's frames are its frames written again
+	// (AnimationWriteContract.md, Translation frames)
+	[Theory]
+	[MemberData(nameof(TranslationsWithTickerTiming))]
+	public void Animate_SeekerOverTheAppsTranslateToAsyncUnderAnIntViewModelThatPosts_RidesOnlyOnTheTranslateToAsync(string animationName, string tickerTimingName)
+	{
+		const double translateToDistance = 40;
+		const uint translateToLength = 100;
+
+		var animation = Enum.Parse<MatrixAnimation>(animationName);
+		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		var largestDistanceOfARunAlone = PlayAlone(animation, timing);
+		using var rig = new ManualFrameRig(timing, shouldStartFromLocalValues: false);
+		var view = rig.View;
+		var originalValue = Math.Round(MatrixValues.GetLocalStartValue(property));
+		var viewModel = new IntViewModelThatPosts(CreateAPostToTheUIThread()) { Value = (int)originalValue };
+		view.SetBinding(property, new Binding(nameof(IntViewModelThatPosts.Value), BindingMode.TwoWay, source: viewModel));
+		rig.RunPostedWork();
+		var target = originalValue + translateToDistance;
+		var notifiedValues = new List<double>();
+		var valuesNotifiedAfterTheTranslateToAsyncEnded = new List<double>();
+		Task? translateToTask = null;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == property.PropertyName)
+			{
+				notifiedValues.Add(rig.GetValue(property));
+
+				if (translateToTask?.IsCompleted is true)
+				{
+					valuesNotifiedAfterTheTranslateToAsyncEnded.Add(rig.GetValue(property));
+				}
+			}
+		};
+
+		translateToTask = property == VisualElement.TranslationXProperty
+			? view.TranslateToAsync(target, view.TranslationY, translateToLength, Easing.Linear, TestContext.Current.CancellationToken)
+			: view.TranslateToAsync(view.TranslationX, target, translateToLength, Easing.Linear, TestContext.Current.CancellationToken);
+		var runTask = MatrixAnimations.Create(animation).Animate(view, TestContext.Current.CancellationToken);
+		rig.PumpUntil(() => runTask.IsCompleted && translateToTask.IsCompleted && view.GetTickingAnimationCount() is 0);
+		rig.PumpQuietFrames();
+
+		var step = GetTheStepOfTheAnswers(ConvertingSource.IntViewModelThatPosts);
+		var lowestAllowed = originalValue - largestDistanceOfARunAlone - step;
+		var highestAllowed = target + largestDistanceOfARunAlone + step;
+		var description = FormattableString.Invariant($"{animation} over the app's TranslateToAsync from {originalValue} to {target} under an int view model that posts: values {string.Join(", ", notifiedValues)} (after the TranslateToAsync ended: {string.Join(", ", valuesNotifiedAfterTheTranslateToAsyncEnded)}), {rig.DescribeSync(property)}, source {viewModel.Value}, run {runTask.Status}, TranslateToAsync {translateToTask.Status}");
+
+		Assert.Empty(rig.EscapedExceptions);
+		Assert.True(notifiedValues.TrueForAll(value => value >= lowestAllowed && value <= highestAllowed), "the run rode on its own frames written again: " + description);
+		Assert.True(valuesNotifiedAfterTheTranslateToAsyncEnded.TrueForAll(value => Math.Abs(value - target) <= largestDistanceOfARunAlone + step), "after the TranslateToAsync ended the run rode on its own frames written again: " + description);
+		Assert.True(rig.IsInSync(property), description);
+		Assert.True(viewModel.Value == rig.GetValue(property), "P0-b: " + description);
+	}
+
 	static double GetTheStepOfTheAnswers(ConvertingSource convertingSource) => convertingSource switch
 	{
 		ConvertingSource.IntViewModelThatPosts => 1,
@@ -172,6 +320,27 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		rig.PumpUntil(() => runTask.IsCompleted && view.GetTickingAnimationCount() is 0);
 
 		return largestDistance;
+	}
+
+	static Dictionary<int, double> PlayAloneAndRecordTheFrames(MatrixAnimation animation, TickerTiming timing, double originalValue)
+	{
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		using var rig = new ManualFrameRig(timing, shouldStartFromLocalValues: false);
+		var view = rig.View;
+		view.SetValue(property, originalValue);
+		var frames = new Dictionary<int, double>();
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == property.PropertyName && rig.IsFiringAFrame)
+			{
+				frames[rig.FrameCount] = rig.GetValue(property);
+			}
+		};
+
+		var runTask = MatrixAnimations.Create(animation).Animate(view, TestContext.Current.CancellationToken);
+		rig.PumpUntil(() => runTask.IsCompleted && view.GetTickingAnimationCount() is 0);
+
+		return frames;
 	}
 
 	static PlayedRun PlayUnderAConvertingSource(MatrixAnimation animation, ConvertingSource convertingSource, Ending ending, TickerTiming timing)
@@ -269,6 +438,39 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 				foreach (var timing in Enum.GetValues<TickerTiming>())
 				{
 					rows.Add(animation.ToString(), triggerCount, timing.ToString());
+				}
+			}
+		}
+
+		return rows;
+	}
+
+	static TheoryData<string, string> BuildTranslationRows()
+	{
+		var rows = new TheoryData<string, string>();
+
+		foreach (var animation in MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.Translation))
+		{
+			foreach (var timing in Enum.GetValues<TickerTiming>())
+			{
+				rows.Add(animation.ToString(), timing.ToString());
+			}
+		}
+
+		return rows;
+	}
+
+	static TheoryData<string, WriteBetweenFrames, string> BuildWriteBetweenFramesRows()
+	{
+		var rows = new TheoryData<string, WriteBetweenFrames, string>();
+
+		foreach (var animation in MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.Translation))
+		{
+			foreach (var writeBetweenFrames in Enum.GetValues<WriteBetweenFrames>())
+			{
+				foreach (var timing in Enum.GetValues<TickerTiming>())
+				{
+					rows.Add(animation.ToString(), writeBetweenFrames, timing.ToString());
 				}
 			}
 		}

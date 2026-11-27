@@ -70,11 +70,16 @@ sealed class KeyframeTarget
 	// ride on top of the value the view would show without the runs: the keyframes' offset from the original value is added to it.
 	sealed class TranslationComposer(VisualElement view, AnimatedValueWriter writer, double originalValue, Func<Exception, bool> tryAbortRunWithException)
 	{
+		// A source that stores whole device-independent units or finer (an int or float view model, a converter that rounds) gives a frame back at most half a unit off
+		const double largestRoundingOfAWholeUnitSource = 0.5;
+
 		double keyframeValue;
 		double rideBase;
 		double valueShownAfterTheLastWrite;
 		int? otherWritersWriteCountAfterTheLastWrite;
 		int otherWritersWriteCountBeforeAnotherWriteOfTheRun;
+		int writesBelowTheHandlersSpecificityCountAfterTheLastWrite;
+		bool wasTheLastWriteAnsweredInsideIt;
 
 		bool isWriting;
 		bool isListeningToBatches;
@@ -122,6 +127,7 @@ sealed class KeyframeTarget
 
 			writer.RecordWriteWithoutPropertyChanged();
 			otherWritersWriteCountAfterTheLastWrite = writer.OtherWritersWriteCount;
+			writesBelowTheHandlersSpecificityCountAfterTheLastWrite = writer.WritesOutsideTheRunsWritesBelowTheHandlersSpecificityCount;
 			valueShownAfterTheLastWrite = writer.ReadValue();
 		}
 
@@ -162,7 +168,15 @@ sealed class KeyframeTarget
 		// Riding on a write made inside one of the run's writes, which answers its frame, would add the run's offset again in every frame, and so would riding
 		// on an equal write of the value the view showed after it, such as a TwoWay source that raises PropertyChanged again makes between frames (AnimationWriteContract.md L9)
 		bool HasAnotherWriterMovedTheValueSinceTheLastWrite() =>
-			writer.OtherWritersWriteCount != otherWritersWriteCountAfterTheLastWrite && !AnimatedValueWriter.AreEqualUpToRoundOff(writer.UnderlyingValue, valueShownAfterTheLastWrite);
+			writer.OtherWritersWriteCount != otherWritersWriteCountAfterTheLastWrite && !AnimatedValueWriter.AreEqualUpToRoundOff(writer.UnderlyingValue, valueShownAfterTheLastWrite)
+			&& !HasATwoWayBindingOnlyWrittenTheLastFrameBack();
+
+		// A TwoWay source that converts each value and posts its PropertyChanged writes the run's frame back rounded, between frames and at the handler's specificity,
+		// so that write already holds the run's offset, as the frame written again does (AnimationWriteContract.md, Translation frames)
+		bool HasATwoWayBindingOnlyWrittenTheLastFrameBack() =>
+			!wasTheLastWriteAnsweredInsideIt
+			&& writer.WritesOutsideTheRunsWritesBelowTheHandlersSpecificityCount == writesBelowTheHandlersSpecificityCountAfterTheLastWrite
+			&& Math.Abs(writer.UnderlyingValue - valueShownAfterTheLastWrite) <= largestRoundingOfAWholeUnitSource;
 
 		void WriteComposedValue()
 		{
@@ -184,6 +198,8 @@ sealed class KeyframeTarget
 			{
 				isWriting = false;
 				otherWritersWriteCountAfterTheLastWrite = writer.OtherWritersWriteCount;
+				writesBelowTheHandlersSpecificityCountAfterTheLastWrite = writer.WritesOutsideTheRunsWritesBelowTheHandlersSpecificityCount;
+				wasTheLastWriteAnsweredInsideIt = writer.WasTheRunsLastWriteAnsweredInsideIt;
 				valueShownAfterTheLastWrite = writer.ReadValue();
 			}
 		}
