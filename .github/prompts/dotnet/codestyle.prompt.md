@@ -26,6 +26,10 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
   - A `Task` or `TaskCompletionSource` ends with what it is: `peakReachedTask` and `animationEndedSource`, not `peakReached` and `animationEnded`.
 - **Events are past-tense verbs** that describe what happened.
   - `MediaFailed`, `MediaEnded`
+- **Union types (C# 15) are named like any other type.**
+  - Use a noun for what the cases have in common, such as `Pet`. Never add a `Union` suffix.
+  - When the cases are a result and its failure, and the success case already has the concept's name, use `<Success>Or<Failure>`, such as `PopupResultOrException`.
+  - Never start a type name with `Try`. It is reserved for Try-Parse methods.
 
 ## Type Definitions:
 - Prefer records for data types:
