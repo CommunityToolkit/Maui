@@ -62,7 +62,7 @@ static class CallbackMethodResolver
 		{
 			return delegateType is null
 				? (name, null)
-				: ResolveDottedString(semanticModel, lookupPosition, name, delegateType, callbackKind, argumentLocation, argumentDisplayName, declaringTypeName);
+				: ResolveDottedString(semanticModel, argumentSyntax, lookupPosition, name, delegateType, callbackKind, argumentLocation, argumentDisplayName, declaringTypeName, cancellationToken);
 		}
 
 		// 17.0.0 pasted any string into the generated code, so an expression such as "OnChanged<int>" that converts to the delegate keeps working.
@@ -153,7 +153,11 @@ static class CallbackMethodResolver
 
 		if (expression is IdentifierNameSyntax or GenericNameSyntax)
 		{
-			qualifiedExpression = $"{method.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{expression.ToString().Trim()}";
+			// The type arguments come from the converted method because the ones written by the user can name types imported by a file-scoped using directive.
+			var typeArguments = expression is GenericNameSyntax && !method.TypeArguments.IsEmpty
+				? $"<{string.Join(", ", method.TypeArguments.Select(static typeArgument => typeArgument.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)))}>"
+				: string.Empty;
+			qualifiedExpression = $"{method.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{GeneratedTypeNames.EscapeIdentifier(method.Name)}{typeArguments}";
 			return true;
 		}
 
@@ -161,12 +165,14 @@ static class CallbackMethodResolver
 		return false;
 	}
 
-	// 17.0.0 pasted a dotted string as written; it is kept as written, and reported only where the generated code would not build.
-	static (string Expression, DiagnosticInfo? Diagnostic) ResolveDottedString(SemanticModel semanticModel, int lookupPosition, string name, INamedTypeSymbol delegateType, CallbackKind callbackKind, Location? argumentLocation, string argumentDisplayName, string declaringTypeName)
+	// 17.0.0 pasted a dotted string as written. It stays as written wherever the generated file can resolve it; the generated file repeats none of the user's non-global using directives, so a first name that only those directives provide is qualified.
+	static (string Expression, DiagnosticInfo? Diagnostic) ResolveDottedString(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, int lookupPosition, string name, INamedTypeSymbol delegateType, CallbackKind callbackKind, Location? argumentLocation, string argumentDisplayName, string declaringTypeName, CancellationToken cancellationToken)
 	{
 		var parsedExpression = SyntaxFactory.ParseExpression(name);
 		var symbolInfo = semanticModel.GetSpeculativeSymbolInfo(lookupPosition, parsedExpression, SpeculativeBindingOption.BindAsExpression);
-		var boundCallbacks = (symbolInfo.Symbol is null ? symbolInfo.CandidateSymbols : [symbolInfo.Symbol]).Where(IsCallbackCandidate).ToImmutableArray();
+		var boundCallbacks = symbolInfo.CandidateReason is CandidateReason.Inaccessible
+			? ImmutableArray<ISymbol>.Empty
+			: (symbolInfo.Symbol is null ? symbolInfo.CandidateSymbols : [symbolInfo.Symbol]).Where(IsCallbackCandidate).ToImmutableArray();
 
 		var fileLocalType = boundCallbacks.Select(static symbol => symbol.ContainingType).Where(static type => type is not null).Select(GeneratedTypeNames.GetFileLocalTypeInChain).FirstOrDefault(static type => type is not null);
 		if (fileLocalType is not null)
@@ -181,12 +187,166 @@ static class CallbackMethodResolver
 			var diagnostic = conversion.MethodSymbol is not null && CannotBeUsedAsDelegate(conversion.MethodSymbol)
 				? DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodHasNoBody, argumentLocation, argumentDisplayName, name)
 				: null;
-			return (name, diagnostic);
+			var hostType = GetHostType(semanticModel, argumentSyntax, cancellationToken);
+			return (QualifyFirstNameTheGeneratedFileCannotSee(semanticModel, hostType, lookupPosition, name, parsedExpression, cancellationToken), diagnostic);
 		}
 
-		return boundCallbacks.IsEmpty
-			? (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName))
+		if (boundCallbacks.IsEmpty)
+		{
+			return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName));
+		}
+
+		var instanceMethod = parsedExpression is MemberAccessExpressionSyntax memberAccess && BindsToType(semanticModel, lookupPosition, memberAccess.Expression)
+			? boundCallbacks.OfType<IMethodSymbol>().FirstOrDefault(method => !method.IsStatic && HasShapeOfDelegate(semanticModel.Compilation, method, delegateType))
+			: null;
+		return instanceMethod is not null
+			? (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, instanceMethod.ContainingType.Name))
 			: (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch, argumentLocation, argumentDisplayName, name, callbackKind.DelegateTypeName, callbackKind.SignatureText));
+	}
+
+	static bool BindsToType(SemanticModel semanticModel, int lookupPosition, ExpressionSyntax receiver)
+	{
+		var receiverInfo = semanticModel.GetSpeculativeSymbolInfo(lookupPosition, SyntaxFactory.ParseExpression(receiver.ToString()), SpeculativeBindingOption.BindAsExpression);
+		return (receiverInfo.Symbol ?? receiverInfo.CandidateSymbols.FirstOrDefault()) is INamedTypeSymbol;
+	}
+
+	static bool HasShapeOfDelegate(Compilation compilation, IMethodSymbol method, INamedTypeSymbol delegateType)
+	{
+		var invokeMethod = delegateType.DelegateInvokeMethod;
+		if (invokeMethod is null || method.IsGenericMethod || method.Parameters.Length != invokeMethod.Parameters.Length)
+		{
+			return false;
+		}
+
+		return !method.Parameters.Where((parameter, index) => !IsIdentityOrReferenceConversion(compilation, invokeMethod.Parameters[index].Type, parameter.Type)).Any()
+			&& IsIdentityOrReferenceConversion(compilation, method.ReturnType, invokeMethod.ReturnType);
+	}
+
+	static bool IsIdentityOrReferenceConversion(Compilation compilation, ITypeSymbol from, ITypeSymbol to)
+	{
+		var conversion = compilation.ClassifyCommonConversion(from, to);
+		return conversion.IsIdentity || (conversion.IsImplicit && conversion.IsReference);
+	}
+
+	static string QualifyFirstNameTheGeneratedFileCannotSee(SemanticModel semanticModel, INamedTypeSymbol? hostType, int lookupPosition, string name, ExpressionSyntax parsedExpression, CancellationToken cancellationToken)
+	{
+		var firstName = FindFirstName(parsedExpression);
+		if (firstName is null || hostType is null)
+		{
+			return name;
+		}
+
+		var firstNameExpression = SyntaxFactory.ParseExpression(firstName.ToString());
+		string? qualifiedFirstName;
+		var alias = firstNameExpression is IdentifierNameSyntax identifierName
+			? semanticModel.GetSpeculativeAliasInfo(lookupPosition, identifierName, SpeculativeBindingOption.BindAsExpression)
+			: null;
+		if (alias is not null)
+		{
+			qualifiedFirstName = IsGlobalAlias(alias, cancellationToken) ? null : alias.Target.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+		}
+		else
+		{
+			var firstNameInfo = semanticModel.GetSpeculativeSymbolInfo(lookupPosition, firstNameExpression, SpeculativeBindingOption.BindAsExpression);
+			var firstSymbol = firstNameInfo.Symbol ?? firstNameInfo.CandidateSymbols.FirstOrDefault();
+			qualifiedFirstName = firstSymbol is null || IsVisibleToGeneratedCode(semanticModel.Compilation, firstSymbol, hostType, cancellationToken) ? null : QualifyThroughDeclaration(firstSymbol);
+		}
+
+		return qualifiedFirstName is null
+			? name
+			: string.Concat(name.Substring(0, firstName.SpanStart), qualifiedFirstName, name.Substring(firstName.Span.End));
+	}
+
+	static ExpressionSyntax? FindFirstName(ExpressionSyntax expression)
+	{
+		while (true)
+		{
+			switch (expression)
+			{
+				case MemberAccessExpressionSyntax memberAccess:
+					expression = memberAccess.Expression;
+					break;
+				case InvocationExpressionSyntax invocation:
+					expression = invocation.Expression;
+					break;
+				case ParenthesizedExpressionSyntax parenthesized:
+					expression = parenthesized.Expression;
+					break;
+				case IdentifierNameSyntax or GenericNameSyntax:
+					return expression;
+				default:
+					return null;
+			}
+		}
+	}
+
+	static bool IsGlobalAlias(IAliasSymbol alias, CancellationToken cancellationToken) =>
+		alias.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax(cancellationToken) is UsingDirectiveSyntax usingDirective && usingDirective.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword));
+
+	static string? QualifyThroughDeclaration(ISymbol symbol) => symbol switch
+	{
+		INamedTypeSymbol type => type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+		IFieldSymbol or IPropertySymbol or IEventSymbol when symbol.ContainingType is not null => $"{symbol.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{GeneratedTypeNames.EscapeIdentifier(symbol.Name)}",
+		_ => null,
+	};
+
+	static bool IsVisibleToGeneratedCode(Compilation compilation, ISymbol symbol, INamedTypeSymbol hostType, CancellationToken cancellationToken)
+	{
+		if (symbol is INamespaceSymbol or ITypeParameterSymbol)
+		{
+			return true;
+		}
+
+		if (symbol is INamedTypeSymbol type && IsHostOrItsBaseOrEnclosingType(type, hostType))
+		{
+			return true;
+		}
+
+		if (symbol.ContainingType is not null)
+		{
+			return IsDeclaredInHostOrItsBasesOrEnclosingTypes(symbol, hostType)
+				|| GetGlobalUsingTargets(compilation, isStatic: true, cancellationToken).Any(target => target is INamedTypeSymbol importedType && IsHostOrItsBaseOrEnclosingType(symbol.ContainingType, importedType));
+		}
+
+		return IsInNamespaceChainOf(symbol.ContainingNamespace, hostType)
+			|| GetGlobalUsingTargets(compilation, isStatic: false, cancellationToken).Any(target => SymbolEqualityComparer.Default.Equals(target, symbol.ContainingNamespace));
+	}
+
+	static bool IsInNamespaceChainOf(INamespaceSymbol? namespaceSymbol, INamedTypeSymbol hostType)
+	{
+		for (var hostNamespace = hostType.ContainingNamespace; hostNamespace is not null; hostNamespace = hostNamespace.ContainingNamespace)
+		{
+			if (SymbolEqualityComparer.Default.Equals(hostNamespace, namespaceSymbol))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	static ImmutableArray<ISymbol> GetGlobalUsingTargets(Compilation compilation, bool isStatic, CancellationToken cancellationToken)
+	{
+		var targets = ImmutableArray.CreateBuilder<ISymbol>();
+		foreach (var syntaxTree in compilation.SyntaxTrees)
+		{
+			if (syntaxTree.GetRoot(cancellationToken) is not CompilationUnitSyntax compilationUnit)
+			{
+				continue;
+			}
+
+			foreach (var usingDirective in compilationUnit.Usings)
+			{
+				if (usingDirective.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword) && usingDirective.Alias is null && usingDirective.StaticKeyword.IsKind(SyntaxKind.StaticKeyword) == isStatic
+					&& usingDirective.NamespaceOrType is not null
+					&& compilation.GetSemanticModel(syntaxTree).GetSymbolInfo(usingDirective.NamespaceOrType, cancellationToken).Symbol is ISymbol target)
+				{
+					targets.Add(target);
+				}
+			}
+		}
+
+		return targets.ToImmutable();
 	}
 
 	static (ImmutableArray<ISymbol> Candidates, string? QualifiedName, bool IsUnboundGenericQualifier) FindCandidates(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, int lookupPosition, string name, INamedTypeSymbol? delegateType, CancellationToken cancellationToken)
@@ -263,13 +423,16 @@ static class CallbackMethodResolver
 	}
 
 	// Only members the generated partial type sees by simple name count; members imported with "using static" are handled by the caller.
-	static bool IsDeclaredInHostOrItsBasesOrEnclosingTypes(ISymbol symbol, INamedTypeSymbol hostType)
+	static bool IsDeclaredInHostOrItsBasesOrEnclosingTypes(ISymbol symbol, INamedTypeSymbol hostType) =>
+		symbol.ContainingType is not null && IsHostOrItsBaseOrEnclosingType(symbol.ContainingType, hostType);
+
+	static bool IsHostOrItsBaseOrEnclosingType(INamedTypeSymbol type, INamedTypeSymbol hostType)
 	{
 		for (var enclosingType = hostType; enclosingType is not null; enclosingType = enclosingType.ContainingType)
 		{
-			for (var type = enclosingType; type is not null; type = type.BaseType)
+			for (var baseType = enclosingType; baseType is not null; baseType = baseType.BaseType)
 			{
-				if (SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, symbol.ContainingType?.OriginalDefinition))
+				if (SymbolEqualityComparer.Default.Equals(baseType.OriginalDefinition, type.OriginalDefinition))
 				{
 					return true;
 				}

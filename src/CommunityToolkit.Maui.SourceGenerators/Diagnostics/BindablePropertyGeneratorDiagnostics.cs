@@ -156,7 +156,7 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor FileLocalCallbackType = new(
 		"MCTSG023",
 		"Callback type is file-local",
-		"{0} names '{1}', which the generated code cannot reach because the file-local type '{2}' is invisible to it; name the callback through a type that is not file-local",
+		"{0} names '{1}', which the generated code cannot reach because it cannot see the file-local type '{2}'; move the callback to, or name it through, a type that is not file-local",
 		category,
 		DiagnosticSeverity.Error,
 		true);
