@@ -224,10 +224,8 @@ public partial class BaseBindableHost : BindableObject
 
 public partial class DerivedOverridingBindableHost : BaseBindableHost
 {
-#pragma warning disable MCTSG027 // The test characterizes exactly the shape this warning flags
 	[BindableProperty]
 	public override partial string Name { get; set; } = "";
-#pragma warning restore MCTSG027
 }
 
 public partial class CreatorVirtualHost : BindableObject
