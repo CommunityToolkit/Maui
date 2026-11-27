@@ -65,7 +65,7 @@ public class DiagnosticDescriptorConsistencyTests
 	public void Descriptor_IsAssertedByAtLeastOneOtherTestInThisProject(string id)
 	{
 		var quotedId = $"\"{id}\"";
-		var thisFile = Path.GetFileName(GetSourceFilePath());
+		var thisFile = $"{nameof(DiagnosticDescriptorConsistencyTests)}.cs";
 
 		var filesThatAssertTheId = Directory.EnumerateFiles(FindTestProjectDirectory(), "*.cs", SearchOption.AllDirectories)
 			.Where(static path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
@@ -76,13 +76,15 @@ public class DiagnosticDescriptorConsistencyTests
 		Assert.True(filesThatAssertTheId.Count > 0, $"No other test in this project mentions {id}.");
 	}
 
-	static string GetSourceFilePath([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
-
-	static string FindTestProjectDirectory() => Path.GetDirectoryName(GetSourceFilePath())!;
+	// CI builds map source paths to /_/, so the project directory is stored in assembly metadata instead of read from [CallerFilePath].
+	static string FindTestProjectDirectory() => typeof(DiagnosticDescriptorConsistencyTests).Assembly
+		.GetCustomAttributes<AssemblyMetadataAttribute>()
+		.Single(static attribute => string.Equals(attribute.Key, "TestProjectDirectory", StringComparison.Ordinal))
+		.Value!;
 
 	static List<(string Id, string Category, string Severity)> ReadReleaseTrackingRows()
 	{
-		var path = Path.Combine(Path.GetDirectoryName(FindTestProjectDirectory())!, sourceGeneratorsDirectoryName, releaseTrackingFileName);
+		var path = Path.Combine(Path.GetDirectoryName(FindTestProjectDirectory().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))!, sourceGeneratorsDirectoryName, releaseTrackingFileName);
 
 		return File.ReadAllLines(path)
 			.Select(static line => line.Split('|', StringSplitOptions.TrimEntries))

@@ -188,7 +188,7 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor OverrideHidesBaseBindableProperty = new(
 		"MCTSG027",
 		"[BindableProperty] on an override hides the base BindableProperty",
-		"'{0}' overrides a property that already has a BindableProperty, so [BindableProperty] registers a second '{2}Property' that hides '{1}.{2}Property'; remove both [BindableProperty] and 'partial' from the override and write it with a body (removing only the attribute leaves error CS9248)",
+		"'{0}' overrides a property that already has a BindableProperty, so [BindableProperty] registers a second '{2}Property' that hides '{1}.{2}Property'; remove both [BindableProperty] and 'partial' from the override and write accessors that call base.{2} (removing only the attribute leaves error CS9248)",
 		category,
 		DiagnosticSeverity.Error,
 		true);

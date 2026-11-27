@@ -26,7 +26,7 @@ public class AttachedAccessorDocumentationTests
 	public void GeneratedGetAndSetAccessors_DocumentEveryParameterAndTheReturnValue(string cultureName, string propertyName)
 	{
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
-		var generated = Assert.Single(result.Sources, static source => source.Key.Contains("Host", StringComparison.Ordinal)).Value;
+		var generated = Assert.Single(result.Sources, static generatedFile => generatedFile.Key.Contains("Host", StringComparison.Ordinal)).Value;
 
 		var getterDocumentation = ReadDocumentationAbove(generated, $"Get{propertyName}(");
 		var setterDocumentation = ReadDocumentationAbove(generated, $"Set{propertyName}(");
