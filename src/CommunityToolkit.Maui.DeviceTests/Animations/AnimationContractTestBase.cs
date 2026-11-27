@@ -1632,8 +1632,13 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 		await RunLoadedAsync(view, async (handler, _) =>
 		{
-			behavior.AnimateCommand.Execute(CancellationToken.None);
-			await animation.WaitForEndedAnimationsAsync(1);
+			// A stalled UI thread can skip every frame far enough from the original value, so that run gives the handler nothing to clamp
+			await RepeatAttemptsThatMissedTheRunAsync(async () =>
+			{
+				behavior.AnimateCommand.Execute(CancellationToken.None);
+				await animation.WaitForEndedAnimationsAsync(1);
+				return lastAnswer is not null;
+			}, () => $"the run never wrote a {PeakProperty.PropertyName} farther than {distance} from {originalValue}, so the handler clamped nothing");
 
 			Assert.True(lastAnswer is not null, "The handler never clamped a frame.");
 			AssertThePeakPropertyIs(view, lastAnswer.Value, "after a run whose frames a handler clamped under a TwoWay binding: the run ends at the handler's last answer");
@@ -1693,6 +1698,8 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		{
 			await RepeatAttemptsThatMissedTheRunAsync(async () =>
 			{
+				// A missed run's answers would pair with this run's in the log
+				converter.ForgetTheAnswers();
 				await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
 				return hasEnteredTheState;
 			}, () => "the run wrote no value in the middle of the run");
@@ -2058,6 +2065,8 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 		// The app's own write reaches the source too, but it is no answer to a frame
 		public void StopLoggingAnswersTo(double value) => valueNotToLog = value;
+
+		public void ForgetTheAnswers() => answers.Clear();
 
 		public string DescribeAnswers() => string.Join(", ", answers.Select(answer => string.Create(CultureInfo.InvariantCulture, $"{answer.Pushed}->{answer.Answered}")));
 

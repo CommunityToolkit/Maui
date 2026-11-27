@@ -68,7 +68,7 @@ public class RotateAnimationTests : ToAnimationTestBase<RotateAnimation>
 	}
 
 	// A run started inside the end write writes its first frame there too, so its own end write decides the end, which an int view model answers with the
-	// original rotation. The cancel waits until the view model answered two turned values in a row (AnimationWriteContract.md, Other writer)
+	// original rotation. That end holds once the view model answered two turned values in a row, which its own log tells, so the restore and the cancel wait for it (AnimationWriteContract.md, Other writer, L10)
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
@@ -82,9 +82,7 @@ public class RotateAnimationTests : ToAnimationTestBase<RotateAnimation>
 		view.SetBinding(VisualElement.RotationProperty, new Binding(nameof(IntViewModel.Angle), BindingMode.TwoWay, converter, source: viewModel));
 		Task? runStartedInTheRestoreTask = null;
 		var hasTheRunLeftTheOriginalRotation = false;
-
-		// A missed attempt ends at its natural end, whose restore must not start the run
-		var isTheRestoreArmed = !shouldCancelMidRun;
+		var hasTheTestCancelledTheRun = false;
 
 		view.PropertyChanged += StartARunInTheRestore;
 
@@ -97,16 +95,22 @@ public class RotateAnimationTests : ToAnimationTestBase<RotateAnimation>
 					using var cancellation = new CancellationTokenSource();
 					var cancelledRunTask = await StartAndActMidRunAsync(view, VisualElement.RotationProperty,
 						rotations => rotations[^1] > originalRotation + (rotation / 4) && rotations[^1] < originalRotation + rotation - 1 && converter.HasAnsweredTwoChangedValuesInARowWithAnotherValue,
-						() => CreateAnimation().Animate(view, cancellation.Token), () =>
+						() => StartFromTheOriginalRotation(cancellation.Token), () =>
 						{
-							isTheRestoreArmed = true;
+							hasTheTestCancelledTheRun = true;
 							cancellation.Cancel();
 						});
 					await Record.ExceptionAsync(() => cancelledRunTask.WaitAsync(waitTimeout));
 				}
 				else
 				{
-					await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+					await RepeatAttemptsThatMissedTheRunAsync(async () =>
+					{
+						await StartFromTheOriginalRotation(CancellationToken.None).WaitAsync(waitTimeout);
+
+						// After two answers in a row a run that did not end at the original rotation is a failure, not a miss
+						return runStartedInTheRestoreTask is not null || converter.HasAnsweredTwoChangedValuesInARowWithAnotherValue;
+					}, () => $"the view model never answered two turned values in a row before the run's end (answers: {converter.DescribeAnswers()})");
 				}
 
 				Assert.True(runStartedInTheRestoreTask is not null, $"The run's restore raised no Rotation PropertyChanged (answers: {converter.DescribeAnswers()}).");
@@ -124,6 +128,16 @@ public class RotateAnimationTests : ToAnimationTestBase<RotateAnimation>
 			Assert.True(mismatch is null, $"{mismatch} ({moment})");
 		});
 
+		// A missed attempt whose view model answered only one turned value ends at that answer (limit L10), so each attempt starts again from the original rotation
+		Task StartFromTheOriginalRotation(CancellationToken token)
+		{
+			converter.ForgetTheAnswers();
+			hasTheRunLeftTheOriginalRotation = false;
+			viewModel.Angle = (int)originalRotation;
+
+			return CreateAnimation().Animate(view, token);
+		}
+
 		void StartARunInTheRestore(object? sender, PropertyChangedEventArgs e)
 		{
 			if (e.PropertyName != nameof(VisualElement.Rotation))
@@ -132,6 +146,9 @@ public class RotateAnimationTests : ToAnimationTestBase<RotateAnimation>
 			}
 
 			hasTheRunLeftTheOriginalRotation |= view.Rotation > originalRotation + (rotation / 4);
+
+			// The restore of a missed attempt must not start the run
+			var isTheRestoreArmed = shouldCancelMidRun ? hasTheTestCancelledTheRun : converter.HasAnsweredTwoChangedValuesInARowWithAnotherValue;
 
 			if (isTheRestoreArmed && hasTheRunLeftTheOriginalRotation && view.Rotation.Equals(originalRotation) && runStartedInTheRestoreTask is null)
 			{
@@ -163,6 +180,8 @@ public class RotateAnimationTests : ToAnimationTestBase<RotateAnimation>
 		public bool HasAnsweredTwoChangedValuesInARowWithAnotherValue => answers.Zip(answers.Skip(1)).Any(pair => pair.First.Answered != pair.First.Pushed && pair.Second.Answered != pair.Second.Pushed);
 
 		public string DescribeAnswers() => string.Join(", ", answers.Select(answer => string.Create(CultureInfo.InvariantCulture, $"{answer.Pushed}->{answer.Answered}")));
+
+		public void ForgetTheAnswers() => answers.Clear();
 
 		public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value is int number ? (double)number : value;
 
