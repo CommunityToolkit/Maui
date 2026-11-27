@@ -16,6 +16,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 {
 	static readonly BindablePropertySemanticValues emptyBindablePropertySemanticValues = new(default, []);
 
+	const string typeOutputsTrackingName = "BindablePropertyTypes";
 	const string bindablePropertyFullName = "global::Microsoft.Maui.Controls.BindableProperty";
 
 	static readonly SymbolDisplayFormat returnTypeFormat = SymbolDisplayFormat.CSharpErrorMessageFormat.RemoveMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.UseAsterisksInMultiDimensionalArrays);
@@ -35,13 +36,14 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		var provider = context.SyntaxProvider.ForAttributeWithMetadataName("CommunityToolkit.Maui.BindablePropertyAttribute",
 				IsNonEmptyPropertyDeclarationSyntax, SemanticTransform)
 			.Where(static x => x.ClassInformation != default || !x.BindableProperties.IsEmpty)
-			.Collect();
+			.Collect()
+			.SelectMany(static (semanticValues, _) => GroupByDeclaringType(semanticValues))
+			.WithTrackingName(typeOutputsTrackingName);
 
-
-		context.RegisterSourceOutput(provider, ExecuteAllValues);
+		context.RegisterSourceOutput(provider, static (context, typeOutput) => ExecuteTypeOutput(context, typeOutput));
 	}
 
-	static void ExecuteAllValues(SourceProductionContext context, ImmutableArray<BindablePropertySemanticValues> semanticValues)
+	static ImmutableArray<BindablePropertyTypeOutput> GroupByDeclaringType(ImmutableArray<BindablePropertySemanticValues> semanticValues)
 	{
 		// Pre-allocate dictionary with expected capacity
 		var groupedValues = new Dictionary<(string, string, string, string, string), List<BindablePropertySemanticValues>>(semanticValues.Length);
@@ -60,57 +62,37 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		}
 
 		var hintNames = GeneratedTypeNames.GetUniqueHintNames(groupedValues.Keys.Select(static key => key.Item5));
+		var typeOutputs = ImmutableArray.CreateBuilder<BindablePropertyTypeOutput>(groupedValues.Count);
 
-		// Use ArrayPool for temporary storage
-		var bindablePropertiesBuffer = System.Buffers.ArrayPool<BindablePropertyModel>.Shared.Rent(32);
-
-		try
+		foreach (var keyValuePair in groupedValues)
 		{
-			foreach (var keyValuePair in groupedValues)
+			var (className, containingNamespace, containingTypes, genericTypeParameters, typeIdentity) = keyValuePair.Key;
+			var values = keyValuePair.Value;
+
+			if (values.Count is 0 || string.IsNullOrEmpty(className) || string.IsNullOrEmpty(containingNamespace))
 			{
-				var (className, containingNamespace, containingTypes, genericTypeParameters, _) = keyValuePair.Key;
-				var values = keyValuePair.Value;
-
-				if (values.Count is 0 || string.IsNullOrEmpty(className) || string.IsNullOrEmpty(containingNamespace))
-				{
-					continue;
-				}
-
-				// Flatten bindable properties without SelectMany allocation
-				var bindablePropertiesCount = 0;
-				foreach (var value in values)
-				{
-					foreach (var bp in value.BindableProperties)
-					{
-						if (bindablePropertiesCount >= bindablePropertiesBuffer.Length)
-						{
-							var newBuffer = System.Buffers.ArrayPool<BindablePropertyModel>.Shared.Rent(bindablePropertiesBuffer.Length * 2);
-							Array.Copy(bindablePropertiesBuffer, newBuffer, bindablePropertiesBuffer.Length);
-							System.Buffers.ArrayPool<BindablePropertyModel>.Shared.Return(bindablePropertiesBuffer);
-							bindablePropertiesBuffer = newBuffer;
-						}
-						bindablePropertiesBuffer[bindablePropertiesCount++] = bp;
-					}
-				}
-
-				var bindableProperties = ImmutableArray.Create(bindablePropertiesBuffer, 0, bindablePropertiesCount);
-
-				var classAccessibility = values[0].ClassInformation.DeclaredAccessibility;
-
-				var combinedClassInfo = new ClassInformation(className, classAccessibility, containingNamespace, containingTypes, genericTypeParameters, values[0].ClassInformation.ContainingTypeKeywords, values[0].ClassInformation.TypeIdentity);
-				var combinedValues = new BindablePropertySemanticValues(combinedClassInfo, bindableProperties);
-
-				var source = GenerateSource(combinedValues);
-				SourceStringService.FormatText(ref source);
-				context.AddSource($"{hintNames[combinedClassInfo.TypeIdentity]}.g.cs", SourceText.From(source, Encoding.UTF8));
+				continue;
 			}
+
+			var bindableProperties = ImmutableArray.CreateBuilder<BindablePropertyModel>();
+			foreach (var value in values)
+			{
+				bindableProperties.AddRange(value.BindableProperties.AsImmutableArray());
+			}
+
+			var combinedClassInfo = new ClassInformation(className, values[0].ClassInformation.DeclaredAccessibility, containingNamespace, containingTypes, genericTypeParameters, values[0].ClassInformation.ContainingTypeKeywords, values[0].ClassInformation.TypeIdentity);
+			typeOutputs.Add(new BindablePropertyTypeOutput(hintNames[typeIdentity], new BindablePropertySemanticValues(combinedClassInfo, bindableProperties.ToImmutable())));
 		}
-		finally
-		{
-			System.Buffers.ArrayPool<BindablePropertyModel>.Shared.Return(bindablePropertiesBuffer);
-		}
+
+		return typeOutputs.ToImmutable();
 	}
 
+	static void ExecuteTypeOutput(SourceProductionContext context, BindablePropertyTypeOutput typeOutput)
+	{
+		var source = GenerateSource(typeOutput.SemanticValues);
+		SourceStringService.FormatText(ref source);
+		context.AddSource($"{typeOutput.HintName}.g.cs", SourceText.From(source, Encoding.UTF8));
+	}
 
 	static string GenerateSource(BindablePropertySemanticValues value)
 	{
@@ -227,8 +209,6 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static void GenerateReadOnlyBindableProperty(StringBuilder sb, in BindablePropertyModel info, in string fileStaticClassName)
 	{
-		// Sanitize the Return Type because Nullable Reference Types cannot be used in the `typeof()` operator
-		var nonNullableReturnType = ConvertToNonNullableTypeSymbol(info.ReturnType);
 		var sanitizedPropertyName = IsDotnetKeyword(info.PropertyName) ? string.Concat("@", info.PropertyName) : info.PropertyName;
 
 		// Generate BindablePropertyKey for read-only properties
@@ -239,9 +219,9 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			.Append(".CreateReadOnly(\"")
 			.Append(sanitizedPropertyName)
 			.Append("\", typeof(")
-			.Append(GetFormattedReturnType(nonNullableReturnType))
+			.Append(info.NonNullableReturnTypeName)
 			.Append("), typeof(")
-			.Append(info.DeclaringType)
+			.Append(info.DeclaringTypeName)
 			.Append("), ")
 			.Append(info.ResolvedInitializerExpression ?? "null")
 			.Append(", ")
@@ -287,8 +267,6 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static void GenerateBindableProperty(StringBuilder sb, in BindablePropertyModel info, in string helperClassName)
 	{
-		// Sanitize the Return Type because Nullable Reference Types cannot be used in the `typeof()` operator
-		var nonNullableReturnType = ConvertToNonNullableTypeSymbol(info.ReturnType);
 		var sanitizedPropertyName = IsDotnetKeyword(info.PropertyName) ? string.Concat("@", info.PropertyName) : info.PropertyName;
 
 		sb.Append("/// <summary>\r\n/// BindableProperty for the <see cref=\"")
@@ -308,9 +286,9 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			.Append(".Create(\"")
 			.Append(sanitizedPropertyName)
 			.Append("\", typeof(")
-			.Append(GetFormattedReturnType(nonNullableReturnType))
+			.Append(info.NonNullableReturnTypeName)
 			.Append("), typeof(")
-			.Append(info.DeclaringType)
+			.Append(info.DeclaringTypeName)
 			.Append("), ")
 			.Append(info.ResolvedInitializerExpression ?? "null")
 			.Append(", ")
@@ -340,7 +318,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	static void GenerateProperty(StringBuilder sb, in BindablePropertyModel info, in string bindablePropertyInitHelpersClassName)
 	{
 		var sanitizedPropertyName = IsDotnetKeyword(info.PropertyName) ? string.Concat("@", info.PropertyName) : info.PropertyName;
-		var formattedReturnType = GetFormattedReturnType(info.ReturnType);
+		var formattedReturnType = info.ReturnTypeName;
 
 		sb.Append(info.PropertyAccessibility)
 			.Append(" ")
@@ -555,7 +533,10 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		// Only use the resolved initializer when there's no explicit DefaultValueCreatorMethodName
 		var effectiveResolvedInitializer = defaultValueCreatorMethodName is "null" ? resolvedInitializerExpression : null;
 
-		return new BindablePropertyModel(propertyName, returnType, declaringType, defaultBindingMode, validateValueMethodName, propertyChangedMethodName, propertyChangingMethodName, coerceValueMethodName, defaultValueCreatorMethodName, newKeywordText, isReadOnly, setterAccessibility, hasInitializer, propertyAccessibility, effectiveResolvedInitializer);
+		// Nullable Reference Types cannot be used in the `typeof()` operator
+		var nonNullableReturnTypeName = GetFormattedReturnType(ConvertToNonNullableTypeSymbol(returnType));
+
+		return new BindablePropertyModel(propertyName, GetFormattedReturnType(returnType), nonNullableReturnTypeName, declaringType.ToString(), defaultBindingMode, validateValueMethodName, propertyChangedMethodName, propertyChangingMethodName, coerceValueMethodName, defaultValueCreatorMethodName, newKeywordText, isReadOnly, setterAccessibility, hasInitializer, propertyAccessibility, effectiveResolvedInitializer);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]

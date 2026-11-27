@@ -19,8 +19,9 @@ public class BindablePropertyModelTests : BaseTest
 
 		var model = new BindablePropertyModel(
 			"TestProperty",
-			propertySymbol.Type,
-			typeSymbol,
+			"string",
+			"string",
+			"TestClass",
 			"Microsoft.Maui.Controls.BindingMode.OneWay",
 			"null",
 			"null",
@@ -64,8 +65,9 @@ public class BindablePropertyModelTests : BaseTest
 		// Act
 		var model = new BindablePropertyModel(
 			propertyName,
-			propertySymbol.Type,
-			typeSymbol,
+			"string",
+			"string",
+			"TestClass",
 			defaultBindingMode,
 			validateValueMethodName,
 			propertyChangedMethodName,
@@ -82,8 +84,9 @@ public class BindablePropertyModelTests : BaseTest
 
 		// Assert
 		Assert.Equal(propertyName, model.PropertyName);
-		Assert.Equal(propertySymbol.Type, model.ReturnType);
-		Assert.Equal(typeSymbol, model.DeclaringType);
+		Assert.Equal("string", model.ReturnTypeName);
+		Assert.Equal("string", model.NonNullableReturnTypeName);
+		Assert.Equal("TestClass", model.DeclaringTypeName);
 		Assert.Equal(defaultBindingMode, model.DefaultBindingMode);
 		Assert.Equal(validateValueMethodName, model.ValidateValueMethodName);
 		Assert.Equal(propertyChangedMethodName, model.PropertyChangedMethodName);
@@ -126,8 +129,9 @@ public class BindablePropertyModelTests : BaseTest
 		var classInfo = new ClassInformation("TestClass", "public", "TestNamespace");
 		var bindableProperty = new BindablePropertyModel(
 			"TestProperty",
-			propertySymbol.Type,
-			typeSymbol,
+			"string",
+			"string",
+			"TestClass",
 			"Microsoft.Maui.Controls.BindingMode.OneWay",
 			"null",
 			"null",
@@ -171,8 +175,9 @@ public class BindablePropertyModelTests : BaseTest
 
 		var model = new BindablePropertyModel(
 			propertyName,
-			propertySymbol.Type,
-			typeSymbol,
+			"string",
+			"string",
+			"TestClass",
 			"Microsoft.Maui.Controls.BindingMode.OneWay",
 			"null",
 			"null",
@@ -212,8 +217,9 @@ public class BindablePropertyModelTests : BaseTest
 
 		var model = new BindablePropertyModel(
 			propertyName,
-			propertySymbol.Type,
-			typeSymbol,
+			"string",
+			"string",
+			"TestClass",
 			"Microsoft.Maui.Controls.BindingMode.OneWay",
 			"null",
 			"null",
@@ -250,8 +256,8 @@ public class BindablePropertyModelTests : BaseTest
 			var typeSymbol = compilation.GetTypeByMetadataName("TestClass") ?? throw new InvalidOperationException("TestClass was not found");
 			var propertySymbol = typeSymbol.GetMembers("IsBusy").OfType<IPropertySymbol>().First();
 
-			var model = new BindablePropertyModel("IsBusy", propertySymbol.Type, typeSymbol, "Microsoft.Maui.Controls.BindingMode.OneWay", "null", "null", "null", "null", "null", string.Empty, true, string.Empty, false, "public", null);
-			var attachedModel = new AttachedBindablePropertyModel("IsBusy", propertySymbol.Type, typeSymbol, "null", "Microsoft.Maui.Controls.BindingMode.OneWay", "null", "null", "null", "null", "null", null, null, "public", false, null, null, null, true);
+			var model = new BindablePropertyModel("IsBusy", "bool", "bool", "TestClass", "Microsoft.Maui.Controls.BindingMode.OneWay", "null", "null", "null", "null", "null", string.Empty, true, string.Empty, false, "public", null);
+			var attachedModel = new AttachedBindablePropertyModel("IsBusy", "bool", "bool", "global::System.Boolean", "TestClass", "null", "Microsoft.Maui.Controls.BindingMode.OneWay", "null", "null", "null", "null", "null", null, null, "public", false, null, null, null, true);
 
 			Assert.Equal("isBusyPropertyKey", model.BindablePropertyKeyName);
 			Assert.Equal("isBusyPropertyKey", attachedModel.BindablePropertyKeyName);
