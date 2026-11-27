@@ -180,7 +180,7 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor NonPartialAttachedPropertyRecordHost = new(
 		"MCTSG026",
 		"[AttachedBindableProperty] record host is not partial",
-		"The record '{0}' is not partial, so [AttachedBindableProperty] generates nothing for it; add the 'partial' modifier",
+		"The record '{0}' or a type that contains it is not partial, so [AttachedBindableProperty] generates nothing for it; add the 'partial' modifier",
 		category,
 		DiagnosticSeverity.Info,
 		true);
@@ -188,7 +188,7 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor OverrideHidesBaseBindableProperty = new(
 		"MCTSG027",
 		"[BindableProperty] on an override hides the base BindableProperty",
-		"'{0}' overrides a property that already has a BindableProperty; [BindableProperty] registers a second '{2}Property' that hides '{1}.{2}Property'. Remove [BindableProperty] from the override",
+		"'{0}' overrides a property that already has a BindableProperty, so [BindableProperty] registers a second '{2}Property' that hides '{1}.{2}Property'; remove [BindableProperty] from the override",
 		category,
 		DiagnosticSeverity.Warning,
 		true);
@@ -197,6 +197,14 @@ static class BindablePropertyGeneratorDiagnostics
 		"MCTSG028",
 		"Attached property uses a file-local type",
 		"The attached property '{0}' uses the file-local type '{1}' as its type or DefaultValue; the generated code is in another file and cannot see it, so use a type that is not file-local",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
+	public static readonly DiagnosticDescriptor FileLocalBindablePropertyHost = new(
+		"MCTSG029",
+		"[BindableProperty] host is file-local",
+		"The property '{0}' is declared in the file-local type '{1}'; the generated code is in another file and cannot see a file-local type, so declare the host without 'file'",
 		category,
 		DiagnosticSeverity.Error,
 		true);
@@ -227,6 +235,7 @@ static class BindablePropertyGeneratorDiagnostics
 		CreateEntry(NonPartialAttachedPropertyRecordHost),
 		CreateEntry(OverrideHidesBaseBindableProperty),
 		CreateEntry(FileLocalTypeInAttachedProperty),
+		CreateEntry(FileLocalBindablePropertyHost),
 	]);
 
 	public static void Report(SourceProductionContext context, EquatableArray<DiagnosticInfo> diagnostics)

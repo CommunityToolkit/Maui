@@ -457,6 +457,12 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			return emptyBindablePropertySemanticValues;
 		}
 
+		// With a user-written implementation part the code builds (17.0.0 ignored the attribute), so an Error would break it.
+		if (indexerSymbol.PartialImplementationPart is not null)
+		{
+			return emptyBindablePropertySemanticValues;
+		}
+
 		var containingType = indexerSymbol.ContainingType;
 		var classInformation = new ClassInformation(containingType.Name, SyntaxFacts.GetText(containingType.DeclaredAccessibility), containingType.ContainingNamespace.ToDisplayString(), GetContainingTypes(containingType), GetGenericTypeParameters(containingType), GeneratedTypeNames.GetContainingTypeKeywords(containingType), GeneratedTypeNames.GetTypeIdentity(containingType), GeneratedTypeNames.GetKeyword(containingType));
 		var diagnostic = DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.BindablePropertyOnIndexer, indexerDeclarationSyntax.ThisKeyword.GetLocation(), indexerSymbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat));
@@ -522,6 +528,12 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.UnsupportedSetterAccessibility, location, propertySymbol.Name);
 		}
 
+		var fileLocalHost = GetFileLocalTypeInHostChain(propertySymbol.ContainingType);
+		if (fileLocalHost is not null)
+		{
+			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalBindablePropertyHost, location, propertySymbol.Name, fileLocalHost.Name);
+		}
+
 		if (propertySymbol.IsStatic)
 		{
 			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.StaticBindableProperty, location, propertySymbol.Name);
@@ -541,6 +553,19 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		if (hasInitializer && !IsCSharp14OrNewer(propertyDeclarationSyntax.SyntaxTree))
 		{
 			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.InitializerRequiresCSharp14, location, propertySymbol.Name);
+		}
+
+		return null;
+	}
+
+	static INamedTypeSymbol? GetFileLocalTypeInHostChain(INamedTypeSymbol hostType)
+	{
+		for (var current = hostType; current is not null; current = current.ContainingType)
+		{
+			if (current.IsFileLocal)
+			{
+				return current;
+			}
 		}
 
 		return null;

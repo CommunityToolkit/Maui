@@ -96,6 +96,87 @@ public class MisuseDiagnosticTests
 		}
 	}
 
+	public static TheoryData<bool, string> TwoGlobalUsingStaticTypesCases { get; } = CreateTwoGlobalUsingStaticTypesCases();
+
+	[Theory]
+	[MemberData(nameof(TwoGlobalUsingStaticTypesCases))]
+	public void CallbackNamedInTwoGlobalUsingStaticTypes_IsCalledThroughTheTypeCSharpPicks(bool isWrongShapeFirst, string expression)
+	{
+		const string wrongShapeType = "public static class WrongShape { public static void Callback(string text) { } }";
+		const string rightShapeType = "public static class RightShape { public static void Callback(BindableObject bindable, object oldValue, object newValue) { } }";
+		var importedTypes = $"namespace Callbacks {{ {(isWrongShapeFirst ? wrongShapeType + rightShapeType : rightShapeType + wrongShapeType)} }}";
+		var globalUsings = isWrongShapeFirst
+			? "global using static Misuse.Callbacks.WrongShape;\nglobal using static Misuse.Callbacks.RightShape;"
+			: "global using static Misuse.Callbacks.RightShape;\nglobal using static Misuse.Callbacks.WrongShape;";
+
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", expression, string.Empty, string.Empty, string.Empty, importedTypes, string.Empty);
+
+			AssertSilentAndCompiles([new UserSourceFile(GeneratedCodeCompilation.DefaultSourceFilePath, source), new UserSourceFile("GlobalUsings.cs", globalUsings)]);
+		}
+	}
+
+	public static TheoryData<string, string> NonIdentifierCallbackStringCases => new()
+	{
+		{ "\"Callback \"", "static void Callback(BindableObject bindable, object oldValue, object newValue) { }" },
+		{ "\"Callback<int>\"", "static void Callback<T>(BindableObject bindable, object oldValue, object newValue) { }" },
+	};
+
+	[Theory]
+	[MemberData(nameof(NonIdentifierCallbackStringCases))]
+	public void CallbackStringThatIsAnExpressionConvertingToTheDelegate_StaysSilentAndCompiles(string expression, string hostMembers)
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", expression, hostMembers, string.Empty, string.Empty, string.Empty, string.Empty);
+
+			AssertSilentAndCompiles(source);
+		}
+	}
+
+	[Fact]
+	public void CallbackStringThatIsAnExpressionNotConvertingToTheDelegate_IsStillReported()
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", "\"Misspelled \"", string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
+
+			AssertReported(source, callbackNotFoundId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+		}
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void PartialIndexerWithAUserWrittenImplementation_StaysSilentAndCompiles(string cultureName)
+	{
+		const string source = """
+			using CommunityToolkit.Maui;
+			using Microsoft.Maui.Controls;
+
+			namespace Misuse;
+
+			public partial class Host : View
+			{
+			    [BindableProperty]
+			    public partial int this[int index] { get; set; }
+
+			    public partial int this[int index]
+			    {
+			        get => index;
+			        set { }
+			    }
+			}
+			""";
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error);
+	}
+
 	public static TheoryData<string> UsingStaticCallbackExpressions => ["nameof(Callback)", "\"Callback\""];
 
 	[Theory]
@@ -847,6 +928,20 @@ public class MisuseDiagnosticTests
 			var errorsInGeneratedFiles = result.AllDiagnostics.Where(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error && diagnostic.FilePath != GeneratedCodeCompilation.DefaultSourceFilePath).ToList();
 			Assert.True(errorsInGeneratedFiles.Count is 0, $"[{cultureName}] The generated files have errors:{Environment.NewLine}{report}");
 		}
+	}
+
+	static TheoryData<bool, string> CreateTwoGlobalUsingStaticTypesCases()
+	{
+		var cases = new TheoryData<bool, string>();
+		foreach (var isWrongShapeFirst in new[] { true, false })
+		{
+			foreach (var expression in new[] { "nameof(Callback)", "\"Callback\"" })
+			{
+				cases.Add(isWrongShapeFirst, expression);
+			}
+		}
+
+		return cases;
 	}
 
 	static void AssertGeneratedCodeContains(string source, string expectedText)

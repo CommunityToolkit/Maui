@@ -456,6 +456,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 	static bool IsAttachedBindablePropertyAttribute(AttributeData attributeData) =>
 		attributeData.AttributeClass?.OriginalDefinition is { MetadataName: "AttachedBindablePropertyAttribute`1", ContainingNamespace: { Name: "Maui", ContainingNamespace.Name: "CommunityToolkit" } };
 
+	// A containing type that is not partial gets a second, partial declaration from the generated file, which is CS0260 on the user's own type.
 	static bool IsRecordWithNonPartialDeclaration(INamedTypeSymbol hostSymbol, CancellationToken cancellationToken)
 	{
 		if (!hostSymbol.IsRecord)
@@ -463,11 +464,14 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			return false;
 		}
 
-		foreach (var reference in hostSymbol.DeclaringSyntaxReferences)
+		for (var current = hostSymbol; current is not null; current = current.ContainingType)
 		{
-			if (reference.GetSyntax(cancellationToken) is TypeDeclarationSyntax declaration && !declaration.Modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+			foreach (var reference in current.DeclaringSyntaxReferences)
 			{
-				return true;
+				if (reference.GetSyntax(cancellationToken) is TypeDeclarationSyntax declaration && !declaration.Modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+				{
+					return true;
+				}
 			}
 		}
 

@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
 
 namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
@@ -212,6 +213,196 @@ public class ModifierAndHostKeywordTests : BaseTest
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG027");
+	}
+
+	public static TheoryData<string, string> FileLocalHostCases { get; } = CreateFileLocalHostCases();
+
+	[Theory]
+	[MemberData(nameof(FileLocalHostCases))]
+	public void BindablePropertyOnFileLocalHost_ReportsOneErrorOnTheUserCodeAndKeepsGeneratingTheRest(string cultureName, string hostDeclaration)
+	{
+		var source = sourcePrefix + hostDeclaration + "\npublic partial class GoodView : View { [BindableProperty] public partial int B { get; set; } }";
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		var error = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG029");
+		Assert.Equal(DiagnosticSeverity.Error, error.Severity);
+		Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, error.FilePath);
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error && diagnostic.FilePath != GeneratedCodeCompilation.DefaultSourceFilePath);
+		Assert.DoesNotContain(result.Sources.Keys, static fileName => fileName.Contains("Host", StringComparison.Ordinal));
+		Assert.Contains(result.Sources.Keys, static fileName => fileName.Contains("GoodView", StringComparison.Ordinal));
+	}
+
+	public static TheoryData<string, string, string> NonPartialContainerCases { get; } = CreateNonPartialContainerCases();
+
+	[Theory]
+	[MemberData(nameof(NonPartialContainerCases))]
+	public void AttachedBindablePropertyOnPartialRecordNestedInNonPartialTypes_GeneratesNothingAndReportsAnInfo(string cultureName, string source, string _)
+	{
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.Empty(result.Findings);
+		Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG026");
+		Assert.DoesNotContain(result.Sources.Keys, static fileName => fileName.Contains("Host", StringComparison.Ordinal));
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void AttachedBindablePropertyOnPartialRecordNestedInPartialTypes_StillGenerates(string cultureName)
+	{
+		const string source =
+			"""
+			using CommunityToolkit.Maui;
+
+			namespace Probe;
+
+			public partial class Outer
+			{
+				public partial class Middle
+				{
+					[AttachedBindableProperty<int>("Foo")]
+					public partial record Host;
+				}
+			}
+			""";
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.Empty(result.Findings);
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG026");
+		Assert.Contains(result.Sources.Keys, static fileName => fileName.Contains("Host", StringComparison.Ordinal));
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void BindablePropertyOverridingAHandWrittenBindablePropertyField_ReportsTheHidingWarning(string cultureName)
+	{
+		const string source = sourcePrefix +
+			"""
+			public class HandWrittenBase : View
+			{
+				public static readonly BindableProperty AProperty = BindableProperty.Create(nameof(A), typeof(string), typeof(HandWrittenBase), "");
+				public virtual string A { get => (string)GetValue(AProperty); set => SetValue(AProperty, value); }
+			}
+			public partial class DerivedView : HandWrittenBase { [BindableProperty] public override partial string A { get; set; } = ""; }
+			""";
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG027");
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void BindablePropertyOverridingAPropertyOfACompiledBaseWithABindablePropertyField_ReportsTheHidingWarning(string cultureName)
+	{
+		const string baseSource =
+			"""
+			using Microsoft.Maui.Controls;
+
+			namespace Probe;
+
+			public class CompiledBase : View
+			{
+				public static readonly BindableProperty AProperty = BindableProperty.Create(nameof(A), typeof(string), typeof(CompiledBase), "");
+				public virtual string A { get => (string)GetValue(AProperty); set => SetValue(AProperty, value); }
+			}
+			""";
+		const string derivedSource =
+			"""
+			using CommunityToolkit.Maui;
+
+			namespace Probe;
+
+			public partial class DerivedView : CompiledBase { [BindableProperty] public override partial string A { get; set; } = ""; }
+			""";
+
+		var baseReference = CompileToMetadataReference(baseSource);
+		var result = GeneratedCodeCompilation.Run(derivedSource, cultureName, TestContext.Current.CancellationToken, [baseReference]);
+
+		Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG027");
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void BindablePropertyOverridingAPropertyWhoseBaseHasNoBindablePropertyField_ReportsNoWarning(string cultureName)
+	{
+		const string source = sourcePrefix +
+			"""
+			public class PlainBase : View
+			{
+				public static readonly string Unrelated = "";
+				public virtual string A { get; set; } = "";
+			}
+			public partial class DerivedView : PlainBase { [BindableProperty] public override partial string A { get; set; } = ""; }
+			""";
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG027");
+	}
+
+	static MetadataReference CompileToMetadataReference(string source)
+	{
+		var compilation = CSharpCompilation.Create(
+			"CompiledBaseAssembly",
+			[CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: TestContext.Current.CancellationToken)],
+			GeneratorCultureTests.GetReferences(),
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+		using var stream = new MemoryStream();
+		var emitResult = compilation.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+		Assert.True(emitResult.Success, string.Join(Environment.NewLine, emitResult.Diagnostics));
+
+		return MetadataReference.CreateFromImage(stream.ToArray());
+	}
+
+	static TheoryData<string, string> CreateFileLocalHostCases()
+	{
+		var cases = new TheoryData<string, string>();
+		var hostDeclarations = new[]
+		{
+			"file partial class FileHost : View { [BindableProperty] public partial int A { get; set; } }",
+			"file partial class FileOuter { public partial class Host : View { [BindableProperty] public partial int A { get; set; } } }",
+		};
+
+		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
+		{
+			foreach (var hostDeclaration in hostDeclarations)
+			{
+				cases.Add(cultureName, hostDeclaration);
+			}
+		}
+
+		return cases;
+	}
+
+	static TheoryData<string, string, string> CreateNonPartialContainerCases()
+	{
+		var cases = new TheoryData<string, string, string>();
+		var sources = new[]
+		{
+			("OneLevel", "public class Outer { [AttachedBindableProperty<int>(\"Foo\")] public partial record Host; }"),
+			("TwoLevels", "public partial class Outer { public class Middle { [AttachedBindableProperty<int>(\"Foo\")] public partial record Host; } }"),
+		};
+
+		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
+		{
+			foreach (var (name, declaration) in sources)
+			{
+				cases.Add(cultureName, $"using CommunityToolkit.Maui;\n\nnamespace Probe;\n\n{declaration}", name);
+			}
+		}
+
+		return cases;
 	}
 
 	public static TheoryData<string, string, string> HostCases { get; } = CreateHostCases();

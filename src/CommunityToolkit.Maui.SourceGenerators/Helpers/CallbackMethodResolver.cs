@@ -60,7 +60,15 @@ static class CallbackMethodResolver
 		var argumentLocation = argumentSyntax?.GetLocation();
 		var argumentDisplayName = callbackKind.ArgumentName;
 
-		var (candidateSymbols, qualifiedName, isUnboundGenericQualifier) = FindCandidates(semanticModel, argumentSyntax, lookupPosition, name, cancellationToken);
+		var delegateType = semanticModel.Compilation.GetTypeByMetadataName($"{bindablePropertyMetadataName}+{callbackKind.DelegateTypeName}");
+
+		// 17.0.0 pasted any string into the generated code, so an expression such as "OnChanged<int>" that converts to the delegate keeps working.
+		if (delegateType is not null && !SyntaxFacts.IsValidIdentifier(name) && Classify(semanticModel, lookupPosition, name, delegateType).Exists)
+		{
+			return (name, null);
+		}
+
+		var (candidateSymbols, qualifiedName, isUnboundGenericQualifier) = FindCandidates(semanticModel, argumentSyntax, lookupPosition, name, delegateType, cancellationToken);
 		var expression = qualifiedName ?? GeneratedTypeNames.EscapeIdentifier(name);
 
 		if (isUnboundGenericQualifier)
@@ -89,7 +97,6 @@ static class CallbackMethodResolver
 			return (expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, declaringTypeName));
 		}
 
-		var delegateType = semanticModel.Compilation.GetTypeByMetadataName($"{bindablePropertyMetadataName}+{callbackKind.DelegateTypeName}");
 		if (delegateType is not null)
 		{
 			var conversion = Classify(semanticModel, lookupPosition, expression, delegateType);
@@ -113,7 +120,7 @@ static class CallbackMethodResolver
 		return (expression, null);
 	}
 
-	static (ImmutableArray<ISymbol> Candidates, string? QualifiedName, bool IsUnboundGenericQualifier) FindCandidates(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, int lookupPosition, string name, CancellationToken cancellationToken)
+	static (ImmutableArray<ISymbol> Candidates, string? QualifiedName, bool IsUnboundGenericQualifier) FindCandidates(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, int lookupPosition, string name, INamedTypeSymbol? delegateType, CancellationToken cancellationToken)
 	{
 		if (argumentSyntax is not null && TryGetQualifiedNameofOperand(argumentSyntax.Expression, out var qualifiedOperand))
 		{
@@ -147,7 +154,9 @@ static class CallbackMethodResolver
 		}
 
 		// The member came from a "using static" import; the generated file does not repeat the user's using directives (a global one is visible, a file-scoped one is not), so it is called through its declaring type.
-		var importedContainingType = visibleCandidates[0].ContainingType;
+		// With several imported types sharing the name, C# picks the overload that converts to the delegate, which is not necessarily the first one listed.
+		var chosenMethod = delegateType is null ? null : Classify(semanticModel, lookupPosition, name, delegateType).MethodSymbol;
+		var importedContainingType = chosenMethod?.ContainingType ?? visibleCandidates[0].ContainingType;
 		return (visibleCandidates, $"{importedContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{GeneratedTypeNames.EscapeIdentifier(name)}", false);
 	}
 

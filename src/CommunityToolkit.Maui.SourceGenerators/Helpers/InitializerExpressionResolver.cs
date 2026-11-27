@@ -157,6 +157,7 @@ static class InitializerExpressionResolver
 		return current.Parent is AssignmentExpressionSyntax assignment && assignment.Left == current;
 	}
 
+	// A host field declared in another partial file is assigned before the generated BindableProperty reads it only because Roslyn orders generated trees after user trees; C# leaves that order undefined.
 	// A static readonly field of the host is read while the host's own static fields (including the generated BindableProperty) initialize, which is before the user's static constructor body assigns it.
 	static bool IsAssignedByStaticConstructorOfHost(IFieldSymbol field, INamedTypeSymbol? hostType)
 	{
@@ -186,9 +187,6 @@ static class InitializerExpressionResolver
 			.SelectMany(static constructorSyntax => constructorSyntax.DescendantNodes().OfType<IdentifierNameSyntax>())
 			.Any(identifier => string.Equals(identifier.Identifier.ValueText, field.Name, StringComparison.Ordinal) && IsWritePosition(identifier));
 	}
-
-	static string EscapeKeywordIdentifier(string name) =>
-		SyntaxFacts.GetKeywordKind(name) is SyntaxKind.None ? name : $"@{name}";
 
 	static bool TryResolveExpression(ExpressionSyntax expression, SemanticModel semanticModel, INamedTypeSymbol? hostType, [NotNullWhen(true)] out string? resolvedExpressionString)
 	{
@@ -347,7 +345,7 @@ static class InitializerExpressionResolver
 
 		memberAccessString = symbol is INamedTypeSymbol receiverType
 			? receiverType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
-			: $"{receiver}.{EscapeKeywordIdentifier(memberAccess.Name.Identifier.ValueText)}";
+			: $"{receiver}.{GeneratedTypeNames.EscapeIdentifier(memberAccess.Name.Identifier.ValueText)}";
 		return true;
 	}
 
@@ -382,14 +380,12 @@ static class InitializerExpressionResolver
 			return true;
 		}
 
-		// For const or static readonly field references used as standalone identifiers
-		// A host field declared in another partial file is assigned before the generated BindableProperty reads it only because Roslyn orders generated trees after user trees; C# leaves that order undefined.
 		if (symbol is IFieldSymbol { IsConst: true } or IFieldSymbol { IsStatic: true, IsReadOnly: true })
 		{
 			var containingType = symbol.ContainingType;
 			if (containingType is not null && !ReferencesFileLocalType(containingType) && !IsAssignedByStaticConstructorOfHost((IFieldSymbol)symbol, hostType))
 			{
-				identifierString = $"{containingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{EscapeKeywordIdentifier(symbol.Name)}";
+				identifierString = $"{containingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{GeneratedTypeNames.EscapeIdentifier(symbol.Name)}";
 				return true;
 			}
 		}
@@ -420,7 +416,8 @@ static class InitializerExpressionResolver
 		{
 			if (!arg.RefKindKeyword.IsKind(SyntaxKind.RefKeyword) && !arg.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) && TryResolveExpression(arg.Expression, semanticModel, hostType, out var resolved))
 			{
-				args.Add(arg.NameColon is null ? resolved : $"{EscapeKeywordIdentifier(arg.NameColon.Name.Identifier.ValueText)}: {resolved}");
+				var argumentValue = arg.RefKindKeyword.IsKind(SyntaxKind.InKeyword) ? $"in {resolved}" : resolved;
+				args.Add(arg.NameColon is null ? argumentValue : $"{GeneratedTypeNames.EscapeIdentifier(arg.NameColon.Name.Identifier.ValueText)}: {argumentValue}");
 			}
 			else
 			{

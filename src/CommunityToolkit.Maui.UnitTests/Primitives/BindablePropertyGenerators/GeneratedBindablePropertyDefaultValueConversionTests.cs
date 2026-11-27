@@ -296,17 +296,38 @@ public class GeneratedBindablePropertyDefaultValueConversionTests : BaseTest
 	}
 
 	[Fact]
-	public void FoldedNarrowIntegerInitializers_DefaultToTheirOwnTypes()
+	public void FoldedByteInitializer_DefaultsToTheByteType()
 	{
-		var host = new FoldedNarrowIntegerInitializerHost();
+		var host = new FoldedByteInitializerHost();
 
-		Assert.IsType<byte>(host.GetValue(FoldedNarrowIntegerInitializerHost.LevelProperty));
-		Assert.IsType<short>(host.GetValue(FoldedNarrowIntegerInitializerHost.OffsetProperty));
-		Assert.IsType<nint>(host.GetValue(FoldedNarrowIntegerInitializerHost.HandleProperty));
-		Assert.IsType<short>(host.GetValue(FoldedNarrowIntegerInitializerHost.TagProperty));
+		Assert.IsType<byte>(host.GetValue(FoldedByteInitializerHost.LevelProperty));
 		Assert.Equal((byte)5, host.Level);
+	}
+
+	[Fact]
+	public void FoldedShortInitializer_DefaultsToTheShortType()
+	{
+		var host = new FoldedShortInitializerHost();
+
+		Assert.IsType<short>(host.GetValue(FoldedShortInitializerHost.OffsetProperty));
 		Assert.Equal((short)-1, host.Offset);
+	}
+
+	[Fact]
+	public void FoldedNativeIntegerInitializer_DefaultsToTheNativeIntegerType()
+	{
+		var host = new FoldedNativeIntegerInitializerHost();
+
+		Assert.IsType<nint>(host.GetValue(FoldedNativeIntegerInitializerHost.HandleProperty));
 		Assert.Equal((nint)7, host.Handle);
+	}
+
+	[Fact]
+	public void FoldedShortInitializerOnAnObjectProperty_DefaultsToTheShortType()
+	{
+		var host = new FoldedObjectInitializerHost();
+
+		Assert.IsType<short>(host.GetValue(FoldedObjectInitializerHost.TagProperty));
 	}
 
 	[Fact]
@@ -365,17 +386,26 @@ public class GeneratedBindablePropertyDefaultValueConversionTests : BaseTest
 
 public enum ConversionMode { Off, On }
 
-public partial class FoldedNarrowIntegerInitializerHost : View
+public partial class FoldedByteInitializerHost : View
 {
 	[BindableProperty]
 	public partial byte Level { get; set; } = checked((byte)5);
+}
 
+public partial class FoldedShortInitializerHost : View
+{
 	[BindableProperty]
 	public partial short Offset { get; set; } = unchecked((short)-1);
+}
 
+public partial class FoldedNativeIntegerInitializerHost : View
+{
 	[BindableProperty]
 	public partial nint Handle { get; set; } = checked((nint)7);
+}
 
+public partial class FoldedObjectInitializerHost : View
+{
 	[BindableProperty]
 	public partial object Tag { get; set; } = unchecked((short)-1);
 }

@@ -133,7 +133,7 @@ public class StaticConstructorAndNamedArgumentTests
 
 		public readonly record struct Pair(int First, int Second)
 		{
-			public Pair(in int first, int second) : this(first, second) { }
+			public Pair(in int first, int second) : this(first * 10, second) { }
 		}
 
 		public partial class TestView : View
@@ -165,12 +165,12 @@ public class StaticConstructorAndNamedArgumentTests
 	}
 
 	[Fact]
-	public void InArgument_IsResolvedWithoutTheKeyword()
+	public void InArgument_KeepsTheKeywordSoTheSameConstructorIsCalled()
 	{
 		var generatedSource = RunWithoutWhitespace(inArgumentSource, "");
 
 		Assert.DoesNotContain("CreateDefaultCreated", generatedSource, StringComparison.Ordinal);
-		Assert.Contains("newglobal::TestNamespace.Pair(global::TestNamespace.TestView.seed,2)", generatedSource, StringComparison.Ordinal);
+		Assert.Contains("newglobal::TestNamespace.Pair(inglobal::TestNamespace.TestView.seed,2)", generatedSource, StringComparison.Ordinal);
 	}
 
 	[Theory]

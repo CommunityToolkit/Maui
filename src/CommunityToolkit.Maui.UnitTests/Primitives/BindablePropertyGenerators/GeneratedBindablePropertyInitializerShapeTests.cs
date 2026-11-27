@@ -35,12 +35,10 @@ public class GeneratedBindablePropertyInitializerShapeTests : BaseTest
 	[Fact]
 	public void FileLocalTypeInsideCompositeTypes_DefaultsToTheCreatedValue()
 	{
-		var host = new FileLocalCompositeDefaultsHost();
-
-		Assert.IsType<KeyValuePair<FileLocalStruct, int>>(host.Pair);
-		Assert.Null(host.NullableValue);
-		Assert.Null(host.ArrayValue);
-		Assert.Null(host.CastArray);
+		Assert.IsType<KeyValuePair<FileLocalStruct, int>>(new FileLocalPairDefaultsHost().Pair);
+		Assert.Null(new FileLocalNullableDefaultsHost().NullableValue);
+		Assert.Null(new FileLocalArrayDefaultsHost().ArrayValue);
+		Assert.Null(new FileLocalCastArrayDefaultsHost().CastArray);
 	}
 
 	[Fact]
@@ -86,17 +84,15 @@ public class GeneratedBindablePropertyInitializerShapeTests : BaseTest
 	[Fact]
 	public void FileLocalConstantsAndFields_DefaultToTheirValues()
 	{
-		var host = new FileLocalDefaultsHost();
-
-		Assert.Equal(6d, host.Spacing);
-		Assert.Equal("n", host.Name);
-		Assert.Equal(1, host.Count);
+		Assert.Equal(6d, new FileLocalSpacingDefaultsHost().Spacing);
+		Assert.Equal("n", new FileLocalNameDefaultsHost().Name);
+		Assert.Equal(1, new FileLocalCountDefaultsHost().Count);
 	}
 
 	[Fact]
 	public void BoxedFileLocalEnumInitializer_DefaultsToTheEnumMember()
 	{
-		var host = new FileLocalBoxedDefaultsHost();
+		var host = new FileLocalBoxedEnumDefaultsHost();
 
 		Assert.Equal(FileLocalDefaults.Kind.B, host.Tag);
 	}
@@ -104,7 +100,7 @@ public class GeneratedBindablePropertyInitializerShapeTests : BaseTest
 	[Fact]
 	public void BoxedFileLocalStructInitializer_DefaultsToTheBoxedStruct()
 	{
-		var host = new FileLocalBoxedDefaultsHost();
+		var host = new FileLocalBoxedStructDefaultsHost();
 
 		Assert.IsType<FileLocalStruct>(host.Boxed);
 	}
@@ -138,14 +134,20 @@ static file class FileLocalDefaults
 	public enum Kind { A, B }
 }
 
-public partial class FileLocalDefaultsHost : View
+public partial class FileLocalSpacingDefaultsHost : View
 {
 	[BindableProperty]
 	public partial double Spacing { get; set; } = FileLocalDefaults.Spacing;
+}
 
+public partial class FileLocalNameDefaultsHost : View
+{
 	[BindableProperty]
 	public partial string Name { get; set; } = FileLocalDefaults.Name;
+}
 
+public partial class FileLocalCountDefaultsHost : View
+{
 	[BindableProperty]
 	public partial int Count { get; set; } = (int)FileLocalDefaults.Kind.B;
 }
@@ -155,26 +157,38 @@ file struct FileLocalStruct
 	public int Number;
 }
 
-public partial class FileLocalBoxedDefaultsHost : View
+public partial class FileLocalBoxedEnumDefaultsHost : View
 {
 	[BindableProperty]
 	public partial object Tag { get; set; } = FileLocalDefaults.Kind.B;
+}
 
+public partial class FileLocalBoxedStructDefaultsHost : View
+{
 	[BindableProperty]
 	public partial object Boxed { get; set; } = default(FileLocalStruct);
 }
 
-public partial class FileLocalCompositeDefaultsHost : View
+public partial class FileLocalPairDefaultsHost : View
 {
 	[BindableProperty]
 	public partial object Pair { get; set; } = new KeyValuePair<FileLocalStruct, int>();
+}
 
+public partial class FileLocalNullableDefaultsHost : View
+{
 	[BindableProperty]
 	public partial object? NullableValue { get; set; } = default(FileLocalStruct?);
+}
 
+public partial class FileLocalArrayDefaultsHost : View
+{
 	[BindableProperty]
 	public partial object? ArrayValue { get; set; } = default(FileLocalStruct[]);
+}
 
+public partial class FileLocalCastArrayDefaultsHost : View
+{
 	[BindableProperty]
 	public partial object? CastArray { get; set; } = (FileLocalStruct[]?)null;
 }
