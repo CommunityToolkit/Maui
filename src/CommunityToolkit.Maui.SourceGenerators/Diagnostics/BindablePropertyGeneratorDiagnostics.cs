@@ -180,9 +180,17 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor NonPartialAttachedPropertyRecordHost = new(
 		"MCTSG026",
 		"[AttachedBindableProperty] record host is not partial",
-		"The record '{0}' is not partial, so no members are generated for [AttachedBindableProperty]; make the host partial so [AttachedBindableProperty] can generate its members",
+		"The record '{0}' is not partial, so [AttachedBindableProperty] generates nothing for it; add the 'partial' modifier",
 		category,
 		DiagnosticSeverity.Info,
+		true);
+
+	public static readonly DiagnosticDescriptor OverrideHidesBaseBindableProperty = new(
+		"MCTSG027",
+		"[BindableProperty] on an override hides the base BindableProperty",
+		"'{0}' overrides a property that already has a BindableProperty; [BindableProperty] registers a second '{2}Property' that hides '{1}.{2}Property'. Remove [BindableProperty] from the override",
+		category,
+		DiagnosticSeverity.Warning,
 		true);
 
 	static readonly ImmutableDictionary<string, DiagnosticDescriptor> descriptorsById = ImmutableDictionary.CreateRange(StringComparer.Ordinal,
@@ -209,6 +217,7 @@ static class BindablePropertyGeneratorDiagnostics
 		CreateEntry(CallbackTypeIsUnboundGeneric),
 		CreateEntry(CallbackMethodHasNoBody),
 		CreateEntry(NonPartialAttachedPropertyRecordHost),
+		CreateEntry(OverrideHidesBaseBindableProperty),
 	]);
 
 	public static void Report(SourceProductionContext context, EquatableArray<DiagnosticInfo> diagnostics)

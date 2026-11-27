@@ -97,7 +97,8 @@ public class ModifierAndHostKeywordTests : BaseTest
 			public partial class DerivedView : BaseView { [BindableProperty] public override partial string A { get; set; } = ""; }
 			""";
 
-		GeneratedCodeCompilation.AssertCompilesCleanly(source, cultureName, "Probe.");
+		var shipped = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+		Assert.Equal("MCTSG027", Assert.Single(shipped.Findings).Id);
 
 		var strict = GeneratedCodeCompilation.RunStrict(source, cultureName);
 		Assert.Contains(strict.Findings, static finding => finding.Id is "CS0108");
@@ -127,6 +128,90 @@ public class ModifierAndHostKeywordTests : BaseTest
 		Assert.Equal(DiagnosticSeverity.Info, info.Severity);
 		Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, info.FilePath);
 		Assert.Equal(5, info.LineSpan.Start.Line);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void AttachedBindablePropertyOnConstructorOfNonPartialRecord_GeneratesTheHostSoTheCompilerReportsCS0260OnTheDeclaration(string cultureName)
+	{
+		const string source =
+			"""
+			using CommunityToolkit.Maui;
+
+			namespace Probe;
+
+			public record NonPartialRecord
+			{
+				[AttachedBindableProperty<int>("Foo")]
+				public NonPartialRecord() { }
+			}
+			""";
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG026");
+		Assert.Contains(result.Findings, static finding => finding.Id is "CS0260");
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void AttachedBindablePropertyOnClassAndConstructorsOfNonPartialRecord_ReportsExactlyOneInfo(string cultureName)
+	{
+		const string source =
+			"""
+			using CommunityToolkit.Maui;
+
+			namespace Probe;
+
+			[AttachedBindableProperty<int>("Foo")]
+			public record NonPartialRecord
+			{
+				[AttachedBindableProperty<int>("Bar")]
+				public NonPartialRecord() { }
+
+				[AttachedBindableProperty<int>("Baz")]
+				public NonPartialRecord(int value) { }
+			}
+			""";
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG026");
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void BindablePropertyOverridingABindableProperty_ReportsAWarningOnTheOverride(string cultureName)
+	{
+		const string source = sourcePrefix +
+			"""
+			public partial class BaseView : View { [BindableProperty] public virtual partial string A { get; set; } = ""; }
+			public partial class DerivedView : BaseView { [BindableProperty] public override partial string A { get; set; } = ""; }
+			""";
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		var warning = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG027");
+		Assert.Equal(DiagnosticSeverity.Warning, warning.Severity);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void BindablePropertyOverridingAPlainVirtualProperty_ReportsNoWarning(string cultureName)
+	{
+		const string source = sourcePrefix + "public partial class DerivedView : VirtualBase { [BindableProperty] public override partial string A { get; set; } = \"\"; }";
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG027");
 	}
 
 	public static TheoryData<string, string, string> HostCases { get; } = CreateHostCases();

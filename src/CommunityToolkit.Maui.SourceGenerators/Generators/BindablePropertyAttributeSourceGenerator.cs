@@ -419,13 +419,33 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 		var bindablePropertyModel = CreateBindablePropertyModel(callbacks, attributeData, propertySymbol, propertyDeclarationSyntax, doesContainNewKeyword, isReadOnlyBindableProperty, setterAccessibility, hasInitializer, propertyAccessibility, resolvedInitializer);
 
+		var diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
+
 		if (hasInitializer && bindablePropertyModel.DefaultValueCreatorMethodName is not "null")
 		{
-			var initializerIgnoredDiagnostic = DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.InitializerIgnoredBecauseCreatorIsSet, propertyDeclarationSyntax.Identifier.GetLocation(), propertySymbol.Name, bindablePropertyModel.DefaultValueCreatorMethodName);
-			return new(propertyInfo, ImmutableArray.Create(bindablePropertyModel), ImmutableArray.Create(initializerIgnoredDiagnostic));
+			diagnostics.Add(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.InitializerIgnoredBecauseCreatorIsSet, propertyDeclarationSyntax.Identifier.GetLocation(), propertySymbol.Name, bindablePropertyModel.DefaultValueCreatorMethodName));
 		}
 
-		return new(propertyInfo, ImmutableArray.Create(bindablePropertyModel));
+		if (OverridesBindableProperty(propertySymbol))
+		{
+			diagnostics.Add(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.OverrideHidesBaseBindableProperty, propertyDeclarationSyntax.Identifier.GetLocation(), propertySymbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat), propertySymbol.OverriddenProperty?.ContainingType.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat) ?? string.Empty, propertySymbol.Name));
+		}
+
+		return new(propertyInfo, ImmutableArray.Create(bindablePropertyModel), diagnostics.ToImmutable());
+	}
+
+	// The base's generated field is not visible while this generator runs, so the base's attribute stands in for it; a compiled base exposes the field itself.
+	static bool OverridesBindableProperty(IPropertySymbol propertySymbol)
+	{
+		for (var current = propertySymbol.OverriddenProperty; current is not null; current = current.OverriddenProperty)
+		{
+			if (HasBindablePropertyAttribute(current) || !current.ContainingType.GetMembers(string.Concat(current.Name, "Property")).IsEmpty)
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	static BindablePropertySemanticValues CreateIndexerSemanticValues(GeneratorAttributeSyntaxContext context, IndexerDeclarationSyntax indexerDeclarationSyntax, CancellationToken cancellationToken)
@@ -714,8 +734,10 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		// Nullable Reference Types cannot be used in the `typeof()` operator
 		var nonNullableReturnTypeName = GetFormattedReturnType(ConvertToNonNullableTypeSymbol(returnType));
 
-		return new BindablePropertyModel(propertyName, GetFormattedReturnType(returnType), nonNullableReturnTypeName, declaringType.ToString(), defaultBindingMode, validateValueMethodName, propertyChangedMethodName, propertyChangingMethodName, coerceValueMethodName, defaultValueCreatorMethodName, newKeywordText, isReadOnly, setterAccessibility, hasInitializer, propertyAccessibility, effectiveResolvedInitializer, IsObsolete(propertySymbol), GetModifierText(propertySymbol, propertyDeclarationSyntax), propertySymbol.SetMethod?.IsInitOnly is true, GetGetterAccessibility(propertySymbol));
+		return new BindablePropertyModel(propertyName, GetFormattedReturnType(returnType), nonNullableReturnTypeName, declaringType.ToString(), defaultBindingMode, validateValueMethodName, propertyChangedMethodName, propertyChangingMethodName, coerceValueMethodName, defaultValueCreatorMethodName, newKeywordText, isReadOnly, setterAccessibility, hasInitializer, propertyAccessibility, effectiveResolvedInitializer, IsObsolete(propertySymbol), GetModifierText(propertySymbol, propertyDeclarationSyntax), propertySymbol.SetMethod?.IsInitOnly is true, GetGetterAccessibility(propertySymbol), IsOverridable(propertySymbol));
 	}
+
+	static bool IsOverridable(IPropertySymbol propertySymbol) => propertySymbol.IsVirtual || (propertySymbol.IsOverride && !propertySymbol.IsSealed);
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static ITypeSymbol ConvertToNonNullableTypeSymbol(in ITypeSymbol typeSymbol)
@@ -794,6 +816,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			.Append("var host = (")
 			.Append(fullDeclaringType)
 			.Append(")bindable;\n")
+			.Append(GetReentrancyGuard(info))
 			.Append("host.")
 			.Append(info.InitializingPropertyName)
 			.Append(" = true;\n")
@@ -806,5 +829,16 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			.Append(info.InitializingPropertyName)
 			.Append(" = false;\n}\n")
 			.Append("}\n\n");
+	}
+
+	// An override that reads GetValue instead of calling base re-enters this creator before MAUI stores the context, which would overflow the stack and kill the process.
+	static string GetReentrancyGuard(in BindablePropertyModel info)
+	{
+		if (!info.IsOverridable)
+		{
+			return string.Empty;
+		}
+
+		return $"if (host.{info.InitializingPropertyName})\n{{\nthrow new global::System.InvalidOperationException(\"{info.DeclaringTypeName}.{info.PropertyName} must return its default value from base.{info.PropertyName} or a field, not from GetValue({info.BindablePropertyName}), because the default value is still being created.\");\n}}\n";
 	}
 }

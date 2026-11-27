@@ -1,4 +1,3 @@
-using CommunityToolkit.Maui;
 using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Primitives.BindablePropertyGenerators;
@@ -91,6 +90,15 @@ public class GeneratedBindablePropertyModifierTests : BaseTest
 		Assert.Equal(new List<int> { 1 }, first.Items);
 		Assert.Equal(new List<int> { 1 }, second.Items);
 		Assert.NotSame(first.Items, second.Items);
+	}
+
+	[Fact]
+	public void VirtualBindablePropertyWithCreatorInitializer_ThrowsInsteadOfOverflowingTheStackWhenAnOverrideReadsGetValue()
+	{
+		var host = new DerivedCreatorVirtualReadingGetValueHost();
+
+		Assert.Throws<InvalidOperationException>(() => host.Items);
+		Assert.Equal(new List<int> { 1 }, new CreatorVirtualHost().Items);
 	}
 
 	[Fact]
@@ -216,8 +224,10 @@ public partial class BaseBindableHost : BindableObject
 
 public partial class DerivedOverridingBindableHost : BaseBindableHost
 {
+#pragma warning disable MCTSG027 // The test characterizes exactly the shape this warning flags
 	[BindableProperty]
 	public override partial string Name { get; set; } = "";
+#pragma warning restore MCTSG027
 }
 
 public partial class CreatorVirtualHost : BindableObject
@@ -232,6 +242,15 @@ public class DerivedCreatorVirtualHost : CreatorVirtualHost
 	{
 		get => base.Items;
 		set => base.Items = value;
+	}
+}
+
+public class DerivedCreatorVirtualReadingGetValueHost : CreatorVirtualHost
+{
+	public override List<int> Items
+	{
+		get => (List<int>)GetValue(ItemsProperty);
+		set => SetValue(ItemsProperty, value);
 	}
 }
 

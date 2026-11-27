@@ -367,7 +367,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			return emptyAttachedBindablePropertySemanticValues;
 		}
 
-		return ExtractAttachedBindableProperties(classSymbol, context.Attributes, semanticModel, cancellationToken);
+		return ExtractAttachedBindableProperties(classSymbol, context.Attributes, semanticModel, true, cancellationToken);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -382,11 +382,11 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			return emptyAttachedBindablePropertySemanticValues;
 		}
 
-		return ExtractAttachedBindableProperties(constructorSymbol.ContainingType, context.Attributes, semanticModel, cancellationToken);
+		return ExtractAttachedBindableProperties(constructorSymbol.ContainingType, context.Attributes, semanticModel, false, cancellationToken);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	static AttachedBindablePropertySemanticValues ExtractAttachedBindableProperties(INamedTypeSymbol classSymbol, ImmutableArray<AttributeData> attributes, SemanticModel semanticModel, CancellationToken cancellationToken)
+	static AttachedBindablePropertySemanticValues ExtractAttachedBindableProperties(INamedTypeSymbol classSymbol, ImmutableArray<AttributeData> attributes, SemanticModel semanticModel, bool skipNonPartialRecord, CancellationToken cancellationToken)
 	{
 		var @namespace = classSymbol.ContainingNamespace.ToDisplayString();
 		var className = classSymbol.Name;
@@ -403,8 +403,9 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		var attachedBindablePropertyModels = ImmutableArray.CreateBuilder<AttachedBindablePropertyModel>(attributes.Length);
 		var diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
 
-		// Records compiled without a generated partial in 17.0.0, so emitting one would break their build with CS0260.
-		if (IsRecordWithNonPartialDeclaration(classSymbol, cancellationToken))
+		// Class-level attributes on a non-partial record compiled in 17.0.0 without a generated partial, so emitting one would break that build with CS0260.
+		// Constructor-level attributes already failed to build, so they keep generating and surface CS0260 on the user's declaration.
+		if (skipNonPartialRecord && IsRecordWithNonPartialDeclaration(classSymbol, cancellationToken))
 		{
 			diagnostics.Add(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.NonPartialAttachedPropertyRecordHost, classSymbol.Locations.FirstOrDefault(), classSymbol.Name));
 			return new(classInfo, ImmutableArray<AttachedBindablePropertyModel>.Empty, diagnostics.ToImmutable());
@@ -815,7 +816,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 	static bool IsNonEmptyClassOrRecordDeclarationSyntax(SyntaxNode node, CancellationToken cancellationToken)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
-		return node is ClassDeclarationSyntax { AttributeLists.Count: > 0 } or RecordDeclarationSyntax { AttributeLists.Count: > 0, ClassOrStructKeyword.RawKind: not (int)SyntaxKind.StructKeyword };
+		return node is ClassDeclarationSyntax { AttributeLists.Count: > 0 } or RecordDeclarationSyntax { RawKind: (int)SyntaxKind.RecordDeclaration, AttributeLists.Count: > 0 };
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
