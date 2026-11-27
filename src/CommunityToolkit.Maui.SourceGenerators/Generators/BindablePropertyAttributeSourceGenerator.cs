@@ -440,7 +440,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	{
 		for (var current = propertySymbol.OverriddenProperty; current is not null; current = current.OverriddenProperty)
 		{
-			if (HasBindablePropertyAttribute(current) || current.ContainingType.GetMembers(string.Concat(current.Name, "Property")).Any(static member => member is IFieldSymbol { IsStatic: true, Type: { Name: "BindableProperty", ContainingNamespace: { Name: "Controls", ContainingNamespace: { Name: "Maui", ContainingNamespace: { Name: "Microsoft", ContainingNamespace.IsGlobalNamespace: true } } } } }))
+			if (HasBindablePropertyAttribute(current) || current.ContainingType.GetMembers(string.Concat(current.Name, "Property")).Any(IsStaticBindablePropertyField))
 			{
 				return true;
 			}
@@ -448,6 +448,12 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 		return false;
 	}
+
+	static bool IsStaticBindablePropertyField(ISymbol member) =>
+		member is IFieldSymbol { IsStatic: true, Type: INamedTypeSymbol fieldType } && IsMauiBindablePropertyType(fieldType);
+
+	static bool IsMauiBindablePropertyType(INamedTypeSymbol type) =>
+		type is { Name: "BindableProperty", ContainingNamespace: { Name: "Controls", ContainingNamespace: { Name: "Maui", ContainingNamespace: { Name: "Microsoft", ContainingNamespace.IsGlobalNamespace: true } } } };
 
 	static BindablePropertySemanticValues CreateIndexerSemanticValues(GeneratorAttributeSyntaxContext context, IndexerDeclarationSyntax indexerDeclarationSyntax, CancellationToken cancellationToken)
 	{

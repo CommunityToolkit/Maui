@@ -536,14 +536,15 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			return false;
 		}
 
-		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, hostSymbol.Name, GeneratedTypeNames.GetFileLocalTypeInChain(hostSymbol) is not null ? hostSymbol.Name : null, cancellationToken);
+		var fileLocalHostType = GeneratedTypeNames.GetFileLocalTypeInChain(hostSymbol);
+		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, hostSymbol.Name, fileLocalHostType?.Name, cancellationToken);
 		if (!callbacks.Diagnostics.IsEmpty)
 		{
 			diagnostics.AddRange(callbacks.Diagnostics);
 			return false;
 		}
 
-		if (GeneratedTypeNames.GetFileLocalTypeInChain(hostSymbol) is not null)
+		if (fileLocalHostType is not null)
 		{
 			diagnostics.Add(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalAttachedPropertyHost, attributeLocation, hostSymbol.Name));
 		}

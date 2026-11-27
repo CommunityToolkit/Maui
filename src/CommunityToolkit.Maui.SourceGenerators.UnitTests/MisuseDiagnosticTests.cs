@@ -225,6 +225,152 @@ public class MisuseDiagnosticTests
 	}
 
 	[Fact]
+	public void ExplicitGenericCallbackFromUsingStaticImport_IsCalledThroughItsDeclaringType()
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", "\"Callback<int>\"", string.Empty, string.Empty, string.Empty, genericCallbacksType, "using static Misuse.Callbacks.GenericCallbacks;");
+
+			AssertSilentAndCompiles(source);
+			AssertGeneratedCodeContains(source, "global::Misuse.Callbacks.GenericCallbacks.Callback<int>");
+		}
+	}
+
+	[Fact]
+	public void ExplicitGenericCallbackFromFileLocalUsingStaticImport_IsReportedAsFileLocal()
+	{
+		const string fileLocalGenericCallbacksType = "file static class FileLocalCallbacks { public static void Callback<T>(BindableObject bindable, object oldValue, object newValue) { } }";
+
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", "\"Callback<int>\"", string.Empty, string.Empty, string.Empty, fileLocalGenericCallbacksType, "using static Misuse.FileLocalCallbacks;");
+
+			AssertReported(source, fileLocalCallbackTypeId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+			AssertReportedMessageContains(source, fileLocalCallbackTypeId, "'FileLocalCallbacks'");
+		}
+	}
+
+	public static TheoryData<string> PaddedUsingStaticCallbackExpressions => ["\" Callback\"", "\"Callback \"", "\"\\tCallback\\n\""];
+
+	[Theory]
+	[MemberData(nameof(PaddedUsingStaticCallbackExpressions))]
+	public void CallbackNameWithSurroundingWhitespaceFromUsingStaticImport_IsCalledThroughItsDeclaringType(string expression)
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", expression, string.Empty, string.Empty, string.Empty, importedCallbacksType, "using static Misuse.Callbacks.ImportedCallbacks;");
+
+			AssertSilentAndCompiles(source);
+			AssertGeneratedCodeContains(source, "global::Misuse.Callbacks.ImportedCallbacks.Callback");
+		}
+	}
+
+	[Fact]
+	public void ExplicitGenericCallbackFromGlobalUsingStaticImportOnFileLocalAttachedHost_ReportsOnlyTheHostInfo()
+	{
+		const string source = """
+			global using static Misuse.Callbacks.GenericCallbacks;
+			using CommunityToolkit.Maui;
+			using Microsoft.Maui.Controls;
+
+			namespace Misuse;
+
+			namespace Callbacks
+			{
+			    public static class GenericCallbacks
+			    {
+			        public static void OnChanged<T>(BindableObject bindable, object oldValue, object newValue) { }
+			    }
+			}
+
+			[AttachedBindableProperty<int>("Rank", PropertyChangedMethodName = "OnChanged<int>")]
+			file partial class FileLocalHost : View;
+			""";
+
+		AssertReported(source, fileLocalAttachedHostId, DiagnosticSeverity.Info, "AttachedBindableProperty<int>");
+	}
+
+	[Fact]
+	public void SimpleNameCallbackInBaseOfFileLocalAttachedHost_NamesTheFileLocalHostInTheMessage()
+	{
+		const string source = """
+			using CommunityToolkit.Maui;
+			using Microsoft.Maui.Controls;
+
+			namespace Misuse;
+
+			public class BaseHost : View
+			{
+			    protected static void OnChanged(BindableObject bindable, object oldValue, object newValue) { }
+			}
+
+			[AttachedBindableProperty<int>("Rank", PropertyChangedMethodName = nameof(OnChanged))]
+			file partial class FileLocalHost : BaseHost;
+			""";
+
+		AssertReportedMessageContains(source, fileLocalCallbackTypeId, "the file-local type 'FileLocalHost'");
+		AssertReportedMessageDoesNotContain(source, fileLocalCallbackTypeId, "declared in the file-local type");
+	}
+
+	const string otherCallbacksWithWrongShapeType = "public static class OtherCallbacks { public static void WrongShape(string text) { } public static void Callback(BindableObject bindable, object oldValue, object newValue) { } }";
+
+	const string fileLocalCallbacksType = "file static class FileLocalCallbacks { public static void Callback(BindableObject bindable, object oldValue, object newValue) { } }";
+
+	public static TheoryData<string, string, string> DottedCallbackStringsThatDoNotBuild { get; } = new()
+	{
+		{ "\"OtherCallbacks.Misspelled\"", callbackNotFoundId, otherCallbacksWithWrongShapeType },
+		{ "\"MissingType.Callback\"", callbackNotFoundId, otherCallbacksWithWrongShapeType },
+		{ "\"OtherCallbacks.WrongShape\"", callbackSignatureId, otherCallbacksWithWrongShapeType },
+		{ "\"FileLocalCallbacks.Callback\"", fileLocalCallbackTypeId, fileLocalCallbacksType },
+	};
+
+	[Theory]
+	[MemberData(nameof(DottedCallbackStringsThatDoNotBuild))]
+	public void DottedCallbackStringThatDoesNotBuild_IsReportedOnTheAttribute(string expression, string expectedId, string otherTypes)
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", expression, string.Empty, string.Empty, string.Empty, otherTypes, string.Empty);
+
+			AssertReported(source, expectedId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+		}
+	}
+
+	public static TheoryData<string, string> DottedCallbackStringsThatBuild { get; } = new()
+	{
+		{ "\"OtherCallbacks.Callback\"", "public static class OtherCallbacks { public static void Callback(BindableObject bindable, object oldValue, object newValue) { } }" },
+		{ "\"OtherCallbacks.Callback<int>\"", "public static class OtherCallbacks { public static void Callback<T>(BindableObject bindable, object oldValue, object newValue) { } }" },
+		{ "\"Singleton.Instance.Callback\"", "public static class Singleton { public static Instances Instance { get; } = new(); } public sealed class Instances { public void Callback(BindableObject bindable, object oldValue, object newValue) { } }" },
+	};
+
+	[Theory]
+	[MemberData(nameof(DottedCallbackStringsThatBuild))]
+	public void DottedCallbackStringThatBuilds_StaysSilentAndKeepsItsText(string expression, string otherTypes)
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", expression, string.Empty, string.Empty, string.Empty, otherTypes, string.Empty);
+
+			AssertSilentAndCompiles(source);
+			AssertGeneratedCodeContains(source, expression.Trim('"'));
+		}
+	}
+
+	[Fact]
+	public void QualifiedNameofCallbackWhenTheHostDeclaresAMethodWithTheSameName_CallsTheQualifiedMethod()
+	{
+		const string hostMembers = "static void Callback(BindableObject bindable, object oldValue, object newValue) { }";
+
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", "nameof(OtherCallbacks.Callback)", hostMembers, string.Empty, string.Empty, otherCallbacksInNestedNamespaceType, "using Misuse.Callbacks;");
+
+			AssertSilentAndCompiles(source);
+			AssertGeneratedCodeContains(source, "global::Misuse.Callbacks.OtherCallbacks.Callback");
+		}
+	}
+
+	[Fact]
 	public void SimpleNameCallbackOnFileLocalAttachedHost_IsReported()
 	{
 		var source = CreateAttachedSource("[AttachedBindableProperty<int>(\"Rank\", PropertyChangedMethodName = nameof(OnChanged))]", "file partial class FileLocalHost : View", "static void OnChanged(BindableObject bindable, object oldValue, object newValue) { }");
@@ -840,6 +986,16 @@ public class MisuseDiagnosticTests
 		}
 		""";
 
+	const string genericCallbacksType = """
+		namespace Callbacks
+		{
+		    public static class GenericCallbacks
+		    {
+		        public static void Callback<T>(BindableObject bindable, object oldValue, object newValue) { }
+		    }
+		}
+		""";
+
 	const string globalUsingStaticImport = "global using static Misuse.Callbacks.ImportedCallbacks;";
 
 	delegate string CallbackSourceFactory(string argumentName, string expression, string hostMembers, string baseMembers, string outerMembers, string otherTypes, string usings);
@@ -972,6 +1128,28 @@ public class MisuseDiagnosticTests
 		}
 
 		return cases;
+	}
+
+	static void AssertReportedMessageContains(string source, string expectedId, string expectedText)
+	{
+		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
+		{
+			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+			var toolkitDiagnostic = Assert.Single(result.AllDiagnostics, diagnostic => diagnostic.Id == expectedId);
+
+			Assert.Contains(expectedText, toolkitDiagnostic.Text, StringComparison.Ordinal);
+		}
+	}
+
+	static void AssertReportedMessageDoesNotContain(string source, string expectedId, string unexpectedText)
+	{
+		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
+		{
+			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+			var toolkitDiagnostic = Assert.Single(result.AllDiagnostics, diagnostic => diagnostic.Id == expectedId);
+
+			Assert.DoesNotContain(unexpectedText, toolkitDiagnostic.Text, StringComparison.Ordinal);
+		}
 	}
 
 	static void AssertGeneratedCodeContains(string source, string expectedText)

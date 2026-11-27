@@ -52,17 +52,18 @@ static class CallbackMethodResolver
 
 		var name = untrimmedName.Trim();
 
-		// A dotted string such as "Other.Callback" is pasted into the generated code as written, which C# resolves from the generated file's own scope.
-		if (name.Contains('.'))
-		{
-			return (name, null);
-		}
-
 		var argumentSyntax = attributeSyntax?.ArgumentList?.Arguments.FirstOrDefault(argument => argument.NameEquals?.Name.Identifier.ValueText == callbackKind.ArgumentName);
 		var argumentLocation = argumentSyntax?.GetLocation();
 		var argumentDisplayName = callbackKind.ArgumentName;
 
 		var delegateType = semanticModel.Compilation.GetTypeByMetadataName($"{bindablePropertyMetadataName}+{callbackKind.DelegateTypeName}");
+
+		if (name.Contains('.'))
+		{
+			return delegateType is null
+				? (name, null)
+				: ResolveDottedString(semanticModel, lookupPosition, name, delegateType, callbackKind, argumentLocation, argumentDisplayName, declaringTypeName);
+		}
 
 		// 17.0.0 pasted any string into the generated code, so an expression such as "OnChanged<int>" that converts to the delegate keeps working.
 		if (delegateType is not null && !SyntaxFacts.IsValidIdentifier(name))
@@ -70,8 +71,7 @@ static class CallbackMethodResolver
 			var passThroughConversion = Classify(semanticModel, lookupPosition, name, delegateType);
 			if (passThroughConversion.Exists)
 			{
-				var passThroughDiagnostic = CheckConvertedMethod(passThroughConversion.MethodSymbol, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHostName);
-				return (name, passThroughDiagnostic);
+				return ResolvePassThroughExpression(semanticModel, argumentSyntax, name, passThroughConversion.MethodSymbol, argumentLocation, argumentDisplayName, declaringTypeName, fileLocalHostName, cancellationToken);
 			}
 		}
 
@@ -118,6 +118,77 @@ static class CallbackMethodResolver
 		return (expression, null);
 	}
 
+	// The generated file repeats none of the user's using directives, so a callback imported by "using static" is called through its declaring type, and one the generated code cannot reach is reported instead.
+	static (string Expression, DiagnosticInfo? Diagnostic) ResolvePassThroughExpression(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, string name, IMethodSymbol? method, Location? argumentLocation, string argumentDisplayName, string declaringTypeName, string? fileLocalHostName, CancellationToken cancellationToken)
+	{
+		if (method is null)
+		{
+			return (name, null);
+		}
+
+		var hostType = GetHostType(semanticModel, argumentSyntax, cancellationToken);
+		var isReachableBySimpleName = hostType is null || IsDeclaredInHostOrItsBasesOrEnclosingTypes(method, hostType);
+		if (isReachableBySimpleName)
+		{
+			return (name, CheckConvertedMethod(method, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHostName));
+		}
+
+		var fileLocalType = GeneratedTypeNames.GetFileLocalTypeInChain(method.ContainingType);
+		if (fileLocalType is not null)
+		{
+			return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalType.Name));
+		}
+
+		var diagnostic = CheckConvertedMethod(method, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHostName: null);
+		return (TryQualifyThroughDeclaringType(name, method, out var qualifiedExpression) ? qualifiedExpression : name, diagnostic);
+	}
+
+	static bool TryQualifyThroughDeclaringType(string name, IMethodSymbol method, out string qualifiedExpression)
+	{
+		var expression = SyntaxFactory.ParseExpression(name);
+		while (expression is ParenthesizedExpressionSyntax parenthesizedExpression)
+		{
+			expression = parenthesizedExpression.Expression;
+		}
+
+		if (expression is IdentifierNameSyntax or GenericNameSyntax)
+		{
+			qualifiedExpression = $"{method.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{expression.ToString().Trim()}";
+			return true;
+		}
+
+		qualifiedExpression = name;
+		return false;
+	}
+
+	// 17.0.0 pasted a dotted string as written; it is kept as written, and reported only where the generated code would not build.
+	static (string Expression, DiagnosticInfo? Diagnostic) ResolveDottedString(SemanticModel semanticModel, int lookupPosition, string name, INamedTypeSymbol delegateType, CallbackKind callbackKind, Location? argumentLocation, string argumentDisplayName, string declaringTypeName)
+	{
+		var parsedExpression = SyntaxFactory.ParseExpression(name);
+		var symbolInfo = semanticModel.GetSpeculativeSymbolInfo(lookupPosition, parsedExpression, SpeculativeBindingOption.BindAsExpression);
+		var boundCallbacks = (symbolInfo.Symbol is null ? symbolInfo.CandidateSymbols : [symbolInfo.Symbol]).Where(IsCallbackCandidate).ToImmutableArray();
+
+		var fileLocalType = boundCallbacks.Select(static symbol => symbol.ContainingType).Where(static type => type is not null).Select(GeneratedTypeNames.GetFileLocalTypeInChain).FirstOrDefault(static type => type is not null);
+		if (fileLocalType is not null)
+		{
+			return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalType.Name));
+		}
+
+		var conversion = semanticModel.ClassifyConversion(lookupPosition, parsedExpression, delegateType);
+		if (conversion.Exists)
+		{
+			// The receiver of a dotted string can be an instance (Singleton.Instance.Callback), so a non-static method is fine here.
+			var diagnostic = conversion.MethodSymbol is not null && CannotBeUsedAsDelegate(conversion.MethodSymbol)
+				? DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodHasNoBody, argumentLocation, argumentDisplayName, name)
+				: null;
+			return (name, diagnostic);
+		}
+
+		return boundCallbacks.IsEmpty
+			? (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName))
+			: (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch, argumentLocation, argumentDisplayName, name, callbackKind.DelegateTypeName, callbackKind.SignatureText));
+	}
+
 	static (ImmutableArray<ISymbol> Candidates, string? QualifiedName, bool IsUnboundGenericQualifier) FindCandidates(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, int lookupPosition, string name, INamedTypeSymbol? delegateType, CancellationToken cancellationToken)
 	{
 		if (argumentSyntax is not null && TryGetQualifiedNameofOperand(argumentSyntax.Expression, out var qualifiedOperand))
@@ -158,7 +229,6 @@ static class CallbackMethodResolver
 		return (visibleCandidates, $"{importedContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{GeneratedTypeNames.EscapeIdentifier(name)}", false);
 	}
 
-	// C# picks the best overload for the delegate, which can be an instance one even when another overload is static; the generated static code cannot call it.
 	static DiagnosticInfo? CheckConvertedMethod(IMethodSymbol? method, Location? argumentLocation, string argumentDisplayName, string name, string declaringTypeName, string? fileLocalHostName)
 	{
 		if (method is null)
@@ -171,6 +241,7 @@ static class CallbackMethodResolver
 			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalHostName);
 		}
 
+		// C# picks the best overload for the delegate, which can be an instance one even when another overload is static; the generated static code cannot call it.
 		if (!method.IsStatic)
 		{
 			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, declaringTypeName);

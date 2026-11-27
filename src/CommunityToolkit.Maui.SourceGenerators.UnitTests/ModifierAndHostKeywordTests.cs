@@ -350,6 +350,30 @@ public class ModifierAndHostKeywordTests : BaseTest
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG027");
 	}
 
+	[Theory]
+	[InlineData("", "public static string AProperty => \"\";")]
+	[InlineData("tr-TR", "public static string AProperty => \"\";")]
+	[InlineData("az-Latn-AZ", "public static string AProperty => \"\";")]
+	[InlineData("", "public BindableProperty? AProperty;")]
+	[InlineData("tr-TR", "public BindableProperty? AProperty;")]
+	[InlineData("az-Latn-AZ", "public BindableProperty? AProperty;")]
+	public void BindablePropertyOverridingAPropertyWhoseBaseHasNoStaticBindablePropertyFieldNamedLikeTheKey_ReportsNoWarning(string cultureName, string baseMember)
+	{
+		var source = sourcePrefix +
+			$$"""
+			public class LookAlikeBase : View
+			{
+				{{baseMember}}
+				public virtual string A { get; set; } = "";
+			}
+			public partial class DerivedView : LookAlikeBase { [BindableProperty] public override partial string A { get; set; } = ""; }
+			""";
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG027");
+	}
+
 	static MetadataReference CompileToMetadataReference(string source)
 	{
 		var compilation = CSharpCompilation.Create(

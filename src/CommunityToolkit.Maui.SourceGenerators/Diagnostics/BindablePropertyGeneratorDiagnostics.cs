@@ -52,7 +52,7 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor CallbackMethodNotFound = new(
 		"MCTSG010",
 		"Callback method was not found",
-		"{0} names '{1}', but '{2}' has no static method, field or property with that name",
+		"{0} names '{1}', but no static method, field or property with that name can be found from '{2}'",
 		category,
 		DiagnosticSeverity.Error,
 		true);
@@ -156,7 +156,7 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor FileLocalCallbackType = new(
 		"MCTSG023",
 		"Callback type is file-local",
-		"{0} names '{1}', which is declared in the file-local type '{2}'; the generated code cannot see a file-local type, so move the callback to a type that is not file-local",
+		"{0} names '{1}', which the generated code cannot reach because the file-local type '{2}' is invisible to it; name the callback through a type that is not file-local",
 		category,
 		DiagnosticSeverity.Error,
 		true);
