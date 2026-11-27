@@ -306,6 +306,8 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		}
 	}
 
+	const string nullBindableGuard = "global::System.ArgumentNullException.ThrowIfNull(bindable);\n";
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static void GenerateGetter(in StringBuilder sb, in string getterMethodXmlDocumentation, in string getterAccessibility, in string returnType, in string propertyName, in string bindablePropertyName)
 	{
@@ -319,11 +321,13 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			.Append(propertyName)
 			.Append("(")
 			.Append(bindableObjectFullName)
-			.Append(" bindable) => (")
+			.Append(" bindable)\n{\n")
+			.Append(nullBindableGuard)
+			.Append("return (")
 			.Append(returnType)
 			.Append(")bindable.GetValue(")
 			.Append(bindablePropertyName)
-			.Append(");\n\n");
+			.Append(");\n}\n\n");
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -339,7 +343,9 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			.Append(bindableObjectFullName)
 			.Append(" bindable, ")
 			.Append(returnType)
-			.Append(" value) => bindable.SetValue(");
+			.Append(" value)\n{\n")
+			.Append(nullBindableGuard)
+			.Append("bindable.SetValue(");
 
 		if (isReadyOnlyBindableProperty)
 		{
@@ -350,7 +356,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			sb.Append(bindablePropertyName);
 		}
 
-		sb.Append(", value);\n\n");
+		sb.Append(", value);\n}\n\n");
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -553,6 +559,14 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			return false;
 		}
 
+		var defaultValueArgument = attributeData.NamedArguments.FirstOrDefault(static argument => argument.Key is "DefaultValue").Value;
+		var fileLocalType = FindFileLocalType(typeArg) ?? (defaultValueArgument.IsNull ? null : FindFileLocalType(defaultValueArgument));
+		if (fileLocalType is not null)
+		{
+			diagnostics.Add(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalTypeInAttachedProperty, attributeLocation, propertyName, fileLocalType.Name));
+			return false;
+		}
+
 		var isDeclaringTypeNullable = (bool)(attributeData.NamedArguments.FirstOrDefault(kvp => kvp.Key == "IsNullable").Value.Value ?? false);
 
 		var shouldPostpendNullable = ShouldPostpendNullableToType(typeArg, isDeclaringTypeNullable);
@@ -563,6 +577,11 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		var propertyChangingMethodName = callbacks.GetExpression("PropertyChangingMethodName");
 		var coerceValueMethodName = callbacks.GetExpression("CoerceValueMethodName");
 		var defaultValueCreatorMethodName = callbacks.GetExpression("DefaultValueCreatorMethodName");
+		if (defaultValueCreatorMethodName is "null" && HasNonEmptyArrayDefaultValue(attributeData))
+		{
+			// An array is mutable, so all targets must not share the one instance that DefaultValue holds.
+			defaultValueCreatorMethodName = $"static _ => {defaultValue}";
+		}
 
 		var getterAccessibility = GetAccessibilityString(attributeData, "GetterAccessibility");
 		var setterAccessibility = GetAccessibilityString(attributeData, "SetterAccessibility");
@@ -574,13 +593,15 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		var isReadOnly = GetIsReadOnlyBindableProperty(attributeData);
 
-		// Nullable Reference Types cannot be used in the `typeof()` operator
+		// Nullable Reference Types cannot be used in the `typeof()` operator; a nullable value type can, and BindableProperty needs it to accept null.
+		var isNullableValueType = typeArg.IsValueType && (shouldPostpendNullable || typeArg.OriginalDefinition.SpecialType is SpecialType.System_Nullable_T);
 		var nonNullableReturnType = ConvertToNonNullableTypeSymbol(typeArg);
+		var typeOfName = isNullableValueType ? GetFormattedReturnType(nonNullableReturnType, true) : GetFormattedTypeForTypeOf(nonNullableReturnType);
 
 		model = new AttachedBindablePropertyModel(
 			propertyName,
 			GetFormattedReturnType(typeArg, shouldPostpendNullable),
-			GetFormattedTypeForTypeOf(nonNullableReturnType),
+			typeOfName,
 			defaultValue,
 			defaultBindingMode,
 			validateValueMethodName,
@@ -677,6 +698,47 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		return false;
 	}
 
+	static ITypeSymbol? FindFileLocalType(TypedConstant constant)
+	{
+		if (constant.Kind is TypedConstantKind.Array)
+		{
+			return constant.Values.Select(FindFileLocalType).FirstOrDefault(static type => type is not null);
+		}
+
+		var isTypeOrEnum = constant.Kind is TypedConstantKind.Type or TypedConstantKind.Enum;
+		var referencedType = constant.Kind is TypedConstantKind.Type ? constant.Value as ITypeSymbol : constant.Type;
+		return isTypeOrEnum && referencedType is not null ? FindFileLocalType(referencedType) : null;
+	}
+
+	static ITypeSymbol? FindFileLocalType(ITypeSymbol type)
+	{
+		switch (type)
+		{
+			case IArrayTypeSymbol arrayType:
+				return FindFileLocalType(arrayType.ElementType);
+			case IPointerTypeSymbol pointerType:
+				return FindFileLocalType(pointerType.PointedAtType);
+			case INamedTypeSymbol namedType:
+				for (var current = namedType; current is not null; current = current.ContainingType)
+				{
+					if (current.IsFileLocal)
+					{
+						return current;
+					}
+				}
+
+				return namedType.TypeArguments.Select(FindFileLocalType).FirstOrDefault(static found => found is not null);
+			default:
+				return null;
+		}
+	}
+
+	static bool HasNonEmptyArrayDefaultValue(AttributeData attributeData)
+	{
+		var defaultValue = attributeData.NamedArguments.FirstOrDefault(static argument => argument.Key is "DefaultValue").Value;
+		return !defaultValue.IsNull && defaultValue.Kind is TypedConstantKind.Array && defaultValue.Values.Length > 0;
+	}
+
 	// DefaultValue can only be a primitive type, enum, typeof expression or array
 	// In C#, attribute arguments are limited to compile-time constants, typeof expressions, and single-dimensional arrays
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -755,7 +817,28 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			return null;
 		}
 
-		return xmlDocumentation.Value.ToString();
+		return PrefixDocumentationLines(xmlDocumentation.Value.ToString());
+	}
+
+	// A line without the comment prefix is code to the compiler (CS1519 in the .g.cs); a block comment is left alone because its inner lines need no prefix.
+	static string? PrefixDocumentationLines(string? documentation)
+	{
+		if (documentation is null || documentation.Contains("/*", StringComparison.Ordinal))
+		{
+			return documentation;
+		}
+
+		var lines = documentation.Replace("\r\n", "\n").Split('\n');
+		for (var i = 0; i < lines.Length; i++)
+		{
+			var trimmedLine = lines[i].Trim();
+			if (trimmedLine.Length > 0 && !trimmedLine.StartsWith("//", StringComparison.Ordinal))
+			{
+				lines[i] = $"/// {trimmedLine}";
+			}
+		}
+
+		return string.Join("\n", lines);
 	}
 
 	static bool GetIsReadOnlyBindableProperty(AttributeData attributeData)
@@ -982,6 +1065,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 				double.Epsilon => "double.Epsilon",
 				double.MaxValue => "double.MaxValue",
 				double.MinValue => "double.MinValue",
+				0d when BitConverter.DoubleToInt64Bits(doubleVal) < 0 => "-0.0",
 				_ => doubleVal.ToString("G17", CultureInfo.InvariantCulture)
 			},
 			float floatVal => floatVal switch
@@ -992,6 +1076,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 				float.Epsilon => "float.Epsilon",
 				float.MaxValue => "float.MaxValue",
 				float.MinValue => "float.MinValue",
+				0f when BitConverter.DoubleToInt64Bits(floatVal) < 0 => "-0f",
 				_ => FormattableString.Invariant($"{floatVal:G9}f")
 			},
 			char charVal => SymbolDisplay.FormatLiteral(charVal, quote: true),

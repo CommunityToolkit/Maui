@@ -193,6 +193,14 @@ static class BindablePropertyGeneratorDiagnostics
 		DiagnosticSeverity.Warning,
 		true);
 
+	public static readonly DiagnosticDescriptor FileLocalTypeInAttachedProperty = new(
+		"MCTSG028",
+		"Attached property uses a file-local type",
+		"The attached property '{0}' uses the file-local type '{1}' as its type or DefaultValue; the generated code is in another file and cannot see it, so use a type that is not file-local",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
 	static readonly ImmutableDictionary<string, DiagnosticDescriptor> descriptorsById = ImmutableDictionary.CreateRange(StringComparer.Ordinal,
 	[
 		CreateEntry(UnsupportedPropertyAccessibility),
@@ -218,6 +226,7 @@ static class BindablePropertyGeneratorDiagnostics
 		CreateEntry(CallbackMethodHasNoBody),
 		CreateEntry(NonPartialAttachedPropertyRecordHost),
 		CreateEntry(OverrideHidesBaseBindableProperty),
+		CreateEntry(FileLocalTypeInAttachedProperty),
 	]);
 
 	public static void Report(SourceProductionContext context, EquatableArray<DiagnosticInfo> diagnostics)

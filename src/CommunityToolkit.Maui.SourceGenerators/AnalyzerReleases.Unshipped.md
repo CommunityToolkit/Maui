@@ -25,6 +25,7 @@ MCTSG024 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnost
 MCTSG025 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
 MCTSG026 | BindablePropertyGenerator | Info | BindablePropertyGeneratorDiagnostics
 MCTSG027 | BindablePropertyGenerator | Warning | BindablePropertyGeneratorDiagnostics
+MCTSG028 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
 
 ### Changed Rules
 
