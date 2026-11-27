@@ -667,7 +667,10 @@ public class AttachedBindablePropertyAttributeSourceGenerator_ConstructorAttribu
 			namespace {{defaultTestNamespace}};
 			public partial class {{defaultTestClassName}}
 			{
-			    static readonly global::Microsoft.Maui.Controls.BindablePropertyKey textPropertyKey = global::Microsoft.Maui.Controls.BindableProperty.CreateAttachedReadOnly("Text", typeof(string), typeof(global::TestNamespace.TestView), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    /// <summary>
+			    /// Key that sets the read-only Text attached property, for example SetValue(textPropertyKey, value).
+			    /// </summary>
+			    static readonly global::Microsoft.Maui.Controls.BindablePropertyKey textPropertyKey = global::Microsoft.Maui.Controls.BindableProperty.CreateAttachedReadOnly("Text", typeof(string), typeof(global::TestNamespace.TestView), null, global::Microsoft.Maui.Controls.BindingMode.OneWayToSource, null, null, null, null, null);
 			    /// <summary>
 			    /// Attached BindableProperty for the Text property.
 			    /// </summary>
@@ -788,7 +791,10 @@ public class AttachedBindablePropertyAttributeSourceGenerator_ConstructorAttribu
 			namespace {{defaultTestNamespace}};
 			public partial class {{defaultTestClassName}}
 			{
-			    static readonly global::Microsoft.Maui.Controls.BindablePropertyKey textPropertyKey = global::Microsoft.Maui.Controls.BindableProperty.CreateAttachedReadOnly("Text", typeof(string), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    /// <summary>
+			    /// Key that sets the read-only Text attached property, for example SetValue(textPropertyKey, value).
+			    /// </summary>
+			    static readonly global::Microsoft.Maui.Controls.BindablePropertyKey textPropertyKey = global::Microsoft.Maui.Controls.BindableProperty.CreateAttachedReadOnly("Text", typeof(string), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}), null, global::Microsoft.Maui.Controls.BindingMode.OneWayToSource, null, null, null, null, null);
 			    /// <summary>
 			    /// Attached BindableProperty for the Text property.
 			    /// </summary>
@@ -849,7 +855,10 @@ public class AttachedBindablePropertyAttributeSourceGenerator_ConstructorAttribu
 			namespace {{defaultTestNamespace}};
 			public partial class {{defaultTestClassName}}
 			{
-			    static readonly global::Microsoft.Maui.Controls.BindablePropertyKey textPropertyKey = global::Microsoft.Maui.Controls.BindableProperty.CreateAttachedReadOnly("Text", typeof(string), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    /// <summary>
+			    /// Key that sets the read-only Text attached property, for example SetValue(textPropertyKey, value).
+			    /// </summary>
+			    static readonly global::Microsoft.Maui.Controls.BindablePropertyKey textPropertyKey = global::Microsoft.Maui.Controls.BindableProperty.CreateAttachedReadOnly("Text", typeof(string), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}), null, global::Microsoft.Maui.Controls.BindingMode.OneWayToSource, null, null, null, null, null);
 			    /// <summary>
 			    /// Attached BindableProperty for the Text property.
 			    /// </summary>
@@ -910,7 +919,10 @@ public class AttachedBindablePropertyAttributeSourceGenerator_ConstructorAttribu
 			namespace {{defaultTestNamespace}};
 			public partial class {{defaultTestClassName}}
 			{
-			    static readonly global::Microsoft.Maui.Controls.BindablePropertyKey textPropertyKey = global::Microsoft.Maui.Controls.BindableProperty.CreateAttachedReadOnly("Text", typeof(string), typeof(global::TestNamespace.TestView), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    /// <summary>
+			    /// Key that sets the read-only Text attached property, for example SetValue(textPropertyKey, value).
+			    /// </summary>
+			    static readonly global::Microsoft.Maui.Controls.BindablePropertyKey textPropertyKey = global::Microsoft.Maui.Controls.BindableProperty.CreateAttachedReadOnly("Text", typeof(string), typeof(global::TestNamespace.TestView), null, global::Microsoft.Maui.Controls.BindingMode.OneWayToSource, null, null, null, null, null);
 			    /// <summary>
 			    /// Attached BindableProperty for the Text property.
 			    /// </summary>

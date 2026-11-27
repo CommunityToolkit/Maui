@@ -199,8 +199,12 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		var formattedReturnType = info.FormattedReturnTypeName;
 		var nonNullableFormattedType = info.NonNullableTypeOfName;
 
-		// Generate BindablePropertyKey for read-only properties
-		sb.Append("static readonly global::Microsoft.Maui.Controls.BindablePropertyKey ")
+		sb.Append("/// <summary>\r\n/// Key that sets the read-only ")
+			.Append(info.PropertyName)
+			.Append(" attached property, for example SetValue(")
+			.Append(info.BindablePropertyKeyName)
+			.Append(", value).\r\n/// </summary>\r\n")
+			.Append("static readonly global::Microsoft.Maui.Controls.BindablePropertyKey ")
 			.Append(info.BindablePropertyKeyName)
 			.Append(" = \n")
 			.Append(bindablePropertyFullName)
@@ -571,7 +575,8 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		var shouldPostpendNullable = ShouldPostpendNullableToType(typeArg, isDeclaringTypeNullable);
 		var defaultValue = GetDefaultValueString(attributeData, typeArg, shouldPostpendNullable);
-		var defaultBindingMode = attributeData.GetNamedTypeArgumentsAttributeValueForDefaultBindingMode("DefaultBindingMode", "(global::Microsoft.Maui.Controls.BindingMode)0");
+		var isReadOnly = GetIsReadOnlyBindableProperty(attributeData);
+		var defaultBindingMode = attributeData.GetNamedTypeArgumentsAttributeValueForDefaultBindingMode("DefaultBindingMode", isReadOnly ? readOnlyDefaultBindingMode : "(global::Microsoft.Maui.Controls.BindingMode)0");
 		var validateValueMethodName = callbacks.GetExpression("ValidateValueMethodName");
 		var propertyChangedMethodName = callbacks.GetExpression("PropertyChangedMethodName");
 		var propertyChangingMethodName = callbacks.GetExpression("PropertyChangingMethodName");
@@ -590,8 +595,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		var getterMethodXMLDocumentation = GetXMLDocumenation(attributeData, "GetterMethodXmlDocumentation");
 		var setterMethodXMLDocumentation = GetXMLDocumenation(attributeData, "SetterMethodXmlDocumentation");
 		var bindablePropertyXMLDocumentation = GetXMLDocumenation(attributeData, "BindablePropertyXmlDocumentation");
-
-		var isReadOnly = GetIsReadOnlyBindableProperty(attributeData);
 
 		// Nullable Reference Types cannot be used in the `typeof()` operator; a nullable value type can, and BindableProperty needs it to accept null.
 		var isNullableValueType = typeArg.IsValueType && (shouldPostpendNullable || typeArg.OriginalDefinition.SpecialType is SpecialType.System_Nullable_T);
@@ -859,6 +862,9 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		return string.Join("\n", lines);
 	}
+
+	// Matches BindableProperty.CreateAttachedReadOnly, which a read-only property falls back to when no mode is given.
+	const string readOnlyDefaultBindingMode = "global::Microsoft.Maui.Controls.BindingMode.OneWayToSource";
 
 	static bool GetIsReadOnlyBindableProperty(AttributeData attributeData)
 	{

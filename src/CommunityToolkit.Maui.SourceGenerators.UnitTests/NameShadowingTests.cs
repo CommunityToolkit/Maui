@@ -39,7 +39,7 @@ public class NameShadowingTests : BaseTest
 		var result = GeneratedCodeCompilation.Run(GetReadOnlyBindablePropertySiblingMicrosoftSource(), cultureName, TestContext.Current.CancellationToken);
 		var generated = result.GetSource("MyApp.Models.Counter.g.cs");
 
-		Assert.Contains("(global::Microsoft.Maui.Controls.BindingMode)", generated, StringComparison.Ordinal);
+		Assert.Contains("global::Microsoft.Maui.Controls.BindingMode.OneWayToSource", generated, StringComparison.Ordinal);
 		Assert.True(result.Diagnostics.Count == 0, string.Join(Environment.NewLine, result.Diagnostics));
 	}
 

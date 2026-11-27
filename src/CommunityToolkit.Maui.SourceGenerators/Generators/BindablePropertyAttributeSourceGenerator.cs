@@ -199,8 +199,12 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	{
 		var sanitizedPropertyName = GeneratedTypeNames.EscapeIdentifier(info.PropertyName);
 
-		// Generate BindablePropertyKey for read-only properties
-		sb.Append("static readonly global::Microsoft.Maui.Controls.BindablePropertyKey ")
+		sb.Append("/// <summary>\r\n/// Key that sets the read-only <see cref=\"")
+			.Append(sanitizedPropertyName)
+			.Append("\"/> property, for example SetValue(")
+			.Append(info.BindablePropertyKeyName)
+			.Append(", value).\r\n/// </summary>\r\n")
+			.Append("static readonly global::Microsoft.Maui.Controls.BindablePropertyKey ")
 			.Append(info.BindablePropertyKeyName)
 			.Append(" = \n")
 			.Append(bindablePropertyFullName)
@@ -237,8 +241,8 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			.Append(sanitizedPropertyName)
 			.Append("\"/> property.\r\n/// </summary>\r\n");
 
-		// Generate public BindableProperty from the key
-		sb.Append(info.PropertyAccessibility)
+		sb.Append(info.ForwardedAttributes)
+			.Append(info.PropertyAccessibility)
 			.Append(" ")
 			.Append(info.NewKeywordText)
 			.Append("static readonly ")
@@ -261,8 +265,8 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			.Append(sanitizedPropertyName)
 			.Append("\"/> property.\r\n/// </summary>\r\n");
 
-		// Generate regular BindableProperty
-		sb.Append(info.PropertyAccessibility)
+		sb.Append(info.ForwardedAttributes)
+			.Append(info.PropertyAccessibility)
 			.Append(" ")
 			.Append(info.NewKeywordText)
 			.Append("static readonly ")
@@ -694,6 +698,9 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		return GeneratedTypeNames.GetEscapedTypeParameterNames(typeSymbol);
 	}
 
+	// Matches BindableProperty.CreateReadOnly, which a read-only property falls back to when no mode is given.
+	const string readOnlyDefaultBindingMode = "global::Microsoft.Maui.Controls.BindingMode.OneWayToSource";
+
 	static BindablePropertyModel CreateBindablePropertyModel(CallbackResolution callbacks, in AttributeData attributeData, IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, in bool doesContainNewKeyword, in bool isReadOnly, in string? setterAccessibility, in bool hasInitializer, in string? propertyAccessibility, in string? resolvedInitializerExpression)
 	{
 		var declaringType = propertySymbol.ContainingType;
@@ -701,7 +708,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		var returnType = propertySymbol.Type;
 
 		var coerceValueMethodName = callbacks.GetExpression("CoerceValueMethodName");
-		var defaultBindingMode = attributeData.GetNamedTypeArgumentsAttributeValueForDefaultBindingMode(nameof(BindablePropertyModel.DefaultBindingMode), "(global::Microsoft.Maui.Controls.BindingMode)0");
+		var defaultBindingMode = attributeData.GetNamedTypeArgumentsAttributeValueForDefaultBindingMode(nameof(BindablePropertyModel.DefaultBindingMode), isReadOnly ? readOnlyDefaultBindingMode : "(global::Microsoft.Maui.Controls.BindingMode)0");
 		var defaultValueCreatorMethodName = callbacks.GetExpression("DefaultValueCreatorMethodName");
 		var propertyChangedMethodName = callbacks.GetExpression("PropertyChangedMethodName");
 		var propertyChangingMethodName = callbacks.GetExpression("PropertyChangingMethodName");
@@ -714,7 +721,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		// Nullable Reference Types cannot be used in the `typeof()` operator
 		var nonNullableReturnTypeName = GetFormattedReturnType(ConvertToNonNullableTypeSymbol(returnType));
 
-		return new BindablePropertyModel(propertyName, GetFormattedReturnType(returnType), nonNullableReturnTypeName, GetFormattedReturnType(declaringType), defaultBindingMode, validateValueMethodName, propertyChangedMethodName, propertyChangingMethodName, coerceValueMethodName, defaultValueCreatorMethodName, newKeywordText, isReadOnly, setterAccessibility, hasInitializer, propertyAccessibility, effectiveResolvedInitializer, IsObsolete(propertySymbol), GetModifierText(propertySymbol, propertyDeclarationSyntax), propertySymbol.SetMethod?.IsInitOnly is true, GetGetterAccessibility(propertySymbol), IsOverridable(propertySymbol));
+		return new BindablePropertyModel(propertyName, GetFormattedReturnType(returnType), nonNullableReturnTypeName, GetFormattedReturnType(declaringType), defaultBindingMode, validateValueMethodName, propertyChangedMethodName, propertyChangingMethodName, coerceValueMethodName, defaultValueCreatorMethodName, newKeywordText, isReadOnly, setterAccessibility, hasInitializer, propertyAccessibility, effectiveResolvedInitializer, IsObsolete(propertySymbol), GetModifierText(propertySymbol, propertyDeclarationSyntax), propertySymbol.SetMethod?.IsInitOnly is true, GetGetterAccessibility(propertySymbol), IsOverridable(propertySymbol), propertySymbol.GetForwardedAttributesText());
 	}
 
 	static bool IsOverridable(IPropertySymbol propertySymbol) => propertySymbol.IsVirtual || (propertySymbol.IsOverride && !propertySymbol.IsSealed);

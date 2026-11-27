@@ -680,7 +680,10 @@ public class BindablePropertyAttributeSourceGenerator_EdgeCaseTests : BaseBindab
 			    protected internal static readonly global::Microsoft.Maui.Controls.BindableProperty TimeProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Time", typeof(string), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}), string.Empty, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
 			    protected internal partial string Time { get => false ? field : (string)GetValue(TimeProperty); set => SetValue(TimeProperty, value); }
 
-			    static readonly global::Microsoft.Maui.Controls.BindablePropertyKey customDurationPropertyKey = global::Microsoft.Maui.Controls.BindableProperty.CreateReadOnly("CustomDuration", typeof(global::System.TimeSpan), typeof(global::TestNamespace.TestView), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, __{{defaultTestClassName}}BindablePropertyInitHelpers.CreateDefaultCustomDuration);
+			    /// <summary>
+			    /// Key that sets the read-only <see cref = "CustomDuration"/> property, for example SetValue(customDurationPropertyKey, value).
+			    /// </summary>
+			    static readonly global::Microsoft.Maui.Controls.BindablePropertyKey customDurationPropertyKey = global::Microsoft.Maui.Controls.BindableProperty.CreateReadOnly("CustomDuration", typeof(global::System.TimeSpan), typeof(global::TestNamespace.TestView), null, global::Microsoft.Maui.Controls.BindingMode.OneWayToSource, null, null, null, null, __{{defaultTestClassName}}BindablePropertyInitHelpers.CreateDefaultCustomDuration);
 			    /// <summary>
 			    /// BindableProperty for the <see cref = "CustomDuration"/> property.
 			    /// </summary>
