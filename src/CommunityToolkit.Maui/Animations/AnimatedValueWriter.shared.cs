@@ -178,6 +178,13 @@ sealed class AnimatedValueWriter
 
 		var endValue = UnderlyingValue;
 
+		// An end write that changes nothing decides nothing, so it writes the value from before an equal write still undecided: a binding that started writing back
+		// with that write writes it back too, and a one-time write leaves it unanswered, so the second end write below returns to that write (AnimationWriteContract.md L2)
+		if (underlyingValueBeforeAPossibleFirstWriteBack is double underlyingValueBefore && ReadValue() == endValue && underlyingValueBefore != endValue)
+		{
+			endValue = underlyingValueBefore;
+		}
+
 		if (!TryWrite(endValue))
 		{
 			return false;
