@@ -134,9 +134,11 @@ sealed class AnimatedValueWriter
 		}
 	}
 
+	// .NET MAUI reports a NaN progress for the frame of a 0 ms animation that Android's ticker fires inside Start with no time passed, and an Easing can return NaN or
+	// an infinity: such a frame would reach the platform view, which Android rejects for a scale, and never count as the run's own value (AnimationWriteContract.md P0-e)
 	public void WriteFrame(double value)
 	{
-		if (!hasAHandlerThrown)
+		if (!hasAHandlerThrown && double.IsFinite(value))
 		{
 			TryWrite(value);
 		}

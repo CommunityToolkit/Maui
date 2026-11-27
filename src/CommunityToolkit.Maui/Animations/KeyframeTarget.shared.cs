@@ -80,9 +80,10 @@ sealed class KeyframeTarget
 		bool isListeningToBatches;
 		bool hasStopped;
 
+		// A batch of another writer composes the last frame again, which must be a frame the run could write
 		public void Write(double keyframeValue)
 		{
-			if (hasStopped)
+			if (hasStopped || !double.IsFinite(keyframeValue))
 			{
 				return;
 			}

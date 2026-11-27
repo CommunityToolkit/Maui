@@ -90,10 +90,11 @@ public class NonFiniteFrameTests : BaseAnimationTest
 		Assert.True(nonFiniteValues.Count is 0, description);
 		AssertAtTheOriginalValuesInSync(MatrixAnimations.GetAnimatedProperties(animation), originalValues, rig.GetValue, rig.IsInSync, description);
 
-		// A frame that .NET MAUI reports as NaN progress is not its last frame, which still plays: the To animations reach their target first
+		// A frame that .NET MAUI reports as NaN progress is not its last frame, which still plays: the To animations reach their target first,
+		// as .NET MAUI's own FadeToAsync does, up to the round-off of start + (target - start) * 1 (AnimationWriteContract.md P2-defined)
 		if (GetTargetOfTheFirstHalf(created, originalValues[primaryProperty]) is double target)
 		{
-			Assert.True(shownValues.Contains(target), FormattableString.Invariant($"the run never showed its target {target}: ") + description);
+			Assert.True(shownValues.Exists(shownValue => Math.Abs(shownValue - target) <= 1e-9), FormattableString.Invariant($"the run never showed its target {target}: ") + description);
 		}
 	}
 
