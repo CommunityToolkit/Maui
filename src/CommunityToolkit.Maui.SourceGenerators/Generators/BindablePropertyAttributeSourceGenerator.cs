@@ -239,7 +239,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			.Append(".CreateReadOnly(\"")
 			.Append(sanitizedPropertyName)
 			.Append("\", typeof(")
-			.Append(GetFormattedReturnType(nonNullableReturnType))
+			.Append(GetFormattedTypeOfOperandType(nonNullableReturnType))
 			.Append("), typeof(")
 			.Append(info.DeclaringType)
 			.Append("), ")
@@ -308,7 +308,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			.Append(".Create(\"")
 			.Append(sanitizedPropertyName)
 			.Append("\", typeof(")
-			.Append(GetFormattedReturnType(nonNullableReturnType))
+			.Append(GetFormattedTypeOfOperandType(nonNullableReturnType))
 			.Append("), typeof(")
 			.Append(info.DeclaringType)
 			.Append("), ")
@@ -377,7 +377,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			sb.Append(info.SetterAccessibility)
 				.Append("set => SetValue(")
 				.Append(info.IsReadOnlyBindableProperty ? info.BindablePropertyKeyName : info.BindablePropertyName)
-				.Append(", value);\n");
+				.Append(info.ReturnType.TypeKind is TypeKind.Dynamic ? ", (object?)value);\n" : ", value);\n");
 		}
 		// else Do not create a Setter because the property is read-only
 
@@ -596,6 +596,9 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 	// Roslyn writes the ranks of nested arrays in the right order (int[][,] is not int[,][]), which concatenating element type and rank gets wrong; the error message format would write multi-dimensional arrays as int[*,*].
 	static string GetFormattedReturnType(ITypeSymbol typeSymbol) => typeSymbol.ToDisplayString(returnTypeFormat);
+
+	// typeof(dynamic) is CS1962: at run time a dynamic property is an object property
+	static string GetFormattedTypeOfOperandType(ITypeSymbol typeSymbol) => typeSymbol.TypeKind is TypeKind.Dynamic ? "object" : GetFormattedReturnType(typeSymbol);
 
 	/// <summary>
 	/// Appends the initializing flag into the file-static helper class.

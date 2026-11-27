@@ -1,0 +1,156 @@
+using Xunit;
+
+namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
+
+public class StaticConstructorAndNamedArgumentTests
+{
+	const string hostFileName = "TestNamespace.TestView.g.cs";
+
+	const string staticConstructorAssignedFieldSource =
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace TestNamespace;
+
+		public partial class TestView : View
+		{
+			static readonly string title;
+			static readonly string untouched = "x";
+
+			static TestView()
+			{
+				title = "set in static constructor";
+			}
+
+			[BindableProperty]
+			public partial string Title { get; set; } = title;
+
+			[BindableProperty]
+			public partial string Qualified { get; set; } = TestView.title;
+
+			[BindableProperty]
+			public partial string ReadOnlyTitle { get; private set; } = title;
+
+			[BindableProperty]
+			public partial string Untouched { get; set; } = untouched;
+		}
+		""";
+
+	const string staticFieldFromOtherTypeSource =
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace TestNamespace;
+
+		public static class Other
+		{
+			public static readonly string Name = "other";
+
+			static Other() { }
+		}
+
+		public partial class TestView : View
+		{
+			static TestView() { }
+
+			[BindableProperty]
+			public partial string Title { get; set; } = Other.Name;
+		}
+		""";
+
+	const string namedArgumentsSource =
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace TestNamespace;
+
+		public readonly record struct Pair(int First, int Second);
+
+		public readonly record struct Triple(int First, int Second = 20, int Third = 30);
+
+		public partial class TestView : View
+		{
+			[BindableProperty]
+			public partial Pair Reordered { get; set; } = new Pair(Second: 1, First: 2);
+
+			[BindableProperty]
+			public partial Thickness Sides { get; set; } = new Thickness(top: 1, left: 2, right: 3, bottom: 4);
+
+			[BindableProperty]
+			public partial Triple Skipped { get; private set; } = new Triple(First: 1, Third: 3);
+		}
+		""";
+
+	[Theory]
+	[InlineData("Title")]
+	[InlineData("Qualified")]
+	[InlineData("ReadOnlyTitle")]
+	public void FieldAssignedInStaticConstructor_UsesTheDefaultValueCreator(string propertyName)
+	{
+		var generatedSource = RunWithoutWhitespace(staticConstructorAssignedFieldSource, "");
+
+		Assert.Contains($"CreateDefault{propertyName}", generatedSource, StringComparison.Ordinal);
+		Assert.DoesNotContain("TestView.title", generatedSource, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void StaticReadOnlyFieldOfTheHostWithAnInitializer_UsesTheDefaultValueCreatorWhenAStaticConstructorExists()
+	{
+		var generatedSource = RunWithoutWhitespace(staticConstructorAssignedFieldSource, "");
+
+		Assert.Contains("CreateDefaultUntouched", generatedSource, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void StaticReadOnlyFieldOfAnotherType_StillResolvesWhenTheHostHasAStaticConstructor()
+	{
+		var generatedSource = RunWithoutWhitespace(staticFieldFromOtherTypeSource, "");
+
+		Assert.Contains("global::TestNamespace.Other.Name", generatedSource, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void StaticConstructorSources_CompileWithoutErrors(string cultureName)
+	{
+		GeneratedCodeCompilation.AssertCompilesCleanly(staticConstructorAssignedFieldSource, cultureName, hostFileName);
+		GeneratedCodeCompilation.AssertCompilesCleanly(staticFieldFromOtherTypeSource, cultureName, hostFileName);
+	}
+
+	[Theory]
+	[InlineData("newglobal::TestNamespace.Pair(Second:1,First:2)")]
+	[InlineData("newglobal::Microsoft.Maui.Thickness(top:1,left:2,right:3,bottom:4)")]
+	[InlineData("newglobal::TestNamespace.Triple(First:1,Third:3)")]
+	public void ConstructorCallWithNamedArguments_KeepsTheArgumentNames(string expectedConstructorCall)
+	{
+		var generatedSource = RunWithoutWhitespace(namedArgumentsSource, "");
+
+		Assert.Contains(expectedConstructorCall, generatedSource, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void NamedArgumentSource_CompilesWithoutErrors(string cultureName)
+	{
+		GeneratedCodeCompilation.AssertCompilesCleanly(namedArgumentsSource, cultureName, hostFileName);
+	}
+
+	static string RunWithoutWhitespace(string source, string cultureName) =>
+		string.Concat(GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken)
+			.GetSource(hostFileName)
+			.Where(static character => !char.IsWhiteSpace(character)));
+}
