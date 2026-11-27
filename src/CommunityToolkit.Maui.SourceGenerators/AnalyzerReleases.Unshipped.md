@@ -16,10 +16,11 @@ MCTSG015 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnost
 MCTSG016 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
 MCTSG017 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
 MCTSG018 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
-MCTSG019 | BindablePropertyGenerator | Warning | BindablePropertyGeneratorDiagnostics
+MCTSG019 | BindablePropertyGenerator | Info | BindablePropertyGeneratorDiagnostics
 MCTSG020 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
 MCTSG021 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
 MCTSG022 | BindablePropertyGenerator | Info | BindablePropertyGeneratorDiagnostics
+MCTSG023 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
 
 ### Changed Rules
 

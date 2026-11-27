@@ -76,7 +76,7 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor ProtectedAccessibilityOnStaticHost = new(
 		"MCTSG013",
 		"[AttachedBindableProperty] accessibility is not valid on a static class",
-		"{0} = {1} is not valid for the attached property '{2}' because the host '{3}' is static and static classes cannot declare protected members; use Public, Internal, Private or None",
+		"{0} = {1} is not valid for the attached property '{2}' because the host '{3}' is static and static classes cannot declare protected members; use {4}",
 		category,
 		DiagnosticSeverity.Error,
 		true);
@@ -116,7 +116,7 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor NonPartialBindableProperty = new(
 		"MCTSG018",
 		"[BindableProperty] property must be partial",
-		"The [BindableProperty] property '{0}' must be a partial property; add the 'partial' modifier",
+		"The [BindableProperty] property '{0}' must be a partial property; {1}",
 		category,
 		DiagnosticSeverity.Error,
 		true);
@@ -126,7 +126,7 @@ static class BindablePropertyGeneratorDiagnostics
 		"[AttachedBindableProperty] host is file-local",
 		"The host '{0}' is file-local, so the generated members are emitted into a separate internal type that the host's own code cannot call; declare the host without 'file'",
 		category,
-		DiagnosticSeverity.Warning,
+		DiagnosticSeverity.Info,
 		true);
 
 	public static readonly DiagnosticDescriptor SetOnlyBindableProperty = new(
@@ -153,6 +153,14 @@ static class BindablePropertyGeneratorDiagnostics
 		DiagnosticSeverity.Info,
 		true);
 
+	public static readonly DiagnosticDescriptor FileLocalCallbackType = new(
+		"MCTSG023",
+		"Callback type is file-local",
+		"{0} names '{1}', which is declared in the file-local type '{2}'; the generated code cannot see a file-local type, so move the callback to a type that is not file-local",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
 	static readonly ImmutableDictionary<string, DiagnosticDescriptor> descriptorsById = ImmutableDictionary.CreateRange(StringComparer.Ordinal,
 	[
 		CreateEntry(UnsupportedPropertyAccessibility),
@@ -173,6 +181,7 @@ static class BindablePropertyGeneratorDiagnostics
 		CreateEntry(SetOnlyBindableProperty),
 		CreateEntry(BindablePropertyOnIndexer),
 		CreateEntry(InitializerIgnoredBecauseCreatorIsSet),
+		CreateEntry(FileLocalCallbackType),
 	]);
 
 	public static void Report(SourceProductionContext context, EquatableArray<DiagnosticInfo> diagnostics)

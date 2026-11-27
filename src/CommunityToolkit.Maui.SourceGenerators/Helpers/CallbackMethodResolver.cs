@@ -61,11 +61,17 @@ static class CallbackMethodResolver
 		var argumentDisplayName = callbackKind.ArgumentName;
 
 		var (candidateSymbols, qualifiedName) = FindCandidates(semanticModel, argumentSyntax, lookupPosition, name, cancellationToken);
-		var expression = qualifiedName ?? name;
+		var expression = qualifiedName ?? EscapeKeyword(name);
 
 		if (candidateSymbols.Length is 0)
 		{
 			return (expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName));
+		}
+
+		var fileLocalType = FindFileLocalContainingType(candidateSymbols, qualifiedName is not null);
+		if (fileLocalType is not null)
+		{
+			return (expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalType.Name));
 		}
 
 		if (!candidateSymbols.Any(static symbol => symbol.IsStatic))
@@ -74,9 +80,19 @@ static class CallbackMethodResolver
 		}
 
 		var delegateType = semanticModel.Compilation.GetTypeByMetadataName($"{bindablePropertyMetadataName}+{callbackKind.DelegateTypeName}");
-		if (delegateType is not null && !CanConvert(semanticModel, lookupPosition, expression, delegateType))
+		if (delegateType is not null)
 		{
-			return (expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch, argumentLocation, argumentDisplayName, name, callbackKind.DelegateTypeName, callbackKind.SignatureText));
+			var conversion = Classify(semanticModel, lookupPosition, expression, delegateType);
+			if (!conversion.Exists)
+			{
+				return (expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch, argumentLocation, argumentDisplayName, name, callbackKind.DelegateTypeName, callbackKind.SignatureText));
+			}
+
+			// C# picks the best overload for the delegate, which can be an instance one even when another overload is static; the generated static code cannot call it.
+			if (conversion.MethodSymbol is not null && !conversion.MethodSymbol.IsStatic)
+			{
+				return (expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, declaringTypeName));
+			}
 		}
 
 		return (expression, null);
@@ -101,8 +117,57 @@ static class CallbackMethodResolver
 			return (ImmutableArray<ISymbol>.Empty, null);
 		}
 
-		return (semanticModel.LookupSymbols(lookupPosition, name: name, includeReducedExtensionMethods: false).Where(IsCallbackCandidate).ToImmutableArray(), null);
+		var hostType = GetHostType(semanticModel, argumentSyntax, cancellationToken);
+		var candidates = semanticModel.LookupSymbols(lookupPosition, name: name, includeReducedExtensionMethods: false)
+			.Where(IsCallbackCandidate)
+			.Where(symbol => hostType is null || IsDeclaredInHostOrItsBasesOrEnclosingTypes(symbol, hostType))
+			.ToImmutableArray();
+
+		return (candidates, null);
 	}
+
+	static INamedTypeSymbol? GetHostType(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, CancellationToken cancellationToken)
+	{
+		var typeDeclaration = argumentSyntax?.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault();
+		return typeDeclaration is null ? null : semanticModel.GetDeclaredSymbol(typeDeclaration, cancellationToken);
+	}
+
+	// A "using static" import is visible to the user's file but not to the generated file, so only members the generated partial type sees by simple name count.
+	static bool IsDeclaredInHostOrItsBasesOrEnclosingTypes(ISymbol symbol, INamedTypeSymbol hostType)
+	{
+		for (var enclosingType = hostType; enclosingType is not null; enclosingType = enclosingType.ContainingType)
+		{
+			for (var type = enclosingType; type is not null; type = type.BaseType)
+			{
+				if (SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, symbol.ContainingType?.OriginalDefinition))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	static INamedTypeSymbol? FindFileLocalContainingType(ImmutableArray<ISymbol> candidates, bool isCalledThroughQualifiedType)
+	{
+		if (!isCalledThroughQualifiedType || candidates.Length is 0)
+		{
+			return null;
+		}
+
+		for (var type = candidates[0].ContainingType; type is not null; type = type.ContainingType)
+		{
+			if (type.IsFileLocal)
+			{
+				return type;
+			}
+		}
+
+		return null;
+	}
+
+	static string EscapeKeyword(string name) => SyntaxFacts.GetKeywordKind(name) is SyntaxKind.None && SyntaxFacts.GetContextualKeywordKind(name) is SyntaxKind.None ? name : $"@{name}";
 
 	static bool TryGetQualifiedNameofOperand(ExpressionSyntax expression, out MemberAccessExpressionSyntax qualifiedOperand)
 	{
@@ -116,19 +181,20 @@ static class CallbackMethodResolver
 		return false;
 	}
 
-	static bool IsCallbackCandidate(ISymbol symbol) => symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary } or IFieldSymbol or IPropertySymbol;
+	static bool IsCallbackCandidate(ISymbol symbol) => symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary } or IFieldSymbol or IPropertySymbol or IEventSymbol;
 
-	static bool CanConvert(SemanticModel semanticModel, int lookupPosition, string expression, INamedTypeSymbol delegateType)
+	static Conversion Classify(SemanticModel semanticModel, int lookupPosition, string expression, INamedTypeSymbol delegateType)
 	{
 		var parsedExpression = SyntaxFactory.ParseExpression(expression);
-		return semanticModel.ClassifyConversion(lookupPosition, parsedExpression, delegateType).Exists;
+		return semanticModel.ClassifyConversion(lookupPosition, parsedExpression, delegateType);
 	}
 
+	// A body-less type (public partial class Host;) has no open brace, and position 0 would hide its members; the attribute's own position sees them too.
 	// The generated partial class is nested in the same type body as the user's code, so a position inside that body sees the same members the generated call will see.
 	static int GetLookupPosition(AttributeSyntax? attributeSyntax)
 	{
 		var typeDeclaration = attributeSyntax?.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault();
-		return typeDeclaration is null ? attributeSyntax?.SpanStart ?? 0 : typeDeclaration.OpenBraceToken.Span.End;
+		return typeDeclaration is null || typeDeclaration.OpenBraceToken.IsKind(SyntaxKind.None) ? attributeSyntax?.SpanStart ?? 0 : typeDeclaration.OpenBraceToken.Span.End;
 	}
 
 	readonly record struct CallbackKind(string ArgumentName, string DelegateTypeName, string SignatureText);

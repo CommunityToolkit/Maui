@@ -430,7 +430,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 				continue;
 			}
 
-			identities.Add(new AttachedAttributeIdentity(reference.SyntaxTree.FilePath, reference.Span.Start, name, GetReadOnlyKeyName(name), GetIsReadOnlyBindableProperty(attributeData)));
+			identities.Add(new AttachedAttributeIdentity(reference.SyntaxTree.FilePath, reference.Span.Start, name, BindablePropertyKeyNames.Create(name), GetIsReadOnlyBindableProperty(attributeData)));
 		}
 
 		return identities.ToImmutable();
@@ -438,8 +438,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 	static bool IsAttachedBindablePropertyAttribute(AttributeData attributeData) =>
 		attributeData.AttributeClass?.OriginalDefinition is { MetadataName: "AttachedBindablePropertyAttribute`1", ContainingNamespace: { Name: "Maui", ContainingNamespace.Name: "CommunityToolkit" } };
-
-	static string GetReadOnlyKeyName(string propertyName) => $"{char.ToLowerInvariant(propertyName[0])}{propertyName[1..]}PropertyKey";
 
 	static bool IsHostFileLocal(INamedTypeSymbol hostSymbol)
 	{
@@ -500,7 +498,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			{
 				if (IsProtectedFamily(attributeData, name, out var modifierValue))
 				{
-					diagnostics.Add(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.ProtectedAccessibilityOnStaticHost, attributeLocation, name, GetAccessModifierName(modifierValue), propertyName, hostSymbol.Name));
+					diagnostics.Add(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.ProtectedAccessibilityOnStaticHost, attributeLocation, name, GetAccessModifierName(modifierValue), propertyName, hostSymbol.Name, name is bindablePropertyAccessibilityArgumentName ? "Public, Internal or Private" : "Public, Internal, Private or None"));
 					return false;
 				}
 			}
@@ -587,7 +585,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			return false;
 		}
 
-		var keyName = GetReadOnlyKeyName(propertyName);
+		var keyName = BindablePropertyKeyNames.Create(propertyName);
 		var isReadOnly = GetIsReadOnlyBindableProperty(attributeData);
 
 		foreach (var other in allHostAttributes)

@@ -19,6 +19,7 @@ public class MisuseDiagnosticTests
 	const string setOnlyPropertyId = "MCTSG020";
 	const string indexerId = "MCTSG021";
 	const string initializerIgnoredId = "MCTSG022";
+	const string fileLocalCallbackTypeId = "MCTSG023";
 
 	static readonly Dictionary<string, (string ReturnType, string Parameters)> callbackShapes = new(StringComparer.Ordinal)
 	{
@@ -76,6 +77,92 @@ public class MisuseDiagnosticTests
 
 			AssertReported(source, callbackSignatureId, DiagnosticSeverity.Error, "ValidateValueMethodName =");
 		}
+	}
+
+	[Theory]
+	[MemberData(nameof(CallbackArgumentNames))]
+	public void InstanceOverloadChosenByTheDelegate_IsReportedAsNotStatic(string argumentName)
+	{
+		var wrongShapeStaticOverload = "static void Callback(string text) { }";
+		var instanceOverload = CreateCallbackMethod(argumentName, isStatic: false);
+
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource(argumentName, "nameof(Callback)", $"{wrongShapeStaticOverload} {instanceOverload}", string.Empty, string.Empty, string.Empty, string.Empty);
+
+			AssertReported(source, callbackNotStaticId, DiagnosticSeverity.Error, $"{argumentName} =");
+		}
+	}
+
+	[Fact]
+	public void CallbackFromUsingStaticImport_IsReportedAsNotFound()
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", "nameof(Callback)", string.Empty, string.Empty, string.Empty, otherCallbacksInNestedNamespaceType.Replace("OtherCallbacks", "ImportedCallbacks", StringComparison.Ordinal), "using static Misuse.Callbacks.ImportedCallbacks;");
+
+			AssertReported(source, callbackNotFoundId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+		}
+	}
+
+	[Fact]
+	public void QualifiedCallbackInFileLocalType_IsReported()
+	{
+		const string fileLocalCallbacks = """
+			file static class FileCallbacks
+			{
+			    public static void Callback(BindableObject bindable, object oldValue, object newValue) { }
+			}
+			""";
+
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", "nameof(FileCallbacks.Callback)", string.Empty, string.Empty, string.Empty, fileLocalCallbacks, string.Empty);
+
+			AssertReported(source, fileLocalCallbackTypeId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+		}
+	}
+
+	[Fact]
+	public void BodylessStaticPartialHostWithCallbackInAnotherPart_StaysSilentAndCompiles()
+	{
+		var source = """
+			using CommunityToolkit.Maui;
+			using Microsoft.Maui.Controls;
+
+			namespace Misuse;
+
+			[AttachedBindableProperty<string>("Rank", PropertyChangedMethodName = nameof(Callback))]
+			public static partial class Host;
+
+			public static partial class Host
+			{
+			    static void Callback(BindableObject bindable, object oldValue, object newValue) { }
+			}
+			""";
+
+		AssertSilentAndCompiles(source);
+	}
+
+	[Fact]
+	public void BodylessHostWithCallbackInBaseClass_StaysSilentAndCompiles()
+	{
+		var source = """
+			using CommunityToolkit.Maui;
+			using Microsoft.Maui.Controls;
+
+			namespace Misuse;
+
+			public class BaseHost : View
+			{
+			    protected static void Callback(BindableObject bindable, object oldValue, object newValue) { }
+			}
+
+			[AttachedBindableProperty<string>("Rank", PropertyChangedMethodName = nameof(Callback))]
+			public partial class Host : BaseHost;
+			""";
+
+		AssertSilentAndCompiles(source);
 	}
 
 	public static TheoryData<string> SilentCallbackScenarioNames => [.. silentCallbackScenarios.Keys];
@@ -345,11 +432,34 @@ public class MisuseDiagnosticTests
 	}
 
 	[Fact]
-	public void AttachedPropertyOnFileLocalHost_IsReportedAsWarningAndStillGenerated()
+	public void NonPartialIndexer_StaysSilentAndCompiles()
+	{
+		var source = CreateBindablePropertySource("""
+			public int this[int index] { get => index; set { } }
+			""");
+
+		AssertSilentAndCompiles(source);
+	}
+
+	[Fact]
+	public void BindablePropertyOnPartialImplementation_PointsToTheDefiningDeclaration()
+	{
+		var source = CreateBindablePropertySource("""
+			public partial int Number { get; set; }
+
+			[BindableProperty]
+			public partial int Number { get => field; set => field = value; }
+			""");
+
+		AssertReported(source, nonPartialPropertyId, DiagnosticSeverity.Error, "get => field");
+	}
+
+	[Fact]
+	public void AttachedPropertyOnFileLocalHost_IsReportedAsInfoAndStillGenerated()
 	{
 		var source = CreateAttachedSource("[AttachedBindableProperty<int>(\"Rank\")]", "file partial class FileLocalHost : View");
 
-		AssertReported(source, fileLocalAttachedHostId, DiagnosticSeverity.Warning, "AttachedBindableProperty<int>");
+		AssertReported(source, fileLocalAttachedHostId, DiagnosticSeverity.Info, "AttachedBindableProperty<int>");
 
 		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
 		{
@@ -359,7 +469,7 @@ public class MisuseDiagnosticTests
 	}
 
 	[Fact]
-	public void AttachedPropertyOnHostNestedInFileLocalType_IsReportedAsWarning()
+	public void AttachedPropertyOnHostNestedInFileLocalType_IsReportedAsInfo()
 	{
 		var source = $$"""
 			using CommunityToolkit.Maui;
@@ -376,7 +486,7 @@ public class MisuseDiagnosticTests
 			}
 			""";
 
-		AssertReported(source, fileLocalAttachedHostId, DiagnosticSeverity.Warning, "AttachedBindableProperty<int>");
+		AssertReported(source, fileLocalAttachedHostId, DiagnosticSeverity.Info, "AttachedBindableProperty<int>");
 	}
 
 	[Fact]
@@ -427,6 +537,8 @@ public class MisuseDiagnosticTests
 		["OuterClassStatic"] = new("PropertyChangedMethodName", "nameof(Callback)", string.Empty, OuterMembers: "static void Callback(BindableObject bindable, object oldValue, object newValue) { }"),
 		["QualifiedStringLiteral"] = new("PropertyChangedMethodName", "\"OtherCallbacks.Callback\"", string.Empty, OtherTypes: otherCallbacksInSameNamespaceType),
 		["QualifiedNameof"] = new("PropertyChangedMethodName", "nameof(OtherCallbacks.Callback)", string.Empty, OtherTypes: otherCallbacksInNestedNamespaceType, Usings: "using Misuse.Callbacks;"),
+		["StaticFieldLikeEvent"] = new("PropertyChangedMethodName", "nameof(Changed)", "static event BindableProperty.BindingPropertyChangedDelegate? Changed;"),
+		["KeywordNamedCallback"] = new("PropertyChangedMethodName", "nameof(@event)", "static void @event(BindableObject bindable, object oldValue, object newValue) { }"),
 		["NullLiteral"] = new("PropertyChangedMethodName", "null", string.Empty),
 	};
 

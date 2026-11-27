@@ -17,7 +17,7 @@ public record BindablePropertyModel(string PropertyName, string ReturnTypeName, 
 	public bool ShouldUsePropertyInitializer => HasInitializer && DefaultValueCreatorMethodName is "null" && ResolvedInitializerExpression is null;
 	public bool ShouldUseDirectDefaultValue => ResolvedInitializerExpression is not null;
 	public string BindablePropertyName => $"{PropertyName}Property";
-	public string BindablePropertyKeyName => $"{char.ToLowerInvariant(PropertyName[0])}{PropertyName[1..]}PropertyKey";
+	public string BindablePropertyKeyName => BindablePropertyKeyNames.Create(PropertyName);
 	public string EffectiveDefaultValueCreatorMethodName => ShouldUsePropertyInitializer ? $"CreateDefault{PropertyName}" : DefaultValueCreatorMethodName;
 	public string InitializingPropertyName => $"IsInitializing{PropertyName}";
 }
@@ -25,7 +25,7 @@ public record BindablePropertyModel(string PropertyName, string ReturnTypeName, 
 public record AttachedBindablePropertyModel(string PropertyName, string FormattedReturnTypeName, string NonNullableReturnTypeDisplayName, string NonNullableTypeOfName, string DefaultValue, string DefaultBindingMode, string ValidateValueMethodName, string PropertyChangedMethodName, string PropertyChangingMethodName, string CoerceValueMethodName, string DefaultValueCreatorMethodName, string? GetterAccessibility, string? SetterAccessibility, string BindablePropertyAccessibility, string? BindablePropertyXmlDocumentation, string? GetterMethodXmlDocumentation, string? SetterMethodXmlDocumentation, bool IsReadOnlyBindableProperty)
 {
 	public string BindablePropertyName => $"{PropertyName}Property";
-	public string BindablePropertyKeyName => $"{char.ToLowerInvariant(PropertyName[0])}{PropertyName[1..]}PropertyKey";
+	public string BindablePropertyKeyName => BindablePropertyKeyNames.Create(PropertyName);
 
 	public string EffectiveBindablePropertyXmlDocumentation => BindablePropertyXmlDocumentation ??
 														/* language=C#-test */

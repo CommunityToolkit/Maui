@@ -465,7 +465,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	static bool TryCreateReadOnlyKeyNameCollisionDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, [NotNullWhen(true)] out DiagnosticInfo? diagnostic)
 	{
 		diagnostic = null;
-		var keyName = GetReadOnlyKeyName(propertySymbol.Name);
+		var keyName = BindablePropertyKeyNames.Create(propertySymbol.Name);
 
 		foreach (var otherProperty in propertySymbol.ContainingType.GetMembers().OfType<IPropertySymbol>())
 		{
@@ -475,7 +475,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			}
 
 			var isOtherReadOnly = otherProperty.SetMethod is null || GetSetterAccessibility(otherProperty).IsReadOnlyBindableProperty;
-			if (isOtherReadOnly && GetReadOnlyKeyName(otherProperty.Name).Equals(keyName, StringComparison.Ordinal))
+			if (isOtherReadOnly && BindablePropertyKeyNames.Create(otherProperty.Name).Equals(keyName, StringComparison.Ordinal))
 			{
 				diagnostic = DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.ReadOnlyKeyNameCollision, propertyDeclarationSyntax.Identifier.GetLocation(), propertySymbol.Name, keyName, propertySymbol.ContainingType.Name);
 				return true;
@@ -484,8 +484,6 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 		return false;
 	}
-
-	static string GetReadOnlyKeyName(string propertyName) => $"{char.ToLowerInvariant(propertyName[0])}{propertyName[1..]}PropertyKey";
 
 	static bool HasBindablePropertyAttribute(IPropertySymbol propertySymbol) =>
 		propertySymbol.GetAttributes().Any(static attribute => attribute.AttributeClass is { Name: "BindablePropertyAttribute", ContainingNamespace: { Name: "Maui", ContainingNamespace.Name: "CommunityToolkit" } });
@@ -528,7 +526,8 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 		if (!propertySymbol.IsPartialDefinition)
 		{
-			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.NonPartialBindableProperty, location, propertySymbol.Name);
+			var advice = propertySymbol.PartialDefinitionPart is not null ? "put [BindableProperty] on the defining declaration, not on the implementation" : "add the 'partial' modifier";
+			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.NonPartialBindableProperty, location, propertySymbol.Name, advice);
 		}
 
 		if (propertySymbol.GetMethod is null)
