@@ -478,19 +478,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		return false;
 	}
 
-	static bool IsHostFileLocal(INamedTypeSymbol hostSymbol)
-	{
-		for (var current = hostSymbol; current is not null; current = current.ContainingType)
-		{
-			if (current.IsFileLocal)
-			{
-				return true;
-			}
-		}
-
-		return false;
-	}
-
 	static bool IsProtectedFamily(AttributeData attributeData, string argumentName, out int modifierValue)
 	{
 		var argument = attributeData.NamedArguments.FirstOrDefault(namedArgument => namedArgument.Key == argumentName).Value;
@@ -549,14 +536,14 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			return false;
 		}
 
-		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, hostSymbol.Name, IsHostFileLocal(hostSymbol) ? hostSymbol.Name : null, cancellationToken);
+		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, hostSymbol.Name, GeneratedTypeNames.GetFileLocalTypeInChain(hostSymbol) is not null ? hostSymbol.Name : null, cancellationToken);
 		if (!callbacks.Diagnostics.IsEmpty)
 		{
 			diagnostics.AddRange(callbacks.Diagnostics);
 			return false;
 		}
 
-		if (IsHostFileLocal(hostSymbol))
+		if (GeneratedTypeNames.GetFileLocalTypeInChain(hostSymbol) is not null)
 		{
 			diagnostics.Add(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalAttachedPropertyHost, attributeLocation, hostSymbol.Name));
 		}

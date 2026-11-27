@@ -440,7 +440,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	{
 		for (var current = propertySymbol.OverriddenProperty; current is not null; current = current.OverriddenProperty)
 		{
-			if (HasBindablePropertyAttribute(current) || !current.ContainingType.GetMembers(string.Concat(current.Name, "Property")).IsEmpty)
+			if (HasBindablePropertyAttribute(current) || current.ContainingType.GetMembers(string.Concat(current.Name, "Property")).Any(static member => member is IFieldSymbol { IsStatic: true, Type: { Name: "BindableProperty", ContainingNamespace: { Name: "Controls", ContainingNamespace: { Name: "Maui", ContainingNamespace: { Name: "Microsoft", ContainingNamespace.IsGlobalNamespace: true } } } } }))
 			{
 				return true;
 			}
@@ -528,7 +528,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.UnsupportedSetterAccessibility, location, propertySymbol.Name);
 		}
 
-		var fileLocalHost = GetFileLocalTypeInHostChain(propertySymbol.ContainingType);
+		var fileLocalHost = GeneratedTypeNames.GetFileLocalTypeInChain(propertySymbol.ContainingType);
 		if (fileLocalHost is not null)
 		{
 			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalBindablePropertyHost, location, propertySymbol.Name, fileLocalHost.Name);
@@ -553,19 +553,6 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		if (hasInitializer && !IsCSharp14OrNewer(propertyDeclarationSyntax.SyntaxTree))
 		{
 			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.InitializerRequiresCSharp14, location, propertySymbol.Name);
-		}
-
-		return null;
-	}
-
-	static INamedTypeSymbol? GetFileLocalTypeInHostChain(INamedTypeSymbol hostType)
-	{
-		for (var current = hostType; current is not null; current = current.ContainingType)
-		{
-			if (current.IsFileLocal)
-			{
-				return current;
-			}
 		}
 
 		return null;

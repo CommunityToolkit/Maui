@@ -204,7 +204,7 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor FileLocalBindablePropertyHost = new(
 		"MCTSG029",
 		"[BindableProperty] host is file-local",
-		"The property '{0}' is declared in the file-local type '{1}'; the generated code is in another file and cannot see a file-local type, so declare the host without 'file'",
+		"The property '{0}' is declared in the file-local type '{1}'; the generated code is in another file and cannot see a file-local type, so declare '{1}' without 'file'",
 		category,
 		DiagnosticSeverity.Error,
 		true);

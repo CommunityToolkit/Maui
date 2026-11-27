@@ -11,6 +11,19 @@ static class GeneratedTypeNames
 		type.TypeParameters.IsEmpty ? type.Name : $"{type.Name}<{string.Join(", ", type.TypeParameters.Select(static typeParameter => typeParameter.Name))}>";
 
 	// ISymbol.Name never carries the '@' of a verbatim identifier, so a name that is a keyword must be re-escaped wherever it is written as code. Contextual keywords are escaped too because C# rejects file, required and scoped as type names unless they are written with '@'.
+	public static INamedTypeSymbol? GetFileLocalTypeInChain(INamedTypeSymbol type)
+	{
+		for (var current = type; current is not null; current = current.ContainingType)
+		{
+			if (current.IsFileLocal)
+			{
+				return current;
+			}
+		}
+
+		return null;
+	}
+
 	public static string EscapeIdentifier(string name) => SyntaxFacts.GetKeywordKind(name) is SyntaxKind.None && SyntaxFacts.GetContextualKeywordKind(name) is SyntaxKind.None ? name : $"@{name}";
 
 	public static string GetEscapedNameWithTypeParameters(INamedTypeSymbol type) =>

@@ -233,6 +233,36 @@ public class MisuseDiagnosticTests
 	}
 
 	[Fact]
+	public void ExplicitGenericInstanceCallback_IsReportedAsNotStatic()
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", "\"Callback<int>\"", "void Callback<T>(BindableObject bindable, object oldValue, object newValue) { }", string.Empty, string.Empty, string.Empty, string.Empty);
+
+			AssertReported(source, callbackNotStaticId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+		}
+	}
+
+	[Fact]
+	public void ExplicitGenericConditionalCallback_IsReportedAsHavingNoBody()
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", "\"Callback<int>\"", "[System.Diagnostics.Conditional(\"DEBUG\")] static void Callback<T>(BindableObject bindable, object oldValue, object newValue) { }", string.Empty, string.Empty, string.Empty, string.Empty);
+
+			AssertReported(source, callbackHasNoBodyId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+		}
+	}
+
+	[Fact]
+	public void ExplicitGenericCallbackOnFileLocalAttachedHost_IsReported()
+	{
+		var source = CreateAttachedSource("[AttachedBindableProperty<int>(\"Rank\", PropertyChangedMethodName = \"OnChanged<int>\")]", "file partial class FileLocalHost : View", "static void OnChanged<T>(BindableObject bindable, object oldValue, object newValue) { }");
+
+		AssertReported(source, fileLocalCallbackTypeId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+	}
+
+	[Fact]
 	public void SimpleNameCallbackInBaseOfFileLocalAttachedHost_IsReported()
 	{
 		var source = $$"""

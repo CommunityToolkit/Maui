@@ -120,11 +120,9 @@ public partial class StaticConstructorReadOnlyTitleBindable : BindableObject
 public partial class StaticConstructorUntouchedBindable : BindableObject
 {
 	static readonly string untouched = "untouched value";
-	static readonly string unrelated;
 
 	static StaticConstructorUntouchedBindable()
 	{
-		unrelated = "assigned";
 	}
 
 	[BindableProperty]

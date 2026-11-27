@@ -45,10 +45,12 @@ static class CallbackMethodResolver
 	static (string Expression, DiagnosticInfo? Diagnostic) Resolve(SemanticModel semanticModel, AttributeData attributeData, AttributeSyntax? attributeSyntax, int lookupPosition, CallbackKind callbackKind, string declaringTypeName, string? fileLocalHostName, CancellationToken cancellationToken)
 	{
 		var namedArgument = attributeData.NamedArguments.FirstOrDefault(argument => argument.Key == callbackKind.ArgumentName).Value;
-		if (namedArgument.Value is not string name)
+		if (namedArgument.Value is not string untrimmedName)
 		{
 			return ("null", null);
 		}
+
+		var name = untrimmedName.Trim();
 
 		// A dotted string such as "Other.Callback" is pasted into the generated code as written, which C# resolves from the generated file's own scope.
 		if (name.Contains('.'))
@@ -63,9 +65,14 @@ static class CallbackMethodResolver
 		var delegateType = semanticModel.Compilation.GetTypeByMetadataName($"{bindablePropertyMetadataName}+{callbackKind.DelegateTypeName}");
 
 		// 17.0.0 pasted any string into the generated code, so an expression such as "OnChanged<int>" that converts to the delegate keeps working.
-		if (delegateType is not null && !SyntaxFacts.IsValidIdentifier(name) && Classify(semanticModel, lookupPosition, name, delegateType).Exists)
+		if (delegateType is not null && !SyntaxFacts.IsValidIdentifier(name))
 		{
-			return (name, null);
+			var passThroughConversion = Classify(semanticModel, lookupPosition, name, delegateType);
+			if (passThroughConversion.Exists)
+			{
+				var passThroughDiagnostic = CheckConvertedMethod(passThroughConversion.MethodSymbol, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHostName);
+				return (name, passThroughDiagnostic);
+			}
 		}
 
 		var (candidateSymbols, qualifiedName, isUnboundGenericQualifier) = FindCandidates(semanticModel, argumentSyntax, lookupPosition, name, delegateType, cancellationToken);
@@ -105,16 +112,7 @@ static class CallbackMethodResolver
 				return (expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch, argumentLocation, argumentDisplayName, name, callbackKind.DelegateTypeName, callbackKind.SignatureText));
 			}
 
-			// C# picks the best overload for the delegate, which can be an instance one even when another overload is static; the generated static code cannot call it.
-			if (conversion.MethodSymbol is not null && !conversion.MethodSymbol.IsStatic)
-			{
-				return (expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, declaringTypeName));
-			}
-
-			if (conversion.MethodSymbol is not null && CannotBeUsedAsDelegate(conversion.MethodSymbol))
-			{
-				return (expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodHasNoBody, argumentLocation, argumentDisplayName, name));
-			}
+			return (expression, CheckConvertedMethod(conversion.MethodSymbol, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHostName: null));
 		}
 
 		return (expression, null);
@@ -158,6 +156,29 @@ static class CallbackMethodResolver
 		var chosenMethod = delegateType is null ? null : Classify(semanticModel, lookupPosition, name, delegateType).MethodSymbol;
 		var importedContainingType = chosenMethod?.ContainingType ?? visibleCandidates[0].ContainingType;
 		return (visibleCandidates, $"{importedContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{GeneratedTypeNames.EscapeIdentifier(name)}", false);
+	}
+
+	// C# picks the best overload for the delegate, which can be an instance one even when another overload is static; the generated static code cannot call it.
+	static DiagnosticInfo? CheckConvertedMethod(IMethodSymbol? method, Location? argumentLocation, string argumentDisplayName, string name, string declaringTypeName, string? fileLocalHostName)
+	{
+		if (method is null)
+		{
+			return null;
+		}
+
+		if (fileLocalHostName is not null)
+		{
+			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalHostName);
+		}
+
+		if (!method.IsStatic)
+		{
+			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, declaringTypeName);
+		}
+
+		return CannotBeUsedAsDelegate(method)
+			? DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodHasNoBody, argumentLocation, argumentDisplayName, name)
+			: null;
 	}
 
 	static bool CannotBeUsedAsDelegate(IMethodSymbol method) =>
