@@ -141,6 +141,38 @@ public class CreatorHelperPlacementTests : BaseTest
 		}
 		""";
 
+	const string obsoleteAsErrorReadOnlyPropertiesSource =
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using System;
+		using System.Collections.Generic;
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace ObsoleteErrorConsumer;
+
+		public partial class ObsoleteReadOnlyPropertyView : BindableObject
+		{
+			[Obsolete("Use Items", true)]
+			[BindableProperty]
+			public partial List<int> LegacyItems { get; } = new();
+
+			[Obsolete("Use Items", true)]
+			[BindableProperty]
+			public partial List<int> LegacyPrivateSetItems { get; private set; } = new();
+		}
+		""";
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void GeneratedCode_CompilesWithoutErrors_WhenReadOnlyPropertyIsObsoleteAsErrorAndNeedsDefaultValueHelper(string cultureName)
+	{
+		AssertGeneratedCodeCompilesWithoutObsoleteErrors(obsoleteAsErrorReadOnlyPropertiesSource, cultureName, "ObsoleteErrorConsumer.ObsoleteReadOnlyPropertyView.g.cs");
+	}
+
 	[Theory]
 	[InlineData("")]
 	[InlineData("tr-TR")]

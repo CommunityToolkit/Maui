@@ -141,8 +141,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 		sb.Append(value.ClassInformation.DeclaredAccessibility).Append(" partial class ").Append(classNameWithGenerics).Append("\n{\n\n");
 
-		// Prepare helper builder for file-static class members (static flags + default creators)
-		var fileStaticClassStringBuilder = new StringBuilder(256);
+		var helperClassMembers = new StringBuilder(256);
 		var helperNames = new HashSet<string>();
 
 		// Build fully-qualified declaring type name for helper method casts (include containing types)
@@ -165,25 +164,23 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 			if (info.ShouldUsePropertyInitializer)
 			{
-				// Generate only references within the class; actual static field and creator method
-				// will be placed inside the file static helper class below.
 				if (helperNames.Add(info.InitializingPropertyName))
 				{
 					AppendInitializingField(sb, in info);
 				}
 				if (helperNames.Add(info.EffectiveDefaultValueCreatorMethodName))
 				{
-					AppendHelperDefaultValueMethod(fileStaticClassStringBuilder, in info, fullDeclaringType);
+					AppendHelperDefaultValueMethod(helperClassMembers, in info, fullDeclaringType);
 				}
 			}
 
-			GenerateProperty(sb, in info, bindablePropertyInitHelpersClassName);
+			GenerateProperty(sb, in info);
 		}
 
 		// Nested in the host so the helper can reach private and protected hosts, private members and the host's type parameters.
-		if (fileStaticClassStringBuilder.Length > 0)
+		if (helperClassMembers.Length > 0)
 		{
-			AppendHelperClass(sb, bindablePropertyInitHelpersClassName, fileStaticClassStringBuilder);
+			AppendHelperClass(sb, bindablePropertyInitHelpersClassName, helperClassMembers);
 		}
 
 		sb.Append('}');
@@ -202,7 +199,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	static void GenerateReadOnlyBindableProperty(StringBuilder sb, in BindablePropertyModel info, in string fileStaticClassName)
+	static void GenerateReadOnlyBindableProperty(StringBuilder sb, in BindablePropertyModel info, in string helperClassName)
 	{
 		var sanitizedPropertyName = IsDotnetKeyword(info.PropertyName) ? string.Concat("@", info.PropertyName) : info.PropertyName;
 
@@ -233,7 +230,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 		if (info.ShouldUsePropertyInitializer)
 		{
-			sb.Append(fileStaticClassName)
+			sb.Append(helperClassName)
 				.Append('.');
 		}
 
@@ -310,7 +307,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	static void GenerateProperty(StringBuilder sb, in BindablePropertyModel info, in string bindablePropertyInitHelpersClassName)
+	static void GenerateProperty(StringBuilder sb, in BindablePropertyModel info)
 	{
 		var sanitizedPropertyName = IsDotnetKeyword(info.PropertyName) ? string.Concat("@", info.PropertyName) : info.PropertyName;
 		var formattedReturnType = info.ReturnTypeName;
@@ -724,7 +721,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 	/// <summary>
 	/// Appends a default value creator that reads the property's initializer value through the property getter.
-	/// The flag lives on the instance being created, so other instances and threads keep reading their own values, and the finally block clears it even when the initializer throws.
+	/// The flag lives on the instance being created, so other instances and threads keep reading their own values, and the finally block clears it even when the getter throws.
 	/// </summary>
 	static void AppendHelperDefaultValueMethod(StringBuilder helperMembers, in BindablePropertyModel info, string fullDeclaringType)
 	{

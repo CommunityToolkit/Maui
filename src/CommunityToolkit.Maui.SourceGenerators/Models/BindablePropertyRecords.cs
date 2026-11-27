@@ -8,8 +8,6 @@ public readonly record struct ClassInformation(string ClassName, string Declared
 	public IEnumerable<string> GetContainingTypeKeywords(int containingTypeCount) => ContainingTypeKeywords.AsImmutableArray().IsDefaultOrEmpty
 		? Enumerable.Repeat("class", containingTypeCount)
 		: ContainingTypeKeywords;
-
-	public bool IsInGenericType => GenericTypeParameters.Length > 0 || ContainingTypes.Contains('<');
 }
 public record BindablePropertyModel(string PropertyName, string ReturnTypeName, string NonNullableReturnTypeName, string DeclaringTypeName, string DefaultBindingMode, string ValidateValueMethodName, string PropertyChangedMethodName, string PropertyChangingMethodName, string CoerceValueMethodName, string DefaultValueCreatorMethodName, string NewKeywordText, bool IsReadOnlyBindableProperty, string? SetterAccessibility, bool HasInitializer, string? PropertyAccessibility, string? ResolvedInitializerExpression, bool IsObsolete = false)
 {

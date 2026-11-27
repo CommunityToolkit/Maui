@@ -55,7 +55,7 @@ public class GeneratedBindablePropertyCreatorTests : BaseTest
 		// MAUI's GetValue accepts any BindableProperty on any BindableObject, so the generated creator's cast to the declaring type throws here.
 		var exception = Record.Exception(() => new UnrelatedCreatorBindableObject().GetValue(ThrowingCreatorHost.ItemsProperty));
 
-		Assert.NotNull(exception);
+		Assert.IsType<InvalidCastException>(exception);
 		Assert.Same(valueSetOnHost, host.Items);
 		Assert.Same(valueSetOnSecondHost, secondHost.Items);
 		Assert.Same(valueSetOnHost, host.GetValue(ThrowingCreatorHost.ItemsProperty));
@@ -107,13 +107,28 @@ public class GeneratedBindablePropertyCreatorTests : BaseTest
 	}
 
 	[Fact]
-	public void CreatorPath_DefaultValueOfBindablePropertyIsNullWhileInstancesReadTheInitializerValue()
+	public void CreatorPath_DefaultValueOfBindablePropertyIsDefaultOfTypeWhileInstancesReadTheInitializerValue()
 	{
 		// Pins today's behavior (S14a): MAUI asks the creator per instance, so the property-level DefaultValue stays default(T).
 		var host = new ThrowingCreatorHost();
+		var durationHost = new DurationCreatorHost();
 
 		Assert.Null(ThrowingCreatorHost.ItemsProperty.DefaultValue);
 		Assert.NotNull(host.Items);
+		Assert.Equal(default, (TimeSpan)DurationCreatorHost.DurationProperty.DefaultValue);
+		Assert.Equal(TimeSpan.FromDays(1), durationHost.Duration);
+	}
+
+	[Fact]
+	public void PrivateAndProtectedNestedHosts_GetTheirOwnDefaultAndKeepSetValues()
+	{
+		var privateFirst = NestedHostContainer.CreatePrivateHost();
+		var privateSecond = NestedHostContainer.CreatePrivateHost();
+		var protectedFirst = NestedHostContainer.CreateProtectedHost();
+		var protectedSecond = NestedHostContainer.CreateProtectedHost();
+
+		NestedHostContainer.AssertOwnDefaultAndSetValueRoundTrip(privateFirst, privateSecond);
+		NestedHostContainer.AssertOwnDefaultAndSetValueRoundTrip(protectedFirst, protectedSecond);
 	}
 
 	[Fact]
@@ -165,4 +180,45 @@ public partial class ReadOnlyCreatorHost : BindableObject
 
 public class UnrelatedCreatorBindableObject : BindableObject
 {
+}
+public partial class DurationCreatorHost : BindableObject
+{
+	[BindableProperty]
+	public partial TimeSpan Duration { get; set; } = TimeSpan.FromDays(1);
+}
+
+public partial class NestedHostContainer
+{
+	public static BindableObject CreatePrivateHost() => new PrivateNestedHost();
+
+	public static BindableObject CreateProtectedHost() => new ProtectedNestedHost();
+
+	public static void AssertOwnDefaultAndSetValueRoundTrip(BindableObject first, BindableObject second)
+	{
+		var itemsProperty = first is PrivateNestedHost ? PrivateNestedHost.ItemsProperty : ProtectedNestedHost.ItemsProperty;
+		var firstDefault = (List<int>)first.GetValue(itemsProperty);
+		var secondDefault = (List<int>)second.GetValue(itemsProperty);
+
+		Assert.NotNull(firstDefault);
+		Assert.NotNull(secondDefault);
+		Assert.NotSame(firstDefault, secondDefault);
+
+		var valueSetOnFirst = new List<int> { 1 };
+		first.SetValue(itemsProperty, valueSetOnFirst);
+
+		Assert.Same(valueSetOnFirst, first.GetValue(itemsProperty));
+		Assert.Same(secondDefault, second.GetValue(itemsProperty));
+	}
+
+	partial class PrivateNestedHost : BindableObject
+	{
+		[BindableProperty]
+		public partial List<int> Items { get; set; } = new();
+	}
+
+	protected partial class ProtectedNestedHost : BindableObject
+	{
+		[BindableProperty]
+		public partial List<int> Items { get; set; } = new();
+	}
 }
