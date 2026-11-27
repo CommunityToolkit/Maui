@@ -14,7 +14,7 @@ namespace CommunityToolkit.Maui.SourceGenerators;
 [Generator]
 public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 {
-	static readonly BindablePropertySemanticValues emptyBindablePropertySemanticValues = new(default, []);
+	static readonly BindablePropertySemanticValues emptyBindablePropertySemanticValues = new(default, ImmutableArray<BindablePropertyModel>.Empty);
 
 	const string typeOutputsTrackingName = "BindablePropertyTypes";
 	const string modelsTrackingName = "BindablePropertyModels";
@@ -80,7 +80,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			var diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
 			foreach (var value in values)
 			{
-				bindableProperties.AddRange(value.BindableProperties.AsSpan().ToArray());
+				bindableProperties.AddRange(value.BindableProperties.AsImmutableArray());
 				diagnostics.AddRange(value.Diagnostics.AsSpan().ToArray());
 			}
 
@@ -401,7 +401,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		var declarationDiagnostic = GetDeclarationDiagnostic(propertySymbol, propertyDeclarationSyntax);
 		if (declarationDiagnostic is not null)
 		{
-			return new(propertyInfo, [], ImmutableArray.Create(declarationDiagnostic));
+			return new(propertyInfo, ImmutableArray<BindablePropertyModel>.Empty, ImmutableArray.Create(declarationDiagnostic));
 		}
 
 		var doesContainNewKeyword = HasNewKeyword(propertyDeclarationSyntax);

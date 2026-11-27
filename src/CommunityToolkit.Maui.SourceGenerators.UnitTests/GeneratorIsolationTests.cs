@@ -71,7 +71,12 @@ public class GeneratorIsolationTests
 
 			Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is generatorCrashDiagnosticId);
 			AssertValidClassWasGenerated(result, "FooProperty", cultureName);
-			AssertGenerated(result, invalidClassName, "FooProperty", cultureName);
+			var badViewSource = AssertGenerated(result, invalidClassName, "FooProperty", cultureName);
+			if (duplicatedAttributes.Contains("BindingMode.TwoWay", StringComparison.Ordinal))
+			{
+				Assert.Contains("(Microsoft.Maui.Controls.BindingMode)1", badViewSource, StringComparison.Ordinal);
+				Assert.DoesNotContain("(Microsoft.Maui.Controls.BindingMode)0", badViewSource, StringComparison.Ordinal);
+			}
 
 			var errors = result.AllDiagnostics.Where(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error).ToList();
 			Assert.True(errors.Count > 0 && errors.All(static diagnostic => diagnostic.Id is "CS0579"), $"[{cultureName}] Expected only the compiler's duplicate attribute error CS0579: {string.Join(Environment.NewLine, errors.Select(static error => error.Text))}");
@@ -84,6 +89,7 @@ public class GeneratorIsolationTests
 	[InlineData("null")]
 	[InlineData("\"My Rank\"")]
 	[InlineData("\"1Rank\"")]
+	[InlineData("\"ıtem\"")]
 	public void AttachedBindableProperty_WithInvalidName_IsReportedAndSkippedWhileOtherTypesGenerate(string invalidAttributeArguments)
 	{
 		var source = CreateAttachedBindablePropertySource(invalidAttributeArguments);
@@ -102,6 +108,7 @@ public class GeneratorIsolationTests
 	[InlineData("\"Bar\", GetterAccessibility = (AccessModifier)42")]
 	[InlineData("\"Bar\", BindablePropertyAccessibility = AccessModifier.None")]
 	[InlineData("\"Bar\", BindablePropertyAccessibility = (AccessModifier)42")]
+	[InlineData("\"Bar\", BindablePropertyAccessibility = (AccessModifier)(-1)")]
 	public void AttachedBindableProperty_WithInvalidAccessibility_IsReportedAndSkippedWhileOtherTypesGenerate(string invalidAttributeArguments)
 	{
 		var source = CreateAttachedBindablePropertySource(invalidAttributeArguments);
@@ -113,6 +120,86 @@ public class GeneratorIsolationTests
 			AssertIsolated(source, result, invalidAttachedAccessibilityId, cultureName);
 			AssertValidClassWasGenerated(result, "FooProperty", cultureName);
 		}
+	}
+
+	[Fact]
+	public void AttachedBindableProperty_WithTurkishCapitalName_Generates()
+	{
+		var source = CreateAttachedBindablePropertySource("\"İtem\"");
+
+		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
+		{
+			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+			Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal) || diagnostic.Id is generatorCrashDiagnosticId);
+			AssertGenerated(result, invalidClassName, "İtemProperty", cultureName);
+		}
+	}
+
+	[Theory]
+	[InlineData("[AttachedBindableProperty<int>]")]
+	[InlineData("[AttachedBindableProperty<int>()]")]
+	[InlineData("[AttachedBindableProperty<int>(\"Bar\", IsNullable = true, IsNullable = false)]")]
+	public void AttachedBindableProperty_OnClassWithCompilerRejectedAttribute_DoesNotCrashAndStillGeneratesOtherTypes(string invalidAttribute)
+	{
+		var source = $$"""
+			using CommunityToolkit.Maui;
+			using Microsoft.Maui.Controls;
+
+			namespace {{testNamespace}};
+
+			[AttachedBindableProperty<int>("Foo")]
+			public partial class {{validClassName}} : View
+			{
+			}
+
+			{{invalidAttribute}}
+			public partial class {{invalidClassName}} : View
+			{
+			}
+			""";
+
+		AssertCompilerRejectedAttributeIsIsolated(source);
+	}
+
+	[Theory]
+	[InlineData("[AttachedBindableProperty<int>]")]
+	[InlineData("[AttachedBindableProperty<int>()]")]
+	[InlineData("[AttachedBindableProperty<int>(\"Bar\", IsNullable = true, IsNullable = false)]")]
+	public void AttachedBindableProperty_OnConstructorWithCompilerRejectedAttribute_DoesNotCrashAndStillGeneratesOtherTypes(string invalidAttribute)
+	{
+		var source = $$"""
+			using CommunityToolkit.Maui;
+			using Microsoft.Maui.Controls;
+
+			namespace {{testNamespace}};
+
+			public partial class {{validClassName}} : View
+			{
+			    [AttachedBindableProperty<int>("Foo")]
+			    public {{validClassName}}() { }
+			}
+
+			public partial class {{invalidClassName}} : View
+			{
+			    {{invalidAttribute}}
+			    public {{invalidClassName}}() { }
+			}
+			""";
+
+		AssertCompilerRejectedAttributeIsIsolated(source);
+	}
+
+	[Theory]
+	[InlineData("[BindableProperty(DefaultBindingMode = BindingMode.OneWay, DefaultBindingMode = BindingMode.TwoWay)]")]
+	public void BindableProperty_WithDuplicateNamedArgument_DoesNotCrashAndStillGeneratesOtherTypes(string invalidAttribute)
+	{
+		var source = CreateBindablePropertySource($$"""
+			{{invalidAttribute}}
+			public partial int Foo { get; set; }
+			""");
+
+		AssertCompilerRejectedAttributeIsIsolated(source);
 	}
 
 	[Fact]
@@ -226,6 +313,20 @@ public class GeneratorIsolationTests
 			var toolkitDiagnostic = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
 			Assert.Equal(unsupportedPropertyAccessibilityId, toolkitDiagnostic.Id);
 			Assert.Equal(secondFilePath, toolkitDiagnostic.FilePath);
+		}
+	}
+
+	static void AssertCompilerRejectedAttributeIsIsolated(string source)
+	{
+		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
+		{
+			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+			var allDiagnostics = string.Join(Environment.NewLine, result.AllDiagnostics.Select(static diagnostic => diagnostic.Text));
+
+			Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id is generatorCrashDiagnosticId), $"[{cultureName}] A generator crashed:{Environment.NewLine}{allDiagnostics}");
+			Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal)), $"[{cultureName}] Unexpected toolkit diagnostic:{Environment.NewLine}{allDiagnostics}");
+			Assert.True(result.AllDiagnostics.Any(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error), $"[{cultureName}] The compiler reported no error for the invalid attribute.");
+			AssertValidClassWasGenerated(result, "FooProperty", cultureName);
 		}
 	}
 

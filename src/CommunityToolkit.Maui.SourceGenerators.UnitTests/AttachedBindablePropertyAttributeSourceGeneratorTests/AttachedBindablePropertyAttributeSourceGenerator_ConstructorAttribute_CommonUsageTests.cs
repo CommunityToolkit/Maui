@@ -1475,7 +1475,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator_ConstructorAttribu
 			}
 			""";
 
-		var expectedDiagnostic = new DiagnosticResult("MCTSG009", DiagnosticSeverity.Error).WithSpan(6, 2, 6, 117).WithArguments("BindablePropertyAccessibility", "6", "Text", "Public, Internal, ProtectedInternal, Protected, PrivateProtected, Private, None");
+		var expectedDiagnostic = new DiagnosticResult("MCTSG009", DiagnosticSeverity.Error).WithSpan(6, 2, 6, 117).WithArguments("BindablePropertyAccessibility", "AccessModifier.None", "Text", "Public, Internal, ProtectedInternal, Protected, PrivateProtected, Private");
 
 		await VerifySourceGeneratorAsync(source, [expectedDiagnostic]);
 	}

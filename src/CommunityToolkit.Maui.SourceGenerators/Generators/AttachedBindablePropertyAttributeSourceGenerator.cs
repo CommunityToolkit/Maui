@@ -16,7 +16,7 @@ namespace CommunityToolkit.Maui.SourceGenerators;
 [Generator]
 public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 {
-	static readonly AttachedBindablePropertySemanticValues emptyAttachedBindablePropertySemanticValues = new(default, []);
+	static readonly AttachedBindablePropertySemanticValues emptyAttachedBindablePropertySemanticValues = new(default, ImmutableArray<AttachedBindablePropertyModel>.Empty);
 
 	const string typeOutputsTrackingName = "AttachedBindablePropertyTypes";
 	const string classModelsTrackingName = "AttachedBindablePropertyModels";
@@ -400,7 +400,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		var classInfo = new ClassInformation(className, classAccessibility, @namespace, containingTypes, genericTypeParameters, GeneratedTypeNames.GetContainingTypeKeywords(classSymbol), GeneratedTypeNames.GetTypeIdentity(classSymbol));
 
-		// Use array for attached bindable properties
 		var attachedBindablePropertyModels = ImmutableArray.CreateBuilder<AttachedBindablePropertyModel>(attributes.Length);
 		var diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
 
@@ -444,7 +443,8 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		if (TryFindInvalidAccessibilityArgument(attributeData, out var invalidArgumentName, out var invalidArgumentValue))
 		{
-			diagnostic = DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.InvalidAttachedPropertyAccessibility, attributeLocation, invalidArgumentName, invalidArgumentValue, propertyName, validAccessModifierNames);
+			var validNames = invalidArgumentName is bindablePropertyAccessibilityArgumentName ? validBindablePropertyAccessModifierNames : validAccessModifierNames;
+			diagnostic = DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.InvalidAttachedPropertyAccessibility, attributeLocation, invalidArgumentName, invalidArgumentValue, propertyName, validNames);
 			return false;
 		}
 
@@ -454,7 +454,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			return false;
 		}
 
-		var isDeclaringTypeNullable = (bool)(attributeData.NamedArguments.SingleOrDefault(kvp => kvp.Key == "IsNullable").Value.Value ?? false);
+		var isDeclaringTypeNullable = (bool)(attributeData.NamedArguments.FirstOrDefault(kvp => kvp.Key == "IsNullable").Value.Value ?? false);
 
 		var shouldPostpendNullable = ShouldPostpendNullableToType(typeArg, isDeclaringTypeNullable);
 		var defaultValue = GetDefaultValueString(attributeData, typeArg, shouldPostpendNullable);
@@ -505,8 +505,11 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 	static bool IsValidAttachedPropertyName(string propertyName) =>
 		propertyName.Length > 0 && !char.IsLower(propertyName[0]) && SyntaxFacts.IsValidIdentifier(propertyName);
 
-	static readonly string[] accessibilityArgumentNames = ["GetterAccessibility", "SetterAccessibility", "BindablePropertyAccessibility"];
-	const string validAccessModifierNames = "Public, Internal, ProtectedInternal, Protected, PrivateProtected, Private, None";
+	const string bindablePropertyAccessibilityArgumentName = "BindablePropertyAccessibility";
+	static readonly string[] accessibilityArgumentNames = ["GetterAccessibility", "SetterAccessibility", bindablePropertyAccessibilityArgumentName];
+	const string validBindablePropertyAccessModifierNames = "Public, Internal, ProtectedInternal, Protected, PrivateProtected, Private";
+	const string validAccessModifierNames = validBindablePropertyAccessModifierNames + ", None";
+	const int noneAccessModifierValue = 6;
 
 	// None is only invalid for the property field itself: a getter or setter set to None is how the attribute asks for no such method.
 	static bool TryFindInvalidAccessibilityArgument(AttributeData attributeData, [NotNullWhen(true)] out string? argumentName, [NotNullWhen(true)] out string? argumentValue)
@@ -519,12 +522,12 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 				continue;
 			}
 
-			var isOutOfRange = enumValue is < 0 or > 6;
-			var isPropertyFieldWithoutAccessibility = enumValue is 6 && name is "BindablePropertyAccessibility";
+			var isOutOfRange = enumValue is < 0 or > noneAccessModifierValue;
+			var isPropertyFieldWithoutAccessibility = enumValue is noneAccessModifierValue && name is bindablePropertyAccessibilityArgumentName;
 			if (isOutOfRange || isPropertyFieldWithoutAccessibility)
 			{
 				argumentName = name;
-				argumentValue = enumValue.ToString(CultureInfo.InvariantCulture);
+				argumentValue = isOutOfRange ? enumValue.ToString(CultureInfo.InvariantCulture) : "AccessModifier.None";
 				return true;
 			}
 		}

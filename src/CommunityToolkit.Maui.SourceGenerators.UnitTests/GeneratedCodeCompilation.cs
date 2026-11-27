@@ -63,15 +63,17 @@ static partial class GeneratedCodeCompilation
 			var generatedSources = generatedTrees.ToDictionary(static tree => GetGeneratorFolderAndFileName(tree.FilePath), tree => tree.GetText(cancellationToken).ToString(), StringComparer.Ordinal);
 			var generatedPaths = generatedTrees.Select(static tree => tree.FilePath).ToHashSet(StringComparer.Ordinal);
 
-			var diagnostics = outputCompilation.GetDiagnostics(cancellationToken)
+			var compilationAndGeneratorDiagnostics = outputCompilation.GetDiagnostics(cancellationToken)
 				.Concat(generatorDiagnostics)
+				.ToList();
+
+			var diagnostics = compilationAndGeneratorDiagnostics
 				.Where(static diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning)
 				.Where(diagnostic => diagnostic.Severity is DiagnosticSeverity.Error || diagnostic.Location.SourceTree is null || generatedPaths.Contains(diagnostic.Location.SourceTree.FilePath))
 				.Select(static diagnostic => new ReportedDiagnostic(diagnostic.Id, diagnostic.ToString(), diagnostic.Severity, GetFilePath(diagnostic), diagnostic.Location.GetLineSpan().Span))
 				.ToList();
 
-			var allDiagnostics = outputCompilation.GetDiagnostics(cancellationToken)
-				.Concat(generatorDiagnostics)
+			var allDiagnostics = compilationAndGeneratorDiagnostics
 				.Select(static diagnostic => new ReportedDiagnostic(diagnostic.Id, diagnostic.ToString(), diagnostic.Severity, GetFilePath(diagnostic), diagnostic.Location.GetLineSpan().Span))
 				.ToList();
 
