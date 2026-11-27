@@ -1595,6 +1595,130 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
+	// A plain TwoWay binding writes the handler's local answers back, never its own, so the run ends at the handler's last answer, which a Style right after
+	// the end leaves on view (AnimationWriteContract.md, Other writer)
+	[Fact]
+	public async Task HandlerThatClampsFramesUnderATwoWayViewModelWhenAnAnimationBehaviorRunsTheAnimationStaysInSyncAfterAStyleRightAfterTheEnd()
+	{
+		SetupBuilder();
+
+		var animation = new ObservedAnimation(CreateAnimation());
+		var behavior = new AnimationBehavior { AnimationType = animation };
+		var view = CreateAnimatedView(OriginalValues);
+		view.Behaviors.Add(behavior);
+		var originalValue = GetOriginalPeakValue();
+		var source = new ValueSource { Value = originalValue };
+		view.SetBinding(PeakProperty, new Binding(nameof(ValueSource.Value), BindingMode.TwoWay, source: source));
+		var distance = Math.Abs(PeakValue - originalValue) / 4;
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		double? lastAnswer = null;
+
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != PeakProperty.PropertyName)
+			{
+				return;
+			}
+
+			var value = (double)view.GetValue(PeakProperty);
+			lastNotifiedValue = value;
+
+			if (Math.Abs(value - originalValue) > distance)
+			{
+				lastAnswer = originalValue + (Math.Sign(value - originalValue) * distance);
+				view.SetValue(PeakProperty, lastAnswer.Value);
+			}
+		};
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			behavior.AnimateCommand.Execute(CancellationToken.None);
+			await animation.WaitForEndedAnimationsAsync(1);
+
+			Assert.True(lastAnswer is not null, "The handler never clamped a frame.");
+			AssertThePeakPropertyIs(view, lastAnswer.Value, "after a run whose frames a handler clamped under a TwoWay binding: the run ends at the handler's last answer");
+			AssertTheTwoWaySourceHoldsTheViewsValue(view, source, "after a run whose frames a handler clamped under a TwoWay binding");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a run whose frames a handler clamped under a TwoWay binding");
+
+			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = PeakProperty, Value = GetValueBeyondTheOriginalValue() } } };
+
+			AssertThePeakPropertyIs(view, lastAnswer.Value, "after a Style right after the end: the handler's local value outranks it");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a Style right after the end");
+		});
+	}
+
+	// A VisualState entered inside a frame's PropertyChanged ranks below the run's frames, so under a binding whose source rounds every value it stays in charge,
+	// also over a Style right after the end. The source's own answers tell whether it answered two changes in a row before the end (AnimationWriteContract.md, Other writer, L10)
+	[Fact]
+	public async Task VisualStateEnteredInsideAFrameUnderASourceThatRoundsEveryValueStaysInChargeAfterAStyleRightAfterTheEnd()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var originalValue = GetOriginalPeakValue();
+		var converter = new RoundingConverterThatLogsItsAnswers(PeakProperty);
+		var stateValue = converter.Round(GetValueBeyondTheOriginalValue());
+		var source = new ValueSource { Value = originalValue };
+		view.SetBinding(PeakProperty, new Binding(nameof(ValueSource.Value), BindingMode.TwoWay, converter, source: source));
+
+		// Set after the binding, so it stays a local value under the binding's answers
+		view.SetValue(PeakProperty, originalValue);
+		var selected = new VisualState { Name = "Selected" };
+		selected.Setters.Add(new Setter { Property = PeakProperty, Value = stateValue });
+		VisualStateManager.SetVisualStateGroups(view, [new VisualStateGroup { Name = "CommonStates", States = { new VisualState { Name = "Normal" }, selected } }]);
+		VisualStateManager.GoToState(view, "Normal");
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		var hasEnteredTheState = false;
+
+		// Subscribed before the run, as an app's handler usually is, so it runs before the Toolkit's
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != PeakProperty.PropertyName)
+			{
+				return;
+			}
+
+			var value = (double)view.GetValue(PeakProperty);
+			lastNotifiedValue = value;
+
+			if (!hasEnteredTheState && IsMidRun(value) && !IsAtPeak(value))
+			{
+				hasEnteredTheState = true;
+				converter.StopLoggingAnswersTo(stateValue);
+				VisualStateManager.GoToState(view, "Selected");
+			}
+		};
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			await RepeatAttemptsThatMissedTheRunAsync(async () =>
+			{
+				await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+				return hasEnteredTheState;
+			}, () => "the run wrote no value in the middle of the run");
+
+			var endValue = (double)view.GetValue(PeakProperty);
+			var moment = $"after a run under a source that rounds every value, inside one of whose frames a VisualState was entered (the source's answers: {converter.DescribeAnswers()})";
+			Assert.True(source.Value.Equals(converter.Round(endValue)), $"The TwoWay binding's source holds {source.Value}, but the view's {PeakProperty.PropertyName} is {endValue} ({moment}).");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, moment);
+
+			if (converter.HasAnsweredTwoChangedValuesInARowWithAnotherValue)
+			{
+				AssertThePeakPropertyIs(view, stateValue, moment + ": the VisualState stays in charge");
+			}
+
+			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = PeakProperty, Value = GetValueBetweenOriginalAndPeak() } } };
+
+			AssertThePeakPropertyIs(view, stateValue, "after a Style right after the end: the VisualState outranks it");
+
+			// Limit L10: a source whose answers never came two in a row is a one-time answerer, whose answer the run ends at, above the state's value
+			if (converter.HasAnsweredTwoChangedValuesInARowWithAnotherValue || endValue.Equals(stateValue))
+			{
+				AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a Style right after the end");
+			}
+		});
+	}
+
 	// The restore of the Bounce that a seeker replaces settles only once the seeker's aborts returned, so a ScaleAnimation or RotateAnimation that its PropertyChanged
 	// starts starts inside the seeker's start, which stops it (AnimationWriteContract.md, Stopped)
 	protected async Task AssertAToRunStartedInTheRestoreOfAReplacedBounceIsStoppedAsync(BindableProperty toRunsProperty, Func<BaseAnimation> createToRun)
@@ -1919,6 +2043,44 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value;
 
 		public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => value is double number ? Math.Round(number, digits) : value;
+	}
+
+	// Logs what it answered to each value the view pushed, so a test can tell which end rule the run followed (AnimationWriteContract.md, Other writer)
+	sealed class RoundingConverterThatLogsItsAnswers(BindableProperty property) : IValueConverter
+	{
+		readonly int digits = property == VisualElement.OpacityProperty || property == VisualElement.ScaleProperty || property == VisualElement.ScaleXProperty || property == VisualElement.ScaleYProperty ? 2 : 0;
+		readonly ConcurrentQueue<(double Pushed, double Answered)> answers = new();
+		double? valueNotToLog;
+
+		public bool HasAnsweredTwoChangedValuesInARowWithAnotherValue => answers.Zip(answers.Skip(1)).Any(pair => IsAnotherValue(pair.First) && IsAnotherValue(pair.Second));
+
+		public double Round(double value) => Math.Round(value, digits);
+
+		// The app's own write reaches the source too, but it is no answer to a frame
+		public void StopLoggingAnswersTo(double value) => valueNotToLog = value;
+
+		public string DescribeAnswers() => string.Join(", ", answers.Select(answer => string.Create(CultureInfo.InvariantCulture, $"{answer.Pushed}->{answer.Answered}")));
+
+		public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value;
+
+		public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+		{
+			if (value is not double number)
+			{
+				return value;
+			}
+
+			var answer = Round(number);
+
+			if (number != valueNotToLog)
+			{
+				answers.Enqueue((number, answer));
+			}
+
+			return answer;
+		}
+
+		static bool IsAnotherValue((double Pushed, double Answered) answer) => Math.Abs(answer.Answered - answer.Pushed) > 1e-12 * Math.Max(1, Math.Abs(answer.Pushed));
 	}
 
 	// Stores every value, as a view model's setter does, but once asked, raises no PropertyChanged for the first and fourth change after the next one, as one that debounces might

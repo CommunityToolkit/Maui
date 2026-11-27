@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
+using System.Globalization;
 using CommunityToolkit.Maui.Animations;
 
 namespace CommunityToolkit.Maui.DeviceTests;
@@ -63,5 +65,118 @@ public class RotateAnimationTests : ToAnimationTestBase<RotateAnimation>
 				}
 			}
 		});
+	}
+
+	// A run started inside the end write writes its first frame there too, so its own end write decides the end, which an int view model answers with the
+	// original rotation. The cancel waits until the view model answered two turned values in a row (AnimationWriteContract.md, Other writer)
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task RotateUnderAnIntViewModelStartedAgainInTheRestoresPropertyChangedEndsAtTheOriginalRotation(bool shouldCancelMidRun)
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView([]);
+		var viewModel = new IntViewModel { Angle = (int)originalRotation };
+		var converter = new IntConverterThatLogsItsAnswers();
+		view.SetBinding(VisualElement.RotationProperty, new Binding(nameof(IntViewModel.Angle), BindingMode.TwoWay, converter, source: viewModel));
+		Task? runStartedInTheRestoreTask = null;
+		var hasTheRunLeftTheOriginalRotation = false;
+
+		// A missed attempt ends at its natural end, whose restore must not start the run
+		var isTheRestoreArmed = !shouldCancelMidRun;
+
+		view.PropertyChanged += StartARunInTheRestore;
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			try
+			{
+				if (shouldCancelMidRun)
+				{
+					using var cancellation = new CancellationTokenSource();
+					var cancelledRunTask = await StartAndActMidRunAsync(view, VisualElement.RotationProperty,
+						rotations => rotations[^1] > originalRotation + (rotation / 4) && rotations[^1] < originalRotation + rotation - 1 && converter.HasAnsweredTwoChangedValuesInARowWithAnotherValue,
+						() => CreateAnimation().Animate(view, cancellation.Token), () =>
+						{
+							isTheRestoreArmed = true;
+							cancellation.Cancel();
+						});
+					await Record.ExceptionAsync(() => cancelledRunTask.WaitAsync(waitTimeout));
+				}
+				else
+				{
+					await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+				}
+
+				Assert.True(runStartedInTheRestoreTask is not null, $"The run's restore raised no Rotation PropertyChanged (answers: {converter.DescribeAnswers()}).");
+				await runStartedInTheRestoreTask.WaitAsync(waitTimeout);
+			}
+			finally
+			{
+				view.PropertyChanged -= StartARunInTheRestore;
+			}
+
+			var moment = string.Create(CultureInfo.InvariantCulture, $"after a run whose restore started the animation again under an int view model, cancelled mid-run {shouldCancelMidRun} (answers: {converter.DescribeAnswers()})");
+			Assert.True(view.Rotation.Equals(originalRotation), $"The view's rotation is {view.Rotation} {moment}, expected {originalRotation}.");
+			Assert.True(viewModel.Angle == (int)originalRotation, $"The view model holds {viewModel.Angle} {moment}, expected {originalRotation}.");
+			var mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} ({moment})");
+		});
+
+		void StartARunInTheRestore(object? sender, PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName != nameof(VisualElement.Rotation))
+			{
+				return;
+			}
+
+			hasTheRunLeftTheOriginalRotation |= view.Rotation > originalRotation + (rotation / 4);
+
+			if (isTheRestoreArmed && hasTheRunLeftTheOriginalRotation && view.Rotation.Equals(originalRotation) && runStartedInTheRestoreTask is null)
+			{
+				runStartedInTheRestoreTask = CreateAnimation().Animate(view);
+			}
+		}
+	}
+
+	sealed class IntViewModel : INotifyPropertyChanged
+	{
+		public event PropertyChangedEventHandler? PropertyChanged;
+
+		public int Angle
+		{
+			get;
+			set
+			{
+				field = value;
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Angle)));
+			}
+		}
+	}
+
+	// .NET MAUI converts the double to an int the same way, rounding a midpoint to even
+	sealed class IntConverterThatLogsItsAnswers : IValueConverter
+	{
+		readonly ConcurrentQueue<(double Pushed, int Answered)> answers = new();
+
+		public bool HasAnsweredTwoChangedValuesInARowWithAnotherValue => answers.Zip(answers.Skip(1)).Any(pair => pair.First.Answered != pair.First.Pushed && pair.Second.Answered != pair.Second.Pushed);
+
+		public string DescribeAnswers() => string.Join(", ", answers.Select(answer => string.Create(CultureInfo.InvariantCulture, $"{answer.Pushed}->{answer.Answered}")));
+
+		public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value is int number ? (double)number : value;
+
+		public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+		{
+			if (value is not double number)
+			{
+				return value;
+			}
+
+			var answer = (int)Math.Round(number, MidpointRounding.ToEven);
+			answers.Enqueue((number, answer));
+
+			return answer;
+		}
 	}
 }
