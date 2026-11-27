@@ -134,12 +134,18 @@ static class CallbackMethodResolver
 
 		var hostType = GetHostType(semanticModel, argumentSyntax, cancellationToken);
 		var isReachableBySimpleName = hostType is null || IsDeclaredInHostOrItsBasesOrEnclosingTypes(method, hostType);
+		var fileLocalType = GeneratedTypeNames.FindFileLocalTypeNamedByMethod(method);
 		if (isReachableBySimpleName)
 		{
+			var fileLocalTypeArgument = method.TypeArguments.Select(GeneratedTypeNames.FindFileLocalType).FirstOrDefault(static found => found is not null);
+			if (fileLocalTypeArgument is not null && fileLocalHostName is null)
+			{
+				return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalTypeArgument.Name));
+			}
+
 			return (name, CheckConvertedMethod(method, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHostName));
 		}
 
-		var fileLocalType = GeneratedTypeNames.FindFileLocalType(method.ContainingType);
 		if (fileLocalType is not null)
 		{
 			return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalType.Name));
@@ -187,7 +193,12 @@ static class CallbackMethodResolver
 			? ImmutableArray<ISymbol>.Empty
 			: (symbolInfo.Symbol is null ? symbolInfo.CandidateSymbols : [symbolInfo.Symbol]).Where(IsCallbackCandidate).ToImmutableArray();
 
-		var fileLocalType = boundCallbacks.Select(static symbol => symbol.ContainingType).Where(static type => type is not null).Select(GeneratedTypeNames.FindFileLocalType).FirstOrDefault(static type => type is not null);
+		var fileLocalType = boundCallbacks.Select(static symbol => symbol is IMethodSymbol method ? GeneratedTypeNames.FindFileLocalTypeNamedByMethod(method) : GeneratedTypeNames.FindFileLocalType(symbol.ContainingType)).FirstOrDefault(static type => type is not null);
+		if (fileLocalType is null && semanticModel.ClassifyConversion(lookupPosition, parsedExpression, delegateType).MethodSymbol is IMethodSymbol convertedMethod)
+		{
+			fileLocalType = GeneratedTypeNames.FindFileLocalTypeNamedByMethod(convertedMethod);
+		}
+
 		if (fileLocalType is not null)
 		{
 			return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalType.Name));

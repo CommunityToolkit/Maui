@@ -40,6 +40,10 @@ static class GeneratedTypeNames
 		}
 	}
 
+	// A generic callback string such as "Changed<Secret>" is pasted into the generated file with its type arguments, so a file-local type argument breaks the build like a file-local containing type does.
+	public static INamedTypeSymbol? FindFileLocalTypeNamedByMethod(IMethodSymbol method) =>
+		FindFileLocalType(method.ContainingType) ?? method.TypeArguments.Select(FindFileLocalType).FirstOrDefault(static found => found is not null);
+
 	// ISymbol.Name never carries the '@' of a verbatim identifier, so a name that is a keyword must be re-escaped wherever it is written as code. Contextual keywords are escaped too because C# rejects file, required and scoped as type names unless they are written with '@'.
 	public static string EscapeIdentifier(string name) => SyntaxFacts.GetKeywordKind(name) is SyntaxKind.None && SyntaxFacts.GetContextualKeywordKind(name) is SyntaxKind.None ? name : $"@{name}";
 

@@ -111,6 +111,83 @@ public class SharedHelperTests
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
 		Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG023");
+		Assert.DoesNotContain(result.Findings, static finding => finding.Id.StartsWith("CS", StringComparison.Ordinal) && finding.FilePath.EndsWith(".g.cs", StringComparison.Ordinal));
+	}
+
+	[Theory]
+	[InlineData("", "Changed<Secret>")]
+	[InlineData("tr-TR", "Changed<Secret>")]
+	[InlineData("az-Latn-AZ", "Changed<Secret>")]
+	[InlineData("", "Helpers.Changed<Secret>")]
+	[InlineData("tr-TR", "Helpers.Changed<Secret>")]
+	[InlineData("az-Latn-AZ", "Helpers.Changed<Secret>")]
+	[InlineData("", "Shared.Helpers.Changed<Secret>")]
+	[InlineData("tr-TR", "Shared.Helpers.Changed<Secret>")]
+	[InlineData("az-Latn-AZ", "Shared.Helpers.Changed<Secret>")]
+	public void FileLocalTypeArgumentOfAGenericCallback_IsReportedAsFileLocalCallbackType(string cultureName, string callbackName)
+	{
+		var source = fileLocalSecretSource +
+			$$"""
+			public static class Helpers
+			{
+				public static void Changed<T>(BindableObject bindable, object oldValue, object newValue)
+				{
+				}
+			}
+
+			public partial class BindableGenericCallbackHost : View
+			{
+				[BindableProperty(PropertyChangedMethodName = "{{callbackName}}")]
+				public partial int Value { get; set; }
+
+				public static void Changed<T>(BindableObject bindable, object oldValue, object newValue)
+				{
+				}
+			}
+
+			[AttachedBindableProperty<int>("Value", PropertyChangedMethodName = "{{callbackName}}")]
+			public partial class AttachedGenericCallbackHost : View
+			{
+				public static void Changed<T>(BindableObject bindable, object oldValue, object newValue)
+				{
+				}
+			}
+			""";
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.Equal(2, result.AllDiagnostics.Count(static diagnostic => diagnostic.Id is "MCTSG023"));
+		Assert.DoesNotContain(result.Findings, static finding => finding.Id.StartsWith("CS", StringComparison.Ordinal) && finding.FilePath.EndsWith(".g.cs", StringComparison.Ordinal));
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void GenericCallbackWithAnAccessibleTypeArgument_StillCompiles(string cultureName)
+	{
+		const string source =
+			"""
+			using CommunityToolkit.Maui;
+			using Microsoft.Maui.Controls;
+
+			namespace Probe;
+
+			public partial class GenericCallbackHost : View
+			{
+				[BindableProperty(PropertyChangedMethodName = "Changed<int>")]
+				public partial int Value { get; set; }
+
+				public static void Changed<T>(BindableObject bindable, object oldValue, object newValue)
+				{
+				}
+			}
+			""";
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
+		Assert.DoesNotContain(result.Findings, static finding => finding.Id.StartsWith("CS", StringComparison.Ordinal));
 	}
 
 	[Theory]
@@ -328,8 +405,8 @@ public class SharedHelperTests
 
 			namespace Probe
 			{
-				[AttachedBindableProperty<int>("Value")]
 				[global::MyApp.CommunityToolkit.Maui.AttachedBindableProperty<int>("Value")]
+				[AttachedBindableProperty<int>("Value")]
 				public partial class LookalikeAttachedHost : View
 				{
 				}
@@ -339,6 +416,8 @@ public class SharedHelperTests
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG014");
+		Assert.Contains("ValueProperty", result.GetSource("LookalikeAttachedHost.g.cs"), StringComparison.Ordinal);
+		Assert.DoesNotContain(result.Findings, static finding => finding.Id.StartsWith("CS", StringComparison.Ordinal));
 	}
 
 	[Theory]

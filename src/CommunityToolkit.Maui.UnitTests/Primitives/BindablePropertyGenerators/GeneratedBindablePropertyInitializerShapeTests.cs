@@ -257,6 +257,7 @@ public partial class FoldedLineSeparatorHost : View
 	[BindableProperty]
 	public partial char NextLine { get; set; } = checked((char)0x0085);
 }
+
 public class FileLocalOuterClassInner<T>
 {
 	public class Inner;
