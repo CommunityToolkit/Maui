@@ -417,6 +417,7 @@ sealed class AnimatedValueWriter
 		}
 
 		valueLeftByTheFirstEqualWriteAfterAnotherWritersWrite = null;
+		hasAnotherWriterWrittenSinceTheLastEqualWrite = false;
 		changedValuesWrittenBackExactlyInARow = 0;
 		hasABindingWrittenTwoChangedValuesBackExactly = false;
 		valueLeftByAnEqualWriteThatMayBeAnotherWriters = null;
