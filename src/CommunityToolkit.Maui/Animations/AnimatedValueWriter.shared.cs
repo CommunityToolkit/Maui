@@ -94,8 +94,10 @@ sealed class AnimatedValueWriter
 	bool didTheAnswersInARowRankBelowTheRunsWrites;
 	double valueLeftOutsideTheBindingsOwnAnswers;
 
-	// The answering writer answers each of the runs' writes once, first in the drain, so a later write of the same rank inside the same write is another writer's.
-	// A reveal by a write that is never queued lands before the drain, so it never takes the slot of a binding's queued answer
+	// The answering writer answers each of the runs' writes once, in the order BindableObject queued them, so a write of a rank whose answers already came is another writer's.
+	// A reveal by a write that is never queued lands before the drain, so it never takes the place of a binding's queued answer
+	int answersAwaitedAtTheHandlersSpecificity;
+	int answersAwaitedBelowTheRunsWrites;
 	bool hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity;
 	bool hasTheRunsLastWriteBeenAnsweredBelowIt;
 	double answerToTheRunsLastWriteAtTheHandlersSpecificity;
@@ -307,6 +309,8 @@ sealed class AnimatedValueWriter
 			boxOfTheOutermostWrite = box;
 			wasTheLastWriteAnswered = false;
 			wasTheLastWriteWrittenBack = false;
+			answersAwaitedAtTheHandlersSpecificity = 1;
+			answersAwaitedBelowTheRunsWrites = 1;
 			hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity = false;
 			hasTheRunsLastWriteBeenAnsweredBelowIt = false;
 			wasTheRunsLastWriteAnsweredWithinRoundOffBelowIt = false;
@@ -411,7 +415,8 @@ sealed class AnimatedValueWriter
 		// first PropertyChanged answers the run's write
 		var doesTheChangeRankBelowTheRunsWrites = doesTheNextChangeRankBelowTheRunsWrites;
 		var isAnAnswerToTheRunsWrite = writeDepth > 0 && storedValueOfTheFirstPropertyChangedInTheCurrentWrite is not null && !isALaterCallOfAPropertyChangedAlreadySeen
-			&& !(doesTheChangeRankBelowTheRunsWrites ? hasTheRunsLastWriteBeenAnsweredBelowIt : hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity);
+			&& (doesTheChangeRankBelowTheRunsWrites ? answersAwaitedBelowTheRunsWrites : answersAwaitedAtTheHandlersSpecificity) > 0;
+		var isTheWritesFirstPropertyChanged = writeDepth > 0 && storedValueOfTheFirstPropertyChangedInTheCurrentWrite is null;
 
 		if (writeDepth > 0 && storedValueOfTheFirstPropertyChangedInTheCurrentWrite is null)
 		{
@@ -428,10 +433,12 @@ sealed class AnimatedValueWriter
 		{
 			if (isAnAnswerToTheRunsWrite && doesTheChangeRankBelowTheRunsWrites)
 			{
+				answersAwaitedBelowTheRunsWrites--;
 				hasTheRunsLastWriteBeenAnsweredBelowIt = true;
 			}
 			else if (isAnAnswerToTheRunsWrite)
 			{
+				answersAwaitedAtTheHandlersSpecificity--;
 				hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity = true;
 				answerToTheRunsLastWriteAtTheHandlersSpecificity = notifiedValue;
 			}
@@ -451,8 +458,11 @@ sealed class AnimatedValueWriter
 		else if (writeDepth > 0)
 		{
 			// A run that wrote again inside the write gets its own answer
-			hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity = false;
-			hasTheRunsLastWriteBeenAnsweredBelowIt = false;
+			if (!isTheWritesFirstPropertyChanged)
+			{
+				answersAwaitedAtTheHandlersSpecificity++;
+				answersAwaitedBelowTheRunsWrites++;
+			}
 
 			if (doesTheNextChangeRankBelowTheRunsWrites)
 			{
