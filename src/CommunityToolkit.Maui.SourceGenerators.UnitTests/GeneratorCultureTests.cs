@@ -134,8 +134,8 @@ public class GeneratorCultureTests : BaseTest
 
 		Assert.Empty(invariantErrors);
 		Assert.Empty(cultureErrors);
-		Assert.Contains("(Microsoft.Maui.Controls.BindingMode)1", string.Concat(invariantSources.Values), StringComparison.Ordinal);
-		Assert.Contains("(Microsoft.Maui.Controls.BindingMode)3", string.Concat(invariantSources.Values), StringComparison.Ordinal);
+		Assert.Contains("(global::Microsoft.Maui.Controls.BindingMode)1", string.Concat(invariantSources.Values), StringComparison.Ordinal);
+		Assert.Contains("(global::Microsoft.Maui.Controls.BindingMode)3", string.Concat(invariantSources.Values), StringComparison.Ordinal);
 		Assert.Equal(invariantSources.Count, cultureSources.Count);
 
 		foreach (var (hintName, text) in invariantSources)

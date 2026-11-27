@@ -74,8 +74,8 @@ public class GeneratorIsolationTests
 			var badViewSource = AssertGenerated(result, invalidClassName, "FooProperty", cultureName);
 			if (duplicatedAttributes.Contains("BindingMode.TwoWay", StringComparison.Ordinal))
 			{
-				Assert.Contains("(Microsoft.Maui.Controls.BindingMode)1", badViewSource, StringComparison.Ordinal);
-				Assert.DoesNotContain("(Microsoft.Maui.Controls.BindingMode)0", badViewSource, StringComparison.Ordinal);
+				Assert.Contains("(global::Microsoft.Maui.Controls.BindingMode)1", badViewSource, StringComparison.Ordinal);
+				Assert.DoesNotContain("(global::Microsoft.Maui.Controls.BindingMode)0", badViewSource, StringComparison.Ordinal);
 			}
 
 			var errors = result.AllDiagnostics.Where(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error).ToList();

@@ -140,10 +140,10 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		}
 
 		// Get the class name with generic parameters
-		var classNameWithGenerics = value.ClassInformation.ClassName;
+		var classNameWithGenerics = GeneratedTypeNames.EscapeIdentifier(value.ClassInformation.ClassName);
 		if (!string.IsNullOrEmpty(value.ClassInformation.GenericTypeParameters))
 		{
-			classNameWithGenerics = string.Concat(value.ClassInformation.ClassName, "<", value.ClassInformation.GenericTypeParameters, ">");
+			classNameWithGenerics = string.Concat(classNameWithGenerics, "<", value.ClassInformation.GenericTypeParameters, ">");
 		}
 
 		sb.Append(value.ClassInformation.DeclaredAccessibility).Append(" partial ").Append(value.ClassInformation.EffectiveHostKeyword).Append(' ').Append(classNameWithGenerics).Append("\n{\n\n");
@@ -184,13 +184,13 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		if (IsGlobalNamespace(classInfo))
 		{
 			return string.IsNullOrEmpty(classInfo.ContainingTypes)
-				? classNameWithGenerics
-				: $"{classInfo.ContainingTypes}.{classNameWithGenerics}";
+				? $"global::{classNameWithGenerics}"
+				: $"global::{classInfo.ContainingTypes}.{classNameWithGenerics}";
 		}
 
 		return string.IsNullOrEmpty(classInfo.ContainingTypes)
-			? $"{classInfo.ContainingNamespace}.{classNameWithGenerics}"
-			: $"{classInfo.ContainingNamespace}.{classInfo.ContainingTypes}.{classNameWithGenerics}";
+			? $"global::{classInfo.ContainingNamespace}.{classNameWithGenerics}"
+			: $"global::{classInfo.ContainingNamespace}.{classInfo.ContainingTypes}.{classNameWithGenerics}";
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -208,7 +208,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			.Append(".CreateAttachedReadOnly(\"")
 			.Append(sanitizedPropertyName)
 			.Append("\", typeof(")
-			.Append(info.NonNullableReturnTypeDisplayName)
+			.Append(nonNullableFormattedType)
 			.Append("), typeof(")
 			.Append(fullDeclaringType)
 			.Append("),")
@@ -582,7 +582,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		model = new AttachedBindablePropertyModel(
 			propertyName,
 			GetFormattedReturnType(typeArg, shouldPostpendNullable),
-			nonNullableReturnType.ToString(),
 			GetFormattedTypeForTypeOf(nonNullableReturnType),
 			defaultValue,
 			defaultBindingMode,
@@ -846,7 +845,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		while (current is not null)
 		{
-			stack.Push(GeneratedTypeNames.GetNameWithTypeParameters(current));
+			stack.Push(GeneratedTypeNames.GetEscapedNameWithTypeParameters(current));
 			current = current.ContainingType;
 		}
 
@@ -873,24 +872,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			return string.Empty;
 		}
 
-		var typeParams = typeSymbol.TypeParameters;
-		if (typeParams.Length is 1)
-		{
-			return typeParams[0].Name;
-		}
-
-		var sb = new StringBuilder(typeParams.Length * 10);
-		for (int i = 0; i < typeParams.Length; i++)
-		{
-			if (i > 0)
-			{
-				sb.Append(", ");
-			}
-
-			sb.Append(typeParams[i].Name);
-		}
-
-		return sb.ToString();
+		return GeneratedTypeNames.GetEscapedTypeParameterNames(typeSymbol);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]

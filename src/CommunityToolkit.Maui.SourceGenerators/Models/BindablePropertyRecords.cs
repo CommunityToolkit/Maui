@@ -22,7 +22,7 @@ public record BindablePropertyModel(string PropertyName, string ReturnTypeName, 
 	public string InitializingPropertyName => $"__isInitializing{PropertyName}";
 }
 
-public record AttachedBindablePropertyModel(string PropertyName, string FormattedReturnTypeName, string NonNullableReturnTypeDisplayName, string NonNullableTypeOfName, string DefaultValue, string DefaultBindingMode, string ValidateValueMethodName, string PropertyChangedMethodName, string PropertyChangingMethodName, string CoerceValueMethodName, string DefaultValueCreatorMethodName, string? GetterAccessibility, string? SetterAccessibility, string BindablePropertyAccessibility, string? BindablePropertyXmlDocumentation, string? GetterMethodXmlDocumentation, string? SetterMethodXmlDocumentation, bool IsReadOnlyBindableProperty)
+public record AttachedBindablePropertyModel(string PropertyName, string FormattedReturnTypeName, string NonNullableTypeOfName, string DefaultValue, string DefaultBindingMode, string ValidateValueMethodName, string PropertyChangedMethodName, string PropertyChangingMethodName, string CoerceValueMethodName, string DefaultValueCreatorMethodName, string? GetterAccessibility, string? SetterAccessibility, string BindablePropertyAccessibility, string? BindablePropertyXmlDocumentation, string? GetterMethodXmlDocumentation, string? SetterMethodXmlDocumentation, bool IsReadOnlyBindableProperty)
 {
 	public string BindablePropertyName => $"{PropertyName}Property";
 	public string BindablePropertyKeyName => BindablePropertyKeyNames.Create(PropertyName);

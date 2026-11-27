@@ -19,9 +19,10 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 	const string typeOutputsTrackingName = "BindablePropertyTypes";
 	const string modelsTrackingName = "BindablePropertyModels";
+	const string globalAliasPrefix = "global::";
 	const string bindablePropertyFullName = "global::Microsoft.Maui.Controls.BindableProperty";
 
-	static readonly SymbolDisplayFormat returnTypeFormat = SymbolDisplayFormat.CSharpErrorMessageFormat.RemoveMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.UseAsterisksInMultiDimensionalArrays);
+	static readonly SymbolDisplayFormat returnTypeFormat = SymbolDisplayFormat.CSharpErrorMessageFormat.RemoveMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.UseAsterisksInMultiDimensionalArrays).WithGlobalNamespaceStyle(SymbolDisplayGlobalNamespaceStyle.Included);
 
 	public void Initialize(IncrementalGeneratorInitializationContext context)
 	{
@@ -133,10 +134,10 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		}
 
 		// Get the class name with generic parameters
-		var classNameWithGenerics = value.ClassInformation.ClassName;
+		var classNameWithGenerics = GeneratedTypeNames.EscapeIdentifier(value.ClassInformation.ClassName);
 		if (!string.IsNullOrEmpty(value.ClassInformation.GenericTypeParameters))
 		{
-			classNameWithGenerics = string.Concat(value.ClassInformation.ClassName, "<", value.ClassInformation.GenericTypeParameters, ">");
+			classNameWithGenerics = string.Concat(classNameWithGenerics, "<", value.ClassInformation.GenericTypeParameters, ">");
 		}
 
 		sb.Append(value.ClassInformation.DeclaredAccessibility).Append(" partial ").Append(value.ClassInformation.EffectiveHostKeyword).Append(' ').Append(classNameWithGenerics).Append("\n{\n\n");
@@ -145,9 +146,12 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		var helperNames = new HashSet<string>();
 
 		// Build fully-qualified declaring type name for helper method casts (include containing types)
-		var fullDeclaringType = string.IsNullOrEmpty(value.ClassInformation.ContainingTypes)
+		var declaringTypeWithContainingTypes = string.IsNullOrEmpty(value.ClassInformation.ContainingTypes)
 			? classNameWithGenerics
 			: string.Concat(value.ClassInformation.ContainingTypes, ".", classNameWithGenerics);
+		var fullDeclaringType = IsGlobalNamespace(value.ClassInformation)
+			? $"global::{declaringTypeWithContainingTypes}"
+			: $"global::{value.ClassInformation.ContainingNamespace}.{declaringTypeWithContainingTypes}";
 
 		var bindablePropertyInitHelpersClassName = $"__{value.ClassInformation.ClassName}BindablePropertyInitHelpers";
 
@@ -209,7 +213,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			.Append(" = \n")
 			.Append(bindablePropertyFullName)
 			.Append(".CreateReadOnly(\"")
-			.Append(sanitizedPropertyName)
+			.Append(info.PropertyName)
 			.Append("\", typeof(")
 			.Append(info.NonNullableReturnTypeName)
 			.Append("), typeof(")
@@ -276,7 +280,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			.Append(" = \n")
 			.Append(bindablePropertyFullName)
 			.Append(".Create(\"")
-			.Append(sanitizedPropertyName)
+			.Append(info.PropertyName)
 			.Append("\", typeof(")
 			.Append(info.NonNullableReturnTypeName)
 			.Append("), typeof(")
@@ -670,7 +674,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 		while (current is not null)
 		{
-			stack.Push(GeneratedTypeNames.GetNameWithTypeParameters(current));
+			stack.Push(GeneratedTypeNames.GetEscapedNameWithTypeParameters(current));
 			current = current.ContainingType;
 		}
 
@@ -695,23 +699,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			return string.Empty;
 		}
 
-		var typeParams = typeSymbol.TypeParameters;
-		if (typeParams.Length == 1)
-		{
-			return typeParams[0].Name;
-		}
-
-		var sb = new StringBuilder(typeParams.Length * 10);
-		for (int i = 0; i < typeParams.Length; i++)
-		{
-			if (i > 0)
-			{
-				sb.Append(", ");
-			}
-			sb.Append(typeParams[i].Name);
-		}
-
-		return sb.ToString();
+		return GeneratedTypeNames.GetEscapedTypeParameterNames(typeSymbol);
 	}
 
 	static BindablePropertyModel CreateBindablePropertyModel(CallbackResolution callbacks, in AttributeData attributeData, IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, in bool doesContainNewKeyword, in bool isReadOnly, in string? setterAccessibility, in bool hasInitializer, in string? propertyAccessibility, in string? resolvedInitializerExpression)
@@ -721,7 +709,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		var returnType = propertySymbol.Type;
 
 		var coerceValueMethodName = callbacks.GetExpression("CoerceValueMethodName");
-		var defaultBindingMode = attributeData.GetNamedTypeArgumentsAttributeValueForDefaultBindingMode(nameof(BindablePropertyModel.DefaultBindingMode), "(Microsoft.Maui.Controls.BindingMode)0");
+		var defaultBindingMode = attributeData.GetNamedTypeArgumentsAttributeValueForDefaultBindingMode(nameof(BindablePropertyModel.DefaultBindingMode), "(global::Microsoft.Maui.Controls.BindingMode)0");
 		var defaultValueCreatorMethodName = callbacks.GetExpression("DefaultValueCreatorMethodName");
 		var propertyChangedMethodName = callbacks.GetExpression("PropertyChangedMethodName");
 		var propertyChangingMethodName = callbacks.GetExpression("PropertyChangingMethodName");
@@ -734,7 +722,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		// Nullable Reference Types cannot be used in the `typeof()` operator
 		var nonNullableReturnTypeName = GetFormattedReturnType(ConvertToNonNullableTypeSymbol(returnType));
 
-		return new BindablePropertyModel(propertyName, GetFormattedReturnType(returnType), nonNullableReturnTypeName, declaringType.ToString(), defaultBindingMode, validateValueMethodName, propertyChangedMethodName, propertyChangingMethodName, coerceValueMethodName, defaultValueCreatorMethodName, newKeywordText, isReadOnly, setterAccessibility, hasInitializer, propertyAccessibility, effectiveResolvedInitializer, IsObsolete(propertySymbol), GetModifierText(propertySymbol, propertyDeclarationSyntax), propertySymbol.SetMethod?.IsInitOnly is true, GetGetterAccessibility(propertySymbol), IsOverridable(propertySymbol));
+		return new BindablePropertyModel(propertyName, GetFormattedReturnType(returnType), nonNullableReturnTypeName, declaringType.ToDisplayString(returnTypeFormat), defaultBindingMode, validateValueMethodName, propertyChangedMethodName, propertyChangingMethodName, coerceValueMethodName, defaultValueCreatorMethodName, newKeywordText, isReadOnly, setterAccessibility, hasInitializer, propertyAccessibility, effectiveResolvedInitializer, IsObsolete(propertySymbol), GetModifierText(propertySymbol, propertyDeclarationSyntax), propertySymbol.SetMethod?.IsInitOnly is true, GetGetterAccessibility(propertySymbol), IsOverridable(propertySymbol));
 	}
 
 	static bool IsOverridable(IPropertySymbol propertySymbol) => propertySymbol.IsVirtual || (propertySymbol.IsOverride && !propertySymbol.IsSealed);
@@ -831,6 +819,10 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			.Append("}\n\n");
 	}
 
+	// The alias is for code; the message names the type the way the user wrote it.
+	static string GetDeclaringTypeNameWithoutGlobalAlias(in BindablePropertyModel info) =>
+		info.DeclaringTypeName.StartsWith(globalAliasPrefix, StringComparison.Ordinal) ? info.DeclaringTypeName[globalAliasPrefix.Length..] : info.DeclaringTypeName;
+
 	// An override that reads GetValue instead of calling base re-enters this creator before MAUI stores the context, which would overflow the stack and kill the process.
 	static string GetReentrancyGuard(in BindablePropertyModel info)
 	{
@@ -839,6 +831,6 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			return string.Empty;
 		}
 
-		return $"if (host.{info.InitializingPropertyName})\n{{\nthrow new global::System.InvalidOperationException(\"{info.DeclaringTypeName}.{info.PropertyName} must return its default value from base.{info.PropertyName} or a field, not from GetValue({info.BindablePropertyName}), because the default value is still being created.\");\n}}\n";
+		return $"if (host.{info.InitializingPropertyName})\n{{\nthrow new global::System.InvalidOperationException(\"{GetDeclaringTypeNameWithoutGlobalAlias(info)}.{info.PropertyName} must return its default value from base.{info.PropertyName} or a field, not from GetValue({info.BindablePropertyName}), because the default value is still being created.\");\n}}\n";
 	}
 }

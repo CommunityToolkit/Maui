@@ -221,7 +221,7 @@ public class BindablePropertyModelTests : BaseTest
 			CultureInfo.CurrentCulture = new CultureInfo(cultureName);
 
 			var model = new BindablePropertyModel("IsBusy", "bool", "bool", "TestClass", "Microsoft.Maui.Controls.BindingMode.OneWay", "null", "null", "null", "null", "null", string.Empty, true, string.Empty, false, "public", null);
-			var attachedModel = new AttachedBindablePropertyModel("IsBusy", "bool", "bool", "global::System.Boolean", "null", "Microsoft.Maui.Controls.BindingMode.OneWay", "null", "null", "null", "null", "null", null, null, "public", null, null, null, true);
+			var attachedModel = new AttachedBindablePropertyModel("IsBusy", "bool", "global::System.Boolean", "null", "Microsoft.Maui.Controls.BindingMode.OneWay", "null", "null", "null", "null", "null", null, null, "public", null, null, null, true);
 
 			Assert.Equal("isBusyPropertyKey", model.BindablePropertyKeyName);
 			Assert.Equal("isBusyPropertyKey", attachedModel.BindablePropertyKeyName);

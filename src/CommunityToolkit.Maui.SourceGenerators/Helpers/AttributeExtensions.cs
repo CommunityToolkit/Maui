@@ -15,7 +15,7 @@ static class AttributeExtensions
 	{
 		var data = attribute.NamedArguments.FirstOrDefault(kvp => kvp.Key == name).Value;
 
-		return data.Value is null ? placeholder : FormattableString.Invariant($"({data.Type}){data.Value}");
+		return data.Value is null ? placeholder : FormattableString.Invariant($"({data.Type?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}){data.Value}");
 	}
 
 	public static string GetNamedMethodGroupArgumentsAttributeValueByNameAsString(this AttributeData attribute, string name)
