@@ -72,9 +72,17 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		LocalValueSetAfterTheBinding,
 	}
 
+	public enum WriteBetweenFrames
+	{
+		None,
+		AppWritesALocalValue,
+	}
+
 	public static TheoryData<string, AnsweringSource, Setup, Ending, string> SourceRows { get; } = BuildSourceRows();
 
 	public static TheoryData<string, HandlerEnding, string> HandlerRows { get; } = BuildHandlerRows();
+
+	public static TheoryData<string, WriteBetweenFrames, HandlerEnding, string> HandlerThatAlsoWritesUnchangedValuesRows { get; } = BuildHandlerThatAlsoWritesUnchangedValuesRows();
 
 	public static TheoryData<string, FrameHandler, PlainTwoWayStart, HandlerEnding, string> HandlerUnderAPlainTwoWayBindingRows { get; } = BuildHandlerUnderAPlainTwoWayBindingRows();
 
@@ -206,6 +214,88 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		Assert.True(rig.IsInSync(property), "P0-a after a later Style: " + rig.DescribeSync(property) + "; " + description);
 	}
 
+	// Limit L11: such a handler's equal answer to an end write on its grid looks like a TwoWay binding's write-back of the run's value, so until it left a frame unchanged
+	// between two answers the run ends at its last answer that changed the value, as under a handler that writes only changed values. The handler's own log tells which shape applies
+	[Theory]
+	[MemberData(nameof(HandlerThatAlsoWritesUnchangedValuesRows))]
+	public void Animate_HandlerThatAlsoWritesTheValuesItLeavesUnchanged_EndsAtItsLastChangedAnswerUntilItLeftAFrameUnchanged(string animationName, WriteBetweenFrames writeBetweenFrames, HandlerEnding ending, string tickerTimingName)
+	{
+		var animation = Enum.Parse<MatrixAnimation>(animationName);
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
+		var view = rig.View;
+		var gridStep = MatrixValues.GetGridStep(property);
+		var originalValue = SnapToTheGrid(MatrixValues.GetLocalStartValue(property), gridStep);
+		var appsValue = SnapToTheGrid(MatrixValues.GetOtherWritersValue(property, originalValue), gridStep);
+		view.SetValue(property, originalValue);
+		rig.RunPostedWork();
+
+		var log = new HandlerLog();
+		var isTheAppWriting = false;
+		var hasTheAppWritten = false;
+		using var cancellation = new CancellationTokenSource();
+
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != property.PropertyName)
+			{
+				return;
+			}
+
+			var value = rig.GetValue(property);
+			var snappedValue = SnapToTheGrid(value, gridStep);
+
+			if (!isTheAppWriting)
+			{
+				log.Record(value, snappedValue);
+			}
+
+			view.SetValue(property, snappedValue);
+
+			if (ending is HandlerEnding.TokenCancelledInsideAFramesPropertyChanged && rig.IsFiringAFrame && rig.FrameCount >= frameOfTheCancellation && !cancellation.IsCancellationRequested)
+			{
+				cancellation.Cancel();
+			}
+		};
+
+		var runTask = MatrixAnimations.Create(animation).Animate(view, cancellation.Token);
+		rig.PumpUntil(() => runTask.IsCompleted && view.GetTickingAnimationCount() is 0, () =>
+		{
+			if (runTask.IsCompleted)
+			{
+				return;
+			}
+
+			if (writeBetweenFrames is WriteBetweenFrames.AppWritesALocalValue && !hasTheAppWritten && rig.FrameCount >= frameOfTheOtherWrite)
+			{
+				hasTheAppWritten = true;
+				isTheAppWriting = true;
+				view.SetValue(property, appsValue);
+				isTheAppWriting = false;
+				log.RecordAWriteOutsideTheRunsWrites(appsValue);
+			}
+
+			if (ending is HandlerEnding.TokenCancelledBetweenFrames && rig.FrameCount >= frameOfTheCancellation && !cancellation.IsCancellationRequested)
+			{
+				cancellation.Cancel();
+			}
+		});
+		rig.PumpQuietFrames();
+
+		var valueFromBeforeTheAnswers = hasTheAppWritten ? appsValue : originalValue;
+		var expectedEnd = !log.HasAnsweredTwoChangedValuesInARow ? log.ValueLeftByTheLastOtherWrite ?? originalValue
+			: log.HasLeftAFrameUnchangedBetweenTwoAnswers ? valueFromBeforeTheAnswers
+			: log.LastChangedAnswerSinceTheLastWriteOutsideTheRunsWrites ?? valueFromBeforeTheAnswers;
+		var description = FormattableString.Invariant($"{animation}, {writeBetweenFrames}, {ending}: original {originalValue}, grid {gridStep}, app wrote {hasTheAppWritten} ({appsValue}), {log}, expected {expectedEnd}, {rig.DescribeSync(property)}, {runTask.Status}");
+		Assert.True(log.Answers > 2, description);
+		Assert.Empty(rig.EscapedExceptions);
+		Assert.True(rig.IsInSync(property), "P0-a at the end: " + description);
+		Assert.True(rig.GetValue(property).Equals(expectedEnd), "the end the handler's log names: " + description);
+
+		view.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = MatrixValues.GetLaterStyleValue(property) } } };
+		rig.RunPostedWork();
+		Assert.True(rig.IsInSync(property), "P0-a after a later Style: " + rig.DescribeSync(property) + "; " + description);
+	}
 
 	// A plain TwoWay binding writes the handler's local answers back exactly, never its own, so the run ends where it ends without the binding: a write-back
 	// of the run's own value is not another writer's (AnimationWriteContract.md, Other writer)
@@ -622,6 +712,27 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		return rows;
 	}
 
+	static TheoryData<string, WriteBetweenFrames, HandlerEnding, string> BuildHandlerThatAlsoWritesUnchangedValuesRows()
+	{
+		var rows = new TheoryData<string, WriteBetweenFrames, HandlerEnding, string>();
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var writeBetweenFrames in Enum.GetValues<WriteBetweenFrames>())
+			{
+				foreach (var ending in Enum.GetValues<HandlerEnding>())
+				{
+					foreach (var timing in Enum.GetValues<TickerTiming>())
+					{
+						rows.Add(animation.ToString(), writeBetweenFrames, ending, timing.ToString());
+					}
+				}
+			}
+		}
+
+		return rows;
+	}
+
 	static TheoryData<string, FrameHandler, PlainTwoWayStart, HandlerEnding, string> BuildHandlerUnderAPlainTwoWayBindingRows()
 	{
 		var rows = new TheoryData<string, FrameHandler, PlainTwoWayStart, HandlerEnding, string>();
@@ -739,6 +850,59 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		}
 
 		static bool IsAnotherValue((double Pushed, double? Answered) answer) => answer.Answered is double answered && !MatrixValues.AreEqualUpToRoundOff(answered, answer.Pushed);
+	}
+
+	// What a handler that writes every value saw: the Toolkit tells it from a TwoWay binding's write-back only by a frame it left unchanged between two of its answers,
+	// whose equal write the next answer's change finds under the run's write, and an app's write outside the runs' writes starts that over (AnimationWriteContract.md L11)
+	sealed class HandlerLog
+	{
+		int answersInARow;
+		double? lastWrite;
+		bool hasLeftAFrameUnchangedSinceTheLastAnswer;
+		bool hasAnAnswerSinceTheLastWriteOutsideTheRunsWrites;
+
+		public int Answers { get; private set; }
+
+		public bool HasAnsweredTwoChangedValuesInARow { get; private set; }
+
+		public bool HasLeftAFrameUnchangedBetweenTwoAnswers { get; private set; }
+
+		public double? LastChangedAnswerSinceTheLastWriteOutsideTheRunsWrites { get; private set; }
+
+		public double? ValueLeftByTheLastOtherWrite { get; private set; }
+
+		public void Record(double value, double answer)
+		{
+			if (answer != value)
+			{
+				Answers++;
+				HasAnsweredTwoChangedValuesInARow |= ++answersInARow >= 2;
+				HasLeftAFrameUnchangedBetweenTwoAnswers |= hasLeftAFrameUnchangedSinceTheLastAnswer && hasAnAnswerSinceTheLastWriteOutsideTheRunsWrites;
+				hasLeftAFrameUnchangedSinceTheLastAnswer = false;
+				hasAnAnswerSinceTheLastWriteOutsideTheRunsWrites = true;
+				LastChangedAnswerSinceTheLastWriteOutsideTheRunsWrites = answer;
+				ValueLeftByTheLastOtherWrite = answer;
+			}
+			else if (value != lastWrite)
+			{
+				answersInARow = 0;
+				hasLeftAFrameUnchangedSinceTheLastAnswer = true;
+			}
+
+			lastWrite = answer;
+		}
+
+		public void RecordAWriteOutsideTheRunsWrites(double value)
+		{
+			lastWrite = value;
+			hasLeftAFrameUnchangedSinceTheLastAnswer = false;
+			hasAnAnswerSinceTheLastWriteOutsideTheRunsWrites = false;
+			LastChangedAnswerSinceTheLastWriteOutsideTheRunsWrites = null;
+			ValueLeftByTheLastOtherWrite = value;
+		}
+
+		public override string ToString() => FormattableString.Invariant(
+			$"handler: answers {Answers}, two in a row {HasAnsweredTwoChangedValuesInARow}, left a frame unchanged between two answers {HasLeftAFrameUnchangedBetweenTwoAnswers}, last changed answer {LastChangedAnswerSinceTheLastWriteOutsideTheRunsWrites}, last other write {ValueLeftByTheLastOtherWrite}");
 	}
 
 	// The source raises PropertyChanged for every value it is given, so it answers each one with the value it converts it to
