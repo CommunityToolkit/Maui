@@ -36,6 +36,10 @@ public class ToRunStartedInsideASeekersStartTests : BaseAnimationTest
 
 	public static TheoryData<string, string, string> SeekersAndToRunsWithEveryTickerTiming { get; } = BuildSeekersAndToRunsWithEveryTickerTiming();
 
+	public static TheoryData<string> EveryTickerTiming { get; } = [.. Enum.GetValues<TickerTiming>().Select(timing => timing.ToString())];
+
+	public static TheoryData<string, string> SeekersAndTheToRunsOfTheirProperties { get; } = [.. EnumerateSeekersAndTheToRunsOfTheirProperties().Select(pair => (pair.Seeker, pair.ToRun))];
+
 	[Theory]
 	[MemberData(nameof(Rows))]
 	public void Animate_ToRunStartedInsideASeekersStart_IsStoppedAndTheSeekerReturnsTheViewToItsOriginalValues(string seekerName, string toRunName, Start start, Ending ending, string tickerTimingName)
@@ -361,10 +365,6 @@ public class ToRunStartedInsideASeekersStartTests : BaseAnimationTest
 		rig.RunPostedWork();
 		Assert.True(rig.IsInSync(property), "P0-a after a later Style: " + rig.DescribeSync(property) + "; " + description);
 	}
-
-	public static TheoryData<string> EveryTickerTiming { get; } = [.. Enum.GetValues<TickerTiming>().Select(timing => timing.ToString())];
-
-	public static TheoryData<string, string> SeekersAndTheToRunsOfTheirProperties { get; } = [.. EnumerateSeekersAndTheToRunsOfTheirProperties().Select(pair => (pair.Seeker, pair.ToRun))];
 
 	static BindableProperty GetProperty(string toRunName) => toRunName is nameof(ScaleAnimation) ? VisualElement.ScaleProperty : VisualElement.RotationProperty;
 

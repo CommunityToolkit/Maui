@@ -299,6 +299,12 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		return rows;
 	}
 
+	// Stores hundredths of a unit, or whole degrees and units for rotations and translations, as a slider bound to a view model often does
+	static class HundredthsConverter
+	{
+		public static double Round(BindableProperty property, double value) => MatrixValues.GetGridStep(property) < 0.5 ? Math.Round(value, 2) : Math.Round(value);
+	}
+
 	sealed class IntViewModel : INotifyPropertyChanged
 	{
 		public event PropertyChangedEventHandler? PropertyChanged;
@@ -382,11 +388,5 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 
 			return Math.Clamp(value, originalValue - span, originalValue + (span / 4));
 		}
-	}
-
-	// Stores hundredths of a unit, or whole degrees and units for rotations and translations, as a slider bound to a view model often does
-	static class HundredthsConverter
-	{
-		public static double Round(BindableProperty property, double value) => MatrixValues.GetGridStep(property) < 0.5 ? Math.Round(value, 2) : Math.Round(value);
 	}
 }

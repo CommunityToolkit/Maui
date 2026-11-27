@@ -759,6 +759,11 @@ sealed class MatrixScenarioRunner : IDisposable
 		}
 	}
 
+	// AnimationWriteContract.md, Stopped: an attention seeker stops a To run of its properties that starts inside its start, as one that ran before
+	static bool IsStoppedByTheSeekerInWhoseStartItStarted(MatrixRun run) =>
+		MatrixAnimations.GetKind(run.Animation) is AnimatedPropertyKind.ToAnimation && run.RunWhoseStartWasRunning is MatrixRun seeker
+		&& MatrixAnimations.GetKind(seeker.Animation) is not AnimatedPropertyKind.ToAnimation && seeker.Animates(MatrixAnimations.GetPrimaryProperty(run.Animation));
+
 	static IEnumerable<ChainOutcome[]> EnumerateChainOutcomes(int chainCount)
 	{
 		if (chainCount is 0)
@@ -1290,11 +1295,6 @@ sealed class MatrixScenarioRunner : IDisposable
 			Act("cancel the run that took over", () => CancelRun(runThatTookOver));
 		}
 	}
-
-	// AnimationWriteContract.md, Stopped: an attention seeker stops a To run of its properties that starts inside its start, as one that ran before
-	static bool IsStoppedByTheSeekerInWhoseStartItStarted(MatrixRun run) =>
-		MatrixAnimations.GetKind(run.Animation) is AnimatedPropertyKind.ToAnimation && run.RunWhoseStartWasRunning is MatrixRun seeker
-		&& MatrixAnimations.GetKind(seeker.Animation) is not AnimatedPropertyKind.ToAnimation && seeker.Animates(MatrixAnimations.GetPrimaryProperty(run.Animation));
 
 	bool IsTheRestoresPropertyChanged(double value)
 	{

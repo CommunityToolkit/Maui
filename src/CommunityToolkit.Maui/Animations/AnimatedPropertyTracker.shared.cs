@@ -31,6 +31,8 @@ sealed class AnimatedPropertyTracker
 
 	public AnimatedValueWriter Writer { get; }
 
+	public bool IsTheToolkitsToAnimationRunning => runningToAnimation is not null;
+
 	public static AnimatedPropertyTracker GetOrCreate(VisualElement view, BindableProperty property) =>
 		viewTrackers.GetValue(view, static _ => new()).GetOrAdd(property, (property, view) => new AnimatedPropertyTracker(view, property), view);
 
@@ -48,8 +50,6 @@ sealed class AnimatedPropertyTracker
 
 		return (latestAnimationId, originalValue);
 	}
-
-	public bool IsTheToolkitsToAnimationRunning => runningToAnimation is not null;
 
 	public bool IsLatest(int animationId) => animationId == latestAnimationId;
 
