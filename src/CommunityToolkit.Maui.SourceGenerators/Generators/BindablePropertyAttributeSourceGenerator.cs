@@ -422,7 +422,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		// A duplicated attribute is already a compiler error (CS0579); the first one is enough to keep generating the rest of the type.
 		var attributeData = context.Attributes[0];
 
-		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, propertySymbol.ContainingType.Name, cancellationToken);
+		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, propertySymbol.ContainingType.Name, null, cancellationToken);
 		if (!callbacks.Diagnostics.IsEmpty)
 		{
 			return new(propertyInfo, ImmutableArray<BindablePropertyModel>.Empty, callbacks.Diagnostics);
@@ -474,7 +474,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 				continue;
 			}
 
-			var isOtherReadOnly = otherProperty.SetMethod is null || GetSetterAccessibility(otherProperty).IsReadOnlyBindableProperty;
+			var isOtherReadOnly = GetSetterAccessibility(otherProperty).IsReadOnlyBindableProperty;
 			if (isOtherReadOnly && BindablePropertyKeyNames.Create(otherProperty.Name).Equals(keyName, StringComparison.Ordinal))
 			{
 				diagnostic = DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.ReadOnlyKeyNameCollision, propertyDeclarationSyntax.Identifier.GetLocation(), propertySymbol.Name, keyName, propertySymbol.ContainingType.Name);

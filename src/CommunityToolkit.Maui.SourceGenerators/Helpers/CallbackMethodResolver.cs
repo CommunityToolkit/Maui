@@ -22,7 +22,7 @@ static class CallbackMethodResolver
 		new("DefaultValueCreatorMethodName", "CreateDefaultValueDelegate", "object (BindableObject bindable)"),
 	];
 
-	public static CallbackResolution ResolveAll(SemanticModel semanticModel, AttributeData attributeData, string declaringTypeName, CancellationToken cancellationToken)
+	public static CallbackResolution ResolveAll(SemanticModel semanticModel, AttributeData attributeData, string declaringTypeName, string? fileLocalHostName, CancellationToken cancellationToken)
 	{
 		var attributeSyntax = attributeData.ApplicationSyntaxReference?.GetSyntax(cancellationToken) as AttributeSyntax;
 		var lookupPosition = GetLookupPosition(attributeSyntax);
@@ -31,7 +31,7 @@ static class CallbackMethodResolver
 
 		foreach (var callbackKind in callbackKinds)
 		{
-			var (expression, diagnostic) = Resolve(semanticModel, attributeData, attributeSyntax, lookupPosition, callbackKind, declaringTypeName, cancellationToken);
+			var (expression, diagnostic) = Resolve(semanticModel, attributeData, attributeSyntax, lookupPosition, callbackKind, declaringTypeName, fileLocalHostName, cancellationToken);
 			expressions[callbackKind.ArgumentName] = expression;
 			if (diagnostic is not null)
 			{
@@ -42,7 +42,7 @@ static class CallbackMethodResolver
 		return new CallbackResolution(expressions.ToImmutable(), diagnostics.ToImmutable());
 	}
 
-	static (string Expression, DiagnosticInfo? Diagnostic) Resolve(SemanticModel semanticModel, AttributeData attributeData, AttributeSyntax? attributeSyntax, int lookupPosition, CallbackKind callbackKind, string declaringTypeName, CancellationToken cancellationToken)
+	static (string Expression, DiagnosticInfo? Diagnostic) Resolve(SemanticModel semanticModel, AttributeData attributeData, AttributeSyntax? attributeSyntax, int lookupPosition, CallbackKind callbackKind, string declaringTypeName, string? fileLocalHostName, CancellationToken cancellationToken)
 	{
 		var namedArgument = attributeData.NamedArguments.FirstOrDefault(argument => argument.Key == callbackKind.ArgumentName).Value;
 		if (namedArgument.Value is not string name)
@@ -60,8 +60,13 @@ static class CallbackMethodResolver
 		var argumentLocation = argumentSyntax?.GetLocation();
 		var argumentDisplayName = callbackKind.ArgumentName;
 
-		var (candidateSymbols, qualifiedName) = FindCandidates(semanticModel, argumentSyntax, lookupPosition, name, cancellationToken);
+		var (candidateSymbols, qualifiedName, isUnboundGenericQualifier) = FindCandidates(semanticModel, argumentSyntax, lookupPosition, name, cancellationToken);
 		var expression = qualifiedName ?? EscapeKeyword(name);
+
+		if (isUnboundGenericQualifier)
+		{
+			return (expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackTypeIsUnboundGeneric, argumentLocation, argumentDisplayName, name));
+		}
 
 		if (candidateSymbols.Length is 0)
 		{
@@ -72,6 +77,11 @@ static class CallbackMethodResolver
 		if (fileLocalType is not null)
 		{
 			return (expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalType.Name));
+		}
+
+		if (fileLocalHostName is not null && qualifiedName is null)
+		{
+			return (expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalHostName));
 		}
 
 		if (!candidateSymbols.Any(static symbol => symbol.IsStatic))
@@ -93,12 +103,17 @@ static class CallbackMethodResolver
 			{
 				return (expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, declaringTypeName));
 			}
+
+			if (conversion.MethodSymbol is not null && CannotBeUsedAsDelegate(conversion.MethodSymbol))
+			{
+				return (expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodHasNoBody, argumentLocation, argumentDisplayName, name));
+			}
 		}
 
 		return (expression, null);
 	}
 
-	static (ImmutableArray<ISymbol> Candidates, string? QualifiedName) FindCandidates(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, int lookupPosition, string name, CancellationToken cancellationToken)
+	static (ImmutableArray<ISymbol> Candidates, string? QualifiedName, bool IsUnboundGenericQualifier) FindCandidates(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, int lookupPosition, string name, CancellationToken cancellationToken)
 	{
 		if (argumentSyntax is not null && TryGetQualifiedNameofOperand(argumentSyntax.Expression, out var qualifiedOperand))
 		{
@@ -107,24 +122,38 @@ static class CallbackMethodResolver
 			var qualifiedCandidates = (symbolInfo.Symbol is null ? symbolInfo.CandidateSymbols : [symbolInfo.Symbol]).Where(IsCallbackCandidate).ToImmutableArray();
 			var containingType = qualifiedCandidates.Length is 0 ? null : qualifiedCandidates[0].ContainingType;
 
+			// nameof(Other<>.M) is valid C# 14, but the unbound type argument would be pasted into the generated code as an undefined type parameter.
+			var isUnboundGenericQualifier = qualifiedOperand.Expression.DescendantNodesAndSelf().OfType<OmittedTypeArgumentSyntax>().Any();
+
 			return containingType is null
-				? (qualifiedCandidates, null)
-				: (qualifiedCandidates, $"{containingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{name}");
+				? (qualifiedCandidates, null, isUnboundGenericQualifier)
+				: (qualifiedCandidates, $"{containingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{name}", isUnboundGenericQualifier);
 		}
 
 		if (!SyntaxFacts.IsValidIdentifier(name))
 		{
-			return (ImmutableArray<ISymbol>.Empty, null);
+			return (ImmutableArray<ISymbol>.Empty, null, false);
 		}
 
 		var hostType = GetHostType(semanticModel, argumentSyntax, cancellationToken);
-		var candidates = semanticModel.LookupSymbols(lookupPosition, name: name, includeReducedExtensionMethods: false)
+		var visibleCandidates = semanticModel.LookupSymbols(lookupPosition, name: name, includeReducedExtensionMethods: false)
 			.Where(IsCallbackCandidate)
-			.Where(symbol => hostType is null || IsDeclaredInHostOrItsBasesOrEnclosingTypes(symbol, hostType))
 			.ToImmutableArray();
 
-		return (candidates, null);
+		var candidatesFromHost = visibleCandidates.Where(symbol => hostType is null || IsDeclaredInHostOrItsBasesOrEnclosingTypes(symbol, hostType)).ToImmutableArray();
+		if (candidatesFromHost.Length > 0 || visibleCandidates.Length is 0)
+		{
+			return (candidatesFromHost, null, false);
+		}
+
+		// The member came from a "using static" import; the generated file does not repeat the user's using directives (a global one is visible, a file-scoped one is not), so it is called through its declaring type.
+		var importedContainingType = visibleCandidates[0].ContainingType;
+		return (visibleCandidates, $"{importedContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{EscapeKeyword(name)}", false);
 	}
+
+	static bool CannotBeUsedAsDelegate(IMethodSymbol method) =>
+		(method.IsPartialDefinition && method.PartialImplementationPart is null)
+		|| method.GetAttributes().Any(static attribute => attribute.AttributeClass is { Name: "ConditionalAttribute", ContainingNamespace: { Name: "Diagnostics", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } });
 
 	static INamedTypeSymbol? GetHostType(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, CancellationToken cancellationToken)
 	{
@@ -132,7 +161,7 @@ static class CallbackMethodResolver
 		return typeDeclaration is null ? null : semanticModel.GetDeclaredSymbol(typeDeclaration, cancellationToken);
 	}
 
-	// A "using static" import is visible to the user's file but not to the generated file, so only members the generated partial type sees by simple name count.
+	// Only members the generated partial type sees by simple name count; members imported with "using static" are handled by the caller.
 	static bool IsDeclaredInHostOrItsBasesOrEnclosingTypes(ISymbol symbol, INamedTypeSymbol hostType)
 	{
 		for (var enclosingType = hostType; enclosingType is not null; enclosingType = enclosingType.ContainingType)

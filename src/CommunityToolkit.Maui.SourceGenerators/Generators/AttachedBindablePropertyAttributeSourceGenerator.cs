@@ -510,7 +510,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			return false;
 		}
 
-		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, hostSymbol.Name, cancellationToken);
+		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, hostSymbol.Name, IsHostFileLocal(hostSymbol) ? hostSymbol.Name : null, cancellationToken);
 		if (!callbacks.Diagnostics.IsEmpty)
 		{
 			diagnostics.AddRange(callbacks.Diagnostics);

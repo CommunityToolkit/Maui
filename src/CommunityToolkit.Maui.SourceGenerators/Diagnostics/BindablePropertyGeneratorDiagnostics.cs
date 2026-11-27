@@ -161,6 +161,22 @@ static class BindablePropertyGeneratorDiagnostics
 		DiagnosticSeverity.Error,
 		true);
 
+	public static readonly DiagnosticDescriptor CallbackTypeIsUnboundGeneric = new(
+		"MCTSG024",
+		"Callback type is an unbound generic type",
+		"{0} names '{1}' through an unbound generic type such as 'Other<>'; name a constructed type such as 'Other<int>'",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
+	public static readonly DiagnosticDescriptor CallbackMethodHasNoBody = new(
+		"MCTSG025",
+		"Callback method cannot be used as a delegate",
+		"{0} names '{1}', which is a partial method without an implementation or has [Conditional]; C# cannot create a delegate from it, so use a regular static method",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
 	static readonly ImmutableDictionary<string, DiagnosticDescriptor> descriptorsById = ImmutableDictionary.CreateRange(StringComparer.Ordinal,
 	[
 		CreateEntry(UnsupportedPropertyAccessibility),
@@ -182,6 +198,8 @@ static class BindablePropertyGeneratorDiagnostics
 		CreateEntry(BindablePropertyOnIndexer),
 		CreateEntry(InitializerIgnoredBecauseCreatorIsSet),
 		CreateEntry(FileLocalCallbackType),
+		CreateEntry(CallbackTypeIsUnboundGeneric),
+		CreateEntry(CallbackMethodHasNoBody),
 	]);
 
 	public static void Report(SourceProductionContext context, EquatableArray<DiagnosticInfo> diagnostics)
