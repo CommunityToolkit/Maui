@@ -76,7 +76,7 @@ public class KeywordNamedPropertyNameTests : BaseTest
 	}
 }
 
-public partial class KeywordNamedPropertiesView : View
+public partial class KeywordNamedPropertiesView : BindableObject
 {
 	[BindableProperty]
 	public partial string @event { get; set; } = "a";

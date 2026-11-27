@@ -61,7 +61,7 @@ static class CallbackMethodResolver
 		var argumentDisplayName = callbackKind.ArgumentName;
 
 		var (candidateSymbols, qualifiedName, isUnboundGenericQualifier) = FindCandidates(semanticModel, argumentSyntax, lookupPosition, name, cancellationToken);
-		var expression = qualifiedName ?? EscapeKeyword(name);
+		var expression = qualifiedName ?? GeneratedTypeNames.EscapeIdentifier(name);
 
 		if (isUnboundGenericQualifier)
 		{
@@ -127,7 +127,7 @@ static class CallbackMethodResolver
 
 			return containingType is null
 				? (qualifiedCandidates, null, isUnboundGenericQualifier)
-				: (qualifiedCandidates, $"{containingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{name}", isUnboundGenericQualifier);
+				: (qualifiedCandidates, $"{containingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{GeneratedTypeNames.EscapeIdentifier(name)}", isUnboundGenericQualifier);
 		}
 
 		if (!SyntaxFacts.IsValidIdentifier(name))
@@ -148,7 +148,7 @@ static class CallbackMethodResolver
 
 		// The member came from a "using static" import; the generated file does not repeat the user's using directives (a global one is visible, a file-scoped one is not), so it is called through its declaring type.
 		var importedContainingType = visibleCandidates[0].ContainingType;
-		return (visibleCandidates, $"{importedContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{EscapeKeyword(name)}", false);
+		return (visibleCandidates, $"{importedContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{GeneratedTypeNames.EscapeIdentifier(name)}", false);
 	}
 
 	static bool CannotBeUsedAsDelegate(IMethodSymbol method) =>
@@ -195,8 +195,6 @@ static class CallbackMethodResolver
 
 		return null;
 	}
-
-	static string EscapeKeyword(string name) => SyntaxFacts.GetKeywordKind(name) is SyntaxKind.None && SyntaxFacts.GetContextualKeywordKind(name) is SyntaxKind.None ? name : $"@{name}";
 
 	static bool TryGetQualifiedNameofOperand(ExpressionSyntax expression, out MemberAccessExpressionSyntax qualifiedOperand)
 	{

@@ -211,6 +211,75 @@ public class KeywordNamedTypeEmissionTests : BaseTest
 	public void AttachedHostWithKeywordNamedTypeParameter_CompilesWithoutDiagnostics(string cultureName) =>
 		AssertGeneratedCodeCompilesWithoutDiagnostics(attachedHostWithKeywordNamedTypeParameterSource, cultureName, "CreateAttached(\"Label\"");
 
+	// C# rejects these contextual keywords as type names unless they are written with '@'; Roslyn's symbol names and display strings leave the '@' off.
+	[Theory]
+	[MemberData(nameof(ContextualKeywordAndCultureRows))]
+	public void ContextualKeywordNamedBindablePropertyHost_CompilesAndIsVerbatim(string keyword, string cultureName)
+	{
+		var source = CreateSource($"public partial class @{keyword} : BindableObject\n{{\n[BindableProperty]\npublic partial string Name {{ get; set; }}\n}}");
+
+		AssertGeneratedCodeCompilesWithoutDiagnostics(source, cultureName, "Create(\"Name\"");
+		Assert.Contains($"partialclass@{keyword}", GetGeneratedSourceWithoutWhitespace(source, cultureName, "Create(\"Name\""), StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[MemberData(nameof(ContextualKeywordAndCultureRows))]
+	public void ContextualKeywordNamedAttachedHost_CompilesAndIsVerbatim(string keyword, string cultureName)
+	{
+		var source = CreateSource($"[AttachedBindableProperty<int>(\"Rank\")]\npublic partial class @{keyword} : View\n{{\n}}");
+
+		AssertGeneratedCodeCompilesWithoutDiagnostics(source, cultureName, "CreateAttached(\"Rank\"");
+		Assert.Contains($"partialclass@{keyword}", GetGeneratedSourceWithoutWhitespace(source, cultureName, "CreateAttached(\"Rank\""), StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[MemberData(nameof(ContextualKeywordAndCultureRows))]
+	public void ContextualKeywordNamedContainingType_CompilesAndIsVerbatim(string keyword, string cultureName)
+	{
+		var source = CreateSource($"public partial class @{keyword}\n{{\npublic partial class Inner : View\n{{\n[BindableProperty]\npublic partial int Count {{ get; set; }}\n}}\n}}");
+
+		AssertGeneratedCodeCompilesWithoutDiagnostics(source, cultureName, "Create(\"Count\"");
+		Assert.Contains($"partialclass@{keyword}", GetGeneratedSourceWithoutWhitespace(source, cultureName, "Create(\"Count\""), StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[MemberData(nameof(ContextualKeywordAndCultureRows))]
+	public void ContextualKeywordNamedTypeParameterUsedAsPropertyType_CompilesAndIsVerbatim(string keyword, string cultureName)
+	{
+		var source = CreateSource($"public partial class Gen<@{keyword}> : BindableObject\n{{\n[BindableProperty]\npublic partial @{keyword} Item {{ get; set; }}\n}}");
+
+		AssertGeneratedCodeCompilesWithoutDiagnostics(source, cultureName, "Create(\"Item\"");
+		Assert.Contains($"partialclassGen<@{keyword}>", GetGeneratedSourceWithoutWhitespace(source, cultureName, "Create(\"Item\""), StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void KeywordNamedCallbackReferencedThroughQualifiedNameof_CompilesWithoutDiagnostics(string cultureName)
+	{
+		var source = CreateSource("public static class Other\n{\npublic static void @event(Microsoft.Maui.Controls.BindableObject bindable, object? oldValue, object? newValue) { }\n}\n\npublic partial class Host : BindableObject\n{\n[BindableProperty(PropertyChangedMethodName = nameof(Other.@event))]\npublic partial string Name { get; set; }\n}");
+
+		AssertGeneratedCodeCompilesWithoutDiagnostics(source, cultureName, "Create(\"Name\"");
+	}
+
+	public static TheoryData<string, string> ContextualKeywordAndCultureRows()
+	{
+		var rows = new TheoryData<string, string>();
+		foreach (var keyword in new[] { "file", "required", "scoped" })
+		{
+			foreach (var cultureName in new[] { "", "tr-TR", "az-Latn-AZ" })
+			{
+				rows.Add(keyword, cultureName);
+			}
+		}
+
+		return rows;
+	}
+
+	static string CreateSource(string declarations) =>
+		$"using CommunityToolkit.Maui;\nusing Microsoft.Maui.Controls;\n\nnamespace Probe;\n\n{declarations}\n";
+
 	// Not AssertCompilesCleanly: its strict pass strips the generated #pragma warning disable, which would surface CS8981 (an all-lowercase type name) on the generated partial declaration of these intentionally lowercase types.
 	static void AssertGeneratedCodeCompilesWithoutDiagnostics(string source, string cultureName, params string[] generatedPropertyRegistrations)
 	{

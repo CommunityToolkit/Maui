@@ -145,13 +145,6 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		var helperClassMembers = new StringBuilder(256);
 		var helperNames = new HashSet<string>();
 
-		var declaringTypeWithContainingTypes = string.IsNullOrEmpty(value.ClassInformation.ContainingTypes)
-			? classNameWithGenerics
-			: string.Concat(value.ClassInformation.ContainingTypes, ".", classNameWithGenerics);
-		var fullDeclaringType = IsGlobalNamespace(value.ClassInformation)
-			? $"global::{declaringTypeWithContainingTypes}"
-			: $"global::{value.ClassInformation.ContainingNamespace}.{declaringTypeWithContainingTypes}";
-
 		var bindablePropertyInitHelpersClassName = $"__{value.ClassInformation.ClassName}BindablePropertyInitHelpers";
 
 		foreach (var info in value.BindableProperties)
@@ -173,7 +166,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 				}
 				if (helperNames.Add(info.EffectiveDefaultValueCreatorMethodName))
 				{
-					AppendHelperDefaultValueMethod(helperClassMembers, in info, fullDeclaringType);
+					AppendHelperDefaultValueMethod(helperClassMembers, in info);
 				}
 			}
 
@@ -721,7 +714,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		// Nullable Reference Types cannot be used in the `typeof()` operator
 		var nonNullableReturnTypeName = GetFormattedReturnType(ConvertToNonNullableTypeSymbol(returnType));
 
-		return new BindablePropertyModel(propertyName, GetFormattedReturnType(returnType), nonNullableReturnTypeName, declaringType.ToDisplayString(returnTypeFormat), defaultBindingMode, validateValueMethodName, propertyChangedMethodName, propertyChangingMethodName, coerceValueMethodName, defaultValueCreatorMethodName, newKeywordText, isReadOnly, setterAccessibility, hasInitializer, propertyAccessibility, effectiveResolvedInitializer, IsObsolete(propertySymbol), GetModifierText(propertySymbol, propertyDeclarationSyntax), propertySymbol.SetMethod?.IsInitOnly is true, GetGetterAccessibility(propertySymbol), IsOverridable(propertySymbol));
+		return new BindablePropertyModel(propertyName, GetFormattedReturnType(returnType), nonNullableReturnTypeName, GetFormattedReturnType(declaringType), defaultBindingMode, validateValueMethodName, propertyChangedMethodName, propertyChangingMethodName, coerceValueMethodName, defaultValueCreatorMethodName, newKeywordText, isReadOnly, setterAccessibility, hasInitializer, propertyAccessibility, effectiveResolvedInitializer, IsObsolete(propertySymbol), GetModifierText(propertySymbol, propertyDeclarationSyntax), propertySymbol.SetMethod?.IsInitOnly is true, GetGetterAccessibility(propertySymbol), IsOverridable(propertySymbol));
 	}
 
 	static bool IsOverridable(IPropertySymbol propertySymbol) => propertySymbol.IsVirtual || (propertySymbol.IsOverride && !propertySymbol.IsSealed);
@@ -760,7 +753,9 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	}
 
 	// Roslyn writes the ranks of nested arrays in the right order (int[][,] is not int[,][]), which concatenating element type and rank gets wrong; the error message format would write multi-dimensional arrays as int[*,*].
-	static string GetFormattedReturnType(ITypeSymbol typeSymbol) => typeSymbol.ToDisplayString(returnTypeFormat);
+	// Roslyn's display does not escape contextual keywords (file, required, scoped) used as a type parameter name.
+	static string GetFormattedReturnType(ITypeSymbol typeSymbol) =>
+		string.Concat(typeSymbol.ToDisplayParts(returnTypeFormat).Select(static part => part.Kind is SymbolDisplayPartKind.TypeParameterName && !part.ToString().StartsWith("@", StringComparison.Ordinal) ? GeneratedTypeNames.EscapeIdentifier(part.ToString()) : part.ToString()));
 
 	static bool IsObsolete(IPropertySymbol propertySymbol) => propertySymbol.GetAttributes().Any(static attribute => attribute.AttributeClass?.ToDisplayString() is "System.ObsoleteAttribute");
 
@@ -783,7 +778,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	/// Appends a default value creator that reads the property's initializer value through the property getter.
 	/// The flag lives on the instance being created, so other instances and threads keep reading their own values, and the finally block clears it even when the getter throws.
 	/// </summary>
-	static void AppendHelperDefaultValueMethod(StringBuilder helperMembers, in BindablePropertyModel info, string fullDeclaringType)
+	static void AppendHelperDefaultValueMethod(StringBuilder helperMembers, in BindablePropertyModel info)
 	{
 		var sanitizedPropertyName = GeneratedTypeNames.EscapeIdentifier(info.PropertyName);
 
@@ -798,7 +793,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			.Append("(global::Microsoft.Maui.Controls.BindableObject bindable)\n")
 			.Append("{\n")
 			.Append("var host = (")
-			.Append(fullDeclaringType)
+			.Append(info.DeclaringTypeName)
 			.Append(")bindable;\n")
 			.Append(GetReentrancyGuard(info))
 			.Append("host.")
