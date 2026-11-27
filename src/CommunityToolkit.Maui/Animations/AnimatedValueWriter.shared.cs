@@ -79,6 +79,16 @@ sealed class AnimatedValueWriter
 	double? valueLeftByTheFirstEqualWriteAfterAnotherWritersWrite;
 	bool hasAnotherWriterWrittenSinceTheLastEqualWrite;
 
+	// A TwoWay binding whose source converts each value, or a handler that answers each frame, answers two changed values in a row with another value: it rewrites every value,
+	// so its answers inside the runs' writes leave the underlying value alone, and the run ends with an end write of the value from before them (AnimationWriteContract.md, Other writer)
+	bool doesAWriterAnswerEveryValue;
+	int changedValuesAnsweredWithAnotherValueInARow;
+	double valueLeftOutsideTheRunsWrites;
+
+	// A handler's own local answer stays under an end write that it leaves unanswered, where the next lower write would show it (M3), so the run returns to that answer
+	double? valueLeftByTheLastAnswer;
+	bool wasTheLastWriteAnswered;
+
 	public AnimatedValueWriter(VisualElement view, BindableProperty property)
 	{
 		this.view = view;
@@ -91,6 +101,7 @@ sealed class AnimatedValueWriter
 		lastNotifiedValue = lastWrittenValue;
 		valueShownBeforeTheLastChange = lastWrittenValue;
 		UnderlyingValue = lastWrittenValue;
+		valueLeftOutsideTheRunsWrites = lastWrittenValue;
 	}
 
 	public double UnderlyingValue { get; private set; }
@@ -117,6 +128,10 @@ sealed class AnimatedValueWriter
 		hasAnotherWriterWrittenInTheChain = false;
 		valueLeftByTheFirstEqualWriteAfterAnotherWritersWrite = null;
 		hasAnotherWriterWrittenSinceTheLastEqualWrite = false;
+		doesAWriterAnswerEveryValue = false;
+		changedValuesAnsweredWithAnotherValueInARow = 0;
+		valueLeftOutsideTheRunsWrites = originalValue;
+		valueLeftByTheLastAnswer = null;
 
 		if (!isRecording)
 		{
@@ -174,7 +189,13 @@ sealed class AnimatedValueWriter
 			RecordAnEqualWriteAsAnotherWritersValue(valueLeftByTheEqualWrite);
 		}
 
-		// The end write showed that the last equal write counted as the runs' own was a one-time write, so the run ends at that write's value (AnimationWriteContract.md L2)
+		if (doesAWriterAnswerEveryValue && !wasTheLastWriteAnswered && valueLeftByTheLastAnswer is double lastAnswer)
+		{
+			UnderlyingValue = lastAnswer;
+		}
+
+		// The end write showed that the last equal write counted as the runs' own was a one-time write, or that the writer that answered the frames left its own answer
+		// under it, so the run ends at that value (AnimationWriteContract.md L2, Other writer)
 		return UnderlyingValue == endValue || TryWrite(UnderlyingValue);
 	}
 
@@ -233,6 +254,7 @@ sealed class AnimatedValueWriter
 		if (isOutermostWrite)
 		{
 			boxOfTheOutermostWrite = box;
+			wasTheLastWriteAnswered = false;
 		}
 		else if (valueBeforeWrite is double shownValue && shownValue == value)
 		{
@@ -279,6 +301,7 @@ sealed class AnimatedValueWriter
 		if (storedValueOfTheFirstPropertyChangedInTheCurrentWrite is double valueOfTheFirstPropertyChanged && valueOfTheFirstPropertyChanged == value && !wasWrittenAgainByTheRuns)
 		{
 			RecordWhetherAnEqualWriteFollowed(storedValue, value);
+			RecordWhetherAWriterAnsweredTheWrite(storedValue, value);
 			isTheNextChangeTheChainsFirst = false;
 		}
 
@@ -318,6 +341,10 @@ sealed class AnimatedValueWriter
 		lastNotifiedValue = notifiedValue;
 		var hasAHandlerRevealedTheFramesValue = false;
 
+		// A write inside the run's write that comes after the frame's own PropertyChanged answers that frame
+		var isAnAnswerToTheRunsFrame = writeDepth > 0 && storedValueOfTheFirstPropertyChangedInTheCurrentWrite is double valueOfTheFirstPropertyChanged
+			&& valueOfTheFirstPropertyChanged == valuesWrittenInTheCurrentWrite[0];
+
 		if (writeDepth > 0 && storedValueOfTheFirstPropertyChangedInTheCurrentWrite is null)
 		{
 			storedValueOfTheFirstPropertyChangedInTheCurrentWrite = storedValue;
@@ -331,8 +358,66 @@ sealed class AnimatedValueWriter
 
 		if (!isTheLastNotifiedChangeTheRunsOwn)
 		{
-			RecordAnotherWritersValue(notifiedValue);
+			if (isAnAnswerToTheRunsFrame)
+			{
+				RecordAnAnswer(notifiedValue);
+			}
+			else
+			{
+				RecordAWriteOutsideTheRunsWrites(notifiedValue);
+			}
+
 			DecideAgainWhetherABindingWritesBack();
+		}
+	}
+
+	void RecordAnAnswer(double answer)
+	{
+		if (doesAWriterAnswerEveryValue)
+		{
+			OtherWritersWriteCount++;
+			hasAnotherWriterWrittenInTheChain = true;
+			ForgetTheEqualWritesThatMayBeAnotherWriters();
+		}
+		else
+		{
+			RecordAnotherWritersValue(answer);
+		}
+	}
+
+	void RecordAWriteOutsideTheRunsWrites(double value)
+	{
+		RecordAnotherWritersValue(value);
+		valueLeftOutsideTheRunsWrites = value;
+		valueLeftByTheLastAnswer = null;
+	}
+
+	// A source that ignores equal values never writes back the value the runs' previous write already gave it
+	void RecordWhetherAWriterAnsweredTheWrite(object? storedValue, double value)
+	{
+		if (storedValue is not double landedValue)
+		{
+			return;
+		}
+
+		if (landedValue == value && IsSameStoredValue(storedValue, storedValueOfTheFirstPropertyChangedInTheCurrentWrite))
+		{
+			if (value != lastWrittenValue)
+			{
+				changedValuesAnsweredWithAnotherValueInARow = 0;
+			}
+
+			return;
+		}
+
+		wasTheLastWriteAnswered = true;
+		valueLeftByTheLastAnswer = landedValue;
+		changedValuesAnsweredWithAnotherValueInARow = AreEqualUpToRoundOff(landedValue, value) ? 0 : changedValuesAnsweredWithAnotherValueInARow + 1;
+
+		if (!doesAWriterAnswerEveryValue && changedValuesAnsweredWithAnotherValueInARow >= 2)
+		{
+			doesAWriterAnswerEveryValue = true;
+			UnderlyingValue = valueLeftOutsideTheRunsWrites;
 		}
 	}
 
@@ -425,9 +510,10 @@ sealed class AnimatedValueWriter
 		doesABindingWriteEveryValueBack = false;
 	}
 
+	// An equal write of a writer that answers every value is one of its answers
 	void RecordAnEqualWriteAsAnotherWritersValue(double value)
 	{
-		if (!isATranslation || hasAnotherWriterWrittenInTheChain)
+		if (!doesAWriterAnswerEveryValue && (!isATranslation || hasAnotherWriterWrittenInTheChain))
 		{
 			RecordAnotherWritersValue(value);
 		}
@@ -437,17 +523,22 @@ sealed class AnimatedValueWriter
 	{
 		if (!IsQueuedBehindAnotherWrite(storedValue))
 		{
-			RecordAnotherWritersValue(storedValue);
+			RecordAWriteOutsideTheRunsWrites(storedValue);
 			DecideAgainWhetherABindingWritesBack();
 		}
 	}
 
-	// Returning later to the value from before an earlier equal write would undo this write
 	void RecordAnotherWritersValue(double value)
 	{
 		UnderlyingValue = value;
 		OtherWritersWriteCount++;
 		hasAnotherWriterWrittenInTheChain = true;
+		ForgetTheEqualWritesThatMayBeAnotherWriters();
+	}
+
+	// Returning later to the value from before an earlier equal write would undo a later write
+	void ForgetTheEqualWritesThatMayBeAnotherWriters()
+	{
 		underlyingValueBeforeAPossibleFirstWriteBack = null;
 		valueLeftByAnEqualWriteThatMayBeAnotherWriters = null;
 		valueLeftByTheFirstEqualWriteAfterAnotherWritersWrite = null;

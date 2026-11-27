@@ -60,8 +60,9 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		var shadowsLastNotifiedValue = double.NaN;
 		shadow.PropertyChanged += (_, e) => shadowsLastNotifiedValue = e.PropertyName == property.PropertyName ? (double)shadow.GetValue(property) : shadowsLastNotifiedValue;
 
-		var readSource = SetUp(view, property, answeringSource, setup, originalValue);
-		var readShadowsSource = SetUp(shadow, property, answeringSource, setup, originalValue);
+		var answersToTheRunsFrames = new AnswerLog(() => rig.IsFiringAFrame);
+		var readSource = SetUp(view, property, answeringSource, setup, originalValue, answersToTheRunsFrames);
+		var readShadowsSource = SetUp(shadow, property, answeringSource, setup, originalValue, new AnswerLog(() => false));
 		shadowsLastNotifiedValue = (double)shadow.GetValue(property);
 		var valueBeforeTheAnswers = rig.GetValue(property);
 		var hasTheOtherWriterWritten = setup is Setup.LocalValueSetBeforeTheBinding or Setup.LocalValueSetAfterTheBinding;
@@ -75,7 +76,8 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 				return;
 			}
 
-			if (!hasTheOtherWriterWritten && rig.FrameCount >= frameOfTheOtherWrite && rig.GetValue(property) != originalValue)
+			// A source that rounds to whole numbers holds a scale or an opacity at its original value between frames, so the other writer does not wait for a change
+			if (!hasTheOtherWriterWritten && rig.FrameCount >= frameOfTheOtherWrite)
 			{
 				hasTheOtherWriterWritten = true;
 				WriteAsTheOtherWriter(view, property, setup);
@@ -91,12 +93,18 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		});
 		rig.PumpQuietFrames();
 
-		var description = FormattableString.Invariant($"{animation}, {answeringSource}, {setup}, {ending}: original {originalValue}, value before the answers {valueBeforeTheAnswers}, {rig.DescribeSync(property)}, source {readSource()} (shadow {shadow.GetValue(property)}, its source {readShadowsSource()}), {runTask.Status}");
+		var doesTheSourceAnswerEveryValue = answersToTheRunsFrames.HasAnsweredTwoChangedValuesInARowWithAnotherValue;
+		var endValue = rig.GetValue(property);
+		var description = FormattableString.Invariant($"{animation}, {answeringSource}, {setup}, {ending}: original {originalValue}, value before the answers {valueBeforeTheAnswers}, answers every value {doesTheSourceAnswerEveryValue}, {rig.DescribeSync(property)}, source {readSource()} (shadow {shadow.GetValue(property)}, its source {readShadowsSource()}), {runTask.Status}");
 		Assert.True(hasTheOtherWriterWritten, description);
 		Assert.Empty(rig.EscapedExceptions);
-		Assert.True(rig.GetValue(property).Equals(convertBack(valueBeforeTheAnswers)), "the run ends at the answer to the value from before the answers: " + description);
 		Assert.True(rig.IsInSync(property), "P0-a at the end: " + description);
-		Assert.True(readSource().Equals(convertBack(rig.GetValue(property))), "P0-b at the end: " + description);
+		Assert.True(readSource().Equals(convertBack(endValue)), "P0-b at the end: " + description);
+
+		if (doesTheSourceAnswerEveryValue)
+		{
+			Assert.True(endValue.Equals(convertBack(valueBeforeTheAnswers)), "the run ends at the answer to the value from before the answers: " + description);
+		}
 
 		var laterStyleValue = MatrixValues.GetLaterStyleValue(property);
 		view.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = laterStyleValue } } };
@@ -105,7 +113,10 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 
 		// .NET MAUI shows the same value without a PropertyChanged without any run when the binding's answer ranks above the app's or the VisualState's value (M3)
 		var hasTheShadowTheSameDesync = (double)shadow.GetValue(property) != shadowsLastNotifiedValue && rig.GetValue(property) == (double)shadow.GetValue(property) && rig.GetLastNotifiedValue(property) == shadowsLastNotifiedValue;
-		Assert.True(rig.IsInSync(property) || hasTheShadowTheSameDesync, "P0-a after a later Style: " + rig.DescribeSync(property) + "; " + description);
+
+		// Limit L10: an answer that the next changed value does not repeat counts as a one-time answer, which the run ends at, and the binding keeps it above the value under it
+		var hasTheLimitL10Shape = !doesTheSourceAnswerEveryValue && rig.GetValue(property) == (double)shadow.GetValue(property) && rig.GetPlatformValue(property) == endValue;
+		Assert.True(rig.IsInSync(property) || hasTheShadowTheSameDesync || hasTheLimitL10Shape, "P0-a after a later Style: " + rig.DescribeSync(property) + "; " + description);
 	}
 
 	// A handler that answers every value, also with the value the frame already holds, answers the run's end write too
@@ -175,7 +186,7 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		_ => value => value
 	};
 
-	static Func<double> SetUp(Label target, BindableProperty property, AnsweringSource answeringSource, Setup setup, double originalValue)
+	static Func<double> SetUp(Label target, BindableProperty property, AnsweringSource answeringSource, Setup setup, double originalValue, AnswerLog answerLog)
 	{
 		if (setup is Setup.LocalValueSetBeforeTheBinding)
 		{
@@ -196,25 +207,26 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		{
 			case AnsweringSource.ConverterThatRoundsToWholeNumbers:
 				var roundingSource = new MatrixBindingSource { Value = originalValue };
-				target.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.TwoWay, new RoundingBackConverter(), source: roundingSource));
+				target.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.TwoWay, new LoggingConverter(Math.Round, answerLog), source: roundingSource));
 				readSource = () => roundingSource.Value;
 				break;
 
+			// .NET MAUI converts the double to an int the same way, rounding a midpoint to even
 			case AnsweringSource.IntViewModel:
 				var intViewModel = new IntViewModel { Value = (int)originalValue };
-				target.SetBinding(property, new Binding(nameof(IntViewModel.Value), BindingMode.TwoWay, source: intViewModel));
+				target.SetBinding(property, new Binding(nameof(IntViewModel.Value), BindingMode.TwoWay, new LoggingConverter(value => Math.Round(value, MidpointRounding.ToEven), answerLog, value => (int)value), source: intViewModel));
 				readSource = () => intViewModel.Value;
 				break;
 
 			case AnsweringSource.ViewModelThatClampsAndIgnoresUnchangedValues:
-				var clampingViewModel = new ClampingViewModel(property, originalValue) { Value = originalValue };
+				var clampingViewModel = new ClampingViewModel(property, originalValue, answerLog) { Value = originalValue };
 				target.SetBinding(property, new Binding(nameof(ClampingViewModel.Value), BindingMode.TwoWay, source: clampingViewModel));
 				readSource = () => clampingViewModel.Value;
 				break;
 
 			case AnsweringSource.ConverterThatRoundsToHundredths:
 				var hundredthsSource = new MatrixBindingSource { Value = originalValue };
-				target.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.TwoWay, new HundredthsConverter(property), source: hundredthsSource));
+				target.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.TwoWay, new LoggingConverter(value => HundredthsConverter.Round(property, value), answerLog), source: hundredthsSource));
 				readSource = () => hundredthsSource.Value;
 				break;
 
@@ -302,8 +314,45 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		}
 	}
 
+	// What the source answered to each value the run's frames pushed into it, with no answer when it raised no PropertyChanged
+	sealed class AnswerLog(Func<bool> isAFrameFiring)
+	{
+		readonly List<(double Pushed, double? Answered)> answers = [];
+
+		public bool HasAnsweredTwoChangedValuesInARowWithAnotherValue => answers.Zip(answers.Skip(1)).Any(pair => IsAnotherValue(pair.First) && IsAnotherValue(pair.Second));
+
+		public void Record(double pushed, double? answered)
+		{
+			if (isAFrameFiring())
+			{
+				answers.Add((pushed, answered));
+			}
+		}
+
+		static bool IsAnotherValue((double Pushed, double? Answered) answer) => answer.Answered is double answered && !MatrixValues.AreEqualUpToRoundOff(answered, answer.Pushed);
+	}
+
+	// The source raises PropertyChanged for every value it is given, so it answers each one with the value it converts it to
+	sealed class LoggingConverter(Func<double, double> convertBack, AnswerLog answerLog, Func<double, object>? toTheSourcesType = null) : IValueConverter
+	{
+		public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value is int number ? (double)number : value;
+
+		public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+		{
+			if (value is not double number)
+			{
+				return value;
+			}
+
+			var answer = convertBack(number);
+			answerLog.Record(number, answer);
+
+			return toTheSourcesType is null ? answer : toTheSourcesType(answer);
+		}
+	}
+
 	// A view model that keeps its value within limits, as a zoom level or an offset often is, and ignores a value that leaves it unchanged
-	sealed class ClampingViewModel(BindableProperty property, double originalValue) : INotifyPropertyChanged
+	sealed class ClampingViewModel(BindableProperty property, double originalValue, AnswerLog answerLog) : INotifyPropertyChanged
 	{
 		public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -316,10 +365,12 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 
 				if (clampedValue.Equals(field))
 				{
+					answerLog.Record(value, null);
 					return;
 				}
 
 				field = clampedValue;
+				answerLog.Record(value, clampedValue);
 				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
 			}
 		}
@@ -334,12 +385,8 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 	}
 
 	// Stores hundredths of a unit, or whole degrees and units for rotations and translations, as a slider bound to a view model often does
-	sealed class HundredthsConverter(BindableProperty property) : IValueConverter
+	static class HundredthsConverter
 	{
 		public static double Round(BindableProperty property, double value) => MatrixValues.GetGridStep(property) < 0.5 ? Math.Round(value, 2) : Math.Round(value);
-
-		public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value;
-
-		public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => value is double number ? Round(property, number) : value;
 	}
 }
