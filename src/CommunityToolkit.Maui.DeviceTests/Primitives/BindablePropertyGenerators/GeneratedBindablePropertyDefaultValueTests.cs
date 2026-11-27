@@ -72,8 +72,8 @@ public sealed class GeneratedBindablePropertyDefaultValueTests : CommunityToolki
 	{
 		var host = new DeviceNamedArgumentHost();
 
-		Assert.Equal(new DeviceNamedArgumentPair(First: 2, Second: 1), host.Pair);
-		Assert.Equal(new Thickness(left: 2, top: 1, right: 3, bottom: 4), host.Inset);
+		AotSafeAssert.Equal(new DeviceNamedArgumentPair(First: 2, Second: 1), host.Pair);
+		AotSafeAssert.Equal(new Thickness(left: 2, top: 1, right: 3, bottom: 4), host.Inset);
 	}
 
 	[Fact]
@@ -104,13 +104,13 @@ public sealed class GeneratedBindablePropertyDefaultValueTests : CommunityToolki
 
 		Assert.Null(DeviceNullableAttachedHost.GetViaFlag(target));
 		DeviceNullableAttachedHost.SetViaFlag(target, 5);
-		Assert.Equal(5, DeviceNullableAttachedHost.GetViaFlag(target));
+		AotSafeAssert.Equal<int?>(5, DeviceNullableAttachedHost.GetViaFlag(target));
 		DeviceNullableAttachedHost.SetViaFlag(target, null);
 		Assert.Null(DeviceNullableAttachedHost.GetViaFlag(target));
 
 		Assert.Null(DeviceNullableAttachedHost.GetViaType(target));
 		DeviceNullableAttachedHost.SetViaType(target, 7);
-		Assert.Equal(7, DeviceNullableAttachedHost.GetViaType(target));
+		AotSafeAssert.Equal<int?>(7, DeviceNullableAttachedHost.GetViaType(target));
 		DeviceNullableAttachedHost.SetViaType(target, null);
 		Assert.Null(DeviceNullableAttachedHost.GetViaType(target));
 	}
@@ -120,7 +120,7 @@ public sealed class GeneratedBindablePropertyDefaultValueTests : CommunityToolki
 	{
 		var target = new Label();
 
-		Assert.Equal(3, DeviceNullableAttachedHost.GetWithDefault(target));
+		AotSafeAssert.Equal<int?>(3, DeviceNullableAttachedHost.GetWithDefault(target));
 		Assert.Equal(0, DeviceNullableAttachedHost.GetPlain(target));
 	}
 
@@ -201,12 +201,13 @@ public partial class DeviceNegativeZeroHost : View
 {
 }
 
-#pragma warning disable CS8714
 [AttachedBindableProperty<int>("ViaFlag", IsNullable = true)]
 [AttachedBindableProperty<int>("WithDefault", IsNullable = true, DefaultValue = 3)]
+// The attribute constrains T to notnull, but the generator supports int? as a type argument.
+#pragma warning disable CS8714
 [AttachedBindableProperty<int?>("ViaType")]
+#pragma warning restore CS8714
 [AttachedBindableProperty<int>("Plain")]
 public partial class DeviceNullableAttachedHost : View
 {
 }
-#pragma warning restore CS8714

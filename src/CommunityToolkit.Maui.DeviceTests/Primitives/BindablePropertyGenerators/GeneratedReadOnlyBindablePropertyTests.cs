@@ -1,5 +1,6 @@
 namespace CommunityToolkit.Maui.DeviceTests;
 
+// The generated key and default binding mode are emitted code, so running them covers the trimmed and NativeAOT output.
 [Category(TestCategory.BindablePropertyGenerators)]
 public sealed class GeneratedReadOnlyBindablePropertyTests : CommunityToolkitHandlerTestBase
 {
@@ -43,7 +44,7 @@ public sealed class GeneratedReadOnlyBindablePropertyTests : CommunityToolkitHan
 		var host = new DeviceReadOnlyHost();
 		var source = new DeviceReadOnlySource { Value = 5 };
 		host.BindingContext = source;
-		host.SetBinding(DeviceReadOnlyHost.CountProperty, new Binding(nameof(DeviceReadOnlySource.Value)));
+		host.SetBinding(DeviceReadOnlyHost.CountProperty, BindingBase.Create(static (DeviceReadOnlySource source) => source.Value));
 
 		source.Value = 9;
 		Assert.Equal(0, host.Count);
@@ -58,7 +59,7 @@ public sealed class GeneratedReadOnlyBindablePropertyTests : CommunityToolkitHan
 		var host = new DeviceReadOnlyAttachedHost();
 		var source = new DeviceReadOnlySource { Value = 1 };
 		host.BindingContext = source;
-		host.SetBinding(DeviceReadOnlyAttachedHost.LevelProperty, new Binding(nameof(DeviceReadOnlySource.Value)));
+		host.SetBinding(DeviceReadOnlyAttachedHost.LevelProperty, BindingBase.Create(static (DeviceReadOnlySource source) => source.Value));
 
 		DeviceReadOnlyAttachedHost.SetLevelThroughKey(host, 4);
 

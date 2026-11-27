@@ -1,5 +1,6 @@
 namespace CommunityToolkit.Maui.DeviceTests;
 
+// The generated default value creator is emitted code, so running it covers the trimmed and NativeAOT output.
 [Category(TestCategory.BindablePropertyGenerators)]
 public sealed class GeneratedBindablePropertyCreatorTests : CommunityToolkitHandlerTestBase
 {
