@@ -688,6 +688,7 @@ static class MatrixScenarios
 		AddSnapOfTheTranslationInsideTheRotationsWriteScenarios(scenarios);
 		AddNullEasingScenarios(scenarios);
 		AddShortRunOnAndroidsTickerScenarios(scenarios);
+		AddEveryFrameHandlerOverAPlainTwoWayBindingScenarios(scenarios);
 
 		return [.. scenarios.GroupBy(scenario => scenario.Family, StringComparer.Ordinal).SelectMany(family => family.Select((scenario, index) => scenario with { Key = FormattableString.Invariant($"{family.Key}{index:00000}") }))];
 	}
@@ -1855,6 +1856,52 @@ static class MatrixScenarios
 							foreach (var timing in timings)
 							{
 								scenarios.Add(new MatrixScenario(animation, start, write, moment, ending, timing) { Family = "G", LaterStep = laterStep });
+							}
+						}
+					}
+				}
+			}
+		}
+
+		// Another writer's write inside a frame's PropertyChanged lands in the drain after the binding's answer, or reveals the value under the frame before it,
+		// and stays in charge (AnimationWriteContract.md, Other writer)
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var start in new[] { StartingValueSource.TwoWayBindingThatRoundsBack, StartingValueSource.TwoWayBindingThatRoundsBackWithALocalValueSetAfterIt })
+			{
+				foreach (var write in new[] { OtherWrite.AppWritesALocalValue, OtherWrite.VisualStateEntered, OtherWrite.AppClearsTheValue })
+				{
+					foreach (var ending in new[] { RunEnding.NaturalEnd, RunEnding.TokenCancelledInsideAFramesPropertyChanged })
+					{
+						foreach (var laterStep in new[] { LaterStep.StyleAssignedRightAfterTheEnd, LaterStep.StyleAssigned })
+						{
+							foreach (var timing in timings)
+							{
+								scenarios.Add(new MatrixScenario(animation, start, write, WriteMoment.InsideAFramesPropertyChanged, ending, timing) { Family = "G", LaterStep = laterStep });
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// A plain TwoWay binding writes a handler's local answers back, and a Style right after the end shows the local value under the end (AnimationWriteContract.md, Other writer)
+	static void AddEveryFrameHandlerOverAPlainTwoWayBindingScenarios(List<MatrixScenario> scenarios)
+	{
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var start in new[] { StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet, StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues, StartingValueSource.TwoWayBindingOnAViewWithoutALocalValue })
+			{
+				foreach (var write in new[] { OtherWrite.HandlerClampsFrames, OtherWrite.HandlerRejectsFramesWithThePreviousValue, OtherWrite.HandlerSnapsFramesToAGrid })
+				{
+					foreach (var ending in new[] { RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames, RunEnding.TokenCancelledInsideAFramesPropertyChanged })
+					{
+						foreach (var laterStep in new[] { LaterStep.None, LaterStep.StyleAssignedRightAfterTheEnd })
+						{
+							foreach (var timing in timings)
+							{
+								scenarios.Add(new MatrixScenario(animation, start, write, WriteMoment.OnEveryFrame, ending, timing) { Family = write is OtherWrite.HandlerSnapsFramesToAGrid ? "M" : "A", LaterStep = laterStep });
 							}
 						}
 					}

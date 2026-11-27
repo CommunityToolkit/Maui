@@ -11,6 +11,7 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 {
 	const int frameOfTheOtherWrite = 3;
 	const int frameOfTheCancellation = 7;
+	const int frameOfTheRemoval = 4;
 
 	public enum AnsweringSource
 	{
@@ -18,6 +19,7 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		IntViewModel,
 		ViewModelThatClampsAndIgnoresUnchangedValues,
 		ConverterThatRoundsToHundredths,
+		IntViewModelThatRaisesOnlyForChanges,
 		PlainSource,
 	}
 
@@ -42,9 +44,43 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		TokenCancelledInsideAFramesPropertyChanged,
 	}
 
+	public enum FrameHandler
+	{
+		ClampsFrames,
+		RejectsFramesWithThePreviousValue,
+		SnapsFramesThatLeaveTheGrid,
+	}
+
+	public enum PlainTwoWayStart
+	{
+		SourceRaisesOnEverySetOverALocalValue,
+		SourceIgnoresEqualValuesOverALocalValue,
+		LocalValueSetAfterTheBinding,
+		ViewWithoutALocalValue,
+	}
+
+	public enum OtherWriteInsideAFrame
+	{
+		AppWritesALocalValue,
+		VisualStateEntered,
+		AppClearsTheValue,
+	}
+
+	public enum LowerValue
+	{
+		LocalValueSetBeforeTheBinding,
+		LocalValueSetAfterTheBinding,
+	}
+
 	public static TheoryData<string, AnsweringSource, Setup, Ending, string> SourceRows { get; } = BuildSourceRows();
 
 	public static TheoryData<string, HandlerEnding, string> HandlerRows { get; } = BuildHandlerRows();
+
+	public static TheoryData<string, FrameHandler, PlainTwoWayStart, HandlerEnding, string> HandlerUnderAPlainTwoWayBindingRows { get; } = BuildHandlerUnderAPlainTwoWayBindingRows();
+
+	public static TheoryData<string, AnsweringSource, LowerValue, OtherWriteInsideAFrame, int, Ending, string> OtherWriteInsideAFrameRows { get; } = BuildOtherWriteInsideAFrameRows();
+
+	public static TheoryData<string, AnsweringSource, LowerValue, Ending, string> RemovedBindingRows { get; } = BuildRemovedBindingRows();
 
 	[Theory]
 	[MemberData(nameof(SourceRows))]
@@ -170,17 +206,293 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		Assert.True(rig.IsInSync(property), "P0-a after a later Style: " + rig.DescribeSync(property) + "; " + description);
 	}
 
+
+	// A plain TwoWay binding writes the handler's local answers back exactly, never its own, so the run ends where it ends without the binding: a write-back
+	// of the run's own value is not another writer's (AnimationWriteContract.md, Other writer)
+	[Theory]
+	[MemberData(nameof(HandlerUnderAPlainTwoWayBindingRows))]
+	public void Animate_HandlerThatClampsOrSnapsFramesUnderAPlainTwoWayBinding_EndsWhereItEndsWithoutTheBinding(string animationName, FrameHandler frameHandler, PlainTwoWayStart start, HandlerEnding ending, string tickerTimingName)
+	{
+		var animation = Enum.Parse<MatrixAnimation>(animationName);
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
+
+		var withoutTheBinding = PlayUnderAFrameHandler(animation, property, frameHandler, start, hasTheBinding: false, ending, timing);
+		var withTheBinding = PlayUnderAFrameHandler(animation, property, frameHandler, start, hasTheBinding: true, ending, timing);
+
+		var description = $"{animation}, {frameHandler}, {start}, {ending}: with the binding {withTheBinding.Description}; without it {withoutTheBinding.Description}";
+		Assert.True(withTheBinding.Answers > 1, description);
+		Assert.True(withoutTheBinding.IsInSyncAtTheEnd && withoutTheBinding.IsInSyncAfterALaterStyle, "without the binding, P0-a: " + description);
+		Assert.True(withTheBinding.IsInSyncAtTheEnd, "P0-a at the end: " + description);
+		Assert.True(withTheBinding.SourceAtTheEnd.Equals(withTheBinding.EndValue), "P0-b at the end: " + description);
+		Assert.True(withTheBinding.EndValue.Equals(withoutTheBinding.EndValue), "the run ends where it ends without the binding: " + description);
+		Assert.True(withTheBinding.IsInSyncAfterALaterStyle, "P0-a after a later Style: " + description);
+	}
+
+	// The binding answers each of the runs' writes once, first in the drain, and never writes its own answer back, so another writer's write inside a frame,
+	// after it or as the frame's only answer, stays in charge: the run ends at that writer's value (AnimationWriteContract.md, Other writer)
+	[Theory]
+	[MemberData(nameof(OtherWriteInsideAFrameRows))]
+	public void Animate_TwoWayBindingWhoseSourceAnswersEveryValueWithAnotherWriteInsideAFrame_EndsAtTheOtherWritersValueInSync(string animationName, AnsweringSource answeringSource, LowerValue lowerValue, OtherWriteInsideAFrame otherWrite, int frameOfTheWrite, Ending ending, string tickerTimingName)
+	{
+		var animation = Enum.Parse<MatrixAnimation>(animationName);
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
+		var view = rig.View;
+		var shadow = new Label();
+		var originalValue = GetAFixedValueOf(answeringSource, property, MatrixValues.GetLocalStartValue(property));
+		var convertBack = GetConvertBack(answeringSource, property, originalValue);
+		var shadowsLastNotifiedValue = double.NaN;
+		shadow.PropertyChanged += (_, e) => shadowsLastNotifiedValue = e.PropertyName == property.PropertyName ? (double)shadow.GetValue(property) : shadowsLastNotifiedValue;
+
+		var isTheOtherWriterWriting = false;
+		var answersToTheRunsFrames = new AnswerLog(() => rig.IsFiringAFrame && !isTheOtherWriterWriting);
+		var setup = lowerValue is LowerValue.LocalValueSetBeforeTheBinding ? Setup.LocalValueSetBeforeTheBinding : Setup.LocalValueSetAfterTheBinding;
+		var readSource = SetUp(view, property, answeringSource, setup, originalValue, answersToTheRunsFrames);
+		var readShadowsSource = SetUp(shadow, property, answeringSource, setup, originalValue, new AnswerLog(() => false));
+
+		if (otherWrite is OtherWriteInsideAFrame.VisualStateEntered)
+		{
+			AddTheStateTheWriterEnters(view, property, answeringSource);
+			AddTheStateTheWriterEnters(shadow, property, answeringSource);
+		}
+
+		shadowsLastNotifiedValue = (double)shadow.GetValue(property);
+		var hasTheOtherWriterWritten = false;
+		var hadTheSourceAnsweredTwoChangedValuesInARowBeforeTheWrite = false;
+
+		// Subscribed before Animate, as an app's handler usually is, so it runs before the Toolkit's
+		view.PropertyChanged += (_, e) =>
+		{
+			if (hasTheOtherWriterWritten || e.PropertyName != property.PropertyName || !rig.IsFiringAFrame || rig.FrameCount < frameOfTheWrite)
+			{
+				return;
+			}
+
+			hasTheOtherWriterWritten = true;
+			hadTheSourceAnsweredTwoChangedValuesInARowBeforeTheWrite = answersToTheRunsFrames.HasAnsweredTwoChangedValuesInARowWithAnotherValue;
+			isTheOtherWriterWriting = true;
+			WriteInsideAFrame(view, property, otherWrite);
+			isTheOtherWriterWriting = false;
+			WriteInsideAFrame(shadow, property, otherWrite);
+		};
+
+		using var cancellation = new CancellationTokenSource();
+		var runTask = MatrixAnimations.Create(animation).Animate(view, cancellation.Token);
+		rig.PumpUntil(() => runTask.IsCompleted && view.GetTickingAnimationCount() is 0, () =>
+		{
+			// Tada holds its scale for a few frames, so its frame 6 can raise no PropertyChanged
+			if (ending is Ending.TokenCancelledBetweenFrames && hasTheOtherWriterWritten && !runTask.IsCompleted && rig.FrameCount >= frameOfTheCancellation && !cancellation.IsCancellationRequested)
+			{
+				cancellation.Cancel();
+			}
+		});
+		rig.PumpQuietFrames();
+
+		var doesTheSourceAnswerEveryValue = answersToTheRunsFrames.HasAnsweredTwoChangedValuesInARowWithAnotherValue;
+		var endValue = rig.GetValue(property);
+		var shadowsValue = (double)shadow.GetValue(property);
+		var description = FormattableString.Invariant($"{animation}, {answeringSource}, {lowerValue}, {otherWrite} inside frame {frameOfTheWrite}'s PropertyChanged, {ending}: original {originalValue}, answers every value {doesTheSourceAnswerEveryValue} (before the write {hadTheSourceAnsweredTwoChangedValuesInARowBeforeTheWrite}), {rig.DescribeSync(property)}, source {readSource()} (shadow {shadowsValue}, its source {readShadowsSource()}), {runTask.Status}");
+		Assert.True(hasTheOtherWriterWritten, description);
+		Assert.Empty(rig.EscapedExceptions);
+		Assert.True(rig.IsInSync(property), "P0-a at the end: " + description);
+		Assert.True(readSource().Equals(convertBack(endValue)), "P0-b at the end: " + description);
+
+		if (doesTheSourceAnswerEveryValue)
+		{
+			Assert.True(endValue.Equals(shadowsValue), "the run ends at the other writer's value, as the binding answered it: " + description);
+		}
+
+		var laterStyleValue = MatrixValues.GetLaterStyleValue(property);
+		view.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = laterStyleValue } } };
+		shadow.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = laterStyleValue } } };
+		rig.RunPostedWork();
+
+		// .NET MAUI shows the same value without a PropertyChanged without any run when the binding's answer ranks above the value under it (M3)
+		var hasTheShadowTheSameDesync = (double)shadow.GetValue(property) != shadowsLastNotifiedValue && rig.GetValue(property) == (double)shadow.GetValue(property) && rig.GetLastNotifiedValue(property) == shadowsLastNotifiedValue;
+		var hasTheLimitL10Shape = !doesTheSourceAnswerEveryValue && rig.GetValue(property) == (double)shadow.GetValue(property) && rig.GetPlatformValue(property) == endValue;
+		Assert.True(rig.IsInSync(property) || hasTheShadowTheSameDesync || hasTheLimitL10Shape, "P0-a after a later Style: " + rig.DescribeSync(property) + "; " + description);
+	}
+
+	// Limit L10: removing the binding writes nothing, so the end write goes unanswered as under a handler that answers only some values, whose last answer
+	// stays under the end as a local value; the run returns to the binding's last answer, which nothing keeps there any more
+	[Theory]
+	[MemberData(nameof(RemovedBindingRows))]
+	public void Animate_TwoWayBindingRemovedAfterItAnsweredEveryValue_EndsAtItsLastAnswerAboveTheValueUnderIt(string animationName, AnsweringSource answeringSource, LowerValue lowerValue, Ending ending, string tickerTimingName)
+	{
+		var animation = Enum.Parse<MatrixAnimation>(animationName);
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
+		var view = rig.View;
+		var shadow = new Label();
+		var originalValue = GetAFixedValueOf(answeringSource, property, MatrixValues.GetLocalStartValue(property));
+		var answersToTheRunsFrames = new AnswerLog(() => rig.IsFiringAFrame);
+		var setup = lowerValue is LowerValue.LocalValueSetBeforeTheBinding ? Setup.LocalValueSetBeforeTheBinding : Setup.LocalValueSetAfterTheBinding;
+		SetUp(view, property, answeringSource, setup, originalValue, answersToTheRunsFrames);
+		SetUp(shadow, property, answeringSource, setup, originalValue, new AnswerLog(() => false));
+		var hasTheBindingBeenRemoved = false;
+		double? lastAnswerBeforeTheRemoval = null;
+		var didTheSourceAnswerTwoChangedValuesInARowBeforeTheRemoval = false;
+
+		using var cancellation = new CancellationTokenSource();
+		var runTask = MatrixAnimations.Create(animation).Animate(view, cancellation.Token);
+		rig.PumpUntil(() => runTask.IsCompleted && view.GetTickingAnimationCount() is 0, () =>
+		{
+			if (!hasTheBindingBeenRemoved && !runTask.IsCompleted && rig.FrameCount >= frameOfTheRemoval)
+			{
+				hasTheBindingBeenRemoved = true;
+				lastAnswerBeforeTheRemoval = answersToTheRunsFrames.LastAnswer;
+				didTheSourceAnswerTwoChangedValuesInARowBeforeTheRemoval = answersToTheRunsFrames.HasAnsweredTwoChangedValuesInARowWithAnotherValue;
+				view.RemoveBinding(property);
+				shadow.RemoveBinding(property);
+			}
+
+			if (ending is Ending.TokenCancelledBetweenFrames && !runTask.IsCompleted && rig.FrameCount >= frameOfTheCancellation && !cancellation.IsCancellationRequested)
+			{
+				cancellation.Cancel();
+			}
+		});
+		rig.PumpQuietFrames();
+
+		var endValue = rig.GetValue(property);
+		var description = FormattableString.Invariant($"{animation}, {answeringSource}, {lowerValue}, {ending}: original {originalValue}, answered every value before the removal {didTheSourceAnswerTwoChangedValuesInARowBeforeTheRemoval}, last answer then {lastAnswerBeforeTheRemoval}, {rig.DescribeSync(property)}, shadow {shadow.GetValue(property)}, {runTask.Status}");
+		Assert.True(hasTheBindingBeenRemoved, description);
+		Assert.Empty(rig.EscapedExceptions);
+		Assert.True(rig.IsInSync(property), "P0-a at the end: " + description);
+
+		if (didTheSourceAnswerTwoChangedValuesInARowBeforeTheRemoval)
+		{
+			Assert.True(lastAnswerBeforeTheRemoval is double lastAnswer && endValue.Equals(lastAnswer), "limit L10: the run ends at the binding's last answer: " + description);
+		}
+
+		view.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = MatrixValues.GetLaterStyleValue(property) } } };
+		shadow.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = MatrixValues.GetLaterStyleValue(property) } } };
+		rig.RunPostedWork();
+
+		var hasTheLimitL10Shape = rig.GetValue(property) == (double)shadow.GetValue(property) && rig.GetPlatformValue(property) == endValue;
+		Assert.True(rig.IsInSync(property) || hasTheLimitL10Shape, "P0-a after a later Style, or limit L10's shape: " + rig.DescribeSync(property) + "; " + description);
+	}
+
 	static double SnapToTheGrid(double value, double gridStep) => Math.Round(value / gridStep) * gridStep;
 
+	static FrameHandlerRun PlayUnderAFrameHandler(MatrixAnimation animation, BindableProperty property, FrameHandler frameHandler, PlainTwoWayStart start, bool hasTheBinding, HandlerEnding ending, TickerTiming timing)
+	{
+		using var rig = new ManualFrameRig(timing, shouldStartFromLocalValues: false);
+		var view = rig.View;
+		var originalValue = start is PlainTwoWayStart.ViewWithoutALocalValue ? (double)property.DefaultValue : MatrixValues.GetLocalStartValue(property);
+		var source = new MatrixBindingSource { Value = originalValue, ShouldIgnoreEqualValues = start is PlainTwoWayStart.SourceIgnoresEqualValuesOverALocalValue };
+
+		if (start is PlainTwoWayStart.SourceRaisesOnEverySetOverALocalValue or PlainTwoWayStart.SourceIgnoresEqualValuesOverALocalValue)
+		{
+			view.SetValue(property, originalValue);
+		}
+
+		if (hasTheBinding)
+		{
+			view.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.TwoWay, source: source));
+		}
+
+		if (start is PlainTwoWayStart.LocalValueSetAfterTheBinding)
+		{
+			view.SetValue(property, originalValue);
+		}
+
+		var distance = MatrixValues.GetDistanceAtWhichTheHandlerRejectsOrClamps(property);
+		var gridStep = MatrixValues.GetGridStep(property);
+		var lastAcceptedValue = originalValue;
+		var answers = 0;
+		var isTheRunPlaying = true;
+		using var cancellation = new CancellationTokenSource();
+
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != property.PropertyName || !isTheRunPlaying)
+			{
+				return;
+			}
+
+			var value = rig.GetValue(property);
+			double? answer = frameHandler switch
+			{
+				FrameHandler.SnapsFramesThatLeaveTheGrid when SnapToTheGrid(value, gridStep) != value => SnapToTheGrid(value, gridStep),
+				FrameHandler.ClampsFrames when Math.Abs(value - originalValue) > distance => originalValue + (Math.Sign(value - originalValue) * distance),
+				FrameHandler.RejectsFramesWithThePreviousValue when Math.Abs(value - originalValue) > distance => lastAcceptedValue,
+				_ => null
+			};
+
+			if (answer is double handlersAnswer)
+			{
+				answers++;
+				view.SetValue(property, handlersAnswer);
+			}
+			else
+			{
+				lastAcceptedValue = value;
+			}
+
+			if (ending is HandlerEnding.TokenCancelledInsideAFramesPropertyChanged && rig.IsFiringAFrame && rig.FrameCount >= frameOfTheCancellation && !cancellation.IsCancellationRequested)
+			{
+				cancellation.Cancel();
+			}
+		};
+
+		var runTask = MatrixAnimations.Create(animation).Animate(view, cancellation.Token);
+		rig.PumpUntil(() => runTask.IsCompleted && view.GetTickingAnimationCount() is 0, () =>
+		{
+			if (ending is HandlerEnding.TokenCancelledBetweenFrames && !runTask.IsCompleted && rig.FrameCount >= frameOfTheCancellation && !cancellation.IsCancellationRequested)
+			{
+				cancellation.Cancel();
+			}
+		});
+		rig.PumpQuietFrames();
+		isTheRunPlaying = false;
+
+		var endValue = rig.GetValue(property);
+		var isInSyncAtTheEnd = rig.IsInSync(property);
+		var sourceAtTheEnd = source.Value;
+		var syncAtTheEnd = rig.DescribeSync(property);
+		view.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = MatrixValues.GetLaterStyleValue(property) } } };
+		rig.RunPostedWork();
+
+		return new FrameHandlerRun(endValue, sourceAtTheEnd, answers, isInSyncAtTheEnd, rig.IsInSync(property),
+			FormattableString.Invariant($"original {originalValue}, answers {answers}, at the end {syncAtTheEnd}, source {sourceAtTheEnd}, after a later Style {rig.DescribeSync(property)}, {runTask.Status}"));
+	}
+
+	static void AddTheStateTheWriterEnters(Label target, BindableProperty property, AnsweringSource answeringSource)
+	{
+		var selected = new VisualState { Name = MatrixValues.StateTheWriterEnters };
+		selected.Setters.Add(new Setter { Property = property, Value = GetAFixedValueOf(answeringSource, property, MatrixValues.GetEnteredStateValue(property)) });
+		VisualStateManager.SetVisualStateGroups(target, [new VisualStateGroup { Name = "CommonStates", States = { new VisualState { Name = MatrixValues.NormalState }, selected } }]);
+		VisualStateManager.GoToState(target, MatrixValues.NormalState);
+	}
+
+	static void WriteInsideAFrame(Label target, BindableProperty property, OtherWriteInsideAFrame otherWrite)
+	{
+		switch (otherWrite)
+		{
+			case OtherWriteInsideAFrame.VisualStateEntered:
+				VisualStateManager.GoToState(target, MatrixValues.StateTheWriterEnters);
+				break;
+
+			case OtherWriteInsideAFrame.AppClearsTheValue:
+				target.ClearValue(property);
+				break;
+
+			default:
+				target.SetValue(property, MatrixValues.GetOtherWritersValue(property, MatrixValues.GetLocalStartValue(property)));
+				break;
+		}
+	}
+
 	// The rows start from a value that the source keeps as it is, so without the run the source and the view agree
-	static double GetAFixedValueOf(AnsweringSource answeringSource, BindableProperty property, double value) => answeringSource is AnsweringSource.ConverterThatRoundsToWholeNumbers or AnsweringSource.IntViewModel
+	static double GetAFixedValueOf(AnsweringSource answeringSource, BindableProperty property, double value) => answeringSource is AnsweringSource.ConverterThatRoundsToWholeNumbers or AnsweringSource.IntViewModel or AnsweringSource.IntViewModelThatRaisesOnlyForChanges
 		? Math.Round(value)
 		: value;
 
 	static Func<double, double> GetConvertBack(AnsweringSource answeringSource, BindableProperty property, double originalValue) => answeringSource switch
 	{
 		AnsweringSource.ConverterThatRoundsToWholeNumbers => Math.Round,
-		AnsweringSource.IntViewModel => value => (int)Math.Round(value, MidpointRounding.ToEven),
+		AnsweringSource.IntViewModel or AnsweringSource.IntViewModelThatRaisesOnlyForChanges => value => (int)Math.Round(value, MidpointRounding.ToEven),
 		AnsweringSource.ViewModelThatClampsAndIgnoresUnchangedValues => value => ClampingViewModel.Clamp(property, originalValue, value),
 		AnsweringSource.ConverterThatRoundsToHundredths => value => HundredthsConverter.Round(property, value),
 		_ => value => value
@@ -216,6 +528,12 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 				var intViewModel = new IntViewModel { Value = (int)originalValue };
 				target.SetBinding(property, new Binding(nameof(IntViewModel.Value), BindingMode.TwoWay, new LoggingConverter(value => Math.Round(value, MidpointRounding.ToEven), answerLog, value => (int)value), source: intViewModel));
 				readSource = () => intViewModel.Value;
+				break;
+
+			case AnsweringSource.IntViewModelThatRaisesOnlyForChanges:
+				var changeOnlyViewModel = new IntViewModelThatRaisesOnlyForChanges(answerLog) { Value = (int)originalValue };
+				target.SetBinding(property, new Binding(nameof(IntViewModelThatRaisesOnlyForChanges.Value), BindingMode.TwoWay, new ConverterThatHandsThePushedValueOver(changeOnlyViewModel), source: changeOnlyViewModel));
+				readSource = () => changeOnlyViewModel.Value;
 				break;
 
 			case AnsweringSource.ViewModelThatClampsAndIgnoresUnchangedValues:
@@ -299,6 +617,86 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		return rows;
 	}
 
+	static TheoryData<string, FrameHandler, PlainTwoWayStart, HandlerEnding, string> BuildHandlerUnderAPlainTwoWayBindingRows()
+	{
+		var rows = new TheoryData<string, FrameHandler, PlainTwoWayStart, HandlerEnding, string>();
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var frameHandler in Enum.GetValues<FrameHandler>())
+			{
+				foreach (var start in Enum.GetValues<PlainTwoWayStart>())
+				{
+					foreach (var ending in Enum.GetValues<HandlerEnding>())
+					{
+						foreach (var timing in Enum.GetValues<TickerTiming>())
+						{
+							rows.Add(animation.ToString(), frameHandler, start, ending, timing.ToString());
+						}
+					}
+				}
+			}
+		}
+
+		return rows;
+	}
+
+	static TheoryData<string, AnsweringSource, LowerValue, OtherWriteInsideAFrame, int, Ending, string> BuildOtherWriteInsideAFrameRows()
+	{
+		var rows = new TheoryData<string, AnsweringSource, LowerValue, OtherWriteInsideAFrame, int, Ending, string>();
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var answeringSource in new[] { AnsweringSource.ConverterThatRoundsToWholeNumbers, AnsweringSource.IntViewModel, AnsweringSource.IntViewModelThatRaisesOnlyForChanges, AnsweringSource.PlainSource })
+			{
+				foreach (var lowerValue in Enum.GetValues<LowerValue>())
+				{
+					foreach (var otherWrite in Enum.GetValues<OtherWriteInsideAFrame>())
+					{
+						foreach (var frame in new[] { 3, 6 })
+						{
+							foreach (var ending in Enum.GetValues<Ending>())
+							{
+								foreach (var timing in Enum.GetValues<TickerTiming>())
+								{
+									rows.Add(animation.ToString(), answeringSource, lowerValue, otherWrite, frame, ending, timing.ToString());
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
+		return rows;
+	}
+
+	static TheoryData<string, AnsweringSource, LowerValue, Ending, string> BuildRemovedBindingRows()
+	{
+		var rows = new TheoryData<string, AnsweringSource, LowerValue, Ending, string>();
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var answeringSource in new[] { AnsweringSource.ConverterThatRoundsToWholeNumbers, AnsweringSource.IntViewModel, AnsweringSource.IntViewModelThatRaisesOnlyForChanges })
+			{
+				foreach (var lowerValue in Enum.GetValues<LowerValue>())
+				{
+					foreach (var ending in Enum.GetValues<Ending>())
+					{
+						foreach (var timing in Enum.GetValues<TickerTiming>())
+						{
+							rows.Add(animation.ToString(), answeringSource, lowerValue, ending, timing.ToString());
+						}
+					}
+				}
+			}
+		}
+
+		return rows;
+	}
+
+	readonly record struct FrameHandlerRun(double EndValue, double SourceAtTheEnd, int Answers, bool IsInSyncAtTheEnd, bool IsInSyncAfterALaterStyle, string Description);
+
 	// Stores hundredths of a unit, or whole degrees and units for rotations and translations, as a slider bound to a view model often does
 	static class HundredthsConverter
 	{
@@ -327,6 +725,8 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 
 		public bool HasAnsweredTwoChangedValuesInARowWithAnotherValue => answers.Zip(answers.Skip(1)).Any(pair => IsAnotherValue(pair.First) && IsAnotherValue(pair.Second));
 
+		public double? LastAnswer => answers.LastOrDefault(answer => answer.Answered is not null).Answered;
+
 		public void Record(double pushed, double? answered)
 		{
 			if (isAFrameFiring())
@@ -354,6 +754,48 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 			answerLog.Record(number, answer);
 
 			return toTheSourcesType is null ? answer : toTheSourcesType(answer);
+		}
+	}
+
+	// An ObservableObject's SetProperty raises PropertyChanged only for a change, so the source answers only a value that moves its whole number
+	sealed class IntViewModelThatRaisesOnlyForChanges(AnswerLog answerLog) : INotifyPropertyChanged
+	{
+		public event PropertyChangedEventHandler? PropertyChanged;
+
+		public double ValueThatTheViewPushed { get; set; } = double.NaN;
+
+		public int Value
+		{
+			get;
+			set
+			{
+				if (value == field)
+				{
+					answerLog.Record(ValueThatTheViewPushed, null);
+					return;
+				}
+
+				field = value;
+				answerLog.Record(ValueThatTheViewPushed, value);
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+			}
+		}
+	}
+
+	// .NET MAUI converts the double to an int the same way, rounding a midpoint to even
+	sealed class ConverterThatHandsThePushedValueOver(IntViewModelThatRaisesOnlyForChanges viewModel) : IValueConverter
+	{
+		public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value is int number ? (double)number : value;
+
+		public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+		{
+			if (value is not double number)
+			{
+				return value;
+			}
+
+			viewModel.ValueThatTheViewPushed = number;
+			return (int)Math.Round(number, MidpointRounding.ToEven);
 		}
 	}
 
