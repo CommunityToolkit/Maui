@@ -16,6 +16,9 @@ sealed class AnimatedValueWriter
 	// in one queue with the other writers' writes made there
 	readonly List<double> valuesWrittenInTheCurrentWrite = [];
 
+	// A run's write of the value shown lands in the drain without a PropertyChanged, so the box a PropertyChanging finds can be that write's, at the handler's specificity
+	readonly List<object> boxesWrittenInTheCurrentWrite = [];
+
 	// A run that an earlier PropertyChanged handler starts inside the write writes the value that PropertyChanged shows, but BindableObject queues it behind that write,
 	// where it lands without a PropertyChanged: until another value shows, a PropertyChanged that shows it is another writer's
 	readonly List<int> indicesOfTheRunsWritesQueuedAtTheValueShown = [];
@@ -303,6 +306,7 @@ sealed class AnimatedValueWriter
 		object box = value;
 		writeDepth++;
 		valuesWrittenInTheCurrentWrite.Add(value);
+		boxesWrittenInTheCurrentWrite.Add(box);
 
 		if (isOutermostWrite)
 		{
@@ -343,6 +347,7 @@ sealed class AnimatedValueWriter
 				// A run started inside this write writes there too, so the value it lands on is no answer either, even one rounding step from the frame
 				wasWrittenAgainByTheRuns = valuesWrittenInTheCurrentWrite.LastIndexOf(value) > 0 || valuesWrittenInTheCurrentWrite.LastIndexOf(ReadValue()) > 0;
 				valuesWrittenInTheCurrentWrite.Clear();
+				boxesWrittenInTheCurrentWrite.Clear();
 				indicesOfTheRunsWritesQueuedAtTheValueShown.Clear();
 			}
 		}
@@ -482,7 +487,7 @@ sealed class AnimatedValueWriter
 		}
 
 		var storedValue = view.GetValue(property);
-		doesTheNextChangeRankBelowTheRunsWrites = !IsSameStoredValue(storedValue, lastSeenValue);
+		doesTheNextChangeRankBelowTheRunsWrites = !IsSameStoredValue(storedValue, lastSeenValue) && !boxesWrittenInTheCurrentWrite.Exists(box => ReferenceEquals(box, storedValue));
 		valueFoundUnderTheRunsWritesByTheNextChange = (double)storedValue;
 	}
 
