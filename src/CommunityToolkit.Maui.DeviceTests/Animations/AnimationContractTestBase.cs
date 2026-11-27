@@ -1525,8 +1525,9 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
-	// A TwoWay binding whose source rounds every value answers each change with another value, so the run ends with an end write of the original value, which the source
-	// answers with that same value, and nothing is left above the local value under the binding for a later Style to uncover (AnimationWriteContract.md, Other writer)
+	// A TwoWay binding whose source rounds every value, once it answered two changes in a row with another value, makes the run end with an end write of the original value,
+	// which the source answers with that same value, so nothing is left above the local value under the binding for a later Style to uncover (AnimationWriteContract.md, Other writer).
+	// The cancel waits for those two answers: a run cancelled after one answer ends at it, above the local value (limit L10)
 	[Fact]
 	public async Task TwoWayBindingWhoseSourceRoundsEveryValueCancelledMidRunEndsAtTheOriginalValueInSync()
 	{
@@ -1534,8 +1535,9 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 		var view = CreateAnimatedView(OriginalValues);
 		var originalValue = GetOriginalPeakValue();
+		var converter = new RoundingConverterThatLogsItsAnswers(PeakProperty);
 		var source = new ValueSource { Value = originalValue };
-		view.SetBinding(PeakProperty, new Binding(nameof(ValueSource.Value), BindingMode.TwoWay, new RoundingConverter(PeakProperty), source: source));
+		view.SetBinding(PeakProperty, new Binding(nameof(ValueSource.Value), BindingMode.TwoWay, converter, source: source));
 
 		// Set after the binding, so it stays a local value under the binding's answers
 		view.SetValue(PeakProperty, originalValue);
@@ -1545,18 +1547,72 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		await RunLoadedAsync(view, async (handler, _) =>
 		{
 			using var cancellation = new CancellationTokenSource();
-			var runTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view, cancellation.Token), cancellation.Cancel);
+			var runTask = await StartAndActMidRunAsync(view, PeakProperty, values => IsMidRun(values[^1]) && !IsAtPeak(values[^1]) && converter.HasAnsweredTwoChangedValuesInARowWithAnotherValue, () =>
+			{
+				// A missed run whose source answered only once ends at that answer (limit L10), so each attempt starts from the original value again
+				source.Value = originalValue;
+				view.SetValue(PeakProperty, originalValue);
+				converter.ForgetTheAnswers();
+				return CreateAnimation().Animate(view, cancellation.Token);
+			}, cancellation.Cancel);
 			var runException = await Record.ExceptionAsync(() => runTask.WaitAsync(waitTimeout));
+			var moment = $"after a run under a source that rounds every value, whose token was cancelled mid-run once the source answered two changes in a row (the source's answers: {converter.DescribeAnswers()})";
 
 			Assert.IsType<OperationCanceledException>(runException, exactMatch: false);
-			AssertThePeakPropertyIs(view, originalValue, "after a run under a source that rounds every value, whose token was cancelled mid-run");
-			AssertTheTwoWaySourceHoldsTheViewsValue(view, source, "after a run under a source that rounds every value, whose token was cancelled mid-run");
-			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a run under a source that rounds every value, whose token was cancelled mid-run");
+			AssertThePeakPropertyIs(view, originalValue, moment);
+			AssertTheTwoWaySourceHoldsTheViewsValue(view, source, moment);
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, moment);
 
 			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = PeakProperty, Value = GetValueBeyondTheOriginalValue() } } };
 
 			AssertThePeakPropertyIs(view, originalValue, "after a later Style: the local value under the binding outranks it");
 			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a later Style");
+		});
+	}
+
+	// A source that rounds every value and posts its PropertyChanged, as a view model that raises it through Dispatcher.Dispatch does, makes .NET MAUI write each frame
+	// back rounded between frames: the run ends at the frame written again, and a translation must not ride on it (AnimationWriteContract.md L9, Translation frames)
+	[Fact]
+	public async Task TwoWaySourceThatRoundsEveryValueAndPostsItsPropertyChangedKeepsTheViewInSyncAndATranslationWithinItsOffsets()
+	{
+		// A source that stores whole units writes a translation's frame back at most half a unit off
+		const double halfAUnit = 0.5;
+
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var originalValue = GetOriginalPeakValue();
+		var source = new RoundingSourceThatPostsItsPropertyChanged(PeakProperty, view.Dispatcher) { Value = originalValue };
+		view.SetBinding(PeakProperty, new Binding(nameof(RoundingSourceThatPostsItsPropertyChanged.Value), BindingMode.TwoWay, source: source));
+		var largestDistanceOfTheKeyframes = Math.Abs(PeakValue - originalValue);
+		var notifiedValues = new List<double>();
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == PeakProperty.PropertyName)
+			{
+				lastNotifiedValue = (double)view.GetValue(PeakProperty);
+				notifiedValues.Add(lastNotifiedValue);
+			}
+		};
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+
+			// The source's PropertyChanged for the run's last writes lands after the run ended
+			await WaitForTickerFramesAsync(view);
+
+			var moment = $"after a run under a source that rounds every value and posts its PropertyChanged (values {string.Join(", ", notifiedValues.Select(FormatNativeValue))})";
+			Assert.True(source.Value.Equals((double)view.GetValue(PeakProperty)), $"The TwoWay binding's source holds {source.Value}, but the view's {PeakProperty.PropertyName} is {view.GetValue(PeakProperty)} ({moment}).");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, moment);
+
+			if (PeakProperty == VisualElement.TranslationXProperty || PeakProperty == VisualElement.TranslationYProperty)
+			{
+				var indexOutOfRange = notifiedValues.FindIndex(notified => Math.Abs(notified - originalValue) > largestDistanceOfTheKeyframes + halfAUnit + peakTolerance);
+				Assert.True(indexOutOfRange < 0, $"The view showed {(indexOutOfRange < 0 ? 0 : notifiedValues[indexOutOfRange])}, farther than {largestDistanceOfTheKeyframes + halfAUnit} from its original {originalValue}: the translation rode on its own frames written again ({moment}).");
+			}
 		});
 	}
 
@@ -2042,14 +2098,22 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		public double Value { get; set; }
 	}
 
-	// Rounds to hundredths of a unit, or to whole degrees and device-independent units, as a slider bound to a view model often does
-	sealed class RoundingConverter(BindableProperty property) : IValueConverter
+	// Stores hundredths of a unit, or whole degrees and device-independent units, and raises PropertyChanged through the dispatcher, which runs it after the setter returned
+	sealed class RoundingSourceThatPostsItsPropertyChanged(BindableProperty property, IDispatcher dispatcher) : INotifyPropertyChanged
 	{
 		readonly int digits = property == VisualElement.OpacityProperty || property == VisualElement.ScaleProperty || property == VisualElement.ScaleXProperty || property == VisualElement.ScaleYProperty ? 2 : 0;
 
-		public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value;
+		public event PropertyChangedEventHandler? PropertyChanged;
 
-		public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => value is double number ? Math.Round(number, digits) : value;
+		public double Value
+		{
+			get;
+			set
+			{
+				field = Math.Round(value, digits);
+				dispatcher.Dispatch(() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value))));
+			}
+		}
 	}
 
 	// Logs what it answered to each value the view pushed, so a test can tell which end rule the run followed (AnimationWriteContract.md, Other writer)
