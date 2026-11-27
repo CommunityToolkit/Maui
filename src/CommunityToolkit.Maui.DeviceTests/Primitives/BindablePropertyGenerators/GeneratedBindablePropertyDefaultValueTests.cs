@@ -68,6 +68,14 @@ public sealed class GeneratedBindablePropertyDefaultValueTests : CommunityToolki
 	}
 
 	[Fact]
+	public void NumberInitializer_OnThicknessProperty_DefaultsToTheUniformThickness()
+	{
+		var host = new DeviceConvertedInitializerHost();
+
+		AotSafeAssert.Equal(new Thickness(10), host.Margin2);
+	}
+
+	[Fact]
 	public void NamedConstructorArguments_KeepTheirOrderInTheDefault()
 	{
 		var host = new DeviceNamedArgumentHost();
@@ -171,6 +179,9 @@ public partial class DeviceConvertedInitializerHost : View
 
 	[BindableProperty]
 	public partial ImageSource Source { get; set; } = "a.png";
+
+	[BindableProperty]
+	public partial Thickness Margin2 { get; set; } = 10;
 }
 
 public partial class DeviceNamedArgumentHost : View

@@ -26,7 +26,7 @@ public sealed class GeneratedBindablePropertyCreatorTests : CommunityToolkitHand
 		var valueSetOnHost = new List<int> { 1 };
 		host.Items = valueSetOnHost;
 
-		Assert.Empty(new DeviceCreatorHost().Items);
+		AotSafeAssert.Empty(new DeviceCreatorHost().Items);
 		new DeviceCreatorHost().Items = [];
 
 		Assert.Same(valueSetOnHost, host.Items);
