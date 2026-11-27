@@ -85,7 +85,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 				diagnostics.AddRange(value.Diagnostics.AsSpan().ToArray());
 			}
 
-			var combinedClassInfo = new ClassInformation(className, values[0].ClassInformation.DeclaredAccessibility, containingNamespace, containingTypes, genericTypeParameters, values[0].ClassInformation.ContainingTypeKeywords, values[0].ClassInformation.TypeIdentity);
+			var combinedClassInfo = new ClassInformation(className, values[0].ClassInformation.DeclaredAccessibility, containingNamespace, containingTypes, genericTypeParameters, values[0].ClassInformation.ContainingTypeKeywords, values[0].ClassInformation.TypeIdentity, values[0].ClassInformation.HostKeyword);
 			typeOutputs.Add(new BindablePropertyTypeOutput(hintNames[typeIdentity], new BindablePropertySemanticValues(combinedClassInfo, bindableProperties.ToImmutable(), diagnostics.ToImmutable())));
 		}
 
@@ -139,7 +139,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			classNameWithGenerics = string.Concat(value.ClassInformation.ClassName, "<", value.ClassInformation.GenericTypeParameters, ">");
 		}
 
-		sb.Append(value.ClassInformation.DeclaredAccessibility).Append(" partial class ").Append(classNameWithGenerics).Append("\n{\n\n");
+		sb.Append(value.ClassInformation.DeclaredAccessibility).Append(" partial ").Append(value.ClassInformation.EffectiveHostKeyword).Append(' ').Append(classNameWithGenerics).Append("\n{\n\n");
 
 		var helperClassMembers = new StringBuilder(256);
 		var helperNames = new HashSet<string>();
@@ -315,11 +315,14 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		sb.Append(info.PropertyAccessibility)
 			.Append(" ")
 			.Append(info.NewKeywordText)
+			.Append(info.ModifierText)
 			.Append("partial ")
 			.Append(formattedReturnType)
 			.Append(' ')
 			.Append(sanitizedPropertyName)
-			.Append("\n{\nget => ");
+			.Append("\n{\n")
+			.Append(info.GetterAccessibility)
+			.Append("get => ");
 
 		if (info.HasInitializer)
 		{
@@ -344,7 +347,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		if (info.SetterAccessibility is not null)
 		{
 			sb.Append(info.SetterAccessibility)
-				.Append("set => SetValue(")
+				.Append(info.IsInitOnly ? "init => SetValue(" : "set => SetValue(")
 				.Append(info.IsReadOnlyBindableProperty ? info.BindablePropertyKeyName : info.BindablePropertyName)
 				.Append(", value);\n");
 		}
@@ -381,7 +384,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		// Extract generic type parameters
 		var genericTypeParameters = GetGenericTypeParameters(propertySymbol.ContainingType);
 
-		var propertyInfo = new ClassInformation(className, classAccessibility, @namespace, containingTypes, genericTypeParameters, GeneratedTypeNames.GetContainingTypeKeywords(propertySymbol.ContainingType), GeneratedTypeNames.GetTypeIdentity(propertySymbol.ContainingType));
+		var propertyInfo = new ClassInformation(className, classAccessibility, @namespace, containingTypes, genericTypeParameters, GeneratedTypeNames.GetContainingTypeKeywords(propertySymbol.ContainingType), GeneratedTypeNames.GetTypeIdentity(propertySymbol.ContainingType), GeneratedTypeNames.GetKeyword(propertySymbol.ContainingType));
 
 		var declarationDiagnostic = GetDeclarationDiagnostic(propertySymbol, propertyDeclarationSyntax, hasInitializer);
 		if (declarationDiagnostic is not null)
@@ -434,7 +437,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		}
 
 		var containingType = indexerSymbol.ContainingType;
-		var classInformation = new ClassInformation(containingType.Name, SyntaxFacts.GetText(containingType.DeclaredAccessibility), containingType.ContainingNamespace.ToDisplayString(), GetContainingTypes(containingType), GetGenericTypeParameters(containingType), GeneratedTypeNames.GetContainingTypeKeywords(containingType), GeneratedTypeNames.GetTypeIdentity(containingType));
+		var classInformation = new ClassInformation(containingType.Name, SyntaxFacts.GetText(containingType.DeclaredAccessibility), containingType.ContainingNamespace.ToDisplayString(), GetContainingTypes(containingType), GetGenericTypeParameters(containingType), GeneratedTypeNames.GetContainingTypeKeywords(containingType), GeneratedTypeNames.GetTypeIdentity(containingType), GeneratedTypeNames.GetKeyword(containingType));
 		var diagnostic = DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.BindablePropertyOnIndexer, indexerDeclarationSyntax.ThisKeyword.GetLocation(), indexerSymbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat));
 
 		return new(classInformation, ImmutableArray<BindablePropertyModel>.Empty, ImmutableArray.Create(diagnostic));
@@ -575,6 +578,52 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		};
 	}
 
+	static string GetModifierText(IPropertySymbol propertySymbol)
+	{
+		var modifiers = new StringBuilder();
+		if (propertySymbol.IsRequired)
+		{
+			modifiers.Append("required ");
+		}
+
+		if (propertySymbol.IsVirtual)
+		{
+			modifiers.Append("virtual ");
+		}
+
+		if (propertySymbol.IsSealed)
+		{
+			modifiers.Append("sealed ");
+		}
+
+		if (propertySymbol.IsOverride)
+		{
+			modifiers.Append("override ");
+		}
+
+		return modifiers.ToString();
+	}
+
+	// A partial implementation must repeat a restricted getter exactly, otherwise the compiler reports CS8799.
+	static string GetGetterAccessibility(IPropertySymbol propertySymbol)
+	{
+		var getterAccessibility = propertySymbol.GetMethod?.DeclaredAccessibility;
+		if (getterAccessibility is null || getterAccessibility == propertySymbol.DeclaredAccessibility)
+		{
+			return string.Empty;
+		}
+
+		return getterAccessibility switch
+		{
+			Accessibility.Private => "private ",
+			Accessibility.ProtectedAndInternal => "private protected ",
+			Accessibility.Protected => "protected ",
+			Accessibility.Internal => "internal ",
+			Accessibility.ProtectedOrInternal => "protected internal ",
+			_ => string.Empty
+		};
+	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static string GetPropertyAccessibility(IPropertySymbol propertySymbol) => propertySymbol.DeclaredAccessibility switch
 	{
@@ -660,7 +709,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		// Nullable Reference Types cannot be used in the `typeof()` operator
 		var nonNullableReturnTypeName = GetFormattedReturnType(ConvertToNonNullableTypeSymbol(returnType));
 
-		return new BindablePropertyModel(propertyName, GetFormattedReturnType(returnType), nonNullableReturnTypeName, declaringType.ToString(), defaultBindingMode, validateValueMethodName, propertyChangedMethodName, propertyChangingMethodName, coerceValueMethodName, defaultValueCreatorMethodName, newKeywordText, isReadOnly, setterAccessibility, hasInitializer, propertyAccessibility, effectiveResolvedInitializer, IsObsolete(propertySymbol));
+		return new BindablePropertyModel(propertyName, GetFormattedReturnType(returnType), nonNullableReturnTypeName, declaringType.ToString(), defaultBindingMode, validateValueMethodName, propertyChangedMethodName, propertyChangingMethodName, coerceValueMethodName, defaultValueCreatorMethodName, newKeywordText, isReadOnly, setterAccessibility, hasInitializer, propertyAccessibility, effectiveResolvedInitializer, IsObsolete(propertySymbol), GetModifierText(propertySymbol), propertySymbol.SetMethod?.IsInitOnly is true, GetGetterAccessibility(propertySymbol));
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]

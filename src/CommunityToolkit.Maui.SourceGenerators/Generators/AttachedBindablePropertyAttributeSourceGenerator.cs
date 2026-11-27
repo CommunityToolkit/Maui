@@ -146,7 +146,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			classNameWithGenerics = string.Concat(value.ClassInformation.ClassName, "<", value.ClassInformation.GenericTypeParameters, ">");
 		}
 
-		sb.Append(value.ClassInformation.DeclaredAccessibility).Append(" partial class ").Append(classNameWithGenerics).Append("\n{\n\n");
+		sb.Append(value.ClassInformation.DeclaredAccessibility).Append(" partial ").Append(value.ClassInformation.EffectiveHostKeyword).Append(' ').Append(classNameWithGenerics).Append("\n{\n\n");
 
 		// Build fully-qualified declaring type name
 		var fullDeclaringType = BuildFullyQualifiedTypeName(value.ClassInformation, classNameWithGenerics);
@@ -358,7 +358,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static AttachedBindablePropertySemanticValues SemanticTransform(GeneratorAttributeSyntaxContext context, CancellationToken cancellationToken)
 	{
-		var classDeclarationSyntax = (ClassDeclarationSyntax)context.TargetNode;
+		var classDeclarationSyntax = (TypeDeclarationSyntax)context.TargetNode;
 		var semanticModel = context.SemanticModel;
 		var classSymbol = (INamedTypeSymbol?)ModelExtensions.GetDeclaredSymbol(semanticModel, classDeclarationSyntax, cancellationToken);
 
@@ -398,7 +398,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		// Extract generic type parameters
 		var genericTypeParameters = GetGenericTypeParameters(classSymbol);
 
-		var classInfo = new ClassInformation(className, classAccessibility, @namespace, containingTypes, genericTypeParameters, GeneratedTypeNames.GetContainingTypeKeywords(classSymbol), GeneratedTypeNames.GetTypeIdentity(classSymbol));
+		var classInfo = new ClassInformation(className, classAccessibility, @namespace, containingTypes, genericTypeParameters, GeneratedTypeNames.GetContainingTypeKeywords(classSymbol), GeneratedTypeNames.GetTypeIdentity(classSymbol), GeneratedTypeNames.GetKeyword(classSymbol));
 
 		var attachedBindablePropertyModels = ImmutableArray.CreateBuilder<AttachedBindablePropertyModel>(attributes.Length);
 		var diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
@@ -789,7 +789,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 	static bool IsNonEmptyClassDeclarationSyntax(SyntaxNode node, CancellationToken cancellationToken)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
-		return node is ClassDeclarationSyntax { AttributeLists.Count: > 0 };
+		return node is ClassDeclarationSyntax { AttributeLists.Count: > 0 } or RecordDeclarationSyntax { AttributeLists.Count: > 0 };
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]

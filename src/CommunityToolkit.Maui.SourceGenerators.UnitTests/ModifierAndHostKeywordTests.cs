@@ -1,0 +1,142 @@
+using Xunit;
+
+namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
+
+public class ModifierAndHostKeywordTests : BaseTest
+{
+	const string sourcePrefix =
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace Probe;
+
+		public class VirtualBase : View
+		{
+			public virtual string A { get; set; } = "";
+		}
+
+		""";
+
+	public static TheoryData<string, string> ModifierCases { get; } = CreateModifierCases();
+
+	[Theory]
+	[MemberData(nameof(ModifierCases))]
+	public void BindablePropertyWithModifier_GeneratesCodeThatCompilesCleanly(string cultureName, string declaration)
+	{
+		GeneratedCodeCompilation.AssertCompilesCleanly(sourcePrefix + declaration, cultureName, "Probe.");
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void BindablePropertyWithModifiers_CopiesModifiersAndInitAccessorIntoGeneratedPartial(string cultureName)
+	{
+		const string source = sourcePrefix +
+			"""
+			public partial class Shapes : VirtualBase
+			{
+				[BindableProperty]
+				public override partial string A { get; set; } = "o";
+
+				[BindableProperty]
+				public new virtual partial int B { get; set; }
+
+				[BindableProperty]
+				public required partial string C { get; init; }
+
+				[BindableProperty]
+				public partial int D { private get; set; }
+			}
+			""";
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		var generated = Assert.Single(result.Sources, static source => source.Key.Contains("Shapes", StringComparison.Ordinal)).Value;
+		Assert.Contains("public override partial string A", generated, StringComparison.Ordinal);
+		Assert.Contains("public new virtual partial int B", generated, StringComparison.Ordinal);
+		Assert.Contains("public required partial string C", generated, StringComparison.Ordinal);
+		Assert.Contains("init => SetValue(", generated, StringComparison.Ordinal);
+		Assert.Contains("private get =>", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[MemberData(nameof(HostCases))]
+	public void AttachedBindablePropertyOnHost_EmitsTheHostsRealKeywordAndCompilesCleanly(string cultureName, string source, string expectedHeader)
+	{
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains(result.Sources.Values, generated => generated.Contains(expectedHeader, StringComparison.Ordinal));
+	}
+
+	public static TheoryData<string, string, string> HostCases { get; } = CreateHostCases();
+
+	static TheoryData<string, string> CreateModifierCases()
+	{
+		var declarations = new[]
+		{
+			"public partial class VirtualView : View { [BindableProperty] public virtual partial string A { get; set; } = \"a\"; }",
+			"public partial class OverrideView : VirtualBase { [BindableProperty] public override partial string A { get; set; } = \"b\"; }",
+			"public partial class SealedOverrideView : VirtualBase { [BindableProperty] public sealed override partial string A { get; set; } = \"c\"; }",
+			"public partial class RequiredView : View { [BindableProperty] public required partial string A { get; set; } }",
+			"public partial class InitView : View { [BindableProperty] public partial int Foo { get; init; } }",
+			"public partial class RequiredInitView : View { [BindableProperty] public required partial string Foo { get; init; } }",
+			"public partial class NewVirtualView : VirtualBase { [BindableProperty] public new virtual partial string A { get; set; } = \"d\"; }",
+			"public partial class PrivateGetView : View { [BindableProperty] public partial int Foo { private get; set; } }",
+			"public partial class InternalGetView : View { [BindableProperty] public partial int Foo { internal get; set; } }"
+		};
+
+		var data = new TheoryData<string, string>();
+		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
+		{
+			foreach (var declaration in declarations)
+			{
+				data.Add(cultureName, declaration);
+			}
+		}
+
+		return data;
+	}
+
+	static TheoryData<string, string, string> CreateHostCases()
+	{
+		var hosts = new (string Source, string ExpectedHeader)[]
+		{
+			("[AttachedBindableProperty<int>(\"Foo\")] public partial record Host { }", "partial record Host"),
+			("[AttachedBindableProperty<int>(\"Foo\")] public partial record class Host { }", "partial record Host"),
+			("public partial record Host { [AttachedBindableProperty<int>(\"Foo\")] public Host() { } }", "partial record Host"),
+			("public partial record struct Host { [AttachedBindableProperty<int>(\"Foo\")] public Host(int value) : this() { } }", "partial record struct Host"),
+			("public partial struct Host { [AttachedBindableProperty<int>(\"Foo\")] public Host(int value) { } }", "partial struct Host"),
+			("public partial class Outer { public partial record Host { [AttachedBindableProperty<int>(\"Foo\")] public Host() { } } }", "partial record Host")
+		};
+
+		var data = new TheoryData<string, string, string>();
+		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
+		{
+			foreach (var (source, expectedHeader) in hosts)
+			{
+				data.Add(cultureName, $$"""
+					using CommunityToolkit.Maui;
+					using Microsoft.Maui.Controls;
+
+					namespace Probe;
+
+					{{source}}
+
+					public static class Caller
+					{
+						public static BindableProperty Property => {{GetHostAccessPath(source)}}.FooProperty;
+					}
+					""", expectedHeader);
+			}
+		}
+
+		return data;
+	}
+
+	static string GetHostAccessPath(string source) => source.StartsWith("public partial class Outer", StringComparison.Ordinal) ? "Outer.Host" : "Host";
+}

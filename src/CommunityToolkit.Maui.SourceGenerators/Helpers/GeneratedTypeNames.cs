@@ -69,7 +69,7 @@ static class GeneratedTypeNames
 		return hash.ToString("x8", CultureInfo.InvariantCulture);
 	}
 
-	static string GetKeyword(INamedTypeSymbol type) => type.TypeKind switch
+	public static string GetKeyword(INamedTypeSymbol type) => type.TypeKind switch
 	{
 		TypeKind.Struct => type.IsRecord ? "record struct" : "struct",
 		TypeKind.Interface => "interface",
