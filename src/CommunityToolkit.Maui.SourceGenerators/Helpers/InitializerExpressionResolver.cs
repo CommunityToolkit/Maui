@@ -18,27 +18,179 @@ static class InitializerExpressionResolver
 	/// </summary>
 	public static bool TryResolve(ExpressionSyntax expression, SemanticModel semanticModel, [NotNullWhen(true)] out string? resolvedExpressionString)
 	{
-		// Try symbolic resolution first, preserves readable identifiers like float.Epsilon
-		if (TryResolveExpression(expression, semanticModel, out var resolved))
+		var typeInfo = semanticModel.GetTypeInfo(expression);
+		var conversion = semanticModel.GetConversion(expression);
+
+		// The resolved text keeps the source type, which BindableProperty.Create rejects, and a cast would share one converted instance
+		// (ImageSource = "a.png" creates a mutable FileImageSource), so the creator evaluates it per instance.
+		if (conversion.IsUserDefined)
 		{
-			resolvedExpressionString = resolved;
-			return true;
+			resolvedExpressionString = null;
+			return false;
+		}
+
+		var hostType = semanticModel.GetEnclosingSymbol(expression.SpanStart)?.ContainingType;
+
+		// Try symbolic resolution first, preserves readable identifiers like float.Epsilon
+		if (TryResolveExpression(expression, semanticModel, hostType, out var resolved))
+		{
+			return TryConvertToPropertyType(resolved, typeInfo, conversion, out resolvedExpressionString);
 		}
 
 		// Fall back to constant folding, handles nameof(), some compiler-reduced expressions
 		var constantValue = semanticModel.GetConstantValue(expression);
 		if (constantValue.HasValue)
 		{
-			var typeInfo = semanticModel.GetTypeInfo(expression);
-			resolvedExpressionString = FormatConstantValue(constantValue.Value, typeInfo.Type);
-			return true;
+			if (ReferencesFileLocalType(typeInfo.Type))
+			{
+				resolvedExpressionString = null;
+				return false;
+			}
+
+			return TryConvertToPropertyType(FormatConstantValue(constantValue.Value, typeInfo.Type), typeInfo, conversion, out resolvedExpressionString);
 		}
 
 		resolvedExpressionString = null;
 		return false;
 	}
 
-	static bool TryResolveExpression(ExpressionSyntax expression, SemanticModel semanticModel, [NotNullWhen(true)] out string? resolvedExpressionString)
+	// BindableProperty.Create boxes the default value as-is, so an int for a double property would throw during type initialization
+	static bool TryConvertToPropertyType(string resolvedExpression, TypeInfo typeInfo, Conversion conversion, [NotNullWhen(true)] out string? convertedExpressionString)
+	{
+		var naturalType = typeInfo.Type;
+		var propertyType = typeInfo.ConvertedType;
+
+		if (naturalType is null
+			|| propertyType is null
+			|| conversion.IsIdentity
+			|| conversion.IsReference
+			|| conversion.IsBoxing
+			|| conversion.IsNullLiteral
+			|| conversion.IsDefaultLiteral
+			|| SymbolEqualityComparer.Default.Equals(naturalType, propertyType))
+		{
+			convertedExpressionString = resolvedExpression;
+			return true;
+		}
+
+		var naturalUnderlyingType = GetUnderlyingTypeOfNullable(naturalType);
+		if (SymbolEqualityComparer.Default.Equals(naturalUnderlyingType, GetUnderlyingTypeOfNullable(propertyType)))
+		{
+			convertedExpressionString = resolvedExpression;
+			return true;
+		}
+
+		if (conversion.IsNumeric || conversion.IsEnumeration || conversion.IsNullable || conversion.IsConstantExpression)
+		{
+			var qualifiedPropertyType = propertyType.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+			convertedExpressionString = $"({qualifiedPropertyType})({resolvedExpression})";
+			return true;
+		}
+
+		convertedExpressionString = null;
+		return false;
+	}
+
+	static ITypeSymbol GetUnderlyingTypeOfNullable(ITypeSymbol type) =>
+		type is INamedTypeSymbol { IsGenericType: true, ConstructedFrom.SpecialType: SpecialType.System_Nullable_T } nullableType
+			? nullableType.TypeArguments[0]
+			: type;
+
+	static bool ReferencesFileLocalType(ITypeSymbol? type)
+	{
+		switch (type)
+		{
+			case IArrayTypeSymbol arrayType:
+				return ReferencesFileLocalType(arrayType.ElementType);
+			case IPointerTypeSymbol pointerType:
+				return ReferencesFileLocalType(pointerType.PointedAtType);
+			case INamedTypeSymbol namedType:
+				for (var current = namedType; current is not null; current = current.ContainingType)
+				{
+					if (current.IsFileLocal || current.TypeArguments.Any(ReferencesFileLocalType))
+					{
+						return true;
+					}
+				}
+
+				return false;
+			default:
+				return false;
+		}
+	}
+
+	static bool IsWritePosition(IdentifierNameSyntax identifier)
+	{
+		SyntaxNode target = identifier;
+		if (target.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == identifier)
+		{
+			target = memberAccess;
+		}
+
+		switch (target.Parent)
+		{
+			case AssignmentExpressionSyntax assignment:
+				return assignment.Left == target;
+			case PrefixUnaryExpressionSyntax prefix:
+				return prefix.IsKind(SyntaxKind.PreIncrementExpression) || prefix.IsKind(SyntaxKind.PreDecrementExpression);
+			case PostfixUnaryExpressionSyntax:
+				return true;
+			case RefExpressionSyntax:
+				return true;
+			case ArgumentSyntax argument when argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword) || argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword):
+				return true;
+			case ArgumentSyntax { Parent: TupleExpressionSyntax } tupleElement:
+				return IsDeconstructionTarget(tupleElement);
+			default:
+				return false;
+		}
+	}
+
+	static bool IsDeconstructionTarget(SyntaxNode tupleElement)
+	{
+		SyntaxNode current = tupleElement;
+		while (current.Parent is ArgumentSyntax or TupleExpressionSyntax)
+		{
+			current = current.Parent;
+		}
+
+		return current.Parent is AssignmentExpressionSyntax assignment && assignment.Left == current;
+	}
+
+	// A static readonly field of the host is read while the host's own static fields (including the generated BindableProperty) initialize, which is before the user's static constructor body assigns it.
+	static bool IsAssignedByStaticConstructorOfHost(IFieldSymbol field, INamedTypeSymbol? hostType)
+	{
+		if (hostType is null || field.IsConst || !SymbolEqualityComparer.Default.Equals(field.ContainingType.OriginalDefinition, hostType.OriginalDefinition))
+		{
+			return false;
+		}
+
+		var explicitStaticConstructors = hostType.StaticConstructors.Where(static constructor => !constructor.IsImplicitlyDeclared).ToList();
+		if (explicitStaticConstructors.Count is 0)
+		{
+			return false;
+		}
+
+		var hasInitializer = field.DeclaringSyntaxReferences
+			.Select(static reference => reference.GetSyntax())
+			.OfType<VariableDeclaratorSyntax>()
+			.Any(static declarator => declarator.Initializer is not null);
+		if (!hasInitializer)
+		{
+			return true;
+		}
+
+		return explicitStaticConstructors
+			.SelectMany(static constructor => constructor.DeclaringSyntaxReferences)
+			.Select(static reference => reference.GetSyntax())
+			.SelectMany(static constructorSyntax => constructorSyntax.DescendantNodes().OfType<IdentifierNameSyntax>())
+			.Any(identifier => string.Equals(identifier.Identifier.ValueText, field.Name, StringComparison.Ordinal) && IsWritePosition(identifier));
+	}
+
+	static string EscapeKeywordIdentifier(string name) =>
+		SyntaxFacts.GetKeywordKind(name) is SyntaxKind.None ? name : $"@{name}";
+
+	static bool TryResolveExpression(ExpressionSyntax expression, SemanticModel semanticModel, INamedTypeSymbol? hostType, [NotNullWhen(true)] out string? resolvedExpressionString)
 	{
 		switch (expression)
 		{
@@ -46,7 +198,7 @@ static class InitializerExpressionResolver
 				if (literal.IsKind(SyntaxKind.DefaultLiteralExpression))
 				{
 					var defaultLiteralType = semanticModel.GetTypeInfo(literal).Type;
-					if (defaultLiteralType is not null)
+					if (defaultLiteralType is not null && !ReferencesFileLocalType(defaultLiteralType))
 					{
 						resolvedExpressionString = $"default({defaultLiteralType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})";
 						return true;
@@ -57,20 +209,23 @@ static class InitializerExpressionResolver
 				return true;
 
 			case PrefixUnaryExpressionSyntax prefixUnary:
-				if (!TryResolveExpression(prefixUnary.Operand, semanticModel, out var operand))
+				if (!TryResolveExpression(prefixUnary.Operand, semanticModel, hostType, out var operand))
 				{
 					resolvedExpressionString = null;
 					return false;
 				}
 
-				resolvedExpressionString = $"{prefixUnary.OperatorToken.Text}{operand}";
+				// Joining two prefix operators without a separator lexes "- -1" as the decrement operator "--1"
+				resolvedExpressionString = prefixUnary.Operand is PrefixUnaryExpressionSyntax
+					? $"{prefixUnary.OperatorToken.Text}({operand})"
+					: $"{prefixUnary.OperatorToken.Text}{operand}";
 				return true;
 
 			case MemberAccessExpressionSyntax memberAccess:
-				return TryResolveMemberAccess(memberAccess, semanticModel, out resolvedExpressionString);
+				return TryResolveMemberAccess(memberAccess, semanticModel, hostType, out resolvedExpressionString);
 
 			case IdentifierNameSyntax identifier:
-				return TryResolveIdentifier(identifier, semanticModel, out resolvedExpressionString);
+				return TryResolveIdentifier(identifier, semanticModel, hostType, out resolvedExpressionString);
 
 			case PredefinedTypeSyntax:
 				// Keywords like int, double, string, valid as-is in generated code
@@ -78,14 +233,14 @@ static class InitializerExpressionResolver
 				return true;
 
 			case CastExpressionSyntax castExpression:
-				if (!TryResolveExpression(castExpression.Expression, semanticModel, out var innerExpression))
+				if (!TryResolveExpression(castExpression.Expression, semanticModel, hostType, out var innerExpression))
 				{
 					resolvedExpressionString = null;
 					return false;
 				}
 
 				var castType = semanticModel.GetTypeInfo(castExpression.Type).Type;
-				if (castType is null)
+				if (castType is null || ReferencesFileLocalType(castType))
 				{
 					resolvedExpressionString = null;
 					return false;
@@ -97,7 +252,7 @@ static class InitializerExpressionResolver
 				return true;
 
 			case ParenthesizedExpressionSyntax paren:
-				if (!TryResolveExpression(paren.Expression, semanticModel, out var inner))
+				if (!TryResolveExpression(paren.Expression, semanticModel, hostType, out var inner))
 				{
 					resolvedExpressionString = null;
 					return false;
@@ -107,7 +262,7 @@ static class InitializerExpressionResolver
 				return true;
 
 			case BinaryExpressionSyntax binary:
-				if (!TryResolveExpression(binary.Left, semanticModel, out var left) || !TryResolveExpression(binary.Right, semanticModel, out var right))
+				if (!TryResolveExpression(binary.Left, semanticModel, hostType, out var left) || !TryResolveExpression(binary.Right, semanticModel, hostType, out var right))
 				{
 					resolvedExpressionString = null;
 					return false;
@@ -120,15 +275,15 @@ static class InitializerExpressionResolver
 				if (defaultExpr.Type is not null)
 				{
 					var defType = semanticModel.GetTypeInfo(defaultExpr.Type).Type;
-					if (defType is not null)
+					if (defType is not null && !ReferencesFileLocalType(defType))
 					{
 						resolvedExpressionString = $"default({defType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})";
 						return true;
 					}
 				}
 
-				resolvedExpressionString = "default";
-				return true;
+				resolvedExpressionString = null;
+				return false;
 
 			case InvocationExpressionSyntax:
 				// Invocations (e.g. Guid.NewGuid(), TimeSpan.FromSeconds(5)) may return different
@@ -138,7 +293,7 @@ static class InitializerExpressionResolver
 
 			case ObjectCreationExpressionSyntax objectCreation:
 				var objectCreationType = semanticModel.GetTypeInfo(objectCreation).Type;
-				if (objectCreationType is null || !objectCreationType.IsValueType)
+				if (objectCreationType is null || !objectCreationType.IsValueType || ReferencesFileLocalType(objectCreationType))
 				{
 					resolvedExpressionString = null;
 					return false;
@@ -153,7 +308,7 @@ static class InitializerExpressionResolver
 					return false;
 				}
 
-				return TryResolveObjectCreation(objectCreation, semanticModel, out resolvedExpressionString);
+				return TryResolveObjectCreation(objectCreation, semanticModel, hostType, out resolvedExpressionString);
 
 			default:
 				// Collection expressions, lambdas, etc., cannot resolve
@@ -162,7 +317,7 @@ static class InitializerExpressionResolver
 		}
 	}
 
-	static bool TryResolveMemberAccess(MemberAccessExpressionSyntax memberAccess, SemanticModel semanticModel, [NotNullWhen(true)] out string? memberAccessString)
+	static bool TryResolveMemberAccess(MemberAccessExpressionSyntax memberAccess, SemanticModel semanticModel, INamedTypeSymbol? hostType, [NotNullWhen(true)] out string? memberAccessString)
 	{
 		// Only resolve member accesses that are provably safe to evaluate once and share
 		// across all instances (type/namespace navigation, const fields, static readonly fields).
@@ -171,29 +326,32 @@ static class InitializerExpressionResolver
 		var symbol = semanticModel.GetSymbolInfo(memberAccess).Symbol;
 		switch (symbol)
 		{
-			case INamedTypeSymbol:
+			case INamedTypeSymbol namedType when !ReferencesFileLocalType(namedType):
 			case INamespaceSymbol:
 				break; // Type/namespace navigation, always safe
-			case IFieldSymbol { IsConst: true }:
+			case IFieldSymbol { IsConst: true } constField when !ReferencesFileLocalType(constField.ContainingType):
 				break; // Compile-time constants (including enum members)
-			case IFieldSymbol { IsStatic: true, IsReadOnly: true }:
+			case IFieldSymbol { IsStatic: true, IsReadOnly: true } staticReadonlyField
+				when !ReferencesFileLocalType(staticReadonlyField.ContainingType) && !IsAssignedByStaticConstructorOfHost(staticReadonlyField, hostType):
 				break; // Static readonly fields (e.g. TimeSpan.Zero)
 			default:
 				memberAccessString = null;
 				return false; // Reject properties, non-readonly fields, methods, etc.
 		}
 
-		if (!TryResolveExpression(memberAccess.Expression, semanticModel, out var receiver))
+		if (!TryResolveExpression(memberAccess.Expression, semanticModel, hostType, out var receiver))
 		{
 			memberAccessString = null;
 			return false;
 		}
 
-		memberAccessString = $"{receiver}.{memberAccess.Name.Identifier.Text}";
+		memberAccessString = symbol is INamedTypeSymbol receiverType
+			? receiverType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
+			: $"{receiver}.{EscapeKeywordIdentifier(memberAccess.Name.Identifier.ValueText)}";
 		return true;
 	}
 
-	static bool TryResolveIdentifier(IdentifierNameSyntax identifier, SemanticModel semanticModel, [NotNullWhen(true)] out string? identifierString)
+	static bool TryResolveIdentifier(IdentifierNameSyntax identifier, SemanticModel semanticModel, INamedTypeSymbol? hostType, [NotNullWhen(true)] out string? identifierString)
 	{
 		var symbolInfo = semanticModel.GetSymbolInfo(identifier);
 		var symbol = symbolInfo.Symbol;
@@ -207,6 +365,12 @@ static class InitializerExpressionResolver
 		// For type references (e.g. the "ValidationBehaviorDefaults" in "ValidationBehaviorDefaults.Flags")
 		if (symbol is INamedTypeSymbol typeSymbol)
 		{
+			if (ReferencesFileLocalType(typeSymbol))
+			{
+				identifierString = null;
+				return false;
+			}
+
 			identifierString = typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 			return true;
 		}
@@ -222,9 +386,9 @@ static class InitializerExpressionResolver
 		if (symbol is IFieldSymbol { IsConst: true } or IFieldSymbol { IsStatic: true, IsReadOnly: true })
 		{
 			var containingType = symbol.ContainingType;
-			if (containingType is not null)
+			if (containingType is not null && !ReferencesFileLocalType(containingType) && !IsAssignedByStaticConstructorOfHost((IFieldSymbol)symbol, hostType))
 			{
-				identifierString = $"{containingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{symbol.Name}";
+				identifierString = $"{containingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{EscapeKeywordIdentifier(symbol.Name)}";
 				return true;
 			}
 		}
@@ -233,7 +397,7 @@ static class InitializerExpressionResolver
 		return false;
 	}
 
-	static bool TryResolveObjectCreation(ObjectCreationExpressionSyntax objectCreation, SemanticModel semanticModel, [NotNullWhen(true)] out string? objectCreationString)
+	static bool TryResolveObjectCreation(ObjectCreationExpressionSyntax objectCreation, SemanticModel semanticModel, INamedTypeSymbol? hostType, [NotNullWhen(true)] out string? objectCreationString)
 	{
 		var typeInfo = semanticModel.GetTypeInfo(objectCreation);
 		if (typeInfo.Type is null)
@@ -253,9 +417,9 @@ static class InitializerExpressionResolver
 		var args = new List<string>(objectCreation.ArgumentList.Arguments.Count);
 		foreach (var arg in objectCreation.ArgumentList.Arguments)
 		{
-			if (TryResolveExpression(arg.Expression, semanticModel, out var resolved))
+			if (!arg.RefKindKeyword.IsKind(SyntaxKind.RefKeyword) && !arg.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) && TryResolveExpression(arg.Expression, semanticModel, hostType, out var resolved))
 			{
-				args.Add(resolved);
+				args.Add(arg.NameColon is null ? resolved : $"{EscapeKeywordIdentifier(arg.NameColon.Name.Identifier.ValueText)}: {resolved}");
 			}
 			else
 			{
@@ -279,17 +443,29 @@ static class InitializerExpressionResolver
 		if (typeSymbol is INamedTypeSymbol { TypeKind: TypeKind.Enum } enumType)
 		{
 			var qualifiedType = enumType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-			return $"({qualifiedType}){FormatPrimitiveValue(value)}";
+			var underlyingValue = FormatPrimitiveValue(value);
+			return underlyingValue.StartsWith("-", StringComparison.Ordinal)
+				? $"({qualifiedType})({underlyingValue})"
+				: $"({qualifiedType}){underlyingValue}";
+		}
+
+		if (typeSymbol is not null && RequiresExplicitCastToKeepType(typeSymbol.SpecialType))
+		{
+			return $"({typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})({FormatPrimitiveValue(value)})";
 		}
 
 		return FormatPrimitiveValue(value);
 	}
 
+	// A bare integer literal is an int, so boxing it would register Int32 instead of the declared narrower type
+	static bool RequiresExplicitCastToKeepType(SpecialType specialType) =>
+		specialType is SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_IntPtr or SpecialType.System_UIntPtr;
+
 	static string FormatPrimitiveValue(object value) => value switch
 	{
 		bool b => b ? "true" : "false",
-		char c => $"'{EscapeChar(c)}'",
-		string s => $"\"{EscapeString(s)}\"",
+		char c => SymbolDisplay.FormatLiteral(c, quote: true),
+		string s => SymbolDisplay.FormatLiteral(s, quote: true),
 		float f => float.IsPositiveInfinity(f) ? "float.PositiveInfinity"
 			: float.IsNegativeInfinity(f) ? "float.NegativeInfinity"
 			: float.IsNaN(f) ? "float.NaN"
@@ -309,23 +485,4 @@ static class InitializerExpressionResolver
 		ulong ul => FormattableString.Invariant($"{ul}UL"),
 		_ => value.ToString() ?? "null"
 	};
-
-	static string EscapeChar(char c) => c switch
-	{
-		'\'' => @"\'",
-		'\\' => @"\\",
-		'\0' => @"\0",
-		'\n' => @"\n",
-		'\r' => @"\r",
-		'\t' => @"\t",
-		_ => c.ToString()
-	};
-
-	static string EscapeString(string s) => s
-		.Replace("\\", @"\\")
-		.Replace("\"", @"\""")
-		.Replace("\n", @"\n")
-		.Replace("\r", @"\r")
-		.Replace("\t", @"\t")
-		.Replace("\0", @"\0");
 }

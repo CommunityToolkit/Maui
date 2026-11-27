@@ -346,10 +346,11 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 		if (info.SetterAccessibility is not null)
 		{
+			// A dynamic argument would bind SetValue through the C# runtime binder, which is not trim-safe or NativeAOT-safe.
 			sb.Append(info.SetterAccessibility)
 				.Append(info.IsInitOnly ? "init => SetValue(" : "set => SetValue(")
 				.Append(info.IsReadOnlyBindableProperty ? info.BindablePropertyKeyName : info.BindablePropertyName)
-				.Append(", value);\n");
+				.Append(info.IsDynamicReturnType ? ", (object?)value);\n" : ", value);\n");
 		}
 		// else Do not create a Setter because the property is read-only
 
@@ -716,9 +717,9 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		var effectiveResolvedInitializer = defaultValueCreatorMethodName is "null" ? resolvedInitializerExpression : null;
 
 		// Nullable Reference Types cannot be used in the `typeof()` operator
-		var nonNullableReturnTypeName = GetFormattedReturnType(ConvertToNonNullableTypeSymbol(returnType));
+		var nonNullableReturnTypeName = GetFormattedTypeOfOperandType(ConvertToNonNullableTypeSymbol(returnType));
 
-		return new BindablePropertyModel(propertyName, GetFormattedReturnType(returnType), nonNullableReturnTypeName, GetFormattedReturnType(declaringType), defaultBindingMode, validateValueMethodName, propertyChangedMethodName, propertyChangingMethodName, coerceValueMethodName, defaultValueCreatorMethodName, newKeywordText, isReadOnly, setterAccessibility, hasInitializer, propertyAccessibility, effectiveResolvedInitializer, IsObsolete(propertySymbol), GetModifierText(propertySymbol, propertyDeclarationSyntax), propertySymbol.SetMethod?.IsInitOnly is true, GetGetterAccessibility(propertySymbol), IsOverridable(propertySymbol), propertySymbol.GetForwardedAttributesText());
+		return new BindablePropertyModel(propertyName, GetFormattedReturnType(returnType), nonNullableReturnTypeName, GetFormattedReturnType(declaringType), defaultBindingMode, validateValueMethodName, propertyChangedMethodName, propertyChangingMethodName, coerceValueMethodName, defaultValueCreatorMethodName, newKeywordText, isReadOnly, setterAccessibility, hasInitializer, propertyAccessibility, effectiveResolvedInitializer, IsObsolete(propertySymbol), GetModifierText(propertySymbol, propertyDeclarationSyntax), propertySymbol.SetMethod?.IsInitOnly is true, GetGetterAccessibility(propertySymbol), IsOverridable(propertySymbol), propertySymbol.GetForwardedAttributesText(), returnType.TypeKind is TypeKind.Dynamic);
 	}
 
 	static bool IsOverridable(IPropertySymbol propertySymbol) => propertySymbol.IsVirtual || (propertySymbol.IsOverride && !propertySymbol.IsSealed);
@@ -760,6 +761,9 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	// Roslyn's display does not escape contextual keywords (file, required, scoped) used as a type parameter name.
 	static string GetFormattedReturnType(ITypeSymbol typeSymbol) =>
 		string.Concat(typeSymbol.ToDisplayParts(returnTypeFormat).Select(static part => part.Kind is SymbolDisplayPartKind.TypeParameterName && !part.ToString().StartsWith("@", StringComparison.Ordinal) ? GeneratedTypeNames.EscapeIdentifier(part.ToString()) : part.ToString()));
+
+	// typeof(dynamic) is CS1962: at run time a dynamic property is an object property
+	static string GetFormattedTypeOfOperandType(ITypeSymbol typeSymbol) => typeSymbol.TypeKind is TypeKind.Dynamic ? "object" : GetFormattedReturnType(typeSymbol);
 
 	static bool IsObsolete(IPropertySymbol propertySymbol) => propertySymbol.GetAttributes().Any(static attribute => attribute.AttributeClass?.ToDisplayString() is "System.ObsoleteAttribute");
 
