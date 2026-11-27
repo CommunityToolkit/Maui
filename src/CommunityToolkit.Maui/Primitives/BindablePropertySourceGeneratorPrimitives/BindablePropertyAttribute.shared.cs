@@ -1,0 +1,116 @@
+namespace CommunityToolkit.Maui;
+
+/// <summary>
+/// Generates a <see cref="Microsoft.Maui.Controls.BindableProperty"/> for a <see langword="partial"/> property.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Put the attribute on a <see langword="partial"/> property of a <see langword="partial"/> type that derives from <see cref="Microsoft.Maui.Controls.BindableObject"/>.
+/// The generator writes the property body and a <see langword="static"/> <see cref="Microsoft.Maui.Controls.BindableProperty"/> field named <c>{PropertyName}Property</c>.
+/// </para>
+/// <para>
+/// The property must be an instance property with a getter. Its accessibility must be <see langword="public"/>, <see langword="internal"/> or <see langword="protected"/> <see langword="internal"/>.
+/// </para>
+/// <para><b>Read-only properties</b></para>
+/// <para>
+/// A property with no setter, or a <see langword="private"/>, <see langword="protected"/> or <see langword="private"/> <see langword="protected"/> setter, is read-only.
+/// The generator then calls <c>BindableProperty.CreateReadOnly</c> and keeps a private <see cref="Microsoft.Maui.Controls.BindablePropertyKey"/> field named <c>{camelCasePropertyName}PropertyKey</c>.
+/// The first letter of the name is lower case, so <c>Count</c> gives <c>countPropertyKey</c>. This name does not change between releases.
+/// A property with a <see langword="private"/> setter sets itself through the key. A get-only property has no setter, so set it from the declaring type with <c>SetValue(countPropertyKey, value)</c>.
+/// Read-only properties default to <see cref="Microsoft.Maui.Controls.BindingMode.OneWayToSource"/> unless <see cref="DefaultBindingMode"/> is set.
+/// </para>
+/// <para><b>Default value</b></para>
+/// <para>
+/// The property initializer is the default value. Initializers need C# 14 (diagnostic <c>MCTSG016</c> reports an older language version).
+/// A constant initializer, such as a number, string, <see langword="bool"/>, enum value or <see langword="null"/>, becomes the <c>defaultValue</c> of the <see cref="Microsoft.Maui.Controls.BindableProperty"/>.
+/// Any other initializer, such as <c>new List&lt;string&gt;()</c>, runs once for each instance through a generated creator.
+/// In that case <c>{PropertyName}Property.DefaultValue</c> is <see langword="default"/> for the property type.
+/// When <see cref="DefaultValueCreatorMethodName"/> is set, the initializer is ignored (diagnostic <c>MCTSG022</c>).
+/// </para>
+/// <para><b>Callbacks</b></para>
+/// <para>
+/// Name each callback with a <see langword="static"/> method, or a <see langword="static"/> field or property that holds a delegate. Use <see langword="nameof"/> to avoid typos.
+/// The member must be found from the declaring type, and it must convert to the delegate type below.
+/// A name that cannot be used is reported as <c>MCTSG010</c> to <c>MCTSG012</c>.
+/// </para>
+/// <list type="bullet">
+/// <item><description><see cref="ValidateValueMethodName"/>: <c>static bool {MethodName}(BindableObject bindable, object value)</c></description></item>
+/// <item><description><see cref="CoerceValueMethodName"/>: <c>static object {MethodName}(BindableObject bindable, object value)</c></description></item>
+/// <item><description><see cref="PropertyChangedMethodName"/>: <c>static void {MethodName}(BindableObject bindable, object oldValue, object newValue)</c></description></item>
+/// <item><description><see cref="PropertyChangingMethodName"/>: <c>static void {MethodName}(BindableObject bindable, object oldValue, object newValue)</c></description></item>
+/// <item><description><see cref="DefaultValueCreatorMethodName"/>: <c>static object {MethodName}(BindableObject bindable)</c></description></item>
+/// </list>
+/// </remarks>
+/// <example>
+/// <code language="csharp">
+/// public partial class Counter : BindableObject
+/// {
+///     [BindableProperty(PropertyChangedMethodName = nameof(OnCountChanged))]
+///     public partial int Count { get; set; } = 1;
+///
+///     static void OnCountChanged(BindableObject bindable, object oldValue, object newValue)
+///     {
+///         // React to the new value
+///     }
+/// }
+/// </code>
+/// </example>
+[global::System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
+[global::System.AttributeUsage(global::System.AttributeTargets.Property, AllowMultiple = false, Inherited = false)]
+public sealed partial class BindablePropertyAttribute : global::System.Attribute
+{
+	/// <summary>
+	/// The default <see cref="Microsoft.Maui.Controls.BindingMode"/> of the generated <see cref="Microsoft.Maui.Controls.BindableProperty"/>.
+	/// </summary>
+	/// <remarks>
+	/// When not set, read-only properties use <see cref="Microsoft.Maui.Controls.BindingMode.OneWayToSource"/>, like <c>BindableProperty.CreateReadOnly</c>.
+	/// All other properties use <see cref="Microsoft.Maui.Controls.BindingMode.OneWay"/>.
+	/// An explicit <see cref="Microsoft.Maui.Controls.BindingMode.Default"/> means <see cref="Microsoft.Maui.Controls.BindingMode.OneWay"/>.
+	/// </remarks>
+	public global::Microsoft.Maui.Controls.BindingMode DefaultBindingMode { get; init; }
+
+	/// <summary>
+	/// The name of the method that validates a new value. The method returns <see langword="false"/> to reject it.
+	/// </summary>
+	/// <remarks>
+	/// The method must be <see langword="static"/> and have the signature <c>static bool {MethodName}(BindableObject bindable, object value)</c>.
+	/// </remarks>
+	public string? ValidateValueMethodName { get; init; }
+
+	/// <summary>
+	/// The name of the method that runs after the value changed.
+	/// </summary>
+	/// <remarks>
+	/// The method must be <see langword="static"/> and have the signature <c>static void {MethodName}(BindableObject bindable, object oldValue, object newValue)</c>.
+	/// </remarks>
+	public string? PropertyChangedMethodName { get; init; }
+
+	/// <summary>
+	/// The name of the method that runs just before the value changes.
+	/// </summary>
+	/// <remarks>
+	/// The method must be <see langword="static"/> and have the signature <c>static void {MethodName}(BindableObject bindable, object oldValue, object newValue)</c>.
+	/// </remarks>
+	public string? PropertyChangingMethodName { get; init; }
+
+	/// <summary>
+	/// The name of the method that coerces a new value, for example to keep it in a range.
+	/// </summary>
+	/// <remarks>
+	/// The method must be <see langword="static"/> and have the signature <c>static object {MethodName}(BindableObject bindable, object value)</c>.
+	/// </remarks>
+	public string? CoerceValueMethodName { get; init; }
+
+	/// <summary>
+	/// The name of the method that creates the default value of each instance.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// The method must be <see langword="static"/> and have the signature <c>static object {MethodName}(BindableObject bindable)</c>.
+	/// </para>
+	/// <para>
+	/// When this is set, the property initializer is ignored (diagnostic <c>MCTSG022</c>).
+	/// </para>
+	/// </remarks>
+	public string? DefaultValueCreatorMethodName { get; init; }
+}

@@ -1,113 +1,190 @@
-﻿namespace CommunityToolkit.Maui;
+namespace CommunityToolkit.Maui;
 
-/// <summary> Source generator that creates an Attached <see cref="Microsoft.Maui.Controls.BindableProperty"/> and two <see langword="static"/> methods: <c>Get{PropertyName}(BindableObject bindable)</c> and <c>Set{PropertyName}(BindableObject bindable, T value)</c></summary>
-/// <typeparam name="T">Type of the Attached Bindable Property. Set <see cref="AttachedBindablePropertyAttribute{T}.IsNullable"/> to <see langword="true"/> to generate a nullable type for <typeparamref name="T"/></typeparam>
-/// <param name="propertyName">Name of the Attached Property</param>
-/// <remarks> 
-///* Generates a <see langword="readonly"/> <see langword="static"/> <see cref="Microsoft.Maui.Controls.BindableProperty"/> field using <c>BindableProperty.CreateAttached</c><br/>
-///* Generates <see langword="static"/> <c>Get{PropertyName}(BindableObject bindable)</c><br/>
-///* Generates <see langword="static"/> <c>Set{PropertyName}(BindableObject bindable, T value)</c><br/>
-///* The property type <typeparamref name="T"/> will be treated as non-nullable unless <see cref="AttachedBindablePropertyAttribute{T}.IsNullable"/> is set to <see langword="true"/>
+/// <summary>
+/// Generates an attached <see cref="Microsoft.Maui.Controls.BindableProperty"/> and its <c>Get{PropertyName}</c> and <c>Set{PropertyName}</c> methods on a <see langword="partial"/> class.
+/// </summary>
+/// <typeparam name="T">The type of the attached property. It cannot be a nullable reference type. Set <see cref="IsNullable"/> to <see langword="true"/> to allow <see langword="null"/>.</typeparam>
+/// <param name="propertyName">The name of the attached property. It must be a valid C# identifier that does not start with a lower case letter, such as <c>Rating</c>. Diagnostic <c>MCTSG008</c> reports any other name.</param>
+/// <remarks>
+/// <para>
+/// Put the attribute on a <see langword="partial"/> class, or on one of its constructors. Repeat it to declare more properties. Each name can be declared once per class.
+/// </para>
+/// <para>
+/// The generator writes these members into the class:
+/// </para>
+/// <list type="bullet">
+/// <item><description>A <see langword="static"/> <see langword="readonly"/> <see cref="Microsoft.Maui.Controls.BindableProperty"/> field named <c>{PropertyName}Property</c>, created with <c>BindableProperty.CreateAttached</c>.</description></item>
+/// <item><description><c>static T Get{PropertyName}(BindableObject bindable)</c></description></item>
+/// <item><description><c>static void Set{PropertyName}(BindableObject bindable, T value)</c></description></item>
+/// </list>
+/// <para><b>Read-only properties</b></para>
+/// <para>
+/// When <see cref="SetterAccessibility"/> is <see cref="AccessModifier.Protected"/>, <see cref="AccessModifier.PrivateProtected"/>, <see cref="AccessModifier.Private"/> or <see cref="AccessModifier.None"/>, the property is read-only.
+/// The generator then calls <c>BindableProperty.CreateAttachedReadOnly</c> and keeps a private <see cref="Microsoft.Maui.Controls.BindablePropertyKey"/> field named <c>{camelCasePropertyName}PropertyKey</c>.
+/// The first letter of the name is lower case, so <c>Rating</c> gives <c>ratingPropertyKey</c>. This name does not change between releases.
+/// With <see cref="AccessModifier.None"/> there is no <c>Set{PropertyName}</c> method. Set the value from the declaring class with <c>bindable.SetValue(ratingPropertyKey, value)</c>.
+/// Read-only properties default to <see cref="Microsoft.Maui.Controls.BindingMode.OneWayToSource"/> unless <see cref="DefaultBindingMode"/> is set.
+/// </para>
+/// <para><b>Default value</b></para>
+/// <para>
+/// <see cref="DefaultValue"/> must be a constant. For a type that has no constant form, such as a <c>Color</c>, <see langword="decimal"/> or <see cref="System.DateTime"/>, use <see cref="DefaultValueCreatorMethodName"/>.
+/// </para>
+/// <para><b>Callbacks</b></para>
+/// <para>
+/// Name each callback with a <see langword="static"/> method, or a <see langword="static"/> field or property that holds a delegate. The member must be found from the declaring class, and it must convert to the delegate type below.
+/// A name that cannot be used is reported as <c>MCTSG010</c> to <c>MCTSG012</c>.
+/// </para>
+/// <list type="bullet">
+/// <item><description><see cref="ValidateValueMethodName"/>: <c>static bool {MethodName}(BindableObject bindable, object value)</c></description></item>
+/// <item><description><see cref="CoerceValueMethodName"/>: <c>static object {MethodName}(BindableObject bindable, object value)</c></description></item>
+/// <item><description><see cref="PropertyChangedMethodName"/>: <c>static void {MethodName}(BindableObject bindable, object oldValue, object newValue)</c></description></item>
+/// <item><description><see cref="PropertyChangingMethodName"/>: <c>static void {MethodName}(BindableObject bindable, object oldValue, object newValue)</c></description></item>
+/// <item><description><see cref="DefaultValueCreatorMethodName"/>: <c>static object {MethodName}(BindableObject bindable)</c></description></item>
+/// </list>
 /// </remarks>
+/// <example>
+/// <code language="csharp">
+/// [AttachedBindableProperty&lt;int&gt;("Rating", DefaultValue = 3)]
+/// public static partial class Stars;
+///
+/// // In XAML: &lt;Label local:Stars.Rating="5" /&gt;
+/// // In C#:   int rating = Stars.GetRating(label);
+/// </code>
+/// </example>
 [global::System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 [global::System.AttributeUsage(global::System.AttributeTargets.Class | global::System.AttributeTargets.Constructor, AllowMultiple = true, Inherited = false)]
-[global::System.Diagnostics.CodeAnalysis.Experimental(BindablePropertyDiagnostic.BindablePropertyAttributeExperimentalDiagnosticId)]
 public sealed partial class AttachedBindablePropertyAttribute<T>(string propertyName) : global::System.Attribute where T : notnull
 {
 	/// <summary>
-	/// Name of the Attached Property
+	/// The name of the attached property. It must be a valid C# identifier that does not start with a lower case letter.
 	/// </summary>
 	public string PropertyName { get; } = propertyName;
 
 	/// <summary>
-	/// Should generate a nullable type for T
+	/// Allows <see langword="null"/> for the property.
 	/// </summary>
+	/// <remarks>
+	/// For a reference type, this makes <c>Get{PropertyName}</c> and <c>Set{PropertyName}</c> use <c>T?</c>.
+	/// For a value type, such as <see cref="int"/>, the property is registered as <c>int?</c>, its default is <see langword="null"/>, and <c>Set{PropertyName}(bindable, null)</c> stores <see langword="null"/>.
+	/// Using <c>T</c> as <c>int?</c> has the same effect.
+	/// </remarks>
 	public bool IsNullable { get; init; }
 
 	/// <summary>
-	/// The default value for the property
+	/// The default value of the property.
 	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// It must be a constant that C# allows in an attribute. Use <see cref="DefaultValueCreatorMethodName"/> for any other value.
+	/// </para>
+	/// <para>
+	/// A non-empty array is not shared: each target gets its own copy.
+	/// </para>
+	/// <para>
+	/// When <see cref="DefaultValueCreatorMethodName"/> is also set, the creator decides the value.
+	/// </para>
+	/// </remarks>
 	public T? DefaultValue { get; init; }
 
 	/// <summary>
-	/// The default <see cref="Microsoft.Maui.Controls.BindingMode"/> for the generated <see cref="Microsoft.Maui.Controls.BindableProperty"/>. When not set, read-only properties (<c>SetterAccessibility</c> Protected, PrivateProtected, Private or None) use <see cref="Microsoft.Maui.Controls.BindingMode.OneWayToSource"/>, like <c>BindableProperty.CreateAttachedReadOnly</c>; all other properties use <see cref="Microsoft.Maui.Controls.BindingMode.OneWay"/>. An explicit <see cref="Microsoft.Maui.Controls.BindingMode.Default"/> means <see cref="Microsoft.Maui.Controls.BindingMode.OneWay"/>, as with <c>BindableProperty.CreateAttachedReadOnly</c>.
+	/// The default <see cref="Microsoft.Maui.Controls.BindingMode"/> of the generated <see cref="Microsoft.Maui.Controls.BindableProperty"/>.
 	/// </summary>
+	/// <remarks>
+	/// When not set, read-only properties use <see cref="Microsoft.Maui.Controls.BindingMode.OneWayToSource"/>, like <c>BindableProperty.CreateAttachedReadOnly</c>.
+	/// All other properties use <see cref="Microsoft.Maui.Controls.BindingMode.OneWay"/>.
+	/// An explicit <see cref="Microsoft.Maui.Controls.BindingMode.Default"/> means <see cref="Microsoft.Maui.Controls.BindingMode.OneWay"/>.
+	/// </remarks>
 	public global::Microsoft.Maui.Controls.BindingMode DefaultBindingMode { get; init; } = global::Microsoft.Maui.Controls.BindingMode.Default;
 
 	/// <summary>
-	/// The name of the method to call to validate the value of the <see cref="BindableProperty"/>. 
+	/// The name of the method that validates a new value. The method returns <see langword="false"/> to reject it.
 	/// </summary>
 	/// <remarks>
-	/// The method must be <see langword="static"/> and have the following signature: <c>static bool {MethodName}(BindableObject bindable, object value)</c>.
+	/// The method must be <see langword="static"/> and have the signature <c>static bool {MethodName}(BindableObject bindable, object value)</c>.
 	/// </remarks>
 	public string? ValidateValueMethodName { get; init; }
 
 	/// <summary>
-	/// Gets the name of the method to invoke when the <see cref="BindableProperty"/> value changes.
+	/// The name of the method that runs after the value changed.
 	/// </summary>
 	/// <remarks>
-	/// The method must be <see langword="static"/> and have the following signature: <c>static void {MethodName}(BindableObject bindable, object oldValue, object newValue)</c>.
+	/// The method must be <see langword="static"/> and have the signature <c>static void {MethodName}(BindableObject bindable, object oldValue, object newValue)</c>.
 	/// </remarks>
 	public string? PropertyChangedMethodName { get; init; }
 
 	/// <summary>
-	/// Gets the name of the method that is invoked when the <see cref="BindableProperty"/> is about to change.
+	/// The name of the method that runs just before the value changes.
 	/// </summary>
 	/// <remarks>
-	/// The method must be <see langword="static"/> and have the following signature: <c>static void {MethodName}(BindableObject bindable, object oldValue, object newValue)</c>.
+	/// The method must be <see langword="static"/> and have the signature <c>static void {MethodName}(BindableObject bindable, object oldValue, object newValue)</c>.
 	/// </remarks>
 	public string? PropertyChangingMethodName { get; init; }
 
 	/// <summary>
-	/// Gets the name of the method used to coerce the value of the <see cref="BindableProperty"/>.
+	/// The name of the method that coerces a new value, for example to keep it in a range.
 	/// </summary>
 	/// <remarks>
-	/// The method must be <see langword="static"/> and have the following signature: <c>static object {MethodName}(BindableObject bindable, object value)</c>.
+	/// The method must be <see langword="static"/> and have the signature <c>static object {MethodName}(BindableObject bindable, object value)</c>.
 	/// </remarks>
 	public string? CoerceValueMethodName { get; init; }
 
 	/// <summary>
-	/// Gets the name of the method used to create the default value for the <see cref="BindableProperty"/>.
+	/// The name of the method that creates the default value for each target.
 	/// </summary>
 	/// <remarks>
-	/// The method must be <see langword="static"/> and have the following signature: <c>static object {MethodName}()</c>.
+	/// The method must be <see langword="static"/> and have the signature <c>static object {MethodName}(BindableObject bindable)</c>.
 	/// </remarks>
 	public string? DefaultValueCreatorMethodName { get; init; }
 
-	/// <summary>Custom XML Comments added to BindableProperty</summary>
+	/// <summary>
+	/// Replaces the XML documentation of the generated <see cref="Microsoft.Maui.Controls.BindableProperty"/> field.
+	/// </summary>
 	/// <remarks>
-	/// Must be the entire XML string, including <c>/// </c>
+	/// Give the whole XML text. A line that does not start with <c>//</c> gets <c>///</c> added, so you can write it with or without the prefix.
 	/// </remarks>
 	public string? BindablePropertyXmlDocumentation { get; init; }
 
 	/// <summary>
-	/// Custom XML Comments added to <c>Get{PropertyName}(BindableObject bindable)</c>
+	/// Replaces the XML documentation of <c>Get{PropertyName}(BindableObject bindable)</c>.
 	/// </summary>
 	/// <remarks>
-	/// Must be the entire XML string, including <c>/// </c>
+	/// Give the whole XML text. A line that does not start with <c>//</c> gets <c>///</c> added, so you can write it with or without the prefix.
 	/// </remarks>
 	public string? GetterMethodXmlDocumentation { get; init; }
 
 	/// <summary>
-	/// Custom XML Comments added to <c>Set{PropertyName}(BindableObject bindable, T value)</c>
+	/// Replaces the XML documentation of <c>Set{PropertyName}(BindableObject bindable, T value)</c>.
 	/// </summary>
 	/// <remarks>
-	/// Must be the entire XML string, including <c>/// </c>
+	/// Give the whole XML text. A line that does not start with <c>//</c> gets <c>///</c> added, so you can write it with or without the prefix.
 	/// </remarks>
 	public string? SetterMethodXmlDocumentation { get; init; }
 
 	/// <summary>
-	/// The access modifier applied to the generated field <see cref="Microsoft.Maui.Controls.BindableProperty"/>. The default is <see cref="CommunityToolkit.Maui.AccessModifier.Public"/>.
+	/// The accessibility of the generated <see cref="Microsoft.Maui.Controls.BindableProperty"/> field. The default is <see cref="AccessModifier.Public"/>.
 	/// </summary>
+	/// <remarks>
+	/// <see cref="AccessModifier.None"/> is not valid here (diagnostic <c>MCTSG009</c>).
+	/// On a <see langword="static"/> class, <see cref="AccessModifier.ProtectedInternal"/>, <see cref="AccessModifier.Protected"/> and <see cref="AccessModifier.PrivateProtected"/> are not valid (diagnostic <c>MCTSG013</c>).
+	/// </remarks>
 	public global::CommunityToolkit.Maui.AccessModifier BindablePropertyAccessibility { get; init; } = global::CommunityToolkit.Maui.AccessModifier.Public;
 
 	/// <summary>
-	/// The access modifier applied to the generated method <c>Get{PropertyName}(BindableObject bindable)</c>. The default is <see cref="CommunityToolkit.Maui.AccessModifier.Public"/>.
+	/// The accessibility of <c>Get{PropertyName}(BindableObject bindable)</c>. The default is <see cref="AccessModifier.Public"/>.
 	/// </summary>
+	/// <remarks>
+	/// <see cref="AccessModifier.None"/> generates no getter method.
+	/// On a <see langword="static"/> class, <see cref="AccessModifier.ProtectedInternal"/>, <see cref="AccessModifier.Protected"/> and <see cref="AccessModifier.PrivateProtected"/> are not valid (diagnostic <c>MCTSG013</c>).
+	/// </remarks>
 	public global::CommunityToolkit.Maui.AccessModifier GetterAccessibility { get; init; } = global::CommunityToolkit.Maui.AccessModifier.Public;
 
 	/// <summary>
-	/// The access modifier applied to the generated method <c>Set{PropertyName}(BindableObject bindable, T value)</c>. The default is <see cref="CommunityToolkit.Maui.AccessModifier.Public"/>.
+	/// The accessibility of <c>Set{PropertyName}(BindableObject bindable, T value)</c>. The default is <see cref="AccessModifier.Public"/>.
 	/// </summary>
+	/// <remarks>
+	/// <see cref="AccessModifier.Protected"/>, <see cref="AccessModifier.PrivateProtected"/>, <see cref="AccessModifier.Private"/> and <see cref="AccessModifier.None"/> make the property read-only.
+	/// <see cref="AccessModifier.None"/> generates no setter method.
+	/// On a <see langword="static"/> class, <see cref="AccessModifier.ProtectedInternal"/>, <see cref="AccessModifier.Protected"/> and <see cref="AccessModifier.PrivateProtected"/> are not valid (diagnostic <c>MCTSG013</c>).
+	/// </remarks>
 	public global::CommunityToolkit.Maui.AccessModifier SetterAccessibility { get; init; } = global::CommunityToolkit.Maui.AccessModifier.Public;
 }
