@@ -36,32 +36,34 @@ public class NameShadowingTests : BaseTest
 	[InlineData("az-Latn-AZ")]
 	public void ReadOnlyBindablePropertyOutput_QualifiesBindingModeWithGlobal(string cultureName)
 	{
-		const string source =
-			/* language=C#-test */
-			//lang=csharp
-			"""
-			using CommunityToolkit.Maui;
-			using Microsoft.Maui.Controls;
-
-			namespace MyApp.Microsoft
-			{
-				public class Marker { }
-			}
-
-			namespace MyApp.Models
-			{
-				public partial class Counter : BindableObject
-				{
-					[BindableProperty]
-					public partial int Count { get; private set; }
-				}
-			}
-			""";
-
-		var generated = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken).GetSource("MyApp.Models.Counter.g.cs");
+		var result = GeneratedCodeCompilation.Run(GetReadOnlyBindablePropertySiblingMicrosoftSource(), cultureName, TestContext.Current.CancellationToken);
+		var generated = result.GetSource("MyApp.Models.Counter.g.cs");
 
 		Assert.Contains("(global::Microsoft.Maui.Controls.BindingMode)", generated, StringComparison.Ordinal);
+		Assert.True(result.Diagnostics.Count == 0, string.Join(Environment.NewLine, result.Diagnostics));
 	}
+
+	static string GetReadOnlyBindablePropertySiblingMicrosoftSource() =>
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace MyApp.Microsoft
+		{
+			public class Marker { }
+		}
+
+		namespace MyApp.Models
+		{
+			public partial class Counter : BindableObject
+			{
+				[BindableProperty]
+				public partial int Count { get; private set; }
+			}
+		}
+		""";
 
 	static string GetBindablePropertySiblingMicrosoftSource() =>
 		/* language=C#-test */
@@ -89,6 +91,7 @@ public class NameShadowingTests : BaseTest
 		var cases = new List<(string Source, string FileFragment)>
 		{
 			(GetBindablePropertySiblingMicrosoftSource(), "MyApp.Models.Counter.g.cs"),
+			(GetReadOnlyBindablePropertySiblingMicrosoftSource(), "MyApp.Models.Counter.g.cs"),
 			(
 				"""
 				using CommunityToolkit.Maui;

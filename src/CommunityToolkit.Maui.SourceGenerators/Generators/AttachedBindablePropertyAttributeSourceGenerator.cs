@@ -196,7 +196,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static void GenerateAttachedReadOnlyBindableProperty(StringBuilder sb, in AttachedBindablePropertyModel info, in string fullDeclaringType)
 	{
-		var sanitizedPropertyName = IsDotnetKeyword(info.PropertyName) ? string.Concat("@", info.PropertyName) : info.PropertyName;
 		var formattedReturnType = info.FormattedReturnTypeName;
 		var nonNullableFormattedType = info.NonNullableTypeOfName;
 
@@ -206,7 +205,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			.Append(" = \n")
 			.Append(bindablePropertyFullName)
 			.Append(".CreateAttachedReadOnly(\"")
-			.Append(sanitizedPropertyName)
+			.Append(info.PropertyName)
 			.Append("\", typeof(")
 			.Append(nonNullableFormattedType)
 			.Append("), typeof(")
@@ -257,7 +256,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static void GenerateAttachedBindableProperty(StringBuilder sb, in AttachedBindablePropertyModel info, string fullDeclaringType)
 	{
-		var sanitizedPropertyName = IsDotnetKeyword(info.PropertyName) ? string.Concat("@", info.PropertyName) : info.PropertyName;
 		var formattedReturnType = info.FormattedReturnTypeName;
 		var nonNullableFormattedType = info.NonNullableTypeOfName;
 
@@ -273,7 +271,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			.Append(" = ")
 			.Append(bindablePropertyFullName)
 			.Append(".CreateAttached(\"")
-			.Append(sanitizedPropertyName)
+			.Append(info.PropertyName)
 			.Append("\", typeof(")
 			.Append(nonNullableFormattedType)
 			.Append("), typeof(")
@@ -824,9 +822,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		cancellationToken.ThrowIfCancellationRequested();
 		return node is ConstructorDeclarationSyntax { AttributeLists.Count: > 0 };
 	}
-
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	static bool IsDotnetKeyword(in string name) => SyntaxFacts.GetKeywordKind(name) is not SyntaxKind.None;
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static bool IsGlobalNamespace(in ClassInformation classInformation) => classInformation.ContainingNamespace is "<global namespace>" or "";

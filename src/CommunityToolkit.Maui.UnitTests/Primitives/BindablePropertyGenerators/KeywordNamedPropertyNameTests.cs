@@ -50,6 +50,30 @@ public class KeywordNamedPropertyNameTests : BaseTest
 		Assert.Contains("class", changedPropertyNames);
 		Assert.DoesNotContain("@class", changedPropertyNames);
 	}
+
+	[Fact]
+	public void BindingWithKeywordPath_UpdatesWhenKeywordNamedPropertyChanges()
+	{
+		var view = new KeywordNamedPropertiesView();
+		var label = new Label { BindingContext = view };
+		label.SetBinding(Label.TextProperty, new Binding(nameof(KeywordNamedPropertiesView.@event)));
+
+		view.@event = "changed";
+
+		Assert.Equal("changed", label.Text);
+	}
+
+	[Fact]
+	public void BindingWithKeywordPath_UpdatesWhenKeywordNamedReadOnlyPropertyChanges()
+	{
+		var view = new KeywordNamedPropertiesView();
+		var label = new Label { BindingContext = view };
+		label.SetBinding(Label.TextProperty, new Binding(nameof(KeywordNamedPropertiesView.@class)));
+
+		view.UpdateClass("changed");
+
+		Assert.Equal("changed", label.Text);
+	}
 }
 
 public partial class KeywordNamedPropertiesView : View

@@ -145,7 +145,6 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		var helperClassMembers = new StringBuilder(256);
 		var helperNames = new HashSet<string>();
 
-		// Build fully-qualified declaring type name for helper method casts (include containing types)
 		var declaringTypeWithContainingTypes = string.IsNullOrEmpty(value.ClassInformation.ContainingTypes)
 			? classNameWithGenerics
 			: string.Concat(value.ClassInformation.ContainingTypes, ".", classNameWithGenerics);
@@ -205,7 +204,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static void GenerateReadOnlyBindableProperty(StringBuilder sb, in BindablePropertyModel info, in string helperClassName)
 	{
-		var sanitizedPropertyName = IsDotnetKeyword(info.PropertyName) ? string.Concat("@", info.PropertyName) : info.PropertyName;
+		var sanitizedPropertyName = GeneratedTypeNames.EscapeIdentifier(info.PropertyName);
 
 		// Generate BindablePropertyKey for read-only properties
 		sb.Append("static readonly global::Microsoft.Maui.Controls.BindablePropertyKey ")
@@ -263,7 +262,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static void GenerateBindableProperty(StringBuilder sb, in BindablePropertyModel info, in string helperClassName)
 	{
-		var sanitizedPropertyName = IsDotnetKeyword(info.PropertyName) ? string.Concat("@", info.PropertyName) : info.PropertyName;
+		var sanitizedPropertyName = GeneratedTypeNames.EscapeIdentifier(info.PropertyName);
 
 		sb.Append("/// <summary>\r\n/// BindableProperty for the <see cref=\"")
 			.Append(sanitizedPropertyName)
@@ -313,7 +312,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static void GenerateProperty(StringBuilder sb, in BindablePropertyModel info)
 	{
-		var sanitizedPropertyName = IsDotnetKeyword(info.PropertyName) ? string.Concat("@", info.PropertyName) : info.PropertyName;
+		var sanitizedPropertyName = GeneratedTypeNames.EscapeIdentifier(info.PropertyName);
 		var formattedReturnType = info.ReturnTypeName;
 
 		sb.Append(info.PropertyAccessibility)
@@ -755,9 +754,6 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	static bool IsDotnetKeyword(in string name) => SyntaxFacts.GetKeywordKind(name) is not SyntaxKind.None;
-
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static bool IsGlobalNamespace(in ClassInformation classInformation)
 	{
 		return classInformation.ContainingNamespace is "<global namespace>";
@@ -789,7 +785,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	/// </summary>
 	static void AppendHelperDefaultValueMethod(StringBuilder helperMembers, in BindablePropertyModel info, string fullDeclaringType)
 	{
-		var sanitizedPropertyName = IsDotnetKeyword(info.PropertyName) ? string.Concat("@", info.PropertyName) : info.PropertyName;
+		var sanitizedPropertyName = GeneratedTypeNames.EscapeIdentifier(info.PropertyName);
 
 		// A warning-level [Obsolete] on the creator exempts its use of an error-level obsolete property (CS0619). An obsolete host or outer type already exempts the nested helper.
 		if (info.IsObsolete)
