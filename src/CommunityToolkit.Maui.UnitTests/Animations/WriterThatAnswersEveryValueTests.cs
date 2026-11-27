@@ -12,6 +12,7 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 	const int frameOfTheOtherWrite = 3;
 	const int frameOfTheCancellation = 7;
 	const int frameOfTheRemoval = 4;
+	const int frameOfTheRunStartedInsideAFrame = 7;
 
 	public enum AnsweringSource
 	{
@@ -89,6 +90,8 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 	public static TheoryData<string, AnsweringSource, LowerValue, OtherWriteInsideAFrame, int, Ending, string> OtherWriteInsideAFrameRows { get; } = BuildOtherWriteInsideAFrameRows();
 
 	public static TheoryData<string, AnsweringSource, LowerValue, Ending, string> RemovedBindingRows { get; } = BuildRemovedBindingRows();
+
+	public static TheoryData<string, AnsweringSource, string> RunStartedInsideAFrameRows { get; } = BuildRunStartedInsideAFrameRows();
 
 	[Theory]
 	[MemberData(nameof(SourceRows))]
@@ -468,6 +471,52 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		Assert.True(rig.IsInSync(property) || hasTheLimitL10Shape, "P0-a after a later Style: " + rig.DescribeSync(property) + "; " + description);
 	}
 
+	// A run started inside a frame's PropertyChanged writes inside that frame's write, where it can write the value shown twice; the binding answers each of the runs'
+	// writes once, after them, so none of its answers counts as another writer's, and the chain ends at its answer to the original value (AnimationWriteContract.md, Other writer)
+	[Theory]
+	[MemberData(nameof(RunStartedInsideAFrameRows))]
+	public void Animate_RunStartedInsideAFramesPropertyChangedUnderASourceThatAnswersEveryValue_EndsAtItsAnswerToTheOriginalValue(string animationName, AnsweringSource answeringSource, string tickerTimingName)
+	{
+		var animation = Enum.Parse<MatrixAnimation>(animationName);
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
+		var view = rig.View;
+		var originalValue = GetAFixedValueOf(answeringSource, property, MatrixValues.GetLocalStartValue(property));
+		var convertBack = GetConvertBack(answeringSource, property, originalValue);
+		var answersToTheRunsFrames = new AnswerLog(() => rig.IsFiringAFrame);
+		var readSource = SetUp(view, property, answeringSource, Setup.LocalValueSetBeforeTheBinding, originalValue, answersToTheRunsFrames);
+		rig.RunPostedWork();
+		var runTasks = new List<Task>();
+		var hasStartedTheRunInsideAFrame = false;
+
+		// Subscribed before Animate, as an app's handler usually is, so it runs before the Toolkit's
+		view.PropertyChanged += (_, e) =>
+		{
+			if (!hasStartedTheRunInsideAFrame && e.PropertyName == property.PropertyName && rig.IsFiringAFrame && rig.FrameCount >= frameOfTheRunStartedInsideAFrame)
+			{
+				hasStartedTheRunInsideAFrame = true;
+				runTasks.Add(MatrixAnimations.Create(animation).Animate(view, CancellationToken.None));
+			}
+		};
+
+		runTasks.Add(MatrixAnimations.Create(animation).Animate(view, CancellationToken.None));
+		rig.PumpUntil(() => runTasks.TrueForAll(task => task.IsCompleted) && view.GetTickingAnimationCount() is 0);
+		rig.PumpQuietFrames();
+
+		var endValue = rig.GetValue(property);
+		var description = FormattableString.Invariant($"{animation}, {answeringSource}: original {originalValue}, answers every value {answersToTheRunsFrames.HasAnsweredTwoChangedValuesInARowWithAnotherValue}, {rig.DescribeSync(property)}, source {readSource()}, runs {string.Join(", ", runTasks.Select(task => task.Status))}");
+		Assert.True(hasStartedTheRunInsideAFrame, description);
+		Assert.True(answersToTheRunsFrames.HasAnsweredTwoChangedValuesInARowWithAnotherValue, "the source answered two changed values in a row: " + description);
+		Assert.Empty(rig.EscapedExceptions);
+		Assert.True(rig.IsInSync(property), "P0-a at the end: " + description);
+		Assert.True(readSource().Equals(convertBack(endValue)), "P0-b at the end: " + description);
+		Assert.True(endValue.Equals(convertBack(originalValue)), "the chain ends at the source's answer to the original value: " + description);
+
+		view.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = MatrixValues.GetLaterStyleValue(property) } } };
+		rig.RunPostedWork();
+		Assert.True(rig.IsInSync(property), "P0-a after a later Style: " + rig.DescribeSync(property) + "; " + description);
+	}
+
 	static double SnapToTheGrid(double value, double gridStep) => Math.Round(value / gridStep) * gridStep;
 
 	static FrameHandlerRun PlayUnderAFrameHandler(MatrixAnimation animation, BindableProperty property, FrameHandler frameHandler, PlainTwoWayStart start, bool hasTheBinding, HandlerEnding ending, TickerTiming timing)
@@ -804,6 +853,24 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 							rows.Add(animation.ToString(), answeringSource, lowerValue, ending, timing.ToString());
 						}
 					}
+				}
+			}
+		}
+
+		return rows;
+	}
+
+	static TheoryData<string, AnsweringSource, string> BuildRunStartedInsideAFrameRows()
+	{
+		var rows = new TheoryData<string, AnsweringSource, string>();
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var answeringSource in new[] { AnsweringSource.ConverterThatRoundsToWholeNumbers, AnsweringSource.IntViewModel })
+			{
+				foreach (var timing in Enum.GetValues<TickerTiming>())
+				{
+					rows.Add(animation.ToString(), answeringSource, timing.ToString());
 				}
 			}
 		}
