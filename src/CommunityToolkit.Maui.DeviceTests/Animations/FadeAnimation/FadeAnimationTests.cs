@@ -23,11 +23,7 @@ public class FadeAnimationTests : ToAnimationTestBase<FadeAnimation>
 
 	protected override double PeakValue => fadedOpacity;
 
-	protected override FadeAnimation CreateAnimation() => new() { Opacity = fadedOpacity, Length = fadeLength };
-
 	protected override string MauiAnimationHandle => nameof(Microsoft.Maui.Controls.ViewExtensions.FadeToAsync);
-
-	protected override Task<bool> StartAppsToAnimation(VisualElement view, double target) => view.FadeToAsync(target, runLength, Easing.Linear);
 
 	// .NET MAUI clamps Opacity to 0..1, so a frame that overshoots it must not come back as another writer's value (AnimationWriteContract.md M11)
 	[Theory]
@@ -143,6 +139,10 @@ public class FadeAnimationTests : ToAnimationTestBase<FadeAnimation>
 			AssertOpacity(handler, border, originalOpacity, "after both animations ended");
 		});
 	}
+
+	protected override FadeAnimation CreateAnimation() => new() { Opacity = fadedOpacity, Length = fadeLength };
+
+	protected override Task<bool> StartAppsToAnimation(VisualElement view, double target) => view.FadeToAsync(target, runLength, Easing.Linear);
 
 	static Task TriggerAgainAndWaitForFadeOutAsync(VisualElement view, AnimationBehavior behavior)
 	{

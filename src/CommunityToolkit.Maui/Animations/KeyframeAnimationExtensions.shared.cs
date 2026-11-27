@@ -219,9 +219,8 @@ static class KeyframeAnimationExtensions
 		}
 	}
 
-	// The restore of the run aborted above settles only as those aborts return, and app code continues inside them, so either can start a ScaleAnimation or RotateAnimation
-	// of these properties, which this run stops as one that ran before (AnimationWriteContract.md, Stopped). The app's own .NET MAUI animation started there takes the property
-	// over in the first frame instead
+	// A replaced run settles, and app code continues, inside these aborts, so either can start a ScaleAnimation or RotateAnimation
+	// this run must stop (AnimationWriteContract.md, Stopped)
 	static void StopTheToolkitsToAnimationsStartedInsideTheAborts(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties)
 	{
 		foreach (var property in animatedProperties)

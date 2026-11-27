@@ -11,6 +11,13 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 	// Every run reaches its peak exactly: the segment that leads there ends on it
 	protected const double peakTolerance = 0.001;
 
+	// A pool thread's cancellation queues the abort, and a frame after a stall can run ahead of a queued item on some platforms (Android draws at the vsync time),
+	// so the rest of the run must outlast a stall of several seconds
+	protected const uint lengthOfARunActedOnOffTheUIThread = 10 * runLength;
+
+	// Makes a missed attempt rare
+	const uint lengthOfARunCancelledMidRun = 3 * runLength;
+
 	// Not the defaults: a view that ends at a default value instead of its own value fails
 	protected abstract IReadOnlyList<(BindableProperty Property, double Value)> OriginalValues { get; }
 
@@ -21,15 +28,6 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 	// Rotate's last frame is turned by its full Rotation, and a translation's frames ride on another writer's value, so no later frame is sure to show the original value again
 	protected virtual bool DoesALaterFrameShowTheOriginalValueAfterAnotherWriter => true;
-
-	protected abstract TAnimation CreateAnimation();
-
-	// Makes a missed attempt rare
-	const uint lengthOfARunCancelledMidRun = 3 * runLength;
-
-	// A pool thread's cancellation queues the abort, and a frame after a stall can run ahead of a queued item on some platforms (Android draws at the vsync time),
-	// so the rest of the run must outlast a stall of several seconds
-	protected const uint lengthOfARunActedOnOffTheUIThread = 10 * runLength;
 
 	[Fact]
 	public async Task AnimateCompletesAndReturnsTheViewToItsOriginalValues()
@@ -1781,6 +1779,8 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			}
 		});
 	}
+
+	protected abstract TAnimation CreateAnimation();
 
 	// The restore of the Bounce that a seeker replaces settles only once the seeker's aborts returned, so a ScaleAnimation or RotateAnimation that its PropertyChanged
 	// starts starts inside the seeker's start, which stops it (AnimationWriteContract.md, Stopped)

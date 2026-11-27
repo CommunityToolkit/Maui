@@ -16,9 +16,9 @@ public class FlipVerticalAnimationTests : FlipAnimationTestBase<FlipVerticalAnim
 
 	protected override double PeakValue => targetRotationX;
 
-	protected override FlipVerticalAnimation CreateAnimation() => new() { Rotation = targetRotationX, Length = runLength };
-
 	protected override string MauiAnimationHandle => nameof(Microsoft.Maui.Controls.ViewExtensions.RotateXToAsync);
 
 	protected override Task<bool> StartAppsToAnimation(VisualElement view, double target) => view.RotateXToAsync(target, runLength, Easing.Linear);
+
+	protected override FlipVerticalAnimation CreateAnimation() => new() { Rotation = targetRotationX, Length = runLength };
 }

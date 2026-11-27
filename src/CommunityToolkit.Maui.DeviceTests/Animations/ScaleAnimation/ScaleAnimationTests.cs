@@ -15,9 +15,9 @@ public class ScaleAnimationTests : ToAnimationTestBase<ScaleAnimation>
 
 	protected override double PeakValue => targetScale;
 
-	protected override ScaleAnimation CreateAnimation() => new() { Scale = targetScale, Length = runLength };
-
 	protected override string MauiAnimationHandle => nameof(Microsoft.Maui.Controls.ViewExtensions.ScaleToAsync);
 
 	protected override Task<bool> StartAppsToAnimation(VisualElement view, double target) => view.ScaleToAsync(target, runLength, Easing.Linear);
+
+	protected override ScaleAnimation CreateAnimation() => new() { Scale = targetScale, Length = runLength };
 }
