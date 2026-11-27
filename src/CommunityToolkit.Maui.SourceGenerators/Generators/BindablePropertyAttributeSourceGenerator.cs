@@ -698,9 +698,6 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		return GeneratedTypeNames.GetEscapedTypeParameterNames(typeSymbol);
 	}
 
-	// Matches BindableProperty.CreateReadOnly, which a read-only property falls back to when no mode is given.
-	const string readOnlyDefaultBindingMode = "global::Microsoft.Maui.Controls.BindingMode.OneWayToSource";
-
 	static BindablePropertyModel CreateBindablePropertyModel(CallbackResolution callbacks, in AttributeData attributeData, IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, in bool doesContainNewKeyword, in bool isReadOnly, in string? setterAccessibility, in bool hasInitializer, in string? propertyAccessibility, in string? resolvedInitializerExpression)
 	{
 		var declaringType = propertySymbol.ContainingType;
@@ -708,7 +705,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		var returnType = propertySymbol.Type;
 
 		var coerceValueMethodName = callbacks.GetExpression("CoerceValueMethodName");
-		var defaultBindingMode = attributeData.GetNamedTypeArgumentsAttributeValueForDefaultBindingMode(nameof(BindablePropertyModel.DefaultBindingMode), isReadOnly ? readOnlyDefaultBindingMode : "(global::Microsoft.Maui.Controls.BindingMode)0");
+		var defaultBindingMode = attributeData.GetNamedTypeArgumentsAttributeValueForDefaultBindingMode(nameof(BindablePropertyModel.DefaultBindingMode), isReadOnly ? AttributeExtensions.ReadOnlyDefaultBindingMode : AttributeExtensions.WritableDefaultBindingMode);
 		var defaultValueCreatorMethodName = callbacks.GetExpression("DefaultValueCreatorMethodName");
 		var propertyChangedMethodName = callbacks.GetExpression("PropertyChangedMethodName");
 		var propertyChangingMethodName = callbacks.GetExpression("PropertyChangingMethodName");

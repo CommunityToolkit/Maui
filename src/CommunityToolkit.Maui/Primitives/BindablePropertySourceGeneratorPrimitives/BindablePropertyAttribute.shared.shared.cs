@@ -9,7 +9,7 @@
 public sealed partial class BindablePropertyAttribute : global::System.Attribute
 {
 	/// <summary>
-	/// The default <see cref="Microsoft.Maui.Controls.BindingMode"/> for the generated <see cref="Microsoft.Maui.Controls.BindableProperty"/>. When not set, read-only properties (get-only, or a private, protected or private protected setter) use <see cref="Microsoft.Maui.Controls.BindingMode.OneWayToSource"/>, like <c>BindableProperty.CreateReadOnly</c>; all other properties use <see cref="Microsoft.Maui.Controls.BindingMode.OneWay"/>.
+	/// The default <see cref="Microsoft.Maui.Controls.BindingMode"/> for the generated <see cref="Microsoft.Maui.Controls.BindableProperty"/>. When not set, read-only properties (get-only, or a private, protected or private protected setter) use <see cref="Microsoft.Maui.Controls.BindingMode.OneWayToSource"/>, like <c>BindableProperty.CreateReadOnly</c>; all other properties use <see cref="Microsoft.Maui.Controls.BindingMode.OneWay"/>. An explicit <see cref="Microsoft.Maui.Controls.BindingMode.Default"/> means <see cref="Microsoft.Maui.Controls.BindingMode.OneWay"/>, as with <c>BindableProperty.CreateReadOnly</c>.
 	/// </summary>
 	public global::Microsoft.Maui.Controls.BindingMode DefaultBindingMode { get; init; }
 

@@ -40,9 +40,15 @@ public class ForwardedDeprecationAttributesTests
 			[BindableProperty]
 			public partial int Removed { get; set; }
 
+			[Obsolete("Use Current", true)]
+			[BindableProperty]
+			public partial int RemovedReadOnlyWithHelper { get; private set; } = MakeDefault(2);
+
 			[Experimental("USR0001")]
 			[BindableProperty]
 			public partial int Preview { get; set; }
+
+			static int MakeDefault(int size) => size * 2;
 		}
 
 		public static class ObsoleteConsumer
@@ -52,6 +58,8 @@ public class ForwardedDeprecationAttributesTests
 			public static BindableProperty GetOldField() => LegacyHost.OldProperty;
 
 			public static BindableProperty GetOldReadOnlyField() => LegacyHost.OldReadOnlyProperty;
+
+			public static BindableProperty GetRemovedField() => LegacyHost.RemovedProperty;
 		}
 
 		public static class ExperimentalConsumer
@@ -129,6 +137,16 @@ public class ForwardedDeprecationAttributesTests
 
 		Assert.True(IsReportedFor(userSourceDiagnostics, "CS0618", "LegacyHost.OldProperty'"), reportedDiagnostics);
 		Assert.True(IsReportedFor(userSourceDiagnostics, "CS0618", "LegacyHost.OldReadOnlyProperty'"), reportedDiagnostics);
+	}
+
+	[Fact]
+	public void ReferencingGeneratedFieldOfObsoleteAsErrorProperty_ReportsObsoleteErrorAtCallSite()
+	{
+		var userSourceDiagnostics = GetUserSourceDiagnostics(RunBindablePropertyGenerator(""));
+		var reportedDiagnostics = DescribeDiagnostics(userSourceDiagnostics);
+
+		Assert.True(IsReportedFor(userSourceDiagnostics, "USR0619", "LegacyHost.RemovedProperty'"), reportedDiagnostics);
+		Assert.Equal(DiagnosticSeverity.Error, userSourceDiagnostics.First(static diagnostic => string.Equals(diagnostic.Id, "USR0619", StringComparison.Ordinal)).Severity);
 	}
 
 	[Fact]

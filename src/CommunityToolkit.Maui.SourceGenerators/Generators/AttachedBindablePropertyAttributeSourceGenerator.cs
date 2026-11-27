@@ -201,7 +201,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		sb.Append("/// <summary>\r\n/// Key that sets the read-only ")
 			.Append(info.PropertyName)
-			.Append(" attached property, for example SetValue(")
+			.Append(" attached property, for example bindable.SetValue(")
 			.Append(info.BindablePropertyKeyName)
 			.Append(", value).\r\n/// </summary>\r\n")
 			.Append("static readonly global::Microsoft.Maui.Controls.BindablePropertyKey ")
@@ -576,7 +576,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		var shouldPostpendNullable = ShouldPostpendNullableToType(typeArg, isDeclaringTypeNullable);
 		var defaultValue = GetDefaultValueString(attributeData, typeArg, shouldPostpendNullable);
 		var isReadOnly = GetIsReadOnlyBindableProperty(attributeData);
-		var defaultBindingMode = attributeData.GetNamedTypeArgumentsAttributeValueForDefaultBindingMode("DefaultBindingMode", isReadOnly ? readOnlyDefaultBindingMode : "(global::Microsoft.Maui.Controls.BindingMode)0");
+		var defaultBindingMode = attributeData.GetNamedTypeArgumentsAttributeValueForDefaultBindingMode("DefaultBindingMode", isReadOnly ? AttributeExtensions.ReadOnlyDefaultBindingMode : AttributeExtensions.WritableDefaultBindingMode);
 		var validateValueMethodName = callbacks.GetExpression("ValidateValueMethodName");
 		var propertyChangedMethodName = callbacks.GetExpression("PropertyChangedMethodName");
 		var propertyChangingMethodName = callbacks.GetExpression("PropertyChangingMethodName");
@@ -862,9 +862,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		return string.Join("\n", lines);
 	}
-
-	// Matches BindableProperty.CreateAttachedReadOnly, which a read-only property falls back to when no mode is given.
-	const string readOnlyDefaultBindingMode = "global::Microsoft.Maui.Controls.BindingMode.OneWayToSource";
 
 	static bool GetIsReadOnlyBindableProperty(AttributeData attributeData)
 	{

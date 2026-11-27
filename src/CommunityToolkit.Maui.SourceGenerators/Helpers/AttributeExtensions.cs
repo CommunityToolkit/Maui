@@ -7,6 +7,17 @@ namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 
 static class AttributeExtensions
 {
+	// Matches BindableProperty.CreateReadOnly and CreateAttachedReadOnly, which a read-only property falls back to when no mode is given.
+	public const string ReadOnlyDefaultBindingMode = "global::Microsoft.Maui.Controls.BindingMode.OneWayToSource";
+
+	public const string WritableDefaultBindingMode = "(global::Microsoft.Maui.Controls.BindingMode)0";
+
+	static readonly string[] forwardedAttributeNames =
+	[
+		"System.ObsoleteAttribute",
+		"System.Diagnostics.CodeAnalysis.ExperimentalAttribute"
+	];
+
 	public static TypedConstant GetAttributeValueByName(this AttributeData attribute, string name)
 	{
 		var x = attribute.NamedArguments.FirstOrDefault(kvp => kvp.Key == name).Value;
@@ -26,12 +37,6 @@ static class AttributeExtensions
 
 		return data.Value?.ToString() ?? "null";
 	}
-
-	static readonly string[] forwardedAttributeNames =
-	[
-		"System.ObsoleteAttribute",
-		"System.Diagnostics.CodeAnalysis.ExperimentalAttribute"
-	];
 
 	/// <summary>
 	/// Rebuilds [Obsolete] and [Experimental] as source text, so the generated public field warns callers the same way its property does.

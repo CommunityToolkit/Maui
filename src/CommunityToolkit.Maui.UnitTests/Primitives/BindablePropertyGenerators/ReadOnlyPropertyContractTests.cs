@@ -24,6 +24,13 @@ public class ReadOnlyPropertyContractTests : BaseTest
 	}
 
 	[Fact]
+	public void ReadOnlyProperty_TreatsExplicitDefaultBindingModeAsOneWay()
+	{
+		Assert.Equal(BindingMode.OneWay, ReadOnlyContractHost.ExplicitDefaultProperty.DefaultBindingMode);
+		Assert.Equal(BindingMode.OneWay, ReadOnlyContractAttachedHost.ExplicitDefaultProperty.DefaultBindingMode);
+	}
+
+	[Fact]
 	public void WritableProperty_DefaultsToOneWay()
 	{
 		Assert.Equal(BindingMode.OneWay, ReadOnlyContractHost.WritableProperty.DefaultBindingMode);
@@ -161,6 +168,9 @@ public partial class ReadOnlyContractHost : BindableObject
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWay)]
 	public partial int ExplicitOneWay { get; private set; }
 
+	[BindableProperty(DefaultBindingMode = BindingMode.Default)]
+	public partial int ExplicitDefault { get; private set; }
+
 	[BindableProperty]
 	public partial int Writable { get; set; }
 
@@ -176,6 +186,7 @@ public partial class ReadOnlyContractHost : BindableObject
 
 [AttachedBindableProperty<int>("Level", SetterAccessibility = AccessModifier.Private)]
 [AttachedBindableProperty<int>("ExplicitOneWay", SetterAccessibility = AccessModifier.Private, DefaultBindingMode = BindingMode.OneWay)]
+[AttachedBindableProperty<int>("ExplicitDefault", SetterAccessibility = AccessModifier.Private, DefaultBindingMode = BindingMode.Default)]
 [AttachedBindableProperty<int>("Writable")]
 public partial class ReadOnlyContractAttachedHost : View
 {
