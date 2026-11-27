@@ -1,4 +1,6 @@
 using CommunityToolkit.Maui.SourceGenerators.Helpers;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Testing;
 using Xunit;
 
 namespace CommunityToolkit.Maui.SourceGenerators.UnitTests.AttachedBindablePropertyAttributeSourceGeneratorTests;
@@ -1456,7 +1458,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator_ConstructorAttribu
 	}
 
 	[Fact]
-	public async Task GenerateAttachedBindableProperty_NoneBindablePropertyAccessibility_ThrowsException()
+	public async Task GenerateAttachedBindableProperty_NoneBindablePropertyAccessibility_ReportsErrorAndGeneratesNothing()
 	{
 		const string source =
 			/* language=C#-test */
@@ -1473,7 +1475,9 @@ public class AttachedBindablePropertyAttributeSourceGenerator_ConstructorAttribu
 			}
 			""";
 
-		await Assert.ThrowsAsync<InvalidOperationException>(() => VerifySourceGeneratorAsync(source, string.Empty));
+		var expectedDiagnostic = new DiagnosticResult("MCTSG009", DiagnosticSeverity.Error).WithSpan(6, 2, 6, 117).WithArguments("BindablePropertyAccessibility", "6", "Text", "Public, Internal, ProtectedInternal, Protected, PrivateProtected, Private, None");
+
+		await VerifySourceGeneratorAsync(source, [expectedDiagnostic]);
 	}
 
 	[Fact]

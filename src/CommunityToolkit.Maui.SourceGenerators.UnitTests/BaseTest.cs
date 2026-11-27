@@ -10,7 +10,11 @@ public abstract class BaseTest
 	protected const string defaultTestClassName = "TestView";
 	protected const string defaultTestNamespace = "TestNamespace";
 
-	protected static async Task VerifySourceGeneratorAsync<TSourceGenerator>(string source, params List<(string FileName, string GeneratedFile)> expectedGeneratedFilesList)
+	protected static Task VerifySourceGeneratorAsync<TSourceGenerator>(string source, params List<(string FileName, string GeneratedFile)> expectedGeneratedFilesList)
+		where TSourceGenerator : IIncrementalGenerator, new() =>
+		VerifySourceGeneratorAsync<TSourceGenerator>(source, [], expectedGeneratedFilesList);
+
+	protected static async Task VerifySourceGeneratorAsync<TSourceGenerator>(string source, IReadOnlyList<DiagnosticResult> expectedDiagnostics, List<(string FileName, string GeneratedFile)> expectedGeneratedFilesList)
 		where TSourceGenerator : IIncrementalGenerator, new()
 	{
 		const string sourceGeneratorNamespace = "CommunityToolkit.Maui.SourceGenerators";
@@ -34,6 +38,8 @@ public abstract class BaseTest
 				}
 			}
 		};
+
+		test.ExpectedDiagnostics.AddRange(expectedDiagnostics);
 
 		foreach (var generatedFile in expectedGeneratedFilesList.Where(static x => !string.IsNullOrEmpty(x.GeneratedFile)))
 		{

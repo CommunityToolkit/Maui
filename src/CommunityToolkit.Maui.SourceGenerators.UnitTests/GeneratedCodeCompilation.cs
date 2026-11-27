@@ -21,7 +21,15 @@ static partial class GeneratedCodeCompilation
 	static readonly string[] knownGeneratedCodeWarningIds = ["CS0108", "CS0109", "CS9258"];
 	static readonly string[] deprecationWarningIds = ["CS0612", "CS0618"];
 
-	public static GeneratedCodeResult Run(string source, string cultureName, CancellationToken cancellationToken, IReadOnlyList<MetadataReference>? extraReferences = null, bool isStrict = false)
+	public const string DefaultSourceFilePath = "UserSource.cs";
+
+	public static GeneratedCodeResult Run(string source, string cultureName, CancellationToken cancellationToken, IReadOnlyList<MetadataReference>? extraReferences = null, bool isStrict = false) =>
+		Run([new UserSourceFile(DefaultSourceFilePath, source)], cultureName, cancellationToken, extraReferences, isStrict);
+
+	/// <summary>
+	/// Runs the generators over several source files, for example partial classes declared across files.
+	/// </summary>
+	public static GeneratedCodeResult Run(IReadOnlyList<UserSourceFile> sourceFiles, string cultureName, CancellationToken cancellationToken, IReadOnlyList<MetadataReference>? extraReferences = null, bool isStrict = false)
 	{
 		var originalCulture = CultureInfo.CurrentCulture;
 		var originalUiCulture = CultureInfo.CurrentUICulture;
@@ -33,7 +41,7 @@ static partial class GeneratedCodeCompilation
 			var parseOptions = new CSharpParseOptions(LanguageVersion.Preview, DocumentationMode.Diagnose);
 			var compilation = CSharpCompilation.Create(
 				"GeneratedCodeAssembly",
-				[CSharpSyntaxTree.ParseText(source, parseOptions, cancellationToken: cancellationToken)],
+				sourceFiles.Select(file => CSharpSyntaxTree.ParseText(SourceText.From(file.Text, Encoding.UTF8), parseOptions, file.Path, cancellationToken)),
 				[.. GeneratorCultureTests.GetReferences(), .. extraReferences ?? []],
 				new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable, warningLevel: 9999)
 					.WithSpecificDiagnosticOptions(new Dictionary<string, ReportDiagnostic>
@@ -59,10 +67,15 @@ static partial class GeneratedCodeCompilation
 				.Concat(generatorDiagnostics)
 				.Where(static diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning)
 				.Where(diagnostic => diagnostic.Severity is DiagnosticSeverity.Error || diagnostic.Location.SourceTree is null || generatedPaths.Contains(diagnostic.Location.SourceTree.FilePath))
-				.Select(static diagnostic => new ReportedDiagnostic(diagnostic.Id, diagnostic.ToString()))
+				.Select(static diagnostic => new ReportedDiagnostic(diagnostic.Id, diagnostic.ToString(), diagnostic.Severity, GetFilePath(diagnostic), diagnostic.Location.GetLineSpan().Span))
 				.ToList();
 
-			return new GeneratedCodeResult(generatedSources, diagnostics);
+			var allDiagnostics = outputCompilation.GetDiagnostics(cancellationToken)
+				.Concat(generatorDiagnostics)
+				.Select(static diagnostic => new ReportedDiagnostic(diagnostic.Id, diagnostic.ToString(), diagnostic.Severity, GetFilePath(diagnostic), diagnostic.Location.GetLineSpan().Span))
+				.ToList();
+
+			return new GeneratedCodeResult(generatedSources, diagnostics, allDiagnostics);
 		}
 		finally
 		{
@@ -131,15 +144,22 @@ static partial class GeneratedCodeCompilation
 	[GeneratedRegex(@"Experimental\(\s*""(?<id>(?:[^""\\]|\\.)*)""\s*\)")]
 	private static partial Regex ExperimentalIdRegex();
 
+	static string GetFilePath(Diagnostic diagnostic) => diagnostic.Location.GetLineSpan().Path;
+
 	static string GetGeneratorFolderAndFileName(string filePath) =>
 		$"{Path.GetFileName(Path.GetDirectoryName(filePath))}/{Path.GetFileName(filePath)}";
 
 	static bool IsGeneratedFile(string filePath) => filePath.Contains("CommunityToolkit.Maui.SourceGenerators", StringComparison.Ordinal);
 }
 
-sealed record ReportedDiagnostic(string Id, string Text);
+sealed record UserSourceFile(string Path, string Text);
 
-sealed record GeneratedCodeResult(IReadOnlyDictionary<string, string> Sources, IReadOnlyList<ReportedDiagnostic> Findings)
+sealed record ReportedDiagnostic(string Id, string Text, DiagnosticSeverity Severity = DiagnosticSeverity.Warning, string FilePath = "", LinePositionSpan LineSpan = default);
+
+/// <param name="Sources">The generated files, keyed by generator folder and file name.</param>
+/// <param name="Findings">Errors anywhere, plus warnings and worse in generated files and from generators; warnings in the user's files are dropped.</param>
+/// <param name="AllDiagnostics">Every diagnostic of the compilation and the generators, including user-file warnings and info.</param>
+sealed record GeneratedCodeResult(IReadOnlyDictionary<string, string> Sources, IReadOnlyList<ReportedDiagnostic> Findings, IReadOnlyList<ReportedDiagnostic> AllDiagnostics)
 {
 	public IReadOnlyList<string> Diagnostics => [.. Findings.Select(static finding => finding.Text)];
 

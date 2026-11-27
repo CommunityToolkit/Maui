@@ -1,4 +1,6 @@
 using CommunityToolkit.Maui.SourceGenerators.Helpers;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Testing;
 using Xunit;
 
 namespace CommunityToolkit.Maui.SourceGenerators.UnitTests.AttachedBindablePropertyAttributeSourceGeneratorTests;
@@ -6,7 +8,7 @@ namespace CommunityToolkit.Maui.SourceGenerators.UnitTests.AttachedBindablePrope
 public class AttachedBindablePropertyAttributeSourceGenerator_ConstructorAttribute_EdgeCaseTests : BaseAttachedBindablePropertyAttributeSourceGeneratorTest
 {
 	[Fact]
-	public async Task GenerateAttachedBindableProperty_LowercasePropertyName_ThrowsNotSupportedException()
+	public async Task GenerateAttachedBindableProperty_LowercasePropertyName_ReportsErrorAndGeneratesNothing()
 	{
 		const string source =
 			/* language=C#-test */
@@ -26,8 +28,9 @@ public class AttachedBindablePropertyAttributeSourceGenerator_ConstructorAttribu
             }
             """;
 
-		var invalidOperationException = await Assert.ThrowsAsync<InvalidOperationException>(() => VerifySourceGeneratorAsync(source, string.Empty));
-		Assert.Contains("NotSupportedException", invalidOperationException.Message);
+		var expectedDiagnostic = new DiagnosticResult("MCTSG008", DiagnosticSeverity.Error).WithSpan(8, 3, 8, 43).WithArguments("'text'");
+
+		await VerifySourceGeneratorAsync(source, [expectedDiagnostic]);
 	}
 
 	[Fact]

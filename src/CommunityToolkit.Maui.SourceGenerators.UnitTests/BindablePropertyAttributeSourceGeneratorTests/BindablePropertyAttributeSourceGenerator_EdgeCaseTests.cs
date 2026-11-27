@@ -1,4 +1,6 @@
 using CommunityToolkit.Maui.SourceGenerators.Helpers;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Testing;
 using Xunit;
 
 namespace CommunityToolkit.Maui.SourceGenerators.UnitTests.BindablePropertyAttributeSourceGeneratorTests;
@@ -690,7 +692,7 @@ public class BindablePropertyAttributeSourceGenerator_EdgeCaseTests : BaseBindab
 	}
 
 	[Fact]
-	public async Task GenerateBindableProperty_PrivateProperty_ThrowsNotSupportedException()
+	public async Task GenerateBindableProperty_PrivateProperty_ReportsErrorAndGeneratesNothing()
 	{
 		const string source =
 			/* language=C#-test */
@@ -708,11 +710,17 @@ public class BindablePropertyAttributeSourceGenerator_EdgeCaseTests : BaseBindab
 			}
 			""";
 
-		await Assert.ThrowsAsync<InvalidOperationException>(async () => await VerifySourceGeneratorAsync(source, string.Empty));
+		DiagnosticResult[] expectedDiagnostics =
+		[
+			new DiagnosticResult("MCTSG005", DiagnosticSeverity.Error).WithSpan(9, 28, 9, 32).WithArguments("Text", "private"),
+			DiagnosticResult.CompilerError("CS9248").WithSpan(9, 28, 9, 32).WithArguments($"{defaultTestNamespace}.{defaultTestClassName}.Text")
+		];
+
+		await VerifySourceGeneratorAsync(source, expectedDiagnostics);
 	}
 
 	[Fact]
-	public async Task GenerateBindableProperty_ProtectedProperty_ThrowsNotSupportedException()
+	public async Task GenerateBindableProperty_ProtectedProperty_ReportsErrorAndGeneratesNothing()
 	{
 		const string source =
 			/* language=C#-test */
@@ -730,11 +738,17 @@ public class BindablePropertyAttributeSourceGenerator_EdgeCaseTests : BaseBindab
 			}
 			""";
 
-		await Assert.ThrowsAsync<InvalidOperationException>(async () => await VerifySourceGeneratorAsync(source, string.Empty));
+		DiagnosticResult[] expectedDiagnostics =
+		[
+			new DiagnosticResult("MCTSG005", DiagnosticSeverity.Error).WithSpan(9, 30, 9, 34).WithArguments("Text", "protected"),
+			DiagnosticResult.CompilerError("CS9248").WithSpan(9, 30, 9, 34).WithArguments($"{defaultTestNamespace}.{defaultTestClassName}.Text")
+		];
+
+		await VerifySourceGeneratorAsync(source, expectedDiagnostics);
 	}
 
 	[Fact]
-	public async Task GenerateBindableProperty_PrivateProtectedProperty_ThrowsNotSupportedException()
+	public async Task GenerateBindableProperty_PrivateProtectedProperty_ReportsErrorAndGeneratesNothing()
 	{
 		const string source =
 			/* language=C#-test */
@@ -752,6 +766,12 @@ public class BindablePropertyAttributeSourceGenerator_EdgeCaseTests : BaseBindab
 			}
 			""";
 
-		await Assert.ThrowsAsync<InvalidOperationException>(async () => await VerifySourceGeneratorAsync(source, string.Empty));
+		DiagnosticResult[] expectedDiagnostics =
+		[
+			new DiagnosticResult("MCTSG005", DiagnosticSeverity.Error).WithSpan(9, 38, 9, 42).WithArguments("Text", "private protected"),
+			DiagnosticResult.CompilerError("CS9248").WithSpan(9, 38, 9, 42).WithArguments($"{defaultTestNamespace}.{defaultTestClassName}.Text")
+		];
+
+		await VerifySourceGeneratorAsync(source, expectedDiagnostics);
 	}
 }

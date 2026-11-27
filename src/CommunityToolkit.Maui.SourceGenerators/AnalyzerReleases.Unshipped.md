@@ -2,6 +2,11 @@
 
 Rule ID | Category | Severity | Notes
 --------|----------|----------|--------------------
+MCTSG005 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
+MCTSG006 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
+MCTSG007 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
+MCTSG008 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
+MCTSG009 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
 
 ### Changed Rules
 

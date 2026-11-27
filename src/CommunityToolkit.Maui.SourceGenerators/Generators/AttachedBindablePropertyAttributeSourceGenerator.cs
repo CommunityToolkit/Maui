@@ -1,5 +1,6 @@
 ﻿using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -64,7 +65,8 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			if (typeIdentity.Length > 0 && indexByTypeIdentity.TryGetValue(typeIdentity, out var index))
 			{
 				var properties = mergedValues[index].BindableProperties.AsImmutableArray().AddRange(semanticValue.BindableProperties.AsImmutableArray());
-				mergedValues[index] = new AttachedBindablePropertySemanticValues(mergedValues[index].ClassInformation, properties.AsEquatableArray());
+				var diagnostics = mergedValues[index].Diagnostics.AsSpan().ToArray().Concat(semanticValue.Diagnostics.AsSpan().ToArray()).ToImmutableArray();
+				mergedValues[index] = new AttachedBindablePropertySemanticValues(mergedValues[index].ClassInformation, properties.AsEquatableArray(), diagnostics.AsEquatableArray());
 				continue;
 			}
 
@@ -100,6 +102,13 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 	static void ExecuteTypeOutput(SourceProductionContext context, AttachedBindablePropertyTypeOutput typeOutput)
 	{
+		BindablePropertyGeneratorDiagnostics.Report(context, typeOutput.SemanticValues.Diagnostics);
+
+		if (typeOutput.SemanticValues.BindableProperties.AsSpan().IsEmpty)
+		{
+			return;
+		}
+
 		var source = GenerateSource(typeOutput.SemanticValues);
 		SourceStringService.FormatText(ref source);
 		context.AddSource($"{typeOutput.HintName}.g.cs", SourceText.From(source, Encoding.UTF8));
@@ -392,40 +401,59 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		var classInfo = new ClassInformation(className, classAccessibility, @namespace, containingTypes, genericTypeParameters, GeneratedTypeNames.GetContainingTypeKeywords(classSymbol), GeneratedTypeNames.GetTypeIdentity(classSymbol));
 
 		// Use array for attached bindable properties
-		var attachedBindablePropertyModels = new AttachedBindablePropertyModel[attributes.Length];
+		var attachedBindablePropertyModels = ImmutableArray.CreateBuilder<AttachedBindablePropertyModel>(attributes.Length);
+		var diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
 
-		for (int i = 0; i < attributes.Length; i++)
+		foreach (var attributeData in attributes)
 		{
-			var attributeData = attributes[i];
-			attachedBindablePropertyModels[i] = CreateAttachedBindablePropertyModel(attributeData);
+			if (TryCreateAttachedBindablePropertyModel(attributeData, cancellationToken, out var model, out var diagnostic))
+			{
+				attachedBindablePropertyModels.Add(model);
+			}
+			else if (diagnostic is not null)
+			{
+				diagnostics.Add(diagnostic);
+			}
 		}
 
-		return new(classInfo, ImmutableArray.Create(attachedBindablePropertyModels).AsEquatableArray());
+		return new(classInfo, attachedBindablePropertyModels.ToImmutable(), diagnostics.ToImmutable());
 	}
 
 	static bool ShouldPostpendNullableToType(ITypeSymbol typeSymbol, bool isDeclaringTypeNullable)
 		=> isDeclaringTypeNullable && typeSymbol.OriginalDefinition.SpecialType is not SpecialType.System_Nullable_T;
 
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	static AttachedBindablePropertyModel CreateAttachedBindablePropertyModel(AttributeData attributeData)
+	// An attribute the compiler already rejects (missing argument or type) yields no model and no diagnostic of ours, because the compiler error is the better message.
+	static bool TryCreateAttachedBindablePropertyModel(AttributeData attributeData, CancellationToken cancellationToken, [NotNullWhen(true)] out AttachedBindablePropertyModel? model, out DiagnosticInfo? diagnostic)
 	{
+		model = null;
+		diagnostic = null;
+
 		if (attributeData.AttributeClass is null || attributeData.ConstructorArguments.Length is 0)
 		{
-			throw new ArgumentException("Invalid attribute data");
+			return false;
 		}
 
-		// Get property name from constructor argument
-		var propertyNameArg = attributeData.ConstructorArguments[0];
-		var propertyName = propertyNameArg.Value as string ?? throw new InvalidOperationException("Property name must be a string");
+		var attributeLocation = attributeData.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation();
 
-		// Validate property name starts with uppercase
-		if (string.IsNullOrEmpty(propertyName) || char.IsLower(propertyName[0]))
+		var propertyName = attributeData.ConstructorArguments[0].Value as string;
+		if (propertyName is null || !IsValidAttachedPropertyName(propertyName))
 		{
-			throw new NotSupportedException($"Property name '{propertyName}' must start with an uppercase letter cannot be empty");
+			diagnostic = DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.InvalidAttachedPropertyName, attributeLocation, propertyName is null ? "null" : $"'{propertyName}'");
+			return false;
 		}
 
-		// Get the generic type argument (the T in AttachedBindableProperty<T>)
-		var typeArg = (attributeData.AttributeClass?.TypeArguments.FirstOrDefault()) ?? throw new InvalidOperationException("Could not determine property type from attribute");
+		if (TryFindInvalidAccessibilityArgument(attributeData, out var invalidArgumentName, out var invalidArgumentValue))
+		{
+			diagnostic = DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.InvalidAttachedPropertyAccessibility, attributeLocation, invalidArgumentName, invalidArgumentValue, propertyName, validAccessModifierNames);
+			return false;
+		}
+
+		var typeArg = attributeData.AttributeClass.TypeArguments.FirstOrDefault();
+		if (typeArg is null)
+		{
+			return false;
+		}
+
 		var isDeclaringTypeNullable = (bool)(attributeData.NamedArguments.SingleOrDefault(kvp => kvp.Key == "IsNullable").Value.Value ?? false);
 
 		var shouldPostpendNullable = ShouldPostpendNullableToType(typeArg, isDeclaringTypeNullable);
@@ -439,8 +467,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		var getterAccessibility = GetAccessibilityString(attributeData, "GetterAccessibility");
 		var setterAccessibility = GetAccessibilityString(attributeData, "SetterAccessibility");
-		var bindablePropertyAccessibility = GetAccessibilityString(attributeData, "BindablePropertyAccessibility")
-											?? throw new InvalidOperationException("Bindable Property Accessibilty Cannot be null");
+		var bindablePropertyAccessibility = GetAccessibilityString(attributeData, "BindablePropertyAccessibility") ?? string.Empty;
 
 		var getterMethodXMLDocumentation = GetXMLDocumenation(attributeData, "GetterMethodXmlDocumentation");
 		var setterMethodXMLDocumentation = GetXMLDocumenation(attributeData, "SetterMethodXmlDocumentation");
@@ -451,7 +478,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		// Nullable Reference Types cannot be used in the `typeof()` operator
 		var nonNullableReturnType = ConvertToNonNullableTypeSymbol(typeArg);
 
-		return new AttachedBindablePropertyModel(
+		model = new AttachedBindablePropertyModel(
 			propertyName,
 			GetFormattedReturnType(typeArg, shouldPostpendNullable),
 			nonNullableReturnType.ToString(),
@@ -471,6 +498,40 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			setterMethodXMLDocumentation,
 			isReadOnly
 		);
+
+		return true;
+	}
+
+	static bool IsValidAttachedPropertyName(string propertyName) =>
+		propertyName.Length > 0 && !char.IsLower(propertyName[0]) && SyntaxFacts.IsValidIdentifier(propertyName);
+
+	static readonly string[] accessibilityArgumentNames = ["GetterAccessibility", "SetterAccessibility", "BindablePropertyAccessibility"];
+	const string validAccessModifierNames = "Public, Internal, ProtectedInternal, Protected, PrivateProtected, Private, None";
+
+	// None is only invalid for the property field itself: a getter or setter set to None is how the attribute asks for no such method.
+	static bool TryFindInvalidAccessibilityArgument(AttributeData attributeData, [NotNullWhen(true)] out string? argumentName, [NotNullWhen(true)] out string? argumentValue)
+	{
+		foreach (var name in accessibilityArgumentNames)
+		{
+			var namedArgument = attributeData.NamedArguments.FirstOrDefault(argument => argument.Key == name).Value;
+			if (namedArgument.IsNull || namedArgument.Value is not int enumValue)
+			{
+				continue;
+			}
+
+			var isOutOfRange = enumValue is < 0 or > 6;
+			var isPropertyFieldWithoutAccessibility = enumValue is 6 && name is "BindablePropertyAccessibility";
+			if (isOutOfRange || isPropertyFieldWithoutAccessibility)
+			{
+				argumentName = name;
+				argumentValue = enumValue.ToString(CultureInfo.InvariantCulture);
+				return true;
+			}
+		}
+
+		argumentName = null;
+		argumentValue = null;
+		return false;
 	}
 
 	// DefaultValue can only be a primitive type, enum, typeof expression or array
@@ -575,8 +636,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			3 => true, // Protected
 			4 => true, // PrivateProtected
 			5 => true, // Private
-			6 => true, // null
-			_ => throw new NotSupportedException($"{accessibility.Value} is not yet supported")
+			_ => true // None; out-of-range values never get here because TryFindInvalidAccessibilityArgument rejects them first
 		};
 	}
 
@@ -602,8 +662,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			3 => "protected ",
 			4 => "private protected ",
 			5 => "private ",
-			6 => null,
-			_ => throw new NotSupportedException($"{accessibility.Value} is not yet supported")
+			_ => null // None; out-of-range values never get here because TryFindInvalidAccessibilityArgument rejects them first
 		};
 	}
 

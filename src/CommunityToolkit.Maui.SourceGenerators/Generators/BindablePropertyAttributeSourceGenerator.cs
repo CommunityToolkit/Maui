@@ -77,13 +77,15 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			}
 
 			var bindableProperties = ImmutableArray.CreateBuilder<BindablePropertyModel>();
+			var diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
 			foreach (var value in values)
 			{
-				bindableProperties.AddRange(value.BindableProperties.AsImmutableArray());
+				bindableProperties.AddRange(value.BindableProperties.AsSpan().ToArray());
+				diagnostics.AddRange(value.Diagnostics.AsSpan().ToArray());
 			}
 
 			var combinedClassInfo = new ClassInformation(className, values[0].ClassInformation.DeclaredAccessibility, containingNamespace, containingTypes, genericTypeParameters, values[0].ClassInformation.ContainingTypeKeywords, values[0].ClassInformation.TypeIdentity);
-			typeOutputs.Add(new BindablePropertyTypeOutput(hintNames[typeIdentity], new BindablePropertySemanticValues(combinedClassInfo, bindableProperties.ToImmutable())));
+			typeOutputs.Add(new BindablePropertyTypeOutput(hintNames[typeIdentity], new BindablePropertySemanticValues(combinedClassInfo, bindableProperties.ToImmutable(), diagnostics.ToImmutable())));
 		}
 
 		return typeOutputs.ToImmutable();
@@ -91,6 +93,13 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 	static void ExecuteTypeOutput(SourceProductionContext context, BindablePropertyTypeOutput typeOutput)
 	{
+		BindablePropertyGeneratorDiagnostics.Report(context, typeOutput.SemanticValues.Diagnostics);
+
+		if (typeOutput.SemanticValues.BindableProperties.AsSpan().IsEmpty)
+		{
+			return;
+		}
+
 		var source = GenerateSource(typeOutput.SemanticValues);
 		SourceStringService.FormatText(ref source);
 		context.AddSource($"{typeOutput.HintName}.g.cs", SourceText.From(source, Encoding.UTF8));
@@ -389,12 +398,14 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 		var propertyInfo = new ClassInformation(className, classAccessibility, @namespace, containingTypes, genericTypeParameters, GeneratedTypeNames.GetContainingTypeKeywords(propertySymbol.ContainingType), GeneratedTypeNames.GetTypeIdentity(propertySymbol.ContainingType));
 
-		// Use array instead of List to avoid resizing
-		var bindablePropertyModels = new BindablePropertyModel[context.Attributes.Length];
+		var declarationDiagnostic = GetDeclarationDiagnostic(propertySymbol, propertyDeclarationSyntax);
+		if (declarationDiagnostic is not null)
+		{
+			return new(propertyInfo, [], ImmutableArray.Create(declarationDiagnostic));
+		}
 
 		var doesContainNewKeyword = HasNewKeyword(propertyDeclarationSyntax);
-		var (isReadOnlyBindableProperty, setterAccessibility) = GetSetterAccessibility(propertySymbol, propertyDeclarationSyntax);
-
+		var (isReadOnlyBindableProperty, setterAccessibility) = GetSetterAccessibility(propertySymbol);
 		var propertyAccessibility = GetPropertyAccessibility(propertySymbol);
 
 		// Resolve initializer expression to a fully qualified string for use as defaultValue
@@ -404,11 +415,48 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			InitializerExpressionResolver.TryResolve(propertyDeclarationSyntax.Initializer.Value, semanticModel, out resolvedInitializer);
 		}
 
+		// A duplicated attribute is already a compiler error (CS0579); the first one is enough to keep generating the rest of the type.
 		var attributeData = context.Attributes[0];
-		bindablePropertyModels[0] = CreateBindablePropertyModel(attributeData, propertySymbol, doesContainNewKeyword, isReadOnlyBindableProperty, setterAccessibility, hasInitializer, propertyAccessibility, resolvedInitializer);
+		var bindablePropertyModel = CreateBindablePropertyModel(attributeData, propertySymbol, doesContainNewKeyword, isReadOnlyBindableProperty, setterAccessibility, hasInitializer, propertyAccessibility, resolvedInitializer);
 
-		return new(propertyInfo, ImmutableArray.Create(bindablePropertyModels));
+		return new(propertyInfo, ImmutableArray.Create(bindablePropertyModel));
 	}
+
+	static DiagnosticInfo? GetDeclarationDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax)
+	{
+		var location = propertyDeclarationSyntax.Identifier.GetLocation();
+
+		if (propertyDeclarationSyntax.ExplicitInterfaceSpecifier is not null || !propertySymbol.ExplicitInterfaceImplementations.IsDefaultOrEmpty)
+		{
+			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.ExplicitInterfaceImplementation, location, propertySymbol.Name);
+		}
+
+		if (!IsSupportedPropertyAccessibility(propertySymbol.DeclaredAccessibility))
+		{
+			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.UnsupportedPropertyAccessibility, location, propertySymbol.Name, GetAccessibilityDisplayText(propertySymbol.DeclaredAccessibility));
+		}
+
+		if (propertySymbol.SetMethod is not null && !IsSupportedSetterAccessibility(propertySymbol.SetMethod.DeclaredAccessibility))
+		{
+			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.UnsupportedSetterAccessibility, location, propertySymbol.Name);
+		}
+
+		return null;
+	}
+
+	static bool IsSupportedPropertyAccessibility(Accessibility accessibility) =>
+		accessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal;
+
+	static bool IsSupportedSetterAccessibility(Accessibility accessibility) =>
+		accessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal or Accessibility.Protected or Accessibility.ProtectedAndInternal or Accessibility.Private;
+
+	static string GetAccessibilityDisplayText(Accessibility accessibility) => accessibility switch
+	{
+		Accessibility.Private => "private",
+		Accessibility.Protected => "protected",
+		Accessibility.ProtectedAndInternal => "private protected",
+		_ => accessibility.ToString().ToLowerInvariant()
+	};
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static bool HasNewKeyword(PropertyDeclarationSyntax syntax)
@@ -424,7 +472,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	static (bool IsReadOnlyBindableProperty, string? SetterAccessibility) GetSetterAccessibility(IPropertySymbol propertySymbol, PropertyDeclarationSyntax syntax)
+	static (bool IsReadOnlyBindableProperty, string? SetterAccessibility) GetSetterAccessibility(IPropertySymbol propertySymbol)
 	{
 		// Check if property is get-only (no setter)
 		if (propertySymbol.SetMethod is null)
@@ -434,7 +482,6 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 		return (propertySymbol.DeclaredAccessibility, propertySymbol.SetMethod.DeclaredAccessibility) switch
 		{
-			(_, Accessibility.NotApplicable) => throw new NotSupportedException($"The setter type for {propertySymbol.Name} is not yet supported"),
 			(_, Accessibility.Private) => (true, "private "),
 			(_, Accessibility.ProtectedAndInternal) => (true, "private protected "),
 			(_, Accessibility.Protected) => (true, "protected "),
@@ -443,7 +490,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			(Accessibility.ProtectedOrInternal, Accessibility.ProtectedOrInternal) => (false, " "), // Keep the SetterAccessibility empty because the Property is protected internal and the setter will inherit that accessbility modified, e.g. `protected internal string Test { get; set; }`
 			(_, Accessibility.ProtectedOrInternal) => (false, "protected internal "),
 			(_, Accessibility.Public) => (false, " "), // Keep the SetterAccessibility empty because the Property is public and the setter will inherit that accessbility modified, e.g. `public string Test { get; set; }`
-			_ => throw new NotSupportedException($"The setter type for {propertySymbol.Name} is not yet supported"),
+			_ => (false, " ") // Unreachable: GetDeclarationDiagnostic rejects every other setter accessibility before this runs.
 		};
 	}
 
@@ -452,8 +499,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	{
 		Accessibility.Internal => "internal",
 		Accessibility.ProtectedOrInternal => "protected internal",
-		Accessibility.Public => "public",
-		_ => throw new NotSupportedException($"The property accessibility, {propertySymbol.DeclaredAccessibility}, for {propertySymbol.Name} is not supported. The supported accessibility kinds are `public`, `internal` and `protected internal`."),
+		_ => "public" // Public, and unreachable for the rest: GetDeclarationDiagnostic rejects every other accessibility before this runs.
 	};
 
 	static string GetContainingTypes(INamedTypeSymbol typeSymbol)
@@ -518,11 +564,6 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		var declaringType = propertySymbol.ContainingType;
 		var propertyName = propertySymbol.Name;
 		var returnType = propertySymbol.Type;
-
-		if (attributeData.AttributeClass is null)
-		{
-			throw new ArgumentException($"{nameof(attributeData)}.{nameof(attributeData.AttributeClass)} Cannot Be Null", nameof(attributeData));
-		}
 
 		var coerceValueMethodName = attributeData.GetNamedMethodGroupArgumentsAttributeValueByNameAsString(nameof(BindablePropertyModel.CoerceValueMethodName));
 		var defaultBindingMode = attributeData.GetNamedTypeArgumentsAttributeValueForDefaultBindingMode(nameof(BindablePropertyModel.DefaultBindingMode), "(Microsoft.Maui.Controls.BindingMode)0");
