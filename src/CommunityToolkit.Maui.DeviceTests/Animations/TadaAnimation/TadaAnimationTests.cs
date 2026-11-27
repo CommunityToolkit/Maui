@@ -18,5 +18,13 @@ public class TadaAnimationTests : AnimationContractTestBase<TadaAnimation>
 
 	protected override double PeakValue => originalScale * minimumScale;
 
+	[Fact]
+	public Task ScaleAnimationStartedInTheRestoreOfABounceThatThisAnimationReplacesIsStoppedAndTheViewReturnsToItsOriginalScale() =>
+		AssertAToRunStartedInTheRestoreOfAReplacedBounceIsStoppedAsync(VisualElement.ScaleProperty, () => new ScaleAnimation { Length = runLength });
+
+	[Fact]
+	public Task RotateAnimationStartedInTheRestoreOfABounceThatThisAnimationReplacesIsStoppedAndTheViewReturnsToItsOriginalRotation() =>
+		AssertAToRunStartedInTheRestoreOfAReplacedBounceIsStoppedAsync(VisualElement.RotationProperty, () => new RotateAnimation { Length = runLength });
+
 	protected override TadaAnimation CreateAnimation() => new() { MinimumScale = minimumScale, MaximumScale = maximumScale, RotationAngle = rotationAngle, Length = runLength };
 }

@@ -1489,6 +1489,168 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		}
 	}
 
+	// Android's ticker fires inside Start, right after .NET MAUI's AnimationManager read the clock, where .NET MAUI reports the progress of a 0 ms animation as 0 / 0 = NaN,
+	// and the run skips that frame (AnimationWriteContract.md P0-e). The ticker fires inside Start only when nothing else animates
+	[Theory]
+	[InlineData(0u)]
+	[InlineData(1u)]
+	public async Task RunWithALengthOfZeroOrOneStartedOnAnIdleTickerEndsAtTheOriginalValuesAndNeverShowsANonFiniteValue(uint length)
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var nonFiniteValues = new ConcurrentQueue<string>();
+		view.PropertyChanged += (_, e) =>
+		{
+			if (OriginalValues.FirstOrDefault(original => original.Property.PropertyName == e.PropertyName).Property is BindableProperty property && !double.IsFinite((double)view.GetValue(property)))
+			{
+				nonFiniteValues.Enqueue(FormattableString.Invariant($"{property.PropertyName}={(double)view.GetValue(property)}"));
+			}
+		};
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			if (handler.MauiContext?.Services.GetService(typeof(Microsoft.Maui.Animations.IAnimationManager)) is Microsoft.Maui.Animations.IAnimationManager animationManager)
+			{
+				await AssertionExtensions.AssertEventually(() => !animationManager.Ticker.IsRunning, (int)waitTimeout.TotalMilliseconds, 20, "The ticker never stopped before the run.");
+			}
+
+			var animation = CreateAnimation();
+			animation.Length = length;
+			await animation.Animate(view).WaitAsync(waitTimeout);
+
+			var moment = $"after a run with a Length of {length} (non-finite PropertyChanged values: [{string.Join(", ", nonFiniteValues)}])";
+			await AssertStaysAtOriginalValuesAsync(handler, view, OriginalValues, nativeStateAtRest, moment);
+			Assert.True(nonFiniteValues.IsEmpty, moment);
+		});
+	}
+
+	// A TwoWay binding whose source rounds every value answers each change with another value, so the run ends with an end write of the original value, which the source
+	// answers with that same value, and nothing is left above the local value under the binding for a later Style to uncover (AnimationWriteContract.md, Other writer)
+	[Fact]
+	public async Task TwoWayBindingWhoseSourceRoundsEveryValueCancelledMidRunEndsAtTheOriginalValueInSync()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var originalValue = GetOriginalPeakValue();
+		var source = new ValueSource { Value = originalValue };
+		view.SetBinding(PeakProperty, new Binding(nameof(ValueSource.Value), BindingMode.TwoWay, new RoundingConverter(PeakProperty), source: source));
+
+		// Set after the binding, so it stays a local value under the binding's answers
+		view.SetValue(PeakProperty, originalValue);
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == PeakProperty.PropertyName ? (double)view.GetValue(PeakProperty) : lastNotifiedValue;
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			using var cancellation = new CancellationTokenSource();
+			var runTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view, cancellation.Token), cancellation.Cancel);
+			var runException = await Record.ExceptionAsync(() => runTask.WaitAsync(waitTimeout));
+
+			Assert.IsType<OperationCanceledException>(runException, exactMatch: false);
+			AssertThePeakPropertyIs(view, originalValue, "after a run under a source that rounds every value, whose token was cancelled mid-run");
+			AssertTheTwoWaySourceHoldsTheViewsValue(view, source, "after a run under a source that rounds every value, whose token was cancelled mid-run");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a run under a source that rounds every value, whose token was cancelled mid-run");
+
+			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = PeakProperty, Value = GetValueBeyondTheOriginalValue() } } };
+
+			AssertThePeakPropertyIs(view, originalValue, "after a later Style: the local value under the binding outranks it");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a later Style");
+		});
+	}
+
+	// The source writes back two changes in a row between the two it skips, so those write-backs are the run's own and the run ends at the app's value (AnimationWriteContract.md L2)
+	[Fact]
+	public async Task TwoWaySourceThatSkipsTheFirstAndFourthChangeAfterAnAppWriteEndsAtTheAppsValue()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var appsValue = GetValueBetweenOriginalAndPeak();
+		var source = new SourceThatSkipsTheFirstAndFourthChange { Value = (double)view.GetValue(PeakProperty) };
+		view.SetBinding(PeakProperty, new Binding(nameof(SourceThatSkipsTheFirstAndFourthChange.Value), BindingMode.TwoWay, source: source));
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == PeakProperty.PropertyName ? (double)view.GetValue(PeakProperty) : lastNotifiedValue;
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			var runTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
+			{
+				source.StartSkipping();
+				view.SetValue(PeakProperty, appsValue);
+			});
+
+			await runTask.WaitAsync(waitTimeout);
+
+			Assert.True(source.SkippedChanges > 0, "The source skipped no change after the app's write.");
+			AssertThePeakPropertyIs(view, appsValue, "after a run in which the app wrote and the source skipped the first and fourth change after it");
+			Assert.True(source.Value.Equals((double)view.GetValue(PeakProperty)), $"The TwoWay binding's source holds {source.Value}, but the view's {PeakProperty.PropertyName} is {view.GetValue(PeakProperty)}.");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a run in which the app wrote and the source skipped some changes");
+
+			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = PeakProperty, Value = GetValueBeyondTheOriginalValue() } } };
+
+			AssertThePeakPropertyIs(view, appsValue, "after a later Style: the app's local value outranks it");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a later Style");
+		});
+	}
+
+	// The restore of the Bounce that a seeker replaces settles only once the seeker's aborts returned, so a ScaleAnimation or RotateAnimation that its PropertyChanged
+	// starts starts inside the seeker's start, which stops it (AnimationWriteContract.md, Stopped)
+	protected async Task AssertAToRunStartedInTheRestoreOfAReplacedBounceIsStoppedAsync(BindableProperty toRunsProperty, Func<BaseAnimation> createToRun)
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var originalValue = (double)view.GetValue(toRunsProperty);
+		var originalTranslationY = view.TranslationY;
+		var lastNotifiedValue = originalValue;
+		Task? toRunTask = null;
+		Task? seekerTask = null;
+		var isArmed = false;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == toRunsProperty.PropertyName)
+			{
+				lastNotifiedValue = (double)view.GetValue(toRunsProperty);
+			}
+
+			if (isArmed && e.PropertyName == VisualElement.TranslationYProperty.PropertyName && view.TranslationY == originalTranslationY)
+			{
+				isArmed = false;
+				toRunTask = createToRun().Animate(view);
+			}
+		};
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			var bounceTask = await StartAndActMidRunAsync(view, VisualElement.TranslationYProperty, translationY => Math.Abs(translationY - originalTranslationY) > peakTolerance,
+				() => new BounceAnimation { Length = runLength }.Animate(view), () =>
+				{
+					isArmed = true;
+					seekerTask = CreateAnimation().Animate(view);
+					isArmed = false;
+				});
+
+			await bounceTask.WaitAsync(waitTimeout);
+			Assert.True(seekerTask is not null && toRunTask is not null, "The Bounce's restore did not start the To run inside the seeker's start.");
+			await toRunTask.WaitAsync(waitTimeout);
+			await seekerTask.WaitAsync(waitTimeout);
+			await WaitForTickerFramesAsync(view);
+
+			var value = (double)view.GetValue(toRunsProperty);
+			Assert.True(value.Equals(originalValue), $"The view's {toRunsProperty.PropertyName} is {value} after the seeker, the Bounce it replaced and the To run that the Bounce's restore started, expected {originalValue}.");
+			var mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} (after the seeker and the To run it stopped)");
+			Assert.True(lastNotifiedValue.Equals(value), $"The last {toRunsProperty.PropertyName} PropertyChanged showed {lastNotifiedValue}, but the view's {toRunsProperty.PropertyName} is {value}.");
+
+			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = toRunsProperty, Value = originalValue + 1 } } };
+
+			mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null && (double)view.GetValue(toRunsProperty) == originalValue, $"{mismatch} (after a later Style: the original local value outranks it, and the view shows {view.GetValue(toRunsProperty)})");
+		});
+	}
+
 	// A late frame can end the way out at once, and a run started while the view holds its peak writes the peak over itself, which raises no PropertyChanged
 	protected Task<Task> StartAndActMidRunAsync(VisualElement view, Func<Task> startRun, Action actMidRun, Func<Task, Task>? waitForAMissedRunToEnd = null) =>
 		StartAndActMidRunAsync(view, PeakProperty, values => IsMidRun(values[^1]) && !IsAtPeak(values[^1]), startRun, actMidRun, waitForAMissedRunToEnd);
@@ -1712,6 +1874,51 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 	sealed class PlainItem
 	{
 		public double Value { get; set; }
+	}
+
+	// Rounds to hundredths of a unit, or to whole degrees and device-independent units, as a slider bound to a view model often does
+	sealed class RoundingConverter(BindableProperty property) : IValueConverter
+	{
+		readonly int digits = property == VisualElement.OpacityProperty || property == VisualElement.ScaleProperty || property == VisualElement.ScaleXProperty || property == VisualElement.ScaleYProperty ? 2 : 0;
+
+		public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value;
+
+		public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => value is double number ? Math.Round(number, digits) : value;
+	}
+
+	// Stores every value, as a view model's setter does, but once asked, raises no PropertyChanged for the first and fourth change after the next one, as one that debounces might
+	sealed class SourceThatSkipsTheFirstAndFourthChange : INotifyPropertyChanged
+	{
+		int? changesSinceTheStart;
+
+		public event PropertyChangedEventHandler? PropertyChanged;
+
+		public int SkippedChanges { get; private set; }
+
+		public double Value
+		{
+			get;
+			set
+			{
+				var hasChanged = !field.Equals(value);
+				field = value;
+
+				if (hasChanged && changesSinceTheStart is int changes)
+				{
+					changesSinceTheStart = changes + 1;
+
+					if (changesSinceTheStart is 2 or 5)
+					{
+						SkippedChanges++;
+						return;
+					}
+				}
+
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+			}
+		}
+
+		public void StartSkipping() => changesSinceTheStart = 0;
 	}
 
 	sealed class ValueSource : INotifyPropertyChanged

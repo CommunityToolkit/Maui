@@ -18,6 +18,10 @@ public class WobbleAnimationTests : AnimationContractTestBase<WobbleAnimation>
 
 	protected override double PeakValue => originalTranslationX - distance;
 
+	[Fact]
+	public Task RotateAnimationStartedInTheRestoreOfABounceThatThisAnimationReplacesIsStoppedAndTheViewReturnsToItsOriginalRotation() =>
+		AssertAToRunStartedInTheRestoreOfAReplacedBounceIsStoppedAsync(VisualElement.RotationProperty, () => new RotateAnimation { Length = runLength });
+
 	protected override WobbleAnimation CreateAnimation() => new() { Distance = distance, RotationAngle = rotationAngle, Length = runLength };
 
 	protected override bool DoesALaterFrameShowTheOriginalValueAfterAnotherWriter => false;

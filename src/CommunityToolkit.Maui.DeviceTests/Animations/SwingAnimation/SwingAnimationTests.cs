@@ -17,5 +17,9 @@ public class SwingAnimationTests : AnimationContractTestBase<SwingAnimation>
 
 	protected override double PeakValue => originalRotation + rotationAngle;
 
+	[Fact]
+	public Task RotateAnimationStartedInTheRestoreOfABounceThatThisAnimationReplacesIsStoppedAndTheViewReturnsToItsOriginalRotation() =>
+		AssertAToRunStartedInTheRestoreOfAReplacedBounceIsStoppedAsync(VisualElement.RotationProperty, () => new RotateAnimation { Length = runLength });
+
 	protected override SwingAnimation CreateAnimation() => new() { RotationAngle = rotationAngle, Length = runLength };
 }
