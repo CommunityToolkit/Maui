@@ -169,7 +169,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 				// will be placed inside the file static helper class below.
 				if (helperNames.Add(info.InitializingPropertyName))
 				{
-					AppendHelperInitializingField(fileStaticClassStringBuilder, in info);
+					AppendInitializingField(sb, in info);
 				}
 				if (helperNames.Add(info.EffectiveDefaultValueCreatorMethodName))
 				{
@@ -180,17 +180,10 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			GenerateProperty(sb, in info, bindablePropertyInitHelpersClassName);
 		}
 
-		// If we generated any helper members and the declaring class or one of its containing types is generic,
-		// emit the helper class nested inside the generated partial class so
-		// generic type parameters are in scope for casts used by the helper.
-		if (fileStaticClassStringBuilder.Length > 0 && value.ClassInformation.IsInGenericType)
+		// Nested in the host so the helper can reach private and protected hosts, private members and the host's type parameters.
+		if (fileStaticClassStringBuilder.Length > 0)
 		{
-			sb.Append("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
-			sb.Append("\n");
-			sb.Append("private static class ").Append(bindablePropertyInitHelpersClassName).Append("\n{");
-			sb.Append("\n");
-			sb.Append(fileStaticClassStringBuilder.ToString());
-			sb.Append("}\n\n");
+			AppendHelperClass(sb, bindablePropertyInitHelpersClassName, fileStaticClassStringBuilder);
 		}
 
 		sb.Append('}');
@@ -203,16 +196,6 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			{
 				sb.Append("\n}");
 			}
-		}
-
-		// If we generated any helper members and neither the declaring class nor its containing types are generic,
-		// emit a file static class with them. Generic types have their helpers emitted
-		// nested inside the class above to ensure type parameter scope.
-		if (fileStaticClassStringBuilder.Length > 0 && !value.ClassInformation.IsInGenericType)
-		{
-			sb.Append("\n\nfile static class ").Append(bindablePropertyInitHelpersClassName).Append("\n{\n");
-			sb.Append(fileStaticClassStringBuilder.ToString());
-			sb.Append("}\n");
 		}
 
 		return sb.ToString();
@@ -345,8 +328,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		{
 			if (info.ShouldUsePropertyInitializer)
 			{
-				// Now reference the static flag on the file static helper class
-				sb.Append(bindablePropertyInitHelpersClassName).Append(".").Append(info.InitializingPropertyName);
+				sb.Append(info.InitializingPropertyName);
 			}
 			else
 			{
@@ -681,7 +663,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		// Nullable Reference Types cannot be used in the `typeof()` operator
 		var nonNullableReturnTypeName = GetFormattedReturnType(ConvertToNonNullableTypeSymbol(returnType));
 
-		return new BindablePropertyModel(propertyName, GetFormattedReturnType(returnType), nonNullableReturnTypeName, declaringType.ToString(), defaultBindingMode, validateValueMethodName, propertyChangedMethodName, propertyChangingMethodName, coerceValueMethodName, defaultValueCreatorMethodName, newKeywordText, isReadOnly, setterAccessibility, hasInitializer, propertyAccessibility, effectiveResolvedInitializer);
+		return new BindablePropertyModel(propertyName, GetFormattedReturnType(returnType), nonNullableReturnTypeName, declaringType.ToString(), defaultBindingMode, validateValueMethodName, propertyChangedMethodName, propertyChangingMethodName, coerceValueMethodName, defaultValueCreatorMethodName, newKeywordText, isReadOnly, setterAccessibility, hasInitializer, propertyAccessibility, effectiveResolvedInitializer, IsObsolete(propertySymbol));
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -723,45 +705,55 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	// Roslyn writes the ranks of nested arrays in the right order (int[][,] is not int[,][]), which concatenating element type and rank gets wrong; the error message format would write multi-dimensional arrays as int[*,*].
 	static string GetFormattedReturnType(ITypeSymbol typeSymbol) => typeSymbol.ToDisplayString(returnTypeFormat);
 
-	/// <summary>
-	/// Appends the initializing flag into the file-static helper class.
-	/// </summary>
-	/// <param name="fileStaticClassStringBuilder">Helper StringBuilder used to collect helper members.</param>
-	/// <param name="info">Property model.</param>
-	static void AppendHelperInitializingField(StringBuilder fileStaticClassStringBuilder, in BindablePropertyModel info)
+	static bool IsObsolete(IPropertySymbol propertySymbol) => propertySymbol.GetAttributes().Any(static attribute => attribute.AttributeClass?.ToDisplayString() is "System.ObsoleteAttribute");
+
+	static void AppendInitializingField(StringBuilder sb, in BindablePropertyModel info)
 	{
-		// Make the flag public static so it can be referenced from the generated partial class in the same file.
-		fileStaticClassStringBuilder.Append("public static volatile bool ")
+		sb.Append("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]\nprivate bool ")
 			.Append(info.InitializingPropertyName)
-			.Append(" = false;\n");
+			.Append(";\n\n");
+	}
+
+	static void AppendHelperClass(StringBuilder sb, string helperClassName, StringBuilder helperMembers)
+	{
+		sb.Append("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]\n")
+			.Append("private static class ").Append(helperClassName).Append("\n{\n")
+			.Append(helperMembers)
+			.Append("}\n\n");
 	}
 
 	/// <summary>
-	/// Appends a default value creator method into the file-static helper class.
-	/// The method sets the static initializing flag, reads the property's initializer value by casting the bindable
-	/// to the declaring type, then clears the flag and returns the value.
+	/// Appends a default value creator that reads the property's initializer value through the property getter.
+	/// The flag lives on the instance being created, so other instances and threads keep reading their own values, and the finally block clears it even when the initializer throws.
 	/// </summary>
-	/// <param name="fileStaticClassStringBuilder">Helper StringBuilder used to collect helper members.</param>
-	/// <param name="info">Property model.</param>
-	/// <param name="fullDeclaringType">Declaring type including containing types and generic parameters.</param>
-	static void AppendHelperDefaultValueMethod(StringBuilder fileStaticClassStringBuilder, in BindablePropertyModel info, string fullDeclaringType)
+	static void AppendHelperDefaultValueMethod(StringBuilder helperMembers, in BindablePropertyModel info, string fullDeclaringType)
 	{
 		var sanitizedPropertyName = IsDotnetKeyword(info.PropertyName) ? string.Concat("@", info.PropertyName) : info.PropertyName;
 
-		fileStaticClassStringBuilder.Append("public static object? ")
+		// A warning-level [Obsolete] on the creator exempts its use of an error-level obsolete property (CS0619). An obsolete host or outer type already exempts the nested helper.
+		if (info.IsObsolete)
+		{
+			helperMembers.Append("[global::System.Obsolete]\n");
+		}
+
+		helperMembers.Append("public static object? ")
 			.Append(info.EffectiveDefaultValueCreatorMethodName)
 			.Append("(global::Microsoft.Maui.Controls.BindableObject bindable)\n")
 			.Append("{\n")
+			.Append("var host = (")
+			.Append(fullDeclaringType)
+			.Append(")bindable;\n")
+			.Append("host.")
 			.Append(info.InitializingPropertyName)
 			.Append(" = true;\n")
-			.Append("var defaultValue = ((")
-			.Append(fullDeclaringType)
-			.Append(")bindable).")
+			.Append("try\n{\n")
+			.Append("return host.")
 			.Append(sanitizedPropertyName)
-			.Append(";\n")
+			.Append(";\n}\n")
+			.Append("finally\n{\n")
+			.Append("host.")
 			.Append(info.InitializingPropertyName)
-			.Append(" = false;\n")
-			.Append("return defaultValue;\n")
+			.Append(" = false;\n}\n")
 			.Append("}\n\n");
 	}
 }

@@ -550,18 +550,26 @@ public class BindablePropertyAttributeSourceGenerator_EdgeCaseTests : BaseBindab
                 /// BindableProperty for the <see cref = "CurrentTime"/> property.
                 /// </summary>
                 public static readonly global::Microsoft.Maui.Controls.BindableProperty CurrentTimeProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("CurrentTime", typeof(System.DateTimeOffset), typeof({{defaultTestNamespace}}.{{defaultTestClassName}}), null, (Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, __{{defaultTestClassName}}BindablePropertyInitHelpers.CreateDefaultCurrentTime);
-                public partial System.DateTimeOffset CurrentTime { get => __{{defaultTestClassName}}BindablePropertyInitHelpers.IsInitializingCurrentTime ? field : (System.DateTimeOffset)GetValue(CurrentTimeProperty); set => SetValue(CurrentTimeProperty, value); }
-            }
+                [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+                private bool __isInitializingCurrentTime;
+                public partial System.DateTimeOffset CurrentTime { get => __isInitializingCurrentTime ? field : (System.DateTimeOffset)GetValue(CurrentTimeProperty); set => SetValue(CurrentTimeProperty, value); }
 
-            file static class __{{defaultTestClassName}}BindablePropertyInitHelpers
-            {
-                public static volatile bool IsInitializingCurrentTime = false;
-                public static object? CreateDefaultCurrentTime(global::Microsoft.Maui.Controls.BindableObject bindable)
+                [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+                private static class __{{defaultTestClassName}}BindablePropertyInitHelpers
                 {
-                    IsInitializingCurrentTime = true;
-                    var defaultValue = (({{defaultTestClassName}})bindable).CurrentTime;
-                    IsInitializingCurrentTime = false;
-                    return defaultValue;
+                    public static object? CreateDefaultCurrentTime(global::Microsoft.Maui.Controls.BindableObject bindable)
+                    {
+                        var host = ({{defaultTestClassName}})bindable;
+                        host.__isInitializingCurrentTime = true;
+                        try
+                        {
+                            return host.CurrentTime;
+                        }
+                        finally
+                        {
+                            host.__isInitializingCurrentTime = false;
+                        }
+                    }
                 }
             }
             """;
@@ -677,18 +685,26 @@ public class BindablePropertyAttributeSourceGenerator_EdgeCaseTests : BaseBindab
 			    /// BindableProperty for the <see cref = "CustomDuration"/> property.
 			    /// </summary>
 			    internal static readonly global::Microsoft.Maui.Controls.BindableProperty CustomDurationProperty = customDurationPropertyKey.BindableProperty;
-			    internal partial System.TimeSpan CustomDuration { get => __{{defaultTestClassName}}BindablePropertyInitHelpers.IsInitializingCustomDuration ? field : (System.TimeSpan)GetValue(CustomDurationProperty); private set => SetValue(customDurationPropertyKey, value); }
-			}
+			    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+			    private bool __isInitializingCustomDuration;
+			    internal partial System.TimeSpan CustomDuration { get => __isInitializingCustomDuration ? field : (System.TimeSpan)GetValue(CustomDurationProperty); private set => SetValue(customDurationPropertyKey, value); }
 
-			file static class __{{defaultTestClassName}}BindablePropertyInitHelpers
-			{
-			    public static volatile bool IsInitializingCustomDuration = false;
-			    public static object? CreateDefaultCustomDuration(global::Microsoft.Maui.Controls.BindableObject bindable)
+			    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+			    private static class __{{defaultTestClassName}}BindablePropertyInitHelpers
 			    {
-			        IsInitializingCustomDuration = true;
-			        var defaultValue = (({{defaultTestClassName}})bindable).CustomDuration;
-			        IsInitializingCustomDuration = false;
-			        return defaultValue;
+			        public static object? CreateDefaultCustomDuration(global::Microsoft.Maui.Controls.BindableObject bindable)
+			        {
+			            var host = ({{defaultTestClassName}})bindable;
+			            host.__isInitializingCustomDuration = true;
+			            try
+			            {
+			                return host.CustomDuration;
+			            }
+			            finally
+			            {
+			                host.__isInitializingCustomDuration = false;
+			            }
+			        }
 			    }
 			}
 			""";

@@ -719,7 +719,8 @@ public class GeneratedCodeWarningTests : BaseTest
 		var strict = GeneratedCodeCompilation.RunStrict(userChosenDiagnosticIdsSource, cultureName, [CreateExperimentalAssemblyReference()]);
 		var reportedIds = strict.Findings.Select(static finding => finding.Id).ToHashSet(StringComparer.Ordinal);
 
-		Assert.Superset(new HashSet<string>(["USR001", "USR002", "USR003", "USR004", "USR005", "USR014", "USR015", "USR016", "USROBS1", "USROBS2", "EXPASM1", "CS9258"], StringComparer.Ordinal), reportedIds);
+		// The default-value helper is nested in the host, so an experimental or obsolete host or outer type (USR001, USR016, USROBS1) no longer warns there.
+		Assert.Superset(new HashSet<string>(["USR002", "USR003", "USR004", "USR005", "USR014", "USR015", "USROBS2", "EXPASM1", "CS9258"], StringComparer.Ordinal), reportedIds);
 	}
 
 	[Fact]
