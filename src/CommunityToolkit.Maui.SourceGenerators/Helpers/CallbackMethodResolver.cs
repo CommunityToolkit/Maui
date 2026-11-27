@@ -52,6 +52,12 @@ static class CallbackMethodResolver
 
 		var name = untrimmedName.Trim();
 
+		// Roslyn throws a NullReferenceException (CS8785, all generator output lost) when a speculatively bound expression contains nameof(...), so such a string is left as written like 17.0.0 did.
+		if (ContainsNameofInvocation(name))
+		{
+			return (name, null);
+		}
+
 		var argumentSyntax = attributeSyntax?.ArgumentList?.Arguments.FirstOrDefault(argument => argument.NameEquals?.Name.Identifier.ValueText == callbackKind.ArgumentName);
 		var argumentLocation = argumentSyntax?.GetLocation();
 		var argumentDisplayName = callbackKind.ArgumentName;
@@ -169,6 +175,13 @@ static class CallbackMethodResolver
 	static (string Expression, DiagnosticInfo? Diagnostic) ResolveDottedString(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, int lookupPosition, string name, INamedTypeSymbol delegateType, CallbackKind callbackKind, Location? argumentLocation, string argumentDisplayName, string declaringTypeName, CancellationToken cancellationToken)
 	{
 		var parsedExpression = SyntaxFactory.ParseExpression(name);
+
+		// A file-scoped and a global using can both provide the first name; the generated file sees only the global one, so the string is left as written.
+		if (IsFirstNameAmbiguous(semanticModel, lookupPosition, parsedExpression))
+		{
+			return (name, null);
+		}
+
 		var symbolInfo = semanticModel.GetSpeculativeSymbolInfo(lookupPosition, parsedExpression, SpeculativeBindingOption.BindAsExpression);
 		var boundCallbacks = symbolInfo.CandidateReason is CandidateReason.Inaccessible
 			? ImmutableArray<ISymbol>.Empty
@@ -204,6 +217,22 @@ static class CallbackMethodResolver
 			: (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch, argumentLocation, argumentDisplayName, name, callbackKind.DelegateTypeName, callbackKind.SignatureText));
 	}
 
+	static bool ContainsNameofInvocation(string name) =>
+		name.Contains("nameof", StringComparison.Ordinal)
+		&& SyntaxFactory.ParseExpression(name).DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any(static invocation => invocation.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" });
+
+	static bool IsFirstNameAmbiguous(SemanticModel semanticModel, int lookupPosition, ExpressionSyntax parsedExpression)
+	{
+		var firstName = FindFirstName(parsedExpression);
+		if (firstName is null)
+		{
+			return false;
+		}
+
+		var firstNameInfo = semanticModel.GetSpeculativeSymbolInfo(lookupPosition, SyntaxFactory.ParseExpression(firstName.ToString()), SpeculativeBindingOption.BindAsExpression);
+		return firstNameInfo.CandidateReason is CandidateReason.Ambiguous;
+	}
+
 	static bool BindsToType(SemanticModel semanticModel, int lookupPosition, ExpressionSyntax receiver)
 	{
 		var receiverInfo = semanticModel.GetSpeculativeSymbolInfo(lookupPosition, SyntaxFactory.ParseExpression(receiver.ToString()), SpeculativeBindingOption.BindAsExpression);
@@ -218,7 +247,7 @@ static class CallbackMethodResolver
 			return false;
 		}
 
-		return !method.Parameters.Where((parameter, index) => !IsIdentityOrReferenceConversion(compilation, invokeMethod.Parameters[index].Type, parameter.Type)).Any()
+		return method.Parameters.Select((parameter, index) => IsIdentityOrReferenceConversion(compilation, invokeMethod.Parameters[index].Type, parameter.Type)).All(static isConvertible => isConvertible)
 			&& IsIdentityOrReferenceConversion(compilation, method.ReturnType, invokeMethod.ReturnType);
 	}
 
@@ -308,15 +337,15 @@ static class CallbackMethodResolver
 				|| GetGlobalUsingTargets(compilation, isStatic: true, cancellationToken).Any(target => target is INamedTypeSymbol importedType && IsHostOrItsBaseOrEnclosingType(symbol.ContainingType, importedType));
 		}
 
-		return IsInNamespaceChainOf(symbol.ContainingNamespace, hostType)
-			|| GetGlobalUsingTargets(compilation, isStatic: false, cancellationToken).Any(target => SymbolEqualityComparer.Default.Equals(target, symbol.ContainingNamespace));
+		return IsInNamespaceChainOf(compilation, symbol.ContainingNamespace, hostType)
+			|| GetGlobalUsingTargets(compilation, isStatic: false, cancellationToken).Any(target => target is INamespaceSymbol importedNamespace && AreSameNamespace(compilation, importedNamespace, symbol.ContainingNamespace));
 	}
 
-	static bool IsInNamespaceChainOf(INamespaceSymbol? namespaceSymbol, INamedTypeSymbol hostType)
+	static bool IsInNamespaceChainOf(Compilation compilation, INamespaceSymbol? namespaceSymbol, INamedTypeSymbol hostType)
 	{
 		for (var hostNamespace = hostType.ContainingNamespace; hostNamespace is not null; hostNamespace = hostNamespace.ContainingNamespace)
 		{
-			if (SymbolEqualityComparer.Default.Equals(hostNamespace, namespaceSymbol))
+			if (AreSameNamespace(compilation, hostNamespace, namespaceSymbol))
 			{
 				return true;
 			}
@@ -324,6 +353,10 @@ static class CallbackMethodResolver
 
 		return false;
 	}
+
+	// A namespace declared in a referenced assembly is a different symbol from the same-named source namespace, but the compilation merges them into one.
+	static bool AreSameNamespace(Compilation compilation, INamespaceSymbol first, INamespaceSymbol? second) =>
+		second is not null && SymbolEqualityComparer.Default.Equals(compilation.GetCompilationNamespace(first), compilation.GetCompilationNamespace(second));
 
 	static ImmutableArray<ISymbol> GetGlobalUsingTargets(Compilation compilation, bool isStatic, CancellationToken cancellationToken)
 	{

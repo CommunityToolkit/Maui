@@ -488,7 +488,124 @@ public class MisuseDiagnosticTests
 			var source = createSource("PropertyChangedMethodName", expression, string.Empty, string.Empty, string.Empty, otherTypes, string.Empty);
 
 			AssertSilentAndCompiles(source);
+			AssertGeneratedCodeContains(source, $", {expression.Trim('"')},");
+			AssertGeneratedCodeDoesNotContain([new UserSourceFile(GeneratedCodeCompilation.DefaultSourceFilePath, source)], "global::Misuse.OtherCallbacks");
+			AssertGeneratedCodeDoesNotContain([new UserSourceFile(GeneratedCodeCompilation.DefaultSourceFilePath, source)], "global::Misuse.Singleton");
+		}
+	}
+
+	const string callbackFactoryHostMember = "static BindableProperty.BindingPropertyChangedDelegate Make(string name) => static (b, o, n) => { };";
+
+	public static TheoryData<string> CallbackStringsWithNameofThatBuild { get; } = new()
+	{
+		{ "\"Make(nameof(Host))\"" },
+		{ "\"Host.Make(nameof(Host))\"" },
+		{ "\"Make(nameof(BaseHost))\"" },
+	};
+
+	[Theory]
+	[MemberData(nameof(CallbackStringsWithNameofThatBuild))]
+	public void CallbackStringContainingNameofThatBuilds_StaysSilentAndKeepsItsText(string expression)
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", expression, callbackFactoryHostMember, string.Empty, string.Empty, string.Empty, string.Empty);
+
+			AssertSilentAndCompiles(source);
 			AssertGeneratedCodeContains(source, expression.Trim('"'));
+		}
+	}
+
+	public static TheoryData<string> CallbackStringsWithNameofThatDoNotBuild { get; } = new()
+	{
+		{ "\"nameof(Host).Length\"" },
+		{ "\"nameof(Host.Make)\"" },
+		{ "\"nameof(OnChanged)\"" },
+	};
+
+	[Theory]
+	[MemberData(nameof(CallbackStringsWithNameofThatDoNotBuild))]
+	public void CallbackStringContainingNameofThatDoesNotBuild_DoesNotCrashTheGenerator(string expression)
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", expression, callbackFactoryHostMember, string.Empty, string.Empty, string.Empty, string.Empty);
+
+			foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
+			{
+				var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+				Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "CS8785");
+			}
+		}
+	}
+
+	const string libraryCallbackBody = "public static void OnChanged(BindableObject bindable, object oldValue, object newValue) { }";
+
+	public static TheoryData<string, string, string, string> DottedCallbackStringsOfReferencedLibraryTypes { get; } = new()
+	{
+		{ "hostNamespace", "namespace Misuse { public static class LibCallbacks { " + libraryCallbackBody + " } }", "LibCallbacks.OnChanged", string.Empty },
+		{ "parentNamespace", "namespace Misuse { public static class ParentLibCallbacks { " + libraryCallbackBody + " } }", "ParentLibCallbacks.OnChanged", string.Empty },
+		{ "globalNamespace", "public static class GlobalLibCallbacks { " + libraryCallbackBody + " }", "GlobalLibCallbacks.OnChanged", string.Empty },
+		{ "globalUsingOfNamespaceInSourceAndLibrary", "namespace Probe.Lib { public static class ImportedLibCallbacks { " + libraryCallbackBody + " } }", "ImportedLibCallbacks.OnChanged", "global using Probe.Lib;" },
+	};
+
+	[Theory]
+	[MemberData(nameof(DottedCallbackStringsOfReferencedLibraryTypes))]
+	public void DottedCallbackStringOfALibraryTypeTheGeneratedFileCanResolve_StaysSilentAndKeepsItsText(string scenario, string librarySource, string callbackText, string globalUsings)
+	{
+		var library = ModifierAndHostKeywordTests.CompileToMetadataReference($"using Microsoft.Maui.Controls;\n{librarySource}");
+
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", $"\"{callbackText}\"", string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
+			if (scenario is "parentNamespace")
+			{
+				source = source.ReplaceLineEndings("\n").Replace("namespace Misuse\n", "namespace Misuse.Inner\n", StringComparison.Ordinal);
+			}
+
+			var sourceFiles = new List<UserSourceFile> { new(GeneratedCodeCompilation.DefaultSourceFilePath, source) };
+			if (globalUsings.Length > 0)
+			{
+				sourceFiles.Add(new UserSourceFile("GlobalUsings.cs", globalUsings));
+				sourceFiles.Add(new UserSourceFile("SourceNamespace.cs", "namespace Probe.Lib { public static class SourceOnly { } }"));
+			}
+
+			AssertSilentAndCompiles(sourceFiles, [library]);
+			AssertGeneratedCodeContains(sourceFiles, $", {callbackText},", [library]);
+			AssertGeneratedCodeDoesNotContain(sourceFiles, $"global::Misuse.{callbackText.Split('.')[0]}", [library]);
+			AssertGeneratedCodeDoesNotContain(sourceFiles, $"global::{callbackText.Split('.')[0]}", [library]);
+			AssertGeneratedCodeDoesNotContain(sourceFiles, $"global::Probe.Lib.{callbackText.Split('.')[0]}", [library]);
+		}
+	}
+
+	[Fact]
+	public void DottedCallbackStringWhoseFirstNameIsAmbiguousAtTheAttributeButNotInTheGeneratedFile_StaysSilentAndKeepsItsText()
+	{
+		const string callbackTypes = """
+			namespace Probe.A
+			{
+			    public static class Callbacks { public static void OnChanged(BindableObject bindable, object oldValue, object newValue) { } }
+			}
+
+			namespace Probe.B
+			{
+			    public static class Callbacks { public static void OnChanged(BindableObject bindable, object oldValue, object newValue) { } }
+			}
+			""";
+
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", "\"Callbacks.OnChanged\"", string.Empty, string.Empty, string.Empty, string.Empty, "using Probe.A;");
+			var sourceFiles = new List<UserSourceFile>
+			{
+				new(GeneratedCodeCompilation.DefaultSourceFilePath, source),
+				new("GlobalUsings.cs", "global using Probe.B;"),
+				new("CallbackTypes.cs", $"using Microsoft.Maui.Controls;\n{callbackTypes}"),
+			};
+
+			AssertSilentAndCompiles(sourceFiles);
+			AssertGeneratedCodeContains(sourceFiles, ", Callbacks.OnChanged,");
 		}
 	}
 
@@ -1298,31 +1415,31 @@ public class MisuseDiagnosticTests
 		}
 	}
 
-	static void AssertGeneratedCodeContains(IReadOnlyList<UserSourceFile> sourceFiles, string expectedText)
+	static void AssertGeneratedCodeContains(IReadOnlyList<UserSourceFile> sourceFiles, string expectedText, IReadOnlyList<MetadataReference>? extraReferences = null)
 	{
 		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
 		{
-			var result = GeneratedCodeCompilation.Run(sourceFiles, cultureName, TestContext.Current.CancellationToken);
+			var result = GeneratedCodeCompilation.Run(sourceFiles, cultureName, TestContext.Current.CancellationToken, extraReferences);
 
 			Assert.Contains(result.Sources.Values, generated => generated.Contains(expectedText, StringComparison.Ordinal));
 		}
 	}
 
-	static void AssertGeneratedCodeDoesNotContain(IReadOnlyList<UserSourceFile> sourceFiles, string unexpectedText)
+	static void AssertGeneratedCodeDoesNotContain(IReadOnlyList<UserSourceFile> sourceFiles, string unexpectedText, IReadOnlyList<MetadataReference>? extraReferences = null)
 	{
 		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
 		{
-			var result = GeneratedCodeCompilation.Run(sourceFiles, cultureName, TestContext.Current.CancellationToken);
+			var result = GeneratedCodeCompilation.Run(sourceFiles, cultureName, TestContext.Current.CancellationToken, extraReferences);
 
 			Assert.DoesNotContain(result.Sources.Values, generated => generated.Contains(unexpectedText, StringComparison.Ordinal));
 		}
 	}
 
-	static void AssertSilentAndCompiles(IReadOnlyList<UserSourceFile> sourceFiles)
+	static void AssertSilentAndCompiles(IReadOnlyList<UserSourceFile> sourceFiles, IReadOnlyList<MetadataReference>? extraReferences = null)
 	{
 		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
 		{
-			var result = GeneratedCodeCompilation.Run(sourceFiles, cultureName, TestContext.Current.CancellationToken);
+			var result = GeneratedCodeCompilation.Run(sourceFiles, cultureName, TestContext.Current.CancellationToken, extraReferences);
 			var report = FormatReport(result);
 
 			Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal) || diagnostic.Id is "CS8785"), $"[{cultureName}] Unexpected toolkit diagnostic:{Environment.NewLine}{report}");

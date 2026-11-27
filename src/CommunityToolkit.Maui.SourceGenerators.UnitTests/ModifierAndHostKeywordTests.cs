@@ -374,7 +374,7 @@ public class ModifierAndHostKeywordTests : BaseTest
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG027");
 	}
 
-	static MetadataReference CompileToMetadataReference(string source)
+	internal static MetadataReference CompileToMetadataReference(string source)
 	{
 		var compilation = CSharpCompilation.Create(
 			"CompiledBaseAssembly",
