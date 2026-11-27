@@ -3,7 +3,7 @@ namespace CommunityToolkit.Maui;
 /// <summary>
 /// Generates an attached <see cref="Microsoft.Maui.Controls.BindableProperty"/> and its <c>Get{PropertyName}</c> and <c>Set{PropertyName}</c> methods on a <see langword="partial"/> class.
 /// </summary>
-/// <typeparam name="T">The type of the attached property. It cannot be a nullable reference type. Set <see cref="IsNullable"/> to <see langword="true"/> to allow <see langword="null"/>.</typeparam>
+/// <typeparam name="T">The type of the attached property. It must not be a nullable type (<c>T : notnull</c>). Set <see cref="IsNullable"/> to <see langword="true"/> to allow <see langword="null"/>.</typeparam>
 /// <param name="propertyName">The name of the attached property. It must be a valid C# identifier that does not start with a lower case letter, such as <c>Rating</c>. Diagnostic <c>MCTSG008</c> reports any other name.</param>
 /// <remarks>
 /// <para>
@@ -17,6 +17,9 @@ namespace CommunityToolkit.Maui;
 /// <item><description><c>static T Get{PropertyName}(BindableObject bindable)</c></description></item>
 /// <item><description><c>static void Set{PropertyName}(BindableObject bindable, T value)</c></description></item>
 /// </list>
+/// <para>
+/// Both methods throw <see cref="System.ArgumentNullException"/> when <c>bindable</c> is <see langword="null"/>.
+/// </para>
 /// <para><b>Read-only properties</b></para>
 /// <para>
 /// When <see cref="SetterAccessibility"/> is <see cref="AccessModifier.Protected"/>, <see cref="AccessModifier.PrivateProtected"/>, <see cref="AccessModifier.Private"/> or <see cref="AccessModifier.None"/>, the property is read-only.
@@ -27,12 +30,12 @@ namespace CommunityToolkit.Maui;
 /// </para>
 /// <para><b>Default value</b></para>
 /// <para>
-/// <see cref="DefaultValue"/> must be a constant. For a type that has no constant form, such as a <c>Color</c>, <see langword="decimal"/> or <see cref="System.DateTime"/>, use <see cref="DefaultValueCreatorMethodName"/>.
+/// <see cref="DefaultValue"/> must be a value that C# allows as an attribute argument. For a type that has no constant form, such as a <c>Color</c>, <see langword="decimal"/> or <see cref="System.DateTime"/>, use <see cref="DefaultValueCreatorMethodName"/>.
 /// </para>
 /// <para><b>Callbacks</b></para>
 /// <para>
 /// Name each callback with a <see langword="static"/> method, or a <see langword="static"/> field or property that holds a delegate. The member must be found from the declaring class, and it must convert to the delegate type below.
-/// A name that cannot be used is reported as <c>MCTSG010</c> to <c>MCTSG012</c>.
+/// A simple name that cannot be used is reported as an error on the attribute (<c>MCTSG010</c> to <c>MCTSG012</c>, <c>MCTSG023</c> to <c>MCTSG025</c>).
 /// </para>
 /// <list type="bullet">
 /// <item><description><see cref="ValidateValueMethodName"/>: <c>static bool {MethodName}(BindableObject bindable, object value)</c></description></item>
@@ -65,8 +68,8 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// </summary>
 	/// <remarks>
 	/// For a reference type, this makes <c>Get{PropertyName}</c> and <c>Set{PropertyName}</c> use <c>T?</c>.
-	/// For a value type, such as <see cref="int"/>, the property is registered as <c>int?</c>, its default is <see langword="null"/>, and <c>Set{PropertyName}(bindable, null)</c> stores <see langword="null"/>.
-	/// Using <c>T</c> as <c>int?</c> has the same effect.
+	/// For a value type, such as <see cref="int"/>, the property is registered as <c>int?</c>, its default is <see langword="null"/> unless <see cref="DefaultValue"/> is set, and <c>Set{PropertyName}(bindable, null)</c> stores <see langword="null"/>.
+	/// <c>&lt;int?&gt;</c> works the same way, but because <c>T</c> is <c>notnull</c> the compiler warns (CS8714), so prefer <c>IsNullable = true</c>.
 	/// </remarks>
 	public bool IsNullable { get; init; }
 
@@ -75,7 +78,7 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// </summary>
 	/// <remarks>
 	/// <para>
-	/// It must be a constant that C# allows in an attribute. Use <see cref="DefaultValueCreatorMethodName"/> for any other value.
+	/// It must be a value C# allows as an attribute argument: a constant, a <see langword="typeof"/> expression, or a one-dimensional array of those. Use <see cref="DefaultValueCreatorMethodName"/> for any other value.
 	/// </para>
 	/// <para>
 	/// A non-empty array is not shared: each target gets its own copy.
@@ -140,7 +143,7 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// Replaces the XML documentation of the generated <see cref="Microsoft.Maui.Controls.BindableProperty"/> field.
 	/// </summary>
 	/// <remarks>
-	/// Give the whole XML text. A line that does not start with <c>//</c> gets <c>///</c> added, so you can write it with or without the prefix.
+	/// Give the whole XML text. A line that does not start with <c>//</c>, <c>[</c>, <c>#</c> or <c>/*</c> gets <c>///</c> added, so you can write it with or without the prefix. Blank lines and lines inside a <c>/* */</c> block stay as written.
 	/// </remarks>
 	public string? BindablePropertyXmlDocumentation { get; init; }
 
@@ -148,7 +151,7 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// Replaces the XML documentation of <c>Get{PropertyName}(BindableObject bindable)</c>.
 	/// </summary>
 	/// <remarks>
-	/// Give the whole XML text. A line that does not start with <c>//</c> gets <c>///</c> added, so you can write it with or without the prefix.
+	/// Give the whole XML text. A line that does not start with <c>//</c>, <c>[</c>, <c>#</c> or <c>/*</c> gets <c>///</c> added, so you can write it with or without the prefix. Blank lines and lines inside a <c>/* */</c> block stay as written.
 	/// </remarks>
 	public string? GetterMethodXmlDocumentation { get; init; }
 
@@ -156,7 +159,7 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// Replaces the XML documentation of <c>Set{PropertyName}(BindableObject bindable, T value)</c>.
 	/// </summary>
 	/// <remarks>
-	/// Give the whole XML text. A line that does not start with <c>//</c> gets <c>///</c> added, so you can write it with or without the prefix.
+	/// Give the whole XML text. A line that does not start with <c>//</c>, <c>[</c>, <c>#</c> or <c>/*</c> gets <c>///</c> added, so you can write it with or without the prefix. Blank lines and lines inside a <c>/* */</c> block stay as written.
 	/// </remarks>
 	public string? SetterMethodXmlDocumentation { get; init; }
 
