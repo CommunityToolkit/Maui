@@ -2,8 +2,6 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Primitives.BindablePropertyGenerators;
 
-// A read-only property defaults to OneWayToSource like BindableProperty.CreateReadOnly and CreateAttachedReadOnly,
-// (MAUI ignores a SetValue on the public field of a read-only property and logs a warning), and its private {camel}PropertyKey is the documented way to set it.
 public class ReadOnlyPropertyContractTests : BaseTest
 {
 	[Fact]
@@ -26,7 +24,7 @@ public class ReadOnlyPropertyContractTests : BaseTest
 	}
 
 	[Fact]
-	public void WritableProperty_KeepsDefaultBindingModeForWritableProperties()
+	public void WritableProperty_DefaultsToOneWay()
 	{
 		Assert.Equal(BindingMode.OneWay, ReadOnlyContractHost.WritableProperty.DefaultBindingMode);
 		Assert.Equal(BindingMode.OneWay, ReadOnlyContractAttachedHost.WritableProperty.DefaultBindingMode);
@@ -72,6 +70,40 @@ public class ReadOnlyPropertyContractTests : BaseTest
 	}
 
 	[Fact]
+	public void ReadOnlyAttachedBindableProperty_IsReadOnly()
+	{
+		Assert.True(ReadOnlyContractAttachedHost.LevelProperty.IsReadOnly);
+	}
+
+	[Fact]
+	public void GetOnlyBindableProperty_IsReadOnlyAndDefaultsToOneWayToSource()
+	{
+		Assert.True(ReadOnlyContractHost.TotalProperty.IsReadOnly);
+		Assert.Equal(BindingMode.OneWayToSource, ReadOnlyContractHost.TotalProperty.DefaultBindingMode);
+	}
+
+	[Fact]
+	public void GetOnlyBindableProperty_CanBeSetThroughItsPropertyKey()
+	{
+		var host = new ReadOnlyContractHost();
+
+		host.SetTotalThroughKey(5);
+
+		Assert.Equal(5, host.Total);
+		Assert.Equal(5, host.GetValue(ReadOnlyContractHost.TotalProperty));
+	}
+
+	[Fact]
+	public void GetOnlyBindableProperty_IgnoresSetValueFromOutsideThroughThePublicField()
+	{
+		var host = new ReadOnlyContractHost();
+
+		host.SetValue(ReadOnlyContractHost.TotalProperty, 3);
+
+		Assert.Equal(0, host.Total);
+	}
+
+	[Fact]
 	public void ReadOnlyBindableProperty_IsReadOnly()
 	{
 		Assert.True(ReadOnlyContractHost.CountProperty.IsReadOnly);
@@ -88,6 +120,7 @@ public class ReadOnlyPropertyContractTests : BaseTest
 		Assert.Equal(3, host.GetValue(ReadOnlyContractHost.CountProperty));
 	}
 
+	// MAUI only logs a warning for SetValue on a read-only property's public field instead of throwing.
 	[Fact]
 	public void ReadOnlyBindableProperty_IgnoresSetValueFromOutsideThroughThePublicField()
 	{
@@ -130,6 +163,11 @@ public partial class ReadOnlyContractHost : BindableObject
 
 	[BindableProperty]
 	public partial int Writable { get; set; }
+
+	[BindableProperty]
+	public partial int Total { get; }
+
+	public void SetTotalThroughKey(int value) => SetValue(totalPropertyKey, value);
 
 	public void SetCountThroughKey(int value) => SetValue(countPropertyKey, value);
 

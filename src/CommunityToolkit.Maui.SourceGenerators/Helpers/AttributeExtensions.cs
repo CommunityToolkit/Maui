@@ -56,25 +56,10 @@ static class AttributeExtensions
 
 	static string FormatArguments(AttributeData attribute)
 	{
-		var arguments = attribute.ConstructorArguments.Select(static argument => FormatConstant(argument))
-			.Concat(attribute.NamedArguments.Select(static named => $"{named.Key} = {FormatConstant(named.Value)}"))
+		var arguments = attribute.ConstructorArguments.Select(static argument => argument.ToCSharpString())
+			.Concat(attribute.NamedArguments.Select(static named => $"{named.Key} = {named.Value.ToCSharpString()}"))
 			.ToList();
 
 		return arguments.Count is 0 ? string.Empty : $"({string.Join(", ", arguments)})";
-	}
-
-	static string FormatConstant(TypedConstant constant)
-	{
-		if (constant.IsNull)
-		{
-			return "null";
-		}
-
-		return constant.Value switch
-		{
-			string value => SymbolDisplay.FormatLiteral(value, quote: true),
-			bool value => value ? "true" : "false",
-			_ => FormattableString.Invariant($"{constant.Value}")
-		};
 	}
 }
