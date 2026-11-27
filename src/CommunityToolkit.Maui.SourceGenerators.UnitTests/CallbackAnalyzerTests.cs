@@ -123,10 +123,13 @@ public class CallbackAnalyzerTests
 		typoSource.Replace("\t[BindableProperty(", "\t[System.Diagnostics.CodeAnalysis.SuppressMessage(\"BindablePropertyGenerator\", \"MCTSG010\")]\n\t[BindableProperty(", StringComparison.Ordinal),
 	];
 
-	[Fact]
-	public void PartialCallbackWithoutImplementation_IsStillReported()
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void PartialCallbackWithoutImplementation_IsStillReported(string cultureName)
 	{
-		var result = GeneratedCodeCompilation.Run(partialCallbackFromGeneratorSource, string.Empty, TestContext.Current.CancellationToken);
+		var result = GeneratedCodeCompilation.Run(partialCallbackFromGeneratorSource, cultureName, TestContext.Current.CancellationToken);
 
 		Assert.Equal(2, result.AllDiagnostics.Count(static diagnostic => diagnostic.Id is callbackHasNoBodyId));
 	}
