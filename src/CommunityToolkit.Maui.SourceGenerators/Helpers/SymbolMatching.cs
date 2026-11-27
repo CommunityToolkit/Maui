@@ -14,7 +14,7 @@ static class SymbolMatching
 		var lastDotIndex = fullMetadataName.LastIndexOf('.');
 		var metadataName = fullMetadataName.Substring(lastDotIndex + 1);
 		return namedType.MetadataName.Equals(metadataName, StringComparison.Ordinal)
-			&& IsNamespaceChain(namedType.ContainingNamespace, fullMetadataName, lastDotIndex);
+			&& IsNamespaceChainOf(namedType.ContainingNamespace, fullMetadataName, lastDotIndex);
 	}
 
 	public static bool HasAttribute(ISymbol symbol, string fullMetadataName) =>
@@ -24,7 +24,7 @@ static class SymbolMatching
 		IsNamedType(attribute.AttributeClass?.OriginalDefinition, fullMetadataName);
 
 	// Walks from the innermost namespace outwards, so the chain must end at the global namespace and "MyApp.System" can never pass for "System".
-	static bool IsNamespaceChain(INamespaceSymbol? @namespace, string fullMetadataName, int namespaceLength)
+	static bool IsNamespaceChainOf(INamespaceSymbol? @namespace, string fullMetadataName, int namespaceLength)
 	{
 		var remainingLength = namespaceLength;
 		for (var current = @namespace; current is not null && !current.IsGlobalNamespace; current = current.ContainingNamespace)

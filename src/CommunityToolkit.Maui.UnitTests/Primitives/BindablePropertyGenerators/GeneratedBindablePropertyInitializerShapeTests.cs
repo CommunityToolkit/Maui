@@ -42,6 +42,13 @@ public class GeneratedBindablePropertyInitializerShapeTests : BaseTest
 	}
 
 	[Fact]
+	public void FileLocalTypeArgumentOfAContainingType_DefaultsToTheCreatedValueOrNull()
+	{
+		Assert.Null(new FileLocalOuterClassInnerDefaultsHost().Value);
+		Assert.IsType<FileLocalOuterStructInner<FileLocalStruct>.Inner>(new FileLocalOuterStructInnerDefaultsHost().Value);
+	}
+
+	[Fact]
 	public void NegativeEnumFoldedFromAConstantCondition_DefaultsToTheNegativeMember()
 	{
 		var host = new NegativeEnumHost();
@@ -249,4 +256,25 @@ public partial class FoldedLineSeparatorHost : View
 
 	[BindableProperty]
 	public partial char NextLine { get; set; } = checked((char)0x0085);
+}
+public class FileLocalOuterClassInner<T>
+{
+	public class Inner;
+}
+
+public class FileLocalOuterStructInner<T>
+{
+	public struct Inner;
+}
+
+public partial class FileLocalOuterClassInnerDefaultsHost : View
+{
+	[BindableProperty]
+	public partial object? Value { get; set; } = default(FileLocalOuterClassInner<FileLocalStruct>.Inner);
+}
+
+public partial class FileLocalOuterStructInnerDefaultsHost : View
+{
+	[BindableProperty]
+	public partial object? Value { get; set; } = new FileLocalOuterStructInner<FileLocalStruct>.Inner();
 }

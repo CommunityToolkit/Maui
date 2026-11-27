@@ -10,7 +10,7 @@ static class GeneratedTypeNames
 	public static string GetNameWithTypeParameters(INamedTypeSymbol type) =>
 		type.TypeParameters.IsEmpty ? type.Name : $"{type.Name}<{string.Join(", ", type.TypeParameters.Select(static typeParameter => typeParameter.Name))}>";
 
-	// The generated file cannot name a file-local type, so every type the generated code writes is searched: containing types, the type arguments of each of them, array element types and pointer targets.
+	// The generated file cannot name a file-local type, wherever it appears in a type's name.
 	public static INamedTypeSymbol? FindFileLocalType(ITypeSymbol? type)
 	{
 		switch (type)

@@ -6,7 +6,7 @@ namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 
 static class ConstantFormatter
 {
-	// The shortest of 15, 16 or 17 digits that parses back to the same bits. The default ToString does not round-trip on .NET Framework, which hosts the compiler in Visual Studio, so the result must not depend on the host.
+	// The shortest candidate that the compiler's own lexer reads back as the same value. The host's double.Parse is not used: on .NET Framework (Visual Studio hosts the compiler there) it rounds wrongly and throws OverflowException near MaxValue.
 	const int shortestDoubleDigits = 15;
 	const int longestDoubleDigits = 17;
 	const int shortestFloatDigits = 7;
@@ -69,12 +69,14 @@ static class ConstantFormatter
 			return "-0.0d";
 		}
 
+		var sign = number < 0 ? "-" : string.Empty;
+		var magnitude = Math.Abs(number);
 		for (var digits = shortestDoubleDigits; digits < longestDoubleDigits; digits++)
 		{
-			var text = number.ToString("G" + digits.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
-			if (double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture) == number)
+			var text = magnitude.ToString("G" + digits.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+			if (SyntaxFactory.ParseToken(text + "d").Value is double parsed && parsed == magnitude)
 			{
-				return text + "d";
+				return sign + text + "d";
 			}
 		}
 
@@ -119,12 +121,14 @@ static class ConstantFormatter
 			return "-0f";
 		}
 
+		var sign = number < 0 ? "-" : string.Empty;
+		var magnitude = Math.Abs(number);
 		for (var digits = shortestFloatDigits; digits < longestFloatDigits; digits++)
 		{
-			var text = number.ToString("G" + digits.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
-			if (float.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture) == number)
+			var text = magnitude.ToString("G" + digits.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+			if (SyntaxFactory.ParseToken(text + "f").Value is float parsed && parsed == magnitude)
 			{
-				return text + "f";
+				return sign + text + "f";
 			}
 		}
 

@@ -114,21 +114,27 @@ public class SharedHelperTests
 	}
 
 	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public void FileLocalTypeArgumentOfAContainingType_InABindablePropertyInitializer_UsesTheCreatorAndCompiles(string cultureName)
+	[InlineData("", "default(Outer<Secret>.Inner)", "class")]
+	[InlineData("tr-TR", "default(Outer<Secret>.Inner)", "class")]
+	[InlineData("az-Latn-AZ", "default(Outer<Secret>.Inner)", "class")]
+	[InlineData("", "new Outer<Secret>.Inner()", "struct")]
+	[InlineData("tr-TR", "new Outer<Secret>.Inner()", "struct")]
+	[InlineData("az-Latn-AZ", "new Outer<Secret>.Inner()", "struct")]
+	public void FileLocalTypeArgumentOfAContainingType_InABindablePropertyInitializer_CompilesWithoutNamingTheFileLocalType(string cultureName, string initializer, string innerKind)
 	{
-		const string source = fileLocalSecretSource +
-			"""
+		var source = fileLocalSecretSource.Replace("class Inner", innerKind + " Inner", StringComparison.Ordinal) +
+			$$"""
 			public partial class InitializerHost : View
 			{
 				[BindableProperty]
-				public partial object Value { get; set; } = new Outer<Secret>.Inner();
+				public partial object? Value { get; set; } = {{initializer}};
 			}
 			""";
 
 		GeneratedCodeCompilation.AssertCompilesCleanly(source, cultureName, "InitializerHost");
+		var generatedText = string.Concat(GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken).Sources.Values);
+
+		Assert.DoesNotContain("Secret", generatedText, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -195,13 +201,12 @@ public class SharedHelperTests
 		{
 			CultureInfo.CurrentCulture = new CultureInfo(cultureName);
 			var typeName = value.GetType().FullName;
-			var tree = CSharpSyntaxTree.ParseText($"class Probe {{ public const {typeName} Value = {ConstantFormatter.Format(value)}; }}", cancellationToken: TestContext.Current.CancellationToken);
+			var tree = CSharpSyntaxTree.ParseText($"class Probe {{ public const {typeName} Value = {formattedText}; }}", cancellationToken: TestContext.Current.CancellationToken);
 			var compilation = CSharpCompilation.Create("RoundTrip", [tree], [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 			var field = (IFieldSymbol)compilation.GetTypeByMetadataName("Probe")!.GetMembers("Value").Single();
 
 			Assert.Empty(compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error));
 			Assert.Equal(GetBitPattern(value), GetBitPattern(field.ConstantValue!));
-			Assert.NotEmpty(formattedText);
 		}
 		finally
 		{
@@ -389,6 +394,10 @@ public class SharedHelperTests
 			(double.PositiveInfinity, "double.PositiveInfinity"),
 			(double.NegativeInfinity, "double.NegativeInfinity"),
 			(double.MaxValue, "double.MaxValue"),
+			(BitConverter.Int64BitsToDouble(0x7FEFFFFFFFFFFFFE), "1.7976931348623155E+308d"),
+			(-BitConverter.Int64BitsToDouble(0x7FEFFFFFFFFFFFFE), "-1.7976931348623155E+308d"),
+			(0.68228719991740006, "0.6822871999174001d"),
+			(0.6822871999174, "0.6822871999174d"),
 			(0.1f, "0.1f"),
 			(-0f, "-0f"),
 			(1f / 3f, "0.33333334f"),
