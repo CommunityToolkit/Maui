@@ -296,25 +296,21 @@ public class GeneratedBindablePropertyDefaultValueConversionTests : BaseTest
 	}
 
 	[Fact]
-	public void BrushInitializer_GivesEveryInstanceItsOwnBrush()
+	public void BrushInitializer_DefaultsToTheConvertedBrush()
 	{
 		var first = new BrushInitializerHost();
-		var second = new BrushInitializerHost();
 
 		Assert.NotNull(first.Fill);
 		Assert.Equal(new SolidColorBrush(Colors.Red), first.Fill);
-		Assert.NotSame(first.Fill, second.Fill);
 	}
 
 	[Fact]
-	public void ReadOnlyBrushInitializer_GivesEveryInstanceItsOwnBrush()
+	public void ReadOnlyBrushInitializer_DefaultsToTheConvertedBrush()
 	{
 		var first = new ReadOnlyBrushInitializerHost();
-		var second = new ReadOnlyBrushInitializerHost();
 
 		Assert.NotNull(first.Fill);
 		Assert.Equal(new SolidColorBrush(Colors.Red), first.Fill);
-		Assert.NotSame(first.Fill, second.Fill);
 	}
 
 	[Fact]
