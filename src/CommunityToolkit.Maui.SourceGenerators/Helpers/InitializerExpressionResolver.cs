@@ -41,7 +41,7 @@ static class InitializerExpressionResolver
 		var constantValue = semanticModel.GetConstantValue(expression);
 		if (constantValue.HasValue)
 		{
-			if (IsFileLocalOrNestedInFileLocalType(typeInfo.Type))
+			if (ReferencesFileLocalType(typeInfo.Type))
 			{
 				resolvedExpressionString = null;
 				return false;
@@ -96,17 +96,65 @@ static class InitializerExpressionResolver
 			? nullableType.TypeArguments[0]
 			: type;
 
-	static bool IsFileLocalOrNestedInFileLocalType(ITypeSymbol? type)
+	static bool ReferencesFileLocalType(ITypeSymbol? type)
 	{
-		for (var current = type as INamedTypeSymbol; current is not null; current = current.ContainingType)
+		switch (type)
 		{
-			if (current.IsFileLocal)
-			{
-				return true;
-			}
+			case IArrayTypeSymbol arrayType:
+				return ReferencesFileLocalType(arrayType.ElementType);
+			case IPointerTypeSymbol pointerType:
+				return ReferencesFileLocalType(pointerType.PointedAtType);
+			case INamedTypeSymbol namedType:
+				for (var current = namedType; current is not null; current = current.ContainingType)
+				{
+					if (current.IsFileLocal || current.TypeArguments.Any(ReferencesFileLocalType))
+					{
+						return true;
+					}
+				}
+
+				return false;
+			default:
+				return false;
+		}
+	}
+
+	static bool IsWritePosition(IdentifierNameSyntax identifier)
+	{
+		SyntaxNode target = identifier;
+		if (target.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == identifier)
+		{
+			target = memberAccess;
 		}
 
-		return false;
+		switch (target.Parent)
+		{
+			case AssignmentExpressionSyntax assignment:
+				return assignment.Left == target;
+			case PrefixUnaryExpressionSyntax prefix:
+				return prefix.IsKind(SyntaxKind.PreIncrementExpression) || prefix.IsKind(SyntaxKind.PreDecrementExpression);
+			case PostfixUnaryExpressionSyntax:
+				return true;
+			case RefExpressionSyntax:
+				return true;
+			case ArgumentSyntax argument when argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword) || argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword):
+				return true;
+			case ArgumentSyntax { Parent: TupleExpressionSyntax } tupleElement:
+				return IsDeconstructionTarget(tupleElement);
+			default:
+				return false;
+		}
+	}
+
+	static bool IsDeconstructionTarget(SyntaxNode tupleElement)
+	{
+		SyntaxNode current = tupleElement;
+		while (current.Parent is ArgumentSyntax or TupleExpressionSyntax)
+		{
+			current = current.Parent;
+		}
+
+		return current.Parent is AssignmentExpressionSyntax assignment && assignment.Left == current;
 	}
 
 	// A static readonly field of the host is read while the host's own static fields (including the generated BindableProperty) initialize, which is before the user's static constructor body assigns it.
@@ -136,7 +184,7 @@ static class InitializerExpressionResolver
 			.SelectMany(static constructor => constructor.DeclaringSyntaxReferences)
 			.Select(static reference => reference.GetSyntax())
 			.SelectMany(static constructorSyntax => constructorSyntax.DescendantNodes().OfType<IdentifierNameSyntax>())
-			.Any(identifier => string.Equals(identifier.Identifier.ValueText, field.Name, StringComparison.Ordinal));
+			.Any(identifier => string.Equals(identifier.Identifier.ValueText, field.Name, StringComparison.Ordinal) && IsWritePosition(identifier));
 	}
 
 	static string EscapeKeywordIdentifier(string name) =>
@@ -150,7 +198,7 @@ static class InitializerExpressionResolver
 				if (literal.IsKind(SyntaxKind.DefaultLiteralExpression))
 				{
 					var defaultLiteralType = semanticModel.GetTypeInfo(literal).Type;
-					if (defaultLiteralType is not null && !IsFileLocalOrNestedInFileLocalType(defaultLiteralType))
+					if (defaultLiteralType is not null && !ReferencesFileLocalType(defaultLiteralType))
 					{
 						resolvedExpressionString = $"default({defaultLiteralType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})";
 						return true;
@@ -192,7 +240,7 @@ static class InitializerExpressionResolver
 				}
 
 				var castType = semanticModel.GetTypeInfo(castExpression.Type).Type;
-				if (castType is null || IsFileLocalOrNestedInFileLocalType(castType))
+				if (castType is null || ReferencesFileLocalType(castType))
 				{
 					resolvedExpressionString = null;
 					return false;
@@ -227,7 +275,7 @@ static class InitializerExpressionResolver
 				if (defaultExpr.Type is not null)
 				{
 					var defType = semanticModel.GetTypeInfo(defaultExpr.Type).Type;
-					if (defType is not null && !IsFileLocalOrNestedInFileLocalType(defType))
+					if (defType is not null && !ReferencesFileLocalType(defType))
 					{
 						resolvedExpressionString = $"default({defType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})";
 						return true;
@@ -245,7 +293,7 @@ static class InitializerExpressionResolver
 
 			case ObjectCreationExpressionSyntax objectCreation:
 				var objectCreationType = semanticModel.GetTypeInfo(objectCreation).Type;
-				if (objectCreationType is null || !objectCreationType.IsValueType || IsFileLocalOrNestedInFileLocalType(objectCreationType))
+				if (objectCreationType is null || !objectCreationType.IsValueType || ReferencesFileLocalType(objectCreationType))
 				{
 					resolvedExpressionString = null;
 					return false;
@@ -278,13 +326,13 @@ static class InitializerExpressionResolver
 		var symbol = semanticModel.GetSymbolInfo(memberAccess).Symbol;
 		switch (symbol)
 		{
-			case INamedTypeSymbol namedType when !IsFileLocalOrNestedInFileLocalType(namedType):
+			case INamedTypeSymbol namedType when !ReferencesFileLocalType(namedType):
 			case INamespaceSymbol:
 				break; // Type/namespace navigation, always safe
-			case IFieldSymbol { IsConst: true } constField when !IsFileLocalOrNestedInFileLocalType(constField.ContainingType):
+			case IFieldSymbol { IsConst: true } constField when !ReferencesFileLocalType(constField.ContainingType):
 				break; // Compile-time constants (including enum members)
 			case IFieldSymbol { IsStatic: true, IsReadOnly: true } staticReadonlyField
-				when !IsFileLocalOrNestedInFileLocalType(staticReadonlyField.ContainingType) && !IsAssignedByStaticConstructorOfHost(staticReadonlyField, hostType):
+				when !ReferencesFileLocalType(staticReadonlyField.ContainingType) && !IsAssignedByStaticConstructorOfHost(staticReadonlyField, hostType):
 				break; // Static readonly fields (e.g. TimeSpan.Zero)
 			default:
 				memberAccessString = null;
@@ -297,7 +345,9 @@ static class InitializerExpressionResolver
 			return false;
 		}
 
-		memberAccessString = $"{receiver}.{EscapeKeywordIdentifier(memberAccess.Name.Identifier.ValueText)}";
+		memberAccessString = symbol is INamedTypeSymbol receiverType
+			? receiverType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
+			: $"{receiver}.{EscapeKeywordIdentifier(memberAccess.Name.Identifier.ValueText)}";
 		return true;
 	}
 
@@ -315,7 +365,7 @@ static class InitializerExpressionResolver
 		// For type references (e.g. the "ValidationBehaviorDefaults" in "ValidationBehaviorDefaults.Flags")
 		if (symbol is INamedTypeSymbol typeSymbol)
 		{
-			if (IsFileLocalOrNestedInFileLocalType(typeSymbol))
+			if (ReferencesFileLocalType(typeSymbol))
 			{
 				identifierString = null;
 				return false;
@@ -336,7 +386,7 @@ static class InitializerExpressionResolver
 		if (symbol is IFieldSymbol { IsConst: true } or IFieldSymbol { IsStatic: true, IsReadOnly: true })
 		{
 			var containingType = symbol.ContainingType;
-			if (containingType is not null && !IsFileLocalOrNestedInFileLocalType(containingType) && !IsAssignedByStaticConstructorOfHost((IFieldSymbol)symbol, hostType))
+			if (containingType is not null && !ReferencesFileLocalType(containingType) && !IsAssignedByStaticConstructorOfHost((IFieldSymbol)symbol, hostType))
 			{
 				identifierString = $"{containingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{EscapeKeywordIdentifier(symbol.Name)}";
 				return true;
@@ -367,7 +417,7 @@ static class InitializerExpressionResolver
 		var args = new List<string>(objectCreation.ArgumentList.Arguments.Count);
 		foreach (var arg in objectCreation.ArgumentList.Arguments)
 		{
-			if (arg.RefKindKeyword.IsKind(SyntaxKind.None) && TryResolveExpression(arg.Expression, semanticModel, hostType, out var resolved))
+			if (!arg.RefKindKeyword.IsKind(SyntaxKind.RefKeyword) && !arg.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) && TryResolveExpression(arg.Expression, semanticModel, hostType, out var resolved))
 			{
 				args.Add(arg.NameColon is null ? resolved : $"{EscapeKeywordIdentifier(arg.NameColon.Name.Identifier.ValueText)}: {resolved}");
 			}

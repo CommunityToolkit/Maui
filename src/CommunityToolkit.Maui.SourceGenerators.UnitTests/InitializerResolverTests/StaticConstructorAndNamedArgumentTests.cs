@@ -98,6 +98,81 @@ public class StaticConstructorAndNamedArgumentTests
 		}
 		""";
 
+	const string staticConstructorReadsFieldSource =
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace TestNamespace;
+
+		public partial class TestView : View
+		{
+			static readonly string mentioned = "abc";
+			static readonly int length;
+
+			static TestView()
+			{
+				length = mentioned.Length;
+			}
+
+			[BindableProperty]
+			public partial string Mentioned { get; set; } = mentioned;
+		}
+		""";
+
+	const string inArgumentSource =
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace TestNamespace;
+
+		public readonly record struct Pair(int First, int Second)
+		{
+			public Pair(in int first, int second) : this(first, second) { }
+		}
+
+		public partial class TestView : View
+		{
+			static readonly int seed = 1;
+
+			[BindableProperty]
+			public partial Pair Created { get; set; } = new Pair(in seed, 2);
+		}
+		""";
+
+	[Fact]
+	public void StaticConstructorThatOnlyReadsTheField_StillResolvesTheField()
+	{
+		var generatedSource = RunWithoutWhitespace(staticConstructorReadsFieldSource, "");
+
+		Assert.DoesNotContain("CreateDefaultMentioned", generatedSource, StringComparison.Ordinal);
+		Assert.Contains("global::TestNamespace.TestView.mentioned", generatedSource, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void ReadOnlyStaticConstructorAndInArgumentSources_CompileWithoutErrors(string cultureName)
+	{
+		GeneratedCodeCompilation.AssertCompilesCleanly(staticConstructorReadsFieldSource, cultureName, hostFileName);
+		GeneratedCodeCompilation.AssertCompilesCleanly(inArgumentSource, cultureName, hostFileName);
+	}
+
+	[Fact]
+	public void InArgument_IsResolvedWithoutTheKeyword()
+	{
+		var generatedSource = RunWithoutWhitespace(inArgumentSource, "");
+
+		Assert.DoesNotContain("CreateDefaultCreated", generatedSource, StringComparison.Ordinal);
+		Assert.Contains("newglobal::TestNamespace.Pair(global::TestNamespace.TestView.seed,2)", generatedSource, StringComparison.Ordinal);
+	}
+
 	[Theory]
 	[InlineData("Title")]
 	[InlineData("Qualified")]

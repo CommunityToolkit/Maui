@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Microsoft.Maui.Controls;
 using Xunit;
 
@@ -29,6 +30,17 @@ public class GeneratedBindablePropertyInitializerShapeTests : BaseTest
 
 		Assert.Equal(5, host.Count);
 		Assert.Equal(7, host.Total);
+	}
+
+	[Fact]
+	public void FileLocalTypeInsideCompositeTypes_DefaultsToTheCreatedValue()
+	{
+		var host = new FileLocalCompositeDefaultsHost();
+
+		Assert.IsType<KeyValuePair<FileLocalStruct, int>>(host.Pair);
+		Assert.Null(host.NullableValue);
+		Assert.Null(host.ArrayValue);
+		Assert.Null(host.CastArray);
 	}
 
 	[Fact]
@@ -152,6 +164,21 @@ public partial class FileLocalBoxedDefaultsHost : View
 	public partial object Boxed { get; set; } = default(FileLocalStruct);
 }
 
+public partial class FileLocalCompositeDefaultsHost : View
+{
+	[BindableProperty]
+	public partial object Pair { get; set; } = new KeyValuePair<FileLocalStruct, int>();
+
+	[BindableProperty]
+	public partial object? NullableValue { get; set; } = default(FileLocalStruct?);
+
+	[BindableProperty]
+	public partial object? ArrayValue { get; set; } = default(FileLocalStruct[]);
+
+	[BindableProperty]
+	public partial object? CastArray { get; set; } = (FileLocalStruct[]?)null;
+}
+
 public partial class DoubleNegatedStaticFieldHost : View
 {
 	public static readonly int Source = 3;
@@ -166,7 +193,7 @@ public partial class DoubleNegatedLiteralHost : View
 	public partial int Count { get; set; } = - -1;
 }
 
-public partial class KeywordNamedFieldsHost : View
+public partial class KeywordNamedFieldsHost : BindableObject
 {
 	const int @event = 5;
 	static readonly int @class = 7;

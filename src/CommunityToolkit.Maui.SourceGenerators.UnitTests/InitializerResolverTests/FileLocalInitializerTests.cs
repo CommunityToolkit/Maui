@@ -92,6 +92,86 @@ public class FileLocalInitializerTests
 		}
 		""";
 
+	// A file-local type used as a type argument, array element or Nullable<T> argument is just as unreachable from generated code as a file-local initializer type.
+	const string fileLocalTypeInsideCompositeTypesSource =
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using System.Collections.Generic;
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace Probe;
+
+		file struct FileLocalStruct
+		{
+			public int Number;
+		}
+
+		public partial class Composite : View
+		{
+			[BindableProperty]
+			public partial object Pair { get; set; } = new KeyValuePair<FileLocalStruct, int>();
+
+			[BindableProperty]
+			public partial object? NullableValue { get; set; } = default(FileLocalStruct?);
+
+			[BindableProperty]
+			public partial object? ArrayValue { get; set; } = default(FileLocalStruct[]);
+
+			[BindableProperty]
+			public partial object? CastArray { get; set; } = (FileLocalStruct[]?)null;
+		}
+		""";
+
+	const string genericReceiverSource =
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace Probe;
+
+		public static class Outer
+		{
+			public static class Inner<T>
+			{
+				public const int Size = 3;
+			}
+		}
+
+		public partial class GenericReceiver : View
+		{
+			[BindableProperty]
+			public partial int Size { get; set; } = Outer.Inner<int>.Size;
+		}
+		""";
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void GeneratedCode_CompilesAndUsesTheCreator_WhenFileLocalTypeIsInsideAnotherType(string cultureName)
+	{
+		GeneratedCodeCompilation.AssertCompilesCleanly(fileLocalTypeInsideCompositeTypesSource, cultureName, "Probe.Composite.g.cs");
+
+		var generatedSource = GeneratedCodeCompilation.Run(fileLocalTypeInsideCompositeTypesSource, cultureName, TestContext.Current.CancellationToken).GetSource("Probe.Composite.g.cs");
+		Assert.Contains("CreateDefaultPair", generatedSource, StringComparison.Ordinal);
+		Assert.Contains("CreateDefaultNullableValue", generatedSource, StringComparison.Ordinal);
+		Assert.Contains("CreateDefaultArrayValue", generatedSource, StringComparison.Ordinal);
+		Assert.Contains("CreateDefaultCastArray", generatedSource, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void GeneratedCode_Compiles_WhenInitializerReadsConstantOfGenericNestedType(string cultureName)
+	{
+		GeneratedCodeCompilation.AssertCompilesCleanly(genericReceiverSource, cultureName, "Probe.GenericReceiver.g.cs");
+	}
+
 	[Theory]
 	[InlineData("")]
 	[InlineData("tr-TR")]
