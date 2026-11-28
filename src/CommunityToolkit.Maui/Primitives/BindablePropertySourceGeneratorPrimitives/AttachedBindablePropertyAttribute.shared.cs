@@ -45,11 +45,26 @@ namespace CommunityToolkit.Maui;
 /// <item><description><see cref="PropertyChangingMethodName"/>: <c>static void {MethodName}(BindableObject bindable, object oldValue, object newValue)</c></description></item>
 /// <item><description><see cref="DefaultValueCreatorMethodName"/>: <c>static object {MethodName}(BindableObject bindable)</c></description></item>
 /// </list>
+/// <para><b>XAML in the same project</b></para>
+/// <para>
+/// The XAML source generator of .NET MAUI 11 cannot see members that another source generator writes.
+/// XAML in the project that contains the class then fails to build for the attached property (<c>MAUIX2002</c>).
+/// To avoid this, declare the field and the getter yourself, and the generator assigns the field and writes the getter body:
+/// <c>public static readonly BindableProperty RatingProperty;</c> (or <c>= CreateRatingProperty();</c>) and <c>public static partial int GetRating(BindableObject bindable);</c>.
+/// <c>Set{PropertyName}</c> may be declared the same way, and a getter or setter you write in full is left alone.
+/// Diagnostics <c>MCTSG030</c> to <c>MCTSG032</c> and <c>MCTSG034</c> report a declaration that cannot work, and <c>MCTSG033</c> warns about an attribute setting that the declaration makes useless.
+/// A class in another project, or a value set from C#, needs none of this.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code language="csharp">
 /// [AttachedBindableProperty&lt;int&gt;("Rating", DefaultValue = 3)]
-/// public static partial class Stars;
+/// public static partial class Stars
+/// {
+///     // Declare these two members when XAML in the same project sets Rating; see the remarks.
+///     public static readonly BindableProperty RatingProperty;
+///     public static partial int GetRating(BindableObject bindable);
+/// }
 ///
 /// // In XAML: &lt;Label local:Stars.Rating="5" /&gt;
 /// // In C#:   int rating = Stars.GetRating(label);
@@ -145,6 +160,7 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// </summary>
 	/// <remarks>
 	/// Give the whole XML text. A line that does not start with <c>//</c>, <c>[</c>, <c>#</c> or <c>/*</c> gets <c>///</c> added, so you can write it with or without the prefix. Blank lines and lines inside a <c>/* */</c> block stay as written.
+	/// The setting is ignored when you declare the field yourself, because the declaration is yours (diagnostic <c>MCTSG033</c>).
 	/// </remarks>
 	public string? BindablePropertyXmlDocumentation { get; init; }
 
@@ -170,6 +186,7 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// <remarks>
 	/// <see cref="AccessModifier.None"/> is not valid here (diagnostic <c>MCTSG009</c>).
 	/// On a <see langword="static"/> class, <see cref="AccessModifier.ProtectedInternal"/>, <see cref="AccessModifier.Protected"/> and <see cref="AccessModifier.PrivateProtected"/> are not valid (diagnostic <c>MCTSG013</c>).
+	/// The setting is ignored when you declare the field yourself, because the declaration is yours (diagnostic <c>MCTSG033</c>).
 	/// </remarks>
 	public global::CommunityToolkit.Maui.AccessModifier BindablePropertyAccessibility { get; init; } = global::CommunityToolkit.Maui.AccessModifier.Public;
 

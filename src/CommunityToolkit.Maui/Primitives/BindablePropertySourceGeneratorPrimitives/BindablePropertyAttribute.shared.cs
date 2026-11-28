@@ -41,11 +41,24 @@ namespace CommunityToolkit.Maui;
 /// <item><description><see cref="PropertyChangingMethodName"/>: <c>static void {MethodName}(BindableObject bindable, object oldValue, object newValue)</c></description></item>
 /// <item><description><see cref="DefaultValueCreatorMethodName"/>: <c>static object {MethodName}(BindableObject bindable)</c></description></item>
 /// </list>
+/// <para><b>XAML in the same project</b></para>
+/// <para>
+/// The XAML source generator of .NET MAUI 11 cannot see members that another source generator writes.
+/// XAML in the project that contains the class then fails to build for some uses of the property: <c>{DynamicResource}</c> (<c>CS0030</c>), <c>{x:Static}</c> naming the property field (<c>MAUIG1001</c>) and a <c>VisualState</c> setter (<c>MAUIX2002</c>).
+/// Setting the property with a literal, a binding or a style setter works without any change.
+/// To avoid the failures, declare the field yourself and the generator assigns it: <c>public static readonly BindableProperty CountProperty;</c> (or <c>= CreateCountProperty();</c>).
+/// The generator still writes the property body. A read-only property is assigned from its key, so <c>{camelCasePropertyName}PropertyKey</c> keeps working.
+/// Diagnostics <c>MCTSG030</c>, <c>MCTSG032</c> and <c>MCTSG034</c> report a declaration that cannot work.
+/// A class in another project, or a value set from C#, needs none of this.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code language="csharp">
 /// public partial class Counter : BindableObject
 /// {
+///     // Declare the field when XAML in the same project uses {DynamicResource}, {x:Static} or a VisualState setter for Count; see the remarks.
+///     public static readonly BindableProperty CountProperty;
+///
 ///     [BindableProperty(PropertyChangedMethodName = nameof(OnCountChanged))]
 ///     public partial int Count { get; set; } = 1;
 ///
