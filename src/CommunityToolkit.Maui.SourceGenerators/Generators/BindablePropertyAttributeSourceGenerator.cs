@@ -367,6 +367,15 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		var sanitizedPropertyName = GeneratedTypeNames.EscapeIdentifier(info.PropertyName);
 		var formattedReturnType = info.ReturnTypeName;
 
+		// The accessors read the field through an [Obsolete] helper, so a declared field with an error-level [Obsolete] does not break them (CS0619).
+		var bindablePropertyExpression = info.BindablePropertyName;
+		if (info.IsDeclaredFieldObsolete)
+		{
+			var readerName = $"__Read{info.BindablePropertyName}";
+			sb.Append("[global::System.Obsolete]\nprivate static ").Append(bindablePropertyFullName).Append(' ').Append(readerName).Append("() => ").Append(info.BindablePropertyName).Append(";\n\n");
+			bindablePropertyExpression = readerName + "()";
+		}
+
 		sb.Append(info.PropertyAccessibility)
 			.Append(" ")
 			.Append(info.NewKeywordText)
@@ -396,7 +405,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		sb.Append("(")
 			.Append(formattedReturnType)
 			.Append(")GetValue(")
-			.Append(info.BindablePropertyName)
+			.Append(bindablePropertyExpression)
 			.Append(");\n");
 
 		if (info.SetterAccessibility is not null)
@@ -404,7 +413,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			// A dynamic argument would bind SetValue through the C# runtime binder, which is not trim-safe or NativeAOT-safe.
 			sb.Append(info.SetterAccessibility)
 				.Append(info.IsInitOnly ? "init => SetValue(" : "set => SetValue(")
-				.Append(info.IsReadOnlyBindableProperty ? info.BindablePropertyKeyName : info.BindablePropertyName)
+				.Append(info.IsReadOnlyBindableProperty ? info.BindablePropertyKeyName : bindablePropertyExpression)
 				.Append(info.IsDynamicReturnType ? ", (object?)value);\n" : ", value);\n");
 		}
 		// else Do not create a Setter because the property is read-only
@@ -467,13 +476,14 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		if (DeclaredBindablePropertyFields.Find(propertySymbol.ContainingType, propertySymbol.Name) is IFieldSymbol declaredField)
 		{
 			var isInitialized = DeclaredBindablePropertyFields.IsInitialized(declaredField, cancellationToken);
+			var attachedFieldsAssignedByStaticConstructor = isInitialized ? [] : DeclaredBindablePropertyFields.FindAttachedFieldsAssignedByStaticConstructor(propertySymbol.ContainingType, semanticModel, cancellationToken);
 			bindablePropertyModel = bindablePropertyModel with
 			{
 				IsBindablePropertyFieldDeclared = true,
 				IsDeclaredBindablePropertyFieldInitialized = isInitialized,
 				IsDeclaredFieldObsolete = DeclaredBindablePropertyFields.IsObsolete(declaredField),
-				IsAnyAttachedFieldAssignedByStaticConstructorObsolete = !isInitialized && DeclaredBindablePropertyFields.IsAnyAttachedFieldAssignedByStaticConstructorObsolete(propertySymbol.ContainingType, semanticModel, cancellationToken),
-				AttachedFieldNamesAssignedByStaticConstructor = isInitialized ? ImmutableArray<string>.Empty : DeclaredBindablePropertyFields.GetAttachedFieldNamesAssignedByStaticConstructor(propertySymbol.ContainingType, semanticModel, cancellationToken)
+				IsAnyAttachedFieldAssignedByStaticConstructorObsolete = attachedFieldsAssignedByStaticConstructor.Any(static field => DeclaredBindablePropertyFields.IsObsolete(field)),
+				AttachedFieldNamesAssignedByStaticConstructor = DeclaredBindablePropertyFields.GetSortedNames(attachedFieldsAssignedByStaticConstructor)
 			};
 		}
 

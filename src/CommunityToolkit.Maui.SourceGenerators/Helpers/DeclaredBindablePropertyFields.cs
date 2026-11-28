@@ -71,23 +71,20 @@ static class DeclaredBindablePropertyFields
 		return false;
 	}
 
-	/// <summary>
-	/// The attached fields that the regular generator's static constructor assigns, because a type has only one.
-	/// An attribute counts only when the attached generator really generates it.
-	/// </summary>
-	public static ImmutableArray<string> GetAttachedFieldNamesAssignedByStaticConstructor(INamedTypeSymbol host, SemanticModel semanticModel, CancellationToken cancellationToken)
+	public static ImmutableArray<string> GetSortedNames(List<IFieldSymbol> fields)
 	{
-		var names = FindAttachedFieldsAssignedByStaticConstructor(host, semanticModel, cancellationToken).Select(static field => field.Name).ToList();
+		var names = fields.Select(static field => field.Name).ToList();
 		names.Sort(StringComparer.Ordinal);
 		return [.. names];
 	}
 
-	public static bool IsAnyAttachedFieldAssignedByStaticConstructorObsolete(INamedTypeSymbol host, SemanticModel semanticModel, CancellationToken cancellationToken) =>
-		FindAttachedFieldsAssignedByStaticConstructor(host, semanticModel, cancellationToken).Any(static field => IsObsolete(field));
-
 	public static bool IsObsolete(IFieldSymbol field) => SymbolMatching.HasAttribute(field, "System.ObsoleteAttribute");
 
-	static List<IFieldSymbol> FindAttachedFieldsAssignedByStaticConstructor(INamedTypeSymbol host, SemanticModel semanticModel, CancellationToken cancellationToken)
+	/// <summary>
+	/// The attached fields that the regular generator's static constructor assigns, because a type has only one.
+	/// An attribute counts only when the attached generator really generates it.
+	/// </summary>
+	public static List<IFieldSymbol> FindAttachedFieldsAssignedByStaticConstructor(INamedTypeSymbol host, SemanticModel semanticModel, CancellationToken cancellationToken)
 	{
 		var allHostAttributes = AttachedBindablePropertyRules.GetAllAttachedAttributesOfHost(host);
 		var fields = new List<IFieldSymbol>();
