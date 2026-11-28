@@ -24,13 +24,13 @@ static partial class GeneratedCodeCompilation
 
 	public const string DefaultSourceFilePath = "UserSource.cs";
 
-	public static GeneratedCodeResult Run(string source, string cultureName, CancellationToken cancellationToken, IReadOnlyList<MetadataReference>? extraReferences = null, bool isStrict = false, LanguageVersion languageVersion = LanguageVersion.Preview, bool allowUnsafe = false, IReadOnlyList<IIncrementalGenerator>? extraGenerators = null) =>
-		Run([new UserSourceFile(DefaultSourceFilePath, source)], cultureName, cancellationToken, extraReferences, isStrict, languageVersion, allowUnsafe, extraGenerators);
+	public static GeneratedCodeResult Run(string source, string cultureName, CancellationToken cancellationToken, IReadOnlyList<MetadataReference>? extraReferences = null, bool isStrict = false, LanguageVersion languageVersion = LanguageVersion.Preview, bool allowUnsafe = false, IReadOnlyList<IIncrementalGenerator>? extraGenerators = null, string? globalAnalyzerConfigText = null) =>
+		Run([new UserSourceFile(DefaultSourceFilePath, source)], cultureName, cancellationToken, extraReferences, isStrict, languageVersion, allowUnsafe, extraGenerators, globalAnalyzerConfigText);
 
 	/// <summary>
 	/// Runs the generators over several source files, for example partial classes declared across files.
 	/// </summary>
-	public static GeneratedCodeResult Run(IReadOnlyList<UserSourceFile> sourceFiles, string cultureName, CancellationToken cancellationToken, IReadOnlyList<MetadataReference>? extraReferences = null, bool isStrict = false, LanguageVersion languageVersion = LanguageVersion.Preview, bool allowUnsafe = false, IReadOnlyList<IIncrementalGenerator>? extraGenerators = null)
+	public static GeneratedCodeResult Run(IReadOnlyList<UserSourceFile> sourceFiles, string cultureName, CancellationToken cancellationToken, IReadOnlyList<MetadataReference>? extraReferences = null, bool isStrict = false, LanguageVersion languageVersion = LanguageVersion.Preview, bool allowUnsafe = false, IReadOnlyList<IIncrementalGenerator>? extraGenerators = null, string? globalAnalyzerConfigText = null)
 	{
 		var originalCulture = CultureInfo.CurrentCulture;
 		var originalUiCulture = CultureInfo.CurrentUICulture;
@@ -48,7 +48,8 @@ static partial class GeneratedCodeCompilation
 					.WithSpecificDiagnosticOptions(new Dictionary<string, ReportDiagnostic>
 					{
 						{ BindablePropertyDiagnostic.BindablePropertyAttributeExperimentalDiagnosticId, ReportDiagnostic.Suppress }
-					}));
+					})
+					.WithSyntaxTreeOptionsProvider(globalAnalyzerConfigText is null ? null : new AnalyzerConfigSyntaxTreeOptionsProvider(AnalyzerConfigSet.Create(System.Collections.Immutable.ImmutableArray.Create(AnalyzerConfig.Parse($"is_global = true\n{globalAnalyzerConfigText}", "/.globalconfig"))))));
 
 			var driver = CSharpGeneratorDriver.Create(
 				[new BindablePropertyAttributeSourceGenerator().AsSourceGenerator(), new AttachedBindablePropertyAttributeSourceGenerator().AsSourceGenerator(), new TextColorToGenerator().AsSourceGenerator(), .. (extraGenerators ?? []).Select(static generator => generator.AsSourceGenerator())],
@@ -167,6 +168,22 @@ static partial class GeneratedCodeCompilation
 		$"{Path.GetFileName(Path.GetDirectoryName(filePath))}/{Path.GetFileName(filePath)}";
 
 	static bool IsGeneratedFile(string filePath) => filePath.Contains("CommunityToolkit.Maui.SourceGenerators", StringComparison.Ordinal);
+}
+
+// Parses the text exactly like a global .editorconfig, so the tests prove that dotnet_diagnostic severities reach the analyzers' rules.
+sealed class AnalyzerConfigSyntaxTreeOptionsProvider(AnalyzerConfigSet analyzerConfigSet) : SyntaxTreeOptionsProvider
+{
+	public override GeneratedKind IsGenerated(SyntaxTree tree, CancellationToken cancellationToken) => GeneratedKind.Unknown;
+
+	public override bool TryGetDiagnosticValue(SyntaxTree tree, string diagnosticId, CancellationToken cancellationToken, out ReportDiagnostic severity) =>
+		analyzerConfigSet.GetOptionsForSourcePath(tree.FilePath).TreeOptions.TryGetValue(diagnosticId, out severity);
+
+	public override bool TryGetGlobalDiagnosticValue(string diagnosticId, CancellationToken cancellationToken, out ReportDiagnostic severity) =>
+		analyzerConfigSet.GlobalConfigOptions.TreeOptions.TryGetValue(diagnosticId, out severity);
+
+	public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+
+	public override int GetHashCode() => analyzerConfigSet.GetHashCode();
 }
 
 sealed record UserSourceFile(string Path, string Text);

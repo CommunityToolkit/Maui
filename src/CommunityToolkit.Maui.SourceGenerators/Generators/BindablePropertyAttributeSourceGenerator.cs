@@ -5,11 +5,11 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using CommunityToolkit.Maui.SourceGenerators.Helpers;
 using CommunityToolkit.Maui.SourceGenerators.Models;
-using static CommunityToolkit.Maui.SourceGenerators.Helpers.BindablePropertyRules;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
+using static CommunityToolkit.Maui.SourceGenerators.Helpers.BindablePropertyRules;
 
 namespace CommunityToolkit.Maui.SourceGenerators;
 
