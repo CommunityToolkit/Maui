@@ -91,7 +91,7 @@ public class WobbleAnimationTests : BaseKeyframeAnimationTests<WobbleAnimation>
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task Animate_SwaysBackToRestInsteadOfSnapping() => RunOnSingleThreadAsync(async token =>
+	public Task Animate_SwaysBackToRestInsteadOfJumping() => RunOnSingleThreadAsync(async token =>
 	{
 		var animation = CreateFunctionalAnimation();
 		var view = CreateAnimatedViewWithNonDefaultValues();

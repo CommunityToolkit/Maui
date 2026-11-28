@@ -3,8 +3,8 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Animations;
 
-// A write inside the run's write within round-off of the frame is classified like an equal write (AnimationWriteContract.md L2), so one other write never turns a converting source's write-backs into another writer's values
-public class RoundOffAnswerInsideAFrameTests : BaseAnimationTest
+// A write inside the run's write within round-off of the frame is classified like an equal write (AnimationWriteContract.md L2), so one external write never turns a converting source's write-backs into external values
+public class RoundOffWriteInsideAFrameTests : BaseAnimationTest
 {
 	const int frameOfTheWrite = 3;
 	const int frameOfTheCancel = 6;
@@ -22,7 +22,7 @@ public class RoundOffAnswerInsideAFrameTests : BaseAnimationTest
 		TokenCancelledBetweenFrames,
 	}
 
-	public enum RoundOffAnswer
+	public enum RoundOffNestedWrite
 	{
 		OnceInsideFrame3,
 		OnceInsideTheFirstChange,
@@ -39,11 +39,11 @@ public class RoundOffAnswerInsideAFrameTests : BaseAnimationTest
 
 	public static TheoryData<string, WriteInsideAFrame, Ending, string> AnimationsWithEveryWriteEndingAndTickerTiming { get; } = BuildConvertingSourceRows();
 
-	public static TheoryData<string, RoundOffAnswer, StartingValue, string> AnimationsWithEveryRoundOffAnswerStartAndTickerTiming { get; } = BuildRoundOffAnswerRows();
+	public static TheoryData<string, RoundOffNestedWrite, StartingValue, string> AnimationsWithEveryRoundOffWriteStartAndTickerTiming { get; } = BuildRowsOfRoundOffWrites();
 
 	[Theory]
 	[MemberData(nameof(AnimationsWithEveryWriteEndingAndTickerTiming))]
-	public void Animate_TwoWaySourceThatConvertsUnitsWithOneWriteInsideAFrame_EndsAtThatWritersValue(string animationName, WriteInsideAFrame write, Ending ending, string tickerTimingName)
+	public void Animate_TwoWaySourceThatConvertsUnitsWithOneWriteInsideAFrame_EndsAtThatWritesValue(string animationName, WriteInsideAFrame write, Ending ending, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
@@ -54,13 +54,13 @@ public class RoundOffAnswerInsideAFrameTests : BaseAnimationTest
 		using var cancellation = new CancellationTokenSource();
 		var hasWritten = false;
 
-		// Without the run, the same write over the same source shows the value the other writer leaves
+		// Without the run, the same write over the same source shows the value the external write leaves
 		var shadow = new Label();
 		var shadowSource = BindToASourceThatConvertsUnits(shadow, property, originalValue);
 		var shadowsLastNotifiedValue = (double)shadow.GetValue(property);
 		shadow.PropertyChanged += (_, e) => shadowsLastNotifiedValue = e.PropertyName == property.PropertyName ? (double)shadow.GetValue(property) : shadowsLastNotifiedValue;
 		ApplyTheWrite(shadow, shadowSource, property, originalValue, write);
-		var writersValue = (double)shadow.GetValue(property);
+		var externalWritesValue = (double)shadow.GetValue(property);
 
 		view.PropertyChanged += (_, e) =>
 		{
@@ -83,9 +83,9 @@ public class RoundOffAnswerInsideAFrameTests : BaseAnimationTest
 		});
 		rig.PumpQuietFrames();
 
-		var description = FormattableString.Invariant($"{animation}, {write} inside frame {frameOfTheWrite}, {ending}: {runTask.Status}, {rig.DescribeSync(property)}, source {source.Value}, the writer's value {writersValue}");
+		var description = FormattableString.Invariant($"{animation}, {write} inside frame {frameOfTheWrite}, {ending}: {runTask.Status}, {rig.DescribeSync(property)}, source {source.Value}, the external write's value {externalWritesValue}");
 		Assert.True(hasWritten, "the write never came: " + description);
-		Assert.True(rig.GetValue(property) == writersValue, "P2-other-writer: " + description);
+		Assert.True(rig.GetValue(property) == externalWritesValue, "P2-external-write: " + description);
 		Assert.True(rig.IsInSync(property), description);
 		AssertTheSourceHoldsTheConvertedValue(source, rig.GetValue(property), description);
 
@@ -105,8 +105,8 @@ public class RoundOffAnswerInsideAFrameTests : BaseAnimationTest
 	}
 
 	[Theory]
-	[MemberData(nameof(AnimationsWithEveryRoundOffAnswerStartAndTickerTiming))]
-	public void Animate_HandlerThatAnswersAFrameOneRoundingStepOff_EndsAsDocumented(string animationName, RoundOffAnswer answer, StartingValue startingValue, string tickerTimingName)
+	[MemberData(nameof(AnimationsWithEveryRoundOffWriteStartAndTickerTiming))]
+	public void Animate_HandlerThatSetsAFrameOneRoundingStepOff_EndsAsDocumented(string animationName, RoundOffNestedWrite nestedWrite, StartingValue startingValue, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
@@ -128,8 +128,8 @@ public class RoundOffAnswerInsideAFrameTests : BaseAnimationTest
 
 		var originalValue = rig.GetValue(property);
 
-		var answers = new List<double>();
-		var didTheFirstAnswerAnswerTheFirstChange = false;
+		var nestedWrites = new List<double>();
+		var wasTheFirstNestedWriteInsideTheFirstChange = false;
 		var hasTheRunChangedTheValue = false;
 		var viewModelPixels = originalValue * MatrixValues.PixelsPerUnit;
 
@@ -143,19 +143,19 @@ public class RoundOffAnswerInsideAFrameTests : BaseAnimationTest
 			var value = rig.GetValue(property);
 			var isTheFirstChange = !hasTheRunChangedTheValue && value != originalValue;
 			hasTheRunChangedTheValue |= value != originalValue;
-			double? answeredValue = answer switch
+			double? valueSetInsideTheFrame = nestedWrite switch
 			{
-				RoundOffAnswer.OnceInsideFrame3 when answers.Count is 0 && rig.FrameCount >= frameOfTheWrite && value != originalValue => OneRoundingStepFrom(value),
-				RoundOffAnswer.OnceInsideTheFirstChange when answers.Count is 0 && isTheFirstChange => OneRoundingStepFrom(value),
-				RoundOffAnswer.ViewModelInPixelsThatWritesBackARoundTripThatDiffers => GetTheRoundTripThatDiffers(value, ref viewModelPixels),
+				RoundOffNestedWrite.OnceInsideFrame3 when nestedWrites.Count is 0 && rig.FrameCount >= frameOfTheWrite && value != originalValue => OneRoundingStepFrom(value),
+				RoundOffNestedWrite.OnceInsideTheFirstChange when nestedWrites.Count is 0 && isTheFirstChange => OneRoundingStepFrom(value),
+				RoundOffNestedWrite.ViewModelInPixelsThatWritesBackARoundTripThatDiffers => GetTheRoundTripThatDiffers(value, ref viewModelPixels),
 				_ => null
 			};
 
-			if (answeredValue is double answered)
+			if (valueSetInsideTheFrame is double nestedValue)
 			{
-				didTheFirstAnswerAnswerTheFirstChange |= answers.Count is 0 && isTheFirstChange;
-				answers.Add(answered);
-				view.SetValue(property, answered);
+				wasTheFirstNestedWriteInsideTheFirstChange |= nestedWrites.Count is 0 && isTheFirstChange;
+				nestedWrites.Add(nestedValue);
+				view.SetValue(property, nestedValue);
 			}
 		};
 
@@ -164,10 +164,10 @@ public class RoundOffAnswerInsideAFrameTests : BaseAnimationTest
 		rig.PumpQuietFrames();
 
 		var endValue = rig.GetValue(property);
-		var isTheAnswerTheAnimationsOwn = MatrixValues.IsTranslation(property) || startingValue is StartingValue.TwoWayBinding || (answers.Count is 1 && didTheFirstAnswerAnswerTheFirstChange);
-		var description = FormattableString.Invariant($"{animation}, {answer} over a {startingValue}: answers {string.Join(", ", answers)}, original {originalValue}, end {endValue}, {rig.DescribeSync(property)}, {runTask.Status}");
-		Assert.True(answers.Count > 0, "no frame was answered: " + description);
-		Assert.True(endValue == (isTheAnswerTheAnimationsOwn ? originalValue : answers[^1]), "the run ends as AnimationWriteContract.md L2 documents: " + description);
+		var isTheNestedWriteTheAnimationsOwn = MatrixValues.IsTranslation(property) || startingValue is StartingValue.TwoWayBinding || (nestedWrites.Count is 1 && wasTheFirstNestedWriteInsideTheFirstChange);
+		var description = FormattableString.Invariant($"{animation}, {nestedWrite} over a {startingValue}: nested writes {string.Join(", ", nestedWrites)}, original {originalValue}, end {endValue}, {rig.DescribeSync(property)}, {runTask.Status}");
+		Assert.True(nestedWrites.Count > 0, "the handler never wrote inside a frame: " + description);
+		Assert.True(endValue == (isTheNestedWriteTheAnimationsOwn ? originalValue : nestedWrites[^1]), "the run ends as AnimationWriteContract.md L2 documents: " + description);
 		Assert.True(rig.IsInSync(property), description);
 		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
 
@@ -178,19 +178,19 @@ public class RoundOffAnswerInsideAFrameTests : BaseAnimationTest
 
 		ApplyALaterChange(view, source, property, startingValue);
 		rig.RunPostedWork();
-		AssertInSyncOrTheLimitL2Shape(rig, property, answers[^1], endValue, isTheAnswerTheAnimationsOwn, "after a later change of the starting value source: " + description);
+		AssertInSyncOrTheLimitL2Shape(rig, property, nestedWrites[^1], endValue, isTheNestedWriteTheAnimationsOwn, "after a later change of the starting value source: " + description);
 
 		var platformValueBeforeTheLaterStyle = rig.GetPlatformValue(property);
 		view.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = MatrixValues.GetLaterLocalValue(property) } } };
 		rig.RunPostedWork();
-		AssertInSyncOrTheLimitL2Shape(rig, property, answers[^1], platformValueBeforeTheLaterStyle, isTheAnswerTheAnimationsOwn, "after a later Style: " + description);
+		AssertInSyncOrTheLimitL2Shape(rig, property, nestedWrites[^1], platformValueBeforeTheLaterStyle, isTheNestedWriteTheAnimationsOwn, "after a later Style: " + description);
 		Assert.Empty(rig.EscapedExceptions);
 	}
 
-	// Limit L2: an answer that counted as the run's own is still a real local value, which a later lower write can show while the platform view keeps the value it showed before
-	static void AssertInSyncOrTheLimitL2Shape(ManualFrameRig rig, BindableProperty property, double answered, double platformValueBefore, bool isTheAnswerTheAnimationsOwn, string description)
+	// Limit L2: a nested write that counted as the run's own is still a real local value, which a later lower write can show while the platform view keeps the value it showed before
+	static void AssertInSyncOrTheLimitL2Shape(ManualFrameRig rig, BindableProperty property, double nestedValue, double platformValueBefore, bool isTheNestedWriteTheAnimationsOwn, string description)
 	{
-		var hasTheLimitL2Shape = isTheAnswerTheAnimationsOwn && rig.GetValue(property) == answered && rig.GetPlatformValue(property) == platformValueBefore;
+		var hasTheLimitL2Shape = isTheNestedWriteTheAnimationsOwn && rig.GetValue(property) == nestedValue && rig.GetPlatformValue(property) == platformValueBefore;
 		Assert.True(rig.IsInSync(property) || hasTheLimitL2Shape, rig.DescribeSync(property) + ": " + description);
 	}
 
@@ -220,13 +220,13 @@ public class RoundOffAnswerInsideAFrameTests : BaseAnimationTest
 		switch (write)
 		{
 			case WriteInsideAFrame.AppWritesALocalValue:
-				target.SetValue(property, MatrixValues.GetOtherWritersValue(property, originalValue));
+				target.SetValue(property, MatrixValues.GetExternalWritesValue(property, originalValue));
 				break;
 			case WriteInsideAFrame.VisualStateEntered:
-				VisualStateManager.GoToState(target, MatrixValues.StateTheWriterEnters);
+				VisualStateManager.GoToState(target, MatrixValues.StateEnteredByTheExternalWrite);
 				break;
 			case WriteInsideAFrame.SourceChanges:
-				source.Value = MatrixValues.GetOtherWritersValue(property, originalValue);
+				source.Value = MatrixValues.GetExternalWritesValue(property, originalValue);
 				break;
 		}
 	}
@@ -257,9 +257,9 @@ public class RoundOffAnswerInsideAFrameTests : BaseAnimationTest
 
 	static void AddAStateWithASetter(VisualElement view, BindableProperty property)
 	{
-		var enteredByTheWriter = new VisualState { Name = MatrixValues.StateTheWriterEnters };
-		enteredByTheWriter.Setters.Add(new Setter { Property = property, Value = MatrixValues.GetEnteredStateValue(property) });
-		VisualStateManager.SetVisualStateGroups(view, [new VisualStateGroup { Name = "CommonStates", States = { new VisualState { Name = MatrixValues.NormalState }, enteredByTheWriter } }]);
+		var enteredByTheExternalWrite = new VisualState { Name = MatrixValues.StateEnteredByTheExternalWrite };
+		enteredByTheExternalWrite.Setters.Add(new Setter { Property = property, Value = MatrixValues.GetEnteredStateValue(property) });
+		VisualStateManager.SetVisualStateGroups(view, [new VisualStateGroup { Name = "CommonStates", States = { new VisualState { Name = MatrixValues.NormalState }, enteredByTheExternalWrite } }]);
 		VisualStateManager.GoToState(view, MatrixValues.NormalState);
 	}
 
@@ -284,19 +284,19 @@ public class RoundOffAnswerInsideAFrameTests : BaseAnimationTest
 		return rows;
 	}
 
-	static TheoryData<string, RoundOffAnswer, StartingValue, string> BuildRoundOffAnswerRows()
+	static TheoryData<string, RoundOffNestedWrite, StartingValue, string> BuildRowsOfRoundOffWrites()
 	{
-		var rows = new TheoryData<string, RoundOffAnswer, StartingValue, string>();
+		var rows = new TheoryData<string, RoundOffNestedWrite, StartingValue, string>();
 
 		foreach (var animation in MatrixAnimations.All)
 		{
-			foreach (var answer in Enum.GetValues<RoundOffAnswer>())
+			foreach (var nestedWrite in Enum.GetValues<RoundOffNestedWrite>())
 			{
 				foreach (var startingValue in Enum.GetValues<StartingValue>())
 				{
 					foreach (var timing in Enum.GetValues<TickerTiming>())
 					{
-						rows.Add(animation.ToString(), answer, startingValue, timing.ToString());
+						rows.Add(animation.ToString(), nestedWrite, startingValue, timing.ToString());
 					}
 				}
 			}

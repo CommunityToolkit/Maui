@@ -7,13 +7,13 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Animations;
 
-public class ToAnimationInterruptionTests : BaseAnimationTest
+public class FadeScaleOrRotateRunInterruptionTests : BaseAnimationTest
 {
-	public static TheoryData<string> ToAnimationNames { get; } = [nameof(FadeAnimation), nameof(ScaleAnimation), nameof(RotateAnimation), nameof(FlipHorizontalAnimation), nameof(FlipVerticalAnimation)];
+	public static TheoryData<string> FadeScaleOrRotateAnimationNames { get; } = [nameof(FadeAnimation), nameof(ScaleAnimation), nameof(RotateAnimation), nameof(FlipHorizontalAnimation), nameof(FlipVerticalAnimation)];
 
 	public static TheoryData<string> RoundTripAnimationNames { get; } = [nameof(FadeAnimation), nameof(ScaleAnimation), nameof(FlipHorizontalAnimation), nameof(FlipVerticalAnimation)];
 
-	public static TheoryData<string, bool> ToAnimationsAndWhetherCancelAnimationsComesFirst { get; } = new()
+	public static TheoryData<string, bool> FadeScaleOrRotateAnimationsAndWhetherCancelAnimationsComesFirst { get; } = new()
 	{
 		{ nameof(FadeAnimation), false }, { nameof(FadeAnimation), true },
 		{ nameof(ScaleAnimation), false }, { nameof(ScaleAnimation), true },
@@ -23,7 +23,7 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 	};
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(ToAnimationNames))]
+	[MemberData(nameof(FadeScaleOrRotateAnimationNames))]
 	public Task CancelAnimationsMidRun_ReturnsTheViewToItsStartingValuesAndCompletes(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
@@ -67,8 +67,8 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(ToAnimationNames))]
-	public Task AnimationBehaviorTriggeredAgainMidRun_TakesOverWithoutReturningTheViewFirst(string animationName) => RunOnSingleThreadAsync(async token =>
+	[MemberData(nameof(FadeScaleOrRotateAnimationNames))]
+	public Task AnimationBehaviorTriggeredAgainMidRun_RestartsWithoutReturningTheViewFirst(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		var animation = new ObservedAnimation(CreateAnimation(animationName, 1000));
 		var behavior = new AnimationBehavior { AnimationType = animation };
@@ -85,7 +85,7 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		{
 			behavior.AnimateCommand.Execute(token);
 			await WaitForFramesAsync(view, 3, token);
-			restores.Count.Should().Be(0, "the interrupted run must leave the view to the run that took over in the same turn");
+			restores.Count.Should().Be(0, "the interrupted run must leave the view to the replacing run in the same turn");
 		}
 
 		await animation.WaitForEndedAnimationsAsync(2, token);
@@ -98,33 +98,33 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 	[InlineData(nameof(RotateAnimation), nameof(SwingAnimation))]
 	[InlineData(nameof(RotateAnimation), nameof(WobbleAnimation))]
 	[InlineData(nameof(RotateAnimation), nameof(TadaAnimation))]
-	public Task AttentionSeekerStartedMidRun_TakesOverWithoutTheToAnimationReturningTheViewFirst(string toAnimationName, string seekerName) => RunOnSingleThreadAsync(async token =>
+	public Task KeyframeAnimationStartedMidRun_StopsTheRunWithoutItReturningTheViewFirst(string fadeScaleOrRotateAnimationName, string keyframeAnimationName) => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
-		var (property, _) = GetPropertyAndHandle(toAnimationName);
+		var (property, _) = GetPropertyAndHandle(fadeScaleOrRotateAnimationName);
 
 		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
-		var toAnimationRunTask = CreateAnimation(toAnimationName, 1000).Animate(view, token);
+		var fadeScaleOrRotateRunTask = CreateAnimation(fadeScaleOrRotateAnimationName, 1000).Animate(view, token);
 		await firstChangeTask;
 
-		Task seekerRunTask;
+		Task keyframeAnimationRunTask;
 		using (var restores = new OriginalValueWrites(view, property, startingValues[IndexOf(property)]))
 		{
-			seekerRunTask = CreateAnimation(seekerName, functionalTestLength).Animate(view, token);
+			keyframeAnimationRunTask = CreateAnimation(keyframeAnimationName, functionalTestLength).Animate(view, token);
 			await WaitForFramesAsync(view, 3, token);
-			restores.Count.Should().Be(0, "the interrupted To animation must leave the view to the attention seeker");
+			restores.Count.Should().Be(0, "the interrupted Fade, Scale or Rotate run must leave the view to the keyframe animation");
 		}
 
-		await Task.WhenAll(toAnimationRunTask, seekerRunTask).WaitAsync(waitTimeout, token);
-		toAnimationRunTask.IsCompletedSuccessfully.Should().BeTrue();
+		await Task.WhenAll(fadeScaleOrRotateRunTask, keyframeAnimationRunTask).WaitAsync(waitTimeout, token);
+		fadeScaleOrRotateRunTask.IsCompletedSuccessfully.Should().BeTrue();
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[InlineData(true)]
 	[InlineData(false)]
-	public Task AppFadeToAsyncTakesOver_TheInterruptedFadeAnimationDoesNotReturnTheView(bool shouldCancelAnimationsFirst) => RunOnSingleThreadAsync(async token =>
+	public Task AppFadeToAsyncStartedMidRun_TheInterruptedFadeAnimationDoesNotReturnTheView(bool shouldCancelAnimationsFirst) => RunOnSingleThreadAsync(async token =>
 	{
 		const double appTarget = 0.5;
 		var view = CreateAnimatedViewWithNonDefaultValues();
@@ -145,7 +145,7 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 
 			appFadeTask = view.FadeToAsync(appTarget, functionalTestLength, Easing.Linear, token);
 			await WaitForFramesAsync(view, 3, token);
-			restores.Count.Should().Be(0, "the app's own FadeToAsync took over");
+			restores.Count.Should().Be(0, "the app's own FadeToAsync replaced the run");
 		}
 
 		await runTask.WaitAsync(waitTimeout, token);
@@ -154,8 +154,8 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(ToAnimationsAndWhetherCancelAnimationsComesFirst))]
-	public Task AppsOwnToAnimationHoldingTheCurrentValueTakesOver_TheInterruptedRunDoesNotReturnTheView(string animationName, bool shouldCancelAnimationsFirst) => RunOnSingleThreadAsync(async token =>
+	[MemberData(nameof(FadeScaleOrRotateAnimationsAndWhetherCancelAnimationsComesFirst))]
+	public Task AppsOwnMauiAnimationHoldingTheCurrentValueStartedMidRun_TheInterruptedRunDoesNotReturnTheView(string animationName, bool shouldCancelAnimationsFirst) => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
@@ -174,16 +174,16 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 				view.CancelAnimations();
 			}
 
-			// Targeting the current value keeps the app's frames from changing it, so only the AnimationIsRunning guard can tell the run that it was taken over
-			appRunTask = StartAppsToAnimation(animationName, view, (double)view.GetValue(property), token);
+			// Targeting the current value keeps the app's frames from changing it, so only the AnimationIsRunning guard can tell the run that another animation replaced it
+			appRunTask = StartAppsMauiAnimation(animationName, view, (double)view.GetValue(property), token);
 			await runTask.WaitAsync(waitTimeout, token);
 			await appRunTask.WaitAsync(waitTimeout, token);
-			restores.Count.Should().Be(0, "the app's own To animation took over");
+			restores.Count.Should().Be(0, "the app's own .NET MAUI animation replaced the run");
 		}
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(ToAnimationNames))]
+	[MemberData(nameof(FadeScaleOrRotateAnimationNames))]
 	public Task CancelAnimationsThenTheAppSetsTheProperty_KeepsTheAppsValue(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		const double appValue = 0.55;
@@ -223,7 +223,7 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		{
 			fadeBehavior.AnimateCommand.Execute(token);
 			await WaitForFramesAsync(view, 3, token);
-			restores.Count.Should().Be(1, "nothing took over the scale, so the interrupted ScaleAnimation returns it");
+			restores.Count.Should().Be(1, "nothing else animates the scale, so the interrupted ScaleAnimation returns it");
 			view.Scale.Should().Be(startingValues[IndexOf(VisualElement.ScaleProperty)]);
 		}
 
@@ -233,7 +233,7 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(ToAnimationNames))]
+	[MemberData(nameof(FadeScaleOrRotateAnimationNames))]
 	public Task Animate_AfterTheAppSetTheValueInTheSameTurnAsCancelAnimations_ReturnsToTheAppsValue(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		const double appValue = 0.55;
@@ -255,7 +255,7 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(ToAnimationNames))]
+	[MemberData(nameof(FadeScaleOrRotateAnimationNames))]
 	public Task Animate_AfterTheAppSetTheValueFollowingTheInterruptedRun_ReturnsToTheAppsValue(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		const double appValue = 0.55;
@@ -276,7 +276,7 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(ToAnimationNames))]
+	[MemberData(nameof(FadeScaleOrRotateAnimationNames))]
 	public Task AnimationBehavior_AfterTheAppSetTheValueInTheSameTurnAsCancelAnimations_ReturnsToTheAppsValue(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		const double appValue = 0.55;
@@ -301,7 +301,7 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(ToAnimationNames))]
+	[MemberData(nameof(FadeScaleOrRotateAnimationNames))]
 	public Task Animate_StartedInTheSameTurnAsCancelAnimationsAndTheAppsWrite_ReturnsToTheAppsValue(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		const double appValue = 0.55;
@@ -326,28 +326,28 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 	[InlineData(nameof(RotateAnimation), nameof(SwingAnimation))]
 	[InlineData(nameof(RotateAnimation), nameof(WobbleAnimation))]
 	[InlineData(nameof(RotateAnimation), nameof(TadaAnimation))]
-	public Task AttentionSeekerTakingOverWhileAnotherAnimationKeepsTheTickerRunning_TheInterruptedToAnimationDoesNotRestoreTheView(string toAnimationName, string seekerName) => RunOnSingleThreadAsync(async token =>
+	public Task KeyframeAnimationStartedWhileAnotherAnimationKeepsTheTickerRunning_TheInterruptedRunDoesNotRestoreTheView(string fadeScaleOrRotateAnimationName, string keyframeAnimationName) => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
-		var (property, _) = GetPropertyAndHandle(toAnimationName);
+		var (property, _) = GetPropertyAndHandle(fadeScaleOrRotateAnimationName);
 		var originalValue = (double)view.GetValue(property);
 
-		// A second animation keeps the ticker running, so the seeker's first frame comes a tick later, as on iOS
+		// A second animation keeps the ticker running, so the keyframe animation's first frame comes a tick later, as on iOS
 		var backgroundRunTask = new FadeAnimation { Opacity = 0.2, Length = 700 }.Animate(view, token);
 		var changedTask = WaitForPropertyAsync(view, property, token, value => Math.Abs(value - originalValue) > 0.05);
-		var toAnimationRunTask = CreateAnimation(toAnimationName, 600).Animate(view, token);
+		var fadeScaleOrRotateRunTask = CreateAnimation(fadeScaleOrRotateAnimationName, 600).Animate(view, token);
 		await changedTask;
 
-		Task seekerRunTask;
+		Task keyframeAnimationRunTask;
 		using (var restores = new OriginalValueWrites(view, property, originalValue))
 		{
-			seekerRunTask = CreateAnimation(seekerName, 600).Animate(view, token);
+			keyframeAnimationRunTask = CreateAnimation(keyframeAnimationName, 600).Animate(view, token);
 			await WaitForFramesAsync(view, 3, token);
-			restores.Count.Should().Be(0, "a restore after the yield would undo the seeker's first frames");
+			restores.Count.Should().Be(0, "a restore after the yield would undo the keyframe animation's first frames");
 		}
 
-		await Task.WhenAll(toAnimationRunTask, seekerRunTask, backgroundRunTask).WaitAsync(waitTimeout, token);
+		await Task.WhenAll(fadeScaleOrRotateRunTask, keyframeAnimationRunTask, backgroundRunTask).WaitAsync(waitTimeout, token);
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
@@ -367,7 +367,7 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 
 		view.CancelAnimations();
 		await runTask.WaitAsync(waitTimeout, token);
-		view.Opacity.Should().Be(originalOpacity, "nothing took over, so the interrupted fade returned the view");
+		view.Opacity.Should().Be(originalOpacity, "nothing replaced the fade, so the interrupted fade returned the view");
 
 		view.Opacity = target;
 		await new FadeAnimation { Opacity = 1, Length = functionalTestLength }.Animate(view, token).WaitAsync(waitTimeout, token);
@@ -377,7 +377,7 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(ToAnimationNames))]
+	[MemberData(nameof(FadeScaleOrRotateAnimationNames))]
 	public Task AppWritesTheInterruptedValueAfterTheRestore_NextRunReturnsToIt(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
@@ -401,8 +401,8 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(ToAnimationNames))]
-	public Task AppsOwnToAnimationTakesOverAtTheInterruptedValue_NextRunReturnsToThatValue(string animationName) => RunOnSingleThreadAsync(async token =>
+	[MemberData(nameof(FadeScaleOrRotateAnimationNames))]
+	public Task AppsOwnMauiAnimationStartedAtTheInterruptedValue_NextRunReturnsToThatValue(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
@@ -414,7 +414,7 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		await firstChangeTask;
 
 		var valueWhenInterrupted = (double)view.GetValue(property);
-		var appRunTask = StartAppsToAnimation(animationName, view, valueWhenInterrupted, token);
+		var appRunTask = StartAppsMauiAnimation(animationName, view, valueWhenInterrupted, token);
 		await interruptedRunTask.WaitAsync(waitTimeout, token);
 		await appRunTask.WaitAsync(waitTimeout, token);
 		((double)view.GetValue(property)).Should().BeApproximately(valueWhenInterrupted, precision);
@@ -426,8 +426,8 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(ToAnimationNames))]
-	public Task RunStartedByTheAppAfterItsOwnToAnimationEnds_WhileAnotherRunStarts_ReturnsTheViewToItsStartingValues(string animationName) => RunOnSingleThreadAsync(async token =>
+	[MemberData(nameof(FadeScaleOrRotateAnimationNames))]
+	public Task RunStartedByTheAppAfterItsOwnMauiAnimationEnds_WhileAnotherRunStarts_ReturnsTheViewToItsStartingValues(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
@@ -450,13 +450,13 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 
 		async Task AnimateThenStartARunAsync()
 		{
-			await StartAppsToAnimation(animationName, view, (double)view.GetValue(property), token);
+			await StartAppsMauiAnimation(animationName, view, (double)view.GetValue(property), token);
 			runStartedByTheAppTask = CreateAnimation(animationName, functionalTestLength).Animate(view, token);
 		}
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(ToAnimationNames))]
+	[MemberData(nameof(FadeScaleOrRotateAnimationNames))]
 	public Task TokenCancelledWhileTheRunStartsItsAnimation_EndsCanceledWithoutPlayingIt(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		using var cancellation = new CancellationTokenSource();
@@ -465,7 +465,7 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		var (property, handle) = GetPropertyAndHandle(animationName);
 
 		// The run's animation aborts the app's on the same handle, which resumes the app's task in the turn between the run's check of the token and its registration for it
-		var appRunTask = StartAppsToAnimation(animationName, view, (double)view.GetValue(property), token);
+		var appRunTask = StartAppsMauiAnimation(animationName, view, (double)view.GetValue(property), token);
 		_ = appRunTask.ContinueWith(_ => cancellation.Cancel(), token, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 		var elapsedMillisecondsBeforeRun = view.GetElapsedAnimationMilliseconds();
 
@@ -480,7 +480,7 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 
 	// BindableObject queues a write of a property that is being set until that write ends, so a restore made inside its PropertyChanged handler lands only after the handler returns
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(ToAnimationNames))]
+	[MemberData(nameof(FadeScaleOrRotateAnimationNames))]
 	public Task TokenCancelledFromAPropertyChangedHandlerOfTheAnimatedPropertyMidRun_ReturnsTheViewToItsStartingValuesBeforeTheTaskEnds(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -519,7 +519,7 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(ToAnimationNames))]
+	[MemberData(nameof(FadeScaleOrRotateAnimationNames))]
 	public Task TokenCancelledAfterCancelAnimationsInTheSameTurn_EndsCanceled(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
@@ -538,7 +538,7 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(ToAnimationNames))]
+	[MemberData(nameof(FadeScaleOrRotateAnimationNames))]
 	public Task CancelAnimationsThenTheAppSetsTheInterruptedValueInTheSameTurn_KeepsThatValue(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
@@ -554,7 +554,7 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		view.SetValue(property, valueWhenInterrupted);
 		await runTask.WaitAsync(waitTimeout, token);
 
-		((double)view.GetValue(property)).Should().Be(valueWhenInterrupted, "setting the value the view shows counts as another writer, so the run ends there");
+		((double)view.GetValue(property)).Should().Be(valueWhenInterrupted, "setting the value the view shows counts as an external write, so the run ends there");
 	}, TestContext.Current.CancellationToken);
 
 	static BaseAnimation CreateAnimation(string animationName, uint length) => animationName switch
@@ -593,7 +593,7 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		_ => throw new NotSupportedException(animationName)
 	};
 
-	static Task<bool> StartAppsToAnimation(string animationName, VisualElement view, double target, CancellationToken token) => animationName switch
+	static Task<bool> StartAppsMauiAnimation(string animationName, VisualElement view, double target, CancellationToken token) => animationName switch
 	{
 		nameof(FadeAnimation) => view.FadeToAsync(target, functionalTestLength, Easing.Linear, token),
 		nameof(ScaleAnimation) => view.ScaleToAsync(target, functionalTestLength, Easing.Linear, token),
@@ -605,7 +605,7 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 
 	static int IndexOf(BindableProperty property) => Array.FindIndex(animatableProperties, animatableProperty => animatableProperty.Property == property);
 
-	// A restore writes the original value itself, while an animation never lands on it exactly in the frames right after another run takes over.
+	// A restore writes the original value itself, while an animation never lands on it exactly in the frames right after another run replaces it.
 	// The window ends after frames, not at the next frame: the mock ticker fires inside Start, before an aborted run's posted continuation.
 	sealed class OriginalValueWrites : IDisposable
 	{

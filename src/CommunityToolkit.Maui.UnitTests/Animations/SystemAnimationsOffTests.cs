@@ -11,7 +11,7 @@ public class SystemAnimationsOffTests : BaseAnimationTest
 {
 	public static TheoryData<string> AnimationNames { get; } = [nameof(FadeAnimation), nameof(ScaleAnimation), nameof(RotateAnimation), nameof(FlipHorizontalAnimation), nameof(FlipVerticalAnimation), nameof(ShakeAnimation), nameof(TadaAnimation), nameof(HeartbeatAnimation), nameof(RubberBandAnimation), nameof(BounceAnimation), nameof(SwingAnimation), nameof(WobbleAnimation)];
 
-	public static TheoryData<string> ToAnimationNames { get; } = [nameof(FadeAnimation), nameof(ScaleAnimation), nameof(RotateAnimation), nameof(FlipHorizontalAnimation), nameof(FlipVerticalAnimation)];
+	public static TheoryData<string> FadeScaleOrRotateAnimationNames { get; } = [nameof(FadeAnimation), nameof(ScaleAnimation), nameof(RotateAnimation), nameof(FlipHorizontalAnimation), nameof(FlipVerticalAnimation)];
 
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(AnimationNames))]
@@ -61,7 +61,7 @@ public class SystemAnimationsOffTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(ToAnimationNames))]
+	[MemberData(nameof(FadeScaleOrRotateAnimationNames))]
 	public Task SystemAnimationsTurnedOffMidRun_NoFrameShowsTheTarget(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
@@ -85,7 +85,7 @@ public class SystemAnimationsOffTests : BaseAnimationTest
 			await run.WaitAsync(waitTimeout, token);
 		}
 
-		framesAtTarget.Should().Be(0, "a To animation that is switched off mid-run must not hold the view at its target until the next UI turn");
+		framesAtTarget.Should().Be(0, "a Fade, Scale or Rotate run that is switched off mid-run must not hold the view at its target until the next UI turn");
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 

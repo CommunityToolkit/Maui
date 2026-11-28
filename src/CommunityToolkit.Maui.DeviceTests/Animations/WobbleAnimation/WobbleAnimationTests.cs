@@ -18,16 +18,16 @@ public class WobbleAnimationTests : AnimationContractTestBase<WobbleAnimation>
 
 	protected override double PeakValue => originalTranslationX - distance;
 
-	protected override bool DoesALaterFrameShowTheOriginalValueAfterAnotherWriter => false;
+	protected override bool DoesALaterFrameShowTheOriginalValueAfterAnExternalWrite => false;
 
 	[Fact]
 	public Task RotateAnimationStartedInTheRestoreOfABounceThatThisAnimationReplacesIsStoppedAndTheViewReturnsToItsOriginalRotation() =>
-		AssertAToRunStartedInTheRestoreOfAReplacedBounceIsStoppedAsync(VisualElement.RotationProperty, () => new RotateAnimation { Length = runLength });
+		AssertAScaleOrRotateRunStartedInTheRestoreOfAReplacedBounceIsStoppedAsync(VisualElement.RotationProperty, () => new RotateAnimation { Length = runLength });
 
-	// Wobble writes its translation, then its rotation, in every frame, so a handler of the rotation that snaps the translation writes inside the run's write, which answers
+	// Wobble writes its translation, then its rotation, in every frame, so a handler of the rotation that rounds the translation writes inside the run's write, a nested write of
 	// the frame and must not move the sways (AnimationWriteContract.md, Translation frames)
 	[Fact]
-	public async Task HandlerOfTheRotationThatSnapsTheTranslationToWholePixelsKeepsTheSwaysWithinTheirDistance()
+	public async Task HandlerOfTheRotationThatRoundsTheTranslationToWholePixelsKeepsTheSwaysWithinTheirDistance()
 	{
 		const double halfAPixel = 0.5;
 
@@ -35,12 +35,12 @@ public class WobbleAnimationTests : AnimationContractTestBase<WobbleAnimation>
 
 		var view = CreateAnimatedView(OriginalValues);
 		var translations = new List<double>();
-		var snaps = 0;
-		var lastSnap = double.NaN;
+		var roundedTranslations = 0;
+		var lastRoundedValue = double.NaN;
 
 		await RunLoadedAsync(view, async (handler, _) =>
 		{
-			view.PropertyChanged += RecordTheTranslationAndSnapItWhenTheRotationChanges;
+			view.PropertyChanged += RecordTheTranslationAndRoundItWhenTheRotationChanges;
 
 			try
 			{
@@ -48,22 +48,22 @@ public class WobbleAnimationTests : AnimationContractTestBase<WobbleAnimation>
 			}
 			finally
 			{
-				view.PropertyChanged -= RecordTheTranslationAndSnapItWhenTheRotationChanges;
+				view.PropertyChanged -= RecordTheTranslationAndRoundItWhenTheRotationChanges;
 			}
 
 			var lowestAllowed = originalTranslationX - distance - halfAPixel;
 			var highestAllowed = originalTranslationX + distance + halfAPixel;
 			var translationOutOfRange = translations.FindIndex(translation => translation < lowestAllowed || translation > highestAllowed);
-			Assert.True(snaps > 0, "The handler never snapped the translation.");
-			Assert.True(translationOutOfRange < 0, $"The view's TranslationX reached {(translationOutOfRange < 0 ? 0 : translations[translationOutOfRange])}, outside [{lowestAllowed}, {highestAllowed}]: the sways rode on the snaps. Values: {string.Join(", ", translations)}");
-			Assert.Equal(lastSnap, view.TranslationX);
+			Assert.True(roundedTranslations > 0, "The handler never rounded the translation.");
+			Assert.True(translationOutOfRange < 0, $"The view's TranslationX reached {(translationOutOfRange < 0 ? 0 : translations[translationOutOfRange])}, outside [{lowestAllowed}, {highestAllowed}]: the sways were added on top of the rounded values. Values: {string.Join(", ", translations)}");
+			Assert.Equal(lastRoundedValue, view.TranslationX);
 			Assert.Equal(originalRotation, view.Rotation, peakTolerance);
 
 			var mismatch = FindNativeMismatch(handler, view);
-			Assert.True(mismatch is null, $"{mismatch} (after a run whose rotation handler snapped the translation)");
+			Assert.True(mismatch is null, $"{mismatch} (after a run whose rotation handler rounded the translation)");
 		});
 
-		void RecordTheTranslationAndSnapItWhenTheRotationChanges(object? sender, PropertyChangedEventArgs e)
+		void RecordTheTranslationAndRoundItWhenTheRotationChanges(object? sender, PropertyChangedEventArgs e)
 		{
 			if (e.PropertyName == nameof(VisualElement.TranslationX))
 			{
@@ -71,9 +71,9 @@ public class WobbleAnimationTests : AnimationContractTestBase<WobbleAnimation>
 			}
 			else if (e.PropertyName == nameof(VisualElement.Rotation) && view.TranslationX != Math.Round(view.TranslationX))
 			{
-				snaps++;
-				lastSnap = Math.Round(view.TranslationX);
-				view.TranslationX = lastSnap;
+				roundedTranslations++;
+				lastRoundedValue = Math.Round(view.TranslationX);
+				view.TranslationX = lastRoundedValue;
 			}
 		}
 	}

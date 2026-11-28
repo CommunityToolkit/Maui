@@ -8,15 +8,15 @@ using MauiViewExtensions = Microsoft.Maui.Controls.ViewExtensions;
 
 namespace CommunityToolkit.Maui.UnitTests.Animations;
 
-// An app's own .NET MAUI To animation that starts during an attention seeker usually ticks after it, and writes the property as an absolute value
-public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
+// An app's own .NET MAUI animation, such as ScaleToAsync, that starts during a keyframe animation usually ticks after it, and writes the property as an absolute value
+public class AppsMauiAnimationDuringAKeyframeAnimationTests : BaseAnimationTest
 {
-	const uint seekerLength = 640;
+	const uint keyframeAnimationLength = 640;
 	const uint appsAnimationLength = 160;
 	const int framesBeforeTheAppsAnimation = 3;
 	const int appsAnimationFrames = (int)(appsAnimationLength / 16);
 
-	public static TheoryData<string, string> SeekersAndTheAppsToAnimationsOfTheirProperties { get; } = new()
+	public static TheoryData<string, string> KeyframeAnimationsAndTheAppsMauiAnimationsOfTheirProperties { get; } = new()
 	{
 		{ nameof(HeartbeatAnimation), nameof(MauiViewExtensions.ScaleToAsync) },
 		{ nameof(HeartbeatAnimation), nameof(MauiViewExtensions.RelScaleToAsync) },
@@ -29,13 +29,13 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		{ nameof(WobbleAnimation), nameof(MauiViewExtensions.RotateToAsync) },
 	};
 
-	public static TheoryData<string, string> SeekersWithOneOrTwoProperties { get; } = new()
+	public static TheoryData<string, string> KeyframeAnimationsWithOneOrTwoProperties { get; } = new()
 	{
 		{ nameof(HeartbeatAnimation), nameof(MauiViewExtensions.ScaleToAsync) },
 		{ nameof(TadaAnimation), nameof(MauiViewExtensions.RotateToAsync) },
 	};
 
-	public static TheoryData<string, string> SeekersAndTheAppsToAnimationsOfAPropertyTheyDoNotAnimate { get; } = new()
+	public static TheoryData<string, string> KeyframeAnimationsAndTheAppsMauiAnimationsOfAPropertyTheyDoNotAnimate { get; } = new()
 	{
 		{ nameof(HeartbeatAnimation), nameof(MauiViewExtensions.RotateToAsync) },
 		{ nameof(HeartbeatAnimation), nameof(MauiViewExtensions.ScaleXToAsync) },
@@ -49,17 +49,17 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 	};
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(SeekersAndTheAppsToAnimationsOfTheirProperties))]
-	public Task AppsToAnimation_StartedWhileASeekerAnimatesItsProperty_TakesOverAndKeepsItsTarget(string seekerName, string appsAnimationName) => RunOnSingleThreadAsync(async token =>
+	[MemberData(nameof(KeyframeAnimationsAndTheAppsMauiAnimationsOfTheirProperties))]
+	public Task AppsMauiAnimation_StartedWhileAKeyframeAnimationAnimatesItsProperty_ReachesItsTarget(string keyframeAnimationName, string appsAnimationName) => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
 		var property = GetAnimatedProperty(appsAnimationName);
-		var otherSeekerProperties = GetSeekerProperties(seekerName).Where(seekerProperty => seekerProperty != property).ToArray();
+		var otherKeyframeAnimationProperties = GetKeyframeAnimationProperties(keyframeAnimationName).Where(keyframeAnimationsProperty => keyframeAnimationsProperty != property).ToArray();
 		var originalValue = (double)view.GetValue(property);
 		var valuesAtEachFrame = new List<double>();
 		var otherValuesAtEachFrame = new List<double[]>();
-		var isSeekerRunningAtEachFrame = new List<bool>();
+		var isTheKeyframeAnimationRunningAtEachFrame = new List<bool>();
 		var (appsStart, appsTarget) = (double.NaN, double.NaN);
 		var appsAnimationStartedSource = new TaskCompletionSource<Task<bool>>(TaskCreationOptions.RunContinuationsAsynchronously);
 		var writesAfterTheAppsStart = new List<double>();
@@ -73,12 +73,12 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		}
 
 		view.PropertyChanged += RecordWrite;
-		Task seekerRunTask;
+		Task keyframeAnimationRunTask;
 		using (view.ObserveAnimationFrames(_ =>
 		{
 			valuesAtEachFrame.Add((double)view.GetValue(property));
-			otherValuesAtEachFrame.Add([.. otherSeekerProperties.Select(otherProperty => (double)view.GetValue(otherProperty))]);
-			isSeekerRunningAtEachFrame.Add(view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle));
+			otherValuesAtEachFrame.Add([.. otherKeyframeAnimationProperties.Select(otherProperty => (double)view.GetValue(otherProperty))]);
+			isTheKeyframeAnimationRunningAtEachFrame.Add(view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle));
 			if (valuesAtEachFrame.Count == framesBeforeTheAppsAnimation)
 			{
 				appsStart = (double)view.GetValue(property);
@@ -87,25 +87,25 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 			}
 		}))
 		{
-			seekerRunTask = CreateSeeker(seekerName).Animate(view, token);
+			keyframeAnimationRunTask = CreateKeyframeAnimation(keyframeAnimationName).Animate(view, token);
 			var appsAnimationTask = await appsAnimationStartedSource.Task.WaitAsync(waitTimeout, token);
 			var wasAppsAnimationInterrupted = await appsAnimationTask.WaitAsync(waitTimeout, token);
 			wasAppsAnimationInterrupted.Should().BeFalse();
-			await seekerRunTask.WaitAsync(waitTimeout, token);
+			await keyframeAnimationRunTask.WaitAsync(waitTimeout, token);
 			await WaitForTickerFramesAsync(view, 3, token);
 		}
 
 		view.PropertyChanged -= RecordWrite;
 
-		seekerRunTask.IsCompletedSuccessfully.Should().BeTrue("a seeker that another animation takes over completes, like one a ScaleAnimation or RotateAnimation takes over");
-		isSeekerRunningAtEachFrame[framesBeforeTheAppsAnimation].Should().BeFalse("the seeker ends in the first frame the app's animation ticks");
+		keyframeAnimationRunTask.IsCompletedSuccessfully.Should().BeTrue("a keyframe animation that another animation stops completes, like one a ScaleAnimation or RotateAnimation stops");
+		isTheKeyframeAnimationRunningAtEachFrame[framesBeforeTheAppsAnimation].Should().BeFalse("the keyframe animation ends in the first frame the app's animation ticks");
 		for (var frame = framesBeforeTheAppsAnimation; frame < valuesAtEachFrame.Count; frame++)
 		{
 			var progress = Math.Min(1, (frame - framesBeforeTheAppsAnimation + 1) / (double)appsAnimationFrames);
 			valuesAtEachFrame[frame].Should().BeApproximately(appsStart + ((appsTarget - appsStart) * progress), precision, $"frame {frame} shows the app's animation");
-			for (var i = 0; i < otherSeekerProperties.Length; i++)
+			for (var i = 0; i < otherKeyframeAnimationProperties.Length; i++)
 			{
-				otherValuesAtEachFrame[frame][i].Should().BeApproximately(startingValues[IndexOf(otherSeekerProperties[i])], precision, $"frame {frame} shows {otherSeekerProperties[i].PropertyName} back at its original value");
+				otherValuesAtEachFrame[frame][i].Should().BeApproximately(startingValues[IndexOf(otherKeyframeAnimationProperties[i])], precision, $"frame {frame} shows {otherKeyframeAnimationProperties[i].PropertyName} back at its original value");
 			}
 		}
 
@@ -115,69 +115,69 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(SeekersWithOneOrTwoProperties))]
-	public Task AppsToAnimationToTheCurrentValue_StartedWhileASeekerRuns_HoldsTheViewAtThatValue(string seekerName, string appsAnimationName) => RunOnSingleThreadAsync(async token =>
+	[MemberData(nameof(KeyframeAnimationsWithOneOrTwoProperties))]
+	public Task AppsMauiAnimationToTheCurrentValue_StartedWhileAKeyframeAnimationRuns_HoldsTheViewAtThatValue(string keyframeAnimationName, string appsAnimationName) => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
 		var property = GetAnimatedProperty(appsAnimationName);
-		var (seekerRunTask, appsAnimationTask, appsStart) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, seekerName, appsAnimationName, (_, currentValue) => currentValue, appsAnimationLength, token);
+		var (keyframeAnimationRunTask, appsAnimationTask, appsStart) = await StartTheAppsAnimationDuringAKeyframeAnimationAndGetItsStartValueAsync(view, keyframeAnimationName, appsAnimationName, (_, currentValue) => currentValue, appsAnimationLength, token);
 
 		(await appsAnimationTask.WaitAsync(waitTimeout, token)).Should().BeFalse();
-		await seekerRunTask.WaitAsync(waitTimeout, token);
+		await keyframeAnimationRunTask.WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 3, token);
 
-		seekerRunTask.IsCompletedSuccessfully.Should().BeTrue();
+		keyframeAnimationRunTask.IsCompletedSuccessfully.Should().BeTrue();
 		AssertValuesEqual(view, ReplaceValue(startingValues, property, appsStart));
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(SeekersWithOneOrTwoProperties))]
-	public Task AppsZeroLengthToAnimation_StartedWhileASeekerRuns_LeavesTheViewAtItsTarget(string seekerName, string appsAnimationName) => RunOnSingleThreadAsync(async token =>
+	[MemberData(nameof(KeyframeAnimationsWithOneOrTwoProperties))]
+	public Task AppsZeroLengthMauiAnimation_StartedWhileAKeyframeAnimationRuns_LeavesTheViewAtItsTarget(string keyframeAnimationName, string appsAnimationName) => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
 		var property = GetAnimatedProperty(appsAnimationName);
 		var appsTarget = double.NaN;
-		var (seekerRunTask, appsAnimationTask, _) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, seekerName, appsAnimationName, (originalValue, currentValue) => appsTarget = ChooseTargetAwayFromTheOriginal(property, originalValue, currentValue), 0, token);
+		var (keyframeAnimationRunTask, appsAnimationTask, _) = await StartTheAppsAnimationDuringAKeyframeAnimationAndGetItsStartValueAsync(view, keyframeAnimationName, appsAnimationName, (originalValue, currentValue) => appsTarget = ChooseTargetAwayFromTheOriginal(property, originalValue, currentValue), 0, token);
 
 		(await appsAnimationTask.WaitAsync(waitTimeout, token)).Should().BeFalse();
-		await seekerRunTask.WaitAsync(waitTimeout, token);
+		await keyframeAnimationRunTask.WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 3, token);
 
-		seekerRunTask.IsCompletedSuccessfully.Should().BeTrue();
+		keyframeAnimationRunTask.IsCompletedSuccessfully.Should().BeTrue();
 		AssertValuesEqual(view, ReplaceValue(startingValues, property, appsTarget));
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(SeekersWithOneOrTwoProperties))]
-	public Task AppsToAnimationCancelledAfterItTookOverFromASeeker_LeavesTheValueItReached(string seekerName, string appsAnimationName) => RunOnSingleThreadAsync(async token =>
+	[MemberData(nameof(KeyframeAnimationsWithOneOrTwoProperties))]
+	public Task AppsMauiAnimationCancelledAfterItStartedDuringAKeyframeAnimation_LeavesTheValueItReached(string keyframeAnimationName, string appsAnimationName) => RunOnSingleThreadAsync(async token =>
 	{
 		using var appsTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
 		var property = GetAnimatedProperty(appsAnimationName);
-		var (seekerRunTask, appsAnimationTask, _) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, seekerName, appsAnimationName, (originalValue, currentValue) => ChooseTargetAwayFromTheOriginal(property, originalValue, currentValue), 10 * appsAnimationLength, token, appsTokenSource.Token);
+		var (keyframeAnimationRunTask, appsAnimationTask, _) = await StartTheAppsAnimationDuringAKeyframeAnimationAndGetItsStartValueAsync(view, keyframeAnimationName, appsAnimationName, (originalValue, currentValue) => ChooseTargetAwayFromTheOriginal(property, originalValue, currentValue), 10 * appsAnimationLength, token, appsTokenSource.Token);
 		await WaitForFramesAsync(view, 3, token);
 
 		await appsTokenSource.CancelAsync();
 		var valueWhenCancelled = (double)view.GetValue(property);
 		(await appsAnimationTask.WaitAsync(waitTimeout, token)).Should().BeTrue();
-		await seekerRunTask.WaitAsync(waitTimeout, token);
+		await keyframeAnimationRunTask.WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 3, token);
 
-		seekerRunTask.IsCompletedSuccessfully.Should().BeTrue();
+		keyframeAnimationRunTask.IsCompletedSuccessfully.Should().BeTrue();
 		AssertValuesEqual(view, ReplaceValue(startingValues, property, valueWhenCancelled));
 	}, TestContext.Current.CancellationToken);
 
 	// Tada stops the app's ScaleToAsync before its RotateToAsync, whose continuation starts a ScaleToAsync that MAUI ticks before Tada in every frame
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task AppsScaleToAsyncStartedInsideTheSeekersStart_TakesOverInTheSeekersFirstFrame() => RunOnSingleThreadAsync(async token =>
+	public Task AppsScaleToAsyncStartedInsideTheKeyframeAnimationsStart_GetsTheScaleInTheKeyframeAnimationsFirstFrame() => RunOnSingleThreadAsync(async token =>
 	{
 		const double appsTarget = 1.6;
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
-		Task<bool>? appsScaleStartedInsideTheSeekersStartTask = null;
+		Task<bool>? appsScaleStartedInsideTheKeyframeAnimationsStartTask = null;
 		var appsStart = double.NaN;
 		var isRecordingScaleWrites = false;
 		var scaleWritesAfterTheAppsStart = new List<double>();
@@ -190,87 +190,87 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		}
 
 		view.PropertyChanged += RecordScaleWrite;
-		var appsRotationTask = view.RotateToAsync(view.Rotation, seekerLength, Easing.Linear, token);
+		var appsRotationTask = view.RotateToAsync(view.Rotation, keyframeAnimationLength, Easing.Linear, token);
 		_ = appsRotationTask.ContinueWith(_ =>
 		{
 			// MAUI writes the app's first frame before ScaleToAsync returns
 			appsStart = view.Scale;
 			isRecordingScaleWrites = true;
-			appsScaleStartedInsideTheSeekersStartTask = view.ScaleToAsync(appsTarget, appsAnimationLength, Easing.Linear, token);
+			appsScaleStartedInsideTheKeyframeAnimationsStartTask = view.ScaleToAsync(appsTarget, appsAnimationLength, Easing.Linear, token);
 		}, token, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
-		var seekerRunTask = CreateSeeker(nameof(TadaAnimation)).Animate(view, token);
-		var appsScaleTask = appsScaleStartedInsideTheSeekersStartTask ?? throw new InvalidOperationException("Tada's start did not abort the app's RotateToAsync.");
+		var keyframeAnimationRunTask = CreateKeyframeAnimation(nameof(TadaAnimation)).Animate(view, token);
+		var appsScaleTask = appsScaleStartedInsideTheKeyframeAnimationsStartTask ?? throw new InvalidOperationException("Tada's start did not abort the app's RotateToAsync.");
 
-		await seekerRunTask.WaitAsync(waitTimeout, token);
+		await keyframeAnimationRunTask.WaitAsync(waitTimeout, token);
 		(await appsScaleTask.WaitAsync(waitTimeout, token)).Should().BeFalse();
 		await WaitForTickerFramesAsync(view, 3, token);
 		view.PropertyChanged -= RecordScaleWrite;
 
-		seekerRunTask.IsCompletedSuccessfully.Should().BeTrue();
+		keyframeAnimationRunTask.IsCompletedSuccessfully.Should().BeTrue();
 		var appsFrameValues = CalculateAppsFrameValues(appsStart, appsTarget);
-		scaleWritesAfterTheAppsStart.Should().OnlyContain(value => IsOneOf(value, appsFrameValues), "the seeker writes no scale after the app's ScaleToAsync started");
+		scaleWritesAfterTheAppsStart.Should().OnlyContain(value => IsOneOf(value, appsFrameValues), "the keyframe animation writes no scale after the app's ScaleToAsync started");
 		AssertValuesEqual(view, ReplaceValue(startingValues, VisualElement.ScaleProperty, appsTarget));
 	}, TestContext.Current.CancellationToken);
 
 	// MAUI plays a run's first step inside Commit; stopping the run there would leave Commit to start an animation that keeps ticking for the run's whole length
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task AppsScaleToAsyncStartedInsideTheSeekersStart_LeavesNoAnimationTickingAfterItEnds() => RunOnSingleThreadAsync(async token =>
+	public Task AppsScaleToAsyncStartedInsideTheKeyframeAnimationsStart_LeavesNoAnimationTickingAfterItEnds() => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
-		Task<bool>? appsScaleStartedInsideTheSeekersStartTask = null;
-		var appsRotationTask = view.RotateToAsync(view.Rotation, seekerLength, Easing.Linear, token);
-		_ = appsRotationTask.ContinueWith(_ => appsScaleStartedInsideTheSeekersStartTask = view.ScaleToAsync(1.6, appsAnimationLength, Easing.Linear, token), token, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+		Task<bool>? appsScaleStartedInsideTheKeyframeAnimationsStartTask = null;
+		var appsRotationTask = view.RotateToAsync(view.Rotation, keyframeAnimationLength, Easing.Linear, token);
+		_ = appsRotationTask.ContinueWith(_ => appsScaleStartedInsideTheKeyframeAnimationsStartTask = view.ScaleToAsync(1.6, appsAnimationLength, Easing.Linear, token), token, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
-		var seekerRunTask = new TadaAnimation { Length = 60_000 }.Animate(view, token);
-		var appsScaleTask = appsScaleStartedInsideTheSeekersStartTask ?? throw new InvalidOperationException("Tada's start did not abort the app's RotateToAsync.");
+		var keyframeAnimationRunTask = new TadaAnimation { Length = 60_000 }.Animate(view, token);
+		var appsScaleTask = appsScaleStartedInsideTheKeyframeAnimationsStartTask ?? throw new InvalidOperationException("Tada's start did not abort the app's RotateToAsync.");
 
-		await seekerRunTask.WaitAsync(waitTimeout, token);
+		await keyframeAnimationRunTask.WaitAsync(waitTimeout, token);
 		await appsScaleTask.WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 3, token);
 
 		view.GetTickingAnimationCount().Should().Be(0);
 	}, TestContext.Current.CancellationToken);
 
-	// Aborted in the turn it started, the app's animation took nothing over, but its start wrote the value the view showed as a local value, which is where the seeker ends
+	// Aborted in the turn it started, the app's animation got nothing, but its start wrote the value the view showed as a local value, which is where the keyframe animation ends
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task AppsToAnimationAbortedBeforeItsFirstFrame_LeavesTheSeekerRunningToItsEnd() => RunOnSingleThreadAsync(async token =>
+	public Task AppsMauiAnimationAbortedBeforeItsFirstFrame_LeavesTheKeyframeAnimationRunningToItsEnd() => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
-		var elapsedMillisecondsBeforeTheSeeker = view.GetElapsedAnimationMilliseconds();
+		var elapsedMillisecondsBeforeTheKeyframeAnimation = view.GetElapsedAnimationMilliseconds();
 		// An await between the start and the abort would let the next frame tick the app's animation first
-		var (seekerRunTask, appsAnimationTask, appsStartValue) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, nameof(HeartbeatAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, _) => 1.6, appsAnimationLength, token, actInTheTurnTheAppsAnimationStarts: () => view.AbortAnimation(nameof(MauiViewExtensions.ScaleToAsync)));
+		var (keyframeAnimationRunTask, appsAnimationTask, appsStartValue) = await StartTheAppsAnimationDuringAKeyframeAnimationAndGetItsStartValueAsync(view, nameof(HeartbeatAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, _) => 1.6, appsAnimationLength, token, actInTheTurnTheAppsAnimationStarts: () => view.AbortAnimation(nameof(MauiViewExtensions.ScaleToAsync)));
 
 		(await appsAnimationTask.WaitAsync(waitTimeout, token)).Should().BeTrue();
-		await seekerRunTask.WaitAsync(waitTimeout, token);
+		await keyframeAnimationRunTask.WaitAsync(waitTimeout, token);
 
-		(view.GetElapsedAnimationMilliseconds() - elapsedMillisecondsBeforeTheSeeker).Should().BeGreaterThanOrEqualTo(seekerLength);
-		view.Scale.Should().Be(appsStartValue, "a run that another writer wrote during ends at that writer's value");
+		(view.GetElapsedAnimationMilliseconds() - elapsedMillisecondsBeforeTheKeyframeAnimation).Should().BeGreaterThanOrEqualTo(keyframeAnimationLength);
+		view.Scale.Should().Be(appsStartValue, "a run during which an external write landed ends at that write's value");
 		AssertValuesEqual(view, ReplaceValue(startingValues, VisualElement.ScaleProperty, appsStartValue));
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task AppsDirectWriteWhileASeekerRuns_LeavesTheSeekerRunningToItsEnd() => RunOnSingleThreadAsync(async token =>
+	public Task AppsDirectWriteWhileAKeyframeAnimationRuns_LeavesItRunningToItsEnd() => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
-		var elapsedMillisecondsBeforeTheSeeker = view.GetElapsedAnimationMilliseconds();
+		var elapsedMillisecondsBeforeTheKeyframeAnimation = view.GetElapsedAnimationMilliseconds();
 		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
-		var seekerRunTask = CreateSeeker(nameof(HeartbeatAnimation)).Animate(view, token);
+		var keyframeAnimationRunTask = CreateKeyframeAnimation(nameof(HeartbeatAnimation)).Animate(view, token);
 		await firstChangeTask;
 
 		view.Scale = 1.6;
-		await seekerRunTask.WaitAsync(waitTimeout, token);
+		await keyframeAnimationRunTask.WaitAsync(waitTimeout, token);
 
-		(view.GetElapsedAnimationMilliseconds() - elapsedMillisecondsBeforeTheSeeker).Should().BeGreaterThanOrEqualTo(seekerLength);
+		(view.GetElapsedAnimationMilliseconds() - elapsedMillisecondsBeforeTheKeyframeAnimation).Should().BeGreaterThanOrEqualTo(keyframeAnimationLength);
 		AssertValuesEqual(view, ReplaceValue(startingValues, VisualElement.ScaleProperty, 1.6));
 	}, TestContext.Current.CancellationToken);
 
-	// A seeker is only ended by a To animation of a property it animates, so the others cannot tell a seeker's end from its running on
+	// Only an animation of a property it animates ends a keyframe animation, so the other properties cannot tell its end from its running on
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(SeekersAndTheAppsToAnimationsOfAPropertyTheyDoNotAnimate))]
-	public Task AppsToAnimationOfAPropertyTheSeekerDoesNotAnimate_LeavesTheSeekerRunningToItsEnd(string seekerName, string appsAnimationName) => RunOnSingleThreadAsync(async token =>
+	[MemberData(nameof(KeyframeAnimationsAndTheAppsMauiAnimationsOfAPropertyTheyDoNotAnimate))]
+	public Task AppsMauiAnimationOfAPropertyTheKeyframeAnimationDoesNotAnimate_LeavesItRunningToItsEnd(string keyframeAnimationName, string appsAnimationName) => RunOnSingleThreadAsync(async token =>
 	{
 		const double appsScaleTarget = 1.6;
 		const double appsRotationTarget = 90;
@@ -278,20 +278,20 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		var startingValues = CaptureValues(view);
 		var property = GetAnimatedProperty(appsAnimationName);
 		var appsTarget = property == VisualElement.RotationProperty ? appsRotationTarget : appsScaleTarget;
-		GetSeekerProperties(seekerName).Should().NotContain(property, "the row is about a property the seeker does not animate");
-		var elapsedMillisecondsBeforeTheSeeker = view.GetElapsedAnimationMilliseconds();
+		GetKeyframeAnimationProperties(keyframeAnimationName).Should().NotContain(property, "the row is about a property the keyframe animation does not animate");
+		var elapsedMillisecondsBeforeTheKeyframeAnimation = view.GetElapsedAnimationMilliseconds();
 		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
-		var seekerRunTask = CreateSeeker(seekerName).Animate(view, token);
+		var keyframeAnimationRunTask = CreateKeyframeAnimation(keyframeAnimationName).Animate(view, token);
 		await firstChangeTask;
 
 		var appsAnimationTask = StartAppsAnimation(view, appsAnimationName, appsTarget, appsAnimationLength, token);
-		await seekerRunTask.WaitAsync(waitTimeout, token);
-		var elapsedMillisecondsWhenTheSeekerEnded = view.GetElapsedAnimationMilliseconds() - elapsedMillisecondsBeforeTheSeeker;
+		await keyframeAnimationRunTask.WaitAsync(waitTimeout, token);
+		var elapsedMillisecondsWhenTheKeyframeAnimationEnded = view.GetElapsedAnimationMilliseconds() - elapsedMillisecondsBeforeTheKeyframeAnimation;
 		(await appsAnimationTask.WaitAsync(waitTimeout, token)).Should().BeFalse();
 		await WaitForTickerFramesAsync(view, 3, token);
 
-		elapsedMillisecondsWhenTheSeekerEnded.Should().BeGreaterThanOrEqualTo(seekerLength, "the app's animation of another property does not end the seeker");
-		seekerRunTask.IsCompletedSuccessfully.Should().BeTrue();
+		elapsedMillisecondsWhenTheKeyframeAnimationEnded.Should().BeGreaterThanOrEqualTo(keyframeAnimationLength, "the app's animation of another property does not end the keyframe animation");
+		keyframeAnimationRunTask.IsCompletedSuccessfully.Should().BeTrue();
 		AssertValuesEqual(view, ReplaceValue(startingValues, property, appsTarget));
 	}, TestContext.Current.CancellationToken);
 
@@ -300,49 +300,49 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
-		var elapsedMillisecondsBeforeTheSeeker = view.GetElapsedAnimationMilliseconds();
+		var elapsedMillisecondsBeforeTheKeyframeAnimation = view.GetElapsedAnimationMilliseconds();
 		var firstChangeTask = WaitForAnyChangeAsync(view, startingValues, token);
-		var seekerRunTask = CreateSeeker(nameof(HeartbeatAnimation)).Animate(view, token);
+		var keyframeAnimationRunTask = CreateKeyframeAnimation(nameof(HeartbeatAnimation)).Animate(view, token);
 		await firstChangeTask;
 
 		var rotateRunTask = new RotateAnimation { Rotation = 90, Length = functionalTestLength }.Animate(view, token);
 		await rotateRunTask.WaitAsync(waitTimeout, token);
-		seekerRunTask.IsCompleted.Should().BeFalse("Rotate does not animate the scale, so it does not end Heartbeat");
-		await seekerRunTask.WaitAsync(waitTimeout, token);
-		var elapsedMillisecondsWhenTheSeekerEnded = view.GetElapsedAnimationMilliseconds() - elapsedMillisecondsBeforeTheSeeker;
+		keyframeAnimationRunTask.IsCompleted.Should().BeFalse("Rotate does not animate the scale, so it does not end Heartbeat");
+		await keyframeAnimationRunTask.WaitAsync(waitTimeout, token);
+		var elapsedMillisecondsWhenTheKeyframeAnimationEnded = view.GetElapsedAnimationMilliseconds() - elapsedMillisecondsBeforeTheKeyframeAnimation;
 		await WaitForTickerFramesAsync(view, 3, token);
 
-		elapsedMillisecondsWhenTheSeekerEnded.Should().BeGreaterThanOrEqualTo(seekerLength);
-		seekerRunTask.IsCompletedSuccessfully.Should().BeTrue();
+		elapsedMillisecondsWhenTheKeyframeAnimationEnded.Should().BeGreaterThanOrEqualTo(keyframeAnimationLength);
+		keyframeAnimationRunTask.IsCompletedSuccessfully.Should().BeTrue();
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task SeekerStartedWhileTheAppsToAnimationThatTookOverRuns_StopsItAndReturnsToTheValueItStoppedAt() => RunOnSingleThreadAsync(async token =>
+	public Task KeyframeAnimationStartedWhileTheAppsMauiAnimationRuns_StopsItAndReturnsToTheValueItStoppedAt() => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
-		var (firstSeekerRunTask, appsAnimationTask, _) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, nameof(TadaAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, _) => 1.6, 10 * appsAnimationLength, token);
+		var (firstKeyframeAnimationRunTask, appsAnimationTask, _) = await StartTheAppsAnimationDuringAKeyframeAnimationAndGetItsStartValueAsync(view, nameof(TadaAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, _) => 1.6, 10 * appsAnimationLength, token);
 		await WaitForFramesAsync(view, 3, token);
 
-		var scaleWhenTheSecondSeekerStarts = view.Scale;
-		var secondSeekerRunTask = CreateSeeker(nameof(HeartbeatAnimation)).Animate(view, token);
+		var scaleWhenTheSecondKeyframeAnimationStarts = view.Scale;
+		var secondKeyframeAnimationRunTask = CreateKeyframeAnimation(nameof(HeartbeatAnimation)).Animate(view, token);
 
-		(await appsAnimationTask.WaitAsync(waitTimeout, token)).Should().BeTrue("a seeker stops the app's ScaleToAsync when it starts");
-		await Task.WhenAll(firstSeekerRunTask, secondSeekerRunTask).WaitAsync(waitTimeout, token);
+		(await appsAnimationTask.WaitAsync(waitTimeout, token)).Should().BeTrue("a keyframe animation stops the app's ScaleToAsync when it starts");
+		await Task.WhenAll(firstKeyframeAnimationRunTask, secondKeyframeAnimationRunTask).WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 3, token);
 
-		AssertValuesEqual(view, ReplaceValue(startingValues, VisualElement.ScaleProperty, scaleWhenTheSecondSeekerStarts));
+		AssertValuesEqual(view, ReplaceValue(startingValues, VisualElement.ScaleProperty, scaleWhenTheSecondKeyframeAnimationStarts));
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task ScaleAnimation_AfterTheAppsScaleToAsyncTookOverFromASeeker_ReturnsToTheAppsTarget() => RunOnSingleThreadAsync(async token =>
+	public Task ScaleAnimation_AfterTheAppsScaleToAsyncStartedDuringAKeyframeAnimation_ReturnsToTheAppsTarget() => RunOnSingleThreadAsync(async token =>
 	{
 		const double appsTarget = 1.6;
 		var view = CreateAnimatedViewWithNonDefaultValues();
-		var (seekerRunTask, appsAnimationTask, _) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, nameof(HeartbeatAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, _) => appsTarget, appsAnimationLength, token);
+		var (keyframeAnimationRunTask, appsAnimationTask, _) = await StartTheAppsAnimationDuringAKeyframeAnimationAndGetItsStartValueAsync(view, nameof(HeartbeatAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, _) => appsTarget, appsAnimationLength, token);
 		await appsAnimationTask.WaitAsync(waitTimeout, token);
-		await seekerRunTask.WaitAsync(waitTimeout, token);
+		await keyframeAnimationRunTask.WaitAsync(waitTimeout, token);
 
 		await new ScaleAnimation { Scale = 2, Length = functionalTestLength }.Animate(view, token).WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 3, token);
@@ -350,14 +350,14 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		view.Scale.Should().BeApproximately(appsTarget, precision, "the app's ScaleToAsync left the view at its target, so that was the scale at rest when Scale started");
 	}, TestContext.Current.CancellationToken);
 
-	// The scale the app held is the scale the seeker reached, which only RecordHandOverToApp tells apart from a value an interrupted run left behind
+	// The scale the app held is the scale the keyframe animation reached, which only RecordHandOverToApp tells apart from a value an interrupted run left behind
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task ScaleAnimation_AfterTheAppsScaleToAsyncHeldTheScaleASeekerReached_ReturnsToThatScale() => RunOnSingleThreadAsync(async token =>
+	public Task ScaleAnimation_AfterTheAppsScaleToAsyncHeldTheScaleAKeyframeAnimationReached_ReturnsToThatScale() => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
-		var (seekerRunTask, appsAnimationTask, appsStart) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, nameof(HeartbeatAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, currentValue) => currentValue, appsAnimationLength, token);
+		var (keyframeAnimationRunTask, appsAnimationTask, appsStart) = await StartTheAppsAnimationDuringAKeyframeAnimationAndGetItsStartValueAsync(view, nameof(HeartbeatAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, currentValue) => currentValue, appsAnimationLength, token);
 		await appsAnimationTask.WaitAsync(waitTimeout, token);
-		await seekerRunTask.WaitAsync(waitTimeout, token);
+		await keyframeAnimationRunTask.WaitAsync(waitTimeout, token);
 
 		await new ScaleAnimation { Scale = 2, Length = functionalTestLength }.Animate(view, token).WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 3, token);
@@ -366,10 +366,10 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task AppsScaleToAsync_StartedWhileAnAnimationBehaviorsSeekerRuns_TakesOverAndKeepsItsTarget() => RunOnSingleThreadAsync(async token =>
+	public Task AppsScaleToAsync_StartedWhileAnAnimationBehaviorsKeyframeAnimationRuns_ReachesItsTarget() => RunOnSingleThreadAsync(async token =>
 	{
 		const double appsTarget = 1.6;
-		var animation = new ObservedAnimation(new TadaAnimation { Length = seekerLength });
+		var animation = new ObservedAnimation(new TadaAnimation { Length = keyframeAnimationLength });
 		var behavior = new AnimationBehavior { AnimationType = animation };
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		view.Behaviors.Add(behavior);
@@ -389,22 +389,22 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task SystemAnimationsSwitchedOffAfterTheAppsScaleToAsyncTookOverFromASeeker_LeaveTheAppsTarget() => RunOnSingleThreadAsync(async token =>
+	public Task SystemAnimationsSwitchedOffAfterTheAppsScaleToAsyncStartedDuringAKeyframeAnimation_LeaveTheAppsTarget() => RunOnSingleThreadAsync(async token =>
 	{
 		const double appsTarget = 1.6;
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
-		var (seekerRunTask, appsAnimationTask, _) = await StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(view, nameof(TadaAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, _) => appsTarget, 10 * appsAnimationLength, token);
+		var (keyframeAnimationRunTask, appsAnimationTask, _) = await StartTheAppsAnimationDuringAKeyframeAnimationAndGetItsStartValueAsync(view, nameof(TadaAnimation), nameof(MauiViewExtensions.ScaleToAsync), (_, _) => appsTarget, 10 * appsAnimationLength, token);
 		await WaitForFramesAsync(view, 3, token);
 
 		view.DisableSystemAnimations();
 		await appsAnimationTask.WaitAsync(waitTimeout, token);
-		await seekerRunTask.WaitAsync(waitTimeout, token);
+		await keyframeAnimationRunTask.WaitAsync(waitTimeout, token);
 
 		AssertValuesEqual(view, ReplaceValue(startingValues, VisualElement.ScaleProperty, appsTarget));
 	}, TestContext.Current.CancellationToken);
 
-	static async Task<(Task SeekerRunTask, Task<bool> AppsAnimationTask, double AppsStart)> StartTheAppsAnimationDuringASeekerAndGetItsStartValueAsync(Label view, string seekerName, string appsAnimationName,
+	static async Task<(Task KeyframeAnimationRunTask, Task<bool> AppsAnimationTask, double AppsStart)> StartTheAppsAnimationDuringAKeyframeAnimationAndGetItsStartValueAsync(Label view, string keyframeAnimationName, string appsAnimationName,
 		Func<double, double, double> chooseTarget, uint appsLength, CancellationToken token, CancellationToken? appsToken = null, Action? actInTheTurnTheAppsAnimationStarts = null)
 	{
 		var property = GetAnimatedProperty(appsAnimationName);
@@ -412,7 +412,7 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		var frames = 0;
 		var appsStart = double.NaN;
 		var appsAnimationStartedSource = new TaskCompletionSource<Task<bool>>(TaskCreationOptions.RunContinuationsAsynchronously);
-		Task seekerRunTask;
+		Task keyframeAnimationRunTask;
 		Task<bool> appsAnimationTask;
 
 		using (view.ObserveAnimationFrames(_ =>
@@ -426,13 +426,13 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 			}
 		}))
 		{
-			seekerRunTask = CreateSeeker(seekerName).Animate(view, token);
+			keyframeAnimationRunTask = CreateKeyframeAnimation(keyframeAnimationName).Animate(view, token);
 			appsAnimationTask = await appsAnimationStartedSource.Task.WaitAsync(waitTimeout, token);
 		}
 
-		appsStart.Should().NotBe(originalValue, "the seeker has moved the property when the app's animation starts");
+		appsStart.Should().NotBe(originalValue, "the keyframe animation has moved the property when the app's animation starts");
 
-		return (seekerRunTask, appsAnimationTask, appsStart);
+		return (keyframeAnimationRunTask, appsAnimationTask, appsStart);
 	}
 
 	// On the far side of the value the app's animation starts from, so a write of the original value stands out from every value the app's animation writes
@@ -468,7 +468,7 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		_ => throw new NotSupportedException(appsAnimationName)
 	};
 
-	static BindableProperty[] GetSeekerProperties(string seekerName) => seekerName switch
+	static BindableProperty[] GetKeyframeAnimationProperties(string keyframeAnimationName) => keyframeAnimationName switch
 	{
 		nameof(HeartbeatAnimation) => [VisualElement.ScaleProperty],
 		nameof(TadaAnimation) => [VisualElement.ScaleProperty, VisualElement.RotationProperty],
@@ -477,18 +477,18 @@ public class AppsToAnimationDuringAttentionSeekerTests : BaseAnimationTest
 		nameof(WobbleAnimation) => [VisualElement.TranslationXProperty, VisualElement.RotationProperty],
 		nameof(BounceAnimation) => [VisualElement.TranslationYProperty],
 		nameof(ShakeAnimation) => [VisualElement.TranslationXProperty],
-		_ => throw new NotSupportedException(seekerName)
+		_ => throw new NotSupportedException(keyframeAnimationName)
 	};
 
-	static BaseAnimation CreateSeeker(string seekerName) => seekerName switch
+	static BaseAnimation CreateKeyframeAnimation(string keyframeAnimationName) => keyframeAnimationName switch
 	{
-		nameof(HeartbeatAnimation) => new HeartbeatAnimation { Length = seekerLength },
-		nameof(TadaAnimation) => new TadaAnimation { Length = seekerLength },
-		nameof(RubberBandAnimation) => new RubberBandAnimation { Length = seekerLength },
-		nameof(SwingAnimation) => new SwingAnimation { Length = seekerLength },
-		nameof(WobbleAnimation) => new WobbleAnimation { Length = seekerLength },
-		nameof(BounceAnimation) => new BounceAnimation { Length = seekerLength },
-		nameof(ShakeAnimation) => new ShakeAnimation { Length = seekerLength },
-		_ => throw new NotSupportedException(seekerName)
+		nameof(HeartbeatAnimation) => new HeartbeatAnimation { Length = keyframeAnimationLength },
+		nameof(TadaAnimation) => new TadaAnimation { Length = keyframeAnimationLength },
+		nameof(RubberBandAnimation) => new RubberBandAnimation { Length = keyframeAnimationLength },
+		nameof(SwingAnimation) => new SwingAnimation { Length = keyframeAnimationLength },
+		nameof(WobbleAnimation) => new WobbleAnimation { Length = keyframeAnimationLength },
+		nameof(BounceAnimation) => new BounceAnimation { Length = keyframeAnimationLength },
+		nameof(ShakeAnimation) => new ShakeAnimation { Length = keyframeAnimationLength },
+		_ => throw new NotSupportedException(keyframeAnimationName)
 	};
 }

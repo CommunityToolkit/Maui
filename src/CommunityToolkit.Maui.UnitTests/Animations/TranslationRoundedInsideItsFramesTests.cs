@@ -4,14 +4,14 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Animations;
 
-// A translation rides on another writer's value, never on an answer to its own frame, which already holds the run's offset (AnimationWriteContract.md, translation frames)
-public class TranslationAnswerTests : BaseAnimationTest
+// A translation adds its offsets to an external value, never to a nested write of its own frame, which already holds the run's offset (AnimationWriteContract.md, translation frames)
+public class TranslationRoundedInsideItsFramesTests : BaseAnimationTest
 {
 	const double halfPixel = 0.5;
 	const double gridStep = 4;
 	const int repeatedRuns = 5;
 
-	// Off the half-pixel and grid steps, so the snapping answers differ from most frames
+	// Off the half-pixel and grid steps, so the rounded values differ from most frames
 	const double offsetFromTheGrid = 0.3;
 
 	public static TheoryData<string, string> TranslationsWithEveryTickerTiming { get; } = BuildTranslationsWithEveryTickerTiming();
@@ -20,7 +20,7 @@ public class TranslationAnswerTests : BaseAnimationTest
 
 	[Theory]
 	[MemberData(nameof(TranslationsWithEveryTickerTiming))]
-	public void Animate_PropertyChangedHandlerThatSnapsTheTranslationToHalfPixels_KeepsTheFramesWithinTheKeyframeRangeAndEndsAtItsLastAnswer(string animationName, string tickerTimingName)
+	public void Animate_PropertyChangedHandlerThatRoundsTheTranslationToHalfPixels_KeepsTheFramesWithinTheKeyframeRangeAndEndsAtItsLastRoundedValue(string animationName, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
@@ -29,26 +29,26 @@ public class TranslationAnswerTests : BaseAnimationTest
 		using var rig = new ManualFrameRig(timing);
 		rig.View.SetValue(property, rig.GetValue(property) + offsetFromTheGrid);
 		var originalValue = rig.GetValue(property);
-		var snapper = new HalfPixelSnapper(rig.View, property);
+		var rounder = new HalfPixelRounder(rig.View, property);
 		var notifiedValues = RecordTheNotifiedValues(rig, property);
 
 		var runTask = MatrixAnimations.Create(animation).Animate(rig.View, TestContext.Current.CancellationToken);
 		rig.PumpUntil(() => runTask.IsCompleted && rig.View.GetTickingAnimationCount() is 0);
 		rig.PumpQuietFrames();
 
-		var description = FormattableString.Invariant($"{animation}: original {originalValue}, keyframe range [{lowestOffset}, {highestOffset}], answers {snapper.AnswerCount}, last answer {snapper.LastAnswer}, {rig.DescribeSync(property)}; frames {string.Join(", ", notifiedValues)}");
-		Assert.True(snapper.AnswerCount > 0, "the handler must answer a frame: " + description);
+		var description = FormattableString.Invariant($"{animation}: original {originalValue}, keyframe range [{lowestOffset}, {highestOffset}], rounded frames {rounder.RoundedFrameCount}, last rounded value {rounder.LastNestedValue}, {rig.DescribeSync(property)}; frames {string.Join(", ", notifiedValues)}");
+		Assert.True(rounder.RoundedFrameCount > 0, "the handler must round a frame: " + description);
 		AssertWithinTheKeyframeRange(notifiedValues, originalValue, lowestOffset, highestOffset, halfPixel, description);
-		Assert.True(rig.GetValue(property) == snapper.LastAnswer, "the run ends at the value the other writer left (AnimationWriteContract.md P2-other-writer): " + description);
+		Assert.True(rig.GetValue(property) == rounder.LastNestedValue, "the run ends at the value the external write left (AnimationWriteContract.md P2-external-write): " + description);
 		Assert.True(rig.IsInSync(property), description);
 		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
 		Assert.Empty(rig.EscapedExceptions);
 	}
 
-	// Wobble writes the translation first and the rotation second in every frame, so a handler of the rotation's PropertyChanged snaps the translation inside the run's write too
+	// Wobble writes the translation first and the rotation second in every frame, so a handler of the rotation's PropertyChanged rounds the translation inside the run's write too
 	[Theory]
 	[MemberData(nameof(EveryTickerTiming))]
-	public void Animate_WobbleWithAHandlerOfTheRotationThatSnapsTheTranslation_KeepsTheFramesWithinTheKeyframeRangeAndEndsAtItsLastAnswer(string tickerTimingName)
+	public void Animate_WobbleWithAHandlerOfTheRotationThatRoundsTheTranslation_KeepsTheFramesWithinTheKeyframeRangeAndEndsAtItsLastRoundedValue(string tickerTimingName)
 	{
 		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
 		var property = VisualElement.TranslationXProperty;
@@ -56,17 +56,17 @@ public class TranslationAnswerTests : BaseAnimationTest
 		using var rig = new ManualFrameRig(timing);
 		rig.View.SetValue(property, rig.GetValue(property) + offsetFromTheGrid);
 		var originalValue = rig.GetValue(property);
-		var snapper = new HalfPixelSnapper(rig.View, property, VisualElement.RotationProperty);
+		var rounder = new HalfPixelRounder(rig.View, property, VisualElement.RotationProperty);
 		var notifiedValues = RecordTheNotifiedValues(rig, property);
 
 		var runTask = MatrixAnimations.Create(MatrixAnimation.Wobble).Animate(rig.View, TestContext.Current.CancellationToken);
 		rig.PumpUntil(() => runTask.IsCompleted && rig.View.GetTickingAnimationCount() is 0);
 		rig.PumpQuietFrames();
 
-		var description = FormattableString.Invariant($"Wobble: original {originalValue}, keyframe range [{lowestOffset}, {highestOffset}], answers {snapper.AnswerCount}, last answer {snapper.LastAnswer}, {rig.DescribeSync(property)}; frames {string.Join(", ", notifiedValues)}");
-		Assert.True(snapper.AnswerCount > 0, "the handler must answer a frame: " + description);
+		var description = FormattableString.Invariant($"Wobble: original {originalValue}, keyframe range [{lowestOffset}, {highestOffset}], rounded frames {rounder.RoundedFrameCount}, last rounded value {rounder.LastNestedValue}, {rig.DescribeSync(property)}; frames {string.Join(", ", notifiedValues)}");
+		Assert.True(rounder.RoundedFrameCount > 0, "the handler must round a frame: " + description);
 		AssertWithinTheKeyframeRange(notifiedValues, originalValue, lowestOffset, highestOffset, halfPixel, description);
-		Assert.True(rig.GetValue(property) == snapper.LastAnswer, "the run ends at the value the other writer left (AnimationWriteContract.md P2-other-writer): " + description);
+		Assert.True(rig.GetValue(property) == rounder.LastNestedValue, "the run ends at the value the external write left (AnimationWriteContract.md P2-external-write): " + description);
 		Assert.True(rig.IsInSync(property), description);
 		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
 		Assert.Empty(rig.EscapedExceptions);
@@ -75,7 +75,7 @@ public class TranslationAnswerTests : BaseAnimationTest
 	// Its ConvertBack rounds, so only P0 judges the end (AnimationWriteContract.md); the frames must still stay in range
 	[Theory]
 	[MemberData(nameof(TranslationsWithEveryTickerTiming))]
-	public void Animate_TwoWayBindingToAViewModelThatSnapsToAGrid_KeepsTheFramesWithinTheKeyframeRange(string animationName, string tickerTimingName)
+	public void Animate_TwoWayBindingToAViewModelThatRoundsToAGrid_KeepsTheFramesWithinTheKeyframeRange(string animationName, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
@@ -101,7 +101,7 @@ public class TranslationAnswerTests : BaseAnimationTest
 
 	[Theory]
 	[MemberData(nameof(TranslationsWithEveryTickerTiming))]
-	public void Animate_RepeatedRunsWithAHandlerThatSnapsTheTranslation_KeepEachRunsFramesAroundItsOwnStart(string animationName, string tickerTimingName)
+	public void Animate_RepeatedRunsWithAHandlerThatRoundsTheTranslation_KeepEachRunsFramesAroundItsOwnStart(string animationName, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
@@ -109,7 +109,7 @@ public class TranslationAnswerTests : BaseAnimationTest
 		var (lowestOffset, highestOffset) = MeasureTheKeyframeRange(animation, timing);
 		using var rig = new ManualFrameRig(timing);
 		rig.View.SetValue(property, rig.GetValue(property) + offsetFromTheGrid);
-		var snapper = new HalfPixelSnapper(rig.View, property);
+		var rounder = new HalfPixelRounder(rig.View, property);
 
 		for (var run = 1; run <= repeatedRuns; run++)
 		{
@@ -128,11 +128,11 @@ public class TranslationAnswerTests : BaseAnimationTest
 		Assert.Empty(rig.EscapedExceptions);
 	}
 
-	static void AssertWithinTheKeyframeRange(IEnumerable<double> values, double rideBase, double lowestOffset, double highestOffset, double step, string description)
+	static void AssertWithinTheKeyframeRange(IEnumerable<double> values, double valueUnderTheOffsets, double lowestOffset, double highestOffset, double step, string description)
 	{
 		foreach (var value in values)
 		{
-			Assert.True(value >= rideBase + lowestOffset - step && value <= rideBase + highestOffset + step, FormattableString.Invariant($"{value} left the keyframe range around {rideBase}: ") + description);
+			Assert.True(value >= valueUnderTheOffsets + lowestOffset - step && value <= valueUnderTheOffsets + highestOffset + step, FormattableString.Invariant($"{value} left the keyframe range around {valueUnderTheOffsets}: ") + description);
 		}
 	}
 
@@ -177,26 +177,26 @@ public class TranslationAnswerTests : BaseAnimationTest
 		return rows;
 	}
 
-	// Snaps every value the view shows to the platform's pixel grid, as an app that avoids blurry text might, whenever the property or the one it watches changes
-	sealed class HalfPixelSnapper
+	// Rounds every value the view shows to the platform's pixel grid, as an app that avoids blurry text might, whenever the property or the one it watches changes
+	sealed class HalfPixelRounder
 	{
 		readonly VisualElement view;
 		readonly BindableProperty property;
 		readonly BindableProperty watchedProperty;
 
-		public HalfPixelSnapper(VisualElement view, BindableProperty property, BindableProperty? watchedProperty = null)
+		public HalfPixelRounder(VisualElement view, BindableProperty property, BindableProperty? watchedProperty = null)
 		{
 			this.view = view;
 			this.property = property;
 			this.watchedProperty = watchedProperty ?? property;
-			view.PropertyChanged += SnapToHalfPixels;
+			view.PropertyChanged += RoundToHalfPixels;
 		}
 
-		public int AnswerCount { get; private set; }
+		public int RoundedFrameCount { get; private set; }
 
-		public double LastAnswer { get; private set; } = double.NaN;
+		public double LastNestedValue { get; private set; } = double.NaN;
 
-		void SnapToHalfPixels(object? sender, PropertyChangedEventArgs e)
+		void RoundToHalfPixels(object? sender, PropertyChangedEventArgs e)
 		{
 			if (e.PropertyName != watchedProperty.PropertyName)
 			{
@@ -204,13 +204,13 @@ public class TranslationAnswerTests : BaseAnimationTest
 			}
 
 			var value = (double)view.GetValue(property);
-			var snappedValue = Math.Round(value / halfPixel) * halfPixel;
+			var valueOnTheGrid = Math.Round(value / halfPixel) * halfPixel;
 
-			if (snappedValue != value)
+			if (valueOnTheGrid != value)
 			{
-				AnswerCount++;
-				LastAnswer = snappedValue;
-				view.SetValue(property, snappedValue);
+				RoundedFrameCount++;
+				LastNestedValue = valueOnTheGrid;
+				view.SetValue(property, valueOnTheGrid);
 			}
 		}
 	}
@@ -224,14 +224,14 @@ public class TranslationAnswerTests : BaseAnimationTest
 			get;
 			set
 			{
-				var snappedValue = Math.Round(value / gridStep) * gridStep;
+				var valueOnTheGrid = Math.Round(value / gridStep) * gridStep;
 
-				if (field.Equals(snappedValue))
+				if (field.Equals(valueOnTheGrid))
 				{
 					return;
 				}
 
-				field = snappedValue;
+				field = valueOnTheGrid;
 				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
 			}
 		}

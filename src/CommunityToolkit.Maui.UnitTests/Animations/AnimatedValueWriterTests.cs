@@ -31,7 +31,7 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 		{ nameof(WobbleAnimation), nameof(VisualElement.Rotation) },
 	};
 
-	public static TheoryData<string> ToAnimations { get; } = new()
+	public static TheoryData<string> FadeScaleOrRotateAnimations { get; } = new()
 	{
 		nameof(FadeAnimation),
 		nameof(ScaleAnimation),
@@ -70,7 +70,7 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(TheFirstAnimatedPropertyOfEveryAnimation))]
-	public Task Animate_WhenAPropertyChangedHandlerAnswersAnAnimatedWriteWithALocalWrite_RaisesPropertyChangedForEveryLaterChange(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	public Task Animate_WhenAPropertyChangedHandlerMakesALocalWriteInsideAnAnimatedWrite_RaisesPropertyChangedForEveryLaterChange(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
 	{
 		const double valueTheHandlerClampsTo = 0.85;
 		var property = GetAnimatableProperty(propertyName);
@@ -121,7 +121,7 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 	}
 
 	[Fact]
-	public void ReturnToUnderlyingValue_SettledByAPropertyChangedHandlerInsideTheWritersOwnWrite_LetsTheBindingFollowItsSource()
+	public void ReturnToUnderlyingValue_SettledByAPropertyChangedHandlerInsideItsOwnWrite_LetsTheBindingFollowItsSource()
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var source = BindOneWayAndGetSource(view, VisualElement.ScaleProperty);
@@ -150,11 +150,11 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 
 		hasRestored.Should().BeTrue();
 		view.Scale.Should().Be(lastNotifiedValue);
-		view.Scale.Should().Be(laterSourceValue, "the restore was the writer's own, so the binding stays in charge");
+		view.Scale.Should().Be(laterSourceValue, "the restore was the run's own, so the binding keeps following its source");
 	}
 
 	[Fact]
-	public void ReturnToUnderlyingValue_SettledByAPropertyChangedHandlerInsideTheWritersOwnWrite_LetsTheNextRunOfTheChainLeaveTheBindingInCharge()
+	public void ReturnToUnderlyingValue_SettledByAPropertyChangedHandlerInsideItsOwnWrite_LetsTheBindingKeepFollowingItsSourceInTheNextRun()
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var source = BindOneWayAndGetSource(view, VisualElement.ScaleProperty);
@@ -182,11 +182,11 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 		source.Value = laterSourceValue;
 
 		hasRestored.Should().BeTrue();
-		view.Scale.Should().Be(laterSourceValue, "both restores were the chain's own, so the binding stays in charge");
+		view.Scale.Should().Be(laterSourceValue, "both restores were the chain's own, so the binding keeps following its source");
 	}
 
 	[Fact]
-	public void ReturnToUnderlyingValue_SettledInsideTheWritersOwnWrite_WritesOnlyOnceThatWriteReturned()
+	public void ReturnToUnderlyingValue_SettledInsideItsOwnWrite_WritesOnlyAfterThatWriteHasReturned()
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var tracker = AnimatedPropertyTracker.GetOrCreate(view, VisualElement.ScaleProperty);
@@ -316,7 +316,7 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(TheFirstAnimatedPropertyOfEveryAnimation))]
-	public Task Animate_OnAPropertyWithAnEarlierAppValueUnderAOneWayBinding_KeepsTheAppValueInCharge(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	public Task Animate_OnAPropertyWithAnEarlierAppValueUnderAOneWayBinding_KeepsTheAppValueAboveTheBinding(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
 	{
 		var property = GetAnimatableProperty(propertyName);
 		var view = CreateAnimatedViewWithNonDefaultValues();
@@ -384,8 +384,8 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(ToAnimations))]
-	public Task ToAnimation_WhileItRuns_IsRunningUnderMauisHandleAndStopsForCancelAnimations(string animationName) => RunOnSingleThreadAsync(async token =>
+	[MemberData(nameof(FadeScaleOrRotateAnimations))]
+	public Task FadeScaleOrRotateAnimation_WhileItRuns_IsRunningUnderMauisHandleAndStopsForCancelAnimations(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var (property, handle) = GetPropertyAndMauiHandle(animationName);
@@ -403,7 +403,7 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task ScaleAnimation_WhenTheAppStartsItsOwnScaleToAsync_LeavesTheAppsScaleInCharge() => RunOnSingleThreadAsync(async token =>
+	public Task ScaleAnimation_WhenTheAppStartsItsOwnScaleToAsync_LeavesTheScaleToTheApp() => RunOnSingleThreadAsync(async token =>
 	{
 		const double appsTargetScale = 1.7;
 		var view = CreateAnimatedViewWithNonDefaultValues();

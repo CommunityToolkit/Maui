@@ -36,7 +36,7 @@ public class TwoWaySourceThatSkipsSomeChangesTests : BaseAnimationTest
 		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
 		var view = rig.View;
 		var originalValue = MatrixValues.GetLocalStartValue(property);
-		var appsValue = MatrixValues.GetOtherWritersValue(property, originalValue);
+		var appsValue = MatrixValues.GetExternalWritesValue(property, originalValue);
 		var threshold = MatrixValues.IsTranslation(property) || property == VisualElement.RotationProperty || property == VisualElement.RotationXProperty || property == VisualElement.RotationYProperty ? 3 : 0.03;
 		var hasTheAppWritten = false;
 		var changesSinceTheAppsWrite = 0;
@@ -89,7 +89,7 @@ public class TwoWaySourceThatSkipsSomeChangesTests : BaseAnimationTest
 		Assert.Empty(rig.EscapedExceptions);
 
 		var isTheLimitsEnd = skippingSource is SkippingSource.RaisesOnlyForChangesAboveAThreshold && !endValue.Equals(appsValue) && source.RaisedValues.Contains(endValue);
-		Assert.True(endValue.Equals(appsValue) || isTheLimitsEnd, "the run ends at the app's value (AnimationWriteContract.md P2-other-writer), or at a write-back the next change did not repeat (limit L2): " + description);
+		Assert.True(endValue.Equals(appsValue) || isTheLimitsEnd, "the run ends at the app's value (AnimationWriteContract.md P2-external-write), or at a write-back the next change did not repeat (limit L2): " + description);
 
 		view.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = MatrixValues.GetLaterStyleValue(property) } } };
 		rig.RunPostedWork();

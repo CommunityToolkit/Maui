@@ -4,19 +4,19 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Animations;
 
-// A To run that CancelAnimations or an AnimationBehavior trigger stops between frames returns the view in the next turn of the UI thread, so code in the stopping turn still reads
-// the reached value and can take over (AnimationWriteContract.md P0-d). An attention seeker returns at once, and .NET MAUI's own animations stay where they were stopped
-public class StoppedToRunReturnTests : BaseAnimationTest
+// A Fade, Scale or Rotate run that CancelAnimations or an AnimationBehavior trigger stops between frames returns the view in the next turn of the UI thread, so code in the stopping turn still reads
+// the reached value and can replace the run (AnimationWriteContract.md P0-d). A keyframe animation returns at once, and .NET MAUI's own animations stay where they were stopped
+public class StoppedRunReturnTests : BaseAnimationTest
 {
-	public static TheoryData<string, string> ToRunsWithEveryTickerTiming { get; } = BuildRows(["Fade", "Scale", "Rotate", "FlipHorizontal", "FlipVertical"]);
+	public static TheoryData<string, string> FadeScaleOrRotateRunsWithEveryTickerTiming { get; } = BuildRows(["Fade", "Scale", "Rotate", "FlipHorizontal", "FlipVertical"]);
 
 	public static TheoryData<string, string> EveryAnimationWithEveryTickerTiming { get; } = BuildRows(Enum.GetNames<MatrixAnimation>());
 
 	public static TheoryData<string> EveryTickerTiming { get; } = [.. Enum.GetValues<TickerTiming>().Select(timing => timing.ToString())];
 
 	[Theory]
-	[MemberData(nameof(ToRunsWithEveryTickerTiming))]
-	public void CancelAnimations_BetweenFramesOfAToRun_ReturnsTheViewInTheNextTurnAndThenCompletesTheTask(string animationName, string tickerTimingName)
+	[MemberData(nameof(FadeScaleOrRotateRunsWithEveryTickerTiming))]
+	public void CancelAnimations_BetweenFramesOfAFadeScaleOrRotateRun_ReturnsTheViewInTheNextTurnAndThenCompletesTheTask(string animationName, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
@@ -43,10 +43,10 @@ public class StoppedToRunReturnTests : BaseAnimationTest
 
 	[Theory]
 	[MemberData(nameof(EveryAnimationWithEveryTickerTiming))]
-	public void AnimationBehavior_TriggeredBetweenFramesOfARun_ReturnsAStoppedSeekerAtOnceAndAStoppedToRunInTheNextTurn(string animationName, string tickerTimingName)
+	public void AnimationBehavior_TriggeredBetweenFramesOfARun_ReturnsAStoppedKeyframeAnimationAtOnceAndAStoppedFadeScaleOrRotateRunInTheNextTurn(string animationName, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
-		var isToRun = MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.ToAnimation;
+		var isAFadeScaleOrRotateRun = MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.FadeScaleOrRotate;
 		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
 		var originalValue = rig.GetValue(property);
@@ -61,7 +61,7 @@ public class StoppedToRunReturnTests : BaseAnimationTest
 		rig.RunPostedWork();
 
 		var description = FormattableString.Invariant($"{animation}: original {originalValue}, reached {reachedValue}, right after the trigger {valueRightAfter}, after the turn {rig.DescribeSync(property)}, Task {runTask.Status}");
-		Assert.True(valueRightAfter == (isToRun ? reachedValue : originalValue), description);
+		Assert.True(valueRightAfter == (isAFadeScaleOrRotateRun ? reachedValue : originalValue), description);
 		Assert.True(rig.GetValue(property) == originalValue && rig.IsInSync(property), description);
 
 		rig.PumpUntil(() => runTask.IsCompleted && rig.View.GetTickingAnimationCount() is 0);

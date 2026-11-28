@@ -11,7 +11,7 @@ public class CancellationAtTheNaturalEndTests : BaseAnimationTest
 
 	public static TheoryData<string, string> AnimationsWhoseFinalFrameShowsTheOriginalValueWithEveryTickerTiming { get; } = BuildRows(MatrixAnimations.All.Where(animation => animation is not MatrixAnimation.Rotate && MatrixAnimations.GetKind(animation) is not AnimatedPropertyKind.Translation));
 
-	public static TheoryData<string, string> KeyframeAnimationsWithEveryTickerTiming { get; } = BuildRows(MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is not AnimatedPropertyKind.ToAnimation));
+	public static TheoryData<string, string> KeyframeAnimationsWithEveryTickerTiming { get; } = BuildRows(MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is not AnimatedPropertyKind.FadeScaleOrRotate));
 
 	public static TheoryData<string, string> TranslationsWithEveryTickerTiming { get; } = BuildRows(MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.Translation));
 
@@ -28,7 +28,7 @@ public class CancellationAtTheNaturalEndTests : BaseAnimationTest
 		var originalValue = rig.GetValue(property);
 		var source = new MatrixBindingSource { Value = originalValue };
 		rig.View.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.OneWay, source: source));
-		var sourcesNewValue = MatrixValues.GetOtherWritersValue(property, originalValue);
+		var sourcesNewValue = MatrixValues.GetExternalWritesValue(property, originalValue);
 		using var cancellation = new CancellationTokenSource();
 
 		var runTask = MatrixAnimations.Create(animation).Animate(rig.View, cancellation.Token);
@@ -47,7 +47,7 @@ public class CancellationAtTheNaturalEndTests : BaseAnimationTest
 		Assert.Empty(rig.EscapedExceptions);
 	}
 
-	// A translation rides on the source's value, so its final frame, not its end write, is the last change: the token is cancelled inside that frame, before the Task ended
+	// A translation adds its offsets to the source's value, so its final frame, not its end write, is the last change: the token is cancelled inside that frame, before the Task ended
 	[Theory]
 	[MemberData(nameof(TranslationsWithEveryTickerTiming))]
 	public void Animate_TokenCancelledInsideTheLastChangeOfANaturalEndOfATranslation_EndsCanceledAtTheSourcesValue(string animationName, string tickerTimingName)
@@ -58,7 +58,7 @@ public class CancellationAtTheNaturalEndTests : BaseAnimationTest
 		var originalValue = rig.GetValue(property);
 		var source = new MatrixBindingSource { Value = originalValue };
 		rig.View.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.OneWay, source: source));
-		var sourcesNewValue = MatrixValues.GetOtherWritersValue(property, originalValue);
+		var sourcesNewValue = MatrixValues.GetExternalWritesValue(property, originalValue);
 		using var cancellation = new CancellationTokenSource();
 		var hasTheSourceChanged = false;
 		var wasTheRunPendingAtTheCancel = false;

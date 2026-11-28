@@ -4,12 +4,12 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Animations;
 
-// An equal write inside a frame after another writer wrote in the chain: where the Toolkit can tell it from a binding's write-back, it is another writer's value (AnimationWriteContract.md L2)
-public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
+// An equal write inside a frame after an external write in the chain: where the Toolkit can tell it from a binding's write-back, it is an external value (AnimationWriteContract.md L2)
+public class EqualWriteInsideAFrameAfterAnExternalWriteTests : BaseAnimationTest
 {
 	const int frameOfTheOtherWrite = 3;
-	const int framesFromTheOtherWriteToTheEcho = 2;
-	const int frameOfTheTakeover = 5;
+	const int framesFromTheExternalWriteToTheEqualWrite = 2;
+	const int frameOfTheReplacingRun = 5;
 
 	public enum StartingValue
 	{
@@ -27,13 +27,13 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 		BindingRemovedThenTheAppWritesALocalValue,
 	}
 
-	public enum TranslationWriter
+	public enum ExternalTranslationWrite
 	{
 		AppWritesALocalValue,
 		OneWaySourceChanges,
 	}
 
-	public enum Takeover
+	public enum ReplacingRun
 	{
 		RunOfTheSameAnimationStarted,
 		AnimationBehaviorTriggeredAgain,
@@ -41,18 +41,18 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 
 	public static TheoryData<string, StartingValue, string> AnimationsWithEveryStartAndTickerTiming { get; } = BuildRows(MatrixAnimations.All, Enum.GetValues<StartingValue>());
 
-	public static TheoryData<string, BindingChange, int, string> AnimationsWithEveryBindingChangeEchoFrameAndTickerTiming { get; } = BuildBindingChangeRows();
+	public static TheoryData<string, BindingChange, int, string> AnimationsWithEveryBindingChangeFrameOfTheEqualWriteAndTickerTiming { get; } = BuildBindingChangeRows();
 
-	public static TheoryData<string, TranslationWriter, string> TranslationsWithEveryWriterAndTickerTiming { get; } = BuildRows(MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.Translation), Enum.GetValues<TranslationWriter>());
+	public static TheoryData<string, ExternalTranslationWrite, string> TranslationsWithEveryExternalWriteAndTickerTiming { get; } = BuildRows(MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.Translation), Enum.GetValues<ExternalTranslationWrite>());
 
-	public static TheoryData<string, Takeover, string> AnimationsWithEveryTakeoverAndTickerTiming { get; } = BuildRows(MatrixAnimations.All, Enum.GetValues<Takeover>());
+	public static TheoryData<string, ReplacingRun, string> AnimationsWithEveryReplacingRunAndTickerTiming { get; } = BuildRows(MatrixAnimations.All, Enum.GetValues<ReplacingRun>());
 
 	public static TheoryData<string> EveryAnimation { get; } = [.. MatrixAnimations.All.Select(animation => animation.ToString())];
 
-	// The next changed value goes unanswered, so the answer was a one-time write, not a binding that started writing back
+	// The next changed value gets no nested write, so the nested write was a one-time write, not a binding that started writing back
 	[Theory]
 	[MemberData(nameof(AnimationsWithEveryStartAndTickerTiming))]
-	public void Animate_AppWritesThenAHandlerAnswersTheNextChangeOnce_EndsAtTheAnswer(string animationName, StartingValue startingValue, string tickerTimingName)
+	public void Animate_AppWritesThenAHandlerWritesTheNextChangeAgainOnce_EndsAtThatValue(string animationName, StartingValue startingValue, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
@@ -60,16 +60,16 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 		var view = rig.View;
 		var source = ApplyTheStartingValue(view, property, startingValue);
 		var originalValue = rig.GetValue(property);
-		var appsValue = MatrixValues.GetOtherWritersValue(property, originalValue);
+		var appsValue = MatrixValues.GetExternalWritesValue(property, originalValue);
 		var hasTheAppWritten = false;
-		var answered = double.NaN;
+		var nestedValue = double.NaN;
 
 		view.PropertyChanged += (_, e) =>
 		{
-			if (e.PropertyName == property.PropertyName && hasTheAppWritten && double.IsNaN(answered) && rig.IsFiringAFrame && rig.GetValue(property) != appsValue)
+			if (e.PropertyName == property.PropertyName && hasTheAppWritten && double.IsNaN(nestedValue) && rig.IsFiringAFrame && rig.GetValue(property) != appsValue)
 			{
-				answered = rig.GetValue(property);
-				view.SetValue(property, answered);
+				nestedValue = rig.GetValue(property);
+				view.SetValue(property, nestedValue);
 			}
 		};
 
@@ -84,9 +84,9 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 		});
 		rig.PumpQuietFrames();
 
-		var description = FormattableString.Invariant($"{animation} over a {startingValue}: app wrote {appsValue}, answered {answered}, {runTask.Status}, {rig.DescribeSync(property)}");
-		Assert.False(double.IsNaN(answered), "no change was answered: " + description);
-		Assert.True(rig.GetValue(property) == answered, "P2-other-writer: " + description);
+		var description = FormattableString.Invariant($"{animation} over a {startingValue}: app wrote {appsValue}, wrote again {nestedValue}, {runTask.Status}, {rig.DescribeSync(property)}");
+		Assert.False(double.IsNaN(nestedValue), "the handler never wrote a change again: " + description);
+		Assert.True(rig.GetValue(property) == nestedValue, "P2-external-write: " + description);
 		Assert.True(rig.IsInSync(property), description);
 		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
 
@@ -100,26 +100,26 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 		Assert.Empty(rig.EscapedExceptions);
 	}
 
-	// The animation's own first change of the value is the chain's first change even after the app's write, so the answer to it counts as the animation's own, for a translation too.
+	// The animation's own first change of the value is the chain's first change even after the app's write, so the equal write inside it counts as the animation's own, for a translation too.
 	// On a device the first frame comes after Animate returned, so the app's write lands before it
 	[Theory]
 	[MemberData(nameof(EveryAnimation))]
-	public void Animate_AppWritesBeforeTheFirstFrameThenAHandlerAnswersTheFirstChangeOnce_EndsAtTheAppsValue(string animationName)
+	public void Animate_AppWritesBeforeTheFirstFrameThenAHandlerWritesTheFirstChangeAgainOnce_EndsAtTheAppsValue(string animationName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
 		using var rig = new ManualFrameRig(TickerTiming.TickerFiresOnTheNextFrame);
 		var view = rig.View;
-		var appsValue = MatrixValues.GetOtherWritersValue(property, rig.GetValue(property));
+		var appsValue = MatrixValues.GetExternalWritesValue(property, rig.GetValue(property));
 		var hasTheAppWritten = false;
-		var answered = double.NaN;
+		var nestedValue = double.NaN;
 
 		view.PropertyChanged += (_, e) =>
 		{
-			if (e.PropertyName == property.PropertyName && hasTheAppWritten && double.IsNaN(answered) && rig.IsFiringAFrame && rig.GetValue(property) != appsValue)
+			if (e.PropertyName == property.PropertyName && hasTheAppWritten && double.IsNaN(nestedValue) && rig.IsFiringAFrame && rig.GetValue(property) != appsValue)
 			{
-				answered = rig.GetValue(property);
-				view.SetValue(property, answered);
+				nestedValue = rig.GetValue(property);
+				view.SetValue(property, nestedValue);
 			}
 		};
 
@@ -130,9 +130,9 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 		rig.PumpUntil(() => runTask.IsCompleted && view.GetTickingAnimationCount() is 0);
 		rig.PumpQuietFrames();
 
-		var description = FormattableString.Invariant($"{animation}: app wrote {appsValue} after {framesBeforeTheAppsWrite} frames, answered {answered}, {runTask.Status}, {rig.DescribeSync(property)}");
+		var description = FormattableString.Invariant($"{animation}: app wrote {appsValue} after {framesBeforeTheAppsWrite} frames, wrote again {nestedValue}, {runTask.Status}, {rig.DescribeSync(property)}");
 		Assert.Equal(0, framesBeforeTheAppsWrite);
-		Assert.False(double.IsNaN(answered), "no change was answered: " + description);
+		Assert.False(double.IsNaN(nestedValue), "the handler never wrote a change again: " + description);
 		Assert.True(rig.GetValue(property) == appsValue, "the run ends as AnimationWriteContract.md L2 documents: " + description);
 		Assert.True(rig.IsInSync(property), description);
 		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
@@ -140,29 +140,29 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 	}
 
 	// A TwoWay binding that keeps writing back makes every equal write inside a frame look like its write-back (limit L2); one that stopped writing back does not,
-	// also when it wrote two changed values back before the change and the answer comes in the first changed frame after it
+	// also when it wrote two changed values back before the change and the equal write comes in the first changed frame after it
 	[Theory]
-	[MemberData(nameof(AnimationsWithEveryBindingChangeEchoFrameAndTickerTiming))]
-	public void Animate_TwoWayBindingChangesThenAHandlerAnswersAFrameOnce_EndsAsDocumented(string animationName, BindingChange bindingChange, int framesFromTheChangeToTheEcho, string tickerTimingName)
+	[MemberData(nameof(AnimationsWithEveryBindingChangeFrameOfTheEqualWriteAndTickerTiming))]
+	public void Animate_TwoWayBindingChangesThenAHandlerWritesAFrameAgainOnce_EndsAsDocumented(string animationName, BindingChange bindingChange, int framesFromTheChangeToTheEqualWrite, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
 		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
 		var view = rig.View;
 		var originalValue = rig.GetValue(property);
-		var bindingsValue = MatrixValues.GetOtherWritersValue(property, originalValue);
+		var bindingsValue = MatrixValues.GetExternalWritesValue(property, originalValue);
 		var firstItem = new MatrixBindingSource { Value = originalValue };
 		view.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.TwoWay));
 		view.BindingContext = firstItem;
 		var frameOfTheChange = -1;
-		var answered = double.NaN;
+		var nestedValue = double.NaN;
 
 		view.PropertyChanged += (_, e) =>
 		{
-			if (e.PropertyName == property.PropertyName && frameOfTheChange >= 0 && double.IsNaN(answered) && rig.IsFiringAFrame && rig.FrameCount >= frameOfTheChange + framesFromTheChangeToTheEcho)
+			if (e.PropertyName == property.PropertyName && frameOfTheChange >= 0 && double.IsNaN(nestedValue) && rig.IsFiringAFrame && rig.FrameCount >= frameOfTheChange + framesFromTheChangeToTheEqualWrite)
 			{
-				answered = rig.GetValue(property);
-				view.SetValue(property, answered);
+				nestedValue = rig.GetValue(property);
+				view.SetValue(property, nestedValue);
 			}
 		};
 
@@ -200,42 +200,42 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 
 		var endValue = rig.GetValue(property);
 		var doesTheBindingKeepWritingBack = bindingChange is BindingChange.BindingContextSwitchedToAnItemThatRaisesPropertyChanged or BindingChange.SourceChanges;
-		var description = FormattableString.Invariant($"{animation}, {bindingChange} in frame {frameOfTheChange}, answer {framesFromTheChangeToTheEcho} frames later: answered {answered}, end {endValue}, {runTask.Status}, {rig.DescribeSync(property)}");
-		Assert.False(double.IsNaN(answered), "no frame was answered: " + description);
-		Assert.True(endValue == (doesTheBindingKeepWritingBack ? bindingsValue : answered), "the run ends as AnimationWriteContract.md L2 documents: " + description);
+		var description = FormattableString.Invariant($"{animation}, {bindingChange} in frame {frameOfTheChange}, equal write {framesFromTheChangeToTheEqualWrite} frames later: wrote {nestedValue}, end {endValue}, {runTask.Status}, {rig.DescribeSync(property)}");
+		Assert.False(double.IsNaN(nestedValue), "the handler never wrote a frame again: " + description);
+		Assert.True(endValue == (doesTheBindingKeepWritingBack ? bindingsValue : nestedValue), "the run ends as AnimationWriteContract.md L2 documents: " + description);
 		Assert.True(rig.IsInSync(property), description);
 		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
 
 		ApplyALaterStyle(view, property);
 		rig.RunPostedWork();
-		var hasTheLimitL2Shape = doesTheBindingKeepWritingBack && rig.GetValue(property) == answered && rig.GetPlatformValue(property) == endValue;
+		var hasTheLimitL2Shape = doesTheBindingKeepWritingBack && rig.GetValue(property) == nestedValue && rig.GetPlatformValue(property) == endValue;
 		Assert.True(rig.IsInSync(property) || hasTheLimitL2Shape, "after a later Style: " + rig.DescribeSync(property) + ": " + description);
 		Assert.Empty(rig.EscapedExceptions);
 	}
 
-	// Another writer's value already sets where a translation ends, so its echo there is that writer's too; the frames keep riding where they rode
+	// An external value already sets where a translation ends, so the equal write of it there is external too; the frames keep their offsets where they were
 	[Theory]
-	[MemberData(nameof(TranslationsWithEveryWriterAndTickerTiming))]
-	public void Animate_TranslationWithAnotherWriterThenAnEqualAnswerInALaterFrame_EndsAtTheAnswer(string animationName, TranslationWriter writer, string tickerTimingName)
+	[MemberData(nameof(TranslationsWithEveryExternalWriteAndTickerTiming))]
+	public void Animate_TranslationWithAnExternalWriteThenAnEqualWriteInsideALaterFrame_EndsAtThatValue(string animationName, ExternalTranslationWrite externalWrite, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
-		var framesWithoutTheAnswer = PlayATranslation(animation, writer, timing, shouldAnswer: false);
-		var played = PlayATranslation(animation, writer, timing, shouldAnswer: true);
-		var description = FormattableString.Invariant($"{animation}, {writer}: answered {played.Answered}, end {played.EndValue}, {played.Sync}; after a later Style {played.SyncAfterALaterStyle}; frames {string.Join(", ", played.Frames)}; without the answer {string.Join(", ", framesWithoutTheAnswer.Frames)}");
+		var framesWithoutTheEqualWrite = PlayATranslation(animation, externalWrite, timing, shouldWriteTheValueAgain: false);
+		var played = PlayATranslation(animation, externalWrite, timing, shouldWriteTheValueAgain: true);
+		var description = FormattableString.Invariant($"{animation}, {externalWrite}: wrote again {played.NestedValue}, end {played.EndValue}, {played.Sync}; after a later Style {played.SyncAfterALaterStyle}; frames {string.Join(", ", played.Frames)}; without the equal write {string.Join(", ", framesWithoutTheEqualWrite.Frames)}");
 
-		Assert.False(double.IsNaN(played.Answered), "no frame was answered: " + description);
-		Assert.True(played.EndValue == played.Answered, "P2-other-writer: " + description);
+		Assert.False(double.IsNaN(played.NestedValue), "the handler never wrote a frame again: " + description);
+		Assert.True(played.EndValue == played.NestedValue, "P2-external-write: " + description);
 		Assert.True(played.IsInSync, description);
 		Assert.True(played.IsInSyncAfterALaterStyle, description);
-		Assert.True(played.Frames.Take(framesWithoutTheAnswer.Frames.Count).SequenceEqual(framesWithoutTheAnswer.Frames), "the answer moved the frames: " + description);
+		Assert.True(played.Frames.Take(framesWithoutTheEqualWrite.Frames.Count).SequenceEqual(framesWithoutTheEqualWrite.Frames), "the equal write moved the frames: " + description);
 		Assert.Equal(TaskStatus.RanToCompletion, played.Status);
 	}
 
-	// A run that takes over continues the chain's animations of the property, so its first change is not the chain's first change
+	// A run that replaces another continues the chain's animations of the property, so its first change is not the chain's first change
 	[Theory]
-	[MemberData(nameof(AnimationsWithEveryTakeoverAndTickerTiming))]
-	public void Animate_HandlerAnswersTheFirstChangeOfARunThatTookOverOnce_EndsAsDocumented(string animationName, Takeover takeover, string tickerTimingName)
+	[MemberData(nameof(AnimationsWithEveryReplacingRunAndTickerTiming))]
+	public void Animate_HandlerWritesTheFirstChangeOfAReplacingRunAgainOnce_EndsAsDocumented(string animationName, ReplacingRun replacingRun, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
@@ -245,7 +245,7 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 		var behavior = new AnimationBehavior { AnimationType = MatrixAnimations.Create(animation) };
 		view.Behaviors.Add(behavior);
 		var isWaitingForTheFirstChange = false;
-		var answered = double.NaN;
+		var nestedValue = double.NaN;
 		var runTasks = new List<Task>();
 
 		view.PropertyChanged += (_, e) =>
@@ -253,16 +253,16 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 			if (e.PropertyName == property.PropertyName && isWaitingForTheFirstChange && rig.IsFiringAFrame)
 			{
 				isWaitingForTheFirstChange = false;
-				answered = rig.GetValue(property);
-				view.SetValue(property, answered);
+				nestedValue = rig.GetValue(property);
+				view.SetValue(property, nestedValue);
 			}
 		};
 
 		runTasks.Add(MatrixAnimations.Create(animation).Animate(view, TestContext.Current.CancellationToken));
-		rig.PumpUntil(() => rig.FrameCount >= frameOfTheTakeover && rig.GetValue(property) != originalValue);
+		rig.PumpUntil(() => rig.FrameCount >= frameOfTheReplacingRun && rig.GetValue(property) != originalValue);
 		isWaitingForTheFirstChange = true;
 
-		if (takeover is Takeover.RunOfTheSameAnimationStarted)
+		if (replacingRun is ReplacingRun.RunOfTheSameAnimationStarted)
 		{
 			runTasks.Add(MatrixAnimations.Create(animation).Animate(view, TestContext.Current.CancellationToken));
 		}
@@ -274,22 +274,22 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 		rig.PumpUntil(() => runTasks.TrueForAll(runTask => runTask.IsCompleted) && view.GetTickingAnimationCount() is 0);
 		rig.PumpQuietFrames();
 
-		// An attention seeker ends the run it takes over first, so the run that took over starts a new chain
-		var doesTheRunThatTookOverStartANewChain = MatrixAnimations.GetKind(animation) is not AnimatedPropertyKind.ToAnimation;
+		// A keyframe animation ends the run it replaces first, so the replacing run starts a new chain
+		var doesTheReplacingRunStartANewChain = MatrixAnimations.GetKind(animation) is not AnimatedPropertyKind.FadeScaleOrRotate;
 		var endValue = rig.GetValue(property);
-		var description = FormattableString.Invariant($"{animation}, {takeover}: answered {answered}, end {endValue}, {rig.DescribeSync(property)}");
-		Assert.False(double.IsNaN(answered), "no change was answered: " + description);
-		Assert.True(endValue == (doesTheRunThatTookOverStartANewChain ? originalValue : answered), "the run ends as AnimationWriteContract.md L2 documents: " + description);
+		var description = FormattableString.Invariant($"{animation}, {replacingRun}: wrote again {nestedValue}, end {endValue}, {rig.DescribeSync(property)}");
+		Assert.False(double.IsNaN(nestedValue), "the handler never wrote a change again: " + description);
+		Assert.True(endValue == (doesTheReplacingRunStartANewChain ? originalValue : nestedValue), "the run ends as AnimationWriteContract.md L2 documents: " + description);
 		Assert.True(rig.IsInSync(property), description);
 
 		ApplyALaterStyle(view, property);
 		rig.RunPostedWork();
-		var hasTheLimitL2Shape = doesTheRunThatTookOverStartANewChain && rig.GetValue(property) == answered && rig.GetPlatformValue(property) == endValue;
+		var hasTheLimitL2Shape = doesTheReplacingRunStartANewChain && rig.GetValue(property) == nestedValue && rig.GetPlatformValue(property) == endValue;
 		Assert.True(rig.IsInSync(property) || hasTheLimitL2Shape, "after a later Style: " + rig.DescribeSync(property) + ": " + description);
 		Assert.Empty(rig.EscapedExceptions);
 	}
 
-	static PlayedTranslation PlayATranslation(MatrixAnimation animation, TranslationWriter writer, TickerTiming timing, bool shouldAnswer)
+	static PlayedTranslation PlayATranslation(MatrixAnimation animation, ExternalTranslationWrite externalWrite, TickerTiming timing, bool shouldWriteTheValueAgain)
 	{
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
 		using var rig = new ManualFrameRig(timing);
@@ -297,14 +297,14 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 		var originalValue = rig.GetValue(property);
 		var source = new MatrixBindingSource { Value = originalValue };
 
-		if (writer is TranslationWriter.OneWaySourceChanges)
+		if (externalWrite is ExternalTranslationWrite.OneWaySourceChanges)
 		{
 			view.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.OneWay, source: source));
 		}
 
-		var writersValue = MatrixValues.GetOtherWritersValue(property, originalValue);
+		var externalWritesValue = MatrixValues.GetExternalWritesValue(property, originalValue);
 		var frameOfTheWrite = -1;
-		var answered = double.NaN;
+		var nestedValue = double.NaN;
 		var frames = new List<double>();
 
 		view.PropertyChanged += (_, e) =>
@@ -316,10 +316,10 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 
 			frames.Add(rig.GetValue(property));
 
-			if (shouldAnswer && frameOfTheWrite >= 0 && double.IsNaN(answered) && rig.IsFiringAFrame && rig.FrameCount >= frameOfTheWrite + framesFromTheOtherWriteToTheEcho)
+			if (shouldWriteTheValueAgain && frameOfTheWrite >= 0 && double.IsNaN(nestedValue) && rig.IsFiringAFrame && rig.FrameCount >= frameOfTheWrite + framesFromTheExternalWriteToTheEqualWrite)
 			{
-				answered = rig.GetValue(property);
-				view.SetValue(property, answered);
+				nestedValue = rig.GetValue(property);
+				view.SetValue(property, nestedValue);
 			}
 		};
 
@@ -330,13 +330,13 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 			{
 				frameOfTheWrite = rig.FrameCount;
 
-				if (writer is TranslationWriter.OneWaySourceChanges)
+				if (externalWrite is ExternalTranslationWrite.OneWaySourceChanges)
 				{
-					source.Value = writersValue;
+					source.Value = externalWritesValue;
 				}
 				else
 				{
-					view.SetValue(property, writersValue);
+					view.SetValue(property, externalWritesValue);
 				}
 			}
 		});
@@ -348,7 +348,7 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 		ApplyALaterStyle(view, property);
 		rig.RunPostedWork();
 
-		return new PlayedTranslation(answered, endValue, isInSync, sync, rig.IsInSync(property), rig.DescribeSync(property), frames, runTask.Status);
+		return new PlayedTranslation(nestedValue, endValue, isInSync, sync, rig.IsInSync(property), rig.DescribeSync(property), frames, runTask.Status);
 	}
 
 	static MatrixBindingSource? ApplyTheStartingValue(Label view, BindableProperty property, StartingValue startingValue)
@@ -392,11 +392,11 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 		{
 			foreach (var bindingChange in Enum.GetValues<BindingChange>())
 			{
-				foreach (var framesFromTheChangeToTheEcho in new[] { 1, framesFromTheOtherWriteToTheEcho })
+				foreach (var framesFromTheChangeToTheEqualWrite in new[] { 1, framesFromTheExternalWriteToTheEqualWrite })
 				{
 					foreach (var timing in Enum.GetValues<TickerTiming>())
 					{
-						rows.Add(animation.ToString(), bindingChange, framesFromTheChangeToTheEcho, timing.ToString());
+						rows.Add(animation.ToString(), bindingChange, framesFromTheChangeToTheEqualWrite, timing.ToString());
 					}
 				}
 			}
@@ -423,7 +423,7 @@ public class EqualAnswerAfterAnotherWriterTests : BaseAnimationTest
 		return rows;
 	}
 
-	sealed record PlayedTranslation(double Answered, double EndValue, bool IsInSync, string Sync, bool IsInSyncAfterALaterStyle, string SyncAfterALaterStyle, IReadOnlyList<double> Frames, TaskStatus Status);
+	sealed record PlayedTranslation(double NestedValue, double EndValue, bool IsInSync, string Sync, bool IsInSyncAfterALaterStyle, string SyncAfterALaterStyle, IReadOnlyList<double> Frames, TaskStatus Status);
 
 	sealed class ItemThatRaisesNoPropertyChanged
 	{

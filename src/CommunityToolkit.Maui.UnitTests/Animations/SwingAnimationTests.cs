@@ -94,7 +94,7 @@ public class SwingAnimationTests : BaseKeyframeAnimationTests<SwingAnimation>
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task Animate_SwingsBackToRestInsteadOfSnapping() => RunOnSingleThreadAsync(async token =>
+	public Task Animate_SwingsBackToRestInsteadOfJumping() => RunOnSingleThreadAsync(async token =>
 	{
 		var animation = CreateFunctionalAnimation();
 		var view = CreateAnimatedViewWithNonDefaultValues();

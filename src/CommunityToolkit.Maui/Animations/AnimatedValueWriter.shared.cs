@@ -3,7 +3,8 @@
 namespace CommunityToolkit.Maui.Animations;
 
 // Writes the runs of one view property at the handler's specificity and records, without deciding anything, the value the view would show without them.
-// Every write of another kind removes the handler's entry first, so whatever another writer leaves on view is that value, and the chain's last run ends there.
+// Every write of another kind removes the handler's entry first, so whatever an external write (app code, a binding, a Style, a VisualState or a handler) leaves on view is that value, and the chain's last run ends there.
+// A nested write is one that a PropertyChanged handler or a TwoWay binding makes while one of the runs' writes is being set (AnimationWriteContract.md, Terms).
 sealed class AnimatedValueWriter
 {
 	// A TwoWay source that stores another unit, such as radians or pixels, writes the run's value back one rounding step off
@@ -13,7 +14,7 @@ sealed class AnimatedValueWriter
 	readonly BindableProperty property;
 
 	// BindableObject applies a write made while the property is being set, such as one from its own PropertyChanged, only after that set returns,
-	// in one queue with the other writers' writes made there
+	// in one queue with the external writes made there
 	readonly List<double> valuesWrittenInTheCurrentWrite = [];
 
 	// A run's write of the value shown lands in the drain without a PropertyChanged, so the box a PropertyChanging finds can be that write's, at the handler's specificity
@@ -23,28 +24,28 @@ sealed class AnimatedValueWriter
 	readonly List<double> valuesShownInTheCurrentWrite = [];
 
 	// A run that an earlier PropertyChanged handler starts inside the write writes the value that PropertyChanged shows, but BindableObject queues it behind that write,
-	// where it lands without a PropertyChanged: until another value shows, a PropertyChanged that shows it is another writer's
+	// where it lands without a PropertyChanged: until another value shows, a PropertyChanged that shows it is the external write's
 	readonly List<int> indicesOfTheRunsWritesQueuedAtTheValueShown = [];
 
-	// An equal write raises no PropertyChanged, but BindableObject still stores the new box, which tells another writer's equal write apart from none.
-	// A .NET MAUI that boxed on every read would make every read look like another writer's, so it falls back to comparing values
+	// An equal write raises no PropertyChanged, but BindableObject still stores the new box, which tells an external equal write apart from none.
+	// A .NET MAUI that boxed on every read would make every read look like an external write, so it falls back to comparing values
 	readonly bool canSeeAnEqualWrite;
 
-	// A run that starts inside another writer's PropertyChanged writes behind that write, and its values land later, each followed by a TwoWay binding's write-back
+	// A run that starts inside the PropertyChanged of an external write writes behind that write, and its values land later, each followed by a TwoWay binding's write-back
 	readonly List<double> valuesQueuedBehindAnotherWrite = [];
 
-	// A translation's frame already holds the offset of the value it rides on, so an equal answer to it is another writer's only once another writer wrote in the chain (AnimationWriteContract.md L2)
+	// A translation's frame already holds the offset of the value under it, so an equal nested write of that frame is external only once an external write landed in the chain (AnimationWriteContract.md L2)
 	readonly bool isATranslation;
 
-	// .NET MAUI clamps Opacity to 0..1, so a frame outside that range would come back in its own PropertyChanged as another writer's value
+	// .NET MAUI clamps Opacity to 0..1, so a frame outside that range would come back in its own PropertyChanged as an external value
 	readonly bool isOpacity;
 
 	int writeDepth;
 	object? lastSeenValue;
 	object? storedValueOfTheFirstPropertyChangedInTheCurrentWrite;
 
-	// ClearValue, a VisualState left and a Trigger left are never queued: made by a PropertyChanged handler that runs before this writer's, such a write replaces the frame
-	// before this writer sees it, and when it reveals the frame's value no PropertyChanged tells of it. Only the stored box tells the revealed value from the frame
+	// ClearValue, a VisualState left and a Trigger left are never queued: made by a PropertyChanged handler that runs before the Toolkit's, such a write replaces the frame
+	// before the Toolkit sees it, and when it reveals the frame's value no PropertyChanged tells of it. Only the stored box tells the revealed value from the frame
 	object? boxOfTheOutermostWrite;
 
 	// A .NET MAUI whose coerce or conversion stored a new box would make every frame look revealed, so the box check waits until a frame's own box came back
@@ -63,67 +64,67 @@ sealed class AnimatedValueWriter
 	bool hasAHandlerThrown;
 
 	// A TwoWay binding whose source raises PropertyChanged writes every changed value back inside the write, exactly or one rounding step off, which looks
-	// exactly like a handler's equal write. A property that did not do so for a changed value has no such binding, so an equal write there is another writer's
+	// exactly like a handler's equal write. A property that did not do so for a changed value has no such binding, so an equal write there is external
 	bool? doesABindingWriteEveryValueBack;
 
-	// A binding that starts writing back during the chain looks like another writer's equal write until the next changed value is written back too
+	// A binding that starts writing back during the chain looks like an external equal write until the next changed value is written back too
 	double? underlyingValueBeforeAPossibleFirstWriteBack;
 
 	// An equal write counted as the runs' own was a handler's one-time write if the next changed value, the end write included, is not written back,
 	// unless a binding already wrote two changed values back exactly in a row (AnimationWriteContract.md L2)
-	double? valueLeftByAnEqualWriteThatMayBeAnotherWriters;
+	double? valueLeftByAnEqualWriteThatMayBeExternal;
 	int changedValuesWrittenBackExactlyInARow;
 	bool hasABindingWrittenTwoChangedValuesBackExactly;
 
 	// L2 decides at the chain's first changed value: an equal write there stays the runs' own
 	bool isTheNextChangeTheChainsFirst;
 
-	bool hasAnotherWriterWrittenInTheChain;
+	bool hasAnExternalWriteLandedInTheChain;
 
-	// A binding that wrote two changed values back can stop writing back at another writer's write (a BindingContext switched to an item that raises
+	// A binding that wrote two changed values back can stop writing back at an external write (a BindingContext switched to an item that raises
 	// no PropertyChanged, for one), so the first equal write after that write is a handler's one-time write if the next changed value is not written back
-	double? valueLeftByTheFirstEqualWriteAfterAnotherWritersWrite;
-	bool hasAnotherWriterWrittenSinceTheLastEqualWrite;
+	double? valueLeftByTheFirstEqualWriteAfterAnExternalWrite;
+	bool hasAnExternalWriteLandedSinceTheLastEqualWrite;
 
-	// A TwoWay binding whose source converts each value, or a handler that answers each frame, answers two changed values in a row with another value: it rewrites every value,
-	// so its answers inside the runs' writes leave the underlying value alone, and the run ends with an end write of the value from before them (AnimationWriteContract.md, Other writer)
-	bool doesAWriterAnswerEveryValue;
-	int changedValuesAnsweredWithAnotherValueInARow;
-	double valueLeftByAnotherWriter;
+	// A TwoWay binding whose source converts each value, or a handler that changes each frame, sets another value in the nested writes of two changed values in a row: it changes every value,
+	// so its nested writes leave the underlying value alone, and the run ends with an end write of the value from before them (AnimationWriteContract.md, External write)
+	bool doesAHandlerOrBindingChangeEveryValue;
+	int changedValuesWithANestedWriteOfAnotherValueInARow;
+	double valueLeftByAnExternalWrite;
 
 	// .NET MAUI removes the handler's entry before it stores a lower write and raises PropertyChanging (M2), so a PropertyChanging inside the run's write that finds another box
-	// than the last PropertyChanged showed comes from a local or VisualState value, which stays under the runs' writes (AnimationWriteContract.md, Other writer)
+	// than the last PropertyChanged showed comes from a local or VisualState value, which stays under the runs' writes (AnimationWriteContract.md, External write)
 	bool doesTheNextChangeRankBelowTheRunsWrites;
 	bool doesTheNextChangeFindTheBoxLastShown;
 
-	// A TwoWay binding stores its own answers at the handler's specificity, over the frame (M1), so they leave nothing under the runs' writes
-	bool doTheAnswersRankBelowTheRunsWrites;
-	bool didTheAnswersInARowRankBelowTheRunsWrites;
-	double valueLeftOutsideTheBindingsOwnAnswers;
+	// A TwoWay binding stores its own nested writes at the handler's specificity, over the frame (M1), so they leave nothing under the runs' writes
+	bool doTheNestedWritesRankBelowTheRunsWrites;
+	bool didTheNestedWritesInARowRankBelowTheRunsWrites;
+	double valueLeftOutsideTheBindingsOwnNestedWrites;
 
-	// The answering writer answers each of the runs' writes once, in the order BindableObject queued them, so a write of a rank whose answers already came is another writer's.
-	// A reveal by a write that is never queued lands before the drain, so it never takes the place of a binding's queued answer
-	int answersAwaitedAtTheHandlersSpecificity;
-	int answersAwaitedBelowTheRunsWrites;
-	bool hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity;
-	bool hasTheRunsLastWriteBeenAnsweredBelowIt;
-	double answerToTheRunsLastWriteAtTheHandlersSpecificity;
+	// The handler or binding that changes every value makes one nested write in each of the runs' writes, in the order BindableObject queued them, so a write of a rank whose nested write already came is external.
+	// A reveal by a write that is never queued lands before the drain, so it never takes the place of a binding's queued nested write
+	int nestedWritesAwaitedAtTheHandlersSpecificity;
+	int nestedWritesAwaitedBelowTheRunsWrites;
+	bool hasTheRunsLastWriteGotANestedWriteAtTheHandlersSpecificity;
+	bool hasTheRunsLastWriteGotANestedWriteBelowIt;
+	double valueNestedInTheRunsLastWriteAtTheHandlersSpecificity;
 
-	// A handler's answer one rounding step from the frame, a snap of 20.999999999999996 to 21 for one, counts as the run's own value but stays under the runs' writes too
-	bool wasTheRunsLastWriteAnsweredWithinRoundOffBelowIt;
+	// A handler's nested write one rounding step from the frame, such as 21 for 20.999999999999996, counts as the run's own value but stays under the runs' writes too
+	bool didTheRunsLastWriteGetANestedWriteWithinRoundOffBelowIt;
 
-	// A handler that writes every value, also one it leaves unchanged, makes an unchanged frame its local value, which the next answer's change finds under the run's write
-	// instead of its previous answer; its equal write then answers a value already its own
-	double? lastAnswerThatRanksBelowTheRunsWrites;
+	// A handler that writes every value, also one it leaves unchanged, makes an unchanged frame its local value, which the change of its next nested write finds under the run's write
+	// instead of its previous nested write; its equal write then sets a value already its own
+	double? lastNestedWriteThatRanksBelowTheRunsWrites;
 	double valueFoundUnderTheRunsWritesByTheNextChange;
-	bool doesTheAnsweringWriterWriteItsValuesAgain;
+	bool doesTheHandlerAlsoWriteTheValuesItLeavesUnchanged;
 
-	// A handler's own local answer stays under an end write that it leaves unanswered, where the next lower write would show it (M3), so the run returns to that answer
-	double? valueLeftByTheLastAnswer;
-	bool wasTheLastWriteAnswered;
+	// A handler's own local nested write stays under an end write in which it sets nothing, where the next lower write would show it (M3), so the run returns to that value
+	double? valueLeftByTheLastNestedWrite;
+	bool didTheLastWriteGetANestedWriteOfAnotherValue;
 	bool wasTheLastWriteWrittenBack;
 
-	// A run started inside the end write writes its first frame there too, which hides the answer to the end write, so that run's own end write decides the end
+	// A run started inside the end write writes its first frame there too, which hides the nested write of the end write, so that run's own end write decides the end
 	bool hasARunStartedInsideTheLastWriteWrittenThere;
 
 	// Between the runs' writes, a write below the handler's specificity first removes the frame (M2), so its PropertyChanging shows the value under it
@@ -141,21 +142,21 @@ sealed class AnimatedValueWriter
 		lastNotifiedValue = lastWrittenValue;
 		valueShownBeforeTheLastChange = lastWrittenValue;
 		UnderlyingValue = lastWrittenValue;
-		valueLeftByAnotherWriter = lastWrittenValue;
-		valueLeftOutsideTheBindingsOwnAnswers = lastWrittenValue;
+		valueLeftByAnExternalWrite = lastWrittenValue;
+		valueLeftOutsideTheBindingsOwnNestedWrites = lastWrittenValue;
 	}
 
 	public double UnderlyingValue { get; private set; }
 
-	public int OtherWritersWriteCount { get; private set; }
+	public int ExternalWriteCount { get; private set; }
 
-	// A TwoWay binding writes at the handler's specificity (M1), so a translation can tell its answer to a frame, written between frames by a source that posts
+	// A TwoWay binding writes at the handler's specificity (M1), so a translation can tell the binding's write-back of a frame, written between frames by a source that posts
 	// its PropertyChanged, from the app's write (AnimationWriteContract.md, Translation frames)
 	public int WritesOutsideTheRunsWritesBelowTheHandlersSpecificityCount { get; private set; }
 
-	// At the handler's specificity only a TwoWay binding answers, as one whose source raises PropertyChanged in its setter does, while a handler's local answer ranks
+	// At the handler's specificity only a TwoWay binding makes a nested write, as one whose source raises PropertyChanged in its setter does, while a handler's local nested write ranks
 	// below the runs' writes (M2). An equal write shows no specificity, so it counts as a binding's (AnimationWriteContract.md, Translation frames)
-	public bool WasTheRunsLastWriteAnsweredInsideItAtTheHandlersSpecificity => hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity || (wasTheLastWriteWrittenBack && !wasTheRunsLastWriteAnsweredWithinRoundOffBelowIt);
+	public bool DidTheRunsLastWriteGetANestedWriteAtTheHandlersSpecificity => hasTheRunsLastWriteGotANestedWriteAtTheHandlersSpecificity || (wasTheLastWriteWrittenBack && !didTheRunsLastWriteGetANestedWriteWithinRoundOffBelowIt);
 
 	public bool IsWriting => writeDepth > 0;
 
@@ -172,22 +173,22 @@ sealed class AnimatedValueWriter
 		valuesQueuedBehindAnotherWrite.Clear();
 		doesABindingWriteEveryValueBack = null;
 		underlyingValueBeforeAPossibleFirstWriteBack = null;
-		valueLeftByAnEqualWriteThatMayBeAnotherWriters = null;
+		valueLeftByAnEqualWriteThatMayBeExternal = null;
 		changedValuesWrittenBackExactlyInARow = 0;
 		hasABindingWrittenTwoChangedValuesBackExactly = false;
 		isTheNextChangeTheChainsFirst = true;
-		hasAnotherWriterWrittenInTheChain = false;
-		valueLeftByTheFirstEqualWriteAfterAnotherWritersWrite = null;
-		hasAnotherWriterWrittenSinceTheLastEqualWrite = false;
-		doesAWriterAnswerEveryValue = false;
-		changedValuesAnsweredWithAnotherValueInARow = 0;
-		valueLeftByAnotherWriter = originalValue;
-		doTheAnswersRankBelowTheRunsWrites = false;
-		didTheAnswersInARowRankBelowTheRunsWrites = false;
-		valueLeftOutsideTheBindingsOwnAnswers = originalValue;
-		lastAnswerThatRanksBelowTheRunsWrites = null;
-		doesTheAnsweringWriterWriteItsValuesAgain = false;
-		valueLeftByTheLastAnswer = null;
+		hasAnExternalWriteLandedInTheChain = false;
+		valueLeftByTheFirstEqualWriteAfterAnExternalWrite = null;
+		hasAnExternalWriteLandedSinceTheLastEqualWrite = false;
+		doesAHandlerOrBindingChangeEveryValue = false;
+		changedValuesWithANestedWriteOfAnotherValueInARow = 0;
+		valueLeftByAnExternalWrite = originalValue;
+		doTheNestedWritesRankBelowTheRunsWrites = false;
+		didTheNestedWritesInARowRankBelowTheRunsWrites = false;
+		valueLeftOutsideTheBindingsOwnNestedWrites = originalValue;
+		lastNestedWriteThatRanksBelowTheRunsWrites = null;
+		doesTheHandlerAlsoWriteTheValuesItLeavesUnchanged = false;
+		valueLeftByTheLastNestedWrite = null;
 
 		if (!isRecording)
 		{
@@ -217,10 +218,10 @@ sealed class AnimatedValueWriter
 		}
 	}
 
-	// Returns false when BindableObject queued the write behind another writer's write that is still being set
+	// Returns false when BindableObject queued the write behind an external write that is still being set
 	public bool TryWriteUnderlyingValue()
 	{
-		// A run started inside the end write can end inside it too, and its own end write must come after this one decided, or this one reads that write's answer as its own
+		// A run started inside the end write can end inside it too, and its own end write must come after this one decided, or this one reads that write's nested write as its own
 		using var scope = AnimatedWriteScope.Enter();
 
 		RecordWriteWithoutPropertyChanged();
@@ -230,7 +231,7 @@ sealed class AnimatedValueWriter
 			return true;
 		}
 
-		// Another writer already moved the view there without a PropertyChanged (a lower-ranked write BindableObject stored silently under another entry),
+		// An external write already moved the view there without a PropertyChanged (a lower-ranked write BindableObject stored silently under another entry),
 		// or after the runs' last change, a ClearValue for one, maybe without a TwoWay binding's source getting it
 		if (ReadValue() == UnderlyingValue && (lastNotifiedValue != UnderlyingValue || (!isTheLastNotifiedChangeTheRunsOwn && doesABindingWriteEveryValueBack is true)))
 		{
@@ -240,7 +241,7 @@ sealed class AnimatedValueWriter
 		var endValue = UnderlyingValue;
 
 		// An end write that changes nothing decides nothing, so it writes the value from before an equal write still undecided: a binding that started writing back
-		// with that write writes it back too, and a one-time write leaves it unanswered, so the second end write below returns to that write (AnimationWriteContract.md L2)
+		// with that write writes it back too, and a one-time write sets nothing in it, so the second end write below returns to that write (AnimationWriteContract.md L2)
 		if (underlyingValueBeforeAPossibleFirstWriteBack is double underlyingValueBefore && ReadValue() == endValue && underlyingValueBefore != endValue)
 		{
 			endValue = underlyingValueBefore;
@@ -257,21 +258,21 @@ sealed class AnimatedValueWriter
 		}
 
 		// An end write that changed nothing confirms nothing, and a handler value left over such an equal write would show it at the next lower write (M3)
-		if (valueLeftByAnEqualWriteThatMayBeAnotherWriters is double valueLeftByTheEqualWrite)
+		if (valueLeftByAnEqualWriteThatMayBeExternal is double valueLeftByTheEqualWrite)
 		{
-			RecordAnEqualWriteAsAnotherWritersValue(valueLeftByTheEqualWrite);
+			RecordAnEqualWriteAsAnExternalWrite(valueLeftByTheEqualWrite);
 		}
 
-		// Over a handler's answers, a TwoWay binding's write-back of the end write is its write-back of the run's own value, not an answer
-		var isTheEndWriteAnswered = wasTheLastWriteAnswered || (wasTheLastWriteWrittenBack && doesTheAnsweringWriterWriteItsValuesAgain);
+		// Over a handler's nested writes, a TwoWay binding's write-back of the end write is its write-back of the run's own value, not the handler's nested write
+		var didTheEndWriteGetANestedWrite = didTheLastWriteGetANestedWriteOfAnotherValue || (wasTheLastWriteWrittenBack && doesTheHandlerAlsoWriteTheValuesItLeavesUnchanged);
 
-		if (doesAWriterAnswerEveryValue && doTheAnswersRankBelowTheRunsWrites && !isTheEndWriteAnswered && valueLeftByTheLastAnswer is double lastAnswer)
+		if (doesAHandlerOrBindingChangeEveryValue && doTheNestedWritesRankBelowTheRunsWrites && !didTheEndWriteGetANestedWrite && valueLeftByTheLastNestedWrite is double lastNestedValue)
 		{
-			UnderlyingValue = lastAnswer;
+			UnderlyingValue = lastNestedValue;
 		}
 
-		// The end write showed that the last equal write counted as the runs' own was a one-time write, or that the writer that answered the frames left its own answer
-		// under it, so the run ends at that value (AnimationWriteContract.md L2, Other writer)
+		// The end write showed that the last equal write counted as the runs' own was a one-time write, or that the handler that changed the frames left its own nested write
+		// under it, so the run ends at that value (AnimationWriteContract.md L2, External write)
 		if (UnderlyingValue != endValue && !TryWrite(UnderlyingValue))
 		{
 			return false;
@@ -303,7 +304,7 @@ sealed class AnimatedValueWriter
 
 	internal static bool AreEqualUpToRoundOff(double value, double otherValue) => Math.Abs(value - otherValue) <= relativeRoundOff * Math.Max(1, Math.Max(Math.Abs(value), Math.Abs(otherValue)));
 
-	// Under an active VisualState, a handler's local answer to the end write removes it and goes under the state without a PropertyChanged (M2, M3), so .NET MAUI
+	// Under an active VisualState, a handler's local nested write in the end write removes it and goes under the state without a PropertyChanged (M2, M3), so .NET MAUI
 	// never hands the state's value to the platform view. No public write can raise that PropertyChanged (AnimationWriteContract.md L12)
 	void HandTheViewsValueToThePlatformViewIfItChangedSilently()
 	{
@@ -326,7 +327,7 @@ sealed class AnimatedValueWriter
 		}
 	}
 
-	// Returns false when the write is queued, behind another writer's write or inside one of the runs' own writes
+	// Returns false when the write is queued, behind an external write or inside one of the runs' own writes
 	bool TryWrite(double value)
 	{
 		if (isOpacity)
@@ -348,13 +349,13 @@ sealed class AnimatedValueWriter
 		if (isOutermostWrite)
 		{
 			boxOfTheOutermostWrite = box;
-			wasTheLastWriteAnswered = false;
+			didTheLastWriteGetANestedWriteOfAnotherValue = false;
 			wasTheLastWriteWrittenBack = false;
-			answersAwaitedAtTheHandlersSpecificity = 1;
-			answersAwaitedBelowTheRunsWrites = 1;
-			hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity = false;
-			hasTheRunsLastWriteBeenAnsweredBelowIt = false;
-			wasTheRunsLastWriteAnsweredWithinRoundOffBelowIt = false;
+			nestedWritesAwaitedAtTheHandlersSpecificity = 1;
+			nestedWritesAwaitedBelowTheRunsWrites = 1;
+			hasTheRunsLastWriteGotANestedWriteAtTheHandlersSpecificity = false;
+			hasTheRunsLastWriteGotANestedWriteBelowIt = false;
+			didTheRunsLastWriteGetANestedWriteWithinRoundOffBelowIt = false;
 			doesTheNextChangeRankBelowTheRunsWrites = false;
 		}
 		else if (valueBeforeWrite is double shownValue && shownValue == value)
@@ -382,7 +383,7 @@ sealed class AnimatedValueWriter
 			{
 				boxOfTheOutermostWrite = null;
 
-				// A run started inside this write writes there too, so the value it lands on is no answer either, even one rounding step from the frame
+				// A run started inside this write writes there too, so the value it lands on is no nested write either, even one rounding step from the frame
 				wasWrittenAgainByTheRuns = valuesWrittenInTheCurrentWrite.LastIndexOf(value) > 0 || valuesWrittenInTheCurrentWrite.LastIndexOf(ReadValue()) > 0;
 				valuesWrittenInTheCurrentWrite.Clear();
 				boxesWrittenInTheCurrentWrite.Clear();
@@ -394,45 +395,45 @@ sealed class AnimatedValueWriter
 		return isOutermostWrite && TryRecordLandedWrite(value, valueBeforeWrite, wasWrittenAgainByTheRuns);
 	}
 
-	// Returns false when BindableObject queued the write behind another writer's write that is still being set
+	// Returns false when BindableObject queued the write behind an external write that is still being set
 	bool TryRecordLandedWrite(double value, object? valueBeforeWrite, bool wasWrittenAgainByTheRuns)
 	{
 		var storedValue = view.GetValue(property);
 
-		// A write that raised its PropertyChanged landed, even when a lower answer then went under an active VisualState and left the state's box on view again
+		// A write that raised its PropertyChanged landed, even when a lower nested write then went under an active VisualState and left the state's box on view again
 		var wasQueued = storedValueOfTheFirstPropertyChangedInTheCurrentWrite is null && IsSameStoredValue(storedValue, valueBeforeWrite);
 		hasARunStartedInsideTheLastWriteWrittenThere = wasWrittenAgainByTheRuns;
 
 		// Judged only when the write's own PropertyChanged came first: a handler's ClearValue inside it, for one, already showed another value
 		if (storedValueOfTheFirstPropertyChangedInTheCurrentWrite is double valueOfTheFirstPropertyChanged && valueOfTheFirstPropertyChanged == value && !wasWrittenAgainByTheRuns)
 		{
-			if (IsTheAnswerASourcesValueThatABindingWroteBack(storedValue))
+			if (IsTheNestedWriteASourcesValueThatABindingWroteBack(storedValue))
 			{
-				RecordAnotherWritersWrite(lastNotifiedValue);
+				RecordAnExternalWrite(lastNotifiedValue);
 			}
 			else
 			{
 				RecordWhetherAnEqualWriteFollowed(storedValue, value);
-				RecordWhetherAWriterAnsweredTheWrite(storedValue, value);
+				RecordWhetherANestedWriteChangedTheWrite(storedValue, value);
 			}
 
 			isTheNextChangeTheChainsFirst = false;
 		}
-		else if (storedValueOfTheFirstPropertyChangedInTheCurrentWrite is not null && !wasWrittenAgainByTheRuns && hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity
-			&& !AreEqualUpToRoundOff(answerToTheRunsLastWriteAtTheHandlersSpecificity, value))
+		else if (storedValueOfTheFirstPropertyChangedInTheCurrentWrite is not null && !wasWrittenAgainByTheRuns && hasTheRunsLastWriteGotANestedWriteAtTheHandlersSpecificity
+			&& !AreEqualUpToRoundOff(valueNestedInTheRunsLastWriteAtTheHandlersSpecificity, value))
 		{
-			// A binding queued its answer before a reveal removed the frame, so the answer is still its answer to the frame
-			RecordAnAnswerWithAnotherValue(answerToTheRunsLastWriteAtTheHandlersSpecificity);
+			// A binding queued its nested write before a reveal removed the frame, so that write is still the binding's nested write of the frame
+			RecordANestedWriteOfAnotherValue(valueNestedInTheRunsLastWriteAtTheHandlersSpecificity);
 		}
-		else if (wasWrittenAgainByTheRuns && doesTheAnsweringWriterWriteItsValuesAgain)
+		else if (wasWrittenAgainByTheRuns && doesTheHandlerAlsoWriteTheValuesItLeavesUnchanged)
 		{
-			// The run started inside the write hides which write a handler answered there, but not the local value it left under the runs' writes:
+			// The run started inside the write hides which of the writes there a handler's nested write followed, but not the local value it left under the runs' writes:
 			// a handler that writes every value wrote the last value it was shown, also an equal one, which raises no PropertyChanged
-			valueLeftByTheLastAnswer = lastNotifiedValue;
+			valueLeftByTheLastNestedWrite = lastNotifiedValue;
 		}
-		else if (wasWrittenAgainByTheRuns && (hasTheRunsLastWriteBeenAnsweredBelowIt || wasTheRunsLastWriteAnsweredWithinRoundOffBelowIt))
+		else if (wasWrittenAgainByTheRuns && (hasTheRunsLastWriteGotANestedWriteBelowIt || didTheRunsLastWriteGetANestedWriteWithinRoundOffBelowIt))
 		{
-			valueLeftByTheLastAnswer = lastAnswerThatRanksBelowTheRunsWrites;
+			valueLeftByTheLastNestedWrite = lastNestedWriteThatRanksBelowTheRunsWrites;
 		}
 
 		storedValueOfTheFirstPropertyChangedInTheCurrentWrite = null;
@@ -462,8 +463,8 @@ sealed class AnimatedValueWriter
 		var storedValue = view.GetValue(property);
 		var notifiedValue = (double)storedValue;
 
-		// A handler that runs before this writer's and reveals a value with a write that is never queued raises that PropertyChanged first,
-		// and the write's own PropertyChanged then reaches this writer showing the same box
+		// A handler that runs before the Toolkit's and reveals a value with a write that is never queued raises that PropertyChanged first,
+		// and the write's own PropertyChanged then reaches the Toolkit showing the same box
 		var isALaterCallOfAPropertyChangedAlreadySeen = IsSameStoredValue(storedValue, lastSeenValue);
 		lastSeenValue = storedValue;
 
@@ -475,15 +476,15 @@ sealed class AnimatedValueWriter
 		lastNotifiedValue = notifiedValue;
 		var hasAHandlerRevealedTheFramesValue = false;
 
-		// BindableObject queues a binding's answer before any other writer's write inside the run's write, so the first write of each rank that lands after the write's
-		// first PropertyChanged answers the run's write
+		// BindableObject queues a binding's nested write before any other nested write inside the run's write, so the first write of each rank that lands after the write's
+		// first PropertyChanged is the nested write of the run's write
 		var doesTheChangeRankBelowTheRunsWrites = doesTheNextChangeRankBelowTheRunsWrites;
-		var isAnAnswerToTheRunsWrite = writeDepth > 0 && storedValueOfTheFirstPropertyChangedInTheCurrentWrite is not null && !isALaterCallOfAPropertyChangedAlreadySeen
-			&& (doesTheChangeRankBelowTheRunsWrites ? answersAwaitedBelowTheRunsWrites : answersAwaitedAtTheHandlersSpecificity) > 0;
+		var isANestedWriteOfTheRunsWrite = writeDepth > 0 && storedValueOfTheFirstPropertyChangedInTheCurrentWrite is not null && !isALaterCallOfAPropertyChangedAlreadySeen
+			&& (doesTheChangeRankBelowTheRunsWrites ? nestedWritesAwaitedBelowTheRunsWrites : nestedWritesAwaitedAtTheHandlersSpecificity) > 0;
 		var isTheWritesFirstPropertyChanged = writeDepth > 0 && storedValueOfTheFirstPropertyChangedInTheCurrentWrite is null;
-		// Under a writer that answers below the runs' writes, a value this write already showed and that lands over the view is a binding's write-back of a value counted then
+		// Under nested writes that change every value and rank below the runs' writes, a value this write already showed and that lands over the view is a binding's write-back of a value counted then
 		var isAWriteBackOfAValueAlreadyCounted = writeDepth > 0 && !isALaterCallOfAPropertyChangedAlreadySeen && doesTheNextChangeFindTheBoxLastShown
-			&& doesAWriterAnswerEveryValue && doTheAnswersRankBelowTheRunsWrites && valuesShownInTheCurrentWrite.Contains(notifiedValue);
+			&& doesAHandlerOrBindingChangeEveryValue && doTheNestedWritesRankBelowTheRunsWrites && valuesShownInTheCurrentWrite.Contains(notifiedValue);
 
 		if (writeDepth > 0)
 		{
@@ -508,45 +509,45 @@ sealed class AnimatedValueWriter
 				WritesOutsideTheRunsWritesBelowTheHandlersSpecificityCount++;
 			}
 
-			if (isAnAnswerToTheRunsWrite && doesTheChangeRankBelowTheRunsWrites)
+			if (isANestedWriteOfTheRunsWrite && doesTheChangeRankBelowTheRunsWrites)
 			{
-				answersAwaitedBelowTheRunsWrites--;
-				hasTheRunsLastWriteBeenAnsweredBelowIt = true;
+				nestedWritesAwaitedBelowTheRunsWrites--;
+				hasTheRunsLastWriteGotANestedWriteBelowIt = true;
 			}
-			else if (isAnAnswerToTheRunsWrite)
+			else if (isANestedWriteOfTheRunsWrite)
 			{
-				answersAwaitedAtTheHandlersSpecificity--;
-				hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity = true;
-				answerToTheRunsLastWriteAtTheHandlersSpecificity = notifiedValue;
+				nestedWritesAwaitedAtTheHandlersSpecificity--;
+				hasTheRunsLastWriteGotANestedWriteAtTheHandlersSpecificity = true;
+				valueNestedInTheRunsLastWriteAtTheHandlersSpecificity = notifiedValue;
 			}
 
-			// The writer that answers every value answers at one rank, so under it a write of the other rank is another writer's, also as a frame's only answer
-			if (isAnAnswerToTheRunsWrite && !(doesAWriterAnswerEveryValue && doesTheChangeRankBelowTheRunsWrites != doTheAnswersRankBelowTheRunsWrites))
+			// The handler or binding that changes every value writes at one rank, so under it a write of the other rank is external, also as a frame's only nested write
+			if (isANestedWriteOfTheRunsWrite && !(doesAHandlerOrBindingChangeEveryValue && doesTheChangeRankBelowTheRunsWrites != doTheNestedWritesRankBelowTheRunsWrites))
 			{
-				RecordAnAnswer(notifiedValue);
+				RecordANestedWrite(notifiedValue);
 			}
 			else
 			{
-				RecordAnotherWritersWrite(notifiedValue);
+				RecordAnExternalWrite(notifiedValue);
 			}
 
 			DecideAgainWhetherABindingWritesBack();
 		}
 		else if (writeDepth > 0 && isTheLastNotifiedChangeTheRunsOwn)
 		{
-			// A run that wrote again inside the write gets its own answer
+			// A run that wrote again inside the write gets its own nested write
 			if (!isTheWritesFirstPropertyChanged)
 			{
-				answersAwaitedAtTheHandlersSpecificity++;
-				answersAwaitedBelowTheRunsWrites++;
+				nestedWritesAwaitedAtTheHandlersSpecificity++;
+				nestedWritesAwaitedBelowTheRunsWrites++;
 			}
 
 			// A run's own frame can find a TwoWay binding's equal write-back under it, a new box of the value shown that looks like a lower write's;
 			// only a lower write removes the frame and shows another value (M2)
 			if (doesTheNextChangeRankBelowTheRunsWrites && valueFoundUnderTheRunsWritesByTheNextChange != valueShownBeforeTheLastChange)
 			{
-				wasTheRunsLastWriteAnsweredWithinRoundOffBelowIt = true;
-				lastAnswerThatRanksBelowTheRunsWrites = notifiedValue;
+				didTheRunsLastWriteGetANestedWriteWithinRoundOffBelowIt = true;
+				lastNestedWriteThatRanksBelowTheRunsWrites = notifiedValue;
 			}
 		}
 
@@ -568,48 +569,48 @@ sealed class AnimatedValueWriter
 			return;
 		}
 
-		// A write that finds the box last shown lands over that value or in its place: under a writer that answers below the runs' writes, its second answer
-		// in one drain replaces its first, while a binding's queued answer still lands over a value that a ClearValue revealed
+		// A write that finds the box last shown lands over that value or in its place: under nested writes that change every value and rank below the runs' writes, the second one
+		// in one drain replaces the first, while a binding's queued nested write still lands over a value that a ClearValue revealed
 		var isTheBoxOfTheRuns = boxesWrittenInTheCurrentWrite.Exists(box => ReferenceEquals(box, storedValue));
-		var doesTheChangeReplaceALowerValue = doesTheNextChangeRankBelowTheRunsWrites && doesAWriterAnswerEveryValue && doTheAnswersRankBelowTheRunsWrites;
+		var doesTheChangeReplaceALowerValue = doesTheNextChangeRankBelowTheRunsWrites && doesAHandlerOrBindingChangeEveryValue && doTheNestedWritesRankBelowTheRunsWrites;
 		doesTheNextChangeFindTheBoxLastShown = IsSameStoredValue(storedValue, lastSeenValue);
 		doesTheNextChangeRankBelowTheRunsWrites = !isTheBoxOfTheRuns && (!doesTheNextChangeFindTheBoxLastShown || doesTheChangeReplaceALowerValue);
 
 		valueFoundUnderTheRunsWritesByTheNextChange = (double)storedValue;
 	}
 
-	void RecordAnAnswer(double answer)
+	void RecordANestedWrite(double nestedValue)
 	{
 		if (doesTheNextChangeRankBelowTheRunsWrites)
 		{
-			doesTheAnsweringWriterWriteItsValuesAgain |= lastAnswerThatRanksBelowTheRunsWrites is double previousAnswer && valueFoundUnderTheRunsWritesByTheNextChange != previousAnswer;
-			lastAnswerThatRanksBelowTheRunsWrites = answer;
-			valueLeftOutsideTheBindingsOwnAnswers = answer;
+			doesTheHandlerAlsoWriteTheValuesItLeavesUnchanged |= lastNestedWriteThatRanksBelowTheRunsWrites is double previousNestedValue && valueFoundUnderTheRunsWritesByTheNextChange != previousNestedValue;
+			lastNestedWriteThatRanksBelowTheRunsWrites = nestedValue;
+			valueLeftOutsideTheBindingsOwnNestedWrites = nestedValue;
 		}
 
-		if (doesAWriterAnswerEveryValue)
+		if (doesAHandlerOrBindingChangeEveryValue)
 		{
-			OtherWritersWriteCount++;
-			hasAnotherWriterWrittenInTheChain = true;
-			ForgetTheEqualWritesThatMayBeAnotherWriters();
+			ExternalWriteCount++;
+			hasAnExternalWriteLandedInTheChain = true;
+			ForgetTheEqualWritesThatMayBeExternal();
 		}
 		else
 		{
-			RecordAnotherWritersValue(answer);
+			RecordTheValueOfAnExternalWrite(nestedValue);
 		}
 	}
 
-	void RecordAnotherWritersWrite(double value)
+	void RecordAnExternalWrite(double value)
 	{
-		RecordAnotherWritersValue(value);
-		valueLeftByAnotherWriter = value;
-		valueLeftOutsideTheBindingsOwnAnswers = value;
-		valueLeftByTheLastAnswer = null;
-		lastAnswerThatRanksBelowTheRunsWrites = null;
+		RecordTheValueOfAnExternalWrite(value);
+		valueLeftByAnExternalWrite = value;
+		valueLeftOutsideTheBindingsOwnNestedWrites = value;
+		valueLeftByTheLastNestedWrite = null;
+		lastNestedWriteThatRanksBelowTheRunsWrites = null;
 	}
 
 	// A source that ignores equal values never writes back the value the runs' previous write already gave it
-	void RecordWhetherAWriterAnsweredTheWrite(object? storedValue, double value)
+	void RecordWhetherANestedWriteChangedTheWrite(object? storedValue, double value)
 	{
 		if (storedValue is not double landedValue)
 		{
@@ -620,7 +621,7 @@ sealed class AnimatedValueWriter
 		{
 			if (value != lastWrittenValue)
 			{
-				changedValuesAnsweredWithAnotherValueInARow = 0;
+				changedValuesWithANestedWriteOfAnotherValueInARow = 0;
 			}
 
 			return;
@@ -632,44 +633,44 @@ sealed class AnimatedValueWriter
 			return;
 		}
 
-		RecordAnAnswerWithAnotherValue(landedValue);
+		RecordANestedWriteOfAnotherValue(landedValue);
 	}
 
-	void RecordAnAnswerWithAnotherValue(double answer)
+	void RecordANestedWriteOfAnotherValue(double nestedValue)
 	{
-		wasTheLastWriteAnswered = true;
-		valueLeftByTheLastAnswer = answer;
+		didTheLastWriteGetANestedWriteOfAnotherValue = true;
+		valueLeftByTheLastNestedWrite = nestedValue;
 
-		// A binding's own answers and values that rank below the runs' writes come from two writers, so a streak of one does not go on with the other.
-		// A binding answers first when it answers at all, so a write it answered is its answer
-		var doesTheAnswerRankBelowTheWrite = !hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity && hasTheRunsLastWriteBeenAnsweredBelowIt;
+		// A binding's own nested writes and values that rank below the runs' writes come from two different places, so a streak of one does not go on with the other.
+		// A binding's nested write comes first when it makes one at all, so the nested write of a write that the binding followed is the binding's
+		var isTheNestedWriteOfALowerRank = !hasTheRunsLastWriteGotANestedWriteAtTheHandlersSpecificity && hasTheRunsLastWriteGotANestedWriteBelowIt;
 
-		if (didTheAnswersInARowRankBelowTheRunsWrites != doesTheAnswerRankBelowTheWrite)
+		if (didTheNestedWritesInARowRankBelowTheRunsWrites != isTheNestedWriteOfALowerRank)
 		{
-			changedValuesAnsweredWithAnotherValueInARow = 0;
-			didTheAnswersInARowRankBelowTheRunsWrites = doesTheAnswerRankBelowTheWrite;
+			changedValuesWithANestedWriteOfAnotherValueInARow = 0;
+			didTheNestedWritesInARowRankBelowTheRunsWrites = isTheNestedWriteOfALowerRank;
 		}
 
-		changedValuesAnsweredWithAnotherValueInARow++;
+		changedValuesWithANestedWriteOfAnotherValueInARow++;
 
-		if (!doesAWriterAnswerEveryValue && changedValuesAnsweredWithAnotherValueInARow >= 2)
+		if (!doesAHandlerOrBindingChangeEveryValue && changedValuesWithANestedWriteOfAnotherValueInARow >= 2)
 		{
-			doesAWriterAnswerEveryValue = true;
-			doTheAnswersRankBelowTheRunsWrites = doesTheAnswerRankBelowTheWrite;
-			UnderlyingValue = doTheAnswersRankBelowTheRunsWrites ? valueLeftByAnotherWriter : valueLeftOutsideTheBindingsOwnAnswers;
+			doesAHandlerOrBindingChangeEveryValue = true;
+			doTheNestedWritesRankBelowTheRunsWrites = isTheNestedWriteOfALowerRank;
+			UnderlyingValue = doTheNestedWritesRankBelowTheRunsWrites ? valueLeftByAnExternalWrite : valueLeftOutsideTheBindingsOwnNestedWrites;
 		}
 	}
 
-	// Equal or one rounding step off: a TwoWay binding's write-back of the run's own value, or an answering writer's answer to a value already its own
+	// Equal or one rounding step off: a TwoWay binding's write-back of the run's own value, or a nested write of a value that the handler or binding that changes every value already set
 	void RecordAWriteBackOfTheRunsValue(double landedValue)
 	{
 		wasTheLastWriteWrittenBack = true;
-		changedValuesAnsweredWithAnotherValueInARow = 0;
+		changedValuesWithANestedWriteOfAnotherValueInARow = 0;
 
-		// Over a handler's answers, a TwoWay binding's write-back leaves the handler's last answer under the frames, unless the handler writes every value itself
-		if (!doesAWriterAnswerEveryValue || !doTheAnswersRankBelowTheRunsWrites || doesTheAnsweringWriterWriteItsValuesAgain || wasTheRunsLastWriteAnsweredWithinRoundOffBelowIt)
+		// Over a handler's nested writes, a TwoWay binding's write-back leaves the handler's last nested write under the frames, unless the handler writes every value itself
+		if (!doesAHandlerOrBindingChangeEveryValue || !doTheNestedWritesRankBelowTheRunsWrites || doesTheHandlerAlsoWriteTheValuesItLeavesUnchanged || didTheRunsLastWriteGetANestedWriteWithinRoundOffBelowIt)
 		{
-			valueLeftByTheLastAnswer = landedValue;
+			valueLeftByTheLastNestedWrite = landedValue;
 		}
 	}
 
@@ -677,7 +678,7 @@ sealed class AnimatedValueWriter
 	void DecideAgainWhetherABindingWritesBack()
 	{
 		changedValuesWrittenBackExactlyInARow = 0;
-		hasAnotherWriterWrittenSinceTheLastEqualWrite = true;
+		hasAnExternalWriteLandedSinceTheLastEqualWrite = true;
 
 		if (doesABindingWriteEveryValueBack is false)
 		{
@@ -686,9 +687,9 @@ sealed class AnimatedValueWriter
 	}
 
 	// A binding set, or given its BindingContext, inside the write applies its source's value there, and .NET MAUI then hands that value to the source, which writes it
-	// back (M6): an answer to the frame is applied while the frame is handed over and never gets that write-back (AnimationWriteContract.md, Other writer)
-	bool IsTheAnswerASourcesValueThatABindingWroteBack(object? storedValue) =>
-		hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity && storedValue is double landedValue && landedValue == answerToTheRunsLastWriteAtTheHandlersSpecificity
+	// back (M6): a nested write of the frame is applied while the frame is handed over and never gets that write-back (AnimationWriteContract.md, External write)
+	bool IsTheNestedWriteASourcesValueThatABindingWroteBack(object? storedValue) =>
+		hasTheRunsLastWriteGotANestedWriteAtTheHandlersSpecificity && storedValue is double landedValue && landedValue == valueNestedInTheRunsLastWriteAtTheHandlersSpecificity
 		&& landedValue == lastNotifiedValue && !IsSameStoredValue(storedValue, lastSeenValue);
 
 	// A write within round-off of one the runs made inside the same write can be a TwoWay binding's write-back, which the write's end classifies (AnimationWriteContract.md L2)
@@ -728,7 +729,7 @@ sealed class AnimatedValueWriter
 		if (doesABindingWriteEveryValueBack is false)
 		{
 			var underlyingValueBeforeTheEqualWrite = UnderlyingValue;
-			RecordAnEqualWriteAsAnotherWritersValue(landedValue);
+			RecordAnEqualWriteAsAnExternalWrite(landedValue);
 			underlyingValueBeforeAPossibleFirstWriteBack = underlyingValueBeforeTheEqualWrite;
 			doesABindingWriteEveryValueBack = null;
 			return;
@@ -742,38 +743,38 @@ sealed class AnimatedValueWriter
 
 		underlyingValueBeforeAPossibleFirstWriteBack = null;
 		doesABindingWriteEveryValueBack = true;
-		valueLeftByAnEqualWriteThatMayBeAnotherWriters = isTheNextChangeTheChainsFirst || hasABindingWrittenTwoChangedValuesBackExactly ? null : landedValue;
-		valueLeftByTheFirstEqualWriteAfterAnotherWritersWrite = hasABindingWrittenTwoChangedValuesBackExactly && hasAnotherWriterWrittenSinceTheLastEqualWrite ? landedValue : null;
-		hasAnotherWriterWrittenSinceTheLastEqualWrite = false;
+		valueLeftByAnEqualWriteThatMayBeExternal = isTheNextChangeTheChainsFirst || hasABindingWrittenTwoChangedValuesBackExactly ? null : landedValue;
+		valueLeftByTheFirstEqualWriteAfterAnExternalWrite = hasABindingWrittenTwoChangedValuesBackExactly && hasAnExternalWriteLandedSinceTheLastEqualWrite ? landedValue : null;
+		hasAnExternalWriteLandedSinceTheLastEqualWrite = false;
 	}
 
 	// A binding that writes every value back would have written this one back too
 	void RecordAChangedValueThatNothingWroteBack()
 	{
-		if (valueLeftByAnEqualWriteThatMayBeAnotherWriters is double valueLeftByTheEqualWrite)
+		if (valueLeftByAnEqualWriteThatMayBeExternal is double valueLeftByTheEqualWrite)
 		{
-			RecordAnEqualWriteAsAnotherWritersValue(valueLeftByTheEqualWrite);
+			RecordAnEqualWriteAsAnExternalWrite(valueLeftByTheEqualWrite);
 		}
-		else if (valueLeftByTheFirstEqualWriteAfterAnotherWritersWrite is double valueLeftAfterAnotherWritersWrite)
+		else if (valueLeftByTheFirstEqualWriteAfterAnExternalWrite is double valueLeftAfterAnExternalWrite)
 		{
-			RecordAnEqualWriteAsAnotherWritersValue(valueLeftAfterAnotherWritersWrite);
+			RecordAnEqualWriteAsAnExternalWrite(valueLeftAfterAnExternalWrite);
 		}
 
-		valueLeftByTheFirstEqualWriteAfterAnotherWritersWrite = null;
-		hasAnotherWriterWrittenSinceTheLastEqualWrite = false;
+		valueLeftByTheFirstEqualWriteAfterAnExternalWrite = null;
+		hasAnExternalWriteLandedSinceTheLastEqualWrite = false;
 		changedValuesWrittenBackExactlyInARow = 0;
 		hasABindingWrittenTwoChangedValuesBackExactly = false;
-		valueLeftByAnEqualWriteThatMayBeAnotherWriters = null;
+		valueLeftByAnEqualWriteThatMayBeExternal = null;
 		underlyingValueBeforeAPossibleFirstWriteBack = null;
 		doesABindingWriteEveryValueBack = false;
 	}
 
-	// An equal write of a writer that answers every value is one of its answers
-	void RecordAnEqualWriteAsAnotherWritersValue(double value)
+	// An equal write of a handler or binding that changes every value is one of its nested writes
+	void RecordAnEqualWriteAsAnExternalWrite(double value)
 	{
-		if (!doesAWriterAnswerEveryValue && (!isATranslation || hasAnotherWriterWrittenInTheChain))
+		if (!doesAHandlerOrBindingChangeEveryValue && (!isATranslation || hasAnExternalWriteLandedInTheChain))
 		{
-			RecordAnotherWritersValue(value);
+			RecordTheValueOfAnExternalWrite(value);
 		}
 	}
 
@@ -787,25 +788,25 @@ sealed class AnimatedValueWriter
 
 		if (!IsQueuedBehindAnotherWrite(storedValue))
 		{
-			RecordAnotherWritersWrite(storedValue);
+			RecordAnExternalWrite(storedValue);
 			DecideAgainWhetherABindingWritesBack();
 		}
 	}
 
-	void RecordAnotherWritersValue(double value)
+	void RecordTheValueOfAnExternalWrite(double value)
 	{
 		UnderlyingValue = value;
-		OtherWritersWriteCount++;
-		hasAnotherWriterWrittenInTheChain = true;
-		ForgetTheEqualWritesThatMayBeAnotherWriters();
+		ExternalWriteCount++;
+		hasAnExternalWriteLandedInTheChain = true;
+		ForgetTheEqualWritesThatMayBeExternal();
 	}
 
 	// Returning later to the value from before an earlier equal write would undo a later write
-	void ForgetTheEqualWritesThatMayBeAnotherWriters()
+	void ForgetTheEqualWritesThatMayBeExternal()
 	{
 		underlyingValueBeforeAPossibleFirstWriteBack = null;
-		valueLeftByAnEqualWriteThatMayBeAnotherWriters = null;
-		valueLeftByTheFirstEqualWriteAfterAnotherWritersWrite = null;
+		valueLeftByAnEqualWriteThatMayBeExternal = null;
+		valueLeftByTheFirstEqualWriteAfterAnExternalWrite = null;
 	}
 
 	bool IsSameStoredValue(object? storedValue, object? otherStoredValue) =>

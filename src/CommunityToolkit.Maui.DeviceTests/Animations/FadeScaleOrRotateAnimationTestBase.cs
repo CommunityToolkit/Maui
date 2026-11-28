@@ -4,10 +4,10 @@ using CommunityToolkit.Maui.Behaviors;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-// A "To" animation runs under .NET MAUI's own animation handles, so a run started while another one runs interrupts it without AnimationBehavior's help
-public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBase<TAnimation> where TAnimation : BaseAnimation
+// Fade, Scale and Rotate runs use .NET MAUI's own animation handles, so a run started while another one runs interrupts it without AnimationBehavior's help
+public abstract class FadeScaleOrRotateAnimationTestBase<TAnimation> : AnimationContractTestBase<TAnimation> where TAnimation : BaseAnimation
 {
-	// Longer than the way out of every round-trip To animation here (Fade's is the longest, 800 ms), so the late frame ends it at once
+	// Longer than the way out of every round-trip Fade, Scale or Rotate run here (Fade's is the longest, 800 ms), so the late frame ends it at once
 	protected virtual TimeSpan LateFrameDelay { get; } = TimeSpan.FromMilliseconds(runLength);
 
 	protected abstract string MauiAnimationHandle { get; }
@@ -156,7 +156,7 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
-			// On the UI thread, as from a button's Clicked handler: nothing takes over, so the run returns the view itself
+			// On the UI thread, as from a button's Clicked handler: nothing replaces the run, so it returns the view itself
 			var runTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), view.CancelAnimations);
 
 			await runTask.WaitAsync(waitTimeout);
@@ -166,7 +166,7 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 	}
 
 	[Fact]
-	public async Task AnimationBehaviorTriggeredMidRunTakesOverWithoutReturningTheViewFirst()
+	public async Task AnimationBehaviorTriggeredMidRunRestartsWithoutReturningTheViewFirst()
 	{
 		SetupBuilder();
 
@@ -218,7 +218,7 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 	}
 
 	[Fact]
-	public async Task AnimationBehaviorTriggeredOffTheUIThreadMidRunTakesOverWithoutReturningToRest()
+	public async Task AnimationBehaviorTriggeredOffTheUIThreadMidRunRestartsWithoutReturningToRest()
 	{
 		SetupBuilder();
 
@@ -284,7 +284,7 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
-	public async Task AppsOwnToAnimationHoldingTheCurrentValueTakesOverWithoutTheInterruptedRunReturningTheView(bool shouldCancelAnimationsFirst)
+	public async Task AppsOwnMauiAnimationHoldingTheCurrentValueStartedMidRunKeepsTheInterruptedRunFromReturningTheView(bool shouldCancelAnimationsFirst)
 	{
 		SetupBuilder();
 
@@ -308,7 +308,7 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 						view.CancelAnimations();
 					}
 
-					appRunTask = StartAppsToAnimation(view, appTarget);
+					appRunTask = StartAppsMauiAnimation(view, appTarget);
 				});
 				Assert.NotNull(appRunTask);
 				await Task.WhenAll(runTask, appRunTask).WaitAsync(waitTimeout);
@@ -318,7 +318,7 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 				view.PropertyChanged -= CountOriginalValueWrites;
 			}
 
-			Assert.True(restoreWrites is 0, $"The interrupted run wrote the original value {restoreWrites} time(s) under the app's own To animation; it must leave the view to it.");
+			Assert.True(restoreWrites is 0, $"The interrupted run wrote the original value {restoreWrites} time(s) under the app's own .NET MAUI animation; it must leave the view to it.");
 			var valueAtTheEnd = (double)view.GetValue(PeakProperty);
 			Assert.True(Math.Abs(valueAtTheEnd - appTarget) <= peakTolerance, $"The view ended at {valueAtTheEnd}, expected the app's target {appTarget}.");
 
@@ -392,7 +392,7 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 	}
 
 	[Fact]
-	public async Task AppsOwnToAnimationTakingOverAtTheInterruptedValueMakesTheNextRunReturnToThatValue()
+	public async Task AppsOwnMauiAnimationStartedAtTheInterruptedValueMakesTheNextRunReturnToThatValue()
 	{
 		SetupBuilder();
 
@@ -405,7 +405,7 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 			var interruptedRunTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
 			{
 				interruptedValue = (double)view.GetValue(PeakProperty);
-				appRunTask = StartAppsToAnimation(view, interruptedValue);
+				appRunTask = StartAppsMauiAnimation(view, interruptedValue);
 			});
 			Assert.NotNull(appRunTask);
 			await Task.WhenAll(interruptedRunTask, appRunTask).WaitAsync(waitTimeout);
@@ -451,7 +451,7 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 	}
 
 	[Fact]
-	public async Task RunStartedByTheAppWhenAnotherRunsStartAbortsTheAppsOwnToAnimationReturnsTheViewToItsOriginalValues()
+	public async Task RunStartedByTheAppWhenAnotherRunsStartAbortsTheAppsOwnMauiAnimationReturnsTheViewToItsOriginalValues()
 	{
 		SetupBuilder();
 
@@ -460,7 +460,7 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
 			Task? runStartedByTheAppTask = null;
-			var appRunTask = StartAppsToAnimation(view, (double)view.GetValue(PeakProperty));
+			var appRunTask = StartAppsMauiAnimation(view, (double)view.GetValue(PeakProperty));
 			var appCodeTask = appRunTask.ContinueWith(_ => runStartedByTheAppTask = CreateAnimation().Animate(view), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
 			// The run's start aborts the app's animation, whose continuation starts a run inside that abort
@@ -551,7 +551,7 @@ public abstract class ToAnimationTestBase<TAnimation> : AnimationContractTestBas
 		}
 	}
 
-	protected abstract Task<bool> StartAppsToAnimation(VisualElement view, double target);
+	protected abstract Task<bool> StartAppsMauiAnimation(VisualElement view, double target);
 
 	async Task RunWithAThrowingPropertyChangedHandlerAsync(bool shouldDisableSystemAnimations)
 	{

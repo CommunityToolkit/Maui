@@ -24,22 +24,22 @@ sealed class AnimatedPropertyTracker
 	double? valueLeftByLastAnimation;
 	bool hasChainEnded;
 
-	// The handle of a To animation does not tell a ScaleAnimation's or RotateAnimation's own .NET MAUI animation from the app's ScaleToAsync or RotateToAsync
-	object? runningToAnimation;
+	// The animation handle that a ScaleAnimation or RotateAnimation shares with the app's ScaleToAsync or RotateToAsync does not tell their animations apart
+	object? runningFadeScaleOrRotateAnimation;
 
 	AnimatedPropertyTracker(VisualElement view, BindableProperty property) => Writer = new AnimatedValueWriter(view, property);
 
 	public AnimatedValueWriter Writer { get; }
 
-	public bool IsTheToolkitsToAnimationRunning => runningToAnimation is not null;
+	public bool IsTheToolkitsFadeScaleOrRotateAnimationRunning => runningFadeScaleOrRotateAnimation is not null;
 
 	public static AnimatedPropertyTracker GetOrCreate(VisualElement view, BindableProperty property) =>
 		viewTrackers.GetValue(view, static _ => new()).GetOrAdd(property, (property, view) => new AnimatedPropertyTracker(view, property), view);
 
 	public (int AnimationId, double OriginalValue) StartAnimationAndGetOriginalValue(double currentValue)
 	{
-		// The current value starts a new chain unless an interrupted run left it partially animated for the run that takes over, or a run of the chain is still writing:
-		// a To run that CancelAnimations stopped ends its run a turn before its end write, but its Task, and so the chain, goes on until that write returned
+		// The current value starts a new chain unless an interrupted run left it partially animated for the run that replaced it, or a run of the chain is still writing:
+		// a Fade, Scale or Rotate run that CancelAnimations stopped ends its run a turn before its end write, but its Task, and so the chain, goes on until that write returned
 		if (runningAnimationIds.Count is 0 && !Writer.IsWriting && (hasChainEnded || currentValue != valueLeftByLastAnimation))
 		{
 			originalValue = currentValue;
@@ -54,10 +54,10 @@ sealed class AnimatedPropertyTracker
 
 	public bool IsLatest(int animationId) => animationId == latestAnimationId;
 
-	// A run that started and ended inside this run's own start, such as one a PropertyChanged handler of Swing's anchor write started, took nothing over
-	public bool HasALaterRunTakenOver(int animationId) => animationId != latestAnimationId && runningAnimationIds.Contains(latestAnimationId);
+	// A run that started and ended inside this run's own start, such as one a PropertyChanged handler of Swing's anchor write started, replaced nothing
+	public bool HasALaterRunStarted(int animationId) => animationId != latestAnimationId && runningAnimationIds.Contains(latestAnimationId);
 
-	// Returns false when BindableObject queued the write behind another writer's write that is still being set
+	// Returns false when BindableObject queued the write behind an external write that is still being set
 	public bool TryReturnToUnderlyingValue()
 	{
 		// Before the write, so that a run a PropertyChanged handler of the write starts continues the chain
@@ -82,18 +82,18 @@ sealed class AnimatedPropertyTracker
 		}
 	}
 
-	public void RecordThatAToAnimationStarted(object toAnimation) => runningToAnimation = toAnimation;
+	public void RecordThatAFadeScaleOrRotateAnimationStarted(object fadeScaleOrRotateAnimation) => runningFadeScaleOrRotateAnimation = fadeScaleOrRotateAnimation;
 
-	// A To animation that starts under the same handle aborts the one before it only after it recorded itself
-	public void RecordThatAToAnimationEnded(object toAnimation)
+	// A Fade, Scale or Rotate run that starts under the same handle aborts the one before it only after it recorded itself
+	public void RecordThatAFadeScaleOrRotateAnimationEnded(object fadeScaleOrRotateAnimation)
 	{
-		if (ReferenceEquals(runningToAnimation, toAnimation))
+		if (ReferenceEquals(runningFadeScaleOrRotateAnimation, fadeScaleOrRotateAnimation))
 		{
-			runningToAnimation = null;
+			runningFadeScaleOrRotateAnimation = null;
 		}
 	}
 
-	// An app animation or write that took over at the interrupted value leaves that value at rest, so the next animation must start from it, not from the original value before the interrupted one
+	// An app animation started, or an app write made, at the interrupted value leaves that value at rest, so the next animation must start from it, not from the original value before the interrupted one
 	public void RecordHandOverToApp(int animationId)
 	{
 		if (animationId == latestAnimationId && runningAnimationIds.Count is 0)

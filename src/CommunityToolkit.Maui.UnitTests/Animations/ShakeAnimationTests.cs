@@ -145,7 +145,7 @@ public class ShakeAnimationTests : BaseKeyframeAnimationTests<ShakeAnimation>
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task Animate_WithDefaults_MakesAFinalMovementBackToRestInsteadOfSnapping() => RunOnSingleThreadAsync(async token =>
+	public Task Animate_WithDefaults_MakesAFinalMovementBackToRestInsteadOfJumping() => RunOnSingleThreadAsync(async token =>
 	{
 		var animation = new ShakeAnimation { Length = functionalTestLength };
 		var view = CreateAnimatedView();

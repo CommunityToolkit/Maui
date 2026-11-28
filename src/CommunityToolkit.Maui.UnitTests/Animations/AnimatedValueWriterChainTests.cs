@@ -92,7 +92,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		{ nameof(TadaAnimation), nameof(VisualElement.Scale) },
 	};
 
-	public static TheoryData<string, string> ToAnimationsWithTheirAnimatedProperty { get; } = new()
+	public static TheoryData<string, string> FadeScaleOrRotateAnimationsWithTheirAnimatedProperty { get; } = new()
 	{
 		{ nameof(FadeAnimation), nameof(VisualElement.Opacity) },
 		{ nameof(ScaleAnimation), nameof(VisualElement.Scale) },
@@ -244,7 +244,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(ToAnimationsWithTheirAnimatedProperty))]
+	[MemberData(nameof(FadeScaleOrRotateAnimationsWithTheirAnimatedProperty))]
 	public Task Animate_AfterARunWhosePropertyChangedHandlerThrewAfterAnAppWrite_LeavesTheViewAtTheThrowingFramesValue(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
 	{
 		var property = GetAnimatableProperty(propertyName);
@@ -305,7 +305,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		source.Value = laterSourceValue;
 
 		view.Scale.Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
-		view.Scale.Should().Be(laterSourceValue, "no writer but the two runs wrote the scale, so the binding must stay in charge");
+		view.Scale.Should().Be(laterSourceValue, "nothing but the two runs wrote the scale, so the binding must keep following its source");
 	}, TestContext.Current.CancellationToken);
 
 	// BindableObject drains the app's queued write ahead of the nested run's, so the chain must still see the app's write
@@ -405,16 +405,16 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		source.Value = GetValueTheSourceChangesTo(propertyName);
 
 		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
-		((double)view.GetValue(property)).Should().Be(appsWrittenValue, "a run that another writer wrote during ends at that writer's value, and the app's local write outranks the binding");
+		((double)view.GetValue(property)).Should().Be(appsWrittenValue, "a run during which an external write landed ends at that write's value, and the app's local write outranks the binding");
 
 		// Without the kept ticker the second run's first frame plays inside the first run's write, before the app's write lands
 		if (IsTranslation(propertyName) && shouldKeepTheTickerRunning)
 		{
-			(secondRunsFirstFrameValue - firstRunsFirstFrameValue).Should().BeApproximately(appsWrittenValue - originalValue, precision, "the second run's first frame must ride on the app's value, as the first run's first frame rode on the original value");
+			(secondRunsFirstFrameValue - firstRunsFirstFrameValue).Should().BeApproximately(appsWrittenValue - originalValue, precision, "the second run's first frame must add its offsets to the app's value, as the first run's first frame added its offsets to the original value");
 		}
 	}, TestContext.Current.CancellationToken);
 
-	// The cancelled run restores the value it rides on, which must be the app's value and not the restore that BindableObject drained over it
+	// The cancelled run restores the value it adds its offsets to, which must be the app's value and not the restore that BindableObject drained over it
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[InlineData(nameof(BounceAnimation), nameof(VisualElement.TranslationY))]
 	[InlineData(nameof(ShakeAnimation), nameof(VisualElement.TranslationX))]
@@ -464,7 +464,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		secondRunException.Should().BeAssignableTo<OperationCanceledException>();
 		secondRunTask.IsCanceled.Should().BeTrue();
 		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
-		((double)view.GetValue(property)).Should().Be(appsWrittenValue, "a translation that another writer wrote during the run ends at that writer's value");
+		((double)view.GetValue(property)).Should().Be(appsWrittenValue, "a translation during whose run an external write landed ends at that write's value");
 	}, TestContext.Current.CancellationToken);
 
 	// The app's value that BindableObject drained in the first run's write is older than a value the app writes while the second run plays
@@ -534,7 +534,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 
 		hasTheAppWrittenAgain.Should().BeTrue();
 		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
-		((double)view.GetValue(property)).Should().Be(appsLaterValue, "a translation ends at the value the last other writer wrote during the run");
+		((double)view.GetValue(property)).Should().Be(appsLaterValue, "a translation ends at the value the last external write wrote during the run");
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
@@ -553,7 +553,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 	[InlineData(nameof(BounceAnimation), nameof(BounceAnimation), nameof(VisualElement.TranslationY), true)]
 	[InlineData(nameof(ShakeAnimation), nameof(ShakeAnimation), nameof(VisualElement.TranslationX), true)]
 	[InlineData(nameof(WobbleAnimation), nameof(WobbleAnimation), nameof(VisualElement.TranslationX), true)]
-	public Task Animate_StartedFromAPropertyChangedHandlerWithoutAnAppWrite_LeavesTheBindingInCharge(string firstAnimationName, string secondAnimationName, string propertyName, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
+	public Task Animate_StartedFromAPropertyChangedHandlerWithoutAnAppWrite_LetsTheBindingKeepFollowingItsSource(string firstAnimationName, string secondAnimationName, string propertyName, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
 	{
 		var property = GetAnimatableProperty(propertyName);
 		var view = CreateAnimatedViewWithNonDefaultValues();
@@ -590,7 +590,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		source.Value = laterSourceValueOfTheProperty;
 
 		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
-		((double)view.GetValue(property)).Should().Be(laterSourceValueOfTheProperty, "no writer but the two runs wrote the property, so the binding must stay in charge");
+		((double)view.GetValue(property)).Should().Be(laterSourceValueOfTheProperty, "nothing but the two runs wrote the property, so the binding must keep following its source");
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
@@ -666,7 +666,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		runException.Should().BeAssignableTo<OperationCanceledException>();
 		runTask.IsCanceled.Should().BeTrue();
 		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
-		((double)view.GetValue(property)).Should().Be(appsWrittenValue, "a run that another writer wrote during ends at that writer's value");
+		((double)view.GetValue(property)).Should().Be(appsWrittenValue, "a run during which an external write landed ends at that write's value");
 	}, TestContext.Current.CancellationToken);
 
 	// The run's end must wait for the binding's write to land, or it would overwrite the binding's value
@@ -723,14 +723,14 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 
 		source.Value = laterSourcesValue;
 
-		((double)view.GetValue(property)).Should().Be(laterSourcesValue, "the binding that wrote stays in charge");
+		((double)view.GetValue(property)).Should().Be(laterSourcesValue, "the binding that wrote keeps following its source");
 		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports after a later change");
 	}, TestContext.Current.CancellationToken);
 
 	// BindableObject drains the binding's write inside the animated write, so the restore that starting or cancelling a run there queues lands over the binding's value
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(AnimationsAndWhetherToCancelTheRunAndToKeepTheTickerRunning))]
-	public Task Animate_WhenAPropertyChangedHandlerChangedTheBindingsSourceThenStartedOrCancelledARun_KeepsThePropertyInSyncAndTheBindingInCharge(string animationName, string propertyName, bool shouldCancelTheRun, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
+	public Task Animate_WhenAPropertyChangedHandlerChangedTheBindingsSourceThenStartedOrCancelledARun_KeepsThePropertyInSyncAndTheBindingFollowingItsSource(string animationName, string propertyName, bool shouldCancelTheRun, bool shouldKeepTheTickerRunning) => RunOnSingleThreadAsync(async token =>
 	{
 		var property = GetAnimatableProperty(propertyName);
 		var view = CreateAnimatedViewWithNonDefaultValues();
@@ -779,8 +779,8 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		hasChangedTheSource.Should().BeTrue();
 		AssertTheFirstRunEndedAsAsked(firstRunException, shouldCancelTheRun);
 		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
-		endValue.Should().Be(valueTheSourceChangesToInTheHandler, "a run ends at the value the last other writer wrote during the run");
-		((double)view.GetValue(property)).Should().Be(laterSourceValueOfTheProperty, "a binding that wrote the property during the run stays in charge");
+		endValue.Should().Be(valueTheSourceChangesToInTheHandler, "a run ends at the value the last external write wrote during the run");
+		((double)view.GetValue(property)).Should().Be(laterSourceValueOfTheProperty, "a binding that wrote the property during the run keeps following its source");
 	}, TestContext.Current.CancellationToken);
 
 	// BindableObject drains the handler's writes in the handler's order, before or after the restore that starting or cancelling a run queues
@@ -860,7 +860,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		AssertTheFirstRunEndedAsAsked(firstRunException, shouldCancelTheRun);
 		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
 		((double)view.GetValue(property)).Should().Be(endValue, "the run ends at the app's local value, which outranks a OneWay binding");
-		endValue.Should().Be(appsWrittenValue, "the app's local value outranks the binding's, and a run ends at the value another writer left");
+		endValue.Should().Be(appsWrittenValue, "the app's local value outranks the binding's, and a run ends at the value an external write left");
 	}, TestContext.Current.CancellationToken);
 
 	// A TwoWay binding writes each value that lands in the drain back to its source, and BindableObject drains those writes after the animation's own
@@ -922,15 +922,15 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 
 		if (IsTranslation(propertyName))
 		{
-			endValue.Should().Be(valueTheSourceChangesToInTheHandler, "a translation ends at the value the last other writer wrote during the run");
-			((double)view.GetValue(property)).Should().Be(laterSourceValueOfTheProperty, "a binding that wrote the translation during the run stays in charge");
+			endValue.Should().Be(valueTheSourceChangesToInTheHandler, "a translation ends at the value the last external write wrote during the run");
+			((double)view.GetValue(property)).Should().Be(laterSourceValueOfTheProperty, "a binding that wrote the translation during the run keeps following its source");
 		}
 	}, TestContext.Current.CancellationToken);
 
 	// A clear raises PropertyChanged without writing to a TwoWay binding's source, and the value it shows can already be the original value
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(NonTranslationAnimationsWithEveryWriteBetweenFramesAndWhetherTheSourceIgnoresAnEqualValue))]
-	public Task Animate_CancelledAfterAnotherWriterWroteBetweenFrames_ReturnsTheViewAndATwoWayBindingsSourceToTheOtherWritersValue(string animationName, string propertyName, WriteBetweenFrames writeBetweenFrames, bool shouldTheSourceIgnoreAnEqualValue) => RunOnSingleThreadAsync(async token =>
+	public Task Animate_CancelledAfterAnExternalWriteBetweenFrames_ReturnsTheViewAndATwoWayBindingsSourceToThatValue(string animationName, string propertyName, WriteBetweenFrames writeBetweenFrames, bool shouldTheSourceIgnoreAnEqualValue) => RunOnSingleThreadAsync(async token =>
 	{
 		var property = GetAnimatableProperty(propertyName);
 		var view = CreateAnimatedViewWithNonDefaultValues();
@@ -961,7 +961,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		hasWrittenBetweenFrames.Should().BeTrue();
 		runException.Should().BeAssignableTo<OperationCanceledException>();
 		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
-		((double)view.GetValue(property)).Should().Be(appsValue, "a cancelled run that another writer wrote during ends at that writer's value");
+		((double)view.GetValue(property)).Should().Be(appsValue, "a cancelled run during which an external write landed ends at that write's value");
 		source.Value.Should().Be(appsValue, "a TwoWay binding's source must hold the value the view shows");
 	}, TestContext.Current.CancellationToken);
 
@@ -1155,10 +1155,10 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		source.Value.Should().Be(valueOfTheRunsLastChange, "the source keeps the value of the run's last change, which the clear never writes");
 	}, TestContext.Current.CancellationToken);
 
-	// The run re-asserts its end only after another writer moved the view; a TwoWay binding's write-back of the run's own values is not one
+	// The run re-asserts its end only after an external write moved the view; a TwoWay binding's write-back of the run's own values is not one
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(AnimationsWithAnAnimatedProperty))]
-	public Task Animate_TwoWayBoundWithoutAnotherWriter_RaisesThePropertyChangedSequenceOfAViewWithALocalValue(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
+	public Task Animate_TwoWayBoundWithoutAnExternalWrite_RaisesThePropertyChangedSequenceOfAViewWithALocalValue(string animationName, string propertyName) => RunOnSingleThreadAsync(async token =>
 	{
 		var property = GetAnimatableProperty(propertyName);
 		var viewWithALocalValue = CreateAnimatedViewWithNonDefaultValues();
@@ -1174,14 +1174,14 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		source.Value.Should().Be((double)twoWayBoundView.GetValue(property), "a TwoWay binding's source must hold the value the view shows");
 	}, TestContext.Current.CancellationToken);
 
-	// Such a binding writes back only from then on, so its write-backs of the run's frames are not another writer's equal writes (AnimationWriteContract.md, Other writer)
+	// Such a binding writes back only from then on, so its write-backs of the run's frames are not external equal writes (AnimationWriteContract.md, External write)
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(AnimationsWithEveryWayATwoWayBindingStartsMidRun))]
 	public Task Animate_TwoWayBindingThatStartsWritingBackMidRun_EndsAtTheBindingsValue(string animationName, string propertyName, TwoWayBindingStartedMidRun bindingStart) => RunOnSingleThreadAsync(async token =>
 	{
 		const double endTolerance = 1e-9;
 		var property = GetAnimatableProperty(propertyName);
-		var largestDistanceOfARunWithoutAnotherWriter = await MeasureTheLargestDistanceFromTheOriginalValueAsync(animationName, property, token);
+		var largestDistanceOfARunWithoutAnExternalWrite = await MeasureTheLargestDistanceFromTheOriginalValueAsync(animationName, property, token);
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var bindingsValue = GetValueOfATwoWayBindingThatStartsMidRun(propertyName);
 		var source = new BindingSource { Value = bindingsValue };
@@ -1227,19 +1227,19 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 
 		hasTheBindingStarted.Should().BeTrue("the binding must start while the run plays");
 		originalValue.Should().NotBe(bindingsValue, "the end must tell the binding's value from the original value");
-		((double)view.GetValue(property)).Should().BeApproximately(bindingsValue, endTolerance, "a run that a binding wrote during ends at the binding's value (AnimationWriteContract.md P2-other-writer)");
+		((double)view.GetValue(property)).Should().BeApproximately(bindingsValue, endTolerance, "a run that a binding wrote during ends at the binding's value (AnimationWriteContract.md P2-external-write)");
 		lastNotifiedValue.Should().BeApproximately(bindingsValue, endTolerance, "the platform view must see the value the view reports");
 		source.Value.Should().BeApproximately(bindingsValue, endTolerance, "a TwoWay binding's source must hold the value the view shows");
 
 		if (IsTranslation(propertyName))
 		{
-			valuesNotifiedSinceTheBindingStarted.Should().OnlyContain(value => Math.Abs(value - bindingsValue) <= largestDistanceOfARunWithoutAnotherWriter + endTolerance,
-				"a translation rides on the binding's value without drifting away from it");
+			valuesNotifiedSinceTheBindingStarted.Should().OnlyContain(value => Math.Abs(value - bindingsValue) <= largestDistanceOfARunWithoutAnExternalWrite + endTolerance,
+				"a translation adds its offsets to the binding's value without drifting away from it");
 		}
 	}, TestContext.Current.CancellationToken);
 
-	// Started inside a frame's write with a source that holds that frame, such a binding's first write-back is an equal write, which looks like another writer's
-	// until the next changed value is written back too (AnimationWriteContract.md, Other writer)
+	// Started inside a frame's write with a source that holds that frame, such a binding's first write-back is an equal write, which looks like an external equal write
+	// until the next changed value is written back too (AnimationWriteContract.md, External write)
 	[Theory]
 	[MemberData(nameof(AnimationsWithEveryWayATwoWayBindingStartsMidRunEveryEndAndTickerTiming))]
 	public void Animate_TwoWayBindingWhoseSourceHoldsTheFrameStartedInsideThatFramesPropertyChanged_EndsAtTheOriginalValueOrTheBindingsValue(string animationName, TwoWayBindingStartedMidRun bindingStart, EndOfTheRun endOfTheRun, string tickerTimingName)
@@ -1248,7 +1248,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
-		var largestDistanceOfARunWithoutAnotherWriter = MeasureTheLargestDistanceFromTheOriginalValue(animation, timing, view => PrepareATwoWayBindingThatStartsMidRun(view, property, bindingStart));
+		var largestDistanceOfARunWithoutAnExternalWrite = MeasureTheLargestDistanceFromTheOriginalValue(animation, timing, view => PrepareATwoWayBindingThatStartsMidRun(view, property, bindingStart));
 		using var rig = new ManualFrameRig(timing);
 		PrepareATwoWayBindingThatStartsMidRun(rig.View, property, bindingStart);
 		var originalValue = rig.GetValue(property);
@@ -1280,7 +1280,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		rig.PumpQuietFrames();
 
 		var endValue = rig.GetValue(property);
-		var description = FormattableString.Invariant($"{animation}, binding started {bindingStart} with {bindingsValue}, {endOfTheRun}: original {originalValue}, {rig.DescribeSync(property)}, source {source?.Value}, largest distance {largestDistance} (a run alone {largestDistanceOfARunWithoutAnotherWriter}), {runTask.Status}");
+		var description = FormattableString.Invariant($"{animation}, binding started {bindingStart} with {bindingsValue}, {endOfTheRun}: original {originalValue}, {rig.DescribeSync(property)}, source {source?.Value}, largest distance {largestDistance} (a run alone {largestDistanceOfARunWithoutAnExternalWrite}), {runTask.Status}");
 		Assert.NotNull(source);
 		Assert.True(Math.Abs(endValue - originalValue) <= endTolerance || Math.Abs(endValue - bindingsValue) <= endTolerance, "the run ends at the original value or at the binding's value: " + description);
 		Assert.True(Math.Abs(source.Value - endValue) <= endTolerance, "the source holds the value the view shows: " + description);
@@ -1289,7 +1289,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 
 		if (MatrixValues.IsTranslation(property))
 		{
-			Assert.True(largestDistance <= largestDistanceOfARunWithoutAnotherWriter + endTolerance, "a translation does not drift away: " + description);
+			Assert.True(largestDistance <= largestDistanceOfARunWithoutAnExternalWrite + endTolerance, "a translation does not drift away: " + description);
 		}
 	}
 
@@ -1302,7 +1302,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
-		var largestDistanceOfARunWithoutAnotherWriter = MeasureTheLargestDistanceFromTheOriginalValue(animation, timing, _ => { });
+		var largestDistanceOfARunWithoutAnExternalWrite = MeasureTheLargestDistanceFromTheOriginalValue(animation, timing, _ => { });
 		using var rig = new ManualFrameRig(timing);
 		var originalValue = rig.GetValue(property);
 		var source = new SourceThatStartsRaisingPropertyChangedLater { Value = originalValue };
@@ -1315,7 +1315,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		rig.PumpUntil(() => runTask.IsCompleted && rig.View.GetTickingAnimationCount() is 0, () => source.IsRaisingPropertyChanged |= rig.FrameCount >= frameToActOn);
 		rig.PumpQuietFrames();
 
-		var description = FormattableString.Invariant($"{animation}: original {originalValue}, {rig.DescribeSync(property)}, source {source.Value}, largest distance {largestDistance} (a run alone {largestDistanceOfARunWithoutAnotherWriter})");
+		var description = FormattableString.Invariant($"{animation}: original {originalValue}, {rig.DescribeSync(property)}, source {source.Value}, largest distance {largestDistance} (a run alone {largestDistanceOfARunWithoutAnExternalWrite})");
 		Assert.True(Math.Abs(rig.GetValue(property) - originalValue) <= endTolerance, "a run that nothing else wrote returns to the original value: " + description);
 		Assert.Equal(rig.GetValue(property), source.Value);
 		Assert.True(rig.IsInSync(property), description);
@@ -1324,7 +1324,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 
 		if (MatrixValues.IsTranslation(property))
 		{
-			Assert.True(largestDistance <= largestDistanceOfARunWithoutAnotherWriter + endTolerance, "a translation does not drift away: " + description);
+			Assert.True(largestDistance <= largestDistanceOfARunWithoutAnExternalWrite + endTolerance, "a translation does not drift away: " + description);
 		}
 	}
 
@@ -1366,7 +1366,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 		view.AbortAnimation(tickerKeeperHandle);
 
 		runException.Should().BeAssignableTo<OperationCanceledException>();
-		((double)view.GetValue(property)).Should().Be((double)property.DefaultValue, "the clear is another writer's write, which the cancelled run ends at");
+		((double)view.GetValue(property)).Should().Be((double)property.DefaultValue, "the clear is an external write, which the cancelled run ends at");
 		((double)view.GetValue(property)).Should().Be(lastNotifiedValue, "the platform view must see the value the view reports");
 	}, TestContext.Current.CancellationToken);
 

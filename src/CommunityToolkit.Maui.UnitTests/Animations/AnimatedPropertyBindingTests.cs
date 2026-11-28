@@ -156,7 +156,7 @@ public class AnimatedPropertyBindingTests : BaseAnimationTest
 	}
 
 	[Fact]
-	public void SetValueFromRenderer_OverAManualWriteThatOutranksTheBinding_LeavesTheManualWriteInCharge()
+	public void SetValueFromRenderer_OverAManualWriteThatOutranksTheBinding_KeepsTheManualWriteAboveTheBinding()
 	{
 		var view = new Label();
 		var source = BindOneWay(view, VisualElement.ScaleProperty);

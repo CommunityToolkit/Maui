@@ -95,7 +95,7 @@ public class HeartbeatAnimationTests : BaseKeyframeAnimationTests<HeartbeatAnima
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task Animate_EasesBackToTheOriginalScaleInsteadOfSnapping() => RunOnSingleThreadAsync(async token =>
+	public Task Animate_EasesBackToTheOriginalScaleInsteadOfJumping() => RunOnSingleThreadAsync(async token =>
 	{
 		var animation = CreateFunctionalAnimation();
 		var view = CreateAnimatedViewWithNonDefaultValues();

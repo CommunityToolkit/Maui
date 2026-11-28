@@ -32,11 +32,11 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		RoundingConverterOverASourceThatPosts,
 	}
 
-	public enum LocalAnswer
+	public enum LocalNestedWrite
 	{
-		SnapsEveryChangeToHalfUnits,
-		SnapsEveryChangeToThirdsOfAUnit,
-		AnswersOnceWithAThirdOfAUnitMore,
+		RoundsEveryChangeToHalfUnits,
+		RoundsEveryChangeToThirdsOfAUnit,
+		WritesOnceWithAThirdOfAUnitMore,
 	}
 
 	public enum Ending
@@ -61,7 +61,7 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 
 	public static TheoryData<string, ConvertingSource, int, string> TranslationsWithIntViewModelsTriggerCountsAndTickerTiming { get; } = BuildAnimationBehaviorRows();
 
-	public static TheoryData<string, LocalAnswer, ConvertingSource, Ending, string> TranslationsWithEveryLocalAnswerWholeUnitSourceEndingAndTickerTiming { get; } = BuildLocalAnswerRows();
+	public static TheoryData<string, LocalNestedWrite, ConvertingSource, Ending, string> TranslationsWithEveryLocalNestedWriteWholeUnitSourceEndingAndTickerTiming { get; } = BuildRowsOfLocalNestedWrites();
 
 	public static TheoryData<string, WriteBetweenFrames, string> TranslationsWithEveryWriteBetweenFramesAndTickerTiming { get; } = BuildWriteBetweenFramesRows();
 
@@ -88,15 +88,15 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		Assert.True(played.SourceValue == played.EndValue, "P0-b: " + description);
 		Assert.Equal(TaskStatus.RanToCompletion, played.Status);
 
-		// An equal write between frames already holds the run's offset, so the translation must not ride on it (AnimationWriteContract.md, Translation frames)
+		// An equal write between frames already holds the run's offset, so the translation must not add its offsets to it (AnimationWriteContract.md, Translation frames)
 		if (MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.Translation)
 		{
-			Assert.True(played.LargestDistanceFromTheOriginalValue <= largestDistanceOfARunAlone + 1e-9, "the translation rode on the frame written again: " + description);
+			Assert.True(played.LargestDistanceFromTheOriginalValue <= largestDistanceOfARunAlone + 1e-9, "the translation added its offsets to the frame written again: " + description);
 		}
 	}
 
 	// A source that converts each value and posts its PropertyChanged makes .NET MAUI write the frame it rounded again between frames, which a translation
-	// must not ride on: it already holds the run's offset (AnimationWriteContract.md L9, Translation frames)
+	// must not add its offsets to: it already holds the run's offset (AnimationWriteContract.md L9, Translation frames)
 	[Theory]
 	[MemberData(nameof(AnimationsWithEveryConvertingSourceEndingAndTickerTiming))]
 	public void Animate_TwoWaySourceThatConvertsEveryValueAndPostsItsPropertyChanged_EndsAtTheFrameItWroteAgainWithTranslationsWithinTheirOffsets(string animationName, ConvertingSource convertingSource, Ending ending, string tickerTimingName)
@@ -105,7 +105,7 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
 		var largestDistanceOfARunAlone = PlayAlone(animation, timing);
 		var played = PlayUnderAConvertingSource(animation, convertingSource, ending, timing);
-		var step = GetTheStepOfTheAnswers(convertingSource);
+		var step = GetTheStepOfTheNestedWrites(convertingSource);
 		var description = FormattableString.Invariant($"{animation}, a source that {convertingSource}, {ending}: original {played.OriginalValue}, end {played.EndValue} (expected {played.LastValueWrittenAgainBeforeTheEnd}), source {played.SourceValue}, {played.Sync}, largest distance {played.LargestDistanceFromTheOriginalValue} (a run alone {largestDistanceOfARunAlone}, step {step}), {played.Status}");
 
 		Assert.True(played.EndValue == played.LastValueWrittenAgainBeforeTheEnd, "limit L9: " + description);
@@ -115,7 +115,7 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 
 		if (MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.Translation)
 		{
-			Assert.True(played.LargestDistanceFromTheOriginalValue <= largestDistanceOfARunAlone + step + 1e-9, "the translation rode on its own frames written again: " + description);
+			Assert.True(played.LargestDistanceFromTheOriginalValue <= largestDistanceOfARunAlone + step + 1e-9, "the translation added its offsets to its own frames written again: " + description);
 		}
 	}
 
@@ -175,16 +175,16 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		Assert.Empty(rig.EscapedExceptions);
 		Assert.True(rig.IsInSync(property), description);
 		Assert.True(readSource() == rig.GetValue(property), "P0-b: " + description);
-		Assert.True(largestDistanceOfEachRun.TrueForAll(distance => distance <= largestDistanceOfARunAlone + GetTheStepOfTheAnswers(intViewModel) + 1e-9), "a run rode on its own frames written again: " + description);
+		Assert.True(largestDistanceOfEachRun.TrueForAll(distance => distance <= largestDistanceOfARunAlone + GetTheStepOfTheNestedWrites(intViewModel) + 1e-9), "a run added its offsets to its own frames written again: " + description);
 	}
 
-	// A handler's local answer inside a frame already holds the run's offset, and so does the source's posted write-back of that answer between frames
+	// A handler's local nested write inside a frame already holds the run's offset, and so does the source's posted write-back of that value between frames
 	// (AnimationWriteContract.md, Translation frames)
 	[Theory]
-	[MemberData(nameof(TranslationsWithEveryLocalAnswerWholeUnitSourceEndingAndTickerTiming))]
-	public void Animate_HandlerThatAnswersFramesWithALocalValueUnderAWholeUnitSourceThatPosts_KeepsTheTranslationWithinItsOffsets(string animationName, LocalAnswer localAnswer, ConvertingSource wholeUnitSource, Ending ending, string tickerTimingName)
+	[MemberData(nameof(TranslationsWithEveryLocalNestedWriteWholeUnitSourceEndingAndTickerTiming))]
+	public void Animate_HandlerThatChangesFramesWithALocalValueUnderAWholeUnitSourceThatPosts_KeepsTheTranslationWithinItsOffsets(string animationName, LocalNestedWrite localNestedWrite, ConvertingSource wholeUnitSource, Ending ending, string tickerTimingName)
 	{
-		const int frameOfTheOneTimeAnswer = 3;
+		const int frameOfTheOneTimeNestedWrite = 3;
 		const int frameOfTheCancellation = 7;
 		const double thirdOfAUnit = 1.0 / 3;
 
@@ -198,7 +198,7 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		var readSource = BindAConvertingSource(view, property, wholeUnitSource, originalValue, _ => { });
 		rig.RunPostedWork();
 
-		var answers = new List<(double Frame, double Answer)>();
+		var nestedWrites = new List<(double Frame, double NestedValue)>();
 		var notifiedValues = new List<double>();
 		var largestDistance = 0.0;
 		view.PropertyChanged += (_, e) =>
@@ -211,18 +211,18 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 			var value = rig.GetValue(property);
 			notifiedValues.Add(value);
 			largestDistance = Math.Max(largestDistance, Math.Abs(value - originalValue));
-			var answer = localAnswer switch
+			var nestedWrite = localNestedWrite switch
 			{
-				LocalAnswer.SnapsEveryChangeToHalfUnits => Math.Round(value * 2) / 2,
-				LocalAnswer.SnapsEveryChangeToThirdsOfAUnit => Math.Round(value * 3) / 3,
-				_ when answers.Count is 0 && rig.IsFiringAFrame && rig.FrameCount >= frameOfTheOneTimeAnswer => value + thirdOfAUnit,
+				LocalNestedWrite.RoundsEveryChangeToHalfUnits => Math.Round(value * 2) / 2,
+				LocalNestedWrite.RoundsEveryChangeToThirdsOfAUnit => Math.Round(value * 3) / 3,
+				_ when nestedWrites.Count is 0 && rig.IsFiringAFrame && rig.FrameCount >= frameOfTheOneTimeNestedWrite => value + thirdOfAUnit,
 				_ => value
 			};
 
-			if (answer != value)
+			if (nestedWrite != value)
 			{
-				answers.Add((value, answer));
-				view.SetValue(property, answer);
+				nestedWrites.Add((value, nestedWrite));
+				view.SetValue(property, nestedWrite);
 			}
 		};
 
@@ -237,23 +237,23 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		});
 		rig.PumpQuietFrames();
 
-		var stepOfTheAnswers = localAnswer is LocalAnswer.SnapsEveryChangeToHalfUnits ? 0.5 : thirdOfAUnit;
-		var allowedDistance = largestDistanceOfARunAlone + stepOfTheAnswers + GetTheStepOfTheAnswers(wholeUnitSource);
-		var description = FormattableString.Invariant($"{animation}, a handler that {localAnswer} under a source that {wholeUnitSource}, {ending}: original {originalValue}, answers {string.Join(", ", answers.Select(answer => FormattableString.Invariant($"{answer.Frame}->{answer.Answer}")))}, end {rig.GetValue(property)}, source {readSource()}, largest distance {largestDistance} (allowed {allowedDistance}: a run alone {largestDistanceOfARunAlone}), {rig.DescribeSync(property)}, {runTask.Status}, values {JoinInvariant(notifiedValues)}");
+		var stepOfTheNestedWrites = localNestedWrite is LocalNestedWrite.RoundsEveryChangeToHalfUnits ? 0.5 : thirdOfAUnit;
+		var allowedDistance = largestDistanceOfARunAlone + stepOfTheNestedWrites + GetTheStepOfTheNestedWrites(wholeUnitSource);
+		var description = FormattableString.Invariant($"{animation}, a handler that {localNestedWrite} under a source that {wholeUnitSource}, {ending}: original {originalValue}, nested writes {string.Join(", ", nestedWrites.Select(nestedWrite => FormattableString.Invariant($"{nestedWrite.Frame}->{nestedWrite.NestedValue}")))}, end {rig.GetValue(property)}, source {readSource()}, largest distance {largestDistance} (allowed {allowedDistance}: a run alone {largestDistanceOfARunAlone}), {rig.DescribeSync(property)}, {runTask.Status}, values {JoinInvariant(notifiedValues)}");
 
-		Assert.NotEmpty(answers);
+		Assert.NotEmpty(nestedWrites);
 		Assert.Empty(rig.EscapedExceptions);
 		Assert.True(rig.IsInSync(property), "P0-a: " + description);
 		Assert.True(readSource() == rig.GetValue(property), "P0-b: " + description);
 		Assert.Equal(ending is Ending.NaturalEnd ? TaskStatus.RanToCompletion : TaskStatus.Canceled, runTask.Status);
-		Assert.True(largestDistance <= allowedDistance + 1e-9, "the translation rode on the source's write-back of the handler's answer: " + description);
+		Assert.True(largestDistance <= allowedDistance + 1e-9, "the translation added its offsets to the source's write-back of the handler's nested write: " + description);
 	}
 
 	// A TwoWay binding's write between frames less than a whole unit from the frame is the frame written again, as a source that stores whole units or finer and posts its
-	// PropertyChanged writes it; any other write between frames moves the ride base, a coarser source's answer too (AnimationWriteContract.md, Translation frames)
+	// PropertyChanged writes it; any other write between frames moves the value under the offsets, a coarser source's value too (AnimationWriteContract.md, Translation frames)
 	[Theory]
 	[MemberData(nameof(TranslationsWithEveryWriteBetweenFramesAndTickerTiming))]
-	public void Animate_PostingTwoWaySourceThatWritesBetweenFrames_RidesOnlyOnWritesAWholeUnitOrMoreFromTheValueShown(string animationName, WriteBetweenFrames writeBetweenFrames, string tickerTimingName)
+	public void Animate_PostingTwoWaySourceThatWritesBetweenFrames_AddsItsOffsetsOnlyToWritesAWholeUnitOrMoreFromTheValueShown(string animationName, WriteBetweenFrames writeBetweenFrames, string tickerTimingName)
 	{
 		const int frameOfTheAppsWrite = 3;
 		const double wholeUnit = 1;
@@ -275,16 +275,16 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		view.SetBinding(property, new Binding(nameof(SourceThatNotifiesAgain.Value), BindingMode.TwoWay, source: source));
 		rig.RunPostedWork();
 
-		var expectedRideBase = originalValue;
+		var expectedValueUnderTheOffsets = originalValue;
 		var valueShownAfterTheLastFrame = originalValue;
 		var hasTheAppWritten = step > 1;
 		var frames = new Dictionary<int, double>();
-		var expectedRideBases = new Dictionary<int, double>();
+		var expectedValuesUnderTheOffsets = new Dictionary<int, double>();
 		source.PostedPropertyChangedRaised += value =>
 		{
 			if (Math.Abs(value - valueShownAfterTheLastFrame) >= wholeUnit)
 			{
-				expectedRideBase = value;
+				expectedValueUnderTheOffsets = value;
 			}
 		};
 
@@ -294,7 +294,7 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 			if (e.PropertyName == property.PropertyName && rig.IsFiringAFrame)
 			{
 				frames[rig.FrameCount] = rig.GetValue(property);
-				expectedRideBases[rig.FrameCount] = expectedRideBase;
+				expectedValuesUnderTheOffsets[rig.FrameCount] = expectedValueUnderTheOffsets;
 				valueShownAfterTheLastFrame = rig.GetValue(property);
 			}
 		};
@@ -319,8 +319,8 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		rig.PumpQuietFrames();
 
 		// The frame in which the run ends holds its end write too, the frame written again (limit L9)
-		var mismatches = frames.Where(frame => frame.Key < frameOfTheEnd && frame.Value != framesAlone[frame.Key] + (expectedRideBases[frame.Key] - originalValue))
-			.Select(frame => FormattableString.Invariant($"frame {frame.Key}: {frame.Value}, expected {framesAlone[frame.Key] + (expectedRideBases[frame.Key] - originalValue)} (ride base {expectedRideBases[frame.Key]})"));
+		var mismatches = frames.Where(frame => frame.Key < frameOfTheEnd && frame.Value != framesAlone[frame.Key] + (expectedValuesUnderTheOffsets[frame.Key] - originalValue))
+			.Select(frame => FormattableString.Invariant($"frame {frame.Key}: {frame.Value}, expected {framesAlone[frame.Key] + (expectedValuesUnderTheOffsets[frame.Key] - originalValue)} (value under the offsets {expectedValuesUnderTheOffsets[frame.Key]})"));
 		var description = FormattableString.Invariant($"{animation}, {writeBetweenFrames}: original {originalValue}, frames {string.Join(", ", frames.OrderBy(frame => frame.Key).Select(frame => frame.Value))}, {rig.DescribeSync(property)}, source {source.Value}, {runTask.Status}");
 		Assert.True(hasTheAppWritten, description);
 		Assert.True(frames.Count > frameOfTheAppsWrite, description);
@@ -330,11 +330,11 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
 	}
 
-	// The app's TranslateToAsync writes local values, which the seeker rides on, while the int view model's posted answers to the seeker's frames are its frames written again
+	// The app's TranslateToAsync writes local values, which the keyframe animation adds its offsets to, while the int view model's posted write-backs of the keyframe animation's frames are its frames written again
 	// (AnimationWriteContract.md, Translation frames)
 	[Theory]
 	[MemberData(nameof(TranslationsWithTickerTiming))]
-	public void Animate_SeekerOverTheAppsTranslateToAsyncUnderAnIntViewModelThatPosts_RidesOnlyOnTheTranslateToAsync(string animationName, string tickerTimingName)
+	public void Animate_KeyframeAnimationOverTheAppsTranslateToAsyncUnderAnIntViewModelThatPosts_AddsItsOffsetsOnlyToTheTranslateToAsync(string animationName, string tickerTimingName)
 	{
 		const double translateToDistance = 40;
 		const uint translateToLength = 100;
@@ -373,19 +373,19 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		rig.PumpUntil(() => runTask.IsCompleted && translateToTask.IsCompleted && view.GetTickingAnimationCount() is 0);
 		rig.PumpQuietFrames();
 
-		var step = GetTheStepOfTheAnswers(ConvertingSource.IntViewModelThatPosts);
+		var step = GetTheStepOfTheNestedWrites(ConvertingSource.IntViewModelThatPosts);
 		var lowestAllowed = originalValue - largestDistanceOfARunAlone - step;
 		var highestAllowed = target + largestDistanceOfARunAlone + step;
 		var description = FormattableString.Invariant($"{animation} over the app's TranslateToAsync from {originalValue} to {target} under an int view model that posts: values {string.Join(", ", notifiedValues)} (after the TranslateToAsync ended: {string.Join(", ", valuesNotifiedAfterTheTranslateToAsyncEnded)}), {rig.DescribeSync(property)}, source {viewModel.Value}, run {runTask.Status}, TranslateToAsync {translateToTask.Status}");
 
 		Assert.Empty(rig.EscapedExceptions);
-		Assert.True(notifiedValues.TrueForAll(value => value >= lowestAllowed && value <= highestAllowed), "the run rode on its own frames written again: " + description);
-		Assert.True(valuesNotifiedAfterTheTranslateToAsyncEnded.TrueForAll(value => Math.Abs(value - target) <= largestDistanceOfARunAlone + step), "after the TranslateToAsync ended the run rode on its own frames written again: " + description);
+		Assert.True(notifiedValues.TrueForAll(value => value >= lowestAllowed && value <= highestAllowed), "the run added its offsets to its own frames written again: " + description);
+		Assert.True(valuesNotifiedAfterTheTranslateToAsyncEnded.TrueForAll(value => Math.Abs(value - target) <= largestDistanceOfARunAlone + step), "after the TranslateToAsync ended the run added its offsets to its own frames written again: " + description);
 		Assert.True(rig.IsInSync(property), description);
 		Assert.True(viewModel.Value == rig.GetValue(property), "P0-b: " + description);
 	}
 
-	static double GetTheStepOfTheAnswers(ConvertingSource convertingSource) => convertingSource switch
+	static double GetTheStepOfTheNestedWrites(ConvertingSource convertingSource) => convertingSource switch
 	{
 		ConvertingSource.FloatViewModelThatPosts => 1e-4,
 		ConvertingSource.HalfStepSourceThatPosts => 0.5,
@@ -549,14 +549,14 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		return rows;
 	}
 
-	static TheoryData<string, LocalAnswer, ConvertingSource, Ending, string> BuildLocalAnswerRows()
+	static TheoryData<string, LocalNestedWrite, ConvertingSource, Ending, string> BuildRowsOfLocalNestedWrites()
 	{
 		ConvertingSource[] wholeUnitSources = [ConvertingSource.IntViewModelThatPosts, ConvertingSource.IntViewModelWithATruncatingConverterThatPosts, ConvertingSource.RoundingConverterOverASourceThatPosts, ConvertingSource.FlooringSourceThatPosts, ConvertingSource.CeilingSourceThatPosts];
-		var rows = new TheoryData<string, LocalAnswer, ConvertingSource, Ending, string>();
+		var rows = new TheoryData<string, LocalNestedWrite, ConvertingSource, Ending, string>();
 
 		foreach (var animation in MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.Translation))
 		{
-			foreach (var localAnswer in Enum.GetValues<LocalAnswer>())
+			foreach (var localNestedWrite in Enum.GetValues<LocalNestedWrite>())
 			{
 				foreach (var wholeUnitSource in wholeUnitSources)
 				{
@@ -564,7 +564,7 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 					{
 						foreach (var timing in Enum.GetValues<TickerTiming>())
 						{
-							rows.Add(animation.ToString(), localAnswer, wholeUnitSource, ending, timing.ToString());
+							rows.Add(animation.ToString(), localNestedWrite, wholeUnitSource, ending, timing.ToString());
 						}
 					}
 				}

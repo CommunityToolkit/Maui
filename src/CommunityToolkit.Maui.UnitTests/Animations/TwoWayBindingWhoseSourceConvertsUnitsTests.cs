@@ -5,7 +5,7 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Animations;
 
-// A source that stores another unit sends the run's value back one rounding step off, which is still the run's own value (AnimationWriteContract.md, Other writer)
+// A source that stores another unit sends the run's value back one rounding step off, which is still the run's own value (AnimationWriteContract.md, External write)
 public class TwoWayBindingWhoseSourceConvertsUnitsTests : BaseAnimationTest
 {
 	const double endTolerance = 1e-9;

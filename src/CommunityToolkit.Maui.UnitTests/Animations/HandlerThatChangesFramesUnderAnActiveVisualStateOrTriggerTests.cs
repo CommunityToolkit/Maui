@@ -4,9 +4,9 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Animations;
 
-// Limit L12: under an active VisualState or Trigger setter of the animated property, a handler's local answer to a frame removes the frame without a PropertyChanged and goes under the setter (M2, M3),
+// Limit L12: under an active VisualState or Trigger setter of the animated property, a handler's local nested write inside a frame removes the frame without a PropertyChanged and goes under the setter (M2, M3),
 // so the view shows the setter's value while the last PropertyChanged, and a TwoWay source, keep the frame. The run still hands that value to the platform view (AnimationWriteContract.md L12)
-public class HandlerAnswerUnderAnActiveVisualStateOrTriggerTests : BaseAnimationTest
+public class HandlerThatChangesFramesUnderAnActiveVisualStateOrTriggerTests : BaseAnimationTest
 {
 	const int frameOfTheStatesEntry = 3;
 	const int frameOfTheCancellation = 7;
@@ -15,10 +15,10 @@ public class HandlerAnswerUnderAnActiveVisualStateOrTriggerTests : BaseAnimation
 
 	public enum FrameHandler
 	{
-		EchoesEveryValue,
+		SetsEveryValueAgain,
 		ClampsFrames,
 		RejectsFramesWithThePreviousValue,
-		SnapsFramesThatLeaveTheGrid,
+		RoundsFramesThatLeaveTheGrid,
 	}
 
 	public enum StateUse
@@ -46,7 +46,7 @@ public class HandlerAnswerUnderAnActiveVisualStateOrTriggerTests : BaseAnimation
 
 	[Theory]
 	[MemberData(nameof(Rows))]
-	public void Animate_HandlerThatAnswersFramesWithALocalValueUnderAnActiveVisualStateOrTrigger_EndsAtTheSettersValueWithThePlatformViewInSync(string animationName, FrameHandler frameHandler, StateUse stateUse,
+	public void Animate_HandlerThatChangesFramesWithALocalValueUnderAnActiveVisualStateOrTrigger_EndsAtTheSettersValueWithThePlatformViewInSync(string animationName, FrameHandler frameHandler, StateUse stateUse,
 		ValueUnderTheState valueUnderTheState, HandlerEnding ending, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
@@ -68,7 +68,7 @@ public class HandlerAnswerUnderAnActiveVisualStateOrTriggerTests : BaseAnimation
 			if (e.PropertyName == property.PropertyName && stateUse is StateUse.EnteredInsideAFramesPropertyChanged && !hasTheStateBeenEntered && rig.IsFiringAFrame && rig.FrameCount >= frameOfTheStatesEntry)
 			{
 				hasTheStateBeenEntered = true;
-				VisualStateManager.GoToState(view, MatrixValues.StateTheWriterEnters);
+				VisualStateManager.GoToState(view, MatrixValues.StateEnteredByTheExternalWrite);
 			}
 		};
 
@@ -81,9 +81,9 @@ public class HandlerAnswerUnderAnActiveVisualStateOrTriggerTests : BaseAnimation
 
 			var value = rig.GetValue(property);
 
-			if (handler.TryGetAnswer(value, hasTheStateBeenEntered) is double answer)
+			if (handler.TryGetNestedValue(value, hasTheStateBeenEntered) is double nestedWrite)
 			{
-				view.SetValue(property, answer);
+				view.SetValue(property, nestedWrite);
 			}
 
 			if (ending is HandlerEnding.TokenCancelledInsideAFramesPropertyChanged && rig.IsFiringAFrame && rig.FrameCount >= frameOfTheCancellation && !cancellation.IsCancellationRequested)
@@ -103,7 +103,7 @@ public class HandlerAnswerUnderAnActiveVisualStateOrTriggerTests : BaseAnimation
 			if (stateUse is StateUse.EnteredBetweenFrames && !hasTheStateBeenEntered && rig.FrameCount >= frameOfTheStatesEntry)
 			{
 				hasTheStateBeenEntered = true;
-				VisualStateManager.GoToState(view, MatrixValues.StateTheWriterEnters);
+				VisualStateManager.GoToState(view, MatrixValues.StateEnteredByTheExternalWrite);
 			}
 
 			if (ending is HandlerEnding.TokenCancelledBetweenFrames && rig.FrameCount >= frameOfTheCancellation && !cancellation.IsCancellationRequested)
@@ -119,12 +119,12 @@ public class HandlerAnswerUnderAnActiveVisualStateOrTriggerTests : BaseAnimation
 		var description = FormattableString.Invariant($"{animation}, {frameHandler}, {stateUse}, {valueUnderTheState}, {ending}: original {originalValue}, state {stateValue}, {handler}, source {sourceAtTheEnd}, {rig.DescribeSync(property)}, {runTask.Status}");
 
 		Assert.True(hasTheStateBeenEntered, "the state was never entered: " + description);
-		Assert.True(handler.AnswersUnderTheState > 0, "the handler never answered under the state: " + description);
+		Assert.True(handler.NestedWritesUnderTheState > 0, "the handler never changed a frame under the state: " + description);
 		Assert.Empty(rig.EscapedExceptions);
 		Assert.Equal(expectedStatus, runTask.Status);
-		Assert.True(rig.GetValue(property).Equals(stateValue), "the state stays in charge (P2-other-writer): " + description);
+		Assert.True(rig.GetValue(property).Equals(stateValue), "the state keeps its value (P2-external-write): " + description);
 		Assert.True(rig.GetPlatformValue(property).Equals(stateValue), "L12: the platform view shows the state's value: " + description);
-		AssertTheLastPropertyChangedIsInSyncOrTheLastValueTheHandlerAnswered(lastNotifiedValueAtTheEnd, stateValue, handler, "at the end: " + description);
+		AssertTheLastPropertyChangedIsInSyncOrTheLastValueTheHandlerSet(lastNotifiedValueAtTheEnd, stateValue, handler, "at the end: " + description);
 
 		if (sourceAtTheEnd is double sourceValue)
 		{
@@ -149,15 +149,15 @@ public class HandlerAnswerUnderAnActiveVisualStateOrTriggerTests : BaseAnimation
 		Assert.True(source?.Value.Equals(sourceAtTheEnd) ?? true, "the TwoWay source keeps its value when the state is left: " + description);
 	}
 
-	static void AssertTheLastPropertyChangedIsInSyncOrTheLastValueTheHandlerAnswered(double lastNotifiedValue, double stateValue, FrameHandlerLog handler, string description)
+	static void AssertTheLastPropertyChangedIsInSyncOrTheLastValueTheHandlerSet(double lastNotifiedValue, double stateValue, FrameHandlerLog handler, string description)
 	{
 		if (lastNotifiedValue.Equals(stateValue))
 		{
 			return;
 		}
 
-		Assert.True(handler.LastValueSeen.Equals(lastNotifiedValue) && handler.WasTheLastValueSeenAnswered,
-			"L12: out of sync only at the last value the handler answered under the state: " + description);
+		Assert.True(handler.LastValueSeen.Equals(lastNotifiedValue) && handler.WasTheLastValueSeenChanged,
+			"L12: out of sync only at the last value the handler set under the state: " + description);
 	}
 
 	static void LeaveTheSetter(Label view, StateUse stateUse)
@@ -193,10 +193,10 @@ public class HandlerAnswerUnderAnActiveVisualStateOrTriggerTests : BaseAnimation
 			return source;
 		}
 
-		var enteredState = new VisualState { Name = MatrixValues.StateTheWriterEnters };
+		var enteredState = new VisualState { Name = MatrixValues.StateEnteredByTheExternalWrite };
 		enteredState.Setters.Add(new Setter { Property = property, Value = MatrixValues.GetEnteredStateValue(property) });
 		VisualStateManager.SetVisualStateGroups(view, [new VisualStateGroup { Name = "CommonStates", States = { new VisualState { Name = MatrixValues.NormalState }, enteredState } }]);
-		VisualStateManager.GoToState(view, stateUse is StateUse.ActiveAtTheStart ? MatrixValues.StateTheWriterEnters : MatrixValues.NormalState);
+		VisualStateManager.GoToState(view, stateUse is StateUse.ActiveAtTheStart ? MatrixValues.StateEnteredByTheExternalWrite : MatrixValues.NormalState);
 
 		return source;
 	}
@@ -232,49 +232,49 @@ public class HandlerAnswerUnderAnActiveVisualStateOrTriggerTests : BaseAnimation
 	{
 		readonly double distance = MatrixValues.GetDistanceAtWhichTheHandlerRejectsOrClamps(property);
 		readonly double gridStep = MatrixValues.GetGridStep(property);
-		readonly Queue<string> recentAnswers = new();
+		readonly Queue<string> recentNestedWrites = new();
 		double lastAcceptedValue = originalValue;
 
-		public int AnswersUnderTheState { get; private set; }
+		public int NestedWritesUnderTheState { get; private set; }
 
 		public double LastValueSeen { get; private set; } = double.NaN;
 
-		public bool WasTheLastValueSeenAnswered { get; private set; }
+		public bool WasTheLastValueSeenChanged { get; private set; }
 
-		public double? TryGetAnswer(double value, bool isTheStateActive)
+		public double? TryGetNestedValue(double value, bool isTheStateActive)
 		{
 			LastValueSeen = value;
-			var answer = GetAnswer(value);
-			WasTheLastValueSeenAnswered = answer is not null;
+			var nestedWrite = GetNestedValue(value);
+			WasTheLastValueSeenChanged = nestedWrite is not null;
 
-			if (answer is not null && isTheStateActive)
+			if (nestedWrite is not null && isTheStateActive)
 			{
-				AnswersUnderTheState++;
+				NestedWritesUnderTheState++;
 			}
 
-			recentAnswers.Enqueue(FormattableString.Invariant($"{value}->{answer}"));
+			recentNestedWrites.Enqueue(FormattableString.Invariant($"{value}->{nestedWrite}"));
 
-			if (recentAnswers.Count > 16)
+			if (recentNestedWrites.Count > 16)
 			{
-				recentAnswers.Dequeue();
+				recentNestedWrites.Dequeue();
 			}
 
-			return answer;
+			return nestedWrite;
 		}
 
 		public override string ToString() =>
-			FormattableString.Invariant($"answers under the state {AnswersUnderTheState}, last value the handler saw {LastValueSeen} (answered {WasTheLastValueSeenAnswered}), recent answers {string.Join(" ", recentAnswers)}");
+			FormattableString.Invariant($"nested writes under the state {NestedWritesUnderTheState}, last value the handler saw {LastValueSeen} (changed {WasTheLastValueSeenChanged}), recent nested writes {string.Join(" ", recentNestedWrites)}");
 
-		double? GetAnswer(double value)
+		double? GetNestedValue(double value)
 		{
 			switch (frameHandler)
 			{
-				case FrameHandler.EchoesEveryValue:
+				case FrameHandler.SetsEveryValueAgain:
 					return value;
 
-				case FrameHandler.SnapsFramesThatLeaveTheGrid:
-					var snappedValue = Math.Round(value / gridStep) * gridStep;
-					return snappedValue == value ? null : snappedValue;
+				case FrameHandler.RoundsFramesThatLeaveTheGrid:
+					var valueOnTheGrid = Math.Round(value / gridStep) * gridStep;
+					return valueOnTheGrid == value ? null : valueOnTheGrid;
 
 				default:
 					if (Math.Abs(value - originalValue) <= distance)

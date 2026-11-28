@@ -5,34 +5,34 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Animations;
 
-// App code that runs while an attention seeker starts can start another seeker, which the starting seeker's own animation then aborts
-public class ReentrantAttentionSeekerStartTests : BaseAnimationTest
+// App code that runs while a keyframe animation starts can start another keyframe animation, which the starting keyframe animation's own animation then aborts
+public class ReentrantKeyframeAnimationStartTests : BaseAnimationTest
 {
 	const double originalAnchorY = 0.7;
-	const uint seekerLength = 2000;
+	const uint keyframeAnimationLength = 2000;
 
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[InlineData(nameof(HeartbeatAnimation))]
 	[InlineData(nameof(SwingAnimation))]
-	public Task SwingAnimation_WhoseAnchorChangeStartsAnotherSeeker_KeepsItsTopEdgeAnchorAndRotateAnimationStillStopsIt(string anchorChangeSeekerName) => RunOnSingleThreadAsync(async token =>
+	public Task SwingAnimation_WhoseAnchorChangeStartsAnotherKeyframeAnimation_KeepsItsTopEdgeAnchorAndRotateAnimationStillStopsIt(string anchorChangeKeyframeAnimationName) => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
-		Task? seekerStartedDuringSwingsStart = null;
-		view.PropertyChanged += StartASeekerWhenTheAnchorMovesToTheTopEdge;
+		Task? keyframeAnimationStartedDuringSwingsStart = null;
+		view.PropertyChanged += StartAKeyframeAnimationWhenTheAnchorMovesToTheTopEdge;
 		Task swingRunTask;
 
 		try
 		{
-			// Swing moves the anchor while it creates its keyframes, before its animation starts and aborts the seeker the handler started
-			swingRunTask = new SwingAnimation { Length = seekerLength }.Animate(view, token);
+			// Swing moves the anchor while it creates its keyframes, before its animation starts and aborts the keyframe animation the handler started
+			swingRunTask = new SwingAnimation { Length = keyframeAnimationLength }.Animate(view, token);
 		}
 		finally
 		{
-			view.PropertyChanged -= StartASeekerWhenTheAnchorMovesToTheTopEdge;
+			view.PropertyChanged -= StartAKeyframeAnimationWhenTheAnchorMovesToTheTopEdge;
 		}
 
-		await (seekerStartedDuringSwingsStart ?? throw new InvalidOperationException("The anchor change did not start a seeker.")).WaitAsync(waitTimeout, token);
+		await (keyframeAnimationStartedDuringSwingsStart ?? throw new InvalidOperationException("The anchor change did not start a keyframe animation.")).WaitAsync(waitTimeout, token);
 		await WaitForTickerFramesAsync(view, 3, token);
 
 		swingRunTask.IsCompleted.Should().BeFalse();
@@ -48,11 +48,11 @@ public class ReentrantAttentionSeekerStartTests : BaseAnimationTest
 
 		AssertValuesEqual(view, startingValues);
 
-		void StartASeekerWhenTheAnchorMovesToTheTopEdge(object? sender, PropertyChangedEventArgs e)
+		void StartAKeyframeAnimationWhenTheAnchorMovesToTheTopEdge(object? sender, PropertyChangedEventArgs e)
 		{
-			if (seekerStartedDuringSwingsStart is null && e.PropertyName == VisualElement.AnchorYProperty.PropertyName && view.AnchorY == 0)
+			if (keyframeAnimationStartedDuringSwingsStart is null && e.PropertyName == VisualElement.AnchorYProperty.PropertyName && view.AnchorY == 0)
 			{
-				seekerStartedDuringSwingsStart = CreateSeeker(anchorChangeSeekerName).Animate(view, token);
+				keyframeAnimationStartedDuringSwingsStart = CreateKeyframeAnimation(anchorChangeKeyframeAnimationName).Animate(view, token);
 			}
 		}
 	}, TestContext.Current.CancellationToken);
@@ -63,8 +63,8 @@ public class ReentrantAttentionSeekerStartTests : BaseAnimationTest
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
 		Task? swingStartedDuringTheStart = null;
-		var appRotation = view.RotateToAsync(view.Rotation, seekerLength, Easing.Linear, token);
-		_ = appRotation.ContinueWith(_ => swingStartedDuringTheStart = new SwingAnimation { Length = seekerLength }.Animate(view, token), token, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+		var appRotation = view.RotateToAsync(view.Rotation, keyframeAnimationLength, Easing.Linear, token);
+		_ = appRotation.ContinueWith(_ => swingStartedDuringTheStart = new SwingAnimation { Length = keyframeAnimationLength }.Animate(view, token), token, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
 		// The Swing's start aborts the app's RotateToAsync, whose continuation starts a Swing that the first Swing's own animation then aborts.
 		var swingRunTask = new SwingAnimation { Length = 3 * functionalTestLength }.Animate(view, token);
@@ -81,10 +81,10 @@ public class ReentrantAttentionSeekerStartTests : BaseAnimationTest
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
-	static BaseAnimation CreateSeeker(string seekerName) => seekerName switch
+	static BaseAnimation CreateKeyframeAnimation(string keyframeAnimationName) => keyframeAnimationName switch
 	{
-		nameof(HeartbeatAnimation) => new HeartbeatAnimation { Length = seekerLength },
-		nameof(SwingAnimation) => new SwingAnimation { Length = seekerLength },
-		_ => throw new NotSupportedException(seekerName)
+		nameof(HeartbeatAnimation) => new HeartbeatAnimation { Length = keyframeAnimationLength },
+		nameof(SwingAnimation) => new SwingAnimation { Length = keyframeAnimationLength },
+		_ => throw new NotSupportedException(keyframeAnimationName)
 	};
 }

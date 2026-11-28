@@ -51,7 +51,7 @@ sealed class KeyframeTarget
 
 			foreach (var composer in translationComposers.Values)
 			{
-				composer.RecordTheWritesInsideThatWriteAsAnswers();
+				composer.RecordTheWritesInsideThatWriteAsNestedWrites();
 			}
 		};
 	}
@@ -66,8 +66,8 @@ sealed class KeyframeTarget
 		}
 	}
 
-	// A .NET MAUI TranslateToAsync keeps running under an attention seeker and writes the translation as an absolute value too, so the keyframes
-	// ride on top of the value the view would show without the runs: the keyframes' offset from the original value is added to it.
+	// A .NET MAUI TranslateToAsync keeps running under a keyframe animation and writes the translation as an absolute value too, so the keyframes'
+	// offset from the original value is added to the value the view would show without the runs.
 	sealed class TranslationComposer(VisualElement view, AnimatedValueWriter writer, double originalValue, Func<Exception, bool> tryAbortRunWithException)
 	{
 		// A source that stores whole device-independent units or finer (an int or float view model, a converter that rounds or casts to an int, a setter that floors or ceils)
@@ -75,18 +75,18 @@ sealed class KeyframeTarget
 		const double wholeUnit = 1;
 
 		double keyframeValue;
-		double rideBase;
+		double valueUnderTheOffsets;
 		double valueShownAfterTheLastWrite;
-		int? otherWritersWriteCountAfterTheLastWrite;
-		int otherWritersWriteCountBeforeAnotherWriteOfTheRun;
+		int? externalWriteCountAfterTheLastWrite;
+		int externalWriteCountBeforeAnotherWriteOfTheRun;
 		int writesBelowTheHandlersSpecificityCountAfterTheLastWrite;
-		bool wasTheLastWriteAnsweredInsideItAtTheHandlersSpecificity;
+		bool didTheLastWriteGetANestedWriteAtTheHandlersSpecificity;
 
 		bool isWriting;
 		bool isListeningToBatches;
 		bool hasStopped;
 
-		// A batch of another writer composes the last frame again, which must be a frame the run could write
+		// A batch committed by an external write composes the last frame again, which must be a frame the run could write
 		public void Write(double keyframeValue)
 		{
 			if (hasStopped || !double.IsFinite(keyframeValue))
@@ -96,7 +96,7 @@ sealed class KeyframeTarget
 
 			if (!isListeningToBatches)
 			{
-				// A writer whose animation started after this run ticks after it in every frame, so its write would otherwise be the one the frame shows
+				// The app's own animation that started after this run ticks after it in every frame, so its write would otherwise be the one the frame shows
 				isListeningToBatches = true;
 				view.BatchCommitted += HandleBatchCommitted;
 			}
@@ -114,20 +114,20 @@ sealed class KeyframeTarget
 		public void RecordTheWritesBeforeAnotherWriteOfTheRun()
 		{
 			writer.RecordWriteWithoutPropertyChanged();
-			otherWritersWriteCountBeforeAnotherWriteOfTheRun = writer.OtherWritersWriteCount;
+			externalWriteCountBeforeAnotherWriteOfTheRun = writer.ExternalWriteCount;
 		}
 
-		// A handler of another animated property can write the translation inside the run's write of that property, as one that snaps the view to whole pixels
-		// whenever the rotation changes does: that answers the frame as a write inside this composer's own write does. A write before it still moves the ride base
-		public void RecordTheWritesInsideThatWriteAsAnswers()
+		// A handler of another animated property can write the translation inside the run's write of that property, as one that rounds the view to whole pixels
+		// whenever the rotation changes does: that write is a nested write of the frame, like one inside this composer's own write. A write before it still moves the value under the offsets
+		public void RecordTheWritesInsideThatWriteAsNestedWrites()
 		{
-			if (hasStopped || otherWritersWriteCountAfterTheLastWrite != otherWritersWriteCountBeforeAnotherWriteOfTheRun)
+			if (hasStopped || externalWriteCountAfterTheLastWrite != externalWriteCountBeforeAnotherWriteOfTheRun)
 			{
 				return;
 			}
 
 			writer.RecordWriteWithoutPropertyChanged();
-			otherWritersWriteCountAfterTheLastWrite = writer.OtherWritersWriteCount;
+			externalWriteCountAfterTheLastWrite = writer.ExternalWriteCount;
 			writesBelowTheHandlersSpecificityCountAfterTheLastWrite = writer.WritesOutsideTheRunsWritesBelowTheHandlersSpecificityCount;
 			valueShownAfterTheLastWrite = writer.ReadValue();
 		}
@@ -143,9 +143,9 @@ sealed class KeyframeTarget
 
 			writer.RecordWriteWithoutPropertyChanged();
 
-			// An answer to this composer's own frame, such as a snapped value, already holds the run's offset, so only another writer's later write needs the frame again.
+			// A nested write of this composer's own frame, such as a rounded value, already holds the run's offset, so only a later external write needs the frame again.
 			// A TranslateToAsync that moves only the other axis writes this axis's unchanged value in every frame, which is such a write
-			if (writer.OtherWritersWriteCount == otherWritersWriteCountAfterTheLastWrite && writer.ReadValue() == valueShownAfterTheLastWrite)
+			if (writer.ExternalWriteCount == externalWriteCountAfterTheLastWrite && writer.ReadValue() == valueShownAfterTheLastWrite)
 			{
 				return;
 			}
@@ -166,16 +166,16 @@ sealed class KeyframeTarget
 			}
 		}
 
-		// Riding on a write made inside one of the run's writes, which answers its frame, would add the run's offset again in every frame, and so would riding
-		// on an equal write of the value the view showed after it, such as a TwoWay source that raises PropertyChanged again makes between frames (AnimationWriteContract.md L9)
-		bool HasAnotherWriterMovedTheValueSinceTheLastWrite() =>
-			writer.OtherWritersWriteCount != otherWritersWriteCountAfterTheLastWrite && !AnimatedValueWriter.AreEqualUpToRoundOff(writer.UnderlyingValue, valueShownAfterTheLastWrite)
+		// Adding the offsets to a write made inside one of the run's writes, a nested write of its frame, would add the run's offset again in every frame, and so would adding them
+		// to an equal write of the value the view showed after it, such as a TwoWay source that raises PropertyChanged again makes between frames (AnimationWriteContract.md L9)
+		bool HasAnExternalWriteMovedTheValueSinceTheLastWrite() =>
+			writer.ExternalWriteCount != externalWriteCountAfterTheLastWrite && !AnimatedValueWriter.AreEqualUpToRoundOff(writer.UnderlyingValue, valueShownAfterTheLastWrite)
 			&& !HasATwoWayBindingOnlyWrittenTheLastFrameBack();
 
 		// A TwoWay source that converts each value and posts its PropertyChanged writes the run's frame back rounded, between frames and at the handler's specificity,
 		// so that write already holds the run's offset, as the frame written again does (AnimationWriteContract.md, Translation frames)
 		bool HasATwoWayBindingOnlyWrittenTheLastFrameBack() =>
-			!wasTheLastWriteAnsweredInsideItAtTheHandlersSpecificity
+			!didTheLastWriteGetANestedWriteAtTheHandlersSpecificity
 			&& writer.WritesOutsideTheRunsWritesBelowTheHandlersSpecificityCount == writesBelowTheHandlersSpecificityCountAfterTheLastWrite
 			&& Math.Abs(writer.UnderlyingValue - valueShownAfterTheLastWrite) < wholeUnit;
 
@@ -183,9 +183,9 @@ sealed class KeyframeTarget
 		{
 			writer.RecordWriteWithoutPropertyChanged();
 
-			if (otherWritersWriteCountAfterTheLastWrite is null || HasAnotherWriterMovedTheValueSinceTheLastWrite())
+			if (externalWriteCountAfterTheLastWrite is null || HasAnExternalWriteMovedTheValueSinceTheLastWrite())
 			{
-				rideBase = writer.UnderlyingValue;
+				valueUnderTheOffsets = writer.UnderlyingValue;
 			}
 
 			isWriting = true;
@@ -193,14 +193,14 @@ sealed class KeyframeTarget
 			try
 			{
 				// Adding 0 when nothing else writes the property keeps every frame exactly the keyframe's value
-				writer.WriteFrame(keyframeValue + (rideBase - originalValue));
+				writer.WriteFrame(keyframeValue + (valueUnderTheOffsets - originalValue));
 			}
 			finally
 			{
 				isWriting = false;
-				otherWritersWriteCountAfterTheLastWrite = writer.OtherWritersWriteCount;
+				externalWriteCountAfterTheLastWrite = writer.ExternalWriteCount;
 				writesBelowTheHandlersSpecificityCountAfterTheLastWrite = writer.WritesOutsideTheRunsWritesBelowTheHandlersSpecificityCount;
-				wasTheLastWriteAnsweredInsideItAtTheHandlersSpecificity = writer.WasTheRunsLastWriteAnsweredInsideItAtTheHandlersSpecificity;
+				didTheLastWriteGetANestedWriteAtTheHandlersSpecificity = writer.DidTheRunsLastWriteGetANestedWriteAtTheHandlersSpecificity;
 				valueShownAfterTheLastWrite = writer.ReadValue();
 			}
 		}

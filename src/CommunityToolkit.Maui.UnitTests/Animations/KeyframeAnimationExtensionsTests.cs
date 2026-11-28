@@ -165,7 +165,7 @@ public class KeyframeAnimationExtensionsTests : BaseAnimationTest
 		var scaleXRun = view.ScaleXToAsync(2, 4 * functionalTestLength, null, token);
 		var scaleYRun = view.ScaleYToAsync(2, 4 * functionalTestLength, null, token);
 		await scaledTask;
-		// A raw ScaleXToAsync is not tracked, so the attention seeker takes the mid-animation values as its originals
+		// A raw ScaleXToAsync is not tracked, so the keyframe animation takes the mid-animation values as its originals
 		var scaleXWhenRubberBandStarts = view.ScaleX;
 		var scaleYWhenRubberBandStarts = view.ScaleY;
 		var rubberBandRun = new RubberBandAnimation { Length = functionalTestLength }.Animate(view, token);

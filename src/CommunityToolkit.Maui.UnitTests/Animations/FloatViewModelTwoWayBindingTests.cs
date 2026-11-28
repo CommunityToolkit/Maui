@@ -12,7 +12,7 @@ public class FloatViewModelTwoWayBindingTests : BaseAnimationTest
 
 	[Theory]
 	[MemberData(nameof(FloatRows))]
-	public void RunEndsInSyncWithAFloatViewModel(string animationName, string viewModelKind, string otherWriter, string ending, string timingName)
+	public void RunEndsInSyncWithAFloatViewModel(string animationName, string viewModelKind, string externalWrite, string ending, string timingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
@@ -26,8 +26,8 @@ public class FloatViewModelTwoWayBindingTests : BaseAnimationTest
 			view.SetBinding(property, new Binding(nameof(FloatSource.Value), BindingMode.TwoWay, source: viewModel));
 			rig.RunPostedWork();
 			var originalValue = rig.GetValue(property);
-			var otherWritersValue = MatrixValues.GetOtherWritersValue(property, originalValue);
-			var expectedSourceValue = otherWriter == "None" ? (float)originalValue : (float)otherWritersValue;
+			var externalWritesValue = MatrixValues.GetExternalWritesValue(property, originalValue);
+			var expectedSourceValue = externalWrite == "None" ? (float)originalValue : (float)externalWritesValue;
 
 			var startFrame = rig.FrameCount;
 			var hasWritten = false;
@@ -40,17 +40,17 @@ public class FloatViewModelTwoWayBindingTests : BaseAnimationTest
 			{
 				var frames = rig.FrameCount - startFrame;
 
-				if (!hasWritten && otherWriter != "None" && frames >= 3 && !runTask.IsCompleted)
+				if (!hasWritten && externalWrite != "None" && frames >= 3 && !runTask.IsCompleted)
 				{
 					hasWritten = true;
 
-					if (otherWriter == "SourceChange")
+					if (externalWrite == "SourceChange")
 					{
-						viewModel.Value = (float)otherWritersValue;
+						viewModel.Value = (float)externalWritesValue;
 					}
 					else
 					{
-						view.SetValue(property, otherWritersValue);
+						view.SetValue(property, externalWritesValue);
 					}
 				}
 
@@ -75,14 +75,14 @@ public class FloatViewModelTwoWayBindingTests : BaseAnimationTest
 			rig.PumpQuietFrames();
 
 			var endValue = rig.GetValue(property);
-			var description = FormattableString.Invariant($"{animation}, {viewModelKind}, {otherWriter}, {ending}, {timingName}: original {originalValue}, other writer's {otherWritersValue}, end {endValue}, source {viewModel.Value}, expected source {expectedSourceValue}, {rig.DescribeSync(property)}, status {runTask.Status} {runTask.Exception?.InnerException?.Message}, replacing {replacingRunTask?.Status}");
+			var description = FormattableString.Invariant($"{animation}, {viewModelKind}, {externalWrite}, {ending}, {timingName}: original {originalValue}, external write's {externalWritesValue}, end {endValue}, source {viewModel.Value}, expected source {expectedSourceValue}, {rig.DescribeSync(property)}, status {runTask.Status} {runTask.Exception?.InnerException?.Message}, replacing {replacingRunTask?.Status}");
 			Assert.Empty(rig.EscapedExceptions);
-			Assert.True(otherWriter == "None" || hasWritten, "never wrote: " + description);
+			Assert.True(externalWrite == "None" || hasWritten, "never wrote: " + description);
 			Assert.True(ending == "Token" ? runTask.IsCanceled : runTask.IsCompletedSuccessfully, "status: " + description);
 			Assert.True(replacingRunTask is null || replacingRunTask.IsCompletedSuccessfully, "replacing run status: " + description);
 			Assert.True(rig.IsInSync(property), "P0-a: " + description);
 			Assert.True(viewModel.Value.Equals((float)endValue), "P0-b: " + description);
-			Assert.True(viewModel.Value.Equals(expectedSourceValue) && endValue.Equals((double)expectedSourceValue), "end (P1 / P2-other-writer): " + description);
+			Assert.True(viewModel.Value.Equals(expectedSourceValue) && endValue.Equals((double)expectedSourceValue), "end (P1 / P2-external-write): " + description);
 
 			var laterValue = (float)MatrixValues.GetLaterValue(property);
 			viewModel.Value = laterValue;
@@ -101,15 +101,15 @@ public class FloatViewModelTwoWayBindingTests : BaseAnimationTest
 		shadowView.SetValue(property, (double)shadowViewModel.Value);
 		shadowView.SetBinding(property, new Binding(nameof(FloatSource.Value), BindingMode.TwoWay, source: shadowViewModel));
 		shadowRig.RunPostedWork();
-		var shadowOtherWritersValue = MatrixValues.GetOtherWritersValue(property, shadowRig.GetValue(property));
+		var shadowExternalWritesValue = MatrixValues.GetExternalWritesValue(property, shadowRig.GetValue(property));
 
-		if (otherWriter == "SourceChange")
+		if (externalWrite == "SourceChange")
 		{
-			shadowViewModel.Value = (float)shadowOtherWritersValue;
+			shadowViewModel.Value = (float)shadowExternalWritesValue;
 		}
-		else if (otherWriter == "AppWrite")
+		else if (externalWrite == "AppWrite")
 		{
-			shadowView.SetValue(property, shadowOtherWritersValue);
+			shadowView.SetValue(property, shadowExternalWritesValue);
 		}
 
 		shadowRig.RunPostedWork();
@@ -129,18 +129,18 @@ public class FloatViewModelTwoWayBindingTests : BaseAnimationTest
 		{
 			foreach (var kind in new[] { "RaisesOnEverySet", "RaisesOnlyForAChange" })
 			{
-				foreach (var otherWriter in new[] { "None", "SourceChange", "AppWrite" })
+				foreach (var externalWrite in new[] { "None", "SourceChange", "AppWrite" })
 				{
 					foreach (var ending in new[] { "Natural", "Token", "CancelAnimations", "ReplacedBySameAnimation" })
 					{
-						if (ending == "CancelAnimations" && MatrixAnimations.GetKind(animation) is not AnimatedPropertyKind.ToAnimation)
+						if (ending == "CancelAnimations" && MatrixAnimations.GetKind(animation) is not AnimatedPropertyKind.FadeScaleOrRotate)
 						{
 							continue;
 						}
 
 						foreach (var timing in Enum.GetValues<TickerTiming>())
 						{
-							rows.Add(animation.ToString(), kind, otherWriter, ending, timing.ToString());
+							rows.Add(animation.ToString(), kind, externalWrite, ending, timing.ToString());
 						}
 					}
 				}

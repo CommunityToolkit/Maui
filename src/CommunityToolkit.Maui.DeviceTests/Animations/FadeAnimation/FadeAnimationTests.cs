@@ -8,7 +8,7 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // UI thread.
 [Category(TestCategory.FadeAnimation)]
 [Collection(TestCollections.DisableParallelization)]
-public class FadeAnimationTests : ToAnimationTestBase<FadeAnimation>
+public class FadeAnimationTests : FadeScaleOrRotateAnimationTestBase<FadeAnimation>
 {
 	const double originalOpacity = 0.9;
 	const double fadedOpacity = 0.2;
@@ -25,7 +25,7 @@ public class FadeAnimationTests : ToAnimationTestBase<FadeAnimation>
 
 	protected override string MauiAnimationHandle => nameof(Microsoft.Maui.Controls.ViewExtensions.FadeToAsync);
 
-	// .NET MAUI clamps Opacity to 0..1, so a frame that overshoots it must not come back as another writer's value (AnimationWriteContract.md M11)
+	// .NET MAUI clamps Opacity to 0..1, so a frame that overshoots it must not come back as an external value (AnimationWriteContract.md M11)
 	[Theory]
 	[InlineData(0.8, 0.0)]
 	[InlineData(0.2, 1.0)]
@@ -142,7 +142,7 @@ public class FadeAnimationTests : ToAnimationTestBase<FadeAnimation>
 
 	protected override FadeAnimation CreateAnimation() => new() { Opacity = fadedOpacity, Length = fadeLength };
 
-	protected override Task<bool> StartAppsToAnimation(VisualElement view, double target) => view.FadeToAsync(target, runLength, Easing.Linear);
+	protected override Task<bool> StartAppsMauiAnimation(VisualElement view, double target) => view.FadeToAsync(target, runLength, Easing.Linear);
 
 	static Task TriggerAgainAndWaitForFadeOutAsync(VisualElement view, AnimationBehavior behavior)
 	{

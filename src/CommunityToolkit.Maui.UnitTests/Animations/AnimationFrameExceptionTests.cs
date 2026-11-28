@@ -173,8 +173,8 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 		var appsScaleWasAborted = await (appsScaleTask ?? throw new InvalidOperationException("The handler did not run")).WaitAsync(waitTimeout, token);
 
 		using var assertionScope = new AssertionScope();
-		appsScaleWasAborted.Should().BeFalse("the app's animation took over the handle and the toolkit's exception handling must not abort it");
-		runException.Should().BeOfType<InvalidOperationException>("the run's Task was still pending when its own write threw, even though the app's animation had just taken it over").Which.Message.Should().Be(exceptionMessage);
+		appsScaleWasAborted.Should().BeFalse("the app's animation got the handle and the toolkit's exception handling must not abort it");
+		runException.Should().BeOfType<InvalidOperationException>("the run's Task was still pending when its own write threw, even though the app's animation had just stopped it").Which.Message.Should().Be(exceptionMessage);
 		traceRecorder.ExceptionsThatReachedTheTicker.Should().BeEmpty();
 	}, TestContext.Current.CancellationToken);
 
@@ -229,10 +229,10 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[InlineData(nameof(WobbleAnimation))]
 	[InlineData(nameof(HeartbeatAnimation))]
-	public Task Seeker_WhenAPropertyChangedHandlerThrowsInsideAFrame_FaultsTheReturnedTaskKeepsTheThrowingFramesValueReturnsTheOtherPropertiesAndLeavesNoAnimationRunning(string animationName) => RunOnSingleThreadAsync(async token =>
+	public Task KeyframeAnimation_WhenAPropertyChangedHandlerThrowsInsideAFrame_FaultsTheReturnedTaskKeepsTheThrowingFramesValueReturnsTheOtherPropertiesAndLeavesNoAnimationRunning(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
-		var (animation, throwingProperty, otherAnimatedProperties) = CreateSeekerWithItsThrowingAndOtherAnimatedProperties(animationName);
+		var (animation, throwingProperty, otherAnimatedProperties) = CreateKeyframeAnimationWithItsThrowingAndOtherAnimatedProperties(animationName);
 		var originalValuesOfTheOtherProperties = otherAnimatedProperties.Select(property => (double)view.GetValue(property)).ToArray();
 		var exceptionMessage = CreateUniqueExceptionMessage();
 		var valueOfTheThrowingFrame = double.NaN;
@@ -287,7 +287,7 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 		view.Rotation.Should().BeApproximately(rotationSetByTheApp, precision, "the failed run must not restore its own original rotation when the next run starts");
 	}, TestContext.Current.CancellationToken);
 
-	// Only the translation composer writes outside a batch: it answers BatchCommitted, which VisualElement raises after the batch count returned to 0
+	// Only the translation composer writes outside a batch: it handles BatchCommitted, which VisualElement raises after the batch count returned to 0
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task ShakeAnimation_WhenAPropertyChangedHandlerThrowsOnTheComposersWriteAfterTheAppsTranslateToAsyncFrame_FaultsTheReturnedTaskInsteadOfThrowingIntoTheTicker() => RunOnSingleThreadAsync(async token =>
 	{
@@ -324,10 +324,10 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 	[InlineData(nameof(Microsoft.Maui.Controls.ViewExtensions.FadeToAsync))]
 	[InlineData(nameof(Microsoft.Maui.Controls.ViewExtensions.ScaleToAsync))]
 	[InlineData(nameof(Microsoft.Maui.Controls.ViewExtensions.RotateYToAsync))]
-	public Task MauiToAnimation_WhenAPropertyChangedHandlerThrowsInsideAFrame_ThrowsIntoTheTickerCompletesItsTaskAndLeavesThePropertyUnableToChange(string animationName) => RunOnSingleThreadAsync(async token =>
+	public Task MauiAnimation_WhenAPropertyChangedHandlerThrowsInsideAFrame_ThrowsIntoTheTickerCompletesItsTaskAndLeavesThePropertyUnableToChange(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
-		var (property, startValue, targetValue, startAnimation) = CreateMauiToAnimation(view, animationName);
+		var (property, startValue, targetValue, startAnimation) = CreateMauiAnimation(view, animationName);
 		var exceptionMessage = CreateUniqueExceptionMessage();
 		var hasThrown = ThrowOnTheFirstChangeAfterReachingAndGetHasThrown(view, property, startValue, exceptionMessage, shouldCountTheValueAlreadyReached: true);
 		using var traceRecorder = new FrameExceptionTraceRecorder(exceptionMessage);
@@ -366,7 +366,7 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 		_ => throw new ArgumentOutOfRangeException(nameof(animationName), animationName, null)
 	};
 
-	static (BindableProperty Property, double StartValue, double TargetValue, Func<Task<bool>> StartAnimation) CreateMauiToAnimation(VisualElement view, string animationName) => animationName switch
+	static (BindableProperty Property, double StartValue, double TargetValue, Func<Task<bool>> StartAnimation) CreateMauiAnimation(VisualElement view, string animationName) => animationName switch
 	{
 		nameof(Microsoft.Maui.Controls.ViewExtensions.FadeToAsync) => (VisualElement.OpacityProperty, view.Opacity, 0.3, () => view.FadeToAsync(0.3, functionalTestLength)),
 		nameof(Microsoft.Maui.Controls.ViewExtensions.ScaleToAsync) => (VisualElement.ScaleProperty, view.Scale, 1.2, () => view.ScaleToAsync(1.2, functionalTestLength)),
@@ -374,7 +374,7 @@ public class AnimationFrameExceptionTests : BaseAnimationTest
 		_ => throw new ArgumentOutOfRangeException(nameof(animationName), animationName, null)
 	};
 
-	static (BaseAnimation Animation, BindableProperty ThrowingProperty, BindableProperty[] OtherAnimatedProperties) CreateSeekerWithItsThrowingAndOtherAnimatedProperties(string animationName) => animationName switch
+	static (BaseAnimation Animation, BindableProperty ThrowingProperty, BindableProperty[] OtherAnimatedProperties) CreateKeyframeAnimationWithItsThrowingAndOtherAnimatedProperties(string animationName) => animationName switch
 	{
 		nameof(WobbleAnimation) => (new WobbleAnimation { Length = functionalTestLength }, VisualElement.RotationProperty, [VisualElement.TranslationXProperty]),
 		nameof(HeartbeatAnimation) => (new HeartbeatAnimation { Length = functionalTestLength }, VisualElement.ScaleProperty, []),

@@ -11,97 +11,97 @@ public class AnimationBehaviorTriggerTests : BaseAnimationTest
 {
 	const int framesBeforeTheTrigger = 5;
 
-	public enum ReactionStarter
+	public enum SecondAnimationStarter
 	{
 		ViewPropertyChanged,
 		TwoWayBoundViewModelSetter,
 	}
 
-	public static TheoryData<string, ReactionStarter, string> AttentionSeekersWithEveryReactionStarterAndTickerTiming { get; } = BuildAttentionSeekersWithEveryReactionStarterAndTickerTiming();
+	public static TheoryData<string, SecondAnimationStarter, string> KeyframeAnimationsWithEverySecondAnimationStarterAndTickerTiming { get; } = BuildKeyframeAnimationsWithEverySecondAnimationStarterAndTickerTiming();
 
-	// The trigger stops the seeker inside its own abort, so a seeker that the stopped one's return to rest starts must not be ended by that abort (AnimationWriteContract.md P0-d, L3)
+	// The trigger stops the keyframe animation inside its own abort, so a keyframe animation that the stopped one's return to rest starts must not be ended by that abort (AnimationWriteContract.md P0-d, L3)
 	[Theory]
-	[MemberData(nameof(AttentionSeekersWithEveryReactionStarterAndTickerTiming))]
-	public void AnimateCommand_WhileAnAttentionSeekerRuns_LetsTheSeekerStartedFromItsReturnToRestPlay(string seekerName, ReactionStarter reactionStarter, string tickerTimingName)
+	[MemberData(nameof(KeyframeAnimationsWithEverySecondAnimationStarterAndTickerTiming))]
+	public void AnimateCommand_WhileAKeyframeAnimationRuns_LetsASecondAnimationStartedFromItsReturnToRestPlay(string keyframeAnimationName, SecondAnimationStarter secondAnimationStarter, string tickerTimingName)
 	{
-		var seeker = Enum.Parse<MatrixAnimation>(seekerName);
-		var reaction = GetReactionThatSharesNoPropertyWith(seeker);
+		var keyframeAnimation = Enum.Parse<MatrixAnimation>(keyframeAnimationName);
+		var secondAnimation = GetASecondAnimationThatSharesNoPropertyWith(keyframeAnimation);
 		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
 		var view = rig.View;
 		var behavior = new AnimationBehavior { AnimationType = MatrixAnimations.Create(MatrixAnimation.Fade) };
 		view.Behaviors.Add(behavior);
-		var seekerProperty = MatrixAnimations.GetPrimaryProperty(seeker);
-		var reactionProperty = MatrixAnimations.GetPrimaryProperty(reaction);
-		var seekerRestValue = rig.GetValue(seekerProperty);
-		var reactionRestValue = rig.GetValue(reactionProperty);
-		var viewModel = new ViewModel { Value = seekerRestValue };
+		var keyframeAnimationsProperty = MatrixAnimations.GetPrimaryProperty(keyframeAnimation);
+		var secondAnimationsProperty = MatrixAnimations.GetPrimaryProperty(secondAnimation);
+		var keyframeAnimationsRestValue = rig.GetValue(keyframeAnimationsProperty);
+		var secondAnimationsRestValue = rig.GetValue(secondAnimationsProperty);
+		var viewModel = new ViewModel { Value = keyframeAnimationsRestValue };
 
-		if (reactionStarter is ReactionStarter.TwoWayBoundViewModelSetter)
+		if (secondAnimationStarter is SecondAnimationStarter.TwoWayBoundViewModelSetter)
 		{
 			view.BindingContext = viewModel;
-			view.SetBinding(seekerProperty, new Binding(nameof(ViewModel.Value), BindingMode.TwoWay));
+			view.SetBinding(keyframeAnimationsProperty, new Binding(nameof(ViewModel.Value), BindingMode.TwoWay));
 		}
 
-		var seekerTask = MatrixAnimations.Create(seeker).Animate(view, TestContext.Current.CancellationToken);
-		rig.PumpUntil(() => rig.FrameCount >= framesBeforeTheTrigger && rig.GetValue(seekerProperty) != seekerRestValue);
+		var keyframeAnimationTask = MatrixAnimations.Create(keyframeAnimation).Animate(view, TestContext.Current.CancellationToken);
+		rig.PumpUntil(() => rig.FrameCount >= framesBeforeTheTrigger && rig.GetValue(keyframeAnimationsProperty) != keyframeAnimationsRestValue);
 
-		Task? reactionTask = null;
+		Task? secondAnimationTask = null;
 
-		if (reactionStarter is ReactionStarter.ViewPropertyChanged)
+		if (secondAnimationStarter is SecondAnimationStarter.ViewPropertyChanged)
 		{
 			view.PropertyChanged += (_, e) =>
 			{
-				if (e.PropertyName == seekerProperty.PropertyName)
+				if (e.PropertyName == keyframeAnimationsProperty.PropertyName)
 				{
-					StartTheReactionAtRest(rig.GetValue(seekerProperty));
+					StartTheSecondAnimationAtRest(rig.GetValue(keyframeAnimationsProperty));
 				}
 			};
 		}
 		else
 		{
-			viewModel.ValueSet += StartTheReactionAtRest;
+			viewModel.ValueSet += StartTheSecondAnimationAtRest;
 		}
 
 		behavior.AnimateCommand.Execute(CancellationToken.None);
 		rig.RunPostedWork();
 
-		Assert.NotNull(reactionTask);
-		var isTheReactionRunningRightAfterTheTrigger = !reactionTask.IsCompleted;
+		Assert.NotNull(secondAnimationTask);
+		var isTheSecondAnimationRunningRightAfterTheTrigger = !secondAnimationTask.IsCompleted;
 		var framesAwayFromRest = 0;
 
 		rig.PumpUntil(() =>
 		{
-			if (rig.GetValue(reactionProperty) != reactionRestValue)
+			if (rig.GetValue(secondAnimationsProperty) != secondAnimationsRestValue)
 			{
 				framesAwayFromRest++;
 			}
 
-			return reactionTask.IsCompleted && seekerTask.IsCompleted && view.GetTickingAnimationCount() is 0;
+			return secondAnimationTask.IsCompleted && keyframeAnimationTask.IsCompleted && view.GetTickingAnimationCount() is 0;
 		});
 
-		var description = FormattableString.Invariant($"{seeker} stopped by the trigger, {reaction} started from {reactionStarter}: running right after the trigger {isTheReactionRunningRightAfterTheTrigger}, frames away from rest {framesAwayFromRest}, {reaction} {reactionTask.Status}, {rig.DescribeSync(reactionProperty)}");
-		Assert.True(isTheReactionRunningRightAfterTheTrigger, description);
+		var description = FormattableString.Invariant($"{keyframeAnimation} stopped by the trigger, {secondAnimation} started from {secondAnimationStarter}: running right after the trigger {isTheSecondAnimationRunningRightAfterTheTrigger}, frames away from rest {framesAwayFromRest}, {secondAnimation} {secondAnimationTask.Status}, {rig.DescribeSync(secondAnimationsProperty)}");
+		Assert.True(isTheSecondAnimationRunningRightAfterTheTrigger, description);
 		Assert.True(framesAwayFromRest > 2, description);
-		Assert.Equal(TaskStatus.RanToCompletion, reactionTask.Status);
-		Assert.Equal(reactionRestValue, rig.GetValue(reactionProperty));
-		Assert.True(rig.IsInSync(reactionProperty), description);
+		Assert.Equal(TaskStatus.RanToCompletion, secondAnimationTask.Status);
+		Assert.Equal(secondAnimationsRestValue, rig.GetValue(secondAnimationsProperty));
+		Assert.True(rig.IsInSync(secondAnimationsProperty), description);
 		Assert.Empty(rig.EscapedExceptions);
 
-		void StartTheReactionAtRest(double value)
+		void StartTheSecondAnimationAtRest(double value)
 		{
-			if (reactionTask is null && value == seekerRestValue)
+			if (secondAnimationTask is null && value == keyframeAnimationsRestValue)
 			{
-				reactionTask = MatrixAnimations.Create(reaction).Animate(view);
+				secondAnimationTask = MatrixAnimations.Create(secondAnimation).Animate(view);
 			}
 		}
 	}
 
-	// CancelAnimations stops only .NET MAUI's own animations, which the Toolkit's To animations use; an animation under another handle, such as BackgroundColorTo, keeps running
+	// CancelAnimations stops only .NET MAUI's own animations, which the Toolkit's Fade, Scale or Rotate runs use; an animation under another handle, such as BackgroundColorTo, keeps running
 	[Theory]
 	[InlineData(nameof(MatrixAnimation.Scale), true)]
 	[InlineData(nameof(MatrixAnimation.Tada), true)]
 	[InlineData(nameof(ColorAnimationExtensions.BackgroundColorTo), false)]
-	public void AnimateCommand_StopsMauisOwnAnimationsAndTheAttentionSeekers(string runningAnimationName, bool shouldTheTriggerStopIt)
+	public void AnimateCommand_StopsMauisOwnAnimationsAndTheKeyframeAnimations(string runningAnimationName, bool shouldTheTriggerStopIt)
 	{
 		using var rig = new ManualFrameRig(TickerTiming.TickerFiresOnTheNextFrame);
 		var view = rig.View;
@@ -130,20 +130,20 @@ public class AnimationBehaviorTriggerTests : BaseAnimationTest
 		return created;
 	}
 
-	static MatrixAnimation GetReactionThatSharesNoPropertyWith(MatrixAnimation seeker) =>
-		MatrixAnimations.GetAnimatedProperties(seeker).Contains(VisualElement.ScaleProperty) ? MatrixAnimation.Bounce : MatrixAnimation.Heartbeat;
+	static MatrixAnimation GetASecondAnimationThatSharesNoPropertyWith(MatrixAnimation keyframeAnimation) =>
+		MatrixAnimations.GetAnimatedProperties(keyframeAnimation).Contains(VisualElement.ScaleProperty) ? MatrixAnimation.Bounce : MatrixAnimation.Heartbeat;
 
-	static TheoryData<string, ReactionStarter, string> BuildAttentionSeekersWithEveryReactionStarterAndTickerTiming()
+	static TheoryData<string, SecondAnimationStarter, string> BuildKeyframeAnimationsWithEverySecondAnimationStarterAndTickerTiming()
 	{
-		var rows = new TheoryData<string, ReactionStarter, string>();
+		var rows = new TheoryData<string, SecondAnimationStarter, string>();
 
-		foreach (var seeker in MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is not AnimatedPropertyKind.ToAnimation))
+		foreach (var keyframeAnimation in MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is not AnimatedPropertyKind.FadeScaleOrRotate))
 		{
-			foreach (var reactionStarter in Enum.GetValues<ReactionStarter>())
+			foreach (var secondAnimationStarter in Enum.GetValues<SecondAnimationStarter>())
 			{
 				foreach (var timing in Enum.GetValues<TickerTiming>())
 				{
-					rows.Add(seeker.ToString(), reactionStarter, timing.ToString());
+					rows.Add(keyframeAnimation.ToString(), secondAnimationStarter, timing.ToString());
 				}
 			}
 		}

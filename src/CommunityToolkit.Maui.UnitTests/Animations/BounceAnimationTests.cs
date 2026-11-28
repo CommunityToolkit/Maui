@@ -96,7 +96,7 @@ public class BounceAnimationTests : BaseKeyframeAnimationTests<BounceAnimation>
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task Animate_FinishesWithAFallBackToRestInsteadOfSnapping() => RunOnSingleThreadAsync(async token =>
+	public Task Animate_FinishesWithAFallBackToRestInsteadOfJumping() => RunOnSingleThreadAsync(async token =>
 	{
 		var animation = CreateFunctionalAnimation();
 		var view = CreateAnimatedViewWithNonDefaultValues();

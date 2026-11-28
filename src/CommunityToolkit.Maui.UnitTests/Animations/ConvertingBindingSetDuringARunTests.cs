@@ -6,8 +6,8 @@ using Xunit;
 namespace CommunityToolkit.Maui.UnitTests.Animations;
 
 // A TwoWay binding set during the chain, or given its BindingContext then, writes its source's value like a source change, also when that source converts every value
-// (AnimationWriteContract.md, Other writer). Inside a frame's PropertyChanged only a source that raises PropertyChanged in its setter for every set tells that value from its
-// answer to the frame, by writing it back; a source that raises it only for a change is limit L13
+// (AnimationWriteContract.md, External write). Inside a frame's PropertyChanged only a source that raises PropertyChanged in its setter for every set tells that value from its
+// nested write of the frame, by writing it back; a source that raises it only for a change is limit L13
 public class ConvertingBindingSetDuringARunTests : BaseAnimationTest
 {
 	const int frameOfTheCancellation = 9;
@@ -77,7 +77,7 @@ public class ConvertingBindingSetDuringARunTests : BaseAnimationTest
 		{
 			hasBound = true;
 			valueShownWhenBound = rig.GetValue(property);
-			source.RecordTheFirstValueAsAnAnswer(valueShownWhenBound);
+			source.RecordTheFirstValueAsANestedWrite(valueShownWhenBound);
 
 			if (howBound is HowBound.SetBinding)
 			{
@@ -132,19 +132,19 @@ public class ConvertingBindingSetDuringARunTests : BaseAnimationTest
 		});
 		rig.PumpQuietFrames();
 
-		// Limit L13: such a source's first value inside a frame's write looks exactly like its answer to that frame, so the run ends as under that binding from the start: with an end write
-		// of the original value once it answered two changed values in a row with another value, which the source takes, or at its last answer when they never came in a row (L10)
+		// Limit L13: such a source's first value inside a frame's write looks exactly like its nested write of that frame, so the run ends as under that binding from the start: with an end write
+		// of the original value once it changed two values in a row, which the source takes, or at its last changed value when they never came in a row (L10)
 		var isTheLimitL13Shape = convertingSource is ConvertingSource.IntViewModelThatRaisesOnlyForChanges && isInsideAFrame;
 		var expectedEnd = !isTheLimitL13Shape ? sourcesValue
-			: source.HasAnsweredTwoChangedValuesInARowWithAnotherValue ? originalValue
-			: source.LastAnswerWithAnotherValue ?? originalValue;
+			: source.HasChangedTwoValuesInARow ? originalValue
+			: source.LastNestedValueOfAnotherValue ?? originalValue;
 		var expectedStatus = ending is Ending.NaturalEnd ? TaskStatus.RanToCompletion : TaskStatus.Canceled;
 		var description = FormattableString.Invariant($"{animation}, {convertingSource}, {howBound}, {moment}, {ending}: original {originalValue}, source set to {sourcesValue}, source {source.Value}, expected {expectedEnd}, {source}, {rig.DescribeSync(property)}, {runTask.Status}, PropertyChanged {string.Join(" ", recentValues)}");
 
 		Assert.True(hasBound, "the binding was never set: " + description);
 		Assert.Empty(rig.EscapedExceptions);
 		Assert.Equal(expectedStatus, runTask.Status);
-		Assert.True(rig.GetValue(property).Equals(expectedEnd), (isTheLimitL13Shape ? "L13: the end write of the original value: " : "the source's value stays in charge (P2-other-writer): ") + description);
+		Assert.True(rig.GetValue(property).Equals(expectedEnd), (isTheLimitL13Shape ? "L13: the end write of the original value: " : "the source's value stays on the view (P2-external-write): ") + description);
 		Assert.True(source.Value.Equals(expectedEnd), "P0-b at the end: " + description);
 		Assert.True(rig.IsInSync(property), "P0-a at the end: " + description);
 
@@ -192,8 +192,8 @@ public class ConvertingBindingSetDuringARunTests : BaseAnimationTest
 
 			foreach (var convertingSource in Enum.GetValues<ConvertingSource>())
 			{
-				// An int view model turns an opacity or a scale into 0 or 1, and Tada's scale frames often land on a hundredth, so a converter's answers to them never come
-				// two in a row (limit L10, pinned by WriterThatAnswersEveryValueTests)
+				// An int view model turns an opacity or a scale into 0 or 1, and Tada's scale frames often land on a hundredth, so a converter's changed values for them never come
+				// two in a row (limit L10, pinned by HandlerOrBindingThatChangesEveryValueTests)
 				if (isAUnit && (convertingSource is not ConvertingSource.ConverterThatRounds || animation is MatrixAnimation.Tada))
 				{
 					continue;
@@ -225,16 +225,16 @@ public class ConvertingBindingSetDuringARunTests : BaseAnimationTest
 		public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => value is double number ? RoundToTheSourcesStep(isAUnit, number) : value;
 	}
 
-	// The int view models store whole numbers; the converter's source stores what the converter gives back. The log holds what an int view model answered to each value it was given
+	// The int view models store whole numbers; the converter's source stores what the converter gives back. The log holds the value an int view model gave back for each value it was given
 	sealed class ConvertingViewModel(bool isAUnit, bool shouldRaiseOnlyForChanges) : INotifyPropertyChanged
 	{
-		readonly List<bool> wasEachAnswerAnotherValue = [];
+		readonly List<bool> wasEachNestedWriteAnotherValue = [];
 
 		public event PropertyChangedEventHandler? PropertyChanged;
 
-		public bool HasAnsweredTwoChangedValuesInARowWithAnotherValue => wasEachAnswerAnotherValue.Zip(wasEachAnswerAnotherValue.Skip(1)).Any(pair => pair.First && pair.Second);
+		public bool HasChangedTwoValuesInARow => wasEachNestedWriteAnotherValue.Zip(wasEachNestedWriteAnotherValue.Skip(1)).Any(pair => pair.First && pair.Second);
 
-		public double? LastAnswerWithAnotherValue { get; private set; }
+		public double? LastNestedValueOfAnotherValue { get; private set; }
 
 		public double Value
 		{
@@ -258,23 +258,23 @@ public class ConvertingBindingSetDuringARunTests : BaseAnimationTest
 			set
 			{
 				var storedValue = RoundToTheSourcesStep(isAUnit, value);
-				var isAnAnswerWithAnotherValue = (storedValue != Value || !shouldRaiseOnlyForChanges) && storedValue != value;
-				RecordAnAnswer(isAnAnswerWithAnotherValue, storedValue);
+				var isANestedWriteOfAnotherValue = (storedValue != Value || !shouldRaiseOnlyForChanges) && storedValue != value;
+				RecordANestedWrite(isANestedWriteOfAnotherValue, storedValue);
 				Value = storedValue;
 			}
 		}
 
-		public void RecordTheFirstValueAsAnAnswer(double valueShown) => RecordAnAnswer(Value != valueShown, Value);
+		public void RecordTheFirstValueAsANestedWrite(double valueShown) => RecordANestedWrite(Value != valueShown, Value);
 
-		public override string ToString() => FormattableString.Invariant($"answers with another value {string.Join(string.Empty, wasEachAnswerAnotherValue.Select(isAnotherValue => isAnotherValue ? 'A' : '-'))}, last {LastAnswerWithAnotherValue}");
+		public override string ToString() => FormattableString.Invariant($"nested writes of another value {string.Join(string.Empty, wasEachNestedWriteAnotherValue.Select(isAnotherValue => isAnotherValue ? 'A' : '-'))}, last {LastNestedValueOfAnotherValue}");
 
-		void RecordAnAnswer(bool isAnAnswerWithAnotherValue, double answer)
+		void RecordANestedWrite(bool isANestedWriteOfAnotherValue, double nestedWrite)
 		{
-			wasEachAnswerAnotherValue.Add(isAnAnswerWithAnotherValue);
+			wasEachNestedWriteAnotherValue.Add(isANestedWriteOfAnotherValue);
 
-			if (isAnAnswerWithAnotherValue)
+			if (isANestedWriteOfAnotherValue)
 			{
-				LastAnswerWithAnotherValue = answer;
+				LastNestedValueOfAnotherValue = nestedWrite;
 			}
 		}
 	}

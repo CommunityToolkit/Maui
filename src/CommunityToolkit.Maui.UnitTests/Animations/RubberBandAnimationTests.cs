@@ -81,7 +81,7 @@ public class RubberBandAnimationTests : BaseKeyframeAnimationTests<RubberBandAni
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task Animate_FinishesWithAMovementBackToRestInsteadOfSnapping() => RunOnSingleThreadAsync(async token =>
+	public Task Animate_FinishesWithAMovementBackToRestInsteadOfJumping() => RunOnSingleThreadAsync(async token =>
 	{
 		var animation = CreateFunctionalAnimation();
 		var view = CreateAnimatedViewWithNonDefaultValues();

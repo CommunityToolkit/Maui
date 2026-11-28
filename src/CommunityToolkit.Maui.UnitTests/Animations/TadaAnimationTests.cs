@@ -132,7 +132,7 @@ public class TadaAnimationTests : BaseKeyframeAnimationTests<TadaAnimation>
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task Animate_EndsWithAMovementBackToTheOriginalValuesInsteadOfSnapping() => RunOnSingleThreadAsync(async token =>
+	public Task Animate_EndsWithAMovementBackToTheOriginalValuesInsteadOfJumping() => RunOnSingleThreadAsync(async token =>
 	{
 		var animation = CreateFunctionalAnimation();
 		var view = CreateAnimatedViewWithNonDefaultValues();

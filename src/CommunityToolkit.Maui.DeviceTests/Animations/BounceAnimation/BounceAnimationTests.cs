@@ -15,10 +15,10 @@ public class BounceAnimationTests : AnimationContractTestBase<BounceAnimation>
 
 	protected override double PeakValue => originalTranslationY - distance;
 
-	protected override bool DoesALaterFrameShowTheOriginalValueAfterAnotherWriter => false;
+	protected override bool DoesALaterFrameShowTheOriginalValueAfterAnExternalWrite => false;
 
 	// With SinIn, Ease(1) is just below 1, so the last fall stops a step short of rest, which .NET MAUI's finished step would play while it still holds the handle;
-	// a seeker started from that PropertyChanged would lose its animation (AnimationWriteContract.md M10)
+	// a keyframe animation started from that PropertyChanged would lose its animation (AnimationWriteContract.md M10)
 	[Fact]
 	public async Task HeartbeatStartedWhereABounceWithSinInIsBackAtRestPlaysAndEnds()
 	{

@@ -9,7 +9,7 @@ namespace CommunityToolkit.Maui.UnitTests.Animations;
 public class RevealOfTheFramesValueInsideAFrameTests : BaseAnimationTest
 {
 	const int frameOfTheFirstWrite = 3;
-	const string stateTheWriterEnters = "Selected";
+	const string stateEnteredByTheExternalWrite = "Selected";
 
 	public enum RevealingWrite
 	{
@@ -35,7 +35,7 @@ public class RevealOfTheFramesValueInsideAFrameTests : BaseAnimationTest
 
 	[Theory]
 	[MemberData(nameof(AnimationsWithAFrameThatShowsTheRevealedValue))]
-	public void Animate_AnotherWriterRevealsTheFramesValueInsideItsPropertyChanged_EndsAtTheRevealedValueInSync(string animationName, RevealingWrite revealingWrite, Subscription subscription, RunEnding runEnding, string tickerTimingName)
+	public void Animate_FramesValueRevealedByAnExternalWriteInsideItsPropertyChanged_EndsAtTheRevealedValueInSync(string animationName, RevealingWrite revealingWrite, Subscription subscription, RunEnding runEnding, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
@@ -55,7 +55,7 @@ public class RevealOfTheFramesValueInsideAFrameTests : BaseAnimationTest
 		shadow.RecordTheValueAsTheLastPropertyChanged();
 
 		var revealedValue = rig.GetValue(property);
-		var enteredValue = doesTheRevealShowALocalValue ? MatrixValues.GetEnteredStateValue(property) : MatrixValues.GetOtherWritersValue(property, revealedValue);
+		var enteredValue = doesTheRevealShowALocalValue ? MatrixValues.GetEnteredStateValue(property) : MatrixValues.GetExternalWritesValue(property, revealedValue);
 		var frameOfTheEntry = -1;
 		var frameOfTheReveal = -1;
 		var wasTheTokenCancelledBeforeTheRunEnded = false;
@@ -102,7 +102,7 @@ public class RevealOfTheFramesValueInsideAFrameTests : BaseAnimationTest
 
 		var description = FormattableString.Invariant($"{animation}, {revealingWrite} reveals {revealedValue} in frame {frameOfTheReveal} after entering {enteredValue} in frame {frameOfTheEntry}, handler subscribed {subscription}, {runEnding}: {runTask.Status}, {rig.DescribeSync(property)}, shadow {shadow.Value}");
 		Assert.True(frameOfTheReveal >= 0, "no frame showed the revealed value: " + description);
-		Assert.True(rig.GetValue(property) == revealedValue, "P2-other-writer: the run ends at the value the reveal left: " + description);
+		Assert.True(rig.GetValue(property) == revealedValue, "P2-external-write: the run ends at the value the reveal left: " + description);
 		Assert.True(rig.IsInSync(property), description);
 		Assert.Equal(wasTheTokenCancelledBeforeTheRunEnded ? TaskStatus.Canceled : TaskStatus.RanToCompletion, runTask.Status);
 		Assert.Empty(rig.EscapedExceptions);
@@ -120,7 +120,7 @@ public class RevealOfTheFramesValueInsideAFrameTests : BaseAnimationTest
 		switch (revealingWrite)
 		{
 			case RevealingWrite.VisualStateLeft:
-				var enteredState = new VisualState { Name = stateTheWriterEnters, Setters = { new Setter { Property = property, Value = MatrixValues.GetEnteredStateValue(property) } } };
+				var enteredState = new VisualState { Name = stateEnteredByTheExternalWrite, Setters = { new Setter { Property = property, Value = MatrixValues.GetEnteredStateValue(property) } } };
 				VisualStateManager.SetVisualStateGroups(target, [new VisualStateGroup { Name = "CommonStates", States = { new VisualState { Name = MatrixValues.NormalState }, enteredState } }]);
 				VisualStateManager.GoToState(target, MatrixValues.NormalState);
 				break;
@@ -142,7 +142,7 @@ public class RevealOfTheFramesValueInsideAFrameTests : BaseAnimationTest
 		switch (revealingWrite)
 		{
 			case RevealingWrite.VisualStateLeft:
-				VisualStateManager.GoToState(target, stateTheWriterEnters);
+				VisualStateManager.GoToState(target, stateEnteredByTheExternalWrite);
 				break;
 
 			// Both labels follow the one switch, so only the first call sets it
@@ -177,8 +177,8 @@ public class RevealOfTheFramesValueInsideAFrameTests : BaseAnimationTest
 	static void ApplyALaterStyle(Label view, BindableProperty property) =>
 		view.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = MatrixValues.GetLaterStyleValue(property) } } };
 
-	// Only these animations show, after another writer's value, a frame that equals the value underneath: Rotate's final frame is turned by its full Rotation,
-	// and a translation's frames ride on the other writer's value
+	// Only these animations show, after an external value, a frame that equals the value underneath: Rotate's final frame is turned by its full Rotation,
+	// and a translation's frames are added on top of the external write's value
 	static TheoryData<string, RevealingWrite, Subscription, RunEnding, string> BuildRows()
 	{
 		var rows = new TheoryData<string, RevealingWrite, Subscription, RunEnding, string>();

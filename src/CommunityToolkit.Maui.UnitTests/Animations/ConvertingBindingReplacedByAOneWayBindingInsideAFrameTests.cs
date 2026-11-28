@@ -5,7 +5,7 @@ using Xunit;
 namespace CommunityToolkit.Maui.UnitTests.Animations;
 
 // Limit L14: to the run, a OneWay binding that replaces a converting TwoWay binding inside the PropertyChanged of a frame that binding wrote back exactly looks like a binding
-// removed after it answered a frame, so the run ends at the original value over the OneWay binding's value (AnimationWriteContract.md, L14)
+// removed after it changed a frame, so the run ends at the original value over the OneWay binding's value (AnimationWriteContract.md, L14)
 public class ConvertingBindingReplacedByAOneWayBindingInsideAFrameTests : BaseAnimationTest
 {
 	public enum Ending
@@ -25,7 +25,7 @@ public class ConvertingBindingReplacedByAOneWayBindingInsideAFrameTests : BaseAn
 		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
 		var view = rig.View;
 		var originalValue = Math.Round(MatrixValues.GetLocalStartValue(property));
-		var oneWayValue = Math.Round(MatrixValues.GetOtherWritersValue(property, originalValue));
+		var oneWayValue = Math.Round(MatrixValues.GetExternalWritesValue(property, originalValue));
 		var intViewModel = new IntViewModel { Number = (int)originalValue };
 		var oneWaySource = new OneWaySource { Number = oneWayValue };
 		view.SetValue(property, originalValue);

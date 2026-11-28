@@ -6,7 +6,7 @@ using Xunit;
 namespace CommunityToolkit.Maui.UnitTests.Animations;
 
 // MAUI keeps playing the rest of a frame's keyframes after code inside one of its writes aborts the run, and it raises BatchCommitted from a captured invocation list
-public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
+public class KeyframeAnimationCancelledInsideAFrameTests : BaseAnimationTest
 {
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task TadaAnimation_CancelledByAScalePropertyChangedHandler_ReturnsRotationToItsOriginalValue() => RunOnSingleThreadAsync(async token =>
@@ -223,14 +223,14 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 	[InlineData(nameof(RubberBandAnimation), nameof(VisualElement.ScaleX), nameof(RubberBandAnimation))]
 	[InlineData(nameof(TadaAnimation), nameof(VisualElement.Rotation), nameof(RotateAnimation))]
 	[InlineData(nameof(TadaAnimation), nameof(VisualElement.Scale), nameof(TadaAnimation))]
-	public Task AttentionSeeker_ReplacedFromAPropertyChangedHandlerOfAPropertyBothAnimate_ReturnsTheViewToItsOriginalValues(string seekerName, string propertyName, string replacingAnimationName) => RunOnSingleThreadAsync(async token =>
+	public Task KeyframeAnimation_ReplacedFromAPropertyChangedHandlerOfAPropertyBothAnimate_ReturnsTheViewToItsOriginalValues(string keyframeAnimationName, string propertyName, string replacingAnimationName) => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
 		var firstChangeTask = WaitForAnyChangeAsync(view, CaptureValues(view), token);
 		Task? replacingRunTask = null;
 
-		var runTask = CreateAnimation(seekerName, 1000).Animate(view, token);
+		var runTask = CreateAnimation(keyframeAnimationName, 1000).Animate(view, token);
 		await firstChangeTask;
 		view.PropertyChanged += (_, e) =>
 		{
@@ -245,16 +245,16 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
-	// Taken over inside its own write, the seeker hands the view over without returning it first (AnimationWriteContract.md, cell "Takeover inside a write"): returning it later would undo the new run's start
+	// Replaced inside its own write, the keyframe animation hands the view over without returning it first (AnimationWriteContract.md, cell "Replaced inside a write"): returning it later would undo the new run's start
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task TadaAnimation_ReplacedByAScaleAnimationStartedFromAScalePropertyChangedHandler_GrowsTheScaleFromTheFrameItTookOver() => RunOnSingleThreadAsync(async token =>
+	public Task TadaAnimation_ReplacedByAScaleAnimationStartedFromAScalePropertyChangedHandler_GrowsTheScaleFromTheFrameItReplaced() => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var originalScale = view.Scale;
 		var replacingAnimation = new ScaleAnimation { Length = functionalTestLength };
 		var firstChangeTask = WaitForAnyChangeAsync(view, CaptureValues(view), token);
-		var scaleOfTheFrameTakenOver = double.NaN;
-		var scalesWrittenAfterTheTakeover = new List<double>();
+		var scaleOfTheReplacedFrame = double.NaN;
+		var scalesWrittenAfterTheReplacement = new List<double>();
 		Task? replacingRunTask = null;
 
 		var runTask = new TadaAnimation().Animate(view, token);
@@ -268,22 +268,22 @@ public class AttentionSeekerCancelledInsideAFrameTests : BaseAnimationTest
 
 			if (replacingRunTask is null)
 			{
-				scaleOfTheFrameTakenOver = view.Scale;
+				scaleOfTheReplacedFrame = view.Scale;
 				replacingRunTask = replacingAnimation.Animate(view, token);
 			}
 			else
 			{
-				scalesWrittenAfterTheTakeover.Add(view.Scale);
+				scalesWrittenAfterTheReplacement.Add(view.Scale);
 			}
 		};
 
 		await runTask.WaitAsync(waitTimeout, token);
 		await (replacingRunTask ?? throw new InvalidOperationException("The Scale PropertyChanged handler did not start the replacing run.")).WaitAsync(waitTimeout, token);
 
-		var scalesUpToThePeak = scalesWrittenAfterTheTakeover.TakeWhile(scale => Math.Abs(scale - replacingAnimation.Scale) > precision).ToList();
-		scalesUpToThePeak.Count.Should().BeLessThan(scalesWrittenAfterTheTakeover.Count, "the ScaleAnimation reaches its peak");
-		scalesUpToThePeak.Should().NotContain(originalScale, "the seeker hands the view over without writing its original scale");
-		scalesUpToThePeak.Should().OnlyContain(scale => scale >= scaleOfTheFrameTakenOver, "the ScaleAnimation grows from the scale of the frame it took over").And.BeInAscendingOrder("the ScaleAnimation never shrinks before its peak");
+		var scalesUpToThePeak = scalesWrittenAfterTheReplacement.TakeWhile(scale => Math.Abs(scale - replacingAnimation.Scale) > precision).ToList();
+		scalesUpToThePeak.Count.Should().BeLessThan(scalesWrittenAfterTheReplacement.Count, "the ScaleAnimation reaches its peak");
+		scalesUpToThePeak.Should().NotContain(originalScale, "the keyframe animation hands the view over without writing its original scale");
+		scalesUpToThePeak.Should().OnlyContain(scale => scale >= scaleOfTheReplacedFrame, "the ScaleAnimation grows from the scale of the frame it replaced").And.BeInAscendingOrder("the ScaleAnimation never shrinks before its peak");
 		view.Scale.Should().Be(originalScale, "the run ends at the original scale");
 	}, TestContext.Current.CancellationToken);
 

@@ -27,8 +27,8 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 	// The first extreme of each run, from OriginalValues
 	protected abstract double PeakValue { get; }
 
-	// Rotate's last frame is turned by its full Rotation, and a translation's frames ride on another writer's value, so no later frame is sure to show the original value again
-	protected virtual bool DoesALaterFrameShowTheOriginalValueAfterAnotherWriter => true;
+	// Rotate's last frame is turned by its full Rotation, and a translation's frames add their offsets to an external value, so no later frame is sure to show the original value again
+	protected virtual bool DoesALaterFrameShowTheOriginalValueAfterAnExternalWrite => true;
 
 	[Fact]
 	public async Task AnimateCompletesAndReturnsTheViewToItsOriginalValues()
@@ -391,7 +391,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
-	// A To animation writes its start value inside Commit, so a run that a PropertyChanged handler starts writes inside the running one's write
+	// A Fade, Scale or Rotate run writes its start value inside Commit, so a run that a PropertyChanged handler starts writes inside the running one's write
 	[Fact]
 	public async Task AnimateStartedFromAPropertyChangedHandlerMidRunLetsLaterSourceChangesReachThePlatformView()
 	{
@@ -679,7 +679,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 	}
 
 	[Fact]
-	public async Task AnimateWhenAPropertyChangedHandlerAnswersAnAnimatedWriteKeepsThePlatformViewInSync()
+	public async Task AnimateWhenAPropertyChangedHandlerMakesALocalWriteInsideAnAnimatedWriteKeepsThePlatformViewInSync()
 	{
 		SetupBuilder();
 
@@ -687,7 +687,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		var source = BindOneWayAndGetSource(view);
 		var valueTheHandlerSets = GetValueBetweenOriginalAndPeak();
 		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
-		var hasAnswered = false;
+		var hasTheHandlerWritten = false;
 		view.PropertyChanged += (_, e) =>
 		{
 			if (e.PropertyName != PeakProperty.PropertyName)
@@ -698,9 +698,9 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			var value = (double)view.GetValue(PeakProperty);
 
 			// Only a value the frame does not hold: an equal write there can count as the run's own (AnimationWriteContract.md L2)
-			if (!hasAnswered && IsMidRun(value) && !IsAtPeak(value) && Math.Abs(value - valueTheHandlerSets) > peakTolerance)
+			if (!hasTheHandlerWritten && IsMidRun(value) && !IsAtPeak(value) && Math.Abs(value - valueTheHandlerSets) > peakTolerance)
 			{
-				hasAnswered = true;
+				hasTheHandlerWritten = true;
 				view.SetValue(PeakProperty, valueTheHandlerSets);
 			}
 
@@ -711,21 +711,21 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		{
 			await RepeatAttemptsThatMissedTheRunAsync(async () =>
 			{
-				hasAnswered = false;
+				hasTheHandlerWritten = false;
 				await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
-				return hasAnswered;
+				return hasTheHandlerWritten;
 			}, () => "the handler saw no mid-run write below the peak");
 
 			source.Value = GetOriginalPeakValue() + (PeakValue - GetOriginalPeakValue()) / 4;
 
 			var mismatch = FindNativeMismatch(handler, view);
-			Assert.True(mismatch is null, $"{mismatch} (after a handler answered an animated write and a source change that followed the run)");
+			Assert.True(mismatch is null, $"{mismatch} (after a handler wrote inside an animated write and a source change that followed the run)");
 			Assert.Equal(lastNotifiedValue, (double)view.GetValue(PeakProperty), peakTolerance);
 		});
 	}
 
 	[Fact]
-	public async Task AnimateWithABindingSourceChangeWhileRunningLeavesTheBindingInCharge()
+	public async Task AnimateWithABindingSourceChangeWhileRunningLetsTheBindingKeepFollowingItsSource()
 	{
 		SetupBuilder();
 
@@ -744,7 +744,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 			source.Value = GetValueBetweenOriginalAndPeak() + (PeakValue - GetValueBetweenOriginalAndPeak()) / 2;
 
-			AssertThePeakPropertyIs(view, source.Value, "after a source change that followed the run: the binding that wrote during the run stays in charge");
+			AssertThePeakPropertyIs(view, source.Value, "after a source change that followed the run: the binding that wrote during the run keeps following its source");
 			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a source change that followed the run");
 		});
 	}
@@ -772,7 +772,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 			source.Value = GetValueBetweenOriginalAndPeak() + (PeakValue - GetValueBetweenOriginalAndPeak()) / 2;
 
-			AssertThePeakPropertyIs(view, source.Value, "after a source change that followed the run: the TwoWay binding set during the run stays in charge");
+			AssertThePeakPropertyIs(view, source.Value, "after a source change that followed the run: the TwoWay binding set during the run keeps following its source");
 			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a source change that followed the run");
 			AssertTheTwoWaySourceHoldsTheViewsValue(view, source, "after a source change that followed the run");
 		});
@@ -813,7 +813,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
-	// Set inside a frame's write, the binding's first write-back is an equal write, which the next changed value, written back too, shows to be the binding's (AnimationWriteContract.md, Other writer)
+	// Set inside a frame's write, the binding's first write-back is an equal write, which the next changed value, written back too, shows to be the binding's (AnimationWriteContract.md, External write)
 	[Fact]
 	public async Task TwoWayBindingWhoseSourceHoldsTheFrameSetInsideThatFramesPropertyChangedEndsAtTheOriginalValues()
 	{
@@ -846,7 +846,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 			source.Value = GetValueBetweenOriginalAndPeak();
 
-			AssertThePeakPropertyIs(view, source.Value, "after a source change that followed the run: the binding set during the run is in charge");
+			AssertThePeakPropertyIs(view, source.Value, "after a source change that followed the run: the binding set during the run keeps following its source");
 			var mismatch = FindNativeMismatch(handler, view);
 			Assert.True(mismatch is null, $"{mismatch} (after a source change that followed the run)");
 
@@ -866,7 +866,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
-	// The source sends each value back one rounding step off, which is still the run's own value (AnimationWriteContract.md, Other writer)
+	// The source sends each value back one rounding step off, which is still the run's own value (AnimationWriteContract.md, External write)
 	[Fact]
 	public async Task TwoWayBindingWhoseSourceConvertsUnitsEndsAtTheOriginalValues()
 	{
@@ -886,9 +886,9 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
-	// An answer to a frame already holds the run's offset, so a translation must not ride on it; the run ends at the last answer (AnimationWriteContract.md, Translation frames)
+	// A nested write inside a frame already holds the run's offset, so a translation must not add its offsets to it; the run ends at the last nested write (AnimationWriteContract.md, Translation frames)
 	[Fact]
-	public async Task PropertyChangedHandlerThatSnapsEveryFrameToAGridKeepsTheFramesInRangeAndEndsAtItsLastAnswer()
+	public async Task PropertyChangedHandlerThatRoundsEveryFrameToAGridKeepsTheFramesInRangeAndEndsAtItsLastValue()
 	{
 		SetupBuilder();
 
@@ -898,7 +898,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		var largestDistanceOfTheKeyframes = Math.Abs(PeakValue - originalValue);
 		var notifiedValues = new List<double>();
 		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
-		var lastAnswer = double.NaN;
+		var lastValueTheHandlerSet = double.NaN;
 
 		view.PropertyChanged += (_, e) =>
 		{
@@ -910,12 +910,12 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			var value = (double)view.GetValue(PeakProperty);
 			notifiedValues.Add(value);
 			lastNotifiedValue = value;
-			var snappedValue = Math.Round(value / gridStep) * gridStep;
+			var valueOnTheGrid = Math.Round(value / gridStep) * gridStep;
 
-			if (snappedValue != value)
+			if (valueOnTheGrid != value)
 			{
-				lastAnswer = snappedValue;
-				view.SetValue(PeakProperty, snappedValue);
+				lastValueTheHandlerSet = valueOnTheGrid;
+				view.SetValue(PeakProperty, valueOnTheGrid);
 			}
 		};
 
@@ -923,15 +923,15 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		{
 			await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
 
-			Assert.False(double.IsNaN(lastAnswer), "The handler never snapped a frame.");
+			Assert.False(double.IsNaN(lastValueTheHandlerSet), "The handler never rounded a frame.");
 			var value = (double)view.GetValue(PeakProperty);
-			Assert.True(value.Equals(lastAnswer), $"The view's {PeakProperty.PropertyName} is {value} after the run, expected the handler's last answer {lastAnswer}.");
-			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a run whose frames a handler snapped to a grid");
+			Assert.True(value.Equals(lastValueTheHandlerSet), $"The view's {PeakProperty.PropertyName} is {value} after the run, expected the handler's last value {lastValueTheHandlerSet}.");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a run whose frames a handler rounded to a grid");
 
 			if (PeakProperty == VisualElement.TranslationXProperty || PeakProperty == VisualElement.TranslationYProperty)
 			{
 				var indexOutOfRange = notifiedValues.FindIndex(notified => Math.Abs(notified - originalValue) > largestDistanceOfTheKeyframes + gridStep + peakTolerance);
-				Assert.True(indexOutOfRange < 0, $"The view showed {(indexOutOfRange < 0 ? 0 : notifiedValues[indexOutOfRange])}, farther than {largestDistanceOfTheKeyframes + gridStep} from its original {originalValue}: the translation rode on the handler's answers. Values: {string.Join(", ", notifiedValues)}");
+				Assert.True(indexOutOfRange < 0, $"The view showed {(indexOutOfRange < 0 ? 0 : notifiedValues[indexOutOfRange])}, farther than {largestDistanceOfTheKeyframes + gridStep} from its original {originalValue}: the translation added its offsets to the handler's nested writes. Values: {string.Join(", ", notifiedValues)}");
 			}
 		});
 	}
@@ -979,7 +979,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			AssertThePeakPropertyIs(view, sourcesValue, "after the run whose token was cancelled inside its last change");
 			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after the run whose token was cancelled inside its last change");
 
-			// The run's frames never show the source's value, except a translation's final frame, which rides on it, so the first change to that value is the last change of the run
+			// The run's frames never show the source's value, except a translation's final frame, which adds its offsets to it, so the first change to that value is the last change of the run
 			void CancelInsideTheLastChange(object? sender, PropertyChangedEventArgs e)
 			{
 				if (hasTheSourceChanged && !wasTheLastChangeCancelled && e.PropertyName == PeakProperty.PropertyName && (double)view.GetValue(PeakProperty) == sourcesValue)
@@ -992,7 +992,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
-	// One write of another value inside a frame must not turn the source's later write-backs one rounding step off into another writer's values (AnimationWriteContract.md L2)
+	// One write of another value inside a frame must not turn the source's later write-backs one rounding step off into external values (AnimationWriteContract.md L2)
 	[Fact]
 	public async Task TwoWaySourceThatConvertsUnitsWithAVisualStateEnteredInsideAFrameEndsAtTheStatesValue()
 	{
@@ -1059,11 +1059,11 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
-	// Limit L12: a handler's local answer goes under the active state's setter without a PropertyChanged, so only the platform view can follow the state's value at the end
+	// Limit L12: a handler's local nested write goes under the active state's setter without a PropertyChanged, so only the platform view can follow the state's value at the end
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
-	public async Task PropertyChangedHandlerThatAnswersFramesUnderAnActiveVisualStateEndsAtTheStatesValueWithThePlatformViewInSync(bool doesTheHandlerEchoEveryValue)
+	public async Task PropertyChangedHandlerThatChangesFramesUnderAnActiveVisualStateEndsAtTheStatesValueWithThePlatformViewInSync(bool doesTheHandlerSetEveryValueAgain)
 	{
 		const string stateWithASetter = "CommunityToolkit.Maui.DeviceTests.StateWithASetter";
 
@@ -1081,9 +1081,9 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 		var clampDistance = Math.Abs(PeakValue - GetOriginalPeakValue()) / 4;
 		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
-		var answers = 0;
+		var nestedWrites = 0;
 		var lastValueTheHandlerSaw = double.NaN;
-		var wasTheLastValueTheHandlerSawAnswered = false;
+		var wasTheLastValueTheHandlerSawChanged = false;
 
 		view.PropertyChanged += (_, e) =>
 		{
@@ -1095,15 +1095,15 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			var value = (double)view.GetValue(PeakProperty);
 			lastNotifiedValue = value;
 			lastValueTheHandlerSaw = value;
-			double? answer = doesTheHandlerEchoEveryValue ? value
+			double? nestedWrite = doesTheHandlerSetEveryValueAgain ? value
 				: Math.Abs(value - statesValue) > clampDistance ? statesValue + (Math.Sign(value - statesValue) * clampDistance)
 				: null;
-			wasTheLastValueTheHandlerSawAnswered = answer is not null;
+			wasTheLastValueTheHandlerSawChanged = nestedWrite is not null;
 
-			if (answer is double localAnswer)
+			if (nestedWrite is double localValue)
 			{
-				answers++;
-				view.SetValue(PeakProperty, localAnswer);
+				nestedWrites++;
+				view.SetValue(PeakProperty, localValue);
 			}
 		};
 
@@ -1111,17 +1111,17 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		{
 			await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
 
-			var description = FormattableString.Invariant($"answers {answers}, last value the handler saw {lastValueTheHandlerSaw} (answered {wasTheLastValueTheHandlerSawAnswered}), last PropertyChanged {lastNotifiedValue}");
+			var description = FormattableString.Invariant($"nested writes {nestedWrites}, last value the handler saw {lastValueTheHandlerSaw} (changed {wasTheLastValueTheHandlerSawChanged}), last PropertyChanged {lastNotifiedValue}");
 			var lastNotifiedValueAtTheEnd = lastNotifiedValue;
-			Assert.True(answers > 0, "The handler never answered a frame: " + description);
-			AssertThePeakPropertyIs(view, statesValue, "after a run whose frames a handler answered under an active VisualState: the state stays in charge");
-			AssertThePlatformViewFollowsTheViewWithTheLastPropertyChangedInSyncOrAtTheLastAnswer(handler, view, statesValue, lastNotifiedValue, lastValueTheHandlerSaw, wasTheLastValueTheHandlerSawAnswered, "at the end: " + description);
+			Assert.True(nestedWrites > 0, "The handler never changed a frame: " + description);
+			AssertThePeakPropertyIs(view, statesValue, "after a run whose frames a handler changed under an active VisualState: the state keeps its value");
+			AssertThePlatformViewFollowsTheViewWithTheLastPropertyChangedInSyncOrAtTheHandlersLastValue(handler, view, statesValue, lastNotifiedValue, lastValueTheHandlerSaw, wasTheLastValueTheHandlerSawChanged, "at the end: " + description);
 
 			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = PeakProperty, Value = GetValueBeyondTheOriginalValue() } } };
 
 			AssertThePeakPropertyIs(view, statesValue, "after a later Style: the VisualState's setter outranks it");
 			Assert.True(lastNotifiedValue.Equals(lastNotifiedValueAtTheEnd), $"A later Style below the VisualState raised a PropertyChanged that showed {lastNotifiedValue}: " + description);
-			AssertThePlatformViewFollowsTheViewWithTheLastPropertyChangedInSyncOrAtTheLastAnswer(handler, view, statesValue, lastNotifiedValue, lastValueTheHandlerSaw, wasTheLastValueTheHandlerSawAnswered, "after a later Style: " + description);
+			AssertThePlatformViewFollowsTheViewWithTheLastPropertyChangedInSyncOrAtTheHandlersLastValue(handler, view, statesValue, lastNotifiedValue, lastValueTheHandlerSaw, wasTheLastValueTheHandlerSawChanged, "after a later Style: " + description);
 
 			Assert.True(VisualStateManager.GoToState(view, "Normal"), "The view did not leave the VisualState.");
 
@@ -1134,7 +1134,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 	}
 
 	// A binding set inside a frame's PropertyChanged writes its source's value like a source change; .NET MAUI hands that value to the source, which writes it back,
-	// and that tells it from the binding's answer to the frame (AnimationWriteContract.md, Other writer)
+	// and that tells it from the binding's nested write inside the frame (AnimationWriteContract.md, External write)
 	[Fact]
 	public async Task TwoWayBindingWhoseSourceRoundsEveryValueSetInsideAFrameEndsAtTheSourcesValue()
 	{
@@ -1167,8 +1167,8 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 				return hasBound;
 			}, () => "the run ended without a write in the middle of the run");
 
-			// Its answers to the run's later frames decide the end: two in a row make the run write the source's value again, which it keeps; else its last answer stays (limit L10)
-			var expectedEnd = source.HasAnsweredTwoChangedValuesInARowWithAnotherValue ? sourcesValue : source.LastAnswerWithAnotherValue ?? sourcesValue;
+			// Its nested writes in the run's later frames decide the end: two in a row make the run write the source's value again, which it keeps; else its last nested write stays (limit L10)
+			var expectedEnd = source.HasChangedTwoValuesInARow ? sourcesValue : source.LastNestedValueOfAnotherValue ?? sourcesValue;
 			AssertThePeakPropertyIs(view, expectedEnd, $"after a TwoWay binding whose source rounds every value was set inside a frame's PropertyChanged ({source})");
 			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a TwoWay binding whose source rounds every value was set inside a frame's PropertyChanged");
 			Assert.True(source.Value.Equals((double)view.GetValue(PeakProperty)), $"The source holds {source.Value}, but the view's {PeakProperty.PropertyName} is {view.GetValue(PeakProperty)}.");
@@ -1194,9 +1194,9 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		}
 	}
 
-	// The next changed value goes unanswered, so the answer after the app's write was a one-time write, which the run ends at (AnimationWriteContract.md L2)
+	// The next changed value gets no nested write, so the nested write after the app's write was a one-time write, which the run ends at (AnimationWriteContract.md L2)
 	[Fact]
-	public async Task AppWriteThenAOneTimeEqualAnswerToTheNextChangeEndsAtTheAnswer()
+	public async Task AppWriteThenTheSameValueWrittenOnceInsideTheNextChangeEndsAtThatValue()
 	{
 		SetupBuilder();
 
@@ -1204,12 +1204,12 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		var appsValue = GetValueBetweenOriginalAndPeak();
 		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
 		var hasTheAppWritten = false;
-		var answered = double.NaN;
+		var nestedValue = double.NaN;
 		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == PeakProperty.PropertyName ? (double)view.GetValue(PeakProperty) : lastNotifiedValue;
 
 		await RunLoadedAsync(view, async (handler, _) =>
 		{
-			view.PropertyChanged += AnswerTheNextChangeOnce;
+			view.PropertyChanged += WriteTheNextChangeAgainOnce;
 
 			try
 			{
@@ -1223,25 +1223,25 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			}
 			finally
 			{
-				view.PropertyChanged -= AnswerTheNextChangeOnce;
+				view.PropertyChanged -= WriteTheNextChangeAgainOnce;
 			}
 
-			Assert.False(double.IsNaN(answered), "No change came after the app's write.");
-			AssertThePeakPropertyIs(view, answered, "after a one-time equal answer to the change after the app's write");
-			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a one-time equal answer to the change after the app's write");
+			Assert.False(double.IsNaN(nestedValue), "No change came after the app's write.");
+			AssertThePeakPropertyIs(view, nestedValue, "after a one-time equal write inside the change after the app's write");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a one-time equal write inside the change after the app's write");
 
 			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = PeakProperty, Value = GetValueBeyondTheOriginalValue() } } };
 
-			AssertThePeakPropertyIs(view, answered, "after a later Style: the answer's local value outranks it");
+			AssertThePeakPropertyIs(view, nestedValue, "after a later Style: the nested write's local value outranks it");
 			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a later Style");
 		});
 
-		void AnswerTheNextChangeOnce(object? sender, PropertyChangedEventArgs e)
+		void WriteTheNextChangeAgainOnce(object? sender, PropertyChangedEventArgs e)
 		{
-			if (hasTheAppWritten && double.IsNaN(answered) && e.PropertyName == PeakProperty.PropertyName && (double)view.GetValue(PeakProperty) != appsValue)
+			if (hasTheAppWritten && double.IsNaN(nestedValue) && e.PropertyName == PeakProperty.PropertyName && (double)view.GetValue(PeakProperty) != appsValue)
 			{
-				answered = (double)view.GetValue(PeakProperty);
-				view.SetValue(PeakProperty, answered);
+				nestedValue = (double)view.GetValue(PeakProperty);
+				view.SetValue(PeakProperty, nestedValue);
 			}
 		}
 	}
@@ -1286,7 +1286,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			if (PeakProperty == VisualElement.TranslationXProperty || PeakProperty == VisualElement.TranslationYProperty)
 			{
 				var indexOutOfRange = notifiedValues.FindIndex(notified => Math.Abs(notified - originalValue) > largestDistanceOfTheKeyframes + peakTolerance);
-				Assert.True(indexOutOfRange < 0, $"The view showed {(indexOutOfRange < 0 ? 0 : notifiedValues[indexOutOfRange])}, farther than {largestDistanceOfTheKeyframes} from its original {originalValue}: the translation rode on the frame written again. Values: {string.Join(", ", notifiedValues)}");
+				Assert.True(indexOutOfRange < 0, $"The view showed {(indexOutOfRange < 0 ? 0 : notifiedValues[indexOutOfRange])}, farther than {largestDistanceOfTheKeyframes} from its original {originalValue}: the translation added its offsets to the frame written again. Values: {string.Join(", ", notifiedValues)}");
 			}
 		});
 	}
@@ -1555,7 +1555,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 	}
 
 	// Leaving a VisualState is never queued: inside a frame's PropertyChanged it removes the frame at once, and when the value underneath is the frame's value no
-	// PropertyChanged tells of it. The handler subscribes before Animate, as XAML and constructors do, so it runs before the Toolkit's (AnimationWriteContract.md, Other writer)
+	// PropertyChanged tells of it. The handler subscribes before Animate, as XAML and constructors do, so it runs before the Toolkit's (AnimationWriteContract.md, External write)
 	[Fact]
 	public async Task VisualStateLeftInsideTheFrameThatShowsTheValueUnderneathEndsAtThatValue()
 	{
@@ -1618,7 +1618,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 			var value = (double)view.GetValue(PeakProperty);
 
-			if (value == originalValue || !DoesALaterFrameShowTheOriginalValueAfterAnotherWriter)
+			if (value == originalValue || !DoesALaterFrameShowTheOriginalValueAfterAnExternalWrite)
 			{
 				valueWhenTheStateWasLeft = value;
 				didTheViewLeaveTheState = VisualStateManager.GoToState(view, stateWithoutSetters);
@@ -1626,9 +1626,9 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		}
 	}
 
-	// A TwoWay binding that wrote the frames back stops at the switch, so a one-time equal answer to the next change is the handler's, which the run ends at (AnimationWriteContract.md L2)
+	// A TwoWay binding that wrote the frames back stops at the switch, so a one-time equal write inside the next change is the handler's, which the run ends at (AnimationWriteContract.md L2)
 	[Fact]
-	public async Task TwoWayBindingSwitchedToAPlainItemMidRunThenAOneTimeEqualAnswerToTheNextChangeEndsAtTheAnswer()
+	public async Task TwoWayBindingSwitchedToAPlainItemMidRunThenTheSameValueWrittenOnceInsideTheNextChangeEndsAtThatValue()
 	{
 		SetupBuilder();
 
@@ -1640,12 +1640,12 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		view.BindingContext = new ValueSource { Value = GetOriginalPeakValue() };
 		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
 		var hasSwitched = false;
-		var answered = double.NaN;
+		var nestedValue = double.NaN;
 		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == PeakProperty.PropertyName ? (double)view.GetValue(PeakProperty) : lastNotifiedValue;
 
 		await RunLoadedAsync(view, async (handler, _) =>
 		{
-			view.PropertyChanged += AnswerTheNextChangeOnce;
+			view.PropertyChanged += WriteTheNextChangeAgainOnce;
 
 			try
 			{
@@ -1659,25 +1659,25 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			}
 			finally
 			{
-				view.PropertyChanged -= AnswerTheNextChangeOnce;
+				view.PropertyChanged -= WriteTheNextChangeAgainOnce;
 			}
 
-			Assert.False(double.IsNaN(answered), "No change came after the BindingContext was switched.");
-			AssertThePeakPropertyIs(view, answered, "after a one-time equal answer to the change after the BindingContext was switched to an item that raises no PropertyChanged");
-			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a one-time equal answer to the change after the BindingContext was switched");
+			Assert.False(double.IsNaN(nestedValue), "No change came after the BindingContext was switched.");
+			AssertThePeakPropertyIs(view, nestedValue, "after a one-time equal write inside the change after the BindingContext was switched to an item that raises no PropertyChanged");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a one-time equal write inside the change after the BindingContext was switched");
 
 			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = PeakProperty, Value = GetValueBeyondTheOriginalValue() } } };
 
-			AssertThePeakPropertyIs(view, answered, "after a later Style: the answer's local value outranks it");
+			AssertThePeakPropertyIs(view, nestedValue, "after a later Style: the nested write's local value outranks it");
 			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a later Style");
 		});
 
-		void AnswerTheNextChangeOnce(object? sender, PropertyChangedEventArgs e)
+		void WriteTheNextChangeAgainOnce(object? sender, PropertyChangedEventArgs e)
 		{
-			if (hasSwitched && double.IsNaN(answered) && e.PropertyName == PeakProperty.PropertyName && (double)view.GetValue(PeakProperty) != plainItemsValue)
+			if (hasSwitched && double.IsNaN(nestedValue) && e.PropertyName == PeakProperty.PropertyName && (double)view.GetValue(PeakProperty) != plainItemsValue)
 			{
-				answered = (double)view.GetValue(PeakProperty);
-				view.SetValue(PeakProperty, answered);
+				nestedValue = (double)view.GetValue(PeakProperty);
+				view.SetValue(PeakProperty, nestedValue);
 			}
 		}
 	}
@@ -1718,8 +1718,8 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
-	// Once the source answered two changes in a row, the run's end write of the original value leaves nothing above the local value for a later Style to uncover.
-	// The cancel waits for those two answers: a run cancelled after one answer ends at it (limit L10)
+	// Once the source changed two values in a row, the run's end write of the original value leaves nothing above the local value for a later Style to uncover.
+	// The cancel waits for those two nested writes: a run cancelled after one ends at it (limit L10)
 	[Fact]
 	public async Task TwoWayBindingWhoseSourceRoundsEveryValueCancelledMidRunEndsAtTheOriginalValueInSync()
 	{
@@ -1727,11 +1727,11 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 		var view = CreateAnimatedView(OriginalValues);
 		var originalValue = GetOriginalPeakValue();
-		var converter = new RoundingConverterThatLogsItsAnswers(PeakProperty);
+		var converter = new RoundingConverterThatLogsItsValues(PeakProperty);
 		var source = new ValueSource { Value = originalValue };
 		view.SetBinding(PeakProperty, new Binding(nameof(ValueSource.Value), BindingMode.TwoWay, converter, source: source));
 
-		// Set after the binding, so it stays a local value under the binding's answers
+		// Set after the binding, so it stays a local value under the binding's nested writes
 		view.SetValue(PeakProperty, originalValue);
 		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
 		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == PeakProperty.PropertyName ? (double)view.GetValue(PeakProperty) : lastNotifiedValue;
@@ -1739,16 +1739,16 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		await RunLoadedAsync(view, async (handler, _) =>
 		{
 			using var cancellation = new CancellationTokenSource();
-			var runTask = await StartAndActMidRunAsync(view, PeakProperty, values => IsMidRun(values[^1]) && !IsAtPeak(values[^1]) && converter.HasAnsweredTwoChangedValuesInARowWithAnotherValue, () =>
+			var runTask = await StartAndActMidRunAsync(view, PeakProperty, values => IsMidRun(values[^1]) && !IsAtPeak(values[^1]) && converter.HasChangedTwoValuesInARow, () =>
 			{
-				// A missed run whose source answered only once ends at that answer (limit L10), so each attempt starts from the original value again
+				// A missed run whose source changed only one value ends at that value (limit L10), so each attempt starts from the original value again
 				source.Value = originalValue;
 				view.SetValue(PeakProperty, originalValue);
-				converter.ForgetTheAnswers();
+				converter.ForgetTheNestedWrites();
 				return CreateAnimation().Animate(view, cancellation.Token);
 			}, cancellation.Cancel);
 			var runException = await Record.ExceptionAsync(() => runTask.WaitAsync(waitTimeout));
-			var moment = $"after a run under a source that rounds every value, whose token was cancelled mid-run once the source answered two changes in a row (the source's answers: {converter.DescribeAnswers()})";
+			var moment = $"after a run under a source that rounds every value, whose token was cancelled mid-run once the source changed two values in a row (the source's nested writes: {converter.DescribeTheNestedWrites()})";
 
 			Assert.IsType<OperationCanceledException>(runException, exactMatch: false);
 			AssertThePeakPropertyIs(view, originalValue, moment);
@@ -1763,7 +1763,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 	}
 
 	// A source that rounds every value and posts its PropertyChanged, as a view model that raises it through Dispatcher.Dispatch does, makes .NET MAUI write each frame
-	// back rounded between frames: the run ends at the frame written again, and a translation must not ride on it (AnimationWriteContract.md L9, Translation frames)
+	// back rounded between frames: the run ends at the frame written again, and a translation must not add its offsets to it (AnimationWriteContract.md L9, Translation frames)
 	[Fact]
 	public async Task TwoWaySourceThatRoundsEveryValueAndPostsItsPropertyChangedKeepsTheViewInSyncAndATranslationWithinItsOffsets()
 	{
@@ -1803,12 +1803,12 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			if (PeakProperty == VisualElement.TranslationXProperty || PeakProperty == VisualElement.TranslationYProperty)
 			{
 				var indexOutOfRange = notifiedValues.FindIndex(notified => Math.Abs(notified - originalValue) > largestDistanceOfTheKeyframes + halfAUnit + peakTolerance);
-				Assert.True(indexOutOfRange < 0, $"The view showed {(indexOutOfRange < 0 ? 0 : notifiedValues[indexOutOfRange])}, farther than {largestDistanceOfTheKeyframes + halfAUnit} from its original {originalValue}: the translation rode on its own frames written again ({moment}).");
+				Assert.True(indexOutOfRange < 0, $"The view showed {(indexOutOfRange < 0 ? 0 : notifiedValues[indexOutOfRange])}, farther than {largestDistanceOfTheKeyframes + halfAUnit} from its original {originalValue}: the translation added its offsets to its own frames written again ({moment}).");
 			}
 		});
 	}
 
-	// A source that drops the fraction, as a ConvertBack that casts to an int does, writes a frame back less than a unit off, and a translation must not ride on that either
+	// A source that drops the fraction, as a ConvertBack that casts to an int does, writes a frame back less than a unit off, and a translation must not add its offsets to that either
 	// (AnimationWriteContract.md L9, Translation frames)
 	[Fact]
 	public async Task TwoWaySourceThatTruncatesEveryValueAndPostsItsPropertyChangedKeepsTheViewInSyncAndATranslationWithinItsOffsets()
@@ -1848,22 +1848,22 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			if (PeakProperty == VisualElement.TranslationXProperty || PeakProperty == VisualElement.TranslationYProperty)
 			{
 				var indexOutOfRange = notifiedValues.FindIndex(notified => Math.Abs(notified - originalValue) > largestDistanceOfTheKeyframes + wholeUnit + peakTolerance);
-				Assert.True(indexOutOfRange < 0, $"The view showed {(indexOutOfRange < 0 ? 0 : notifiedValues[indexOutOfRange])}, farther than {largestDistanceOfTheKeyframes + wholeUnit} from its original {originalValue}: the translation rode on its own frames written again ({moment}).");
+				Assert.True(indexOutOfRange < 0, $"The view showed {(indexOutOfRange < 0 ? 0 : notifiedValues[indexOutOfRange])}, farther than {largestDistanceOfTheKeyframes + wholeUnit} from its original {originalValue}: the translation added its offsets to its own frames written again ({moment}).");
 			}
 		});
 	}
 
-	// A handler's local answer inside a frame already holds the run's offset, and so does the source's posted write-back of that answer between frames
+	// A handler's local nested write inside a frame already holds the run's offset, and so does the source's posted write-back of that value between frames
 	// (AnimationWriteContract.md, Translation frames)
 	[Fact]
-	public async Task HandlerThatSnapsEveryChangeUnderASourceThatRoundsEveryValueAndPostsKeepsTheViewInSyncAndATranslationWithinItsOffsets()
+	public async Task HandlerThatRoundsEveryChangeToAGridUnderASourceThatRoundsEveryValueAndPostsKeepsTheViewInSyncAndATranslationWithinItsOffsets()
 	{
-		// A source that rounds whole units moves a snapped frame at most half a unit
+		// A source that rounds whole units moves a rounded frame at most half a unit
 		const double halfAUnit = 0.5;
 
 		SetupBuilder();
 
-		// The source keeps every value on this grid, so the handler and the source never answer each other between frames
+		// The source keeps every value on this grid, so the handler and the source never change each other's values between frames
 		var gridStep = PeakProperty == VisualElement.OpacityProperty || PeakProperty == VisualElement.ScaleProperty || PeakProperty == VisualElement.ScaleXProperty || PeakProperty == VisualElement.ScaleYProperty ? 0.25 : 0.5;
 		var view = CreateAnimatedView(OriginalValues);
 		var originalValue = GetOriginalPeakValue();
@@ -1871,7 +1871,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		view.SetBinding(PeakProperty, new Binding(nameof(RoundingSourceThatPostsItsPropertyChanged.Value), BindingMode.TwoWay, source: source));
 		var largestDistanceOfTheKeyframes = Math.Abs(PeakValue - originalValue);
 		var notifiedValues = new List<double>();
-		var answers = new List<double>();
+		var nestedWrites = new List<double>();
 		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
 
 		view.PropertyChanged += (_, e) =>
@@ -1884,12 +1884,12 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			var value = (double)view.GetValue(PeakProperty);
 			notifiedValues.Add(value);
 			lastNotifiedValue = value;
-			var snappedValue = Math.Round(value / gridStep) * gridStep;
+			var valueOnTheGrid = Math.Round(value / gridStep) * gridStep;
 
-			if (snappedValue != value)
+			if (valueOnTheGrid != value)
 			{
-				answers.Add(snappedValue);
-				view.SetValue(PeakProperty, snappedValue);
+				nestedWrites.Add(valueOnTheGrid);
+				view.SetValue(PeakProperty, valueOnTheGrid);
 			}
 		};
 
@@ -1900,8 +1900,8 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			// The source's PropertyChanged for the run's last writes lands after the run ended
 			await WaitForTickerFramesAsync(view);
 
-			var moment = $"after a run whose frames a handler snapped to a grid under a source that rounds every value and posts its PropertyChanged (answers {string.Join(", ", answers.Select(FormatNativeValue))}; values {string.Join(", ", notifiedValues.Select(FormatNativeValue))})";
-			Assert.True(answers.Count > 0, $"The handler never snapped a frame ({moment}).");
+			var moment = $"after a run whose frames a handler rounded to a grid under a source that rounds every value and posts its PropertyChanged (nested writes {string.Join(", ", nestedWrites.Select(FormatNativeValue))}; values {string.Join(", ", notifiedValues.Select(FormatNativeValue))})";
+			Assert.True(nestedWrites.Count > 0, $"The handler never rounded a frame ({moment}).");
 			Assert.True(source.Value.Equals((double)view.GetValue(PeakProperty)), $"The TwoWay binding's source holds {source.Value}, but the view's {PeakProperty.PropertyName} is {view.GetValue(PeakProperty)} ({moment}).");
 			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, moment);
 
@@ -1909,7 +1909,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			{
 				var allowedDistance = largestDistanceOfTheKeyframes + gridStep + halfAUnit;
 				var indexOutOfRange = notifiedValues.FindIndex(notified => Math.Abs(notified - originalValue) > allowedDistance + peakTolerance);
-				Assert.True(indexOutOfRange < 0, $"The view showed {(indexOutOfRange < 0 ? 0 : notifiedValues[indexOutOfRange])}, farther than {allowedDistance} from its original {originalValue}: the translation rode on the source's write-back of the handler's answer ({moment}).");
+				Assert.True(indexOutOfRange < 0, $"The view showed {(indexOutOfRange < 0 ? 0 : notifiedValues[indexOutOfRange])}, farther than {allowedDistance} from its original {originalValue}: the translation added its offsets to the source's write-back of the handler's nested write ({moment}).");
 			}
 		});
 	}
@@ -1969,8 +1969,8 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
-	// A plain TwoWay binding writes the handler's local answers back, never its own, so the run ends at the handler's last answer, which a Style right after
-	// the end leaves on view (AnimationWriteContract.md, Other writer)
+	// A plain TwoWay binding writes the handler's local nested writes back, never its own, so the run ends at the handler's last value, which a Style right after
+	// the end leaves on view (AnimationWriteContract.md, External write)
 	[Fact]
 	public async Task HandlerThatClampsFramesUnderATwoWayViewModelWhenAnAnimationBehaviorRunsTheAnimationStaysInSyncAfterAStyleRightAfterTheEnd()
 	{
@@ -1985,7 +1985,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		view.SetBinding(PeakProperty, new Binding(nameof(ValueSource.Value), BindingMode.TwoWay, source: source));
 		var distance = Math.Abs(PeakValue - originalValue) / 4;
 		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
-		double? lastAnswer = null;
+		double? lastValueTheHandlerSet = null;
 
 		view.PropertyChanged += (_, e) =>
 		{
@@ -1999,8 +1999,8 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 			if (Math.Abs(value - originalValue) > distance)
 			{
-				lastAnswer = originalValue + (Math.Sign(value - originalValue) * distance);
-				view.SetValue(PeakProperty, lastAnswer.Value);
+				lastValueTheHandlerSet = originalValue + (Math.Sign(value - originalValue) * distance);
+				view.SetValue(PeakProperty, lastValueTheHandlerSet.Value);
 			}
 		};
 
@@ -2011,25 +2011,25 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			{
 				behavior.AnimateCommand.Execute(CancellationToken.None);
 				await animation.WaitForEndedAnimationsAsync(1);
-				return lastAnswer is not null;
+				return lastValueTheHandlerSet is not null;
 			}, () => $"the run never wrote a {PeakProperty.PropertyName} farther than {distance} from {originalValue}, so the handler clamped nothing");
 
-			Assert.True(lastAnswer is not null, "The handler never clamped a frame.");
-			AssertThePeakPropertyIs(view, lastAnswer.Value, "after a run whose frames a handler clamped under a TwoWay binding: the run ends at the handler's last answer");
+			Assert.True(lastValueTheHandlerSet is not null, "The handler never clamped a frame.");
+			AssertThePeakPropertyIs(view, lastValueTheHandlerSet.Value, "after a run whose frames a handler clamped under a TwoWay binding: the run ends at the handler's last value");
 			AssertTheTwoWaySourceHoldsTheViewsValue(view, source, "after a run whose frames a handler clamped under a TwoWay binding");
 			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a run whose frames a handler clamped under a TwoWay binding");
 
 			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = PeakProperty, Value = GetValueBeyondTheOriginalValue() } } };
 
-			AssertThePeakPropertyIs(view, lastAnswer.Value, "after a Style right after the end: the handler's local value outranks it");
+			AssertThePeakPropertyIs(view, lastValueTheHandlerSet.Value, "after a Style right after the end: the handler's local value outranks it");
 			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a Style right after the end");
 		});
 	}
 
 	// A plain TwoWay binding writes back the restore in which the app starts the animation again, and on Android the new run's first frame lands right after that
-	// write-back's new box: the handler's answers keep their rank, so the chain ends at its last answer, in sync after a Style right after the end (AnimationWriteContract.md, Other writer)
+	// write-back's new box: the handler's nested writes keep their rank, so the chain ends at its last value, in sync after a Style right after the end (AnimationWriteContract.md, External write)
 	[Fact]
-	public async Task HandlerThatClampsFramesUnderATwoWayViewModelWithTheAnimationStartedAgainInTheRestoreOfACancelledRunEndsAtItsLastAnswerInSync()
+	public async Task HandlerThatClampsFramesUnderATwoWayViewModelWithTheAnimationStartedAgainInTheRestoreOfACancelledRunEndsAtItsLastValueInSync()
 	{
 		SetupBuilder();
 
@@ -2041,9 +2041,9 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
 		var hasTheTestCancelledTheRun = false;
 		Task? runStartedInTheRestoreTask = null;
-		double? lastAnswer = null;
-		var answers = 0;
-		var secondAnswerSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		double? lastValueTheHandlerSet = null;
+		var nestedWrites = 0;
+		var secondNestedWriteSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		// Subscribed before the run and before the handler that clamps, as an app's handlers usually are
 		view.PropertyChanged += (_, e) =>
@@ -2064,15 +2064,15 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			var value = (double)view.GetValue(PeakProperty);
 			lastNotifiedValue = value;
 
-			// The tolerance keeps the handler from clamping its own answer again by floating-point error, which would make it write a value it leaves unchanged (limit L11)
+			// The tolerance keeps the handler from clamping its own value again by floating-point error, which would make it write a value it leaves unchanged (limit L11)
 			if (Math.Abs(value - originalValue) > distance + 1e-9)
 			{
-				lastAnswer = originalValue + (Math.Sign(value - originalValue) * distance);
-				view.SetValue(PeakProperty, lastAnswer.Value);
+				lastValueTheHandlerSet = originalValue + (Math.Sign(value - originalValue) * distance);
+				view.SetValue(PeakProperty, lastValueTheHandlerSet.Value);
 
-				if (++answers >= 2)
+				if (++nestedWrites >= 2)
 				{
-					secondAnswerSource.TrySetResult();
+					secondNestedWriteSource.TrySetResult();
 				}
 			}
 		};
@@ -2081,15 +2081,15 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		{
 			await RepeatAttemptsThatMissedTheRunAsync(async () =>
 			{
-				// A missed run ends at the handler's last answer, so each attempt starts from the original value again
+				// A missed run ends at the handler's last value, so each attempt starts from the original value again
 				view.SetValue(PeakProperty, originalValue);
-				lastAnswer = null;
-				answers = 0;
-				secondAnswerSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				lastValueTheHandlerSet = null;
+				nestedWrites = 0;
+				secondNestedWriteSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
 				using var cancellation = new CancellationTokenSource();
 				var runTask = CreateAnimation().Animate(view, cancellation.Token);
-				await Task.WhenAny(secondAnswerSource.Task, runTask).WaitAsync(waitTimeout);
+				await Task.WhenAny(secondNestedWriteSource.Task, runTask).WaitAsync(waitTimeout);
 
 				// In the turn that sees the run still in progress, so no frame can end it first
 				if (!runTask.IsCompleted)
@@ -2103,26 +2103,26 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 				// A restore that changed nothing started no run, and the next attempt's reset must not start one either
 				hasTheTestCancelledTheRun = false;
 				return runStartedInTheRestoreTask is not null;
-			}, () => FormattableString.Invariant($"the handler clamped {answers} frame(s) before the run's end, or the cancelled run's restore changed nothing"));
+			}, () => FormattableString.Invariant($"the handler clamped {nestedWrites} frame(s) before the run's end, or the cancelled run's restore changed nothing"));
 
 			Assert.True(runStartedInTheRestoreTask is not null, "The restore of the cancelled run started no run.");
 			await runStartedInTheRestoreTask.WaitAsync(waitTimeout);
 
-			Assert.True(lastAnswer is not null, "The handler never clamped a frame.");
-			var moment = FormattableString.Invariant($"after a run whose restore started the animation again, under a handler that clamped {answers} frame(s) and a TwoWay binding");
-			AssertThePeakPropertyIs(view, lastAnswer.Value, moment + ": the chain ends at the handler's last answer");
+			Assert.True(lastValueTheHandlerSet is not null, "The handler never clamped a frame.");
+			var moment = FormattableString.Invariant($"after a run whose restore started the animation again, under a handler that clamped {nestedWrites} frame(s) and a TwoWay binding");
+			AssertThePeakPropertyIs(view, lastValueTheHandlerSet.Value, moment + ": the chain ends at the handler's last value");
 			AssertTheTwoWaySourceHoldsTheViewsValue(view, source, moment);
 			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, moment);
 
 			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = PeakProperty, Value = GetValueBeyondTheOriginalValue() } } };
 
-			AssertThePeakPropertyIs(view, lastAnswer.Value, "after a Style right after the end: the handler's local value outranks it");
+			AssertThePeakPropertyIs(view, lastValueTheHandlerSet.Value, "after a Style right after the end: the handler's local value outranks it");
 			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a Style right after the end");
 		});
 	}
 
 	// The restore of a run that an AnimationBehavior or its token stopped starts the animation again, and that run is stopped at its first frame: the chain goes on
-	// through both runs on every stop path, so it ends where the handler's own log says, which a Style right after the end leaves on view (AnimationWriteContract.md, Other writer, L11)
+	// through both runs on every stop path, so it ends where the handler's own log says, which a Style right after the end leaves on view (AnimationWriteContract.md, External write, L11)
 	[Theory]
 	[InlineData(false, false)]
 	[InlineData(true, false)]
@@ -2145,7 +2145,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		Task? runStartedInTheRestoreTask = null;
 		Task? behaviorsRunTask = null;
 		var restartCancellation = new CancellationTokenSource();
-		var secondAnswerSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var secondNestedWriteSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		// Subscribed before the run and before the handler that clamps, as an app's handlers usually are
 		view.PropertyChanged += (_, e) =>
@@ -2178,16 +2178,16 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			var value = (double)view.GetValue(PeakProperty);
 			lastNotifiedValue = value;
 
-			// The tolerance keeps the handler from clamping its own answer again by floating-point error, which would make it write a value it leaves unchanged (limit L11)
+			// The tolerance keeps the handler from clamping its own value again by floating-point error, which would make it write a value it leaves unchanged (limit L11)
 			var clampedValue = Math.Abs(value - originalValue) > distance + 1e-9 ? originalValue + (Math.Sign(value - originalValue) * distance) : value;
 
 			if (clampedValue != value)
 			{
-				log.RecordAnAnswer(clampedValue);
+				log.RecordANestedWrite(clampedValue);
 
-				if (log.Answers >= 2)
+				if (log.NestedWrites >= 2)
 				{
-					secondAnswerSource.TrySetResult();
+					secondNestedWriteSource.TrySetResult();
 				}
 			}
 
@@ -2202,17 +2202,17 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		{
 			await RepeatAttemptsThatMissedTheRunAsync(async () =>
 			{
-				// A missed run ends at the handler's last answer, so each attempt starts from the original value with a fresh log
+				// A missed run ends at the handler's last value, so each attempt starts from the original value with a fresh log
 				view.SetValue(PeakProperty, originalValue);
 				log = new ClampingHandlerLog();
-				secondAnswerSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				secondNestedWriteSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 				restartCancellation.Dispose();
 				restartCancellation = new CancellationTokenSource();
 				isTheRunStartedInTheRestoreStopped = false;
 
 				using var cancellation = new CancellationTokenSource();
 				var runTask = CreateAnimation().Animate(view, cancellation.Token);
-				await Task.WhenAny(secondAnswerSource.Task, runTask).WaitAsync(waitTimeout);
+				await Task.WhenAny(secondNestedWriteSource.Task, runTask).WaitAsync(waitTimeout);
 
 				// In the turn that sees the run still in progress, so no frame can end it first
 				if (!runTask.IsCompleted)
@@ -2234,7 +2234,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 				// A restore that changed nothing started no run, and the next attempt's reset must not start one either
 				hasTheTestStoppedTheFirstRun = false;
 				return runStartedInTheRestoreTask is not null;
-			}, () => FormattableString.Invariant($"the handler clamped {log.Answers} frame(s) before the run's end, or the stopped run's restore changed nothing"));
+			}, () => FormattableString.Invariant($"the handler clamped {log.NestedWrites} frame(s) before the run's end, or the stopped run's restore changed nothing"));
 
 			Assert.True(runStartedInTheRestoreTask is not null, "The restore of the stopped run started no run.");
 			await Record.ExceptionAsync(() => runStartedInTheRestoreTask.WaitAsync(waitTimeout));
@@ -2244,11 +2244,11 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 				await behaviorsRunTask.WaitAsync(waitTimeout);
 			}
 
-			// A handler that also writes the values it leaves unchanged answers the end write with an equal write, which tells it from a TwoWay binding only once it left
-			// a value unchanged between two answers (limit L11): from then on the end is its answer to the original value, until then its last answer that changed the value
-			var expectedEnd = log.HasLeftAValueUnchangedBetweenTwoAnswers ? originalValue : log.LastAnswer ?? originalValue;
-			var moment = FormattableString.Invariant($"after a run stopped by {(isTheFirstRunStoppedByAnAnimationBehavior ? "an AnimationBehavior" : "its token")} whose restore started the animation again, stopped at its first frame (run {runStartedInTheRestoreTask.Status}), under a handler that clamped {log.Answers} frame(s) and {(doesTheHandlerWriteEveryValue ? "writes every value" : "writes only the values it changes")} ({log})");
-			Assert.True(log.LastAnswer is not null, "The handler never clamped a frame.");
+			// A handler that also writes the values it leaves unchanged makes an equal write inside the end write, which tells it from a TwoWay binding only once it left
+			// a value unchanged between two nested writes (limit L11): from then on the end is the value it sets for the original value, until then its last value that changed the value
+			var expectedEnd = log.HasLeftAValueUnchangedBetweenTwoNestedWrites ? originalValue : log.LastNestedValue ?? originalValue;
+			var moment = FormattableString.Invariant($"after a run stopped by {(isTheFirstRunStoppedByAnAnimationBehavior ? "an AnimationBehavior" : "its token")} whose restore started the animation again, stopped at its first frame (run {runStartedInTheRestoreTask.Status}), under a handler that clamped {log.NestedWrites} frame(s) and {(doesTheHandlerWriteEveryValue ? "writes every value" : "writes only the values it changes")} ({log})");
+			Assert.True(log.LastNestedValue is not null, "The handler never clamped a frame.");
 			AssertThePeakPropertyIs(view, expectedEnd, moment + ": the chain ends where the handler's log says");
 			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, moment);
 
@@ -2261,21 +2261,21 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		restartCancellation.Dispose();
 	}
 
-	// A VisualState entered inside a frame's PropertyChanged ranks below the run's frames, so under a binding whose source rounds every value it stays in charge,
-	// also over a Style right after the end. The source's own answers tell whether it answered two changes in a row before the end (AnimationWriteContract.md, Other writer, L10)
+	// A VisualState entered inside a frame's PropertyChanged ranks below the run's frames, so under a binding whose source rounds every value it keeps its value,
+	// also over a Style right after the end. The source's own log tells whether it changed two values in a row before the end (AnimationWriteContract.md, External write, L10)
 	[Fact]
-	public async Task VisualStateEnteredInsideAFrameUnderASourceThatRoundsEveryValueStaysInChargeAfterAStyleRightAfterTheEnd()
+	public async Task VisualStateEnteredInsideAFrameUnderASourceThatRoundsEveryValueKeepsItsValueAfterAStyleRightAfterTheEnd()
 	{
 		SetupBuilder();
 
 		var view = CreateAnimatedView(OriginalValues);
 		var originalValue = GetOriginalPeakValue();
-		var converter = new RoundingConverterThatLogsItsAnswers(PeakProperty);
+		var converter = new RoundingConverterThatLogsItsValues(PeakProperty);
 		var stateValue = converter.Round(GetValueBeyondTheOriginalValue());
 		var source = new ValueSource { Value = originalValue };
 		view.SetBinding(PeakProperty, new Binding(nameof(ValueSource.Value), BindingMode.TwoWay, converter, source: source));
 
-		// Set after the binding, so it stays a local value under the binding's answers
+		// Set after the binding, so it stays a local value under the binding's nested writes
 		view.SetValue(PeakProperty, originalValue);
 		var selected = new VisualState { Name = "Selected" };
 		selected.Setters.Add(new Setter { Property = PeakProperty, Value = stateValue });
@@ -2298,7 +2298,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			if (!hasEnteredTheState && IsMidRun(value) && !IsAtPeak(value))
 			{
 				hasEnteredTheState = true;
-				converter.StopLoggingAnswersTo(stateValue);
+				converter.StopLoggingNestedWritesTo(stateValue);
 				VisualStateManager.GoToState(view, "Selected");
 			}
 		};
@@ -2307,28 +2307,28 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		{
 			await RepeatAttemptsThatMissedTheRunAsync(async () =>
 			{
-				// A missed run's answers would pair with this run's in the log
-				converter.ForgetTheAnswers();
+				// A missed run's nested writes would pair with this run's in the log
+				converter.ForgetTheNestedWrites();
 				await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
 				return hasEnteredTheState;
 			}, () => "the run wrote no value in the middle of the run");
 
 			var endValue = (double)view.GetValue(PeakProperty);
-			var moment = $"after a run under a source that rounds every value, inside one of whose frames a VisualState was entered (the source's answers: {converter.DescribeAnswers()})";
+			var moment = $"after a run under a source that rounds every value, inside one of whose frames a VisualState was entered (the source's nested writes: {converter.DescribeTheNestedWrites()})";
 			Assert.True(source.Value.Equals(converter.Round(endValue)), $"The TwoWay binding's source holds {source.Value}, but the view's {PeakProperty.PropertyName} is {endValue} ({moment}).");
 			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, moment);
 
-			if (converter.HasAnsweredTwoChangedValuesInARowWithAnotherValue)
+			if (converter.HasChangedTwoValuesInARow)
 			{
-				AssertThePeakPropertyIs(view, stateValue, moment + ": the VisualState stays in charge");
+				AssertThePeakPropertyIs(view, stateValue, moment + ": the VisualState keeps its value");
 			}
 
 			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = PeakProperty, Value = GetValueBetweenOriginalAndPeak() } } };
 
 			AssertThePeakPropertyIs(view, stateValue, "after a Style right after the end: the VisualState outranks it");
 
-			// Limit L10: a source whose answers never came two in a row is a one-time answerer, whose answer the run ends at, above the state's value
-			if (converter.HasAnsweredTwoChangedValuesInARowWithAnotherValue || endValue.Equals(stateValue))
+			// Limit L10: a source whose changed values never came two in a row makes one-time nested writes, and the run ends at the last one, above the state's value
+			if (converter.HasChangedTwoValuesInARow || endValue.Equals(stateValue))
 			{
 				AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a Style right after the end");
 			}
@@ -2337,30 +2337,30 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 	protected abstract TAnimation CreateAnimation();
 
-	// The restore of the Bounce that a seeker replaces settles only once the seeker's aborts returned, so a ScaleAnimation or RotateAnimation that its PropertyChanged
-	// starts starts inside the seeker's start, which stops it (AnimationWriteContract.md, Stopped)
-	protected async Task AssertAToRunStartedInTheRestoreOfAReplacedBounceIsStoppedAsync(BindableProperty toRunsProperty, Func<BaseAnimation> createToRun)
+	// The restore of the Bounce that a keyframe animation replaces settles only once the keyframe animation's aborts returned, so a ScaleAnimation or RotateAnimation that its PropertyChanged
+	// starts starts inside the keyframe animation's start, which stops it (AnimationWriteContract.md, Stopped)
+	protected async Task AssertAScaleOrRotateRunStartedInTheRestoreOfAReplacedBounceIsStoppedAsync(BindableProperty scaleOrRotateRunsProperty, Func<BaseAnimation> createScaleOrRotateRun)
 	{
 		SetupBuilder();
 
 		var view = CreateAnimatedView(OriginalValues);
-		var originalValue = (double)view.GetValue(toRunsProperty);
+		var originalValue = (double)view.GetValue(scaleOrRotateRunsProperty);
 		var originalTranslationY = view.TranslationY;
 		var lastNotifiedValue = originalValue;
-		Task? toRunTask = null;
-		Task? seekerTask = null;
+		Task? scaleOrRotateRunTask = null;
+		Task? keyframeAnimationTask = null;
 		var isArmed = false;
 		view.PropertyChanged += (_, e) =>
 		{
-			if (e.PropertyName == toRunsProperty.PropertyName)
+			if (e.PropertyName == scaleOrRotateRunsProperty.PropertyName)
 			{
-				lastNotifiedValue = (double)view.GetValue(toRunsProperty);
+				lastNotifiedValue = (double)view.GetValue(scaleOrRotateRunsProperty);
 			}
 
 			if (isArmed && e.PropertyName == VisualElement.TranslationYProperty.PropertyName && view.TranslationY == originalTranslationY)
 			{
 				isArmed = false;
-				toRunTask = createToRun().Animate(view);
+				scaleOrRotateRunTask = createScaleOrRotateRun().Animate(view);
 			}
 		};
 
@@ -2370,61 +2370,61 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 				() => new BounceAnimation { Length = runLength }.Animate(view), () =>
 				{
 					isArmed = true;
-					seekerTask = CreateAnimation().Animate(view);
+					keyframeAnimationTask = CreateAnimation().Animate(view);
 					isArmed = false;
 				});
 
 			await bounceTask.WaitAsync(waitTimeout);
-			Assert.True(seekerTask is not null && toRunTask is not null, "The Bounce's restore did not start the To run inside the seeker's start.");
-			await toRunTask.WaitAsync(waitTimeout);
-			await seekerTask.WaitAsync(waitTimeout);
+			Assert.True(keyframeAnimationTask is not null && scaleOrRotateRunTask is not null, "The Bounce's restore did not start the Fade, Scale or Rotate run inside the keyframe animation's start.");
+			await scaleOrRotateRunTask.WaitAsync(waitTimeout);
+			await keyframeAnimationTask.WaitAsync(waitTimeout);
 			await WaitForTickerFramesAsync(view);
 
-			var value = (double)view.GetValue(toRunsProperty);
-			Assert.True(value.Equals(originalValue), $"The view's {toRunsProperty.PropertyName} is {value} after the seeker, the Bounce it replaced and the To run that the Bounce's restore started, expected {originalValue}.");
+			var value = (double)view.GetValue(scaleOrRotateRunsProperty);
+			Assert.True(value.Equals(originalValue), $"The view's {scaleOrRotateRunsProperty.PropertyName} is {value} after the keyframe animation, the Bounce it replaced and the Fade, Scale or Rotate run that the Bounce's restore started, expected {originalValue}.");
 			var mismatch = FindNativeMismatch(handler, view);
-			Assert.True(mismatch is null, $"{mismatch} (after the seeker and the To run it stopped)");
-			Assert.True(lastNotifiedValue.Equals(value), $"The last {toRunsProperty.PropertyName} PropertyChanged showed {lastNotifiedValue}, but the view's {toRunsProperty.PropertyName} is {value}.");
+			Assert.True(mismatch is null, $"{mismatch} (after the keyframe animation and the Fade, Scale or Rotate run it stopped)");
+			Assert.True(lastNotifiedValue.Equals(value), $"The last {scaleOrRotateRunsProperty.PropertyName} PropertyChanged showed {lastNotifiedValue}, but the view's {scaleOrRotateRunsProperty.PropertyName} is {value}.");
 
-			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = toRunsProperty, Value = originalValue + 1 } } };
+			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = scaleOrRotateRunsProperty, Value = originalValue + 1 } } };
 
 			mismatch = FindNativeMismatch(handler, view);
-			Assert.True(mismatch is null && (double)view.GetValue(toRunsProperty) == originalValue, $"{mismatch} (after a later Style: the original local value outranks it, and the view shows {view.GetValue(toRunsProperty)})");
+			Assert.True(mismatch is null && (double)view.GetValue(scaleOrRotateRunsProperty) == originalValue, $"{mismatch} (after a later Style: the original local value outranks it, and the view shows {view.GetValue(scaleOrRotateRunsProperty)})");
 		});
 	}
 
-	// A seeker that app code starts while a ScaleAnimation or RotateAnimation of its property runs takes that animation over, so it returns the view to the value before that animation started
-	protected async Task AssertASeekerStartedWhileAToRunRunsTakesItOverAsync(BindableProperty toRunsProperty, Func<BaseAnimation> createToRun)
+	// A keyframe animation that app code starts while a ScaleAnimation or RotateAnimation of its property runs stops that animation and returns the view to the value before that animation started
+	protected async Task AssertAKeyframeAnimationStartedWhileAScaleOrRotateRunRunsStopsItAndReturnsToTheValueBeforeItAsync(BindableProperty scaleOrRotateRunsProperty, Func<BaseAnimation> createScaleOrRotateRun)
 	{
 		SetupBuilder();
 
 		var view = CreateAnimatedView(OriginalValues);
-		var originalValue = (double)view.GetValue(toRunsProperty);
+		var originalValue = (double)view.GetValue(scaleOrRotateRunsProperty);
 		var lastNotifiedValue = originalValue;
-		Task? seekerTask = null;
+		Task? keyframeAnimationTask = null;
 		view.PropertyChanged += (_, e) =>
 		{
-			if (e.PropertyName == toRunsProperty.PropertyName)
+			if (e.PropertyName == scaleOrRotateRunsProperty.PropertyName)
 			{
-				lastNotifiedValue = (double)view.GetValue(toRunsProperty);
+				lastNotifiedValue = (double)view.GetValue(scaleOrRotateRunsProperty);
 			}
 		};
 
 		await RunLoadedAsync(view, async (handler, _) =>
 		{
-			var toRunTask = await StartAndActMidRunAsync(view, toRunsProperty, value => Math.Abs(value - originalValue) > peakTolerance,
-				() => createToRun().Animate(view), () => seekerTask = CreateAnimation().Animate(view));
+			var scaleOrRotateRunTask = await StartAndActMidRunAsync(view, scaleOrRotateRunsProperty, value => Math.Abs(value - originalValue) > peakTolerance,
+				() => createScaleOrRotateRun().Animate(view), () => keyframeAnimationTask = CreateAnimation().Animate(view));
 
-			await toRunTask.WaitAsync(waitTimeout);
-			Assert.NotNull(seekerTask);
-			await seekerTask.WaitAsync(waitTimeout);
+			await scaleOrRotateRunTask.WaitAsync(waitTimeout);
+			Assert.NotNull(keyframeAnimationTask);
+			await keyframeAnimationTask.WaitAsync(waitTimeout);
 			await WaitForTickerFramesAsync(view);
 
-			var value = (double)view.GetValue(toRunsProperty);
-			Assert.True(value.Equals(originalValue), $"The view's {toRunsProperty.PropertyName} is {value} after the seeker took the {toRunsProperty.PropertyName} animation over, expected the value before that animation, {originalValue}.");
+			var value = (double)view.GetValue(scaleOrRotateRunsProperty);
+			Assert.True(value.Equals(originalValue), $"The view's {scaleOrRotateRunsProperty.PropertyName} is {value} after the keyframe animation stopped the {scaleOrRotateRunsProperty.PropertyName} animation, expected the value before that animation, {originalValue}.");
 			var mismatch = FindNativeMismatch(handler, view);
-			Assert.True(mismatch is null, $"{mismatch} (after the seeker took the animation over)");
-			Assert.True(lastNotifiedValue.Equals(value), $"The last {toRunsProperty.PropertyName} PropertyChanged showed {lastNotifiedValue}, but the view's {toRunsProperty.PropertyName} is {value}.");
+			Assert.True(mismatch is null, $"{mismatch} (after the keyframe animation stopped the animation)");
+			Assert.True(lastNotifiedValue.Equals(value), $"The last {scaleOrRotateRunsProperty.PropertyName} PropertyChanged showed {lastNotifiedValue}, but the view's {scaleOrRotateRunsProperty.PropertyName} is {value}.");
 		});
 	}
 
@@ -2481,7 +2481,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			var mismatch = FindNativeMismatch(handler, view);
 			Assert.True(mismatch is null, $"{mismatch} (after a handler changed the {bindingMode} binding's source and started a second run mid-run, and a source change that followed both runs)");
 			Assert.Equal(lastNotifiedValue, (double)view.GetValue(PeakProperty), peakTolerance);
-			AssertThePeakPropertyIs(view, source.Value, $"after both runs and a source change that followed them: the {bindingMode} binding that wrote during the runs stays in charge");
+			AssertThePeakPropertyIs(view, source.Value, $"after both runs and a source change that followed them: the {bindingMode} binding that wrote during the runs keeps following its source");
 
 			if (bindingMode is BindingMode.TwoWay)
 			{
@@ -2575,7 +2575,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			var mismatch = FindNativeMismatch(handler, view);
 			Assert.True(mismatch is null, $"{mismatch} (after a handler changed the {bindingMode} binding's source and cancelled the run mid-run, and a source change that followed the run)");
 			Assert.Equal(lastNotifiedValue, (double)view.GetValue(PeakProperty), peakTolerance);
-			AssertThePeakPropertyIs(view, source.Value, $"after the run and a source change that followed it: the {bindingMode} binding that wrote during the run stays in charge");
+			AssertThePeakPropertyIs(view, source.Value, $"after the run and a source change that followed it: the {bindingMode} binding that wrote during the run keeps following its source");
 
 			if (bindingMode is BindingMode.TwoWay)
 			{
@@ -2605,15 +2605,15 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		Assert.True(lastNotifiedValue.Equals(value), $"The last {PeakProperty.PropertyName} PropertyChanged showed {lastNotifiedValue}, but the view's {PeakProperty.PropertyName} is {value} ({moment}).");
 	}
 
-	// Limit L12: the last PropertyChanged may keep the last value a handler answered under an active VisualState, but the platform view always follows the view
-	void AssertThePlatformViewFollowsTheViewWithTheLastPropertyChangedInSyncOrAtTheLastAnswer(IPlatformViewHandler handler, VisualElement view, double statesValue, double lastNotifiedValue,
-		double lastValueTheHandlerSaw, bool wasTheLastValueTheHandlerSawAnswered, string moment)
+	// Limit L12: the last PropertyChanged may keep the last value a handler set under an active VisualState, but the platform view always follows the view
+	void AssertThePlatformViewFollowsTheViewWithTheLastPropertyChangedInSyncOrAtTheHandlersLastValue(IPlatformViewHandler handler, VisualElement view, double statesValue, double lastNotifiedValue,
+		double lastValueTheHandlerSaw, bool wasTheLastValueTheHandlerSawChanged, string moment)
 	{
 		var mismatch = FindNativeMismatch(handler, view);
 		Assert.True(mismatch is null, $"{mismatch} ({moment})");
 
-		var isAtTheLastAnswer = lastNotifiedValue.Equals(lastValueTheHandlerSaw) && wasTheLastValueTheHandlerSawAnswered;
-		Assert.True(lastNotifiedValue.Equals(statesValue) || isAtTheLastAnswer, $"The last {PeakProperty.PropertyName} PropertyChanged showed {lastNotifiedValue}, neither the state's value {statesValue} nor the last value the handler answered ({moment}).");
+		var isAtTheHandlersLastValue = lastNotifiedValue.Equals(lastValueTheHandlerSaw) && wasTheLastValueTheHandlerSawChanged;
+		Assert.True(lastNotifiedValue.Equals(statesValue) || isAtTheHandlersLastValue, $"The last {PeakProperty.PropertyName} PropertyChanged showed {lastNotifiedValue}, neither the state's value {statesValue} nor the last value the handler set ({moment}).");
 	}
 
 	bool IsAtPeak(double value) => Math.Abs(value - PeakValue) <= peakTolerance;
@@ -2742,23 +2742,23 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		}
 	}
 
-	// Logs what it answered to each value the view pushed, so a test can tell which end rule the run followed (AnimationWriteContract.md, Other writer)
-	sealed class RoundingConverterThatLogsItsAnswers(BindableProperty property) : IValueConverter
+	// Logs the value it gives back for each value the view pushed, so a test can tell which end rule the run followed (AnimationWriteContract.md, External write)
+	sealed class RoundingConverterThatLogsItsValues(BindableProperty property) : IValueConverter
 	{
 		readonly int digits = property == VisualElement.OpacityProperty || property == VisualElement.ScaleProperty || property == VisualElement.ScaleXProperty || property == VisualElement.ScaleYProperty ? 2 : 0;
-		readonly ConcurrentQueue<(double Pushed, double Answered)> answers = new();
+		readonly ConcurrentQueue<(double Pushed, double NestedValue)> nestedWrites = new();
 		double? valueNotToLog;
 
-		public bool HasAnsweredTwoChangedValuesInARowWithAnotherValue => answers.Zip(answers.Skip(1)).Any(pair => IsAnotherValue(pair.First) && IsAnotherValue(pair.Second));
+		public bool HasChangedTwoValuesInARow => nestedWrites.Zip(nestedWrites.Skip(1)).Any(pair => IsAnotherValue(pair.First) && IsAnotherValue(pair.Second));
 
 		public double Round(double value) => Math.Round(value, digits);
 
-		// The app's own write reaches the source too, but it is no answer to a frame
-		public void StopLoggingAnswersTo(double value) => valueNotToLog = value;
+		// The app's own write reaches the source too, but it is no nested write of a frame
+		public void StopLoggingNestedWritesTo(double value) => valueNotToLog = value;
 
-		public void ForgetTheAnswers() => answers.Clear();
+		public void ForgetTheNestedWrites() => nestedWrites.Clear();
 
-		public string DescribeAnswers() => string.Join(", ", answers.Select(answer => string.Create(CultureInfo.InvariantCulture, $"{answer.Pushed}->{answer.Answered}")));
+		public string DescribeTheNestedWrites() => string.Join(", ", nestedWrites.Select(nestedWrite => string.Create(CultureInfo.InvariantCulture, $"{nestedWrite.Pushed}->{nestedWrite.NestedValue}")));
 
 		public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value;
 
@@ -2769,17 +2769,17 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 				return value;
 			}
 
-			var answer = Round(number);
+			var nestedWrite = Round(number);
 
 			if (number != valueNotToLog)
 			{
-				answers.Enqueue((number, answer));
+				nestedWrites.Enqueue((number, nestedWrite));
 			}
 
-			return answer;
+			return nestedWrite;
 		}
 
-		static bool IsAnotherValue((double Pushed, double Answered) answer) => Math.Abs(answer.Answered - answer.Pushed) > 1e-12 * Math.Max(1, Math.Abs(answer.Pushed));
+		static bool IsAnotherValue((double Pushed, double NestedValue) nestedWrite) => Math.Abs(nestedWrite.NestedValue - nestedWrite.Pushed) > 1e-12 * Math.Max(1, Math.Abs(nestedWrite.Pushed));
 	}
 
 	// Stores every value, as a view model's setter does, but once asked, raises no PropertyChanged for the first and fourth change after the next one, as one that debounces might
@@ -2820,40 +2820,40 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		public void StartSkipping() => changesSinceTheStart = 0;
 	}
 
-	// What a handler that clamps frames wrote: one that also writes the values it leaves unchanged shows that only by such a value, other than its previous answer,
-	// that the next answer finds under the run's write (AnimationWriteContract.md L11)
+	// What a handler that clamps frames wrote: one that also writes the values it leaves unchanged shows that only by such a value, other than its previous nested write,
+	// that the next nested write finds under the run's write (AnimationWriteContract.md L11)
 	sealed class ClampingHandlerLog
 	{
 		double? lastWrite;
 
-		public int Answers { get; private set; }
+		public int NestedWrites { get; private set; }
 
-		public double? LastAnswer { get; private set; }
+		public double? LastNestedValue { get; private set; }
 
-		public bool HasLeftAValueUnchangedBetweenTwoAnswers { get; private set; }
+		public bool HasLeftAValueUnchangedBetweenTwoNestedWrites { get; private set; }
 
-		public void RecordAnAnswer(double answer)
+		public void RecordANestedWrite(double nestedWrite)
 		{
-			HasLeftAValueUnchangedBetweenTwoAnswers |= LastAnswer is double previousAnswer && lastWrite != previousAnswer;
-			LastAnswer = answer;
-			Answers++;
+			HasLeftAValueUnchangedBetweenTwoNestedWrites |= LastNestedValue is double previousNestedValue && lastWrite != previousNestedValue;
+			LastNestedValue = nestedWrite;
+			NestedWrites++;
 		}
 
 		public void RecordAWrite(double value) => lastWrite = value;
 
-		public override string ToString() => FormattableString.Invariant($"answers {Answers}, last answer {LastAnswer}, a value left unchanged between two answers {HasLeftAValueUnchangedBetweenTwoAnswers}");
+		public override string ToString() => FormattableString.Invariant($"nested writes {NestedWrites}, last value {LastNestedValue}, a value left unchanged between two nested writes {HasLeftAValueUnchangedBetweenTwoNestedWrites}");
 	}
 
 	// Stores every value it is given rounded to its step and raises PropertyChanged in its setter for every set, as an int view model does; it logs whether each value it was given came back as another value
 	sealed class RoundingSource(int stepsPerUnit) : INotifyPropertyChanged
 	{
-		readonly List<bool> wasEachAnswerAnotherValue = [];
+		readonly List<bool> wasEachNestedWriteAnotherValue = [];
 
 		public event PropertyChangedEventHandler? PropertyChanged;
 
-		public bool HasAnsweredTwoChangedValuesInARowWithAnotherValue => wasEachAnswerAnotherValue.Zip(wasEachAnswerAnotherValue.Skip(1)).Any(pair => pair.First && pair.Second);
+		public bool HasChangedTwoValuesInARow => wasEachNestedWriteAnotherValue.Zip(wasEachNestedWriteAnotherValue.Skip(1)).Any(pair => pair.First && pair.Second);
 
-		public double? LastAnswerWithAnotherValue { get; private set; }
+		public double? LastNestedValueOfAnotherValue { get; private set; }
 
 		public double Value
 		{
@@ -2874,15 +2874,15 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 				// One rounding step off is the run's own value written back (AnimationWriteContract.md L2)
 				var isAnotherValue = Math.Abs(roundedValue - value) > 1e-12 * Math.Max(1, Math.Max(Math.Abs(roundedValue), Math.Abs(value)));
-				wasEachAnswerAnotherValue.Add(isAnotherValue);
-				LastAnswerWithAnotherValue = isAnotherValue ? roundedValue : LastAnswerWithAnotherValue;
+				wasEachNestedWriteAnotherValue.Add(isAnotherValue);
+				LastNestedValueOfAnotherValue = isAnotherValue ? roundedValue : LastNestedValueOfAnotherValue;
 				Value = roundedValue;
 			}
 		}
 
 		public double Round(double value) => Math.Round(value * stepsPerUnit) / stepsPerUnit;
 
-		public override string ToString() => FormattableString.Invariant($"answers with another value {string.Join(string.Empty, wasEachAnswerAnotherValue.Select(isAnotherValue => isAnotherValue ? 'A' : '-'))}, last {LastAnswerWithAnotherValue}");
+		public override string ToString() => FormattableString.Invariant($"nested writes of another value {string.Join(string.Empty, wasEachNestedWriteAnotherValue.Select(isAnotherValue => isAnotherValue ? 'A' : '-'))}, last {LastNestedValueOfAnotherValue}");
 	}
 
 	sealed class ValueSource : INotifyPropertyChanged

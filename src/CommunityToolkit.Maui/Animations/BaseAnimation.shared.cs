@@ -55,14 +55,14 @@ public abstract partial class BaseAnimation<TAnimatable>(uint defaultLength = Ba
 public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.Length) : BaseAnimation<VisualElement>(defaultLength)
 {
 	// App code after an aborted animation's await runs inside this abort and can start a run; MAUI's abort loop ends that run here, before this run takes the newest tracker id.
-	// StopRunAnimating comes second so it also stops a seeker that code started.
+	// StopRunAnimating comes second so it also stops a keyframe animation that code started.
 	private protected static void StopAnimationsOf(VisualElement view, BindableProperty property, string animationHandle) => AnimatedWriteScope.Run(() =>
 	{
 		view.AbortAnimation(animationHandle);
 		KeyframeAnimationExtensions.StopRunAnimating(view, property);
 	});
 
-	// Returns false when this animation was interrupted (another animation took over, or CancelAnimations stopped it), which ends the run: the rest of the run would interrupt whatever took over.
+	// Returns false when this animation was interrupted (another animation replaced it, or CancelAnimations stopped it), which ends the run: the rest of the run would interrupt whatever replaced it.
 	private protected static async Task<bool> TryAnimateAndRestoreIfStoppedAsync(VisualElement view, BindableProperty property, AnimatedPropertyTracker tracker, string animationHandle, int animationId, double targetValue, uint length, Easing? easing, CancellationToken token)
 	{
 		bool wasAborted;
@@ -82,7 +82,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 			return true;
 		}
 
-		// A cancelled animation has no successor to return the view, except the app's own animation that took the handle over as it cancelled
+		// A cancelled animation has no successor to return the view, except the app's own animation that got the handle as it cancelled
 		if (token.IsCancellationRequested)
 		{
 			if (view.AnimationIsRunning(animationHandle))
@@ -107,7 +107,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 		// Ending the run before the yield lets a value the app sets in this turn become the next run's original
 		tracker.EndAnimation(animationId, (double)view.GetValue(property));
 
-		// The abort (CancelAnimations, a new run, an attention seeker) resumes this method before whatever took over starts in the same turn
+		// The abort (CancelAnimations, a new run, a keyframe animation) resumes this method before whatever replaced this animation starts in the same turn
 		await Task.Yield();
 
 		if (tracker.IsLatest(animationId))
@@ -123,7 +123,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 			}
 		}
 
-		// Cancelled before its Task ended, the run ends as canceled even after something took it over
+		// Cancelled before its Task ended, the run ends as canceled even after something replaced it
 		token.ThrowIfCancellationRequested();
 
 		return false;
@@ -157,12 +157,12 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 		await animationTask;
 	}
 
-	// Not MAUI's own FadeToAsync and the other To animations under the same handles: their local writes outrank bindings for good, and a throwing handler crashes the ticker
+	// Not MAUI's own FadeToAsync, ScaleToAsync or RotateToAsync under the same handles: their local writes outrank bindings for good, and a throwing handler crashes the ticker
 	static async Task<bool> AnimateToAsync(VisualElement view, AnimatedPropertyTracker tracker, string animationHandle, double targetValue, uint length, Easing? easing, CancellationToken token)
 	{
 		var writer = tracker.Writer;
 
-		// Continues inline once the abort or write that ended the animation returned, so the caller resumes before whatever takes over starts
+		// Continues inline once the abort or write that ended the animation returned, so the caller resumes before whatever replaces the animation starts
 		var animationEndedSource = new TaskCompletionSource<bool>();
 		Exception? frameException = null;
 
@@ -172,13 +172,13 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 		// With the system's animations off, every frame and the finished callback run inside Commit, which must not see an abort
 		var isCommitting = true;
 
-		// MAUI's finished step writes the last frame again while it still holds the handle, and over another writer's value that write would start
+		// MAUI's finished step writes the last frame again while it still holds the handle, and over an external write's value that write would start
 		// PropertyChanged handlers whose run under this handle MAUI then removes
 		var hasWrittenTheLastFrame = false;
 		var startValue = writer.ReadValue();
 		var animationEasing = easing ?? Easing.Linear;
 
-		tracker.RecordThatAToAnimationStarted(animationEndedSource);
+		tracker.RecordThatAFadeScaleOrRotateAnimationStarted(animationEndedSource);
 
 		try
 		{
@@ -192,7 +192,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 			}).Commit(view, animationHandle, 16, length, finished: (_, wasAborted) =>
 			{
 				hasMauisAnimationEnded = true;
-				tracker.RecordThatAToAnimationEnded(animationEndedSource);
+				tracker.RecordThatAFadeScaleOrRotateAnimationEnded(animationEndedSource);
 
 				// A PropertyChanged handler can still throw in the write that ended the animation, and that exception faults the run
 				AnimatedWriteScope.SettleAfterTheOutermostScope(() =>
@@ -211,7 +211,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 		catch
 		{
 			// Commit throws for a view without an IAnimationManager before it starts anything
-			tracker.RecordThatAToAnimationEnded(animationEndedSource);
+			tracker.RecordThatAFadeScaleOrRotateAnimationEnded(animationEndedSource);
 			throw;
 		}
 

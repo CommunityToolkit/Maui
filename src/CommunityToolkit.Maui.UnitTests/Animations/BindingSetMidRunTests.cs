@@ -38,7 +38,7 @@ public class BindingSetMidRunTests : BaseAnimationTest
 		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
 		var originalValue = rig.GetValue(property);
-		var source = new MatrixBindingSource { Value = MatrixValues.GetOtherWritersValue(property, originalValue) };
+		var source = new MatrixBindingSource { Value = MatrixValues.GetExternalWritesValue(property, originalValue) };
 		var bindingsValue = source.Value;
 		var frameKeptUnderTheBinding = double.NaN;
 
@@ -95,7 +95,7 @@ public class BindingSetMidRunTests : BaseAnimationTest
 		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
 		var originalValue = rig.GetValue(property);
-		var settersSource = new MatrixBindingSource { Value = MatrixValues.GetOtherWritersValue(property, originalValue) };
+		var settersSource = new MatrixBindingSource { Value = MatrixValues.GetExternalWritesValue(property, originalValue) };
 		var frameKeptUnderTheBinding = double.NaN;
 
 		var runTask = MatrixAnimations.Create(animation).Animate(rig.View, TestContext.Current.CancellationToken);
@@ -123,7 +123,7 @@ public class BindingSetMidRunTests : BaseAnimationTest
 		Assert.Empty(rig.EscapedExceptions);
 	}
 
-	// Leaving the state removes the setter's binding and shows the frame kept under it, which the run takes for another writer's value
+	// Leaving the state removes the setter's binding and shows the frame kept under it, which the run takes for an external value
 	[Theory]
 	[MemberData(nameof(AnimationsWithEveryTickerTiming))]
 	public void Animate_VisualStateWhoseSetterIsABindingEnteredAndLeftMidRun_EndsAtTheFrameKeptUnderTheBinding(string animationName, string tickerTimingName)

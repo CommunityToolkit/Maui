@@ -88,9 +88,9 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 					continue;
 				}
 
-				// L12: a handler's local answer goes under the active VisualState without a PropertyChanged, so only the platform view can follow the state's value
+				// L12: a handler's local nested write goes under the active VisualState without a PropertyChanged, so only the platform view can follow the state's value
 				if (outcome.Scenario.Start is StartingValueSource.VisualStateSetterOverALocalValue && outcome.Scenario.Moment is WriteMoment.OnEveryFrame && propertySnapshot.PropertyName == primaryPropertyName
-					&& propertySnapshot.ViewValue == propertySnapshot.PlatformValue && propertySnapshot.LastNotifiedValue == outcome.ValueOfTheLastPropertyChangedAHandlerAnswered)
+					&& propertySnapshot.ViewValue == propertySnapshot.PlatformValue && propertySnapshot.LastNotifiedValue == outcome.ValueOfTheLastPropertyChangedInWhichAHandlerWrote)
 				{
 					continue;
 				}
@@ -182,19 +182,19 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 		}
 
 		// Not a limit: MAUI's AbortAnimation loop ends a run started under its handle only while a restore runs inside that abort
-		if (outcome.WasTheReactionRunAbortedAtOnce)
+		if (outcome.WasTheRunStartedInTheRestoreAbortedAtOnce)
 		{
 			yield return "P0-d: the run started inside the restore's PropertyChanged ended at once without being cancelled, replaced or completed";
 		}
 
 		if (outcome.WasTheAppsOwnAnimationAborted)
 		{
-			yield return "P0-d: the app's own .NET MAUI animation that took the run over was aborted";
+			yield return "P0-d: the app's own .NET MAUI animation that stopped the run was aborted";
 		}
 	}
 
 	// Only a shadow with every other write and no write of the runs shows what .NET MAUI does without them: R as a handler value is the runs' own write, which over a lower value
-	// makes the very desync P2-restore-handler must not make (M3), and limit L2's replay leaves out writes another writer did make.
+	// makes the very desync P2-restore-handler must not make (M3), and limit L2's replay leaves out external writes that did happen.
 	// P1 and P2 do not judge a P0-only row's end, so its shadows excuse a desync whatever the row ended at; limit L10's shadow writes R after a frame, as the run does
 	static List<ShadowMoment> GetShadowMomentsOfMauisOwnDesyncs(MatrixOutcome outcome) => outcome.Scenario.IsP0Only
 		? [.. GetAllowedOutcomes(outcome)
@@ -227,7 +227,7 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 			if (matchingOutcomes.Count is 0)
 			{
 				var lastChain = outcome.Chains[^1];
-				var rule = !lastChain.DidAnotherWriterWrite ? "P1" : lastChain.WereAllOtherWritesEqualToTheValueTheyReplaced ? "P1 or P2 (limit L2)" : "P2-defined";
+				var rule = !lastChain.DidAnExternalWriteLand ? "P1" : lastChain.WereAllOtherWritesEqualToTheValueTheyReplaced ? "P1 or P2 (limit L2)" : "P2-defined";
 				var allowed = GetAllowedOutcomes(outcome).Select(expected => Invariant($"{expected.Name} = ({expected.EndValue}, {expected.ValueAfterTheLaterChange})"));
 
 				var laterStep = outcome.Scenario.LaterStep is LaterStep.None ? string.Empty : Invariant($", then {outcome.ActualValueAfterTheLaterStep} after the later step");
@@ -297,7 +297,7 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 		}
 	}
 
-	// Riding on an answer to its own frame would add the run's offset again in every frame (AnimationWriteContract.md, translation frames)
+	// Adding the offsets to a nested write of its own frame would add the run's offset again in every frame (AnimationWriteContract.md, translation frames)
 	static IEnumerable<string> JudgeTheTranslationFrames(MatrixOutcome outcome)
 	{
 		if (!outcome.Scenario.IsJudgedByTheTranslationFrameRule || outcome.ScenarioProblems.Count > 0)
@@ -305,7 +305,7 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 			yield break;
 		}
 
-		var step = GetTheStepOfTheAnswers(outcome.Scenario);
+		var step = GetTheStepOfTheNestedWrites(outcome.Scenario);
 		var (lowestOffset, highestOffset) = outcome.KeyframeOffsets;
 		var lowestAllowed = outcome.OriginalValue + lowestOffset - step - shadowValueTolerance;
 		var highestAllowed = outcome.OriginalValue + highestOffset + step + shadowValueTolerance;
@@ -318,15 +318,15 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 		}
 	}
 
-	// The matrix cannot tell the rounding binding's write-back from the run's own frame, and a snapping or farther answer lands up to a grid step away
-	static double GetTheStepOfTheAnswers(MatrixScenario scenario) => scenario.IsP0Only ? 0.5
-		: scenario.Write is OtherWrite.HandlerSnapsFramesToAGrid or OtherWrite.HandlerSnapsTheTranslationInsideTheRotationsPropertyChanged or OtherWrite.HandlerAnswersAFrameFartherThenTheNextWithinRoundOff
+	// The matrix cannot tell the rounding binding's write-back from the run's own frame, and a rounding or farther nested write lands up to a grid step away
+	static double GetTheStepOfTheNestedWrites(MatrixScenario scenario) => scenario.IsP0Only ? 0.5
+		: scenario.Write is OtherWrite.HandlerRoundsFramesToAGrid or OtherWrite.HandlerRoundsTheTranslationInsideTheRotationsPropertyChanged or OtherWrite.HandlerSetsAFrameFartherThenTheNextWithinRoundOff
 			? MatrixValues.GetGridStep(MatrixAnimations.GetPrimaryProperty(scenario.Animation))
 		: 0;
 
 	static bool IsJudgedAsP2(MatrixOutcome outcome) =>
 		!outcome.Scenario.IsP0Only && outcome.ScenarioProblems.Count is 0 && outcome.Chains.Count > 0
-		&& outcome.Chains[^1].DidAnotherWriterWrite && !outcome.Chains[^1].WereAllOtherWritesEqualToTheValueTheyReplaced
+		&& outcome.Chains[^1].DidAnExternalWriteLand && !outcome.Chains[^1].WereAllOtherWritesEqualToTheValueTheyReplaced
 		&& outcome.StuckPropertyName != MatrixAnimations.GetPrimaryProperty(outcome.Scenario.Animation).PropertyName;
 
 	static HashSet<ChainOutcome> GetLastChainOutcomesThatMatch(MatrixOutcome outcome) => [.. GetMatchingOutcomes(outcome).Select(expected => expected.ChainOutcomes[^1])];
@@ -353,7 +353,7 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 		}
 
 		var isTheEqualWriteTheAnimationsOwn = MatrixAnimations.GetKind(scenario.Animation) is AnimatedPropertyKind.Translation
-			|| MatrixScenarios.DoesABindingWriteEveryValueBack(scenario) || outcome.DidTheEqualWritesAnswerTheChainsFirstChange;
+			|| MatrixScenarios.DoesABindingWriteEveryValueBack(scenario) || outcome.WereTheEqualWritesInsideTheChainsFirstChange;
 		var documentedEndValue = isTheEqualWriteTheAnimationsOwn
 			? outcome.OriginalValue
 			: outcome.ExpectedOutcomes.First(other => !other.DoTheEqualWritesInsideAWriteCountAsTheAnimationsOwn && other.ChainOutcomes[0] is ChainOutcome.UnderlyingValue).EndValue;
@@ -363,8 +363,8 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 
 	static bool IsAllowed(ChainFacts chain, ChainOutcome chainOutcome)
 	{
-		// L2 chains may count the equal write as the animation's own (P1) or as another writer's (P2)
-		if (!chain.DidAnotherWriterWrite)
+		// L2 chains may count the equal write as the animation's own (P1) or as an external write (P2)
+		if (!chain.DidAnExternalWriteLand)
 		{
 			return chainOutcome is ChainOutcome.UnderlyingValue or ChainOutcome.OriginalValueAsAHandlerValue;
 		}

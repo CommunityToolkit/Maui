@@ -8,7 +8,7 @@ namespace CommunityToolkit.Maui.UnitTests.Animations;
 // .NET MAUI's finished step plays the animation's step again at progress 1 while it still holds the handle, then removes the handle (AnimationWriteContract.md M10)
 public class MauisFinishedStepReplayTests : BaseAnimationTest
 {
-	const int framesOfTheReactionBeforeItsTokenIsCancelled = 3;
+	const int framesOfTheSecondAnimationBeforeItsTokenIsCancelled = 3;
 
 	public enum ProgressEasing
 	{
@@ -16,89 +16,89 @@ public class MauisFinishedStepReplayTests : BaseAnimationTest
 		EndsJustBelowOne,
 	}
 
-	public enum ReactionStarter
+	public enum SecondAnimationStarter
 	{
 		ViewPropertyChanged,
 		AnimationBehaviorCommand,
 		TwoWayBoundViewModelSetter,
 	}
 
-	public enum ReactionEnding
+	public enum SecondAnimationEnding
 	{
 		PlaysToItsEnd,
 		TokenCancelledMidRun,
 	}
 
-	public static TheoryData<string, ProgressEasing, ReactionStarter, ReactionEnding, string> AttentionSeekersWithEveryEasingStarterEndingAndTickerTiming { get; } = BuildAttentionSeekerRows();
+	public static TheoryData<string, ProgressEasing, SecondAnimationStarter, SecondAnimationEnding, string> KeyframeAnimationsWithEveryEasingStarterEndingAndTickerTiming { get; } = BuildKeyframeAnimationRows();
 
-	public static TheoryData<string, ReactionStarter, string> ToAnimationsWithEveryStarterAndTickerTiming { get; } = BuildToAnimationRows();
+	public static TheoryData<string, SecondAnimationStarter, string> FadeScaleOrRotateAnimationsWithEveryStarterAndTickerTiming { get; } = BuildFadeScaleOrRotateRows();
 
 	// An easing whose Ease(1) is below 1 leaves the last keyframe a step short in the last frame, which the finished step would then play to its end
 	[Theory]
-	[MemberData(nameof(AttentionSeekersWithEveryEasingStarterEndingAndTickerTiming))]
-	public void Animate_SeekerStartedWhereTheAttentionSeekerIsBackAtRest_PlaysAndEnds(string seekerName, ProgressEasing progressEasing, ReactionStarter reactionStarter, ReactionEnding reactionEnding, string tickerTimingName)
+	[MemberData(nameof(KeyframeAnimationsWithEveryEasingStarterEndingAndTickerTiming))]
+	public void Animate_SecondAnimationStartedWhereAKeyframeAnimationIsBackAtRest_PlaysAndEnds(string keyframeAnimationName, ProgressEasing progressEasing, SecondAnimationStarter secondAnimationStarter, SecondAnimationEnding secondAnimationEnding, string tickerTimingName)
 	{
-		var seeker = Enum.Parse<MatrixAnimation>(seekerName);
+		var keyframeAnimation = Enum.Parse<MatrixAnimation>(keyframeAnimationName);
 		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
 		var easing = CreateEasing(progressEasing);
-		var reaction = GetReactionThatSharesNoPropertyWith(seeker);
-		var seekerProperty = MatrixAnimations.GetPrimaryProperty(seeker);
-		var reactionProperty = MatrixAnimations.GetPrimaryProperty(reaction);
-		var frameOfTheLastChange = MeasureTheFrameOfTheLastChange(seeker, easing, timing);
+		var secondAnimation = GetASecondAnimationThatSharesNoPropertyWith(keyframeAnimation);
+		var keyframeAnimationsProperty = MatrixAnimations.GetPrimaryProperty(keyframeAnimation);
+		var secondAnimationsProperty = MatrixAnimations.GetPrimaryProperty(secondAnimation);
+		var frameOfTheLastChange = MeasureTheFrameOfTheLastChange(keyframeAnimation, easing, timing);
 
 		using var rig = new ManualFrameRig(timing);
 		var view = rig.View;
-		var restValue = rig.GetValue(seekerProperty);
-		var reactionRestValue = rig.GetValue(reactionProperty);
-		using var reactionCancellation = new CancellationTokenSource();
-		var starter = new ReactionStarterRig(rig, reactionStarter, seekerProperty, reaction, reactionCancellation.Token);
-		var reactionValues = new List<double>();
+		var restValue = rig.GetValue(keyframeAnimationsProperty);
+		var secondAnimationsRestValue = rig.GetValue(secondAnimationsProperty);
+		using var secondAnimationCancellation = new CancellationTokenSource();
+		var starter = new SecondAnimationStarterRig(rig, secondAnimationStarter, keyframeAnimationsProperty, secondAnimation, secondAnimationCancellation.Token);
+		var secondAnimationsValues = new List<double>();
 
 		starter.StartWhen(value => rig.FrameCount >= frameOfTheLastChange && value == restValue);
 		view.PropertyChanged += (_, e) =>
 		{
-			if (e.PropertyName == reactionProperty.PropertyName && starter.ReactionTask is not null)
+			if (e.PropertyName == secondAnimationsProperty.PropertyName && starter.SecondAnimationTask is not null)
 			{
-				reactionValues.Add(rig.GetValue(reactionProperty));
+				secondAnimationsValues.Add(rig.GetValue(secondAnimationsProperty));
 			}
 		};
 
-		var seekerAnimation = MatrixAnimations.Create(seeker);
-		seekerAnimation.Easing = easing;
-		var seekerTask = seekerAnimation.Animate(view, TestContext.Current.CancellationToken);
-		rig.PumpUntil(() => seekerTask.IsCompleted && starter.ReactionTask is not null);
+		var keyframeAnimationToPlay = MatrixAnimations.Create(keyframeAnimation);
+		keyframeAnimationToPlay.Easing = easing;
+		var keyframeAnimationTask = keyframeAnimationToPlay.Animate(view, TestContext.Current.CancellationToken);
+		rig.PumpUntil(() => keyframeAnimationTask.IsCompleted && starter.SecondAnimationTask is not null);
 
-		var reactionTask = starter.ReactionTask;
-		Assert.NotNull(reactionTask);
+		var secondAnimationTask = starter.SecondAnimationTask;
+		Assert.NotNull(secondAnimationTask);
 
-		if (reactionEnding is ReactionEnding.TokenCancelledMidRun)
+		if (secondAnimationEnding is SecondAnimationEnding.TokenCancelledMidRun)
 		{
-			PumpFramesUntil(rig, () => reactionValues.Count(value => value != reactionRestValue) >= framesOfTheReactionBeforeItsTokenIsCancelled || reactionTask.IsCompleted);
-			reactionCancellation.Cancel();
+			PumpFramesUntil(rig, () => secondAnimationsValues.Count(value => value != secondAnimationsRestValue) >= framesOfTheSecondAnimationBeforeItsTokenIsCancelled || secondAnimationTask.IsCompleted);
+			secondAnimationCancellation.Cancel();
 		}
 
-		PumpFramesUntil(rig, () => reactionTask.IsCompleted && view.GetTickingAnimationCount() is 0);
+		PumpFramesUntil(rig, () => secondAnimationTask.IsCompleted && view.GetTickingAnimationCount() is 0);
 		rig.PumpQuietFrames();
 
-		var description = FormattableString.Invariant($"{seeker} with {progressEasing}, {reaction} started from {reactionStarter}: seeker {seekerTask.Status}, reaction {reactionTask.Status}, values of the reaction {string.Join(", ", reactionValues)}, {rig.DescribeSync(reactionProperty)}");
-		Assert.Equal(TaskStatus.RanToCompletion, seekerTask.Status);
-		Assert.True(reactionValues.Count(value => value != reactionRestValue) >= framesOfTheReactionBeforeItsTokenIsCancelled, "the reaction never played: " + description);
-		Assert.True(reactionTask.IsCompleted, "the reaction never ended: " + description);
-		Assert.Equal(reactionEnding is ReactionEnding.PlaysToItsEnd ? TaskStatus.RanToCompletion : TaskStatus.Canceled, reactionTask.Status);
-		Assert.Equal(reactionRestValue, rig.GetValue(reactionProperty));
-		Assert.Equal(restValue, rig.GetValue(seekerProperty));
-		Assert.True(rig.IsInSync(reactionProperty), description);
-		Assert.True(rig.IsInSync(seekerProperty), description);
+		var description = FormattableString.Invariant($"{keyframeAnimation} with {progressEasing}, {secondAnimation} started from {secondAnimationStarter}: keyframe animation {keyframeAnimationTask.Status}, second animation {secondAnimationTask.Status}, values of the second animation {string.Join(", ", secondAnimationsValues)}, {rig.DescribeSync(secondAnimationsProperty)}");
+		Assert.Equal(TaskStatus.RanToCompletion, keyframeAnimationTask.Status);
+		Assert.True(secondAnimationsValues.Count(value => value != secondAnimationsRestValue) >= framesOfTheSecondAnimationBeforeItsTokenIsCancelled, "the second animation never played: " + description);
+		Assert.True(secondAnimationTask.IsCompleted, "the second animation never ended: " + description);
+		Assert.Equal(secondAnimationEnding is SecondAnimationEnding.PlaysToItsEnd ? TaskStatus.RanToCompletion : TaskStatus.Canceled, secondAnimationTask.Status);
+		Assert.Equal(secondAnimationsRestValue, rig.GetValue(secondAnimationsProperty));
+		Assert.Equal(restValue, rig.GetValue(keyframeAnimationsProperty));
+		Assert.True(rig.IsInSync(secondAnimationsProperty), description);
+		Assert.True(rig.IsInSync(keyframeAnimationsProperty), description);
 		Assert.Empty(rig.EscapedExceptions);
 
-		AssertALaterRunAnimatesAroundTheAppsNewValue(rig, reaction, timing);
+		AssertALaterRunAnimatesAroundTheAppsNewValue(rig, secondAnimation, timing);
 	}
 
-	// Another writer's value in the final frame makes the finished step's write a change, whose PropertyChanged would start a run under the same handle.
+	// An external value in the final frame makes the finished step's write a change, whose PropertyChanged would start a run under the same handle.
 	// Under a TwoWay binding the end write itself leaves the app's value once and returns to it, so that the source gets it: a run started there ends
 	[Theory]
-	[MemberData(nameof(ToAnimationsWithEveryStarterAndTickerTiming))]
-	public void Animate_AppWritesInTheFinalFrameOfAToAnimation_EndsAtTheAppsValueWithoutWritingTheFrameAgain(string animationName, ReactionStarter reactionStarter, string tickerTimingName)
+	[MemberData(nameof(FadeScaleOrRotateAnimationsWithEveryStarterAndTickerTiming))]
+	public void Animate_AppWritesInTheFinalFrameOfAFadeScaleOrRotateRun_EndsAtTheAppsValueWithoutWritingTheFrameAgain(string animationName, SecondAnimationStarter secondAnimationStarter, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
@@ -108,9 +108,9 @@ public class MauisFinishedStepReplayTests : BaseAnimationTest
 		using var rig = new ManualFrameRig(timing);
 		var view = rig.View;
 		var originalValue = rig.GetValue(property);
-		var appsValue = MatrixValues.GetOtherWritersValue(property, originalValue);
+		var appsValue = MatrixValues.GetExternalWritesValue(property, originalValue);
 		using var restartCancellation = new CancellationTokenSource();
-		var starter = new ReactionStarterRig(rig, reactionStarter, property, animation, restartCancellation.Token);
+		var starter = new SecondAnimationStarterRig(rig, secondAnimationStarter, property, animation, restartCancellation.Token);
 		var frameOfTheAppsWrite = -1;
 		var valueOfTheFinalFrame = double.NaN;
 		var hasTheAppsValueLanded = false;
@@ -125,7 +125,7 @@ public class MauisFinishedStepReplayTests : BaseAnimationTest
 
 			hasTheAppsValueLanded |= frameOfTheAppsWrite >= 0 && rig.GetValue(property) == appsValue;
 
-			if (starter.ReactionTask is not null)
+			if (starter.SecondAnimationTask is not null)
 			{
 				restartValues.Add(rig.GetValue(property));
 			}
@@ -140,17 +140,17 @@ public class MauisFinishedStepReplayTests : BaseAnimationTest
 		starter.StartWhen(value => hasTheAppsValueLanded && rig.IsFiringAFrame && rig.FrameCount == frameOfTheAppsWrite && value == valueOfTheFinalFrame);
 
 		var runTask = MatrixAnimations.Create(animation).Animate(view, TestContext.Current.CancellationToken);
-		PumpFramesUntil(rig, () => runTask.IsCompleted && (starter.ReactionTask?.IsCompleted ?? true) && view.GetTickingAnimationCount() is 0);
+		PumpFramesUntil(rig, () => runTask.IsCompleted && (starter.SecondAnimationTask?.IsCompleted ?? true) && view.GetTickingAnimationCount() is 0);
 		rig.PumpQuietFrames();
 
-		var restartTask = starter.ReactionTask;
+		var restartTask = starter.SecondAnimationTask;
 		var description = FormattableString.Invariant($"{animation}: the app wrote {appsValue} in frame {frameOfTheAppsWrite}, whose value was {valueOfTheFinalFrame}; run {runTask.Status}, restart {restartTask?.Status.ToString() ?? "none"} with values {string.Join(", ", restartValues)}, {rig.DescribeSync(property)}");
 		Assert.True(frameOfTheAppsWrite >= 0, "no PropertyChanged came in the final frame: " + description);
 		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
 		Assert.True(rig.IsInSync(property), description);
 		Assert.Empty(rig.EscapedExceptions);
 
-		if (reactionStarter is ReactionStarter.TwoWayBoundViewModelSetter)
+		if (secondAnimationStarter is SecondAnimationStarter.TwoWayBoundViewModelSetter)
 		{
 			Assert.True(restartTask is null || restartTask.Status is TaskStatus.RanToCompletion, "the run started where the frame was written again never ended: " + description);
 		}
@@ -167,7 +167,7 @@ public class MauisFinishedStepReplayTests : BaseAnimationTest
 	static void AssertALaterRunAnimatesAroundTheAppsNewValue(ManualFrameRig rig, MatrixAnimation animation, TickerTiming timing)
 	{
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
-		var newValue = MatrixValues.GetOtherWritersSecondValue(property, rig.GetValue(property));
+		var newValue = MatrixValues.GetExternalWritesSecondValue(property, rig.GetValue(property));
 		rig.View.SetValue(property, newValue);
 		var valuesOfTheLaterRun = PlayAndRecord(rig, animation, Easing.Linear);
 
@@ -223,7 +223,7 @@ public class MauisFinishedStepReplayTests : BaseAnimationTest
 		return frameOfTheLastChange;
 	}
 
-	// The reaction can stall forever, so the frames stop at a bound instead of failing the wait
+	// The second animation can stall forever, so the frames stop at a bound instead of failing the wait
 	static void PumpFramesUntil(ManualFrameRig rig, Func<bool> isDone)
 	{
 		for (var frame = 0; frame < 400 && !isDone(); frame++)
@@ -246,24 +246,24 @@ public class MauisFinishedStepReplayTests : BaseAnimationTest
 		_ => throw new ArgumentOutOfRangeException(nameof(progressEasing), progressEasing, null)
 	};
 
-	static MatrixAnimation GetReactionThatSharesNoPropertyWith(MatrixAnimation seeker) =>
-		MatrixAnimations.GetAnimatedProperties(seeker).Contains(VisualElement.ScaleProperty) ? MatrixAnimation.Bounce : MatrixAnimation.Heartbeat;
+	static MatrixAnimation GetASecondAnimationThatSharesNoPropertyWith(MatrixAnimation keyframeAnimation) =>
+		MatrixAnimations.GetAnimatedProperties(keyframeAnimation).Contains(VisualElement.ScaleProperty) ? MatrixAnimation.Bounce : MatrixAnimation.Heartbeat;
 
-	static TheoryData<string, ProgressEasing, ReactionStarter, ReactionEnding, string> BuildAttentionSeekerRows()
+	static TheoryData<string, ProgressEasing, SecondAnimationStarter, SecondAnimationEnding, string> BuildKeyframeAnimationRows()
 	{
-		var rows = new TheoryData<string, ProgressEasing, ReactionStarter, ReactionEnding, string>();
+		var rows = new TheoryData<string, ProgressEasing, SecondAnimationStarter, SecondAnimationEnding, string>();
 
-		foreach (var seeker in MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is not AnimatedPropertyKind.ToAnimation))
+		foreach (var keyframeAnimation in MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is not AnimatedPropertyKind.FadeScaleOrRotate))
 		{
 			foreach (var progressEasing in Enum.GetValues<ProgressEasing>())
 			{
-				foreach (var reactionStarter in Enum.GetValues<ReactionStarter>())
+				foreach (var secondAnimationStarter in Enum.GetValues<SecondAnimationStarter>())
 				{
-					foreach (var reactionEnding in Enum.GetValues<ReactionEnding>())
+					foreach (var secondAnimationEnding in Enum.GetValues<SecondAnimationEnding>())
 					{
 						foreach (var timing in Enum.GetValues<TickerTiming>())
 						{
-							rows.Add(seeker.ToString(), progressEasing, reactionStarter, reactionEnding, timing.ToString());
+							rows.Add(keyframeAnimation.ToString(), progressEasing, secondAnimationStarter, secondAnimationEnding, timing.ToString());
 						}
 					}
 				}
@@ -273,17 +273,17 @@ public class MauisFinishedStepReplayTests : BaseAnimationTest
 		return rows;
 	}
 
-	static TheoryData<string, ReactionStarter, string> BuildToAnimationRows()
+	static TheoryData<string, SecondAnimationStarter, string> BuildFadeScaleOrRotateRows()
 	{
-		var rows = new TheoryData<string, ReactionStarter, string>();
+		var rows = new TheoryData<string, SecondAnimationStarter, string>();
 
-		foreach (var animation in MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.ToAnimation))
+		foreach (var animation in MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.FadeScaleOrRotate))
 		{
-			foreach (var reactionStarter in Enum.GetValues<ReactionStarter>())
+			foreach (var secondAnimationStarter in Enum.GetValues<SecondAnimationStarter>())
 			{
 				foreach (var timing in Enum.GetValues<TickerTiming>())
 				{
-					rows.Add(animation.ToString(), reactionStarter, timing.ToString());
+					rows.Add(animation.ToString(), secondAnimationStarter, timing.ToString());
 				}
 			}
 		}
@@ -291,32 +291,32 @@ public class MauisFinishedStepReplayTests : BaseAnimationTest
 		return rows;
 	}
 
-	// Starts the reaction once, from the view's PropertyChanged, from an AnimationBehavior's command there, or from the setter of a view model that a TwoWay binding writes
-	sealed class ReactionStarterRig
+	// Starts the second animation once, from the view's PropertyChanged, from an AnimationBehavior's command there, or from the setter of a view model that a TwoWay binding writes
+	sealed class SecondAnimationStarterRig
 	{
 		readonly ManualFrameRig rig;
-		readonly ReactionStarter reactionStarter;
+		readonly SecondAnimationStarter secondAnimationStarter;
 		readonly BindableProperty watchedProperty;
-		readonly MatrixAnimation reaction;
-		readonly CancellationToken reactionToken;
+		readonly MatrixAnimation secondAnimation;
+		readonly CancellationToken secondAnimationToken;
 		readonly AnimationBehavior behavior;
 		Func<double, bool> shouldStart = static _ => false;
 
-		public ReactionStarterRig(ManualFrameRig rig, ReactionStarter reactionStarter, BindableProperty watchedProperty, MatrixAnimation reaction, CancellationToken reactionToken)
+		public SecondAnimationStarterRig(ManualFrameRig rig, SecondAnimationStarter secondAnimationStarter, BindableProperty watchedProperty, MatrixAnimation secondAnimation, CancellationToken secondAnimationToken)
 		{
 			this.rig = rig;
-			this.reactionStarter = reactionStarter;
+			this.secondAnimationStarter = secondAnimationStarter;
 			this.watchedProperty = watchedProperty;
-			this.reaction = reaction;
-			this.reactionToken = reactionToken;
-			behavior = new AnimationBehavior { AnimationType = new MatrixBehaviorAnimation(StartTheReactionRun) };
+			this.secondAnimation = secondAnimation;
+			this.secondAnimationToken = secondAnimationToken;
+			behavior = new AnimationBehavior { AnimationType = new MatrixBehaviorAnimation(StartTheSecondAnimation) };
 
-			if (reactionStarter is not ReactionStarter.ViewPropertyChanged)
+			if (secondAnimationStarter is not SecondAnimationStarter.ViewPropertyChanged)
 			{
 				rig.View.Behaviors.Add(behavior);
 			}
 
-			if (reactionStarter is ReactionStarter.TwoWayBoundViewModelSetter)
+			if (secondAnimationStarter is SecondAnimationStarter.TwoWayBoundViewModelSetter)
 			{
 				var viewModel = new ViewModel(rig.GetValue(watchedProperty));
 				viewModel.ValueSet += TryStart;
@@ -334,28 +334,28 @@ public class MauisFinishedStepReplayTests : BaseAnimationTest
 			}
 		}
 
-		public Task? ReactionTask { get; private set; }
+		public Task? SecondAnimationTask { get; private set; }
 
 		public void StartWhen(Func<double, bool> shouldStart) => this.shouldStart = shouldStart;
 
 		void TryStart(double value)
 		{
-			if (ReactionTask is not null || !shouldStart(value))
+			if (SecondAnimationTask is not null || !shouldStart(value))
 			{
 				return;
 			}
 
-			if (reactionStarter is ReactionStarter.ViewPropertyChanged)
+			if (secondAnimationStarter is SecondAnimationStarter.ViewPropertyChanged)
 			{
-				ReactionTask = StartTheReactionRun(rig.View, reactionToken);
+				SecondAnimationTask = StartTheSecondAnimation(rig.View, secondAnimationToken);
 			}
 			else
 			{
-				behavior.AnimateCommand.Execute(reactionToken);
+				behavior.AnimateCommand.Execute(secondAnimationToken);
 			}
 		}
 
-		Task StartTheReactionRun(VisualElement view, CancellationToken token) => ReactionTask = MatrixAnimations.Create(reaction).Animate(view, token);
+		Task StartTheSecondAnimation(VisualElement view, CancellationToken token) => SecondAnimationTask = MatrixAnimations.Create(secondAnimation).Animate(view, token);
 	}
 
 	sealed class ViewModel(double value) : INotifyPropertyChanged

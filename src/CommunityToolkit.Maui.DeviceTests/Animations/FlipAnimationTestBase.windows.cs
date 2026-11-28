@@ -110,9 +110,9 @@ public abstract partial class FlipAnimationTestBase<TAnimation>
 		});
 	}
 
-	// Whichever way the takeover's first frame lands, the projection MAUI left from the flip it took over must be cleared
+	// Whichever way the replacing flip's first frame lands, the projection MAUI left from the flip it replaced must be cleared
 	[Fact]
-	public async Task FlipToZeroThatTakesOverATurningFlipClearsTheProjectionMauiLeft()
+	public async Task FlipToZeroStartedDuringATurningFlipClearsTheProjectionMauiLeft()
 	{
 		SetupBuilder();
 
@@ -121,18 +121,18 @@ public abstract partial class FlipAnimationTestBase<TAnimation>
 
 		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
 		{
-			Task? takeoverRunTask = null;
+			Task? replacingFlipTask = null;
 			var turningFlipRunTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
 			{
-				var takeover = CreateAnimation();
-				takeover.Rotation = 0;
-				takeover.Length = 20;
-				takeoverRunTask = takeover.Animate(view);
+				var replacingFlip = CreateAnimation();
+				replacingFlip.Rotation = 0;
+				replacingFlip.Length = 20;
+				replacingFlipTask = replacingFlip.Animate(view);
 			});
 
-			Assert.NotNull(takeoverRunTask);
-			await Task.WhenAll(turningFlipRunTask, takeoverRunTask).WaitAsync(waitTimeout);
-			await AssertStaysAtOriginalValuesAsync(handler, view, originalValues, nativeStateAtRest, "after a flip to 0 that took over a turning flip");
+			Assert.NotNull(replacingFlipTask);
+			await Task.WhenAll(turningFlipRunTask, replacingFlipTask).WaitAsync(waitTimeout);
+			await AssertStaysAtOriginalValuesAsync(handler, view, originalValues, nativeStateAtRest, "after a flip to 0 that replaced a turning flip");
 		});
 	}
 

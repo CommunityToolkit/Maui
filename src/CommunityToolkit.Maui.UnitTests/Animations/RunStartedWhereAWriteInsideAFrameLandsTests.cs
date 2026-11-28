@@ -5,7 +5,7 @@ using Xunit;
 namespace CommunityToolkit.Maui.UnitTests.Animations;
 
 // BindableObject queues a handler's write inside a frame and lands it after that frame's handlers returned. A run that a handler starts in the PropertyChanged
-// of that landed write writes the value it shows as its first frame, queued behind it, so that value is still the handler's (AnimationWriteContract.md, Other writer)
+// of that landed write writes the value it shows as its first frame, queued behind it, so that value is still the handler's (AnimationWriteContract.md, External write)
 public class RunStartedWhereAWriteInsideAFrameLandsTests : BaseAnimationTest
 {
 	const int frameOfAWriteInTheMiddleOfTheRun = 6;
@@ -24,7 +24,7 @@ public class RunStartedWhereAWriteInsideAFrameLandsTests : BaseAnimationTest
 
 	public static TheoryData<string, FrameOfTheWrite, Subscription, string> AnimationsWithEveryFrameSubscriptionAndTickerTiming { get; } = BuildRows();
 
-	// A run of the same animation continues the chain of a To animation, and an attention seeker starts a new chain from the handler's value
+	// A run of the same animation continues the chain of a Fade, Scale or Rotate run, and a keyframe animation starts a new chain from the handler's value
 	[Theory]
 	[MemberData(nameof(AnimationsWithEveryFrameSubscriptionAndTickerTiming))]
 	public void Animate_HandlerWritesInsideAFrameAndStartsARunWhereItsWriteLands_EndsAtTheHandlersValue(string animationName, FrameOfTheWrite frameOfTheWrite, Subscription subscription, string tickerTimingName)
@@ -35,7 +35,7 @@ public class RunStartedWhereAWriteInsideAFrameLandsTests : BaseAnimationTest
 		var view = rig.View;
 		var originalValue = rig.GetValue(property);
 		var valueOfTheFinalFrame = animation is MatrixAnimation.Rotate ? originalValue + MatrixAnimations.RotationOfARotateRun : originalValue;
-		var handlersValue = MatrixValues.GetOtherWritersValue(property, originalValue);
+		var handlersValue = MatrixValues.GetExternalWritesValue(property, originalValue);
 		var hasTheRunLeftTheValueOfTheFinalFrame = false;
 		var hasTheHandlerWritten = false;
 		var valuesAfterTheHandlersWrite = new List<double>();
@@ -94,7 +94,7 @@ public class RunStartedWhereAWriteInsideAFrameLandsTests : BaseAnimationTest
 		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
 		Assert.Equal(TaskStatus.RanToCompletion, runStartedWhereTheWriteLandedTask.Status);
 		Assert.True(valuesAfterTheHandlersWrite.Exists(value => value != handlersValue), "the run started where the write landed never moved the view: " + description);
-		Assert.True(rig.GetValue(property) == handlersValue, "P2-other-writer: the chain ends at the handler's value: " + description);
+		Assert.True(rig.GetValue(property) == handlersValue, "P2-external-write: the chain ends at the handler's value: " + description);
 		Assert.True(rig.IsInSync(property), description);
 		Assert.Empty(rig.EscapedExceptions);
 

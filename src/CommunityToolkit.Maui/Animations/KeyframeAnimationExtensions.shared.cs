@@ -10,7 +10,7 @@ static class KeyframeAnimationExtensions
 	// One handle for every keyframe animation: a view runs one at a time, so no run reads another run's keyframe values as the view's original values
 	internal const string AnimationHandle = "CommunityToolkit.Maui.Animations.KeyframeAnimation";
 
-	// A "To" animation that starts while a run animates one of its properties must stop that run, which the run's own handle cannot tell
+	// A Fade, Scale or Rotate run that starts while a run animates one of its properties must stop that run, which the run's own handle cannot tell
 	static readonly ConditionalWeakTable<VisualElement, RunningRun> runningRuns = new();
 
 	public static async Task AnimateKeyframesAsync(this VisualElement view, IReadOnlyList<BindableProperty> animatedProperties,
@@ -65,18 +65,18 @@ static class KeyframeAnimationExtensions
 		var progressEasing = easing ?? Easing.Linear;
 
 		// Aborting the running keyframe animation returns the view to its underlying values before this run reads them.
-		// A "To" animation that outlives this run would otherwise finish at its target after this run restored the view
+		// A .NET MAUI animation of these properties, the app's own or a ScaleAnimation's or RotateAnimation's, that outlives this run would otherwise finish at its target after this run restored the view
 		AnimatedWriteScope.Run(() =>
 		{
 			view.AbortAnimation(AnimationHandle);
 
 			foreach (var property in animatedProperties)
 			{
-				AbortToAnimation(view, property);
+				AbortTheMauiAnimationOf(view, property);
 			}
 		});
 
-		StopTheToolkitsToAnimationsStartedInsideTheAborts(view, animatedProperties);
+		StopTheToolkitsFadeScaleAndRotateRunsStartedInsideTheAborts(view, animatedProperties);
 
 		// The trackers, not the current values, know the original values while an animation of the same property, such as a ScaleAnimation, runs or was interrupted
 		var trackers = new AnimatedPropertyTracker[animatedProperties.Count];
@@ -88,7 +88,7 @@ static class KeyframeAnimationExtensions
 			(animationIds[i], originalValues[animatedProperties[i]]) = trackers[i].StartAnimationAndGetOriginalValue((double)view.GetValue(animatedProperties[i]));
 		}
 
-		List<BindableProperty>? propertiesTakenOverByTheApp = null;
+		List<BindableProperty>? propertiesTheAppAnimates = null;
 		Exception? frameException = null;
 
 		// MAUI plays the first step inside Commit, and with the system's animations off also the last frame and the finished callback;
@@ -119,9 +119,9 @@ static class KeyframeAnimationExtensions
 				// The frame is the outermost write, so the run settles only after the catch below recorded a handler's exception
 				using var scope = AnimatedWriteScope.Enter();
 
-				if (!isCommitting && TryFindPropertiesTakenOverByTheApp(view, animatedProperties, out var propertiesTakenOver))
+				if (!isCommitting && TryFindPropertiesTheAppAnimates(view, animatedProperties, out var propertiesTheAppAnimatesNow))
 				{
-					propertiesTakenOverByTheApp = propertiesTakenOver;
+					propertiesTheAppAnimates = propertiesTheAppAnimatesNow;
 					AnimatedWriteScope.AbortAnimation(view, AnimationHandle);
 					return;
 				}
@@ -152,16 +152,16 @@ static class KeyframeAnimationExtensions
 				// Before any restore write: a keyframe or composer still writing would move the view off the restored value
 				target.StopWriting();
 
-				// Who took over and what the view would show without the run are known only once the write or abort that ended the run returned
+				// Which run replaced this one and what the view would show without the run are known only once the write or abort that ended the run returned
 				AnimatedWriteScope.SettleAfterTheOutermostScope(() =>
 				{
-					var runThatTookOver = GetRunThatTookOver(view, run);
+					var runThatReplacedIt = GetRunThatReplacedIt(view, run);
 					EndRun(view, run);
 
 					// Runs inside MAUI's ticker or inside the code that ended the run, neither of which may see a throwing PropertyChanged handler: the run's Task faults instead
 					try
 					{
-						ReturnToUnderlyingValues(view, animatedProperties, trackers, animationIds, runThatTookOver, propertiesTakenOverByTheApp);
+						ReturnToUnderlyingValues(view, animatedProperties, trackers, animationIds, runThatReplacedIt, propertiesTheAppAnimates);
 
 						if (frameException is not null)
 						{
@@ -192,9 +192,9 @@ static class KeyframeAnimationExtensions
 			if (!animationEndedSource.Task.IsCompleted)
 			{
 				target.StopWriting();
-				var runThatTookOver = GetRunThatTookOver(view, run);
+				var runThatReplacedIt = GetRunThatReplacedIt(view, run);
 				EndRun(view, run);
-				ReturnToUnderlyingValues(view, animatedProperties, trackers, animationIds, runThatTookOver, propertiesTakenOverByTheApp);
+				ReturnToUnderlyingValues(view, animatedProperties, trackers, animationIds, runThatReplacedIt, propertiesTheAppAnimates);
 			}
 
 			throw;
@@ -221,14 +221,14 @@ static class KeyframeAnimationExtensions
 
 	// A replaced run settles, and app code continues, inside these aborts, so either can start a ScaleAnimation or RotateAnimation
 	// this run must stop (AnimationWriteContract.md, Stopped)
-	static void StopTheToolkitsToAnimationsStartedInsideTheAborts(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties)
+	static void StopTheToolkitsFadeScaleAndRotateRunsStartedInsideTheAborts(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties)
 	{
 		foreach (var property in animatedProperties)
 		{
 			var tracker = AnimatedPropertyTracker.GetOrCreate(view, property);
 
-			// A To run whose token was cancelled off the UI thread restores the view when this stops it, and that restore can start one more
-			while (tracker.IsTheToolkitsToAnimationRunning && GetToAnimationHandle(property) is string handle && view.AnimationIsRunning(handle))
+			// A ScaleAnimation or RotateAnimation run whose token was cancelled off the UI thread restores the view when this stops it, and that restore can start one more
+			while (tracker.IsTheToolkitsFadeScaleOrRotateAnimationRunning && GetMauiAnimationHandle(property) is string handle && view.AnimationIsRunning(handle))
 			{
 				AnimatedWriteScope.AbortAnimation(view, handle);
 			}
@@ -237,23 +237,23 @@ static class KeyframeAnimationExtensions
 
 	// The app's own ScaleToAsync or RotateToAsync that started during the run usually ticks after it, so it hides the run, which would then undo it when it restores the view.
 	// The handle, not the value, tells it apart from a direct write, which the run keeps overwriting as before
-	static bool TryFindPropertiesTakenOverByTheApp(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties, [NotNullWhen(true)] out List<BindableProperty>? propertiesTakenOverByTheApp)
+	static bool TryFindPropertiesTheAppAnimates(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties, [NotNullWhen(true)] out List<BindableProperty>? propertiesTheAppAnimates)
 	{
-		propertiesTakenOverByTheApp = null;
+		propertiesTheAppAnimates = null;
 
 		foreach (var property in animatedProperties)
 		{
-			if (GetToAnimationHandle(property) is string handle && view.AnimationIsRunning(handle))
+			if (GetMauiAnimationHandle(property) is string handle && view.AnimationIsRunning(handle))
 			{
-				propertiesTakenOverByTheApp ??= [];
-				propertiesTakenOverByTheApp.Add(property);
+				propertiesTheAppAnimates ??= [];
+				propertiesTheAppAnimates.Add(property);
 			}
 		}
 
-		return propertiesTakenOverByTheApp is not null;
+		return propertiesTheAppAnimates is not null;
 	}
 
-	// App code that runs while the next run starts, such as the continuation of an aborted To animation, can start a run that the next run's Commit aborts after it recorded itself
+	// App code that runs while the next run starts, such as the app's code after an aborted ScaleToAsync, can start a run that the next run's Commit aborts after it recorded itself
 	static void EndRun(VisualElement view, RunningRun run)
 	{
 		if (runningRuns.TryGetValue(view, out var currentRun) && ReferenceEquals(currentRun, run))
@@ -262,12 +262,12 @@ static class KeyframeAnimationExtensions
 		}
 	}
 
-	static RunningRun? GetRunThatTookOver(VisualElement view, RunningRun run) =>
+	static RunningRun? GetRunThatReplacedIt(VisualElement view, RunningRun run) =>
 		runningRuns.TryGetValue(view, out var currentRun) && !ReferenceEquals(currentRun, run) ? currentRun : null;
 
-	static void AbortToAnimation(VisualElement view, BindableProperty property)
+	static void AbortTheMauiAnimationOf(VisualElement view, BindableProperty property)
 	{
-		var handle = GetToAnimationHandle(property);
+		var handle = GetMauiAnimationHandle(property);
 
 		if (handle is not null)
 		{
@@ -275,7 +275,7 @@ static class KeyframeAnimationExtensions
 		}
 	}
 
-	static string? GetToAnimationHandle(BindableProperty property)
+	static string? GetMauiAnimationHandle(BindableProperty property)
 	{
 		if (property == VisualElement.RotationProperty)
 		{
@@ -301,7 +301,7 @@ static class KeyframeAnimationExtensions
 		return null;
 	}
 
-	static void ReturnToUnderlyingValues(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties, AnimatedPropertyTracker[] trackers, int[] animationIds, RunningRun? runThatTookOver, IReadOnlyList<BindableProperty>? propertiesTakenOverByTheApp)
+	static void ReturnToUnderlyingValues(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties, AnimatedPropertyTracker[] trackers, int[] animationIds, RunningRun? runThatReplacedIt, IReadOnlyList<BindableProperty>? propertiesTheAppAnimates)
 	{
 		// A throwing PropertyChanged handler must not leave later properties unrestored, or any tracker with a stale original value
 		ExceptionDispatchInfo? firstException = null;
@@ -311,15 +311,15 @@ static class KeyframeAnimationExtensions
 			try
 			{
 				// The app's animation owns the value now, so the next animation of the property starts from where the app leaves it, even from the value this run reached
-				if (propertiesTakenOverByTheApp?.Contains(animatedProperties[i]) is true)
+				if (propertiesTheAppAnimates?.Contains(animatedProperties[i]) is true)
 				{
 					trackers[i].EndAnimation(animationIds[i], (double)view.GetValue(animatedProperties[i]));
 					trackers[i].RecordHandOverToApp(animationIds[i]);
 				}
 
-				// A run that took over the property returns it when it ends; returning it now would undo what that run's start already set, such as Swing's anchor.
-				// A seeker that started inside this run's start takes over the handle with an earlier tracker id
-				else if (!trackers[i].HasALaterRunTakenOver(animationIds[i]) && runThatTookOver?.AnimatedProperties.Contains(animatedProperties[i]) is not true)
+				// A run that replaced this one on the property returns it when it ends; returning it now would undo what that run's start already set, such as Swing's anchor.
+				// A keyframe animation that started inside this run's start gets the handle with an earlier tracker id
+				else if (!trackers[i].HasALaterRunStarted(animationIds[i]) && runThatReplacedIt?.AnimatedProperties.Contains(animatedProperties[i]) is not true)
 				{
 					trackers[i].TryReturnToUnderlyingValue();
 				}

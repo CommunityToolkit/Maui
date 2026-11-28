@@ -129,7 +129,7 @@ public class AnimationOfAViewWhosePageIsLeftTests : BaseAnimationTest
 			{
 				foreach (var ending in new[] { "Natural", "Token", "CancelAnimations" })
 				{
-					if (ending == "CancelAnimations" && MatrixAnimations.GetKind(animation) is not AnimatedPropertyKind.ToAnimation)
+					if (ending == "CancelAnimations" && MatrixAnimations.GetKind(animation) is not AnimatedPropertyKind.FadeScaleOrRotate)
 					{
 						continue;
 					}

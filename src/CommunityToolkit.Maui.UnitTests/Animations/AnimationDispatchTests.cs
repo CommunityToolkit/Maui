@@ -21,7 +21,7 @@ public class AnimationDispatchTests : BaseTest
 
 	public static TheoryData<string> AnimationNames { get; } = [nameof(FadeAnimation), nameof(ScaleAnimation), nameof(RotateAnimation), nameof(FlipHorizontalAnimation), nameof(FlipVerticalAnimation), nameof(ShakeAnimation), nameof(TadaAnimation), nameof(HeartbeatAnimation), nameof(RubberBandAnimation), nameof(BounceAnimation), nameof(SwingAnimation), nameof(WobbleAnimation)];
 
-	public static TheoryData<string> ToAnimationNames { get; } = [nameof(FadeAnimation), nameof(ScaleAnimation), nameof(RotateAnimation), nameof(FlipHorizontalAnimation), nameof(FlipVerticalAnimation)];
+	public static TheoryData<string> FadeScaleOrRotateAnimationNames { get; } = [nameof(FadeAnimation), nameof(ScaleAnimation), nameof(RotateAnimation), nameof(FlipHorizontalAnimation), nameof(FlipVerticalAnimation)];
 
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(AnimationNames))]
@@ -95,16 +95,16 @@ public class AnimationDispatchTests : BaseTest
 	}, TestContext.Current.CancellationToken);
 
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[MemberData(nameof(ToAnimationNames))]
-	public Task Animate_SupersededToAnimationCancelledOffTheDispatcherThread_DoesNotAbortTheNewRun(string animationName) => RunOnDispatcherThreadAsync(async dispatcherThread =>
+	[MemberData(nameof(FadeScaleOrRotateAnimationNames))]
+	public Task Animate_SupersededFadeScaleOrRotateRunCancelledOffTheDispatcherThread_DoesNotAbortTheNewRun(string animationName) => RunOnDispatcherThreadAsync(async dispatcherThread =>
 	{
 		var token = TestContext.Current.CancellationToken;
 		var view = dispatcherThread.CreateAnimatedView();
 		var originalValues = CaptureValues(view);
-		var (property, peak) = GetToAnimationPropertyAndPeak(animationName, view);
+		var (property, peak) = GetFadeScaleOrRotatePropertyAndPeak(animationName, view);
 		using var supersededRunTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
 		var firstChange = dispatcherThread.WaitForChangeAsync(view);
-		var supersededRun = CreateToAnimation(animationName, 2000).Animate(view, supersededRunTokenSource.Token);
+		var supersededRun = CreateFadeScaleOrRotateAnimation(animationName, 2000).Animate(view, supersededRunTokenSource.Token);
 		await firstChange;
 
 		// The dispatcher must not run the abort that the pool thread's cancellation queues until the new run has taken the handle
@@ -112,7 +112,7 @@ public class AnimationDispatchTests : BaseTest
 		Task.Run(supersededRunTokenSource.Cancel, token).Wait(token);
 		var elapsedMillisecondsBeforeTheNewRun = view.GetElapsedAnimationMilliseconds();
 		var peakReachedTask = WaitForValueAsync(view, property, value => Math.Abs(value - peak) <= precision, token);
-		var newRun = CreateToAnimation(animationName, animationLength).Animate(view, token);
+		var newRun = CreateFadeScaleOrRotateAnimation(animationName, animationLength).Animate(view, token);
 
 		await newRun.WaitAsync(waitTimeout, token);
 		await peakReachedTask;
@@ -167,14 +167,14 @@ public class AnimationDispatchTests : BaseTest
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[InlineData(nameof(FadeAnimation))]
 	[InlineData(nameof(ScaleAnimation))]
-	public Task AnimationBehaviorTriggeredOffTheDispatcherThreadMidRun_TakesOverWithoutReturningTheViewToRestAndChangesItOnlyOnTheDispatcherThread(string animationName) => RunOnDispatcherThreadAsync(async dispatcherThread =>
+	public Task AnimationBehaviorTriggeredOffTheDispatcherThreadMidRun_RestartsWithoutReturningTheViewToRestAndChangesItOnlyOnTheDispatcherThread(string animationName) => RunOnDispatcherThreadAsync(async dispatcherThread =>
 	{
 		var token = TestContext.Current.CancellationToken;
 		var view = dispatcherThread.CreateAnimatedView();
 		var originalValues = CaptureValues(view);
-		var (property, target) = GetToAnimationPropertyAndTarget(animationName);
+		var (property, target) = GetFadeScaleOrRotatePropertyAndTarget(animationName);
 		var originalValue = (double)view.GetValue(property);
-		var behavior = new AnimationBehavior { AnimationType = CreateToAnimation(animationName, 1000) };
+		var behavior = new AnimationBehavior { AnimationType = CreateFadeScaleOrRotateAnimation(animationName, 1000) };
 		view.Behaviors.Add(behavior);
 
 		var firstChange = dispatcherThread.WaitForChangeAsync(view);
@@ -192,7 +192,7 @@ public class AnimationDispatchTests : BaseTest
 		Assert.DoesNotContain(originalValue, valuesFromTheReTrigger);
 
 		await WaitForValueAsync(view, property, value => value == originalValue, token);
-		dispatcherThread.AssertNoChangeOffTheDispatcherThread("while the re-triggered animation took over");
+		dispatcherThread.AssertNoChangeOffTheDispatcherThread("while the re-triggered animation replaced the run");
 		AssertValuesEqual(view, originalValues);
 
 		void RecordValue(object? sender, PropertyChangedEventArgs e)
@@ -212,9 +212,9 @@ public class AnimationDispatchTests : BaseTest
 		var token = TestContext.Current.CancellationToken;
 		var view = dispatcherThread.CreateAnimatedView();
 		var originalValues = CaptureValues(view);
-		var (property, _) = GetToAnimationPropertyAndTarget(animationName);
+		var (property, _) = GetFadeScaleOrRotatePropertyAndTarget(animationName);
 		var originalValue = (double)view.GetValue(property);
-		var behavior = new AnimationBehavior { AnimationType = CreateToAnimation(animationName, lengthLongerThanTheWaitTimeout) };
+		var behavior = new AnimationBehavior { AnimationType = CreateFadeScaleOrRotateAnimation(animationName, lengthLongerThanTheWaitTimeout) };
 		view.Behaviors.Add(behavior);
 		using var cancelledTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
 		await cancelledTokenSource.CancelAsync();
@@ -239,8 +239,8 @@ public class AnimationDispatchTests : BaseTest
 	{
 		var token = TestContext.Current.CancellationToken;
 		var view = dispatcherThread.CreateAnimatedView();
-		var (property, _) = GetToAnimationPropertyAndTarget(animationName);
-		var animation = new StartRecordingAnimation(CreateToAnimation(animationName, 1000));
+		var (property, _) = GetFadeScaleOrRotatePropertyAndTarget(animationName);
+		var animation = new StartRecordingAnimation(CreateFadeScaleOrRotateAnimation(animationName, 1000));
 		var behavior = new AnimationBehavior { AnimationType = animation };
 		view.Behaviors.Add(behavior);
 
@@ -272,14 +272,14 @@ public class AnimationDispatchTests : BaseTest
 		}
 	}
 
-	static (BindableProperty Property, double Target) GetToAnimationPropertyAndTarget(string animationName) => animationName switch
+	static (BindableProperty Property, double Target) GetFadeScaleOrRotatePropertyAndTarget(string animationName) => animationName switch
 	{
 		nameof(FadeAnimation) => (VisualElement.OpacityProperty, 0.2),
 		nameof(ScaleAnimation) => (VisualElement.ScaleProperty, 1.6),
 		_ => throw new NotSupportedException(animationName)
 	};
 
-	static BaseAnimation CreateToAnimation(string animationName, uint length) => animationName switch
+	static BaseAnimation CreateFadeScaleOrRotateAnimation(string animationName, uint length) => animationName switch
 	{
 		nameof(FadeAnimation) => new FadeAnimation { Opacity = 0.2, Length = length },
 		nameof(ScaleAnimation) => new ScaleAnimation { Scale = 1.6, Length = length },
@@ -289,7 +289,7 @@ public class AnimationDispatchTests : BaseTest
 		_ => throw new NotSupportedException(animationName)
 	};
 
-	static (BindableProperty Property, double Peak) GetToAnimationPropertyAndPeak(string animationName, VisualElement view) => animationName switch
+	static (BindableProperty Property, double Peak) GetFadeScaleOrRotatePropertyAndPeak(string animationName, VisualElement view) => animationName switch
 	{
 		nameof(FadeAnimation) => (VisualElement.OpacityProperty, 0.2),
 		nameof(ScaleAnimation) => (VisualElement.ScaleProperty, 1.6),
