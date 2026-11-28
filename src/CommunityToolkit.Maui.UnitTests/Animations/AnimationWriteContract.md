@@ -96,6 +96,7 @@ A cell that MAUI makes impossible is a limit (see "Limits"). A limit row asserts
   - **P1-handler-value**: R stays as a handler value (`SetValueFromRenderer`) over the start sources. It equals the start value, and the next lower write replaces it with a PropertyChanged.
 - Animated properties that nothing else wrote (Tada's Rotation, RubberBand's ScaleY, Swing's AnchorY, Wobble's Rotation) end at their start value in every row.
 - When another writer writes such a property (a local value), it ends at its start value (a local value) or at the writer's value; a handler value over the writer's value fails P0-a at the OneWay binding the matrix sets after the end. The primary property is judged by P1 as usual, since nothing else wrote it.
+- Pinned by `AnimationOfAViewWhosePageIsLeftTests` (the view's handler disconnected during a run, for all 12 animations: the run ends in sync and a new handler shows the end) and `FloatViewModelTwoWayBindingTests` (a TwoWay float view model that raises `PropertyChanged` in its setter, for every ending and one other writer).
 
 ## P2: something else wrote during the chain
 
@@ -226,7 +227,7 @@ A cell where the contract allows more than one behavior. The matrix accepts each
   - Documented in the remarks' "Limits:" sentence of each animation.
 - **L14, a OneWay binding that replaces a converting TwoWay binding inside the PropertyChanged of a frame that binding wrote back exactly.** An int view model writes the frame back unchanged; inside that frame's `PropertyChanged` the app calls `RemoveBinding` and then `SetBinding` with a OneWay binding.
   - MAUI reason: the Toolkit sees the same trace as for a binding that answered a frame and was then removed (between frames or inside that `PropertyChanged`): a frame's write whose `PropertyChanging` finds its box, then frames and an end write nothing answers. .NET MAUI shows the OneWay binding's value in neither case: the silent write-back is queued, and moving the binding and dropping the local value are internal.
-  - Documented behavior: the run ends at the original value over the OneWay binding's value, in sync (P0 holds), and a later Style shows the OneWay binding's value without a `PropertyChanged`, while the platform view keeps the original value.
+  - Documented behavior: the run ends at the original value over the OneWay binding's value, in sync at the end; a later Style then shows the OneWay binding's value without a `PropertyChanged`, while the platform view and the last `PropertyChanged` keep the original value (P0-a does not hold after that change).
   - Why not more: telling the two cases apart means writing a second end write for such answers, which brings back the cases where a removed binding's answer must not move the end (round 5, B5-R5-F3); that attempt turned about 640 rows red.
   - What an app does: replace the binding outside the frame's `PropertyChanged`, between frames or before the run.
   - Asserted: `ConvertingBindingReplacedByAOneWayBindingInsideAFrameTests` (Shake and Wobble under an int view model, the binding replaced inside a frame's `PropertyChanged` that it wrote back exactly, natural end and token cancelled, both timings: the end, in sync, and the value a later Style shows).
