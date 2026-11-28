@@ -7,7 +7,7 @@ namespace CommunityToolkit.Maui;
 /// <para>
 /// Put the attribute on a <see langword="partial"/> property of a <see langword="partial"/> type that derives from <see cref="Microsoft.Maui.Controls.BindableObject"/>.
 /// The generator writes the property body and a <see langword="static"/> <see cref="Microsoft.Maui.Controls.BindableProperty"/> field named <c>{PropertyName}Property</c>.
-/// <c>[Obsolete]</c> and <c>[Experimental]</c> on the property are copied to that field, so code that uses the field gets the same warning.
+/// <c>[Obsolete]</c> and <c>[Experimental]</c> on the property are copied to that field, so code that uses the field gets the same diagnostic as code that uses the property.
 /// </para>
 /// <para>
 /// The property must be an instance property with a getter. Its accessibility must be <see langword="public"/>, <see langword="internal"/> or <see langword="protected"/> <see langword="internal"/>.
