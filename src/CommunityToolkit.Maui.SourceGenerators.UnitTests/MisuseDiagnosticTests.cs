@@ -55,7 +55,7 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource(argumentName, "\"Misspelled\"", string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertReported(cultureName, source, callbackNotFoundId, DiagnosticSeverity.Error, $"{argumentName} =");
+			AssertReported(cultureName, source, callbackNotFoundId, DiagnosticSeverity.Error, $"{argumentName} =", allowedGeneratedErrorIds: errorIdsOfNamesNoOneDeclared);
 		}
 	}
 
@@ -149,7 +149,7 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource("PropertyChangedMethodName", "\"Misspelled \"", string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertReported(cultureName, source, callbackNotFoundId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+			AssertReported(cultureName, source, callbackNotFoundId, DiagnosticSeverity.Error, "PropertyChangedMethodName =", allowedGeneratedErrorIds: errorIdsOfNamesNoOneDeclared);
 		}
 	}
 
@@ -478,7 +478,7 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource("PropertyChangedMethodName", expression, string.Empty, string.Empty, string.Empty, otherTypes, string.Empty);
 
-			AssertReported(cultureName, source, expectedId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+			AssertReported(cultureName, source, expectedId, DiagnosticSeverity.Error, "PropertyChangedMethodName =", allowedGeneratedErrorIds: expectedId is callbackNotFoundId ? errorIdsOfNamesNoOneDeclared : []);
 		}
 	}
 
@@ -800,7 +800,7 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource("PropertyChangedMethodName", "nameof(Callback)", "static partial void Callback(BindableObject bindable, object oldValue, object newValue);", string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertReported(cultureName, source, callbackHasNoBodyId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+			AssertReported(cultureName, source, callbackHasNoBodyId, DiagnosticSeverity.Error, "PropertyChangedMethodName =", allowedGeneratedErrorIds: errorIdsOfNamesNoOneDeclared);
 		}
 	}
 
@@ -1438,7 +1438,7 @@ public class MisuseDiagnosticTests
 
 	delegate string CallbackSourceFactory(string argumentName, string expression, string hostMembers, string baseMembers, string outerMembers, string otherTypes, string usings);
 
-	static readonly CallbackSourceFactory[] callbackSourceFactories = [CreateBindablePropertyCallbackSource, CreateAttachedCallbackSource];
+	static readonly CallbackSourceFactory[] callbackSourceFactories = [CreateBindablePropertyCallbackSource, CreateAttachedCallbackSource, CreateAttachedInstanceConstructorCallbackSource, CreateAttachedStaticConstructorCallbackSource];
 
 	static string CreateCallbackMethod(string argumentName, bool isStatic)
 	{
@@ -1468,6 +1468,27 @@ public class MisuseDiagnosticTests
 			[AttachedBindableProperty<string>("Rank", {{argumentName}} = {{expression}})]
 			public partial class Host : BaseHost
 			{
+			    {{hostMembers}}
+			}
+			""";
+
+		return CreateCallbackFile(host, baseMembers, outerMembers, otherTypes, usings);
+	}
+
+	static string CreateAttachedInstanceConstructorCallbackSource(string argumentName, string expression, string hostMembers, string baseMembers, string outerMembers, string otherTypes, string usings) =>
+		CreateAttachedConstructorCallbackSource(argumentName, expression, hostMembers, baseMembers, outerMembers, otherTypes, usings, constructorModifiers: string.Empty);
+
+	static string CreateAttachedStaticConstructorCallbackSource(string argumentName, string expression, string hostMembers, string baseMembers, string outerMembers, string otherTypes, string usings) =>
+		CreateAttachedConstructorCallbackSource(argumentName, expression, hostMembers, baseMembers, outerMembers, otherTypes, usings, constructorModifiers: "static ");
+
+	static string CreateAttachedConstructorCallbackSource(string argumentName, string expression, string hostMembers, string baseMembers, string outerMembers, string otherTypes, string usings, string constructorModifiers)
+	{
+		var host = $$"""
+			public partial class Host : BaseHost
+			{
+			    [AttachedBindableProperty<string>("Rank", {{argumentName}} = {{expression}})]
+			    {{constructorModifiers}}Host() { }
+
 			    {{hostMembers}}
 			}
 			""";
@@ -1532,7 +1553,10 @@ public class MisuseDiagnosticTests
 		}
 		""";
 
-	static void AssertReported(string cultureName, string source, string expectedId, DiagnosticSeverity expectedSeverity, string lineMarker, LanguageVersion languageVersion = LanguageVersion.Preview)
+	// Another source generator may still declare a missing or body-less callback, so the generated code names it and these errors are expected there; a [Conditional] callback can never be fixed that way.
+	static readonly string[] errorIdsOfNamesNoOneDeclared = ["CS0103", "CS0117", "CS0122", "CS0234", "CS0246", "CS0762"];
+
+	static void AssertReported(string cultureName, string source, string expectedId, DiagnosticSeverity expectedSeverity, string lineMarker, LanguageVersion languageVersion = LanguageVersion.Preview, IReadOnlyCollection<string>? allowedGeneratedErrorIds = null)
 	{
 		var expectedLine = GetFirstLineContaining(source, lineMarker);
 
@@ -1547,10 +1571,10 @@ public class MisuseDiagnosticTests
 		Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, toolkitDiagnostic.FilePath);
 		Assert.True(toolkitDiagnostic.LineSpan.Start.Line == expectedLine, $"[{cultureName}] {expectedId} is on line {toolkitDiagnostic.LineSpan.Start.Line}, expected line {expectedLine} (\"{lineMarker}\"):{Environment.NewLine}{report}");
 
-		// A missing callback or a body-less partial one is written by name, because another generator may still supply it; the user's own error is the MCTSG diagnostic.
-		var isCallbackAnotherGeneratorCouldSupply = expectedId is callbackNotFoundId or callbackHasNoBodyId;
-		var errorsInGeneratedFiles = result.AllDiagnostics.Where(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error && diagnostic.FilePath != GeneratedCodeCompilation.DefaultSourceFilePath).ToList();
-		Assert.True(isCallbackAnotherGeneratorCouldSupply || errorsInGeneratedFiles.Count is 0, $"[{cultureName}] The generated files have errors:{Environment.NewLine}{report}");
+		var errorsInGeneratedFiles = result.AllDiagnostics
+			.Where(diagnostic => diagnostic.Severity is DiagnosticSeverity.Error && diagnostic.FilePath != GeneratedCodeCompilation.DefaultSourceFilePath && allowedGeneratedErrorIds?.Contains(diagnostic.Id) is not true)
+			.ToList();
+		Assert.True(errorsInGeneratedFiles.Count is 0, $"[{cultureName}] The generated files have errors:{Environment.NewLine}{report}");
 	}
 
 	static TheoryData<bool, string> CreateTwoGlobalUsingStaticTypesCases()

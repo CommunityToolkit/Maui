@@ -36,7 +36,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		}
 #endif
 
-		var provider = context.SyntaxProvider.ForAttributeWithMetadataName("CommunityToolkit.Maui.BindablePropertyAttribute",
+		var provider = context.SyntaxProvider.ForAttributeWithMetadataName(SymbolMatching.BindablePropertyAttributeMetadataName,
 				IsNonEmptyPropertyDeclarationSyntax, SemanticTransform)
 			.Where(static x => x.ClassInformation != default || !x.BindableProperties.IsEmpty)
 			.WithTrackingName(modelsTrackingName)
@@ -405,7 +405,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		// A duplicated attribute is already a compiler error (CS0579); the first one is enough to keep generating the rest of the type.
 		var attributeData = context.Attributes[0];
 
-		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, propertySymbol.ContainingType.Name, null, cancellationToken);
+		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, propertySymbol.ContainingType.Name, null, needsExpressions: true, cancellationToken);
 		if (!callbacks.CanBeGenerated)
 		{
 			return new(propertyInfo, ImmutableArray<BindablePropertyModel>.Empty, ImmutableArray<DiagnosticInfo>.Empty);
@@ -505,7 +505,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		return false;
 	}
 
-	static bool HasBindablePropertyAttribute(IPropertySymbol propertySymbol) => SymbolMatching.HasAttribute(propertySymbol, "CommunityToolkit.Maui.BindablePropertyAttribute");
+	static bool HasBindablePropertyAttribute(IPropertySymbol propertySymbol) => SymbolMatching.HasAttribute(propertySymbol, SymbolMatching.BindablePropertyAttributeMetadataName);
 
 	static bool IsDeclaredBefore(IPropertySymbol otherProperty, PropertyDeclarationSyntax propertyDeclarationSyntax)
 	{

@@ -2,6 +2,7 @@ using System.Globalization;
 using CommunityToolkit.Maui.SourceGenerators.Helpers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Xunit;
 
 namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
@@ -230,7 +231,13 @@ public class GeneratorCultureTests : BaseTest
 
 			driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var generatorDiagnostics);
 
-			errors = [.. generatorDiagnostics, .. outputCompilation.GetDiagnostics()];
+			var analyzerDiagnostics = outputCompilation
+				.WithAnalyzers([new BindablePropertyCallbackAnalyzer()])
+				.GetAnalyzerDiagnosticsAsync()
+				.GetAwaiter()
+				.GetResult();
+
+			errors = [.. generatorDiagnostics, .. outputCompilation.GetDiagnostics(), .. analyzerDiagnostics];
 			errors.RemoveAll(static x => x.Severity is not DiagnosticSeverity.Error);
 
 			var generatedTrees = outputCompilation.SyntaxTrees.Where(static x => !string.IsNullOrEmpty(x.FilePath) && x.FilePath.Contains("CommunityToolkit.Maui.SourceGenerators", StringComparison.Ordinal));

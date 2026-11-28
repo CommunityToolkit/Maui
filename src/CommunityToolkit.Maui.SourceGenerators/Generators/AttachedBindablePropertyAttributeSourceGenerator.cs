@@ -34,13 +34,13 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		}
 #endif
 
-		var classProvider = context.SyntaxProvider.ForAttributeWithMetadataName("CommunityToolkit.Maui.AttachedBindablePropertyAttribute`1",
+		var classProvider = context.SyntaxProvider.ForAttributeWithMetadataName(SymbolMatching.AttachedBindablePropertyAttributeMetadataName,
 				IsNonEmptyClassOrRecordDeclarationSyntax, SemanticTransform)
 			.Where(static x => x.ClassInformation != default || !x.BindableProperties.IsEmpty)
 			.WithTrackingName(classModelsTrackingName)
 			.Collect();
 
-		var constructorProvider = context.SyntaxProvider.ForAttributeWithMetadataName("CommunityToolkit.Maui.AttachedBindablePropertyAttribute`1",
+		var constructorProvider = context.SyntaxProvider.ForAttributeWithMetadataName(SymbolMatching.AttachedBindablePropertyAttributeMetadataName,
 				IsNonEmptyConstructorDeclarationSyntax, SemanticTransformConstructor)
 			.Where(static x => x.ClassInformation != default || !x.BindableProperties.IsEmpty)
 			.WithTrackingName(constructorModelsTrackingName)
@@ -454,7 +454,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 	}
 
 	static bool IsAttachedBindablePropertyAttribute(AttributeData attributeData) =>
-		SymbolMatching.IsAttribute(attributeData, "CommunityToolkit.Maui.AttachedBindablePropertyAttribute`1");
+		SymbolMatching.IsAttribute(attributeData, SymbolMatching.AttachedBindablePropertyAttributeMetadataName);
 
 	// A containing type that is not partial gets a second, partial declaration from the generated file, which is CS0260 on the user's own type.
 	static bool IsRecordWithNonPartialDeclaration(INamedTypeSymbol hostSymbol, CancellationToken cancellationToken)
@@ -537,7 +537,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		}
 
 		var fileLocalHostType = GeneratedTypeNames.FindFileLocalType(hostSymbol);
-		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, hostSymbol.Name, fileLocalHostType?.Name, cancellationToken);
+		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, hostSymbol.Name, fileLocalHostType?.Name, needsExpressions: true, cancellationToken);
 		if (!callbacks.CanBeGenerated)
 		{
 			return false;

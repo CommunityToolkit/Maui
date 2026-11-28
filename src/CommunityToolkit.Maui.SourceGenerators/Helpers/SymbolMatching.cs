@@ -4,6 +4,9 @@ namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 
 static class SymbolMatching
 {
+	public const string BindablePropertyAttributeMetadataName = "CommunityToolkit.Maui.BindablePropertyAttribute";
+	public const string AttachedBindablePropertyAttributeMetadataName = "CommunityToolkit.Maui.AttachedBindablePropertyAttribute`1";
+
 	public static bool IsNamedType(ITypeSymbol? type, string fullMetadataName)
 	{
 		if (type is not INamedTypeSymbol { ContainingType: null } namedType)

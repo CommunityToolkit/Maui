@@ -1,3 +1,4 @@
+using CommunityToolkit.Maui.SourceGenerators.Generators;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 using Xunit;
@@ -85,8 +86,15 @@ public class CallbackAnalyzerTests
 
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error);
-		Assert.Contains(result.Sources.Values, static generated => generated.Contains("OnTextChanged", StringComparison.Ordinal));
+
+		Assert.Matches(CreatePropertyChangedArgumentPattern("OnTextChanged"), GetGeneratedSources(result, nameof(BindablePropertyAttributeSourceGenerator)));
+		Assert.Matches(CreatePropertyChangedArgumentPattern("OnCountChanged"), GetGeneratedSources(result, nameof(AttachedBindablePropertyAttributeSourceGenerator)));
 	}
+
+	static string CreatePropertyChangedArgumentPattern(string callbackName) => $@"BindingMode\)\w+, null, {callbackName}, null, null, ";
+
+	static string GetGeneratedSources(GeneratedCodeResult result, string generatorName) =>
+		string.Concat(result.Sources.Where(source => source.Key.Split('/')[0].EndsWith(generatorName, StringComparison.Ordinal)).Select(static source => source.Value));
 
 	public static TheoryData<string, string> CallbackFromGeneratorCases => new()
 	{

@@ -10,13 +10,11 @@ namespace CommunityToolkit.Maui.SourceGenerators;
 /// <summary>
 /// Reports the callback rules (MCTSG010, MCTSG011, MCTSG012, MCTSG023, MCTSG024, MCTSG025) of [BindableProperty] and [AttachedBindableProperty].
 /// An analyzer runs after every source generator, so a callback that another generator writes resolves, and #pragma, [SuppressMessage] and .editorconfig work.
+/// Files that look generated (*.g.cs, *.designer.cs or an auto-generated header) are not analyzed.
 /// </summary>
-[DiagnosticAnalyzer(Microsoft.CodeAnalysis.LanguageNames.CSharp)]
+[DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 {
-	const string bindablePropertyAttributeMetadataName = "CommunityToolkit.Maui.BindablePropertyAttribute";
-	const string attachedBindablePropertyAttributeMetadataName = "CommunityToolkit.Maui.AttachedBindablePropertyAttribute`1";
-
 	static readonly ImmutableArray<DiagnosticDescriptor> supportedDiagnostics =
 	[
 		BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound,
@@ -36,7 +34,7 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 		context.RegisterCompilationStartAction(static compilationContext =>
 		{
 			var compilation = compilationContext.Compilation;
-			if (compilation.GetTypeByMetadataName(bindablePropertyAttributeMetadataName) is null && compilation.GetTypeByMetadataName(attachedBindablePropertyAttributeMetadataName) is null)
+			if (compilation.GetTypeByMetadataName(SymbolMatching.BindablePropertyAttributeMetadataName) is null && compilation.GetTypeByMetadataName(SymbolMatching.AttachedBindablePropertyAttributeMetadataName) is null)
 			{
 				return;
 			}
@@ -56,7 +54,7 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 		}
 
 		// A duplicated attribute is already a compiler error (CS0579); the generator uses the first one, so does this analyzer.
-		var attributeData = property.GetAttributes().FirstOrDefault(static attribute => SymbolMatching.IsAttribute(attribute, bindablePropertyAttributeMetadataName));
+		var attributeData = property.GetAttributes().FirstOrDefault(static attribute => SymbolMatching.IsAttribute(attribute, SymbolMatching.BindablePropertyAttributeMetadataName));
 		if (attributeData is not null)
 		{
 			ReportCallbackDiagnostics(context, attributeData, property.ContainingType.Name, fileLocalHostName: null);
@@ -69,7 +67,7 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 	static void AnalyzeConstructor(SymbolAnalysisContext context)
 	{
 		var method = (IMethodSymbol)context.Symbol;
-		if (method.MethodKind is MethodKind.Constructor)
+		if (method.MethodKind is MethodKind.Constructor or MethodKind.StaticConstructor)
 		{
 			ReportAttachedCallbackDiagnostics(context, method.ContainingType, method.GetAttributes());
 		}
@@ -83,7 +81,7 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 		var fileLocalHostName = GeneratedTypeNames.FindFileLocalType(hostSymbol)?.Name;
 		foreach (var attributeData in attributes)
 		{
-			if (SymbolMatching.IsAttribute(attributeData, attachedBindablePropertyAttributeMetadataName) && attributeData.ConstructorArguments.Length is not 0)
+			if (SymbolMatching.IsAttribute(attributeData, SymbolMatching.AttachedBindablePropertyAttributeMetadataName) && attributeData.ConstructorArguments.Length is not 0)
 			{
 				ReportCallbackDiagnostics(context, attributeData, hostSymbol.Name, fileLocalHostName);
 			}
@@ -101,7 +99,7 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 #pragma warning disable RS1030
 		var semanticModel = context.Compilation.GetSemanticModel(attributeSyntax.SyntaxTree);
 #pragma warning restore RS1030
-		var resolution = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, declaringTypeName, fileLocalHostName, context.CancellationToken);
+		var resolution = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, declaringTypeName, fileLocalHostName, needsExpressions: false, context.CancellationToken);
 		foreach (var diagnosticInfo in resolution.Diagnostics)
 		{
 			var location = diagnosticInfo.FilePath.Length is 0 ? attributeSyntax.GetLocation() : Location.Create(attributeSyntax.SyntaxTree, diagnosticInfo.TextSpan);
