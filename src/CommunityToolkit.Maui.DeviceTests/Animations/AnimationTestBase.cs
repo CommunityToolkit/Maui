@@ -46,19 +46,6 @@ public abstract partial class AnimationTestBase : CommunityToolkitHandlerTestBas
 		return border;
 	}
 
-	// .NET MAUI writes the transform on iOS and Mac Catalyst only for a view with a parent and a size (TransformationExtensions.UpdateTransformation)
-	protected Task RunLoadedAsync(VisualElement view, Func<IPlatformViewHandler, string, Task> runTest) =>
-		AttachAndRun(new Grid { Children = { view } }, async _ =>
-		{
-			await view.OnLoadedAsync();
-
-			var handler = (IPlatformViewHandler)(view.Handler ?? throw new InvalidOperationException("The view has no handler."));
-			await EnableAnimationsAsync(handler);
-			await WaitUntilThePlatformViewShowsTheViewAsync(handler, view);
-
-			await runTest(handler, DescribeNativeState(handler));
-		});
-
 	// Continuations run asynchronously: the test continues after the animation frame that met the last condition, as it would after a tap
 	protected static Task WaitForValueAsync(VisualElement view, BindableProperty property, params Func<double, bool>[] conditionsInOrder)
 	{
@@ -239,21 +226,18 @@ public abstract partial class AnimationTestBase : CommunityToolkitHandlerTestBas
 		AssertAtOriginalValues(handler, view, originalValues, nativeStateAtRest, $"a few frames {moment}");
 	}
 
-	static async Task WaitUntilThePlatformViewShowsTheViewAsync(IPlatformViewHandler handler, VisualElement view)
-	{
-		string? problem = "The view has no parent or no size.";
+	// .NET MAUI writes the transform on iOS and Mac Catalyst only for a view with a parent and a size (TransformationExtensions.UpdateTransformation)
+	protected Task RunLoadedAsync(VisualElement view, Func<IPlatformViewHandler, string, Task> runTest) =>
+		AttachAndRun(new Grid { Children = { view } }, async _ =>
+		{
+			await view.OnLoadedAsync();
 
-		try
-		{
-			await AssertionExtensions.AssertEventually(
-				() => view.Parent is not null && view.Frame.Width > 0 && view.Frame.Height > 0 && (problem = FindNativeMismatch(handler, view)) is null,
-				timeout: 3000, interval: 20);
-		}
-		catch (XunitException)
-		{
-			throw new XunitException($"The platform view did not show the view's values at rest: {problem}");
-		}
-	}
+			var handler = (IPlatformViewHandler)(view.Handler ?? throw new InvalidOperationException("The view has no handler."));
+			await EnableAnimationsAsync(handler);
+			await WaitUntilThePlatformViewShowsTheViewAsync(handler, view);
+
+			await runTest(handler, DescribeNativeState(handler));
+		});
 
 	protected Task DisableSystemAnimationsAsync(IPlatformViewHandler handler) => InvokeOnMainThreadAsync(() => DisableSystemAnimations(handler));
 
@@ -284,6 +268,22 @@ public abstract partial class AnimationTestBase : CommunityToolkitHandlerTestBas
 		finally
 		{
 			await PlatformDisposeAsync();
+		}
+	}
+
+	static async Task WaitUntilThePlatformViewShowsTheViewAsync(IPlatformViewHandler handler, VisualElement view)
+	{
+		string? problem = "The view has no parent or no size.";
+
+		try
+		{
+			await AssertionExtensions.AssertEventually(
+				() => view.Parent is not null && view.Frame.Width > 0 && view.Frame.Height > 0 && (problem = FindNativeMismatch(handler, view)) is null,
+				timeout: 3000, interval: 20);
+		}
+		catch (XunitException)
+		{
+			throw new XunitException($"The platform view did not show the view's values at rest: {problem}");
 		}
 	}
 

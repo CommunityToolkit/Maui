@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using CommunityToolkit.Maui.Behaviors;
 using CommunityToolkit.Maui.UnitTests.Mocks;
 using Xunit;
 
@@ -24,6 +25,16 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		ConverterThatRoundsToHundredths,
 		IntViewModelThatRaisesOnlyForChanges,
 		PlainSource,
+	}
+
+	public enum StopAfterTheFirstAnswer
+	{
+		StoppedByCancelAnimations,
+		ReplacedByASeekerThatAnimatesNoneOfItsProperties,
+		TakenOverByARunOfItsOtherProperty,
+		TakenOverByTheSameAnimation,
+		TakenOverByAnotherAnimationOfThePrimaryProperty,
+		AnimationBehaviorTriggeredForTheSameAnimation,
 	}
 
 	public enum Setup
@@ -110,6 +121,8 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 	public static TheoryData<string, AnsweringSource, string> RunStartedInsideAFrameRows { get; } = BuildRunStartedInsideAFrameRows();
 
 	public static TheoryData<string, AnsweringSource, string> CancelledAfterTheFirstAnswerRows { get; } = BuildCancelledAfterTheFirstAnswerRows();
+
+	public static TheoryData<string, AnsweringSource, StopAfterTheFirstAnswer, string> StoppedAfterTheFirstAnswerRows { get; } = BuildStoppedAfterTheFirstAnswerRows();
 
 	[Theory]
 	[MemberData(nameof(SourceRows))]
@@ -293,7 +306,7 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 				isTheAppWriting = true;
 				view.SetValue(property, appsValue);
 				isTheAppWriting = false;
-				log.RecordAWriteOutsideTheRunsWrites(appsValue);
+				log.RecordAnotherWritersWrite(appsValue);
 			}
 
 			if (ending is HandlerEnding.TokenCancelledBetweenFrames && rig.FrameCount >= frameOfTheCancellation && !cancellation.IsCancellationRequested)
@@ -600,6 +613,95 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		var descriptionAfterTheStyle = rig.DescribeSync(property) + "; " + description;
 		Assert.True(rig.GetValue(property).Equals(originalValue), "after a later Style the view shows the local value under the binding's answer: " + descriptionAfterTheStyle);
 		Assert.True(rig.GetPlatformValue(property).Equals(endValue) && rig.GetLastNotifiedValue(property).Equals(endValue), "after a later Style the platform view keeps the answer: " + descriptionAfterTheStyle);
+	}
+
+	// Limit L10, part 2, for the other ways to stop a run right after the binding's first answer: an attention seeker, or a To run that CancelAnimations stopped,
+	// ends at that one answer; a To run that a run of its property takes over goes on and ends at the binding's answer to the original value
+	[Theory]
+	[MemberData(nameof(StoppedAfterTheFirstAnswerRows))]
+	public void Animate_TwoWayBindingWhoseSourceRoundsEveryValueStoppedAfterItsFirstAnswer_EndsAtTheAnswerThatTheKindOfRunSays(string animationName, AnsweringSource answeringSource, StopAfterTheFirstAnswer stop, string tickerTimingName)
+	{
+		var animation = Enum.Parse<MatrixAnimation>(animationName);
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
+		var view = rig.View;
+		var originalValue = GetAFixedValueOf(answeringSource, property, MatrixValues.GetLocalStartValue(property));
+		var convertBack = GetConvertBack(answeringSource, property, originalValue);
+		var answersToTheRunsFrames = new AnswerLog(() => rig.IsFiringAFrame);
+		var readSource = SetUp(view, property, answeringSource, Setup.LocalValueSetAfterTheBinding, originalValue, answersToTheRunsFrames);
+		rig.RunPostedWork();
+
+		var behavior = new AnimationBehavior { AnimationType = MatrixAnimations.Create(animation) };
+		if (stop is StopAfterTheFirstAnswer.AnimationBehaviorTriggeredForTheSameAnimation)
+		{
+			view.Behaviors.Add(behavior);
+		}
+
+		var runTasks = new List<Task> { MatrixAnimations.Create(animation).Animate(view, CancellationToken.None) };
+		var hasStopped = false;
+		double? theOneAnswer = null;
+		rig.PumpUntil(() => runTasks.TrueForAll(task => task.IsCompleted) && view.GetTickingAnimationCount() is 0, () =>
+		{
+			if (hasStopped || runTasks[0].IsCompleted || answersToTheRunsFrames.AnswersWithAnotherValueInARow is not 1)
+			{
+				return;
+			}
+
+			hasStopped = true;
+			theOneAnswer = answersToTheRunsFrames.LastAnswerWithAnotherValue;
+			StopTheRun(view, behavior, animation, stop, runTasks);
+		});
+		rig.PumpQuietFrames();
+
+		var endValue = rig.GetValue(property);
+		var doesTheRunGoOn = MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.ToAnimation && stop is StopAfterTheFirstAnswer.TakenOverByTheSameAnimation or StopAfterTheFirstAnswer.TakenOverByAnotherAnimationOfThePrimaryProperty or StopAfterTheFirstAnswer.AnimationBehaviorTriggeredForTheSameAnimation;
+		var description = FormattableString.Invariant($"{animation}, {answeringSource}, {stop}: original {originalValue}, the one answer {theOneAnswer}, {rig.DescribeSync(property)}, source {readSource()}, runs {string.Join(", ", runTasks.Select(task => task.Status))}");
+		Assert.True(hasStopped, "the run was stopped right after the first answer: " + description);
+		Assert.Empty(rig.EscapedExceptions);
+		Assert.True(rig.IsInSync(property), "P0-a at the end: " + description);
+		Assert.True(readSource().Equals(convertBack(endValue)), "P0-b at the end: " + description);
+
+		if (doesTheRunGoOn)
+		{
+			Assert.True(endValue.Equals(convertBack(originalValue)), "the run goes on and ends at the source's answer to the original value: " + description);
+		}
+		else
+		{
+			Assert.True(theOneAnswer is double oneAnswer && endValue.Equals(oneAnswer), "the run ends at the one answer: " + description);
+		}
+	}
+
+	static void StopTheRun(VisualElement view, AnimationBehavior behavior, MatrixAnimation animation, StopAfterTheFirstAnswer stop, List<Task> runTasks)
+	{
+		switch (stop)
+		{
+			case StopAfterTheFirstAnswer.StoppedByCancelAnimations:
+				view.CancelAnimations();
+				break;
+
+			case StopAfterTheFirstAnswer.ReplacedByASeekerThatAnimatesNoneOfItsProperties:
+				runTasks.Add(MatrixAnimations.Create(animation is MatrixAnimation.Bounce ? MatrixAnimation.Heartbeat : MatrixAnimation.Bounce).Animate(view, CancellationToken.None));
+				break;
+
+			case StopAfterTheFirstAnswer.TakenOverByARunOfItsOtherProperty:
+				runTasks.Add(MatrixAnimations.Create(MatrixAnimations.GetAnimationsSharingAnotherAnimatedProperty(animation).First(candidate => !MatrixAnimations.GetAnimatedProperties(candidate).Contains(MatrixAnimations.GetPrimaryProperty(animation)))).Animate(view, CancellationToken.None));
+				break;
+
+			case StopAfterTheFirstAnswer.TakenOverByTheSameAnimation:
+				runTasks.Add(MatrixAnimations.Create(animation).Animate(view, CancellationToken.None));
+				break;
+
+			case StopAfterTheFirstAnswer.TakenOverByAnotherAnimationOfThePrimaryProperty:
+				runTasks.Add(MatrixAnimations.Create(MatrixAnimations.GetAnimationsSharingThePrimaryProperty(animation)[0]).Animate(view, CancellationToken.None));
+				break;
+
+			case StopAfterTheFirstAnswer.AnimationBehaviorTriggeredForTheSameAnimation:
+				behavior.AnimateCommand.Execute(CancellationToken.None);
+				break;
+
+			default:
+				throw new NotSupportedException(stop.ToString());
+		}
 	}
 
 	static double SnapToTheGrid(double value, double gridStep) => Math.Round(value / gridStep) * gridStep;
@@ -1104,6 +1206,45 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		return rows;
 	}
 
+	static TheoryData<string, AnsweringSource, StopAfterTheFirstAnswer, string> BuildStoppedAfterTheFirstAnswerRows()
+	{
+		var rows = new TheoryData<string, AnsweringSource, StopAfterTheFirstAnswer, string>();
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			var isToAnimation = MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.ToAnimation;
+			var primaryProperty = MatrixAnimations.GetPrimaryProperty(animation);
+			var hasARunOfItsOtherProperty = MatrixAnimations.GetAnimationsSharingAnotherAnimatedProperty(animation).Any(candidate => !MatrixAnimations.GetAnimatedProperties(candidate).Contains(primaryProperty));
+
+			foreach (var stop in Enum.GetValues<StopAfterTheFirstAnswer>())
+			{
+				var isTheStopPossible = stop switch
+				{
+					StopAfterTheFirstAnswer.StoppedByCancelAnimations => isToAnimation,
+					StopAfterTheFirstAnswer.ReplacedByASeekerThatAnimatesNoneOfItsProperties => !isToAnimation,
+					StopAfterTheFirstAnswer.TakenOverByARunOfItsOtherProperty => hasARunOfItsOtherProperty,
+					StopAfterTheFirstAnswer.TakenOverByAnotherAnimationOfThePrimaryProperty => MatrixAnimations.GetAnimationsSharingThePrimaryProperty(animation).Count > 0,
+					_ => true
+				};
+
+				if (!isTheStopPossible)
+				{
+					continue;
+				}
+
+				foreach (var answeringSource in new[] { AnsweringSource.ConverterThatRoundsToWholeNumbers, AnsweringSource.ConverterThatRoundsToHundredths, AnsweringSource.IntViewModel })
+				{
+					foreach (var timing in Enum.GetValues<TickerTiming>())
+					{
+						rows.Add(animation.ToString(), answeringSource, stop, timing.ToString());
+					}
+				}
+			}
+		}
+
+		return rows;
+	}
+
 	readonly record struct FrameHandlerRun(double EndValue, double SourceAtTheEnd, int Answers, bool IsInSyncAtTheEnd, bool IsInSyncAfterALaterStyle, string Description);
 
 	// Stores hundredths of a unit, or whole degrees and units for rotations and translations, as a slider bound to a view model often does
@@ -1201,7 +1342,7 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 			lastWrite = answer;
 		}
 
-		public void RecordAWriteOutsideTheRunsWrites(double value)
+		public void RecordAnotherWritersWrite(double value)
 		{
 			lastWrite = value;
 			hasLeftAFrameUnchangedSinceTheLastAnswer = false;

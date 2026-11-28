@@ -13,6 +13,15 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 
 	public static TheoryData<string> RoundTripAnimationNames { get; } = [nameof(FadeAnimation), nameof(ScaleAnimation), nameof(FlipHorizontalAnimation), nameof(FlipVerticalAnimation)];
 
+	public static TheoryData<string, bool> ToAnimationsAndWhetherCancelAnimationsComesFirst { get; } = new()
+	{
+		{ nameof(FadeAnimation), false }, { nameof(FadeAnimation), true },
+		{ nameof(ScaleAnimation), false }, { nameof(ScaleAnimation), true },
+		{ nameof(RotateAnimation), false }, { nameof(RotateAnimation), true },
+		{ nameof(FlipHorizontalAnimation), false }, { nameof(FlipHorizontalAnimation), true },
+		{ nameof(FlipVerticalAnimation), false }, { nameof(FlipVerticalAnimation), true },
+	};
+
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(ToAnimationNames))]
 	public Task CancelAnimationsMidRun_ReturnsTheViewToItsStartingValuesAndCompletes(string animationName) => RunOnSingleThreadAsync(async token =>
@@ -143,15 +152,6 @@ public class ToAnimationInterruptionTests : BaseAnimationTest
 		(await appFadeTask.WaitAsync(waitTimeout, token)).Should().BeFalse();
 		view.Opacity.Should().BeApproximately(appTarget, precision);
 	}, TestContext.Current.CancellationToken);
-
-	public static TheoryData<string, bool> ToAnimationsAndWhetherCancelAnimationsComesFirst { get; } = new()
-	{
-		{ nameof(FadeAnimation), false }, { nameof(FadeAnimation), true },
-		{ nameof(ScaleAnimation), false }, { nameof(ScaleAnimation), true },
-		{ nameof(RotateAnimation), false }, { nameof(RotateAnimation), true },
-		{ nameof(FlipHorizontalAnimation), false }, { nameof(FlipHorizontalAnimation), true },
-		{ nameof(FlipVerticalAnimation), false }, { nameof(FlipVerticalAnimation), true },
-	};
 
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[MemberData(nameof(ToAnimationsAndWhetherCancelAnimationsComesFirst))]

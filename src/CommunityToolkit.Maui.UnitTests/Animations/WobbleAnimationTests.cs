@@ -160,6 +160,13 @@ public class WobbleAnimationTests : BaseKeyframeAnimationTests<WobbleAnimation>
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task Animate_WithEasing_WarpsTheProgressOfTheWholeRun() => AssertFollowsTheKeyframesFrameByFrame(Easing.CubicIn, TestContext.Current.CancellationToken);
 
+	static void AssertReturnsGraduallyAfterLastTurningPoint(List<double> values, double lastTurningPoint, double restingValue)
+	{
+		var lastTurningPointIndex = values.FindLastIndex(value => Math.Abs(value - lastTurningPoint) <= precision);
+		lastTurningPointIndex.Should().BeGreaterThanOrEqualTo(0);
+		values.Skip(lastTurningPointIndex + 1).Should().Contain(value => value > lastTurningPoint + precision && value < restingValue - precision);
+	}
+
 	Task AssertFollowsTheKeyframesFrameByFrame(Easing easing, CancellationToken testToken) => RunOnSingleThreadAsync(async token =>
 	{
 		var animation = CreateFunctionalAnimation();
@@ -177,11 +184,4 @@ public class WobbleAnimationTests : BaseKeyframeAnimationTests<WobbleAnimation>
 		AssertEveryFrameFollowsTheKeyframes(recorder, VisualElement.TranslationXProperty, CreateSinInOutSegments(fractions, [.. swayOffsets.Select(offset => originalTranslationX + offset)]), animation.Length, animation.Easing);
 		AssertEveryFrameFollowsTheKeyframes(recorder, VisualElement.RotationProperty, CreateSinInOutSegments(fractions, [.. tiltOffsets.Select(offset => originalRotation + offset)]), animation.Length, animation.Easing);
 	}, testToken);
-
-	static void AssertReturnsGraduallyAfterLastTurningPoint(List<double> values, double lastTurningPoint, double restingValue)
-	{
-		var lastTurningPointIndex = values.FindLastIndex(value => Math.Abs(value - lastTurningPoint) <= precision);
-		lastTurningPointIndex.Should().BeGreaterThanOrEqualTo(0);
-		values.Skip(lastTurningPointIndex + 1).Should().Contain(value => value > lastTurningPoint + precision && value < restingValue - precision);
-	}
 }

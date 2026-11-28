@@ -26,18 +26,6 @@ public abstract class BaseAnimationTests<TAnimation> : BaseAnimationTest where T
 
 	const uint customTimingTestLength = 500;
 
-	protected virtual TAnimation CreateAnimation() => new();
-
-	protected TAnimation CreateFunctionalAnimation()
-	{
-		var animation = CreateAnimation();
-		animation.Length = Math.Min(animation.Length, functionalTestLength);
-
-		return animation;
-	}
-
-	protected virtual void Interrupt(VisualElement view) => view.CancelAnimations();
-
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task LengthShouldDictateFullAnimationLength() => RunOnSingleThreadAsync(async token =>
 	{
@@ -171,4 +159,16 @@ public abstract class BaseAnimationTests<TAnimation> : BaseAnimationTest where T
 		AssertValuesEqual(view, startingValues);
 		AssertValuesEqual(otherView, otherStartingValues);
 	}, TestContext.Current.CancellationToken);
+
+	protected virtual TAnimation CreateAnimation() => new();
+
+	protected TAnimation CreateFunctionalAnimation()
+	{
+		var animation = CreateAnimation();
+		animation.Length = Math.Min(animation.Length, functionalTestLength);
+
+		return animation;
+	}
+
+	protected virtual void Interrupt(VisualElement view) => view.CancelAnimations();
 }

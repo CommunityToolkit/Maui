@@ -13,14 +13,6 @@ static class KeyframeAnimationExtensions
 	// A "To" animation that starts while a run animates one of its properties must stop that run, which the run's own handle cannot tell
 	static readonly ConditionalWeakTable<VisualElement, RunningRun> runningRuns = new();
 
-	internal static void StopRunAnimating(VisualElement view, BindableProperty property)
-	{
-		if (runningRuns.TryGetValue(view, out var run) && run.AnimatedProperties.Contains(property))
-		{
-			AnimatedWriteScope.AbortAnimation(view, AnimationHandle);
-		}
-	}
-
 	public static async Task AnimateKeyframesAsync(this VisualElement view, IReadOnlyList<BindableProperty> animatedProperties,
 		Func<KeyframeTarget, Animation> createKeyframes, uint length, Easing? easing, CancellationToken token)
 	{
@@ -55,6 +47,14 @@ static class KeyframeAnimationExtensions
 
 		// Cancelled before its Task ended, the run ends as canceled even once it played to its end
 		token.ThrowIfCancellationRequested();
+	}
+
+	internal static void StopRunAnimating(VisualElement view, BindableProperty property)
+	{
+		if (runningRuns.TryGetValue(view, out var run) && run.AnimatedProperties.Contains(property))
+		{
+			AnimatedWriteScope.AbortAnimation(view, AnimationHandle);
+		}
 	}
 
 	static void StartRun(VisualElement view, RunningRun run, Func<KeyframeTarget, Animation> createKeyframes, uint length, Easing? easing, TaskCompletionSource animationEndedSource)

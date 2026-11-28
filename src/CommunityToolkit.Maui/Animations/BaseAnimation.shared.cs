@@ -151,6 +151,15 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 		}
 	}
 
+	// Started off the dispatcher's thread, every await would continue on the thread pool and write the view's properties there.
+	// An async method, not DispatchAsync(Func<Task>): that overload turns a cancellation into a fault and never completes when the dispatcher refuses the work
+	private protected static async Task AnimateOnDispatcherAsync(VisualElement view, Func<Task> animate)
+	{
+		var animationTask = Task.CompletedTask;
+		await ToolkitDispatcherExtensions.DispatchIfRequiredAsync(view.Dispatcher, () => animationTask = animate());
+		await animationTask;
+	}
+
 	// Not MAUI's own FadeToAsync and the other To animations under the same handles: their local writes outrank bindings for good, and a throwing handler crashes the ticker
 	static async Task<bool> AnimateToAsync(VisualElement view, AnimatedPropertyTracker tracker, string animationHandle, double targetValue, uint length, Easing? easing, CancellationToken token)
 	{
@@ -288,15 +297,6 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 		{
 			AnimatedWriteScope.AbortAnimation(view, animationHandle);
 		}
-	}
-
-	// Started off the dispatcher's thread, every await would continue on the thread pool and write the view's properties there.
-	// An async method, not DispatchAsync(Func<Task>): that overload turns a cancellation into a fault and never completes when the dispatcher refuses the work
-	private protected static async Task AnimateOnDispatcherAsync(VisualElement view, Func<Task> animate)
-	{
-		var animationTask = Task.CompletedTask;
-		await ToolkitDispatcherExtensions.DispatchIfRequiredAsync(view.Dispatcher, () => animationTask = animate());
-		await animationTask;
 	}
 
 	// MAUI's own animations read the same ticker to decide that an animation was aborted

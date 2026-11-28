@@ -15,8 +15,6 @@ public abstract class BaseKeyframeAnimationTests<TAnimation> : BaseAnimationTest
 
 	protected abstract IReadOnlySet<string> AnimatedProperties { get; }
 
-	protected override void Interrupt(VisualElement view) => view.AbortAnimation(KeyframeAnimationExtensions.AnimationHandle);
-
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task Animate_ChangesOnlyItsAnimatedProperties() => RunOnSingleThreadAsync(async token =>
 	{
@@ -109,19 +107,6 @@ public abstract class BaseKeyframeAnimationTests<TAnimation> : BaseAnimationTest
 		AssertValuesEqual(view, startingValues);
 	}, TestContext.Current.CancellationToken);
 
-	protected void AssertAnimatedPropertiesEqual(VisualElement view, double[] expectedValues)
-	{
-		var actualValues = CaptureValues(view);
-
-		for (var i = 0; i < animatableProperties.Length; i++)
-		{
-			if (AnimatedProperties.Contains(animatableProperties[i].Name))
-			{
-				actualValues[i].Should().BeApproximately(expectedValues[i], precision, animatableProperties[i].Name);
-			}
-		}
-	}
-
 	protected static KeyframeSegment[] CreateSinInOutSegments(double[] fractions, double[] values) =>
 		[.. fractions.Zip(values).Zip(fractions.Skip(1).Zip(values.Skip(1)), (start, end) => new KeyframeSegment(start.First, end.First, start.Second, end.Second, Easing.SinInOut))];
 
@@ -182,6 +167,21 @@ public abstract class BaseKeyframeAnimationTests<TAnimation> : BaseAnimationTest
 		}
 
 		return turningPoints;
+	}
+
+	protected override void Interrupt(VisualElement view) => view.AbortAnimation(KeyframeAnimationExtensions.AnimationHandle);
+
+	protected void AssertAnimatedPropertiesEqual(VisualElement view, double[] expectedValues)
+	{
+		var actualValues = CaptureValues(view);
+
+		for (var i = 0; i < animatableProperties.Length; i++)
+		{
+			if (AnimatedProperties.Contains(animatableProperties[i].Name))
+			{
+				actualValues[i].Should().BeApproximately(expectedValues[i], precision, animatableProperties[i].Name);
+			}
+		}
 	}
 
 	protected readonly record struct KeyframeSegment(double Start, double End, double FromValue, double ToValue, Easing Easing);

@@ -89,7 +89,7 @@ sealed class AnimatedValueWriter
 	// so its answers inside the runs' writes leave the underlying value alone, and the run ends with an end write of the value from before them (AnimationWriteContract.md, Other writer)
 	bool doesAWriterAnswerEveryValue;
 	int changedValuesAnsweredWithAnotherValueInARow;
-	double valueLeftOutsideTheRunsWrites;
+	double valueLeftByAnotherWriter;
 
 	// .NET MAUI removes the handler's entry before it stores a lower write and raises PropertyChanging (M2), so a PropertyChanging inside the run's write that finds another box
 	// than the last PropertyChanged showed comes from a local or VisualState value, which stays under the runs' writes (AnimationWriteContract.md, Other writer)
@@ -141,7 +141,7 @@ sealed class AnimatedValueWriter
 		lastNotifiedValue = lastWrittenValue;
 		valueShownBeforeTheLastChange = lastWrittenValue;
 		UnderlyingValue = lastWrittenValue;
-		valueLeftOutsideTheRunsWrites = lastWrittenValue;
+		valueLeftByAnotherWriter = lastWrittenValue;
 		valueLeftOutsideTheBindingsOwnAnswers = lastWrittenValue;
 	}
 
@@ -181,7 +181,7 @@ sealed class AnimatedValueWriter
 		hasAnotherWriterWrittenSinceTheLastEqualWrite = false;
 		doesAWriterAnswerEveryValue = false;
 		changedValuesAnsweredWithAnotherValueInARow = 0;
-		valueLeftOutsideTheRunsWrites = originalValue;
+		valueLeftByAnotherWriter = originalValue;
 		doTheAnswersRankBelowTheRunsWrites = false;
 		didTheAnswersInARowRankBelowTheRunsWrites = false;
 		valueLeftOutsideTheBindingsOwnAnswers = originalValue;
@@ -408,7 +408,7 @@ sealed class AnimatedValueWriter
 		{
 			if (IsTheAnswerASourcesValueThatABindingWroteBack(storedValue))
 			{
-				RecordAWriteOutsideTheRunsWrites(lastNotifiedValue);
+				RecordAnotherWritersWrite(lastNotifiedValue);
 			}
 			else
 			{
@@ -527,7 +527,7 @@ sealed class AnimatedValueWriter
 			}
 			else
 			{
-				RecordAWriteOutsideTheRunsWrites(notifiedValue);
+				RecordAnotherWritersWrite(notifiedValue);
 			}
 
 			DecideAgainWhetherABindingWritesBack();
@@ -599,10 +599,10 @@ sealed class AnimatedValueWriter
 		}
 	}
 
-	void RecordAWriteOutsideTheRunsWrites(double value)
+	void RecordAnotherWritersWrite(double value)
 	{
 		RecordAnotherWritersValue(value);
-		valueLeftOutsideTheRunsWrites = value;
+		valueLeftByAnotherWriter = value;
 		valueLeftOutsideTheBindingsOwnAnswers = value;
 		valueLeftByTheLastAnswer = null;
 		lastAnswerThatRanksBelowTheRunsWrites = null;
@@ -656,7 +656,7 @@ sealed class AnimatedValueWriter
 		{
 			doesAWriterAnswerEveryValue = true;
 			doTheAnswersRankBelowTheRunsWrites = doesTheAnswerRankBelowTheWrite;
-			UnderlyingValue = doTheAnswersRankBelowTheRunsWrites ? valueLeftOutsideTheRunsWrites : valueLeftOutsideTheBindingsOwnAnswers;
+			UnderlyingValue = doTheAnswersRankBelowTheRunsWrites ? valueLeftByAnotherWriter : valueLeftOutsideTheBindingsOwnAnswers;
 		}
 	}
 
@@ -787,7 +787,7 @@ sealed class AnimatedValueWriter
 
 		if (!IsQueuedBehindAnotherWrite(storedValue))
 		{
-			RecordAWriteOutsideTheRunsWrites(storedValue);
+			RecordAnotherWritersWrite(storedValue);
 			DecideAgainWhetherABindingWritesBack();
 		}
 	}

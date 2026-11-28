@@ -119,18 +119,6 @@ public class BounceAnimationTests : BaseKeyframeAnimationTests<BounceAnimation>
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task Animate_WithEasing_WarpsTheProgressOfTheWholeRun() => AssertFollowsTheKeyframesFrameByFrame(Easing.CubicIn, TestContext.Current.CancellationToken);
 
-	Task AssertFollowsTheKeyframesFrameByFrame(Easing easing, CancellationToken testToken) => RunOnSingleThreadAsync(async token =>
-	{
-		var animation = CreateFunctionalAnimation();
-		animation.Easing = easing;
-		var view = CreateAnimatedViewWithNonDefaultValues();
-		using var recorder = new FrameRecorder(view, VisualElement.TranslationYProperty);
-
-		await animation.Animate(view, token).WaitAsync(waitTimeout, token);
-
-		AssertEveryFrameFollowsTheKeyframes(recorder, VisualElement.TranslationYProperty, CreateHopSegments(animation.Distance), animation.Length, easing);
-	}, testToken);
-
 	// A TranslateToAsync writes TranslationY on every frame too, so a frame that the hops leave unwritten shows the view at rest
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task Animate_DuringAHorizontalTranslateToAsync_HoldsEveryHopsHeightFrameByFrame() => RunOnSingleThreadAsync(async token =>
@@ -161,4 +149,16 @@ public class BounceAnimationTests : BaseKeyframeAnimationTests<BounceAnimation>
 
 	static KeyframeSegment CreateHopSegment(double start, double end, double fromHeight, double toHeight, Easing easing) =>
 		new(start, end, originalTranslationY - fromHeight, originalTranslationY - toHeight, easing);
+
+	Task AssertFollowsTheKeyframesFrameByFrame(Easing easing, CancellationToken testToken) => RunOnSingleThreadAsync(async token =>
+	{
+		var animation = CreateFunctionalAnimation();
+		animation.Easing = easing;
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		using var recorder = new FrameRecorder(view, VisualElement.TranslationYProperty);
+
+		await animation.Animate(view, token).WaitAsync(waitTimeout, token);
+
+		AssertEveryFrameFollowsTheKeyframes(recorder, VisualElement.TranslationYProperty, CreateHopSegments(animation.Distance), animation.Length, easing);
+	}, testToken);
 }

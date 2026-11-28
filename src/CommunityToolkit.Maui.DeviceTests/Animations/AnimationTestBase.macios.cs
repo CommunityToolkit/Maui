@@ -11,6 +11,18 @@ public abstract partial class AnimationTestBase
 
 	protected static double GetNativeOpacity(IPlatformViewHandler handler) => GetTransformedView(handler).Alpha;
 
+	// With Reduce Motion on, MAUI 11 jumps to the end of every animation, so no animation could start while another one runs.
+	protected async Task EnableAnimationsAsync(IPlatformViewHandler handler)
+	{
+		string? error = null;
+		await InvokeOnMainThreadAsync(() => error = reduceMotionOverride.TryEnable(handler));
+
+		Skip.If(error is not null, $"Reduce Motion is on and MAUI's animations could not be switched on for this process ({error}), so MAUI jumps to the end of every animation.");
+
+		var ticker = handler.MauiContext?.Services.GetService(typeof(ITicker)) as ITicker;
+		Assert.True(ticker is null || ticker.SystemEnabled, "MAUI's ticker must see the enabled animations.");
+	}
+
 	// .NET MAUI's mappers write to the container view when the handler has one (ToPlatform())
 	static UIView GetTransformedView(IPlatformViewHandler handler) => (UIView)(handler.ContainerView ?? handler.PlatformView ?? throw new InvalidOperationException("The handler has no platform view."));
 
@@ -40,18 +52,6 @@ public abstract partial class AnimationTestBase
 		var boundsInWindow = view.ConvertRectToView(view.Bounds, null);
 		return string.Create(CultureInfo.InvariantCulture,
 			$"center ({FormatNativeValue(view.Center.X)}, {FormatNativeValue(view.Center.Y)}), bounds ({FormatNativeValue(view.Bounds.Width)}, {FormatNativeValue(view.Bounds.Height)}), in window ({FormatNativeValue(boundsInWindow.X)}, {FormatNativeValue(boundsInWindow.Y)}, {FormatNativeValue(boundsInWindow.Width)}, {FormatNativeValue(boundsInWindow.Height)})");
-	}
-
-	// With Reduce Motion on, MAUI 11 jumps to the end of every animation, so no animation could start while another one runs.
-	protected async Task EnableAnimationsAsync(IPlatformViewHandler handler)
-	{
-		string? error = null;
-		await InvokeOnMainThreadAsync(() => error = reduceMotionOverride.TryEnable(handler));
-
-		Skip.If(error is not null, $"Reduce Motion is on and MAUI's animations could not be switched on for this process ({error}), so MAUI jumps to the end of every animation.");
-
-		var ticker = handler.MauiContext?.Services.GetService(typeof(ITicker)) as ITicker;
-		Assert.True(ticker is null || ticker.SystemEnabled, "MAUI's ticker must see the enabled animations.");
 	}
 
 	ValueTask PlatformDisposeAsync() => new(InvokeOnMainThreadAsync(reduceMotionOverride.Restore));
