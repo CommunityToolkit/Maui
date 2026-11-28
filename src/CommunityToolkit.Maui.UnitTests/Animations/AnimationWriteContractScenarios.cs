@@ -1699,6 +1699,13 @@ static class MatrixScenarios
 							scenarios.Add(new MatrixScenario(animation, start, write, moment, ending, timing) { Family = "P" });
 						}
 					}
+
+					// The source rounds the handler's snapped answer too, which already holds the run's offset. An opacity or a scale between whole units is a value
+					// that source cannot hold, so its snapped end changes again after the run
+					if (!MatrixValues.IsAUnitValue(MatrixAnimations.GetPrimaryProperty(animation)))
+					{
+						scenarios.Add(new MatrixScenario(animation, StartingValueSource.TwoWayBindingThatRoundsBackWhoseSourcePostsPropertyChanged, OtherWrite.HandlerSnapsFramesToAGrid, WriteMoment.OnEveryFrame, ending, timing) { Family = "P" });
+					}
 				}
 			}
 		}

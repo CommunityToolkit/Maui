@@ -72,6 +72,8 @@ static class MatrixValues
 
 	public static bool IsTranslation(BindableProperty property) => property == VisualElement.TranslationXProperty || property == VisualElement.TranslationYProperty;
 
+	public static bool IsAUnitValue(BindableProperty property) => !IsTranslation(property) && !IsRotation(property);
+
 	public static double GetLocalStartValue(BindableProperty property) => property.PropertyName switch
 	{
 		nameof(VisualElement.Opacity) => 0.9,

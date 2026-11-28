@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using CommunityToolkit.Maui.Behaviors;
 using CommunityToolkit.Maui.UnitTests.Mocks;
 using Xunit;
@@ -25,6 +26,17 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		IntViewModelThatPosts,
 		FloatViewModelThatPosts,
 		HalfStepSourceThatPosts,
+		IntViewModelWithATruncatingConverterThatPosts,
+		FlooringSourceThatPosts,
+		CeilingSourceThatPosts,
+		RoundingConverterOverASourceThatPosts,
+	}
+
+	public enum LocalAnswer
+	{
+		SnapsEveryChangeToHalfUnits,
+		SnapsEveryChangeToThirdsOfAUnit,
+		AnswersOnceWithAThirdOfAUnitMore,
 	}
 
 	public enum Ending
@@ -46,7 +58,9 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 
 	public static TheoryData<string, ConvertingSource, Ending, string> AnimationsWithEveryConvertingSourceEndingAndTickerTiming { get; } = BuildConvertingSourceRows();
 
-	public static TheoryData<string, int, string> TranslationsWithTriggerCountsAndTickerTiming { get; } = BuildAnimationBehaviorRows();
+	public static TheoryData<string, ConvertingSource, int, string> TranslationsWithIntViewModelsTriggerCountsAndTickerTiming { get; } = BuildAnimationBehaviorRows();
+
+	public static TheoryData<string, LocalAnswer, ConvertingSource, Ending, string> TranslationsWithEveryLocalAnswerWholeUnitSourceEndingAndTickerTiming { get; } = BuildLocalAnswerRows();
 
 	public static TheoryData<string, WriteBetweenFrames, string> TranslationsWithEveryWriteBetweenFramesAndTickerTiming { get; } = BuildWriteBetweenFramesRows();
 
@@ -106,8 +120,8 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 
 	// Each trigger stops the run and starts a new chain from the value the stopped run ended at, whose frames stay within their offsets around it
 	[Theory]
-	[MemberData(nameof(TranslationsWithTriggerCountsAndTickerTiming))]
-	public void AnimationBehavior_TriggeredUnderAnIntViewModelThatPostsItsPropertyChanged_KeepsEachRunWithinItsOffsets(string animationName, int triggerCount, string tickerTimingName)
+	[MemberData(nameof(TranslationsWithIntViewModelsTriggerCountsAndTickerTiming))]
+	public void AnimationBehavior_TriggeredUnderAnIntViewModelThatPostsItsPropertyChanged_KeepsEachRunWithinItsOffsets(string animationName, ConvertingSource intViewModel, int triggerCount, string tickerTimingName)
 	{
 		const int framesBetweenTriggers = 6;
 
@@ -118,8 +132,7 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		using var rig = new ManualFrameRig(timing, shouldStartFromLocalValues: false);
 		var view = rig.View;
 		var originalValue = Math.Round(MatrixValues.GetLocalStartValue(property));
-		var viewModel = new IntViewModelThatPosts(CreateAPostToTheUIThread()) { Value = (int)originalValue };
-		view.SetBinding(property, new Binding(nameof(IntViewModelThatPosts.Value), BindingMode.TwoWay, source: viewModel));
+		var readSource = BindAConvertingSource(view, property, intViewModel, originalValue, _ => { });
 		rig.RunPostedWork();
 
 		var startValuesOfTheRuns = new List<double>();
@@ -155,13 +168,84 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		});
 		rig.PumpQuietFrames();
 
-		var description = FormattableString.Invariant($"{animation} triggered {triggerCount} times by an AnimationBehavior under an int view model that posts its PropertyChanged: runs started at {string.Join(", ", startValuesOfTheRuns)}, largest distance of each run {string.Join(", ", largestDistanceOfEachRun)} (a run alone {largestDistanceOfARunAlone}), end {rig.GetValue(property)}, source {viewModel.Value}, {rig.DescribeSync(property)}");
+		var description = FormattableString.Invariant($"{animation} triggered {triggerCount} times by an AnimationBehavior under {intViewModel}: runs started at {JoinInvariant(startValuesOfTheRuns)}, largest distance of each run {JoinInvariant(largestDistanceOfEachRun)} (a run alone {largestDistanceOfARunAlone}), end {rig.GetValue(property)}, source {readSource()}, {rig.DescribeSync(property)}");
 
 		Assert.Equal(triggerCount, runTasks.Count);
 		Assert.Empty(rig.EscapedExceptions);
 		Assert.True(rig.IsInSync(property), description);
-		Assert.True(viewModel.Value == rig.GetValue(property), "P0-b: " + description);
-		Assert.True(largestDistanceOfEachRun.TrueForAll(distance => distance <= largestDistanceOfARunAlone + GetTheStepOfTheAnswers(ConvertingSource.IntViewModelThatPosts) + 1e-9), "a run rode on its own frames written again: " + description);
+		Assert.True(readSource() == rig.GetValue(property), "P0-b: " + description);
+		Assert.True(largestDistanceOfEachRun.TrueForAll(distance => distance <= largestDistanceOfARunAlone + GetTheStepOfTheAnswers(intViewModel) + 1e-9), "a run rode on its own frames written again: " + description);
+	}
+
+	// A handler's local answer inside a frame already holds the run's offset, and so does the source's posted write-back of that answer between frames
+	// (AnimationWriteContract.md, Translation frames)
+	[Theory]
+	[MemberData(nameof(TranslationsWithEveryLocalAnswerWholeUnitSourceEndingAndTickerTiming))]
+	public void Animate_HandlerThatAnswersFramesWithALocalValueUnderAWholeUnitSourceThatPosts_KeepsTheTranslationWithinItsOffsets(string animationName, LocalAnswer localAnswer, ConvertingSource wholeUnitSource, Ending ending, string tickerTimingName)
+	{
+		const int frameOfTheOneTimeAnswer = 3;
+		const int frameOfTheCancellation = 7;
+		const double thirdOfAUnit = 1.0 / 3;
+
+		var animation = Enum.Parse<MatrixAnimation>(animationName);
+		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		var largestDistanceOfARunAlone = PlayAlone(animation, timing);
+		using var rig = new ManualFrameRig(timing, shouldStartFromLocalValues: false);
+		var view = rig.View;
+		var originalValue = Math.Round(MatrixValues.GetLocalStartValue(property));
+		var readSource = BindAConvertingSource(view, property, wholeUnitSource, originalValue, _ => { });
+		rig.RunPostedWork();
+
+		var answers = new List<(double Frame, double Answer)>();
+		var notifiedValues = new List<double>();
+		var largestDistance = 0.0;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != property.PropertyName)
+			{
+				return;
+			}
+
+			var value = rig.GetValue(property);
+			notifiedValues.Add(value);
+			largestDistance = Math.Max(largestDistance, Math.Abs(value - originalValue));
+			var answer = localAnswer switch
+			{
+				LocalAnswer.SnapsEveryChangeToHalfUnits => Math.Round(value * 2) / 2,
+				LocalAnswer.SnapsEveryChangeToThirdsOfAUnit => Math.Round(value * 3) / 3,
+				_ when answers.Count is 0 && rig.IsFiringAFrame && rig.FrameCount >= frameOfTheOneTimeAnswer => value + thirdOfAUnit,
+				_ => value
+			};
+
+			if (answer != value)
+			{
+				answers.Add((value, answer));
+				view.SetValue(property, answer);
+			}
+		};
+
+		using var cancellation = new CancellationTokenSource();
+		var runTask = MatrixAnimations.Create(animation).Animate(view, cancellation.Token);
+		rig.PumpUntil(() => runTask.IsCompleted && view.GetTickingAnimationCount() is 0, () =>
+		{
+			if (ending is Ending.TokenCancelledBetweenFrames && rig.FrameCount >= frameOfTheCancellation && !runTask.IsCompleted && !cancellation.IsCancellationRequested)
+			{
+				cancellation.Cancel();
+			}
+		});
+		rig.PumpQuietFrames();
+
+		var stepOfTheAnswers = localAnswer is LocalAnswer.SnapsEveryChangeToHalfUnits ? 0.5 : thirdOfAUnit;
+		var allowedDistance = largestDistanceOfARunAlone + stepOfTheAnswers + GetTheStepOfTheAnswers(wholeUnitSource);
+		var description = FormattableString.Invariant($"{animation}, a handler that {localAnswer} under a source that {wholeUnitSource}, {ending}: original {originalValue}, answers {string.Join(", ", answers.Select(answer => FormattableString.Invariant($"{answer.Frame}->{answer.Answer}")))}, end {rig.GetValue(property)}, source {readSource()}, largest distance {largestDistance} (allowed {allowedDistance}: a run alone {largestDistanceOfARunAlone}), {rig.DescribeSync(property)}, {runTask.Status}, values {JoinInvariant(notifiedValues)}");
+
+		Assert.NotEmpty(answers);
+		Assert.Empty(rig.EscapedExceptions);
+		Assert.True(rig.IsInSync(property), "P0-a: " + description);
+		Assert.True(readSource() == rig.GetValue(property), "P0-b: " + description);
+		Assert.Equal(ending is Ending.NaturalEnd ? TaskStatus.RanToCompletion : TaskStatus.Canceled, runTask.Status);
+		Assert.True(largestDistance <= allowedDistance + 1e-9, "the translation rode on the source's write-back of the handler's answer: " + description);
 	}
 
 	// A TwoWay binding's write between frames within half a unit of the frame is the frame written again, as a source that stores whole units or finer and posts its
@@ -301,10 +385,12 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 
 	static double GetTheStepOfTheAnswers(ConvertingSource convertingSource) => convertingSource switch
 	{
-		ConvertingSource.IntViewModelThatPosts => 1,
+		ConvertingSource.FloatViewModelThatPosts => 1e-4,
 		ConvertingSource.HalfStepSourceThatPosts => 0.5,
-		_ => 1e-4
+		_ => 1
 	};
+
+	static string JoinInvariant(IEnumerable<double> values) => string.Join(", ", values.Select(value => value.ToString(CultureInfo.InvariantCulture)));
 
 	static double PlayAlone(MatrixAnimation animation, TickerTiming timing)
 	{
@@ -351,36 +437,9 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		using var rig = new ManualFrameRig(timing, shouldStartFromLocalValues: false);
 		var view = rig.View;
 		var originalValue = Math.Round(MatrixValues.GetLocalStartValue(property));
-		var post = CreateAPostToTheUIThread();
 		var runTask = Task.CompletedTask;
 		var lastValueWrittenAgainBeforeTheEnd = double.NaN;
-		void RecordTheValueWrittenAgain(double value) => lastValueWrittenAgainBeforeTheEnd = runTask.IsCompleted ? lastValueWrittenAgainBeforeTheEnd : value;
-		Func<double> readSource;
-
-		switch (convertingSource)
-		{
-			case ConvertingSource.IntViewModelThatPosts:
-				var intViewModel = new IntViewModelThatPosts(post) { Value = (int)originalValue };
-				intViewModel.PostedPropertyChangedRaised += RecordTheValueWrittenAgain;
-				view.SetBinding(property, new Binding(nameof(IntViewModelThatPosts.Value), BindingMode.TwoWay, source: intViewModel));
-				readSource = () => intViewModel.Value;
-				break;
-
-			case ConvertingSource.FloatViewModelThatPosts:
-				var floatViewModel = new FloatViewModelThatPosts(post) { Value = (float)originalValue };
-				floatViewModel.PostedPropertyChangedRaised += RecordTheValueWrittenAgain;
-				view.SetBinding(property, new Binding(nameof(FloatViewModelThatPosts.Value), BindingMode.TwoWay, source: floatViewModel));
-				readSource = () => floatViewModel.Value;
-				break;
-
-			default:
-				var halfStepSource = new SourceThatNotifiesAgain(post, step: 0.5) { Value = originalValue };
-				halfStepSource.PostedPropertyChangedRaised += RecordTheValueWrittenAgain;
-				view.SetBinding(property, new Binding(nameof(SourceThatNotifiesAgain.Value), BindingMode.TwoWay, source: halfStepSource));
-				readSource = () => halfStepSource.Value;
-				break;
-		}
-
+		var readSource = BindAConvertingSource(view, property, convertingSource, originalValue, value => lastValueWrittenAgainBeforeTheEnd = runTask.IsCompleted ? lastValueWrittenAgainBeforeTheEnd : value);
 		rig.RunPostedWork();
 		var largestDistance = 0.0;
 		view.PropertyChanged += (_, e) => largestDistance = e.PropertyName == property.PropertyName ? Math.Max(largestDistance, Math.Abs(rig.GetValue(property) - originalValue)) : largestDistance;
@@ -397,6 +456,46 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		rig.PumpQuietFrames();
 
 		return new PlayedRun(originalValue, double.NaN, lastValueWrittenAgainBeforeTheEnd, rig.GetValue(property), readSource(), rig.IsInSync(property), rig.DescribeSync(property), largestDistance, runTask.Status);
+	}
+
+	// The source reports the value it holds whenever its posted PropertyChanged makes .NET MAUI write that value again, as converted back for the view
+	static Func<double> BindAConvertingSource(VisualElement view, BindableProperty property, ConvertingSource convertingSource, double originalValue, Action<double> recordTheValueWrittenAgain)
+	{
+		var post = CreateAPostToTheUIThread();
+
+		switch (convertingSource)
+		{
+			case ConvertingSource.IntViewModelThatPosts or ConvertingSource.IntViewModelWithATruncatingConverterThatPosts:
+				var intViewModel = new IntViewModelThatPosts(post) { Value = (int)originalValue };
+				intViewModel.PostedPropertyChangedRaised += recordTheValueWrittenAgain;
+				var truncatingConverter = convertingSource is ConvertingSource.IntViewModelWithATruncatingConverterThatPosts ? new TruncatingConverter() : null;
+				view.SetBinding(property, new Binding(nameof(IntViewModelThatPosts.Value), BindingMode.TwoWay, truncatingConverter, source: intViewModel));
+				return () => intViewModel.Value;
+
+			case ConvertingSource.FloatViewModelThatPosts:
+				var floatViewModel = new FloatViewModelThatPosts(post) { Value = (float)originalValue };
+				floatViewModel.PostedPropertyChangedRaised += recordTheValueWrittenAgain;
+				view.SetBinding(property, new Binding(nameof(FloatViewModelThatPosts.Value), BindingMode.TwoWay, source: floatViewModel));
+				return () => floatViewModel.Value;
+
+			case ConvertingSource.RoundingConverterOverASourceThatPosts:
+				var sourceUnderTheConverter = new SourceThatNotifiesAgain(post) { Value = originalValue };
+				sourceUnderTheConverter.PostedPropertyChangedRaised += recordTheValueWrittenAgain;
+				view.SetBinding(property, new Binding(nameof(SourceThatNotifiesAgain.Value), BindingMode.TwoWay, new RoundingBackConverter(), source: sourceUnderTheConverter));
+				return () => sourceUnderTheConverter.Value;
+
+			default:
+				var storingSource = convertingSource switch
+				{
+					ConvertingSource.FlooringSourceThatPosts => new SourceThatNotifiesAgain(post, storesTheValueAs: Math.Floor),
+					ConvertingSource.CeilingSourceThatPosts => new SourceThatNotifiesAgain(post, storesTheValueAs: Math.Ceiling),
+					_ => new SourceThatNotifiesAgain(post, step: 0.5)
+				};
+				storingSource.Value = originalValue;
+				storingSource.PostedPropertyChangedRaised += recordTheValueWrittenAgain;
+				view.SetBinding(property, new Binding(nameof(SourceThatNotifiesAgain.Value), BindingMode.TwoWay, source: storingSource));
+				return () => storingSource.Value;
+		}
 	}
 
 	static Action<Action> CreateAPostToTheUIThread()
@@ -427,17 +526,45 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		return rows;
 	}
 
-	static TheoryData<string, int, string> BuildAnimationBehaviorRows()
+	static TheoryData<string, ConvertingSource, int, string> BuildAnimationBehaviorRows()
 	{
-		var rows = new TheoryData<string, int, string>();
+		var rows = new TheoryData<string, ConvertingSource, int, string>();
 
 		foreach (var animation in MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.Translation))
 		{
-			foreach (var triggerCount in new[] { 1, 3 })
+			foreach (var intViewModel in new[] { ConvertingSource.IntViewModelThatPosts, ConvertingSource.IntViewModelWithATruncatingConverterThatPosts })
 			{
-				foreach (var timing in Enum.GetValues<TickerTiming>())
+				foreach (var triggerCount in new[] { 1, 3 })
 				{
-					rows.Add(animation.ToString(), triggerCount, timing.ToString());
+					foreach (var timing in Enum.GetValues<TickerTiming>())
+					{
+						rows.Add(animation.ToString(), intViewModel, triggerCount, timing.ToString());
+					}
+				}
+			}
+		}
+
+		return rows;
+	}
+
+	static TheoryData<string, LocalAnswer, ConvertingSource, Ending, string> BuildLocalAnswerRows()
+	{
+		ConvertingSource[] wholeUnitSources = [ConvertingSource.IntViewModelThatPosts, ConvertingSource.IntViewModelWithATruncatingConverterThatPosts, ConvertingSource.RoundingConverterOverASourceThatPosts, ConvertingSource.FlooringSourceThatPosts, ConvertingSource.CeilingSourceThatPosts];
+		var rows = new TheoryData<string, LocalAnswer, ConvertingSource, Ending, string>();
+
+		foreach (var animation in MatrixAnimations.All.Where(animation => MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.Translation))
+		{
+			foreach (var localAnswer in Enum.GetValues<LocalAnswer>())
+			{
+				foreach (var wholeUnitSource in wholeUnitSources)
+				{
+					foreach (var ending in Enum.GetValues<Ending>())
+					{
+						foreach (var timing in Enum.GetValues<TickerTiming>())
+						{
+							rows.Add(animation.ToString(), localAnswer, wholeUnitSource, ending, timing.ToString());
+						}
+					}
 				}
 			}
 		}
@@ -569,7 +696,7 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 
 	// Raises PropertyChanged again on request, or posts every PropertyChanged, which .NET MAUI then applies between frames: a source that raises it off the UI thread,
 	// which .NET MAUI posts to the UI thread, and a source that posts it to the UI thread itself both reach .NET MAUI after the setter returned
-	sealed class SourceThatNotifiesAgain(Action<Action>? postPropertyChanged = null, double step = 0) : INotifyPropertyChanged
+	sealed class SourceThatNotifiesAgain(Action<Action>? postPropertyChanged = null, double step = 0, Func<double, double>? storesTheValueAs = null) : INotifyPropertyChanged
 	{
 		public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -580,7 +707,7 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 			get;
 			set
 			{
-				field = step > 0 ? Math.Round(value / step) * step : value;
+				field = storesTheValueAs?.Invoke(value) ?? (step > 0 ? Math.Round(value / step) * step : value);
 
 				if (postPropertyChanged is null)
 				{
@@ -598,6 +725,14 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		}
 
 		public void RaisePropertyChanged(string propertyName) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+	}
+
+	// Casts each translation to an int, as a ConvertBack that returns (int)value does, which drops the fraction toward zero
+	sealed class TruncatingConverter : IValueConverter
+	{
+		public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value is int wholeUnits ? (double)wholeUnits : value;
+
+		public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => value is double units ? (int)units : value;
 	}
 
 	// Stores whole numbers, as a view model with an int property does, and posts its PropertyChanged, as one that raises it through Dispatcher.Dispatch does
