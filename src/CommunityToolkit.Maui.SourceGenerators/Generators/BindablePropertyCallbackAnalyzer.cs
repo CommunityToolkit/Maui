@@ -55,14 +55,22 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 
 		// A duplicated attribute is already a compiler error (CS0579); the generator uses the first one, so does this analyzer.
 		var attributeData = property.GetAttributes().FirstOrDefault(static attribute => SymbolMatching.IsAttribute(attribute, SymbolMatching.BindablePropertyAttributeMetadataName));
-		if (attributeData is not null)
+		if (attributeData is not null && GeneratedTypeNames.IsAttributeOnPropertyDeclaration(attributeData, context.CancellationToken))
 		{
 			ReportCallbackDiagnostics(context, attributeData, property.ContainingType.Name, fileLocalHostName: null);
 		}
 	}
 
-	static void AnalyzeType(SymbolAnalysisContext context) =>
-		ReportAttachedCallbackDiagnostics(context, (INamedTypeSymbol)context.Symbol);
+	static void AnalyzeType(SymbolAnalysisContext context)
+	{
+		var type = (INamedTypeSymbol)context.Symbol;
+		if (GeneratedTypeNames.IsRecordWithNonPartialDeclaration(type, context.CancellationToken))
+		{
+			return;
+		}
+
+		ReportAttachedCallbackDiagnostics(context, type);
+	}
 
 	static void AnalyzeConstructor(SymbolAnalysisContext context)
 	{

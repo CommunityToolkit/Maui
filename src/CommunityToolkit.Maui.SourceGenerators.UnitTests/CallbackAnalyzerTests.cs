@@ -142,6 +142,58 @@ public class CallbackAnalyzerTests
 		Assert.Equal(2, result.AllDiagnostics.Count(static diagnostic => diagnostic.Id is callbackHasNoBodyId));
 	}
 
+	[Theory]
+	[CultureMemberData(nameof(NonPartialRecordHostSources))]
+	public void ClassLevelAttributeOnNonPartialRecord_ReportsOnlyTheSkipInfo(string cultureName, string source)
+	{
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is callbackNotFoundId or "MCTSG011");
+		Assert.Contains(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG026" && diagnostic.Severity is DiagnosticSeverity.Info);
+	}
+
+	public static TheoryData<string> NonPartialRecordHostSources =>
+	[
+		CreateRecordHostSource("public record NonPartialHost;", "Typo"),
+		CreateRecordHostSource("public record NonPartialHost;", "InstanceCallback"),
+		CreateRecordHostSource("public partial record NonPartialHost;", "Typo", containerDeclaration: "public class Container"),
+	];
+
+	static string CreateRecordHostSource(string recordDeclaration, string callbackName, string? containerDeclaration = null)
+	{
+		var attributeLine = $"[AttachedBindableProperty<int>(\"Count\", PropertyChangedMethodName = \"{callbackName}\")]";
+		var nested = containerDeclaration is null ? $"{attributeLine}\n{recordDeclaration}\n" : $"{containerDeclaration}\n{{\n{attributeLine}\n{recordDeclaration}\n}}\n";
+		return $"using CommunityToolkit.Maui;\nusing Microsoft.Maui.Controls;\nnamespace Shared;\n{nested}public partial class Other : View\n{{\n\tvoid InstanceCallback(BindableObject bindable, object oldValue, object newValue) {{ }}\n}}\n";
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(ConstructorLevelRecordSources))]
+	public void ConstructorLevelAttributeOnNonPartialRecord_IsStillReported(string cultureName, string source)
+	{
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.Contains(result.AllDiagnostics, static diagnostic => diagnostic.Id is callbackNotFoundId);
+	}
+
+	public static TheoryData<string> ConstructorLevelRecordSources =>
+	[
+		"using CommunityToolkit.Maui;\nnamespace Shared;\npublic record CtorHost\n{\n\t[AttachedBindableProperty<int>(\"Count\", PropertyChangedMethodName = \"Typo\")]\n\tpublic CtorHost() { }\n}\n",
+	];
+
+	[Theory]
+	[CultureMemberData(nameof(PositionalRecordPropertySources))]
+	public void PropertyTargetAttributeOnPositionalRecordParameter_IsNotReported(string cultureName, string source)
+	{
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is callbackNotFoundId);
+	}
+
+	public static TheoryData<string> PositionalRecordPropertySources =>
+	[
+		"using CommunityToolkit.Maui;\nnamespace Shared;\npublic partial record Host([property: BindableProperty(PropertyChangedMethodName = \"Typo\")] string Text);\n",
+	];
+
 	static int GetLineContaining(string source, string marker) =>
 		SourceText.From(source).Lines.First(line => line.ToString().Contains(marker, StringComparison.Ordinal)).LineNumber;
 

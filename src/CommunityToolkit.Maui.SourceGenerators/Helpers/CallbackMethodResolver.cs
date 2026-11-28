@@ -28,24 +28,24 @@ static class CallbackMethodResolver
 		var lookupPosition = GetLookupPosition(attributeSyntax);
 		var expressions = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
 		var diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
-		var diagnosticsNoGeneratorCanFix = new List<DiagnosticInfo>();
+		var canBeGenerated = true;
 
 		foreach (var callbackKind in callbackKinds)
 		{
-			var (expression, diagnostic) = Resolve(semanticModel, attributeData, attributeSyntax, lookupPosition, callbackKind, declaringTypeName, fileLocalHostName, needsExpressions, diagnosticsNoGeneratorCanFix, cancellationToken);
+			var (expression, diagnostic, isFixableOnlyInUserCode) = Resolve(semanticModel, attributeData, attributeSyntax, lookupPosition, callbackKind, declaringTypeName, fileLocalHostName, needsExpressions, cancellationToken);
 			expressions[callbackKind.ArgumentName] = expression;
 			if (diagnostic is not null)
 			{
 				diagnostics.Add(diagnostic);
+				canBeGenerated &= IsMissingOrBodyless(diagnostic) && !isFixableOnlyInUserCode;
 			}
 		}
 
 		// Another source generator, whose output this one cannot see, may still write a missing or body-less callback. Nothing can remove a [Conditional] attribute, and every other problem is fixed only in the user's code.
-		var canBeGenerated = diagnostics.All(diagnostic => IsMissingOrBodyless(diagnostic) && !diagnosticsNoGeneratorCanFix.Contains(diagnostic));
 		return new CallbackResolution(expressions.ToImmutable(), diagnostics.ToImmutable(), canBeGenerated);
 	}
 
-	static (string Expression, DiagnosticInfo? Diagnostic) Resolve(SemanticModel semanticModel, AttributeData attributeData, AttributeSyntax? attributeSyntax, int lookupPosition, CallbackKind callbackKind, string declaringTypeName, string? fileLocalHostName, bool needsExpressions, List<DiagnosticInfo> diagnosticsNoGeneratorCanFix, CancellationToken cancellationToken)
+	static CallbackStep Resolve(SemanticModel semanticModel, AttributeData attributeData, AttributeSyntax? attributeSyntax, int lookupPosition, CallbackKind callbackKind, string declaringTypeName, string? fileLocalHostName, bool needsExpressions, CancellationToken cancellationToken)
 	{
 		var namedArgument = attributeData.NamedArguments.FirstOrDefault(argument => argument.Key == callbackKind.ArgumentName).Value;
 		if (namedArgument.Value is not string untrimmedName)
@@ -71,7 +71,7 @@ static class CallbackMethodResolver
 		{
 			return delegateType is null
 				? (name, null)
-				: ResolveDottedString(semanticModel, argumentSyntax, lookupPosition, name, delegateType, callbackKind, argumentLocation, argumentDisplayName, declaringTypeName, needsExpressions, diagnosticsNoGeneratorCanFix, cancellationToken);
+				: ResolveDottedString(semanticModel, argumentSyntax, lookupPosition, name, delegateType, callbackKind, argumentLocation, argumentDisplayName, declaringTypeName, needsExpressions, cancellationToken);
 		}
 
 		// 17.0.0 pasted any string into the generated code, so an expression such as "OnChanged<int>" that converts to the delegate keeps working.
@@ -80,7 +80,7 @@ static class CallbackMethodResolver
 			var passThroughConversion = Classify(semanticModel, lookupPosition, name, delegateType);
 			if (passThroughConversion.Exists)
 			{
-				return ResolvePassThroughExpression(semanticModel, argumentSyntax, name, passThroughConversion.MethodSymbol, argumentLocation, argumentDisplayName, declaringTypeName, fileLocalHostName, diagnosticsNoGeneratorCanFix, cancellationToken);
+				return ResolvePassThroughExpression(semanticModel, argumentSyntax, name, passThroughConversion.MethodSymbol, argumentLocation, argumentDisplayName, declaringTypeName, fileLocalHostName, cancellationToken);
 			}
 		}
 
@@ -121,14 +121,14 @@ static class CallbackMethodResolver
 				return (expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch, argumentLocation, argumentDisplayName, name, callbackKind.DelegateTypeName, callbackKind.SignatureText));
 			}
 
-			return (expression, CheckConvertedMethod(conversion.MethodSymbol, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHostName: null, diagnosticsNoGeneratorCanFix));
+			return CallbackStep.From(expression, CheckConvertedMethod(conversion.MethodSymbol, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHostName: null));
 		}
 
 		return (expression, null);
 	}
 
 	// The generated file repeats none of the user's using directives, so a callback imported by "using static" is called through its declaring type, and one the generated code cannot reach is reported instead.
-	static (string Expression, DiagnosticInfo? Diagnostic) ResolvePassThroughExpression(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, string name, IMethodSymbol? method, Location? argumentLocation, string argumentDisplayName, string declaringTypeName, string? fileLocalHostName, List<DiagnosticInfo> diagnosticsNoGeneratorCanFix, CancellationToken cancellationToken)
+	static CallbackStep ResolvePassThroughExpression(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, string name, IMethodSymbol? method, Location? argumentLocation, string argumentDisplayName, string declaringTypeName, string? fileLocalHostName, CancellationToken cancellationToken)
 	{
 		if (method is null)
 		{
@@ -146,7 +146,7 @@ static class CallbackMethodResolver
 				return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalTypeArgument.Name));
 			}
 
-			return (name, CheckConvertedMethod(method, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHostName, diagnosticsNoGeneratorCanFix));
+			return CallbackStep.From(name, CheckConvertedMethod(method, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHostName));
 		}
 
 		if (fileLocalType is not null)
@@ -154,8 +154,8 @@ static class CallbackMethodResolver
 			return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalType.Name));
 		}
 
-		var diagnostic = CheckConvertedMethod(method, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHostName: null, diagnosticsNoGeneratorCanFix);
-		return (TryQualifyThroughDeclaringType(name, method, out var qualifiedExpression) ? qualifiedExpression : name, diagnostic);
+		var outcome = CheckConvertedMethod(method, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHostName: null);
+		return CallbackStep.From(TryQualifyThroughDeclaringType(name, method, out var qualifiedExpression) ? qualifiedExpression : name, outcome);
 	}
 
 	static bool TryQualifyThroughDeclaringType(string name, IMethodSymbol method, out string qualifiedExpression)
@@ -181,7 +181,7 @@ static class CallbackMethodResolver
 	}
 
 	// 17.0.0 pasted a dotted string as written. It stays as written wherever the generated file can resolve it; the generated file repeats none of the user's non-global using directives, so a first name that only those directives provide is qualified.
-	static (string Expression, DiagnosticInfo? Diagnostic) ResolveDottedString(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, int lookupPosition, string name, INamedTypeSymbol delegateType, CallbackKind callbackKind, Location? argumentLocation, string argumentDisplayName, string declaringTypeName, bool needsExpressions, List<DiagnosticInfo> diagnosticsNoGeneratorCanFix, CancellationToken cancellationToken)
+	static CallbackStep ResolveDottedString(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, int lookupPosition, string name, INamedTypeSymbol delegateType, CallbackKind callbackKind, Location? argumentLocation, string argumentDisplayName, string declaringTypeName, bool needsExpressions, CancellationToken cancellationToken)
 	{
 		var parsedExpression = SyntaxFactory.ParseExpression(name);
 
@@ -211,14 +211,14 @@ static class CallbackMethodResolver
 		if (conversion.Exists)
 		{
 			// The receiver of a dotted string can be an instance (Singleton.Instance.Callback), so a non-static method is fine here.
-			var diagnostic = conversion.MethodSymbol is not null ? CreateHasNoBodyDiagnostic(conversion.MethodSymbol, argumentLocation, argumentDisplayName, name, diagnosticsNoGeneratorCanFix) : null;
+			var outcome = conversion.MethodSymbol is not null ? CreateHasNoBodyDiagnostic(conversion.MethodSymbol, argumentLocation, argumentDisplayName, name) : DiagnosticOutcome.None;
 			if (!needsExpressions)
 			{
-				return (name, diagnostic);
+				return CallbackStep.From(name, outcome);
 			}
 
 			var hostType = GetHostType(semanticModel, argumentSyntax, cancellationToken);
-			return (QualifyFirstNameTheGeneratedFileCannotSee(semanticModel, hostType, lookupPosition, name, parsedExpression, cancellationToken), diagnostic);
+			return CallbackStep.From(QualifyFirstNameTheGeneratedFileCannotSee(semanticModel, hostType, lookupPosition, name, parsedExpression, cancellationToken), outcome);
 		}
 
 		if (boundCallbacks.IsEmpty)
@@ -439,41 +439,35 @@ static class CallbackMethodResolver
 		return (visibleCandidates, $"{importedContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{GeneratedTypeNames.EscapeIdentifier(name)}", false);
 	}
 
-	static DiagnosticInfo? CheckConvertedMethod(IMethodSymbol? method, Location? argumentLocation, string argumentDisplayName, string name, string declaringTypeName, string? fileLocalHostName, List<DiagnosticInfo> diagnosticsNoGeneratorCanFix)
+	static DiagnosticOutcome CheckConvertedMethod(IMethodSymbol? method, Location? argumentLocation, string argumentDisplayName, string name, string declaringTypeName, string? fileLocalHostName)
 	{
 		if (method is null)
 		{
-			return null;
+			return DiagnosticOutcome.None;
 		}
 
 		if (fileLocalHostName is not null)
 		{
-			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalHostName);
+			return new(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalHostName));
 		}
 
 		// C# picks the best overload for the delegate, which can be an instance one even when another overload is static; the generated static code cannot call it.
 		if (!method.IsStatic)
 		{
-			return DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, declaringTypeName);
+			return new(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, declaringTypeName));
 		}
 
-		return CreateHasNoBodyDiagnostic(method, argumentLocation, argumentDisplayName, name, diagnosticsNoGeneratorCanFix);
+		return CreateHasNoBodyDiagnostic(method, argumentLocation, argumentDisplayName, name);
 	}
 
-	static DiagnosticInfo? CreateHasNoBodyDiagnostic(IMethodSymbol method, Location? argumentLocation, string argumentDisplayName, string name, List<DiagnosticInfo> diagnosticsNoGeneratorCanFix)
+	static DiagnosticOutcome CreateHasNoBodyDiagnostic(IMethodSymbol method, Location? argumentLocation, string argumentDisplayName, string name)
 	{
 		if (!IsPartialWithoutImplementation(method) && !HasConditionalAttribute(method))
 		{
-			return null;
+			return DiagnosticOutcome.None;
 		}
 
-		var diagnostic = DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodHasNoBody, argumentLocation, argumentDisplayName, name);
-		if (HasConditionalAttribute(method))
-		{
-			diagnosticsNoGeneratorCanFix.Add(diagnostic);
-		}
-
-		return diagnostic;
+		return new(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodHasNoBody, argumentLocation, argumentDisplayName, name), IsFixableOnlyInUserCode: HasConditionalAttribute(method));
 	}
 
 	static bool IsMissingOrBodyless(DiagnosticInfo diagnostic) =>
@@ -543,6 +537,19 @@ static class CallbackMethodResolver
 	}
 
 	readonly record struct CallbackKind(string ArgumentName, string DelegateTypeName, string SignatureText);
+
+	// A [Conditional] callback cannot be fixed by any generator, so the diagnostic must stay even when another generator might write a missing one.
+	readonly record struct DiagnosticOutcome(DiagnosticInfo? Diagnostic, bool IsFixableOnlyInUserCode = false)
+	{
+		public static DiagnosticOutcome None => default;
+	}
+
+	readonly record struct CallbackStep(string Expression, DiagnosticInfo? Diagnostic, bool IsFixableOnlyInUserCode = false)
+	{
+		public static implicit operator CallbackStep((string Expression, DiagnosticInfo? Diagnostic) step) => new(step.Expression, step.Diagnostic);
+
+		public static CallbackStep From(string expression, DiagnosticOutcome outcome) => new(expression, outcome.Diagnostic, outcome.IsFixableOnlyInUserCode);
+	}
 }
 
 public sealed record CallbackResolution(ImmutableDictionary<string, string> Expressions, ImmutableArray<DiagnosticInfo> Diagnostics, bool CanBeGenerated)

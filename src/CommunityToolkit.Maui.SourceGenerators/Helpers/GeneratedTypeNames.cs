@@ -2,11 +2,38 @@ using System.Collections.Immutable;
 using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 
 static class GeneratedTypeNames
 {
+	// A containing type that is not partial gets a second, partial declaration from the generated file, which is CS0260 on the user's own type.
+	public static bool IsRecordWithNonPartialDeclaration(INamedTypeSymbol hostSymbol, CancellationToken cancellationToken)
+	{
+		if (!hostSymbol.IsRecord)
+		{
+			return false;
+		}
+
+		for (var current = hostSymbol; current is not null; current = current.ContainingType)
+		{
+			foreach (var reference in current.DeclaringSyntaxReferences)
+			{
+				if (reference.GetSyntax(cancellationToken) is TypeDeclarationSyntax declaration && !declaration.Modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	// The generator only reads attributes on real property declarations; a [property: ...] target on a positional record parameter is ignored.
+	public static bool IsAttributeOnPropertyDeclaration(AttributeData attributeData, CancellationToken cancellationToken) =>
+		attributeData.ApplicationSyntaxReference?.GetSyntax(cancellationToken).Parent?.Parent is PropertyDeclarationSyntax;
+
 	public static string GetNameWithTypeParameters(INamedTypeSymbol type) =>
 		type.TypeParameters.IsEmpty ? type.Name : $"{type.Name}<{string.Join(", ", type.TypeParameters.Select(static typeParameter => typeParameter.Name))}>";
 

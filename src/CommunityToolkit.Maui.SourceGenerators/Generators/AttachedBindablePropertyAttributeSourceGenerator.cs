@@ -413,7 +413,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		// Class-level attributes on a non-partial record compiled in 17.0.0 without a generated partial, so emitting one would break that build with CS0260.
 		// Constructor-level attributes already failed to build, so they keep generating and surface CS0260 on the user's declaration.
-		if (shouldSkipNonPartialRecord && IsRecordWithNonPartialDeclaration(classSymbol, cancellationToken))
+		if (shouldSkipNonPartialRecord && GeneratedTypeNames.IsRecordWithNonPartialDeclaration(classSymbol, cancellationToken))
 		{
 			diagnostics.Add(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.NonPartialAttachedPropertyRecordHost, classSymbol.Locations.FirstOrDefault(), classSymbol.Name));
 			return new(classInfo, ImmutableArray<AttachedBindablePropertyModel>.Empty, diagnostics.ToImmutable());
@@ -455,28 +455,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 	static bool IsAttachedBindablePropertyAttribute(AttributeData attributeData) =>
 		SymbolMatching.IsAttribute(attributeData, SymbolMatching.AttachedBindablePropertyAttributeMetadataName);
-
-	// A containing type that is not partial gets a second, partial declaration from the generated file, which is CS0260 on the user's own type.
-	static bool IsRecordWithNonPartialDeclaration(INamedTypeSymbol hostSymbol, CancellationToken cancellationToken)
-	{
-		if (!hostSymbol.IsRecord)
-		{
-			return false;
-		}
-
-		for (var current = hostSymbol; current is not null; current = current.ContainingType)
-		{
-			foreach (var reference in current.DeclaringSyntaxReferences)
-			{
-				if (reference.GetSyntax(cancellationToken) is TypeDeclarationSyntax declaration && !declaration.Modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
-				{
-					return true;
-				}
-			}
-		}
-
-		return false;
-	}
 
 	static bool IsProtectedFamily(AttributeData attributeData, string argumentName, out int modifierValue)
 	{
