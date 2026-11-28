@@ -404,8 +404,16 @@ sealed class AnimatedValueWriter
 		// Judged only when the write's own PropertyChanged came first: a handler's ClearValue inside it, for one, already showed another value
 		if (storedValueOfTheFirstPropertyChangedInTheCurrentWrite is double valueOfTheFirstPropertyChanged && valueOfTheFirstPropertyChanged == value && !wasWrittenAgainByTheRuns)
 		{
-			RecordWhetherAnEqualWriteFollowed(storedValue, value);
-			RecordWhetherAWriterAnsweredTheWrite(storedValue, value);
+			if (IsTheAnswerASourcesValueThatABindingWroteBack(storedValue))
+			{
+				RecordAWriteOutsideTheRunsWrites(lastNotifiedValue);
+			}
+			else
+			{
+				RecordWhetherAnEqualWriteFollowed(storedValue, value);
+				RecordWhetherAWriterAnsweredTheWrite(storedValue, value);
+			}
+
 			isTheNextChangeTheChainsFirst = false;
 		}
 		else if (storedValueOfTheFirstPropertyChangedInTheCurrentWrite is not null && !wasWrittenAgainByTheRuns && hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity
@@ -674,6 +682,12 @@ sealed class AnimatedValueWriter
 			doesABindingWriteEveryValueBack = null;
 		}
 	}
+
+	// A binding set, or given its BindingContext, inside the write applies its source's value there, and .NET MAUI then hands that value to the source, which writes it
+	// back (M6): an answer to the frame is applied while the frame is handed over and never gets that write-back (AnimationWriteContract.md, Other writer)
+	bool IsTheAnswerASourcesValueThatABindingWroteBack(object? storedValue) =>
+		hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity && storedValue is double landedValue && landedValue == answerToTheRunsLastWriteAtTheHandlersSpecificity
+		&& landedValue == lastNotifiedValue && !IsSameStoredValue(storedValue, lastSeenValue);
 
 	// A write within round-off of one the runs made inside the same write can be a TwoWay binding's write-back, which the write's end classifies (AnimationWriteContract.md L2)
 	bool IsTheRunsOwnChange(double notifiedValue) =>
