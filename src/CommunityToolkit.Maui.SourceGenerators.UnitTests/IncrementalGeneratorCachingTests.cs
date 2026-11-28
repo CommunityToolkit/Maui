@@ -9,6 +9,8 @@ namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
 public class IncrementalGeneratorCachingTests
 {
 	const string attachedConstructorCaseName = "AttachedConstructorAndMerge";
+	const string declaredRegularCaseName = "DeclaredRegularField";
+	const string declaredAttachedCaseName = "DeclaredAttachedField";
 	const string unrelatedSourceBeforeEdit = "namespace Other; public class Unrelated { }";
 	const string unrelatedSourceAfterEdit = "namespace Other; public class Unrelated { public int Edited; }";
 
@@ -40,6 +42,8 @@ public class IncrementalGeneratorCachingTests
 		nameof(BindablePropertyAttributeSourceGenerator) => new GeneratorCase(static () => new BindablePropertyAttributeSourceGenerator(), BindablePropertyHostSource("HostOne", "Rank"), BindablePropertyHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
 		nameof(AttachedBindablePropertyAttributeSourceGenerator) => new GeneratorCase(static () => new AttachedBindablePropertyAttributeSourceGenerator(), AttachedHostSource("HostOne", "Rank"), AttachedHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
 		attachedConstructorCaseName => new GeneratorCase(static () => new AttachedBindablePropertyAttributeSourceGenerator(), AttachedConstructorHostSource("HostOne", "Rank"), AttachedMergedHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
+		declaredRegularCaseName => new GeneratorCase(static () => new BindablePropertyAttributeSourceGenerator(), DeclaredBindablePropertyHostSource("HostOne", "Rank"), DeclaredBindablePropertyHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
+		declaredAttachedCaseName => new GeneratorCase(static () => new AttachedBindablePropertyAttributeSourceGenerator(), DeclaredAttachedHostSource("HostOne", "Rank"), DeclaredAttachedHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
 		_ => throw new ArgumentOutOfRangeException(nameof(generatorName), generatorName, null)
 	};
 
@@ -47,6 +51,8 @@ public class IncrementalGeneratorCachingTests
 	[InlineData(nameof(BindablePropertyAttributeSourceGenerator))]
 	[InlineData(nameof(AttachedBindablePropertyAttributeSourceGenerator))]
 	[InlineData(attachedConstructorCaseName)]
+	[InlineData(declaredRegularCaseName)]
+	[InlineData(declaredAttachedCaseName)]
 	public void EditInUnrelatedFile_ServesEveryPipelineStepFromCache(string generatorName)
 	{
 		var generatorCase = CreateCase(generatorName);
@@ -72,6 +78,8 @@ public class IncrementalGeneratorCachingTests
 	[InlineData(nameof(BindablePropertyAttributeSourceGenerator))]
 	[InlineData(nameof(AttachedBindablePropertyAttributeSourceGenerator))]
 	[InlineData(attachedConstructorCaseName)]
+	[InlineData(declaredRegularCaseName)]
+	[InlineData(declaredAttachedCaseName)]
 	public void EditInsideAnnotatedType_RegeneratesOnlyThatType(string generatorName)
 	{
 		var generatorCase = CreateCase(generatorName);
@@ -102,6 +110,8 @@ public class IncrementalGeneratorCachingTests
 	[InlineData(nameof(BindablePropertyAttributeSourceGenerator))]
 	[InlineData(nameof(AttachedBindablePropertyAttributeSourceGenerator))]
 	[InlineData(attachedConstructorCaseName)]
+	[InlineData(declaredRegularCaseName)]
+	[InlineData(declaredAttachedCaseName)]
 	public void TrackedPipelineOutputs_HoldNoSymbolsSyntaxOrCompilations(string generatorName)
 	{
 		var generatorCase = CreateCase(generatorName);
@@ -197,6 +207,37 @@ public class IncrementalGeneratorCachingTests
 		{
 			[BindableProperty]
 			public partial int {{propertyName}} { get; set; }
+		}
+		""";
+
+	static string DeclaredBindablePropertyHostSource(string typeName, string propertyName) =>
+		$$"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace Probe;
+
+		public partial class {{typeName}} : View
+		{
+			public static readonly BindableProperty {{propertyName}}Property;
+
+			[BindableProperty]
+			public partial int {{propertyName}} { get; set; }
+		}
+		""";
+
+	static string DeclaredAttachedHostSource(string typeName, string propertyName) =>
+		$$"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace Probe;
+
+		[AttachedBindableProperty<int>("{{propertyName}}")]
+		public partial class {{typeName}} : View
+		{
+			public static readonly BindableProperty {{propertyName}}Property;
+			public static partial int Get{{propertyName}}(BindableObject bindable);
 		}
 		""";
 
