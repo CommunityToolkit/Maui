@@ -1885,6 +1885,13 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			{
 				notifiedValuesBeforeTheAppWrote = notifiedValues.Count;
 				valueShownWhenTheAppWrote = (double)view.GetValue(PeakProperty);
+				// A write of the value the view already shows is no change, so the source's skip counter would shift by one
+				while (valueShownWhenTheAppWrote.Equals(appsValue))
+				{
+					appsValue += (GetOriginalPeakValue() - appsValue) / 16;
+				}
+
+				Assert.True(valueShownWhenTheAppWrote != appsValue, Describe("The app's value equals the value the view showed, so the write is no change"));
 				source.StartSkipping();
 				view.SetValue(PeakProperty, appsValue);
 			});

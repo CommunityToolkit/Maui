@@ -1,6 +1,6 @@
 using System.ComponentModel;
-using Microsoft.Maui.Handlers;
 using CommunityToolkit.Maui.UnitTests.Mocks;
+using Microsoft.Maui.Handlers;
 using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Animations;
