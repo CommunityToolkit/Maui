@@ -1073,6 +1073,67 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
+	// A binding set inside a frame's PropertyChanged writes its source's value like a source change; .NET MAUI hands that value to the source, which writes it back,
+	// and that tells it from the binding's answer to the frame (AnimationWriteContract.md, Other writer)
+	[Fact]
+	public async Task TwoWayBindingWhoseSourceRoundsEveryValueSetInsideAFrameEndsAtTheSourcesValue()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var stepsPerUnit = PeakProperty == VisualElement.OpacityProperty || PeakProperty == VisualElement.ScaleProperty || PeakProperty == VisualElement.ScaleXProperty ? 100 : 1;
+		var source = new RoundingSource(stepsPerUnit);
+		var sourcesValue = source.Round(GetValueBeyondTheOriginalValue());
+		source.Value = sourcesValue;
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		var hasBound = false;
+		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == PeakProperty.PropertyName ? (double)view.GetValue(PeakProperty) : lastNotifiedValue;
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			await RepeatAttemptsThatMissedTheRunAsync(async () =>
+			{
+				view.PropertyChanged += BindInTheMiddleOfTheRun;
+
+				try
+				{
+					await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+				}
+				finally
+				{
+					view.PropertyChanged -= BindInTheMiddleOfTheRun;
+				}
+
+				return hasBound;
+			}, () => "the run ended without a write in the middle of the run");
+
+			// Its answers to the run's later frames decide the end: two in a row make the run write the source's value again, which it keeps; else its last answer stays (limit L10)
+			var expectedEnd = source.HasAnsweredTwoChangedValuesInARowWithAnotherValue ? sourcesValue : source.LastAnswerWithAnotherValue ?? sourcesValue;
+			AssertThePeakPropertyIs(view, expectedEnd, $"after a TwoWay binding whose source rounds every value was set inside a frame's PropertyChanged ({source})");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a TwoWay binding whose source rounds every value was set inside a frame's PropertyChanged");
+			Assert.True(source.Value.Equals((double)view.GetValue(PeakProperty)), $"The source holds {source.Value}, but the view's {PeakProperty.PropertyName} is {view.GetValue(PeakProperty)}.");
+
+			source.Value = source.Round(GetValueBetweenOriginalAndPeak());
+
+			AssertThePeakPropertyIs(view, source.Value, "after a later source change");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a later source change");
+		});
+
+		void BindInTheMiddleOfTheRun(object? sender, PropertyChangedEventArgs e)
+		{
+			if (!hasBound && e.PropertyName == PeakProperty.PropertyName)
+			{
+				var value = (double)view.GetValue(PeakProperty);
+
+				if (IsMidRun(value) && !IsAtPeak(value))
+				{
+					hasBound = true;
+					view.SetBinding(PeakProperty, new Binding(nameof(RoundingSource.ViewsValue), BindingMode.TwoWay, source: source));
+				}
+			}
+		}
+	}
+
 	// The next changed value goes unanswered, so the answer after the app's write was a one-time write, which the run ends at (AnimationWriteContract.md L2)
 	[Fact]
 	public async Task AppWriteThenAOneTimeEqualAnswerToTheNextChangeEndsAtTheAnswer()
@@ -2533,6 +2594,47 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		public void RecordAWrite(double value) => lastWrite = value;
 
 		public override string ToString() => FormattableString.Invariant($"answers {Answers}, last answer {LastAnswer}, a value left unchanged between two answers {HasLeftAValueUnchangedBetweenTwoAnswers}");
+	}
+
+	// Stores every value it is given rounded to its step and raises PropertyChanged in its setter for every set, as an int view model does; it logs whether each value it was given came back as another value
+	sealed class RoundingSource(int stepsPerUnit) : INotifyPropertyChanged
+	{
+		readonly List<bool> wasEachAnswerAnotherValue = [];
+
+		public event PropertyChangedEventHandler? PropertyChanged;
+
+		public bool HasAnsweredTwoChangedValuesInARowWithAnotherValue => wasEachAnswerAnotherValue.Zip(wasEachAnswerAnotherValue.Skip(1)).Any(pair => pair.First && pair.Second);
+
+		public double? LastAnswerWithAnotherValue { get; private set; }
+
+		public double Value
+		{
+			get;
+			set
+			{
+				field = value;
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ViewsValue)));
+			}
+		}
+
+		public double ViewsValue
+		{
+			get => Value;
+			set
+			{
+				var roundedValue = Round(value);
+
+				// One rounding step off is the run's own value written back (AnimationWriteContract.md L2)
+				var isAnotherValue = Math.Abs(roundedValue - value) > 1e-12 * Math.Max(1, Math.Max(Math.Abs(roundedValue), Math.Abs(value)));
+				wasEachAnswerAnotherValue.Add(isAnotherValue);
+				LastAnswerWithAnotherValue = isAnotherValue ? roundedValue : LastAnswerWithAnotherValue;
+				Value = roundedValue;
+			}
+		}
+
+		public double Round(double value) => Math.Round(value * stepsPerUnit) / stepsPerUnit;
+
+		public override string ToString() => FormattableString.Invariant($"answers with another value {string.Join(string.Empty, wasEachAnswerAnotherValue.Select(isAnotherValue => isAnotherValue ? 'A' : '-'))}, last {LastAnswerWithAnotherValue}");
 	}
 
 	sealed class ValueSource : INotifyPropertyChanged

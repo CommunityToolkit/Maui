@@ -69,13 +69,15 @@ public class ConvertingBindingSetDuringARunTests : BaseAnimationTest
 		var isInsideAFrame = moment is not Moment.BetweenFrames3And4;
 		var frameOfTheLastPropertyChanged = -1;
 		var hasBound = false;
+		var valueShownWhenBound = double.NaN;
 		var recentValues = new Queue<string>();
 		using var cancellation = new CancellationTokenSource();
 
 		void Bind()
 		{
 			hasBound = true;
-			source.RecordTheFirstValueAsAnAnswer(rig.GetValue(property));
+			valueShownWhenBound = rig.GetValue(property);
+			source.RecordTheFirstValueAsAnAnswer(valueShownWhenBound);
 
 			if (howBound is HowBound.SetBinding)
 			{
@@ -145,6 +147,15 @@ public class ConvertingBindingSetDuringARunTests : BaseAnimationTest
 		Assert.True(rig.GetValue(property).Equals(expectedEnd), (isTheLimitL13Shape ? "L13: the end write of the original value: " : "the source's value stays in charge (P2-other-writer): ") + description);
 		Assert.True(source.Value.Equals(expectedEnd), "P0-b at the end: " + description);
 		Assert.True(rig.IsInSync(property), "P0-a at the end: " + description);
+
+		// A later Style ranks below the value under the binding's own: the frame SetBinding kept under it (limit L8), or the local value under a binding set before the run,
+		// which .NET MAUI stores silently, as it does without the run
+		var endValue = rig.GetValue(property);
+		var valueUnderTheBinding = howBound is HowBound.SetBinding ? valueShownWhenBound : originalValue;
+		view.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = MatrixValues.GetLaterStyleValue(property) } } };
+		rig.RunPostedWork();
+		Assert.True(rig.GetValue(property).Equals(valueUnderTheBinding) && rig.GetPlatformValue(property).Equals(endValue) && rig.GetLastNotifiedValue(property).Equals(endValue),
+			FormattableString.Invariant($"after a later Style, the value under the binding ({valueUnderTheBinding}) shows without a PropertyChanged: ") + rig.DescribeSync(property) + "; " + description);
 
 		var laterSourceValue = RoundToTheSourcesStep(isAUnit, MatrixValues.GetLaterLocalValue(property));
 		source.Value = laterSourceValue;
