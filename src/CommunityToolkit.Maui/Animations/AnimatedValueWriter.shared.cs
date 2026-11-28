@@ -151,6 +151,8 @@ sealed class AnimatedValueWriter
 
 	public bool WasTheRunsLastWriteAnsweredInsideIt => wasTheLastWriteAnswered || wasTheLastWriteWrittenBack;
 
+	public bool IsWriting => writeDepth > 0;
+
 	public double ReadValue() => (double)view.GetValue(property);
 
 	public void StartRecording(double originalValue)
@@ -212,6 +214,9 @@ sealed class AnimatedValueWriter
 	// Returns false when BindableObject queued the write behind another writer's write that is still being set
 	public bool TryWriteUnderlyingValue()
 	{
+		// A run started inside the end write can end inside it too, and its own end write must come after this one decided, or this one reads that write's answer as its own
+		using var scope = AnimatedWriteScope.Enter();
+
 		RecordWriteWithoutPropertyChanged();
 
 		if (hasAHandlerThrown)
@@ -384,6 +389,16 @@ sealed class AnimatedValueWriter
 			// A binding queued its answer before a reveal removed the frame, so the answer is still its answer to the frame
 			RecordAnAnswerWithAnotherValue(answerToTheRunsLastWriteAtTheHandlersSpecificity);
 		}
+		else if (wasWrittenAgainByTheRuns && doesTheAnsweringWriterWriteItsValuesAgain)
+		{
+			// The run started inside the write hides which write a handler answered there, but not the local value it left under the runs' writes:
+			// a handler that writes every value wrote the last value it was shown, also an equal one, which raises no PropertyChanged
+			valueLeftByTheLastAnswer = lastNotifiedValue;
+		}
+		else if (wasWrittenAgainByTheRuns && (hasTheRunsLastWriteBeenAnsweredBelowIt || wasTheRunsLastWriteAnsweredWithinRoundOffBelowIt))
+		{
+			valueLeftByTheLastAnswer = lastAnswerThatRanksBelowTheRunsWrites;
+		}
 
 		storedValueOfTheFirstPropertyChangedInTheCurrentWrite = null;
 
@@ -483,7 +498,9 @@ sealed class AnimatedValueWriter
 				answersAwaitedBelowTheRunsWrites++;
 			}
 
-			if (doesTheNextChangeRankBelowTheRunsWrites)
+			// A run's own frame can find a TwoWay binding's equal write-back under it, a new box of the value shown that looks like a lower write's;
+			// only a lower write removes the frame and shows another value (M2)
+			if (doesTheNextChangeRankBelowTheRunsWrites && valueFoundUnderTheRunsWritesByTheNextChange != valueShownBeforeTheLastChange)
 			{
 				wasTheRunsLastWriteAnsweredWithinRoundOffBelowIt = true;
 				lastAnswerThatRanksBelowTheRunsWrites = notifiedValue;

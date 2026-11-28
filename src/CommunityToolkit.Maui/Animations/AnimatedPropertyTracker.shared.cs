@@ -38,8 +38,9 @@ sealed class AnimatedPropertyTracker
 
 	public (int AnimationId, double OriginalValue) StartAnimationAndGetOriginalValue(double currentValue)
 	{
-		// The current value starts a new chain unless an interrupted run left it partially animated for the run that takes over
-		if (runningAnimationIds.Count is 0 && (hasChainEnded || currentValue != valueLeftByLastAnimation))
+		// The current value starts a new chain unless an interrupted run left it partially animated for the run that takes over, or a run of the chain is still writing:
+		// a To run that CancelAnimations stopped ends its run a turn before its end write, but its Task, and so the chain, goes on until that write returned
+		if (runningAnimationIds.Count is 0 && !Writer.IsWriting && (hasChainEnded || currentValue != valueLeftByLastAnimation))
 		{
 			originalValue = currentValue;
 			Writer.StartRecording(currentValue);
