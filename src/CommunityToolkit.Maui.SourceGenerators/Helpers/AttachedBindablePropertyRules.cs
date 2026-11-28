@@ -139,8 +139,8 @@ static class AttachedBindablePropertyRules
 	// The compiler reports CS0050 and CS0051 inside the generated file otherwise, where the user would not look for the cause.
 	static bool IsTypeAsAccessibleAsTheGeneratedAccessors(AttributeData attributeData, INamedTypeSymbol hostSymbol, string propertyName, ITypeSymbol typeArgument, Location? attributeLocation, List<Diagnostic> diagnostics)
 	{
-		var typeAccessibility = EffectiveAccessibility.OfTypeIncludingTypeArguments(typeArgument, out var leastAccessibleType);
-		var hostAccessibility = EffectiveAccessibility.OfTypeAndContainers(hostSymbol);
+		var typeAccessibility = EffectiveAccessibility.GetForTypeIncludingTypeArguments(typeArgument, out var leastAccessibleType);
+		var hostAccessibility = EffectiveAccessibility.GetForTypeAndContainers(hostSymbol);
 		var isNullable = IsNullableArgumentSet(attributeData);
 
 		var generatedAccessors = new[]
@@ -149,7 +149,7 @@ static class AttachedBindablePropertyRules
 			(Name: "Set" + propertyName, SettingName: "SetterAccessibility", IsDeclaredByUser: IsSetterDeclaredByUser(hostSymbol, propertyName, typeArgument, isNullable))
 		};
 
-		var tooNarrowAccessors = new List<(string Name, string SettingName)>();
+		var accessorsMoreAccessibleThanTheType = new List<(string Name, string SettingName)>();
 		foreach (var accessor in generatedAccessors)
 		{
 			if (accessor.IsDeclaredByUser || IsAccessibilityNone(attributeData, accessor.SettingName))
@@ -160,11 +160,11 @@ static class AttachedBindablePropertyRules
 			var accessorAccessibility = EffectiveAccessibility.GetLeastAccessible(hostAccessibility, GetAccessorAccessibility(attributeData, accessor.SettingName));
 			if (!EffectiveAccessibility.IsAtLeastAsAccessibleAs(typeAccessibility, accessorAccessibility))
 			{
-				tooNarrowAccessors.Add((accessor.Name, accessor.SettingName));
+				accessorsMoreAccessibleThanTheType.Add((accessor.Name, accessor.SettingName));
 			}
 		}
 
-		if (tooNarrowAccessors.Count == 0)
+		if (accessorsMoreAccessibleThanTheType.Count == 0)
 		{
 			return true;
 		}
@@ -174,10 +174,13 @@ static class AttachedBindablePropertyRules
 			attributeLocation,
 			leastAccessibleType.ToDisplayString(),
 			propertyName,
-			string.Join(" and ", tooNarrowAccessors.Select(accessor => accessor.Name)),
-			string.Join(" and ", tooNarrowAccessors.Select(accessor => accessor.SettingName))));
+			DescribeGeneratedMethods(accessorsMoreAccessibleThanTheType.Select(accessor => accessor.Name).ToList()),
+			string.Join(" and ", accessorsMoreAccessibleThanTheType.Select(accessor => accessor.SettingName))));
 		return false;
 	}
+
+	static string DescribeGeneratedMethods(IReadOnlyList<string> methodNames) =>
+		methodNames.Count is 1 ? methodNames[0] + " method" : string.Join(" and ", methodNames) + " methods";
 
 	static Accessibility GetAccessorAccessibility(AttributeData attributeData, string accessibilityArgumentName)
 	{

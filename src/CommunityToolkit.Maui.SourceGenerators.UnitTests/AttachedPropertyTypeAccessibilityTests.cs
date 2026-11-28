@@ -20,7 +20,7 @@ public class AttachedPropertyTypeAccessibilityTests
 
 		""";
 
-	public static TheoryData<string, string, string, string> TypeArgumentsLessAccessibleThanTheGeneratedAccessors => new()
+	public static TheoryData<string, string, string, string, string> TypeArgumentsLessAccessibleThanTheGeneratedAccessors => new()
 	{
 		{
 			"internal enum on a public host",
@@ -32,7 +32,8 @@ public class AttachedPropertyTypeAccessibilityTests
 				{
 				}
 				""",
-			"Mode",
+			"'P.Mode'",
+			"GetMode and SetMode methods",
 			"GetterAccessibility and SetterAccessibility"
 		},
 		{
@@ -48,7 +49,8 @@ public class AttachedPropertyTypeAccessibilityTests
 					}
 				}
 				""",
-			"Secret",
+			"'P.H.Secret'",
+			"GetS and SetS methods",
 			"GetterAccessibility and SetterAccessibility"
 		},
 		// The enum itself is public, so a fix that reads only the type's declared accessibility misses it.
@@ -65,7 +67,8 @@ public class AttachedPropertyTypeAccessibilityTests
 				{
 				}
 				""",
-			"Mode",
+			"'P.Modes.Mode'",
+			"GetMode and SetMode methods",
 			"GetterAccessibility and SetterAccessibility"
 		},
 		{
@@ -78,7 +81,22 @@ public class AttachedPropertyTypeAccessibilityTests
 				{
 				}
 				""",
-			"Mode",
+			"'P.Mode'",
+			"GetModes and SetModes methods",
+			"GetterAccessibility and SetterAccessibility"
+		},
+		{
+			"array of an internal enum on a public host",
+			header + """
+				internal enum Mode { A, B }
+
+				[AttachedBindableProperty<Mode[]>("Modes")]
+				public partial class H : View
+				{
+				}
+				""",
+			"'P.Mode'",
+			"GetModes and SetModes methods",
 			"GetterAccessibility and SetterAccessibility"
 		},
 		// Only Set{Name} is still public, so a fix that checks only the getter misses it.
@@ -92,8 +110,24 @@ public class AttachedPropertyTypeAccessibilityTests
 				{
 				}
 				""",
-			"Mode",
+			"'P.Mode'",
+			"SetMode method",
 			"SetterAccessibility"
+		},
+		// protected internal is wider than internal, so a fix that treats it as internal misses it.
+		{
+			"internal enum with a protected internal getter and no setter",
+			header + """
+				internal enum Mode { A, B }
+
+				[AttachedBindableProperty<Mode>("Mode", GetterAccessibility = AccessModifier.ProtectedInternal, SetterAccessibility = AccessModifier.None)]
+				public partial class H : View
+				{
+				}
+				""",
+			"'P.Mode'",
+			"GetMode method",
+			"GetterAccessibility"
 		},
 	};
 
@@ -175,7 +209,7 @@ public class AttachedPropertyTypeAccessibilityTests
 
 	[Theory]
 	[CultureMemberData(nameof(TypeArgumentsLessAccessibleThanTheGeneratedAccessors))]
-	public void TypeArgumentLessAccessibleThanTheGeneratedAccessors_IsReportedOnTheAttribute_InsteadOfBreakingTheGeneratedFile(string cultureName, string caseName, string source, string lessAccessibleTypeName, string expectedSettingNames)
+	public void TypeArgumentLessAccessibleThanTheGeneratedAccessors_IsReportedOnTheAttribute_InsteadOfBreakingTheGeneratedFile(string cultureName, string caseName, string source, string quotedLeastAccessibleTypeName, string expectedGeneratedMethods, string expectedSettingNames)
 	{
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
@@ -192,8 +226,8 @@ public class AttachedPropertyTypeAccessibilityTests
 			Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
 			Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, diagnostic.FilePath);
 			Assert.Equal(attributeLine, diagnostic.LineSpan.Start.Line);
-			Assert.Contains(lessAccessibleTypeName, diagnostic.Text, StringComparison.Ordinal);
-			Assert.Contains(expectedSettingNames, diagnostic.Text, StringComparison.Ordinal);
+			Assert.Contains($"The type {quotedLeastAccessibleTypeName} used by", diagnostic.Text, StringComparison.Ordinal);
+			Assert.Contains($"less accessible than the generated {expectedGeneratedMethods}; set {expectedSettingNames} to", diagnostic.Text, StringComparison.Ordinal);
 		});
 	}
 

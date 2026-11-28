@@ -32,7 +32,7 @@ static class EffectiveAccessibility
 		return IsAtLeastAsAccessibleAs(second, first) ? first : Accessibility.ProtectedAndInternal;
 	}
 
-	public static Accessibility OfTypeAndContainers(INamedTypeSymbol type)
+	public static Accessibility GetForTypeAndContainers(INamedTypeSymbol type)
 	{
 		var accessibility = Accessibility.Public;
 		for (var current = type; current is not null; current = current.ContainingType)
@@ -44,20 +44,20 @@ static class EffectiveAccessibility
 	}
 
 	// Every type argument and array element counts, because the compiler checks them all (List<Mode> is only as accessible as Mode).
-	public static Accessibility OfTypeIncludingTypeArguments(ITypeSymbol type, out ITypeSymbol leastAccessibleType)
+	public static Accessibility GetForTypeIncludingTypeArguments(ITypeSymbol type, out ITypeSymbol leastAccessibleType)
 	{
 		leastAccessibleType = type;
 		switch (type)
 		{
 			case IArrayTypeSymbol arrayType:
-				return OfTypeIncludingTypeArguments(arrayType.ElementType, out leastAccessibleType);
+				return GetForTypeIncludingTypeArguments(arrayType.ElementType, out leastAccessibleType);
 
 			case INamedTypeSymbol namedType when namedType.TypeKind is not TypeKind.Error:
-				var accessibility = OfTypeAndContainers(namedType);
+				var accessibility = GetForTypeAndContainers(namedType);
 				var leastAccessible = (ITypeSymbol)namedType;
 				foreach (var typeArgument in namedType.TypeArguments)
 				{
-					var argumentAccessibility = OfTypeIncludingTypeArguments(typeArgument, out var argumentType);
+					var argumentAccessibility = GetForTypeIncludingTypeArguments(typeArgument, out var argumentType);
 					if (!IsAtLeastAsAccessibleAs(argumentAccessibility, accessibility))
 					{
 						leastAccessible = argumentType;
