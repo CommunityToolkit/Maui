@@ -10,8 +10,14 @@ public partial class BindablePropertyDemoGauge : Label
 		UpdateText();
 	}
 
+	// Only here because the page sets Caption with a {DynamicResource}, which the XAML source generator cannot compile without the field.
+	public static readonly BindableProperty CaptionProperty;
+
 	[BindableProperty(DefaultBindingMode = BindingMode.TwoWay, PropertyChangedMethodName = nameof(OnLevelChanged), CoerceValueMethodName = nameof(CoerceLevel))]
 	public partial int Level { get; set; } = 5;
+
+	[BindableProperty]
+	public partial string Caption { get; set; } = string.Empty;
 
 	[BindableProperty]
 	public partial DateTime CreatedAt { get; set; } = DateTime.Now;
