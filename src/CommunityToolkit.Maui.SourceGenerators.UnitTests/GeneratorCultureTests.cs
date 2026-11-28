@@ -219,11 +219,7 @@ public class GeneratorCultureTests : BaseTest
 				"CultureTestAssembly",
 				[syntaxTree],
 				GetReferences(),
-				new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
-					.WithSpecificDiagnosticOptions(new Dictionary<string, ReportDiagnostic>
-					{
-						{ BindablePropertyDiagnostic.BindablePropertyAttributeExperimentalDiagnosticId, ReportDiagnostic.Suppress }
-					}));
+				new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
 			var driver = CSharpGeneratorDriver.Create(
 				[new BindablePropertyAttributeSourceGenerator().AsSourceGenerator(), new AttachedBindablePropertyAttributeSourceGenerator().AsSourceGenerator()],

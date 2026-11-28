@@ -45,10 +45,6 @@ static partial class GeneratedCodeCompilation
 				sourceFiles.Select(file => CSharpSyntaxTree.ParseText(SourceText.From(file.Text, Encoding.UTF8), parseOptions, file.Path, cancellationToken)),
 				[.. GeneratorCultureTests.GetReferences(), .. extraReferences ?? []],
 				new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable, warningLevel: 9999, allowUnsafe: allowUnsafe)
-					.WithSpecificDiagnosticOptions(new Dictionary<string, ReportDiagnostic>
-					{
-						{ BindablePropertyDiagnostic.BindablePropertyAttributeExperimentalDiagnosticId, ReportDiagnostic.Suppress }
-					})
 					.WithSyntaxTreeOptionsProvider(globalAnalyzerConfigText is null ? null : new AnalyzerConfigSyntaxTreeOptionsProvider(AnalyzerConfigSet.Create(System.Collections.Immutable.ImmutableArray.Create(AnalyzerConfig.Parse($"is_global = true\n{globalAnalyzerConfigText}", "/.globalconfig"))))));
 
 			var driver = CSharpGeneratorDriver.Create(

@@ -179,11 +179,7 @@ public class IncrementalGeneratorCachingTests
 			"IncrementalCachingAssembly",
 			[firstHostTree, secondHostTree, unrelatedTree],
 			GeneratorCultureTests.GetReferences(),
-			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
-				.WithSpecificDiagnosticOptions(new Dictionary<string, ReportDiagnostic>
-				{
-					{ BindablePropertyDiagnostic.BindablePropertyAttributeExperimentalDiagnosticId, ReportDiagnostic.Suppress }
-				}));
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
 		var treeToEdit = compilationBeforeEdit.SyntaxTrees.Single(tree => tree.FilePath == editedTreeName);
 		var editedTree = CSharpSyntaxTree.ParseText(sourceAfterEdit, parseOptions, editedTreeName, cancellationToken: cancellationToken);

@@ -57,6 +57,27 @@ public class CallbackAnalyzerTests
 
 		""";
 
+	const string qualifiedCallbackFromGeneratorSource =
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace Shared;
+
+		public partial class BindableHost : View
+		{
+			[BindableProperty(PropertyChangedMethodName = "GeneratedCallbacks.OnTextChanged")]
+			public partial string Text { get; set; }
+		}
+
+		[AttachedBindableProperty<int>("Count", PropertyChangedMethodName = "GeneratedCallbacks.OnCountChanged")]
+		public partial class AttachedHost : View
+		{
+		}
+		""";
+
 	const string typoSource =
 		/* language=C#-test */
 		//lang=csharp
@@ -91,10 +112,24 @@ public class CallbackAnalyzerTests
 		Assert.Matches(CreatePropertyChangedArgumentPattern("OnCountChanged"), GetGeneratedSources(result, nameof(AttachedBindablePropertyAttributeSourceGenerator)));
 	}
 
-	static string CreatePropertyChangedArgumentPattern(string callbackName) => $@"BindingMode\)\w+, null, {callbackName}, null, null, ";
+	static string CreatePropertyChangedArgumentPattern(string callbackName) => $@"BindingMode\)\w+, null, {System.Text.RegularExpressions.Regex.Escape(callbackName)}, null, null, ";
 
 	static string GetGeneratedSources(GeneratedCodeResult result, string generatorName) =>
 		string.Concat(result.Sources.Where(source => source.Key.Split('/')[0].EndsWith(generatorName, StringComparison.Ordinal)).Select(static source => source.Value));
+
+	[Theory]
+	[CultureMemberData(nameof(QualifiedCallbackFromGeneratorSources))]
+	public void QualifiedCallbackWrittenByAnotherGenerator_IsNotReportedAndCompiles(string cultureName, string source)
+	{
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, extraGenerators: [new CallbackWritingGenerator(CallbackWritingGenerator.StaticClassMethods)]);
+
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error);
+		Assert.Matches(CreatePropertyChangedArgumentPattern("GeneratedCallbacks.OnTextChanged"), GetGeneratedSources(result, nameof(BindablePropertyAttributeSourceGenerator)));
+		Assert.Matches(CreatePropertyChangedArgumentPattern("GeneratedCallbacks.OnCountChanged"), GetGeneratedSources(result, nameof(AttachedBindablePropertyAttributeSourceGenerator)));
+	}
+
+	public static TheoryData<string> QualifiedCallbackFromGeneratorSources => [qualifiedCallbackFromGeneratorSource];
 
 	public static TheoryData<string, string> CallbackFromGeneratorCases => new()
 	{
@@ -213,6 +248,22 @@ public class CallbackAnalyzerTests
 			public partial class AttachedHost
 			{
 				static void OnCountChanged(Microsoft.Maui.Controls.BindableObject bindable, object oldValue, object newValue)
+				{
+				}
+			}
+			""";
+
+		public const string StaticClassMethods =
+			"""
+			namespace Shared;
+
+			public static class GeneratedCallbacks
+			{
+				public static void OnTextChanged(Microsoft.Maui.Controls.BindableObject bindable, object oldValue, object newValue)
+				{
+				}
+
+				public static void OnCountChanged(Microsoft.Maui.Controls.BindableObject bindable, object oldValue, object newValue)
 				{
 				}
 			}

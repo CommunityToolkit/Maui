@@ -21,7 +21,7 @@ public abstract class BaseTest
 		const string sourceGeneratorNamespace = "CommunityToolkit.Maui.SourceGenerators";
 		var sourceGeneratorFullName = typeof(TSourceGenerator).FullName ?? throw new InvalidOperationException("Source Generator Type Path cannot be null");
 
-		var test = new ExperimentalBindablePropertyTest<TSourceGenerator>
+		var test = new SourceGeneratorWithAnalyzersTest<TSourceGenerator>
 		{
 			ReferenceAssemblies = TestReferenceAssemblies.Current,
 			TestState =
@@ -53,22 +53,11 @@ public abstract class BaseTest
 		await test.RunAsync(TestContext.Current.CancellationToken);
 	}
 
-	// This class can be deleted once [Experimental] is removed from BindablePropertyAttribute
-	sealed class ExperimentalBindablePropertyTest<TSourceGenerator> : CSharpSourceGeneratorTest<TSourceGenerator, DefaultVerifier>
+	sealed class SourceGeneratorWithAnalyzersTest<TSourceGenerator> : CSharpSourceGeneratorTest<TSourceGenerator, DefaultVerifier>
 		where TSourceGenerator : IIncrementalGenerator, new()
 	{
 		// The declaration and callback rules are reported by analyzers, which the generator test harness does not run by itself.
 		protected override IEnumerable<DiagnosticAnalyzer> GetDiagnosticAnalyzers() =>
 			[new BindablePropertyDeclarationAnalyzer(), new BindablePropertyCallbackAnalyzer()];
-
-		protected override CompilationOptions CreateCompilationOptions()
-		{
-			var compilationOptions = base.CreateCompilationOptions();
-
-			return compilationOptions.WithSpecificDiagnosticOptions(new Dictionary<string, ReportDiagnostic>
-			{
-				{ BindablePropertyDiagnostic.BindablePropertyAttributeExperimentalDiagnosticId, ReportDiagnostic.Warn }
-			});
-		}
 	}
 }

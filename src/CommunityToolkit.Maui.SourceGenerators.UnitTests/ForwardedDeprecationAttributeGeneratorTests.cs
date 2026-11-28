@@ -176,11 +176,7 @@ public class ForwardedDeprecationAttributeGeneratorTests
 				"DeprecationReproAssembly",
 				[CSharpSyntaxTree.ParseText(deprecatedPropertiesSource, parseOptions, path: userSourcePath, cancellationToken: cancellationToken)],
 				GeneratorCultureTests.GetReferences(),
-				new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
-					.WithSpecificDiagnosticOptions(new Dictionary<string, ReportDiagnostic>
-					{
-						{ BindablePropertyDiagnostic.BindablePropertyAttributeExperimentalDiagnosticId, ReportDiagnostic.Suppress }
-					}));
+				new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
 			var driver = CSharpGeneratorDriver.Create([new BindablePropertyAttributeSourceGenerator().AsSourceGenerator()], parseOptions: parseOptions);
 			driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var generatorDiagnostics, cancellationToken);

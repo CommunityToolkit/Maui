@@ -25,14 +25,14 @@ namespace CommunityToolkit.Maui;
 /// An initializer that the generator can evaluate once and share becomes the <c>defaultValue</c> of <c>{PropertyName}Property</c>.
 /// Examples: a constant, an enum value, <see langword="null"/>, <see langword="default"/>, a <see langword="static"/> <see langword="readonly"/> field such as <c>TimeSpan.Zero</c>, or a struct constructor such as <c>new Thickness(4)</c>.
 /// Any other initializer runs once for each instance through a generated creator, and <c>{PropertyName}Property.DefaultValue</c> is then <see langword="default"/> for the property type.
-/// Examples: <c>new List&lt;string&gt;()</c>, <c>DateTime.Now</c>, or a value that needs a user-defined conversion, such as <c>"a.png"</c> or <c>(ImageSource)"a.png"</c> for an <c>ImageSource</c> property.
+/// Examples: <c>new List&lt;string&gt;()</c>, <c>DateTime.Now</c>, or a value that needs a user-defined conversion, such as <c>"a.png"</c> for an <c>ImageSource</c> property.
 /// When <see cref="DefaultValueCreatorMethodName"/> is set, the initializer is ignored (diagnostic <c>MCTSG022</c>).
 /// </para>
 /// <para><b>Callbacks</b></para>
 /// <para>
 /// Name each callback with a <see langword="static"/> method, or a <see langword="static"/> field or property that holds a delegate. Use <see langword="nameof"/> to avoid typos.
-/// The member must be found from the declaring type, and it must convert to the delegate type below.
-/// A simple name or <see langword="nameof"/> that cannot be used is reported as an error on the attribute (<c>MCTSG010</c> to <c>MCTSG012</c>, <c>MCTSG023</c> to <c>MCTSG025</c>).
+/// The name can be qualified, such as <c>Helpers.OnCountChanged</c>. The member must be found from the declaring type, and it must convert to the delegate type below.
+/// A name that cannot be used is reported as an error on the attribute argument (<c>MCTSG010</c> to <c>MCTSG012</c>, <c>MCTSG023</c> to <c>MCTSG025</c>). A method that another source generator writes is found too.
 /// </para>
 /// <list type="bullet">
 /// <item><description><see cref="ValidateValueMethodName"/>: <c>static bool {MethodName}(BindableObject bindable, object value)</c></description></item>

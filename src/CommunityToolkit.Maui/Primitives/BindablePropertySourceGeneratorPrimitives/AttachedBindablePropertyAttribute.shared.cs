@@ -34,8 +34,9 @@ namespace CommunityToolkit.Maui;
 /// </para>
 /// <para><b>Callbacks</b></para>
 /// <para>
-/// Name each callback with a <see langword="static"/> method, or a <see langword="static"/> field or property that holds a delegate. The member must be found from the declaring class, and it must convert to the delegate type below.
-/// A simple name that cannot be used is reported as an error on the attribute (<c>MCTSG010</c> to <c>MCTSG012</c>, <c>MCTSG023</c> to <c>MCTSG025</c>).
+/// Name each callback with a <see langword="static"/> method, or a <see langword="static"/> field or property that holds a delegate. Use <see langword="nameof"/> to avoid typos.
+/// The name can be qualified, such as <c>Helpers.OnRatingChanged</c>. The member must be found from the declaring class, and it must convert to the delegate type below.
+/// A name that cannot be used is reported as an error on the attribute argument (<c>MCTSG010</c> to <c>MCTSG012</c>, <c>MCTSG023</c> to <c>MCTSG025</c>). A method that another source generator writes is found too.
 /// </para>
 /// <list type="bullet">
 /// <item><description><see cref="ValidateValueMethodName"/>: <c>static bool {MethodName}(BindableObject bindable, object value)</c></description></item>
