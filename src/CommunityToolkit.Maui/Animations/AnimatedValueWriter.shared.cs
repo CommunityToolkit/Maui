@@ -270,7 +270,14 @@ sealed class AnimatedValueWriter
 
 		// The end write showed that the last equal write counted as the runs' own was a one-time write, or that the writer that answered the frames left its own answer
 		// under it, so the run ends at that value (AnimationWriteContract.md L2, Other writer)
-		return UnderlyingValue == endValue || TryWrite(UnderlyingValue);
+		if (UnderlyingValue != endValue && !TryWrite(UnderlyingValue))
+		{
+			return false;
+		}
+
+		HandTheViewsValueToThePlatformViewIfItChangedSilently();
+
+		return true;
 	}
 
 	// Called before a value is computed from UnderlyingValue, since an equal write between two writes raises no PropertyChanged
@@ -293,6 +300,16 @@ sealed class AnimatedValueWriter
 	}
 
 	internal static bool AreEqualUpToRoundOff(double value, double otherValue) => Math.Abs(value - otherValue) <= relativeRoundOff * Math.Max(1, Math.Max(Math.Abs(value), Math.Abs(otherValue)));
+
+	// Under an active VisualState, a handler's local answer to the end write removes it and goes under the state without a PropertyChanged (M2, M3), so .NET MAUI
+	// never hands the state's value to the platform view. No public write can raise that PropertyChanged (AnimationWriteContract.md L12)
+	void HandTheViewsValueToThePlatformViewIfItChangedSilently()
+	{
+		if (ReadValue() != lastNotifiedValue)
+		{
+			view.Handler?.UpdateValue(property.PropertyName);
+		}
+	}
 
 	// Only a write that changes the value reaches the platform view and a TwoWay binding's source, so the end write comes right after one of a value the view showed or the runs wrote
 	void WriteAValueThatLeavesTheUnderlyingValue()
@@ -379,7 +396,9 @@ sealed class AnimatedValueWriter
 	bool TryRecordLandedWrite(double value, object? valueBeforeWrite, bool wasWrittenAgainByTheRuns)
 	{
 		var storedValue = view.GetValue(property);
-		var wasQueued = IsSameStoredValue(storedValue, valueBeforeWrite);
+
+		// A write that raised its PropertyChanged landed, even when a lower answer then went under an active VisualState and left the state's box on view again
+		var wasQueued = storedValueOfTheFirstPropertyChangedInTheCurrentWrite is null && IsSameStoredValue(storedValue, valueBeforeWrite);
 		hasARunStartedInsideTheLastWriteWrittenThere = wasWrittenAgainByTheRuns;
 
 		// Judged only when the write's own PropertyChanged came first: a handler's ClearValue inside it, for one, already showed another value
