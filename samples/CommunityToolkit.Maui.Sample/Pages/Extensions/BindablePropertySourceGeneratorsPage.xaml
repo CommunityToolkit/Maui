@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:BasePage
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:pages="clr-namespace:CommunityToolkit.Maui.Sample.Pages"
+    xmlns:views="clr-namespace:CommunityToolkit.Maui.Sample.Views"
+    xmlns:vm="clr-namespace:CommunityToolkit.Maui.Sample.ViewModels.Extensions"
+    x:Class="CommunityToolkit.Maui.Sample.Pages.Extensions.BindablePropertySourceGeneratorsPage"
+    x:TypeArguments="vm:BindablePropertySourceGeneratorsViewModel"
+    x:DataType="vm:BindablePropertySourceGeneratorsViewModel"
+    Title="BindableProperty source generators">
+    <pages:BasePage.Content>
+        <ScrollView>
+            <VerticalStackLayout Spacing="12" Padding="16">
+                <Label Text="[BindableProperty] and [AttachedBindableProperty&lt;T&gt;] write the BindableProperty code for you. The bindings below are compiled (x:DataType)."
+                       HorizontalTextAlignment="Center" />
+
+                <Label Text="Level defaults to 5 and binds two ways; a coerce callback keeps it between 0 and 10 (the Stepper goes past both ends), and a changed callback counts each change." FontAttributes="Bold" />
+                <views:BindablePropertyDemoGauge Level="{Binding Level}" ChangeCount="{Binding ChangeCount}" Summary="{Binding Summary}" />
+                <Stepper Value="{Binding Level}" Minimum="-5" Maximum="15" Increment="1" />
+                <Label Text="{Binding Level, StringFormat='ViewModel Level: {0}'}" />
+
+                <Label Text="CreatedAt defaults to DateTime.Now, so each control gets its own value." FontAttributes="Bold" />
+                <Label Text="ChangeCount has a private setter; the control counts with it and the binding reports it to the ViewModel." FontAttributes="Bold" />
+                <Label Text="{Binding ChangeCount, StringFormat='Level changes: {0}'}" />
+
+                <Label Text="Summary has no setter; the control sets it through summaryPropertyKey." FontAttributes="Bold" />
+                <Label Text="{Binding Summary}" />
+
+                <Label Text="Emphasis is an attached property with a default of 0; its changed callback sets the font size." FontAttributes="Bold" />
+                <Label Text="Emphasis 1" views:BindablePropertyDemoEmphasis.Emphasis="1" />
+                <Label Text="Emphasis 3" views:BindablePropertyDemoEmphasis.Emphasis="3" />
+                <Label Text="Emphasis from the ViewModel" views:BindablePropertyDemoEmphasis.Emphasis="{Binding Emphasis}"
+                       views:BindablePropertyDemoEmphasis.AppliedFontSize="{Binding AppliedFontSize}" />
+                <Stepper Value="{Binding Emphasis}" Minimum="0" Maximum="5" Increment="1" />
+
+                <Label Text="AppliedFontSize is a read-only attached property; the Label above reports it to the ViewModel." FontAttributes="Bold" />
+                <Label Text="{Binding AppliedFontSize, StringFormat='AppliedFontSize: {0}'}" />
+            </VerticalStackLayout>
+        </ScrollView>
+    </pages:BasePage.Content>
+</pages:BasePage>
