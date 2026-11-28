@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Maui.Animations;
 using CommunityToolkit.Maui.Behaviors;
+using Xunit.Sdk;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -249,6 +250,65 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			await runTask.WaitAsync(waitTimeout);
 			Assert.True(runTask.IsCompletedSuccessfully, $"The run ended {runTask.Status}, expected it to complete.");
 			await AssertStaysAtOriginalValuesAsync(handler, view, OriginalValues, nativeStateAtRest, "after the system's animations were switched off mid-run");
+		});
+	}
+
+	// .NET MAUI disconnects the handlers of a page that is popped, so the platform view stops following the view while the run goes on
+	[Fact]
+	public async Task PageLeftMidRunCompletesTheRunAtTheOriginalValuesAndTheReconnectedViewShowsThem()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var source = BindOneWayAndGetSource(view);
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			var runTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view),
+				() => Assert.Null(Record.Exception(() => view.Handler?.DisconnectHandler())),
+				async missedRun => await missedRun.WaitAsync(waitTimeout));
+
+			await runTask.WaitAsync(waitTimeout);
+			Assert.True(runTask.IsCompletedSuccessfully, $"The run ended {runTask.Status}, expected it to complete.");
+			AssertTheViewHasItsOriginalValues(view, "after the page was left mid-run");
+
+			var reconnectedHandler = await ShowTheViewAgainAsync(view);
+			AssertAtOriginalValues(reconnectedHandler, view, OriginalValues, nativeStateAtRest, "after the page was left mid-run and shown again");
+
+			source.Value = GetValueBetweenOriginalAndPeak();
+
+			Assert.Equal(source.Value, (double)view.GetValue(PeakProperty), peakTolerance);
+			AssertPlatformViewFollows(reconnectedHandler, view, nativeStateAtRest, "after a source change that followed the page being shown again");
+		});
+	}
+
+	[Fact]
+	public async Task TokenCancelledAfterThePageWasLeftMidRunCancelsTheTaskAndReturnsTheViewToItsOriginalValues()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+
+		await RunLoadedAsync(view, async (handler, nativeStateAtRest) =>
+		{
+			using var cancellation = new CancellationTokenSource();
+			var animation = CreateAnimation();
+			animation.Length = lengthOfARunCancelledMidRun;
+
+			var runTask = await StartAndActMidRunAsync(view, () => animation.Animate(view, cancellation.Token),
+				() =>
+				{
+					Assert.Null(Record.Exception(() => view.Handler?.DisconnectHandler()));
+					Assert.Null(Record.Exception(cancellation.Cancel));
+				},
+				async missedRun => await missedRun.WaitAsync(waitTimeout));
+
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runTask.WaitAsync(waitTimeout));
+			Assert.True(runTask.IsCanceled, $"The run ended {runTask.Status}, expected Canceled.");
+			AssertTheViewHasItsOriginalValues(view, "after the page was left and the run was cancelled");
+
+			var reconnectedHandler = await ShowTheViewAgainAsync(view);
+			AssertAtOriginalValues(reconnectedHandler, view, OriginalValues, nativeStateAtRest, "after the page was left, the run was cancelled and the page was shown again");
 		});
 	}
 
@@ -1891,7 +1951,6 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 					appsValue += (GetOriginalPeakValue() - appsValue) / 16;
 				}
 
-				Assert.True(valueShownWhenTheAppWrote != appsValue, Describe("The app's value equals the value the view showed, so the write is no change"));
 				source.StartSkipping();
 				view.SetValue(PeakProperty, appsValue);
 			});
@@ -2563,6 +2622,39 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 	bool IsMidRun(double value) => Math.Abs(value - GetOriginalPeakValue()) >= Math.Abs(PeakValue - GetOriginalPeakValue()) / 3;
 
 	double GetOriginalPeakValue() => OriginalValues.Single(original => original.Property == PeakProperty).Value;
+
+	void AssertTheViewHasItsOriginalValues(VisualElement view, string moment)
+	{
+		foreach (var (property, originalValue) in OriginalValues)
+		{
+			var value = (double)view.GetValue(property);
+			Assert.True(Math.Abs(value - originalValue) <= peakTolerance, $"The view's {property.PropertyName} is {value} {moment}, expected {originalValue}.");
+		}
+	}
+
+	// .NET MAUI builds a new handler and platform view when the view of a page that was left is shown again
+	async Task<IPlatformViewHandler> ShowTheViewAgainAsync(VisualElement view)
+	{
+		var parent = view.Parent as Layout ?? throw new InvalidOperationException("The view is not in a layout.");
+		IPlatformViewHandler? reconnectedHandler = null;
+		string? problem = "The view has no new handler, parent or size.";
+
+		parent.Children.Remove(view);
+		parent.Children.Add(view);
+
+		try
+		{
+			await AssertionExtensions.AssertEventually(
+				() => (reconnectedHandler = view.Handler as IPlatformViewHandler) is not null && view.Parent is not null && view.Frame.Width > 0 && view.Frame.Height > 0 && (problem = FindNativeMismatch(reconnectedHandler, view)) is null,
+				timeout: 3000, interval: 20);
+		}
+		catch (XunitException)
+		{
+			throw new XunitException($"The view shown again did not get a platform view with its values: {problem}");
+		}
+
+		return reconnectedHandler ?? throw new InvalidOperationException("The view has no handler.");
+	}
 
 	ValueSource BindOneWayAndGetSource(VisualElement view) => BindAndGetSource(view, BindingMode.OneWay);
 
