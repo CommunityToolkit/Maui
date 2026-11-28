@@ -1749,6 +1749,112 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
+	// A source that drops the fraction, as a ConvertBack that casts to an int does, writes a frame back less than a unit off, and a translation must not ride on that either
+	// (AnimationWriteContract.md L9, Translation frames)
+	[Fact]
+	public async Task TwoWaySourceThatTruncatesEveryValueAndPostsItsPropertyChangedKeepsTheViewInSyncAndATranslationWithinItsOffsets()
+	{
+		const double wholeUnit = 1;
+
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var originalValue = GetOriginalPeakValue();
+		var source = new TruncatingSourceThatPostsItsPropertyChanged(PeakProperty, view.Dispatcher) { Value = originalValue };
+		view.SetBinding(PeakProperty, new Binding(nameof(TruncatingSourceThatPostsItsPropertyChanged.Value), BindingMode.TwoWay, source: source));
+		var largestDistanceOfTheKeyframes = Math.Abs(PeakValue - originalValue);
+		var notifiedValues = new List<double>();
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == PeakProperty.PropertyName)
+			{
+				lastNotifiedValue = (double)view.GetValue(PeakProperty);
+				notifiedValues.Add(lastNotifiedValue);
+			}
+		};
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+
+			// The source's PropertyChanged for the run's last writes lands after the run ended
+			await WaitForTickerFramesAsync(view);
+
+			var moment = $"after a run under a source that truncates every value and posts its PropertyChanged (values {string.Join(", ", notifiedValues.Select(FormatNativeValue))})";
+			Assert.True(source.Value.Equals((double)view.GetValue(PeakProperty)), $"The TwoWay binding's source holds {source.Value}, but the view's {PeakProperty.PropertyName} is {view.GetValue(PeakProperty)} ({moment}).");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, moment);
+
+			if (PeakProperty == VisualElement.TranslationXProperty || PeakProperty == VisualElement.TranslationYProperty)
+			{
+				var indexOutOfRange = notifiedValues.FindIndex(notified => Math.Abs(notified - originalValue) > largestDistanceOfTheKeyframes + wholeUnit + peakTolerance);
+				Assert.True(indexOutOfRange < 0, $"The view showed {(indexOutOfRange < 0 ? 0 : notifiedValues[indexOutOfRange])}, farther than {largestDistanceOfTheKeyframes + wholeUnit} from its original {originalValue}: the translation rode on its own frames written again ({moment}).");
+			}
+		});
+	}
+
+	// A handler's local answer inside a frame already holds the run's offset, and so does the source's posted write-back of that answer between frames
+	// (AnimationWriteContract.md, Translation frames)
+	[Fact]
+	public async Task HandlerThatSnapsEveryChangeUnderASourceThatRoundsEveryValueAndPostsKeepsTheViewInSyncAndATranslationWithinItsOffsets()
+	{
+		// A source that rounds whole units moves a snapped frame at most half a unit
+		const double halfAUnit = 0.5;
+
+		SetupBuilder();
+
+		// The source keeps every value on this grid, so the handler and the source never answer each other between frames
+		var gridStep = PeakProperty == VisualElement.OpacityProperty || PeakProperty == VisualElement.ScaleProperty || PeakProperty == VisualElement.ScaleXProperty || PeakProperty == VisualElement.ScaleYProperty ? 0.25 : 0.5;
+		var view = CreateAnimatedView(OriginalValues);
+		var originalValue = GetOriginalPeakValue();
+		var source = new RoundingSourceThatPostsItsPropertyChanged(PeakProperty, view.Dispatcher) { Value = originalValue };
+		view.SetBinding(PeakProperty, new Binding(nameof(RoundingSourceThatPostsItsPropertyChanged.Value), BindingMode.TwoWay, source: source));
+		var largestDistanceOfTheKeyframes = Math.Abs(PeakValue - originalValue);
+		var notifiedValues = new List<double>();
+		var answers = new List<double>();
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != PeakProperty.PropertyName)
+			{
+				return;
+			}
+
+			var value = (double)view.GetValue(PeakProperty);
+			notifiedValues.Add(value);
+			lastNotifiedValue = value;
+			var snappedValue = Math.Round(value / gridStep) * gridStep;
+
+			if (snappedValue != value)
+			{
+				answers.Add(snappedValue);
+				view.SetValue(PeakProperty, snappedValue);
+			}
+		};
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+
+			// The source's PropertyChanged for the run's last writes lands after the run ended
+			await WaitForTickerFramesAsync(view);
+
+			var moment = $"after a run whose frames a handler snapped to a grid under a source that rounds every value and posts its PropertyChanged (answers {string.Join(", ", answers.Select(FormatNativeValue))}; values {string.Join(", ", notifiedValues.Select(FormatNativeValue))})";
+			Assert.True(answers.Count > 0, $"The handler never snapped a frame ({moment}).");
+			Assert.True(source.Value.Equals((double)view.GetValue(PeakProperty)), $"The TwoWay binding's source holds {source.Value}, but the view's {PeakProperty.PropertyName} is {view.GetValue(PeakProperty)} ({moment}).");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, moment);
+
+			if (PeakProperty == VisualElement.TranslationXProperty || PeakProperty == VisualElement.TranslationYProperty)
+			{
+				var allowedDistance = largestDistanceOfTheKeyframes + gridStep + halfAUnit;
+				var indexOutOfRange = notifiedValues.FindIndex(notified => Math.Abs(notified - originalValue) > allowedDistance + peakTolerance);
+				Assert.True(indexOutOfRange < 0, $"The view showed {(indexOutOfRange < 0 ? 0 : notifiedValues[indexOutOfRange])}, farther than {allowedDistance} from its original {originalValue}: the translation rode on the source's write-back of the handler's answer ({moment}).");
+			}
+		});
+	}
+
 	// The source writes back two changes in a row between the two it skips, so those write-backs are the run's own and the run ends at the app's value (AnimationWriteContract.md L2)
 	[Fact]
 	public async Task TwoWaySourceThatSkipsTheFirstAndFourthChangeAfterAnAppWriteEndsAtTheAppsValue()
@@ -2492,6 +2598,25 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			set
 			{
 				field = Math.Round(value, digits);
+				dispatcher.Dispatch(() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value))));
+			}
+		}
+	}
+
+	// Drops the fraction of hundredths of a unit, or of whole degrees and device-independent units, as a ConvertBack that casts to an int does,
+	// and raises PropertyChanged through the dispatcher, which runs it after the setter returned
+	sealed class TruncatingSourceThatPostsItsPropertyChanged(BindableProperty property, IDispatcher dispatcher) : INotifyPropertyChanged
+	{
+		readonly double stepsPerUnit = property == VisualElement.OpacityProperty || property == VisualElement.ScaleProperty || property == VisualElement.ScaleXProperty || property == VisualElement.ScaleYProperty ? 100 : 1;
+
+		public event PropertyChangedEventHandler? PropertyChanged;
+
+		public double Value
+		{
+			get;
+			set
+			{
+				field = Math.Truncate(value * stepsPerUnit) / stepsPerUnit;
 				dispatcher.Dispatch(() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value))));
 			}
 		}
