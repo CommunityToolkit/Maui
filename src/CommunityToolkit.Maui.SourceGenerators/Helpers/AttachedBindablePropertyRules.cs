@@ -162,6 +162,8 @@ static class AttachedBindablePropertyRules
 	internal static bool IsValidAttachedPropertyName(string propertyName) =>
 		propertyName.Length > 0 && !char.IsLower(propertyName[0]) && SyntaxFacts.IsValidIdentifier(propertyName);
 
+	const int publicAccessModifierValue = 0;
+	const int internalAccessModifierValue = 1;
 	const int protectedInternalAccessModifierValue = 2;
 	const int protectedAccessModifierValue = 3;
 	const int privateProtectedAccessModifierValue = 4;
@@ -221,17 +223,11 @@ static class AttachedBindablePropertyRules
 			return false;
 		}
 
-		var enumValue = (int)accessibility.Value;
-
-		return enumValue switch
+		if (accessibility.Value is not int enumValue)
 		{
-			0 => false,
-			1 => false,
-			2 => false,
-			3 => true,
-			4 => true,
-			5 => true,
-			_ => true // None; out-of-range values never get here because TryFindInvalidAccessibilityArgument rejects them first
-		};
+			return false;
+		}
+
+		return enumValue is not (publicAccessModifierValue or internalAccessModifierValue or protectedInternalAccessModifierValue);
 	}
 }

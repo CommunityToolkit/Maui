@@ -5,7 +5,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 
 /// <summary>
-/// The declarations whose attributes the generators turn into code. The generators' syntax predicates and the analyzers share these checks, so an analyzer never reports an attribute that the generators ignore.
+/// The declarations whose attributes the generators turn into code. The generators' syntax predicates and the callback analyzer share these checks, so that analyzer never reports an attribute that the generators ignore.
 /// </summary>
 static class GeneratorTargetDeclarations
 {

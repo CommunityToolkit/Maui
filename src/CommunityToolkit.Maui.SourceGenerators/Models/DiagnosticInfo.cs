@@ -21,5 +21,4 @@ public sealed record DiagnosticInfo(string DescriptorId, string FilePath, TextSp
 
 		return new DiagnosticInfo(descriptor.Id, location.SourceTree.FilePath, location.SourceSpan, arguments);
 	}
-
 }

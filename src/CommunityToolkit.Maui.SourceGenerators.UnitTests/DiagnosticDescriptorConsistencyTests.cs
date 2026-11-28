@@ -30,6 +30,16 @@ public class DiagnosticDescriptorConsistencyTests
 		Assert.Equal(descriptors.Select(static descriptor => descriptor.Id).Order(StringComparer.Ordinal), BindablePropertyGeneratorDiagnostics.DescriptorsById.Keys.Order(StringComparer.Ordinal));
 	}
 
+	[Fact]
+	public void TheTwoAnalyzers_TogetherSupportEveryDescriptorExactlyOnce()
+	{
+		var declarationIds = new BindablePropertyDeclarationAnalyzer().SupportedDiagnostics.Select(static descriptor => descriptor.Id).ToArray();
+		var callbackIds = new BindablePropertyCallbackAnalyzer().SupportedDiagnostics.Select(static descriptor => descriptor.Id).ToArray();
+
+		Assert.Empty(declarationIds.Intersect(callbackIds, StringComparer.Ordinal));
+		Assert.Equal(descriptors.Select(static descriptor => descriptor.Id).Order(StringComparer.Ordinal), declarationIds.Concat(callbackIds).Order(StringComparer.Ordinal));
+	}
+
 	[Theory]
 	[MemberData(nameof(DescriptorIds))]
 	public void Descriptor_IsInTheDictionaryUnderItsOwnId(string id)

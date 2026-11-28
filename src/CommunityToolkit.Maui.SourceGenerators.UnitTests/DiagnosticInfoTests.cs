@@ -8,7 +8,7 @@ namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
 public class DiagnosticInfoTests
 {
 	[Fact]
-	public void DiagnosticInfo_WithSameValues_IsEqualSoThePipelineCanCacheIt()
+	public void DiagnosticInfo_WithSameValues_IsEqual()
 	{
 		var first = CreateDiagnosticInfo("Foo", "private");
 		var second = CreateDiagnosticInfo("Foo", "private");
@@ -27,7 +27,7 @@ public class DiagnosticInfoTests
 		var descriptor = new BindablePropertyDeclarationAnalyzer().SupportedDiagnostics.Single(static descriptor => descriptor.Id is "MCTSG007");
 
 		Assert.Equal(DiagnosticSeverity.Error, descriptor.DefaultSeverity);
-		Assert.Equal(BindablePropertyGeneratorDiagnostics.UnsupportedSetterAccessibility.Id, descriptor.Id);
+		Assert.Same(BindablePropertyGeneratorDiagnostics.UnsupportedSetterAccessibility, descriptor);
 	}
 
 	static DiagnosticInfo CreateDiagnosticInfo(string propertyName, string accessibility) =>
