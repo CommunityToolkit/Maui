@@ -70,8 +70,9 @@ sealed class KeyframeTarget
 	// ride on top of the value the view would show without the runs: the keyframes' offset from the original value is added to it.
 	sealed class TranslationComposer(VisualElement view, AnimatedValueWriter writer, double originalValue, Func<Exception, bool> tryAbortRunWithException)
 	{
-		// A source that stores whole device-independent units or finer (an int or float view model, a converter that rounds) gives a frame back at most half a unit off
-		const double largestRoundingOfAWholeUnitSource = 0.5;
+		// A source that stores whole device-independent units or finer (an int or float view model, a converter that rounds or casts to an int, a setter that floors or ceils)
+		// gives a frame back less than a whole unit off
+		const double wholeUnit = 1;
 
 		double keyframeValue;
 		double rideBase;
@@ -79,7 +80,7 @@ sealed class KeyframeTarget
 		int? otherWritersWriteCountAfterTheLastWrite;
 		int otherWritersWriteCountBeforeAnotherWriteOfTheRun;
 		int writesBelowTheHandlersSpecificityCountAfterTheLastWrite;
-		bool wasTheLastWriteAnsweredInsideIt;
+		bool wasTheLastWriteAnsweredInsideItAtTheHandlersSpecificity;
 
 		bool isWriting;
 		bool isListeningToBatches;
@@ -174,9 +175,9 @@ sealed class KeyframeTarget
 		// A TwoWay source that converts each value and posts its PropertyChanged writes the run's frame back rounded, between frames and at the handler's specificity,
 		// so that write already holds the run's offset, as the frame written again does (AnimationWriteContract.md, Translation frames)
 		bool HasATwoWayBindingOnlyWrittenTheLastFrameBack() =>
-			!wasTheLastWriteAnsweredInsideIt
+			!wasTheLastWriteAnsweredInsideItAtTheHandlersSpecificity
 			&& writer.WritesOutsideTheRunsWritesBelowTheHandlersSpecificityCount == writesBelowTheHandlersSpecificityCountAfterTheLastWrite
-			&& Math.Abs(writer.UnderlyingValue - valueShownAfterTheLastWrite) <= largestRoundingOfAWholeUnitSource;
+			&& Math.Abs(writer.UnderlyingValue - valueShownAfterTheLastWrite) < wholeUnit;
 
 		void WriteComposedValue()
 		{
@@ -199,7 +200,7 @@ sealed class KeyframeTarget
 				isWriting = false;
 				otherWritersWriteCountAfterTheLastWrite = writer.OtherWritersWriteCount;
 				writesBelowTheHandlersSpecificityCountAfterTheLastWrite = writer.WritesOutsideTheRunsWritesBelowTheHandlersSpecificityCount;
-				wasTheLastWriteAnsweredInsideIt = writer.WasTheRunsLastWriteAnsweredInsideIt;
+				wasTheLastWriteAnsweredInsideItAtTheHandlersSpecificity = writer.WasTheRunsLastWriteAnsweredInsideItAtTheHandlersSpecificity;
 				valueShownAfterTheLastWrite = writer.ReadValue();
 			}
 		}

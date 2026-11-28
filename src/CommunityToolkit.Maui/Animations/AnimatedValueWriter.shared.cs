@@ -153,7 +153,9 @@ sealed class AnimatedValueWriter
 	// its PropertyChanged, from the app's write (AnimationWriteContract.md, Translation frames)
 	public int WritesOutsideTheRunsWritesBelowTheHandlersSpecificityCount { get; private set; }
 
-	public bool WasTheRunsLastWriteAnsweredInsideIt => wasTheLastWriteAnswered || wasTheLastWriteWrittenBack;
+	// At the handler's specificity only a TwoWay binding answers, as one whose source raises PropertyChanged in its setter does, while a handler's local answer ranks
+	// below the runs' writes (M2). An equal write shows no specificity, so it counts as a binding's (AnimationWriteContract.md, Translation frames)
+	public bool WasTheRunsLastWriteAnsweredInsideItAtTheHandlersSpecificity => hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity || (wasTheLastWriteWrittenBack && !wasTheRunsLastWriteAnsweredWithinRoundOffBelowIt);
 
 	public bool IsWriting => writeDepth > 0;
 

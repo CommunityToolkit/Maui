@@ -52,6 +52,7 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		AppSetsTheSourceAQuarterUnitFromTheValueShown,
 		AppSetsTheSourceHalfAUnitFromTheValueShown,
 		AppSetsTheSourceThreeUnitsFromTheValueShown,
+		AppSetsTheSourceThreeQuartersOfAUnitFromTheValueShown,
 	}
 
 	public static TheoryData<string, SourceAct, string> AnimationsWithEveryActAndTickerTiming { get; } = BuildRows();
@@ -248,14 +249,14 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		Assert.True(largestDistance <= allowedDistance + 1e-9, "the translation rode on the source's write-back of the handler's answer: " + description);
 	}
 
-	// A TwoWay binding's write between frames within half a unit of the frame is the frame written again, as a source that stores whole units or finer and posts its
+	// A TwoWay binding's write between frames less than a whole unit from the frame is the frame written again, as a source that stores whole units or finer and posts its
 	// PropertyChanged writes it; any other write between frames moves the ride base, a coarser source's answer too (AnimationWriteContract.md, Translation frames)
 	[Theory]
 	[MemberData(nameof(TranslationsWithEveryWriteBetweenFramesAndTickerTiming))]
-	public void Animate_PostingTwoWaySourceThatWritesBetweenFrames_RidesOnlyOnWritesMoreThanHalfAUnitFromTheValueShown(string animationName, WriteBetweenFrames writeBetweenFrames, string tickerTimingName)
+	public void Animate_PostingTwoWaySourceThatWritesBetweenFrames_RidesOnlyOnWritesAWholeUnitOrMoreFromTheValueShown(string animationName, WriteBetweenFrames writeBetweenFrames, string tickerTimingName)
 	{
 		const int frameOfTheAppsWrite = 3;
-		const double halfAUnit = 0.5;
+		const double wholeUnit = 1;
 
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
@@ -281,7 +282,7 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 		var expectedRideBases = new Dictionary<int, double>();
 		source.PostedPropertyChangedRaised += value =>
 		{
-			if (Math.Abs(value - valueShownAfterTheLastFrame) > halfAUnit)
+			if (Math.Abs(value - valueShownAfterTheLastFrame) >= wholeUnit)
 			{
 				expectedRideBase = value;
 			}
@@ -309,7 +310,8 @@ public class TwoWaySourceThatNotifiesAgainTests : BaseAnimationTest
 				source.Value = rig.GetValue(property) + writeBetweenFrames switch
 				{
 					WriteBetweenFrames.AppSetsTheSourceAQuarterUnitFromTheValueShown => 0.25,
-					WriteBetweenFrames.AppSetsTheSourceHalfAUnitFromTheValueShown => halfAUnit,
+					WriteBetweenFrames.AppSetsTheSourceHalfAUnitFromTheValueShown => 0.5,
+					WriteBetweenFrames.AppSetsTheSourceThreeQuartersOfAUnitFromTheValueShown => 0.75,
 					_ => 3
 				};
 			}
