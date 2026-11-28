@@ -1,6 +1,4 @@
 using System.Collections.Immutable;
-using CommunityToolkit.Maui.SourceGenerators.Helpers;
-using CommunityToolkit.Maui.SourceGenerators.Models;
 using Microsoft.CodeAnalysis;
 
 namespace CommunityToolkit.Maui.SourceGenerators;

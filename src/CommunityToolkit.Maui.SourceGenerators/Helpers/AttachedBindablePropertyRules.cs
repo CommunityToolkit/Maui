@@ -225,12 +225,12 @@ static class AttachedBindablePropertyRules
 
 		return enumValue switch
 		{
-			0 => false, // Public
-			1 => false, // Internal
-			2 => false, // ProtectedInternal
-			3 => true, // Protected
-			4 => true, // PrivateProtected
-			5 => true, // Private
+			0 => false,
+			1 => false,
+			2 => false,
+			3 => true,
+			4 => true,
+			5 => true,
 			_ => true // None; out-of-range values never get here because TryFindInvalidAccessibilityArgument rejects them first
 		};
 	}

@@ -30,6 +30,7 @@ static class BindablePropertyRules
 			? null
 			: Diagnostic.Create(BindablePropertyGeneratorDiagnostics.InitializerIgnoredBecauseCreatorIsSet, propertyDeclarationSyntax.Identifier.GetLocation(), propertySymbol.Name, GetCreatorMethodNameAsWritten(attributeData), propertyDeclarationSyntax.Initializer.Value.ToString().Trim());
 
+	// Reported but not skipped: the override can still be generated, and the Error keeps later support for overrides additive.
 	public static Diagnostic? GetOverrideHidesBaseDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax) =>
 		OverridesBindableProperty(propertySymbol)
 			? Diagnostic.Create(BindablePropertyGeneratorDiagnostics.OverrideHidesBaseBindableProperty, propertyDeclarationSyntax.Identifier.GetLocation(), propertySymbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat), propertySymbol.OverriddenProperty?.ContainingType.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat) ?? string.Empty, propertySymbol.Name)
@@ -54,7 +55,7 @@ static class BindablePropertyRules
 		return creatorArgument.Value is string creatorMethodName ? creatorMethodName.Trim() : string.Empty;
 	}
 
-	// The base's generated field is not visible while this generator runs, so the base's attribute stands in for it; a compiled base exposes the field itself.
+	// The base's attribute counts even when its own property was skipped and has no generated field; a compiled base exposes the field itself.
 	internal static bool OverridesBindableProperty(IPropertySymbol propertySymbol)
 	{
 		for (var current = propertySymbol.OverriddenProperty; current is not null; current = current.OverriddenProperty)
@@ -180,7 +181,6 @@ static class BindablePropertyRules
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static (bool IsReadOnlyBindableProperty, string? SetterAccessibility) GetSetterAccessibility(IPropertySymbol propertySymbol)
 	{
-		// Check if property is get-only (no setter)
 		if (propertySymbol.SetMethod is null)
 		{
 			return (true, null);

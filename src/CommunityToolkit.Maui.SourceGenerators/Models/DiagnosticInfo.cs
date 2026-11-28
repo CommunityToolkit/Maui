@@ -6,9 +6,9 @@ using Microsoft.CodeAnalysis.Text;
 namespace CommunityToolkit.Maui.SourceGenerators.Models;
 
 /// <summary>
-/// A diagnostic that can travel through an incremental pipeline: it holds only values, never a <see cref="Location"/>, <see cref="ISymbol"/> or syntax node, which would keep the compilation alive and break caching.
+/// The callback resolver's location-free result, shared by the generator and the callback analyzer. It holds only values, never a <see cref="Location"/>, <see cref="ISymbol"/> or syntax node.
 /// </summary>
-public sealed record DiagnosticInfo(string DescriptorId, string FilePath, TextSpan TextSpan, LinePositionSpan LineSpan, EquatableArray<string> MessageArguments)
+public sealed record DiagnosticInfo(string DescriptorId, string FilePath, TextSpan TextSpan, EquatableArray<string> MessageArguments)
 {
 	public static DiagnosticInfo Create(DiagnosticDescriptor descriptor, Location? location, params string[] messageArguments)
 	{
@@ -16,15 +16,10 @@ public sealed record DiagnosticInfo(string DescriptorId, string FilePath, TextSp
 
 		if (location is null || location.SourceTree is null)
 		{
-			return new DiagnosticInfo(descriptor.Id, string.Empty, default, default, arguments);
+			return new DiagnosticInfo(descriptor.Id, string.Empty, default, arguments);
 		}
 
-		return new DiagnosticInfo(descriptor.Id, location.SourceTree.FilePath, location.SourceSpan, location.GetLineSpan().Span, arguments);
+		return new DiagnosticInfo(descriptor.Id, location.SourceTree.FilePath, location.SourceSpan, arguments);
 	}
 
-	public Diagnostic ToDiagnostic(DiagnosticDescriptor descriptor)
-	{
-		var location = FilePath.Length is 0 ? Location.None : Location.Create(FilePath, TextSpan, LineSpan);
-		return Diagnostic.Create(descriptor, location, MessageArguments.AsImmutableArray().Cast<object?>().ToArray());
-	}
 }
