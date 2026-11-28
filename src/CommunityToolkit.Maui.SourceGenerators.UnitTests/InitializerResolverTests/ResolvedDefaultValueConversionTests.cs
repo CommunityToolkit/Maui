@@ -125,6 +125,45 @@ public class ResolvedDefaultValueConversionTests
 	}
 
 	[Theory]
+	[InlineData("Brush", "(Brush)Colors.Red", "")]
+	[InlineData("Brush", "(Brush)Colors.Red", "tr-TR")]
+	[InlineData("Brush", "(Brush)Colors.Red", "az-Latn-AZ")]
+	[InlineData("ImageSource", "(ImageSource)\"a.png\"", "")]
+	[InlineData("ImageSource", "(ImageSource)\"a.png\"", "tr-TR")]
+	[InlineData("ImageSource", "(ImageSource)\"a.png\"", "az-Latn-AZ")]
+	[InlineData("Thickness", "(Thickness)10", "")]
+	[InlineData("Thickness", "(Thickness)10", "tr-TR")]
+	[InlineData("Thickness", "(Thickness)10", "az-Latn-AZ")]
+	[InlineData("ImageSource", "((ImageSource)\"a.png\")", "tr-TR")]
+	public void ExplicitCastWithAUserDefinedConversion_UsesTheDefaultValueCreator(string propertyType, string initializer, string cultureName)
+	{
+		foreach (var isReadOnly in new[] { false, true })
+		{
+			var generatedSource = RunWithoutSpaces(CreateSource(propertyType, initializer, isReadOnly), cultureName);
+
+			Assert.Contains("CreateDefaultValue", generatedSource, StringComparison.Ordinal);
+			Assert.Contains("typeof(global::TestNamespace.TestView),null,", generatedSource, StringComparison.Ordinal);
+			GeneratedCodeCompilation.AssertCompilesCleanly(CreateSource(propertyType, initializer, isReadOnly), cultureName, hostFileName);
+		}
+	}
+
+	[Theory]
+	[InlineData("double", "(double)1", "")]
+	[InlineData("double", "(double)1", "tr-TR")]
+	[InlineData("double", "(double)1", "az-Latn-AZ")]
+	[InlineData("Mode", "(Mode)1", "tr-TR")]
+	[InlineData("long", "(long)3", "az-Latn-AZ")]
+	[InlineData("decimal", "(decimal)3", "tr-TR")]
+	[InlineData("double", "(double)(float)1", "")]
+	public void ExplicitBuiltInCast_StillFoldsToAConstant(string propertyType, string initializer, string cultureName)
+	{
+		var generatedSource = RunWithoutSpaces(CreateSource(propertyType, initializer, isReadOnly: false), cultureName);
+
+		Assert.DoesNotContain("CreateDefaultValue", generatedSource, StringComparison.Ordinal);
+		Assert.DoesNotContain("typeof(global::TestNamespace.TestView),null,", generatedSource, StringComparison.Ordinal);
+	}
+
+	[Theory]
 	[InlineData("")]
 	[InlineData("tr-TR")]
 	[InlineData("az-Latn-AZ")]

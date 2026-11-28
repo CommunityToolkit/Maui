@@ -368,6 +368,55 @@ public class GeneratedBindablePropertyDefaultValueConversionTests : BaseTest
 	}
 
 	[Fact]
+	public void ExplicitImageSourceCast_GivesEveryInstanceItsOwnImageSource()
+	{
+		var first = new ExplicitImageSourceCastHost();
+		var second = new ExplicitImageSourceCastHost();
+
+		Assert.Equal("a.png", Assert.IsType<FileImageSource>(first.Source).File);
+		Assert.NotSame(first.Source, second.Source);
+		Assert.Null(ExplicitImageSourceCastHost.SourceProperty.DefaultValue);
+	}
+
+	[Fact]
+	public void ExplicitImageSourceCast_ClearValueRestoresAFreshDefault()
+	{
+		var host = new ExplicitImageSourceCastHost { Source = "b.png" };
+
+		host.ClearValue(ExplicitImageSourceCastHost.SourceProperty);
+
+		Assert.Equal("a.png", Assert.IsType<FileImageSource>(host.Source).File);
+	}
+
+	[Fact]
+	public void ReadOnlyExplicitImageSourceCast_DefaultsPerInstance()
+	{
+		var first = new ReadOnlyExplicitImageSourceCastHost();
+		var second = new ReadOnlyExplicitImageSourceCastHost();
+
+		Assert.Equal("a.png", Assert.IsType<FileImageSource>(first.Source).File);
+		Assert.NotSame(first.Source, second.Source);
+		Assert.Null(ReadOnlyExplicitImageSourceCastHost.SourceProperty.DefaultValue);
+	}
+
+	[Fact]
+	public void ExplicitThicknessCast_UsesTheCreator()
+	{
+		var host = new ExplicitThicknessCastHost();
+
+		Assert.Equal(new Thickness(10), host.Inset);
+	}
+
+	[Fact]
+	public void ExplicitBuiltInNumericCast_StillFoldsToAConstant()
+	{
+		var host = new ExplicitDoubleCastHost();
+
+		Assert.Equal(1.0, ExplicitDoubleCastHost.AmountProperty.DefaultValue);
+		Assert.Equal(1.0, host.Amount);
+	}
+
+	[Fact]
 	public void ThicknessInitializer_DefaultsToTheUniformThickness()
 	{
 		var host = new ThicknessInitializerHost();
@@ -641,4 +690,27 @@ public partial class ReadOnlyThicknessInitializerHost : View
 {
 	[BindableProperty]
 	public partial Thickness Inset { get; private set; } = 10;
+}
+public partial class ExplicitImageSourceCastHost : View
+{
+	[BindableProperty]
+	public partial ImageSource Source { get; set; } = (ImageSource)"a.png";
+}
+
+public partial class ReadOnlyExplicitImageSourceCastHost : View
+{
+	[BindableProperty]
+	public partial ImageSource Source { get; private set; } = (ImageSource)"a.png";
+}
+
+public partial class ExplicitThicknessCastHost : View
+{
+	[BindableProperty]
+	public partial Thickness Inset { get; set; } = (Thickness)10;
+}
+
+public partial class ExplicitDoubleCastHost : View
+{
+	[BindableProperty]
+	public partial double Amount { get; set; } = (double)1;
 }

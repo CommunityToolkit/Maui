@@ -22,7 +22,7 @@ static class InitializerExpressionResolver
 
 		// The resolved text keeps the source type, which BindableProperty.Create rejects, and a cast would share one converted instance
 		// (ImageSource = "a.png" creates a mutable FileImageSource), so the creator evaluates it per instance.
-		if (conversion.IsUserDefined)
+		if (conversion.IsUserDefined || ContainsExplicitUserDefinedCast(expression, semanticModel))
 		{
 			resolvedExpressionString = null;
 			return false;
@@ -50,6 +50,20 @@ static class InitializerExpressionResolver
 		}
 
 		resolvedExpressionString = null;
+		return false;
+	}
+
+	static bool ContainsExplicitUserDefinedCast(ExpressionSyntax expression, SemanticModel semanticModel)
+	{
+		foreach (var cast in expression.DescendantNodesAndSelf().OfType<CastExpressionSyntax>())
+		{
+			var castType = semanticModel.GetTypeInfo(cast.Type).Type;
+			if (castType is not null && semanticModel.ClassifyConversion(cast.Expression, castType).IsUserDefined)
+			{
+				return true;
+			}
+		}
+
 		return false;
 	}
 
