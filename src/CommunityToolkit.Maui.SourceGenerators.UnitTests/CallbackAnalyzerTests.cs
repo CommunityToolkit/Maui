@@ -110,6 +110,27 @@ public class CallbackAnalyzerTests
 		}
 		""";
 
+	const string explicitGenericCallbackFromGeneratorSource =
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace Shared;
+
+		public partial class BindableHost : View
+		{
+			[BindableProperty(PropertyChangedMethodName = "OnTextChanged<int>")]
+			public partial string Text { get; set; }
+		}
+
+		[AttachedBindableProperty<int>("Count", PropertyChangedMethodName = "OnCountChanged<int>")]
+		public partial class AttachedHost : View
+		{
+		}
+		""";
+
 	const string typoSource =
 		/* language=C#-test */
 		//lang=csharp
@@ -162,6 +183,20 @@ public class CallbackAnalyzerTests
 	}
 
 	public static TheoryData<string> QualifiedCallbackFromGeneratorSources => [qualifiedCallbackFromGeneratorSource];
+
+	[Theory]
+	[CultureMemberData(nameof(ExplicitGenericCallbackFromGeneratorSources))]
+	public void ExplicitGenericCallbackWrittenByAnotherGenerator_IsNotReportedAndCompiles(string cultureName, string source)
+	{
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, extraGenerators: [new CallbackWritingGenerator(CallbackWritingGenerator.GenericStaticMethods)]);
+
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal) || diagnostic.Id is "AD0001");
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error);
+		Assert.Matches(CreatePropertyChangedArgumentPattern("OnTextChanged<int>"), GetGeneratedSources(result, nameof(BindablePropertyAttributeSourceGenerator)));
+		Assert.Matches(CreatePropertyChangedArgumentPattern("OnCountChanged<int>"), GetGeneratedSources(result, nameof(AttachedBindablePropertyAttributeSourceGenerator)));
+	}
+
+	public static TheoryData<string> ExplicitGenericCallbackFromGeneratorSources => [explicitGenericCallbackFromGeneratorSource];
 
 	public static TheoryData<string, string> CallbackFromGeneratorCases => new()
 	{
@@ -412,6 +447,25 @@ public class CallbackAnalyzerTests
 				}
 
 				public static void OnCountChanged(Microsoft.Maui.Controls.BindableObject bindable, object oldValue, object newValue)
+				{
+				}
+			}
+			""";
+
+		public const string GenericStaticMethods =
+			"""
+			namespace Shared;
+
+			public partial class BindableHost
+			{
+				static void OnTextChanged<T>(Microsoft.Maui.Controls.BindableObject bindable, object oldValue, object newValue)
+				{
+				}
+			}
+
+			public partial class AttachedHost
+			{
+				static void OnCountChanged<T>(Microsoft.Maui.Controls.BindableObject bindable, object oldValue, object newValue)
 				{
 				}
 			}

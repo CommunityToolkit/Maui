@@ -24,6 +24,9 @@ public class MisuseDiagnosticTests
 	const string unboundGenericCallbackTypeId = "MCTSG024";
 	const string callbackHasNoBodyId = "MCTSG025";
 
+	// The analyzers call the same callback resolver as the generators, so a crash there is reported as AD0001 instead of CS8785.
+	const string analyzerCrashedId = "AD0001";
+
 	static readonly Dictionary<string, (string ReturnType, string Parameters)> callbackShapes = new(StringComparer.Ordinal)
 	{
 		["ValidateValueMethodName"] = ("bool", "BindableObject bindable, object value"),
@@ -558,7 +561,80 @@ public class MisuseDiagnosticTests
 
 			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
-			Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "CS8785");
+			Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "CS8785" or analyzerCrashedId);
+		}
+	}
+
+	const string callbackFactoryMembersForLocalVariables = """
+		static BindableProperty.BindingPropertyChangedDelegate Make(object value) => static (bindable, oldValue, newValue) => { };
+		static bool TryGet(out BindableProperty.BindingPropertyChangedDelegate handler) { handler = static (bindable, oldValue, newValue) => { }; return true; }
+		static int Field;
+		static System.Collections.Generic.List<BindableProperty.BindingPropertyChangedDelegate> Items = new();
+		""";
+
+	public static TheoryData<string> CallbackStringsDeclaringLocalVariablesThatBuild { get; } = new()
+	{
+		{ "\"TryGet(out var handler) ? handler : null\"" },
+		{ "\"Host.TryGet(out var handler) ? handler : null\"" },
+		{ "\"Make(Field is var y ? y : 0)\"" },
+		{ "\"Host.Make(Host.Field is var y ? y : 0)\"" },
+		{ "\"Make(Field is int i ? i : 0)\"" },
+		{ "\"Host.Make(Host.Field is int i ? i : 0)\"" },
+		{ "\"Host.Make(Host.Items is { Count: var c } ? c : 0)\"" },
+		{ "\"Host.Make(Host.Items is [var first, ..] ? first : null)\"" },
+		{ "\"Make(Field switch { _ => 1 })\"" },
+		{ "\"Host.Make(1 switch { _ => 1 })\"" },
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(CallbackStringsDeclaringLocalVariablesThatBuild))]
+	public void CallbackStringDeclaringLocalVariablesThatBuilds_StaysSilentAndKeepsItsText(string cultureName, string expression)
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", expression, callbackFactoryMembersForLocalVariables, string.Empty, string.Empty, string.Empty, string.Empty);
+
+			AssertSilentAndCompiles(cultureName, source);
+			AssertGeneratedCodeContainsIgnoringWhitespace(cultureName, source, $", {expression.Trim('"')},");
+		}
+	}
+
+	const string elsewhereBaseType = """
+		namespace Elsewhere
+		{
+		    public class ElsewhereBase : View
+		    {
+		        public static void Callback(BindableObject bindable, object oldValue, object newValue) { }
+
+		        public static class Nested
+		        {
+		            public static void Callback(BindableObject bindable, object oldValue, object newValue) { }
+		        }
+		    }
+		}
+		""";
+
+	public static TheoryData<string, string> DottedCallbackStringsThroughTheHostsBaseTypes { get; } = new()
+	{
+		{ "\"ElsewhereBase.Callback\"", ", global::Misuse.Elsewhere.ElsewhereBase.Callback," },
+		{ "\"BaseHost.BaseCallback\"", ", BaseHost.BaseCallback," },
+		{ "\"Nested.Callback\"", ", Nested.Callback," },
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(DottedCallbackStringsThroughTheHostsBaseTypes))]
+	public void DottedCallbackStringThroughTheHostsBaseTypes_IsQualifiedOnlyWhenTheGeneratedFileCannotSeeTheFirstName(string cultureName, string expression, string expectedText)
+	{
+		const string baseHostDeclaration = "public class BaseHost : View";
+
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", expression, string.Empty, "public static void BaseCallback(BindableObject bindable, object oldValue, object newValue) { }", string.Empty, elsewhereBaseType, "using Misuse.Elsewhere;");
+			Assert.Contains(baseHostDeclaration, source, StringComparison.Ordinal);
+			source = source.Replace(baseHostDeclaration, "public class BaseHost : ElsewhereBase", StringComparison.Ordinal);
+
+			AssertSilentAndCompiles(cultureName, source);
+			AssertGeneratedCodeContains(cultureName, source, expectedText);
 		}
 	}
 
@@ -1586,7 +1662,7 @@ public class MisuseDiagnosticTests
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, languageVersion: languageVersion);
 		var report = FormatReport(result);
 
-		Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id is "CS8785"), $"[{cultureName}] A generator crashed:{Environment.NewLine}{report}");
+		Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id is "CS8785" or analyzerCrashedId), $"[{cultureName}] A generator or analyzer crashed:{Environment.NewLine}{report}");
 
 		var toolkitDiagnostic = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
 		Assert.True(toolkitDiagnostic.Id == expectedId, $"[{cultureName}] Expected {expectedId}:{Environment.NewLine}{report}");
@@ -1637,6 +1713,17 @@ public class MisuseDiagnosticTests
 		Assert.Contains(result.Sources.Values, generated => generated.Contains(expectedText, StringComparison.Ordinal));
 	}
 
+	// The generators normalize the whitespace of the generated file, which spreads a switch expression or a property pattern over several lines.
+	static void AssertGeneratedCodeContainsIgnoringWhitespace(string cultureName, string source, string expectedText)
+	{
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+		var expectedTextWithoutWhitespace = RemoveWhitespace(expectedText);
+
+		Assert.Contains(result.Sources.Values, generated => RemoveWhitespace(generated).Contains(expectedTextWithoutWhitespace, StringComparison.Ordinal));
+	}
+
+	static string RemoveWhitespace(string text) => string.Concat(text.Where(static character => !char.IsWhiteSpace(character)));
+
 	static void AssertGeneratedCodeContains(string cultureName, IReadOnlyList<UserSourceFile> sourceFiles, string expectedText, IReadOnlyList<MetadataReference>? extraReferences = null)
 	{
 		var result = GeneratedCodeCompilation.Run(sourceFiles, cultureName, TestContext.Current.CancellationToken, extraReferences);
@@ -1656,7 +1743,7 @@ public class MisuseDiagnosticTests
 		var result = GeneratedCodeCompilation.Run(sourceFiles, cultureName, TestContext.Current.CancellationToken, extraReferences);
 		var report = FormatReport(result);
 
-		Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal) || diagnostic.Id is "CS8785"), $"[{cultureName}] Unexpected toolkit diagnostic:{Environment.NewLine}{report}");
+		Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal) || diagnostic.Id is "CS8785" or analyzerCrashedId), $"[{cultureName}] Unexpected toolkit diagnostic:{Environment.NewLine}{report}");
 		Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error), $"[{cultureName}] The code does not compile:{Environment.NewLine}{report}");
 	}
 
@@ -1665,7 +1752,7 @@ public class MisuseDiagnosticTests
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, languageVersion: languageVersion);
 		var report = FormatReport(result);
 
-		Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal) || diagnostic.Id is "CS8785"), $"[{cultureName}] Unexpected toolkit diagnostic:{Environment.NewLine}{report}");
+		Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal) || diagnostic.Id is "CS8785" or analyzerCrashedId), $"[{cultureName}] Unexpected toolkit diagnostic:{Environment.NewLine}{report}");
 		Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error), $"[{cultureName}] The code does not compile:{Environment.NewLine}{report}");
 	}
 

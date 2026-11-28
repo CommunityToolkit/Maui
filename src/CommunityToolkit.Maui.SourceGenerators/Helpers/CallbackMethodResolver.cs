@@ -68,8 +68,8 @@ static class CallbackMethodResolver
 			return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName));
 		}
 
-		// Roslyn throws a NullReferenceException (CS8785, all generator output lost) when a speculatively bound expression contains nameof(...), so such a string is left as written like 17.0.0 did.
-		if (ContainsNameofInvocation(parsedName))
+		// Roslyn throws (CS8785 in a generator, AD0001 in an analyzer) when it binds nameof(...), a declared variable such as "out var x" or "is int i", or a switch expression speculatively at the type-body position, so such a string is left as written like 17.0.0 did.
+		if (!CanBeBoundSpeculatively(parsedName))
 		{
 			return (name, null);
 		}
@@ -243,8 +243,8 @@ static class CallbackMethodResolver
 		return new(name, diagnostic, CanAnotherGeneratorAddMethodToReceiver(semanticModel, lookupPosition, parsedExpression, cancellationToken));
 	}
 
-	static bool ContainsNameofInvocation(ExpressionSyntax parsedName) =>
-		parsedName.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any(static invocation => invocation.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" });
+	static bool CanBeBoundSpeculatively(ExpressionSyntax parsedName) =>
+		!parsedName.DescendantNodesAndSelf().Any(static node => node is VariableDesignationSyntax or SwitchExpressionSyntax or InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" } });
 
 	// Only a plain member name, optionally behind type or member names, can be declared by code another generator writes.
 	static bool IsMemberName(ExpressionSyntax expression) => expression switch
@@ -388,7 +388,8 @@ static class CallbackMethodResolver
 			return true;
 		}
 
-		if (symbol is INamedTypeSymbol type && IsHostOrItsBaseOrEnclosingType(type, hostType))
+		// C# finds a base type's members and nested types by simple name, but not the base type's own name, which needs a using directive the generated file may not repeat.
+		if (symbol is INamedTypeSymbol type && IsHostOrEnclosingType(type, hostType))
 		{
 			return true;
 		}
@@ -531,6 +532,19 @@ static class CallbackMethodResolver
 	// Only members the generated partial type sees by simple name count; members imported with "using static" are handled by the caller.
 	static bool IsDeclaredInHostOrItsBasesOrEnclosingTypes(ISymbol symbol, INamedTypeSymbol hostType) =>
 		symbol.ContainingType is not null && IsHostOrItsBaseOrEnclosingType(symbol.ContainingType, hostType);
+
+	static bool IsHostOrEnclosingType(INamedTypeSymbol type, INamedTypeSymbol hostType)
+	{
+		for (var enclosingType = hostType; enclosingType is not null; enclosingType = enclosingType.ContainingType)
+		{
+			if (SymbolEqualityComparer.Default.Equals(enclosingType.OriginalDefinition, type.OriginalDefinition))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
 
 	static bool IsHostOrItsBaseOrEnclosingType(INamedTypeSymbol type, INamedTypeSymbol hostType)
 	{
