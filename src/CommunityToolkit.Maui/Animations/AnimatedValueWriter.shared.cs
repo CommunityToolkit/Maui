@@ -19,6 +19,9 @@ sealed class AnimatedValueWriter
 	// A run's write of the value shown lands in the drain without a PropertyChanged, so the box a PropertyChanging finds can be that write's, at the handler's specificity
 	readonly List<object> boxesWrittenInTheCurrentWrite = [];
 
+	// A plain TwoWay binding writes each value it is given back over the view, behind the drain's later writes, so it can show again a value that this write already showed
+	readonly List<double> valuesShownInTheCurrentWrite = [];
+
 	// A run that an earlier PropertyChanged handler starts inside the write writes the value that PropertyChanged shows, but BindableObject queues it behind that write,
 	// where it lands without a PropertyChanged: until another value shows, a PropertyChanged that shows it is another writer's
 	readonly List<int> indicesOfTheRunsWritesQueuedAtTheValueShown = [];
@@ -91,6 +94,7 @@ sealed class AnimatedValueWriter
 	// .NET MAUI removes the handler's entry before it stores a lower write and raises PropertyChanging (M2), so a PropertyChanging inside the run's write that finds another box
 	// than the last PropertyChanged showed comes from a local or VisualState value, which stays under the runs' writes (AnimationWriteContract.md, Other writer)
 	bool doesTheNextChangeRankBelowTheRunsWrites;
+	bool doesTheNextChangeFindTheBoxLastShown;
 
 	// A TwoWay binding stores its own answers at the handler's specificity, over the frame (M1), so they leave nothing under the runs' writes
 	bool doTheAnswersRankBelowTheRunsWrites;
@@ -332,6 +336,7 @@ sealed class AnimatedValueWriter
 			hasTheRunsLastWriteBeenAnsweredAtTheHandlersSpecificity = false;
 			hasTheRunsLastWriteBeenAnsweredBelowIt = false;
 			wasTheRunsLastWriteAnsweredWithinRoundOffBelowIt = false;
+			doesTheNextChangeRankBelowTheRunsWrites = false;
 		}
 		else if (valueBeforeWrite is double shownValue && shownValue == value)
 		{
@@ -362,6 +367,7 @@ sealed class AnimatedValueWriter
 				wasWrittenAgainByTheRuns = valuesWrittenInTheCurrentWrite.LastIndexOf(value) > 0 || valuesWrittenInTheCurrentWrite.LastIndexOf(ReadValue()) > 0;
 				valuesWrittenInTheCurrentWrite.Clear();
 				boxesWrittenInTheCurrentWrite.Clear();
+				valuesShownInTheCurrentWrite.Clear();
 				indicesOfTheRunsWritesQueuedAtTheValueShown.Clear();
 			}
 		}
@@ -446,6 +452,14 @@ sealed class AnimatedValueWriter
 		var isAnAnswerToTheRunsWrite = writeDepth > 0 && storedValueOfTheFirstPropertyChangedInTheCurrentWrite is not null && !isALaterCallOfAPropertyChangedAlreadySeen
 			&& (doesTheChangeRankBelowTheRunsWrites ? answersAwaitedBelowTheRunsWrites : answersAwaitedAtTheHandlersSpecificity) > 0;
 		var isTheWritesFirstPropertyChanged = writeDepth > 0 && storedValueOfTheFirstPropertyChangedInTheCurrentWrite is null;
+		// Under a writer that answers below the runs' writes, a value this write already showed and that lands over the view is a binding's write-back of a value counted then
+		var isAWriteBackOfAValueAlreadyCounted = writeDepth > 0 && !isALaterCallOfAPropertyChangedAlreadySeen && doesTheNextChangeFindTheBoxLastShown
+			&& doesAWriterAnswerEveryValue && doTheAnswersRankBelowTheRunsWrites && valuesShownInTheCurrentWrite.Contains(notifiedValue);
+
+		if (writeDepth > 0)
+		{
+			valuesShownInTheCurrentWrite.Add(notifiedValue);
+		}
 
 		if (writeDepth > 0 && storedValueOfTheFirstPropertyChangedInTheCurrentWrite is null)
 		{
@@ -458,7 +472,7 @@ sealed class AnimatedValueWriter
 		indicesOfTheRunsWritesQueuedAtTheValueShown.RemoveAll(index => valuesWrittenInTheCurrentWrite[index] != notifiedValue);
 		isTheLastNotifiedChangeTheRunsOwn = !hasAHandlerRevealedTheFramesValue && IsTheRunsOwnChange(notifiedValue);
 
-		if (!isTheLastNotifiedChangeTheRunsOwn)
+		if (!isTheLastNotifiedChangeTheRunsOwn && !isAWriteBackOfAValueAlreadyCounted)
 		{
 			if (writeDepth is 0 && doesTheNextWriteOutsideTheRunsWritesRankBelowTheHandlersSpecificity)
 			{
@@ -489,7 +503,7 @@ sealed class AnimatedValueWriter
 
 			DecideAgainWhetherABindingWritesBack();
 		}
-		else if (writeDepth > 0)
+		else if (writeDepth > 0 && isTheLastNotifiedChangeTheRunsOwn)
 		{
 			// A run that wrote again inside the write gets its own answer
 			if (!isTheWritesFirstPropertyChanged)
@@ -507,7 +521,6 @@ sealed class AnimatedValueWriter
 			}
 		}
 
-		doesTheNextChangeRankBelowTheRunsWrites = false;
 		doesTheNextWriteOutsideTheRunsWritesRankBelowTheHandlersSpecificity = false;
 	}
 
@@ -526,7 +539,13 @@ sealed class AnimatedValueWriter
 			return;
 		}
 
-		doesTheNextChangeRankBelowTheRunsWrites = !IsSameStoredValue(storedValue, lastSeenValue) && !boxesWrittenInTheCurrentWrite.Exists(box => ReferenceEquals(box, storedValue));
+		// A write that finds the box last shown lands over that value or in its place: under a writer that answers below the runs' writes, its second answer
+		// in one drain replaces its first, while a binding's queued answer still lands over a value that a ClearValue revealed
+		var isTheBoxOfTheRuns = boxesWrittenInTheCurrentWrite.Exists(box => ReferenceEquals(box, storedValue));
+		var doesTheChangeReplaceALowerValue = doesTheNextChangeRankBelowTheRunsWrites && doesAWriterAnswerEveryValue && doTheAnswersRankBelowTheRunsWrites;
+		doesTheNextChangeFindTheBoxLastShown = IsSameStoredValue(storedValue, lastSeenValue);
+		doesTheNextChangeRankBelowTheRunsWrites = !isTheBoxOfTheRuns && (!doesTheNextChangeFindTheBoxLastShown || doesTheChangeReplaceALowerValue);
+
 		valueFoundUnderTheRunsWritesByTheNextChange = (double)storedValue;
 	}
 
