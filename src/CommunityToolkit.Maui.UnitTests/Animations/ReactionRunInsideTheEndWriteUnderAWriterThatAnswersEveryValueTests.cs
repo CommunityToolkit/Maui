@@ -379,11 +379,9 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 			{
 				foreach (var ending in Enum.GetValues<Ending>().Where(ending => CanEnd(animation, ending)))
 				{
-					// A handler that writes every value it is shown keeps .NET MAUI's own animations, started inside a write with the system's animations off, cycling
-					// through their queued values for good, so those rows never end
-					foreach (var reactionStop in Enum.GetValues<ReactionStop>().Where(reactionStop => reactionStop is not ReactionStop.SystemAnimationsSwitchedOffAsItStarts || answerer is not Answerer.HandlerThatSnapsEveryValue))
+					foreach (var reactionStop in Enum.GetValues<ReactionStop>())
 					{
-						foreach (var frameTiming in Enum.GetValues<FrameTiming>())
+						foreach (var frameTiming in Enum.GetValues<FrameTiming>().Where(frameTiming => !DoesMauiKeepTheQueuedKeyframesCycling(animation, answerer, reactionStop, frameTiming)))
 						{
 							rows.Add(animation.ToString(), answerer, ending, reactionStop, frameTiming);
 						}
@@ -394,6 +392,12 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 
 		return rows;
 	}
+
+	// A seeker that plays every keyframe at once inside the end write, with the system's animations off or at Length 0 inside Start, queues them all in one drain, where a handler
+	// that writes every value it is shown keeps two different queued values cycling for good: .NET MAUI's own FadeToAsync started inside a write livelocks there the same way
+	static bool DoesMauiKeepTheQueuedKeyframesCycling(MatrixAnimation animation, Answerer answerer, ReactionStop reactionStop, FrameTiming frameTiming) =>
+		answerer is Answerer.HandlerThatSnapsEveryValue && MatrixAnimations.GetKind(animation) is not AnimatedPropertyKind.ToAnimation
+		&& (reactionStop is ReactionStop.SystemAnimationsSwitchedOffAsItStarts || (reactionStop is ReactionStop.LengthOfZero && frameTiming is FrameTiming.TickerRestartsInsideStart));
 
 	static TheoryData<string, Answerer, Ending, Reaction, string> BuildSameAnimationRows()
 	{
