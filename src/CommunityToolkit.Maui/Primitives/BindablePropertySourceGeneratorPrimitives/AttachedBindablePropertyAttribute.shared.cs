@@ -48,7 +48,7 @@ namespace CommunityToolkit.Maui;
 /// <para><b>XAML in the same project</b></para>
 /// <para>
 /// The XAML source generator of .NET MAUI 11 cannot see members that another source generator writes.
-/// XAML in the project that contains the class then fails to build for the attached property (<c>MAUIX2002</c>).
+/// XAML in the project that contains the class then fails to build for the attached property (<c>MAUIX2002</c>, or <c>CS0120</c> for an <c>{x:Static}</c> that names the field).
 /// To avoid this, declare the field and the getter yourself, and the generator assigns the field and writes the getter body:
 /// <c>public static readonly BindableProperty RatingProperty;</c> (or <c>= CreateRatingProperty();</c>) and <c>public static partial int GetRating(BindableObject bindable);</c>.
 /// <c>Set{PropertyName}</c> may be declared the same way, and a getter or setter you write in full is left alone.

@@ -59,7 +59,7 @@ static class DeclaredBindablePropertyFields
 	/// Whether the regular generator writes the host's one static constructor, which the attached generator then leaves to it.
 	/// A property counts only when the regular generator really generates it.
 	/// </summary>
-	public static bool RegularPropertiesNeedStaticConstructor(INamedTypeSymbol host, SemanticModel semanticModel, CancellationToken cancellationToken)
+	public static bool DoRegularPropertiesNeedStaticConstructor(INamedTypeSymbol host, SemanticModel semanticModel, CancellationToken cancellationToken)
 	{
 		foreach (var property in host.GetMembers().OfType<IPropertySymbol>())
 		{

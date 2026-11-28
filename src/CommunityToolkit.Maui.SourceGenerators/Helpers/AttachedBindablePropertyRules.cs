@@ -99,19 +99,20 @@ static class AttachedBindablePropertyRules
 			return false;
 		}
 
-		return DeclaredBindablePropertyFields.Find(hostSymbol, propertyName) is not IFieldSymbol declaredField
-			|| IsDeclaredFieldValid(attributeData, hostSymbol, declaredField, propertyName, typeArgument, attributeLocation, diagnostics, cancellationToken);
-	}
-
-	// Only a partial getter or setter asks the generator to implement it; a method the user wrote in full is left alone, so only its generated twin could clash.
-	static bool IsDeclaredFieldValid(AttributeData attributeData, INamedTypeSymbol hostSymbol, IFieldSymbol declaredField, string propertyName, ITypeSymbol typeArgument, Location? attributeLocation, List<Diagnostic> diagnostics, CancellationToken cancellationToken)
-	{
-		if (DeclaredBindablePropertyFields.GetBlockingDiagnostic(hostSymbol, declaredField, propertyName, attributeLocation, cancellationToken) is Diagnostic fieldDiagnostic)
+		var declaredField = DeclaredBindablePropertyFields.Find(hostSymbol, propertyName);
+		if (declaredField is not null && DeclaredBindablePropertyFields.GetBlockingDiagnostic(hostSymbol, declaredField, propertyName, attributeLocation, cancellationToken) is Diagnostic fieldDiagnostic)
 		{
 			diagnostics.Add(fieldDiagnostic);
 			return false;
 		}
 
+		return AreDeclaredAccessorsValid(attributeData, hostSymbol, propertyName, typeArgument, attributeLocation, diagnostics)
+			&& ReportIgnoredSettings(attributeData, hostSymbol, declaredField, propertyName, attributeLocation, diagnostics);
+	}
+
+	// Only a partial getter or setter asks the generator to implement it, with or without a declared field; a method the user wrote in full is left alone, so only its generated twin could clash.
+	static bool AreDeclaredAccessorsValid(AttributeData attributeData, INamedTypeSymbol hostSymbol, string propertyName, ITypeSymbol typeArgument, Location? attributeLocation, List<Diagnostic> diagnostics)
+	{
 		var isNullable = IsNullableArgumentSet(attributeData);
 		var displayType = typeArgument.ToDisplayString();
 		var expectedType = typeArgument.IsValueType && isNullable && !IsNullableValueType(typeArgument) ? displayType + "?" : displayType;
@@ -129,11 +130,19 @@ static class AttachedBindablePropertyRules
 			return false;
 		}
 
-		foreach (var ignoredSettingName in ignoredSettingsForDeclaredField)
+		return true;
+	}
+
+	static bool ReportIgnoredSettings(AttributeData attributeData, INamedTypeSymbol hostSymbol, IFieldSymbol? declaredField, string propertyName, Location? attributeLocation, List<Diagnostic> diagnostics)
+	{
+		if (declaredField is not null)
 		{
-			if (HasNamedArgument(attributeData, ignoredSettingName))
+			foreach (var ignoredSettingName in ignoredSettingsForDeclaredField)
 			{
-				diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.AttributeSettingIgnoredForDeclaredField, attributeLocation, ignoredSettingName, propertyName, declaredField.Name));
+				if (HasNamedArgument(attributeData, ignoredSettingName))
+				{
+					diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.AttributeSettingIgnoredForDeclaredField, attributeLocation, ignoredSettingName, propertyName, declaredField.Name));
+				}
 			}
 		}
 

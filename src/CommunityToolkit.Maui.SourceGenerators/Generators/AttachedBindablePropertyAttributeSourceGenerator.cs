@@ -150,7 +150,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		foreach (var info in value.BindableProperties.AsImmutableArray())
 		{
-			if (info.DeclaresBindablePropertyField)
+			if (info.IsBindablePropertyFieldDeclared)
 			{
 				GenerateAttachedBindablePropertyForDeclaredField(sb, in info, fullDeclaringType);
 			}
@@ -196,18 +196,20 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			: $"global::{classInfo.ContainingNamespace}.{classInfo.ContainingTypes}.{classNameWithGenerics}";
 	}
 
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	static void GenerateAttachedReadOnlyBindableProperty(StringBuilder sb, in AttachedBindablePropertyModel info, in string fullDeclaringType)
+	static void AppendKeyDocumentation(StringBuilder sb, in AttachedBindablePropertyModel info)
 	{
-		var formattedReturnType = info.FormattedReturnTypeName;
-		var nonNullableFormattedType = info.NonNullableTypeOfName;
-
 		sb.Append("/// <summary>\r\n/// Key that sets the read-only ")
 			.Append(info.PropertyName)
 			.Append(" attached property, for example bindable.SetValue(")
 			.Append(info.BindablePropertyKeyName)
-			.Append(", value).\r\n/// </summary>\r\n")
-			.Append("static readonly global::Microsoft.Maui.Controls.BindablePropertyKey ")
+			.Append(", value).\r\n/// </summary>\r\n");
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	static void GenerateAttachedReadOnlyBindableProperty(StringBuilder sb, in AttachedBindablePropertyModel info, in string fullDeclaringType)
+	{
+		AppendKeyDocumentation(sb, in info);
+		sb.Append("static readonly global::Microsoft.Maui.Controls.BindablePropertyKey ")
 			.Append(info.BindablePropertyKeyName)
 			.Append(" = \n");
 		AppendCreateAttachedReadOnlyExpression(sb, in info, fullDeclaringType);
@@ -226,25 +228,12 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			.Append(info.BindablePropertyKeyName)
 			.Append(".BindableProperty;\n");
 
-		// Generate Get method
-		if (info.GetterAccessibility is not null)
-		{
-			GenerateGetter(sb, info.EffectiveGetterMethodXmlDocumentation, info.GetterAccessibility, formattedReturnType, info.PropertyName, info.BindablePropertyName);
-		}
-
-		// Generate Set method
-		if (info.SetterAccessibility is not null)
-		{
-			GenerateSetter(sb, info.EffectiveSetterMethodXmlDocumentation, info.SetterAccessibility, formattedReturnType, info.PropertyName, info.BindablePropertyName, info.BindablePropertyKeyName, info.IsReadOnlyBindableProperty);
-		}
+		AppendAccessors(sb, in info);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static void GenerateAttachedBindableProperty(StringBuilder sb, in AttachedBindablePropertyModel info, string fullDeclaringType)
 	{
-		var formattedReturnType = info.FormattedReturnTypeName;
-		var nonNullableFormattedType = info.NonNullableTypeOfName;
-
 		// Generate BindableProperty
 		sb.Append(info.EffectiveBindablePropertyXmlDocumentation)
 			.Append("\r\n");
@@ -258,18 +247,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		AppendCreateAttachedExpression(sb, in info, fullDeclaringType);
 		sb.Append(";\n\n");
 
-		// Generate Get method
-		if (info.GetterAccessibility is not null)
-		{
-
-			GenerateGetter(sb, info.EffectiveGetterMethodXmlDocumentation, info.GetterAccessibility, formattedReturnType, info.PropertyName, info.BindablePropertyName);
-		}
-
-		// Generate Set method
-		if (info.SetterAccessibility is not null)
-		{
-			GenerateSetter(sb, info.EffectiveSetterMethodXmlDocumentation, info.SetterAccessibility, formattedReturnType, info.PropertyName, info.BindablePropertyName, info.BindablePropertyKeyName, info.IsReadOnlyBindableProperty);
-		}
+		AppendAccessors(sb, in info);
 	}
 
 	static void AppendCreateAttachedExpression(StringBuilder sb, in AttachedBindablePropertyModel info, string fullDeclaringType)
@@ -312,7 +290,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 	// The field and the partial accessors are the user's, so only what they leave out is written.
 	static void GenerateAttachedBindablePropertyForDeclaredField(StringBuilder sb, in AttachedBindablePropertyModel info, string fullDeclaringType)
 	{
-		if (info.IsReadOnlyBindableProperty && info.UsesFactoryForDeclaredField)
+		if (info.IsReadOnlyBindableProperty && info.ShouldUseFactoryForDeclaredField)
 		{
 			// Static field initializers of a partial type run in an undefined order across files, so the key lives in a holder class that initializes on first use.
 			var keyHolderName = $"__{info.PropertyName}PropertyKeyHolder";
@@ -320,28 +298,37 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 				.Append("public static readonly global::Microsoft.Maui.Controls.BindablePropertyKey Key = \n");
 			AppendCreateAttachedReadOnlyExpression(sb, in info, fullDeclaringType);
 			sb.Append(";\n}\n\n");
+			AppendKeyDocumentation(sb, in info);
 			sb.Append("static global::Microsoft.Maui.Controls.BindablePropertyKey ").Append(info.BindablePropertyKeyName).Append(" => ").Append(keyHolderName).Append(".Key;\n\n");
 			sb.Append("static ").Append(bindablePropertyFullName).Append(" Create").Append(info.BindablePropertyName).Append("() => ").Append(info.BindablePropertyKeyName).Append(".BindableProperty;\n\n");
 		}
 		else if (info.IsReadOnlyBindableProperty)
 		{
+			AppendKeyDocumentation(sb, in info);
 			sb.Append("static readonly global::Microsoft.Maui.Controls.BindablePropertyKey ").Append(info.BindablePropertyKeyName).Append(" = \n");
 			AppendCreateAttachedReadOnlyExpression(sb, in info, fullDeclaringType);
 			sb.Append(";\n\n");
 		}
-		else if (info.UsesFactoryForDeclaredField)
+		else if (info.ShouldUseFactoryForDeclaredField)
 		{
 			sb.Append("static ").Append(bindablePropertyFullName).Append(" Create").Append(info.BindablePropertyName).Append("() =>\n");
 			AppendCreateAttachedExpression(sb, in info, fullDeclaringType);
 			sb.Append(";\n\n");
 		}
 
+		AppendAccessors(sb, in info);
+	}
+
+	// A partial accessor the user declared is implemented with the declaration's own accessibility and types; one the user wrote in full is left alone.
+	static void AppendAccessors(StringBuilder sb, in AttachedBindablePropertyModel info)
+	{
 		var getterAccessibility = info.DeclaredGetterAccessibility ?? info.GetterAccessibility;
-		if (getterAccessibility is not null && !info.UserImplementsGetter)
+		if (getterAccessibility is not null && !info.IsGetterImplementedByUser)
 		{
 			if (info.DeclaredGetterAccessibility is not null)
 			{
-				sb.Append(getterAccessibility).Append("static partial ").Append(info.FormattedReturnTypeName).Append(" Get").Append(info.PropertyName).Append('(').Append(info.DeclaredGetterIsExtension ? "this " : string.Empty).Append(bindableObjectFullName).Append(" bindable)\n{\n").Append(nullBindableGuard).Append("return (").Append(info.FormattedReturnTypeName).Append(")bindable.GetValue(").Append(info.BindablePropertyName).Append(");\n}\n\n");
+				var returnType = info.DeclaredGetterTypeName;
+				sb.Append(getterAccessibility).Append("static ").Append(info.DeclaredGetterNewKeywordText).Append("partial ").Append(returnType).Append(" Get").Append(info.PropertyName).Append('(').Append(info.IsDeclaredGetterAnExtension ? "this " : string.Empty).Append(bindableObjectFullName).Append(" bindable)\n{\n").Append(nullBindableGuard).Append("return (").Append(returnType).Append(")bindable.GetValue(").Append(info.BindablePropertyName).Append(");\n}\n\n");
 			}
 			else
 			{
@@ -350,11 +337,11 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		}
 
 		var setterAccessibility = info.DeclaredSetterAccessibility ?? info.SetterAccessibility;
-		if (setterAccessibility is not null && !info.UserImplementsSetter)
+		if (setterAccessibility is not null && !info.IsSetterImplementedByUser)
 		{
 			if (info.DeclaredSetterAccessibility is not null)
 			{
-				sb.Append(setterAccessibility).Append("static partial void Set").Append(info.PropertyName).Append('(').Append(info.DeclaredSetterIsExtension ? "this " : string.Empty).Append(bindableObjectFullName).Append(" bindable, ").Append(info.FormattedReturnTypeName).Append(" value)\n{\n").Append(nullBindableGuard).Append("bindable.SetValue(").Append(info.IsReadOnlyBindableProperty ? info.BindablePropertyKeyName : info.BindablePropertyName).Append(", value);\n}\n\n");
+				sb.Append(setterAccessibility).Append("static ").Append(info.DeclaredSetterNewKeywordText).Append("partial void Set").Append(info.PropertyName).Append('(').Append(info.IsDeclaredSetterAnExtension ? "this " : string.Empty).Append(bindableObjectFullName).Append(" bindable, ").Append(info.DeclaredSetterTypeName).Append(" value)\n{\n").Append(nullBindableGuard).Append("bindable.SetValue(").Append(info.IsReadOnlyBindableProperty ? info.BindablePropertyKeyName : info.BindablePropertyName).Append(", value);\n}\n\n");
 			}
 			else
 			{
@@ -524,8 +511,8 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		Func<IMethodSymbol, bool> getterMatches = method => IsGetterSignatureValid(method, typeArg, isDeclaringTypeNullable);
 		Func<IMethodSymbol, bool> setterMatches = method => IsSetterSignatureValid(method, typeArg, isDeclaringTypeNullable);
-		var declaredGetter = declaredField is null ? null : GetDeclaredPartialAccessor(hostSymbol, "Get" + propertyName, getterMatches, cancellationToken);
-		var declaredSetter = declaredField is null ? null : GetDeclaredPartialAccessor(hostSymbol, "Set" + propertyName, setterMatches, cancellationToken);
+		var declaredGetter = GetDeclaredPartialAccessor(hostSymbol, "Get" + propertyName, getterMatches, static method => method.ReturnType, cancellationToken);
+		var declaredSetter = GetDeclaredPartialAccessor(hostSymbol, "Set" + propertyName, setterMatches, static method => method.Parameters[1].Type, cancellationToken);
 
 		var shouldPostpendNullable = ShouldPostpendNullableToType(typeArg, isDeclaringTypeNullable);
 		var defaultValue = GetDefaultValueString(attributeData, typeArg, shouldPostpendNullable);
@@ -577,11 +564,15 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			declaredField is not null && DeclaredBindablePropertyFields.IsInitialized(declaredField, cancellationToken),
 			declaredGetter?.Accessibility,
 			declaredSetter?.Accessibility,
-			declaredField is not null && IsUserImplemented(declaredGetter, hostSymbol, "Get" + propertyName, getterMatches),
-			declaredField is not null && IsUserImplemented(declaredSetter, hostSymbol, "Set" + propertyName, setterMatches),
-			declaredField is not null && DeclaredBindablePropertyFields.RegularPropertiesNeedStaticConstructor(hostSymbol, semanticModel, cancellationToken),
+			IsUserImplemented(declaredGetter, hostSymbol, "Get" + propertyName, getterMatches),
+			IsUserImplemented(declaredSetter, hostSymbol, "Set" + propertyName, setterMatches),
+			declaredField is not null && DeclaredBindablePropertyFields.DoRegularPropertiesNeedStaticConstructor(hostSymbol, semanticModel, cancellationToken),
 			declaredGetter?.IsExtension ?? false,
-			declaredSetter?.IsExtension ?? false
+			declaredSetter?.IsExtension ?? false,
+			declaredGetter?.TypeName ?? string.Empty,
+			declaredSetter?.TypeName ?? string.Empty,
+			declaredGetter?.NewKeywordText ?? string.Empty,
+			declaredSetter?.NewKeywordText ?? string.Empty
 		);
 
 		return true;
@@ -597,7 +588,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 	static bool IsUserImplemented(DeclaredPartialAccessor? declaredPartial, INamedTypeSymbol hostSymbol, string methodName, Func<IMethodSymbol, bool> matchesGeneratedSignature) =>
 		declaredPartial?.IsImplementedByUser is true || hostSymbol.GetMembers(methodName).OfType<IMethodSymbol>().Any(method => !method.IsPartialDefinition && matchesGeneratedSignature(method));
 
-	static DeclaredPartialAccessor? GetDeclaredPartialAccessor(INamedTypeSymbol hostSymbol, string methodName, Func<IMethodSymbol, bool> matchesGeneratedSignature, CancellationToken cancellationToken)
+	static DeclaredPartialAccessor? GetDeclaredPartialAccessor(INamedTypeSymbol hostSymbol, string methodName, Func<IMethodSymbol, bool> matchesGeneratedSignature, Func<IMethodSymbol, ITypeSymbol> getValueType, CancellationToken cancellationToken)
 	{
 		var declaration = hostSymbol.GetMembers(methodName).OfType<IMethodSymbol>().FirstOrDefault(method => method.IsPartialDefinition && matchesGeneratedSignature(method));
 		if (declaration is null)
@@ -606,13 +597,17 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		}
 
 		// A partial method without an access modifier is implicitly private and its implementation must not state one either.
-		var hasExplicitAccessibility = declaration.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(cancellationToken) is MethodDeclarationSyntax methodSyntax
-			&& methodSyntax.Modifiers.Any(static modifier => modifier.Kind() is SyntaxKind.PublicKeyword or SyntaxKind.InternalKeyword or SyntaxKind.ProtectedKeyword or SyntaxKind.PrivateKeyword);
+		var modifiers = declaration.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(cancellationToken) is MethodDeclarationSyntax methodSyntax ? methodSyntax.Modifiers : default;
+		var hasExplicitAccessibility = modifiers.Any(static modifier => modifier.Kind() is SyntaxKind.PublicKeyword or SyntaxKind.InternalKeyword or SyntaxKind.ProtectedKeyword or SyntaxKind.PrivateKeyword);
 		var accessibility = hasExplicitAccessibility ? SyntaxFacts.GetText(declaration.DeclaredAccessibility) + " " : string.Empty;
-		return new DeclaredPartialAccessor(accessibility, declaration.IsExtensionMethod, declaration.PartialImplementationPart is not null);
+		var newKeywordText = modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.NewKeyword)) ? "new " : string.Empty;
+		return new DeclaredPartialAccessor(accessibility, declaration.IsExtensionMethod, declaration.PartialImplementationPart is not null, newKeywordText, getValueType(declaration).ToDisplayString(declaredTypeDisplayFormat));
 	}
 
-	sealed record DeclaredPartialAccessor(string Accessibility, bool IsExtension, bool IsImplementedByUser);
+	// The implementation must repeat the declaration's type exactly, including nullable annotations, or the compiler reports a mismatch inside the generated file.
+	static readonly SymbolDisplayFormat declaredTypeDisplayFormat = SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+
+	sealed record DeclaredPartialAccessor(string Accessibility, bool IsExtension, bool IsImplementedByUser, string NewKeywordText, string TypeName);
 
 	static bool HasNonEmptyArrayDefaultValue(AttributeData attributeData)
 	{

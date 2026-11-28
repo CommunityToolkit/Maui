@@ -145,7 +145,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 		foreach (var info in value.BindableProperties)
 		{
-			if (info.DeclaresBindablePropertyField)
+			if (info.IsBindablePropertyFieldDeclared)
 			{
 				GenerateDeclaredBindableProperty(sb, in info, bindablePropertyInitHelpersClassName);
 			}
@@ -196,17 +196,22 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		return sb.ToString();
 	}
 
+	static void AppendKeyDocumentation(StringBuilder sb, in BindablePropertyModel info)
+	{
+		sb.Append("/// <summary>\r\n/// Key that sets the read-only <see cref=\"")
+			.Append(GeneratedTypeNames.EscapeIdentifier(info.PropertyName))
+			.Append("\"/> property, for example SetValue(")
+			.Append(info.BindablePropertyKeyName)
+			.Append(", value).\r\n/// </summary>\r\n");
+	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static void GenerateReadOnlyBindableProperty(StringBuilder sb, in BindablePropertyModel info, in string helperClassName)
 	{
 		var sanitizedPropertyName = GeneratedTypeNames.EscapeIdentifier(info.PropertyName);
 
-		sb.Append("/// <summary>\r\n/// Key that sets the read-only <see cref=\"")
-			.Append(sanitizedPropertyName)
-			.Append("\"/> property, for example SetValue(")
-			.Append(info.BindablePropertyKeyName)
-			.Append(", value).\r\n/// </summary>\r\n")
-			.Append("static readonly global::Microsoft.Maui.Controls.BindablePropertyKey ")
+		AppendKeyDocumentation(sb, in info);
+		sb.Append("static readonly global::Microsoft.Maui.Controls.BindablePropertyKey ")
 			.Append(info.BindablePropertyKeyName)
 			.Append(" = \n");
 		AppendCreateExpression(sb, in info, helperClassName, "CreateReadOnly");
@@ -290,7 +295,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 	static void GenerateDeclaredBindableProperty(StringBuilder sb, in BindablePropertyModel info, in string helperClassName)
 	{
-		if (info.IsReadOnlyBindableProperty && info.InitializesDeclaredBindablePropertyField)
+		if (info.IsReadOnlyBindableProperty && info.IsDeclaredBindablePropertyFieldInitialized)
 		{
 			// Static field initializers of a partial type run in an undefined order across files, so the key lives in a holder class that initializes on first use.
 			var keyHolderName = $"__{info.PropertyName}PropertyKeyHolder";
@@ -298,16 +303,18 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 				.Append("public static readonly global::Microsoft.Maui.Controls.BindablePropertyKey Key = \n");
 			AppendCreateExpression(sb, in info, helperClassName, "CreateReadOnly");
 			sb.Append(";\n}\n\n");
+			AppendKeyDocumentation(sb, in info);
 			sb.Append("static global::Microsoft.Maui.Controls.BindablePropertyKey ").Append(info.BindablePropertyKeyName).Append(" => ").Append(keyHolderName).Append(".Key;\n\n");
 			sb.Append("static ").Append(bindablePropertyFullName).Append(" Create").Append(info.BindablePropertyName).Append("() => ").Append(info.BindablePropertyKeyName).Append(".BindableProperty;\n\n");
 		}
 		else if (info.IsReadOnlyBindableProperty)
 		{
+			AppendKeyDocumentation(sb, in info);
 			sb.Append("static readonly global::Microsoft.Maui.Controls.BindablePropertyKey ").Append(info.BindablePropertyKeyName).Append(" = \n");
 			AppendCreateExpression(sb, in info, helperClassName, "CreateReadOnly");
 			sb.Append(";\n\n");
 		}
-		else if (info.InitializesDeclaredBindablePropertyField)
+		else if (info.IsDeclaredBindablePropertyFieldInitialized)
 		{
 			sb.Append("static ").Append(bindablePropertyFullName).Append(" Create").Append(info.BindablePropertyName).Append("() =>\n");
 			AppendCreateExpression(sb, in info, helperClassName, "Create");
@@ -456,8 +463,8 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			var isInitialized = DeclaredBindablePropertyFields.IsInitialized(declaredField, cancellationToken);
 			bindablePropertyModel = bindablePropertyModel with
 			{
-				DeclaresBindablePropertyField = true,
-				InitializesDeclaredBindablePropertyField = isInitialized,
+				IsBindablePropertyFieldDeclared = true,
+				IsDeclaredBindablePropertyFieldInitialized = isInitialized,
 				AttachedFieldNamesAssignedByStaticConstructor = isInitialized ? ImmutableArray<string>.Empty : DeclaredBindablePropertyFields.GetAttachedFieldNamesAssignedByStaticConstructor(propertySymbol.ContainingType, semanticModel, cancellationToken)
 			};
 		}
