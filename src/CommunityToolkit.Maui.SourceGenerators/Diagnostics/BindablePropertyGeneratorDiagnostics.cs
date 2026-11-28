@@ -231,9 +231,9 @@ static class BindablePropertyGeneratorDiagnostics
 		DiagnosticSeverity.Error,
 		true);
 
-	public static readonly DiagnosticDescriptor AttributeSettingIgnoredForDeclaredField = new(
+	public static readonly DiagnosticDescriptor AttributeSettingIgnoredForDeclaredMember = new(
 		"MCTSG033",
-		"Attribute setting is ignored because the field is declared",
+		"Attribute setting is ignored because the member is declared in source",
 		"'{0}' on the attached property '{1}' is ignored: '{2}' is declared in source, so its accessibility and documentation are the declaration's own",
 		category,
 		DiagnosticSeverity.Info,
@@ -243,6 +243,14 @@ static class BindablePropertyGeneratorDiagnostics
 		"MCTSG034",
 		"Declared bindable property field needs an initializer",
 		"'{0}' declares its own static constructor, so the generator cannot assign '{1}'; initialize it with '= {2}()'",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
+	public static readonly DiagnosticDescriptor AttachedPropertyNameUsedByBindableProperty = new(
+		"MCTSG035",
+		"Attached property has the name of a [BindableProperty] property",
+		"The attached property '{0}' has the same name as the [BindableProperty] property '{0}' of '{1}', so both would create '{0}Property'; rename one of them",
 		category,
 		DiagnosticSeverity.Error,
 		true);
@@ -277,8 +285,9 @@ static class BindablePropertyGeneratorDiagnostics
 		CreateEntry(DeclaredBindablePropertyFieldHasWrongShape),
 		CreateEntry(DeclaredAttachedAccessorSignatureMismatch),
 		CreateEntry(DeclaredBindablePropertyFieldInitializerIsNotTheFactory),
-		CreateEntry(AttributeSettingIgnoredForDeclaredField),
+		CreateEntry(AttributeSettingIgnoredForDeclaredMember),
 		CreateEntry(DeclaredFieldNeedsInitializerBecauseOfStaticConstructor),
+		CreateEntry(AttachedPropertyNameUsedByBindableProperty),
 	]);
 
 	static KeyValuePair<string, DiagnosticDescriptor> CreateEntry(DiagnosticDescriptor descriptor) => new(descriptor.Id, descriptor);

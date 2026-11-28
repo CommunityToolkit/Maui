@@ -14,7 +14,6 @@ static class DeclaredBindablePropertyFields
 	const string generatedFileExtension = ".g.cs";
 	static readonly char[] directorySeparators = ['/', '\\'];
 
-	// The analyzer sees the generators' own output, whose fields are no declaration of the user's.
 	static readonly string[] generatorFolderNames =
 	[
 		"CommunityToolkit.Maui.SourceGenerators.BindablePropertyAttributeSourceGenerator",
@@ -128,8 +127,9 @@ static class DeclaredBindablePropertyFields
 	static bool HasStaticConstructorWrittenByUser(INamedTypeSymbol host) =>
 		host.StaticConstructors.Any(static constructor => constructor.DeclaringSyntaxReferences.Length > 0 && !constructor.DeclaringSyntaxReferences.Any(static reference => IsGeneratorOutput(reference.SyntaxTree)));
 
-	static bool IsDeclaredInGeneratorOutput(IFieldSymbol field) =>
-		field.DeclaringSyntaxReferences.Length > 0 && field.DeclaringSyntaxReferences.All(static reference => IsGeneratorOutput(reference.SyntaxTree));
+	// The analyzer sees the generators' own output, whose members are no declaration of the user's.
+	public static bool IsDeclaredInGeneratorOutput(ISymbol symbol) =>
+		symbol.DeclaringSyntaxReferences.Length > 0 && symbol.DeclaringSyntaxReferences.All(static reference => IsGeneratorOutput(reference.SyntaxTree));
 
 	// A user file may be named *.g.cs too, so the folder of the path must be exactly one of the generators'.
 	static bool IsGeneratorOutput(SyntaxTree tree)
