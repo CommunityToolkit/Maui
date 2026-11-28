@@ -20,7 +20,7 @@ public class AttachedPropertyTypeAccessibilityTests
 
 		""";
 
-	public static TheoryData<string, string, string> TypeArgumentsLessAccessibleThanTheGeneratedAccessors => new()
+	public static TheoryData<string, string, string, string> TypeArgumentsLessAccessibleThanTheGeneratedAccessors => new()
 	{
 		{
 			"internal enum on a public host",
@@ -32,7 +32,8 @@ public class AttachedPropertyTypeAccessibilityTests
 				{
 				}
 				""",
-			"Mode"
+			"Mode",
+			"GetterAccessibility and SetterAccessibility"
 		},
 		{
 			"private nested enum through a constructor attribute",
@@ -47,7 +48,8 @@ public class AttachedPropertyTypeAccessibilityTests
 					}
 				}
 				""",
-			"Secret"
+			"Secret",
+			"GetterAccessibility and SetterAccessibility"
 		},
 		// The enum itself is public, so a fix that reads only the type's declared accessibility misses it.
 		{
@@ -63,7 +65,8 @@ public class AttachedPropertyTypeAccessibilityTests
 				{
 				}
 				""",
-			"Mode"
+			"Mode",
+			"GetterAccessibility and SetterAccessibility"
 		},
 		{
 			"public generic type with an internal type argument",
@@ -75,7 +78,8 @@ public class AttachedPropertyTypeAccessibilityTests
 				{
 				}
 				""",
-			"Mode"
+			"Mode",
+			"GetterAccessibility and SetterAccessibility"
 		},
 		// Only Set{Name} is still public, so a fix that checks only the getter misses it.
 		{
@@ -88,7 +92,8 @@ public class AttachedPropertyTypeAccessibilityTests
 				{
 				}
 				""",
-			"Mode"
+			"Mode",
+			"SetterAccessibility"
 		},
 	};
 
@@ -170,7 +175,7 @@ public class AttachedPropertyTypeAccessibilityTests
 
 	[Theory]
 	[CultureMemberData(nameof(TypeArgumentsLessAccessibleThanTheGeneratedAccessors))]
-	public void TypeArgumentLessAccessibleThanTheGeneratedAccessors_IsReportedOnTheAttribute_InsteadOfBreakingTheGeneratedFile(string cultureName, string caseName, string source, string lessAccessibleTypeName)
+	public void TypeArgumentLessAccessibleThanTheGeneratedAccessors_IsReportedOnTheAttribute_InsteadOfBreakingTheGeneratedFile(string cultureName, string caseName, string source, string lessAccessibleTypeName, string expectedSettingNames)
 	{
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
@@ -188,7 +193,7 @@ public class AttachedPropertyTypeAccessibilityTests
 			Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, diagnostic.FilePath);
 			Assert.Equal(attributeLine, diagnostic.LineSpan.Start.Line);
 			Assert.Contains(lessAccessibleTypeName, diagnostic.Text, StringComparison.Ordinal);
-			Assert.Contains("Accessibility", diagnostic.Text, StringComparison.Ordinal);
+			Assert.Contains(expectedSettingNames, diagnostic.Text, StringComparison.Ordinal);
 		});
 	}
 

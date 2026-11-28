@@ -128,7 +128,6 @@ static class AttachedBindablePropertyRules
 		return true;
 	}
 
-	// The compiler reports CS0050 and CS0051 inside the generated file otherwise, where the user would not look for the cause.
 	static bool IsGetterDeclaredByUser(INamedTypeSymbol hostSymbol, string propertyName, ITypeSymbol typeArgument, bool isNullable) =>
 		FindDeclaredPartialAccessorCandidates(hostSymbol, "Get" + propertyName, parameterCount: 1).Any()
 		|| FindMethodsWrittenInFull(hostSymbol, "Get" + propertyName).Any(method => IsGetterSignatureValid(method, typeArgument, isNullable));
@@ -137,6 +136,7 @@ static class AttachedBindablePropertyRules
 		FindDeclaredPartialAccessorCandidates(hostSymbol, "Set" + propertyName, parameterCount: 2).Any()
 		|| FindMethodsWrittenInFull(hostSymbol, "Set" + propertyName).Any(method => IsSetterSignatureValid(method, typeArgument, isNullable));
 
+	// The compiler reports CS0050 and CS0051 inside the generated file otherwise, where the user would not look for the cause.
 	static bool IsTypeAsAccessibleAsTheGeneratedAccessors(AttributeData attributeData, INamedTypeSymbol hostSymbol, string propertyName, ITypeSymbol typeArgument, Location? attributeLocation, List<Diagnostic> diagnostics)
 	{
 		var typeAccessibility = EffectiveAccessibility.OfTypeIncludingTypeArguments(typeArgument, out var leastAccessibleType);
@@ -149,6 +149,7 @@ static class AttachedBindablePropertyRules
 			(Name: "Set" + propertyName, SettingName: "SetterAccessibility", IsDeclaredByUser: IsSetterDeclaredByUser(hostSymbol, propertyName, typeArgument, isNullable))
 		};
 
+		var tooNarrowAccessors = new List<(string Name, string SettingName)>();
 		foreach (var accessor in generatedAccessors)
 		{
 			if (accessor.IsDeclaredByUser || IsAccessibilityNone(attributeData, accessor.SettingName))
@@ -159,12 +160,23 @@ static class AttachedBindablePropertyRules
 			var accessorAccessibility = EffectiveAccessibility.GetLeastAccessible(hostAccessibility, GetAccessorAccessibility(attributeData, accessor.SettingName));
 			if (!EffectiveAccessibility.IsAtLeastAsAccessibleAs(typeAccessibility, accessorAccessibility))
 			{
-				diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.AttachedPropertyTypeLessAccessibleThanAccessor, attributeLocation, leastAccessibleType.ToDisplayString(), propertyName, accessor.Name, accessor.SettingName));
-				return false;
+				tooNarrowAccessors.Add((accessor.Name, accessor.SettingName));
 			}
 		}
 
-		return true;
+		if (tooNarrowAccessors.Count == 0)
+		{
+			return true;
+		}
+
+		diagnostics.Add(Diagnostic.Create(
+			BindablePropertyGeneratorDiagnostics.AttachedPropertyTypeLessAccessibleThanAccessor,
+			attributeLocation,
+			leastAccessibleType.ToDisplayString(),
+			propertyName,
+			string.Join(" and ", tooNarrowAccessors.Select(accessor => accessor.Name)),
+			string.Join(" and ", tooNarrowAccessors.Select(accessor => accessor.SettingName))));
+		return false;
 	}
 
 	static Accessibility GetAccessorAccessibility(AttributeData attributeData, string accessibilityArgumentName)

@@ -112,6 +112,8 @@ public class FileLocalAttachedHostMergeTests
 			TestContext.Current.CancellationToken);
 
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG014");
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error && !diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
+		AssertGeneratedOnce(result.GetSource("A.H.g.cs"), "TagProperty");
 	}
 
 	static void AssertOnlyTheDuplicateNameIsReported(GeneratedCodeResult result)

@@ -52,7 +52,6 @@ public class DeclarationAnalyzerTests
 		{ "MCTSG026", DiagnosticSeverity.Info, CreateAttachedHost("[AttachedBindableProperty<int>(\"Count\")]", "public record «Host»;") },
 		{ "MCTSG027", DiagnosticSeverity.Error, overrideSource },
 		{ "MCTSG028", DiagnosticSeverity.Error, CreateAttachedHost("[«AttachedBindableProperty<Secret>(\"Value\")»]") + "\nfile class Secret\n{\n}\n" },
-		{ "MCTSG036", DiagnosticSeverity.Error, CreateAttachedHost("[«AttachedBindableProperty<Hidden>(\"Value\")»]") + "\ninternal enum Hidden\n{\n\tA\n}\n" },
 		{ "MCTSG029", DiagnosticSeverity.Error, $"{hostHeader}\nfile partial class Host : View\n{{\n\t[BindableProperty]\n\tpublic partial string «Text» {{ get; set; }}\n}}\n" },
 		{ "MCTSG030", DiagnosticSeverity.Error, CreateDeclaredFieldHost("public static readonly int CaptionProperty;") },
 		{ "MCTSG030", DiagnosticSeverity.Error, CreateDeclaredFieldHost("public static BindableProperty CaptionProperty;") },
@@ -83,6 +82,7 @@ public class DeclarationAnalyzerTests
 		{ "MCTSG034", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "public static readonly BindableProperty LevelProperty;\n\tstatic Host() { }") },
 		{ "MCTSG035", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "[BindableProperty]\n\tpublic partial int Level { get; set; }", "public partial class Host : BindableObject") },
 		{ "MCTSG035", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "public static readonly BindableProperty LevelProperty;\n\t[BindableProperty]\n\tpublic partial int Level { get; set; }", "public partial class Host : BindableObject") },
+		{ "MCTSG036", DiagnosticSeverity.Error, CreateAttachedHost("[«AttachedBindableProperty<Hidden>(\"Value\")»]") + "\ninternal enum Hidden\n{\n\tA\n}\n" },
 	};
 
 	const string creatorIgnoredMembers =
