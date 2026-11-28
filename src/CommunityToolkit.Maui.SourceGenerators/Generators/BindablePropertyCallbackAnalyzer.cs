@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using CommunityToolkit.Maui.SourceGenerators.Helpers;
-using CommunityToolkit.Maui.SourceGenerators.Models;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;

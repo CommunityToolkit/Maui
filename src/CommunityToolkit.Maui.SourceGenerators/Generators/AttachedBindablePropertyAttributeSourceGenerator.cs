@@ -429,13 +429,10 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		var fileLocalHostType = GeneratedTypeNames.FindFileLocalType(hostSymbol);
 		CallbackResolution? callbacks = null;
-		if (!TryValidate(attributeData, hostSymbol, allHostAttributes, cancellationToken, ResolveCallbacksAndCheckTheyCanBeGenerated, []) || callbacks is null)
+		if (!TryValidate(attributeData, hostSymbol, allHostAttributes, cancellationToken, ResolveCallbacksAndCheckTheyCanBeGenerated, [], out var propertyName, out var typeArg) || callbacks is null)
 		{
 			return false;
 		}
-
-		var propertyName = (string)attributeData.ConstructorArguments[0].Value!;
-		var typeArg = attributeData.AttributeClass!.TypeArguments[0];
 
 		var isDeclaringTypeNullable = (bool)(attributeData.NamedArguments.FirstOrDefault(kvp => kvp.Key == "IsNullable").Value.Value ?? false);
 

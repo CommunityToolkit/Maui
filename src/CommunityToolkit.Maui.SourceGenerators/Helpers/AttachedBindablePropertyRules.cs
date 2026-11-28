@@ -12,12 +12,26 @@ namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 /// </summary>
 static class AttachedBindablePropertyRules
 {
+	const int publicAccessModifierValue = 0;
+	const int internalAccessModifierValue = 1;
+	const int protectedInternalAccessModifierValue = 2;
+	const int protectedAccessModifierValue = 3;
+	const int privateProtectedAccessModifierValue = 4;
+	const int noneAccessModifierValue = 6;
+	const string bindablePropertyAccessibilityArgumentName = "BindablePropertyAccessibility";
+	const string validBindablePropertyAccessModifierNames = "Public, Internal, ProtectedInternal, Protected, PrivateProtected, Private";
+	const string validAccessModifierNames = validBindablePropertyAccessModifierNames + ", None";
+
+	static readonly string[] accessibilityArgumentNames = ["GetterAccessibility", "SetterAccessibility", bindablePropertyAccessibilityArgumentName];
+
 	public static Diagnostic CreateNonPartialRecordHostDiagnostic(INamedTypeSymbol hostSymbol) =>
 		Diagnostic.Create(BindablePropertyGeneratorDiagnostics.NonPartialAttachedPropertyRecordHost, hostSymbol.Locations.FirstOrDefault(), hostSymbol.Name);
 
 	// An attribute the compiler already rejects (missing argument or type) yields no diagnostic of ours, because the compiler error is the better message.
-	public static bool TryValidate(AttributeData attributeData, INamedTypeSymbol hostSymbol, ImmutableArray<AttachedAttributeIdentity> allHostAttributes, CancellationToken cancellationToken, Func<bool> canCallbacksBeGenerated, List<Diagnostic> diagnostics)
+	public static bool TryValidate(AttributeData attributeData, INamedTypeSymbol hostSymbol, ImmutableArray<AttachedAttributeIdentity> allHostAttributes, CancellationToken cancellationToken, Func<bool> canCallbacksBeGenerated, List<Diagnostic> diagnostics, [NotNullWhen(true)] out string? propertyName, [NotNullWhen(true)] out ITypeSymbol? typeArgument)
 	{
+		propertyName = null;
+		typeArgument = null;
 		if (attributeData.AttributeClass is null || attributeData.ConstructorArguments.Length is 0)
 		{
 			return false;
@@ -25,7 +39,7 @@ static class AttachedBindablePropertyRules
 
 		var attributeLocation = attributeData.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation();
 
-		var propertyName = attributeData.ConstructorArguments[0].Value as string;
+		propertyName = attributeData.ConstructorArguments[0].Value as string;
 		if (propertyName is null || !IsValidAttachedPropertyName(propertyName))
 		{
 			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.InvalidAttachedPropertyName, attributeLocation, propertyName is null ? "null" : $"'{propertyName}'"));
@@ -68,14 +82,14 @@ static class AttachedBindablePropertyRules
 			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.FileLocalAttachedPropertyHost, attributeLocation, hostSymbol.Name));
 		}
 
-		var typeArg = attributeData.AttributeClass.TypeArguments.FirstOrDefault();
-		if (typeArg is null)
+		typeArgument = attributeData.AttributeClass.TypeArguments.FirstOrDefault();
+		if (typeArgument is null)
 		{
 			return false;
 		}
 
 		var defaultValueArgument = attributeData.NamedArguments.FirstOrDefault(static argument => argument.Key is "DefaultValue").Value;
-		var fileLocalType = GeneratedTypeNames.FindFileLocalType(typeArg) ?? (defaultValueArgument.IsNull ? null : FindFileLocalType(defaultValueArgument));
+		var fileLocalType = GeneratedTypeNames.FindFileLocalType(typeArgument) ?? (defaultValueArgument.IsNull ? null : FindFileLocalType(defaultValueArgument));
 		if (fileLocalType is not null)
 		{
 			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.FileLocalTypeInAttachedProperty, attributeLocation, propertyName, fileLocalType.Name));
@@ -103,17 +117,32 @@ static class AttachedBindablePropertyRules
 		return identities.ToImmutable();
 	}
 
-	internal static bool IsAttachedBindablePropertyAttribute(AttributeData attributeData) =>
+	internal static bool GetIsReadOnlyBindableProperty(AttributeData attributeData)
+	{
+		var accessibility = attributeData.NamedArguments
+			.FirstOrDefault(x => x.Key == "SetterAccessibility")
+			.Value;
+
+		// IsNull comes first because reading Value of a null array constant throws.
+		if (accessibility.IsNull || accessibility.Value is not int enumValue)
+		{
+			return false;
+		}
+
+		return enumValue is not (publicAccessModifierValue or internalAccessModifierValue or protectedInternalAccessModifierValue);
+	}
+
+	static bool IsAttachedBindablePropertyAttribute(AttributeData attributeData) =>
 		SymbolMatching.IsAttribute(attributeData, SymbolMatching.AttachedBindablePropertyAttributeMetadataName);
 
-	internal static bool IsProtectedFamily(AttributeData attributeData, string argumentName, out int modifierValue)
+	static bool IsProtectedFamily(AttributeData attributeData, string argumentName, out int modifierValue)
 	{
 		var argument = attributeData.NamedArguments.FirstOrDefault(namedArgument => namedArgument.Key == argumentName).Value;
 		modifierValue = argument.Value is int value ? value : -1;
 		return modifierValue is protectedInternalAccessModifierValue or protectedAccessModifierValue or privateProtectedAccessModifierValue;
 	}
 
-	internal static string GetAccessModifierName(int modifierValue) => modifierValue switch
+	static string GetAccessModifierName(int modifierValue) => modifierValue switch
 	{
 		protectedInternalAccessModifierValue => "ProtectedInternal",
 		protectedAccessModifierValue => "Protected",
@@ -121,7 +150,7 @@ static class AttachedBindablePropertyRules
 	};
 
 	// Of two attributes with the same name, or two read-only ones with the same key name, the one declared later (file path, then position) is reported, so the result does not depend on visiting order.
-	internal static bool TryCreateNameCollisionDiagnostic(AttributeData attributeData, ImmutableArray<AttachedAttributeIdentity> allHostAttributes, string propertyName, string hostName, Location? attributeLocation, [NotNullWhen(true)] out Diagnostic? diagnostic)
+	static bool TryCreateNameCollisionDiagnostic(AttributeData attributeData, ImmutableArray<AttachedAttributeIdentity> allHostAttributes, string propertyName, string hostName, Location? attributeLocation, [NotNullWhen(true)] out Diagnostic? diagnostic)
 	{
 		diagnostic = null;
 		if (attributeData.ApplicationSyntaxReference is not SyntaxReference reference)
@@ -157,24 +186,11 @@ static class AttachedBindablePropertyRules
 		return false;
 	}
 
-	internal readonly record struct AttachedAttributeIdentity(string FilePath, int SpanStart, string Name, string KeyName, bool IsReadOnly);
-
-	internal static bool IsValidAttachedPropertyName(string propertyName) =>
+	static bool IsValidAttachedPropertyName(string propertyName) =>
 		propertyName.Length > 0 && !char.IsLower(propertyName[0]) && SyntaxFacts.IsValidIdentifier(propertyName);
 
-	const int publicAccessModifierValue = 0;
-	const int internalAccessModifierValue = 1;
-	const int protectedInternalAccessModifierValue = 2;
-	const int protectedAccessModifierValue = 3;
-	const int privateProtectedAccessModifierValue = 4;
-	const string bindablePropertyAccessibilityArgumentName = "BindablePropertyAccessibility";
-	static readonly string[] accessibilityArgumentNames = ["GetterAccessibility", "SetterAccessibility", bindablePropertyAccessibilityArgumentName];
-	const string validBindablePropertyAccessModifierNames = "Public, Internal, ProtectedInternal, Protected, PrivateProtected, Private";
-	const string validAccessModifierNames = validBindablePropertyAccessModifierNames + ", None";
-	const int noneAccessModifierValue = 6;
-
 	// None is only invalid for the property field itself: a getter or setter set to None is how the attribute asks for no such method.
-	internal static bool TryFindInvalidAccessibilityArgument(AttributeData attributeData, [NotNullWhen(true)] out string? argumentName, [NotNullWhen(true)] out string? argumentValue)
+	static bool TryFindInvalidAccessibilityArgument(AttributeData attributeData, [NotNullWhen(true)] out string? argumentName, [NotNullWhen(true)] out string? argumentValue)
 	{
 		foreach (var name in accessibilityArgumentNames)
 		{
@@ -199,7 +215,7 @@ static class AttachedBindablePropertyRules
 		return false;
 	}
 
-	internal static ITypeSymbol? FindFileLocalType(TypedConstant constant)
+	static ITypeSymbol? FindFileLocalType(TypedConstant constant)
 	{
 		if (constant.Kind is TypedConstantKind.Array)
 		{
@@ -212,22 +228,5 @@ static class AttachedBindablePropertyRules
 		return isTypeOrEnum ? GeneratedTypeNames.FindFileLocalType(referencedType) : null;
 	}
 
-	internal static bool GetIsReadOnlyBindableProperty(AttributeData attributeData)
-	{
-		var accessibility = attributeData.NamedArguments
-			.FirstOrDefault(x => x.Key == "SetterAccessibility")
-			.Value;
-
-		if (accessibility.IsNull || accessibility.Value is null)
-		{
-			return false;
-		}
-
-		if (accessibility.Value is not int enumValue)
-		{
-			return false;
-		}
-
-		return enumValue is not (publicAccessModifierValue or internalAccessModifierValue or protectedInternalAccessModifierValue);
-	}
+	internal readonly record struct AttachedAttributeIdentity(string FilePath, int SpanStart, string Name, string KeyName, bool IsReadOnly);
 }

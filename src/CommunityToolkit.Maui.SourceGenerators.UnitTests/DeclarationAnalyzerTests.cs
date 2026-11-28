@@ -194,6 +194,16 @@ public class DeclarationAnalyzerTests
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG018");
 	}
 
+	// C# cannot declare a setter with an unsupported accessibility on a property that compiles, so no source row can trigger this rule; only its descriptor can be checked.
+	[Fact]
+	public void UnsupportedSetterAccessibility_IsDeclaredByTheDeclarationAnalyzerAsAnError()
+	{
+		var descriptor = new BindablePropertyDeclarationAnalyzer().SupportedDiagnostics.Single(static descriptor => descriptor.Id is "MCTSG007");
+
+		Assert.Equal(DiagnosticSeverity.Error, descriptor.DefaultSeverity);
+		Assert.Same(BindablePropertyGeneratorDiagnostics.UnsupportedSetterAccessibility, descriptor);
+	}
+
 	static (string Source, LinePositionSpan Span) ExtractMarkedSpan(string markedSource)
 	{
 		var start = markedSource.IndexOf('«', StringComparison.Ordinal);

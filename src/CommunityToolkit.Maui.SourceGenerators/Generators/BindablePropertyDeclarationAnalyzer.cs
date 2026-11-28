@@ -97,9 +97,9 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 			return;
 		}
 
-		if (hasCreatorNamed && callbacks.GetExpression("DefaultValueCreatorMethodName") is not "null")
+		if (hasCreatorNamed && callbacks.GetExpression("DefaultValueCreatorMethodName") is not "null" && BindablePropertyRules.GetInitializerIgnoredDiagnostic(propertySymbol, propertyDeclaration, attributeData) is Diagnostic initializerIgnoredDiagnostic)
 		{
-			context.ReportDiagnostic(BindablePropertyRules.GetInitializerIgnoredDiagnostic(propertySymbol, propertyDeclaration, attributeData)!);
+			context.ReportDiagnostic(initializerIgnoredDiagnostic);
 		}
 
 		if (overrideDiagnostic is not null)
@@ -178,7 +178,7 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 		var diagnostics = new List<Diagnostic>();
 		foreach (var attributeData in attributes)
 		{
-			AttachedBindablePropertyRules.TryValidate(attributeData, hostSymbol, allHostAttributes, context.CancellationToken, () => CanCallbacksBeGenerated(context, hostSymbol, attributeData), diagnostics);
+			AttachedBindablePropertyRules.TryValidate(attributeData, hostSymbol, allHostAttributes, context.CancellationToken, () => CanCallbacksBeGenerated(context, hostSymbol, attributeData), diagnostics, out _, out _);
 		}
 
 		foreach (var diagnostic in diagnostics)

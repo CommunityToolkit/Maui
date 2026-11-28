@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using CommunityToolkit.Maui.SourceGenerators.Models;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -550,7 +551,7 @@ static class CallbackMethodResolver
 	static INamedTypeSymbol? FindFileLocalContainingType(ImmutableArray<ISymbol> candidates, bool isCalledThroughQualifiedType) =>
 		isCalledThroughQualifiedType && candidates.Length is not 0 ? GeneratedTypeNames.FindFileLocalType(candidates[0].ContainingType) : null;
 
-	static bool TryGetQualifiedNameofOperand(ExpressionSyntax expression, out MemberAccessExpressionSyntax qualifiedOperand)
+	static bool TryGetQualifiedNameofOperand(ExpressionSyntax expression, [NotNullWhen(true)] out MemberAccessExpressionSyntax? qualifiedOperand)
 	{
 		if (expression is InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" }, ArgumentList.Arguments: [{ Expression: MemberAccessExpressionSyntax memberAccess }] })
 		{
@@ -558,7 +559,7 @@ static class CallbackMethodResolver
 			return true;
 		}
 
-		qualifiedOperand = null!;
+		qualifiedOperand = null;
 		return false;
 	}
 
