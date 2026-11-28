@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using CommunityToolkit.Maui.SourceGenerators.Helpers;
 using CommunityToolkit.Maui.SourceGenerators.Models;
+using static CommunityToolkit.Maui.SourceGenerators.Helpers.AttachedBindablePropertyRules;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -65,8 +66,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			if (typeIdentity.Length > 0 && indexByTypeIdentity.TryGetValue(typeIdentity, out var index))
 			{
 				var properties = mergedValues[index].BindableProperties.AsImmutableArray().AddRange(semanticValue.BindableProperties.AsImmutableArray());
-				var diagnostics = mergedValues[index].Diagnostics.AsSpan().ToArray().Concat(semanticValue.Diagnostics.AsSpan().ToArray()).ToImmutableArray();
-				mergedValues[index] = new AttachedBindablePropertySemanticValues(mergedValues[index].ClassInformation, properties.AsEquatableArray(), diagnostics.AsEquatableArray());
+				mergedValues[index] = new AttachedBindablePropertySemanticValues(mergedValues[index].ClassInformation, properties.AsEquatableArray());
 				continue;
 			}
 
@@ -102,8 +102,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 	static void ExecuteTypeOutput(SourceProductionContext context, AttachedBindablePropertyTypeOutput typeOutput)
 	{
-		BindablePropertyGeneratorDiagnostics.Report(context, typeOutput.SemanticValues.Diagnostics);
-
 		if (typeOutput.SemanticValues.BindableProperties.AsSpan().IsEmpty)
 		{
 			return;
@@ -409,134 +407,44 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		var classInfo = new ClassInformation(className, classAccessibility, @namespace, containingTypes, genericTypeParameters, GeneratedTypeNames.GetContainingTypeKeywords(classSymbol), GeneratedTypeNames.GetTypeIdentity(classSymbol), GeneratedTypeNames.GetKeyword(classSymbol));
 
 		var attachedBindablePropertyModels = ImmutableArray.CreateBuilder<AttachedBindablePropertyModel>(attributes.Length);
-		var diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
-
 		// Class-level attributes on a non-partial record compiled in 17.0.0 without a generated partial, so emitting one would break that build with CS0260.
 		// Constructor-level attributes already failed to build, so they keep generating and surface CS0260 on the user's declaration.
 		if (shouldSkipNonPartialRecord && GeneratedTypeNames.IsRecordWithNonPartialDeclaration(classSymbol, cancellationToken))
 		{
-			diagnostics.Add(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.NonPartialAttachedPropertyRecordHost, classSymbol.Locations.FirstOrDefault(), classSymbol.Name));
-			return new(classInfo, ImmutableArray<AttachedBindablePropertyModel>.Empty, diagnostics.ToImmutable());
+			return new(classInfo, ImmutableArray<AttachedBindablePropertyModel>.Empty);
 		}
 
 		var allHostAttributes = GetAllAttachedAttributesOfHost(classSymbol);
 
 		foreach (var attributeData in attributes)
 		{
-			if (TryCreateAttachedBindablePropertyModel(attributeData, classSymbol, allHostAttributes, semanticModel, cancellationToken, out var model, diagnostics))
+			if (TryCreateAttachedBindablePropertyModel(attributeData, classSymbol, allHostAttributes, semanticModel, cancellationToken, out var model))
 			{
 				attachedBindablePropertyModels.Add(model);
 			}
 		}
 
-		return new(classInfo, attachedBindablePropertyModels.ToImmutable(), diagnostics.ToImmutable());
+		return new(classInfo, attachedBindablePropertyModels.ToImmutable());
 	}
 
 	static bool ShouldPostpendNullableToType(ITypeSymbol typeSymbol, bool isDeclaringTypeNullable)
 		=> isDeclaringTypeNullable && typeSymbol.OriginalDefinition.SpecialType is not SpecialType.System_Nullable_T;
 
-	// The attributes of the class and of all its constructors end up in one generated file, so names must be unique across all of them.
-	static ImmutableArray<AttachedAttributeIdentity> GetAllAttachedAttributesOfHost(INamedTypeSymbol hostSymbol)
-	{
-		var identities = ImmutableArray.CreateBuilder<AttachedAttributeIdentity>();
-
-		foreach (var attributeData in hostSymbol.GetAttributes().Concat(hostSymbol.Constructors.SelectMany(static constructor => constructor.GetAttributes())))
-		{
-			if (!IsAttachedBindablePropertyAttribute(attributeData) || attributeData.ApplicationSyntaxReference is not SyntaxReference reference || attributeData.ConstructorArguments.Length is 0 || attributeData.ConstructorArguments[0].Value is not string name || !IsValidAttachedPropertyName(name))
-			{
-				continue;
-			}
-
-			identities.Add(new AttachedAttributeIdentity(reference.SyntaxTree.FilePath, reference.Span.Start, name, BindablePropertyKeyNames.Create(name), GetIsReadOnlyBindableProperty(attributeData)));
-		}
-
-		return identities.ToImmutable();
-	}
-
-	static bool IsAttachedBindablePropertyAttribute(AttributeData attributeData) =>
-		SymbolMatching.IsAttribute(attributeData, SymbolMatching.AttachedBindablePropertyAttributeMetadataName);
-
-	static bool IsProtectedFamily(AttributeData attributeData, string argumentName, out int modifierValue)
-	{
-		var argument = attributeData.NamedArguments.FirstOrDefault(namedArgument => namedArgument.Key == argumentName).Value;
-		modifierValue = argument.Value is int value ? value : -1;
-		return modifierValue is protectedInternalAccessModifierValue or protectedAccessModifierValue or privateProtectedAccessModifierValue;
-	}
-
-	static string GetAccessModifierName(int modifierValue) => modifierValue switch
-	{
-		protectedInternalAccessModifierValue => "ProtectedInternal",
-		protectedAccessModifierValue => "Protected",
-		_ => "PrivateProtected"
-	};
-
-	// An attribute the compiler already rejects (missing argument or type) yields no model and no diagnostic of ours, because the compiler error is the better message.
-	static bool TryCreateAttachedBindablePropertyModel(AttributeData attributeData, INamedTypeSymbol hostSymbol, ImmutableArray<AttachedAttributeIdentity> allHostAttributes, SemanticModel semanticModel, CancellationToken cancellationToken, [NotNullWhen(true)] out AttachedBindablePropertyModel? model, ImmutableArray<DiagnosticInfo>.Builder diagnostics)
+	static bool TryCreateAttachedBindablePropertyModel(AttributeData attributeData, INamedTypeSymbol hostSymbol, ImmutableArray<AttachedAttributeIdentity> allHostAttributes, SemanticModel semanticModel, CancellationToken cancellationToken, [NotNullWhen(true)] out AttachedBindablePropertyModel? model)
 	{
 		model = null;
 
-		if (attributeData.AttributeClass is null || attributeData.ConstructorArguments.Length is 0)
+		if (!TryValidate(attributeData, hostSymbol, allHostAttributes, cancellationToken, []))
 		{
 			return false;
 		}
 
-		var attributeLocation = attributeData.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation();
-
-		var propertyName = attributeData.ConstructorArguments[0].Value as string;
-		if (propertyName is null || !IsValidAttachedPropertyName(propertyName))
-		{
-			diagnostics.Add(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.InvalidAttachedPropertyName, attributeLocation, propertyName is null ? "null" : $"'{propertyName}'"));
-			return false;
-		}
-
-		if (TryFindInvalidAccessibilityArgument(attributeData, out var invalidArgumentName, out var invalidArgumentValue))
-		{
-			var validNames = invalidArgumentName is bindablePropertyAccessibilityArgumentName ? validBindablePropertyAccessModifierNames : validAccessModifierNames;
-			diagnostics.Add(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.InvalidAttachedPropertyAccessibility, attributeLocation, invalidArgumentName, invalidArgumentValue, propertyName, validNames));
-			return false;
-		}
-
-		if (hostSymbol.IsStatic)
-		{
-			foreach (var name in accessibilityArgumentNames)
-			{
-				if (IsProtectedFamily(attributeData, name, out var modifierValue))
-				{
-					diagnostics.Add(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.ProtectedAccessibilityOnStaticHost, attributeLocation, name, GetAccessModifierName(modifierValue), propertyName, hostSymbol.Name, name is bindablePropertyAccessibilityArgumentName ? "Public, Internal or Private" : "Public, Internal, Private or None"));
-					return false;
-				}
-			}
-		}
-
-		if (TryCreateNameCollisionDiagnostic(attributeData, allHostAttributes, propertyName, hostSymbol.Name, attributeLocation, out var collisionDiagnostic))
-		{
-			diagnostics.Add(collisionDiagnostic);
-			return false;
-		}
-
+		var propertyName = (string)attributeData.ConstructorArguments[0].Value!;
+		var typeArg = attributeData.AttributeClass!.TypeArguments[0];
 		var fileLocalHostType = GeneratedTypeNames.FindFileLocalType(hostSymbol);
 		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, hostSymbol.Name, fileLocalHostType?.Name, needsExpressions: true, cancellationToken);
 		if (!callbacks.CanBeGenerated)
 		{
-			return false;
-		}
-
-		if (fileLocalHostType is not null)
-		{
-			diagnostics.Add(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalAttachedPropertyHost, attributeLocation, hostSymbol.Name));
-		}
-
-		var typeArg = attributeData.AttributeClass.TypeArguments.FirstOrDefault();
-		if (typeArg is null)
-		{
-			return false;
-		}
-
-		var defaultValueArgument = attributeData.NamedArguments.FirstOrDefault(static argument => argument.Key is "DefaultValue").Value;
-		var fileLocalType = GeneratedTypeNames.FindFileLocalType(typeArg) ?? (defaultValueArgument.IsNull ? null : FindFileLocalType(defaultValueArgument));
-		if (fileLocalType is not null)
-		{
-			diagnostics.Add(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalTypeInAttachedProperty, attributeLocation, propertyName, fileLocalType.Name));
 			return false;
 		}
 
@@ -591,96 +499,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		);
 
 		return true;
-	}
-
-	// Of two attributes with the same name, or two read-only ones with the same key name, the one declared later (file path, then position) is reported, so the result does not depend on visiting order.
-	static bool TryCreateNameCollisionDiagnostic(AttributeData attributeData, ImmutableArray<AttachedAttributeIdentity> allHostAttributes, string propertyName, string hostName, Location? attributeLocation, [NotNullWhen(true)] out DiagnosticInfo? diagnostic)
-	{
-		diagnostic = null;
-		if (attributeData.ApplicationSyntaxReference is not SyntaxReference reference)
-		{
-			return false;
-		}
-
-		var keyName = BindablePropertyKeyNames.Create(propertyName);
-		var isReadOnly = GetIsReadOnlyBindableProperty(attributeData);
-
-		foreach (var other in allHostAttributes)
-		{
-			var pathComparison = string.CompareOrdinal(other.FilePath, reference.SyntaxTree.FilePath);
-			var isDeclaredBefore = pathComparison < 0 || (pathComparison is 0 && other.SpanStart < reference.Span.Start);
-			if (!isDeclaredBefore)
-			{
-				continue;
-			}
-
-			if (other.Name.Equals(propertyName, StringComparison.Ordinal))
-			{
-				diagnostic = DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.DuplicateAttachedPropertyName, attributeLocation, propertyName, hostName);
-				return true;
-			}
-
-			if (isReadOnly && other.IsReadOnly && other.KeyName.Equals(keyName, StringComparison.Ordinal))
-			{
-				diagnostic = DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.ReadOnlyKeyNameCollision, attributeLocation, propertyName, keyName, hostName);
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	readonly record struct AttachedAttributeIdentity(string FilePath, int SpanStart, string Name, string KeyName, bool IsReadOnly);
-
-	static bool IsValidAttachedPropertyName(string propertyName) =>
-		propertyName.Length > 0 && !char.IsLower(propertyName[0]) && SyntaxFacts.IsValidIdentifier(propertyName);
-
-	const int protectedInternalAccessModifierValue = 2;
-	const int protectedAccessModifierValue = 3;
-	const int privateProtectedAccessModifierValue = 4;
-	const string bindablePropertyAccessibilityArgumentName = "BindablePropertyAccessibility";
-	static readonly string[] accessibilityArgumentNames = ["GetterAccessibility", "SetterAccessibility", bindablePropertyAccessibilityArgumentName];
-	const string validBindablePropertyAccessModifierNames = "Public, Internal, ProtectedInternal, Protected, PrivateProtected, Private";
-	const string validAccessModifierNames = validBindablePropertyAccessModifierNames + ", None";
-	const int noneAccessModifierValue = 6;
-
-	// None is only invalid for the property field itself: a getter or setter set to None is how the attribute asks for no such method.
-	static bool TryFindInvalidAccessibilityArgument(AttributeData attributeData, [NotNullWhen(true)] out string? argumentName, [NotNullWhen(true)] out string? argumentValue)
-	{
-		foreach (var name in accessibilityArgumentNames)
-		{
-			var namedArgument = attributeData.NamedArguments.FirstOrDefault(argument => argument.Key == name).Value;
-			if (namedArgument.IsNull || namedArgument.Value is not int enumValue)
-			{
-				continue;
-			}
-
-			var isOutOfRange = enumValue is < 0 or > noneAccessModifierValue;
-			var isPropertyFieldWithoutAccessibility = enumValue is noneAccessModifierValue && name is bindablePropertyAccessibilityArgumentName;
-			if (isOutOfRange || isPropertyFieldWithoutAccessibility)
-			{
-				argumentName = name;
-				argumentValue = isOutOfRange ? enumValue.ToString(CultureInfo.InvariantCulture) : "AccessModifier.None";
-				return true;
-			}
-		}
-
-		argumentName = null;
-		argumentValue = null;
-		return false;
-	}
-
-	static ITypeSymbol? FindFileLocalType(TypedConstant constant)
-	{
-		if (constant.Kind is TypedConstantKind.Array)
-		{
-			var fileLocalArrayType = GeneratedTypeNames.FindFileLocalType(constant.Type);
-			return fileLocalArrayType ?? constant.Values.Select(FindFileLocalType).FirstOrDefault(static type => type is not null);
-		}
-
-		var isTypeOrEnum = constant.Kind is TypedConstantKind.Type or TypedConstantKind.Enum;
-		var referencedType = constant.Kind is TypedConstantKind.Type ? constant.Value as ITypeSymbol : constant.Type;
-		return isTypeOrEnum ? GeneratedTypeNames.FindFileLocalType(referencedType) : null;
 	}
 
 	static bool HasNonEmptyArrayDefaultValue(AttributeData attributeData)
@@ -809,31 +627,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		}
 
 		return string.Join("\n", lines);
-	}
-
-	static bool GetIsReadOnlyBindableProperty(AttributeData attributeData)
-	{
-		var accessibility = attributeData.NamedArguments
-			.FirstOrDefault(x => x.Key == "SetterAccessibility")
-			.Value;
-
-		if (accessibility.IsNull || accessibility.Value is null)
-		{
-			return false;
-		}
-
-		var enumValue = (int)accessibility.Value;
-
-		return enumValue switch
-		{
-			0 => false, // Public
-			1 => false, // Internal
-			2 => false, // ProtectedInternal
-			3 => true, // Protected
-			4 => true, // PrivateProtected
-			5 => true, // Private
-			_ => true // None; out-of-range values never get here because TryFindInvalidAccessibilityArgument rejects them first
-		};
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]

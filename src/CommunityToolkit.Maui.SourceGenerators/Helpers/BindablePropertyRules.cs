@@ -1,0 +1,202 @@
+﻿using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
+
+/// <summary>
+/// The [BindableProperty] rules, shared by the generator and the analyzer.
+/// The generator skips a property for which <see cref="GetBlockingDiagnostic"/> returns a diagnostic; the analyzer reports it.
+/// </summary>
+static class BindablePropertyRules
+{
+	public static Diagnostic? GetBlockingDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax)
+	{
+		var hasInitializer = propertyDeclarationSyntax.Initializer is not null;
+		var declarationDiagnostic = GetDeclarationDiagnostic(propertySymbol, propertyDeclarationSyntax, hasInitializer);
+		if (declarationDiagnostic is not null)
+		{
+			return declarationDiagnostic;
+		}
+
+		var (isReadOnlyBindableProperty, _) = GetSetterAccessibility(propertySymbol);
+		return isReadOnlyBindableProperty && TryCreateReadOnlyKeyNameCollisionDiagnostic(propertySymbol, propertyDeclarationSyntax, out var keyNameCollisionDiagnostic) ? keyNameCollisionDiagnostic : null;
+	}
+
+	public static Diagnostic? GetInitializerIgnoredDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, AttributeData attributeData) =>
+		propertyDeclarationSyntax.Initializer is null
+			? null
+			: Diagnostic.Create(BindablePropertyGeneratorDiagnostics.InitializerIgnoredBecauseCreatorIsSet, propertyDeclarationSyntax.Identifier.GetLocation(), propertySymbol.Name, GetCreatorMethodNameAsWritten(attributeData), propertyDeclarationSyntax.Initializer.Value.ToString().Trim());
+
+	public static Diagnostic? GetOverrideHidesBaseDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax) =>
+		OverridesBindableProperty(propertySymbol)
+			? Diagnostic.Create(BindablePropertyGeneratorDiagnostics.OverrideHidesBaseBindableProperty, propertyDeclarationSyntax.Identifier.GetLocation(), propertySymbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat), propertySymbol.OverriddenProperty?.ContainingType.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat) ?? string.Empty, propertySymbol.Name)
+			: null;
+
+	public static Diagnostic? GetIndexerDiagnostic(IPropertySymbol indexerSymbol, IndexerDeclarationSyntax indexerDeclarationSyntax)
+	{
+		if (!indexerSymbol.IsPartialDefinition)
+		{
+			return null;
+		}
+
+		// With a user-written implementation part the code builds (17.0.0 ignored the attribute), so an Error would break it.
+		return indexerSymbol.PartialImplementationPart is not null
+			? null
+			: Diagnostic.Create(BindablePropertyGeneratorDiagnostics.BindablePropertyOnIndexer, indexerDeclarationSyntax.ThisKeyword.GetLocation(), indexerSymbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat));
+	}
+
+	internal static string GetCreatorMethodNameAsWritten(AttributeData attributeData)
+	{
+		var creatorArgument = attributeData.NamedArguments.FirstOrDefault(static argument => argument.Key is "DefaultValueCreatorMethodName").Value;
+		return creatorArgument.Value is string creatorMethodName ? creatorMethodName.Trim() : string.Empty;
+	}
+
+	// The base's generated field is not visible while this generator runs, so the base's attribute stands in for it; a compiled base exposes the field itself.
+	internal static bool OverridesBindableProperty(IPropertySymbol propertySymbol)
+	{
+		for (var current = propertySymbol.OverriddenProperty; current is not null; current = current.OverriddenProperty)
+		{
+			if (HasBindablePropertyAttribute(current) || current.ContainingType.GetMembers(string.Concat(current.Name, "Property")).Any(IsStaticBindablePropertyField))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	internal static bool IsStaticBindablePropertyField(ISymbol member) =>
+		member is IFieldSymbol { IsStatic: true, Type: INamedTypeSymbol fieldType } && IsMauiBindablePropertyType(fieldType);
+
+	internal static bool IsMauiBindablePropertyType(INamedTypeSymbol type) => SymbolMatching.IsNamedType(type, "Microsoft.Maui.Controls.BindableProperty");
+
+	// Of two read-only properties with the same key name, the one declared later (file path, then position) is reported, so the result does not depend on the order the compiler visits them in.
+	static bool TryCreateReadOnlyKeyNameCollisionDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, [NotNullWhen(true)] out Diagnostic? diagnostic)
+	{
+		diagnostic = null;
+		var keyName = BindablePropertyKeyNames.Create(propertySymbol.Name);
+
+		foreach (var otherProperty in propertySymbol.ContainingType.GetMembers().OfType<IPropertySymbol>())
+		{
+			if (SymbolEqualityComparer.Default.Equals(otherProperty, propertySymbol) || !IsDeclaredBefore(otherProperty, propertyDeclarationSyntax) || !HasBindablePropertyAttribute(otherProperty))
+			{
+				continue;
+			}
+
+			var isOtherReadOnly = GetSetterAccessibility(otherProperty).IsReadOnlyBindableProperty;
+			if (isOtherReadOnly && BindablePropertyKeyNames.Create(otherProperty.Name).Equals(keyName, StringComparison.Ordinal))
+			{
+				diagnostic = Diagnostic.Create(BindablePropertyGeneratorDiagnostics.ReadOnlyKeyNameCollision, propertyDeclarationSyntax.Identifier.GetLocation(), propertySymbol.Name, keyName, propertySymbol.ContainingType.Name);
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	internal static bool HasBindablePropertyAttribute(IPropertySymbol propertySymbol) => SymbolMatching.HasAttribute(propertySymbol, SymbolMatching.BindablePropertyAttributeMetadataName);
+
+	internal static bool IsDeclaredBefore(IPropertySymbol otherProperty, PropertyDeclarationSyntax propertyDeclarationSyntax)
+	{
+		var otherReference = otherProperty.DeclaringSyntaxReferences.FirstOrDefault();
+		if (otherReference is null)
+		{
+			return false;
+		}
+
+		var pathComparison = string.CompareOrdinal(otherReference.SyntaxTree.FilePath, propertyDeclarationSyntax.SyntaxTree.FilePath);
+		return pathComparison < 0 || (pathComparison is 0 && otherReference.Span.Start < propertyDeclarationSyntax.Span.Start);
+	}
+
+	internal static Diagnostic? GetDeclarationDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, bool hasInitializer)
+	{
+		var location = propertyDeclarationSyntax.Identifier.GetLocation();
+
+		if (propertyDeclarationSyntax.ExplicitInterfaceSpecifier is not null || !propertySymbol.ExplicitInterfaceImplementations.IsDefaultOrEmpty)
+		{
+			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.ExplicitInterfaceImplementation, location, propertySymbol.Name);
+		}
+
+		if (!IsSupportedPropertyAccessibility(propertySymbol.DeclaredAccessibility))
+		{
+			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.UnsupportedPropertyAccessibility, location, propertySymbol.Name, GetAccessibilityDisplayText(propertySymbol.DeclaredAccessibility));
+		}
+
+		if (propertySymbol.SetMethod is not null && !IsSupportedSetterAccessibility(propertySymbol.SetMethod.DeclaredAccessibility))
+		{
+			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.UnsupportedSetterAccessibility, location, propertySymbol.Name);
+		}
+
+		var fileLocalHost = GeneratedTypeNames.FindFileLocalType(propertySymbol.ContainingType);
+		if (fileLocalHost is not null)
+		{
+			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.FileLocalBindablePropertyHost, location, propertySymbol.Name, fileLocalHost.Name);
+		}
+
+		if (propertySymbol.IsStatic)
+		{
+			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.StaticBindableProperty, location, propertySymbol.Name);
+		}
+
+		if (!propertySymbol.IsPartialDefinition)
+		{
+			var advice = propertySymbol.PartialDefinitionPart is not null ? "put [BindableProperty] on the defining declaration, not on the implementation" : "add the 'partial' modifier";
+			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.NonPartialBindableProperty, location, propertySymbol.Name, advice);
+		}
+
+		if (propertySymbol.GetMethod is null)
+		{
+			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.SetOnlyBindableProperty, location, propertySymbol.Name);
+		}
+
+		if (hasInitializer && !IsCSharp14OrNewer(propertyDeclarationSyntax.SyntaxTree))
+		{
+			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.InitializerRequiresCSharp14, location, propertySymbol.Name);
+		}
+
+		return null;
+	}
+
+	internal static bool IsCSharp14OrNewer(SyntaxTree syntaxTree) =>
+		syntaxTree.Options is not CSharpParseOptions parseOptions || parseOptions.LanguageVersion.MapSpecifiedToEffectiveVersion() >= LanguageVersion.CSharp14;
+
+	internal static bool IsSupportedPropertyAccessibility(Accessibility accessibility) =>
+		accessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal;
+
+	internal static bool IsSupportedSetterAccessibility(Accessibility accessibility) =>
+		accessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal or Accessibility.Protected or Accessibility.ProtectedAndInternal or Accessibility.Private;
+
+	internal static string GetAccessibilityDisplayText(Accessibility accessibility) => accessibility switch
+	{
+		Accessibility.Private => "private",
+		Accessibility.Protected => "protected",
+		Accessibility.ProtectedAndInternal => "private protected",
+		_ => accessibility.ToString().ToLowerInvariant()
+	};
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	internal static (bool IsReadOnlyBindableProperty, string? SetterAccessibility) GetSetterAccessibility(IPropertySymbol propertySymbol)
+	{
+		// Check if property is get-only (no setter)
+		if (propertySymbol.SetMethod is null)
+		{
+			return (true, null);
+		}
+
+		return (propertySymbol.DeclaredAccessibility, propertySymbol.SetMethod.DeclaredAccessibility) switch
+		{
+			(_, Accessibility.Private) => (true, "private "),
+			(_, Accessibility.ProtectedAndInternal) => (true, "private protected "),
+			(_, Accessibility.Protected) => (true, "protected "),
+			(Accessibility.Internal, Accessibility.Internal) => (false, " "), // Keep the SetterAccessibility empty because the Property is Internal and the setter will inherit that accessbility modified, e.g. `internal string Test { get; set; }`
+			(_, Accessibility.Internal) => (false, "internal "),
+			(Accessibility.ProtectedOrInternal, Accessibility.ProtectedOrInternal) => (false, " "), // Keep the SetterAccessibility empty because the Property is protected internal and the setter will inherit that accessbility modified, e.g. `protected internal string Test { get; set; }`
+			(_, Accessibility.ProtectedOrInternal) => (false, "protected internal "),
+			(_, Accessibility.Public) => (false, " "), // Keep the SetterAccessibility empty because the Property is public and the setter will inherit that accessbility modified, e.g. `public string Test { get; set; }`
+			_ => (false, " ") // Unreachable: GetDeclarationDiagnostic rejects every other setter accessibility before this runs.
+		};
+	}
+}

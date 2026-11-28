@@ -1,5 +1,6 @@
 ﻿using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Testing;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Testing;
 using Xunit;
 
@@ -56,6 +57,10 @@ public abstract class BaseTest
 	sealed class ExperimentalBindablePropertyTest<TSourceGenerator> : CSharpSourceGeneratorTest<TSourceGenerator, DefaultVerifier>
 		where TSourceGenerator : IIncrementalGenerator, new()
 	{
+		// The declaration and callback rules are reported by analyzers, which the generator test harness does not run by itself.
+		protected override IEnumerable<DiagnosticAnalyzer> GetDiagnosticAnalyzers() =>
+			[new BindablePropertyDeclarationAnalyzer(), new BindablePropertyCallbackAnalyzer()];
+
 		protected override CompilationOptions CreateCompilationOptions()
 		{
 			var compilationOptions = base.CreateCompilationOptions();

@@ -238,13 +238,5 @@ static class BindablePropertyGeneratorDiagnostics
 		CreateEntry(FileLocalBindablePropertyHost),
 	]);
 
-	public static void Report(SourceProductionContext context, EquatableArray<DiagnosticInfo> diagnostics)
-	{
-		foreach (var diagnosticInfo in diagnostics.AsSpan())
-		{
-			context.ReportDiagnostic(diagnosticInfo.ToDiagnostic(DescriptorsById[diagnosticInfo.DescriptorId]));
-		}
-	}
-
 	static KeyValuePair<string, DiagnosticDescriptor> CreateEntry(DiagnosticDescriptor descriptor) => new(descriptor.Id, descriptor);
 }

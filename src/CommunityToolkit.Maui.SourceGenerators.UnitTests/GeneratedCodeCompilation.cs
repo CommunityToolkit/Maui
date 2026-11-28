@@ -66,7 +66,7 @@ static partial class GeneratedCodeCompilation
 
 			// Analyzers see the compilation after every generator has run, exactly like in a real build.
 			var analyzerDiagnostics = outputCompilation
-				.WithAnalyzers([new BindablePropertyCallbackAnalyzer()])
+				.WithAnalyzers([new BindablePropertyCallbackAnalyzer(), new BindablePropertyDeclarationAnalyzer()])
 				.GetAnalyzerDiagnosticsAsync(cancellationToken)
 				.GetAwaiter()
 				.GetResult();
