@@ -1658,9 +1658,8 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
-	// A TwoWay binding whose source rounds every value, once it answered two changes in a row with another value, makes the run end with an end write of the original value,
-	// which the source answers with that same value, so nothing is left above the local value under the binding for a later Style to uncover (AnimationWriteContract.md, Other writer).
-	// The cancel waits for those two answers: a run cancelled after one answer ends at it, above the local value (limit L10)
+	// Once the source answered two changes in a row, the run's end write of the original value leaves nothing above the local value for a later Style to uncover.
+	// The cancel waits for those two answers: a run cancelled after one answer ends at it (limit L10)
 	[Fact]
 	public async Task TwoWayBindingWhoseSourceRoundsEveryValueCancelledMidRunEndsAtTheOriginalValueInSync()
 	{
@@ -1866,27 +1865,41 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		var source = new SourceThatSkipsTheFirstAndFourthChange { Value = (double)view.GetValue(PeakProperty) };
 		view.SetBinding(PeakProperty, new Binding(nameof(SourceThatSkipsTheFirstAndFourthChange.Value), BindingMode.TwoWay, source: source));
 		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
-		view.PropertyChanged += (_, e) => lastNotifiedValue = e.PropertyName == PeakProperty.PropertyName ? (double)view.GetValue(PeakProperty) : lastNotifiedValue;
+		var notifiedValues = new List<double>();
+		var notifiedValuesBeforeTheAppWrote = -1;
+		var valueShownWhenTheAppWrote = double.NaN;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == PeakProperty.PropertyName)
+			{
+				lastNotifiedValue = (double)view.GetValue(PeakProperty);
+				notifiedValues.Add(lastNotifiedValue);
+			}
+		};
+
+		string Describe(string moment) => FormattableString.Invariant($"{moment}; the app wrote {appsValue} after {notifiedValuesBeforeTheAppWrote} PropertyChanged, when the view showed {valueShownWhenTheAppWrote}; every PropertyChanged value: {string.Join(", ", notifiedValues.Select(FormatNativeValue))}; the source held {source.Value}, skipped {string.Join(", ", source.SkippedValues.Select(FormatNativeValue))} and raised {string.Join(", ", source.RaisedValues.Select(FormatNativeValue))}");
 
 		await RunLoadedAsync(view, async (handler, _) =>
 		{
 			var runTask = await StartAndActMidRunAsync(view, () => CreateAnimation().Animate(view), () =>
 			{
+				notifiedValuesBeforeTheAppWrote = notifiedValues.Count;
+				valueShownWhenTheAppWrote = (double)view.GetValue(PeakProperty);
 				source.StartSkipping();
 				view.SetValue(PeakProperty, appsValue);
 			});
 
 			await runTask.WaitAsync(waitTimeout);
 
-			Assert.True(source.SkippedChanges > 0, "The source skipped no change after the app's write.");
-			AssertThePeakPropertyIs(view, appsValue, "after a run in which the app wrote and the source skipped the first and fourth change after it");
-			Assert.True(source.Value.Equals((double)view.GetValue(PeakProperty)), $"The TwoWay binding's source holds {source.Value}, but the view's {PeakProperty.PropertyName} is {view.GetValue(PeakProperty)}.");
-			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a run in which the app wrote and the source skipped some changes");
+			Assert.True(source.SkippedValues.Count > 0, Describe("The source skipped no change after the app's write"));
+			AssertThePeakPropertyIs(view, appsValue, Describe("after a run in which the app wrote and the source skipped the first and fourth change after it"));
+			Assert.True(source.Value.Equals((double)view.GetValue(PeakProperty)), Describe($"The TwoWay binding's source holds {source.Value}, but the view's {PeakProperty.PropertyName} is {view.GetValue(PeakProperty)}"));
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, Describe("after a run in which the app wrote and the source skipped some changes"));
 
 			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = PeakProperty, Value = GetValueBeyondTheOriginalValue() } } };
 
-			AssertThePeakPropertyIs(view, appsValue, "after a later Style: the app's local value outranks it");
-			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a later Style");
+			AssertThePeakPropertyIs(view, appsValue, Describe("after a later Style: the app's local value outranks it"));
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, Describe("after a later Style"));
 		});
 	}
 
@@ -2669,7 +2682,9 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 		public event PropertyChangedEventHandler? PropertyChanged;
 
-		public int SkippedChanges { get; private set; }
+		public List<double> SkippedValues { get; } = [];
+
+		public List<double> RaisedValues { get; } = [];
 
 		public double Value
 		{
@@ -2685,11 +2700,12 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 					if (changesSinceTheStart is 2 or 5)
 					{
-						SkippedChanges++;
+						SkippedValues.Add(value);
 						return;
 					}
 				}
 
+				RaisedValues.Add(value);
 				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
 			}
 		}
