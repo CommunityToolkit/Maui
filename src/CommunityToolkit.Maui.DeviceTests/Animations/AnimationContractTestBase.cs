@@ -999,6 +999,80 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
+	// Limit L12: a handler's local answer goes under the active state's setter without a PropertyChanged, so only the platform view can follow the state's value at the end
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task PropertyChangedHandlerThatAnswersFramesUnderAnActiveVisualStateEndsAtTheStatesValueWithThePlatformViewInSync(bool doesTheHandlerEchoEveryValue)
+	{
+		const string stateWithASetter = "CommunityToolkit.Maui.DeviceTests.StateWithASetter";
+
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var statesValue = GetValueBetweenOriginalAndPeak();
+		var states = new VisualStateGroup { Name = "CommonStates" };
+		states.States.Add(new VisualState { Name = "Normal" });
+		var stateWithItsSetter = new VisualState { Name = stateWithASetter };
+		stateWithItsSetter.Setters.Add(new Setter { Property = PeakProperty, Value = statesValue });
+		states.States.Add(stateWithItsSetter);
+		VisualStateManager.GetVisualStateGroups(view).Add(states);
+		Assert.True(VisualStateManager.GoToState(view, stateWithASetter), "The view did not enter the VisualState.");
+
+		var clampDistance = Math.Abs(PeakValue - GetOriginalPeakValue()) / 4;
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		var answers = 0;
+		var lastValueTheHandlerSaw = double.NaN;
+		var wasTheLastValueTheHandlerSawAnswered = false;
+
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != PeakProperty.PropertyName)
+			{
+				return;
+			}
+
+			var value = (double)view.GetValue(PeakProperty);
+			lastNotifiedValue = value;
+			lastValueTheHandlerSaw = value;
+			double? answer = doesTheHandlerEchoEveryValue ? value
+				: Math.Abs(value - statesValue) > clampDistance ? statesValue + (Math.Sign(value - statesValue) * clampDistance)
+				: null;
+			wasTheLastValueTheHandlerSawAnswered = answer is not null;
+
+			if (answer is double localAnswer)
+			{
+				answers++;
+				view.SetValue(PeakProperty, localAnswer);
+			}
+		};
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
+
+			var description = FormattableString.Invariant($"answers {answers}, last value the handler saw {lastValueTheHandlerSaw} (answered {wasTheLastValueTheHandlerSawAnswered}), last PropertyChanged {lastNotifiedValue}");
+			var lastNotifiedValueAtTheEnd = lastNotifiedValue;
+			Assert.True(answers > 0, "The handler never answered a frame: " + description);
+			AssertThePeakPropertyIs(view, statesValue, "after a run whose frames a handler answered under an active VisualState: the state stays in charge");
+			AssertThePlatformViewFollowsTheViewWithTheLastPropertyChangedInSyncOrAtTheLastAnswer(handler, view, statesValue, lastNotifiedValue, lastValueTheHandlerSaw, wasTheLastValueTheHandlerSawAnswered, "at the end: " + description);
+
+			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = PeakProperty, Value = GetValueBeyondTheOriginalValue() } } };
+
+			AssertThePeakPropertyIs(view, statesValue, "after a later Style: the VisualState's setter outranks it");
+			Assert.True(lastNotifiedValue.Equals(lastNotifiedValueAtTheEnd), $"A later Style below the VisualState raised a PropertyChanged that showed {lastNotifiedValue}: " + description);
+			AssertThePlatformViewFollowsTheViewWithTheLastPropertyChangedInSyncOrAtTheLastAnswer(handler, view, statesValue, lastNotifiedValue, lastValueTheHandlerSaw, wasTheLastValueTheHandlerSawAnswered, "after a later Style: " + description);
+
+			Assert.True(VisualStateManager.GoToState(view, "Normal"), "The view did not leave the VisualState.");
+
+			// A value under the state equal to the state's own raises no PropertyChanged when the state is left
+			if (!((double)view.GetValue(PeakProperty)).Equals(statesValue))
+			{
+				AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after the VisualState was left");
+			}
+		});
+	}
+
 	// The next changed value goes unanswered, so the answer after the app's write was a one-time write, which the run ends at (AnimationWriteContract.md L2)
 	[Fact]
 	public async Task AppWriteThenAOneTimeEqualAnswerToTheNextChangeEndsAtTheAnswer()
@@ -2283,6 +2357,17 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 		var value = (double)view.GetValue(PeakProperty);
 		Assert.True(lastNotifiedValue.Equals(value), $"The last {PeakProperty.PropertyName} PropertyChanged showed {lastNotifiedValue}, but the view's {PeakProperty.PropertyName} is {value} ({moment}).");
+	}
+
+	// Limit L12: the last PropertyChanged may keep the last value a handler answered under an active VisualState, but the platform view always follows the view
+	void AssertThePlatformViewFollowsTheViewWithTheLastPropertyChangedInSyncOrAtTheLastAnswer(IPlatformViewHandler handler, VisualElement view, double statesValue, double lastNotifiedValue,
+		double lastValueTheHandlerSaw, bool wasTheLastValueTheHandlerSawAnswered, string moment)
+	{
+		var mismatch = FindNativeMismatch(handler, view);
+		Assert.True(mismatch is null, $"{mismatch} ({moment})");
+
+		var isAtTheLastAnswer = lastNotifiedValue.Equals(lastValueTheHandlerSaw) && wasTheLastValueTheHandlerSawAnswered;
+		Assert.True(lastNotifiedValue.Equals(statesValue) || isAtTheLastAnswer, $"The last {PeakProperty.PropertyName} PropertyChanged showed {lastNotifiedValue}, neither the state's value {statesValue} nor the last value the handler answered ({moment}).");
 	}
 
 	bool IsAtPeak(double value) => Math.Abs(value - PeakValue) <= peakTolerance;
