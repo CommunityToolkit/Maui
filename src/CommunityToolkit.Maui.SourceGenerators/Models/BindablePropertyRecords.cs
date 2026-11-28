@@ -2,7 +2,7 @@
 
 namespace CommunityToolkit.Maui.SourceGenerators.Models;
 
-public readonly record struct ClassInformation(string ClassName, string DeclaredAccessibility, string ContainingNamespace, string ContainingTypes = "", string GenericTypeParameters = "", EquatableArray<string> ContainingTypeKeywords = default, string TypeIdentity = "", string HostKeyword = "")
+public readonly record struct ClassInformation(string ClassName, string DeclaredAccessibility, string ContainingNamespace, string ContainingTypes = "", string GenericTypeParameters = "", EquatableArray<string> ContainingTypeKeywords = default, string TypeIdentity = "", string HostKeyword = "", bool IsFileLocalHost = false)
 {
 	public string EffectiveHostKeyword => string.IsNullOrEmpty(HostKeyword) ? "class" : HostKeyword;
 

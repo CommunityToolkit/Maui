@@ -17,6 +17,7 @@ static class AttachedBindablePropertyRules
 	const int protectedInternalAccessModifierValue = 2;
 	const int protectedAccessModifierValue = 3;
 	const int privateProtectedAccessModifierValue = 4;
+	const int privateAccessModifierValue = 5;
 	const int noneAccessModifierValue = 6;
 	const string bindablePropertyAccessibilityArgumentName = "BindablePropertyAccessibility";
 	const string validBindablePropertyAccessModifierNames = "Public, Internal, ProtectedInternal, Protected, PrivateProtected, Private";
@@ -118,8 +119,58 @@ static class AttachedBindablePropertyRules
 			return false;
 		}
 
+		if (!AreGeneratedAccessorsAsAccessibleAsTheType(attributeData, hostSymbol, propertyName, typeArgument, attributeLocation, diagnostics))
+		{
+			return false;
+		}
+
 		ReportIgnoredSettings(attributeData, hostSymbol, declaredField, propertyName, typeArgument, attributeLocation, diagnostics);
 		return true;
+	}
+
+	// The compiler reports CS0050 and CS0051 inside the generated file otherwise, where the user would not look for the cause.
+	static bool AreGeneratedAccessorsAsAccessibleAsTheType(AttributeData attributeData, INamedTypeSymbol hostSymbol, string propertyName, ITypeSymbol typeArgument, Location? attributeLocation, List<Diagnostic> diagnostics)
+	{
+		var typeAccessibility = EffectiveAccessibility.OfTypeIncludingTypeArguments(typeArgument, out var leastAccessibleType);
+		var hostAccessibility = EffectiveAccessibility.OfTypeAndContainers(hostSymbol);
+		var isNullable = IsNullableArgumentSet(attributeData);
+
+		var generatedAccessors = new[]
+		{
+			(Name: "Get" + propertyName, SettingName: "GetterAccessibility", IsDeclaredByUser: FindDeclaredPartialAccessorCandidates(hostSymbol, "Get" + propertyName, parameterCount: 1).Any() || FindMethodsWrittenInFull(hostSymbol, "Get" + propertyName).Any(method => IsGetterSignatureValid(method, typeArgument, isNullable))),
+			(Name: "Set" + propertyName, SettingName: "SetterAccessibility", IsDeclaredByUser: FindDeclaredPartialAccessorCandidates(hostSymbol, "Set" + propertyName, parameterCount: 2).Any() || FindMethodsWrittenInFull(hostSymbol, "Set" + propertyName).Any(method => IsSetterSignatureValid(method, typeArgument, isNullable)))
+		};
+
+		foreach (var accessor in generatedAccessors)
+		{
+			if (accessor.IsDeclaredByUser || IsAccessibilityNone(attributeData, accessor.SettingName))
+			{
+				continue;
+			}
+
+			var accessorAccessibility = EffectiveAccessibility.GetLeastAccessible(hostAccessibility, GetAccessorAccessibility(attributeData, accessor.SettingName));
+			if (!EffectiveAccessibility.IsAtLeastAsAccessibleAs(typeAccessibility, accessorAccessibility))
+			{
+				diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.AttachedPropertyTypeLessAccessibleThanAccessor, attributeLocation, leastAccessibleType.ToDisplayString(), propertyName, accessor.Name));
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	static Accessibility GetAccessorAccessibility(AttributeData attributeData, string accessibilityArgumentName)
+	{
+		var argument = attributeData.NamedArguments.FirstOrDefault(namedArgument => namedArgument.Key.Equals(accessibilityArgumentName, StringComparison.Ordinal)).Value;
+		return argument.IsNull || argument.Value is not int modifierValue ? Accessibility.Public : modifierValue switch
+		{
+			internalAccessModifierValue => Accessibility.Internal,
+			protectedInternalAccessModifierValue => Accessibility.ProtectedOrInternal,
+			protectedAccessModifierValue => Accessibility.Protected,
+			privateProtectedAccessModifierValue => Accessibility.ProtectedAndInternal,
+			privateAccessModifierValue => Accessibility.Private,
+			_ => Accessibility.Public
+		};
 	}
 
 	static bool IsNameOfBindablePropertyOfHost(INamedTypeSymbol hostSymbol, string propertyName) =>
@@ -250,10 +301,45 @@ static class AttachedBindablePropertyRules
 	}
 
 	// The attributes of the class and of all its constructors end up in one generated file, so names must be unique across all of them.
+	// File-local hosts of the same name in other files share that generated file too, because the generated name does not tell them apart.
 	internal static ImmutableArray<AttachedAttributeIdentity> GetAllAttachedAttributesOfHost(INamedTypeSymbol hostSymbol)
 	{
 		var identities = ImmutableArray.CreateBuilder<AttachedAttributeIdentity>();
 
+		foreach (var host in FindHostsSharingGeneratedType(hostSymbol))
+		{
+			AddAttachedAttributeIdentities(host, identities);
+		}
+
+		return identities.ToImmutable();
+	}
+
+	static List<INamedTypeSymbol> FindHostsSharingGeneratedType(INamedTypeSymbol hostSymbol)
+	{
+		var nestingPath = new List<INamedTypeSymbol>();
+		for (var current = hostSymbol; current is not null; current = current.ContainingType)
+		{
+			nestingPath.Insert(0, current);
+		}
+
+		IEnumerable<INamedTypeSymbol> candidates = hostSymbol.ContainingNamespace.GetTypeMembers(nestingPath[0].Name, nestingPath[0].Arity);
+		foreach (var nestedType in nestingPath.Skip(1))
+		{
+			candidates = candidates.SelectMany(candidate => candidate.GetTypeMembers(nestedType.Name, nestedType.Arity));
+		}
+
+		var hostIdentity = GeneratedTypeNames.GetTypeIdentity(hostSymbol);
+		var hosts = candidates.Where(candidate => GeneratedTypeNames.GetTypeIdentity(candidate).Equals(hostIdentity, StringComparison.Ordinal)).ToList();
+		if (!hosts.Contains(hostSymbol, SymbolEqualityComparer.Default))
+		{
+			hosts.Add(hostSymbol);
+		}
+
+		return hosts;
+	}
+
+	static void AddAttachedAttributeIdentities(INamedTypeSymbol hostSymbol, ImmutableArray<AttachedAttributeIdentity>.Builder identities)
+	{
 		foreach (var attributeData in hostSymbol.GetAttributes().Concat(hostSymbol.Constructors.SelectMany(static constructor => constructor.GetAttributes())))
 		{
 			if (!IsAttachedBindablePropertyAttribute(attributeData) || attributeData.ApplicationSyntaxReference is not SyntaxReference reference || attributeData.ConstructorArguments.Length is 0 || attributeData.ConstructorArguments[0].Value is not string name || !IsValidAttachedPropertyName(name))
@@ -263,8 +349,6 @@ static class AttachedBindablePropertyRules
 
 			identities.Add(new AttachedAttributeIdentity(reference.SyntaxTree.FilePath, reference.Span.Start, name, BindablePropertyKeyNames.Create(name), GetIsReadOnlyBindableProperty(attributeData)));
 		}
-
-		return identities.ToImmutable();
 	}
 
 	internal static bool GetIsReadOnlyBindableProperty(AttributeData attributeData)

@@ -65,7 +65,15 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			if (typeIdentity.Length > 0 && indexByTypeIdentity.TryGetValue(typeIdentity, out var index))
 			{
 				var properties = mergedValues[index].BindableProperties.AsImmutableArray().AddRange(semanticValue.BindableProperties.AsImmutableArray());
-				mergedValues[index] = new AttachedBindablePropertySemanticValues(mergedValues[index].ClassInformation, properties.AsEquatableArray());
+				var mergedClassInformation = mergedValues[index].ClassInformation;
+
+				// A file-local host reports 'internal', which would clash with the accessibility of a regular host of the same name that shares this generated part (CS0262).
+				if (mergedClassInformation.IsFileLocalHost && !semanticValue.ClassInformation.IsFileLocalHost)
+				{
+					mergedClassInformation = semanticValue.ClassInformation;
+				}
+
+				mergedValues[index] = new AttachedBindablePropertySemanticValues(mergedClassInformation, properties.AsEquatableArray());
 				continue;
 			}
 
@@ -489,7 +497,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		// Extract generic type parameters
 		var genericTypeParameters = GetGenericTypeParameters(classSymbol);
 
-		var classInfo = new ClassInformation(className, classAccessibility, @namespace, containingTypes, genericTypeParameters, GeneratedTypeNames.GetContainingTypeKeywords(classSymbol), GeneratedTypeNames.GetTypeIdentity(classSymbol), GeneratedTypeNames.GetKeyword(classSymbol));
+		var classInfo = new ClassInformation(className, classAccessibility, @namespace, containingTypes, genericTypeParameters, GeneratedTypeNames.GetContainingTypeKeywords(classSymbol), GeneratedTypeNames.GetTypeIdentity(classSymbol), GeneratedTypeNames.GetKeyword(classSymbol), GeneratedTypeNames.FindFileLocalType(classSymbol) is not null);
 
 		var attachedBindablePropertyModels = ImmutableArray.CreateBuilder<AttachedBindablePropertyModel>(attributes.Length);
 		var allHostAttributes = GetAllAttachedAttributesOfHost(classSymbol);

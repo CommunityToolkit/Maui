@@ -255,6 +255,14 @@ static class BindablePropertyGeneratorDiagnostics
 		DiagnosticSeverity.Error,
 		true);
 
+	public static readonly DiagnosticDescriptor AttachedPropertyTypeLessAccessibleThanAccessor = new(
+		"MCTSG036",
+		"Attached property type is less accessible than its generated accessor",
+		"The type '{0}' of the attached property '{1}' is less accessible than the generated {2} method; set GetterAccessibility or SetterAccessibility to Internal or None, or make '{0}' more accessible",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
 	internal static readonly ImmutableDictionary<string, DiagnosticDescriptor> DescriptorsById = ImmutableDictionary.CreateRange(StringComparer.Ordinal,
 	[
 		CreateEntry(UnsupportedPropertyAccessibility),
@@ -288,6 +296,7 @@ static class BindablePropertyGeneratorDiagnostics
 		CreateEntry(AttributeSettingIgnoredForDeclaredMember),
 		CreateEntry(DeclaredFieldNeedsInitializerBecauseOfStaticConstructor),
 		CreateEntry(AttachedPropertyNameUsedByBindableProperty),
+		CreateEntry(AttachedPropertyTypeLessAccessibleThanAccessor),
 	]);
 
 	static KeyValuePair<string, DiagnosticDescriptor> CreateEntry(DiagnosticDescriptor descriptor) => new(descriptor.Id, descriptor);

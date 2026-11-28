@@ -52,6 +52,7 @@ public class DeclarationAnalyzerTests
 		{ "MCTSG026", DiagnosticSeverity.Info, CreateAttachedHost("[AttachedBindableProperty<int>(\"Count\")]", "public record «Host»;") },
 		{ "MCTSG027", DiagnosticSeverity.Error, overrideSource },
 		{ "MCTSG028", DiagnosticSeverity.Error, CreateAttachedHost("[«AttachedBindableProperty<Secret>(\"Value\")»]") + "\nfile class Secret\n{\n}\n" },
+		{ "MCTSG036", DiagnosticSeverity.Error, CreateAttachedHost("[«AttachedBindableProperty<Hidden>(\"Value\")»]") + "\ninternal enum Hidden\n{\n\tA\n}\n" },
 		{ "MCTSG029", DiagnosticSeverity.Error, $"{hostHeader}\nfile partial class Host : View\n{{\n\t[BindableProperty]\n\tpublic partial string «Text» {{ get; set; }}\n}}\n" },
 		{ "MCTSG030", DiagnosticSeverity.Error, CreateDeclaredFieldHost("public static readonly int CaptionProperty;") },
 		{ "MCTSG030", DiagnosticSeverity.Error, CreateDeclaredFieldHost("public static BindableProperty CaptionProperty;") },

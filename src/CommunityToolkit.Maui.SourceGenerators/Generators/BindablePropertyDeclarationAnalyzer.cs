@@ -41,6 +41,7 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 		BindablePropertyGeneratorDiagnostics.AttributeSettingIgnoredForDeclaredMember,
 		BindablePropertyGeneratorDiagnostics.DeclaredFieldNeedsInitializerBecauseOfStaticConstructor,
 		BindablePropertyGeneratorDiagnostics.AttachedPropertyNameUsedByBindableProperty,
+		BindablePropertyGeneratorDiagnostics.AttachedPropertyTypeLessAccessibleThanAccessor,
 	];
 
 	public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => supportedDiagnostics;
