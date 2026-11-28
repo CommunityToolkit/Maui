@@ -5,13 +5,13 @@ public partial class BindablePropertyDemoGauge : Label
 	public const int MinimumLevel = 0;
 	public const int MaximumLevel = 10;
 
+	// Only here because the page sets Caption with a {DynamicResource}, which the XAML source generator cannot compile without the field.
+	public static readonly BindableProperty CaptionProperty;
+
 	public BindablePropertyDemoGauge()
 	{
 		UpdateText();
 	}
-
-	// Only here because the page sets Caption with a {DynamicResource}, which the XAML source generator cannot compile without the field.
-	public static readonly BindableProperty CaptionProperty;
 
 	[BindableProperty(DefaultBindingMode = BindingMode.TwoWay, PropertyChangedMethodName = nameof(OnLevelChanged), CoerceValueMethodName = nameof(CoerceLevel))]
 	public partial int Level { get; set; } = 5;
