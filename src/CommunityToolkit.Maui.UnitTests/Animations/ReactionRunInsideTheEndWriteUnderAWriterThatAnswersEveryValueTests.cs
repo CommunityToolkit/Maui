@@ -26,6 +26,7 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 	{
 		TokenCancelledBetweenFrames,
 		CancelAnimationsBetweenFrames,
+		AnimationBehaviorOfAnotherAnimationTriggeredBetweenFrames,
 		NaturalEnd,
 	}
 
@@ -36,18 +37,48 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 		NoReaction,
 	}
 
+	// Each ends the run started in the restore before the writer could learn the answering writer again from that run's frames
+	public enum ReactionStop
+	{
+		CancelAnimationsAfterItsFirstFrame,
+		TokenCancelledAfterItsFirstFrame,
+		TokenCancelledInTheRestoresPropertyChanged,
+		SystemAnimationsSwitchedOffAsItStarts,
+		LengthOfZero,
+	}
+
+	// Android's ticker fires inside Start with no time passed (AnimationWriteContract.md L4)
+	public enum FrameTiming
+	{
+		TickerRestartsInsideStart,
+		TickerFiresOnTheNextFrame,
+		AndroidTickerThatFiresInsideStartWithNoTimePassed,
+	}
+
 	public static TheoryData<string, Answerer, Ending, Reaction, string> SameAnimationRows { get; } = BuildSameAnimationRows();
 
 	public static TheoryData<string, string, Answerer, Ending, string> AnotherAnimationRows { get; } = BuildAnotherAnimationRows();
 
 	public static TheoryData<string, Ending, string> ViewModelRows { get; } = BuildViewModelRows();
 
+	public static TheoryData<string, Answerer, Ending, ReactionStop, FrameTiming> StoppedReactionRows { get; } = BuildStoppedReactionRows();
+
 	[Theory]
 	[MemberData(nameof(SameAnimationRows))]
 	public void Animate_SameAnimationStartedInsideTheEndWrite_EndsAtTheAnswerToTheOriginalValue(string animationName, Answerer answerer, Ending ending, Reaction reaction, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
-		PlayAndAssertTheEnd(animation, reaction is Reaction.NoReaction ? null : animation, reaction is Reaction.AnimationBehaviorTriggeredInTheRestoresPropertyChanged, answerer, ending, tickerTimingName);
+		PlayAndAssertTheEnd(animation, reaction is Reaction.NoReaction ? null : animation, reaction is Reaction.AnimationBehaviorTriggeredInTheRestoresPropertyChanged, answerer, ending, Enum.Parse<FrameTiming>(tickerTimingName), null);
+	}
+
+	// The run that stopped first has not ended its Task while its end write lands, whichever way it stopped, so a run started there continues the chain and ends
+	// as it would after more frames; ending at that run's own frame, or at R as a handler value over the handler's answer, would be the end of a new chain that saw no answer
+	[Theory]
+	[MemberData(nameof(StoppedReactionRows))]
+	public void Animate_SameAnimationStartedInsideTheEndWriteAndStoppedBeforeItsSecondFrame_EndsAtTheAnswerToTheOriginalValue(string animationName, Answerer answerer, Ending ending, ReactionStop reactionStop, FrameTiming frameTiming)
+	{
+		var animation = Enum.Parse<MatrixAnimation>(animationName);
+		PlayAndAssertTheEnd(animation, animation, false, answerer, ending, frameTiming, reactionStop);
 	}
 
 	// A seeker's restore that starts a To run of its property, and a To run's restore that starts a seeker of its property
@@ -55,7 +86,7 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 	[MemberData(nameof(AnotherAnimationRows))]
 	public void Animate_AnotherAnimationOfThePropertyStartedInsideTheEndWrite_EndsAtTheAnswerToTheOriginalValue(string animationName, string reactionName, Answerer answerer, Ending ending, string tickerTimingName)
 	{
-		PlayAndAssertTheEnd(Enum.Parse<MatrixAnimation>(animationName), Enum.Parse<MatrixAnimation>(reactionName), false, answerer, ending, tickerTimingName);
+		PlayAndAssertTheEnd(Enum.Parse<MatrixAnimation>(animationName), Enum.Parse<MatrixAnimation>(reactionName), false, answerer, ending, Enum.Parse<FrameTiming>(tickerTimingName), null);
 	}
 
 	// An app whose int view model's setter triggers an AnimationBehavior whenever the value comes back to rest
@@ -110,14 +141,20 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 		Assert.True(rig.GetValue(property) == originalValue, "the run ends at the answer to the original value: " + description);
 	}
 
-	static void PlayAndAssertTheEnd(MatrixAnimation animation, MatrixAnimation? reactionAnimation, bool shouldReactThroughABehavior, Answerer answerer, Ending ending, string tickerTimingName)
+	static void PlayAndAssertTheEnd(MatrixAnimation animation, MatrixAnimation? reactionAnimation, bool shouldReactThroughABehavior, Answerer answerer, Ending ending, FrameTiming frameTiming, ReactionStop? reactionStop)
 	{
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
-		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
+		using var rig = new ManualFrameRig(frameTiming is FrameTiming.TickerFiresOnTheNextFrame ? TickerTiming.TickerFiresOnTheNextFrame : TickerTiming.TickerRestartsInsideStart, shouldStartFromLocalValues: false,
+			doesTheFrameInsideStartSeeNoTimePass: frameTiming is FrameTiming.AndroidTickerThatFiresInsideStartWithNoTimePassed);
 		var view = rig.View;
 		var (originalValue, readSource, readTheHandlersLastAnswer, hasTheHandlerLeftAFrameUnchangedBetweenItsAnswers) = SetUpTheAnswerer(rig, property, answerer);
 
 		using var cancellation = new CancellationTokenSource();
+		using var reactionCancellation = new CancellationTokenSource();
+		var stopper = new AnimationBehavior { AnimationType = new MatrixBehaviorAnimation((_, _) => Task.CompletedTask) };
+		view.Behaviors.Add(stopper);
+		var frameCountWhenTheReactionStarted = -1;
+		var hasTheReactionBeenStopped = false;
 		var hasTheEndingActed = false;
 		var valueWhenTheEndingActed = double.NaN;
 		var hasShownTheTurnedValue = false;
@@ -147,6 +184,7 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 			if (isTheRestore && !hasTheReactionStarted && reactionAnimation is MatrixAnimation reactionToStart)
 			{
 				hasTheReactionStarted = true;
+				frameCountWhenTheReactionStarted = rig.FrameCount;
 
 				if (shouldReactThroughABehavior)
 				{
@@ -154,7 +192,7 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 				}
 				else
 				{
-					reactionTask = MatrixAnimations.Create(reactionToStart).Animate(view);
+					reactionTask = StartTheReaction(rig, reactionToStart, reactionStop, reactionCancellation);
 				}
 			}
 		};
@@ -162,6 +200,21 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 		var runTask = MatrixAnimations.Create(animation).Animate(view, cancellation.Token);
 		rig.PumpUntil(() => runTask.IsCompleted && (reactionTask?.IsCompleted ?? true) && view.GetTickingAnimationCount() is 0, () =>
 		{
+			if (reactionStop is (ReactionStop.CancelAnimationsAfterItsFirstFrame or ReactionStop.TokenCancelledAfterItsFirstFrame) && reactionTask?.IsCompleted is false && !hasTheReactionBeenStopped
+				&& rig.FrameCount > frameCountWhenTheReactionStarted)
+			{
+				hasTheReactionBeenStopped = true;
+
+				if (reactionStop is ReactionStop.CancelAnimationsAfterItsFirstFrame)
+				{
+					view.CancelAnimations();
+				}
+				else
+				{
+					reactionCancellation.Cancel();
+				}
+			}
+
 			if (hasTheEndingActed || rig.FrameCount < frameOfTheEnding || runTask.IsCompleted)
 			{
 				return;
@@ -179,6 +232,12 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 				valueWhenTheEndingActed = rig.GetValue(property);
 				view.CancelAnimations();
 			}
+			else if (ending is Ending.AnimationBehaviorOfAnotherAnimationTriggeredBetweenFrames)
+			{
+				hasTheEndingActed = true;
+				valueWhenTheEndingActed = rig.GetValue(property);
+				stopper.AnimateCommand.Execute(CancellationToken.None);
+			}
 		});
 		rig.PumpQuietFrames();
 
@@ -192,11 +251,12 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 
 		// Limit L11: a handler that writes every value, also one it leaves unchanged, answers an end write on its grid with an equal write, which looks like a TwoWay
 		// binding's write-back of the run's value until the handler left a frame unchanged between two answers; until then that end write returns to its last answer.
-		// A To run started inside the end write writes there too, so its own end write decides
+		// A To run started inside the end write writes there too, so its own end write decides, after the answers of the whole chain
 		var doesTheRestoreDecideTheEnd = !hasTheReactionStarted || reactionAnimation is not MatrixAnimation startedReaction || MatrixAnimations.GetKind(startedReaction) is not AnimatedPropertyKind.ToAnimation;
-		var isTheLimitL11Shape = answerer is Answerer.HandlerThatSnapsEveryValue && doesTheRestoreDecideTheEnd && hadTheHandlerLeftAFrameUnchangedBetweenItsAnswersAtTheRestore is false
-			&& rig.GetValue(property) == handlersLastAnswerAtTheRestore;
-		var description = FormattableString.Invariant($"{animation} then {reactionAnimation}, {answerer}, {ending}: original {originalValue}, value when the ending acted {valueWhenTheEndingActed}, reaction started {hasTheReactionStarted}, {rig.DescribeSync(property)}, source {readSource()}, run {runTask.Status}, reaction {reactionTask?.Status}");
+		var isTheLimitL11Shape = answerer is Answerer.HandlerThatSnapsEveryValue && (reactionStop is null
+			? doesTheRestoreDecideTheEnd && hadTheHandlerLeftAFrameUnchangedBetweenItsAnswersAtTheRestore is false && rig.GetValue(property) == handlersLastAnswerAtTheRestore
+			: !hasTheHandlerLeftAFrameUnchangedBetweenItsAnswers() && rig.GetValue(property) == readTheHandlersLastAnswer());
+		var description = FormattableString.Invariant($"{animation} then {reactionAnimation} ({reactionStop}), {answerer}, {ending}, {frameTiming}: original {originalValue}, value when the ending acted {valueWhenTheEndingActed}, reaction started {hasTheReactionStarted}, {rig.DescribeSync(property)}, source {readSource()}, handler's last answer {readTheHandlersLastAnswer()}, run {runTask.Status}, reaction {reactionTask?.Status}");
 		// A source that rounds a scale to whole numbers holds it at its original value, so its restore changes nothing and raises no PropertyChanged
 		var doesTheRestoreChangeTheValue = ending is Ending.NaturalEnd || valueWhenTheEndingActed != originalValue;
 		Assert.True(reactionAnimation is null || hasTheReactionStarted || !doesTheRestoreChangeTheValue, "the restore's PropertyChanged came: " + description);
@@ -283,7 +343,57 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 		return (originalValue, readSource, () => handlersLastAnswer, () => hasTheHandlerLeftAFrameUnchangedBetweenItsAnswers);
 	}
 
+	static Task StartTheReaction(ManualFrameRig rig, MatrixAnimation reactionAnimation, ReactionStop? reactionStop, CancellationTokenSource reactionCancellation)
+	{
+		var animation = MatrixAnimations.Create(reactionAnimation);
+
+		if (reactionStop is ReactionStop.LengthOfZero)
+		{
+			animation.Length = 0;
+		}
+
+		if (reactionStop is ReactionStop.SystemAnimationsSwitchedOffAsItStarts)
+		{
+			rig.Ticker.SwitchOffSystemAnimations();
+		}
+
+		var reactionTask = animation.Animate(rig.View, reactionCancellation.Token);
+
+		if (reactionStop is ReactionStop.TokenCancelledInTheRestoresPropertyChanged)
+		{
+			reactionCancellation.Cancel();
+		}
+
+		return reactionTask;
+	}
+
 	static double SnapToTheGrid(double value, double gridStep) => Math.Round(value / gridStep) * gridStep;
+
+	static TheoryData<string, Answerer, Ending, ReactionStop, FrameTiming> BuildStoppedReactionRows()
+	{
+		var rows = new TheoryData<string, Answerer, Ending, ReactionStop, FrameTiming>();
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var answerer in Enum.GetValues<Answerer>())
+			{
+				foreach (var ending in Enum.GetValues<Ending>().Where(ending => CanEnd(animation, ending)))
+				{
+					// A handler that writes every value it is shown keeps .NET MAUI's own animations, started inside a write with the system's animations off, cycling
+					// through their queued values for good, so those rows never end
+					foreach (var reactionStop in Enum.GetValues<ReactionStop>().Where(reactionStop => reactionStop is not ReactionStop.SystemAnimationsSwitchedOffAsItStarts || answerer is not Answerer.HandlerThatSnapsEveryValue))
+					{
+						foreach (var frameTiming in Enum.GetValues<FrameTiming>())
+						{
+							rows.Add(animation.ToString(), answerer, ending, reactionStop, frameTiming);
+						}
+					}
+				}
+			}
+		}
+
+		return rows;
+	}
 
 	static TheoryData<string, Answerer, Ending, Reaction, string> BuildSameAnimationRows()
 	{
@@ -351,11 +461,12 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 		return rows;
 	}
 
-	// Only Rotate's restore at a natural end is a write of its own that a PropertyChanged can tell apart from its frames, and CancelAnimations stops only the To runs
+	// Only Rotate's restore at a natural end is a write of its own that a PropertyChanged can tell apart from its frames, and only a To run that CancelAnimations stops,
+	// also through an AnimationBehavior, ends its run before it writes its end a turn later
 	static bool CanEnd(MatrixAnimation animation, Ending ending) => ending switch
 	{
 		Ending.NaturalEnd => animation is MatrixAnimation.Rotate,
-		Ending.CancelAnimationsBetweenFrames => MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.ToAnimation,
+		Ending.CancelAnimationsBetweenFrames or Ending.AnimationBehaviorOfAnotherAnimationTriggeredBetweenFrames => MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.ToAnimation,
 		_ => true
 	};
 

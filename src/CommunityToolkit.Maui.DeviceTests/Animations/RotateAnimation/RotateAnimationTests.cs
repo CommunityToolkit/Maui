@@ -153,6 +153,87 @@ public class RotateAnimationTests : ToAnimationTestBase<RotateAnimation>
 		}
 	}
 
+	// CancelAnimations ends a To run a turn before its end write, but the run started in that end write still continues the chain: stopped right after the view model's
+	// first answer to one of its frames, it ends at the view model's answer to the original rotation, as after a run whose token stopped it (AnimationWriteContract.md, Other writer)
+	[Fact]
+	public async Task RotateUnderAnIntViewModelStoppedByCancelAnimationsThenStartedAgainInTheRestoreAndStoppedAtItsFirstAnswerEndsAtTheOriginalRotation()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView([]);
+		var viewModel = new IntViewModel { Angle = (int)originalRotation };
+		var converter = new IntConverterThatLogsItsAnswers();
+		view.SetBinding(VisualElement.RotationProperty, new Binding(nameof(IntViewModel.Angle), BindingMode.TwoWay, converter, source: viewModel));
+		Task? runStartedInTheRestoreTask = null;
+		var answersBeforeTheRunStartedInTheRestore = 0;
+		var hasTheRunLeftTheOriginalRotation = false;
+		var hasTheTestStoppedTheFirstRun = false;
+		var hasTheTestStoppedTheRunStartedInTheRestore = false;
+
+		view.PropertyChanged += StartARunInTheRestoreAndStopItAtItsFirstAnswer;
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			try
+			{
+				var stoppedRunTask = await StartAndActMidRunAsync(view, VisualElement.RotationProperty,
+					rotations => rotations[^1] > originalRotation + (rotation / 4) && rotations[^1] < originalRotation + rotation - 1 && converter.HasAnsweredTwoChangedValuesInARowWithAnotherValue,
+					StartFromTheOriginalRotation, () =>
+					{
+						hasTheTestStoppedTheFirstRun = true;
+						view.CancelAnimations();
+					});
+				await stoppedRunTask.WaitAsync(waitTimeout);
+
+				Assert.True(runStartedInTheRestoreTask is not null, $"The stopped run's restore raised no Rotation PropertyChanged (answers: {converter.DescribeAnswers()}).");
+				await runStartedInTheRestoreTask.WaitAsync(waitTimeout);
+			}
+			finally
+			{
+				view.PropertyChanged -= StartARunInTheRestoreAndStopItAtItsFirstAnswer;
+			}
+
+			var moment = string.Create(CultureInfo.InvariantCulture, $"after a run stopped by CancelAnimations whose restore started the animation again, stopped at its first answer under an int view model (answers: {converter.DescribeAnswers()})");
+			Assert.True(hasTheTestStoppedTheRunStartedInTheRestore, $"The view model never answered a frame of the run started in the restore with another rotation {moment}.");
+			Assert.True(view.Rotation.Equals(originalRotation), $"The view's rotation is {view.Rotation} {moment}, expected {originalRotation}.");
+			Assert.True(viewModel.Angle == (int)originalRotation, $"The view model holds {viewModel.Angle} {moment}, expected {originalRotation}.");
+			var mismatch = FindNativeMismatch(handler, view);
+			Assert.True(mismatch is null, $"{mismatch} ({moment})");
+		});
+
+		// A missed attempt ends at the view model's answer to the original rotation, so each attempt starts from it with a fresh log
+		Task StartFromTheOriginalRotation()
+		{
+			converter.ForgetTheAnswers();
+			hasTheRunLeftTheOriginalRotation = false;
+			viewModel.Angle = (int)originalRotation;
+
+			return CreateAnimation().Animate(view);
+		}
+
+		void StartARunInTheRestoreAndStopItAtItsFirstAnswer(object? sender, PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName != nameof(VisualElement.Rotation))
+			{
+				return;
+			}
+
+			hasTheRunLeftTheOriginalRotation |= view.Rotation > originalRotation + (rotation / 4);
+
+			if (runStartedInTheRestoreTask is null && hasTheTestStoppedTheFirstRun && hasTheRunLeftTheOriginalRotation && view.Rotation.Equals(originalRotation))
+			{
+				answersBeforeTheRunStartedInTheRestore = converter.AnswersWithAnotherValue;
+				runStartedInTheRestoreTask = CreateAnimation().Animate(view);
+			}
+			else if (runStartedInTheRestoreTask is not null && !hasTheTestStoppedTheRunStartedInTheRestore && converter.AnswersWithAnotherValue > answersBeforeTheRunStartedInTheRestore)
+			{
+				// The view model answers inside the frame's write, before this PropertyChanged, so the run stops after exactly one answer at any frame rate
+				hasTheTestStoppedTheRunStartedInTheRestore = true;
+				view.CancelAnimations();
+			}
+		}
+	}
+
 	protected override RotateAnimation CreateAnimation() => new() { Rotation = rotation, Length = runLength };
 
 	protected override Task<bool> StartAppsToAnimation(VisualElement view, double target) => view.RotateToAsync(target, runLength, Easing.Linear);
@@ -178,6 +259,8 @@ public class RotateAnimationTests : ToAnimationTestBase<RotateAnimation>
 		readonly ConcurrentQueue<(double Pushed, int Answered)> answers = new();
 
 		public bool HasAnsweredTwoChangedValuesInARowWithAnotherValue => answers.Zip(answers.Skip(1)).Any(pair => pair.First.Answered != pair.First.Pushed && pair.Second.Answered != pair.Second.Pushed);
+
+		public int AnswersWithAnotherValue => answers.Count(answer => answer.Answered != answer.Pushed);
 
 		public string DescribeAnswers() => string.Join(", ", answers.Select(answer => string.Create(CultureInfo.InvariantCulture, $"{answer.Pushed}->{answer.Answered}")));
 

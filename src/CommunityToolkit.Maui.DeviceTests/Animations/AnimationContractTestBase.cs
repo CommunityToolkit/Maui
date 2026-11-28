@@ -1706,6 +1706,101 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
+	// A plain TwoWay binding writes back the restore in which the app starts the animation again, and on Android the new run's first frame lands right after that
+	// write-back's new box: the handler's answers keep their rank, so the chain ends at its last answer, in sync after a Style right after the end (AnimationWriteContract.md, Other writer)
+	[Fact]
+	public async Task HandlerThatClampsFramesUnderATwoWayViewModelWithTheAnimationStartedAgainInTheRestoreOfACancelledRunEndsAtItsLastAnswerInSync()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var originalValue = GetOriginalPeakValue();
+		var source = new ValueSource { Value = originalValue };
+		view.SetBinding(PeakProperty, new Binding(nameof(ValueSource.Value), BindingMode.TwoWay, source: source));
+		var distance = Math.Abs(PeakValue - originalValue) / 4;
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		var hasTheTestCancelledTheRun = false;
+		Task? runStartedInTheRestoreTask = null;
+		double? lastAnswer = null;
+		var answers = 0;
+		var secondAnswerSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		// Subscribed before the run and before the handler that clamps, as an app's handlers usually are
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == PeakProperty.PropertyName && hasTheTestCancelledTheRun && runStartedInTheRestoreTask is null && ((double)view.GetValue(PeakProperty)).Equals(originalValue))
+			{
+				runStartedInTheRestoreTask = CreateAnimation().Animate(view);
+			}
+		};
+
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != PeakProperty.PropertyName)
+			{
+				return;
+			}
+
+			var value = (double)view.GetValue(PeakProperty);
+			lastNotifiedValue = value;
+
+			// The tolerance keeps the handler from clamping its own answer again by floating-point error, which would make it write a value it leaves unchanged (limit L11)
+			if (Math.Abs(value - originalValue) > distance + 1e-9)
+			{
+				lastAnswer = originalValue + (Math.Sign(value - originalValue) * distance);
+				view.SetValue(PeakProperty, lastAnswer.Value);
+
+				if (++answers >= 2)
+				{
+					secondAnswerSource.TrySetResult();
+				}
+			}
+		};
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			await RepeatAttemptsThatMissedTheRunAsync(async () =>
+			{
+				// A missed run ends at the handler's last answer, so each attempt starts from the original value again
+				view.SetValue(PeakProperty, originalValue);
+				lastAnswer = null;
+				answers = 0;
+				secondAnswerSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+				using var cancellation = new CancellationTokenSource();
+				var runTask = CreateAnimation().Animate(view, cancellation.Token);
+				await Task.WhenAny(secondAnswerSource.Task, runTask).WaitAsync(waitTimeout);
+
+				// In the turn that sees the run still in progress, so no frame can end it first
+				if (!runTask.IsCompleted)
+				{
+					hasTheTestCancelledTheRun = true;
+					cancellation.Cancel();
+				}
+
+				await Record.ExceptionAsync(() => runTask.WaitAsync(waitTimeout));
+
+				// A restore that changed nothing started no run, and the next attempt's reset must not start one either
+				hasTheTestCancelledTheRun = false;
+				return runStartedInTheRestoreTask is not null;
+			}, () => FormattableString.Invariant($"the handler clamped {answers} frame(s) before the run's end, or the cancelled run's restore changed nothing"));
+
+			Assert.True(runStartedInTheRestoreTask is not null, "The restore of the cancelled run started no run.");
+			await runStartedInTheRestoreTask.WaitAsync(waitTimeout);
+
+			Assert.True(lastAnswer is not null, "The handler never clamped a frame.");
+			var moment = FormattableString.Invariant($"after a run whose restore started the animation again, under a handler that clamped {answers} frame(s) and a TwoWay binding");
+			AssertThePeakPropertyIs(view, lastAnswer.Value, moment + ": the chain ends at the handler's last answer");
+			AssertTheTwoWaySourceHoldsTheViewsValue(view, source, moment);
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, moment);
+
+			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = PeakProperty, Value = GetValueBeyondTheOriginalValue() } } };
+
+			AssertThePeakPropertyIs(view, lastAnswer.Value, "after a Style right after the end: the handler's local value outranks it");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a Style right after the end");
+		});
+	}
+
 	// A VisualState entered inside a frame's PropertyChanged ranks below the run's frames, so under a binding whose source rounds every value it stays in charge,
 	// also over a Style right after the end. The source's own answers tell whether it answered two changes in a row before the end (AnimationWriteContract.md, Other writer, L10)
 	[Fact]

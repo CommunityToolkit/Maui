@@ -13,6 +13,8 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 	const int frameOfTheCancellation = 7;
 	const int frameOfTheRemoval = 4;
 	const int frameOfTheRunStartedInsideAFrame = 7;
+	const int frameOfTheNestedRunsStart = 3;
+	const int framesBeforeTheNestedRunIsCancelled = 7;
 
 	public enum AnsweringSource
 	{
@@ -79,6 +81,18 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		AppWritesALocalValue,
 	}
 
+	public enum NestedRun
+	{
+		StartedInsideTheRestoreOfACancelledRun,
+		StartedInsideAFramesPropertyChanged,
+	}
+
+	public enum NestedRunEnding
+	{
+		NaturalEnd,
+		TokenCancelledBetweenFrames,
+	}
+
 	public static TheoryData<string, AnsweringSource, Setup, Ending, string> SourceRows { get; } = BuildSourceRows();
 
 	public static TheoryData<string, HandlerEnding, string> HandlerRows { get; } = BuildHandlerRows();
@@ -86,6 +100,8 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 	public static TheoryData<string, WriteBetweenFrames, HandlerEnding, string> HandlerThatAlsoWritesUnchangedValuesRows { get; } = BuildHandlerThatAlsoWritesUnchangedValuesRows();
 
 	public static TheoryData<string, FrameHandler, PlainTwoWayStart, HandlerEnding, string> HandlerUnderAPlainTwoWayBindingRows { get; } = BuildHandlerUnderAPlainTwoWayBindingRows();
+
+	public static TheoryData<string, FrameHandler, PlainTwoWayStart, NestedRun, NestedRunEnding, string> HandlerUnderAPlainTwoWayBindingWithANestedRunRows { get; } = BuildHandlerUnderAPlainTwoWayBindingWithANestedRunRows();
 
 	public static TheoryData<string, AnsweringSource, LowerValue, OtherWriteInsideAFrame, int, Ending, string> OtherWriteInsideAFrameRows { get; } = BuildOtherWriteInsideAFrameRows();
 
@@ -322,6 +338,29 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 		Assert.True(withTheBinding.SourceAtTheEnd.Equals(withTheBinding.EndValue), "P0-b at the end: " + description);
 		Assert.True(withTheBinding.EndValue.Equals(withoutTheBinding.EndValue), "the run ends where it ends without the binding: " + description);
 		Assert.True(withTheBinding.IsInSyncAfterALaterStyle, "P0-a after a later Style: " + description);
+	}
+
+	// The binding writes back the write in which the app starts a run, and on Android's ticker that run's first frame lands in the same drain right after the write-back's
+	// new box; the run's own frame is never a handler's answer, so the handler's answers keep their rank and the run ends where it ends without the binding (AnimationWriteContract.md, Other writer)
+	[Theory]
+	[MemberData(nameof(HandlerUnderAPlainTwoWayBindingWithANestedRunRows))]
+	public void Animate_HandlerThatClampsOrSnapsFramesUnderAPlainTwoWayBindingWithARunStartedInsideAWrite_EndsWhereItEndsWithoutTheBinding(string animationName, FrameHandler frameHandler, PlainTwoWayStart start, NestedRun nestedRun, NestedRunEnding ending, string tickerTimingName)
+	{
+		var animation = Enum.Parse<MatrixAnimation>(animationName);
+		var property = MatrixAnimations.GetPrimaryProperty(animation);
+		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
+
+		var withoutTheBinding = PlayUnderAFrameHandlerWithANestedRun(animation, property, frameHandler, start, nestedRun, ending, hasTheBinding: false, timing);
+		var withTheBinding = PlayUnderAFrameHandlerWithANestedRun(animation, property, frameHandler, start, nestedRun, ending, hasTheBinding: true, timing);
+
+		var description = $"{animation}, {frameHandler}, {start}, {nestedRun}, {ending}: with the binding {withTheBinding.Run.Description}; without it {withoutTheBinding.Run.Description}";
+		Assert.True(withTheBinding.HasTheNestedRunStarted && withoutTheBinding.HasTheNestedRunStarted, "the nested run started: " + description);
+		Assert.True(withTheBinding.Run.Answers > 1, description);
+		Assert.True(withoutTheBinding.Run.IsInSyncAtTheEnd && withoutTheBinding.Run.IsInSyncAfterALaterStyle, "without the binding, P0-a: " + description);
+		Assert.True(withTheBinding.Run.IsInSyncAtTheEnd, "P0-a at the end: " + description);
+		Assert.True(withTheBinding.Run.SourceAtTheEnd.Equals(withTheBinding.Run.EndValue), "P0-b at the end: " + description);
+		Assert.True(withTheBinding.Run.IsInSyncAfterALaterStyle, "P0-a after a later Style: " + description);
+		Assert.True(withTheBinding.Run.EndValue.Equals(withoutTheBinding.Run.EndValue), "the chain ends where it ends without the binding: " + description);
 	}
 
 	// The binding answers each of the runs' writes once, first in the drain, and never writes its own answer back, so another writer's write inside a frame,
@@ -648,6 +687,102 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 			FormattableString.Invariant($"original {originalValue}, answers {answers}, at the end {syncAtTheEnd}, source {sourceAtTheEnd}, after a later Style {rig.DescribeSync(property)}, {runTask.Status}"));
 	}
 
+	static (FrameHandlerRun Run, bool HasTheNestedRunStarted) PlayUnderAFrameHandlerWithANestedRun(MatrixAnimation animation, BindableProperty property, FrameHandler frameHandler, PlainTwoWayStart start, NestedRun nestedRun,
+		NestedRunEnding ending, bool hasTheBinding, TickerTiming timing)
+	{
+		using var rig = new ManualFrameRig(timing, shouldStartFromLocalValues: false);
+		var view = rig.View;
+		var gridStep = MatrixValues.GetGridStep(property);
+		var originalValue = frameHandler is FrameHandler.SnapsFramesThatLeaveTheGrid ? SnapToTheGrid(MatrixValues.GetLocalStartValue(property), gridStep) : MatrixValues.GetLocalStartValue(property);
+		var source = new MatrixBindingSource { Value = originalValue, ShouldIgnoreEqualValues = start is PlainTwoWayStart.SourceIgnoresEqualValuesOverALocalValue };
+		view.SetValue(property, originalValue);
+
+		if (hasTheBinding)
+		{
+			view.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.TwoWay, source: source));
+		}
+
+		rig.RunPostedWork();
+
+		// The tolerance keeps the handler from clamping its own answer again by floating-point error, which would make it write a value it leaves unchanged (limit L11)
+		var distance = MatrixValues.GetDistanceAtWhichTheHandlerRejectsOrClamps(property) + 1e-9;
+		var answers = 0;
+		var isPlaying = true;
+		var runTasks = new List<Task>();
+		using var firstCancellation = new CancellationTokenSource();
+		using var nestedCancellation = new CancellationTokenSource();
+		var frameCountAtTheNestedStart = 0;
+
+		// Subscribed before Animate and before the frame handler, as an app's handlers usually are
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != property.PropertyName || !isPlaying || runTasks.Count is not 1)
+			{
+				return;
+			}
+
+			var isTheMomentToStart = nestedRun is NestedRun.StartedInsideTheRestoreOfACancelledRun
+				? firstCancellation.IsCancellationRequested && !rig.IsFiringAFrame
+				: rig.IsFiringAFrame && rig.FrameCount >= frameOfTheNestedRunsStart;
+
+			if (isTheMomentToStart)
+			{
+				frameCountAtTheNestedStart = rig.FrameCount;
+				runTasks.Add(MatrixAnimations.Create(animation).Animate(view, nestedCancellation.Token));
+			}
+		};
+
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != property.PropertyName || !isPlaying)
+			{
+				return;
+			}
+
+			var value = rig.GetValue(property);
+			double? answer = frameHandler switch
+			{
+				FrameHandler.SnapsFramesThatLeaveTheGrid when SnapToTheGrid(value, gridStep) != value => SnapToTheGrid(value, gridStep),
+				FrameHandler.ClampsFrames when Math.Abs(value - originalValue) > distance => originalValue + (Math.Sign(value - originalValue) * MatrixValues.GetDistanceAtWhichTheHandlerRejectsOrClamps(property)),
+				_ => null
+			};
+
+			if (answer is double handlersAnswer)
+			{
+				answers++;
+				view.SetValue(property, handlersAnswer);
+			}
+		};
+
+		runTasks.Add(MatrixAnimations.Create(animation).Animate(view, firstCancellation.Token));
+		rig.PumpUntil(() => runTasks.TrueForAll(task => task.IsCompleted) && view.GetTickingAnimationCount() is 0, () =>
+		{
+			if (nestedRun is NestedRun.StartedInsideTheRestoreOfACancelledRun && !firstCancellation.IsCancellationRequested && !runTasks[0].IsCompleted && rig.FrameCount >= frameOfTheCancellation)
+			{
+				firstCancellation.Cancel();
+			}
+
+			if (ending is NestedRunEnding.TokenCancelledBetweenFrames && runTasks.Count is 2 && !runTasks[1].IsCompleted && !nestedCancellation.IsCancellationRequested
+				&& rig.FrameCount >= frameCountAtTheNestedStart + framesBeforeTheNestedRunIsCancelled)
+			{
+				nestedCancellation.Cancel();
+			}
+		});
+		rig.PumpQuietFrames();
+		isPlaying = false;
+
+		var endValue = rig.GetValue(property);
+		var isInSyncAtTheEnd = rig.IsInSync(property);
+		var syncAtTheEnd = rig.DescribeSync(property);
+		var sourceAtTheEnd = hasTheBinding ? source.Value : endValue;
+		var statuses = string.Join(" and ", runTasks.Select(task => task.Status));
+		view.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = MatrixValues.GetLaterStyleValue(property) } } };
+		rig.RunPostedWork();
+
+		return (new FrameHandlerRun(endValue, sourceAtTheEnd, answers, isInSyncAtTheEnd, rig.IsInSync(property),
+			FormattableString.Invariant($"original {originalValue}, answers {answers}, at the end {syncAtTheEnd}, source {sourceAtTheEnd}, after a later Style {rig.DescribeSync(property)}, runs {statuses}")), runTasks.Count is 2);
+	}
+
 	static void AddTheStateTheWriterEnters(Label target, BindableProperty property, AnsweringSource answeringSource)
 	{
 		var selected = new VisualState { Name = MatrixValues.StateTheWriterEnters };
@@ -843,6 +978,33 @@ public class WriterThatAnswersEveryValueTests : BaseAnimationTest
 						foreach (var timing in Enum.GetValues<TickerTiming>())
 						{
 							rows.Add(animation.ToString(), frameHandler, start, ending, timing.ToString());
+						}
+					}
+				}
+			}
+		}
+
+		return rows;
+	}
+
+	static TheoryData<string, FrameHandler, PlainTwoWayStart, NestedRun, NestedRunEnding, string> BuildHandlerUnderAPlainTwoWayBindingWithANestedRunRows()
+	{
+		var rows = new TheoryData<string, FrameHandler, PlainTwoWayStart, NestedRun, NestedRunEnding, string>();
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var frameHandler in new[] { FrameHandler.ClampsFrames, FrameHandler.SnapsFramesThatLeaveTheGrid })
+			{
+				foreach (var start in new[] { PlainTwoWayStart.SourceRaisesOnEverySetOverALocalValue, PlainTwoWayStart.SourceIgnoresEqualValuesOverALocalValue })
+				{
+					foreach (var nestedRun in Enum.GetValues<NestedRun>())
+					{
+						foreach (var ending in Enum.GetValues<NestedRunEnding>())
+						{
+							foreach (var timing in Enum.GetValues<TickerTiming>())
+							{
+								rows.Add(animation.ToString(), frameHandler, start, nestedRun, ending, timing.ToString());
+							}
 						}
 					}
 				}
