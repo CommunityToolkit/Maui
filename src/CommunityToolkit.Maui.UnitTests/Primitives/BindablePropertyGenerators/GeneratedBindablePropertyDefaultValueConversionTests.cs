@@ -379,7 +379,7 @@ public class GeneratedBindablePropertyDefaultValueConversionTests : BaseTest
 	}
 
 	[Fact]
-	public void ExplicitImageSourceCast_ClearValueRestoresAFreshDefault()
+	public void ExplicitImageSourceCast_ClearValueRestoresTheInitializerValue()
 	{
 		var host = new ExplicitImageSourceCastHost { Source = "b.png" };
 
@@ -405,6 +405,7 @@ public class GeneratedBindablePropertyDefaultValueConversionTests : BaseTest
 		var host = new ExplicitThicknessCastHost();
 
 		Assert.Equal(new Thickness(10), host.Inset);
+		Assert.Equal(default, (Thickness)ExplicitThicknessCastHost.InsetProperty.DefaultValue);
 	}
 
 	[Fact]

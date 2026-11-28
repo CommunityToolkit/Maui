@@ -25,7 +25,7 @@ namespace CommunityToolkit.Maui;
 /// An initializer that the generator can evaluate once and share becomes the <c>defaultValue</c> of <c>{PropertyName}Property</c>.
 /// Examples: a constant, an enum value, <see langword="null"/>, <see langword="default"/>, a <see langword="static"/> <see langword="readonly"/> field such as <c>TimeSpan.Zero</c>, or a struct constructor such as <c>new Thickness(4)</c>.
 /// Any other initializer runs once for each instance through a generated creator, and <c>{PropertyName}Property.DefaultValue</c> is then <see langword="default"/> for the property type.
-/// Examples: <c>new List&lt;string&gt;()</c>, <c>DateTime.Now</c>, or a value that needs a user-defined conversion, such as <c>"a.png"</c> for an <c>ImageSource</c> property.
+/// Examples: <c>new List&lt;string&gt;()</c>, <c>DateTime.Now</c>, or a value that needs a user-defined conversion, such as <c>"a.png"</c> or <c>(ImageSource)"a.png"</c> for an <c>ImageSource</c> property.
 /// When <see cref="DefaultValueCreatorMethodName"/> is set, the initializer is ignored (diagnostic <c>MCTSG022</c>).
 /// </para>
 /// <para><b>Callbacks</b></para>

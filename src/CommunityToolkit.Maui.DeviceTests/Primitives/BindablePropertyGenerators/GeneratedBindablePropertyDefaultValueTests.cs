@@ -68,6 +68,28 @@ public sealed class GeneratedBindablePropertyDefaultValueTests : CommunityToolki
 	}
 
 	[Fact]
+	public void ExplicitCastInitializer_OnImageSourceProperty_GivesEveryInstanceItsOwnImageSource()
+	{
+		var first = new DeviceExplicitCastInitializerHost();
+		var second = new DeviceExplicitCastInitializerHost();
+
+		Assert.Equal("a.png", Assert.IsType<FileImageSource>(first.Source).File);
+		Assert.NotSame(first.Source, second.Source);
+		Assert.Null(DeviceExplicitCastInitializerHost.SourceProperty.DefaultValue);
+	}
+
+	[Fact]
+	public void ExplicitCastInitializer_OnReadOnlyImageSourceProperty_GivesEveryInstanceItsOwnImageSource()
+	{
+		var first = new DeviceReadOnlyExplicitCastInitializerHost();
+		var second = new DeviceReadOnlyExplicitCastInitializerHost();
+
+		Assert.Equal("a.png", Assert.IsType<FileImageSource>(first.Source).File);
+		Assert.NotSame(first.Source, second.Source);
+		Assert.Null(DeviceReadOnlyExplicitCastInitializerHost.SourceProperty.DefaultValue);
+	}
+
+	[Fact]
 	public void NumberInitializer_OnThicknessProperty_DefaultsToTheUniformThickness()
 	{
 		var host = new DeviceConvertedInitializerHost();
@@ -182,6 +204,18 @@ public partial class DeviceConvertedInitializerHost : View
 
 	[BindableProperty]
 	public partial Thickness UniformSpacing { get; set; } = 10;
+}
+
+public partial class DeviceExplicitCastInitializerHost : View
+{
+	[BindableProperty]
+	public partial ImageSource Source { get; set; } = (ImageSource)"a.png";
+}
+
+public partial class DeviceReadOnlyExplicitCastInitializerHost : View
+{
+	[BindableProperty]
+	public partial ImageSource Source { get; private set; } = (ImageSource)"a.png";
 }
 
 public partial class DeviceNamedArgumentHost : View

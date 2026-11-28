@@ -58,7 +58,7 @@ static class InitializerExpressionResolver
 		foreach (var cast in expression.DescendantNodesAndSelf().OfType<CastExpressionSyntax>())
 		{
 			var castType = semanticModel.GetTypeInfo(cast.Type).Type;
-			if (castType is not null && semanticModel.ClassifyConversion(cast.Expression, castType).IsUserDefined)
+			if (castType is not null && semanticModel.ClassifyConversion(cast.Expression, castType, isExplicitInSource: true).IsUserDefined)
 			{
 				return true;
 			}

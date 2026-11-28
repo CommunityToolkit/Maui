@@ -148,19 +148,52 @@ public class ResolvedDefaultValueConversionTests
 	}
 
 	[Theory]
-	[InlineData("double", "(double)1", "")]
-	[InlineData("double", "(double)1", "tr-TR")]
-	[InlineData("double", "(double)1", "az-Latn-AZ")]
-	[InlineData("Mode", "(Mode)1", "tr-TR")]
-	[InlineData("long", "(long)3", "az-Latn-AZ")]
-	[InlineData("decimal", "(decimal)3", "tr-TR")]
-	[InlineData("double", "(double)(float)1", "")]
-	public void ExplicitBuiltInCast_StillFoldsToAConstant(string propertyType, string initializer, string cultureName)
+	[InlineData("double", "(double)1", "(double)1", "")]
+	[InlineData("double", "(double)1", "(double)1", "tr-TR")]
+	[InlineData("double", "(double)1", "(double)1", "az-Latn-AZ")]
+	[InlineData("Mode", "(Mode)1", "(global::TestNamespace.Mode)1", "tr-TR")]
+	[InlineData("long", "(long)3", "(long)3", "az-Latn-AZ")]
+	[InlineData("decimal", "(decimal)3", "(decimal)3", "tr-TR")]
+	[InlineData("double", "(double)(float)1", "(double)(float)1", "")]
+	public void ExplicitBuiltInCast_StillFoldsToAConstant(string propertyType, string initializer, string expectedFoldedText, string cultureName)
 	{
 		var generatedSource = RunWithoutSpaces(CreateSource(propertyType, initializer, isReadOnly: false), cultureName);
 
 		Assert.DoesNotContain("CreateDefaultValue", generatedSource, StringComparison.Ordinal);
 		Assert.DoesNotContain("typeof(global::TestNamespace.TestView),null,", generatedSource, StringComparison.Ordinal);
+		Assert.Contains($"typeof(global::TestNamespace.TestView),{expectedFoldedText},", generatedSource, StringComparison.Ordinal);
+		GeneratedCodeCompilation.AssertCompilesCleanly(CreateSource(propertyType, initializer, isReadOnly: false), cultureName, hostFileName);
+	}
+
+	[Theory]
+	[InlineData("Token", "(Token)\"x\"", "")]
+	[InlineData("Token", "(Token)\"x\"", "tr-TR")]
+	[InlineData("Token", "(Token)\"x\"", "az-Latn-AZ")]
+	[InlineData("Holder", "new Holder((ImageSource)\"a.png\")", "")]
+	[InlineData("Holder", "new Holder((ImageSource)\"a.png\")", "tr-TR")]
+	[InlineData("Holder", "new Holder((ImageSource)\"a.png\")", "az-Latn-AZ")]
+	public void ExplicitUserWrittenOperatorOrNestedCast_UsesTheDefaultValueCreator(string propertyType, string initializer, string cultureName)
+	{
+		var source = CreateSource(propertyType, initializer, isReadOnly: false)
+			.Replace("public enum Mode { Off, On }", """
+				public enum Mode { Off, On }
+
+				public readonly struct Token
+				{
+					public static explicit operator Token(string value) => default;
+				}
+
+				public readonly struct Holder(ImageSource source)
+				{
+					public ImageSource Source { get; } = source;
+				}
+				""", StringComparison.Ordinal);
+
+		var generatedSource = RunWithoutSpaces(source, cultureName);
+
+		Assert.Contains("CreateDefaultValue", generatedSource, StringComparison.Ordinal);
+		Assert.Contains("typeof(global::TestNamespace.TestView),null,", generatedSource, StringComparison.Ordinal);
+		GeneratedCodeCompilation.AssertCompilesCleanly(source, cultureName, hostFileName);
 	}
 
 	[Theory]
