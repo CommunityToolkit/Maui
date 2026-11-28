@@ -119,7 +119,7 @@ static class AttachedBindablePropertyRules
 			return false;
 		}
 
-		if (!AreGeneratedAccessorsAsAccessibleAsTheType(attributeData, hostSymbol, propertyName, typeArgument, attributeLocation, diagnostics))
+		if (!IsTypeAsAccessibleAsTheGeneratedAccessors(attributeData, hostSymbol, propertyName, typeArgument, attributeLocation, diagnostics))
 		{
 			return false;
 		}
@@ -129,7 +129,15 @@ static class AttachedBindablePropertyRules
 	}
 
 	// The compiler reports CS0050 and CS0051 inside the generated file otherwise, where the user would not look for the cause.
-	static bool AreGeneratedAccessorsAsAccessibleAsTheType(AttributeData attributeData, INamedTypeSymbol hostSymbol, string propertyName, ITypeSymbol typeArgument, Location? attributeLocation, List<Diagnostic> diagnostics)
+	static bool IsGetterDeclaredByUser(INamedTypeSymbol hostSymbol, string propertyName, ITypeSymbol typeArgument, bool isNullable) =>
+		FindDeclaredPartialAccessorCandidates(hostSymbol, "Get" + propertyName, parameterCount: 1).Any()
+		|| FindMethodsWrittenInFull(hostSymbol, "Get" + propertyName).Any(method => IsGetterSignatureValid(method, typeArgument, isNullable));
+
+	static bool IsSetterDeclaredByUser(INamedTypeSymbol hostSymbol, string propertyName, ITypeSymbol typeArgument, bool isNullable) =>
+		FindDeclaredPartialAccessorCandidates(hostSymbol, "Set" + propertyName, parameterCount: 2).Any()
+		|| FindMethodsWrittenInFull(hostSymbol, "Set" + propertyName).Any(method => IsSetterSignatureValid(method, typeArgument, isNullable));
+
+	static bool IsTypeAsAccessibleAsTheGeneratedAccessors(AttributeData attributeData, INamedTypeSymbol hostSymbol, string propertyName, ITypeSymbol typeArgument, Location? attributeLocation, List<Diagnostic> diagnostics)
 	{
 		var typeAccessibility = EffectiveAccessibility.OfTypeIncludingTypeArguments(typeArgument, out var leastAccessibleType);
 		var hostAccessibility = EffectiveAccessibility.OfTypeAndContainers(hostSymbol);
@@ -137,8 +145,8 @@ static class AttachedBindablePropertyRules
 
 		var generatedAccessors = new[]
 		{
-			(Name: "Get" + propertyName, SettingName: "GetterAccessibility", IsDeclaredByUser: FindDeclaredPartialAccessorCandidates(hostSymbol, "Get" + propertyName, parameterCount: 1).Any() || FindMethodsWrittenInFull(hostSymbol, "Get" + propertyName).Any(method => IsGetterSignatureValid(method, typeArgument, isNullable))),
-			(Name: "Set" + propertyName, SettingName: "SetterAccessibility", IsDeclaredByUser: FindDeclaredPartialAccessorCandidates(hostSymbol, "Set" + propertyName, parameterCount: 2).Any() || FindMethodsWrittenInFull(hostSymbol, "Set" + propertyName).Any(method => IsSetterSignatureValid(method, typeArgument, isNullable)))
+			(Name: "Get" + propertyName, SettingName: "GetterAccessibility", IsDeclaredByUser: IsGetterDeclaredByUser(hostSymbol, propertyName, typeArgument, isNullable)),
+			(Name: "Set" + propertyName, SettingName: "SetterAccessibility", IsDeclaredByUser: IsSetterDeclaredByUser(hostSymbol, propertyName, typeArgument, isNullable))
 		};
 
 		foreach (var accessor in generatedAccessors)
@@ -151,7 +159,7 @@ static class AttachedBindablePropertyRules
 			var accessorAccessibility = EffectiveAccessibility.GetLeastAccessible(hostAccessibility, GetAccessorAccessibility(attributeData, accessor.SettingName));
 			if (!EffectiveAccessibility.IsAtLeastAsAccessibleAs(typeAccessibility, accessorAccessibility))
 			{
-				diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.AttachedPropertyTypeLessAccessibleThanAccessor, attributeLocation, leastAccessibleType.ToDisplayString(), propertyName, accessor.Name));
+				diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.AttachedPropertyTypeLessAccessibleThanAccessor, attributeLocation, leastAccessibleType.ToDisplayString(), propertyName, accessor.Name, accessor.SettingName));
 				return false;
 			}
 		}
@@ -239,8 +247,8 @@ static class AttachedBindablePropertyRules
 		var setterName = "Set" + propertyName;
 		var isGetterDeclaredPartial = FindDeclaredPartialAccessorCandidates(hostSymbol, getterName, parameterCount: 1).Any();
 		var isSetterDeclaredPartial = FindDeclaredPartialAccessorCandidates(hostSymbol, setterName, parameterCount: 2).Any();
-		var isGetterWrittenInFull = FindMethodsWrittenInFull(hostSymbol, getterName).Any(method => IsGetterSignatureValid(method, typeArgument, isNullable));
-		var isSetterWrittenInFull = FindMethodsWrittenInFull(hostSymbol, setterName).Any(method => IsSetterSignatureValid(method, typeArgument, isNullable));
+		var isGetterWrittenInFull = !isGetterDeclaredPartial && IsGetterDeclaredByUser(hostSymbol, propertyName, typeArgument, isNullable);
+		var isSetterWrittenInFull = !isSetterDeclaredPartial && IsSetterDeclaredByUser(hostSymbol, propertyName, typeArgument, isNullable);
 		ReportIgnoredAccessorSettings(attributeData, getterName, isGetterDeclaredPartial, isGetterWrittenInFull, getterSettingsIgnoredForDeclaredAccessor, propertyName, attributeLocation, diagnostics);
 		ReportIgnoredAccessorSettings(attributeData, setterName, isSetterDeclaredPartial, isSetterWrittenInFull, setterSettingsIgnoredForDeclaredAccessor, propertyName, attributeLocation, diagnostics);
 	}
@@ -302,13 +310,13 @@ static class AttachedBindablePropertyRules
 
 	// The attributes of the class and of all its constructors end up in one generated file, so names must be unique across all of them.
 	// File-local hosts of the same name in other files share that generated file too, because the generated name does not tell them apart.
-	internal static ImmutableArray<AttachedAttributeIdentity> GetAllAttachedAttributesOfHost(INamedTypeSymbol hostSymbol)
+	internal static ImmutableArray<AttachedAttributeIdentity> GetAllAttachedAttributesOfHost(INamedTypeSymbol hostSymbol, CancellationToken cancellationToken)
 	{
 		var identities = ImmutableArray.CreateBuilder<AttachedAttributeIdentity>();
 
 		foreach (var host in FindHostsSharingGeneratedType(hostSymbol))
 		{
-			AddAttachedAttributeIdentities(host, identities);
+			AddAttachedAttributeIdentities(host, host.Equals(hostSymbol, SymbolEqualityComparer.Default), identities, cancellationToken);
 		}
 
 		return identities.ToImmutable();
@@ -338,11 +346,16 @@ static class AttachedBindablePropertyRules
 		return hosts;
 	}
 
-	static void AddAttachedAttributeIdentities(INamedTypeSymbol hostSymbol, ImmutableArray<AttachedAttributeIdentity>.Builder identities)
+	static void AddAttachedAttributeIdentities(INamedTypeSymbol hostSymbol, bool isHostBeingAnalyzed, ImmutableArray<AttachedAttributeIdentity>.Builder identities, CancellationToken cancellationToken)
 	{
 		foreach (var attributeData in hostSymbol.GetAttributes().Concat(hostSymbol.Constructors.SelectMany(static constructor => constructor.GetAttributes())))
 		{
 			if (!IsAttachedBindablePropertyAttribute(attributeData) || attributeData.ApplicationSyntaxReference is not SyntaxReference reference || attributeData.ConstructorArguments.Length is 0 || attributeData.ConstructorArguments[0].Value is not string name || !IsValidAttachedPropertyName(name))
+			{
+				continue;
+			}
+
+			if (!isHostBeingAnalyzed && !GeneratorTargetDeclarations.DoesAttachedGeneratorUse(attributeData, hostSymbol, cancellationToken))
 			{
 				continue;
 			}

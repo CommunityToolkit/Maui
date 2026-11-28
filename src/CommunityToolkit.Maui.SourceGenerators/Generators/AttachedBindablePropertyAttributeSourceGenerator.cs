@@ -500,7 +500,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		var classInfo = new ClassInformation(className, classAccessibility, @namespace, containingTypes, genericTypeParameters, GeneratedTypeNames.GetContainingTypeKeywords(classSymbol), GeneratedTypeNames.GetTypeIdentity(classSymbol), GeneratedTypeNames.GetKeyword(classSymbol), GeneratedTypeNames.FindFileLocalType(classSymbol) is not null);
 
 		var attachedBindablePropertyModels = ImmutableArray.CreateBuilder<AttachedBindablePropertyModel>(attributes.Length);
-		var allHostAttributes = GetAllAttachedAttributesOfHost(classSymbol);
+		var allHostAttributes = GetAllAttachedAttributesOfHost(classSymbol, cancellationToken);
 
 		foreach (var attributeData in attributes)
 		{

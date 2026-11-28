@@ -181,7 +181,7 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 
 	static void ReportAttachedAttributeDiagnostics(SyntaxNodeAnalysisContext context, INamedTypeSymbol hostSymbol, ImmutableArray<AttributeData> attributes)
 	{
-		var allHostAttributes = AttachedBindablePropertyRules.GetAllAttachedAttributesOfHost(hostSymbol);
+		var allHostAttributes = AttachedBindablePropertyRules.GetAllAttachedAttributesOfHost(hostSymbol, context.CancellationToken);
 		var diagnostics = new List<Diagnostic>();
 		foreach (var attributeData in attributes)
 		{

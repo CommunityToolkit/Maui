@@ -86,7 +86,7 @@ static class DeclaredBindablePropertyFields
 	/// </summary>
 	public static List<IFieldSymbol> FindAttachedFieldsAssignedByStaticConstructor(INamedTypeSymbol host, SemanticModel semanticModel, CancellationToken cancellationToken)
 	{
-		var allHostAttributes = AttachedBindablePropertyRules.GetAllAttachedAttributesOfHost(host);
+		var allHostAttributes = AttachedBindablePropertyRules.GetAllAttachedAttributesOfHost(host, cancellationToken);
 		var fields = new List<IFieldSymbol>();
 		foreach (var attributeData in host.GetAttributes().Concat(host.Constructors.SelectMany(static constructor => constructor.GetAttributes())))
 		{

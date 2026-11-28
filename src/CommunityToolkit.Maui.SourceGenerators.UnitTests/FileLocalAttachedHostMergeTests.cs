@@ -88,6 +88,32 @@ public class FileLocalAttachedHostMergeTests
 		AssertGeneratedOnce(generated, "TagProperty", "OtherProperty");
 	}
 
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void NonPartialFileLocalRecordWithTheSameNameAndAttachedProperty_DoesNotCollideWithTheRegularHost(string cultureName)
+	{
+		const string fileLocalRecordSource =
+			/* language=C#-test */
+			//lang=csharp
+			"""
+			using CommunityToolkit.Maui;
+
+			namespace A;
+
+			[AttachedBindableProperty<int>("Tag")]
+			file record H;
+			""";
+
+		var result = GeneratedCodeCompilation.Run(
+			[new UserSourceFile("File1.cs", fileLocalRecordSource), new UserSourceFile("File2.cs", CreateHostSource("public", "Tag"))],
+			cultureName,
+			TestContext.Current.CancellationToken);
+
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG014");
+	}
+
 	static void AssertOnlyTheDuplicateNameIsReported(GeneratedCodeResult result)
 	{
 		var compilerErrors = result.AllDiagnostics.Where(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error && !diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal)).Select(static diagnostic => diagnostic.Text).ToList();

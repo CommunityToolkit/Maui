@@ -3,7 +3,7 @@ namespace CommunityToolkit.Maui;
 /// <summary>
 /// Generates an attached <see cref="Microsoft.Maui.Controls.BindableProperty"/> and its <c>Get{PropertyName}</c> and <c>Set{PropertyName}</c> methods on a <see langword="partial"/> class.
 /// </summary>
-/// <typeparam name="T">The type of the attached property. It must not be a nullable type (<c>T : notnull</c>). Set <see cref="IsNullable"/> to <see langword="true"/> to allow <see langword="null"/>.</typeparam>
+/// <typeparam name="T">The type of the attached property. It must not be a nullable type (<c>T : notnull</c>). Set <see cref="IsNullable"/> to <see langword="true"/> to allow <see langword="null"/>. T must be at least as accessible as the generated <c>Get{PropertyName}</c> and <c>Set{PropertyName}</c> methods (diagnostic <c>MCTSG036</c>). For an internal type on a public class, set <see cref="GetterAccessibility"/> and <see cref="SetterAccessibility"/> to <see cref="AccessModifier.Internal"/> or <see cref="AccessModifier.None"/>. Accessors you declare yourself are exempt.</typeparam>
 /// <param name="propertyName">The name of the attached property. It must be a valid C# identifier that does not start with a lower case letter, such as <c>Rating</c>. Diagnostic <c>MCTSG008</c> reports any other name.</param>
 /// <remarks>
 /// <para>

@@ -258,7 +258,7 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor AttachedPropertyTypeLessAccessibleThanAccessor = new(
 		"MCTSG036",
 		"Attached property type is less accessible than its generated accessor",
-		"The type '{0}' of the attached property '{1}' is less accessible than the generated {2} method; set GetterAccessibility or SetterAccessibility to Internal or None, or make '{0}' more accessible",
+		"The type '{0}' used by the attached property '{1}' is less accessible than the generated {2} method; set {3} to an accessibility no wider than '{0}', or to None, or make '{0}' more accessible",
 		category,
 		DiagnosticSeverity.Error,
 		true);
