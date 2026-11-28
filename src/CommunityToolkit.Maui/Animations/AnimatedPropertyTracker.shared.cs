@@ -4,13 +4,13 @@ using System.Runtime.CompilerServices;
 namespace CommunityToolkit.Maui.Animations;
 
 /// <summary>
-/// Tracks the runs of one property of a view as one chain, so the animations return the view to the value it would show without them.
+/// Tracks the overlapping animations of one property of a view, so the animations return the view to the value it would show without them.
 /// </summary>
 /// <remarks>
 /// An animation that starts while another animation of the same property still runs, for example when an <see cref="Behaviors.AnimationBehavior"/>
 /// is triggered again, starts from a partially animated value. Returning the view to that value would leave it partially animated, so the
-/// original value is the value the property had before the first of these animations started. An interrupted animation leaves returning the view
-/// to the animation that took over, and returns the view itself when nothing took over.
+/// original value is the value the property had before the first of these animations started. An animation that a later animation of the
+/// same property interrupts leaves returning the view to that later animation, and returns the view itself when no later animation of the property runs.
 /// </remarks>
 sealed class AnimatedPropertyTracker
 {

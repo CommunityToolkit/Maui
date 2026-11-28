@@ -9,9 +9,11 @@ namespace CommunityToolkit.Maui.Behaviors;
 /// The <see cref="AnimationBehavior"/> is a behavior that shows an animation on any <see cref="VisualElement"/> when the <see cref="AnimateCommand"/> is called.
 /// </summary>
 /// <remarks>
-/// Each trigger first stops .NET MAUI's own animations of the view (<see cref="Microsoft.Maui.Controls.ViewExtensions.CancelAnimations(VisualElement)"/>), which include the Toolkit's Fade, Scale, Rotate and flip animations,
-/// and a running attention seeker, and then starts <see cref="AnimationType"/>. An animation under another handle, such as a color animation, keeps running.
-/// A stopped attention seeker returns the view to its original values at once. A stopped Fade, Scale, Rotate or flip animation does so right after the trigger returns, on the next turn of the UI thread. Something that takes over keeps its own value. .NET MAUI's own animations, such as your FadeToAsync, stay where they were stopped.
+/// Before each trigger starts <see cref="AnimationType"/>, it stops the view's running .NET MAUI ...ToAsync animations, such as your FadeToAsync or TranslateToAsync, which stay where they were stopped.
+/// It also stops a running <see cref="FadeAnimation"/>, <see cref="ScaleAnimation"/>, <see cref="RotateAnimation"/>, <see cref="FlipHorizontalAnimation"/> or <see cref="FlipVerticalAnimation"/>, which returns the view to its original value on the next turn of the UI thread, unless the new animation animates the same property.
+/// It also stops a running <see cref="BounceAnimation"/>, <see cref="HeartbeatAnimation"/>, <see cref="RubberBandAnimation"/>, <see cref="ShakeAnimation"/>, <see cref="SwingAnimation"/>, <see cref="TadaAnimation"/> or <see cref="WobbleAnimation"/>, which returns the view to its original values at once.
+/// <see cref="Microsoft.Maui.Controls.ViewExtensions.CancelAnimations(VisualElement)"/> does not stop these seven, but the trigger does.
+/// Other animations, such as the Toolkit's BackgroundColorTo, keep running.
 /// </remarks>
 public partial class AnimationBehavior : EventToCommandBehavior
 {
@@ -35,7 +37,7 @@ public partial class AnimationBehavior : EventToCommandBehavior
 	/// <c>behavior.SetBinding(AnimationBehavior.AnimateCommandProperty, nameof(ViewModel.TriggerAnimationCommand));</c>
 	/// </summary>
 	/// <remarks>
-	/// <see cref="AnimateCommand"/> has a <see cref="Type"/> of Command&lt;CancellationToken&gt; which requires a <see cref="CancellationToken"/> as a CommandParameter. See <see cref="Command{CancellationToken}"/> and <see cref="System.Windows.Input.ICommand.Execute(object)"/> for more information on passing a <see cref="CancellationToken"/> into <see cref="Command{T}"/> as a CommandParameter"
+	/// <see cref="AnimateCommand"/> has a <see cref="Type"/> of Command&lt;CancellationToken&gt; which requires a <see cref="CancellationToken"/> as a CommandParameter. See <see cref="Command{CancellationToken}"/> and <see cref="System.Windows.Input.ICommand.Execute(object)"/> for more information on passing a <see cref="CancellationToken"/> into <see cref="Command{T}"/> as a CommandParameter.
 	/// Cancelling that token stops the animation, which returns the view to its original values, and the command then ends without an exception.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWayToSource, PropertyChangingMethodName = nameof(OnAnimateCommandChanging), DefaultValueCreatorMethodName = nameof(CreateAnimateCommand))]

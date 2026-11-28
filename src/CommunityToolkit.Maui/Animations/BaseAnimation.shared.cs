@@ -19,8 +19,7 @@ public abstract partial class BaseAnimation<TAnimatable>(uint defaultLength = Ba
 	/// Gets or sets the time, in milliseconds, over which to animate the transition.
 	/// </summary>
 	/// <remarks>
-	/// A Length of 0 jumps to the end at once, and so does each half of <see cref="FadeAnimation"/>, <see cref="ScaleAnimation"/>, <see cref="FlipHorizontalAnimation"/> and <see cref="FlipVerticalAnimation"/> at a Length of 1.
-	/// The Toolkit's animations skip a frame that is not a finite number, such as the NaN progress that .NET MAUI reports for a 0 ms animation on Android, so the view never shows it.
+	/// At a Length of 0, the Toolkit's animations end at once, with the view at its original values.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWay, DefaultValueCreatorMethodName = nameof(CreateLengthDefaultValue))]
 	public partial uint Length { get; set; }
@@ -29,10 +28,8 @@ public abstract partial class BaseAnimation<TAnimatable>(uint defaultLength = Ba
 	/// Gets or sets the easing function to use for the animation
 	/// </summary>
 	/// <remarks>
-	/// The Toolkit's animations play a <see langword="null"/> easing, which XAML's {x:Null} or a binding to a view model's easing that is still null sets, linearly, as .NET MAUI's own animations do.
-	/// An exception that the easing throws faults the <see cref="Task"/> their <see cref="Animate"/> returned.
-	/// An <see cref="OperationCanceledException"/> that the easing throws ends that <see cref="Task"/> as canceled instead, as in any async method, and awaiting it throws that exception.
-	/// A frame for which the easing returns NaN or an infinity is skipped, where .NET MAUI's own animations write it to the platform view.
+	/// The Toolkit's animations play a <see langword="null"/> easing linearly, as .NET MAUI's own animations do.
+	/// In the Toolkit's animations, an exception that the easing throws faults the <see cref="Task"/> that <see cref="Animate"/> returns.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWay)]
 	public partial Easing Easing { get; set; } = BaseAnimationDefaults.Easing;
