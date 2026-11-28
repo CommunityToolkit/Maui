@@ -134,6 +134,7 @@ enum ChainFollowUp
 	AppWritesDuringTheReactionsRunThenAThirdRunReplacesIt,
 	NestedRunCancelledInsideItsThirdPropertyChanged,
 	SecondRunAfterRest,
+	ReactionRunCancelledAfterItsFirstFrame,
 }
 
 enum AtRestAction
@@ -434,6 +435,9 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 			case ChainFollowUp.SecondRunAfterRest:
 				name.Append(" | at rest: ").Append(DescribeAtRest(AtRest)).Append(" | a second run").Append(includeAnimation ? DescribeSecondAnimation() : DescribeSecondAnimationKind()).Append(" completes");
 				break;
+			case ChainFollowUp.ReactionRunCancelledAfterItsFirstFrame:
+				name.Append(" | that run's token is cancelled after its first frame");
+				break;
 		}
 
 		if (LaterStep is not LaterStep.None)
@@ -695,6 +699,7 @@ static class MatrixScenarios
 		AddNullEasingScenarios(scenarios);
 		AddShortRunOnAndroidsTickerScenarios(scenarios);
 		AddEveryFrameHandlerOverAPlainTwoWayBindingScenarios(scenarios);
+		AddRestoreReactionUnderAWriterThatAnswersEveryValueScenarios(scenarios);
 
 		return [.. scenarios.GroupBy(scenario => scenario.Family, StringComparer.Ordinal).SelectMany(family => family.Select((scenario, index) => scenario with { Key = FormattableString.Invariant($"{family.Key}{index:00000}") }))];
 	}
@@ -1889,6 +1894,56 @@ static class MatrixScenarios
 							{
 								scenarios.Add(new MatrixScenario(animation, start, write, WriteMoment.InsideAFramesPropertyChanged, ending, timing) { Family = "G", LaterStep = laterStep });
 							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// The run that the restore's PropertyChanged starts continues the chain on every stop path, also when it is stopped at once or after its first frame, so the writer
+	// that answered the first run's frames still decides the end; a handler that answers every frame answers that run's frames too (AnimationWriteContract.md, Other writer)
+	static void AddRestoreReactionUnderAWriterThatAnswersEveryValueScenarios(List<MatrixScenario> scenarios)
+	{
+		(StartingValueSource Start, OtherWrite Write)[] answeringWriters =
+		[
+			(StartingValueSource.LocalValue, OtherWrite.HandlerSnapsFramesToAGrid),
+			(StartingValueSource.LocalValue, OtherWrite.HandlerClampsFrames),
+			(StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet, OtherWrite.HandlerSnapsFramesToAGrid),
+			(StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues, OtherWrite.HandlerSnapsFramesToAGrid),
+			(StartingValueSource.TwoWayBindingWhoseSourceRaisesOnEverySet, OtherWrite.HandlerClampsFrames),
+			(StartingValueSource.TwoWayBindingWhoseSourceIgnoresEqualValues, OtherWrite.HandlerClampsFrames),
+			(StartingValueSource.TwoWayBindingThatRoundsBack, OtherWrite.None),
+		];
+		(RestoreReaction Reaction, ChainFollowUp FollowUp)[] reactions =
+		[
+			(RestoreReaction.StartsARun, ChainFollowUp.None),
+			(RestoreReaction.StartsARunAndCancelsIt, ChainFollowUp.None),
+			(RestoreReaction.StartsARun, ChainFollowUp.ReactionRunCancelledAfterItsFirstFrame),
+		];
+
+		foreach (var animation in MatrixAnimations.All)
+		{
+			// .NET MAUI's CancelAnimations stops only animations under its own handles, which the keyframe runs do not use
+			RunEnding[] endings = MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.ToAnimation
+				? [RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames, RunEnding.CancelAnimationsBetweenFrames, RunEnding.AnimationBehaviorOfAnotherAnimationTriggeredBetweenFrames]
+				: [RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames, RunEnding.AnimationBehaviorOfAnotherAnimationTriggeredBetweenFrames];
+
+			foreach (var (start, write) in answeringWriters)
+			{
+				foreach (var ending in endings)
+				{
+					foreach (var (reaction, followUp) in reactions)
+					{
+						foreach (var timing in timings)
+						{
+							scenarios.Add(new MatrixScenario(animation, start, write, write is OtherWrite.None ? WriteMoment.None : WriteMoment.OnEveryFrame, ending, timing)
+							{
+								Family = "C",
+								Reaction = reaction,
+								FollowUp = followUp,
+								LaterStep = LaterStep.StyleAssignedRightAfterTheEnd
+							});
 						}
 					}
 				}

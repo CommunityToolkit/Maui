@@ -1187,6 +1187,8 @@ sealed class MatrixScenarioRunner : IDisposable
 		return ticker.FiringDepth > 0 && FramesSince(firstRun) >= frame;
 	}
 
+	bool IsInsideAFrameOfTheReactionRun() => reactionRun is not null && !reactionRun.HasEnded && ticker.FiringDepth > 0;
+
 	bool IsTheFinalWriteOfTheFirstRun(double value)
 	{
 		if (firstRun is null || firstRun.HasEnded)
@@ -1250,7 +1252,7 @@ sealed class MatrixScenarioRunner : IDisposable
 			return;
 		}
 
-		if (scenario.Moment is WriteMoment.OnEveryFrame && IsInsideAFrameOfTheFirstRun(1))
+		if (scenario.Moment is WriteMoment.OnEveryFrame && (IsInsideAFrameOfTheFirstRun(1) || IsInsideAFrameOfTheReactionRun()))
 		{
 			switch (scenario.Write)
 			{
@@ -1480,6 +1482,12 @@ sealed class MatrixScenarioRunner : IDisposable
 		if (!isSecondWriteDone && scenario.SecondMoment is WriteMoment.BetweenFrames && runThatTookOver is not null && FramesSince(runThatTookOver) >= frameOfTheSecondWriteInTheRunThatTookOver)
 		{
 			PerformWrite(scenario.SecondWrite, isSecondWrite: true);
+		}
+
+		if (scenario.FollowUp is ChainFollowUp.ReactionRunCancelledAfterItsFirstFrame && reactionRun is not null && !isFollowUpCancelDone && !reactionRun.HasEnded && FramesSince(reactionRun) >= 1)
+		{
+			isFollowUpCancelDone = true;
+			Act("cancel the reaction run after its first frame", () => CancelRun(reactionRun));
 		}
 
 		if (scenario.FollowUp is ChainFollowUp.AppWritesDuringTheReactionsRunThenAThirdRunReplacesIt && reactionRun is not null)
@@ -2092,7 +2100,7 @@ sealed class MatrixScenarioRunner : IDisposable
 		var isFollowUpPending = scenario.FollowUp switch
 		{
 			ChainFollowUp.AppWritesDuringTheReactionsRunThenAThirdRunReplacesIt => !isThirdRunStarted && !outcome.WasTheReactionRunAbortedAtOnce,
-			ChainFollowUp.NestedRunCancelledInsideItsThirdPropertyChanged => !isFollowUpCancelDone,
+			ChainFollowUp.NestedRunCancelledInsideItsThirdPropertyChanged or ChainFollowUp.ReactionRunCancelledAfterItsFirstFrame => !isFollowUpCancelDone,
 			_ => false
 		};
 
