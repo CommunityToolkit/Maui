@@ -256,7 +256,7 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 		var isTheLimitL11Shape = answerer is Answerer.HandlerThatSnapsEveryValue && (reactionStop is null
 			? doesTheRestoreDecideTheEnd && hadTheHandlerLeftAFrameUnchangedBetweenItsAnswersAtTheRestore is false && rig.GetValue(property) == handlersLastAnswerAtTheRestore
 			: !hasTheHandlerLeftAFrameUnchangedBetweenItsAnswers() && rig.GetValue(property) == readTheHandlersLastAnswer());
-		var description = FormattableString.Invariant($"{animation} then {reactionAnimation} ({reactionStop}), {answerer}, {ending}, {frameTiming}: original {originalValue}, value when the ending acted {valueWhenTheEndingActed}, reaction started {hasTheReactionStarted}, {rig.DescribeSync(property)}, source {readSource()}, handler's last answer {readTheHandlersLastAnswer()}, run {runTask.Status}, reaction {reactionTask?.Status}");
+		var description = FormattableString.Invariant($"{animation} then {reactionAnimation} ({reactionStop}), {answerer}, {ending}, {frameTiming}: original {originalValue}, value when the ending acted {valueWhenTheEndingActed}, reaction started {hasTheReactionStarted}, {rig.DescribeSync(property)}, source {readSource()}, handler's last answer {readTheHandlersLastAnswer()} (at the restore {handlersLastAnswerAtTheRestore}), a frame left unchanged between its answers {hasTheHandlerLeftAFrameUnchangedBetweenItsAnswers()} (at the restore {hadTheHandlerLeftAFrameUnchangedBetweenItsAnswersAtTheRestore}), run {runTask.Status}, reaction {reactionTask?.Status}");
 		// A source that rounds a scale to whole numbers holds it at its original value, so its restore changes nothing and raises no PropertyChanged
 		var doesTheRestoreChangeTheValue = ending is Ending.NaturalEnd || valueWhenTheEndingActed != originalValue;
 		Assert.True(reactionAnimation is null || hasTheReactionStarted || !doesTheRestoreChangeTheValue, "the restore's PropertyChanged came: " + description);
@@ -279,7 +279,6 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 		Func<double> readSource = () => double.NaN;
 		double? handlersLastAnswer = null;
 		double? handlersLastWrite = null;
-		var hasTheHandlerLeftAFrameUnchangedSinceItsLastAnswer = false;
 		var hasTheHandlerLeftAFrameUnchangedBetweenItsAnswers = false;
 
 		switch (answerer)
@@ -321,15 +320,12 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 				var value = rig.GetValue(property);
 				var snappedValue = SnapToTheGrid(value, gridStep);
 
+				// Only a value it left unchanged that differs from its previous answer is under the run's write when it answers next (AnimationWriteContract.md L11):
+				// the restore of R, followed by an end write of that previous answer, leaves that answer there, as a handler that writes only changed values does
 				if (snappedValue != value)
 				{
-					hasTheHandlerLeftAFrameUnchangedBetweenItsAnswers |= hasTheHandlerLeftAFrameUnchangedSinceItsLastAnswer && handlersLastAnswer is not null;
-					hasTheHandlerLeftAFrameUnchangedSinceItsLastAnswer = false;
+					hasTheHandlerLeftAFrameUnchangedBetweenItsAnswers |= handlersLastAnswer is double previousAnswer && handlersLastWrite != previousAnswer;
 					handlersLastAnswer = snappedValue;
-				}
-				else if (value != handlersLastWrite)
-				{
-					hasTheHandlerLeftAFrameUnchangedSinceItsLastAnswer = true;
 				}
 
 				if (answerer is Answerer.HandlerThatSnapsEveryValue || snappedValue != value)
