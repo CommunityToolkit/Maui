@@ -226,6 +226,9 @@ sealed class MatrixOutcome
 
 	public double ValueOfTheFrameKeptUnderABinding { get; set; } = double.NaN;
 
+	// Limit L12: under an active VisualState the handler's local answer goes under the state without a PropertyChanged, so the last PropertyChanged keeps the value it answered
+	public double ValueOfTheLastPropertyChangedAHandlerAnswered { get; set; } = double.NaN;
+
 	public double ValueTheAmbiguousWriteWrote { get; set; } = double.NaN;
 
 	public bool AreTheEqualWritesInsideAWriteHandlerWrites { get; set; }
@@ -1371,6 +1374,7 @@ sealed class MatrixScenarioRunner : IDisposable
 		if (snappedValue != value)
 		{
 			isFirstWriteDone = true;
+			outcome.ValueOfTheLastPropertyChangedAHandlerAnswered = value;
 			Act(FormattableString.Invariant($"handler snaps to {snappedValue:0.####}"), () => WriteALocalValue(snappedValue));
 		}
 	}
@@ -1431,6 +1435,7 @@ sealed class MatrixScenarioRunner : IDisposable
 
 		var answer = scenario.Write is OtherWrite.HandlerRejectsFramesWithThePreviousValue ? lastAcceptedValue : originalValue + (Math.Sign(value - originalValue) * distance);
 		isFirstWriteDone = true;
+		outcome.ValueOfTheLastPropertyChangedAHandlerAnswered = value;
 		Act(FormattableString.Invariant($"handler answers with {answer:0.####}"), () => WriteALocalValue(answer));
 	}
 

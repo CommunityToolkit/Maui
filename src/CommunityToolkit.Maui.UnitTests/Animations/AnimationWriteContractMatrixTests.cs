@@ -88,6 +88,13 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 					continue;
 				}
 
+				// L12: a handler's local answer goes under the active VisualState without a PropertyChanged, so only the platform view can follow the state's value
+				if (outcome.Scenario.Start is StartingValueSource.VisualStateSetterOverALocalValue && outcome.Scenario.Moment is WriteMoment.OnEveryFrame && propertySnapshot.PropertyName == primaryPropertyName
+					&& propertySnapshot.ViewValue == propertySnapshot.PlatformValue && propertySnapshot.LastNotifiedValue == outcome.ValueOfTheLastPropertyChangedAHandlerAnswered)
+				{
+					continue;
+				}
+
 				// L2: an equal-value write that counted as the animation's own surfaces only at a later lower-ranked write, which leaves the platform view where it was
 				if (isAmbiguousEqualWriteChain && previousSnapshot is not null
 					&& propertySnapshot.ViewValue == outcome.ValueTheAmbiguousWriteWrote

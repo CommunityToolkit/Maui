@@ -700,6 +700,7 @@ static class MatrixScenarios
 		AddShortRunOnAndroidsTickerScenarios(scenarios);
 		AddEveryFrameHandlerOverAPlainTwoWayBindingScenarios(scenarios);
 		AddRestoreReactionUnderAWriterThatAnswersEveryValueScenarios(scenarios);
+		AddEveryFrameHandlerUnderAnActiveVisualStateScenarios(scenarios);
 
 		return [.. scenarios.GroupBy(scenario => scenario.Family, StringComparer.Ordinal).SelectMany(family => family.Select((scenario, index) => scenario with { Key = FormattableString.Invariant($"{family.Key}{index:00000}") }))];
 	}
@@ -1943,6 +1944,32 @@ static class MatrixScenarios
 								Reaction = reaction,
 								FollowUp = followUp,
 								LaterStep = LaterStep.StyleAssignedRightAfterTheEnd
+							});
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// A handler's local answer goes under an active VisualState's setter without a PropertyChanged, so the view shows the state's value while the platform view and the last
+	// PropertyChanged keep the frame, until the run hands that value to the platform view (AnimationWriteContract.md L12)
+	static void AddEveryFrameHandlerUnderAnActiveVisualStateScenarios(List<MatrixScenario> scenarios)
+	{
+		foreach (var animation in MatrixAnimations.All)
+		{
+			foreach (var write in new[] { OtherWrite.HandlerClampsFrames, OtherWrite.HandlerRejectsFramesWithThePreviousValue, OtherWrite.HandlerSnapsFramesToAGrid })
+			{
+				foreach (var ending in new[] { RunEnding.NaturalEnd, RunEnding.TokenCancelledBetweenFrames, RunEnding.TokenCancelledInsideAFramesPropertyChanged })
+				{
+					foreach (var laterStep in new[] { LaterStep.None, LaterStep.StyleAssignedRightAfterTheEnd })
+					{
+						foreach (var timing in timings)
+						{
+							scenarios.Add(new MatrixScenario(animation, StartingValueSource.VisualStateSetterOverALocalValue, write, WriteMoment.OnEveryFrame, ending, timing)
+							{
+								Family = write is OtherWrite.HandlerSnapsFramesToAGrid ? "M" : "A",
+								LaterStep = laterStep
 							});
 						}
 					}
