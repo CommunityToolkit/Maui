@@ -434,19 +434,15 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 	{
 		model = null;
 
-		if (!TryValidate(attributeData, hostSymbol, allHostAttributes, cancellationToken, []))
+		var fileLocalHostType = GeneratedTypeNames.FindFileLocalType(hostSymbol);
+		CallbackResolution? callbacks = null;
+		if (!TryValidate(attributeData, hostSymbol, allHostAttributes, cancellationToken, ResolveCallbacksAndCheckTheyCanBeGenerated, []) || callbacks is null)
 		{
 			return false;
 		}
 
 		var propertyName = (string)attributeData.ConstructorArguments[0].Value!;
 		var typeArg = attributeData.AttributeClass!.TypeArguments[0];
-		var fileLocalHostType = GeneratedTypeNames.FindFileLocalType(hostSymbol);
-		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, hostSymbol.Name, fileLocalHostType?.Name, needsExpressions: true, cancellationToken);
-		if (!callbacks.CanBeGenerated)
-		{
-			return false;
-		}
 
 		var isDeclaringTypeNullable = (bool)(attributeData.NamedArguments.FirstOrDefault(kvp => kvp.Key == "IsNullable").Value.Value ?? false);
 
@@ -499,6 +495,12 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		);
 
 		return true;
+
+		bool ResolveCallbacksAndCheckTheyCanBeGenerated()
+		{
+			callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, hostSymbol.Name, fileLocalHostType?.Name, needsExpressions: true, cancellationToken);
+			return callbacks.CanBeGenerated;
+		}
 	}
 
 	static bool HasNonEmptyArrayDefaultValue(AttributeData attributeData)

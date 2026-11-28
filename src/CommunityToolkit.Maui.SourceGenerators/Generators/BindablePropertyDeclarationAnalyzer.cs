@@ -166,7 +166,7 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 		var diagnostics = new List<Diagnostic>();
 		foreach (var attributeData in attributes)
 		{
-			AttachedBindablePropertyRules.TryValidate(attributeData, hostSymbol, allHostAttributes, context.CancellationToken, diagnostics);
+			AttachedBindablePropertyRules.TryValidate(attributeData, hostSymbol, allHostAttributes, context.CancellationToken, () => CanCallbacksBeGenerated(context, hostSymbol, attributeData), diagnostics);
 		}
 
 		foreach (var diagnostic in diagnostics)
@@ -174,6 +174,9 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 			context.ReportDiagnostic(diagnostic);
 		}
 	}
+
+	static bool CanCallbacksBeGenerated(SyntaxNodeAnalysisContext context, INamedTypeSymbol hostSymbol, AttributeData attributeData) =>
+		CallbackMethodResolver.ResolveAll(context.SemanticModel, attributeData, hostSymbol.Name, GeneratedTypeNames.FindFileLocalType(hostSymbol)?.Name, needsExpressions: false, context.CancellationToken).CanBeGenerated;
 
 	// The generators see only the attributes written on the declaration they were asked about, never those of another part of a partial type.
 	static ImmutableArray<AttributeData> GetAttributesOnDeclaration(ImmutableArray<AttributeData> symbolAttributes, SyntaxNode declaration, string attributeMetadataName)

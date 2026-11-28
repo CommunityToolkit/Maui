@@ -16,7 +16,7 @@ static class AttachedBindablePropertyRules
 		Diagnostic.Create(BindablePropertyGeneratorDiagnostics.NonPartialAttachedPropertyRecordHost, hostSymbol.Locations.FirstOrDefault(), hostSymbol.Name);
 
 	// An attribute the compiler already rejects (missing argument or type) yields no diagnostic of ours, because the compiler error is the better message.
-	public static bool TryValidate(AttributeData attributeData, INamedTypeSymbol hostSymbol, ImmutableArray<AttachedAttributeIdentity> allHostAttributes, CancellationToken cancellationToken, List<Diagnostic> diagnostics)
+	public static bool TryValidate(AttributeData attributeData, INamedTypeSymbol hostSymbol, ImmutableArray<AttachedAttributeIdentity> allHostAttributes, CancellationToken cancellationToken, Func<bool> canCallbacksBeGenerated, List<Diagnostic> diagnostics)
 	{
 		if (attributeData.AttributeClass is null || attributeData.ConstructorArguments.Length is 0)
 		{
@@ -54,6 +54,12 @@ static class AttachedBindablePropertyRules
 		if (TryCreateNameCollisionDiagnostic(attributeData, allHostAttributes, propertyName, hostSymbol.Name, attributeLocation, out var collisionDiagnostic))
 		{
 			diagnostics.Add(collisionDiagnostic);
+			return false;
+		}
+
+		// A callback that cannot be generated is reported by its own rule; the rules below would only repeat the same attribute.
+		if (!canCallbacksBeGenerated())
+		{
 			return false;
 		}
 
