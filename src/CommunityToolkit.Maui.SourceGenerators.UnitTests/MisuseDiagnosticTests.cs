@@ -565,14 +565,15 @@ public class MisuseDiagnosticTests
 		}
 	}
 
-	const string callbackFactoryMembersForLocalVariables = """
+	const string membersUsedByCallbackStringsThatCannotBeBoundSpeculatively = """
 		static BindableProperty.BindingPropertyChangedDelegate Make(object value) => static (bindable, oldValue, newValue) => { };
 		static bool TryGet(out BindableProperty.BindingPropertyChangedDelegate handler) { handler = static (bindable, oldValue, newValue) => { }; return true; }
 		static int Field;
 		static System.Collections.Generic.List<BindableProperty.BindingPropertyChangedDelegate> Items = new();
+		static void OnChanged(BindableObject bindable, object oldValue, object newValue) { }
 		""";
 
-	public static TheoryData<string> CallbackStringsDeclaringLocalVariablesThatBuild { get; } = new()
+	public static TheoryData<string> CallbackStringsThatCannotBeBoundSpeculatively { get; } = new()
 	{
 		{ "\"TryGet(out var handler) ? handler : null\"" },
 		{ "\"Host.TryGet(out var handler) ? handler : null\"" },
@@ -584,15 +585,22 @@ public class MisuseDiagnosticTests
 		{ "\"Host.Make(Host.Items is [var first, ..] ? first : null)\"" },
 		{ "\"Make(Field switch { _ => 1 })\"" },
 		{ "\"Host.Make(1 switch { _ => 1 })\"" },
+		{ "\"Make(checked(Field + 1))\"" },
+		{ "\"Make(unchecked(Field + 1))\"" },
+		{ "\"Host.Make(checked(Host.Field + 1))\"" },
+		{ "\"Host.Make(unchecked(Host.Field + 1))\"" },
+		{ "\"Host.Make(checked((int)Host.Field))\"" },
+		{ "\"checked(Host.OnChanged)\"" },
+		{ "\"unchecked(OnChanged)\"" },
 	};
 
 	[Theory]
-	[CultureMemberData(nameof(CallbackStringsDeclaringLocalVariablesThatBuild))]
-	public void CallbackStringDeclaringLocalVariablesThatBuilds_StaysSilentAndKeepsItsText(string cultureName, string expression)
+	[CultureMemberData(nameof(CallbackStringsThatCannotBeBoundSpeculatively))]
+	public void CallbackStringThatCannotBeBoundSpeculatively_StaysSilentAndKeepsItsText(string cultureName, string expression)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
-			var source = createSource("PropertyChangedMethodName", expression, callbackFactoryMembersForLocalVariables, string.Empty, string.Empty, string.Empty, string.Empty);
+			var source = createSource("PropertyChangedMethodName", expression, membersUsedByCallbackStringsThatCannotBeBoundSpeculatively, string.Empty, string.Empty, string.Empty, string.Empty);
 
 			AssertSilentAndCompiles(cultureName, source);
 			AssertGeneratedCodeContainsIgnoringWhitespace(cultureName, source, $", {expression.Trim('"')},");

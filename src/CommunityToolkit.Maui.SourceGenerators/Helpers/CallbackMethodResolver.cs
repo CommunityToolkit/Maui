@@ -68,7 +68,7 @@ static class CallbackMethodResolver
 			return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName));
 		}
 
-		// Roslyn throws (CS8785 in a generator, AD0001 in an analyzer) when it binds nameof(...), a declared variable such as "out var x" or "is int i", or a switch expression speculatively at the type-body position, so such a string is left as written like 17.0.0 did.
+		// Roslyn throws (CS8785 in a generator, AD0001 in an analyzer) when it binds nameof(...), a declared variable such as "out var x" or "is int i", a switch expression, or checked(...) or unchecked(...) speculatively at the type-body position, so such a string is left as written like 17.0.0 did.
 		if (!CanBeBoundSpeculatively(parsedName))
 		{
 			return (name, null);
@@ -86,7 +86,11 @@ static class CallbackMethodResolver
 		// 17.0.0 pasted any string into the generated code, so an expression such as "OnChanged<int>" that converts to the delegate keeps working.
 		if (delegateType is not null && !isIdentifier)
 		{
-			var passThroughConversion = Classify(semanticModel, lookupPosition, name, delegateType);
+			if (!TryClassifyConversion(semanticModel, lookupPosition, parsedName, delegateType, out var passThroughConversion))
+			{
+				return (name, null);
+			}
+
 			if (passThroughConversion.Exists)
 			{
 				return ResolvePassThroughExpression(semanticModel, argumentSyntax, name, passThroughConversion.MethodSymbol, argumentLocation, argumentDisplayName, declaringTypeName, fileLocalHostName, cancellationToken);
@@ -125,7 +129,11 @@ static class CallbackMethodResolver
 
 		if (delegateType is not null)
 		{
-			var conversion = Classify(semanticModel, lookupPosition, expression, delegateType);
+			if (!TryClassifyConversion(semanticModel, lookupPosition, SyntaxFactory.ParseExpression(expression), delegateType, out var conversion))
+			{
+				return (expression, null);
+			}
+
 			if (!conversion.Exists)
 			{
 				return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch, argumentLocation, argumentDisplayName, name, callbackKind.DelegateTypeName, callbackKind.SignatureText), CanAnotherGeneratorAddMethod(receivingType, name, cancellationToken));
@@ -204,8 +212,13 @@ static class CallbackMethodResolver
 			? ImmutableArray<ISymbol>.Empty
 			: (symbolInfo.Symbol is null ? symbolInfo.CandidateSymbols : [symbolInfo.Symbol]).Where(IsCallbackCandidate).ToImmutableArray();
 
+		if (!TryClassifyConversion(semanticModel, lookupPosition, parsedExpression, delegateType, out var conversion))
+		{
+			return (name, null);
+		}
+
 		var fileLocalType = boundCallbacks.Select(static symbol => symbol is IMethodSymbol method ? GeneratedTypeNames.FindFileLocalTypeNamedByMethod(method) : GeneratedTypeNames.FindFileLocalType(symbol.ContainingType)).FirstOrDefault(static type => type is not null);
-		if (fileLocalType is null && semanticModel.ClassifyConversion(lookupPosition, parsedExpression, delegateType).MethodSymbol is IMethodSymbol convertedMethod)
+		if (fileLocalType is null && conversion.MethodSymbol is IMethodSymbol convertedMethod)
 		{
 			fileLocalType = GeneratedTypeNames.FindFileLocalTypeNamedByMethod(convertedMethod);
 		}
@@ -215,7 +228,6 @@ static class CallbackMethodResolver
 			return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalType.Name));
 		}
 
-		var conversion = semanticModel.ClassifyConversion(lookupPosition, parsedExpression, delegateType);
 		if (conversion.Exists)
 		{
 			// The receiver of a dotted string can be an instance (Singleton.Instance.Callback), so a non-static method is fine here.
@@ -244,7 +256,7 @@ static class CallbackMethodResolver
 	}
 
 	static bool CanBeBoundSpeculatively(ExpressionSyntax parsedName) =>
-		!parsedName.DescendantNodesAndSelf().Any(static node => node is VariableDesignationSyntax or SwitchExpressionSyntax or InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" } });
+		!parsedName.DescendantNodesAndSelf().Any(static node => node is VariableDesignationSyntax or SwitchExpressionSyntax or CheckedExpressionSyntax or InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" } });
 
 	// Only a plain member name, optionally behind type or member names, can be declared by code another generator writes.
 	static bool IsMemberName(ExpressionSyntax expression) => expression switch
@@ -480,7 +492,7 @@ static class CallbackMethodResolver
 
 		// The member came from a "using static" import; the generated file does not repeat the user's using directives (a global one is visible, a file-scoped one is not), so it is called through its declaring type.
 		// With several imported types sharing the name, C# picks the overload that converts to the delegate, which is not necessarily the first one listed.
-		var chosenMethod = delegateType is null ? null : Classify(semanticModel, lookupPosition, name, delegateType).MethodSymbol;
+		var chosenMethod = delegateType is not null && TryClassifyConversion(semanticModel, lookupPosition, SyntaxFactory.ParseExpression(name), delegateType, out var importedConversion) ? importedConversion.MethodSymbol : null;
 		var importedContainingType = chosenMethod?.ContainingType ?? visibleCandidates[0].ContainingType;
 		return (visibleCandidates, $"{importedContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{GeneratedTypeNames.EscapeIdentifier(name)}", importedContainingType, false);
 	}
@@ -579,10 +591,19 @@ static class CallbackMethodResolver
 
 	static bool IsCallbackCandidate(ISymbol symbol) => symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary } or IFieldSymbol or IPropertySymbol or IEventSymbol;
 
-	static Conversion Classify(SemanticModel semanticModel, int lookupPosition, string expression, INamedTypeSymbol delegateType)
+	// CanBeBoundSpeculatively skips the expressions Roslyn is known to throw on; an unknown one would otherwise lose all generator output (CS8785) or crash the analyzer (AD0001), so its callback text is used unchecked, like 17.0.0 did.
+	static bool TryClassifyConversion(SemanticModel semanticModel, int lookupPosition, ExpressionSyntax expression, INamedTypeSymbol delegateType, out Conversion conversion)
 	{
-		var parsedExpression = SyntaxFactory.ParseExpression(expression);
-		return semanticModel.ClassifyConversion(lookupPosition, parsedExpression, delegateType);
+		try
+		{
+			conversion = semanticModel.ClassifyConversion(lookupPosition, expression, delegateType);
+			return true;
+		}
+		catch (Exception exception) when (exception is not OperationCanceledException)
+		{
+			conversion = default;
+			return false;
+		}
 	}
 
 	// A body-less type (public partial class Host;) has no open brace, and position 0 would hide its members; the attribute's own position sees them too.
