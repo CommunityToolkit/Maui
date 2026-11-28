@@ -413,50 +413,6 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 		});
 	}
 
-	// Short of the target, so a translation that already ended cannot pass for one in progress
-	static bool IsTranslatingX(double translationX) => translationX >= originalTranslationX + 10 && translationX < translateTargetX;
-
-	// TranslateToAsync moves both axes with one linear animation, so the TranslationX of a frame tells the TranslationY the translation itself has in it
-	static double CalculateTranslationYOfTheTranslationAt(double translationX) =>
-		originalTranslationY + ((translationX - originalTranslationX) * (translateTargetY - originalTranslationY) / (translateTargetX - originalTranslationX));
-
-	// A missed attempt's TranslateToAsync left the view at its target
-	static Task<bool> StartTranslateToFromTheOriginalTranslation(VisualElement view, double targetX, double targetY, uint length)
-	{
-		view.TranslationX = originalTranslationX;
-		view.TranslationY = originalTranslationY;
-		return view.TranslateToAsync(targetX, targetY, length, Easing.Linear);
-	}
-
-	// A missed attempt's TranslateToAsync left the view translated
-	static Task StartBounceFromTheOriginalTranslation(VisualElement view, BounceAnimation bounce)
-	{
-		view.TranslationX = originalTranslationX;
-		view.TranslationY = originalTranslationY;
-		return bounce.Animate(view);
-	}
-
-	// MAUI gives every animation committed in the same turn the same milliseconds in each frame, and a linear animation's progress is its time: a sampler
-	// committed with a run reads that run's time, which a stopwatch cannot, because platforms differ in how much of a stall before the first frame their ticker credits
-	static void CommitTickerTimeSampler(VisualElement view, string handle, Action<double> readTimeSinceCommitted) =>
-		new Microsoft.Maui.Controls.Animation(progress => readTimeSinceCommitted(progress * tickerTimeSamplerLength)).Commit(view, handle, length: tickerTimeSamplerLength);
-
-	// From Bounce's keyframes: a hop rises with CubicOut (1 - (1 - x)³), may hold, then falls with CubicIn (x³); the times are fractions of the bounce
-	static TimeSpanOfTheBounce FindTimesAHopIsAtLeast(double shareOfItsHeight, uint bounceLength, double riseStart, double peakStart, double fallStart, double fallEnd)
-	{
-		var shareOfTheRiseOrFallAboveIt = Math.Cbrt(1 - shareOfItsHeight);
-		return new(bounceLength * (peakStart - ((peakStart - riseStart) * shareOfTheRiseOrFallAboveIt)), bounceLength * (fallStart + ((fallEnd - fallStart) * shareOfTheRiseOrFallAboveIt)));
-	}
-
-	static string DescribeFrames(IEnumerable<BounceFrame> frames) =>
-		string.Join(", ", frames.Select(frame => string.Create(CultureInfo.InvariantCulture, $"{frame.Time:F0} ms: {FormatNativeValue(frame.Height)}{(frame.IsTranslating ? string.Empty : " (translation ended)")}")));
-
-	static void AssertTranslationAtTheAppsTarget(VisualElement view, string moment)
-	{
-		Assert.True(Math.Abs(view.TranslationX - translateTargetX) <= valueTolerance, $"TranslationX is {view.TranslationX} {moment}, expected the app's target {translateTargetX}.");
-		Assert.True(Math.Abs(view.TranslationY - translateTargetY) <= valueTolerance, $"TranslationY is {view.TranslationY} {moment}, expected the app's target {translateTargetY}.");
-	}
-
 	[Fact]
 	public async Task AttentionSeekerCancelledWhileItsStartWaitsOnTheBusyUIThreadDoesNotStopTheRunningOneOrAnimateTheView()
 	{
@@ -599,41 +555,6 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 
 			await AssertStaysAtValuesAsync(handler, view, expectedValues, $"after the app's animation took over from {seekerName}");
 		});
-	}
-
-	static (BaseAnimation Seeker, IReadOnlyList<(BindableProperty Property, double Value)> SeekerValues, BindableProperty AppsProperty, double AppsTarget, Func<VisualElement, double, Task<bool>> StartAppsAnimation)
-		CreateSeekerAndAppsToAnimation(string seekerName, uint seekerLength) => seekerName switch
-		{
-			nameof(HeartbeatAnimation) => (new HeartbeatAnimation { Length = seekerLength }, scaleOnly, VisualElement.ScaleProperty, 1.5,
-				(view, target) => view.ScaleToAsync(target, runLength / 2, Easing.Linear)),
-			nameof(TadaAnimation) => (new TadaAnimation { Length = seekerLength }, scaleAndRotation, VisualElement.RotationProperty, originalRotation + 90,
-				(view, target) => view.RotateToAsync(target, runLength / 2, Easing.Linear)),
-			nameof(RubberBandAnimation) => (new RubberBandAnimation { Length = seekerLength }, scaleXAndScaleY, VisualElement.ScaleYProperty, 1.5,
-				(view, target) => view.ScaleYToAsync(target, runLength / 2, Easing.Linear)),
-			nameof(SwingAnimation) => (new SwingAnimation { RotationAngle = swingAngle, Length = seekerLength }, rotationAndAnchor, VisualElement.RotationProperty, originalRotation + 90,
-				(view, target) => view.RotateToAsync(target, runLength / 2, Easing.Linear)),
-			nameof(WobbleAnimation) => (new WobbleAnimation { Distance = wobbleDistance, RotationAngle = wobbleRotationAngle, Length = seekerLength }, translationXAndRotation, VisualElement.RotationProperty, originalRotation + 90,
-				(view, target) => view.RotateToAsync(target, runLength / 2, Easing.Linear)),
-			_ => throw new NotSupportedException(seekerName)
-		};
-
-	static async Task AssertStaysAtValuesAsync(IPlatformViewHandler handler, VisualElement view, IReadOnlyList<(BindableProperty Property, double Value)> expectedValues, string moment)
-	{
-		AssertAtValues(handler, view, expectedValues, moment);
-		await WaitForTickerFramesAsync(view);
-		AssertAtValues(handler, view, expectedValues, $"a few frames {moment}");
-	}
-
-	static void AssertAtValues(IPlatformViewHandler handler, VisualElement view, IReadOnlyList<(BindableProperty Property, double Value)> expectedValues, string moment)
-	{
-		foreach (var (property, expectedValue) in expectedValues)
-		{
-			var value = (double)view.GetValue(property);
-			Assert.True(Math.Abs(value - expectedValue) <= valueTolerance, $"The view's {property.PropertyName} is {value} {moment}, expected {expectedValue}.");
-		}
-
-		var mismatch = FindNativeMismatch(handler, view);
-		Assert.True(mismatch is null, $"{mismatch} ({moment})");
 	}
 
 	// Swing moves the anchor while it creates its keyframes, so a PropertyChanged handler can start a seeker that Swing's own animation then aborts
@@ -1296,6 +1217,85 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 				}
 			}
 		});
+	}
+
+	// Short of the target, so a translation that already ended cannot pass for one in progress
+	static bool IsTranslatingX(double translationX) => translationX >= originalTranslationX + 10 && translationX < translateTargetX;
+
+	// TranslateToAsync moves both axes with one linear animation, so the TranslationX of a frame tells the TranslationY the translation itself has in it
+	static double CalculateTranslationYOfTheTranslationAt(double translationX) =>
+		originalTranslationY + ((translationX - originalTranslationX) * (translateTargetY - originalTranslationY) / (translateTargetX - originalTranslationX));
+
+	// A missed attempt's TranslateToAsync left the view at its target
+	static Task<bool> StartTranslateToFromTheOriginalTranslation(VisualElement view, double targetX, double targetY, uint length)
+	{
+		view.TranslationX = originalTranslationX;
+		view.TranslationY = originalTranslationY;
+		return view.TranslateToAsync(targetX, targetY, length, Easing.Linear);
+	}
+
+	// A missed attempt's TranslateToAsync left the view translated
+	static Task StartBounceFromTheOriginalTranslation(VisualElement view, BounceAnimation bounce)
+	{
+		view.TranslationX = originalTranslationX;
+		view.TranslationY = originalTranslationY;
+		return bounce.Animate(view);
+	}
+
+	// MAUI gives every animation committed in the same turn the same milliseconds in each frame, and a linear animation's progress is its time: a sampler
+	// committed with a run reads that run's time, which a stopwatch cannot, because platforms differ in how much of a stall before the first frame their ticker credits
+	static void CommitTickerTimeSampler(VisualElement view, string handle, Action<double> readTimeSinceCommitted) =>
+		new Microsoft.Maui.Controls.Animation(progress => readTimeSinceCommitted(progress * tickerTimeSamplerLength)).Commit(view, handle, length: tickerTimeSamplerLength);
+
+	// From Bounce's keyframes: a hop rises with CubicOut (1 - (1 - x)³), may hold, then falls with CubicIn (x³); the times are fractions of the bounce
+	static TimeSpanOfTheBounce FindTimesAHopIsAtLeast(double shareOfItsHeight, uint bounceLength, double riseStart, double peakStart, double fallStart, double fallEnd)
+	{
+		var shareOfTheRiseOrFallAboveIt = Math.Cbrt(1 - shareOfItsHeight);
+		return new(bounceLength * (peakStart - ((peakStart - riseStart) * shareOfTheRiseOrFallAboveIt)), bounceLength * (fallStart + ((fallEnd - fallStart) * shareOfTheRiseOrFallAboveIt)));
+	}
+
+	static string DescribeFrames(IEnumerable<BounceFrame> frames) =>
+		string.Join(", ", frames.Select(frame => string.Create(CultureInfo.InvariantCulture, $"{frame.Time:F0} ms: {FormatNativeValue(frame.Height)}{(frame.IsTranslating ? string.Empty : " (translation ended)")}")));
+
+	static void AssertTranslationAtTheAppsTarget(VisualElement view, string moment)
+	{
+		Assert.True(Math.Abs(view.TranslationX - translateTargetX) <= valueTolerance, $"TranslationX is {view.TranslationX} {moment}, expected the app's target {translateTargetX}.");
+		Assert.True(Math.Abs(view.TranslationY - translateTargetY) <= valueTolerance, $"TranslationY is {view.TranslationY} {moment}, expected the app's target {translateTargetY}.");
+	}
+
+	static (BaseAnimation Seeker, IReadOnlyList<(BindableProperty Property, double Value)> SeekerValues, BindableProperty AppsProperty, double AppsTarget, Func<VisualElement, double, Task<bool>> StartAppsAnimation)
+		CreateSeekerAndAppsToAnimation(string seekerName, uint seekerLength) => seekerName switch
+		{
+			nameof(HeartbeatAnimation) => (new HeartbeatAnimation { Length = seekerLength }, scaleOnly, VisualElement.ScaleProperty, 1.5,
+				(view, target) => view.ScaleToAsync(target, runLength / 2, Easing.Linear)),
+			nameof(TadaAnimation) => (new TadaAnimation { Length = seekerLength }, scaleAndRotation, VisualElement.RotationProperty, originalRotation + 90,
+				(view, target) => view.RotateToAsync(target, runLength / 2, Easing.Linear)),
+			nameof(RubberBandAnimation) => (new RubberBandAnimation { Length = seekerLength }, scaleXAndScaleY, VisualElement.ScaleYProperty, 1.5,
+				(view, target) => view.ScaleYToAsync(target, runLength / 2, Easing.Linear)),
+			nameof(SwingAnimation) => (new SwingAnimation { RotationAngle = swingAngle, Length = seekerLength }, rotationAndAnchor, VisualElement.RotationProperty, originalRotation + 90,
+				(view, target) => view.RotateToAsync(target, runLength / 2, Easing.Linear)),
+			nameof(WobbleAnimation) => (new WobbleAnimation { Distance = wobbleDistance, RotationAngle = wobbleRotationAngle, Length = seekerLength }, translationXAndRotation, VisualElement.RotationProperty, originalRotation + 90,
+				(view, target) => view.RotateToAsync(target, runLength / 2, Easing.Linear)),
+			_ => throw new NotSupportedException(seekerName)
+		};
+
+	static async Task AssertStaysAtValuesAsync(IPlatformViewHandler handler, VisualElement view, IReadOnlyList<(BindableProperty Property, double Value)> expectedValues, string moment)
+	{
+		AssertAtValues(handler, view, expectedValues, moment);
+		await WaitForTickerFramesAsync(view);
+		AssertAtValues(handler, view, expectedValues, $"a few frames {moment}");
+	}
+
+	static void AssertAtValues(IPlatformViewHandler handler, VisualElement view, IReadOnlyList<(BindableProperty Property, double Value)> expectedValues, string moment)
+	{
+		foreach (var (property, expectedValue) in expectedValues)
+		{
+			var value = (double)view.GetValue(property);
+			Assert.True(Math.Abs(value - expectedValue) <= valueTolerance, $"The view's {property.PropertyName} is {value} {moment}, expected {expectedValue}.");
+		}
+
+		var mismatch = FindNativeMismatch(handler, view);
+		Assert.True(mismatch is null, $"{mismatch} ({moment})");
 	}
 
 	static (BaseAnimation Seeker, IReadOnlyList<(BindableProperty Property, double Value)> SeekerValues, BindableProperty CancellingProperty, Func<double, bool> IsMidRun)

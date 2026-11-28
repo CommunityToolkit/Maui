@@ -249,9 +249,8 @@ public class ReactionRunInsideTheEndWriteUnderAWriterThatAnswersEveryValueTests 
 			_ => originalValue
 		};
 
-		// Limit L11: a handler that writes every value, also one it leaves unchanged, answers an end write on its grid with an equal write, which looks like a TwoWay
-		// binding's write-back of the run's value until the handler left a frame unchanged between two answers; until then that end write returns to its last answer.
-		// A To run started inside the end write writes there too, so its own end write decides, after the answers of the whole chain
+		// Limit L11: until the handler left a frame unchanged, its equal answer to an end write looks like a TwoWay binding's write-back, so that end write returns to its last answer;
+		// the To run started inside the end write writes there too, so its own end write decides
 		var doesTheRestoreDecideTheEnd = !hasTheReactionStarted || reactionAnimation is not MatrixAnimation startedReaction || MatrixAnimations.GetKind(startedReaction) is not AnimatedPropertyKind.ToAnimation;
 		var isTheLimitL11Shape = answerer is Answerer.HandlerThatSnapsEveryValue && (reactionStop is null
 			? doesTheRestoreDecideTheEnd && hadTheHandlerLeftAFrameUnchangedBetweenItsAnswersAtTheRestore is false && rig.GetValue(property) == handlersLastAnswerAtTheRestore
