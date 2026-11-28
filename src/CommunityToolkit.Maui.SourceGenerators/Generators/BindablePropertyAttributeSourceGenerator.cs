@@ -571,7 +571,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 
-		return node is PropertyDeclarationSyntax { AttributeLists.Count: > 0 };
+		return GeneratorTargetDeclarations.IsAttributedPropertyDeclaration(node);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]

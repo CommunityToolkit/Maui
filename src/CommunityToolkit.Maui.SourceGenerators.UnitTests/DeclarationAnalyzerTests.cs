@@ -77,6 +77,19 @@ public class DeclarationAnalyzerTests
 		}
 		""";
 
+	// The generator reads a primary constructor's [method: ...] attributes with its class or record declaration, so the rules apply to them too.
+	public static TheoryData<string, DiagnosticSeverity, string> PrimaryConstructorRules => new()
+	{
+		{ "MCTSG008", DiagnosticSeverity.Error, CreateAttachedHost("[method: «AttachedBindableProperty<int>(\"count\")»]", "public partial class Host() : View") },
+		{ "MCTSG014", DiagnosticSeverity.Error, CreateAttachedHost("[AttachedBindableProperty<int>(\"Rank\")]\n[method: «AttachedBindableProperty<string>(\"Rank\")»]", "public partial class Host() : View") },
+		{ "MCTSG026", DiagnosticSeverity.Info, CreateAttachedHost("[method: AttachedBindableProperty<int>(\"Count\")]", "public record «Host»()") },
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(PrimaryConstructorRules))]
+	public void RuleOnAPrimaryConstructor_IsReportedByTheAnalyzerOnTheSpanOfTheUserCode(string cultureName, string ruleId, DiagnosticSeverity expectedSeverity, string markedSource) =>
+		Rule_IsReportedByTheAnalyzerOnTheSpanOfTheUserCode(cultureName, ruleId, expectedSeverity, markedSource);
+
 	[Theory]
 	[CultureMemberData(nameof(Rules))]
 	public void Rule_IsReportedByTheAnalyzerOnTheSpanOfTheUserCode(string cultureName, string ruleId, DiagnosticSeverity expectedSeverity, string markedSource)

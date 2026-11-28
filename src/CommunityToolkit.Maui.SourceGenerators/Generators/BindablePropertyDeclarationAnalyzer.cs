@@ -130,7 +130,7 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 			return;
 		}
 
-		var attributes = GetAttributesOnDeclaration(hostSymbol.GetAttributes(), typeDeclaration, SymbolMatching.AttachedBindablePropertyAttributeMetadataName);
+		var attributes = GetAttributesOnDeclaration(GetTypeAndPrimaryConstructorAttributes(hostSymbol, typeDeclaration), typeDeclaration, SymbolMatching.AttachedBindablePropertyAttributeMetadataName);
 		if (attributes.IsEmpty)
 		{
 			return;
@@ -143,6 +143,18 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 		}
 
 		ReportAttachedAttributeDiagnostics(context, hostSymbol, attributes);
+	}
+
+	// A primary constructor's [method: ...] attributes sit on the type declaration but belong to the constructor symbol; the generator reads them together with the type's own.
+	static ImmutableArray<AttributeData> GetTypeAndPrimaryConstructorAttributes(INamedTypeSymbol hostSymbol, TypeDeclarationSyntax typeDeclaration)
+	{
+		if (typeDeclaration.ParameterList is null)
+		{
+			return hostSymbol.GetAttributes();
+		}
+
+		var primaryConstructor = hostSymbol.InstanceConstructors.FirstOrDefault(constructor => constructor.DeclaringSyntaxReferences.Any(reference => reference.SyntaxTree == typeDeclaration.SyntaxTree && reference.Span == typeDeclaration.Span));
+		return primaryConstructor is null ? hostSymbol.GetAttributes() : hostSymbol.GetAttributes().AddRange(primaryConstructor.GetAttributes());
 	}
 
 	static void AnalyzeAttachedConstructorDeclaration(SyntaxNodeAnalysisContext context)

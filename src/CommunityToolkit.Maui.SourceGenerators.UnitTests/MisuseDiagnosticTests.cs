@@ -43,7 +43,7 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource(argumentName, "nameof(Callback)", CreateCallbackMethod(argumentName, isStatic: false), string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertReported(cultureName, source, callbackNotStaticId, DiagnosticSeverity.Error, $"{argumentName} =");
+			AssertReported(cultureName, source, callbackNotStaticId, DiagnosticSeverity.Error, $"{argumentName} =", allowedGeneratedErrorIds: errorIdsOfOverloadsNoOneAdded);
 		}
 	}
 
@@ -67,7 +67,7 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource(argumentName, "nameof(Callback)", "static void Callback(string text) { }", string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertReported(cultureName, source, callbackSignatureId, DiagnosticSeverity.Error, $"{argumentName} =");
+			AssertReported(cultureName, source, callbackSignatureId, DiagnosticSeverity.Error, $"{argumentName} =", allowedGeneratedErrorIds: errorIdsOfOverloadsNoOneAdded);
 		}
 	}
 
@@ -81,7 +81,7 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource("ValidateValueMethodName", "nameof(Callback)", "static string Callback(BindableObject bindable, object value) => string.Empty;", string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertReported(cultureName, source, callbackSignatureId, DiagnosticSeverity.Error, "ValidateValueMethodName =");
+			AssertReported(cultureName, source, callbackSignatureId, DiagnosticSeverity.Error, "ValidateValueMethodName =", allowedGeneratedErrorIds: errorIdsOfOverloadsNoOneAdded);
 		}
 	}
 
@@ -96,7 +96,7 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource(argumentName, "nameof(Callback)", $"{wrongShapeStaticOverload} {instanceOverload}", string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertReported(cultureName, source, callbackNotStaticId, DiagnosticSeverity.Error, $"{argumentName} =");
+			AssertReported(cultureName, source, callbackNotStaticId, DiagnosticSeverity.Error, $"{argumentName} =", allowedGeneratedErrorIds: errorIdsOfOverloadsNoOneAdded);
 		}
 	}
 
@@ -492,7 +492,7 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource("PropertyChangedMethodName", "\"Host.OnInstance\"", "void OnInstance(BindableObject bindable, object oldValue, object newValue) { }", string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertReported(cultureName, source, callbackNotStaticId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+			AssertReported(cultureName, source, callbackNotStaticId, DiagnosticSeverity.Error, "PropertyChangedMethodName =", allowedGeneratedErrorIds: errorIdsOfOverloadsNoOneAdded);
 			AssertReportedMessageContains(cultureName, source, callbackNotStaticId, "static method of 'Host'");
 		}
 	}
@@ -672,7 +672,27 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource("PropertyChangedMethodName", "\"Callback<int>\"", "void Callback<T>(BindableObject bindable, object oldValue, object newValue) { }", string.Empty, string.Empty, string.Empty, string.Empty);
 
-			AssertReported(cultureName, source, callbackNotStaticId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
+			AssertReported(cultureName, source, callbackNotStaticId, DiagnosticSeverity.Error, "PropertyChangedMethodName =", allowedGeneratedErrorIds: errorIdsOfOverloadsNoOneAdded);
+		}
+	}
+
+	public static TheoryData<string, string, string> CallbacksOnlyTheUserCanFix => new()
+	{
+		{ callbackNotStaticId, "nameof(Callback)", "BindableProperty.BindingPropertyChangedDelegate Callback = static (bindable, oldValue, newValue) => { };" },
+		{ callbackSignatureId, "nameof(Callback)", "static readonly System.Action<string> Callback = static text => { };" },
+		{ callbackSignatureId, "\"System.Math.Abs\"", string.Empty },
+	};
+
+	// A field already owns the name, or the type comes from another assembly, so no generator can add an overload and nothing may be pasted into the generated code.
+	[Theory]
+	[CultureMemberData(nameof(CallbacksOnlyTheUserCanFix))]
+	public void CallbackOnlyTheUserCanFix_IsReportedWithoutErrorsInTheGeneratedCode(string cultureName, string expectedId, string expression, string hostMembers)
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", expression, hostMembers, string.Empty, string.Empty, string.Empty, string.Empty);
+
+			AssertReported(cultureName, source, expectedId, DiagnosticSeverity.Error, "PropertyChangedMethodName =");
 		}
 	}
 
@@ -1555,6 +1575,9 @@ public class MisuseDiagnosticTests
 
 	// Another source generator may still declare a missing or body-less callback, so the generated code names it and these errors are expected there; a [Conditional] callback can never be fixed that way.
 	static readonly string[] errorIdsOfNamesNoOneDeclared = ["CS0103", "CS0117", "CS0122", "CS0234", "CS0246", "CS0762"];
+
+	// Another source generator may still add a static or matching overload to a partial type, which C# then picks, so the generated code names the callback and these errors are expected there.
+	static readonly string[] errorIdsOfOverloadsNoOneAdded = ["CS0120", "CS0123", "CS0236", "CS0407", "CS1503"];
 
 	static void AssertReported(string cultureName, string source, string expectedId, DiagnosticSeverity expectedSeverity, string lineMarker, LanguageVersion languageVersion = LanguageVersion.Preview, IReadOnlyCollection<string>? allowedGeneratedErrorIds = null)
 	{

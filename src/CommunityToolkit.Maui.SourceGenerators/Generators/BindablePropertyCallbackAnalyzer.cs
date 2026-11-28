@@ -10,7 +10,7 @@ namespace CommunityToolkit.Maui.SourceGenerators;
 /// <summary>
 /// Reports the callback rules (MCTSG010, MCTSG011, MCTSG012, MCTSG023, MCTSG024, MCTSG025) of [BindableProperty] and [AttachedBindableProperty].
 /// An analyzer runs after every source generator, so a callback that another generator writes resolves, and #pragma, [SuppressMessage] and .editorconfig work.
-/// Files that look generated (*.g.cs, *.designer.cs or an auto-generated header) are not analyzed.
+/// It reads the same declarations as the generators, including user files that look generated (*.g.cs, *.designer.cs or an auto-generated header).
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
@@ -29,7 +29,8 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 
 	public override void Initialize(AnalysisContext context)
 	{
-		context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+		// The generators read user files that look generated, so their attributes must be analyzed and reported there too.
+		context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
 		context.EnableConcurrentExecution();
 		context.RegisterCompilationStartAction(static compilationContext =>
 		{
@@ -48,14 +49,16 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 	static void AnalyzeProperty(SymbolAnalysisContext context)
 	{
 		var property = (IPropertySymbol)context.Symbol;
-		if (property.IsIndexer)
+
+		// The generated implementation part of a partial property carries the same attributes as its definition, which is analyzed instead.
+		if (property.IsIndexer || property.PartialDefinitionPart is not null)
 		{
 			return;
 		}
 
 		// A duplicated attribute is already a compiler error (CS0579); the generator uses the first one, so does this analyzer.
 		var attributeData = property.GetAttributes().FirstOrDefault(static attribute => SymbolMatching.IsAttribute(attribute, SymbolMatching.BindablePropertyAttributeMetadataName));
-		if (attributeData is not null && GeneratedTypeNames.IsAttributeOnPropertyDeclaration(attributeData, context.CancellationToken))
+		if (attributeData is not null && GeneratorTargetDeclarations.DoesBindablePropertyGeneratorUse(attributeData, context.CancellationToken))
 		{
 			ReportCallbackDiagnostics(context, attributeData, property.ContainingType.Name, fileLocalHostName: null);
 		}
@@ -64,14 +67,10 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 	static void AnalyzeType(SymbolAnalysisContext context)
 	{
 		var type = (INamedTypeSymbol)context.Symbol;
-		if (GeneratedTypeNames.IsRecordWithNonPartialDeclaration(type, context.CancellationToken))
-		{
-			return;
-		}
-
-		ReportAttachedCallbackDiagnostics(context, type);
+		ReportAttachedCallbackDiagnostics(context, type, type.GetAttributes());
 	}
 
+	// A primary constructor's [method: ...] attributes belong to the constructor symbol, so they arrive here, not in AnalyzeType.
 	static void AnalyzeConstructor(SymbolAnalysisContext context)
 	{
 		var method = (IMethodSymbol)context.Symbol;
@@ -81,17 +80,15 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 		}
 	}
 
-	static void ReportAttachedCallbackDiagnostics(SymbolAnalysisContext context, INamedTypeSymbol hostSymbol) =>
-		ReportAttachedCallbackDiagnostics(context, hostSymbol, hostSymbol.GetAttributes());
-
 	static void ReportAttachedCallbackDiagnostics(SymbolAnalysisContext context, INamedTypeSymbol hostSymbol, ImmutableArray<AttributeData> attributes)
 	{
-		var fileLocalHostName = GeneratedTypeNames.FindFileLocalType(hostSymbol)?.Name;
 		foreach (var attributeData in attributes)
 		{
-			if (SymbolMatching.IsAttribute(attributeData, SymbolMatching.AttachedBindablePropertyAttributeMetadataName) && attributeData.ConstructorArguments.Length is not 0)
+			if (SymbolMatching.IsAttribute(attributeData, SymbolMatching.AttachedBindablePropertyAttributeMetadataName)
+				&& attributeData.ConstructorArguments.Length is not 0
+				&& GeneratorTargetDeclarations.DoesAttachedGeneratorUse(attributeData, hostSymbol, context.CancellationToken))
 			{
-				ReportCallbackDiagnostics(context, attributeData, hostSymbol.Name, fileLocalHostName);
+				ReportCallbackDiagnostics(context, attributeData, hostSymbol.Name, GeneratedTypeNames.FindFileLocalType(hostSymbol)?.Name);
 			}
 		}
 	}

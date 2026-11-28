@@ -373,7 +373,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			return emptyAttachedBindablePropertySemanticValues;
 		}
 
-		return ExtractAttachedBindableProperties(classSymbol, context.Attributes, semanticModel, shouldSkipNonPartialRecord: true, cancellationToken);
+		return ExtractAttachedBindableProperties(classSymbol, context.Attributes, semanticModel, cancellationToken);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -388,11 +388,11 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			return emptyAttachedBindablePropertySemanticValues;
 		}
 
-		return ExtractAttachedBindableProperties(constructorSymbol.ContainingType, context.Attributes, semanticModel, shouldSkipNonPartialRecord: false, cancellationToken);
+		return ExtractAttachedBindableProperties(constructorSymbol.ContainingType, context.Attributes, semanticModel, cancellationToken);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	static AttachedBindablePropertySemanticValues ExtractAttachedBindableProperties(INamedTypeSymbol classSymbol, ImmutableArray<AttributeData> attributes, SemanticModel semanticModel, bool shouldSkipNonPartialRecord, CancellationToken cancellationToken)
+	static AttachedBindablePropertySemanticValues ExtractAttachedBindableProperties(INamedTypeSymbol classSymbol, ImmutableArray<AttributeData> attributes, SemanticModel semanticModel, CancellationToken cancellationToken)
 	{
 		var @namespace = classSymbol.ContainingNamespace.ToDisplayString();
 		var className = classSymbol.Name;
@@ -407,18 +407,12 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		var classInfo = new ClassInformation(className, classAccessibility, @namespace, containingTypes, genericTypeParameters, GeneratedTypeNames.GetContainingTypeKeywords(classSymbol), GeneratedTypeNames.GetTypeIdentity(classSymbol), GeneratedTypeNames.GetKeyword(classSymbol));
 
 		var attachedBindablePropertyModels = ImmutableArray.CreateBuilder<AttachedBindablePropertyModel>(attributes.Length);
-		// Class-level attributes on a non-partial record compiled in 17.0.0 without a generated partial, so emitting one would break that build with CS0260.
-		// Constructor-level attributes already failed to build, so they keep generating and surface CS0260 on the user's declaration.
-		if (shouldSkipNonPartialRecord && GeneratedTypeNames.IsRecordWithNonPartialDeclaration(classSymbol, cancellationToken))
-		{
-			return new(classInfo, ImmutableArray<AttachedBindablePropertyModel>.Empty);
-		}
-
 		var allHostAttributes = GetAllAttachedAttributesOfHost(classSymbol);
 
 		foreach (var attributeData in attributes)
 		{
-			if (TryCreateAttachedBindablePropertyModel(attributeData, classSymbol, allHostAttributes, semanticModel, cancellationToken, out var model))
+			if (GeneratorTargetDeclarations.DoesAttachedGeneratorUse(attributeData, classSymbol, cancellationToken)
+				&& TryCreateAttachedBindablePropertyModel(attributeData, classSymbol, allHostAttributes, semanticModel, cancellationToken, out var model))
 			{
 				attachedBindablePropertyModels.Add(model);
 			}
@@ -661,14 +655,14 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 	static bool IsNonEmptyClassOrRecordDeclarationSyntax(SyntaxNode node, CancellationToken cancellationToken)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
-		return node is ClassDeclarationSyntax { AttributeLists.Count: > 0 } or RecordDeclarationSyntax { RawKind: (int)SyntaxKind.RecordDeclaration, AttributeLists.Count: > 0 };
+		return GeneratorTargetDeclarations.IsAttributedAttachedHostTypeDeclaration(node);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static bool IsNonEmptyConstructorDeclarationSyntax(SyntaxNode node, CancellationToken cancellationToken)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
-		return node is ConstructorDeclarationSyntax { AttributeLists.Count: > 0 };
+		return GeneratorTargetDeclarations.IsAttributedConstructorDeclaration(node);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]

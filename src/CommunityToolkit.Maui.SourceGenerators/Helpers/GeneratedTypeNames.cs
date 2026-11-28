@@ -8,15 +8,17 @@ namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 
 static class GeneratedTypeNames
 {
-	// A containing type that is not partial gets a second, partial declaration from the generated file, which is CS0260 on the user's own type.
-	public static bool IsRecordWithNonPartialDeclaration(INamedTypeSymbol hostSymbol, CancellationToken cancellationToken)
-	{
-		if (!hostSymbol.IsRecord)
-		{
-			return false;
-		}
+	public static bool IsRecordWithNonPartialDeclaration(INamedTypeSymbol hostSymbol, CancellationToken cancellationToken) =>
+		hostSymbol.IsRecord && HasNonPartialDeclarationOutward(hostSymbol, cancellationToken);
 
-		for (var current = hostSymbol; current is not null; current = current.ContainingType)
+	// A type declared in a referenced assembly, or not partial all the way out, cannot receive members from a generated file.
+	public static bool CanOtherCodeAddMembers(INamedTypeSymbol type, CancellationToken cancellationToken) =>
+		!type.DeclaringSyntaxReferences.IsEmpty && !HasNonPartialDeclarationOutward(type, cancellationToken);
+
+	// A containing type that is not partial gets a second, partial declaration from the generated file, which is CS0260 on the user's own type.
+	static bool HasNonPartialDeclarationOutward(INamedTypeSymbol type, CancellationToken cancellationToken)
+	{
+		for (var current = type; current is not null; current = current.ContainingType)
 		{
 			foreach (var reference in current.DeclaringSyntaxReferences)
 			{
@@ -29,10 +31,6 @@ static class GeneratedTypeNames
 
 		return false;
 	}
-
-	// The generator only reads attributes on real property declarations; a [property: ...] target on a positional record parameter is ignored.
-	public static bool IsAttributeOnPropertyDeclaration(AttributeData attributeData, CancellationToken cancellationToken) =>
-		attributeData.ApplicationSyntaxReference?.GetSyntax(cancellationToken).Parent?.Parent is PropertyDeclarationSyntax;
 
 	public static string GetNameWithTypeParameters(INamedTypeSymbol type) =>
 		type.TypeParameters.IsEmpty ? type.Name : $"{type.Name}<{string.Join(", ", type.TypeParameters.Select(static typeParameter => typeParameter.Name))}>";

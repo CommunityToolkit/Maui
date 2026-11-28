@@ -8,7 +8,39 @@ namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
 public class CallbackAnalyzerTests
 {
 	const string callbackNotFoundId = "MCTSG010";
+	const string callbackNotStaticId = "MCTSG011";
 	const string callbackHasNoBodyId = "MCTSG025";
+	const string nonPartialRecordHostId = "MCTSG026";
+
+	// The user's own overloads do not convert to the delegate; the matching static ones come from another generator, which the toolkit generators cannot see.
+	const string overloadFromGeneratorSource =
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace Shared;
+
+		public partial class BindableHost : View
+		{
+			[BindableProperty(PropertyChangedMethodName = nameof(OnTextChanged))]
+			public partial string Text { get; set; }
+
+			void OnTextChanged(BindableObject bindable, string oldValue, object newValue)
+			{
+			}
+		}
+
+		[AttachedBindableProperty<int>("Count", PropertyChangedMethodName = nameof(OnCountChanged))]
+		public partial class AttachedHost : View
+		{
+			static void OnCountChanged(string text)
+			{
+			}
+		}
+
+		""";
 
 	const string callbackFromGeneratorSource =
 		/* language=C#-test */
@@ -135,7 +167,22 @@ public class CallbackAnalyzerTests
 	{
 		{ callbackFromGeneratorSource, CallbackWritingGenerator.StaticMethods },
 		{ partialCallbackFromGeneratorSource, CallbackWritingGenerator.PartialImplementations },
+		{ overloadFromGeneratorSource, CallbackWritingGenerator.StaticMethods },
 	};
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void OverloadsThatDoNotConvertWithoutAnotherGenerator_AreStillReported(string cultureName)
+	{
+		var result = GeneratedCodeCompilation.Run(overloadFromGeneratorSource, cultureName, TestContext.Current.CancellationToken);
+
+		var notStatic = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is callbackNotStaticId);
+		Assert.Equal(GetLineContaining(overloadFromGeneratorSource, "nameof(OnTextChanged)"), notStatic.LineSpan.Start.Line);
+		var signatureMismatch = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG012");
+		Assert.Equal(GetLineContaining(overloadFromGeneratorSource, "nameof(OnCountChanged)"), signatureMismatch.LineSpan.Start.Line);
+	}
 
 	[Theory]
 	[CultureMemberData(nameof(TypoSources))]
@@ -228,6 +275,107 @@ public class CallbackAnalyzerTests
 	[
 		"using CommunityToolkit.Maui;\nnamespace Shared;\npublic partial record Host([property: BindableProperty(PropertyChangedMethodName = \"Typo\")] string Text);\n",
 	];
+
+	[Theory]
+	[CultureMemberData(nameof(PrimaryConstructorSourcesTheGeneratorSkips))]
+	public void MethodTargetAttributeOnAPrimaryConstructorTheGeneratorSkips_IsNotReported(string cultureName, string source, bool isNonPartialRecord)
+	{
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is callbackNotFoundId or callbackNotStaticId);
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error);
+		Assert.Equal(isNonPartialRecord, result.AllDiagnostics.Any(static diagnostic => diagnostic.Id is nonPartialRecordHostId && diagnostic.Severity is DiagnosticSeverity.Info));
+	}
+
+	// origin/main built all of these without generating anything: its predicates never matched a struct or a record struct, and a non-partial record's type-level attributes are skipped with MCTSG026.
+	public static TheoryData<string, bool> PrimaryConstructorSourcesTheGeneratorSkips => new()
+	{
+		{ CreatePrimaryConstructorSource("public partial struct Host()\n{\n}", "\"Typo\""), false },
+		{ CreatePrimaryConstructorSource("public partial record struct Host(int A);", "\"Typo\""), false },
+		{ CreatePrimaryConstructorSource("public record Host(int A);", "\"Typo\""), true },
+		{ CreatePrimaryConstructorSource("public record Host(int A)\n{\n\tvoid OnRankChanged(BindableObject bindable, object oldValue, object newValue) { }\n}", "nameof(OnRankChanged)"), true },
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(ConstructorSourcesTheGeneratorReads))]
+	public void CallbackTypoOnAConstructorTheGeneratorReads_IsReportedOnTheArgument(string cultureName, string source)
+	{
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		var diagnostic = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is callbackNotFoundId);
+		Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+		Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, diagnostic.FilePath);
+		Assert.Equal(GetLineContaining(source, "\"Typo\""), diagnostic.LineSpan.Start.Line);
+	}
+
+	public static TheoryData<string> ConstructorSourcesTheGeneratorReads =>
+	[
+		CreatePrimaryConstructorSource("public partial class Host() : View\n{\n}", "\"Typo\""),
+		CreatePrimaryConstructorSource("public partial record Host(int A);", "\"Typo\""),
+		"using CommunityToolkit.Maui;\nusing Microsoft.Maui.Controls;\nnamespace Shared;\npublic partial struct Host\n{\n\t[AttachedBindableProperty<int>(\"Rank\", PropertyChangedMethodName = \"Typo\")]\n\tpublic Host() { }\n}\n",
+	];
+
+	static string CreatePrimaryConstructorSource(string hostDeclaration, string callbackExpression) =>
+		$"using CommunityToolkit.Maui;\nusing Microsoft.Maui.Controls;\nnamespace Shared;\n[method: AttachedBindableProperty<int>(\"Rank\", PropertyChangedMethodName = {callbackExpression})]\n{hostDeclaration}\n";
+
+	[Theory]
+	[CultureMemberData(nameof(CallbackNamesNoGeneratorCanDeclareCases))]
+	public void CallbackNameNoGeneratorCanDeclare_IsReportedAndLeftOutOfTheGeneratedCode(string cultureName, string source)
+	{
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		var diagnostic = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is callbackNotFoundId);
+		Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+		Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, diagnostic.FilePath);
+		Assert.Equal(GetLineContaining(source, "PropertyChangedMethodName ="), diagnostic.LineSpan.Start.Line);
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error && diagnostic.FilePath != GeneratedCodeCompilation.DefaultSourceFilePath);
+	}
+
+	public static TheoryData<string> CallbackNamesNoGeneratorCanDeclareCases { get; } = CreateCallbackNamesNoGeneratorCanDeclareCases();
+
+	static TheoryData<string> CreateCallbackNamesNoGeneratorCanDeclareCases()
+	{
+		// A method named like the first token must not make "a; b" pass as that method, because pasting the whole string still breaks the generated file.
+		const string firstTokenMethod = "static void a(BindableObject bindable, object oldValue, object newValue) { }";
+		var cases = new TheoryData<string>();
+		foreach (var (callbackName, hostMembers) in new[] { ("", ""), ("On Changed", ""), ("1abc", ""), ("a; b", ""), ("a; b", firstTokenMethod), ("Callbacks.On Changed", "") })
+		{
+			cases.Add(CreateBindablePropertyHostSource(callbackName, hostMembers));
+			cases.Add(CreateAttachedHostSource(callbackName, hostMembers));
+		}
+
+		return cases;
+	}
+
+	static string CreateBindablePropertyHostSource(string callbackName, string hostMembers) =>
+		$"using CommunityToolkit.Maui;\nusing Microsoft.Maui.Controls;\nnamespace Shared;\npublic partial class Host : View\n{{\n\t[BindableProperty(PropertyChangedMethodName = \"{callbackName}\")]\n\tpublic partial string Text {{ get; set; }}\n\t{hostMembers}\n}}\n";
+
+	static string CreateAttachedHostSource(string callbackName, string hostMembers) =>
+		$"using CommunityToolkit.Maui;\nusing Microsoft.Maui.Controls;\nnamespace Shared;\n[AttachedBindableProperty<int>(\"Rank\", PropertyChangedMethodName = \"{callbackName}\")]\npublic partial class Host : View\n{{\n\t{hostMembers}\n}}\n";
+
+	[Theory]
+	[CultureMemberData(nameof(UserFilesThatLookGenerated))]
+	public void CallbackRuleInAUserFileThatLooksGenerated_IsReportedOnceOnTheArgument(string cultureName, string filePath, string source, string expectedId)
+	{
+		var result = GeneratedCodeCompilation.Run([new UserSourceFile(filePath, source)], cultureName, TestContext.Current.CancellationToken);
+
+		var diagnostic = Assert.Single(result.AllDiagnostics, diagnostic => diagnostic.Id == expectedId);
+		Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+		Assert.Equal(filePath, diagnostic.FilePath);
+		Assert.Equal(GetLineContaining(source, "PropertyChangedMethodName ="), diagnostic.LineSpan.Start.Line);
+	}
+
+	const string instanceCallbackMember = "void OnChanged(BindableObject bindable, object oldValue, object newValue) { }";
+	const string conditionalCallbackMember = "[System.Diagnostics.Conditional(\"NEVER\")] static void OnChanged(BindableObject bindable, object oldValue, object newValue) { }";
+
+	// The generators read these files like any other user file, so their callback rules must not vanish.
+	public static TheoryData<string, string, string> UserFilesThatLookGenerated => new()
+	{
+		{ "Host.g.cs", CreateBindablePropertyHostSource("Typo", string.Empty), callbackNotFoundId },
+		{ "Host.designer.cs", CreateBindablePropertyHostSource("OnChanged", instanceCallbackMember), callbackNotStaticId },
+		{ GeneratedCodeCompilation.DefaultSourceFilePath, "// <auto-generated/>\n" + CreateAttachedHostSource("OnChanged", instanceCallbackMember), callbackNotStaticId },
+		{ "Host.generated.cs", CreateAttachedHostSource("OnChanged", conditionalCallbackMember), callbackHasNoBodyId },
+	};
 
 	static int GetLineContaining(string source, string marker) =>
 		SourceText.From(source).Lines.First(line => line.ToString().Contains(marker, StringComparison.Ordinal)).LineNumber;
