@@ -1,0 +1,158 @@
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
+
+/// <summary>
+/// The XAML source generator cannot see members that other generators write, so a host may declare the <c>{Name}Property</c> field itself and let the generators assign it.
+/// These rules are shared by both generators and the analyzer.
+/// </summary>
+static class DeclaredBindablePropertyFields
+{
+	const string bindablePropertyMetadataName = "Microsoft.Maui.Controls.BindableProperty";
+	const string generatedFileExtension = ".g.cs";
+	static readonly char[] directorySeparators = ['/', '\\'];
+
+	// The analyzer sees the generators' own output, whose fields are no declaration of the user's.
+	static readonly string[] generatorFolderNames =
+	[
+		"CommunityToolkit.Maui.SourceGenerators.BindablePropertyAttributeSourceGenerator",
+		"CommunityToolkit.Maui.SourceGenerators.AttachedBindablePropertyAttributeSourceGenerator",
+	];
+
+	public static IFieldSymbol? Find(INamedTypeSymbol host, string propertyName) =>
+		host.GetMembers(propertyName + "Property").OfType<IFieldSymbol>().FirstOrDefault(static field => !IsDeclaredInGeneratorOutput(field));
+
+	public static string GetFactoryName(IFieldSymbol field) => "Create" + field.Name;
+
+	public static bool HasExpectedShape(IFieldSymbol field) =>
+		field.IsStatic && field.IsReadOnly && SymbolMatching.IsNamedType(field.Type, bindablePropertyMetadataName);
+
+	public static bool IsInitialized(IFieldSymbol field, CancellationToken cancellationToken) =>
+		GetDeclarator(field, cancellationToken)?.Initializer is not null;
+
+	/// <summary>
+	/// The shape rules of one declared field: MCTSG030, MCTSG032 and MCTSG034. The location is the property or attribute, because the field may be in another file than the one being analyzed.
+	/// </summary>
+	public static Diagnostic? GetBlockingDiagnostic(INamedTypeSymbol host, IFieldSymbol field, string propertyName, Location? location, CancellationToken cancellationToken)
+	{
+		if (!HasExpectedShape(field))
+		{
+			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DeclaredBindablePropertyFieldHasWrongShape, location, field.Name, propertyName);
+		}
+
+		if (HasInitializerOtherThanFactoryCall(field, cancellationToken))
+		{
+			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DeclaredBindablePropertyFieldInitializerIsNotTheFactory, location, field.Name, propertyName, GetFactoryName(field));
+		}
+
+		return !IsInitialized(field, cancellationToken) && HasStaticConstructorWrittenByUser(host)
+			? Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DeclaredFieldNeedsInitializerBecauseOfStaticConstructor, location, host.Name, field.Name, GetFactoryName(field))
+			: null;
+	}
+
+	public static bool IsAssignedByStaticConstructor(IFieldSymbol field, CancellationToken cancellationToken) =>
+		HasExpectedShape(field) && !IsInitialized(field, cancellationToken);
+
+	/// <summary>
+	/// Whether the regular generator writes the host's one static constructor, which the attached generator then leaves to it.
+	/// A property counts only when the regular generator really generates it.
+	/// </summary>
+	public static bool RegularPropertiesNeedStaticConstructor(INamedTypeSymbol host, SemanticModel semanticModel, CancellationToken cancellationToken)
+	{
+		foreach (var property in host.GetMembers().OfType<IPropertySymbol>())
+		{
+			if (Find(host, property.Name) is IFieldSymbol field && IsAssignedByStaticConstructor(field, cancellationToken) && DoesRegularGeneratorGenerate(property, semanticModel, cancellationToken))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/// <summary>
+	/// The attached fields that the regular generator's static constructor assigns, because a type has only one.
+	/// An attribute counts only when the attached generator really generates it.
+	/// </summary>
+	public static ImmutableArray<string> GetAttachedFieldNamesAssignedByStaticConstructor(INamedTypeSymbol host, SemanticModel semanticModel, CancellationToken cancellationToken)
+	{
+		var allHostAttributes = AttachedBindablePropertyRules.GetAllAttachedAttributesOfHost(host);
+		var names = new List<string>();
+		foreach (var attributeData in host.GetAttributes().Concat(host.Constructors.SelectMany(static constructor => constructor.GetAttributes())))
+		{
+			if (SymbolMatching.IsAttribute(attributeData, SymbolMatching.AttachedBindablePropertyAttributeMetadataName)
+				&& GeneratorTargetDeclarations.DoesAttachedGeneratorUse(attributeData, host, cancellationToken)
+				&& AttachedBindablePropertyRules.TryValidate(attributeData, host, allHostAttributes, cancellationToken, () => CanAttachedCallbacksBeGenerated(semanticModel, host, attributeData, cancellationToken), [], out var propertyName, out _)
+				&& Find(host, propertyName) is IFieldSymbol field
+				&& IsAssignedByStaticConstructor(field, cancellationToken))
+			{
+				names.Add(field.Name);
+			}
+		}
+
+		names.Sort(StringComparer.Ordinal);
+		return [.. names];
+	}
+
+	static bool DoesRegularGeneratorGenerate(IPropertySymbol property, SemanticModel semanticModel, CancellationToken cancellationToken)
+	{
+		var attributeData = property.GetAttributes().FirstOrDefault(static attribute => SymbolMatching.IsAttribute(attribute, SymbolMatching.BindablePropertyAttributeMetadataName));
+		if (attributeData is null || !GeneratorTargetDeclarations.DoesBindablePropertyGeneratorUse(attributeData, cancellationToken) || attributeData.ApplicationSyntaxReference?.GetSyntax(cancellationToken).Parent?.Parent is not PropertyDeclarationSyntax propertyDeclaration)
+		{
+			return false;
+		}
+
+		return BindablePropertyRules.GetBlockingDiagnostic(property, propertyDeclaration, cancellationToken) is null
+			&& CallbackMethodResolver.ResolveAll(semanticModel.Compilation.GetSemanticModel(propertyDeclaration.SyntaxTree), attributeData, property.ContainingType.Name, null, needsExpressions: true, cancellationToken).CanBeGenerated;
+	}
+
+	static bool CanAttachedCallbacksBeGenerated(SemanticModel semanticModel, INamedTypeSymbol host, AttributeData attributeData, CancellationToken cancellationToken)
+	{
+		var attributeSemanticModel = attributeData.ApplicationSyntaxReference is SyntaxReference reference ? semanticModel.Compilation.GetSemanticModel(reference.SyntaxTree) : semanticModel;
+		return CallbackMethodResolver.ResolveAll(attributeSemanticModel, attributeData, host.Name, GeneratedTypeNames.FindFileLocalType(host)?.Name, needsExpressions: true, cancellationToken).CanBeGenerated;
+	}
+
+	static bool HasInitializerOtherThanFactoryCall(IFieldSymbol field, CancellationToken cancellationToken)
+	{
+		if (GetDeclarator(field, cancellationToken)?.Initializer is not EqualsValueClauseSyntax initializer)
+		{
+			return false;
+		}
+
+		return initializer.Value is not InvocationExpressionSyntax { ArgumentList.Arguments.Count: 0, Expression: IdentifierNameSyntax identifier }
+			|| !identifier.Identifier.ValueText.Equals(GetFactoryName(field), StringComparison.Ordinal);
+	}
+
+	static bool HasStaticConstructorWrittenByUser(INamedTypeSymbol host) =>
+		host.StaticConstructors.Any(static constructor => constructor.DeclaringSyntaxReferences.Length > 0 && !constructor.DeclaringSyntaxReferences.Any(static reference => IsGeneratorOutput(reference.SyntaxTree)));
+
+	static bool IsDeclaredInGeneratorOutput(IFieldSymbol field) =>
+		field.DeclaringSyntaxReferences.Length > 0 && field.DeclaringSyntaxReferences.All(static reference => IsGeneratorOutput(reference.SyntaxTree));
+
+	// A user file may be named *.g.cs too, so the folder of the path must be exactly one of the generators'.
+	static bool IsGeneratorOutput(SyntaxTree tree)
+	{
+		var path = tree.FilePath;
+		if (!path.EndsWith(generatedFileExtension, StringComparison.Ordinal))
+		{
+			return false;
+		}
+
+		var folderPath = path.AsSpan(0, Math.Max(path.LastIndexOfAny(directorySeparators), 0));
+		var folderName = folderPath.Slice(folderPath.LastIndexOfAny(directorySeparators) + 1);
+		foreach (var generatorFolderName in generatorFolderNames)
+		{
+			if (folderName.SequenceEqual(generatorFolderName.AsSpan()))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	static VariableDeclaratorSyntax? GetDeclarator(IFieldSymbol field, CancellationToken cancellationToken) =>
+		field.DeclaringSyntaxReferences.Length > 0 ? field.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) as VariableDeclaratorSyntax : null;
+}

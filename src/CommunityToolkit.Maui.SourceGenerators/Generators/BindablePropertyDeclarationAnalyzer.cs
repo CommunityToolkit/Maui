@@ -35,6 +35,11 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 		BindablePropertyGeneratorDiagnostics.OverrideHidesBaseBindableProperty,
 		BindablePropertyGeneratorDiagnostics.FileLocalTypeInAttachedProperty,
 		BindablePropertyGeneratorDiagnostics.FileLocalBindablePropertyHost,
+		BindablePropertyGeneratorDiagnostics.DeclaredBindablePropertyFieldHasWrongShape,
+		BindablePropertyGeneratorDiagnostics.DeclaredAttachedAccessorSignatureMismatch,
+		BindablePropertyGeneratorDiagnostics.DeclaredBindablePropertyFieldInitializerIsNotTheFactory,
+		BindablePropertyGeneratorDiagnostics.AttributeSettingIgnoredForDeclaredField,
+		BindablePropertyGeneratorDiagnostics.DeclaredFieldNeedsInitializerBecauseOfStaticConstructor,
 	];
 
 	public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => supportedDiagnostics;
@@ -76,7 +81,7 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 			return;
 		}
 
-		var blockingDiagnostic = BindablePropertyRules.GetBlockingDiagnostic(propertySymbol, propertyDeclaration);
+		var blockingDiagnostic = BindablePropertyRules.GetBlockingDiagnostic(propertySymbol, propertyDeclaration, context.CancellationToken);
 		if (blockingDiagnostic is not null)
 		{
 			context.ReportDiagnostic(blockingDiagnostic);

@@ -22,6 +22,7 @@ static class AttachedBindablePropertyRules
 	const string validBindablePropertyAccessModifierNames = "Public, Internal, ProtectedInternal, Protected, PrivateProtected, Private";
 	const string validAccessModifierNames = validBindablePropertyAccessModifierNames + ", None";
 
+	static readonly string[] ignoredSettingsForDeclaredField = ["BindablePropertyAccessibility", "BindablePropertyXmlDocumentation"];
 	static readonly string[] accessibilityArgumentNames = ["GetterAccessibility", "SetterAccessibility", bindablePropertyAccessibilityArgumentName];
 
 	public static Diagnostic CreateNonPartialRecordHostDiagnostic(INamedTypeSymbol hostSymbol) =>
@@ -96,7 +97,71 @@ static class AttachedBindablePropertyRules
 			return false;
 		}
 
+		return DeclaredBindablePropertyFields.Find(hostSymbol, propertyName) is not IFieldSymbol declaredField
+			|| IsDeclaredFieldValid(attributeData, hostSymbol, declaredField, propertyName, typeArgument, attributeLocation, diagnostics, cancellationToken);
+	}
+
+	// Only a partial getter or setter asks the generator to implement it; a method the user wrote in full is left alone, so only its generated twin could clash.
+	static bool IsDeclaredFieldValid(AttributeData attributeData, INamedTypeSymbol hostSymbol, IFieldSymbol declaredField, string propertyName, ITypeSymbol typeArgument, Location? attributeLocation, List<Diagnostic> diagnostics, CancellationToken cancellationToken)
+	{
+		if (DeclaredBindablePropertyFields.GetBlockingDiagnostic(hostSymbol, declaredField, propertyName, attributeLocation, cancellationToken) is Diagnostic fieldDiagnostic)
+		{
+			diagnostics.Add(fieldDiagnostic);
+			return false;
+		}
+
+		var isNullable = attributeData.NamedArguments.FirstOrDefault(static argument => argument.Key is "IsNullable").Value.Value is true;
+		var displayType = typeArgument.ToDisplayString();
+		var mismatchedGetter = hostSymbol.GetMembers("Get" + propertyName).OfType<IMethodSymbol>().FirstOrDefault(method => method.IsPartialDefinition && !IsGetterSignatureValid(method, typeArgument, isNullable));
+		if (mismatchedGetter is not null)
+		{
+			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DeclaredAttachedAccessorSignatureMismatch, attributeLocation, mismatchedGetter.Name, propertyName, $"{displayType} Get{propertyName}(BindableObject bindable)", displayType));
+			return false;
+		}
+
+		var mismatchedSetter = hostSymbol.GetMembers("Set" + propertyName).OfType<IMethodSymbol>().FirstOrDefault(method => method.IsPartialDefinition && !IsSetterSignatureValid(method, typeArgument, isNullable));
+		if (mismatchedSetter is not null)
+		{
+			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DeclaredAttachedAccessorSignatureMismatch, attributeLocation, mismatchedSetter.Name, propertyName, $"void Set{propertyName}(BindableObject bindable, {displayType} value)", displayType));
+			return false;
+		}
+
+		foreach (var ignoredSettingName in ignoredSettingsForDeclaredField)
+		{
+			if (attributeData.NamedArguments.Any(argument => argument.Key.Equals(ignoredSettingName, StringComparison.Ordinal)))
+			{
+				diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.AttributeSettingIgnoredForDeclaredField, attributeLocation, ignoredSettingName, propertyName, declaredField.Name));
+			}
+		}
+
 		return true;
+	}
+
+	static bool IsGetterSignatureValid(IMethodSymbol method, ITypeSymbol typeArgument, bool isNullable) =>
+		method.IsStatic && method.Parameters.Length is 1 && IsBindableObject(method.Parameters[0].Type) && IsTypeTheGeneratorWrites(method.ReturnType, typeArgument, isNullable);
+
+	static bool IsSetterSignatureValid(IMethodSymbol method, ITypeSymbol typeArgument, bool isNullable) =>
+		method.IsStatic && method.ReturnsVoid && method.Parameters.Length is 2 && IsBindableObject(method.Parameters[0].Type) && IsTypeTheGeneratorWrites(method.Parameters[1].Type, typeArgument, isNullable);
+
+	static bool IsBindableObject(ITypeSymbol type) => SymbolMatching.IsNamedType(type, "Microsoft.Maui.Controls.BindableObject");
+
+	// A nullable reference annotation only warns when it differs, but 'int' against 'int?' is a different type, so the nullable value type must agree.
+	static bool IsTypeTheGeneratorWrites(ITypeSymbol actual, ITypeSymbol typeArgument, bool isNullable)
+	{
+		var expectedIsNullableValueType = typeArgument.IsValueType && (isNullable || IsNullableValueType(typeArgument));
+		return IsNullableValueType(actual) == expectedIsNullableValueType && SymbolEqualityComparer.Default.Equals(ConvertToNonNullableTypeSymbol(actual), ConvertToNonNullableTypeSymbol(typeArgument));
+	}
+
+	static bool IsNullableValueType(ITypeSymbol type) => type.OriginalDefinition.SpecialType is SpecialType.System_Nullable_T;
+
+	internal static ITypeSymbol ConvertToNonNullableTypeSymbol(ITypeSymbol typeSymbol)
+	{
+		if (typeSymbol is INamedTypeSymbol { IsGenericType: true, ConstructedFrom.SpecialType: SpecialType.System_Nullable_T } nullableType)
+		{
+			return nullableType.TypeArguments[0];
+		}
+
+		return typeSymbol.NullableAnnotation is NullableAnnotation.Annotated ? typeSymbol.WithNullableAnnotation(NullableAnnotation.None) : typeSymbol;
 	}
 
 	// The attributes of the class and of all its constructors end up in one generated file, so names must be unique across all of them.

@@ -10,7 +10,7 @@ public readonly record struct ClassInformation(string ClassName, string Declared
 		? Enumerable.Repeat("class", containingTypeCount)
 		: ContainingTypeKeywords;
 }
-public record BindablePropertyModel(string PropertyName, string ReturnTypeName, string NonNullableReturnTypeName, string DeclaringTypeName, string DefaultBindingMode, string ValidateValueMethodName, string PropertyChangedMethodName, string PropertyChangingMethodName, string CoerceValueMethodName, string DefaultValueCreatorMethodName, string NewKeywordText, bool IsReadOnlyBindableProperty, string? SetterAccessibility, bool HasInitializer, string? PropertyAccessibility, string? ResolvedInitializerExpression, bool IsObsolete = false, string ModifierText = "", bool IsInitOnly = false, string GetterAccessibility = "", bool IsOverridable = false, string ForwardedAttributes = "", bool IsDynamicReturnType = false)
+public record BindablePropertyModel(string PropertyName, string ReturnTypeName, string NonNullableReturnTypeName, string DeclaringTypeName, string DefaultBindingMode, string ValidateValueMethodName, string PropertyChangedMethodName, string PropertyChangingMethodName, string CoerceValueMethodName, string DefaultValueCreatorMethodName, string NewKeywordText, bool IsReadOnlyBindableProperty, string? SetterAccessibility, bool HasInitializer, string? PropertyAccessibility, string? ResolvedInitializerExpression, bool IsObsolete = false, string ModifierText = "", bool IsInitOnly = false, string GetterAccessibility = "", bool IsOverridable = false, string ForwardedAttributes = "", bool IsDynamicReturnType = false, bool DeclaresBindablePropertyField = false, bool InitializesDeclaredBindablePropertyField = false, EquatableArray<string> AttachedFieldNamesAssignedByStaticConstructor = default)
 {
 	// When both a DefaultValueCreatorMethodName and an initializer are provided, we implement the DefaultValueCreator method and the ignore the partial Property initializer
 	public bool ShouldUsePropertyInitializer => HasInitializer && DefaultValueCreatorMethodName is "null" && ResolvedInitializerExpression is null;
@@ -19,10 +19,13 @@ public record BindablePropertyModel(string PropertyName, string ReturnTypeName, 
 	public string BindablePropertyKeyName => BindablePropertyKeyNames.Create(PropertyName);
 	public string EffectiveDefaultValueCreatorMethodName => ShouldUsePropertyInitializer ? $"CreateDefault{PropertyName}" : DefaultValueCreatorMethodName;
 	public string InitializingPropertyName => $"__isInitializing{PropertyName}";
+	public bool IsAssignedInStaticConstructor => DeclaresBindablePropertyField && !InitializesDeclaredBindablePropertyField;
 }
 
-public record AttachedBindablePropertyModel(string PropertyName, string FormattedReturnTypeName, string NonNullableTypeOfName, string DefaultValue, string DefaultBindingMode, string ValidateValueMethodName, string PropertyChangedMethodName, string PropertyChangingMethodName, string CoerceValueMethodName, string DefaultValueCreatorMethodName, string? GetterAccessibility, string? SetterAccessibility, string BindablePropertyAccessibility, string? BindablePropertyXmlDocumentation, string? GetterMethodXmlDocumentation, string? SetterMethodXmlDocumentation, bool IsReadOnlyBindableProperty)
+public record AttachedBindablePropertyModel(string PropertyName, string FormattedReturnTypeName, string NonNullableTypeOfName, string DefaultValue, string DefaultBindingMode, string ValidateValueMethodName, string PropertyChangedMethodName, string PropertyChangingMethodName, string CoerceValueMethodName, string DefaultValueCreatorMethodName, string? GetterAccessibility, string? SetterAccessibility, string BindablePropertyAccessibility, string? BindablePropertyXmlDocumentation, string? GetterMethodXmlDocumentation, string? SetterMethodXmlDocumentation, bool IsReadOnlyBindableProperty, bool DeclaresBindablePropertyField = false, bool InitializesDeclaredBindablePropertyField = false, string? DeclaredGetterAccessibility = null, string? DeclaredSetterAccessibility = null, bool UserImplementsGetter = false, bool UserImplementsSetter = false, bool RegularPropertiesOwnStaticConstructor = false)
 {
+	public bool UsesFactoryForDeclaredField => DeclaresBindablePropertyField && (InitializesDeclaredBindablePropertyField || RegularPropertiesOwnStaticConstructor);
+	public bool IsAssignedInStaticConstructor => DeclaresBindablePropertyField && !UsesFactoryForDeclaredField;
 	public string BindablePropertyName => $"{PropertyName}Property";
 	public string BindablePropertyKeyName => BindablePropertyKeyNames.Create(PropertyName);
 

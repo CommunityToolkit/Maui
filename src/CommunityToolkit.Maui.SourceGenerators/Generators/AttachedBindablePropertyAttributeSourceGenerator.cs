@@ -150,7 +150,11 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		foreach (var info in value.BindableProperties.AsImmutableArray())
 		{
-			if (info.IsReadOnlyBindableProperty)
+			if (info.DeclaresBindablePropertyField)
+			{
+				GenerateAttachedBindablePropertyForDeclaredField(sb, in info, fullDeclaringType);
+			}
+			else if (info.IsReadOnlyBindableProperty)
 			{
 				GenerateAttachedReadOnlyBindableProperty(sb, in info, fullDeclaringType);
 			}
@@ -159,6 +163,8 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 				GenerateAttachedBindableProperty(sb, in info, fullDeclaringType);
 			}
 		}
+
+		AppendStaticConstructorAssigningDeclaredFields(sb, value, fullDeclaringType);
 
 		sb.Append('}');
 
@@ -203,30 +209,9 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			.Append(", value).\r\n/// </summary>\r\n")
 			.Append("static readonly global::Microsoft.Maui.Controls.BindablePropertyKey ")
 			.Append(info.BindablePropertyKeyName)
-			.Append(" = \n")
-			.Append(bindablePropertyFullName)
-			.Append(".CreateAttachedReadOnly(\"")
-			.Append(info.PropertyName)
-			.Append("\", typeof(")
-			.Append(nonNullableFormattedType)
-			.Append("), typeof(")
-			.Append(fullDeclaringType)
-			.Append("),")
-			.Append(info.DefaultValue)
-			.Append(", ")
-			.Append(info.DefaultBindingMode)
-			.Append(", ")
-			.Append(info.ValidateValueMethodName)
-			.Append(", ")
-			.Append(info.PropertyChangedMethodName)
-			.Append(", ")
-			.Append(info.PropertyChangingMethodName)
-			.Append(", ")
-			.Append(info.CoerceValueMethodName)
-			.Append(", ");
-
-		sb.Append(info.DefaultValueCreatorMethodName)
-			.Append(");\n");
+			.Append(" = \n");
+		AppendCreateAttachedReadOnlyExpression(sb, in info, fullDeclaringType);
+		sb.Append(";\n");
 
 		sb.Append(info.EffectiveBindablePropertyXmlDocumentation)
 			.Append("\r\n");
@@ -269,12 +254,42 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			.Append(bindablePropertyFullName)
 			.Append(' ')
 			.Append(info.BindablePropertyName)
-			.Append(" = ")
-			.Append(bindablePropertyFullName)
-			.Append(".CreateAttached(\"")
+			.Append(" = ");
+		AppendCreateAttachedExpression(sb, in info, fullDeclaringType);
+		sb.Append(";\n\n");
+
+		// Generate Get method
+		if (info.GetterAccessibility is not null)
+		{
+
+			GenerateGetter(sb, info.EffectiveGetterMethodXmlDocumentation, info.GetterAccessibility, formattedReturnType, info.PropertyName, info.BindablePropertyName);
+		}
+
+		// Generate Set method
+		if (info.SetterAccessibility is not null)
+		{
+			GenerateSetter(sb, info.EffectiveSetterMethodXmlDocumentation, info.SetterAccessibility, formattedReturnType, info.PropertyName, info.BindablePropertyName, info.BindablePropertyKeyName, info.IsReadOnlyBindableProperty);
+		}
+	}
+
+	static void AppendCreateAttachedExpression(StringBuilder sb, in AttachedBindablePropertyModel info, string fullDeclaringType)
+	{
+		sb.Append(bindablePropertyFullName).Append(".CreateAttached");
+		AppendCreateAttachedArguments(sb, in info, fullDeclaringType);
+	}
+
+	static void AppendCreateAttachedReadOnlyExpression(StringBuilder sb, in AttachedBindablePropertyModel info, string fullDeclaringType)
+	{
+		sb.Append(bindablePropertyFullName).Append(".CreateAttachedReadOnly");
+		AppendCreateAttachedArguments(sb, in info, fullDeclaringType);
+	}
+
+	static void AppendCreateAttachedArguments(StringBuilder sb, in AttachedBindablePropertyModel info, string fullDeclaringType)
+	{
+		sb.Append("(\"")
 			.Append(info.PropertyName)
 			.Append("\", typeof(")
-			.Append(nonNullableFormattedType)
+			.Append(info.NonNullableTypeOfName)
 			.Append("), typeof(")
 			.Append(fullDeclaringType)
 			.Append("), ")
@@ -291,20 +306,90 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			.Append(info.CoerceValueMethodName)
 			.Append(", ")
 			.Append(info.DefaultValueCreatorMethodName)
-			.Append(");\n\n");
+			.Append(')');
+	}
 
-		// Generate Get method
-		if (info.GetterAccessibility is not null)
+	// The field and the partial accessors are the user's, so only what they leave out is written.
+	static void GenerateAttachedBindablePropertyForDeclaredField(StringBuilder sb, in AttachedBindablePropertyModel info, string fullDeclaringType)
+	{
+		if (info.IsReadOnlyBindableProperty && info.UsesFactoryForDeclaredField)
 		{
-
-			GenerateGetter(sb, info.EffectiveGetterMethodXmlDocumentation, info.GetterAccessibility, formattedReturnType, info.PropertyName, info.BindablePropertyName);
+			// Static field initializers of a partial type run in an undefined order across files, so the key lives in a holder class that initializes on first use.
+			var keyHolderName = $"__{info.PropertyName}PropertyKeyHolder";
+			sb.Append("private static class ").Append(keyHolderName).Append("\n{\n")
+				.Append("public static readonly global::Microsoft.Maui.Controls.BindablePropertyKey Key = \n");
+			AppendCreateAttachedReadOnlyExpression(sb, in info, fullDeclaringType);
+			sb.Append(";\n}\n\n");
+			sb.Append("static global::Microsoft.Maui.Controls.BindablePropertyKey ").Append(info.BindablePropertyKeyName).Append(" => ").Append(keyHolderName).Append(".Key;\n\n");
+			sb.Append("static ").Append(bindablePropertyFullName).Append(" Create").Append(info.BindablePropertyName).Append("() => ").Append(info.BindablePropertyKeyName).Append(".BindableProperty;\n\n");
+		}
+		else if (info.IsReadOnlyBindableProperty)
+		{
+			sb.Append("static readonly global::Microsoft.Maui.Controls.BindablePropertyKey ").Append(info.BindablePropertyKeyName).Append(" = \n");
+			AppendCreateAttachedReadOnlyExpression(sb, in info, fullDeclaringType);
+			sb.Append(";\n\n");
+		}
+		else if (info.UsesFactoryForDeclaredField)
+		{
+			sb.Append("static ").Append(bindablePropertyFullName).Append(" Create").Append(info.BindablePropertyName).Append("() =>\n");
+			AppendCreateAttachedExpression(sb, in info, fullDeclaringType);
+			sb.Append(";\n\n");
 		}
 
-		// Generate Set method
-		if (info.SetterAccessibility is not null)
+		var getterAccessibility = info.DeclaredGetterAccessibility ?? info.GetterAccessibility;
+		if (getterAccessibility is not null && !info.UserImplementsGetter)
 		{
-			GenerateSetter(sb, info.EffectiveSetterMethodXmlDocumentation, info.SetterAccessibility, formattedReturnType, info.PropertyName, info.BindablePropertyName, info.BindablePropertyKeyName, info.IsReadOnlyBindableProperty);
+			if (info.DeclaredGetterAccessibility is not null)
+			{
+				sb.Append(getterAccessibility).Append("static partial ").Append(info.FormattedReturnTypeName).Append(" Get").Append(info.PropertyName).Append('(').Append(bindableObjectFullName).Append(" bindable)\n{\n").Append(nullBindableGuard).Append("return (").Append(info.FormattedReturnTypeName).Append(")bindable.GetValue(").Append(info.BindablePropertyName).Append(");\n}\n\n");
+			}
+			else
+			{
+				GenerateGetter(sb, info.EffectiveGetterMethodXmlDocumentation, getterAccessibility, info.FormattedReturnTypeName, info.PropertyName, info.BindablePropertyName);
+			}
 		}
+
+		var setterAccessibility = info.DeclaredSetterAccessibility ?? info.SetterAccessibility;
+		if (setterAccessibility is not null && !info.UserImplementsSetter)
+		{
+			if (info.DeclaredSetterAccessibility is not null)
+			{
+				sb.Append(setterAccessibility).Append("static partial void Set").Append(info.PropertyName).Append('(').Append(bindableObjectFullName).Append(" bindable, ").Append(info.FormattedReturnTypeName).Append(" value)\n{\n").Append(nullBindableGuard).Append("bindable.SetValue(").Append(info.IsReadOnlyBindableProperty ? info.BindablePropertyKeyName : info.BindablePropertyName).Append(", value);\n}\n\n");
+			}
+			else
+			{
+				GenerateSetter(sb, info.EffectiveSetterMethodXmlDocumentation, setterAccessibility, info.FormattedReturnTypeName, info.PropertyName, info.BindablePropertyName, info.BindablePropertyKeyName, info.IsReadOnlyBindableProperty);
+			}
+		}
+	}
+
+	// A readonly field can only be assigned in the static constructor.
+	static void AppendStaticConstructorAssigningDeclaredFields(StringBuilder sb, AttachedBindablePropertySemanticValues value, string fullDeclaringType)
+	{
+		var assignments = value.BindableProperties.AsImmutableArray().Where(static info => info.IsAssignedInStaticConstructor).ToArray();
+		if (assignments.Length is 0)
+		{
+			return;
+		}
+
+		sb.Append("static ").Append(GeneratedTypeNames.EscapeIdentifier(value.ClassInformation.ClassName)).Append("()\n{\n");
+
+		foreach (var info in assignments)
+		{
+			sb.Append(info.BindablePropertyName).Append(" = ");
+			if (info.IsReadOnlyBindableProperty)
+			{
+				sb.Append(info.BindablePropertyKeyName).Append(".BindableProperty");
+			}
+			else
+			{
+				AppendCreateAttachedExpression(sb, in info, fullDeclaringType);
+			}
+
+			sb.Append(";\n");
+		}
+
+		sb.Append("}\n\n");
 	}
 
 	const string nullBindableGuard = "global::System.ArgumentNullException.ThrowIfNull(bindable);\n";
@@ -435,6 +520,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		}
 
 		var isDeclaringTypeNullable = (bool)(attributeData.NamedArguments.FirstOrDefault(kvp => kvp.Key == "IsNullable").Value.Value ?? false);
+		var declaredField = DeclaredBindablePropertyFields.Find(hostSymbol, propertyName);
 
 		var shouldPostpendNullable = ShouldPostpendNullableToType(typeArg, isDeclaringTypeNullable);
 		var defaultValue = GetDefaultValueString(attributeData, typeArg, shouldPostpendNullable);
@@ -481,7 +567,14 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			bindablePropertyXMLDocumentation,
 			getterMethodXMLDocumentation,
 			setterMethodXMLDocumentation,
-			isReadOnly
+			isReadOnly,
+			declaredField is not null,
+			declaredField is not null && DeclaredBindablePropertyFields.IsInitialized(declaredField, cancellationToken),
+			declaredField is null ? null : GetDeclaredPartialAccessibility(hostSymbol, "Get" + propertyName),
+			declaredField is null ? null : GetDeclaredPartialAccessibility(hostSymbol, "Set" + propertyName),
+			declaredField is not null && IsUserImplemented(hostSymbol, "Get" + propertyName),
+			declaredField is not null && IsUserImplemented(hostSymbol, "Set" + propertyName),
+			declaredField is not null && DeclaredBindablePropertyFields.RegularPropertiesNeedStaticConstructor(hostSymbol, semanticModel, cancellationToken)
 		);
 
 		return true;
@@ -491,6 +584,15 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, hostSymbol.Name, fileLocalHostType?.Name, needsExpressions: true, cancellationToken);
 			return callbacks.CanBeGenerated;
 		}
+	}
+
+	static bool IsUserImplemented(INamedTypeSymbol hostSymbol, string methodName) =>
+		hostSymbol.GetMembers(methodName).OfType<IMethodSymbol>().Any(static method => method.IsStatic && !method.IsPartialDefinition);
+
+	static string? GetDeclaredPartialAccessibility(INamedTypeSymbol hostSymbol, string methodName)
+	{
+		var declaration = hostSymbol.GetMembers(methodName).OfType<IMethodSymbol>().FirstOrDefault(static method => method.IsStatic && method.IsPartialDefinition);
+		return declaration is null ? null : SyntaxFacts.GetText(declaration.DeclaredAccessibility) + " ";
 	}
 
 	static bool HasNonEmptyArrayDefaultValue(AttributeData attributeData)
@@ -706,24 +808,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		}
 
 		return GeneratedTypeNames.GetEscapedTypeParameterNames(typeSymbol);
-	}
-
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	static ITypeSymbol ConvertToNonNullableTypeSymbol(in ITypeSymbol typeSymbol)
-	{
-		// Check for Nullable<T>
-		if (typeSymbol is INamedTypeSymbol { IsGenericType: true, ConstructedFrom.SpecialType: SpecialType.System_Nullable_T } nullableType)
-		{
-			return nullableType.TypeArguments[0];
-		}
-
-		// Check for Nullable Reference Type
-		if (typeSymbol.NullableAnnotation is NullableAnnotation.Annotated)
-		{
-			return typeSymbol.WithNullableAnnotation(NullableAnnotation.None);
-		}
-
-		return typeSymbol;
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]

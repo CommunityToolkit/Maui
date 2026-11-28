@@ -12,7 +12,7 @@ namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 /// </summary>
 static class BindablePropertyRules
 {
-	public static Diagnostic? GetBlockingDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax)
+	public static Diagnostic? GetBlockingDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, CancellationToken cancellationToken)
 	{
 		var hasInitializer = propertyDeclarationSyntax.Initializer is not null;
 		var declarationDiagnostic = GetDeclarationDiagnostic(propertySymbol, propertyDeclarationSyntax, hasInitializer);
@@ -22,7 +22,14 @@ static class BindablePropertyRules
 		}
 
 		var (isReadOnlyBindableProperty, _) = GetSetterAccessibility(propertySymbol);
-		return isReadOnlyBindableProperty && TryCreateReadOnlyKeyNameCollisionDiagnostic(propertySymbol, propertyDeclarationSyntax, out var keyNameCollisionDiagnostic) ? keyNameCollisionDiagnostic : null;
+		if (isReadOnlyBindableProperty && TryCreateReadOnlyKeyNameCollisionDiagnostic(propertySymbol, propertyDeclarationSyntax, out var keyNameCollisionDiagnostic))
+		{
+			return keyNameCollisionDiagnostic;
+		}
+
+		return DeclaredBindablePropertyFields.Find(propertySymbol.ContainingType, propertySymbol.Name) is IFieldSymbol declaredField
+			? DeclaredBindablePropertyFields.GetBlockingDiagnostic(propertySymbol.ContainingType, declaredField, propertySymbol.Name, propertyDeclarationSyntax.Identifier.GetLocation(), cancellationToken)
+			: null;
 	}
 
 	public static Diagnostic? GetInitializerIgnoredDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, AttributeData attributeData) =>

@@ -207,6 +207,46 @@ static class BindablePropertyGeneratorDiagnostics
 		DiagnosticSeverity.Error,
 		true);
 
+	public static readonly DiagnosticDescriptor DeclaredBindablePropertyFieldHasWrongShape = new(
+		"MCTSG030",
+		"Declared bindable property field has the wrong shape",
+		"The field '{0}' declared for the bindable property '{1}' must be 'static readonly BindableProperty'; the generator assigns it itself",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
+	public static readonly DiagnosticDescriptor DeclaredAttachedAccessorSignatureMismatch = new(
+		"MCTSG031",
+		"Declared attached property accessor does not match the property type",
+		"The declared '{0}' for the attached property '{1}' must be 'static {2}'; the generated code is built for the attribute's type '{3}'",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
+	public static readonly DiagnosticDescriptor DeclaredBindablePropertyFieldInitializerIsNotTheFactory = new(
+		"MCTSG032",
+		"Declared bindable property field has an unexpected initializer",
+		"The field '{0}' declared for the bindable property '{1}' has an initializer other than '{2}()'; the generator would not assign it, so declare it without an initializer or initialize it with '{2}()'",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
+	public static readonly DiagnosticDescriptor AttributeSettingIgnoredForDeclaredField = new(
+		"MCTSG033",
+		"Attribute setting is ignored because the field is declared",
+		"'{0}' on the attached property '{1}' is ignored: the field '{2}' is declared in source, so its accessibility and documentation are the declaration's own",
+		category,
+		DiagnosticSeverity.Warning,
+		true);
+
+	public static readonly DiagnosticDescriptor DeclaredFieldNeedsInitializerBecauseOfStaticConstructor = new(
+		"MCTSG034",
+		"Declared bindable property field needs an initializer",
+		"'{0}' declares its own static constructor, so the generator cannot assign '{1}'; initialize it with '= {2}()'",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
 	internal static readonly ImmutableDictionary<string, DiagnosticDescriptor> DescriptorsById = ImmutableDictionary.CreateRange(StringComparer.Ordinal,
 	[
 		CreateEntry(UnsupportedPropertyAccessibility),
@@ -234,6 +274,11 @@ static class BindablePropertyGeneratorDiagnostics
 		CreateEntry(OverrideHidesBaseBindableProperty),
 		CreateEntry(FileLocalTypeInAttachedProperty),
 		CreateEntry(FileLocalBindablePropertyHost),
+		CreateEntry(DeclaredBindablePropertyFieldHasWrongShape),
+		CreateEntry(DeclaredAttachedAccessorSignatureMismatch),
+		CreateEntry(DeclaredBindablePropertyFieldInitializerIsNotTheFactory),
+		CreateEntry(AttributeSettingIgnoredForDeclaredField),
+		CreateEntry(DeclaredFieldNeedsInitializerBecauseOfStaticConstructor),
 	]);
 
 	static KeyValuePair<string, DiagnosticDescriptor> CreateEntry(DiagnosticDescriptor descriptor) => new(descriptor.Id, descriptor);
