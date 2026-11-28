@@ -272,7 +272,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			Assert.True(runTask.IsCompletedSuccessfully, $"The run ended {runTask.Status}, expected it to complete.");
 			AssertTheViewHasItsOriginalValues(view, "after the page was left mid-run");
 
-			var reconnectedHandler = await ShowTheViewAgainAsync(view);
+			var reconnectedHandler = await ShowTheViewAgainAsync(view, nativeStateAtRest);
 			AssertAtOriginalValues(reconnectedHandler, view, OriginalValues, nativeStateAtRest, "after the page was left mid-run and shown again");
 
 			source.Value = GetValueBetweenOriginalAndPeak();
@@ -307,7 +307,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			Assert.True(runTask.IsCanceled, $"The run ended {runTask.Status}, expected Canceled.");
 			AssertTheViewHasItsOriginalValues(view, "after the page was left and the run was cancelled");
 
-			var reconnectedHandler = await ShowTheViewAgainAsync(view);
+			var reconnectedHandler = await ShowTheViewAgainAsync(view, nativeStateAtRest);
 			AssertAtOriginalValues(reconnectedHandler, view, OriginalValues, nativeStateAtRest, "after the page was left, the run was cancelled and the page was shown again");
 		});
 	}
@@ -2632,28 +2632,36 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		}
 	}
 
-	// .NET MAUI builds a new handler and platform view when the view of a page that was left is shown again
-	async Task<IPlatformViewHandler> ShowTheViewAgainAsync(VisualElement view)
+	// .NET MAUI builds a new handler and platform view when the view of a page that was left is shown again.
+	// Clear, not Remove: the layout's handler removes a child through the child's handler, which the left view no longer has. RunLoadedAsync's Grid holds only this view.
+	async Task<IPlatformViewHandler> ShowTheViewAgainAsync(VisualElement view, string nativeStateAtRest)
 	{
 		var parent = view.Parent as Layout ?? throw new InvalidOperationException("The view is not in a layout.");
 		IPlatformViewHandler? reconnectedHandler = null;
-		string? problem = "The view has no new handler, parent or size.";
+		string? problem = "The view has no new handler.";
 
-		parent.Children.Remove(view);
+		parent.Children.Clear();
 		parent.Children.Add(view);
 
 		try
 		{
+			// The new platform view gets its place and size in a later layout pass, while the view keeps the Frame it had before the page was left
 			await AssertionExtensions.AssertEventually(
-				() => (reconnectedHandler = view.Handler as IPlatformViewHandler) is not null && view.Parent is not null && view.Frame.Width > 0 && view.Frame.Height > 0 && (problem = FindNativeMismatch(reconnectedHandler, view)) is null,
+				() => (reconnectedHandler = view.Handler as IPlatformViewHandler) is not null && (problem = FindNativeMismatch(reconnectedHandler, view) ?? FindDifferenceFromTheStateAtRest(reconnectedHandler)) is null,
 				timeout: 3000, interval: 20);
 		}
 		catch (XunitException)
 		{
-			throw new XunitException($"The view shown again did not get a platform view with its values: {problem}");
+			throw new XunitException($"The view shown again did not get a platform view in its state at rest: {problem}");
 		}
 
 		return reconnectedHandler ?? throw new InvalidOperationException("The view has no handler.");
+
+		string? FindDifferenceFromTheStateAtRest(IPlatformViewHandler handler)
+		{
+			var nativeState = DescribeNativeState(handler);
+			return nativeState == nativeStateAtRest ? null : $"The platform view has {nativeState}; at rest it had {nativeStateAtRest}.";
+		}
 	}
 
 	ValueSource BindOneWayAndGetSource(VisualElement view) => BindAndGetSource(view, BindingMode.OneWay);
