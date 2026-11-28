@@ -77,8 +77,20 @@ static class DeclaredBindablePropertyFields
 	/// </summary>
 	public static ImmutableArray<string> GetAttachedFieldNamesAssignedByStaticConstructor(INamedTypeSymbol host, SemanticModel semanticModel, CancellationToken cancellationToken)
 	{
+		var names = FindAttachedFieldsAssignedByStaticConstructor(host, semanticModel, cancellationToken).Select(static field => field.Name).ToList();
+		names.Sort(StringComparer.Ordinal);
+		return [.. names];
+	}
+
+	public static bool IsAnyAttachedFieldAssignedByStaticConstructorObsolete(INamedTypeSymbol host, SemanticModel semanticModel, CancellationToken cancellationToken) =>
+		FindAttachedFieldsAssignedByStaticConstructor(host, semanticModel, cancellationToken).Any(static field => IsObsolete(field));
+
+	public static bool IsObsolete(IFieldSymbol field) => SymbolMatching.HasAttribute(field, "System.ObsoleteAttribute");
+
+	static List<IFieldSymbol> FindAttachedFieldsAssignedByStaticConstructor(INamedTypeSymbol host, SemanticModel semanticModel, CancellationToken cancellationToken)
+	{
 		var allHostAttributes = AttachedBindablePropertyRules.GetAllAttachedAttributesOfHost(host);
-		var names = new List<string>();
+		var fields = new List<IFieldSymbol>();
 		foreach (var attributeData in host.GetAttributes().Concat(host.Constructors.SelectMany(static constructor => constructor.GetAttributes())))
 		{
 			if (SymbolMatching.IsAttribute(attributeData, SymbolMatching.AttachedBindablePropertyAttributeMetadataName)
@@ -87,12 +99,11 @@ static class DeclaredBindablePropertyFields
 				&& Find(host, propertyName) is IFieldSymbol field
 				&& IsAssignedByStaticConstructor(field, cancellationToken))
 			{
-				names.Add(field.Name);
+				fields.Add(field);
 			}
 		}
 
-		names.Sort(StringComparer.Ordinal);
-		return [.. names];
+		return fields;
 	}
 
 	static bool DoesRegularGeneratorGenerate(IPropertySymbol property, SemanticModel semanticModel, CancellationToken cancellationToken)

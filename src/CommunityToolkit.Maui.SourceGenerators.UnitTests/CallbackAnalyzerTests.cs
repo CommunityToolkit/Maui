@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using CommunityToolkit.Maui.SourceGenerators.Generators;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
@@ -165,7 +166,7 @@ public class CallbackAnalyzerTests
 		Assert.Matches(CreatePropertyChangedArgumentPattern("OnCountChanged"), GetGeneratedSources(result, nameof(AttachedBindablePropertyAttributeSourceGenerator)));
 	}
 
-	static string CreatePropertyChangedArgumentPattern(string callbackName) => $@"BindingMode\)\w+, null, {System.Text.RegularExpressions.Regex.Escape(callbackName)}, null, null, ";
+	static string CreatePropertyChangedArgumentPattern(string callbackName) => $@"BindingMode\)\w+, null, {Regex.Escape(callbackName)}, null, null, ";
 
 	static string GetGeneratedSources(GeneratedCodeResult result, string generatorName) =>
 		string.Concat(result.Sources.Where(source => source.Key.Split('/')[0].EndsWith(generatorName, StringComparison.Ordinal)).Select(static source => source.Value));

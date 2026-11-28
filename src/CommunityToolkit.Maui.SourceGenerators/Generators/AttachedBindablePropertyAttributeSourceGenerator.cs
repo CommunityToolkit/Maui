@@ -322,17 +322,26 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 	// A partial accessor the user declared is implemented with the declaration's own accessibility and types; one the user wrote in full is left alone.
 	static void AppendAccessors(StringBuilder sb, in AttachedBindablePropertyModel info)
 	{
+		// The accessors read the field through an [Obsolete] helper, so a declared field with an error-level [Obsolete] does not break them (CS0619).
+		var bindablePropertyExpression = info.BindablePropertyName;
+		if (info.IsDeclaredFieldObsolete)
+		{
+			var readerName = $"__Read{info.BindablePropertyName}";
+			sb.Append("[global::System.Obsolete]\nprivate static ").Append(bindablePropertyFullName).Append(' ').Append(readerName).Append("() => ").Append(info.BindablePropertyName).Append(";\n\n");
+			bindablePropertyExpression = readerName + "()";
+		}
+
 		var getterAccessibility = info.DeclaredGetterAccessibility ?? info.GetterAccessibility;
 		if (getterAccessibility is not null && !info.IsGetterImplementedByUser)
 		{
 			if (info.DeclaredGetterAccessibility is not null)
 			{
 				var returnType = info.DeclaredGetterTypeName;
-				sb.Append(getterAccessibility).Append("static ").Append(info.DeclaredGetterNewKeywordText).Append("partial ").Append(returnType).Append(" Get").Append(info.PropertyName).Append('(').Append(info.IsDeclaredGetterAnExtension ? "this " : string.Empty).Append(bindableObjectFullName).Append(" bindable)\n{\n").Append(nullBindableGuard).Append("return (").Append(returnType).Append(")bindable.GetValue(").Append(info.BindablePropertyName).Append(");\n}\n\n");
+				sb.Append(getterAccessibility).Append("static ").Append(info.DeclaredGetterNewKeywordText).Append("partial ").Append(returnType).Append(" Get").Append(info.PropertyName).Append('(').Append(info.IsDeclaredGetterAnExtension ? "this " : string.Empty).Append(bindableObjectFullName).Append(" bindable)\n{\n").Append(nullBindableGuard).Append("return (").Append(returnType).Append(")bindable.GetValue(").Append(bindablePropertyExpression).Append(");\n}\n\n");
 			}
 			else
 			{
-				GenerateGetter(sb, info.EffectiveGetterMethodXmlDocumentation, getterAccessibility, info.FormattedReturnTypeName, info.PropertyName, info.BindablePropertyName);
+				GenerateGetter(sb, info.EffectiveGetterMethodXmlDocumentation, getterAccessibility, info.FormattedReturnTypeName, info.PropertyName, bindablePropertyExpression);
 			}
 		}
 
@@ -341,11 +350,11 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		{
 			if (info.DeclaredSetterAccessibility is not null)
 			{
-				sb.Append(setterAccessibility).Append("static ").Append(info.DeclaredSetterNewKeywordText).Append("partial void Set").Append(info.PropertyName).Append('(').Append(info.IsDeclaredSetterAnExtension ? "this " : string.Empty).Append(bindableObjectFullName).Append(" bindable, ").Append(info.DeclaredSetterTypeName).Append(" value)\n{\n").Append(nullBindableGuard).Append("bindable.SetValue(").Append(info.IsReadOnlyBindableProperty ? info.BindablePropertyKeyName : info.BindablePropertyName).Append(", value);\n}\n\n");
+				sb.Append(setterAccessibility).Append("static ").Append(info.DeclaredSetterNewKeywordText).Append("partial void Set").Append(info.PropertyName).Append('(').Append(info.IsDeclaredSetterAnExtension ? "this " : string.Empty).Append(bindableObjectFullName).Append(" bindable, ").Append(info.DeclaredSetterTypeName).Append(" value)\n{\n").Append(nullBindableGuard).Append("bindable.SetValue(").Append(info.IsReadOnlyBindableProperty ? info.BindablePropertyKeyName : bindablePropertyExpression).Append(", value);\n}\n\n");
 			}
 			else
 			{
-				GenerateSetter(sb, info.EffectiveSetterMethodXmlDocumentation, setterAccessibility, info.FormattedReturnTypeName, info.PropertyName, info.BindablePropertyName, info.BindablePropertyKeyName, info.IsReadOnlyBindableProperty);
+				GenerateSetter(sb, info.EffectiveSetterMethodXmlDocumentation, setterAccessibility, info.FormattedReturnTypeName, info.PropertyName, bindablePropertyExpression, info.BindablePropertyKeyName, info.IsReadOnlyBindableProperty);
 			}
 		}
 	}
@@ -357,6 +366,11 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		if (assignments.Length is 0)
 		{
 			return;
+		}
+
+		if (assignments.Any(static info => info.IsDeclaredFieldObsolete))
+		{
+			sb.Append("[global::System.Obsolete]\n");
 		}
 
 		sb.Append("static ").Append(GeneratedTypeNames.EscapeIdentifier(value.ClassInformation.ClassName)).Append("()\n{\n");
@@ -572,7 +586,8 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			declaredGetter?.TypeName ?? string.Empty,
 			declaredSetter?.TypeName ?? string.Empty,
 			declaredGetter?.NewKeywordText ?? string.Empty,
-			declaredSetter?.NewKeywordText ?? string.Empty
+			declaredSetter?.NewKeywordText ?? string.Empty,
+			declaredField is not null && DeclaredBindablePropertyFields.IsObsolete(declaredField)
 		);
 
 		return true;

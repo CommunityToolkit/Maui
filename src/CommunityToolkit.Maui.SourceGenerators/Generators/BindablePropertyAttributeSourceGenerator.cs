@@ -331,6 +331,12 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			return;
 		}
 
+		// A warning-level [Obsolete] on the constructor exempts its assignments to error-level obsolete fields (CS0619).
+		if (assignedProperties.Any(static info => info.IsDeclaredFieldObsolete || info.IsAnyAttachedFieldAssignedByStaticConstructorObsolete))
+		{
+			sb.Append("[global::System.Obsolete]\n");
+		}
+
 		sb.Append("static ").Append(GeneratedTypeNames.EscapeIdentifier(value.ClassInformation.ClassName)).Append("()\n{\n");
 		foreach (var info in assignedProperties)
 		{
@@ -465,6 +471,8 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			{
 				IsBindablePropertyFieldDeclared = true,
 				IsDeclaredBindablePropertyFieldInitialized = isInitialized,
+				IsDeclaredFieldObsolete = DeclaredBindablePropertyFields.IsObsolete(declaredField),
+				IsAnyAttachedFieldAssignedByStaticConstructorObsolete = !isInitialized && DeclaredBindablePropertyFields.IsAnyAttachedFieldAssignedByStaticConstructorObsolete(propertySymbol.ContainingType, semanticModel, cancellationToken),
 				AttachedFieldNamesAssignedByStaticConstructor = isInitialized ? ImmutableArray<string>.Empty : DeclaredBindablePropertyFields.GetAttachedFieldNamesAssignedByStaticConstructor(propertySymbol.ContainingType, semanticModel, cancellationToken)
 			};
 		}
