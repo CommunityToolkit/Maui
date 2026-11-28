@@ -64,6 +64,9 @@ public class DeclarationAnalyzerTests
 		{ "MCTSG031", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "public static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel(in BindableObject bindable);") },
 		{ "MCTSG031", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "public static readonly BindableProperty LevelProperty;\n\tpublic static partial void SetLevel(BindableObject bindable, in int value);") },
 		{ "MCTSG031", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "public static readonly BindableProperty LevelProperty;\n\tpublic static partial ref int GetLevel(BindableObject bindable);") },
+		{ "MCTSG031", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "public static string GetLevel(BindableObject bindable) => string.Empty;") },
+		{ "MCTSG031", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "public static int SetLevel(BindableObject bindable, int value) => value;") },
+		{ "MCTSG031", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "public int GetLevel(BindableObject bindable) => 0;", "public partial class Host : BindableObject") },
 		{ "MCTSG032", DiagnosticSeverity.Error, CreateDeclaredFieldHost("public static readonly BindableProperty CaptionProperty = null!;") },
 		{ "MCTSG032", DiagnosticSeverity.Error, CreateDeclaredFieldHost("public static readonly BindableProperty CaptionProperty = BindableProperty.Create(\"Caption\", typeof(string), typeof(Host));") },
 		{ "MCTSG032", DiagnosticSeverity.Error, CreateDeclaredFieldHost("public static readonly BindableProperty CaptionProperty = CreateCaptionProperty(1);") },
@@ -72,8 +75,13 @@ public class DeclarationAnalyzerTests
 		{ "MCTSG033", DiagnosticSeverity.Info, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\", BindablePropertyXmlDocumentation = \"/// <summary>Level.</summary>\")»]", "public static readonly BindableProperty LevelProperty;") },
 		{ "MCTSG033", DiagnosticSeverity.Info, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\", GetterAccessibility = AccessModifier.Internal)»]", "public static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel(BindableObject bindable);") },
 		{ "MCTSG033", DiagnosticSeverity.Info, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\", SetterMethodXmlDocumentation = \"/// <summary>Sets.</summary>\")»]", "public static readonly BindableProperty LevelProperty;\n\tpublic static partial void SetLevel(BindableObject bindable, int value);") },
+		{ "MCTSG033", DiagnosticSeverity.Info, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\", GetterMethodXmlDocumentation = \"/// <summary>Gets.</summary>\")»]", "public static int GetLevel(BindableObject bindable) => (int)bindable.GetValue(LevelProperty);") },
+		{ "MCTSG033", DiagnosticSeverity.Info, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\", GetterAccessibility = AccessModifier.Internal)»]", "public static int GetLevel(BindableObject bindable) => (int)bindable.GetValue(LevelProperty);") },
+		{ "MCTSG033", DiagnosticSeverity.Info, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\", SetterMethodXmlDocumentation = \"/// <summary>Sets.</summary>\")»]", "public static void SetLevel(BindableObject bindable, int value) => bindable.SetValue(LevelProperty, value);") },
 		{ "MCTSG034", DiagnosticSeverity.Error, CreateDeclaredFieldHost("public static readonly BindableProperty CaptionProperty;\n\tstatic Host() { }") },
 		{ "MCTSG034", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "public static readonly BindableProperty LevelProperty;\n\tstatic Host() { }") },
+		{ "MCTSG035", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "[BindableProperty]\n\tpublic partial int Level { get; set; }", "public partial class Host : BindableObject") },
+		{ "MCTSG035", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "public static readonly BindableProperty LevelProperty;\n\t[BindableProperty]\n\tpublic partial int Level { get; set; }", "public partial class Host : BindableObject") },
 	};
 
 	const string creatorIgnoredMembers =
