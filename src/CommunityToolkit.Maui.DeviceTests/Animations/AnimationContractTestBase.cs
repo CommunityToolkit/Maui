@@ -1801,6 +1801,146 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
+	// The restore of a run that an AnimationBehavior or its token stopped starts the animation again, and that run is stopped at its first frame: the chain goes on
+	// through both runs on every stop path, so it ends where the handler's own log says, which a Style right after the end leaves on view (AnimationWriteContract.md, Other writer, L11)
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	public async Task HandlerThatClampsFramesWithTheAnimationStartedAgainInTheRestoreAndStoppedAtItsFirstFrameEndsWhereTheHandlersLogSaysInSync(bool isTheFirstRunStoppedByAnAnimationBehavior, bool doesTheHandlerWriteEveryValue)
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var behaviorsAnimation = new ObservedAnimation(OriginalValues.Any(original => original.Property == VisualElement.OpacityProperty) ? new FlipVerticalAnimation { Length = runLength } : new FadeAnimation { Length = runLength });
+		var behavior = new AnimationBehavior { AnimationType = behaviorsAnimation };
+		view.Behaviors.Add(behavior);
+		var originalValue = GetOriginalPeakValue();
+		var distance = Math.Abs(PeakValue - originalValue) / 4;
+		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
+		var log = new ClampingHandlerLog();
+		var hasTheTestStoppedTheFirstRun = false;
+		var isTheRunStartedInTheRestoreStopped = false;
+		Task? runStartedInTheRestoreTask = null;
+		Task? behaviorsRunTask = null;
+		var restartCancellation = new CancellationTokenSource();
+		var secondAnswerSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		// Subscribed before the run and before the handler that clamps, as an app's handlers usually are
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != PeakProperty.PropertyName)
+			{
+				return;
+			}
+
+			var value = (double)view.GetValue(PeakProperty);
+
+			if (hasTheTestStoppedTheFirstRun && runStartedInTheRestoreTask is null && value.Equals(originalValue))
+			{
+				runStartedInTheRestoreTask = CreateAnimation().Animate(view, restartCancellation.Token);
+			}
+			else if (runStartedInTheRestoreTask is not null && !isTheRunStartedInTheRestoreStopped && !value.Equals(originalValue))
+			{
+				isTheRunStartedInTheRestoreStopped = true;
+				restartCancellation.Cancel();
+			}
+		};
+
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != PeakProperty.PropertyName)
+			{
+				return;
+			}
+
+			var value = (double)view.GetValue(PeakProperty);
+			lastNotifiedValue = value;
+
+			// The tolerance keeps the handler from clamping its own answer again by floating-point error, which would make it write a value it leaves unchanged (limit L11)
+			var clampedValue = Math.Abs(value - originalValue) > distance + 1e-9 ? originalValue + (Math.Sign(value - originalValue) * distance) : value;
+
+			if (clampedValue != value)
+			{
+				log.RecordAnAnswer(clampedValue);
+
+				if (log.Answers >= 2)
+				{
+					secondAnswerSource.TrySetResult();
+				}
+			}
+
+			if (clampedValue != value || doesTheHandlerWriteEveryValue)
+			{
+				log.RecordAWrite(clampedValue);
+				view.SetValue(PeakProperty, clampedValue);
+			}
+		};
+
+		await RunLoadedAsync(view, async (handler, _) =>
+		{
+			await RepeatAttemptsThatMissedTheRunAsync(async () =>
+			{
+				// A missed run ends at the handler's last answer, so each attempt starts from the original value with a fresh log
+				view.SetValue(PeakProperty, originalValue);
+				log = new ClampingHandlerLog();
+				secondAnswerSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				restartCancellation.Dispose();
+				restartCancellation = new CancellationTokenSource();
+				isTheRunStartedInTheRestoreStopped = false;
+
+				using var cancellation = new CancellationTokenSource();
+				var runTask = CreateAnimation().Animate(view, cancellation.Token);
+				await Task.WhenAny(secondAnswerSource.Task, runTask).WaitAsync(waitTimeout);
+
+				// In the turn that sees the run still in progress, so no frame can end it first
+				if (!runTask.IsCompleted)
+				{
+					hasTheTestStoppedTheFirstRun = true;
+
+					if (isTheFirstRunStoppedByAnAnimationBehavior)
+					{
+						behaviorsRunTask = behaviorsAnimation.Trigger(behavior, CancellationToken.None);
+					}
+					else
+					{
+						cancellation.Cancel();
+					}
+				}
+
+				await Record.ExceptionAsync(() => runTask.WaitAsync(waitTimeout));
+
+				// A restore that changed nothing started no run, and the next attempt's reset must not start one either
+				hasTheTestStoppedTheFirstRun = false;
+				return runStartedInTheRestoreTask is not null;
+			}, () => FormattableString.Invariant($"the handler clamped {log.Answers} frame(s) before the run's end, or the stopped run's restore changed nothing"));
+
+			Assert.True(runStartedInTheRestoreTask is not null, "The restore of the stopped run started no run.");
+			await Record.ExceptionAsync(() => runStartedInTheRestoreTask.WaitAsync(waitTimeout));
+
+			if (behaviorsRunTask is not null)
+			{
+				await behaviorsRunTask.WaitAsync(waitTimeout);
+			}
+
+			// A handler that also writes the values it leaves unchanged answers the end write with an equal write, which tells it from a TwoWay binding only once it left
+			// a value unchanged between two answers (limit L11): from then on the end is its answer to the original value, until then its last answer that changed the value
+			var expectedEnd = log.HasLeftAValueUnchangedBetweenTwoAnswers ? originalValue : log.LastAnswer ?? originalValue;
+			var moment = FormattableString.Invariant($"after a run stopped by {(isTheFirstRunStoppedByAnAnimationBehavior ? "an AnimationBehavior" : "its token")} whose restore started the animation again, stopped at its first frame (run {runStartedInTheRestoreTask.Status}), under a handler that clamped {log.Answers} frame(s) and {(doesTheHandlerWriteEveryValue ? "writes every value" : "writes only the values it changes")} ({log})");
+			Assert.True(log.LastAnswer is not null, "The handler never clamped a frame.");
+			AssertThePeakPropertyIs(view, expectedEnd, moment + ": the chain ends where the handler's log says");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, moment);
+
+			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = PeakProperty, Value = GetValueBeyondTheOriginalValue() } } };
+
+			AssertThePeakPropertyIs(view, expectedEnd, "after a Style right after the end: the handler's local value outranks it");
+			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a Style right after the end");
+		});
+
+		restartCancellation.Dispose();
+	}
+
 	// A VisualState entered inside a frame's PropertyChanged ranks below the run's frames, so under a binding whose source rounds every value it stays in charge,
 	// also over a Style right after the end. The source's own answers tell whether it answered two changes in a row before the end (AnimationWriteContract.md, Other writer, L10)
 	[Fact]
@@ -2284,6 +2424,30 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		}
 
 		public void StartSkipping() => changesSinceTheStart = 0;
+	}
+
+	// What a handler that clamps frames wrote: one that also writes the values it leaves unchanged shows that only by such a value, other than its previous answer,
+	// that the next answer finds under the run's write (AnimationWriteContract.md L11)
+	sealed class ClampingHandlerLog
+	{
+		double? lastWrite;
+
+		public int Answers { get; private set; }
+
+		public double? LastAnswer { get; private set; }
+
+		public bool HasLeftAValueUnchangedBetweenTwoAnswers { get; private set; }
+
+		public void RecordAnAnswer(double answer)
+		{
+			HasLeftAValueUnchangedBetweenTwoAnswers |= LastAnswer is double previousAnswer && lastWrite != previousAnswer;
+			LastAnswer = answer;
+			Answers++;
+		}
+
+		public void RecordAWrite(double value) => lastWrite = value;
+
+		public override string ToString() => FormattableString.Invariant($"answers {Answers}, last answer {LastAnswer}, a value left unchanged between two answers {HasLeftAValueUnchangedBetweenTwoAnswers}");
 	}
 
 	sealed class ValueSource : INotifyPropertyChanged
