@@ -135,7 +135,7 @@ public class DeclaredFieldDiagnosticTests
 	[InlineData("")]
 	[InlineData("tr-TR")]
 	[InlineData("az-Latn-AZ")]
-	public void AttributeSettingIgnoredWarning_CanBeSuppressedWithPragmaAndEditorConfig(string cultureName)
+	public void AttributeSettingIgnoredInfo_CanBeSuppressedWithPragmaAndEditorConfig(string cultureName)
 	{
 		const string source =
 			/* language=C#-test */
@@ -161,8 +161,8 @@ public class DeclaredFieldDiagnosticTests
 		var reported = GeneratedCodeCompilation.Run(unsilencedSource, cultureName, TestContext.Current.CancellationToken);
 		var configResult = GeneratedCodeCompilation.Run(unsilencedSource, cultureName, TestContext.Current.CancellationToken, globalAnalyzerConfigText: "dotnet_diagnostic.MCTSG033.severity = none");
 
-		var warning = Assert.Single(reported.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG033");
-		Assert.Equal(DiagnosticSeverity.Warning, warning.Severity);
+		var info = Assert.Single(reported.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG033");
+		Assert.Equal(DiagnosticSeverity.Info, info.Severity);
 		Assert.DoesNotContain(pragmaResult.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG033");
 		Assert.DoesNotContain(configResult.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG033");
 	}
@@ -208,5 +208,121 @@ public class DeclaredFieldDiagnosticTests
 
 		Assert.Empty(result.Diagnostics);
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
+	}
+
+	public static TheoryData<string, string> LegalDeclaredAccessorShapes => new()
+	{
+		{ "no access modifier", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic partial class Host : BindableObject\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tstatic partial void SetLevel(BindableObject bindable, int value);\n\tpublic static partial int GetLevel(BindableObject bindable);\n}\n" },
+		{ "extension getter", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel(this BindableObject bindable);\n}\n" },
+		{ "extension setter", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial void SetLevel(this BindableObject bindable, int value);\n}\n" },
+		{ "getter implemented by the user", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel(BindableObject bindable);\n\tpublic static partial int GetLevel(BindableObject bindable) => (int)bindable.GetValue(LevelProperty);\n}\n" },
+		{ "unrelated overload next to a generated getter", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic partial class Host : BindableObject\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static int GetLevel(Label label) => GetLevel((BindableObject)label);\n}\n" },
+		{ "unrelated overload next to a partial getter", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic partial class Host : BindableObject\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel(BindableObject bindable);\n\tpublic static int GetLevel(Label label) => GetLevel((BindableObject)label);\n}\n" },
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(LegalDeclaredAccessorShapes))]
+	public void LegalDeclaredAccessorShape_BuildsCleanlyWithoutAnyDiagnostic(string cultureName, string _, string source)
+	{
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
+	}
+
+	public static TheoryData<string, string> UnsupportedDeclaredAccessorShapes => new()
+	{
+		{ "generic getter", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel<T>(BindableObject bindable);\n}\n" },
+		{ "in parameter", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel(in BindableObject bindable);\n}\n" },
+		{ "ref return", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial ref int GetLevel(BindableObject bindable);\n}\n" },
+		{ "ref value", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial void SetLevel(BindableObject bindable, ref int value);\n}\n" },
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(UnsupportedDeclaredAccessorShapes))]
+	public void UnsupportedDeclaredAccessorShape_IsReportedOnTheUsersCodeWithoutCompilerNoiseInGeneratedCode(string cultureName, string _, string source)
+	{
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.Contains(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG031");
+		Assert.All(result.AllDiagnostics, static diagnostic => Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, diagnostic.FilePath));
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void SignatureMismatchOfANullableValueType_NamesTheNullableTypeTheGeneratorNeeds(string cultureName)
+	{
+		const string source =
+			/* language=C#-test */
+			//lang=csharp
+			"""
+			using CommunityToolkit.Maui;
+			using Microsoft.Maui.Controls;
+
+			namespace Declared;
+
+			[AttachedBindableProperty<int>("Level", IsNullable = true)]
+			public static partial class Host
+			{
+				public static readonly BindableProperty LevelProperty;
+				public static partial int GetLevel(BindableObject bindable);
+			}
+			""";
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		var mismatch = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG031");
+		Assert.Contains("int? GetLevel(BindableObject bindable)", mismatch.Text, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void UnrelatedOverloadOfAnAccessor_DoesNotChangeWhatTheGeneratorWrites(string cultureName)
+	{
+		const string overloadOnly =
+			/* language=C#-test */
+			//lang=csharp
+			"""
+			using CommunityToolkit.Maui;
+			using Microsoft.Maui.Controls;
+
+			namespace Declared;
+
+			[AttachedBindableProperty<int>("Level")]
+			public partial class OverloadHost : BindableObject
+			{
+				public static readonly BindableProperty LevelProperty;
+				public static int GetLevel(Label label) => GetLevel((BindableObject)label);
+			}
+			""";
+		const string overloadNextToPartial =
+			/* language=C#-test */
+			//lang=csharp
+			"""
+			using CommunityToolkit.Maui;
+			using Microsoft.Maui.Controls;
+
+			namespace Declared;
+
+			[AttachedBindableProperty<int>("Level")]
+			public partial class PartialHost : BindableObject
+			{
+				public static readonly BindableProperty LevelProperty;
+				public static partial int GetLevel(BindableObject bindable);
+				public static int GetLevel(Label label) => GetLevel((BindableObject)label);
+			}
+			""";
+
+		var overloadOnlyResult = GeneratedCodeCompilation.Run(overloadOnly, cultureName, TestContext.Current.CancellationToken);
+		var partialResult = GeneratedCodeCompilation.Run(overloadNextToPartial, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.Empty(overloadOnlyResult.Diagnostics);
+		Assert.Contains("GetLevel(global::Microsoft.Maui.Controls.BindableObject bindable)", overloadOnlyResult.GetSource("AttachedBindablePropertyAttributeSourceGenerator/Declared.OverloadHost.g.cs"), StringComparison.Ordinal);
+		Assert.Empty(partialResult.Diagnostics);
+		Assert.Contains("static partial int GetLevel(", partialResult.GetSource("AttachedBindablePropertyAttributeSourceGenerator/Declared.PartialHost.g.cs"), StringComparison.Ordinal);
 	}
 }

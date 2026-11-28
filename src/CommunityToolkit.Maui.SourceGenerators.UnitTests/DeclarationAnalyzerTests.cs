@@ -1,4 +1,4 @@
-﻿using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
 using Xunit;
@@ -60,12 +60,18 @@ public class DeclarationAnalyzerTests
 		{ "MCTSG031", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "public static readonly BindableProperty LevelProperty;\n\tpublic static partial string GetLevel(BindableObject bindable);") },
 		{ "MCTSG031", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "public static readonly BindableProperty LevelProperty;\n\tpublic static partial void SetLevel(BindableObject bindable, string value);") },
 		{ "MCTSG031", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\", IsNullable = true)»]", "public static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel(BindableObject bindable);") },
+		{ "MCTSG031", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "public static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel<T>(BindableObject bindable);") },
+		{ "MCTSG031", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "public static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel(in BindableObject bindable);") },
+		{ "MCTSG031", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "public static readonly BindableProperty LevelProperty;\n\tpublic static partial void SetLevel(BindableObject bindable, in int value);") },
+		{ "MCTSG031", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "public static readonly BindableProperty LevelProperty;\n\tpublic static partial ref int GetLevel(BindableObject bindable);") },
 		{ "MCTSG032", DiagnosticSeverity.Error, CreateDeclaredFieldHost("public static readonly BindableProperty CaptionProperty = null!;") },
 		{ "MCTSG032", DiagnosticSeverity.Error, CreateDeclaredFieldHost("public static readonly BindableProperty CaptionProperty = BindableProperty.Create(\"Caption\", typeof(string), typeof(Host));") },
 		{ "MCTSG032", DiagnosticSeverity.Error, CreateDeclaredFieldHost("public static readonly BindableProperty CaptionProperty = CreateCaptionProperty(1);") },
 		{ "MCTSG032", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "public static readonly BindableProperty LevelProperty = null!;") },
-		{ "MCTSG033", DiagnosticSeverity.Warning, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\", BindablePropertyAccessibility = AccessModifier.Internal)»]", "public static readonly BindableProperty LevelProperty;") },
-		{ "MCTSG033", DiagnosticSeverity.Warning, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\", BindablePropertyXmlDocumentation = \"/// <summary>Level.</summary>\")»]", "public static readonly BindableProperty LevelProperty;") },
+		{ "MCTSG033", DiagnosticSeverity.Info, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\", BindablePropertyAccessibility = AccessModifier.Internal)»]", "public static readonly BindableProperty LevelProperty;") },
+		{ "MCTSG033", DiagnosticSeverity.Info, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\", BindablePropertyXmlDocumentation = \"/// <summary>Level.</summary>\")»]", "public static readonly BindableProperty LevelProperty;") },
+		{ "MCTSG033", DiagnosticSeverity.Info, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\", GetterAccessibility = AccessModifier.Internal)»]", "public static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel(BindableObject bindable);") },
+		{ "MCTSG033", DiagnosticSeverity.Info, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\", SetterMethodXmlDocumentation = \"/// <summary>Sets.</summary>\")»]", "public static readonly BindableProperty LevelProperty;\n\tpublic static partial void SetLevel(BindableObject bindable, int value);") },
 		{ "MCTSG034", DiagnosticSeverity.Error, CreateDeclaredFieldHost("public static readonly BindableProperty CaptionProperty;\n\tstatic Host() { }") },
 		{ "MCTSG034", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "public static readonly BindableProperty LevelProperty;\n\tstatic Host() { }") },
 	};

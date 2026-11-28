@@ -135,6 +135,60 @@ public class IncrementalGeneratorCachingTests
 		}
 	}
 
+	[Fact]
+	public void EditOfTheDeclaredFieldInAnotherFile_RegeneratesTheHostWithTheFactoryInsteadOfTheStaticConstructor()
+	{
+		const string hostSource =
+			"""
+			using CommunityToolkit.Maui;
+			using Microsoft.Maui.Controls;
+
+			namespace Probe;
+
+			[AttachedBindableProperty<int>("Rank")]
+			public partial class HostOne : View
+			{
+				public static partial int GetRank(BindableObject bindable);
+			}
+			""";
+		const string fieldSourceBeforeEdit =
+			"""
+			using Microsoft.Maui.Controls;
+
+			namespace Probe;
+
+			public partial class HostOne
+			{
+				public static readonly BindableProperty RankProperty;
+			}
+			""";
+		var fieldSourceAfterEdit = fieldSourceBeforeEdit.Replace("RankProperty;", "RankProperty = CreateRankProperty();", StringComparison.Ordinal);
+		var cancellationToken = TestContext.Current.CancellationToken;
+		var hostTree = CSharpSyntaxTree.ParseText(hostSource, parseOptions, "HostOne.cs", cancellationToken: cancellationToken);
+		var fieldTreeBeforeEdit = CSharpSyntaxTree.ParseText(fieldSourceBeforeEdit, parseOptions, "HostOne.Fields.cs", cancellationToken: cancellationToken);
+		var compilationBeforeEdit = CSharpCompilation.Create(
+			"IncrementalCachingAssembly",
+			[hostTree, fieldTreeBeforeEdit],
+			GeneratorCultureTests.GetReferences(),
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+		var compilationAfterEdit = compilationBeforeEdit.ReplaceSyntaxTree(fieldTreeBeforeEdit, CSharpSyntaxTree.ParseText(fieldSourceAfterEdit, parseOptions, "HostOne.Fields.cs", cancellationToken: cancellationToken));
+
+		GeneratorDriver driver = CSharpGeneratorDriver.Create(
+			[new AttachedBindablePropertyAttributeSourceGenerator().AsSourceGenerator()],
+			parseOptions: parseOptions,
+			driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
+		driver = driver.RunGenerators(compilationBeforeEdit, cancellationToken);
+		var sourceBeforeEdit = driver.GetRunResult().Results.Single().GeneratedSources.Single().SourceText.ToString();
+		driver = driver.RunGenerators(compilationAfterEdit, cancellationToken);
+		var runAfterEdit = driver.GetRunResult().Results.Single();
+
+		Assert.Null(runAfterEdit.Exception);
+		Assert.Contains("static HostOne()", sourceBeforeEdit, StringComparison.Ordinal);
+		var sourceAfterEdit = runAfterEdit.GeneratedSources.Single().SourceText.ToString();
+		Assert.Contains("CreateRankProperty() =>", sourceAfterEdit, StringComparison.Ordinal);
+		Assert.DoesNotContain("static HostOne()", sourceAfterEdit, StringComparison.Ordinal);
+	}
+
 	static void FindForbiddenReferences(object? value, string path, HashSet<object> visited, List<string> offenders)
 	{
 		if (value is null or string || value.GetType().IsPrimitive || value.GetType().IsEnum || !visited.Add(value))

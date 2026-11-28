@@ -48,6 +48,9 @@ namespace CommunityToolkit.Maui;
 /// Setting the property with a literal, a binding or a style setter works without any change.
 /// To avoid the failures, declare the field yourself and the generator assigns it: <c>public static readonly BindableProperty CountProperty;</c> (or <c>= CreateCountProperty();</c>).
 /// The generator still writes the property body. A read-only property is assigned from its key, so <c>{camelCasePropertyName}PropertyKey</c> keeps working.
+/// Use <c>= Create{PropertyName}Property();</c> when the class has its own static constructor (<c>MCTSG034</c>) or a static field initializer that reads the field.
+/// The name <c>Create{PropertyName}Property</c> is reserved for the generated factory, so do not declare a member of that name.
+/// <c>[Obsolete]</c> and <c>[Experimental]</c> are not copied onto your field: put them on it yourself.
 /// Diagnostics <c>MCTSG030</c>, <c>MCTSG032</c> and <c>MCTSG034</c> report a declaration that cannot work.
 /// A class in another project, or a value set from C#, needs none of this.
 /// </para>

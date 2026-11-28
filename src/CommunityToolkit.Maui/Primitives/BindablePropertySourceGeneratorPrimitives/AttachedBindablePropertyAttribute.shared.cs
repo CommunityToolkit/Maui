@@ -52,7 +52,10 @@ namespace CommunityToolkit.Maui;
 /// To avoid this, declare the field and the getter yourself, and the generator assigns the field and writes the getter body:
 /// <c>public static readonly BindableProperty RatingProperty;</c> (or <c>= CreateRatingProperty();</c>) and <c>public static partial int GetRating(BindableObject bindable);</c>.
 /// <c>Set{PropertyName}</c> may be declared the same way, and a getter or setter you write in full is left alone.
-/// Diagnostics <c>MCTSG030</c> to <c>MCTSG032</c> and <c>MCTSG034</c> report a declaration that cannot work, and <c>MCTSG033</c> warns about an attribute setting that the declaration makes useless.
+/// Diagnostics <c>MCTSG030</c> to <c>MCTSG032</c> and <c>MCTSG034</c> report a declaration that cannot work, and <c>MCTSG033</c> reports an attribute setting that the declaration makes useless.
+/// Use <c>= Create{PropertyName}Property();</c> when the class has its own static constructor (<c>MCTSG034</c>) or a static field initializer that reads the field.
+/// The name <c>Create{PropertyName}Property</c> is reserved for the generated factory, so do not declare a member of that name.
+/// <c>[Obsolete]</c> and <c>[Experimental]</c> are not copied onto your field: put them on it yourself.
 /// A class in another project, or a value set from C#, needs none of this.
 /// </para>
 /// </remarks>
@@ -169,6 +172,7 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// </summary>
 	/// <remarks>
 	/// Give the whole XML text. A line that does not start with <c>//</c>, <c>[</c>, <c>#</c> or <c>/*</c> gets <c>///</c> added, so you can write it with or without the prefix. Blank lines and lines inside a <c>/* */</c> block stay as written.
+	/// The setting is ignored when you declare the getter yourself as a <see langword="partial"/> method, because the declaration is yours (diagnostic <c>MCTSG033</c>).
 	/// </remarks>
 	public string? GetterMethodXmlDocumentation { get; init; }
 
@@ -177,6 +181,7 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// </summary>
 	/// <remarks>
 	/// Give the whole XML text. A line that does not start with <c>//</c>, <c>[</c>, <c>#</c> or <c>/*</c> gets <c>///</c> added, so you can write it with or without the prefix. Blank lines and lines inside a <c>/* */</c> block stay as written.
+	/// The setting is ignored when you declare the setter yourself as a <see langword="partial"/> method, because the declaration is yours (diagnostic <c>MCTSG033</c>).
 	/// </remarks>
 	public string? SetterMethodXmlDocumentation { get; init; }
 
@@ -195,6 +200,7 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// </summary>
 	/// <remarks>
 	/// <see cref="AccessModifier.None"/> generates no getter method.
+	/// The setting is ignored when you declare the getter yourself as a <see langword="partial"/> method, because the declaration is yours (diagnostic <c>MCTSG033</c>).
 	/// On a <see langword="static"/> class, <see cref="AccessModifier.ProtectedInternal"/>, <see cref="AccessModifier.Protected"/> and <see cref="AccessModifier.PrivateProtected"/> are not valid (diagnostic <c>MCTSG013</c>).
 	/// </remarks>
 	public global::CommunityToolkit.Maui.AccessModifier GetterAccessibility { get; init; } = global::CommunityToolkit.Maui.AccessModifier.Public;
@@ -205,6 +211,7 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// <remarks>
 	/// <see cref="AccessModifier.Protected"/>, <see cref="AccessModifier.PrivateProtected"/>, <see cref="AccessModifier.Private"/> and <see cref="AccessModifier.None"/> make the property read-only.
 	/// <see cref="AccessModifier.None"/> generates no setter method.
+	/// When you declare the setter yourself as a <see langword="partial"/> method, its own accessibility is used, but this setting still decides whether the property is read-only.
 	/// On a <see langword="static"/> class, <see cref="AccessModifier.ProtectedInternal"/>, <see cref="AccessModifier.Protected"/> and <see cref="AccessModifier.PrivateProtected"/> are not valid (diagnostic <c>MCTSG013</c>).
 	/// </remarks>
 	public global::CommunityToolkit.Maui.AccessModifier SetterAccessibility { get; init; } = global::CommunityToolkit.Maui.AccessModifier.Public;

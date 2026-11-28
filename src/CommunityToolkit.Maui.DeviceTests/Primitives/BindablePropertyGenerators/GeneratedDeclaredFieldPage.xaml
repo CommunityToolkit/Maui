@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:CommunityToolkit.Maui.DeviceTests"
+             x:Class="CommunityToolkit.Maui.DeviceTests.GeneratedDeclaredFieldPage">
+    <ContentPage.Resources>
+        <x:String x:Key="CaptionText">from resource</x:String>
+    </ContentPage.Resources>
+
+    <VerticalStackLayout>
+        <Label x:Name="AttachedLabel" x:FieldModifier="public" local:DeviceDeclaredStaticConstructorHost.Level="4" />
+        <Label x:Name="VisualStateLabel" x:FieldModifier="public">
+            <VisualStateManager.VisualStateGroups>
+                <VisualStateGroup x:Name="States">
+                    <VisualState x:Name="Active">
+                        <VisualState.Setters>
+                            <Setter Property="local:DeviceDeclaredStaticConstructorHost.Level" Value="7" />
+                        </VisualState.Setters>
+                    </VisualState>
+                </VisualStateGroup>
+            </VisualStateManager.VisualStateGroups>
+        </Label>
+        <local:DeviceDeclaredBadge x:Name="DynamicBadge" x:FieldModifier="public" Caption="{DynamicResource CaptionText}" />
+        <local:DeviceDeclaredBadge x:Name="VisualStateBadge" x:FieldModifier="public">
+            <VisualStateManager.VisualStateGroups>
+                <VisualStateGroup x:Name="BadgeStates">
+                    <VisualState x:Name="Active">
+                        <VisualState.Setters>
+                            <Setter Property="Level" Value="7" />
+                        </VisualState.Setters>
+                    </VisualState>
+                </VisualStateGroup>
+            </VisualStateManager.VisualStateGroups>
+        </local:DeviceDeclaredBadge>
+    </VerticalStackLayout>
+</ContentPage>
