@@ -11,7 +11,7 @@ static class GeneratedTypeNames
 	public static bool IsRecordWithNonPartialDeclaration(INamedTypeSymbol hostSymbol, CancellationToken cancellationToken) =>
 		hostSymbol.IsRecord && HasNonPartialDeclarationOutward(hostSymbol, cancellationToken);
 
-	// A type declared in a referenced assembly, or not partial all the way out, cannot receive members from a generated file.
+	// A type from a referenced assembly has no declaration that a generated file could extend.
 	public static bool CanOtherCodeAddMembers(INamedTypeSymbol type, CancellationToken cancellationToken) =>
 		!type.DeclaringSyntaxReferences.IsEmpty && !HasNonPartialDeclarationOutward(type, cancellationToken);
 

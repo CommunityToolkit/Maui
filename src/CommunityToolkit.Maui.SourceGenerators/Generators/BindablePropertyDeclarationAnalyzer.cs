@@ -42,7 +42,7 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 	public override void Initialize(AnalysisContext context)
 	{
 		// A user file may look generated (*.g.cs, an auto-generated header) and still carry the attributes; the generators read it, so its diagnostics must not vanish.
-		context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze);
+		context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
 		context.EnableConcurrentExecution();
 		context.RegisterCompilationStartAction(static compilationContext =>
 		{
