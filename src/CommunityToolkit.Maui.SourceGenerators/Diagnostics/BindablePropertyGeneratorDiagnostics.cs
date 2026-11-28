@@ -234,9 +234,9 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor AttributeSettingIgnoredForDeclaredField = new(
 		"MCTSG033",
 		"Attribute setting is ignored because the field is declared",
-		"'{0}' on the attached property '{1}' is ignored: the field '{2}' is declared in source, so its accessibility and documentation are the declaration's own",
+		"'{0}' on the attached property '{1}' is ignored: '{2}' is declared in source, so its accessibility and documentation are the declaration's own",
 		category,
-		DiagnosticSeverity.Warning,
+		DiagnosticSeverity.Info,
 		true);
 
 	public static readonly DiagnosticDescriptor DeclaredFieldNeedsInitializerBecauseOfStaticConstructor = new(

@@ -341,7 +341,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		{
 			if (info.DeclaredGetterAccessibility is not null)
 			{
-				sb.Append(getterAccessibility).Append("static partial ").Append(info.FormattedReturnTypeName).Append(" Get").Append(info.PropertyName).Append('(').Append(bindableObjectFullName).Append(" bindable)\n{\n").Append(nullBindableGuard).Append("return (").Append(info.FormattedReturnTypeName).Append(")bindable.GetValue(").Append(info.BindablePropertyName).Append(");\n}\n\n");
+				sb.Append(getterAccessibility).Append("static partial ").Append(info.FormattedReturnTypeName).Append(" Get").Append(info.PropertyName).Append('(').Append(info.DeclaredGetterIsExtension ? "this " : string.Empty).Append(bindableObjectFullName).Append(" bindable)\n{\n").Append(nullBindableGuard).Append("return (").Append(info.FormattedReturnTypeName).Append(")bindable.GetValue(").Append(info.BindablePropertyName).Append(");\n}\n\n");
 			}
 			else
 			{
@@ -354,7 +354,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		{
 			if (info.DeclaredSetterAccessibility is not null)
 			{
-				sb.Append(setterAccessibility).Append("static partial void Set").Append(info.PropertyName).Append('(').Append(bindableObjectFullName).Append(" bindable, ").Append(info.FormattedReturnTypeName).Append(" value)\n{\n").Append(nullBindableGuard).Append("bindable.SetValue(").Append(info.IsReadOnlyBindableProperty ? info.BindablePropertyKeyName : info.BindablePropertyName).Append(", value);\n}\n\n");
+				sb.Append(setterAccessibility).Append("static partial void Set").Append(info.PropertyName).Append('(').Append(info.DeclaredSetterIsExtension ? "this " : string.Empty).Append(bindableObjectFullName).Append(" bindable, ").Append(info.FormattedReturnTypeName).Append(" value)\n{\n").Append(nullBindableGuard).Append("bindable.SetValue(").Append(info.IsReadOnlyBindableProperty ? info.BindablePropertyKeyName : info.BindablePropertyName).Append(", value);\n}\n\n");
 			}
 			else
 			{
@@ -522,6 +522,11 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		var isDeclaringTypeNullable = (bool)(attributeData.NamedArguments.FirstOrDefault(kvp => kvp.Key == "IsNullable").Value.Value ?? false);
 		var declaredField = DeclaredBindablePropertyFields.Find(hostSymbol, propertyName);
 
+		Func<IMethodSymbol, bool> getterMatches = method => IsGetterSignatureValid(method, typeArg, isDeclaringTypeNullable);
+		Func<IMethodSymbol, bool> setterMatches = method => IsSetterSignatureValid(method, typeArg, isDeclaringTypeNullable);
+		var declaredGetter = declaredField is null ? null : GetDeclaredPartialAccessor(hostSymbol, "Get" + propertyName, getterMatches, cancellationToken);
+		var declaredSetter = declaredField is null ? null : GetDeclaredPartialAccessor(hostSymbol, "Set" + propertyName, setterMatches, cancellationToken);
+
 		var shouldPostpendNullable = ShouldPostpendNullableToType(typeArg, isDeclaringTypeNullable);
 		var defaultValue = GetDefaultValueString(attributeData, typeArg, shouldPostpendNullable);
 		var isReadOnly = GetIsReadOnlyBindableProperty(attributeData);
@@ -570,11 +575,13 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			isReadOnly,
 			declaredField is not null,
 			declaredField is not null && DeclaredBindablePropertyFields.IsInitialized(declaredField, cancellationToken),
-			declaredField is null ? null : GetDeclaredPartialAccessibility(hostSymbol, "Get" + propertyName),
-			declaredField is null ? null : GetDeclaredPartialAccessibility(hostSymbol, "Set" + propertyName),
-			declaredField is not null && IsUserImplemented(hostSymbol, "Get" + propertyName),
-			declaredField is not null && IsUserImplemented(hostSymbol, "Set" + propertyName),
-			declaredField is not null && DeclaredBindablePropertyFields.RegularPropertiesNeedStaticConstructor(hostSymbol, semanticModel, cancellationToken)
+			declaredGetter?.Accessibility,
+			declaredSetter?.Accessibility,
+			declaredField is not null && IsUserImplemented(declaredGetter, hostSymbol, "Get" + propertyName, getterMatches),
+			declaredField is not null && IsUserImplemented(declaredSetter, hostSymbol, "Set" + propertyName, setterMatches),
+			declaredField is not null && DeclaredBindablePropertyFields.RegularPropertiesNeedStaticConstructor(hostSymbol, semanticModel, cancellationToken),
+			declaredGetter?.IsExtension ?? false,
+			declaredSetter?.IsExtension ?? false
 		);
 
 		return true;
@@ -586,14 +593,26 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		}
 	}
 
-	static bool IsUserImplemented(INamedTypeSymbol hostSymbol, string methodName) =>
-		hostSymbol.GetMembers(methodName).OfType<IMethodSymbol>().Any(static method => method.IsStatic && !method.IsPartialDefinition);
+	// Other overloads of the same name are the user's own and neither replace nor need the generated accessor.
+	static bool IsUserImplemented(DeclaredPartialAccessor? declaredPartial, INamedTypeSymbol hostSymbol, string methodName, Func<IMethodSymbol, bool> matchesGeneratedSignature) =>
+		declaredPartial?.IsImplementedByUser is true || hostSymbol.GetMembers(methodName).OfType<IMethodSymbol>().Any(method => !method.IsPartialDefinition && matchesGeneratedSignature(method));
 
-	static string? GetDeclaredPartialAccessibility(INamedTypeSymbol hostSymbol, string methodName)
+	static DeclaredPartialAccessor? GetDeclaredPartialAccessor(INamedTypeSymbol hostSymbol, string methodName, Func<IMethodSymbol, bool> matchesGeneratedSignature, CancellationToken cancellationToken)
 	{
-		var declaration = hostSymbol.GetMembers(methodName).OfType<IMethodSymbol>().FirstOrDefault(static method => method.IsStatic && method.IsPartialDefinition);
-		return declaration is null ? null : SyntaxFacts.GetText(declaration.DeclaredAccessibility) + " ";
+		var declaration = hostSymbol.GetMembers(methodName).OfType<IMethodSymbol>().FirstOrDefault(method => method.IsPartialDefinition && matchesGeneratedSignature(method));
+		if (declaration is null)
+		{
+			return null;
+		}
+
+		// A partial method without an access modifier is implicitly private and its implementation must not state one either.
+		var hasExplicitAccessibility = declaration.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(cancellationToken) is MethodDeclarationSyntax methodSyntax
+			&& methodSyntax.Modifiers.Any(static modifier => modifier.Kind() is SyntaxKind.PublicKeyword or SyntaxKind.InternalKeyword or SyntaxKind.ProtectedKeyword or SyntaxKind.PrivateKeyword);
+		var accessibility = hasExplicitAccessibility ? SyntaxFacts.GetText(declaration.DeclaredAccessibility) + " " : string.Empty;
+		return new DeclaredPartialAccessor(accessibility, declaration.IsExtensionMethod, declaration.PartialImplementationPart is not null);
 	}
+
+	sealed record DeclaredPartialAccessor(string Accessibility, bool IsExtension, bool IsImplementedByUser);
 
 	static bool HasNonEmptyArrayDefaultValue(AttributeData attributeData)
 	{

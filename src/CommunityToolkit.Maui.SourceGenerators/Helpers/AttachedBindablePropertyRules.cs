@@ -23,6 +23,8 @@ static class AttachedBindablePropertyRules
 	const string validAccessModifierNames = validBindablePropertyAccessModifierNames + ", None";
 
 	static readonly string[] ignoredSettingsForDeclaredField = ["BindablePropertyAccessibility", "BindablePropertyXmlDocumentation"];
+	static readonly string[] getterSettingsIgnoredForDeclaredAccessor = ["GetterAccessibility", "GetterMethodXmlDocumentation"];
+	static readonly string[] setterSettingsIgnoredForDeclaredAccessor = ["SetterMethodXmlDocumentation"];
 	static readonly string[] accessibilityArgumentNames = ["GetterAccessibility", "SetterAccessibility", bindablePropertyAccessibilityArgumentName];
 
 	public static Diagnostic CreateNonPartialRecordHostDiagnostic(INamedTypeSymbol hostSymbol) =>
@@ -110,38 +112,67 @@ static class AttachedBindablePropertyRules
 			return false;
 		}
 
-		var isNullable = attributeData.NamedArguments.FirstOrDefault(static argument => argument.Key is "IsNullable").Value.Value is true;
+		var isNullable = IsNullableArgumentSet(attributeData);
 		var displayType = typeArgument.ToDisplayString();
-		var mismatchedGetter = hostSymbol.GetMembers("Get" + propertyName).OfType<IMethodSymbol>().FirstOrDefault(method => method.IsPartialDefinition && !IsGetterSignatureValid(method, typeArgument, isNullable));
+		var expectedType = typeArgument.IsValueType && isNullable && !IsNullableValueType(typeArgument) ? displayType + "?" : displayType;
+		var mismatchedGetter = FindDeclaredPartialAccessorCandidates(hostSymbol, "Get" + propertyName, parameterCount: 1).FirstOrDefault(method => !IsGetterSignatureValid(method, typeArgument, isNullable));
 		if (mismatchedGetter is not null)
 		{
-			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DeclaredAttachedAccessorSignatureMismatch, attributeLocation, mismatchedGetter.Name, propertyName, $"{displayType} Get{propertyName}(BindableObject bindable)", displayType));
+			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DeclaredAttachedAccessorSignatureMismatch, attributeLocation, mismatchedGetter.Name, propertyName, $"{expectedType} Get{propertyName}(BindableObject bindable)", displayType));
 			return false;
 		}
 
-		var mismatchedSetter = hostSymbol.GetMembers("Set" + propertyName).OfType<IMethodSymbol>().FirstOrDefault(method => method.IsPartialDefinition && !IsSetterSignatureValid(method, typeArgument, isNullable));
+		var mismatchedSetter = FindDeclaredPartialAccessorCandidates(hostSymbol, "Set" + propertyName, parameterCount: 2).FirstOrDefault(method => !IsSetterSignatureValid(method, typeArgument, isNullable));
 		if (mismatchedSetter is not null)
 		{
-			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DeclaredAttachedAccessorSignatureMismatch, attributeLocation, mismatchedSetter.Name, propertyName, $"void Set{propertyName}(BindableObject bindable, {displayType} value)", displayType));
+			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DeclaredAttachedAccessorSignatureMismatch, attributeLocation, mismatchedSetter.Name, propertyName, $"void Set{propertyName}(BindableObject bindable, {expectedType} value)", displayType));
 			return false;
 		}
 
 		foreach (var ignoredSettingName in ignoredSettingsForDeclaredField)
 		{
-			if (attributeData.NamedArguments.Any(argument => argument.Key.Equals(ignoredSettingName, StringComparison.Ordinal)))
+			if (HasNamedArgument(attributeData, ignoredSettingName))
 			{
 				diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.AttributeSettingIgnoredForDeclaredField, attributeLocation, ignoredSettingName, propertyName, declaredField.Name));
 			}
 		}
 
+		ReportIgnoredAccessorSettings(attributeData, hostSymbol, "Get" + propertyName, parameterCount: 1, getterSettingsIgnoredForDeclaredAccessor, propertyName, attributeLocation, diagnostics);
+		ReportIgnoredAccessorSettings(attributeData, hostSymbol, "Set" + propertyName, parameterCount: 2, setterSettingsIgnoredForDeclaredAccessor, propertyName, attributeLocation, diagnostics);
 		return true;
 	}
 
-	static bool IsGetterSignatureValid(IMethodSymbol method, ITypeSymbol typeArgument, bool isNullable) =>
-		method.IsStatic && method.Parameters.Length is 1 && IsBindableObject(method.Parameters[0].Type) && IsTypeTheGeneratorWrites(method.ReturnType, typeArgument, isNullable);
+	static bool HasNamedArgument(AttributeData attributeData, string name) =>
+		attributeData.NamedArguments.Any(argument => argument.Key.Equals(name, StringComparison.Ordinal));
 
-	static bool IsSetterSignatureValid(IMethodSymbol method, ITypeSymbol typeArgument, bool isNullable) =>
-		method.IsStatic && method.ReturnsVoid && method.Parameters.Length is 2 && IsBindableObject(method.Parameters[0].Type) && IsTypeTheGeneratorWrites(method.Parameters[1].Type, typeArgument, isNullable);
+	static void ReportIgnoredAccessorSettings(AttributeData attributeData, INamedTypeSymbol hostSymbol, string accessorName, int parameterCount, string[] settingNames, string propertyName, Location? attributeLocation, List<Diagnostic> diagnostics)
+	{
+		if (!FindDeclaredPartialAccessorCandidates(hostSymbol, accessorName, parameterCount).Any())
+		{
+			return;
+		}
+
+		foreach (var settingName in settingNames)
+		{
+			if (HasNamedArgument(attributeData, settingName))
+			{
+				diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.AttributeSettingIgnoredForDeclaredField, attributeLocation, settingName, propertyName, accessorName));
+			}
+		}
+	}
+
+	internal static bool IsNullableArgumentSet(AttributeData attributeData) =>
+		attributeData.NamedArguments.FirstOrDefault(static argument => argument.Key is "IsNullable").Value.Value is true;
+
+	// A partial method of the same name whose first parameter is not a BindableObject is the user's own overload, not one the generator implements.
+	static IEnumerable<IMethodSymbol> FindDeclaredPartialAccessorCandidates(INamedTypeSymbol hostSymbol, string accessorName, int parameterCount) =>
+		hostSymbol.GetMembers(accessorName).OfType<IMethodSymbol>().Where(method => method.IsPartialDefinition && method.Parameters.Length == parameterCount && IsBindableObject(method.Parameters[0].Type));
+
+	internal static bool IsGetterSignatureValid(IMethodSymbol method, ITypeSymbol typeArgument, bool isNullable) =>
+		method.IsStatic && method.Arity is 0 && method.RefKind is RefKind.None && method.Parameters.Length is 1 && method.Parameters[0].RefKind is RefKind.None && IsBindableObject(method.Parameters[0].Type) && IsTypeTheGeneratorWrites(method.ReturnType, typeArgument, isNullable);
+
+	internal static bool IsSetterSignatureValid(IMethodSymbol method, ITypeSymbol typeArgument, bool isNullable) =>
+		method.IsStatic && method.Arity is 0 && method.ReturnsVoid && method.Parameters.Length is 2 && method.Parameters.All(static parameter => parameter.RefKind is RefKind.None) && IsBindableObject(method.Parameters[0].Type) && IsTypeTheGeneratorWrites(method.Parameters[1].Type, typeArgument, isNullable);
 
 	static bool IsBindableObject(ITypeSymbol type) => SymbolMatching.IsNamedType(type, "Microsoft.Maui.Controls.BindableObject");
 
