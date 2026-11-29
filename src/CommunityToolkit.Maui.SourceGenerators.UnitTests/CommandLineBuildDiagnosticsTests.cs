@@ -76,4 +76,25 @@ public class CommandLineBuildDiagnosticsTests
 		Assert.DoesNotContain(result.Findings, static finding => finding.FilePath != GeneratedCodeCompilation.DefaultSourceFilePath && finding.Severity is DiagnosticSeverity.Error);
 		Assert.Contains("OtherProperty", result.GetSource("Probe.Host.g.cs"), StringComparison.Ordinal);
 	}
+
+	public static TheoryData<string, string, string> SkippedAttachedAccessors => new()
+	{
+		{ "getter with the wrong type", "MCTSG031", "public static partial string GetRating(BindableObject bindable);" },
+		{ "setter with the wrong type", "MCTSG031", "public static partial void SetRating(BindableObject bindable, string value);" },
+		{ "getter and setter with the wrong type", "MCTSG031", "public static partial string GetRating(BindableObject bindable);\n\tpublic static partial void SetRating(BindableObject bindable, string value);" },
+		{ "extension getter with the wrong type", "MCTSG031", "public static partial string GetRating(this BindableObject bindable);" },
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(SkippedAttachedAccessors))]
+	public void SkippedAttachedAccessor_ShowsItsDiagnosticOnTheCommandLineWithoutCS8795(string cultureName, string description, string expectedId, string accessors)
+	{
+		var source = sourceHeader + $"[AttachedBindableProperty<int>(\"Rating\")]\npublic static partial class Stars\n{{\n\t{accessors}\n}}\n";
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.True(result.CommandLineBuildDiagnostics.Any(diagnostic => diagnostic.Id == expectedId && diagnostic.FilePath == GeneratedCodeCompilation.DefaultSourceFilePath), $"{description}: {string.Join(Environment.NewLine, result.CommandLineBuildDiagnostics.Select(static diagnostic => diagnostic.Text))}");
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "CS8795" or "CS9248");
+		Assert.DoesNotContain(result.Findings, static finding => finding.FilePath != GeneratedCodeCompilation.DefaultSourceFilePath && finding.Severity is DiagnosticSeverity.Error);
+	}
 }

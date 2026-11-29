@@ -299,7 +299,7 @@ static class AttachedBindablePropertyRules
 		attributeData.NamedArguments.FirstOrDefault(static argument => argument.Key is "IsNullable").Value.Value is true;
 
 	// A partial method of the same name whose first parameter is not a BindableObject is the user's own overload, not one the generator implements.
-	static IEnumerable<IMethodSymbol> FindDeclaredPartialAccessorCandidates(INamedTypeSymbol hostSymbol, string accessorName, int parameterCount) =>
+	internal static IEnumerable<IMethodSymbol> FindDeclaredPartialAccessorCandidates(INamedTypeSymbol hostSymbol, string accessorName, int parameterCount) =>
 		hostSymbol.GetMembers(accessorName).OfType<IMethodSymbol>().Where(method => method.IsPartialDefinition && method.Parameters.Length == parameterCount && IsBindableObject(method.Parameters[0].Type));
 
 	internal static bool IsGetterSignatureValid(IMethodSymbol method, ITypeSymbol typeArgument, bool isNullable) =>
@@ -454,7 +454,7 @@ static class AttachedBindablePropertyRules
 		return false;
 	}
 
-	static bool IsValidAttachedPropertyName(string propertyName) =>
+	internal static bool IsValidAttachedPropertyName(string propertyName) =>
 		propertyName.Length > 0 && !char.IsLower(propertyName[0]) && SyntaxFacts.IsValidIdentifier(propertyName);
 
 	// None is only invalid for the property field itself: a getter or setter set to None is how the attribute asks for no such method.

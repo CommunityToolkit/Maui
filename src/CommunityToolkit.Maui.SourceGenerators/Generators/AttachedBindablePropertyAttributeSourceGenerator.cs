@@ -73,7 +73,8 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 					mergedClassInformation = semanticValue.ClassInformation;
 				}
 
-				mergedValues[index] = new AttachedBindablePropertySemanticValues(mergedClassInformation, properties.AsEquatableArray());
+				var stubs = mergedValues[index].SkippedAccessorStubs.AsImmutableArray().AddRange(semanticValue.SkippedAccessorStubs.AsImmutableArray());
+				mergedValues[index] = new AttachedBindablePropertySemanticValues(mergedClassInformation, properties.AsEquatableArray(), stubs.AsEquatableArray());
 				continue;
 			}
 
@@ -109,7 +110,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 	static void ExecuteTypeOutput(SourceProductionContext context, AttachedBindablePropertyTypeOutput typeOutput)
 	{
-		if (typeOutput.SemanticValues.BindableProperties.AsSpan().IsEmpty)
+		if (typeOutput.SemanticValues.BindableProperties.AsSpan().IsEmpty && typeOutput.SemanticValues.SkippedAccessorStubs.AsSpan().IsEmpty)
 		{
 			return;
 		}
@@ -170,6 +171,11 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			{
 				GenerateAttachedBindableProperty(sb, in info, fullDeclaringType);
 			}
+		}
+
+		foreach (var skippedAccessorStub in value.SkippedAccessorStubs)
+		{
+			sb.Append(skippedAccessorStub.Declaration).Append("\n\n");
 		}
 
 		AppendStaticConstructorAssigningDeclaredFields(sb, value, fullDeclaringType);
@@ -502,16 +508,26 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		var attachedBindablePropertyModels = ImmutableArray.CreateBuilder<AttachedBindablePropertyModel>(attributes.Length);
 		var allHostAttributes = GetAllAttachedAttributesOfHost(classSymbol, cancellationToken);
 
+		var skippedAccessorStubs = ImmutableArray.CreateBuilder<SkippedPropertyStub>();
+
 		foreach (var attributeData in attributes)
 		{
-			if (GeneratorTargetDeclarations.DoesAttachedGeneratorUse(attributeData, classSymbol, cancellationToken)
-				&& TryCreateAttachedBindablePropertyModel(attributeData, classSymbol, allHostAttributes, semanticModel, cancellationToken, out var model))
+			if (!GeneratorTargetDeclarations.DoesAttachedGeneratorUse(attributeData, classSymbol, cancellationToken))
+			{
+				continue;
+			}
+
+			if (TryCreateAttachedBindablePropertyModel(attributeData, classSymbol, allHostAttributes, semanticModel, cancellationToken, out var model))
 			{
 				attachedBindablePropertyModels.Add(model);
 			}
+			else if (attributeData.ConstructorArguments.FirstOrDefault().Value is string skippedPropertyName && AttachedBindablePropertyRules.IsValidAttachedPropertyName(skippedPropertyName))
+			{
+				skippedAccessorStubs.AddRange(SkippedAccessorStubs.Create(classSymbol, skippedPropertyName, allHostAttributes));
+			}
 		}
 
-		return new(classInfo, attachedBindablePropertyModels.ToImmutable());
+		return new(classInfo, attachedBindablePropertyModels.ToImmutable(), skippedAccessorStubs.ToImmutable());
 	}
 
 	static bool ShouldPostpendNullableToType(ITypeSymbol typeSymbol, bool isDeclaringTypeNullable)

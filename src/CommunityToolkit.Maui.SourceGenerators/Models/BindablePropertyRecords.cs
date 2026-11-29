@@ -76,6 +76,12 @@ public record SkippedPropertyStub(string Declaration, bool NeedsUnsafeHost);
 
 public record BindablePropertyTypeOutput(string HintName, BindablePropertySemanticValues SemanticValues);
 
-public record AttachedBindablePropertySemanticValues(ClassInformation ClassInformation, EquatableArray<AttachedBindablePropertyModel> BindableProperties);
+public record AttachedBindablePropertySemanticValues(ClassInformation ClassInformation, EquatableArray<AttachedBindablePropertyModel> BindableProperties, EquatableArray<SkippedPropertyStub> SkippedAccessorStubs)
+{
+	public AttachedBindablePropertySemanticValues(ClassInformation classInformation, EquatableArray<AttachedBindablePropertyModel> bindableProperties)
+		: this(classInformation, bindableProperties, ImmutableArray<SkippedPropertyStub>.Empty)
+	{
+	}
+}
 
 public record AttachedBindablePropertyTypeOutput(string HintName, AttachedBindablePropertySemanticValues SemanticValues);
