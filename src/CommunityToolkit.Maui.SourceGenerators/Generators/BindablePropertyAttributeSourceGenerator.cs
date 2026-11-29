@@ -79,13 +79,15 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			}
 
 			var bindableProperties = ImmutableArray.CreateBuilder<BindablePropertyModel>();
+			var skippedPropertyStubs = ImmutableArray.CreateBuilder<string>();
 			foreach (var value in values)
 			{
 				bindableProperties.AddRange(value.BindableProperties.AsImmutableArray());
+				skippedPropertyStubs.AddRange(value.SkippedPropertyStubs.AsImmutableArray());
 			}
 
 			var combinedClassInfo = new ClassInformation(className, values[0].ClassInformation.DeclaredAccessibility, containingNamespace, containingTypes, genericTypeParameters, values[0].ClassInformation.ContainingTypeKeywords, values[0].ClassInformation.TypeIdentity, values[0].ClassInformation.HostKeyword);
-			typeOutputs.Add(new BindablePropertyTypeOutput(hintNames[typeIdentity], new BindablePropertySemanticValues(combinedClassInfo, bindableProperties.ToImmutable())));
+			typeOutputs.Add(new BindablePropertyTypeOutput(hintNames[typeIdentity], new BindablePropertySemanticValues(combinedClassInfo, bindableProperties.ToImmutable(), skippedPropertyStubs.ToImmutable())));
 		}
 
 		return typeOutputs.ToImmutable();
@@ -93,7 +95,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 	static void ExecuteTypeOutput(SourceProductionContext context, BindablePropertyTypeOutput typeOutput)
 	{
-		if (typeOutput.SemanticValues.BindableProperties.AsSpan().IsEmpty)
+		if (typeOutput.SemanticValues.BindableProperties.AsSpan().IsEmpty && typeOutput.SemanticValues.SkippedPropertyStubs.AsSpan().IsEmpty)
 		{
 			return;
 		}
@@ -171,6 +173,11 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			}
 
 			GenerateProperty(sb, in info);
+		}
+
+		foreach (var skippedPropertyStub in value.SkippedPropertyStubs)
+		{
+			sb.Append(skippedPropertyStub).Append("\n\n");
 		}
 
 		AppendStaticConstructor(sb, value, bindablePropertyInitHelpersClassName);
@@ -448,7 +455,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 		if (BindablePropertyRules.GetBlockingDiagnostic(propertySymbol, propertyDeclarationSyntax, cancellationToken) is not null)
 		{
-			return new(propertyInfo, ImmutableArray<BindablePropertyModel>.Empty);
+			return CreateSkippedValues(propertyInfo, propertySymbol, propertyDeclarationSyntax);
 		}
 
 		var doesContainNewKeyword = HasNewKeyword(propertyDeclarationSyntax);
@@ -461,7 +468,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, propertySymbol.ContainingType.Name, null, needsExpressions: true, cancellationToken);
 		if (!callbacks.CanBeGenerated)
 		{
-			return new(propertyInfo, ImmutableArray<BindablePropertyModel>.Empty);
+			return CreateSkippedValues(propertyInfo, propertySymbol, propertyDeclarationSyntax);
 		}
 
 		// Resolve initializer expression to a fully qualified string for use as defaultValue
@@ -489,6 +496,11 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 		return new(propertyInfo, ImmutableArray.Create(bindablePropertyModel));
 	}
+
+	static BindablePropertySemanticValues CreateSkippedValues(in ClassInformation propertyInfo, IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax) =>
+		SkippedPropertyStub.TryCreate(propertySymbol, propertyDeclarationSyntax, out var stub)
+			? new(propertyInfo, ImmutableArray<BindablePropertyModel>.Empty, ImmutableArray.Create(stub))
+			: new(propertyInfo, ImmutableArray<BindablePropertyModel>.Empty);
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static bool HasNewKeyword(PropertyDeclarationSyntax syntax)
@@ -663,7 +675,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 	// Roslyn writes the ranks of nested arrays in the right order (int[][,] is not int[,][]), which concatenating element type and rank gets wrong; the error message format would write multi-dimensional arrays as int[*,*].
 	// Roslyn's display does not escape contextual keywords (file, required, scoped) used as a type parameter name.
-	static string GetFormattedReturnType(ITypeSymbol typeSymbol) =>
+	internal static string GetFormattedReturnType(ITypeSymbol typeSymbol) =>
 		string.Concat(typeSymbol.ToDisplayParts(returnTypeFormat).Select(static part => part.Kind is SymbolDisplayPartKind.TypeParameterName && !part.ToString().StartsWith("@", StringComparison.Ordinal) ? GeneratedTypeNames.EscapeIdentifier(part.ToString()) : part.ToString()));
 
 	// typeof(dynamic) is CS1962: at run time a dynamic property is an object property

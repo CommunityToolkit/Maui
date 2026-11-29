@@ -83,7 +83,13 @@ static partial class GeneratedCodeCompilation
 				.Select(static diagnostic => new ReportedDiagnostic(diagnostic.Id, diagnostic.ToString(), diagnostic.Severity, GetFilePath(diagnostic), diagnostic.Location.GetLineSpan().Span))
 				.ToList();
 
-			return new GeneratedCodeResult(generatedSources, diagnostics, allDiagnostics);
+			// csc stops before it collects analyzer diagnostics when parsing or declaring types already failed.
+			var hasParseOrDeclarationErrors = outputCompilation.GetParseDiagnostics(cancellationToken).Concat(outputCompilation.GetDeclarationDiagnostics(cancellationToken)).Any(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error);
+			var commandLineBuildDiagnostics = hasParseOrDeclarationErrors
+				? allDiagnostics.Where(diagnostic => !analyzerDiagnostics.Any(analyzerDiagnostic => analyzerDiagnostic.Id == diagnostic.Id && analyzerDiagnostic.ToString() == diagnostic.Text)).ToList()
+				: allDiagnostics;
+
+			return new GeneratedCodeResult(generatedSources, diagnostics, allDiagnostics, commandLineBuildDiagnostics);
 		}
 		finally
 		{
@@ -189,7 +195,8 @@ sealed record ReportedDiagnostic(string Id, string Text, DiagnosticSeverity Seve
 /// <param name="Sources">The generated files, keyed by generator folder and file name.</param>
 /// <param name="Findings">Errors anywhere, plus warnings and worse in generated files and from generators; warnings in the user's files are dropped.</param>
 /// <param name="AllDiagnostics">Every diagnostic of the compilation and the generators, including user-file warnings and info.</param>
-sealed record GeneratedCodeResult(IReadOnlyDictionary<string, string> Sources, IReadOnlyList<ReportedDiagnostic> Findings, IReadOnlyList<ReportedDiagnostic> AllDiagnostics)
+/// <param name="CommandLineBuildDiagnostics">What `dotnet build` prints: the same as <paramref name="AllDiagnostics"/>, without the analyzers' diagnostics when parsing or declaring types already failed.</param>
+sealed record GeneratedCodeResult(IReadOnlyDictionary<string, string> Sources, IReadOnlyList<ReportedDiagnostic> Findings, IReadOnlyList<ReportedDiagnostic> AllDiagnostics, IReadOnlyList<ReportedDiagnostic> CommandLineBuildDiagnostics)
 {
 	public IReadOnlyList<string> Diagnostics => [.. Findings.Select(static finding => finding.Text)];
 

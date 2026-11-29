@@ -1,4 +1,5 @@
-﻿using CommunityToolkit.Maui.SourceGenerators.Helpers;
+﻿using System.Collections.Immutable;
+using CommunityToolkit.Maui.SourceGenerators.Helpers;
 
 namespace CommunityToolkit.Maui.SourceGenerators.Models;
 
@@ -61,7 +62,13 @@ public record AttachedBindablePropertyModel(string PropertyName, string Formatte
 	                                                        """;
 }
 
-public record BindablePropertySemanticValues(ClassInformation ClassInformation, EquatableArray<BindablePropertyModel> BindableProperties);
+public record BindablePropertySemanticValues(ClassInformation ClassInformation, EquatableArray<BindablePropertyModel> BindableProperties, EquatableArray<string> SkippedPropertyStubs)
+{
+	public BindablePropertySemanticValues(ClassInformation classInformation, EquatableArray<BindablePropertyModel> bindableProperties)
+		: this(classInformation, bindableProperties, ImmutableArray<string>.Empty)
+	{
+	}
+}
 
 public record BindablePropertyTypeOutput(string HintName, BindablePropertySemanticValues SemanticValues);
 
