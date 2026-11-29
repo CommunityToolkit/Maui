@@ -121,7 +121,7 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 	}
 
 	[Fact]
-	public void ReturnToUnderlyingValue_SettledByAPropertyChangedHandlerInsideItsOwnWrite_LetsTheBindingFollowItsSource()
+	public void ReturnToUnderlyingValue_SettledByAPropertyChangedHandlerInsideAFrame_LetsTheBindingFollowItsSource()
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var source = BindOneWayAndGetSource(view, VisualElement.ScaleProperty);
@@ -154,7 +154,7 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 	}
 
 	[Fact]
-	public void ReturnToUnderlyingValue_SettledByAPropertyChangedHandlerInsideItsOwnWrite_LetsTheBindingKeepFollowingItsSourceInTheNextRun()
+	public void ReturnToUnderlyingValue_SettledByAPropertyChangedHandlerInsideAFrame_LetsTheBindingKeepFollowingItsSourceInTheNextRun()
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var source = BindOneWayAndGetSource(view, VisualElement.ScaleProperty);
@@ -186,7 +186,7 @@ public class AnimatedValueWriterTests : BaseAnimationTest
 	}
 
 	[Fact]
-	public void ReturnToUnderlyingValue_SettledInsideItsOwnWrite_WritesOnlyAfterThatWriteHasReturned()
+	public void ReturnToUnderlyingValue_SettledInsideAFrame_WritesOnlyAfterTheFramesWriteHasReturned()
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var tracker = AnimatedPropertyTracker.GetOrCreate(view, VisualElement.ScaleProperty);

@@ -250,7 +250,7 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 		or StartingValueSource.TwoWayBindingThatRoundsBackWhoseSourcePostsPropertyChanged;
 
 	// Every other write of these rows is a nested write inside one of the run's frames, or writes again between frames the value the view shows,
-	// so a translation's frames keep adding their offsets to the original value (AnimationWriteContract.md, translation frames)
+	// so a translation's frames keep adding their offsets to the original value (AnimationWriteContract.md, Translation frames)
 	public bool IsJudgedByTheTranslationFrameRule => MatrixAnimations.GetKind(Animation) is AnimatedPropertyKind.Translation && SecondWrite is OtherWrite.None && Family is "A" or "G" or "I" or "M" or "P" or "Q"
 		&& Write is OtherWrite.None or OtherWrite.HandlerWritesTheValueItWasTold or OtherWrite.HandlerClampsFrames or OtherWrite.HandlerRejectsFramesWithThePreviousValue or OtherWrite.HandlerRoundsFramesToAGrid
 			or OtherWrite.HandlerRoundsTheTranslationInsideTheRotationsPropertyChanged or OtherWrite.HandlerWritesTheValueItWasToldOneRoundingStepOff or OtherWrite.HandlerMirrorsToPixelsAndWritesBackARoundTripThatDiffers or OtherWrite.HandlerSetsAFrameFartherThenTheNextWithinRoundOff
@@ -1010,8 +1010,8 @@ static class MatrixScenarios
 		}
 	}
 
-	// The restore of the keyframe animation that another keyframe animation replaces settles only once the replacing keyframe animation's aborts returned, so a ScaleAnimation or RotateAnimation that its
-	// PropertyChanged starts starts inside that keyframe animation's start, which stops it (AnimationWriteContract.md, Stopped)
+	// The restore of the keyframe animation that another keyframe animation replaces settles only once the replacing keyframe animation's aborts returned, so a ScaleAnimation or RotateAnimation started from its
+	// PropertyChanged begins inside that keyframe animation's start, which stops it (AnimationWriteContract.md, Stopped)
 	static void AddScaleOrRotateRunStartedInsideAKeyframeAnimationsStartScenarios(List<MatrixScenario> scenarios)
 	{
 		(MatrixAnimation Replaced, MatrixAnimation Replacing, MatrixAnimation ScaleOrRotateRun)[] keyframeAnimations =

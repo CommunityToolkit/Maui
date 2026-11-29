@@ -1168,7 +1168,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			}, () => "the run ended without a write in the middle of the run");
 
 			// Its nested writes in the run's later frames decide the end: two in a row make the run write the source's value again, which it keeps; else its last nested write stays (limit L10)
-			var expectedEnd = source.HasChangedTwoValuesInARow ? sourcesValue : source.LastNestedValueOfAnotherValue ?? sourcesValue;
+			var expectedEnd = source.HasChangedTwoValuesInARow ? sourcesValue : source.LastChangedValue ?? sourcesValue;
 			AssertThePeakPropertyIs(view, expectedEnd, $"after a TwoWay binding whose source rounds every value was set inside a frame's PropertyChanged ({source})");
 			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a TwoWay binding whose source rounds every value was set inside a frame's PropertyChanged");
 			Assert.True(source.Value.Equals((double)view.GetValue(PeakProperty)), $"The source holds {source.Value}, but the view's {PeakProperty.PropertyName} is {view.GetValue(PeakProperty)}.");
@@ -1209,7 +1209,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 		await RunLoadedAsync(view, async (handler, _) =>
 		{
-			view.PropertyChanged += WriteTheNextChangeAgainOnce;
+			view.PropertyChanged += SetTheSameValueOnceInsideTheNextChange;
 
 			try
 			{
@@ -1223,7 +1223,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			}
 			finally
 			{
-				view.PropertyChanged -= WriteTheNextChangeAgainOnce;
+				view.PropertyChanged -= SetTheSameValueOnceInsideTheNextChange;
 			}
 
 			Assert.False(double.IsNaN(nestedValue), "No change came after the app's write.");
@@ -1236,7 +1236,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a later Style");
 		});
 
-		void WriteTheNextChangeAgainOnce(object? sender, PropertyChangedEventArgs e)
+		void SetTheSameValueOnceInsideTheNextChange(object? sender, PropertyChangedEventArgs e)
 		{
 			if (hasTheAppWritten && double.IsNaN(nestedValue) && e.PropertyName == PeakProperty.PropertyName && (double)view.GetValue(PeakProperty) != appsValue)
 			{
@@ -1645,7 +1645,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 		await RunLoadedAsync(view, async (handler, _) =>
 		{
-			view.PropertyChanged += WriteTheNextChangeAgainOnce;
+			view.PropertyChanged += SetTheSameValueOnceInsideTheNextChange;
 
 			try
 			{
@@ -1659,7 +1659,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			}
 			finally
 			{
-				view.PropertyChanged -= WriteTheNextChangeAgainOnce;
+				view.PropertyChanged -= SetTheSameValueOnceInsideTheNextChange;
 			}
 
 			Assert.False(double.IsNaN(nestedValue), "No change came after the BindingContext was switched.");
@@ -1672,7 +1672,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			AssertInSyncWithTheLastPropertyChanged(handler, view, lastNotifiedValue, "after a later Style");
 		});
 
-		void WriteTheNextChangeAgainOnce(object? sender, PropertyChangedEventArgs e)
+		void SetTheSameValueOnceInsideTheNextChange(object? sender, PropertyChangedEventArgs e)
 		{
 			if (hasSwitched && double.IsNaN(nestedValue) && e.PropertyName == PeakProperty.PropertyName && (double)view.GetValue(PeakProperty) != plainItemsValue)
 			{
@@ -2245,7 +2245,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			}
 
 			// A handler that also writes the values it leaves unchanged makes an equal write inside the end write, which tells it from a TwoWay binding only once it left
-			// a value unchanged between two nested writes (limit L11): from then on the end is the value it sets for the original value, until then its last value that changed the value
+			// a value unchanged between two nested writes (limit L11): from then on the end is the value it sets for the original value, until then the last value it changed
 			var expectedEnd = log.HasLeftAValueUnchangedBetweenTwoNestedWrites ? originalValue : log.LastNestedValue ?? originalValue;
 			var moment = FormattableString.Invariant($"after a run stopped by {(isTheFirstRunStoppedByAnAnimationBehavior ? "an AnimationBehavior" : "its token")} whose restore started the animation again, stopped at its first frame (run {runStartedInTheRestoreTask.Status}), under a handler that clamped {log.NestedWrites} frame(s) and {(doesTheHandlerWriteEveryValue ? "writes every value" : "writes only the values it changes")} ({log})");
 			Assert.True(log.LastNestedValue is not null, "The handler never clamped a frame.");
@@ -2337,8 +2337,8 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 	protected abstract TAnimation CreateAnimation();
 
-	// The restore of the Bounce that a keyframe animation replaces settles only once the keyframe animation's aborts returned, so a ScaleAnimation or RotateAnimation that its PropertyChanged
-	// starts starts inside the keyframe animation's start, which stops it (AnimationWriteContract.md, Stopped)
+	// The restore of the Bounce that a keyframe animation replaces settles only once the keyframe animation's aborts returned, so a ScaleAnimation or RotateAnimation started from its PropertyChanged
+	// begins inside the keyframe animation's start, which stops it (AnimationWriteContract.md, Stopped)
 	protected async Task AssertAScaleOrRotateRunStartedInTheRestoreOfAReplacedBounceIsStoppedAsync(BindableProperty scaleOrRotateRunsProperty, Func<BaseAnimation> createScaleOrRotateRun)
 	{
 		SetupBuilder();
@@ -2394,7 +2394,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 	}
 
 	// A keyframe animation that app code starts while a ScaleAnimation or RotateAnimation of its property runs stops that animation and returns the view to the value before that animation started
-	protected async Task AssertAKeyframeAnimationStartedWhileAScaleOrRotateRunRunsStopsItAndReturnsToTheValueBeforeItAsync(BindableProperty scaleOrRotateRunsProperty, Func<BaseAnimation> createScaleOrRotateRun)
+	protected async Task AssertAKeyframeAnimationStartedDuringAScaleOrRotateRunStopsItAndReturnsToTheValueBeforeItAsync(BindableProperty scaleOrRotateRunsProperty, Func<BaseAnimation> createScaleOrRotateRun)
 	{
 		SetupBuilder();
 
@@ -2853,7 +2853,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 		public bool HasChangedTwoValuesInARow => wasEachNestedWriteAnotherValue.Zip(wasEachNestedWriteAnotherValue.Skip(1)).Any(pair => pair.First && pair.Second);
 
-		public double? LastNestedValueOfAnotherValue { get; private set; }
+		public double? LastChangedValue { get; private set; }
 
 		public double Value
 		{
@@ -2875,14 +2875,14 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 				// One rounding step off is the run's own value written back (AnimationWriteContract.md L2)
 				var isAnotherValue = Math.Abs(roundedValue - value) > 1e-12 * Math.Max(1, Math.Max(Math.Abs(roundedValue), Math.Abs(value)));
 				wasEachNestedWriteAnotherValue.Add(isAnotherValue);
-				LastNestedValueOfAnotherValue = isAnotherValue ? roundedValue : LastNestedValueOfAnotherValue;
+				LastChangedValue = isAnotherValue ? roundedValue : LastChangedValue;
 				Value = roundedValue;
 			}
 		}
 
 		public double Round(double value) => Math.Round(value * stepsPerUnit) / stepsPerUnit;
 
-		public override string ToString() => FormattableString.Invariant($"nested writes of another value {string.Join(string.Empty, wasEachNestedWriteAnotherValue.Select(isAnotherValue => isAnotherValue ? 'A' : '-'))}, last {LastNestedValueOfAnotherValue}");
+		public override string ToString() => FormattableString.Invariant($"nested writes of another value {string.Join(string.Empty, wasEachNestedWriteAnotherValue.Select(isAnotherValue => isAnotherValue ? 'A' : '-'))}, last {LastChangedValue}");
 	}
 
 	sealed class ValueSource : INotifyPropertyChanged

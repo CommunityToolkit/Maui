@@ -86,7 +86,7 @@ sealed class AnimatedValueWriter
 	double? valueLeftByTheFirstEqualWriteAfterAnExternalWrite;
 	bool hasAnExternalWriteLandedSinceTheLastEqualWrite;
 
-	// A TwoWay binding whose source converts each value, or a handler that changes each frame, sets another value in the nested writes of two changed values in a row: it changes every value,
+	// A TwoWay binding whose source converts each value, or a handler that changes each frame, sets another value inside the writes of two changed values in a row: it changes every value,
 	// so its nested writes leave the underlying value alone, and the run ends with an end write of the value from before them (AnimationWriteContract.md, External write)
 	bool doesAHandlerOrBindingChangeEveryValue;
 	int changedValuesWithANestedWriteOfAnotherValueInARow;

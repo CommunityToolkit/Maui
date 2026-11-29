@@ -4,7 +4,7 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Animations;
 
-// A translation adds its offsets to an external value, never to a nested write of its own frame, which already holds the run's offset (AnimationWriteContract.md, translation frames)
+// A translation adds its offsets to an external value, never to a nested write of its own frame, which already holds the run's offset (AnimationWriteContract.md, Translation frames)
 public class TranslationRoundedInsideItsFramesTests : BaseAnimationTest
 {
 	const double halfPixel = 0.5;
@@ -36,10 +36,10 @@ public class TranslationRoundedInsideItsFramesTests : BaseAnimationTest
 		rig.PumpUntil(() => runTask.IsCompleted && rig.View.GetTickingAnimationCount() is 0);
 		rig.PumpQuietFrames();
 
-		var description = FormattableString.Invariant($"{animation}: original {originalValue}, keyframe range [{lowestOffset}, {highestOffset}], rounded frames {rounder.RoundedFrameCount}, last rounded value {rounder.LastNestedValue}, {rig.DescribeSync(property)}; frames {string.Join(", ", notifiedValues)}");
+		var description = FormattableString.Invariant($"{animation}: original {originalValue}, keyframe range [{lowestOffset}, {highestOffset}], rounded frames {rounder.RoundedFrameCount}, last rounded value {rounder.LastRoundedValue}, {rig.DescribeSync(property)}; frames {string.Join(", ", notifiedValues)}");
 		Assert.True(rounder.RoundedFrameCount > 0, "the handler must round a frame: " + description);
 		AssertWithinTheKeyframeRange(notifiedValues, originalValue, lowestOffset, highestOffset, halfPixel, description);
-		Assert.True(rig.GetValue(property) == rounder.LastNestedValue, "the run ends at the value the external write left (AnimationWriteContract.md P2-external-write): " + description);
+		Assert.True(rig.GetValue(property) == rounder.LastRoundedValue, "the run ends at the value the external write left (AnimationWriteContract.md P2-external-write): " + description);
 		Assert.True(rig.IsInSync(property), description);
 		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
 		Assert.Empty(rig.EscapedExceptions);
@@ -63,10 +63,10 @@ public class TranslationRoundedInsideItsFramesTests : BaseAnimationTest
 		rig.PumpUntil(() => runTask.IsCompleted && rig.View.GetTickingAnimationCount() is 0);
 		rig.PumpQuietFrames();
 
-		var description = FormattableString.Invariant($"Wobble: original {originalValue}, keyframe range [{lowestOffset}, {highestOffset}], rounded frames {rounder.RoundedFrameCount}, last rounded value {rounder.LastNestedValue}, {rig.DescribeSync(property)}; frames {string.Join(", ", notifiedValues)}");
+		var description = FormattableString.Invariant($"Wobble: original {originalValue}, keyframe range [{lowestOffset}, {highestOffset}], rounded frames {rounder.RoundedFrameCount}, last rounded value {rounder.LastRoundedValue}, {rig.DescribeSync(property)}; frames {string.Join(", ", notifiedValues)}");
 		Assert.True(rounder.RoundedFrameCount > 0, "the handler must round a frame: " + description);
 		AssertWithinTheKeyframeRange(notifiedValues, originalValue, lowestOffset, highestOffset, halfPixel, description);
-		Assert.True(rig.GetValue(property) == rounder.LastNestedValue, "the run ends at the value the external write left (AnimationWriteContract.md P2-external-write): " + description);
+		Assert.True(rig.GetValue(property) == rounder.LastRoundedValue, "the run ends at the value the external write left (AnimationWriteContract.md P2-external-write): " + description);
 		Assert.True(rig.IsInSync(property), description);
 		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
 		Assert.Empty(rig.EscapedExceptions);
@@ -194,7 +194,7 @@ public class TranslationRoundedInsideItsFramesTests : BaseAnimationTest
 
 		public int RoundedFrameCount { get; private set; }
 
-		public double LastNestedValue { get; private set; } = double.NaN;
+		public double LastRoundedValue { get; private set; } = double.NaN;
 
 		void RoundToHalfPixels(object? sender, PropertyChangedEventArgs e)
 		{
@@ -209,7 +209,7 @@ public class TranslationRoundedInsideItsFramesTests : BaseAnimationTest
 			if (valueOnTheGrid != value)
 			{
 				RoundedFrameCount++;
-				LastNestedValue = valueOnTheGrid;
+				LastRoundedValue = valueOnTheGrid;
 				view.SetValue(property, valueOnTheGrid);
 			}
 		}

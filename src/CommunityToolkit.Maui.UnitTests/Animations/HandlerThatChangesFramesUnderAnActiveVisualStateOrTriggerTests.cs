@@ -81,7 +81,7 @@ public class HandlerThatChangesFramesUnderAnActiveVisualStateOrTriggerTests : Ba
 
 			var value = rig.GetValue(property);
 
-			if (handler.TryGetNestedValue(value, hasTheStateBeenEntered) is double nestedWrite)
+			if (handler.RecordAndGetNestedValue(value, hasTheStateBeenEntered) is double nestedWrite)
 			{
 				view.SetValue(property, nestedWrite);
 			}
@@ -241,7 +241,7 @@ public class HandlerThatChangesFramesUnderAnActiveVisualStateOrTriggerTests : Ba
 
 		public bool WasTheLastValueSeenChanged { get; private set; }
 
-		public double? TryGetNestedValue(double value, bool isTheStateActive)
+		public double? RecordAndGetNestedValue(double value, bool isTheStateActive)
 		{
 			LastValueSeen = value;
 			var nestedWrite = GetNestedValue(value);

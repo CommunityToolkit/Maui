@@ -1227,7 +1227,7 @@ public class AnimatedValueWriterChainTests : BaseAnimationTest
 
 		hasTheBindingStarted.Should().BeTrue("the binding must start while the run plays");
 		originalValue.Should().NotBe(bindingsValue, "the end must tell the binding's value from the original value");
-		((double)view.GetValue(property)).Should().BeApproximately(bindingsValue, endTolerance, "a run that a binding wrote during ends at the binding's value (AnimationWriteContract.md P2-external-write)");
+		((double)view.GetValue(property)).Should().BeApproximately(bindingsValue, endTolerance, "a run during which a binding wrote ends at the binding's value (AnimationWriteContract.md P2-external-write)");
 		lastNotifiedValue.Should().BeApproximately(bindingsValue, endTolerance, "the platform view must see the value the view reports");
 		source.Value.Should().BeApproximately(bindingsValue, endTolerance, "a TwoWay binding's source must hold the value the view shows");
 

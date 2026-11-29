@@ -12,14 +12,14 @@ public class RunStartedInsideTheEndWriteUnderAHandlerOrBindingThatChangesEveryVa
 {
 	const int frameOfTheEnding = 7;
 
-	public enum HandlerOrBindingThatChangesEveryValue
+	public enum HandlerOrBinding
 	{
 		IntViewModel,
 		RoundingConverter,
 		HandlerThatRoundsEveryValueToAGrid,
 		HandlerThatRoundsOnlyOffGridValues,
 		PlainTwoWayBinding,
-		NoExternalWrite,
+		NoHandlerOrBinding,
 	}
 
 	public enum Ending
@@ -55,17 +55,17 @@ public class RunStartedInsideTheEndWriteUnderAHandlerOrBindingThatChangesEveryVa
 		AndroidTickerThatFiresInsideStartWithNoTimePassed,
 	}
 
-	public static TheoryData<string, HandlerOrBindingThatChangesEveryValue, Ending, SecondRun, string> SameAnimationRows { get; } = BuildSameAnimationRows();
+	public static TheoryData<string, HandlerOrBinding, Ending, SecondRun, string> SameAnimationRows { get; } = BuildSameAnimationRows();
 
-	public static TheoryData<string, string, HandlerOrBindingThatChangesEveryValue, Ending, string> AnotherAnimationRows { get; } = BuildAnotherAnimationRows();
+	public static TheoryData<string, string, HandlerOrBinding, Ending, string> AnotherAnimationRows { get; } = BuildAnotherAnimationRows();
 
 	public static TheoryData<string, Ending, string> ViewModelRows { get; } = BuildViewModelRows();
 
-	public static TheoryData<string, HandlerOrBindingThatChangesEveryValue, Ending, SecondRunStop, FrameTiming> StoppedSecondRunRows { get; } = BuildStoppedSecondRunRows();
+	public static TheoryData<string, HandlerOrBinding, Ending, SecondRunStop, FrameTiming> StoppedSecondRunRows { get; } = BuildStoppedSecondRunRows();
 
 	[Theory]
 	[MemberData(nameof(SameAnimationRows))]
-	public void Animate_SameAnimationStartedInsideTheEndWrite_EndsAtTheValueSetForTheOriginalValue(string animationName, HandlerOrBindingThatChangesEveryValue handlerOrBinding, Ending ending, SecondRun secondRun, string tickerTimingName)
+	public void Animate_SameAnimationStartedInsideTheEndWrite_EndsAtTheValueSetForTheOriginalValue(string animationName, HandlerOrBinding handlerOrBinding, Ending ending, SecondRun secondRun, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		PlayAndAssertTheEnd(animation, secondRun is SecondRun.NoSecondRun ? null : animation, secondRun is SecondRun.AnimationBehaviorTriggeredInTheRestoresPropertyChanged, handlerOrBinding, ending, Enum.Parse<FrameTiming>(tickerTimingName), null);
@@ -75,7 +75,7 @@ public class RunStartedInsideTheEndWriteUnderAHandlerOrBindingThatChangesEveryVa
 	// as it would after more frames; ending at that run's own frame, or at R as a handler value over the handler's nested write, would be the end of a new chain that saw no nested write
 	[Theory]
 	[MemberData(nameof(StoppedSecondRunRows))]
-	public void Animate_SameAnimationStartedInsideTheEndWriteAndStoppedBeforeItsSecondFrame_EndsAtTheValueSetForTheOriginalValue(string animationName, HandlerOrBindingThatChangesEveryValue handlerOrBinding, Ending ending, SecondRunStop secondRunStop, FrameTiming frameTiming)
+	public void Animate_SameAnimationStartedInsideTheEndWriteAndStoppedBeforeItsSecondFrame_EndsAtTheValueSetForTheOriginalValue(string animationName, HandlerOrBinding handlerOrBinding, Ending ending, SecondRunStop secondRunStop, FrameTiming frameTiming)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		PlayAndAssertTheEnd(animation, animation, false, handlerOrBinding, ending, frameTiming, secondRunStop);
@@ -84,7 +84,7 @@ public class RunStartedInsideTheEndWriteUnderAHandlerOrBindingThatChangesEveryVa
 	// A keyframe animation's restore that starts a Fade, Scale or Rotate run of its property, and a Fade, Scale or Rotate run's restore that starts a keyframe animation of its property
 	[Theory]
 	[MemberData(nameof(AnotherAnimationRows))]
-	public void Animate_AnotherAnimationOfThePropertyStartedInsideTheEndWrite_EndsAtTheValueSetForTheOriginalValue(string animationName, string secondRunsAnimationName, HandlerOrBindingThatChangesEveryValue handlerOrBinding, Ending ending, string tickerTimingName)
+	public void Animate_AnotherAnimationOfThePropertyStartedInsideTheEndWrite_EndsAtTheValueSetForTheOriginalValue(string animationName, string secondRunsAnimationName, HandlerOrBinding handlerOrBinding, Ending ending, string tickerTimingName)
 	{
 		PlayAndAssertTheEnd(Enum.Parse<MatrixAnimation>(animationName), Enum.Parse<MatrixAnimation>(secondRunsAnimationName), false, handlerOrBinding, ending, Enum.Parse<FrameTiming>(tickerTimingName), null);
 	}
@@ -138,10 +138,10 @@ public class RunStartedInsideTheEndWriteUnderAHandlerOrBindingThatChangesEveryVa
 		Assert.Empty(rig.EscapedExceptions);
 		Assert.True(rig.IsInSync(property), "P0-a: " + description);
 		Assert.True(viewModel.Value == (int)Math.Round(rig.GetValue(property), MidpointRounding.ToEven), "P0-b: " + description);
-		Assert.True(rig.GetValue(property) == originalValue, "the run ends at the value set for the original value: " + description);
+		Assert.True(rig.GetValue(property) == originalValue, "the run ends at the value the handler or binding sets for the original value: " + description);
 	}
 
-	static void PlayAndAssertTheEnd(MatrixAnimation animation, MatrixAnimation? secondRunsAnimation, bool shouldReactThroughABehavior, HandlerOrBindingThatChangesEveryValue handlerOrBinding, Ending ending, FrameTiming frameTiming, SecondRunStop? secondRunStop)
+	static void PlayAndAssertTheEnd(MatrixAnimation animation, MatrixAnimation? secondRunsAnimation, bool shouldReactThroughABehavior, HandlerOrBinding handlerOrBinding, Ending ending, FrameTiming frameTiming, SecondRunStop? secondRunStop)
 	{
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
 		using var rig = new ManualFrameRig(frameTiming is FrameTiming.TickerFiresOnTheNextFrame ? TickerTiming.TickerFiresOnTheNextFrame : TickerTiming.TickerRestartsInsideStart, shouldStartFromLocalValues: false,
@@ -244,15 +244,15 @@ public class RunStartedInsideTheEndWriteUnderAHandlerOrBindingThatChangesEveryVa
 		// A handler that sets nothing inside the end write ends the run at its own last value (AnimationWriteContract.md, External write)
 		var expectedEnd = handlerOrBinding switch
 		{
-			HandlerOrBindingThatChangesEveryValue.HandlerThatRoundsOnlyOffGridValues => readTheHandlersLastValue() ?? originalValue,
-			HandlerOrBindingThatChangesEveryValue.HandlerThatRoundsEveryValueToAGrid => RoundToTheGrid(originalValue, MatrixValues.GetGridStep(property)),
+			HandlerOrBinding.HandlerThatRoundsOnlyOffGridValues => readTheHandlersLastValue() ?? originalValue,
+			HandlerOrBinding.HandlerThatRoundsEveryValueToAGrid => RoundToTheGrid(originalValue, MatrixValues.GetGridStep(property)),
 			_ => originalValue
 		};
 
 		// Limit L11: until the handler left a frame unchanged, its equal nested write inside an end write looks like a TwoWay binding's write-back, so that end write returns to its last value;
 		// the Fade, Scale or Rotate run started inside the end write writes there too, so its own end write decides
 		var doesTheRestoreDecideTheEnd = !hasTheSecondRunStarted || secondRunsAnimation is not MatrixAnimation startedSecondRunsAnimation || MatrixAnimations.GetKind(startedSecondRunsAnimation) is not AnimatedPropertyKind.FadeScaleOrRotate;
-		var isTheLimitL11Shape = handlerOrBinding is HandlerOrBindingThatChangesEveryValue.HandlerThatRoundsEveryValueToAGrid && (secondRunStop is null
+		var isTheLimitL11Shape = handlerOrBinding is HandlerOrBinding.HandlerThatRoundsEveryValueToAGrid && (secondRunStop is null
 			? doesTheRestoreDecideTheEnd && hadTheHandlerLeftAFrameUnchangedBetweenItsNestedWritesAtTheRestore is false && rig.GetValue(property) == handlersLastValueAtTheRestore
 			: !hasTheHandlerLeftAFrameUnchangedBetweenItsNestedWrites() && rig.GetValue(property) == readTheHandlersLastValue());
 		var description = FormattableString.Invariant($"{animation} then {secondRunsAnimation} ({secondRunStop}), {handlerOrBinding}, {ending}, {frameTiming}: original {originalValue}, value when the ending acted {valueWhenTheEndingActed}, second run started {hasTheSecondRunStarted}, {rig.DescribeSync(property)}, source {readSource()}, handler's last value {readTheHandlersLastValue()} (at the restore {handlersLastValueAtTheRestore}), a frame left unchanged between its nested writes {hasTheHandlerLeftAFrameUnchangedBetweenItsNestedWrites()} (at the restore {hadTheHandlerLeftAFrameUnchangedBetweenItsNestedWritesAtTheRestore}), run {runTask.Status}, second run {secondRunTask?.Status}");
@@ -261,18 +261,18 @@ public class RunStartedInsideTheEndWriteUnderAHandlerOrBindingThatChangesEveryVa
 		Assert.True(secondRunsAnimation is null || hasTheSecondRunStarted || !doesTheRestoreChangeTheValue, "the restore's PropertyChanged came: " + description);
 		Assert.Empty(rig.EscapedExceptions);
 		Assert.True(rig.IsInSync(property), "P0-a: " + description);
-		Assert.True(rig.GetValue(property) == expectedEnd || isTheLimitL11Shape, "the chain ends at the value set for the original value: " + description);
+		Assert.True(rig.GetValue(property) == expectedEnd || isTheLimitL11Shape, "the chain ends at the value the handler or binding sets for the original value: " + description);
 
 		view.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = MatrixValues.GetLaterStyleValue(property) } } };
 		rig.RunPostedWork();
 		Assert.True(rig.IsInSync(property), "P0-a after a later Style: " + rig.DescribeSync(property) + "; " + description);
 	}
 
-	static (double OriginalValue, Func<double> ReadSource, Func<double?> ReadTheHandlersLastValue, Func<bool> HasTheHandlerLeftAFrameUnchangedBetweenItsNestedWrites) SetUpTheHandlerOrBinding(ManualFrameRig rig, BindableProperty property, HandlerOrBindingThatChangesEveryValue handlerOrBinding)
+	static (double OriginalValue, Func<double> ReadSource, Func<double?> ReadTheHandlersLastValue, Func<bool> HasTheHandlerLeftAFrameUnchangedBetweenItsNestedWrites) SetUpTheHandlerOrBinding(ManualFrameRig rig, BindableProperty property, HandlerOrBinding handlerOrBinding)
 	{
 		var view = rig.View;
 		var gridStep = MatrixValues.GetGridStep(property);
-		var originalValue = handlerOrBinding is HandlerOrBindingThatChangesEveryValue.HandlerThatRoundsEveryValueToAGrid or HandlerOrBindingThatChangesEveryValue.HandlerThatRoundsOnlyOffGridValues
+		var originalValue = handlerOrBinding is HandlerOrBinding.HandlerThatRoundsEveryValueToAGrid or HandlerOrBinding.HandlerThatRoundsOnlyOffGridValues
 			? RoundToTheGrid(MatrixValues.GetLocalStartValue(property), gridStep)
 			: Math.Round(MatrixValues.GetLocalStartValue(property));
 		Func<double> readSource = () => double.NaN;
@@ -282,19 +282,19 @@ public class RunStartedInsideTheEndWriteUnderAHandlerOrBindingThatChangesEveryVa
 
 		switch (handlerOrBinding)
 		{
-			case HandlerOrBindingThatChangesEveryValue.IntViewModel:
+			case HandlerOrBinding.IntViewModel:
 				var intViewModel = new IntViewModel { Value = (int)originalValue };
 				view.SetBinding(property, new Binding(nameof(IntViewModel.Value), BindingMode.TwoWay, new ConverterThatCountsItsValues(value => (int)Math.Round(value, MidpointRounding.ToEven), _ => false), source: intViewModel));
 				readSource = () => intViewModel.Value;
 				break;
 
-			case HandlerOrBindingThatChangesEveryValue.RoundingConverter:
+			case HandlerOrBinding.RoundingConverter:
 				var roundingSource = new MatrixBindingSource { Value = originalValue };
 				view.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.TwoWay, new ConverterThatCountsItsValues(value => Math.Round(value), _ => false), source: roundingSource));
 				readSource = () => roundingSource.Value;
 				break;
 
-			case HandlerOrBindingThatChangesEveryValue.PlainTwoWayBinding:
+			case HandlerOrBinding.PlainTwoWayBinding:
 				var plainSource = new MatrixBindingSource { Value = originalValue };
 				view.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.TwoWay, source: plainSource));
 				readSource = () => plainSource.Value;
@@ -307,7 +307,7 @@ public class RunStartedInsideTheEndWriteUnderAHandlerOrBindingThatChangesEveryVa
 
 		rig.RunPostedWork();
 
-		if (handlerOrBinding is HandlerOrBindingThatChangesEveryValue.HandlerThatRoundsEveryValueToAGrid or HandlerOrBindingThatChangesEveryValue.HandlerThatRoundsOnlyOffGridValues)
+		if (handlerOrBinding is HandlerOrBinding.HandlerThatRoundsEveryValueToAGrid or HandlerOrBinding.HandlerThatRoundsOnlyOffGridValues)
 		{
 			view.PropertyChanged += (_, e) =>
 			{
@@ -327,7 +327,7 @@ public class RunStartedInsideTheEndWriteUnderAHandlerOrBindingThatChangesEveryVa
 					handlersLastValue = valueOnTheGrid;
 				}
 
-				if (handlerOrBinding is HandlerOrBindingThatChangesEveryValue.HandlerThatRoundsEveryValueToAGrid || valueOnTheGrid != value)
+				if (handlerOrBinding is HandlerOrBinding.HandlerThatRoundsEveryValueToAGrid || valueOnTheGrid != value)
 				{
 					handlersLastWrite = valueOnTheGrid;
 					view.SetValue(property, valueOnTheGrid);
@@ -364,13 +364,13 @@ public class RunStartedInsideTheEndWriteUnderAHandlerOrBindingThatChangesEveryVa
 
 	static double RoundToTheGrid(double value, double gridStep) => Math.Round(value / gridStep) * gridStep;
 
-	static TheoryData<string, HandlerOrBindingThatChangesEveryValue, Ending, SecondRunStop, FrameTiming> BuildStoppedSecondRunRows()
+	static TheoryData<string, HandlerOrBinding, Ending, SecondRunStop, FrameTiming> BuildStoppedSecondRunRows()
 	{
-		var rows = new TheoryData<string, HandlerOrBindingThatChangesEveryValue, Ending, SecondRunStop, FrameTiming>();
+		var rows = new TheoryData<string, HandlerOrBinding, Ending, SecondRunStop, FrameTiming>();
 
 		foreach (var animation in MatrixAnimations.All)
 		{
-			foreach (var handlerOrBinding in Enum.GetValues<HandlerOrBindingThatChangesEveryValue>())
+			foreach (var handlerOrBinding in Enum.GetValues<HandlerOrBinding>())
 			{
 				foreach (var ending in Enum.GetValues<Ending>().Where(ending => CanEnd(animation, ending)))
 				{
@@ -390,17 +390,17 @@ public class RunStartedInsideTheEndWriteUnderAHandlerOrBindingThatChangesEveryVa
 
 	// A keyframe animation that plays every keyframe at once inside the end write, with the system's animations off or at Length 0 inside Start, queues them all in one drain, where a handler
 	// that writes every value it is shown keeps two different queued values cycling for good: .NET MAUI's own FadeToAsync started inside a write livelocks there the same way
-	static bool DoesMauiKeepTheQueuedKeyframesCycling(MatrixAnimation animation, HandlerOrBindingThatChangesEveryValue handlerOrBinding, SecondRunStop secondRunStop, FrameTiming frameTiming) =>
-		handlerOrBinding is HandlerOrBindingThatChangesEveryValue.HandlerThatRoundsEveryValueToAGrid && MatrixAnimations.GetKind(animation) is not AnimatedPropertyKind.FadeScaleOrRotate
+	static bool DoesMauiKeepTheQueuedKeyframesCycling(MatrixAnimation animation, HandlerOrBinding handlerOrBinding, SecondRunStop secondRunStop, FrameTiming frameTiming) =>
+		handlerOrBinding is HandlerOrBinding.HandlerThatRoundsEveryValueToAGrid && MatrixAnimations.GetKind(animation) is not AnimatedPropertyKind.FadeScaleOrRotate
 		&& (secondRunStop is SecondRunStop.SystemAnimationsSwitchedOffAsItStarts || (secondRunStop is SecondRunStop.LengthOfZero && frameTiming is FrameTiming.TickerRestartsInsideStart));
 
-	static TheoryData<string, HandlerOrBindingThatChangesEveryValue, Ending, SecondRun, string> BuildSameAnimationRows()
+	static TheoryData<string, HandlerOrBinding, Ending, SecondRun, string> BuildSameAnimationRows()
 	{
-		var rows = new TheoryData<string, HandlerOrBindingThatChangesEveryValue, Ending, SecondRun, string>();
+		var rows = new TheoryData<string, HandlerOrBinding, Ending, SecondRun, string>();
 
 		foreach (var animation in MatrixAnimations.All)
 		{
-			foreach (var handlerOrBinding in Enum.GetValues<HandlerOrBindingThatChangesEveryValue>())
+			foreach (var handlerOrBinding in Enum.GetValues<HandlerOrBinding>())
 			{
 				foreach (var ending in Enum.GetValues<Ending>().Where(ending => CanEnd(animation, ending)))
 				{
@@ -418,15 +418,15 @@ public class RunStartedInsideTheEndWriteUnderAHandlerOrBindingThatChangesEveryVa
 		return rows;
 	}
 
-	static TheoryData<string, string, HandlerOrBindingThatChangesEveryValue, Ending, string> BuildAnotherAnimationRows()
+	static TheoryData<string, string, HandlerOrBinding, Ending, string> BuildAnotherAnimationRows()
 	{
-		var rows = new TheoryData<string, string, HandlerOrBindingThatChangesEveryValue, Ending, string>();
+		var rows = new TheoryData<string, string, HandlerOrBinding, Ending, string>();
 
 		foreach (var animation in MatrixAnimations.All)
 		{
 			foreach (var secondRun in MatrixAnimations.GetAnimationsSharingThePrimaryProperty(animation).Where(secondRun => MatrixAnimations.GetPrimaryProperty(secondRun) == MatrixAnimations.GetPrimaryProperty(animation)))
 			{
-				foreach (var handlerOrBinding in Enum.GetValues<HandlerOrBindingThatChangesEveryValue>())
+				foreach (var handlerOrBinding in Enum.GetValues<HandlerOrBinding>())
 				{
 					foreach (var ending in Enum.GetValues<Ending>().Where(ending => CanEnd(animation, ending)))
 					{

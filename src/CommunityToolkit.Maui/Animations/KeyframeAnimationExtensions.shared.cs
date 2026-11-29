@@ -10,7 +10,7 @@ static class KeyframeAnimationExtensions
 	// One handle for every keyframe animation: a view runs one at a time, so no run reads another run's keyframe values as the view's original values
 	internal const string AnimationHandle = "CommunityToolkit.Maui.Animations.KeyframeAnimation";
 
-	// A Fade, Scale or Rotate run that starts while a run animates one of its properties must stop that run, which the run's own handle cannot tell
+	// A Fade, Scale or Rotate run that starts while a keyframe animation animates one of its properties must stop that keyframe animation, which the shared keyframe handle alone cannot tell
 	static readonly ConditionalWeakTable<VisualElement, RunningRun> runningRuns = new();
 
 	public static async Task AnimateKeyframesAsync(this VisualElement view, IReadOnlyList<BindableProperty> animatedProperties,
@@ -76,7 +76,7 @@ static class KeyframeAnimationExtensions
 			}
 		});
 
-		StopTheToolkitsFadeScaleAndRotateRunsStartedInsideTheAborts(view, animatedProperties);
+		StopTheToolkitsScaleAndRotateRunsStartedInsideTheAborts(view, animatedProperties);
 
 		// The trackers, not the current values, know the original values while an animation of the same property, such as a ScaleAnimation, runs or was interrupted
 		var trackers = new AnimatedPropertyTracker[animatedProperties.Count];
@@ -221,7 +221,7 @@ static class KeyframeAnimationExtensions
 
 	// A replaced run settles, and app code continues, inside these aborts, so either can start a ScaleAnimation or RotateAnimation
 	// this run must stop (AnimationWriteContract.md, Stopped)
-	static void StopTheToolkitsFadeScaleAndRotateRunsStartedInsideTheAborts(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties)
+	static void StopTheToolkitsScaleAndRotateRunsStartedInsideTheAborts(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties)
 	{
 		foreach (var property in animatedProperties)
 		{
@@ -319,7 +319,7 @@ static class KeyframeAnimationExtensions
 
 				// A run that replaced this one on the property returns it when it ends; returning it now would undo what that run's start already set, such as Swing's anchor.
 				// A keyframe animation that started inside this run's start gets the handle with an earlier tracker id
-				else if (!trackers[i].HasALaterRunStarted(animationIds[i]) && runThatReplacedIt?.AnimatedProperties.Contains(animatedProperties[i]) is not true)
+				else if (!trackers[i].HasALaterRunReplacedIt(animationIds[i]) && runThatReplacedIt?.AnimatedProperties.Contains(animatedProperties[i]) is not true)
 				{
 					trackers[i].TryReturnToUnderlyingValue();
 				}

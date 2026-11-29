@@ -10,14 +10,14 @@ namespace CommunityToolkit.Maui.UnitTests.Animations;
 // write of the value from before those nested writes, and whatever the nested write of that end write sets is the end (AnimationWriteContract.md, External write)
 public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 {
-	const int frameOfTheOtherWrite = 3;
+	const int frameOfTheExternalWrite = 3;
 	const int frameOfTheCancellation = 7;
 	const int frameOfTheRemoval = 4;
 	const int frameOfTheRunStartedInsideAFrame = 7;
 	const int frameOfTheNestedRunsStart = 3;
 	const int framesBeforeTheNestedRunIsCancelled = 7;
 
-	public enum SourceThatChangesEveryValue
+	public enum TwoWaySource
 	{
 		ConverterThatRoundsToWholeNumbers,
 		IntViewModel,
@@ -104,7 +104,7 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 		TokenCancelledBetweenFrames,
 	}
 
-	public static TheoryData<string, SourceThatChangesEveryValue, Setup, Ending, string> SourceRows { get; } = BuildSourceRows();
+	public static TheoryData<string, TwoWaySource, Setup, Ending, string> SourceRows { get; } = BuildSourceRows();
 
 	public static TheoryData<string, HandlerEnding, string> HandlerRows { get; } = BuildHandlerRows();
 
@@ -114,33 +114,33 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 
 	public static TheoryData<string, FrameHandler, PlainTwoWayStart, NestedRun, NestedRunEnding, string> HandlerUnderAPlainTwoWayBindingWithANestedRunRows { get; } = BuildHandlerUnderAPlainTwoWayBindingWithANestedRunRows();
 
-	public static TheoryData<string, SourceThatChangesEveryValue, LowerValue, OtherWriteInsideAFrame, int, Ending, string> OtherWriteInsideAFrameRows { get; } = BuildOtherWriteInsideAFrameRows();
+	public static TheoryData<string, TwoWaySource, LowerValue, OtherWriteInsideAFrame, int, Ending, string> OtherWriteInsideAFrameRows { get; } = BuildOtherWriteInsideAFrameRows();
 
-	public static TheoryData<string, SourceThatChangesEveryValue, LowerValue, Ending, string> RemovedBindingRows { get; } = BuildRemovedBindingRows();
+	public static TheoryData<string, TwoWaySource, LowerValue, Ending, string> RemovedBindingRows { get; } = BuildRemovedBindingRows();
 
-	public static TheoryData<string, SourceThatChangesEveryValue, string> RunStartedInsideAFrameRows { get; } = BuildRunStartedInsideAFrameRows();
+	public static TheoryData<string, TwoWaySource, string> RunStartedInsideAFrameRows { get; } = BuildRunStartedInsideAFrameRows();
 
-	public static TheoryData<string, SourceThatChangesEveryValue, string> CancelledAfterTheFirstChangedValueRows { get; } = BuildCancelledAfterTheFirstChangedValueRows();
+	public static TheoryData<string, TwoWaySource, string> CancelledAfterTheFirstChangedValueRows { get; } = BuildCancelledAfterTheFirstChangedValueRows();
 
-	public static TheoryData<string, SourceThatChangesEveryValue, StopAfterTheFirstChangedValue, string> StoppedAfterTheFirstChangedValueRows { get; } = BuildStoppedAfterTheFirstChangedValueRows();
+	public static TheoryData<string, TwoWaySource, StopAfterTheFirstChangedValue, string> StoppedAfterTheFirstChangedValueRows { get; } = BuildStoppedAfterTheFirstChangedValueRows();
 
 	[Theory]
 	[MemberData(nameof(SourceRows))]
-	public void Animate_TwoWayBindingWhoseSourceChangesEveryValue_EndsAtTheSourcesValueForTheValueBeforeItsChanges(string animationName, SourceThatChangesEveryValue sourceThatChangesEveryValue, Setup setup, Ending ending, string tickerTimingName)
+	public void Animate_TwoWayBindingWhoseSourceChangesEveryValue_EndsAtTheSourcesValueForTheValueBeforeItsChanges(string animationName, TwoWaySource twoWaySource, Setup setup, Ending ending, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
 		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
 		var view = rig.View;
 		var shadow = new Label();
-		var originalValue = GetAFixedValueOf(sourceThatChangesEveryValue, property, MatrixValues.GetLocalStartValue(property));
-		var convertBack = GetConvertBack(sourceThatChangesEveryValue, property, originalValue);
+		var originalValue = GetAFixedValueOf(twoWaySource, property, MatrixValues.GetLocalStartValue(property));
+		var convertBack = GetConvertBack(twoWaySource, property, originalValue);
 		var shadowsLastNotifiedValue = double.NaN;
 		shadow.PropertyChanged += (_, e) => shadowsLastNotifiedValue = e.PropertyName == property.PropertyName ? (double)shadow.GetValue(property) : shadowsLastNotifiedValue;
 
 		var nestedWritesInTheRunsFrames = new NestedWriteLog(() => rig.IsFiringAFrame);
-		var readSource = SetUp(view, property, sourceThatChangesEveryValue, setup, originalValue, nestedWritesInTheRunsFrames);
-		var readShadowsSource = SetUp(shadow, property, sourceThatChangesEveryValue, setup, originalValue, new NestedWriteLog(() => false));
+		var readSource = SetUp(view, property, twoWaySource, setup, originalValue, nestedWritesInTheRunsFrames);
+		var readShadowsSource = SetUp(shadow, property, twoWaySource, setup, originalValue, new NestedWriteLog(() => false));
 		shadowsLastNotifiedValue = (double)shadow.GetValue(property);
 		var valueBeforeTheNestedWrites = rig.GetValue(property);
 		var hasTheExternalWriteLanded = setup is Setup.LocalValueSetBeforeTheBinding or Setup.LocalValueSetAfterTheBinding;
@@ -155,7 +155,7 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 			}
 
 			// A source that rounds to whole numbers holds a scale or an opacity at its original value between frames, so the external write does not wait for a change
-			if (!hasTheExternalWriteLanded && rig.FrameCount >= frameOfTheOtherWrite)
+			if (!hasTheExternalWriteLanded && rig.FrameCount >= frameOfTheExternalWrite)
 			{
 				hasTheExternalWriteLanded = true;
 				WriteAsTheExternalWrite(view, property, setup);
@@ -173,7 +173,7 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 
 		var doesTheSourceChangeEveryValue = nestedWritesInTheRunsFrames.HasChangedTwoValuesInARow;
 		var endValue = rig.GetValue(property);
-		var description = FormattableString.Invariant($"{animation}, {sourceThatChangesEveryValue}, {setup}, {ending}: original {originalValue}, value before the nested writes {valueBeforeTheNestedWrites}, changes every value {doesTheSourceChangeEveryValue}, {rig.DescribeSync(property)}, source {readSource()} (shadow {shadow.GetValue(property)}, its source {readShadowsSource()}), {runTask.Status}");
+		var description = FormattableString.Invariant($"{animation}, {twoWaySource}, {setup}, {ending}: original {originalValue}, value before the nested writes {valueBeforeTheNestedWrites}, changes every value {doesTheSourceChangeEveryValue}, {rig.DescribeSync(property)}, source {readSource()} (shadow {shadow.GetValue(property)}, its source {readShadowsSource()}), {runTask.Status}");
 		Assert.True(hasTheExternalWriteLanded, description);
 		Assert.Empty(rig.EscapedExceptions);
 		Assert.True(rig.IsInSync(property), "P0-a at the end: " + description);
@@ -300,7 +300,7 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 				return;
 			}
 
-			if (writeBetweenFrames is WriteBetweenFrames.AppWritesALocalValue && !hasTheAppWritten && rig.FrameCount >= frameOfTheOtherWrite)
+			if (writeBetweenFrames is WriteBetweenFrames.AppWritesALocalValue && !hasTheAppWritten && rig.FrameCount >= frameOfTheExternalWrite)
 			{
 				hasTheAppWritten = true;
 				isTheAppWriting = true;
@@ -380,33 +380,33 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 	// after it or as the frame's only nested write, keeps its value: the run ends at that write's value (AnimationWriteContract.md, External write)
 	[Theory]
 	[MemberData(nameof(OtherWriteInsideAFrameRows))]
-	public void Animate_TwoWayBindingWhoseSourceChangesEveryValueWithAnExternalWriteInsideAFrame_EndsAtThatWritesValueInSync(string animationName, SourceThatChangesEveryValue sourceThatChangesEveryValue, LowerValue lowerValue, OtherWriteInsideAFrame otherWrite, int frameOfTheWrite, Ending ending, string tickerTimingName)
+	public void Animate_TwoWayBindingWhoseSourceChangesEveryValueWithAnExternalWriteInsideAFrame_EndsAtThatWritesValueInSync(string animationName, TwoWaySource twoWaySource, LowerValue lowerValue, OtherWriteInsideAFrame otherWrite, int frameOfTheWrite, Ending ending, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
 		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
 		var view = rig.View;
 		var shadow = new Label();
-		var originalValue = GetAFixedValueOf(sourceThatChangesEveryValue, property, MatrixValues.GetLocalStartValue(property));
-		var convertBack = GetConvertBack(sourceThatChangesEveryValue, property, originalValue);
+		var originalValue = GetAFixedValueOf(twoWaySource, property, MatrixValues.GetLocalStartValue(property));
+		var convertBack = GetConvertBack(twoWaySource, property, originalValue);
 		var shadowsLastNotifiedValue = double.NaN;
 		shadow.PropertyChanged += (_, e) => shadowsLastNotifiedValue = e.PropertyName == property.PropertyName ? (double)shadow.GetValue(property) : shadowsLastNotifiedValue;
 
 		var isTheExternalWriteInProgress = false;
 		var nestedWritesInTheRunsFrames = new NestedWriteLog(() => rig.IsFiringAFrame && !isTheExternalWriteInProgress);
 		var setup = lowerValue is LowerValue.LocalValueSetBeforeTheBinding ? Setup.LocalValueSetBeforeTheBinding : Setup.LocalValueSetAfterTheBinding;
-		var readSource = SetUp(view, property, sourceThatChangesEveryValue, setup, originalValue, nestedWritesInTheRunsFrames);
-		var readShadowsSource = SetUp(shadow, property, sourceThatChangesEveryValue, setup, originalValue, new NestedWriteLog(() => false));
+		var readSource = SetUp(view, property, twoWaySource, setup, originalValue, nestedWritesInTheRunsFrames);
+		var readShadowsSource = SetUp(shadow, property, twoWaySource, setup, originalValue, new NestedWriteLog(() => false));
 
 		if (otherWrite is OtherWriteInsideAFrame.VisualStateEntered)
 		{
-			AddTheStateTheExternalWriteEnters(view, property, sourceThatChangesEveryValue);
-			AddTheStateTheExternalWriteEnters(shadow, property, sourceThatChangesEveryValue);
+			AddTheStateTheExternalWriteEnters(view, property, twoWaySource);
+			AddTheStateTheExternalWriteEnters(shadow, property, twoWaySource);
 		}
 
 		shadowsLastNotifiedValue = (double)shadow.GetValue(property);
 		var hasTheExternalWriteLanded = false;
-		var hadTheSourceChangedTwoChangedValuesInARowBeforeTheWrite = false;
+		var hadTheSourceChangedTwoValuesInARowBeforeTheWrite = false;
 		var valueTheExternalWriteLeft = double.NaN;
 
 		// Subscribed before Animate, as an app's handler usually is, so it runs before the Toolkit's
@@ -418,7 +418,7 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 			}
 
 			hasTheExternalWriteLanded = true;
-			hadTheSourceChangedTwoChangedValuesInARowBeforeTheWrite = nestedWritesInTheRunsFrames.HasChangedTwoValuesInARow;
+			hadTheSourceChangedTwoValuesInARowBeforeTheWrite = nestedWritesInTheRunsFrames.HasChangedTwoValuesInARow;
 			isTheExternalWriteInProgress = true;
 			WriteInsideAFrame(view, property, otherWrite);
 			isTheExternalWriteInProgress = false;
@@ -426,7 +426,7 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 			valueTheExternalWriteLeft = otherWrite switch
 			{
 				OtherWriteInsideAFrame.AppWritesALocalValue => MatrixValues.GetExternalWritesValue(property, MatrixValues.GetLocalStartValue(property)),
-				OtherWriteInsideAFrame.VisualStateEntered => GetAFixedValueOf(sourceThatChangesEveryValue, property, MatrixValues.GetEnteredStateValue(property)),
+				OtherWriteInsideAFrame.VisualStateEntered => GetAFixedValueOf(twoWaySource, property, MatrixValues.GetEnteredStateValue(property)),
 				_ => (double)shadow.GetValue(property)
 			};
 		};
@@ -446,14 +446,14 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 		var doesTheSourceChangeEveryValue = nestedWritesInTheRunsFrames.HasChangedTwoValuesInARow;
 		var endValue = rig.GetValue(property);
 		var shadowsValue = (double)shadow.GetValue(property);
-		var description = FormattableString.Invariant($"{animation}, {sourceThatChangesEveryValue}, {lowerValue}, {otherWrite} inside frame {frameOfTheWrite}'s PropertyChanged ({valueTheExternalWriteLeft}), {ending}: original {originalValue}, changes every value {doesTheSourceChangeEveryValue} (before the write {hadTheSourceChangedTwoChangedValuesInARowBeforeTheWrite}), {rig.DescribeSync(property)}, source {readSource()} (shadow {shadowsValue}, its source {readShadowsSource()}), {runTask.Status}");
+		var description = FormattableString.Invariant($"{animation}, {twoWaySource}, {lowerValue}, {otherWrite} inside frame {frameOfTheWrite}'s PropertyChanged ({valueTheExternalWriteLeft}), {ending}: original {originalValue}, changes every value {doesTheSourceChangeEveryValue} (before the write {hadTheSourceChangedTwoValuesInARowBeforeTheWrite}), {rig.DescribeSync(property)}, source {readSource()} (shadow {shadowsValue}, its source {readShadowsSource()}), {runTask.Status}");
 		Assert.True(hasTheExternalWriteLanded, description);
 		Assert.Empty(rig.EscapedExceptions);
 		Assert.True(rig.IsInSync(property), "P0-a at the end: " + description);
 		Assert.True(readSource().Equals(convertBack(endValue)), "P0-b at the end: " + description);
 
 		// A source that raises PropertyChanged only for a change already holds the external write's value, as it converted it, so it leaves the end write of that value with no nested write
-		var isTheExternalWritesValueAnEndThatTheSourceLeftUnchanged = sourceThatChangesEveryValue is SourceThatChangesEveryValue.IntViewModelThatRaisesOnlyForChanges && endValue.Equals(valueTheExternalWriteLeft);
+		var isTheExternalWritesValueAnEndThatTheSourceLeftUnchanged = twoWaySource is TwoWaySource.IntViewModelThatRaisesOnlyForChanges && endValue.Equals(valueTheExternalWriteLeft);
 
 		if (doesTheSourceChangeEveryValue)
 		{
@@ -475,18 +475,18 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 	// the end write, with no nested write inside it, is the end (AnimationWriteContract.md, External write)
 	[Theory]
 	[MemberData(nameof(RemovedBindingRows))]
-	public void Animate_TwoWayBindingRemovedAfterItChangedEveryValue_EndsAtTheOriginalValueInSync(string animationName, SourceThatChangesEveryValue sourceThatChangesEveryValue, LowerValue lowerValue, Ending ending, string tickerTimingName)
+	public void Animate_TwoWayBindingRemovedAfterItChangedEveryValue_EndsAtTheOriginalValueInSync(string animationName, TwoWaySource twoWaySource, LowerValue lowerValue, Ending ending, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
 		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
 		var view = rig.View;
-		var originalValue = GetAFixedValueOf(sourceThatChangesEveryValue, property, MatrixValues.GetLocalStartValue(property));
+		var originalValue = GetAFixedValueOf(twoWaySource, property, MatrixValues.GetLocalStartValue(property));
 		var nestedWritesInTheRunsFrames = new NestedWriteLog(() => rig.IsFiringAFrame);
 		var setup = lowerValue is LowerValue.LocalValueSetBeforeTheBinding ? Setup.LocalValueSetBeforeTheBinding : Setup.LocalValueSetAfterTheBinding;
-		SetUp(view, property, sourceThatChangesEveryValue, setup, originalValue, nestedWritesInTheRunsFrames);
+		SetUp(view, property, twoWaySource, setup, originalValue, nestedWritesInTheRunsFrames);
 		var hasTheBindingBeenRemoved = false;
-		var didTheSourceChangeTwoChangedValuesInARowBeforeTheRemoval = false;
+		var didTheSourceChangeTwoValuesInARowBeforeTheRemoval = false;
 
 		using var cancellation = new CancellationTokenSource();
 		var runTask = MatrixAnimations.Create(animation).Animate(view, cancellation.Token);
@@ -495,7 +495,7 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 			if (!hasTheBindingBeenRemoved && !runTask.IsCompleted && rig.FrameCount >= frameOfTheRemoval)
 			{
 				hasTheBindingBeenRemoved = true;
-				didTheSourceChangeTwoChangedValuesInARowBeforeTheRemoval = nestedWritesInTheRunsFrames.HasChangedTwoValuesInARow;
+				didTheSourceChangeTwoValuesInARowBeforeTheRemoval = nestedWritesInTheRunsFrames.HasChangedTwoValuesInARow;
 				view.RemoveBinding(property);
 			}
 
@@ -507,12 +507,12 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 		rig.PumpQuietFrames();
 
 		var endValue = rig.GetValue(property);
-		var description = FormattableString.Invariant($"{animation}, {sourceThatChangesEveryValue}, {lowerValue}, {ending}: original {originalValue}, changed every value before the removal {didTheSourceChangeTwoChangedValuesInARowBeforeTheRemoval}, {rig.DescribeSync(property)}, {runTask.Status}");
+		var description = FormattableString.Invariant($"{animation}, {twoWaySource}, {lowerValue}, {ending}: original {originalValue}, changed every value before the removal {didTheSourceChangeTwoValuesInARowBeforeTheRemoval}, {rig.DescribeSync(property)}, {runTask.Status}");
 		Assert.True(hasTheBindingBeenRemoved, description);
 		Assert.Empty(rig.EscapedExceptions);
 		Assert.True(rig.IsInSync(property), "P0-a at the end: " + description);
 
-		if (didTheSourceChangeTwoChangedValuesInARowBeforeTheRemoval)
+		if (didTheSourceChangeTwoValuesInARowBeforeTheRemoval)
 		{
 			Assert.True(endValue.Equals(originalValue), "the run ends at the original value: " + description);
 		}
@@ -521,7 +521,7 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 		rig.RunPostedWork();
 
 		// Limit L10: a source that changed only one value before its binding was removed made a one-time nested write, which the run ends at
-		var hasTheLimitL10Shape = !didTheSourceChangeTwoChangedValuesInARowBeforeTheRemoval && rig.GetValue(property) == originalValue && rig.GetPlatformValue(property) == endValue;
+		var hasTheLimitL10Shape = !didTheSourceChangeTwoValuesInARowBeforeTheRemoval && rig.GetValue(property) == originalValue && rig.GetPlatformValue(property) == endValue;
 		Assert.True(rig.IsInSync(property) || hasTheLimitL10Shape, "P0-a after a later Style: " + rig.DescribeSync(property) + "; " + description);
 	}
 
@@ -529,16 +529,16 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 	// writes once, after them, so none of its nested writes counts as external, and the chain ends at the value it sets for the original value (AnimationWriteContract.md, External write)
 	[Theory]
 	[MemberData(nameof(RunStartedInsideAFrameRows))]
-	public void Animate_RunStartedInsideAFramesPropertyChangedUnderASourceThatChangesEveryValue_EndsAtTheValueItSetsForTheOriginalValue(string animationName, SourceThatChangesEveryValue sourceThatChangesEveryValue, string tickerTimingName)
+	public void Animate_RunStartedInsideAFramesPropertyChangedUnderASourceThatChangesEveryValue_EndsAtTheValueItSetsForTheOriginalValue(string animationName, TwoWaySource twoWaySource, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
 		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
 		var view = rig.View;
-		var originalValue = GetAFixedValueOf(sourceThatChangesEveryValue, property, MatrixValues.GetLocalStartValue(property));
-		var convertBack = GetConvertBack(sourceThatChangesEveryValue, property, originalValue);
+		var originalValue = GetAFixedValueOf(twoWaySource, property, MatrixValues.GetLocalStartValue(property));
+		var convertBack = GetConvertBack(twoWaySource, property, originalValue);
 		var nestedWritesInTheRunsFrames = new NestedWriteLog(() => rig.IsFiringAFrame);
-		var readSource = SetUp(view, property, sourceThatChangesEveryValue, Setup.LocalValueSetBeforeTheBinding, originalValue, nestedWritesInTheRunsFrames);
+		var readSource = SetUp(view, property, twoWaySource, Setup.LocalValueSetBeforeTheBinding, originalValue, nestedWritesInTheRunsFrames);
 		rig.RunPostedWork();
 		var runTasks = new List<Task>();
 		var hasStartedTheRunInsideAFrame = false;
@@ -558,7 +558,7 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 		rig.PumpQuietFrames();
 
 		var endValue = rig.GetValue(property);
-		var description = FormattableString.Invariant($"{animation}, {sourceThatChangesEveryValue}: original {originalValue}, changes every value {nestedWritesInTheRunsFrames.HasChangedTwoValuesInARow}, {rig.DescribeSync(property)}, source {readSource()}, runs {string.Join(", ", runTasks.Select(task => task.Status))}");
+		var description = FormattableString.Invariant($"{animation}, {twoWaySource}: original {originalValue}, changes every value {nestedWritesInTheRunsFrames.HasChangedTwoValuesInARow}, {rig.DescribeSync(property)}, source {readSource()}, runs {string.Join(", ", runTasks.Select(task => task.Status))}");
 		Assert.True(hasStartedTheRunInsideAFrame, description);
 		Assert.True(nestedWritesInTheRunsFrames.HasChangedTwoValuesInARow, "the source changed two values in a row: " + description);
 		Assert.Empty(rig.EscapedExceptions);
@@ -575,16 +575,16 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 	// above the local value under it, so a later lower write shows that value without a PropertyChanged while the platform view keeps the changed value
 	[Theory]
 	[MemberData(nameof(CancelledAfterTheFirstChangedValueRows))]
-	public void Animate_TwoWayBindingWhoseSourceRoundsEveryValueCancelledAfterItsFirstRoundedValue_EndsAtThatValueAboveTheLocalValue(string animationName, SourceThatChangesEveryValue sourceThatChangesEveryValue, string tickerTimingName)
+	public void Animate_TwoWayBindingWhoseSourceRoundsEveryValueCancelledAfterItsFirstRoundedValue_EndsAtThatValueAboveTheLocalValue(string animationName, TwoWaySource twoWaySource, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
 		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
 		var view = rig.View;
-		var originalValue = GetAFixedValueOf(sourceThatChangesEveryValue, property, MatrixValues.GetLocalStartValue(property));
-		var convertBack = GetConvertBack(sourceThatChangesEveryValue, property, originalValue);
+		var originalValue = GetAFixedValueOf(twoWaySource, property, MatrixValues.GetLocalStartValue(property));
+		var convertBack = GetConvertBack(twoWaySource, property, originalValue);
 		var nestedWritesInTheRunsFrames = new NestedWriteLog(() => rig.IsFiringAFrame);
-		var readSource = SetUp(view, property, sourceThatChangesEveryValue, Setup.LocalValueSetAfterTheBinding, originalValue, nestedWritesInTheRunsFrames);
+		var readSource = SetUp(view, property, twoWaySource, Setup.LocalValueSetAfterTheBinding, originalValue, nestedWritesInTheRunsFrames);
 		rig.RunPostedWork();
 
 		using var cancellation = new CancellationTokenSource();
@@ -599,11 +599,11 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 		rig.PumpQuietFrames();
 
 		var endValue = rig.GetValue(property);
-		var description = FormattableString.Invariant($"{animation}, {sourceThatChangesEveryValue}: original {originalValue}, the one changed value {nestedWritesInTheRunsFrames.LastNestedValueOfAnotherValue}, {rig.DescribeSync(property)}, source {readSource()}, {runTask.Status}");
+		var description = FormattableString.Invariant($"{animation}, {twoWaySource}: original {originalValue}, the one changed value {nestedWritesInTheRunsFrames.LastChangedValue}, {rig.DescribeSync(property)}, source {readSource()}, {runTask.Status}");
 		Assert.Equal(TaskStatus.Canceled, runTask.Status);
 		Assert.False(nestedWritesInTheRunsFrames.HasChangedTwoValuesInARow, "the source changed only one value before the cancel: " + description);
 		Assert.Empty(rig.EscapedExceptions);
-		Assert.True(nestedWritesInTheRunsFrames.LastNestedValueOfAnotherValue is double oneValue && endValue.Equals(oneValue), "the run ends at the one changed value: " + description);
+		Assert.True(nestedWritesInTheRunsFrames.LastChangedValue is double oneValue && endValue.Equals(oneValue), "the run ends at the one changed value: " + description);
 		Assert.True(rig.IsInSync(property), "P0-a at the end: " + description);
 		Assert.True(readSource().Equals(convertBack(endValue)), "P0-b at the end: " + description);
 
@@ -619,16 +619,16 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 	// ends at that one value; a Fade, Scale or Rotate run that another run of its property replaces goes on and ends at the binding's value for the original value
 	[Theory]
 	[MemberData(nameof(StoppedAfterTheFirstChangedValueRows))]
-	public void Animate_TwoWayBindingWhoseSourceRoundsEveryValueStoppedAfterItsFirstRoundedValue_EndsAtTheValueThatTheKindOfRunSays(string animationName, SourceThatChangesEveryValue sourceThatChangesEveryValue, StopAfterTheFirstChangedValue stop, string tickerTimingName)
+	public void Animate_TwoWayBindingWhoseSourceRoundsEveryValueStoppedAfterItsFirstRoundedValue_EndsAtTheValueThatTheKindOfRunSays(string animationName, TwoWaySource twoWaySource, StopAfterTheFirstChangedValue stop, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
 		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
 		var view = rig.View;
-		var originalValue = GetAFixedValueOf(sourceThatChangesEveryValue, property, MatrixValues.GetLocalStartValue(property));
-		var convertBack = GetConvertBack(sourceThatChangesEveryValue, property, originalValue);
+		var originalValue = GetAFixedValueOf(twoWaySource, property, MatrixValues.GetLocalStartValue(property));
+		var convertBack = GetConvertBack(twoWaySource, property, originalValue);
 		var nestedWritesInTheRunsFrames = new NestedWriteLog(() => rig.IsFiringAFrame);
-		var readSource = SetUp(view, property, sourceThatChangesEveryValue, Setup.LocalValueSetAfterTheBinding, originalValue, nestedWritesInTheRunsFrames);
+		var readSource = SetUp(view, property, twoWaySource, Setup.LocalValueSetAfterTheBinding, originalValue, nestedWritesInTheRunsFrames);
 		rig.RunPostedWork();
 
 		var behavior = new AnimationBehavior { AnimationType = MatrixAnimations.Create(animation) };
@@ -648,14 +648,14 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 			}
 
 			hasStopped = true;
-			theOneValue = nestedWritesInTheRunsFrames.LastNestedValueOfAnotherValue;
+			theOneValue = nestedWritesInTheRunsFrames.LastChangedValue;
 			StopTheRun(view, behavior, animation, stop, runTasks);
 		});
 		rig.PumpQuietFrames();
 
 		var endValue = rig.GetValue(property);
 		var doesTheRunGoOn = MatrixAnimations.GetKind(animation) is AnimatedPropertyKind.FadeScaleOrRotate && stop is StopAfterTheFirstChangedValue.ReplacedByTheSameAnimation or StopAfterTheFirstChangedValue.ReplacedByAnotherAnimationOfThePrimaryProperty or StopAfterTheFirstChangedValue.AnimationBehaviorTriggeredForTheSameAnimation;
-		var description = FormattableString.Invariant($"{animation}, {sourceThatChangesEveryValue}, {stop}: original {originalValue}, the one changed value {theOneValue}, {rig.DescribeSync(property)}, source {readSource()}, runs {string.Join(", ", runTasks.Select(task => task.Status))}");
+		var description = FormattableString.Invariant($"{animation}, {twoWaySource}, {stop}: original {originalValue}, the one changed value {theOneValue}, {rig.DescribeSync(property)}, source {readSource()}, runs {string.Join(", ", runTasks.Select(task => task.Status))}");
 		Assert.True(hasStopped, "the run was stopped right after the first changed value: " + description);
 		Assert.Empty(rig.EscapedExceptions);
 		Assert.True(rig.IsInSync(property), "P0-a at the end: " + description);
@@ -885,10 +885,10 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 			FormattableString.Invariant($"original {originalValue}, nested writes {nestedWrites}, at the end {syncAtTheEnd}, source {sourceAtTheEnd}, after a later Style {rig.DescribeSync(property)}, runs {statuses}")), runTasks.Count is 2);
 	}
 
-	static void AddTheStateTheExternalWriteEnters(Label target, BindableProperty property, SourceThatChangesEveryValue sourceThatChangesEveryValue)
+	static void AddTheStateTheExternalWriteEnters(Label target, BindableProperty property, TwoWaySource twoWaySource)
 	{
 		var selected = new VisualState { Name = MatrixValues.StateEnteredByTheExternalWrite };
-		selected.Setters.Add(new Setter { Property = property, Value = GetAFixedValueOf(sourceThatChangesEveryValue, property, MatrixValues.GetEnteredStateValue(property)) });
+		selected.Setters.Add(new Setter { Property = property, Value = GetAFixedValueOf(twoWaySource, property, MatrixValues.GetEnteredStateValue(property)) });
 		VisualStateManager.SetVisualStateGroups(target, [new VisualStateGroup { Name = "CommonStates", States = { new VisualState { Name = MatrixValues.NormalState }, selected } }]);
 		VisualStateManager.GoToState(target, MatrixValues.NormalState);
 	}
@@ -912,20 +912,20 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 	}
 
 	// The rows start from a value that the source keeps as it is, so without the run the source and the view agree
-	static double GetAFixedValueOf(SourceThatChangesEveryValue sourceThatChangesEveryValue, BindableProperty property, double value) => sourceThatChangesEveryValue is SourceThatChangesEveryValue.ConverterThatRoundsToWholeNumbers or SourceThatChangesEveryValue.IntViewModel or SourceThatChangesEveryValue.IntViewModelThatRaisesOnlyForChanges
+	static double GetAFixedValueOf(TwoWaySource twoWaySource, BindableProperty property, double value) => twoWaySource is TwoWaySource.ConverterThatRoundsToWholeNumbers or TwoWaySource.IntViewModel or TwoWaySource.IntViewModelThatRaisesOnlyForChanges
 		? Math.Round(value)
 		: value;
 
-	static Func<double, double> GetConvertBack(SourceThatChangesEveryValue sourceThatChangesEveryValue, BindableProperty property, double originalValue) => sourceThatChangesEveryValue switch
+	static Func<double, double> GetConvertBack(TwoWaySource twoWaySource, BindableProperty property, double originalValue) => twoWaySource switch
 	{
-		SourceThatChangesEveryValue.ConverterThatRoundsToWholeNumbers => Math.Round,
-		SourceThatChangesEveryValue.IntViewModel or SourceThatChangesEveryValue.IntViewModelThatRaisesOnlyForChanges => value => (int)Math.Round(value, MidpointRounding.ToEven),
-		SourceThatChangesEveryValue.ViewModelThatClampsAndIgnoresUnchangedValues => value => ClampingViewModel.Clamp(property, originalValue, value),
-		SourceThatChangesEveryValue.ConverterThatRoundsToHundredths => value => HundredthsConverter.Round(property, value),
+		TwoWaySource.ConverterThatRoundsToWholeNumbers => Math.Round,
+		TwoWaySource.IntViewModel or TwoWaySource.IntViewModelThatRaisesOnlyForChanges => value => (int)Math.Round(value, MidpointRounding.ToEven),
+		TwoWaySource.ViewModelThatClampsAndIgnoresUnchangedValues => value => ClampingViewModel.Clamp(property, originalValue, value),
+		TwoWaySource.ConverterThatRoundsToHundredths => value => HundredthsConverter.Round(property, value),
 		_ => value => value
 	};
 
-	static Func<double> SetUp(Label target, BindableProperty property, SourceThatChangesEveryValue sourceThatChangesEveryValue, Setup setup, double originalValue, NestedWriteLog nestedWriteLog)
+	static Func<double> SetUp(Label target, BindableProperty property, TwoWaySource twoWaySource, Setup setup, double originalValue, NestedWriteLog nestedWriteLog)
 	{
 		if (setup is Setup.LocalValueSetBeforeTheBinding)
 		{
@@ -935,41 +935,41 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 		if (setup is Setup.VisualStateEnteredBetweenFrames)
 		{
 			var selected = new VisualState { Name = MatrixValues.StateEnteredByTheExternalWrite };
-			selected.Setters.Add(new Setter { Property = property, Value = GetAFixedValueOf(sourceThatChangesEveryValue, property, MatrixValues.GetEnteredStateValue(property)) });
+			selected.Setters.Add(new Setter { Property = property, Value = GetAFixedValueOf(twoWaySource, property, MatrixValues.GetEnteredStateValue(property)) });
 			VisualStateManager.SetVisualStateGroups(target, [new VisualStateGroup { Name = "CommonStates", States = { new VisualState { Name = MatrixValues.NormalState }, selected } }]);
 			VisualStateManager.GoToState(target, MatrixValues.NormalState);
 		}
 
 		Func<double> readSource;
 
-		switch (sourceThatChangesEveryValue)
+		switch (twoWaySource)
 		{
-			case SourceThatChangesEveryValue.ConverterThatRoundsToWholeNumbers:
+			case TwoWaySource.ConverterThatRoundsToWholeNumbers:
 				var roundingSource = new MatrixBindingSource { Value = originalValue };
 				target.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.TwoWay, new LoggingConverter(Math.Round, nestedWriteLog), source: roundingSource));
 				readSource = () => roundingSource.Value;
 				break;
 
 			// .NET MAUI converts the double to an int the same way, rounding a midpoint to even
-			case SourceThatChangesEveryValue.IntViewModel:
+			case TwoWaySource.IntViewModel:
 				var intViewModel = new IntViewModel { Value = (int)originalValue };
 				target.SetBinding(property, new Binding(nameof(IntViewModel.Value), BindingMode.TwoWay, new LoggingConverter(value => Math.Round(value, MidpointRounding.ToEven), nestedWriteLog, value => (int)value), source: intViewModel));
 				readSource = () => intViewModel.Value;
 				break;
 
-			case SourceThatChangesEveryValue.IntViewModelThatRaisesOnlyForChanges:
+			case TwoWaySource.IntViewModelThatRaisesOnlyForChanges:
 				var changeOnlyViewModel = new IntViewModelThatRaisesOnlyForChanges(nestedWriteLog) { Value = (int)originalValue };
 				target.SetBinding(property, new Binding(nameof(IntViewModelThatRaisesOnlyForChanges.Value), BindingMode.TwoWay, new ConverterThatHandsThePushedValueOver(changeOnlyViewModel), source: changeOnlyViewModel));
 				readSource = () => changeOnlyViewModel.Value;
 				break;
 
-			case SourceThatChangesEveryValue.ViewModelThatClampsAndIgnoresUnchangedValues:
+			case TwoWaySource.ViewModelThatClampsAndIgnoresUnchangedValues:
 				var clampingViewModel = new ClampingViewModel(property, originalValue, nestedWriteLog) { Value = originalValue };
 				target.SetBinding(property, new Binding(nameof(ClampingViewModel.Value), BindingMode.TwoWay, source: clampingViewModel));
 				readSource = () => clampingViewModel.Value;
 				break;
 
-			case SourceThatChangesEveryValue.ConverterThatRoundsToHundredths:
+			case TwoWaySource.ConverterThatRoundsToHundredths:
 				var hundredthsSource = new MatrixBindingSource { Value = originalValue };
 				target.SetBinding(property, new Binding(nameof(MatrixBindingSource.Value), BindingMode.TwoWay, new LoggingConverter(value => HundredthsConverter.Round(property, value), nestedWriteLog), source: hundredthsSource));
 				readSource = () => hundredthsSource.Value;
@@ -1002,13 +1002,13 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 		}
 	}
 
-	static TheoryData<string, SourceThatChangesEveryValue, Setup, Ending, string> BuildSourceRows()
+	static TheoryData<string, TwoWaySource, Setup, Ending, string> BuildSourceRows()
 	{
-		var rows = new TheoryData<string, SourceThatChangesEveryValue, Setup, Ending, string>();
+		var rows = new TheoryData<string, TwoWaySource, Setup, Ending, string>();
 
 		foreach (var animation in MatrixAnimations.All)
 		{
-			foreach (var sourceThatChangesEveryValue in Enum.GetValues<SourceThatChangesEveryValue>())
+			foreach (var twoWaySource in Enum.GetValues<TwoWaySource>())
 			{
 				foreach (var setup in Enum.GetValues<Setup>())
 				{
@@ -1016,7 +1016,7 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 					{
 						foreach (var timing in Enum.GetValues<TickerTiming>())
 						{
-							rows.Add(animation.ToString(), sourceThatChangesEveryValue, setup, ending, timing.ToString());
+							rows.Add(animation.ToString(), twoWaySource, setup, ending, timing.ToString());
 						}
 					}
 				}
@@ -1116,13 +1116,13 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 		return rows;
 	}
 
-	static TheoryData<string, SourceThatChangesEveryValue, LowerValue, OtherWriteInsideAFrame, int, Ending, string> BuildOtherWriteInsideAFrameRows()
+	static TheoryData<string, TwoWaySource, LowerValue, OtherWriteInsideAFrame, int, Ending, string> BuildOtherWriteInsideAFrameRows()
 	{
-		var rows = new TheoryData<string, SourceThatChangesEveryValue, LowerValue, OtherWriteInsideAFrame, int, Ending, string>();
+		var rows = new TheoryData<string, TwoWaySource, LowerValue, OtherWriteInsideAFrame, int, Ending, string>();
 
 		foreach (var animation in MatrixAnimations.All)
 		{
-			foreach (var sourceThatChangesEveryValue in new[] { SourceThatChangesEveryValue.ConverterThatRoundsToWholeNumbers, SourceThatChangesEveryValue.IntViewModel, SourceThatChangesEveryValue.IntViewModelThatRaisesOnlyForChanges, SourceThatChangesEveryValue.PlainSource })
+			foreach (var twoWaySource in new[] { TwoWaySource.ConverterThatRoundsToWholeNumbers, TwoWaySource.IntViewModel, TwoWaySource.IntViewModelThatRaisesOnlyForChanges, TwoWaySource.PlainSource })
 			{
 				foreach (var lowerValue in Enum.GetValues<LowerValue>())
 				{
@@ -1134,7 +1134,7 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 							{
 								foreach (var timing in Enum.GetValues<TickerTiming>())
 								{
-									rows.Add(animation.ToString(), sourceThatChangesEveryValue, lowerValue, otherWrite, frame, ending, timing.ToString());
+									rows.Add(animation.ToString(), twoWaySource, lowerValue, otherWrite, frame, ending, timing.ToString());
 								}
 							}
 						}
@@ -1146,13 +1146,13 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 		return rows;
 	}
 
-	static TheoryData<string, SourceThatChangesEveryValue, LowerValue, Ending, string> BuildRemovedBindingRows()
+	static TheoryData<string, TwoWaySource, LowerValue, Ending, string> BuildRemovedBindingRows()
 	{
-		var rows = new TheoryData<string, SourceThatChangesEveryValue, LowerValue, Ending, string>();
+		var rows = new TheoryData<string, TwoWaySource, LowerValue, Ending, string>();
 
 		foreach (var animation in MatrixAnimations.All)
 		{
-			foreach (var sourceThatChangesEveryValue in new[] { SourceThatChangesEveryValue.ConverterThatRoundsToWholeNumbers, SourceThatChangesEveryValue.IntViewModel, SourceThatChangesEveryValue.IntViewModelThatRaisesOnlyForChanges })
+			foreach (var twoWaySource in new[] { TwoWaySource.ConverterThatRoundsToWholeNumbers, TwoWaySource.IntViewModel, TwoWaySource.IntViewModelThatRaisesOnlyForChanges })
 			{
 				foreach (var lowerValue in Enum.GetValues<LowerValue>())
 				{
@@ -1160,7 +1160,7 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 					{
 						foreach (var timing in Enum.GetValues<TickerTiming>())
 						{
-							rows.Add(animation.ToString(), sourceThatChangesEveryValue, lowerValue, ending, timing.ToString());
+							rows.Add(animation.ToString(), twoWaySource, lowerValue, ending, timing.ToString());
 						}
 					}
 				}
@@ -1170,17 +1170,17 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 		return rows;
 	}
 
-	static TheoryData<string, SourceThatChangesEveryValue, string> BuildRunStartedInsideAFrameRows()
+	static TheoryData<string, TwoWaySource, string> BuildRunStartedInsideAFrameRows()
 	{
-		var rows = new TheoryData<string, SourceThatChangesEveryValue, string>();
+		var rows = new TheoryData<string, TwoWaySource, string>();
 
 		foreach (var animation in MatrixAnimations.All)
 		{
-			foreach (var sourceThatChangesEveryValue in new[] { SourceThatChangesEveryValue.ConverterThatRoundsToWholeNumbers, SourceThatChangesEveryValue.IntViewModel })
+			foreach (var twoWaySource in new[] { TwoWaySource.ConverterThatRoundsToWholeNumbers, TwoWaySource.IntViewModel })
 			{
 				foreach (var timing in Enum.GetValues<TickerTiming>())
 				{
-					rows.Add(animation.ToString(), sourceThatChangesEveryValue, timing.ToString());
+					rows.Add(animation.ToString(), twoWaySource, timing.ToString());
 				}
 			}
 		}
@@ -1188,17 +1188,17 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 		return rows;
 	}
 
-	static TheoryData<string, SourceThatChangesEveryValue, string> BuildCancelledAfterTheFirstChangedValueRows()
+	static TheoryData<string, TwoWaySource, string> BuildCancelledAfterTheFirstChangedValueRows()
 	{
-		var rows = new TheoryData<string, SourceThatChangesEveryValue, string>();
+		var rows = new TheoryData<string, TwoWaySource, string>();
 
 		foreach (var animation in MatrixAnimations.All)
 		{
-			foreach (var sourceThatChangesEveryValue in new[] { SourceThatChangesEveryValue.ConverterThatRoundsToWholeNumbers, SourceThatChangesEveryValue.ConverterThatRoundsToHundredths, SourceThatChangesEveryValue.IntViewModel })
+			foreach (var twoWaySource in new[] { TwoWaySource.ConverterThatRoundsToWholeNumbers, TwoWaySource.ConverterThatRoundsToHundredths, TwoWaySource.IntViewModel })
 			{
 				foreach (var timing in Enum.GetValues<TickerTiming>())
 				{
-					rows.Add(animation.ToString(), sourceThatChangesEveryValue, timing.ToString());
+					rows.Add(animation.ToString(), twoWaySource, timing.ToString());
 				}
 			}
 		}
@@ -1206,9 +1206,9 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 		return rows;
 	}
 
-	static TheoryData<string, SourceThatChangesEveryValue, StopAfterTheFirstChangedValue, string> BuildStoppedAfterTheFirstChangedValueRows()
+	static TheoryData<string, TwoWaySource, StopAfterTheFirstChangedValue, string> BuildStoppedAfterTheFirstChangedValueRows()
 	{
-		var rows = new TheoryData<string, SourceThatChangesEveryValue, StopAfterTheFirstChangedValue, string>();
+		var rows = new TheoryData<string, TwoWaySource, StopAfterTheFirstChangedValue, string>();
 
 		foreach (var animation in MatrixAnimations.All)
 		{
@@ -1232,11 +1232,11 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 					continue;
 				}
 
-				foreach (var sourceThatChangesEveryValue in new[] { SourceThatChangesEveryValue.ConverterThatRoundsToWholeNumbers, SourceThatChangesEveryValue.ConverterThatRoundsToHundredths, SourceThatChangesEveryValue.IntViewModel })
+				foreach (var twoWaySource in new[] { TwoWaySource.ConverterThatRoundsToWholeNumbers, TwoWaySource.ConverterThatRoundsToHundredths, TwoWaySource.IntViewModel })
 				{
 					foreach (var timing in Enum.GetValues<TickerTiming>())
 					{
-						rows.Add(animation.ToString(), sourceThatChangesEveryValue, stop, timing.ToString());
+						rows.Add(animation.ToString(), twoWaySource, stop, timing.ToString());
 					}
 				}
 			}
@@ -1277,7 +1277,7 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 
 		public int NestedWritesOfAnotherValueInARow { get; private set; }
 
-		public double? LastNestedValueOfAnotherValue { get; private set; }
+		public double? LastChangedValue { get; private set; }
 
 		public void Record(double pushed, double? nestedValue)
 		{
@@ -1291,7 +1291,7 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 			if (IsAnotherValue((pushed, nestedValue)))
 			{
 				NestedWritesOfAnotherValueInARow++;
-				LastNestedValueOfAnotherValue = nestedValue;
+				LastChangedValue = nestedValue;
 			}
 			else
 			{

@@ -7,7 +7,7 @@ namespace CommunityToolkit.Maui.UnitTests.Animations;
 // An equal write inside a frame after an external write in the chain: where the Toolkit can tell it from a binding's write-back, it is an external value (AnimationWriteContract.md L2)
 public class EqualWriteInsideAFrameAfterAnExternalWriteTests : BaseAnimationTest
 {
-	const int frameOfTheOtherWrite = 3;
+	const int frameOfTheExternalWrite = 3;
 	const int framesFromTheExternalWriteToTheEqualWrite = 2;
 	const int frameOfTheReplacingRun = 5;
 
@@ -52,7 +52,7 @@ public class EqualWriteInsideAFrameAfterAnExternalWriteTests : BaseAnimationTest
 	// The next changed value gets no nested write, so the nested write was a one-time write, not a binding that started writing back
 	[Theory]
 	[MemberData(nameof(AnimationsWithEveryStartAndTickerTiming))]
-	public void Animate_AppWritesThenAHandlerWritesTheNextChangeAgainOnce_EndsAtThatValue(string animationName, StartingValue startingValue, string tickerTimingName)
+	public void Animate_AppWritesThenAHandlerSetsTheSameValueOnceInsideTheNextChange_EndsAtThatValue(string animationName, StartingValue startingValue, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
@@ -76,7 +76,7 @@ public class EqualWriteInsideAFrameAfterAnExternalWriteTests : BaseAnimationTest
 		var runTask = MatrixAnimations.Create(animation).Animate(view, TestContext.Current.CancellationToken);
 		rig.PumpUntil(() => runTask.IsCompleted && view.GetTickingAnimationCount() is 0, () =>
 		{
-			if (!hasTheAppWritten && rig.FrameCount >= frameOfTheOtherWrite && rig.GetValue(property) != originalValue)
+			if (!hasTheAppWritten && rig.FrameCount >= frameOfTheExternalWrite && rig.GetValue(property) != originalValue)
 			{
 				hasTheAppWritten = true;
 				view.SetValue(property, appsValue);
@@ -85,7 +85,7 @@ public class EqualWriteInsideAFrameAfterAnExternalWriteTests : BaseAnimationTest
 		rig.PumpQuietFrames();
 
 		var description = FormattableString.Invariant($"{animation} over a {startingValue}: app wrote {appsValue}, wrote again {nestedValue}, {runTask.Status}, {rig.DescribeSync(property)}");
-		Assert.False(double.IsNaN(nestedValue), "the handler never wrote a change again: " + description);
+		Assert.False(double.IsNaN(nestedValue), "the handler never set the same value again: " + description);
 		Assert.True(rig.GetValue(property) == nestedValue, "P2-external-write: " + description);
 		Assert.True(rig.IsInSync(property), description);
 		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
@@ -104,7 +104,7 @@ public class EqualWriteInsideAFrameAfterAnExternalWriteTests : BaseAnimationTest
 	// On a device the first frame comes after Animate returned, so the app's write lands before it
 	[Theory]
 	[MemberData(nameof(EveryAnimation))]
-	public void Animate_AppWritesBeforeTheFirstFrameThenAHandlerWritesTheFirstChangeAgainOnce_EndsAtTheAppsValue(string animationName)
+	public void Animate_AppWritesBeforeTheFirstFrameThenAHandlerSetsTheSameValueOnceInsideTheFirstChange_EndsAtTheAppsValue(string animationName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
@@ -132,7 +132,7 @@ public class EqualWriteInsideAFrameAfterAnExternalWriteTests : BaseAnimationTest
 
 		var description = FormattableString.Invariant($"{animation}: app wrote {appsValue} after {framesBeforeTheAppsWrite} frames, wrote again {nestedValue}, {runTask.Status}, {rig.DescribeSync(property)}");
 		Assert.Equal(0, framesBeforeTheAppsWrite);
-		Assert.False(double.IsNaN(nestedValue), "the handler never wrote a change again: " + description);
+		Assert.False(double.IsNaN(nestedValue), "the handler never set the same value again: " + description);
 		Assert.True(rig.GetValue(property) == appsValue, "the run ends as AnimationWriteContract.md L2 documents: " + description);
 		Assert.True(rig.IsInSync(property), description);
 		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
@@ -143,7 +143,7 @@ public class EqualWriteInsideAFrameAfterAnExternalWriteTests : BaseAnimationTest
 	// also when it wrote two changed values back before the change and the equal write comes in the first changed frame after it
 	[Theory]
 	[MemberData(nameof(AnimationsWithEveryBindingChangeFrameOfTheEqualWriteAndTickerTiming))]
-	public void Animate_TwoWayBindingChangesThenAHandlerWritesAFrameAgainOnce_EndsAsDocumented(string animationName, BindingChange bindingChange, int framesFromTheChangeToTheEqualWrite, string tickerTimingName)
+	public void Animate_TwoWayBindingChangesThenAHandlerSetsTheSameValueOnceInsideAFrame_EndsAsDocumented(string animationName, BindingChange bindingChange, int framesFromTheChangeToTheEqualWrite, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
@@ -169,7 +169,7 @@ public class EqualWriteInsideAFrameAfterAnExternalWriteTests : BaseAnimationTest
 		var runTask = MatrixAnimations.Create(animation).Animate(view, TestContext.Current.CancellationToken);
 		rig.PumpUntil(() => runTask.IsCompleted && view.GetTickingAnimationCount() is 0, () =>
 		{
-			if (frameOfTheChange >= 0 || rig.FrameCount < frameOfTheOtherWrite || rig.GetValue(property) == originalValue)
+			if (frameOfTheChange >= 0 || rig.FrameCount < frameOfTheExternalWrite || rig.GetValue(property) == originalValue)
 			{
 				return;
 			}
@@ -201,7 +201,7 @@ public class EqualWriteInsideAFrameAfterAnExternalWriteTests : BaseAnimationTest
 		var endValue = rig.GetValue(property);
 		var doesTheBindingKeepWritingBack = bindingChange is BindingChange.BindingContextSwitchedToAnItemThatRaisesPropertyChanged or BindingChange.SourceChanges;
 		var description = FormattableString.Invariant($"{animation}, {bindingChange} in frame {frameOfTheChange}, equal write {framesFromTheChangeToTheEqualWrite} frames later: wrote {nestedValue}, end {endValue}, {runTask.Status}, {rig.DescribeSync(property)}");
-		Assert.False(double.IsNaN(nestedValue), "the handler never wrote a frame again: " + description);
+		Assert.False(double.IsNaN(nestedValue), "the handler never set the same value again: " + description);
 		Assert.True(endValue == (doesTheBindingKeepWritingBack ? bindingsValue : nestedValue), "the run ends as AnimationWriteContract.md L2 documents: " + description);
 		Assert.True(rig.IsInSync(property), description);
 		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
@@ -224,7 +224,7 @@ public class EqualWriteInsideAFrameAfterAnExternalWriteTests : BaseAnimationTest
 		var played = PlayATranslation(animation, externalWrite, timing, shouldWriteTheValueAgain: true);
 		var description = FormattableString.Invariant($"{animation}, {externalWrite}: wrote again {played.NestedValue}, end {played.EndValue}, {played.Sync}; after a later Style {played.SyncAfterALaterStyle}; frames {string.Join(", ", played.Frames)}; without the equal write {string.Join(", ", framesWithoutTheEqualWrite.Frames)}");
 
-		Assert.False(double.IsNaN(played.NestedValue), "the handler never wrote a frame again: " + description);
+		Assert.False(double.IsNaN(played.NestedValue), "the handler never set the same value again: " + description);
 		Assert.True(played.EndValue == played.NestedValue, "P2-external-write: " + description);
 		Assert.True(played.IsInSync, description);
 		Assert.True(played.IsInSyncAfterALaterStyle, description);
@@ -235,7 +235,7 @@ public class EqualWriteInsideAFrameAfterAnExternalWriteTests : BaseAnimationTest
 	// A run that replaces another continues the chain's animations of the property, so its first change is not the chain's first change
 	[Theory]
 	[MemberData(nameof(AnimationsWithEveryReplacingRunAndTickerTiming))]
-	public void Animate_HandlerWritesTheFirstChangeOfAReplacingRunAgainOnce_EndsAsDocumented(string animationName, ReplacingRun replacingRun, string tickerTimingName)
+	public void Animate_HandlerSetsTheSameValueOnceInsideTheFirstChangeOfAReplacingRun_EndsAsDocumented(string animationName, ReplacingRun replacingRun, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
@@ -278,7 +278,7 @@ public class EqualWriteInsideAFrameAfterAnExternalWriteTests : BaseAnimationTest
 		var doesTheReplacingRunStartANewChain = MatrixAnimations.GetKind(animation) is not AnimatedPropertyKind.FadeScaleOrRotate;
 		var endValue = rig.GetValue(property);
 		var description = FormattableString.Invariant($"{animation}, {replacingRun}: wrote again {nestedValue}, end {endValue}, {rig.DescribeSync(property)}");
-		Assert.False(double.IsNaN(nestedValue), "the handler never wrote a change again: " + description);
+		Assert.False(double.IsNaN(nestedValue), "the handler never set the same value again: " + description);
 		Assert.True(endValue == (doesTheReplacingRunStartANewChain ? originalValue : nestedValue), "the run ends as AnimationWriteContract.md L2 documents: " + description);
 		Assert.True(rig.IsInSync(property), description);
 
@@ -326,7 +326,7 @@ public class EqualWriteInsideAFrameAfterAnExternalWriteTests : BaseAnimationTest
 		var runTask = MatrixAnimations.Create(animation).Animate(view, TestContext.Current.CancellationToken);
 		rig.PumpUntil(() => runTask.IsCompleted && view.GetTickingAnimationCount() is 0, () =>
 		{
-			if (frameOfTheWrite < 0 && rig.FrameCount >= frameOfTheOtherWrite && rig.GetValue(property) != originalValue)
+			if (frameOfTheWrite < 0 && rig.FrameCount >= frameOfTheExternalWrite && rig.GetValue(property) != originalValue)
 			{
 				frameOfTheWrite = rig.FrameCount;
 

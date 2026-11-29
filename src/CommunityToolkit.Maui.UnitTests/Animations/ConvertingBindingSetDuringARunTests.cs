@@ -137,7 +137,7 @@ public class ConvertingBindingSetDuringARunTests : BaseAnimationTest
 		var isTheLimitL13Shape = convertingSource is ConvertingSource.IntViewModelThatRaisesOnlyForChanges && isInsideAFrame;
 		var expectedEnd = !isTheLimitL13Shape ? sourcesValue
 			: source.HasChangedTwoValuesInARow ? originalValue
-			: source.LastNestedValueOfAnotherValue ?? originalValue;
+			: source.LastChangedValue ?? originalValue;
 		var expectedStatus = ending is Ending.NaturalEnd ? TaskStatus.RanToCompletion : TaskStatus.Canceled;
 		var description = FormattableString.Invariant($"{animation}, {convertingSource}, {howBound}, {moment}, {ending}: original {originalValue}, source set to {sourcesValue}, source {source.Value}, expected {expectedEnd}, {source}, {rig.DescribeSync(property)}, {runTask.Status}, PropertyChanged {string.Join(" ", recentValues)}");
 
@@ -234,7 +234,7 @@ public class ConvertingBindingSetDuringARunTests : BaseAnimationTest
 
 		public bool HasChangedTwoValuesInARow => wasEachNestedWriteAnotherValue.Zip(wasEachNestedWriteAnotherValue.Skip(1)).Any(pair => pair.First && pair.Second);
 
-		public double? LastNestedValueOfAnotherValue { get; private set; }
+		public double? LastChangedValue { get; private set; }
 
 		public double Value
 		{
@@ -266,7 +266,7 @@ public class ConvertingBindingSetDuringARunTests : BaseAnimationTest
 
 		public void RecordTheFirstValueAsANestedWrite(double valueShown) => RecordANestedWrite(Value != valueShown, Value);
 
-		public override string ToString() => FormattableString.Invariant($"nested writes of another value {string.Join(string.Empty, wasEachNestedWriteAnotherValue.Select(isAnotherValue => isAnotherValue ? 'A' : '-'))}, last {LastNestedValueOfAnotherValue}");
+		public override string ToString() => FormattableString.Invariant($"nested writes of another value {string.Join(string.Empty, wasEachNestedWriteAnotherValue.Select(isAnotherValue => isAnotherValue ? 'A' : '-'))}, last {LastChangedValue}");
 
 		void RecordANestedWrite(bool isANestedWriteOfAnotherValue, double nestedWrite)
 		{
@@ -274,7 +274,7 @@ public class ConvertingBindingSetDuringARunTests : BaseAnimationTest
 
 			if (isANestedWriteOfAnotherValue)
 			{
-				LastNestedValueOfAnotherValue = nestedWrite;
+				LastChangedValue = nestedWrite;
 			}
 		}
 	}

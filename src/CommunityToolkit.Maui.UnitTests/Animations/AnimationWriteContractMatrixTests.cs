@@ -54,7 +54,7 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 			yield return problem.StartsWith("P0", StringComparison.Ordinal) ? problem : "MATRIX: " + problem;
 		}
 
-		var isAmbiguousEqualWriteChain = outcome.Chains.LastOrDefault() is ChainFacts lastChain && lastChain.WereAllOtherWritesEqualToTheValueTheyReplaced;
+		var isAmbiguousEqualWriteChain = outcome.Chains.LastOrDefault() is ChainFacts lastChain && lastChain.WereAllExternalWritesEqualToTheValueTheyReplaced;
 		var endSnapshot = outcome.Snapshots.FirstOrDefault();
 		var primaryPropertyName = MatrixAnimations.GetPrimaryProperty(outcome.Scenario.Animation).PropertyName;
 		var shadowMomentsOfTheActualOutcome = GetShadowMomentsOfMauisOwnDesyncs(outcome);
@@ -227,7 +227,7 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 			if (matchingOutcomes.Count is 0)
 			{
 				var lastChain = outcome.Chains[^1];
-				var rule = !lastChain.DidAnExternalWriteLand ? "P1" : lastChain.WereAllOtherWritesEqualToTheValueTheyReplaced ? "P1 or P2 (limit L2)" : "P2-defined";
+				var rule = !lastChain.DidAnExternalWriteLand ? "P1" : lastChain.WereAllExternalWritesEqualToTheValueTheyReplaced ? "P1 or P2 (limit L2)" : "P2-defined";
 				var allowed = GetAllowedOutcomes(outcome).Select(expected => Invariant($"{expected.Name} = ({expected.EndValue}, {expected.ValueAfterTheLaterChange})"));
 
 				var laterStep = outcome.Scenario.LaterStep is LaterStep.None ? string.Empty : Invariant($", then {outcome.ActualValueAfterTheLaterStep} after the later step");
@@ -297,7 +297,7 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 		}
 	}
 
-	// Adding the offsets to a nested write of its own frame would add the run's offset again in every frame (AnimationWriteContract.md, translation frames)
+	// Adding the offsets to a nested write of its own frame would add the run's offset again in every frame (AnimationWriteContract.md, Translation frames)
 	static IEnumerable<string> JudgeTheTranslationFrames(MatrixOutcome outcome)
 	{
 		if (!outcome.Scenario.IsJudgedByTheTranslationFrameRule || outcome.ScenarioProblems.Count > 0)
@@ -326,7 +326,7 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 
 	static bool IsJudgedAsP2(MatrixOutcome outcome) =>
 		!outcome.Scenario.IsP0Only && outcome.ScenarioProblems.Count is 0 && outcome.Chains.Count > 0
-		&& outcome.Chains[^1].DidAnExternalWriteLand && !outcome.Chains[^1].WereAllOtherWritesEqualToTheValueTheyReplaced
+		&& outcome.Chains[^1].DidAnExternalWriteLand && !outcome.Chains[^1].WereAllExternalWritesEqualToTheValueTheyReplaced
 		&& outcome.StuckPropertyName != MatrixAnimations.GetPrimaryProperty(outcome.Scenario.Animation).PropertyName;
 
 	static HashSet<ChainOutcome> GetLastChainOutcomesThatMatch(MatrixOutcome outcome) => [.. GetMatchingOutcomes(outcome).Select(expected => expected.ChainOutcomes[^1])];
@@ -347,7 +347,7 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 		var scenario = outcome.Scenario;
 		var doesASecondRunAnimateTheProperty = MatrixScenarios.DoesEndingStartASecondRun(scenario.Ending) && MatrixAnimations.GetAnimatedProperties(scenario.SecondAnimation).Contains(MatrixAnimations.GetPrimaryProperty(scenario.Animation));
 
-		if (outcome.Chains.Count is not 1 || !outcome.Chains[0].WereAllOtherWritesEqualToTheValueTheyReplaced || !outcome.AreTheEqualWritesInsideAWriteHandlerWrites || doesASecondRunAnimateTheProperty)
+		if (outcome.Chains.Count is not 1 || !outcome.Chains[0].WereAllExternalWritesEqualToTheValueTheyReplaced || !outcome.AreTheEqualWritesInsideAWriteHandlerWrites || doesASecondRunAnimateTheProperty)
 		{
 			return true;
 		}

@@ -5,7 +5,7 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Animations;
 
-// An keyframe animation stops the running ScaleAnimation or RotateAnimation of its properties when it starts, and so also one that app code starts inside that start:
+// A keyframe animation stops the running ScaleAnimation or RotateAnimation of its properties when it starts, and so also one that app code starts inside that start:
 // in the restore of the keyframe animation it replaced, or in a continuation that runs inside its aborts. The app's own .NET MAUI animation started there still reaches its target (AnimationWriteContract.md, Stopped)
 public class ScaleOrRotateRunStartedInsideAKeyframeAnimationsStartTests : BaseAnimationTest
 {

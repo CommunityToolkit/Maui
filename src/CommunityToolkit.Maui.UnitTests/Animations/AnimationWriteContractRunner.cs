@@ -177,7 +177,7 @@ sealed record ViewSnapshot(string Moment, IReadOnlyList<PropertySnapshot> Proper
 sealed record RunFacts(string Label, TaskStatus Status, Exception? Exception, bool WasCancelledBeforeItEnded, Exception? ThrownInsideItsWriteBeforeItEnded,
 	IReadOnlyList<string> PropertiesBeingSetWithQueuedWritesWhenItEnded, IReadOnlyDictionary<string, double> ValuesWhenItEnded, bool WasTheLastToEnd, bool DidAnythingActAfterItEnded);
 
-sealed record ChainFacts(int Index, bool DidAnExternalWriteLand, bool WereAllOtherWritesEqualToTheValueTheyReplaced);
+sealed record ChainFacts(int Index, bool DidAnExternalWriteLand, bool WereAllExternalWritesEqualToTheValueTheyReplaced);
 
 // What the shadow showed at a moment of the end, so a desync that .NET MAUI makes without any run is not blamed on the runs
 sealed record ShadowMoment(string Moment, double ViewValue, double LastNotifiedValue, double? TwoWaySourceValue);

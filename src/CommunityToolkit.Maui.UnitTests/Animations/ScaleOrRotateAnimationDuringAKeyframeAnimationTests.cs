@@ -79,7 +79,7 @@ public class ScaleOrRotateAnimationDuringAKeyframeAnimationTests : BaseAnimation
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task ScaleAnimation_StartedWhileAKeyframeAnimationRunsThatAnotherKeyframeAnimationsStartAlsoStarted_StopsTheOneItEnded() => RunOnSingleThreadAsync(async token =>
+	public Task ScaleAnimation_StartedWhileATadaWhoseStartAbortedAnotherTadaRuns_StopsItAndReturnsTheView() => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
