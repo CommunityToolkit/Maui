@@ -122,6 +122,15 @@ static class CallbackMethodResolver
 				return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackIsInaccessible, argumentLocation, argumentDisplayName, name, declaringTypeName), canAnotherGeneratorFix);
 			}
 
+			if (delegateType is not null && parsedName is GenericNameSyntax genericName && FindGenericCallbackThatDoesNotConvert(semanticModel, lookupPosition, genericName) is IMethodSymbol existingGenericCallback)
+			{
+				var descriptor = existingGenericCallback.IsStatic ? BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch : BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic;
+				var diagnostic = existingGenericCallback.IsStatic
+					? DiagnosticInfo.Create(descriptor, argumentLocation, argumentDisplayName, name, callbackKind.DelegateTypeName, callbackKind.SignatureText)
+					: DiagnosticInfo.Create(descriptor, argumentLocation, argumentDisplayName, name, declaringTypeName);
+				return new(expression, diagnostic, CanAnotherGeneratorAddMethod(existingGenericCallback.ContainingType, genericName.Identifier.ValueText, cancellationToken));
+			}
+
 			return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName), canAnotherGeneratorFix);
 		}
 
@@ -290,6 +299,19 @@ static class CallbackMethodResolver
 	{
 		var symbolInfo = semanticModel.GetSpeculativeSymbolInfo(lookupPosition, parsedName, SpeculativeBindingOption.BindAsExpression);
 		return symbolInfo.CandidateReason is CandidateReason.Inaccessible && symbolInfo.CandidateSymbols.Any(IsCallbackCandidate);
+	}
+
+	// FindCandidates only looks up plain identifiers, so a generic name such as "Gen<string>" that binds to a method which does not convert to the delegate would otherwise be reported as missing.
+	static IMethodSymbol? FindGenericCallbackThatDoesNotConvert(SemanticModel semanticModel, int lookupPosition, GenericNameSyntax genericName)
+	{
+		var symbolInfo = semanticModel.GetSpeculativeSymbolInfo(lookupPosition, genericName, SpeculativeBindingOption.BindAsExpression);
+		if (symbolInfo.CandidateReason is CandidateReason.Inaccessible)
+		{
+			return null;
+		}
+
+		var candidates = (symbolInfo.Symbol is null ? symbolInfo.CandidateSymbols : [symbolInfo.Symbol]).OfType<IMethodSymbol>().Where(static method => method.MethodKind is MethodKind.Ordinary).ToList();
+		return candidates.FirstOrDefault(static method => method.IsStatic) ?? candidates.FirstOrDefault();
 	}
 
 	static bool CanBeBoundSpeculatively(ExpressionSyntax parsedName) =>
