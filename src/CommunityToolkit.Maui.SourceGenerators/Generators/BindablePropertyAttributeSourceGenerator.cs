@@ -79,7 +79,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			}
 
 			var bindableProperties = ImmutableArray.CreateBuilder<BindablePropertyModel>();
-			var skippedPropertyStubs = ImmutableArray.CreateBuilder<string>();
+			var skippedPropertyStubs = ImmutableArray.CreateBuilder<SkippedPropertyStub>();
 			foreach (var value in values)
 			{
 				bindableProperties.AddRange(value.BindableProperties.AsImmutableArray());
@@ -138,7 +138,8 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			classNameWithGenerics = string.Concat(classNameWithGenerics, "<", value.ClassInformation.GenericTypeParameters, ">");
 		}
 
-		sb.Append(value.ClassInformation.DeclaredAccessibility).Append(" partial ").Append(value.ClassInformation.EffectiveHostKeyword).Append(' ').Append(classNameWithGenerics).Append("\n{\n\n");
+		var unsafeKeyword = value.SkippedPropertyStubs.Any(static stub => stub.NeedsUnsafeHost) ? "unsafe " : string.Empty;
+		sb.Append(value.ClassInformation.DeclaredAccessibility).Append(' ').Append(unsafeKeyword).Append("partial ").Append(value.ClassInformation.EffectiveHostKeyword).Append(' ').Append(classNameWithGenerics).Append("\n{\n\n");
 
 		var helperClassMembers = new StringBuilder(256);
 		var helperNames = new HashSet<string>();
@@ -177,7 +178,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 		foreach (var skippedPropertyStub in value.SkippedPropertyStubs)
 		{
-			sb.Append(skippedPropertyStub).Append("\n\n");
+			sb.Append(skippedPropertyStub.Declaration).Append("\n\n");
 		}
 
 		AppendStaticConstructor(sb, value, bindablePropertyInitHelpersClassName);
@@ -498,7 +499,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	}
 
 	static BindablePropertySemanticValues CreateSkippedValues(in ClassInformation propertyInfo, IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax) =>
-		SkippedPropertyStub.TryCreate(propertySymbol, propertyDeclarationSyntax, out var stub)
+		SkippedPropertyStubs.TryCreate(propertySymbol, propertyDeclarationSyntax, out var stub)
 			? new(propertyInfo, ImmutableArray<BindablePropertyModel>.Empty, ImmutableArray.Create(stub))
 			: new(propertyInfo, ImmutableArray<BindablePropertyModel>.Empty);
 

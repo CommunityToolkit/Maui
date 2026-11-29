@@ -1,4 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
+using CommunityToolkit.Maui.SourceGenerators.Models;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -9,13 +11,13 @@ namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 /// The implementation part that the generator writes for a partial [BindableProperty] it skips.
 /// Without it the compiler reports CS9248, a declaration error that makes `dotnet build` drop every analyzer diagnostic, including the one that explains the skip.
 /// </summary>
-static class SkippedPropertyStub
+static class SkippedPropertyStubs
 {
 	const string throwingBody = "throw null!";
 
-	public static bool TryCreate(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, out string stub)
+	public static bool TryCreate(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, [NotNullWhen(true)] out SkippedPropertyStub? stub)
 	{
-		stub = string.Empty;
+		stub = null;
 
 		// A file-local host cannot be named by the generated file, and an explicit interface implementation cannot be partial; the user's own errors stay.
 		var canWriteImplementationPart = propertySymbol.IsPartialDefinition
@@ -30,7 +32,7 @@ static class SkippedPropertyStub
 
 		var hasInitializer = propertyDeclarationSyntax.Initializer is not null;
 		var declaration = new StringBuilder();
-		AppendModifiers(declaration, propertyDeclarationSyntax, propertySymbol);
+		AppendModifiers(declaration, propertyDeclarationSyntax);
 		declaration.Append(GetRefKindText(propertySymbol.RefKind))
 			.Append(BindablePropertyAttributeSourceGenerator.GetFormattedReturnType(propertySymbol.Type))
 			.Append(' ')
@@ -48,7 +50,8 @@ static class SkippedPropertyStub
 		}
 
 		declaration.Append('}');
-		stub = declaration.ToString();
+		var isUnsafeType = propertySymbol.Type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer;
+		stub = new SkippedPropertyStub(declaration.ToString(), isUnsafeType && !propertyDeclarationSyntax.Modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.UnsafeKeyword)));
 		return true;
 	}
 
@@ -60,17 +63,11 @@ static class SkippedPropertyStub
 		_ => "field = value"
 	};
 
-	static void AppendModifiers(StringBuilder declaration, PropertyDeclarationSyntax propertyDeclarationSyntax, IPropertySymbol propertySymbol)
+	static void AppendModifiers(StringBuilder declaration, PropertyDeclarationSyntax propertyDeclarationSyntax)
 	{
 		foreach (var modifier in propertyDeclarationSyntax.Modifiers)
 		{
 			declaration.Append(modifier.ValueText).Append(' ');
-		}
-
-		var isUnsafeType = propertySymbol.Type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer;
-		if (isUnsafeType && !propertyDeclarationSyntax.Modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.UnsafeKeyword)))
-		{
-			declaration.Append("unsafe ");
 		}
 	}
 

@@ -210,7 +210,7 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor DeclaredBindablePropertyFieldHasWrongShape = new(
 		"MCTSG030",
 		"Declared bindable property field has the wrong shape",
-		"The field '{0}' declared for the bindable property '{1}' must be 'static readonly BindableProperty'; the generator assigns it itself",
+		"The member '{0}' declared for the bindable property '{1}' must be a 'static readonly BindableProperty' field; the generator assigns it itself",
 		category,
 		DiagnosticSeverity.Error,
 		true);
@@ -263,6 +263,22 @@ static class BindablePropertyGeneratorDiagnostics
 		DiagnosticSeverity.Error,
 		true);
 
+	public static readonly DiagnosticDescriptor BindablePropertyHostIsNotBindableObject = new(
+		"MCTSG037",
+		"[BindableProperty] host must derive from BindableObject",
+		"The property '{0}' is in '{1}', which does not derive from Microsoft.Maui.Controls.BindableObject; [BindableProperty] works only in a BindableObject such as a View or ContentView. For a view model property use [ObservableProperty] instead",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
+	public static readonly DiagnosticDescriptor BindablePropertyTypeCannotBeStoredAsObject = new(
+		"MCTSG038",
+		"[BindableProperty] type cannot be stored as object",
+		"The property '{0}' cannot be a bindable property because a BindableProperty stores its value as object, and the type '{1}' cannot be stored as object",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
 	internal static readonly ImmutableDictionary<string, DiagnosticDescriptor> DescriptorsById = ImmutableDictionary.CreateRange(StringComparer.Ordinal,
 	[
 		CreateEntry(UnsupportedPropertyAccessibility),
@@ -297,6 +313,8 @@ static class BindablePropertyGeneratorDiagnostics
 		CreateEntry(DeclaredFieldNeedsInitializerBecauseOfStaticConstructor),
 		CreateEntry(AttachedPropertyNameUsedByBindableProperty),
 		CreateEntry(AttachedPropertyTypeLessAccessibleThanAccessor),
+		CreateEntry(BindablePropertyHostIsNotBindableObject),
+		CreateEntry(BindablePropertyTypeCannotBeStoredAsObject),
 	]);
 
 	static KeyValuePair<string, DiagnosticDescriptor> CreateEntry(DiagnosticDescriptor descriptor) => new(descriptor.Id, descriptor);

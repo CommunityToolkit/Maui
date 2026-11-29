@@ -23,6 +23,17 @@ static class DeclaredBindablePropertyFields
 	public static IFieldSymbol? Find(INamedTypeSymbol host, string propertyName) =>
 		host.GetMembers(propertyName + "Property").OfType<IFieldSymbol>().FirstOrDefault(static field => !IsDeclaredInGeneratorOutput(field));
 
+	/// <summary>
+	/// A member of another kind named <c>{Name}Property</c> (a static property, for example) cannot be assigned by the generators, and the field they would write beside it fails with CS0102 inside the generated file.
+	/// </summary>
+	public static Diagnostic? GetNonFieldMemberDiagnostic(INamedTypeSymbol host, string propertyName, Location? location)
+	{
+		var member = host.GetMembers(propertyName + "Property").FirstOrDefault(static candidate => candidate is not IFieldSymbol && !IsDeclaredInGeneratorOutput(candidate));
+		return member is null
+			? null
+			: Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DeclaredBindablePropertyFieldHasWrongShape, location, member.Name, propertyName);
+	}
+
 	public static string GetFactoryName(IFieldSymbol field) => "Create" + field.Name;
 
 	public static bool HasExpectedShape(IFieldSymbol field) =>

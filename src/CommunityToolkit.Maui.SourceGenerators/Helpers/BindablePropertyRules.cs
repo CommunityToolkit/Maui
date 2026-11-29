@@ -27,6 +27,12 @@ static class BindablePropertyRules
 			return keyNameCollisionDiagnostic;
 		}
 
+		var nonFieldMemberDiagnostic = DeclaredBindablePropertyFields.GetNonFieldMemberDiagnostic(propertySymbol.ContainingType, propertySymbol.Name, propertyDeclarationSyntax.Identifier.GetLocation());
+		if (nonFieldMemberDiagnostic is not null)
+		{
+			return nonFieldMemberDiagnostic;
+		}
+
 		return DeclaredBindablePropertyFields.Find(propertySymbol.ContainingType, propertySymbol.Name) is IFieldSymbol declaredField
 			? DeclaredBindablePropertyFields.GetBlockingDiagnostic(propertySymbol.ContainingType, declaredField, propertySymbol.Name, propertyDeclarationSyntax.Identifier.GetLocation(), cancellationToken)
 			: null;
@@ -166,6 +172,11 @@ static class BindablePropertyRules
 			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.FileLocalBindablePropertyHost, location, propertySymbol.Name, fileLocalHost.Name);
 		}
 
+		if (!DerivesFromBindableObject(propertySymbol.ContainingType))
+		{
+			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.BindablePropertyHostIsNotBindableObject, location, propertySymbol.Name, propertySymbol.ContainingType.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat));
+		}
+
 		if (propertySymbol.IsStatic)
 		{
 			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.StaticBindableProperty, location, propertySymbol.Name);
@@ -182,6 +193,11 @@ static class BindablePropertyRules
 			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.SetOnlyBindableProperty, location, propertySymbol.Name);
 		}
 
+		if (!CanBeStoredAsObject(propertySymbol))
+		{
+			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.BindablePropertyTypeCannotBeStoredAsObject, location, propertySymbol.Name, propertySymbol.Type.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat));
+		}
+
 		if (hasInitializer && !IsCSharp14OrNewer(propertyDeclarationSyntax.SyntaxTree))
 		{
 			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.InitializerRequiresCSharp14, location, propertySymbol.Name);
@@ -189,6 +205,26 @@ static class BindablePropertyRules
 
 		return null;
 	}
+
+	// An unresolved base type counts as a match because the compiler already reports it; a second error would only add noise.
+	static bool DerivesFromBindableObject(INamedTypeSymbol host)
+	{
+		for (var current = host; current is not null; current = current.BaseType)
+		{
+			if (current.TypeKind is TypeKind.Error || SymbolMatching.IsNamedType(current, "Microsoft.Maui.Controls.BindableObject"))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	static bool CanBeStoredAsObject(IPropertySymbol propertySymbol) =>
+		propertySymbol.RefKind is RefKind.None
+		&& propertySymbol.Type.TypeKind is not (TypeKind.Pointer or TypeKind.FunctionPointer)
+		&& !propertySymbol.Type.IsRefLikeType
+		&& propertySymbol.Type is not ITypeParameterSymbol { AllowsRefLikeType: true };
 
 	static bool IsCSharp14OrNewer(SyntaxTree syntaxTree) =>
 		syntaxTree.Options is not CSharpParseOptions parseOptions || parseOptions.LanguageVersion.MapSpecifiedToEffectiveVersion() >= LanguageVersion.CSharp14;

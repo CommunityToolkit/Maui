@@ -62,13 +62,17 @@ public record AttachedBindablePropertyModel(string PropertyName, string Formatte
 	                                                        """;
 }
 
-public record BindablePropertySemanticValues(ClassInformation ClassInformation, EquatableArray<BindablePropertyModel> BindableProperties, EquatableArray<string> SkippedPropertyStubs)
+public record BindablePropertySemanticValues(ClassInformation ClassInformation, EquatableArray<BindablePropertyModel> BindableProperties, EquatableArray<SkippedPropertyStub> SkippedPropertyStubs)
 {
 	public BindablePropertySemanticValues(ClassInformation classInformation, EquatableArray<BindablePropertyModel> bindableProperties)
-		: this(classInformation, bindableProperties, ImmutableArray<string>.Empty)
+		: this(classInformation, bindableProperties, ImmutableArray<SkippedPropertyStub>.Empty)
 	{
 	}
 }
+
+/// <param name="Declaration">The implementation part of a skipped partial property.</param>
+/// <param name="NeedsUnsafeHost">Whether the generated part of the host must be declared unsafe, because the user made the whole host unsafe instead of the property.</param>
+public record SkippedPropertyStub(string Declaration, bool NeedsUnsafeHost);
 
 public record BindablePropertyTypeOutput(string HintName, BindablePropertySemanticValues SemanticValues);
 

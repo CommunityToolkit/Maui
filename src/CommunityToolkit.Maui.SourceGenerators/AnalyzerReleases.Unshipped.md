@@ -34,6 +34,8 @@ MCTSG033 | BindablePropertyGenerator | Info | BindablePropertyGeneratorDiagnosti
 MCTSG034 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
 MCTSG035 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
 MCTSG036 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
+MCTSG037 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
+MCTSG038 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
 
 ### Changed Rules
 

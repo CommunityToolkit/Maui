@@ -107,6 +107,12 @@ static class AttachedBindablePropertyRules
 			return false;
 		}
 
+		if (DeclaredBindablePropertyFields.GetNonFieldMemberDiagnostic(hostSymbol, propertyName, attributeLocation) is Diagnostic nonFieldMemberDiagnostic)
+		{
+			diagnostics.Add(nonFieldMemberDiagnostic);
+			return false;
+		}
+
 		var declaredField = DeclaredBindablePropertyFields.Find(hostSymbol, propertyName);
 		if (declaredField is not null && DeclaredBindablePropertyFields.GetBlockingDiagnostic(hostSymbol, declaredField, propertyName, attributeLocation, cancellationToken) is Diagnostic fieldDiagnostic)
 		{
