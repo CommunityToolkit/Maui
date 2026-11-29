@@ -64,7 +64,9 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 		var groupName = scenario.GroupName;
 		var group = MatrixScenarios.ByGroup[groupName];
 
-		if (judgedRowCountsByGroup.AddOrUpdate(groupName, 1, (_, judgedRowCount) => judgedRowCount + 1) < group.Count)
+		var judgedRowCount = judgedRowCountsByGroup.AddOrUpdate(groupName, 1, (_, previousJudgedRowCount) => previousJudgedRowCount + 1);
+
+		if (judgedRowCount < group.Count)
 		{
 			return;
 		}
