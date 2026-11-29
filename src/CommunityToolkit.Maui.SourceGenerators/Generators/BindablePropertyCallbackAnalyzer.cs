@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using CommunityToolkit.Maui.SourceGenerators.Helpers;
+using CommunityToolkit.Maui.SourceGenerators.Models;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -7,7 +8,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace CommunityToolkit.Maui.SourceGenerators;
 
 /// <summary>
-/// Reports the callback rules (MCTSG010, MCTSG011, MCTSG012, MCTSG023, MCTSG024, MCTSG025, MCTSG039) and the attribute-line rule MCTSG040 of [AttachedBindableProperty] of [BindableProperty] and [AttachedBindableProperty].
+/// Reports the callback rules (MCTSG010, MCTSG011, MCTSG012, MCTSG023, MCTSG024, MCTSG025, MCTSG039) of [BindableProperty] and [AttachedBindableProperty], and the attribute-line rule MCTSG040 of [AttachedBindableProperty].
 /// An analyzer runs after every source generator, so a callback that another generator writes resolves, and #pragma, [SuppressMessage] and .editorconfig work.
 /// It reads the same declarations as the generators, including user files that look generated (*.g.cs, *.designer.cs or an auto-generated header).
 /// </summary>
@@ -61,7 +62,7 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 		var attributeData = property.GetAttributes().FirstOrDefault(static attribute => SymbolMatching.IsAttribute(attribute, SymbolMatching.BindablePropertyAttributeMetadataName));
 		if (attributeData is not null && GeneratorTargetDeclarations.DoesBindablePropertyGeneratorUse(attributeData, context.CancellationToken))
 		{
-			ReportCallbackDiagnostics(context, attributeData, property.ContainingType.Name, fileLocalHostName: null);
+			ReportCallbackDiagnostics(context, attributeData, property.ContainingType.Name, fileLocalHostName: null, attachedHostType: null);
 		}
 	}
 
@@ -89,12 +90,12 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 				&& attributeData.ConstructorArguments.Length is not 0
 				&& GeneratorTargetDeclarations.DoesAttachedGeneratorUse(attributeData, hostSymbol, context.CancellationToken))
 			{
-				ReportCallbackDiagnostics(context, attributeData, hostSymbol.Name, GeneratedTypeNames.FindFileLocalType(hostSymbol)?.Name);
+				ReportCallbackDiagnostics(context, attributeData, hostSymbol.Name, GeneratedTypeNames.FindFileLocalType(hostSymbol)?.Name, hostSymbol);
 			}
 		}
 	}
 
-	static void ReportCallbackDiagnostics(SymbolAnalysisContext context, AttributeData attributeData, string declaringTypeName, string? fileLocalHostName)
+	static void ReportCallbackDiagnostics(SymbolAnalysisContext context, AttributeData attributeData, string declaringTypeName, string? fileLocalHostName, INamedTypeSymbol? attachedHostType)
 	{
 		if (attributeData.ApplicationSyntaxReference is not SyntaxReference attributeReference || attributeReference.GetSyntax(context.CancellationToken) is not AttributeSyntax attributeSyntax)
 		{
@@ -107,17 +108,9 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 #pragma warning restore RS1030
 		var resolution = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, declaringTypeName, fileLocalHostName, needsExpressions: false, context.CancellationToken);
 		var diagnostics = resolution.Diagnostics.ToBuilder();
-		if (attributeData.AttributeClass is not null && SymbolMatching.IsAttribute(attributeData, SymbolMatching.AttachedBindablePropertyAttributeMetadataName) && context.Symbol is INamedTypeSymbol or IMethodSymbol)
+		if (attachedHostType is not null)
 		{
-			var hostType = context.Symbol as INamedTypeSymbol ?? context.Symbol.ContainingType;
-			foreach (var optionName in DocumentationAttributeLineResolver.OptionNames)
-			{
-				var documentation = attributeData.NamedArguments.FirstOrDefault(argument => argument.Key == optionName).Value;
-				if (!documentation.IsNull && documentation.Value is string documentationText)
-				{
-					XmlDocumentationLines.Prefix(documentationText, line => DocumentationAttributeLineResolver.QualifyNames(line, semanticModel, attributeData, hostType, optionName, diagnostics, context.CancellationToken));
-				}
-			}
+			ReportUnreachableDocumentationAttributeNames(semanticModel, attributeData, attachedHostType, diagnostics, context.CancellationToken);
 		}
 
 		foreach (var diagnosticInfo in diagnostics)
@@ -125,6 +118,23 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 			var location = diagnosticInfo.FilePath.Length is 0 ? attributeSyntax.GetLocation() : Location.Create(attributeSyntax.SyntaxTree, diagnosticInfo.TextSpan);
 			var descriptor = BindablePropertyGeneratorDiagnostics.DescriptorsById[diagnosticInfo.DescriptorId];
 			context.ReportDiagnostic(Diagnostic.Create(descriptor, location, diagnosticInfo.MessageArguments.AsImmutableArray().Cast<object?>().ToArray()));
+		}
+	}
+
+	static void ReportUnreachableDocumentationAttributeNames(SemanticModel semanticModel, AttributeData attributeData, INamedTypeSymbol hostType, ImmutableArray<DiagnosticInfo>.Builder diagnostics, CancellationToken cancellationToken)
+	{
+		foreach (var optionName in DocumentationAttributeLineResolver.OptionNames)
+		{
+			var documentation = attributeData.NamedArguments.FirstOrDefault(argument => argument.Key == optionName).Value;
+			if (documentation.IsNull || documentation.Value is not string documentationText)
+			{
+				continue;
+			}
+
+			foreach (var attributeLine in XmlDocumentationLines.FindAttributeLines(documentationText))
+			{
+				DocumentationAttributeLineResolver.QualifyNames(attributeLine, semanticModel, attributeData, hostType, optionName, diagnostics, cancellationToken);
+			}
 		}
 	}
 }

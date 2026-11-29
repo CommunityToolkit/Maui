@@ -7,8 +7,8 @@ using Xunit;
 namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
 
 /// <summary>
-/// The docs say a '[' line in an *XmlDocumentation setting stays as written, but the generated file repeats none of the user's non-global using directives.
-/// An attribute named through one of them must then resolve, or be reported on the argument, never left to fail inside the .g.cs.
+/// The generated file repeats none of the user's non-global using directives, so a '[' line in an *XmlDocumentation setting must have its names qualified,
+/// or be reported on the argument, never left to fail inside the .g.cs.
 /// </summary>
 public class AttachedDocumentationAttributeLineQualificationTests
 {
@@ -64,7 +64,7 @@ public class AttachedDocumentationAttributeLineQualificationTests
 
 	[Theory]
 	[CultureMemberData(nameof(AttributeLinesThatNeedFileScopedUsings))]
-	public void AttributeLineNamingTypeFromFileScopedUsing_IsAppliedToTheGeneratedMemberOrReportedOnTheArgument(string cultureName, string attributeLine, string usings, string attributeClassName)
+	public void AttributeLineNamingTypeFromFileScopedUsing_IsQualifiedAndAppliedToTheGeneratedMember(string cultureName, string attributeLine, string usings, string attributeClassName)
 	{
 		foreach (var (optionName, generatedMemberName) in documentationOptions)
 		{
@@ -75,18 +75,11 @@ public class AttachedDocumentationAttributeLineQualificationTests
 
 			Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id is generatorCrashedId or analyzerCrashedId), $"{rowName}: a generator or analyzer crashed:{Environment.NewLine}{report}");
 
-			var errorsInGeneratedFiles = result.AllDiagnostics.Where(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error && IsGeneratedFile(diagnostic.FilePath)).ToList();
-			Assert.True(errorsInGeneratedFiles.Count is 0, $"{rowName}: the generated files have errors and no MCTSG diagnostic explains them:{Environment.NewLine}{report}");
+			Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal)), $"{rowName}: unexpected toolkit diagnostic:{Environment.NewLine}{report}");
+			Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error), $"{rowName}: the code does not compile:{Environment.NewLine}{report}");
 
-			var compiles = !result.AllDiagnostics.Any(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error);
-			var isReportedOnTheAttribute = IsReportedOnTheAttribute(result, source, optionName);
-			Assert.True(compiles || isReportedOnTheAttribute, $"{rowName}: the code does not compile and no MCTSG diagnostic is on the attribute or its {optionName} argument:{Environment.NewLine}{report}");
-
-			if (compiles && !isReportedOnTheAttribute)
-			{
-				var appliedAttributeClassNames = GetAttributeClassNamesOnGeneratedMember(source, cultureName, generatedMemberName);
-				Assert.True(appliedAttributeClassNames.Contains(attributeClassName, StringComparer.Ordinal), $"{rowName}: the code compiles silently but {generatedMemberName} does not carry {attributeClassName}. Attributes found: {string.Join(", ", appliedAttributeClassNames)}");
-			}
+			var appliedAttributeClassNames = GetAttributeClassNamesOnGeneratedMember(source, cultureName, generatedMemberName);
+			Assert.True(appliedAttributeClassNames.Contains(attributeClassName, StringComparer.Ordinal), $"{rowName}: {generatedMemberName} does not carry {attributeClassName}. Attributes found: {string.Join(", ", appliedAttributeClassNames)}");
 		}
 	}
 
@@ -160,18 +153,6 @@ public class AttachedDocumentationAttributeLineQualificationTests
 		    }
 		}
 		""";
-
-	static bool IsReportedOnTheAttribute(GeneratedCodeResult result, string source, string optionName)
-	{
-		var attributeLine = GetFirstLineContaining(source, attachedAttributeMarker);
-		var argumentLine = GetFirstLineContaining(source, $"{optionName} =");
-
-		return result.AllDiagnostics.Any(diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal)
-			&& diagnostic.Severity >= DiagnosticSeverity.Warning
-			&& diagnostic.FilePath == GeneratedCodeCompilation.DefaultSourceFilePath
-			&& diagnostic.LineSpan.Start.Line >= attributeLine
-			&& diagnostic.LineSpan.Start.Line <= argumentLine);
-	}
 
 	static IReadOnlyList<string> GetAttributeClassNamesOnGeneratedMember(string source, string cultureName, string generatedMemberName)
 	{

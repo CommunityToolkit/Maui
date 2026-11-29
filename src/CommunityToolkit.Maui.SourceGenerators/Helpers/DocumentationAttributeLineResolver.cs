@@ -78,8 +78,13 @@ static class DocumentationAttributeLineResolver
 				continue;
 			}
 
-			return TryQualify(semanticModel, hostType, symbol, isNonGlobalAlias: alias is not null && !CallbackMethodResolver.IsGlobalAlias(alias, cancellationToken), cancellationToken, out var qualifiedName)
-				&& AddIfChanged(replacements, firstName, qualifiedName);
+			if (!TryQualify(semanticModel, hostType, symbol, isNonGlobalAlias: alias is not null && !CallbackMethodResolver.IsGlobalAlias(alias, cancellationToken), cancellationToken, out var qualifiedName))
+			{
+				return false;
+			}
+
+			AddReplacementWhenQualified(replacements, firstName, qualifiedName);
+			return true;
 		}
 
 		return true;
@@ -107,14 +112,12 @@ static class DocumentationAttributeLineResolver
 		return true;
 	}
 
-	static bool AddIfChanged(List<(int Start, int End, string Text)> replacements, SyntaxNode node, string? qualifiedName)
+	static void AddReplacementWhenQualified(List<(int Start, int End, string Text)> replacements, SyntaxNode node, string? qualifiedName)
 	{
 		if (qualifiedName is not null)
 		{
 			replacements.Add((node.SpanStart, node.Span.End, qualifiedName));
 		}
-
-		return true;
 	}
 
 	static bool TryAddArgumentReplacements(SemanticModel semanticModel, INamedTypeSymbol hostType, int lookupPosition, AttributeSyntax attribute, List<(int Start, int End, string Text)> replacements, out string unreachableName, CancellationToken cancellationToken)
