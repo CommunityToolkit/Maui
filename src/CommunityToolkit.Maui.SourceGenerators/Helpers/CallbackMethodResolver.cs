@@ -107,6 +107,15 @@ static class CallbackMethodResolver
 
 		if (candidateSymbols.Length is 0)
 		{
+			// 17.0.0 pasted the string as written, so "null" and "default" meant "no callback" and built.
+			if (delegateType is not null
+				&& SyntaxFacts.GetKeywordKind(name) is not SyntaxKind.None
+				&& TryClassifyConversion(semanticModel, lookupPosition, parsedName, delegateType, out var keywordConversion)
+				&& keywordConversion.Exists)
+			{
+				return ResolvePassThroughExpression(semanticModel, argumentSyntax, name, keywordConversion.MethodSymbol, argumentLocation, argumentDisplayName, declaringTypeName, fileLocalHostName, cancellationToken);
+			}
+
 			var canAnotherGeneratorFix = isIdentifier || IsMemberName(parsedName);
 			if (HasInaccessibleCallback(semanticModel, lookupPosition, parsedName))
 			{
