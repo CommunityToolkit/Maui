@@ -14,7 +14,10 @@ public class InaccessibleCallbackDiagnosticTests
 		{ "BindableProperty", "\"OnPriv\"", "OnPriv" },
 		{ "BindableProperty", "\"PrivField\"", "PrivField" },
 		{ "BindableProperty", "\"OtherCallbacks.Hidden\"", "OtherCallbacks.Hidden" },
+		{ "BindableProperty", "\"BaseHost.OnPriv\"", "BaseHost.OnPriv" },
 		{ "AttachedBindableProperty", "\"OnPriv\"", "OnPriv" },
+		{ "AttachedBindableProperty", "\"PrivField\"", "PrivField" },
+		{ "AttachedBindableProperty", "\"BaseHost.OnPriv\"", "BaseHost.OnPriv" },
 		{ "AttachedBindableProperty", "\"OtherCallbacks.Hidden\"", "OtherCallbacks.Hidden" },
 	};
 
@@ -35,10 +38,12 @@ public class InaccessibleCallbackDiagnosticTests
 
 		var toolkitDiagnostic = RunAndGetSingleToolkitDiagnostic(cultureName, source);
 
+		Assert.Equal("MCTSG039", toolkitDiagnostic.Id);
 		Assert.Equal(DiagnosticSeverity.Error, toolkitDiagnostic.Severity);
 		Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, toolkitDiagnostic.FilePath);
 		Assert.Equal(GetFirstLineContaining(source, attributeLineMarker), toolkitDiagnostic.LineSpan.Start.Line);
 		Assert.Contains(callbackName, toolkitDiagnostic.Text, StringComparison.Ordinal);
+		Assert.Contains("'Host'", toolkitDiagnostic.Text, StringComparison.Ordinal);
 		Assert.Contains(accessibilityWording, toolkitDiagnostic.Text, StringComparison.OrdinalIgnoreCase);
 		Assert.DoesNotContain(nothingFoundClaim, toolkitDiagnostic.Text, StringComparison.OrdinalIgnoreCase);
 	}
@@ -52,6 +57,7 @@ public class InaccessibleCallbackDiagnosticTests
 
 		var toolkitDiagnostic = RunAndGetSingleToolkitDiagnostic(cultureName, source);
 
+		Assert.Equal("MCTSG010", toolkitDiagnostic.Id);
 		Assert.Equal(DiagnosticSeverity.Error, toolkitDiagnostic.Severity);
 		Assert.Equal(GetFirstLineContaining(source, attributeLineMarker), toolkitDiagnostic.LineSpan.Start.Line);
 		Assert.DoesNotContain(accessibilityWording, toolkitDiagnostic.Text, StringComparison.OrdinalIgnoreCase);

@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace CommunityToolkit.Maui.SourceGenerators;
 
 /// <summary>
-/// Reports the callback rules (MCTSG010, MCTSG011, MCTSG012, MCTSG023, MCTSG024, MCTSG025) of [BindableProperty] and [AttachedBindableProperty].
+/// Reports the callback rules (MCTSG010, MCTSG011, MCTSG012, MCTSG023, MCTSG024, MCTSG025, MCTSG039) of [BindableProperty] and [AttachedBindableProperty].
 /// An analyzer runs after every source generator, so a callback that another generator writes resolves, and #pragma, [SuppressMessage] and .editorconfig work.
 /// It reads the same declarations as the generators, including user files that look generated (*.g.cs, *.designer.cs or an auto-generated header).
 /// </summary>

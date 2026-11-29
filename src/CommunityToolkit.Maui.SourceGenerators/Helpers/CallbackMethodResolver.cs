@@ -113,7 +113,7 @@ static class CallbackMethodResolver
 				return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackIsInaccessible, argumentLocation, argumentDisplayName, name, declaringTypeName), canAnotherGeneratorFix);
 			}
 
-			return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName), CanAnotherGeneratorFix: canAnotherGeneratorFix);
+			return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName), canAnotherGeneratorFix);
 		}
 
 		var fileLocalType = FindFileLocalContainingType(candidateSymbols, qualifiedName is not null);
@@ -250,10 +250,10 @@ static class CallbackMethodResolver
 		if (boundCallbacks.IsEmpty)
 		{
 			var canAnotherGeneratorFix = IsMemberName(parsedExpression) && CanAnotherGeneratorAddMethodToReceiver(semanticModel, lookupPosition, parsedExpression, cancellationToken);
-			var notFoundDescriptor = symbolInfo.CandidateReason is CandidateReason.Inaccessible && symbolInfo.CandidateSymbols.Any(IsCallbackCandidate)
+			var unresolvedCallbackDescriptor = symbolInfo.CandidateReason is CandidateReason.Inaccessible && symbolInfo.CandidateSymbols.Any(IsCallbackCandidate)
 				? BindablePropertyGeneratorDiagnostics.CallbackIsInaccessible
 				: BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound;
-			return new(name, DiagnosticInfo.Create(notFoundDescriptor, argumentLocation, argumentDisplayName, name, declaringTypeName), canAnotherGeneratorFix);
+			return new(name, DiagnosticInfo.Create(unresolvedCallbackDescriptor, argumentLocation, argumentDisplayName, name, declaringTypeName), canAnotherGeneratorFix);
 		}
 
 		var instanceMethod = parsedExpression is MemberAccessExpressionSyntax memberAccess && BindsToType(semanticModel, lookupPosition, memberAccess.Expression)

@@ -58,7 +58,7 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor CallbackIsInaccessible = new(
 		"MCTSG039",
 		"Callback is not accessible",
-		"{0} names '{1}', which exists but is not accessible from '{2}'; make it internal, protected or public",
+		"{0} names '{1}', which exists but is not accessible from '{2}'; make it internal or public",
 		category,
 		DiagnosticSeverity.Error,
 		true);
