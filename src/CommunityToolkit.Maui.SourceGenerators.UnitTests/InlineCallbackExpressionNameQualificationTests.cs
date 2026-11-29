@@ -54,6 +54,12 @@ public class InlineCallbackExpressionNameQualificationTests
 				&& diagnostic.FilePath == GeneratedCodeCompilation.DefaultSourceFilePath
 				&& diagnostic.LineSpan.Start.Line == argumentLine);
 			Assert.True(compiles || isReportedOnTheArgument, $"[{cultureName}] {expression}: the code does not compile and no MCTSG diagnostic is on the callback argument:{Environment.NewLine}{report}");
+
+			if (!isReportedOnTheArgument)
+			{
+				var hostSource = result.Sources.Single(pair => pair.Key.EndsWith("Probe.Host.g.cs", StringComparison.Ordinal)).Value;
+				Assert.True(hostSource.Contains("BindableProperty.Create(", StringComparison.Ordinal) || hostSource.Contains("BindableProperty.CreateAttached(", StringComparison.Ordinal), $"[{cultureName}] {expression}: nothing is reported and the host has no created property:{Environment.NewLine}{hostSource}");
+			}
 		}
 	}
 

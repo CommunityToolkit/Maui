@@ -198,6 +198,7 @@ static class InitializerExpressionResolver
 		}
 
 		return depth < maximumDependencyDepth
+			&& SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, host.Type.ContainingAssembly)
 			&& field.DeclaringSyntaxReferences.Length > 0
 			&& (host.DeclaredFieldInitializedByFactory is not null || HasExplicitStaticConstructor(host.Type))
 			&& visitedFields.Add(field)
@@ -216,7 +217,7 @@ static class InitializerExpressionResolver
 		var declarator = field.DeclaringSyntaxReferences.Select(static reference => reference.GetSyntax()).OfType<VariableDeclaratorSyntax>().FirstOrDefault();
 		return declarator is null
 			|| declarator.SyntaxTree != host.DeclaredFieldInitializedByFactory.SyntaxTree
-			|| declarator.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault() != host.DeclaredFieldInitializedByFactory.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault()
+			|| declarator.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault()?.Span != host.DeclaredFieldInitializedByFactory.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault()?.Span
 			|| declarator.SpanStart >= host.DeclaredFieldInitializedByFactory.SpanStart;
 	}
 
@@ -234,6 +235,11 @@ static class InitializerExpressionResolver
 
 		foreach (var node in nodesRunDuringTypeInitialization)
 		{
+			if (!host.Compilation.ContainsSyntaxTree(node.SyntaxTree))
+			{
+				continue;
+			}
+
 			var semanticModel = host.Compilation.GetSemanticModel(node.SyntaxTree);
 			foreach (var name in node.DescendantNodesAndSelf().OfType<SimpleNameSyntax>())
 			{

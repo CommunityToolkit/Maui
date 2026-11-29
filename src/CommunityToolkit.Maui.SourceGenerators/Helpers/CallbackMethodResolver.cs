@@ -109,7 +109,7 @@ static class CallbackMethodResolver
 		{
 			// 17.0.0 pasted the string as written, so "null" and "default" meant "no callback" and built.
 			if (delegateType is not null
-				&& SyntaxFacts.GetKeywordKind(name) is not SyntaxKind.None
+				&& SyntaxFacts.GetKeywordKind(name) is SyntaxKind.NullKeyword or SyntaxKind.DefaultKeyword
 				&& TryClassifyConversion(semanticModel, lookupPosition, parsedName, delegateType, out var keywordConversion)
 				&& keywordConversion.Exists)
 			{
@@ -165,8 +165,9 @@ static class CallbackMethodResolver
 	{
 		if (method is null)
 		{
-			return needsExpressions
-				? QualifyNamesTheGeneratedFileCannotSee(semanticModel, GetHostType(semanticModel, argumentSyntax, cancellationToken), lookupPosition, name, parsedExpression, argumentLocation, argumentDisplayName, declaringTypeName, cancellationToken)
+			var qualifiedStep = QualifyNamesTheGeneratedFileCannotSee(semanticModel, GetHostType(semanticModel, argumentSyntax, cancellationToken), lookupPosition, name, parsedExpression, argumentLocation, argumentDisplayName, declaringTypeName, cancellationToken);
+			return needsExpressions || qualifiedStep.Diagnostic is not null
+				? qualifiedStep
 				: (name, null);
 		}
 
@@ -416,7 +417,7 @@ static class CallbackMethodResolver
 				continue;
 			}
 
-			var qualifiedName = TryQualifyName(semanticModel, lookupPosition, simpleName, hostType, cancellationToken, out var isUnreachable);
+			var qualifiedName = QualifyNameTheGeneratedFileCannotSee(semanticModel, lookupPosition, simpleName, hostType, cancellationToken, out var isUnreachable);
 			if (isUnreachable)
 			{
 				return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName));
@@ -477,7 +478,7 @@ static class CallbackMethodResolver
 		_ => true,
 	};
 
-	static string? TryQualifyName(SemanticModel semanticModel, int lookupPosition, SimpleNameSyntax simpleName, INamedTypeSymbol hostType, CancellationToken cancellationToken, out bool isUnreachable)
+	static string? QualifyNameTheGeneratedFileCannotSee(SemanticModel semanticModel, int lookupPosition, SimpleNameSyntax simpleName, INamedTypeSymbol hostType, CancellationToken cancellationToken, out bool isUnreachable)
 	{
 		isUnreachable = false;
 		var standaloneName = SyntaxFactory.ParseExpression(simpleName.ToString());
@@ -531,6 +532,7 @@ static class CallbackMethodResolver
 	static string? QualifyThroughDeclaration(ISymbol symbol) => symbol switch
 	{
 		INamedTypeSymbol type => type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+		IMethodSymbol { IsStatic: true, IsGenericMethod: false, ContainingType: not null } method => $"{method.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{GeneratedTypeNames.EscapeIdentifier(method.Name)}",
 		IFieldSymbol or IPropertySymbol or IEventSymbol when symbol.ContainingType is not null => $"{symbol.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{GeneratedTypeNames.EscapeIdentifier(symbol.Name)}",
 		_ => null,
 	};

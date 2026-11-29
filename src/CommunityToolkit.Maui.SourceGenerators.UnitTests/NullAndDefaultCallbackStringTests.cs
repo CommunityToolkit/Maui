@@ -59,23 +59,18 @@ public class NullAndDefaultCallbackStringTests
 
 		GeneratedCodeCompilation.AssertCompilesCleanly(source, cultureName, "D1.g.cs");
 		AssertNoMctsgErrorOrWarning(source, cultureName);
-		AssertKeywordPassedAsWritten(source, cultureName, "D1.g.cs");
+		AssertKeywordPassedAsWritten(source, cultureName, "D1.g.cs", keyword);
 	}
 
 	[Theory]
 	[MemberData(nameof(NamedArguments))]
 	public void AttachedProperty_NullOrDefaultCallbackString_CompilesCleanlyAndPassesTheKeywordAsWritten(string cultureName, string argument, string keyword)
 	{
-		if (argument is "DefaultValueCreatorMethodName")
-		{
-			return;
-		}
-
 		var source = CreateAttachedSource(argument, keyword);
 
 		GeneratedCodeCompilation.AssertCompilesCleanly(source, cultureName, "D1a.g.cs");
 		AssertNoMctsgErrorOrWarning(source, cultureName);
-		AssertKeywordPassedAsWritten(source, cultureName, "D1a.g.cs");
+		AssertKeywordPassedAsWritten(source, cultureName, "D1a.g.cs", keyword);
 	}
 
 	[Theory]
@@ -145,6 +140,9 @@ public class NullAndDefaultCallbackStringTests
 	[InlineData("tr-TR", "true")]
 	[InlineData("az-Latn-AZ", "this")]
 	[InlineData("az-Latn-AZ", "true")]
+	[InlineData("", "delegate")]
+	[InlineData("tr-TR", "delegate")]
+	[InlineData("az-Latn-AZ", "delegate")]
 	public void KeywordWithoutDelegateConversion_StillReportsMctsg010(string cultureName, string keyword)
 	{
 		var source = CreateRegularSource("PropertyChangedMethodName", keyword);
@@ -165,12 +163,17 @@ public class NullAndDefaultCallbackStringTests
 		Assert.True(problems.Count is 0, string.Join(Environment.NewLine, problems));
 	}
 
-	static void AssertKeywordPassedAsWritten(string source, string cultureName, string fileSuffix)
+	static void AssertKeywordPassedAsWritten(string source, string cultureName, string fileSuffix, string keyword)
 	{
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 		var generated = result.Sources.Single(pair => pair.Key.EndsWith(fileSuffix, StringComparison.Ordinal)).Value;
 
 		Assert.DoesNotContain("@null", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("@default", generated, StringComparison.Ordinal);
+
+		if (keyword is "default")
+		{
+			Assert.True(generated.Contains(", default", StringComparison.Ordinal) || generated.Contains("default)", StringComparison.Ordinal), generated);
+		}
 	}
 }
