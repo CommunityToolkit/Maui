@@ -285,7 +285,7 @@ public class KeyframeAnimationTranslationWithTranslateToAsyncTests : BaseAnimati
 		}
 	}, TestContext.Current.CancellationToken);
 
-	// Copilot's numbers: the hop puts the view at -105 on the third frame, so the translation's last write of -105 changes nothing and raises no PropertyChanged
+	// The Bounce's hop puts the view at -105 on the third frame, so the translation's last write of -105 changes nothing and raises no PropertyChanged
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task BounceAnimation_WhenTheTranslationsLastWriteEqualsTheBouncedValue_EndsAtTheTranslationsTarget() => RunOnSingleThreadAsync(async token =>
 	{

@@ -264,7 +264,7 @@ public class ScaleOrRotateRunStartedInsideAKeyframeAnimationsStartTests : BaseAn
 	// continuation inside the keyframe animation's aborts starts meanwhile is still the app's: it gets the scale
 	[Theory]
 	[MemberData(nameof(EveryTickerTiming))]
-	public void Animate_AppsScaleToAsyncStartedInsideTheStartOfAKeyframeAnimationThatAScaleOrRotateFrameStarted_ReachesItsTarget(string tickerTimingName)
+	public void Animate_AppsScaleToAsyncStartedInsideTheStartOfAKeyframeAnimationThatAScaleAnimationsFrameStarted_ReachesItsTarget(string tickerTimingName)
 	{
 		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
 		var view = rig.View;
@@ -303,7 +303,7 @@ public class ScaleOrRotateRunStartedInsideAKeyframeAnimationsStartTests : BaseAn
 	// and the PropertyChanged of that restore starts one more Scale or Rotate run, which the keyframe animation stops too
 	[Theory]
 	[MemberData(nameof(KeyframeAnimationsAndTheScaleOrRotateRunsOfTheirProperties))]
-	public void Animate_ScaleOrRotateRunStartedInsideTheRestoreThatTheKeyframeAnimationsStopOfAnotherRunWrites_IsStoppedToo(string keyframeAnimationName, string scaleOrRotateRunName)
+	public void Animate_ScaleOrRotateRunStartedInTheRestoreOfAScaleOrRotateRunThatTheKeyframeAnimationStopped_IsStoppedToo(string keyframeAnimationName, string scaleOrRotateRunName)
 	{
 		// The tests run one at a time, and BaseTest sets the provider again for the next one
 		var dispatcher = new DispatcherThatQueuesWhileAskedTo();

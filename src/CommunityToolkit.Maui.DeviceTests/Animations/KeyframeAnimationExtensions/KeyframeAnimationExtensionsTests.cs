@@ -868,7 +868,7 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 			Task? replacingRunTask = null;
 			var isArmed = false;
 			var hasReplacingRunStarted = false;
-			var scaleOfTheReplacedFrame = double.NaN;
+			var scaleOfTheLastKeyframe = double.NaN;
 			var scalesWrittenByTheReplacingRun = new List<double>();
 			view.PropertyChanged += HandlePropertyChanged;
 
@@ -896,8 +896,8 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 				Assert.True(scalesUpToThePeak.Count < scalesWrittenByTheReplacingRun.Count, $"The replacing ScaleAnimation never reached its peak {scaleOfTheReplacingScaleAnimation}: it wrote {scalesWritten}.");
 				var originalScaleWrites = scalesUpToThePeak.Count(scale => scale == originalScale);
 				Assert.True(originalScaleWrites is 0, $"{keyframeAnimationName} wrote its original scale {originalScale} {originalScaleWrites} time(s) after the ScaleAnimation replaced it; it must hand the view over. Scales written: {scalesWritten}.");
-				Assert.True(scalesUpToThePeak.All(scale => scale >= scaleOfTheReplacedFrame - valueTolerance) && scalesUpToThePeak.SequenceEqual(scalesUpToThePeak.Order()),
-					$"The ScaleAnimation did not grow from the scale {scaleOfTheReplacedFrame} of the frame it replaced: it wrote {scalesWritten}.");
+				Assert.True(scalesUpToThePeak.All(scale => scale >= scaleOfTheLastKeyframe - valueTolerance) && scalesUpToThePeak.SequenceEqual(scalesUpToThePeak.Order()),
+					$"The ScaleAnimation did not grow from the scale {scaleOfTheLastKeyframe} of {keyframeAnimationName}'s last frame: it wrote {scalesWritten}.");
 			}
 
 			void HandlePropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -915,7 +915,7 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 				{
 					isArmed = false;
 					hasReplacingRunStarted = true;
-					scaleOfTheReplacedFrame = view.Scale;
+					scaleOfTheLastKeyframe = view.Scale;
 					replacingRunTask = CreateReplacingAnimation(replacingAnimationName).Animate(view);
 				}
 			}

@@ -642,7 +642,7 @@ sealed class AnimatedValueWriter
 		valueLeftByTheLastNestedWrite = nestedValue;
 
 		// A binding's own nested writes and values that rank below the runs' writes come from two different places, so a streak of one does not go on with the other.
-		// A binding's nested write comes first when it makes one at all, so the nested write of a write that the binding followed is the binding's
+		// A binding's nested write comes first when it makes one at all, so when a binding makes a nested write in a write, that write's first nested write is the binding's
 		var isTheNestedWriteOfALowerRank = !hasTheRunsLastWriteGotANestedWriteAtTheHandlersSpecificity && hasTheRunsLastWriteGotANestedWriteBelowIt;
 
 		if (didTheNestedWritesInARowRankBelowTheRunsWrites != isTheNestedWriteOfALowerRank)

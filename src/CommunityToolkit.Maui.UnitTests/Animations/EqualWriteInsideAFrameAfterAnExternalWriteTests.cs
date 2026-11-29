@@ -213,7 +213,7 @@ public class EqualWriteInsideAFrameAfterAnExternalWriteTests : BaseAnimationTest
 		Assert.Empty(rig.EscapedExceptions);
 	}
 
-	// An external value already sets where a translation ends, so the equal write of it there is external too; the frames keep their offsets where they were
+	// An external value already decides where a translation ends, so the equal write of it there is external too; the frames keep their offsets where they were
 	[Theory]
 	[MemberData(nameof(TranslationsWithEveryExternalWriteAndTickerTiming))]
 	public void Animate_TranslationWithAnExternalWriteThenAnEqualWriteInsideALaterFrame_EndsAtThatValue(string animationName, ExternalTranslationWrite externalWrite, string tickerTimingName)

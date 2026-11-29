@@ -888,7 +888,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 	// A nested write inside a frame already holds the run's offset, so a translation must not add its offsets to it; the run ends at the last nested write (AnimationWriteContract.md, Translation frames)
 	[Fact]
-	public async Task PropertyChangedHandlerThatRoundsEveryFrameToAGridKeepsTheFramesInRangeAndEndsAtItsLastValue()
+	public async Task PropertyChangedHandlerThatRoundsEveryFrameToAGridKeepsTheFramesInRangeAndEndsAtTheHandlersLastValue()
 	{
 		SetupBuilder();
 
@@ -1063,7 +1063,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
-	public async Task PropertyChangedHandlerThatChangesFramesUnderAnActiveVisualStateEndsAtTheStatesValueWithThePlatformViewInSync(bool doesTheHandlerSetEveryValueAgain)
+	public async Task PropertyChangedHandlerThatWritesInsideFramesUnderAnActiveVisualStateEndsAtTheStatesValueWithThePlatformViewInSync(bool doesTheHandlerSetEveryValueAgain)
 	{
 		const string stateWithASetter = "CommunityToolkit.Maui.DeviceTests.StateWithASetter";
 
@@ -1083,7 +1083,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
 		var nestedWrites = 0;
 		var lastValueTheHandlerSaw = double.NaN;
-		var wasTheLastValueTheHandlerSawChanged = false;
+		var didTheHandlerWriteForTheLastValueItSaw = false;
 
 		view.PropertyChanged += (_, e) =>
 		{
@@ -1098,7 +1098,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			double? nestedWrite = doesTheHandlerSetEveryValueAgain ? value
 				: Math.Abs(value - statesValue) > clampDistance ? statesValue + (Math.Sign(value - statesValue) * clampDistance)
 				: null;
-			wasTheLastValueTheHandlerSawChanged = nestedWrite is not null;
+			didTheHandlerWriteForTheLastValueItSaw = nestedWrite is not null;
 
 			if (nestedWrite is double localValue)
 			{
@@ -1111,17 +1111,17 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		{
 			await CreateAnimation().Animate(view).WaitAsync(waitTimeout);
 
-			var description = FormattableString.Invariant($"nested writes {nestedWrites}, last value the handler saw {lastValueTheHandlerSaw} (changed {wasTheLastValueTheHandlerSawChanged}), last PropertyChanged {lastNotifiedValue}");
+			var description = FormattableString.Invariant($"nested writes {nestedWrites}, last value the handler saw {lastValueTheHandlerSaw} (handler wrote {didTheHandlerWriteForTheLastValueItSaw}), last PropertyChanged {lastNotifiedValue}");
 			var lastNotifiedValueAtTheEnd = lastNotifiedValue;
-			Assert.True(nestedWrites > 0, "The handler never changed a frame: " + description);
+			Assert.True(nestedWrites > 0, "The handler never wrote inside a frame: " + description);
 			AssertThePeakPropertyIs(view, statesValue, "after a run whose frames a handler changed under an active VisualState: the state keeps its value");
-			AssertThePlatformViewFollowsTheViewWithTheLastPropertyChangedInSyncOrAtTheHandlersLastValue(handler, view, statesValue, lastNotifiedValue, lastValueTheHandlerSaw, wasTheLastValueTheHandlerSawChanged, "at the end: " + description);
+			AssertThePlatformViewFollowsTheViewWithTheLastPropertyChangedInSyncOrAtTheHandlersLastValue(handler, view, statesValue, lastNotifiedValue, lastValueTheHandlerSaw, didTheHandlerWriteForTheLastValueItSaw, "at the end: " + description);
 
 			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = PeakProperty, Value = GetValueBeyondTheOriginalValue() } } };
 
 			AssertThePeakPropertyIs(view, statesValue, "after a later Style: the VisualState's setter outranks it");
 			Assert.True(lastNotifiedValue.Equals(lastNotifiedValueAtTheEnd), $"A later Style below the VisualState raised a PropertyChanged that showed {lastNotifiedValue}: " + description);
-			AssertThePlatformViewFollowsTheViewWithTheLastPropertyChangedInSyncOrAtTheHandlersLastValue(handler, view, statesValue, lastNotifiedValue, lastValueTheHandlerSaw, wasTheLastValueTheHandlerSawChanged, "after a later Style: " + description);
+			AssertThePlatformViewFollowsTheViewWithTheLastPropertyChangedInSyncOrAtTheHandlersLastValue(handler, view, statesValue, lastNotifiedValue, lastValueTheHandlerSaw, didTheHandlerWriteForTheLastValueItSaw, "after a later Style: " + description);
 
 			Assert.True(VisualStateManager.GoToState(view, "Normal"), "The view did not leave the VisualState.");
 
@@ -2029,7 +2029,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 	// A plain TwoWay binding writes back the restore in which the app starts the animation again, and on Android the new run's first frame lands right after that
 	// write-back's new box: the handler's nested writes keep their rank, so the chain ends at its last value, in sync after a Style right after the end (AnimationWriteContract.md, External write)
 	[Fact]
-	public async Task HandlerThatClampsFramesUnderATwoWayViewModelWithTheAnimationStartedAgainInTheRestoreOfACancelledRunEndsAtItsLastValueInSync()
+	public async Task HandlerThatClampsFramesUnderATwoWayViewModelWithTheAnimationStartedAgainInTheRestoreOfACancelledRunEndsAtTheHandlersLastValueInSync()
 	{
 		SetupBuilder();
 
@@ -2607,12 +2607,12 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 	// Limit L12: the last PropertyChanged may keep the last value a handler set under an active VisualState, but the platform view always follows the view
 	void AssertThePlatformViewFollowsTheViewWithTheLastPropertyChangedInSyncOrAtTheHandlersLastValue(IPlatformViewHandler handler, VisualElement view, double statesValue, double lastNotifiedValue,
-		double lastValueTheHandlerSaw, bool wasTheLastValueTheHandlerSawChanged, string moment)
+		double lastValueTheHandlerSaw, bool didTheHandlerWriteForTheLastValueItSaw, string moment)
 	{
 		var mismatch = FindNativeMismatch(handler, view);
 		Assert.True(mismatch is null, $"{mismatch} ({moment})");
 
-		var isAtTheHandlersLastValue = lastNotifiedValue.Equals(lastValueTheHandlerSaw) && wasTheLastValueTheHandlerSawChanged;
+		var isAtTheHandlersLastValue = lastNotifiedValue.Equals(lastValueTheHandlerSaw) && didTheHandlerWriteForTheLastValueItSaw;
 		Assert.True(lastNotifiedValue.Equals(statesValue) || isAtTheHandlersLastValue, $"The last {PeakProperty.PropertyName} PropertyChanged showed {lastNotifiedValue}, neither the state's value {statesValue} nor the last value the handler set ({moment}).");
 	}
 

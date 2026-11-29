@@ -6,7 +6,7 @@ namespace CommunityToolkit.Maui.UnitTests.Animations;
 
 // Limit L12: under an active VisualState or Trigger setter of the animated property, a handler's local nested write inside a frame removes the frame without a PropertyChanged and goes under the setter (M2, M3),
 // so the view shows the setter's value while the last PropertyChanged, and a TwoWay source, keep the frame. The run still hands that value to the platform view (AnimationWriteContract.md L12)
-public class HandlerThatChangesFramesUnderAnActiveVisualStateOrTriggerTests : BaseAnimationTest
+public class HandlerThatWritesInsideFramesUnderAnActiveVisualStateOrTriggerTests : BaseAnimationTest
 {
 	const int frameOfTheStatesEntry = 3;
 	const int frameOfTheCancellation = 7;
@@ -46,7 +46,7 @@ public class HandlerThatChangesFramesUnderAnActiveVisualStateOrTriggerTests : Ba
 
 	[Theory]
 	[MemberData(nameof(Rows))]
-	public void Animate_HandlerThatChangesFramesWithALocalValueUnderAnActiveVisualStateOrTrigger_EndsAtTheSettersValueWithThePlatformViewInSync(string animationName, FrameHandler frameHandler, StateUse stateUse,
+	public void Animate_HandlerThatWritesALocalValueInsideFramesUnderAnActiveVisualStateOrTrigger_EndsAtTheSettersValueWithThePlatformViewInSync(string animationName, FrameHandler frameHandler, StateUse stateUse,
 		ValueUnderTheState valueUnderTheState, HandlerEnding ending, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
@@ -119,7 +119,7 @@ public class HandlerThatChangesFramesUnderAnActiveVisualStateOrTriggerTests : Ba
 		var description = FormattableString.Invariant($"{animation}, {frameHandler}, {stateUse}, {valueUnderTheState}, {ending}: original {originalValue}, state {stateValue}, {handler}, source {sourceAtTheEnd}, {rig.DescribeSync(property)}, {runTask.Status}");
 
 		Assert.True(hasTheStateBeenEntered, "the state was never entered: " + description);
-		Assert.True(handler.NestedWritesUnderTheState > 0, "the handler never changed a frame under the state: " + description);
+		Assert.True(handler.NestedWritesUnderTheState > 0, "the handler never wrote inside a frame under the state: " + description);
 		Assert.Empty(rig.EscapedExceptions);
 		Assert.Equal(expectedStatus, runTask.Status);
 		Assert.True(rig.GetValue(property).Equals(stateValue), "the state keeps its value (P2-external-write): " + description);
@@ -156,7 +156,7 @@ public class HandlerThatChangesFramesUnderAnActiveVisualStateOrTriggerTests : Ba
 			return;
 		}
 
-		Assert.True(handler.LastValueSeen.Equals(lastNotifiedValue) && handler.WasTheLastValueSeenChanged,
+		Assert.True(handler.LastValueSeen.Equals(lastNotifiedValue) && handler.DidTheHandlerWriteForTheLastValueSeen,
 			"L12: out of sync only at the last value the handler set under the state: " + description);
 	}
 
@@ -239,13 +239,13 @@ public class HandlerThatChangesFramesUnderAnActiveVisualStateOrTriggerTests : Ba
 
 		public double LastValueSeen { get; private set; } = double.NaN;
 
-		public bool WasTheLastValueSeenChanged { get; private set; }
+		public bool DidTheHandlerWriteForTheLastValueSeen { get; private set; }
 
 		public double? RecordAndGetNestedValue(double value, bool isTheStateActive)
 		{
 			LastValueSeen = value;
 			var nestedWrite = GetNestedValue(value);
-			WasTheLastValueSeenChanged = nestedWrite is not null;
+			DidTheHandlerWriteForTheLastValueSeen = nestedWrite is not null;
 
 			if (nestedWrite is not null && isTheStateActive)
 			{
@@ -263,7 +263,7 @@ public class HandlerThatChangesFramesUnderAnActiveVisualStateOrTriggerTests : Ba
 		}
 
 		public override string ToString() =>
-			FormattableString.Invariant($"nested writes under the state {NestedWritesUnderTheState}, last value the handler saw {LastValueSeen} (changed {WasTheLastValueSeenChanged}), recent nested writes {string.Join(" ", recentNestedWrites)}");
+			FormattableString.Invariant($"nested writes under the state {NestedWritesUnderTheState}, last value the handler saw {LastValueSeen} (handler wrote {DidTheHandlerWriteForTheLastValueSeen}), recent nested writes {string.Join(" ", recentNestedWrites)}");
 
 		double? GetNestedValue(double value)
 		{

@@ -247,13 +247,13 @@ public class KeyframeAnimationCancelledInsideAFrameTests : BaseAnimationTest
 
 	// Replaced inside its own write, the keyframe animation hands the view over without returning it first (AnimationWriteContract.md, cell "Replaced inside a write"): returning it later would undo the new run's start
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task TadaAnimation_ReplacedByAScaleAnimationStartedFromAScalePropertyChangedHandler_GrowsTheScaleFromTheFrameItReplaced() => RunOnSingleThreadAsync(async token =>
+	public Task TadaAnimation_ReplacedByAScaleAnimationStartedFromAScalePropertyChangedHandler_GrowsTheScaleFromTadasLastFrame() => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var originalScale = view.Scale;
 		var replacingAnimation = new ScaleAnimation { Length = functionalTestLength };
 		var firstChangeTask = WaitForAnyChangeAsync(view, CaptureValues(view), token);
-		var scaleOfTheReplacedFrame = double.NaN;
+		var scaleOfTadasLastFrame = double.NaN;
 		var scalesWrittenAfterTheReplacement = new List<double>();
 		Task? replacingRunTask = null;
 
@@ -268,7 +268,7 @@ public class KeyframeAnimationCancelledInsideAFrameTests : BaseAnimationTest
 
 			if (replacingRunTask is null)
 			{
-				scaleOfTheReplacedFrame = view.Scale;
+				scaleOfTadasLastFrame = view.Scale;
 				replacingRunTask = replacingAnimation.Animate(view, token);
 			}
 			else
@@ -283,7 +283,7 @@ public class KeyframeAnimationCancelledInsideAFrameTests : BaseAnimationTest
 		var scalesUpToThePeak = scalesWrittenAfterTheReplacement.TakeWhile(scale => Math.Abs(scale - replacingAnimation.Scale) > precision).ToList();
 		scalesUpToThePeak.Count.Should().BeLessThan(scalesWrittenAfterTheReplacement.Count, "the ScaleAnimation reaches its peak");
 		scalesUpToThePeak.Should().NotContain(originalScale, "the keyframe animation hands the view over without writing its original scale");
-		scalesUpToThePeak.Should().OnlyContain(scale => scale >= scaleOfTheReplacedFrame, "the ScaleAnimation grows from the scale of the frame it replaced").And.BeInAscendingOrder("the ScaleAnimation never shrinks before its peak");
+		scalesUpToThePeak.Should().OnlyContain(scale => scale >= scaleOfTadasLastFrame, "the ScaleAnimation grows from the scale of Tada's last frame").And.BeInAscendingOrder("the ScaleAnimation never shrinks before its peak");
 		view.Scale.Should().Be(originalScale, "the run ends at the original scale");
 	}, TestContext.Current.CancellationToken);
 

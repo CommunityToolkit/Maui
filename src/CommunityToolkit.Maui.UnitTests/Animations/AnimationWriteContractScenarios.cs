@@ -430,7 +430,7 @@ sealed record MatrixScenario(MatrixAnimation Animation, StartingValueSource Star
 				name.Append(" | the app writes during that run, then a third run replaces it");
 				break;
 			case ChainFollowUp.NestedRunCancelledInsideItsThirdPropertyChanged:
-				name.Append(" | the ").Append(MatrixScenarios.GetTheReplacementAlone(Ending) is RunEnding.ReplacingRunStartedBetweenFrames ? "replacing" : "nested").Append(" run's token is cancelled inside its third PropertyChanged");
+				name.Append(" | the ").Append(MatrixScenarios.GetTheEndingWithoutItsSameTurnTokenCancellation(Ending) is RunEnding.ReplacingRunStartedBetweenFrames ? "replacing" : "nested").Append(" run's token is cancelled inside its third PropertyChanged");
 				break;
 			case ChainFollowUp.SecondRunAfterRest:
 				name.Append(" | at rest: ").Append(DescribeAtRest(AtRest)).Append(" | a second run").Append(includeAnimation ? DescribeSecondAnimation() : DescribeSecondAnimationKind()).Append(" completes");
@@ -650,14 +650,14 @@ static class MatrixScenarios
 	public static bool IsEndingInsideAHandler(RunEnding ending) => ending is RunEnding.TokenCancelledInsideAFramesPropertyChanged or RunEnding.TokenCancelledAndNewRunStartedInsideAFramesPropertyChanged
 		or RunEnding.NestedRunStartedInsideAFramesPropertyChanged or RunEnding.HandlerThrowsOnAFrame;
 
-	public static bool IsEndingBetweenFrames(RunEnding ending) => GetTheReplacementAlone(ending) is RunEnding.TokenCancelledBetweenFrames or RunEnding.ReplacingRunStartedBetweenFrames or RunEnding.CancelAnimationsBetweenFrames
+	public static bool IsEndingBetweenFrames(RunEnding ending) => GetTheEndingWithoutItsSameTurnTokenCancellation(ending) is RunEnding.TokenCancelledBetweenFrames or RunEnding.ReplacingRunStartedBetweenFrames or RunEnding.CancelAnimationsBetweenFrames
 		or RunEnding.AnimationBehaviorOfAnotherAnimationTriggeredBetweenFrames;
 
-	public static bool DoesEndingStartASecondRun(RunEnding ending) => GetTheReplacementAlone(ending) is RunEnding.TokenCancelledAndNewRunStartedInsideAFramesPropertyChanged or RunEnding.NestedRunStartedInsideAFramesPropertyChanged
+	public static bool DoesEndingStartASecondRun(RunEnding ending) => GetTheEndingWithoutItsSameTurnTokenCancellation(ending) is RunEnding.TokenCancelledAndNewRunStartedInsideAFramesPropertyChanged or RunEnding.NestedRunStartedInsideAFramesPropertyChanged
 		or RunEnding.ReplacingRunStartedBetweenFrames;
 
-	// A token cancelled in the same turn as a replacement meets the run at the same moments as the replacement alone; only the run's Task status tells them apart (AnimationWriteContract.md P0-d)
-	public static RunEnding GetTheReplacementAlone(RunEnding ending) => ending switch
+	// A token cancelled in the same turn as CancelAnimations or a replacing run meets the run at the same moments as that stop alone; only the run's Task status tells them apart (AnimationWriteContract.md P0-d)
+	public static RunEnding GetTheEndingWithoutItsSameTurnTokenCancellation(RunEnding ending) => ending switch
 	{
 		RunEnding.CancelAnimationsThenTokenCancelledBetweenFrames => RunEnding.CancelAnimationsBetweenFrames,
 		RunEnding.ReplacingRunStartedThenTokenCancelledBetweenFrames => RunEnding.ReplacingRunStartedBetweenFrames,
@@ -807,7 +807,7 @@ static class MatrixScenarios
 	static bool IsValidOneExternalWriteCombination(MatrixAnimation animation, OtherWrite write, WriteMoment moment, RunEnding ending)
 	{
 		var kind = MatrixAnimations.GetKind(animation);
-		ending = GetTheReplacementAlone(ending);
+		ending = GetTheEndingWithoutItsSameTurnTokenCancellation(ending);
 
 		// Their own families generate these endings
 		if (ending is RunEnding.AnimationBehaviorOfAnotherAnimationTriggeredBetweenFrames or RunEnding.TokenCancelledInsideTheEndWriteOfANaturalEnd or RunEnding.TokenCancelledInTheTurnOfANaturalEnd)
@@ -1480,9 +1480,9 @@ static class MatrixScenarios
 
 		foreach (var animation in MatrixAnimations.All)
 		{
-			foreach (var (write, externalWritesStarts, laterSteps) in externalWrites)
+			foreach (var (write, startingValueSources, laterSteps) in externalWrites)
 			{
-				foreach (var start in externalWritesStarts)
+				foreach (var start in startingValueSources)
 				{
 					foreach (var moment in new[] { WriteMoment.BetweenFrames, WriteMoment.InsideAFramesPropertyChanged })
 					{

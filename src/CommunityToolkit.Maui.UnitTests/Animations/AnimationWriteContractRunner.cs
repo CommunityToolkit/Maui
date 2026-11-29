@@ -1617,7 +1617,7 @@ sealed class MatrixScenarioRunner : IDisposable
 
 	void CancelTheViewsAnimations()
 	{
-		// .NET MAUI's CancelAnimations stops the animations under its handles, which of the Toolkit's animations only Fade, Scale and Rotate use
+		// .NET MAUI's CancelAnimations stops the animations under its handles, and of the Toolkit's animations only Fade, Scale and Rotate run under them
 		foreach (var run in runs.Where(run => !run.HasEnded && MatrixAnimations.GetKind(run.Animation) is AnimatedPropertyKind.FadeScaleOrRotate))
 		{
 			run.RecordThatItStoppedAnimating();
@@ -2114,7 +2114,7 @@ sealed class MatrixScenarioRunner : IDisposable
 		// AnimationWriteContract.md, cell "Replaced inside a write": a run that another run of its property replaces may hand the view to it without a restore, so no restore's PropertyChanged comes to act in
 		var wasHandedOverWithoutARestore = isFirstWritePending && !isEndingPending && !isSecondWritePending && !isTheRunStartedInTheRestorePending && !isFollowUpPending
 			&& scenario.Moment is WriteMoment.InsideTheRestoresPropertyChanged
-			&& MatrixScenarios.GetTheReplacementAlone(scenario.Ending) is RunEnding.NestedRunStartedInsideAFramesPropertyChanged or RunEnding.ReplacingRunStartedBetweenFrames
+			&& MatrixScenarios.GetTheEndingWithoutItsSameTurnTokenCancellation(scenario.Ending) is RunEnding.NestedRunStartedInsideAFramesPropertyChanged or RunEnding.ReplacingRunStartedBetweenFrames
 			&& MatrixAnimations.GetAnimatedProperties(scenario.SecondAnimation).Contains(property);
 
 		if (wasHandedOverWithoutARestore)
