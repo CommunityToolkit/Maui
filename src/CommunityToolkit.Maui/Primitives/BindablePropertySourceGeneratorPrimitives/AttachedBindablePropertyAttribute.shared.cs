@@ -162,6 +162,7 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// </summary>
 	/// <remarks>
 	/// Give the whole XML text. A line that does not start with <c>//</c>, <c>[</c>, <c>#</c> or <c>/*</c> gets <c>///</c> added, so you can write it with or without the prefix. Blank lines and lines inside a <c>/* */</c> block stay as written.
+	/// A line that starts with <c>[</c> becomes an attribute on the generated member. Names in it resolve as in your file, and a name the generated file cannot reach is reported as <c>MCTSG040</c>.
 	/// The setting is ignored when you declare the field yourself, because the declaration is yours (diagnostic <c>MCTSG033</c>).
 	/// </remarks>
 	public string? BindablePropertyXmlDocumentation { get; init; }
@@ -171,6 +172,7 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// </summary>
 	/// <remarks>
 	/// Give the whole XML text. A line that does not start with <c>//</c>, <c>[</c>, <c>#</c> or <c>/*</c> gets <c>///</c> added, so you can write it with or without the prefix. Blank lines and lines inside a <c>/* */</c> block stay as written.
+	/// A line that starts with <c>[</c> becomes an attribute on the generated member. Names in it resolve as in your file, and a name the generated file cannot reach is reported as <c>MCTSG040</c>.
 	/// The setting is ignored when you declare the getter yourself, as a <see langword="partial"/> method or in full, because the declaration is yours (diagnostic <c>MCTSG033</c>).
 	/// </remarks>
 	public string? GetterMethodXmlDocumentation { get; init; }
@@ -180,6 +182,7 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// </summary>
 	/// <remarks>
 	/// Give the whole XML text. A line that does not start with <c>//</c>, <c>[</c>, <c>#</c> or <c>/*</c> gets <c>///</c> added, so you can write it with or without the prefix. Blank lines and lines inside a <c>/* */</c> block stay as written.
+	/// A line that starts with <c>[</c> becomes an attribute on the generated member. Names in it resolve as in your file, and a name the generated file cannot reach is reported as <c>MCTSG040</c>.
 	/// The setting is ignored when you declare the setter yourself, as a <see langword="partial"/> method or in full, because the declaration is yours (diagnostic <c>MCTSG033</c>).
 	/// </remarks>
 	public string? SetterMethodXmlDocumentation { get; init; }

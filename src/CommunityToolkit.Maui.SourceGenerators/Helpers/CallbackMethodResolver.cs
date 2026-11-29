@@ -441,6 +441,19 @@ static class CallbackMethodResolver
 		return (qualifiedExpression, null);
 	}
 
+	// Returns null when a name in the expression cannot be reached from the generated file by any spelling.
+	internal static string? QualifyNamesInExpression(SemanticModel semanticModel, INamedTypeSymbol hostType, int lookupPosition, string expressionText, CancellationToken cancellationToken)
+	{
+		var parsedExpression = SyntaxFactory.ParseExpression(expressionText);
+		if (parsedExpression.ContainsDiagnostics || !CanBeBoundSpeculatively(parsedExpression))
+		{
+			return expressionText;
+		}
+
+		var step = QualifyNamesTheGeneratedFileCannotSee(semanticModel, hostType, lookupPosition, expressionText, parsedExpression, argumentLocation: null, argumentDisplayName: string.Empty, declaringTypeName: string.Empty, cancellationToken);
+		return step.Diagnostic is null ? step.Expression : null;
+	}
+
 	static HashSet<string> GetNamesDeclaredInside(ExpressionSyntax expression)
 	{
 		var names = new HashSet<string>(StringComparer.Ordinal);
@@ -529,7 +542,7 @@ static class CallbackMethodResolver
 		}
 	}
 
-	static bool IsGlobalAlias(IAliasSymbol alias, CancellationToken cancellationToken) =>
+	internal static bool IsGlobalAlias(IAliasSymbol alias, CancellationToken cancellationToken) =>
 		alias.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax(cancellationToken) is UsingDirectiveSyntax usingDirective && usingDirective.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword));
 
 	// A generic method named with explicit type arguments would lose them when the name is replaced; inferred type arguments are fine.
@@ -541,7 +554,7 @@ static class CallbackMethodResolver
 		_ => null,
 	};
 
-	static bool IsVisibleToGeneratedCode(Compilation compilation, ISymbol symbol, INamedTypeSymbol hostType, CancellationToken cancellationToken)
+	internal static bool IsVisibleToGeneratedCode(Compilation compilation, ISymbol symbol, INamedTypeSymbol hostType, CancellationToken cancellationToken)
 	{
 		if (symbol is INamespaceSymbol or ITypeParameterSymbol)
 		{
@@ -756,7 +769,7 @@ static class CallbackMethodResolver
 
 	// A body-less type (public partial class Host;) has no open brace, and position 0 would hide its members; the attribute's own position sees them too.
 	// The generated partial class is nested in the same type body as the user's code, so a position inside that body sees the same members the generated call will see.
-	static int GetLookupPosition(AttributeSyntax? attributeSyntax)
+	internal static int GetLookupPosition(AttributeSyntax? attributeSyntax)
 	{
 		var typeDeclaration = attributeSyntax?.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault();
 		return typeDeclaration is null || typeDeclaration.OpenBraceToken.IsKind(SyntaxKind.None) ? attributeSyntax?.SpanStart ?? 0 : typeDeclaration.OpenBraceToken.Span.End;

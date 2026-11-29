@@ -1,0 +1,225 @@
+using System.Globalization;
+using CommunityToolkit.Maui.SourceGenerators.Generators;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
+
+namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
+
+/// <summary>
+/// The docs say a '[' line in an *XmlDocumentation setting stays as written, but the generated file repeats none of the user's non-global using directives.
+/// An attribute named through one of them must then resolve, or be reported on the argument, never left to fail inside the .g.cs.
+/// </summary>
+public class AttachedDocumentationAttributeLineQualificationTests
+{
+	const string fileLocalMarkerSourceTemplate =
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using CommunityToolkit.Maui;
+		using System;
+
+		namespace Probe
+		{
+		    file sealed class FileLocalMarkerAttribute : Attribute
+		    {
+		    }
+
+		    [AttachedBindableProperty<int>("A",
+		        OPTION = "/// <summary>Doc</summary>\n[FileLocalMarker]")]
+		    public static partial class Host
+		    {
+		    }
+		}
+		""";
+
+	const string analyzerCrashedId = "AD0001";
+	const string generatorCrashedId = "CS8785";
+	const string attachedAttributeMarker = "[AttachedBindableProperty<int>(\"A\"";
+	const string hostMetadataName = "Probe.Host";
+
+	static readonly (string OptionName, string GeneratedMemberName)[] documentationOptions =
+	[
+		("BindablePropertyXmlDocumentation", "AProperty"),
+		("GetterMethodXmlDocumentation", "GetA"),
+		("SetterMethodXmlDocumentation", "SetA"),
+	];
+
+	// The attribute lines are written as they appear inside the user's C# string literal.
+	public static TheoryData<string, string, string> AttributeLinesThatNeedFileScopedUsings { get; } = new()
+	{
+		{ """[Obsolete(\"x\")]""", "using System;", "System.ObsoleteAttribute" },
+		{ "[EditorBrowsable(EditorBrowsableState.Never)]", "using System.ComponentModel;", "System.ComponentModel.EditorBrowsableAttribute" },
+		{ "[Marker]", "using Probe.Markers;", "Probe.Markers.MarkerAttribute" },
+		{ """[Old(\"x\")]""", "using Old = System.ObsoleteAttribute;", "System.ObsoleteAttribute" },
+	};
+
+	// origin/main builds these as written and applies the attribute, so D5b allows no Error or Warning for them.
+	public static TheoryData<string, string, string> AttributeLinesTheGeneratedFileCanResolve { get; } = new()
+	{
+		{ """[global::System.Obsolete(\"x\")]""", "using System;", "System.ObsoleteAttribute" },
+		{ "[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]", "using System.ComponentModel;", "System.ComponentModel.EditorBrowsableAttribute" },
+		{ "[global::Probe.Markers.Marker]", string.Empty, "Probe.Markers.MarkerAttribute" },
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(AttributeLinesThatNeedFileScopedUsings))]
+	public void AttributeLineNamingTypeFromFileScopedUsing_IsAppliedToTheGeneratedMemberOrReportedOnTheArgument(string cultureName, string attributeLine, string usings, string attributeClassName)
+	{
+		foreach (var (optionName, generatedMemberName) in documentationOptions)
+		{
+			var source = CreateSource(optionName, attributeLine, usings);
+			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+			var report = FormatReport(result);
+			var rowName = $"[{cultureName}] {optionName} = {attributeLine} with '{usings}'";
+
+			Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id is generatorCrashedId or analyzerCrashedId), $"{rowName}: a generator or analyzer crashed:{Environment.NewLine}{report}");
+
+			var errorsInGeneratedFiles = result.AllDiagnostics.Where(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error && IsGeneratedFile(diagnostic.FilePath)).ToList();
+			Assert.True(errorsInGeneratedFiles.Count is 0, $"{rowName}: the generated files have errors and no MCTSG diagnostic explains them:{Environment.NewLine}{report}");
+
+			var compiles = !result.AllDiagnostics.Any(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error);
+			var isReportedOnTheAttribute = IsReportedOnTheAttribute(result, source, optionName);
+			Assert.True(compiles || isReportedOnTheAttribute, $"{rowName}: the code does not compile and no MCTSG diagnostic is on the attribute or its {optionName} argument:{Environment.NewLine}{report}");
+
+			if (compiles && !isReportedOnTheAttribute)
+			{
+				var appliedAttributeClassNames = GetAttributeClassNamesOnGeneratedMember(source, cultureName, generatedMemberName);
+				Assert.True(appliedAttributeClassNames.Contains(attributeClassName, StringComparer.Ordinal), $"{rowName}: the code compiles silently but {generatedMemberName} does not carry {attributeClassName}. Attributes found: {string.Join(", ", appliedAttributeClassNames)}");
+			}
+		}
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(AttributeLinesTheGeneratedFileCanResolve))]
+	public void AttributeLineTheGeneratedFileCanResolve_StaysSilentCompilesAndIsApplied(string cultureName, string attributeLine, string usings, string attributeClassName)
+	{
+		foreach (var (optionName, generatedMemberName) in documentationOptions)
+		{
+			var source = CreateSource(optionName, attributeLine, usings);
+			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+			var report = FormatReport(result);
+			var rowName = $"[{cultureName}] {optionName} = {attributeLine}";
+
+			Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal) || diagnostic.Id is generatorCrashedId or analyzerCrashedId), $"{rowName}: unexpected toolkit diagnostic:{Environment.NewLine}{report}");
+			Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error), $"{rowName}: the code does not compile:{Environment.NewLine}{report}");
+
+			var appliedAttributeClassNames = GetAttributeClassNamesOnGeneratedMember(source, cultureName, generatedMemberName);
+			Assert.True(appliedAttributeClassNames.Contains(attributeClassName, StringComparer.Ordinal), $"{rowName}: {generatedMemberName} does not carry {attributeClassName}. Attributes found: {string.Join(", ", appliedAttributeClassNames)}");
+		}
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(DocumentationOptionNames))]
+	public void AttributeLineNamingFileLocalType_IsReportedOnTheArgumentAndLeftOutOfTheGeneratedFile(string cultureName, string optionName)
+	{
+		var source = fileLocalMarkerSourceTemplate.Replace("OPTION", optionName, StringComparison.Ordinal);
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id is generatorCrashedId or analyzerCrashedId), FormatReport(result));
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error && IsGeneratedFile(diagnostic.FilePath));
+
+		var reported = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG040");
+		Assert.Equal(DiagnosticSeverity.Error, reported.Severity);
+		Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, reported.FilePath);
+		Assert.Equal(GetFirstLineContaining(source, $"{optionName} ="), reported.LineSpan.Start.Line);
+		Assert.Contains("FileLocalMarker", reported.Text, StringComparison.Ordinal);
+		Assert.DoesNotContain("FileLocalMarker", result.GetSource("Host.g.cs"), StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(DocumentationOptionNames))]
+	public void AttributeLineThatIsNotAValidAttributeList_DoesNotCrashAndStaysAsWritten(string cultureName, string optionName)
+	{
+		var source = CreateSource(optionName, "[Obsolete(", "using System;");
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id is generatorCrashedId or analyzerCrashedId), FormatReport(result));
+		Assert.Contains("[Obsolete(", result.GetSource("Host.g.cs"), StringComparison.Ordinal);
+	}
+
+	public static TheoryData<string> DocumentationOptionNames { get; } = [.. documentationOptions.Select(static option => option.OptionName)];
+
+	static string CreateSource(string optionName, string attributeLine, string usings) => $$"""
+		using CommunityToolkit.Maui;
+		{{usings}}
+
+		namespace Probe.Markers
+		{
+		    public sealed class MarkerAttribute : global::System.Attribute
+		    {
+		    }
+		}
+
+		namespace Probe
+		{
+		    [AttachedBindableProperty<int>("A",
+		        {{optionName}} = "/// <summary>Doc</summary>\n{{attributeLine}}")]
+		    public static partial class Host
+		    {
+		    }
+		}
+		""";
+
+	static bool IsReportedOnTheAttribute(GeneratedCodeResult result, string source, string optionName)
+	{
+		var attributeLine = GetFirstLineContaining(source, attachedAttributeMarker);
+		var argumentLine = GetFirstLineContaining(source, $"{optionName} =");
+
+		return result.AllDiagnostics.Any(diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal)
+			&& diagnostic.Severity >= DiagnosticSeverity.Warning
+			&& diagnostic.FilePath == GeneratedCodeCompilation.DefaultSourceFilePath
+			&& diagnostic.LineSpan.Start.Line >= attributeLine
+			&& diagnostic.LineSpan.Start.Line <= argumentLine);
+	}
+
+	static IReadOnlyList<string> GetAttributeClassNamesOnGeneratedMember(string source, string cultureName, string generatedMemberName)
+	{
+		var originalCulture = CultureInfo.CurrentCulture;
+		var originalUiCulture = CultureInfo.CurrentUICulture;
+		try
+		{
+			CultureInfo.CurrentCulture = new CultureInfo(cultureName);
+			CultureInfo.CurrentUICulture = new CultureInfo(cultureName);
+
+			var cancellationToken = TestContext.Current.CancellationToken;
+			var parseOptions = new CSharpParseOptions(LanguageVersion.Preview, DocumentationMode.Diagnose);
+			var compilation = CSharpCompilation.Create(
+				"AttachedDocumentationAttributeLineQualificationTests",
+				[CSharpSyntaxTree.ParseText(source, parseOptions, GeneratedCodeCompilation.DefaultSourceFilePath, cancellationToken: cancellationToken)],
+				GeneratorCultureTests.GetReferences(),
+				new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+
+			CSharpGeneratorDriver.Create([new AttachedBindablePropertyAttributeSourceGenerator().AsSourceGenerator()], parseOptions: parseOptions)
+				.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out _, cancellationToken);
+
+			var host = outputCompilation.GetTypeByMetadataName(hostMetadataName);
+			Assert.NotNull(host);
+
+			var generatedMembers = host.GetMembers(generatedMemberName);
+			Assert.False(generatedMembers.IsEmpty, $"{hostMetadataName} has no generated member {generatedMemberName}.");
+
+			return [.. generatedMembers
+				.SelectMany(static member => member.GetAttributes())
+				.Select(static attribute => attribute.AttributeClass?.ToDisplayString() ?? string.Empty)];
+		}
+		finally
+		{
+			CultureInfo.CurrentCulture = originalCulture;
+			CultureInfo.CurrentUICulture = originalUiCulture;
+		}
+	}
+
+	static int GetFirstLineContaining(string source, string marker)
+	{
+		var lines = source.ReplaceLineEndings("\n").Split('\n');
+		var index = Array.FindIndex(lines, line => line.Contains(marker, StringComparison.Ordinal));
+		Assert.True(index >= 0, $"The marker \"{marker}\" is not in the source.");
+		return index;
+	}
+
+	static bool IsGeneratedFile(string filePath) => filePath.Contains("CommunityToolkit.Maui.SourceGenerators", StringComparison.Ordinal);
+
+	static string FormatReport(GeneratedCodeResult result) =>
+		string.Join(Environment.NewLine, result.AllDiagnostics.Where(static diagnostic => diagnostic.Severity >= DiagnosticSeverity.Info).Select(static diagnostic => $"{diagnostic.Severity} {diagnostic.FilePath}({diagnostic.LineSpan.Start.Line + 1}) {diagnostic.Text}"));
+}

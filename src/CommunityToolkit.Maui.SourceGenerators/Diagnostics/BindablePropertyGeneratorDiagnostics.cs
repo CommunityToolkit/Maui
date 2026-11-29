@@ -287,6 +287,14 @@ static class BindablePropertyGeneratorDiagnostics
 		DiagnosticSeverity.Error,
 		true);
 
+	public static readonly DiagnosticDescriptor DocumentationAttributeLineNameIsUnreachable = new(
+		"MCTSG040",
+		"Attribute line in the documentation uses a name the generated file cannot reach",
+		"The attribute line in {0} uses '{1}', which the generated file cannot reach, so the line is left out; declare the type as public or internal, or remove the line",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
 	internal static readonly ImmutableDictionary<string, DiagnosticDescriptor> DescriptorsById = ImmutableDictionary.CreateRange(StringComparer.Ordinal,
 	[
 		CreateEntry(UnsupportedPropertyAccessibility),
@@ -324,6 +332,7 @@ static class BindablePropertyGeneratorDiagnostics
 		CreateEntry(AttachedPropertyTypeLessAccessibleThanAccessor),
 		CreateEntry(BindablePropertyHostIsNotBindableObject),
 		CreateEntry(BindablePropertyTypeCannotBeStoredAsObject),
+		CreateEntry(DocumentationAttributeLineNameIsUnreachable),
 	]);
 
 	static KeyValuePair<string, DiagnosticDescriptor> CreateEntry(DiagnosticDescriptor descriptor) => new(descriptor.Id, descriptor);

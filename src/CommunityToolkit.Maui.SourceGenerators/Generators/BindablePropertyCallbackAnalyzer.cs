@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace CommunityToolkit.Maui.SourceGenerators;
 
 /// <summary>
-/// Reports the callback rules (MCTSG010, MCTSG011, MCTSG012, MCTSG023, MCTSG024, MCTSG025, MCTSG039) of [BindableProperty] and [AttachedBindableProperty].
+/// Reports the callback rules (MCTSG010, MCTSG011, MCTSG012, MCTSG023, MCTSG024, MCTSG025, MCTSG039) and the attribute-line rule MCTSG040 of [AttachedBindableProperty] of [BindableProperty] and [AttachedBindableProperty].
 /// An analyzer runs after every source generator, so a callback that another generator writes resolves, and #pragma, [SuppressMessage] and .editorconfig work.
 /// It reads the same declarations as the generators, including user files that look generated (*.g.cs, *.designer.cs or an auto-generated header).
 /// </summary>
@@ -23,6 +23,7 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 		BindablePropertyGeneratorDiagnostics.FileLocalCallbackType,
 		BindablePropertyGeneratorDiagnostics.CallbackTypeIsUnboundGeneric,
 		BindablePropertyGeneratorDiagnostics.CallbackMethodHasNoBody,
+		BindablePropertyGeneratorDiagnostics.DocumentationAttributeLineNameIsUnreachable,
 	];
 
 	public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => supportedDiagnostics;
@@ -105,7 +106,21 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 		var semanticModel = context.Compilation.GetSemanticModel(attributeSyntax.SyntaxTree);
 #pragma warning restore RS1030
 		var resolution = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, declaringTypeName, fileLocalHostName, needsExpressions: false, context.CancellationToken);
-		foreach (var diagnosticInfo in resolution.Diagnostics)
+		var diagnostics = resolution.Diagnostics.ToBuilder();
+		if (attributeData.AttributeClass is not null && SymbolMatching.IsAttribute(attributeData, SymbolMatching.AttachedBindablePropertyAttributeMetadataName) && context.Symbol is INamedTypeSymbol or IMethodSymbol)
+		{
+			var hostType = context.Symbol as INamedTypeSymbol ?? context.Symbol.ContainingType;
+			foreach (var optionName in DocumentationAttributeLineResolver.OptionNames)
+			{
+				var documentation = attributeData.NamedArguments.FirstOrDefault(argument => argument.Key == optionName).Value;
+				if (!documentation.IsNull && documentation.Value is string documentationText)
+				{
+					XmlDocumentationLines.Prefix(documentationText, line => DocumentationAttributeLineResolver.QualifyNames(line, semanticModel, attributeData, hostType, optionName, diagnostics, context.CancellationToken));
+				}
+			}
+		}
+
+		foreach (var diagnosticInfo in diagnostics)
 		{
 			var location = diagnosticInfo.FilePath.Length is 0 ? attributeSyntax.GetLocation() : Location.Create(attributeSyntax.SyntaxTree, diagnosticInfo.TextSpan);
 			var descriptor = BindablePropertyGeneratorDiagnostics.DescriptorsById[diagnosticInfo.DescriptorId];

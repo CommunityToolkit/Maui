@@ -571,9 +571,9 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		var setterAccessibility = GetAccessibilityString(attributeData, "SetterAccessibility");
 		var bindablePropertyAccessibility = GetAccessibilityString(attributeData, "BindablePropertyAccessibility") ?? string.Empty;
 
-		var getterMethodXMLDocumentation = GetXMLDocumenation(attributeData, "GetterMethodXmlDocumentation");
-		var setterMethodXMLDocumentation = GetXMLDocumenation(attributeData, "SetterMethodXmlDocumentation");
-		var bindablePropertyXMLDocumentation = GetXMLDocumenation(attributeData, "BindablePropertyXmlDocumentation");
+		var getterMethodXMLDocumentation = GetXMLDocumenation(attributeData, hostSymbol, semanticModel, "GetterMethodXmlDocumentation", cancellationToken);
+		var setterMethodXMLDocumentation = GetXMLDocumenation(attributeData, hostSymbol, semanticModel, "SetterMethodXmlDocumentation", cancellationToken);
+		var bindablePropertyXMLDocumentation = GetXMLDocumenation(attributeData, hostSymbol, semanticModel, "BindablePropertyXmlDocumentation", cancellationToken);
 
 		// Nullable Reference Types cannot be used in the `typeof()` operator; a nullable value type can, and BindableProperty needs it to accept null.
 		var isNullableValueType = typeArg.IsValueType && (shouldPostpendNullable || typeArg.OriginalDefinition.SpecialType is SpecialType.System_Nullable_T);
@@ -721,7 +721,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	static string? GetXMLDocumenation(AttributeData attributeData, string parameterName)
+	static string? GetXMLDocumenation(AttributeData attributeData, INamedTypeSymbol hostSymbol, SemanticModel semanticModel, string parameterName, CancellationToken cancellationToken)
 	{
 		var xmlDocumentation = attributeData.NamedArguments
 			.FirstOrDefault(x => x.Key == parameterName)
@@ -732,48 +732,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			return null;
 		}
 
-		return PrefixDocumentationLines(xmlDocumentation.Value.ToString());
-	}
-
-	// A line without the comment prefix is code to the compiler (CS1519 in the .g.cs). Attribute and directive lines compiled in 17.0.0, and block comment lines need no prefix, so all three stay as written.
-	static string? PrefixDocumentationLines(string? documentation)
-	{
-		if (documentation is null)
-		{
-			return null;
-		}
-
-		var lines = documentation
-			.Replace("\r\n", "\n")
-			.Replace('\r', '\n')
-			.Replace('\u0085', '\n')
-			.Replace('\u2028', '\n')
-			.Replace('\u2029', '\n')
-			.Split('\n');
-		var isInsideBlockComment = false;
-		for (var i = 0; i < lines.Length; i++)
-		{
-			var trimmedLine = lines[i].Trim();
-			if (isInsideBlockComment)
-			{
-				isInsideBlockComment = !trimmedLine.Contains("*/", StringComparison.Ordinal);
-				continue;
-			}
-
-			if (trimmedLine.StartsWith("/*", StringComparison.Ordinal))
-			{
-				isInsideBlockComment = !trimmedLine.Contains("*/", StringComparison.Ordinal);
-				continue;
-			}
-
-			var isAlreadyValidLine = trimmedLine.Length is 0 || trimmedLine.StartsWith("//", StringComparison.Ordinal) || trimmedLine[0] is '[' or '#';
-			if (!isAlreadyValidLine)
-			{
-				lines[i] = $"/// {trimmedLine}";
-			}
-		}
-
-		return string.Join("\n", lines);
+		return XmlDocumentationLines.Prefix(xmlDocumentation.Value.ToString(), line => DocumentationAttributeLineResolver.QualifyNames(line, semanticModel, attributeData, hostSymbol, parameterName, diagnostics: null, cancellationToken));
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
