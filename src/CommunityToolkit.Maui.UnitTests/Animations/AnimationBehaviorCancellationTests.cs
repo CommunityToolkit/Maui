@@ -16,7 +16,7 @@ public class AnimationBehaviorCancellationTests : BaseAnimationTest
 	public Task AnimationBehaviorCommandTokenCancelledMidRun_EndsWithoutAnExceptionAndReturnsTheView(string animationName) => RunOnSingleThreadAsync(async token =>
 	{
 		using var commandTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
-		var animation = new ObservedAnimation(CreateAnimation(animationName, 1000));
+		var animation = new ObservedAnimation(CreateAnimation(animationName, lengthLongerThanAnyWait));
 		var behavior = new AnimationBehavior { AnimationType = animation };
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		view.Behaviors.Add(behavior);
