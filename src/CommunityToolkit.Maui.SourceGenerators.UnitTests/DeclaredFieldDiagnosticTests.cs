@@ -155,7 +155,7 @@ public class DeclaredFieldDiagnosticTests
 				public static partial int GetLevel(BindableObject bindable);
 			}
 			""";
-		var unsilencedSource = source.Replace("#pragma warning disable MCTSG033\n", string.Empty, StringComparison.Ordinal).Replace("#pragma warning restore MCTSG033\n", string.Empty, StringComparison.Ordinal);
+		var unsilencedSource = source.ReplaceLineEndings("\n").Replace("#pragma warning disable MCTSG033\n", string.Empty, StringComparison.Ordinal).Replace("#pragma warning restore MCTSG033\n", string.Empty, StringComparison.Ordinal);
 
 		var pragmaResult = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 		var reported = GeneratedCodeCompilation.Run(unsilencedSource, cultureName, TestContext.Current.CancellationToken);
