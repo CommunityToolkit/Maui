@@ -472,16 +472,19 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			return CreateSkippedValues(propertyInfo, propertySymbol, propertyDeclarationSyntax);
 		}
 
+		var declaredField = DeclaredBindablePropertyFields.Find(propertySymbol.ContainingType, propertySymbol.Name);
+		var declaredFieldInitializedByFactory = declaredField is null ? null : DeclaredBindablePropertyFields.GetInitializedDeclarator(declaredField, cancellationToken);
+
 		// Resolve initializer expression to a fully qualified string for use as defaultValue
 		string? resolvedInitializer = null;
 		if (hasInitializer && propertyDeclarationSyntax.Initializer is not null)
 		{
-			InitializerExpressionResolver.TryResolve(propertyDeclarationSyntax.Initializer.Value, semanticModel, out resolvedInitializer);
+			InitializerExpressionResolver.TryResolve(propertyDeclarationSyntax.Initializer.Value, semanticModel, out resolvedInitializer, declaredFieldInitializedByFactory);
 		}
 
 		var bindablePropertyModel = CreateBindablePropertyModel(callbacks, attributeData, propertySymbol, propertyDeclarationSyntax, doesContainNewKeyword, isReadOnlyBindableProperty, setterAccessibility, hasInitializer, propertyAccessibility, resolvedInitializer);
 		bindablePropertyModel = bindablePropertyModel with { AttachedFieldNamesAssignedByStaticConstructor = ImmutableArray<string>.Empty };
-		if (DeclaredBindablePropertyFields.Find(propertySymbol.ContainingType, propertySymbol.Name) is IFieldSymbol declaredField)
+		if (declaredField is not null)
 		{
 			var isInitialized = DeclaredBindablePropertyFields.IsInitialized(declaredField, cancellationToken);
 			var attachedFieldsAssignedByStaticConstructor = isInitialized ? [] : DeclaredBindablePropertyFields.FindAttachedFieldsAssignedByStaticConstructor(propertySymbol.ContainingType, semanticModel, cancellationToken);

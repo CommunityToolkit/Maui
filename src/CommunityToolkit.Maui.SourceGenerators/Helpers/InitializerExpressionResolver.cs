@@ -15,7 +15,7 @@ static class InitializerExpressionResolver
 	/// Attempts to resolve an initializer expression to a fully qualified C# expression string.
 	/// Returns <c>null</c> if the expression cannot be resolved (e.g. collection expressions, complex lambdas).
 	/// </summary>
-	public static bool TryResolve(ExpressionSyntax expression, SemanticModel semanticModel, [NotNullWhen(true)] out string? resolvedExpressionString)
+	public static bool TryResolve(ExpressionSyntax expression, SemanticModel semanticModel, [NotNullWhen(true)] out string? resolvedExpressionString, VariableDeclaratorSyntax? declaredFieldInitializedByFactory = null)
 	{
 		var typeInfo = semanticModel.GetTypeInfo(expression);
 		var conversion = semanticModel.GetConversion(expression);
@@ -28,10 +28,10 @@ static class InitializerExpressionResolver
 			return false;
 		}
 
-		var hostType = semanticModel.GetEnclosingSymbol(expression.SpanStart)?.ContainingType;
+		var host = new HostContext(semanticModel.GetEnclosingSymbol(expression.SpanStart)?.ContainingType, semanticModel.Compilation, declaredFieldInitializedByFactory);
 
 		// Try symbolic resolution first, preserves readable identifiers like float.Epsilon
-		if (TryResolveExpression(expression, semanticModel, hostType, out var resolved))
+		if (TryResolveExpression(expression, semanticModel, host, out var resolved))
 		{
 			return TryConvertToPropertyType(resolved, typeInfo, conversion, out resolvedExpressionString);
 		}
@@ -180,7 +180,79 @@ static class InitializerExpressionResolver
 			.Any(identifier => string.Equals(identifier.Identifier.ValueText, field.Name, StringComparison.Ordinal) && IsWritePosition(identifier));
 	}
 
-	static bool TryResolveExpression(ExpressionSyntax expression, SemanticModel semanticModel, INamedTypeSymbol? hostType, [NotNullWhen(true)] out string? resolvedExpressionString)
+	// The user's field initializer runs in textual order among the host's static fields, so a host static readonly field declared after it is still unassigned when the factory runs.
+	// Another type's static readonly field is read while that type initializes, which can happen inside the host's own static initialization, so what it reads counts too.
+	static bool CanBeUnassignedWhenBindablePropertyIsCreated(IFieldSymbol field, HostContext host) =>
+		CanBeUnassignedWhenBindablePropertyIsCreated(field, host, [], 0);
+
+	static bool CanBeUnassignedWhenBindablePropertyIsCreated(IFieldSymbol field, HostContext host, HashSet<IFieldSymbol> visitedFields, int depth)
+	{
+		if (field.IsConst || host.Type is null)
+		{
+			return false;
+		}
+
+		if (SymbolEqualityComparer.Default.Equals(field.ContainingType.OriginalDefinition, host.Type.OriginalDefinition))
+		{
+			return IsAssignedByStaticConstructorOfHost(field, host.Type) || IsDeclaredAfterFactoryInitializer(field, host);
+		}
+
+		return depth < maximumDependencyDepth
+			&& field.DeclaringSyntaxReferences.Length > 0
+			&& (host.DeclaredFieldInitializedByFactory is not null || HasExplicitStaticConstructor(host.Type))
+			&& visitedFields.Add(field)
+			&& ReadsFieldThatCanBeUnassigned(field, host, visitedFields, depth);
+	}
+
+	static bool HasExplicitStaticConstructor(INamedTypeSymbol type) => type.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared);
+
+	static bool IsDeclaredAfterFactoryInitializer(IFieldSymbol field, HostContext host)
+	{
+		if (host.DeclaredFieldInitializedByFactory is null)
+		{
+			return false;
+		}
+
+		var declarator = field.DeclaringSyntaxReferences.Select(static reference => reference.GetSyntax()).OfType<VariableDeclaratorSyntax>().FirstOrDefault();
+		return declarator is null
+			|| declarator.SyntaxTree != host.DeclaredFieldInitializedByFactory.SyntaxTree
+			|| declarator.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault() != host.DeclaredFieldInitializedByFactory.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault()
+			|| declarator.SpanStart >= host.DeclaredFieldInitializedByFactory.SpanStart;
+	}
+
+	static bool ReadsFieldThatCanBeUnassigned(IFieldSymbol field, HostContext host, HashSet<IFieldSymbol> visitedFields, int depth)
+	{
+		var nodesRunDuringTypeInitialization = field.DeclaringSyntaxReferences
+			.Select(static reference => reference.GetSyntax())
+			.OfType<VariableDeclaratorSyntax>()
+			.Select(static declarator => (SyntaxNode?)declarator.Initializer)
+			.Concat(field.ContainingType.StaticConstructors
+				.Where(static constructor => !constructor.IsImplicitlyDeclared)
+				.SelectMany(static constructor => constructor.DeclaringSyntaxReferences)
+				.Select(static reference => (SyntaxNode?)reference.GetSyntax()))
+			.OfType<SyntaxNode>();
+
+		foreach (var node in nodesRunDuringTypeInitialization)
+		{
+			var semanticModel = host.Compilation.GetSemanticModel(node.SyntaxTree);
+			foreach (var name in node.DescendantNodesAndSelf().OfType<SimpleNameSyntax>())
+			{
+				if (semanticModel.GetSymbolInfo(name).Symbol is IFieldSymbol { IsStatic: true } readField
+					&& CanBeUnassignedWhenBindablePropertyIsCreated(readField, host, visitedFields, depth + 1))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	readonly record struct HostContext(INamedTypeSymbol? Type, Compilation Compilation, VariableDeclaratorSyntax? DeclaredFieldInitializedByFactory);
+
+	const int maximumDependencyDepth = 8;
+
+	static bool TryResolveExpression(ExpressionSyntax expression, SemanticModel semanticModel, HostContext host, [NotNullWhen(true)] out string? resolvedExpressionString)
 	{
 		switch (expression)
 		{
@@ -199,7 +271,7 @@ static class InitializerExpressionResolver
 				return true;
 
 			case PrefixUnaryExpressionSyntax prefixUnary:
-				if (!TryResolveExpression(prefixUnary.Operand, semanticModel, hostType, out var operand))
+				if (!TryResolveExpression(prefixUnary.Operand, semanticModel, host, out var operand))
 				{
 					resolvedExpressionString = null;
 					return false;
@@ -212,10 +284,10 @@ static class InitializerExpressionResolver
 				return true;
 
 			case MemberAccessExpressionSyntax memberAccess:
-				return TryResolveMemberAccess(memberAccess, semanticModel, hostType, out resolvedExpressionString);
+				return TryResolveMemberAccess(memberAccess, semanticModel, host, out resolvedExpressionString);
 
 			case IdentifierNameSyntax identifier:
-				return TryResolveIdentifier(identifier, semanticModel, hostType, out resolvedExpressionString);
+				return TryResolveIdentifier(identifier, semanticModel, host, out resolvedExpressionString);
 
 			case PredefinedTypeSyntax:
 				// Keywords like int, double, string, valid as-is in generated code
@@ -223,7 +295,7 @@ static class InitializerExpressionResolver
 				return true;
 
 			case CastExpressionSyntax castExpression:
-				if (!TryResolveExpression(castExpression.Expression, semanticModel, hostType, out var innerExpression))
+				if (!TryResolveExpression(castExpression.Expression, semanticModel, host, out var innerExpression))
 				{
 					resolvedExpressionString = null;
 					return false;
@@ -242,7 +314,7 @@ static class InitializerExpressionResolver
 				return true;
 
 			case ParenthesizedExpressionSyntax paren:
-				if (!TryResolveExpression(paren.Expression, semanticModel, hostType, out var inner))
+				if (!TryResolveExpression(paren.Expression, semanticModel, host, out var inner))
 				{
 					resolvedExpressionString = null;
 					return false;
@@ -252,7 +324,7 @@ static class InitializerExpressionResolver
 				return true;
 
 			case BinaryExpressionSyntax binary:
-				if (!TryResolveExpression(binary.Left, semanticModel, hostType, out var left) || !TryResolveExpression(binary.Right, semanticModel, hostType, out var right))
+				if (!TryResolveExpression(binary.Left, semanticModel, host, out var left) || !TryResolveExpression(binary.Right, semanticModel, host, out var right))
 				{
 					resolvedExpressionString = null;
 					return false;
@@ -298,7 +370,7 @@ static class InitializerExpressionResolver
 					return false;
 				}
 
-				return TryResolveObjectCreation(objectCreation, semanticModel, hostType, out resolvedExpressionString);
+				return TryResolveObjectCreation(objectCreation, semanticModel, host, out resolvedExpressionString);
 
 			default:
 				// Collection expressions, lambdas, etc., cannot resolve
@@ -307,7 +379,7 @@ static class InitializerExpressionResolver
 		}
 	}
 
-	static bool TryResolveMemberAccess(MemberAccessExpressionSyntax memberAccess, SemanticModel semanticModel, INamedTypeSymbol? hostType, [NotNullWhen(true)] out string? memberAccessString)
+	static bool TryResolveMemberAccess(MemberAccessExpressionSyntax memberAccess, SemanticModel semanticModel, HostContext host, [NotNullWhen(true)] out string? memberAccessString)
 	{
 		// Only resolve member accesses that are provably safe to evaluate once and share
 		// across all instances (type/namespace navigation, const fields, static readonly fields).
@@ -322,14 +394,14 @@ static class InitializerExpressionResolver
 			case IFieldSymbol { IsConst: true } constField when !ReferencesFileLocalType(constField.ContainingType):
 				break; // Compile-time constants (including enum members)
 			case IFieldSymbol { IsStatic: true, IsReadOnly: true } staticReadonlyField
-				when !ReferencesFileLocalType(staticReadonlyField.ContainingType) && !IsAssignedByStaticConstructorOfHost(staticReadonlyField, hostType):
+				when !ReferencesFileLocalType(staticReadonlyField.ContainingType) && !CanBeUnassignedWhenBindablePropertyIsCreated(staticReadonlyField, host):
 				break; // Static readonly fields (e.g. TimeSpan.Zero)
 			default:
 				memberAccessString = null;
 				return false; // Reject properties, non-readonly fields, methods, etc.
 		}
 
-		if (!TryResolveExpression(memberAccess.Expression, semanticModel, hostType, out var receiver))
+		if (!TryResolveExpression(memberAccess.Expression, semanticModel, host, out var receiver))
 		{
 			memberAccessString = null;
 			return false;
@@ -341,7 +413,7 @@ static class InitializerExpressionResolver
 		return true;
 	}
 
-	static bool TryResolveIdentifier(IdentifierNameSyntax identifier, SemanticModel semanticModel, INamedTypeSymbol? hostType, [NotNullWhen(true)] out string? identifierString)
+	static bool TryResolveIdentifier(IdentifierNameSyntax identifier, SemanticModel semanticModel, HostContext host, [NotNullWhen(true)] out string? identifierString)
 	{
 		var symbolInfo = semanticModel.GetSymbolInfo(identifier);
 		var symbol = symbolInfo.Symbol;
@@ -375,7 +447,7 @@ static class InitializerExpressionResolver
 		if (symbol is IFieldSymbol { IsConst: true } or IFieldSymbol { IsStatic: true, IsReadOnly: true })
 		{
 			var containingType = symbol.ContainingType;
-			if (containingType is not null && !ReferencesFileLocalType(containingType) && !IsAssignedByStaticConstructorOfHost((IFieldSymbol)symbol, hostType))
+			if (containingType is not null && !ReferencesFileLocalType(containingType) && !CanBeUnassignedWhenBindablePropertyIsCreated((IFieldSymbol)symbol, host))
 			{
 				identifierString = $"{containingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{GeneratedTypeNames.EscapeIdentifier(symbol.Name)}";
 				return true;
@@ -386,7 +458,7 @@ static class InitializerExpressionResolver
 		return false;
 	}
 
-	static bool TryResolveObjectCreation(ObjectCreationExpressionSyntax objectCreation, SemanticModel semanticModel, INamedTypeSymbol? hostType, [NotNullWhen(true)] out string? objectCreationString)
+	static bool TryResolveObjectCreation(ObjectCreationExpressionSyntax objectCreation, SemanticModel semanticModel, HostContext host, [NotNullWhen(true)] out string? objectCreationString)
 	{
 		var typeInfo = semanticModel.GetTypeInfo(objectCreation);
 		if (typeInfo.Type is null)
@@ -406,7 +478,7 @@ static class InitializerExpressionResolver
 		var args = new List<string>(objectCreation.ArgumentList.Arguments.Count);
 		foreach (var arg in objectCreation.ArgumentList.Arguments)
 		{
-			if (!arg.RefKindKeyword.IsKind(SyntaxKind.RefKeyword) && !arg.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) && TryResolveExpression(arg.Expression, semanticModel, hostType, out var resolved))
+			if (!arg.RefKindKeyword.IsKind(SyntaxKind.RefKeyword) && !arg.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) && TryResolveExpression(arg.Expression, semanticModel, host, out var resolved))
 			{
 				var argumentValue = arg.RefKindKeyword.IsKind(SyntaxKind.InKeyword) ? $"in {resolved}" : resolved;
 				args.Add(arg.NameColon is null ? argumentValue : $"{GeneratedTypeNames.EscapeIdentifier(arg.NameColon.Name.Identifier.ValueText)}: {argumentValue}");

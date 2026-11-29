@@ -42,6 +42,9 @@ static class DeclaredBindablePropertyFields
 	public static bool IsInitialized(IFieldSymbol field, CancellationToken cancellationToken) =>
 		GetDeclarator(field, cancellationToken)?.Initializer is not null;
 
+	public static VariableDeclaratorSyntax? GetInitializedDeclarator(IFieldSymbol field, CancellationToken cancellationToken) =>
+		GetDeclarator(field, cancellationToken) is VariableDeclaratorSyntax { Initializer: not null } declarator ? declarator : null;
+
 	/// <summary>
 	/// The shape rules of one declared field: MCTSG030, MCTSG032 and MCTSG034. The location is the property or attribute, because the field may be in another file than the one being analyzed.
 	/// </summary>
