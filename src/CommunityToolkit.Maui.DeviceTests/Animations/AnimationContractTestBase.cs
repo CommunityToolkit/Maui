@@ -1114,7 +1114,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			var description = FormattableString.Invariant($"nested writes {nestedWrites}, last value the handler saw {lastValueTheHandlerSaw} (handler wrote {didTheHandlerWriteForTheLastValueItSaw}), last PropertyChanged {lastNotifiedValue}");
 			var lastNotifiedValueAtTheEnd = lastNotifiedValue;
 			Assert.True(nestedWrites > 0, "The handler never wrote inside a frame: " + description);
-			AssertThePeakPropertyIs(view, statesValue, "after a run whose frames a handler changed under an active VisualState: the state keeps its value");
+			AssertThePeakPropertyIs(view, statesValue, "after a handler wrote inside the run's frames under an active VisualState: the state keeps its value");
 			AssertThePlatformViewFollowsTheViewWithTheLastPropertyChangedInSyncOrAtTheHandlersLastValue(handler, view, statesValue, lastNotifiedValue, lastValueTheHandlerSaw, didTheHandlerWriteForTheLastValueItSaw, "at the end: " + description);
 
 			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = PeakProperty, Value = GetValueBeyondTheOriginalValue() } } };
