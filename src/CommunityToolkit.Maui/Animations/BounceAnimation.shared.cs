@@ -39,14 +39,21 @@ public partial class BounceAnimation() : BaseAnimation(BounceAnimationDefaults.L
 	{
 		ArgumentNullException.ThrowIfNull(view);
 
-		return view.AnimateKeyframesAsync(animatedProperties, CreateKeyframes, Length, Easing, token);
+		return view.AnimateKeyframesAsync(animatedProperties, ReadRunSettings, token);
 	}
 
-	Animation CreateKeyframes(KeyframeTarget target)
+	KeyframeRunSettings ReadRunSettings()
+	{
+		var distance = Distance;
+
+		return new(Length, Easing, target => CreateKeyframes(target, distance));
+	}
+
+	static Animation CreateKeyframes(KeyframeTarget target, double distance)
 	{
 		var originalTranslationY = target.GetOriginalValue(VisualElement.TranslationYProperty);
 		var setTranslationY = target.GetKeyframeSetter(VisualElement.TranslationYProperty);
-		var firstHop = Distance;
+		var firstHop = distance;
 		var secondHop = firstHop / 2;
 		var thirdHop = firstHop * 2 / 15;
 

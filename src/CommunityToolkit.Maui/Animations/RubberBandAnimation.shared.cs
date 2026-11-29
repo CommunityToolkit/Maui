@@ -31,10 +31,12 @@ public partial class RubberBandAnimation() : BaseAnimation(RubberBandAnimationDe
 	{
 		ArgumentNullException.ThrowIfNull(view);
 
-		return view.AnimateKeyframesAsync(animatedProperties, CreateKeyframes, Length, Easing, token);
+		return view.AnimateKeyframesAsync(animatedProperties, ReadRunSettings, token);
 	}
 
-	Animation CreateKeyframes(KeyframeTarget target)
+	KeyframeRunSettings ReadRunSettings() => new(Length, Easing, CreateKeyframes);
+
+	static Animation CreateKeyframes(KeyframeTarget target)
 	{
 		var setScaleX = target.GetKeyframeSetter(VisualElement.ScaleXProperty);
 		var setScaleY = target.GetKeyframeSetter(VisualElement.ScaleYProperty);

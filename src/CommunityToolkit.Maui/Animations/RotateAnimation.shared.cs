@@ -67,6 +67,12 @@ public partial class RotateAnimation : BaseAnimation
 	async Task RotateAsync(VisualElement view, CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
+
+		// Read before the stop below, which can run the app's code after an aborted await, so the whole run plays with the settings it started with
+		var turn = Rotation;
+		var length = Length;
+		var easing = Easing;
+
 		StopAnimationsOf(view, VisualElement.RotationProperty, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateToAsync));
 
 		var tracker = AnimatedPropertyTracker.GetOrCreate(view, VisualElement.RotationProperty);
@@ -75,7 +81,7 @@ public partial class RotateAnimation : BaseAnimation
 		try
 		{
 			// Turning by Rotation from the tracked original, not from the current rotation, ends a run that interrupted another one where the first run would have ended
-			var hasTurned = await TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.RotationProperty, tracker, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateToAsync), rotationId, originalRotation + Rotation, Length, Easing, token);
+			var hasTurned = await TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.RotationProperty, tracker, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateToAsync), rotationId, originalRotation + turn, length, easing, token);
 
 			if (hasTurned && tracker.IsLatest(rotationId))
 			{

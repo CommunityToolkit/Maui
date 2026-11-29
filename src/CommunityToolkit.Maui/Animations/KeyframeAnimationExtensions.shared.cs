@@ -5,6 +5,8 @@ using ToolkitDispatcherExtensions = CommunityToolkit.Maui.Core.Extensions.Dispat
 
 namespace CommunityToolkit.Maui.Animations;
 
+readonly record struct KeyframeRunSettings(uint Length, Easing? Easing, Func<KeyframeTarget, Animation> CreateKeyframes);
+
 static class KeyframeAnimationExtensions
 {
 	// One handle for every keyframe animation: a view runs one at a time, so no run reads another run's keyframe values as the view's original values
@@ -13,8 +15,23 @@ static class KeyframeAnimationExtensions
 	// A Fade, Scale or Rotate run that starts while a keyframe animation animates one of its properties must stop that keyframe animation, which the shared keyframe handle alone cannot tell
 	static readonly ConditionalWeakTable<VisualElement, RunningRun> runningRuns = new();
 
-	public static async Task AnimateKeyframesAsync(this VisualElement view, IReadOnlyList<BindableProperty> animatedProperties,
-		Func<KeyframeTarget, Animation> createKeyframes, uint length, Easing? easing, CancellationToken token)
+	public static Task AnimateKeyframesAsync(this VisualElement view, IReadOnlyList<BindableProperty> animatedProperties,
+		Func<KeyframeRunSettings> readRunSettings, CancellationToken token)
+	{
+		// A BindableObject's values are not thread-safe, so off the UI thread the settings are read where the run starts.
+		// On it they are read at the call, so a setting that is not valid throws there, as an invalid argument does.
+		if (view.Dispatcher.IsDispatchRequired)
+		{
+			return AnimateKeyframesCoreAsync(view, animatedProperties, readRunSettings, token);
+		}
+
+		var runSettings = readRunSettings();
+
+		return AnimateKeyframesCoreAsync(view, animatedProperties, () => runSettings, token);
+	}
+
+	static async Task AnimateKeyframesCoreAsync(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties,
+		Func<KeyframeRunSettings> readRunSettings, CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
 
@@ -32,7 +49,7 @@ static class KeyframeAnimationExtensions
 				return;
 			}
 
-			StartRun(view, run, createKeyframes, length, easing, animationEndedSource);
+			StartRun(view, run, readRunSettings(), animationEndedSource);
 		}, CancellationToken.None);
 
 		if (wasCancelledBeforeStart)
@@ -57,12 +74,12 @@ static class KeyframeAnimationExtensions
 		}
 	}
 
-	static void StartRun(VisualElement view, RunningRun run, Func<KeyframeTarget, Animation> createKeyframes, uint length, Easing? easing, TaskCompletionSource animationEndedSource)
+	static void StartRun(VisualElement view, RunningRun run, KeyframeRunSettings runSettings, TaskCompletionSource animationEndedSource)
 	{
 		var animatedProperties = run.AnimatedProperties;
 
 		// .NET MAUI's own animations play a null Easing linearly
-		var progressEasing = easing ?? Easing.Linear;
+		var progressEasing = runSettings.Easing ?? Easing.Linear;
 
 		// Aborting the running keyframe animation returns the view to its underlying values before this run reads them.
 		// A .NET MAUI animation of these properties, the app's own or a ScaleAnimation's or RotateAnimation's, that outlives this run would otherwise finish at its target after this run restored the view
@@ -98,9 +115,9 @@ static class KeyframeAnimationExtensions
 
 		try
 		{
-			var playKeyframes = createKeyframes(target).GetCallback();
+			var playKeyframes = runSettings.CreateKeyframes(target).GetCallback();
 
-			// Recorded only now: a write in createKeyframes, such as Swing's anchor, runs PropertyChanged handlers that can start a run, which the Commit below aborts
+			// Recorded only now: a write in CreateKeyframes, such as Swing's anchor, runs PropertyChanged handlers that can start a run, which the Commit below aborts
 			runningRuns.AddOrUpdate(view, run);
 
 			// MAUI's finished step plays the step again at progress 1 while it still holds the handle and then removes the handle,
@@ -139,7 +156,7 @@ static class KeyframeAnimationExtensions
 						throw;
 					}
 				}
-			}).Commit(view, AnimationHandle, 16, length, Easing.Linear, (_, _) =>
+			}).Commit(view, AnimationHandle, 16, runSettings.Length, Easing.Linear, (_, _) =>
 			{
 				// MAUI's finished step still calls this when the step it played first ended the run
 				if (run.HasMauisAnimationEnded)
@@ -187,7 +204,7 @@ static class KeyframeAnimationExtensions
 		}
 		catch
 		{
-			// createKeyframes may have moved an anchor, and Commit throws ArgumentException for a view without an IAnimationManager.
+			// CreateKeyframes may have moved an anchor, and Commit throws ArgumentException for a view without an IAnimationManager.
 			// With animations disabled, Commit runs the finished callback itself, which has already restored the view
 			if (!animationEndedSource.Task.IsCompleted)
 			{

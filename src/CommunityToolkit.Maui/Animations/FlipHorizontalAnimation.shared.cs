@@ -36,6 +36,12 @@ public partial class FlipHorizontalAnimation() : RotateAnimation(FlipHorizontalA
 	async Task FlipAsync(VisualElement view, CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
+
+		// Read before the stop below, which can run the app's code after an aborted await, so the whole run plays with the settings it started with
+		var targetRotation = Rotation;
+		var easing = Easing;
+		var halfLength = Length / 2;
+
 		var projectionTracker = FlipProjection.StartTracking(view);
 		try
 		{
@@ -44,14 +50,12 @@ public partial class FlipHorizontalAnimation() : RotateAnimation(FlipHorizontalA
 			var tracker = AnimatedPropertyTracker.GetOrCreate(view, VisualElement.RotationYProperty);
 			var (flipId, originalRotationY) = tracker.StartAnimationAndGetOriginalValue(view.RotationY);
 
-			var halfLength = Length / 2;
-
 			Task<bool> TryFlipToRotationAsync(double rotationY) =>
-				TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.RotationYProperty, tracker, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateYToAsync), flipId, rotationY, halfLength, Easing, token);
+				TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.RotationYProperty, tracker, nameof(Microsoft.Maui.Controls.ViewExtensions.RotateYToAsync), flipId, rotationY, halfLength, easing, token);
 
 			try
 			{
-				if (await TryFlipToRotationAsync(Rotation) && tracker.IsLatest(flipId) && await TryFlipToRotationAsync(originalRotationY) && tracker.IsLatest(flipId))
+				if (await TryFlipToRotationAsync(targetRotation) && tracker.IsLatest(flipId) && await TryFlipToRotationAsync(originalRotationY) && tracker.IsLatest(flipId))
 				{
 					await ReturnToUnderlyingValueAtTheNaturalEndAsync(tracker, flipId, token);
 				}

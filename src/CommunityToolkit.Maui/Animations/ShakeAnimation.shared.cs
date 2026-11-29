@@ -48,29 +48,38 @@ public partial class ShakeAnimation() : BaseAnimation(ShakeAnimationDefaults.Len
 
 	/// <inheritdoc />
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="view"/> is <see langword="null"/>.</exception>
-	/// <exception cref="ArgumentOutOfRangeException">Thrown when <see cref="ReducingAmount"/> is less than or equal to 0.</exception>
+	/// <exception cref="ArgumentOutOfRangeException">Thrown when <see cref="ReducingAmount"/> is less than or equal to 0. When this is called off the UI thread, the returned <see cref="Task"/> faults with it instead.</exception>
 	/// <exception cref="OperationCanceledException">The returned <see cref="Task"/> ends canceled when <paramref name="token"/> is cancelled; when that happens while the animation runs, the view returns to its original translation first.</exception>
 	public override Task Animate(VisualElement view, CancellationToken token = default)
 	{
 		ArgumentNullException.ThrowIfNull(view);
 
-		// A ReducingAmount of 0 or less never reduces the shake to 0
-		ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ReducingAmount, 0.0);
-
-		// Easing shapes each movement, so the timeline itself stays linear
-		return view.AnimateKeyframesAsync(animatedProperties, CreateKeyframes, Length, Easing.Linear, token);
+		return view.AnimateKeyframesAsync(animatedProperties, ReadRunSettings, token);
 	}
 
-	Animation CreateKeyframes(KeyframeTarget target)
+	KeyframeRunSettings ReadRunSettings()
+	{
+		var startFactor = StartFactor;
+		var reducingAmount = ReducingAmount;
+		var easing = Easing;
+
+		// A ReducingAmount of 0 or less never reduces the shake to 0
+		ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(reducingAmount, 0.0, nameof(ReducingAmount));
+
+		// Easing shapes each movement, so the timeline itself stays linear
+		return new(Length, Easing.Linear, target => CreateKeyframes(target, startFactor, reducingAmount, easing));
+	}
+
+	static Animation CreateKeyframes(KeyframeTarget target, double startFactor, double reducingAmount, Easing easing)
 	{
 		var originalTranslationX = target.GetOriginalValue(VisualElement.TranslationXProperty);
 		var setTranslationX = target.GetKeyframeSetter(VisualElement.TranslationXProperty);
-		var swingCount = StartFactor > 0 ? (int)Math.Min(Math.Ceiling(StartFactor / ReducingAmount), maximumSwingCount) : 0;
+		var swingCount = startFactor > 0 ? (int)Math.Min(Math.Ceiling(startFactor / reducingAmount), maximumSwingCount) : 0;
 
 		var offsets = new List<double>((2 * swingCount) + 1);
 		for (var swing = 0; swing < swingCount; swing++)
 		{
-			var amplitude = StartFactor - (swing * ReducingAmount);
+			var amplitude = startFactor - (swing * reducingAmount);
 			offsets.Add(-amplitude);
 			offsets.Add(amplitude);
 		}
@@ -83,7 +92,7 @@ public partial class ShakeAnimation() : BaseAnimation(ShakeAnimationDefaults.Len
 		{
 			// Dividing, rather than adding up a step, ends the last movement at exactly 1: Animation.Add rejects a fraction above 1
 			keyframes.Add(i / (double)offsets.Count, (i + 1) / (double)offsets.Count,
-				new Animation(setTranslationX, originalTranslationX + previousOffset, originalTranslationX + offsets[i], Easing));
+				new Animation(setTranslationX, originalTranslationX + previousOffset, originalTranslationX + offsets[i], easing));
 			previousOffset = offsets[i];
 		}
 

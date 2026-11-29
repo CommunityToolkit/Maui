@@ -58,18 +58,26 @@ public partial class TadaAnimation() : BaseAnimation(TadaAnimationDefaults.Lengt
 	{
 		ArgumentNullException.ThrowIfNull(view);
 
-		return view.AnimateKeyframesAsync(animatedProperties, CreateKeyframes, Length, Easing, token);
+		return view.AnimateKeyframesAsync(animatedProperties, ReadRunSettings, token);
 	}
 
-	Animation CreateKeyframes(KeyframeTarget target)
+	KeyframeRunSettings ReadRunSettings()
+	{
+		var minimumScale = MinimumScale;
+		var maximumScale = MaximumScale;
+		var angle = RotationAngle;
+
+		return new(Length, Easing, target => CreateKeyframes(target, minimumScale, maximumScale, angle));
+	}
+
+	static Animation CreateKeyframes(KeyframeTarget target, double minimumScale, double maximumScale, double angle)
 	{
 		var setScale = target.GetKeyframeSetter(VisualElement.ScaleProperty);
 		var setRotation = target.GetKeyframeSetter(VisualElement.RotationProperty);
 		var originalScale = target.GetOriginalValue(VisualElement.ScaleProperty);
 		var originalRotation = target.GetOriginalValue(VisualElement.RotationProperty);
-		var shrunkScale = originalScale * MinimumScale;
-		var grownScale = originalScale * MaximumScale;
-		var angle = RotationAngle;
+		var shrunkScale = originalScale * minimumScale;
+		var grownScale = originalScale * maximumScale;
 
 		return new Animation
 		{

@@ -50,17 +50,23 @@ public partial class WobbleAnimation() : BaseAnimation(WobbleAnimationDefaults.L
 	{
 		ArgumentNullException.ThrowIfNull(view);
 
-		return view.AnimateKeyframesAsync(animatedProperties, CreateKeyframes, Length, Easing, token);
+		return view.AnimateKeyframesAsync(animatedProperties, ReadRunSettings, token);
 	}
 
-	Animation CreateKeyframes(KeyframeTarget target)
+	KeyframeRunSettings ReadRunSettings()
+	{
+		var distance = Distance;
+		var angle = RotationAngle;
+
+		return new(Length, Easing, target => CreateKeyframes(target, distance, angle));
+	}
+
+	static Animation CreateKeyframes(KeyframeTarget target, double distance, double angle)
 	{
 		var originalTranslationX = target.GetOriginalValue(VisualElement.TranslationXProperty);
 		var originalRotation = target.GetOriginalValue(VisualElement.RotationProperty);
 		var setTranslationX = target.GetKeyframeSetter(VisualElement.TranslationXProperty);
 		var setRotation = target.GetKeyframeSetter(VisualElement.RotationProperty);
-		var distance = Distance;
-		var angle = RotationAngle;
 
 		return new Animation
 		{

@@ -40,14 +40,21 @@ public partial class HeartbeatAnimation() : BaseAnimation(HeartbeatAnimationDefa
 	{
 		ArgumentNullException.ThrowIfNull(view);
 
-		return view.AnimateKeyframesAsync(animatedProperties, CreateKeyframes, Length, Easing, token);
+		return view.AnimateKeyframesAsync(animatedProperties, ReadRunSettings, token);
 	}
 
-	Animation CreateKeyframes(KeyframeTarget target)
+	KeyframeRunSettings ReadRunSettings()
+	{
+		var maximumScale = MaximumScale;
+
+		return new(Length, Easing, target => CreateKeyframes(target, maximumScale));
+	}
+
+	static Animation CreateKeyframes(KeyframeTarget target, double maximumScale)
 	{
 		var setScale = target.GetKeyframeSetter(VisualElement.ScaleProperty);
 		var originalScale = target.GetOriginalValue(VisualElement.ScaleProperty);
-		var beatScale = originalScale * MaximumScale;
+		var beatScale = originalScale * maximumScale;
 
 		return new Animation
 		{

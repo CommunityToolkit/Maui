@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Maui.Animations;
@@ -253,6 +253,69 @@ public class AnimationDispatchTests : BaseTest
 		await WaitForValueAsync(view, property, value => Math.Abs(value - valueWhenReTriggered) > precision, token);
 
 		Assert.Equal([false, false], animation.IsDispatchRequiredAtEachStart);
+	}, TestContext.Current.CancellationToken);
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(AnimationNames))]
+	public Task Animate_StartedOffTheDispatcherThread_PlaysWithTheLengthAndEasingTheAnimationHasWhenItsStartRuns(string animationName) => RunOnDispatcherThreadAsync(async dispatcherThread =>
+	{
+		var token = TestContext.Current.CancellationToken;
+		var animation = CreateAnimation(animationName);
+		animation.Length = lengthLongerThanTheWaitTimeout;
+		animation.Easing = Easing.Linear;
+		var view = dispatcherThread.CreateAnimatedView();
+		var originalValues = CaptureValues(view);
+		var easingCallCount = 0;
+
+		dispatcherThread.ShouldWaitForDispatchedWork = false;
+		Task? run = null;
+		Task.Run(() => { run = animation.Animate(view, token); }, token).Wait(token);
+
+		animation.Length = animationLength;
+		animation.Easing = new Easing(progress =>
+		{
+			Interlocked.Increment(ref easingCallCount);
+			return progress;
+		});
+		dispatcherThread.ShouldWaitForDispatchedWork = true;
+
+		Assert.NotNull(run);
+		await run.WaitAsync(waitTimeout, token);
+
+		Assert.True(easingCallCount > 0, "The run did not play with the Easing the animation had when its start ran.");
+		dispatcherThread.AssertNoChangeOffTheDispatcherThread("while the animation played");
+		AssertValuesEqual(view, originalValues);
+	}, TestContext.Current.CancellationToken);
+
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task ShakeAnimation_StartedOffTheDispatcherThreadWithItsReducingAmountSetTo0BeforeItsStartRuns_FaultsWithoutMovingTheView() => RunOnDispatcherThreadAsync(async dispatcherThread =>
+	{
+		var token = TestContext.Current.CancellationToken;
+		var animation = new ShakeAnimation { ReducingAmount = 5, Length = animationLength };
+		var view = dispatcherThread.CreateAnimatedView();
+		var originalValues = CaptureValues(view);
+		var translationXChangeCount = 0;
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == VisualElement.TranslationXProperty.PropertyName)
+			{
+				Interlocked.Increment(ref translationXChangeCount);
+			}
+		};
+
+		dispatcherThread.ShouldWaitForDispatchedWork = false;
+		Task? run = null;
+		Task.Run(() => { run = animation.Animate(view, token); }, token).Wait(token);
+
+		animation.ReducingAmount = 0;
+		dispatcherThread.ShouldWaitForDispatchedWork = true;
+
+		Assert.NotNull(run);
+		var exception = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => run.WaitAsync(waitTimeout, token));
+
+		Assert.Equal(nameof(ShakeAnimation.ReducingAmount), exception.ParamName);
+		Assert.Equal(0, translationXChangeCount);
+		AssertValuesEqual(view, originalValues);
 	}, TestContext.Current.CancellationToken);
 
 	static Task WaitForValueAsync(VisualElement view, BindableProperty property, Func<double, bool> isExpectedValue, CancellationToken token)

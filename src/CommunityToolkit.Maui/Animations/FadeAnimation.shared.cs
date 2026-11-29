@@ -44,17 +44,21 @@ public partial class FadeAnimation() : BaseAnimation(FadeAnimationDefaults.Lengt
 	async Task FadeAsync(VisualElement view, CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
+
+		// Read before the stop below, which can run the app's code after an aborted await, so the whole run plays with the settings it started with
+		var targetOpacity = Opacity;
+		var easing = Easing;
+		// Length is the duration of the whole animation, fading out and back: https://github.com/CommunityToolkit/Maui/discussions/1231
+		var halfLength = Length / 2;
+
 		StopAnimationsOf(view, VisualElement.OpacityProperty, nameof(Microsoft.Maui.Controls.ViewExtensions.FadeToAsync));
 
 		var tracker = AnimatedPropertyTracker.GetOrCreate(view, VisualElement.OpacityProperty);
 		var (fadeId, originalOpacity) = tracker.StartAnimationAndGetOriginalValue(view.Opacity);
 
-		// Length is the duration of the whole animation, fading out and back: https://github.com/CommunityToolkit/Maui/discussions/1231
-		var halfLength = Length / 2;
-
 		try
 		{
-			if (await TryFadeToOpacityAsync(Opacity) && tracker.IsLatest(fadeId) && await TryFadeToOpacityAsync(originalOpacity) && tracker.IsLatest(fadeId))
+			if (await TryFadeToOpacityAsync(targetOpacity) && tracker.IsLatest(fadeId) && await TryFadeToOpacityAsync(originalOpacity) && tracker.IsLatest(fadeId))
 			{
 				await ReturnToUnderlyingValueAtTheNaturalEndAsync(tracker, fadeId, token);
 			}
@@ -65,6 +69,6 @@ public partial class FadeAnimation() : BaseAnimation(FadeAnimationDefaults.Lengt
 		}
 
 		Task<bool> TryFadeToOpacityAsync(double opacity) =>
-			TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.OpacityProperty, tracker, nameof(Microsoft.Maui.Controls.ViewExtensions.FadeToAsync), fadeId, opacity, halfLength, Easing, token);
+			TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.OpacityProperty, tracker, nameof(Microsoft.Maui.Controls.ViewExtensions.FadeToAsync), fadeId, opacity, halfLength, easing, token);
 	}
 }

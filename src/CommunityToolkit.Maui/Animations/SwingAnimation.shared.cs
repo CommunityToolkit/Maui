@@ -41,14 +41,20 @@ public partial class SwingAnimation() : BaseAnimation(SwingAnimationDefaults.Len
 	{
 		ArgumentNullException.ThrowIfNull(view);
 
-		return view.AnimateKeyframesAsync(animatedProperties, CreateKeyframes, Length, Easing, token);
+		return view.AnimateKeyframesAsync(animatedProperties, ReadRunSettings, token);
 	}
 
-	Animation CreateKeyframes(KeyframeTarget target)
+	KeyframeRunSettings ReadRunSettings()
+	{
+		var angle = RotationAngle;
+
+		return new(Length, Easing, target => CreateKeyframes(target, angle));
+	}
+
+	static Animation CreateKeyframes(KeyframeTarget target, double angle)
 	{
 		var originalRotation = target.GetOriginalValue(VisualElement.RotationProperty);
 		var setRotation = target.GetKeyframeSetter(VisualElement.RotationProperty);
-		var angle = RotationAngle;
 
 		// A pendulum pivots on its top edge
 		target.GetKeyframeSetter(VisualElement.AnchorYProperty)(0);

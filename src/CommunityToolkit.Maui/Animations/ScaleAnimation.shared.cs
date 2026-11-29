@@ -43,16 +43,20 @@ public partial class ScaleAnimation() : BaseAnimation(ScaleAnimationDefaults.Len
 	async Task ScaleAsync(VisualElement view, CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
+
+		// Read before the stop below, which can run the app's code after an aborted await, so the whole run plays with the settings it started with
+		var targetScale = Scale;
+		var easing = Easing;
+		var halfLength = Length / 2;
+
 		StopAnimationsOf(view, VisualElement.ScaleProperty, nameof(Microsoft.Maui.Controls.ViewExtensions.ScaleToAsync));
 
 		var tracker = AnimatedPropertyTracker.GetOrCreate(view, VisualElement.ScaleProperty);
 		var (scaleId, originalScale) = tracker.StartAnimationAndGetOriginalValue(view.Scale);
 
-		var halfLength = Length / 2;
-
 		try
 		{
-			if (await TryScaleToValueAsync(Scale) && tracker.IsLatest(scaleId) && await TryScaleToValueAsync(originalScale) && tracker.IsLatest(scaleId))
+			if (await TryScaleToValueAsync(targetScale) && tracker.IsLatest(scaleId) && await TryScaleToValueAsync(originalScale) && tracker.IsLatest(scaleId))
 			{
 				await ReturnToUnderlyingValueAtTheNaturalEndAsync(tracker, scaleId, token);
 			}
@@ -63,6 +67,6 @@ public partial class ScaleAnimation() : BaseAnimation(ScaleAnimationDefaults.Len
 		}
 
 		Task<bool> TryScaleToValueAsync(double scale) =>
-			TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.ScaleProperty, tracker, nameof(Microsoft.Maui.Controls.ViewExtensions.ScaleToAsync), scaleId, scale, halfLength, Easing, token);
+			TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.ScaleProperty, tracker, nameof(Microsoft.Maui.Controls.ViewExtensions.ScaleToAsync), scaleId, scale, halfLength, easing, token);
 	}
 }
