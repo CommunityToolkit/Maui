@@ -71,9 +71,9 @@ jobs:
             contents: read
         # Pinned: ubuntu-latest moves to Ubuntu 26.04 from 2026-10-19 (actions/runner-images #14748).
         runs-on: ubuntu-24.04
-        # 110 minutes: this job also builds the app in its test step (coverage), with the emulator running. A trimmed leg gets 120: its
-        # build step runs before the emulator, and a known platform crash gets one retry.
-        timeout-minutes: ${{ matrix.trimming == 'none' && 110 || 120 }}
+        # 210 minutes: a known platform crash gets one retry, so two attempts of up to 93 minutes each (90 plus the evidence grace), and
+        # this job also builds the app in its test step (coverage). A trimmed leg gets 220: its build step runs before the emulator.
+        timeout-minutes: ${{ matrix.trimming == 'none' && 210 || 220 }}
         strategy:
             fail-fast: false
             matrix:
@@ -380,8 +380,8 @@ jobs:
             contents: read
         # Pinned: ubuntu-latest moves to Ubuntu 26.04 from 2026-10-19 (actions/runner-images #14748).
         runs-on: ubuntu-24.04
-        # Room for the one retry of a known platform crash, which runs a second attempt of up to 53 minutes (50 plus the evidence grace).
-        timeout-minutes: 120
+        # Room for the one retry of a known platform crash: two attempts of up to 93 minutes each (90 plus the evidence grace), plus setup.
+        timeout-minutes: 200
         strategy:
             fail-fast: false
             matrix:
