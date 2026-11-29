@@ -14,7 +14,7 @@ public class FadeAnimationTests : FadeScaleOrRotateAnimationTestBase<FadeAnimati
 	const double fadedOpacity = 0.2;
 	const double opacityTolerance = 0.001;
 
-	// Only the Fade tests that start the next animation in the middle of either fade need 800 ms each way (discussions/1231), even on a slow emulator
+	// Length covers fading out and back (discussions/1231): 800 ms each way gives the Fade-only tests below more frames in each fade, to start the next animation in the middle of it or to show the easing's overshoot, even on a slow emulator
 	const uint fadeLength = 1600;
 
 	protected override IReadOnlyList<(BindableProperty Property, double Value)> OriginalValues { get; } = [(VisualElement.OpacityProperty, originalOpacity)];

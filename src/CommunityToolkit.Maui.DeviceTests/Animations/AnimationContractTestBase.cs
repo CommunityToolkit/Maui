@@ -1360,7 +1360,6 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			var animation = CreateAnimation();
 			if (shouldCancelTheTokenRightAfterTheClear)
 			{
-				// Only the row that cancels needs the longer run, which makes a missed attempt rare; the other row plays its whole run
 				animation.Length = lengthOfARunCancelledMidRun;
 			}
 
