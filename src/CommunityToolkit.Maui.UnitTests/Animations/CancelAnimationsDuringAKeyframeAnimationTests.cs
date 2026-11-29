@@ -2,11 +2,10 @@ using CommunityToolkit.Maui.Animations;
 using CommunityToolkit.Maui.UnitTests.Mocks;
 using FluentAssertions;
 using Xunit;
-using MauiViewExtensions = Microsoft.Maui.Controls.ViewExtensions;
 
 namespace CommunityToolkit.Maui.UnitTests.Animations;
 
-// The remarks of these seven animations say that CancelAnimations(VisualElement) does not stop them
+// .NET MAUI's CancelAnimations stops only animations under its own handles, which the keyframe runs do not use
 public class CancelAnimationsDuringAKeyframeAnimationTests : BaseAnimationTest
 {
 	const uint keyframeAnimationLength = 640;
@@ -28,7 +27,7 @@ public class CancelAnimationsDuringAKeyframeAnimationTests : BaseAnimationTest
 		var run = CreateAnimation(animationName).Animate(view, token);
 		await firstChange;
 
-		MauiViewExtensions.CancelAnimations(view);
+		view.CancelAnimations();
 		await run.WaitAsync(waitTimeout, token);
 
 		run.Status.Should().Be(TaskStatus.RanToCompletion);
