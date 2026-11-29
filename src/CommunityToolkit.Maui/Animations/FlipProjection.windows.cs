@@ -22,7 +22,7 @@ sealed partial class FlipProjection
 	}
 
 	// MAUI keeps its last PlaneProjection when X and Y return to 0 while another transform is set.
-	// Only the instance MAUI wrote during the flip is known not to be the app's.
+	// Only a projection whose rotations matched what MAUI writes for the view, at the flip's start or while it ran, is taken for MAUI's (AnimationWriteContract.md, L16).
 	partial void StopTrackingAndRemoveStalePlatformProjection(VisualElement view)
 	{
 		var element = observedElement;
@@ -57,6 +57,7 @@ sealed partial class FlipProjection
 		}
 
 		projectionChangedToken = observedElement.RegisterPropertyChangedCallback(UIElement.ProjectionProperty, (sender, _) => RecordIfWrittenByMaui(view, ((UIElement)sender).Projection));
+		// Read at the start too: a flip stopped before it turned the view must still remove the projection that a flip it replaced left
 		RecordIfWrittenByMaui(view, observedElement.Projection);
 	}
 
