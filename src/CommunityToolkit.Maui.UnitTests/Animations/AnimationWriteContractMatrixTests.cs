@@ -12,18 +12,29 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 
 	static readonly ConcurrentDictionary<string, MatrixOutcome> outcomes = new(StringComparer.Ordinal);
 
+	static readonly ConcurrentDictionary<string, int> judgedRowCountsByGroup = new(StringComparer.Ordinal);
+
 	public static IEnumerable<TheoryDataRow<string>> Scenarios { get; } = [.. MatrixScenarios.All.Select(scenario => new TheoryDataRow<string>(scenario.Key) { TestDisplayName = $"Matrix {scenario.Family}: {scenario.Name}" })];
 
 	[Theory]
 	[MemberData(nameof(Scenarios))]
 	public void Animate_KeepsTheAnimationWriteContract(string scenarioKey)
 	{
-		var outcome = GetOutcome(MatrixScenarios.ByKey[scenarioKey]);
-		var failures = JudgeP0(outcome).Concat(JudgeP1AndP2(outcome)).Concat(JudgeTheSameRule(outcome)).Concat(JudgeTheTranslationFrames(outcome)).ToList();
+		var scenario = MatrixScenarios.ByKey[scenarioKey];
 
-		if (failures.Count > 0)
+		try
 		{
-			Assert.Fail(string.Join(Environment.NewLine, failures) + Environment.NewLine + "Trace: " + outcome.Trace);
+			var outcome = GetOutcome(scenario);
+			var failures = JudgeP0(outcome).Concat(JudgeP1AndP2(outcome)).Concat(JudgeTheSameRule(outcome)).Concat(JudgeTheTranslationFrames(outcome)).ToList();
+
+			if (failures.Count > 0)
+			{
+				Assert.Fail(string.Join(Environment.NewLine, failures) + Environment.NewLine + "Trace: " + outcome.Trace);
+			}
+		}
+		finally
+		{
+			ReleaseTheGroupsOutcomesOnceEveryRowIsJudged(scenario);
 		}
 	}
 
@@ -45,6 +56,25 @@ public class AnimationWriteContractMatrixTests : BaseAnimationTest
 		}
 
 		return outcomes[scenario.Key];
+	}
+
+	// Kept to the end of a full run, the outcomes of every row made each later full garbage collection slow enough to time out PopupServiceTests
+	static void ReleaseTheGroupsOutcomesOnceEveryRowIsJudged(MatrixScenario scenario)
+	{
+		var groupName = scenario.GroupName;
+		var group = MatrixScenarios.ByGroup[groupName];
+
+		if (judgedRowCountsByGroup.AddOrUpdate(groupName, 1, (_, judgedRowCount) => judgedRowCount + 1) < group.Count)
+		{
+			return;
+		}
+
+		judgedRowCountsByGroup.TryRemove(groupName, out _);
+
+		foreach (var member in group)
+		{
+			outcomes.TryRemove(member.Key, out _);
+		}
 	}
 
 	static IEnumerable<string> JudgeP0(MatrixOutcome outcome)
