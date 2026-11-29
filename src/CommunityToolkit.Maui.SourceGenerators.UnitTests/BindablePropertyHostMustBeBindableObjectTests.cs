@@ -103,9 +103,8 @@ public class BindablePropertyHostMustBeBindableObjectTests
 	[CultureMemberData(nameof(HostShapesThatAreNotBindableObjects))]
 	public void BindablePropertyOnHostThatIsNotABindableObject_IsReportedAsOneToolkitErrorInUserCode_AndGeneratedCodeHasNoErrors(string cultureName, string hostShape)
 	{
-		var (source, hostDeclarationMarker) = hostsThatAreNotBindableObjects[hostShape];
+		var (source, _) = hostsThatAreNotBindableObjects[hostShape];
 		var propertyLine = GetFirstLineContaining(source, "[BindableProperty]");
-		var hostDeclarationLine = GetFirstLineContaining(source, hostDeclarationMarker);
 
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 		var report = $"[{cultureName}] {hostShape}:{Environment.NewLine}{string.Join(Environment.NewLine, result.AllDiagnostics.Select(static diagnostic => diagnostic.Text))}";
@@ -116,9 +115,10 @@ public class BindablePropertyHostMustBeBindableObjectTests
 		Assert.True(toolkitDiagnostics.Count is 1, $"Expected one MCTSG diagnostic saying the host must derive from BindableObject, found {toolkitDiagnostics.Count}. {report}");
 
 		var toolkitDiagnostic = toolkitDiagnostics[0];
-		Assert.True(toolkitDiagnostic.Severity is DiagnosticSeverity.Error, $"{toolkitDiagnostic.Id} is {toolkitDiagnostic.Severity}; the same code fails to build on origin/main, so D5b allows an Error. {report}");
+		Assert.Equal("MCTSG037", toolkitDiagnostic.Id);
+		Assert.Equal(DiagnosticSeverity.Error, toolkitDiagnostic.Severity);
 		Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, toolkitDiagnostic.FilePath);
-		Assert.True(toolkitDiagnostic.LineSpan.Start.Line == propertyLine || toolkitDiagnostic.LineSpan.Start.Line == hostDeclarationLine, $"{toolkitDiagnostic.Id} is on line {toolkitDiagnostic.LineSpan.Start.Line}, expected the property (line {propertyLine}) or the host declaration (line {hostDeclarationLine}). {report}");
+		Assert.True(toolkitDiagnostic.LineSpan.Start.Line == propertyLine, $"{toolkitDiagnostic.Id} is on line {toolkitDiagnostic.LineSpan.Start.Line}, expected the property (line {propertyLine}). {report}");
 		Assert.Contains("BindableObject", toolkitDiagnostic.Text, StringComparison.Ordinal);
 
 		var errorsOutsideUserCode = result.AllDiagnostics

@@ -30,9 +30,9 @@ static class SkippedPropertyStubs
 			return false;
 		}
 
-		var hasInitializer = propertyDeclarationSyntax.Initializer is not null;
+		var usesFieldBackedBody = propertyDeclarationSyntax.Initializer is not null && BindablePropertyRules.IsCSharp14OrNewer(propertyDeclarationSyntax.SyntaxTree);
 		var declaration = new StringBuilder();
-		AppendModifiers(declaration, propertyDeclarationSyntax);
+		AppendModifiers(declaration, propertyDeclarationSyntax.Modifiers);
 		declaration.Append(GetRefKindText(propertySymbol.RefKind))
 			.Append(BindablePropertyAttributeSourceGenerator.GetFormattedReturnType(propertySymbol.Type))
 			.Append(' ')
@@ -42,10 +42,10 @@ static class SkippedPropertyStubs
 		foreach (var accessor in accessorList.Accessors)
 		{
 			var keyword = accessor.Keyword.ValueText;
-			declaration.Append(accessor.Modifiers.ToString().Trim()).Append(accessor.Modifiers.Count > 0 ? " " : string.Empty)
-				.Append(keyword)
+			AppendModifiers(declaration, accessor.Modifiers);
+			declaration.Append(keyword)
 				.Append(" => ")
-				.Append(GetAccessorBody(keyword, hasInitializer))
+				.Append(GetAccessorBody(keyword, usesFieldBackedBody))
 				.Append(";\n");
 		}
 
@@ -55,17 +55,17 @@ static class SkippedPropertyStubs
 		return true;
 	}
 
-	// The initializer of a partial definition only compiles next to a field-backed accessor.
-	static string GetAccessorBody(string accessorKeyword, bool hasInitializer) => (hasInitializer, accessorKeyword) switch
+	// The initializer of a partial definition only compiles next to a field-backed accessor, and the field keyword exists from C# 14; older versions keep the user's own CS8050.
+	static string GetAccessorBody(string accessorKeyword, bool usesFieldBackedBody) => (usesFieldBackedBody, accessorKeyword) switch
 	{
 		(false, _) => throwingBody,
 		(true, "get") => "field",
 		_ => "field = value"
 	};
 
-	static void AppendModifiers(StringBuilder declaration, PropertyDeclarationSyntax propertyDeclarationSyntax)
+	static void AppendModifiers(StringBuilder declaration, SyntaxTokenList modifiers)
 	{
-		foreach (var modifier in propertyDeclarationSyntax.Modifiers)
+		foreach (var modifier in modifiers)
 		{
 			declaration.Append(modifier.ValueText).Append(' ');
 		}

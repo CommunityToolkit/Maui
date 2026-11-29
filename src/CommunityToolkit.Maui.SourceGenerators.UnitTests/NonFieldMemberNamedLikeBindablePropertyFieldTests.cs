@@ -34,8 +34,26 @@ public class NonFieldMemberNamedLikeBindablePropertyFieldTests
 	{
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
-		Assert.Contains(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal) && diagnostic.Severity >= DiagnosticSeverity.Warning && diagnostic.FilePath == GeneratedCodeCompilation.DefaultSourceFilePath);
+		var expectedLine = GetExpectedDiagnosticLine(source);
+
+		var toolkitDiagnostic = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
+		Assert.Equal("MCTSG030", toolkitDiagnostic.Id);
+		Assert.Equal(DiagnosticSeverity.Error, toolkitDiagnostic.Severity);
+		Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, toolkitDiagnostic.FilePath);
+		Assert.Equal(expectedLine, toolkitDiagnostic.LineSpan.Start.Line);
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "CS0102" or "CS0229");
 		Assert.All(result.Findings, static finding => Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, finding.FilePath));
+	}
+
+	static int GetExpectedDiagnosticLine(string source)
+	{
+		var lines = source.ReplaceLineEndings("\n").Split('\n');
+		var attributeLine = Array.FindIndex(lines, static line => line.Contains("[AttachedBindableProperty", StringComparison.Ordinal));
+		if (attributeLine >= 0)
+		{
+			return attributeLine;
+		}
+
+		return Array.FindIndex(lines, static line => line.Contains("partial", StringComparison.Ordinal) && line.Contains("get;", StringComparison.Ordinal) && !line.Contains("class", StringComparison.Ordinal));
 	}
 }

@@ -70,7 +70,7 @@ public record BindablePropertySemanticValues(ClassInformation ClassInformation, 
 	}
 }
 
-/// <param name="Declaration">The implementation part of a skipped partial property.</param>
+/// <param name="Declaration">The implementation part of a skipped partial property or partial accessor method.</param>
 /// <param name="NeedsUnsafeHost">Whether the generated part of the host must be declared unsafe, because the user made the whole host unsafe instead of the property.</param>
 public record SkippedPropertyStub(string Declaration, bool NeedsUnsafeHost);
 

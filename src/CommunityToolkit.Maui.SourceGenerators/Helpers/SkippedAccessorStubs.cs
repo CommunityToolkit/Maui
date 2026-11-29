@@ -14,7 +14,7 @@ static class SkippedAccessorStubs
 {
 	const string throwingBody = "throw null!";
 
-	public static ImmutableArray<SkippedPropertyStub> Create(INamedTypeSymbol hostSymbol, string propertyName, ImmutableArray<AttachedBindablePropertyRules.AttachedAttributeIdentity> allHostAttributes)
+	public static ImmutableArray<SkippedPropertyStub> Create(INamedTypeSymbol hostSymbol, string propertyName, ImmutableArray<AttachedBindablePropertyRules.AttachedAttributeIdentity> allHostAttributes, CancellationToken cancellationToken)
 	{
 		// Of several attributes with one name the first may still generate the accessors, and a second implementation would clash with it.
 		var isNameUnique = allHostAttributes.Count(identity => identity.Name.Equals(propertyName, StringComparison.Ordinal)) <= 1;
@@ -24,21 +24,20 @@ static class SkippedAccessorStubs
 		}
 
 		var stubs = ImmutableArray.CreateBuilder<SkippedPropertyStub>();
-		AddStubs(stubs, hostSymbol, "Get" + propertyName, parameterCount: 1);
-		AddStubs(stubs, hostSymbol, "Set" + propertyName, parameterCount: 2);
+		AddStubs(stubs, hostSymbol, "Get" + propertyName, parameterCount: 1, cancellationToken);
+		AddStubs(stubs, hostSymbol, "Set" + propertyName, parameterCount: 2, cancellationToken);
 		return stubs.ToImmutable();
 	}
 
-	static void AddStubs(ImmutableArray<SkippedPropertyStub>.Builder stubs, INamedTypeSymbol hostSymbol, string accessorName, int parameterCount)
+	static void AddStubs(ImmutableArray<SkippedPropertyStub>.Builder stubs, INamedTypeSymbol hostSymbol, string accessorName, int parameterCount, CancellationToken cancellationToken)
 	{
 		foreach (var method in AttachedBindablePropertyRules.FindDeclaredPartialAccessorCandidates(hostSymbol, accessorName, parameterCount))
 		{
-			var canWriteImplementationPart = method.PartialImplementationPart is null
+			if (method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(cancellationToken) is MethodDeclarationSyntax methodSyntax
+				&& method.PartialImplementationPart is null
 				&& method.Arity is 0
 				&& method.RefKind is RefKind.None
-				&& method.Parameters.All(static parameter => parameter.RefKind is RefKind.None)
-				&& method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is MethodDeclarationSyntax;
-			if (canWriteImplementationPart && method.DeclaringSyntaxReferences[0].GetSyntax() is MethodDeclarationSyntax methodSyntax)
+				&& method.Parameters.All(static parameter => parameter.RefKind is RefKind.None))
 			{
 				stubs.Add(new SkippedPropertyStub(CreateDeclaration(method, methodSyntax), NeedsUnsafeHost: false));
 			}

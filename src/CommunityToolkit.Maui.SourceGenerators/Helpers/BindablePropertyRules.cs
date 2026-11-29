@@ -226,7 +226,7 @@ static class BindablePropertyRules
 		&& !propertySymbol.Type.IsRefLikeType
 		&& propertySymbol.Type is not ITypeParameterSymbol { AllowsRefLikeType: true };
 
-	static bool IsCSharp14OrNewer(SyntaxTree syntaxTree) =>
+	internal static bool IsCSharp14OrNewer(SyntaxTree syntaxTree) =>
 		syntaxTree.Options is not CSharpParseOptions parseOptions || parseOptions.LanguageVersion.MapSpecifiedToEffectiveVersion() >= LanguageVersion.CSharp14;
 
 	static bool IsSupportedPropertyAccessibility(Accessibility accessibility) =>

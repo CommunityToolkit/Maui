@@ -523,7 +523,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			}
 			else if (attributeData.ConstructorArguments.FirstOrDefault().Value is string skippedPropertyName && AttachedBindablePropertyRules.IsValidAttachedPropertyName(skippedPropertyName))
 			{
-				skippedAccessorStubs.AddRange(SkippedAccessorStubs.Create(classSymbol, skippedPropertyName, allHostAttributes));
+				skippedAccessorStubs.AddRange(SkippedAccessorStubs.Create(classSymbol, skippedPropertyName, allHostAttributes, cancellationToken));
 			}
 		}
 

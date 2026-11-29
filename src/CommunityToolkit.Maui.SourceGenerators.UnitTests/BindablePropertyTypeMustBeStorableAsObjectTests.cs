@@ -40,8 +40,8 @@ public class BindablePropertyTypeMustBeStorableAsObjectTests
 		var toolkitDiagnostic = toolkitDiagnostics[0];
 		Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, toolkitDiagnostic.FilePath);
 		Assert.True(toolkitDiagnostic.LineSpan.Start.Line == expectedLine, $"[{cultureName}] {toolkitDiagnostic.Id} is on line {toolkitDiagnostic.LineSpan.Start.Line}, expected line {expectedLine}:{Environment.NewLine}{report}");
-		// origin/main never built these properties, so D5b allows Error; Warning is accepted too because the property cannot build either way.
-		Assert.True(toolkitDiagnostic.Severity >= DiagnosticSeverity.Warning, $"[{cultureName}] {toolkitDiagnostic.Id} is {toolkitDiagnostic.Severity}:{Environment.NewLine}{report}");
+		Assert.Equal("MCTSG038", toolkitDiagnostic.Id);
+		Assert.Equal(DiagnosticSeverity.Error, toolkitDiagnostic.Severity);
 		Assert.True(toolkitDiagnostic.Text.Contains($"'{propertyName}'", StringComparison.Ordinal), $"[{cultureName}] {toolkitDiagnostic.Id} does not name '{propertyName}':{Environment.NewLine}{report}");
 
 		var errorsInGeneratedFiles = result.AllDiagnostics

@@ -266,7 +266,7 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor BindablePropertyHostIsNotBindableObject = new(
 		"MCTSG037",
 		"[BindableProperty] host must derive from BindableObject",
-		"The property '{0}' is in '{1}', which does not derive from Microsoft.Maui.Controls.BindableObject; [BindableProperty] works only in a BindableObject such as a View or ContentView. For a view model property use [ObservableProperty] instead",
+		"The property '{0}' is in '{1}', which does not derive from Microsoft.Maui.Controls.BindableObject; [BindableProperty] works only in a BindableObject such as a View, so use [ObservableProperty] for a view model property",
 		category,
 		DiagnosticSeverity.Error,
 		true);

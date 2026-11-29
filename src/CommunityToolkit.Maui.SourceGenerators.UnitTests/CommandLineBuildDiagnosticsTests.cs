@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
 
 namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
@@ -33,6 +34,8 @@ public class CommandLineBuildDiagnosticsTests
 		{ "init-only protected setter", "MCTSG005", "[BindableProperty] protected partial int Count { get; init; }" },
 		{ "callback without a body", "MCTSG025", "[BindableProperty(PropertyChangedMethodName = \"OtherCallbacks.Callback\")] public partial string Title { get; set; }" },
 		{ "nullable protected", "MCTSG005", "[BindableProperty] protected partial string? Title { get; set; }" },
+		{ "protected with an initializer", "MCTSG005", "[BindableProperty] protected partial int Count { get; set; } = 5;" },
+		{ "init-only protected with an initializer", "MCTSG005", "[BindableProperty] protected partial int Count { get; init; } = 5;" },
 	};
 
 	[Theory]
@@ -75,6 +78,20 @@ public class CommandLineBuildDiagnosticsTests
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "CS9248" or "CS8795");
 		Assert.DoesNotContain(result.Findings, static finding => finding.FilePath != GeneratedCodeCompilation.DefaultSourceFilePath && finding.Severity is DiagnosticSeverity.Error);
 		Assert.Contains("OtherProperty", result.GetSource("Probe.Host.g.cs"), StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void SkippedPartialPropertyWithAnInitializerUnderCSharp13_ShowsItsDiagnosticWithoutErrorsInGeneratedFiles(string cultureName)
+	{
+		var source = sourceHeader + "public partial class Host : View\n{\n\t[BindableProperty] protected partial int Count { get; set; } = 5;\n}\n";
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, languageVersion: LanguageVersion.CSharp13);
+
+		Assert.Contains(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG005");
+		Assert.DoesNotContain(result.Findings, static finding => finding.FilePath != GeneratedCodeCompilation.DefaultSourceFilePath && finding.Severity is DiagnosticSeverity.Error);
 	}
 
 	public static TheoryData<string, string, string> SkippedAttachedAccessors => new()
