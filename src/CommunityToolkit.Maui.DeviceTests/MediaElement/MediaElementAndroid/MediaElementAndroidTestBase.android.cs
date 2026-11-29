@@ -52,6 +52,8 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 	readonly List<MediaElement> hostedElements = [];
 	readonly List<string> temporaryFiles = [];
 	bool usesForegroundService;
+	// Only hosting or disconnecting an element can start the service and post again, so both reset this.
+	bool isTheNotificationRateSettled;
 
 	protected void SetupProbeBuilder(bool isAndroidForegroundServiceEnabled = false, Action<MediaElementOptions>? configureMediaElementOptions = null, Action<MauiAppBuilder>? configureBuilder = null)
 	{
@@ -65,6 +67,7 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 
 	protected async Task HostAsync(MediaElement mediaElement, Func<AndroidMediaElementProbeHandler, Task> test)
 	{
+		isTheNotificationRateSettled = false;
 		hostedElements.Add(mediaElement);
 		try
 		{
@@ -77,6 +80,7 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 		finally
 		{
 			await DisconnectAsync(mediaElement);
+			isTheNotificationRateSettled = false;
 		}
 	}
 
@@ -90,6 +94,7 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 	/// <summary>The lightest host: the view is not put into a window, which property mapping and player behavior do not need.</summary>
 	protected async Task WithHandlerAsync(MediaElement mediaElement, Func<AndroidMediaElementProbeHandler, Task> test)
 	{
+		isTheNotificationRateSettled = false;
 		hostedElements.Add(mediaElement);
 		try
 		{
@@ -102,6 +107,7 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 		finally
 		{
 			await DisconnectAsync(mediaElement);
+			isTheNotificationRateSettled = false;
 		}
 	}
 
@@ -111,6 +117,12 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 			test(handler);
 			return Task.CompletedTask;
 		});
+
+	protected async Task PauseForTheNotificationRateAsync()
+	{
+		await Task.Delay(notificationRatePause);
+		isTheNotificationRateSettled = true;
+	}
 
 	/// <summary>Creates the element on the UI thread: setting its Source off that thread would create its status timer there.</summary>
 	protected static Task<MediaElement> CreateMediaElementAsync(Action<MediaElement>? configure = null) =>
@@ -281,6 +293,10 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 	{
 		try
 		{
+			// The pause that ended the test came after the service stopped and nothing was hosted since, so the teardown would only repeat it.
+			var mustPauseForTheNotificationRate = usesForegroundService
+				&& !(isTheNotificationRateSettled && FindMediaControlsService() is null && GetActiveNotifications().Length is 0);
+
 			foreach (var mediaElement in hostedElements)
 			{
 				try
@@ -310,7 +326,7 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 				throw new InvalidOperationException($"{ex.Message} Service {serviceState}; notifications: [{leftovers}].", ex);
 			}
 
-			if (usesForegroundService)
+			if (mustPauseForTheNotificationRate)
 			{
 				await Task.Delay(notificationRatePause);
 			}
