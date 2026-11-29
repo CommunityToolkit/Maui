@@ -1010,8 +1010,8 @@ static class MatrixScenarios
 		}
 	}
 
-	// The restore of the keyframe animation that another keyframe animation replaces settles only once the replacing keyframe animation's aborts returned, so a ScaleAnimation or RotateAnimation started from its
-	// PropertyChanged begins inside that keyframe animation's start, which stops it (AnimationWriteContract.md, Stopped)
+	// The restore of the keyframe animation that another keyframe animation replaces settles only once the replacing keyframe animation's aborts returned, so a ScaleAnimation or RotateAnimation that a PropertyChanged handler starts in that restore
+	// begins inside that keyframe animation's start, which stops it (AnimationWriteContract.md, Stopped)
 	static void AddScaleOrRotateRunStartedInsideAKeyframeAnimationsStartScenarios(List<MatrixScenario> scenarios)
 	{
 		(MatrixAnimation Replaced, MatrixAnimation Replacing, MatrixAnimation ScaleOrRotateRun)[] keyframeAnimations =

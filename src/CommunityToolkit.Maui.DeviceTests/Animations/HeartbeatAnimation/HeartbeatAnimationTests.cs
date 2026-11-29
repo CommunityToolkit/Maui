@@ -20,7 +20,7 @@ public class HeartbeatAnimationTests : AnimationContractTestBase<HeartbeatAnimat
 		AssertAScaleOrRotateRunStartedInTheRestoreOfAReplacedBounceIsStoppedAsync(VisualElement.ScaleProperty, () => new ScaleAnimation { Length = runLength });
 
 	[Fact]
-	public Task HeartbeatStartedByCodeWhileAScaleAnimationRunsTakesItOverAndReturnsTheViewToTheScaleBeforeIt() =>
+	public Task HeartbeatStartedByCodeWhileAScaleAnimationRunsStopsItAndReturnsTheViewToTheScaleBeforeIt() =>
 		AssertAKeyframeAnimationStartedDuringAScaleOrRotateRunStopsItAndReturnsToTheValueBeforeItAsync(VisualElement.ScaleProperty, () => new ScaleAnimation { Length = runLength });
 
 	protected override HeartbeatAnimation CreateAnimation() => new() { MaximumScale = maximumScale, Length = runLength };

@@ -619,7 +619,7 @@ public class HandlerOrBindingThatChangesEveryValueTests : BaseAnimationTest
 	// ends at that one value; a Fade, Scale or Rotate run that another run of its property replaces goes on and ends at the binding's value for the original value
 	[Theory]
 	[MemberData(nameof(StoppedAfterTheFirstChangedValueRows))]
-	public void Animate_TwoWayBindingWhoseSourceRoundsEveryValueStoppedAfterItsFirstRoundedValue_EndsAtTheValueThatTheKindOfRunSays(string animationName, TwoWaySource twoWaySource, StopAfterTheFirstChangedValue stop, string tickerTimingName)
+	public void Animate_TwoWayBindingWhoseSourceRoundsEveryValueStoppedAfterItsFirstRoundedValue_EndsAtThatValueOrAtTheSourcesValueForTheOriginalValueWhenAnotherRunReplacesAFadeScaleOrRotateRun(string animationName, TwoWaySource twoWaySource, StopAfterTheFirstChangedValue stop, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);

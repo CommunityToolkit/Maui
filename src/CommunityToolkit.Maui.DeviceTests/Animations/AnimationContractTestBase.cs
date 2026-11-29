@@ -2337,7 +2337,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 	protected abstract TAnimation CreateAnimation();
 
-	// The restore of the Bounce that a keyframe animation replaces settles only once the keyframe animation's aborts returned, so a ScaleAnimation or RotateAnimation started from its PropertyChanged
+	// The restore of the Bounce that a keyframe animation replaces settles only once the keyframe animation's aborts returned, so a ScaleAnimation or RotateAnimation that a TranslationY PropertyChanged handler starts in that restore
 	// begins inside the keyframe animation's start, which stops it (AnimationWriteContract.md, Stopped)
 	protected async Task AssertAScaleOrRotateRunStartedInTheRestoreOfAReplacedBounceIsStoppedAsync(BindableProperty scaleOrRotateRunsProperty, Func<BaseAnimation> createScaleOrRotateRun)
 	{
@@ -2375,15 +2375,15 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 				});
 
 			await bounceTask.WaitAsync(waitTimeout);
-			Assert.True(keyframeAnimationTask is not null && scaleOrRotateRunTask is not null, "The Bounce's restore did not start the Fade, Scale or Rotate run inside the keyframe animation's start.");
+			Assert.True(keyframeAnimationTask is not null && scaleOrRotateRunTask is not null, "The Bounce's restore did not start the ScaleAnimation or RotateAnimation inside the keyframe animation's start.");
 			await scaleOrRotateRunTask.WaitAsync(waitTimeout);
 			await keyframeAnimationTask.WaitAsync(waitTimeout);
 			await WaitForTickerFramesAsync(view);
 
 			var value = (double)view.GetValue(scaleOrRotateRunsProperty);
-			Assert.True(value.Equals(originalValue), $"The view's {scaleOrRotateRunsProperty.PropertyName} is {value} after the keyframe animation, the Bounce it replaced and the Fade, Scale or Rotate run that the Bounce's restore started, expected {originalValue}.");
+			Assert.True(value.Equals(originalValue), $"The view's {scaleOrRotateRunsProperty.PropertyName} is {value} after the keyframe animation, the Bounce it replaced and the ScaleAnimation or RotateAnimation that the Bounce's restore started, expected {originalValue}.");
 			var mismatch = FindNativeMismatch(handler, view);
-			Assert.True(mismatch is null, $"{mismatch} (after the keyframe animation and the Fade, Scale or Rotate run it stopped)");
+			Assert.True(mismatch is null, $"{mismatch} (after the keyframe animation and the ScaleAnimation or RotateAnimation it stopped)");
 			Assert.True(lastNotifiedValue.Equals(value), $"The last {scaleOrRotateRunsProperty.PropertyName} PropertyChanged showed {lastNotifiedValue}, but the view's {scaleOrRotateRunsProperty.PropertyName} is {value}.");
 
 			view.Style = new Style(view.GetType()) { Setters = { new Setter { Property = scaleOrRotateRunsProperty, Value = originalValue + 1 } } };

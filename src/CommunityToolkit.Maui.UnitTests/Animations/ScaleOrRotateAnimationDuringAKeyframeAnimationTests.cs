@@ -79,7 +79,7 @@ public class ScaleOrRotateAnimationDuringAKeyframeAnimationTests : BaseAnimation
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public Task ScaleAnimation_StartedWhileATadaWhoseStartAbortedAnotherTadaRuns_StopsItAndReturnsTheView() => RunOnSingleThreadAsync(async token =>
+	public Task ScaleAnimation_StartedWhileATadaWhoseStartAbortedAnotherTadaRuns_StopsThatTadaAndLeavesTheViewAtItsOriginalValues() => RunOnSingleThreadAsync(async token =>
 	{
 		var view = CreateAnimatedViewWithNonDefaultValues();
 		var startingValues = CaptureValues(view);
@@ -110,7 +110,7 @@ public class ScaleOrRotateAnimationDuringAKeyframeAnimationTests : BaseAnimation
 		var appCode = AnimateThenStartAKeyframeAnimationAsync();
 
 		// The Scale or Rotate run's start aborts the app's animation, whose continuation starts the keyframe animation inside that abort
-		var scaleOrRotateRunTask = CreateFadeScaleOrRotateAnimation(scaleOrRotateAnimationName).Animate(view, token);
+		var scaleOrRotateRunTask = CreateScaleOrRotateAnimation(scaleOrRotateAnimationName).Animate(view, token);
 		var keyframeAnimationRun = keyframeAnimationStartedByTheApp ?? throw new InvalidOperationException("The aborted app animation did not start a keyframe animation.");
 
 		await keyframeAnimationRun.WaitAsync(waitTimeout, token);
@@ -130,7 +130,7 @@ public class ScaleOrRotateAnimationDuringAKeyframeAnimationTests : BaseAnimation
 		}
 	}, TestContext.Current.CancellationToken);
 
-	static BaseAnimation CreateFadeScaleOrRotateAnimation(string scaleOrRotateAnimationName) => scaleOrRotateAnimationName switch
+	static BaseAnimation CreateScaleOrRotateAnimation(string scaleOrRotateAnimationName) => scaleOrRotateAnimationName switch
 	{
 		nameof(ScaleAnimation) => new ScaleAnimation { Scale = 1.6, Length = functionalTestLength },
 		nameof(RotateAnimation) => new RotateAnimation { Rotation = 180, Length = functionalTestLength },
