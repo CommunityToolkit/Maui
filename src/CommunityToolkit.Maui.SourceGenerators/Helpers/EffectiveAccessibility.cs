@@ -55,15 +55,19 @@ static class EffectiveAccessibility
 			case INamedTypeSymbol namedType when namedType.TypeKind is not TypeKind.Error:
 				var accessibility = GetForTypeAndContainers(namedType);
 				var leastAccessible = (ITypeSymbol)namedType;
-				foreach (var typeArgument in namedType.TypeArguments)
+				// Box<Mode>.Kind keeps Mode in the containing type's type arguments, not in its own.
+				for (var current = namedType; current is not null; current = current.ContainingType)
 				{
-					var argumentAccessibility = GetForTypeIncludingTypeArguments(typeArgument, out var argumentType);
-					if (!IsAtLeastAsAccessibleAs(argumentAccessibility, accessibility))
+					foreach (var typeArgument in current.TypeArguments)
 					{
-						leastAccessible = argumentType;
-					}
+						var argumentAccessibility = GetForTypeIncludingTypeArguments(typeArgument, out var argumentType);
+						if (!IsAtLeastAsAccessibleAs(argumentAccessibility, accessibility))
+						{
+							leastAccessible = argumentType;
+						}
 
-					accessibility = GetLeastAccessible(accessibility, argumentAccessibility);
+						accessibility = GetLeastAccessible(accessibility, argumentAccessibility);
+					}
 				}
 
 				leastAccessibleType = leastAccessible;

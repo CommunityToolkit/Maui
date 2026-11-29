@@ -129,6 +129,128 @@ public class AttachedPropertyTypeAccessibilityTests
 			"GetMode method",
 			"GetterAccessibility"
 		},
+		{
+			"public enum nested in a public generic class with an internal type argument",
+			header + """
+				internal enum Mode { A, B }
+
+				public class Box<T>
+				{
+					public enum Kind { A, B }
+				}
+
+				[AttachedBindableProperty<Box<Mode>.Kind>("Kind")]
+				public partial class H : View
+				{
+				}
+				""",
+			"'P.Mode'",
+			"GetKind and SetKind methods",
+			"GetterAccessibility and SetterAccessibility"
+		},
+		{
+			"public class nested in a public generic class with an internal type argument on a static host",
+			header + """
+				internal class IntT
+				{
+				}
+
+				public class Pub2<T>
+				{
+					public class In
+					{
+					}
+				}
+
+				[AttachedBindableProperty<Pub2<IntT>.In>("D")]
+				public static partial class H
+				{
+				}
+				""",
+			"'P.IntT'",
+			"GetD and SetD methods",
+			"GetterAccessibility and SetterAccessibility"
+		},
+		// The generic container is two levels up, so a fix that reads only the direct container's type arguments misses it.
+		{
+			"public enum two levels inside a public generic class with an internal type argument",
+			header + """
+				internal enum Mode { A, B }
+
+				public class Outer<T>
+				{
+					public class Middle
+					{
+						public enum Kind { A, B }
+					}
+				}
+
+				[AttachedBindableProperty<Outer<Mode>.Middle.Kind>("Kind")]
+				public partial class H : View
+				{
+				}
+				""",
+			"'P.Mode'",
+			"GetKind and SetKind methods",
+			"GetterAccessibility and SetterAccessibility"
+		},
+		{
+			"array of a public enum nested in a public generic class with an internal type argument",
+			header + """
+				internal enum Mode { A, B }
+
+				public class Box<T>
+				{
+					public enum Kind { A, B }
+				}
+
+				[AttachedBindableProperty<Box<Mode>.Kind[]>("Kinds")]
+				public partial class H : View
+				{
+				}
+				""",
+			"'P.Mode'",
+			"GetKinds and SetKinds methods",
+			"GetterAccessibility and SetterAccessibility"
+		},
+		{
+			"list of a public enum nested in a public generic class with an internal type argument",
+			header + """
+				internal enum Mode { A, B }
+
+				public class Box<T>
+				{
+					public enum Kind { A, B }
+				}
+
+				[AttachedBindableProperty<System.Collections.Generic.List<Box<Mode>.Kind>>("Kinds")]
+				public partial class H : View
+				{
+				}
+				""",
+			"'P.Mode'",
+			"GetKinds and SetKinds methods",
+			"GetterAccessibility and SetterAccessibility"
+		},
+		{
+			"public enum nested in a generic class with an internal type argument, internal getter and the default public setter",
+			header + """
+				internal enum Mode { A, B }
+
+				public class Box<T>
+				{
+					public enum Kind { A, B }
+				}
+
+				[AttachedBindableProperty<Box<Mode>.Kind>("Kind", GetterAccessibility = AccessModifier.Internal)]
+				public partial class H : View
+				{
+				}
+				""",
+			"'P.Mode'",
+			"SetKind method",
+			"SetterAccessibility"
+		},
 	};
 
 	public static TheoryData<string, string> TypeArgumentsAsAccessibleAsTheGeneratedAccessors => new()
@@ -202,6 +324,55 @@ public class AttachedPropertyTypeAccessibilityTests
 					internal static partial Mode GetMode(BindableObject bindable);
 
 					internal static partial void SetMode(BindableObject bindable, Mode value);
+				}
+				"""
+		},
+		{
+			"public enum nested in a public generic class with a public type argument",
+			header + """
+				public enum Mode { A, B }
+
+				public class Box<T>
+				{
+					public enum Kind { A, B }
+				}
+
+				[AttachedBindableProperty<Box<Mode>.Kind>("Kind")]
+				public partial class H : View
+				{
+				}
+				"""
+		},
+		// The fix MCTSG036 tells the user to apply must compile.
+		{
+			"public enum nested in a generic class with an internal type argument and internal accessors",
+			header + """
+				internal enum Mode { A, B }
+
+				public class Box<T>
+				{
+					public enum Kind { A, B }
+				}
+
+				[AttachedBindableProperty<Box<Mode>.Kind>("Kind", GetterAccessibility = AccessModifier.Internal, SetterAccessibility = AccessModifier.Internal)]
+				public partial class H : View
+				{
+				}
+				"""
+		},
+		{
+			"public enum nested in a generic class with an internal type argument on an internal host",
+			header + """
+				internal enum Mode { A, B }
+
+				public class Box<T>
+				{
+					public enum Kind { A, B }
+				}
+
+				[AttachedBindableProperty<Box<Mode>.Kind>("Kind")]
+				internal partial class H : View
+				{
 				}
 				"""
 		},
