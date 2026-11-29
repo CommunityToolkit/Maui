@@ -42,7 +42,8 @@ public class GenericCallbackWithWrongSignatureTests
 
 		if (callbackPlacement is "UsingStatic")
 		{
-			Assert.False(report.Contains(".g.cs", StringComparison.Ordinal) && report.Contains("error CS", StringComparison.Ordinal), $"[{cultureName}] The generated file has compiler errors:{Environment.NewLine}{report}");
+			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+			Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error && diagnostic.FilePath != GeneratedCodeCompilation.DefaultSourceFilePath);
 		}
 	}
 
@@ -52,20 +53,21 @@ public class GenericCallbackWithWrongSignatureTests
 		{ "AttachedBindableProperty" },
 	};
 
-	// An instance method with the wrong shape is not callable as the delegate either way; the toolkit reports the shape, as it does for a static one.
+	// An instance method cannot be the delegate target, so "not static" is reported before the shape, the same as for a non-generic callback.
 	[Theory]
 	[CultureMemberData(nameof(HostedAttributeKinds))]
-	public void GenericInstanceCallbackWithTheWrongSignature_IsReportedAsSignatureMismatch(string cultureName, string attributeKind)
+	public void GenericInstanceCallbackWithTheWrongSignature_IsReportedAsNotStatic(string cultureName, string attributeKind)
 	{
 		var source = CreateSource(attributeKind, "Host", wrongShapeParameters, "\"Gen<string>\"").Replace("public static void Gen", "public void Gen", StringComparison.Ordinal);
 
 		var toolkitDiagnostic = RunAndGetSingleToolkitDiagnostic(cultureName, source, out var report);
 
 		Assert.True(toolkitDiagnostic.Id is "MCTSG011", $"[{cultureName}] Expected MCTSG011:{Environment.NewLine}{report}");
+		Assert.Equal(DiagnosticSeverity.Error, toolkitDiagnostic.Severity);
+		Assert.DoesNotContain(nothingFoundClaim, toolkitDiagnostic.Text, StringComparison.OrdinalIgnoreCase);
 		Assert.Equal(GetFirstLineContaining(source, attributeLineMarker), toolkitDiagnostic.LineSpan.Start.Line);
 	}
 
-	// A generic instance method with the delegate's shape is reported as not static, not as missing.
 	[Theory]
 	[CultureMemberData(nameof(HostedAttributeKinds))]
 	public void GenericInstanceCallbackWithTheDelegateSignature_IsReportedAsNotStatic(string cultureName, string attributeKind)

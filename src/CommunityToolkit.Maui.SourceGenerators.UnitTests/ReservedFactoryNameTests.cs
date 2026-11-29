@@ -28,7 +28,7 @@ public class ReservedFactoryNameTests
 		{ "attached constructor", header + "public partial class Host : BindableObject\n{\n\tpublic static readonly BindableProperty LevelProperty = CreateLevelProperty();\n\n\tstatic BindableProperty CreateLevelProperty() => BindableProperty.CreateAttached(\"Level\", typeof(int), typeof(Host), 0);\n\n\t[AttachedBindableProperty<int>(\"Level\")]\n\tpublic Host() { }\n}\n" },
 	};
 
-	public static TheoryData<string, string> HostsWithAnOverloadOfTheFactoryName => new()
+	public static TheoryData<string, string> HostsWhereTheFactoryNameCannotClash => new()
 	{
 		{ "regular, overload with a parameter", header + "public partial class Host : BindableObject\n{\n\tpublic static readonly BindableProperty CaptionProperty = CreateCaptionProperty();\n\n\tstatic BindableProperty CreateCaptionProperty(int unused) => null!;\n\n\t[BindableProperty]\n\tpublic partial string Caption { get; set; }\n}\n" },
 		{ "regular, generic overload", header + "public partial class Host : BindableObject\n{\n\tpublic static readonly BindableProperty CaptionProperty = CreateCaptionProperty();\n\n\tstatic BindableProperty CreateCaptionProperty<T>() => null!;\n\n\t[BindableProperty]\n\tpublic partial string Caption { get; set; }\n}\n" },
@@ -54,8 +54,8 @@ public class ReservedFactoryNameTests
 	}
 
 	[Theory]
-	[CultureMemberData(nameof(HostsWithAnOverloadOfTheFactoryName))]
-	public void OverloadOfTheGeneratedFactoryName_IsNotReported(string cultureName, string _, string source)
+	[CultureMemberData(nameof(HostsWhereTheFactoryNameCannotClash))]
+	public void FactoryNameThatCannotClash_IsNotReported(string cultureName, string _, string source)
 	{
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
