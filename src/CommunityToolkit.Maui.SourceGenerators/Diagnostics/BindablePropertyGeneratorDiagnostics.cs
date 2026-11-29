@@ -55,6 +55,14 @@ static class BindablePropertyGeneratorDiagnostics
 		DiagnosticSeverity.Error,
 		true);
 
+	public static readonly DiagnosticDescriptor CallbackIsInaccessible = new(
+		"MCTSG039",
+		"Callback is not accessible",
+		"{0} names '{1}', which exists but is not accessible from '{2}'; make it internal, protected or public",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
 	public static readonly DiagnosticDescriptor CallbackMethodNotStatic = new(
 		"MCTSG011",
 		"Callback method must be static",
@@ -287,6 +295,7 @@ static class BindablePropertyGeneratorDiagnostics
 		CreateEntry(InvalidAttachedPropertyName),
 		CreateEntry(InvalidAttachedPropertyAccessibility),
 		CreateEntry(CallbackMethodNotFound),
+		CreateEntry(CallbackIsInaccessible),
 		CreateEntry(CallbackMethodNotStatic),
 		CreateEntry(CallbackMethodSignatureMismatch),
 		CreateEntry(ProtectedAccessibilityOnStaticHost),

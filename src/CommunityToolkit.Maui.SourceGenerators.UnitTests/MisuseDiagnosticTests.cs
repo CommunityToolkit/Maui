@@ -8,6 +8,7 @@ public class MisuseDiagnosticTests
 {
 	const string invalidAttachedNameId = "MCTSG008";
 	const string callbackNotFoundId = "MCTSG010";
+	const string callbackIsInaccessibleId = "MCTSG039";
 	const string callbackNotStaticId = "MCTSG011";
 	const string callbackSignatureId = "MCTSG012";
 	const string protectedAccessibilityOnStaticHostId = "MCTSG013";
@@ -470,7 +471,7 @@ public class MisuseDiagnosticTests
 		{ "\"OtherCallbacks.InstanceCallback\"", callbackNotStaticId, "public class OtherCallbacks { public void InstanceCallback(BindableObject bindable, object oldValue, object newValue) { } }" },
 		{ "\"OtherCallbacks.Callback\"", callbackNotStaticId, "public class OtherCallbacks { public static void Callback(string text) { } public void Callback(BindableObject bindable, object oldValue, object newValue) { } }" },
 		{ "\"OtherCallbacks.Callback\"", callbackHasNoBodyId, "public static class OtherCallbacks { [System.Diagnostics.Conditional(\"DEBUG\")] public static void Callback(BindableObject bindable, object oldValue, object newValue) { } }" },
-		{ "\"OtherCallbacks.Hidden\"", callbackNotFoundId, "public static class OtherCallbacks { static void Hidden(BindableObject bindable, object oldValue, object newValue) { } }" },
+		{ "\"OtherCallbacks.Hidden\"", callbackIsInaccessibleId, "public static class OtherCallbacks { static void Hidden(BindableObject bindable, object oldValue, object newValue) { } }" },
 	};
 
 	[Theory]
@@ -481,7 +482,7 @@ public class MisuseDiagnosticTests
 		{
 			var source = createSource("PropertyChangedMethodName", expression, string.Empty, string.Empty, string.Empty, otherTypes, string.Empty);
 
-			AssertReported(cultureName, source, expectedId, DiagnosticSeverity.Error, "PropertyChangedMethodName =", allowedGeneratedErrorIds: expectedId is callbackNotFoundId ? errorIdsOfNamesNoOneDeclared : []);
+			AssertReported(cultureName, source, expectedId, DiagnosticSeverity.Error, "PropertyChangedMethodName =", allowedGeneratedErrorIds: expectedId is callbackNotFoundId or callbackIsInaccessibleId ? errorIdsOfNamesNoOneDeclared : []);
 		}
 	}
 

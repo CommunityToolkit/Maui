@@ -17,6 +17,7 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 	static readonly ImmutableArray<DiagnosticDescriptor> supportedDiagnostics =
 	[
 		BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound,
+		BindablePropertyGeneratorDiagnostics.CallbackIsInaccessible,
 		BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic,
 		BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch,
 		BindablePropertyGeneratorDiagnostics.FileLocalCallbackType,

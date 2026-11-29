@@ -107,7 +107,13 @@ static class CallbackMethodResolver
 
 		if (candidateSymbols.Length is 0)
 		{
-			return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName), CanAnotherGeneratorFix: isIdentifier || IsMemberName(parsedName));
+			var canAnotherGeneratorFix = isIdentifier || IsMemberName(parsedName);
+			if (HasInaccessibleCallback(semanticModel, lookupPosition, parsedName))
+			{
+				return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackIsInaccessible, argumentLocation, argumentDisplayName, name, declaringTypeName), canAnotherGeneratorFix);
+			}
+
+			return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName), CanAnotherGeneratorFix: canAnotherGeneratorFix);
 		}
 
 		var fileLocalType = FindFileLocalContainingType(candidateSymbols, qualifiedName is not null);
@@ -243,7 +249,11 @@ static class CallbackMethodResolver
 
 		if (boundCallbacks.IsEmpty)
 		{
-			return new(name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName), IsMemberName(parsedExpression) && CanAnotherGeneratorAddMethodToReceiver(semanticModel, lookupPosition, parsedExpression, cancellationToken));
+			var canAnotherGeneratorFix = IsMemberName(parsedExpression) && CanAnotherGeneratorAddMethodToReceiver(semanticModel, lookupPosition, parsedExpression, cancellationToken);
+			var notFoundDescriptor = symbolInfo.CandidateReason is CandidateReason.Inaccessible && symbolInfo.CandidateSymbols.Any(IsCallbackCandidate)
+				? BindablePropertyGeneratorDiagnostics.CallbackIsInaccessible
+				: BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound;
+			return new(name, DiagnosticInfo.Create(notFoundDescriptor, argumentLocation, argumentDisplayName, name, declaringTypeName), canAnotherGeneratorFix);
 		}
 
 		var instanceMethod = parsedExpression is MemberAccessExpressionSyntax memberAccess && BindsToType(semanticModel, lookupPosition, memberAccess.Expression)
@@ -253,6 +263,13 @@ static class CallbackMethodResolver
 			? DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, instanceMethod.ContainingType.Name)
 			: DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch, argumentLocation, argumentDisplayName, name, callbackKind.DelegateTypeName, callbackKind.SignatureText);
 		return new(name, diagnostic, CanAnotherGeneratorAddMethodToReceiver(semanticModel, lookupPosition, parsedExpression, cancellationToken));
+	}
+
+	// LookupSymbols leaves out members the host cannot access, so a callback that exists but is private would otherwise be reported as missing.
+	static bool HasInaccessibleCallback(SemanticModel semanticModel, int lookupPosition, ExpressionSyntax parsedName)
+	{
+		var symbolInfo = semanticModel.GetSpeculativeSymbolInfo(lookupPosition, parsedName, SpeculativeBindingOption.BindAsExpression);
+		return symbolInfo.CandidateReason is CandidateReason.Inaccessible && symbolInfo.CandidateSymbols.Any(IsCallbackCandidate);
 	}
 
 	static bool CanBeBoundSpeculatively(ExpressionSyntax parsedName) =>
