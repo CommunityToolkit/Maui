@@ -61,6 +61,10 @@ static class CameraClosedCheck
 		return new CameraClosedResult(verdict, remaining, descriptions.Count == 0 ? "no camera" : string.Join(", ", descriptions));
 	}
 
+	// A settling camera's window ends at a known time, so waiting exactly that long adds no poll delay to the check.
+	internal static TimeSpan GetDelayBeforeTheNextCheck(CameraClosedResult result, TimeSpan pollInterval) =>
+		result.Verdict is CameraClosedVerdict.Settling ? result.RemainingStableTime + TimeSpan.FromMilliseconds(10) : pollInterval;
+
 	internal static string? DescribeDroppedClosedPublication(CameraClosedResult closed, IReadOnlyList<(string CameraId, string State)> cameraXStates)
 	{
 		if (closed.Verdict is not CameraClosedVerdict.Closed)

@@ -32,6 +32,9 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 	// Only an upper bound: reached when a test fails or the machine is overloaded.
 	internal static readonly TimeSpan CameraTimeout = TimeSpan.FromSeconds(45);
 
+	// Nearly every camera test waits on these polls, so a coarse interval adds half of it to every test.
+	const int frequentPollIntervalMilliseconds = 20;
+
 	const string cameraWedgeLogTag = "CameraWedge";
 
 	// Process-wide, because the wedge never recovers in this process.
@@ -232,7 +235,7 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 	{
 		try
 		{
-			await AssertionExtensions.AssertEventually(() => IsStreaming(previewView), timeoutMilliseconds, 100, "The preview never started streaming.");
+			await AssertionExtensions.AssertEventually(() => IsStreaming(previewView), timeoutMilliseconds, frequentPollIntervalMilliseconds, "The preview never started streaming.");
 		}
 		catch (Xunit.Sdk.XunitException ex) when (ex.Message.Contains("never started streaming", StringComparison.Ordinal))
 		{
@@ -270,7 +273,7 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 				throw new Xunit.Sdk.XunitException($"{failureMessage} (camera service: {result.Description}; CameraX: {await DescribeNativeCameraStatesAsync()}).");
 			}
 
-			await Task.Delay(100);
+			await Task.Delay(CameraClosedCheck.GetDelayBeforeTheNextCheck(result, TimeSpan.FromMilliseconds(100)));
 			result = EvaluateSince(stopwatch, monitor, ids);
 		}
 
@@ -294,7 +297,7 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 				break;
 			}
 
-			await Task.Delay(result.Verdict is CameraClosedVerdict.Settling ? result.RemainingStableTime + TimeSpan.FromMilliseconds(10) : TimeSpan.FromMilliseconds(50));
+			await Task.Delay(CameraClosedCheck.GetDelayBeforeTheNextCheck(result, TimeSpan.FromMilliseconds(50)));
 			result = EvaluateSince(stopwatch, monitor, ids);
 		}
 
@@ -505,6 +508,7 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 	{
 		string? path = null;
 		long headerLength = 0;
+		// A poll during MediaMuxer.start can see a partly written header, so this one stays coarse.
 		await AssertionExtensions.AssertEventually(() =>
 		{
 			path = ListRecordingFiles().Except(before).SingleOrDefault();
@@ -512,7 +516,7 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 			return headerLength > 0;
 		}, 40000, 100, message);
 
-		await AssertionExtensions.AssertEventually(() => new FileInfo(path!).Length > headerLength, 40000, 100, "The recording never wrote a sample after the MP4 header.");
+		await AssertionExtensions.AssertEventually(() => new FileInfo(path!).Length > headerLength, 40000, frequentPollIntervalMilliseconds, "The recording never wrote a sample after the MP4 header.");
 
 		return path!;
 	}
