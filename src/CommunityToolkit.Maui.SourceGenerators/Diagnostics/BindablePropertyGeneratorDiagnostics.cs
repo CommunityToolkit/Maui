@@ -295,6 +295,14 @@ static class BindablePropertyGeneratorDiagnostics
 		DiagnosticSeverity.Error,
 		true);
 
+	public static readonly DiagnosticDescriptor DeclaredFactoryNameIsReserved = new(
+		"MCTSG041",
+		"Member uses the name reserved for the generated factory",
+		"The member '{0}' uses the name the generator reserves for the factory of the bindable property '{1}'; remove it and initialize the field with '{0}()'",
+		category,
+		DiagnosticSeverity.Error,
+		true);
+
 	internal static readonly ImmutableDictionary<string, DiagnosticDescriptor> DescriptorsById = ImmutableDictionary.CreateRange(StringComparer.Ordinal,
 	[
 		CreateEntry(UnsupportedPropertyAccessibility),
@@ -328,6 +336,7 @@ static class BindablePropertyGeneratorDiagnostics
 		CreateEntry(DeclaredBindablePropertyFieldInitializerIsNotTheFactory),
 		CreateEntry(AttributeSettingIgnoredForDeclaredMember),
 		CreateEntry(DeclaredFieldNeedsInitializerBecauseOfStaticConstructor),
+		CreateEntry(DeclaredFactoryNameIsReserved),
 		CreateEntry(AttachedPropertyNameUsedByBindableProperty),
 		CreateEntry(AttachedPropertyTypeLessAccessibleThanAccessor),
 		CreateEntry(BindablePropertyHostIsNotBindableObject),

@@ -34,6 +34,19 @@ static class DeclaredBindablePropertyFields
 			: Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DeclaredBindablePropertyFieldHasWrongShape, location, member.Name, propertyName);
 	}
 
+	/// <summary>
+	/// A user member that would be a second parameterless <c>Create{Name}Property</c> next to the generated factory fails with CS0111 (a method) or CS0102 (any other kind) inside the generated file.
+	/// Overloads with parameters or type parameters are legal.
+	/// </summary>
+	static Diagnostic? GetReservedFactoryNameDiagnostic(INamedTypeSymbol host, IFieldSymbol field, string propertyName, Location? location)
+	{
+		var factoryName = GetFactoryName(field);
+		var clashingMember = host.GetMembers(factoryName).FirstOrDefault(static member => !IsDeclaredInGeneratorOutput(member) && member is not IMethodSymbol { Parameters.Length: > 0 } and not IMethodSymbol { TypeParameters.Length: > 0 });
+		return clashingMember is null
+			? null
+			: Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DeclaredFactoryNameIsReserved, location, factoryName, propertyName);
+	}
+
 	public static string GetFactoryName(IFieldSymbol field) => "Create" + field.Name;
 
 	public static bool HasExpectedShape(IFieldSymbol field) =>
@@ -53,6 +66,11 @@ static class DeclaredBindablePropertyFields
 		if (!HasExpectedShape(field))
 		{
 			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DeclaredBindablePropertyFieldHasWrongShape, location, field.Name, propertyName);
+		}
+
+		if (GetReservedFactoryNameDiagnostic(host, field, propertyName, location) is Diagnostic reservedFactoryNameDiagnostic)
+		{
+			return reservedFactoryNameDiagnostic;
 		}
 
 		if (HasInitializerOtherThanFactoryCall(field, cancellationToken))

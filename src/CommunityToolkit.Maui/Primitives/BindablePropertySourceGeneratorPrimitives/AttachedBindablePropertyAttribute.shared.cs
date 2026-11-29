@@ -54,7 +54,7 @@ namespace CommunityToolkit.Maui;
 /// <c>Set{PropertyName}</c> may be declared the same way, and a getter or setter you write in full is left alone.
 /// Diagnostics <c>MCTSG030</c> to <c>MCTSG032</c> and <c>MCTSG034</c> report a declaration that cannot work, and <c>MCTSG033</c> reports an attribute setting that the declaration makes useless.
 /// Use <c>= Create{PropertyName}Property();</c> when the class has its own static constructor (<c>MCTSG034</c>) or a static field initializer later in the same file that reads the field.
-/// The name <c>Create{PropertyName}Property</c> is reserved for the generated factory, so do not declare a member of that name.
+/// The name <c>Create{PropertyName}Property</c> is reserved for the generated factory, so do not declare a member of that name (<c>MCTSG041</c>).
 /// A class in another project, or a value set from C#, needs none of this.
 /// </para>
 /// </remarks>
