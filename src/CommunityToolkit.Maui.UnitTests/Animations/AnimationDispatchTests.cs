@@ -318,6 +318,50 @@ public class AnimationDispatchTests : BaseTest
 		AssertValuesEqual(view, originalValues);
 	}, TestContext.Current.CancellationToken);
 
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task AnimationBehaviorTriggeredOffTheDispatcherThread_PlaysTheAnimationTypeTheBehaviorHasWhenItsStartRuns() => RunOnDispatcherThreadAsync(async dispatcherThread =>
+	{
+		var token = TestContext.Current.CancellationToken;
+		var view = dispatcherThread.CreateAnimatedView();
+		var replacedAnimation = new StartRecordingAnimation(CreateFadeScaleOrRotateAnimation(nameof(FadeAnimation), lengthLongerThanTheWaitTimeout));
+		var replacingAnimation = new StartRecordingAnimation(CreateFadeScaleOrRotateAnimation(nameof(FadeAnimation), animationLength));
+		var behavior = new AnimationBehavior { AnimationType = replacedAnimation };
+		view.Behaviors.Add(behavior);
+
+		dispatcherThread.ShouldWaitForDispatchedWork = false;
+		Task.Run(() => behavior.AnimateCommand.Execute(CancellationToken.None), token).Wait(token);
+
+		behavior.AnimationType = replacingAnimation;
+		dispatcherThread.ShouldWaitForDispatchedWork = true;
+		await WaitForValueAsync(view, VisualElement.OpacityProperty, value => Math.Abs(value - 0.2) <= precision, token);
+
+		Assert.Empty(replacedAnimation.IsDispatchRequiredAtEachStart);
+		Assert.Single(replacingAnimation.IsDispatchRequiredAtEachStart);
+	}, TestContext.Current.CancellationToken);
+
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task AnimationBehaviorTriggeredOffTheDispatcherThreadAndDetachedBeforeItsStartRuns_DoesNotAnimateTheView() => RunOnDispatcherThreadAsync(async dispatcherThread =>
+	{
+		var token = TestContext.Current.CancellationToken;
+		var view = dispatcherThread.CreateAnimatedView();
+		var originalValues = CaptureValues(view);
+		var animation = new StartRecordingAnimation(CreateFadeScaleOrRotateAnimation(nameof(FadeAnimation), lengthLongerThanTheWaitTimeout));
+		var behavior = new AnimationBehavior { AnimationType = animation };
+		view.Behaviors.Add(behavior);
+
+		dispatcherThread.ShouldWaitForDispatchedWork = false;
+		Task.Run(() => behavior.AnimateCommand.Execute(CancellationToken.None), token).Wait(token);
+
+		view.Behaviors.Remove(behavior);
+		dispatcherThread.ShouldWaitForDispatchedWork = true;
+		await Task.Yield();
+		await Task.Yield();
+
+		Assert.Empty(animation.IsDispatchRequiredAtEachStart);
+		Assert.False(view.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle) || view.AnimationIsRunning(nameof(Microsoft.Maui.Controls.ViewExtensions.FadeToAsync)));
+		AssertValuesEqual(view, originalValues);
+	}, TestContext.Current.CancellationToken);
+
 	static Task WaitForValueAsync(VisualElement view, BindableProperty property, Func<double, bool> isExpectedValue, CancellationToken token)
 	{
 		var conditionMetSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

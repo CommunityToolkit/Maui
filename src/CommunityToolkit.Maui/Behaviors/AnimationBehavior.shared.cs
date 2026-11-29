@@ -175,22 +175,27 @@ public partial class AnimationBehavior : EventToCommandBehavior
 
 	async Task OnAnimate(CancellationToken token)
 	{
-		if (View is null || AnimationType is null)
+		var view = View;
+		if (view is null)
 		{
 			return;
 		}
-
-		var view = View;
-		var animationType = AnimationType;
 
 		try
 		{
 			// We must `await` `AnimationType.Animate()` here in order to properly implement `Options.ShouldSuppressExceptionsInAnimations`
 			// Returning the `Task` would cause the `OnAnimate()` method to return immediately, before `AnimationType.Animate()` has completed. Returning immediately exits our try/catch block and thus negates our opportunity to handle any Exceptions which breaks `Options.ShouldSuppressExceptionsInAnimations`.
-			Task? animationTask = null;
+			var animationTask = Task.CompletedTask;
 			// From another thread, MAUI would dispatch the aborts and the new run's start separately, letting the view return to rest for a frame in between.
-			await ToolkitDispatcherExtensions.DispatchIfRequiredAsync(view.Dispatcher, () => animationTask = StopRunningAnimationsAndAnimate(view, animationType, token), CancellationToken.None);
-			await (animationTask ?? throw new InvalidOperationException("The dispatcher returned without starting the animation"));
+			// View and AnimationType are read on the UI thread, where the start runs: the behavior can be detached, or its AnimationType replaced, while the start waits.
+			await ToolkitDispatcherExtensions.DispatchIfRequiredAsync(view.Dispatcher, () =>
+			{
+				if (View is VisualElement attachedView && AnimationType is BaseAnimation animationType)
+				{
+					animationTask = StopRunningAnimationsAndAnimate(attachedView, animationType, token);
+				}
+			}, CancellationToken.None);
+			await animationTask;
 		}
 		catch (OperationCanceledException) when (token.IsCancellationRequested)
 		{
