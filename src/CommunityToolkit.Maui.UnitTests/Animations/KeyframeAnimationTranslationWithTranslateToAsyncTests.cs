@@ -1,5 +1,6 @@
 ﻿using System.ComponentModel;
 using CommunityToolkit.Maui.Animations;
+using CommunityToolkit.Maui.Behaviors;
 using CommunityToolkit.Maui.UnitTests.Mocks;
 using FluentAssertions;
 using Xunit;
@@ -465,6 +466,34 @@ public class KeyframeAnimationTranslationWithTranslateToAsyncTests : BaseAnimati
 		wasTranslationInterrupted.Should().BeFalse();
 		view.TranslationX.Should().BeApproximately(targetX, precision);
 		view.TranslationY.Should().BeApproximately(targetY, precision);
+	}, TestContext.Current.CancellationToken);
+
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[MemberData(nameof(TranslatingKeyframeAnimationNames))]
+	public Task AnimationBehavior_TriggeredWhileTranslateToAsyncRuns_StopsTheTranslateToAsync(string keyframeAnimationName) => RunOnSingleThreadAsync(async token =>
+	{
+		var view = CreateAnimatedViewWithNonDefaultValues();
+		var (startX, startY) = (view.TranslationX, view.TranslationY);
+		var (targetX, targetY) = (startX + translationDistance, startY + translationDistance);
+		var behaviorAnimation = new ObservedAnimation(new FadeAnimation { Opacity = 0.2, Length = shortRunLength });
+		var behavior = new AnimationBehavior { AnimationType = behaviorAnimation };
+		view.Behaviors.Add(behavior);
+
+		var run = await StartTranslationThenKeyframeAnimationAsync(view, keyframeAnimationName, 10 * longRunLength, 2 * longRunLength, token);
+		await WaitForFramesAsync(view, 4, token);
+		behavior.AnimateCommand.Execute(token);
+
+		var wasTranslationInterrupted = await run.Translation.WaitAsync(waitTimeout, token);
+		await run.KeyframeAnimation.WaitAsync(waitTimeout, token);
+		await behaviorAnimation.WaitForEndedAnimationsAsync(1, token);
+		var (stoppedX, stoppedY) = (view.TranslationX, view.TranslationY);
+		await WaitForTickerFramesAsync(view, 8, token);
+
+		wasTranslationInterrupted.Should().BeTrue();
+		stoppedX.Should().BeGreaterThan(startX + precision).And.BeLessThan(targetX - precision);
+		stoppedY.Should().BeGreaterThan(startY + precision).And.BeLessThan(targetY - precision);
+		view.TranslationX.Should().BeApproximately(stoppedX, precision);
+		view.TranslationY.Should().BeApproximately(stoppedY, precision);
 	}, TestContext.Current.CancellationToken);
 
 	// The composer reads an external write of an equal value from the boxed value BindableObject stores, because an equal write raises no PropertyChanged
