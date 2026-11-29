@@ -28,6 +28,7 @@ public abstract partial class AnimationTestBase : CommunityToolkitHandlerTestBas
 	ITicker? tickerWithAnimationsOff;
 
 	const string frameProbeHandle = "CommunityToolkit.Maui.DeviceTests.FrameProbe";
+	const string keepMauisTickerRunningHandle = "CommunityToolkit.Maui.DeviceTests.KeepMauisTickerRunning";
 
 	protected static Border CreateAnimatedView(IEnumerable<(BindableProperty Property, double Value)> originalValues)
 	{
@@ -180,6 +181,18 @@ public abstract partial class AnimationTestBase : CommunityToolkitHandlerTestBas
 		{
 			view.AbortAnimation(frameProbeHandle);
 		}
+	}
+
+	// An idle Android ticker plays a run's first frame inside ValueAnimator.start(), inside the write that started the run (AnimationWriteContract.md, L15)
+	protected static IDisposable KeepMauisTickerRunning(VisualElement element)
+	{
+		new Microsoft.Maui.Controls.Animation(static _ => { }).Commit(element, keepMauisTickerRunningHandle, length: (uint)TimeSpan.FromMinutes(10).TotalMilliseconds);
+		return new TickerKeeper(element);
+	}
+
+	sealed class TickerKeeper(VisualElement element) : IDisposable
+	{
+		public void Dispose() => element.AbortAnimation(keepMauisTickerRunningHandle);
 	}
 
 	protected static string? FindNativeMismatch(IPlatformViewHandler handler, VisualElement view)

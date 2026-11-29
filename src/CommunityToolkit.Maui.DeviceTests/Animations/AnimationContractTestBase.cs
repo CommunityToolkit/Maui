@@ -2200,6 +2200,9 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 		await RunLoadedAsync(view, async (handler, _) =>
 		{
+			// Behind the restarted run's in-Start frame, a handler that writes back every value keeps .NET MAUI's delayed setters cycling for good (limit L15)
+			using var tickerKeeper = doesTheHandlerWriteEveryValue ? KeepMauisTickerRunning((VisualElement)view.Parent) : null;
+
 			await RepeatAttemptsThatMissedTheRunAsync(async () =>
 			{
 				// A missed run ends at the handler's last value, so each attempt starts from the original value with a fresh log
