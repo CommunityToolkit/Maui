@@ -1358,7 +1358,12 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		{
 			using var cancellation = new CancellationTokenSource();
 			var animation = CreateAnimation();
-			animation.Length = lengthOfARunCancelledMidRun;
+			if (shouldCancelTheTokenRightAfterTheClear)
+			{
+				// Only the row that cancels needs the longer run, which makes a missed attempt rare; the other row plays its whole run
+				animation.Length = lengthOfARunCancelledMidRun;
+			}
+
 			var valueTheClearShowed = double.NaN;
 
 			var runTask = await StartAndActMidRunAsync(view, () => animation.Animate(view, cancellation.Token), () =>

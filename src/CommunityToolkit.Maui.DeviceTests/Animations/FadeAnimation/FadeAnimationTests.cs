@@ -14,7 +14,7 @@ public class FadeAnimationTests : FadeScaleOrRotateAnimationTestBase<FadeAnimati
 	const double fadedOpacity = 0.2;
 	const double opacityTolerance = 0.001;
 
-	// Length covers fading out and back (discussions/1231): 800 ms each way leaves time to start the next animation in the middle of either fade, even on a slow emulator
+	// Only the Fade tests that start the next animation in the middle of either fade need 800 ms each way (discussions/1231), even on a slow emulator
 	const uint fadeLength = 1600;
 
 	protected override IReadOnlyList<(BindableProperty Property, double Value)> OriginalValues { get; } = [(VisualElement.OpacityProperty, originalOpacity)];
@@ -140,7 +140,7 @@ public class FadeAnimationTests : FadeScaleOrRotateAnimationTestBase<FadeAnimati
 		});
 	}
 
-	protected override FadeAnimation CreateAnimation() => new() { Opacity = fadedOpacity, Length = fadeLength };
+	protected override FadeAnimation CreateAnimation() => new() { Opacity = fadedOpacity, Length = runLength };
 
 	protected override Task<bool> StartAppsMauiAnimation(VisualElement view, double target) => view.FadeToAsync(target, runLength, Easing.Linear);
 

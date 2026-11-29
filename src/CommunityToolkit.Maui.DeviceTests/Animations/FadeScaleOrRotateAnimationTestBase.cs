@@ -7,7 +7,7 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // Fade, Scale and Rotate runs use .NET MAUI's own animation handles, so a run started while another one runs interrupts it without AnimationBehavior's help
 public abstract class FadeScaleOrRotateAnimationTestBase<TAnimation> : AnimationContractTestBase<TAnimation> where TAnimation : BaseAnimation
 {
-	// Longer than the way out of every round-trip Fade, Scale or Rotate run here (Fade's is the longest, 800 ms), so the late frame ends it at once
+	// Longer than the way out of every round-trip Fade, Scale or Rotate run here (half of runLength, 500 ms), so the late frame ends it at once
 	protected virtual TimeSpan LateFrameDelay { get; } = TimeSpan.FromMilliseconds(runLength);
 
 	protected abstract string MauiAnimationHandle { get; }
