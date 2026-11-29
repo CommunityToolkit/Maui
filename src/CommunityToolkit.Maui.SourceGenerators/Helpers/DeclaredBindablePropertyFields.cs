@@ -35,7 +35,8 @@ static class DeclaredBindablePropertyFields
 	}
 
 	/// <summary>
-	/// A user member that would be a second parameterless <c>Create{Name}Property</c> next to the generated factory fails with CS0111 (a method) or CS0102 (any other kind) inside the generated file.
+	/// The generators write <c>Create{Name}Property</c> whenever the declared field is initialized (for attached properties, whenever the regular generator owns the static constructor).
+	/// The name is reserved for every declared field, so adding <c>= Create{Name}Property()</c> to an uninitialized field later stays safe; a second parameterless member fails with CS0111 (a method) or CS0102 (any other kind) inside the generated file.
 	/// Overloads with parameters or type parameters are legal.
 	/// </summary>
 	static Diagnostic? GetReservedFactoryNameDiagnostic(INamedTypeSymbol host, IFieldSymbol field, string propertyName, Location? location)

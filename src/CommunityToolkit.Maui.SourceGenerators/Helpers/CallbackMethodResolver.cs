@@ -124,10 +124,9 @@ static class CallbackMethodResolver
 
 			if (delegateType is not null && parsedName is GenericNameSyntax genericName && FindGenericCallbackThatDoesNotConvert(semanticModel, lookupPosition, genericName) is IMethodSymbol existingGenericCallback)
 			{
-				var descriptor = existingGenericCallback.IsStatic ? BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch : BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic;
 				var diagnostic = existingGenericCallback.IsStatic
-					? DiagnosticInfo.Create(descriptor, argumentLocation, argumentDisplayName, name, callbackKind.DelegateTypeName, callbackKind.SignatureText)
-					: DiagnosticInfo.Create(descriptor, argumentLocation, argumentDisplayName, name, declaringTypeName);
+					? DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch, argumentLocation, argumentDisplayName, name, callbackKind.DelegateTypeName, callbackKind.SignatureText)
+					: DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, declaringTypeName);
 				return new(expression, diagnostic, CanAnotherGeneratorAddMethod(existingGenericCallback.ContainingType, genericName.Identifier.ValueText, cancellationToken));
 			}
 

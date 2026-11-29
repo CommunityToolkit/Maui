@@ -32,6 +32,8 @@ public class ReservedFactoryNameTests
 	{
 		{ "regular, overload with a parameter", header + "public partial class Host : BindableObject\n{\n\tpublic static readonly BindableProperty CaptionProperty = CreateCaptionProperty();\n\n\tstatic BindableProperty CreateCaptionProperty(int unused) => null!;\n\n\t[BindableProperty]\n\tpublic partial string Caption { get; set; }\n}\n" },
 		{ "regular, generic overload", header + "public partial class Host : BindableObject\n{\n\tpublic static readonly BindableProperty CaptionProperty = CreateCaptionProperty();\n\n\tstatic BindableProperty CreateCaptionProperty<T>() => null!;\n\n\t[BindableProperty]\n\tpublic partial string Caption { get; set; }\n}\n" },
+		{ "regular, factory name used with no declared field", header + "public partial class Host : BindableObject\n{\n\tstatic BindableProperty CreateCaptionProperty() => BindableProperty.Create(\"Other\", typeof(string), typeof(Host), null);\n\n\t[BindableProperty]\n\tpublic partial string Caption { get; set; }\n}\n" },
+		{ "attached, factory name used with no declared field", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic partial class Host : BindableObject\n{\n\tstatic BindableProperty CreateLevelProperty() => BindableProperty.CreateAttached(\"Other\", typeof(int), typeof(Host), 0);\n}\n" },
 		{ "attached, overload with a parameter", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic partial class Host : BindableObject\n{\n\tpublic static readonly BindableProperty LevelProperty = CreateLevelProperty();\n\n\tstatic BindableProperty CreateLevelProperty(int unused) => null!;\n}\n" },
 	};
 
@@ -45,6 +47,8 @@ public class ReservedFactoryNameTests
 		Assert.Equal("MCTSG041", toolkitDiagnostic.Id);
 		Assert.Equal(DiagnosticSeverity.Error, toolkitDiagnostic.Severity);
 		Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, toolkitDiagnostic.FilePath);
+		Assert.Contains(result.CommandLineBuildDiagnostics, static diagnostic => diagnostic.Id is "MCTSG041");
+		Assert.Equal(GetExpectedDiagnosticLine(source), toolkitDiagnostic.LineSpan.Start.Line);
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "CS0111" or "CS0121" or "CS0102" or "CS0229");
 		Assert.All(result.Findings, static finding => Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, finding.FilePath));
 	}
@@ -57,5 +61,14 @@ public class ReservedFactoryNameTests
 
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+	}
+
+	// The regular generator reports on the property below its attribute; the attached one reports on its own attribute.
+	static int GetExpectedDiagnosticLine(string source)
+	{
+		var lines = source.ReplaceLineEndings("\n").Split('\n');
+		var attributeIndex = Array.FindIndex(lines, static line => line.TrimStart().StartsWith("[BindableProperty]", StringComparison.Ordinal) || line.TrimStart().StartsWith("[AttachedBindableProperty", StringComparison.Ordinal));
+		Assert.True(attributeIndex >= 0, "The source has no attribute line.");
+		return lines[attributeIndex].Contains("[BindableProperty]", StringComparison.Ordinal) ? attributeIndex + 1 : attributeIndex;
 	}
 }

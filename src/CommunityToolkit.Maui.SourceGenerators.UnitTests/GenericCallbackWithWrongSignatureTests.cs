@@ -46,21 +46,35 @@ public class GenericCallbackWithWrongSignatureTests
 		}
 	}
 
-	// A generic method that is not static exists too, so it is reported as not static, not as missing.
-	[Theory]
-	[CultureMemberData(nameof(CallbackPlacements))]
-	public void GenericInstanceCallbackWithTheDelegateSignature_IsReportedAsNotStatic(string cultureName, string attributeKind, string callbackPlacement)
+	public static TheoryData<string> HostedAttributeKinds => new()
 	{
-		if (callbackPlacement is "UsingStatic")
-		{
-			return;
-		}
+		{ "BindableProperty" },
+		{ "AttachedBindableProperty" },
+	};
 
-		var source = CreateSource(attributeKind, callbackPlacement, rightShapeParameters, "\"Gen<string>\"").Replace("public static void Gen", "public void Gen", StringComparison.Ordinal);
+	// An instance method with the wrong shape is not callable as the delegate either way; the toolkit reports the shape, as it does for a static one.
+	[Theory]
+	[CultureMemberData(nameof(HostedAttributeKinds))]
+	public void GenericInstanceCallbackWithTheWrongSignature_IsReportedAsSignatureMismatch(string cultureName, string attributeKind)
+	{
+		var source = CreateSource(attributeKind, "Host", wrongShapeParameters, "\"Gen<string>\"").Replace("public static void Gen", "public void Gen", StringComparison.Ordinal);
 
 		var toolkitDiagnostic = RunAndGetSingleToolkitDiagnostic(cultureName, source, out var report);
 
-		Assert.True(toolkitDiagnostic.Id == "MCTSG011", $"[{cultureName}] Expected MCTSG011:{Environment.NewLine}{report}");
+		Assert.True(toolkitDiagnostic.Id is "MCTSG011", $"[{cultureName}] Expected MCTSG011:{Environment.NewLine}{report}");
+		Assert.Equal(GetFirstLineContaining(source, attributeLineMarker), toolkitDiagnostic.LineSpan.Start.Line);
+	}
+
+	// A generic instance method with the delegate's shape is reported as not static, not as missing.
+	[Theory]
+	[CultureMemberData(nameof(HostedAttributeKinds))]
+	public void GenericInstanceCallbackWithTheDelegateSignature_IsReportedAsNotStatic(string cultureName, string attributeKind)
+	{
+		var source = CreateSource(attributeKind, "Host", rightShapeParameters, "\"Gen<string>\"").Replace("public static void Gen", "public void Gen", StringComparison.Ordinal);
+
+		var toolkitDiagnostic = RunAndGetSingleToolkitDiagnostic(cultureName, source, out var report);
+
+		Assert.True(toolkitDiagnostic.Id is "MCTSG011", $"[{cultureName}] Expected MCTSG011:{Environment.NewLine}{report}");
 		Assert.Equal(GetFirstLineContaining(source, attributeLineMarker), toolkitDiagnostic.LineSpan.Start.Line);
 	}
 
