@@ -20,6 +20,9 @@ public class InlineCallbackExpressionNameQualificationTests
 		{ "\"(b, o, n) => ElsewhereCallbacks.Callback(b, o, n)\"", "using Probe.Elsewhere;" },
 		{ "\"new BindableProperty.BindingPropertyChangedDelegate(Callback)\"", string.Empty },
 		{ "\"(b, o, n) => WriteLine()\"", "using static System.Console;" },
+		{ "\"(b, o, n) => Empty<int>()\"", "using static System.Array;" },
+		{ "\"(b, o, n) => Empty<int>().ToString()\"", "using static System.Array;" },
+		{ "\"(b, o, n) => Repeat(o, 1)\"", "using static System.Linq.Enumerable;" },
 	};
 
 	// 17.0.0 (origin/main) builds and runs these as written, so D5b allows no Error or Warning for them.

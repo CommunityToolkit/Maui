@@ -250,15 +250,18 @@ static class CallbackMethodResolver
 		{
 			// The receiver of a dotted string can be an instance (Singleton.Instance.Callback), so a non-static method is fine here.
 			var outcome = conversion.MethodSymbol is not null ? CreateHasNoBodyDiagnostic(conversion.MethodSymbol, argumentLocation, argumentDisplayName, name) : DiagnosticOutcome.None;
-			if (!needsExpressions)
-			{
-				return CallbackStep.From(name, outcome);
-			}
-
 			var hostType = GetHostType(semanticModel, argumentSyntax, cancellationToken);
 			if (FindFirstName(parsedExpression) is null)
 			{
-				return QualifyNamesTheGeneratedFileCannotSee(semanticModel, hostType, lookupPosition, name, parsedExpression, argumentLocation, argumentDisplayName, declaringTypeName, cancellationToken);
+				var qualifiedStep = QualifyNamesTheGeneratedFileCannotSee(semanticModel, hostType, lookupPosition, name, parsedExpression, argumentLocation, argumentDisplayName, declaringTypeName, cancellationToken);
+				return needsExpressions || qualifiedStep.Diagnostic is not null
+					? qualifiedStep
+					: CallbackStep.From(name, outcome);
+			}
+
+			if (!needsExpressions)
+			{
+				return CallbackStep.From(name, outcome);
 			}
 
 			return CallbackStep.From(QualifyFirstNameTheGeneratedFileCannotSee(semanticModel, hostType, lookupPosition, name, parsedExpression, cancellationToken), outcome);
@@ -386,7 +389,7 @@ static class CallbackMethodResolver
 		{
 			var firstNameInfo = semanticModel.GetSpeculativeSymbolInfo(lookupPosition, firstNameExpression, SpeculativeBindingOption.BindAsExpression);
 			var firstSymbol = firstNameInfo.Symbol ?? firstNameInfo.CandidateSymbols.FirstOrDefault();
-			qualifiedFirstName = firstSymbol is null || IsVisibleToGeneratedCode(semanticModel.Compilation, firstSymbol, hostType, cancellationToken) ? null : QualifyThroughDeclaration(firstSymbol);
+			qualifiedFirstName = firstSymbol is null || IsVisibleToGeneratedCode(semanticModel.Compilation, firstSymbol, hostType, cancellationToken) ? null : QualifyThroughDeclaration(firstSymbol, firstNameExpression is GenericNameSyntax);
 		}
 
 		return qualifiedFirstName is null
@@ -498,7 +501,7 @@ static class CallbackMethodResolver
 			return null;
 		}
 
-		var qualifiedName = QualifyThroughDeclaration(symbol);
+		var qualifiedName = QualifyThroughDeclaration(symbol, standaloneName is GenericNameSyntax);
 		isUnreachable = qualifiedName is null;
 		return qualifiedName;
 	}
@@ -529,10 +532,11 @@ static class CallbackMethodResolver
 	static bool IsGlobalAlias(IAliasSymbol alias, CancellationToken cancellationToken) =>
 		alias.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax(cancellationToken) is UsingDirectiveSyntax usingDirective && usingDirective.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword));
 
-	static string? QualifyThroughDeclaration(ISymbol symbol) => symbol switch
+	// A generic method named with explicit type arguments would lose them when the name is replaced; inferred type arguments are fine.
+	static string? QualifyThroughDeclaration(ISymbol symbol, bool hasExplicitTypeArguments) => symbol switch
 	{
 		INamedTypeSymbol type => type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-		IMethodSymbol { IsStatic: true, IsGenericMethod: false, ContainingType: not null } method => $"{method.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{GeneratedTypeNames.EscapeIdentifier(method.Name)}",
+		IMethodSymbol { IsStatic: true, ContainingType: not null } method when !(hasExplicitTypeArguments && method.IsGenericMethod) => $"{method.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{GeneratedTypeNames.EscapeIdentifier(method.Name)}",
 		IFieldSymbol or IPropertySymbol or IEventSymbol when symbol.ContainingType is not null => $"{symbol.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{GeneratedTypeNames.EscapeIdentifier(symbol.Name)}",
 		_ => null,
 	};

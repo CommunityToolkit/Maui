@@ -234,6 +234,11 @@ public class StaticReadOnlyFieldReadTooEarlyTests
 		var mustUseCreator = hostName is not "ControlHost" && propertyName is "Count";
 
 		Assert.Equal(mustUseCreator, generated.Contains($"CreateDefault{propertyName}", StringComparison.Ordinal));
+		if (!mustUseCreator)
+		{
+			var sharedDefault = hostName is "ControlHost" ? "global::TestNamespace.ControlDefaults.Count" : "global::TestNamespace.NestedHost.Defaults.Untouched";
+			Assert.Contains(sharedDefault, generated, StringComparison.Ordinal);
+		}
 	}
 
 	[Theory]
