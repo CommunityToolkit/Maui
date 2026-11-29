@@ -93,7 +93,7 @@ static class CallbackMethodResolver
 
 			if (passThroughConversion.Exists)
 			{
-				return ResolvePassThroughExpression(semanticModel, argumentSyntax, name, passThroughConversion.MethodSymbol, argumentLocation, argumentDisplayName, declaringTypeName, fileLocalHostName, cancellationToken);
+				return ResolvePassThroughExpression(semanticModel, argumentSyntax, lookupPosition, name, parsedName, needsExpressions, passThroughConversion.MethodSymbol, argumentLocation, argumentDisplayName, declaringTypeName, fileLocalHostName, cancellationToken);
 			}
 		}
 
@@ -113,7 +113,7 @@ static class CallbackMethodResolver
 				&& TryClassifyConversion(semanticModel, lookupPosition, parsedName, delegateType, out var keywordConversion)
 				&& keywordConversion.Exists)
 			{
-				return ResolvePassThroughExpression(semanticModel, argumentSyntax, name, keywordConversion.MethodSymbol, argumentLocation, argumentDisplayName, declaringTypeName, fileLocalHostName, cancellationToken);
+				return ResolvePassThroughExpression(semanticModel, argumentSyntax, lookupPosition, name, parsedName, needsExpressions, keywordConversion.MethodSymbol, argumentLocation, argumentDisplayName, declaringTypeName, fileLocalHostName, cancellationToken);
 			}
 
 			var canAnotherGeneratorFix = isIdentifier || IsMemberName(parsedName);
@@ -161,11 +161,13 @@ static class CallbackMethodResolver
 	}
 
 	// The generated file repeats none of the user's using directives, so a callback imported by "using static" is called through its declaring type, and one the generated code cannot reach is reported instead.
-	static CallbackStep ResolvePassThroughExpression(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, string name, IMethodSymbol? method, Location? argumentLocation, string argumentDisplayName, string declaringTypeName, string? fileLocalHostName, CancellationToken cancellationToken)
+	static CallbackStep ResolvePassThroughExpression(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, int lookupPosition, string name, ExpressionSyntax parsedExpression, bool needsExpressions, IMethodSymbol? method, Location? argumentLocation, string argumentDisplayName, string declaringTypeName, string? fileLocalHostName, CancellationToken cancellationToken)
 	{
 		if (method is null)
 		{
-			return (name, null);
+			return needsExpressions
+				? QualifyNamesTheGeneratedFileCannotSee(semanticModel, GetHostType(semanticModel, argumentSyntax, cancellationToken), lookupPosition, name, parsedExpression, argumentLocation, argumentDisplayName, declaringTypeName, cancellationToken)
+				: (name, null);
 		}
 
 		var hostType = GetHostType(semanticModel, argumentSyntax, cancellationToken);
@@ -253,6 +255,11 @@ static class CallbackMethodResolver
 			}
 
 			var hostType = GetHostType(semanticModel, argumentSyntax, cancellationToken);
+			if (FindFirstName(parsedExpression) is null)
+			{
+				return QualifyNamesTheGeneratedFileCannotSee(semanticModel, hostType, lookupPosition, name, parsedExpression, argumentLocation, argumentDisplayName, declaringTypeName, cancellationToken);
+			}
+
 			return CallbackStep.From(QualifyFirstNameTheGeneratedFileCannotSee(semanticModel, hostType, lookupPosition, name, parsedExpression, cancellationToken), outcome);
 		}
 
@@ -384,6 +391,115 @@ static class CallbackMethodResolver
 		return qualifiedFirstName is null
 			? name
 			: string.Concat(name.Substring(0, firstName.SpanStart), qualifiedFirstName, name.Substring(firstName.Span.End));
+	}
+
+	// A lambda or an object creation is pasted as written, and the generated file repeats none of the user's non-global using directives, so each name that only those directives provide is qualified.
+	static CallbackStep QualifyNamesTheGeneratedFileCannotSee(SemanticModel semanticModel, INamedTypeSymbol? hostType, int lookupPosition, string name, ExpressionSyntax parsedExpression, Location? argumentLocation, string argumentDisplayName, string declaringTypeName, CancellationToken cancellationToken)
+	{
+		if (hostType is null)
+		{
+			return (name, null);
+		}
+
+		var namesDeclaredInsideExpression = GetNamesDeclaredInside(parsedExpression);
+		var replacements = new List<(int Start, int End, string Text)>();
+		foreach (var simpleName in parsedExpression.DescendantNodesAndSelf().OfType<SimpleNameSyntax>().Where(static simpleName => IsFirstNameOfChain(simpleName)))
+		{
+			if (replacements.Count > 0 && simpleName.SpanStart < replacements[^1].End)
+			{
+				continue;
+			}
+
+			// A lambda parameter or local can shadow an imported type, and a standalone name cannot see it.
+			if (namesDeclaredInsideExpression.Contains(simpleName.Identifier.ValueText))
+			{
+				continue;
+			}
+
+			var qualifiedName = TryQualifyName(semanticModel, lookupPosition, simpleName, hostType, cancellationToken, out var isUnreachable);
+			if (isUnreachable)
+			{
+				return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName));
+			}
+
+			if (qualifiedName is not null)
+			{
+				replacements.Add((simpleName.SpanStart, simpleName.Span.End, qualifiedName));
+			}
+		}
+
+		var qualifiedExpression = name;
+		foreach (var (start, end, text) in Enumerable.Reverse(replacements))
+		{
+			qualifiedExpression = string.Concat(qualifiedExpression.Substring(0, start), text, qualifiedExpression.Substring(end));
+		}
+
+		return (qualifiedExpression, null);
+	}
+
+	static HashSet<string> GetNamesDeclaredInside(ExpressionSyntax expression)
+	{
+		var names = new HashSet<string>(StringComparer.Ordinal);
+		foreach (var node in expression.DescendantNodesAndSelf())
+		{
+			switch (node)
+			{
+				case ParameterSyntax parameter:
+					names.Add(parameter.Identifier.ValueText);
+					break;
+				case VariableDeclaratorSyntax declarator:
+					names.Add(declarator.Identifier.ValueText);
+					break;
+				case SingleVariableDesignationSyntax designation:
+					names.Add(designation.Identifier.ValueText);
+					break;
+				case LocalFunctionStatementSyntax localFunction:
+					names.Add(localFunction.Identifier.ValueText);
+					break;
+				case ForEachStatementSyntax forEach:
+					names.Add(forEach.Identifier.ValueText);
+					break;
+			}
+		}
+
+		return names;
+	}
+
+	// The right side of a member access or qualified name, and a named-argument label, are looked up inside what the left side names.
+	static bool IsFirstNameOfChain(SimpleNameSyntax simpleName) => simpleName.Parent switch
+	{
+		MemberAccessExpressionSyntax memberAccess => memberAccess.Name != simpleName,
+		QualifiedNameSyntax qualifiedName => qualifiedName.Right != simpleName,
+		AliasQualifiedNameSyntax => false,
+		MemberBindingExpressionSyntax => false,
+		NameColonSyntax => false,
+		NameEqualsSyntax => false,
+		_ => true,
+	};
+
+	static string? TryQualifyName(SemanticModel semanticModel, int lookupPosition, SimpleNameSyntax simpleName, INamedTypeSymbol hostType, CancellationToken cancellationToken, out bool isUnreachable)
+	{
+		isUnreachable = false;
+		var standaloneName = SyntaxFactory.ParseExpression(simpleName.ToString());
+		var alias = standaloneName is IdentifierNameSyntax identifierName
+			? semanticModel.GetSpeculativeAliasInfo(lookupPosition, identifierName, SpeculativeBindingOption.BindAsExpression)
+			: null;
+		if (alias is not null)
+		{
+			return IsGlobalAlias(alias, cancellationToken) ? null : alias.Target.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+		}
+
+		var symbolInfo = semanticModel.GetSpeculativeSymbolInfo(lookupPosition, standaloneName, SpeculativeBindingOption.BindAsExpression);
+		var symbol = symbolInfo.Symbol ?? symbolInfo.CandidateSymbols.FirstOrDefault();
+		if (symbol is null or ILocalSymbol or IParameterSymbol or IRangeVariableSymbol or ILabelSymbol or IDiscardSymbol or INamespaceSymbol or ITypeParameterSymbol or IDynamicTypeSymbol
+			|| IsVisibleToGeneratedCode(semanticModel.Compilation, symbol, hostType, cancellationToken))
+		{
+			return null;
+		}
+
+		var qualifiedName = QualifyThroughDeclaration(symbol);
+		isUnreachable = qualifiedName is null;
+		return qualifiedName;
 	}
 
 	static ExpressionSyntax? FindFirstName(ExpressionSyntax expression)
