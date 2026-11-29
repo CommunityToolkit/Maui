@@ -53,14 +53,6 @@ public partial class WobbleAnimation() : BaseAnimation(WobbleAnimationDefaults.L
 		return view.AnimateKeyframesAsync(animatedProperties, ReadRunSettings, token);
 	}
 
-	KeyframeRunSettings ReadRunSettings()
-	{
-		var distance = Distance;
-		var angle = RotationAngle;
-
-		return new(Length, Easing, target => CreateKeyframes(target, distance, angle));
-	}
-
 	static Animation CreateKeyframes(KeyframeTarget target, double distance, double angle)
 	{
 		var originalTranslationX = target.GetOriginalValue(VisualElement.TranslationXProperty);
@@ -87,5 +79,13 @@ public partial class WobbleAnimation() : BaseAnimation(WobbleAnimationDefaults.L
 
 		Animation CreateSwayKeyframe(double fromOffset, double toOffset) => new(setTranslationX, originalTranslationX + fromOffset, originalTranslationX + toOffset, Easing.SinInOut);
 		Animation CreateTiltKeyframe(double fromOffset, double toOffset) => new(setRotation, originalRotation + fromOffset, originalRotation + toOffset, Easing.SinInOut);
+	}
+
+	KeyframeRunSettings ReadRunSettings()
+	{
+		var distance = Distance;
+		var angle = RotationAngle;
+
+		return new(Length, Easing, target => CreateKeyframes(target, distance, angle));
 	}
 }

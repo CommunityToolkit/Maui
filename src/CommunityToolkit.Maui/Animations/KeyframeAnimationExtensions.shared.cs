@@ -30,6 +30,14 @@ static class KeyframeAnimationExtensions
 		return AnimateKeyframesCoreAsync(view, animatedProperties, () => runSettings, token);
 	}
 
+	internal static void StopRunAnimating(VisualElement view, BindableProperty property)
+	{
+		if (runningRuns.TryGetValue(view, out var run) && run.AnimatedProperties.Contains(property))
+		{
+			AnimatedWriteScope.AbortAnimation(view, AnimationHandle);
+		}
+	}
+
 	static async Task AnimateKeyframesCoreAsync(VisualElement view, IReadOnlyList<BindableProperty> animatedProperties,
 		Func<KeyframeRunSettings> readRunSettings, CancellationToken token)
 	{
@@ -64,14 +72,6 @@ static class KeyframeAnimationExtensions
 
 		// Cancelled before its Task ended, the run ends as canceled even once it played to its end
 		token.ThrowIfCancellationRequested();
-	}
-
-	internal static void StopRunAnimating(VisualElement view, BindableProperty property)
-	{
-		if (runningRuns.TryGetValue(view, out var run) && run.AnimatedProperties.Contains(property))
-		{
-			AnimatedWriteScope.AbortAnimation(view, AnimationHandle);
-		}
 	}
 
 	static void StartRun(VisualElement view, RunningRun run, KeyframeRunSettings runSettings, TaskCompletionSource animationEndedSource)

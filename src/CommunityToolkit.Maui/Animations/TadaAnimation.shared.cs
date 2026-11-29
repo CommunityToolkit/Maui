@@ -61,15 +61,6 @@ public partial class TadaAnimation() : BaseAnimation(TadaAnimationDefaults.Lengt
 		return view.AnimateKeyframesAsync(animatedProperties, ReadRunSettings, token);
 	}
 
-	KeyframeRunSettings ReadRunSettings()
-	{
-		var minimumScale = MinimumScale;
-		var maximumScale = MaximumScale;
-		var angle = RotationAngle;
-
-		return new(Length, Easing, target => CreateKeyframes(target, minimumScale, maximumScale, angle));
-	}
-
 	static Animation CreateKeyframes(KeyframeTarget target, double minimumScale, double maximumScale, double angle)
 	{
 		var setScale = target.GetKeyframeSetter(VisualElement.ScaleProperty);
@@ -98,5 +89,14 @@ public partial class TadaAnimation() : BaseAnimation(TadaAnimationDefaults.Lengt
 
 		Animation CreateScaleKeyframe(double fromScale, double toScale) => new(setScale, fromScale, toScale, Easing.SinInOut);
 		Animation CreateTiltKeyframe(double fromOffset, double toOffset) => new(setRotation, originalRotation + fromOffset, originalRotation + toOffset, Easing.SinInOut);
+	}
+
+	KeyframeRunSettings ReadRunSettings()
+	{
+		var minimumScale = MinimumScale;
+		var maximumScale = MaximumScale;
+		var angle = RotationAngle;
+
+		return new(Length, Easing, target => CreateKeyframes(target, minimumScale, maximumScale, angle));
 	}
 }

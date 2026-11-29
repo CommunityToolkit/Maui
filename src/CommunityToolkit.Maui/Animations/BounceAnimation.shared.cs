@@ -42,13 +42,6 @@ public partial class BounceAnimation() : BaseAnimation(BounceAnimationDefaults.L
 		return view.AnimateKeyframesAsync(animatedProperties, ReadRunSettings, token);
 	}
 
-	KeyframeRunSettings ReadRunSettings()
-	{
-		var distance = Distance;
-
-		return new(Length, Easing, target => CreateKeyframes(target, distance));
-	}
-
 	static Animation CreateKeyframes(KeyframeTarget target, double distance)
 	{
 		var originalTranslationY = target.GetOriginalValue(VisualElement.TranslationYProperty);
@@ -74,5 +67,12 @@ public partial class BounceAnimation() : BaseAnimation(BounceAnimationDefaults.L
 		// A running TranslateToAsync writes TranslationY every frame, so the pause at the peak must keep writing the height
 		// or the view drops back to rest
 		Animation CreateHoldKeyframe(double height) => new(setTranslationY, originalTranslationY - height, originalTranslationY - height);
+	}
+
+	KeyframeRunSettings ReadRunSettings()
+	{
+		var distance = Distance;
+
+		return new(Length, Easing, target => CreateKeyframes(target, distance));
 	}
 }

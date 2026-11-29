@@ -34,8 +34,6 @@ public partial class RubberBandAnimation() : BaseAnimation(RubberBandAnimationDe
 		return view.AnimateKeyframesAsync(animatedProperties, ReadRunSettings, token);
 	}
 
-	KeyframeRunSettings ReadRunSettings() => new(Length, Easing, CreateKeyframes);
-
 	static Animation CreateKeyframes(KeyframeTarget target)
 	{
 		var setScaleX = target.GetKeyframeSetter(VisualElement.ScaleXProperty);
@@ -63,4 +61,6 @@ public partial class RubberBandAnimation() : BaseAnimation(RubberBandAnimationDe
 		Animation CreateStretchXKeyframe(double fromFactor, double toFactor) => new(setScaleX, originalScaleX * fromFactor, originalScaleX * toFactor, Easing.SinInOut);
 		Animation CreateStretchYKeyframe(double fromFactor, double toFactor) => new(setScaleY, originalScaleY * fromFactor, originalScaleY * toFactor, Easing.SinInOut);
 	}
+
+	KeyframeRunSettings ReadRunSettings() => new(Length, Easing, CreateKeyframes);
 }

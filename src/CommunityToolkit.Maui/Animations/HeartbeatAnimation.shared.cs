@@ -43,13 +43,6 @@ public partial class HeartbeatAnimation() : BaseAnimation(HeartbeatAnimationDefa
 		return view.AnimateKeyframesAsync(animatedProperties, ReadRunSettings, token);
 	}
 
-	KeyframeRunSettings ReadRunSettings()
-	{
-		var maximumScale = MaximumScale;
-
-		return new(Length, Easing, target => CreateKeyframes(target, maximumScale));
-	}
-
 	static Animation CreateKeyframes(KeyframeTarget target, double maximumScale)
 	{
 		var setScale = target.GetKeyframeSetter(VisualElement.ScaleProperty);
@@ -65,5 +58,12 @@ public partial class HeartbeatAnimation() : BaseAnimation(HeartbeatAnimationDefa
 		};
 
 		Animation CreateBeatKeyframe(double fromScale, double toScale) => new(setScale, fromScale, toScale, Easing.SinInOut);
+	}
+
+	KeyframeRunSettings ReadRunSettings()
+	{
+		var maximumScale = MaximumScale;
+
+		return new(Length, Easing, target => CreateKeyframes(target, maximumScale));
 	}
 }

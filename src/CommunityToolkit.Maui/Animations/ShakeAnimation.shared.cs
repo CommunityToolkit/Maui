@@ -57,19 +57,6 @@ public partial class ShakeAnimation() : BaseAnimation(ShakeAnimationDefaults.Len
 		return view.AnimateKeyframesAsync(animatedProperties, ReadRunSettings, token);
 	}
 
-	KeyframeRunSettings ReadRunSettings()
-	{
-		var startFactor = StartFactor;
-		var reducingAmount = ReducingAmount;
-		var easing = Easing;
-
-		// A ReducingAmount of 0 or less never reduces the shake to 0
-		ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(reducingAmount, 0.0, nameof(ReducingAmount));
-
-		// Easing shapes each movement, so the timeline itself stays linear
-		return new(Length, Easing.Linear, target => CreateKeyframes(target, startFactor, reducingAmount, easing));
-	}
-
 	static Animation CreateKeyframes(KeyframeTarget target, double startFactor, double reducingAmount, Easing easing)
 	{
 		var originalTranslationX = target.GetOriginalValue(VisualElement.TranslationXProperty);
@@ -97,5 +84,18 @@ public partial class ShakeAnimation() : BaseAnimation(ShakeAnimationDefaults.Len
 		}
 
 		return keyframes;
+	}
+
+	KeyframeRunSettings ReadRunSettings()
+	{
+		var startFactor = StartFactor;
+		var reducingAmount = ReducingAmount;
+		var easing = Easing;
+
+		// A ReducingAmount of 0 or less never reduces the shake to 0
+		ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(reducingAmount, 0.0, nameof(ReducingAmount));
+
+		// Easing shapes each movement, so the timeline itself stays linear
+		return new(Length, Easing.Linear, target => CreateKeyframes(target, startFactor, reducingAmount, easing));
 	}
 }

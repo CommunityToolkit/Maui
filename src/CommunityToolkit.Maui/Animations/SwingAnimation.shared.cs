@@ -44,13 +44,6 @@ public partial class SwingAnimation() : BaseAnimation(SwingAnimationDefaults.Len
 		return view.AnimateKeyframesAsync(animatedProperties, ReadRunSettings, token);
 	}
 
-	KeyframeRunSettings ReadRunSettings()
-	{
-		var angle = RotationAngle;
-
-		return new(Length, Easing, target => CreateKeyframes(target, angle));
-	}
-
 	static Animation CreateKeyframes(KeyframeTarget target, double angle)
 	{
 		var originalRotation = target.GetOriginalValue(VisualElement.RotationProperty);
@@ -69,5 +62,12 @@ public partial class SwingAnimation() : BaseAnimation(SwingAnimationDefaults.Len
 		};
 
 		Animation CreateSwingKeyframe(double fromOffset, double toOffset) => new(setRotation, originalRotation + fromOffset, originalRotation + toOffset, Easing.SinInOut);
+	}
+
+	KeyframeRunSettings ReadRunSettings()
+	{
+		var angle = RotationAngle;
+
+		return new(Length, Easing, target => CreateKeyframes(target, angle));
 	}
 }
