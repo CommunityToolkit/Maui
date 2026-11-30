@@ -844,7 +844,7 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 	}
 
 	// Before Android 11 the system reports every change of the bars back to the window in order, and a late report of an earlier show
-	// clears a hide made after it. Reports come back in order and nothing else sets the low-profile bit, so its report means every earlier report has arrived.
+	// clears a hide made after it. Nothing else sets the low-profile bit, so once its report arrives every earlier report has arrived too.
 	static async Task WaitUntilTheSystemUiHasCaughtUpAsync(AWindow window)
 	{
 		if (OperatingSystem.IsAndroidVersionAtLeast(30))
@@ -890,6 +890,12 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		finally
 		{
 			decorView.SystemUiVisibilityChange -= OnSystemUiVisibilityChange;
+
+			// A low-profile bit left by a timed-out report would make the next test's first change a no-op that is never reported.
+			if (decorView.SystemUiFlags.HasFlag(SystemUiFlags.LowProfile))
+			{
+				decorView.SystemUiFlags &= ~SystemUiFlags.LowProfile;
+			}
 		}
 	}
 
