@@ -362,6 +362,33 @@ public class AnimationDispatchTests : BaseTest
 		AssertValuesEqual(view, originalValues);
 	}, TestContext.Current.CancellationToken);
 
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task AnimationBehaviorTriggeredOffTheDispatcherThreadAndMovedToAnotherViewBeforeItsStartRuns_AnimatesNeitherView() => RunOnDispatcherThreadAsync(async dispatcherThread =>
+	{
+		var token = TestContext.Current.CancellationToken;
+		var triggeredView = dispatcherThread.CreateAnimatedView();
+		var nextView = dispatcherThread.CreateAnimatedView();
+		var originalValuesOfTheTriggeredView = CaptureValues(triggeredView);
+		var originalValuesOfTheNextView = CaptureValues(nextView);
+		var animation = new StartRecordingAnimation(CreateFadeScaleOrRotateAnimation(nameof(FadeAnimation), lengthLongerThanTheWaitTimeout));
+		var behavior = new AnimationBehavior { AnimationType = animation };
+		triggeredView.Behaviors.Add(behavior);
+
+		dispatcherThread.ShouldWaitForDispatchedWork = false;
+		Task.Run(() => behavior.AnimateCommand.Execute(CancellationToken.None), token).Wait(token);
+
+		triggeredView.Behaviors.Remove(behavior);
+		nextView.Behaviors.Add(behavior);
+		dispatcherThread.ShouldWaitForDispatchedWork = true;
+		await Task.Yield();
+		await Task.Yield();
+
+		Assert.Empty(animation.IsDispatchRequiredAtEachStart);
+		Assert.False(nextView.AnimationIsRunning(KeyframeAnimationExtensions.AnimationHandle) || nextView.AnimationIsRunning(nameof(Microsoft.Maui.Controls.ViewExtensions.FadeToAsync)));
+		AssertValuesEqual(triggeredView, originalValuesOfTheTriggeredView);
+		AssertValuesEqual(nextView, originalValuesOfTheNextView);
+	}, TestContext.Current.CancellationToken);
+
 	static Task WaitForValueAsync(VisualElement view, BindableProperty property, Func<double, bool> isExpectedValue, CancellationToken token)
 	{
 		var conditionMetSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

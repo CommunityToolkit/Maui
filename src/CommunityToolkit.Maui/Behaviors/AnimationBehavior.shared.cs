@@ -187,12 +187,12 @@ public partial class AnimationBehavior : EventToCommandBehavior
 			// Returning the `Task` would cause the `OnAnimate()` method to return immediately, before `AnimationType.Animate()` has completed. Returning immediately exits our try/catch block and thus negates our opportunity to handle any Exceptions which breaks `Options.ShouldSuppressExceptionsInAnimations`.
 			var animationTask = Task.CompletedTask;
 			// From another thread, MAUI would dispatch the aborts and the new run's start separately, letting the view return to rest for a frame in between.
-			// View and AnimationType are read on the UI thread, where the start runs: the behavior can be detached, or its AnimationType replaced, while the start waits.
+			// View and AnimationType are read on the UI thread, where the start runs: the behavior can be detached or moved to another view, or its AnimationType replaced, while the start waits.
 			await ToolkitDispatcherExtensions.DispatchIfRequiredAsync(view.Dispatcher, () =>
 			{
-				if (View is VisualElement attachedView && AnimationType is BaseAnimation animationType)
+				if (ReferenceEquals(View, view) && AnimationType is BaseAnimation animationType)
 				{
-					animationTask = StopRunningAnimationsAndAnimate(attachedView, animationType, token);
+					animationTask = StopRunningAnimationsAndAnimate(view, animationType, token);
 				}
 			}, CancellationToken.None);
 			await animationTask;
