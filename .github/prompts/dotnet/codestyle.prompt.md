@@ -1,6 +1,37 @@
 # Coding Style Guide
 This guide provides a set of best practices and coding standards for writing C# code with GitHub Copilot. It covers various aspects of C# programming, including naming conventions, code structure, control flow, nullability, safe operations, asynchronous programming, and symbol references.
 
+## Naming Conventions:
+
+Names tell the story of the code, so it needs no comment that says *what* it does. Apply these rules to code you add or change. Don't rename code you aren't otherwise changing.
+
+- **Methods, `Action`s and `Func`s are verbs** that describe both the action they do and the result they return.
+  - `GetOrCreate(view, property)`, not `For(view, property)`
+  - `StartAnimationAndGetOriginalValue(currentValue)`, not `Start(currentValue)`
+  - A method that handles an event keeps the .NET `On<EventName>` form, such as `OnRegexPropertyChanged`. A callback passed as a parameter is still a verb: `handleFrame`, not `onFrame`.
+- **Past tense is only for events.** A method that records that something happened still starts with a verb.
+  - `RecordHandOverToApp(animationId)`, not `HandedOverToApp(animationId)`
+- **A method that returns a `bool` to say whether it succeeded follows the [Try-Parse pattern](https://learn.microsoft.com/dotnet/standard/design-guidelines/exceptions-and-performance#try-parse-pattern).**
+  - Start its name with `Try` and return `true` on success.
+  - Return any other result through an `out` parameter. The parameter is `null` when the method returns `false`, and `[NotNullWhen(true)]` tells the compiler it isn't `null` when the method returns `true`.
+  - A method that only answers a question, such as `IsLatest(animationId)`, is not a `Try` method.
+  - Exception: an async `Try<Verb>Async` method can't have an `out` parameter. It returns `Task<<Success>Or<Failure>>`, a union such as `PopupResultOrException`, instead of `bool` + `out`. It never throws for the operation's own failures, and it still throws `ArgumentNullException` (at the call) for invalid arguments.
+
+  ```csharp
+  public bool TryGetTracker(VisualElement view, [NotNullWhen(true)] out AnimatedPropertyTracker? tracker)
+  ```
+
+- **Properties, fields and local variables are nouns.** A `bool` is a question.
+  - `public bool DidAnimationComplete { get; private set; }`
+  - `var wasTranslationInterrupted = ...`, not `var translationWasInterrupted = ...`
+  - A `Task` or `TaskCompletionSource` ends with what it is: `peakReachedTask` and `animationEndedSource`, not `peakReached` and `animationEnded`.
+- **Events are past-tense verbs** that describe what happened.
+  - `MediaFailed`, `MediaEnded`
+- **Union types (C# 15) are named like any other type.**
+  - Use a noun for what the cases have in common, such as `Pet`. Never add a `Union` suffix.
+  - When the cases are a result and its failure, and the success case already has the concept's name, use `<Success>Or<Failure>`, such as `PopupResultOrException`.
+  - Never start a type name with `Try`. `Try` is reserved for methods: Try-Parse methods, and async Try methods that return a result-or-failure union.
+
 ## Type Definitions:
 - Prefer records for data types:
 	```csharp
@@ -33,10 +64,10 @@ This guide provides a set of best practices and coding standards for writing C# 
 
 - Prefer range indexers over LINQ:
 	```csharp
-	// Good: Using range indexers with clear comments
-	var lastItem = items[^1];  // ^1 means "1 from the end"
-	var firstThree = items[..3];  // ..3 means "take first 3 items"
-	var slice = items[2..5];  // take items from index 2 to 4 (5 exclusive)
+	// Good: Using range indexers
+	var lastItem = items[^1];
+	var firstThree = items[..3];
+	var slice = items[2..5];
 	
 	// Avoid: Using LINQ when range indexers are clearer
 	var lastItem = items.LastOrDefault();
@@ -209,12 +240,10 @@ This guide provides a set of best practices and coding standards for writing C# 
 			_ => ImageSource.FromResource(value, Application.Current?.GetType().Assembly)
 		};
 		
-		// Method never returns null
 		[return: NotNull]
 		public static string EnsureNotNull(string? input) =>
 			input ?? string.Empty;
 		
-		// Parameter must not be null when method returns true
 		public static bool TryParse(string? input, [NotNullWhen(true)] out string? result)
 		{
 			result = null;
@@ -254,14 +283,11 @@ This guide provides a set of best practices and coding standards for writing C# 
 	```csharp
 	public interface IOrderRepository
 	{
-		// Explicitly shows that null is a valid return value
 		Task<Order?> FindByIdAsync(OrderId id, CancellationToken ct = default);
 		
-		// Method will never return null
 		[return: NotNull]
 		Task<IReadOnlyList<Order>> GetAllAsync(CancellationToken ct = default);
 		
-		// Parameter cannot be null
 		Task SaveAsync([NotNull] Order order, CancellationToken ct = default);
 	}
 	```
@@ -316,8 +342,8 @@ This guide provides a set of best practices and coding standards for writing C# 
 
 	// Good: Using Try methods in LINQ with pattern matching
 	var validNumbers = strings
-		.Select(s => (Success: int.TryParse(s, out var num), Value: num))
-		.Where(x => x.Success)
+		.Select(s => (WasParsed: int.TryParse(s, out var num), Value: num))
+		.Where(x => x.WasParsed)
 		.Select(x => x.Value);
 	```
 
@@ -402,11 +428,11 @@ This guide provides a set of best practices and coding standards for writing C# 
 - Use TaskCompletionSource correctly:
 	```csharp
 	// Good: Using RunContinuationsAsynchronously
-	private readonly TaskCompletionSource<Order> _tcs = 
+	private readonly TaskCompletionSource<Order> orderSource = 
 		new(TaskCreationOptions.RunContinuationsAsynchronously);
 	
 	// Avoid: Default TaskCompletionSource can cause deadlocks
-	private readonly TaskCompletionSource<Order> _tcs = new();
+	private readonly TaskCompletionSource<Order> orderSource = new();
 	```
 - Always dispose CancellationTokenSources:
 	```csharp

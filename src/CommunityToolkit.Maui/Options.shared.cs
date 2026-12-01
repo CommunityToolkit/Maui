@@ -50,6 +50,7 @@ public class Options : Core.Options
 	/// </summary>
 	/// <remarks>
 	/// Default value is false.
+	/// Covers the exceptions that the animation's <see cref="Task"/> reports, such as one that a PropertyChanged handler or the animation's Easing throws during the animation.
 	/// </remarks>
 	public void SetShouldSuppressExceptionsInAnimations(bool value) => ShouldSuppressExceptionsInAnimations = value;
 
