@@ -38,6 +38,7 @@ public static class AppBuilderExtensions
 
 		builder.ConfigureMauiHandlers(static h =>
 		{
+			h.AddHandler<ColorWell, ColorWellHandler>();
 			h.AddHandler<DrawingView, DrawingViewHandler>();
 			h.AddHandler<SemanticOrderView, SemanticOrderViewHandler>();
 			h.AddHandler<Expander.ExpanderLayout, ExpanderLayoutHandler>();

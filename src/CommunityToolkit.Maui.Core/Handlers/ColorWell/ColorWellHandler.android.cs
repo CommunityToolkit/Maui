@@ -1,0 +1,58 @@
+﻿using CommunityToolkit.Maui.Core.Views;
+using Microsoft.Maui.Handlers;
+
+namespace CommunityToolkit.Maui.Core.Handlers;
+
+public partial class ColorWellHandler : ViewHandler<IColorWell, MauiColorWell>
+{
+	/// <summary>Maps <see cref="IColorWell.SupportsAlpha"/>.</summary>
+	public static void MapSupportsAlpha(ColorWellHandler handler, IColorWell colorWell)
+	{
+		handler.PlatformView.SupportsAlpha = colorWell.SupportsAlpha;
+	}
+
+	/// <summary>Maps <see cref="IColorWell.Title"/>.</summary>
+	public static void MapTitle(ColorWellHandler handler, IColorWell colorWell)
+	{
+		handler.PlatformView.Title = colorWell.Title;
+	}
+
+	/// <summary>Maps <see cref="IColorWell.Color"/>.</summary>
+	public static void MapColor(ColorWellHandler handler, IColorWell colorWell)
+	{
+		handler.PlatformView.Color = colorWell.Color;
+	}
+
+	/// <inheritdoc/>
+	protected override MauiColorWell CreatePlatformView()
+	{
+		if (MauiContext?.Context is null)
+		{
+			throw new InvalidOperationException("Android Context is null, please ensure your MauiApplication is initialized.");
+		}
+
+		return new MauiColorWell(MauiContext.Context);
+	}
+
+	/// <inheritdoc/>
+	protected override void ConnectHandler(MauiColorWell platformView)
+	{
+		base.ConnectHandler(platformView);
+		platformView.ColorPicked += OnColorPicked;
+	}
+
+	/// <inheritdoc/>
+	protected override void DisconnectHandler(MauiColorWell platformView)
+	{
+		platformView.ColorPicked -= OnColorPicked;
+		base.DisconnectHandler(platformView);
+	}
+
+	void OnColorPicked(object? sender, Color pickedColor)
+	{
+		if (VirtualView is IColorWell colorWell)
+		{
+			UpdateVirtualViewColor(colorWell, pickedColor);
+		}
+	}
+}

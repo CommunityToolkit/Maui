@@ -4,6 +4,8 @@ public static partial class TestCategory
 {
 	public const string AvatarView = nameof(AvatarView);
 
+	public const string ColorWell = nameof(ColorWell);
+
 	public const string DrawingView = nameof(DrawingView);
 
 	public const string Expander = nameof(Expander);

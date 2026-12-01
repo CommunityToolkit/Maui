@@ -1,0 +1,46 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<pages:BasePage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                x:Class="CommunityToolkit.Maui.Sample.Pages.Views.ColorWellPage"
+                xmlns:pages="clr-namespace:CommunityToolkit.Maui.Sample.Pages"
+                Title="ColorWell"
+                xmlns:viewModels="clr-namespace:CommunityToolkit.Maui.Sample.ViewModels.Views"
+                x:TypeArguments="viewModels:ColorWellViewModel"
+                x:DataType="viewModels:ColorWellViewModel">
+    <pages:BasePage.Resources>
+        <ResourceDictionary>
+            <mct:ColorToHexRgbStringConverter x:Key="ColorToHexRgbStringConverter" />
+            <mct:ColorToHexRgbaStringConverter x:Key="ColorToHexRgbaStringConverter" />
+        </ResourceDictionary>
+    </pages:BasePage.Resources>
+
+    <ScrollView>
+        <VerticalStackLayout Margin="20" Spacing="16">
+            <Label Text="ColorWell shows the selected color and opens the platform color picker when tapped: UIColorPickerViewController on iOS and Mac Catalyst, the WinUI ColorPicker in a flyout on Windows, and a toolkit dialog with sliders and a hexadecimal field on Android." />
+
+            <Label Text="Opaque color (SupportsAlpha = False)" FontAttributes="Bold" />
+            <HorizontalStackLayout Spacing="12">
+                <mct:ColorWell Color="{Binding AccentColor}"
+                               SupportsAlpha="False"
+                               Title="Accent color"
+                               ColorChangedCommand="{Binding ChangeColorCommand}" />
+                <Label VerticalOptions="Center"
+                       Text="{Binding AccentColor, Converter={StaticResource ColorToHexRgbStringConverter}}" />
+            </HorizontalStackLayout>
+            <Label Text="{Binding ColorChangedCommandCount, StringFormat='ColorChangedCommand executed {0} times'}" />
+            <BoxView HeightRequest="40" CornerRadius="8" Color="{Binding AccentColor}" />
+
+            <Label Text="Color with opacity (SupportsAlpha = True)" FontAttributes="Bold" />
+            <HorizontalStackLayout Spacing="12">
+                <mct:ColorWell Color="{Binding BackgroundTint}"
+                               Title="Background tint" />
+                <Label VerticalOptions="Center"
+                       Text="{Binding BackgroundTint, Converter={StaticResource ColorToHexRgbaStringConverter}}" />
+            </HorizontalStackLayout>
+            <BoxView HeightRequest="40" CornerRadius="8" Color="{Binding BackgroundTint}" />
+
+            <Button Text="Reset colors" Command="{Binding ResetColorsCommand}" />
+        </VerticalStackLayout>
+    </ScrollView>
+</pages:BasePage>

@@ -1,0 +1,68 @@
+﻿using System.Diagnostics.CodeAnalysis;
+using System.Windows.Input;
+using CommunityToolkit.Maui.Core;
+
+namespace CommunityToolkit.Maui.Views;
+
+/// <summary>
+/// A compact control that shows a color and lets the user pick another one with the color picker of the platform.
+/// </summary>
+/// <remarks>
+/// On iOS and Mac Catalyst it is a <c>UIColorWell</c>, on Windows a button that opens the WinUI <c>ColorPicker</c> in a flyout, and on Android a
+/// button that opens a dialog with labeled sliders and a hexadecimal value.
+/// </remarks>
+public partial class ColorWell : View, IColorWell
+{
+	readonly WeakEventManager weakEventManager = new();
+
+	/// <summary>Occurs when <see cref="Color"/> changes, whether the user picked a color or the app set it.</summary>
+	/// <remarks>While the user drags in the color picker of iOS, Mac Catalyst or Windows, it occurs for every intermediate color.</remarks>
+	public event EventHandler<ColorChangedEventArgs> ColorChanged
+	{
+		add => weakEventManager.AddEventHandler(value);
+		remove => weakEventManager.RemoveEventHandler(value);
+	}
+
+	/// <summary>
+	/// Gets or sets the selected color. It binds two-way by default.
+	/// </summary>
+	/// <remarks>
+	/// This uses a non-nullable <see cref="Color"/>. A <see langword="null"/> value will be converted to <see cref="Colors.Transparent"/>.
+	/// </remarks>
+	[AllowNull]
+	[BindableProperty(DefaultBindingMode = BindingMode.TwoWay, PropertyChangedMethodName = nameof(OnColorPropertyChanged), CoerceValueMethodName = nameof(CoerceColorToTransparent))]
+	public partial Color Color { get; set; } = ColorWellDefaults.Color;
+
+	/// <summary>
+	/// Gets or sets whether the user can choose the opacity of the color. The default is <see langword="true"/>.
+	/// </summary>
+	[BindableProperty]
+	public partial bool SupportsAlpha { get; set; } = ColorWellDefaults.SupportsAlpha;
+
+	/// <summary>
+	/// Gets or sets the title of the color picker, also used as the accessible name of the control.
+	/// </summary>
+	[BindableProperty]
+	public partial string? Title { get; set; }
+
+	/// <summary>
+	/// Gets or sets the command to execute when <see cref="Color"/> changes. Its parameter is the new color.
+	/// </summary>
+	[BindableProperty]
+	public partial ICommand? ColorChangedCommand { get; set; }
+
+	static object CoerceColorToTransparent(BindableObject bindable, object value) => (Color?)value ?? Colors.Transparent;
+
+	static void OnColorPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+	{
+		var colorWell = (ColorWell)bindable;
+		var newColor = (Color)newValue;
+
+		colorWell.weakEventManager.HandleEvent(colorWell, new ColorChangedEventArgs((Color)oldValue, newColor), nameof(ColorChanged));
+
+		if (colorWell.ColorChangedCommand?.CanExecute(newColor) is true)
+		{
+			colorWell.ColorChangedCommand.Execute(newColor);
+		}
+	}
+}
