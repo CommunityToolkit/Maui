@@ -64,6 +64,30 @@ public partial class SegmentedControlHandler
 		return new ColorStateList([checkedDisabledState, disabledState, checkedState, defaultState], [checkedDisabledArgb, disabledArgb, checkedArgb, uncheckedArgb]);
 	}
 
+	static bool IsAccessibilityFocused(AView view)
+	{
+		using var accessibilityNodeInfo = view.CreateAccessibilityNodeInfo();
+		return accessibilityNodeInfo?.AccessibilityFocused is true;
+	}
+
+	void RestoreFocus(int focusedSegmentIndex, int accessibilityFocusedSegmentIndex)
+	{
+		if (segmentButtons.Count is 0)
+		{
+			return;
+		}
+
+		if (focusedSegmentIndex >= 0)
+		{
+			segmentButtons[Math.Min(focusedSegmentIndex, segmentButtons.Count - 1)].Button.RequestFocus();
+		}
+
+		if (accessibilityFocusedSegmentIndex >= 0)
+		{
+			segmentButtons[Math.Min(accessibilityFocusedSegmentIndex, segmentButtons.Count - 1)].Button.PerformAccessibilityAction(Android.Views.Accessibility.Action.AccessibilityFocus, null);
+		}
+	}
+
 	void OnPlatformButtonChecked(int buttonId, bool isChecked)
 	{
 		if (isUpdatingPlatformSegments || VirtualView is not ISegmentedControl view)
@@ -121,6 +145,11 @@ public partial class SegmentedControlHandler
 		{
 			var context = PlatformView.Context ?? throw new InvalidOperationException("The segmented control is not attached to an Android Context.");
 
+			// Rebuilding the segments removes the focused one: its replacement takes the keyboard and TalkBack focus back, so that the user
+			// doesn't lose their place in the control
+			var focusedSegmentIndex = segmentButtons.FindIndex(static segmentButton => segmentButton.Button.IsFocused);
+			var accessibilityFocusedSegmentIndex = segmentButtons.FindIndex(static segmentButton => IsAccessibilityFocused(segmentButton.Button));
+
 			PlatformView.ClearChecked();
 			PlatformView.RemoveAllViews();
 			segmentButtons.Clear();
@@ -140,6 +169,7 @@ public partial class SegmentedControlHandler
 			}
 
 			SelectPlatformSegment(view);
+			RestoreFocus(focusedSegmentIndex, accessibilityFocusedSegmentIndex);
 		}
 		finally
 		{

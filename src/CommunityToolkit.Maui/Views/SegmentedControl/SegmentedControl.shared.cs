@@ -36,6 +36,11 @@ public partial class SegmentedControl : View, ISegmentedControl
 	/// <summary>
 	/// Occurs when <see cref="SelectedIndex"/> changes, whether the user selected a segment or the app set it.
 	/// </summary>
+	/// <remarks>
+	/// When a change of the <see cref="Segments"/> collection moves or clears the selection, the event occurs while the collection raises its
+	/// <see cref="INotifyCollectionChanged.CollectionChanged"/> event. An <see cref="System.Collections.ObjectModel.ObservableCollection{T}"/> with
+	/// several subscribers doesn't allow changes then, so a handler that changes the same collection should dispatch that change.
+	/// </remarks>
 	public event EventHandler<SegmentedControlSelectionChangedEventArgs> SelectionChanged
 	{
 		add => weakEventManager.AddEventHandler(value);
