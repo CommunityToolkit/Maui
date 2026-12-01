@@ -13,40 +13,34 @@ namespace CommunityToolkit.Maui.Views;
 /// </summary>
 public partial class SegmentedControl : View, ISegmentedControl
 {
-	// The number of CollectionChanged notifications of each collection that SegmentedControls have processed: a control that has processed
-	// fewer than another one knows that a notification is still on its way to it, even when the change doesn't change the labels (a move
-	// between equal labels)
-	static readonly ConditionalWeakTable<INotifyCollectionChanged, StrongBox<int>> processedNotificationCounts = new();
-
-	// The collection for which a control is publishing the selection it moved, through a TwoWay source, while the other controls may not have
-	// processed that collection's notification yet. A control that missed a notification, because it subscribed while it was raised, only
-	// lags behind the count; outside a publication its count doesn't matter.
+	// The notification for which a control publishes the selection it moved, through a TwoWay source shared with other controls that may not
+	// have received that notification yet
 	[ThreadStatic]
-	static INotifyCollectionChanged? collectionWithPublishedSelection;
+	static (INotifyCollectionChanged Segments, int NotificationNumber)? publishedSelectionNotification;
 
 	readonly WeakEventManager weakEventManager = new();
-	readonly SegmentsCollectionChangedListener segmentsCollectionChangedListener;
 
 	// SelectedIndex values that the control has set but .NET MAUI hasn't applied yet: a value set while SelectedIndex is being set, for example by
 	// a SelectionChanged handler that edits Segments, waits in a queue
 	readonly List<int> queuedSelectedIndexes = [];
 
-	// The segments as the control last processed them, and the selection as an index of these segments, which includes the queued values
+	// The segments as they were after the last notification the control processed (a SelectionChanged handler can queue more notifications, which
+	// the collection's items already include), and the selection as an index of these segments, which includes the queued values
 	string[] knownSegments = [];
 	int trackedSelectedIndex = -1;
-	int processedNotificationCount;
+	int processedNotificationNumber;
 
-	// Another control that shares the collection and a TwoWay source, or a CollectionChanged handler of the app, can set SelectedIndex for a
-	// collection change that this control hasn't processed yet; that index already refers to the changed collection
-	bool isSelectedIndexForUnprocessedSegments;
+	// A CollectionChanged handler of the app that runs before the notifier can give this control the collection after a change that the notifier
+	// then delivers to it: its items already include that change
+	bool hasRegisteredSinceLastNotification;
 
-	/// <summary>
-	/// Initializes a new instance of <see cref="SegmentedControl"/>.
-	/// </summary>
-	public SegmentedControl()
-	{
-		segmentsCollectionChangedListener = new(this);
-	}
+	// The selection moved by the notifications of a batch, published after the last one so that the index is valid for the live collection
+	bool hasSelectionToPublish;
+
+	// Another control that shares the collection and a TwoWay source, or a CollectionChanged handler of the app, can set SelectedIndex for
+	// notifications that this control hasn't processed yet; that index already refers to the changed collection, so this control doesn't move
+	// it again when it processes the notifications up to that number
+	int? notificationNumberReflectedBySelectedIndex;
 
 	/// <summary>
 	/// Occurs when <see cref="SelectedIndex"/> changes, whether the user selected a segment or the app set it.
@@ -135,13 +129,13 @@ public partial class SegmentedControl : View, ISegmentedControl
 
 		if (oldValue is INotifyCollectionChanged oldSegments)
 		{
-			oldSegments.CollectionChanged -= segmentedControl.segmentsCollectionChangedListener.OnCollectionChanged;
+			SegmentsNotifier.Unregister(oldSegments, segmentedControl);
 		}
 
 		if (newValue is INotifyCollectionChanged newSegments)
 		{
-			newSegments.CollectionChanged += segmentedControl.segmentsCollectionChangedListener.OnCollectionChanged;
-			segmentedControl.processedNotificationCount = processedNotificationCounts.GetOrCreateValue(newSegments).Value;
+			segmentedControl.processedNotificationNumber = SegmentsNotifier.Register(newSegments, segmentedControl);
+			segmentedControl.hasRegisteredSinceLastNotification = true;
 		}
 
 		if (segmentedControl.Handler is SegmentedControlHandler segmentedControlHandler)
@@ -151,7 +145,8 @@ public partial class SegmentedControl : View, ISegmentedControl
 
 		var wasSelectedIndexPending = segmentedControl.IsSelectedIndexPending();
 		segmentedControl.knownSegments = [.. segmentedControl.Segments];
-		segmentedControl.isSelectedIndexForUnprocessedSegments = false;
+		segmentedControl.notificationNumberReflectedBySelectedIndex = null;
+		segmentedControl.hasSelectionToPublish = false;
 
 		// An empty collection keeps a pending selection, because a bound collection is often assigned before its items are added
 		var shouldKeepPendingSelectedIndex = wasSelectedIndexPending && segmentedControl.knownSegments.Length is 0;
@@ -169,6 +164,35 @@ public partial class SegmentedControl : View, ISegmentedControl
 	}
 
 	// Reset, and a change without indexes, keep the index if it is still a segment, as replacing Segments does
+	// A change that leaves the same labels, such as a move between equal labels, can't tell whether a snapshot already includes it
+	static bool DoesCollectionChangeChangeTheSegments(string[] segments, NotifyCollectionChangedEventArgs e)
+	{
+		switch (e)
+		{
+			case { Action: NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove }:
+				return true;
+
+			case { Action: NotifyCollectionChangedAction.Replace, OldItems: not null, NewItems: not null }:
+				return e.OldItems.Count != e.NewItems.Count || !e.OldItems.Cast<object?>().SequenceEqual(e.NewItems.Cast<object?>());
+
+			case { Action: NotifyCollectionChangedAction.Move, OldStartingIndex: >= 0, NewStartingIndex: >= 0, OldItems: not null }:
+				List<string> segmentsAfterMove = [.. segments];
+				var movedCount = Math.Min(e.OldItems.Count, segmentsAfterMove.Count - e.OldStartingIndex);
+				if (movedCount <= 0 || e.NewStartingIndex > segmentsAfterMove.Count - movedCount)
+				{
+					return false;
+				}
+
+				var movedSegments = segmentsAfterMove.GetRange(e.OldStartingIndex, movedCount);
+				segmentsAfterMove.RemoveRange(e.OldStartingIndex, movedCount);
+				segmentsAfterMove.InsertRange(e.NewStartingIndex, movedSegments);
+				return !segmentsAfterMove.SequenceEqual(segments);
+
+			default:
+				return false;
+		}
+	}
+
 	static int GetSelectedIndexAfterCollectionChange(int selectedIndex, int segmentCount, NotifyCollectionChangedEventArgs e)
 	{
 		var selectedIndexAfterChange = SegmentedControlSegments.GetIndexAfterCollectionChange(selectedIndex, e) ?? selectedIndex;
@@ -195,19 +219,33 @@ public partial class SegmentedControl : View, ISegmentedControl
 		}
 
 		trackedSelectedIndex = selectedIndex;
-		isSelectedIndexForUnprocessedSegments = HasUnprocessedNotification() || !Segments.SequenceEqual(knownSegments);
+
+		if (publishedSelectionNotification is (var publishedSegments, var publishedNotificationNumber)
+			&& ReferenceEquals(Segments, publishedSegments)
+			&& publishedNotificationNumber != processedNotificationNumber)
+		{
+			notificationNumberReflectedBySelectedIndex = publishedNotificationNumber;
+		}
+		else if (!Segments.SequenceEqual(knownSegments))
+		{
+			// The app set SelectedIndex for segments that already include changes this control hasn't processed: the notifications the notifier has
+			// queued, or one that it hasn't received yet because a CollectionChanged handler of the app runs before it
+			notificationNumberReflectedBySelectedIndex = Segments is INotifyCollectionChanged segments
+				&& SegmentsNotifier.TryGetLatestNotificationNumber(segments, out var latestNotificationNumber)
+				&& latestNotificationNumber > processedNotificationNumber
+					? latestNotificationNumber
+					: processedNotificationNumber + 1;
+		}
+		else
+		{
+			notificationNumberReflectedBySelectedIndex = null;
+		}
 	}
 
-	bool HasUnprocessedNotification() =>
-		Segments is INotifyCollectionChanged segments
-		&& ReferenceEquals(segments, collectionWithPublishedSelection)
-		&& processedNotificationCounts.TryGetValue(segments, out var notificationCount)
-		&& notificationCount.Value != processedNotificationCount;
-
-	void PublishSelectedIndexAfterCollectionChange(int selectedIndex)
+	void PublishSelectedIndexAfterCollectionChange(int selectedIndex, INotifyCollectionChanged segments, int notificationNumber)
 	{
-		var previousCollectionWithPublishedSelection = collectionWithPublishedSelection;
-		collectionWithPublishedSelection = Segments as INotifyCollectionChanged;
+		var previousPublishedSelectionNotification = publishedSelectionNotification;
+		publishedSelectionNotification = (segments, notificationNumber);
 
 		try
 		{
@@ -215,28 +253,16 @@ public partial class SegmentedControl : View, ISegmentedControl
 		}
 		finally
 		{
-			collectionWithPublishedSelection = previousCollectionWithPublishedSelection;
+			publishedSelectionNotification = previousPublishedSelectionNotification;
 		}
-	}
-
-	void CountProcessedNotification(INotifyCollectionChanged segments)
-	{
-		var notificationCount = processedNotificationCounts.GetOrCreateValue(segments);
-
-		// The first control that processes a notification counts it; the others catch up with that count
-		if (notificationCount.Value == processedNotificationCount)
-		{
-			notificationCount.Value++;
-		}
-
-		processedNotificationCount = notificationCount.Value;
 	}
 
 	// SetValueFromRenderer instead of a local value, so that a OneWay binding or a Style that sets SelectedIndex keeps applying its later values
 	void SetSelectedIndexFromControl(int selectedIndex)
 	{
 		trackedSelectedIndex = selectedIndex;
-		isSelectedIndexForUnprocessedSegments = false;
+		notificationNumberReflectedBySelectedIndex = null;
+		hasSelectionToPublish = false;
 
 		// Compared with the last queued value, which .NET MAUI applies after the current value: an edit that brings the index back still needs its write
 		var lastSelectedIndex = queuedSelectedIndexes.Count > 0 ? queuedSelectedIndexes[^1] : SelectedIndex;
@@ -247,53 +273,179 @@ public partial class SegmentedControl : View, ISegmentedControl
 		}
 	}
 
-	// The notification is counted under the collection that the control subscribed to, not under its sender: a collection may raise the event
-	// with a null sender, or forward the event of an inner collection with that collection as the sender
-	void OnSegmentsCollectionChanged(NotifyCollectionChangedEventArgs e)
+	void OnSegmentsCollectionChanged(INotifyCollectionChanged segments, NotifyCollectionChangedEventArgs e, int notificationNumber, string[] segmentsAfterChange, SegmentsNotifier notifier)
 	{
+		// A SelectionChanged handler that ran earlier in this notification replaced the segments, or the control registered after the notifier
+		// had queued this notification, which its items already include
+		if (!ReferenceEquals(Segments, segments) || notificationNumber <= processedNotificationNumber)
+		{
+			return;
+		}
+
+		var isChangeAlreadyIncluded = hasRegisteredSinceLastNotification
+			&& notificationNumber == processedNotificationNumber + 1
+			&& segmentsAfterChange.SequenceEqual(knownSegments)
+			&& DoesCollectionChangeChangeTheSegments(knownSegments, e);
+		hasRegisteredSinceLastNotification = false;
+		processedNotificationNumber = notificationNumber;
+
 		// Recorded first: a SelectionChanged handler that runs during this notification can change the collection again, after this change
-		if (Handler is SegmentedControlHandler segmentedControlHandler)
+		if (!isChangeAlreadyIncluded && Handler is SegmentedControlHandler segmentedControlHandler)
 		{
 			segmentedControlHandler.RecordSegmentsChange(e);
 		}
 
-		if (Segments is INotifyCollectionChanged segments)
+		var doesSelectedIndexReflectThisNotification = notificationNumberReflectedBySelectedIndex >= notificationNumber;
+		if (notificationNumberReflectedBySelectedIndex <= notificationNumber)
 		{
-			CountProcessedNotification(segments);
+			notificationNumberReflectedBySelectedIndex = null;
 		}
 
 		var wasSelectedIndexPending = IsSelectedIndexPending();
-		var wasSelectedIndexForUnprocessedSegments = isSelectedIndexForUnprocessedSegments;
-		knownSegments = [.. Segments];
-		isSelectedIndexForUnprocessedSegments = false;
+		knownSegments = segmentsAfterChange;
 
-		if (!wasSelectedIndexForUnprocessedSegments && !wasSelectedIndexPending && trackedSelectedIndex >= 0)
+		if (!isChangeAlreadyIncluded && !doesSelectedIndexReflectThisNotification && !wasSelectedIndexPending && trackedSelectedIndex >= 0)
 		{
 			var selectedIndexAfterChange = GetSelectedIndexAfterCollectionChange(trackedSelectedIndex, knownSegments.Length, e);
-			if (selectedIndexAfterChange != trackedSelectedIndex)
-			{
-				PublishSelectedIndexAfterCollectionChange(selectedIndexAfterChange);
-			}
+			hasSelectionToPublish |= selectedIndexAfterChange != trackedSelectedIndex;
+			trackedSelectedIndex = selectedIndexAfterChange;
+		}
+
+		if (hasSelectionToPublish && !notifier.HasQueuedNotifications)
+		{
+			PublishSelectedIndexAfterCollectionChange(trackedSelectedIndex, segments, notificationNumber);
 		}
 
 		Handler?.UpdateValue(nameof(ISegmentedControl.Segments));
 	}
 
-	// The app may keep the collection longer than the control, so the collection's event only holds a weak reference to the control
-	sealed class SegmentsCollectionChangedListener(SegmentedControl segmentedControl)
+	// One subscription for each collection, shared by the controls that show it. It numbers the notifications, so that a control can tell
+	// whether it has processed the one for which another control publishes its moved selection, even when the change doesn't change the labels
+	// (a move between equal labels). A second subscriber would keep ObservableCollection from allowing a SelectionChanged handler of a lone
+	// control to change the collection during the notification. The app may keep the collection longer than the controls, so the notifier only
+	// holds weak references to them, and it unsubscribes when the last one leaves.
+	sealed class SegmentsNotifier
 	{
-		readonly WeakReference<SegmentedControl> segmentedControlReference = new(segmentedControl);
+		static readonly ConditionalWeakTable<INotifyCollectionChanged, SegmentsNotifier> notifiers = new();
 
-		public void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+		readonly WeakReference<INotifyCollectionChanged> segmentsReference;
+		readonly List<WeakReference<SegmentedControl>> segmentedControlReferences = [];
+
+		// A SelectionChanged handler can change the collection while the notifier delivers a notification: the controls get that change after the
+		// current one, in the order the collection raised them
+		readonly Queue<(NotifyCollectionChangedEventArgs Change, int NotificationNumber, string[] SegmentsAfterChange)> pendingNotifications = new();
+
+		int notificationNumber;
+		bool isDeliveringNotifications;
+
+		SegmentsNotifier(INotifyCollectionChanged segments)
 		{
-			if (segmentedControlReference.TryGetTarget(out var target))
+			segmentsReference = new(segments);
+			segments.CollectionChanged += OnCollectionChanged;
+		}
+
+		// A SelectionChanged handler of a control that got the current notification can queue another one, which the collection's items include
+		public bool HasQueuedNotifications => pendingNotifications.Count > 0;
+
+		// Returns the number of the last notification, which the collection's items already include
+		public static int Register(INotifyCollectionChanged segments, SegmentedControl segmentedControl)
+		{
+			var notifier = notifiers.GetValue(segments, static segments => new SegmentsNotifier(segments));
+			notifier.segmentedControlReferences.Add(new(segmentedControl));
+
+			return notifier.notificationNumber;
+		}
+
+		public static bool TryGetLatestNotificationNumber(INotifyCollectionChanged segments, out int latestNotificationNumber)
+		{
+			latestNotificationNumber = notifiers.TryGetValue(segments, out var notifier) ? notifier.notificationNumber : 0;
+			return notifier is not null;
+		}
+
+		public static void Unregister(INotifyCollectionChanged segments, SegmentedControl segmentedControl)
+		{
+			if (!notifiers.TryGetValue(segments, out var notifier))
 			{
-				target.OnSegmentsCollectionChanged(e);
+				return;
 			}
-			else if (sender is INotifyCollectionChanged segments)
+
+			notifier.segmentedControlReferences.RemoveAll(reference => !reference.TryGetTarget(out var target) || ReferenceEquals(target, segmentedControl));
+			if (notifier.segmentedControlReferences.Count is 0)
 			{
-				segments.CollectionChanged -= OnCollectionChanged;
+				notifier.Unsubscribe(segments);
 			}
+		}
+
+		void Unsubscribe(INotifyCollectionChanged segments)
+		{
+			segments.CollectionChanged -= OnCollectionChanged;
+
+			// A control that left during a delivery and came back has a new notifier, which stays
+			if (notifiers.TryGetValue(segments, out var notifier) && ReferenceEquals(notifier, this))
+			{
+				notifiers.Remove(segments);
+			}
+		}
+
+		void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+		{
+			if (!segmentsReference.TryGetTarget(out var segments))
+			{
+				return;
+			}
+
+			// The items now include this change and none of the changes that a SelectionChanged handler may queue after it
+			string[] segmentsAfterChange = segments is IEnumerable<string> items ? [.. items] : [];
+			pendingNotifications.Enqueue((e, ++notificationNumber, segmentsAfterChange));
+			if (isDeliveringNotifications)
+			{
+				return;
+			}
+
+			isDeliveringNotifications = true;
+
+			try
+			{
+				while (pendingNotifications.TryDequeue(out var pendingNotification))
+				{
+					if (!TryDeliverNotification(segments, pendingNotification.Change, pendingNotification.NotificationNumber, pendingNotification.SegmentsAfterChange))
+					{
+						pendingNotifications.Clear();
+						Unsubscribe(segments);
+					}
+				}
+			}
+			finally
+			{
+				isDeliveringNotifications = false;
+			}
+		}
+
+		bool TryDeliverNotification(INotifyCollectionChanged segments, NotifyCollectionChangedEventArgs e, int deliveredNotificationNumber, string[] segmentsAfterChange)
+		{
+			List<SegmentedControl> segmentedControls = [];
+			segmentedControlReferences.RemoveAll(reference =>
+			{
+				if (!reference.TryGetTarget(out var segmentedControl))
+				{
+					return true;
+				}
+
+				segmentedControls.Add(segmentedControl);
+				return false;
+			});
+
+			if (segmentedControls.Count is 0)
+			{
+				return false;
+			}
+
+			foreach (var segmentedControl in segmentedControls)
+			{
+				segmentedControl.OnSegmentsCollectionChanged(segments, e, deliveredNotificationNumber, segmentsAfterChange, this);
+			}
+
+			return true;
 		}
 	}
 }

@@ -293,6 +293,58 @@ public class SegmentedControlTests : BaseViewTest
 	}
 
 	[Fact]
+	public void ControlsThatShareSegmentsFollowAMovedSegmentAfterTheFirstControlStoppedSharingThem()
+	{
+		ObservableCollection<string> segments = ["Day", "Day", "Week"];
+		var lateSegmentedControl = new SegmentedControl();
+
+		// Subscribed before the first control, so the late control gets the segments while they notify a change it doesn't receive
+		segments.CollectionChanged += (_, _) =>
+		{
+			if (lateSegmentedControl.Segments.Count is 0)
+			{
+				lateSegmentedControl.Segments = segments;
+			}
+		};
+		var firstSegmentedControl = new SegmentedControl { Segments = segments };
+		segments.Add("Month");
+		firstSegmentedControl.Segments = [];
+
+		var viewModel = new SelectedIndexViewModel { SelectedIndex = 0 };
+		var newSegmentedControl = new SegmentedControl { Segments = segments };
+		lateSegmentedControl.BindingContext = viewModel;
+		newSegmentedControl.BindingContext = viewModel;
+		lateSegmentedControl.SetBinding(SegmentedControl.SelectedIndexProperty, static (SelectedIndexViewModel source) => source.SelectedIndex);
+		newSegmentedControl.SetBinding(SegmentedControl.SelectedIndexProperty, static (SelectedIndexViewModel source) => source.SelectedIndex);
+
+		segments.Move(0, 1);
+
+		Assert.Equal(1, viewModel.SelectedIndex);
+		Assert.Equal(1, lateSegmentedControl.SelectedIndex);
+		Assert.Equal(1, newSegmentedControl.SelectedIndex);
+	}
+
+	[Fact]
+	public void ControlWithOtherSegmentsKeepsFollowingItsSegmentsAfterASharedSourceChanges()
+	{
+		var viewModel = new SelectedIndexViewModel { SelectedIndex = 0 };
+		ObservableCollection<string> firstSegments = ["Day", "Week", "Month"];
+		ObservableCollection<string> secondSegments = ["Small", "Medium", "Large"];
+		var firstSegmentedControl = new SegmentedControl { Segments = firstSegments, BindingContext = viewModel };
+		var secondSegmentedControl = new SegmentedControl { Segments = secondSegments, BindingContext = viewModel };
+		firstSegmentedControl.SetBinding(SegmentedControl.SelectedIndexProperty, static (SelectedIndexViewModel source) => source.SelectedIndex);
+		secondSegmentedControl.SetBinding(SegmentedControl.SelectedIndexProperty, static (SelectedIndexViewModel source) => source.SelectedIndex);
+
+		firstSegments.Insert(0, "Hour");
+		Assert.Equal(1, secondSegmentedControl.SelectedIndex);
+
+		secondSegments.Insert(0, "Tiny");
+
+		Assert.Equal(2, secondSegmentedControl.SelectedIndex);
+		Assert.Equal("Medium", secondSegments[secondSegmentedControl.SelectedIndex]);
+	}
+
+	[Fact]
 	public void ControlThatGetsTheSegmentsWhileTheyNotifyAChangeFollowsLaterChanges()
 	{
 		ObservableCollection<string> segments = ["Day", "Week"];
@@ -314,6 +366,182 @@ public class SegmentedControlTests : BaseViewTest
 
 		Assert.Equal(1, firstSegmentedControl.SelectedIndex);
 		Assert.Equal(2, secondSegmentedControl.SelectedIndex);
+	}
+
+	[Fact]
+	public void SelectionChangedHandlerCanChangeTheSegmentsOfALoneControlWhileTheyNotifyAChange()
+	{
+		ObservableCollection<string> segments = ["Day", "Week"];
+		var segmentedControl = new SegmentedControl { Segments = segments, SelectedIndex = 1 };
+		segmentedControl.SelectionChanged += (_, e) =>
+		{
+			if (e.SelectedIndex is 2)
+			{
+				segments.Add("Month");
+			}
+		};
+
+		segments.Insert(0, "Hour");
+
+		Assert.Equal(["Hour", "Day", "Week", "Month"], segmentedControl.Segments);
+		Assert.Equal(2, segmentedControl.SelectedIndex);
+	}
+
+	[Fact]
+	public void ControlThatGetsTheSegmentsWhileAChangeIsQueuedKeepsItsSelection()
+	{
+		ObservableCollection<string> segments = ["Day", "Week"];
+		var firstSegmentedControl = new SegmentedControl { Segments = segments, SelectedIndex = 1 };
+		SegmentedControl? secondSegmentedControl = null;
+		firstSegmentedControl.SelectionChanged += (_, e) =>
+		{
+			if (e.SelectedIndex is 2 && secondSegmentedControl is null)
+			{
+				segments.Insert(0, "Minute");
+				secondSegmentedControl = new SegmentedControl { Segments = segments, SelectedIndex = 3 };
+			}
+		};
+
+		segments.Insert(0, "Hour");
+
+		Assert.NotNull(secondSegmentedControl);
+		Assert.Equal(3, firstSegmentedControl.SelectedIndex);
+		Assert.Equal(3, secondSegmentedControl.SelectedIndex);
+	}
+
+	[Fact]
+	public void ControlThatAnEarlierSubscriberGivesTheChangedSegmentsKeepsItsSelection()
+	{
+		ObservableCollection<string> segments = ["Day", "Week"];
+		var lateSegmentedControl = new SegmentedControl { Segments = ["A", "B", "C"], SelectedIndex = 1 };
+		segments.CollectionChanged += (_, _) => lateSegmentedControl.Segments = segments;
+		var firstSegmentedControl = new SegmentedControl { Segments = segments };
+
+		segments.Insert(0, "Hour");
+
+		Assert.Equal(1, lateSegmentedControl.SelectedIndex);
+		Assert.Equal("Day", segments[lateSegmentedControl.SelectedIndex]);
+	}
+
+	[Fact]
+	public void SelectionOfAnotherControlFollowsAnInsertAndARemovalThatASelectionChangedHandlerQueues()
+	{
+		ObservableCollection<string> segments = ["Day", "Week", "Month"];
+		var firstSegmentedControl = new SegmentedControl { Segments = segments, SelectedIndex = 0 };
+		var secondSegmentedControl = new SegmentedControl { Segments = segments, SelectedIndex = 2 };
+		firstSegmentedControl.SelectionChanged += (_, e) =>
+		{
+			if (e.SelectedIndex is 1)
+			{
+				segments.RemoveAt(2);
+			}
+		};
+
+		segments.Insert(0, "Hour");
+
+		Assert.Equal(["Hour", "Day", "Month"], segments);
+		Assert.Equal(1, firstSegmentedControl.SelectedIndex);
+		Assert.Equal(2, secondSegmentedControl.SelectedIndex);
+	}
+
+	[Fact]
+	public void ControlThatLeavesAndGetsTheSegmentsBackDuringANotificationKeepsOneSubscription()
+	{
+		ObservableCollection<string> segments = ["Day", "Week"];
+		var segmentedControl = new SegmentedControl { Segments = segments, SelectedIndex = 1 };
+		var shouldLeaveAndComeBack = true;
+		var shouldChangeTheSegments = false;
+		segmentedControl.SelectionChanged += (_, _) =>
+		{
+			if (shouldLeaveAndComeBack)
+			{
+				shouldLeaveAndComeBack = false;
+				segments.Add("Month");
+				segmentedControl.Segments = [];
+				segmentedControl.Segments = segments;
+			}
+			else if (shouldChangeTheSegments)
+			{
+				shouldChangeTheSegments = false;
+
+				// ObservableCollection allows a change during its notification only while it has a single subscriber
+				segments.Add("Year");
+			}
+		};
+		segments.Insert(0, "Hour");
+		var otherSegmentedControl = new SegmentedControl { Segments = segments };
+		segmentedControl.SelectedIndex = 0;
+		shouldChangeTheSegments = true;
+
+		segments.Insert(0, "Minute");
+
+		Assert.Equal(["Minute", "Hour", "Day", "Week", "Month", "Year"], segments);
+		Assert.Equal(1, segmentedControl.SelectedIndex);
+	}
+
+	[Fact]
+	public void SelectionOfAnotherControlFollowsAnInsertThatASelectionChangedHandlerUndoes()
+	{
+		ObservableCollection<string> segments = ["Day", "Week"];
+		var firstSegmentedControl = new SegmentedControl { Segments = segments, SelectedIndex = 0 };
+		var secondSegmentedControl = new SegmentedControl { Segments = segments, SelectedIndex = 1 };
+		firstSegmentedControl.SelectionChanged += (_, e) =>
+		{
+			if (e.SelectedIndex is 1)
+			{
+				segments.RemoveAt(0);
+			}
+		};
+
+		segments.Insert(0, "Hour");
+
+		Assert.Equal(["Day", "Week"], segments);
+		Assert.Equal(0, firstSegmentedControl.SelectedIndex);
+		Assert.Equal(1, secondSegmentedControl.SelectedIndex);
+	}
+
+	[Fact]
+	public void SelectionFollowsRemovalsThatASelectionChangedHandlerQueuesAfterAReset()
+	{
+		var segments = new ReplaceableSegments(["A", "B", "C", "D"]);
+		var clearedSegmentedControl = new SegmentedControl { Segments = segments, SelectedIndex = 3 };
+		var segmentedControl = new SegmentedControl { Segments = segments, SelectedIndex = 2 };
+		clearedSegmentedControl.SelectionChanged += (_, e) =>
+		{
+			if (e.SelectedIndex is -1)
+			{
+				segments.RemoveAt(0);
+				segments.RemoveAt(0);
+			}
+		};
+
+		segments.ResetTo(["A", "B", "C"]);
+
+		Assert.Equal(["C"], segments);
+		Assert.Equal(0, segmentedControl.SelectedIndex);
+	}
+
+	[Fact]
+	public void SelectedIndexThatASelectionChangedHandlerSetsAfterQueuingInsertsIsKept()
+	{
+		ObservableCollection<string> segments = ["Day", "Week"];
+		var segmentedControl = new SegmentedControl { Segments = segments, SelectedIndex = 0 };
+		var hasChangedTheSegments = false;
+		segmentedControl.SelectionChanged += (_, e) =>
+		{
+			if (e.SelectedIndex is 1 && !hasChangedTheSegments)
+			{
+				hasChangedTheSegments = true;
+				segments.Insert(0, "Hour");
+				segments.Insert(0, "Minute");
+				segmentedControl.SelectedIndex = 0;
+			}
+		};
+
+		segments.Insert(0, "Second");
+
+		Assert.Equal(["Minute", "Hour", "Second", "Day", "Week"], segments);
+		Assert.Equal(0, segmentedControl.SelectedIndex);
 	}
 
 	[Fact]
@@ -469,6 +697,17 @@ public class SegmentedControlTests : BaseViewTest
 			}
 
 			OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, newSegments.ToList(), oldSegments, index));
+		}
+
+		public void ResetTo(IEnumerable<string> segments)
+		{
+			Items.Clear();
+			foreach (var segment in segments)
+			{
+				Items.Add(segment);
+			}
+
+			OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 		}
 	}
 
