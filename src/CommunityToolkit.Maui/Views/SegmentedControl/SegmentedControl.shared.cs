@@ -13,11 +13,6 @@ namespace CommunityToolkit.Maui.Views;
 /// </summary>
 public partial class SegmentedControl : View, ISegmentedControl
 {
-	// The notification for which a control publishes the selection it moved, through a TwoWay source shared with other controls that may not
-	// have received that notification yet
-	[ThreadStatic]
-	static (INotifyCollectionChanged Segments, int NotificationNumber)? publishedSelectionNotification;
-
 	readonly WeakEventManager weakEventManager = new();
 
 	// SelectedIndex values that the control has set but .NET MAUI hasn't applied yet: a value set while SelectedIndex is being set, for example by
@@ -64,6 +59,10 @@ public partial class SegmentedControl : View, ISegmentedControl
 	/// <remarks>
 	/// When the collection implements <see cref="INotifyCollectionChanged"/>, such as an <see cref="System.Collections.ObjectModel.ObservableCollection{T}"/>,
 	/// the control updates its segments when the collection changes. A <see langword="null"/> value is converted to an empty list.
+	/// A <see cref="INotifyCollectionChanged.CollectionChanged"/> handler that subscribed before any SegmentedControl, and gives the collection or
+	/// a new <see cref="SelectedIndex"/> to a SegmentedControl, runs before the control learns about the change. The control then tells that the
+	/// change is already included from the text of the segments, which a move between segments with the same text doesn't change: dispatch such
+	/// an assignment.
 	/// </remarks>
 	[AllowNull]
 	[BindableProperty(PropertyChangedMethodName = nameof(OnSegmentsPropertyChanged), CoerceValueMethodName = nameof(CoerceSegments), DefaultValueCreatorMethodName = nameof(CreateDefaultSegments))]
@@ -220,40 +219,22 @@ public partial class SegmentedControl : View, ISegmentedControl
 
 		trackedSelectedIndex = selectedIndex;
 
-		if (publishedSelectionNotification is (var publishedSegments, var publishedNotificationNumber)
-			&& ReferenceEquals(Segments, publishedSegments)
-			&& publishedNotificationNumber != processedNotificationNumber)
+		// A SelectedIndex set by the app, or by another control that shares a TwoWay source, refers to the live items, which include the
+		// notifications that this control hasn't processed yet: the ones the notifier has numbered, and one that it hasn't received yet because a
+		// CollectionChanged handler of the app runs before it. This control doesn't move the index again for them.
+		if (Segments is INotifyCollectionChanged segments
+			&& SegmentsNotifier.TryGetLatestNotificationNumber(segments, out var latestNotificationNumber)
+			&& latestNotificationNumber > processedNotificationNumber)
 		{
-			notificationNumberReflectedBySelectedIndex = publishedNotificationNumber;
+			notificationNumberReflectedBySelectedIndex = latestNotificationNumber;
 		}
 		else if (!Segments.SequenceEqual(knownSegments))
 		{
-			// The app set SelectedIndex for segments that already include changes this control hasn't processed: the notifications the notifier has
-			// queued, or one that it hasn't received yet because a CollectionChanged handler of the app runs before it
-			notificationNumberReflectedBySelectedIndex = Segments is INotifyCollectionChanged segments
-				&& SegmentsNotifier.TryGetLatestNotificationNumber(segments, out var latestNotificationNumber)
-				&& latestNotificationNumber > processedNotificationNumber
-					? latestNotificationNumber
-					: processedNotificationNumber + 1;
+			notificationNumberReflectedBySelectedIndex = processedNotificationNumber + 1;
 		}
 		else
 		{
 			notificationNumberReflectedBySelectedIndex = null;
-		}
-	}
-
-	void PublishSelectedIndexAfterCollectionChange(int selectedIndex, INotifyCollectionChanged segments, int notificationNumber)
-	{
-		var previousPublishedSelectionNotification = publishedSelectionNotification;
-		publishedSelectionNotification = (segments, notificationNumber);
-
-		try
-		{
-			SetSelectedIndexFromControl(selectedIndex);
-		}
-		finally
-		{
-			publishedSelectionNotification = previousPublishedSelectionNotification;
 		}
 	}
 
@@ -313,7 +294,7 @@ public partial class SegmentedControl : View, ISegmentedControl
 
 		if (hasSelectionToPublish && !notifier.HasQueuedNotifications)
 		{
-			PublishSelectedIndexAfterCollectionChange(trackedSelectedIndex, segments, notificationNumber);
+			SetSelectedIndexFromControl(trackedSelectedIndex);
 		}
 
 		// The live items already include the queued notifications: the platform view is rebuilt once, after the last one, so that the focus follows
@@ -381,12 +362,14 @@ public partial class SegmentedControl : View, ISegmentedControl
 			}
 		}
 
+		bool IsCurrentNotifier(INotifyCollectionChanged segments) => notifiers.TryGetValue(segments, out var notifier) && ReferenceEquals(notifier, this);
+
 		void Unsubscribe(INotifyCollectionChanged segments)
 		{
 			segments.CollectionChanged -= OnCollectionChanged;
 
 			// A control that left during a delivery and came back has a new notifier, which stays
-			if (notifiers.TryGetValue(segments, out var notifier) && ReferenceEquals(notifier, this))
+			if (IsCurrentNotifier(segments))
 			{
 				notifiers.Remove(segments);
 			}
@@ -447,6 +430,13 @@ public partial class SegmentedControl : View, ISegmentedControl
 
 			foreach (var segmentedControl in segmentedControls)
 			{
+				// A SelectionChanged handler can make the controls leave the collection and come back, to a new notifier, which numbers its own
+				// notifications: this one stops delivering
+				if (!IsCurrentNotifier(segments))
+				{
+					return false;
+				}
+
 				segmentedControl.OnSegmentsCollectionChanged(segments, e, deliveredNotificationNumber, segmentsAfterChange, this);
 			}
 

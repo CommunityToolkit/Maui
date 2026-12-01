@@ -545,6 +545,55 @@ public class SegmentedControlTests : BaseViewTest
 	}
 
 	[Fact]
+	public void SelectedIndexThatAHandlerSetsOnAnotherControlAfterQueuingAnInsertIsKept()
+	{
+		ObservableCollection<string> segments = ["Day", "Week"];
+		var firstSegmentedControl = new SegmentedControl { Segments = segments, SelectedIndex = 0 };
+		var secondSegmentedControl = new SegmentedControl { Segments = segments, SelectedIndex = 1 };
+		var hasChangedTheSegments = false;
+		firstSegmentedControl.SelectionChanged += (_, _) =>
+		{
+			if (!hasChangedTheSegments)
+			{
+				hasChangedTheSegments = true;
+				segments.Insert(0, "Minute");
+				secondSegmentedControl.SelectedIndex = 0;
+			}
+		};
+
+		segments.Insert(0, "Hour");
+
+		Assert.Equal(["Minute", "Hour", "Day", "Week"], segments);
+		Assert.Equal(0, secondSegmentedControl.SelectedIndex);
+		Assert.Equal(2, firstSegmentedControl.SelectedIndex);
+	}
+
+	[Fact]
+	public void ControlThatLeavesAndRejoinsTheSegmentsDuringANotificationFollowsLaterChanges()
+	{
+		ObservableCollection<string> segments = ["Day", "Week", "Month"];
+		var firstSegmentedControl = new SegmentedControl { Segments = segments, SelectedIndex = 0 };
+		var secondSegmentedControl = new SegmentedControl { Segments = segments, SelectedIndex = 2 };
+		var hasRejoined = false;
+		firstSegmentedControl.SelectionChanged += (_, _) =>
+		{
+			if (!hasRejoined)
+			{
+				hasRejoined = true;
+				firstSegmentedControl.Segments = [];
+				secondSegmentedControl.Segments = [];
+				secondSegmentedControl.Segments = segments;
+				secondSegmentedControl.SelectedIndex = 3;
+			}
+		};
+
+		segments.Insert(0, "Hour");
+		segments.Remove("Month");
+
+		Assert.Equal(-1, secondSegmentedControl.SelectedIndex);
+	}
+
+	[Fact]
 	public void SegmentsThatASelectionChangedHandlerInsertsKeepTheSelectedSegment()
 	{
 		ObservableCollection<string> segments = ["Day", "Week"];

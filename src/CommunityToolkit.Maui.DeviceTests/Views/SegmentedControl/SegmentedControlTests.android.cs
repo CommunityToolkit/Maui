@@ -10,8 +10,8 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class SegmentedControlTests
 {
-	static readonly int[] checkedEnabledState = [Android.Resource.Attribute.StateChecked, Android.Resource.Attribute.StateEnabled];
-	static readonly int[] uncheckedEnabledState = [Android.Resource.Attribute.StateEnabled];
+	static readonly int[] checkedEnabledState = [Android.Resource.Attribute.StateChecked, Android.Resource.Attribute.StateEnabled, Android.Resource.Attribute.StateCheckable];
+	static readonly int[] uncheckedEnabledState = [Android.Resource.Attribute.StateEnabled, Android.Resource.Attribute.StateCheckable];
 	static readonly int[] checkedDisabledState = [Android.Resource.Attribute.StateChecked];
 	static readonly int[] uncheckedDisabledState = [];
 
@@ -44,12 +44,20 @@ public partial class SegmentedControlTests
 			Assert.Equal(GetColor(defaultTextColors, uncheckedDisabledState), GetColor(textColors, uncheckedDisabledState));
 			Assert.Equal(GetColor(defaultTextColors, checkedDisabledState), GetColor(textColors, checkedDisabledState));
 			Assert.Equal(ToArgb(Colors.Red), GetColor(backgroundTint, checkedEnabledState));
-			Assert.Equal(defaultBackgroundTint.DefaultColor, GetColor(backgroundTint, uncheckedEnabledState));
+			Assert.Equal(GetColor(defaultBackgroundTint, uncheckedEnabledState), GetColor(backgroundTint, uncheckedEnabledState));
 			Assert.Equal(GetColor(defaultBackgroundTint, uncheckedDisabledState), GetColor(backgroundTint, uncheckedDisabledState));
 			Assert.Equal(GetColor(defaultBackgroundTint, checkedDisabledState), GetColor(backgroundTint, checkedDisabledState));
 
 			view.SelectedTextColor = null;
 			Assert.Equal(ToArgb(Colors.Blue), GetColor(Assert.IsType<ColorStateList>(GetPlatformSegmentButtons(handler)[0].TextColors), checkedEnabledState));
+
+			// Without TextColor, unselected segments keep the palette's enabled color, not its catch-all color
+			view.TextColor = null;
+			view.SelectedTextColor = Colors.White;
+			textColors = Assert.IsType<ColorStateList>(GetPlatformSegmentButtons(handler)[0].TextColors);
+			Assert.Equal(ToArgb(Colors.White), GetColor(textColors, checkedEnabledState));
+			Assert.Equal(GetColor(defaultTextColors, uncheckedEnabledState), GetColor(textColors, uncheckedEnabledState));
+			view.SelectedTextColor = null;
 
 			view.TextColor = null;
 			view.SelectedSegmentColor = null;

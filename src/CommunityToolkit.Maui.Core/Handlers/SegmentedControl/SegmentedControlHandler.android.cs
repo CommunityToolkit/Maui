@@ -15,6 +15,10 @@ public partial class SegmentedControlHandler
 	static readonly int[] checkedState = [Android.Resource.Attribute.StateChecked];
 	static readonly int[] defaultState = [];
 
+	// The states of an enabled segment, to read the colors of the palette: its catch-all color can be the disabled color
+	static readonly int[] checkedEnabledState = [Android.Resource.Attribute.StateChecked, Android.Resource.Attribute.StateEnabled, Android.Resource.Attribute.StateCheckable];
+	static readonly int[] uncheckedEnabledState = [Android.Resource.Attribute.StateEnabled, Android.Resource.Attribute.StateCheckable];
+
 	readonly List<SegmentButton> segmentButtons = [];
 
 	bool isUpdatingPlatformSegments;
@@ -60,8 +64,8 @@ public partial class SegmentedControlHandler
 
 		// The first matching state wins, so the checked and disabled state comes before the disabled state: a disabled control still shows its selection
 		var checkedDisabledArgb = defaultColors?.GetColorForState(checkedDisabledState, new Android.Graphics.Color(disabledArgb)) ?? disabledArgb;
-		var checkedArgb = checkedColor?.ToPlatform().ToArgb() ?? defaultColors?.GetColorForState(checkedState, new Android.Graphics.Color(defaultColor)) ?? defaultColor;
-		var uncheckedArgb = uncheckedColor?.ToPlatform().ToArgb() ?? defaultColor;
+		var checkedArgb = checkedColor?.ToPlatform().ToArgb() ?? defaultColors?.GetColorForState(checkedEnabledState, new Android.Graphics.Color(defaultColor)) ?? defaultColor;
+		var uncheckedArgb = uncheckedColor?.ToPlatform().ToArgb() ?? defaultColors?.GetColorForState(uncheckedEnabledState, new Android.Graphics.Color(defaultColor)) ?? defaultColor;
 
 		return new ColorStateList([checkedDisabledState, disabledState, checkedState, defaultState], [checkedDisabledArgb, disabledArgb, checkedArgb, uncheckedArgb]);
 	}
