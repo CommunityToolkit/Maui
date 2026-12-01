@@ -637,6 +637,30 @@ public class SegmentedControlTests : BaseViewTest
 	}
 
 	[Fact]
+	public void HandlerUpdatesTheSegmentsOnceAfterTheChangesThatASelectionChangedHandlerQueues()
+	{
+		ObservableCollection<string> segments = ["A", "B", "C", "D"];
+		var segmentedControl = new SegmentedControl { Segments = segments, SelectedIndex = 2 };
+		var handler = CreateViewHandler<MockSegmentedControlHandler>(segmentedControl);
+		var segmentsMapCount = handler.SegmentsMapCount;
+		var hasChangedTheSegments = false;
+		segmentedControl.SelectionChanged += (_, _) =>
+		{
+			if (!hasChangedTheSegments)
+			{
+				hasChangedTheSegments = true;
+				segments.RemoveAt(1);
+			}
+		};
+
+		segments.Insert(0, "X");
+
+		Assert.Equal(segmentsMapCount + 1, handler.SegmentsMapCount);
+		Assert.Equal(["X", "B", "C", "D"], handler.LastMappedSegments);
+		Assert.Equal(2, segmentedControl.SelectedIndex);
+	}
+
+	[Fact]
 	public void ReplacedCollectionNoLongerUpdatesTheHandler()
 	{
 		ObservableCollection<string> oldSegments = ["Day", "Week"];

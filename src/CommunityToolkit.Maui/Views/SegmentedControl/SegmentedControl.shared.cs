@@ -316,7 +316,12 @@ public partial class SegmentedControl : View, ISegmentedControl
 			PublishSelectedIndexAfterCollectionChange(trackedSelectedIndex, segments, notificationNumber);
 		}
 
-		Handler?.UpdateValue(nameof(ISegmentedControl.Segments));
+		// The live items already include the queued notifications: the platform view is rebuilt once, after the last one, so that the focus follows
+		// all of their changes. Checked after publishing, because a SelectionChanged handler can queue another notification.
+		if (!notifier.HasQueuedNotifications)
+		{
+			Handler?.UpdateValue(nameof(ISegmentedControl.Segments));
+		}
 	}
 
 	// One subscription for each collection, shared by the controls that show it. It numbers the notifications, so that a control can tell
