@@ -13,6 +13,8 @@ public partial class SegmentedControl : View, ISegmentedControl
 	readonly WeakEventManager weakEventManager = new();
 	readonly SegmentsCollectionChangedListener segmentsCollectionChangedListener;
 
+	int segmentCount;
+
 	/// <summary>
 	/// Initializes a new instance of <see cref="SegmentedControl"/>.
 	/// </summary>
@@ -46,7 +48,9 @@ public partial class SegmentedControl : View, ISegmentedControl
 	/// </summary>
 	/// <remarks>
 	/// The default binding mode is <see cref="BindingMode.TwoWay"/>. A value below -1, or a value that is not an index of <see cref="Segments"/>
-	/// once it has segments, is converted to -1. A value set before <see cref="Segments"/>, as XAML may do, selects its segment once the segments are set.
+	/// once it has segments, is converted to -1. A value set while <see cref="Segments"/> is empty, as XAML or a binding may do before the segments
+	/// arrive, selects its segment once the segments are set or added. When segments are inserted, removed or moved, the index follows the
+	/// selected segment, and it becomes -1 when the selected segment is removed.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.TwoWay, PropertyChangedMethodName = nameof(OnSelectedIndexPropertyChanged), CoerceValueMethodName = nameof(CoerceSelectedIndex))]
 	public partial int SelectedIndex { get; set; } = -1;
@@ -99,7 +103,15 @@ public partial class SegmentedControl : View, ISegmentedControl
 			newSegments.CollectionChanged += segmentedControl.segmentsCollectionChangedListener.OnCollectionChanged;
 		}
 
-		segmentedControl.ClearSelectedIndexIfItIsNotASegment();
+		var wasSelectedIndexPending = segmentedControl.IsSelectedIndexPending();
+		segmentedControl.segmentCount = segmentedControl.Segments.Count;
+
+		// An empty collection keeps a pending selection, because a bound collection is often assigned before its items are added
+		var shouldKeepPendingSelectedIndex = wasSelectedIndexPending && segmentedControl.segmentCount is 0;
+		if (!shouldKeepPendingSelectedIndex && segmentedControl.SelectedIndex >= segmentedControl.segmentCount)
+		{
+			segmentedControl.SelectedIndex = -1;
+		}
 	}
 
 	static void OnSelectedIndexPropertyChanged(BindableObject bindable, object oldValue, object newValue)
@@ -108,17 +120,61 @@ public partial class SegmentedControl : View, ISegmentedControl
 		segmentedControl.weakEventManager.HandleEvent(segmentedControl, new SegmentedControlSelectionChangedEventArgs((int)oldValue, (int)newValue), nameof(SelectionChanged));
 	}
 
-	void ClearSelectedIndexIfItIsNotASegment()
+	static int GetSelectedIndexAfterCollectionChange(int selectedIndex, int segmentCount, NotifyCollectionChangedEventArgs e)
 	{
-		if (SelectedIndex >= Segments.Count)
+		var selectedIndexAfterChange = e switch
 		{
-			SelectedIndex = -1;
-		}
+			{ Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0, NewItems: not null } when e.NewStartingIndex <= selectedIndex
+				=> selectedIndex + e.NewItems.Count,
+			{ Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 }
+				=> selectedIndex,
+			{ Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0, OldItems: not null }
+				=> GetSelectedIndexAfterRemove(selectedIndex, e.OldStartingIndex, e.OldItems.Count),
+			{ Action: NotifyCollectionChangedAction.Move, OldStartingIndex: >= 0, NewStartingIndex: >= 0, OldItems: not null }
+				=> GetSelectedIndexAfterMove(selectedIndex, e.OldStartingIndex, e.NewStartingIndex, e.OldItems.Count),
+
+			// Replace keeps the positions of the segments; Reset, and a change without indexes, keep the index if it is still a segment, as replacing Segments does
+			_ => selectedIndex,
+		};
+
+		return selectedIndexAfterChange < segmentCount ? selectedIndexAfterChange : -1;
 	}
 
-	void OnSegmentsCollectionChanged()
+	static int GetSelectedIndexAfterRemove(int selectedIndex, int removedStartingIndex, int removedCount)
 	{
-		ClearSelectedIndexIfItIsNotASegment();
+		if (selectedIndex < removedStartingIndex)
+		{
+			return selectedIndex;
+		}
+
+		return selectedIndex < removedStartingIndex + removedCount ? -1 : selectedIndex - removedCount;
+	}
+
+	static int GetSelectedIndexAfterMove(int selectedIndex, int oldStartingIndex, int newStartingIndex, int movedCount)
+	{
+		if (selectedIndex >= oldStartingIndex && selectedIndex < oldStartingIndex + movedCount)
+		{
+			return newStartingIndex + (selectedIndex - oldStartingIndex);
+		}
+
+		var selectedIndexAfterRemove = selectedIndex < oldStartingIndex ? selectedIndex : selectedIndex - movedCount;
+
+		return selectedIndexAfterRemove < newStartingIndex ? selectedIndexAfterRemove : selectedIndexAfterRemove + movedCount;
+	}
+
+	// A selected index that is not yet a segment can only have been set while Segments was empty: it waits for its segment to be added
+	bool IsSelectedIndexPending() => SelectedIndex >= segmentCount;
+
+	void OnSegmentsCollectionChanged(NotifyCollectionChangedEventArgs e)
+	{
+		var wasSelectedIndexPending = IsSelectedIndexPending();
+		segmentCount = Segments.Count;
+
+		if (!wasSelectedIndexPending && SelectedIndex >= 0)
+		{
+			SelectedIndex = GetSelectedIndexAfterCollectionChange(SelectedIndex, segmentCount, e);
+		}
+
 		Handler?.UpdateValue(nameof(ISegmentedControl.Segments));
 	}
 
@@ -131,7 +187,7 @@ public partial class SegmentedControl : View, ISegmentedControl
 		{
 			if (segmentedControlReference.TryGetTarget(out var target))
 			{
-				target.OnSegmentsCollectionChanged();
+				target.OnSegmentsCollectionChanged(e);
 			}
 			else if (sender is INotifyCollectionChanged segments)
 			{

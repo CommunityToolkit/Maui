@@ -94,6 +94,7 @@ public partial class SegmentedControlHandler
 				{
 					Id = AView.GenerateViewId(),
 					Text = segment,
+					Enabled = view.IsEnabled,
 				};
 
 				segmentButtons.Add(new SegmentButton(button, button.TextColors, button.BackgroundTintList));
@@ -137,6 +138,14 @@ public partial class SegmentedControlHandler
 			button.BackgroundTintList = view.SelectedSegmentColor is null
 				? segmentButton.DefaultBackgroundTintList
 				: CreateColorStateList(segmentButton.DefaultBackgroundTintList, view.SelectedSegmentColor, null);
+		}
+	}
+
+	partial void UpdateIsEnabled(ISegmentedControl view)
+	{
+		foreach (var segmentButton in segmentButtons)
+		{
+			segmentButton.Button.Enabled = view.IsEnabled;
 		}
 	}
 

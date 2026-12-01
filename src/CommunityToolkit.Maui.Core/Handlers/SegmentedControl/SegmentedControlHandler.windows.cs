@@ -43,4 +43,9 @@ public partial class SegmentedControlHandler
 	{
 		PlatformView.SetColors(view.TextColor, view.SelectedTextColor, view.SelectedSegmentColor);
 	}
+
+	partial void UpdateIsEnabled(ISegmentedControl view)
+	{
+		PlatformView.AreSegmentsEnabled = view.IsEnabled;
+	}
 }

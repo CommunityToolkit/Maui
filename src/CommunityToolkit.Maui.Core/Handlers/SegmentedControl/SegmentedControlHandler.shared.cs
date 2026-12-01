@@ -28,6 +28,7 @@ public partial class SegmentedControlHandler : ViewHandler<ISegmentedControl, Pl
 		[nameof(ISegmentedControl.TextColor)] = MapTextColor,
 		[nameof(ISegmentedControl.SelectedTextColor)] = MapSelectedTextColor,
 		[nameof(ISegmentedControl.SelectedSegmentColor)] = MapSelectedSegmentColor,
+		[nameof(IView.IsEnabled)] = MapIsEnabled,
 	};
 
 	/// <summary>
@@ -125,6 +126,23 @@ public partial class SegmentedControlHandler : ViewHandler<ISegmentedControl, Pl
 		handler.UpdateColors(view);
 	}
 
+	/// <summary>
+	/// Enables or disables the platform view and each of its segments, following <see cref="IView.IsEnabled"/>.
+	/// </summary>
+	/// <param name="handler">An instance of <see cref="SegmentedControlHandler"/>.</param>
+	/// <param name="view">An instance of <see cref="ISegmentedControl"/>.</param>
+	/// <exception cref="ArgumentNullException">Thrown when <paramref name="handler"/> or <paramref name="view"/> is <see langword="null"/>.</exception>
+	public static void MapIsEnabled(SegmentedControlHandler handler, ISegmentedControl view)
+	{
+		ArgumentNullException.ThrowIfNull(handler);
+		ArgumentNullException.ThrowIfNull(view);
+
+		ViewHandler.MapIsEnabled(handler, view);
+
+		// The Android and Windows segments are child views, which the platform view's enabled state doesn't reach
+		handler.UpdateIsEnabled(view);
+	}
+
 	static bool IsInRange(int index, int count) => index >= 0 && index < count;
 
 	partial void UpdateSegments(ISegmentedControl view);
@@ -132,4 +150,6 @@ public partial class SegmentedControlHandler : ViewHandler<ISegmentedControl, Pl
 	partial void UpdateSelectedIndex(ISegmentedControl view);
 
 	partial void UpdateColors(ISegmentedControl view);
+
+	partial void UpdateIsEnabled(ISegmentedControl view);
 }

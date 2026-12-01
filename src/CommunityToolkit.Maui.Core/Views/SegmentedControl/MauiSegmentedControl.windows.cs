@@ -34,6 +34,7 @@ public partial class MauiSegmentedControl : StackPanel
 	Color? selectedTextColor;
 	Color? selectedSegmentColor;
 	bool isUpdatingSegments;
+	bool areSegmentsEnabled = true;
 
 	/// <summary>
 	/// Initializes a new instance of <see cref="MauiSegmentedControl"/>.
@@ -52,6 +53,26 @@ public partial class MauiSegmentedControl : StackPanel
 	/// Gets the index of the selected segment, or -1 when no segment is selected.
 	/// </summary>
 	public int SelectedIndex { get; private set; } = -1;
+
+	/// <summary>
+	/// Gets or sets whether the user can select the segments, including the segments that <see cref="SetSegments"/> creates later. The default is <see langword="true"/>.
+	/// </summary>
+	/// <remarks>
+	/// A <see cref="StackPanel"/> is not a <see cref="Control"/>, so it has no enabled state of its own to pass on to its segments.
+	/// </remarks>
+	public bool AreSegmentsEnabled
+	{
+		get => areSegmentsEnabled;
+		set
+		{
+			areSegmentsEnabled = value;
+
+			foreach (var segmentButton in segmentButtons)
+			{
+				segmentButton.IsEnabled = value;
+			}
+		}
+	}
 
 	/// <summary>
 	/// Replaces the segments and selects the segment at <paramref name="selectedIndex"/>, or no segment when it is out of range.
@@ -145,6 +166,7 @@ public partial class MauiSegmentedControl : StackPanel
 				{
 					Content = segments[index],
 					CornerRadius = GetSegmentCornerRadius(index, segments.Count),
+					IsEnabled = areSegmentsEnabled,
 				};
 
 				if (toggleButtonStyle is not null)

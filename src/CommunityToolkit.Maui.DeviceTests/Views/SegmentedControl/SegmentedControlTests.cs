@@ -127,4 +127,31 @@ public partial class SegmentedControlTests : CommunityToolkitHandlerTestBase
 		Assert.Equal(1, view.SelectedIndex);
 		Assert.Equal(0, selectionChangedCount);
 	}
+
+	[Fact]
+	public async Task NativeSegmentsFollowIsEnabledIncludingSegmentsCreatedWhileDisabled()
+	{
+		SetupBuilder();
+		var view = new SegmentedControl
+		{
+			Segments = ["Day", "Week"],
+		};
+		var handler = await CreateHandlerAsync<SegmentedControlHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.All(GetPlatformSegmentEnabledStates(handler), Assert.True);
+
+			view.IsEnabled = false;
+			Assert.All(GetPlatformSegmentEnabledStates(handler), Assert.False);
+
+			view.Segments = ["Day", "Week", "Month"];
+			var segmentEnabledStatesAfterRebuild = GetPlatformSegmentEnabledStates(handler);
+			Assert.Equal(3, segmentEnabledStatesAfterRebuild.Length);
+			Assert.All(segmentEnabledStatesAfterRebuild, Assert.False);
+
+			view.IsEnabled = true;
+			Assert.All(GetPlatformSegmentEnabledStates(handler), Assert.True);
+		});
+	}
 }

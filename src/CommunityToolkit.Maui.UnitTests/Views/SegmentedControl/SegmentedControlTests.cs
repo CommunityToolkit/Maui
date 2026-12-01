@@ -95,6 +95,101 @@ public class SegmentedControlTests : BaseViewTest
 	}
 
 	[Fact]
+	public void SelectedIndexIsClearedAndSelectionChangedIsRaisedWhenANonFinalSelectedSegmentIsRemoved()
+	{
+		ObservableCollection<string> segments = ["Day", "Week", "Month"];
+		var segmentedControl = new SegmentedControl
+		{
+			Segments = segments,
+			SelectedIndex = 1,
+		};
+		SegmentedControlSelectionChangedEventArgs? selectionChangedEventArgs = null;
+		segmentedControl.SelectionChanged += (_, e) => selectionChangedEventArgs = e;
+
+		segments.Remove("Week");
+
+		Assert.Equal(-1, segmentedControl.SelectedIndex);
+		Assert.NotNull(selectionChangedEventArgs);
+		Assert.Equal(1, selectionChangedEventArgs.PreviousSelectedIndex);
+		Assert.Equal(-1, selectionChangedEventArgs.SelectedIndex);
+	}
+
+	[Fact]
+	public void SelectedIndexFollowsItsSegmentWhenOtherSegmentsAreInsertedRemovedOrMoved()
+	{
+		ObservableCollection<string> segments = ["Day", "Week", "Month"];
+		var segmentedControl = new SegmentedControl
+		{
+			Segments = segments,
+			SelectedIndex = 1,
+		};
+
+		segments.Insert(0, "Hour");
+		Assert.Equal(2, segmentedControl.SelectedIndex);
+
+		segments.Remove("Day");
+		Assert.Equal(1, segmentedControl.SelectedIndex);
+
+		segments.Move(1, 2);
+		Assert.Equal(2, segmentedControl.SelectedIndex);
+
+		segments.Move(0, 2);
+		Assert.Equal(1, segmentedControl.SelectedIndex);
+
+		Assert.Equal("Week", segments[segmentedControl.SelectedIndex]);
+	}
+
+	[Fact]
+	public void SelectedIndexIsClearedWhenTheCollectionIsCleared()
+	{
+		ObservableCollection<string> segments = ["Day", "Week", "Month"];
+		var segmentedControl = new SegmentedControl
+		{
+			Segments = segments,
+			SelectedIndex = 0,
+		};
+
+		segments.Clear();
+		segments.Add("Year");
+
+		Assert.Equal(-1, segmentedControl.SelectedIndex);
+	}
+
+	[Fact]
+	public void SelectedIndexIsClearedWhenSegmentsAreReplacedByAnEmptyCollection()
+	{
+		var segmentedControl = new SegmentedControl
+		{
+			Segments = ["Day", "Week", "Month"],
+			SelectedIndex = 0,
+		};
+
+		segmentedControl.Segments = new ObservableCollection<string>();
+
+		Assert.Equal(-1, segmentedControl.SelectedIndex);
+	}
+
+	[Fact]
+	public void SelectedIndexSetBeforeAnEmptyCollectionIsKeptUntilItsSegmentIsAdded()
+	{
+		var viewModel = new SelectedIndexViewModel { SelectedIndex = 2 };
+		ObservableCollection<string> segments = [];
+		var segmentedControl = new SegmentedControl
+		{
+			BindingContext = viewModel,
+		};
+		segmentedControl.SetBinding(SegmentedControl.SelectedIndexProperty, static (SelectedIndexViewModel source) => source.SelectedIndex, BindingMode.TwoWay);
+
+		segmentedControl.Segments = segments;
+		segments.Add("Day");
+		segments.Add("Week");
+		segments.Add("Month");
+
+		Assert.Equal(2, segmentedControl.SelectedIndex);
+		Assert.Equal(2, viewModel.SelectedIndex);
+	}
+
+	[Fact]
 	public void SelectionChangedReportsThePreviousAndNewIndex()
 	{
 		var segmentedControl = new SegmentedControl
@@ -169,5 +264,10 @@ public class SegmentedControlTests : BaseViewTest
 #pragma warning restore CS8625 // Cannot convert null literal to non-nullable reference type.
 
 		Assert.Equal("view", exception.ParamName);
+	}
+
+	internal sealed class SelectedIndexViewModel
+	{
+		public int SelectedIndex { get; set; }
 	}
 }

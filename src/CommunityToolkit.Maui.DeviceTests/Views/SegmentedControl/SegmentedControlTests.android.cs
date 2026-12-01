@@ -12,6 +12,9 @@ public partial class SegmentedControlTests
 	static string[] GetPlatformSegmentTitles(SegmentedControlHandler handler) =>
 		[.. GetPlatformSegmentButtons(handler).Select(button => button.Text ?? string.Empty)];
 
+	static bool[] GetPlatformSegmentEnabledStates(SegmentedControlHandler handler) =>
+		[.. GetPlatformSegmentButtons(handler).Select(button => handler.PlatformView.Enabled && button.Enabled)];
+
 	static int GetPlatformSelectedIndex(SegmentedControlHandler handler)
 	{
 		var checkedButtonId = handler.PlatformView.CheckedButtonId;
