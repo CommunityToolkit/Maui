@@ -7,6 +7,7 @@ using Android.Widget;
 using Microsoft.Maui.Platform;
 using AColor = Android.Graphics.Color;
 using AlertDialog = Android.App.AlertDialog;
+using AScrollView = Android.Widget.ScrollView;
 using AView = Android.Views.View;
 using Orientation = Android.Widget.Orientation;
 
@@ -19,6 +20,7 @@ namespace CommunityToolkit.Maui.Core.Views;
 public class MauiColorWell : Android.Widget.Button
 {
 	const int minimumSizeInDp = 48;
+	const int swatchInsetInDp = 4;
 
 	readonly GradientDrawable swatch = new();
 
@@ -35,7 +37,14 @@ public class MauiColorWell : Android.Widget.Button
 	{
 		swatch.SetCornerRadius(ConvertDpToPixels(6));
 		swatch.SetStroke((int)ConvertDpToPixels(1), AColor.Gray);
-		Background = swatch;
+
+		// The swatch is the foreground, not the background: .NET MAUI replaces the background drawable when the app sets a gradient Background,
+		// which would leave the swatch, and every later color, off screen. The inset lets a Background show around the swatch.
+		Foreground = new InsetDrawable(swatch, (int)ConvertDpToPixels(swatchInsetInDp));
+		Background = null;
+
+		// A foreground is drawn inside the padding, and the padding of the button style would shrink the swatch to a sliver
+		SetPadding(0, 0, 0, 0);
 
 		var minimumSize = (int)ConvertDpToPixels(minimumSizeInDp);
 		SetMinimumWidth(minimumSize);
@@ -83,6 +92,15 @@ public class MauiColorWell : Android.Widget.Button
 		}
 	}
 
+	internal bool IsPickerDialogShowing => dialog?.IsShowing is true;
+
+	/// <summary>Closes the color picker dialog, if it is open, without picking a color.</summary>
+	public void DismissPickerDialog()
+	{
+		dialog?.Dismiss();
+		dialog = null;
+	}
+
 	internal void RaiseColorPicked(Color pickedColor) => ColorPicked?.Invoke(this, pickedColor);
 
 	/// <inheritdoc/>
@@ -91,11 +109,18 @@ public class MauiColorWell : Android.Widget.Button
 		if (disposing)
 		{
 			Click -= OnClick;
-			dialog?.Dismiss();
-			dialog = null;
+			DismissPickerDialog();
 		}
 
 		base.Dispose(disposing);
+	}
+
+	static void EnableConfirmation(AlertDialog? pickerDialog, bool isEnabled)
+	{
+		if (pickerDialog?.GetButton((int)DialogButtonType.Positive) is Android.Widget.Button confirmButton)
+		{
+			confirmButton.Enabled = isEnabled;
+		}
 	}
 
 	void OnClick(object? sender, EventArgs e) => ShowPickerDialog();
@@ -107,9 +132,15 @@ public class MauiColorWell : Android.Widget.Button
 			return;
 		}
 
-		var editor = new ColorEditor(context, color, supportsAlpha);
+		AlertDialog? pickerDialog = null;
+		var editor = new ColorEditor(context, color, supportsAlpha, isValid => EnableConfirmation(pickerDialog, isValid));
+
+		// In a short window, such as landscape, split screen or with the keyboard open, the sliders and the hexadecimal field would not fit
+		var scrollView = new AScrollView(context);
+		scrollView.AddView(editor.Layout);
+
 		var builder = new AlertDialog.Builder(context);
-		builder.SetView(editor.Layout);
+		builder.SetView(scrollView);
 		builder.SetPositiveButton(Android.Resource.String.Ok, (_, _) => RaiseColorPicked(editor.Color));
 		builder.SetNegativeButton(Android.Resource.String.Cancel, (_, _) => { });
 
@@ -118,15 +149,21 @@ public class MauiColorWell : Android.Widget.Button
 			builder.SetTitle(title);
 		}
 
-		dialog = builder.Create();
-		if (dialog is null)
+		pickerDialog = builder.Create();
+		if (pickerDialog is null)
 		{
 			editor.Dispose();
+			scrollView.Dispose();
 			return;
 		}
 
-		dialog.DismissEvent += (_, _) => editor.Dispose();
-		dialog.Show();
+		dialog = pickerDialog;
+		pickerDialog.DismissEvent += (_, _) =>
+		{
+			editor.Dispose();
+			scrollView.Dispose();
+		};
+		pickerDialog.Show();
 	}
 
 	void UpdateSwatch()
@@ -151,18 +188,21 @@ public class MauiColorWell : Android.Widget.Button
 	sealed class ColorEditor : IDisposable
 	{
 		readonly bool supportsAlpha;
+		readonly Action<bool> handleValidityChanged;
 		readonly GradientDrawable preview = new();
 		readonly ChannelSlider red;
 		readonly ChannelSlider green;
 		readonly ChannelSlider blue;
 		readonly ChannelSlider? alpha;
+		readonly TextView hexLabel;
 		readonly EditText hexEditor;
 
 		bool isUpdating;
 
-		public ColorEditor(Context context, Color initialColor, bool supportsAlpha)
+		public ColorEditor(Context context, Color initialColor, bool supportsAlpha, Action<bool> handleValidityChanged)
 		{
 			this.supportsAlpha = supportsAlpha;
+			this.handleValidityChanged = handleValidityChanged;
 			Color = supportsAlpha ? initialColor : initialColor.WithAlpha(1f);
 
 			var padding = (int)(16 * (context.Resources?.DisplayMetrics?.Density ?? 1f));
@@ -186,14 +226,21 @@ public class MauiColorWell : Android.Widget.Button
 				alpha = new ChannelSlider(context, Layout, "Opacity", a, OnSliderChanged);
 			}
 
+			// A ContentDescription would replace the text of the field in TalkBack, so a label names it, as it names the sliders
 			hexEditor = new EditText(context)
 			{
-				Hint = supportsAlpha ? "#AARRGGBB" : "#RRGGBB",
+				Id = AView.GenerateViewId(),
+				Hint = HexFormat,
 				InputType = InputTypes.ClassText | InputTypes.TextFlagNoSuggestions,
-				ContentDescription = "Hexadecimal value",
+			};
+			hexLabel = new TextView(context)
+			{
+				Text = "Hexadecimal value",
+				LabelFor = hexEditor.Id,
 			};
 			hexEditor.SetSingleLine(true);
 			hexEditor.TextChanged += OnHexChanged;
+			Layout.AddView(hexLabel);
 			Layout.AddView(hexEditor);
 
 			UpdatePreviewAndHex();
@@ -203,10 +250,13 @@ public class MauiColorWell : Android.Widget.Button
 
 		public Color Color { get; private set; }
 
+		string HexFormat => supportsAlpha ? "#AARRGGBB" : "#RRGGBB";
+
 		public void Dispose()
 		{
 			hexEditor.TextChanged -= OnHexChanged;
 			hexEditor.Dispose();
+			hexLabel.Dispose();
 			red.Dispose();
 			green.Dispose();
 			blue.Dispose();
@@ -228,10 +278,21 @@ public class MauiColorWell : Android.Widget.Button
 
 		void OnHexChanged(object? sender, TextChangedEventArgs e)
 		{
-			if (isUpdating || !ColorWellHex.TryParse(hexEditor.Text, supportsAlpha, out var parsedColor))
+			if (isUpdating)
 			{
 				return;
 			}
+
+			// TalkBack reads the error of the field, and OK stays disabled, so the user can't confirm a color that differs from the text shown
+			if (!ColorWellHex.TryParse(hexEditor.Text, supportsAlpha, out var parsedColor))
+			{
+				hexEditor.Error = $"Enter a {HexFormat} value";
+				handleValidityChanged(false);
+				return;
+			}
+
+			hexEditor.Error = null;
+			handleValidityChanged(true);
 
 			Color = parsedColor;
 			parsedColor.ToRgba(out var r, out var g, out var b, out var a);
@@ -256,6 +317,9 @@ public class MauiColorWell : Android.Widget.Button
 			isUpdating = true;
 			hexEditor.Text = ColorWellHex.Format(Color, supportsAlpha);
 			isUpdating = false;
+
+			hexEditor.Error = null;
+			handleValidityChanged(true);
 		}
 	}
 

@@ -51,6 +51,14 @@ public partial class ColorWell : View, IColorWell
 	[BindableProperty]
 	public partial ICommand? ColorChangedCommand { get; set; }
 
+	// SetValueFromRenderer instead of a local value: a local value would take precedence over the Binding or Style that set Color, so later updates
+	// of the source or the Style would no longer reach the control, while a value from the handler only stays until another value replaces it
+	Color IColorWell.Color
+	{
+		get => Color;
+		set => SetValueFromRenderer(ColorProperty, value);
+	}
+
 	static object CoerceColorToTransparent(BindableObject bindable, object value) => (Color?)value ?? Colors.Transparent;
 
 	static void OnColorPropertyChanged(BindableObject bindable, object oldValue, object newValue)

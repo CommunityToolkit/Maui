@@ -11,7 +11,7 @@
     <pages:BasePage.Resources>
         <ResourceDictionary>
             <mct:ColorToHexRgbStringConverter x:Key="ColorToHexRgbStringConverter" />
-            <mct:ColorToHexRgbaStringConverter x:Key="ColorToHexRgbaStringConverter" />
+            <mct:ColorToHexArgbStringConverter x:Key="ColorToHexArgbStringConverter" />
         </ResourceDictionary>
     </pages:BasePage.Resources>
 
@@ -36,7 +36,7 @@
                 <mct:ColorWell Color="{Binding BackgroundTint}"
                                Title="Background tint" />
                 <Label VerticalOptions="Center"
-                       Text="{Binding BackgroundTint, Converter={StaticResource ColorToHexRgbaStringConverter}}" />
+                       Text="{Binding BackgroundTint, Converter={StaticResource ColorToHexArgbStringConverter}}" />
             </HorizontalStackLayout>
             <BoxView HeightRequest="40" CornerRadius="8" Color="{Binding BackgroundTint}" />
 

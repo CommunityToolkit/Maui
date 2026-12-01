@@ -45,6 +45,10 @@ public partial class ColorWellHandler : ViewHandler<IColorWell, MauiColorWell>
 	protected override void DisconnectHandler(MauiColorWell platformView)
 	{
 		platformView.ColorPicked -= OnColorPicked;
+
+		// .NET MAUI doesn't dispose the platform view when it disconnects the handler, and an open dialog could no longer update the ColorWell
+		platformView.DismissPickerDialog();
+
 		base.DisconnectHandler(platformView);
 	}
 

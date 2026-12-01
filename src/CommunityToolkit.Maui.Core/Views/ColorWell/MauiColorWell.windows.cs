@@ -1,5 +1,4 @@
 ﻿using Microsoft.Maui.Platform;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
@@ -41,12 +40,10 @@ public partial class MauiColorWell : Button
 	/// <summary>Gets the color picker that the flyout shows.</summary>
 	public ColorPicker Picker { get; }
 
-	/// <summary>Shows a color in the swatch and in the accessible description of the button.</summary>
+	/// <summary>Shows a color in the swatch.</summary>
 	/// <param name="color">The color to show.</param>
-	/// <param name="includeAlpha">Whether the description includes the opacity.</param>
-	public void UpdateSwatch(Color color, bool includeAlpha)
+	public void UpdateSwatch(Color color)
 	{
 		swatch.Fill = new SolidColorBrush(color.ToWindowsColor());
-		AutomationProperties.SetHelpText(this, ColorWellHex.Format(color, includeAlpha));
 	}
 }

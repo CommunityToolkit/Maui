@@ -38,4 +38,24 @@ public partial class ColorWellTests
 		handler.PlatformView.SelectedColor = color.ToPlatform();
 		handler.PlatformView.SendActionForControlEvents(UIControlEvent.ValueChanged);
 	}
+
+	[Fact]
+	public async Task SemanticDescriptionTakesPrecedenceOverTheTitle()
+	{
+		SetupBuilder();
+		var colorWell = new ColorWell { Title = "Accent color" };
+		SemanticProperties.SetDescription(colorWell, "Brand color");
+
+		var handler = await CreateHandlerAsync<ColorWellHandler>(colorWell);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			colorWell.Title = "Theme color";
+			Assert.Equal("Theme color", handler.PlatformView.Title);
+			Assert.Equal("Brand color", handler.PlatformView.AccessibilityLabel);
+
+			colorWell.ClearValue(SemanticProperties.DescriptionProperty);
+			Assert.Equal("Theme color", handler.PlatformView.AccessibilityLabel);
+		});
+	}
 }

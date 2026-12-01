@@ -18,7 +18,7 @@ public partial class ColorWellHandler : ViewHandler<IColorWell, UIColorWell>
 	public static void MapTitle(ColorWellHandler handler, IColorWell colorWell)
 	{
 		handler.PlatformView.Title = colorWell.Title;
-		handler.PlatformView.AccessibilityLabel = colorWell.Title;
+		handler.UpdateAccessibilityDefaults(colorWell);
 	}
 
 	/// <summary>Maps <see cref="IColorWell.Color"/>.</summary>
@@ -54,6 +54,11 @@ public partial class ColorWellHandler : ViewHandler<IColorWell, UIColorWell>
 		// UIColorPickerViewController can return extended sRGB components outside of 0 to 1 for wide gamut (Display P3) colors
 		platformColor.GetRGBA(out var red, out var green, out var blue, out var alpha);
 		return ClampToStandardRange((float)red, (float)green, (float)blue, (float)alpha, supportsAlpha);
+	}
+
+	partial void UpdateAccessibilityDefaults(IColorWell colorWell)
+	{
+		PlatformView.AccessibilityLabel = GetAccessibleName(colorWell);
 	}
 
 	// Subscribing a handler method to UIColorWell.ValueChanged would make the UIColorWell keep the handler, and the view, alive

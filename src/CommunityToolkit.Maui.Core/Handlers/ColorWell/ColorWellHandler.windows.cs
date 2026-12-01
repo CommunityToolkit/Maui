@@ -19,20 +19,20 @@ public partial class ColorWellHandler : ViewHandler<IColorWell, MauiColorWell>
 		picker.IsAlphaEnabled = colorWell.SupportsAlpha;
 		picker.IsAlphaSliderVisible = colorWell.SupportsAlpha;
 		picker.IsAlphaTextInputVisible = colorWell.SupportsAlpha;
-		handler.PlatformView.UpdateSwatch(colorWell.Color, colorWell.SupportsAlpha);
+		handler.UpdateAccessibilityDefaults(colorWell);
 	}
 
 	/// <summary>Maps <see cref="IColorWell.Title"/>.</summary>
 	public static void MapTitle(ColorWellHandler handler, IColorWell colorWell)
 	{
-		AutomationProperties.SetName(handler.PlatformView, colorWell.Title);
-		ToolTipService.SetToolTip(handler.PlatformView, colorWell.Title);
+		handler.UpdateAccessibilityDefaults(colorWell);
 	}
 
 	/// <summary>Maps <see cref="IColorWell.Color"/>.</summary>
 	public static void MapColor(ColorWellHandler handler, IColorWell colorWell)
 	{
-		handler.PlatformView.UpdateSwatch(colorWell.Color, colorWell.SupportsAlpha);
+		handler.PlatformView.UpdateSwatch(colorWell.Color);
+		handler.UpdateAccessibilityDefaults(colorWell);
 
 		var picker = handler.PlatformView.Picker;
 		if (AreEquivalent(ToColor(picker.Color, true), colorWell.Color))
@@ -66,11 +66,29 @@ public partial class ColorWellHandler : ViewHandler<IColorWell, MauiColorWell>
 	protected override void DisconnectHandler(MauiColorWell platformView)
 	{
 		platformView.Picker.ColorChanged -= OnPickerColorChanged;
+
+		// The flyout stays open while the button stays in the window, but the color it picks would no longer reach the ColorWell
+		platformView.Flyout?.Hide();
+
 		base.DisconnectHandler(platformView);
 	}
 
 	static Color ToColor(global::Windows.UI.Color platformColor, bool supportsAlpha)
 		=> Color.FromRgba(platformColor.R, platformColor.G, platformColor.B, supportsAlpha ? platformColor.A : byte.MaxValue);
+
+	// The app's SemanticProperties and ToolTipProperties take precedence: the Title and the hexadecimal value are only their defaults
+	partial void UpdateAccessibilityDefaults(IColorWell colorWell)
+	{
+		AutomationProperties.SetName(PlatformView, GetAccessibleName(colorWell));
+
+		var hint = colorWell.Semantics?.Hint;
+		AutomationProperties.SetHelpText(PlatformView, string.IsNullOrEmpty(hint) ? ColorWellHex.Format(colorWell.Color, colorWell.SupportsAlpha) : hint);
+
+		if (colorWell is not IToolTipElement { ToolTip: not null })
+		{
+			ToolTipService.SetToolTip(PlatformView, colorWell.Title);
+		}
+	}
 
 	void OnPickerColorChanged(ColorPicker sender, WinUIColorChangedEventArgs args)
 	{
