@@ -13,7 +13,17 @@ public partial class SegmentedControl : View, ISegmentedControl
 	readonly WeakEventManager weakEventManager = new();
 	readonly SegmentsCollectionChangedListener segmentsCollectionChangedListener;
 
-	int segmentCount;
+	// SelectedIndex values that the control has set but .NET MAUI hasn't applied yet: a value set while SelectedIndex is being set, for example by
+	// a SelectionChanged handler that edits Segments, waits in a queue
+	readonly List<int> queuedSelectedIndexes = [];
+
+	// The segments as the control last processed them, and the selection as an index of these segments, which includes the queued values
+	string[] knownSegments = [];
+	int trackedSelectedIndex = -1;
+
+	// Another control that shares the collection and a TwoWay source, or a CollectionChanged handler of the app, can set SelectedIndex for a
+	// collection change that this control hasn't processed yet; that index already refers to the changed collection
+	bool isSelectedIndexForUnprocessedSegments;
 
 	/// <summary>
 	/// Initializes a new instance of <see cref="SegmentedControl"/>.
@@ -112,19 +122,21 @@ public partial class SegmentedControl : View, ISegmentedControl
 		}
 
 		var wasSelectedIndexPending = segmentedControl.IsSelectedIndexPending();
-		segmentedControl.segmentCount = segmentedControl.Segments.Count;
+		segmentedControl.knownSegments = [.. segmentedControl.Segments];
+		segmentedControl.isSelectedIndexForUnprocessedSegments = false;
 
 		// An empty collection keeps a pending selection, because a bound collection is often assigned before its items are added
-		var shouldKeepPendingSelectedIndex = wasSelectedIndexPending && segmentedControl.segmentCount is 0;
-		if (!shouldKeepPendingSelectedIndex && segmentedControl.SelectedIndex >= segmentedControl.segmentCount)
+		var shouldKeepPendingSelectedIndex = wasSelectedIndexPending && segmentedControl.knownSegments.Length is 0;
+		if (!shouldKeepPendingSelectedIndex && segmentedControl.trackedSelectedIndex >= segmentedControl.knownSegments.Length)
 		{
-			segmentedControl.SetValueFromRenderer(SelectedIndexProperty, -1);
+			segmentedControl.SetSelectedIndexFromControl(-1);
 		}
 	}
 
 	static void OnSelectedIndexPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 	{
 		var segmentedControl = (SegmentedControl)bindable;
+		segmentedControl.TrackSelectedIndex((int)newValue);
 		segmentedControl.weakEventManager.HandleEvent(segmentedControl, new SegmentedControlSelectionChangedEventArgs((int)oldValue, (int)newValue), nameof(SelectionChanged));
 	}
 
@@ -189,19 +201,55 @@ public partial class SegmentedControl : View, ISegmentedControl
 	}
 
 	// A selected index that is not yet a segment can only have been set while Segments was empty: it waits for its segment to be added
-	bool IsSelectedIndexPending() => SelectedIndex >= segmentCount;
+	bool IsSelectedIndexPending() => trackedSelectedIndex >= knownSegments.Length;
+
+	void TrackSelectedIndex(int selectedIndex)
+	{
+		var queuedIndex = queuedSelectedIndexes.IndexOf(selectedIndex);
+		if (queuedIndex >= 0)
+		{
+			// trackedSelectedIndex already includes this value, and the values queued after it
+			queuedSelectedIndexes.RemoveRange(0, queuedIndex + 1);
+			if (queuedSelectedIndexes.Count is 0)
+			{
+				trackedSelectedIndex = selectedIndex;
+			}
+
+			return;
+		}
+
+		trackedSelectedIndex = selectedIndex;
+		isSelectedIndexForUnprocessedSegments = !Segments.SequenceEqual(knownSegments);
+	}
+
+	// SetValueFromRenderer instead of a local value, so that a OneWay binding or a Style that sets SelectedIndex keeps applying its later values
+	void SetSelectedIndexFromControl(int selectedIndex)
+	{
+		trackedSelectedIndex = selectedIndex;
+		isSelectedIndexForUnprocessedSegments = false;
+
+		// Compared with the last queued value, which .NET MAUI applies after the current value: an edit that brings the index back still needs its write
+		var lastSelectedIndex = queuedSelectedIndexes.Count > 0 ? queuedSelectedIndexes[^1] : SelectedIndex;
+		if (lastSelectedIndex != selectedIndex)
+		{
+			queuedSelectedIndexes.Add(selectedIndex);
+			SetValueFromRenderer(SelectedIndexProperty, selectedIndex);
+		}
+	}
 
 	void OnSegmentsCollectionChanged(NotifyCollectionChangedEventArgs e)
 	{
 		var wasSelectedIndexPending = IsSelectedIndexPending();
-		segmentCount = Segments.Count;
+		var wasSelectedIndexForUnprocessedSegments = isSelectedIndexForUnprocessedSegments;
+		knownSegments = [.. Segments];
+		isSelectedIndexForUnprocessedSegments = false;
 
-		if (!wasSelectedIndexPending && SelectedIndex >= 0)
+		if (!wasSelectedIndexForUnprocessedSegments && !wasSelectedIndexPending && trackedSelectedIndex >= 0)
 		{
-			var selectedIndexAfterChange = GetSelectedIndexAfterCollectionChange(SelectedIndex, segmentCount, e);
-			if (selectedIndexAfterChange != SelectedIndex)
+			var selectedIndexAfterChange = GetSelectedIndexAfterCollectionChange(trackedSelectedIndex, knownSegments.Length, e);
+			if (selectedIndexAfterChange != trackedSelectedIndex)
 			{
-				SetValueFromRenderer(SelectedIndexProperty, selectedIndexAfterChange);
+				SetSelectedIndexFromControl(selectedIndexAfterChange);
 			}
 		}
 

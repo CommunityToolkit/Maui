@@ -3,6 +3,7 @@ using CommunityToolkit.Maui.Views;
 using Microsoft.Maui.Platform;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
 using WContentPresenter = Microsoft.UI.Xaml.Controls.ContentPresenter;
+using WFocusState = Microsoft.UI.Xaml.FocusState;
 using WRadioButton = Microsoft.UI.Xaml.Controls.RadioButton;
 using WSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
 using WVisualTreeHelper = Microsoft.UI.Xaml.Media.VisualTreeHelper;
@@ -34,6 +35,30 @@ public partial class SegmentedControlTests
 			view.SelectedTextColor = Colors.Blue;
 
 			await AssertSelectedSegmentColorsEventually(handler, Colors.Green, Colors.Blue);
+		});
+	}
+
+	[Fact]
+	public async Task FocusedSegmentKeepsTheKeyboardFocusWhenTheColorsChange()
+	{
+		SetupBuilder();
+		var view = new SegmentedControl
+		{
+			Segments = ["Day", "Week", "Month"],
+			SelectedIndex = 0,
+		};
+
+		await AttachAndRun<SegmentedControlHandler>(view, async handler =>
+		{
+			await view.OnLoadedAsync();
+			Assert.True(GetPlatformSegmentButtons(handler)[1].Focus(WFocusState.Keyboard), "The segment does not take the keyboard focus.");
+
+			view.SelectedSegmentColor = Colors.Red;
+
+			await AssertEventually(
+				() => GetPlatformSegmentButtons(handler)[1].FocusState is WFocusState.Keyboard,
+				timeout: visualStateTimeout,
+				message: "The segment that replaced the focused segment never took the keyboard focus.");
 		});
 	}
 

@@ -140,18 +140,18 @@ public partial class SegmentedControlTests : CommunityToolkitHandlerTestBase
 
 		await InvokeOnMainThreadAsync(() =>
 		{
-			Assert.All(GetPlatformSegmentEnabledStates(handler), Assert.True);
+			AotSafeAssert.All(GetPlatformSegmentEnabledStates(handler), Assert.True);
 
 			view.IsEnabled = false;
-			Assert.All(GetPlatformSegmentEnabledStates(handler), Assert.False);
+			AotSafeAssert.All(GetPlatformSegmentEnabledStates(handler), Assert.False);
 
 			view.Segments = ["Day", "Week", "Month"];
 			var segmentEnabledStatesAfterRebuild = GetPlatformSegmentEnabledStates(handler);
 			Assert.Equal(3, segmentEnabledStatesAfterRebuild.Length);
-			Assert.All(segmentEnabledStatesAfterRebuild, Assert.False);
+			AotSafeAssert.All(segmentEnabledStatesAfterRebuild, Assert.False);
 
 			view.IsEnabled = true;
-			Assert.All(GetPlatformSegmentEnabledStates(handler), Assert.True);
+			AotSafeAssert.All(GetPlatformSegmentEnabledStates(handler), Assert.True);
 		});
 	}
 

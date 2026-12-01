@@ -258,6 +258,65 @@ public class SegmentedControlTests : BaseViewTest
 	}
 
 	[Fact]
+	public void ControlsThatShareTheSegmentsAndATwoWaySourceKeepTheSameSegmentSelected()
+	{
+		var viewModel = new SelectedIndexViewModel { SelectedIndex = 1 };
+		ObservableCollection<string> segments = ["Day", "Week", "Month"];
+		var firstSegmentedControl = new SegmentedControl { Segments = segments, BindingContext = viewModel };
+		var secondSegmentedControl = new SegmentedControl { Segments = segments, BindingContext = viewModel };
+		firstSegmentedControl.SetBinding(SegmentedControl.SelectedIndexProperty, static (SelectedIndexViewModel source) => source.SelectedIndex);
+		secondSegmentedControl.SetBinding(SegmentedControl.SelectedIndexProperty, static (SelectedIndexViewModel source) => source.SelectedIndex);
+
+		segments.Insert(0, "Hour");
+
+		Assert.Equal(2, viewModel.SelectedIndex);
+		Assert.Equal(2, firstSegmentedControl.SelectedIndex);
+		Assert.Equal(2, secondSegmentedControl.SelectedIndex);
+	}
+
+	[Fact]
+	public void SegmentsThatASelectionChangedHandlerInsertsKeepTheSelectedSegment()
+	{
+		ObservableCollection<string> segments = ["Day", "Week"];
+		var segmentedControl = new SegmentedControl { Segments = segments };
+		segmentedControl.SelectionChanged += (_, e) =>
+		{
+			if (e.SelectedIndex is 0)
+			{
+				segments.Insert(0, "Hour");
+				segments.Insert(0, "Minute");
+			}
+		};
+
+		segmentedControl.SelectedIndex = 0;
+
+		Assert.Equal(2, segmentedControl.SelectedIndex);
+		Assert.Equal("Day", segments[segmentedControl.SelectedIndex]);
+	}
+
+	[Fact]
+	public void SegmentsThatASelectionChangedHandlerInsertsAndRemovesAgainKeepTheSelectedSegment()
+	{
+		ObservableCollection<string> segments = ["Day", "Week"];
+		var segmentedControl = new SegmentedControl { Segments = segments };
+		var selectionChangedCount = 0;
+		segmentedControl.SelectionChanged += (_, e) =>
+		{
+			selectionChangedCount++;
+			if (e.SelectedIndex is 0 && selectionChangedCount is 1)
+			{
+				segments.Insert(0, "Hour");
+				segments.RemoveAt(0);
+			}
+		};
+
+		segmentedControl.SelectedIndex = 0;
+
+		Assert.Equal(0, segmentedControl.SelectedIndex);
+		Assert.Equal("Day", segments[segmentedControl.SelectedIndex]);
+	}
+
+	[Fact]
 	public void SelectionChangedReportsThePreviousAndNewIndex()
 	{
 		var segmentedControl = new SegmentedControl

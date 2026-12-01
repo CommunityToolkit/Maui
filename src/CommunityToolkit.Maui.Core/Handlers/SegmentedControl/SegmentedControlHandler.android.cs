@@ -8,6 +8,7 @@ namespace CommunityToolkit.Maui.Core.Handlers;
 
 public partial class SegmentedControlHandler
 {
+	static readonly int[] checkedDisabledState = [Android.Resource.Attribute.StateChecked, -Android.Resource.Attribute.StateEnabled];
 	static readonly int[] disabledState = [-Android.Resource.Attribute.StateEnabled];
 	static readonly int[] checkedState = [Android.Resource.Attribute.StateChecked];
 	static readonly int[] defaultState = [];
@@ -54,10 +55,13 @@ public partial class SegmentedControlHandler
 	{
 		var defaultColor = defaultColors?.DefaultColor ?? 0;
 		var disabledArgb = defaultColors?.GetColorForState(disabledState, new Android.Graphics.Color(defaultColor)) ?? defaultColor;
+
+		// The first matching state wins, so the checked and disabled state comes before the disabled state: a disabled control still shows its selection
+		var checkedDisabledArgb = defaultColors?.GetColorForState(checkedDisabledState, new Android.Graphics.Color(disabledArgb)) ?? disabledArgb;
 		var checkedArgb = checkedColor?.ToPlatform().ToArgb() ?? defaultColors?.GetColorForState(checkedState, new Android.Graphics.Color(defaultColor)) ?? defaultColor;
 		var uncheckedArgb = uncheckedColor?.ToPlatform().ToArgb() ?? defaultColor;
 
-		return new ColorStateList([disabledState, checkedState, defaultState], [disabledArgb, checkedArgb, uncheckedArgb]);
+		return new ColorStateList([checkedDisabledState, disabledState, checkedState, defaultState], [checkedDisabledArgb, disabledArgb, checkedArgb, uncheckedArgb]);
 	}
 
 	void OnPlatformButtonChecked(int buttonId, bool isChecked)

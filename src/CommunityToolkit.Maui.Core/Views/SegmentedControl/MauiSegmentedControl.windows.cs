@@ -134,6 +134,23 @@ public partial class MauiSegmentedControl : StackPanel
 		return new WCornerRadius(leftRadius, rightRadius, rightRadius, leftRadius);
 	}
 
+	static void FocusWhenLoaded(RadioButton segmentButton, FocusState focusState)
+	{
+		if (segmentButton.IsLoaded)
+		{
+			segmentButton.Focus(focusState);
+			return;
+		}
+
+		segmentButton.Loaded += OnSegmentButtonLoaded;
+
+		void OnSegmentButtonLoaded(object sender, RoutedEventArgs e)
+		{
+			segmentButton.Loaded -= OnSegmentButtonLoaded;
+			segmentButton.Focus(focusState);
+		}
+	}
+
 	static void SetResources(FrameworkElement element, IEnumerable<string> resourceKeys, Color color)
 	{
 		var brush = new SolidColorBrush(color.ToWindowsColor());
@@ -150,6 +167,11 @@ public partial class MauiSegmentedControl : StackPanel
 
 		try
 		{
+			// Rebuilding the segments, also when only the colors change, removes the focused segment: its replacement takes the focus back so that
+			// keyboard navigation isn't interrupted
+			var focusedSegmentIndex = segmentButtons.FindIndex(static segmentButton => segmentButton.FocusState is not FocusState.Unfocused);
+			var focusState = focusedSegmentIndex >= 0 ? segmentButtons[focusedSegmentIndex].FocusState : FocusState.Unfocused;
+
 			foreach (var segmentButton in segmentButtons)
 			{
 				segmentButton.Checked -= OnSegmentButtonChecked;
@@ -185,6 +207,11 @@ public partial class MauiSegmentedControl : StackPanel
 			}
 
 			SelectSegment(selectedIndex);
+
+			if (focusedSegmentIndex >= 0 && segmentButtons.Count > 0)
+			{
+				FocusWhenLoaded(segmentButtons[Math.Min(focusedSegmentIndex, segmentButtons.Count - 1)], focusState);
+			}
 		}
 		finally
 		{
