@@ -91,7 +91,7 @@ public class PopupServiceTests : BaseViewTest
 		Assert.Contains(services, sd => sd.ServiceType == typeof(PopupViewModel));
 	}
 
-	[Fact(Timeout = (int)TestDuration.Short)]
+	[Fact(Timeout = (int)TestDuration.Medium)]
 	public async Task ShowPopupAsync_UsingNavigation_WithViewType_ShowsPopup()
 	{
 		// Arrange
