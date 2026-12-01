@@ -1,0 +1,189 @@
+using Microsoft.Maui.Platform;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using WApplication = Microsoft.UI.Xaml.Application;
+using WCornerRadius = Microsoft.UI.Xaml.CornerRadius;
+using WOrientation = Microsoft.UI.Xaml.Controls.Orientation;
+
+namespace CommunityToolkit.Maui.Core.Views;
+
+/// <summary>
+/// The Windows platform view of the SegmentedControl: a row of RadioButtons styled as toggle buttons.
+/// </summary>
+/// <remarks>
+/// WinUI 3 has no segmented control. RadioButtons give each segment the selection semantics that screen readers announce (selected, position in
+/// set), and the toggle button style gives them the look of segments.
+/// </remarks>
+public partial class MauiSegmentedControl : StackPanel
+{
+	const string toggleButtonStyleKey = "DefaultToggleButtonStyle";
+	const double segmentCornerRadius = 4;
+
+	readonly List<RadioButton> segmentButtons = [];
+
+	Color? textColor;
+	Color? selectedTextColor;
+	Color? selectedSegmentColor;
+	bool isUpdatingSegments;
+
+	/// <summary>
+	/// Initializes a new instance of <see cref="MauiSegmentedControl"/>.
+	/// </summary>
+	public MauiSegmentedControl()
+	{
+		Orientation = WOrientation.Horizontal;
+	}
+
+	/// <summary>
+	/// Occurs when the user selects a segment.
+	/// </summary>
+	public event EventHandler? SelectedIndexChanged;
+
+	/// <summary>
+	/// Gets the index of the selected segment, or -1 when no segment is selected.
+	/// </summary>
+	public int SelectedIndex { get; private set; } = -1;
+
+	/// <summary>
+	/// Replaces the segments and selects the segment at <paramref name="selectedIndex"/>, or no segment when it is out of range.
+	/// </summary>
+	/// <param name="segments">The text of each segment, in display order.</param>
+	/// <param name="selectedIndex">The index of the selected segment.</param>
+	public void SetSegments(IReadOnlyList<string> segments, int selectedIndex)
+	{
+		ArgumentNullException.ThrowIfNull(segments);
+
+		isUpdatingSegments = true;
+
+		try
+		{
+			foreach (var segmentButton in segmentButtons)
+			{
+				segmentButton.Checked -= OnSegmentButtonChecked;
+			}
+
+			Children.Clear();
+			segmentButtons.Clear();
+
+			var toggleButtonStyle = WApplication.Current?.Resources.TryGetValue(toggleButtonStyleKey, out var resource) is true ? resource as Style : null;
+
+			for (var index = 0; index < segments.Count; index++)
+			{
+				var segmentButton = new RadioButton
+				{
+					Content = segments[index],
+					CornerRadius = GetSegmentCornerRadius(index, segments.Count),
+				};
+
+				if (toggleButtonStyle is not null)
+				{
+					segmentButton.Style = toggleButtonStyle;
+				}
+
+				AutomationProperties.SetPositionInSet(segmentButton, index + 1);
+				AutomationProperties.SetSizeOfSet(segmentButton, segments.Count);
+
+				segmentButton.Checked += OnSegmentButtonChecked;
+				segmentButtons.Add(segmentButton);
+				Children.Add(segmentButton);
+			}
+
+			SelectSegment(selectedIndex);
+		}
+		finally
+		{
+			isUpdatingSegments = false;
+		}
+	}
+
+	/// <summary>
+	/// Selects the segment at <paramref name="selectedIndex"/>, or no segment when it is out of range.
+	/// </summary>
+	/// <param name="selectedIndex">The index of the selected segment.</param>
+	public void SetSelectedIndex(int selectedIndex)
+	{
+		isUpdatingSegments = true;
+
+		try
+		{
+			SelectSegment(selectedIndex);
+		}
+		finally
+		{
+			isUpdatingSegments = false;
+		}
+	}
+
+	/// <summary>
+	/// Sets the colors of the segments; a <see langword="null"/> color restores the default color of the toggle button style.
+	/// </summary>
+	/// <param name="textColor">The color of the text of the segments that are not selected.</param>
+	/// <param name="selectedTextColor">The color of the text of the selected segment.</param>
+	/// <param name="selectedSegmentColor">The color of the background of the selected segment.</param>
+	public void SetColors(Color? textColor, Color? selectedTextColor, Color? selectedSegmentColor)
+	{
+		this.textColor = textColor;
+		this.selectedTextColor = selectedTextColor;
+		this.selectedSegmentColor = selectedSegmentColor;
+
+		UpdateSegmentColors();
+	}
+
+	static WCornerRadius GetSegmentCornerRadius(int index, int count)
+	{
+		var leftRadius = index is 0 ? segmentCornerRadius : 0;
+		var rightRadius = index == count - 1 ? segmentCornerRadius : 0;
+
+		return new WCornerRadius(leftRadius, rightRadius, rightRadius, leftRadius);
+	}
+
+	static void SetOrClearValue(DependencyObject dependencyObject, DependencyProperty property, Color? color)
+	{
+		if (color is null)
+		{
+			dependencyObject.ClearValue(property);
+		}
+		else
+		{
+			dependencyObject.SetValue(property, new SolidColorBrush(color.ToWindowsColor()));
+		}
+	}
+
+	void SelectSegment(int selectedIndex)
+	{
+		SelectedIndex = selectedIndex >= 0 && selectedIndex < segmentButtons.Count ? selectedIndex : -1;
+
+		for (var index = 0; index < segmentButtons.Count; index++)
+		{
+			segmentButtons[index].IsChecked = index == SelectedIndex;
+		}
+
+		UpdateSegmentColors();
+	}
+
+	void UpdateSegmentColors()
+	{
+		for (var index = 0; index < segmentButtons.Count; index++)
+		{
+			var segmentButton = segmentButtons[index];
+			var isSelected = index == SelectedIndex;
+
+			SetOrClearValue(segmentButton, Control.ForegroundProperty, isSelected ? selectedTextColor ?? textColor : textColor);
+			SetOrClearValue(segmentButton, Control.BackgroundProperty, isSelected ? selectedSegmentColor : null);
+		}
+	}
+
+	void OnSegmentButtonChecked(object sender, RoutedEventArgs e)
+	{
+		if (isUpdatingSegments || sender is not RadioButton segmentButton)
+		{
+			return;
+		}
+
+		SelectedIndex = segmentButtons.IndexOf(segmentButton);
+		UpdateSegmentColors();
+		SelectedIndexChanged?.Invoke(this, EventArgs.Empty);
+	}
+}

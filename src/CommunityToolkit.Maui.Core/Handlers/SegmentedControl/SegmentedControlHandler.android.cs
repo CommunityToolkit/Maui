@@ -1,0 +1,161 @@
+using Android.Content.Res;
+using Google.Android.Material.Button;
+using Microsoft.Maui.Platform;
+using AView = Android.Views.View;
+
+namespace CommunityToolkit.Maui.Core.Handlers;
+
+public partial class SegmentedControlHandler
+{
+	static readonly int[] disabledState = [-Android.Resource.Attribute.StateEnabled];
+	static readonly int[] checkedState = [Android.Resource.Attribute.StateChecked];
+	static readonly int[] defaultState = [];
+
+	readonly List<SegmentButton> segmentButtons = [];
+
+	bool isUpdatingPlatformSegments;
+
+	/// <inheritdoc/>
+	protected override MaterialButtonToggleGroup CreatePlatformView()
+	{
+		if (MauiContext?.Context is null)
+		{
+			throw new InvalidOperationException("Android Context is null, please ensure your MauiApplication is initialized.");
+		}
+
+		return new MaterialButtonToggleGroup(MauiContext.Context)
+		{
+			SingleSelection = true,
+
+			// Like UISegmentedControl, tapping the selected segment keeps it selected; SelectedIndex = -1 still clears the selection
+			SelectionRequired = true,
+		};
+	}
+
+	/// <inheritdoc/>
+	protected override void ConnectHandler(MaterialButtonToggleGroup platformView)
+	{
+		base.ConnectHandler(platformView);
+
+		platformView.AddOnButtonCheckedListener(new ButtonCheckedListener(this));
+	}
+
+	/// <inheritdoc/>
+	protected override void DisconnectHandler(MaterialButtonToggleGroup platformView)
+	{
+		platformView.ClearOnButtonCheckedListeners();
+
+		base.DisconnectHandler(platformView);
+	}
+
+	static ColorStateList CreateColorStateList(ColorStateList? defaultColors, Color? checkedColor, Color? uncheckedColor)
+	{
+		var defaultColor = defaultColors?.DefaultColor ?? 0;
+		var disabledArgb = defaultColors?.GetColorForState(disabledState, new Android.Graphics.Color(defaultColor)) ?? defaultColor;
+		var checkedArgb = checkedColor?.ToPlatform().ToArgb() ?? defaultColors?.GetColorForState(checkedState, new Android.Graphics.Color(defaultColor)) ?? defaultColor;
+		var uncheckedArgb = uncheckedColor?.ToPlatform().ToArgb() ?? defaultColor;
+
+		return new ColorStateList([disabledState, checkedState, defaultState], [disabledArgb, checkedArgb, uncheckedArgb]);
+	}
+
+	void OnPlatformButtonChecked(int buttonId, bool isChecked)
+	{
+		if (isUpdatingPlatformSegments || VirtualView is not ISegmentedControl view)
+		{
+			return;
+		}
+
+		if (isChecked)
+		{
+			view.SelectedIndex = segmentButtons.FindIndex(segmentButton => segmentButton.Button.Id == buttonId);
+		}
+		else if (PlatformView.CheckedButtonId == AView.NoId)
+		{
+			view.SelectedIndex = -1;
+		}
+	}
+
+	partial void UpdateSegments(ISegmentedControl view)
+	{
+		isUpdatingPlatformSegments = true;
+
+		try
+		{
+			var context = PlatformView.Context ?? throw new InvalidOperationException("The segmented control is not attached to an Android Context.");
+
+			PlatformView.ClearChecked();
+			PlatformView.RemoveAllViews();
+			segmentButtons.Clear();
+
+			foreach (var segment in view.Segments)
+			{
+				// The outlined style is the Material segmented button
+				var button = new MaterialButton(context, null, Resource.Attribute.materialButtonOutlinedStyle)
+				{
+					Id = AView.GenerateViewId(),
+					Text = segment,
+				};
+
+				segmentButtons.Add(new SegmentButton(button, button.TextColors, button.BackgroundTintList));
+				PlatformView.AddView(button);
+			}
+
+			SelectPlatformSegment(view);
+		}
+		finally
+		{
+			isUpdatingPlatformSegments = false;
+		}
+
+		UpdateColors(view);
+	}
+
+	partial void UpdateSelectedIndex(ISegmentedControl view)
+	{
+		isUpdatingPlatformSegments = true;
+
+		try
+		{
+			SelectPlatformSegment(view);
+		}
+		finally
+		{
+			isUpdatingPlatformSegments = false;
+		}
+	}
+
+	partial void UpdateColors(ISegmentedControl view)
+	{
+		foreach (var segmentButton in segmentButtons)
+		{
+			var button = segmentButton.Button;
+
+			button.SetTextColor(view.TextColor is null && view.SelectedTextColor is null
+				? segmentButton.DefaultTextColors
+				: CreateColorStateList(segmentButton.DefaultTextColors, view.SelectedTextColor ?? view.TextColor, view.TextColor));
+
+			button.BackgroundTintList = view.SelectedSegmentColor is null
+				? segmentButton.DefaultBackgroundTintList
+				: CreateColorStateList(segmentButton.DefaultBackgroundTintList, view.SelectedSegmentColor, null);
+		}
+	}
+
+	void SelectPlatformSegment(ISegmentedControl view)
+	{
+		if (IsInRange(view.SelectedIndex, segmentButtons.Count))
+		{
+			PlatformView.Check(segmentButtons[view.SelectedIndex].Button.Id);
+		}
+		else
+		{
+			PlatformView.ClearChecked();
+		}
+	}
+
+	sealed record SegmentButton(MaterialButton Button, ColorStateList? DefaultTextColors, ColorStateList? DefaultBackgroundTintList);
+
+	sealed class ButtonCheckedListener(SegmentedControlHandler handler) : Java.Lang.Object, MaterialButtonToggleGroup.IOnButtonCheckedListener
+	{
+		public void OnButtonChecked(MaterialButtonToggleGroup? group, int checkedId, bool isChecked) => handler.OnPlatformButtonChecked(checkedId, isChecked);
+	}
+}

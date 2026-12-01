@@ -40,6 +40,7 @@ public static class AppBuilderExtensions
 		{
 			h.AddHandler<DrawingView, DrawingViewHandler>();
 			h.AddHandler<SemanticOrderView, SemanticOrderViewHandler>();
+			h.AddHandler<SegmentedControl, SegmentedControlHandler>();
 			h.AddHandler<Expander.ExpanderLayout, ExpanderLayoutHandler>();
 		});
 

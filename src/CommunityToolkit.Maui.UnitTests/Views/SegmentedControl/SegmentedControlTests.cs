@@ -1,0 +1,173 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.Core.Handlers;
+using CommunityToolkit.Maui.UnitTests.Mocks;
+using CommunityToolkit.Maui.Views;
+using Xunit;
+
+namespace CommunityToolkit.Maui.UnitTests.Views;
+
+public class SegmentedControlTests : BaseViewTest
+{
+	[Fact]
+	public void DefaultValues()
+	{
+		var segmentedControl = new SegmentedControl();
+
+		Assert.Empty(segmentedControl.Segments);
+		Assert.Equal(-1, segmentedControl.SelectedIndex);
+		Assert.Null(segmentedControl.TextColor);
+		Assert.Null(segmentedControl.SelectedTextColor);
+		Assert.Null(segmentedControl.SelectedSegmentColor);
+		Assert.Equal(BindingMode.TwoWay, SegmentedControl.SelectedIndexProperty.DefaultBindingMode);
+	}
+
+	[Fact]
+	public void NullSegmentsBecomeEmpty()
+	{
+		var segmentedControl = new SegmentedControl
+		{
+			Segments = ["Day", "Week"],
+		};
+
+		segmentedControl.Segments = null;
+
+		Assert.Empty(segmentedControl.Segments);
+	}
+
+	[Theory]
+	[InlineData(-2, -1)]
+	[InlineData(-1, -1)]
+	[InlineData(0, 0)]
+	[InlineData(2, 2)]
+	[InlineData(3, -1)]
+	public void SelectedIndexIsCoercedToASegmentOrMinusOne(int selectedIndex, int expectedSelectedIndex)
+	{
+		var segmentedControl = new SegmentedControl
+		{
+			Segments = ["Day", "Week", "Month"],
+		};
+
+		segmentedControl.SelectedIndex = selectedIndex;
+
+		Assert.Equal(expectedSelectedIndex, segmentedControl.SelectedIndex);
+	}
+
+	[Fact]
+	public void SelectedIndexSetBeforeSegmentsIsKept()
+	{
+		var segmentedControl = new SegmentedControl
+		{
+			SelectedIndex = 1,
+			Segments = ["Day", "Week", "Month"],
+		};
+
+		Assert.Equal(1, segmentedControl.SelectedIndex);
+	}
+
+	[Fact]
+	public void SelectedIndexIsClearedWhenNewSegmentsDoNotContainIt()
+	{
+		var segmentedControl = new SegmentedControl
+		{
+			Segments = ["Day", "Week", "Month"],
+			SelectedIndex = 2,
+		};
+
+		segmentedControl.Segments = ["Day", "Week"];
+
+		Assert.Equal(-1, segmentedControl.SelectedIndex);
+	}
+
+	[Fact]
+	public void SelectedIndexIsClearedWhenItsSegmentIsRemovedFromTheCollection()
+	{
+		ObservableCollection<string> segments = ["Day", "Week", "Month"];
+		var segmentedControl = new SegmentedControl
+		{
+			Segments = segments,
+			SelectedIndex = 2,
+		};
+
+		segments.RemoveAt(2);
+
+		Assert.Equal(-1, segmentedControl.SelectedIndex);
+	}
+
+	[Fact]
+	public void SelectionChangedReportsThePreviousAndNewIndex()
+	{
+		var segmentedControl = new SegmentedControl
+		{
+			Segments = ["Day", "Week", "Month"],
+		};
+		SegmentedControlSelectionChangedEventArgs? selectionChangedEventArgs = null;
+		segmentedControl.SelectionChanged += (_, e) => selectionChangedEventArgs = e;
+
+		segmentedControl.SelectedIndex = 1;
+
+		Assert.NotNull(selectionChangedEventArgs);
+		Assert.Equal(-1, selectionChangedEventArgs.PreviousSelectedIndex);
+		Assert.Equal(1, selectionChangedEventArgs.SelectedIndex);
+	}
+
+	[Fact]
+	public void SelectionChangedIsNotRaisedWhenTheIndexDoesNotChange()
+	{
+		var segmentedControl = new SegmentedControl
+		{
+			Segments = ["Day", "Week", "Month"],
+			SelectedIndex = 1,
+		};
+		var selectionChangedCount = 0;
+		segmentedControl.SelectionChanged += (_, _) => selectionChangedCount++;
+
+		segmentedControl.SelectedIndex = 1;
+
+		Assert.Equal(0, selectionChangedCount);
+	}
+
+	[Fact]
+	public void HandlerUpdatesSegmentsWhenTheCollectionChanges()
+	{
+		ObservableCollection<string> segments = ["Day", "Week"];
+		var segmentedControl = new SegmentedControl
+		{
+			Segments = segments,
+		};
+		var handler = CreateViewHandler<MockSegmentedControlHandler>(segmentedControl);
+		var segmentsMapCount = handler.SegmentsMapCount;
+
+		segments.Add("Month");
+
+		Assert.Equal(segmentsMapCount + 1, handler.SegmentsMapCount);
+		Assert.Equal(["Day", "Week", "Month"], handler.LastMappedSegments);
+	}
+
+	[Fact]
+	public void ReplacedCollectionNoLongerUpdatesTheHandler()
+	{
+		ObservableCollection<string> oldSegments = ["Day", "Week"];
+		var segmentedControl = new SegmentedControl
+		{
+			Segments = oldSegments,
+		};
+		var handler = CreateViewHandler<MockSegmentedControlHandler>(segmentedControl);
+		segmentedControl.Segments = ["Month"];
+		var segmentsMapCount = handler.SegmentsMapCount;
+
+		oldSegments.Add("Year");
+
+		Assert.Equal(segmentsMapCount, handler.SegmentsMapCount);
+	}
+
+	[Fact]
+	public void SetVirtualView_NullView_ThrowsArgumentNullException()
+	{
+#pragma warning disable CS8625 // Cannot convert null literal to non-nullable reference type.
+		var exception = Assert.Throws<ArgumentNullException>(() => new SegmentedControlHandler().SetVirtualView(null));
+#pragma warning restore CS8625 // Cannot convert null literal to non-nullable reference type.
+
+		Assert.Equal("view", exception.ParamName);
+	}
+}
