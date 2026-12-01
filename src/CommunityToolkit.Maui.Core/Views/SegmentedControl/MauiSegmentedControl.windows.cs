@@ -61,7 +61,7 @@ public partial class MauiSegmentedControl : StackPanel
 	public int SelectedIndex { get; private set; } = -1;
 
 	/// <summary>
-	/// Gets or sets whether the user can select the segments, including the segments that <see cref="SetSegments"/> creates later. The default is <see langword="true"/>.
+	/// Gets or sets whether the user can select the segments, including the segments that <see cref="SetSegments(IReadOnlyList{string}, int)"/> creates later. The default is <see langword="true"/>.
 	/// </summary>
 	/// <remarks>
 	/// A <see cref="StackPanel"/> is not a <see cref="Control"/>, so it has no enabled state of its own to pass on to its segments.
