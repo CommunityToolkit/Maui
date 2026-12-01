@@ -1,12 +1,43 @@
 using CommunityToolkit.Maui.Core.Handlers;
-using Microsoft.UI.Xaml.Controls;
+using CommunityToolkit.Maui.Views;
+using Microsoft.Maui.Platform;
+using Microsoft.UI.Xaml.Media;
+using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
+using WContentPresenter = Microsoft.UI.Xaml.Controls.ContentPresenter;
+using WRadioButton = Microsoft.UI.Xaml.Controls.RadioButton;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class SegmentedControlTests
 {
-	static RadioButton[] GetPlatformSegmentButtons(SegmentedControlHandler handler) =>
-		[.. handler.PlatformView.Children.Select(child => Assert.IsType<RadioButton>(child))];
+	const int visualStateTimeout = 5000;
+
+	[Fact]
+	public async Task SelectedSegmentShowsTheSelectedColorsAfterTheyChange()
+	{
+		SetupBuilder();
+		var view = new SegmentedControl
+		{
+			Segments = ["Day", "Week"],
+			SelectedIndex = 0,
+			SelectedSegmentColor = Colors.Red,
+			SelectedTextColor = Colors.Yellow,
+		};
+
+		await AttachAndRun<SegmentedControlHandler>(view, async handler =>
+		{
+			await view.OnLoadedAsync();
+			await AssertSelectedSegmentColorsEventually(handler, Colors.Red, Colors.Yellow);
+
+			view.SelectedSegmentColor = Colors.Green;
+			view.SelectedTextColor = Colors.Blue;
+
+			await AssertSelectedSegmentColorsEventually(handler, Colors.Green, Colors.Blue);
+		});
+	}
+
+	static WRadioButton[] GetPlatformSegmentButtons(SegmentedControlHandler handler) =>
+		[.. handler.PlatformView.Children.Select(child => Assert.IsType<WRadioButton>(child))];
 
 	static string[] GetPlatformSegmentTitles(SegmentedControlHandler handler) =>
 		[.. GetPlatformSegmentButtons(handler).Select(button => button.Content as string ?? string.Empty)];
@@ -16,4 +47,18 @@ public partial class SegmentedControlTests
 
 	static void SelectPlatformSegmentAsUser(SegmentedControlHandler handler, int index) =>
 		GetPlatformSegmentButtons(handler)[index].IsChecked = true;
+
+	// The toggle button template shows the selected segment's colors on its ContentPresenter through a visual state storyboard
+	static Task AssertSelectedSegmentColorsEventually(SegmentedControlHandler handler, Color backgroundColor, Color textColor) =>
+		AssertEventually(() =>
+		{
+			var selectedSegmentButton = GetPlatformSegmentButtons(handler)[GetPlatformSelectedIndex(handler)];
+
+			return VisualTreeHelper.GetChildrenCount(selectedSegmentButton) > 0
+				&& VisualTreeHelper.GetChild(selectedSegmentButton, 0) is WContentPresenter contentPresenter
+				&& contentPresenter.Background is SolidColorBrush background
+				&& contentPresenter.Foreground is SolidColorBrush foreground
+				&& background.Color == backgroundColor.ToWindowsColor()
+				&& foreground.Color == textColor.ToWindowsColor();
+		}, timeout: visualStateTimeout, message: "The selected segment never showed the selected colors.");
 }

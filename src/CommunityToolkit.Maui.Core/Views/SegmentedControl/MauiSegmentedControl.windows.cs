@@ -21,8 +21,15 @@ public partial class MauiSegmentedControl : StackPanel
 	const string toggleButtonStyleKey = "DefaultToggleButtonStyle";
 	const double segmentCornerRadius = 4;
 
+	// The toggle button template animates the colors of the selected segment, and of a segment under the pointer, to these theme resources,
+	// which override the segment's Background and Foreground: https://learn.microsoft.com/windows/apps/develop/platform/xaml/xaml-styles#per-control-styling
+	static readonly string[] unselectedForegroundResourceKeys = ["ToggleButtonForegroundPointerOver", "ToggleButtonForegroundPressed"];
+	static readonly string[] selectedForegroundResourceKeys = ["ToggleButtonForegroundChecked", "ToggleButtonForegroundCheckedPointerOver", "ToggleButtonForegroundCheckedPressed"];
+	static readonly string[] selectedBackgroundResourceKeys = ["ToggleButtonBackgroundChecked", "ToggleButtonBackgroundCheckedPointerOver", "ToggleButtonBackgroundCheckedPressed"];
+
 	readonly List<RadioButton> segmentButtons = [];
 
+	IReadOnlyList<string> segments = [];
 	Color? textColor;
 	Color? selectedTextColor;
 	Color? selectedSegmentColor;
@@ -55,47 +62,8 @@ public partial class MauiSegmentedControl : StackPanel
 	{
 		ArgumentNullException.ThrowIfNull(segments);
 
-		isUpdatingSegments = true;
-
-		try
-		{
-			foreach (var segmentButton in segmentButtons)
-			{
-				segmentButton.Checked -= OnSegmentButtonChecked;
-			}
-
-			Children.Clear();
-			segmentButtons.Clear();
-
-			var toggleButtonStyle = WApplication.Current?.Resources.TryGetValue(toggleButtonStyleKey, out var resource) is true ? resource as Style : null;
-
-			for (var index = 0; index < segments.Count; index++)
-			{
-				var segmentButton = new RadioButton
-				{
-					Content = segments[index],
-					CornerRadius = GetSegmentCornerRadius(index, segments.Count),
-				};
-
-				if (toggleButtonStyle is not null)
-				{
-					segmentButton.Style = toggleButtonStyle;
-				}
-
-				AutomationProperties.SetPositionInSet(segmentButton, index + 1);
-				AutomationProperties.SetSizeOfSet(segmentButton, segments.Count);
-
-				segmentButton.Checked += OnSegmentButtonChecked;
-				segmentButtons.Add(segmentButton);
-				Children.Add(segmentButton);
-			}
-
-			SelectSegment(selectedIndex);
-		}
-		finally
-		{
-			isUpdatingSegments = false;
-		}
+		this.segments = [.. segments];
+		CreateSegmentButtons(selectedIndex);
 	}
 
 	/// <summary>
@@ -124,11 +92,17 @@ public partial class MauiSegmentedControl : StackPanel
 	/// <param name="selectedSegmentColor">The color of the background of the selected segment.</param>
 	public void SetColors(Color? textColor, Color? selectedTextColor, Color? selectedSegmentColor)
 	{
+		if (Equals(this.textColor, textColor) && Equals(this.selectedTextColor, selectedTextColor) && Equals(this.selectedSegmentColor, selectedSegmentColor))
+		{
+			return;
+		}
+
 		this.textColor = textColor;
 		this.selectedTextColor = selectedTextColor;
 		this.selectedSegmentColor = selectedSegmentColor;
 
-		UpdateSegmentColors();
+		// A template reads its theme resources only when it is applied, so segments that already have a template need to be created again
+		CreateSegmentButtons(SelectedIndex);
 	}
 
 	static WCornerRadius GetSegmentCornerRadius(int index, int count)
@@ -139,15 +113,60 @@ public partial class MauiSegmentedControl : StackPanel
 		return new WCornerRadius(leftRadius, rightRadius, rightRadius, leftRadius);
 	}
 
-	static void SetOrClearValue(DependencyObject dependencyObject, DependencyProperty property, Color? color)
+	static void SetResources(FrameworkElement element, IEnumerable<string> resourceKeys, Color color)
 	{
-		if (color is null)
+		var brush = new SolidColorBrush(color.ToWindowsColor());
+
+		foreach (var resourceKey in resourceKeys)
 		{
-			dependencyObject.ClearValue(property);
+			element.Resources[resourceKey] = brush;
 		}
-		else
+	}
+
+	void CreateSegmentButtons(int selectedIndex)
+	{
+		isUpdatingSegments = true;
+
+		try
 		{
-			dependencyObject.SetValue(property, new SolidColorBrush(color.ToWindowsColor()));
+			foreach (var segmentButton in segmentButtons)
+			{
+				segmentButton.Checked -= OnSegmentButtonChecked;
+			}
+
+			Children.Clear();
+			segmentButtons.Clear();
+
+			var toggleButtonStyle = WApplication.Current?.Resources.TryGetValue(toggleButtonStyleKey, out var resource) is true ? resource as Style : null;
+
+			for (var index = 0; index < segments.Count; index++)
+			{
+				var segmentButton = new RadioButton
+				{
+					Content = segments[index],
+					CornerRadius = GetSegmentCornerRadius(index, segments.Count),
+				};
+
+				if (toggleButtonStyle is not null)
+				{
+					segmentButton.Style = toggleButtonStyle;
+				}
+
+				SetSegmentColors(segmentButton);
+
+				AutomationProperties.SetPositionInSet(segmentButton, index + 1);
+				AutomationProperties.SetSizeOfSet(segmentButton, segments.Count);
+
+				segmentButton.Checked += OnSegmentButtonChecked;
+				segmentButtons.Add(segmentButton);
+				Children.Add(segmentButton);
+			}
+
+			SelectSegment(selectedIndex);
+		}
+		finally
+		{
+			isUpdatingSegments = false;
 		}
 	}
 
@@ -159,19 +178,24 @@ public partial class MauiSegmentedControl : StackPanel
 		{
 			segmentButtons[index].IsChecked = index == SelectedIndex;
 		}
-
-		UpdateSegmentColors();
 	}
 
-	void UpdateSegmentColors()
+	void SetSegmentColors(RadioButton segmentButton)
 	{
-		for (var index = 0; index < segmentButtons.Count; index++)
+		if (textColor is not null)
 		{
-			var segmentButton = segmentButtons[index];
-			var isSelected = index == SelectedIndex;
+			segmentButton.Foreground = new SolidColorBrush(textColor.ToWindowsColor());
+			SetResources(segmentButton, unselectedForegroundResourceKeys, textColor);
+		}
 
-			SetOrClearValue(segmentButton, Control.ForegroundProperty, isSelected ? selectedTextColor ?? textColor : textColor);
-			SetOrClearValue(segmentButton, Control.BackgroundProperty, isSelected ? selectedSegmentColor : null);
+		if ((selectedTextColor ?? textColor) is Color selectedSegmentTextColor)
+		{
+			SetResources(segmentButton, selectedForegroundResourceKeys, selectedSegmentTextColor);
+		}
+
+		if (selectedSegmentColor is not null)
+		{
+			SetResources(segmentButton, selectedBackgroundResourceKeys, selectedSegmentColor);
 		}
 	}
 
@@ -183,7 +207,6 @@ public partial class MauiSegmentedControl : StackPanel
 		}
 
 		SelectedIndex = segmentButtons.IndexOf(segmentButton);
-		UpdateSegmentColors();
 		SelectedIndexChanged?.Invoke(this, EventArgs.Empty);
 	}
 }

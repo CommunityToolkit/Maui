@@ -5,6 +5,9 @@ namespace CommunityToolkit.Maui.Core.Handlers;
 
 public partial class SegmentedControlHandler
 {
+	// UIKit's UISegmentedControlNoSegment constant, which the .NET bindings don't expose
+	const nint noSegment = -1;
+
 	/// <inheritdoc/>
 	protected override UISegmentedControl CreatePlatformView() => new();
 
@@ -23,7 +26,7 @@ public partial class SegmentedControlHandler
 	}
 
 	static nint GetPlatformSelectedSegment(ISegmentedControl view) =>
-		IsInRange(view.SelectedIndex, view.Segments.Count) ? view.SelectedIndex : UISegmentedControl.NoSegment;
+		IsInRange(view.SelectedIndex, view.Segments.Count) ? view.SelectedIndex : noSegment;
 
 	// UIKit raises ValueChanged only when the user selects a segment, not when SelectedSegment is set
 	void OnPlatformValueChanged(object? sender, EventArgs e)
