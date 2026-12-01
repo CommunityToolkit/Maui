@@ -1,5 +1,6 @@
 using CommunityToolkit.Maui.Core.Handlers;
 using CommunityToolkit.Maui.Views;
+using Microsoft.Maui.Platform;
 using UIKit;
 
 namespace CommunityToolkit.Maui.DeviceTests;
@@ -27,6 +28,40 @@ public partial class SegmentedControlTests
 		});
 
 		await VisualBehaviorHelpers.WaitForGCAsync(viewReference, handlerReference, platformViewReference);
+	}
+
+	[Fact]
+	public async Task TitleAttributesAndSelectedSegmentTintFollowTheColors()
+	{
+		SetupBuilder();
+		var view = new SegmentedControl
+		{
+			Segments = ["Day", "Week"],
+			SelectedIndex = 0,
+			TextColor = Colors.Blue,
+			SelectedTextColor = Colors.White,
+			SelectedSegmentColor = Colors.Red,
+		};
+		var handler = await CreateHandlerAsync<SegmentedControlHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var platformView = handler.PlatformView;
+			Assert.Equal(Colors.Blue, GetTitleColor(platformView, UIControlState.Normal));
+			Assert.Equal(Colors.White, GetTitleColor(platformView, UIControlState.Selected));
+			Assert.Equal(Colors.Red, platformView.SelectedSegmentTintColor?.ToColor());
+
+			view.SelectedTextColor = null;
+			Assert.Equal(Colors.Blue, GetTitleColor(platformView, UIControlState.Selected));
+
+			view.TextColor = null;
+			view.SelectedSegmentColor = null;
+			Assert.Null(GetTitleColor(platformView, UIControlState.Normal));
+			Assert.Null(GetTitleColor(platformView, UIControlState.Selected));
+			Assert.NotEqual(Colors.Red, platformView.SelectedSegmentTintColor?.ToColor());
+		});
+
+		static Color? GetTitleColor(UISegmentedControl platformView, UIControlState state) => platformView.GetTitleTextAttributes(state)?.ForegroundColor?.ToColor();
 	}
 
 	static string[] GetPlatformSegmentTitles(SegmentedControlHandler handler) =>

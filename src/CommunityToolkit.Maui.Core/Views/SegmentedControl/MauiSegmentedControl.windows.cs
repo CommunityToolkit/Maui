@@ -36,12 +36,17 @@ public partial class MauiSegmentedControl : StackPanel
 	bool isUpdatingSegments;
 	bool areSegmentsEnabled = true;
 
+	// The segment that takes the focus back once its replacement is loaded; it survives a rebuild that happens before then
+	int segmentIndexToFocus = -1;
+	FocusState focusStateToRestore;
+
 	/// <summary>
 	/// Initializes a new instance of <see cref="MauiSegmentedControl"/>.
 	/// </summary>
 	public MauiSegmentedControl()
 	{
 		Orientation = WOrientation.Horizontal;
+		Unloaded += OnUnloaded;
 	}
 
 	/// <summary>
@@ -134,23 +139,6 @@ public partial class MauiSegmentedControl : StackPanel
 		return new WCornerRadius(leftRadius, rightRadius, rightRadius, leftRadius);
 	}
 
-	static void FocusWhenLoaded(RadioButton segmentButton, FocusState focusState)
-	{
-		if (segmentButton.IsLoaded)
-		{
-			segmentButton.Focus(focusState);
-			return;
-		}
-
-		segmentButton.Loaded += OnSegmentButtonLoaded;
-
-		void OnSegmentButtonLoaded(object sender, RoutedEventArgs e)
-		{
-			segmentButton.Loaded -= OnSegmentButtonLoaded;
-			segmentButton.Focus(focusState);
-		}
-	}
-
 	static void SetResources(FrameworkElement element, IEnumerable<string> resourceKeys, Color color)
 	{
 		var brush = new SolidColorBrush(color.ToWindowsColor());
@@ -170,7 +158,11 @@ public partial class MauiSegmentedControl : StackPanel
 			// Rebuilding the segments, also when only the colors change, removes the focused segment: its replacement takes the focus back so that
 			// keyboard navigation isn't interrupted
 			var focusedSegmentIndex = segmentButtons.FindIndex(static segmentButton => segmentButton.FocusState is not FocusState.Unfocused);
-			var focusState = focusedSegmentIndex >= 0 ? segmentButtons[focusedSegmentIndex].FocusState : FocusState.Unfocused;
+			if (focusedSegmentIndex >= 0)
+			{
+				segmentIndexToFocus = focusedSegmentIndex;
+				focusStateToRestore = segmentButtons[focusedSegmentIndex].FocusState;
+			}
 
 			foreach (var segmentButton in segmentButtons)
 			{
@@ -208,15 +200,53 @@ public partial class MauiSegmentedControl : StackPanel
 
 			SelectSegment(selectedIndex);
 
-			if (focusedSegmentIndex >= 0 && segmentButtons.Count > 0)
+			if (segmentIndexToFocus >= 0)
 			{
-				FocusWhenLoaded(segmentButtons[Math.Min(focusedSegmentIndex, segmentButtons.Count - 1)], focusState);
+				FocusSegmentWhenLoaded();
 			}
 		}
 		finally
 		{
 			isUpdatingSegments = false;
 		}
+	}
+
+	void FocusSegmentWhenLoaded()
+	{
+		if (segmentButtons.Count is 0)
+		{
+			segmentIndexToFocus = -1;
+			return;
+		}
+
+		var segmentButton = segmentButtons[Math.Min(segmentIndexToFocus, segmentButtons.Count - 1)];
+		if (segmentButton.IsLoaded)
+		{
+			FocusSegment(segmentButton);
+			return;
+		}
+
+		segmentButton.Loaded += OnSegmentButtonLoaded;
+
+		void OnSegmentButtonLoaded(object sender, RoutedEventArgs e)
+		{
+			segmentButton.Loaded -= OnSegmentButtonLoaded;
+
+			// A later rebuild replaced this segment before it was loaded and focuses its own replacement, or the control left the window
+			if (segmentIndexToFocus >= 0 && segmentButtons.Contains(segmentButton))
+			{
+				FocusSegment(segmentButton);
+			}
+		}
+	}
+
+	// A control that leaves the window doesn't give the focus back to a segment when it returns later
+	void OnUnloaded(object sender, RoutedEventArgs e) => segmentIndexToFocus = -1;
+
+	void FocusSegment(RadioButton segmentButton)
+	{
+		segmentButton.Focus(focusStateToRestore);
+		segmentIndexToFocus = -1;
 	}
 
 	void SelectSegment(int selectedIndex)

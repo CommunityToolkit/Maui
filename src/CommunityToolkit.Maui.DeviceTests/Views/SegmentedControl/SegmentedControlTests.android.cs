@@ -1,13 +1,68 @@
 using System.Collections.ObjectModel;
+using Android.Content.Res;
 using CommunityToolkit.Maui.Core.Handlers;
 using CommunityToolkit.Maui.Views;
 using Google.Android.Material.Button;
+using Microsoft.Maui.Platform;
 using AView = Android.Views.View;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class SegmentedControlTests
 {
+	static readonly int[] checkedEnabledState = [Android.Resource.Attribute.StateChecked, Android.Resource.Attribute.StateEnabled];
+	static readonly int[] uncheckedEnabledState = [Android.Resource.Attribute.StateEnabled];
+	static readonly int[] checkedDisabledState = [Android.Resource.Attribute.StateChecked];
+	static readonly int[] uncheckedDisabledState = [];
+
+	[Fact]
+	public async Task SegmentColorsFollowTheColorsAndRestoreTheDefaultColors()
+	{
+		SetupBuilder();
+		var view = new SegmentedControl
+		{
+			Segments = ["Day", "Week"],
+			SelectedIndex = 0,
+		};
+		var handler = await CreateHandlerAsync<SegmentedControlHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var button = GetPlatformSegmentButtons(handler)[0];
+			var defaultTextColors = Assert.IsType<ColorStateList>(button.TextColors);
+			var defaultBackgroundTint = Assert.IsType<ColorStateList>(button.BackgroundTintList);
+
+			view.TextColor = Colors.Blue;
+			view.SelectedTextColor = Colors.White;
+			view.SelectedSegmentColor = Colors.Red;
+
+			button = GetPlatformSegmentButtons(handler)[0];
+			var textColors = Assert.IsType<ColorStateList>(button.TextColors);
+			var backgroundTint = Assert.IsType<ColorStateList>(button.BackgroundTintList);
+			Assert.Equal(ToArgb(Colors.White), GetColor(textColors, checkedEnabledState));
+			Assert.Equal(ToArgb(Colors.Blue), GetColor(textColors, uncheckedEnabledState));
+			Assert.Equal(GetColor(defaultTextColors, uncheckedDisabledState), GetColor(textColors, uncheckedDisabledState));
+			Assert.Equal(GetColor(defaultTextColors, checkedDisabledState), GetColor(textColors, checkedDisabledState));
+			Assert.Equal(ToArgb(Colors.Red), GetColor(backgroundTint, checkedEnabledState));
+			Assert.Equal(defaultBackgroundTint.DefaultColor, GetColor(backgroundTint, uncheckedEnabledState));
+			Assert.Equal(GetColor(defaultBackgroundTint, uncheckedDisabledState), GetColor(backgroundTint, uncheckedDisabledState));
+			Assert.Equal(GetColor(defaultBackgroundTint, checkedDisabledState), GetColor(backgroundTint, checkedDisabledState));
+
+			view.SelectedTextColor = null;
+			Assert.Equal(ToArgb(Colors.Blue), GetColor(Assert.IsType<ColorStateList>(GetPlatformSegmentButtons(handler)[0].TextColors), checkedEnabledState));
+
+			view.TextColor = null;
+			view.SelectedSegmentColor = null;
+			button = GetPlatformSegmentButtons(handler)[0];
+			Assert.Same(defaultTextColors, button.TextColors);
+			Assert.Same(defaultBackgroundTint, button.BackgroundTintList);
+		});
+
+		static int ToArgb(Color color) => color.ToPlatform().ToArgb();
+
+		static int GetColor(ColorStateList colors, int[] state) => colors.GetColorForState(state, new Android.Graphics.Color(colors.DefaultColor));
+	}
+
 	[Fact]
 	public async Task FocusedSegmentKeepsTheFocusWhenTheSegmentsChange()
 	{

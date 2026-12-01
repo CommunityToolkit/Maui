@@ -53,7 +53,9 @@ public partial class SegmentedControlTests
 			await view.OnLoadedAsync();
 			Assert.True(GetPlatformSegmentButtons(handler)[1].Focus(WFocusState.Keyboard), "The segment does not take the keyboard focus.");
 
+			// Two rebuilds before the first replacement is loaded
 			view.SelectedSegmentColor = Colors.Red;
+			view.SelectedTextColor = Colors.White;
 
 			await AssertEventually(
 				() => GetPlatformSegmentButtons(handler)[1].FocusState is WFocusState.Keyboard,

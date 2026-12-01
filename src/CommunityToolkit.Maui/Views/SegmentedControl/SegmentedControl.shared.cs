@@ -1,5 +1,6 @@
 using System.Collections.Specialized;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using CommunityToolkit.Maui.Core;
 
 namespace CommunityToolkit.Maui.Views;
@@ -10,6 +11,17 @@ namespace CommunityToolkit.Maui.Views;
 /// </summary>
 public partial class SegmentedControl : View, ISegmentedControl
 {
+	// The number of CollectionChanged notifications of each collection that SegmentedControls have processed: a control that has processed
+	// fewer than another one knows that a notification is still on its way to it, even when the change doesn't change the labels (a move
+	// between equal labels)
+	static readonly ConditionalWeakTable<INotifyCollectionChanged, StrongBox<int>> processedNotificationCounts = new();
+
+	// The collection for which a control is publishing the selection it moved, through a TwoWay source, while the other controls may not have
+	// processed that collection's notification yet. A control that missed a notification, because it subscribed while it was raised, only
+	// lags behind the count; outside a publication its count doesn't matter.
+	[ThreadStatic]
+	static INotifyCollectionChanged? collectionWithPublishedSelection;
+
 	readonly WeakEventManager weakEventManager = new();
 	readonly SegmentsCollectionChangedListener segmentsCollectionChangedListener;
 
@@ -20,6 +32,7 @@ public partial class SegmentedControl : View, ISegmentedControl
 	// The segments as the control last processed them, and the selection as an index of these segments, which includes the queued values
 	string[] knownSegments = [];
 	int trackedSelectedIndex = -1;
+	int processedNotificationCount;
 
 	// Another control that shares the collection and a TwoWay source, or a CollectionChanged handler of the app, can set SelectedIndex for a
 	// collection change that this control hasn't processed yet; that index already refers to the changed collection
@@ -40,6 +53,8 @@ public partial class SegmentedControl : View, ISegmentedControl
 	/// When a change of the <see cref="Segments"/> collection moves or clears the selection, the event occurs while the collection raises its
 	/// <see cref="INotifyCollectionChanged.CollectionChanged"/> event. An <see cref="System.Collections.ObjectModel.ObservableCollection{T}"/> with
 	/// several subscribers doesn't allow changes then, so a handler that changes the same collection should dispatch that change.
+	/// .NET MAUI applies a value that a handler sets to <see cref="SelectedIndex"/> only after the handler returns, so a handler that sets
+	/// <see cref="SelectedIndex"/> and then changes <see cref="Segments"/> should dispatch the change of the segments too.
 	/// </remarks>
 	public event EventHandler<SegmentedControlSelectionChangedEventArgs> SelectionChanged
 	{
@@ -124,6 +139,7 @@ public partial class SegmentedControl : View, ISegmentedControl
 		if (newValue is INotifyCollectionChanged newSegments)
 		{
 			newSegments.CollectionChanged += segmentedControl.segmentsCollectionChangedListener.OnCollectionChanged;
+			segmentedControl.processedNotificationCount = processedNotificationCounts.GetOrCreateValue(newSegments).Value;
 		}
 
 		var wasSelectedIndexPending = segmentedControl.IsSelectedIndexPending();
@@ -224,7 +240,41 @@ public partial class SegmentedControl : View, ISegmentedControl
 		}
 
 		trackedSelectedIndex = selectedIndex;
-		isSelectedIndexForUnprocessedSegments = !Segments.SequenceEqual(knownSegments);
+		isSelectedIndexForUnprocessedSegments = HasUnprocessedNotification() || !Segments.SequenceEqual(knownSegments);
+	}
+
+	bool HasUnprocessedNotification() =>
+		Segments is INotifyCollectionChanged segments
+		&& ReferenceEquals(segments, collectionWithPublishedSelection)
+		&& processedNotificationCounts.TryGetValue(segments, out var notificationCount)
+		&& notificationCount.Value != processedNotificationCount;
+
+	void PublishSelectedIndexAfterCollectionChange(int selectedIndex)
+	{
+		var previousCollectionWithPublishedSelection = collectionWithPublishedSelection;
+		collectionWithPublishedSelection = Segments as INotifyCollectionChanged;
+
+		try
+		{
+			SetSelectedIndexFromControl(selectedIndex);
+		}
+		finally
+		{
+			collectionWithPublishedSelection = previousCollectionWithPublishedSelection;
+		}
+	}
+
+	void CountProcessedNotification(INotifyCollectionChanged segments)
+	{
+		var notificationCount = processedNotificationCounts.GetOrCreateValue(segments);
+
+		// The first control that processes a notification counts it; the others catch up with that count
+		if (notificationCount.Value == processedNotificationCount)
+		{
+			notificationCount.Value++;
+		}
+
+		processedNotificationCount = notificationCount.Value;
 	}
 
 	// SetValueFromRenderer instead of a local value, so that a OneWay binding or a Style that sets SelectedIndex keeps applying its later values
@@ -242,8 +292,15 @@ public partial class SegmentedControl : View, ISegmentedControl
 		}
 	}
 
+	// The notification is counted under the collection that the control subscribed to, not under its sender: a collection may raise the event
+	// with a null sender, or forward the event of an inner collection with that collection as the sender
 	void OnSegmentsCollectionChanged(NotifyCollectionChangedEventArgs e)
 	{
+		if (Segments is INotifyCollectionChanged segments)
+		{
+			CountProcessedNotification(segments);
+		}
+
 		var wasSelectedIndexPending = IsSelectedIndexPending();
 		var wasSelectedIndexForUnprocessedSegments = isSelectedIndexForUnprocessedSegments;
 		knownSegments = [.. Segments];
@@ -254,7 +311,7 @@ public partial class SegmentedControl : View, ISegmentedControl
 			var selectedIndexAfterChange = GetSelectedIndexAfterCollectionChange(trackedSelectedIndex, knownSegments.Length, e);
 			if (selectedIndexAfterChange != trackedSelectedIndex)
 			{
-				SetSelectedIndexFromControl(selectedIndexAfterChange);
+				PublishSelectedIndexAfterCollectionChange(selectedIndexAfterChange);
 			}
 		}
 

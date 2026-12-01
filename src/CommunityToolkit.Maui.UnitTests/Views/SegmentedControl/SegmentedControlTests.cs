@@ -275,6 +275,47 @@ public class SegmentedControlTests : BaseViewTest
 	}
 
 	[Fact]
+	public void ControlsThatShareSegmentsWithEqualLabelsAndATwoWaySourceFollowAMovedSegment()
+	{
+		var viewModel = new SelectedIndexViewModel { SelectedIndex = 0 };
+		ObservableCollection<string> segments = ["Day", "Day", "Week"];
+		var firstSegmentedControl = new SegmentedControl { Segments = segments, BindingContext = viewModel };
+		var secondSegmentedControl = new SegmentedControl { Segments = segments, BindingContext = viewModel };
+		firstSegmentedControl.SetBinding(SegmentedControl.SelectedIndexProperty, static (SelectedIndexViewModel source) => source.SelectedIndex);
+		secondSegmentedControl.SetBinding(SegmentedControl.SelectedIndexProperty, static (SelectedIndexViewModel source) => source.SelectedIndex);
+
+		segments.Move(0, 1);
+
+		Assert.Equal(1, viewModel.SelectedIndex);
+		Assert.Equal(1, firstSegmentedControl.SelectedIndex);
+		Assert.Equal(1, secondSegmentedControl.SelectedIndex);
+	}
+
+	[Fact]
+	public void ControlThatGetsTheSegmentsWhileTheyNotifyAChangeFollowsLaterChanges()
+	{
+		ObservableCollection<string> segments = ["Day", "Week"];
+		var secondSegmentedControl = new SegmentedControl();
+
+		// Subscribed before the first control, so the second control gets the segments before the first control processes the notification
+		segments.CollectionChanged += (_, _) =>
+		{
+			if (secondSegmentedControl.Segments.Count is 0)
+			{
+				secondSegmentedControl.Segments = segments;
+			}
+		};
+		var firstSegmentedControl = new SegmentedControl { Segments = segments, SelectedIndex = 0 };
+
+		segments.Add("Month");
+		secondSegmentedControl.SelectedIndex = 1;
+		segments.Insert(0, "Hour");
+
+		Assert.Equal(1, firstSegmentedControl.SelectedIndex);
+		Assert.Equal(2, secondSegmentedControl.SelectedIndex);
+	}
+
+	[Fact]
 	public void SegmentsThatASelectionChangedHandlerInsertsKeepTheSelectedSegment()
 	{
 		ObservableCollection<string> segments = ["Day", "Week"];
