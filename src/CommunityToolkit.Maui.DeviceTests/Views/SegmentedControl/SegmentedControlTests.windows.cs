@@ -1,10 +1,11 @@
 using CommunityToolkit.Maui.Core.Handlers;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Maui.Platform;
-using Microsoft.UI.Xaml.Media;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
 using WContentPresenter = Microsoft.UI.Xaml.Controls.ContentPresenter;
 using WRadioButton = Microsoft.UI.Xaml.Controls.RadioButton;
+using WSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
+using WVisualTreeHelper = Microsoft.UI.Xaml.Media.VisualTreeHelper;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -54,10 +55,10 @@ public partial class SegmentedControlTests
 		{
 			var selectedSegmentButton = GetPlatformSegmentButtons(handler)[GetPlatformSelectedIndex(handler)];
 
-			return VisualTreeHelper.GetChildrenCount(selectedSegmentButton) > 0
-				&& VisualTreeHelper.GetChild(selectedSegmentButton, 0) is WContentPresenter contentPresenter
-				&& contentPresenter.Background is SolidColorBrush background
-				&& contentPresenter.Foreground is SolidColorBrush foreground
+			return WVisualTreeHelper.GetChildrenCount(selectedSegmentButton) > 0
+				&& WVisualTreeHelper.GetChild(selectedSegmentButton, 0) is WContentPresenter contentPresenter
+				&& contentPresenter.Background is WSolidColorBrush background
+				&& contentPresenter.Foreground is WSolidColorBrush foreground
 				&& background.Color == backgroundColor.ToWindowsColor()
 				&& foreground.Color == textColor.ToWindowsColor();
 		}, timeout: visualStateTimeout, message: "The selected segment never showed the selected colors.");
