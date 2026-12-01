@@ -39,7 +39,7 @@ public partial class ColorWellHandler : ViewHandler<IColorWell, UIColorWell>
 	protected override void ConnectHandler(UIColorWell platformView)
 	{
 		base.ConnectHandler(platformView);
-		proxy.Connect(VirtualView, platformView);
+		proxy.Connect(this, platformView);
 	}
 
 	/// <inheritdoc/>
@@ -61,28 +61,29 @@ public partial class ColorWellHandler : ViewHandler<IColorWell, UIColorWell>
 		PlatformView.AccessibilityLabel = GetAccessibleName(colorWell);
 	}
 
-	// Subscribing a handler method to UIColorWell.ValueChanged would make the UIColorWell keep the handler, and the view, alive
+	// Subscribing a handler method to UIColorWell.ValueChanged would make the UIColorWell keep the handler, and the view, alive. The proxy reads
+	// the handler's current VirtualView on each event, because .NET MAUI can give the handler another view without connecting it again.
 	sealed class ColorWellProxy
 	{
-		WeakReference<IColorWell>? virtualViewReference;
+		WeakReference<ColorWellHandler>? handlerReference;
 
-		public void Connect(IColorWell virtualView, UIColorWell platformView)
+		public void Connect(ColorWellHandler handler, UIColorWell platformView)
 		{
-			virtualViewReference = new(virtualView);
+			handlerReference = new(handler);
 			platformView.ValueChanged += OnValueChanged;
 		}
 
 		public void Disconnect(UIColorWell platformView)
 		{
 			platformView.ValueChanged -= OnValueChanged;
-			virtualViewReference = null;
+			handlerReference = null;
 		}
 
 		void OnValueChanged(object? sender, EventArgs e)
 		{
 			if (sender is UIColorWell { SelectedColor: UIColor selectedColor }
-				&& virtualViewReference is not null
-				&& virtualViewReference.TryGetTarget(out var virtualView))
+				&& handlerReference?.TryGetTarget(out var handler) is true
+				&& ((IElementHandler)handler).VirtualView is IColorWell virtualView)
 			{
 				UpdateVirtualViewColor(virtualView, ToColor(selectedColor, virtualView.SupportsAlpha));
 			}

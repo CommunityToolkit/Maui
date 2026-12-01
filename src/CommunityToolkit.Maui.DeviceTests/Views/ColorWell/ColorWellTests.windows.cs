@@ -63,6 +63,10 @@ public partial class ColorWellTests
 			Assert.Equal("Opens the color picker", WAutomationProperties.GetHelpText(platformView));
 			Assert.Equal("Pick the brand color", WToolTipService.GetToolTip(platformView));
 
+			colorWell.SetValue(ToolTipProperties.TextProperty, null);
+			Assert.Equal("Theme color", WToolTipService.GetToolTip(platformView));
+
+			ToolTipProperties.SetText(colorWell, "Pick the brand color");
 			colorWell.ClearValue(ToolTipProperties.TextProperty);
 			Assert.Equal("Theme color", WToolTipService.GetToolTip(platformView));
 		});

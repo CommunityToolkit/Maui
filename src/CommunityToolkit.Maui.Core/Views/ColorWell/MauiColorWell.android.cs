@@ -92,7 +92,7 @@ public class MauiColorWell : Android.Widget.Button
 		}
 	}
 
-	internal bool IsPickerDialogShowing => dialog?.IsShowing is true;
+	internal AlertDialog? PickerDialog => dialog;
 
 	/// <summary>Closes the color picker dialog, if it is open, without picking a color.</summary>
 	public void DismissPickerDialog()

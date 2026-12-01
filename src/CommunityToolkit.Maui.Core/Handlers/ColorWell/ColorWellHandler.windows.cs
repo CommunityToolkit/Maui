@@ -84,7 +84,7 @@ public partial class ColorWellHandler : ViewHandler<IColorWell, MauiColorWell>
 		var hint = colorWell.Semantics?.Hint;
 		AutomationProperties.SetHelpText(PlatformView, string.IsNullOrEmpty(hint) ? ColorWellHex.Format(colorWell.Color, colorWell.SupportsAlpha) : hint);
 
-		if (colorWell is not IToolTipElement { ToolTip: not null })
+		if (colorWell is not IToolTipElement { ToolTip.Content: not null })
 		{
 			ToolTipService.SetToolTip(PlatformView, colorWell.Title);
 		}

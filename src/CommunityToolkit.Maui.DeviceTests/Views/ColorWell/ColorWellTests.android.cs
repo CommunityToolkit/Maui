@@ -89,13 +89,14 @@ public partial class ColorWellTests
 
 		await AttachAndRun<ColorWellHandler>(colorWell, handler =>
 		{
-			var platformView = handler.PlatformView;
-			platformView.PerformClick();
-			Assert.True(platformView.IsPickerDialogShowing);
+			handler.PlatformView.PerformClick();
+			var pickerDialog = handler.PlatformView.PickerDialog;
+			Assert.NotNull(pickerDialog);
+			Assert.True(pickerDialog.IsShowing);
 
 			((IElementHandler)handler).DisconnectHandler();
 
-			Assert.False(platformView.IsPickerDialogShowing);
+			Assert.False(pickerDialog.IsShowing);
 		});
 	}
 }
