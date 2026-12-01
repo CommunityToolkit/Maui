@@ -14,6 +14,7 @@ public partial class SegmentedControlHandler
 	readonly List<SegmentButton> segmentButtons = [];
 
 	bool isUpdatingPlatformSegments;
+	bool isApplyingPlatformSelection;
 
 	/// <inheritdoc/>
 	protected override MaterialButtonToggleGroup CreatePlatformView()
@@ -65,18 +66,48 @@ public partial class SegmentedControlHandler
 			return;
 		}
 
-		if (isChecked)
+		isApplyingPlatformSelection = true;
+
+		try
 		{
-			view.SelectedIndex = segmentButtons.FindIndex(segmentButton => segmentButton.Button.Id == buttonId);
+			if (isChecked)
+			{
+				view.SelectedIndex = segmentButtons.FindIndex(segmentButton => segmentButton.Button.Id == buttonId);
+			}
+			else if (PlatformView.CheckedButtonId == AView.NoId)
+			{
+				view.SelectedIndex = -1;
+			}
 		}
-		else if (PlatformView.CheckedButtonId == AView.NoId)
+		finally
 		{
-			view.SelectedIndex = -1;
+			isApplyingPlatformSelection = false;
 		}
+	}
+
+	// MaterialButtonToggleGroup calls its listener while it loops over its buttons to check and uncheck them. Changing the buttons then, as a
+	// SelectionChanged handler that edits Segments or SelectedIndex does, would let that loop uncheck them with stale ids, so the change waits
+	// until the loop has returned.
+	void PostPlatformUpdate(Action<ISegmentedControl> updatePlatformView)
+	{
+		PlatformView.Post(() =>
+		{
+			// The handler may have been disconnected before the posted update runs
+			if (((IElementHandler)this).VirtualView is ISegmentedControl view && ((IElementHandler)this).PlatformView is not null)
+			{
+				updatePlatformView(view);
+			}
+		});
 	}
 
 	partial void UpdateSegments(ISegmentedControl view)
 	{
+		if (isApplyingPlatformSelection)
+		{
+			PostPlatformUpdate(UpdateSegments);
+			return;
+		}
+
 		isUpdatingPlatformSegments = true;
 
 		try
@@ -113,6 +144,12 @@ public partial class SegmentedControlHandler
 
 	partial void UpdateSelectedIndex(ISegmentedControl view)
 	{
+		if (isApplyingPlatformSelection)
+		{
+			PostPlatformUpdate(UpdateSelectedIndex);
+			return;
+		}
+
 		isUpdatingPlatformSegments = true;
 
 		try

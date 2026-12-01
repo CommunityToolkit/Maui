@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Handlers;
 using CommunityToolkit.Maui.UnitTests.Mocks;
@@ -140,6 +141,36 @@ public class SegmentedControlTests : BaseViewTest
 	}
 
 	[Fact]
+	public void SelectedIndexFollowsItsSegmentWhenAnEarlierRangeIsReplacedByMoreSegments()
+	{
+		var segments = new ReplaceableSegments(["Day", "Week", "Month"]);
+		var segmentedControl = new SegmentedControl
+		{
+			Segments = segments,
+			SelectedIndex = 2,
+		};
+
+		segments.ReplaceRange(1, 1, ["Mon", "Tue"]);
+
+		Assert.Equal(3, segmentedControl.SelectedIndex);
+	}
+
+	[Fact]
+	public void SelectedIndexIsClearedWhenItsSegmentIsReplacedByAShorterRange()
+	{
+		var segments = new ReplaceableSegments(["Day", "Week", "Month"]);
+		var segmentedControl = new SegmentedControl
+		{
+			Segments = segments,
+			SelectedIndex = 1,
+		};
+
+		segments.ReplaceRange(0, 2, ["Hour"]);
+
+		Assert.Equal(-1, segmentedControl.SelectedIndex);
+	}
+
+	[Fact]
 	public void SelectedIndexIsClearedWhenTheCollectionIsCleared()
 	{
 		ObservableCollection<string> segments = ["Day", "Week", "Month"];
@@ -187,6 +218,43 @@ public class SegmentedControlTests : BaseViewTest
 
 		Assert.Equal(2, segmentedControl.SelectedIndex);
 		Assert.Equal(2, viewModel.SelectedIndex);
+	}
+
+	[Fact]
+	public void SelectedIndexKeepsFollowingAOneWayBindingAfterTheControlAdjustsIt()
+	{
+		var viewModel = new SelectedIndexViewModel { SelectedIndex = 1 };
+		ObservableCollection<string> segments = ["Day", "Week", "Month"];
+		var segmentedControl = new SegmentedControl
+		{
+			Segments = segments,
+			BindingContext = viewModel,
+		};
+		segmentedControl.SetBinding(SegmentedControl.SelectedIndexProperty, static (SelectedIndexViewModel source) => source.SelectedIndex, BindingMode.OneWay);
+
+		segments.Insert(0, "Hour");
+		Assert.Equal(2, segmentedControl.SelectedIndex);
+
+		viewModel.SelectedIndex = 3;
+		Assert.Equal(3, segmentedControl.SelectedIndex);
+	}
+
+	[Fact]
+	public void SelectedIndexKeepsFollowingAOneWayBindingAfterTheUserSelectsASegment()
+	{
+		var viewModel = new SelectedIndexViewModel { SelectedIndex = 0 };
+		var segmentedControl = new SegmentedControl
+		{
+			Segments = ["Day", "Week", "Month"],
+			BindingContext = viewModel,
+		};
+		segmentedControl.SetBinding(SegmentedControl.SelectedIndexProperty, static (SelectedIndexViewModel source) => source.SelectedIndex, BindingMode.OneWay);
+
+		((ISegmentedControl)segmentedControl).SelectedIndex = 2;
+		Assert.Equal(2, segmentedControl.SelectedIndex);
+
+		viewModel.SelectedIndex = 1;
+		Assert.Equal(1, segmentedControl.SelectedIndex);
 	}
 
 	[Fact]
@@ -266,8 +334,35 @@ public class SegmentedControlTests : BaseViewTest
 		Assert.Equal("view", exception.ParamName);
 	}
 
-	internal sealed class SelectedIndexViewModel
+	// ObservableCollection only replaces one item at a time; a Replace notification can also change the number of items
+	sealed class ReplaceableSegments(IEnumerable<string> segments) : ObservableCollection<string>(segments)
 	{
-		public int SelectedIndex { get; set; }
+		public void ReplaceRange(int index, int count, IReadOnlyList<string> newSegments)
+		{
+			var oldSegments = this.Skip(index).Take(count).ToList();
+
+			for (var i = 0; i < count; i++)
+			{
+				Items.RemoveAt(index);
+			}
+
+			for (var i = 0; i < newSegments.Count; i++)
+			{
+				Items.Insert(index + i, newSegments[i]);
+			}
+
+			OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, newSegments.ToList(), oldSegments, index));
+		}
+	}
+
+	internal sealed class SelectedIndexViewModel : BindableObject
+	{
+		public static readonly BindableProperty SelectedIndexProperty = BindableProperty.Create(nameof(SelectedIndex), typeof(int), typeof(SelectedIndexViewModel), -1);
+
+		public int SelectedIndex
+		{
+			get => (int)GetValue(SelectedIndexProperty);
+			set => SetValue(SelectedIndexProperty, value);
+		}
 	}
 }

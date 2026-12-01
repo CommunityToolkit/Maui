@@ -154,4 +154,34 @@ public partial class SegmentedControlTests : CommunityToolkitHandlerTestBase
 			Assert.All(GetPlatformSegmentEnabledStates(handler), Assert.True);
 		});
 	}
+
+	[Fact]
+	public async Task NativeSelectionFollowsSegmentsThatASelectionChangedHandlerInserts()
+	{
+		SetupBuilder();
+		ObservableCollection<string> segments = ["Day", "Week"];
+		var view = new SegmentedControl
+		{
+			Segments = segments,
+		};
+		view.SelectionChanged += (_, e) =>
+		{
+			if (e.SelectedIndex is 0 && segments[0] is "Day")
+			{
+				segments.Insert(0, "Hour");
+			}
+		};
+		var handler = await CreateHandlerAsync<SegmentedControlHandler>(view);
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			SelectPlatformSegmentAsUser(handler, 0);
+
+			await AssertHelpers.AssertEventually(
+				() => GetPlatformSegmentTitles(handler).SequenceEqual(["Hour", "Day", "Week"]) && GetPlatformSelectedIndex(handler) is 1,
+				message: "The native segments never showed the inserted segment with Day selected.");
+		});
+
+		Assert.Equal(1, view.SelectedIndex);
+	}
 }

@@ -17,7 +17,7 @@ public partial class SegmentedControlHandler
 	protected override void ConnectHandler(UISegmentedControl platformView)
 	{
 		base.ConnectHandler(platformView);
-		platformValueChangedProxy.Connect(VirtualView, platformView);
+		platformValueChangedProxy.Connect(this, platformView);
 	}
 
 	/// <inheritdoc/>
@@ -59,27 +59,30 @@ public partial class SegmentedControlHandler
 		: new UIStringAttributes { ForegroundColor = textColor.ToPlatform() };
 
 	// The UISegmentedControl keeps its ValueChanged handler alive, so the handler must not be its target: the native view would keep the handler,
-	// the virtual view and its binding context alive in a cycle that the garbage collector can't break
+	// the virtual view and its binding context alive in a cycle that the garbage collector can't break. The proxy reads the handler's current
+	// VirtualView on each event, because .NET MAUI can give the handler another view without connecting it again.
 	sealed class PlatformValueChangedProxy
 	{
-		WeakReference<ISegmentedControl>? virtualViewReference;
+		WeakReference<SegmentedControlHandler>? handlerReference;
 
-		public void Connect(ISegmentedControl virtualView, UISegmentedControl platformView)
+		public void Connect(SegmentedControlHandler handler, UISegmentedControl platformView)
 		{
-			virtualViewReference = new(virtualView);
+			handlerReference = new(handler);
 			platformView.ValueChanged += OnPlatformValueChanged;
 		}
 
 		public void Disconnect(UISegmentedControl platformView)
 		{
 			platformView.ValueChanged -= OnPlatformValueChanged;
-			virtualViewReference = null;
+			handlerReference = null;
 		}
 
 		// UIKit raises ValueChanged only when the user selects a segment, not when SelectedSegment is set
 		void OnPlatformValueChanged(object? sender, EventArgs e)
 		{
-			if (sender is UISegmentedControl platformView && virtualViewReference?.TryGetTarget(out var virtualView) is true)
+			if (sender is UISegmentedControl platformView
+				&& handlerReference?.TryGetTarget(out var handler) is true
+				&& ((IElementHandler)handler).VirtualView is ISegmentedControl virtualView)
 			{
 				virtualView.SelectedIndex = (int)platformView.SelectedSegment;
 			}

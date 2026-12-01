@@ -33,7 +33,7 @@ public partial class SegmentedControlTests
 		[.. Enumerable.Range(0, (int)handler.PlatformView.NumberOfSegments).Select(index => handler.PlatformView.TitleAt(index) ?? string.Empty)];
 
 	static bool[] GetPlatformSegmentEnabledStates(SegmentedControlHandler handler) =>
-		[.. Enumerable.Range(0, (int)handler.PlatformView.NumberOfSegments).Select(index => handler.PlatformView.Enabled && handler.PlatformView.IsEnabledForSegment(index))];
+		[.. Enumerable.Range(0, (int)handler.PlatformView.NumberOfSegments).Select(index => handler.PlatformView.Enabled && handler.PlatformView.IsEnabled(index))];
 
 	static int GetPlatformSelectedIndex(SegmentedControlHandler handler) => (int)handler.PlatformView.SelectedSegment;
 

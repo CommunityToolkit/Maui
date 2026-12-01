@@ -73,6 +73,14 @@ public partial class SegmentedControl : View, ISegmentedControl
 	[BindableProperty]
 	public partial Color? SelectedSegmentColor { get; set; }
 
+	// SetValueFromRenderer instead of a local value: a local value would take precedence over the Binding or Style that set SelectedIndex, so later
+	// updates of the source or the Style would no longer reach the control, while a value from the handler only stays until another value replaces it
+	int ISegmentedControl.SelectedIndex
+	{
+		get => SelectedIndex;
+		set => SetValueFromRenderer(SelectedIndexProperty, value);
+	}
+
 	static object CreateDefaultSegments(BindableObject bindable) => Array.Empty<string>();
 
 	static object CoerceSegments(BindableObject bindable, object? value) => value ?? Array.Empty<string>();
@@ -110,7 +118,7 @@ public partial class SegmentedControl : View, ISegmentedControl
 		var shouldKeepPendingSelectedIndex = wasSelectedIndexPending && segmentedControl.segmentCount is 0;
 		if (!shouldKeepPendingSelectedIndex && segmentedControl.SelectedIndex >= segmentedControl.segmentCount)
 		{
-			segmentedControl.SelectedIndex = -1;
+			segmentedControl.SetValueFromRenderer(SelectedIndexProperty, -1);
 		}
 	}
 
@@ -132,8 +140,10 @@ public partial class SegmentedControl : View, ISegmentedControl
 				=> GetSelectedIndexAfterRemove(selectedIndex, e.OldStartingIndex, e.OldItems.Count),
 			{ Action: NotifyCollectionChangedAction.Move, OldStartingIndex: >= 0, NewStartingIndex: >= 0, OldItems: not null }
 				=> GetSelectedIndexAfterMove(selectedIndex, e.OldStartingIndex, e.NewStartingIndex, e.OldItems.Count),
+			{ Action: NotifyCollectionChangedAction.Replace, OldStartingIndex: >= 0, OldItems: not null, NewItems: not null }
+				=> GetSelectedIndexAfterReplace(selectedIndex, e.OldStartingIndex, e.OldItems.Count, e.NewItems.Count),
 
-			// Replace keeps the positions of the segments; Reset, and a change without indexes, keep the index if it is still a segment, as replacing Segments does
+			// Reset, and a change without indexes, keep the index if it is still a segment, as replacing Segments does
 			_ => selectedIndex,
 		};
 
@@ -148,6 +158,22 @@ public partial class SegmentedControl : View, ISegmentedControl
 		}
 
 		return selectedIndex < removedStartingIndex + removedCount ? -1 : selectedIndex - removedCount;
+	}
+
+	// A replaced segment stays selected when the new range has a segment at its position; the segments after the range follow its new length
+	static int GetSelectedIndexAfterReplace(int selectedIndex, int replacedStartingIndex, int oldCount, int newCount)
+	{
+		if (selectedIndex < replacedStartingIndex)
+		{
+			return selectedIndex;
+		}
+
+		if (selectedIndex >= replacedStartingIndex + oldCount)
+		{
+			return selectedIndex + newCount - oldCount;
+		}
+
+		return selectedIndex - replacedStartingIndex < newCount ? selectedIndex : -1;
 	}
 
 	static int GetSelectedIndexAfterMove(int selectedIndex, int oldStartingIndex, int newStartingIndex, int movedCount)
@@ -172,7 +198,11 @@ public partial class SegmentedControl : View, ISegmentedControl
 
 		if (!wasSelectedIndexPending && SelectedIndex >= 0)
 		{
-			SelectedIndex = GetSelectedIndexAfterCollectionChange(SelectedIndex, segmentCount, e);
+			var selectedIndexAfterChange = GetSelectedIndexAfterCollectionChange(SelectedIndex, segmentCount, e);
+			if (selectedIndexAfterChange != SelectedIndex)
+			{
+				SetValueFromRenderer(SelectedIndexProperty, selectedIndexAfterChange);
+			}
 		}
 
 		Handler?.UpdateValue(nameof(ISegmentedControl.Segments));
