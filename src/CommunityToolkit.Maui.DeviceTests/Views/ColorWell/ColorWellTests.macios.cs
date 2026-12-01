@@ -27,7 +27,9 @@ public partial class ColorWellTests
 			Assert.Equal("Accent color", platformView.Title);
 			Assert.Equal("Accent color", platformView.AccessibilityLabel);
 			Assert.NotNull(platformView.SelectedColor);
-			AssertColorsAreEquivalent(Colors.Green, platformView.SelectedColor.ToColor());
+			var selectedColor = platformView.SelectedColor.ToColor();
+			Assert.NotNull(selectedColor);
+			AssertColorsAreEquivalent(Colors.Green, selectedColor);
 		});
 	}
 

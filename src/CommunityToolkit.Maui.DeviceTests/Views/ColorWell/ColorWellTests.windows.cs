@@ -2,7 +2,7 @@
 using CommunityToolkit.Maui.Core.Views;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Maui.Platform;
-using Microsoft.UI.Xaml.Automation;
+using WAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -26,8 +26,8 @@ public partial class ColorWellTests
 			var platformView = Assert.IsType<MauiColorWell>(handler.PlatformView);
 			Assert.False(platformView.Picker.IsAlphaEnabled);
 			Assert.Equal(Color.FromRgb(255, 0, 0).ToWindowsColor(), platformView.Picker.Color);
-			Assert.Equal("Accent color", AutomationProperties.GetName(platformView));
-			Assert.Equal("#FF0000", AutomationProperties.GetHelpText(platformView));
+			Assert.Equal("Accent color", WAutomationProperties.GetName(platformView));
+			Assert.Equal("#FF0000", WAutomationProperties.GetHelpText(platformView));
 		});
 	}
 

@@ -121,9 +121,11 @@ public class MauiColorWell : Android.Widget.Button
 		dialog = builder.Create();
 		if (dialog is null)
 		{
+			editor.Dispose();
 			return;
 		}
 
+		dialog.DismissEvent += (_, _) => editor.Dispose();
 		dialog.Show();
 	}
 
@@ -146,7 +148,7 @@ public class MauiColorWell : Android.Widget.Button
 
 	float ConvertDpToPixels(float dp) => dp * (Resources?.DisplayMetrics?.Density ?? 1f);
 
-	sealed class ColorEditor
+	sealed class ColorEditor : IDisposable
 	{
 		readonly bool supportsAlpha;
 		readonly GradientDrawable preview = new();
@@ -201,6 +203,18 @@ public class MauiColorWell : Android.Widget.Button
 
 		public Color Color { get; private set; }
 
+		public void Dispose()
+		{
+			hexEditor.TextChanged -= OnHexChanged;
+			hexEditor.Dispose();
+			red.Dispose();
+			green.Dispose();
+			blue.Dispose();
+			alpha?.Dispose();
+			preview.Dispose();
+			Layout.Dispose();
+		}
+
 		void OnSliderChanged()
 		{
 			if (isUpdating)
@@ -245,15 +259,17 @@ public class MauiColorWell : Android.Widget.Button
 		}
 	}
 
-	sealed class ChannelSlider
+	sealed class ChannelSlider : IDisposable
 	{
 		readonly string name;
 		readonly TextView label;
 		readonly SeekBar seekBar;
+		readonly Action handleValueChanged;
 
 		public ChannelSlider(Context context, LinearLayout layout, string name, byte initialValue, Action handleValueChanged)
 		{
 			this.name = name;
+			this.handleValueChanged = handleValueChanged;
 
 			seekBar = new SeekBar(context)
 			{
@@ -263,11 +279,7 @@ public class MauiColorWell : Android.Widget.Button
 			};
 			label = new TextView(context) { LabelFor = seekBar.Id };
 
-			seekBar.ProgressChanged += (_, _) =>
-			{
-				UpdateDescriptions();
-				handleValueChanged();
-			};
+			seekBar.ProgressChanged += OnProgressChanged;
 
 			layout.AddView(label);
 			layout.AddView(seekBar);
@@ -278,6 +290,19 @@ public class MauiColorWell : Android.Widget.Button
 		{
 			get => seekBar.Progress;
 			set => seekBar.Progress = value;
+		}
+
+		public void Dispose()
+		{
+			seekBar.ProgressChanged -= OnProgressChanged;
+			seekBar.Dispose();
+			label.Dispose();
+		}
+
+		void OnProgressChanged(object? sender, SeekBar.ProgressChangedEventArgs e)
+		{
+			UpdateDescriptions();
+			handleValueChanged();
 		}
 
 		void UpdateDescriptions()
