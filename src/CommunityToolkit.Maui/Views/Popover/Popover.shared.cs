@@ -18,7 +18,7 @@ namespace CommunityToolkit.Maui.Views;
 /// One <see cref="Popover"/> at a time can be open in a window.
 /// </para>
 /// </remarks>
-public class Popover : ContentView
+public partial class Popover : ContentView
 {
 	static readonly ConditionalWeakTable<Window, Popover> openPopoverByWindow = new();
 
@@ -257,7 +257,7 @@ public class Popover : ContentView
 /// A <see cref="Popover"/> that returns a result of type <typeparamref name="T"/> when it closes.
 /// </summary>
 /// <typeparam name="T">The type of the result.</typeparam>
-public class Popover<T> : Popover
+public partial class Popover<T> : Popover
 {
 	T? result;
 

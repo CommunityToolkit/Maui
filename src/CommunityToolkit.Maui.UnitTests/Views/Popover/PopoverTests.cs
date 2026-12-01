@@ -16,37 +16,37 @@ public class PopoverTests : BaseViewTest
 	}
 
 	[Fact]
-	public void ShowAsync_NullAnchor_ThrowsArgumentNullException()
+	public async Task ShowAsync_NullAnchor_ThrowsArgumentNullException()
 	{
 		var popover = CreatePopover(out _);
 
-		Assert.Throws<ArgumentNullException>(() => popover.ShowAsync(null!, token: TestContext.Current.CancellationToken));
+		await Assert.ThrowsAsync<ArgumentNullException>(() => popover.ShowAsync(null!, token: TestContext.Current.CancellationToken));
 	}
 
 	[Fact]
-	public void ShowAsync_AnchorNotInWindow_ThrowsInvalidOperationException()
+	public async Task ShowAsync_AnchorNotInWindow_ThrowsInvalidOperationException()
 	{
 		var popover = CreatePopover(out var presenter);
 
-		Assert.Throws<InvalidOperationException>(() => popover.ShowAsync(new Button(), token: TestContext.Current.CancellationToken));
+		await Assert.ThrowsAsync<InvalidOperationException>(() => popover.ShowAsync(new Button(), token: TestContext.Current.CancellationToken));
 		presenter.ShowCount.Should().Be(0);
 	}
 
 	[Fact]
-	public void ShowAsync_PopoverHasParent_ThrowsInvalidOperationException()
+	public async Task ShowAsync_PopoverHasParent_ThrowsInvalidOperationException()
 	{
 		var popover = CreatePopover(out _);
 		_ = new VerticalStackLayout { popover };
 
-		Assert.Throws<InvalidOperationException>(() => popover.ShowAsync(anchor, token: TestContext.Current.CancellationToken));
+		await Assert.ThrowsAsync<InvalidOperationException>(() => popover.ShowAsync(anchor, token: TestContext.Current.CancellationToken));
 	}
 
 	[Fact]
-	public void ShowAsync_CanceledToken_ThrowsOperationCanceledException()
+	public async Task ShowAsync_CanceledToken_ThrowsOperationCanceledException()
 	{
 		var popover = CreatePopover(out var presenter);
 
-		Assert.Throws<OperationCanceledException>(() => popover.ShowAsync(anchor, token: new CancellationToken(true)));
+		await Assert.ThrowsAsync<OperationCanceledException>(() => popover.ShowAsync(anchor, token: new CancellationToken(true)));
 		presenter.ShowCount.Should().Be(0);
 		popover.IsOpen.Should().BeFalse();
 	}
@@ -57,7 +57,7 @@ public class PopoverTests : BaseViewTest
 		var popover = CreatePopover(out _);
 		var showTask = popover.ShowAsync(anchor, token: TestContext.Current.CancellationToken);
 
-		Assert.Throws<InvalidOperationException>(() => popover.ShowAsync(anchor, token: TestContext.Current.CancellationToken));
+		await Assert.ThrowsAsync<InvalidOperationException>(() => popover.ShowAsync(anchor, token: TestContext.Current.CancellationToken));
 
 		await popover.CloseAsync(TestContext.Current.CancellationToken);
 		await showTask;
@@ -70,7 +70,7 @@ public class PopoverTests : BaseViewTest
 		var secondPopover = CreatePopover(out var secondPresenter);
 		var showTask = firstPopover.ShowAsync(anchor, token: TestContext.Current.CancellationToken);
 
-		Assert.Throws<InvalidOperationException>(() => secondPopover.ShowAsync(anchor, token: TestContext.Current.CancellationToken));
+		await Assert.ThrowsAsync<InvalidOperationException>(() => secondPopover.ShowAsync(anchor, token: TestContext.Current.CancellationToken));
 		secondPresenter.ShowCount.Should().Be(0);
 
 		await firstPopover.CloseAsync(TestContext.Current.CancellationToken);
@@ -131,11 +131,11 @@ public class PopoverTests : BaseViewTest
 	}
 
 	[Fact]
-	public void CloseAsync_NotOpen_ThrowsInvalidOperationException()
+	public async Task CloseAsync_NotOpen_ThrowsInvalidOperationException()
 	{
 		var popover = CreatePopover(out _);
 
-		Assert.Throws<InvalidOperationException>(() => popover.CloseAsync(TestContext.Current.CancellationToken));
+		await Assert.ThrowsAsync<InvalidOperationException>(() => popover.CloseAsync(TestContext.Current.CancellationToken));
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
