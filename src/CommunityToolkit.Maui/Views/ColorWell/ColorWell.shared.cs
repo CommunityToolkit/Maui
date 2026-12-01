@@ -15,9 +15,9 @@ public partial class ColorWell : View, IColorWell
 {
 	readonly WeakEventManager weakEventManager = new();
 
-	/// <summary>Occurs when <see cref="Color"/> changes, whether the user picked a color or the app set it.</summary>
+	/// <summary>Occurs when <see cref="SelectedColor"/> changes, whether the user picked a color or the app set it.</summary>
 	/// <remarks>While the user drags in the color picker of iOS, Mac Catalyst or Windows, it occurs for every intermediate color.</remarks>
-	public event EventHandler<ColorChangedEventArgs> ColorChanged
+	public event EventHandler<SelectedColorChangedEventArgs> SelectedColorChanged
 	{
 		add => weakEventManager.AddEventHandler(value);
 		remove => weakEventManager.RemoveEventHandler(value);
@@ -30,8 +30,8 @@ public partial class ColorWell : View, IColorWell
 	/// This uses a non-nullable <see cref="Color"/>. A <see langword="null"/> value will be converted to <see cref="Colors.Transparent"/>.
 	/// </remarks>
 	[AllowNull]
-	[BindableProperty(DefaultBindingMode = BindingMode.TwoWay, PropertyChangedMethodName = nameof(OnColorPropertyChanged), CoerceValueMethodName = nameof(CoerceColorToTransparent))]
-	public partial Color Color { get; set; } = ColorWellDefaults.Color;
+	[BindableProperty(DefaultBindingMode = BindingMode.TwoWay, PropertyChangedMethodName = nameof(OnSelectedColorPropertyChanged), CoerceValueMethodName = nameof(CoerceColorToTransparent))]
+	public partial Color SelectedColor { get; set; } = ColorWellDefaults.SelectedColor;
 
 	/// <summary>
 	/// Gets or sets whether the user can choose the opacity of the color. The default is <see langword="true"/>.
@@ -46,31 +46,31 @@ public partial class ColorWell : View, IColorWell
 	public partial string? Title { get; set; }
 
 	/// <summary>
-	/// Gets or sets the command to execute when <see cref="Color"/> changes. Its parameter is the new color.
+	/// Gets or sets the command to execute when <see cref="SelectedColor"/> changes. Its parameter is the new selected color.
 	/// </summary>
 	[BindableProperty]
-	public partial ICommand? ColorChangedCommand { get; set; }
+	public partial ICommand? SelectedColorChangedCommand { get; set; }
 
-	// SetValueFromRenderer instead of a local value: a local value would take precedence over the Binding or Style that set Color, so later updates
+	// SetValueFromRenderer instead of a local value: a local value would take precedence over the Binding or Style that set SelectedColor, so later updates
 	// of the source or the Style would no longer reach the control, while a value from the handler only stays until another value replaces it
-	Color IColorWell.Color
+	Color IColorWell.SelectedColor
 	{
-		get => Color;
-		set => SetValueFromRenderer(ColorProperty, value);
+		get => SelectedColor;
+		set => SetValueFromRenderer(SelectedColorProperty, value);
 	}
 
 	static object CoerceColorToTransparent(BindableObject bindable, object value) => (Color?)value ?? Colors.Transparent;
 
-	static void OnColorPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+	static void OnSelectedColorPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 	{
 		var colorWell = (ColorWell)bindable;
 		var newColor = (Color)newValue;
 
-		colorWell.weakEventManager.HandleEvent(colorWell, new ColorChangedEventArgs((Color)oldValue, newColor), nameof(ColorChanged));
+		colorWell.weakEventManager.HandleEvent(colorWell, new SelectedColorChangedEventArgs((Color)oldValue, newColor), nameof(SelectedColorChanged));
 
-		if (colorWell.ColorChangedCommand?.CanExecute(newColor) is true)
+		if (colorWell.SelectedColorChangedCommand?.CanExecute(newColor) is true)
 		{
-			colorWell.ColorChangedCommand.Execute(newColor);
+			colorWell.SelectedColorChangedCommand.Execute(newColor);
 		}
 	}
 }

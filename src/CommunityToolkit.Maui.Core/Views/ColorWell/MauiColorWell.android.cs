@@ -59,8 +59,8 @@ public class MauiColorWell : Android.Widget.Button
 	/// <summary>Occurs when the user confirms a color in the dialog.</summary>
 	public event EventHandler<Color>? ColorPicked;
 
-	/// <summary>Gets or sets the color that the swatch shows and that the dialog starts with.</summary>
-	public Color Color
+	/// <summary>Gets or sets the selected color, which the swatch shows and the dialog starts with.</summary>
+	public Color SelectedColor
 	{
 		get => color;
 		set

@@ -14,8 +14,8 @@ public partial class ColorWellHandler : ViewHandler<IColorWell, object>
 	{
 	}
 
-	/// <summary>Maps <see cref="IColorWell.Color"/>.</summary>
-	public static void MapColor(ColorWellHandler handler, IColorWell colorWell)
+	/// <summary>Maps <see cref="IColorWell.SelectedColor"/>.</summary>
+	public static void MapSelectedColor(ColorWellHandler handler, IColorWell colorWell)
 	{
 	}
 

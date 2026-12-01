@@ -12,10 +12,10 @@ public partial class ColorWellViewModel : BaseViewModel
 	public partial Color BackgroundTint { get; set; } = Color.FromArgb("#80FFC107");
 
 	[ObservableProperty]
-	public partial int ColorChangedCommandCount { get; set; }
+	public partial int SelectedColorChangedCommandCount { get; set; }
 
 	[RelayCommand]
-	void ChangeColor() => ColorChangedCommandCount++;
+	void ChangeColor() => SelectedColorChangedCommandCount++;
 
 	[RelayCommand]
 	void ResetColors()

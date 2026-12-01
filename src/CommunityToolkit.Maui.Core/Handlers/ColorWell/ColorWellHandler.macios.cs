@@ -21,15 +21,15 @@ public partial class ColorWellHandler : ViewHandler<IColorWell, UIColorWell>
 		handler.UpdateAccessibilityDefaults(colorWell);
 	}
 
-	/// <summary>Maps <see cref="IColorWell.Color"/>.</summary>
-	public static void MapColor(ColorWellHandler handler, IColorWell colorWell)
+	/// <summary>Maps <see cref="IColorWell.SelectedColor"/>.</summary>
+	public static void MapSelectedColor(ColorWellHandler handler, IColorWell colorWell)
 	{
-		if (handler.PlatformView.SelectedColor is UIColor selectedColor && AreEquivalent(ToColor(selectedColor, true), colorWell.Color))
+		if (handler.PlatformView.SelectedColor is UIColor selectedColor && AreEquivalent(ToColor(selectedColor, true), colorWell.SelectedColor))
 		{
 			return;
 		}
 
-		handler.PlatformView.SelectedColor = colorWell.Color.ToPlatform();
+		handler.PlatformView.SelectedColor = colorWell.SelectedColor.ToPlatform();
 	}
 
 	/// <inheritdoc/>

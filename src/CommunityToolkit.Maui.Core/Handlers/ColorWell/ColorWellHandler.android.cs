@@ -17,10 +17,10 @@ public partial class ColorWellHandler : ViewHandler<IColorWell, MauiColorWell>
 		handler.PlatformView.Title = colorWell.Title;
 	}
 
-	/// <summary>Maps <see cref="IColorWell.Color"/>.</summary>
-	public static void MapColor(ColorWellHandler handler, IColorWell colorWell)
+	/// <summary>Maps <see cref="IColorWell.SelectedColor"/>.</summary>
+	public static void MapSelectedColor(ColorWellHandler handler, IColorWell colorWell)
 	{
-		handler.PlatformView.Color = colorWell.Color;
+		handler.PlatformView.SelectedColor = colorWell.SelectedColor;
 	}
 
 	/// <inheritdoc/>

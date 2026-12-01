@@ -28,14 +28,14 @@ public partial class ColorWellHandler : ViewHandler<IColorWell, MauiColorWell>
 		handler.UpdateAccessibilityDefaults(colorWell);
 	}
 
-	/// <summary>Maps <see cref="IColorWell.Color"/>.</summary>
-	public static void MapColor(ColorWellHandler handler, IColorWell colorWell)
+	/// <summary>Maps <see cref="IColorWell.SelectedColor"/>.</summary>
+	public static void MapSelectedColor(ColorWellHandler handler, IColorWell colorWell)
 	{
-		handler.PlatformView.UpdateSwatch(colorWell.Color);
+		handler.PlatformView.UpdateSwatch(colorWell.SelectedColor);
 		handler.UpdateAccessibilityDefaults(colorWell);
 
 		var picker = handler.PlatformView.Picker;
-		if (AreEquivalent(ToColor(picker.Color, true), colorWell.Color))
+		if (AreEquivalent(ToColor(picker.Color, true), colorWell.SelectedColor))
 		{
 			return;
 		}
@@ -44,7 +44,7 @@ public partial class ColorWellHandler : ViewHandler<IColorWell, MauiColorWell>
 		handler.isMappingColor = true;
 		try
 		{
-			picker.Color = colorWell.Color.ToWindowsColor();
+			picker.Color = colorWell.SelectedColor.ToWindowsColor();
 		}
 		finally
 		{
@@ -82,7 +82,7 @@ public partial class ColorWellHandler : ViewHandler<IColorWell, MauiColorWell>
 		AutomationProperties.SetName(PlatformView, GetAccessibleName(colorWell));
 
 		var hint = colorWell.Semantics?.Hint;
-		AutomationProperties.SetHelpText(PlatformView, string.IsNullOrEmpty(hint) ? ColorWellHex.Format(colorWell.Color, colorWell.SupportsAlpha) : hint);
+		AutomationProperties.SetHelpText(PlatformView, string.IsNullOrEmpty(hint) ? ColorWellHex.Format(colorWell.SelectedColor, colorWell.SupportsAlpha) : hint);
 
 		if (colorWell is not IToolTipElement { ToolTip.Content: not null })
 		{

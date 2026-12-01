@@ -21,19 +21,19 @@
 
             <Label Text="Opaque color (SupportsAlpha = False)" FontAttributes="Bold" />
             <HorizontalStackLayout Spacing="12">
-                <mct:ColorWell Color="{Binding AccentColor}"
+                <mct:ColorWell SelectedColor="{Binding AccentColor}"
                                SupportsAlpha="False"
                                Title="Accent color"
-                               ColorChangedCommand="{Binding ChangeColorCommand}" />
+                               SelectedColorChangedCommand="{Binding ChangeColorCommand}" />
                 <Label VerticalOptions="Center"
                        Text="{Binding AccentColor, Converter={StaticResource ColorToHexRgbStringConverter}}" />
             </HorizontalStackLayout>
-            <Label Text="{Binding ColorChangedCommandCount, StringFormat='ColorChangedCommand executed {0} times'}" />
+            <Label Text="{Binding SelectedColorChangedCommandCount, StringFormat='SelectedColorChangedCommand executed {0} times'}" />
             <BoxView HeightRequest="40" CornerRadius="8" Color="{Binding AccentColor}" />
 
             <Label Text="Color with opacity (SupportsAlpha = True)" FontAttributes="Bold" />
             <HorizontalStackLayout Spacing="12">
-                <mct:ColorWell Color="{Binding BackgroundTint}"
+                <mct:ColorWell SelectedColor="{Binding BackgroundTint}"
                                Title="Background tint" />
                 <Label VerticalOptions="Center"
                        Text="{Binding BackgroundTint, Converter={StaticResource ColorToHexArgbStringConverter}}" />

@@ -14,7 +14,7 @@ public partial class ColorWellHandler
 	{
 		[nameof(IColorWell.SupportsAlpha)] = MapSupportsAlpha,
 		[nameof(IColorWell.Title)] = MapTitle,
-		[nameof(IColorWell.Color)] = MapColor,
+		[nameof(IColorWell.SelectedColor)] = MapSelectedColor,
 		[nameof(IView.Semantics)] = MapSemantics,
 		[nameof(IToolTipElement.ToolTip)] = MapToolTip,
 	};
@@ -79,9 +79,9 @@ public partial class ColorWellHandler
 
 	internal static void UpdateVirtualViewColor(IColorWell colorWell, Color pickedColor)
 	{
-		if (!AreEquivalent(colorWell.Color, pickedColor))
+		if (!AreEquivalent(colorWell.SelectedColor, pickedColor))
 		{
-			colorWell.Color = pickedColor;
+			colorWell.SelectedColor = pickedColor;
 		}
 	}
 

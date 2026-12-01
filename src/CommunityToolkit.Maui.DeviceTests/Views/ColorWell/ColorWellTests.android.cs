@@ -14,7 +14,7 @@ public partial class ColorWellTests
 		SetupBuilder();
 		var colorWell = new ColorWell
 		{
-			Color = Colors.Green,
+			SelectedColor = Colors.Green,
 			SupportsAlpha = false,
 			Title = "Accent color",
 		};
@@ -24,7 +24,7 @@ public partial class ColorWellTests
 		await InvokeOnMainThreadAsync(() =>
 		{
 			var platformView = Assert.IsType<MauiColorWell>(handler.PlatformView);
-			Assert.Equal(Colors.Green, platformView.Color);
+			Assert.Equal(Colors.Green, platformView.SelectedColor);
 			Assert.False(platformView.SupportsAlpha);
 			Assert.Equal("Accent color", platformView.Title);
 		});
@@ -36,7 +36,7 @@ public partial class ColorWellTests
 		SetupBuilder();
 		var colorWell = new ColorWell
 		{
-			Color = Color.FromRgb(255, 0, 0),
+			SelectedColor = Color.FromRgb(255, 0, 0),
 			SupportsAlpha = false,
 			Title = "Accent color",
 		};
@@ -66,14 +66,14 @@ public partial class ColorWellTests
 		SetupBuilder();
 		var colorWell = new ColorWell
 		{
-			Color = Colors.Red,
+			SelectedColor = Colors.Red,
 			Background = new LinearGradientBrush([new GradientStop(Colors.Yellow, 0), new GradientStop(Colors.Green, 1)]),
 		};
 		var handler = await CreateHandlerAsync<ColorWellHandler>(colorWell);
 
 		await InvokeOnMainThreadAsync(() =>
 		{
-			colorWell.Color = Colors.Blue;
+			colorWell.SelectedColor = Colors.Blue;
 
 			var swatch = Assert.IsType<GradientDrawable>(Assert.IsType<InsetDrawable>(handler.PlatformView.Foreground).Drawable);
 			Assert.Equal(Colors.Blue.ToPlatform().ToArgb(), swatch.Color?.DefaultColor);

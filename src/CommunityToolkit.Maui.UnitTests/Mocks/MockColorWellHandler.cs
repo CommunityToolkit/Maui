@@ -7,7 +7,7 @@ public class MockColorWellHandler : ViewHandler<IColorWell, object>
 {
 	public static readonly PropertyMapper<IColorWell, MockColorWellHandler> ColorWellPropertyMapper = new(ViewMapper)
 	{
-		[nameof(IColorWell.Color)] = MapColor,
+		[nameof(IColorWell.SelectedColor)] = MapSelectedColor,
 		[nameof(IColorWell.SupportsAlpha)] = MapSupportsAlpha,
 		[nameof(IColorWell.Title)] = MapTitle,
 	};
@@ -16,17 +16,17 @@ public class MockColorWellHandler : ViewHandler<IColorWell, object>
 	{
 	}
 
-	public int MapColorCount { get; private set; }
+	public int MapSelectedColorCount { get; private set; }
 
 	public int MapSupportsAlphaCount { get; private set; }
 
 	public int MapTitleCount { get; private set; }
 
-	public void SimulateUserPickingColor(Color pickedColor) => VirtualView.Color = pickedColor;
+	public void SimulateUserPickingColor(Color pickedColor) => VirtualView.SelectedColor = pickedColor;
 
 	protected override object CreatePlatformView() => new();
 
-	static void MapColor(MockColorWellHandler handler, IColorWell colorWell) => handler.MapColorCount++;
+	static void MapSelectedColor(MockColorWellHandler handler, IColorWell colorWell) => handler.MapSelectedColorCount++;
 
 	static void MapSupportsAlpha(MockColorWellHandler handler, IColorWell colorWell) => handler.MapSupportsAlphaCount++;
 

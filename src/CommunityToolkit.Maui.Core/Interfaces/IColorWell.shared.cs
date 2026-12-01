@@ -8,7 +8,7 @@ public interface IColorWell : IView
 	/// <summary>
 	/// Gets or sets the selected color. The handler sets it when the user picks a color.
 	/// </summary>
-	Color Color { get; set; }
+	Color SelectedColor { get; set; }
 
 	/// <summary>
 	/// Gets whether the user can choose the opacity of the color.

@@ -4,5 +4,5 @@ static class ColorWellDefaults
 {
 	public const bool SupportsAlpha = true;
 
-	public static Color Color { get; } = Colors.Black;
+	public static Color SelectedColor { get; } = Colors.Black;
 }

@@ -18,7 +18,7 @@ public partial class ColorWellTests
 		SetupBuilder();
 		var colorWell = new ColorWell
 		{
-			Color = Color.FromRgb(255, 0, 0),
+			SelectedColor = Color.FromRgb(255, 0, 0),
 			SupportsAlpha = false,
 			Title = "Accent color",
 		};
@@ -43,7 +43,7 @@ public partial class ColorWellTests
 		SetupBuilder();
 		var colorWell = new ColorWell
 		{
-			Color = Color.FromRgb(255, 0, 0),
+			SelectedColor = Color.FromRgb(255, 0, 0),
 			SupportsAlpha = false,
 			Title = "Accent color",
 		};
@@ -56,7 +56,7 @@ public partial class ColorWellTests
 		await InvokeOnMainThreadAsync(() =>
 		{
 			colorWell.Title = "Theme color";
-			colorWell.Color = Color.FromRgb(0, 0, 255);
+			colorWell.SelectedColor = Color.FromRgb(0, 0, 255);
 
 			var platformView = handler.PlatformView;
 			Assert.Equal("Brand color", WAutomationProperties.GetName(platformView));

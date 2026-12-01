@@ -25,14 +25,14 @@ public partial class ColorWellTests : CommunityToolkitHandlerTestBase
 	public async Task ColorPickedOnThePlatformViewUpdatesTheColor()
 	{
 		SetupBuilder();
-		var colorWell = new ColorWell { Color = Colors.Red };
-		ColorChangedEventArgs? receivedArgs = null;
-		colorWell.ColorChanged += (_, args) => receivedArgs = args;
+		var colorWell = new ColorWell { SelectedColor = Colors.Red };
+		SelectedColorChangedEventArgs? receivedArgs = null;
+		colorWell.SelectedColorChanged += (_, args) => receivedArgs = args;
 		var handler = await CreateHandlerAsync<ColorWellHandler>(colorWell);
 
 		await InvokeOnMainThreadAsync(() => PickColorOnThePlatformView(handler, Color.FromRgb(0, 128, 255)));
 
-		AssertColorsAreEquivalent(Color.FromRgb(0, 128, 255), colorWell.Color);
+		AssertColorsAreEquivalent(Color.FromRgb(0, 128, 255), colorWell.SelectedColor);
 		Assert.NotNull(receivedArgs);
 		Assert.Equal(Colors.Red, receivedArgs.OldColor);
 	}
@@ -46,7 +46,7 @@ public partial class ColorWellTests : CommunityToolkitHandlerTestBase
 
 		await InvokeOnMainThreadAsync(() => PickColorOnThePlatformView(handler, Color.FromRgba(0, 128, 255, 64)));
 
-		AssertColorsAreEquivalent(Color.FromRgb(0, 128, 255), colorWell.Color);
+		AssertColorsAreEquivalent(Color.FromRgb(0, 128, 255), colorWell.SelectedColor);
 	}
 
 	[Fact]
@@ -57,9 +57,9 @@ public partial class ColorWellTests : CommunityToolkitHandlerTestBase
 		var handler = await CreateHandlerAsync<ColorWellHandler>(colorWell);
 		var translucentColor = Color.FromRgba(255, 0, 0, 128);
 
-		await InvokeOnMainThreadAsync(() => colorWell.Color = translucentColor);
+		await InvokeOnMainThreadAsync(() => colorWell.SelectedColor = translucentColor);
 
-		Assert.Equal(translucentColor, colorWell.Color);
+		Assert.Equal(translucentColor, colorWell.SelectedColor);
 	}
 
 #if !(IOS || MACCATALYST)
@@ -69,18 +69,18 @@ public partial class ColorWellTests : CommunityToolkitHandlerTestBase
 	{
 		SetupBuilder();
 		var colorShownAsByte63 = new Color(0.25f, 0f, 0f);
-		var colorWell = new ColorWell { Color = colorShownAsByte63 };
-		var colorChangedCount = 0;
-		colorWell.ColorChanged += (_, _) => colorChangedCount++;
+		var colorWell = new ColorWell { SelectedColor = colorShownAsByte63 };
+		var selectedColorChangedCount = 0;
+		colorWell.SelectedColorChanged += (_, _) => selectedColorChangedCount++;
 		var handler = await CreateHandlerAsync<ColorWellHandler>(colorWell);
 
 		await InvokeOnMainThreadAsync(() => PickColorOnThePlatformView(handler, Color.FromRgb(63, 0, 0)));
-		Assert.Equal(colorShownAsByte63, colorWell.Color);
-		Assert.Equal(0, colorChangedCount);
+		Assert.Equal(colorShownAsByte63, colorWell.SelectedColor);
+		Assert.Equal(0, selectedColorChangedCount);
 
 		await InvokeOnMainThreadAsync(() => PickColorOnThePlatformView(handler, Color.FromRgb(64, 0, 0)));
-		Assert.Equal(Color.FromRgb(64, 0, 0), colorWell.Color);
-		Assert.Equal(1, colorChangedCount);
+		Assert.Equal(Color.FromRgb(64, 0, 0), colorWell.SelectedColor);
+		Assert.Equal(1, selectedColorChangedCount);
 	}
 #endif
 

@@ -13,7 +13,7 @@ public partial class ColorWellTests
 		SetupBuilder();
 		var colorWell = new ColorWell
 		{
-			Color = Colors.Green,
+			SelectedColor = Colors.Green,
 			SupportsAlpha = false,
 			Title = "Accent color",
 		};
