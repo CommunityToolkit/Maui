@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CoreGraphics;
 using Microsoft.Maui.Platform;
 using UIKit;
@@ -6,7 +7,12 @@ namespace CommunityToolkit.Maui.Views;
 
 sealed class PopoverPresenter : IPopoverPresenter
 {
+	// UIKit never calls the completion of a transition that it drops, for example a dismissal requested while the presentation is still animating
+	static readonly TimeSpan transitionTimeout = TimeSpan.FromSeconds(2);
+
 	PopoverViewController? viewController;
+
+	Task presentationTask = Task.CompletedTask;
 
 	// UIKit holds the delegate of a presentation controller weakly
 	PopoverPresentationDelegate? presentationDelegate;
@@ -53,7 +59,8 @@ sealed class PopoverPresenter : IPopoverPresenter
 		viewController = popoverViewController;
 		presentationDelegate = popoverDelegate;
 
-		await presentingViewController.PresentViewControllerAsync(popoverViewController, true);
+		presentationTask = WaitForTransitionAsync(completion => presentingViewController.PresentViewController(popoverViewController, true, completion), "presentation", token);
+		await presentationTask;
 	}
 
 	public async Task HideAsync(CancellationToken token)
@@ -65,10 +72,18 @@ sealed class PopoverPresenter : IPopoverPresenter
 			return;
 		}
 
+		await presentationTask.WaitAsync(transitionTimeout, token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+		token.ThrowIfCancellationRequested();
+
 		// A dismissal that the app starts does not call DidDismiss on the delegate, so handleDismissedByUser is not called
 		if (popoverViewController.PresentingViewController is not null)
 		{
-			await popoverViewController.DismissViewControllerAsync(true);
+			await WaitForTransitionAsync(completion => popoverViewController.DismissViewController(true, completion), "dismissal", token);
+		}
+
+		if (popoverViewController.PresentingViewController is not null)
+		{
+			popoverViewController.DismissViewController(false, null);
 		}
 
 		ReleaseViewController();
@@ -83,6 +98,21 @@ sealed class PopoverPresenter : IPopoverPresenter
 		}
 
 		return topmostViewController;
+	}
+
+	static async Task WaitForTransitionAsync(Action<Action> startTransition, string transitionName, CancellationToken token)
+	{
+		var transitionCompletedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		startTransition(() => transitionCompletedSource.TrySetResult());
+
+		try
+		{
+			await transitionCompletedSource.Task.WaitAsync(transitionTimeout, token);
+		}
+		catch (TimeoutException)
+		{
+			Trace.WriteLine($"UIKit did not complete the {transitionName} of the popover in {transitionTimeout.TotalSeconds} s.");
+		}
 	}
 
 	static bool IsRightToLeft(IView anchor) => anchor.FlowDirection is FlowDirection.RightToLeft;

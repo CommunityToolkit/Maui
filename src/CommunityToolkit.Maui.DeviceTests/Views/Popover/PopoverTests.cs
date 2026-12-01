@@ -8,6 +8,7 @@ namespace CommunityToolkit.Maui.DeviceTests;
 public partial class PopoverTests : PopupWindowHostTestBase
 {
 	const int nativeStateTimeout = 5000;
+	const int scenarioTimeout = 30000;
 
 	[Fact]
 	public Task ShowAsyncShowsTheNativePopoverAndCloseAsyncHidesIt() => RunWithAnchorAsync(async (_, anchor) =>
@@ -24,8 +25,8 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		Assert.NotNull(label.Handler);
 
 		var presenter = getPresenter();
-		await popover.CloseAsync();
-		var result = await showTask;
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		var result = await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 
 		Assert.Equal(PopoverCloseReason.ClosedByApp, result.CloseReason);
 		await AssertNativePopoverIsShownAsync(presenter, false);
@@ -40,8 +41,8 @@ public partial class PopoverTests : PopupWindowHostTestBase
 
 		var showTask = popover.ShowAsync(anchor, new PopoverOptions { Placement = PopoverPlacement.Top });
 		await AssertionExtensions.AssertEventually(() => popover.IsOpen, nativeStateTimeout, message: "The popover did not open.");
-		await popover.CloseAsync("Result");
-		var result = await showTask;
+		await WaitForStepAsync(popover.CloseAsync("Result"), "CloseAsync");
+		var result = await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 
 		Assert.Equal(PopoverCloseReason.ClosedByApp, result.CloseReason);
 		Assert.Equal("Result", result.Result);
@@ -57,7 +58,7 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		var presenter = getPresenter();
 
 		page.Content = new Label { Text = "Another view" };
-		var result = await showTask.WaitAsync(TimeSpan.FromMilliseconds(nativeStateTimeout));
+		var result = await WaitForStepAsync(showTask, "ShowAsync after the anchor was unloaded");
 
 		Assert.Equal(PopoverCloseReason.AnchorUnloaded, result.CloseReason);
 		await AssertNativePopoverIsShownAsync(presenter, false);
@@ -72,8 +73,8 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		{
 			var showTask = popover.ShowAsync(anchor);
 			await AssertNativePopoverIsShownAsync(getPresenter(), true);
-			await popover.CloseAsync();
-			await showTask;
+			await WaitForStepAsync(popover.CloseAsync(), $"CloseAsync #{showCount + 1}");
+			await WaitForStepAsync(showTask, $"ShowAsync #{showCount + 1} after CloseAsync");
 		}
 	});
 
@@ -94,12 +95,31 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		AssertionExtensions.AssertEventually(() => IsNativePopoverShown(presenter) == isShown, nativeStateTimeout,
 			message: isShown ? "The native popover is not shown." : "The native popover is still shown.");
 
+	// A popover that never finishes opening or closing fails the test with the step, instead of hanging the whole test run
+	static async Task WaitForStepAsync(Task step, string description, int timeout = nativeStateTimeout)
+	{
+		try
+		{
+			await step.WaitAsync(TimeSpan.FromMilliseconds(timeout));
+		}
+		catch (TimeoutException exception)
+		{
+			throw new TimeoutException($"{description} did not complete in {timeout} ms.", exception);
+		}
+	}
+
+	static async Task<T> WaitForStepAsync<T>(Task<T> step, string description, int timeout = nativeStateTimeout)
+	{
+		await WaitForStepAsync((Task)step, description, timeout);
+		return await step;
+	}
+
 	Task RunWithAnchorAsync(Func<ContentPage, Button, Task> scenario)
 	{
 		SetupBuilder();
 		var anchor = new Button { Text = "Anchor", HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
 		var page = new ContentPage { Content = new Grid { Children = { anchor } } };
 
-		return RunInPageAsync(page, () => scenario(page, anchor));
+		return RunInPageAsync(page, () => WaitForStepAsync(scenario(page, anchor), "the test", scenarioTimeout));
 	}
 }

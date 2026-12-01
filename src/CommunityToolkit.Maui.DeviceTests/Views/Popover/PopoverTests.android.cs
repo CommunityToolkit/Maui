@@ -34,8 +34,8 @@ public partial class PopoverTests
 		Assert.True(IsNativePopoverShown(presenter));
 		Assert.True(popover.IsOpen);
 
-		await popover.CloseAsync();
-		await showTask;
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 		await AssertNativePopoverIsShownAsync(presenter, false);
 	});
 
