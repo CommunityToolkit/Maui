@@ -1,4 +1,5 @@
 using Android.Content.Res;
+using Android.OS;
 using Google.Android.Material.Button;
 using Microsoft.Maui.Platform;
 using AView = Android.Views.View;
@@ -87,10 +88,12 @@ public partial class SegmentedControlHandler
 
 	// MaterialButtonToggleGroup calls its listener while it loops over its buttons to check and uncheck them. Changing the buttons then, as a
 	// SelectionChanged handler that edits Segments or SelectedIndex does, would let that loop uncheck them with stale ids, so the change waits
-	// until the loop has returned.
+	// until the loop has returned. It goes to the main looper, not View.Post, which holds the action until a detached view is attached.
 	void PostPlatformUpdate(Action<ISegmentedControl> updatePlatformView)
 	{
-		PlatformView.Post(() =>
+		var mainLooper = Looper.MainLooper ?? throw new InvalidOperationException("Android has no main looper.");
+
+		new Handler(mainLooper).Post(() =>
 		{
 			// The handler may have been disconnected before the posted update runs
 			if (((IElementHandler)this).VirtualView is ISegmentedControl view && ((IElementHandler)this).PlatformView is not null)
