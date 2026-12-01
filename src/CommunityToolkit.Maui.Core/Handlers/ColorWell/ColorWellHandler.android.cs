@@ -52,7 +52,8 @@ public partial class ColorWellHandler : ViewHandler<IColorWell, MauiColorWell>
 	{
 		if (VirtualView is IColorWell colorWell)
 		{
-			UpdateVirtualViewColor(colorWell, pickedColor);
+			var color = colorWell.SupportsAlpha ? pickedColor : pickedColor.WithAlpha(1f);
+			UpdateVirtualViewColor(colorWell, color);
 		}
 	}
 }
