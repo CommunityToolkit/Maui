@@ -1,5 +1,4 @@
 using Android.Content.Res;
-using System.Collections.Specialized;
 using Android.OS;
 using Google.Android.Material.Button;
 using CommunityToolkit.Maui.Core.Views;
@@ -76,7 +75,7 @@ public partial class SegmentedControlHandler
 		return accessibilityNodeInfo?.AccessibilityFocused is true;
 	}
 
-	void RestoreFocus(string[] previousSegments, int focusedSegmentIndex, int accessibilityFocusedSegmentIndex, IReadOnlyList<string> segments, NotifyCollectionChangedEventArgs[] changes)
+	void RestoreFocus(string[] previousSegments, int focusedSegmentIndex, int accessibilityFocusedSegmentIndex, IReadOnlyList<string> segments, SegmentsChange[] changes)
 	{
 		var segmentIndexToFocus = SegmentedControlSegments.GetFocusedIndexAfterChanges(previousSegments, focusedSegmentIndex, segments, changes);
 		if (segmentIndexToFocus >= 0)

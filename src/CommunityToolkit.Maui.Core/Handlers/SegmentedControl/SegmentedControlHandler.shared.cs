@@ -1,4 +1,5 @@
 using System.Collections.Specialized;
+using CommunityToolkit.Maui.Core.Views;
 using Microsoft.Maui.Handlers;
 #if IOS || MACCATALYST
 using PlatformView = UIKit.UISegmentedControl;
@@ -39,7 +40,7 @@ public partial class SegmentedControlHandler : ViewHandler<ISegmentedControl, Pl
 
 #if ANDROID || WINDOWS
 	// The collection changes since the platform segments were last rebuilt, through which the focus follows the focused segment
-	readonly List<NotifyCollectionChangedEventArgs> segmentsChanges = [];
+	readonly List<SegmentsChange> segmentsChanges = [];
 
 	// The platform segments still show a replaced collection, to which the changes of the new collection don't apply
 	bool wereSegmentsReplaced;
@@ -154,12 +155,12 @@ public partial class SegmentedControlHandler : ViewHandler<ISegmentedControl, Pl
 
 	static bool IsInRange(int index, int count) => index >= 0 && index < count;
 
-	internal void RecordSegmentsChange(NotifyCollectionChangedEventArgs e)
+	internal void RecordSegmentsChange(NotifyCollectionChangedEventArgs e, IReadOnlyList<string> segmentsAfterChange)
 	{
 #if ANDROID || WINDOWS
 		if (!wereSegmentsReplaced)
 		{
-			segmentsChanges.Add(e);
+			segmentsChanges.Add(new(e, segmentsAfterChange));
 		}
 #endif
 	}
@@ -174,9 +175,9 @@ public partial class SegmentedControlHandler : ViewHandler<ISegmentedControl, Pl
 	}
 
 #if ANDROID || WINDOWS
-	NotifyCollectionChangedEventArgs[] TakeSegmentsChanges()
+	SegmentsChange[] TakeSegmentsChanges()
 	{
-		NotifyCollectionChangedEventArgs[] changes = [.. segmentsChanges];
+		SegmentsChange[] changes = [.. segmentsChanges];
 		segmentsChanges.Clear();
 		wereSegmentsReplaced = false;
 

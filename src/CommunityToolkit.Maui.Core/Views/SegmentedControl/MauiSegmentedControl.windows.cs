@@ -1,4 +1,3 @@
-using System.Collections.Specialized;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -129,7 +128,7 @@ public partial class MauiSegmentedControl : StackPanel
 		CreateSegmentButtons(SelectedIndex, segments, []);
 	}
 
-	internal void SetSegments(IReadOnlyList<string> segments, int selectedIndex, IReadOnlyList<NotifyCollectionChangedEventArgs> changes)
+	internal void SetSegments(IReadOnlyList<string> segments, int selectedIndex, IReadOnlyList<SegmentsChange> changes)
 	{
 		ArgumentNullException.ThrowIfNull(segments);
 
@@ -156,7 +155,7 @@ public partial class MauiSegmentedControl : StackPanel
 		}
 	}
 
-	void CreateSegmentButtons(int selectedIndex, IReadOnlyList<string> previousSegments, IReadOnlyList<NotifyCollectionChangedEventArgs> changes)
+	void CreateSegmentButtons(int selectedIndex, IReadOnlyList<string> previousSegments, IReadOnlyList<SegmentsChange> changes)
 	{
 		isUpdatingSegments = true;
 

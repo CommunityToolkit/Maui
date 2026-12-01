@@ -273,7 +273,7 @@ public partial class SegmentedControl : View, ISegmentedControl
 		// Recorded first: a SelectionChanged handler that runs during this notification can change the collection again, after this change
 		if (!isChangeAlreadyIncluded && Handler is SegmentedControlHandler segmentedControlHandler)
 		{
-			segmentedControlHandler.RecordSegmentsChange(e);
+			segmentedControlHandler.RecordSegmentsChange(e, segmentsAfterChange);
 		}
 
 		var doesSelectedIndexReflectThisNotification = notificationNumberReflectedBySelectedIndex >= notificationNumber;

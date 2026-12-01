@@ -729,15 +729,32 @@ public class SegmentedControlTests : BaseViewTest
 	[Fact]
 	public void FocusedSegmentFollowsTheCollectionChanges()
 	{
-		NotifyCollectionChangedEventArgs[] insertWeekAtZero = [new(NotifyCollectionChangedAction.Add, (object)"Week", 0)];
-		NotifyCollectionChangedEventArgs[] removeWeek = [new(NotifyCollectionChangedAction.Remove, (object)"Week", 1)];
-		NotifyCollectionChangedEventArgs[] reset = [new(NotifyCollectionChangedAction.Reset)];
+		SegmentsChange[] insertWeekAtZero = [new(new(NotifyCollectionChangedAction.Add, (object)"Week", 0), ["Week", "Day", "Week"])];
+		SegmentsChange[] removeWeek = [new(new(NotifyCollectionChangedAction.Remove, (object)"Week", 1), ["Day", "Month"])];
+		SegmentsChange[] reset = [new(new(NotifyCollectionChangedAction.Reset), ["Week", "Day"])];
+		SegmentsChange[] removeWeekThenInsertHour = [.. removeWeek, new(new(NotifyCollectionChangedAction.Add, (object)"Hour", 0), ["Hour", "Day", "Month"])];
+		SegmentsChange[] removeLastThenAppend = [new(new(NotifyCollectionChangedAction.Remove, (object)"C", 2), ["A", "B"]), new(new(NotifyCollectionChangedAction.Add, (object)"D", 2), ["A", "B", "D"])];
+		SegmentsChange[] removeYearResetThenInsertWeek =
+		[
+			new(new(NotifyCollectionChangedAction.Remove, (object)"Year", 3), ["Day", "Week", "Month"]),
+			new(new(NotifyCollectionChangedAction.Reset), ["Day", "Week", "Month"]),
+			new(new(NotifyCollectionChangedAction.Add, (object)"Week", 0), ["Week", "Day", "Week", "Month"]),
+		];
 
 		Assert.Equal(2, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Week"], 1, ["Week", "Day", "Week"], insertWeekAtZero));
 		Assert.Equal(1, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Week", "Month"], 1, ["Day", "Month"], removeWeek));
 		Assert.Equal(2, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Day", "Week"], 1, ["Hour", "Day", "Day", "Week"], []));
 		Assert.Equal(0, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Week"], 1, ["Week", "Day"], reset));
-		Assert.Equal(2, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Week", "Month"], 1, ["Hour", "Day", "Month"], [.. removeWeek, new(NotifyCollectionChangedAction.Add, (object)"Hour", 0)]));
+		Assert.Equal(2, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Week", "Month"], 1, ["Hour", "Day", "Month"], removeWeekThenInsertHour));
+		Assert.Equal(1, SegmentedControlSegments.GetFocusedIndexAfterChanges(["A", "B", "C"], 2, ["A", "B", "D"], removeLastThenAppend));
+		Assert.Equal(2, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Week", "Month", "Year"], 1, ["Week", "Day", "Week", "Month"], removeYearResetThenInsertWeek));
+		SegmentsChange[] clearThenRepopulate =
+		[
+			new(new(NotifyCollectionChangedAction.Reset), []),
+			new(new(NotifyCollectionChangedAction.Add, (object)"Week", 0), ["Week"]),
+			new(new(NotifyCollectionChangedAction.Add, (object)"Day", 1), ["Week", "Day"]),
+		];
+		Assert.Equal(0, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Week"], 1, ["Week", "Day"], clearThenRepopulate));
 		Assert.Equal(-1, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Week"], 0, [], []));
 		Assert.Equal(-1, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Week"], -1, ["Day", "Week"], []));
 	}

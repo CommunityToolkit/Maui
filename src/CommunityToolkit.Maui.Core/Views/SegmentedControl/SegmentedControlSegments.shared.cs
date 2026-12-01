@@ -2,6 +2,11 @@ using System.Collections.Specialized;
 
 namespace CommunityToolkit.Maui.Core.Views;
 
+/// <summary>
+/// A change of a segments collection, and the segments after it.
+/// </summary>
+readonly record struct SegmentsChange(NotifyCollectionChangedEventArgs Change, IReadOnlyList<string> SegmentsAfterChange);
+
 static class SegmentedControlSegments
 {
 	/// <summary>
@@ -22,30 +27,58 @@ static class SegmentedControlSegments
 	};
 
 	// The platform views rebuild their segments when the segments change, and the focus follows the focused segment through the changes of the
-	// collection. Without such changes (a new collection), or for a change without indexes, it goes to the same occurrence of its text
-	// (the second "Day" stays the second "Day"). When the segment was removed, the segment that took its place takes the focus.
-	public static int GetFocusedIndexAfterChanges(IReadOnlyList<string> previousSegments, int previousIndex, IReadOnlyList<string> segments, IReadOnlyList<NotifyCollectionChangedEventArgs> changes)
+	// collection. Without such changes (a new collection), or for a change without indexes, it goes to the same occurrence of its text in the
+	// items after that change (the second "Day" stays the second "Day"). When the segment was removed, the segment that took its place takes the
+	// focus, and follows the next changes.
+	public static int GetFocusedIndexAfterChanges(IReadOnlyList<string> previousSegments, int previousIndex, IReadOnlyList<string> segments, IReadOnlyList<SegmentsChange> changes)
 	{
 		if (previousIndex < 0 || previousIndex >= previousSegments.Count || segments.Count is 0)
 		{
 			return -1;
 		}
 
-		var index = previousIndex;
-		foreach (var change in changes)
+		if (changes.Count is 0)
 		{
-			if (GetIndexAfterCollectionChange(index, change) is not int indexAfterChange)
-			{
-				return GetIndexOfSameOccurrence(previousSegments, previousIndex, segments);
-			}
-
-			// The segment that took the place of the removed one takes the focus, and follows the next changes
-			index = indexAfterChange < 0 ? GetPositionOfRemovedSegments(change) : indexAfterChange;
+			return GetIndexOfSameOccurrence(previousSegments, previousIndex, segments);
 		}
 
-		return changes.Count is 0
-			? GetIndexOfSameOccurrence(previousSegments, previousIndex, segments)
-			: Math.Min(index, segments.Count - 1);
+		var index = previousIndex;
+		var segmentsBeforeChange = previousSegments;
+
+		// When a change empties the segments, the focused segment is remembered so that a later change that adds segments again, such as a refresh
+		// that clears and repopulates them, gives the focus to the same occurrence of its text
+		var segmentsBeforeEmptied = previousSegments;
+		var indexBeforeEmptied = previousIndex;
+
+		foreach (var (change, segmentsAfterChange) in changes)
+		{
+			if (index < 0)
+			{
+				index = GetIndexOfSameOccurrence(segmentsBeforeEmptied, indexBeforeEmptied, segmentsAfterChange);
+			}
+			else
+			{
+				var indexBeforeChange = index;
+				index = GetIndexAfterCollectionChange(index, change) switch
+				{
+					int indexAfterChange and >= 0 => indexAfterChange,
+					int => Math.Min(GetPositionOfRemovedSegments(change), segmentsAfterChange.Count - 1),
+					null => GetIndexOfSameOccurrence(segmentsBeforeChange, index, segmentsAfterChange),
+				};
+
+				if (index < 0)
+				{
+					segmentsBeforeEmptied = segmentsBeforeChange;
+					indexBeforeEmptied = indexBeforeChange;
+				}
+			}
+
+			segmentsBeforeChange = segmentsAfterChange;
+		}
+
+		return index >= 0
+			? Math.Min(index, segments.Count - 1)
+			: GetIndexOfSameOccurrence(segmentsBeforeEmptied, indexBeforeEmptied, segments);
 	}
 
 	static int GetPositionOfRemovedSegments(NotifyCollectionChangedEventArgs change) =>
@@ -55,6 +88,16 @@ static class SegmentedControlSegments
 
 	static int GetIndexOfSameOccurrence(IReadOnlyList<string> previousSegments, int previousIndex, IReadOnlyList<string> segments)
 	{
+		if (segments.Count is 0)
+		{
+			return -1;
+		}
+
+		if (previousIndex >= previousSegments.Count)
+		{
+			return Math.Min(previousIndex, segments.Count - 1);
+		}
+
 		var segment = previousSegments[previousIndex];
 		var occurrence = 0;
 		for (var index = 0; index < previousIndex; index++)
