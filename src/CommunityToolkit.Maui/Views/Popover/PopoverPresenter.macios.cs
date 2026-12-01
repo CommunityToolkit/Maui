@@ -72,7 +72,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 			return;
 		}
 
-		await presentationTask.WaitAsync(transitionTimeout, token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+		await presentationTask.WaitAsync(transitionTimeout, token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
 		token.ThrowIfCancellationRequested();
 
 		// A dismissal that the app starts does not call DidDismiss on the delegate, so handleDismissedByUser is not called

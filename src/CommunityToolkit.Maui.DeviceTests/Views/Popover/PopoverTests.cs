@@ -21,7 +21,7 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		var showTask = popover.ShowAsync(anchor);
 		await AssertNativePopoverIsShownAsync(getPresenter(), true);
 
-		Assert.Equal(1, openedCount);
+		await AssertionExtensions.AssertEventually(() => openedCount is 1, nativeStateTimeout, message: "Opened was not raised once.");
 		Assert.NotNull(label.Handler);
 
 		var presenter = getPresenter();
