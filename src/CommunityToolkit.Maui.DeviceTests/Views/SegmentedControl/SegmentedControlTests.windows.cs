@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using CommunityToolkit.Maui.Core.Handlers;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Maui.Platform;
@@ -39,12 +40,13 @@ public partial class SegmentedControlTests
 	}
 
 	[Fact]
-	public async Task FocusedSegmentKeepsTheKeyboardFocusWhenTheColorsChange()
+	public async Task FocusedSegmentKeepsTheKeyboardFocusWhenTheColorsOrTheSegmentsChange()
 	{
 		SetupBuilder();
+		ObservableCollection<string> segments = ["Day", "Week", "Month"];
 		var view = new SegmentedControl
 		{
-			Segments = ["Day", "Week", "Month"],
+			Segments = segments,
 			SelectedIndex = 0,
 		};
 
@@ -61,6 +63,13 @@ public partial class SegmentedControlTests
 				() => GetPlatformSegmentButtons(handler)[1].FocusState is WFocusState.Keyboard,
 				timeout: visualStateTimeout,
 				message: "The segment that replaced the focused segment never took the keyboard focus.");
+
+			segments.Insert(0, "Hour");
+
+			await AssertEventually(
+				() => GetPlatformSegmentButtons(handler)[2].FocusState is WFocusState.Keyboard,
+				timeout: visualStateTimeout,
+				message: "The focused segment, now third, never took the keyboard focus back.");
 		});
 	}
 

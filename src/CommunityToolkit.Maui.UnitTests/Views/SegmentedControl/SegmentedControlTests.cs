@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Handlers;
+using CommunityToolkit.Maui.Core.Views;
 using CommunityToolkit.Maui.UnitTests.Mocks;
 using CommunityToolkit.Maui.Views;
 using Xunit;
@@ -422,6 +423,22 @@ public class SegmentedControlTests : BaseViewTest
 		oldSegments.Add("Year");
 
 		Assert.Equal(segmentsMapCount, handler.SegmentsMapCount);
+	}
+
+	[Fact]
+	public void FocusedSegmentFollowsTheCollectionChanges()
+	{
+		NotifyCollectionChangedEventArgs[] insertWeekAtZero = [new(NotifyCollectionChangedAction.Add, (object)"Week", 0)];
+		NotifyCollectionChangedEventArgs[] removeWeek = [new(NotifyCollectionChangedAction.Remove, (object)"Week", 1)];
+		NotifyCollectionChangedEventArgs[] reset = [new(NotifyCollectionChangedAction.Reset)];
+
+		Assert.Equal(2, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Week"], 1, ["Week", "Day", "Week"], insertWeekAtZero));
+		Assert.Equal(1, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Week", "Month"], 1, ["Day", "Month"], removeWeek));
+		Assert.Equal(2, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Day", "Week"], 1, ["Hour", "Day", "Day", "Week"], []));
+		Assert.Equal(0, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Week"], 1, ["Week", "Day"], reset));
+		Assert.Equal(2, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Week", "Month"], 1, ["Hour", "Day", "Month"], [.. removeWeek, new(NotifyCollectionChangedAction.Add, (object)"Hour", 0)]));
+		Assert.Equal(-1, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Week"], 0, [], []));
+		Assert.Equal(-1, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Week"], -1, ["Day", "Week"], []));
 	}
 
 	[Fact]

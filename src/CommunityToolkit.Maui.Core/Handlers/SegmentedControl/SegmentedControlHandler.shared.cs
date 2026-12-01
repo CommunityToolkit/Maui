@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using Microsoft.Maui.Handlers;
 #if IOS || MACCATALYST
 using PlatformView = UIKit.UISegmentedControl;
@@ -35,6 +36,14 @@ public partial class SegmentedControlHandler : ViewHandler<ISegmentedControl, Pl
 	/// <see cref="CommandMapper"/> for the SegmentedControl.
 	/// </summary>
 	public static readonly CommandMapper<ISegmentedControl, SegmentedControlHandler> SegmentedControlCommandMapper = new(ViewCommandMapper);
+
+#if ANDROID || WINDOWS
+	// The collection changes since the platform segments were last rebuilt, through which the focus follows the focused segment
+	readonly List<NotifyCollectionChangedEventArgs> segmentsChanges = [];
+
+	// The platform segments still show a replaced collection, to which the changes of the new collection don't apply
+	bool wereSegmentsReplaced;
+#endif
 
 	/// <summary>
 	/// Initializes a new instance of <see cref="SegmentedControlHandler"/>.
@@ -144,6 +153,36 @@ public partial class SegmentedControlHandler : ViewHandler<ISegmentedControl, Pl
 	}
 
 	static bool IsInRange(int index, int count) => index >= 0 && index < count;
+
+	internal void RecordSegmentsChange(NotifyCollectionChangedEventArgs e)
+	{
+#if ANDROID || WINDOWS
+		if (!wereSegmentsReplaced)
+		{
+			segmentsChanges.Add(e);
+		}
+#endif
+	}
+
+	// A new Segments collection replaces the segments without collection changes, so the changes of the previous collection no longer apply
+	internal void RecordSegmentsReplacement()
+	{
+#if ANDROID || WINDOWS
+		segmentsChanges.Clear();
+		wereSegmentsReplaced = true;
+#endif
+	}
+
+#if ANDROID || WINDOWS
+	NotifyCollectionChangedEventArgs[] TakeSegmentsChanges()
+	{
+		NotifyCollectionChangedEventArgs[] changes = [.. segmentsChanges];
+		segmentsChanges.Clear();
+		wereSegmentsReplaced = false;
+
+		return changes;
+	}
+#endif
 
 	partial void UpdateSegments(ISegmentedControl view);
 

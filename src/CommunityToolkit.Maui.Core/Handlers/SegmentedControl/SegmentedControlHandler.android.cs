@@ -1,6 +1,8 @@
 using Android.Content.Res;
+using System.Collections.Specialized;
 using Android.OS;
 using Google.Android.Material.Button;
+using CommunityToolkit.Maui.Core.Views;
 using Microsoft.Maui.Platform;
 using AView = Android.Views.View;
 
@@ -70,21 +72,18 @@ public partial class SegmentedControlHandler
 		return accessibilityNodeInfo?.AccessibilityFocused is true;
 	}
 
-	void RestoreFocus(int focusedSegmentIndex, int accessibilityFocusedSegmentIndex)
+	void RestoreFocus(string[] previousSegments, int focusedSegmentIndex, int accessibilityFocusedSegmentIndex, IReadOnlyList<string> segments, NotifyCollectionChangedEventArgs[] changes)
 	{
-		if (segmentButtons.Count is 0)
+		var segmentIndexToFocus = SegmentedControlSegments.GetFocusedIndexAfterChanges(previousSegments, focusedSegmentIndex, segments, changes);
+		if (segmentIndexToFocus >= 0)
 		{
-			return;
+			segmentButtons[segmentIndexToFocus].Button.RequestFocus();
 		}
 
-		if (focusedSegmentIndex >= 0)
+		var segmentIndexToAccessibilityFocus = SegmentedControlSegments.GetFocusedIndexAfterChanges(previousSegments, accessibilityFocusedSegmentIndex, segments, changes);
+		if (segmentIndexToAccessibilityFocus >= 0)
 		{
-			segmentButtons[Math.Min(focusedSegmentIndex, segmentButtons.Count - 1)].Button.RequestFocus();
-		}
-
-		if (accessibilityFocusedSegmentIndex >= 0)
-		{
-			segmentButtons[Math.Min(accessibilityFocusedSegmentIndex, segmentButtons.Count - 1)].Button.PerformAccessibilityAction(Android.Views.Accessibility.Action.AccessibilityFocus, null);
+			segmentButtons[segmentIndexToAccessibilityFocus].Button.PerformAccessibilityAction(Android.Views.Accessibility.Action.AccessibilityFocus, null);
 		}
 	}
 
@@ -147,6 +146,8 @@ public partial class SegmentedControlHandler
 
 			// Rebuilding the segments removes the focused one: its replacement takes the keyboard and TalkBack focus back, so that the user
 			// doesn't lose their place in the control
+			var changes = TakeSegmentsChanges();
+			string[] previousSegments = [.. segmentButtons.Select(static segmentButton => segmentButton.Button.Text ?? string.Empty)];
 			var focusedSegmentIndex = segmentButtons.FindIndex(static segmentButton => segmentButton.Button.IsFocused);
 			var accessibilityFocusedSegmentIndex = segmentButtons.FindIndex(static segmentButton => IsAccessibilityFocused(segmentButton.Button));
 
@@ -169,7 +170,7 @@ public partial class SegmentedControlHandler
 			}
 
 			SelectPlatformSegment(view);
-			RestoreFocus(focusedSegmentIndex, accessibilityFocusedSegmentIndex);
+			RestoreFocus(previousSegments, focusedSegmentIndex, accessibilityFocusedSegmentIndex, view.Segments, changes);
 		}
 		finally
 		{

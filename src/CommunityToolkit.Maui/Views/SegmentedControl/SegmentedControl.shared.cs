@@ -2,6 +2,8 @@ using System.Collections.Specialized;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.Core.Handlers;
+using CommunityToolkit.Maui.Core.Views;
 
 namespace CommunityToolkit.Maui.Views;
 
@@ -142,6 +144,11 @@ public partial class SegmentedControl : View, ISegmentedControl
 			segmentedControl.processedNotificationCount = processedNotificationCounts.GetOrCreateValue(newSegments).Value;
 		}
 
+		if (segmentedControl.Handler is SegmentedControlHandler segmentedControlHandler)
+		{
+			segmentedControlHandler.RecordSegmentsReplacement();
+		}
+
 		var wasSelectedIndexPending = segmentedControl.IsSelectedIndexPending();
 		segmentedControl.knownSegments = [.. segmentedControl.Segments];
 		segmentedControl.isSelectedIndexForUnprocessedSegments = false;
@@ -161,64 +168,12 @@ public partial class SegmentedControl : View, ISegmentedControl
 		segmentedControl.weakEventManager.HandleEvent(segmentedControl, new SegmentedControlSelectionChangedEventArgs((int)oldValue, (int)newValue), nameof(SelectionChanged));
 	}
 
+	// Reset, and a change without indexes, keep the index if it is still a segment, as replacing Segments does
 	static int GetSelectedIndexAfterCollectionChange(int selectedIndex, int segmentCount, NotifyCollectionChangedEventArgs e)
 	{
-		var selectedIndexAfterChange = e switch
-		{
-			{ Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0, NewItems: not null } when e.NewStartingIndex <= selectedIndex
-				=> selectedIndex + e.NewItems.Count,
-			{ Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 }
-				=> selectedIndex,
-			{ Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0, OldItems: not null }
-				=> GetSelectedIndexAfterRemove(selectedIndex, e.OldStartingIndex, e.OldItems.Count),
-			{ Action: NotifyCollectionChangedAction.Move, OldStartingIndex: >= 0, NewStartingIndex: >= 0, OldItems: not null }
-				=> GetSelectedIndexAfterMove(selectedIndex, e.OldStartingIndex, e.NewStartingIndex, e.OldItems.Count),
-			{ Action: NotifyCollectionChangedAction.Replace, OldStartingIndex: >= 0, OldItems: not null, NewItems: not null }
-				=> GetSelectedIndexAfterReplace(selectedIndex, e.OldStartingIndex, e.OldItems.Count, e.NewItems.Count),
-
-			// Reset, and a change without indexes, keep the index if it is still a segment, as replacing Segments does
-			_ => selectedIndex,
-		};
+		var selectedIndexAfterChange = SegmentedControlSegments.GetIndexAfterCollectionChange(selectedIndex, e) ?? selectedIndex;
 
 		return selectedIndexAfterChange < segmentCount ? selectedIndexAfterChange : -1;
-	}
-
-	static int GetSelectedIndexAfterRemove(int selectedIndex, int removedStartingIndex, int removedCount)
-	{
-		if (selectedIndex < removedStartingIndex)
-		{
-			return selectedIndex;
-		}
-
-		return selectedIndex < removedStartingIndex + removedCount ? -1 : selectedIndex - removedCount;
-	}
-
-	// A replaced segment stays selected when the new range has a segment at its position; the segments after the range follow its new length
-	static int GetSelectedIndexAfterReplace(int selectedIndex, int replacedStartingIndex, int oldCount, int newCount)
-	{
-		if (selectedIndex < replacedStartingIndex)
-		{
-			return selectedIndex;
-		}
-
-		if (selectedIndex >= replacedStartingIndex + oldCount)
-		{
-			return selectedIndex + newCount - oldCount;
-		}
-
-		return selectedIndex - replacedStartingIndex < newCount ? selectedIndex : -1;
-	}
-
-	static int GetSelectedIndexAfterMove(int selectedIndex, int oldStartingIndex, int newStartingIndex, int movedCount)
-	{
-		if (selectedIndex >= oldStartingIndex && selectedIndex < oldStartingIndex + movedCount)
-		{
-			return newStartingIndex + (selectedIndex - oldStartingIndex);
-		}
-
-		var selectedIndexAfterRemove = selectedIndex < oldStartingIndex ? selectedIndex : selectedIndex - movedCount;
-
-		return selectedIndexAfterRemove < newStartingIndex ? selectedIndexAfterRemove : selectedIndexAfterRemove + movedCount;
 	}
 
 	// A selected index that is not yet a segment can only have been set while Segments was empty: it waits for its segment to be added
@@ -296,6 +251,12 @@ public partial class SegmentedControl : View, ISegmentedControl
 	// with a null sender, or forward the event of an inner collection with that collection as the sender
 	void OnSegmentsCollectionChanged(NotifyCollectionChangedEventArgs e)
 	{
+		// Recorded first: a SelectionChanged handler that runs during this notification can change the collection again, after this change
+		if (Handler is SegmentedControlHandler segmentedControlHandler)
+		{
+			segmentedControlHandler.RecordSegmentsChange(e);
+		}
+
 		if (Segments is INotifyCollectionChanged segments)
 		{
 			CountProcessedNotification(segments);

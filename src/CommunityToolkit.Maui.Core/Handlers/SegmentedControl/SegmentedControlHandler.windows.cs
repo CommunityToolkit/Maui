@@ -31,7 +31,7 @@ public partial class SegmentedControlHandler
 
 	partial void UpdateSegments(ISegmentedControl view)
 	{
-		PlatformView.SetSegments(view.Segments, view.SelectedIndex);
+		PlatformView.SetSegments(view.Segments, view.SelectedIndex, TakeSegmentsChanges());
 	}
 
 	partial void UpdateSelectedIndex(ISegmentedControl view)

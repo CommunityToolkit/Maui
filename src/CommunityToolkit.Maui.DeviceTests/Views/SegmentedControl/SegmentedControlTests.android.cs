@@ -79,9 +79,9 @@ public partial class SegmentedControlTests
 			// A keyboard user isn't in touch mode, where a button can't take the focus; RequestFocusFromTouch leaves touch mode as a key press does
 			Assert.True(GetPlatformSegmentButtons(handler)[1].RequestFocusFromTouch(), "The segment does not take the focus.");
 
-			segments.Add("Month");
+			segments.Insert(0, "Hour");
 
-			Assert.True(GetPlatformSegmentButtons(handler)[1].IsFocused, "The segment that replaced the focused segment does not have the focus.");
+			Assert.True(GetPlatformSegmentButtons(handler)[2].IsFocused, "The segment that replaced the focused segment, now third, does not have the focus.");
 		});
 	}
 

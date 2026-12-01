@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -86,10 +87,7 @@ public partial class MauiSegmentedControl : StackPanel
 	/// <param name="selectedIndex">The index of the selected segment.</param>
 	public void SetSegments(IReadOnlyList<string> segments, int selectedIndex)
 	{
-		ArgumentNullException.ThrowIfNull(segments);
-
-		this.segments = [.. segments];
-		CreateSegmentButtons(selectedIndex);
+		SetSegments(segments, selectedIndex, []);
 	}
 
 	/// <summary>
@@ -128,7 +126,16 @@ public partial class MauiSegmentedControl : StackPanel
 		this.selectedSegmentColor = selectedSegmentColor;
 
 		// A template reads its theme resources only when it is applied, so segments that already have a template need to be created again
-		CreateSegmentButtons(SelectedIndex);
+		CreateSegmentButtons(SelectedIndex, segments, []);
+	}
+
+	internal void SetSegments(IReadOnlyList<string> segments, int selectedIndex, IReadOnlyList<NotifyCollectionChangedEventArgs> changes)
+	{
+		ArgumentNullException.ThrowIfNull(segments);
+
+		var previousSegments = this.segments;
+		this.segments = [.. segments];
+		CreateSegmentButtons(selectedIndex, previousSegments, changes);
 	}
 
 	static WCornerRadius GetSegmentCornerRadius(int index, int count)
@@ -149,7 +156,7 @@ public partial class MauiSegmentedControl : StackPanel
 		}
 	}
 
-	void CreateSegmentButtons(int selectedIndex)
+	void CreateSegmentButtons(int selectedIndex, IReadOnlyList<string> previousSegments, IReadOnlyList<NotifyCollectionChangedEventArgs> changes)
 	{
 		isUpdatingSegments = true;
 
@@ -163,6 +170,8 @@ public partial class MauiSegmentedControl : StackPanel
 				segmentIndexToFocus = focusedSegmentIndex;
 				focusStateToRestore = segmentButtons[focusedSegmentIndex].FocusState;
 			}
+
+			segmentIndexToFocus = SegmentedControlSegments.GetFocusedIndexAfterChanges(previousSegments, segmentIndexToFocus, segments, changes);
 
 			foreach (var segmentButton in segmentButtons)
 			{
@@ -213,13 +222,7 @@ public partial class MauiSegmentedControl : StackPanel
 
 	void FocusSegmentWhenLoaded()
 	{
-		if (segmentButtons.Count is 0)
-		{
-			segmentIndexToFocus = -1;
-			return;
-		}
-
-		var segmentButton = segmentButtons[Math.Min(segmentIndexToFocus, segmentButtons.Count - 1)];
+		var segmentButton = segmentButtons[segmentIndexToFocus];
 		if (segmentButton.IsLoaded)
 		{
 			FocusSegment(segmentButton);
