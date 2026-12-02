@@ -58,17 +58,38 @@ public partial class ColorWellTests
 			Title = "Accent color",
 		};
 		SemanticProperties.SetDescription(colorWell, "Brand color");
+		SemanticProperties.SetHint(colorWell, "Opens the color picker");
 
 		await AttachAndRun<ColorWellHandler>(colorWell, handler =>
 		{
 			colorWell.SelectedColor = Color.FromRgb(0, 0, 255);
 
-			AssertTalkBackReads(handler.PlatformView, "Brand color", "#0000FF");
+			AssertTalkBackReads(handler.PlatformView, "Brand color", "#0000FF", "Opens the color picker");
 		});
 	}
 
-	// The node that the view creates is what TalkBack reads: the value is its state description from API 30, and part of its name before
-	static void AssertTalkBackReads(MauiColorWell platformView, string name, string value)
+	[Fact]
+	public async Task TalkBackKeepsReadingTheTitleWhenTheAutomationIdIsSetAfterAttaching()
+	{
+		SetupBuilder();
+		var colorWell = new ColorWell
+		{
+			SelectedColor = Color.FromRgb(255, 0, 0),
+			SupportsAlpha = false,
+			Title = "Accent color",
+		};
+
+		await AttachAndRun<ColorWellHandler>(colorWell, handler =>
+		{
+			colorWell.AutomationId = "AccentColorWell";
+
+			AssertTalkBackReads(handler.PlatformView, "Accent color", "#FF0000");
+		});
+	}
+
+	// The node that the view creates is what TalkBack reads. The value is its state description from API 30, and part of its name before;
+	// the hint is its hint text from API 26, and part of its name before.
+	static void AssertTalkBackReads(MauiColorWell platformView, string name, string value, string? hint = null)
 	{
 		using var nodeInfo = platformView.CreateAccessibilityNodeInfo() ?? throw new InvalidOperationException("The view created no AccessibilityNodeInfo.");
 		if (OperatingSystem.IsAndroidVersionAtLeast(30))
@@ -76,9 +97,18 @@ public partial class ColorWellTests
 			Assert.Equal(name, nodeInfo.ContentDescription);
 			Assert.Equal(value, nodeInfo.StateDescription);
 		}
-		else
+		else if (OperatingSystem.IsAndroidVersionAtLeast(26) || hint is null)
 		{
 			Assert.Equal($"{name}, {value}", nodeInfo.ContentDescription);
+		}
+		else
+		{
+			Assert.Equal($"{name}, {value}, {hint}", nodeInfo.ContentDescription);
+		}
+
+		if (hint is not null && OperatingSystem.IsAndroidVersionAtLeast(26))
+		{
+			Assert.Equal(hint, nodeInfo.HintText);
 		}
 	}
 

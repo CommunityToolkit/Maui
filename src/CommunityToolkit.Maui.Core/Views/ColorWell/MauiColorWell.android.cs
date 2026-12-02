@@ -95,6 +95,11 @@ public class MauiColorWell : Android.Widget.Button
 
 	internal AlertDialog? PickerDialog => dialog;
 
+	// The handler passes SemanticProperties here: CreateAccessibilityNodeInfo composes the accessible name from them
+	internal string? SemanticDescription { get; set; }
+
+	internal string? SemanticHint { get; set; }
+
 	/// <summary>Closes the color picker dialog, if it is open, without picking a color.</summary>
 	public void DismissPickerDialog()
 	{
@@ -106,14 +111,32 @@ public class MauiColorWell : Android.Widget.Button
 	public override AccessibilityNodeInfo? CreateAccessibilityNodeInfo()
 	{
 		var nodeInfo = base.CreateAccessibilityNodeInfo();
-
-		// Before API 30 the value is part of the name, which .NET MAUI's accessibility delegate replaces with SemanticProperties.Description
-		// while it builds the node, so the value is appended to the finished node
-		if (nodeInfo is not null && !OperatingSystem.IsAndroidVersionAtLeast(30) && !string.Equals(nodeInfo.ContentDescription, ContentDescription, StringComparison.Ordinal))
+		if (nodeInfo is null)
 		{
-			var hex = ColorWellHex.Format(color, supportsAlpha);
-			nodeInfo.ContentDescription = string.IsNullOrEmpty(nodeInfo.ContentDescription) ? hex : $"{nodeInfo.ContentDescription}, {hex}";
+			return null;
 		}
+
+		// .NET MAUI writes the AutomationId to ContentDescription, which the ColorWell otherwise owns, and its accessibility delegate replaces the
+		// name with SemanticProperties.Description or removes the AutomationId, so a name that comes from the view or from .NET MAUI is composed
+		// again from the state of the ColorWell. A name that another accessibility delegate gives the node is kept.
+		var nodeName = nodeInfo.ContentDescription;
+		var isNodeNamedByTheColorWell = string.IsNullOrEmpty(nodeName)
+			|| string.Equals(nodeName, ContentDescription, StringComparison.Ordinal)
+			|| string.Equals(nodeName, SemanticDescription, StringComparison.Ordinal);
+		var name = isNodeNamedByTheColorWell ? (string.IsNullOrEmpty(SemanticDescription) ? title : SemanticDescription) : nodeName;
+		if (OperatingSystem.IsAndroidVersionAtLeast(30))
+		{
+			nodeInfo.ContentDescription = string.IsNullOrEmpty(name) ? null : name;
+			return nodeInfo;
+		}
+
+		// Before API 30 there is no StateDescription, so the value is part of the name
+		var hex = ColorWellHex.Format(color, supportsAlpha);
+		var nameAndValue = string.IsNullOrEmpty(name) ? hex : $"{name}, {hex}";
+
+		// Before API 26 TalkBack doesn't read HintText, and .NET MAUI moves the hint to the text of the node, which TalkBack doesn't read over a name
+		var isHintReadFromTheName = !OperatingSystem.IsAndroidVersionAtLeast(26) && !string.IsNullOrEmpty(SemanticHint);
+		nodeInfo.ContentDescription = isHintReadFromTheName ? $"{nameAndValue}, {SemanticHint}" : nameAndValue;
 
 		return nodeInfo;
 	}

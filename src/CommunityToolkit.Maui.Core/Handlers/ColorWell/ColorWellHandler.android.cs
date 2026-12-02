@@ -52,6 +52,12 @@ public partial class ColorWellHandler : ViewHandler<IColorWell, MauiColorWell>
 		base.DisconnectHandler(platformView);
 	}
 
+	partial void UpdateAccessibilityDefaults(IColorWell colorWell)
+	{
+		PlatformView.SemanticDescription = colorWell.Semantics?.Description;
+		PlatformView.SemanticHint = colorWell.Semantics?.Hint;
+	}
+
 	void OnColorPicked(object? sender, Color pickedColor)
 	{
 		if (VirtualView is IColorWell colorWell)
