@@ -5,6 +5,7 @@ using Android.Text;
 using Android.Views;
 using Android.Widget;
 using Microsoft.Maui.Platform;
+using AccessibilityNodeInfo = Android.Views.Accessibility.AccessibilityNodeInfo;
 using AColor = Android.Graphics.Color;
 using AlertDialog = Android.App.AlertDialog;
 using AScrollView = Android.Widget.ScrollView;
@@ -99,6 +100,22 @@ public class MauiColorWell : Android.Widget.Button
 	{
 		dialog?.Dismiss();
 		dialog = null;
+	}
+
+	/// <inheritdoc/>
+	public override AccessibilityNodeInfo? CreateAccessibilityNodeInfo()
+	{
+		var nodeInfo = base.CreateAccessibilityNodeInfo();
+
+		// Before API 30 the value is part of the name, which .NET MAUI's accessibility delegate replaces with SemanticProperties.Description
+		// while it builds the node, so the value is appended to the finished node
+		if (nodeInfo is not null && !OperatingSystem.IsAndroidVersionAtLeast(30) && !string.Equals(nodeInfo.ContentDescription, ContentDescription, StringComparison.Ordinal))
+		{
+			var hex = ColorWellHex.Format(color, supportsAlpha);
+			nodeInfo.ContentDescription = string.IsNullOrEmpty(nodeInfo.ContentDescription) ? hex : $"{nodeInfo.ContentDescription}, {hex}";
+		}
+
+		return nodeInfo;
 	}
 
 	internal void RaiseColorPicked(Color pickedColor) => ColorPicked?.Invoke(this, pickedColor);

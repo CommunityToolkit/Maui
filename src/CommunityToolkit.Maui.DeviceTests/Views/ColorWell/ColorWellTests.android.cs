@@ -41,21 +41,45 @@ public partial class ColorWellTests
 			Title = "Accent color",
 		};
 
-		var handler = await CreateHandlerAsync<ColorWellHandler>(colorWell);
-
-		await InvokeOnMainThreadAsync(() =>
+		await AttachAndRun<ColorWellHandler>(colorWell, handler =>
 		{
-			var platformView = handler.PlatformView;
-			if (OperatingSystem.IsAndroidVersionAtLeast(30))
-			{
-				Assert.Equal("Accent color", platformView.ContentDescription);
-				Assert.Equal("#FF0000", platformView.StateDescription);
-			}
-			else
-			{
-				Assert.Equal("Accent color, #FF0000", platformView.ContentDescription);
-			}
+			AssertTalkBackReads(handler.PlatformView, "Accent color", "#FF0000");
 		});
+	}
+
+	[Fact]
+	public async Task TalkBackReadsTheHexadecimalValueAfterTheSemanticDescription()
+	{
+		SetupBuilder();
+		var colorWell = new ColorWell
+		{
+			SelectedColor = Color.FromRgb(255, 0, 0),
+			SupportsAlpha = false,
+			Title = "Accent color",
+		};
+		SemanticProperties.SetDescription(colorWell, "Brand color");
+
+		await AttachAndRun<ColorWellHandler>(colorWell, handler =>
+		{
+			colorWell.SelectedColor = Color.FromRgb(0, 0, 255);
+
+			AssertTalkBackReads(handler.PlatformView, "Brand color", "#0000FF");
+		});
+	}
+
+	// The node that the view creates is what TalkBack reads: the value is its state description from API 30, and part of its name before
+	static void AssertTalkBackReads(MauiColorWell platformView, string name, string value)
+	{
+		using var nodeInfo = platformView.CreateAccessibilityNodeInfo() ?? throw new InvalidOperationException("The view created no AccessibilityNodeInfo.");
+		if (OperatingSystem.IsAndroidVersionAtLeast(30))
+		{
+			Assert.Equal(name, nodeInfo.ContentDescription);
+			Assert.Equal(value, nodeInfo.StateDescription);
+		}
+		else
+		{
+			Assert.Equal($"{name}, {value}", nodeInfo.ContentDescription);
+		}
 	}
 
 	static void PickColorOnThePlatformView(ColorWellHandler handler, Color color) => handler.PlatformView.RaiseColorPicked(color);
@@ -76,7 +100,7 @@ public partial class ColorWellTests
 			colorWell.SelectedColor = Colors.Blue;
 
 			var swatch = Assert.IsType<GradientDrawable>(Assert.IsType<InsetDrawable>(handler.PlatformView.Foreground).Drawable);
-			Assert.Equal(Colors.Blue.ToPlatform().ToArgb(), swatch.Color?.DefaultColor);
+			AotSafeAssert.Equal<int?>(Colors.Blue.ToPlatform().ToArgb(), swatch.Color?.DefaultColor);
 			Assert.NotSame(handler.PlatformView.Foreground, handler.PlatformView.Background);
 		});
 	}
