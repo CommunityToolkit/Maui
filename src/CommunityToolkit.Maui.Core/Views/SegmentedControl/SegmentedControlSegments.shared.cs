@@ -45,8 +45,8 @@ static class SegmentedControlSegments
 		var index = previousIndex;
 		var segmentsBeforeChange = previousSegments;
 
-		// When a change empties the segments, the focused segment is remembered so that a later change that adds segments again, such as a refresh
-		// that clears and repopulates them, gives the focus to the same occurrence of its text
+		// When a change empties the segments, the focused segment is remembered so that a later change that adds it again, such as a refresh that
+		// clears and repopulates them, gives it the focus back; the focus goes to another segment only if the batch ends without it
 		var segmentsBeforeEmptied = previousSegments;
 		var indexBeforeEmptied = previousIndex;
 
@@ -54,7 +54,7 @@ static class SegmentedControlSegments
 		{
 			if (index < 0)
 			{
-				index = GetIndexOfSameOccurrence(segmentsBeforeEmptied, indexBeforeEmptied, segmentsAfterChange);
+				index = GetIndexOfSameOccurrence(segmentsBeforeEmptied, indexBeforeEmptied, segmentsAfterChange, shouldFallBack: false);
 			}
 			else
 			{
@@ -86,7 +86,7 @@ static class SegmentedControlSegments
 			? change.OldStartingIndex + change.NewItems.Count - 1
 			: change.OldStartingIndex;
 
-	static int GetIndexOfSameOccurrence(IReadOnlyList<string> previousSegments, int previousIndex, IReadOnlyList<string> segments)
+	static int GetIndexOfSameOccurrence(IReadOnlyList<string> previousSegments, int previousIndex, IReadOnlyList<string> segments, bool shouldFallBack = true)
 	{
 		if (segments.Count is 0)
 		{
@@ -95,7 +95,7 @@ static class SegmentedControlSegments
 
 		if (previousIndex >= previousSegments.Count)
 		{
-			return Math.Min(previousIndex, segments.Count - 1);
+			return shouldFallBack ? Math.Min(previousIndex, segments.Count - 1) : -1;
 		}
 
 		var segment = previousSegments[previousIndex];
@@ -123,6 +123,11 @@ static class SegmentedControlSegments
 
 			occurrence--;
 			lastIndexOfSegment = index;
+		}
+
+		if (!shouldFallBack)
+		{
+			return -1;
 		}
 
 		return lastIndexOfSegment >= 0 ? lastIndexOfSegment : Math.Min(previousIndex, segments.Count - 1);

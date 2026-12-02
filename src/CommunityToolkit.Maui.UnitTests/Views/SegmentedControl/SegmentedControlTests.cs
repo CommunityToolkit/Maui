@@ -755,6 +755,13 @@ public class SegmentedControlTests : BaseViewTest
 			new(new(NotifyCollectionChangedAction.Add, (object)"Day", 1), ["Week", "Day"]),
 		];
 		Assert.Equal(0, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Week"], 1, ["Week", "Day"], clearThenRepopulate));
+		SegmentsChange[] clearThenRefill =
+		[
+			new(new(NotifyCollectionChangedAction.Reset), []),
+			new(new(NotifyCollectionChangedAction.Add, (object)"Day", 0), ["Day"]),
+			new(new(NotifyCollectionChangedAction.Add, (object)"Week", 1), ["Day", "Week"]),
+		];
+		Assert.Equal(1, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Week"], 1, ["Day", "Week"], clearThenRefill));
 		Assert.Equal(-1, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Week"], 0, [], []));
 		Assert.Equal(-1, SegmentedControlSegments.GetFocusedIndexAfterChanges(["Day", "Week"], -1, ["Day", "Week"], []));
 	}
