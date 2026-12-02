@@ -41,6 +41,7 @@ public static class AppBuilderExtensions
 			h.AddHandler<ColorWell, ColorWellHandler>();
 			h.AddHandler<DrawingView, DrawingViewHandler>();
 			h.AddHandler<SemanticOrderView, SemanticOrderViewHandler>();
+			h.AddHandler<SegmentedControl, SegmentedControlHandler>();
 			h.AddHandler<Expander.ExpanderLayout, ExpanderLayoutHandler>();
 		});
 
