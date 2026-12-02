@@ -1,0 +1,46 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<pages:BasePage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                x:Class="CommunityToolkit.Maui.Sample.Pages.Views.ColorPickerPage"
+                xmlns:pages="clr-namespace:CommunityToolkit.Maui.Sample.Pages"
+                Title="ColorPicker"
+                xmlns:viewModels="clr-namespace:CommunityToolkit.Maui.Sample.ViewModels.Views"
+                x:TypeArguments="viewModels:ColorPickerViewModel"
+                x:DataType="viewModels:ColorPickerViewModel">
+    <pages:BasePage.Resources>
+        <ResourceDictionary>
+            <mct:ColorToHexRgbStringConverter x:Key="ColorToHexRgbStringConverter" />
+            <mct:ColorToHexArgbStringConverter x:Key="ColorToHexArgbStringConverter" />
+        </ResourceDictionary>
+    </pages:BasePage.Resources>
+
+    <ScrollView>
+        <VerticalStackLayout Margin="20" Spacing="16">
+            <Label Text="ColorPicker shows the selected color as a swatch and opens the picker of the platform when tapped: UIColorPickerViewController on iOS and Mac Catalyst, the WinUI ColorPicker in a flyout on Windows, and a toolkit dialog with sliders and a hexadecimal field on Android." />
+
+            <Label Text="Opaque color (SupportsAlpha = False)" FontAttributes="Bold" />
+            <HorizontalStackLayout Spacing="12">
+                <mct:ColorPicker SelectedColor="{Binding AccentColor}"
+                               SupportsAlpha="False"
+                               Title="Accent color"
+                               SelectedColorChangedCommand="{Binding ChangeColorCommand}" />
+                <Label VerticalOptions="Center"
+                       Text="{Binding AccentColor, Converter={StaticResource ColorToHexRgbStringConverter}}" />
+            </HorizontalStackLayout>
+            <Label Text="{Binding SelectedColorChangedCommandCount, StringFormat='SelectedColorChangedCommand executed {0} times'}" />
+            <BoxView HeightRequest="40" CornerRadius="8" Color="{Binding AccentColor}" />
+
+            <Label Text="Color with opacity (SupportsAlpha = True)" FontAttributes="Bold" />
+            <HorizontalStackLayout Spacing="12">
+                <mct:ColorPicker SelectedColor="{Binding BackgroundTint}"
+                               Title="Background tint" />
+                <Label VerticalOptions="Center"
+                       Text="{Binding BackgroundTint, Converter={StaticResource ColorToHexArgbStringConverter}}" />
+            </HorizontalStackLayout>
+            <BoxView HeightRequest="40" CornerRadius="8" Color="{Binding BackgroundTint}" />
+
+            <Button Text="Reset colors" Command="{Binding ResetColorsCommand}" />
+        </VerticalStackLayout>
+    </ScrollView>
+</pages:BasePage>
