@@ -15,10 +15,10 @@ using Orientation = Android.Widget.Orientation;
 namespace CommunityToolkit.Maui.Core.Views;
 
 /// <summary>
-/// The Android view of a ColorWell: a swatch button that opens a dialog in which the user picks a color with labeled sliders or a hexadecimal value.
+/// The Android view of a ColorPicker: a swatch button that opens a dialog in which the user picks a color with labeled sliders or a hexadecimal value.
 /// </summary>
 /// <remarks>Android has no color picker in the framework or in Material Components.</remarks>
-public class MauiColorWell : Android.Widget.Button
+public class MauiColorPicker : Android.Widget.Button
 {
 	const int minimumSizeInDp = 48;
 	const int swatchInsetInDp = 4;
@@ -31,10 +31,10 @@ public class MauiColorWell : Android.Widget.Button
 	AlertDialog? dialog;
 
 	/// <summary>
-	/// Initializes a new instance of <see cref="MauiColorWell"/>.
+	/// Initializes a new instance of <see cref="MauiColorPicker"/>.
 	/// </summary>
 	/// <param name="context">The Android context.</param>
-	public MauiColorWell(Context context) : base(context)
+	public MauiColorPicker(Context context) : base(context)
 	{
 		swatch.SetCornerRadius(ConvertDpToPixels(6));
 		swatch.SetStroke((int)ConvertDpToPixels(1), AColor.Gray);
@@ -116,14 +116,14 @@ public class MauiColorWell : Android.Widget.Button
 			return null;
 		}
 
-		// .NET MAUI writes the AutomationId to ContentDescription, which the ColorWell otherwise owns, and its accessibility delegate replaces the
+		// .NET MAUI writes the AutomationId to ContentDescription, which the ColorPicker otherwise owns, and its accessibility delegate replaces the
 		// name with SemanticProperties.Description or removes the AutomationId, so a name that comes from the view or from .NET MAUI is composed
-		// again from the state of the ColorWell. A name that another accessibility delegate gives the node is kept.
+		// again from the state of the ColorPicker. A name that another accessibility delegate gives the node is kept.
 		var nodeName = nodeInfo.ContentDescription;
-		var isNodeNamedByTheColorWell = string.IsNullOrEmpty(nodeName)
+		var isNodeNamedByTheColorPicker = string.IsNullOrEmpty(nodeName)
 			|| string.Equals(nodeName, ContentDescription, StringComparison.Ordinal)
 			|| string.Equals(nodeName, SemanticDescription, StringComparison.Ordinal);
-		var name = isNodeNamedByTheColorWell ? (string.IsNullOrEmpty(SemanticDescription) ? title : SemanticDescription) : nodeName;
+		var name = isNodeNamedByTheColorPicker ? (string.IsNullOrEmpty(SemanticDescription) ? title : SemanticDescription) : nodeName;
 		if (OperatingSystem.IsAndroidVersionAtLeast(30))
 		{
 			nodeInfo.ContentDescription = string.IsNullOrEmpty(name) ? null : name;
@@ -131,7 +131,7 @@ public class MauiColorWell : Android.Widget.Button
 		}
 
 		// Before API 30 there is no StateDescription, so the value is part of the name
-		var hex = ColorWellHex.Format(color, supportsAlpha);
+		var hex = ColorPickerHex.Format(color, supportsAlpha);
 		var nameAndValue = string.IsNullOrEmpty(name) ? hex : $"{name}, {hex}";
 
 		// Before API 26 TalkBack doesn't read HintText, and .NET MAUI moves the hint to the text of the node, which TalkBack doesn't read over a name
@@ -211,7 +211,7 @@ public class MauiColorWell : Android.Widget.Button
 		swatch.SetColor(color.ToPlatform());
 
 		// API 30 added StateDescription, which TalkBack reads after the name; before that the value goes in the name
-		var hex = ColorWellHex.Format(color, supportsAlpha);
+		var hex = ColorPickerHex.Format(color, supportsAlpha);
 		if (OperatingSystem.IsAndroidVersionAtLeast(30))
 		{
 			ContentDescription = title;
@@ -324,7 +324,7 @@ public class MauiColorWell : Android.Widget.Button
 			}
 
 			// TalkBack reads the error of the field, and OK stays disabled, so the user can't confirm a color that differs from the text shown
-			if (!ColorWellHex.TryParse(hexEditor.Text, supportsAlpha, out var parsedColor))
+			if (!ColorPickerHex.TryParse(hexEditor.Text, supportsAlpha, out var parsedColor))
 			{
 				hexEditor.Error = $"Enter a {HexFormat} value";
 				handleValidityChanged(false);
@@ -355,7 +355,7 @@ public class MauiColorWell : Android.Widget.Button
 			preview.SetColor(Color.ToPlatform());
 
 			isUpdating = true;
-			hexEditor.Text = ColorWellHex.Format(Color, supportsAlpha);
+			hexEditor.Text = ColorPickerHex.Format(Color, supportsAlpha);
 			isUpdating = false;
 
 			hexEditor.Error = null;

@@ -6,51 +6,51 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Views;
 
-public class ColorWellTests : BaseViewTest
+public class ColorPickerTests : BaseViewTest
 {
 	[Fact]
 	public void DefaultValues()
 	{
-		var colorWell = new ColorWell();
+		var colorPicker = new ColorPicker();
 
-		Assert.Equal(Colors.Black, colorWell.SelectedColor);
-		Assert.True(colorWell.SupportsAlpha);
-		Assert.Null(colorWell.Title);
-		Assert.Null(colorWell.SelectedColorChangedCommand);
+		Assert.Equal(Colors.Black, colorPicker.SelectedColor);
+		Assert.True(colorPicker.SupportsAlpha);
+		Assert.Null(colorPicker.Title);
+		Assert.Null(colorPicker.SelectedColorChangedCommand);
 	}
 
 	[Fact]
 	public void ColorBindsTwoWayByDefault()
 	{
-		Assert.Equal(BindingMode.TwoWay, ColorWell.SelectedColorProperty.DefaultBindingMode);
+		Assert.Equal(BindingMode.TwoWay, ColorPicker.SelectedColorProperty.DefaultBindingMode);
 	}
 
 	[Fact]
 	public void NullColorIsCoercedToTransparent()
 	{
-		var colorWell = new ColorWell
+		var colorPicker = new ColorPicker
 		{
 			SelectedColor = null
 		};
 
-		Assert.Equal(Colors.Transparent, colorWell.SelectedColor);
+		Assert.Equal(Colors.Transparent, colorPicker.SelectedColor);
 	}
 
 	[Fact]
 	public void HandlerMapsEveryProperty()
 	{
-		var colorWell = new ColorWell();
+		var colorPicker = new ColorPicker();
 
-		var handler = CreateViewHandler<MockColorWellHandler>(colorWell);
+		var handler = CreateViewHandler<MockColorPickerHandler>(colorPicker);
 
-		Assert.Same(handler, colorWell.Handler);
+		Assert.Same(handler, colorPicker.Handler);
 		Assert.Equal(1, handler.MapSelectedColorCount);
 		Assert.Equal(1, handler.MapSupportsAlphaCount);
 		Assert.Equal(1, handler.MapTitleCount);
 
-		colorWell.SelectedColor = Colors.Red;
-		colorWell.SupportsAlpha = false;
-		colorWell.Title = "Accent color";
+		colorPicker.SelectedColor = Colors.Red;
+		colorPicker.SupportsAlpha = false;
+		colorPicker.Title = "Accent color";
 
 		Assert.Equal(2, handler.MapSelectedColorCount);
 		Assert.Equal(2, handler.MapSupportsAlphaCount);
@@ -61,63 +61,63 @@ public class ColorWellTests : BaseViewTest
 	public void PickedColorUpdatesATwoWaySourceAndKeepsFollowingIt()
 	{
 		var viewModel = new ColorViewModel { Color = Colors.Red };
-		var colorWell = new ColorWell { BindingContext = viewModel };
-		colorWell.SetBinding(ColorWell.SelectedColorProperty, static (ColorViewModel source) => source.Color);
-		var handler = CreateViewHandler<MockColorWellHandler>(colorWell);
+		var colorPicker = new ColorPicker { BindingContext = viewModel };
+		colorPicker.SetBinding(ColorPicker.SelectedColorProperty, static (ColorViewModel source) => source.Color);
+		var handler = CreateViewHandler<MockColorPickerHandler>(colorPicker);
 
 		handler.SimulateUserPickingColor(Colors.Blue);
 		Assert.Equal(Colors.Blue, viewModel.Color);
 
 		viewModel.Color = Colors.Green;
-		Assert.Equal(Colors.Green, colorWell.SelectedColor);
+		Assert.Equal(Colors.Green, colorPicker.SelectedColor);
 	}
 
 	[Fact]
 	public void PickedColorDoesNotStopOneWayBindingUpdates()
 	{
 		var viewModel = new ColorViewModel { Color = Colors.Red };
-		var colorWell = new ColorWell { BindingContext = viewModel };
-		colorWell.SetBinding(ColorWell.SelectedColorProperty, static (ColorViewModel source) => source.Color, BindingMode.OneWay);
-		var handler = CreateViewHandler<MockColorWellHandler>(colorWell);
+		var colorPicker = new ColorPicker { BindingContext = viewModel };
+		colorPicker.SetBinding(ColorPicker.SelectedColorProperty, static (ColorViewModel source) => source.Color, BindingMode.OneWay);
+		var handler = CreateViewHandler<MockColorPickerHandler>(colorPicker);
 
 		handler.SimulateUserPickingColor(Colors.Blue);
-		Assert.Equal(Colors.Blue, colorWell.SelectedColor);
+		Assert.Equal(Colors.Blue, colorPicker.SelectedColor);
 
 		viewModel.Color = Colors.Green;
-		Assert.Equal(Colors.Green, colorWell.SelectedColor);
+		Assert.Equal(Colors.Green, colorPicker.SelectedColor);
 	}
 
 	[Fact]
 	public void PickedColorDoesNotStopStyleUpdates()
 	{
-		var colorWell = new ColorWell
+		var colorPicker = new ColorPicker
 		{
 			Style = CreateColorStyle(Colors.Red),
 		};
-		var handler = CreateViewHandler<MockColorWellHandler>(colorWell);
+		var handler = CreateViewHandler<MockColorPickerHandler>(colorPicker);
 
 		handler.SimulateUserPickingColor(Colors.Blue);
-		Assert.Equal(Colors.Blue, colorWell.SelectedColor);
+		Assert.Equal(Colors.Blue, colorPicker.SelectedColor);
 
-		colorWell.Style = CreateColorStyle(Colors.Green);
-		Assert.Equal(Colors.Green, colorWell.SelectedColor);
+		colorPicker.Style = CreateColorStyle(Colors.Green);
+		Assert.Equal(Colors.Green, colorPicker.SelectedColor);
 	}
 
 	[Fact]
 	public void SelectedColorChangedIsRaisedWithTheOldAndNewColors()
 	{
-		var colorWell = new ColorWell { SelectedColor = Colors.Red };
+		var colorPicker = new ColorPicker { SelectedColor = Colors.Red };
 		SelectedColorChangedEventArgs? receivedArgs = null;
 		object? receivedSender = null;
-		colorWell.SelectedColorChanged += (sender, args) =>
+		colorPicker.SelectedColorChanged += (sender, args) =>
 		{
 			receivedSender = sender;
 			receivedArgs = args;
 		};
 
-		colorWell.SelectedColor = Colors.Blue;
+		colorPicker.SelectedColor = Colors.Blue;
 
-		Assert.Same(colorWell, receivedSender);
+		Assert.Same(colorPicker, receivedSender);
 		Assert.NotNull(receivedArgs);
 		Assert.Equal(Colors.Red, receivedArgs.OldColor);
 		Assert.Equal(Colors.Blue, receivedArgs.NewColor);
@@ -126,11 +126,11 @@ public class ColorWellTests : BaseViewTest
 	[Fact]
 	public void SelectedColorChangedIsNotRaisedWhenTheColorDoesNotChange()
 	{
-		var colorWell = new ColorWell { SelectedColor = Colors.Red };
+		var colorPicker = new ColorPicker { SelectedColor = Colors.Red };
 		var selectedColorChangedCount = 0;
-		colorWell.SelectedColorChanged += (_, _) => selectedColorChangedCount++;
+		colorPicker.SelectedColorChanged += (_, _) => selectedColorChangedCount++;
 
-		colorWell.SelectedColor = Colors.Red;
+		colorPicker.SelectedColor = Colors.Red;
 
 		Assert.Equal(0, selectedColorChangedCount);
 	}
@@ -139,12 +139,12 @@ public class ColorWellTests : BaseViewTest
 	public void SelectedColorChangedCommandIsExecutedWithTheNewColor()
 	{
 		Color? executedColor = null;
-		var colorWell = new ColorWell
+		var colorPicker = new ColorPicker
 		{
 			SelectedColorChangedCommand = new Command<Color>(color => executedColor = color)
 		};
 
-		colorWell.SelectedColor = Colors.Green;
+		colorPicker.SelectedColor = Colors.Green;
 
 		Assert.Equal(Colors.Green, executedColor);
 	}
@@ -153,12 +153,12 @@ public class ColorWellTests : BaseViewTest
 	public void SelectedColorChangedCommandIsNotExecutedWhenItCannotExecute()
 	{
 		var executionCount = 0;
-		var colorWell = new ColorWell
+		var colorPicker = new ColorPicker
 		{
 			SelectedColorChangedCommand = new Command<Color>(_ => executionCount++, _ => false)
 		};
 
-		colorWell.SelectedColor = Colors.Green;
+		colorPicker.SelectedColor = Colors.Green;
 
 		Assert.Equal(0, executionCount);
 	}
@@ -167,9 +167,9 @@ public class ColorWellTests : BaseViewTest
 	public void ColorPickedByTheUserUpdatesTheBoundSource()
 	{
 		var source = new ColorSource { Color = Colors.Red };
-		var colorWell = new ColorWell { BindingContext = source };
-		colorWell.SetBinding(ColorWell.SelectedColorProperty, static (ColorSource source) => source.Color);
-		var handler = CreateViewHandler<MockColorWellHandler>(colorWell);
+		var colorPicker = new ColorPicker { BindingContext = source };
+		colorPicker.SetBinding(ColorPicker.SelectedColorProperty, static (ColorSource source) => source.Color);
+		var handler = CreateViewHandler<MockColorPickerHandler>(colorPicker);
 
 		handler.SimulateUserPickingColor(Colors.Orange);
 
@@ -186,13 +186,13 @@ public class ColorWellTests : BaseViewTest
 	{
 		var colorShownAsByte63 = new Color(0.25f, 0f, 0f);
 
-		Assert.True(ColorWellHandler.AreEquivalent(colorShownAsByte63, Color.FromRgb(63, 0, 0)));
-		Assert.False(ColorWellHandler.AreEquivalent(colorShownAsByte63, Color.FromRgb(64, 0, 0)));
+		Assert.True(ColorPickerHandler.AreEquivalent(colorShownAsByte63, Color.FromRgb(63, 0, 0)));
+		Assert.False(ColorPickerHandler.AreEquivalent(colorShownAsByte63, Color.FromRgb(64, 0, 0)));
 	}
 
-	static Style CreateColorStyle(Color color) => new(typeof(ColorWell))
+	static Style CreateColorStyle(Color color) => new(typeof(ColorPicker))
 	{
-		Setters = { new Setter { Property = ColorWell.SelectedColorProperty, Value = color } },
+		Setters = { new Setter { Property = ColorPicker.SelectedColorProperty, Value = color } },
 	};
 
 	internal sealed class ColorViewModel : BindableObject

@@ -3,7 +3,7 @@
 /// <summary>
 /// A compact control that shows a color and lets the user pick another one with the color picker of the platform.
 /// </summary>
-public interface IColorWell : IView
+public interface IColorPicker : IView
 {
 	/// <summary>
 	/// Gets or sets the selected color. The handler sets it when the user picks a color.

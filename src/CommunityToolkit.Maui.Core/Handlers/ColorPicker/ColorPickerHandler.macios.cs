@@ -4,32 +4,32 @@ using UIKit;
 
 namespace CommunityToolkit.Maui.Core.Handlers;
 
-public partial class ColorWellHandler : ViewHandler<IColorWell, UIColorWell>
+public partial class ColorPickerHandler : ViewHandler<IColorPicker, UIColorWell>
 {
-	readonly ColorWellProxy proxy = new();
+	readonly ColorPickerProxy proxy = new();
 
-	/// <summary>Maps <see cref="IColorWell.SupportsAlpha"/>.</summary>
-	public static void MapSupportsAlpha(ColorWellHandler handler, IColorWell colorWell)
+	/// <summary>Maps <see cref="IColorPicker.SupportsAlpha"/>.</summary>
+	public static void MapSupportsAlpha(ColorPickerHandler handler, IColorPicker colorPicker)
 	{
-		handler.PlatformView.SupportsAlpha = colorWell.SupportsAlpha;
+		handler.PlatformView.SupportsAlpha = colorPicker.SupportsAlpha;
 	}
 
-	/// <summary>Maps <see cref="IColorWell.Title"/>.</summary>
-	public static void MapTitle(ColorWellHandler handler, IColorWell colorWell)
+	/// <summary>Maps <see cref="IColorPicker.Title"/>.</summary>
+	public static void MapTitle(ColorPickerHandler handler, IColorPicker colorPicker)
 	{
-		handler.PlatformView.Title = colorWell.Title;
-		handler.UpdateAccessibilityDefaults(colorWell);
+		handler.PlatformView.Title = colorPicker.Title;
+		handler.UpdateAccessibilityDefaults(colorPicker);
 	}
 
-	/// <summary>Maps <see cref="IColorWell.SelectedColor"/>.</summary>
-	public static void MapSelectedColor(ColorWellHandler handler, IColorWell colorWell)
+	/// <summary>Maps <see cref="IColorPicker.SelectedColor"/>.</summary>
+	public static void MapSelectedColor(ColorPickerHandler handler, IColorPicker colorPicker)
 	{
-		if (handler.PlatformView.SelectedColor is UIColor selectedColor && AreEquivalent(ToColor(selectedColor, true), colorWell.SelectedColor))
+		if (handler.PlatformView.SelectedColor is UIColor selectedColor && AreEquivalent(ToColor(selectedColor, true), colorPicker.SelectedColor))
 		{
 			return;
 		}
 
-		handler.PlatformView.SelectedColor = colorWell.SelectedColor.ToPlatform();
+		handler.PlatformView.SelectedColor = colorPicker.SelectedColor.ToPlatform();
 	}
 
 	/// <inheritdoc/>
@@ -56,18 +56,18 @@ public partial class ColorWellHandler : ViewHandler<IColorWell, UIColorWell>
 		return ClampToStandardRange((float)red, (float)green, (float)blue, (float)alpha, supportsAlpha);
 	}
 
-	partial void UpdateAccessibilityDefaults(IColorWell colorWell)
+	partial void UpdateAccessibilityDefaults(IColorPicker colorPicker)
 	{
-		PlatformView.AccessibilityLabel = GetAccessibleName(colorWell);
+		PlatformView.AccessibilityLabel = GetAccessibleName(colorPicker);
 	}
 
 	// Subscribing a handler method to UIColorWell.ValueChanged would make the UIColorWell keep the handler, and the view, alive. The proxy reads
 	// the handler's current VirtualView on each event, because .NET MAUI can give the handler another view without connecting it again.
-	sealed class ColorWellProxy
+	sealed class ColorPickerProxy
 	{
-		WeakReference<ColorWellHandler>? handlerReference;
+		WeakReference<ColorPickerHandler>? handlerReference;
 
-		public void Connect(ColorWellHandler handler, UIColorWell platformView)
+		public void Connect(ColorPickerHandler handler, UIColorWell platformView)
 		{
 			handlerReference = new(handler);
 			platformView.ValueChanged += OnValueChanged;
@@ -83,7 +83,7 @@ public partial class ColorWellHandler : ViewHandler<IColorWell, UIColorWell>
 		{
 			if (sender is UIColorWell { SelectedColor: UIColor selectedColor }
 				&& handlerReference?.TryGetTarget(out var handler) is true
-				&& ((IElementHandler)handler).VirtualView is IColorWell virtualView)
+				&& ((IElementHandler)handler).VirtualView is IColorPicker virtualView)
 			{
 				UpdateVirtualViewColor(virtualView, ToColor(selectedColor, virtualView.SupportsAlpha));
 			}

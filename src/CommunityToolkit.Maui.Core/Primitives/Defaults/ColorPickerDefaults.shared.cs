@@ -1,6 +1,6 @@
 ﻿namespace CommunityToolkit.Maui.Core;
 
-static class ColorWellDefaults
+static class ColorPickerDefaults
 {
 	public const bool SupportsAlpha = true;
 

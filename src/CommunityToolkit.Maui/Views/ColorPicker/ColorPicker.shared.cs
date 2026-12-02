@@ -11,7 +11,7 @@ namespace CommunityToolkit.Maui.Views;
 /// On iOS and Mac Catalyst it is a <c>UIColorWell</c>, on Windows a button that opens the WinUI <c>ColorPicker</c> in a flyout, and on Android a
 /// button that opens a dialog with labeled sliders and a hexadecimal value.
 /// </remarks>
-public partial class ColorWell : View, IColorWell
+public partial class ColorPicker : View, IColorPicker
 {
 	readonly WeakEventManager weakEventManager = new();
 
@@ -31,13 +31,13 @@ public partial class ColorWell : View, IColorWell
 	/// </remarks>
 	[AllowNull]
 	[BindableProperty(DefaultBindingMode = BindingMode.TwoWay, PropertyChangedMethodName = nameof(OnSelectedColorPropertyChanged), CoerceValueMethodName = nameof(CoerceColorToTransparent))]
-	public partial Color SelectedColor { get; set; } = ColorWellDefaults.SelectedColor;
+	public partial Color SelectedColor { get; set; } = ColorPickerDefaults.SelectedColor;
 
 	/// <summary>
 	/// Gets or sets whether the user can choose the opacity of the color. The default is <see langword="true"/>.
 	/// </summary>
 	[BindableProperty]
-	public partial bool SupportsAlpha { get; set; } = ColorWellDefaults.SupportsAlpha;
+	public partial bool SupportsAlpha { get; set; } = ColorPickerDefaults.SupportsAlpha;
 
 	/// <summary>
 	/// Gets or sets the title of the color picker, also used as the accessible name of the control.
@@ -53,7 +53,7 @@ public partial class ColorWell : View, IColorWell
 
 	// SetValueFromRenderer instead of a local value: a local value would take precedence over the Binding or Style that set SelectedColor, so later updates
 	// of the source or the Style would no longer reach the control, while a value from the handler only stays until another value replaces it
-	Color IColorWell.SelectedColor
+	Color IColorPicker.SelectedColor
 	{
 		get => SelectedColor;
 		set => SetValueFromRenderer(SelectedColorProperty, value);
@@ -63,14 +63,14 @@ public partial class ColorWell : View, IColorWell
 
 	static void OnSelectedColorPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 	{
-		var colorWell = (ColorWell)bindable;
+		var colorPicker = (ColorPicker)bindable;
 		var newColor = (Color)newValue;
 
-		colorWell.weakEventManager.HandleEvent(colorWell, new SelectedColorChangedEventArgs((Color)oldValue, newColor), nameof(SelectedColorChanged));
+		colorPicker.weakEventManager.HandleEvent(colorPicker, new SelectedColorChangedEventArgs((Color)oldValue, newColor), nameof(SelectedColorChanged));
 
-		if (colorWell.SelectedColorChangedCommand?.CanExecute(newColor) is true)
+		if (colorPicker.SelectedColorChangedCommand?.CanExecute(newColor) is true)
 		{
-			colorWell.SelectedColorChangedCommand.Execute(newColor);
+			colorPicker.SelectedColorChangedCommand.Execute(newColor);
 		}
 	}
 }

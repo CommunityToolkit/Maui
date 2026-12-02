@@ -5,20 +5,20 @@ using UIKit;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-public partial class ColorWellTests
+public partial class ColorPickerTests
 {
 	[Fact]
 	public async Task PropertiesAreMappedToTheUIColorWell()
 	{
 		SetupBuilder();
-		var colorWell = new ColorWell
+		var colorPicker = new ColorPicker
 		{
 			SelectedColor = Colors.Green,
 			SupportsAlpha = false,
 			Title = "Accent color",
 		};
 
-		var handler = await CreateHandlerAsync<ColorWellHandler>(colorWell);
+		var handler = await CreateHandlerAsync<ColorPickerHandler>(colorPicker);
 
 		await InvokeOnMainThreadAsync(() =>
 		{
@@ -33,7 +33,7 @@ public partial class ColorWellTests
 		});
 	}
 
-	static void PickColorOnThePlatformView(ColorWellHandler handler, Color color)
+	static void PickColorOnThePlatformView(ColorPickerHandler handler, Color color)
 	{
 		handler.PlatformView.SelectedColor = color.ToPlatform();
 		handler.PlatformView.SendActionForControlEvents(UIControlEvent.ValueChanged);
@@ -43,18 +43,18 @@ public partial class ColorWellTests
 	public async Task SemanticDescriptionTakesPrecedenceOverTheTitle()
 	{
 		SetupBuilder();
-		var colorWell = new ColorWell { Title = "Accent color" };
-		SemanticProperties.SetDescription(colorWell, "Brand color");
+		var colorPicker = new ColorPicker { Title = "Accent color" };
+		SemanticProperties.SetDescription(colorPicker, "Brand color");
 
-		var handler = await CreateHandlerAsync<ColorWellHandler>(colorWell);
+		var handler = await CreateHandlerAsync<ColorPickerHandler>(colorPicker);
 
 		await InvokeOnMainThreadAsync(() =>
 		{
-			colorWell.Title = "Theme color";
+			colorPicker.Title = "Theme color";
 			Assert.Equal("Theme color", handler.PlatformView.Title);
 			Assert.Equal("Brand color", handler.PlatformView.AccessibilityLabel);
 
-			colorWell.ClearValue(SemanticProperties.DescriptionProperty);
+			colorPicker.ClearValue(SemanticProperties.DescriptionProperty);
 			Assert.Equal("Theme color", handler.PlatformView.AccessibilityLabel);
 		});
 	}

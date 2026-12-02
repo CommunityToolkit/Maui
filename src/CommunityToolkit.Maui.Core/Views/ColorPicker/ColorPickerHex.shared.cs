@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace CommunityToolkit.Maui.Core.Views;
 
-static class ColorWellHex
+static class ColorPickerHex
 {
 	public static string Format(Color color, bool includeAlpha)
 	{

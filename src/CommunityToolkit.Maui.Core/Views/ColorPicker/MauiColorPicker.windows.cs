@@ -3,15 +3,15 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Button = Microsoft.UI.Xaml.Controls.Button;
-using ColorPicker = Microsoft.UI.Xaml.Controls.ColorPicker;
+using WinUIColorPicker = Microsoft.UI.Xaml.Controls.ColorPicker;
 using Flyout = Microsoft.UI.Xaml.Controls.Flyout;
 
 namespace CommunityToolkit.Maui.Core.Views;
 
 /// <summary>
-/// The Windows view of a ColorWell: a swatch button that opens the WinUI <see cref="ColorPicker"/> in a flyout.
+/// The Windows view of a ColorPicker: a swatch button that opens the WinUI <see cref="WinUIColorPicker"/> in a flyout.
 /// </summary>
-public partial class MauiColorWell : Button
+public partial class MauiColorPicker : Button
 {
 	readonly Rectangle swatch = new()
 	{
@@ -24,12 +24,12 @@ public partial class MauiColorWell : Button
 	};
 
 	/// <summary>
-	/// Initializes a new instance of <see cref="MauiColorWell"/>.
+	/// Initializes a new instance of <see cref="MauiColorPicker"/>.
 	/// </summary>
-	public MauiColorWell()
+	public MauiColorPicker()
 	{
 		Content = swatch;
-		Picker = new ColorPicker
+		Picker = new WinUIColorPicker
 		{
 			IsHexInputVisible = true,
 			IsColorChannelTextInputVisible = true,
@@ -38,7 +38,7 @@ public partial class MauiColorWell : Button
 	}
 
 	/// <summary>Gets the color picker that the flyout shows.</summary>
-	public ColorPicker Picker { get; }
+	public WinUIColorPicker Picker { get; }
 
 	/// <summary>Shows a color in the swatch.</summary>
 	/// <param name="color">The color to show.</param>

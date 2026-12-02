@@ -4,35 +4,35 @@ using CommunityToolkit.Maui.Views;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-[Category(TestCategory.ColorWell)]
+[Category(TestCategory.ColorPicker)]
 [Collection(TestCollections.DisableParallelization)]
-public partial class ColorWellTests : CommunityToolkitHandlerTestBase
+public partial class ColorPickerTests : CommunityToolkitHandlerTestBase
 {
 	[Fact]
-	public async Task ColorWellResolvesItsToolkitHandler()
+	public async Task ColorPickerResolvesItsToolkitHandler()
 	{
 		SetupBuilder();
-		var colorWell = new ColorWell();
+		var colorPicker = new ColorPicker();
 
-		var handler = await CreateHandlerAsync(colorWell);
+		var handler = await CreateHandlerAsync(colorPicker);
 
-		Assert.IsType<ColorWellHandler>(handler);
-		Assert.Same(handler, colorWell.Handler);
-		Assert.Same(colorWell, handler.VirtualView);
+		Assert.IsType<ColorPickerHandler>(handler);
+		Assert.Same(handler, colorPicker.Handler);
+		Assert.Same(colorPicker, handler.VirtualView);
 	}
 
 	[Fact]
 	public async Task ColorPickedOnThePlatformViewUpdatesTheColor()
 	{
 		SetupBuilder();
-		var colorWell = new ColorWell { SelectedColor = Colors.Red };
+		var colorPicker = new ColorPicker { SelectedColor = Colors.Red };
 		SelectedColorChangedEventArgs? receivedArgs = null;
-		colorWell.SelectedColorChanged += (_, args) => receivedArgs = args;
-		var handler = await CreateHandlerAsync<ColorWellHandler>(colorWell);
+		colorPicker.SelectedColorChanged += (_, args) => receivedArgs = args;
+		var handler = await CreateHandlerAsync<ColorPickerHandler>(colorPicker);
 
 		await InvokeOnMainThreadAsync(() => PickColorOnThePlatformView(handler, Color.FromRgb(0, 128, 255)));
 
-		AssertColorsAreEquivalent(Color.FromRgb(0, 128, 255), colorWell.SelectedColor);
+		AssertColorsAreEquivalent(Color.FromRgb(0, 128, 255), colorPicker.SelectedColor);
 		Assert.NotNull(receivedArgs);
 		Assert.Equal(Colors.Red, receivedArgs.OldColor);
 	}
@@ -41,25 +41,25 @@ public partial class ColorWellTests : CommunityToolkitHandlerTestBase
 	public async Task ColorPickedWithAnOpacityIsOpaqueWhenAlphaIsNotSupported()
 	{
 		SetupBuilder();
-		var colorWell = new ColorWell { SupportsAlpha = false };
-		var handler = await CreateHandlerAsync<ColorWellHandler>(colorWell);
+		var colorPicker = new ColorPicker { SupportsAlpha = false };
+		var handler = await CreateHandlerAsync<ColorPickerHandler>(colorPicker);
 
 		await InvokeOnMainThreadAsync(() => PickColorOnThePlatformView(handler, Color.FromRgba(0, 128, 255, 64)));
 
-		AssertColorsAreEquivalent(Color.FromRgb(0, 128, 255), colorWell.SelectedColor);
+		AssertColorsAreEquivalent(Color.FromRgb(0, 128, 255), colorPicker.SelectedColor);
 	}
 
 	[Fact]
 	public async Task MappingAColorWithAnOpacityDoesNotChangeItWhenAlphaIsNotSupported()
 	{
 		SetupBuilder();
-		var colorWell = new ColorWell { SupportsAlpha = false };
-		var handler = await CreateHandlerAsync<ColorWellHandler>(colorWell);
+		var colorPicker = new ColorPicker { SupportsAlpha = false };
+		var handler = await CreateHandlerAsync<ColorPickerHandler>(colorPicker);
 		var translucentColor = Color.FromRgba(255, 0, 0, 128);
 
-		await InvokeOnMainThreadAsync(() => colorWell.SelectedColor = translucentColor);
+		await InvokeOnMainThreadAsync(() => colorPicker.SelectedColor = translucentColor);
 
-		Assert.Equal(translucentColor, colorWell.SelectedColor);
+		Assert.Equal(translucentColor, colorPicker.SelectedColor);
 	}
 
 #if !(IOS || MACCATALYST)
@@ -69,17 +69,17 @@ public partial class ColorWellTests : CommunityToolkitHandlerTestBase
 	{
 		SetupBuilder();
 		var colorShownAsByte63 = new Color(0.25f, 0f, 0f);
-		var colorWell = new ColorWell { SelectedColor = colorShownAsByte63 };
+		var colorPicker = new ColorPicker { SelectedColor = colorShownAsByte63 };
 		var selectedColorChangedCount = 0;
-		colorWell.SelectedColorChanged += (_, _) => selectedColorChangedCount++;
-		var handler = await CreateHandlerAsync<ColorWellHandler>(colorWell);
+		colorPicker.SelectedColorChanged += (_, _) => selectedColorChangedCount++;
+		var handler = await CreateHandlerAsync<ColorPickerHandler>(colorPicker);
 
 		await InvokeOnMainThreadAsync(() => PickColorOnThePlatformView(handler, Color.FromRgb(63, 0, 0)));
-		Assert.Equal(colorShownAsByte63, colorWell.SelectedColor);
+		Assert.Equal(colorShownAsByte63, colorPicker.SelectedColor);
 		Assert.Equal(0, selectedColorChangedCount);
 
 		await InvokeOnMainThreadAsync(() => PickColorOnThePlatformView(handler, Color.FromRgb(64, 0, 0)));
-		Assert.Equal(Color.FromRgb(64, 0, 0), colorWell.SelectedColor);
+		Assert.Equal(Color.FromRgb(64, 0, 0), colorPicker.SelectedColor);
 		Assert.Equal(1, selectedColorChangedCount);
 	}
 #endif

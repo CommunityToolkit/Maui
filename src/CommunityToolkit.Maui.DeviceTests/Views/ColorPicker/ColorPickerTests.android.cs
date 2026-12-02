@@ -6,24 +6,24 @@ using Microsoft.Maui.Platform;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-public partial class ColorWellTests
+public partial class ColorPickerTests
 {
 	[Fact]
-	public async Task PropertiesAreMappedToTheMauiColorWell()
+	public async Task PropertiesAreMappedToTheMauiColorPicker()
 	{
 		SetupBuilder();
-		var colorWell = new ColorWell
+		var colorPicker = new ColorPicker
 		{
 			SelectedColor = Colors.Green,
 			SupportsAlpha = false,
 			Title = "Accent color",
 		};
 
-		var handler = await CreateHandlerAsync<ColorWellHandler>(colorWell);
+		var handler = await CreateHandlerAsync<ColorPickerHandler>(colorPicker);
 
 		await InvokeOnMainThreadAsync(() =>
 		{
-			var platformView = Assert.IsType<MauiColorWell>(handler.PlatformView);
+			var platformView = Assert.IsType<MauiColorPicker>(handler.PlatformView);
 			Assert.Equal(Colors.Green, platformView.SelectedColor);
 			Assert.False(platformView.SupportsAlpha);
 			Assert.Equal("Accent color", platformView.Title);
@@ -34,14 +34,14 @@ public partial class ColorWellTests
 	public async Task TalkBackReadsTheTitleAndTheHexadecimalValue()
 	{
 		SetupBuilder();
-		var colorWell = new ColorWell
+		var colorPicker = new ColorPicker
 		{
 			SelectedColor = Color.FromRgb(255, 0, 0),
 			SupportsAlpha = false,
 			Title = "Accent color",
 		};
 
-		await AttachAndRun<ColorWellHandler>(colorWell, handler =>
+		await AttachAndRun<ColorPickerHandler>(colorPicker, handler =>
 		{
 			AssertTalkBackReads(handler.PlatformView, "Accent color", "#FF0000");
 		});
@@ -51,18 +51,18 @@ public partial class ColorWellTests
 	public async Task TalkBackReadsTheHexadecimalValueAfterTheSemanticDescription()
 	{
 		SetupBuilder();
-		var colorWell = new ColorWell
+		var colorPicker = new ColorPicker
 		{
 			SelectedColor = Color.FromRgb(255, 0, 0),
 			SupportsAlpha = false,
 			Title = "Accent color",
 		};
-		SemanticProperties.SetDescription(colorWell, "Brand color");
-		SemanticProperties.SetHint(colorWell, "Opens the color picker");
+		SemanticProperties.SetDescription(colorPicker, "Brand color");
+		SemanticProperties.SetHint(colorPicker, "Opens the color picker");
 
-		await AttachAndRun<ColorWellHandler>(colorWell, handler =>
+		await AttachAndRun<ColorPickerHandler>(colorPicker, handler =>
 		{
-			colorWell.SelectedColor = Color.FromRgb(0, 0, 255);
+			colorPicker.SelectedColor = Color.FromRgb(0, 0, 255);
 
 			AssertTalkBackReads(handler.PlatformView, "Brand color", "#0000FF", "Opens the color picker");
 		});
@@ -72,16 +72,16 @@ public partial class ColorWellTests
 	public async Task TalkBackKeepsReadingTheTitleWhenTheAutomationIdIsSetAfterAttaching()
 	{
 		SetupBuilder();
-		var colorWell = new ColorWell
+		var colorPicker = new ColorPicker
 		{
 			SelectedColor = Color.FromRgb(255, 0, 0),
 			SupportsAlpha = false,
 			Title = "Accent color",
 		};
 
-		await AttachAndRun<ColorWellHandler>(colorWell, handler =>
+		await AttachAndRun<ColorPickerHandler>(colorPicker, handler =>
 		{
-			colorWell.AutomationId = "AccentColorWell";
+			colorPicker.AutomationId = "AccentColorPicker";
 
 			AssertTalkBackReads(handler.PlatformView, "Accent color", "#FF0000");
 		});
@@ -89,7 +89,7 @@ public partial class ColorWellTests
 
 	// The node that the view creates is what TalkBack reads. The value is its state description from API 30, and part of its name before;
 	// the hint is its hint text from API 26, and part of its name before.
-	static void AssertTalkBackReads(MauiColorWell platformView, string name, string value, string? hint = null)
+	static void AssertTalkBackReads(MauiColorPicker platformView, string name, string value, string? hint = null)
 	{
 		using var nodeInfo = platformView.CreateAccessibilityNodeInfo() ?? throw new InvalidOperationException("The view created no AccessibilityNodeInfo.");
 		if (OperatingSystem.IsAndroidVersionAtLeast(30))
@@ -112,22 +112,22 @@ public partial class ColorWellTests
 		}
 	}
 
-	static void PickColorOnThePlatformView(ColorWellHandler handler, Color color) => handler.PlatformView.RaiseColorPicked(color);
+	static void PickColorOnThePlatformView(ColorPickerHandler handler, Color color) => handler.PlatformView.RaiseColorPicked(color);
 
 	[Fact]
 	public async Task SwatchKeepsShowingTheColorWhenTheBackgroundIsAGradient()
 	{
 		SetupBuilder();
-		var colorWell = new ColorWell
+		var colorPicker = new ColorPicker
 		{
 			SelectedColor = Colors.Red,
 			Background = new LinearGradientBrush([new GradientStop(Colors.Yellow, 0), new GradientStop(Colors.Green, 1)]),
 		};
-		var handler = await CreateHandlerAsync<ColorWellHandler>(colorWell);
+		var handler = await CreateHandlerAsync<ColorPickerHandler>(colorPicker);
 
 		await InvokeOnMainThreadAsync(() =>
 		{
-			colorWell.SelectedColor = Colors.Blue;
+			colorPicker.SelectedColor = Colors.Blue;
 
 			var swatch = Assert.IsType<GradientDrawable>(Assert.IsType<InsetDrawable>(handler.PlatformView.Foreground).Drawable);
 			AotSafeAssert.Equal<int?>(Colors.Blue.ToPlatform().ToArgb(), swatch.Color?.DefaultColor);
@@ -139,9 +139,9 @@ public partial class ColorWellTests
 	public async Task DisconnectingTheHandlerDismissesTheOpenPickerDialog()
 	{
 		SetupBuilder();
-		var colorWell = new ColorWell();
+		var colorPicker = new ColorPicker();
 
-		await AttachAndRun<ColorWellHandler>(colorWell, handler =>
+		await AttachAndRun<ColorPickerHandler>(colorPicker, handler =>
 		{
 			handler.PlatformView.PerformClick();
 			var pickerDialog = handler.PlatformView.PickerDialog;

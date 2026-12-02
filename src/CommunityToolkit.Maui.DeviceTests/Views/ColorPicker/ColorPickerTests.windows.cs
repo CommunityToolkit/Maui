@@ -8,26 +8,26 @@ using WToolTipService = Microsoft.UI.Xaml.Controls.ToolTipService;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-public partial class ColorWellTests
+public partial class ColorPickerTests
 {
 	const int flyoutTimeout = 5000;
 
 	[Fact]
-	public async Task PropertiesAreMappedToTheMauiColorWell()
+	public async Task PropertiesAreMappedToTheMauiColorPicker()
 	{
 		SetupBuilder();
-		var colorWell = new ColorWell
+		var colorPicker = new ColorPicker
 		{
 			SelectedColor = Color.FromRgb(255, 0, 0),
 			SupportsAlpha = false,
 			Title = "Accent color",
 		};
 
-		var handler = await CreateHandlerAsync<ColorWellHandler>(colorWell);
+		var handler = await CreateHandlerAsync<ColorPickerHandler>(colorPicker);
 
 		await InvokeOnMainThreadAsync(() =>
 		{
-			var platformView = Assert.IsType<MauiColorWell>(handler.PlatformView);
+			var platformView = Assert.IsType<MauiColorPicker>(handler.PlatformView);
 			Assert.False(platformView.Picker.IsAlphaEnabled);
 			AotSafeAssert.Equal(Color.FromRgb(255, 0, 0).ToWindowsColor(), platformView.Picker.Color);
 			Assert.Equal("Accent color", WAutomationProperties.GetName(platformView));
@@ -35,39 +35,39 @@ public partial class ColorWellTests
 		});
 	}
 
-	static void PickColorOnThePlatformView(ColorWellHandler handler, Color color) => handler.PlatformView.Picker.Color = color.ToWindowsColor();
+	static void PickColorOnThePlatformView(ColorPickerHandler handler, Color color) => handler.PlatformView.Picker.Color = color.ToWindowsColor();
 
 	[Fact]
 	public async Task SemanticPropertiesAndToolTipTakePrecedenceOverTheTitleAndTheHexadecimalValue()
 	{
 		SetupBuilder();
-		var colorWell = new ColorWell
+		var colorPicker = new ColorPicker
 		{
 			SelectedColor = Color.FromRgb(255, 0, 0),
 			SupportsAlpha = false,
 			Title = "Accent color",
 		};
-		SemanticProperties.SetDescription(colorWell, "Brand color");
-		SemanticProperties.SetHint(colorWell, "Opens the color picker");
-		ToolTipProperties.SetText(colorWell, "Pick the brand color");
+		SemanticProperties.SetDescription(colorPicker, "Brand color");
+		SemanticProperties.SetHint(colorPicker, "Opens the color picker");
+		ToolTipProperties.SetText(colorPicker, "Pick the brand color");
 
-		var handler = await CreateHandlerAsync<ColorWellHandler>(colorWell);
+		var handler = await CreateHandlerAsync<ColorPickerHandler>(colorPicker);
 
 		await InvokeOnMainThreadAsync(() =>
 		{
-			colorWell.Title = "Theme color";
-			colorWell.SelectedColor = Color.FromRgb(0, 0, 255);
+			colorPicker.Title = "Theme color";
+			colorPicker.SelectedColor = Color.FromRgb(0, 0, 255);
 
 			var platformView = handler.PlatformView;
 			Assert.Equal("Brand color", WAutomationProperties.GetName(platformView));
 			Assert.Equal("Opens the color picker", WAutomationProperties.GetHelpText(platformView));
 			Assert.Equal("Pick the brand color", WToolTipService.GetToolTip(platformView));
 
-			colorWell.SetValue(ToolTipProperties.TextProperty, null);
+			colorPicker.SetValue(ToolTipProperties.TextProperty, null);
 			Assert.Equal("Theme color", WToolTipService.GetToolTip(platformView));
 
-			ToolTipProperties.SetText(colorWell, "Pick the brand color");
-			colorWell.ClearValue(ToolTipProperties.TextProperty);
+			ToolTipProperties.SetText(colorPicker, "Pick the brand color");
+			colorPicker.ClearValue(ToolTipProperties.TextProperty);
 			Assert.Equal("Theme color", WToolTipService.GetToolTip(platformView));
 		});
 	}
@@ -76,11 +76,11 @@ public partial class ColorWellTests
 	public async Task DisconnectingTheHandlerHidesTheOpenFlyout()
 	{
 		SetupBuilder();
-		var colorWell = new ColorWell();
+		var colorPicker = new ColorPicker();
 
-		await AttachAndRun<ColorWellHandler>(colorWell, async handler =>
+		await AttachAndRun<ColorPickerHandler>(colorPicker, async handler =>
 		{
-			await colorWell.OnLoadedAsync();
+			await colorPicker.OnLoadedAsync();
 			var flyout = handler.PlatformView.Flyout;
 			flyout.ShowAt(handler.PlatformView);
 			await AssertEventually(() => flyout.IsOpen, timeout: flyoutTimeout, message: "The flyout never opened.");

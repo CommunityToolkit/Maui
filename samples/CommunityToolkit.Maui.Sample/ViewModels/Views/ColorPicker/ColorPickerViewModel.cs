@@ -3,7 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace CommunityToolkit.Maui.Sample.ViewModels.Views;
 
-public partial class ColorWellViewModel : BaseViewModel
+public partial class ColorPickerViewModel : BaseViewModel
 {
 	[ObservableProperty]
 	public partial Color AccentColor { get; set; } = Color.FromArgb("#512BD4");

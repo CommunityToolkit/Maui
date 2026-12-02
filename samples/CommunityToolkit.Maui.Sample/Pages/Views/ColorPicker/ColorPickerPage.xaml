@@ -2,12 +2,12 @@
 <pages:BasePage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
                 xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
-                x:Class="CommunityToolkit.Maui.Sample.Pages.Views.ColorWellPage"
+                x:Class="CommunityToolkit.Maui.Sample.Pages.Views.ColorPickerPage"
                 xmlns:pages="clr-namespace:CommunityToolkit.Maui.Sample.Pages"
-                Title="ColorWell"
+                Title="ColorPicker"
                 xmlns:viewModels="clr-namespace:CommunityToolkit.Maui.Sample.ViewModels.Views"
-                x:TypeArguments="viewModels:ColorWellViewModel"
-                x:DataType="viewModels:ColorWellViewModel">
+                x:TypeArguments="viewModels:ColorPickerViewModel"
+                x:DataType="viewModels:ColorPickerViewModel">
     <pages:BasePage.Resources>
         <ResourceDictionary>
             <mct:ColorToHexRgbStringConverter x:Key="ColorToHexRgbStringConverter" />
@@ -17,11 +17,11 @@
 
     <ScrollView>
         <VerticalStackLayout Margin="20" Spacing="16">
-            <Label Text="ColorWell shows the selected color and opens the platform color picker when tapped: UIColorPickerViewController on iOS and Mac Catalyst, the WinUI ColorPicker in a flyout on Windows, and a toolkit dialog with sliders and a hexadecimal field on Android." />
+            <Label Text="ColorPicker shows the selected color as a swatch and opens the picker of the platform when tapped: UIColorPickerViewController on iOS and Mac Catalyst, the WinUI ColorPicker in a flyout on Windows, and a toolkit dialog with sliders and a hexadecimal field on Android." />
 
             <Label Text="Opaque color (SupportsAlpha = False)" FontAttributes="Bold" />
             <HorizontalStackLayout Spacing="12">
-                <mct:ColorWell SelectedColor="{Binding AccentColor}"
+                <mct:ColorPicker SelectedColor="{Binding AccentColor}"
                                SupportsAlpha="False"
                                Title="Accent color"
                                SelectedColorChangedCommand="{Binding ChangeColorCommand}" />
@@ -33,7 +33,7 @@
 
             <Label Text="Color with opacity (SupportsAlpha = True)" FontAttributes="Bold" />
             <HorizontalStackLayout Spacing="12">
-                <mct:ColorWell SelectedColor="{Binding BackgroundTint}"
+                <mct:ColorPicker SelectedColor="{Binding BackgroundTint}"
                                Title="Background tint" />
                 <Label VerticalOptions="Center"
                        Text="{Binding BackgroundTint, Converter={StaticResource ColorToHexArgbStringConverter}}" />
