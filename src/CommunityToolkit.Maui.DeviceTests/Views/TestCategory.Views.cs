@@ -8,6 +8,8 @@ public static partial class TestCategory
 
 	public const string Expander = nameof(Expander);
 
+	public const string SegmentedControl = nameof(SegmentedControl);
+
 	public const string SemanticOrderView = nameof(SemanticOrderView);
 
 	public const string WrapperControl = nameof(WrapperControl);
