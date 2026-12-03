@@ -296,9 +296,11 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	// the app. Like iOS and Mac Catalyst, the manager logs it.
 	void RaiseMediaOpened()
 	{
+		// OnPlayerStateChanged set them already: an app can rely on them in its MediaOpened handler, whatever order the callbacks come in
 		if (Player is not null)
 		{
 			MediaElement.Duration = TimeSpan.FromMilliseconds(Player.Duration < 0 ? 0 : Player.Duration);
+			MediaElement.Position = TimeSpan.FromMilliseconds(Player.CurrentPosition < 0 ? 0 : Player.CurrentPosition);
 		}
 
 		try
