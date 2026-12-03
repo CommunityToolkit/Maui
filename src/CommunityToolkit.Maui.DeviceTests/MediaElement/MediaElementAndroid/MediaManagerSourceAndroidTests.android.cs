@@ -1180,9 +1180,47 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 			await WaitUntilAsync(() => recorder.OpenedCount > 0, "The source never opened after Play() retried it.");
 			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
 			Assert.Equal(1, recorder.OpenedCount);
-			Assert.Equal(PlayerConsts.StateReady, playbackStateAtMediaOpened);
+			AotSafeAssert.Equal<int?>(PlayerConsts.StateReady, playbackStateAtMediaOpened);
 			Assert.Equal(toneDuration, mediaElement.Duration);
 			Assert.Single(recorder.FailureMessages);
+		});
+	}
+
+	// A seek made before the media opens completes on the ready state that opens it, and its SeekCompleted handler can run while ExoPlayer still
+	// delivers that state. An app can disconnect the MediaElement from that handler; the disconnection releases the player. The media then no
+	// longer opens, and the rest of the ready state must not touch the released player.
+	// Catches: the ready state reading the state of the released player, which throws through ExoPlayer and ends the app.
+	[Fact]
+	public async Task DisconnectingFromASeekCompletedHandlerBeforeTheMediaOpensLeavesItUnopened()
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync();
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			var player = GetPlayer(mediaElement);
+			var hasDisconnected = false;
+			mediaElement.SeekCompleted += (_, _) =>
+			{
+				if (!hasDisconnected)
+				{
+					hasDisconnected = true;
+					mediaElement.Handler?.DisconnectHandler();
+				}
+			};
+
+			// Same main-thread turn: the seek is made while the player is still loading the media.
+			mediaElement.Source = MediaSource.FromResource(toneAsset);
+			Assert.Equal(PlayerConsts.StateBuffering, player.PlaybackState);
+			var seekTask = mediaElement.SeekTo(TimeSpan.FromSeconds(1));
+
+			await seekTask.WaitAsync(TimeSpan.FromSeconds(10));
+			await AssertHelpers.Wait(() => recorder.OpenedCount > 0, timeout: 2000);
+
+			Assert.True(hasDisconnected, "SeekCompleted was never raised.");
+			Assert.Null(mediaElement.Handler);
+			Assert.Equal(0, recorder.OpenedCount);
 		});
 	}
 

@@ -245,8 +245,9 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		// media that fails to load. ExoPlayer reports the ready state through OnPlayerStateChanged first, which set Playing or Paused already.
 		// ExoPlayer delivers the callbacks of one change one after the other, so a handler of Playing or Paused (or of this state change) can
 		// have set another source, whose media the player is now loading: this ready state is then that of the replaced media, and the media
-		// of the new source opens when the player is ready with it.
-		if (playbackState is readyState && isWaitingForMediaToOpen && Player?.PlaybackState is readyState)
+		// of the new source opens when the player is ready with it. Completing a seek above can run a SeekCompleted handler that disconnects
+		// the handler, which releases the player and cancels the token of the source: the media no longer opens, and the player is not read.
+		if (playbackState is readyState && isWaitingForMediaToOpen && cancellationTokenSource is { IsCancellationRequested: false } && Player?.PlaybackState is readyState)
 		{
 			isWaitingForMediaToOpen = false;
 			RaiseMediaOpened();
@@ -872,6 +873,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			cancellationTokenSource?.Cancel();
 			cancellationTokenSource?.Dispose();
 			cancellationTokenSource = null;
+			isWaitingForMediaToOpen = false;
 
 			if (connection is not null)
 			{
