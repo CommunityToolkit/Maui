@@ -837,6 +837,59 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	// Android tells every window listener that the window is being removed before it detaches any view. A listener of the app that Android tells
+	// after the listener of the view can disconnect the handler, which disposes the view while it is in full screen. The player layout must then
+	// have one parent: kept in the decor view while it was attached to the view again, it was detached by both when the window detached its views.
+	[Fact]
+	public async Task DisposingAViewInFullscreenWhileItsWindowIsRemovedDetachesThePlayerLayoutOnce()
+	{
+		SetupProbeBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var runnerActivity = GetRunnerActivity();
+			var hostActivity = await MediaElementHostActivity.StartAsync(runnerActivity, waitTimeout);
+			var platformView = CreateMauiMediaElementWithAPlayer(hostActivity, out var playerView);
+			var relativeLayout = platformView.GetChildAt(0)!;
+			var decorView = (ViewGroup)hostActivity.Window!.DecorView;
+			using var attachStateCounter = new AttachStateCounter();
+			using var windowRemovalListener = new WindowRemovalListener(platformView.Dispose);
+			ViewTreeObserver? observer = null;
+			try
+			{
+				await ShowInActivityAsync(hostActivity, platformView);
+
+				GetFullscreenButton(playerView).PerformClick();
+				Assert.Equal(decorView.Handle, ParentHandle(relativeLayout));
+
+				// Added after the listener of the view, so Android tells it after the view
+				observer = decorView.ViewTreeObserver!;
+				observer.AddOnWindowAttachListener(windowRemovalListener);
+				relativeLayout.AddOnAttachStateChangeListener(attachStateCounter);
+
+				await FinishAsync(hostActivity);
+
+				Assert.True(windowRemovalListener.WasTold, "The window of the finished activity was never removed.");
+				Assert.False(relativeLayout.IsAttachedToWindow);
+				Assert.Equal(-1, decorView.IndexOfChild(relativeLayout));
+
+				// The layout was attached when the counting started: each attach is followed by one detach, and the last detach by none
+				Assert.Equal(attachStateCounter.AttachedCount + 1, attachStateCounter.DetachedCount);
+			}
+			finally
+			{
+				if (observer?.IsAlive is true)
+				{
+					observer.RemoveOnWindowAttachListener(windowRemovalListener);
+				}
+
+				relativeLayout.RemoveOnAttachStateChangeListener(attachStateCounter);
+				platformView.Dispose();
+				await FinishAsync(hostActivity);
+			}
+		});
+	}
+
 	// Full screen entered in OnCreate, before the window of the activity is attached: the decor view hands out a floating ViewTreeObserver, which
 	// Android merges into the observer of the window when the decor view attaches, and then kills. Leaving full screen must take the window
 	// listener of the view out of the observer of the window too: left there, its disposed instance was called when the window was removed,
@@ -1380,5 +1433,31 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 	sealed class DisposeProbeMediaElement(Context context, PlayerView playerView) : MauiMediaElement(context, playerView)
 	{
 		public void InvokeDispose(bool disposing) => Dispose(disposing);
+	}
+
+	sealed class WindowRemovalListener(Action handleWindowRemoval) : Java.Lang.Object, ViewTreeObserver.IOnWindowAttachListener
+	{
+		public bool WasTold { get; private set; }
+
+		public void OnWindowAttached()
+		{
+		}
+
+		public void OnWindowDetached()
+		{
+			WasTold = true;
+			handleWindowRemoval();
+		}
+	}
+
+	sealed class AttachStateCounter : Java.Lang.Object, AView.IOnAttachStateChangeListener
+	{
+		public int AttachedCount { get; private set; }
+
+		public int DetachedCount { get; private set; }
+
+		public void OnViewAttachedToWindow(AView attachedView) => AttachedCount++;
+
+		public void OnViewDetachedFromWindow(AView detachedView) => DetachedCount++;
 	}
 }
