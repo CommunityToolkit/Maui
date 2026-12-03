@@ -243,7 +243,10 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		// Like iOS, Mac Catalyst and Windows, the MediaElement opens its media when the player has loaded it and can play it: the first time the
 		// player is ready after the update of the source handed the media to it, not before (when the duration is not known yet) and not for
 		// media that fails to load. ExoPlayer reports the ready state through OnPlayerStateChanged first, which set Playing or Paused already.
-		if (playbackState is readyState && isWaitingForMediaToOpen)
+		// ExoPlayer delivers the callbacks of one change one after the other, so a handler of Playing or Paused (or of this state change) can
+		// have set another source, whose media the player is now loading: this ready state is then that of the replaced media, and the media
+		// of the new source opens when the player is ready with it.
+		if (playbackState is readyState && isWaitingForMediaToOpen && Player?.PlaybackState is readyState)
 		{
 			isWaitingForMediaToOpen = false;
 			RaiseMediaOpened();
@@ -296,11 +299,25 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	// the app. Like iOS and Mac Catalyst, the manager logs it.
 	void RaiseMediaOpened()
 	{
+		// A handler of Duration or Position can set another source, or clear it, or disconnect the handler: the update of the source, or the
+		// disconnection, cancels the token of the source that is opening, which then opens no more. In the order ExoPlayer uses, both callbacks
+		// of the ready state report the same position and duration, so these assignments change nothing; in the other order they set them
+		var token = cancellationTokenSource?.Token ?? CancellationToken.None;
+
 		// OnPlayerStateChanged set them already: an app can rely on them in its MediaOpened handler, whatever order the callbacks come in
 		if (Player is not null)
 		{
 			MediaElement.Duration = TimeSpan.FromMilliseconds(Player.Duration < 0 ? 0 : Player.Duration);
+			if (token.IsCancellationRequested)
+			{
+				return;
+			}
+
 			MediaElement.Position = TimeSpan.FromMilliseconds(Player.CurrentPosition < 0 ? 0 : Player.CurrentPosition);
+			if (token.IsCancellationRequested)
+			{
+				return;
+			}
 		}
 
 		try
