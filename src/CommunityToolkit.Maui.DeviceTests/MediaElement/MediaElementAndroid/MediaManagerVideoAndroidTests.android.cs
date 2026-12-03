@@ -27,7 +27,7 @@ public class MediaManagerVideoAndroidTests : MediaElementAndroidTestBase
 			var textureView = Assert.IsType<TextureView>(GetPlayerView(mediaElement).VideoSurfaceView);
 
 			// The first frames are black while the decoder starts: wait for the picture, which has many colors.
-			await WaitUntilAsync(() => CountColors(textureView) > 50, "The TextureView never showed the picture of the video.", videoWaitTimeout);
+			await WaitUntilAsync(() => CountColors(textureView) > 50, () => $"The TextureView never showed the picture of the video ({DescribePlayback(mediaElement)}).", videoWaitTimeout);
 		});
 	}
 
