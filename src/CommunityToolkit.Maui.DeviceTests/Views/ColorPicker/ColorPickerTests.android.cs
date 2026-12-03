@@ -1,6 +1,6 @@
-﻿using CommunityToolkit.Maui.Core.Handlers;
+﻿using Android.Graphics.Drawables;
+using CommunityToolkit.Maui.Core.Handlers;
 using CommunityToolkit.Maui.Core.Views;
-using Android.Graphics.Drawables;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Maui.Platform;
 
