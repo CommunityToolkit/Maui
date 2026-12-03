@@ -1778,8 +1778,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 		var view = CreateAnimatedView(OriginalValues);
 		var originalValue = GetOriginalPeakValue();
-		var source = new RoundingSourceThatPostsItsPropertyChanged(PeakProperty, view.Dispatcher) { Value = originalValue };
-		view.SetBinding(PeakProperty, new Binding(nameof(RoundingSourceThatPostsItsPropertyChanged.Value), BindingMode.TwoWay, source: source));
+		var source = await BindToASourceThatPostsItsPropertyChangedAsync(view, () => new RoundingSourceThatPostsItsPropertyChanged(PeakProperty, view.Dispatcher) { Value = originalValue }, nameof(RoundingSourceThatPostsItsPropertyChanged.Value));
 		var largestDistanceOfTheKeyframes = Math.Abs(PeakValue - originalValue);
 		var notifiedValues = new List<double>();
 		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
@@ -1823,8 +1822,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 		var view = CreateAnimatedView(OriginalValues);
 		var originalValue = GetOriginalPeakValue();
-		var source = new TruncatingSourceThatPostsItsPropertyChanged(PeakProperty, view.Dispatcher) { Value = originalValue };
-		view.SetBinding(PeakProperty, new Binding(nameof(TruncatingSourceThatPostsItsPropertyChanged.Value), BindingMode.TwoWay, source: source));
+		var source = await BindToASourceThatPostsItsPropertyChangedAsync(view, () => new TruncatingSourceThatPostsItsPropertyChanged(PeakProperty, view.Dispatcher) { Value = originalValue }, nameof(TruncatingSourceThatPostsItsPropertyChanged.Value));
 		var largestDistanceOfTheKeyframes = Math.Abs(PeakValue - originalValue);
 		var notifiedValues = new List<double>();
 		var lastNotifiedValue = (double)view.GetValue(PeakProperty);
@@ -1857,6 +1855,34 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		});
 	}
 
+	// The test's thread is not the UI thread, and a source that posts its PropertyChanged makes the binding write the view on the UI thread: a binding set up on the test's thread
+	// wrote the view's property from both threads at once, which corrupts .NET MAUI's SetterSpecificityList of that property, and a later write of the run threw
+	// IndexOutOfRangeException. Catches: BindToASourceThatPostsItsPropertyChangedAsync setting the binding up off the UI thread, or returning before the posted PropertyChanged ran.
+	[Fact]
+	public async Task BindingToASourceThatPostsItsPropertyChangedWritesTheViewOnlyOnTheUiThread()
+	{
+		SetupBuilder();
+
+		var view = CreateAnimatedView(OriginalValues);
+		var isEachWriteOnTheUiThread = new ConcurrentQueue<bool>();
+		view.PropertyChanging += (_, e) =>
+		{
+			if (e.PropertyName == PeakProperty.PropertyName)
+			{
+				isEachWriteOnTheUiThread.Enqueue(Microsoft.Maui.ApplicationModel.MainThread.IsMainThread);
+			}
+		};
+
+		// Another value than the view's, so that the binding writes the view when it is set up
+		var source = await BindToASourceThatPostsItsPropertyChangedAsync(view, () => new RoundingSourceThatPostsItsPropertyChanged(PeakProperty, view.Dispatcher) { Value = PeakValue }, nameof(RoundingSourceThatPostsItsPropertyChanged.Value));
+
+		Assert.False(isEachWriteOnTheUiThread.IsEmpty, "The binding never wrote the view.");
+		Assert.True(isEachWriteOnTheUiThread.All(static isOnTheUiThread => isOnTheUiThread), $"The view's {PeakProperty.PropertyName} was written off the UI thread ({string.Join(", ", isEachWriteOnTheUiThread)}).");
+		Assert.True(source.PostedPropertyChangedCount > 0, "The source never posted its PropertyChanged.");
+		Assert.Equal(source.PostedPropertyChangedCount, source.RaisedPropertyChangedCount);
+		Assert.True(source.Value.Equals((double)view.GetValue(PeakProperty)), $"The source holds {source.Value}, but the view's {PeakProperty.PropertyName} is {view.GetValue(PeakProperty)}.");
+	}
+
 	// A handler's local nested write inside a frame already holds the run's offset, and so does the source's posted write-back of that value between frames
 	// (AnimationWriteContract.md, Translation frames)
 	[Fact]
@@ -1871,8 +1897,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		var gridStep = PeakProperty == VisualElement.OpacityProperty || PeakProperty == VisualElement.ScaleProperty || PeakProperty == VisualElement.ScaleXProperty || PeakProperty == VisualElement.ScaleYProperty ? 0.25 : 0.5;
 		var view = CreateAnimatedView(OriginalValues);
 		var originalValue = GetOriginalPeakValue();
-		var source = new RoundingSourceThatPostsItsPropertyChanged(PeakProperty, view.Dispatcher) { Value = originalValue };
-		view.SetBinding(PeakProperty, new Binding(nameof(RoundingSourceThatPostsItsPropertyChanged.Value), BindingMode.TwoWay, source: source));
+		var source = await BindToASourceThatPostsItsPropertyChangedAsync(view, () => new RoundingSourceThatPostsItsPropertyChanged(PeakProperty, view.Dispatcher) { Value = originalValue }, nameof(RoundingSourceThatPostsItsPropertyChanged.Value));
 		var largestDistanceOfTheKeyframes = Math.Abs(PeakValue - originalValue);
 		var notifiedValues = new List<double>();
 		var nestedWrites = new List<double>();
@@ -2712,12 +2737,37 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		public double Value { get; set; }
 	}
 
+	// The test's own thread is not the UI thread, and the source's posted PropertyChanged makes the binding write the view on the UI thread, at any moment: a binding set
+	// up on the test's thread at that moment wrote the view's property from both threads, which corrupts .NET MAUI's SetterSpecificityList of that property, and a later
+	// write then threw IndexOutOfRangeException. The binding is set up on the UI thread, and the test goes on once the PropertyChanged posted meanwhile has run there.
+	protected async Task<TSource> BindToASourceThatPostsItsPropertyChangedAsync<TSource>(VisualElement view, Func<TSource> createSource, string path)
+	{
+		var source = await InvokeOnMainThreadAsync(() =>
+		{
+			var createdSource = createSource();
+			view.SetBinding(PeakProperty, new Binding(path, BindingMode.TwoWay, source: createdSource));
+			return createdSource;
+		});
+
+		// Posted after the source's PropertyChanged, so it runs after it
+		await InvokeOnMainThreadAsync(() => { });
+
+		return source;
+	}
+
 	// Stores hundredths of a unit, or whole degrees and device-independent units, and raises PropertyChanged through the dispatcher, which runs it after the setter returned
 	sealed class RoundingSourceThatPostsItsPropertyChanged(BindableProperty property, IDispatcher dispatcher) : INotifyPropertyChanged
 	{
 		readonly int digits = property == VisualElement.OpacityProperty || property == VisualElement.ScaleProperty || property == VisualElement.ScaleXProperty || property == VisualElement.ScaleYProperty ? 2 : 0;
 
+		int postedPropertyChangedCount;
+		int raisedPropertyChangedCount;
+
 		public event PropertyChangedEventHandler? PropertyChanged;
+
+		public int PostedPropertyChangedCount => Volatile.Read(ref postedPropertyChangedCount);
+
+		public int RaisedPropertyChangedCount => Volatile.Read(ref raisedPropertyChangedCount);
 
 		public double Value
 		{
@@ -2725,7 +2775,12 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			set
 			{
 				field = Math.Round(value, digits);
-				dispatcher.Dispatch(() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value))));
+				Interlocked.Increment(ref postedPropertyChangedCount);
+				dispatcher.Dispatch(() =>
+				{
+					Interlocked.Increment(ref raisedPropertyChangedCount);
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+				});
 			}
 		}
 	}
