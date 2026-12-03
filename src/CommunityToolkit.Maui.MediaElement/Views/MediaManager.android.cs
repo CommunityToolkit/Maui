@@ -42,6 +42,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	readonly HttpClient client = new();
 	readonly SemaphoreSlim seekToSemaphoreSlim = new(1, 1);
 	bool isAndroidForegroundServiceEnabled = false;
+	bool isDisposed;
 
 	double? previousSpeed;
 	float volumeBeforeMute = 1;
@@ -504,6 +505,14 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		// The player stops before it goes back to the start: the seek of a ready player buffers, so seeking first reported Buffering on the way
 		// to Stopped. The idle player keeps the position of the seek, from which Play() prepares it again
 		Player.Stop();
+
+		// Stop() raises Stopped before it returns, and a handler of StateChanged can disconnect the MediaElement, which releases and disposes
+		// the player and this manager. Dispose has ended a pending seek already
+		if (isDisposed)
+		{
+			return;
+		}
+
 		Player.SeekTo(0);
 		MediaElement.Position = TimeSpan.Zero;
 
@@ -804,6 +813,8 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 		if (disposing)
 		{
+			isDisposed = true;
+
 			// A seek that waits for the ready state of the released player would only end after its two minute timeout. It ends like a cancelled
 			// seek, once the handler has finished disconnecting: no continuation of SeekTo may run in the middle of the disconnection
 			if (seekToTaskCompletionSource is { Task.IsCompleted: false } pendingSeek)

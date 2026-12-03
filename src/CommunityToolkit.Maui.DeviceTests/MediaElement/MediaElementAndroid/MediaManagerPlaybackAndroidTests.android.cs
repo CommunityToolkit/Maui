@@ -350,6 +350,39 @@ public class MediaManagerPlaybackAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	// Stop() raises Stopped before it returns, and an app can disconnect the MediaElement from that handler (it leaves the page once playback
+	// stops). The disconnection releases the player and disposes the manager, so Stop() must not touch the player after that.
+	// Catches: PlatformStop seeking the disposed player after Player.Stop().
+	[Fact]
+	public async Task DisconnectingFromTheStoppedHandlerLetsStopReturn()
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element =>
+		{
+			element.ShouldAutoPlay = true;
+			element.Source = MediaSource.FromResource(toneAsset);
+		});
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
+			var hasDisconnected = false;
+			mediaElement.StateChanged += (_, e) =>
+			{
+				if (e.NewState is MediaElementState.Stopped && !hasDisconnected)
+				{
+					hasDisconnected = true;
+					mediaElement.Handler?.DisconnectHandler();
+				}
+			};
+
+			var exception = Record.Exception(mediaElement.Stop);
+
+			Assert.True(hasDisconnected, "Stop() returned before it raised Stopped.");
+			Assert.Null(exception);
+		});
+	}
+
 	// Stop() idles the player, which then never reports the ready state that the interrupted seek waits for. The seek has ended all the same
 	// (IMediaElement.SeekTo), as on iOS and Mac Catalyst, so it must not wait for its two minute timeout.
 	[Fact]
