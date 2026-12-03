@@ -32,7 +32,9 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 	static int managersBoundToTheService;
 
-	const string serviceStartFailure = $"Android refused to start {nameof(MediaControlsService)}, the foreground service of the media notification, so the media plays without the notification";
+	const string mediaOpenedHandlerFailure = $"A {nameof(MediaElement.MediaOpened)} handler threw an exception";
+
+	const string serviceStartFailure =$"Android refused to start {nameof(MediaControlsService)}, the foreground service of the media notification, so the media plays without the notification";
 
 	// Device tests swap in a context whose start or bind of the service fails, which the application context never does for the declared service
 	internal static Context? ServiceContextOverride { get; set; }
@@ -42,6 +44,10 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	readonly HttpClient client = new();
 	readonly SemaphoreSlim seekToSemaphoreSlim = new(1, 1);
 	bool isAndroidForegroundServiceEnabled = false;
+
+	// Set when the update of a source hands its media to the player, and cleared once that media is ready (MediaOpened is raised then, once) or
+	// when another source replaces it. A failed load keeps waiting: a Play() that prepares the player again can still open the media.
+	bool isWaitingForMediaToOpen;
 
 	double? previousSpeed;
 	float volumeBeforeMute = 1;
@@ -233,6 +239,15 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		}
 
 		MediaElement.CurrentStateChanged(newState);
+
+		// Like iOS, Mac Catalyst and Windows, the MediaElement opens its media when the player has loaded it and can play it: the first time the
+		// player is ready after the update of the source handed the media to it, not before (when the duration is not known yet) and not for
+		// media that fails to load. ExoPlayer reports the ready state through OnPlayerStateChanged first, which set Playing or Paused already.
+		if (playbackState is readyState && isWaitingForMediaToOpen)
+		{
+			isWaitingForMediaToOpen = false;
+			RaiseMediaOpened();
+		}
 	}
 
 	/// <summary>
@@ -274,6 +289,26 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		MediaElement.MediaFailed(new MediaFailedEventArgs(message));
 
 		Logger.LogError("{LogMessage}", message);
+	}
+
+	// The player raises the ready state from its looper, once the change of the source has ended, so MediaOpened is not part of that change (see
+	// MediaElement.Source): the exception of a handler is not caught by the change, and thrown here it would unwind through ExoPlayer and end
+	// the app. Like iOS and Mac Catalyst, the manager logs it.
+	void RaiseMediaOpened()
+	{
+		if (Player is not null)
+		{
+			MediaElement.Duration = TimeSpan.FromMilliseconds(Player.Duration < 0 ? 0 : Player.Duration);
+		}
+
+		try
+		{
+			MediaElement.MediaOpened();
+		}
+		catch (Exception exception)
+		{
+			Logger.LogError(exception, "{LogMessage}", mediaOpenedHandlerFailure);
+		}
 	}
 
 	public void OnVideoSizeChanged(VideoSize? videoSize)
@@ -527,6 +562,9 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		cancellationTokenSource?.Dispose();
 		cancellationTokenSource = null;
 
+		// The media of the previous source, which can still be in the player until this source is handed to it, no longer opens
+		isWaitingForMediaToOpen = false;
+
 		if (MediaElement.Source is null)
 		{
 			Player.ClearMediaItems();
@@ -558,8 +596,8 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		Player.PlayWhenReady = MediaElement.ShouldAutoPlay;
 
 		// Only a failure to apply the source (to create its media item or media source, or to hand it to the player) is a failure of the source.
-		// An exception of an event handler is not, whether the handler is that of an event raised after this part (MediaOpened, or None for a
-		// source without data) or that of an event the player raises while it takes the source: the MediaElement catches it and reports it once
+		// An exception of an event handler is not, whether the handler is that of an event raised after this part (None for a source without
+		// data) or that of an event the player raises while it takes the source: the MediaElement catches it and reports it once
 		// the update has ended (UpdateSource), so it does not stop the update
 		MediaItem? item;
 		var isPlayerTakingTheSource = false;
@@ -597,6 +635,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 				// The player raises its events synchronously while it takes the source (StateChanged for Buffering, for example): from here on, only
 				// an exception of the player itself, a Java exception, is a failure of the source
 				isPlayerTakingTheSource = true;
+				isWaitingForMediaToOpen = true;
 				if (mediaSource is not null)
 				{
 					Player.SetMediaSource(mediaSource);
@@ -620,6 +659,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 			// Like a source that cannot be played, a source that cannot be applied replaced the previous media, which must not keep playing nor
 			// report its end for this source. It is reported through MediaFailed, which also resets the duration.
+			isWaitingForMediaToOpen = false;
 			Player.Stop();
 			Player.ClearMediaItems();
 
@@ -652,11 +692,6 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			currentStreamDataSourceFactory = null;
 
 			return;
-		}
-
-		if (Player.PlayerError is null)
-		{
-			MediaElement.MediaOpened();
 		}
 
 		if (isAndroidForegroundServiceEnabled)
