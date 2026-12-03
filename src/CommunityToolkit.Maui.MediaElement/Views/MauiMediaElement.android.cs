@@ -19,13 +19,16 @@ public class MauiMediaElement : CoordinatorLayout
 {
 	readonly RelativeLayout relativeLayout;
 	readonly PlayerView playerView;
+	readonly FullScreenWindowListener fullScreenWindowListener;
 
 	int defaultSystemUiVisibility;
 	int defaultSystemBarsBehavior = WindowInsetsControllerCompat.BehaviorDefault;
 	bool isStatusBarVisible;
 	bool isNavigationBarVisible;
-	bool isFullScreen;
-	bool isDetachingFromWindow;
+
+	// The window whose decor view holds the player layout while in full screen, or null outside full screen. Leaving full screen undoes it
+	// in that window: an activity that is closed is destroyed after the activity below it has resumed and become the current activity.
+	global::Android.Views.Window? fullScreenWindow;
 
 #pragma warning disable CS8618 // Non-nullable field is uninitialized. Consider declaring as nullable.
 #pragma warning disable IDE0060 // Remove unused parameter
@@ -77,26 +80,12 @@ public class MauiMediaElement : CoordinatorLayout
 		relativeLayout.AddView(playerView);
 
 		AddView(relativeLayout);
+		fullScreenWindowListener = new FullScreenWindowListener(this);
 	}
 
 	public override void OnDetachedFromWindow()
 	{
-		if (isFullScreen)
-		{
-			isDetachingFromWindow = true;
-			try
-			{
-				OnFullscreenButtonClick(this, new PlayerView.FullscreenButtonClickEventArgs(!isFullScreen));
-			}
-			finally
-			{
-				isDetachingFromWindow = false;
-			}
-
-			// Full screen was left without the full-screen button: the button must leave its full-screen state too, or its next tap asks to
-			// leave a full screen that the view is no longer in. Media3 reports the new state to the click listener, which ignores it.
-			playerView.SetFullscreenButtonState(false);
-		}
+		LeaveFullScreenWithoutTheButton(isDetachingFromWindow: true);
 		base.OnDetachedFromWindow();
 	}
 
@@ -108,10 +97,10 @@ public class MauiMediaElement : CoordinatorLayout
 	protected override void OnVisibilityChanged(global::Android.Views.View changedView, [GeneratedEnum] ViewStates visibility)
 	{
 		base.OnVisibilityChanged(changedView, visibility);
-		if (isFullScreen && visibility is ViewStates.Visible)
+		if (fullScreenWindow is not null && visibility is ViewStates.Visible)
 		{
 			// Full screen is applied again: leaving it must still restore the system bars of before it was entered
-			SetSystemBarsVisibility(saveSystemBarsVisibility: false);
+			SetSystemBarsVisibility(fullScreenWindow, saveSystemBarsVisibility: false);
 		}
 	}
 
@@ -152,56 +141,87 @@ public class MauiMediaElement : CoordinatorLayout
 			throw new InvalidOperationException("UpdatedPlayerView cannot be null when the FullScreen button is tapped");
 		}
 
-		// The view is in this state already: PlayerView.SetFullscreenButtonState reports the state that OnDetachedFromWindow gives the button
-		if (e.P0 == isFullScreen)
-		{
-			return;
-		}
-
-		var layout = CurrentPlatformContext.CurrentWindow.DecorView as ViewGroup;
 		// `p0` is the boolean value of isFullScreen being passed into the method. 
 		// This is a binding issue that will not be fixed as it is now part of shipped API.
 		if (e.P0)
 		{
-			isFullScreen = true;
-			RemoveView(relativeLayout);
-			layout?.AddView(relativeLayout);
+			EnterFullScreen();
 		}
 		else
 		{
-			isFullScreen = false;
-			layout?.RemoveView(relativeLayout);
-			if (isDetachingFromWindow)
-			{
-				// AddView would attach the layout to the window that this view is leaving, orphaning its SurfaceView there.
-				// AttachViewToParent skips the layout-params conversion and the layout request that AddView does.
-				AttachViewToParent(relativeLayout, 0, GenerateLayoutParams(relativeLayout.LayoutParameters));
-				RequestLayout();
-			}
-			else
-			{
-				AddView(relativeLayout);
-			}
+			LeaveFullScreen(isDetachingFromWindow: false);
 		}
-		// Hide/Show the SystemBars and Status bar
-		SetSystemBarsVisibility(saveSystemBarsVisibility: e.P0);
 	}
 
-	void SetSystemBarsVisibility(bool saveSystemBarsVisibility)
+	void EnterFullScreen()
 	{
-		var currentWindow = CurrentPlatformContext.CurrentWindow;
-		var windowInsetsControllerCompat = WindowCompat.GetInsetsController(currentWindow, currentWindow.DecorView);
+		// The view is in full screen already: PlayerView.SetFullscreenButtonState reports the state that it is given
+		if (fullScreenWindow is not null)
+		{
+			return;
+		}
+
+		var window = CurrentPlatformContext.CurrentWindow;
+		fullScreenWindow = window;
+		RemoveView(relativeLayout);
+		(window.DecorView as ViewGroup)?.AddView(relativeLayout);
+		window.DecorView.ViewTreeObserver?.AddOnWindowAttachListener(fullScreenWindowListener);
+		SetSystemBarsVisibility(window, saveSystemBarsVisibility: true);
+	}
+
+	void LeaveFullScreen(bool isDetachingFromWindow)
+	{
+		// The view is out of full screen already: PlayerView.SetFullscreenButtonState reports the state that it is given
+		if (fullScreenWindow is not { } window)
+		{
+			return;
+		}
+
+		fullScreenWindow = null;
+		window.DecorView.ViewTreeObserver?.RemoveOnWindowAttachListener(fullScreenWindowListener);
+		(relativeLayout.Parent as ViewGroup)?.RemoveView(relativeLayout);
+		if (isDetachingFromWindow)
+		{
+			// AddView would attach the layout to the window that this view is leaving, orphaning its SurfaceView there.
+			// AttachViewToParent skips the layout-params conversion and the layout request that AddView does.
+			AttachViewToParent(relativeLayout, 0, GenerateLayoutParams(relativeLayout.LayoutParameters));
+			RequestLayout();
+		}
+		else
+		{
+			AddView(relativeLayout);
+		}
+
+		SetSystemBarsVisibility(window, saveSystemBarsVisibility: false);
+	}
+
+	// Full screen is left without the full-screen button: the button must leave its full-screen state too, or its next tap asks to
+	// leave a full screen that the view is no longer in. Media3 reports the new state to the click listener, which ignores it.
+	void LeaveFullScreenWithoutTheButton(bool isDetachingFromWindow)
+	{
+		if (fullScreenWindow is null)
+		{
+			return;
+		}
+
+		LeaveFullScreen(isDetachingFromWindow);
+		playerView.SetFullscreenButtonState(false);
+	}
+
+	void SetSystemBarsVisibility(global::Android.Views.Window window, bool saveSystemBarsVisibility)
+	{
+		var windowInsetsControllerCompat = WindowCompat.GetInsetsController(window, window.DecorView);
 
 		var barTypes = WindowInsetsCompat.Type.StatusBars()
 			| WindowInsetsCompat.Type.SystemBars()
 			| WindowInsetsCompat.Type.NavigationBars();
 
-		if (isFullScreen)
+		if (fullScreenWindow is not null)
 		{
-			WindowCompat.SetDecorFitsSystemWindows(currentWindow, false);
+			WindowCompat.SetDecorFitsSystemWindows(window, false);
 			if (OperatingSystem.IsAndroidVersionAtLeast(30))
 			{
-				var windowInsets = currentWindow.DecorView.RootWindowInsets;
+				var windowInsets = window.DecorView.RootWindowInsets;
 				if (windowInsets is not null)
 				{
 					// Each bar is saved on its own: an app can hide one of them alone
@@ -215,7 +235,7 @@ public class MauiMediaElement : CoordinatorLayout
 
 					if (isStatusBarVisibleNow || isNavigationBarVisibleNow)
 					{
-						currentWindow.InsetsController?.Hide(WindowInsets.Type.SystemBars());
+						window.InsetsController?.Hide(WindowInsets.Type.SystemBars());
 					}
 				}
 			}
@@ -223,10 +243,10 @@ public class MauiMediaElement : CoordinatorLayout
 			{
 				if (saveSystemBarsVisibility)
 				{
-					defaultSystemUiVisibility = (int)currentWindow.DecorView.SystemUiFlags;
+					defaultSystemUiVisibility = (int)window.DecorView.SystemUiFlags;
 				}
 
-				currentWindow.DecorView.SystemUiFlags = currentWindow.DecorView.SystemUiFlags
+				window.DecorView.SystemUiFlags = window.DecorView.SystemUiFlags
 					| SystemUiFlags.LayoutStable
 					| SystemUiFlags.LayoutHideNavigation
 					| SystemUiFlags.LayoutFullscreen
@@ -260,15 +280,15 @@ public class MauiMediaElement : CoordinatorLayout
 				if (isStatusBarVisible || isNavigationBarVisible)
 				{
 					var hiddenBars = (isStatusBarVisible ? 0 : WindowInsets.Type.StatusBars()) | (isNavigationBarVisible ? 0 : WindowInsets.Type.NavigationBars());
-					currentWindow.InsetsController?.Show(WindowInsets.Type.SystemBars() & ~hiddenBars);
+					window.InsetsController?.Show(WindowInsets.Type.SystemBars() & ~hiddenBars);
 				}
 			}
 			else
 			{
-				currentWindow.DecorView.SystemUiFlags = (SystemUiFlags)defaultSystemUiVisibility;
+				window.DecorView.SystemUiFlags = (SystemUiFlags)defaultSystemUiVisibility;
 			}
 
-			WindowCompat.SetDecorFitsSystemWindows(currentWindow, true);
+			WindowCompat.SetDecorFitsSystemWindows(window, true);
 		}
 	}
 
@@ -299,5 +319,16 @@ public class MauiMediaElement : CoordinatorLayout
 				return CurrentActivity.Window;
 			}
 		}
+	}
+
+	// The window tells its view tree observer that it is going before it detaches its view tree, so full screen is left while the decor view
+	// can still give up the player layout. Once the decor view walks its children to detach them, removing one of them breaks that walk.
+	sealed class FullScreenWindowListener(MauiMediaElement mediaElement) : Java.Lang.Object, ViewTreeObserver.IOnWindowAttachListener
+	{
+		public void OnWindowAttached()
+		{
+		}
+
+		public void OnWindowDetached() => mediaElement.LeaveFullScreenWithoutTheButton(isDetachingFromWindow: false);
 	}
 }

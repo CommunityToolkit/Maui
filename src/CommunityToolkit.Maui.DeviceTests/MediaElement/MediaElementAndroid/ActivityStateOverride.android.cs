@@ -6,8 +6,8 @@ using Microsoft.Maui.ApplicationModel;
 namespace CommunityToolkit.Maui.DeviceTests;
 
 // Lets the code that asks Platform.CurrentActivity for the activity (MauiMediaElement's full-screen handling) run in situations that a
-// running app does not produce on demand: no current activity, or an activity that has no window. Only the UI thread may be using the
-// activity meanwhile, so keep the scope short and call it on the UI thread.
+// running app does not produce on demand, such as another activity than the one showing the view being the current activity. Only the UI
+// thread may be using the activity meanwhile, so keep the scope short and call it on the UI thread.
 public sealed class ActivityStateOverride : IDisposable
 {
 	// ActivityStateManager.SetDefault is internal; the field behind ActivityStateManager.Default is the only way to swap the implementation.
