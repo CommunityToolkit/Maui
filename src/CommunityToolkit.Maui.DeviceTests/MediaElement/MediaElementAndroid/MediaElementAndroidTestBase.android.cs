@@ -273,7 +273,10 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 		var loaded = await Wait(() => recorder.FailureMessages.Count > 0 || (recorder.OpenedCount > 0 && mediaElement.Duration > TimeSpan.Zero), timeout, 25);
 
 		AssertNoMediaFailure(recorder);
-		Assert.True(loaded, recorder.OpenedCount == 0 ? "MediaOpened was never raised." : "The duration was never reported.");
+		if (!loaded)
+		{
+			Assert.Fail($"{(recorder.OpenedCount == 0 ? "MediaOpened was never raised" : "The duration was never reported")} ({DescribePlayback(mediaElement)}).");
+		}
 	}
 
 	protected static async Task WaitUntilVideoSizeIsKnownAsync(MediaElement mediaElement, MediaElementRecorder recorder)
@@ -281,7 +284,55 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 		var known = await Wait(() => recorder.FailureMessages.Count > 0 || mediaElement.MediaWidth > 0, videoWaitTimeout, 25);
 
 		AssertNoMediaFailure(recorder);
-		Assert.True(known, "The video size was never reported.");
+		if (!known)
+		{
+			Assert.Fail($"The video size was never reported ({DescribePlayback(mediaElement)}).");
+		}
+	}
+
+	/// <summary>
+	/// The state of the player, for a failure message. MediaManager reports the duration only once the player is ready, and a source without
+	/// audio is ready only once the video decoder has produced a frame: a decoder that never does (the emulator's goldfish decoder on some
+	/// hosts, see eng/devices/LOCAL.md) leaves the player buffering, which the message then says.
+	/// </summary>
+	protected static string DescribePlayback(MediaElement mediaElement)
+	{
+		if (mediaElement.Handler?.PlatformView is not MauiMediaElement)
+		{
+			return "the element has no handler";
+		}
+
+		// Player.STATE_IDLE, STATE_BUFFERING, STATE_READY and STATE_ENDED, as MediaManager names them
+		const int idleState = 1;
+		const int bufferingState = 2;
+		const int readyState = 3;
+		const int endedState = 4;
+
+		try
+		{
+			var player = GetPlayer(mediaElement);
+			var playbackState = player.PlaybackState switch
+			{
+				idleState => "idle",
+				bufferingState => "buffering",
+				readyState => "ready",
+				endedState => "ended",
+				var other => other.ToString(System.Globalization.CultureInfo.InvariantCulture),
+			};
+			var description = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"player {playbackState}, position {player.CurrentPosition} ms, MediaElement {mediaElement.CurrentState}");
+
+			// The video renderer knows the format of its input once a decoder has been set up, and the size of its output from the first frame.
+			if (player.PlaybackState == bufferingState && player.VideoFormat is { } videoFormat && player.VideoSize is not { Width: > 0 })
+			{
+				return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{description}; the video decoder never produced a frame: its input is {videoFormat.SampleMimeType} {videoFormat.Width}x{videoFormat.Height} and its output has no size yet");
+			}
+
+			return description;
+		}
+		catch (Exception exception)
+		{
+			return $"the player state could not be read: {exception.GetType().Name}: {exception.Message}";
+		}
 	}
 
 	static void AssertNoMediaFailure(MediaElementRecorder recorder) =>

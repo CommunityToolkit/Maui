@@ -643,6 +643,48 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	// Once the new source is Opening the previous media is out of the player: it does not keep playing while the artwork of the new source
+	// downloads, and a Play() in the meantime plays the new source once it is loaded instead of starting the previous media again.
+	[Fact]
+	public async Task PreviousMediaStopsWhileTheNewSourceLoadsAndPlayWaitsForTheNewSource()
+	{
+		var artwork = await ReadAssetAsync(artworkAsset);
+		using var server = new LoopbackHttpServer(new Dictionary<string, (byte[], string)> { ["/art.png"] = (artwork, "image/png") });
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element =>
+		{
+			element.ShouldAutoPlay = true;
+			element.Source = MediaSource.FromResource(toneAsset);
+		});
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			var player = GetPlayer(mediaElement);
+			await WaitUntilAsync(() => player.IsPlaying, "The first source never played.");
+			var heldArtworkResponse = server.HoldResponses("/art.png");
+
+			mediaElement.ShouldAutoPlay = false;
+			mediaElement.MetadataArtworkUrl = server.GetUri("/art.png").ToString();
+			mediaElement.Source = MediaSource.FromResource(shortToneAsset);
+			await WaitUntilAsync(() => server.HasRequest("HEAD", "/art.png"), "The artwork of the new source was never requested.");
+
+			Assert.Equal(MediaElementState.Opening, mediaElement.CurrentState);
+			Assert.False(player.IsPlaying, $"The previous media still plays while the new source loads: {player.CurrentMediaItem?.MediaId}");
+			Assert.Equal(0, player.MediaItemCount);
+
+			mediaElement.Play();
+			Assert.False(player.IsPlaying, $"Play() started the previous media again: {player.CurrentMediaItem?.MediaId}");
+			Assert.Equal(0, recorder.EndedCount);
+
+			heldArtworkResponse.SetResult();
+			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
+
+			Assert.EndsWith(shortToneAsset, player.CurrentMediaItem!.MediaId);
+			Assert.Empty(recorder.FailureMessages);
+		});
+	}
+
 	// CreateMediaItemFromStream sets the manager's StreamDataSourceFactory once the artwork is there, so the source that was replaced while its
 	// artwork downloaded must not put its stream behind the data source of the stream that replaced it.
 	[Fact]
