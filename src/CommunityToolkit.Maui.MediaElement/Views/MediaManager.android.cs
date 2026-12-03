@@ -234,23 +234,40 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 				newState = MediaElementState.Stopped;
 				MediaElement.MediaEnded();
 				break;
-			case readyState:
-				seekToTaskCompletionSource?.TrySetResult();
-				break;
 		}
 
 		MediaElement.CurrentStateChanged(newState);
+
+		if (playbackState is not readyState)
+		{
+			return;
+		}
+
+		// The seek completes after the state is applied: its SeekCompleted handler, which can run here, can pause or play the player, and the
+		// state of before the handler must not overwrite what the handler did
+		seekToTaskCompletionSource?.TrySetResult();
 
 		// Like iOS, Mac Catalyst and Windows, the MediaElement opens its media when the player has loaded it and can play it: the first time the
 		// player is ready after the update of the source handed the media to it, not before (when the duration is not known yet) and not for
 		// media that fails to load. ExoPlayer reports the ready state through OnPlayerStateChanged first, which set Playing or Paused already.
 		// ExoPlayer delivers the callbacks of one change one after the other, so a handler of Playing or Paused (or of this state change) can
 		// have set another source, whose media the player is now loading: this ready state is then that of the replaced media, and the media
-		// of the new source opens when the player is ready with it. Completing a seek above can run a SeekCompleted handler that disconnects
-		// the handler, which releases the player and cancels the token of the source: the media no longer opens, and the player is not read.
-		if (playbackState is readyState && isWaitingForMediaToOpen && cancellationTokenSource is { IsCancellationRequested: false } && Player?.PlaybackState is readyState)
+		// of the new source opens when the player is ready with it. Completing the seek can run a SeekCompleted handler that disconnects the
+		// handler, which releases the player and cancels the token of the source: the media no longer opens, and the player is not read.
+		if (isWaitingForMediaToOpen && cancellationTokenSource is { IsCancellationRequested: false } sourceTokenSource && Player?.PlaybackState is readyState)
 		{
 			isWaitingForMediaToOpen = false;
+
+			// A SeekCompleted handler that paused or played the player changed PlayWhenReady, which ExoPlayer reports only after this callback:
+			// the state is taken from the player, so that MediaOpened reports the state the media opens in
+			MediaElement.CurrentStateChanged(Player.PlayWhenReady ? MediaElementState.Playing : MediaElementState.Paused);
+
+			// A StateChanged handler can set another source, or clear it, or disconnect the handler
+			if (sourceTokenSource.IsCancellationRequested)
+			{
+				return;
+			}
+
 			RaiseMediaOpened();
 		}
 	}
