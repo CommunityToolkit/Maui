@@ -24,8 +24,12 @@ public class MauiMediaElement : CoordinatorLayout
 	int defaultSystemBarsBehavior = WindowInsetsControllerCompat.BehaviorDefault;
 	bool isStatusBarVisible;
 	bool isNavigationBarVisible;
-	bool isFullScreen;
 	bool isDetachingFromWindow;
+
+	// Full screen is left in the window of the activity it was entered in, never in Platform.CurrentActivity's: when that activity finishes,
+	// Android resumes the activity below it, which becomes the current activity, before it destroys the finishing one and detaches this view.
+	// https://github.com/CommunityToolkit/Maui/issues/3471
+	Activity? fullScreenActivity;
 
 #pragma warning disable CS8618 // Non-nullable field is uninitialized. Consider declaring as nullable.
 #pragma warning disable IDE0060 // Remove unused parameter
@@ -81,12 +85,12 @@ public class MauiMediaElement : CoordinatorLayout
 
 	public override void OnDetachedFromWindow()
 	{
-		if (isFullScreen)
+		if (fullScreenActivity is not null)
 		{
 			isDetachingFromWindow = true;
 			try
 			{
-				OnFullscreenButtonClick(this, new PlayerView.FullscreenButtonClickEventArgs(!isFullScreen));
+				OnFullscreenButtonClick(this, new PlayerView.FullscreenButtonClickEventArgs(false));
 			}
 			finally
 			{
@@ -108,10 +112,10 @@ public class MauiMediaElement : CoordinatorLayout
 	protected override void OnVisibilityChanged(global::Android.Views.View changedView, [GeneratedEnum] ViewStates visibility)
 	{
 		base.OnVisibilityChanged(changedView, visibility);
-		if (isFullScreen && visibility is ViewStates.Visible)
+		if (fullScreenActivity is not null && visibility is ViewStates.Visible)
 		{
 			// Full screen is applied again: leaving it must still restore the system bars of before it was entered
-			SetSystemBarsVisibility(saveSystemBarsVisibility: false);
+			SetSystemBarsVisibility(CurrentPlatformContext.GetWindow(fullScreenActivity), saveSystemBarsVisibility: false);
 		}
 	}
 
@@ -152,56 +156,76 @@ public class MauiMediaElement : CoordinatorLayout
 			throw new InvalidOperationException("UpdatedPlayerView cannot be null when the FullScreen button is tapped");
 		}
 
-		// The view is in this state already: PlayerView.SetFullscreenButtonState reports the state that OnDetachedFromWindow gives the button
-		if (e.P0 == isFullScreen)
-		{
-			return;
-		}
-
-		var layout = CurrentPlatformContext.CurrentWindow.DecorView as ViewGroup;
-		// `p0` is the boolean value of isFullScreen being passed into the method. 
+		// `p0` is the boolean value of isFullScreen being passed into the method.
 		// This is a binding issue that will not be fixed as it is now part of shipped API.
-		if (e.P0)
+		// When the view is in the asked state already, nothing happens: PlayerView.SetFullscreenButtonState reports the state that
+		// OnDetachedFromWindow gives the button.
+		switch (e.P0, fullScreenActivity)
 		{
-			isFullScreen = true;
-			RemoveView(relativeLayout);
-			layout?.AddView(relativeLayout);
+			case (true, null):
+				EnterFullScreen(CurrentPlatformContext.CurrentActivity);
+				break;
+
+			case (false, Activity activity):
+				LeaveFullScreen(activity);
+				break;
+		}
+	}
+
+	void EnterFullScreen(Activity activity)
+	{
+		var window = CurrentPlatformContext.GetWindow(activity);
+
+		fullScreenActivity = activity;
+		RemoveView(relativeLayout);
+		(window.DecorView as ViewGroup)?.AddView(relativeLayout);
+
+		SetSystemBarsVisibility(window, saveSystemBarsVisibility: true);
+	}
+
+	void LeaveFullScreen(Activity activity)
+	{
+		var window = CurrentPlatformContext.GetWindow(activity);
+
+		fullScreenActivity = null;
+		if (isDetachingFromWindow)
+		{
+			// Once the activity is destroyed its window is being torn down: the decor view detaches its children in a loop over the count it read
+			// before, so removing the layout from it now would leave a null child that the loop then dereferences. The decor view is discarded with
+			// the window, and the layout is detached by that loop.
+			if (!activity.IsDestroyed)
+			{
+				(relativeLayout.Parent as ViewGroup)?.RemoveView(relativeLayout);
+			}
+
+			// AddView would attach the layout to the window that this view is leaving, orphaning its SurfaceView there.
+			// AttachViewToParent skips the layout-params conversion and the layout request that AddView does.
+			AttachViewToParent(relativeLayout, 0, GenerateLayoutParams(relativeLayout.LayoutParameters));
+			RequestLayout();
 		}
 		else
 		{
-			isFullScreen = false;
-			layout?.RemoveView(relativeLayout);
-			if (isDetachingFromWindow)
-			{
-				// AddView would attach the layout to the window that this view is leaving, orphaning its SurfaceView there.
-				// AttachViewToParent skips the layout-params conversion and the layout request that AddView does.
-				AttachViewToParent(relativeLayout, 0, GenerateLayoutParams(relativeLayout.LayoutParameters));
-				RequestLayout();
-			}
-			else
-			{
-				AddView(relativeLayout);
-			}
+			(relativeLayout.Parent as ViewGroup)?.RemoveView(relativeLayout);
+			AddView(relativeLayout);
 		}
-		// Hide/Show the SystemBars and Status bar
-		SetSystemBarsVisibility(saveSystemBarsVisibility: e.P0);
+
+		SetSystemBarsVisibility(window, saveSystemBarsVisibility: false);
 	}
 
-	void SetSystemBarsVisibility(bool saveSystemBarsVisibility)
+	void SetSystemBarsVisibility(global::Android.Views.Window window, bool saveSystemBarsVisibility)
 	{
-		var currentWindow = CurrentPlatformContext.CurrentWindow;
-		var windowInsetsControllerCompat = WindowCompat.GetInsetsController(currentWindow, currentWindow.DecorView);
+		var windowInsetsControllerCompat = WindowCompat.GetInsetsController(window, window.DecorView);
 
 		var barTypes = WindowInsetsCompat.Type.StatusBars()
 			| WindowInsetsCompat.Type.SystemBars()
 			| WindowInsetsCompat.Type.NavigationBars();
 
-		if (isFullScreen)
+		if (fullScreenActivity is not null)
 		{
-			WindowCompat.SetDecorFitsSystemWindows(currentWindow, false);
+			WindowCompat.SetDecorFitsSystemWindows(window, false);
 			if (OperatingSystem.IsAndroidVersionAtLeast(30))
 			{
-				var windowInsets = currentWindow.DecorView.RootWindowInsets;
+				var windowInsets = window.DecorView.RootWindowInsets;
 				if (windowInsets is not null)
 				{
 					// Each bar is saved on its own: an app can hide one of them alone
@@ -215,7 +239,7 @@ public class MauiMediaElement : CoordinatorLayout
 
 					if (isStatusBarVisibleNow || isNavigationBarVisibleNow)
 					{
-						currentWindow.InsetsController?.Hide(WindowInsets.Type.SystemBars());
+						window.InsetsController?.Hide(WindowInsets.Type.SystemBars());
 					}
 				}
 			}
@@ -223,10 +247,10 @@ public class MauiMediaElement : CoordinatorLayout
 			{
 				if (saveSystemBarsVisibility)
 				{
-					defaultSystemUiVisibility = (int)currentWindow.DecorView.SystemUiFlags;
+					defaultSystemUiVisibility = (int)window.DecorView.SystemUiFlags;
 				}
 
-				currentWindow.DecorView.SystemUiFlags = currentWindow.DecorView.SystemUiFlags
+				window.DecorView.SystemUiFlags = window.DecorView.SystemUiFlags
 					| SystemUiFlags.LayoutStable
 					| SystemUiFlags.LayoutHideNavigation
 					| SystemUiFlags.LayoutFullscreen
@@ -260,15 +284,15 @@ public class MauiMediaElement : CoordinatorLayout
 				if (isStatusBarVisible || isNavigationBarVisible)
 				{
 					var hiddenBars = (isStatusBarVisible ? 0 : WindowInsets.Type.StatusBars()) | (isNavigationBarVisible ? 0 : WindowInsets.Type.NavigationBars());
-					currentWindow.InsetsController?.Show(WindowInsets.Type.SystemBars() & ~hiddenBars);
+					window.InsetsController?.Show(WindowInsets.Type.SystemBars() & ~hiddenBars);
 				}
 			}
 			else
 			{
-				currentWindow.DecorView.SystemUiFlags = (SystemUiFlags)defaultSystemUiVisibility;
+				window.DecorView.SystemUiFlags = (SystemUiFlags)defaultSystemUiVisibility;
 			}
 
-			WindowCompat.SetDecorFitsSystemWindows(currentWindow, true);
+			WindowCompat.SetDecorFitsSystemWindows(window, true);
 		}
 	}
 
@@ -287,17 +311,7 @@ public class MauiMediaElement : CoordinatorLayout
 			}
 		}
 
-		public static global::Android.Views.Window CurrentWindow
-		{
-			get
-			{
-				if (CurrentActivity.Window is null)
-				{
-					throw new InvalidOperationException("Window cannot be null");
-				}
-
-				return CurrentActivity.Window;
-			}
-		}
+		public static global::Android.Views.Window GetWindow(Activity activity) =>
+			activity.Window ?? throw new InvalidOperationException("Window cannot be null");
 	}
 }

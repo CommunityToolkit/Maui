@@ -16,6 +16,7 @@ using AColor = Android.Graphics.Color;
 using ARelativeLayout = Android.Widget.RelativeLayout;
 using AView = Android.Views.View;
 using AWindow = Android.Views.Window;
+using MauiPlatform = Microsoft.Maui.ApplicationModel.Platform;
 using Stopwatch = System.Diagnostics.Stopwatch;
 
 namespace CommunityToolkit.Maui.DeviceTests;
@@ -614,10 +615,53 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
-	// OnDetachedFromWindow leaves full screen, so it is the public way into the code that asks Platform.CurrentActivity for its
-	// window (CurrentPlatformContext).
+	// The button reports through Java, so the handler is called directly to see the exception that entering full screen throws.
 	[Fact]
-	public async Task LeavingFullscreenNeedsTheCurrentActivityAndItsWindow()
+	public async Task EnteringFullscreenNeedsTheCurrentActivityAndItsWindow()
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.ShouldShowPlaybackControls = true);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			var platformView = GetMauiMediaElement(mediaElement);
+			var relativeLayout = platformView.GetChildAt(0)!;
+			var window = GetActivityWindow();
+			var button = GetFullscreenButton(mediaElement);
+			await ShowSystemBarsAsync(window);
+			var onFullscreenButtonClick = typeof(MauiMediaElement).GetMethod("OnFullscreenButtonClick", BindingFlags.Instance | BindingFlags.NonPublic)!;
+			void EnterFullscreen() => onFullscreenButtonClick.Invoke(platformView, [platformView, new PlayerView.FullscreenButtonClickEventArgs(true)]);
+
+			using (new ActivityStateOverride(null))
+			{
+				var invocation = Assert.Throws<TargetInvocationException>(EnterFullscreen);
+
+				Assert.Equal("CurrentActivity cannot be null", Assert.IsType<InvalidOperationException>(invocation.InnerException).Message);
+			}
+
+			using (var activityWithoutWindow = new Activity())
+			using (new ActivityStateOverride(activityWithoutWindow))
+			{
+				var invocation = Assert.Throws<TargetInvocationException>(EnterFullscreen);
+
+				Assert.Equal("Window cannot be null", Assert.IsType<InvalidOperationException>(invocation.InnerException).Message);
+			}
+
+			// Nothing moved, and the view is not in full screen: the button still enters it.
+			Assert.Equal(platformView.Handle, ParentHandle(relativeLayout));
+			Assert.True(AreSystemBarsVisible(window));
+			button.PerformClick();
+			Assert.Equal(window.DecorView.Handle, ParentHandle(relativeLayout));
+			button.PerformClick();
+			Assert.Equal(platformView.Handle, ParentHandle(relativeLayout));
+		});
+	}
+
+	// Full screen is left in the window it was entered in, which does not depend on what Platform.CurrentActivity is by then (issue 3471).
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task LeavingFullscreenDoesNotNeedTheCurrentActivity(bool isDetaching)
 	{
 		SetupProbeBuilder();
 		var mediaElement = await CreateMediaElementAsync(element => element.ShouldShowPlaybackControls = true);
@@ -631,25 +675,134 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 			await ShowSystemBarsAsync(window);
 			button.PerformClick();
 			Assert.Equal(window.DecorView.Handle, ParentHandle(relativeLayout));
+			await WaitUntilSystemBarsSettleAsync(window, visible: false);
 
 			using (new ActivityStateOverride(null))
 			{
-				var exception = Assert.Throws<InvalidOperationException>(platformView.OnDetachedFromWindow);
+				var exception = Record.Exception(() =>
+				{
+					if (isDetaching)
+					{
+						((ViewGroup)platformView.Parent!).RemoveView(platformView);
+					}
+					else
+					{
+						button.PerformClick();
+					}
+				});
 
-				Assert.Equal("CurrentActivity cannot be null", exception.Message);
+				Assert.Null(exception);
 			}
 
-			using (var activityWithoutWindow = new Activity())
-			using (new ActivityStateOverride(activityWithoutWindow))
-			{
-				var exception = Assert.Throws<InvalidOperationException>(platformView.OnDetachedFromWindow);
-
-				Assert.Equal("Window cannot be null", exception.Message);
-			}
-
-			Assert.Equal(window.DecorView.Handle, ParentHandle(relativeLayout));
-			button.PerformClick();
 			Assert.Equal(platformView.Handle, ParentHandle(relativeLayout));
+			Assert.Equal(-1, ((ViewGroup)window.DecorView).IndexOfChild(relativeLayout));
+			await WaitUntilSystemBarsAsync(window, visible: true);
+		});
+	}
+
+	// The issue 3471 scenario: Back finishes the activity that holds the view while it is in full screen. Android resumes the runner's activity,
+	// which becomes Platform.CurrentActivity, before it destroys the finishing one, whose window then detaches the view. When the finishing
+	// activity is still the current one (it was the only activity of the app), leaving full screen must not change the decor view of its
+	// window while that decor view is detaching its children. A regression crashes the test app as it would crash the user's app.
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task FinishingTheActivityOfAViewInFullscreenLeavesFullscreen(bool isTheFinishingActivityStillCurrent)
+	{
+		SetupProbeBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var runnerActivity = GetRunnerActivity();
+			var hostActivity = await MediaElementHostActivity.StartAsync(runnerActivity, waitTimeout);
+			using var platformView = CreateMauiMediaElementWithAPlayer(hostActivity, out var playerView);
+			try
+			{
+				var relativeLayout = platformView.GetChildAt(0)!;
+				var hostWindow = hostActivity.Window!;
+				await ShowInActivityAsync(hostActivity, platformView);
+
+				GetFullscreenButton(playerView).PerformClick();
+				Assert.Equal(hostWindow.DecorView.Handle, ParentHandle(relativeLayout));
+
+				if (isTheFinishingActivityStillCurrent)
+				{
+					using var currentActivity = new ActivityStateOverride(hostActivity);
+					await FinishAsync(hostActivity);
+				}
+				else
+				{
+					await FinishAsync(hostActivity);
+					Assert.Equal(runnerActivity, hostActivity.CurrentActivityWhenDestroyed);
+				}
+
+				await WaitUntilAsync(() => !platformView.IsAttachedToWindow && !relativeLayout.IsAttachedToWindow, "The view never detached from the window of the finished activity.");
+				Assert.Equal(platformView.Handle, ParentHandle(relativeLayout));
+				Assert.Equal(1, platformView.ChildCount);
+			}
+			finally
+			{
+				await FinishAsync(hostActivity);
+			}
+		});
+	}
+
+	// Platform.CurrentActivity is another activity of the app while the view leaves full screen, as in split-screen mode: the view must leave
+	// it in its own activity's window. Leaving it in the current activity's window instead added the player layout to the view while the decor
+	// view of its own window still held it, which threw Java IllegalStateException ("The specified child already has a parent").
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task LeavingFullscreenWhileAnotherActivityIsCurrentLeavesItInTheWindowItWasEnteredIn(bool isDetaching)
+	{
+		SetupProbeBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var runnerActivity = GetRunnerActivity();
+			var hostActivity = await MediaElementHostActivity.StartAsync(runnerActivity, waitTimeout);
+			using var platformView = CreateMauiMediaElementWithAPlayer(hostActivity, out var playerView);
+			try
+			{
+				var relativeLayout = platformView.GetChildAt(0)!;
+				var hostWindow = hostActivity.Window!;
+				var runnerDecorView = (ViewGroup)runnerActivity.Window!.DecorView;
+				var runnerDecorViewChildCount = runnerDecorView.ChildCount;
+				var button = GetFullscreenButton(playerView);
+				await ShowInActivityAsync(hostActivity, platformView);
+				await ShowSystemBarsAsync(hostWindow);
+
+				button.PerformClick();
+				Assert.Equal(hostWindow.DecorView.Handle, ParentHandle(relativeLayout));
+				await WaitUntilSystemBarsSettleAsync(hostWindow, visible: false);
+
+				using (new ActivityStateOverride(runnerActivity))
+				{
+					var exception = Record.Exception(() =>
+					{
+						if (isDetaching)
+						{
+							((ViewGroup)platformView.Parent!).RemoveView(platformView);
+						}
+						else
+						{
+							button.PerformClick();
+						}
+					});
+
+					Assert.Null(exception);
+				}
+
+				Assert.Equal(platformView.Handle, ParentHandle(relativeLayout));
+				Assert.Equal(-1, ((ViewGroup)hostWindow.DecorView).IndexOfChild(relativeLayout));
+				Assert.Equal(!isDetaching, relativeLayout.IsAttachedToWindow);
+				Assert.Equal(runnerDecorViewChildCount, runnerDecorView.ChildCount);
+				await WaitUntilSystemBarsAsync(hostWindow, visible: true);
+			}
+			finally
+			{
+				await FinishAsync(hostActivity);
+			}
 		});
 	}
 
@@ -779,11 +932,43 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 	}
 
 	static AWindow GetActivityWindow() =>
-		Microsoft.Maui.ApplicationModel.Platform.CurrentActivity?.Window ?? throw new InvalidOperationException("The runner has no activity window.");
+		MauiPlatform.CurrentActivity?.Window ?? throw new InvalidOperationException("The runner has no activity window.");
 
-	static AView GetFullscreenButton(MediaElement mediaElement)
+	static Activity GetRunnerActivity() =>
+		MauiPlatform.CurrentActivity ?? throw new InvalidOperationException("The runner has no activity.");
+
+	// MauiMediaElement.Dispose releases the player and disposes the PlayerView.
+	static MauiMediaElement CreateMauiMediaElementWithAPlayer(Activity activity, out PlayerView playerView)
 	{
-		var playerView = GetPlayerView(mediaElement);
+		playerView = new PlayerView(activity)
+		{
+			Player = new ExoPlayerBuilder(activity).Build()
+		};
+
+		return new MauiMediaElement(activity, playerView);
+	}
+
+	static async Task ShowInActivityAsync(Activity activity, MauiMediaElement platformView)
+	{
+		activity.SetContentView(platformView);
+		await WaitUntilAsync(() => platformView.IsAttachedToWindow, "The second activity never showed the view.");
+		await WaitUntilAsync(() => MauiPlatform.CurrentActivity == activity, "The second activity never became the current activity.");
+	}
+
+	static async Task FinishAsync(MediaElementHostActivity activity)
+	{
+		if (!activity.IsFinishing)
+		{
+			activity.Finish();
+		}
+
+		await activity.Destroyed.WaitAsync(TimeSpan.FromMilliseconds(waitTimeout));
+	}
+
+	static AView GetFullscreenButton(MediaElement mediaElement) => GetFullscreenButton(GetPlayerView(mediaElement));
+
+	static AView GetFullscreenButton(PlayerView playerView)
+	{
 		var id = playerView.Context!.Resources!.GetIdentifier("exo_fullscreen", "id", playerView.Context.PackageName);
 		return playerView.FindViewById(id) ?? throw new InvalidOperationException("The PlayerView has no full-screen button.");
 	}
