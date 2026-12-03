@@ -1,7 +1,7 @@
 using Android.Content.Res;
 using Android.OS;
-using Google.Android.Material.Button;
 using CommunityToolkit.Maui.Core.Views;
+using Google.Android.Material.Button;
 using Microsoft.Maui.Platform;
 using AView = Android.Views.View;
 

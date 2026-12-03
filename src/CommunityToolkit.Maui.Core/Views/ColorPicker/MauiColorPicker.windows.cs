@@ -3,8 +3,8 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Button = Microsoft.UI.Xaml.Controls.Button;
-using WinUIColorPicker = Microsoft.UI.Xaml.Controls.ColorPicker;
 using Flyout = Microsoft.UI.Xaml.Controls.Flyout;
+using WinUIColorPicker = Microsoft.UI.Xaml.Controls.ColorPicker;
 
 namespace CommunityToolkit.Maui.Core.Views;
 

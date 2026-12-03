@@ -3,8 +3,8 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using WinUIColorPicker = Microsoft.UI.Xaml.Controls.ColorPicker;
 using WinUIColorChangedEventArgs = Microsoft.UI.Xaml.Controls.ColorChangedEventArgs;
+using WinUIColorPicker = Microsoft.UI.Xaml.Controls.ColorPicker;
 
 namespace CommunityToolkit.Maui.Core.Handlers;
 
