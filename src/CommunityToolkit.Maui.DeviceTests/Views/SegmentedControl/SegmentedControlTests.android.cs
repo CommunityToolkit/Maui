@@ -1,0 +1,124 @@
+using System.Collections.ObjectModel;
+using Android.Content.Res;
+using CommunityToolkit.Maui.Core.Handlers;
+using CommunityToolkit.Maui.Views;
+using Google.Android.Material.Button;
+using Microsoft.Maui.Platform;
+using AView = Android.Views.View;
+
+namespace CommunityToolkit.Maui.DeviceTests;
+
+public partial class SegmentedControlTests
+{
+	static readonly int[] checkedEnabledState = [Android.Resource.Attribute.StateChecked, Android.Resource.Attribute.StateEnabled, Android.Resource.Attribute.StateCheckable];
+	static readonly int[] uncheckedEnabledState = [Android.Resource.Attribute.StateEnabled, Android.Resource.Attribute.StateCheckable];
+	static readonly int[] checkedDisabledState = [Android.Resource.Attribute.StateChecked];
+	static readonly int[] uncheckedDisabledState = [];
+
+	[Fact]
+	public async Task SegmentColorsFollowTheColorsAndRestoreTheDefaultColors()
+	{
+		SetupBuilder();
+		var view = new SegmentedControl
+		{
+			Segments = ["Day", "Week"],
+			SelectedIndex = 0,
+		};
+		var handler = await CreateHandlerAsync<SegmentedControlHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var button = GetPlatformSegmentButtons(handler)[0];
+			var defaultTextColors = Assert.IsType<ColorStateList>(button.TextColors);
+			var defaultBackgroundTint = Assert.IsType<ColorStateList>(button.BackgroundTintList);
+
+			view.TextColor = Colors.Blue;
+			view.SelectedTextColor = Colors.White;
+			view.SelectedSegmentColor = Colors.Red;
+
+			button = GetPlatformSegmentButtons(handler)[0];
+			var textColors = Assert.IsType<ColorStateList>(button.TextColors);
+			var backgroundTint = Assert.IsType<ColorStateList>(button.BackgroundTintList);
+			Assert.Equal(ToArgb(Colors.White), GetColor(textColors, checkedEnabledState));
+			Assert.Equal(ToArgb(Colors.Blue), GetColor(textColors, uncheckedEnabledState));
+			Assert.Equal(GetColor(defaultTextColors, uncheckedDisabledState), GetColor(textColors, uncheckedDisabledState));
+			Assert.Equal(GetColor(defaultTextColors, checkedDisabledState), GetColor(textColors, checkedDisabledState));
+			Assert.Equal(ToArgb(Colors.Red), GetColor(backgroundTint, checkedEnabledState));
+			Assert.Equal(GetColor(defaultBackgroundTint, uncheckedEnabledState), GetColor(backgroundTint, uncheckedEnabledState));
+			Assert.Equal(GetColor(defaultBackgroundTint, uncheckedDisabledState), GetColor(backgroundTint, uncheckedDisabledState));
+			Assert.Equal(GetColor(defaultBackgroundTint, checkedDisabledState), GetColor(backgroundTint, checkedDisabledState));
+
+			view.SelectedTextColor = null;
+			Assert.Equal(ToArgb(Colors.Blue), GetColor(Assert.IsType<ColorStateList>(GetPlatformSegmentButtons(handler)[0].TextColors), checkedEnabledState));
+
+			// Without TextColor, unselected segments keep the palette's enabled color, not its catch-all color
+			view.TextColor = null;
+			view.SelectedTextColor = Colors.White;
+			textColors = Assert.IsType<ColorStateList>(GetPlatformSegmentButtons(handler)[0].TextColors);
+			Assert.Equal(ToArgb(Colors.White), GetColor(textColors, checkedEnabledState));
+			Assert.Equal(GetColor(defaultTextColors, uncheckedEnabledState), GetColor(textColors, uncheckedEnabledState));
+			view.SelectedTextColor = null;
+
+			view.TextColor = null;
+			view.SelectedSegmentColor = null;
+			button = GetPlatformSegmentButtons(handler)[0];
+			Assert.Same(defaultTextColors, button.TextColors);
+			Assert.Same(defaultBackgroundTint, button.BackgroundTintList);
+		});
+
+		static int ToArgb(Color color) => color.ToPlatform().ToArgb();
+
+		static int GetColor(ColorStateList colors, int[] state) => colors.GetColorForState(state, new Android.Graphics.Color(colors.DefaultColor));
+	}
+
+	[Fact]
+	public async Task FocusedSegmentKeepsTheFocusWhenTheSegmentsChange()
+	{
+		SetupBuilder();
+		ObservableCollection<string> segments = ["Day", "Week"];
+		var view = new SegmentedControl
+		{
+			Segments = segments,
+			SelectedIndex = 0,
+		};
+
+		await AttachAndRun<SegmentedControlHandler>(view, handler =>
+		{
+			// A keyboard user isn't in touch mode, where a button can't take the focus; RequestFocusFromTouch leaves touch mode as a key press does
+			Assert.True(GetPlatformSegmentButtons(handler)[1].RequestFocusFromTouch(), "The segment does not take the focus.");
+
+			segments.Insert(0, "Hour");
+
+			Assert.True(GetPlatformSegmentButtons(handler)[2].IsFocused, "The segment that replaced the focused segment, now third, does not have the focus.");
+		});
+	}
+
+	static MaterialButton[] GetPlatformSegmentButtons(SegmentedControlHandler handler) =>
+		[.. Enumerable.Range(0, handler.PlatformView.ChildCount).Select(index => Assert.IsType<MaterialButton>(handler.PlatformView.GetChildAt(index)))];
+
+	static string[] GetPlatformSegmentTitles(SegmentedControlHandler handler) =>
+		[.. GetPlatformSegmentButtons(handler).Select(button => button.Text ?? string.Empty)];
+
+	static bool[] GetPlatformSegmentEnabledStates(SegmentedControlHandler handler) =>
+		[.. GetPlatformSegmentButtons(handler).Select(button => button.Enabled)];
+
+	// The group's CheckedButtonId can name a button that the group then unchecks, so the selection counts only when the buttons agree with it
+	static int GetPlatformSelectedIndex(SegmentedControlHandler handler)
+	{
+		const int inconsistentSelection = -2;
+
+		var buttons = GetPlatformSegmentButtons(handler);
+		var checkedButtonId = handler.PlatformView.CheckedButtonId;
+		int[] checkedIndexes = [.. Enumerable.Range(0, buttons.Length).Where(index => buttons[index].Checked)];
+
+		return checkedIndexes switch
+		{
+			[] when checkedButtonId == AView.NoId => -1,
+			[var checkedIndex] when buttons[checkedIndex].Id == checkedButtonId => checkedIndex,
+			_ => inconsistentSelection,
+		};
+	}
+
+	static void SelectPlatformSegmentAsUser(SegmentedControlHandler handler, int index) =>
+		GetPlatformSegmentButtons(handler)[index].PerformClick();
+}

@@ -26,9 +26,6 @@ This document provides guidelines for using GitHub Copilot to contribute to the 
 * The device test app builds with the pinned `MauiPackageVersion`, so the device tests run on the .NET MAUI version that the packages declare.
 * The Build workflow runs the unit tests on the pinned `MauiPackageVersion` and again on the latest .NET MAUI release (`-p:MauiPackageVersion="*"`), because servicing releases change behavior (dotnet/maui#38063). A failure in either run stops the packages.
 
-### Newest OS versions
-* Interim, until CommunityToolkit/Maui#3438 (nightly bump bot) lands: check the Android API level, iOS runtime, Xcode and Windows runner of the device test workflows against the newest GA releases and recommend a bump; the list is in [.github/instructions/trimming-aot.instructions.md](https://github.com/CommunityToolkit/Maui/blob/main/.github/instructions/trimming-aot.instructions.md#newest-os-versions-interim).
-
 ### Trimming and NativeAOT
 * The four packages must stay fully trim-safe and NativeAOT-safe: every `IL2xxx`, `IL3xxx` and `IL4xxx` warning is a build error. Never add reflection on unannotated types, string-path bindings, or `[RequiresUnreferencedCode]`/`[RequiresDynamicCode]` on a public API. A trim or AOT (`IL`) warning suppression needs maintainer approval and proof; an `eng/trim-audit/allow.tsv` line needs maintainer approval and a reason that names the issue or upstream blocker.
 * The rules, the local checks and the platform support table are in [.github/instructions/trimming-aot.instructions.md](https://github.com/CommunityToolkit/Maui/blob/main/.github/instructions/trimming-aot.instructions.md). Read it before changing package code, MSBuild files or source generators, and flag violations when reviewing.
@@ -46,7 +43,7 @@ This document provides guidelines for using GitHub Copilot to contribute to the 
 * Use file-scoped namespaces to reduce code verbosity.
 * Write comments only to explain **why** (a non-intuitive decision, a platform quirk or workaround, code that looks out of scope); never to explain **what** the code does. Use descriptive names instead.
 * Avoid using the **!** null forgiving operator.
-* Follow naming conventions for enums and property names.
+* Follow the Naming Conventions section below, and the naming guidelines for enums and property names.
 * Code that reads or formats with **CurrentCulture** or takes a **CultureInfo** must be tested in Turkish (tr-TR, az-Latn-AZ) and the other notorious cultures; see `.github/instructions/culture.instructions.md`.
 * Handler lifecycle: confirmed in .NET MAUI 11.0.10, `CreatePlatformView` runs once per handler in a real app; do not ask for guards against a second call; see `.github/instructions/handler-lifecycle.instructions.md`.
 
@@ -71,8 +68,39 @@ StyleCop rules SA1201, SA1202, SA1204, SA1214, and SA1215 are reported as **buil
 ### Enums
 * Always use `Unknown` at index 0 for return types that may have a value that is not known
 * Always use `Default` at index 0 for option types that can use the system default option
-* Follow naming guidelines for tense... `SensorSpeed` not `SensorSpeeds`
+* Follow naming guidelines for number (singular, not plural)... `SensorSpeed` not `SensorSpeeds`
 * Assign values (0,1,2,3) for all enums, if not marked with a `Flags` attribute. This is to ensure that the enum can be serialized and deserialized correctly across platforms.
+
+### Naming Conventions
+
+Names tell the story of the code, so it needs no comment that says *what* it does. Apply these rules to code you add or change. Don't rename code you aren't otherwise changing.
+
+* **Methods, `Action`s and `Func`s are verbs** that describe both the action they do and the result they return.
+  * `GetOrCreate(view, property)`, not `For(view, property)`
+  * `StartAnimationAndGetOriginalValue(currentValue)`, not `Start(currentValue)`
+  * A method that handles an event keeps the .NET `On<EventName>` form, such as `OnRegexPropertyChanged`. A callback passed as a parameter is still a verb: `handleFrame`, not `onFrame`.
+* **Past tense is only for events.** A method that records that something happened still starts with a verb.
+  * `RecordHandOverToApp(animationId)`, not `HandedOverToApp(animationId)`
+* **A method that returns a `bool` to say whether it succeeded follows the [Try-Parse pattern](https://learn.microsoft.com/dotnet/standard/design-guidelines/exceptions-and-performance#try-parse-pattern).**
+  * Start its name with `Try` and return `true` on success.
+  * Return any other result through an `out` parameter. The parameter is `null` when the method returns `false`, and `[NotNullWhen(true)]` tells the compiler it isn't `null` when the method returns `true`.
+  * A method that only answers a question, such as `IsLatest(animationId)`, is not a `Try` method.
+  * Exception: an async `Try<Verb>Async` method can't have an `out` parameter. It returns `Task<<Success>Or<Failure>>`, a union such as `PopupResultOrException`, instead of `bool` + `out`. It never throws for the operation's own failures, and it still throws `ArgumentNullException` (at the call) for invalid arguments.
+
+  ```csharp
+  public bool TryGetTracker(VisualElement view, [NotNullWhen(true)] out AnimatedPropertyTracker? tracker)
+  ```
+
+* **Properties, fields and local variables are nouns.** A `bool` is a question.
+  * `public bool DidAnimationComplete { get; private set; }`
+  * `var wasTranslationInterrupted = ...`, not `var translationWasInterrupted = ...`
+  * A `Task` or `TaskCompletionSource` ends with what it is: `peakReachedTask` and `animationEndedSource`, not `peakReached` and `animationEnded`.
+* **Events are past-tense verbs** that describe what happened.
+  * `MediaFailed`, `MediaEnded`
+* **Union types (C# 15) are named like any other type.**
+  * Use a noun for what the cases have in common, such as `Pet`. Never add a `Union` suffix.
+  * When the cases are a result and its failure, and the success case already has the concept's name, use `<Success>Or<Failure>`, such as `PopupResultOrException`.
+  * Never start a type name with `Try`. `Try` is reserved for methods: Try-Parse methods, and async Try methods that return a result-or-failure union.
 
 ### Property Names
 * Include units only if one of the platforms includes it in their implementation. For instance HeadingMagneticNorth implies degrees on all platforms, but PressureInHectopascals is needed since platforms don't provide a consistent API for this.
@@ -102,7 +130,7 @@ if (canRetry)
 
 // Prefer - a comment that explains why
 // AVPlayerItem reports an indefinite duration until its asset has loaded, so wait for ReadyToPlay before reading it
-await readyToPlay.Task.WaitAsync(token);
+await readyToPlaySource.Task.WaitAsync(token);
 ```
 
 ### Pattern matching
@@ -214,7 +242,7 @@ Read and follow our [Pull Request template](https://github.com/CommunityToolkit/
 * Platform code that the `net11.0` unit tests cannot reach is covered by device tests that run inside real apps on Android, iOS, Mac Catalyst and Windows, built like dotnet/maui's device tests (xUnit, dotnet/maui's test runner, XHarness).
 * There is one test app for every shipped package: `src/CommunityToolkit.Maui.DeviceTests` (`CommunityToolkit.Maui`, `.Core`, `.MediaElement` and `.Camera`).
 * Give every test class a `[Category(TestCategory.X)]` and name platform-specific test files with the same suffixes as the libraries (`.android.cs`, `.ios.cs`, `.macos.cs`, `.macios.cs`, `.windows.cs`). How to write them is in [src/CommunityToolkit.Maui.DeviceTests/README.md](https://github.com/CommunityToolkit/Maui/blob/main/src/CommunityToolkit.Maui.DeviceTests/README.md).
-* Device tests run on the newest release of every supported major iOS and Android version (Android 17: 37.2, the newest, on a 16 KB page-size image, and 37.0 with 4 KB pages; `.github/workflows/device-tests.yml`). A PR that raises an OS minimum, adds a supported major version, or changes the device-test CI must keep that true; flag a PR that drops or skips one.
+* Device tests run on the newest release of every supported major iOS and Android version (`.github/workflows/device-tests.yml`). When the newest release of an Android major ships only as a 16 KB page-size image, the newest 4 KB release of that major runs too. The Ensure CI Always Tests Latest Operating Systems workflow (`ensure-ci-always-tests-latest-operating-systems.yml`) keeps the Android levels, Xcode and the Ubuntu and Windows runners current every night; [eng/devices/README.md](https://github.com/CommunityToolkit/Maui/blob/main/eng/devices/README.md#ci) lists what it leaves to a person. A PR that raises an OS minimum, adds a supported major version, or changes the device-test CI must keep that true; point out a PR that drops or skips one.
 * `dotnet test` does not run them. Use `eng/devices/run.ps1`, which runs every platform the machine can run and is the command of the `Device Tests` workflow on every pull request (one `-Platform` per job), or one platform's script (`android.ps1`, `ios.ps1`, `catalyst.ps1` or `windows.ps1`), as described in [eng/devices/LOCAL.md](https://github.com/CommunityToolkit/Maui/blob/main/eng/devices/LOCAL.md) and [eng/devices/README.md](https://github.com/CommunityToolkit/Maui/blob/main/eng/devices/README.md).
 
 ## Failing and Flaky Tests
