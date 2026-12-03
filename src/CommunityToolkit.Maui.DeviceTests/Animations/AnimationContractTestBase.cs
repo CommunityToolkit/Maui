@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Maui.Animations;
@@ -1873,13 +1873,25 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 			}
 		};
 
-		// Another value than the view's, so that the binding writes the view when it is set up
-		var source = await BindToASourceThatPostsItsPropertyChangedAsync(view, () => new RoundingSourceThatPostsItsPropertyChanged(PeakProperty, view.Dispatcher) { Value = PeakValue }, nameof(RoundingSourceThatPostsItsPropertyChanged.Value));
+		// The posted PropertyChanged holds the UI thread until a timer lets it go, well after the binding is set up: a helper that returned without
+		// waiting for it would return while it still runs, and the counts below would differ. The gate is not disposed: after such a failure the
+		// notification still waits on it.
+		var propertyChangedGate = new ManualResetEventSlim();
+		var source = await BindToASourceThatPostsItsPropertyChangedAsync(view, () =>
+		{
+			var createdSource = new RoundingSourceThatPostsItsPropertyChanged(PeakProperty, view.Dispatcher);
+			createdSource.PropertyChanged += (_, _) => propertyChangedGate.Wait(TimeSpan.FromSeconds(5));
 
+			// Another value than the view's, so that the binding writes the view when it is set up
+			createdSource.Value = PeakValue;
+			_ = Task.Delay(200).ContinueWith(_ => propertyChangedGate.Set(), TaskScheduler.Default);
+			return createdSource;
+		}, nameof(RoundingSourceThatPostsItsPropertyChanged.Value));
+
+		Assert.Equal(source.PostedPropertyChangedCount, source.FinishedPropertyChangedCount);
 		Assert.False(isEachWriteOnTheUiThread.IsEmpty, "The binding never wrote the view.");
 		Assert.True(isEachWriteOnTheUiThread.All(static isOnTheUiThread => isOnTheUiThread), $"The view's {PeakProperty.PropertyName} was written off the UI thread ({string.Join(", ", isEachWriteOnTheUiThread)}).");
 		Assert.True(source.PostedPropertyChangedCount > 0, "The source never posted its PropertyChanged.");
-		Assert.Equal(source.PostedPropertyChangedCount, source.RaisedPropertyChangedCount);
 		Assert.True(source.Value.Equals((double)view.GetValue(PeakProperty)), $"The source holds {source.Value}, but the view's {PeakProperty.PropertyName} is {view.GetValue(PeakProperty)}.");
 	}
 
@@ -2761,13 +2773,14 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		readonly int digits = property == VisualElement.OpacityProperty || property == VisualElement.ScaleProperty || property == VisualElement.ScaleXProperty || property == VisualElement.ScaleYProperty ? 2 : 0;
 
 		int postedPropertyChangedCount;
-		int raisedPropertyChangedCount;
+		int finishedPropertyChangedCount;
 
 		public event PropertyChangedEventHandler? PropertyChanged;
 
 		public int PostedPropertyChangedCount => Volatile.Read(ref postedPropertyChangedCount);
 
-		public int RaisedPropertyChangedCount => Volatile.Read(ref raisedPropertyChangedCount);
+		// The posted PropertyChanged notifications whose handlers have all returned
+		public int FinishedPropertyChangedCount => Volatile.Read(ref finishedPropertyChangedCount);
 
 		public double Value
 		{
@@ -2778,8 +2791,8 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 				Interlocked.Increment(ref postedPropertyChangedCount);
 				dispatcher.Dispatch(() =>
 				{
-					Interlocked.Increment(ref raisedPropertyChangedCount);
 					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+					Interlocked.Increment(ref finishedPropertyChangedCount);
 				});
 			}
 		}
