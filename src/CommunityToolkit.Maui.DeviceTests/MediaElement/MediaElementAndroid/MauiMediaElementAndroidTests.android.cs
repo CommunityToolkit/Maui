@@ -693,17 +693,29 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 			host.RemoveView(platformView);
 			dialog.SetContentView(platformView);
 			dialog.Show();
-			var dialogWindow = dialog.Window!;
-			await WaitUntilAsync(() => platformView.IsAttachedToWindow, "The view never attached to the dialog's window.");
-			using (var dialogActivity = new WindowActivity(dialogWindow))
-			using (new ActivityStateOverride(dialogActivity))
+			Exception? exception;
+			try
 			{
-				GetFullscreenButton(mediaElement).PerformClick();
+				var dialogWindow = dialog.Window!;
+				await WaitUntilAsync(() => platformView.IsAttachedToWindow, "The view never attached to the dialog's window.");
+				using (var dialogActivity = new WindowActivity(dialogWindow))
+				using (new ActivityStateOverride(dialogActivity))
+				{
+					GetFullscreenButton(mediaElement).PerformClick();
+				}
+
+				Assert.Equal(dialogWindow.DecorView.Handle, ParentHandle(relativeLayout));
+
+				exception = Record.Exception(dialog.Dismiss);
 			}
-
-			Assert.Equal(dialogWindow.DecorView.Handle, ParentHandle(relativeLayout));
-
-			var exception = Record.Exception(dialog.Dismiss);
+			finally
+			{
+				// A dialog left open keeps the focus, which the system-bar checks of later tests depend on.
+				if (dialog.IsShowing)
+				{
+					dialog.Dismiss();
+				}
+			}
 
 			Assert.Null(exception);
 			Assert.False(platformView.IsAttachedToWindow);
@@ -719,6 +731,50 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 			button.PerformClick();
 			Assert.Equal(platformView.Handle, ParentHandle(relativeLayout));
 			await WaitUntilSystemBarsAsync(window, visible: true);
+		});
+	}
+
+	// MediaElementHandler.DisconnectHandler disposes the view without detaching it first. A dialog's window holds the view, so that closing
+	// it afterwards shows whether that window still calls back into the disposed view.
+	[Fact]
+	public async Task DisposingTheViewWhileInFullscreenLeavesFullscreen()
+	{
+		SetupProbeBuilder();
+		var context = MauiContext.Context!;
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var window = GetActivityWindow();
+			var playerView = new PlayerView(context) { Player = new ExoPlayerBuilder(context).Build() };
+			var view = new MauiMediaElement(context, playerView);
+			var relativeLayout = view.GetChildAt(0)!;
+			using var dialog = new Dialog(window.Context!);
+			dialog.SetContentView(view);
+			dialog.Show();
+			try
+			{
+				var dialogWindow = dialog.Window!;
+				await WaitUntilAsync(() => view.IsAttachedToWindow, "The view never attached to the dialog's window.");
+				using (var dialogActivity = new WindowActivity(dialogWindow))
+				using (new ActivityStateOverride(dialogActivity))
+				{
+					playerView.SetFullscreenButtonState(true);
+				}
+
+				Assert.Equal(dialogWindow.DecorView.Handle, ParentHandle(relativeLayout));
+
+				view.Dispose();
+
+				Assert.Equal(-1, ((ViewGroup)dialogWindow.DecorView).IndexOfChild(relativeLayout));
+				Assert.Null(Record.Exception(dialog.Dismiss));
+			}
+			finally
+			{
+				if (dialog.IsShowing)
+				{
+					dialog.Dismiss();
+				}
+			}
 		});
 	}
 

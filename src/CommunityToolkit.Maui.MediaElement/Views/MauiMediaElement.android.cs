@@ -115,6 +115,10 @@ public class MauiMediaElement : CoordinatorLayout
 		{
 			try
 			{
+				// The handler disposes the view without detaching it first: full screen is left here, or the player layout would stay over the
+				// window, and the window would call back into this disposed view when it goes.
+				LeaveFullScreenWithoutTheButton(isDetachingFromWindow: false);
+
 				if (playerView.Player is not null)
 				{
 					playerView.Player.PlayWhenReady = false;
