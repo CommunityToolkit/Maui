@@ -232,8 +232,11 @@ function Start-AndroidEmulator {
     }
 
     # Headless flags from dotnet/maui's android.cake; -no-snapshot-save keeps the AVD's snapshot unchanged. Both cameras are emulated, as on
-    # CI: AVDs that avdmanager creates have no front camera, which the two-camera tests need.
-    $arguments = @('-avd', $Name, '-port', "$Port", '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot-save', '-gpu', 'swiftshader_indirect', '-camera-back', 'emulated', '-camera-front', 'emulated')
+    # CI: AVDs that avdmanager creates have no front camera, which the two-camera tests need. -feature -HardwareDecoder makes Android decode
+    # video with its own software decoder instead of the emulator's goldfish decoder, which hands H.264 to a decoder on the host: on some
+    # hosts that decoder never returns a frame (a video-only file then stays buffering and the MediaElement video tests time out), and on
+    # Android 17 SELinux denies it its memory (the CI legs of API 37 turn it off for that).
+    $arguments = @('-avd', $Name, '-port', "$Port", '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot-save', '-gpu', 'swiftshader_indirect', '-feature', '-HardwareDecoder', '-camera-back', 'emulated', '-camera-front', 'emulated')
     Write-Host "> $emulator $(Format-DeviceTestCommandLine $arguments)"
     $process = Start-Process -FilePath $emulator -ArgumentList $arguments -PassThru `
         -RedirectStandardOutput (Join-Path $LogDirectory 'emulator.log') `
@@ -702,6 +705,14 @@ try {
             $apiLevelNumber = 0
             [void][int]::TryParse([string]$apiLevel, [System.Globalization.NumberStyles]::None, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$apiLevelNumber)
             $context.DeviceDescription = "$serial, API $apiLevel, $abi"
+
+            # An emulator that this script did not boot may still use the goldfish video decoder (see Start-AndroidEmulator); CI chooses its
+            # emulator's features itself, so only a local run is told.
+            $isEmulatorStartedHere = $null -ne $emulatorInstance -and $emulatorInstance.Started
+            $isCi = $env:CI -eq 'true' -or $env:GITHUB_ACTIONS -eq 'true'
+            if ($serial -like 'emulator-*' -and -not $isEmulatorStartedHere -and -not $isCi -and (Invoke-AndroidShell -Adb $adbPath -Serial $serial -Command @('getprop', 'ro.boot.qemu.hwcodec.avcdec'))) {
+                Write-Warning "$serial decodes H.264 with the emulator's hardware decoder (ro.boot.qemu.hwcodec.avcdec is set). On some hosts it never returns a frame, and the MediaElement video tests then time out with 'the video decoder never produced a frame' in their message. Start the emulator with '-feature -HardwareDecoder', or let this script boot the AVD (-Avd or -ApiLevel), which does."
+            }
         }
 
         foreach ($item in $context.Projects) {
