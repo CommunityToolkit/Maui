@@ -806,6 +806,66 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	// Platform.CurrentActivity is another activity of the app while the view in full screen becomes visible again: full screen must be applied
+	// again in the window it was entered in, and leave the other activity's window alone. Applying it in the current activity's window instead
+	// left the bars that the user had swiped back in the view's own window, and changed the system bars behavior of the other window.
+	[Fact]
+	public async Task BecomingVisibleWhileAnotherActivityIsCurrentAppliesFullscreenAgainOnlyInTheWindowItWasEnteredIn()
+	{
+		SetupProbeBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var runnerActivity = GetRunnerActivity();
+			var hostActivity = await MediaElementHostActivity.StartAsync(runnerActivity, waitTimeout);
+			using var platformView = CreateMauiMediaElementWithAPlayer(hostActivity, out var playerView);
+			try
+			{
+				var hostWindow = hostActivity.Window!;
+				var runnerWindow = runnerActivity.Window!;
+				var runnerController = WindowCompat.GetInsetsController(runnerWindow, runnerWindow.DecorView)!;
+				var button = GetFullscreenButton(playerView);
+				await ShowInActivityAsync(hostActivity, platformView);
+				await ShowSystemBarsAsync(hostWindow);
+
+				button.PerformClick();
+				await WaitUntilSystemBarsSettleAsync(hostWindow, visible: false);
+
+				// As if the user swiped the bars back.
+				await ShowSystemBarsAsync(hostWindow);
+				var runnerSystemBarsBehavior = runnerController.SystemBarsBehavior;
+				var runnerFullscreenFlags = runnerWindow.DecorView.SystemUiFlags & legacyFullscreenFlags;
+
+				using (new ActivityStateOverride(runnerActivity))
+				{
+					platformView.Visibility = ViewStates.Invisible;
+					platformView.Visibility = ViewStates.Visible;
+				}
+
+				await WaitUntilSystemBarsAsync(hostWindow, visible: false);
+				Assert.Equal(runnerSystemBarsBehavior, runnerController.SystemBarsBehavior);
+				Assert.Equal(runnerFullscreenFlags, runnerWindow.DecorView.SystemUiFlags & legacyFullscreenFlags);
+
+				// Applying full screen again must not save the bars it finds, here hidden: leaving it brings back the bars of before it was entered.
+				await WaitUntilSystemBarsSettleAsync(hostWindow, visible: false);
+				using (new ActivityStateOverride(runnerActivity))
+				{
+					platformView.Visibility = ViewStates.Invisible;
+					platformView.Visibility = ViewStates.Visible;
+				}
+
+				Assert.False(AreSystemBarsVisible(hostWindow));
+				button.PerformClick();
+
+				await WaitUntilSystemBarsAsync(hostWindow, visible: true);
+			}
+			finally
+			{
+				await FinishAsync(hostActivity);
+			}
+		});
+	}
+
 	[Fact]
 	public async Task BecomingVisibleWhileInFullscreenHidesTheSystemBarsAgain()
 	{

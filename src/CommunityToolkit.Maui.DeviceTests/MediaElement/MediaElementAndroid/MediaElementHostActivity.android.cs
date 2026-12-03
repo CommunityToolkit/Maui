@@ -1,6 +1,7 @@
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
+using Android.OS;
 using Android.Runtime;
 using MauiPlatform = Microsoft.Maui.ApplicationModel.Platform;
 
@@ -15,9 +16,15 @@ namespace CommunityToolkit.Maui.DeviceTests;
 	ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize)]
 public sealed class MediaElementHostActivity : Activity
 {
-	static TaskCompletionSource<MediaElementHostActivity>? resumed;
+	const string launchIdExtra = "com.communitytoolkit.maui.devicetests.mediaelement.LaunchId";
+
+	// Each StartAsync is a launch of its own, which the intent names: an activity that comes up after its launch timed out finishes itself and
+	// cannot complete the launch of a later test. Only the UI thread uses the launches.
+	static readonly Dictionary<string, Launch> launches = [];
 
 	readonly TaskCompletionSource destroyed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+	Launch? launch;
 
 	public MediaElementHostActivity()
 	{
@@ -33,29 +40,70 @@ public sealed class MediaElementHostActivity : Activity
 
 	public Activity? CurrentActivityWhenDestroyed { get; private set; }
 
-	/// <summary>Call on the UI thread.</summary>
+	/// <summary>
+	/// Starts the activity in front of <paramref name="runnerActivity"/> and waits until it is resumed. When that takes longer than
+	/// <paramref name="timeout"/>, the activity finishes as soon as it is created, or at once if it was created already. Call on the UI thread.
+	/// </summary>
 	public static async Task<MediaElementHostActivity> StartAsync(Activity runnerActivity, int timeout)
 	{
-		var started = new TaskCompletionSource<MediaElementHostActivity>(TaskCreationOptions.RunContinuationsAsynchronously);
-		resumed = started;
+		var launch = new Launch(Guid.NewGuid().ToString("N"), runnerActivity);
+		launches.Add(launch.Id, launch);
+
+		runnerActivity.StartActivity(new Intent(runnerActivity, typeof(MediaElementHostActivity)).PutExtra(launchIdExtra, launch.Id));
 		try
 		{
-			runnerActivity.StartActivity(new Intent(runnerActivity, typeof(MediaElementHostActivity)));
-
-			return await started.Task.WaitAsync(TimeSpan.FromMilliseconds(timeout));
+			return await launch.Resumed.Task.WaitAsync(TimeSpan.FromMilliseconds(timeout));
 		}
-		finally
+		catch (TimeoutException)
 		{
-			// The test app's OnCreate lifecycle event makes every new activity MauiProgramDefaults.DefaultContext, the context that every later
-			// test builds and hosts its views with: it must stay the runner's activity, which outlives this one.
-			AndroidHostContext.Restore(runnerActivity);
+			launch.IsAbandoned = true;
+			if (launch.Activity is { } createdActivity)
+			{
+				launches.Remove(launch.Id);
+				createdActivity.Finish();
+			}
+
+			throw;
 		}
+	}
+
+	protected override void OnCreate(Bundle? savedInstanceState)
+	{
+		base.OnCreate(savedInstanceState);
+
+		var launchId = Intent?.GetStringExtra(launchIdExtra);
+		launch = launchId is not null && launches.TryGetValue(launchId, out var startedLaunch) ? startedLaunch : null;
+
+		// The test app's OnCreate lifecycle event, raised by base.OnCreate, made this activity MauiProgramDefaults.DefaultContext, the context
+		// that every later test builds and hosts its views with: it must stay the runner's activity, which outlives this one. The activity
+		// restores it itself, so that one created after its launch timed out restores it too.
+		if (launch is not null)
+		{
+			AndroidHostContext.Restore(launch.RunnerActivity);
+		}
+
+		// No StartAsync waits for this activity (its launch timed out, or Android recreated it): it must not stay in front of the runner.
+		if (launch is null || launch.IsAbandoned)
+		{
+			if (launch is not null)
+			{
+				launches.Remove(launch.Id);
+			}
+
+			Finish();
+			return;
+		}
+
+		launch.Activity = this;
 	}
 
 	protected override void OnResume()
 	{
 		base.OnResume();
-		Interlocked.Exchange(ref resumed, null)?.TrySetResult(this);
+		if (launch is { IsAbandoned: false } && launch.Resumed.TrySetResult(this))
+		{
+			launches.Remove(launch.Id);
+		}
 	}
 
 	protected override void OnDestroy()
@@ -63,5 +111,18 @@ public sealed class MediaElementHostActivity : Activity
 		CurrentActivityWhenDestroyed = MauiPlatform.CurrentActivity;
 		base.OnDestroy();
 		destroyed.TrySetResult();
+	}
+
+	sealed class Launch(string id, Activity runnerActivity)
+	{
+		public string Id { get; } = id;
+
+		public Activity RunnerActivity { get; } = runnerActivity;
+
+		public TaskCompletionSource<MediaElementHostActivity> Resumed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		public MediaElementHostActivity? Activity { get; set; }
+
+		public bool IsAbandoned { get; set; }
 	}
 }
