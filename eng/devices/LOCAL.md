@@ -205,6 +205,12 @@ If you ran an earlier version of the test apps on this simulator, the old bundle
 
 `android.ps1`, and so `run.ps1`, boots an AVD with both cameras emulated (`-camera-front emulated`), because an AVD that `avdmanager` creates has no front camera, and the tests of two cameras skip without one. An emulator that you start yourself needs the same options. The on-device speech tests can wait 30 seconds for each question on an emulator whose recognizer never answers, which the CI skips with `OnDeviceSpeech`; skip them the same way with `-SkipCapabilities OnDeviceSpeech`. See [Capability declarations](README.md#capability-declarations).
 
+### Android: the emulator's hardware video decoder
+
+The emulator's `HardwareDecoder` feature is on by default. It gives Android the goldfish H.264 decoder (`c2.goldfish.h264.decoder`), which sends the video to a decoder on the host. On some hosts that decoder never returns a frame: the video file of the MediaElement tests has no audio, so the player never leaves buffering, and `FileSourceLoadsAVideoAndReportsItsSize`, `AspectResizesTheVideoInsideThePlayerView` and `TextureViewShowsTheFramesOfThePlayingVideo` time out after 30 seconds each, with "the video decoder never produced a frame" in their message. The GPU mode does not change this.
+
+`android.ps1`, and so `run.ps1`, boots an AVD with `-feature -HardwareDecoder`, so Android decodes with its own software decoder (`c2.android.avc.decoder`), as the CI legs of Android 17 do. An emulator that you start yourself needs the same option, `emulator -avd <name> -feature -HardwareDecoder`; when the scripts use a running emulator that decodes on the host (`adb shell getprop ro.boot.qemu.hwcodec.avcdec` is not empty), they warn.
+
 ### Everything else
 
 * CI builds and runs `Release`; the scripts default to `Debug`. A Release build trims and compiles ahead of time, so a failure that only CI shows needs `-Configuration Release` (see [CI](README.md#ci)). It builds much more slowly.
