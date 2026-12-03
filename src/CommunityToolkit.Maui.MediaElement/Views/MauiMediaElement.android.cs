@@ -336,6 +336,7 @@ public class MauiMediaElement : CoordinatorLayout
 		readonly global::Android.Views.View decorView;
 		readonly Action handleWindowRemoval;
 		readonly ViewTreeObserver? viewTreeObserver;
+		bool isStopped;
 
 		public WindowRemovalWatcher(global::Android.Views.View decorView, Action handleWindowRemoval)
 		{
@@ -352,16 +353,24 @@ public class MauiMediaElement : CoordinatorLayout
 		{
 		}
 
-		public void OnWindowDetached() => handleWindowRemoval();
+		public void OnWindowDetached()
+		{
+			if (!isStopped)
+			{
+				handleWindowRemoval();
+			}
+		}
 
 		// A decor view that is not attached to its window yet (full screen entered in OnCreate) hands out a floating observer: when the decor view
-		// attaches, Android moves the listeners to the observer of the window and kills the floating one. The listener is removed from both, or
-		// the window would later call this disposed instance, which cannot be created again from Java, and the app would crash.
+		// attaches, Android moves the listeners to the observer of the window and kills the floating one. The listener is removed from both.
+		// Android still calls it when the window is being removed and an earlier window listener stopped it (it disposed the view, which leaves
+		// full screen): Android tells the listeners of a snapshot taken before. The stopped watcher then does nothing. It is not disposed, which
+		// would end the app: a disposed instance cannot be created again from Java. It is collected once Java no longer references it.
 		public void Stop()
 		{
+			isStopped = true;
 			RemoveListener(viewTreeObserver);
 			RemoveListener(decorView.ViewTreeObserver);
-			Dispose();
 		}
 
 		void RemoveListener(ViewTreeObserver? observer)

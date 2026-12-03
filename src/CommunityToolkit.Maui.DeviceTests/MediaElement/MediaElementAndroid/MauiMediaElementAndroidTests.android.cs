@@ -890,6 +890,55 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	// A listener of the app that Android tells before the listener of the view (it was added before the view entered full screen) disposes the
+	// view while its window is removed. The view leaves full screen and stops its listener, which Android still calls: Android tells the
+	// listeners of a snapshot taken before the removal started. That call must reach a live instance that does nothing.
+	// Catches: the stopped listener being disposed, whose call from Java cannot create it again and ends the app.
+	[Fact]
+	public async Task DisposingAViewInFullscreenFromAnEarlierWindowListenerLetsItsWindowBeRemoved()
+	{
+		SetupProbeBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var runnerActivity = GetRunnerActivity();
+			var hostActivity = await MediaElementHostActivity.StartAsync(runnerActivity, waitTimeout);
+			var platformView = CreateMauiMediaElementWithAPlayer(hostActivity, out var playerView);
+			var relativeLayout = platformView.GetChildAt(0)!;
+			var decorView = (ViewGroup)hostActivity.Window!.DecorView;
+			using var windowRemovalListener = new WindowRemovalListener(platformView.Dispose);
+			ViewTreeObserver? observer = null;
+			try
+			{
+				await ShowInActivityAsync(hostActivity, platformView);
+
+				// Added before the view enters full screen, so Android tells it before the listener of the view
+				observer = decorView.ViewTreeObserver!;
+				observer.AddOnWindowAttachListener(windowRemovalListener);
+
+				GetFullscreenButton(playerView).PerformClick();
+				Assert.Equal(decorView.Handle, ParentHandle(relativeLayout));
+
+				await FinishAsync(hostActivity);
+
+				Assert.True(windowRemovalListener.WasTold, "The window of the finished activity was never removed.");
+				Assert.True(hostActivity.IsDestroyed);
+				Assert.Equal(-1, decorView.IndexOfChild(relativeLayout));
+				Assert.False(relativeLayout.IsAttachedToWindow);
+			}
+			finally
+			{
+				if (observer?.IsAlive is true)
+				{
+					observer.RemoveOnWindowAttachListener(windowRemovalListener);
+				}
+
+				platformView.Dispose();
+				await FinishAsync(hostActivity);
+			}
+		});
+	}
+
 	// Full screen entered in OnCreate, before the window of the activity is attached: the decor view hands out a floating ViewTreeObserver, which
 	// Android merges into the observer of the window when the decor view attaches, and then kills. Leaving full screen must take the window
 	// listener of the view out of the observer of the window too: left there, its disposed instance was called when the window was removed,
