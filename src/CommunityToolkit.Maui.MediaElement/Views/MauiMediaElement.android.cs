@@ -31,6 +31,9 @@ public class MauiMediaElement : CoordinatorLayout
 	// https://github.com/CommunityToolkit/Maui/issues/3471
 	Activity? fullScreenActivity;
 
+	// Watches the window of fullScreenActivity while the view is in full screen, to tell its removal from the other ways the view detaches
+	WindowRemovalWatcher? fullScreenWindowRemovalWatcher;
+
 #pragma warning disable CS8618 // Non-nullable field is uninitialized. Consider declaring as nullable.
 #pragma warning disable IDE0060 // Remove unused parameter
 	public MauiMediaElement(nint javaReference, JniHandleOwnership transfer) : base(javaReference, transfer)
@@ -125,6 +128,12 @@ public class MauiMediaElement : CoordinatorLayout
 	/// <param name="disposing"><see langword="true"/> to release both managed and unmanaged resources; <see langword="false"/> to release only unmanaged resources.</param>
 	protected override void Dispose(bool disposing)
 	{
+		if (disposing)
+		{
+			fullScreenWindowRemovalWatcher?.Stop();
+			fullScreenWindowRemovalWatcher = null;
+		}
+
 		// Only the constructor that takes a PlayerView sets playerView: a view that Android created or wrapped has no player to release
 		if (disposing && playerView is not null)
 		{
@@ -177,6 +186,7 @@ public class MauiMediaElement : CoordinatorLayout
 		var window = CurrentPlatformContext.GetWindow(activity);
 
 		fullScreenActivity = activity;
+		fullScreenWindowRemovalWatcher = new WindowRemovalWatcher(window.DecorView);
 		RemoveView(relativeLayout);
 		(window.DecorView as ViewGroup)?.AddView(relativeLayout);
 
@@ -188,12 +198,18 @@ public class MauiMediaElement : CoordinatorLayout
 		var window = CurrentPlatformContext.GetWindow(activity);
 
 		fullScreenActivity = null;
+		var isWindowBeingRemoved = fullScreenWindowRemovalWatcher?.IsWindowBeingRemoved is true;
+		fullScreenWindowRemovalWatcher?.Stop();
+		fullScreenWindowRemovalWatcher = null;
+
 		if (isDetachingFromWindow)
 		{
-			// Once the activity is destroyed its window is being torn down: the decor view detaches its children in a loop over the count it read
-			// before, so removing the layout from it now would leave a null child that the loop then dereferences. The decor view is discarded with
-			// the window, and the layout is detached by that loop.
-			if (!activity.IsDestroyed)
+			// While the window is torn down, the decor view detaches its children in a loop over the count it read before, so removing the layout
+			// from it now would leave a null child that the loop then dereferences. The decor view is discarded with the window, and the layout is
+			// detached by that loop. The view can also detach while its activity is destroyed and the decor view lives on: in OnDestroy, or when
+			// Android relaunches the activity with its window preserved (a resize) and hands the decor view to the new activity. There the layout
+			// must leave the decor view, which would otherwise measure it with the layout parameters of this view and throw ClassCastException.
+			if (!isWindowBeingRemoved)
 			{
 				(relativeLayout.Parent as ViewGroup)?.RemoveView(relativeLayout);
 			}
@@ -293,6 +309,41 @@ public class MauiMediaElement : CoordinatorLayout
 			}
 
 			WindowCompat.SetDecorFitsSystemWindows(window, true);
+		}
+	}
+
+	// Android tears a window down (ViewRootImpl.dispatchDetachedFromWindow) by telling its OnWindowAttachListeners that the window detaches, and
+	// only then detaching the views of the window. A view that is merely removed from the window, or a decor view that Android preserves for the
+	// relaunched activity, raises no such notification.
+	sealed class WindowRemovalWatcher : Java.Lang.Object, ViewTreeObserver.IOnWindowAttachListener
+	{
+		readonly ViewTreeObserver? viewTreeObserver;
+
+		public WindowRemovalWatcher(global::Android.Views.View decorView)
+		{
+			viewTreeObserver = decorView.ViewTreeObserver;
+			if (viewTreeObserver?.IsAlive is true)
+			{
+				viewTreeObserver.AddOnWindowAttachListener(this);
+			}
+		}
+
+		public bool IsWindowBeingRemoved { get; private set; }
+
+		public void OnWindowAttached()
+		{
+		}
+
+		public void OnWindowDetached() => IsWindowBeingRemoved = true;
+
+		public void Stop()
+		{
+			if (viewTreeObserver?.IsAlive is true)
+			{
+				viewTreeObserver.RemoveOnWindowAttachListener(this);
+			}
+
+			Dispose();
 		}
 	}
 

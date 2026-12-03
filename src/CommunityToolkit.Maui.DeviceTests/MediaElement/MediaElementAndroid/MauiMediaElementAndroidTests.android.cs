@@ -747,6 +747,84 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	// The view can detach while its activity is destroyed and the decor view of its window lives on: in OnDestroy (here), or when Android
+	// relaunches the activity with its window preserved, on a resize, and hands the decor view to the new activity. The player layout must then
+	// leave the decor view: left there with the layout parameters of the view, it made the next measure of the decor view throw Java
+	// ClassCastException.
+	[Fact]
+	public async Task DetachingWhileTheActivityIsDestroyedAndItsWindowLivesOnTakesTheLayoutOutOfTheDecorView()
+	{
+		SetupProbeBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var runnerActivity = GetRunnerActivity();
+			var hostActivity = await MediaElementHostActivity.StartAsync(runnerActivity, waitTimeout);
+			using var platformView = CreateMauiMediaElementWithAPlayer(hostActivity, out var playerView);
+			try
+			{
+				var relativeLayout = platformView.GetChildAt(0)!;
+				var decorView = (ViewGroup)hostActivity.Window!.DecorView;
+				await ShowInActivityAsync(hostActivity, platformView);
+
+				GetFullscreenButton(playerView).PerformClick();
+				Assert.Equal(decorView.Handle, ParentHandle(relativeLayout));
+
+				(bool IsDestroyed, int IndexInDecorView, Exception? MeasureException)? atDestroy = null;
+				hostActivity.HandleDestroy = () =>
+				{
+					((ViewGroup)platformView.Parent!).RemoveView(platformView);
+					var measureException = Record.Exception(() => decorView.Measure(
+						AView.MeasureSpec.MakeMeasureSpec(decorView.Width, MeasureSpecMode.Exactly),
+						AView.MeasureSpec.MakeMeasureSpec(decorView.Height, MeasureSpecMode.Exactly)));
+					atDestroy = (hostActivity.IsDestroyed, decorView.IndexOfChild(relativeLayout), measureException);
+				};
+
+				await FinishAsync(hostActivity);
+
+				Assert.NotNull(atDestroy);
+				Assert.True(atDestroy.Value.IsDestroyed);
+				Assert.Equal(-1, atDestroy.Value.IndexInDecorView);
+				Assert.Null(atDestroy.Value.MeasureException);
+				Assert.Equal(platformView.Handle, ParentHandle(relativeLayout));
+				Assert.Equal(1, platformView.ChildCount);
+			}
+			finally
+			{
+				await FinishAsync(hostActivity);
+			}
+		});
+	}
+
+	// Android can recreate the second activity after its launch has ended (Recreate does here, a configuration change that the activity does not
+	// handle does too). Nothing waits for the recreated activity, so it finishes at once, and it must leave the runner's activity the context
+	// that later tests build and host their views with.
+	[Fact]
+	public async Task SecondActivityRecreatedAfterItsLaunchLeavesTheRunnerTheDefaultContext()
+	{
+		SetupProbeBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var runnerActivity = GetRunnerActivity();
+			var hostActivity = await MediaElementHostActivity.StartAsync(runnerActivity, waitTimeout);
+			try
+			{
+				Assert.Equal(runnerActivity, MauiProgramDefaults.DefaultContext);
+
+				hostActivity.Recreate();
+				await hostActivity.Destroyed.WaitAsync(TimeSpan.FromMilliseconds(waitTimeout));
+				await WaitUntilAsync(() => MauiPlatform.CurrentActivity == runnerActivity, "The recreated activity never finished.");
+
+				Assert.Equal(runnerActivity, MauiProgramDefaults.DefaultContext);
+			}
+			finally
+			{
+				await FinishAsync(hostActivity);
+			}
+		});
+	}
+
 	// Platform.CurrentActivity is another activity of the app while the view leaves full screen, as in split-screen mode: the view must leave
 	// it in its own activity's window. Leaving it in the current activity's window instead added the player layout to the view while the decor
 	// view of its own window still held it, which threw Java IllegalStateException ("The specified child already has a parent").

@@ -41,6 +41,12 @@ public sealed class MediaElementHostActivity : Activity
 	public Activity? CurrentActivityWhenDestroyed { get; private set; }
 
 	/// <summary>
+	/// Runs in OnDestroy, where <see cref="Activity.IsDestroyed"/> is true already and the window is still whole: what an app, or Android when it
+	/// relaunches the activity with its window preserved, does to the views of the activity before the window is torn down.
+	/// </summary>
+	public Action? HandleDestroy { get; set; }
+
+	/// <summary>
 	/// Starts the activity in front of <paramref name="runnerActivity"/> and waits until it is resumed. When that takes longer than
 	/// <paramref name="timeout"/>, the activity finishes as soon as it is created, or at once if it was created already. Call on the UI thread.
 	/// </summary>
@@ -69,6 +75,7 @@ public sealed class MediaElementHostActivity : Activity
 
 	protected override void OnCreate(Bundle? savedInstanceState)
 	{
+		var contextBeforeCreate = MauiProgramDefaults.DefaultContext;
 		base.OnCreate(savedInstanceState);
 
 		var launchId = Intent?.GetStringExtra(launchIdExtra);
@@ -76,11 +83,9 @@ public sealed class MediaElementHostActivity : Activity
 
 		// The test app's OnCreate lifecycle event, raised by base.OnCreate, made this activity MauiProgramDefaults.DefaultContext, the context
 		// that every later test builds and hosts its views with: it must stay the runner's activity, which outlives this one. The activity
-		// restores it itself, so that one created after its launch timed out restores it too.
-		if (launch is not null)
-		{
-			AndroidHostContext.Restore(launch.RunnerActivity);
-		}
+		// restores it itself, so that one created after its launch timed out restores it too. An activity that Android recreated after its
+		// launch had ended has no launch any more, and restores the context it found.
+		AndroidHostContext.Restore(launch?.RunnerActivity ?? contextBeforeCreate);
 
 		// No StartAsync waits for this activity (its launch timed out, or Android recreated it): it must not stay in front of the runner.
 		if (launch is null || launch.IsAbandoned)
@@ -109,6 +114,7 @@ public sealed class MediaElementHostActivity : Activity
 	protected override void OnDestroy()
 	{
 		CurrentActivityWhenDestroyed = MauiPlatform.CurrentActivity;
+		HandleDestroy?.Invoke();
 		base.OnDestroy();
 		destroyed.TrySetResult();
 	}
