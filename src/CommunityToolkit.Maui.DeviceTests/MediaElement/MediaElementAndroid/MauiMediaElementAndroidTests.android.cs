@@ -796,6 +796,104 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	// The handler disconnects, and disposes the view, while the view is in full screen; its activity finishes later. A later detach of the view
+	// never reaches the disposed instance, so the view leaves full screen when it is disposed: kept in the decor view, the player layout covered
+	// the activity, with the system bars hidden, until the activity finished.
+	[Fact]
+	public async Task DisposingAViewInFullscreenLeavesFullscreenBeforeItsActivityFinishes()
+	{
+		SetupProbeBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var runnerActivity = GetRunnerActivity();
+			var hostActivity = await MediaElementHostActivity.StartAsync(runnerActivity, waitTimeout);
+			var platformView = CreateMauiMediaElementWithAPlayer(hostActivity, out var playerView);
+			try
+			{
+				var relativeLayout = platformView.GetChildAt(0)!;
+				var hostWindow = hostActivity.Window!;
+				var decorView = (ViewGroup)hostWindow.DecorView;
+				await ShowInActivityAsync(hostActivity, platformView);
+				await ShowSystemBarsAsync(hostWindow);
+
+				GetFullscreenButton(playerView).PerformClick();
+				Assert.Equal(decorView.Handle, ParentHandle(relativeLayout));
+				await WaitUntilSystemBarsSettleAsync(hostWindow, visible: false);
+
+				platformView.Dispose();
+
+				Assert.Equal(-1, decorView.IndexOfChild(relativeLayout));
+				await WaitUntilSystemBarsAsync(hostWindow, visible: true);
+
+				await FinishAsync(hostActivity);
+				Assert.Equal(-1, decorView.IndexOfChild(relativeLayout));
+			}
+			finally
+			{
+				platformView.Dispose();
+				await FinishAsync(hostActivity);
+			}
+		});
+	}
+
+	// Full screen entered in OnCreate, before the window of the activity is attached: the decor view hands out a floating ViewTreeObserver, which
+	// Android merges into the observer of the window when the decor view attaches, and then kills. Leaving full screen must take the window
+	// listener of the view out of the observer of the window too: left there, its disposed instance was called when the window was removed,
+	// which crashes the test app as it would crash the user's app.
+	[Fact]
+	public async Task FullscreenEnteredBeforeTheWindowAttachedLetsTheActivityFinishAfterLeavingIt()
+	{
+		SetupProbeBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var runnerActivity = GetRunnerActivity();
+			MauiMediaElement? platformView = null;
+			PlayerView? playerView = null;
+			AView? relativeLayout = null;
+			(bool IsDecorViewAttached, bool IsCurrentActivity, ViewTreeObserver? Observer)? atCreate = null;
+
+			var hostActivity = await MediaElementHostActivity.StartAsync(runnerActivity, waitTimeout, activity =>
+			{
+				platformView = CreateMauiMediaElementWithAPlayer(activity, out var createdPlayerView);
+				playerView = createdPlayerView;
+				relativeLayout = platformView.GetChildAt(0);
+				activity.SetContentView(platformView);
+
+				var createdDecorView = activity.Window!.DecorView;
+				atCreate = (createdDecorView.IsAttachedToWindow, MauiPlatform.CurrentActivity == activity, createdDecorView.ViewTreeObserver);
+				GetFullscreenButton(createdPlayerView).PerformClick();
+			});
+
+			try
+			{
+				Assert.NotNull(platformView);
+				Assert.NotNull(playerView);
+				Assert.NotNull(relativeLayout);
+				Assert.NotNull(atCreate);
+				Assert.False(atCreate.Value.IsDecorViewAttached);
+				Assert.True(atCreate.Value.IsCurrentActivity);
+
+				var decorView = (ViewGroup)hostActivity.Window!.DecorView;
+				Assert.Equal(decorView.Handle, ParentHandle(relativeLayout));
+				await WaitUntilAsync(() => decorView.IsAttachedToWindow, "The window of the second activity never attached.");
+				Assert.False(atCreate.Value.Observer!.IsAlive);
+
+				GetFullscreenButton(playerView).PerformClick();
+				Assert.Equal(platformView.Handle, ParentHandle(relativeLayout));
+
+				await FinishAsync(hostActivity);
+				Assert.True(hostActivity.IsDestroyed);
+			}
+			finally
+			{
+				platformView?.Dispose();
+				await FinishAsync(hostActivity);
+			}
+		});
+	}
+
 	// Android can recreate the second activity after its launch has ended (Recreate does here, a configuration change that the activity does not
 	// handle does too). Nothing waits for the recreated activity, so it finishes at once, and it must leave the runner's activity the context
 	// that later tests build and host their views with.

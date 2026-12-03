@@ -130,6 +130,13 @@ public class MauiMediaElement : CoordinatorLayout
 	{
 		if (disposing)
 		{
+			// A view that is disposed in full screen (its handler disconnected) leaves it now: a later detach of the view never reaches this
+			// disposed instance, and the player layout would stay in front of the activity, with the system bars hidden.
+			if (fullScreenActivity is not null)
+			{
+				LeaveFullScreen(fullScreenActivity);
+			}
+
 			fullScreenWindowRemovalWatcher?.Stop();
 			fullScreenWindowRemovalWatcher = null;
 		}
@@ -202,18 +209,18 @@ public class MauiMediaElement : CoordinatorLayout
 		fullScreenWindowRemovalWatcher?.Stop();
 		fullScreenWindowRemovalWatcher = null;
 
-		if (isDetachingFromWindow)
+		// While the window is torn down, the decor view detaches its children in a loop over the count it read before, so removing the layout
+		// from it now would leave a null child that the loop then dereferences. The decor view is discarded with the window, and the layout is
+		// detached by that loop. The view can also detach while its activity is destroyed and the decor view lives on: in OnDestroy, or when
+		// Android relaunches the activity with its window preserved (a resize) and hands the decor view to the new activity. There the layout
+		// must leave the decor view, which would otherwise measure it with the layout parameters of this view and throw ClassCastException.
+		if (!isWindowBeingRemoved)
 		{
-			// While the window is torn down, the decor view detaches its children in a loop over the count it read before, so removing the layout
-			// from it now would leave a null child that the loop then dereferences. The decor view is discarded with the window, and the layout is
-			// detached by that loop. The view can also detach while its activity is destroyed and the decor view lives on: in OnDestroy, or when
-			// Android relaunches the activity with its window preserved (a resize) and hands the decor view to the new activity. There the layout
-			// must leave the decor view, which would otherwise measure it with the layout parameters of this view and throw ClassCastException.
-			if (!isWindowBeingRemoved)
-			{
-				(relativeLayout.Parent as ViewGroup)?.RemoveView(relativeLayout);
-			}
+			(relativeLayout.Parent as ViewGroup)?.RemoveView(relativeLayout);
+		}
 
+		if (isDetachingFromWindow || isWindowBeingRemoved || !IsAttachedToWindow)
+		{
 			// AddView would attach the layout to the window that this view is leaving, orphaning its SurfaceView there.
 			// AttachViewToParent skips the layout-params conversion and the layout request that AddView does.
 			AttachViewToParent(relativeLayout, 0, GenerateLayoutParams(relativeLayout.LayoutParameters));
@@ -221,7 +228,6 @@ public class MauiMediaElement : CoordinatorLayout
 		}
 		else
 		{
-			(relativeLayout.Parent as ViewGroup)?.RemoveView(relativeLayout);
 			AddView(relativeLayout);
 		}
 
@@ -317,10 +323,12 @@ public class MauiMediaElement : CoordinatorLayout
 	// relaunched activity, raises no such notification.
 	sealed class WindowRemovalWatcher : Java.Lang.Object, ViewTreeObserver.IOnWindowAttachListener
 	{
+		readonly global::Android.Views.View decorView;
 		readonly ViewTreeObserver? viewTreeObserver;
 
 		public WindowRemovalWatcher(global::Android.Views.View decorView)
 		{
+			this.decorView = decorView;
 			viewTreeObserver = decorView.ViewTreeObserver;
 			if (viewTreeObserver?.IsAlive is true)
 			{
@@ -336,14 +344,22 @@ public class MauiMediaElement : CoordinatorLayout
 
 		public void OnWindowDetached() => IsWindowBeingRemoved = true;
 
+		// A decor view that is not attached to its window yet (full screen entered in OnCreate) hands out a floating observer: when the decor view
+		// attaches, Android moves the listeners to the observer of the window and kills the floating one. The listener is removed from both, or
+		// the window would later call this disposed instance, which cannot be created again from Java, and the app would crash.
 		public void Stop()
 		{
-			if (viewTreeObserver?.IsAlive is true)
-			{
-				viewTreeObserver.RemoveOnWindowAttachListener(this);
-			}
-
+			RemoveListener(viewTreeObserver);
+			RemoveListener(decorView.ViewTreeObserver);
 			Dispose();
+		}
+
+		void RemoveListener(ViewTreeObserver? observer)
+		{
+			if (observer?.IsAlive is true)
+			{
+				observer.RemoveOnWindowAttachListener(this);
+			}
 		}
 	}
 

@@ -50,9 +50,10 @@ public sealed class MediaElementHostActivity : Activity
 	/// Starts the activity in front of <paramref name="runnerActivity"/> and waits until it is resumed. When that takes longer than
 	/// <paramref name="timeout"/>, the activity finishes as soon as it is created, or at once if it was created already. Call on the UI thread.
 	/// </summary>
-	public static async Task<MediaElementHostActivity> StartAsync(Activity runnerActivity, int timeout)
+	/// <param name="handleCreate">Runs at the end of OnCreate, before the window of the activity is attached.</param>
+	public static async Task<MediaElementHostActivity> StartAsync(Activity runnerActivity, int timeout, Action<MediaElementHostActivity>? handleCreate = null)
 	{
-		var launch = new Launch(Guid.NewGuid().ToString("N"), runnerActivity);
+		var launch = new Launch(Guid.NewGuid().ToString("N"), runnerActivity, handleCreate);
 		launches.Add(launch.Id, launch);
 
 		runnerActivity.StartActivity(new Intent(runnerActivity, typeof(MediaElementHostActivity)).PutExtra(launchIdExtra, launch.Id));
@@ -100,6 +101,7 @@ public sealed class MediaElementHostActivity : Activity
 		}
 
 		launch.Activity = this;
+		launch.HandleCreate?.Invoke(this);
 	}
 
 	protected override void OnResume()
@@ -119,11 +121,13 @@ public sealed class MediaElementHostActivity : Activity
 		destroyed.TrySetResult();
 	}
 
-	sealed class Launch(string id, Activity runnerActivity)
+	sealed class Launch(string id, Activity runnerActivity, Action<MediaElementHostActivity>? handleCreate)
 	{
 		public string Id { get; } = id;
 
 		public Activity RunnerActivity { get; } = runnerActivity;
+
+		public Action<MediaElementHostActivity>? HandleCreate { get; } = handleCreate;
 
 		public TaskCompletionSource<MediaElementHostActivity> Resumed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
