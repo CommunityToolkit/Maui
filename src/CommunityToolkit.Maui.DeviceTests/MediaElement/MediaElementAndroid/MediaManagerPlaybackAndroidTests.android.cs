@@ -313,6 +313,43 @@ public class MediaManagerPlaybackAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	// Stop() goes from Playing or Paused to Stopped and nothing else: it used to seek back to the start before it stopped the player, and the
+	// seek of a ready player buffers, so the MediaElement reported Buffering on its way to Stopped. The player still starts again from the start.
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task StopRaisesOnlyStoppedAndKeepsTheStartPosition(bool shouldAutoPlay)
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element =>
+		{
+			element.ShouldAutoPlay = shouldAutoPlay;
+			element.Source = MediaSource.FromResource(toneAsset);
+		});
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			await WaitForStateAsync(mediaElement, shouldAutoPlay ? MediaElementState.Playing : MediaElementState.Paused);
+			var player = GetPlayer(mediaElement);
+			player.SeekTo(1500);
+			await WaitUntilAsync(() => player.PlaybackState == PlayerConsts.StateReady, "The seek never ended.");
+			using var recorder = new MediaElementRecorder(mediaElement);
+
+			mediaElement.Stop();
+
+			AotSafeAssert.SequenceEqual(new[] { MediaElementState.Stopped }, recorder.States);
+			Assert.Equal(PlayerConsts.StateIdle, player.PlaybackState);
+			Assert.Equal(0, player.CurrentPosition);
+			Assert.Equal(TimeSpan.Zero, mediaElement.Position);
+
+			mediaElement.Play();
+
+			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
+			AotSafeAssert.SequenceEqual(new[] { MediaElementState.Stopped, MediaElementState.Buffering, MediaElementState.Playing }, recorder.States);
+			Assert.True(player.CurrentPosition < 1500, $"Play() after Stop() resumed at {player.CurrentPosition} ms instead of the start.");
+		});
+	}
+
 	// Stop() idles the player, which then never reports the ready state that the interrupted seek waits for. The seek has ended all the same
 	// (IMediaElement.SeekTo), as on iOS and Mac Catalyst, so it must not wait for its two minute timeout.
 	[Fact]
