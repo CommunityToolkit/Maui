@@ -84,10 +84,10 @@ public sealed partial class OfflineSpeechToTextImplementation
 		return intent;
 	}
 
+	[SupportedOSPlatformGuard("android34.0")]
 	static bool IsSpeechRecognitionAvailable() => OperatingSystem.IsAndroidVersionAtLeast(34) && SpeechRecognizer.IsOnDeviceRecognitionAvailable(Application.Context);
 
 	[MemberNotNull(nameof(speechRecognizer), nameof(listener))]
-	[SupportedOSPlatform("android34.0")]
 	async Task InternalStartListening(SpeechToTextOptions options, CancellationToken token = default)
 	{
 		if (!IsSpeechRecognitionAvailable())
