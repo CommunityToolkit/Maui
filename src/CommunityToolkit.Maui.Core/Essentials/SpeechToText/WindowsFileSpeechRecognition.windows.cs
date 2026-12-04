@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Speech.AudioFormat;
 using System.Speech.Recognition;
+using Windows.Foundation;
 using Windows.Media.MediaProperties;
 using Windows.Media.Transcoding;
 using Windows.Storage;
@@ -60,24 +61,56 @@ static class WindowsFileSpeechRecognition
 		return false;
 	}
 
-	// Writes the speech WAV file into the working directory. Unsupported audio throws, as on Android.
+	// Unsupported audio throws, as on Android.
 	static async Task TranscodeToSpeechWaveFileAsync(string audioFilePath, string workingDirectory, CancellationToken cancellationToken)
 	{
-		var audioFile = await StorageFile.GetFileFromPathAsync(audioFilePath).AsTask(cancellationToken).ConfigureAwait(false);
-		var workingFolder = await StorageFolder.GetFolderFromPathAsync(workingDirectory).AsTask(cancellationToken).ConfigureAwait(false);
-		var waveFile = await workingFolder.CreateFileAsync(waveFileName, CreationCollisionOption.ReplaceExisting).AsTask(cancellationToken).ConfigureAwait(false);
+		var audioFile = await RunToEndAsync(StorageFile.GetFileFromPathAsync(audioFilePath), cancellationToken).ConfigureAwait(false);
+		var workingFolder = await RunToEndAsync(StorageFolder.GetFolderFromPathAsync(workingDirectory), cancellationToken).ConfigureAwait(false);
+		var waveFile = await RunToEndAsync(workingFolder.CreateFileAsync(waveFileName, CreationCollisionOption.ReplaceExisting), cancellationToken).ConfigureAwait(false);
 
 		var profile = MediaEncodingProfile.CreateWav(AudioEncodingQuality.Low);
 		profile.Audio = AudioEncodingProperties.CreatePcm(targetSampleRate, targetChannelCount, targetBitsPerSample);
 
 		var transcoder = new MediaTranscoder();
-		var preparedTranscode = await transcoder.PrepareFileTranscodeAsync(audioFile, waveFile, profile).AsTask(cancellationToken).ConfigureAwait(false);
+		var preparedTranscode = await RunToEndAsync(transcoder.PrepareFileTranscodeAsync(audioFile, waveFile, profile), cancellationToken).ConfigureAwait(false);
 		if (!preparedTranscode.CanTranscode)
 		{
 			throw new NotSupportedException($"The audio format of the stream is not supported ({preparedTranscode.FailureReason})");
 		}
 
-		await preparedTranscode.TranscodeAsync().AsTask(cancellationToken).ConfigureAwait(false);
+		await RunToEndAsync(preparedTranscode.TranscodeAsync(), cancellationToken).ConfigureAwait(false);
+	}
+
+	// AsTask(cancellationToken) ends its task as soon as the token is cancelled, while the operation still uses the working directory that the finally block deletes
+	static async Task<TResult> RunToEndAsync<TResult>(IAsyncOperation<TResult> operation, CancellationToken cancellationToken)
+	{
+		using (cancellationToken.Register(operation.Cancel))
+		{
+			try
+			{
+				return await operation.AsTask().ConfigureAwait(false);
+			}
+			catch (Exception exception) when (cancellationToken.IsCancellationRequested)
+			{
+				// A cancelled operation ends as Canceled with a token of its own, or with an error HRESULT; either way the caller asked to cancel
+				throw new OperationCanceledException(exception.Message, exception, cancellationToken);
+			}
+		}
+	}
+
+	static async Task RunToEndAsync(IAsyncActionWithProgress<double> operation, CancellationToken cancellationToken)
+	{
+		using (cancellationToken.Register(operation.Cancel))
+		{
+			try
+			{
+				await operation.AsTask().ConfigureAwait(false);
+			}
+			catch (Exception exception) when (cancellationToken.IsCancellationRequested)
+			{
+				throw new OperationCanceledException(exception.Message, exception, cancellationToken);
+			}
+		}
 	}
 
 	static async Task<SpeechToTextResult> RecognizeWaveFileAsync(string waveFilePath, SpeechToTextOptions options, Action<string> reportPartialResult, CancellationToken cancellationToken)
