@@ -25,8 +25,8 @@ public enum AudioInterruptionMode
 	MixWithOthers = 2,
 
 	/// <summary>
-	/// Other applications reduce their audio volume, for short clips: on iOS/macOS they stay ducked from when the view is created until it is
-	/// disposed, even while paused. On Android this behaves like <see cref="DoNotMix"/>, because ExoPlayer only requests full audio focus.
+	/// Other applications reduce their audio volume while the media plays, which is meant for short clips: on iOS/macOS their audio comes back
+	/// up once the media pauses, stops or ends. On Android this behaves like <see cref="DoNotMix"/>, because ExoPlayer only requests full audio focus.
 	/// </summary>
 	DuckOthers = 3,
 

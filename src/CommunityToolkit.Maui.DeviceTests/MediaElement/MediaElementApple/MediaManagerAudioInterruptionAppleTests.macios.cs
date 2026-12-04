@@ -41,12 +41,12 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		}
 	}
 
-	// iOS adds MixWithOthers to a session that ducks others: ducking implies mixing.
+	// DuckOthers ducks only while the media plays (DuckOthersDucksOnlyWhileTheMediaPlays): a new view mixes until then.
 	[Theory]
 	[InlineData(AudioInterruptionMode.Default, false, (AVAudioSessionCategoryOptions)0)]
 	[InlineData(AudioInterruptionMode.DoNotMix, false, (AVAudioSessionCategoryOptions)0)]
 	[InlineData(AudioInterruptionMode.MixWithOthers, false, AVAudioSessionCategoryOptions.MixWithOthers)]
-	[InlineData(AudioInterruptionMode.DuckOthers, false, AVAudioSessionCategoryOptions.DuckOthers | AVAudioSessionCategoryOptions.MixWithOthers)]
+	[InlineData(AudioInterruptionMode.DuckOthers, false, AVAudioSessionCategoryOptions.MixWithOthers)]
 	[InlineData(AudioInterruptionMode.NonInterrupting, true, (AVAudioSessionCategoryOptions)0)]
 	[InlineData(AudioInterruptionMode.InterruptWhenAudible, false, (AVAudioSessionCategoryOptions)0)]
 	public async Task CreatePlatformViewAppliesTheModeToTheAudioSession(AudioInterruptionMode mode, bool isAmbient, AVAudioSessionCategoryOptions expectedOptions)
@@ -212,6 +212,32 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			manager.Play();
 
 			Assert.Equal(soloAmbient, session.Category.ToString());
+		});
+	}
+
+	// Apple asks to duck other apps' audio only for a few seconds, and ducking lasts until the session is deactivated: the session ducks while
+	// the media plays, so other apps' audio comes back up once it pauses.
+	[Fact]
+	public async Task DuckOthersDucksOnlyWhileTheMediaPlays()
+	{
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+		mediaElement.AudioInterruptionMode = AudioInterruptionMode.DuckOthers;
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			var session = AVAudioSession.SharedInstance();
+			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
+			Assert.Equal(AVAudioSessionCategoryOptions.MixWithOthers, session.CategoryOptions & mixingOptions);
+
+			mediaElement.Play();
+			await WaitUntilAsync(() => mediaElement.CurrentState is MediaElementState.Playing, "The player did not start playing.");
+			Assert.Equal(playback, session.Category.ToString());
+			Assert.Equal(AVAudioSessionCategoryOptions.DuckOthers | AVAudioSessionCategoryOptions.MixWithOthers, session.CategoryOptions & mixingOptions);
+
+			mediaElement.Pause();
+			await WaitUntilAsync(() => mediaElement.CurrentState is MediaElementState.Paused, "The player did not pause.");
+			Assert.Equal(AVAudioSessionCategoryOptions.MixWithOthers, session.CategoryOptions & mixingOptions);
 		});
 	}
 
