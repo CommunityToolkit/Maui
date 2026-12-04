@@ -122,4 +122,183 @@ public class DeclarationCodeFixTests
 	[CultureMemberData(nameof(AddPartialNoFixRows))]
 	public Task AddPartial_OffersNoFixWhenTheResultWouldNotBuildOrWouldChangeTheUsersCode(string cultureName, string source, LanguageVersion languageVersion) =>
 		VerifyNoFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, languageVersion);
+
+	public static TheoryData<string, string, string> AddGetterRows => new()
+	{
+		{
+			CreateHost("\t[BindableProperty]\n\tpublic partial int {|MCTSG020:Number|} { set; }"),
+			CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; }"),
+			"Add a getter to 'Number'"
+		},
+		{
+			CreateHost("\t[BindableProperty]\n\tpublic partial int {|MCTSG020:Icon|} { init; }"),
+			CreateHost("\t[BindableProperty]\n\tpublic partial int Icon { get; init; }"),
+			"Add a getter to 'Icon'"
+		},
+		{
+			CreateHost("\t[BindableProperty]\n\tpublic partial int {|MCTSG020:Item|}\n\t{\n\t\tset; // write only\n\t}"),
+			CreateHost("\t[BindableProperty]\n\tpublic partial int Item\n\t{\n\t\tget;\n\t\tset; // write only\n\t}"),
+			"Add a getter to 'Item'"
+		},
+		{
+			CreateHost("\t[BindableProperty]\n\tpublic partial int {|MCTSG020:Inset|} {set;}"),
+			CreateHost("\t[BindableProperty]\n\tpublic partial int Inset {get; set;}"),
+			"Add a getter to 'Inset'"
+		},
+		{
+			CreateHost("\t[BindableProperty]\n\tpublic partial int {|MCTSG020:Level|} { [System.Obsolete] set; }"),
+			CreateHost("\t[BindableProperty]\n\tpublic partial int Level { get; [System.Obsolete] set; }"),
+			"Add a getter to 'Level'"
+		},
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(AddGetterRows))]
+	public Task AddGetter_InsertsAGetterBeforeTheSetter(string cultureName, string source, string fixedSource, string title) =>
+		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, addGetterKey, title);
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task AddGetter_FixAll_FixesEveryProperty(string cultureName)
+	{
+		var source = CreateHost("\t[BindableProperty]\n\tpublic partial int {|MCTSG020:Number|} { set; }\n\n\t[BindableProperty]\n\tpublic partial int {|MCTSG020:Icon|} { init; }");
+		var fixedSource = CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; }\n\n\t[BindableProperty]\n\tpublic partial int Icon { get; init; }");
+
+		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, addGetterKey, expectedTitle: null);
+	}
+
+	public static TheoryData<string, string, string> RemoveStaticRows => new()
+	{
+		{
+			CreateHost("\t[BindableProperty]\n\tpublic static partial int {|MCTSG017:Number|} { get; set; }"),
+			CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; }"),
+			"Remove 'static' from 'Number'"
+		},
+		{
+			CreateHost("\t[BindableProperty]\n\tinternal static partial int {|MCTSG017:Icon|} { get; set; }"),
+			CreateHost("\t[BindableProperty]\n\tinternal partial int Icon { get; set; }"),
+			"Remove 'static' from 'Icon'"
+		},
+		{
+			CreateHost("\t[BindableProperty] // the number\n\t/* before */ public static partial int {|MCTSG017:Item|} { get; set; } // trailing"),
+			CreateHost("\t[BindableProperty] // the number\n\t/* before */ public partial int Item { get; set; } // trailing"),
+			"Remove 'static' from 'Item'"
+		},
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(RemoveStaticRows))]
+	public Task RemoveStatic_RemovesTheStaticModifierAndKeepsTheRest(string cultureName, string source, string fixedSource, string title) =>
+		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeStaticKey, title);
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task RemoveStatic_FixAll_FixesEveryProperty(string cultureName)
+	{
+		var source = CreateHost("\t[BindableProperty]\n\tpublic static partial int {|MCTSG017:Number|} { get; set; }\n\n\t[BindableProperty]\n\tinternal static partial int {|MCTSG017:Icon|} { get; set; }");
+		var fixedSource = CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; }\n\n\t[BindableProperty]\n\tinternal partial int Icon { get; set; }");
+
+		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeStaticKey, expectedTitle: null);
+	}
+
+	// Without 'partial' the property would still be an MCTSG018 error after 'static' is removed, so the fix waits for the developer to add it.
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task RemoveStatic_OffersNoFixForAPropertyThatIsNotPartial(string cultureName) =>
+		VerifyNoFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, CreateHost("\t[BindableProperty]\n\tpublic static int {|MCTSG017:Number|} { get; set; }"));
+
+	const string creatorAttribute = "[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber))]";
+
+	public static TheoryData<string, string, string> RemoveInitializerRows => new()
+	{
+		{
+			CreateHost($"\t{creatorAttribute}\n\tpublic partial int {{|MCTSG022:Number|}} {{ get; set; }} = 5;\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;"),
+			CreateHost($"\t{creatorAttribute}\n\tpublic partial int Number {{ get; set; }}\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;"),
+			"Remove the initializer of 'Number'"
+		},
+		{
+			CreateHost("\t[BindableProperty(DefaultValueCreatorMethodName = \"CreateIcon\")]\n\tpublic partial int {|MCTSG022:Icon|} { get; set; } = 5; // the default\n\n\tstatic object CreateIcon(BindableObject bindable) => 5;"),
+			CreateHost("\t[BindableProperty(DefaultValueCreatorMethodName = \"CreateIcon\")]\n\tpublic partial int Icon { get; set; } // the default\n\n\tstatic object CreateIcon(BindableObject bindable) => 5;"),
+			"Remove the initializer of 'Icon'"
+		},
+		{
+			CreateHost("\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateIndex))]\n\tpublic partial int {|MCTSG022:Index|}\n\t{\n\t\tget;\n\t\tset;\n\t} = 5;\n\n\tstatic object CreateIndex(BindableObject bindable) => 5;"),
+			CreateHost("\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateIndex))]\n\tpublic partial int Index\n\t{\n\t\tget;\n\t\tset;\n\t}\n\n\tstatic object CreateIndex(BindableObject bindable) => 5;"),
+			"Remove the initializer of 'Index'"
+		},
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(RemoveInitializerRows))]
+	public Task RemoveInitializer_RemovesTheInitializerAndKeepsTheCreator(string cultureName, string source, string fixedSource, string title) =>
+		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeInitializerKey, title);
+
+	public static TheoryData<string, string, string> RemoveCreatorRows => new()
+	{
+		{
+			CreateHost($"\t{creatorAttribute}\n\tpublic partial int {{|MCTSG022:Number|}} {{ get; set; }} = 5;\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;"),
+			CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; } = 5;\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;"),
+			"Remove DefaultValueCreatorMethodName from 'Number' to use its initializer"
+		},
+		{
+			CreateHost("\t[BindableProperty(DefaultValueCreatorMethodName = \"CreateIcon\", DefaultBindingMode = BindingMode.OneWay)]\n\tpublic partial int {|MCTSG022:Icon|} { get; set; } = 5;\n\n\tstatic object CreateIcon(BindableObject bindable) => 5;"),
+			CreateHost("\t[BindableProperty(DefaultBindingMode = BindingMode.OneWay)]\n\tpublic partial int Icon { get; set; } = 5;\n\n\tstatic object CreateIcon(BindableObject bindable) => 5;"),
+			"Remove DefaultValueCreatorMethodName from 'Icon' to use its initializer"
+		},
+		{
+			CreateHost("\t[BindableProperty(DefaultBindingMode = BindingMode.OneWay, DefaultValueCreatorMethodName = nameof(CreateIndex))]\n\tpublic partial int {|MCTSG022:Index|} { get; set; } = 5;\n\n\tstatic object CreateIndex(BindableObject bindable) => 5;"),
+			CreateHost("\t[BindableProperty(DefaultBindingMode = BindingMode.OneWay)]\n\tpublic partial int Index { get; set; } = 5;\n\n\tstatic object CreateIndex(BindableObject bindable) => 5;"),
+			"Remove DefaultValueCreatorMethodName from 'Index' to use its initializer"
+		},
+		{
+			CreateHost("\t[BindableProperty(DefaultBindingMode = BindingMode.OneWay, DefaultValueCreatorMethodName = nameof(CreateItem), PropertyChangedMethodName = nameof(OnItemChanged))]\n\tpublic partial int {|MCTSG022:Item|} { get; set; } = 5;\n\n\tstatic object CreateItem(BindableObject bindable) => 5;\n\n\tstatic void OnItemChanged(BindableObject bindable, object oldValue, object newValue) { }"),
+			CreateHost("\t[BindableProperty(DefaultBindingMode = BindingMode.OneWay, PropertyChangedMethodName = nameof(OnItemChanged))]\n\tpublic partial int Item { get; set; } = 5;\n\n\tstatic object CreateItem(BindableObject bindable) => 5;\n\n\tstatic void OnItemChanged(BindableObject bindable, object oldValue, object newValue) { }"),
+			"Remove DefaultValueCreatorMethodName from 'Item' to use its initializer"
+		},
+		{
+			CreateHost("\t[BindableProperty( DefaultValueCreatorMethodName = nameof(CreateInset) , DefaultBindingMode = BindingMode.OneWay )]\n\tpublic partial int {|MCTSG022:Inset|} { get; set; } = 5;\n\n\tstatic object CreateInset(BindableObject bindable) => 5;"),
+			CreateHost("\t[BindableProperty( DefaultBindingMode = BindingMode.OneWay )]\n\tpublic partial int Inset { get; set; } = 5;\n\n\tstatic object CreateInset(BindableObject bindable) => 5;"),
+			"Remove DefaultValueCreatorMethodName from 'Inset' to use its initializer"
+		},
+		{
+			CreateHost("\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateLevel))] // creator\n\tpublic partial int {|MCTSG022:Level|} { get; set; } = 5;\n\n\tstatic object CreateLevel(BindableObject bindable) => 5;"),
+			CreateHost("\t[BindableProperty] // creator\n\tpublic partial int Level { get; set; } = 5;\n\n\tstatic object CreateLevel(BindableObject bindable) => 5;"),
+			"Remove DefaultValueCreatorMethodName from 'Level' to use its initializer"
+		},
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(RemoveCreatorRows))]
+	public Task RemoveCreator_RemovesTheNamedArgumentAndKeepsTheCreatorMethod(string cultureName, string source, string fixedSource, string title) =>
+		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeCreatorKey, title);
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task InitializerIgnored_FixAllWithRemoveInitializer_FixesEveryProperty(string cultureName)
+	{
+		var source = CreateHost($"\t{creatorAttribute}\n\tpublic partial int {{|MCTSG022:Number|}} {{ get; set; }} = 5;\n\n\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber))]\n\tpublic partial int {{|MCTSG022:Icon|}} {{ get; set; }} = 6;\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;");
+		var fixedSource = CreateHost($"\t{creatorAttribute}\n\tpublic partial int Number {{ get; set; }}\n\n\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber))]\n\tpublic partial int Icon {{ get; set; }}\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;");
+
+		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeInitializerKey, expectedTitle: null);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task InitializerIgnored_FixAllWithRemoveCreator_FixesEveryProperty(string cultureName)
+	{
+		var source = CreateHost($"\t{creatorAttribute}\n\tpublic partial int {{|MCTSG022:Number|}} {{ get; set; }} = 5;\n\n\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber), DefaultBindingMode = BindingMode.OneWay)]\n\tpublic partial int {{|MCTSG022:Icon|}} {{ get; set; }} = 6;\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;");
+		var fixedSource = CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; } = 5;\n\n\t[BindableProperty(DefaultBindingMode = BindingMode.OneWay)]\n\tpublic partial int Icon { get; set; } = 6;\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;");
+
+		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeCreatorKey, expectedTitle: null);
+	}
 }
