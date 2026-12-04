@@ -1094,18 +1094,13 @@ public class PopupServiceTests : BaseViewTest
 
 sealed class GarbageCollectionHeavySelfClosingPopup(GarbageCollectionHeavyMockPageViewModel viewModel, object? result = null) : MockSelfClosingPopup(viewModel, TimeSpan.FromMilliseconds(500), result)
 {
+	// The collection runs while ShowPopupAsync waits for the popup to close, which is when #2703 lost the result. A collection after the
+	// popup has closed cannot: PopupPage raises PopupClosed, which completes ShowPopupAsync, before it raises Closed.
 	protected override void HandlePopupOpened(object? sender, EventArgs e)
 	{
-		GC.Collect(); // Run Garbage Collection before closing the popup
+		GC.Collect();
 
 		base.HandlePopupOpened(sender, e); // Closes the popup
-	}
-
-	protected override void HandlePopupClosed(object? sender, EventArgs e)
-	{
-		base.HandlePopupClosed(sender, e);
-
-		GC.Collect(); // Run Garbage collection again after closing the Popup
 	}
 }
 
