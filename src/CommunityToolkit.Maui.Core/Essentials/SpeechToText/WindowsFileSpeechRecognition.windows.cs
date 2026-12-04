@@ -122,15 +122,12 @@ static class WindowsFileSpeechRecognition
 		var transcript = string.Empty;
 		var completedSource = new TaskCompletionSource<RecognizeCompletedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-		// System.Speech raises the events of one recognition one after another, and RecognizeCompleted last
-		engine.SpeechRecognized += (_, e) =>
+		// System.Speech raises the events of one recognition one after another, so the hypothesis handler never reads the transcript while SpeechRecognized writes it, and RecognizeCompleted comes last
+		engine.SpeechRecognized += (_, e) => transcript = SpeechTranscriptJoiner.AppendTranscript(transcript, e.Result.Text);
+		if (options.ShouldReportPartialResults)
 		{
-			transcript = SpeechTranscriptJoiner.AppendTranscript(transcript, e.Result.Text);
-			if (options.ShouldReportPartialResults)
-			{
-				reportPartialResult(transcript);
-			}
-		};
+			engine.SpeechHypothesized += (_, e) => reportPartialResult(SpeechTranscriptJoiner.AppendTranscript(transcript, e.Result.Text));
+		}
 		engine.RecognizeCompleted += (_, e) => completedSource.TrySetResult(e);
 
 		engine.RecognizeAsync(RecognizeMode.Multiple);
