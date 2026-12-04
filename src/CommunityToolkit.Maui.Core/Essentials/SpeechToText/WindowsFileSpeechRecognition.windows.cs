@@ -64,15 +64,18 @@ static class WindowsFileSpeechRecognition
 	// Unsupported audio throws, as on Android.
 	static async Task TranscodeToSpeechWaveFileAsync(string audioFilePath, string workingDirectory, CancellationToken cancellationToken)
 	{
-		var audioFile = await RunToEndAsync(StorageFile.GetFileFromPathAsync(audioFilePath), cancellationToken).ConfigureAwait(false);
 		var workingFolder = await RunToEndAsync(StorageFolder.GetFolderFromPathAsync(workingDirectory), cancellationToken).ConfigureAwait(false);
 		var waveFile = await RunToEndAsync(workingFolder.CreateFileAsync(waveFileName, CreationCollisionOption.ReplaceExisting), cancellationToken).ConfigureAwait(false);
 
 		var profile = MediaEncodingProfile.CreateWav(AudioEncodingQuality.Low);
 		profile.Audio = AudioEncodingProperties.CreatePcm(targetSampleRate, targetChannelCount, targetBitsPerSample);
 
+		// Media Foundation kept the copied MP3 open after the transcode when it read it through a StorageFile stream, so it reads the copy only through this stream
+		using var audioFileStream = new FileStream(audioFilePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+		using var waveStream = await RunToEndAsync(waveFile.OpenAsync(FileAccessMode.ReadWrite), cancellationToken).ConfigureAwait(false);
+
 		var transcoder = new MediaTranscoder();
-		var preparedTranscode = await RunToEndAsync(transcoder.PrepareFileTranscodeAsync(audioFile, waveFile, profile), cancellationToken).ConfigureAwait(false);
+		var preparedTranscode = await RunToEndAsync(transcoder.PrepareStreamTranscodeAsync(audioFileStream.AsRandomAccessStream(), waveStream, profile), cancellationToken).ConfigureAwait(false);
 		if (!preparedTranscode.CanTranscode)
 		{
 			throw new NotSupportedException($"The audio format of the stream is not supported ({preparedTranscode.FailureReason})");
