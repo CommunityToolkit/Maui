@@ -8,6 +8,7 @@ using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Editing;
 using Microsoft.CodeAnalysis.Simplification;
 using static Microsoft.CodeAnalysis.CSharp.SyntaxFactory;
 
@@ -26,9 +27,11 @@ public sealed class ObservablePropertyCodeFixProvider : CodeFixProvider
 	const string notifyPropertyChangedAttributeMetadataName = mvvmNamespace + ".INotifyPropertyChangedAttribute";
 	const AttributeTargets propertyAttributeTarget = AttributeTargets.Property;
 
+	static readonly SyntaxAnnotation observablePropertyNameAnnotation = new("MCTSG037:ObservablePropertyName");
+
 	public override ImmutableArray<string> FixableDiagnosticIds { get; } = [BindablePropertyGeneratorDiagnostics.BindablePropertyHostIsNotBindableObject.Id];
 
-	public override FixAllProvider GetFixAllProvider() => SyntaxEditorFixAllProvider.Create(ApplyFix);
+	public override FixAllProvider GetFixAllProvider() => SyntaxEditorFixAllProvider.Create(ApplyFix, AddImportAndSimplifyNamesAsync);
 
 	public override async Task RegisterCodeFixesAsync(CodeFixContext context)
 	{
@@ -50,7 +53,7 @@ public sealed class ObservablePropertyCodeFixProvider : CodeFixProvider
 			context.RegisterCodeFix(
 				CodeAction.Create(
 					title,
-					cancellationToken => SyntaxEditorFixAllProvider.EditDocumentAsync(context.Document, [diagnostic], BindablePropertyEquivalenceKeys.UseObservableProperty, ApplyFix, cancellationToken),
+					cancellationToken => SyntaxEditorFixAllProvider.EditDocumentAsync(context.Document, [diagnostic], BindablePropertyEquivalenceKeys.UseObservableProperty, ApplyFix, cancellationToken, AddImportAndSimplifyNamesAsync),
 					BindablePropertyEquivalenceKeys.UseObservableProperty),
 				diagnostic);
 		}
@@ -76,8 +79,15 @@ public sealed class ObservablePropertyCodeFixProvider : CodeFixProvider
 	{
 		var observablePropertyName = ParseName($"{mvvmNamespace}.ObservableProperty")
 			.WithTriviaFrom(attribute.Name)
-			.WithAdditionalAnnotations(Simplifier.Annotation, Simplifier.AddImportsAnnotation);
+			.WithAdditionalAnnotations(observablePropertyNameAnnotation, Simplifier.Annotation);
 		return attribute.WithName(observablePropertyName);
+	}
+
+	// The code action does not run the Simplifier's import step itself for names that carry no symbol annotation, so the using directive is added here.
+	static async Task<Document> AddImportAndSimplifyNamesAsync(Document document, CancellationToken cancellationToken)
+	{
+		var documentWithImport = await ImportAdder.AddImportsAsync(document, observablePropertyNameAnnotation, cancellationToken: cancellationToken).ConfigureAwait(false);
+		return await Simplifier.ReduceAsync(documentWithImport, Simplifier.Annotation, cancellationToken: cancellationToken).ConfigureAwait(false);
 	}
 
 	static bool IsFixApplicable(PropertyDeclarationSyntax property, SemanticModel semanticModel, CancellationToken cancellationToken)

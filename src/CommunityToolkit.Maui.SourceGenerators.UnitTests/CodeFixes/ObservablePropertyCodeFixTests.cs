@@ -50,7 +50,7 @@ public class ObservablePropertyCodeFixTests
 		},
 		{
 			CreateViewModel("\t[BindableProperty]\n\tpublic partial string {|MCTSG037:Name|} { get; set; }", "[CommunityToolkit.Mvvm.ComponentModel.ObservableObject]\npublic partial class MainViewModel"),
-			CreateFixedViewModel("\t[ObservableProperty]\n\tpublic partial string Name { get; set; }", "[ObservableObject]\npublic partial class MainViewModel"),
+			CreateFixedViewModel("\t[ObservableProperty]\n\tpublic partial string Name { get; set; }", "[CommunityToolkit.Mvvm.ComponentModel.ObservableObject]\npublic partial class MainViewModel"),
 			"Use [ObservableProperty] for 'Name'"
 		},
 		{
