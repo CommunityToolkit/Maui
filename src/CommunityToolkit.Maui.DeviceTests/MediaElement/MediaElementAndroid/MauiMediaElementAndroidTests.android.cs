@@ -823,7 +823,7 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		{
 			if (waited.ElapsedMilliseconds > timeout)
 			{
-				Assert.Fail($"The system bars never stayed {(visible ? "visible" : "hidden")}.");
+				Assert.Fail($"The system bars never stayed {(visible ? "visible" : "hidden")} ({DescribeSystemBarsState(window)}).");
 			}
 
 			if (AreSystemBarsVisible(window) != visible)
@@ -832,6 +832,70 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 			}
 
 			await Task.Delay(25);
+		}
+	}
+
+	static string DescribeSystemBarsState(AWindow window)
+	{
+		var windowFocus = $"window focused: {window.DecorView.HasWindowFocus}";
+		return OperatingSystem.IsAndroidVersionAtLeast(30)
+			? windowFocus
+			: string.Create(System.Globalization.CultureInfo.InvariantCulture, $"system UI visibility 0x{(int)window.DecorView.SystemUiFlags:X}, {windowFocus}");
+	}
+
+	// Before Android 11 the system reports every change of the bars back to the window in order, and a late report of an earlier show
+	// clears a hide made after it. Nothing else sets the low-profile bit, so once its report arrives every earlier report has arrived too.
+	static async Task WaitUntilTheSystemUiHasCaughtUpAsync(AWindow window)
+	{
+		if (OperatingSystem.IsAndroidVersionAtLeast(30))
+		{
+			return;
+		}
+
+		const int reportTimeout = 5000;
+		var decorView = window.DecorView;
+		var isLowProfileWanted = true;
+		var lowProfileReported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		void OnSystemUiVisibilityChange(object? sender, AView.SystemUiVisibilityChangeEventArgs e)
+		{
+			if (((SystemUiFlags)(int)e.Visibility).HasFlag(SystemUiFlags.LowProfile) == isLowProfileWanted)
+			{
+				lowProfileReported.TrySetResult();
+			}
+		}
+
+		async Task SetLowProfileAndWaitForItsReportAsync(bool isLowProfile)
+		{
+			isLowProfileWanted = isLowProfile;
+			lowProfileReported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			decorView.SystemUiFlags = isLowProfile
+				? decorView.SystemUiFlags | SystemUiFlags.LowProfile
+				: decorView.SystemUiFlags & ~SystemUiFlags.LowProfile;
+
+			var completed = await Task.WhenAny(lowProfileReported.Task, Task.Delay(reportTimeout));
+			if (completed != lowProfileReported.Task)
+			{
+				Assert.Fail($"The system UI never reported the low-profile change ({DescribeSystemBarsState(window)}).");
+			}
+		}
+
+		// One listener for both changes: the system only reports to a window with a listener or whose own bits it changed.
+		decorView.SystemUiVisibilityChange += OnSystemUiVisibilityChange;
+		try
+		{
+			await SetLowProfileAndWaitForItsReportAsync(true);
+			await SetLowProfileAndWaitForItsReportAsync(false);
+		}
+		finally
+		{
+			decorView.SystemUiVisibilityChange -= OnSystemUiVisibilityChange;
+
+			// A low-profile bit left by a timed-out report would make the next test's first change a no-op that is never reported.
+			if (decorView.SystemUiFlags.HasFlag(SystemUiFlags.LowProfile))
+			{
+				decorView.SystemUiFlags &= ~SystemUiFlags.LowProfile;
+			}
 		}
 	}
 
@@ -871,6 +935,7 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		else
 		{
 			window.DecorView.SystemUiFlags = SystemUiFlags.Visible;
+			await WaitUntilTheSystemUiHasCaughtUpAsync(window);
 		}
 
 		await WaitUntilSystemBarsAsync(window, visible: true, timeout);
@@ -885,6 +950,7 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		}
 		else
 		{
+			await WaitUntilTheSystemUiHasCaughtUpAsync(window);
 			window.DecorView.SystemUiFlags = SystemUiFlags.Fullscreen | SystemUiFlags.HideNavigation;
 			await WaitUntilSystemBarsAsync(window, visible: false);
 		}
