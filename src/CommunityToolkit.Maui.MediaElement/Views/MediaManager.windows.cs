@@ -568,6 +568,11 @@ partial class MediaManager : IDisposable
 		Player.MediaPlayer.IsLoopingEnabled = MediaElement.ShouldLoopPlayback;
 	}
 
+	protected virtual partial void PlatformUpdateAudioInterruptionMode()
+	{
+		return;
+	}
+
 	/// <summary>
 	/// Releases the unmanaged resources used by the <see cref="MediaManager"/> and optionally releases the managed resources.
 	/// </summary>
