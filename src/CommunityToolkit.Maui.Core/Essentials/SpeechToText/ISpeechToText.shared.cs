@@ -75,8 +75,11 @@ public interface ISpeechToText : IAsyncDisposable
 	/// So <see cref="SpeechToText"/> throws <see cref="FeatureNotSupportedException"/> for audio longer than one minute: split longer audio, or use <see cref="OfflineSpeechToText"/>.
 	/// </para>
 	/// <para>
-	/// Windows recognizes the stream with System.Speech for both implementations, which needs the speech language of <see cref="SpeechToTextOptions.Culture"/> to be installed.
-	/// Trimmed apps must set <c>BuiltInComInteropSupport</c> to <see langword="true"/>, and NativeAOT does not support it.
+	/// Windows recognizes the stream with System.Speech for both implementations. It needs no microphone permission.
+	/// System.Speech uses only the desktop speech recognizers installed on the PC, which exist for a few languages (en-US, en-GB, de-DE, es-ES, fr-FR, ja-JP, zh-CN and zh-TW), not the recognizers of the Windows speech language packs.
+	/// A <see cref="SpeechToTextOptions.Culture"/> with the same language as an installed recognizer falls back to it (en-AU to en-US).
+	/// Desktop dictation is less accurate than speech recognition on Android, iOS and Mac Catalyst, and the desktop recognizers belong to Windows Speech Recognition, which Microsoft has deprecated.
+	/// Trimmed apps must set <c>BuiltInComInteropSupport</c> to <see langword="true"/>, otherwise the returned <see cref="Task"/> faults with <see cref="NotSupportedException"/>; NativeAOT does not support it.
 	/// </para>
 	/// </remarks>
 	/// <param name="stream">The audio stream to recognize.</param>

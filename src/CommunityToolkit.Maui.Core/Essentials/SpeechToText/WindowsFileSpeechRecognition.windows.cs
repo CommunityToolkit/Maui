@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Speech.AudioFormat;
 using System.Speech.Recognition;
@@ -25,9 +24,9 @@ static class WindowsFileSpeechRecognition
 		cancellationToken.ThrowIfCancellationRequested();
 		OfflineSpeechToTextImplementation.ThrowIfBuiltInComInteropIsDisabled();
 
-		if (!IsRecognizerInstalled(options.Culture))
+		if (!InstalledRecognizerCultureMatcher.IsSupported(options.Culture, SpeechRecognitionEngine.InstalledRecognizers().Select(static recognizer => recognizer.Culture)))
 		{
-			return SpeechToTextResult.Failed(new NotSupportedException($"No speech recognizer is installed for culture '{options.Culture.Name}'. Install its speech language pack in the Windows settings."));
+			return SpeechToTextResult.Failed(new NotSupportedException($"Windows has no desktop speech recognizer for culture '{options.Culture.Name}' or its language"));
 		}
 
 		var workingDirectory = Directory.CreateTempSubdirectory("CommunityToolkit.Maui.SpeechToText.").FullName;
@@ -46,20 +45,6 @@ static class WindowsFileSpeechRecognition
 		{
 			DeleteWorkingDirectory(workingDirectory);
 		}
-	}
-
-	// SpeechRecognitionEngine(CultureInfo) throws ArgumentException for a culture with no installed recognizer
-	static bool IsRecognizerInstalled(CultureInfo culture)
-	{
-		foreach (var recognizerInfo in SpeechRecognitionEngine.InstalledRecognizers())
-		{
-			if (string.Equals(recognizerInfo.Culture.Name, culture.Name, StringComparison.OrdinalIgnoreCase))
-			{
-				return true;
-			}
-		}
-
-		return false;
 	}
 
 	// Unsupported audio throws, as on Android.
