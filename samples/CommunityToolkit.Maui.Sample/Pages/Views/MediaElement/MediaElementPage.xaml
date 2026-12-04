@@ -132,6 +132,7 @@
                     <Label VerticalOptions="Center" Text="Audio Interruption:" />
                     <Picker
                         x:Name="AudioInterruptionPicker"
+                        SemanticProperties.Description="Audio interruption mode"
                         SelectedIndexChanged="OnAudioInterruptionModeChanged" />
                 </HorizontalStackLayout>
                 <HorizontalStackLayout Padding="0,0,0,10">

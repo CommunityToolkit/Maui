@@ -414,8 +414,9 @@ public partial class MediaManager : IDisposable
 			return;
 		}
 
+		// A volume of 0 is always applied: InterruptWhenAudible treats it as silent, so the player must be silent too
 		var volumeDiff = Math.Abs(Player.Volume - MediaElement.Volume);
-		if (volumeDiff > 0.01)
+		if (volumeDiff > 0.01 || MediaElement.Volume is 0.0)
 		{
 			Player.Volume = (float)MediaElement.Volume;
 		}
@@ -644,23 +645,27 @@ public partial class MediaManager : IDisposable
 
 	void ApplyAudioInterruptionMode()
 	{
-		var (category, options) = MediaElement.AudioInterruptionMode switch
+		AVAudioSessionCategoryOptions? options;
+		(var category, options) = MediaElement.AudioInterruptionMode switch
 		{
+			// Default makes MediaElement's call from before AudioInterruptionMode existed, which passes no options: on Mac Catalyst and older iOS
+			// that keeps options the app set itself, such as MixWithOthers, and passing them would change what existing apps hear
+			Core.AudioInterruptionMode.Default => (AVAudioSessionCategory.Playback, null),
 			Core.AudioInterruptionMode.MixWithOthers => (AVAudioSessionCategory.Playback, AVAudioSessionCategoryOptions.MixWithOthers),
 			Core.AudioInterruptionMode.DuckOthers => (AVAudioSessionCategory.Playback, AVAudioSessionCategoryOptions.DuckOthers | AVAudioSessionCategoryOptions.MixWithOthers),
 			Core.AudioInterruptionMode.NonInterrupting => (AVAudioSessionCategory.Ambient, (AVAudioSessionCategoryOptions)0),
 			Core.AudioInterruptionMode.InterruptWhenAudible when !IsAudible => (AVAudioSessionCategory.Ambient, (AVAudioSessionCategoryOptions)0),
-			_ => (AVAudioSessionCategory.Playback, (AVAudioSessionCategoryOptions)0),
+			_ => (AVAudioSessionCategory.Playback, (AVAudioSessionCategoryOptions?)0),
 		};
 
 		SetAudioSessionCategory(category, options);
 	}
 
-	// The options are always passed: SetCategory without them keeps the previous call's options on Mac Catalyst and older iOS
-	void SetAudioSessionCategory(AVAudioSessionCategory category, AVAudioSessionCategoryOptions options)
+	// Every mode but Default passes its options: SetCategory without them keeps the previous call's options on Mac Catalyst and older iOS
+	void SetAudioSessionCategory(AVAudioSessionCategory category, AVAudioSessionCategoryOptions? options)
 	{
 		var avSession = AVAudioSession.SharedInstance();
-		var error = avSession.SetCategory(category, options);
+		var error = options is { } categoryOptions ? avSession.SetCategory(category, categoryOptions) : avSession.SetCategory(category);
 		if (error is null && category is AVAudioSessionCategory.Playback)
 		{
 			error = avSession.SetActive(true);

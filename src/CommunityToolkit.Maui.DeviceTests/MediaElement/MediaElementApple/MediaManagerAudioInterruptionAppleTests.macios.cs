@@ -89,6 +89,53 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	// Default must leave existing apps unchanged, including options an app set itself. What SetCategory(Playback) without options does to them
+	// differs between OS versions, so the test measures it on this device.
+	[Fact]
+	public async Task DefaultModeKeepsTheAudioSessionOptionsAsBeforeAudioInterruptionModeExisted()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var session = AVAudioSession.SharedInstance();
+			session.SetCategory(AVAudioSessionCategory.Playback, AVAudioSessionCategoryOptions.MixWithOthers);
+			session.SetCategory(AVAudioSessionCategory.Playback);
+			var expectedOptions = session.CategoryOptions;
+
+			session.SetCategory(AVAudioSessionCategory.Playback, AVAudioSessionCategoryOptions.MixWithOthers);
+			var mediaElement = CreateMediaElement();
+			using var manager = CreateManager(mediaElement);
+			manager.CreatePlatformView();
+
+			Assert.Equal(AudioInterruptionMode.Default, mediaElement.AudioInterruptionMode);
+			Assert.Equal(playback, session.Category.ToString());
+			Assert.Equal(expectedOptions, session.CategoryOptions);
+		});
+	}
+
+	[Fact]
+	public async Task VolumeOfZeroSilencesThePlayerEvenWithinTheVolumeTolerance()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var session = ResetAudioSession();
+			var mediaElement = CreateMediaElement();
+			mediaElement.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible;
+			mediaElement.Volume = 0.005;
+			using var manager = CreateManager(mediaElement);
+			var (player, _) = manager.CreatePlatformView();
+
+			mediaElement.Volume = 0;
+			manager.UpdateVolume();
+
+			Assert.Equal(0f, player.Volume);
+			Assert.Equal(ambient, session.Category.ToString());
+		});
+	}
+
 	[Fact]
 	public async Task InterruptWhenAudibleFollowsMuteAndVolume()
 	{
