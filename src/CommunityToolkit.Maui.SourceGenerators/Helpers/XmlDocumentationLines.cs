@@ -1,3 +1,5 @@
+using Microsoft.CodeAnalysis.CSharp;
+
 namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 
 static class XmlDocumentationLines
@@ -30,6 +32,7 @@ static class XmlDocumentationLines
 			.Replace('\u2028', '\n')
 			.Replace('\u2029', '\n')
 			.Split('\n');
+		var rewrittenLines = new List<string>(lines.Length);
 		var isInsideBlockComment = false;
 		for (var i = 0; i < lines.Length; i++)
 		{
@@ -37,25 +40,73 @@ static class XmlDocumentationLines
 			if (isInsideBlockComment)
 			{
 				isInsideBlockComment = !trimmedLine.Contains("*/", StringComparison.Ordinal);
+				rewrittenLines.Add(lines[i]);
 				continue;
 			}
 
 			if (trimmedLine.StartsWith("/*", StringComparison.Ordinal))
 			{
 				isInsideBlockComment = !trimmedLine.Contains("*/", StringComparison.Ordinal);
-				continue;
+				rewrittenLines.Add(lines[i]);
 			}
-
-			if (trimmedLine.StartsWith("[", StringComparison.Ordinal))
+			else if (trimmedLine.StartsWith("[", StringComparison.Ordinal))
 			{
-				lines[i] = rewriteAttributeLine(lines[i]);
+				var lastLineIndex = FindLastLineOfAttributeList(lines, i);
+				var attributeListText = string.Join("\n", lines, i, lastLineIndex - i + 1);
+				var rewrittenAttributeList = rewriteAttributeLine(attributeListText);
+				if (lastLineIndex == i || rewrittenAttributeList.Length is not 0)
+				{
+					rewrittenLines.Add(rewrittenAttributeList);
+				}
+
+				i = lastLineIndex;
 			}
 			else if (prefixCommentlessLines && trimmedLine.Length is not 0 && !trimmedLine.StartsWith("//", StringComparison.Ordinal) && trimmedLine[0] is not '#')
 			{
-				lines[i] = $"/// {trimmedLine}";
+				rewrittenLines.Add($"/// {trimmedLine}");
+			}
+			else
+			{
+				rewrittenLines.Add(lines[i]);
 			}
 		}
 
-		return string.Join("\n", lines);
+		return string.Join("\n", rewrittenLines);
+	}
+
+	// A list that never closes keeps only its first line as the attribute, as before.
+	static int FindLastLineOfAttributeList(string[] lines, int firstLineIndex)
+	{
+		var openBrackets = 0;
+		var text = string.Empty;
+		for (var i = firstLineIndex; i < lines.Length; i++)
+		{
+			text = i == firstLineIndex ? lines[i] : $"{text}\n{lines[i]}";
+			openBrackets = CountOpenBrackets(text);
+			if (openBrackets <= 0)
+			{
+				return i;
+			}
+		}
+
+		return firstLineIndex;
+	}
+
+	static int CountOpenBrackets(string text)
+	{
+		var openBrackets = 0;
+		foreach (var token in SyntaxFactory.ParseTokens(text))
+		{
+			if (token.Kind() is SyntaxKind.OpenBracketToken)
+			{
+				openBrackets++;
+			}
+			else if (token.Kind() is SyntaxKind.CloseBracketToken)
+			{
+				openBrackets--;
+			}
+		}
+
+		return openBrackets;
 	}
 }

@@ -49,6 +49,8 @@ public class AttachedDocumentationAttributeLineQualificationTests
 	public static TheoryData<string, string, string> AttributeLinesThatNeedFileScopedUsings { get; } = new()
 	{
 		{ """[Obsolete(\"x\")]""", "using System;", "System.ObsoleteAttribute" },
+		{ """[Obsolete(\n\"x\")]""", "using System;", "System.ObsoleteAttribute" },
+		{ """[Obsolete(\"a\"),\n EditorBrowsable(EditorBrowsableState.Never)]""", "using System; using System.ComponentModel;", "System.ComponentModel.EditorBrowsableAttribute" },
 		{ "[EditorBrowsable(EditorBrowsableState.Never)]", "using System.ComponentModel;", "System.ComponentModel.EditorBrowsableAttribute" },
 		{ "[Marker]", "using Probe.Markers;", "Probe.Markers.MarkerAttribute" },
 		{ """[Old(\"x\")]""", "using Old = System.ObsoleteAttribute;", "System.ObsoleteAttribute" },
@@ -58,6 +60,7 @@ public class AttachedDocumentationAttributeLineQualificationTests
 	public static TheoryData<string, string, string> AttributeLinesTheGeneratedFileCanResolve { get; } = new()
 	{
 		{ """[global::System.Obsolete(\"x\")]""", "using System;", "System.ObsoleteAttribute" },
+		{ """[global::System.Obsolete(\n\"x\")]""", string.Empty, "System.ObsoleteAttribute" },
 		{ "[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]", "using System.ComponentModel;", "System.ComponentModel.EditorBrowsableAttribute" },
 		{ "[global::Probe.Markers.Marker]", string.Empty, "Probe.Markers.MarkerAttribute" },
 	};
@@ -107,6 +110,26 @@ public class AttachedDocumentationAttributeLineQualificationTests
 	public void AttributeLineNamingFileLocalType_IsReportedOnTheArgumentAndLeftOutOfTheGeneratedFile(string cultureName, string optionName)
 	{
 		var source = fileLocalMarkerSourceTemplate.Replace("OPTION", optionName, StringComparison.Ordinal);
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id is generatorCrashedId or analyzerCrashedId), FormatReport(result));
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error && IsGeneratedFile(diagnostic.FilePath));
+
+		var reported = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG040");
+		Assert.Equal(DiagnosticSeverity.Error, reported.Severity);
+		Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, reported.FilePath);
+		Assert.Equal(GetFirstLineContaining(source, $"{optionName} ="), reported.LineSpan.Start.Line);
+		Assert.Contains("FileLocalMarker", reported.Text, StringComparison.Ordinal);
+		Assert.DoesNotContain("FileLocalMarker", result.GetSource("Host.g.cs"), StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(DocumentationOptionNames))]
+	public void MultilineAttributeLineNamingFileLocalTypeOnContinuationLine_IsReportedOnTheArgument(string cultureName, string optionName)
+	{
+		var source = fileLocalMarkerSourceTemplate
+			.Replace("[FileLocalMarker]", """[System.Obsolete(\"a\"),\n FileLocalMarker]""", StringComparison.Ordinal)
+			.Replace("OPTION", optionName, StringComparison.Ordinal);
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
 		Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id is generatorCrashedId or analyzerCrashedId), FormatReport(result));
