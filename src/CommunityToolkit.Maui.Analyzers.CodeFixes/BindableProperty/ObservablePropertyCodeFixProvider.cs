@@ -67,7 +67,7 @@ public sealed class ObservablePropertyCodeFixProvider : CodeFixProvider
 		if (!BindablePropertyEquivalenceKeys.IsKeyOfDiagnostic(session.EquivalenceKey, diagnostic.Id)
 			|| FindProperty(session.OriginalRoot, diagnostic) is not PropertyDeclarationSyntax property
 			|| !IsFixApplicable(property, session.SemanticModel, session.CancellationToken)
-			|| FindBindablePropertyAttribute(property, session.SemanticModel) is not AttributeSyntax attribute)
+			|| FindBindablePropertyAttribute(property, session.SemanticModel, session.CancellationToken) is not AttributeSyntax attribute)
 		{
 			return;
 		}
@@ -94,14 +94,31 @@ public sealed class ObservablePropertyCodeFixProvider : CodeFixProvider
 	{
 		// [ObservableProperty] on a non-partial property is not a feature of the MVVM Toolkit, and it has no equivalent for the attribute's options.
 		if (!property.Modifiers.Any(SyntaxKind.PartialKeyword)
+			|| !IsPropertyShapeSupportedByObservableProperty(property)
 			|| semanticModel.GetDeclaredSymbol(property, cancellationToken) is not IPropertySymbol propertySymbol
-			|| FindBindablePropertyAttribute(property, semanticModel) is not AttributeSyntax attribute
+			|| FindBindablePropertyAttribute(property, semanticModel, cancellationToken) is not AttributeSyntax attribute
 			|| attribute.ArgumentList?.Arguments.Count > 0)
 		{
 			return false;
 		}
 
 		return CanObservablePropertyBeAppliedToProperties(semanticModel.Compilation) && IsObservableObject(propertySymbol.ContainingType);
+	}
+
+	// The MVVM Toolkit generator needs a non-static partial property with a plain getter and a settable setter, on C# 14 or newer, and writes no implementing part otherwise.
+	static bool IsPropertyShapeSupportedByObservableProperty(PropertyDeclarationSyntax property)
+	{
+		if (property.Modifiers.Any(SyntaxKind.StaticKeyword)
+			|| property.AccessorList is not AccessorListSyntax accessorList
+			|| accessorList.Accessors.Count != 2
+			|| accessorList.Accessors.Any(static accessor => accessor.Body is not null || accessor.ExpressionBody is not null))
+		{
+			return false;
+		}
+
+		return accessorList.Accessors.Any(SyntaxKind.GetAccessorDeclaration)
+			&& accessorList.Accessors.Any(SyntaxKind.SetAccessorDeclaration)
+			&& BindablePropertyRules.IsCSharp14OrNewer(property.SyntaxTree);
 	}
 
 	// Before MVVM Toolkit 8.4 the attribute is for fields only.
@@ -131,11 +148,11 @@ public sealed class ObservablePropertyCodeFixProvider : CodeFixProvider
 		return false;
 	}
 
-	static AttributeSyntax? FindBindablePropertyAttribute(PropertyDeclarationSyntax property, SemanticModel semanticModel)
+	static AttributeSyntax? FindBindablePropertyAttribute(PropertyDeclarationSyntax property, SemanticModel semanticModel, CancellationToken cancellationToken)
 	{
 		foreach (var attribute in property.AttributeLists.SelectMany(static list => list.Attributes))
 		{
-			if (semanticModel.GetSymbolInfo(attribute).Symbol?.ContainingType is INamedTypeSymbol attributeType && SymbolMatching.IsNamedType(attributeType, SymbolMatching.BindablePropertyAttributeMetadataName))
+			if (semanticModel.GetSymbolInfo(attribute, cancellationToken).Symbol?.ContainingType is INamedTypeSymbol attributeType && SymbolMatching.IsNamedType(attributeType, SymbolMatching.BindablePropertyAttributeMetadataName))
 			{
 				return attribute;
 			}

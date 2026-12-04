@@ -103,6 +103,9 @@ public class ObservablePropertyCodeFixTests
 		{ CreateViewModel("\t[BindableProperty(PropertyChangedMethodName = nameof(OnNameChanged))]\n\tpublic partial string {|MCTSG037:Name|} { get; set; }\n\n\tstatic void OnNameChanged(Microsoft.Maui.Controls.BindableObject bindable, object oldValue, object newValue) { }"), modernAttributeStubs },
 		{ CreateViewModel("\t[BindableProperty]\n\tpublic partial string {|MCTSG037:Name|} { get; set; }", "public partial class MainViewModel"), modernAttributeStubs },
 		{ CreateViewModel("\t[BindableProperty]\n\tpublic partial string {|MCTSG037:Name|} { get; set; }"), fieldOnlyAttributeStubs },
+		{ CreateViewModel("\t[BindableProperty]\n\tpublic partial string {|MCTSG037:Name|} { get; }", implementingMembers: "\tpublic partial string Name { get => \"\"; }"), modernAttributeStubs },
+		{ CreateViewModel("\t[BindableProperty]\n\tpublic partial string {|MCTSG037:Name|} { get; init; }", implementingMembers: "\tpublic partial string Name { get => \"\"; init { } }"), modernAttributeStubs },
+		{ CreateViewModel("\t[BindableProperty]\n\tpublic static partial string {|MCTSG037:Name|} { get; set; }", implementingMembers: "\tpublic static partial string Name { get => \"\"; set { } }"), modernAttributeStubs },
 		{ CreateViewModel("\t[BindableProperty]\n\tpublic string {|MCTSG037:Name|} { get; set; } = \"\";", implementingMembers: "\tpublic string Other { get; set; } = \"\";"), modernAttributeStubs },
 	};
 
@@ -118,9 +121,16 @@ public class ObservablePropertyCodeFixTests
 	public Task HostIsNotBindableObject_OffersNoFixWithoutTheMvvmToolkit(string cultureName) =>
 		VerifyNoFixAsync<ObservablePropertyCodeFixProvider>(cultureName, $"{HostHeader}public partial class MainViewModel\n{{\n\t[BindableProperty]\n\tpublic partial string {{|MCTSG037:Name|}} {{ get; set; }}\n}}\n\npartial class MainViewModel\n{{\n\tpublic partial string Name {{ get => \"\"; set {{ }} }}\n}}\n");
 
-	static Task VerifyNoFixWithOtherDocumentsAsync(string cultureName, string source, string mvvmStubs)
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task HostIsNotBindableObject_OffersNoFixUnderCSharp13(string cultureName) =>
+		VerifyNoFixWithOtherDocumentsAsync(cultureName, CreateViewModel("\t[BindableProperty]\n\tpublic partial string {|MCTSG037:Name|} { get; set; }"), modernAttributeStubs, LanguageVersion.CSharp13);
+
+	static Task VerifyNoFixWithOtherDocumentsAsync(string cultureName, string source, string mvvmStubs, LanguageVersion languageVersion = LanguageVersion.Preview)
 	{
-		var test = new BindablePropertyCodeFixTest<ObservablePropertyCodeFixProvider>(cultureName, LanguageVersion.Preview)
+		var test = new BindablePropertyCodeFixTest<ObservablePropertyCodeFixProvider>(cultureName, languageVersion)
 		{
 			TestCode = source,
 			FixedCode = source,

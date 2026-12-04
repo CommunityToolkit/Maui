@@ -48,7 +48,8 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 
 			foreach (var equivalenceKey in GetEquivalenceKeys(diagnostic.Id))
 			{
-				if (!IsFixApplicable(equivalenceKey, property, semanticModel, context.CancellationToken))
+				if (!IsFixApplicable(equivalenceKey, property, semanticModel, context.CancellationToken)
+					|| IsRepeatOfClosestAccessibilityAction(equivalenceKey, GetDeclaredAccessibility(property, semanticModel, context.CancellationToken)))
 				{
 					continue;
 				}
@@ -79,7 +80,7 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 	static string GetTitle(string equivalenceKey, PropertyDeclarationSyntax property, SemanticModel semanticModel, CancellationToken cancellationToken)
 	{
 		var propertyName = property.Identifier.ValueText;
-		if (TryGetTargetAccessibility(equivalenceKey, GetDeclaredAccessibility(property, semanticModel, cancellationToken), out var targetAccessibility))
+		if (GetTargetAccessibility(equivalenceKey, GetDeclaredAccessibility(property, semanticModel, cancellationToken)) is Accessibility targetAccessibility and not Accessibility.NotApplicable)
 		{
 			return string.Format(CultureInfo.CurrentCulture, CodeFixResources.MakeBindablePropertyAccessibleTitle, propertyName, BindablePropertyRules.GetAccessibilityDisplayText(targetAccessibility));
 		}
@@ -107,12 +108,12 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 	{
 		BindablePropertyEquivalenceKeys.MakeClosestSupportedAccessibility or BindablePropertyEquivalenceKeys.MakePublic or BindablePropertyEquivalenceKeys.MakeInternal or BindablePropertyEquivalenceKeys.MakeProtectedInternal => IsMakeAccessibleApplicable(equivalenceKey, property, semanticModel, cancellationToken),
 		BindablePropertyEquivalenceKeys.ImplementImplicitly => IsImplementImplicitlyApplicable(property, semanticModel, cancellationToken),
-		BindablePropertyEquivalenceKeys.CallBase => IsCallBaseApplicable(property, semanticModel),
+		BindablePropertyEquivalenceKeys.CallBase => IsCallBaseApplicable(property, semanticModel, cancellationToken),
 		BindablePropertyEquivalenceKeys.RemoveStatic => IsRemoveStaticApplicable(property),
 		BindablePropertyEquivalenceKeys.AddPartial => IsAddPartialApplicable(property),
 		BindablePropertyEquivalenceKeys.AddGetter => IsAddGetterApplicable(property),
 		BindablePropertyEquivalenceKeys.RemoveInitializer => property.Initializer is not null && property.AccessorList is not null,
-		BindablePropertyEquivalenceKeys.RemoveCreator => FindBindablePropertyAttributeWithCreator(property, semanticModel) is not null,
+		BindablePropertyEquivalenceKeys.RemoveCreator => FindBindablePropertyAttributeWithCreator(property, semanticModel, cancellationToken) is not null,
 		_ => false
 	};
 
@@ -125,22 +126,20 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 		_ => Accessibility.Internal
 	};
 
-	static bool TryGetTargetAccessibility(string equivalenceKey, Accessibility currentAccessibility, out Accessibility targetAccessibility)
+	static Accessibility GetTargetAccessibility(string equivalenceKey, Accessibility currentAccessibility) => equivalenceKey switch
 	{
-		var closestAccessibility = GetClosestSupportedAccessibility(currentAccessibility);
-		targetAccessibility = equivalenceKey switch
-		{
-			BindablePropertyEquivalenceKeys.MakeClosestSupportedAccessibility => closestAccessibility,
-			BindablePropertyEquivalenceKeys.MakePublic => Accessibility.Public,
-			BindablePropertyEquivalenceKeys.MakeInternal => Accessibility.Internal,
-			BindablePropertyEquivalenceKeys.MakeProtectedInternal => Accessibility.ProtectedOrInternal,
-			_ => Accessibility.NotApplicable
-		};
+		BindablePropertyEquivalenceKeys.MakeClosestSupportedAccessibility => GetClosestSupportedAccessibility(currentAccessibility),
+		BindablePropertyEquivalenceKeys.MakePublic => Accessibility.Public,
+		BindablePropertyEquivalenceKeys.MakeInternal => Accessibility.Internal,
+		BindablePropertyEquivalenceKeys.MakeProtectedInternal => Accessibility.ProtectedOrInternal,
+		_ => Accessibility.NotApplicable
+	};
 
-		// The closest accessibility is already offered by the first action, so the others never repeat it.
-		var isRepeatOfClosest = targetAccessibility == closestAccessibility && equivalenceKey is not BindablePropertyEquivalenceKeys.MakeClosestSupportedAccessibility;
-		return targetAccessibility is not Accessibility.NotApplicable && !isRepeatOfClosest;
-	}
+	// The first action already offers the closest accessibility, so the others don't repeat it. Fix All still applies the chosen key to every property.
+	static bool IsRepeatOfClosestAccessibilityAction(string equivalenceKey, Accessibility currentAccessibility) =>
+		equivalenceKey is not BindablePropertyEquivalenceKeys.MakeClosestSupportedAccessibility
+		&& GetTargetAccessibility(equivalenceKey, currentAccessibility) is Accessibility targetAccessibility and not Accessibility.NotApplicable
+		&& targetAccessibility == GetClosestSupportedAccessibility(currentAccessibility);
 
 	static bool IsMakeAccessibleApplicable(string equivalenceKey, PropertyDeclarationSyntax property, SemanticModel semanticModel, CancellationToken cancellationToken)
 	{
@@ -148,7 +147,8 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 		var isUnsupportedAccessibility = currentAccessibility is Accessibility.Private or Accessibility.Protected or Accessibility.ProtectedAndInternal;
 
 		// An override must keep the accessibility of the member it overrides (CS0507).
-		if (!isUnsupportedAccessibility || property.Modifiers.Any(SyntaxKind.OverrideKeyword) || !TryGetTargetAccessibility(equivalenceKey, currentAccessibility, out var targetAccessibility))
+		var targetAccessibility = GetTargetAccessibility(equivalenceKey, currentAccessibility);
+		if (!isUnsupportedAccessibility || property.Modifiers.Any(SyntaxKind.OverrideKeyword) || targetAccessibility is Accessibility.NotApplicable)
 		{
 			return false;
 		}
@@ -166,19 +166,35 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 		}
 
 		// A second member with the same name would be a duplicate once the interface name is gone.
-		var hasMemberWithSameName = propertySymbol.ContainingType.GetMembers(property.Identifier.ValueText).Any();
+		var hasMemberWithSameName = HasMemberWithSameNameInTypeOrBaseTypes(propertySymbol.ContainingType, property.Identifier.ValueText);
 		return !hasMemberWithSameName
 			&& AccessibilityDomain.CanExposeType(propertySymbol.ContainingType, Accessibility.Public, propertySymbol.Type)
 			&& BindablePropertyRules.GetBlockingDiagnosticIgnoringAccessModifiers(propertySymbol, property, cancellationToken) is null;
 	}
 
-	static bool IsCallBaseApplicable(PropertyDeclarationSyntax property, SemanticModel semanticModel) =>
+	// A base member with the name would be hidden by the implicit property (CS0108), and XAML would then set the new property instead of the base one.
+	static bool HasMemberWithSameNameInTypeOrBaseTypes(INamedTypeSymbol containingType, string name)
+	{
+		for (var current = containingType; current is not null; current = current.BaseType)
+		{
+			if (current.GetMembers(name).Any())
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	static bool IsCallBaseApplicable(PropertyDeclarationSyntax property, SemanticModel semanticModel, CancellationToken cancellationToken) =>
 		property.Modifiers.Any(SyntaxKind.OverrideKeyword)
 		&& property.Initializer is null
 		&& property.ExpressionBody is null
 		&& property.AccessorList is AccessorListSyntax accessorList
 		&& accessorList.Accessors.All(static accessor => accessor.Body is null && accessor.ExpressionBody is null && accessor.Kind() is SyntaxKind.GetAccessorDeclaration or SyntaxKind.SetAccessorDeclaration or SyntaxKind.InitAccessorDeclaration)
-		&& FindBindablePropertyAttribute(property, semanticModel) is not null;
+		&& FindBindablePropertyAttribute(property, semanticModel, cancellationToken) is not null
+		&& semanticModel.GetDeclaredSymbol(property, cancellationToken) is IPropertySymbol { OverriddenProperty: IPropertySymbol overriddenProperty }
+		&& !overriddenProperty.IsAbstract;
 
 	// Without 'partial' the property would still be reported as MCTSG018 after 'static' is gone, so the fix adds it when it can.
 	static bool IsRemoveStaticApplicable(PropertyDeclarationSyntax property) =>
@@ -266,7 +282,7 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 
 	static void MakeAccessible(DocumentFixSession session, PropertyDeclarationSyntax property)
 	{
-		if (TryGetTargetAccessibility(session.EquivalenceKey, GetDeclaredAccessibility(property, session.SemanticModel, session.CancellationToken), out var targetAccessibility))
+		if (GetTargetAccessibility(session.EquivalenceKey, GetDeclaredAccessibility(property, session.SemanticModel, session.CancellationToken)) is Accessibility targetAccessibility and not Accessibility.NotApplicable)
 		{
 			session.Editor.ReplaceNode(property, (node, _) => DeclarationModifiers.SetAccessibility((PropertyDeclarationSyntax)node, targetAccessibility));
 		}
@@ -274,7 +290,7 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 
 	static void ReplaceWithBaseCalls(DocumentFixSession session, PropertyDeclarationSyntax property)
 	{
-		if (FindBindablePropertyAttribute(property, session.SemanticModel) is not (int attributeListIndex, int attributeIndex))
+		if (FindBindablePropertyAttribute(property, session.SemanticModel, session.CancellationToken) is not (int attributeListIndex, int attributeIndex))
 		{
 			return;
 		}
@@ -307,14 +323,14 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 		return accessor.WithExpressionBody(arrow);
 	}
 
-	static (int AttributeListIndex, int AttributeIndex)? FindBindablePropertyAttribute(PropertyDeclarationSyntax property, SemanticModel semanticModel)
+	static (int AttributeListIndex, int AttributeIndex)? FindBindablePropertyAttribute(PropertyDeclarationSyntax property, SemanticModel semanticModel, CancellationToken cancellationToken)
 	{
 		for (var listIndex = 0; listIndex < property.AttributeLists.Count; listIndex++)
 		{
 			var attributes = property.AttributeLists[listIndex].Attributes;
 			for (var attributeIndex = 0; attributeIndex < attributes.Count; attributeIndex++)
 			{
-				if (semanticModel.GetSymbolInfo(attributes[attributeIndex]).Symbol?.ContainingType is INamedTypeSymbol attributeType && SymbolMatching.IsNamedType(attributeType, SymbolMatching.BindablePropertyAttributeMetadataName))
+				if (semanticModel.GetSymbolInfo(attributes[attributeIndex], cancellationToken).Symbol?.ContainingType is INamedTypeSymbol attributeType && SymbolMatching.IsNamedType(attributeType, SymbolMatching.BindablePropertyAttributeMetadataName))
 				{
 					return (listIndex, attributeIndex);
 				}
@@ -410,7 +426,7 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 
 	static void RemoveCreatorArgument(DocumentFixSession session, PropertyDeclarationSyntax property)
 	{
-		if (FindBindablePropertyAttributeWithCreator(property, session.SemanticModel) is not AttributeSyntax attribute)
+		if (FindBindablePropertyAttributeWithCreator(property, session.SemanticModel, session.CancellationToken) is not AttributeSyntax attribute)
 		{
 			return;
 		}
@@ -418,12 +434,12 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 		session.Editor.ReplaceNode(attribute, static (node, _) => AttributeEditing.TryRemoveNamedArgument((AttributeSyntax)node, defaultValueCreatorArgumentName, out var attributeWithoutCreator) ? attributeWithoutCreator : node);
 	}
 
-	static AttributeSyntax? FindBindablePropertyAttributeWithCreator(PropertyDeclarationSyntax property, SemanticModel semanticModel)
+	static AttributeSyntax? FindBindablePropertyAttributeWithCreator(PropertyDeclarationSyntax property, SemanticModel semanticModel, CancellationToken cancellationToken)
 	{
 		foreach (var attribute in property.AttributeLists.SelectMany(static list => list.Attributes))
 		{
 			var hasCreatorArgument = attribute.ArgumentList?.Arguments.Any(static argument => string.Equals(argument.NameEquals?.Name.Identifier.ValueText, defaultValueCreatorArgumentName, StringComparison.Ordinal)) is true;
-			if (hasCreatorArgument && semanticModel.GetSymbolInfo(attribute).Symbol?.ContainingType is INamedTypeSymbol attributeType && SymbolMatching.IsNamedType(attributeType, SymbolMatching.BindablePropertyAttributeMetadataName))
+			if (hasCreatorArgument && semanticModel.GetSymbolInfo(attribute, cancellationToken).Symbol?.ContainingType is INamedTypeSymbol attributeType && SymbolMatching.IsNamedType(attributeType, SymbolMatching.BindablePropertyAttributeMetadataName))
 			{
 				return attribute;
 			}

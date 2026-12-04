@@ -488,6 +488,59 @@ public class DeclarationCodeFixTests
 		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, publicAccessibilityKey, expectedTitle: null, otherDocuments: [("Other.cs", otherSource, otherFixedSource)], codeActionIndex: 1);
 	}
 
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task UnsupportedAccessibility_FixAllWithInternal_AppliesToEveryProperty_EvenWhenInternalIsAPropertysClosestAccessibility(string cultureName)
+	{
+		var source = CreateHost("\t[BindableProperty]\n\tprotected partial string {|MCTSG005:Item|} { get; set; }\n\n\t[BindableProperty]\n\tprivate partial string {|MCTSG005:Text|} { get; set; }");
+		var iterativeFixedSource = CreateHost("\t[BindableProperty]\n\tinternal partial string Item { get; set; }\n\n\t[BindableProperty]\n\tprivate partial string {|MCTSG005:Text|} { get; set; }");
+		var batchFixedSource = CreateHost("\t[BindableProperty]\n\tinternal partial string Item { get; set; }\n\n\t[BindableProperty]\n\tinternal partial string Text { get; set; }");
+
+		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, iterativeFixedSource, internalAccessibilityKey, expectedTitle: null, batchFixedSource: batchFixedSource);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task UnsupportedAccessibility_FixAllWithProtectedInternal_AppliesToEveryProperty_EvenWhenItIsAPropertysClosestAccessibility(string cultureName)
+	{
+		var source = CreateHost("\t[BindableProperty]\n\tprivate partial string {|MCTSG005:Text|} { get; set; }\n\n\t[BindableProperty]\n\tprotected partial string {|MCTSG005:Icon|} { get; set; }");
+		var iterativeFixedSource = CreateHost("\t[BindableProperty]\n\tprotected internal partial string Text { get; set; }\n\n\t[BindableProperty]\n\tprotected partial string {|MCTSG005:Icon|} { get; set; }");
+		var batchFixedSource = CreateHost("\t[BindableProperty]\n\tprotected internal partial string Text { get; set; }\n\n\t[BindableProperty]\n\tprotected internal partial string Icon { get; set; }");
+
+		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, iterativeFixedSource, protectedInternalAccessibilityKey, expectedTitle: null, batchFixedSource: batchFixedSource);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task UnsupportedAccessibility_ForAnInternalType_OffersOnlyTheInternalAction(string cultureName)
+	{
+		var source = $"{HostHeader}internal enum Mode\n{{\n\tOn,\n}}\n\npublic partial class Host : View\n{{\n\t[BindableProperty]\n\tprivate partial Mode {{|MCTSG005:Current|}} {{ get; set; }}\n}}\n";
+		var fixedSource = $"{HostHeader}internal enum Mode\n{{\n\tOn,\n}}\n\npublic partial class Host : View\n{{\n\t[BindableProperty]\n\tinternal partial Mode Current {{ get; set; }}\n}}\n";
+
+		return Task.WhenAll(
+			VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, closestAccessibilityKey, "Make 'Current' internal", codeActionIndex: 0),
+			VerifyNoFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, LanguageVersion.Preview, publicAccessibilityKey),
+			VerifyNoFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, LanguageVersion.Preview, protectedInternalAccessibilityKey));
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task UnsupportedAccessibility_ForAProtectedPropertyWithAnOverrideInTheSameProject_StillOffersTheActionsAndTheOverrideNeedsTheSameChange(string cultureName)
+	{
+		var source = $"{HostHeader}public partial class Base : View\n{{\n\t[BindableProperty]\n\tprotected virtual partial string {{|MCTSG005:Level|}} {{ get; set; }}\n}}\n\npublic class Derived : Base\n{{\n\tprotected override string Level {{ get => base.Level; set => base.Level = value; }}\n}}\n";
+		var fixedSource = $"{HostHeader}public partial class Base : View\n{{\n\t[BindableProperty]\n\tprotected internal virtual partial string Level {{ get; set; }}\n}}\n\npublic class Derived : Base\n{{\n\tprotected override string {{|CS0507:Level|}} {{ get => base.Level; set => base.Level = value; }}\n}}\n";
+
+		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, closestAccessibilityKey, "Make 'Level' protected internal", codeActionIndex: 0);
+	}
+
 	// Each row blocks every accessibility action because the result would not compile, or because another MCTSG rule would report the property next.
 	public static TheoryData<string> UnsupportedAccessibilityNoFixRows => new()
 	{
@@ -559,6 +612,7 @@ public class DeclarationCodeFixTests
 	{
 		{ CreateHost("\t[BindableProperty]\n\tpartial string IHasText.{|MCTSG006:{|CS0754:{|CS9248:Text|}|}|} { get; set; }\n\n\tpublic string Text { get; set; } = \"\";", "public partial class Host : View, IHasText") + interfaceWithText },
 		{ $"{HostHeader}internal enum Mode\n{{\n\tOn,\n}}\n\ninternal interface IHasMode\n{{\n\tMode Current {{ get; set; }}\n}}\n\npublic partial class Host : View, IHasMode\n{{\n\t[BindableProperty]\n\tpartial Mode IHasMode.{{|MCTSG006:{{|CS0754:{{|CS9248:Current|}}|}}|}} {{ get; set; }}\n}}\n" },
+		{ CreateHost("\t[BindableProperty]\n\tpartial string IHasText.{|MCTSG006:{|CS0754:{|CS9248:Text|}|}|} { get; set; }", "public partial class Host : Label, IHasText") + interfaceWithText },
 		{ CreateHost("\t[BindableProperty]\n\tint IHasNumber.{|MCTSG006:Number|} { get; set; }", "public partial class Host : View, IHasNumber") + "\npublic interface IHasNumber\n{\n\tint Number { get; set; }\n}\n" },
 	};
 
@@ -637,6 +691,7 @@ public class DeclarationCodeFixTests
 	public static TheoryData<string> CallBaseNoFixRows => new()
 	{
 		{ CreateOverride("\t[BindableProperty]\n\tpublic override partial string {|MCTSG027:Text|} { get; set; } = \"a\";") },
+		{ $"{HostHeader}public abstract class AbstractBase : View\n{{\n\tpublic static readonly BindableProperty TextProperty = BindableProperty.Create(nameof(Text), typeof(string), typeof(AbstractBase), \"\");\n\n\tpublic abstract string Text {{ get; set; }}\n}}\n\npublic partial class Derived : AbstractBase\n{{\n\t[BindableProperty]\n\tpublic override partial string {{|MCTSG027:Text|}} {{ get; set; }}\n}}\n" },
 	};
 
 	[Theory]
