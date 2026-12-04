@@ -73,7 +73,8 @@ static class DocumentationAttributeLineResolver
 
 			var alias = semanticModel.GetSpeculativeAliasInfo(lookupPosition, candidateIdentifier, SpeculativeBindingOption.BindAsTypeOrNamespace);
 			var symbol = alias?.Target ?? semanticModel.GetSpeculativeSymbolInfo(lookupPosition, candidateIdentifier, SpeculativeBindingOption.BindAsTypeOrNamespace).Symbol;
-			if (symbol is null)
+			// C# attribute lookup skips a visible type that is not an attribute and binds the suffixed name instead.
+			if (symbol is null || (isWholeName && !IsAttributeType(semanticModel.Compilation, symbol)))
 			{
 				continue;
 			}
@@ -88,6 +89,20 @@ static class DocumentationAttributeLineResolver
 		}
 
 		return true;
+	}
+
+	static bool IsAttributeType(Compilation compilation, ISymbol symbol)
+	{
+		var attributeBaseType = compilation.GetTypeByMetadataName("System.Attribute");
+		for (var current = (symbol as INamedTypeSymbol)?.BaseType; current is not null; current = current.BaseType)
+		{
+			if (SymbolEqualityComparer.Default.Equals(current, attributeBaseType))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	static bool TryQualify(SemanticModel semanticModel, INamedTypeSymbol hostType, ISymbol symbol, bool isNonGlobalAlias, CancellationToken cancellationToken, out string? qualifiedName)

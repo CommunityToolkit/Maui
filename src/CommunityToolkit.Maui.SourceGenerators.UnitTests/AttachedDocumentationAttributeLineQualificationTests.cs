@@ -88,6 +88,36 @@ public class AttachedDocumentationAttributeLineQualificationTests
 		}
 	}
 
+	// C# attribute lookup ignores a visible type that is not an attribute and binds the suffixed name instead, so the line must be qualified to that attribute.
+	public static TheoryData<string, string, string, string> AttributeLinesWithAVisibleNonAttributeOfTheSameName { get; } = new()
+	{
+		{ """[Category(\"x\")]""", "using System.ComponentModel;", "public sealed class Category { }", "System.ComponentModel.CategoryAttribute" },
+		{ "[Marker]", "using Probe.Markers;", "public sealed class Marker { }", "Probe.Markers.MarkerAttribute" },
+		{ """[Obsolete(\"x\")]""", "using System;", "public sealed class Obsolete { }", "System.ObsoleteAttribute" },
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(AttributeLinesWithAVisibleNonAttributeOfTheSameName))]
+	public void AttributeLineWhoseNameAlsoMatchesAVisibleNonAttributeType_IsQualifiedToTheAttribute(string cultureName, string attributeLine, string usings, string nonAttributeDeclaration, string attributeClassName)
+	{
+		foreach (var (optionName, generatedMemberName) in documentationOptions)
+		{
+			var source = CreateSource(optionName, attributeLine, usings)
+				.ReplaceLineEndings("\n")
+				.Replace("namespace Probe\n{\n", $"namespace Probe\n{{\n    {nonAttributeDeclaration}\n", StringComparison.Ordinal);
+			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+			var report = FormatReport(result);
+			var rowName = $"[{cultureName}] {optionName} = {attributeLine} next to '{nonAttributeDeclaration}'";
+
+			Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id is generatorCrashedId or analyzerCrashedId), $"{rowName}: a generator or analyzer crashed:{Environment.NewLine}{report}");
+			Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal)), $"{rowName}: unexpected toolkit diagnostic:{Environment.NewLine}{report}");
+			Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error), $"{rowName}: the code does not compile:{Environment.NewLine}{report}");
+
+			var appliedAttributeClassNames = GetAttributeClassNamesOnGeneratedMember(source, cultureName, generatedMemberName);
+			Assert.True(appliedAttributeClassNames.Contains(attributeClassName, StringComparer.Ordinal), $"{rowName}: {generatedMemberName} does not carry {attributeClassName}. Attributes found: {string.Join(", ", appliedAttributeClassNames)}");
+		}
+	}
+
 	[Theory]
 	[CultureMemberData(nameof(AttributeLinesTheGeneratedFileCanResolve))]
 	public void AttributeLineTheGeneratedFileCanResolve_StaysSilentCompilesAndIsApplied(string cultureName, string attributeLine, string usings, string attributeClassName)
