@@ -14,6 +14,10 @@ This is the .NET MAUI Community Toolkit: four NuGet packages (`CommunityToolkit.
 
 Every change to the four packages must keep them fully trim-safe and NativeAOT-safe. The trim, AOT and single-file analyzers run in every library build, every `IL2xxx`, `IL3xxx` and `IL4xxx` warning is an error, and a guard fails the build with `CTMTRIM001-004` if an analyzer is ever off or `IsAotCompatible` is not `true`. Do not use reflection on unannotated types or string-path bindings, and do not add `[RequiresUnreferencedCode]`, `[RequiresDynamicCode]` or trim or AOT (`IL`) warning suppressions. Read [.github/instructions/trimming-aot.instructions.md](.github/instructions/trimming-aot.instructions.md) before changing code, and check your change with `pwsh eng/trim-audit/run.ps1` (packs the libraries, builds the Sample with NativeAOT or full trimming and prints PASS or FAIL).
 
+## Mark OS-version limits with [SupportedOSPlatform]
+
+When a feature needs a newer OS version than the library's minimum for that platform, mark every public way in (interface members, static wrappers, implementation classes, extension methods) with `[SupportedOSPlatform("<platform><version>")]`, for example `android33.0` on `RecognizeAsync`. On a shared declaration, put it under `#if ANDROID` (or the platform's symbol): a `[SupportedOSPlatform]` list makes the API unsupported on every platform it does not name. Keep the runtime check and its documented exception, document the minimum in the XML docs, and add no CA1416 suppressions. Full rules: [CONTRIBUTING.md](CONTRIBUTING.md#mark-os-version-limits-with-supportedosplatform).
+
 ## Naming
 
 * Methods, `Action`s and `Func`s are verbs that say the action and the result: `GetOrCreate`, not `For`. Past tense is only for events. A method that handles an event keeps the .NET `On<EventName>` form (`OnRegexPropertyChanged`); a callback parameter is a verb (`handleFrame`).
