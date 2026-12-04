@@ -20,8 +20,10 @@ static class AttachedBindablePropertyRules
 	const int privateAccessModifierValue = 5;
 	const int noneAccessModifierValue = 6;
 	const string bindablePropertyAccessibilityArgumentName = "BindablePropertyAccessibility";
-	const string validBindablePropertyAccessModifierNames = "Public, Internal, ProtectedInternal, Protected, PrivateProtected, Private";
-	const string validAccessModifierNames = validBindablePropertyAccessModifierNames + ", None";
+	internal const string ValidBindablePropertyAccessModifierNames = "Public, Internal, ProtectedInternal, Protected, PrivateProtected, Private";
+	internal const string ValidAccessModifierNames = ValidBindablePropertyAccessModifierNames + ", None";
+	internal const string BindablePropertyFieldHostAlternatives = "Public, Internal or Private";
+	internal const string AccessorHostAlternatives = "Public, Internal, Private or None";
 
 	static readonly string[] ignoredSettingsForDeclaredField = ["BindablePropertyAccessibility", "BindablePropertyXmlDocumentation"];
 	static readonly string[] getterSettingsIgnoredForDeclaredAccessor = ["GetterAccessibility", "GetterMethodXmlDocumentation"];
@@ -52,7 +54,7 @@ static class AttachedBindablePropertyRules
 
 		if (TryFindInvalidAccessibilityArgument(attributeData, out var invalidArgumentName, out var invalidArgumentValue))
 		{
-			var validNames = invalidArgumentName is bindablePropertyAccessibilityArgumentName ? validBindablePropertyAccessModifierNames : validAccessModifierNames;
+			var validNames = invalidArgumentName is bindablePropertyAccessibilityArgumentName ? ValidBindablePropertyAccessModifierNames : ValidAccessModifierNames;
 			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.InvalidAttachedPropertyAccessibility, attributeLocation, invalidArgumentName, invalidArgumentValue, propertyName, validNames));
 			return false;
 		}
@@ -63,7 +65,7 @@ static class AttachedBindablePropertyRules
 			{
 				if (IsProtectedFamily(attributeData, name, out var modifierValue))
 				{
-					diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.ProtectedAccessibilityOnStaticHost, attributeLocation, name, GetAccessModifierName(modifierValue), propertyName, hostSymbol.Name, name is bindablePropertyAccessibilityArgumentName ? "Public, Internal or Private" : "Public, Internal, Private or None"));
+					diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.ProtectedAccessibilityOnStaticHost, attributeLocation, name, GetAccessModifierName(modifierValue), propertyName, hostSymbol.Name, name is bindablePropertyAccessibilityArgumentName ? BindablePropertyFieldHostAlternatives : AccessorHostAlternatives));
 					return false;
 				}
 			}
@@ -253,7 +255,9 @@ static class AttachedBindablePropertyRules
 		hostSymbol.GetMembers(methodName).OfType<IMethodSymbol>().Where(static method => !method.IsPartialDefinition && !DeclaredBindablePropertyFields.IsDeclaredInGeneratorOutput(method));
 
 	static bool IsAccessibilityNone(AttributeData attributeData, string accessibilityArgumentName) =>
-		attributeData.NamedArguments.FirstOrDefault(argument => argument.Key.Equals(accessibilityArgumentName, StringComparison.Ordinal)).Value.Value is noneAccessModifierValue;
+		attributeData.NamedArguments.FirstOrDefault(argument => argument.Key.Equals(accessibilityArgumentName, StringComparison.Ordinal)).Value.Value is int modifierValue && IsNoneAccessModifier(modifierValue);
+
+	internal static bool IsNoneAccessModifier(int modifierValue) => modifierValue is noneAccessModifierValue;
 
 	static void ReportIgnoredSettings(AttributeData attributeData, INamedTypeSymbol hostSymbol, IFieldSymbol? declaredField, string propertyName, ITypeSymbol typeArgument, Location? attributeLocation, List<Diagnostic> diagnostics)
 	{
@@ -402,8 +406,11 @@ static class AttachedBindablePropertyRules
 			return false;
 		}
 
-		return enumValue is not (publicAccessModifierValue or internalAccessModifierValue or protectedInternalAccessModifierValue);
+		return IsReadOnlySetterAccessModifier(enumValue);
 	}
+
+	internal static bool IsReadOnlySetterAccessModifier(int modifierValue) =>
+		modifierValue is not (publicAccessModifierValue or internalAccessModifierValue or protectedInternalAccessModifierValue);
 
 	static bool IsAttachedBindablePropertyAttribute(AttributeData attributeData) =>
 		SymbolMatching.IsAttribute(attributeData, SymbolMatching.AttachedBindablePropertyAttributeMetadataName);
@@ -412,10 +419,13 @@ static class AttachedBindablePropertyRules
 	{
 		var argument = attributeData.NamedArguments.FirstOrDefault(namedArgument => namedArgument.Key == argumentName).Value;
 		modifierValue = argument.Value is int value ? value : -1;
-		return modifierValue is protectedInternalAccessModifierValue or protectedAccessModifierValue or privateProtectedAccessModifierValue;
+		return IsProtectedFamily(modifierValue);
 	}
 
-	static string GetAccessModifierName(int modifierValue) => modifierValue switch
+	internal static bool IsProtectedFamily(int modifierValue) =>
+		modifierValue is protectedInternalAccessModifierValue or protectedAccessModifierValue or privateProtectedAccessModifierValue;
+
+	internal static string GetAccessModifierName(int modifierValue) => modifierValue switch
 	{
 		protectedInternalAccessModifierValue => "ProtectedInternal",
 		protectedAccessModifierValue => "Protected",
@@ -462,6 +472,12 @@ static class AttachedBindablePropertyRules
 	internal static bool IsValidAttachedPropertyName(string propertyName) =>
 		propertyName.Length > 0 && !char.IsLower(propertyName[0]) && SyntaxFacts.IsValidIdentifier(propertyName);
 
+	internal static bool IsValidAccessModifier(int modifierValue, bool isBindablePropertyField)
+	{
+		var isInRange = modifierValue is >= 0 and <= noneAccessModifierValue;
+		return isInRange && !(isBindablePropertyField && IsNoneAccessModifier(modifierValue));
+	}
+
 	// None is only invalid for the property field itself: a getter or setter set to None is how the attribute asks for no such method.
 	static bool TryFindInvalidAccessibilityArgument(AttributeData attributeData, [NotNullWhen(true)] out string? argumentName, [NotNullWhen(true)] out string? argumentValue)
 	{
@@ -473,10 +489,9 @@ static class AttachedBindablePropertyRules
 				continue;
 			}
 
-			var isOutOfRange = enumValue is < 0 or > noneAccessModifierValue;
-			var isPropertyFieldWithoutAccessibility = enumValue is noneAccessModifierValue && name is bindablePropertyAccessibilityArgumentName;
-			if (isOutOfRange || isPropertyFieldWithoutAccessibility)
+			if (!IsValidAccessModifier(enumValue, name is bindablePropertyAccessibilityArgumentName))
 			{
+				var isOutOfRange = enumValue is < 0 or > noneAccessModifierValue;
 				argumentName = name;
 				argumentValue = isOutOfRange ? enumValue.ToString(CultureInfo.InvariantCulture) : "AccessModifier.None";
 				return true;

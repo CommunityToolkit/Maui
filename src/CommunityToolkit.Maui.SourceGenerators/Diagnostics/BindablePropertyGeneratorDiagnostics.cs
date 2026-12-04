@@ -27,7 +27,7 @@ static class BindablePropertyGeneratorDiagnostics
 		"[BindableProperty] property has an unsupported setter",
 		"The setter of the [BindableProperty] property '{0}' has an accessibility that is not supported; use public, internal, protected internal, protected, private protected or private",
 		DiagnosticSeverity.Error,
-		"The generator supports every setter accessibility that C# allows on a property, so this rule only reports code that C# itself rejects.");
+		"The generator writes a setter only with an accessibility that C# had when this version of the toolkit shipped, so it cannot write a setter with an accessibility added later. Use public, internal, protected internal, protected, private protected or private for the setter, or update CommunityToolkit.Maui to a version that supports the new accessibility.");
 
 	public static readonly DiagnosticDescriptor InvalidAttachedPropertyName = CreateDescriptor(
 		"MCTSG008",
@@ -139,7 +139,7 @@ static class BindablePropertyGeneratorDiagnostics
 		"[BindableProperty] initializer is ignored",
 		"The initializer '{2}' of '{0}' is ignored because DefaultValueCreatorMethodName is set to '{1}'; remove one of them",
 		DiagnosticSeverity.Info,
-		"When DefaultValueCreatorMethodName is set, the creator supplies each instance's default value and the initializer is never used. Remove the initializer to keep today's behavior, or remove DefaultValueCreatorMethodName to use the initializer.");
+		"When DefaultValueCreatorMethodName is set, the creator supplies each instance's default value and the initializer is never used. Remove the initializer to keep the current behavior, or remove DefaultValueCreatorMethodName to use the initializer.");
 
 	public static readonly DiagnosticDescriptor FileLocalCallbackType = CreateDescriptor(
 		"MCTSG023",

@@ -116,7 +116,7 @@ public class DiagnosticDescriptorConsistencyTests
 	}
 
 	[Fact]
-	public void EveryDescriptorDocumentsItsRuleAndIsEnabledByDefault()
+	public void EveryDescriptorIsEnabledByDefault()
 	{
 		Assert.All(descriptors, static descriptor => Assert.True(descriptor.IsEnabledByDefault, descriptor.Id));
 	}
