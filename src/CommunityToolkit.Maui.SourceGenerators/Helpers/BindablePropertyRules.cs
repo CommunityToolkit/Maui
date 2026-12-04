@@ -12,10 +12,19 @@ namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 /// </summary>
 static class BindablePropertyRules
 {
-	public static Diagnostic? GetBlockingDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, CancellationToken cancellationToken)
+	public static Diagnostic? GetBlockingDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, CancellationToken cancellationToken) =>
+		GetBlockingDiagnostic(propertySymbol, propertyDeclarationSyntax, includeAccessModifierChecks: true, cancellationToken);
+
+	/// <summary>
+	/// What would still block the property once the explicit interface specifier and the accessibility are fixed, so a code fix for MCTSG005 or MCTSG006 is only offered when its result is clean.
+	/// </summary>
+	internal static Diagnostic? GetBlockingDiagnosticIgnoringAccessModifiers(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, CancellationToken cancellationToken) =>
+		GetBlockingDiagnostic(propertySymbol, propertyDeclarationSyntax, includeAccessModifierChecks: false, cancellationToken);
+
+	static Diagnostic? GetBlockingDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, bool includeAccessModifierChecks, CancellationToken cancellationToken)
 	{
 		var hasInitializer = propertyDeclarationSyntax.Initializer is not null;
-		var declarationDiagnostic = GetDeclarationDiagnostic(propertySymbol, propertyDeclarationSyntax, hasInitializer);
+		var declarationDiagnostic = GetDeclarationDiagnostic(propertySymbol, propertyDeclarationSyntax, hasInitializer, includeAccessModifierChecks);
 		if (declarationDiagnostic is not null)
 		{
 			return declarationDiagnostic;
@@ -153,21 +162,21 @@ static class BindablePropertyRules
 		return pathComparison < 0 || (pathComparison is 0 && otherReference.Span.Start < propertyDeclarationSyntax.Span.Start);
 	}
 
-	static Diagnostic? GetDeclarationDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, bool hasInitializer)
+	static Diagnostic? GetDeclarationDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, bool hasInitializer, bool includeAccessModifierChecks)
 	{
 		var location = propertyDeclarationSyntax.Identifier.GetLocation();
 
-		if (propertyDeclarationSyntax.ExplicitInterfaceSpecifier is not null || !propertySymbol.ExplicitInterfaceImplementations.IsDefaultOrEmpty)
+		if (includeAccessModifierChecks && (propertyDeclarationSyntax.ExplicitInterfaceSpecifier is not null || !propertySymbol.ExplicitInterfaceImplementations.IsDefaultOrEmpty))
 		{
 			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.ExplicitInterfaceImplementation, location, propertySymbol.Name);
 		}
 
-		if (!IsSupportedPropertyAccessibility(propertySymbol.DeclaredAccessibility))
+		if (includeAccessModifierChecks && !IsSupportedPropertyAccessibility(propertySymbol.DeclaredAccessibility))
 		{
 			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.UnsupportedPropertyAccessibility, location, propertySymbol.Name, GetAccessibilityDisplayText(propertySymbol.DeclaredAccessibility));
 		}
 
-		if (propertySymbol.SetMethod is not null && !IsSupportedSetterAccessibility(propertySymbol.SetMethod.DeclaredAccessibility))
+		if (includeAccessModifierChecks && propertySymbol.SetMethod is not null && !IsSupportedSetterAccessibility(propertySymbol.SetMethod.DeclaredAccessibility))
 		{
 			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.UnsupportedSetterAccessibility, location, propertySymbol.Name);
 		}

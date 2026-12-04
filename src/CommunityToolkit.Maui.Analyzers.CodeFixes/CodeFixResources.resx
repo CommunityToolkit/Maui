@@ -40,4 +40,20 @@
     <value>Remove DefaultValueCreatorMethodName from '{0}' to use its initializer</value>
     <comment>{0} is the name of the property.</comment>
   </data>
+  <data name="MakeBindablePropertyAccessibleTitle" xml:space="preserve">
+    <value>Make '{0}' {1}</value>
+    <comment>{0} is the name of the property; {1} is the accessibility keyword or keywords, such as 'internal' or 'protected internal'.</comment>
+  </data>
+  <data name="ImplementBindablePropertyImplicitlyTitle" xml:space="preserve">
+    <value>Implement '{0}' implicitly</value>
+    <comment>{0} is the name of the property.</comment>
+  </data>
+  <data name="CallBaseFromBindablePropertyOverrideTitle" xml:space="preserve">
+    <value>Call the base property from '{0}'</value>
+    <comment>{0} is the name of the property.</comment>
+  </data>
+  <data name="UseObservablePropertyTitle" xml:space="preserve">
+    <value>Use [ObservableProperty] for '{0}'</value>
+    <comment>{0} is the name of the property.</comment>
+  </data>
 </root>

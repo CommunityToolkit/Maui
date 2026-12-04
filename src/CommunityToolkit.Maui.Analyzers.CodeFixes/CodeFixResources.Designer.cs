@@ -122,5 +122,41 @@ namespace CommunityToolkit.Maui.Analyzers {
                 return ResourceManager.GetString("RemoveCreatorOfBindablePropertyTitle", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Make '{0}' {1}.
+        /// </summary>
+        internal static string MakeBindablePropertyAccessibleTitle {
+            get {
+                return ResourceManager.GetString("MakeBindablePropertyAccessibleTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Implement '{0}' implicitly.
+        /// </summary>
+        internal static string ImplementBindablePropertyImplicitlyTitle {
+            get {
+                return ResourceManager.GetString("ImplementBindablePropertyImplicitlyTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Call the base property from '{0}'.
+        /// </summary>
+        internal static string CallBaseFromBindablePropertyOverrideTitle {
+            get {
+                return ResourceManager.GetString("CallBaseFromBindablePropertyOverrideTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Use [ObservableProperty] for '{0}'.
+        /// </summary>
+        internal static string UseObservablePropertyTitle {
+            get {
+                return ResourceManager.GetString("UseObservablePropertyTitle", resourceCulture);
+            }
+        }
     }
 }

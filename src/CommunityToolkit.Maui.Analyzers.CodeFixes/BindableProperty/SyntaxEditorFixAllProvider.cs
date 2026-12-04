@@ -15,7 +15,7 @@ static class SyntaxEditorFixAllProvider
 	public static async Task<Document> EditDocumentAsync(Document document, IEnumerable<Diagnostic> diagnostics, string equivalenceKey, Action<DocumentFixSession, Diagnostic> applyFix, CancellationToken cancellationToken)
 	{
 		var editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
-		var session = new DocumentFixSession(editor, equivalenceKey);
+		var session = new DocumentFixSession(editor, equivalenceKey, cancellationToken);
 
 		foreach (var diagnostic in diagnostics.OrderBy(static diagnostic => diagnostic.Location.SourceSpan.Start))
 		{
