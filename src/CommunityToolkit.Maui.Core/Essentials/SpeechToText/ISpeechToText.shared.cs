@@ -82,8 +82,15 @@ public interface ISpeechToText : IAsyncDisposable
 	/// <exception cref="ArgumentNullException">Thrown by the call itself, before a <see cref="Task"/> exists, when <paramref name="stream"/> or <paramref name="options"/> is null.</exception>
 	/// <exception cref="InvalidOperationException">The instance is listening, or it is already recognizing another stream. <see cref="StartListenAsync"/> also throws it while a stream is being recognized.</exception>
 	/// <exception cref="FeatureNotSupportedException">The device or its operating system version cannot recognize speech from a stream.</exception>
-	/// <exception cref="NotSupportedException">The platform does not support speech recognition, or the audio format of the stream is not supported (Android and Windows).</exception>
-	Task<SpeechToTextResult> RecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken = default);
+	/// <exception cref="NotSupportedException">The platform does not support speech recognition, the audio format of the stream is not supported (Android and Windows), or the <see cref="ISpeechToText"/> implementation does not implement <see cref="RecognizeAsync"/>.</exception>
+	Task<SpeechToTextResult> RecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(stream);
+		ArgumentNullException.ThrowIfNull(options);
+
+		// A default implementation keeps the implementations of ISpeechToText written before RecognizeAsync existed compiling
+		return Task.FromException<SpeechToTextResult>(new NotSupportedException($"{GetType().FullName} does not implement {nameof(RecognizeAsync)}"));
+	}
 
 	/// <summary>
 	/// Request permissions for speech to text.
