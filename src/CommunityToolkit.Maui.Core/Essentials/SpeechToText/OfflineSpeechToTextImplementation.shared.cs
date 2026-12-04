@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Microsoft.Maui.ApplicationModel;
 
 namespace CommunityToolkit.Maui.Media;
@@ -81,6 +82,9 @@ public sealed partial class OfflineSpeechToTextImplementation : ISpeechToText
 	}
 
 	/// <inheritdoc/>
+#if ANDROID
+	[SupportedOSPlatform("android34.0")]
+#endif
 	public Task<SpeechToTextResult> RecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken = default)
 	{
 		// Thrown by the call, not faulted into the returned Task: a usage error is not an outcome of the recognition

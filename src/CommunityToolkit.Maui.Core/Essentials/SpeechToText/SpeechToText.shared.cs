@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.Versioning;
 
 namespace CommunityToolkit.Maui.Media;
 
@@ -25,6 +26,9 @@ public static class SpeechToText
 		Default.StopListenAsync(cancellationToken);
 
 	/// <inheritdoc cref="ISpeechToText.RecognizeAsync"/>
+#if ANDROID
+	[SupportedOSPlatform("android33.0")]
+#endif
 	public static Task<SpeechToTextResult> RecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken = default) =>
 		Default.RecognizeAsync(stream, options, cancellationToken);
 

@@ -130,6 +130,14 @@ public partial class OfflineSpeechToTextViewModel : BaseViewModel
 	[RelayCommand(CanExecute = nameof(CanStartListenExecute))]
 	async Task RecognizeFile(CancellationToken token)
 	{
+#if ANDROID
+		if (!OperatingSystem.IsAndroidVersionAtLeast(34))
+		{
+			RecognitionText = "Recognizing speech from a file requires Android 14 (API 34) or later";
+			return;
+		}
+#endif
+
 		CanStartListenExecute = false;
 
 		try

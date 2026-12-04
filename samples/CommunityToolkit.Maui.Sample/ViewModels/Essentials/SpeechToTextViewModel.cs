@@ -100,6 +100,14 @@ public partial class SpeechToTextViewModel : BaseViewModel
 	[RelayCommand(CanExecute = nameof(CanStartListenExecute))]
 	async Task RecognizeFile(CancellationToken cancellationToken)
 	{
+#if ANDROID
+		if (!OperatingSystem.IsAndroidVersionAtLeast(33))
+		{
+			RecognitionText = "Recognizing speech from a file requires Android 13 (API 33) or later";
+			return;
+		}
+#endif
+
 		CanStartListenExecute = false;
 
 		try

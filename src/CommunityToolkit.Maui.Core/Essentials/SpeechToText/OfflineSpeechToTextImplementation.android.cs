@@ -87,7 +87,7 @@ public sealed partial class OfflineSpeechToTextImplementation
 	static bool IsSpeechRecognitionAvailable() => OperatingSystem.IsAndroidVersionAtLeast(34) && SpeechRecognizer.IsOnDeviceRecognitionAvailable(Application.Context);
 
 	[MemberNotNull(nameof(speechRecognizer), nameof(listener))]
-	[SupportedOSPlatform("Android34.0")]
+	[SupportedOSPlatform("android34.0")]
 	async Task InternalStartListening(SpeechToTextOptions options, CancellationToken token = default)
 	{
 		if (!IsSpeechRecognitionAvailable())
@@ -380,7 +380,7 @@ public sealed partial class OfflineSpeechToTextImplementation
 	}
 }
 
-[SupportedOSPlatform("Android33.0")]
+[SupportedOSPlatform("android33.0")]
 class RecognitionSupportCallback(TaskCompletionSource<RecognitionSupport> recognitionSupportTask) : Java.Lang.Object, IRecognitionSupportCallback
 {
 	public void OnError(int error)
@@ -402,7 +402,7 @@ class Executor : Java.Lang.Object, IExecutor
 	}
 }
 
-[SupportedOSPlatform("Android34.0")]
+[SupportedOSPlatform("android34.0")]
 class ModelDownloadListener(TaskCompletionSource downloadLanguageTask) : Java.Lang.Object, IModelDownloadListener
 {
 	public void OnError(SpeechRecognizerError error)

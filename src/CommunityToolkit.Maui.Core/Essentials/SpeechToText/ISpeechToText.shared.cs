@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.Versioning;
 using Microsoft.Maui.ApplicationModel;
 
 namespace CommunityToolkit.Maui.Media;
@@ -83,6 +84,9 @@ public interface ISpeechToText : IAsyncDisposable
 	/// <exception cref="InvalidOperationException">The instance is listening, or it is already recognizing another stream. <see cref="StartListenAsync"/> also throws it while a stream is being recognized.</exception>
 	/// <exception cref="FeatureNotSupportedException">The device or its operating system version cannot recognize speech from a stream.</exception>
 	/// <exception cref="NotSupportedException">The platform does not support speech recognition, the audio format of the stream is not supported (Android and Windows), or the <see cref="ISpeechToText"/> implementation does not implement <see cref="RecognizeAsync"/>.</exception>
+#if ANDROID
+	[SupportedOSPlatform("android33.0")]
+#endif
 	Task<SpeechToTextResult> RecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(stream);
