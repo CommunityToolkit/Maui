@@ -796,8 +796,8 @@ public partial class MediaManager : IDisposable
 	{
 		try
 		{
-			// An item without any track shows no poster. The artwork is resolved here, on the main thread, which also reads a stream artwork for
-			// Now Playing (SetMetadata): only the image is loaded off it
+			// An item without any track shows no poster. The artwork is resolved here, on the main thread; the image (and the read of a stream
+			// artwork, which Now Playing shares) loads off it
 			if (metaData is not Metadata metadata
 				|| playerItem.Asset.Tracks.Length == 0
 				|| PlayerViewController?.View is null
@@ -872,10 +872,11 @@ public partial class MediaManager : IDisposable
 			metaData.ClearStreamArtwork();
 			metaData.SetMetadata(playerItem, MediaElement);
 
-			// The poster keeps the previous artwork until the new image has loaded, and the update logs its own failures
+			// The poster keeps the previous artwork until the new image has loaded, and the update logs its own failures: awaiting
+			// UpdateMetadataArtwork waits for it
 			if (showsArtworkPoster)
 			{
-				SetPoster(playerItem).SafeFireAndForget();
+				return new ValueTask(SetPoster(playerItem));
 			}
 		}
 		catch (Exception exception)

@@ -361,7 +361,7 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 
 		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl(server.GetUri("/art.png").AbsoluteUri));
 
-		Assert.Equal(new CGSize(40, 30), image.Size);
+		AotSafeAssert.Equal(new CGSize(40, 30), image.Size);
 		Assert.NotSame(DefaultImage, image);
 	}
 
@@ -375,7 +375,7 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 
 		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl(url));
 
-		Assert.Equal(new CGSize(40, 30), image.Size);
+		AotSafeAssert.Equal(new CGSize(40, 30), image.Size);
 	}
 
 	[Theory]
@@ -403,7 +403,7 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl(url));
 
 		Assert.StartsWith("file://", url, StringComparison.Ordinal);
-		Assert.Equal(new CGSize(40, 30), image.Size);
+		AotSafeAssert.Equal(new CGSize(40, 30), image.Size);
 		Assert.NotSame(DefaultImage, image);
 	}
 

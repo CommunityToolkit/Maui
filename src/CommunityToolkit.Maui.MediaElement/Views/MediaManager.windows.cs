@@ -550,8 +550,14 @@ partial class MediaManager : IDisposable
 				return false;
 			}
 
-			var randomAccessStream = streamMediaSource.Stream.AsRandomAccessStream();
-			player.Source = WinMediaSource.CreateFromStream(randomAccessStream, streamMediaSource.Stream.GetMimeType());
+			// An artwork read of this stream that started before it became the source ends before the player reads it
+			await MetadataArtworkLoader.WaitForArtworkReadsAsync(streamMediaSource.Stream, CancellationToken.None);
+			if (IsCurrentSourceUpdate(version))
+			{
+				var randomAccessStream = streamMediaSource.Stream.AsRandomAccessStream();
+				player.Source = WinMediaSource.CreateFromStream(randomAccessStream, streamMediaSource.Stream.GetMimeType());
+			}
+
 			return true;
 		}
 
@@ -801,9 +807,16 @@ partial class MediaManager : IDisposable
 		}
 	}
 
-	async ValueTask UpdateMetadata()
+	ValueTask UpdateMetadata() => UpdateMetadataOfTheOpenedSource(Volatile.Read(ref sourceUpdateVersion));
+
+	async ValueTask UpdateMetadataOfTheOpenedSource(int version)
 	{
-		var version = Volatile.Read(ref sourceUpdateVersion);
+		// A MediaOpened handler can replace Source: the replacement is still opening, and its own MediaOpened updates its metadata. Marking it
+		// as opened here would let a change of the artwork read the artwork of media that is still loading.
+		if (!IsCurrentSourceUpdate(version))
+		{
+			return;
+		}
 
 		// From now on a change of the artwork updates this media (PlatformUpdateMetadataArtwork)
 		Volatile.Write(ref openedSourceUpdateVersion, version);
@@ -823,33 +836,43 @@ partial class MediaManager : IDisposable
 
 		var artworkVersion = Interlocked.Increment(ref metadataArtworkVersion);
 		var artworkSource = MetadataArtworkResolver.Resolve(MediaElement).Source;
-		MetadataArtwork? artwork = null;
-		if (artworkSource is not null)
+
+		// New media shows its title, its artist and the state of the controls at once, without the thumbnail of the previous media: its artwork can
+		// take long to load (a download, a slow stream), and it follows once loaded. A change of the artwork keeps the previous one until then.
+		if (!isArtworkChange && artworkSource is not null && !TryPublishMetadata(version, artworkVersion, artworkSource: null, thumbnail: null))
 		{
-			// The versions, not a token, tell whether this artwork is still wanted: a newer source update, a newer artwork or Dispose changes them
-			artwork = await LoadMetadataArtwork(artworkSource, token);
-			if (!IsCurrentSourceUpdate(version) || !IsCurrentMetadataArtwork(artworkVersion))
-			{
-				return;
-			}
+			return;
 		}
 
-		lock (metadataLock)
+		// The versions, not a token, tell whether this artwork is still wanted: a newer source update, a newer artwork or Dispose changes them
+		var artwork = artworkSource is null ? null : await LoadMetadataArtwork(artworkSource, token);
+		if (!TryPublishMetadata(version, artworkVersion, artworkSource, artwork?.Thumbnail))
 		{
-			// No controls: there was no platform view, or the manager was disposed while a MediaOpened was still being handled
-			if (systemMediaControls is null)
-			{
-				return;
-			}
-
-			metadata ??= new(systemMediaControls, MediaElement, Dispatcher);
-			metadata.SetMetadata(MediaElement, artworkSource, artwork?.Thumbnail);
+			return;
 		}
 
 		// The poster of opening media starts empty (PlatformUpdateSource); a change of the artwork replaces the poster of the previous artwork
 		if (artwork is not null || isArtworkChange)
 		{
 			await SetPoster(artwork, version, artworkVersion, token);
+		}
+	}
+
+	// The versions are checked under the lock, right before the metadata is published: an older update that passed them before it awaited must not
+	// overwrite what a newer update published meanwhile
+	bool TryPublishMetadata(int version, int artworkVersion, MediaSource? artworkSource, RandomAccessStreamReference? thumbnail)
+	{
+		lock (metadataLock)
+		{
+			// No controls: there was no platform view, or the manager was disposed while a MediaOpened was still being handled
+			if (systemMediaControls is null || !IsCurrentSourceUpdate(version) || !IsCurrentMetadataArtwork(artworkVersion))
+			{
+				return false;
+			}
+
+			metadata ??= new(systemMediaControls, MediaElement, Dispatcher);
+			metadata.SetMetadata(MediaElement, artworkSource, thumbnail);
+			return true;
 		}
 	}
 
@@ -869,9 +892,12 @@ partial class MediaManager : IDisposable
 			SetDuration(MediaElement, Player);
 		}
 
+		// The version of the media that opened, read before its handlers run: they can replace Source
+		var version = Volatile.Read(ref sourceUpdateVersion);
+
 		MediaElement.MediaOpened();
 
-		await UpdateMetadata();
+		await UpdateMetadataOfTheOpenedSource(version);
 
 		static void SetDuration(in IMediaElement mediaElement, in MediaPlayerElement? mediaPlayerElement)
 		{

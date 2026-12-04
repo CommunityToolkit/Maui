@@ -28,8 +28,14 @@ public partial class MediaManager
 			return;
 		}
 
-		await UpdateArtworkOfTheLoadedMedia(sourceCancellationTokenSource.Token).ConfigureAwait(true);
+		await (MetadataArtworkUpdateTask = UpdateArtworkOfTheLoadedMedia(sourceCancellationTokenSource.Token)).ConfigureAwait(true);
 	}
+
+	/// <summary>
+	/// The update of the artwork of the loaded media that started last. A test that replaces an update while it loads awaits the replaced update,
+	/// to know that it has ended before it checks that the update applied nothing.
+	/// </summary>
+	internal Task MetadataArtworkUpdateTask { get; private set; } = Task.CompletedTask;
 
 	// Called by PlatformUpdateSource once the media item of its source is in the player
 	async Task OnSourceLoaded(CancellationTokenSource sourceCancellationTokenSource)
@@ -39,7 +45,7 @@ public partial class MediaManager
 		if (hasMetadataArtworkChangedWhileLoading)
 		{
 			hasMetadataArtworkChangedWhileLoading = false;
-			await UpdateArtworkOfTheLoadedMedia(sourceCancellationTokenSource.Token).ConfigureAwait(true);
+			await (MetadataArtworkUpdateTask = UpdateArtworkOfTheLoadedMedia(sourceCancellationTokenSource.Token)).ConfigureAwait(true);
 		}
 	}
 
@@ -88,6 +94,10 @@ public partial class MediaManager
 
 	Task<byte[]> GetMetadataArtworkBytes(CancellationToken token)
 	{
+		// The artwork is captured now: a change before this point is in what is read, so only a later change makes the loading source read it
+		// again once it has loaded (OnSourceLoaded). Reading it twice would find a stream that cannot seek at its end.
+		hasMetadataArtworkChangedWhileLoading = false;
+
 		var (artworkSource, metadataArtworkUrl) = MetadataArtworkResolver.Resolve(MediaElement);
 		if (artworkSource is null)
 		{
@@ -124,9 +134,10 @@ public partial class MediaManager
 					Logger.LogWarning("{ArtworkSource} is not used: its stream is that of {Source}, which the player reads", nameof(MediaElement.MetadataArtworkSource), nameof(MediaElement.Source));
 					return [];
 
-				// The stream belongs to the app, which may use it again: it is read, not disposed
+				// The stream belongs to the app, which may use it again: it is read, not disposed. A source update can give it to the player while
+				// this read waits for another one, and then it is not read.
 				case StreamMediaSource { Stream: Stream artworkStream }:
-					return await MetadataArtworkLoader.ReadStreamAsync(artworkStream, token).ConfigureAwait(false);
+					return await MetadataArtworkLoader.ReadStreamAsync(artworkStream, () => MetadataArtworkLoader.IsStreamOfTheSource(artworkStream, MediaElement.Source), token).ConfigureAwait(false) ?? [];
 
 				default:
 					return [];

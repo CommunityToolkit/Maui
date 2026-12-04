@@ -24,6 +24,9 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 	readonly IDeviceInfo deviceInfo;
 	readonly IFileSystem fileSystem;
 
+	// The copy of the last picked artwork in the app's cache (PickArtworkFileAsync)
+	string? pickedArtworkFilePath;
+
 	public MediaElementPage(MediaElementViewModel viewModel, IFileSystem fileSystem, IDeviceInfo deviceInfo, ILogger<MediaElementPage> logger) : base(viewModel)
 	{
 		InitializeComponent();
@@ -267,12 +270,12 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 			return;
 		}
 
-		FileResult? artworkFile = null;
+		string? artworkFilePath = null;
 		if (result is loadMusicWithArtworkFromFile)
 		{
-			artworkFile = await PickArtworkFileAsync();
+			artworkFilePath = await PickArtworkFileAsync();
 
-			if (artworkFile is null)
+			if (artworkFilePath is null)
 			{
 				return;
 			}
@@ -335,24 +338,43 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 				MediaElement.Source = musicSource;
 				return;
 
-			case loadMusicWithArtworkFromFile when artworkFile is not null:
+			case loadMusicWithArtworkFromFile when artworkFilePath is not null:
 				MediaElement.MetadataTitle = "HAL 9000";
 				MediaElement.MetadataArtist = "HAL 9000 Album";
-				MediaElement.MetadataArtworkSource = MediaSource.FromFile(artworkFile.FullPath);
+				MediaElement.MetadataArtworkSource = MediaSource.FromFile(artworkFilePath);
 				MediaElement.Source = new UriMediaSource { Uri = new Uri(StreamingUrls.Hal9000Audio) };
 				return;
 		}
 	}
 
-	async Task<FileResult?> PickArtworkFileAsync()
+	// FileResult.FullPath is not always a file the app can open (a document provider on Android can give content), so the picked image is read
+	// through its stream and copied to a file in the app's cache, which replaces the copy of the previous pick
+	async Task<string?> PickArtworkFileAsync()
 	{
 		try
 		{
-			return await FilePicker.Default.PickAsync(new PickOptions
+			if (await FilePicker.Default.PickAsync(new PickOptions
 			{
 				FileTypes = FilePickerFileType.Images,
 				PickerTitle = "Please select an image file"
-			});
+			}) is not FileResult artworkFile)
+			{
+				return null;
+			}
+
+			var artworkFilePath = Path.Combine(fileSystem.CacheDirectory, "picked-artwork" + Path.GetExtension(artworkFile.FileName));
+			await using (var pickedStream = await artworkFile.OpenReadAsync())
+			await using (var artworkStream = File.Create(artworkFilePath))
+			{
+				await pickedStream.CopyToAsync(artworkStream);
+			}
+
+			if (pickedArtworkFilePath is not null && pickedArtworkFilePath != artworkFilePath)
+			{
+				File.Delete(pickedArtworkFilePath);
+			}
+
+			return pickedArtworkFilePath = artworkFilePath;
 		}
 		catch (Exception ex)
 		{

@@ -28,8 +28,9 @@ public class MediaManagerArtworkSourceAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	// The media loads without the artwork, and the failure is logged, as for artwork that cannot be loaded for any other reason
 	[Fact]
-	public async Task ArtworkSourceThatTheServerAnswersWithAnErrorStatusIsLeftOut()
+	public async Task ArtworkSourceThatTheServerAnswersWithAnErrorStatusIsLeftOutAndLogged()
 	{
 		using var server = new LoopbackHttpServer(new Dictionary<string, (byte[], string)>());
 		var log = new CapturingLoggerFactory();
@@ -38,7 +39,7 @@ public class MediaManagerArtworkSourceAndroidTests : MediaElementAndroidTestBase
 		{
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
 			Assert.True(server.HasRequest("GET", "/missing.png"));
-			Assert.DoesNotContain(log.Messages, message => message.Contains("Unable to retrieve", StringComparison.Ordinal));
+			Assert.Contains(log.Entries, entry => entry.Level is LogLevel.Warning && entry.Message.Contains("Unable to retrieve", StringComparison.Ordinal));
 		});
 	}
 
@@ -231,10 +232,11 @@ public class MediaManagerArtworkSourceAndroidTests : MediaElementAndroidTestBase
 		});
 		using var recorder = new MediaElementRecorder(mediaElement);
 
-		await HostAsync(mediaElement, async _ =>
+		await HostAsync(mediaElement, async handler =>
 		{
 			await WaitUntilAsync(() => server.HasRequest("GET", "/art.png"), "The artwork of the first source was never requested.");
 			Assert.Equal(0, recorder.OpenedCount);
+			var firstSourceUpdateTask = handler.Manager!.SourceUpdateTask;
 
 			// The second source has no artwork, so it loads at once.
 			mediaElement.MetadataArtworkSource = null;
@@ -242,8 +244,9 @@ public class MediaManagerArtworkSourceAndroidTests : MediaElementAndroidTestBase
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 			Assert.EndsWith(shortToneAsset, GetPlayer(mediaElement).CurrentMediaItem!.MediaId, StringComparison.Ordinal);
 
+			// The update of the first source has ended once this returns: a delay would not tell whether it applied its media late
 			heldArtworkResponse.SetResult();
-			await AssertHelpers.Wait(() => recorder.OpenedCount >= 2, timeout: 3000);
+			await firstSourceUpdateTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 			Assert.EndsWith(shortToneAsset, GetPlayer(mediaElement).CurrentMediaItem!.MediaId, StringComparison.Ordinal);
 			Assert.Equal(1, recorder.OpenedCount);
@@ -575,12 +578,13 @@ public class MediaManagerArtworkSourceAndroidTests : MediaElementAndroidTestBase
 		});
 		using var recorder = new MediaElementRecorder(mediaElement);
 
-		await HostAsync(mediaElement, async _ =>
+		await HostAsync(mediaElement, async handler =>
 		{
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
+			// The change starts no update of the artwork; one that it started anyway would be the last update, which this waits for
 			mediaElement.MetadataArtworkUrl = server.GetUri("/other.png").ToString();
-			await Task.Delay(500);
+			await handler.Manager!.MetadataArtworkUpdateTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 			AotSafeAssert.SequenceEqual(artwork, GetArtwork(mediaElement));
 			Assert.False(server.HasRequest("GET", "/other.png"));
@@ -600,20 +604,22 @@ public class MediaManagerArtworkSourceAndroidTests : MediaElementAndroidTestBase
 		var mediaElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(toneAsset));
 		using var recorder = new MediaElementRecorder(mediaElement);
 
-		await HostAsync(mediaElement, async _ =>
+		await HostAsync(mediaElement, async handler =>
 		{
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
 			mediaElement.MetadataArtworkSource = MediaSource.FromUri(server.GetUri("/stale.png"));
 			await WaitUntilAsync(() => server.HasRequest("GET", "/stale.png"), "The artwork of the change was never requested.");
+			var staleArtworkUpdateTask = handler.Manager!.MetadataArtworkUpdateTask;
 
 			mediaElement.MetadataArtworkSource = MediaSource.FromFile(path);
 			mediaElement.Source = MediaSource.FromResource(shortToneAsset);
 			await WaitUntilAsync(() => recorder.OpenedCount >= 2, "The next source never loaded.");
 			AotSafeAssert.SequenceEqual(artwork, GetArtwork(mediaElement));
 
+			// The stale update has ended once this returns: a delay would not tell whether it applied its artwork late
 			heldStaleArtwork.SetResult();
-			await Task.Delay(500);
+			await staleArtworkUpdateTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 			AotSafeAssert.SequenceEqual(artwork, GetArtwork(mediaElement));
 		});

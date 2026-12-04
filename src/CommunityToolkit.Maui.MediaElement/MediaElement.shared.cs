@@ -723,8 +723,10 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 
 		if (newValue is MediaSource artworkSource)
 		{
-			artworkSource.SourceChanged += mediaElement.OnMetadataArtworkSourceChanged;
+			// The context comes first: applying it can evaluate a bound Stream, which raises SourceChanged, and the update below would follow the
+			// update that SourceChanged starts, reading a stream that cannot seek again at its end
 			SetInheritedBindingContext(artworkSource, mediaElement.BindingContext);
+			artworkSource.SourceChanged += mediaElement.OnMetadataArtworkSourceChanged;
 		}
 
 		mediaElement.RequestMetadataArtworkUpdate();

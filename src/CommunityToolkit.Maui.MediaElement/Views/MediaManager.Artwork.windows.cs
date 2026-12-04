@@ -70,7 +70,7 @@ partial class MediaManager
 						await MetadataArtworkLoader.DownloadAsync(httpClient, artworkUri, uriSource.HttpHeaders, token), artworkSource, token);
 
 				case UriMediaSource uriSource when uriSource.Uri is Uri artworkUri && Metadata.IsSupportedThumbnailUri(artworkUri):
-					return new MetadataArtwork(RandomAccessStreamReference.CreateFromUri(artworkUri), _ => Task.FromResult(new BitmapImage(artworkUri)));
+					return new MetadataArtwork(RandomAccessStreamReference.CreateFromUri(artworkUri), _ => Task.FromResult(CreatePosterFromUri(artworkUri)));
 
 				case FileMediaSource fileSource when MetadataArtworkPaths.GetLocalFilePath(fileSource.Path) is string localFilePath:
 					return await LoadMetadataArtworkFromFile(localFilePath, token);
@@ -84,13 +84,16 @@ partial class MediaManager
 					Logger.LogWarning("{ArtworkSource} is not used: its stream is that of {Source}, which the player reads", nameof(MediaElement.MetadataArtworkSource), nameof(MediaElement.Source));
 					return null;
 
-				// The stream belongs to the app, which may use it again: it is read, not disposed
+				// The stream belongs to the app, which may use it again: it is read, not disposed. A source update can give it to the player while
+				// this read waits for another one, and then it is not read.
 				case StreamMediaSource { Stream: Stream artworkStream }:
-					return await LoadMetadataArtworkFromBytes(await MetadataArtworkLoader.ReadStreamAsync(artworkStream, token), artworkSource, token);
+					return await MetadataArtworkLoader.ReadStreamAsync(artworkStream, () => MetadataArtworkLoader.IsStreamOfTheSource(artworkStream, MediaElement.Source), token) is byte[] data
+						? await LoadMetadataArtworkFromBytes(data, artworkSource, token)
+						: null;
 
 				// 17.0.0 set the poster from any absolute MetadataArtworkUrl; the system media controls take only the schemes above
 				case UriMediaSource uriSource when uriSource.Uri is Uri artworkUri && artworkUri.IsAbsoluteUri:
-					return new MetadataArtwork(null, _ => Task.FromResult(new BitmapImage(artworkUri)));
+					return new MetadataArtwork(null, _ => Task.FromResult(CreatePosterFromUri(artworkUri)));
 
 				default:
 					return null;
@@ -158,6 +161,15 @@ partial class MediaManager
 		return stream;
 	}
 
+	// BitmapImage downloads and decodes the image of a URI after it becomes the poster, so a failure (a 404, data that is not an image) only shows
+	// in ImageFailed
+	BitmapImage CreatePosterFromUri(Uri artworkUri)
+	{
+		var poster = new BitmapImage(artworkUri);
+		poster.ImageFailed += (_, e) => Logger.LogWarning("Unable to load the metadata artwork {ArtworkUri}: {ErrorMessage}", artworkUri, e.ErrorMessage);
+		return poster;
+	}
+
 	static async Task<BitmapImage> CreatePosterFromBytes(byte[] data, CancellationToken token)
 	{
 		var poster = new BitmapImage();
@@ -203,6 +215,13 @@ partial class MediaManager
 		catch (Exception ex)
 		{
 			Logger.LogWarning(ex, "Unable to set the poster from the metadata artwork");
+
+			// The artwork that replaced the shown one cannot be decoded: the previous artwork must not stay as if it were this one, as a missing
+			// replacement file leaves an empty poster too
+			if (IsCurrentSourceUpdate(version) && IsCurrentMetadataArtwork(artworkVersion) && Player is not null)
+			{
+				Player.PosterSource = new BitmapImage();
+			}
 		}
 	}
 }

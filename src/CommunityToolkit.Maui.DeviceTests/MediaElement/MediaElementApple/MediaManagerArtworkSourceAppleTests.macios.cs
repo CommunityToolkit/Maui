@@ -577,12 +577,13 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 			var replacedArtworkSource = (UriMediaSource)MediaSource.FromUri(server.GetUri("/art.png"));
 			replacedArtworkSource.HttpHeaders["X-Artwork-Token"] = "7";
 			mediaElement.MetadataArtworkSource = replacedArtworkSource;
+			var replacedPosterUpdateTask = handler.Manager!.PosterUpdateTask;
 			mediaElement.MetadataArtworkSource = MediaSource.FromStream(new MemoryStream(CreateNoisePng(50)));
 
 			Assert.Equal(new CGSize(50, 50), Assert.IsType<UIImageView>(Assert.Single((await GetOverlayAsync(handler)).Subviews)).Image!.Size);
 
-			// The replaced download ends after the newer poster is shown
-			await Task.Delay(500);
+			// The replaced download ends after the newer poster is shown: once its update has ended, it has applied nothing
+			await replacedPosterUpdateTask.WaitAsync(TimeSpan.FromSeconds(30));
 			Assert.Equal(new CGSize(50, 50), Assert.IsType<UIImageView>(Assert.Single((await GetOverlayAsync(handler)).Subviews)).Image!.Size);
 		});
 	}

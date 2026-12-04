@@ -999,6 +999,8 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 				{
 					if (streamMediaSource.Stream is not null)
 					{
+						// An artwork read of this stream that started before it became the source ends before the player reads it
+						await MetadataArtworkLoader.WaitForArtworkReadsAsync(streamMediaSource.Stream, cancellationToken).ConfigureAwait(false);
 						return await CreateMediaItemFromStream(streamMediaSource.Stream, cancellationToken).ConfigureAwait(false);
 					}
 

@@ -1,6 +1,7 @@
 #pragma warning disable CS0618 // These tests pin the obsolete MetadataArtworkUrl, which keeps working
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
+using Microsoft.Extensions.Logging;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -78,7 +79,7 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 	}
 
 	[Fact]
-	public async Task ArtworkThatTheServerAnswersWithAnErrorStatusIsLeftOut()
+	public async Task ArtworkThatTheServerAnswersWithAnErrorStatusIsLeftOutAndLogged()
 	{
 		using var server = new LoopbackHttpServer(new Dictionary<string, (byte[], string)>());
 		var log = new CapturingLoggerFactory();
@@ -96,8 +97,8 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
 			Assert.True(server.HasRequest("GET", "/missing.png"));
-			// A 404 is not an exception, so nothing is logged.
-			Assert.DoesNotContain(log.Messages, message => message.Contains("Unable to retrieve"));
+			// The media loads without the artwork, and the failure is logged as a warning, as for artwork that cannot be loaded for any other reason
+			Assert.Contains(log.Entries, entry => entry.Level is LogLevel.Warning && entry.Message.Contains("Unable to retrieve", StringComparison.Ordinal));
 			Assert.Empty(recorder.FailureMessages);
 		});
 	}
@@ -125,7 +126,7 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 	}
 
 	[Fact]
-	public async Task EmptyArtworkFromAServerThatSendsNoContentLengthIsLeftOutWithoutAnError()
+	public async Task EmptyArtworkFromAServerThatSendsNoContentLengthIsLeftOutAndLogged()
 	{
 		using var server = new LoopbackHttpServer(new Dictionary<string, (byte[], string)> { ["/empty.png"] = ([], "image/png") }, new HashSet<string> { "/empty.png" });
 		var log = new CapturingLoggerFactory();
@@ -144,7 +145,8 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 			Assert.True(server.HasRequest("HEAD", "/empty.png"));
 			Assert.True(server.HasRequest("GET", "/empty.png"));
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.DoesNotContain(log.Messages, message => message.Contains("Unable to retrieve"));
+			Assert.Contains(log.Entries, entry => entry.Level is LogLevel.Warning && entry.Message.Contains("Unable to retrieve", StringComparison.Ordinal));
+			Assert.Empty(recorder.FailureMessages);
 		});
 	}
 
