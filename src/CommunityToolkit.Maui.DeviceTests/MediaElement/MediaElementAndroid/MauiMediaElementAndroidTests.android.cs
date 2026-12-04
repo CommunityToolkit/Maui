@@ -32,6 +32,8 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 	// How long a test watches the system bars to show that something did NOT change them; a change that does happen is seen well within it.
 	const int systemBarsWatchTimeout = 2000;
 
+	static readonly FieldInfo fullScreenWindowRemovalWatcherField = typeof(MauiMediaElement).GetField("fullScreenWindowRemovalWatcher", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
 	[Fact]
 	public async Task ConstructorsWithAContextCreateAnEmptyView()
 	{
@@ -1109,6 +1111,109 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	public enum FullscreenExit
+	{
+		Button,
+		Detaching,
+		Disposing
+	}
+
+	// Leaving full screen stops the window listener of the view, which the window must then no longer reference. A stopped listener does
+	// nothing, so only its collection shows that it was taken out of the window. The window stays alive here (its activity does not finish), as
+	// the window of a page that removes the view does. Full screen is entered before the window attaches (the decor view's floating observer
+	// hands its listeners to the window's observer) and after; it is left with the button, by detaching the view or by disposing it.
+	// Catches: a window listener left registered, which keeps the view, its player view and the listener alive as long as the window lives.
+	[Theory]
+	[InlineData(false, FullscreenExit.Button)]
+	[InlineData(false, FullscreenExit.Detaching)]
+	[InlineData(false, FullscreenExit.Disposing)]
+	[InlineData(true, FullscreenExit.Button)]
+	[InlineData(true, FullscreenExit.Detaching)]
+	[InlineData(true, FullscreenExit.Disposing)]
+	public async Task ViewThatWasInFullscreenIsCollectedWhileItsWindowLivesOn(bool isEnteredBeforeTheWindowAttaches, FullscreenExit fullscreenExit)
+	{
+		SetupProbeBuilder();
+		MediaElementHostActivity? hostActivity = null;
+		WeakReference platformViewReference = null!, playerViewReference = null!, watcherReference = null!;
+
+		try
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				// The activity keeps its creation callback, and with it what the callback captures: both are cleared before the collection
+				MauiMediaElement? platformView = null;
+				PlayerView? playerView = null;
+
+				hostActivity = await MediaElementHostActivity.StartAsync(GetRunnerActivity(), waitTimeout, activity =>
+				{
+					platformView = CreateMauiMediaElementWithAPlayer(activity, out var createdPlayerView);
+					playerView = createdPlayerView;
+					activity.SetContentView(platformView);
+					if (isEnteredBeforeTheWindowAttaches)
+					{
+						GetFullscreenButton(createdPlayerView).PerformClick();
+					}
+				});
+
+				Assert.NotNull(platformView);
+				Assert.NotNull(playerView);
+				var decorView = (ViewGroup)hostActivity.Window!.DecorView;
+				var contentView = (ViewGroup)platformView.Parent!;
+				await WaitUntilAsync(() => decorView.IsAttachedToWindow, "The window of the second activity never attached.");
+				await WaitUntilAsync(() => MauiPlatform.CurrentActivity == hostActivity, "The second activity never became the current activity.");
+				if (!isEnteredBeforeTheWindowAttaches)
+				{
+					GetFullscreenButton(playerView).PerformClick();
+				}
+
+				var relativeLayout = playerView.Parent!;
+				Assert.Equal(decorView.Handle, ((Java.Lang.Object)relativeLayout.Parent!).Handle);
+				var watcher = fullScreenWindowRemovalWatcherField.GetValue(platformView);
+				Assert.NotNull(watcher);
+
+				platformViewReference = new(platformView);
+				playerViewReference = new(playerView);
+				watcherReference = new(watcher);
+
+				switch (fullscreenExit)
+				{
+					case FullscreenExit.Button:
+						GetFullscreenButton(playerView).PerformClick();
+						Assert.Null(fullScreenWindowRemovalWatcherField.GetValue(platformView));
+						contentView.RemoveAllViews();
+						platformView.Dispose();
+						break;
+
+					case FullscreenExit.Detaching:
+						contentView.RemoveAllViews();
+						Assert.Null(fullScreenWindowRemovalWatcherField.GetValue(platformView));
+						platformView.Dispose();
+						break;
+
+					case FullscreenExit.Disposing:
+						platformView.Dispose();
+						Assert.Null(fullScreenWindowRemovalWatcherField.GetValue(platformView));
+						contentView.RemoveAllViews();
+						break;
+				}
+
+				Assert.Equal(0, contentView.ChildCount);
+				platformView = null;
+				playerView = null;
+			});
+
+			await AssertCollectedWithinAsync(TimeSpan.FromSeconds(10), ("MauiMediaElement", platformViewReference), ("PlayerView", playerViewReference), ("WindowRemovalWatcher", watcherReference));
+			Assert.False(hostActivity!.IsFinishing);
+		}
+		finally
+		{
+			if (hostActivity is not null)
+			{
+				await InvokeOnMainThreadAsync(() => FinishAsync(hostActivity));
+			}
+		}
+	}
+
 	// Android can recreate the second activity after its launch has ended (Recreate does here, a configuration change that the activity does not
 	// handle does too). Nothing waits for the recreated activity, so it finishes at once, and it must leave the runner's activity the context
 	// that later tests build and host their views with.
@@ -1380,6 +1485,21 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 			Assert.Equal(legacyFullscreenFlags, window.DecorView.SystemUiFlags & legacyFullscreenFlags);
 			Assert.NotEqual(flagsBefore & legacyFullscreenFlags, window.DecorView.SystemUiFlags & legacyFullscreenFlags);
 		}
+	}
+
+	// A view that was in a window is collected later than one that never was. On the API 36 emulator the view and its player view were collected
+	// about 1.9 s after their removal, whether or not they had been in full screen, and the shared collection loop gives up before that. The
+	// window listener was collected after about 150 ms. A listener the window still referenced would keep the view alive as long as the window.
+	static async Task AssertCollectedWithinAsync(TimeSpan timeout, params (string Name, WeakReference Reference)[] references)
+	{
+		var stopwatch = Stopwatch.StartNew();
+		while (stopwatch.Elapsed < timeout && references.Any(reference => reference.Reference.IsAlive))
+		{
+			await AssertionExtensions.Collect();
+			await Task.Delay(100);
+		}
+
+		await AssertCollectedAsync(references);
 	}
 
 	static AWindow GetActivityWindow() =>
