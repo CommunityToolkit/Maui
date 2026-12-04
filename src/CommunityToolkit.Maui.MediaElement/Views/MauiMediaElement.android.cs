@@ -19,6 +19,7 @@ public class MauiMediaElement : CoordinatorLayout
 {
 	readonly RelativeLayout relativeLayout;
 	readonly PlayerView playerView;
+	readonly WeakEventManager fullScreenEventManager = new();
 
 	int defaultSystemUiVisibility;
 	int defaultSystemBarsBehavior = WindowInsetsControllerCompat.BehaviorDefault;
@@ -84,6 +85,15 @@ public class MauiMediaElement : CoordinatorLayout
 		relativeLayout.AddView(playerView);
 
 		AddView(relativeLayout);
+	}
+
+	/// <summary>
+	/// Occurs when the view entered or left full screen.
+	/// </summary>
+	internal event EventHandler<ScreenStateChangedEventArgs> FullScreenStateChanged
+	{
+		add => fullScreenEventManager.AddEventHandler(value);
+		remove => fullScreenEventManager.RemoveEventHandler(value);
 	}
 
 	public override void OnDetachedFromWindow()
@@ -198,6 +208,8 @@ public class MauiMediaElement : CoordinatorLayout
 		(window.DecorView as ViewGroup)?.AddView(relativeLayout);
 
 		SetSystemBarsVisibility(window, saveSystemBarsVisibility: true);
+
+		RaiseFullScreenStateChanged(MediaElementScreenState.Default, MediaElementScreenState.FullScreen);
 	}
 
 	void LeaveFullScreen(Activity activity)
@@ -227,7 +239,13 @@ public class MauiMediaElement : CoordinatorLayout
 		}
 
 		SetSystemBarsVisibility(window, saveSystemBarsVisibility: false);
+
+		RaiseFullScreenStateChanged(MediaElementScreenState.FullScreen, MediaElementScreenState.Default);
 	}
+
+	// Every way into and out of full screen (the button, a detach, a window that is removed) goes through EnterFullScreen and LeaveFullScreen
+	void RaiseFullScreenStateChanged(MediaElementScreenState previousState, MediaElementScreenState newState) =>
+		fullScreenEventManager.HandleEvent(this, new ScreenStateChangedEventArgs(previousState, newState), nameof(FullScreenStateChanged));
 
 	// While the window is torn down, the decor view detaches its children in a loop over the count it read before: a child removed during that
 	// loop leaves a null that the loop then dereferences, and a child also attached to this view is detached twice. Android tells the window
