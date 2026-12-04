@@ -1,3 +1,4 @@
+using AVFoundation;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Storage;
 using Speech;
@@ -9,6 +10,9 @@ namespace CommunityToolkit.Maui.Media;
 /// </summary>
 static class AppleFileSpeechRecognition
 {
+	// Apple's servers stop after one minute of audio and still report the shortened transcript as final
+	static readonly TimeSpan serverAudioDurationLimit = TimeSpan.FromMinutes(1);
+
 	public static async Task<SpeechToTextResult> RecognizeAsync(Stream stream, SpeechToTextOptions options, bool shouldRecognizeOnDevice, Action<string> reportPartialResult, CancellationToken cancellationToken)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
@@ -41,6 +45,12 @@ static class AppleFileSpeechRecognition
 
 		try
 		{
+			var audioDuration = GetAudioDuration(audioFilePath);
+			if (!shouldRecognizeOnDevice && audioDuration > serverAudioDurationLimit)
+			{
+				throw new FeatureNotSupportedException("Apple's speech recognition servers recognize at most one minute of audio. Split the audio into parts shorter than a minute, or use OfflineSpeechToText.");
+			}
+
 			return await RecognizeFileAsync(recognizer, audioFilePath, options, shouldRecognizeOnDevice, reportPartialResult, cancellationToken).ConfigureAwait(false);
 		}
 		finally
@@ -106,4 +116,23 @@ static class AppleFileSpeechRecognition
 
 		return false;
 	}
+
+	// The framework reports unreadable audio only as a recognition error, so the file is opened first to fail with NotSupportedException before a task exists
+	static TimeSpan GetAudioDuration(string filePath)
+	{
+		using var fileUrl = NSUrl.FromFilename(filePath);
+
+		try
+		{
+			using var audioFile = new AVAudioFile(fileUrl, out _);
+			return TimeSpan.FromSeconds(audioFile.Length / audioFile.FileFormat.SampleRate);
+		}
+		catch (Exception exception) when (IsNilInitializerException(exception))
+		{
+			throw new NotSupportedException("The audio format of the stream is not supported", exception);
+		}
+	}
+
+	// The binding throws exactly System.Exception when an Objective-C initializer returns nil (ObjCRuntime.Class.ThrowOnInitFailure)
+	static bool IsNilInitializerException(Exception exception) => exception.GetType() == typeof(Exception);
 }

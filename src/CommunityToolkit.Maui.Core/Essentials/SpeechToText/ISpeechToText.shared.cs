@@ -69,7 +69,9 @@ public interface ISpeechToText : IAsyncDisposable
 	/// </para>
 	/// <para>
 	/// iOS and Mac Catalyst require the speech recognition authorization (<c>NSSpeechRecognitionUsageDescription</c>).
-	/// Server recognition on iOS and Mac Catalyst is limited to about one minute of audio.
+	/// No microphone permission is needed.
+	/// <see cref="SpeechToText"/> may send the audio to Apple's servers, which limit the requests per device and per app and stop after one minute of audio while still reporting the shortened transcript as complete.
+	/// So <see cref="SpeechToText"/> throws <see cref="FeatureNotSupportedException"/> for audio longer than one minute: split longer audio, or use <see cref="OfflineSpeechToText"/>.
 	/// </para>
 	/// <para>
 	/// Windows recognizes the stream with System.Speech for both implementations, which needs the speech language of <see cref="SpeechToTextOptions.Culture"/> to be installed.
@@ -82,8 +84,8 @@ public interface ISpeechToText : IAsyncDisposable
 	/// <returns>A <see cref="SpeechToTextResult"/> with the recognized text, or with the failure of the recognition, for example an unsupported culture, a missing permission or an error of the recognition service.</returns>
 	/// <exception cref="ArgumentNullException">Thrown by the call itself, before a <see cref="Task"/> exists, when <paramref name="stream"/> or <paramref name="options"/> is null.</exception>
 	/// <exception cref="InvalidOperationException">The instance is listening, or it is already recognizing another stream. <see cref="StartListenAsync"/> also throws it while a stream is being recognized.</exception>
-	/// <exception cref="FeatureNotSupportedException">The device or its operating system version cannot recognize speech from a stream.</exception>
-	/// <exception cref="NotSupportedException">The platform does not support speech recognition, the audio format of the stream is not supported (Android and Windows), or the <see cref="ISpeechToText"/> implementation does not implement <see cref="RecognizeAsync"/>.</exception>
+	/// <exception cref="FeatureNotSupportedException">The device or its operating system version cannot recognize speech from a stream (below Android 13; for <see cref="OfflineSpeechToText"/>, below Android 14 or without on-device recognition, or on iOS and Mac Catalyst without on-device recognition for the culture), or the Android speech recognition service did not read or recognize the whole stream, or <see cref="SpeechToText"/> on iOS and Mac Catalyst was given more than one minute of audio.</exception>
+	/// <exception cref="NotSupportedException">The platform does not support speech recognition, the audio format of the stream is not supported, or the <see cref="ISpeechToText"/> implementation does not implement <see cref="RecognizeAsync"/>.</exception>
 #if ANDROID
 	[SupportedOSPlatform("android33.0")]
 #endif
