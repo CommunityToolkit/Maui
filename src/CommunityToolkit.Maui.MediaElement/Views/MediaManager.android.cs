@@ -45,7 +45,6 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	bool isDisposed;
 
 	double? previousSpeed;
-	float volumeBeforeMute = 1;
 
 	TaskCompletionSource? seekToTaskCompletionSource;
 	CancellationTokenSource? cancellationTokenSource;
@@ -755,11 +754,9 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			return;
 		}
 
-		// If the user changes while muted, change the internal field
-		// and do not update the actual volume.
+		// While muted, the player stays silent: unmuting applies the MediaElement's volume (PlatformUpdateShouldMute)
 		if (MediaElement.ShouldMute)
 		{
-			volumeBeforeMute = (float)MediaElement.Volume;
 			return;
 		}
 
@@ -783,18 +780,9 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			return;
 		}
 
-		// We're going to mute state. Capture the current volume first so we can restore later.
-		// That volume is the MediaElement's: the player's is not set yet when the handler connects to a MediaElement that is muted already
-		if (MediaElement.ShouldMute)
-		{
-			volumeBeforeMute = (float)MediaElement.Volume;
-		}
-		else if (!AreFloatingPointNumbersEqual(volumeBeforeMute, Player.Volume) && Player.Volume > 0)
-		{
-			volumeBeforeMute = Player.Volume;
-		}
-
-		Player.Volume = MediaElement.ShouldMute ? 0 : volumeBeforeMute;
+		// Unmuting restores the MediaElement's volume. It is the volume to restore, also a volume of 0: the player's volume changes reach it
+		// only while unmuted (OnVolumeChanged), and a volume set while muted is stored in it without reaching the player (PlatformUpdateVolume)
+		Player.Volume = MediaElement.ShouldMute ? 0 : (float)MediaElement.Volume;
 	}
 
 	protected virtual partial void PlatformUpdateShouldLoopPlayback()
