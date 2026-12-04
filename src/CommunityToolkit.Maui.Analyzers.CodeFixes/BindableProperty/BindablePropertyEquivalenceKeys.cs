@@ -22,6 +22,15 @@ static class BindablePropertyEquivalenceKeys
 	public const string MakeAttachedPropertyTypePublic = "MCTSG036:MakeTypePublic";
 	public const string UseObservableProperty = "MCTSG037:UseObservableProperty";
 
+	public const string AddMissingFieldModifiers = "MCTSG030:AddMissingModifiers";
+	public const string UseGeneratedAccessorSignature = "MCTSG031:UseGeneratedSignature";
+	public const string UseFactoryForDeclaredFieldInitializer = "MCTSG032:UseFactory";
+	public const string RemoveDeclaredFieldInitializer = "MCTSG032:RemoveInitializer";
+	public const string RemoveIgnoredSetting = "MCTSG033:RemoveSetting";
+	public const string MoveSettingToDeclaration = "MCTSG033:MoveToDeclaration";
+	public const string UseFactoryForDeclaredFieldWithStaticConstructor = "MCTSG034:UseFactory";
+	public const string RemoveReservedFactoryMember = "MCTSG041:RemoveMember";
+
 	public static bool IsKeyOfDiagnostic(string equivalenceKey, string diagnosticId) =>
 		equivalenceKey.StartsWith(diagnosticId + ":", StringComparison.Ordinal);
 }

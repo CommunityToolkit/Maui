@@ -77,4 +77,25 @@
   <data name="MakeAttachedPropertyTypePublicTitle" xml:space="preserve">
     <value>Make '{0}' public</value>
   </data>
+  <data name="MakeDeclaredFieldStaticReadonlyTitle" xml:space="preserve">
+    <value>Make '{0}' static readonly</value>
+  </data>
+  <data name="UseGeneratedAccessorSignatureTitle" xml:space="preserve">
+    <value>Declare '{0}' with the signature the generator writes</value>
+  </data>
+  <data name="UseGeneratedFactoryTitle" xml:space="preserve">
+    <value>Initialize '{0}' with '{1}()'</value>
+  </data>
+  <data name="RemoveDeclaredFieldInitializerTitle" xml:space="preserve">
+    <value>Remove the initializer of '{0}'</value>
+  </data>
+  <data name="RemoveIgnoredAttributeSettingTitle" xml:space="preserve">
+    <value>Remove '{0}' from the attribute</value>
+  </data>
+  <data name="MoveAttributeSettingToDeclarationTitle" xml:space="preserve">
+    <value>Move '{0}' to '{1}'</value>
+  </data>
+  <data name="RemoveReservedFactoryMemberTitle" xml:space="preserve">
+    <value>Remove '{0}'</value>
+  </data>
 </root>

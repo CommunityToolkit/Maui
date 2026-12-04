@@ -14,5 +14,14 @@ static class DiagnosticPropertyNames
 	/// <summary>The name of the AccessModifier member the settings should get (MCTSG036).</summary>
 	public const string SuggestedAccessModifier = nameof(SuggestedAccessModifier);
 
+	/// <summary>The attribute setting that has no effect on a declared member (MCTSG033).</summary>
+	public const string SettingName = nameof(SettingName);
+
+	/// <summary>The name of the declared member that makes the setting ineffective (MCTSG033).</summary>
+	public const string MemberName = nameof(MemberName);
+
+	/// <summary>The type that the generated accessor signature uses, written as C# (MCTSG031).</summary>
+	public const string ExpectedType = nameof(ExpectedType);
+
 	public const char SettingNameSeparator = ',';
 }

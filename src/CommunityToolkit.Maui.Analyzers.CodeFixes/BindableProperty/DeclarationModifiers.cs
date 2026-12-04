@@ -19,6 +19,37 @@ static class DeclarationModifiers
 		return AddPartial(type, type.Modifiers, nextToken, static (node, modifiers) => node.WithModifiers(modifiers));
 	}
 
+	public static bool IsStaticReadonlyFieldFixable(FieldDeclarationSyntax field) =>
+		field.Modifiers.All(static modifier => IsAccessibilityKeyword(modifier) || modifier.Kind() is SyntaxKind.StaticKeyword or SyntaxKind.ReadOnlyKeyword);
+
+	/// <summary>
+	/// Adds the missing 'static' and 'readonly' modifiers after the accessibility, which is where C# style puts them. Call it only for a field that <see cref="IsStaticReadonlyFieldFixable"/> accepts.
+	/// </summary>
+	public static FieldDeclarationSyntax AddStaticReadonly(FieldDeclarationSyntax field)
+	{
+		var modifiers = field.Modifiers;
+		var firstToken = modifiers.Count > 0 ? modifiers[0] : field.Declaration.Type.GetFirstToken();
+		var accessibilityTokens = modifiers.Where(static modifier => IsAccessibilityKeyword(modifier)).ToList();
+		var staticToken = modifiers.FirstOrDefault(static modifier => modifier.IsKind(SyntaxKind.StaticKeyword));
+		var readOnlyToken = modifiers.FirstOrDefault(static modifier => modifier.IsKind(SyntaxKind.ReadOnlyKeyword));
+
+		var orderedModifiers = new List<SyntaxToken>(accessibilityTokens)
+		{
+			staticToken.IsKind(SyntaxKind.None) ? Token(TriviaList(), SyntaxKind.StaticKeyword, TriviaList(Space)) : staticToken,
+			readOnlyToken.IsKind(SyntaxKind.None) ? Token(TriviaList(), SyntaxKind.ReadOnlyKeyword, TriviaList(Space)) : readOnlyToken,
+		};
+
+		// The first token of a declaration carries its indentation and comments, which stay on whichever modifier is now first.
+		orderedModifiers[0] = orderedModifiers[0].WithLeadingTrivia(firstToken.LeadingTrivia);
+		for (var index = 1; index < orderedModifiers.Count; index++)
+		{
+			orderedModifiers[index] = orderedModifiers[index].WithLeadingTrivia(TriviaList());
+		}
+
+		var fieldWithTrimmedType = modifiers.Count > 0 ? field : field.ReplaceToken(firstToken, firstToken.WithLeadingTrivia(TriviaList()));
+		return fieldWithTrimmedType.WithModifiers(TokenList(orderedModifiers));
+	}
+
 	public static PropertyDeclarationSyntax RemoveModifier(PropertyDeclarationSyntax property, SyntaxKind kind)
 	{
 		var index = property.Modifiers.IndexOf(kind);

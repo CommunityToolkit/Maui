@@ -249,7 +249,7 @@ static class AttachedBindablePropertyRules
 			?? FindMethodsWrittenInFullThatClashWithGeneratedAccessor(attributeData, hostSymbol, getterName, "GetterAccessibility", HasGeneratedGetterSignature).FirstOrDefault(method => !IsGetterSignatureValid(method, typeArgument, isNullable));
 		if (mismatchedGetter is not null)
 		{
-			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DeclaredAttachedAccessorSignatureMismatch, attributeLocation, mismatchedGetter.Name, propertyName, $"{expectedType} Get{propertyName}(BindableObject bindable)", displayType));
+			diagnostics.Add(CreateAccessorSignatureMismatchDiagnostic(mismatchedGetter, attributeLocation, propertyName, $"{expectedType} Get{propertyName}(BindableObject bindable)", expectedType, displayType));
 			return false;
 		}
 
@@ -258,11 +258,17 @@ static class AttachedBindablePropertyRules
 			?? FindMethodsWrittenInFullThatClashWithGeneratedAccessor(attributeData, hostSymbol, setterName, "SetterAccessibility", method => HasGeneratedSetterSignature(method, typeArgument, isNullable)).FirstOrDefault(method => !IsSetterSignatureValid(method, typeArgument, isNullable));
 		if (mismatchedSetter is not null)
 		{
-			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DeclaredAttachedAccessorSignatureMismatch, attributeLocation, mismatchedSetter.Name, propertyName, $"void Set{propertyName}(BindableObject bindable, {expectedType} value)", displayType));
+			diagnostics.Add(CreateAccessorSignatureMismatchDiagnostic(mismatchedSetter, attributeLocation, propertyName, $"void Set{propertyName}(BindableObject bindable, {expectedType} value)", expectedType, displayType));
 			return false;
 		}
 
 		return true;
+	}
+
+	static Diagnostic CreateAccessorSignatureMismatchDiagnostic(IMethodSymbol accessor, Location? attributeLocation, string propertyName, string expectedSignature, string expectedType, string displayType)
+	{
+		var properties = ImmutableDictionary<string, string?>.Empty.Add(DiagnosticPropertyNames.ExpectedType, expectedType);
+		return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DeclaredAttachedAccessorSignatureMismatch, attributeLocation, DeclaredBindablePropertyFields.GetSourceLocations(accessor), properties, accessor.Name, propertyName, expectedSignature, displayType);
 	}
 
 	// None asks for no generated accessor, so no method of that name can clash.
@@ -292,7 +298,7 @@ static class AttachedBindablePropertyRules
 			{
 				if (HasNamedArgument(attributeData, ignoredSettingName))
 				{
-					diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.AttributeSettingIgnoredForDeclaredMember, attributeLocation, ignoredSettingName, propertyName, declaredField.Name));
+					diagnostics.Add(CreateIgnoredSettingDiagnostic(ignoredSettingName, propertyName, declaredField, attributeLocation));
 				}
 			}
 		}
@@ -300,20 +306,34 @@ static class AttachedBindablePropertyRules
 		var isNullable = IsNullableArgumentSet(attributeData);
 		var getterName = "Get" + propertyName;
 		var setterName = "Set" + propertyName;
+		var declaredGetter = FindDeclaredAccessor(hostSymbol, getterName, parameterCount: 1, method => IsGetterSignatureValid(method, typeArgument, isNullable));
+		var declaredSetter = FindDeclaredAccessor(hostSymbol, setterName, parameterCount: 2, method => IsSetterSignatureValid(method, typeArgument, isNullable));
 		var isGetterDeclaredPartial = FindDeclaredPartialAccessorCandidates(hostSymbol, getterName, parameterCount: 1).Any();
 		var isSetterDeclaredPartial = FindDeclaredPartialAccessorCandidates(hostSymbol, setterName, parameterCount: 2).Any();
 		var isGetterWrittenInFull = !isGetterDeclaredPartial && IsGetterDeclaredByUser(hostSymbol, propertyName, typeArgument, isNullable);
 		var isSetterWrittenInFull = !isSetterDeclaredPartial && IsSetterDeclaredByUser(hostSymbol, propertyName, typeArgument, isNullable);
-		ReportIgnoredAccessorSettings(attributeData, getterName, isGetterDeclaredPartial, isGetterWrittenInFull, getterSettingsIgnoredForDeclaredAccessor, propertyName, attributeLocation, diagnostics);
-		ReportIgnoredAccessorSettings(attributeData, setterName, isSetterDeclaredPartial, isSetterWrittenInFull, setterSettingsIgnoredForDeclaredAccessor, propertyName, attributeLocation, diagnostics);
+		ReportIgnoredAccessorSettings(attributeData, declaredGetter, isGetterDeclaredPartial, isGetterWrittenInFull, getterSettingsIgnoredForDeclaredAccessor, propertyName, attributeLocation, diagnostics);
+		ReportIgnoredAccessorSettings(attributeData, declaredSetter, isSetterDeclaredPartial, isSetterWrittenInFull, setterSettingsIgnoredForDeclaredAccessor, propertyName, attributeLocation, diagnostics);
 	}
 
 	static bool HasNamedArgument(AttributeData attributeData, string name) =>
 		attributeData.NamedArguments.Any(argument => argument.Key.Equals(name, StringComparison.Ordinal));
 
-	static void ReportIgnoredAccessorSettings(AttributeData attributeData, string accessorName, bool isDeclaredPartial, bool isWrittenInFull, string[] settingNames, string propertyName, Location? attributeLocation, List<Diagnostic> diagnostics)
+	static IMethodSymbol? FindDeclaredAccessor(INamedTypeSymbol hostSymbol, string accessorName, int parameterCount, Func<IMethodSymbol, bool> isSignatureValid) =>
+		FindDeclaredPartialAccessorCandidates(hostSymbol, accessorName, parameterCount).FirstOrDefault()
+		?? FindMethodsWrittenInFull(hostSymbol, accessorName).FirstOrDefault(isSignatureValid);
+
+	static Diagnostic CreateIgnoredSettingDiagnostic(string settingName, string propertyName, ISymbol declaredMember, Location? attributeLocation)
 	{
-		if (!isDeclaredPartial && !isWrittenInFull)
+		var properties = ImmutableDictionary<string, string?>.Empty
+			.Add(DiagnosticPropertyNames.SettingName, settingName)
+			.Add(DiagnosticPropertyNames.MemberName, declaredMember.Name);
+		return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.AttributeSettingIgnoredForDeclaredMember, attributeLocation, DeclaredBindablePropertyFields.GetSourceLocations(declaredMember), properties, settingName, propertyName, declaredMember.Name);
+	}
+
+	static void ReportIgnoredAccessorSettings(AttributeData attributeData, IMethodSymbol? declaredAccessor, bool isDeclaredPartial, bool isWrittenInFull, string[] settingNames, string propertyName, Location? attributeLocation, List<Diagnostic> diagnostics)
+	{
+		if (declaredAccessor is null || (!isDeclaredPartial && !isWrittenInFull))
 		{
 			return;
 		}
@@ -324,7 +344,7 @@ static class AttachedBindablePropertyRules
 			var isSettingHonored = !isDeclaredPartial && IsAccessibilityNone(attributeData, settingName);
 			if (HasNamedArgument(attributeData, settingName) && !isSettingHonored)
 			{
-				diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.AttributeSettingIgnoredForDeclaredMember, attributeLocation, settingName, propertyName, accessorName));
+				diagnostics.Add(CreateIgnoredSettingDiagnostic(settingName, propertyName, declaredAccessor, attributeLocation));
 			}
 		}
 	}

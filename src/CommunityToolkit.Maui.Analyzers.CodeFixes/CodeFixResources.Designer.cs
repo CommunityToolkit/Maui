@@ -221,5 +221,68 @@ namespace CommunityToolkit.Maui.Analyzers {
                 return ResourceManager.GetString("MakeAttachedPropertyTypePublicTitle", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Make '{0}' static readonly.
+        /// </summary>
+        internal static string MakeDeclaredFieldStaticReadonlyTitle {
+            get {
+                return ResourceManager.GetString("MakeDeclaredFieldStaticReadonlyTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Declare '{0}' with the signature the generator writes.
+        /// </summary>
+        internal static string UseGeneratedAccessorSignatureTitle {
+            get {
+                return ResourceManager.GetString("UseGeneratedAccessorSignatureTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Initialize '{0}' with '{1}()'.
+        /// </summary>
+        internal static string UseGeneratedFactoryTitle {
+            get {
+                return ResourceManager.GetString("UseGeneratedFactoryTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove the initializer of '{0}'.
+        /// </summary>
+        internal static string RemoveDeclaredFieldInitializerTitle {
+            get {
+                return ResourceManager.GetString("RemoveDeclaredFieldInitializerTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove '{0}' from the attribute.
+        /// </summary>
+        internal static string RemoveIgnoredAttributeSettingTitle {
+            get {
+                return ResourceManager.GetString("RemoveIgnoredAttributeSettingTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Move '{0}' to '{1}'.
+        /// </summary>
+        internal static string MoveAttributeSettingToDeclarationTitle {
+            get {
+                return ResourceManager.GetString("MoveAttributeSettingToDeclarationTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove '{0}'.
+        /// </summary>
+        internal static string RemoveReservedFactoryMemberTitle {
+            get {
+                return ResourceManager.GetString("RemoveReservedFactoryMemberTitle", resourceCulture);
+            }
+        }
     }
 }
