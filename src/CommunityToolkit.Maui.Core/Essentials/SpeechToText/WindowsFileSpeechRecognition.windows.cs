@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Speech.AudioFormat;
 using System.Speech.Recognition;
 using Windows.Foundation;
@@ -74,14 +75,22 @@ static class WindowsFileSpeechRecognition
 		using var audioFileStream = new FileStream(audioFilePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
 		using var waveStream = await RunToEndAsync(waveFile.OpenAsync(FileAccessMode.ReadWrite), cancellationToken).ConfigureAwait(false);
 
-		var transcoder = new MediaTranscoder();
-		var preparedTranscode = await RunToEndAsync(transcoder.PrepareStreamTranscodeAsync(audioFileStream.AsRandomAccessStream(), waveStream, profile), cancellationToken).ConfigureAwait(false);
-		if (!preparedTranscode.CanTranscode)
+		try
 		{
-			throw new NotSupportedException($"The audio format of the stream is not supported ({preparedTranscode.FailureReason})");
-		}
+			var transcoder = new MediaTranscoder();
+			var preparedTranscode = await RunToEndAsync(transcoder.PrepareStreamTranscodeAsync(audioFileStream.AsRandomAccessStream(), waveStream, profile), cancellationToken).ConfigureAwait(false);
+			if (!preparedTranscode.CanTranscode)
+			{
+				throw new NotSupportedException($"The audio format of the stream is not supported ({preparedTranscode.FailureReason})");
+			}
 
-		await RunToEndAsync(preparedTranscode.TranscodeAsync(), cancellationToken).ConfigureAwait(false);
+			await RunToEndAsync(preparedTranscode.TranscodeAsync(), cancellationToken).ConfigureAwait(false);
+		}
+		catch (COMException exception)
+		{
+			// Media Foundation reports a file that no installed decoder opens (text, for example) as a failed HRESULT, not as CanTranscode == false
+			throw new NotSupportedException("The audio format of the stream is not supported", exception);
+		}
 	}
 
 	// AsTask(cancellationToken) ends its task as soon as the token is cancelled, while the operation still uses the working directory that the finally block deletes
