@@ -514,34 +514,34 @@ public class SpeechRecognitionFromStreamTests : BaseTest
 	static MemoryStream CreateWave(ushort formatTag, ushort channelCount, uint sampleRate, ushort bitsPerSample, byte[] samples, byte[]? extraChunkBeforeData = null, byte[]? extraChunkAfterData = null, uint? declaredDataLength = null)
 	{
 		var wave = new MemoryStream();
-		using (var writer = new BinaryWriter(wave, System.Text.Encoding.ASCII, leaveOpen: true))
+		using (var waveBuilder = new BinaryWriter(wave, System.Text.Encoding.ASCII, leaveOpen: true))
 		{
-			writer.Write("RIFF"u8);
-			writer.Write(0u);
-			writer.Write("WAVE"u8);
+			waveBuilder.Write("RIFF"u8);
+			waveBuilder.Write(0u);
+			waveBuilder.Write("WAVE"u8);
 
-			writer.Write("fmt "u8);
-			writer.Write(18u);
-			writer.Write(formatTag);
-			writer.Write(channelCount);
-			writer.Write(sampleRate);
-			writer.Write(sampleRate * channelCount * bitsPerSample / 8);
-			writer.Write((ushort)(channelCount * bitsPerSample / 8));
-			writer.Write(bitsPerSample);
-			writer.Write((ushort)0);
+			waveBuilder.Write("fmt "u8);
+			waveBuilder.Write(18u);
+			waveBuilder.Write(formatTag);
+			waveBuilder.Write(channelCount);
+			waveBuilder.Write(sampleRate);
+			waveBuilder.Write(sampleRate * channelCount * bitsPerSample / 8);
+			waveBuilder.Write((ushort)(channelCount * bitsPerSample / 8));
+			waveBuilder.Write(bitsPerSample);
+			waveBuilder.Write((ushort)0);
 
 			if (extraChunkBeforeData is not null)
 			{
-				WriteChunk(writer, "LIST"u8, extraChunkBeforeData);
+				WriteChunk(waveBuilder, "LIST"u8, extraChunkBeforeData);
 			}
 
-			writer.Write("data"u8);
-			writer.Write(declaredDataLength ?? (uint)samples.Length);
-			writer.Write(samples);
+			waveBuilder.Write("data"u8);
+			waveBuilder.Write(declaredDataLength ?? (uint)samples.Length);
+			waveBuilder.Write(samples);
 
 			if (extraChunkAfterData is not null)
 			{
-				WriteChunk(writer, "LIST"u8, extraChunkAfterData);
+				WriteChunk(waveBuilder, "LIST"u8, extraChunkAfterData);
 			}
 		}
 
@@ -550,14 +550,14 @@ public class SpeechRecognitionFromStreamTests : BaseTest
 	}
 
 	// An odd-length chunk is followed by a pad byte
-	static void WriteChunk(BinaryWriter writer, ReadOnlySpan<byte> chunkId, byte[] content)
+	static void WriteChunk(BinaryWriter waveBuilder, ReadOnlySpan<byte> chunkId, byte[] content)
 	{
-		writer.Write(chunkId);
-		writer.Write((uint)content.Length);
-		writer.Write(content);
+		waveBuilder.Write(chunkId);
+		waveBuilder.Write((uint)content.Length);
+		waveBuilder.Write(content);
 		if (content.Length % 2 is 1)
 		{
-			writer.Write((byte)0);
+			waveBuilder.Write((byte)0);
 		}
 	}
 

@@ -3,6 +3,7 @@ namespace CommunityToolkit.Maui.Media;
 /// <summary>
 /// A read-only, seekable view of a range of another stream, so that a reader stops at the end of a WAV file's samples instead of reading the chunks after them as audio.
 /// </summary>
+// CsWinRT requires partial on Windows (CsWinRT1028).
 sealed partial class StreamSegment(Stream innerStream, long offset, long length) : Stream
 {
 	long position;

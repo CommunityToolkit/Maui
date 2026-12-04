@@ -11,10 +11,8 @@ static class WaveFilePcmData
 	const ushort pcmFormatTag = 1;
 	const ushort extensibleFormatTag = 0xFFFE;
 
-	// The bytes of the 'fmt ' chunk up to and including wBitsPerSample
-	const int formatFieldsLength = 16;
+	const int formatFieldsLengthThroughBitsPerSample = 16;
 
-	// Returns where the samples of the 'data' chunk start and how many bytes they take, once the 'fmt ' chunk is the expected PCM format
 	public static (long Offset, long Length) GetDataRange(Stream waveStream, int expectedSampleRate, int expectedChannelCount, int expectedBitsPerSample)
 	{
 		Span<byte> header = stackalloc byte[12];
@@ -27,7 +25,7 @@ static class WaveFilePcmData
 
 		var hasExpectedFormat = false;
 		Span<byte> chunkHeader = stackalloc byte[8];
-		Span<byte> formatFields = stackalloc byte[formatFieldsLength];
+		Span<byte> formatFields = stackalloc byte[formatFieldsLengthThroughBitsPerSample];
 
 		while (waveStream.ReadAtLeast(chunkHeader, chunkHeader.Length, throwOnEndOfStream: false) == chunkHeader.Length)
 		{
@@ -37,7 +35,7 @@ static class WaveFilePcmData
 
 			if (chunkId.SequenceEqual("fmt "u8))
 			{
-				if (chunkLength < formatFieldsLength || waveStream.ReadAtLeast(formatFields, formatFields.Length, throwOnEndOfStream: false) < formatFields.Length)
+				if (chunkLength < formatFieldsLengthThroughBitsPerSample || waveStream.ReadAtLeast(formatFields, formatFields.Length, throwOnEndOfStream: false) < formatFields.Length)
 				{
 					throw new NotSupportedException("The format chunk of the converted audio is incomplete");
 				}
@@ -63,7 +61,7 @@ static class WaveFilePcmData
 					throw new NotSupportedException("The converted audio has no format chunk before its samples");
 				}
 
-				// A writer that did not know the length when it started leaves 0 or 0xFFFFFFFF: the samples then run to the end of the file
+				// A WAV file whose length was unknown when it was created has 0 or 0xFFFFFFFF here: the samples then run to the end of the file
 				var availableLength = waveStream.Length - chunkStart;
 				var dataLength = chunkLength is 0 or uint.MaxValue || chunkLength > availableLength ? availableLength : chunkLength;
 				return (chunkStart, dataLength);
