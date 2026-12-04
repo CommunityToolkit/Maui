@@ -64,7 +64,7 @@ public sealed class MediaElementHostActivity : Activity
 		catch (TimeoutException)
 		{
 			launch.IsAbandoned = true;
-			if (launch.Activity is { } createdActivity)
+			if (launch.Activity is MediaElementHostActivity createdActivity)
 			{
 				launches.Remove(launch.Id);
 				createdActivity.Finish();
