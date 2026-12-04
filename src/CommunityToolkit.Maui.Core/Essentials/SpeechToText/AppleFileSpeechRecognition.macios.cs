@@ -17,11 +17,6 @@ static class AppleFileSpeechRecognition
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 
-		if (SFSpeechRecognizer.AuthorizationStatus is not SFSpeechRecognizerAuthorizationStatus.Authorized)
-		{
-			return SpeechToTextResult.Failed(new PermissionException($"Speech recognition is not authorized. Call {nameof(ISpeechToText.RequestPermissions)} first."));
-		}
-
 		if (!IsLocaleSupported(options.Culture.Name))
 		{
 			return SpeechToTextResult.Failed(new NotSupportedException($"Culture '{options.Culture.Name}' is not supported"));
@@ -49,6 +44,12 @@ static class AppleFileSpeechRecognition
 			if (!shouldRecognizeOnDevice && audioDuration > serverAudioDurationLimit)
 			{
 				throw new FeatureNotSupportedException("Apple's speech recognition servers recognize at most one minute of audio. Split the audio into parts shorter than a minute, or use OfflineSpeechToText.");
+			}
+
+			// Checked after the audio checks, so that they fail the same way with and without the authorization, as on Android
+			if (SFSpeechRecognizer.AuthorizationStatus is not SFSpeechRecognizerAuthorizationStatus.Authorized)
+			{
+				return SpeechToTextResult.Failed(new PermissionException($"Speech recognition is not authorized. Call {nameof(ISpeechToText.RequestPermissions)} first."));
 			}
 
 			return await RecognizeFileAsync(recognizer, audioFilePath, options, shouldRecognizeOnDevice, reportPartialResult, cancellationToken).ConfigureAwait(false);
