@@ -148,13 +148,14 @@ public class MediaElementTests : BaseViewTest
 	}
 
 	[Fact]
-	public void AudioInterruptionModeDefaultIsDoNotMix()
+	public void AudioInterruptionModeDefaultIsDefault()
 	{
 		MediaElement mediaElement = new();
-		Assert.Equal(AudioInterruptionMode.DoNotMix, mediaElement.AudioInterruptionMode);
+		Assert.Equal(AudioInterruptionMode.Default, mediaElement.AudioInterruptionMode);
 	}
 
 	[Theory]
+	[InlineData(AudioInterruptionMode.Default)]
 	[InlineData(AudioInterruptionMode.DoNotMix)]
 	[InlineData(AudioInterruptionMode.MixWithOthers)]
 	[InlineData(AudioInterruptionMode.DuckOthers)]

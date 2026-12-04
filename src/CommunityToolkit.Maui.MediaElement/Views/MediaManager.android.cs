@@ -45,6 +45,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	bool isDisposed;
 
 	double? previousSpeed;
+	bool hasAppliedAudioAttributes;
 
 	TaskCompletionSource? seekToTaskCompletionSource;
 	CancellationTokenSource? cancellationTokenSource;
@@ -435,15 +436,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.AdaptiveInterruption)
 		{
-			var builder = new AudioAttributes.Builder();
-			builder.SetContentType(C.AudioContentTypeMovie);
-			builder.SetUsage(C.UsageMedia);
-			var audioAttributes = builder.Build();
-
-			if (audioAttributes is not null)
-			{
-				Player.SetAudioAttributes(audioAttributes, true);
-			}
+			ApplyAudioAttributes(handleAudioFocus: true);
 		}
 
 		// The player has no media: prepared, it would end at once and report MediaEnded for a media that never played
@@ -818,14 +811,34 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			return;
 		}
 
-		bool handleAudioFocus;
-		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.AdaptiveInterruption)
+		// Default keeps ExoPlayer's own default of not handling audio focus, which MediaElement has always had on Android: requesting
+		// focus by default would start pausing other apps' audio in apps that never asked for it
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.Default)
 		{
-			handleAudioFocus = ShouldPromoteAudioFocus();
+			if (hasAppliedAudioAttributes)
+			{
+				Player.SetAudioAttributes(AudioAttributes.Default, false);
+				hasAppliedAudioAttributes = false;
+			}
+
+			return;
 		}
-		else
+
+		var handleAudioFocus = MediaElement.AudioInterruptionMode switch
 		{
-			handleAudioFocus = MediaElement.AudioInterruptionMode is not (Core.AudioInterruptionMode.MixWithOthers or Core.AudioInterruptionMode.NonInterrupting);
+			Core.AudioInterruptionMode.AdaptiveInterruption => ShouldPromoteAudioFocus(),
+			Core.AudioInterruptionMode.MixWithOthers or Core.AudioInterruptionMode.NonInterrupting => false,
+			_ => true,
+		};
+
+		ApplyAudioAttributes(handleAudioFocus);
+	}
+
+	void ApplyAudioAttributes(bool handleAudioFocus)
+	{
+		if (Player is null)
+		{
+			return;
 		}
 
 		var builder = new AudioAttributes.Builder();
@@ -836,6 +849,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		if (audioAttributes is not null)
 		{
 			Player.SetAudioAttributes(audioAttributes, handleAudioFocus);
+			hasAppliedAudioAttributes = true;
 		}
 	}
 

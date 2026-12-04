@@ -667,6 +667,7 @@ public partial class MediaManager : IDisposable
 			case Core.AudioInterruptionMode.AdaptiveInterruption when !ShouldPromoteAudioSession():
 				avSession.SetCategory(AVAudioSessionCategory.Ambient);
 				break;
+			case Core.AudioInterruptionMode.Default:
 			case Core.AudioInterruptionMode.DoNotMix:
 			case Core.AudioInterruptionMode.AdaptiveInterruption when ShouldPromoteAudioSession():
 			default:
