@@ -51,7 +51,8 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	bool isWaitingForMediaToOpen;
 
 	// Set when a handler of the opening media paused or played the player: ExoPlayer reports that change only after the callback that opened
-	// the media, and the media then opens when OnPlayerStateChanged reports it (see OpenMedia). Cleared with isWaitingForMediaToOpen.
+	// the media, and the media then opens when OnPlayerStateChanged reports it (see OpenMedia). Cleared with isWaitingForMediaToOpen, and when
+	// the player is no longer ready: the media then opens at the next ready state like any other (see OnPlayerStateChanged).
 	bool isMediaOpenWaitingForPlayWhenReady;
 
 	double? previousSpeed;
@@ -147,6 +148,15 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 			_ => MediaElementState.None,
 		};
+
+		// The media waits for a change of PlayWhenReady only while the player stays ready. A player that is no longer ready (a handler stopped
+		// it, or it buffers) opens the media at its next ready state through OnPlaybackStateChanged, after that state completed a pending seek:
+		// opening it here first would run MediaOpened before that seek completes, and complete a seek made by a MediaOpened handler instead.
+		// The media itself still waits to open (isWaitingForMediaToOpen).
+		if (playbackState is not readyState)
+		{
+			isMediaOpenWaitingForPlayWhenReady = false;
+		}
 
 		MediaElement.CurrentStateChanged(newState);
 		if (playbackState is readyState)

@@ -1523,6 +1523,80 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	// The seek above, after the media waited for a change of PlayWhenReady that never opened it: a Duration handler of the opening plays the
+	// player, and the Playing handler of that change stops it. The stopped player keeps its source, and the media opens once Play() made the
+	// player ready again. Its MediaOpened handler seeks, and only the ready state that ends that seek completes it.
+	// Catches: the media waiting for PlayWhenReady through the stop, so that the next ready state opened it in OnPlayerStateChanged, before
+	// OnPlaybackStateChanged completed the seek that its MediaOpened handler had just started, while that seek still buffered.
+	[Fact]
+	public async Task SeekingFromAMediaOpenedHandlerAfterAStopThatInterruptedTheOpeningCompletesTheSeek()
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync();
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			var player = GetPlayer(mediaElement);
+			var hasResetTheDuration = false;
+			var hasPlayed = false;
+			var hasStopped = false;
+			Task? seekTask = null;
+			(int PlaybackState, long Position)? atSeekCompleted = null;
+			mediaElement.MediaOpened += (_, _) => seekTask ??= mediaElement.SeekTo(TimeSpan.FromMilliseconds(1500));
+			mediaElement.PropertyChanged += (_, e) =>
+			{
+				if (hasResetTheDuration && !hasPlayed && e.PropertyName == nameof(MediaElement.Duration) && mediaElement.Duration > TimeSpan.Zero)
+				{
+					hasPlayed = true;
+					mediaElement.Play();
+				}
+			};
+			mediaElement.StateChanged += (_, e) =>
+			{
+				if (hasPlayed && !hasStopped && e.NewState is MediaElementState.Playing)
+				{
+					hasStopped = true;
+					mediaElement.Stop();
+				}
+			};
+			mediaElement.SeekCompleted += (_, _) =>
+			{
+				if (!hasResetTheDuration)
+				{
+					((IMediaElement)mediaElement).Duration = TimeSpan.Zero;
+					hasResetTheDuration = true;
+				}
+				else if (seekTask is not null)
+				{
+					atSeekCompleted ??= (player.PlaybackState, player.CurrentPosition);
+				}
+			};
+
+			// Same main-thread turn: the seek is made while the player is still loading the media.
+			mediaElement.Source = MediaSource.FromResource(toneAsset);
+			Assert.Equal(PlayerConsts.StateBuffering, player.PlaybackState);
+			var firstSeekTask = mediaElement.SeekTo(TimeSpan.FromSeconds(1));
+
+			await firstSeekTask.WaitAsync(TimeSpan.FromSeconds(10));
+			await WaitUntilAsync(() => hasStopped, "The Playing handler never stopped the player.");
+			await WaitForStateAsync(mediaElement, MediaElementState.Stopped);
+			Assert.Equal(PlayerConsts.StateIdle, player.PlaybackState);
+			Assert.Equal(0, recorder.OpenedCount);
+
+			mediaElement.Play();
+
+			await WaitUntilAsync(() => seekTask is not null, "The media never opened after Play() prepared the stopped player again.");
+			await seekTask!.WaitAsync(TimeSpan.FromSeconds(10));
+
+			Assert.NotNull(atSeekCompleted);
+			Assert.Equal(PlayerConsts.StateReady, atSeekCompleted.Value.PlaybackState);
+			Assert.InRange(atSeekCompleted.Value.Position, 1300, 1800);
+			Assert.Equal(2, recorder.SeekCompletedCount);
+			Assert.Equal(1, recorder.OpenedCount);
+		});
+	}
+
 	// The update of a source with artwork waits for the artwork before it hands the media to the player, which still loads the media of the
 	// previous source meanwhile. That media becomes ready there, but the MediaElement no longer has its source: it must not open.
 	// (A player that is emptied as soon as the new source starts loading has nothing to make ready, and the test then only checks the rest.)
