@@ -50,7 +50,7 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 					continue;
 				}
 
-				var title = string.Format(CultureInfo.CurrentCulture, GetTitleFormat(equivalenceKey), property.Identifier.ValueText);
+				var title = string.Format(CultureInfo.CurrentCulture, GetTitleFormat(equivalenceKey, property), property.Identifier.ValueText);
 				context.RegisterCodeFix(
 					CodeAction.Create(
 						title,
@@ -70,9 +70,10 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 		_ => []
 	};
 
-	static string GetTitleFormat(string equivalenceKey) => equivalenceKey switch
+	static string GetTitleFormat(string equivalenceKey, PropertyDeclarationSyntax property) => equivalenceKey switch
 	{
-		BindablePropertyEquivalenceKeys.RemoveStatic => CodeFixResources.RemoveStaticFromBindablePropertyTitle,
+		BindablePropertyEquivalenceKeys.RemoveStatic when property.Modifiers.Any(SyntaxKind.PartialKeyword) => CodeFixResources.RemoveStaticFromBindablePropertyTitle,
+		BindablePropertyEquivalenceKeys.RemoveStatic => CodeFixResources.RemoveStaticAndMakeBindablePropertyPartialTitle,
 		BindablePropertyEquivalenceKeys.AddPartial => CodeFixResources.MakeBindablePropertyPartialTitle,
 		BindablePropertyEquivalenceKeys.AddGetter => CodeFixResources.AddGetterToBindablePropertyTitle,
 		BindablePropertyEquivalenceKeys.RemoveInitializer => CodeFixResources.RemoveInitializerOfBindablePropertyTitle,
@@ -111,7 +112,10 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 
 		// A body would turn the user's logic into a partial implementation that the generator then also tries to write.
 		var hasOnlyBodylessAccessors = accessorList.Accessors.All(static accessor => accessor.Body is null && accessor.ExpressionBody is null);
-		return hasOnlyBodylessAccessors && IsLanguageVersionSufficientForPartialProperty(property);
+
+		// Without a getter the partial property would still be reported as MCTSG020.
+		var hasGetter = accessorList.Accessors.Any(SyntaxKind.GetAccessorDeclaration);
+		return hasOnlyBodylessAccessors && hasGetter && IsLanguageVersionSufficientForPartialProperty(property);
 	}
 
 	// Partial properties need C# 13, and an initializer on one needs C# 14 (MCTSG016).

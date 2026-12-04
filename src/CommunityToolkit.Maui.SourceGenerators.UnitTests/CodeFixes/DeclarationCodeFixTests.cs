@@ -13,7 +13,7 @@ public class DeclarationCodeFixTests
 	const string removeInitializerKey = "MCTSG022:RemoveInitializer";
 	const string removeCreatorKey = "MCTSG022:RemoveCreator";
 
-	// Each name starts with a letter that Turkish and Azerbaijani case-map differently, so a title built with the wrong culture would show.
+	// Several names start with I, which Turkish and Azerbaijani case-map differently, so a fix or title that changed casing with the current culture would show.
 	public static TheoryData<string, string, string> AddPartialRows => new()
 	{
 		{
@@ -76,6 +76,11 @@ public class DeclarationCodeFixTests
 			$"{HostHeader}public partial class Outer\n{{\n\tpublic partial class Host : View\n\t{{\n\t\t[BindableProperty]\n\t\tpublic partial int Number {{ get; set; }}\n\t}}\n}}\n",
 			"Make 'Number' partial"
 		},
+		{
+			$"{HostHeader}public partial class Outer : View\n{{\n\t/// <summary>Host.</summary>\n\t[System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]\n\tclass Host : View\n\t{{\n\t\t[BindableProperty]\n\t\tpublic int {{|MCTSG018:Number|}} {{ get; set; }}\n\t}}\n}}\n",
+			$"{HostHeader}public partial class Outer : View\n{{\n\t/// <summary>Host.</summary>\n\t[System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]\n\tpartial class Host : View\n\t{{\n\t\t[BindableProperty]\n\t\tpublic partial int Number {{ get; set; }}\n\t}}\n}}\n",
+			"Make 'Number' partial"
+		},
 	};
 
 	[Theory]
@@ -136,6 +141,8 @@ public class DeclarationCodeFixTests
 		{ $"{HostHeader}public class Base : View\n{{\n\tpublic virtual int Number {{ get; set; }}\n}}\n\npublic class Host : Base\n{{\n\t[BindableProperty]\n\tpublic override int {{|MCTSG018:Number|}} {{ get; set; }}\n}}\n", LanguageVersion.Preview },
 		{ CreateHost("\t[BindableProperty]\n\tpublic extern int {|MCTSG018:Number|} { get; set; }"), LanguageVersion.Preview },
 		{ CreateHost("\t[BindableProperty]\n\tpublic int {|MCTSG018:Number|} { get; set; } = 5;"), LanguageVersion.CSharp13 },
+		{ CreateHost("\t[BindableProperty]\n\tpublic int {|MCTSG018:Number|} { {|CS8051:set|}; }"), LanguageVersion.Preview },
+		{ CreateHost("\t[BindableProperty]\n\tpublic int {|MCTSG018:Number|} { {|CS8051:init|}; }"), LanguageVersion.Preview },
 	};
 
 	[Theory]
@@ -212,14 +219,24 @@ public class DeclarationCodeFixTests
 			"Remove 'static' from 'Item'"
 		},
 		{
+			CreateHost("\t[BindableProperty]\n\tstatic public partial int {|MCTSG017:Number|} { get; set; }"),
+			CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; }"),
+			"Remove 'static' from 'Number'"
+		},
+		{
 			CreateHost("\t[BindableProperty]\n\tpublic static int {|MCTSG017:Level|} { get; set; }", "public class Host : View"),
 			CreateHost("\t[BindableProperty]\n\tpublic partial int Level { get; set; }", "public partial class Host : View"),
-			"Remove 'static' from 'Level'"
+			"Remove 'static' from 'Level' and make it partial"
 		},
 		{
 			CreateHost("\t[BindableProperty]\n\tpublic static string {|MCTSG017:{|CS8618:Text|}|} { get; set; }", "public class Host : View"),
 			CreateHost("\t[BindableProperty]\n\tpublic partial string Text { get; set; }", "public partial class Host : View"),
-			"Remove 'static' from 'Text'"
+			"Remove 'static' from 'Text' and make it partial"
+		},
+		{
+			CreateHost("\t[BindableProperty]\n\tstatic public int {|MCTSG017:Index|} { get; set; }", "public class Host : View"),
+			CreateHost("\t[BindableProperty]\n\tpublic partial int Index { get; set; }", "public partial class Host : View"),
+			"Remove 'static' from 'Index' and make it partial"
 		},
 	};
 
@@ -240,13 +257,17 @@ public class DeclarationCodeFixTests
 		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeStaticKey, expectedTitle: null);
 	}
 
-	// Accessor bodies block 'partial', so the property would still be an MCTSG018 error after 'static' is removed.
+	// Each row blocks 'partial', so the property would still have an MCTSG018 or MCTSG020 error after 'static' is removed.
+	public static TheoryData<string> RemoveStaticNoFixRows => new()
+	{
+		CreateHost("\t[BindableProperty]\n\tpublic static int {|MCTSG017:Number|} { get => field; set => field = value; }"),
+		CreateHost("\t[BindableProperty]\n\tpublic static int {|MCTSG017:Number|} { {|CS8051:set|}; }"),
+	};
+
 	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task RemoveStatic_OffersNoFixWhenPartialCannotBeAdded(string cultureName) =>
-		VerifyNoFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, CreateHost("\t[BindableProperty]\n\tpublic static int {|MCTSG017:Number|} { get => field; set => field = value; }"));
+	[CultureMemberData(nameof(RemoveStaticNoFixRows))]
+	public Task RemoveStatic_OffersNoFixWhenPartialCannotBeAdded(string cultureName, string source) =>
+		VerifyNoFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source);
 
 	const string creatorAttribute = "[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber))]";
 

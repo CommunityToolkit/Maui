@@ -28,6 +28,10 @@
     <value>Remove 'static' from '{0}'</value>
     <comment>{0} is the name of the property.</comment>
   </data>
+  <data name="RemoveStaticAndMakeBindablePropertyPartialTitle" xml:space="preserve">
+    <value>Remove 'static' from '{0}' and make it partial</value>
+    <comment>{0} is the name of the property.</comment>
+  </data>
   <data name="RemoveInitializerOfBindablePropertyTitle" xml:space="preserve">
     <value>Remove the initializer of '{0}'</value>
     <comment>{0} is the name of the property.</comment>

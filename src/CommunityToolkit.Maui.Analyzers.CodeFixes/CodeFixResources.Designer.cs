@@ -97,6 +97,15 @@ namespace CommunityToolkit.Maui.Analyzers {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Remove 'static' from '{0}' and make it partial.
+        /// </summary>
+        internal static string RemoveStaticAndMakeBindablePropertyPartialTitle {
+            get {
+                return ResourceManager.GetString("RemoveStaticAndMakeBindablePropertyPartialTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Remove the initializer of '{0}'.
         /// </summary>
         internal static string RemoveInitializerOfBindablePropertyTitle {
