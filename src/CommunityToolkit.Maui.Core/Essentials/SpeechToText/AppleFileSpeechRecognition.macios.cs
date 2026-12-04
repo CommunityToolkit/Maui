@@ -1,3 +1,4 @@
+using System.Globalization;
 using AVFoundation;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Storage;
@@ -17,13 +18,11 @@ static class AppleFileSpeechRecognition
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 
-		if (!IsLocaleSupported(options.Culture.Name))
+		using var recognizer = CreateRecognizerOrDefault(options.Culture);
+		if (recognizer is null)
 		{
 			return SpeechToTextResult.Failed(new NotSupportedException($"Culture '{options.Culture.Name}' is not supported"));
 		}
-
-		using var locale = NSLocale.FromLocaleIdentifier(options.Culture.Name);
-		using var recognizer = new SFSpeechRecognizer(locale);
 
 		if (shouldRecognizeOnDevice && !recognizer.SupportsOnDeviceRecognition)
 		{
@@ -104,18 +103,19 @@ static class AppleFileSpeechRecognition
 		return await outcomeSource.Task.ConfigureAwait(false);
 	}
 
-	// SFSpeechRecognizer's initializer returns nil for a locale that it does not support
-	static bool IsLocaleSupported(string cultureName)
+	// SFSpeechRecognizer's initializer maps a culture to a supported locale itself ("en" to en-US) and returns nil only when it cannot
+	static SFSpeechRecognizer? CreateRecognizerOrDefault(CultureInfo culture)
 	{
-		foreach (var supportedLocale in SFSpeechRecognizer.SupportedLocales)
-		{
-			if (string.Equals(supportedLocale.LocaleIdentifier.Replace('_', '-'), cultureName, StringComparison.OrdinalIgnoreCase))
-			{
-				return true;
-			}
-		}
+		using var locale = NSLocale.FromLocaleIdentifier(culture.Name);
 
-		return false;
+		try
+		{
+			return new SFSpeechRecognizer(locale);
+		}
+		catch (Exception exception) when (IsNilInitializerException(exception))
+		{
+			return null;
+		}
 	}
 
 	// The framework reports unreadable audio only as a recognition error, so the file is opened first to fail with NotSupportedException before a task exists

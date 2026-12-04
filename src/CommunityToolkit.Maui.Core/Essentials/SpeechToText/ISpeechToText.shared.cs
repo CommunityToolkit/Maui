@@ -70,6 +70,7 @@ public interface ISpeechToText : IAsyncDisposable
 	/// <para>
 	/// iOS and Mac Catalyst require the speech recognition authorization (<c>NSSpeechRecognitionUsageDescription</c>).
 	/// No microphone permission is needed.
+	/// The recognizer maps a culture to a supported locale, for example en to en-US; a culture it cannot map fails with <see cref="NotSupportedException"/>.
 	/// <see cref="SpeechToText"/> may send the audio to Apple's servers, which limit the requests per device and per app and stop after one minute of audio while still reporting the shortened transcript as complete.
 	/// So <see cref="SpeechToText"/> throws <see cref="FeatureNotSupportedException"/> for audio longer than one minute: split longer audio, or use <see cref="OfflineSpeechToText"/>.
 	/// </para>
