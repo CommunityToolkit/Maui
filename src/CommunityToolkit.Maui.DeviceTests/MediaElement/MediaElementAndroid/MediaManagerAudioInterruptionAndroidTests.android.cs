@@ -202,10 +202,14 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 				await WaitUntilAsync(() => player.PlaybackSuppressionReason == PlayerConsts.PlaybackSuppressionReasonTransientAudioFocusLoss && !player.IsPlaying,
 					() => $"The player kept playing while another app held the audio focus: {DescribePlayer(player)}.");
 				Assert.True(player.PlayWhenReady);
+
+				// An app's UI follows CurrentState: it must not show the silent player as playing
+				await WaitForStateAsync(mediaElement, MediaElementState.Paused);
 			}
 
 			await WaitUntilAsync(() => player.PlaybackSuppressionReason == PlayerConsts.PlaybackSuppressionReasonNone && player.IsPlaying,
 				() => $"The player did not play again once the audio focus came back: {DescribePlayer(player)}.");
+			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
 		});
 	}
 

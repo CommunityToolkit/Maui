@@ -29,6 +29,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	const int bufferState = 2;
 	const int readyState = 3;
 	const int endedState = 4;
+	const int noPlaybackSuppression = 0;
 
 	static int managersBoundToTheService;
 
@@ -116,9 +117,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 			bufferState => MediaElementState.Buffering,
 
-			readyState => playWhenReady
-				? MediaElementState.Playing
-				: MediaElementState.Paused,
+			readyState => GetReadyState(playWhenReady),
 
 			endedState => MediaElementState.Stopped,
 
@@ -377,6 +376,14 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 	public void OnPlaybackSuppressionReasonChanged(int playbackSuppressionReason)
 	{
+		// ExoPlayer reports a short loss of the audio focus (a phone call, a navigation prompt) only through this callback: it keeps PlayWhenReady
+		// and its playback state, and plays again once the focus comes back. An app's UI follows CurrentState, which must not stay Playing meanwhile
+		if (Player is null || MediaElement.Source is null || Player.PlaybackState is not readyState)
+		{
+			return;
+		}
+
+		MediaElement.CurrentStateChanged(GetReadyState(Player.PlayWhenReady));
 	}
 
 	public void OnPlayerErrorChanged(PlaybackException? error)
@@ -918,6 +925,12 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		context.UnbindService(boundServiceConnection);
 		boundServiceConnection.Dispose();
 	}
+
+	// A ready player plays only while nothing suppresses it: a short loss of the audio focus leaves PlayWhenReady on while the player is silent
+	MediaElementState GetReadyState(bool playWhenReady) =>
+		playWhenReady && Player?.PlaybackSuppressionReason is null or noPlaybackSuppression
+			? MediaElementState.Playing
+			: MediaElementState.Paused;
 
 	async Task<byte[]> GetBytesFromMetadataArtworkUrl(string url, CancellationToken cancellationToken = default)
 	{
