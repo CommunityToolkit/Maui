@@ -92,7 +92,7 @@ public abstract class BaseViewTest : BaseTest
 		#region Register Services for PopupServiceTests
 		appBuilder.Services.AddTransientPopup<LongLivedSelfClosingPopup, LongLivedMockPageViewModel>();
 		appBuilder.Services.AddTransientPopup<ShortLivedSelfClosingPopup, ShortLivedMockPageViewModel>();
-		appBuilder.Services.AddTransientPopup<GarbageCollectionHeavySelfClosingPopup, MockPageViewModel>();
+		appBuilder.Services.AddTransientPopup<GarbageCollectionHeavySelfClosingPopup, GarbageCollectionHeavyMockPageViewModel>();
 		appBuilder.Services.AddTransientPopup<SingleConstructionPopup, SingleConstructionViewModel>();
 		appBuilder.Services.AddTransientPopup<CustomButton>();
 
