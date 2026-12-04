@@ -443,4 +443,214 @@ public class DeclaredMemberCodeFixTests
 
 		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, useFactoryForStaticConstructorKey, expectedTitle: null, otherDocuments: [("Field.cs", fieldSource, fieldFixedSource), ("Other.cs", otherSource, otherFixedSource)]);
 	}
+
+	const string levelField = "\tpublic static readonly BindableProperty LevelProperty;\n";
+	const string getterInFull = "\tpublic static int GetLevel(BindableObject bindable) => (int)bindable.GetValue(LevelProperty);\n";
+
+	public static TheoryData<string, string, string, string, string, string> IgnoredSettingRows => new()
+	{
+		{
+			"field accessibility",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyAccessibility = AccessModifier.Internal"), levelField),
+			CreateAttachedHost(FixedAttachedLevel(), levelField),
+			CreateAttachedHost(FixedAttachedLevel(), "\tinternal static readonly BindableProperty LevelProperty;\n"),
+			"BindablePropertyAccessibility",
+			"LevelProperty"
+		},
+		{
+			"field accessibility private",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyAccessibility = AccessModifier.Private"), levelField),
+			CreateAttachedHost(FixedAttachedLevel(), levelField),
+			CreateAttachedHost(FixedAttachedLevel(), "\tprivate static readonly BindableProperty LevelProperty;\n"),
+			"BindablePropertyAccessibility",
+			"LevelProperty"
+		},
+		{
+			"field accessibility protected internal",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyAccessibility = AccessModifier.ProtectedInternal"), levelField, "public partial class Host : View"),
+			CreateAttachedHost(FixedAttachedLevel(), levelField, "public partial class Host : View"),
+			CreateAttachedHost(FixedAttachedLevel(), "\tprotected internal static readonly BindableProperty LevelProperty;\n", "public partial class Host : View"),
+			"BindablePropertyAccessibility",
+			"LevelProperty"
+		},
+		{
+			"other arguments are kept",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", DefaultValue = 3, BindablePropertyAccessibility = AccessModifier.Internal, IsNullable = false"), levelField),
+			CreateAttachedHost(FixedAttachedLevel(", DefaultValue = 3, IsNullable = false"), levelField),
+			CreateAttachedHost(FixedAttachedLevel(", DefaultValue = 3, IsNullable = false"), "\tinternal static readonly BindableProperty LevelProperty;\n"),
+			"BindablePropertyAccessibility",
+			"LevelProperty"
+		},
+		{
+			"field documentation on one line",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyXmlDocumentation = \"/// <summary>The level.</summary>\""), levelField),
+			CreateAttachedHost(FixedAttachedLevel(), levelField),
+			CreateAttachedHost(FixedAttachedLevel(), "\t/// <summary>The level.</summary>\n" + levelField),
+			"BindablePropertyXmlDocumentation",
+			"LevelProperty"
+		},
+		{
+			"field documentation without slashes on several lines",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyXmlDocumentation = \"<summary>\\nThe level.\\n</summary>\""), levelField),
+			CreateAttachedHost(FixedAttachedLevel(), levelField),
+			CreateAttachedHost(FixedAttachedLevel(), "\t/// <summary>\n\t/// The level.\n\t/// </summary>\n" + levelField),
+			"BindablePropertyXmlDocumentation",
+			"LevelProperty"
+		},
+		{
+			"field documentation after a comment",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyXmlDocumentation = \"/// <summary>The level.</summary>\""), "\t// keep this comment\n" + levelField),
+			CreateAttachedHost(FixedAttachedLevel(), "\t// keep this comment\n" + levelField),
+			CreateAttachedHost(FixedAttachedLevel(), "\t// keep this comment\n\t/// <summary>The level.</summary>\n" + levelField),
+			"BindablePropertyXmlDocumentation",
+			"LevelProperty"
+		},
+		{
+			"field documentation above an attribute",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyXmlDocumentation = \"/// <summary>The level.</summary>\""), "\t[System.Obsolete]\n" + levelField),
+			CreateAttachedHost(FixedAttachedLevel(), "\t[System.Obsolete]\n" + levelField),
+			CreateAttachedHost(FixedAttachedLevel(), "\t/// <summary>The level.</summary>\n\t[System.Obsolete]\n" + levelField),
+			"BindablePropertyXmlDocumentation",
+			"LevelProperty"
+		},
+		{
+			"getter accessibility of a partial getter",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", GetterAccessibility = AccessModifier.Internal"), "\tpublic static partial int GetLevel(BindableObject bindable);\n"),
+			CreateAttachedHost(FixedAttachedLevel(), "\tpublic static partial int GetLevel(BindableObject bindable);\n"),
+			CreateAttachedHost(FixedAttachedLevel(), "\tinternal static partial int GetLevel(BindableObject bindable);\n"),
+			"GetterAccessibility",
+			"GetLevel"
+		},
+		{
+			"getter accessibility of a getter written in full",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", GetterAccessibility = AccessModifier.Internal"), getterInFull),
+			CreateAttachedHost(FixedAttachedLevel(), getterInFull),
+			CreateAttachedHost(FixedAttachedLevel(), getterInFull.Replace("public static", "internal static", StringComparison.Ordinal)),
+			"GetterAccessibility",
+			"GetLevel"
+		},
+		{
+			"getter documentation of a getter written in full",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", GetterMethodXmlDocumentation = \"/// <summary>Gets the level.</summary>\""), getterInFull),
+			CreateAttachedHost(FixedAttachedLevel(), getterInFull),
+			CreateAttachedHost(FixedAttachedLevel(), "\t/// <summary>Gets the level.</summary>\n" + getterInFull),
+			"GetterMethodXmlDocumentation",
+			"GetLevel"
+		},
+		{
+			"setter documentation of a partial setter",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", SetterMethodXmlDocumentation = \"/// <summary>Sets the level.</summary>\""), "\tpublic static partial void SetLevel(BindableObject bindable, int value);\n"),
+			CreateAttachedHost(FixedAttachedLevel(), "\tpublic static partial void SetLevel(BindableObject bindable, int value);\n"),
+			CreateAttachedHost(FixedAttachedLevel(), "\t/// <summary>Sets the level.</summary>\n\tpublic static partial void SetLevel(BindableObject bindable, int value);\n"),
+			"SetterMethodXmlDocumentation",
+			"SetLevel"
+		},
+		{
+			"an Icon field",
+			"using CommunityToolkit.Maui;\nusing Microsoft.Maui.Controls;\n\nnamespace Shared;\n\n[{|MCTSG033:AttachedBindableProperty<int>(\"Icon\", BindablePropertyAccessibility = AccessModifier.Internal)|}]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty IconProperty;\n}\n",
+			"using CommunityToolkit.Maui;\nusing Microsoft.Maui.Controls;\n\nnamespace Shared;\n\n[AttachedBindableProperty<int>(\"Icon\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty IconProperty;\n}\n",
+			"using CommunityToolkit.Maui;\nusing Microsoft.Maui.Controls;\n\nnamespace Shared;\n\n[AttachedBindableProperty<int>(\"Icon\")]\npublic static partial class Host\n{\n\tinternal static readonly BindableProperty IconProperty;\n}\n",
+			"BindablePropertyAccessibility",
+			"IconProperty"
+		},
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(IgnoredSettingRows))]
+	public async Task IgnoredSetting_CanBeRemovedOrMovedToTheDeclaration(string cultureName, string _, string source, string removedSource, string movedSource, string settingName, string memberName)
+	{
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, removeSettingKey, $"Remove '{settingName}' from the attribute");
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, movedSource, moveToDeclarationKey, $"Move '{settingName}' to '{memberName}'");
+	}
+
+	public static TheoryData<string, string, string, string> IgnoredSettingNoMoveRows => new()
+	{
+		{
+			"the member has documentation already",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyXmlDocumentation = \"/// <summary>The level.</summary>\""), "\t/// <summary>Mine.</summary>\n" + levelField),
+			CreateAttachedHost(FixedAttachedLevel(), "\t/// <summary>Mine.</summary>\n" + levelField),
+			"BindablePropertyXmlDocumentation"
+		},
+		{
+			"the documentation holds an attribute line",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyXmlDocumentation = \"/// <summary>The level.</summary>\\n[System.Obsolete]\""), levelField),
+			CreateAttachedHost(FixedAttachedLevel(), levelField),
+			"BindablePropertyXmlDocumentation"
+		},
+		{
+			"the documentation holds a block comment",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyXmlDocumentation = \"/* The level. */\""), levelField),
+			CreateAttachedHost(FixedAttachedLevel(), levelField),
+			"BindablePropertyXmlDocumentation"
+		},
+		{
+			"the documentation is a constant",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyXmlDocumentation = Documentation.Level"), levelField) + "\npublic static class Documentation\n{\n\tpublic const string Level = \"/// <summary>The level.</summary>\";\n}\n",
+			CreateAttachedHost(FixedAttachedLevel(), levelField) + "\npublic static class Documentation\n{\n\tpublic const string Level = \"/// <summary>The level.</summary>\";\n}\n",
+			"BindablePropertyXmlDocumentation"
+		},
+		{
+			"None has no keyword to move",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", GetterAccessibility = AccessModifier.None"), "\tpublic static partial int GetLevel(BindableObject bindable);\n"),
+			CreateAttachedHost(FixedAttachedLevel(), "\tpublic static partial int GetLevel(BindableObject bindable);\n"),
+			"GetterAccessibility"
+		},
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(IgnoredSettingNoMoveRows))]
+	public async Task IgnoredSetting_IsOnlyRemovedWhenTheSettingCannotBeCopiedExactly(string cultureName, string _, string source, string removedSource, string settingName)
+	{
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, removeSettingKey, $"Remove '{settingName}' from the attribute");
+		await VerifyNoFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, equivalenceKey: moveToDeclarationKey);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public async Task IgnoredSetting_EditsTheAttributeAndTheDocumentThatDeclaresTheMember(string cultureName)
+	{
+		var source = CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyAccessibility = AccessModifier.Internal"));
+		var removedSource = CreateAttachedHost(FixedAttachedLevel());
+		var fieldSource = $"{HostHeader}public static partial class Host\n{{\n{levelField}}}\n";
+		var movedFieldSource = $"{HostHeader}public static partial class Host\n{{\n\tinternal static readonly BindableProperty LevelProperty;\n}}\n";
+
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, removeSettingKey, "Remove 'BindablePropertyAccessibility' from the attribute", otherDocuments: [("Field.cs", fieldSource, fieldSource)]);
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, moveToDeclarationKey, "Move 'BindablePropertyAccessibility' to 'LevelProperty'", otherDocuments: [("Field.cs", fieldSource, movedFieldSource)]);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public async Task IgnoredSetting_FixAll_FixesEverySettingInEveryDocument(string cultureName)
+	{
+		var source = CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyAccessibility = AccessModifier.Internal"));
+		var removedSource = CreateAttachedHost(FixedAttachedLevel());
+		var fieldSource = $"{HostHeader}public static partial class Host\n{{\n{levelField}}}\n";
+		var movedFieldSource = $"{HostHeader}public static partial class Host\n{{\n\tinternal static readonly BindableProperty LevelProperty;\n}}\n";
+		var otherSource = CreateAttachedHost("[{|MCTSG033:AttachedBindableProperty<int>(\"Index\", BindablePropertyXmlDocumentation = \"/// <summary>The index.</summary>\")|}]", "\tpublic static readonly BindableProperty IndexProperty;\n", "public static partial class Other");
+		var removedOtherSource = CreateAttachedHost("[AttachedBindableProperty<int>(\"Index\")]", "\tpublic static readonly BindableProperty IndexProperty;\n", "public static partial class Other");
+		var movedOtherSource = CreateAttachedHost("[AttachedBindableProperty<int>(\"Index\")]", "\t/// <summary>The index.</summary>\n\tpublic static readonly BindableProperty IndexProperty;\n", "public static partial class Other");
+
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, removeSettingKey, expectedTitle: null, otherDocuments: [("Field.cs", fieldSource, fieldSource), ("Other.cs", otherSource, removedOtherSource)]);
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, moveToDeclarationKey, expectedTitle: null, otherDocuments: [("Field.cs", fieldSource, movedFieldSource), ("Other.cs", otherSource, movedOtherSource)]);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	// The two edits share a comma, so the batch fixer keeps one and a second iteration applies the other.
+	public async Task IgnoredSetting_FixAll_FixesTwoSettingsOfOneAttribute(string cultureName)
+	{
+		var attributeArguments = ", BindablePropertyAccessibility = AccessModifier.Internal, BindablePropertyXmlDocumentation = \"/// <summary>The level.</summary>\"";
+		var source = CreateAttachedHost($"[{{|MCTSG033:{{|MCTSG033:AttachedBindableProperty<int>(\"Level\"{attributeArguments})|}}|}}]", levelField);
+		var removedSource = CreateAttachedHost(FixedAttachedLevel(), levelField);
+		var movedSource = CreateAttachedHost(FixedAttachedLevel(), "\t/// <summary>The level.</summary>\n\tinternal static readonly BindableProperty LevelProperty;\n");
+
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, removeSettingKey, expectedTitle: null, numberOfFixAllIterations: 2);
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, movedSource, moveToDeclarationKey, expectedTitle: null, numberOfFixAllIterations: 2);
+	}
 }
