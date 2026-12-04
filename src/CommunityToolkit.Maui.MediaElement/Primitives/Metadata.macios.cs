@@ -112,8 +112,9 @@ sealed class Metadata : IDisposable
 		NowPlayingInfo.PlaybackRate = GetPlaybackRate(mediaElement.Speed);
 		NowPlayingInfo.ElapsedPlaybackTime = playerItem?.CurrentTime.Seconds ?? 0;
 
-		// Without an item there is no media: resolving the artwork would read a stream artwork that cannot seek before the media that shows it loads
-		NowPlayingInfo.Artwork = CreateArtwork(playerItem is null ? null : ResolveArtwork(mediaElement), logger);
+		// Without an item there is no media yet: a stream artwork that cannot seek is not read before the media that shows it loads. Other artwork
+		// is only loaded when Now Playing asks for its image.
+		NowPlayingInfo.Artwork = CreateArtwork(ResolveArtwork(mediaElement, canReadStreamArtwork: playerItem is not null), logger);
 		PublishNowPlayingInfo();
 	}
 
@@ -210,7 +211,9 @@ sealed class Metadata : IDisposable
 	/// <see cref="IMediaElement.MetadataArtworkUrl"/>.
 	/// </summary>
 	/// <returns>The artwork, or <see langword="null"/> when there is none to load.</returns>
-	internal ResolvedArtwork? ResolveArtwork(IMediaElement mediaElement)
+	/// <param name="mediaElement">The media element.</param>
+	/// <param name="canReadStreamArtwork">Whether a stream artwork may be read: not before there is media, which would consume a stream that cannot seek.</param>
+	internal ResolvedArtwork? ResolveArtwork(IMediaElement mediaElement, bool canReadStreamArtwork = true)
 	{
 		var (artworkSource, metadataArtworkUrl) = MetadataArtworkResolver.Resolve(mediaElement);
 		if (artworkSource is not StreamMediaSource)
@@ -223,6 +226,9 @@ sealed class Metadata : IDisposable
 			// NSData cannot send headers: the artwork is downloaded with them, as AVURLAsset downloads Source with them
 			case UriMediaSource { Uri: Uri uri, HttpHeaders.Count: > 0 } uriSource when MetadataArtworkPaths.IsHttpUri(uri):
 				return NSUrl.FromString(uri.AbsoluteUri) is NSUrl url ? new ResolvedArtwork(url, [.. uriSource.HttpHeaders], null) : null;
+
+			case StreamMediaSource when !canReadStreamArtwork:
+				return null;
 
 			case StreamMediaSource { Stream: Stream stream }:
 				return GetStreamArtworkData(stream, mediaElement) is Task<NSData?> dataTask ? new ResolvedArtwork(null, [], dataTask) : null;

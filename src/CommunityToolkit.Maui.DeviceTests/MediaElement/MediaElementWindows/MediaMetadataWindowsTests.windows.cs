@@ -20,7 +20,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	const string artist = "An Artist";
 
 	static Task UpdateMetadataAsync(WinMediaManagerFixture fixture) =>
-		InvokeOnMainThreadAsync(async () => await (ValueTask)WinMediaReflection.Invoke(fixture.Manager, "UpdateMetadata")!);
+		InvokeOnMainThreadAsync(async () => await WinMediaReflection.UpdateMetadataOfTheOpenedSource(fixture.Manager));
 
 	static Metadata CreateMetadata(WinMediaManagerFixture fixture) =>
 		new(fixture.Player!.SystemMediaTransportControls, fixture.View, TestDispatcher.Current);
@@ -267,9 +267,9 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		var fixture = await CreateManagerAsync(view => view.MetadataArtworkUrl = ArtworkUri(server).AbsoluteUri);
 
 		// BitmapImage is a XAML object, so only the dispatched arm can create it.
-		await Task.Run(async () => await (ValueTask)WinMediaReflection.Invoke(fixture.Manager, "UpdateMetadata")!);
+		await Task.Run(async () => await WinMediaReflection.UpdateMetadataOfTheOpenedSource(fixture.Manager));
 
-		await WaitUntilOnUiAsync(() => fixture.Element!.PosterSource is BitmapImage { UriSource: not null }, "The poster was never set from the background-thread UpdateMetadata.");
+		await WaitUntilOnUiAsync(() => fixture.Element!.PosterSource is BitmapImage { UriSource: not null }, "The poster was never set from the background-thread UpdateMetadataOfTheOpenedSource.");
 		await InvokeOnMainThreadAsync(() => Assert.Equal(ArtworkUri(server).AbsoluteUri, ((BitmapImage)fixture.Element!.PosterSource).UriSource.AbsoluteUri, ignoreCase: true));
 	}
 
@@ -304,7 +304,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	}
 
 	// The native MediaOpened arrives on a worker thread, so its handler can still be running when the MediaElement's handler disconnects and
-	// disposes the manager, and reach UpdateMetadata after Dispose released the Metadata helper. A new helper would subscribe to the system media
+	// disposes the manager, and reach UpdateMetadataOfTheOpenedSource after Dispose released the Metadata helper. A new helper would subscribe to the system media
 	// controls of the disposed player again, and they would keep the MediaElement reachable.
 	[Fact]
 	public async Task UpdateMetadataAfterDisposeCreatesNoNewMetadataHelper()
@@ -415,7 +415,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		await AssertPosterIsTheDecodedArtworkAsync(fixture);
 	}
 
-	// UpdateMetadata runs inside the async void MediaOpened handler, where an exception ends the app.
+	// UpdateMetadataOfTheOpenedSource runs inside the async void MediaOpened handler, where an exception ends the app.
 	[Theory]
 	[InlineData("a missing file")]
 	[InlineData("a missing resource")]
@@ -868,7 +868,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		await AssertThumbnailIsTheArtworkAsync(fixture, server);
 	}
 
-	// UpdateMetadata resolves the artwork once and hands it to SetMetadata, so the thumbnail and the poster cannot come from two artworks
+	// UpdateMetadataOfTheOpenedSource resolves the artwork once and hands it to SetMetadata, so the thumbnail and the poster cannot come from two artworks
 	[Fact]
 	public async Task SetMetadataWithAnArtworkSourceUsesThatSourceForTheThumbnail()
 	{
@@ -897,7 +897,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 
 		await OpenAsync(fixture.View, MediaSource.FromFile(WinMediaAssets.VideoPath), fixture.Manager);
 
-		// OnMediaElementMediaOpened awaits UpdateMetadata after raising MediaOpened.
+		// OnMediaElementMediaOpened awaits UpdateMetadataOfTheOpenedSource after raising MediaOpened.
 		await WaitUntilAsync(() => WinMediaReflection.GetField<object?>(fixture.Manager, "metadata") is not null, "MediaOpened never created the Metadata helper.");
 		Assert.Equal(MediaPlaybackType.Music, fixture.Player!.SystemMediaTransportControls.DisplayUpdater.Type);
 	}

@@ -43,13 +43,16 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 		Assert.True(image is null || image.Size == CGSize.Empty, $"Expected the default image but got {image?.Size}.");
 	}
 
-	static Task<UIImage?> ReadNowPlayingArtworkAsync(MediaElement mediaElement) =>
+	// Without a player item there is no media, which is enough for the artwork of a URL, a file or a resource. A stream artwork is read only for
+	// media, so its tests pass an item.
+	static Task<UIImage?> ReadNowPlayingArtworkAsync(MediaElement mediaElement, bool hasMedia = false) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			using var player = new AVPlayer();
 			using var metadata = new Metadata(player, player.Play);
+			using var playerItem = hasMedia ? new AVPlayerItem(NSUrl.FromFilename(BundlePath("poster", "png"))) : null;
 
-			metadata.SetMetadata(null, mediaElement);
+			metadata.SetMetadata(playerItem, mediaElement);
 
 			return MPNowPlayingInfoCenter.DefaultCenter.NowPlaying!.Artwork!.ImageWithSize(new CGSize(320, 240));
 		});
@@ -164,11 +167,25 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 		using var stream = new MemoryStream(File.ReadAllBytes(BundlePath("poster", "png"))) { Position = 7 };
 		var mediaElement = new MediaElement { MetadataArtworkSource = MediaSource.FromStream(stream) };
 
-		var image = await ReadNowPlayingArtworkAsync(mediaElement);
+		var image = await ReadNowPlayingArtworkAsync(mediaElement, hasMedia: true);
 
 		Assert.Equal(posterSize, image!.Size);
 		Assert.Equal(7, stream.Position);
 		Assert.True(stream.CanRead, "The stream belongs to the app: the artwork does not dispose it.");
+	}
+
+	// A stream that cannot seek can be read once: without media it is left for the media that loads later
+	[Fact]
+	public async Task NowPlayingWithoutMediaDoesNotReadAStreamArtwork()
+	{
+		SetupApple();
+		using var stream = new MemoryStream(File.ReadAllBytes(BundlePath("poster", "png"))) { Position = 7 };
+		var mediaElement = new MediaElement { MetadataArtworkSource = MediaSource.FromStream(stream) };
+
+		var image = await ReadNowPlayingArtworkAsync(mediaElement);
+
+		AssertIsTheDefaultImage(image);
+		Assert.Equal(7, stream.Position);
 	}
 
 	[Fact]

@@ -36,7 +36,7 @@ partial class MediaManager : IDisposable
 		MediaElementState.Stopped,
 	];
 
-	// UpdateMetadata runs on the thread that raised MediaOpened and Dispose on the UI thread: the lock keeps a MediaOpened that is still being
+	// UpdateMetadataOfTheOpenedSource runs on the thread that raised MediaOpened and Dispose on the UI thread: the lock keeps a MediaOpened that is still being
 	// handled from using metadata while Dispose releases it, and from subscribing to the controls again once Dispose cleared them
 	readonly Lock metadataLock = new();
 	Metadata? metadata;
@@ -807,8 +807,6 @@ partial class MediaManager : IDisposable
 		}
 	}
 
-	ValueTask UpdateMetadata() => UpdateMetadataOfTheOpenedSource(Volatile.Read(ref sourceUpdateVersion));
-
 	async ValueTask UpdateMetadataOfTheOpenedSource(int version)
 	{
 		// A MediaOpened handler can replace Source: the replacement is still opening, and its own MediaOpened updates its metadata. Marking it
@@ -823,7 +821,8 @@ partial class MediaManager : IDisposable
 		await UpdateMetadataForSourceUpdate(version, CancellationToken.None);
 	}
 
-	// A separate method with its own name: device tests find UpdateMetadata by name, and call this one with a superseded version.
+	// A separate method with its own name: device tests find UpdateMetadataOfTheOpenedSource by name, and call this one with a superseded version.
+	// Both are used by MediaOpened, so a trimmed build keeps them for the tests.
 	ValueTask UpdateMetadataForSourceUpdate(int version, CancellationToken token) =>
 		UpdateMetadataOfTheOpenedMedia(version, isArtworkChange: false, token);
 

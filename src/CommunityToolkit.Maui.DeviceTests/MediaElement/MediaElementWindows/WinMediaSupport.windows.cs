@@ -592,6 +592,11 @@ static class WinMediaReflection
 	public static object? Invoke(object target, string name, params object?[] arguments) =>
 		InvokeCore(target.GetType(), target, name, arguments);
 
+	// What MediaOpened runs once the media has opened (OnMediaElementMediaOpened), for the source update that is current. The manager uses the
+	// method itself, so a trimmed build keeps it.
+	public static ValueTask UpdateMetadataOfTheOpenedSource(object manager) =>
+		(ValueTask)Invoke(manager, "UpdateMetadataOfTheOpenedSource", GetField<int>(manager, "sourceUpdateVersion"))!;
+
 	public static object? InvokeStatic(Type type, string name, params object?[] arguments) =>
 		InvokeCore(type, null, name, arguments);
 
