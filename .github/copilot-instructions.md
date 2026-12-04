@@ -168,7 +168,7 @@ if (something is Bucket bucket)
 ```
 
 #### Property patterns (non-null checks)
-* Never use the empty property pattern `is { }` (e.g. `x is { } value`) to check for a non-null value and bind it: it is hard to read.
+* Never use the empty property pattern `is { }` (e.g. `x is { } value`, or nested: `{ Parent: { } parent }`) to check for a non-null value: it doesn't read well.
 * Use a **type pattern** (`x is Type value`) instead, with the expression's exact type (for a nullable value type `Size?`, `is Size size`).
 * For a pure non-null check with no binding, use `is not null`.
 
