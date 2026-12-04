@@ -2,11 +2,14 @@ using System.Collections.Concurrent;
 using System.Runtime.Versioning;
 using Android.Content;
 using Android.Media;
+using Android.Runtime;
+using AndroidX.Media3.ExoPlayer;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.DeviceTests.Runners;
 using CommunityToolkit.Maui.Views;
 using C = AndroidX.Media3.Common.C;
 using Media3AudioAttributes = AndroidX.Media3.Common.AudioAttributes;
+using PlayerConsts = AndroidX.Media3.Common.BasePlayer.InterfaceConsts;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -45,7 +48,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	[Theory]
 	[InlineData(AudioInterruptionMode.DoNotMix)]
 	[InlineData(AudioInterruptionMode.DuckOthers)]
-	[InlineData(AudioInterruptionMode.AdaptiveInterruption)]
+	[InlineData(AudioInterruptionMode.InterruptWhenAudible)]
 	public async Task PlaybackTakesAudioFocus(AudioInterruptionMode mode)
 	{
 		SetupProbeBuilder();
@@ -92,17 +95,17 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 		});
 	}
 
-	// Autoplay starts through PlayWhenReady, not Play(), so silent autoplay stays out of the way until the media becomes audible
+	// Silent playback stays out of the way until the media becomes audible
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
-	public async Task AdaptiveInterruptionTakesAudioFocusOnlyOnceAudible(bool startsMuted)
+	public async Task InterruptWhenAudibleTakesAudioFocusOnlyOnceAudible(bool startsMuted)
 	{
 		SetupProbeBuilder();
 		using var otherPlayer = new AudioFocusHolder();
 		var mediaElement = await CreateAutoPlayingMediaElementAsync(element =>
 		{
-			element.AudioInterruptionMode = AudioInterruptionMode.AdaptiveInterruption;
+			element.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible;
 			if (startsMuted)
 			{
 				element.ShouldMute = true;
@@ -131,15 +134,15 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 		});
 	}
 
-	// A player that handles audio focus pauses when another app takes it. Once silenced, AdaptiveInterruption has given focus up, so the
+	// A player that handles audio focus pauses when another app takes it. Once silenced, InterruptWhenAudible has given focus up, so the
 	// muted media keeps playing. AudioFocusTakenByAnotherAppPausesPlayback shows the pause that this guards against.
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
-	public async Task AdaptiveInterruptionGivesUpAudioFocusOnceSilent(bool silenceByMuting)
+	public async Task InterruptWhenAudibleGivesUpAudioFocusOnceSilent(bool silenceByMuting)
 	{
 		SetupProbeBuilder();
-		var mediaElement = await CreateAutoPlayingMediaElementAsync(element => element.AudioInterruptionMode = AudioInterruptionMode.AdaptiveInterruption);
+		var mediaElement = await CreateAutoPlayingMediaElementAsync(element => element.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible);
 
 		await WithHandlerAsync(mediaElement, async _ =>
 		{
@@ -178,17 +181,73 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 			using var otherPlayer = new AudioFocusHolder();
 
 			await WaitUntilAsync(() => !player.PlayWhenReady, () => $"The player kept playing after losing audio focus ({DescribePlayback(mediaElement)}).");
+			await WaitForStateAsync(mediaElement, MediaElementState.Paused);
 		});
 	}
 
+	// A short loss is a phone call or a navigation prompt: playback stops, and plays again once the focus comes back
 	[Fact]
-	public async Task AdaptiveInterruptionTakesAudioFocusOnPlayWhileMuted()
+	public async Task ShortAudioFocusLossStopsPlaybackUntilTheFocusComesBack()
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateAutoPlayingMediaElementAsync(element => element.AudioInterruptionMode = AudioInterruptionMode.DoNotMix);
+
+		await WithHandlerAsync(mediaElement, async _ =>
+		{
+			await WaitUntilPlayedLongEnoughAsync(mediaElement);
+			var player = GetPlayer(mediaElement);
+
+			using (new AudioFocusHolder(AudioFocus.GainTransient))
+			{
+				await WaitUntilAsync(() => player.PlaybackSuppressionReason == PlayerConsts.PlaybackSuppressionReasonTransientAudioFocusLoss && !player.IsPlaying,
+					() => $"The player kept playing while another app held the audio focus: {DescribePlayer(player)}.");
+				Assert.True(player.PlayWhenReady);
+			}
+
+			await WaitUntilAsync(() => player.PlaybackSuppressionReason == PlayerConsts.PlaybackSuppressionReasonNone && player.IsPlaying,
+				() => $"The player did not play again once the audio focus came back: {DescribePlayer(player)}.");
+		});
+	}
+
+	// Default keeps today's behavior, in which unplugging headphones doesn't pause playback
+	[Theory]
+	[InlineData(AudioInterruptionMode.DoNotMix, true)]
+	[InlineData(AudioInterruptionMode.Default, false)]
+	public async Task UnpluggingHeadphonesPausesPlaybackOnlyWhenTheModeTakesAudioFocus(AudioInterruptionMode mode, bool shouldPause)
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateAutoPlayingMediaElementAsync(element => element.AudioInterruptionMode = mode);
+
+		await WithHandlerAsync(mediaElement, async _ =>
+		{
+			await WaitUntilPlayedLongEnoughAsync(mediaElement);
+			var player = GetPlayer(mediaElement);
+
+			SendAudioBecomingNoisy(player);
+
+			if (shouldPause)
+			{
+				await WaitForStateAsync(mediaElement, MediaElementState.Paused);
+				Assert.False(player.PlayWhenReady);
+			}
+			else
+			{
+				var positionWhenUnplugged = player.CurrentPosition;
+				await WaitUntilAsync(() => player.CurrentPosition > positionWhenUnplugged + playedLongEnoughMs, () => $"The media stopped playing ({DescribePlayback(mediaElement)}).");
+				Assert.True(player.PlayWhenReady);
+			}
+		});
+	}
+
+	// Apps often call Play() from code for a muted background video, which must not stop other apps' audio
+	[Fact]
+	public async Task PlayLeavesAudioFocusAloneForInterruptWhenAudibleWhileMuted()
 	{
 		SetupProbeBuilder();
 		using var otherPlayer = new AudioFocusHolder();
 		var mediaElement = await CreateMediaElementAsync(element =>
 		{
-			element.AudioInterruptionMode = AudioInterruptionMode.AdaptiveInterruption;
+			element.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible;
 			element.ShouldMute = true;
 			element.ShouldLoopPlayback = true;
 			element.Source = MediaSource.FromResource(toneAsset);
@@ -201,7 +260,8 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 
 			mediaElement.Play();
 
-			await WaitUntilAsync(() => otherPlayer.Changes.Contains(AudioFocus.Loss), () => $"The test's focus was not lost after Play(): {otherPlayer.Describe()}.");
+			await WaitUntilPlayedLongEnoughAsync(mediaElement);
+			AotSafeAssert.Empty(otherPlayer.Changes);
 		});
 	}
 
@@ -221,17 +281,39 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 		await WaitUntilAsync(() => GetPlayer(mediaElement).CurrentPosition > playedLongEnoughMs, () => $"The media did not play ({DescribePlayback(mediaElement)}).");
 	}
 
+	static string DescribePlayer(IExoPlayer player) =>
+		FormattableString.Invariant($"PlayWhenReady: {player.PlayWhenReady}, IsPlaying: {player.IsPlaying}, PlaybackSuppressionReason: {player.PlaybackSuppressionReason}");
+
+	// Only the system may send ACTION_AUDIO_BECOMING_NOISY, which it does when headphones are unplugged, so the test hands the intent to the
+	// receiver that ExoPlayer registered for it. Platforms/Android/proguard.cfg keeps the two fields.
+	static void SendAudioBecomingNoisy(IExoPlayer player)
+	{
+		var audioBecomingNoisyManager = GetJavaField(player.JavaCast<Java.Lang.Object>(), "audioBecomingNoisyManager");
+		var receiver = GetJavaField(audioBecomingNoisyManager, "receiver");
+		var onReceive = receiver.Class.GetMethod("onReceive", Java.Lang.Class.FromType(typeof(Context)), Java.Lang.Class.FromType(typeof(Intent)))
+			?? throw new InvalidOperationException($"{receiver.Class.Name} has no onReceive method.");
+
+		onReceive.Invoke(receiver, Android.App.Application.Context, new Intent(AudioManager.ActionAudioBecomingNoisy));
+	}
+
+	static Java.Lang.Object GetJavaField(Java.Lang.Object instance, string name)
+	{
+		var field = instance.Class.GetDeclaredField(name);
+		field.Accessible = true;
+		return field.Get(instance) ?? throw new InvalidOperationException($"{instance.Class.Name}.{name} is null.");
+	}
+
 	[SupportedOSPlatform("android26.0")]
 	sealed class AudioFocusHolder : Java.Lang.Object, AudioManager.IOnAudioFocusChangeListener
 	{
 		readonly AudioManager audioManager;
 		readonly AudioFocusRequestClass request;
 
-		public AudioFocusHolder()
+		public AudioFocusHolder(AudioFocus focusGain = AudioFocus.Gain)
 		{
 			audioManager = (AudioManager)Android.App.Application.Context.GetSystemService(Context.AudioService)!;
 			var attributes = new AudioAttributes.Builder().SetUsage(AudioUsageKind.Media)!.SetContentType(AudioContentType.Music)!.Build()!;
-			request = new AudioFocusRequestClass.Builder(AudioFocus.Gain).SetAudioAttributes(attributes)!.SetOnAudioFocusChangeListener(this)!.Build()!;
+			request = new AudioFocusRequestClass.Builder(focusGain).SetAudioAttributes(attributes)!.SetOnAudioFocusChangeListener(this)!.Build()!;
 
 			Assert.Equal(AudioFocusRequest.Granted, audioManager.RequestAudioFocus(request));
 		}

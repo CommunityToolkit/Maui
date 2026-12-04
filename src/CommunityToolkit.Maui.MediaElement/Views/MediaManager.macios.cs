@@ -148,11 +148,6 @@ public partial class MediaManager : IDisposable
 
 	protected virtual partial void PlatformPlay()
 	{
-		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.AdaptiveInterruption)
-		{
-			SetAudioSessionCategory(AVAudioSessionCategory.Playback, 0);
-		}
-
 		// Media that played to its end has nothing left to play: Play() starts it again from its start, as on Android.
 		if (Player is not null && PlayerItem is not null && Player.CurrentTime == PlayerItem.Duration)
 		{
@@ -425,7 +420,7 @@ public partial class MediaManager : IDisposable
 			Player.Volume = (float)MediaElement.Volume;
 		}
 
-		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.AdaptiveInterruption)
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible)
 		{
 			ApplyAudioInterruptionMode();
 		}
@@ -452,7 +447,7 @@ public partial class MediaManager : IDisposable
 
 		Player.Muted = MediaElement.ShouldMute;
 
-		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.AdaptiveInterruption)
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible)
 		{
 			ApplyAudioInterruptionMode();
 		}
@@ -654,7 +649,7 @@ public partial class MediaManager : IDisposable
 			Core.AudioInterruptionMode.MixWithOthers => (AVAudioSessionCategory.Playback, AVAudioSessionCategoryOptions.MixWithOthers),
 			Core.AudioInterruptionMode.DuckOthers => (AVAudioSessionCategory.Playback, AVAudioSessionCategoryOptions.DuckOthers | AVAudioSessionCategoryOptions.MixWithOthers),
 			Core.AudioInterruptionMode.NonInterrupting => (AVAudioSessionCategory.Ambient, (AVAudioSessionCategoryOptions)0),
-			Core.AudioInterruptionMode.AdaptiveInterruption when !IsAudible => (AVAudioSessionCategory.Ambient, (AVAudioSessionCategoryOptions)0),
+			Core.AudioInterruptionMode.InterruptWhenAudible when !IsAudible => (AVAudioSessionCategory.Ambient, (AVAudioSessionCategoryOptions)0),
 			_ => (AVAudioSessionCategory.Playback, (AVAudioSessionCategoryOptions)0),
 		};
 

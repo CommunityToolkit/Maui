@@ -25,18 +25,17 @@ public enum AudioInterruptionMode
 	MixWithOthers = 2,
 
 	/// <summary>
-	/// Other applications reduce their audio volume while this media plays. On Android this behaves like <see cref="DoNotMix"/>:
-	/// ExoPlayer only requests full audio focus for media playback, so other apps pause instead of ducking.
+	/// Other applications reduce their audio volume, for short clips: on iOS/macOS they stay ducked from when the view is created until it is
+	/// disposed, even while paused. On Android this behaves like <see cref="DoNotMix"/>, because ExoPlayer only requests full audio focus.
 	/// </summary>
 	DuckOthers = 3,
 
-	/// <summary>No audio session impact; respects the silent switch on iOS. On iOS/macOS, uses the Ambient audio session category.</summary>
+	/// <summary>No audio session impact. On iOS/macOS this uses the Ambient category, which the Ring/Silent switch and screen lock silence.</summary>
 	NonInterrupting = 4,
 
 	/// <summary>
-	/// Behaves like <see cref="NonInterrupting"/> while the media is muted or at volume 0, and like <see cref="DoNotMix"/> while it is audible
-	/// or after an explicit <c>Play()</c>. With the default <c>Volume</c> of 1 and <c>ShouldMute</c> false it is exclusive from the start,
-	/// so set <c>ShouldMute</c> or a <c>Volume</c> of 0 for autoplay that leaves other apps' audio alone.
+	/// Behaves like <see cref="NonInterrupting"/> while the media is muted or at volume 0, and like <see cref="DoNotMix"/> while it is audible,
+	/// including from the start with the default <c>Volume</c> and <c>ShouldMute</c>. Muting again doesn't resume audio that other apps paused.
 	/// </summary>
-	AdaptiveInterruption = 5,
+	InterruptWhenAudible = 5,
 }

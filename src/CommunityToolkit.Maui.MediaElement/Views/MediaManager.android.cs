@@ -434,11 +434,6 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			return;
 		}
 
-		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.AdaptiveInterruption)
-		{
-			ApplyAudioAttributes(handleAudioFocus: true);
-		}
-
 		// The player has no media: prepared, it would end at once and report MediaEnded for a media that never played
 		if (Player.MediaItemCount is 0)
 		{
@@ -818,6 +813,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			if (hasAppliedAudioAttributes)
 			{
 				Player.SetAudioAttributes(AudioAttributes.Default, false);
+				Player.SetHandleAudioBecomingNoisy(false);
 				hasAppliedAudioAttributes = false;
 			}
 
@@ -826,7 +822,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 		var handleAudioFocus = MediaElement.AudioInterruptionMode switch
 		{
-			Core.AudioInterruptionMode.AdaptiveInterruption => IsAudible,
+			Core.AudioInterruptionMode.InterruptWhenAudible => IsAudible,
 			Core.AudioInterruptionMode.MixWithOthers or Core.AudioInterruptionMode.NonInterrupting => false,
 			_ => true,
 		};
@@ -849,13 +845,17 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		if (audioAttributes is not null)
 		{
 			Player.SetAudioAttributes(audioAttributes, handleAudioFocus);
+
+			// Android asks a media app that takes the audio focus to also pause when headphones are unplugged
+			// (https://developer.android.com/media/platform/output#becoming-noisy)
+			Player.SetHandleAudioBecomingNoisy(handleAudioFocus);
 			hasAppliedAudioAttributes = true;
 		}
 	}
 
 	void ReapplyAudioFocusIfAdaptive()
 	{
-		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.AdaptiveInterruption)
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible)
 		{
 			PlatformUpdateAudioInterruptionMode();
 		}

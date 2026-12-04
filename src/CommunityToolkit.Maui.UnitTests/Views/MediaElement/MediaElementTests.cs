@@ -153,7 +153,7 @@ public class MediaElementTests : BaseViewTest
 	[InlineData(AudioInterruptionMode.MixWithOthers)]
 	[InlineData(AudioInterruptionMode.DuckOthers)]
 	[InlineData(AudioInterruptionMode.NonInterrupting)]
-	[InlineData(AudioInterruptionMode.AdaptiveInterruption)]
+	[InlineData(AudioInterruptionMode.InterruptWhenAudible)]
 	public void AudioInterruptionModeCanBeSetAndRetrieved(AudioInterruptionMode mode)
 	{
 		MediaElement mediaElement = new()

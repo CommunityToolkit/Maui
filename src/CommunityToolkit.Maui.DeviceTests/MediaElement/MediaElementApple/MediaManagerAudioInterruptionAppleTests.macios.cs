@@ -48,7 +48,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 	[InlineData(AudioInterruptionMode.MixWithOthers, false, AVAudioSessionCategoryOptions.MixWithOthers)]
 	[InlineData(AudioInterruptionMode.DuckOthers, false, AVAudioSessionCategoryOptions.DuckOthers | AVAudioSessionCategoryOptions.MixWithOthers)]
 	[InlineData(AudioInterruptionMode.NonInterrupting, true, (AVAudioSessionCategoryOptions)0)]
-	[InlineData(AudioInterruptionMode.AdaptiveInterruption, false, (AVAudioSessionCategoryOptions)0)]
+	[InlineData(AudioInterruptionMode.InterruptWhenAudible, false, (AVAudioSessionCategoryOptions)0)]
 	public async Task CreatePlatformViewAppliesTheModeToTheAudioSession(AudioInterruptionMode mode, bool isAmbient, AVAudioSessionCategoryOptions expectedOptions)
 	{
 		SetupApple();
@@ -70,7 +70,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 	[Theory]
 	[InlineData(true, 1.0)]
 	[InlineData(false, 0.0)]
-	public async Task AdaptiveInterruptionStartsAmbientWhileMutedOrSilent(bool shouldMute, double volume)
+	public async Task InterruptWhenAudibleStartsAmbientWhileMutedOrSilent(bool shouldMute, double volume)
 	{
 		SetupApple();
 
@@ -78,7 +78,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		{
 			var session = ResetAudioSession();
 			var mediaElement = CreateMediaElement();
-			mediaElement.AudioInterruptionMode = AudioInterruptionMode.AdaptiveInterruption;
+			mediaElement.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible;
 			mediaElement.ShouldMute = shouldMute;
 			mediaElement.Volume = volume;
 			using var manager = CreateManager(mediaElement);
@@ -90,7 +90,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 	}
 
 	[Fact]
-	public async Task AdaptiveInterruptionFollowsMuteAndVolume()
+	public async Task InterruptWhenAudibleFollowsMuteAndVolume()
 	{
 		SetupApple();
 
@@ -98,7 +98,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		{
 			var session = ResetAudioSession();
 			var mediaElement = CreateMediaElement();
-			mediaElement.AudioInterruptionMode = AudioInterruptionMode.AdaptiveInterruption;
+			mediaElement.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible;
 			mediaElement.ShouldMute = true;
 			using var manager = CreateManager(mediaElement);
 			manager.CreatePlatformView();
@@ -118,9 +118,9 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	// An explicit Play() is the interaction that promotes the session, even while muted. Autoplay does not go through Play().
+	// Apps often call Play() from code for a muted background video, which must not stop other apps' audio
 	[Fact]
-	public async Task PlayPromotesAdaptiveInterruptionWhileMuted()
+	public async Task PlayLeavesInterruptWhenAudibleAmbientWhileMuted()
 	{
 		SetupApple();
 
@@ -128,7 +128,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		{
 			var session = ResetAudioSession();
 			var mediaElement = CreateMediaElement();
-			mediaElement.AudioInterruptionMode = AudioInterruptionMode.AdaptiveInterruption;
+			mediaElement.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible;
 			mediaElement.ShouldMute = true;
 			using var manager = CreateManager(mediaElement);
 			manager.CreatePlatformView();
@@ -136,7 +136,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 
 			manager.Play();
 
-			Assert.Equal(playback, session.Category.ToString());
+			Assert.Equal(ambient, session.Category.ToString());
 		});
 	}
 
