@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Runtime.Versioning;
 using Android.Content;
 using Android.OS;
@@ -385,7 +386,7 @@ class RecognitionSupportCallback(TaskCompletionSource<RecognitionSupport> recogn
 {
 	public void OnError(int error)
 	{
-		recognitionSupportTask.TrySetException(new Exception(error.ToString()));
+		recognitionSupportTask.TrySetException(new Exception(error.ToString(CultureInfo.InvariantCulture)));
 	}
 
 	public void OnSupportResult(RecognitionSupport recognitionSupport)

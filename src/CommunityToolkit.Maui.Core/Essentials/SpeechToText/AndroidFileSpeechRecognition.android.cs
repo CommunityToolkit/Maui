@@ -85,7 +85,7 @@ static class AndroidFileSpeechRecognition
 
 			try
 			{
-				recognizer = await MainThread.InvokeOnMainThreadAsync(() => StartRecognizerAsync(readSide, languageTag, options, shouldRecognizeOnDevice, listener, sessionCancellation.Token)).ConfigureAwait(false);
+				recognizer = await MainThread.InvokeOnMainThreadAsync(() => StartRecognizerAsync(readSide, languageTag, options, shouldRecognizeOnDevice, listener, cancellationToken)).ConfigureAwait(false);
 			}
 			catch (OnDeviceLanguageException exception)
 			{
@@ -96,7 +96,17 @@ static class AndroidFileSpeechRecognition
 			var writeSideToFill = writeSide;
 			decoderTask = Task.Factory.StartNew(() => DecodeAndWriteAudio(preparedDecoder, writeSideToFill, audioWriteProgress, outcomeSource, sessionCancellation.Token), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
-			var result = await WaitForOutcomeAsync(outcomeSource, listener, audioWriteProgress).ConfigureAwait(false);
+			SpeechToTextResult result;
+			try
+			{
+				result = await WaitForOutcomeAsync(outcomeSource, listener, audioWriteProgress).ConfigureAwait(false);
+			}
+			catch (TimeoutException exception)
+			{
+				// A faulted outcome is not a session that the service ended, so the finally block still cancels the recognizer
+				return SpeechToTextResult.Failed(exception);
+			}
+
 			EnsureWholeAudioWasRecognized(result, readSide, audioWriteProgress);
 			return result;
 		}
@@ -205,7 +215,11 @@ static class AndroidFileSpeechRecognition
 		}
 		catch (TimeoutException exception)
 		{
-			throw new TimeoutException("The on-device speech recognition service did not respond", exception);
+			throw new OnDeviceLanguageException(new TimeoutException("The on-device speech recognition service did not respond", exception));
+		}
+		catch (Exception exception) when (exception is not System.OperationCanceledException)
+		{
+			throw new OnDeviceLanguageException(new Exception($"The on-device speech recognition service could not check its languages (error {exception.Message})", exception));
 		}
 
 		if (ContainsLanguage(support.InstalledOnDeviceLanguages, languageTag))
