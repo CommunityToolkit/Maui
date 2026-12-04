@@ -290,7 +290,7 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
 	}
 	```
 
-- Never use the empty property pattern `is { }` to check for null and bind a value; use a type pattern with the exact type, or `is not null` when nothing is bound:
+- Never use the empty property pattern `is { }` to check for null, also not nested (`{ Parent: { } parent }`); use a type pattern with the exact type (`{ Parent: SyntaxNode parent }`), or `is not null` when nothing is bound:
 	```csharp
 	// Good: a type pattern confirms the type and binds the value
 	if (someColor is Color color && color != Colors.Transparent)
