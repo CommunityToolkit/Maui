@@ -5,7 +5,7 @@ using Microsoft.Maui.ApplicationModel;
 namespace CommunityToolkit.Maui.Media;
 
 /// <summary>
-/// Allows the user to convert speech to text in real time.
+/// Converts speech to text, live from the microphone or from an audio stream.
 /// </summary>
 public interface ISpeechToText : IAsyncDisposable
 {
@@ -38,6 +38,7 @@ public interface ISpeechToText : IAsyncDisposable
 	/// <param name="options">The <see cref="SpeechToTextOptions"/> used to customize how the speech will be detected and converted to text.</param>
 	/// <param name="cancellationToken">A <see cref="CancellationToken"/> that provides the ability to cancel the starting process. Note that listening has started then you can only stop listening by calling <see cref="StopListenAsync"/>.</param>
 	/// <exception cref="ArgumentNullException">Thrown by the call itself, before a <see cref="Task"/> exists, when <paramref name="options"/> is null. This check comes before the check of <paramref name="cancellationToken"/>.</exception>
+	/// <exception cref="InvalidOperationException">A stream is being recognized with <see cref="RecognizeAsync"/> (the <see cref="Task"/> faults).</exception>
 	Task StartListenAsync(SpeechToTextOptions options, CancellationToken cancellationToken = default);
 
 	/// <summary>
@@ -65,6 +66,8 @@ public interface ISpeechToText : IAsyncDisposable
 	/// Android requires Android 13 (API 33) or later, and Android 14 (API 34) or later for offline recognition.
 	/// The app must hold the <c>RECORD_AUDIO</c> permission although no microphone is used, and list the <c>android.speech.RecognitionService</c> intent in the <c>&lt;queries&gt;</c> of its manifest.
 	/// The default Android recognizer can send the audio to a server; use the offline implementation to keep it on the device.
+	/// Offline recognition needs a culture that the device lists as an on-device language, for example en-US, as <see cref="StartListenAsync"/> does; online recognition passes the culture to the recognition service, which can fall back to another language instead of failing for an unsupported culture.
+	/// Online recognition feeds the audio at about four times real time, so it takes at least a quarter as long as the audio. Offline recognition feeds the audio to the on-device service at about real time, so it takes about as long as the audio, because the service drops audio it has already read when it ends a segment at a pause.
 	/// The download of an offline language can wait for the user's consent: only <paramref name="cancellationToken"/> limits it.
 	/// </para>
 	/// <para>
@@ -85,11 +88,16 @@ public interface ISpeechToText : IAsyncDisposable
 	/// <param name="stream">The audio stream to recognize.</param>
 	/// <param name="options">The <see cref="SpeechToTextOptions"/> used to customize how the speech will be detected and converted to text.</param>
 	/// <param name="cancellationToken">A <see cref="CancellationToken"/> that cancels the recognition.</param>
-	/// <returns>A <see cref="SpeechToTextResult"/> with the recognized text, or with the failure of the recognition, for example an unsupported culture, a missing permission or an error of the recognition service.</returns>
+	/// <returns>
+	/// A <see cref="SpeechToTextResult"/> with the recognized text, or a failed result: its <see cref="SpeechToTextResult.Exception"/> is a <see cref="NotSupportedException"/> for an unsupported culture (online recognition on Android can fall back to another language instead),
+	/// a <see cref="PermissionException"/> for a missing permission (Android <c>RECORD_AUDIO</c>, the iOS and Mac Catalyst speech recognition authorization),
+	/// a <see cref="TimeoutException"/> when the Android recognition service stops responding, an <see cref="InvalidOperationException"/> when the iOS or Mac Catalyst recognizer is not available right now (for example without a network),
+	/// or the platform's exception for another error of the recognition service.
+	/// </returns>
 	/// <exception cref="ArgumentNullException">Thrown by the call itself, before a <see cref="Task"/> exists, when <paramref name="stream"/> or <paramref name="options"/> is null.</exception>
 	/// <exception cref="InvalidOperationException">The instance is listening, or it is already recognizing another stream. <see cref="StartListenAsync"/> also throws it while a stream is being recognized.</exception>
 	/// <exception cref="FeatureNotSupportedException">The device or its operating system version cannot recognize speech from a stream (below Android 13; for <see cref="OfflineSpeechToText"/>, below Android 14 or without on-device recognition, or on iOS and Mac Catalyst without on-device recognition for the culture), or the Android speech recognition service did not read or recognize the whole stream, or <see cref="SpeechToText"/> on iOS and Mac Catalyst was given more than one minute of audio.</exception>
-	/// <exception cref="NotSupportedException">The platform does not support speech recognition, the audio format of the stream is not supported, or the <see cref="ISpeechToText"/> implementation does not implement <see cref="RecognizeAsync"/>.</exception>
+	/// <exception cref="NotSupportedException">The platform does not support speech recognition, the audio format of the stream is not supported, built-in COM interop is off on Windows (see <c>BuiltInComInteropSupport</c> above), or the <see cref="ISpeechToText"/> implementation does not implement <see cref="RecognizeAsync"/>.</exception>
 #if ANDROID
 	[SupportedOSPlatform("android33.0")]
 #endif
