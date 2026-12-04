@@ -23,8 +23,6 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 	const string longAudioName = "long";
 	const string longAudioResource = "avplayer/long.m4a";
 
-	static readonly MethodInfo loadArtworkImage = typeof(Metadata).GetMethod("LoadArtworkImage", BindingFlags.NonPublic | BindingFlags.Static)!;
-
 	static UIImage DefaultImage => (UIImage)typeof(Metadata).GetField("defaultUIImage", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
 
 	static MPRemoteCommandHandlerStatus Invoke(Metadata metadata, string handlerName, MPRemoteCommandEvent? commandEvent) =>
@@ -32,7 +30,7 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 
 	// The MediaElement is created on the calling thread, so callers run this on the main thread
 	static UIImage LoadArtworkFromUrl(string? url) =>
-		(UIImage)loadArtworkImage.Invoke(null, [Metadata.ResolveArtworkUrl(new MediaElement { MetadataArtworkUrl = url! })])!;
+		Metadata.LoadArtworkImage(Metadata.ResolveArtworkUrl(new MediaElement { MetadataArtworkUrl = url! }));
 
 	static void AssertDefaultNowPlayingInfo(MPNowPlayingInfo? info)
 	{

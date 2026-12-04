@@ -29,6 +29,14 @@ public partial class MediaManager : IDisposable
 	// Opened media without a video track shows its artwork as the poster, so a change of the artwork replaces the poster
 	bool showsArtworkPoster;
 
+	// The poster's image is loaded off the main thread: a newer source or artwork cancels the load, which then shows nothing
+	CancellationTokenSource? posterCancellationTokenSource;
+
+	/// <summary>
+	/// The update of the poster that the last opened media or change of its artwork started. It never fails: a failure is logged.
+	/// </summary>
+	internal Task PosterUpdateTask { get; private set; } = Task.CompletedTask;
+
 	/// <summary>
 	/// The default <see cref="NSKeyValueObservingOptions"/> flags used in the iOS and macOS observers.
 	/// </summary>
@@ -275,6 +283,8 @@ public partial class MediaManager : IDisposable
 			PlayerItem = null;
 		}
 
+		// New media loads its artwork again: a stream artwork may hold another image now
+		metaData.ClearStreamArtwork();
 		metaData.SetMetadata(PlayerItem, MediaElement);
 		DestroyPlayerItemStatusObserver();
 
@@ -771,23 +781,45 @@ public partial class MediaManager : IDisposable
 		unusablePlayer.Dispose();
 	}
 
-	void SetPoster(in AVPlayerItem playerItem)
+	// Starts the update of the poster, which replaces an update that is still loading its image
+	Task SetPoster(AVPlayerItem playerItem)
 	{
-		if (metaData is null)
-		{
-			return;
-		}
+		posterCancellationTokenSource?.Cancel();
+		posterCancellationTokenSource?.Dispose();
+		posterCancellationTokenSource = new();
 
-		if (playerItem.Asset.Tracks.Length == 0)
-		{
-			// No video track found and no tracks found. This is likely an audio file. So we can't set a poster.
-			return;
-		}
+		return PosterUpdateTask = UpdatePoster(playerItem, posterCancellationTokenSource.Token);
+	}
 
-		if (PlayerViewController?.View is not null && PlayerViewController.ContentOverlayView is not null && metaData.ResolveArtwork(MediaElement) is ResolvedArtwork artwork)
+	// Runs on the main thread, except the load of the image: a download (up to the 60 second timeout of the request) or a large file would block it
+	async Task UpdatePoster(AVPlayerItem playerItem, CancellationToken token)
+	{
+		try
 		{
-			// Artwork that cannot be read or decoded shows no poster (an image without a size has no aspect ratio to keep), which is logged
-			if (metaData.LoadImage(artwork) is not UIImage image)
+			// An item without any track shows no poster. The artwork is resolved here, on the main thread, which also reads a stream artwork for
+			// Now Playing (SetMetadata): only the image is loaded off it
+			if (metaData is not Metadata metadata
+				|| playerItem.Asset.Tracks.Length == 0
+				|| PlayerViewController?.View is null
+				|| PlayerViewController.ContentOverlayView is null
+				|| metadata.ResolveArtwork(MediaElement) is not ResolvedArtwork artwork)
+			{
+				RemovePoster();
+				return;
+			}
+
+			var image = await Task.Run(() => metadata.LoadImage(artwork), token);
+
+			// A newer source or artwork has replaced this update while the image loaded: showing it would bring back the previous artwork
+			if (token.IsCancellationRequested || !ReferenceEquals(PlayerItem, playerItem) || PlayerViewController?.ContentOverlayView is not UIView overlay)
+			{
+				return;
+			}
+
+			RemovePoster();
+
+			// Artwork that cannot be read or decoded shows no poster (an image without a size has no aspect ratio to keep), which LoadImage logs
+			if (image is null)
 			{
 				return;
 			}
@@ -800,19 +832,30 @@ public partial class MediaManager : IDisposable
 				AutoresizingMask = UIViewAutoresizing.FlexibleDimensions
 			};
 
-			PlayerViewController.ContentOverlayView.AddSubview(imageView);
+			overlay.AddSubview(imageView);
 			NSLayoutConstraint.ActivateConstraints(
 			[
-				imageView.CenterXAnchor.ConstraintEqualTo(PlayerViewController.ContentOverlayView.CenterXAnchor),
-				imageView.CenterYAnchor.ConstraintEqualTo(PlayerViewController.ContentOverlayView.CenterYAnchor),
-				imageView.WidthAnchor.ConstraintLessThanOrEqualTo(PlayerViewController.ContentOverlayView.WidthAnchor),
-				imageView.HeightAnchor.ConstraintLessThanOrEqualTo(PlayerViewController.ContentOverlayView.HeightAnchor),
+				imageView.CenterXAnchor.ConstraintEqualTo(overlay.CenterXAnchor),
+				imageView.CenterYAnchor.ConstraintEqualTo(overlay.CenterYAnchor),
+				imageView.WidthAnchor.ConstraintLessThanOrEqualTo(overlay.WidthAnchor),
+				imageView.HeightAnchor.ConstraintLessThanOrEqualTo(overlay.HeightAnchor),
 
 				// Maintain the aspect ratio
 				imageView.WidthAnchor.ConstraintEqualTo(imageView.HeightAnchor, image.Size.Width / image.Size.Height)
 			]);
 		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
+		{
+			// A newer source or artwork replaced this update before its image started to load
+		}
+		catch (Exception exception)
+		{
+			// Nothing awaits the update of a change of the artwork, and a failure would end the app: the media keeps the poster it has
+			Logger.LogWarning(exception, "Unable to set the poster from the metadata artwork");
+		}
 	}
+
+	void RemovePoster() => PlayerViewController?.ContentOverlayView?.Subviews.FirstOrDefault()?.RemoveFromSuperview();
 
 	protected virtual partial ValueTask PlatformUpdateMetadataArtwork()
 	{
@@ -825,12 +868,14 @@ public partial class MediaManager : IDisposable
 		// The handler cannot observe a failure, which would end the app: it is logged, and the media keeps the artwork it has
 		try
 		{
+			// A changed artwork is loaded again: a stream artwork may hold another image now
+			metaData.ClearStreamArtwork();
 			metaData.SetMetadata(playerItem, MediaElement);
 
+			// The poster keeps the previous artwork until the new image has loaded, and the update logs its own failures
 			if (showsArtworkPoster)
 			{
-				PlayerViewController?.ContentOverlayView?.Subviews.FirstOrDefault()?.RemoveFromSuperview();
-				SetPoster(playerItem);
+				SetPoster(playerItem).SafeFireAndForget();
 			}
 		}
 		catch (Exception exception)
@@ -902,6 +947,10 @@ public partial class MediaManager : IDisposable
 		playerItemCancellationTokenSource?.Cancel();
 		playerItemCancellationTokenSource?.Dispose();
 		playerItemCancellationTokenSource = null;
+
+		posterCancellationTokenSource?.Cancel();
+		posterCancellationTokenSource?.Dispose();
+		posterCancellationTokenSource = null;
 	}
 
 
@@ -980,7 +1029,7 @@ public partial class MediaManager : IDisposable
 				if (didLoadTracks && videoTrack is null)
 				{
 					showsArtworkPoster = true;
-					SetPoster(playerItem);
+					await SetPoster(playerItem);
 				}
 
 				break;

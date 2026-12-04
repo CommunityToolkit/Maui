@@ -35,7 +35,8 @@ sealed class Metadata : IDisposable
 	readonly ILogger? logger;
 	readonly List<(MPRemoteCommand Command, NSObject Target)> remoteCommandTargets = [];
 
-	// SetMetadata runs at every change of the playback status: a stream is read once, so that one that cannot seek still gives its artwork
+	// SetMetadata runs at every change of the playback status: a stream is read once per load of the artwork (ClearStreamArtwork), so that one
+	// that cannot seek still gives its artwork
 	(Stream Stream, NSData? Data)? streamArtwork;
 
 	/// <summary>
@@ -109,6 +110,12 @@ sealed class Metadata : IDisposable
 		NowPlayingInfo.Artwork = CreateArtwork(ResolveArtwork(mediaElement), logger);
 		PublishNowPlayingInfo();
 	}
+
+	/// <summary>
+	/// Makes the next resolve of a stream artwork read the stream again. Call it when the artwork is loaded (a new source or a change of the
+	/// artwork), so that a stream whose contents changed gives its new image, as <see cref="MediaElement.MetadataArtworkSource"/> documents.
+	/// </summary>
+	public void ClearStreamArtwork() => streamArtwork = null;
 
 	public void PublishNowPlayingInfo()
 	{
@@ -220,7 +227,7 @@ sealed class Metadata : IDisposable
 	}
 
 	/// <summary>
-	/// Loads the image of an artwork.
+	/// Loads the image of an artwork. It reads files and downloads on the calling thread, so the poster calls it off the main thread.
 	/// </summary>
 	/// <returns>The image, or <see langword="null"/> when the artwork cannot be read or is not an image, which is logged.</returns>
 	internal static UIImage? LoadImage(ResolvedArtwork artwork, ILogger? logger)
@@ -258,8 +265,9 @@ sealed class Metadata : IDisposable
 	/// </summary>
 	internal UIImage? LoadImage(ResolvedArtwork artwork) => LoadImage(artwork, logger);
 
-	// Like NSData.FromUrl, which the artwork without headers uses, the download blocks its thread. NSURLSession calls its completion handler on its
-	// own queue, so waiting here, on the main thread too, cannot deadlock it.
+	// Like NSData.FromUrl, which the artwork without headers uses, the download blocks its thread: LoadImage, which Now Playing's request
+	// handler and the poster (off the main thread) call, returns the image itself. NSURLSession calls its completion handler on its own queue, so
+	// the wait cannot deadlock it.
 	static NSData? DownloadArtwork(NSUrl url, KeyValuePair<string, string>[] httpHeaders)
 	{
 		using var request = new NSMutableUrlRequest(url)
@@ -269,19 +277,21 @@ sealed class Metadata : IDisposable
 				httpHeaders.Select(header => header.Key).ToArray<object>())
 		};
 
-		var download = new TaskCompletionSource<NSData?>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var downloadCompletedSource = new TaskCompletionSource<NSData?>(TaskCreationOptions.RunContinuationsAsynchronously);
 		using var dataTask = NSUrlSession.SharedSession.CreateDataTask(request, (data, response, error) =>
-			download.TrySetResult(error is null && response is NSHttpUrlResponse { StatusCode: >= 200 and < 300 } ? data : null));
+			downloadCompletedSource.TrySetResult(error is null && response is NSHttpUrlResponse { StatusCode: >= 200 and < 300 } ? data : null));
 		dataTask.Resume();
 
-		// The request times out after 60 seconds (NSURLRequest.timeoutInterval), which completes the task with an error before this wait ends
-		if (!download.Task.Wait(TimeSpan.FromSeconds(90)))
+		try
+		{
+			// The request times out after 60 seconds (NSURLRequest.timeoutInterval), which completes the task with an error before this wait ends
+			return downloadCompletedSource.Task.WaitAsync(TimeSpan.FromSeconds(90)).GetAwaiter().GetResult();
+		}
+		catch (TimeoutException)
 		{
 			dataTask.Cancel();
 			return null;
 		}
-
-		return download.Task.Result;
 	}
 
 	NSData? GetStreamArtworkData(Stream stream, MediaSource? source)
@@ -317,8 +327,8 @@ sealed class Metadata : IDisposable
 	static MPMediaItemArtwork CreateArtwork(ResolvedArtwork? artwork, ILogger? logger) =>
 		new(boundsSize: new(320, 240), requestHandler: _ => (artwork is null ? null : LoadImage(artwork, logger)) ?? defaultUIImage);
 
-	// The image that Now Playing shows for the artwork at this URL
-	static UIImage LoadArtworkImage(NSUrl? artworkUrl) =>
+	// The image that Now Playing shows for the artwork at this URL (the device tests compare with it)
+	internal static UIImage LoadArtworkImage(NSUrl? artworkUrl) =>
 		(artworkUrl is null ? null : LoadImage(new ResolvedArtwork(artworkUrl, [], null), logger: null)) ?? defaultUIImage;
 
 	void AddTarget(MPRemoteCommand command, Func<MPRemoteCommandEvent, MPRemoteCommandHandlerStatus> handler) =>

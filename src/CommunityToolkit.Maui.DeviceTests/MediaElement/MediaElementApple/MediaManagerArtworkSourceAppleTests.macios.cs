@@ -19,11 +19,14 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 
 	static readonly CGSize posterSize = new(40, 30);
 
-	static readonly MethodInfo loadArtworkImage = typeof(Metadata).GetMethod("LoadArtworkImage", BindingFlags.NonPublic | BindingFlags.Static)!;
-
 	static UIImage DefaultImage => (UIImage)typeof(Metadata).GetField("defaultUIImage", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
 
-	static UIView Overlay(AppleMediaElementHandler handler) => handler.Manager!.NativePlayerViewController!.ContentOverlayView!;
+	// The poster loads its image off the main thread: the overlay is read once the update of the poster has ended
+	static async Task<UIView> GetOverlayAsync(AppleMediaElementHandler handler)
+	{
+		await handler.Manager!.PosterUpdateTask;
+		return handler.Manager.NativePlayerViewController!.ContentOverlayView!;
+	}
 
 	static string CopyToCache(string fileName, byte[] content)
 	{
@@ -143,7 +146,7 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 			var mediaElement = new MediaElement { MetadataArtworkSource = artworkSource };
 
 			var image = await ReadNowPlayingArtworkAsync(mediaElement);
-			var loaded = await InvokeOnMainThreadAsync(() => (UIImage)loadArtworkImage.Invoke(null, [Metadata.GetArtworkUrl(artworkSource)])!);
+			var loaded = await InvokeOnMainThreadAsync(() => Metadata.LoadArtworkImage(Metadata.GetArtworkUrl(artworkSource)));
 
 			AssertIsTheDefaultImage(image);
 			Assert.Same(DefaultImage, loaded);
@@ -409,7 +412,7 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 				await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
 
 				Assert.True(form is not PosterUrlForm.LongDataUrl || url.Length > 65_519, $"The data URL has {url.Length} characters.");
-				var poster = Assert.IsType<UIImageView>(Assert.Single(Overlay(handler).Subviews));
+				var poster = Assert.IsType<UIImageView>(Assert.Single((await GetOverlayAsync(handler)).Subviews));
 				Assert.Equal(expectedSize, poster.Image!.Size);
 			});
 		}
@@ -453,7 +456,7 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 			{
 				await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
 
-				var poster = Assert.IsType<UIImageView>(Assert.Single(Overlay(handler).Subviews));
+				var poster = Assert.IsType<UIImageView>(Assert.Single((await GetOverlayAsync(handler)).Subviews));
 				Assert.Equal(posterSize, poster.Image!.Size);
 			});
 		}
@@ -474,7 +477,7 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 		{
 			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
 
-			var poster = Assert.IsType<UIImageView>(Assert.Single(Overlay(handler).Subviews));
+			var poster = Assert.IsType<UIImageView>(Assert.Single((await GetOverlayAsync(handler)).Subviews));
 			Assert.Equal(posterSize, poster.Image!.Size);
 		});
 	}
@@ -491,7 +494,7 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 		{
 			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
 
-			var poster = Assert.IsType<UIImageView>(Assert.Single(Overlay(handler).Subviews));
+			var poster = Assert.IsType<UIImageView>(Assert.Single((await GetOverlayAsync(handler)).Subviews));
 			Assert.Equal(posterSize, poster.Image!.Size);
 			Assert.Contains(server.Requests, request => request.Method is "GET" && request.Path == "/art.png");
 		});
@@ -508,7 +511,7 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 		{
 			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
 
-			var poster = Assert.IsType<UIImageView>(Assert.Single(Overlay(handler).Subviews));
+			var poster = Assert.IsType<UIImageView>(Assert.Single((await GetOverlayAsync(handler)).Subviews));
 			Assert.Equal(posterSize, poster.Image!.Size);
 		});
 	}
@@ -524,13 +527,63 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 		await HostAsync(mediaElement, async handler =>
 		{
 			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
-			Assert.Equal(posterSize, Assert.IsType<UIImageView>(Assert.Single(Overlay(handler).Subviews)).Image!.Size);
+			Assert.Equal(posterSize, Assert.IsType<UIImageView>(Assert.Single((await GetOverlayAsync(handler)).Subviews)).Image!.Size);
 
 			mediaElement.MetadataArtworkSource = MediaSource.FromStream(new MemoryStream(newArtwork));
 
-			var poster = Assert.IsType<UIImageView>(Assert.Single(Overlay(handler).Subviews));
+			var poster = Assert.IsType<UIImageView>(Assert.Single((await GetOverlayAsync(handler)).Subviews));
 			Assert.Equal(new CGSize(50, 50), poster.Image!.Size);
 			Assert.Equal(new CGSize(50, 50), MPNowPlayingInfoCenter.DefaultCenter.NowPlaying!.Artwork!.ImageWithSize(new CGSize(320, 240))!.Size);
+		});
+	}
+
+	// A stream that can seek is read from its start each time the artwork is loaded (MetadataArtworkSource), as on Android and Windows
+	[Fact]
+	public async Task SettingTheArtworkSourceAgainWithAStreamWhoseContentsChangedShowsTheNewImage()
+	{
+		SetupApple();
+		using var stream = new MemoryStream();
+		stream.Write(File.ReadAllBytes(BundlePath("poster", "png")));
+		var mediaElement = CreateMediaElement();
+		mediaElement.MetadataArtworkSource = MediaSource.FromStream(stream);
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
+			Assert.Equal(posterSize, Assert.IsType<UIImageView>(Assert.Single((await GetOverlayAsync(handler)).Subviews)).Image!.Size);
+
+			stream.SetLength(0);
+			stream.Write(CreateNoisePng(50));
+			mediaElement.MetadataArtworkSource = MediaSource.FromStream(stream);
+
+			var poster = Assert.IsType<UIImageView>(Assert.Single((await GetOverlayAsync(handler)).Subviews));
+			Assert.Equal(new CGSize(50, 50), poster.Image!.Size);
+			Assert.Equal(new CGSize(50, 50), MPNowPlayingInfoCenter.DefaultCenter.NowPlaying!.Artwork!.ImageWithSize(new CGSize(320, 240))!.Size);
+		});
+	}
+
+	// The poster loads its image off the main thread: an artwork that a newer one replaced while it downloaded must not come back
+	[Fact]
+	public async Task AnArtworkReplacedWhileItsPosterLoadsIsNotShown()
+	{
+		SetupApple();
+		using var server = CreateServerWithPoster();
+		var mediaElement = CreateMediaElement();
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
+
+			var replacedArtworkSource = (UriMediaSource)MediaSource.FromUri(server.GetUri("/art.png"));
+			replacedArtworkSource.HttpHeaders["X-Artwork-Token"] = "7";
+			mediaElement.MetadataArtworkSource = replacedArtworkSource;
+			mediaElement.MetadataArtworkSource = MediaSource.FromStream(new MemoryStream(CreateNoisePng(50)));
+
+			Assert.Equal(new CGSize(50, 50), Assert.IsType<UIImageView>(Assert.Single((await GetOverlayAsync(handler)).Subviews)).Image!.Size);
+
+			// The replaced download ends after the newer poster is shown
+			await Task.Delay(500);
+			Assert.Equal(new CGSize(50, 50), Assert.IsType<UIImageView>(Assert.Single((await GetOverlayAsync(handler)).Subviews)).Image!.Size);
 		});
 	}
 
@@ -547,11 +600,11 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 			await HostAsync(mediaElement, async handler =>
 			{
 				await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
-				Assert.Equal(posterSize, Assert.IsType<UIImageView>(Assert.Single(Overlay(handler).Subviews)).Image!.Size);
+				Assert.Equal(posterSize, Assert.IsType<UIImageView>(Assert.Single((await GetOverlayAsync(handler)).Subviews)).Image!.Size);
 
 				artworkSource.Path = path;
 
-				Assert.Equal(new CGSize(50, 50), Assert.IsType<UIImageView>(Assert.Single(Overlay(handler).Subviews)).Image!.Size);
+				Assert.Equal(new CGSize(50, 50), Assert.IsType<UIImageView>(Assert.Single((await GetOverlayAsync(handler)).Subviews)).Image!.Size);
 			});
 		}
 		finally
@@ -570,11 +623,11 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 		await HostAsync(mediaElement, async handler =>
 		{
 			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
-			Assert.Single(Overlay(handler).Subviews);
+			Assert.Single((await GetOverlayAsync(handler)).Subviews);
 
 			mediaElement.MetadataArtworkSource = null;
 
-			Assert.Empty(Overlay(handler).Subviews);
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 			AssertIsTheDefaultImage(MPNowPlayingInfoCenter.DefaultCenter.NowPlaying!.Artwork!.ImageWithSize(new CGSize(320, 240)));
 		});
 	}
@@ -591,7 +644,7 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 
 			mediaElement.MetadataArtworkSource = MediaSource.FromResource(posterResource);
 
-			Assert.Empty(Overlay(handler).Subviews);
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 		});
 	}
 
@@ -609,7 +662,7 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 
 			Assert.Null(exception);
 			Assert.NotNull(handler.Manager!.NativePlayerItem);
-			Assert.Empty(Overlay(handler).Subviews);
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 			Assert.DoesNotContain(Logs.Entries, entry => entry.Level is Microsoft.Extensions.Logging.LogLevel.Error);
 		});
 	}
@@ -625,7 +678,7 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 		{
 			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
 
-			Assert.Empty(Overlay(handler).Subviews);
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 		});
 	}
 
@@ -648,11 +701,11 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 			await WaitAsync(opened, "MediaOpened was not raised.");
 			await DrainMainQueueAsync();
 
-			Assert.Single(Overlay(handler).Subviews);
+			Assert.Single((await GetOverlayAsync(handler)).Subviews);
 
 			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
 
-			Assert.Empty(Overlay(handler).Subviews);
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 		});
 	}
 }
