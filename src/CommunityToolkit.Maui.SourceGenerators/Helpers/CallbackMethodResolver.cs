@@ -65,7 +65,7 @@ static class CallbackMethodResolver
 		var parsedName = SyntaxFactory.ParseExpression(name);
 		if (!isIdentifier && parsedName.ContainsDiagnostics)
 		{
-			return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName));
+			return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName, callbackKind.SignatureText));
 		}
 
 		// Roslyn throws (CS8785 in a generator, AD0001 in an analyzer) when it binds nameof(...), a declared variable such as "out var x" or "is int i", a switch expression, or checked(...) or unchecked(...) speculatively at the type-body position, so such a string is left as written like 17.0.0 did.
@@ -93,7 +93,7 @@ static class CallbackMethodResolver
 
 			if (passThroughConversion.Exists)
 			{
-				return ResolvePassThroughExpression(semanticModel, argumentSyntax, lookupPosition, name, parsedName, needsExpressions, passThroughConversion.MethodSymbol, argumentLocation, argumentDisplayName, declaringTypeName, fileLocalHostName, cancellationToken);
+				return ResolvePassThroughExpression(semanticModel, argumentSyntax, lookupPosition, name, parsedName, needsExpressions, passThroughConversion.MethodSymbol, argumentLocation, argumentDisplayName, declaringTypeName, callbackKind.SignatureText, fileLocalHostName, cancellationToken);
 			}
 		}
 
@@ -113,7 +113,7 @@ static class CallbackMethodResolver
 				&& TryClassifyConversion(semanticModel, lookupPosition, parsedName, delegateType, out var keywordConversion)
 				&& keywordConversion.Exists)
 			{
-				return ResolvePassThroughExpression(semanticModel, argumentSyntax, lookupPosition, name, parsedName, needsExpressions, keywordConversion.MethodSymbol, argumentLocation, argumentDisplayName, declaringTypeName, fileLocalHostName, cancellationToken);
+				return ResolvePassThroughExpression(semanticModel, argumentSyntax, lookupPosition, name, parsedName, needsExpressions, keywordConversion.MethodSymbol, argumentLocation, argumentDisplayName, declaringTypeName, callbackKind.SignatureText, fileLocalHostName, cancellationToken);
 			}
 
 			var canAnotherGeneratorFix = isIdentifier || IsMemberName(parsedName);
@@ -130,7 +130,7 @@ static class CallbackMethodResolver
 				return new(expression, diagnostic, CanAnotherGeneratorAddMethod(existingGenericCallback.ContainingType, genericName.Identifier.ValueText, cancellationToken));
 			}
 
-			return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName), canAnotherGeneratorFix);
+			return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName, callbackKind.SignatureText), canAnotherGeneratorFix);
 		}
 
 		var fileLocalType = FindFileLocalContainingType(candidateSymbols, qualifiedName is not null);
@@ -169,11 +169,11 @@ static class CallbackMethodResolver
 	}
 
 	// The generated file repeats none of the user's using directives, so a callback imported by "using static" is called through its declaring type, and one the generated code cannot reach is reported instead.
-	static CallbackStep ResolvePassThroughExpression(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, int lookupPosition, string name, ExpressionSyntax parsedExpression, bool needsExpressions, IMethodSymbol? method, Location? argumentLocation, string argumentDisplayName, string declaringTypeName, string? fileLocalHostName, CancellationToken cancellationToken)
+	static CallbackStep ResolvePassThroughExpression(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, int lookupPosition, string name, ExpressionSyntax parsedExpression, bool needsExpressions, IMethodSymbol? method, Location? argumentLocation, string argumentDisplayName, string declaringTypeName, string callbackSignature, string? fileLocalHostName, CancellationToken cancellationToken)
 	{
 		if (method is null)
 		{
-			var qualifiedStep = QualifyNamesTheGeneratedFileCannotSee(semanticModel, GetHostType(semanticModel, argumentSyntax, cancellationToken), lookupPosition, name, parsedExpression, argumentLocation, argumentDisplayName, declaringTypeName, cancellationToken);
+			var qualifiedStep = QualifyNamesTheGeneratedFileCannotSee(semanticModel, GetHostType(semanticModel, argumentSyntax, cancellationToken), lookupPosition, name, parsedExpression, argumentLocation, argumentDisplayName, declaringTypeName, callbackSignature, cancellationToken);
 			return needsExpressions || qualifiedStep.Diagnostic is not null
 				? qualifiedStep
 				: (name, null);
@@ -261,7 +261,7 @@ static class CallbackMethodResolver
 			var hostType = GetHostType(semanticModel, argumentSyntax, cancellationToken);
 			if (FindFirstName(parsedExpression) is null)
 			{
-				var qualifiedStep = QualifyNamesTheGeneratedFileCannotSee(semanticModel, hostType, lookupPosition, name, parsedExpression, argumentLocation, argumentDisplayName, declaringTypeName, cancellationToken);
+				var qualifiedStep = QualifyNamesTheGeneratedFileCannotSee(semanticModel, hostType, lookupPosition, name, parsedExpression, argumentLocation, argumentDisplayName, declaringTypeName, callbackKind.SignatureText, cancellationToken);
 				return needsExpressions || qualifiedStep.Diagnostic is not null
 					? qualifiedStep
 					: CallbackStep.From(name, outcome);
@@ -281,7 +281,7 @@ static class CallbackMethodResolver
 			var unresolvedCallbackDescriptor = symbolInfo.CandidateReason is CandidateReason.Inaccessible && symbolInfo.CandidateSymbols.Any(IsCallbackCandidate)
 				? BindablePropertyGeneratorDiagnostics.CallbackIsInaccessible
 				: BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound;
-			return new(name, DiagnosticInfo.Create(unresolvedCallbackDescriptor, argumentLocation, argumentDisplayName, name, declaringTypeName), canAnotherGeneratorFix);
+			return new(name, DiagnosticInfo.Create(unresolvedCallbackDescriptor, argumentLocation, argumentDisplayName, name, declaringTypeName, callbackKind.SignatureText), canAnotherGeneratorFix);
 		}
 
 		var instanceMethod = parsedExpression is MemberAccessExpressionSyntax memberAccess && BindsToType(semanticModel, lookupPosition, memberAccess.Expression)
@@ -419,7 +419,7 @@ static class CallbackMethodResolver
 	}
 
 	// A lambda or an object creation is pasted as written, and the generated file repeats none of the user's non-global using directives, so each name that only those directives provide is qualified.
-	static CallbackStep QualifyNamesTheGeneratedFileCannotSee(SemanticModel semanticModel, INamedTypeSymbol? hostType, int lookupPosition, string name, ExpressionSyntax parsedExpression, Location? argumentLocation, string argumentDisplayName, string declaringTypeName, CancellationToken cancellationToken)
+	static CallbackStep QualifyNamesTheGeneratedFileCannotSee(SemanticModel semanticModel, INamedTypeSymbol? hostType, int lookupPosition, string name, ExpressionSyntax parsedExpression, Location? argumentLocation, string argumentDisplayName, string declaringTypeName, string callbackSignature, CancellationToken cancellationToken)
 	{
 		if (hostType is null)
 		{
@@ -444,7 +444,7 @@ static class CallbackMethodResolver
 			var qualifiedName = QualifyNameTheGeneratedFileCannotSee(semanticModel, lookupPosition, simpleName, hostType, cancellationToken, out var isUnreachable);
 			if (isUnreachable)
 			{
-				return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName));
+				return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName, callbackSignature));
 			}
 
 			if (qualifiedName is not null)
@@ -471,7 +471,7 @@ static class CallbackMethodResolver
 			return expressionText;
 		}
 
-		var step = QualifyNamesTheGeneratedFileCannotSee(semanticModel, hostType, lookupPosition, expressionText, parsedExpression, argumentLocation: null, argumentDisplayName: string.Empty, declaringTypeName: string.Empty, cancellationToken);
+		var step = QualifyNamesTheGeneratedFileCannotSee(semanticModel, hostType, lookupPosition, expressionText, parsedExpression, argumentLocation: null, argumentDisplayName: string.Empty, declaringTypeName: string.Empty, callbackSignature: string.Empty, cancellationToken);
 		return step.Diagnostic is null ? step.Expression : null;
 	}
 
