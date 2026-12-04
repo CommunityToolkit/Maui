@@ -27,6 +27,33 @@ public sealed class OfflineSpeechToTextBuiltInComInteropTests : CommunityToolkit
 		await speech.DisposeAsync();
 	}
 
+	// Runs only where BuiltInComInteropSupport is false (the trimmed default); skips elsewhere because System.Speech works there.
+	[Fact]
+	public async Task RecognizeAsyncFaultsWithNotSupportedExceptionNamingBuiltInComInteropSupportWhenBuiltInComInteropIsDisabled()
+	{
+		Skip.If(!AppContext.TryGetSwitch(builtInComInteropSwitchName, out var isBuiltInComInteropSupported) || isBuiltInComInteropSupported, "Built-in COM interop is enabled in this build, so System.Speech works.");
+		SetupBuilder();
+
+		await AssertRecognizeAsyncFaultsNamingBuiltInComInteropSupportAsync();
+	}
+
+	[Fact]
+	public async Task RecognizeAsyncFaultsWithNotSupportedExceptionWhenBuiltInComInteropIsSwitchedOffAtRunTime()
+	{
+		var hadSwitch = AppContext.TryGetSwitch(builtInComInteropSwitchName, out var previousValue);
+		AppContext.SetSwitch(builtInComInteropSwitchName, false);
+		try
+		{
+			SetupBuilder();
+
+			await AssertRecognizeAsyncFaultsNamingBuiltInComInteropSupportAsync();
+		}
+		finally
+		{
+			AppContext.SetSwitch(builtInComInteropSwitchName, hadSwitch ? previousValue : true);
+		}
+	}
+
 	[Fact]
 	public async Task StartListenAsyncThrowsNotSupportedExceptionWhenBuiltInComInteropIsSwitchedOffAtRunTime()
 	{
@@ -51,5 +78,17 @@ public sealed class OfflineSpeechToTextBuiltInComInteropTests : CommunityToolkit
 		{
 			AppContext.SetSwitch(builtInComInteropSwitchName, hadSwitch ? previousValue : true);
 		}
+	}
+
+	static async Task AssertRecognizeAsyncFaultsNamingBuiltInComInteropSupportAsync()
+	{
+		using var stream = new MemoryStream();
+		var options = new SpeechToTextOptions { Culture = new CultureInfo("en-US") };
+
+		var offlineException = await Assert.ThrowsAsync<NotSupportedException>(() => OfflineSpeechToText.Default.RecognizeAsync(stream, options));
+		var onlineException = await Assert.ThrowsAsync<NotSupportedException>(() => SpeechToText.Default.RecognizeAsync(stream, options));
+
+		Assert.Contains("BuiltInComInteropSupport", offlineException.Message, StringComparison.Ordinal);
+		Assert.Contains("BuiltInComInteropSupport", onlineException.Message, StringComparison.Ordinal);
 	}
 }
