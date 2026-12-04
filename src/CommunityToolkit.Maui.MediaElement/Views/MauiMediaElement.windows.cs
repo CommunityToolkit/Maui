@@ -200,8 +200,8 @@ public partial class MauiMediaElement : Grid, IDisposable
 		var appWindow = GetAppWindowOfThisElement() ?? GetAppWindowForCurrentWindow();
 		var currentPage = GetCurrentPageOfWindow(appWindow);
 
-		// The window can also enter or leave full screen without this button (F11, the app, the user), so the element and the navigation bar
-		// are only changed when they are not already as the new presenter needs them.
+		// The window can also enter or leave full screen without this button (F11, the app, the user), so the element, the navigation bar and
+		// the icon of the button are only changed when they are not already as the new presenter needs them.
 		var isElementInFullScreenPopup = fullScreenGrid.Children.Contains(mediaPlayerElement);
 
 		if (appWindow.Presenter.Kind is AppWindowPresenterKind.FullScreen)
@@ -223,6 +223,8 @@ public partial class MauiMediaElement : Grid, IDisposable
 			var parent = mediaPlayerElement.Parent as FrameworkElement;
 			mediaPlayerElement.Width = parent?.Width ?? mediaPlayerElement.Width;
 			mediaPlayerElement.Height = parent?.Height ?? mediaPlayerElement.Height;
+
+			customTransportControls?.UpdateFullScreenButtonIcon(isElementShownFullScreen: false);
 		}
 		else
 		{
@@ -257,6 +259,8 @@ public partial class MauiMediaElement : Grid, IDisposable
 			{
 				popup.IsOpen = true;
 			}
+
+			customTransportControls?.UpdateFullScreenButtonIcon(isElementShownFullScreen: true);
 		}
 	}
 }
