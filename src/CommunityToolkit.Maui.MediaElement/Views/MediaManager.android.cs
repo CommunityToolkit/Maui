@@ -826,7 +826,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 		var handleAudioFocus = MediaElement.AudioInterruptionMode switch
 		{
-			Core.AudioInterruptionMode.AdaptiveInterruption => ShouldPromoteAudioFocus(),
+			Core.AudioInterruptionMode.AdaptiveInterruption => IsAudible,
 			Core.AudioInterruptionMode.MixWithOthers or Core.AudioInterruptionMode.NonInterrupting => false,
 			_ => true,
 		};
@@ -852,8 +852,6 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			hasAppliedAudioAttributes = true;
 		}
 	}
-
-	bool ShouldPromoteAudioFocus() => MediaElement.Volume > 0 && !MediaElement.ShouldMute;
 
 	void ReapplyAudioFocusIfAdaptive()
 	{

@@ -24,7 +24,6 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	public static readonly BindableProperty AudioInterruptionModeProperty =
 		BindableProperty.Create(nameof(AudioInterruptionMode), typeof(AudioInterruptionMode), typeof(MediaElement), MediaElementDefaults.AudioInterruptionMode);
 
-
 	static readonly BindablePropertyKey currentStatePropertyKey = BindableProperty.CreateReadOnly(nameof(CurrentState), typeof(MediaElementState), typeof(MediaElement),
 			MediaElementState.None, propertyChanged: OnCurrentStatePropertyChanged);
 

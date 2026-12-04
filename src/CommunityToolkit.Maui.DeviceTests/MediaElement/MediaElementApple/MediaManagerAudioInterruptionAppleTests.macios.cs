@@ -23,7 +23,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 	static AVAudioSession ResetAudioSession()
 	{
 		var session = AVAudioSession.SharedInstance();
-		session.SetCategory(AVAudioSessionCategory.SoloAmbient);
+		session.SetCategory(AVAudioSessionCategory.SoloAmbient, 0);
 		Assert.Equal(soloAmbient, session.Category.ToString());
 		return session;
 	}
@@ -37,7 +37,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		}
 		finally
 		{
-			await InvokeOnMainThreadAsync(() => AVAudioSession.SharedInstance().SetCategory(AVAudioSessionCategory.Playback));
+			await InvokeOnMainThreadAsync(() => AVAudioSession.SharedInstance().SetCategory(AVAudioSessionCategory.Playback, 0));
 		}
 	}
 

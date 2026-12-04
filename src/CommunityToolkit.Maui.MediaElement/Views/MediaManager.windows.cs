@@ -570,7 +570,7 @@ partial class MediaManager : IDisposable
 
 	protected virtual partial void PlatformUpdateAudioInterruptionMode()
 	{
-		// Not yet implemented on Windows: https://github.com/CommunityToolkit/Maui/discussions/3129
+		// Windows plays every app's audio together (MediaPlayer.AudioCategory only sets a priority between categories), so every mode mixes
 	}
 
 	/// <summary>

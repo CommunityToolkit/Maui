@@ -150,9 +150,7 @@ public partial class MediaManager : IDisposable
 	{
 		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.AdaptiveInterruption)
 		{
-			var avSession = AVAudioSession.SharedInstance();
-			avSession.SetCategory(AVAudioSessionCategory.Playback);
-			avSession.SetActive(true);
+			SetAudioSessionCategory(AVAudioSessionCategory.Playback, 0);
 		}
 
 		// Media that played to its end has nothing left to play: Play() starts it again from its start, as on Android.
@@ -651,33 +649,33 @@ public partial class MediaManager : IDisposable
 
 	void ApplyAudioInterruptionMode()
 	{
-		var avSession = AVAudioSession.SharedInstance();
-
-		switch (MediaElement.AudioInterruptionMode)
+		var (category, options) = MediaElement.AudioInterruptionMode switch
 		{
-			case Core.AudioInterruptionMode.MixWithOthers:
-				avSession.SetCategory(AVAudioSessionCategory.Playback, AVAudioSessionCategoryOptions.MixWithOthers);
-				avSession.SetActive(true);
-				break;
-			case Core.AudioInterruptionMode.DuckOthers:
-				avSession.SetCategory(AVAudioSessionCategory.Playback, AVAudioSessionCategoryOptions.DuckOthers);
-				avSession.SetActive(true);
-				break;
-			case Core.AudioInterruptionMode.NonInterrupting:
-			case Core.AudioInterruptionMode.AdaptiveInterruption when !ShouldPromoteAudioSession():
-				avSession.SetCategory(AVAudioSessionCategory.Ambient);
-				break;
-			case Core.AudioInterruptionMode.Default:
-			case Core.AudioInterruptionMode.DoNotMix:
-			case Core.AudioInterruptionMode.AdaptiveInterruption when ShouldPromoteAudioSession():
-			default:
-				avSession.SetCategory(AVAudioSessionCategory.Playback);
-				avSession.SetActive(true);
-				break;
-		}
+			Core.AudioInterruptionMode.MixWithOthers => (AVAudioSessionCategory.Playback, AVAudioSessionCategoryOptions.MixWithOthers),
+			Core.AudioInterruptionMode.DuckOthers => (AVAudioSessionCategory.Playback, AVAudioSessionCategoryOptions.DuckOthers | AVAudioSessionCategoryOptions.MixWithOthers),
+			Core.AudioInterruptionMode.NonInterrupting => (AVAudioSessionCategory.Ambient, (AVAudioSessionCategoryOptions)0),
+			Core.AudioInterruptionMode.AdaptiveInterruption when !IsAudible => (AVAudioSessionCategory.Ambient, (AVAudioSessionCategoryOptions)0),
+			_ => (AVAudioSessionCategory.Playback, (AVAudioSessionCategoryOptions)0),
+		};
+
+		SetAudioSessionCategory(category, options);
 	}
 
-	bool ShouldPromoteAudioSession() => MediaElement.Volume > 0 && !MediaElement.ShouldMute;
+	// The options are always passed: SetCategory without them keeps the previous call's options on Mac Catalyst and older iOS
+	void SetAudioSessionCategory(AVAudioSessionCategory category, AVAudioSessionCategoryOptions options)
+	{
+		var avSession = AVAudioSession.SharedInstance();
+		var error = avSession.SetCategory(category, options);
+		if (error is null && category is AVAudioSessionCategory.Playback)
+		{
+			error = avSession.SetActive(true);
+		}
+
+		if (error is not null)
+		{
+			Logger.LogWarning("Failed to apply the audio session category {Category}: {Error}", category, error.LocalizedDescription);
+		}
+	}
 
 	static TimeSpan ConvertTime(CMTime cmTime) => TimeSpan.FromSeconds(double.IsNaN(cmTime.Seconds) ? 0 : cmTime.Seconds);
 

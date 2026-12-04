@@ -69,6 +69,10 @@ public partial class MediaManager
 	protected PlatformMediaElement? Player { get; set; }
 #endif
 
+#if ANDROID || IOS || MACCATALYST
+	bool IsAudible => MediaElement.Volume > 0 && !MediaElement.ShouldMute;
+#endif
+
 	/// <summary>
 	/// A helper method to determine if two floating-point numbers are equal.
 	/// </summary>

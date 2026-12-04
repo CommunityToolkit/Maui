@@ -92,17 +92,25 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 		});
 	}
 
-	// Autoplay starts through PlayWhenReady, not Play(), so muted autoplay stays out of the way until the user unmutes. Not covered: starting
-	// at Volume 0, because Android's ShouldMute mapping resets a starting Volume of 0 to 1 when the handler connects (also on main).
-	[Fact]
-	public async Task AdaptiveInterruptionTakesAudioFocusOnlyOnceUnmuted()
+	// Autoplay starts through PlayWhenReady, not Play(), so silent autoplay stays out of the way until the media becomes audible
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task AdaptiveInterruptionTakesAudioFocusOnlyOnceAudible(bool startsMuted)
 	{
 		SetupProbeBuilder();
 		using var otherPlayer = new AudioFocusHolder();
 		var mediaElement = await CreateAutoPlayingMediaElementAsync(element =>
 		{
 			element.AudioInterruptionMode = AudioInterruptionMode.AdaptiveInterruption;
-			element.ShouldMute = true;
+			if (startsMuted)
+			{
+				element.ShouldMute = true;
+			}
+			else
+			{
+				element.Volume = 0;
+			}
 		});
 
 		await WithHandlerAsync(mediaElement, async _ =>
@@ -110,9 +118,16 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 			await WaitUntilPlayedLongEnoughAsync(mediaElement);
 			AotSafeAssert.Empty(otherPlayer.Changes);
 
-			mediaElement.ShouldMute = false;
+			if (startsMuted)
+			{
+				mediaElement.ShouldMute = false;
+			}
+			else
+			{
+				mediaElement.Volume = 1;
+			}
 
-			await WaitUntilAsync(() => otherPlayer.Changes.Contains(AudioFocus.Loss), () => $"The test's focus was not lost after unmuting: {otherPlayer.Describe()}.");
+			await WaitUntilAsync(() => otherPlayer.Changes.Contains(AudioFocus.Loss), () => $"The test's focus was not lost once audible: {otherPlayer.Describe()}.");
 		});
 	}
 
