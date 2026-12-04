@@ -115,6 +115,8 @@ public class DeclarationCodeFixTests
 		{ CreateHost("\tpublic partial int Number { get; set; }\n\n\t[BindableProperty]\n\tpublic partial int {|MCTSG018:Number|} { get => field; set => field = value; }"), LanguageVersion.Preview },
 		{ CreateHost("\t[BindableProperty]\n\tpublic abstract int {|MCTSG018:Number|} { get; set; }", "public abstract partial class Host : View"), LanguageVersion.Preview },
 		{ CreateHost("\t[BindableProperty]\n\tpublic int {|MCTSG018:Number|} { get; set; }"), LanguageVersion.CSharp12 },
+		{ $"{HostHeader}public class Base : View\n{{\n\tpublic virtual int Number {{ get; set; }}\n}}\n\npublic class Host : Base\n{{\n\t[BindableProperty]\n\tpublic override int {{|MCTSG018:Number|}} {{ get; set; }}\n}}\n", LanguageVersion.Preview },
+		{ CreateHost("\t[BindableProperty]\n\tpublic extern int {|MCTSG018:Number|} { get; set; }"), LanguageVersion.Preview },
 		{ CreateHost("\t[BindableProperty]\n\tpublic int {|MCTSG018:Number|} { get; set; } = 5;"), LanguageVersion.CSharp13 },
 	};
 
@@ -139,6 +141,11 @@ public class DeclarationCodeFixTests
 			CreateHost("\t[BindableProperty]\n\tpublic partial int {|MCTSG020:Item|}\n\t{\n\t\tset; // write only\n\t}"),
 			CreateHost("\t[BindableProperty]\n\tpublic partial int Item\n\t{\n\t\tget;\n\t\tset; // write only\n\t}"),
 			"Add a getter to 'Item'"
+		},
+		{
+			CreateHost("\t[BindableProperty]\n\tpublic partial int {|MCTSG020:Gap|}\n\t{\n\t\t// write only\n\t\tset;\n\t}"),
+			CreateHost("\t[BindableProperty]\n\tpublic partial int Gap\n\t{\n\t\tget;\n\t\t// write only\n\t\tset;\n\t}"),
+			"Add a getter to 'Gap'"
 		},
 		{
 			CreateHost("\t[BindableProperty]\n\tpublic partial int {|MCTSG020:Inset|} {set;}"),
@@ -186,6 +193,11 @@ public class DeclarationCodeFixTests
 			CreateHost("\t[BindableProperty] // the number\n\t/* before */ public partial int Item { get; set; } // trailing"),
 			"Remove 'static' from 'Item'"
 		},
+		{
+			CreateHost("\t[BindableProperty]\n\tpublic static int {|MCTSG017:Level|} { get; set; }", "public class Host : View"),
+			CreateHost("\t[BindableProperty]\n\tpublic partial int Level { get; set; }", "public partial class Host : View"),
+			"Remove 'static' from 'Level'"
+		},
 	};
 
 	[Theory]
@@ -205,13 +217,13 @@ public class DeclarationCodeFixTests
 		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeStaticKey, expectedTitle: null);
 	}
 
-	// Without 'partial' the property would still be an MCTSG018 error after 'static' is removed, so the fix waits for the developer to add it.
+	// Accessor bodies block 'partial', so the property would still be an MCTSG018 error after 'static' is removed.
 	[Theory]
 	[InlineData("")]
 	[InlineData("tr-TR")]
 	[InlineData("az-Latn-AZ")]
-	public Task RemoveStatic_OffersNoFixForAPropertyThatIsNotPartial(string cultureName) =>
-		VerifyNoFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, CreateHost("\t[BindableProperty]\n\tpublic static int {|MCTSG017:Number|} { get; set; }"));
+	public Task RemoveStatic_OffersNoFixWhenPartialCannotBeAdded(string cultureName) =>
+		VerifyNoFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, CreateHost("\t[BindableProperty]\n\tpublic static int {|MCTSG017:Number|} { get => field; set => field = value; }"));
 
 	const string creatorAttribute = "[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber))]";
 
@@ -241,6 +253,11 @@ public class DeclarationCodeFixTests
 
 	public static TheoryData<string, string, string> RemoveCreatorRows => new()
 	{
+		{
+			CreateHost("\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber),\n\t\tDefaultBindingMode = BindingMode.OneWay)]\n\tpublic partial int {|MCTSG022:Number|} { get; set; } = 5;\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;"),
+			CreateHost("\t[BindableProperty(DefaultBindingMode = BindingMode.OneWay)]\n\tpublic partial int Number { get; set; } = 5;\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;"),
+			"Remove DefaultValueCreatorMethodName from 'Number' to use its initializer"
+		},
 		{
 			CreateHost($"\t{creatorAttribute}\n\tpublic partial int {{|MCTSG022:Number|}} {{ get; set; }} = 5;\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;"),
 			CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; } = 5;\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;"),

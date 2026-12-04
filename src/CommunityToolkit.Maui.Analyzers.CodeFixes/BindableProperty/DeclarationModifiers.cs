@@ -9,13 +9,13 @@ static class DeclarationModifiers
 {
 	public static PropertyDeclarationSyntax AddPartial(PropertyDeclarationSyntax property)
 	{
-		var nextToken = GetFirstTokenAfterModifiers(property, property.AttributeLists);
+		var nextToken = GetFirstTokenAfterAttributeLists(property, property.AttributeLists);
 		return AddPartial(property, property.Modifiers, nextToken, static (node, modifiers) => node.WithModifiers(modifiers));
 	}
 
 	public static TypeDeclarationSyntax AddPartial(TypeDeclarationSyntax type)
 	{
-		var nextToken = GetFirstTokenAfterModifiers(type, type.AttributeLists);
+		var nextToken = GetFirstTokenAfterAttributeLists(type, type.AttributeLists);
 		return AddPartial(type, type.Modifiers, nextToken, static (node, modifiers) => node.WithModifiers(modifiers));
 	}
 
@@ -40,7 +40,7 @@ static class DeclarationModifiers
 		return withoutModifier.ReplaceToken(nextToken, nextTokenWithTrivia);
 	}
 
-	static SyntaxToken GetFirstTokenAfterModifiers(SyntaxNode declaration, SyntaxList<AttributeListSyntax> attributeLists) =>
+	static SyntaxToken GetFirstTokenAfterAttributeLists(SyntaxNode declaration, SyntaxList<AttributeListSyntax> attributeLists) =>
 		attributeLists.Count > 0 ? attributeLists.Last().GetLastToken().GetNextToken() : declaration.GetFirstToken();
 
 	static TNode AddPartial<TNode>(TNode declaration, SyntaxTokenList modifiers, SyntaxToken tokenAfterModifiers, Func<TNode, SyntaxTokenList, TNode> withModifiers)

@@ -78,7 +78,8 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 		BindablePropertyEquivalenceKeys.AddPartial => CodeFixResources.MakeBindablePropertyPartialTitle,
 		BindablePropertyEquivalenceKeys.AddGetter => CodeFixResources.AddGetterToBindablePropertyTitle,
 		BindablePropertyEquivalenceKeys.RemoveInitializer => CodeFixResources.RemoveInitializerOfBindablePropertyTitle,
-		_ => CodeFixResources.RemoveCreatorOfBindablePropertyTitle
+		BindablePropertyEquivalenceKeys.RemoveCreator => CodeFixResources.RemoveCreatorOfBindablePropertyTitle,
+		_ => "{0}"
 	};
 
 	static PropertyDeclarationSyntax? FindProperty(SyntaxNode root, Diagnostic diagnostic) =>
@@ -94,9 +95,9 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 		_ => false
 	};
 
-	// Without 'partial' the property would still be reported as MCTSG018 after 'static' is gone.
+	// Without 'partial' the property would still be reported as MCTSG018 after 'static' is gone, so the fix adds it when it can.
 	static bool IsRemoveStaticApplicable(PropertyDeclarationSyntax property) =>
-		property.Modifiers.Any(SyntaxKind.StaticKeyword) && property.Modifiers.Any(SyntaxKind.PartialKeyword);
+		property.Modifiers.Any(SyntaxKind.StaticKeyword) && (property.Modifiers.Any(SyntaxKind.PartialKeyword) || IsAddPartialApplicable(property));
 
 	static bool IsAddPartialApplicable(PropertyDeclarationSyntax property)
 	{
@@ -142,7 +143,7 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 		switch (session.EquivalenceKey)
 		{
 			case BindablePropertyEquivalenceKeys.RemoveStatic:
-				session.Editor.ReplaceNode(property, static (node, _) => DeclarationModifiers.RemoveModifier((PropertyDeclarationSyntax)node, SyntaxKind.StaticKeyword));
+				RemoveStaticAndMakePartial(session, property);
 				break;
 
 			case BindablePropertyEquivalenceKeys.AddPartial:
@@ -163,9 +164,23 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 		}
 	}
 
-	static void AddPartialToPropertyAndContainingTypes(DocumentFixSession session, PropertyDeclarationSyntax property)
+	static void RemoveStaticAndMakePartial(DocumentFixSession session, PropertyDeclarationSyntax property)
 	{
-		session.Editor.ReplaceNode(property, static (node, _) => DeclarationModifiers.AddPartial((PropertyDeclarationSyntax)node));
+		if (property.Modifiers.Any(SyntaxKind.PartialKeyword))
+		{
+			session.Editor.ReplaceNode(property, static (node, _) => DeclarationModifiers.RemoveModifier((PropertyDeclarationSyntax)node, SyntaxKind.StaticKeyword));
+			return;
+		}
+
+		AddPartialToPropertyAndContainingTypes(session, property, static node => DeclarationModifiers.AddPartial(DeclarationModifiers.RemoveModifier(node, SyntaxKind.StaticKeyword)));
+	}
+
+	static void AddPartialToPropertyAndContainingTypes(DocumentFixSession session, PropertyDeclarationSyntax property) =>
+		AddPartialToPropertyAndContainingTypes(session, property, static node => DeclarationModifiers.AddPartial(node));
+
+	static void AddPartialToPropertyAndContainingTypes(DocumentFixSession session, PropertyDeclarationSyntax property, Func<PropertyDeclarationSyntax, PropertyDeclarationSyntax> editProperty)
+	{
+		session.Editor.ReplaceNode(property, (node, _) => editProperty((PropertyDeclarationSyntax)node));
 
 		foreach (var containingType in property.Ancestors().OfType<TypeDeclarationSyntax>())
 		{
@@ -178,17 +193,22 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 
 	static PropertyDeclarationSyntax InsertGetter(PropertyDeclarationSyntax property)
 	{
-		var accessorList = property.AccessorList ?? throw new InvalidOperationException("The fix is only applicable to a property with an accessor list.");
+		if (property.AccessorList is not AccessorListSyntax accessorList)
+		{
+			return property;
+		}
+
 		var existingAccessor = accessorList.Accessors[0];
 		var opensOnOwnLine = accessorList.OpenBraceToken.TrailingTrivia.Any(SyntaxKind.EndOfLineTrivia);
 
 		// A one-line list `{ set; }` becomes `{ get; set; }`; a list with one accessor per line keeps that layout.
 		var getterSeparator = opensOnOwnLine ? TriviaList(accessorList.OpenBraceToken.TrailingTrivia.Last(static trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia))) : TriviaList(Space);
+		var getterIndentation = opensOnOwnLine ? GetIndentationOfLastLine(existingAccessor.GetLeadingTrivia()) : existingAccessor.GetLeadingTrivia();
 		var getter = AccessorDeclaration(
 			SyntaxKind.GetAccessorDeclaration,
 			List<AttributeListSyntax>(),
 			TokenList(),
-			Token(existingAccessor.GetLeadingTrivia(), SyntaxKind.GetKeyword, TriviaList()),
+			Token(getterIndentation, SyntaxKind.GetKeyword, TriviaList()),
 			body: null,
 			expressionBody: null,
 			Token(TriviaList(), SyntaxKind.SemicolonToken, getterSeparator));
@@ -198,9 +218,27 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 		return property.WithAccessorList(accessorList.WithAccessors(accessors));
 	}
 
+	// Comments above the setter describe the setter, so the getter only copies the indentation.
+	static SyntaxTriviaList GetIndentationOfLastLine(SyntaxTriviaList leadingTrivia)
+	{
+		var lastLineBreakIndex = -1;
+		for (var index = 0; index < leadingTrivia.Count; index++)
+		{
+			if (leadingTrivia[index].IsKind(SyntaxKind.EndOfLineTrivia))
+			{
+				lastLineBreakIndex = index;
+			}
+		}
+
+		return TriviaList(leadingTrivia.Skip(lastLineBreakIndex + 1).Where(static trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia)));
+	}
+
 	static PropertyDeclarationSyntax RemoveInitializer(PropertyDeclarationSyntax property)
 	{
-		var accessorList = property.AccessorList ?? throw new InvalidOperationException("The fix is only applicable to a property with an accessor list.");
+		if (property.AccessorList is not AccessorListSyntax accessorList)
+		{
+			return property;
+		}
 
 		// The semicolon's trailing trivia (the line break or a comment) now ends the accessor list.
 		var closeBrace = accessorList.CloseBraceToken.WithTrailingTrivia(property.SemicolonToken.TrailingTrivia);

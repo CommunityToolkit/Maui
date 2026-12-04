@@ -26,7 +26,7 @@ static class AttributeEditing
 			return true;
 		}
 
-		// Removing the first argument would leave the space that followed its comma in front of the new first argument.
+		// The new first argument would keep the indentation of its own line, so it takes the removed argument's leading trivia.
 		var remainingArguments = index is 0
 			? arguments.Replace(arguments[1], arguments[1].WithLeadingTrivia(arguments[0].GetLeadingTrivia())).RemoveAt(0)
 			: arguments.RemoveAt(index);
