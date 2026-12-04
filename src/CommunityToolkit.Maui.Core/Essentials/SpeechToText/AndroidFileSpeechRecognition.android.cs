@@ -70,7 +70,7 @@ static class AndroidFileSpeechRecognition
 		using var sessionCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 		var outcomeSource = new TaskCompletionSource<SpeechToTextResult>(TaskCreationOptions.RunContinuationsAsynchronously);
 		var audioWriteProgress = new AudioWriteProgress();
-		var listener = new FileRecognitionListener(outcomeSource, options.ShouldReportPartialResults ? reportPartialResult : null);
+		var listener = new FileRecognitionListener(outcomeSource, languageTag, options.ShouldReportPartialResults ? reportPartialResult : null);
 		ParcelFileDescriptor? readSide = null;
 		ParcelFileDescriptor? writeSide = null;
 		SpeechRecognizer? recognizer = null;
@@ -90,7 +90,7 @@ static class AndroidFileSpeechRecognition
 			catch (OnDeviceLanguageException exception)
 			{
 				// An unsupported culture or a declined language download is an outcome of the recognition, as on the other platforms
-				return SpeechToTextResult.Failed(exception);
+				return SpeechToTextResult.Failed(exception.Failure);
 			}
 
 			var writeSideToFill = writeSide;
@@ -215,7 +215,7 @@ static class AndroidFileSpeechRecognition
 
 		if (!ContainsLanguage(support.SupportedOnDeviceLanguages, languageTag))
 		{
-			throw new OnDeviceLanguageException($"Culture '{languageTag}' is not supported by on-device speech recognition");
+			throw new OnDeviceLanguageException(new NotSupportedException($"Culture '{languageTag}' is not supported by on-device speech recognition"));
 		}
 
 		// Not bounded by a timeout: the download can wait for the user's consent
@@ -229,7 +229,7 @@ static class AndroidFileSpeechRecognition
 		catch (Exception exception) when (exception is not System.OperationCanceledException)
 		{
 			// ModelDownloadListener names only the platform's error, for example 'Client' when the user declined the download
-			throw new OnDeviceLanguageException($"The on-device speech recognition language '{languageTag}' could not be downloaded ({exception.Message})", exception);
+			throw new OnDeviceLanguageException(new Exception($"The on-device speech recognition language '{languageTag}' could not be downloaded ({exception.Message})", exception));
 		}
 	}
 
@@ -388,7 +388,10 @@ static class AndroidFileSpeechRecognition
 		recognizer.Dispose();
 	}
 
-	sealed class OnDeviceLanguageException(string message, Exception? innerException = null) : Exception(message, innerException);
+	sealed class OnDeviceLanguageException(Exception failure) : Exception(failure.Message, failure)
+	{
+		public Exception Failure { get; } = failure;
+	}
 
 	sealed class AudioWriteProgress
 	{
@@ -427,7 +430,7 @@ static class AndroidFileSpeechRecognition
 		}
 	}
 
-	sealed class FileRecognitionListener(TaskCompletionSource<SpeechToTextResult> outcomeSource, Action<string>? reportPartialResult) : Java.Lang.Object, IRecognitionListener
+	sealed class FileRecognitionListener(TaskCompletionSource<SpeechToTextResult> outcomeSource, string languageTag, Action<string>? reportPartialResult) : Java.Lang.Object, IRecognitionListener
 	{
 		readonly TaskCompletionSource firstCallbackSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -462,7 +465,7 @@ static class AndroidFileSpeechRecognition
 		{
 			MarkCallbackReceived();
 			End();
-			outcomeSource.TrySetResult(SpeechToTextResult.Failed(new Exception($"Failure in speech engine - {error}")));
+			outcomeSource.TrySetResult(SpeechToTextResult.Failed(CreateFailure(error)));
 		}
 
 		public void OnPartialResults(Bundle? partialResults)
@@ -513,6 +516,21 @@ static class AndroidFileSpeechRecognition
 
 			End();
 			outcomeSource.TrySetResult(SpeechToTextResult.Success((GetTopCandidate(results) ?? lastPartialResult).Trim()));
+		}
+
+		Exception CreateFailure(SpeechRecognizerError error)
+		{
+			if (OperatingSystem.IsAndroidVersionAtLeast(31) && error == SpeechRecognizerError.LanguageNotSupported)
+			{
+				return new NotSupportedException($"Culture '{languageTag}' is not supported by speech recognition");
+			}
+
+			if (error == SpeechRecognizerError.InsufficientPermissions)
+			{
+				return new PermissionException($"Recognizing speech from a stream needs the RECORD_AUDIO permission on Android; call {nameof(ISpeechToText.RequestPermissions)} first");
+			}
+
+			return new Exception($"Failure in speech engine - {error}");
 		}
 
 		static string? GetTopCandidate(Bundle? bundle)
