@@ -79,6 +79,17 @@ public class SpeechRecognitionFromStreamTests : BaseTest
 		result.IsSuccessful.Should().BeTrue();
 	}
 
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task OfflineSpeechToTextRecognizeAsyncForwardsToDefault()
+	{
+		OfflineSpeechToText.SetDefault(new Mocks.SpeechToTextImplementationMock(string.Empty, string.Empty));
+		using var stream = new MemoryStream();
+
+		var result = await OfflineSpeechToText.RecognizeAsync(stream, new SpeechToTextOptions { Culture = CultureInfo.InvariantCulture }, TestContext.Current.CancellationToken);
+
+		result.IsSuccessful.Should().BeTrue();
+	}
+
 	[Fact]
 	public void StreamRecognitionTrackerAllowsOneRecognitionAtATime()
 	{
