@@ -22,6 +22,11 @@ public class DeclarationCodeFixTests
 			"Make 'Number' partial"
 		},
 		{
+			CreateHost("\t[BindableProperty]\n\tpublic string {|MCTSG018:{|CS8618:Text|}|} { get; set; }", "public class Host : View"),
+			CreateHost("\t[BindableProperty]\n\tpublic partial string Text { get; set; }", "public partial class Host : View"),
+			"Make 'Text' partial"
+		},
+		{
 			CreateHost("\t[BindableProperty]\n\tpublic int {|MCTSG018:Icon|} { get; set; }"),
 			CreateHost("\t[BindableProperty]\n\tpublic partial int Icon { get; set; }"),
 			"Make 'Icon' partial"
@@ -105,6 +110,19 @@ public class DeclarationCodeFixTests
 
 		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, addPartialKey, expectedTitle: null, otherDocuments: [("Other.cs", otherSource, otherFixedSource)]);
 	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task AddPartial_OffersTheFixUnderCSharp13WhenThePropertyHasNoInitializer(string cultureName) =>
+		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(
+			cultureName,
+			CreateHost("\t[BindableProperty]\n\tpublic int {|MCTSG018:Number|} { get; set; }"),
+			CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; }"),
+			addPartialKey,
+			"Make 'Number' partial",
+			LanguageVersion.CSharp13);
 
 	// Each row blocks the fix because the result would not compile or would not be what the developer wrote.
 	public static TheoryData<string, LanguageVersion> AddPartialNoFixRows => new()
@@ -198,6 +216,11 @@ public class DeclarationCodeFixTests
 			CreateHost("\t[BindableProperty]\n\tpublic partial int Level { get; set; }", "public partial class Host : View"),
 			"Remove 'static' from 'Level'"
 		},
+		{
+			CreateHost("\t[BindableProperty]\n\tpublic static string {|MCTSG017:{|CS8618:Text|}|} { get; set; }", "public class Host : View"),
+			CreateHost("\t[BindableProperty]\n\tpublic partial string Text { get; set; }", "public partial class Host : View"),
+			"Remove 'static' from 'Text'"
+		},
 	};
 
 	[Theory]
@@ -249,7 +272,7 @@ public class DeclarationCodeFixTests
 	[Theory]
 	[CultureMemberData(nameof(RemoveInitializerRows))]
 	public Task RemoveInitializer_RemovesTheInitializerAndKeepsTheCreator(string cultureName, string source, string fixedSource, string title) =>
-		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeInitializerKey, title);
+		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeInitializerKey, title, codeActionIndex: 0);
 
 	public static TheoryData<string, string, string> RemoveCreatorRows => new()
 	{
@@ -293,7 +316,7 @@ public class DeclarationCodeFixTests
 	[Theory]
 	[CultureMemberData(nameof(RemoveCreatorRows))]
 	public Task RemoveCreator_RemovesTheNamedArgumentAndKeepsTheCreatorMethod(string cultureName, string source, string fixedSource, string title) =>
-		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeCreatorKey, title);
+		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeCreatorKey, title, codeActionIndex: 1);
 
 	[Theory]
 	[InlineData("")]
@@ -304,7 +327,7 @@ public class DeclarationCodeFixTests
 		var source = CreateHost($"\t{creatorAttribute}\n\tpublic partial int {{|MCTSG022:Number|}} {{ get; set; }} = 5;\n\n\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber))]\n\tpublic partial int {{|MCTSG022:Icon|}} {{ get; set; }} = 6;\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;");
 		var fixedSource = CreateHost($"\t{creatorAttribute}\n\tpublic partial int Number {{ get; set; }}\n\n\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber))]\n\tpublic partial int Icon {{ get; set; }}\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;");
 
-		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeInitializerKey, expectedTitle: null);
+		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeInitializerKey, expectedTitle: null, codeActionIndex: 0);
 	}
 
 	[Theory]
@@ -316,6 +339,6 @@ public class DeclarationCodeFixTests
 		var source = CreateHost($"\t{creatorAttribute}\n\tpublic partial int {{|MCTSG022:Number|}} {{ get; set; }} = 5;\n\n\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber), DefaultBindingMode = BindingMode.OneWay)]\n\tpublic partial int {{|MCTSG022:Icon|}} {{ get; set; }} = 6;\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;");
 		var fixedSource = CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; } = 5;\n\n\t[BindableProperty(DefaultBindingMode = BindingMode.OneWay)]\n\tpublic partial int Icon { get; set; } = 6;\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;");
 
-		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeCreatorKey, expectedTitle: null);
+		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeCreatorKey, expectedTitle: null, codeActionIndex: 1);
 	}
 }

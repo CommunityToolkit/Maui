@@ -43,7 +43,7 @@ static class DeclarationModifiers
 	static SyntaxToken GetFirstTokenAfterAttributeLists(SyntaxNode declaration, SyntaxList<AttributeListSyntax> attributeLists) =>
 		attributeLists.Count > 0 ? attributeLists.Last().GetLastToken().GetNextToken() : declaration.GetFirstToken();
 
-	static TNode AddPartial<TNode>(TNode declaration, SyntaxTokenList modifiers, SyntaxToken tokenAfterModifiers, Func<TNode, SyntaxTokenList, TNode> withModifiers)
+	static TNode AddPartial<TNode>(TNode declaration, SyntaxTokenList modifiers, SyntaxToken tokenAfterModifiers, Func<TNode, SyntaxTokenList, TNode> replaceModifiers)
 		where TNode : SyntaxNode
 	{
 		if (modifiers.Count > 0)
@@ -51,12 +51,12 @@ static class DeclarationModifiers
 			var lastModifier = modifiers.Last();
 			var partialToken = Token(TriviaList(), SyntaxKind.PartialKeyword, lastModifier.TrailingTrivia);
 			var modifiersWithPartial = modifiers.Replace(lastModifier, lastModifier.WithTrailingTrivia(Space)).Add(partialToken);
-			return withModifiers(declaration, modifiersWithPartial);
+			return replaceModifiers(declaration, modifiersWithPartial);
 		}
 
 		// With no modifiers, 'partial' becomes the first token and takes over the indentation and comments of the token that followed them.
 		var partialAsFirstToken = Token(tokenAfterModifiers.LeadingTrivia, SyntaxKind.PartialKeyword, TriviaList(Space));
 		var declarationWithTrimmedNextToken = declaration.ReplaceToken(tokenAfterModifiers, tokenAfterModifiers.WithLeadingTrivia(TriviaList()));
-		return withModifiers(declarationWithTrimmedNextToken, TokenList(partialAsFirstToken));
+		return replaceModifiers(declarationWithTrimmedNextToken, TokenList(partialAsFirstToken));
 	}
 }

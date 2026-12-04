@@ -51,12 +51,10 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 				}
 
 				var title = string.Format(CultureInfo.CurrentCulture, GetTitleFormat(equivalenceKey), property.Identifier.ValueText);
-				var diagnosticToFix = diagnostic;
-				var keyToApply = equivalenceKey;
 				context.RegisterCodeFix(
 					CodeAction.Create(
 						title,
-						cancellationToken => SyntaxEditorFixAllProvider.EditDocumentAsync(context.Document, [diagnosticToFix], keyToApply, ApplyFix, cancellationToken),
+						cancellationToken => SyntaxEditorFixAllProvider.EditDocumentAsync(context.Document, [diagnostic], equivalenceKey, ApplyFix, cancellationToken),
 						equivalenceKey),
 					diagnostic);
 			}
@@ -199,11 +197,11 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 		}
 
 		var existingAccessor = accessorList.Accessors[0];
-		var opensOnOwnLine = accessorList.OpenBraceToken.TrailingTrivia.Any(SyntaxKind.EndOfLineTrivia);
+		var isEachAccessorOnItsOwnLine = accessorList.OpenBraceToken.TrailingTrivia.Any(SyntaxKind.EndOfLineTrivia);
 
 		// A one-line list `{ set; }` becomes `{ get; set; }`; a list with one accessor per line keeps that layout.
-		var getterSeparator = opensOnOwnLine ? TriviaList(accessorList.OpenBraceToken.TrailingTrivia.Last(static trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia))) : TriviaList(Space);
-		var getterIndentation = opensOnOwnLine ? GetIndentationOfLastLine(existingAccessor.GetLeadingTrivia()) : existingAccessor.GetLeadingTrivia();
+		var getterSeparator = isEachAccessorOnItsOwnLine ? TriviaList(accessorList.OpenBraceToken.TrailingTrivia.Last(static trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia))) : TriviaList(Space);
+		var getterIndentation = isEachAccessorOnItsOwnLine ? GetIndentationOfLastLine(existingAccessor.GetLeadingTrivia()) : existingAccessor.GetLeadingTrivia();
 		var getter = AccessorDeclaration(
 			SyntaxKind.GetAccessorDeclaration,
 			List<AttributeListSyntax>(),
@@ -213,7 +211,7 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 			expressionBody: null,
 			Token(TriviaList(), SyntaxKind.SemicolonToken, getterSeparator));
 
-		var accessorWithoutLeadingSeparator = opensOnOwnLine ? existingAccessor : existingAccessor.WithLeadingTrivia(TriviaList());
+		var accessorWithoutLeadingSeparator = isEachAccessorOnItsOwnLine ? existingAccessor : existingAccessor.WithLeadingTrivia(TriviaList());
 		var accessors = accessorList.Accessors.Replace(existingAccessor, accessorWithoutLeadingSeparator).Insert(0, getter);
 		return property.WithAccessorList(accessorList.WithAccessors(accessors));
 	}

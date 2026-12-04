@@ -11,7 +11,7 @@ static class CodeFixTestHelper
 	public static string CreateHost(string members, string declaration = "public partial class Host : View") =>
 		$"{HostHeader}{declaration}\n{{\n{members}\n}}\n";
 
-	public static async Task VerifyFixAsync<TCodeFix>(string cultureName, string source, string fixedSource, string equivalenceKey, string? expectedTitle, LanguageVersion languageVersion = LanguageVersion.Preview, IReadOnlyList<(string Path, string Source, string FixedSource)>? otherDocuments = null)
+	public static async Task VerifyFixAsync<TCodeFix>(string cultureName, string source, string fixedSource, string equivalenceKey, string? expectedTitle, LanguageVersion languageVersion = LanguageVersion.Preview, IReadOnlyList<(string Path, string Source, string FixedSource)>? otherDocuments = null, int? codeActionIndex = null)
 		where TCodeFix : CodeFixProvider, new()
 	{
 		var test = new BindablePropertyCodeFixTest<TCodeFix>(cultureName, languageVersion)
@@ -19,6 +19,7 @@ static class CodeFixTestHelper
 			TestCode = source,
 			FixedCode = fixedSource,
 			CodeActionEquivalenceKey = equivalenceKey,
+			CodeActionIndex = codeActionIndex,
 		};
 
 		if (expectedTitle is not null)
