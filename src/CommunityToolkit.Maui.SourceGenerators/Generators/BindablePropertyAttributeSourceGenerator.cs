@@ -461,7 +461,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 		var doesContainNewKeyword = HasNewKeyword(propertyDeclarationSyntax);
 		var (isReadOnlyBindableProperty, setterAccessibility) = GetSetterAccessibility(propertySymbol);
-		var propertyAccessibility = GetPropertyAccessibility(propertySymbol);
+		var propertyAccessibility = GetPropertyAccessibility(propertySymbol.DeclaredAccessibility);
 
 		// A duplicated attribute is already a compiler error (CS0579); the first one is enough to keep generating the rest of the type.
 		var attributeData = context.Attributes[0];
@@ -559,6 +559,11 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			return string.Empty;
 		}
 
+		return GetRestrictedGetterKeywords(getterAccessibility.Value);
+	}
+
+	internal static string GetRestrictedGetterKeywords(Accessibility getterAccessibility)
+	{
 		return getterAccessibility switch
 		{
 			Accessibility.Private => "private ",
@@ -571,7 +576,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	static string GetPropertyAccessibility(IPropertySymbol propertySymbol) => propertySymbol.DeclaredAccessibility switch
+	internal static string GetPropertyAccessibility(Accessibility declaredAccessibility) => declaredAccessibility switch
 	{
 		Accessibility.Internal => "internal",
 		Accessibility.ProtectedOrInternal => "protected internal",

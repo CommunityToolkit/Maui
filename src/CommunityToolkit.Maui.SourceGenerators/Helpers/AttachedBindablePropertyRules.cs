@@ -191,7 +191,12 @@ static class AttachedBindablePropertyRules
 	static Accessibility GetAccessorAccessibility(AttributeData attributeData, string accessibilityArgumentName)
 	{
 		var argument = attributeData.NamedArguments.FirstOrDefault(namedArgument => namedArgument.Key.Equals(accessibilityArgumentName, StringComparison.Ordinal)).Value;
-		return argument.IsNull || argument.Value is not int modifierValue ? Accessibility.Public : modifierValue switch
+		return argument.IsNull || argument.Value is not int modifierValue ? Accessibility.Public : GetAccessibility(modifierValue);
+	}
+
+	internal static Accessibility GetAccessibility(int accessModifierValue)
+	{
+		return accessModifierValue switch
 		{
 			internalAccessModifierValue => Accessibility.Internal,
 			protectedInternalAccessModifierValue => Accessibility.ProtectedOrInternal,

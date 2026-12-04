@@ -70,7 +70,13 @@ static class BindablePropertyRules
 			return (true, null);
 		}
 
-		return (propertySymbol.DeclaredAccessibility, propertySymbol.SetMethod.DeclaredAccessibility) switch
+		return GetSetterAccessibility(propertySymbol.DeclaredAccessibility, propertySymbol.SetMethod.DeclaredAccessibility);
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	internal static (bool IsReadOnlyBindableProperty, string? SetterAccessibility) GetSetterAccessibility(Accessibility propertyAccessibility, Accessibility setterAccessibility)
+	{
+		return (propertyAccessibility, setterAccessibility) switch
 		{
 			(_, Accessibility.Private) => (true, "private "),
 			(_, Accessibility.ProtectedAndInternal) => (true, "private protected "),
@@ -229,17 +235,20 @@ static class BindablePropertyRules
 	internal static bool IsCSharp14OrNewer(SyntaxTree syntaxTree) =>
 		syntaxTree.Options is not CSharpParseOptions parseOptions || parseOptions.LanguageVersion.MapSpecifiedToEffectiveVersion() >= LanguageVersion.CSharp14;
 
-	static bool IsSupportedPropertyAccessibility(Accessibility accessibility) =>
+	internal static bool IsSupportedPropertyAccessibility(Accessibility accessibility) =>
 		accessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal;
 
-	static bool IsSupportedSetterAccessibility(Accessibility accessibility) =>
+	internal static bool IsSupportedSetterAccessibility(Accessibility accessibility) =>
 		accessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal or Accessibility.Protected or Accessibility.ProtectedAndInternal or Accessibility.Private;
 
-	static string GetAccessibilityDisplayText(Accessibility accessibility) => accessibility switch
+	internal static string GetAccessibilityDisplayText(Accessibility accessibility) => accessibility switch
 	{
 		Accessibility.Private => "private",
 		Accessibility.Protected => "protected",
 		Accessibility.ProtectedAndInternal => "private protected",
+		Accessibility.Internal => "internal",
+		Accessibility.ProtectedOrInternal => "protected internal",
+		Accessibility.Public => "public",
 		_ => accessibility.ToString().ToLowerInvariant()
 	};
 }

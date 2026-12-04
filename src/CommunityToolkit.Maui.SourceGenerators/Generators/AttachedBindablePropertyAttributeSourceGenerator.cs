@@ -747,8 +747,11 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			return "public ";
 		}
 
-		var enumValue = (int)accessibility.Value;
+		return GetAccessibilityKeyword((int)accessibility.Value);
+	}
 
+	internal static string? GetAccessibilityKeyword(int enumValue)
+	{
 		return enumValue switch
 		{
 			0 => "public ",
