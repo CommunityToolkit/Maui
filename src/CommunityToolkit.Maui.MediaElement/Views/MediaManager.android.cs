@@ -155,7 +155,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	[MemberNotNull(nameof(Player), nameof(PlayerView), nameof(session))]
 	public (PlatformMediaElement platformView, PlayerView PlayerView) CreatePlatformView(AndroidViewType androidViewType, bool isAndroidServiceEnabled)
 	{
-		Player = new ExoPlayerBuilder(MauiContext.Context).Build() ?? throw new InvalidOperationException("Player cannot be null");
+		Player = ExoPlayerFactory.Create(MauiContext.Context ?? throw new InvalidOperationException("Context cannot be null"), isAudible: !MediaElement.ShouldMute && MediaElement.Volume > 0);
 		Player.AddListener(this);
 		this.isAndroidForegroundServiceEnabled = isAndroidServiceEnabled;
 		if (androidViewType is AndroidViewType.SurfaceView)
@@ -297,6 +297,9 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		{
 			return;
 		}
+
+		// Muting sets the volume of the player to 0
+		ExoPlayerFactory.UpdateAudioFocusHandling(Player);
 
 		// When currently muted, ignore
 		if (MediaElement.ShouldMute)
