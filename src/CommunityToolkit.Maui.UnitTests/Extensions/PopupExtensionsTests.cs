@@ -1036,7 +1036,8 @@ public class PopupExtensionsTests : BaseViewTest
 		Assert.Equal(shellParameterViewModelTextValue, view.BindingContext.Text);
 	}
 
-	[Fact(Timeout = (int)TestDuration.Medium)]
+	// The popup forces a full collection of the whole test process, which has taken over 6 seconds on the macOS runner
+	[Fact(Timeout = (int)TestDuration.Long)]
 	public async Task ShowPopupAsync_ShouldSuccessfullyCompleteAndReturnResultUnderHeavyGarbageCollection()
 	{
 		// Arrange
