@@ -1363,6 +1363,166 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	// The counterpart of the test above: the handler of that Paused plays the player again. ExoPlayer reports that change of PlayWhenReady only
+	// after the callback that opens the media, which must then open in the state the media opens in.
+	// Catches: MediaOpened reporting Paused while the player plays, because it was raised before ExoPlayer reported the change.
+	[Fact]
+	public async Task PlayingFromAPausedHandlerBeforeTheMediaOpensOpensItPlaying()
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.ShouldAutoPlay = true);
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			var player = GetPlayer(mediaElement);
+			var hasPaused = false;
+			var hasPlayed = false;
+			(MediaElementState State, bool PlayWhenReady)? atMediaOpened = null;
+			mediaElement.MediaOpened += (_, _) => atMediaOpened ??= (mediaElement.CurrentState, player.PlayWhenReady);
+			mediaElement.StateChanged += (_, e) =>
+			{
+				if (hasPaused && !hasPlayed && e.NewState is MediaElementState.Paused)
+				{
+					hasPlayed = true;
+					mediaElement.Play();
+				}
+			};
+			mediaElement.SeekCompleted += (_, _) =>
+			{
+				if (!hasPaused)
+				{
+					hasPaused = true;
+					mediaElement.Pause();
+				}
+			};
+
+			// Same main-thread turn: the seek is made while the player is still loading the media.
+			mediaElement.Source = MediaSource.FromResource(toneAsset);
+			Assert.Equal(PlayerConsts.StateBuffering, player.PlaybackState);
+			var seekTask = mediaElement.SeekTo(TimeSpan.FromSeconds(1));
+
+			await seekTask.WaitAsync(TimeSpan.FromSeconds(10));
+			await WaitUntilAsync(() => recorder.OpenedCount > 0, "The media never opened.");
+
+			Assert.True(hasPlayed, "The Paused handler never played the player.");
+			Assert.NotNull(atMediaOpened);
+			AotSafeAssert.Equal((MediaElementState.Playing, true), atMediaOpened.Value);
+			await WaitUntilAsync(() => player.IsPlaying, "The player never played.");
+			await AssertHelpers.Wait(() => recorder.OpenedCount > 1, timeout: 2000);
+			Assert.Equal(1, recorder.OpenedCount);
+		});
+	}
+
+	// The media opens after it sets the duration and the position, whose PropertyChanged handlers can stop the player too: a SeekCompleted
+	// handler that resets the duration makes the opening set it again. The stopped player keeps its source, and the media opens on Play().
+	// Catches: MediaOpened raised for a stopped player after those assignments, after which the media never opened on Play().
+	[Fact]
+	public async Task StoppingFromADurationHandlerBeforeTheMediaOpensOpensItOnPlay()
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync();
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			var player = GetPlayer(mediaElement);
+			var hasResetTheDuration = false;
+			var hasStopped = false;
+			int? playbackStateAtMediaOpened = null;
+			mediaElement.MediaOpened += (_, _) => playbackStateAtMediaOpened ??= player.PlaybackState;
+			mediaElement.PropertyChanged += (_, e) =>
+			{
+				if (hasResetTheDuration && !hasStopped && e.PropertyName == nameof(MediaElement.Duration) && mediaElement.Duration > TimeSpan.Zero)
+				{
+					hasStopped = true;
+					mediaElement.Stop();
+				}
+			};
+			mediaElement.SeekCompleted += (_, _) =>
+			{
+				if (!hasResetTheDuration)
+				{
+					((IMediaElement)mediaElement).Duration = TimeSpan.Zero;
+					hasResetTheDuration = true;
+				}
+			};
+
+			// Same main-thread turn: the seek is made while the player is still loading the media.
+			mediaElement.Source = MediaSource.FromResource(toneAsset);
+			Assert.Equal(PlayerConsts.StateBuffering, player.PlaybackState);
+			var seekTask = mediaElement.SeekTo(TimeSpan.FromSeconds(1));
+
+			await seekTask.WaitAsync(TimeSpan.FromSeconds(10));
+			await WaitUntilAsync(() => hasStopped, "The Duration handler never stopped the player.");
+			await WaitForStateAsync(mediaElement, MediaElementState.Stopped);
+			await AssertHelpers.Wait(() => recorder.OpenedCount > 0, timeout: 1000);
+			Assert.Equal(0, recorder.OpenedCount);
+			Assert.Equal(PlayerConsts.StateIdle, player.PlaybackState);
+
+			mediaElement.Play();
+
+			await WaitUntilAsync(() => recorder.OpenedCount > 0, "The media never opened after Play() prepared the stopped player again.");
+			AotSafeAssert.Equal<int?>(PlayerConsts.StateReady, playbackStateAtMediaOpened);
+			await AssertHelpers.Wait(() => recorder.OpenedCount > 1, timeout: 2000);
+			Assert.Equal(1, recorder.OpenedCount);
+			Assert.Equal(toneDuration, mediaElement.Duration);
+		});
+	}
+
+	// MediaOpened is raised from ExoPlayer's callback of the ready state. Its handler plays the media right there.
+	// Catches: a Play() made from inside the callback that ExoPlayer ignores or that leaves the MediaElement in another state than the player.
+	[Fact]
+	public async Task PlayingFromAMediaOpenedHandlerPlaysTheMedia()
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync();
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			var player = GetPlayer(mediaElement);
+			mediaElement.MediaOpened += (_, _) => mediaElement.Play();
+
+			mediaElement.Source = MediaSource.FromResource(toneAsset);
+
+			await WaitUntilAsync(() => recorder.OpenedCount > 0, "The media never opened.");
+			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
+			await WaitUntilAsync(() => player.IsPlaying, "The player never played.");
+			await WaitUntilAsync(() => player.CurrentPosition > 500, "The playback never advanced.");
+			Assert.Equal(MediaElementState.Playing, mediaElement.CurrentState);
+			Assert.Equal(1, recorder.OpenedCount);
+		});
+	}
+
+	// MediaOpened is raised from ExoPlayer's callback of the ready state, after the seek that this ready state completes. Its handler seeks
+	// right there: that seek completes on a later ready state.
+	// Catches: a SeekTo() made from inside the callback that never completes, or that the ready state of the opening completes before the seek.
+	[Fact]
+	public async Task SeekingFromAMediaOpenedHandlerCompletesTheSeek()
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync();
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			var player = GetPlayer(mediaElement);
+			Task? seekTask = null;
+			mediaElement.MediaOpened += (_, _) => seekTask ??= mediaElement.SeekTo(TimeSpan.FromMilliseconds(1500));
+
+			mediaElement.Source = MediaSource.FromResource(toneAsset);
+
+			await WaitUntilAsync(() => seekTask is not null, "The media never opened.");
+			await seekTask!.WaitAsync(TimeSpan.FromSeconds(10));
+
+			Assert.Equal(1, recorder.SeekCompletedCount);
+			Assert.Equal(PlayerConsts.StateReady, player.PlaybackState);
+			Assert.InRange(player.CurrentPosition, 1300, 1700);
+			Assert.Equal(1, recorder.OpenedCount);
+		});
+	}
+
 	// The update of a source with artwork waits for the artwork before it hands the media to the player, which still loads the media of the
 	// previous source meanwhile. That media becomes ready there, but the MediaElement no longer has its source: it must not open.
 	// (A player that is emptied as soon as the new source starts loading has nothing to make ready, and the test then only checks the rest.)

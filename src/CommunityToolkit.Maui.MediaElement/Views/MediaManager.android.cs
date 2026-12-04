@@ -50,6 +50,10 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	// when another source replaces it. A failed load keeps waiting: a Play() that prepares the player again can still open the media.
 	bool isWaitingForMediaToOpen;
 
+	// Set when a handler of the opening media paused or played the player: ExoPlayer reports that change only after the callback that opened
+	// the media, and the media then opens when OnPlayerStateChanged reports it (see OpenMedia). Cleared with isWaitingForMediaToOpen.
+	bool isMediaOpenWaitingForPlayWhenReady;
+
 	double? previousSpeed;
 	float volumeBeforeMute = 1;
 
@@ -150,6 +154,12 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		{
 			MediaElement.Duration = TimeSpan.FromMilliseconds(Player.Duration < 0 ? 0 : Player.Duration);
 			MediaElement.Position = TimeSpan.FromMilliseconds(Player.CurrentPosition < 0 ? 0 : Player.CurrentPosition);
+
+			// A handler of the opening media paused or played the player: this is the change of PlayWhenReady that the media waited for
+			if (isMediaOpenWaitingForPlayWhenReady && isWaitingForMediaToOpen && cancellationTokenSource is { IsCancellationRequested: false } sourceTokenSource && Player?.PlaybackState is readyState)
+			{
+				OpenMedia(sourceTokenSource);
+			}
 		}
 	}
 
@@ -256,19 +266,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		// handler, which releases the player and cancels the token of the source: the media no longer opens, and the player is not read.
 		if (isWaitingForMediaToOpen && cancellationTokenSource is { IsCancellationRequested: false } sourceTokenSource && Player?.PlaybackState is readyState)
 		{
-			// A SeekCompleted handler that paused or played the player changed PlayWhenReady, which ExoPlayer reports only after this callback:
-			// the state is taken from the player, so that MediaOpened reports the state the media opens in
-			MediaElement.CurrentStateChanged(Player.PlayWhenReady ? MediaElementState.Playing : MediaElementState.Paused);
-
-			// A StateChanged handler can set another source, or clear it, or disconnect the handler. It can also stop the player, which keeps its
-			// source: the media is then not ready any more, and stays waiting to open at the next ready state, once Play() prepares the player again
-			if (sourceTokenSource.IsCancellationRequested || !isWaitingForMediaToOpen || Player?.PlaybackState is not readyState)
-			{
-				return;
-			}
-
-			isWaitingForMediaToOpen = false;
-			RaiseMediaOpened();
+			OpenMedia(sourceTokenSource);
 		}
 	}
 
@@ -313,32 +311,50 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		Logger.LogError("{LogMessage}", message);
 	}
 
+	// Opens the media of the source that waits for it, with the player ready. The state, the duration and the position are first taken from the
+	// player, so that an app can rely on them in its MediaOpened handler: a SeekCompleted handler that paused or played the player changed
+	// PlayWhenReady, which ExoPlayer reports only after this callback, and in the order ExoPlayer uses the other two are set already.
+	// Each of these notifications runs handlers, which can set another source, clear it or disconnect the handler (each cancels the token of
+	// the source), or stop the player, which keeps its source: the media is then not ready any more, and opens at the next ready state, once
+	// Play() has prepared the player again. A handler that pauses or plays the player changes PlayWhenReady after the state was applied: the
+	// media then opens when OnPlayerStateChanged reports that change, in the state it opens in.
 	// The player raises the ready state from its looper, once the change of the source has ended, so MediaOpened is not part of that change (see
 	// MediaElement.Source): the exception of a handler is not caught by the change, and thrown here it would unwind through ExoPlayer and end
 	// the app. Like iOS and Mac Catalyst, the manager logs it.
-	void RaiseMediaOpened()
+	void OpenMedia(CancellationTokenSource sourceTokenSource)
 	{
-		// A handler of Duration or Position can set another source, or clear it, or disconnect the handler: the update of the source, or the
-		// disconnection, cancels the token of the source that is opening, which then opens no more. In the order ExoPlayer uses, both callbacks
-		// of the ready state report the same position and duration, so these assignments change nothing; in the other order they set them
-		var token = cancellationTokenSource?.Token ?? CancellationToken.None;
-
-		// OnPlayerStateChanged set them already: an app can rely on them in its MediaOpened handler, whatever order the callbacks come in
-		if (Player is not null)
+		isMediaOpenWaitingForPlayWhenReady = false;
+		if (!IsMediaStillOpening(sourceTokenSource))
 		{
-			MediaElement.Duration = TimeSpan.FromMilliseconds(Player.Duration < 0 ? 0 : Player.Duration);
-			if (token.IsCancellationRequested)
-			{
-				return;
-			}
-
-			MediaElement.Position = TimeSpan.FromMilliseconds(Player.CurrentPosition < 0 ? 0 : Player.CurrentPosition);
-			if (token.IsCancellationRequested)
-			{
-				return;
-			}
+			return;
 		}
 
+		var playWhenReady = Player.PlayWhenReady;
+		MediaElement.CurrentStateChanged(playWhenReady ? MediaElementState.Playing : MediaElementState.Paused);
+		if (!IsMediaStillOpening(sourceTokenSource))
+		{
+			return;
+		}
+
+		MediaElement.Duration = TimeSpan.FromMilliseconds(Player.Duration < 0 ? 0 : Player.Duration);
+		if (!IsMediaStillOpening(sourceTokenSource))
+		{
+			return;
+		}
+
+		MediaElement.Position = TimeSpan.FromMilliseconds(Player.CurrentPosition < 0 ? 0 : Player.CurrentPosition);
+		if (!IsMediaStillOpening(sourceTokenSource))
+		{
+			return;
+		}
+
+		if (Player.PlayWhenReady != playWhenReady)
+		{
+			isMediaOpenWaitingForPlayWhenReady = true;
+			return;
+		}
+
+		isWaitingForMediaToOpen = false;
 		try
 		{
 			MediaElement.MediaOpened();
@@ -348,6 +364,10 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			Logger.LogError(exception, "{LogMessage}", mediaOpenedHandlerFailure);
 		}
 	}
+
+	[MemberNotNullWhen(true, nameof(Player))]
+	bool IsMediaStillOpening(CancellationTokenSource sourceTokenSource) =>
+		!sourceTokenSource.IsCancellationRequested && isWaitingForMediaToOpen && Player?.PlaybackState is readyState;
 
 	public void OnVideoSizeChanged(VideoSize? videoSize)
 	{
@@ -612,6 +632,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 		// The media of the previous source, which can still be in the player until this source is handed to it, no longer opens
 		isWaitingForMediaToOpen = false;
+		isMediaOpenWaitingForPlayWhenReady = false;
 
 		if (MediaElement.Source is null)
 		{
@@ -691,6 +712,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 				// an exception of the player itself, a Java exception, is a failure of the source
 				isPlayerTakingTheSource = true;
 				isWaitingForMediaToOpen = true;
+				isMediaOpenWaitingForPlayWhenReady = false;
 				if (mediaSource is not null)
 				{
 					Player.SetMediaSource(mediaSource);
@@ -715,6 +737,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			// Like a source that cannot be played, a source that cannot be applied replaced the previous media, which must not keep playing nor
 			// report its end for this source. It is reported through MediaFailed, which also resets the duration.
 			isWaitingForMediaToOpen = false;
+			isMediaOpenWaitingForPlayWhenReady = false;
 			Player.Stop();
 			Player.ClearMediaItems();
 
@@ -909,6 +932,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			cancellationTokenSource?.Dispose();
 			cancellationTokenSource = null;
 			isWaitingForMediaToOpen = false;
+			isMediaOpenWaitingForPlayWhenReady = false;
 
 			if (connection is not null)
 			{
