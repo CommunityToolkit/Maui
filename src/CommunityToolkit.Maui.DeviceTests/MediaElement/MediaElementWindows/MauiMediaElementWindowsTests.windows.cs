@@ -427,6 +427,8 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 
 		public IReadOnlyList<Popup> OpenPopups => Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(element.XamlRoot);
 
+		public CustomTransportControls Controls => Assert.IsType<CustomTransportControls>(element.TransportControls);
+
 		// The element's window is a plain WinUI window, so no application window shows the element and MauiMediaElement falls back to the first window's
 		// page (Application.Current.Windows.FirstOrDefault()?.Page): a fake application whose only window shows our page is current while the click runs.
 		public void Click()
@@ -451,8 +453,6 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 
 		public Task WaitForPresenterAsync(Func<AppWindowPresenterKind, bool> predicate, string message) =>
 			AssertionExtensions.AssertEventually(() => predicate(appWindow.Presenter.Kind), 5000, 50, message);
-
-		public CustomTransportControls Controls => Assert.IsType<CustomTransportControls>(element.TransportControls);
 
 		// Once the template is applied, OnTemplateLoaded has subscribed MauiMediaElement to the template's own FullWindowButton
 		public async Task ShowTheFullWindowButtonAsync()
