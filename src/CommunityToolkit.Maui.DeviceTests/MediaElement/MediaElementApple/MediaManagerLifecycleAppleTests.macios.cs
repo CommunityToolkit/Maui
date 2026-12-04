@@ -115,22 +115,34 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	[Fact]
-	public async Task FullScreenTransitionThatTakesNoCompletionHandlerChangesTheScreenStateAtOnce()
+	// AnimateAlongsideTransition answers false when it does not queue the animation block, but the completion still runs when the transition ends:
+	// the state changes then, and not at all for a cancelled transition
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task FullScreenTransitionWhoseAnimationIsNotQueuedChangesTheScreenStateOnlyWhenItCompletes(bool cancelled)
 	{
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
 		{
 			var mediaElement = CreateMediaElement();
+			List<ScreenStateChangedEventArgs> screenStateChanges = [];
+			mediaElement.ScreenStateChanged += (_, e) => screenStateChanges.Add(e);
 			using var manager = CreateManager(mediaElement);
 			var (_, controller) = manager.CreatePlatformView();
 			var fullScreenDelegate = Assert.IsType<MediaManagerDelegate>(controller.Delegate);
-			using var coordinator = new AppleFakeTransitionCoordinator { AcceptsCompletions = false };
+			using var coordinator = new AppleFakeTransitionCoordinator { QueuesAnimations = false };
 
 			fullScreenDelegate.WillBeginFullScreenPresentation(controller, coordinator);
 
-			Assert.Equal(MediaElementScreenState.FullScreen, mediaElement.ScreenState);
+			Assert.Equal(MediaElementScreenState.Default, mediaElement.ScreenState);
+			Assert.Empty(screenStateChanges);
+
+			coordinator.End(cancelled);
+
+			Assert.Equal(cancelled ? MediaElementScreenState.Default : MediaElementScreenState.FullScreen, mediaElement.ScreenState);
+			Assert.Equal(cancelled ? 0 : 1, screenStateChanges.Count);
 		});
 	}
 

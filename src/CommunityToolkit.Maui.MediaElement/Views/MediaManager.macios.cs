@@ -1214,19 +1214,15 @@ sealed class MediaManagerDelegate : AVPlayerViewControllerDelegate
 	// that is released early): the player then stays as it was, so the state only changes once the transition has ended without being cancelled
 	void RaiseScreenStateChangedAfterTransition(IUIViewControllerTransitionCoordinator coordinator, MediaElementScreenState previousState, MediaElementScreenState newState)
 	{
-		var isCompletionQueued = coordinator.AnimateAlongsideTransition(static _ => { }, context =>
+		// The completion runs once the transition has ended, also when AnimateAlongsideTransition answers false: that only says the animation
+		// block was not queued. Only the completion knows whether the transition was cancelled, so the state changes there alone.
+		coordinator.AnimateAlongsideTransition(static _ => { }, context =>
 		{
 			if (!context.IsCancelled)
 			{
 				RaiseScreenStateChanged(previousState, newState);
 			}
 		});
-
-		// A transition that takes no completion handler anymore cannot be waited for
-		if (!isCompletionQueued)
-		{
-			RaiseScreenStateChanged(previousState, newState);
-		}
 	}
 
 	void RaiseScreenStateChanged(MediaElementScreenState previousState, MediaElementScreenState newState) =>

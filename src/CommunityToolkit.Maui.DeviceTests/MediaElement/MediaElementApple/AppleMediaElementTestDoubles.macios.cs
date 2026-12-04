@@ -397,8 +397,11 @@ sealed class AppleFakeTransitionCoordinator : IUIViewControllerTransitionCoordin
 	readonly List<Action<IUIViewControllerTransitionCoordinatorContext>> completions = [];
 	bool isCancelled;
 
-	/// <summary>What AnimateAlongsideTransition answers: <see langword="false"/> when the transition takes no more handlers.</summary>
-	public bool AcceptsCompletions { get; set; } = true;
+	/// <summary>
+	/// What AnimateAlongsideTransition answers: <see langword="false"/> when the animation block is not queued. As in UIKit, the completion still
+	/// runs when the transition ends.
+	/// </summary>
+	public bool QueuesAnimations { get; set; } = true;
 
 	public NativeHandle Handle => NativeHandle.Zero;
 
@@ -422,17 +425,12 @@ sealed class AppleFakeTransitionCoordinator : IUIViewControllerTransitionCoordin
 
 	bool IUIViewControllerTransitionCoordinator.AnimateAlongsideTransition(Action<IUIViewControllerTransitionCoordinatorContext> animate, Action<IUIViewControllerTransitionCoordinatorContext>? completion)
 	{
-		if (!AcceptsCompletions)
-		{
-			return false;
-		}
-
 		if (completion is not null)
 		{
 			completions.Add(completion);
 		}
 
-		return true;
+		return QueuesAnimations;
 	}
 }
 
