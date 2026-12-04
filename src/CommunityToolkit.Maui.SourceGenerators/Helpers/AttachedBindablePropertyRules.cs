@@ -185,7 +185,7 @@ static class AttachedBindablePropertyRules
 		diagnostics.Add(Diagnostic.Create(
 			BindablePropertyGeneratorDiagnostics.AttachedPropertyTypeLessAccessibleThanAccessor,
 			attributeLocation,
-			GetTypeDeclarationLocations(leastAccessibleType),
+			GetTypeDeclarationLocations(leastAccessibleType, hostSymbol),
 			properties,
 			leastAccessibleType.ToDisplayString(),
 			propertyName,
@@ -205,9 +205,12 @@ static class AttachedBindablePropertyRules
 		_ => "Public"
 	};
 
-	// Only a type with one declaration in this compilation can be edited by a fix, because a partial type's parts may disagree about its accessibility.
-	static Location[] GetTypeDeclarationLocations(ITypeSymbol type) =>
-		type is INamedTypeSymbol { DeclaringSyntaxReferences.Length: 1 } namedType && namedType.Locations.FirstOrDefault(static location => location.IsInSource) is Location location ? [location] : [];
+	// Only a type with one declaration in the host's own assembly can be edited by a fix, because a partial type's parts may disagree about its accessibility.
+	// A type from a sibling project is a source symbol in the IDE, but Roslyn rejects a diagnostic location in a tree outside the analyzed compilation (AD0001).
+	static Location[] GetTypeDeclarationLocations(ITypeSymbol type, INamedTypeSymbol hostSymbol) =>
+		type is INamedTypeSymbol { DeclaringSyntaxReferences.Length: 1 } namedType
+		&& SymbolEqualityComparer.Default.Equals(namedType.ContainingAssembly, hostSymbol.ContainingAssembly)
+		&& namedType.Locations.FirstOrDefault(static location => location.IsInSource) is Location location ? [location] : [];
 
 	static string DescribeGeneratedMethods(IReadOnlyList<string> methodNames) =>
 		methodNames.Count is 1 ? methodNames[0] + " method" : string.Join(" and ", methodNames) + " methods";

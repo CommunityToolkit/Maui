@@ -21,7 +21,8 @@ static class PublicTypeExposure
 			return false;
 		}
 
-		return type.Interfaces.All(interfaceType => IsPublicAfterChange(interfaceType, type))
+		// A public class may implement an internal interface; only an interface's own base interfaces must be as accessible (CS0061).
+		return (type.TypeKind is not TypeKind.Interface || type.Interfaces.All(interfaceType => IsPublicAfterChange(interfaceType, type)))
 			&& type.GetMembers().All(member => !IsVisibleOutsideType(member) || GetExposedTypes(member).All(exposedType => IsPublicAfterChange(exposedType, type)));
 	}
 
@@ -74,7 +75,7 @@ static class PublicTypeExposure
 	}
 
 	// The type being changed counts as public because the edit makes it so.
-	static bool IsPublicAfterChange(ITypeSymbol exposedType, INamedTypeSymbol changedType)
+	internal static bool IsPublicAfterChange(ITypeSymbol exposedType, INamedTypeSymbol changedType)
 	{
 		switch (exposedType)
 		{

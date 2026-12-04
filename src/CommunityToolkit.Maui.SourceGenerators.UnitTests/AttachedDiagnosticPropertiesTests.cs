@@ -1,4 +1,6 @@
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Text;
 using Xunit;
 
 namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
@@ -84,5 +86,43 @@ public class AttachedDiagnosticPropertiesTests
 		Assert.NotNull(diagnostic.AdditionalLocationSpans);
 		var typeLocation = Assert.Single(diagnostic.AdditionalLocationSpans);
 		Assert.Equal(2, typeLocation.Start.Line);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void LessAccessibleNestedType_SuggestsPrivateAndPointsAtTheNestedType(string cultureName)
+	{
+		var source = $"{hostHeader}[AttachedBindableProperty<Host.Mode>(\"Value\")]\npublic partial class Host : View\n{{\n\tenum Mode\n\t{{\n\t\tA\n\t}}\n}}\n";
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		var diagnostic = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG036");
+		Assert.NotNull(diagnostic.Properties);
+		Assert.Equal("GetterAccessibility,SetterAccessibility", diagnostic.Properties[DiagnosticPropertyNames.SettingNames]);
+		Assert.Equal("Private", diagnostic.Properties[DiagnosticPropertyNames.SuggestedAccessModifier]);
+		Assert.NotNull(diagnostic.AdditionalLocationSpans);
+		var typeLocation = Assert.Single(diagnostic.AdditionalLocationSpans);
+		Assert.Equal("Mode", source.Split('\n')[typeLocation.Start.Line][typeLocation.Start.Character..typeLocation.End.Character]);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void LessAccessibleTypeFromAnotherProject_ReportsWithoutALocationOutsideTheCompilation(string cultureName)
+	{
+		var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);
+		var libraryTree = CSharpSyntaxTree.ParseText(SourceText.From("[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"GeneratedCodeAssembly\")]\nnamespace Lib;\n\ninternal enum Hidden\n{\n\tA\n}\n"), parseOptions, "/Lib/Hidden.cs", TestContext.Current.CancellationToken);
+		var library = CSharpCompilation.Create("Lib", [libraryTree], GeneratorCultureTests.GetReferences(), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+		var source = CreateAttachedHost("[AttachedBindableProperty<Lib.Hidden>(\"Value\")]");
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, extraReferences: [library.ToMetadataReference()]);
+
+		var diagnostic = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG036");
+		Assert.NotNull(diagnostic.AdditionalLocationSpans);
+		Assert.Empty(diagnostic.AdditionalLocationSpans);
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "AD0001");
 	}
 }

@@ -257,6 +257,19 @@ public class AttachedAttributeCodeFixTests
 		return VerifyFixAsync<AttachedBindablePropertyAttributeCodeFixProvider>(cultureName, source, fixedSource, removeDuplicateKey, expectedTitle: null, otherDocuments: [("Other.cs", otherSource, otherFixedSource)]);
 	}
 
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task RemoveDuplicate_AcrossTwoFilesOfAPartialHost_RemovesTheAttributeInTheFileThatSortsLater(string cultureName)
+	{
+		var source = CreateAttachedHost("[AttachedBindableProperty<int>(\"Rank\")]");
+		var otherSource = CreateAttachedHost("[{|MCTSG014:AttachedBindableProperty<int>(\"Rank\")|}]");
+		var otherFixedSource = $"{HostHeader}public partial class Host : View\n{{\n}}\n";
+
+		return VerifyFixAsync<AttachedBindablePropertyAttributeCodeFixProvider>(cultureName, source, source, removeDuplicateKey, expectedTitle: null, otherDocuments: [("Host.Other.cs", otherSource, otherFixedSource)]);
+	}
+
 	public static TheoryData<string> RemoveDuplicateNoFixRows => new()
 	{
 		CreateAttachedHost("[AttachedBindableProperty<int>(\"Rank\")]\n[{|MCTSG014:AttachedBindableProperty<string>(\"Rank\")|}]"),
@@ -360,6 +373,11 @@ public class AttachedAttributeCodeFixTests
 			CreateAttachedHost("[AttachedBindableProperty<Hidden>(\"Value\", GetterAccessibility = AccessModifier.Internal, SetterAccessibility = AccessModifier.Internal)]") + "\ninternal class Hidden\n{\n}\n",
 			"Set GetterAccessibility and SetterAccessibility to Internal"
 		},
+		{
+			CreateAttachedHost("", members: "\t[{|MCTSG036:AttachedBindableProperty<Mode>(\"Value\")|}]\n\tpublic Host()\n\t{\n\t}\n\n\tenum Mode\n\t{\n\t\tA\n\t}\n"),
+			CreateAttachedHost("", members: "\t[AttachedBindableProperty<Mode>(\"Value\", GetterAccessibility = AccessModifier.Private, SetterAccessibility = AccessModifier.Private)]\n\tpublic Host()\n\t{\n\t}\n\n\tenum Mode\n\t{\n\t\tA\n\t}\n"),
+			"Set GetterAccessibility and SetterAccessibility to Private"
+		},
 	};
 
 	[Theory]
@@ -413,6 +431,21 @@ public class AttachedAttributeCodeFixTests
 			CreateAttachedHost("[AttachedBindableProperty<Hidden>(\"Value\")]") + "\npublic record Hidden(int Number);\n",
 			"Make 'Hidden' public"
 		},
+		{
+			CreateAttachedHost("", members: "\t[{|MCTSG036:AttachedBindableProperty<Mode>(\"Value\")|}]\n\tpublic Host()\n\t{\n\t}\n\n\tenum Mode\n\t{\n\t\tA\n\t}\n"),
+			CreateAttachedHost("", members: "\t[AttachedBindableProperty<Mode>(\"Value\")]\n\tpublic Host()\n\t{\n\t}\n\n\tpublic enum Mode\n\t{\n\t\tA\n\t}\n"),
+			"Make 'Mode' public"
+		},
+		{
+			CreateAttachedHost("[{|MCTSG036:AttachedBindableProperty<Hidden>(\"Value\")|}]") + "\ninternal interface IMarker\n{\n}\n\ninternal class Hidden : IMarker\n{\n}\n",
+			CreateAttachedHost("[AttachedBindableProperty<Hidden>(\"Value\")]") + "\ninternal interface IMarker\n{\n}\n\npublic class Hidden : IMarker\n{\n}\n",
+			"Make 'Hidden' public"
+		},
+		{
+			CreateAttachedHost("[{|MCTSG036:AttachedBindableProperty<System.Collections.Generic.List<Hidden>>(\"Values\")|}]") + "\ninternal interface IMarker\n{\n}\n\ninternal class Hidden : IMarker\n{\n}\n",
+			CreateAttachedHost("[AttachedBindableProperty<System.Collections.Generic.List<Hidden>>(\"Values\")]") + "\ninternal interface IMarker\n{\n}\n\npublic class Hidden : IMarker\n{\n}\n",
+			"Make 'Hidden' public"
+		},
 	};
 
 	[Theory]
@@ -454,7 +487,8 @@ public class AttachedAttributeCodeFixTests
 		CreateAttachedHost("[{|MCTSG036:AttachedBindableProperty<Container.Inner>(\"Value\")|}]") + "\ninternal class Container\n{\n\tpublic enum Inner\n\t{\n\t\tA\n\t}\n}\n",
 		CreateAttachedHost("[{|MCTSG036:AttachedBindableProperty<Hidden>(\"Value\")|}]") + "\ninternal class Parent\n{\n}\n\ninternal class Hidden : Parent\n{\n}\n",
 		CreateAttachedHost("[{|MCTSG036:AttachedBindableProperty<Hidden>(\"Value\")|}]") + "\ninternal class Other\n{\n}\n\ninternal class Hidden\n{\n\tpublic Other Property { get; set; } = new();\n}\n",
-		CreateAttachedHost("[{|MCTSG036:AttachedBindableProperty<Hidden>(\"Value\")|}]") + "\ninternal interface IMarker\n{\n}\n\ninternal class Hidden : IMarker\n{\n}\n",
+		CreateAttachedHost("[{|MCTSG036:AttachedBindableProperty<Hidden>(\"Value\")|}]") + "\ninternal interface IMarker\n{\n}\n\ninternal interface Hidden : IMarker\n{\n}\n",
+		CreateAttachedHost("[{|MCTSG036:AttachedBindableProperty<System.Collections.Generic.Dictionary<Key, Item>>(\"Values\")|}]") + "\ninternal enum Key\n{\n\tA\n}\n\ninternal enum Item\n{\n\tB\n}\n",
 		CreateAttachedHost("[{|MCTSG036:AttachedBindableProperty<Hidden>(\"Value\")|}]") + "\ninternal partial class Hidden\n{\n}\n\ninternal partial class Hidden\n{\n}\n",
 	};
 
