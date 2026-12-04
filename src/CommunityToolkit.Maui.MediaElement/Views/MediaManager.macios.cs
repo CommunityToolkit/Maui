@@ -464,8 +464,14 @@ public partial class MediaManager : IDisposable
 				Player.InvokeOnMainThread(() => { UIApplication.SharedApplication.EndReceivingRemoteControlEvents(); });
 				// disable the idle timer so screen turns off when media is not playing
 				UIApplication.SharedApplication.IdleTimerDisabled = false;
-				var audioSession = AVAudioSession.SharedInstance();
-				audioSession.SetActive(false);
+
+				// The session interrupted other apps' audio when it was activated (CreatePlatformView): NotifyOthersOnDeactivation lets an app
+				// that paused for it, such as a music app, resume
+				var deactivationError = AVAudioSession.SharedInstance().SetActive(false, AVAudioSessionSetActiveOptions.NotifyOthersOnDeactivation);
+				if (deactivationError is not null)
+				{
+					Logger.LogWarning("{LogMessage}: {Error}", "Failed to deactivate the audio session", deactivationError.LocalizedDescription);
+				}
 
 				DestroyErrorObservers();
 				DestroyPlayedToEndObserver();
