@@ -295,6 +295,10 @@ static class InitializerExpressionResolver
 			case IdentifierNameSyntax identifier:
 				return TryResolveIdentifier(identifier, semanticModel, host, out resolvedExpressionString);
 
+			case GenericNameSyntax:
+			case AliasQualifiedNameSyntax:
+				return TryResolveQualifiedTypeOrNamespace(expression, semanticModel, out resolvedExpressionString);
+
 			case PredefinedTypeSyntax:
 				// Keywords like int, double, string, valid as-is in generated code
 				resolvedExpressionString = expression.ToString();
@@ -417,6 +421,31 @@ static class InitializerExpressionResolver
 			? receiverType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
 			: $"{receiver}.{GeneratedTypeNames.EscapeIdentifier(memberAccess.Name.Identifier.ValueText)}";
 		return true;
+	}
+
+	static bool TryResolveQualifiedTypeOrNamespace(ExpressionSyntax expression, SemanticModel semanticModel, [NotNullWhen(true)] out string? qualifiedString)
+	{
+		// An extern alias has no spelling that works inside the generated file, so its receiver stays on the creator path.
+		if (expression is AliasQualifiedNameSyntax aliasQualifiedName
+			&& !aliasQualifiedName.Alias.Identifier.IsKind(SyntaxKind.GlobalKeyword)
+			&& semanticModel.GetAliasInfo(aliasQualifiedName.Alias)?.Target is INamespaceSymbol { IsGlobalNamespace: true })
+		{
+			qualifiedString = null;
+			return false;
+		}
+
+		switch (semanticModel.GetSymbolInfo(expression).Symbol)
+		{
+			case INamedTypeSymbol namedType when !ReferencesFileLocalType(namedType):
+				qualifiedString = namedType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+				return true;
+			case INamespaceSymbol namespaceSymbol:
+				qualifiedString = namespaceSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+				return true;
+			default:
+				qualifiedString = null;
+				return false;
+		}
 	}
 
 	static bool TryResolveIdentifier(IdentifierNameSyntax identifier, SemanticModel semanticModel, HostContext host, [NotNullWhen(true)] out string? identifierString)

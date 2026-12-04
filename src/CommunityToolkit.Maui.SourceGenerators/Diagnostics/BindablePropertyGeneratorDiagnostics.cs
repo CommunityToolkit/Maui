@@ -298,7 +298,7 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor DeclaredFactoryNameIsReserved = new(
 		"MCTSG041",
 		"Member uses the name reserved for the generated factory",
-		"The member '{0}' uses the name the generator reserves for the factory of the bindable property '{1}'; remove it and initialize the field with '{0}()'",
+		"The member '{0}' uses the name that the generator reserves for the factory of the bindable property '{1}'; remove or rename it, because the generator writes '{0}()' itself",
 		category,
 		DiagnosticSeverity.Error,
 		true);

@@ -30,7 +30,7 @@ public class GenericCallbackWithWrongSignatureTests
 	{
 		var source = CreateSource(attributeKind, callbackPlacement, wrongShapeParameters, "\"Gen<string>\"");
 
-		var toolkitDiagnostic = RunAndGetSingleToolkitDiagnostic(cultureName, source, out var report);
+		var toolkitDiagnostic = RunAndGetSingleToolkitDiagnostic(cultureName, source, out var report, out var result);
 
 		Assert.True(toolkitDiagnostic.Id == signatureMismatchId, $"[{cultureName}] Expected {signatureMismatchId}:{Environment.NewLine}{report}");
 		Assert.Equal(DiagnosticSeverity.Error, toolkitDiagnostic.Severity);
@@ -42,7 +42,6 @@ public class GenericCallbackWithWrongSignatureTests
 
 		if (callbackPlacement is "UsingStatic")
 		{
-			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 			Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error && diagnostic.FilePath != GeneratedCodeCompilation.DefaultSourceFilePath);
 		}
 	}
@@ -60,7 +59,7 @@ public class GenericCallbackWithWrongSignatureTests
 	{
 		var source = CreateSource(attributeKind, "Host", wrongShapeParameters, "\"Gen<string>\"").Replace("public static void Gen", "public void Gen", StringComparison.Ordinal);
 
-		var toolkitDiagnostic = RunAndGetSingleToolkitDiagnostic(cultureName, source, out var report);
+		var toolkitDiagnostic = RunAndGetSingleToolkitDiagnostic(cultureName, source, out var report, out _);
 
 		Assert.True(toolkitDiagnostic.Id is "MCTSG011", $"[{cultureName}] Expected MCTSG011:{Environment.NewLine}{report}");
 		Assert.Equal(DiagnosticSeverity.Error, toolkitDiagnostic.Severity);
@@ -74,7 +73,7 @@ public class GenericCallbackWithWrongSignatureTests
 	{
 		var source = CreateSource(attributeKind, "Host", rightShapeParameters, "\"Gen<string>\"").Replace("public static void Gen", "public void Gen", StringComparison.Ordinal);
 
-		var toolkitDiagnostic = RunAndGetSingleToolkitDiagnostic(cultureName, source, out var report);
+		var toolkitDiagnostic = RunAndGetSingleToolkitDiagnostic(cultureName, source, out var report, out _);
 
 		Assert.True(toolkitDiagnostic.Id is "MCTSG011", $"[{cultureName}] Expected MCTSG011:{Environment.NewLine}{report}");
 		Assert.Equal(GetFirstLineContaining(source, attributeLineMarker), toolkitDiagnostic.LineSpan.Start.Line);
@@ -101,15 +100,15 @@ public class GenericCallbackWithWrongSignatureTests
 	{
 		var source = CreateSource(attributeKind, callbackPlacement, wrongShapeParameters, "\"Missing<string>\"");
 
-		var toolkitDiagnostic = RunAndGetSingleToolkitDiagnostic(cultureName, source, out var report);
+		var toolkitDiagnostic = RunAndGetSingleToolkitDiagnostic(cultureName, source, out var report, out _);
 
 		Assert.True(toolkitDiagnostic.Id == callbackNotFoundId, $"[{cultureName}] Expected {callbackNotFoundId}:{Environment.NewLine}{report}");
 		Assert.Equal(GetFirstLineContaining(source, attributeLineMarker), toolkitDiagnostic.LineSpan.Start.Line);
 	}
 
-	static ReportedDiagnostic RunAndGetSingleToolkitDiagnostic(string cultureName, string source, out string report)
+	static ReportedDiagnostic RunAndGetSingleToolkitDiagnostic(string cultureName, string source, out string report, out GeneratedCodeResult result)
 	{
-		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+		result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 		report = FormatReport(result);
 
 		Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Id is "CS8785" or "AD0001"), $"[{cultureName}] A generator or analyzer crashed:{Environment.NewLine}{report}");

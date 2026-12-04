@@ -51,6 +51,11 @@ public class ReservedFactoryNameTests
 		Assert.Equal(GetExpectedDiagnosticLine(source), toolkitDiagnostic.LineSpan.Start.Line);
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "CS0111" or "CS0121" or "CS0102" or "CS0229");
 		Assert.All(result.Findings, static finding => Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, finding.FilePath));
+
+		var reservedMemberName = toolkitDiagnostic.Text.Split('\'')[1];
+		Assert.Contains("remove or rename it", toolkitDiagnostic.Text, StringComparison.Ordinal);
+		Assert.Contains($"'{reservedMemberName}()'", toolkitDiagnostic.Text, StringComparison.Ordinal);
+		Assert.DoesNotContain("initialize the field", toolkitDiagnostic.Text, StringComparison.Ordinal);
 	}
 
 	[Theory]

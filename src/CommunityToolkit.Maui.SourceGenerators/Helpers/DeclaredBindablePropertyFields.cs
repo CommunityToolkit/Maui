@@ -35,7 +35,7 @@ static class DeclaredBindablePropertyFields
 	}
 
 	/// <summary>
-	/// The generators write <c>Create{Name}Property</c> whenever the declared field is initialized (for attached properties, whenever the regular generator owns the static constructor).
+	/// The generators write <c>Create{Name}Property</c> whenever the declared field is initialized and, for attached properties, also whenever the regular generator owns the static constructor.
 	/// The name is reserved for every declared field, so adding <c>= Create{Name}Property()</c> to an uninitialized field later stays safe; a second parameterless member fails with CS0111 (a method) or CS0102 (any other kind) inside the generated file.
 	/// Overloads with parameters or type parameters are legal.
 	/// </summary>
