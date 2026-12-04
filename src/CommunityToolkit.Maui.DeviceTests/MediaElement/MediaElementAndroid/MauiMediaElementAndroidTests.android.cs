@@ -939,6 +939,119 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	// The view is in full screen in a window that is not an activity's: a dialog's, which is what a popup shows. Dismissing the dialog removes
+	// its window at once, so an exception of the removal reaches the test. The view gets its player layout back, and once it is shown in the
+	// activity's window again it enters and leaves full screen there: the removal left the full-screen button and the view out of full screen.
+	// Adapted from the dialog-window tests of #3476.
+	[Fact]
+	public async Task ClosingADialogInFullscreenGivesThePlayerLayoutBackToTheViewWhichCanEnterFullscreenAgain()
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.ShouldShowPlaybackControls = true);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			var platformView = GetMauiMediaElement(mediaElement);
+			var relativeLayout = platformView.GetChildAt(0)!;
+			var host = (ViewGroup)platformView.Parent!;
+			var index = host.IndexOfChild(platformView);
+			var window = GetActivityWindow();
+			await ShowSystemBarsAsync(window);
+
+			using var dialog = new Dialog(window.Context!);
+			using var dialogActivity = new WindowActivity(dialog.Window!);
+			host.RemoveView(platformView);
+			dialog.SetContentView(platformView);
+			dialog.Show();
+			Exception? dismissException;
+			try
+			{
+				await WaitUntilAsync(() => platformView.IsAttachedToWindow, "The view never attached to the dialog's window.");
+
+				// Full screen goes into the window of Platform.CurrentActivity
+				using (new ActivityStateOverride(dialogActivity))
+				{
+					GetFullscreenButton(mediaElement).PerformClick();
+				}
+
+				Assert.Equal(dialog.Window!.DecorView.Handle, ParentHandle(relativeLayout));
+
+				dismissException = Record.Exception(dialog.Dismiss);
+			}
+			finally
+			{
+				// A dialog left open keeps the focus, which the system-bar checks of later tests depend on
+				if (dialog.IsShowing)
+				{
+					dialog.Dismiss();
+				}
+			}
+
+			Assert.Null(dismissException);
+			Assert.False(platformView.IsAttachedToWindow);
+			Assert.Equal(platformView.Handle, ParentHandle(relativeLayout));
+			Assert.Equal(1, platformView.ChildCount);
+
+			((ViewGroup)platformView.Parent!).RemoveView(platformView);
+			host.AddView(platformView, index);
+			await WaitUntilAsync(() => relativeLayout.IsAttachedToWindow, "The player layout never attached to the activity's window again.");
+
+			var button = GetFullscreenButton(mediaElement);
+			button.PerformClick();
+			Assert.Equal(window.DecorView.Handle, ParentHandle(relativeLayout));
+
+			button.PerformClick();
+			Assert.Equal(platformView.Handle, ParentHandle(relativeLayout));
+			await WaitUntilSystemBarsAsync(window, visible: true);
+		});
+	}
+
+	// The handler disconnects, and disposes the view, while the view is in full screen in a dialog, as when a popup that shows a MediaElement
+	// closes. The player layout leaves the dialog's window, and dismissing the dialog afterwards must not call back into the disposed view.
+	// Adapted from the dialog-window tests of #3476.
+	[Fact]
+	public async Task DisposingAViewInFullscreenInADialogLetsTheDialogClose()
+	{
+		SetupProbeBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var runnerActivity = GetRunnerActivity();
+			var platformView = CreateMauiMediaElementWithAPlayer(runnerActivity, out var playerView);
+			var relativeLayout = platformView.GetChildAt(0)!;
+			using var dialog = new Dialog(runnerActivity);
+			using var dialogActivity = new WindowActivity(dialog.Window!);
+			dialog.SetContentView(platformView);
+			dialog.Show();
+			try
+			{
+				await WaitUntilAsync(() => platformView.IsAttachedToWindow, "The view never attached to the dialog's window.");
+				var dialogDecorView = (ViewGroup)dialog.Window!.DecorView;
+
+				using (new ActivityStateOverride(dialogActivity))
+				{
+					GetFullscreenButton(playerView).PerformClick();
+				}
+
+				Assert.Equal(dialogDecorView.Handle, ParentHandle(relativeLayout));
+
+				platformView.Dispose();
+
+				Assert.Equal(-1, dialogDecorView.IndexOfChild(relativeLayout));
+				Assert.Null(Record.Exception(dialog.Dismiss));
+			}
+			finally
+			{
+				if (dialog.IsShowing)
+				{
+					dialog.Dismiss();
+				}
+
+				platformView.Dispose();
+			}
+		});
+	}
+
 	// Full screen entered in OnCreate, before the window of the activity is attached: the decor view hands out a floating ViewTreeObserver, which
 	// Android merges into the observer of the window when the decor view attaches, and then kills. Leaving full screen must take the window
 	// listener of the view out of the observer of the window too: left there, its disposed instance was called when the window was removed,
@@ -1482,6 +1595,12 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 	sealed class DisposeProbeMediaElement(Context context, PlayerView playerView) : MauiMediaElement(context, playerView)
 	{
 		public void InvokeDispose(bool disposing) => Dispose(disposing);
+	}
+
+	// Full screen goes into the window of Platform.CurrentActivity, which a test can make any window this way (from #3476)
+	sealed class WindowActivity(AWindow window) : Activity
+	{
+		public override AWindow? Window => window;
 	}
 
 	sealed class WindowRemovalListener(Action handleWindowRemoval) : Java.Lang.Object, ViewTreeObserver.IOnWindowAttachListener
