@@ -1,0 +1,449 @@
+using System.Buffers.Binary;
+using System.Globalization;
+using CommunityToolkit.Maui.Media;
+using FluentAssertions;
+using Xunit;
+
+namespace CommunityToolkit.Maui.UnitTests.Essentials;
+
+public class SpeechRecognitionFromStreamTests : BaseTest
+{
+	public static TheoryData<bool> Implementations { get; } = [false, true];
+
+	[Theory]
+	[MemberData(nameof(Implementations))]
+	public void RecognizeAsyncThrowsArgumentNullExceptionAtTheCallForANullStream(bool isOffline)
+	{
+		var speechToText = CreateSpeechToText(isOffline);
+
+		Action recognize = () => speechToText.RecognizeAsync(null!, new SpeechToTextOptions { Culture = CultureInfo.InvariantCulture }, TestContext.Current.CancellationToken);
+
+		recognize.Should().ThrowExactly<ArgumentNullException>().WithParameterName("stream");
+	}
+
+	[Theory]
+	[MemberData(nameof(Implementations))]
+	public void RecognizeAsyncThrowsArgumentNullExceptionAtTheCallForNullOptions(bool isOffline)
+	{
+		var speechToText = CreateSpeechToText(isOffline);
+		using var stream = new MemoryStream();
+
+		Action recognize = () => speechToText.RecognizeAsync(stream, null!, TestContext.Current.CancellationToken);
+
+		recognize.Should().ThrowExactly<ArgumentNullException>().WithParameterName("options");
+	}
+
+	[Theory(Timeout = (int)TestDuration.Short)]
+	[MemberData(nameof(Implementations))]
+	public async Task RecognizeAsyncWithACanceledTokenIsCanceled(bool isOffline)
+	{
+		var speechToText = CreateSpeechToText(isOffline);
+		using var stream = new MemoryStream();
+		using var canceledTokenSource = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+		await canceledTokenSource.CancelAsync();
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => speechToText.RecognizeAsync(stream, new SpeechToTextOptions { Culture = CultureInfo.InvariantCulture }, canceledTokenSource.Token));
+	}
+
+	[Theory(Timeout = (int)TestDuration.Short)]
+	[MemberData(nameof(Implementations))]
+	public async Task RecognizeAsyncFailsOnNet(bool isOffline)
+	{
+		var speechToText = CreateSpeechToText(isOffline);
+		using var stream = new MemoryStream();
+
+		await Assert.ThrowsAsync<NotSupportedException>(() => speechToText.RecognizeAsync(stream, new SpeechToTextOptions { Culture = CultureInfo.InvariantCulture }, TestContext.Current.CancellationToken));
+	}
+
+	// A failed recognition must not leave the instance marked as recognizing a stream
+	[Theory(Timeout = (int)TestDuration.Short)]
+	[MemberData(nameof(Implementations))]
+	public async Task RecognizeAsyncCanRunAgainAfterAFailure(bool isOffline)
+	{
+		var speechToText = CreateSpeechToText(isOffline);
+		using var stream = new MemoryStream();
+		var options = new SpeechToTextOptions { Culture = CultureInfo.InvariantCulture };
+
+		await Assert.ThrowsAsync<NotSupportedException>(() => speechToText.RecognizeAsync(stream, options, TestContext.Current.CancellationToken));
+		await Assert.ThrowsAsync<NotSupportedException>(() => speechToText.RecognizeAsync(stream, options, TestContext.Current.CancellationToken));
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task SpeechToTextRecognizeAsyncForwardsToDefault()
+	{
+		SpeechToText.SetDefault(new Mocks.SpeechToTextImplementationMock(string.Empty, string.Empty));
+		using var stream = new MemoryStream();
+
+		var result = await SpeechToText.RecognizeAsync(stream, new SpeechToTextOptions { Culture = CultureInfo.InvariantCulture }, TestContext.Current.CancellationToken);
+
+		result.IsSuccessful.Should().BeTrue();
+	}
+
+	[Fact]
+	public void StreamRecognitionTrackerAllowsOneRecognitionAtATime()
+	{
+		var tracker = new StreamRecognitionTracker();
+
+		tracker.IsRecognizingStream.Should().BeFalse();
+		tracker.TryBegin().Should().BeTrue();
+		tracker.IsRecognizingStream.Should().BeTrue();
+		tracker.TryBegin().Should().BeFalse();
+
+		tracker.End();
+
+		tracker.IsRecognizingStream.Should().BeFalse();
+		tracker.TryBegin().Should().BeTrue();
+	}
+
+	[Theory]
+	[InlineData("", "the quick brown fox", "the quick brown fox")]
+	[InlineData("   ", "  the quick  ", "the quick")]
+	[InlineData("the quick", "brown fox", "the quick brown fox")]
+	[InlineData("the quick", " brown fox", "the quick brown fox")]
+	[InlineData("the quick ", "brown fox", "the quick brown fox")]
+	[InlineData("the quick", "", "the quick")]
+	[InlineData("the quick", "   ", "the quick")]
+	[InlineData("İstanbul", "ılık", "İstanbul ılık")]
+	public void SpeechTranscriptJoinerAddsOneSeparatorBetweenSegments(string transcript, string text, string expectedTranscript)
+	{
+		SpeechTranscriptJoiner.AppendTranscript(transcript, text).Should().Be(expectedTranscript);
+	}
+
+	[Theory]
+	[InlineData(new byte[] { 0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45 }, ".wav")]
+	[InlineData(new byte[] { 0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 0x4D, 0x34, 0x41, 0x20 }, ".m4a")]
+	[InlineData(new byte[] { 0x63, 0x61, 0x66, 0x66, 0, 1, 0, 0 }, ".caf")]
+	[InlineData(new byte[] { 0x46, 0x4F, 0x52, 0x4D, 0, 0, 0, 0, 0x41, 0x49, 0x46, 0x46 }, ".aiff")]
+	[InlineData(new byte[] { 0x66, 0x4C, 0x61, 0x43 }, ".flac")]
+	[InlineData(new byte[] { 0x4F, 0x67, 0x67, 0x53 }, ".ogg")]
+	[InlineData(new byte[] { 0x49, 0x44, 0x33, 4, 0 }, ".mp3")]
+	[InlineData(new byte[] { 0xFF, 0xFB, 0x90, 0x64 }, ".mp3")]
+	[InlineData(new byte[] { 0xFF, 0xF1, 0x50, 0x80 }, ".aac")]
+	[InlineData(new byte[] { 0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x41, 0x56, 0x49, 0x20 }, ".audio")]
+	[InlineData(new byte[] { 0x68, 0x65, 0x6C, 0x6C, 0x6F }, ".audio")]
+	[InlineData(new byte[] { }, ".audio")]
+	public void AudioFileExtensionNamesTheContainerOfTheHeader(byte[] header, string expectedExtension)
+	{
+		AudioFileExtension.GetFromHeader(header).Should().Be(expectedExtension);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task AudioTemporaryFileCopiesASeekableStreamFromItsStart()
+	{
+		byte[] content = [0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x41, 0x56, 0x45, 5, 6, 7];
+		using var stream = new MemoryStream(content) { Position = 5 };
+
+		var path = await AudioTemporaryFile.CreateFromStreamAsync(stream, Path.GetTempPath(), TestContext.Current.CancellationToken);
+
+		try
+		{
+			Path.GetExtension(path).Should().Be(".wav");
+			(await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken)).Should().Equal(content);
+		}
+		finally
+		{
+			AudioTemporaryFile.Delete(path);
+		}
+
+		File.Exists(path).Should().BeFalse();
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task AudioTemporaryFileCopiesAStreamShorterThanTheHeader()
+	{
+		byte[] content = [1, 2, 3];
+		using var stream = new MemoryStream(content);
+
+		var path = await AudioTemporaryFile.CreateFromStreamAsync(stream, Path.GetTempPath(), TestContext.Current.CancellationToken);
+
+		try
+		{
+			Path.GetExtension(path).Should().Be(".audio");
+			(await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken)).Should().Equal(content);
+		}
+		finally
+		{
+			AudioTemporaryFile.Delete(path);
+		}
+	}
+
+	[Fact]
+	public void SpeechPcmConverterPassesThrough16KilohertzMonoAudio()
+	{
+		short[] samples = [0, 1, -1, short.MaxValue, short.MinValue, 1234, -4321];
+
+		var output = ConvertAll(new SpeechPcmConverter(SpeechPcmConverter.TargetSampleRate, 1, isFloatInput: false), ToPcm16(samples));
+
+		ReadPcm16(output).Should().Equal(samples);
+	}
+
+	[Fact]
+	public void SpeechPcmConverterAveragesTheChannels()
+	{
+		short[] interleavedStereo = [100, 300, -200, 200, short.MaxValue, short.MaxValue];
+
+		var output = ConvertAll(new SpeechPcmConverter(SpeechPcmConverter.TargetSampleRate, 2, isFloatInput: false), ToPcm16(interleavedStereo));
+
+		ReadPcm16(output).Should().Equal(200, 0, short.MaxValue);
+	}
+
+	[Fact]
+	public void SpeechPcmConverterScalesAndClampsFloatAudio()
+	{
+		float[] samples = [0f, 1f, -1f, 2f, -2f, 0.5f];
+		var input = new byte[samples.Length * sizeof(float)];
+		for (var index = 0; index < samples.Length; index++)
+		{
+			BinaryPrimitives.WriteSingleLittleEndian(input.AsSpan(index * sizeof(float)), samples[index]);
+		}
+
+		var output = ConvertAll(new SpeechPcmConverter(SpeechPcmConverter.TargetSampleRate, 1, isFloatInput: true), input);
+
+		ReadPcm16(output).Should().Equal(0, short.MaxValue, -short.MaxValue, short.MaxValue, -short.MaxValue, 16384);
+	}
+
+	[Theory]
+	[InlineData(48000, 48000, 16000)]
+	[InlineData(44100, 44100, 16000)]
+	[InlineData(22050, 22050, 16000)]
+	[InlineData(8000, 8000, 16000)]
+	[InlineData(48000, 4800, 1600)]
+	public void SpeechPcmConverterProduces16KilohertzAudio(int inputSampleRate, int inputSampleCount, int expectedOutputSampleCount)
+	{
+		var input = ToPcm16(Enumerable.Repeat((short)1000, inputSampleCount).ToArray());
+
+		var output = ReadPcm16(ConvertAll(new SpeechPcmConverter(inputSampleRate, 1, isFloatInput: false), input));
+
+		output.Should().HaveCount(expectedOutputSampleCount);
+
+		// The filter's weights are normalized, so a constant signal stays constant, also at the edges where the window is cut
+		output.Should().OnlyContain(sample => Math.Abs(sample - 1000) <= 1);
+	}
+
+	[Fact]
+	public void SpeechPcmConverterKeepsTheAmplitudeOfSpeechFrequencies()
+	{
+		const int inputSampleRate = 48000;
+		const double frequency = 1000;
+		const double amplitude = 10000;
+		var samples = Enumerable.Range(0, inputSampleRate).Select(index => (short)Math.Round(amplitude * Math.Sin(2 * Math.PI * frequency * index / inputSampleRate))).ToArray();
+
+		var output = ReadPcm16(ConvertAll(new SpeechPcmConverter(inputSampleRate, 1, isFloatInput: false), ToPcm16(samples)));
+
+		// Away from the edges, each output sample is the input signal at its time
+		for (var index = 100; index < output.Length - 100; index++)
+		{
+			var expected = amplitude * Math.Sin(2 * Math.PI * frequency * index / SpeechPcmConverter.TargetSampleRate);
+			Math.Abs(output[index] - expected).Should().BeLessThan(amplitude * 0.02);
+		}
+	}
+
+	[Fact]
+	public void SpeechPcmConverterRemovesFrequenciesAboveTheNewNyquistFrequency()
+	{
+		const int inputSampleRate = 48000;
+		const double frequency = 12000;
+		const double amplitude = 10000;
+		var samples = Enumerable.Range(0, inputSampleRate).Select(index => (short)Math.Round(amplitude * Math.Sin(2 * Math.PI * frequency * index / inputSampleRate))).ToArray();
+
+		var output = ReadPcm16(ConvertAll(new SpeechPcmConverter(inputSampleRate, 1, isFloatInput: false), ToPcm16(samples)));
+
+		output.Skip(100).SkipLast(100).Should().OnlyContain(sample => Math.Abs((int)sample) < amplitude * 0.1);
+	}
+
+	[Theory]
+	[InlineData(44100, 1)]
+	[InlineData(48000, 2)]
+	[InlineData(16000, 1)]
+	[InlineData(22050, 2)]
+	public void SpeechPcmConverterOutputDoesNotDependOnHowTheInputIsSplit(int inputSampleRate, int channelCount)
+	{
+		var random = new Random(inputSampleRate + channelCount);
+		var samples = Enumerable.Range(0, inputSampleRate / 2 * channelCount).Select(_ => (short)random.Next(short.MinValue, short.MaxValue)).ToArray();
+		var input = ToPcm16(samples);
+		var frameLength = sizeof(short) * channelCount;
+
+		var wholeOutput = ConvertAll(new SpeechPcmConverter(inputSampleRate, channelCount, isFloatInput: false), input);
+
+		var splitConverter = new SpeechPcmConverter(inputSampleRate, channelCount, isFloatInput: false);
+		var splitOutput = new List<byte>();
+		var offset = 0;
+		while (offset < input.Length)
+		{
+			var length = Math.Min(random.Next(1, 700) * frameLength, input.Length - offset);
+			splitOutput.AddRange(splitConverter.Convert(input.AsSpan(offset, length)));
+			offset += length;
+		}
+
+		splitOutput.AddRange(splitConverter.Finish());
+
+		splitOutput.Should().Equal(wholeOutput);
+	}
+
+	[Theory]
+	[InlineData(0, 1)]
+	[InlineData(-16000, 1)]
+	[InlineData(16000, 0)]
+	public void SpeechPcmConverterRejectsAnInvalidFormat(int inputSampleRate, int channelCount)
+	{
+		var create = () => new SpeechPcmConverter(inputSampleRate, channelCount, isFloatInput: false);
+
+		create.Should().Throw<ArgumentOutOfRangeException>();
+	}
+
+	static ISpeechToText CreateSpeechToText(bool isOffline) => isOffline ? new OfflineSpeechToTextImplementation() : new SpeechToTextImplementation();
+
+	[Fact]
+	public void WaveFilePcmDataFindsTheSamplesAfterOtherChunks()
+	{
+		byte[] samples = [1, 2, 3, 4, 5, 6];
+		using var wave = CreateWave(formatTag: 1, channelCount: 1, sampleRate: 16000, bitsPerSample: 16, samples, extraChunkBeforeData: [9, 9, 9], extraChunkAfterData: [7, 7]);
+
+		var (offset, length) = WaveFilePcmData.GetDataRange(wave, 16000, 1, 16);
+
+		wave.ToArray().AsSpan((int)offset, (int)length).ToArray().Should().Equal(samples);
+	}
+
+	[Theory]
+	[InlineData(0u)]
+	[InlineData(uint.MaxValue)]
+	[InlineData(1000u)]
+	public void WaveFilePcmDataReadsToTheEndForAnUnknownOrTooLongDataLength(uint declaredDataLength)
+	{
+		byte[] samples = [1, 2, 3, 4];
+		using var wave = CreateWave(formatTag: 1, channelCount: 1, sampleRate: 16000, bitsPerSample: 16, samples, declaredDataLength: declaredDataLength);
+
+		var (offset, length) = WaveFilePcmData.GetDataRange(wave, 16000, 1, 16);
+
+		length.Should().Be(samples.Length);
+		offset.Should().Be(wave.Length - samples.Length);
+	}
+
+	[Fact]
+	public void WaveFilePcmDataAcceptsTheExtensibleFormat()
+	{
+		using var wave = CreateWave(formatTag: 0xFFFE, channelCount: 1, sampleRate: 16000, bitsPerSample: 16, [1, 2]);
+
+		var (_, length) = WaveFilePcmData.GetDataRange(wave, 16000, 1, 16);
+
+		length.Should().Be(2);
+	}
+
+	[Theory]
+	[InlineData(3, 1, 16000, 16)]
+	[InlineData(1, 2, 16000, 16)]
+	[InlineData(1, 1, 44100, 16)]
+	[InlineData(1, 1, 16000, 8)]
+	public void WaveFilePcmDataRejectsAnotherFormat(int formatTag, int channelCount, int sampleRate, int bitsPerSample)
+	{
+		using var wave = CreateWave((ushort)formatTag, (ushort)channelCount, (uint)sampleRate, (ushort)bitsPerSample, [1, 2]);
+
+		var getDataRange = () => WaveFilePcmData.GetDataRange(wave, 16000, 1, 16);
+
+		getDataRange.Should().Throw<NotSupportedException>();
+	}
+
+	[Fact]
+	public void WaveFilePcmDataRejectsAFileThatIsNotAWave()
+	{
+		using var notWave = new MemoryStream("this is not audio at all"u8.ToArray());
+
+		var getDataRange = () => WaveFilePcmData.GetDataRange(notWave, 16000, 1, 16);
+
+		getDataRange.Should().Throw<NotSupportedException>();
+	}
+
+	[Fact]
+	public void StreamSegmentReadsOnlyItsRange()
+	{
+		var innerStream = new MemoryStream([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+		using var segment = new StreamSegment(innerStream, offset: 3, length: 4);
+		var buffer = new byte[10];
+
+		var bytesRead = segment.Read(buffer, 0, buffer.Length);
+
+		bytesRead.Should().Be(4);
+		buffer[..4].Should().Equal(3, 4, 5, 6);
+		segment.Read(buffer, 0, buffer.Length).Should().Be(0);
+
+		segment.Seek(-2, SeekOrigin.End).Should().Be(2);
+		segment.Read(buffer, 0, 1).Should().Be(1);
+		buffer[0].Should().Be(5);
+		segment.Length.Should().Be(4);
+		segment.CanWrite.Should().BeFalse();
+	}
+
+	static MemoryStream CreateWave(ushort formatTag, ushort channelCount, uint sampleRate, ushort bitsPerSample, byte[] samples, byte[]? extraChunkBeforeData = null, byte[]? extraChunkAfterData = null, uint? declaredDataLength = null)
+	{
+		var wave = new MemoryStream();
+		using (var writer = new BinaryWriter(wave, System.Text.Encoding.ASCII, leaveOpen: true))
+		{
+			writer.Write("RIFF"u8);
+			writer.Write(0u);
+			writer.Write("WAVE"u8);
+
+			writer.Write("fmt "u8);
+			writer.Write(18u);
+			writer.Write(formatTag);
+			writer.Write(channelCount);
+			writer.Write(sampleRate);
+			writer.Write(sampleRate * channelCount * bitsPerSample / 8);
+			writer.Write((ushort)(channelCount * bitsPerSample / 8));
+			writer.Write(bitsPerSample);
+			writer.Write((ushort)0);
+
+			if (extraChunkBeforeData is not null)
+			{
+				WriteChunk(writer, "LIST"u8, extraChunkBeforeData);
+			}
+
+			writer.Write("data"u8);
+			writer.Write(declaredDataLength ?? (uint)samples.Length);
+			writer.Write(samples);
+
+			if (extraChunkAfterData is not null)
+			{
+				WriteChunk(writer, "LIST"u8, extraChunkAfterData);
+			}
+		}
+
+		wave.Position = 0;
+		return wave;
+	}
+
+	// An odd-length chunk is followed by a pad byte
+	static void WriteChunk(BinaryWriter writer, ReadOnlySpan<byte> chunkId, byte[] content)
+	{
+		writer.Write(chunkId);
+		writer.Write((uint)content.Length);
+		writer.Write(content);
+		if (content.Length % 2 is 1)
+		{
+			writer.Write((byte)0);
+		}
+	}
+
+	static byte[] ConvertAll(SpeechPcmConverter converter, byte[] input) => [.. converter.Convert(input), .. converter.Finish()];
+
+	static byte[] ToPcm16(short[] samples)
+	{
+		var bytes = new byte[samples.Length * sizeof(short)];
+		for (var index = 0; index < samples.Length; index++)
+		{
+			BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(index * sizeof(short)), samples[index]);
+		}
+
+		return bytes;
+	}
+
+	static short[] ReadPcm16(byte[] bytes)
+	{
+		var samples = new short[bytes.Length / sizeof(short)];
+		for (var index = 0; index < samples.Length; index++)
+		{
+			samples[index] = BinaryPrimitives.ReadInt16LittleEndian(bytes.AsSpan(index * sizeof(short)));
+		}
+
+		return samples;
+	}
+}

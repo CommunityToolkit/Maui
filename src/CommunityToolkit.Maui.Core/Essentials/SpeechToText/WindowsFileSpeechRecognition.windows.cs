@@ -1,0 +1,157 @@
+using System.Globalization;
+using System.Speech.AudioFormat;
+using System.Speech.Recognition;
+using Windows.Media.MediaProperties;
+using Windows.Media.Transcoding;
+using Windows.Storage;
+
+namespace CommunityToolkit.Maui.Media;
+
+/// <summary>
+/// Recognizes speech from an audio stream with System.Speech, which reads PCM, A-law and µ-law WAV audio only.
+/// Windows.Media.SpeechRecognition listens to the capture device only, so <see cref="SpeechToTextImplementation"/> uses this path too.
+/// </summary>
+static class WindowsFileSpeechRecognition
+{
+	const uint targetSampleRate = 16000;
+	const uint targetChannelCount = 1;
+	const uint targetBitsPerSample = 16;
+	const string waveFileName = "speech.wav";
+
+	public static async Task<SpeechToTextResult> RecognizeAsync(Stream stream, SpeechToTextOptions options, Action<string> reportPartialResult, CancellationToken cancellationToken)
+	{
+		cancellationToken.ThrowIfCancellationRequested();
+		OfflineSpeechToTextImplementation.ThrowIfBuiltInComInteropIsDisabled();
+
+		if (!IsRecognizerInstalled(options.Culture))
+		{
+			return SpeechToTextResult.Failed(new NotSupportedException($"No speech recognizer is installed for culture '{options.Culture.Name}'. Install its speech language pack in the Windows settings."));
+		}
+
+		var workingDirectory = Directory.CreateTempSubdirectory("CommunityToolkit.Maui.SpeechToText.").FullName;
+
+		try
+		{
+			var audioFilePath = await AudioTemporaryFile.CreateFromStreamAsync(stream, workingDirectory, cancellationToken).ConfigureAwait(false);
+			var waveFilePath = Path.Combine(workingDirectory, waveFileName);
+
+			await TranscodeToSpeechWaveFileAsync(audioFilePath, workingDirectory, cancellationToken).ConfigureAwait(false);
+
+			// Off the caller's synchronization context: System.Speech raises its events on the context that RecognizeAsync was called on
+			return await Task.Run(() => RecognizeWaveFileAsync(waveFilePath, options, reportPartialResult, cancellationToken), CancellationToken.None).ConfigureAwait(false);
+		}
+		finally
+		{
+			DeleteWorkingDirectory(workingDirectory);
+		}
+	}
+
+	// SpeechRecognitionEngine(CultureInfo) throws ArgumentException for a culture with no installed recognizer
+	static bool IsRecognizerInstalled(CultureInfo culture)
+	{
+		foreach (var recognizerInfo in SpeechRecognitionEngine.InstalledRecognizers())
+		{
+			if (string.Equals(recognizerInfo.Culture.Name, culture.Name, StringComparison.OrdinalIgnoreCase))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	// Writes the speech WAV file into the working directory. Unsupported audio throws, as on Android.
+	static async Task TranscodeToSpeechWaveFileAsync(string audioFilePath, string workingDirectory, CancellationToken cancellationToken)
+	{
+		var audioFile = await StorageFile.GetFileFromPathAsync(audioFilePath).AsTask(cancellationToken).ConfigureAwait(false);
+		var workingFolder = await StorageFolder.GetFolderFromPathAsync(workingDirectory).AsTask(cancellationToken).ConfigureAwait(false);
+		var waveFile = await workingFolder.CreateFileAsync(waveFileName, CreationCollisionOption.ReplaceExisting).AsTask(cancellationToken).ConfigureAwait(false);
+
+		var profile = MediaEncodingProfile.CreateWav(AudioEncodingQuality.Low);
+		profile.Audio = AudioEncodingProperties.CreatePcm(targetSampleRate, targetChannelCount, targetBitsPerSample);
+
+		var transcoder = new MediaTranscoder();
+		var preparedTranscode = await transcoder.PrepareFileTranscodeAsync(audioFile, waveFile, profile).AsTask(cancellationToken).ConfigureAwait(false);
+		if (!preparedTranscode.CanTranscode)
+		{
+			throw new NotSupportedException($"The audio format of the stream is not supported ({preparedTranscode.FailureReason})");
+		}
+
+		await preparedTranscode.TranscodeAsync().AsTask(cancellationToken).ConfigureAwait(false);
+	}
+
+	static async Task<SpeechToTextResult> RecognizeWaveFileAsync(string waveFilePath, SpeechToTextOptions options, Action<string> reportPartialResult, CancellationToken cancellationToken)
+	{
+		// Declared before the engine, so that it is disposed after the engine stopped reading it
+		using var samples = OpenSamples(waveFilePath);
+
+		using var engine = OfflineSpeechToTextImplementation.CreateSpeechRecognitionEngine(options.Culture);
+		engine.LoadGrammar(new DictationGrammar());
+		engine.SetInputToAudioStream(samples, new SpeechAudioFormatInfo((int)targetSampleRate, AudioBitsPerSample.Sixteen, AudioChannel.Mono));
+
+		var transcript = string.Empty;
+		var completedSource = new TaskCompletionSource<RecognizeCompletedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		// System.Speech raises the events of one recognition one after another, and RecognizeCompleted last
+		engine.SpeechRecognized += (_, e) =>
+		{
+			transcript = SpeechTranscriptJoiner.AppendTranscript(transcript, e.Result.Text);
+			if (options.ShouldReportPartialResults)
+			{
+				reportPartialResult(transcript);
+			}
+		};
+		engine.RecognizeCompleted += (_, e) => completedSource.TrySetResult(e);
+
+		engine.RecognizeAsync(RecognizeMode.Multiple);
+
+		// The engine is disposed only after RecognizeCompleted: disposing it while it recognizes leaves the recognition running on a released engine
+		RecognizeCompletedEventArgs completed;
+		await using (cancellationToken.Register(engine.RecognizeAsyncCancel))
+		{
+			completed = await completedSource.Task.ConfigureAwait(false);
+		}
+
+		if (completed.Cancelled)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			throw new OperationCanceledException("The recognition was canceled");
+		}
+
+		return completed.Error is null
+			? SpeechToTextResult.Success(transcript.Trim())
+			: SpeechToTextResult.Failed(completed.Error);
+	}
+
+	// SetInputToWaveFile fails with a FormatException on the WAV files that MediaTranscoder writes, so System.Speech gets their samples only
+	static StreamSegment OpenSamples(string waveFilePath)
+	{
+		var waveFile = new FileStream(waveFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+		try
+		{
+			var (offset, length) = WaveFilePcmData.GetDataRange(waveFile, (int)targetSampleRate, (int)targetChannelCount, (int)targetBitsPerSample);
+			return new StreamSegment(waveFile, offset, length);
+		}
+		catch
+		{
+			waveFile.Dispose();
+			throw;
+		}
+	}
+
+	static void DeleteWorkingDirectory(string workingDirectory)
+	{
+		try
+		{
+			Directory.Delete(workingDirectory, recursive: true);
+		}
+		catch (IOException)
+		{
+			// A file that is still open stays in the temporary folder, which the system cleans up
+		}
+		catch (UnauthorizedAccessException)
+		{
+		}
+	}
+}

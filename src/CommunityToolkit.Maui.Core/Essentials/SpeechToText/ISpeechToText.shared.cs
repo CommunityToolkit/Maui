@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Maui.ApplicationModel;
 
 namespace CommunityToolkit.Maui.Media;
 
@@ -48,16 +49,41 @@ public interface ISpeechToText : IAsyncDisposable
 	Task StopListenAsync(CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Recognize audio stream and return the recognized text.
+	/// Recognizes the speech in an audio stream, such as an audio file, and returns the recognized text.
 	/// </summary>
 	/// <remarks>
-	/// Returns the recognized text from the provided audio stream.
+	/// <para>
+	/// The stream holds an audio file, for example WAV, M4A (AAC) or MP3: each platform decodes it with its own codecs.
+	/// A seekable stream is read from its start, and the stream is not disposed.
+	/// </para>
+	/// <para>
+	/// When <see cref="SpeechToTextOptions.ShouldReportPartialResults"/> is <see langword="true"/>, <see cref="RecognitionResultUpdated"/> reports the text recognized so far.
+	/// The final text is the result of the returned <see cref="Task"/>; <see cref="RecognitionResultCompleted"/> is not raised.
+	/// </para>
+	/// <para>
+	/// Android requires Android 13 (API 33) or later, and Android 14 (API 34) or later for offline recognition.
+	/// The app must hold the <c>RECORD_AUDIO</c> permission although no microphone is used, and list the <c>android.speech.RecognitionService</c> intent in the <c>&lt;queries&gt;</c> of its manifest.
+	/// The default Android recognizer can send the audio to a server; use the offline implementation to keep it on the device.
+	/// The download of an offline language can wait for the user's consent: only <paramref name="cancellationToken"/> limits it.
+	/// </para>
+	/// <para>
+	/// iOS and Mac Catalyst require the speech recognition authorization (<c>NSSpeechRecognitionUsageDescription</c>).
+	/// Server recognition on iOS and Mac Catalyst is limited to about one minute of audio.
+	/// </para>
+	/// <para>
+	/// Windows recognizes the stream with System.Speech for both implementations, which needs the speech language of <see cref="SpeechToTextOptions.Culture"/> to be installed.
+	/// Trimmed apps must set <c>BuiltInComInteropSupport</c> to <see langword="true"/>, and NativeAOT does not support it.
+	/// </para>
 	/// </remarks>
 	/// <param name="stream">The audio stream to recognize.</param>
 	/// <param name="options">The <see cref="SpeechToTextOptions"/> used to customize how the speech will be detected and converted to text.</param>
-	/// <param name="cancellationToken"><see cref="CancellationToken"/></param>
-	Task<SpeechToTextResult> RecognizeAsync(Stream stream, SpeechToTextOptions options,
-		CancellationToken cancellationToken = default);
+	/// <param name="cancellationToken">A <see cref="CancellationToken"/> that cancels the recognition.</param>
+	/// <returns>A <see cref="SpeechToTextResult"/> with the recognized text, or with the failure of the recognition, for example an unsupported culture, a missing permission or an error of the recognition service.</returns>
+	/// <exception cref="ArgumentNullException">Thrown by the call itself, before a <see cref="Task"/> exists, when <paramref name="stream"/> or <paramref name="options"/> is null.</exception>
+	/// <exception cref="InvalidOperationException">The instance is listening, or it is already recognizing another stream. <see cref="StartListenAsync"/> also throws it while a stream is being recognized.</exception>
+	/// <exception cref="FeatureNotSupportedException">The device or its operating system version cannot recognize speech from a stream.</exception>
+	/// <exception cref="NotSupportedException">The platform does not support speech recognition, or the audio format of the stream is not supported (Android and Windows).</exception>
+	Task<SpeechToTextResult> RecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Request permissions for speech to text.

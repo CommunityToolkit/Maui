@@ -60,8 +60,8 @@
                 HorizontalOptions="Center" />
 
             <Button
-                Text="Recognize from Media file"
-                Command="{Binding RecognizeCommand}"
+                Text="Recognize an Audio File"
+                Command="{Binding RecognizeFileCommand}"
                 HorizontalOptions="Center" />
 
             <Border

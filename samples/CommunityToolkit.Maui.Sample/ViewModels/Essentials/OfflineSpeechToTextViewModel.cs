@@ -30,7 +30,7 @@ public partial class OfflineSpeechToTextViewModel : BaseViewModel
 	[ObservableProperty]
 	public partial string? RecognitionText { get; set; } = "Welcome to .NET MAUI Community Toolkit!";
 
-	[ObservableProperty, NotifyCanExecuteChangedFor(nameof(StartListenCommand))]
+	[ObservableProperty, NotifyCanExecuteChangedFor(nameof(StartListenCommand)), NotifyCanExecuteChangedFor(nameof(RecognizeFileCommand))]
 	public partial bool CanStartListenExecute { get; set; } = true;
 
 	[ObservableProperty, NotifyCanExecuteChangedFor(nameof(StopListenCommand))]
@@ -123,6 +123,50 @@ public partial class OfflineSpeechToTextViewModel : BaseViewModel
 			var message = e.Message.Split('\n', 2)[0].TrimEnd();
 			RecognitionText = message;
 			await Toast.Make($"{e.GetType().Name}: {message}").Show(token);
+		}
+	}
+
+	// Offline recognition from a stream requires Android 14 (API 34) or later, and on iOS and Mac Catalyst a culture with on-device recognition
+	[RelayCommand(CanExecute = nameof(CanStartListenExecute))]
+	async Task RecognizeFile(CancellationToken token)
+	{
+		CanStartListenExecute = false;
+
+		try
+		{
+			// Android's recognition service needs RECORD_AUDIO also for audio from a file, and iOS and Mac Catalyst need the speech recognition authorization
+			if (!await ArePermissionsGranted(speechToText))
+			{
+				await Toast.Make("Permission not granted").Show(token);
+				return;
+			}
+
+			var pickedFile = await FilePicker.PickAsync(new PickOptions { PickerTitle = "Pick an audio file", FileTypes = SpeechToTextViewModel.AudioFileTypes });
+			if (pickedFile is null)
+			{
+				return;
+			}
+
+			RecognitionText = $"Recognizing {pickedFile.FileName}...";
+
+			await using var audioStream = await pickedFile.OpenReadAsync();
+			var result = await speechToText.RecognizeAsync(audioStream, new SpeechToTextOptions
+			{
+				Culture = CultureInfo.CurrentCulture,
+				ShouldReportPartialResults = false
+			}, token);
+
+			RecognitionText = result.IsSuccessful ? result.Text : result.Exception.Message;
+		}
+		catch (Exception e) when (e is not OperationCanceledException)
+		{
+			// For example a FeatureNotSupportedException below Android 14, or a NotSupportedException for a file that is not audio
+			RecognitionText = e.Message;
+			await Toast.Make($"{e.GetType().Name}: {e.Message}").Show(token);
+		}
+		finally
+		{
+			CanStartListenExecute = true;
 		}
 	}
 

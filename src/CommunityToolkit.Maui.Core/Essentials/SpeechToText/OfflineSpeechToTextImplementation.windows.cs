@@ -42,11 +42,11 @@ public sealed partial class OfflineSpeechToTextImplementation
 	}
 
 	// Trimmed apps default BuiltInComInteropSupport to false, and System.Speech needs built-in COM; the runtime's error names neither the property nor this feature
-	static void ThrowIfBuiltInComInteropIsDisabled()
+	internal static void ThrowIfBuiltInComInteropIsDisabled()
 	{
 		if (AppContext.TryGetSwitch("System.Runtime.InteropServices.BuiltInComInterop.IsSupported", out var isSupported) && !isSupported)
 		{
-			throw new NotSupportedException("Offline speech-to-text on Windows uses System.Speech, which needs built-in COM interop. Set <BuiltInComInteropSupport>true</BuiltInComInteropSupport> in the app's project file when publishing trimmed. NativeAOT does not support it.");
+			throw new NotSupportedException("Offline speech-to-text and speech recognition from a stream on Windows use System.Speech, which needs built-in COM interop. Set <BuiltInComInteropSupport>true</BuiltInComInteropSupport> in the app's project file when publishing trimmed. NativeAOT does not support it.");
 		}
 	}
 
@@ -82,6 +82,9 @@ public sealed partial class OfflineSpeechToTextImplementation
 
 		return Task.CompletedTask;
 	}
+
+	Task<SpeechToTextResult> InternalRecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken) =>
+		WindowsFileSpeechRecognition.RecognizeAsync(stream, options, OnRecognitionResultUpdated, cancellationToken);
 
 	void OnRecognizeCompleted(object? sender, RecognizeCompletedEventArgs args)
 	{
@@ -197,7 +200,7 @@ public sealed partial class OfflineSpeechToTextImplementation
 	[DynamicDependency(DynamicallyAccessedMemberTypes.All, "System.Speech.Recognition.IEnumSpObjectTokens", "System.Speech")]
 	[DynamicDependency(DynamicallyAccessedMemberTypes.All, "System.Speech.Recognition.ISpObjectTokenCategory", "System.Speech")]
 	[DynamicDependency(DynamicallyAccessedMemberTypes.All, "System.Speech.Synthesis.TtsEngine.ITtsEngine", "System.Speech")]
-	static SpeechRecognitionEngine CreateSpeechRecognitionEngine(CultureInfo culture) => new(culture);
+	internal static SpeechRecognitionEngine CreateSpeechRecognitionEngine(CultureInfo culture) => new(culture);
 
 	void OfflineSpeechRecognizer_StateChanged(object? sender, AudioStateChangedEventArgs e)
 	{

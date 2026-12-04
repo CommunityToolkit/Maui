@@ -151,6 +151,9 @@ public sealed partial class OfflineSpeechToTextImplementation
 		recognitionListener.Phase = RecognitionPhase.Listening;
 	}
 
+	Task<SpeechToTextResult> InternalRecognizeAsync(System.IO.Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken) =>
+		AndroidFileSpeechRecognition.RecognizeAsync(stream, options, shouldRecognizeOnDevice: true, OnRecognitionResultUpdated, cancellationToken);
+
 	void HandleListenerError(SpeechRecognizerError error)
 	{
 		OnRecognitionResultCompleted(SpeechToTextResult.Failed(new Exception($"Failure in speech engine - {error}")));
@@ -404,7 +407,7 @@ class ModelDownloadListener(TaskCompletionSource downloadLanguageTask) : Java.La
 {
 	public void OnError(SpeechRecognizerError error)
 	{
-		downloadLanguageTask.SetException(new Exception(error.ToString()));
+		downloadLanguageTask.TrySetException(new Exception(error.ToString()));
 	}
 
 	public void OnProgress(int completedPercent)
@@ -419,6 +422,6 @@ class ModelDownloadListener(TaskCompletionSource downloadLanguageTask) : Java.La
 
 	public void OnSuccess()
 	{
-		downloadLanguageTask.SetResult();
+		downloadLanguageTask.TrySetResult();
 	}
 }

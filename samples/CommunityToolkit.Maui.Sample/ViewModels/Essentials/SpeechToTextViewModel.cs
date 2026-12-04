@@ -42,7 +42,7 @@ public partial class SpeechToTextViewModel : BaseViewModel
 	[ObservableProperty]
 	public partial string? RecognitionText { get; set; } = "Welcome to .NET MAUI Community Toolkit!";
 
-	[ObservableProperty, NotifyCanExecuteChangedFor(nameof(StartListenCommand))]
+	[ObservableProperty, NotifyCanExecuteChangedFor(nameof(StartListenCommand)), NotifyCanExecuteChangedFor(nameof(RecognizeFileCommand))]
 	public partial bool CanStartListenExecute { get; set; } = true;
 
 	[ObservableProperty, NotifyCanExecuteChangedFor(nameof(StopListenCommand)), NotifyCanExecuteChangedFor(nameof(StopListenWithCanceledTokenCommand))]
@@ -88,23 +88,56 @@ public partial class SpeechToTextViewModel : BaseViewModel
 	// The culture of a text-to-speech locale: Android names its language and region in Language and Country ("en", "US"), iOS, Mac Catalyst and Windows in Language ("en-US")
 	static string GetCultureName(Locale locale) => string.IsNullOrEmpty(locale.Country) ? locale.Language : $"{locale.Language}-{locale.Country}";
 
-	[RelayCommand]
-	async Task Recognize(CancellationToken token)
+	// RecognizeAsync decodes audio files only, so the picker lists audio files. Recognition from a stream requires Android 13 (API 33) or later.
+	internal static FilePickerFileType AudioFileTypes { get; } = new(new Dictionary<DevicePlatform, IEnumerable<string>>
 	{
-		var pickResult = await FilePicker.PickAsync();
-		if (pickResult is null)
-		{
-			return;
-		}
+		[DevicePlatform.Android] = ["audio/*"],
+		[DevicePlatform.iOS] = ["public.audio"],
+		[DevicePlatform.MacCatalyst] = ["public.audio"],
+		[DevicePlatform.WinUI] = [".wav", ".mp3", ".m4a", ".aac", ".wma", ".flac"]
+	});
 
-		await using var audioStream = await pickResult.OpenReadAsync();
-		var text = await speechToText.RecognizeAsync(audioStream,
-			new SpeechToTextOptions()
+	[RelayCommand(CanExecute = nameof(CanStartListenExecute))]
+	async Task RecognizeFile(CancellationToken cancellationToken)
+	{
+		CanStartListenExecute = false;
+
+		try
+		{
+			// Android's recognition service needs RECORD_AUDIO also for audio from a file, and iOS and Mac Catalyst need the speech recognition authorization
+			if (!await ArePermissionsGranted(speechToText))
 			{
-				Culture = CultureInfo.GetCultureInfo(CurrentLocale?.Language ?? defaultLanguage),
+				await Toast.Make("Permission not granted").Show(cancellationToken);
+				return;
+			}
+
+			var pickedFile = await FilePicker.PickAsync(new PickOptions { PickerTitle = "Pick an audio file", FileTypes = AudioFileTypes });
+			if (pickedFile is null)
+			{
+				return;
+			}
+
+			RecognitionText = $"Recognizing {pickedFile.FileName}...";
+
+			await using var audioStream = await pickedFile.OpenReadAsync();
+			var result = await speechToText.RecognizeAsync(audioStream, new SpeechToTextOptions
+			{
+				Culture = CultureInfo.GetCultureInfo(CurrentLocale is null ? defaultLanguage : GetCultureName(CurrentLocale)),
 				ShouldReportPartialResults = false
-			}, token);
-		await Shell.Current.DisplayAlertAsync("Recognition Result", text.IsSuccessful ? text.Text : text.Exception.Message, "OK");
+			}, cancellationToken);
+
+			RecognitionText = result.IsSuccessful ? result.Text : result.Exception.Message;
+		}
+		catch (Exception e) when (e is not OperationCanceledException)
+		{
+			// For example a FeatureNotSupportedException below Android 13, or a NotSupportedException for a file that is not audio
+			RecognitionText = e.Message;
+			await Toast.Make($"{e.GetType().Name}: {e.Message}").Show(cancellationToken);
+		}
+		finally
+		{
+			CanStartListenExecute = true;
+		}
 	}
 
 	[RelayCommand]

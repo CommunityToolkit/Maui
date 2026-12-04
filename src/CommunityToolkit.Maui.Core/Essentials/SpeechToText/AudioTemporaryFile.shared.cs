@@ -1,0 +1,51 @@
+namespace CommunityToolkit.Maui.Media;
+
+/// <summary>
+/// Copies an audio stream to a file for the platform recognizers that read files only (iOS, Mac Catalyst and Windows).
+/// </summary>
+static class AudioTemporaryFile
+{
+	// Returns the path of the new file. A seekable stream is copied from its start, as Android reads it.
+	public static async Task<string> CreateFromStreamAsync(Stream stream, string directory, CancellationToken cancellationToken)
+	{
+		if (stream.CanSeek)
+		{
+			stream.Position = 0;
+		}
+
+		var header = new byte[AudioFileExtension.HeaderLength];
+		var headerLength = await stream.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+
+		var path = Path.Combine(directory, $"{Guid.NewGuid():N}{AudioFileExtension.GetFromHeader(header.AsSpan(0, headerLength))}");
+		var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous);
+
+		try
+		{
+			await file.WriteAsync(header.AsMemory(0, headerLength), cancellationToken).ConfigureAwait(false);
+			await stream.CopyToAsync(file, cancellationToken).ConfigureAwait(false);
+			await file.DisposeAsync().ConfigureAwait(false);
+			return path;
+		}
+		catch
+		{
+			await file.DisposeAsync().ConfigureAwait(false);
+			Delete(path);
+			throw;
+		}
+	}
+
+	public static void Delete(string path)
+	{
+		try
+		{
+			File.Delete(path);
+		}
+		catch (IOException)
+		{
+			// A file that is still open (Windows) stays in the temporary folder, which the system cleans up
+		}
+		catch (UnauthorizedAccessException)
+		{
+		}
+	}
+}
