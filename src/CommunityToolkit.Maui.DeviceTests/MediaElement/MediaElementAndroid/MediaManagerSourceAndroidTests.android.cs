@@ -1215,8 +1215,7 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 
 			mediaElement.Source = MediaSource.FromResource(toneAsset);
 
-			await WaitUntilAsync(() => recorder.OpenedCount > 0, "The source that the Paused handler set never opened.");
-			Assert.True(hasReplacedTheSource);
+			await WaitUntilAsync(() => hasReplacedTheSource && recorder.OpenedCount > 0, "The source that the Paused handler set never opened.");
 			Assert.Equal(1, recorder.OpenedCount);
 			Assert.NotNull(stateAtMediaOpened);
 			Assert.Equal(PlayerConsts.StateReady, stateAtMediaOpened.Value.PlaybackState);

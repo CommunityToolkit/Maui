@@ -165,7 +165,8 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// </para>
 	/// <para>
 	/// On Android, media that failed to load can still open: a later Play() loads it again, so MediaOpened can follow MediaFailed for the
-	/// same source. A Stop() before the media opens delays MediaOpened until a later Play() has loaded it.
+	/// same source. A Stop() before the media opens delays MediaOpened until a later Play() has loaded it, except while CurrentState is still
+	/// Opening (the image of MetadataArtworkUrl downloads): the media then opens once the download ends.
 	/// </para>
 	/// </remarks>
 	void MediaOpened();
