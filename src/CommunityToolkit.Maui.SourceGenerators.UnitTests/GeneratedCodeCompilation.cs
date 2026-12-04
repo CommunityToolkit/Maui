@@ -76,11 +76,11 @@ static partial class GeneratedCodeCompilation
 			var diagnostics = compilationAndGeneratorDiagnostics
 				.Where(static diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning)
 				.Where(diagnostic => diagnostic.Severity is DiagnosticSeverity.Error || diagnostic.Location.SourceTree is null || generatedPaths.Contains(diagnostic.Location.SourceTree.FilePath))
-				.Select(static diagnostic => new ReportedDiagnostic(diagnostic.Id, diagnostic.ToString(), diagnostic.Severity, GetFilePath(diagnostic), diagnostic.Location.GetLineSpan().Span))
+				.Select(static diagnostic => new ReportedDiagnostic(diagnostic.Id, diagnostic.ToString(), diagnostic.Severity, GetFilePath(diagnostic), diagnostic.Location.GetLineSpan().Span, diagnostic.GetMessage(CultureInfo.InvariantCulture), diagnostic.Descriptor.HelpLinkUri))
 				.ToList();
 
 			var allDiagnostics = compilationAndGeneratorDiagnostics
-				.Select(static diagnostic => new ReportedDiagnostic(diagnostic.Id, diagnostic.ToString(), diagnostic.Severity, GetFilePath(diagnostic), diagnostic.Location.GetLineSpan().Span))
+				.Select(static diagnostic => new ReportedDiagnostic(diagnostic.Id, diagnostic.ToString(), diagnostic.Severity, GetFilePath(diagnostic), diagnostic.Location.GetLineSpan().Span, diagnostic.GetMessage(CultureInfo.InvariantCulture), diagnostic.Descriptor.HelpLinkUri))
 				.ToList();
 
 			// csc stops before it collects analyzer diagnostics when parsing or declaring types already failed.
@@ -190,7 +190,7 @@ sealed class AnalyzerConfigSyntaxTreeOptionsProvider(AnalyzerConfigSet analyzerC
 
 sealed record UserSourceFile(string Path, string Text);
 
-sealed record ReportedDiagnostic(string Id, string Text, DiagnosticSeverity Severity = DiagnosticSeverity.Warning, string FilePath = "", LinePositionSpan LineSpan = default);
+sealed record ReportedDiagnostic(string Id, string Text, DiagnosticSeverity Severity = DiagnosticSeverity.Warning, string FilePath = "", LinePositionSpan LineSpan = default, string Message = "", string HelpLinkUri = "");
 
 /// <param name="Sources">The generated files, keyed by generator folder and file name.</param>
 /// <param name="Findings">Errors anywhere, plus warnings and worse in generated files and from generators; warnings in the user's files are dropped.</param>
