@@ -131,9 +131,9 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 				continue;
 			}
 
-			foreach (var attributeLine in XmlDocumentationLines.FindAttributeLines(documentationText))
+			foreach (var attributeList in XmlDocumentationLines.FindAttributeLists(documentationText))
 			{
-				DocumentationAttributeLineResolver.QualifyNames(attributeLine, semanticModel, attributeData, hostType, optionName, diagnostics, cancellationToken);
+				DocumentationAttributeLineResolver.QualifyNames(attributeList, semanticModel, attributeData, hostType, optionName, diagnostics, cancellationToken);
 			}
 		}
 	}

@@ -52,6 +52,7 @@ public class AttachedDocumentationAttributeLineQualificationTests
 		{ """[Obsolete(\n\"x\")]""", "using System;", "System.ObsoleteAttribute" },
 		{ """[Obsolete(\"a\"),\n EditorBrowsable(EditorBrowsableState.Never)]""", "using System; using System.ComponentModel;", "System.ComponentModel.EditorBrowsableAttribute" },
 		{ "[EditorBrowsable(EditorBrowsableState.Never)]", "using System.ComponentModel;", "System.ComponentModel.EditorBrowsableAttribute" },
+		{ """[Obsolete(\n\"x\")]\n[EditorBrowsable(\nEditorBrowsableState.Never)]""", "using System; using System.ComponentModel;", "System.ComponentModel.EditorBrowsableAttribute" },
 		{ "[Marker]", "using Probe.Markers;", "Probe.Markers.MarkerAttribute" },
 		{ """[Old(\"x\")]""", "using Old = System.ObsoleteAttribute;", "System.ObsoleteAttribute" },
 	};
@@ -62,6 +63,7 @@ public class AttachedDocumentationAttributeLineQualificationTests
 		{ """[global::System.Obsolete(\"x\")]""", "using System;", "System.ObsoleteAttribute" },
 		{ """[global::System.Obsolete(\n\"x\")]""", string.Empty, "System.ObsoleteAttribute" },
 		{ "[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]", "using System.ComponentModel;", "System.ComponentModel.EditorBrowsableAttribute" },
+		{ """[global::System.Obsolete(\n\"x\")]\n[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]""", string.Empty, "System.ComponentModel.EditorBrowsableAttribute" },
 		{ "[global::Probe.Markers.Marker]", string.Empty, "Probe.Markers.MarkerAttribute" },
 	};
 
@@ -154,6 +156,21 @@ public class AttachedDocumentationAttributeLineQualificationTests
 		Assert.Contains("[Obsolete(", result.GetSource("Host.g.cs"), StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[CultureMemberData(nameof(DocumentationOptionNames))]
+	public void MultilineAttributeListFollowedByAnotherList_IsEmittedOnceAndKeepsTheSecondList(string cultureName, string optionName)
+	{
+		// Roslyn normalizes the whitespace inside the emitted list, so the list that spanned two lines comes out on one.
+		const string firstListFollowedBySecondList = "[global::System.Obsolete(\"x\")]\n[global::System.ComponentModel.EditorBrowsable(";
+		var source = CreateSource(optionName, """[global::System.Obsolete(\n\"x\")]\n[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]""", string.Empty);
+		var generatedSource = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken).GetSource("Host.g.cs").ReplaceLineEndings("\n");
+		generatedSource = string.Join("\n", generatedSource.Split('\n').Select(static line => line.Trim()));
+
+		Assert.Equal(1, CountOccurrences(generatedSource, firstListFollowedBySecondList));
+		Assert.Equal(1, CountOccurrences(generatedSource, "[global::System.Obsolete("));
+		Assert.DoesNotContain("/// \"x\")]", generatedSource, StringComparison.Ordinal);
+	}
+
 	public static TheoryData<string> DocumentationOptionNames { get; } = [.. documentationOptions.Select(static option => option.OptionName)];
 
 	static string CreateSource(string optionName, string attributeLine, string usings) => $$"""
@@ -212,6 +229,17 @@ public class AttachedDocumentationAttributeLineQualificationTests
 			CultureInfo.CurrentCulture = originalCulture;
 			CultureInfo.CurrentUICulture = originalUiCulture;
 		}
+	}
+
+	static int CountOccurrences(string text, string value)
+	{
+		var count = 0;
+		for (var index = text.IndexOf(value, StringComparison.Ordinal); index >= 0; index = text.IndexOf(value, index + value.Length, StringComparison.Ordinal))
+		{
+			count++;
+		}
+
+		return count;
 	}
 
 	static int GetFirstLineContaining(string source, string marker)

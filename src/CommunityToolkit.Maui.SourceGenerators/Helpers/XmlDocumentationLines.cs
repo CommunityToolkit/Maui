@@ -4,21 +4,21 @@ namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 
 static class XmlDocumentationLines
 {
-	public static IReadOnlyList<string> FindAttributeLines(string documentation)
+	public static IReadOnlyList<string> FindAttributeLists(string documentation)
 	{
-		var attributeLines = new List<string>();
-		Rewrite(documentation, line =>
+		var attributeLists = new List<string>();
+		Rewrite(documentation, attributeList =>
 		{
-			attributeLines.Add(line);
-			return line;
+			attributeLists.Add(attributeList);
+			return attributeList;
 		}, prefixCommentlessLines: false);
-		return attributeLines;
+		return attributeLists;
 	}
 
-	public static string? Prefix(string? documentation, Func<string, string> rewriteAttributeLine) => Rewrite(documentation, rewriteAttributeLine, prefixCommentlessLines: true);
+	public static string? Prefix(string? documentation, Func<string, string> rewriteAttributeList) => Rewrite(documentation, rewriteAttributeList, prefixCommentlessLines: true);
 
-	// A line without the comment prefix is code to the compiler (CS1519 in the .g.cs). Attribute and directive lines compiled in 17.0.0, and block comment lines need no prefix, so none of the three gets one; an attribute line only gets its names qualified.
-	static string? Rewrite(string? documentation, Func<string, string> rewriteAttributeLine, bool prefixCommentlessLines)
+	// A line without the comment prefix is code to the compiler (CS1519 in the .g.cs). Attribute and directive lines compiled in 17.0.0, and block comment lines need no prefix, so none of the three gets one; an attribute list only gets its names qualified.
+	static string? Rewrite(string? documentation, Func<string, string> rewriteAttributeList, bool prefixCommentlessLines)
 	{
 		if (documentation is null)
 		{
@@ -53,12 +53,8 @@ static class XmlDocumentationLines
 			{
 				var lastLineIndex = FindLastLineOfAttributeList(lines, i);
 				var attributeListText = string.Join("\n", lines, i, lastLineIndex - i + 1);
-				var rewrittenAttributeList = rewriteAttributeLine(attributeListText);
-				if (lastLineIndex == i || rewrittenAttributeList.Length is not 0)
-				{
-					rewrittenLines.Add(rewrittenAttributeList);
-				}
-
+				var rewrittenAttributeList = rewriteAttributeList(attributeListText);
+				rewrittenLines.Add(rewrittenAttributeList);
 				i = lastLineIndex;
 			}
 			else if (prefixCommentlessLines && trimmedLine.Length is not 0 && !trimmedLine.StartsWith("//", StringComparison.Ordinal) && trimmedLine[0] is not '#')
@@ -74,16 +70,12 @@ static class XmlDocumentationLines
 		return string.Join("\n", rewrittenLines);
 	}
 
-	// A list that never closes keeps only its first line as the attribute, as before.
+	// An unclosed list is not C#, so only its first line is treated as the attribute and the text after it stays documentation.
 	static int FindLastLineOfAttributeList(string[] lines, int firstLineIndex)
 	{
-		var openBrackets = 0;
-		var text = string.Empty;
 		for (var i = firstLineIndex; i < lines.Length; i++)
 		{
-			text = i == firstLineIndex ? lines[i] : $"{text}\n{lines[i]}";
-			openBrackets = CountOpenBrackets(text);
-			if (openBrackets <= 0)
+			if (CountOpenBrackets(string.Join("\n", lines, firstLineIndex, i - firstLineIndex + 1)) <= 0)
 			{
 				return i;
 			}

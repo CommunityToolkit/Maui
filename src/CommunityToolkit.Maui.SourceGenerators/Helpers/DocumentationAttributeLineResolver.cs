@@ -7,8 +7,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 
 /// <summary>
-/// A '[' line in an *XmlDocumentation setting is copied onto the generated member, and the generated file repeats none of the user's non-global using directives.
-/// So each name the line uses that only those directives provide is written fully qualified, and a name no spelling can reach is reported and its line left out.
+/// An attribute list that starts a line in an *XmlDocumentation setting is copied onto the generated member, and the generated file repeats none of the user's non-global using directives.
+/// So each name the list uses that only those directives provide is written fully qualified, and a name no spelling can reach is reported and its list left out.
 /// </summary>
 static class DocumentationAttributeLineResolver
 {
@@ -16,15 +16,15 @@ static class DocumentationAttributeLineResolver
 
 	public static ImmutableArray<string> OptionNames { get; } = ["GetterMethodXmlDocumentation", "SetterMethodXmlDocumentation", "BindablePropertyXmlDocumentation"];
 
-	public static string QualifyNames(string line, SemanticModel semanticModel, AttributeData attributeData, INamedTypeSymbol hostType, string optionName, ImmutableArray<DiagnosticInfo>.Builder? diagnostics, CancellationToken cancellationToken)
+	public static string QualifyNames(string attributeList, SemanticModel semanticModel, AttributeData attributeData, INamedTypeSymbol hostType, string optionName, ImmutableArray<DiagnosticInfo>.Builder? diagnostics, CancellationToken cancellationToken)
 	{
 		try
 		{
 			var attributeSyntax = attributeData.ApplicationSyntaxReference?.GetSyntax(cancellationToken) as AttributeSyntax;
 			var lookupPosition = CallbackMethodResolver.GetLookupPosition(attributeSyntax);
-			if (SyntaxFactory.ParseMemberDeclaration(line + "\nvoid M();") is not MethodDeclarationSyntax method || method.ContainsDiagnostics || method.AttributeLists.Count is 0)
+			if (SyntaxFactory.ParseMemberDeclaration(attributeList + "\nvoid M();") is not MethodDeclarationSyntax method || method.ContainsDiagnostics || method.AttributeLists.Count is 0)
 			{
-				return line;
+				return attributeList;
 			}
 
 			var replacements = new List<(int Start, int End, string Text)>();
@@ -38,7 +38,7 @@ static class DocumentationAttributeLineResolver
 				}
 			}
 
-			var qualifiedLine = line;
+			var qualifiedLine = attributeList;
 			foreach (var (start, end, text) in replacements.OrderByDescending(static replacement => replacement.Start))
 			{
 				qualifiedLine = string.Concat(qualifiedLine.Substring(0, start), text, qualifiedLine.Substring(end));
@@ -49,7 +49,7 @@ static class DocumentationAttributeLineResolver
 		catch (Exception exception) when (exception is not OperationCanceledException)
 		{
 			// Roslyn throws when it binds some expressions speculatively; the line then stays as written, like 17.0.0.
-			return line;
+			return attributeList;
 		}
 	}
 
