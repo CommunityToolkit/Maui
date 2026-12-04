@@ -168,10 +168,19 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			List<ScreenStateChangedEventArgs> screenStateChanges = [];
 			mediaElement.ScreenStateChanged += (_, e) => screenStateChanges.Add(e);
 			using var manager = CreateManager(mediaElement);
-			var (_, firstController) = manager.CreatePlatformView();
-			var firstDelegate = Assert.IsType<MediaManagerDelegate>(firstController.Delegate);
 
-			var (_, secondController) = manager.CreatePlatformView();
+			// Reading the weak Delegate property returns the delegate autoreleased, and this test runs in one turn of the main thread, whose pool
+			// would keep the native delegate alive after the manager disposed it: this pool lets go of it, so the native delegate is freed and its
+			// Handle cleared
+			AVKit.AVPlayerViewController firstController, secondController;
+			MediaManagerDelegate firstDelegate;
+			using (new NSAutoreleasePool())
+			{
+				(_, firstController) = manager.CreatePlatformView();
+				firstDelegate = Assert.IsType<MediaManagerDelegate>(firstController.Delegate);
+
+				(_, secondController) = manager.CreatePlatformView();
+			}
 
 			Assert.Null(firstController.Delegate);
 			Assert.Equal(NativeHandle.Zero, firstDelegate.Handle);
