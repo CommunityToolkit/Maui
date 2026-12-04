@@ -15,5 +15,8 @@ public static partial class TestCategory
 
 	public const string PlatformViewExtensions = nameof(PlatformViewExtensions);
 
+	// Shared code, but #3487 was a behavior of the runtimes of the devices (CoreCLR on iOS and Mac Catalyst), which the unit tests do not run on.
+	public const string SafeFireAndForgetExtensions = nameof(SafeFireAndForgetExtensions);
+
 	public const string UIViewExtensions = nameof(UIViewExtensions);
 }

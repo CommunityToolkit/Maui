@@ -83,8 +83,15 @@ static partial class SafeFireAndForgetExtensions
 		{
 			await valueTask.ConfigureAwait(continueOnCapturedContext);
 		}
-		catch (TException ex) when (onException is not null)
+		// No `when` filter: CoreCLR on iOS and Mac Catalyst never enters a filtered catch clause of a generic async method compiled
+		// without optimizations (Debug), so the exception escaped and crashed the app: https://github.com/CommunityToolkit/Maui/issues/3487
+		catch (TException ex)
 		{
+			if (onException is null)
+			{
+				throw;
+			}
+
 			HandleException(ex, onException);
 		}
 	}
@@ -95,8 +102,15 @@ static partial class SafeFireAndForgetExtensions
 		{
 			await valueTask.ConfigureAwait(continueOnCapturedContext);
 		}
-		catch (TException ex) when (onException is not null)
+		// No `when` filter: CoreCLR on iOS and Mac Catalyst never enters a filtered catch clause of a generic async method compiled
+		// without optimizations (Debug), so the exception escaped and crashed the app: https://github.com/CommunityToolkit/Maui/issues/3487
+		catch (TException ex)
 		{
+			if (onException is null)
+			{
+				throw;
+			}
+
 			HandleException(ex, onException);
 		}
 	}
@@ -109,8 +123,15 @@ static partial class SafeFireAndForgetExtensions
 		{
 			await task.ConfigureAwait(continueOnCapturedContext);
 		}
-		catch (TException ex) when (onException is not null)
+		// No `when` filter: CoreCLR on iOS and Mac Catalyst never enters a filtered catch clause of a generic async method compiled
+		// without optimizations (Debug), so the exception escaped and crashed the app: https://github.com/CommunityToolkit/Maui/issues/3487
+		catch (TException ex)
 		{
+			if (onException is null)
+			{
+				throw;
+			}
+
 			HandleException(ex, onException);
 		}
 	}
@@ -122,8 +143,15 @@ static partial class SafeFireAndForgetExtensions
 		{
 			await task.ConfigureAwait(configureAwaitOptions);
 		}
-		catch (TException ex) when (onException is not null)
+		// No `when` filter: CoreCLR on iOS and Mac Catalyst never enters a filtered catch clause of a generic async method compiled
+		// without optimizations (Debug), so the exception escaped and crashed the app: https://github.com/CommunityToolkit/Maui/issues/3487
+		catch (TException ex)
 		{
+			if (onException is null)
+			{
+				throw;
+			}
+
 			HandleException(ex, onException);
 		}
 	}
