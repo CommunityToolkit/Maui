@@ -239,6 +239,7 @@ public sealed class DeclaredMemberCodeFixProvider : CodeFixProvider
 	{
 		if (GetRemovableMember(site) is not MemberDeclarationSyntax member
 			|| site.Symbol.DeclaringSyntaxReferences.Length is not 1
+			|| site.Symbol is IMethodSymbol { PartialImplementationPart: not null } or IMethodSymbol { PartialDefinitionPart: not null }
 			|| site.Symbol.ContainingType is not INamedTypeSymbol host
 			|| !site.Symbol.Name.StartsWith("Create", StringComparison.Ordinal))
 		{

@@ -653,4 +653,110 @@ public class DeclaredMemberCodeFixTests
 		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, removeSettingKey, expectedTitle: null, numberOfFixAllIterations: 2);
 		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, movedSource, moveToDeclarationKey, expectedTitle: null, numberOfFixAllIterations: 2);
 	}
+
+	const string initializedCaptionField = "\tpublic static readonly BindableProperty CaptionProperty = CreateCaptionProperty();\n\n";
+	const string uninitializedCaptionField = "\tpublic static readonly BindableProperty CaptionProperty;\n\n";
+	const string uninitializedCaptionFieldWithError = "\tpublic static readonly BindableProperty {|CS8618:CaptionProperty|};\n\n";
+	const string ownFactory = "\tstatic BindableProperty CreateCaptionProperty() => " + createCaptionCall + ";\n\n";
+
+	public static TheoryData<string, string, string, string> ReservedFactoryRows => new()
+	{
+		{
+			"a method the field calls",
+			CreateHost(initializedCaptionField + ownFactory + RegularCaption("MCTSG041")),
+			CreateHost(initializedCaptionField + fixedRegularCaption),
+			"CreateCaptionProperty"
+		},
+		{
+			"a method with documentation and an attribute",
+			CreateHost(initializedCaptionField + "\t/// <summary>Creates it.</summary>\n\t[System.Obsolete]\n" + ownFactory + RegularCaption("MCTSG041")),
+			CreateHost(initializedCaptionField + fixedRegularCaption),
+			"CreateCaptionProperty"
+		},
+		{
+			"a method nobody calls",
+			CreateHost(uninitializedCaptionFieldWithError + ownFactory + RegularCaption("MCTSG041")),
+			CreateHost(uninitializedCaptionField + fixedRegularCaption),
+			"CreateCaptionProperty"
+		},
+		{
+			"a property",
+			CreateHost(uninitializedCaptionFieldWithError + "\tstatic int CreateCaptionProperty => 1;\n\n" + RegularCaption("MCTSG041")),
+			CreateHost(uninitializedCaptionField + fixedRegularCaption),
+			"CreateCaptionProperty"
+		},
+		{
+			"a nested type",
+			CreateHost(uninitializedCaptionFieldWithError + "\tclass CreateCaptionProperty\n\t{\n\t}\n\n" + RegularCaption("MCTSG041")),
+			CreateHost(uninitializedCaptionField + fixedRegularCaption),
+			"CreateCaptionProperty"
+		},
+		{
+			"a field",
+			CreateHost(uninitializedCaptionFieldWithError + "\tstatic int CreateCaptionProperty;\n\n" + RegularCaption("MCTSG041")),
+			CreateHost(uninitializedCaptionField + fixedRegularCaption),
+			"CreateCaptionProperty"
+		},
+		{
+			"an Icon factory in the middle of other members",
+			CreateHost("\tpublic static readonly BindableProperty IconProperty = CreateIconProperty();\n\n\tpublic int Before { get; set; }\n\n\tstatic BindableProperty CreateIconProperty() => null!;\n\n\tpublic int After { get; set; }\n\n\t[BindableProperty]\n\tpublic partial string {|MCTSG041:Icon|} { get; set; }"),
+			CreateHost("\tpublic static readonly BindableProperty IconProperty = CreateIconProperty();\n\n\tpublic int Before { get; set; }\n\n\tpublic int After { get; set; }\n\n\t[BindableProperty]\n\tpublic partial string Icon { get; set; }"),
+			"CreateIconProperty"
+		},
+		{
+			"an attached property",
+			CreateAttachedHost(AttachedLevel("MCTSG041"), "\tpublic static readonly BindableProperty LevelProperty = CreateLevelProperty();\n\n\tstatic BindableProperty CreateLevelProperty() => null!;\n"),
+			CreateAttachedHost(FixedAttachedLevel(), "\tpublic static readonly BindableProperty LevelProperty = CreateLevelProperty();\n"),
+			"CreateLevelProperty"
+		},
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(ReservedFactoryRows))]
+	public Task ReservedFactory_RemovesTheMember(string cultureName, string _, string source, string fixedSource, string memberName) =>
+		VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, removeMemberKey, $"Remove '{memberName}'");
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task ReservedFactory_EditsTheDocumentThatDeclaresTheMember(string cultureName)
+	{
+		var source = CreateHost(initializedCaptionField + RegularCaption("MCTSG041"));
+		var fixedSource = CreateHost(initializedCaptionField + fixedRegularCaption);
+		var memberSource = $"{HostHeader}public partial class Host\n{{\n\tstatic BindableProperty CreateCaptionProperty() => null!;\n}}\n";
+		var memberFixedSource = $"{HostHeader}public partial class Host\n{{\n}}\n";
+
+		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, removeMemberKey, "Remove 'CreateCaptionProperty'", otherDocuments: [("Member.cs", memberSource, memberFixedSource)]);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task ReservedFactory_FixAll_RemovesEveryMemberInEveryDocument(string cultureName)
+	{
+		var source = CreateHost(initializedCaptionField + RegularCaption("MCTSG041"));
+		var fixedSource = CreateHost(initializedCaptionField + fixedRegularCaption);
+		var memberSource = $"{HostHeader}public partial class Host\n{{\n\tstatic BindableProperty CreateCaptionProperty() => null!;\n}}\n";
+		var memberFixedSource = $"{HostHeader}public partial class Host\n{{\n}}\n";
+		var otherSource = CreateAttachedHost(AttachedLevel("MCTSG041"), "\tpublic static readonly BindableProperty LevelProperty = CreateLevelProperty();\n\n\tstatic BindableProperty CreateLevelProperty() => null!;\n", "public static partial class Other");
+		var otherFixedSource = CreateAttachedHost(FixedAttachedLevel(), "\tpublic static readonly BindableProperty LevelProperty = CreateLevelProperty();\n", "public static partial class Other");
+
+		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, removeMemberKey, expectedTitle: null, otherDocuments: [("Member.cs", memberSource, memberFixedSource), ("Other.cs", otherSource, otherFixedSource)]);
+	}
+
+	public static TheoryData<string, string> ReservedFactoryNoFixRows => new()
+	{
+		{ "an uninitialized field and a static constructor call the method", CreateHost(uninitializedCaptionField + ownFactory + "\tstatic {|CS8618:Host|}()\n\t{\n\t\t_ = CreateCaptionProperty();\n\t}\n\n" + RegularCaption("MCTSG041")) },
+		{ "an uninitialized field and another method call the method", CreateHost(uninitializedCaptionFieldWithError + ownFactory + "\tpublic static BindableProperty Copy() => CreateCaptionProperty();\n\n" + RegularCaption("MCTSG041")) },
+		{ "a foreign initializer would fail with MCTSG032 next", CreateHost("\tpublic static readonly BindableProperty CaptionProperty = null!;\n\n" + ownFactory + RegularCaption("MCTSG041")) },
+		{ "a partial method has two declarations", CreateHost(uninitializedCaptionFieldWithError + "\tstatic partial void CreateCaptionProperty();\n\n\tstatic partial void CreateCaptionProperty()\n\t{\n\t}\n\n" + RegularCaption("MCTSG041")) },
+		{ "two declarators share a field", CreateHost(uninitializedCaptionFieldWithError + "\tstatic int CreateCaptionProperty, other;\n\n" + RegularCaption("MCTSG041")) },
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(ReservedFactoryNoFixRows))]
+	public Task ReservedFactory_OffersNoFixWhenRemovingTheMemberWouldBreakOrChangeTheCode(string cultureName, string _, string source) =>
+		VerifyNoFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, equivalenceKey: removeMemberKey);
 }
