@@ -82,7 +82,7 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 			await HostBoundAsync(mediaElement, (_, _) => Task.CompletedTask);
 
 			await WaitForMediaControlsServiceToStopAsync();
-			await Task.Delay(notificationRatePause);
+			await PauseForTheNotificationRateAsync();
 			Assert.Empty(GetActiveNotifications());
 		}
 	}
@@ -109,7 +109,7 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 
 			await WaitUntilAsync(() => connection!.Handle == IntPtr.Zero, "The connection was never stopped and disposed.");
 			await WaitForMediaControlsServiceToStopAsync();
-			await Task.Delay(notificationRatePause);
+			await PauseForTheNotificationRateAsync();
 			Assert.Empty(GetActiveNotifications());
 		}
 	}
@@ -142,7 +142,7 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 
 			await WaitUntilAsync(() => secondConnection!.Handle == IntPtr.Zero, "The connection was never stopped and disposed.");
 			await WaitForMediaControlsServiceToStopAsync();
-			await Task.Delay(notificationRatePause);
+			await PauseForTheNotificationRateAsync();
 			Assert.Empty(GetActiveNotifications());
 		}
 	}

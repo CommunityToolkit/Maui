@@ -42,6 +42,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	readonly HttpClient client = new();
 	readonly SemaphoreSlim seekToSemaphoreSlim = new(1, 1);
 	bool isAndroidForegroundServiceEnabled = false;
+	bool isDisposed;
 
 	double? previousSpeed;
 	float volumeBeforeMute = 1;
@@ -501,8 +502,18 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			return;
 		}
 
-		Player.SeekTo(0);
+		// The player stops before it goes back to the start: the seek of a ready player buffers, so seeking first reported Buffering on the way
+		// to Stopped. The idle player keeps the position of the seek, from which Play() prepares it again
 		Player.Stop();
+
+		// Stop() raises Stopped before it returns, and a handler of StateChanged can disconnect the MediaElement, which releases and disposes
+		// the player and this manager. Dispose has ended a pending seek already
+		if (isDisposed)
+		{
+			return;
+		}
+
+		Player.SeekTo(0);
 		MediaElement.Position = TimeSpan.Zero;
 
 		// The stopped player is idle: it reports no ready state for a seek that Stop() interrupted, which has ended all the same. SeekTo completes
@@ -555,6 +566,13 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		{
 			return;
 		}
+
+		// Once the MediaElement is Opening the previous media is gone: it must not keep playing while this source loads (its artwork can take a
+		// while to download), nor report states of its own, such as Paused when ShouldAutoPlay is applied to it while it is ready, or MediaEnded.
+		// The player idles (Opening stays Opening, see OnPlayerStateChanged) before the playlist is emptied: emptying the playlist of a prepared
+		// player would end the previous media. A Play() while this source loads then waits for it (PlatformPlay)
+		Player.Stop();
+		Player.ClearMediaItems();
 
 		Player.PlayWhenReady = MediaElement.ShouldAutoPlay;
 
@@ -643,9 +661,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		if (item?.MediaMetadata is null)
 		{
 			// A source without data (a Uri, File, Resource or Stream source with nothing in it) loads nothing, like a null Source. The player
-			// is stopped first: emptying the playlist of a prepared player would end the previous media, and report MediaEnded, for this source
-			Player.Stop();
-			Player.ClearMediaItems();
+			// has been idle and empty since Opening
 			MediaElement.Duration = TimeSpan.Zero;
 			MediaElement.CurrentStateChanged(MediaElementState.None);
 
@@ -804,6 +820,8 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 		if (disposing)
 		{
+			isDisposed = true;
+
 			// A seek that waits for the ready state of the released player would only end after its two minute timeout. It ends like a cancelled
 			// seek, once the handler has finished disconnecting: no continuation of SeekTo may run in the middle of the disconnection
 			if (seekToTaskCompletionSource is { Task.IsCompleted: false } pendingSeek)
