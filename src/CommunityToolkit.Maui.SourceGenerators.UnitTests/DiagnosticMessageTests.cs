@@ -213,6 +213,50 @@ public class DiagnosticMessageTests
 		Assert.False(result.AllDiagnostics.Any(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error), $"{ruleId}: the fixed form has errors: {string.Join(Environment.NewLine, result.AllDiagnostics.Where(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error).Select(static diagnostic => diagnostic.Text))}");
 	}
 
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void InitializerNeedingCSharp14_ReportsTheExactSpanSeverityMessageAndHelpLink(string cultureName)
+	{
+		var (source, expectedSpan) = ExtractMarkedSpan(CreateBindableHost("\t[BindableProperty]\n\tpublic partial int «Number» { get; set; } = 5;"));
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, languageVersion: LanguageVersion.CSharp13);
+
+		var diagnostic = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG016");
+		Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+		Assert.Equal(expectedSpan, diagnostic.LineSpan);
+		Assert.Equal("The initializer of 'Number' needs C# 14 because the generated property reads the 'field' keyword; set LangVersion to 14 or later, or remove the initializer", diagnostic.Message);
+		Assert.Equal(helpLinkPrefix + "mctsg016", diagnostic.HelpLinkUri);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void InitializerWithCSharp14_BuildsWithoutAnyMctsgDiagnostic(string cultureName)
+	{
+		var (source, _) = ExtractMarkedSpan(CreateBindableHost("\t[BindableProperty]\n\tpublic partial int «Number» { get; set; } = 5;"));
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, languageVersion: LanguageVersion.Preview);
+
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
+	}
+
+	// MCTSG007 cannot fire and MCTSG016 needs an older LangVersion, so they have their own tests; every other ID needs a row in both tables.
+	[Fact]
+	public void EveryDescriptorHasAFiringRowAndAValidNeighbor()
+	{
+		var allIds = BindablePropertyGeneratorDiagnostics.DescriptorsById.Keys.ToHashSet(StringComparer.Ordinal);
+		var idsWithoutRows = new[] { "MCTSG007", "MCTSG016" };
+
+		var firingIds = Rules.Select(static row => (string)((ITheoryDataRow)row).GetData()[0]!).ToHashSet(StringComparer.Ordinal);
+		var neighborIds = ValidNeighbors.Select(static row => (string)((ITheoryDataRow)row).GetData()[0]!).ToHashSet(StringComparer.Ordinal);
+
+		Assert.Empty(allIds.Except(firingIds, StringComparer.Ordinal).Except(idsWithoutRows, StringComparer.Ordinal));
+		Assert.Empty(allIds.Except(neighborIds, StringComparer.Ordinal).Except(idsWithoutRows, StringComparer.Ordinal));
+	}
+
 	// C# cannot declare a setter accessibility that the generator rejects, so no source triggers MCTSG007; its text is checked on the descriptor.
 	[Fact]
 	public void UnsupportedSetterAccessibility_RendersItsMessageAndPointsToItsHelpLink()
