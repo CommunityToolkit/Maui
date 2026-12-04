@@ -130,6 +130,43 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	static int ManagersHoldingTheAudioSession => (int)typeof(AppleMediaManager).GetField("managersHoldingTheAudioSession", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+
+	// AVAudioSession is shared by the whole app, so disposing one MediaElement mustn't deactivate it while another still holds it: only the
+	// last manager to be disposed deactivates it (with NotifyOthersOnDeactivation). A second CreatePlatformView isn't counted again.
+	[Fact]
+	public async Task OnlyTheLastManagerHoldingTheAudioSessionReleasesIt()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var baseline = ManagersHoldingTheAudioSession;
+			var first = CreateManager(CreateMediaElement());
+			var second = CreateManager(CreateMediaElement());
+			try
+			{
+				first.CreatePlatformView();
+				first.CreatePlatformView();
+				second.CreatePlatformView();
+				Assert.Equal(baseline + 2, ManagersHoldingTheAudioSession);
+
+				first.Dispose();
+				Assert.Equal(baseline + 1, ManagersHoldingTheAudioSession);
+
+				first.Dispose();
+				Assert.Equal(baseline + 1, ManagersHoldingTheAudioSession);
+			}
+			finally
+			{
+				first.Dispose();
+				second.Dispose();
+			}
+
+			Assert.Equal(baseline, ManagersHoldingTheAudioSession);
+		});
+	}
+
 	[Fact]
 	public async Task CreatePlatformViewObservesTheErrorNotificationsOfPlayerItems()
 	{
