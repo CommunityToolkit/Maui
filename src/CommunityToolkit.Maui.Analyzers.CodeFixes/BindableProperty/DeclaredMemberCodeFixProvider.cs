@@ -253,7 +253,7 @@ public sealed class DeclaredMemberCodeFixProvider : CodeFixProvider
 			return null;
 		}
 
-		var rootWithoutMember = site.Root.RemoveNode(member, SyntaxRemoveOptions.KeepNoTrivia);
+		var rootWithoutMember = site.Root.RemoveNode(member, SyntaxRemoveOptions.KeepUnbalancedDirectives);
 		return rootWithoutMember is null ? null : site.CreatePlan(string.Format(CultureInfo.CurrentCulture, CodeFixResources.RemoveReservedFactoryMemberTitle, site.Symbol.Name), rootWithoutMember);
 	}
 
@@ -301,7 +301,8 @@ public sealed class DeclaredMemberCodeFixProvider : CodeFixProvider
 			return new FixPlan(removalTitle, site.Solution.WithDocumentSyntaxRoot(attributeDocument.Id, attributeRoot.ReplaceNode(attribute, attributeWithoutSetting)));
 		}
 
-		if (!TryCreateDeclarationWithSetting(site, attribute, attributeSemanticModel, settingName, cancellationToken, out var memberDeclaration, out var declarationWithSetting))
+		if (GetMemberDeclarationToEdit(site) is not MemberDeclarationSyntax memberDeclaration
+			|| CreateDeclarationWithSetting(site, memberDeclaration, attribute, attributeSemanticModel, settingName, cancellationToken) is not MemberDeclarationSyntax declarationWithSetting)
 		{
 			return null;
 		}
@@ -330,52 +331,45 @@ public sealed class DeclaredMemberCodeFixProvider : CodeFixProvider
 		_ => null
 	};
 
-	static bool TryCreateDeclarationWithSetting(DeclaredMemberSite site, AttributeSyntax attribute, SemanticModel attributeSemanticModel, string settingName, CancellationToken cancellationToken, out MemberDeclarationSyntax memberDeclaration, out MemberDeclarationSyntax declarationWithSetting)
+	static MemberDeclarationSyntax? CreateDeclarationWithSetting(DeclaredMemberSite site, MemberDeclarationSyntax memberDeclaration, AttributeSyntax attribute, SemanticModel attributeSemanticModel, string settingName, CancellationToken cancellationToken)
 	{
-		memberDeclaration = null!;
-		declarationWithSetting = null!;
-		var editableDeclaration = GetMemberDeclarationToEdit(site);
 		var argument = attribute.ArgumentList?.Arguments.FirstOrDefault(argument => string.Equals(argument.NameEquals?.Name.Identifier.ValueText, settingName, StringComparison.Ordinal));
-		if (editableDeclaration is null || argument is null)
+		if (argument is null)
 		{
-			return false;
+			return null;
 		}
-
-		memberDeclaration = editableDeclaration;
 
 		if (settingName.EndsWith("Accessibility", StringComparison.Ordinal))
 		{
-			return TryCreateDeclarationWithAccessibility(site, memberDeclaration, argument, attributeSemanticModel, cancellationToken, out declarationWithSetting);
+			return CreateDeclarationWithAccessibility(site, memberDeclaration, argument, attributeSemanticModel, cancellationToken);
 		}
 
 		return settingName.EndsWith("XmlDocumentation", StringComparison.Ordinal)
-			&& TryCreateDeclarationWithDocumentation(memberDeclaration, argument, attributeSemanticModel, cancellationToken, out declarationWithSetting);
+			? CreateDeclarationWithDocumentation(memberDeclaration, argument)
+			: null;
 	}
 
-	static bool TryCreateDeclarationWithAccessibility(DeclaredMemberSite site, MemberDeclarationSyntax memberDeclaration, AttributeArgumentSyntax argument, SemanticModel attributeSemanticModel, CancellationToken cancellationToken, out MemberDeclarationSyntax declarationWithAccessibility)
+	static MemberDeclarationSyntax? CreateDeclarationWithAccessibility(DeclaredMemberSite site, MemberDeclarationSyntax memberDeclaration, AttributeArgumentSyntax argument, SemanticModel attributeSemanticModel, CancellationToken cancellationToken)
 	{
-		declarationWithAccessibility = null!;
 		if (attributeSemanticModel.GetConstantValue(argument.Expression, cancellationToken).Value is not int modifierValue
 			|| AttachedBindablePropertyRules.IsNoneAccessModifier(modifierValue)
 			|| (site.Symbol.ContainingType.IsStatic && AttachedBindablePropertyRules.IsProtectedFamily(modifierValue)))
 		{
-			return false;
+			return null;
 		}
 
-		declarationWithAccessibility = DeclarationModifiers.SetAccessibility(memberDeclaration, AttachedBindablePropertyRules.GetAccessibility(modifierValue));
-		return true;
+		return DeclarationModifiers.SetAccessibility(memberDeclaration, AttachedBindablePropertyRules.GetAccessibility(modifierValue));
 	}
 
-	static bool TryCreateDeclarationWithDocumentation(MemberDeclarationSyntax memberDeclaration, AttributeArgumentSyntax argument, SemanticModel attributeSemanticModel, CancellationToken cancellationToken, out MemberDeclarationSyntax declarationWithDocumentation)
+	static MemberDeclarationSyntax? CreateDeclarationWithDocumentation(MemberDeclarationSyntax memberDeclaration, AttributeArgumentSyntax argument)
 	{
-		declarationWithDocumentation = null!;
 		var leadingTrivia = memberDeclaration.GetLeadingTrivia();
 		if (argument.Expression is not LiteralExpressionSyntax literal
 			|| !literal.IsKind(SyntaxKind.StringLiteralExpression)
 			|| leadingTrivia.Any(static trivia => trivia.Kind() is SyntaxKind.SingleLineDocumentationCommentTrivia or SyntaxKind.MultiLineDocumentationCommentTrivia)
 			|| !TryGetDocumentationLines(literal.Token.ValueText, out var documentationLines))
 		{
-			return false;
+			return null;
 		}
 
 		var indentation = leadingTrivia.Count > 0 && leadingTrivia[leadingTrivia.Count - 1].IsKind(SyntaxKind.WhitespaceTrivia) ? leadingTrivia[leadingTrivia.Count - 1].ToString() : string.Empty;
@@ -383,8 +377,7 @@ public sealed class DeclaredMemberCodeFixProvider : CodeFixProvider
 		var documentationText = string.Concat(documentationLines.Select(line => indentation + line + endOfLine));
 		var triviaBeforeIndentation = indentation.Length > 0 ? leadingTrivia.Take(leadingTrivia.Count - 1) : leadingTrivia;
 		var newLeadingTrivia = TriviaList(triviaBeforeIndentation).AddRange(ParseLeadingTrivia(documentationText)).AddRange(indentation.Length > 0 ? TriviaList(Whitespace(indentation)) : TriviaList());
-		declarationWithDocumentation = memberDeclaration.WithLeadingTrivia(newLeadingTrivia);
-		return true;
+		return memberDeclaration.WithLeadingTrivia(newLeadingTrivia);
 	}
 
 	// A line that is not already a '///' comment would be an attribute list, a directive or a block comment, which the generator copies in other ways, so no edit here can repeat them exactly.

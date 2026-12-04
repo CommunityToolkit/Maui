@@ -99,7 +99,7 @@ public class DeclaredMemberDiagnosticPropertiesTests
 		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Level\", IsNullable = true)]", "\tpublic static partial int GetLevel(BindableObject bindable);\n"), "int?" },
 		{ CreateAttachedHost("[AttachedBindableProperty<int?>(\"Level\")]", "\tpublic static partial int GetLevel(BindableObject bindable);\n"), "int?" },
 		{ CreateAttachedHost("[AttachedBindableProperty<string>(\"Icon\")]", "\tpublic static partial void SetIcon(BindableObject bindable, int value);\n"), "string" },
-		{ CreateAttachedHost("[AttachedBindableProperty<string?>(\"Icon\")]", "\tpublic static partial void SetIcon(BindableObject bindable, int value);\n"), "string?" },
+		{ CreateAttachedHost("[AttachedBindableProperty<string>(\"Icon\", IsNullable = true)]", "\tpublic static partial void SetIcon(BindableObject bindable, int value);\n"), "string" },
 		{ CreateAttachedHost("[AttachedBindableProperty<System.Collections.Generic.List<int>>(\"Items\")]", "\tpublic static partial void SetItems(BindableObject bindable, int value);\n"), "System.Collections.Generic.List<int>" },
 	};
 

@@ -590,6 +590,12 @@ public class DeclaredMemberCodeFixTests
 			"BindablePropertyXmlDocumentation"
 		},
 		{
+			"the field has two declarators",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyAccessibility = AccessModifier.Internal"), "\tpublic static readonly BindableProperty LevelProperty, OtherProperty;\n"),
+			CreateAttachedHost(FixedAttachedLevel(), "\tpublic static readonly BindableProperty LevelProperty, OtherProperty;\n"),
+			"BindablePropertyAccessibility"
+		},
+		{
 			"None has no keyword to move",
 			CreateAttachedHost(AttachedLevel("MCTSG033", ", GetterAccessibility = AccessModifier.None"), "\tpublic static partial int GetLevel(BindableObject bindable);\n"),
 			CreateAttachedHost(FixedAttachedLevel(), "\tpublic static partial int GetLevel(BindableObject bindable);\n"),
@@ -695,6 +701,18 @@ public class DeclaredMemberCodeFixTests
 			"a field",
 			CreateHost(uninitializedCaptionFieldWithError + "\tstatic int CreateCaptionProperty;\n\n" + RegularCaption("MCTSG041")),
 			CreateHost(uninitializedCaptionField + fixedRegularCaption),
+			"CreateCaptionProperty"
+		},
+		{
+			"a region around the method",
+			CreateHost("\tpublic static readonly BindableProperty CaptionProperty = CreateCaptionProperty();\n\n\t#region Factory\n\tstatic BindableProperty CreateCaptionProperty() => " + createCaptionCall + ";\n\t#endregion\n\n" + RegularCaption("MCTSG041")),
+			CreateHost("\tpublic static readonly BindableProperty CaptionProperty = CreateCaptionProperty();\n\n\t#region Factory\n\t#endregion\n\n" + fixedRegularCaption),
+			"CreateCaptionProperty"
+		},
+		{
+			"an #if around the method",
+			CreateHost("\tpublic static readonly BindableProperty CaptionProperty = CreateCaptionProperty();\n\n#if !NEVER_DEFINED_SYMBOL\n\tstatic BindableProperty CreateCaptionProperty() => " + createCaptionCall + ";\n#endif\n\n" + RegularCaption("MCTSG041")),
+			CreateHost("\tpublic static readonly BindableProperty CaptionProperty = CreateCaptionProperty();\n\n#if !NEVER_DEFINED_SYMBOL\n#endif\n\n" + fixedRegularCaption),
 			"CreateCaptionProperty"
 		},
 		{
