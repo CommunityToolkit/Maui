@@ -1,3 +1,4 @@
+#pragma warning disable CS0618 // These tests pin the obsolete MetadataArtworkUrl, which keeps working
 using System.Reflection;
 using AVFoundation;
 using CommunityToolkit.Maui.Core.Views;
@@ -14,7 +15,12 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 {
 	static long OrderingKey((NSLayoutAttribute Attribute, NSLayoutRelation Relation) constraint) => ((long)constraint.Attribute * 1000) + (long)constraint.Relation;
 
-	static UIView Overlay(AppleMediaElementHandler handler) => handler.Manager!.NativePlayerViewController!.ContentOverlayView!;
+	// The poster loads its image off the main thread: the overlay is read once the update of the poster has ended
+	static async Task<UIView> GetOverlayAsync(AppleMediaElementHandler handler)
+	{
+		await handler.Manager!.PosterUpdateTask;
+		return handler.Manager.NativePlayerViewController!.ContentOverlayView!;
+	}
 
 	// Before #3281 SetPoster() reads PlayerItem; since #3281 it is SetPoster(in AVPlayerItem).
 	static async Task SetPosterAsync(MediaManager manager, AVPlayerItem item)
@@ -39,7 +45,7 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 		{
 			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
 
-			var overlay = Overlay(handler);
+			var overlay = await GetOverlayAsync(handler);
 			var poster = Assert.IsType<UIImageView>(Assert.Single(overlay.Subviews));
 			AotSafeAssert.Equal((40, 30), (poster.Image!.Size.Width, poster.Image.Size.Height));
 			Assert.Equal(UIViewContentMode.ScaleAspectFit, poster.ContentMode);
@@ -75,7 +81,7 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 		{
 			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
 
-			Assert.Empty(Overlay(handler).Subviews);
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 		});
 	}
 
@@ -90,7 +96,7 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 		{
 			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
 
-			Assert.Empty(Overlay(handler).Subviews);
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 		});
 	}
 
@@ -105,7 +111,7 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 		{
 			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
 
-			Assert.Empty(Overlay(handler).Subviews);
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 		});
 	}
 
@@ -119,11 +125,11 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 		await HostAsync(mediaElement, async handler =>
 		{
 			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
-			Assert.Single(Overlay(handler).Subviews);
+			Assert.Single((await GetOverlayAsync(handler)).Subviews);
 
 			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
 
-			Assert.Empty(Overlay(handler).Subviews);
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 		});
 	}
 
@@ -137,11 +143,11 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 		await HostAsync(mediaElement, async handler =>
 		{
 			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
-			var firstPoster = Assert.Single(Overlay(handler).Subviews);
+			var firstPoster = Assert.Single((await GetOverlayAsync(handler)).Subviews);
 
 			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
 
-			var poster = Assert.Single(Overlay(handler).Subviews);
+			var poster = Assert.Single((await GetOverlayAsync(handler)).Subviews);
 			Assert.NotSame(firstPoster, poster);
 		});
 	}
@@ -229,13 +235,13 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 		{
 			var manager = handler.Manager!;
 			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
-			Overlay(handler).Subviews.Single().RemoveFromSuperview();
+			(await GetOverlayAsync(handler)).Subviews.Single().RemoveFromSuperview();
 			typeof(MediaManager).GetField("metaData", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(manager, null);
 
 			// An update creates the Metadata before it asks for the poster; calling SetPoster alone has none.
 			await SetPosterAsync(manager, manager.NativePlayerItem!);
 
-			Assert.Empty(Overlay(handler).Subviews);
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 		});
 	}
 
@@ -286,7 +292,7 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 			await DrainMainQueueAsync();
 
 			Assert.Null(manager.NativePlayerItem);
-			Assert.Empty(Overlay(handler).Subviews);
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 		});
 	}
 
@@ -309,11 +315,11 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 			await WaitAsync(opened, "MediaOpened was not raised.");
 			await DrainMainQueueAsync();
 
-			Assert.Single(Overlay(handler).Subviews);
+			Assert.Single((await GetOverlayAsync(handler)).Subviews);
 
 			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
 
-			Assert.Empty(Overlay(handler).Subviews);
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 		});
 	}
 
@@ -380,7 +386,7 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 				await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
 				await DrainMainQueueAsync();
 
-				Assert.Empty(Overlay(handler).Subviews);
+				Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 			});
 		}
 		finally

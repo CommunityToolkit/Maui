@@ -212,7 +212,7 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 
 			// Called directly because the manager runs it only on MediaOpened: it creates the Metadata helper (which subscribes to ButtonPressed) and
 			// publishes the title.
-			await (ValueTask)WinMediaReflection.Invoke(fixture.Manager, "UpdateMetadata")!;
+			await WinMediaReflection.UpdateMetadataOfTheOpenedSource(fixture.Manager);
 		});
 
 		var session = await WinMediaMediaSessions.FindAsync(token);

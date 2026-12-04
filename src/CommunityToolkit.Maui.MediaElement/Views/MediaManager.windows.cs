@@ -36,7 +36,7 @@ partial class MediaManager : IDisposable
 		MediaElementState.Stopped,
 	];
 
-	// UpdateMetadata runs on the thread that raised MediaOpened and Dispose on the UI thread: the lock keeps a MediaOpened that is still being
+	// UpdateMetadataOfTheOpenedSource runs on the thread that raised MediaOpened and Dispose on the UI thread: the lock keeps a MediaOpened that is still being
 	// handled from using metadata while Dispose releases it, and from subscribing to the controls again once Dispose cleared them
 	readonly Lock metadataLock = new();
 	Metadata? metadata;
@@ -550,8 +550,14 @@ partial class MediaManager : IDisposable
 				return false;
 			}
 
-			var randomAccessStream = streamMediaSource.Stream.AsRandomAccessStream();
-			player.Source = WinMediaSource.CreateFromStream(randomAccessStream, streamMediaSource.Stream.GetMimeType());
+			// An artwork read of this stream that started before it became the source ends before the player reads it
+			await MetadataArtworkLoader.WaitForArtworkReadsAsync(streamMediaSource.Stream, CancellationToken.None);
+			if (IsCurrentSourceUpdate(version))
+			{
+				var randomAccessStream = streamMediaSource.Stream.AsRandomAccessStream();
+				player.Source = WinMediaSource.CreateFromStream(randomAccessStream, streamMediaSource.Stream.GetMimeType());
+			}
+
 			return true;
 		}
 
@@ -586,6 +592,8 @@ partial class MediaManager : IDisposable
 
 			headerHttpClient?.Dispose();
 			headerHttpClient = null;
+
+			DisposeArtworkHttpClient();
 
 			lock (metadataLock)
 			{
@@ -799,48 +807,71 @@ partial class MediaManager : IDisposable
 		}
 	}
 
-	async ValueTask UpdateMetadata()
+	async ValueTask UpdateMetadataOfTheOpenedSource(int version)
+	{
+		// A MediaOpened handler can replace Source: the replacement is still opening, and its own MediaOpened updates its metadata. Marking it
+		// as opened here would let a change of the artwork read the artwork of media that is still loading.
+		if (!IsCurrentSourceUpdate(version))
+		{
+			return;
+		}
+
+		// From now on a change of the artwork updates this media (PlatformUpdateMetadataArtwork)
+		Volatile.Write(ref openedSourceUpdateVersion, version);
+		await UpdateMetadataForSourceUpdate(version, CancellationToken.None);
+	}
+
+	// A separate method with its own name: device tests find UpdateMetadataOfTheOpenedSource by name, and call this one with a superseded version.
+	// Both are used by MediaOpened, so a trimmed build keeps them for the tests.
+	ValueTask UpdateMetadataForSourceUpdate(int version, CancellationToken token) =>
+		UpdateMetadataOfTheOpenedMedia(version, isArtworkChange: false, token);
+
+	async ValueTask UpdateMetadataOfTheOpenedMedia(int version, bool isArtworkChange, CancellationToken token)
 	{
 		if (Player is null)
 		{
 			return;
 		}
 
+		var artworkVersion = Interlocked.Increment(ref metadataArtworkVersion);
+		var artworkSource = MetadataArtworkResolver.Resolve(MediaElement).Source;
+
+		// New media shows its title, its artist and the state of the controls at once, without the thumbnail of the previous media: its artwork can
+		// take long to load (a download, a slow stream), and it follows once loaded. A change of the artwork keeps the previous one until then.
+		if (!isArtworkChange && artworkSource is not null && !TryPublishMetadata(version, artworkVersion, artworkSource: null, thumbnail: null))
+		{
+			return;
+		}
+
+		// The versions, not a token, tell whether this artwork is still wanted: a newer source update, a newer artwork or Dispose changes them
+		var artwork = artworkSource is null ? null : await LoadMetadataArtwork(artworkSource, token);
+		if (!TryPublishMetadata(version, artworkVersion, artworkSource, artwork?.Thumbnail))
+		{
+			return;
+		}
+
+		// The poster of opening media starts empty (PlatformUpdateSource); a change of the artwork replaces the poster of the previous artwork
+		if (artwork is not null || isArtworkChange)
+		{
+			await SetPoster(artwork, version, artworkVersion, token);
+		}
+	}
+
+	// The versions are checked under the lock, right before the metadata is published: an older update that passed them before it awaited must not
+	// overwrite what a newer update published meanwhile
+	bool TryPublishMetadata(int version, int artworkVersion, MediaSource? artworkSource, RandomAccessStreamReference? thumbnail)
+	{
 		lock (metadataLock)
 		{
 			// No controls: there was no platform view, or the manager was disposed while a MediaOpened was still being handled
-			if (systemMediaControls is null)
+			if (systemMediaControls is null || !IsCurrentSourceUpdate(version) || !IsCurrentMetadataArtwork(artworkVersion))
 			{
-				return;
+				return false;
 			}
 
 			metadata ??= new(systemMediaControls, MediaElement, Dispatcher);
-			metadata.SetMetadata(MediaElement);
-		}
-
-		if (string.IsNullOrEmpty(MediaElement.MetadataArtworkUrl))
-		{
-			return;
-		}
-		// BitmapImage needs an absolute URI (a relative one cannot be converted to a Windows.Foundation.Uri)
-		if (!Uri.TryCreate(MediaElement.MetadataArtworkUrl, UriKind.Absolute, out var metadataArtworkUri))
-		{
-			Trace.TraceError($"{nameof(MediaElement)} unable to update artwork because {nameof(MediaElement.MetadataArtworkUrl)} is not a valid URI");
-			return;
-		}
-
-		if (Dispatcher.IsDispatchRequired)
-		{
-			await Dispatcher.DispatchAsync(() => UpdatePosterSource(Player, metadataArtworkUri));
-		}
-		else
-		{
-			UpdatePosterSource(Player, metadataArtworkUri);
-		}
-
-		static void UpdatePosterSource(in MediaPlayerElement player, in Uri metadataArtworkUri)
-		{
-			player.PosterSource = new BitmapImage(metadataArtworkUri);
+			metadata.SetMetadata(MediaElement, artworkSource, thumbnail);
+			return true;
 		}
 	}
 
@@ -860,9 +891,12 @@ partial class MediaManager : IDisposable
 			SetDuration(MediaElement, Player);
 		}
 
+		// The version of the media that opened, read before its handlers run: they can replace Source
+		var version = Volatile.Read(ref sourceUpdateVersion);
+
 		MediaElement.MediaOpened();
 
-		await UpdateMetadata();
+		await UpdateMetadataOfTheOpenedSource(version);
 
 		static void SetDuration(in IMediaElement mediaElement, in MediaPlayerElement? mediaPlayerElement)
 		{
