@@ -570,7 +570,7 @@ partial class MediaManager : IDisposable
 
 	protected virtual partial void PlatformUpdateAudioInterruptionMode()
 	{
-		return;
+		// Not yet implemented on Windows: https://github.com/CommunityToolkit/Maui/discussions/3129
 	}
 
 	/// <summary>
