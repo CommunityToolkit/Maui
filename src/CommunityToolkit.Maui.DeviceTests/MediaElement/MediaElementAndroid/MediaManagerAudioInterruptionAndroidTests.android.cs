@@ -57,7 +57,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
 
 			await WaitUntilAsync(() => otherPlayer.Changes.Contains(AudioFocus.Loss), () => $"The test's focus was not lost: {otherPlayer.Describe()}.");
-			Assert.DoesNotContain(AudioFocus.LossTransientCanDuck, otherPlayer.Changes);
+			AotSafeAssert.DoesNotContain(AudioFocus.LossTransientCanDuck, otherPlayer.Changes);
 		});
 	}
 
@@ -84,7 +84,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 		await WithHandlerAsync(mediaElement, async _ =>
 		{
 			await WaitUntilPlayedLongEnoughAsync(mediaElement);
-			Assert.Empty(otherPlayer.Changes);
+			AotSafeAssert.Empty(otherPlayer.Changes);
 
 			mediaElement.AudioInterruptionMode = AudioInterruptionMode.DoNotMix;
 
@@ -92,7 +92,8 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 		});
 	}
 
-	// Autoplay starts through PlayWhenReady, not Play(), so muted autoplay stays out of the way until the user unmutes.
+	// Autoplay starts through PlayWhenReady, not Play(), so muted autoplay stays out of the way until the user unmutes. Not covered: starting
+	// at Volume 0, because Android's ShouldMute mapping resets a starting Volume of 0 to 1 when the handler connects (also on main).
 	[Fact]
 	public async Task AdaptiveInterruptionTakesAudioFocusOnlyOnceUnmuted()
 	{
@@ -107,11 +108,61 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 		await WithHandlerAsync(mediaElement, async _ =>
 		{
 			await WaitUntilPlayedLongEnoughAsync(mediaElement);
-			Assert.Empty(otherPlayer.Changes);
+			AotSafeAssert.Empty(otherPlayer.Changes);
 
 			mediaElement.ShouldMute = false;
 
 			await WaitUntilAsync(() => otherPlayer.Changes.Contains(AudioFocus.Loss), () => $"The test's focus was not lost after unmuting: {otherPlayer.Describe()}.");
+		});
+	}
+
+	// A player that handles audio focus pauses when another app takes it. Once silenced, AdaptiveInterruption has given focus up, so the
+	// muted media keeps playing. AudioFocusTakenByAnotherAppPausesPlayback shows the pause that this guards against.
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task AdaptiveInterruptionGivesUpAudioFocusOnceSilent(bool silenceByMuting)
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateAutoPlayingMediaElementAsync(element => element.AudioInterruptionMode = AudioInterruptionMode.AdaptiveInterruption);
+
+		await WithHandlerAsync(mediaElement, async _ =>
+		{
+			await WaitUntilPlayedLongEnoughAsync(mediaElement);
+
+			if (silenceByMuting)
+			{
+				mediaElement.ShouldMute = true;
+			}
+			else
+			{
+				mediaElement.Volume = 0;
+			}
+
+			using var otherPlayer = new AudioFocusHolder();
+			var player = GetPlayer(mediaElement);
+			var positionWhenFocusWasTaken = player.CurrentPosition;
+
+			await WaitUntilAsync(() => player.CurrentPosition > positionWhenFocusWasTaken + playedLongEnoughMs, () => $"The silenced media stopped playing ({DescribePlayback(mediaElement)}).");
+			Assert.True(player.PlayWhenReady);
+			Assert.Equal(MediaElementState.Playing, mediaElement.CurrentState);
+		});
+	}
+
+	[Fact]
+	public async Task AudioFocusTakenByAnotherAppPausesPlayback()
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateAutoPlayingMediaElementAsync(element => element.AudioInterruptionMode = AudioInterruptionMode.DoNotMix);
+
+		await WithHandlerAsync(mediaElement, async _ =>
+		{
+			await WaitUntilPlayedLongEnoughAsync(mediaElement);
+			var player = GetPlayer(mediaElement);
+
+			using var otherPlayer = new AudioFocusHolder();
+
+			await WaitUntilAsync(() => !player.PlayWhenReady, () => $"The player kept playing after losing audio focus ({DescribePlayback(mediaElement)}).");
 		});
 	}
 
@@ -131,7 +182,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 		await WithHandlerAsync(mediaElement, async _ =>
 		{
 			await WaitForStateAsync(mediaElement, MediaElementState.Paused);
-			Assert.Empty(otherPlayer.Changes);
+			AotSafeAssert.Empty(otherPlayer.Changes);
 
 			mediaElement.Play();
 

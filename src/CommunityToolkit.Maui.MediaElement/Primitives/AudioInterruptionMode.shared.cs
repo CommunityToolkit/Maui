@@ -34,11 +34,9 @@ public enum AudioInterruptionMode
 	NonInterrupting,
 
 	/// <summary>
-	/// Starts non-interrupting (no audio session impact), then automatically promotes to full playback
-	/// when the user interacts (volume &gt; 0 and not muted, or explicit <c>Play()</c> call).
-	/// Demotes back to non-interrupting when volume reaches 0 or audio is muted.
-	/// On iOS/macOS, this dynamically switches between Ambient and Playback audio session categories.
-	/// On Android, this dynamically toggles audio focus handling.
+	/// Behaves like <see cref="NonInterrupting"/> while the media is muted or at volume 0, and like <see cref="DoNotMix"/> while it is audible
+	/// or after an explicit <c>Play()</c>. With the default <c>Volume</c> of 1 and <c>ShouldMute</c> false it is exclusive from the start,
+	/// so set <c>ShouldMute</c> for autoplay that leaves other apps' audio alone.
 	/// </summary>
 	AdaptiveInterruption,
 }
