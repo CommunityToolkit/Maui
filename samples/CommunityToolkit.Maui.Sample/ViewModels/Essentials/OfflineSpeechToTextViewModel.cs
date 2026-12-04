@@ -142,8 +142,7 @@ public partial class OfflineSpeechToTextViewModel : BaseViewModel
 
 		try
 		{
-			// Android's recognition service needs RECORD_AUDIO also for audio from a file, and iOS and Mac Catalyst need the speech recognition authorization
-			if (!await ArePermissionsGranted(speechToText))
+			if (!await SpeechToTextViewModel.RequestFileRecognitionPermissions(speechToText, token))
 			{
 				await Toast.Make("Permission not granted").Show(token);
 				return;
@@ -168,7 +167,7 @@ public partial class OfflineSpeechToTextViewModel : BaseViewModel
 		}
 		catch (Exception e) when (e is not OperationCanceledException)
 		{
-			// For example a FeatureNotSupportedException below Android 14, or a NotSupportedException for a file that is not audio
+			// For example a FeatureNotSupportedException on a device without on-device recognition, or a NotSupportedException for a file that is not audio
 			RecognitionText = e.Message;
 			await Toast.Make($"{e.GetType().Name}: {e.Message}").Show(token);
 		}

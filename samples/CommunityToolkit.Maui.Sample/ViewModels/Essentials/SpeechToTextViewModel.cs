@@ -75,6 +75,10 @@ public partial class SpeechToTextViewModel : BaseViewModel
 		}
 	}
 
+	// Recognizing a file needs RECORD_AUDIO on Android and the speech recognition authorization on iOS and Mac Catalyst, which RequestPermissions requests; Windows needs none
+	internal static async Task<bool> RequestFileRecognitionPermissions(ISpeechToText speechToText, CancellationToken cancellationToken) =>
+		OperatingSystem.IsWindows() || await speechToText.RequestPermissions(cancellationToken);
+
 	// On iOS and Mac Catalyst, ISpeechToText.RequestPermissions requests the speech recognition permission; on Android and Windows it requests the microphone
 	// permission again. It is requested only once the microphone permission is granted, so Android does not show its microphone dialog a second time after a denial
 	static async Task<bool> ArePermissionsGranted(ISpeechToText speechToText)
@@ -94,7 +98,7 @@ public partial class SpeechToTextViewModel : BaseViewModel
 		[DevicePlatform.Android] = ["audio/*"],
 		[DevicePlatform.iOS] = ["public.audio"],
 		[DevicePlatform.MacCatalyst] = ["public.audio"],
-		[DevicePlatform.WinUI] = [".wav", ".mp3", ".m4a", ".aac", ".wma", ".flac"]
+		[DevicePlatform.WinUI] = [".wav", ".mp3", ".m4a", ".aac", ".flac"]
 	});
 
 	[RelayCommand(CanExecute = nameof(CanStartListenExecute))]
@@ -112,8 +116,7 @@ public partial class SpeechToTextViewModel : BaseViewModel
 
 		try
 		{
-			// Android's recognition service needs RECORD_AUDIO also for audio from a file, and iOS and Mac Catalyst need the speech recognition authorization
-			if (!await ArePermissionsGranted(speechToText))
+			if (!await RequestFileRecognitionPermissions(speechToText, cancellationToken))
 			{
 				await Toast.Make("Permission not granted").Show(cancellationToken);
 				return;
@@ -138,7 +141,7 @@ public partial class SpeechToTextViewModel : BaseViewModel
 		}
 		catch (Exception e) when (e is not OperationCanceledException)
 		{
-			// For example a FeatureNotSupportedException below Android 13, or a NotSupportedException for a file that is not audio
+			// For example a FeatureNotSupportedException on a device without a speech recognition service, or a NotSupportedException for a file that is not audio
 			RecognitionText = e.Message;
 			await Toast.Make($"{e.GetType().Name}: {e.Message}").Show(cancellationToken);
 		}
