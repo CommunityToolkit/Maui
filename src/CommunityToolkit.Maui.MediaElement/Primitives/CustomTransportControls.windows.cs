@@ -12,13 +12,12 @@ sealed partial class CustomTransportControls : MediaTransportControls
 
 	public event EventHandler<EventArgs>? OnTemplateLoaded;
 
-	// The icon offers what the button does next: to leave full screen while the element is shown full screen, and to enter it otherwise. Only
-	// MauiMediaElement knows which, because the window can also enter or leave full screen without the button (F11, the app), and a click
-	// then changes the window without moving the element.
+	// The icon follows the element, not the window: the window can also enter or leave full screen without the button (F11, the app),
+	// and only MauiMediaElement knows whether the element is shown full screen.
 	public void UpdateFullScreenButtonIcon(bool isElementShownFullScreen) =>
 		FullScreenButton.Icon = isElementShownFullScreen
 			? new SymbolIcon(Symbol.BackToWindow)
-			: new FontIcon { Glyph = "" };
+			: new FontIcon { Glyph = "\uE740" };
 
 	protected override void OnApplyTemplate()
 	{
