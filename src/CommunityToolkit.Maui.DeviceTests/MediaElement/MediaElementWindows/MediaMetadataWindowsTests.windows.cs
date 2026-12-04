@@ -734,6 +734,34 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		await AssertPosterIsTheDecodedArtworkAsync(fixture);
 	}
 
+	// Path.Combine returns a rooted second path alone: "/mediaplayer/artwork.png" would be read from the root of the drive, not from the app package.
+	[Theory]
+	[InlineData("url", "/mediaplayer/artwork.png")]
+	[InlineData("url", @"\mediaplayer\artwork.png")]
+	[InlineData("resource", "/mediaplayer/artwork.png")]
+	public async Task UpdateMetadataWithAnArtworkPathThatStartsWithASeparatorLoadsTheAppPackageFile(string kind, string artworkPath)
+	{
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		await RequireDisplayUpdaterAsync();
+		var fixture = await CreateManagerAsync(view =>
+		{
+			if (kind is "url")
+			{
+				view.MetadataArtworkUrl = artworkPath;
+			}
+			else
+			{
+				view.MetadataArtworkSource = MediaSource.FromResource(artworkPath);
+			}
+		});
+
+		await UpdateMetadataAsync(fixture);
+
+		await AssertThumbnailIsAsync(fixture, WinMediaAssets.ReadArtworkBytes());
+		await AssertPosterIsTheDecodedArtworkAsync(fixture);
+	}
+
 	[Fact]
 	public async Task UpdateMetadataWithAnMsAppxMetadataArtworkUrlKeepsThe17ThumbnailAndPoster()
 	{

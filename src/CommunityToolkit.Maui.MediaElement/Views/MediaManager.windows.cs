@@ -587,8 +587,7 @@ partial class MediaManager : IDisposable
 			headerHttpClient?.Dispose();
 			headerHttpClient = null;
 
-			artworkHttpClient?.Dispose();
-			artworkHttpClient = null;
+			DisposeArtworkHttpClient();
 
 			lock (metadataLock)
 			{

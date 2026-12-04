@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using CommunityToolkit.Maui.Core.Primitives;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Extensions.Logging;
@@ -16,8 +17,11 @@ partial class MediaManager
 	// The source update whose media has opened: a change of the artwork before then needs no update, the opening media reads its artwork itself
 	int openedSourceUpdateVersion = -1;
 
-	// For an artwork downloaded with the HttpHeaders of its source; without headers the system media controls and the poster download it themselves
+	// For an artwork downloaded with the HttpHeaders of its source; without headers the system media controls and the poster download it themselves.
+	// The artwork loads on the thread of MediaOpened and on the UI thread, and Dispose runs on the UI thread: the lock guards the client.
+	readonly Lock artworkHttpClientLock = new();
 	System.Net.Http.HttpClient? artworkHttpClient;
+	bool isArtworkHttpClientDisposed;
 
 	// The thumbnail goes to the system media controls from any thread; the poster is a XAML object, so it is created by the caller of CreatePoster
 	// on the UI thread.
@@ -56,9 +60,14 @@ partial class MediaManager
 
 				// The system media controls and BitmapImage cannot send headers: the artwork is downloaded with them, as the player downloads Source
 				case UriMediaSource { HttpHeaders.Count: > 0 } uriSource when uriSource.Uri is Uri artworkUri && MetadataArtworkPaths.IsHttpUri(artworkUri):
-					artworkHttpClient ??= new System.Net.Http.HttpClient();
+					// The media manager is disposed: there is no media to show the artwork of
+					if (!TryGetOrCreateArtworkHttpClient(out var httpClient))
+					{
+						return null;
+					}
+
 					return await LoadMetadataArtworkFromBytes(
-						await MetadataArtworkLoader.DownloadAsync(artworkHttpClient, artworkUri, uriSource.HttpHeaders, token), artworkSource, token);
+						await MetadataArtworkLoader.DownloadAsync(httpClient, artworkUri, uriSource.HttpHeaders, token), artworkSource, token);
 
 				case UriMediaSource uriSource when uriSource.Uri is Uri artworkUri && Metadata.IsSupportedThumbnailUri(artworkUri):
 					return new MetadataArtwork(RandomAccessStreamReference.CreateFromUri(artworkUri), _ => Task.FromResult(new BitmapImage(artworkUri)));
@@ -66,8 +75,10 @@ partial class MediaManager
 				case FileMediaSource fileSource when MetadataArtworkPaths.GetLocalFilePath(fileSource.Path) is string localFilePath:
 					return await LoadMetadataArtworkFromFile(localFilePath, token);
 
+				// A resource is in the app package, also when its path starts with a separator ("/art.png", which MetadataArtworkUrl gives on Windows):
+				// Path.Combine would return such a rooted path alone, a file at the root of the drive
 				case ResourceMediaSource resourceSource when !string.IsNullOrWhiteSpace(resourceSource.Path):
-					return await LoadMetadataArtworkFromFile(GetFullAppPackageFilePath(resourceSource.Path), token);
+					return await LoadMetadataArtworkFromFile(GetFullAppPackageFilePath(resourceSource.Path.TrimStart('/', '\\')), token);
 
 				case StreamMediaSource { Stream: Stream artworkStream } when MetadataArtworkLoader.IsStreamOfTheSource(artworkStream, MediaElement.Source):
 					Logger.LogWarning("{ArtworkSource} is not used: its stream is that of {Source}, which the player reads", nameof(MediaElement.MetadataArtworkSource), nameof(MediaElement.Source));
@@ -89,6 +100,25 @@ partial class MediaManager
 		{
 			Logger.LogWarning(ex, "Unable to load the metadata artwork {ArtworkSource}", artworkSource);
 			return null;
+		}
+	}
+
+	bool TryGetOrCreateArtworkHttpClient([NotNullWhen(true)] out System.Net.Http.HttpClient? httpClient)
+	{
+		lock (artworkHttpClientLock)
+		{
+			httpClient = isArtworkHttpClientDisposed ? null : artworkHttpClient ??= new System.Net.Http.HttpClient();
+			return httpClient is not null;
+		}
+	}
+
+	void DisposeArtworkHttpClient()
+	{
+		lock (artworkHttpClientLock)
+		{
+			isArtworkHttpClientDisposed = true;
+			artworkHttpClient?.Dispose();
+			artworkHttpClient = null;
 		}
 	}
 
