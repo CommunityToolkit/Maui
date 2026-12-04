@@ -256,18 +256,18 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		// handler, which releases the player and cancels the token of the source: the media no longer opens, and the player is not read.
 		if (isWaitingForMediaToOpen && cancellationTokenSource is { IsCancellationRequested: false } sourceTokenSource && Player?.PlaybackState is readyState)
 		{
-			isWaitingForMediaToOpen = false;
-
 			// A SeekCompleted handler that paused or played the player changed PlayWhenReady, which ExoPlayer reports only after this callback:
 			// the state is taken from the player, so that MediaOpened reports the state the media opens in
 			MediaElement.CurrentStateChanged(Player.PlayWhenReady ? MediaElementState.Playing : MediaElementState.Paused);
 
-			// A StateChanged handler can set another source, or clear it, or disconnect the handler
-			if (sourceTokenSource.IsCancellationRequested)
+			// A StateChanged handler can set another source, or clear it, or disconnect the handler. It can also stop the player, which keeps its
+			// source: the media is then not ready any more, and stays waiting to open at the next ready state, once Play() prepares the player again
+			if (sourceTokenSource.IsCancellationRequested || !isWaitingForMediaToOpen || Player?.PlaybackState is not readyState)
 			{
 				return;
 			}
 
+			isWaitingForMediaToOpen = false;
 			RaiseMediaOpened();
 		}
 	}
