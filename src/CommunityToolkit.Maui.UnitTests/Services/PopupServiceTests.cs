@@ -92,7 +92,7 @@ public class PopupServiceTests : BaseViewTest
 	}
 
 	[Fact]
-	public void ShowPopupAsync_UsingNavigation_WithViewType_ShowsPopup()
+	public void ShowPopup_UsingNavigation_WithViewType_ShowsPopup()
 	{
 		// Arrange
 		var popupService = ServiceProvider.GetRequiredService<IPopupService>();
