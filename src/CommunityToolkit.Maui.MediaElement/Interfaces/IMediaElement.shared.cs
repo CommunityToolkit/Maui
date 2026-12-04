@@ -157,6 +157,17 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// <summary>
 	/// Occurs when the media has been loaded and is ready to play.
 	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// The player raises it once per source, the first time it has loaded the media and is ready to play it. It is not part of the change of
+	/// <see cref="Source"/>, so an exception that a handler throws is not reported through <see cref="MediaFailed(MediaFailedEventArgs)"/>. On
+	/// Android, iOS and Mac Catalyst it is logged, and the media stays open.
+	/// </para>
+	/// <para>
+	/// On Android, media that failed to load can still open: a later Play() loads it again, so MediaOpened can follow MediaFailed for the
+	/// same source. A Stop() before the media opens delays MediaOpened until a later Play() has loaded it.
+	/// </para>
+	/// </remarks>
 	void MediaOpened();
 
 	/// <summary>

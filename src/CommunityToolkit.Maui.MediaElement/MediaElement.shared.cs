@@ -1,8 +1,8 @@
 ﻿using System.ComponentModel;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using CommunityToolkit.Maui.Converters;
 using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.Core.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace CommunityToolkit.Maui.Views;
@@ -748,7 +748,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 
 		public bool IsRunningFor(MediaElement element) => ReferenceEquals(Volatile.Read(ref runningFor), element);
 
-		public void Catch(Exception exception) => Report(Unwrap(exception), handlerExceptionMessage);
+		public void Catch(Exception exception) => Report(exception.UnwrapHandlerException(), handlerExceptionMessage);
 
 		public void Report(Exception exception, string failure)
 		{
@@ -774,7 +774,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 			catch (Exception mediaFailedException)
 			{
 				// Reported like the exceptions of the update, it would be reported again, and again.
-				logger.LogError(Unwrap(mediaFailedException), "{LogMessage}", $"A {nameof(MediaFailed)} handler threw an exception while this was reported: {failure}");
+				logger.LogError(mediaFailedException.UnwrapHandlerException(), "{LogMessage}", $"A {nameof(MediaFailed)} handler threw an exception while this was reported: {failure}");
 			}
 		}
 
@@ -789,8 +789,5 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 			return exception.Message;
 #endif
 		}
-
-		// MAUI's WeakEventManager invokes the handlers through reflection.
-		static Exception Unwrap(Exception exception) => exception is TargetInvocationException { InnerException: Exception innerException } ? innerException : exception;
 	}
 }
