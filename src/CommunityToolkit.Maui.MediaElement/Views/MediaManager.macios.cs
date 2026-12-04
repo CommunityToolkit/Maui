@@ -129,8 +129,13 @@ public partial class MediaManager : IDisposable
 #endif
 		var avSession = AVAudioSession.SharedInstance();
 		avSession.SetCategory(AVAudioSessionCategory.Playback);
-		avSession.SetActive(true);
-		if (!isHoldingTheAudioSession)
+		var activationError = avSession.SetActive(true);
+		if (activationError is not null)
+		{
+			// The session wasn't activated, so this manager interrupted no app and mustn't count as holding the session
+			Logger.LogWarning("{LogMessage}: {Error}", "Failed to activate the audio session", activationError.LocalizedDescription);
+		}
+		else if (!isHoldingTheAudioSession)
 		{
 			isHoldingTheAudioSession = true;
 			Interlocked.Increment(ref managersHoldingTheAudioSession);
