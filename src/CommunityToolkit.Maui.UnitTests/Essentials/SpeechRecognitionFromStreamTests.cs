@@ -234,6 +234,11 @@ public class SpeechRecognitionFromStreamTests : BaseTest
 	[InlineData(new byte[] { 0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 0x4D, 0x34, 0x41, 0x20 }, ".m4a")]
 	[InlineData(new byte[] { 0x63, 0x61, 0x66, 0x66, 0, 1, 0, 0 }, ".caf")]
 	[InlineData(new byte[] { 0x46, 0x4F, 0x52, 0x4D, 0, 0, 0, 0, 0x41, 0x49, 0x46, 0x46 }, ".aiff")]
+	[InlineData(new byte[] { 0x46, 0x4F, 0x52, 0x4D, 0, 0, 0, 0, 0x41, 0x49, 0x46, 0x43 }, ".aiff")]
+	[InlineData(new byte[] { 0x46, 0x4F, 0x52, 0x4D, 0, 0, 0, 0, 0x49, 0x4C, 0x42, 0x4D }, ".audio")]
+	[InlineData(new byte[] { 0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6D, 0x70, 0x34, 0x32 }, ".m4a")]
+	[InlineData(new byte[] { 0xFF, 0xF9, 0x50, 0x80 }, ".aac")]
+	[InlineData(new byte[] { 0xFF, 0xF3, 0x40, 0xC0 }, ".mp3")]
 	[InlineData(new byte[] { 0x66, 0x4C, 0x61, 0x43 }, ".flac")]
 	[InlineData(new byte[] { 0x4F, 0x67, 0x67, 0x53 }, ".ogg")]
 	[InlineData(new byte[] { 0x49, 0x44, 0x33, 4, 0 }, ".mp3")]
@@ -302,6 +307,46 @@ public class SpeechRecognitionFromStreamTests : BaseTest
 		finally
 		{
 			AudioTemporaryFile.Delete(path);
+		}
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task AudioTemporaryFileCopiesANonSeekableStreamFromItsCurrentPosition()
+	{
+		byte[] content = [9, 9, 9, 0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x41, 0x56, 0x45, 5, 6, 7];
+		var innerStream = new MemoryStream(content) { Position = 3 };
+		using var stream = new NonSeekableStream(innerStream);
+
+		var path = await AudioTemporaryFile.CreateFromStreamAsync(stream, Path.GetTempPath(), TestContext.Current.CancellationToken);
+
+		try
+		{
+			Path.GetExtension(path).Should().Be(".wav");
+			(await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken)).Should().Equal(content[3..]);
+		}
+		finally
+		{
+			AudioTemporaryFile.Delete(path);
+		}
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task AudioTemporaryFileLeavesNoFileWhenTheCopyIsCancelled()
+	{
+		var directory = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+		using var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+		using var stream = new NonSeekableStream(new CancelAfterHeaderStream(cancellationTokenSource));
+
+		try
+		{
+			var createFromStream = () => AudioTemporaryFile.CreateFromStreamAsync(stream, directory.FullName, cancellationTokenSource.Token);
+
+			await createFromStream.Should().ThrowAsync<OperationCanceledException>();
+			directory.GetFiles().Should().BeEmpty();
+		}
+		finally
+		{
+			directory.Delete(recursive: true);
 		}
 	}
 
@@ -511,6 +556,36 @@ public class SpeechRecognitionFromStreamTests : BaseTest
 		segment.CanWrite.Should().BeFalse();
 	}
 
+	[Fact]
+	public void WaveFilePcmDataRejectsAFileWithoutSamples()
+	{
+		using var wave = CreateWaveWithChunks(CreateFormatChunk());
+
+		var getDataRange = () => WaveFilePcmData.GetDataRange(wave, 16000, 1, 16);
+
+		getDataRange.Should().Throw<NotSupportedException>().WithMessage("*has no samples*");
+	}
+
+	[Fact]
+	public void WaveFilePcmDataRejectsSamplesThatComeBeforeTheFormat()
+	{
+		using var wave = CreateWaveWithChunks(CreateChunk("data"u8, [1, 2]), CreateFormatChunk());
+
+		var getDataRange = () => WaveFilePcmData.GetDataRange(wave, 16000, 1, 16);
+
+		getDataRange.Should().Throw<NotSupportedException>().WithMessage("*no format chunk before its samples*");
+	}
+
+	[Fact]
+	public void WaveFilePcmDataRejectsAFormatChunkShorterThan16Bytes()
+	{
+		using var wave = CreateWaveWithChunks(CreateChunk("fmt "u8, new byte[14]), CreateChunk("data"u8, [1, 2]));
+
+		var getDataRange = () => WaveFilePcmData.GetDataRange(wave, 16000, 1, 16);
+
+		getDataRange.Should().Throw<NotSupportedException>().WithMessage("*format chunk*is incomplete*");
+	}
+
 	static MemoryStream CreateWave(ushort formatTag, ushort channelCount, uint sampleRate, ushort bitsPerSample, byte[] samples, byte[]? extraChunkBeforeData = null, byte[]? extraChunkAfterData = null, uint? declaredDataLength = null)
 	{
 		var wave = new MemoryStream();
@@ -583,5 +658,109 @@ public class SpeechRecognitionFromStreamTests : BaseTest
 		}
 
 		return samples;
+	}
+
+	static byte[] CreateFormatChunk() =>
+		CreateChunk("fmt "u8, [1, 0, 1, 0, 0x80, 0x3E, 0, 0, 0, 0x7D, 0, 0, 2, 0, 16, 0]);
+
+	static byte[] CreateChunk(ReadOnlySpan<byte> chunkId, byte[] content)
+	{
+		var chunk = new byte[8 + content.Length];
+		chunkId.CopyTo(chunk);
+		BinaryPrimitives.WriteUInt32LittleEndian(chunk.AsSpan(4), (uint)content.Length);
+		content.CopyTo(chunk, 8);
+		return chunk;
+	}
+
+	static MemoryStream CreateWaveWithChunks(params byte[][] chunks)
+	{
+		var wave = new MemoryStream();
+		wave.Write("RIFF"u8);
+		wave.Write(new byte[4]);
+		wave.Write("WAVE"u8);
+		foreach (var chunk in chunks)
+		{
+			wave.Write(chunk);
+		}
+
+		wave.Position = 0;
+		return wave;
+	}
+
+	sealed class NonSeekableStream(Stream innerStream) : Stream
+	{
+		public override bool CanRead => true;
+		public override bool CanSeek => false;
+		public override bool CanWrite => false;
+		public override long Length => throw new NotSupportedException();
+		public override long Position
+		{
+			get => throw new NotSupportedException();
+			set => throw new NotSupportedException();
+		}
+
+		public override void Flush()
+		{
+		}
+
+		public override int Read(byte[] buffer, int offset, int count) => innerStream.Read(buffer, offset, count);
+
+		public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => innerStream.ReadAsync(buffer, cancellationToken);
+
+		public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+		public override void SetLength(long value) => throw new NotSupportedException();
+
+		public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+		protected override void Dispose(bool disposing)
+		{
+			if (disposing)
+			{
+				innerStream.Dispose();
+			}
+
+			base.Dispose(disposing);
+		}
+	}
+
+	sealed class CancelAfterHeaderStream(CancellationTokenSource cancellationTokenSource) : Stream
+	{
+		bool wasHeaderRead;
+
+		public override bool CanRead => true;
+		public override bool CanSeek => false;
+		public override bool CanWrite => false;
+		public override long Length => throw new NotSupportedException();
+		public override long Position
+		{
+			get => throw new NotSupportedException();
+			set => throw new NotSupportedException();
+		}
+
+		public override void Flush()
+		{
+		}
+
+		public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+		public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+		{
+			if (wasHeaderRead)
+			{
+				cancellationTokenSource.Cancel();
+				cancellationToken.ThrowIfCancellationRequested();
+			}
+
+			wasHeaderRead = true;
+			"RIFF\0\0\0\0WAVE"u8.CopyTo(buffer.Span);
+			return ValueTask.FromResult(AudioFileExtension.HeaderLength);
+		}
+
+		public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+		public override void SetLength(long value) => throw new NotSupportedException();
+
+		public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 	}
 }

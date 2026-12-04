@@ -2,7 +2,7 @@ namespace CommunityToolkit.Maui.Media;
 
 /// <summary>
 /// Names the file extension of an audio container from the first bytes of its data.
-/// A stream has no file name, and the platform decoders on iOS, Mac Catalyst and Windows use the extension of the temporary file they read to choose a parser.
+/// A stream has no file name, so the extension of the temporary file is a hint for the platform decoders on iOS and Mac Catalyst.
 /// </summary>
 static class AudioFileExtension
 {
@@ -26,7 +26,7 @@ static class AudioFileExtension
 			return ".caf";
 		}
 
-		if (StartsWith(header, 0, "FORM"u8))
+		if (StartsWith(header, 0, "FORM"u8) && (StartsWith(header, 8, "AIFF"u8) || StartsWith(header, 8, "AIFC"u8)))
 		{
 			return ".aiff";
 		}
