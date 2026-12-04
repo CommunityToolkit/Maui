@@ -48,7 +48,7 @@ public class PopupServiceTests : BaseViewTest
 
 		// Show a popup via the FIRST (non-last) window's Navigation.
 		var popupService = ServiceProvider.GetRequiredService<IPopupService>();
-		popupService.ShowPopup<MockPageViewModel>(window0.Navigation);
+		popupService.ShowPopup<MockPopup>(window0.Navigation);
 
 		// The popup is pushed onto window0's modal stack; inspect the resulting PopupPage.
 		var modalPage = Assert.Single(window0.Navigation.ModalStack);
@@ -91,21 +91,19 @@ public class PopupServiceTests : BaseViewTest
 		Assert.Contains(services, sd => sd.ServiceType == typeof(PopupViewModel));
 	}
 
-	[Fact(Timeout = (int)TestDuration.Medium)]
-	public async Task ShowPopupAsync_UsingNavigation_WithViewType_ShowsPopup()
+	[Fact]
+	public void ShowPopup_UsingNavigation_WithViewType_ShowsPopup()
 	{
 		// Arrange
 		var popupService = ServiceProvider.GetRequiredService<IPopupService>();
 
 		// Act
-		popupService.ShowPopup<MockPageViewModel>(navigation);
+		popupService.ShowPopup<MockPopup>(navigation);
 
 		// Assert
 		var modalPage = Assert.Single(navigation.ModalStack);
 		var popupPage = Assert.IsType<PopupPage>(modalPage);
-
-		var popup = (MockSelfClosingPopup)(popupPage.Content.PopupBorder.Content ?? throw new InvalidOperationException("Popup content cannot be null"));
-		await popup.WaitUntilClosedAsync(TestContext.Current.CancellationToken);
+		Assert.IsType<MockPopup>(popupPage.Content.PopupBorder.Content);
 	}
 
 	[Fact]
@@ -1094,20 +1092,15 @@ public class PopupServiceTests : BaseViewTest
 	}
 }
 
-sealed class GarbageCollectionHeavySelfClosingPopup(MockPageViewModel viewModel, object? result = null) : MockSelfClosingPopup(viewModel, TimeSpan.FromMilliseconds(500), result)
+sealed class GarbageCollectionHeavySelfClosingPopup(GarbageCollectionHeavyMockPageViewModel viewModel, object? result = null) : MockSelfClosingPopup(viewModel, TimeSpan.FromMilliseconds(500), result)
 {
+	// The collection runs while ShowPopupAsync waits for the popup to close, which is when #2703 lost the result. A collection after the
+	// popup has closed cannot: PopupPage raises PopupClosed, which completes ShowPopupAsync, before it raises Closed.
 	protected override void HandlePopupOpened(object? sender, EventArgs e)
 	{
-		GC.Collect(); // Run Garbage Collection before closing the popup
+		GC.Collect();
 
 		base.HandlePopupOpened(sender, e); // Closes the popup
-	}
-
-	protected override void HandlePopupClosed(object? sender, EventArgs e)
-	{
-		base.HandlePopupClosed(sender, e);
-
-		GC.Collect(); // Run Garbage collection again after closing the Popup
 	}
 }
 
