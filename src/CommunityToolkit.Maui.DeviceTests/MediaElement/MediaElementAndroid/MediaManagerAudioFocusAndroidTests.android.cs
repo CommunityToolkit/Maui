@@ -73,7 +73,8 @@ public class MediaManagerAudioFocusAndroidTests : MediaElementAndroidTestBase
 		{
 			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
 			await Task.Delay(500);
-			Assert.Empty(audioFocusHolder.FocusChanges);
+			// Assert.Empty of an enum collection makes a generic method at run time, which NativeAOT cannot
+			Assert.True(audioFocusHolder.FocusChanges.IsEmpty, $"The muted MediaElement took the audio focus. Focus changes: [{string.Join(", ", audioFocusHolder.FocusChanges)}].");
 
 			mediaElement.ShouldMute = false;
 
