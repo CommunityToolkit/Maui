@@ -1,0 +1,70 @@
+using System.Collections.Immutable;
+using CommunityToolkit.Maui.SourceGenerators.Generators;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CodeFixes;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Testing;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Testing;
+
+namespace CommunityToolkit.Maui.SourceGenerators.UnitTests.CodeFixes;
+
+/// <summary>
+/// Runs a code fix over source that both generators and both analyzers see, like a real build, so a fixed state is also proven to have no MCTSG diagnostic.
+/// </summary>
+sealed class BindablePropertyCodeFixTest<TCodeFix> : CSharpCodeFixTest<BindablePropertyDeclarationAnalyzer, TCodeFix, DefaultVerifier>
+	where TCodeFix : CodeFixProvider, new()
+{
+	static readonly ImmutableDictionary<string, ReportDiagnostic> nullableWarningsAsErrors = GetNullableWarningsAsErrors();
+
+	readonly string cultureName;
+
+	public BindablePropertyCodeFixTest(string cultureName, LanguageVersion languageVersion = LanguageVersion.Preview)
+	{
+		this.cultureName = cultureName;
+
+		ReferenceAssemblies = TestReferenceAssemblies.Current;
+		TestBehaviors |= TestBehaviors.SkipGeneratedSourcesCheck;
+		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(Microsoft.Maui.Controls.BindableObject).Assembly.Location));
+		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(Microsoft.Maui.Controls.BindableProperty).Assembly.Location));
+		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(Microsoft.Maui.Controls.BindingMode).Assembly.Location));
+		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(AccessModifier).Assembly.Location));
+		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(BindablePropertyAttribute).Assembly.Location));
+		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(AttachedBindablePropertyAttribute<>).Assembly.Location));
+
+		SolutionTransforms.Add((solution, projectId) =>
+		{
+			var project = solution.GetProject(projectId) ?? throw new ArgumentException("Invalid ProjectId", nameof(projectId));
+			var compilationOptions = (CSharpCompilationOptions)(project.CompilationOptions ?? throw new InvalidOperationException("The project has no compilation options."));
+			var parseOptions = (CSharpParseOptions)(project.ParseOptions ?? throw new InvalidOperationException("The project has no parse options."));
+
+			return solution
+				.WithProjectCompilationOptions(projectId, compilationOptions
+					.WithSpecificDiagnosticOptions(compilationOptions.SpecificDiagnosticOptions.SetItems(nullableWarningsAsErrors))
+					.WithNullableContextOptions(NullableContextOptions.Enable))
+				.WithProjectParseOptions(projectId, parseOptions.WithLanguageVersion(languageVersion));
+		});
+	}
+
+	public async Task RunInCultureAsync(CancellationToken cancellationToken)
+	{
+		using var cultureScope = new CultureScope(cultureName);
+		await RunAsync(cancellationToken);
+	}
+
+	protected override IEnumerable<DiagnosticAnalyzer> GetDiagnosticAnalyzers() =>
+		[new BindablePropertyDeclarationAnalyzer(), new BindablePropertyCallbackAnalyzer()];
+
+	protected override IEnumerable<Type> GetSourceGenerators() =>
+		[typeof(BindablePropertyAttributeSourceGenerator), typeof(AttachedBindablePropertyAttributeSourceGenerator)];
+
+	static ImmutableDictionary<string, ReportDiagnostic> GetNullableWarningsAsErrors()
+	{
+		var commandLineArguments = CSharpCommandLineParser.Default.Parse(["/warnaserror:nullable"], baseDirectory: Environment.CurrentDirectory, sdkDirectory: Environment.CurrentDirectory);
+
+		// Workaround for https://github.com/dotnet/roslyn/issues/41610
+		return commandLineArguments.CompilationOptions.SpecificDiagnosticOptions
+			.SetItem("CS8632", ReportDiagnostic.Error)
+			.SetItem("CS8669", ReportDiagnostic.Error);
+	}
+}

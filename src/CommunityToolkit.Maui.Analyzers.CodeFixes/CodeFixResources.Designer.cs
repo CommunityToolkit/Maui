@@ -68,5 +68,50 @@ namespace CommunityToolkit.Maui.Analyzers {
                 return ResourceManager.GetString("Initialize .NET MAUI Community Toolkit Before UseMauiApp", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Make '{0}' partial.
+        /// </summary>
+        internal static string MakeBindablePropertyPartialTitle {
+            get {
+                return ResourceManager.GetString("MakeBindablePropertyPartialTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Add a getter to '{0}'.
+        /// </summary>
+        internal static string AddGetterToBindablePropertyTitle {
+            get {
+                return ResourceManager.GetString("AddGetterToBindablePropertyTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove 'static' from '{0}'.
+        /// </summary>
+        internal static string RemoveStaticFromBindablePropertyTitle {
+            get {
+                return ResourceManager.GetString("RemoveStaticFromBindablePropertyTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove the initializer of '{0}'.
+        /// </summary>
+        internal static string RemoveInitializerOfBindablePropertyTitle {
+            get {
+                return ResourceManager.GetString("RemoveInitializerOfBindablePropertyTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove DefaultValueCreatorMethodName from '{0}' to use its initializer.
+        /// </summary>
+        internal static string RemoveCreatorOfBindablePropertyTitle {
+            get {
+                return ResourceManager.GetString("RemoveCreatorOfBindablePropertyTitle", resourceCulture);
+            }
+        }
     }
 }

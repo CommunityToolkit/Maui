@@ -16,4 +16,24 @@
     <value>Add `.UseMauiCommunityToolkit()`</value>
     <comment>Add `.UseMauiCommunityToolkit()`</comment>
   </data>
+  <data name="MakeBindablePropertyPartialTitle" xml:space="preserve">
+    <value>Make '{0}' partial</value>
+    <comment>{0} is the name of the property.</comment>
+  </data>
+  <data name="AddGetterToBindablePropertyTitle" xml:space="preserve">
+    <value>Add a getter to '{0}'</value>
+    <comment>{0} is the name of the property.</comment>
+  </data>
+  <data name="RemoveStaticFromBindablePropertyTitle" xml:space="preserve">
+    <value>Remove 'static' from '{0}'</value>
+    <comment>{0} is the name of the property.</comment>
+  </data>
+  <data name="RemoveInitializerOfBindablePropertyTitle" xml:space="preserve">
+    <value>Remove the initializer of '{0}'</value>
+    <comment>{0} is the name of the property.</comment>
+  </data>
+  <data name="RemoveCreatorOfBindablePropertyTitle" xml:space="preserve">
+    <value>Remove DefaultValueCreatorMethodName from '{0}' to use its initializer</value>
+    <comment>{0} is the name of the property.</comment>
+  </data>
 </root>
