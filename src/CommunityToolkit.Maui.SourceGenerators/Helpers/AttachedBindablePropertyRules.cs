@@ -28,7 +28,7 @@ static class AttachedBindablePropertyRules
 	static readonly string[] ignoredSettingsForDeclaredField = ["BindablePropertyAccessibility", "BindablePropertyXmlDocumentation"];
 	static readonly string[] getterSettingsIgnoredForDeclaredAccessor = ["GetterAccessibility", "GetterMethodXmlDocumentation"];
 	static readonly string[] setterSettingsIgnoredForDeclaredAccessor = ["SetterMethodXmlDocumentation"];
-	static readonly string[] accessibilityArgumentNames = ["GetterAccessibility", "SetterAccessibility", bindablePropertyAccessibilityArgumentName];
+	internal static readonly string[] AccessibilityArgumentNames = ["GetterAccessibility", "SetterAccessibility", bindablePropertyAccessibilityArgumentName];
 
 	public static Diagnostic CreateNonPartialRecordHostDiagnostic(INamedTypeSymbol hostSymbol) =>
 		Diagnostic.Create(BindablePropertyGeneratorDiagnostics.NonPartialAttachedPropertyRecordHost, hostSymbol.Locations.FirstOrDefault(), hostSymbol.Name);
@@ -55,13 +55,14 @@ static class AttachedBindablePropertyRules
 		if (TryFindInvalidAccessibilityArgument(attributeData, out var invalidArgumentName, out var invalidArgumentValue))
 		{
 			var validNames = invalidArgumentName is bindablePropertyAccessibilityArgumentName ? ValidBindablePropertyAccessModifierNames : ValidAccessModifierNames;
-			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.InvalidAttachedPropertyAccessibility, attributeLocation, invalidArgumentName, invalidArgumentValue, propertyName, validNames));
+			var properties = ImmutableDictionary<string, string?>.Empty.Add(DiagnosticPropertyNames.ArgumentName, invalidArgumentName);
+			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.InvalidAttachedPropertyAccessibility, attributeLocation, additionalLocations: null, properties, invalidArgumentName, invalidArgumentValue, propertyName, validNames));
 			return false;
 		}
 
 		if (hostSymbol.IsStatic)
 		{
-			foreach (var name in accessibilityArgumentNames)
+			foreach (var name in AccessibilityArgumentNames)
 			{
 				if (IsProtectedFamily(attributeData, name, out var modifierValue))
 				{
@@ -177,15 +178,36 @@ static class AttachedBindablePropertyRules
 			return true;
 		}
 
+		var properties = ImmutableDictionary<string, string?>.Empty
+			.Add(DiagnosticPropertyNames.SettingNames, string.Join(DiagnosticPropertyNames.SettingNameSeparator.ToString(), accessorsMoreAccessibleThanTheType.Select(static accessor => accessor.SettingName)))
+			.Add(DiagnosticPropertyNames.SuggestedAccessModifier, GetSuggestedAccessModifierName(typeAccessibility, hostSymbol.IsStatic));
+
 		diagnostics.Add(Diagnostic.Create(
 			BindablePropertyGeneratorDiagnostics.AttachedPropertyTypeLessAccessibleThanAccessor,
 			attributeLocation,
+			GetTypeDeclarationLocations(leastAccessibleType),
+			properties,
 			leastAccessibleType.ToDisplayString(),
 			propertyName,
 			DescribeGeneratedMethods(accessorsMoreAccessibleThanTheType.Select(accessor => accessor.Name).ToList()),
 			string.Join(" and ", accessorsMoreAccessibleThanTheType.Select(accessor => accessor.SettingName))));
 		return false;
 	}
+
+	// A static class has no derived types, so its protected family collapses to private or internal.
+	static string GetSuggestedAccessModifierName(Accessibility typeAccessibility, bool isHostStatic) => typeAccessibility switch
+	{
+		Accessibility.Internal => "Internal",
+		Accessibility.ProtectedOrInternal => isHostStatic ? "Internal" : "ProtectedInternal",
+		Accessibility.Protected => isHostStatic ? "Private" : "Protected",
+		Accessibility.ProtectedAndInternal => isHostStatic ? "Private" : "PrivateProtected",
+		Accessibility.Private => "Private",
+		_ => "Public"
+	};
+
+	// Only a type with one declaration in this compilation can be edited by a fix, because a partial type's parts may disagree about its accessibility.
+	static Location[] GetTypeDeclarationLocations(ITypeSymbol type) =>
+		type is INamedTypeSymbol { DeclaringSyntaxReferences.Length: 1 } namedType && namedType.Locations.FirstOrDefault(static location => location.IsInSource) is Location location ? [location] : [];
 
 	static string DescribeGeneratedMethods(IReadOnlyList<string> methodNames) =>
 		methodNames.Count is 1 ? methodNames[0] + " method" : string.Join(" and ", methodNames) + " methods";
@@ -209,7 +231,7 @@ static class AttachedBindablePropertyRules
 		};
 	}
 
-	static bool IsNameOfBindablePropertyOfHost(INamedTypeSymbol hostSymbol, string propertyName) =>
+	internal static bool IsNameOfBindablePropertyOfHost(INamedTypeSymbol hostSymbol, string propertyName) =>
 		hostSymbol.GetMembers(propertyName).OfType<IPropertySymbol>().Any(static property => SymbolMatching.HasAttribute(property, SymbolMatching.BindablePropertyAttributeMetadataName));
 
 	// A partial getter or setter asks the generator to implement it, with or without a declared field.
@@ -481,7 +503,7 @@ static class AttachedBindablePropertyRules
 	// None is only invalid for the property field itself: a getter or setter set to None is how the attribute asks for no such method.
 	static bool TryFindInvalidAccessibilityArgument(AttributeData attributeData, [NotNullWhen(true)] out string? argumentName, [NotNullWhen(true)] out string? argumentValue)
 	{
-		foreach (var name in accessibilityArgumentNames)
+		foreach (var name in AccessibilityArgumentNames)
 		{
 			var namedArgument = attributeData.NamedArguments.FirstOrDefault(argument => argument.Key == name).Value;
 			if (namedArgument.IsNull || namedArgument.Value is not int enumValue)

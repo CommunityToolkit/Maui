@@ -29,7 +29,6 @@ public class CodeFixProviderCatalogTests
 	// Batch P3C-7 must empty this list and delete it.
 	static readonly HashSet<string> plannedInLaterBatch = new(StringComparer.Ordinal)
 	{
-		"MCTSG008", "MCTSG009", "MCTSG013", "MCTSG014", "MCTSG026", "MCTSG036",
 		"MCTSG030", "MCTSG031", "MCTSG032", "MCTSG033", "MCTSG034", "MCTSG041",
 		"MCTSG010", "MCTSG011", "MCTSG012", "MCTSG025", "MCTSG039",
 		"MCTSG019", "MCTSG023", "MCTSG028", "MCTSG029",

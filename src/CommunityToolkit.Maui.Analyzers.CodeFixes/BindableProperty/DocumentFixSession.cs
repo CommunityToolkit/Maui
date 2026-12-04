@@ -1,4 +1,6 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Editing;
 
 namespace CommunityToolkit.Maui.Analyzers.BindableProperty;
@@ -21,4 +23,23 @@ sealed class DocumentFixSession(DocumentEditor editor, string equivalenceKey, Ca
 	public SemanticModel SemanticModel => Editor.SemanticModel;
 
 	public bool TryMarkEdited(SyntaxNode node) => editedNodes.Add(node);
+
+	/// <summary>
+	/// Adds 'partial' to each declaration around <paramref name="node"/> that lacks it. Containing types are shared between diagnostics, so each is edited once.
+	/// </summary>
+	public void AddPartialToContainingTypes(SyntaxNode node)
+	{
+		foreach (var containingType in node.Ancestors().OfType<TypeDeclarationSyntax>())
+		{
+			AddPartialIfMissing(containingType);
+		}
+	}
+
+	public void AddPartialIfMissing(TypeDeclarationSyntax type)
+	{
+		if (!type.Modifiers.Any(SyntaxKind.PartialKeyword) && TryMarkEdited(type))
+		{
+			Editor.ReplaceNode(type, static (node, _) => DeclarationModifiers.AddPartial((TypeDeclarationSyntax)node));
+		}
+	}
 }

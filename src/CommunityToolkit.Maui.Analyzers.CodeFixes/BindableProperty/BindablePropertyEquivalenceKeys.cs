@@ -13,6 +13,13 @@ static class BindablePropertyEquivalenceKeys
 	public const string MakeProtectedInternal = "MCTSG005:ProtectedInternal";
 	public const string ImplementImplicitly = "MCTSG006:ImplementImplicitly";
 	public const string CallBase = "MCTSG027:CallBase";
+	public const string CapitalizeAttachedPropertyName = "MCTSG008:Capitalize";
+	public const string RemoveInvalidAccessibilitySetting = "MCTSG009:RemoveSetting";
+	public const string UseEquivalentAccessibilityOnStaticHost = "MCTSG013:UseEquivalentAccessibility";
+	public const string RemoveDuplicateAttachedProperty = "MCTSG014:RemoveDuplicate";
+	public const string AddPartialToRecordHost = "MCTSG026:AddPartial";
+	public const string LowerAccessorAccessibility = "MCTSG036:LowerAccessorAccessibility";
+	public const string MakeAttachedPropertyTypePublic = "MCTSG036:MakeTypePublic";
 	public const string UseObservableProperty = "MCTSG037:UseObservableProperty";
 
 	public static bool IsKeyOfDiagnostic(string equivalenceKey, string diagnosticId) =>

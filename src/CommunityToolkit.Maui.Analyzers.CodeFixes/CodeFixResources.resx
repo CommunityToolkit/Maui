@@ -56,4 +56,25 @@
     <value>Use [ObservableProperty] for '{0}'</value>
     <comment>{0} is the name of the property.</comment>
   </data>
+  <data name="CapitalizeAttachedPropertyNameTitle" xml:space="preserve">
+    <value>Rename the attached property to '{0}'</value>
+  </data>
+  <data name="RemoveInvalidAttachedPropertySettingTitle" xml:space="preserve">
+    <value>Remove {0} to use its default</value>
+  </data>
+  <data name="UseEquivalentStaticHostAccessibilityTitle" xml:space="preserve">
+    <value>Use the equivalent accessibility for a static class</value>
+  </data>
+  <data name="RemoveDuplicateAttachedPropertyTitle" xml:space="preserve">
+    <value>Remove the duplicate attached property '{0}'</value>
+  </data>
+  <data name="MakeAttachedPropertyRecordHostPartialTitle" xml:space="preserve">
+    <value>Make '{0}' partial</value>
+  </data>
+  <data name="LowerAttachedAccessorAccessibilityTitle" xml:space="preserve">
+    <value>Set {0} to {1}</value>
+  </data>
+  <data name="MakeAttachedPropertyTypePublicTitle" xml:space="preserve">
+    <value>Make '{0}' public</value>
+  </data>
 </root>

@@ -357,14 +357,7 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 	static void AddPartialToPropertyAndContainingTypes(DocumentFixSession session, PropertyDeclarationSyntax property, Func<PropertyDeclarationSyntax, PropertyDeclarationSyntax> editProperty)
 	{
 		session.Editor.ReplaceNode(property, (node, _) => editProperty((PropertyDeclarationSyntax)node));
-
-		foreach (var containingType in property.Ancestors().OfType<TypeDeclarationSyntax>())
-		{
-			if (!containingType.Modifiers.Any(SyntaxKind.PartialKeyword) && session.TryMarkEdited(containingType))
-			{
-				session.Editor.ReplaceNode(containingType, static (node, _) => DeclarationModifiers.AddPartial((TypeDeclarationSyntax)node));
-			}
-		}
+		session.AddPartialToContainingTypes(property);
 	}
 
 	static PropertyDeclarationSyntax InsertGetter(PropertyDeclarationSyntax property)

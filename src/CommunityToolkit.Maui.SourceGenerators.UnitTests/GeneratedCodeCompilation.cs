@@ -76,11 +76,11 @@ static partial class GeneratedCodeCompilation
 			var diagnostics = compilationAndGeneratorDiagnostics
 				.Where(static diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning)
 				.Where(diagnostic => diagnostic.Severity is DiagnosticSeverity.Error || diagnostic.Location.SourceTree is null || generatedPaths.Contains(diagnostic.Location.SourceTree.FilePath))
-				.Select(static diagnostic => new ReportedDiagnostic(diagnostic.Id, diagnostic.ToString(), diagnostic.Severity, GetFilePath(diagnostic), diagnostic.Location.GetLineSpan().Span, diagnostic.GetMessage(CultureInfo.InvariantCulture), diagnostic.Descriptor.HelpLinkUri))
+				.Select(static diagnostic => CreateReportedDiagnostic(diagnostic))
 				.ToList();
 
 			var allDiagnostics = compilationAndGeneratorDiagnostics
-				.Select(static diagnostic => new ReportedDiagnostic(diagnostic.Id, diagnostic.ToString(), diagnostic.Severity, GetFilePath(diagnostic), diagnostic.Location.GetLineSpan().Span, diagnostic.GetMessage(CultureInfo.InvariantCulture), diagnostic.Descriptor.HelpLinkUri))
+				.Select(static diagnostic => CreateReportedDiagnostic(diagnostic))
 				.ToList();
 
 			// csc stops before it collects analyzer diagnostics when parsing or declaring types already failed.
@@ -169,6 +169,9 @@ static partial class GeneratedCodeCompilation
 	static string GetGeneratorFolderAndFileName(string filePath) =>
 		$"{Path.GetFileName(Path.GetDirectoryName(filePath))}/{Path.GetFileName(filePath)}";
 
+	static ReportedDiagnostic CreateReportedDiagnostic(Diagnostic diagnostic) =>
+		new(diagnostic.Id, diagnostic.ToString(), diagnostic.Severity, GetFilePath(diagnostic), diagnostic.Location.GetLineSpan().Span, diagnostic.GetMessage(CultureInfo.InvariantCulture), diagnostic.Descriptor.HelpLinkUri, diagnostic.Properties, [.. diagnostic.AdditionalLocations.Select(static location => location.GetLineSpan().Span)]);
+
 	static bool IsGeneratedFile(string filePath) => filePath.Contains("CommunityToolkit.Maui.SourceGenerators", StringComparison.Ordinal);
 }
 
@@ -190,7 +193,7 @@ sealed class AnalyzerConfigSyntaxTreeOptionsProvider(AnalyzerConfigSet analyzerC
 
 sealed record UserSourceFile(string Path, string Text);
 
-sealed record ReportedDiagnostic(string Id, string Text, DiagnosticSeverity Severity = DiagnosticSeverity.Warning, string FilePath = "", LinePositionSpan LineSpan = default, string Message = "", string HelpLinkUri = "");
+sealed record ReportedDiagnostic(string Id, string Text, DiagnosticSeverity Severity = DiagnosticSeverity.Warning, string FilePath = "", LinePositionSpan LineSpan = default, string Message = "", string HelpLinkUri = "", IReadOnlyDictionary<string, string?>? Properties = null, IReadOnlyList<LinePositionSpan>? AdditionalLocationSpans = null);
 
 /// <param name="Sources">The generated files, keyed by generator folder and file name.</param>
 /// <param name="Findings">Errors anywhere, plus warnings and worse in generated files and from generators; warnings in the user's files are dropped.</param>

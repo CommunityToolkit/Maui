@@ -43,14 +43,20 @@ static class DeclarationModifiers
 	/// <summary>
 	/// Replaces the accessibility keywords of a property with the ones for <paramref name="accessibility"/>, or adds them first when it has none. Accessor modifiers are not touched.
 	/// </summary>
-	public static PropertyDeclarationSyntax SetAccessibility(PropertyDeclarationSyntax property, Accessibility accessibility)
-	{
-		var modifiers = property.Modifiers;
-		if (modifiers.Count is 0)
-		{
-			return property;
-		}
+	public static PropertyDeclarationSyntax SetAccessibility(PropertyDeclarationSyntax property, Accessibility accessibility) =>
+		property.Modifiers.Count is 0 ? property : SetAccessibilityOfMember(property, accessibility);
 
+	/// <summary>
+	/// Replaces the accessibility keywords of a type with the ones for <paramref name="accessibility"/>, or adds them first when it has none, as an enum has by default.
+	/// </summary>
+	public static TMember SetAccessibility<TMember>(TMember typeDeclaration, Accessibility accessibility)
+		where TMember : MemberDeclarationSyntax =>
+		SetAccessibilityOfMember(typeDeclaration, accessibility);
+
+	static TMember SetAccessibilityOfMember<TMember>(TMember member, Accessibility accessibility)
+		where TMember : MemberDeclarationSyntax
+	{
+		var modifiers = member.Modifiers;
 		var accessibilityKinds = GetAccessibilityKeywordKinds(accessibility);
 		var firstAccessibilityIndex = -1;
 		var lastAccessibilityIndex = -1;
@@ -61,6 +67,14 @@ static class DeclarationModifiers
 				firstAccessibilityIndex = firstAccessibilityIndex < 0 ? index : firstAccessibilityIndex;
 				lastAccessibilityIndex = index;
 			}
+		}
+
+		if (modifiers.Count is 0)
+		{
+			var tokenAfterAttributeLists = GetFirstTokenAfterAttributeLists(member, member.AttributeLists);
+			var keywordTokens = CreateKeywordTokens(accessibilityKinds, tokenAfterAttributeLists.LeadingTrivia, TriviaList(Space));
+			var memberWithTrimmedNextToken = member.ReplaceToken(tokenAfterAttributeLists, tokenAfterAttributeLists.WithLeadingTrivia(TriviaList()));
+			return (TMember)memberWithTrimmedNextToken.WithModifiers(TokenList(keywordTokens));
 		}
 
 		var leadingTrivia = firstAccessibilityIndex >= 0 ? modifiers[firstAccessibilityIndex].LeadingTrivia : modifiers[0].LeadingTrivia;
@@ -85,7 +99,7 @@ static class DeclarationModifiers
 			editedModifiers.Add(firstAccessibilityIndex < 0 && index is 0 ? modifiers[index].WithLeadingTrivia(TriviaList()) : modifiers[index]);
 		}
 
-		return property.WithModifiers(TokenList(editedModifiers));
+		return (TMember)member.WithModifiers(TokenList(editedModifiers));
 	}
 
 	static List<SyntaxToken> CreateKeywordTokens(SyntaxKind[] kinds, SyntaxTriviaList leadingTrivia, SyntaxTriviaList trailingTrivia)

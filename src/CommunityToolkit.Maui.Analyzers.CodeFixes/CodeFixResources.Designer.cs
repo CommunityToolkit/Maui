@@ -158,5 +158,68 @@ namespace CommunityToolkit.Maui.Analyzers {
                 return ResourceManager.GetString("UseObservablePropertyTitle", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Rename the attached property to '{0}'.
+        /// </summary>
+        internal static string CapitalizeAttachedPropertyNameTitle {
+            get {
+                return ResourceManager.GetString("CapitalizeAttachedPropertyNameTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove {0} to use its default.
+        /// </summary>
+        internal static string RemoveInvalidAttachedPropertySettingTitle {
+            get {
+                return ResourceManager.GetString("RemoveInvalidAttachedPropertySettingTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Use the equivalent accessibility for a static class.
+        /// </summary>
+        internal static string UseEquivalentStaticHostAccessibilityTitle {
+            get {
+                return ResourceManager.GetString("UseEquivalentStaticHostAccessibilityTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove the duplicate attached property '{0}'.
+        /// </summary>
+        internal static string RemoveDuplicateAttachedPropertyTitle {
+            get {
+                return ResourceManager.GetString("RemoveDuplicateAttachedPropertyTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Make '{0}' partial.
+        /// </summary>
+        internal static string MakeAttachedPropertyRecordHostPartialTitle {
+            get {
+                return ResourceManager.GetString("MakeAttachedPropertyRecordHostPartialTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Set {0} to {1}.
+        /// </summary>
+        internal static string LowerAttachedAccessorAccessibilityTitle {
+            get {
+                return ResourceManager.GetString("LowerAttachedAccessorAccessibilityTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Make '{0}' public.
+        /// </summary>
+        internal static string MakeAttachedPropertyTypePublicTitle {
+            get {
+                return ResourceManager.GetString("MakeAttachedPropertyTypePublicTitle", resourceCulture);
+            }
+        }
     }
 }
