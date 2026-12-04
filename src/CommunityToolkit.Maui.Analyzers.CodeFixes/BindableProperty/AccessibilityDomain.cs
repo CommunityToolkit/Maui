@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis;
 namespace CommunityToolkit.Maui.Analyzers.BindableProperty;
 
 /// <summary>
-/// Answers whether a member with a given accessibility can have a given type without error CS0053 (inconsistent accessibility).
+/// Decides whether a member with a given accessibility can have a given type without error CS0053 (inconsistent accessibility).
 /// </summary>
 static class AccessibilityDomain
 {
