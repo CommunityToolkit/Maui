@@ -215,7 +215,7 @@ public class CallbackCodeFixTests
 			BatchFixedCode = containingMemberFixedSource,
 			CodeActionEquivalenceKey = "MCTSG010:GenerateMethod",
 			CompilerDiagnostics = CompilerDiagnostics.None,
-			CodeFixTestBehaviors = CodeFixTestBehaviors.SkipFixAllInProjectCheck | CodeFixTestBehaviors.SkipFixAllInSolutionCheck | CodeFixTestBehaviors.SkipFixAllInDocumentCheck,
+			CodeFixTestBehaviors = CodeFixTestBehaviors.SkipFixAllInProjectCheck | CodeFixTestBehaviors.SkipFixAllInSolutionCheck,
 		};
 		test.FixedState.MarkupHandling = MarkupMode.Allow;
 		test.BatchFixedState.MarkupHandling = MarkupMode.Allow;
@@ -227,7 +227,7 @@ public class CallbackCodeFixTests
 	[InlineData("")]
 	[InlineData("tr-TR")]
 	[InlineData("az-Latn-AZ")]
-	public async Task GenerateMethod_FixAllInContainingType_FixesOnlyThePartOfThePartialTypeInTheDocument(string cultureName)
+	public async Task GenerateMethod_FixAllInContainingType_AddsOneMethodToAPartialTypeSplitOverTwoDocuments(string cultureName)
 	{
 		const string firstPath = "/0/Test0.cs";
 		const string secondPath = "/0/Test1.cs";
@@ -238,22 +238,25 @@ public class CallbackCodeFixTests
 		var secondSource = CreatePartialHostPart(otherDeclaration, MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""), "SecondSize");
 		var firstFixedSource = CreatePartialHostPart(declaration, "PropertyChangedMethodName = nameof(OnSizeChanged)", "FirstSize", method);
 		var secondUnfixedSource = CreatePartialHostPart(otherDeclaration, "PropertyChangedMethodName = \"OnSizeChanged\"", "SecondSize");
+		var secondBatchFixedSource = CreatePartialHostPart(otherDeclaration, "PropertyChangedMethodName = nameof(OnSizeChanged)", "SecondSize");
 
 		var test = new BindablePropertyCodeFixTest<ContainingScopeCodeFixProvider<ContainingTypeScope>>(cultureName)
 		{
 			CodeActionEquivalenceKey = "MCTSG010:GenerateMethod",
 			CompilerDiagnostics = CompilerDiagnostics.None,
-			CodeFixTestBehaviors = CodeFixTestBehaviors.SkipFixAllInProjectCheck | CodeFixTestBehaviors.SkipFixAllInSolutionCheck | CodeFixTestBehaviors.SkipFixAllInDocumentCheck,
+			CodeFixTestBehaviors = CodeFixTestBehaviors.SkipFixAllInProjectCheck | CodeFixTestBehaviors.SkipFixAllInSolutionCheck,
 		};
 		test.TestState.Sources.Add((firstPath, firstSource));
 		test.TestState.Sources.Add((secondPath, secondSource));
 		test.FixedState.Sources.Add((firstPath, firstFixedSource));
 		test.FixedState.Sources.Add((secondPath, secondUnfixedSource));
 		test.BatchFixedState.Sources.Add((firstPath, firstFixedSource));
-		test.BatchFixedState.Sources.Add((secondPath, secondUnfixedSource));
+		test.BatchFixedState.Sources.Add((secondPath, secondBatchFixedSource));
 		test.FixedState.MarkupHandling = MarkupMode.Allow;
 		test.BatchFixedState.MarkupHandling = MarkupMode.Allow;
 		await test.RunInCultureAsync(TestContext.Current.CancellationToken);
+
+		AssertSourcesBuildCleanly(cultureName, [new UserSourceFile(firstPath, firstFixedSource), new UserSourceFile(secondPath, secondBatchFixedSource)]);
 	}
 
 	public interface IContainingScope
@@ -421,6 +424,12 @@ public class CallbackCodeFixTests
 			"Make 'OnTextChanged' static and read the instance from 'bindable'"
 		},
 		{
+			"host named like a keyword gets a local with an @ prefix",
+			CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), $"\n{captionProperty}\n\t{instanceChangedSignature} => Caption = (string)newValue;\n", declaration: "public partial class Switch : View"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n{captionProperty}\n\tstatic {instanceChangedSignature}\n\t{{\n\t\tvar @switch = (Switch)bindable;\n\t\t@switch.Caption = (string)newValue;\n\t}}\n", declaration: "public partial class Switch : View"),
+			"Make 'OnTextChanged' static and read the instance from 'bindable'"
+		},
+		{
 			"local name that is taken",
 			CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), $"\n{captionProperty}\n\t{instanceChangedSignature}\n\t{{\n\t\tvar host = 1;\n\t\tCaption = host.ToString();\n\t}}\n"),
 			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n{captionProperty}\n\tstatic {instanceChangedSignature}\n\t{{\n\t\tvar host2 = (Host)bindable;\n\t\tvar host = 1;\n\t\thost2.Caption = host.ToString();\n\t}}\n"),
@@ -530,6 +539,17 @@ public class CallbackCodeFixTests
 	[CultureMemberData(nameof(MakeStaticNoFixRows))]
 	public Task MakeStatic_OffersNoFix(string cultureName, string _, string source) =>
 		VerifyCallbackNoFixAsync(cultureName, source);
+
+	public static TheoryData<string, string> MakeStaticAndUseBindableNoFixRows => new()
+	{
+		{ "block body that uses no instance", CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), $"\n\t{instanceChangedSignature}\n\t{{\n\t\tSystem.Console.WriteLine(newValue);\n\t}}\n") },
+		{ "instance member used only inside nameof", CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), $"\n{captionProperty}\n\t{instanceChangedSignature} => System.Console.WriteLine(nameof(Caption));\n") },
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(MakeStaticAndUseBindableNoFixRows))]
+	public Task MakeStaticAndUseBindable_OffersNoFixWhenTheBodyUsesNoInstance(string cultureName, string _, string source) =>
+		VerifyCallbackNoFixAsync(cultureName, source, equivalenceKey: "MCTSG011:MakeStaticAndUseBindable");
 
 	public static TheoryData<string, string, string, string> UseDelegateSignatureRows => new()
 	{

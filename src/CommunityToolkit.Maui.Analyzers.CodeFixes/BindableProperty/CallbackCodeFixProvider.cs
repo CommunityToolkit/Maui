@@ -317,7 +317,7 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 				if (await location.Document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false) is not SyntaxNode root
 					|| await location.Document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false) is not SemanticModel semanticModel
 					|| root.FindNode(location.Location.SourceSpan) is not SimpleNameSyntax name
-					|| IsInsideNameof(name))
+					|| NameofSyntax.IsInsideNameof(name))
 				{
 					continue;
 				}
@@ -332,9 +332,6 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 
 		return false;
 	}
-
-	static bool IsInsideNameof(SyntaxNode node) =>
-		node.Ancestors().OfType<InvocationExpressionSyntax>().Any(static invocation => invocation.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" });
 
 	static MethodDeclarationSyntax AddStatic(MethodDeclarationSyntax method)
 	{
@@ -491,7 +488,7 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		var position = method.SpanStart;
 		var castTypeTexts = retypedIndexes.ToDictionary(index => symbol.Parameters[index].Name, index => method.ParameterList.Parameters[index].Type?.ToString() ?? string.Empty, StringComparer.Ordinal);
 		var uses = retypedIndexes.SelectMany(index => FindUses(semanticModel, body, symbol.Parameters[index]))
-			.Where(use => !IsInsideNameof(use) && !IsAlreadyCastTo(use, castTypeTexts[use.Identifier.ValueText]))
+			.Where(use => !NameofSyntax.IsInsideNameof(use) && !IsAlreadyCastTo(use, castTypeTexts[use.Identifier.ValueText]))
 			.ToList();
 		var methodWithCasts = method.ReplaceNodes(uses, (original, _) => ParseExpression($"(({castTypeTexts[original.Identifier.ValueText]}){original.WithoutTrivia()})").WithTriviaFrom(original));
 

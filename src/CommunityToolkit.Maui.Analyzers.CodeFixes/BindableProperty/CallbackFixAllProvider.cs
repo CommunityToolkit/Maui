@@ -15,9 +15,10 @@ sealed class CallbackFixAllProvider : FixAllProvider
 
 	static readonly FixAllProvider generateMethodsProvider = FixAllProvider.Create(static async (fixAllContext, document, diagnostics) =>
 	{
-		var scopeDiagnostics = fixAllContext.Scope is FixAllScope.Project or FixAllScope.Solution
-			? (await fixAllContext.GetAllDiagnosticsAsync(document.Project).ConfigureAwait(false)).Where(static diagnostic => diagnostic.Id == BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound.Id).ToImmutableArray()
-			: diagnostics;
+		// A containing type covers every part of a partial type, and the parts can sit in other documents, so each method's one owner is picked from the whole project.
+		var scopeDiagnostics = fixAllContext.Scope is FixAllScope.Document or FixAllScope.ContainingMember
+			? diagnostics
+			: (await fixAllContext.GetAllDiagnosticsAsync(document.Project).ConfigureAwait(false)).Where(static diagnostic => diagnostic.Id == BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound.Id).ToImmutableArray();
 		return await CallbackCodeFixProvider.GenerateMethodsAsync(document, diagnostics, scopeDiagnostics, fixAllContext.CancellationToken).ConfigureAwait(false);
 	});
 

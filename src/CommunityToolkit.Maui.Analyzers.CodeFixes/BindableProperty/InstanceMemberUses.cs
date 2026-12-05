@@ -30,7 +30,7 @@ sealed class InstanceMemberUses
 		var usesBase = false;
 		foreach (var node in body.DescendantNodes())
 		{
-			if (IsInsideNameof(node, body))
+			if (NameofSyntax.IsInsideNameof(node))
 			{
 				continue;
 			}
@@ -51,9 +51,6 @@ sealed class InstanceMemberUses
 
 		return new InstanceMemberUses(nodes, usesBase);
 	}
-
-	static bool IsInsideNameof(SyntaxNode node, SyntaxNode body) =>
-		node.AncestorsAndSelf().TakeWhile(ancestor => ancestor != body).OfType<InvocationExpressionSyntax>().Any(static invocation => invocation.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" });
 
 	// The right side of a member access, a named argument and an object initializer member are looked up inside something else, not in the method's scope.
 	static bool IsLookedUpInScope(SimpleNameSyntax name) => name.Parent switch
