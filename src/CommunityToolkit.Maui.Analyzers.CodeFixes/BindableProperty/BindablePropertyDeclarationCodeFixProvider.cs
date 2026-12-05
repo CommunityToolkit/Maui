@@ -16,6 +16,7 @@ namespace CommunityToolkit.Maui.Analyzers.BindableProperty;
 public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 {
 	const string defaultValueCreatorArgumentName = "DefaultValueCreatorMethodName";
+	const string defaultValueArgumentName = "DefaultValue";
 
 	public override ImmutableArray<string> FixableDiagnosticIds { get; } =
 	[
@@ -43,6 +44,7 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 		{
 			if (FindProperty(root, diagnostic) is not PropertyDeclarationSyntax property)
 			{
+				RegisterAttachedDefaultValueFixes(context, diagnostic, root, semanticModel);
 				continue;
 			}
 
@@ -63,6 +65,61 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 					diagnostic);
 			}
 		}
+	}
+
+	// MCTSG022 on an attached property is reported at its attribute, because no property declaration exists to carry an initializer.
+	static void RegisterAttachedDefaultValueFixes(CodeFixContext context, Diagnostic diagnostic, SyntaxNode root, SemanticModel semanticModel)
+	{
+		if (diagnostic.Id is not "MCTSG022" || FindAttachedAttribute(root, diagnostic, semanticModel, context.CancellationToken) is not AttributeSyntax attribute)
+		{
+			return;
+		}
+
+		var propertyName = GetAttachedPropertyName(attribute, semanticModel, context.CancellationToken);
+		foreach (var equivalenceKey in GetAttachedDefaultValueEquivalenceKeys())
+		{
+			var argumentName = GetAttachedArgumentName(equivalenceKey);
+			if (!HasNamedArgument(attribute, argumentName))
+			{
+				continue;
+			}
+
+			var titleFormat = equivalenceKey is BindablePropertyEquivalenceKeys.RemoveDefaultValue ? CodeFixResources.RemoveDefaultValueOfAttachedPropertyTitle : CodeFixResources.RemoveCreatorOfAttachedPropertyTitle;
+			context.RegisterCodeFix(
+				CodeAction.Create(
+					string.Format(CultureInfo.CurrentCulture, titleFormat, propertyName),
+					cancellationToken => SyntaxEditorFixAllProvider.EditDocumentAsync(context.Document, [diagnostic], equivalenceKey, ApplyFix, cancellationToken),
+					equivalenceKey),
+				diagnostic);
+		}
+	}
+
+	static string[] GetAttachedDefaultValueEquivalenceKeys() => [BindablePropertyEquivalenceKeys.RemoveDefaultValue, BindablePropertyEquivalenceKeys.RemoveCreator];
+
+	static string GetAttachedArgumentName(string equivalenceKey) => equivalenceKey is BindablePropertyEquivalenceKeys.RemoveDefaultValue ? defaultValueArgumentName : defaultValueCreatorArgumentName;
+
+	static bool HasNamedArgument(AttributeSyntax attribute, string argumentName) =>
+		attribute.ArgumentList?.Arguments.Any(argument => string.Equals(argument.NameEquals?.Name.Identifier.ValueText, argumentName, StringComparison.Ordinal)) is true;
+
+	static AttributeSyntax? FindAttachedAttribute(SyntaxNode root, Diagnostic diagnostic, SemanticModel semanticModel, CancellationToken cancellationToken)
+	{
+		var attribute = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true).FirstAncestorOrSelf<AttributeSyntax>();
+		return attribute is not null && SymbolMatching.IsNamedType(semanticModel.GetSymbolInfo(attribute, cancellationToken).Symbol?.ContainingType?.OriginalDefinition, SymbolMatching.AttachedBindablePropertyAttributeMetadataName) ? attribute : null;
+	}
+
+	static string GetAttachedPropertyName(AttributeSyntax attribute, SemanticModel semanticModel, CancellationToken cancellationToken) =>
+		attribute.ArgumentList?.Arguments.FirstOrDefault() is AttributeArgumentSyntax { Expression: ExpressionSyntax nameExpression } && semanticModel.GetConstantValue(nameExpression, cancellationToken).Value is string name ? name : string.Empty;
+
+	static void ApplyAttachedDefaultValueFix(DocumentFixSession session, Diagnostic diagnostic)
+	{
+		if (!GetAttachedDefaultValueEquivalenceKeys().Contains(session.EquivalenceKey)
+			|| FindAttachedAttribute(session.OriginalRoot, diagnostic, session.SemanticModel, session.CancellationToken) is not AttributeSyntax attribute)
+		{
+			return;
+		}
+
+		var argumentName = GetAttachedArgumentName(session.EquivalenceKey);
+		session.Editor.ReplaceNode(attribute, (node, _) => AttributeEditing.TryRemoveNamedArgument((AttributeSyntax)node, argumentName, out var attributeWithoutArgument) ? attributeWithoutArgument : node);
 	}
 
 	static string[] GetEquivalenceKeys(string diagnosticId) => diagnosticId switch
@@ -237,9 +294,18 @@ public sealed class BindablePropertyDeclarationCodeFixProvider : CodeFixProvider
 
 	static void ApplyFix(DocumentFixSession session, Diagnostic diagnostic)
 	{
-		if (!BindablePropertyEquivalenceKeys.IsKeyOfDiagnostic(session.EquivalenceKey, diagnostic.Id)
-			|| FindProperty(session.OriginalRoot, diagnostic) is not PropertyDeclarationSyntax property
-			|| !IsFixApplicable(session.EquivalenceKey, property, session.SemanticModel, session.CancellationToken))
+		if (!BindablePropertyEquivalenceKeys.IsKeyOfDiagnostic(session.EquivalenceKey, diagnostic.Id))
+		{
+			return;
+		}
+
+		if (FindProperty(session.OriginalRoot, diagnostic) is not PropertyDeclarationSyntax property)
+		{
+			ApplyAttachedDefaultValueFix(session, diagnostic);
+			return;
+		}
+
+		if (!IsFixApplicable(session.EquivalenceKey, property, session.SemanticModel, session.CancellationToken))
 		{
 			return;
 		}

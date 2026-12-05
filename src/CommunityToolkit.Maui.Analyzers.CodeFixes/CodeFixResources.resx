@@ -119,4 +119,16 @@
   <data name="MakeCallbackInternalTitle" xml:space="preserve">
     <value>Make '{0}' internal</value>
   </data>
+  <data name="ReturnCopyOfSharedStaticInstanceTitle" xml:space="preserve">
+    <value>Return a copy of '{0}'</value>
+    <comment>{0} is the static field or property that every object shares.</comment>
+  </data>
+  <data name="RemoveDefaultValueOfAttachedPropertyTitle" xml:space="preserve">
+    <value>Remove DefaultValue from the attached property '{0}'</value>
+    <comment>{0} is the name of the attached property.</comment>
+  </data>
+  <data name="RemoveCreatorOfAttachedPropertyTitle" xml:space="preserve">
+    <value>Remove DefaultValueCreatorMethodName from the attached property '{0}' to use its DefaultValue</value>
+    <comment>{0} is the name of the attached property.</comment>
+  </data>
 </root>

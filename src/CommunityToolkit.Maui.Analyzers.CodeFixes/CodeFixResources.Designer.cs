@@ -124,6 +124,33 @@ namespace CommunityToolkit.Maui.Analyzers {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Return a copy of '{0}'.
+        /// </summary>
+        internal static string ReturnCopyOfSharedStaticInstanceTitle {
+            get {
+                return ResourceManager.GetString("ReturnCopyOfSharedStaticInstanceTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove DefaultValue from the attached property '{0}'.
+        /// </summary>
+        internal static string RemoveDefaultValueOfAttachedPropertyTitle {
+            get {
+                return ResourceManager.GetString("RemoveDefaultValueOfAttachedPropertyTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove DefaultValueCreatorMethodName from the attached property '{0}' to use its DefaultValue.
+        /// </summary>
+        internal static string RemoveCreatorOfAttachedPropertyTitle {
+            get {
+                return ResourceManager.GetString("RemoveCreatorOfAttachedPropertyTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Make '{0}' {1}.
         /// </summary>
         internal static string MakeBindablePropertyAccessibleTitle {

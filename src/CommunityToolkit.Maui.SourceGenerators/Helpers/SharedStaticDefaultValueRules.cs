@@ -80,23 +80,28 @@ static class SharedStaticDefaultValueRules
 		}
 
 		var sharedReference = GetSharedStaticReferenceThroughParenthesesAndConversions(initializerOperation);
-		return sharedReference is null ? null : CreateDiagnostic(sharedReference, propertyName, "used as its initializer");
+		return sharedReference is null ? null : CreateDiagnostic(sharedReference, propertyName, "used as its initializer", sharedReference.Syntax.GetLocation(), additionalLocations: []);
 	}
 
+	/// <summary>
+	/// The diagnostic is reported at the creator argument of the attribute, which lies inside the declaration that the analyzer is looking at, so IDEs and test harnesses treat it as local.
+	/// The returned expression, which can be in another type or file, is its additional location, and the code fix edits it there.
+	/// </summary>
 	public static IEnumerable<Diagnostic> GetCreatorDiagnostics(SemanticModel attributeSemanticModel, AttributeData attributeData, string propertyName, string creatorExpression, CancellationToken cancellationToken)
 	{
 		var creatorNameAsWritten = GetCreatorNameAsWritten(attributeData);
-		if (creatorNameAsWritten.Length is 0 || CallbackMethodResolver.FindDefaultValueCreator(attributeSemanticModel, attributeData, creatorExpression, cancellationToken) is not ISymbol creator)
+		var creatorArgumentLocation = (attributeData.ApplicationSyntaxReference?.GetSyntax(cancellationToken) as AttributeSyntax)?.ArgumentList?.Arguments
+			.FirstOrDefault(static argument => string.Equals(argument.NameEquals?.Name.Identifier.ValueText, creatorArgumentName, StringComparison.Ordinal))?.GetLocation();
+		if (creatorNameAsWritten.Length is 0 || creatorArgumentLocation is null || CallbackMethodResolver.FindDefaultValueCreator(attributeSemanticModel, attributeData, creatorExpression, cancellationToken) is not ISymbol creator)
 		{
 			return [];
 		}
 
-		var compilation = attributeSemanticModel.Compilation;
 		var clause = $"returned by the creator '{creatorNameAsWritten}'";
-		return FindReturnedValues(compilation, creator, new HashSet<ISymbol>(SymbolEqualityComparer.Default), cancellationToken)
+		return FindReturnedValues(attributeSemanticModel.Compilation, creator, new HashSet<ISymbol>(SymbolEqualityComparer.Default), cancellationToken)
 			.SelectMany(returnedValue => FindSharedStaticReferences(returnedValue))
 			.GroupBy(static reference => reference.Syntax)
-			.Select(group => CreateDiagnostic(group.First(), propertyName, clause))
+			.Select(group => CreateDiagnostic(group.First(), propertyName, clause, creatorArgumentLocation, [group.First().Syntax.GetLocation()]))
 			.ToList();
 	}
 
@@ -106,11 +111,11 @@ static class SharedStaticDefaultValueRules
 		return creatorArgument.Value is string creatorName ? creatorName.Trim() : string.Empty;
 	}
 
-	static Diagnostic CreateDiagnostic(IOperation sharedReference, string propertyName, string clause)
+	static Diagnostic CreateDiagnostic(IOperation sharedReference, string propertyName, string clause, Location location, IEnumerable<Location> additionalLocations)
 	{
 		var member = sharedReference is IFieldReferenceOperation fieldReference ? (ISymbol)fieldReference.Field : ((IPropertyReferenceOperation)sharedReference).Property;
 		var kind = member is IFieldSymbol ? "field" : "property";
-		return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DefaultValueIsSharedStaticInstance, sharedReference.Syntax.GetLocation(), propertyName, kind, $"{member.ContainingType.Name}.{member.Name}", clause);
+		return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DefaultValueIsSharedStaticInstance, location, additionalLocations, properties: null, propertyName, kind, $"{member.ContainingType.Name}.{member.Name}", clause);
 	}
 
 	static bool HasCompilerWrittenBackingField(IPropertySymbol property) =>

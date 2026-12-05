@@ -33,10 +33,10 @@ public class SharedStaticDefaultValueAnalyzerTests
 		$"{header}\npublic partial class Host : {baseType}\n{{\n{members}\n}}\n{otherTypes}";
 
 	static string CreateCreatorHost(string creatorAndStatics, string propertyType = "IList<View>", string creatorName = "CreateViews", string otherTypes = "") =>
-		CreateBindableHost($"\t[BindableProperty(DefaultValueCreatorMethodName = nameof({creatorName}))]\n\tpublic partial {propertyType} Views {{ get; set; }}\n\n{creatorAndStatics}", otherTypes);
+		CreateBindableHost($"\t[BindableProperty(«DefaultValueCreatorMethodName = nameof({creatorName})»)]\n\tpublic partial {propertyType} Views {{ get; set; }}\n\n{creatorAndStatics}", otherTypes);
 
 	static string CreateAttachedCreatorHost(string creatorAndStatics, string propertyType = "IList<View>", string creatorName = "CreateViews", string otherTypes = "") =>
-		$"{header}\n[AttachedBindableProperty<{propertyType}>(\"Views\", DefaultValueCreatorMethodName = nameof({creatorName}))]\npublic static partial class Host\n{{\n{creatorAndStatics}\n}}\n{otherTypes}";
+		$"{header}\n[AttachedBindableProperty<{propertyType}>(\"Views\", «DefaultValueCreatorMethodName = nameof({creatorName})»)]\npublic static partial class Host\n{{\n{creatorAndStatics}\n}}\n{otherTypes}";
 
 	static string CreateInitializerHost(string staticMembers, string initializer, string propertyType = "IList<View>", string otherTypes = "") =>
 		CreateBindableHost($"{staticMembers}\n\t[BindableProperty]\n\tpublic partial {propertyType} Views {{ get; set; }} = {initializer};", otherTypes);
@@ -45,39 +45,39 @@ public class SharedStaticDefaultValueAnalyzerTests
 
 	public static TheoryData<string, string> FlaggedCreators => new()
 	{
-		{ "expression body returns a static field", CreateCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => «SharedViews»;") },
-		{ "block body returns a static field", CreateCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable)\n\t{\n\t\treturn «SharedViews»;\n\t}") },
-		{ "static auto-property", CreateCreatorHost("\tstatic IList<View> SharedViews { get; } = new List<View>();\n\tstatic IList<View> CreateViews(BindableObject bindable) => «SharedViews»;") },
-		{ "static auto-property with a setter", CreateCreatorHost("\tstatic IList<View> SharedViews { get; set; } = new List<View>();\n\tstatic IList<View> CreateViews(BindableObject bindable) => «SharedViews»;") },
-		{ "static field that is not read-only", CreateCreatorHost("\tstatic IList<View> SharedViews = new List<View>();\n\tstatic IList<View> CreateViews(BindableObject bindable) => «SharedViews»;") },
-		{ "object return type", CreateCreatorHost(sharedListField + "\tstatic object CreateViews(BindableObject bindable) => «SharedViews»;") },
-		{ "static of another class", CreateCreatorHost("\tstatic IList<View> CreateViews(BindableObject bindable) => «Defaults.Views»;", otherTypes: "\npublic static class Defaults\n{\n\tpublic static IList<View> Views { get; } = new List<View>();\n}\n") },
-		{ "static array", CreateCreatorHost("\tstatic readonly View[] SharedViews = [];\n\tstatic View[] CreateViews(BindableObject bindable) => «SharedViews»;", "View[]") },
-		{ "static dictionary", CreateCreatorHost("\tstatic readonly Dictionary<string, int> SharedMap = [];\n\tstatic Dictionary<string, int> CreateViews(BindableObject bindable) => «SharedMap»;", "Dictionary<string, int>") },
-		{ "one branch of a conditional", CreateCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => bindable is not null ? «SharedViews» : [];") },
-		{ "other branch of a conditional", CreateCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => bindable is null ? [] : «SharedViews»;") },
-		{ "null-coalescing operand", CreateCreatorHost(sharedListField + "\tIList<View>? Own { get; set; }\n\tstatic IList<View> CreateViews(BindableObject bindable) => ((Host)bindable).Own ?? «SharedViews»;") },
-		{ "first null-coalescing operand", CreateCreatorHost("\tstatic IList<View>? Maybe;\n\tstatic IList<View> CreateViews(BindableObject bindable) => «Maybe» ?? [];") },
-		{ "switch expression arm", CreateCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => bindable switch\n\t{\n\t\tHost => «SharedViews»,\n\t\t_ => []\n\t};") },
-		{ "parentheses and a cast", CreateCreatorHost(sharedListField + "\tstatic object CreateViews(BindableObject bindable) => (IList<View>)(«SharedViews»);") },
-		{ "null-forgiving operator", CreateCreatorHost("\tstatic IList<View>? Maybe;\n\tstatic IList<View> CreateViews(BindableObject bindable) => «Maybe»!;") },
-		{ "one of several returns", CreateCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable)\n\t{\n\t\tif (bindable is null)\n\t\t{\n\t\t\treturn «SharedViews»;\n\t\t}\n\n\t\treturn [];\n\t}") },
-		{ "BindableObject-typed static", CreateCreatorHost("\tstatic readonly Style SharedStyle = new(typeof(Label));\n\tstatic Style CreateStyle(BindableObject bindable) => «SharedStyle»;", "Style", "CreateStyle") },
-		{ "Brush-typed static", CreateCreatorHost("\tstatic readonly Brush SharedBrush = new SolidColorBrush(Colors.Red);\n\tstatic Brush CreateBrush(BindableObject bindable) => «SharedBrush»;", "Brush", "CreateBrush") },
-		{ "qualified nameof", CreateCreatorHost("", creatorName: "Defaults.CreateViews", otherTypes: "\npublic static class Defaults\n{\n\tstatic readonly IList<View> SharedViews = new List<View>();\n\n\tpublic static IList<View> CreateViews(BindableObject bindable) => «SharedViews»;\n}\n") },
-		{ "creator in a base class", CreateBindableHost("\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateViews))]\n\tpublic partial IList<View> Views { get; set; }", "\npublic partial class BaseHost : View\n{\n\tstatic readonly IList<View> SharedViews = new List<View>();\n\n\tinternal static IList<View> CreateViews(BindableObject bindable) => «SharedViews»;\n}\n").Replace("public partial class Host : View", "public partial class Host : BaseHost", StringComparison.Ordinal) },
-		{ "creator in another partial declaration", CreateCreatorHost("", otherTypes: "\npublic partial class Host\n{\n\tstatic readonly IList<View> SharedViews = new List<View>();\n\n\tstatic IList<View> CreateViews(BindableObject bindable) => «SharedViews»;\n}\n") },
-		{ "nested type with a method of the same name", CreateCreatorHost("\tclass Nested\n\t{\n\t\tinternal static IList<View> CreateViews(BindableObject bindable) => new List<View>();\n\t}\n\n" + sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => «SharedViews»;") },
-		{ "anonymous method in a delegate field", CreateCreatorHost(sharedListField + "\tstatic readonly BindableProperty.CreateDefaultValueDelegate CreateViews = delegate (BindableObject bindable)\n\t{\n\t\treturn «SharedViews»;\n\t};") },
-		{ "lambda in a delegate field", CreateCreatorHost(sharedListField + "\tstatic readonly BindableProperty.CreateDefaultValueDelegate CreateViews = _ => «SharedViews»;") },
-		{ "method group in a delegate field", CreateCreatorHost(sharedListField + "\tstatic IList<View> Create(BindableObject bindable) => «SharedViews»;\n\tstatic readonly BindableProperty.CreateDefaultValueDelegate CreateViews = Create;") },
-		{ "expression-bodied delegate property", CreateCreatorHost(sharedListField + "\tstatic BindableProperty.CreateDefaultValueDelegate CreateViews => _ => «SharedViews»;") },
-		{ "creator named by a string", CreateBindableHost("\t[BindableProperty(DefaultValueCreatorMethodName = \"CreateViews\")]\n\tpublic partial IList<View> Views { get; set; }\n\n" + sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => «SharedViews»;") },
-		{ "creator named through a dotted string", CreateBindableHost("\t[BindableProperty(DefaultValueCreatorMethodName = \"Defaults.CreateViews\")]\n\tpublic partial IList<View> Views { get; set; }", "\npublic static class Defaults\n{\n\tstatic readonly IList<View> SharedViews = new List<View>();\n\n\tpublic static IList<View> CreateViews(BindableObject bindable) => «SharedViews»;\n}\n") },
-		{ "attached property, expression body", CreateAttachedCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => «SharedViews»;") },
-		{ "attached property, qualified nameof", CreateAttachedCreatorHost("", creatorName: "Defaults.CreateViews", otherTypes: "\npublic static class Defaults\n{\n\tstatic readonly IList<View> SharedViews = new List<View>();\n\n\tpublic static IList<View> CreateViews(BindableObject bindable) => «SharedViews»;\n}\n") },
-		{ "attached property, delegate field", CreateAttachedCreatorHost(sharedListField + "\tstatic readonly BindableProperty.CreateDefaultValueDelegate CreateViews = _ => «SharedViews»;") },
-		{ "attached property, BindableObject-typed static", CreateAttachedCreatorHost("\tstatic readonly Style SharedStyle = new(typeof(Label));\n\tstatic Style CreateStyle(BindableObject bindable) => «SharedStyle»;", "Style", "CreateStyle") },
+		{ "expression body returns a static field", CreateCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => ‹SharedViews›;") },
+		{ "block body returns a static field", CreateCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable)\n\t{\n\t\treturn ‹SharedViews›;\n\t}") },
+		{ "static auto-property", CreateCreatorHost("\tstatic IList<View> SharedViews { get; } = new List<View>();\n\tstatic IList<View> CreateViews(BindableObject bindable) => ‹SharedViews›;") },
+		{ "static auto-property with a setter", CreateCreatorHost("\tstatic IList<View> SharedViews { get; set; } = new List<View>();\n\tstatic IList<View> CreateViews(BindableObject bindable) => ‹SharedViews›;") },
+		{ "static field that is not read-only", CreateCreatorHost("\tstatic IList<View> SharedViews = new List<View>();\n\tstatic IList<View> CreateViews(BindableObject bindable) => ‹SharedViews›;") },
+		{ "object return type", CreateCreatorHost(sharedListField + "\tstatic object CreateViews(BindableObject bindable) => ‹SharedViews›;") },
+		{ "static of another class", CreateCreatorHost("\tstatic IList<View> CreateViews(BindableObject bindable) => ‹Defaults.Views›;", otherTypes: "\npublic static class Defaults\n{\n\tpublic static IList<View> Views { get; } = new List<View>();\n}\n") },
+		{ "static array", CreateCreatorHost("\tstatic readonly View[] SharedViews = [];\n\tstatic View[] CreateViews(BindableObject bindable) => ‹SharedViews›;", "View[]") },
+		{ "static dictionary", CreateCreatorHost("\tstatic readonly Dictionary<string, int> SharedMap = [];\n\tstatic Dictionary<string, int> CreateViews(BindableObject bindable) => ‹SharedMap›;", "Dictionary<string, int>") },
+		{ "one branch of a conditional", CreateCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => bindable is not null ? ‹SharedViews› : [];") },
+		{ "other branch of a conditional", CreateCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => bindable is null ? [] : ‹SharedViews›;") },
+		{ "null-coalescing operand", CreateCreatorHost(sharedListField + "\tIList<View>? Own { get; set; }\n\tstatic IList<View> CreateViews(BindableObject bindable) => ((Host)bindable).Own ?? ‹SharedViews›;") },
+		{ "first null-coalescing operand", CreateCreatorHost("\tstatic IList<View>? Maybe;\n\tstatic IList<View> CreateViews(BindableObject bindable) => ‹Maybe› ?? [];") },
+		{ "switch expression arm", CreateCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => bindable switch\n\t{\n\t\tHost => ‹SharedViews›,\n\t\t_ => []\n\t};") },
+		{ "parentheses and a cast", CreateCreatorHost(sharedListField + "\tstatic object CreateViews(BindableObject bindable) => (IList<View>)(‹SharedViews›);") },
+		{ "null-forgiving operator", CreateCreatorHost("\tstatic IList<View>? Maybe;\n\tstatic IList<View> CreateViews(BindableObject bindable) => ‹Maybe›!;") },
+		{ "one of several returns", CreateCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable)\n\t{\n\t\tif (bindable is null)\n\t\t{\n\t\t\treturn ‹SharedViews›;\n\t\t}\n\n\t\treturn [];\n\t}") },
+		{ "BindableObject-typed static", CreateCreatorHost("\tstatic readonly Style SharedStyle = new(typeof(Label));\n\tstatic Style CreateStyle(BindableObject bindable) => ‹SharedStyle›;", "Style", "CreateStyle") },
+		{ "Brush-typed static", CreateCreatorHost("\tstatic readonly Brush SharedBrush = new SolidColorBrush(Colors.Red);\n\tstatic Brush CreateBrush(BindableObject bindable) => ‹SharedBrush›;", "Brush", "CreateBrush") },
+		{ "qualified nameof", CreateCreatorHost("", creatorName: "Defaults.CreateViews", otherTypes: "\npublic static class Defaults\n{\n\tstatic readonly IList<View> SharedViews = new List<View>();\n\n\tpublic static IList<View> CreateViews(BindableObject bindable) => ‹SharedViews›;\n}\n") },
+		{ "creator in a base class", CreateBindableHost("\t[BindableProperty(«DefaultValueCreatorMethodName = nameof(CreateViews)»)]\n\tpublic partial IList<View> Views { get; set; }", "\npublic partial class BaseHost : View\n{\n\tstatic readonly IList<View> SharedViews = new List<View>();\n\n\tinternal static IList<View> CreateViews(BindableObject bindable) => ‹SharedViews›;\n}\n").Replace("public partial class Host : View", "public partial class Host : BaseHost", StringComparison.Ordinal) },
+		{ "creator in another partial declaration", CreateCreatorHost("", otherTypes: "\npublic partial class Host\n{\n\tstatic readonly IList<View> SharedViews = new List<View>();\n\n\tstatic IList<View> CreateViews(BindableObject bindable) => ‹SharedViews›;\n}\n") },
+		{ "nested type with a method of the same name", CreateCreatorHost("\tclass Nested\n\t{\n\t\tinternal static IList<View> CreateViews(BindableObject bindable) => new List<View>();\n\t}\n\n" + sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => ‹SharedViews›;") },
+		{ "anonymous method in a delegate field", CreateCreatorHost(sharedListField + "\tstatic readonly BindableProperty.CreateDefaultValueDelegate CreateViews = delegate (BindableObject bindable)\n\t{\n\t\treturn ‹SharedViews›;\n\t};") },
+		{ "lambda in a delegate field", CreateCreatorHost(sharedListField + "\tstatic readonly BindableProperty.CreateDefaultValueDelegate CreateViews = _ => ‹SharedViews›;") },
+		{ "method group in a delegate field", CreateCreatorHost(sharedListField + "\tstatic IList<View> Create(BindableObject bindable) => ‹SharedViews›;\n\tstatic readonly BindableProperty.CreateDefaultValueDelegate CreateViews = Create;") },
+		{ "expression-bodied delegate property", CreateCreatorHost(sharedListField + "\tstatic BindableProperty.CreateDefaultValueDelegate CreateViews => _ => ‹SharedViews›;") },
+		{ "creator named by a string", CreateBindableHost("\t[BindableProperty(«DefaultValueCreatorMethodName = \"CreateViews\"»)]\n\tpublic partial IList<View> Views { get; set; }\n\n" + sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => ‹SharedViews›;") },
+		{ "creator named through a dotted string", CreateBindableHost("\t[BindableProperty(«DefaultValueCreatorMethodName = \"Defaults.CreateViews\"»)]\n\tpublic partial IList<View> Views { get; set; }", "\npublic static class Defaults\n{\n\tstatic readonly IList<View> SharedViews = new List<View>();\n\n\tpublic static IList<View> CreateViews(BindableObject bindable) => ‹SharedViews›;\n}\n") },
+		{ "attached property, expression body", CreateAttachedCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => ‹SharedViews›;") },
+		{ "attached property, qualified nameof", CreateAttachedCreatorHost("", creatorName: "Defaults.CreateViews", otherTypes: "\npublic static class Defaults\n{\n\tstatic readonly IList<View> SharedViews = new List<View>();\n\n\tpublic static IList<View> CreateViews(BindableObject bindable) => ‹SharedViews›;\n}\n") },
+		{ "attached property, delegate field", CreateAttachedCreatorHost(sharedListField + "\tstatic readonly BindableProperty.CreateDefaultValueDelegate CreateViews = _ => ‹SharedViews›;") },
+		{ "attached property, BindableObject-typed static", CreateAttachedCreatorHost("\tstatic readonly Style SharedStyle = new(typeof(Label));\n\tstatic Style CreateStyle(BindableObject bindable) => ‹SharedStyle›;", "Style", "CreateStyle") },
 	};
 
 	public static TheoryData<string, string> FlaggedInitializers => new()
@@ -120,7 +120,7 @@ public class SharedStaticDefaultValueAnalyzerTests
 		{ "delegate field returns a new list", CreateCreatorHost("\tstatic readonly BindableProperty.CreateDefaultValueDelegate CreateViews = _ => new List<View>();") },
 		{ "attached property, new list", CreateAttachedCreatorHost("\tstatic IList<View> CreateViews(BindableObject bindable) => new List<View>();") },
 		{ "attached property, static through a local variable", CreateAttachedCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable)\n\t{\n\t\tvar local = SharedViews;\n\t\treturn local;\n\t}") },
-		{ "attached property, no creator", CreateAttachedCreatorHost(sharedListField).Replace(", DefaultValueCreatorMethodName = nameof(CreateViews)", string.Empty, StringComparison.Ordinal) },
+		{ "attached property, no creator", CreateAttachedCreatorHost(sharedListField).Replace(", «DefaultValueCreatorMethodName = nameof(CreateViews)»", string.Empty, StringComparison.Ordinal) },
 		{ "initializer is a new list", CreateInitializerHost(sharedListField, "new List<View>()") },
 		{ "initializer is a collection expression", CreateInitializerHost(sharedListField, "[]") },
 		{ "initializer is a static string", CreateInitializerHost("\tstatic readonly string DefaultText = \"Default\";\n", "DefaultText", "string") },
@@ -168,15 +168,17 @@ public class SharedStaticDefaultValueAnalyzerTests
 	[InlineData("az-Latn-AZ")]
 	public void TwoPropertiesSharingOneBadCreator_EachGetTheirOwnDiagnostic(string cultureName)
 	{
-		var (source, span) = ExtractMarkedSpan(CreateBindableHost("\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateViews))]\n\tpublic partial IList<View> Views { get; set; }\n\n\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateViews))]\n\tpublic partial IList<View> OtherViews { get; set; }\n\n" + sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => «SharedViews»;"));
+		var markedSource = CreateBindableHost("\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateViews))]\n\tpublic partial IList<View> Views { get; set; }\n\n\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateViews))]\n\tpublic partial IList<View> OtherViews { get; set; }\n\n" + sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => ‹SharedViews›;");
+		var (source, _, additionalSpan) = ExtractMarkedSpans(markedSource);
 
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
 		var diagnostics = result.AllDiagnostics.Where(static diagnostic => diagnostic.Id is ruleId).ToList();
 		Assert.Equal(2, diagnostics.Count);
-		Assert.All(diagnostics, diagnostic => Assert.Equal(span, diagnostic.LineSpan));
+		Assert.All(diagnostics, diagnostic => Assert.Equal([additionalSpan!.Value], diagnostic.AdditionalLocationSpans));
 		Assert.Contains(diagnostics, static diagnostic => diagnostic.Message.StartsWith("The default value of 'Views' ", StringComparison.Ordinal));
 		Assert.Contains(diagnostics, static diagnostic => diagnostic.Message.StartsWith("The default value of 'OtherViews' ", StringComparison.Ordinal));
+		Assert.NotEqual(diagnostics[0].LineSpan, diagnostics[1].LineSpan);
 	}
 
 	[Theory]
@@ -185,7 +187,7 @@ public class SharedStaticDefaultValueAnalyzerTests
 	[InlineData("az-Latn-AZ")]
 	public void CreatorWithTwoReturnsOfDifferentStatics_ReportsEachReturn(string cultureName)
 	{
-		var source = CreateCreatorHost("\tstatic readonly IList<View> First = new List<View>();\n\tstatic readonly IList<View> Second = new List<View>();\n\tstatic IList<View> CreateViews(BindableObject bindable)\n\t{\n\t\tif (bindable is null)\n\t\t{\n\t\t\treturn First;\n\t\t}\n\n\t\treturn Second;\n\t}"));
+		var source = CreateCreatorHost("\tstatic readonly IList<View> First = new List<View>();\n\tstatic readonly IList<View> Second = new List<View>();\n\tstatic IList<View> CreateViews(BindableObject bindable)\n\t{\n\t\tif (bindable is null)\n\t\t{\n\t\t\treturn First;\n\t\t}\n\n\t\treturn Second;\n\t}").Replace("«", string.Empty, StringComparison.Ordinal).Replace("»", string.Empty, StringComparison.Ordinal);
 
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
@@ -199,17 +201,17 @@ public class SharedStaticDefaultValueAnalyzerTests
 	[InlineData("")]
 	[InlineData("tr-TR")]
 	[InlineData("az-Latn-AZ")]
-	public void CreatorInAnotherFile_IsReportedInTheFileOfTheReturnedExpression(string cultureName)
+	public void CreatorInAnotherFile_IsReportedInTheFileOfTheAttributeAndPointsAtTheReturnedExpression(string cultureName)
 	{
-		var hostSource = CreateBindableHost("\t[BindableProperty(DefaultValueCreatorMethodName = nameof(Defaults.CreateViews))]\n\tpublic partial IList<View> Views { get; set; }");
-		const string defaultsPath = "Defaults.cs";
-		var (defaultsSource, span) = ExtractMarkedSpan($"{header}\npublic static class Defaults\n{{\n\tstatic readonly IList<View> SharedViews = new List<View>();\n\n\tpublic static IList<View> CreateViews(BindableObject bindable) => «SharedViews»;\n}}\n");
+		var (hostSource, hostSpan, _) = ExtractMarkedSpans(CreateBindableHost("\t[BindableProperty(«DefaultValueCreatorMethodName = nameof(Defaults.CreateViews)»)]\n\tpublic partial IList<View> Views { get; set; }"));
+		var (defaultsSource, _, defaultsSpan) = ExtractMarkedSpans($"{header}\npublic static class Defaults\n{{\n\tstatic readonly IList<View> SharedViews = new List<View>();\n\n\tpublic static IList<View> CreateViews(BindableObject bindable) => ‹SharedViews›;\n}}\n");
 
-		var result = GeneratedCodeCompilation.Run([new UserSourceFile(GeneratedCodeCompilation.DefaultSourceFilePath, hostSource), new UserSourceFile(defaultsPath, defaultsSource)], cultureName, TestContext.Current.CancellationToken);
+		var result = GeneratedCodeCompilation.Run([new UserSourceFile(GeneratedCodeCompilation.DefaultSourceFilePath, hostSource), new UserSourceFile("Defaults.cs", defaultsSource)], cultureName, TestContext.Current.CancellationToken);
 
 		var diagnostic = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is ruleId);
-		Assert.Equal(defaultsPath, diagnostic.FilePath);
-		Assert.Equal(span, diagnostic.LineSpan);
+		Assert.Equal(GeneratedCodeCompilation.DefaultSourceFilePath, diagnostic.FilePath);
+		Assert.Equal(hostSpan, (LinePositionSpan?)diagnostic.LineSpan);
+		Assert.Equal([defaultsSpan!.Value], diagnostic.AdditionalLocationSpans);
 	}
 
 	[Theory]
@@ -218,7 +220,7 @@ public class SharedStaticDefaultValueAnalyzerTests
 	[InlineData("az-Latn-AZ")]
 	public void Warning_CanBeSilencedByEditorConfigSeverityNone(string cultureName)
 	{
-		var (source, _) = ExtractMarkedSpan(CreateCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => «SharedViews»;"));
+		var (source, _, _) = ExtractMarkedSpans(CreateCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => ‹SharedViews›;"));
 
 		var reported = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 		var silenced = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, globalAnalyzerConfigText: $"dotnet_diagnostic.{ruleId}.severity = none");
@@ -231,10 +233,10 @@ public class SharedStaticDefaultValueAnalyzerTests
 	[InlineData("")]
 	[InlineData("tr-TR")]
 	[InlineData("az-Latn-AZ")]
-	public void Warning_CanBeSilencedWithPragmaAtTheReturnedExpression(string cultureName)
+	public void Warning_CanBeSilencedWithPragmaAtTheAttribute(string cultureName)
 	{
-		var (source, _) = ExtractMarkedSpan(CreateCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => «SharedViews»;"));
-		var sourceWithPragma = source.Replace("\tstatic IList<View> CreateViews", "#pragma warning disable MCTSG043\n\tstatic IList<View> CreateViews", StringComparison.Ordinal);
+		var (source, _, _) = ExtractMarkedSpans(CreateCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => ‹SharedViews›;"));
+		var sourceWithPragma = source.Replace("\t[BindableProperty(", "#pragma warning disable MCTSG043\n\t[BindableProperty(", StringComparison.Ordinal);
 
 		var result = GeneratedCodeCompilation.Run(sourceWithPragma, cultureName, TestContext.Current.CancellationToken);
 
@@ -243,29 +245,52 @@ public class SharedStaticDefaultValueAnalyzerTests
 
 	static void AssertReportedOnce(string cultureName, string scenario, string markedSource)
 	{
-		var (source, expectedSpan) = ExtractMarkedSpan(markedSource);
+		var (source, expectedSpan, expectedAdditionalSpan) = ExtractMarkedSpans(markedSource);
 
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
 		var diagnostic = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is ruleId);
 		Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
-		Assert.Equal(expectedSpan, diagnostic.LineSpan);
+		Assert.Equal(expectedSpan, (LinePositionSpan?)diagnostic.LineSpan);
+		Assert.Equal(expectedAdditionalSpan is LinePositionSpan additionalSpan ? [additionalSpan] : [], diagnostic.AdditionalLocationSpans ?? []);
 		Assert.True(result.AllDiagnostics.All(static diagnostic => diagnostic.Severity is not DiagnosticSeverity.Error), $"{scenario}: {string.Join(Environment.NewLine, result.AllDiagnostics.Where(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error).Select(static diagnostic => diagnostic.Text))}");
 	}
 
-	static void AssertNotReported(string cultureName, string scenario, string source)
+	static void AssertNotReported(string cultureName, string scenario, string markedSource)
 	{
+		var (source, _, _) = ExtractMarkedSpans(markedSource);
+
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is ruleId);
 		Assert.True(result.AllDiagnostics.All(static diagnostic => diagnostic.Severity is not DiagnosticSeverity.Error), $"{scenario}: {string.Join(Environment.NewLine, result.AllDiagnostics.Where(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error).Select(static diagnostic => diagnostic.Text))}");
 	}
 
-	static (string Source, LinePositionSpan Span) ExtractMarkedSpan(string markedSource)
+	/// <summary>
+	/// « and » mark the span of the diagnostic. ‹ and › mark its additional location, the returned expression. A source without a » has no primary span of interest.
+	/// </summary>
+	static (string Source, LinePositionSpan? Span, LinePositionSpan? AdditionalSpan) ExtractMarkedSpans(string markedSource)
 	{
-		var start = markedSource.IndexOf('«', StringComparison.Ordinal);
-		var end = markedSource.IndexOf('»', StringComparison.Ordinal);
-		var source = markedSource.Replace("«", string.Empty, StringComparison.Ordinal).Replace("»", string.Empty, StringComparison.Ordinal);
-		return (source, SourceText.From(source).Lines.GetLinePositionSpan(TextSpan.FromBounds(start, end - 1)));
+		var span = FindMarkedSpan(markedSource, '«', '»');
+		var additionalSpan = FindMarkedSpan(markedSource, '‹', '›');
+		var source = markedSource.Replace("«", string.Empty, StringComparison.Ordinal).Replace("»", string.Empty, StringComparison.Ordinal).Replace("‹", string.Empty, StringComparison.Ordinal).Replace("›", string.Empty, StringComparison.Ordinal);
+		var lines = SourceText.From(source).Lines;
+		return (source, span is TextSpan primary ? ToLineSpan(lines, markedSource, primary) : null, additionalSpan is TextSpan additional ? ToLineSpan(lines, markedSource, additional) : null);
+	}
+
+	static LinePositionSpan ToLineSpan(TextLineCollection lines, string markedSource, TextSpan markedSpan)
+	{
+		var removedBeforeStart = CountMarkersBefore(markedSource, markedSpan.Start);
+		var removedBeforeEnd = CountMarkersBefore(markedSource, markedSpan.End);
+		return lines.GetLinePositionSpan(TextSpan.FromBounds(markedSpan.Start - removedBeforeStart, markedSpan.End - removedBeforeEnd));
+	}
+
+	static int CountMarkersBefore(string markedSource, int position) => markedSource.Take(position).Count(static character => character is '«' or '»' or '‹' or '›');
+
+	static TextSpan? FindMarkedSpan(string markedSource, char open, char close)
+	{
+		var start = markedSource.IndexOf(open, StringComparison.Ordinal);
+		var end = markedSource.IndexOf(close, StringComparison.Ordinal);
+		return start < 0 ? null : TextSpan.FromBounds(start + 1, end);
 	}
 }

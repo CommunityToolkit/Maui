@@ -2,7 +2,7 @@ namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
 
 /// <summary>
 /// The sources of the scenarios that CommunityToolkit/Maui#3096 tested for its MCT003 analyzer, without the hand-written generated half of each: the real generators write it here.
-/// A flagged source marks the expected span with « and ».
+/// A flagged source marks the expected span with « and », and the returned expression with ‹ and ›.
 /// </summary>
 static class SharedStaticDefaultValuePortedScenarios
 {
@@ -18,12 +18,12 @@ namespace CommunityToolkit.Maui.UnitTests
 {
 	public partial class TestControl : View
 	{
-		[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews))]
+		[BindableProperty(«DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews)»)]
 		public partial IList<View> StateViews { get; set; }
 
 		static readonly IList<View> DefaultStateViews = new List<View>();
 
-		static IList<View> CreateDefaultStateViews(BindableObject bindable) => «DefaultStateViews»;
+		static IList<View> CreateDefaultStateViews(BindableObject bindable) => ‹DefaultStateViews›;
 	}
 
 }
@@ -38,12 +38,12 @@ namespace CommunityToolkit.Maui.UnitTests
 {
 	public partial class TestControl : View
 	{
-		[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews))]
+		[BindableProperty(«DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews)»)]
 		public partial IList<View> StateViews { get; set; }
 
 		static IList<View> DefaultStateViews { get; } = new List<View>();
 
-		static IList<View> CreateDefaultStateViews(BindableObject bindable) => «DefaultStateViews»;
+		static IList<View> CreateDefaultStateViews(BindableObject bindable) => ‹DefaultStateViews›;
 	}
 
 }
@@ -58,10 +58,10 @@ namespace CommunityToolkit.Maui.UnitTests
 {
 	public partial class TestControl : View
 	{
-		[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews))]
+		[BindableProperty(«DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews)»)]
 		public partial IList<View> StateViews { get; set; }
 
-		static IList<View> CreateDefaultStateViews(BindableObject bindable) => «DefaultValues.StateViews»;
+		static IList<View> CreateDefaultStateViews(BindableObject bindable) => ‹DefaultValues.StateViews›;
 	}
 
 	public static class DefaultValues
@@ -81,14 +81,14 @@ namespace CommunityToolkit.Maui.UnitTests
 {
 	public partial class TestControl : View
 	{
-		[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews))]
+		[BindableProperty(«DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews)»)]
 		public partial IList<View> StateViews { get; set; }
 
 		static readonly IList<View> DefaultStateViews = new List<View>();
 
 		static IList<View> CreateDefaultStateViews(BindableObject bindable)
 		{
-			return «DefaultStateViews»;
+			return ‹DefaultStateViews›;
 		}
 	}
 
@@ -104,7 +104,7 @@ namespace CommunityToolkit.Maui.UnitTests
 {
 	public partial class TestControl : View
 	{
-		[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews))]
+		[BindableProperty(«DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews)»)]
 		public partial IList<View> StateViews { get; set; }
 
 		static readonly IList<View> DefaultStateViews = new List<View>();
@@ -113,7 +113,7 @@ namespace CommunityToolkit.Maui.UnitTests
 		{
 			if (bindable is null)
 			{
-				return «DefaultStateViews»;
+				return ‹DefaultStateViews›;
 			}
 			return new List<View>();
 		}
@@ -131,12 +131,12 @@ namespace CommunityToolkit.Maui.UnitTests
 {
 	public partial class TestControl : View
 	{
-		[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews))]
+		[BindableProperty(«DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews)»)]
 		public partial IList<View> StateViews { get; set; }
 
 		static IList<View> DefaultStateViews { get; set; } = new List<View>();
 
-		static IList<View> CreateDefaultStateViews(BindableObject bindable) => «DefaultStateViews»;
+		static IList<View> CreateDefaultStateViews(BindableObject bindable) => ‹DefaultStateViews›;
 	}
 
 }
@@ -151,12 +151,12 @@ namespace CommunityToolkit.Maui.UnitTests
 {
 	public partial class TestControl : View
 	{
-		[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews))]
+		[BindableProperty(«DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews)»)]
 		public partial IList<View> StateViews { get; set; }
 
 		static readonly IList<View> DefaultStateViews = new List<View>();
 
-		static IList<View> CreateDefaultStateViews(BindableObject bindable) => bindable is not null ? «DefaultStateViews» : [];
+		static IList<View> CreateDefaultStateViews(BindableObject bindable) => bindable is not null ? ‹DefaultStateViews› : [];
 	}
 
 }
@@ -171,10 +171,10 @@ namespace CommunityToolkit.Maui.UnitTests
 {
 	public partial class TestControl : View
 	{
-		[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateStateViewsDelegate))]
+		[BindableProperty(«DefaultValueCreatorMethodName = nameof(CreateStateViewsDelegate)»)]
 		public partial IList<View>? StateViews { get; set; }
 
-		static readonly BindableProperty.CreateDefaultValueDelegate CreateStateViewsDelegate = _ => «StateViewsList»;
+		static readonly BindableProperty.CreateDefaultValueDelegate CreateStateViewsDelegate = _ => ‹StateViewsList›;
 
 		static List<View> StateViewsList { get; } = [];
 	}
@@ -189,12 +189,12 @@ using Microsoft.Maui.Controls;
 
 namespace CommunityToolkit.Maui.UnitTests
 {
-	[AttachedBindableProperty<IList<View>>("StateViews", DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews))]
+	[AttachedBindableProperty<IList<View>>("StateViews", «DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews)»)]
 	public static partial class TestContainer
 	{
 		static readonly IList<View> DefaultStateViews = new List<View>();
 
-		static IList<View> CreateDefaultStateViews(BindableObject bindable) => «DefaultStateViews»;
+		static IList<View> CreateDefaultStateViews(BindableObject bindable) => ‹DefaultStateViews›;
 	}
 }
 """),
@@ -206,12 +206,12 @@ using Microsoft.Maui.Controls;
 
 namespace CommunityToolkit.Maui.UnitTests
 {
-	[AttachedBindableProperty<IList<View>>("StateViews", DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews))]
+	[AttachedBindableProperty<IList<View>>("StateViews", «DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews)»)]
 	public static partial class TestContainer
 	{
 		static IList<View> DefaultStateViews { get; } = new List<View>();
 
-		static IList<View> CreateDefaultStateViews(BindableObject bindable) => «DefaultStateViews»;
+		static IList<View> CreateDefaultStateViews(BindableObject bindable) => ‹DefaultStateViews›;
 	}
 }
 """),
@@ -223,10 +223,10 @@ using Microsoft.Maui.Controls;
 
 namespace CommunityToolkit.Maui.UnitTests
 {
-	[AttachedBindableProperty<IList<View>>("StateViews", DefaultValueCreatorMethodName = nameof(CreateStateViewsDelegate))]
+	[AttachedBindableProperty<IList<View>>("StateViews", «DefaultValueCreatorMethodName = nameof(CreateStateViewsDelegate)»)]
 	public static partial class TestContainer
 	{
-		static readonly BindableProperty.CreateDefaultValueDelegate CreateStateViewsDelegate = _ => «StateViewList»;
+		static readonly BindableProperty.CreateDefaultValueDelegate CreateStateViewsDelegate = _ => ‹StateViewList›;
 
 		static List<View> StateViewList { get; } = [];
 	}
@@ -240,10 +240,10 @@ using Microsoft.Maui.Controls;
 
 namespace CommunityToolkit.Maui.UnitTests
 {
-	[AttachedBindableProperty<IList<View>>("StateViews", DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews))]
+	[AttachedBindableProperty<IList<View>>("StateViews", «DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews)»)]
 	public static partial class TestContainer
 	{
-		static IList<View> CreateDefaultStateViews(BindableObject bindable) => «DefaultValues.StateViews»;
+		static IList<View> CreateDefaultStateViews(BindableObject bindable) => ‹DefaultValues.StateViews›;
 	}
 
 	public static class DefaultValues
@@ -260,14 +260,14 @@ using Microsoft.Maui.Controls;
 
 namespace CommunityToolkit.Maui.UnitTests
 {
-	[AttachedBindableProperty<IList<View>>("StateViews", DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews))]
+	[AttachedBindableProperty<IList<View>>("StateViews", «DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews)»)]
 	public static partial class TestContainer
 	{
 		static readonly IList<View> DefaultStateViews = new List<View>();
 
 		static IList<View> CreateDefaultStateViews(BindableObject bindable)
 		{
-			return «DefaultStateViews»;
+			return ‹DefaultStateViews›;
 		}
 	}
 }
@@ -280,7 +280,7 @@ using Microsoft.Maui.Controls;
 
 namespace CommunityToolkit.Maui.UnitTests
 {
-	[AttachedBindableProperty<IList<View>>("StateViews", DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews))]
+	[AttachedBindableProperty<IList<View>>("StateViews", «DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews)»)]
 	public static partial class TestContainer
 	{
 		static readonly IList<View> DefaultStateViews = new List<View>();
@@ -289,7 +289,7 @@ namespace CommunityToolkit.Maui.UnitTests
 		{
 			if (bindable is null)
 			{
-				return «DefaultStateViews»;
+				return ‹DefaultStateViews›;
 			}
 			return new List<View>();
 		}
@@ -304,12 +304,12 @@ using Microsoft.Maui.Controls;
 
 namespace CommunityToolkit.Maui.UnitTests
 {
-	[AttachedBindableProperty<IList<View>>("StateViews", DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews))]
+	[AttachedBindableProperty<IList<View>>("StateViews", «DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews)»)]
 	public static partial class TestContainer
 	{
 		static IList<View> DefaultStateViews { get; set; } = new List<View>();
 
-		static IList<View> CreateDefaultStateViews(BindableObject bindable) => «DefaultStateViews»;
+		static IList<View> CreateDefaultStateViews(BindableObject bindable) => ‹DefaultStateViews›;
 	}
 }
 """),
@@ -321,12 +321,12 @@ using Microsoft.Maui.Controls;
 
 namespace CommunityToolkit.Maui.UnitTests
 {
-	[AttachedBindableProperty<IList<View>>("StateViews", DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews))]
+	[AttachedBindableProperty<IList<View>>("StateViews", «DefaultValueCreatorMethodName = nameof(CreateDefaultStateViews)»)]
 	public static partial class TestContainer
 	{
 		static readonly IList<View> DefaultStateViews = new List<View>();
 
-		static IList<View> CreateDefaultStateViews(BindableObject bindable) => bindable is not null ? «DefaultStateViews» : [];
+		static IList<View> CreateDefaultStateViews(BindableObject bindable) => bindable is not null ? ‹DefaultStateViews› : [];
 	}
 }
 """)

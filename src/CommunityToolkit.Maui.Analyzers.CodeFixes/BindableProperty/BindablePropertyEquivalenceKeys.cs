@@ -6,6 +6,7 @@ static class BindablePropertyEquivalenceKeys
 	public const string AddGetter = "MCTSG020:AddGetter";
 	public const string RemoveStatic = "MCTSG017:RemoveStatic";
 	public const string RemoveInitializer = "MCTSG022:RemoveInitializer";
+	public const string RemoveDefaultValue = "MCTSG022:RemoveDefaultValue";
 	public const string RemoveCreator = "MCTSG022:RemoveCreator";
 	public const string MakeClosestSupportedAccessibility = "MCTSG005:Closest";
 	public const string MakePublic = "MCTSG005:Public";
@@ -36,6 +37,7 @@ static class BindablePropertyEquivalenceKeys
 	public const string UseFactoryForDeclaredFieldWithStaticConstructor = "MCTSG034:UseFactory";
 	public const string RemoveReservedFactoryMember = "MCTSG041:RemoveMember";
 	public const string RemoveDocumentationOfAccessorThatIsNotGenerated = "MCTSG042:RemoveSetting";
+	public const string ReturnCopyOfSharedStaticInstance = "MCTSG043:ReturnCopy";
 
 	public const string GenerateCallbackMethod = "MCTSG010:GenerateMethod";
 	public const string MakeCallbackStatic = "MCTSG011:MakeStatic";
