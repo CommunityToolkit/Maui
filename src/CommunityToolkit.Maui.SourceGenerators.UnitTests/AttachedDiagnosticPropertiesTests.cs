@@ -125,4 +125,33 @@ public class AttachedDiagnosticPropertiesTests
 		Assert.Empty(diagnostic.AdditionalLocationSpans);
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "AD0001");
 	}
+
+	const string fileLocalSecret = "\nfile class Secret\n{\n}\n";
+
+	public static TheoryData<string, string, string?> FileLocalPropertyTypeRows => new()
+	{
+		{ "public host", CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\")]") + fileLocalSecret, "Public" },
+		{ "public static host", CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\")]", "public static partial class Effects") + fileLocalSecret, "Public" },
+		{ "type argument of the property type", CreateAttachedHost("[AttachedBindableProperty<System.Collections.Generic.List<Secret>>(\"Values\")]", "public static partial class Effects") + fileLocalSecret, "Public" },
+		{ "array element of the property type", CreateAttachedHost("[AttachedBindableProperty<Secret[]>(\"Values\")]") + fileLocalSecret, "Public" },
+		{ "only the setter is public", CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\", GetterAccessibility = AccessModifier.Internal)]") + fileLocalSecret, "Public" },
+		{ "internal accessors", CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\", GetterAccessibility = AccessModifier.Internal, SetterAccessibility = AccessModifier.Internal)]") + fileLocalSecret, null },
+		{ "no generated accessors", CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\", GetterAccessibility = AccessModifier.None, SetterAccessibility = AccessModifier.None)]") + fileLocalSecret, null },
+		{ "internal host", CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\")]", "internal partial class Host : View") + fileLocalSecret, null },
+		{ "public host nested in an internal type", $"{hostHeader}internal partial class Outer\n{{\n\t[AttachedBindableProperty<Secret>(\"Value\")]\n\tpublic partial class Host : View\n\t{{\n\t}}\n}}\n" + fileLocalSecret, null },
+		{ "file-local type only in DefaultValue", CreateAttachedHost("[AttachedBindableProperty<object>(\"Value\", DefaultValue = Mode.On)]") + "\nfile enum Mode\n{\n\tOff,\n\tOn\n}\n", null },
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(FileLocalPropertyTypeRows))]
+	public void FileLocalTypeInAttachedProperty_AsksForAPublicTypeOnlyWhenAGeneratedAccessorIsWiderThanInternal(string cultureName, string name, string source, string? expectedSuggestedAccessModifier)
+	{
+		Assert.NotEmpty(name);
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		var diagnostic = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG028");
+		Assert.NotNull(diagnostic.Properties);
+		Assert.Equal(expectedSuggestedAccessModifier, diagnostic.Properties.GetValueOrDefault(DiagnosticPropertyNames.SuggestedAccessModifier));
+	}
 }

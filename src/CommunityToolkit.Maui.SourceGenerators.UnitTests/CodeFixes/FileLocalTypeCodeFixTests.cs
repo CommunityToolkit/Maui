@@ -10,6 +10,9 @@ public class FileLocalTypeCodeFixTests
 	const string removeFromCallbackTypeKey = "MCTSG023:RemoveFile";
 	const string removeFromAttachedPropertyTypeKey = "MCTSG028:RemoveFile";
 	const string removeFromBindablePropertyHostKey = "MCTSG029:RemoveFile";
+	const string makeAttachedPropertyTypePublicKey = "MCTSG028:MakeTypePublic";
+	const string fileLocalSecret = "\nfile class Secret\n{\n}\n";
+	const string publicSecret = "\npublic class Secret\n{\n}\n";
 	const string callbackParameters = "BindableObject bindable, object oldValue, object newValue";
 
 	static string CreateRegularHost(string argument, string followingTypes) =>
@@ -158,6 +161,172 @@ public class FileLocalTypeCodeFixTests
 	{
 		Assert.NotEmpty(name);
 		return VerifyFixAsync<FileLocalTypeCodeFixProvider>(cultureName, source, fixedSource, removeFromAttachedPropertyTypeKey, title);
+	}
+
+	public static TheoryData<string, string, string, string> MakeAttachedPropertyTypePublicRows => new()
+	{
+		{
+			"public static host",
+			CreateAttachedHost("[{|MCTSG028:AttachedBindableProperty<Secret>(\"Value\")|}]", "public static partial class Effects", fileLocalSecret),
+			CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\")]", "public static partial class Effects", publicSecret),
+			"Make 'Secret' public"
+		},
+		{
+			"public host with an enum",
+			CreateAttachedHost("[{|MCTSG028:AttachedBindableProperty<Mode>(\"Mode\")|}]", "public partial class Host : View", "\nfile enum Mode\n{\n\tOff,\n\tOn\n}\n"),
+			CreateAttachedHost("[AttachedBindableProperty<Mode>(\"Mode\")]", "public partial class Host : View", "\npublic enum Mode\n{\n\tOff,\n\tOn\n}\n"),
+			"Make 'Mode' public"
+		},
+		{
+			"type argument of the property type",
+			CreateAttachedHost("[{|MCTSG028:AttachedBindableProperty<System.Collections.Generic.List<Secret>>(\"Values\")|}]", "public static partial class Effects", fileLocalSecret),
+			CreateAttachedHost("[AttachedBindableProperty<System.Collections.Generic.List<Secret>>(\"Values\")]", "public static partial class Effects", publicSecret),
+			"Make 'Secret' public"
+		},
+		{
+			"array element of the property type",
+			CreateAttachedHost("[{|MCTSG028:AttachedBindableProperty<Secret[]>(\"Values\")|}]", "public partial class Host : View", fileLocalSecret),
+			CreateAttachedHost("[AttachedBindableProperty<Secret[]>(\"Values\")]", "public partial class Host : View", publicSecret),
+			"Make 'Secret' public"
+		},
+		{
+			"only the setter is public",
+			CreateAttachedHost("[{|MCTSG028:AttachedBindableProperty<Secret>(\"Value\", GetterAccessibility = AccessModifier.Internal)|}]", "public static partial class Effects", fileLocalSecret),
+			CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\", GetterAccessibility = AccessModifier.Internal)]", "public static partial class Effects", publicSecret),
+			"Make 'Secret' public"
+		},
+		{
+			"comment and other modifiers stay",
+			CreateAttachedHost("[{|MCTSG028:AttachedBindableProperty<Secret>(\"Value\")|}]", "public static partial class Effects", "\n// the value\nfile /* keep */ sealed class Secret\n{\n}\n"),
+			CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\")]", "public static partial class Effects", "\n// the value\npublic /* keep */ sealed class Secret\n{\n}\n"),
+			"Make 'Secret' public"
+		},
+		{
+			"record",
+			CreateAttachedHost("[{|MCTSG028:AttachedBindableProperty<Secret>(\"Value\")|}]", "public static partial class Effects", "\nfile record Secret(int Value);\n"),
+			CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\")]", "public static partial class Effects", "\npublic record Secret(int Value);\n"),
+			"Make 'Secret' public"
+		},
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(MakeAttachedPropertyTypePublicRows))]
+	public Task MakePublic_WhenTheGeneratedPublicAccessorsUseTheFileLocalType_ReplacesFileWithPublic(string cultureName, string name, string source, string fixedSource, string title)
+	{
+		Assert.NotEmpty(name);
+		return VerifyFixAsync<FileLocalTypeCodeFixProvider>(cultureName, source, fixedSource, makeAttachedPropertyTypePublicKey, title);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task RemoveFile_WhenTheGeneratedPublicAccessorsUseTheFileLocalType_IsNotOffered(string cultureName)
+	{
+		var source = CreateAttachedHost("[{|MCTSG028:AttachedBindableProperty<Secret>(\"Value\")|}]", "public static partial class Effects", fileLocalSecret);
+
+		return VerifyNoFixAsync<FileLocalTypeCodeFixProvider>(cultureName, source, equivalenceKey: removeFromAttachedPropertyTypeKey);
+	}
+
+	public static TheoryData<string, string, string, string> RemoveFromAttachedPropertyTypeOfPublicHostRows => new()
+	{
+		{
+			"file-local type only in DefaultValue",
+			CreateAttachedHost("[{|MCTSG028:AttachedBindableProperty<object>(\"Value\", DefaultValue = Mode.On)|}]", "public partial class Host : View", "\nfile enum Mode\n{\n\tOff,\n\tOn\n}\n"),
+			CreateAttachedHost("[AttachedBindableProperty<object>(\"Value\", DefaultValue = Mode.On)]", "public partial class Host : View", "\nenum Mode\n{\n\tOff,\n\tOn\n}\n"),
+			"Remove 'file' from 'Mode'"
+		},
+		{
+			"internal accessors",
+			CreateAttachedHost("[{|MCTSG028:AttachedBindableProperty<Secret>(\"Value\", GetterAccessibility = AccessModifier.Internal, SetterAccessibility = AccessModifier.Internal)|}]", "public static partial class Effects", fileLocalSecret),
+			CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\", GetterAccessibility = AccessModifier.Internal, SetterAccessibility = AccessModifier.Internal)]", "public static partial class Effects", "\nclass Secret\n{\n}\n"),
+			"Remove 'file' from 'Secret'"
+		},
+		{
+			"no generated accessors",
+			CreateAttachedHost("[{|MCTSG028:AttachedBindableProperty<Secret>(\"Value\", GetterAccessibility = AccessModifier.None, SetterAccessibility = AccessModifier.None)|}]", "public static partial class Effects", fileLocalSecret),
+			CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\", GetterAccessibility = AccessModifier.None, SetterAccessibility = AccessModifier.None)]", "public static partial class Effects", "\nclass Secret\n{\n}\n"),
+			"Remove 'file' from 'Secret'"
+		},
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(RemoveFromAttachedPropertyTypeOfPublicHostRows))]
+	public Task RemoveFile_WhenNoGeneratedPublicAccessorUsesTheFileLocalType_RemovesTheModifierOnAPublicHost(string cultureName, string name, string source, string fixedSource, string title)
+	{
+		Assert.NotEmpty(name);
+		return VerifyFixAsync<FileLocalTypeCodeFixProvider>(cultureName, source, fixedSource, removeFromAttachedPropertyTypeKey, title);
+	}
+
+	public static TheoryData<string, string, string> TypeThatCannotBeMadePublicRows => new()
+	{
+		{
+			"public member uses another internal type",
+			CreateAttachedHost("[{|MCTSG028:AttachedBindableProperty<Secret>(\"Value\")|}]", "public static partial class Effects", "\nfile class Secret\n{\n\tpublic Other? Value { get; set; }\n}\n\nclass Other\n{\n}\n"),
+			"public member"
+		},
+		{
+			"property type has another internal type",
+			CreateAttachedHost("[{|MCTSG028:AttachedBindableProperty<System.Collections.Generic.Dictionary<Secret, Other>>(\"Values\")|}]", "public static partial class Effects", fileLocalSecret + "\nclass Other\n{\n}\n"),
+			"type argument"
+		},
+		{
+			"base type is internal",
+			CreateAttachedHost("[{|MCTSG028:AttachedBindableProperty<Secret>(\"Value\")|}]", "public partial class Host : View", "\nfile class Secret : SecretBase\n{\n}\n\nclass SecretBase\n{\n}\n"),
+			"base type"
+		},
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(TypeThatCannotBeMadePublicRows))]
+	public Task MakePublic_WhenTheFileLocalTypeCannotBeMadePublic_OffersNoFix(string cultureName, string name, string source, string reason)
+	{
+		Assert.NotEmpty(name);
+		Assert.NotEmpty(reason);
+		return VerifyNoFixAsync<FileLocalTypeCodeFixProvider>(cultureName, source);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task MakePublic_FixAll_MakesASharedTypePublicOnce(string cultureName)
+	{
+		var source = $"{HostHeader}[{{|MCTSG028:AttachedBindableProperty<Secret>(\"First\")|}}]\n[{{|MCTSG028:AttachedBindableProperty<Secret>(\"Second\")|}}]\npublic static partial class Effects\n{{\n}}\n{fileLocalSecret}";
+		var fixedSource = $"{HostHeader}[AttachedBindableProperty<Secret>(\"First\")]\n[AttachedBindableProperty<Secret>(\"Second\")]\npublic static partial class Effects\n{{\n}}\n{publicSecret}";
+
+		return VerifyFixAsync<FileLocalTypeCodeFixProvider>(cultureName, source, fixedSource, makeAttachedPropertyTypePublicKey, expectedTitle: null);
+	}
+
+	const string internalHostWithTheme = "[AttachedBindableProperty<Theme>(\"Theme\")]\ninternal static partial class Settings\n{\n}\n";
+	const string publicHostWithSecret = "\n[AttachedBindableProperty<Secret>(\"Value\")]\npublic static partial class Effects\n{\n}\n";
+
+	static string MarkMctsg028(string host) =>
+		host.Replace("[AttachedBindableProperty", "[{|MCTSG028:AttachedBindableProperty", StringComparison.Ordinal).Replace(")]", ")|}]", StringComparison.Ordinal);
+
+	public static TheoryData<string, string, string> FixAllWithBothMctsg028FixesRows => new()
+	{
+		{
+			"remove 'file' leaves the type of the public host",
+			removeFromAttachedPropertyTypeKey,
+			HostHeader + internalHostWithTheme + MarkMctsg028(publicHostWithSecret) + "\nclass Theme\n{\n}\n" + fileLocalSecret
+		},
+		{
+			"make public leaves the type of the internal host",
+			makeAttachedPropertyTypePublicKey,
+			HostHeader + MarkMctsg028(internalHostWithTheme) + publicHostWithSecret + "\nfile class Theme\n{\n}\n" + publicSecret
+		},
+	};
+
+	// Each MCTSG028 diagnostic has only the fix that suits it, so Fix All under one key leaves the other diagnostic for its own fix.
+	[Theory]
+	[CultureMemberData(nameof(FixAllWithBothMctsg028FixesRows))]
+	public Task FixAll_WithBothMctsg028Fixes_AppliesOnlyTheFixOfItsKey(string cultureName, string name, string equivalenceKey, string fixedSource)
+	{
+		Assert.NotEmpty(name);
+		var source = HostHeader + MarkMctsg028(internalHostWithTheme) + MarkMctsg028(publicHostWithSecret) + "\nfile class Theme\n{\n}\n" + fileLocalSecret;
+
+		return VerifyFixAsync<FileLocalTypeCodeFixProvider>(cultureName, source, fixedSource, equivalenceKey, expectedTitle: null, batchFixedSource: fixedSource);
 	}
 
 	[Theory]
@@ -347,6 +516,30 @@ public class FileLocalTypeCodeFixTests
 		var fixedSource = $"{HostHeader}{attributes}static partial class Host{body}";
 
 		return IdeCodeFixTestHelper.VerifyFixAsync<FileLocalTypeCodeFixProvider>(cultureName, source, fixedSource, "MCTSG023", removeFromCallbackTypeKey);
+	}
+
+	public static TheoryData<string, string, string, string> IdePublicHostRows => new()
+	{
+		{
+			"type used by the generated public accessors becomes public",
+			$"{HostHeader}[AttachedBindableProperty<Secret>(\"Value\")]\npublic static partial class Effects\n{{\n}}\n{fileLocalSecret}",
+			$"{HostHeader}[AttachedBindableProperty<Secret>(\"Value\")]\npublic static partial class Effects\n{{\n}}\n{publicSecret}",
+			makeAttachedPropertyTypePublicKey
+		},
+		{
+			"type used only by internal accessors loses 'file'",
+			$"{HostHeader}[AttachedBindableProperty<Secret>(\"Value\", GetterAccessibility = AccessModifier.Internal, SetterAccessibility = AccessModifier.Internal)]\npublic static partial class Effects\n{{\n}}\n{fileLocalSecret}",
+			$"{HostHeader}[AttachedBindableProperty<Secret>(\"Value\", GetterAccessibility = AccessModifier.Internal, SetterAccessibility = AccessModifier.Internal)]\npublic static partial class Effects\n{{\n}}\n\nclass Secret\n{{\n}}\n",
+			removeFromAttachedPropertyTypeKey
+		},
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(IdePublicHostRows))]
+	public Task FileLocalAttachedPropertyType_InAnIdeCompilationWithGeneratorOutput_OnAPublicHost_LeavesNoMctsgDiagnostic(string cultureName, string name, string source, string fixedSource, string equivalenceKey)
+	{
+		Assert.NotEmpty(name);
+		return IdeCodeFixTestHelper.VerifyFixAsync<FileLocalTypeCodeFixProvider>(cultureName, source, fixedSource, "MCTSG028", equivalenceKey);
 	}
 
 	public static TheoryData<string, string, string, string, string> NonPartialHostRows => new()

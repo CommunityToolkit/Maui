@@ -11,7 +11,7 @@ static class DiagnosticPropertyNames
 	/// <summary>The attribute settings to change, separated by <see cref="SettingNameSeparator"/> (MCTSG036).</summary>
 	public const string SettingNames = nameof(SettingNames);
 
-	/// <summary>The name of the AccessModifier member the settings should get (MCTSG036).</summary>
+	/// <summary>The name of the AccessModifier member the settings should get (MCTSG036), or "Public" when removing 'file' would leave the type less accessible than the generated accessors that use it (MCTSG028).</summary>
 	public const string SuggestedAccessModifier = nameof(SuggestedAccessModifier);
 
 	/// <summary>The attribute setting that has no effect on a declared member (MCTSG033).</summary>
