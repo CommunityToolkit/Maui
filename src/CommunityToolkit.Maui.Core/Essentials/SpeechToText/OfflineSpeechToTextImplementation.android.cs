@@ -115,9 +115,9 @@ public sealed partial class OfflineSpeechToTextImplementation
 
 		try
 		{
-			var recognitionSupportTask = new TaskCompletionSource<RecognitionSupport>();
-			recognizer.CheckRecognitionSupport(recognizerIntent, new Executor(), new RecognitionSupportCallback(recognitionSupportTask));
-			var recognitionSupportResult = await recognitionSupportTask.Task.WaitAsync(startCancellation.Token);
+			var recognitionSupportSource = new TaskCompletionSource<RecognitionSupport>();
+			recognizer.CheckRecognitionSupport(recognizerIntent, new Executor(), new RecognitionSupportCallback(recognitionSupportSource));
+			var recognitionSupportResult = await recognitionSupportSource.Task.WaitAsync(startCancellation.Token);
 
 			// The model download is not triggered for a session that ended while the start waited
 			if (recognitionListener.Phase is RecognitionPhase.Starting && !recognitionSupportResult.InstalledOnDeviceLanguages.Contains(options.Culture.Name))
@@ -127,9 +127,9 @@ public sealed partial class OfflineSpeechToTextImplementation
 					throw new NotSupportedException($"Culture '{options.Culture.Name}' is not supported");
 				}
 
-				var downloadLanguageTask = new TaskCompletionSource();
-				recognizer.TriggerModelDownload(recognizerIntent, new Executor(), new ModelDownloadListener(downloadLanguageTask));
-				await downloadLanguageTask.Task.WaitAsync(startCancellation.Token);
+				var downloadLanguageSource = new TaskCompletionSource();
+				recognizer.TriggerModelDownload(recognizerIntent, new Executor(), new ModelDownloadListener(downloadLanguageSource));
+				await downloadLanguageSource.Task.WaitAsync(startCancellation.Token);
 			}
 		}
 		catch (System.OperationCanceledException) when (recognitionListener.Phase is RecognitionPhase.Ended && !token.IsCancellationRequested)
@@ -382,16 +382,16 @@ public sealed partial class OfflineSpeechToTextImplementation
 }
 
 [SupportedOSPlatform("android33.0")]
-class RecognitionSupportCallback(TaskCompletionSource<RecognitionSupport> recognitionSupportTask) : Java.Lang.Object, IRecognitionSupportCallback
+class RecognitionSupportCallback(TaskCompletionSource<RecognitionSupport> recognitionSupportSource) : Java.Lang.Object, IRecognitionSupportCallback
 {
 	public void OnError(int error)
 	{
-		recognitionSupportTask.TrySetException(new Exception(error.ToString(CultureInfo.InvariantCulture)));
+		recognitionSupportSource.TrySetException(new Exception(error.ToString(CultureInfo.InvariantCulture)));
 	}
 
 	public void OnSupportResult(RecognitionSupport recognitionSupport)
 	{
-		recognitionSupportTask.TrySetResult(recognitionSupport);
+		recognitionSupportSource.TrySetResult(recognitionSupport);
 	}
 }
 
@@ -404,11 +404,11 @@ class Executor : Java.Lang.Object, IExecutor
 }
 
 [SupportedOSPlatform("android34.0")]
-class ModelDownloadListener(TaskCompletionSource downloadLanguageTask) : Java.Lang.Object, IModelDownloadListener
+class ModelDownloadListener(TaskCompletionSource downloadLanguageSource) : Java.Lang.Object, IModelDownloadListener
 {
 	public void OnError(SpeechRecognizerError error)
 	{
-		downloadLanguageTask.TrySetException(new Exception(error.ToString()));
+		downloadLanguageSource.TrySetException(new Exception(error.ToString()));
 	}
 
 	public void OnProgress(int completedPercent)
@@ -418,11 +418,11 @@ class ModelDownloadListener(TaskCompletionSource downloadLanguageTask) : Java.La
 	// The download will happen later and this listener gets no further updates: the language is supported but not available now
 	public void OnScheduled()
 	{
-		downloadLanguageTask.TrySetException(new Exception(SpeechRecognizerError.LanguageUnavailable.ToString()));
+		downloadLanguageSource.TrySetException(new Exception(SpeechRecognizerError.LanguageUnavailable.ToString()));
 	}
 
 	public void OnSuccess()
 	{
-		downloadLanguageTask.TrySetResult();
+		downloadLanguageSource.TrySetResult();
 	}
 }

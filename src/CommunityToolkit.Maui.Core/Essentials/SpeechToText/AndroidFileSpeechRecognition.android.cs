@@ -554,6 +554,12 @@ static class AndroidFileSpeechRecognition
 			outcomeSource.TrySetResult(SpeechToTextResult.Success((GetTopCandidate(results) ?? lastPartialResult).Trim()));
 		}
 
+		static string? GetTopCandidate(Bundle? bundle)
+		{
+			var candidates = bundle?.GetStringArrayList(SpeechRecognizer.ResultsRecognition);
+			return candidates is { Count: > 0 } ? candidates[0] : null;
+		}
+
 		Exception CreateFailure(SpeechRecognizerError error)
 		{
 			if (OperatingSystem.IsAndroidVersionAtLeast(31) && error == SpeechRecognizerError.LanguageNotSupported)
@@ -567,12 +573,6 @@ static class AndroidFileSpeechRecognition
 			}
 
 			return new Exception($"Failure in speech engine - {error}");
-		}
-
-		static string? GetTopCandidate(Bundle? bundle)
-		{
-			var candidates = bundle?.GetStringArrayList(SpeechRecognizer.ResultsRecognition);
-			return candidates is { Count: > 0 } ? candidates[0] : null;
 		}
 
 		void MarkCallbackReceived()

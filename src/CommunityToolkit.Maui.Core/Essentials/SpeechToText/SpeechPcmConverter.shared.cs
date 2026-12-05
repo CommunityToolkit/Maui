@@ -48,6 +48,13 @@ sealed class SpeechPcmConverter
 	// The last samples need the window beyond the end of the input, which does not exist
 	public byte[] Finish() => ProduceOutput(isEndOfInput: true);
 
+	static int GreatestCommonDivisor(int first, int second) => second == 0 ? first : GreatestCommonDivisor(second, first % second);
+
+	static double Sinc(double value) => value == 0 ? 1.0 : Math.Sin(Math.PI * value) / (Math.PI * value);
+
+	static double HannWindow(double distance) =>
+		Math.Abs(distance) <= sincHalfWidth ? 0.5 * (1 + Math.Cos(Math.PI * distance / sincHalfWidth)) : 0;
+
 	void AppendMonoSamples(ReadOnlySpan<byte> decodedPcm)
 	{
 		var bytesPerSample = isFloatInput ? sizeof(float) : sizeof(short);
@@ -171,11 +178,4 @@ sealed class SpeechPcmConverter
 			Array.Resize(ref pendingSamples, Math.Max(requiredCount, pendingSamples.Length * 2));
 		}
 	}
-
-	static int GreatestCommonDivisor(int first, int second) => second == 0 ? first : GreatestCommonDivisor(second, first % second);
-
-	static double Sinc(double value) => value == 0 ? 1.0 : Math.Sin(Math.PI * value) / (Math.PI * value);
-
-	static double HannWindow(double distance) =>
-		Math.Abs(distance) <= sincHalfWidth ? 0.5 * (1 + Math.Cos(Math.PI * distance / sincHalfWidth)) : 0;
 }

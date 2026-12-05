@@ -61,6 +61,10 @@ public interface ISpeechToText : IAsyncDisposable
 	/// <para>
 	/// When <see cref="SpeechToTextOptions.ShouldReportPartialResults"/> is <see langword="true"/>, <see cref="RecognitionResultUpdated"/> reports the text recognized so far.
 	/// The final text is the result of the returned <see cref="Task"/>; <see cref="RecognitionResultCompleted"/> is not raised.
+	/// <see cref="RecognitionResultUpdated"/> can be raised on a background thread (on Windows, a thread-pool thread), so update the UI through <see cref="MainThread"/>.
+	/// <see cref="SpeechToTextOptions.AutoStopSilenceTimeout"/> applies to <see cref="StartListenAsync"/> only: the whole stream is recognized.
+	/// <see cref="CurrentState"/> stays <see cref="SpeechToTextState.Stopped"/> and <see cref="StateChanged"/> is not raised.
+	/// <see cref="StopListenAsync"/> does not stop the recognition; cancel <paramref name="cancellationToken"/> instead.
 	/// </para>
 	/// <para>
 	/// Android requires Android 13 (API 33) or later, and Android 14 (API 34) or later for offline recognition.

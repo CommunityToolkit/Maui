@@ -41,7 +41,7 @@ The full guide is `src/CommunityToolkit.Maui.DeviceTests/README.md`, and running
       - `[Fact(Skip = "reason, issue link")]` under `#if`.
     - Never add a placeholder, a test whose body only skips or is empty, for a branch that only a person or special hardware reaches. Put the interactive version under `RequiresUserInteraction` (rule 11), or leave the branch to a reproduction in the Sample (`samples/CommunityToolkit.Maui.Sample`).
 11. **Human-only tests** (pickers, permission prompts, microphone or camera input) keep their feature category and add `[Category(TestCategory.RequiresUserInteraction)]` to the method. Headless runs never execute them. Their non-interactive paths are still tested.
-12. **Use no network and no large media.** Add small assets under `Resources/Images` (MauiImage) or `Resources/Raw` (MauiAsset).
+12. **Use no network and no large media.** Only the online `SpeechToTextFromStream` rows may reach the network (see the device tests README). Add small assets under `Resources/Images` (MauiImage) or `Resources/Raw` (MauiAsset).
 13. **Use only public MAUI API.** The device-test assembly names have no `InternalsVisibleTo` from MAUI. They do have it from the toolkit, through `Directory.Build.props`.
 14. **Build every target framework before pushing:** android, ios and maccatalyst on macOS, windows on Windows. Then run the category on each platform:
     - `pwsh eng/devices/run.ps1 -TestFilter 'Category=X'` runs it in the app that declares it, on every platform of the machine that builds a test of it

@@ -130,6 +130,37 @@ sealed class PreparedAudioDecoder : IDisposable
 		throw new NotSupportedException("The audio file has no audio track");
 	}
 
+	static void FinishConverter(SpeechPcmConverter? converter, Action<byte[]> handlePcm)
+	{
+		if (converter is not null)
+		{
+			EmitIfNotEmpty(converter.Finish(), handlePcm);
+		}
+	}
+
+	static void EmitIfNotEmpty(byte[] pcm, Action<byte[]> handlePcm)
+	{
+		if (pcm.Length > 0)
+		{
+			handlePcm(pcm);
+		}
+	}
+
+	// Decoders produce 16-bit PCM unless the format says otherwise (KEY_PCM_ENCODING, Android 7.0+)
+	static SpeechPcmConverter CreateConverter(MediaFormat format)
+	{
+		var sampleRate = format.GetInteger(MediaFormat.KeySampleRate);
+		var channelCount = format.GetInteger(MediaFormat.KeyChannelCount);
+		var encoding = format.ContainsKey(MediaFormat.KeyPcmEncoding) ? (Encoding)format.GetInteger(MediaFormat.KeyPcmEncoding) : Encoding.Pcm16bit;
+
+		if (encoding is not (Encoding.Pcm16bit or Encoding.PcmFloat))
+		{
+			throw new NotSupportedException($"The decoder produced {encoding} audio, which is not supported");
+		}
+
+		return new SpeechPcmConverter(sampleRate, channelCount, isFloatInput: encoding is Encoding.PcmFloat);
+	}
+
 	void DecodeTrack(Action<byte[]> handlePcm, CancellationToken cancellationToken)
 	{
 		using var bufferInfo = new MediaCodec.BufferInfo();
@@ -168,14 +199,6 @@ sealed class PreparedAudioDecoder : IDisposable
 		FinishConverter(converter, handlePcm);
 	}
 
-	static void FinishConverter(SpeechPcmConverter? converter, Action<byte[]> handlePcm)
-	{
-		if (converter is not null)
-		{
-			EmitIfNotEmpty(converter.Finish(), handlePcm);
-		}
-	}
-
 	bool QueueNextInputAndReportEndOfStream()
 	{
 		var inputIndex = codec.DequeueInputBuffer(dequeueTimeoutInMicroseconds);
@@ -212,32 +235,10 @@ sealed class PreparedAudioDecoder : IDisposable
 		EmitIfNotEmpty(converter.Convert(decodedPcmBuffer.AsSpan(0, bufferInfo.Size)), handlePcm);
 	}
 
-	static void EmitIfNotEmpty(byte[] pcm, Action<byte[]> handlePcm)
-	{
-		if (pcm.Length > 0)
-		{
-			handlePcm(pcm);
-		}
-	}
-
 	SpeechPcmConverter CreateConverterForOutputOfCodec()
 	{
 		using var outputFormat = codec.OutputFormat;
 		return CreateConverter(outputFormat);
 	}
 
-	// Decoders produce 16-bit PCM unless the format says otherwise (KEY_PCM_ENCODING, Android 7.0+)
-	static SpeechPcmConverter CreateConverter(MediaFormat format)
-	{
-		var sampleRate = format.GetInteger(MediaFormat.KeySampleRate);
-		var channelCount = format.GetInteger(MediaFormat.KeyChannelCount);
-		var encoding = format.ContainsKey(MediaFormat.KeyPcmEncoding) ? (Encoding)format.GetInteger(MediaFormat.KeyPcmEncoding) : Encoding.Pcm16bit;
-
-		if (encoding is not (Encoding.Pcm16bit or Encoding.PcmFloat))
-		{
-			throw new NotSupportedException($"The decoder produced {encoding} audio, which is not supported");
-		}
-
-		return new SpeechPcmConverter(sampleRate, channelCount, isFloatInput: encoding is Encoding.PcmFloat);
-	}
 }

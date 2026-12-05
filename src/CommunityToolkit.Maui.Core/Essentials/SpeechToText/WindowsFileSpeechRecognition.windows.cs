@@ -38,7 +38,7 @@ static class WindowsFileSpeechRecognition
 
 			await TranscodeToSpeechWaveFileAsync(audioFilePath, workingDirectory, cancellationToken).ConfigureAwait(false);
 
-			// Off the caller's synchronization context: System.Speech raises its events on the context that RecognizeAsync was called on
+			// Off the caller's synchronization context: System.Speech captures it for the engine's events at the engine's first use (LoadGrammar), not at RecognizeAsync
 			return await Task.Run(() => RecognizeWaveFileAsync(waveFilePath, options, reportPartialResult, cancellationToken), CancellationToken.None).ConfigureAwait(false);
 		}
 		finally
