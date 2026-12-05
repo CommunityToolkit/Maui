@@ -160,6 +160,24 @@ public class SpeechRecognitionFromStreamTests : BaseTest
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task AudioTemporaryFileNamesItsFileWithTheToolkitPrefix()
+	{
+		using var stream = new MemoryStream([0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x41, 0x56, 0x45]);
+
+		var path = await AudioTemporaryFile.CreateFromStreamAsync(stream, Path.GetTempPath(), TestContext.Current.CancellationToken);
+
+		try
+		{
+			Path.GetFileName(path).Should().StartWith("CommunityToolkit.Maui.SpeechToText.");
+			Path.GetExtension(path).Should().Be(".wav");
+		}
+		finally
+		{
+			AudioTemporaryFile.Delete(path);
+		}
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task AudioTemporaryFileCopiesAStreamShorterThanTheHeader()
 	{
 		byte[] content = [1, 2, 3];

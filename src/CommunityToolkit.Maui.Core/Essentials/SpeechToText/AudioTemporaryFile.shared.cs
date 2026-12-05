@@ -5,6 +5,9 @@ namespace CommunityToolkit.Maui.Media;
 /// </summary>
 static class AudioTemporaryFile
 {
+	// On a Mac Catalyst app without the App Sandbox the cache folder is the user's shared ~/Library/Caches, so the toolkit's files carry a fixed prefix
+	internal const string FileNamePrefix = "CommunityToolkit.Maui.SpeechToText.";
+
 	// Returns the path of the new file. A seekable stream is copied from its start, as Android reads it.
 	public static async Task<string> CreateFromStreamAsync(Stream stream, string directory, CancellationToken cancellationToken)
 	{
@@ -16,7 +19,7 @@ static class AudioTemporaryFile
 		var header = new byte[AudioFileExtension.HeaderLength];
 		var headerLength = await stream.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
 
-		var path = Path.Combine(directory, $"{Guid.NewGuid():N}{AudioFileExtension.GetFromHeader(header.AsSpan(0, headerLength))}");
+		var path = Path.Combine(directory, $"{FileNamePrefix}{Guid.NewGuid():N}{AudioFileExtension.GetFromHeader(header.AsSpan(0, headerLength))}");
 		var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous);
 
 		try
