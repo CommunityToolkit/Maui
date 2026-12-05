@@ -10,7 +10,7 @@ namespace CommunityToolkit.Maui.Core;
 sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor, MediaFrameReader reader, CameraFrameFormat format) : IDisposable
 {
 	// IMemoryBufferByteAccess is a native IUnknown interface on the bitmap memory reference.
-	static readonly Guid memoryBufferByteAccess = new("5B0D3235-4DBA-4D44-865E-8F1D0E4FD04D");
+	static readonly Guid memoryBufferByteAccess = new("5B0D3235-4DBA-4D44-8656-8F1D0E4FD04D");
 
 	byte[] grayscale = [];
 	bool reportedFormatMismatch;
