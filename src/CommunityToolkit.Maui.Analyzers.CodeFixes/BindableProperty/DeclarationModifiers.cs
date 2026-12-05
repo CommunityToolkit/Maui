@@ -85,13 +85,7 @@ static class DeclarationModifiers
 	}
 
 	/// <summary>
-	/// Replaces the accessibility keywords of a property with the ones for <paramref name="accessibility"/>, or adds them first when it has none. Accessor modifiers are not touched.
-	/// </summary>
-	public static PropertyDeclarationSyntax SetAccessibility(PropertyDeclarationSyntax property, Accessibility accessibility) =>
-		property.Modifiers.Count is 0 ? property : SetAccessibilityOfMember(property, accessibility);
-
-	/// <summary>
-	/// Replaces the accessibility keywords of a member (a type, field or method) with the ones for <paramref name="accessibility"/>, or adds them first when it has none, as an enum has by default.
+	/// Replaces the accessibility keywords of a member (a type, field, property or method) with the ones for <paramref name="accessibility"/>, or adds them first when it has none, as an enum has by default.
 	/// </summary>
 	public static TMember SetAccessibility<TMember>(TMember memberDeclaration, Accessibility accessibility)
 		where TMember : MemberDeclarationSyntax =>
@@ -159,7 +153,7 @@ static class DeclarationModifiers
 		return tokens;
 	}
 
-	static SyntaxKind[] GetAccessibilityKeywordKinds(Accessibility accessibility) => accessibility switch
+	internal static SyntaxKind[] GetAccessibilityKeywordKinds(Accessibility accessibility) => accessibility switch
 	{
 		Accessibility.Public => [SyntaxKind.PublicKeyword],
 		Accessibility.Internal => [SyntaxKind.InternalKeyword],

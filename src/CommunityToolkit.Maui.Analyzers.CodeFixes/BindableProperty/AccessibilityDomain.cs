@@ -8,7 +8,7 @@ namespace CommunityToolkit.Maui.Analyzers.BindableProperty;
 static class AccessibilityDomain
 {
 	[Flags]
-	enum Domain
+	internal enum Domain
 	{
 		None = 0,
 		DerivedTypesInAssembly = 1,
@@ -48,7 +48,7 @@ static class AccessibilityDomain
 		return domain;
 	}
 
-	static Domain GetDomain(Accessibility accessibility) => accessibility switch
+	internal static Domain GetDomain(Accessibility accessibility) => accessibility switch
 	{
 		Accessibility.Private => Domain.None,
 		Accessibility.ProtectedAndInternal => Domain.DerivedTypesInAssembly,

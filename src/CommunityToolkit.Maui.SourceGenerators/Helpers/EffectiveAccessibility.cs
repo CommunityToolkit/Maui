@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis;
 namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 
 /// <summary>
-/// C# accessibility domains: Internal and Protected cannot be ordered against each other, so a plain comparison of <see cref="Accessibility"/> would give wrong answers.
+/// C# accessibility domains: Internal and Protected cannot be ordered against each other, so a plain comparison of <see cref="Accessibility"/> would give wrong results.
 /// </summary>
 static class EffectiveAccessibility
 {

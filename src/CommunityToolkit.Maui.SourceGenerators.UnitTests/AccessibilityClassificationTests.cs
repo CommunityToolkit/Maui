@@ -1,4 +1,5 @@
 using System.Globalization;
+using CommunityToolkit.Maui.Analyzers.BindableProperty;
 using CommunityToolkit.Maui.SourceGenerators.Generators;
 using CommunityToolkit.Maui.SourceGenerators.Helpers;
 using Microsoft.CodeAnalysis;
@@ -13,18 +14,18 @@ namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
 /// </summary>
 public class AccessibilityClassificationTests
 {
-	const string newAccessibilityAdvice = "Roslyn or CTM added an accessibility. Open a PR that adds it to the generators (BindablePropertyRules, BindablePropertyAttributeSourceGenerator, AttachedBindablePropertyRules, AttachedBindablePropertyAttributeSourceGenerator, TextColorToGenerator, EffectiveAccessibility), to the MCTSG005, MCTSG007, MCTSG009 and MCTSG013 messages, and to the classification tables in AccessibilityClassificationTests.cs.";
+	const string newAccessibilityAdvice = "Roslyn or CTM added an accessibility. Open a PR that adds it to the generators (BindablePropertyRules, BindablePropertyAttributeSourceGenerator, AttachedBindablePropertyRules, AttachedBindablePropertyAttributeSourceGenerator, TextColorToGenerator, EffectiveAccessibility, and in CommunityToolkit.Maui.Analyzers.CodeFixes AccessibilityDomain, DeclarationModifiers and BindablePropertyDeclarationCodeFixProvider), to the MCTSG005, MCTSG007, MCTSG009 and MCTSG013 messages, and to the classification tables in AccessibilityClassificationTests.cs.";
 
 	// Rows for Private, PrivateProtected and Protected state what the generator does if it ever reaches them; MCTSG005 rejects such a property first.
 	static readonly Dictionary<Accessibility, AccessibilityClassification> classifications = new()
 	{
-		[Accessibility.NotApplicable] = new(IsSupportedProperty: false, IsSupportedSetter: false, DisplayText: "notapplicable", RestrictedGetterKeywords: string.Empty, PropertyKeyword: "public", SetterIsReadOnly: false, SetterKeywords: " ", ClassKeyword: string.Empty, Modifier: null, ExtensionClassModifier: null),
-		[Accessibility.Private] = new(IsSupportedProperty: false, IsSupportedSetter: true, DisplayText: "private", RestrictedGetterKeywords: "private ", PropertyKeyword: "public", SetterIsReadOnly: true, SetterKeywords: "private ", ClassKeyword: "private", Modifier: AccessModifier.Private, ExtensionClassModifier: null),
-		[Accessibility.ProtectedAndInternal] = new(IsSupportedProperty: false, IsSupportedSetter: true, DisplayText: "private protected", RestrictedGetterKeywords: "private protected ", PropertyKeyword: "public", SetterIsReadOnly: true, SetterKeywords: "private protected ", ClassKeyword: "private protected", Modifier: AccessModifier.PrivateProtected, ExtensionClassModifier: null),
-		[Accessibility.Protected] = new(IsSupportedProperty: false, IsSupportedSetter: true, DisplayText: "protected", RestrictedGetterKeywords: "protected ", PropertyKeyword: "public", SetterIsReadOnly: true, SetterKeywords: "protected ", ClassKeyword: "protected", Modifier: AccessModifier.Protected, ExtensionClassModifier: null),
-		[Accessibility.Internal] = new(IsSupportedProperty: true, IsSupportedSetter: true, DisplayText: "internal", RestrictedGetterKeywords: "internal ", PropertyKeyword: "internal", SetterIsReadOnly: false, SetterKeywords: "internal ", ClassKeyword: "internal", Modifier: AccessModifier.Internal, ExtensionClassModifier: "internal"),
-		[Accessibility.ProtectedOrInternal] = new(IsSupportedProperty: true, IsSupportedSetter: true, DisplayText: "protected internal", RestrictedGetterKeywords: "protected internal ", PropertyKeyword: "protected internal", SetterIsReadOnly: false, SetterKeywords: "protected internal ", ClassKeyword: "protected internal", Modifier: AccessModifier.ProtectedInternal, ExtensionClassModifier: "internal"),
-		[Accessibility.Public] = new(IsSupportedProperty: true, IsSupportedSetter: true, DisplayText: "public", RestrictedGetterKeywords: string.Empty, PropertyKeyword: "public", SetterIsReadOnly: false, SetterKeywords: " ", ClassKeyword: "public", Modifier: AccessModifier.Public, ExtensionClassModifier: "public"),
+		[Accessibility.NotApplicable] = new(IsSupportedProperty: false, IsSupportedSetter: false, DisplayText: "notapplicable", RestrictedGetterKeywords: string.Empty, PropertyKeyword: "public", SetterIsReadOnly: false, SetterKeywords: " ", ClassKeyword: string.Empty, Modifier: null, ExtensionClassModifier: null, CodeFixKeywordKinds: [SyntaxKind.PrivateKeyword], CodeFixDomain: AccessibilityDomain.Domain.Everywhere),
+		[Accessibility.Private] = new(IsSupportedProperty: false, IsSupportedSetter: true, DisplayText: "private", RestrictedGetterKeywords: "private ", PropertyKeyword: "public", SetterIsReadOnly: true, SetterKeywords: "private ", ClassKeyword: "private", Modifier: AccessModifier.Private, ExtensionClassModifier: null, CodeFixKeywordKinds: [SyntaxKind.PrivateKeyword], CodeFixDomain: AccessibilityDomain.Domain.None),
+		[Accessibility.ProtectedAndInternal] = new(IsSupportedProperty: false, IsSupportedSetter: true, DisplayText: "private protected", RestrictedGetterKeywords: "private protected ", PropertyKeyword: "public", SetterIsReadOnly: true, SetterKeywords: "private protected ", ClassKeyword: "private protected", Modifier: AccessModifier.PrivateProtected, ExtensionClassModifier: null, CodeFixKeywordKinds: [SyntaxKind.PrivateKeyword, SyntaxKind.ProtectedKeyword], CodeFixDomain: AccessibilityDomain.Domain.DerivedTypesInAssembly),
+		[Accessibility.Protected] = new(IsSupportedProperty: false, IsSupportedSetter: true, DisplayText: "protected", RestrictedGetterKeywords: "protected ", PropertyKeyword: "public", SetterIsReadOnly: true, SetterKeywords: "protected ", ClassKeyword: "protected", Modifier: AccessModifier.Protected, ExtensionClassModifier: null, CodeFixKeywordKinds: [SyntaxKind.ProtectedKeyword], CodeFixDomain: AccessibilityDomain.Domain.DerivedTypesInAssembly | AccessibilityDomain.Domain.DerivedTypesOutsideAssembly),
+		[Accessibility.Internal] = new(IsSupportedProperty: true, IsSupportedSetter: true, DisplayText: "internal", RestrictedGetterKeywords: "internal ", PropertyKeyword: "internal", SetterIsReadOnly: false, SetterKeywords: "internal ", ClassKeyword: "internal", Modifier: AccessModifier.Internal, ExtensionClassModifier: "internal", CodeFixKeywordKinds: [SyntaxKind.InternalKeyword], CodeFixDomain: AccessibilityDomain.Domain.DerivedTypesInAssembly | AccessibilityDomain.Domain.OtherTypesInAssembly),
+		[Accessibility.ProtectedOrInternal] = new(IsSupportedProperty: true, IsSupportedSetter: true, DisplayText: "protected internal", RestrictedGetterKeywords: "protected internal ", PropertyKeyword: "protected internal", SetterIsReadOnly: false, SetterKeywords: "protected internal ", ClassKeyword: "protected internal", Modifier: AccessModifier.ProtectedInternal, ExtensionClassModifier: "internal", CodeFixKeywordKinds: [SyntaxKind.ProtectedKeyword, SyntaxKind.InternalKeyword], CodeFixDomain: AccessibilityDomain.Domain.DerivedTypesInAssembly | AccessibilityDomain.Domain.DerivedTypesOutsideAssembly | AccessibilityDomain.Domain.OtherTypesInAssembly),
+		[Accessibility.Public] = new(IsSupportedProperty: true, IsSupportedSetter: true, DisplayText: "public", RestrictedGetterKeywords: string.Empty, PropertyKeyword: "public", SetterIsReadOnly: false, SetterKeywords: " ", ClassKeyword: "public", Modifier: AccessModifier.Public, ExtensionClassModifier: "public", CodeFixKeywordKinds: [SyntaxKind.PublicKeyword], CodeFixDomain: AccessibilityDomain.Domain.Everywhere),
 	};
 
 	// Each value lists every accessibility it is at least as accessible as, excluding itself. NotApplicable is not an accessibility that C# can declare.
@@ -331,6 +332,24 @@ public class AccessibilityClassificationTests
 	}
 
 	[Theory]
+	[MemberData(nameof(AllAccessibilities))]
+	public void CodeFixAccessibilityKeywords_MatchTheClassification(Accessibility accessibility)
+	{
+		var row = GetClassification(accessibility);
+
+		Assert.Equal(row.CodeFixKeywordKinds, DeclarationModifiers.GetAccessibilityKeywordKinds(accessibility));
+	}
+
+	[Theory]
+	[MemberData(nameof(AllAccessibilities))]
+	public void CodeFixAccessibilityDomain_MatchesTheClassification(Accessibility accessibility)
+	{
+		var row = GetClassification(accessibility);
+
+		Assert.Equal(row.CodeFixDomain, AccessibilityDomain.GetDomain(accessibility));
+	}
+
+	[Theory]
 	[MemberData(nameof(DeclarableAccessibilityPairs))]
 	public void IsAtLeastAsAccessibleAs_MatchesTheAccessibilityDomains(Accessibility candidate, Accessibility other)
 	{
@@ -362,7 +381,7 @@ public class AccessibilityClassificationTests
 	static AccessModifierClassification GetClassification(AccessModifier modifier) =>
 		modifierClassifications.TryGetValue(modifier, out var row) ? row : throw new Xunit.Sdk.XunitException($"{modifier} is not classified. {newAccessibilityAdvice}");
 
-	sealed record AccessibilityClassification(bool IsSupportedProperty, bool IsSupportedSetter, string DisplayText, string RestrictedGetterKeywords, string PropertyKeyword, bool SetterIsReadOnly, string SetterKeywords, string ClassKeyword, AccessModifier? Modifier, string? ExtensionClassModifier);
+	sealed record AccessibilityClassification(bool IsSupportedProperty, bool IsSupportedSetter, string DisplayText, string RestrictedGetterKeywords, string PropertyKeyword, bool SetterIsReadOnly, string SetterKeywords, string ClassKeyword, AccessModifier? Modifier, string? ExtensionClassModifier, SyntaxKind[] CodeFixKeywordKinds, AccessibilityDomain.Domain CodeFixDomain);
 
 	sealed record AccessModifierClassification(Accessibility Accessibility, string? Keyword, bool IsReadOnlySetter, bool IsProtectedFamily, string? ProtectedFamilyName, bool IsValidForBindablePropertyField, bool IsValidForAccessor);
 }
