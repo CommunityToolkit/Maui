@@ -21,6 +21,9 @@ static class AndroidFileSpeechRecognition
 	// The on-device service drops the audio it already read whenever it ends a segment at a pause, so it must not read ahead of the speech
 	const double onDeviceAudioSpeedRelativeToRealTime = 1.0;
 
+	// Google's online service fails with MICROPHONE_AUDIO_BUFFER_OVERFLOW, reported as a network error, when it is fed far faster than it uploads
+	const double onlineAudioSpeedRelativeToRealTime = 4.0;
+
 	static readonly TimeSpan watchdogInterval = TimeSpan.FromSeconds(1);
 
 	// A write that is blocked this long means that the service does not read the pipe, for example because it ignored the audio source and opened the microphone
@@ -97,7 +100,7 @@ static class AndroidFileSpeechRecognition
 			}
 
 			var writeSideToFill = writeSide;
-			decoderTask = Task.Factory.StartNew(() => DecodeAndWriteAudio(preparedDecoder, writeSideToFill, audioWriteProgress, shouldRecognizeOnDevice, outcomeSource, sessionCancellation.Token), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+			decoderTask = Task.Factory.StartNew(() => DecodeAndWriteAudio(preparedDecoder, writeSideToFill, audioWriteProgress, shouldRecognizeOnDevice ? onDeviceAudioSpeedRelativeToRealTime : onlineAudioSpeedRelativeToRealTime, outcomeSource, sessionCancellation.Token), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
 			SpeechToTextResult result;
 			try
@@ -254,7 +257,7 @@ static class AndroidFileSpeechRecognition
 		languageTags?.Any(installedTag => string.Equals(installedTag, languageTag, StringComparison.OrdinalIgnoreCase)) ?? false;
 
 	// Runs on its own thread: it blocks while the pipe is full, and the recognizer must be free to read it
-	static void DecodeAndWriteAudio(PreparedAudioDecoder preparedDecoder, ParcelFileDescriptor writeSide, AudioWriteProgress audioWriteProgress, bool shouldPaceAudio, TaskCompletionSource<SpeechToTextResult> outcomeSource, CancellationToken cancellationToken)
+	static void DecodeAndWriteAudio(PreparedAudioDecoder preparedDecoder, ParcelFileDescriptor writeSide, AudioWriteProgress audioWriteProgress, double audioSpeedRelativeToRealTime, TaskCompletionSource<SpeechToTextResult> outcomeSource, CancellationToken cancellationToken)
 	{
 		var output = new ParcelFileDescriptor.AutoCloseOutputStream(writeSide);
 		var pacingStartTimestamp = Stopwatch.GetTimestamp();
@@ -268,11 +271,8 @@ static class AndroidFileSpeechRecognition
 				output.Write(pcm, 0, pcm.Length);
 				audioWriteProgress.MarkWriteEnded(pcm.Length);
 
-				if (shouldPaceAudio)
-				{
-					pacedByteCount += pcm.Length;
-					WaitUntilAudioIsDue(pacingStartTimestamp, pacedByteCount, cancellationToken);
-				}
+				pacedByteCount += pcm.Length;
+				WaitUntilAudioIsDue(pacingStartTimestamp, pacedByteCount, audioSpeedRelativeToRealTime, cancellationToken);
 			}, cancellationToken);
 
 			output.Flush();
@@ -295,9 +295,9 @@ static class AndroidFileSpeechRecognition
 		}
 	}
 
-	static void WaitUntilAudioIsDue(long pacingStartTimestamp, long writtenByteCount, CancellationToken cancellationToken)
+	static void WaitUntilAudioIsDue(long pacingStartTimestamp, long writtenByteCount, double audioSpeedRelativeToRealTime, CancellationToken cancellationToken)
 	{
-		var dueTime = TimeSpan.FromSeconds(writtenByteCount / (bytesPerSecondOfAudio * onDeviceAudioSpeedRelativeToRealTime));
+		var dueTime = TimeSpan.FromSeconds(writtenByteCount / (bytesPerSecondOfAudio * audioSpeedRelativeToRealTime));
 		var remainingTime = dueTime - Stopwatch.GetElapsedTime(pacingStartTimestamp);
 
 		if (remainingTime > TimeSpan.Zero && cancellationToken.WaitHandle.WaitOne(remainingTime))
