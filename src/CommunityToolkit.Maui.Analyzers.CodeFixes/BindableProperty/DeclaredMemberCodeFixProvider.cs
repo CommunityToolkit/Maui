@@ -77,8 +77,8 @@ public sealed class DeclaredMemberCodeFixProvider : CodeFixProvider
 		{
 			BindablePropertyEquivalenceKeys.AddMissingFieldModifiers => CreateAddMissingFieldModifiersPlan(site, cancellationToken),
 			BindablePropertyEquivalenceKeys.UseGeneratedAccessorSignature => CreateUseGeneratedAccessorSignaturePlan(site, diagnostic),
-			BindablePropertyEquivalenceKeys.UseFactoryForDeclaredFieldInitializer => CreateUseFactoryPlan(site, requireInitializer: true),
-			BindablePropertyEquivalenceKeys.UseFactoryForDeclaredFieldWithStaticConstructor => CreateUseFactoryPlan(site, requireInitializer: false),
+			BindablePropertyEquivalenceKeys.UseFactoryForDeclaredFieldInitializer => CreateUseFactoryPlan(site, isInitializerExpected: true),
+			BindablePropertyEquivalenceKeys.UseFactoryForDeclaredFieldWithStaticConstructor => CreateUseFactoryPlan(site, isInitializerExpected: false),
 			BindablePropertyEquivalenceKeys.RemoveDeclaredFieldInitializer => CreateRemoveInitializerPlan(site),
 			BindablePropertyEquivalenceKeys.RemoveReservedFactoryMember => await CreateRemoveReservedFactoryMemberPlanAsync(site, cancellationToken).ConfigureAwait(false),
 			BindablePropertyEquivalenceKeys.RemoveIgnoredSetting => await CreateIgnoredSettingPlanAsync(site, diagnostic, shouldMoveSetting: false, cancellationToken).ConfigureAwait(false),
@@ -200,12 +200,12 @@ public sealed class DeclaredMemberCodeFixProvider : CodeFixProvider
 		return method.WithModifiers(modifiers);
 	}
 
-	static FixPlan? CreateUseFactoryPlan(DeclaredMemberSite site, bool requireInitializer)
+	static FixPlan? CreateUseFactoryPlan(DeclaredMemberSite site, bool isInitializerExpected)
 	{
 		if (site.Declaration is not VariableDeclaratorSyntax declarator
 			|| site.Symbol is not IFieldSymbol field
 			|| !DeclaredBindablePropertyFields.HasExpectedShape(field)
-			|| (declarator.Initializer is not null) != requireInitializer)
+			|| (declarator.Initializer is not null) != isInitializerExpected)
 		{
 			return null;
 		}

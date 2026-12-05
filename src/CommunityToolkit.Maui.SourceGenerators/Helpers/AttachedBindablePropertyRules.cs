@@ -250,7 +250,6 @@ static class AttachedBindablePropertyRules
 		if (mismatchedGetter is not null)
 		{
 			diagnostics.Add(CreateAccessorSignatureMismatchDiagnostic(mismatchedGetter, attributeLocation, propertyName, $"{expectedType} Get{propertyName}(BindableObject bindable)", expectedType, displayType));
-			return false;
 		}
 
 		var setterName = "Set" + propertyName;
@@ -259,10 +258,9 @@ static class AttachedBindablePropertyRules
 		if (mismatchedSetter is not null)
 		{
 			diagnostics.Add(CreateAccessorSignatureMismatchDiagnostic(mismatchedSetter, attributeLocation, propertyName, $"void Set{propertyName}(BindableObject bindable, {expectedType} value)", expectedType, displayType));
-			return false;
 		}
 
-		return true;
+		return mismatchedGetter is null && mismatchedSetter is null;
 	}
 
 	static Diagnostic CreateAccessorSignatureMismatchDiagnostic(IMethodSymbol accessor, Location? attributeLocation, string propertyName, string expectedSignature, string expectedType, string displayType)

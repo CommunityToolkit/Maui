@@ -259,6 +259,20 @@ public class DeclaredMemberCodeFixTests
 	[InlineData("")]
 	[InlineData("tr-TR")]
 	[InlineData("az-Latn-AZ")]
+	public Task UseGeneratedSignature_FixAll_FixesBothAccessorsOfOneAttributeInOnePass(string cultureName)
+	{
+		const string wrongAccessors = "\tpublic static partial string GetLevel(BindableObject bindable);\n\tpublic static partial void SetLevel(BindableObject bindable, string value);\n";
+		const string rightAccessors = "\tpublic static partial int GetLevel(BindableObject bindable);\n\tpublic static partial void SetLevel(BindableObject bindable, int value);\n";
+		var source = CreateAttachedHost("[{|MCTSG031:{|MCTSG031:AttachedBindableProperty<int>(\"Level\")|}|}]", wrongAccessors);
+		var fixedSource = CreateAttachedHost(FixedAttachedLevel(), rightAccessors);
+
+		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, useGeneratedSignatureKey, expectedTitle: null);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
 	public Task UseGeneratedSignature_FixAll_FixesEveryAccessorInEveryDocument(string cultureName)
 	{
 		var source = CreateAttachedHost(AttachedLevel("MCTSG031"));

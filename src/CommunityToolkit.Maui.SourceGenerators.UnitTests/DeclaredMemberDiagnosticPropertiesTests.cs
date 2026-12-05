@@ -113,4 +113,32 @@ public class DeclaredMemberDiagnosticPropertiesTests
 		Assert.NotNull(diagnostic.Properties);
 		Assert.Equal(expectedType, diagnostic.Properties[DiagnosticPropertyNames.ExpectedType]);
 	}
+
+	[Theory]
+	[CultureMemberData(nameof(BothAccessorsMismatchedRows))]
+	public void AccessorSignatureMismatch_ReportsEveryMismatchedAccessor(string cultureName, string source)
+	{
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		var diagnostics = result.AllDiagnostics.Where(static diagnostic => diagnostic.Id is "MCTSG031").ToList();
+		Assert.Equal(2, diagnostics.Count);
+		var sourceLines = source.Split('\n');
+		var accessorNames = new List<string>();
+		foreach (var diagnostic in diagnostics)
+		{
+			Assert.NotNull(diagnostic.Properties);
+			Assert.Equal("int", diagnostic.Properties[DiagnosticPropertyNames.ExpectedType]);
+			Assert.NotNull(diagnostic.AdditionalLocationSpans);
+			var location = Assert.Single(diagnostic.AdditionalLocationSpans);
+			accessorNames.Add(sourceLines[location.Start.Line][location.Start.Character..location.End.Character]);
+		}
+
+		accessorNames.Sort(StringComparer.Ordinal);
+		Assert.Equal(["GetLevel", "SetLevel"], accessorNames);
+	}
+
+	public static TheoryData<string> BothAccessorsMismatchedRows => new()
+	{
+		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Level\")]", "\tpublic static partial string GetLevel(BindableObject bindable);\n\tpublic static partial void SetLevel(BindableObject bindable, string value);\n") },
+	};
 }

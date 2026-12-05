@@ -78,11 +78,11 @@ static class DeclarationModifiers
 		property.Modifiers.Count is 0 ? property : SetAccessibilityOfMember(property, accessibility);
 
 	/// <summary>
-	/// Replaces the accessibility keywords of a type with the ones for <paramref name="accessibility"/>, or adds them first when it has none, as an enum has by default.
+	/// Replaces the accessibility keywords of a member (a type, field or method) with the ones for <paramref name="accessibility"/>, or adds them first when it has none, as an enum has by default.
 	/// </summary>
-	public static TMember SetAccessibility<TMember>(TMember typeDeclaration, Accessibility accessibility)
+	public static TMember SetAccessibility<TMember>(TMember memberDeclaration, Accessibility accessibility)
 		where TMember : MemberDeclarationSyntax =>
-		SetAccessibilityOfMember(typeDeclaration, accessibility);
+		SetAccessibilityOfMember(memberDeclaration, accessibility);
 
 	static TMember SetAccessibilityOfMember<TMember>(TMember member, Accessibility accessibility)
 		where TMember : MemberDeclarationSyntax
