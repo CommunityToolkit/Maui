@@ -525,16 +525,21 @@ partial class CameraManager
 			return;
 		}
 
+		if (sessionMode is CaptureSessionMode.Video)
+		{
+			if (videoCapture is not null)
+			{
+				UnbindUseCases();
+				OnCameraBound(BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture, videoCapture));
+			}
+			return;
+		}
+
 		UnbindUseCases();
-
-		UseCase[] captureUseCases = sessionMode is CaptureSessionMode.Video && videoCapture is not null
-			? [cameraPreview, imageCapture, videoCapture]
-			: [cameraPreview, imageCapture];
-
 		var scenario = cameraView.Scenario;
 
 		// CameraX cannot guarantee a session with preview, still capture, video and analysis together.
-		if (sessionMode is CaptureSessionMode.Photo && scenario is FrameAnalysisCameraScenario or PlatformCameraScenario)
+		if (scenario is FrameAnalysisCameraScenario or PlatformCameraScenario)
 		{
 			try
 			{
@@ -551,7 +556,7 @@ partial class CameraManager
 					analysis.TargetRotation = rotation;
 				}
 
-				var boundCamera = BindCamera(processCameraProvider, cameraSelector, [.. captureUseCases, scenarioUseCase]);
+				var boundCamera = BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture, scenarioUseCase);
 				OnCameraBound(boundCamera);
 				return;
 			}
@@ -562,7 +567,7 @@ partial class CameraManager
 			}
 		}
 
-		OnCameraBound(BindCamera(processCameraProvider, cameraSelector, captureUseCases));
+		OnCameraBound(BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture));
 	}
 
 	void DetachScenario()
