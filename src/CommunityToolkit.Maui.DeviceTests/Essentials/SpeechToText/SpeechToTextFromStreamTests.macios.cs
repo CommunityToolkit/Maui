@@ -231,14 +231,21 @@ public sealed class SpeechToTextFromStreamTests
 		var temporaryFilesBefore = ListTemporaryFiles();
 		using var cancellation = new CancellationTokenSource(recognitionTimeout);
 		var cancelTimestampSource = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
-		speech.RecognitionResultUpdated += (_, _) =>
+		var partialResultCountAfterCancel = 0;
+		EventHandler<SpeechToTextRecognitionResultUpdatedEventArgs> cancelOnTheFirstPartialResult = (_, _) =>
 		{
+			if (cancellation.IsCancellationRequested)
+			{
+				Interlocked.Increment(ref partialResultCountAfterCancel);
+			}
+
 			if (cancelTimestampSource.TrySetResult(Stopwatch.GetTimestamp()))
 			{
-				// Off the callback thread, so the cancel does not run inside the framework's own callback
-				_ = Task.Run(cancellation.Cancel);
+				// A separate main-queue operation, like a Cancel button, not inside the framework's own callback
+				NSOperationQueue.MainQueue.AddOperation(cancellation.Cancel);
 			}
 		};
+		speech.RecognitionResultUpdated += cancelOnTheFirstPartialResult;
 
 		var recognitionTask = RecognizeWithOneRetryOnASimulatorAsync(
 			() => OpenAssetAsync("speech/short-speech-16k-mono.wav", isStreamSeekable: true),
@@ -257,6 +264,9 @@ public sealed class SpeechToTextFromStreamTests
 		Log($"cancel during recognition: {secondsFromCancelToCompletion:F2}s from the cancel to the end of the call");
 		Assert.True(secondsFromCancelToCompletion < 4, $"The call took {secondsFromCancelToCompletion:F2}s to end after the cancel.");
 		Assert.Equal(temporaryFilesBefore, ListTemporaryFiles());
+		await WaitForQueuedRecognitionCallbacksAsync();
+		Assert.Equal(0, Volatile.Read(ref partialResultCountAfterCancel));
+		GC.KeepAlive(cancelOnTheFirstPartialResult);
 	}
 
 	[Fact]
