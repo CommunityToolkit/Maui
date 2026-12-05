@@ -116,9 +116,9 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor FileLocalAttachedPropertyHost = CreateDescriptor(
 		"MCTSG019",
 		"[AttachedBindableProperty] host is file-local",
-		"The host '{0}' is file-local, so the generated members are emitted into a separate internal type that the host's own code cannot call; declare the host without 'file'",
+		"The host '{0}' is file-local, so the generated members are emitted into a separate internal type that the host's own code cannot call; declare the host as a partial type without 'file'",
 		DiagnosticSeverity.Info,
-		"A generated file cannot add members to a file-local type, so the generator writes them into a separate internal type that the host's own code cannot call. Declare the host without 'file' to get the members on the host itself.");
+		"A generated file cannot add members to a file-local type, so the generator writes them into a separate internal type that the host's own code cannot call. Declare the host as a partial type without 'file' to get the members on the host itself.");
 
 	public static readonly DiagnosticDescriptor SetOnlyBindableProperty = CreateDescriptor(
 		"MCTSG020",

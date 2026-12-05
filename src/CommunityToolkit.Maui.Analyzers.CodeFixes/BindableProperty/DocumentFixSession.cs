@@ -11,6 +11,7 @@ namespace CommunityToolkit.Maui.Analyzers.BindableProperty;
 sealed class DocumentFixSession(DocumentEditor editor, string equivalenceKey, CancellationToken cancellationToken)
 {
 	readonly HashSet<SyntaxNode> editedNodes = [];
+	readonly HashSet<SyntaxNode> nodesMadePartial = [];
 
 	public DocumentEditor Editor { get; } = editor;
 
@@ -37,7 +38,7 @@ sealed class DocumentFixSession(DocumentEditor editor, string equivalenceKey, Ca
 
 	public void AddPartialIfMissing(TypeDeclarationSyntax type)
 	{
-		if (!type.Modifiers.Any(SyntaxKind.PartialKeyword) && TryMarkEdited(type))
+		if (!type.Modifiers.Any(SyntaxKind.PartialKeyword) && nodesMadePartial.Add(type))
 		{
 			Editor.ReplaceNode(type, static (node, _) => DeclarationModifiers.AddPartial((TypeDeclarationSyntax)node));
 		}

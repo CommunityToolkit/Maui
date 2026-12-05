@@ -76,6 +76,26 @@ public sealed class FileLocalTypeCodeFixProvider : CodeFixProvider
 			{
 				session.Editor.ReplaceNode(declaration, static (node, _) => DeclarationModifiers.RemoveModifier((MemberDeclarationSyntax)node, SyntaxKind.FileKeyword));
 			}
+
+			AddPartialToTypesThatHoldTheDiagnostic(session, diagnostic, declaration);
+		}
+	}
+
+	// The generator writes a partial declaration of the host and of each type around it, and C# rejects that (CS0260) when one of them is not partial.
+	static void AddPartialToTypesThatHoldTheDiagnostic(DocumentFixSession session, Diagnostic diagnostic, MemberDeclarationSyntax fileLocalDeclaration)
+	{
+		if (diagnostic.Location.SourceTree != session.OriginalRoot.SyntaxTree || !fileLocalDeclaration.FullSpan.Contains(diagnostic.Location.SourceSpan))
+		{
+			return;
+		}
+
+		foreach (var type in session.OriginalRoot.FindNode(diagnostic.Location.SourceSpan).AncestorsAndSelf().OfType<TypeDeclarationSyntax>())
+		{
+			session.AddPartialIfMissing(type);
+			if (type == fileLocalDeclaration)
+			{
+				return;
+			}
 		}
 	}
 
