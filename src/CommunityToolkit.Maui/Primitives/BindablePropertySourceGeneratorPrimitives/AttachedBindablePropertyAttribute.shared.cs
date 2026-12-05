@@ -174,6 +174,7 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// Give the whole XML text. A line that does not start with <c>//</c>, <c>[</c>, <c>#</c> or <c>/*</c> gets <c>///</c> added, so you can write it with or without the prefix. Blank lines and lines inside a <c>/* */</c> block stay as written.
 	/// An attribute list that starts a line with <c>[</c>, including one that continues over several lines, becomes an attribute on the generated member, and its continuation lines get no <c>///</c>. Names in it resolve as in your file, and a name the generated file cannot reach is reported as <c>MCTSG040</c>.
 	/// The setting is ignored when you declare the getter yourself, as a <see langword="partial"/> method or in full, because the declaration is yours (diagnostic <c>MCTSG033</c>).
+	/// It is also ignored when <see cref="GetterAccessibility"/> is <see cref="AccessModifier.None"/>, because no getter method is generated (diagnostic <c>MCTSG042</c>).
 	/// </remarks>
 	public string? GetterMethodXmlDocumentation { get; init; }
 
@@ -184,6 +185,7 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// Give the whole XML text. A line that does not start with <c>//</c>, <c>[</c>, <c>#</c> or <c>/*</c> gets <c>///</c> added, so you can write it with or without the prefix. Blank lines and lines inside a <c>/* */</c> block stay as written.
 	/// An attribute list that starts a line with <c>[</c>, including one that continues over several lines, becomes an attribute on the generated member, and its continuation lines get no <c>///</c>. Names in it resolve as in your file, and a name the generated file cannot reach is reported as <c>MCTSG040</c>.
 	/// The setting is ignored when you declare the setter yourself, as a <see langword="partial"/> method or in full, because the declaration is yours (diagnostic <c>MCTSG033</c>).
+	/// It is also ignored when <see cref="SetterAccessibility"/> is <see cref="AccessModifier.None"/>, because no setter method is generated (diagnostic <c>MCTSG042</c>).
 	/// </remarks>
 	public string? SetterMethodXmlDocumentation { get; init; }
 

@@ -5,7 +5,7 @@ namespace CommunityToolkit.Maui.SourceGenerators;
 /// </summary>
 static class DiagnosticPropertyNames
 {
-	/// <summary>The name of the attribute argument that holds an invalid value (MCTSG009).</summary>
+	/// <summary>The name of the attribute argument that holds an invalid value (MCTSG009) or documentation for an accessor that is not generated (MCTSG042).</summary>
 	public const string ArgumentName = nameof(ArgumentName);
 
 	/// <summary>The attribute settings to change, separated by <see cref="SettingNameSeparator"/> (MCTSG036).</summary>

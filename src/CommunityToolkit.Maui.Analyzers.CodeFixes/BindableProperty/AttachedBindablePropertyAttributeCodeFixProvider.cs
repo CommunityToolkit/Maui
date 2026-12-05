@@ -27,6 +27,7 @@ public sealed class AttachedBindablePropertyAttributeCodeFixProvider : CodeFixPr
 		BindablePropertyGeneratorDiagnostics.DuplicateAttachedPropertyName.Id,
 		BindablePropertyGeneratorDiagnostics.NonPartialAttachedPropertyRecordHost.Id,
 		BindablePropertyGeneratorDiagnostics.AttachedPropertyTypeLessAccessibleThanAccessor.Id,
+		BindablePropertyGeneratorDiagnostics.DocumentationIgnoredBecauseAccessorIsNone.Id,
 	];
 
 	public override FixAllProvider GetFixAllProvider() =>
@@ -74,6 +75,7 @@ public sealed class AttachedBindablePropertyAttributeCodeFixProvider : CodeFixPr
 		"MCTSG014" => [BindablePropertyEquivalenceKeys.RemoveDuplicateAttachedProperty],
 		"MCTSG026" => [BindablePropertyEquivalenceKeys.AddPartialToRecordHost],
 		"MCTSG036" => [BindablePropertyEquivalenceKeys.LowerAccessorAccessibility, BindablePropertyEquivalenceKeys.MakeAttachedPropertyTypePublic],
+		"MCTSG042" => [BindablePropertyEquivalenceKeys.RemoveDocumentationOfAccessorThatIsNotGenerated],
 		_ => []
 	};
 
@@ -86,6 +88,8 @@ public sealed class AttachedBindablePropertyAttributeCodeFixProvider : CodeFixPr
 				string.Format(CultureInfo.CurrentCulture, CodeFixResources.CapitalizeAttachedPropertyNameTitle, capitalizedName),
 			BindablePropertyEquivalenceKeys.RemoveInvalidAccessibilitySetting =>
 				string.Format(CultureInfo.CurrentCulture, CodeFixResources.RemoveInvalidAttachedPropertySettingTitle, diagnostic.Properties.GetValueOrDefault(DiagnosticPropertyNames.ArgumentName)),
+			BindablePropertyEquivalenceKeys.RemoveDocumentationOfAccessorThatIsNotGenerated =>
+				string.Format(CultureInfo.CurrentCulture, CodeFixResources.RemoveIgnoredAttributeSettingTitle, diagnostic.Properties.GetValueOrDefault(DiagnosticPropertyNames.ArgumentName)),
 			BindablePropertyEquivalenceKeys.UseEquivalentAccessibilityOnStaticHost => CodeFixResources.UseEquivalentStaticHostAccessibilityTitle,
 			BindablePropertyEquivalenceKeys.RemoveDuplicateAttachedProperty =>
 				string.Format(CultureInfo.CurrentCulture, CodeFixResources.RemoveDuplicateAttachedPropertyTitle, attribute is null ? null : GetPropertyName(attribute, semanticModel, cancellationToken)),
@@ -121,7 +125,7 @@ public sealed class AttachedBindablePropertyAttributeCodeFixProvider : CodeFixPr
 		return equivalenceKey switch
 		{
 			BindablePropertyEquivalenceKeys.CapitalizeAttachedPropertyName => TryGetCapitalizedName(attribute, semanticModel, cancellationToken, out _),
-			BindablePropertyEquivalenceKeys.RemoveInvalidAccessibilitySetting => FindNamedArgument(attribute, diagnostic.Properties.GetValueOrDefault(DiagnosticPropertyNames.ArgumentName)) is not null,
+			BindablePropertyEquivalenceKeys.RemoveInvalidAccessibilitySetting or BindablePropertyEquivalenceKeys.RemoveDocumentationOfAccessorThatIsNotGenerated => FindNamedArgument(attribute, diagnostic.Properties.GetValueOrDefault(DiagnosticPropertyNames.ArgumentName)) is not null,
 			BindablePropertyEquivalenceKeys.UseEquivalentAccessibilityOnStaticHost => GetProtectedFamilyReplacements(attribute, semanticModel, cancellationToken).Count > 0,
 			BindablePropertyEquivalenceKeys.RemoveDuplicateAttachedProperty => FindEarlierEquivalentAttribute(attribute, semanticModel, cancellationToken) is not null,
 			BindablePropertyEquivalenceKeys.LowerAccessorAccessibility => GetSettingNames(diagnostic).Length > 0 && diagnostic.Properties.GetValueOrDefault(DiagnosticPropertyNames.SuggestedAccessModifier) is string,
@@ -163,6 +167,7 @@ public sealed class AttachedBindablePropertyAttributeCodeFixProvider : CodeFixPr
 				break;
 
 			case BindablePropertyEquivalenceKeys.RemoveInvalidAccessibilitySetting:
+			case BindablePropertyEquivalenceKeys.RemoveDocumentationOfAccessorThatIsNotGenerated:
 				RemoveSetting(session, attribute, diagnostic.Properties.GetValueOrDefault(DiagnosticPropertyNames.ArgumentName));
 				break;
 

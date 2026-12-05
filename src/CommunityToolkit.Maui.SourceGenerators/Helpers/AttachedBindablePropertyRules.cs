@@ -28,6 +28,7 @@ static class AttachedBindablePropertyRules
 	static readonly string[] ignoredSettingsForDeclaredField = ["BindablePropertyAccessibility", "BindablePropertyXmlDocumentation"];
 	static readonly string[] getterSettingsIgnoredForDeclaredAccessor = ["GetterAccessibility", "GetterMethodXmlDocumentation"];
 	static readonly string[] setterSettingsIgnoredForDeclaredAccessor = ["SetterMethodXmlDocumentation"];
+	static readonly (string AccessibilityName, string DocumentationName, string MethodPrefix)[] accessorDocumentationSettings = [("GetterAccessibility", "GetterMethodXmlDocumentation", "Get"), ("SetterAccessibility", "SetterMethodXmlDocumentation", "Set")];
 	internal static readonly string[] AccessibilityArgumentNames = ["GetterAccessibility", "SetterAccessibility", bindablePropertyAccessibilityArgumentName];
 	static readonly ImmutableDictionary<string, string?> publicTypeNeededProperties = ImmutableDictionary<string, string?>.Empty.Add(DiagnosticPropertyNames.SuggestedAccessModifier, "Public");
 
@@ -327,7 +328,26 @@ static class AttachedBindablePropertyRules
 		var isSetterWrittenInFull = !isSetterDeclaredPartial && IsSetterDeclaredByUser(hostSymbol, propertyName, typeArgument, isNullable);
 		ReportIgnoredAccessorSettings(attributeData, declaredGetter, isGetterDeclaredPartial, isGetterWrittenInFull, getterSettingsIgnoredForDeclaredAccessor, propertyName, attributeLocation, diagnostics);
 		ReportIgnoredAccessorSettings(attributeData, declaredSetter, isSetterDeclaredPartial, isSetterWrittenInFull, setterSettingsIgnoredForDeclaredAccessor, propertyName, attributeLocation, diagnostics);
+		ReportDocumentationForAccessorsThatAreNotGenerated(attributeData, propertyName, attributeLocation, diagnostics);
 	}
+
+	// A declared accessor already gets MCTSG033 for the same documentation setting, so only the accessors that neither the generator nor the user writes are left.
+	static void ReportDocumentationForAccessorsThatAreNotGenerated(AttributeData attributeData, string propertyName, Location? attributeLocation, List<Diagnostic> diagnostics)
+	{
+		foreach (var (accessibilityName, documentationName, methodPrefix) in accessorDocumentationSettings)
+		{
+			if (!IsAccessibilityNone(attributeData, accessibilityName) || !HasNamedArgument(attributeData, documentationName) || IsReportedAsIgnoredForDeclaredMember(diagnostics, documentationName))
+			{
+				continue;
+			}
+
+			var properties = ImmutableDictionary<string, string?>.Empty.Add(DiagnosticPropertyNames.ArgumentName, documentationName);
+			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DocumentationIgnoredBecauseAccessorIsNone, attributeLocation, properties, documentationName, propertyName, accessibilityName, methodPrefix + propertyName));
+		}
+	}
+
+	static bool IsReportedAsIgnoredForDeclaredMember(List<Diagnostic> diagnostics, string settingName) =>
+		diagnostics.Any(diagnostic => diagnostic.Id.Equals(BindablePropertyGeneratorDiagnostics.AttributeSettingIgnoredForDeclaredMember.Id, StringComparison.Ordinal) && string.Equals(diagnostic.Properties.GetValueOrDefault(DiagnosticPropertyNames.SettingName), settingName, StringComparison.Ordinal));
 
 	static bool HasNamedArgument(AttributeData attributeData, string name) =>
 		attributeData.NamedArguments.Any(argument => argument.Key.Equals(name, StringComparison.Ordinal));

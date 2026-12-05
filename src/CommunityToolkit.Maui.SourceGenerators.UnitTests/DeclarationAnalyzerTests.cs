@@ -83,6 +83,8 @@ public class DeclarationAnalyzerTests
 		{ "MCTSG035", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "[BindableProperty]\n\tpublic partial int Level { get; set; }", "public partial class Host : BindableObject") },
 		{ "MCTSG035", DiagnosticSeverity.Error, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\")»]", "public static readonly BindableProperty LevelProperty;\n\t[BindableProperty]\n\tpublic partial int Level { get; set; }", "public partial class Host : BindableObject") },
 		{ "MCTSG036", DiagnosticSeverity.Error, CreateAttachedHost("[«AttachedBindableProperty<Hidden>(\"Value\")»]") + "\ninternal enum Hidden\n{\n\tA\n}\n" },
+		{ "MCTSG042", DiagnosticSeverity.Info, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\", GetterAccessibility = AccessModifier.None, GetterMethodXmlDocumentation = \"/// <summary>Gets.</summary>\")»]", "// no members") },
+		{ "MCTSG042", DiagnosticSeverity.Info, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\", SetterAccessibility = AccessModifier.None, SetterMethodXmlDocumentation = \"/// <summary>Sets.</summary>\")»]", "// no members") },
 	};
 
 	const string creatorIgnoredMembers =

@@ -8,6 +8,7 @@ public class AttachedAttributeCodeFixTests
 {
 	const string capitalizeKey = "MCTSG008:Capitalize";
 	const string removeSettingKey = "MCTSG009:RemoveSetting";
+	const string removeIgnoredDocumentationKey = "MCTSG042:RemoveSetting";
 	const string useEquivalentAccessibilityKey = "MCTSG013:UseEquivalentAccessibility";
 	const string removeDuplicateKey = "MCTSG014:RemoveDuplicate";
 	const string addPartialKey = "MCTSG026:AddPartial";
@@ -141,6 +142,83 @@ public class AttachedAttributeCodeFixTests
 		var otherFixedSource = $"{HostHeader}[AttachedBindableProperty<int>(\"Index\")]\npublic partial class Other : View\n{{\n}}\n";
 
 		return VerifyFixAsync<AttachedBindablePropertyAttributeCodeFixProvider>(cultureName, source, fixedSource, removeSettingKey, expectedTitle: null, otherDocuments: [("Other.cs", otherSource, otherFixedSource)]);
+	}
+
+	public static TheoryData<string, string, string> RemoveIgnoredDocumentationRows => new()
+	{
+		{
+			CreateAttachedHost("[{|MCTSG042:AttachedBindableProperty<int>(\"Count\", GetterAccessibility = AccessModifier.None, GetterMethodXmlDocumentation = \"/// <summary>Gets.</summary>\")|}]"),
+			CreateAttachedHost("[AttachedBindableProperty<int>(\"Count\", GetterAccessibility = AccessModifier.None)]"),
+			"Remove 'GetterMethodXmlDocumentation' from the attribute"
+		},
+		{
+			CreateAttachedHost("[{|MCTSG042:AttachedBindableProperty<int>(\"Count\", SetterMethodXmlDocumentation = \"/// <summary>Sets.</summary>\", SetterAccessibility = AccessModifier.None)|}]"),
+			CreateAttachedHost("[AttachedBindableProperty<int>(\"Count\", SetterAccessibility = AccessModifier.None)]"),
+			"Remove 'SetterMethodXmlDocumentation' from the attribute"
+		},
+		{
+			CreateAttachedHost("[{|MCTSG042:AttachedBindableProperty<int>(\"Item\",\n\tDefaultValue = 3,\n\tGetterAccessibility = AccessModifier.None,\n\tGetterMethodXmlDocumentation = \"/// <summary>Gets.</summary>\")|}]"),
+			CreateAttachedHost("[AttachedBindableProperty<int>(\"Item\",\n\tDefaultValue = 3,\n\tGetterAccessibility = AccessModifier.None)]"),
+			"Remove 'GetterMethodXmlDocumentation' from the attribute"
+		},
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(RemoveIgnoredDocumentationRows))]
+	public Task RemoveIgnoredDocumentation_RemovesOnlyTheNamedArgument(string cultureName, string source, string fixedSource, string title) =>
+		VerifyFixAsync<AttachedBindablePropertyAttributeCodeFixProvider>(cultureName, source, fixedSource, removeIgnoredDocumentationKey, title);
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task RemoveIgnoredDocumentation_ForTheGetterAndTheSetter_FixesBothDiagnosticsOfOneAttribute(string cultureName)
+	{
+		var source = CreateAttachedHost("[{|MCTSG042:{|MCTSG042:AttachedBindableProperty<int>(\"Count\", GetterAccessibility = AccessModifier.None, GetterMethodXmlDocumentation = \"/// <summary>Gets.</summary>\", SetterAccessibility = AccessModifier.None, SetterMethodXmlDocumentation = \"/// <summary>Sets.</summary>\")|}|}]");
+		var fixedSource = CreateAttachedHost("[AttachedBindableProperty<int>(\"Count\", GetterAccessibility = AccessModifier.None, SetterAccessibility = AccessModifier.None)]");
+
+		return VerifyFixAsync<AttachedBindablePropertyAttributeCodeFixProvider>(cultureName, source, fixedSource, removeIgnoredDocumentationKey, expectedTitle: null);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task RemoveIgnoredDocumentation_FixAll_FixesEveryAttributeInEveryDocument(string cultureName)
+	{
+		var source = CreateAttachedHost("[{|MCTSG042:AttachedBindableProperty<int>(\"Count\", GetterAccessibility = AccessModifier.None, GetterMethodXmlDocumentation = \"/// <summary>Gets.</summary>\")|}]\n[{|MCTSG042:AttachedBindableProperty<int>(\"Item\", SetterAccessibility = AccessModifier.None, SetterMethodXmlDocumentation = \"/// <summary>Sets.</summary>\")|}]");
+		var fixedSource = CreateAttachedHost("[AttachedBindableProperty<int>(\"Count\", GetterAccessibility = AccessModifier.None)]\n[AttachedBindableProperty<int>(\"Item\", SetterAccessibility = AccessModifier.None)]");
+		var otherSource = $"{HostHeader}[{{|MCTSG042:AttachedBindableProperty<int>(\"Index\", GetterAccessibility = AccessModifier.None, GetterMethodXmlDocumentation = \"/// <summary>Gets.</summary>\")|}}]\npublic partial class Other : View\n{{\n}}\n";
+		var otherFixedSource = $"{HostHeader}[AttachedBindableProperty<int>(\"Index\", GetterAccessibility = AccessModifier.None)]\npublic partial class Other : View\n{{\n}}\n";
+
+		return VerifyFixAsync<AttachedBindablePropertyAttributeCodeFixProvider>(cultureName, source, fixedSource, removeIgnoredDocumentationKey, expectedTitle: null, otherDocuments: [("Other.cs", otherSource, otherFixedSource)]);
+	}
+
+	static string CreateIdeAttachedHost(string attributes) =>
+		$"{HostHeader}{attributes}\npublic static partial class Host\n{{\n}}\n";
+
+	public static TheoryData<string, string, string, string> IdeRemoveIgnoredDocumentationRows => new()
+	{
+		{
+			CreateIdeAttachedHost("[AttachedBindableProperty<int>(\"Level\", GetterAccessibility = AccessModifier.None, GetterMethodXmlDocumentation = \"/// <summary>Gets.</summary>\")]"),
+			CreateIdeAttachedHost("[AttachedBindableProperty<int>(\"Level\", GetterAccessibility = AccessModifier.None)]"),
+			"Remove 'GetterMethodXmlDocumentation' from the attribute",
+			"the getter"
+		},
+		{
+			CreateIdeAttachedHost("[AttachedBindableProperty<int>(\"Level\", SetterAccessibility = AccessModifier.None, SetterMethodXmlDocumentation = \"/// <summary>Sets.</summary>\")]"),
+			CreateIdeAttachedHost("[AttachedBindableProperty<int>(\"Level\", SetterAccessibility = AccessModifier.None)]"),
+			"Remove 'SetterMethodXmlDocumentation' from the attribute",
+			"the setter"
+		},
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(IdeRemoveIgnoredDocumentationRows))]
+	public Task RemoveIgnoredDocumentation_InAnIdeCompilationWithGeneratorOutput_OffersTheFix(string cultureName, string source, string fixedSource, string expectedTitle, string name)
+	{
+		Assert.NotEmpty(name);
+		return IdeCodeFixTestHelper.VerifyFixAsync<AttachedBindablePropertyAttributeCodeFixProvider>(cultureName, source, fixedSource, "MCTSG042", removeIgnoredDocumentationKey, expectedTitle: expectedTitle);
 	}
 
 	const string staticHost = "public static partial class Host";

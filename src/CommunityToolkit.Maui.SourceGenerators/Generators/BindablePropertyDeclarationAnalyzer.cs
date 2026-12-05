@@ -8,7 +8,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace CommunityToolkit.Maui.SourceGenerators;
 
 /// <summary>
-/// Reports the declaration rules of [BindableProperty] and [AttachedBindableProperty] (every MCTSG005 to MCTSG038 rule except the callback rules, which <see cref="BindablePropertyCallbackAnalyzer"/> reports, plus MCTSG041).
+/// Reports the declaration rules of [BindableProperty] and [AttachedBindableProperty] (every MCTSG005 to MCTSG038 rule except the callback rules, which <see cref="BindablePropertyCallbackAnalyzer"/> reports, plus MCTSG041 and MCTSG042).
 /// The generators skip the declarations these rules reject and report nothing themselves, so the diagnostics carry real source locations and honor #pragma, [SuppressMessage] and .editorconfig.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -45,6 +45,7 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 		BindablePropertyGeneratorDiagnostics.BindablePropertyHostIsNotBindableObject,
 		BindablePropertyGeneratorDiagnostics.BindablePropertyTypeCannotBeStoredAsObject,
 		BindablePropertyGeneratorDiagnostics.DeclaredFactoryNameIsReserved,
+		BindablePropertyGeneratorDiagnostics.DocumentationIgnoredBecauseAccessorIsNone,
 	];
 
 	public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => supportedDiagnostics;

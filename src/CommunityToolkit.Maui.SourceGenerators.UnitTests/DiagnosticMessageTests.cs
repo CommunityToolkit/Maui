@@ -156,6 +156,8 @@ public class DiagnosticMessageTests
 		{ "MCTSG038", DiagnosticSeverity.Error, CreateBindableHost("\t[BindableProperty]\n\tpublic partial System.Span<char> «Text» { get; set; }"), "The property 'Text' cannot be a bindable property because a BindableProperty stores its value as object, and 'System.Span<char>' cannot be stored as object; use a type that is not a ref struct or pointer, and do not return it by reference" },
 		{ "MCTSG040", DiagnosticSeverity.Error, fileLocalDocumentationMarkerSource, "The attribute line in GetterMethodXmlDocumentation uses 'FileLocalMarker', which the generated file cannot reach, so the line is left out; declare the type as public or internal, or remove the line" },
 		{ "MCTSG041", DiagnosticSeverity.Error, CreateDeclaredFieldHost("public static readonly BindableProperty CaptionProperty = CreateCaptionProperty();\n\tstatic BindableProperty CreateCaptionProperty() => BindableProperty.Create(\"Caption\", typeof(string), typeof(Host), null);"), "The member 'CreateCaptionProperty' uses the name that the generator reserves for the factory of the bindable property 'Caption'; remove or rename it, because the generator writes 'CreateCaptionProperty()' itself" },
+		{ "MCTSG042", DiagnosticSeverity.Info, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\", GetterAccessibility = AccessModifier.None, GetterMethodXmlDocumentation = \"/// <summary>Gets.</summary>\")»]", "// no members"), "'GetterMethodXmlDocumentation' on the attached property 'Level' is ignored because GetterAccessibility is None, so the generator writes no 'GetLevel' method; remove 'GetterMethodXmlDocumentation', or set GetterAccessibility to an accessibility that generates the method" },
+		{ "MCTSG042", DiagnosticSeverity.Info, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\", SetterAccessibility = AccessModifier.None, SetterMethodXmlDocumentation = \"/// <summary>Sets.</summary>\")»]", "// no members"), "'SetterMethodXmlDocumentation' on the attached property 'Level' is ignored because SetterAccessibility is None, so the generator writes no 'SetLevel' method; remove 'SetterMethodXmlDocumentation', or set SetterAccessibility to an accessibility that generates the method" },
 	};
 
 	// Each row is the corrected form of a rule's example. It must build with no MCTSG diagnostic.
@@ -196,6 +198,7 @@ public class DiagnosticMessageTests
 		{ "MCTSG038", CreateBindableHost("\t[BindableProperty]\n\tpublic partial string[] Text { get; set; }") },
 		{ "MCTSG040", fileLocalDocumentationMarkerSource.Replace("file sealed class", "internal sealed class", StringComparison.Ordinal).Replace("«", string.Empty, StringComparison.Ordinal).Replace("»", string.Empty, StringComparison.Ordinal) },
 		{ "MCTSG041", CreateDeclaredFieldHost("public static readonly BindableProperty CaptionProperty = CreateCaptionProperty();").Replace("«", string.Empty, StringComparison.Ordinal).Replace("»", string.Empty, StringComparison.Ordinal) },
+		{ "MCTSG042", CreateAttachedHostWithMembers("[AttachedBindableProperty<int>(\"Level\", GetterAccessibility = AccessModifier.None)]", "// no members") },
 	};
 
 	[Theory]

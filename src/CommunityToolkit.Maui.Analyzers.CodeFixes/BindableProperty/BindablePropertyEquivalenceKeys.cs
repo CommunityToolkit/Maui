@@ -35,6 +35,7 @@ static class BindablePropertyEquivalenceKeys
 	public const string MoveSettingToDeclaration = "MCTSG033:MoveToDeclaration";
 	public const string UseFactoryForDeclaredFieldWithStaticConstructor = "MCTSG034:UseFactory";
 	public const string RemoveReservedFactoryMember = "MCTSG041:RemoveMember";
+	public const string RemoveDocumentationOfAccessorThatIsNotGenerated = "MCTSG042:RemoveSetting";
 
 	public const string GenerateCallbackMethod = "MCTSG010:GenerateMethod";
 	public const string MakeCallbackStatic = "MCTSG011:MakeStatic";

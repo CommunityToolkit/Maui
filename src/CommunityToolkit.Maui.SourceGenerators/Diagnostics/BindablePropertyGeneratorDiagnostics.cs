@@ -267,6 +267,13 @@ static class BindablePropertyGeneratorDiagnostics
 		DiagnosticSeverity.Error,
 		"The generator writes Create{Name}Property() for every declared {Name}Property field, so a parameterless member with that name would clash with it. Remove or rename the member; a field initializer '= Create{Name}Property();' then calls the generated factory.");
 
+	public static readonly DiagnosticDescriptor DocumentationIgnoredBecauseAccessorIsNone = CreateDescriptor(
+		"MCTSG042",
+		"Documentation is ignored because the accessor is not generated",
+		"'{0}' on the attached property '{1}' is ignored because {2} is None, so the generator writes no '{3}' method; remove '{0}', or set {2} to an accessibility that generates the method",
+		DiagnosticSeverity.Info,
+		"GetterAccessibility or SetterAccessibility set to None asks for no Get{Name} or Set{Name} method, so documentation for that method goes nowhere. Remove the documentation setting, or give the accessor an accessibility other than None.");
+
 	internal static readonly ImmutableDictionary<string, DiagnosticDescriptor> DescriptorsById = ImmutableDictionary.CreateRange(StringComparer.Ordinal,
 	[
 		CreateEntry(UnsupportedPropertyAccessibility),
@@ -306,6 +313,7 @@ static class BindablePropertyGeneratorDiagnostics
 		CreateEntry(BindablePropertyHostIsNotBindableObject),
 		CreateEntry(BindablePropertyTypeCannotBeStoredAsObject),
 		CreateEntry(DocumentationAttributeLineNameIsUnreachable),
+		CreateEntry(DocumentationIgnoredBecauseAccessorIsNone),
 	]);
 
 	static DiagnosticDescriptor CreateDescriptor(string id, string title, string messageFormat, DiagnosticSeverity severity, string description) => new(
