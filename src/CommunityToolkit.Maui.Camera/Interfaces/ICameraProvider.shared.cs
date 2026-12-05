@@ -28,8 +28,8 @@ public interface ICameraProvider : IDisposable
 	/// returned <see cref="Task"/> fails with the exception in which CameraX reports it (a <c>Java.Util.Concurrent.ExecutionException</c>
 	/// whose cause is an <c>AndroidX.Camera.Core.InitializationException</c>), and <see cref="AvailableCameras"/> keeps its value.
 	/// </remarks>
-	/// <param name="token"></param>
-	/// <returns></returns>
+	/// <param name="token">A token that cancels the wait for camera discovery.</param>
+	/// <returns>A task that completes after <see cref="AvailableCameras"/> is updated.</returns>
 	[MemberNotNull(nameof(AvailableCameras))]
 	Task RefreshAvailableCameras(CancellationToken token);
 }

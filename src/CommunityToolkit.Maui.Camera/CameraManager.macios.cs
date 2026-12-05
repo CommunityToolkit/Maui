@@ -20,6 +20,9 @@ partial class CameraManager
 	AVCaptureDevice? captureDevice;
 	AVCaptureDeviceInput? captureInput;
 
+	PlatformCameraScenario? activeScenario;
+	AVCaptureOutput? scenarioOutput;
+
 	AVCaptureSession? captureSession;
 
 	AVCaptureFlashMode flashMode;
@@ -30,6 +33,7 @@ partial class CameraManager
 
 	AVCaptureVideoOrientation videoOrientation;
 	AVCaptureMovieFileOutput? videoOutput;
+	bool isAnalysisPausedForRecording;
 	AVCaptureDeviceRotationCoordinator? rotationCoordinator;
 	AVCaptureMovieFileOutputRecordingDelegate? videoRecordingDelegate;
 	string? videoRecordingFileName;
@@ -58,6 +62,7 @@ partial class CameraManager
 		CleanupVideoRecordingResources();
 
 		captureSession?.StopRunning();
+		DetachScenario();
 		captureSession?.Dispose();
 		captureSession = null;
 
@@ -136,8 +141,8 @@ partial class CameraManager
 	public partial void UpdateIsTorchOn(bool isTorchOn)
 	{
 		if (!isInitialized ||
-			captureDevice is null ||
-			!captureDevice.TorchAvailable)
+		    captureDevice is null ||
+		    !captureDevice.TorchAvailable)
 		{
 			return;
 		}
@@ -275,7 +280,7 @@ partial class CameraManager
 	{
 		var dimensions = ((CMVideoFormatDescription)format.FormatDescription).Dimensions;
 		return dimensions.Width <= resolution.Width
-			   && dimensions.Height <= resolution.Height;
+		       && dimensions.Height <= resolution.Height;
 	}
 
 	// AVFoundation refuses the device input of a camera that the app may not use (the camera permission was denied, or is restricted) with
@@ -317,6 +322,7 @@ partial class CameraManager
 		// (which Dispose calls) or startRunning is called between beginConfiguration and commitConfiguration
 		try
 		{
+			DetachScenario();
 			foreach (var input in captureSession.Inputs)
 			{
 				captureSession.RemoveInput(input);
@@ -371,6 +377,7 @@ partial class CameraManager
 			}
 
 			await UpdateCaptureResolution(cameraView.ImageCaptureResolution, token);
+			AttachScenario(captureSession);
 		}
 		catch (Exception ex) when (ex is not OperationCanceledException && cameraView.SelectedCamera is not null && !isCameraAccessDenied)
 		{
@@ -391,12 +398,74 @@ partial class CameraManager
 		onLoaded.Invoke();
 	}
 
+	void AttachScenario(AVCaptureSession session)
+	{
+		var scenario = cameraView.Scenario;
+		if (scenario is not (FrameAnalysisCameraScenario or PlatformCameraScenario))
+		{
+			return;
+		}
+
+		try
+		{
+			activeScenario = scenario is FrameAnalysisCameraScenario processor
+				? new FrameAnalysisAdapter(processor)
+				: (PlatformCameraScenario)scenario;
+			var output = activeScenario.Output;
+			if (videoOutput is not null && IsAnalysisIncompatibleWithRecording(output))
+			{
+				isAnalysisPausedForRecording = true;
+				DetachScenario();
+				return;
+			}
+
+			if (!session.CanAddOutput(output))
+			{
+				throw new CameraException("The capture session does not support the requested analysis output.");
+			}
+
+			session.AddOutput(output);
+			scenarioOutput = output;
+			activeScenario.OnAttached();
+		}
+		catch (Exception exception)
+		{
+			DetachScenario();
+			Trace.TraceWarning($"Camera analysis is unavailable for this session: {exception}");
+		}
+	}
+
+	// Older iOS sessions cannot keep both the video-data and movie-file output connections active.
+	static bool IsAnalysisIncompatibleWithRecording(AVCaptureOutput? output) =>
+		OperatingSystem.IsIOS() && !OperatingSystem.IsIOSVersionAtLeast(16) && output is AVCaptureVideoDataOutput;
+
+	void DetachScenario()
+	{
+		if (scenarioOutput is not null)
+		{
+			captureSession?.RemoveOutput(scenarioOutput);
+			scenarioOutput = null;
+		}
+
+		var scenario = activeScenario;
+		activeScenario = null;
+		try
+		{
+			scenario?.OnDetached();
+		}
+		catch (Exception exception)
+		{
+			Trace.TraceWarning($"Unable to detach the camera scenario: {exception}");
+		}
+	}
+
 	private partial void PlatformStopCameraPreviewForCameraSwitch()
 	{
 		var isStartedForTheRecording = isSessionStartedForTheRecording;
 		PlatformStopCameraPreview();
 		isCameraSwitchOfARecordingCamera = isStartedForTheRecording;
 	}
+
 
 	private partial void PlatformStopCameraPreview()
 	{
@@ -413,6 +482,7 @@ partial class CameraManager
 			captureSession.StopRunning();
 		}
 
+		DetachScenario();
 		isInitialized = false;
 	}
 
@@ -536,6 +606,12 @@ partial class CameraManager
 
 			try
 			{
+				if (IsAnalysisIncompatibleWithRecording(scenarioOutput))
+				{
+					isAnalysisPausedForRecording = true;
+					DetachScenario();
+				}
+
 				videoOutput = new AVCaptureMovieFileOutput();
 
 				if (!captureSession.CanAddOutput(videoOutput))
@@ -632,6 +708,7 @@ partial class CameraManager
 	{
 		if (videoRecordingState is not { } recordingState
 			|| !await recordingState.TryWaitForStartAsync(token))
+
 		{
 			return Stream.Null;
 		}
@@ -765,7 +842,7 @@ partial class CameraManager
 
 		// A configuration block makes the running session reconfigure, which a release of a recording that never added anything (a start
 		// that failed before the movie output was added) must not cause
-		if (captureSession is not null && (expectedState is null || audioInput is not null || videoOutput is not null))
+		if (captureSession is not null && (expectedState is null || audioInput is not null || videoOutput is not null || isAnalysisPausedForRecording))
 		{
 			captureSession.BeginConfiguration();
 
@@ -781,6 +858,16 @@ partial class CameraManager
 				{
 					captureSession.RemoveOutput(videoOutput);
 					videoOutput.Dispose();
+					videoOutput = null;
+				}
+
+				if (isAnalysisPausedForRecording)
+				{
+					isAnalysisPausedForRecording = false;
+					if (!isDisposed && isInitialized && captureSession.Running && !isSessionStartedForTheRecording)
+					{
+						AttachScenario(captureSession);
+					}
 				}
 			}
 			finally

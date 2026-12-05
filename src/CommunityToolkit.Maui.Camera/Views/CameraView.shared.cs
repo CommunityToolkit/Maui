@@ -14,6 +14,10 @@ public partial class CameraView : View, ICameraView, IDisposable
 	static readonly BindablePropertyKey isAvailablePropertyKey =
 		BindableProperty.CreateReadOnly(nameof(IsAvailable), typeof(bool), typeof(CameraView), CameraViewDefaults.IsAvailable);
 
+	/// <summary>Backing property for <see cref="Scenario"/>.</summary>
+	public static readonly BindableProperty ScenarioProperty =
+		BindableProperty.Create(nameof(Scenario), typeof(CameraScenario), typeof(CameraView), propertyChanged: OnScenarioPropertyChanged);
+
 	/// <summary>
 	/// Backing <see cref="BindableProperty"/> for the <see cref="CameraFlashMode"/> property.
 	/// </summary>
@@ -94,7 +98,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 
 	// Only the platform's answer to the picture (ICameraView.OnMediaCaptured or OnMediaCapturedFailed) completes it: a failure that a command
 	// reports through MediaCaptureFailed does not
-	TaskCompletionSource<PictureOutcome>? pendingPictureTCS;
+	PendingPicture? pendingPicture;
 
 	/// <summary>
 	/// Event that is raised when the camera capture fails.
@@ -210,6 +214,17 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// </remarks>
 	public Command<Stream> StartVideoRecordingCommand => (Command<Stream>)GetValue(StartVideoRecordingCommandProperty);
 
+	/// <summary>Gets or sets the scenario to use for camera analysis, effects, or platform-specific processing.</summary>
+	/// <remarks>Analysis and platform scenarios are configured when preview starts. To apply a change to those scenarios, restart preview.
+	/// A <see cref="CameraEffectScenario"/> is selected when a photo capture starts.
+	/// Frame delivery pauses during recording on Android and can pause on iOS 15. Analysis may be unavailable
+	/// when the selected camera or camera mode cannot provide an analysis stream.</remarks>
+	public CameraScenario? Scenario
+	{
+		get => (CameraScenario?)GetValue(ScenarioProperty);
+		set => SetValue(ScenarioProperty, value);
+	}
+
 	/// <summary>
 	/// Gets the <see cref="Command{CancellationToken}"/> that stops video recording.
 	/// </summary>
@@ -298,13 +313,14 @@ public partial class CameraView : View, ICameraView, IDisposable
 
 #if ANDROID
 	/// <summary>
-	/// Set Extension Mode
+	/// Sets the CameraX extension mode for the selected camera.
 	/// </summary>
 	/// <remarks>
 	/// While the preview is stopped, a new mode binds the camera again: the camera turns on.
 	/// </remarks>
-	/// <param name="mode">mode</param>
-	/// <param name="token"></param>
+	/// <param name="mode">The CameraX extension mode to apply.</param>
+	/// <param name="token">A token that cancels applying the extension mode.</param>
+	/// <returns>A task that completes when the mode change has been handled.</returns>
 	public Task SetExtensionMode(int mode, CancellationToken token = default)
 	{
 		return Handler.CameraManager.SetExtensionMode(mode, token);
@@ -359,12 +375,132 @@ public partial class CameraView : View, ICameraView, IDisposable
 	public Task<Stream> StopVideoRecording(CancellationToken token = default) =>
 		Handler.CameraManager.StopVideoRecording(token);
 
-	void ICameraView.OnMediaCaptured(Stream imageData)
-	{
-		// TrySetResult: a second answer of the platform must not throw into the platform's callback
-		Volatile.Read(ref pendingPictureTCS)?.TrySetResult(new(imageData, string.Empty));
+	void ICameraView.OnMediaCaptured(Stream imageData) => CompleteCapture(Volatile.Read(ref pendingPicture), imageData);
 
-		// Caught here, not by each platform: the iOS and Mac Catalyst capture has no catch of its own, and the capture already has its image
+	void ICameraView.OnMediaCapturedFailed(string failureReason) => FailCapture(Volatile.Read(ref pendingPicture), failureReason);
+
+	internal (Action<Stream> Complete, Action<string> Fail)? GetPictureCallbacks()
+	{
+		return Volatile.Read(ref pendingPicture) is PendingPicture picture
+			? (image => CompleteCapture(picture, image), reason => FailCapture(picture, reason))
+			: null;
+	}
+
+	void CompleteCapture(PendingPicture? picture, Stream imageData)
+	{
+		if (picture?.HasAnswer is true)
+		{
+			imageData.Dispose();
+			return;
+		}
+
+		if (picture?.Effect is CameraEffectScenario effect)
+		{
+			_ = ApplyPhotoEffectAsync(picture, effect, imageData, picture.Token);
+			return;
+		}
+
+		DeliverPhoto(picture, imageData);
+	}
+
+	async Task ApplyPhotoEffectAsync(PendingPicture picture, CameraEffectScenario effect, Stream imageData, CancellationToken token)
+	{
+		Stream processedImage;
+		try
+		{
+			processedImage = await effect.ApplyPhotoEffectAsync(imageData, token)
+				?? throw new CameraException("The camera effect did not return a photo.");
+		}
+		catch (Exception exception)
+		{
+			imageData.Dispose();
+			FailCapture(picture, exception.Message);
+			return;
+		}
+
+		if (!ReferenceEquals(imageData, processedImage))
+		{
+			imageData.Dispose();
+		}
+
+		DeliverPhoto(picture, processedImage);
+	}
+
+	void DeliverPhoto(PendingPicture? picture, Stream imageData)
+	{
+		if (picture?.ReturnsImage is true && !imageData.CanSeek)
+		{
+			if (picture.TryBeginBuffering())
+			{
+				_ = DeliverNonSeekablePhotoAsync(picture, imageData);
+			}
+			else
+			{
+				imageData.Dispose();
+			}
+			return;
+		}
+
+		if (picture is not null && !picture.TryClaimAnswer())
+		{
+			imageData.Dispose();
+			return;
+		}
+
+		try
+		{
+			var position = picture?.ReturnsImage is true ? imageData.Position : (long?)null;
+			RaiseMediaCaptured(imageData);
+			if (position is long originalPosition && imageData.Position != originalPosition)
+			{
+				imageData.Position = originalPosition;
+			}
+			picture?.Completion.TrySetResult(new(imageData, string.Empty));
+		}
+		catch (Exception exception)
+		{
+			imageData.Dispose();
+			RaiseMediaCaptureFailed(exception.Message);
+			picture?.Completion.TrySetResult(new(null, exception.Message));
+		}
+	}
+
+	async Task DeliverNonSeekablePhotoAsync(PendingPicture picture, Stream imageData)
+	{
+		using var buffer = new MemoryStream();
+		try
+		{
+			using (imageData)
+			{
+				await imageData.CopyToAsync(buffer, picture.Token);
+			}
+		}
+		catch (OperationCanceledException) when (picture.Token.IsCancellationRequested)
+		{
+			picture.Cancel();
+			return;
+		}
+		catch (Exception exception)
+		{
+			if (picture.TryFinishBuffering())
+			{
+				RaiseMediaCaptureFailed(exception.Message);
+				picture.Completion.TrySetResult(new(null, exception.Message));
+			}
+			return;
+		}
+
+		if (picture.TryFinishBuffering())
+		{
+			var bytes = buffer.GetBuffer();
+			var length = checked((int)buffer.Length);
+			RaiseMediaCaptured(new MemoryStream(bytes, 0, length, writable: false));
+			picture.Completion.TrySetResult(new(new MemoryStream(bytes, 0, length, writable: false), string.Empty));
+		}
+	}
+
+	void RaiseMediaCaptured(Stream imageData)
+	{
 		try
 		{
 			weakEventManager.HandleEvent(this, new MediaCapturedEventArgs(imageData), nameof(MediaCaptured));
@@ -375,11 +511,13 @@ public partial class CameraView : View, ICameraView, IDisposable
 		}
 	}
 
-	void ICameraView.OnMediaCapturedFailed(string failureReason)
+	void FailCapture(PendingPicture? picture, string failureReason)
 	{
-		Volatile.Read(ref pendingPictureTCS)?.TrySetResult(new(null, failureReason));
-
-		RaiseMediaCaptureFailed(failureReason);
+		if (picture is null || picture.TryClaimAnswer())
+		{
+			RaiseMediaCaptureFailed(failureReason);
+			picture?.Completion.TrySetResult(new(null, failureReason));
+		}
 	}
 
 	void ICameraView.OnErrorOccurred(Exception ex)
@@ -390,9 +528,33 @@ public partial class CameraView : View, ICameraView, IDisposable
 	// The platform's capture is a parameter so that unit tests can answer a capture the way each platform does
 	internal async Task<Stream> CaptureImage(Func<CancellationToken, ValueTask> takePlatformPicture, CancellationToken token)
 	{
-		var picture = await TakePicture(takePlatformPicture, token);
+		var picture = await TakePicture(takePlatformPicture, returnsImage: true, token);
 
 		return picture.Image ?? throw new CameraException(picture.FailureReason);
+	}
+
+	/// <inheritdoc/>
+	protected override void OnBindingContextChanged()
+	{
+		if (Scenario is CameraScenario scenario)
+		{
+			SetInheritedBindingContext(scenario, BindingContext);
+		}
+
+		base.OnBindingContextChanged();
+	}
+
+	static void OnScenarioPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+	{
+		if (oldValue is CameraScenario previous)
+		{
+			SetInheritedBindingContext(previous, null);
+		}
+
+		if (newValue is CameraScenario scenario)
+		{
+			SetInheritedBindingContext(scenario, bindable.BindingContext);
+		}
 	}
 
 	/// <inheritdoc/>
@@ -414,7 +576,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 		var cameraView = (CameraView)bindable;
 
 		// MediaCaptured and MediaCaptureFailed report what the platform answered: the command reports only what failed before
-		return new(async token => await ExecuteCommand(() => cameraView.TakePicture(cameraView.TakePlatformPicture, token), cameraView.ReportMediaCaptureFailure, token));
+		return new(async token => await ExecuteCommand(() => cameraView.TakePicture(cameraView.TakePlatformPicture, returnsImage: false, token), cameraView.ReportMediaCaptureFailure, token));
 	}
 
 	static Command<CancellationToken> CreateStartCameraPreviewCommand(BindableObject bindable)
@@ -506,24 +668,24 @@ public partial class CameraView : View, ICameraView, IDisposable
 		exception is TargetInvocationException { InnerException: Exception handlerException } ? handlerException : exception;
 
 	// What fails before the platform answered, for example a view without a handler, throws
-	async Task<PictureOutcome> TakePicture(Func<CancellationToken, ValueTask> takePlatformPicture, CancellationToken token)
+	async Task<PictureOutcome> TakePicture(Func<CancellationToken, ValueTask> takePlatformPicture, bool returnsImage, CancellationToken token)
 	{
 		// One capture at a time: the platform's answer completes the pending capture, so a second capture waits until the first one has ended
 		await captureImageSemaphoreSlim.WaitAsync(token);
 
-		var pictureOutcomeTCS = new TaskCompletionSource<PictureOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
-		Volatile.Write(ref pendingPictureTCS, pictureOutcomeTCS);
-
 		try
 		{
+			var picture = new PendingPicture(Scenario as CameraEffectScenario, returnsImage, token);
+			using var registration = token.Register(picture.Cancel);
+			Volatile.Write(ref pendingPicture, picture);
 			await takePlatformPicture(token);
 
-			return await pictureOutcomeTCS.Task.WaitAsync(token);
+			return await picture.Completion.Task;
 		}
 		finally
 		{
 			// Cleared before the semaphore is released: an answer that arrives while no capture waits completes nothing
-			Volatile.Write(ref pendingPictureTCS, null);
+			Volatile.Write(ref pendingPicture, null);
 
 			captureImageSemaphoreSlim.Release();
 		}
@@ -563,6 +725,31 @@ public partial class CameraView : View, ICameraView, IDisposable
 	}
 
 	void ReportError(Exception exception) => ((ICameraView)this).OnErrorOccurred(exception);
+
+	sealed class PendingPicture(CameraEffectScenario? effect, bool returnsImage, CancellationToken token)
+	{
+		enum AnswerState { Pending, Buffering, Finished }
+		AnswerState state;
+
+		public CameraEffectScenario? Effect { get; } = effect;
+		public bool ReturnsImage { get; } = returnsImage;
+		public CancellationToken Token { get; } = token;
+		public TaskCompletionSource<PictureOutcome> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		public bool HasAnswer => Interlocked.CompareExchange(ref state, AnswerState.Pending, AnswerState.Pending) != AnswerState.Pending;
+
+		public bool TryClaimAnswer() => Interlocked.CompareExchange(ref state, AnswerState.Finished, AnswerState.Pending) == AnswerState.Pending;
+
+		public bool TryBeginBuffering() => Interlocked.CompareExchange(ref state, AnswerState.Buffering, AnswerState.Pending) == AnswerState.Pending;
+		public bool TryFinishBuffering() => Interlocked.CompareExchange(ref state, AnswerState.Finished, AnswerState.Buffering) == AnswerState.Buffering;
+
+		public void Cancel()
+		{
+			if (Interlocked.Exchange(ref state, AnswerState.Finished) != AnswerState.Finished)
+			{
+				Completion.TrySetCanceled(Token);
+			}
+		}
+	}
 
 	readonly record struct PictureOutcome(Stream? Image, string FailureReason);
 }
