@@ -130,6 +130,88 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	static readonly (bool Active, AVAudioSessionSetActiveOptions Options) activation = (true, default);
+	static readonly (bool Active, AVAudioSessionSetActiveOptions Options) deactivationNotifyingOthers = (false, AVAudioSessionSetActiveOptions.NotifyOthersOnDeactivation);
+
+	static int ManagersHoldingTheAudioSession => (int)typeof(MediaManager).GetField("managersHoldingTheAudioSession", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+
+	// A manager that an earlier test left undisposed would still hold the session, and the last manager of the test wouldn't deactivate it
+	static void AssertNoManagerHoldsTheAudioSession() =>
+		Assert.True(ManagersHoldingTheAudioSession is 0, $"{ManagersHoldingTheAudioSession} managers that earlier tests didn't dispose still hold the audio session.");
+
+	// AVAudioSession is shared by the whole app, so disposing one MediaElement mustn't deactivate it while another still holds it: only the
+	// last manager to be disposed deactivates it, once, with NotifyOthersOnDeactivation, which lets an app that it interrupted resume. A second
+	// CreatePlatformView doesn't count the manager again, and a second Dispose doesn't release it again.
+	[Fact]
+	public async Task OnlyTheLastManagerHoldingTheAudioSessionDeactivatesIt()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			AssertNoManagerHoldsTheAudioSession();
+			using var session = AppleAudioSessionRecorder.Install();
+			var first = CreateManager(CreateMediaElement());
+			var second = CreateManager(CreateMediaElement());
+			try
+			{
+				first.CreatePlatformView();
+				first.CreatePlatformView();
+				second.CreatePlatformView();
+				AotSafeAssert.SequenceEqual([activation, activation, activation], session.Calls);
+
+				first.Dispose();
+				first.Dispose();
+				AotSafeAssert.Empty(session.Deactivations);
+
+				second.Dispose();
+				AotSafeAssert.SequenceEqual([deactivationNotifyingOthers], session.Deactivations);
+			}
+			finally
+			{
+				first.Dispose();
+				second.Dispose();
+			}
+		});
+	}
+
+	// A manager whose activation failed interrupted no app, so it doesn't hold the session: the manager that did activate it deactivates it when
+	// it's disposed, and disposing the other one afterwards doesn't deactivate it again. The failure is logged.
+	[Fact]
+	public async Task ManagerWhoseActivationFailedDoesNotHoldTheAudioSession()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			AssertNoManagerHoldsTheAudioSession();
+			var activationError = new NSError(new NSString("CommunityToolkit.Maui.DeviceTests"), 1);
+			using var session = AppleAudioSessionRecorder.Install();
+			session.NextActivationError = activationError;
+			var failed = CreateManager(CreateMediaElement());
+			var holding = CreateManager(CreateMediaElement());
+			try
+			{
+				failed.CreatePlatformView();
+				holding.CreatePlatformView();
+				AotSafeAssert.SequenceEqual([activation, activation], session.Calls);
+				var warning = Assert.Single(Logs.Entries, entry => entry.Level is LogLevel.Warning);
+				Assert.Equal($"Failed to activate the audio session: {activationError.LocalizedDescription}", warning.Message);
+
+				holding.Dispose();
+				AotSafeAssert.SequenceEqual([deactivationNotifyingOthers], session.Deactivations);
+
+				failed.Dispose();
+				AotSafeAssert.SequenceEqual([deactivationNotifyingOthers], session.Deactivations);
+			}
+			finally
+			{
+				failed.Dispose();
+				holding.Dispose();
+			}
+		});
+	}
+
 	[Fact]
 	public async Task CreatePlatformViewObservesTheErrorNotificationsOfPlayerItems()
 	{

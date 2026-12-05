@@ -1,11 +1,9 @@
-﻿using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
+﻿using Microsoft.UI.Xaml.Controls;
 namespace CommunityToolkit.Maui.Primitives;
 
 sealed partial class CustomTransportControls : MediaTransportControls
 {
 	public AppBarButton FullScreenButton = new();
-	bool isFullScreen = false;
 
 	public CustomTransportControls()
 	{
@@ -13,6 +11,13 @@ sealed partial class CustomTransportControls : MediaTransportControls
 	}
 
 	public event EventHandler<EventArgs>? OnTemplateLoaded;
+
+	// The icon follows the element, not the window: the window can also enter or leave full screen without the button (F11, the app),
+	// and only MauiMediaElement knows whether the element is shown full screen.
+	public void UpdateFullScreenButtonIcon(bool isElementShownFullScreen) =>
+		FullScreenButton.Icon = isElementShownFullScreen
+			? new SymbolIcon(Symbol.BackToWindow)
+			: new FontIcon { Glyph = "\uE740" };
 
 	protected override void OnApplyTemplate()
 	{
@@ -23,21 +28,6 @@ sealed partial class CustomTransportControls : MediaTransportControls
 			FullScreenButton = appBarButton;
 			FullScreenButton.Visibility = Microsoft.UI.Xaml.Visibility.Visible;
 			OnTemplateLoaded?.Invoke(this, EventArgs.Empty);
-			FullScreenButton.Click += FullScreenButton_Click;
-		}
-	}
-
-	void FullScreenButton_Click(object sender, RoutedEventArgs e)
-	{
-		if (isFullScreen)
-		{
-			FullScreenButton.Icon = new FontIcon { Glyph = "\uE740" };
-			isFullScreen = false;
-		}
-		else
-		{
-			FullScreenButton.Icon = new SymbolIcon(Symbol.BackToWindow);
-			isFullScreen = true;
 		}
 	}
 }
