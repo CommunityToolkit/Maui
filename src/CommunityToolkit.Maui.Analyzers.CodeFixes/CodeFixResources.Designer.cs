@@ -214,6 +214,15 @@ namespace CommunityToolkit.Maui.Analyzers {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Remove 'file' from '{0}'.
+        /// </summary>
+        internal static string RemoveFileFromTypeTitle {
+            get {
+                return ResourceManager.GetString("RemoveFileFromTypeTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Make '{0}' public.
         /// </summary>
         internal static string MakeAttachedPropertyTypePublicTitle {

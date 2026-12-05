@@ -41,7 +41,7 @@ static class CallbackMethodResolver
 	internal static INamedTypeSymbol? GetDelegateType(Compilation compilation, CallbackKind callbackKind) =>
 		compilation.GetTypeByMetadataName($"{bindablePropertyMetadataName}+{callbackKind.DelegateTypeName}");
 
-	public static CallbackResolution ResolveAll(SemanticModel semanticModel, AttributeData attributeData, string declaringTypeName, string? fileLocalHostName, bool needsExpressions, CancellationToken cancellationToken)
+	public static CallbackResolution ResolveAll(SemanticModel semanticModel, AttributeData attributeData, string declaringTypeName, INamedTypeSymbol? fileLocalHost, bool needsExpressions, CancellationToken cancellationToken)
 	{
 		var attributeSyntax = attributeData.ApplicationSyntaxReference?.GetSyntax(cancellationToken) as AttributeSyntax;
 		var lookupPosition = GetLookupPosition(attributeSyntax);
@@ -51,7 +51,7 @@ static class CallbackMethodResolver
 
 		foreach (var callbackKind in callbackKinds)
 		{
-			var (expression, diagnostic, canAnotherGeneratorFix) = Resolve(semanticModel, attributeData, attributeSyntax, lookupPosition, callbackKind, declaringTypeName, fileLocalHostName, needsExpressions, cancellationToken);
+			var (expression, diagnostic, canAnotherGeneratorFix) = Resolve(semanticModel, attributeData, attributeSyntax, lookupPosition, callbackKind, declaringTypeName, fileLocalHost, needsExpressions, cancellationToken);
 			expressions[callbackKind.ArgumentName] = expression;
 			if (diagnostic is not null)
 			{
@@ -65,7 +65,7 @@ static class CallbackMethodResolver
 		return new CallbackResolution(expressions.ToImmutable(), diagnostics.ToImmutable(), canBeGenerated);
 	}
 
-	static CallbackStep Resolve(SemanticModel semanticModel, AttributeData attributeData, AttributeSyntax? attributeSyntax, int lookupPosition, CallbackKind callbackKind, string declaringTypeName, string? fileLocalHostName, bool needsExpressions, CancellationToken cancellationToken)
+	static CallbackStep Resolve(SemanticModel semanticModel, AttributeData attributeData, AttributeSyntax? attributeSyntax, int lookupPosition, CallbackKind callbackKind, string declaringTypeName, INamedTypeSymbol? fileLocalHost, bool needsExpressions, CancellationToken cancellationToken)
 	{
 		var namedArgument = attributeData.NamedArguments.FirstOrDefault(argument => argument.Key == callbackKind.ArgumentName).Value;
 		if (namedArgument.Value is not string untrimmedName)
@@ -111,7 +111,7 @@ static class CallbackMethodResolver
 
 			if (passThroughConversion.Exists)
 			{
-				return ResolvePassThroughExpression(semanticModel, argumentSyntax, lookupPosition, name, parsedName, needsExpressions, passThroughConversion.MethodSymbol, argumentLocation, argumentDisplayName, declaringTypeName, callbackKind.SignatureText, fileLocalHostName, cancellationToken);
+				return ResolvePassThroughExpression(semanticModel, argumentSyntax, lookupPosition, name, parsedName, needsExpressions, passThroughConversion.MethodSymbol, argumentLocation, argumentDisplayName, declaringTypeName, callbackKind.SignatureText, fileLocalHost, cancellationToken);
 			}
 		}
 
@@ -131,7 +131,7 @@ static class CallbackMethodResolver
 				&& TryClassifyConversion(semanticModel, lookupPosition, parsedName, delegateType, out var keywordConversion)
 				&& keywordConversion.Exists)
 			{
-				return ResolvePassThroughExpression(semanticModel, argumentSyntax, lookupPosition, name, parsedName, needsExpressions, keywordConversion.MethodSymbol, argumentLocation, argumentDisplayName, declaringTypeName, callbackKind.SignatureText, fileLocalHostName, cancellationToken);
+				return ResolvePassThroughExpression(semanticModel, argumentSyntax, lookupPosition, name, parsedName, needsExpressions, keywordConversion.MethodSymbol, argumentLocation, argumentDisplayName, declaringTypeName, callbackKind.SignatureText, fileLocalHost, cancellationToken);
 			}
 
 			var canAnotherGeneratorFix = isIdentifier || IsMemberName(parsedName);
@@ -155,12 +155,12 @@ static class CallbackMethodResolver
 		var fileLocalType = FindFileLocalContainingType(candidateSymbols, qualifiedName is not null);
 		if (fileLocalType is not null)
 		{
-			return (expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalType.Name));
+			return (expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalType.Name).AddDeclarationLocationsOf(fileLocalType));
 		}
 
-		if (fileLocalHostName is not null && qualifiedName is null)
+		if (fileLocalHost is not null && qualifiedName is null)
 		{
-			return (expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalHostName));
+			return (expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalHost.Name).AddDeclarationLocationsOf(fileLocalHost));
 		}
 
 		var receivingType = qualifyingType ?? GetHostType(semanticModel, argumentSyntax, cancellationToken);
@@ -181,14 +181,14 @@ static class CallbackMethodResolver
 				return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch, argumentLocation, argumentDisplayName, name, callbackKind.DelegateTypeName, callbackKind.SignatureText).AddDeclarationLocationOf(GetSingleSymbol(candidateSymbols)), CanAnotherGeneratorAddMethod(receivingType, name, cancellationToken));
 			}
 
-			return CallbackStep.From(expression, CheckConvertedMethod(conversion.MethodSymbol, receivingType, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHostName: null, cancellationToken));
+			return CallbackStep.From(expression, CheckConvertedMethod(conversion.MethodSymbol, receivingType, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHost: null, cancellationToken));
 		}
 
 		return (expression, null);
 	}
 
 	// The generated file repeats none of the user's using directives, so a callback imported by "using static" is called through its declaring type, and one the generated code cannot reach is reported instead.
-	static CallbackStep ResolvePassThroughExpression(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, int lookupPosition, string name, ExpressionSyntax parsedExpression, bool needsExpressions, IMethodSymbol? method, Location? argumentLocation, string argumentDisplayName, string declaringTypeName, string callbackSignature, string? fileLocalHostName, CancellationToken cancellationToken)
+	static CallbackStep ResolvePassThroughExpression(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, int lookupPosition, string name, ExpressionSyntax parsedExpression, bool needsExpressions, IMethodSymbol? method, Location? argumentLocation, string argumentDisplayName, string declaringTypeName, string callbackSignature, INamedTypeSymbol? fileLocalHost, CancellationToken cancellationToken)
 	{
 		if (method is null)
 		{
@@ -204,20 +204,20 @@ static class CallbackMethodResolver
 		if (isReachableBySimpleName)
 		{
 			var fileLocalTypeArgument = method.TypeArguments.Select(GeneratedTypeNames.FindFileLocalType).FirstOrDefault(static found => found is not null);
-			if (fileLocalTypeArgument is not null && fileLocalHostName is null)
+			if (fileLocalTypeArgument is not null && fileLocalHost is null)
 			{
-				return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalTypeArgument.Name));
+				return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalTypeArgument.Name).AddDeclarationLocationsOf(fileLocalTypeArgument));
 			}
 
-			return CallbackStep.From(name, CheckConvertedMethod(method, hostType, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHostName, cancellationToken));
+			return CallbackStep.From(name, CheckConvertedMethod(method, hostType, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHost, cancellationToken));
 		}
 
 		if (fileLocalType is not null)
 		{
-			return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalType.Name));
+			return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalType.Name).AddDeclarationLocationsOf(fileLocalType));
 		}
 
-		var outcome = CheckConvertedMethod(method, method.ContainingType, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHostName: null, cancellationToken);
+		var outcome = CheckConvertedMethod(method, method.ContainingType, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHost: null, cancellationToken);
 		return CallbackStep.From(TryQualifyThroughDeclaringType(name, method, out var qualifiedExpression) ? qualifiedExpression : name, outcome);
 	}
 
@@ -270,7 +270,7 @@ static class CallbackMethodResolver
 
 		if (fileLocalType is not null)
 		{
-			return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalType.Name));
+			return (name, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalType.Name).AddDeclarationLocationsOf(fileLocalType));
 		}
 
 		if (conversion.Exists)
@@ -702,16 +702,16 @@ static class CallbackMethodResolver
 		return (visibleCandidates, $"{importedContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{GeneratedTypeNames.EscapeIdentifier(name)}", importedContainingType, false);
 	}
 
-	static DiagnosticOutcome CheckConvertedMethod(IMethodSymbol? method, INamedTypeSymbol? receivingType, Location? argumentLocation, string argumentDisplayName, string name, string declaringTypeName, string? fileLocalHostName, CancellationToken cancellationToken)
+	static DiagnosticOutcome CheckConvertedMethod(IMethodSymbol? method, INamedTypeSymbol? receivingType, Location? argumentLocation, string argumentDisplayName, string name, string declaringTypeName, INamedTypeSymbol? fileLocalHost, CancellationToken cancellationToken)
 	{
 		if (method is null)
 		{
 			return DiagnosticOutcome.None;
 		}
 
-		if (fileLocalHostName is not null)
+		if (fileLocalHost is not null)
 		{
-			return new(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalHostName));
+			return new(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.FileLocalCallbackType, argumentLocation, argumentDisplayName, name, fileLocalHost.Name).AddDeclarationLocationsOf(fileLocalHost));
 		}
 
 		// C# picks the best overload for the delegate, which can be an instance one even when another overload is static; the generated static code cannot call it.

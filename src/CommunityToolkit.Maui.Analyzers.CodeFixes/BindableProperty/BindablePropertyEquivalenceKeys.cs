@@ -20,6 +20,10 @@ static class BindablePropertyEquivalenceKeys
 	public const string AddPartialToRecordHost = "MCTSG026:AddPartial";
 	public const string LowerAccessorAccessibility = "MCTSG036:LowerAccessorAccessibility";
 	public const string MakeAttachedPropertyTypePublic = "MCTSG036:MakeTypePublic";
+	public const string RemoveFileFromHost = "MCTSG019:RemoveFile";
+	public const string RemoveFileFromCallbackType = "MCTSG023:RemoveFile";
+	public const string RemoveFileFromAttachedPropertyType = "MCTSG028:RemoveFile";
+	public const string RemoveFileFromBindablePropertyHost = "MCTSG029:RemoveFile";
 	public const string UseObservableProperty = "MCTSG037:UseObservableProperty";
 
 	public const string AddMissingFieldModifiers = "MCTSG030:AddMissingModifiers";

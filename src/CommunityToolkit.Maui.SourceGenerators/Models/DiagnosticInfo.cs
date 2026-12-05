@@ -35,6 +35,25 @@ public sealed record DiagnosticInfo(string DescriptorId, string FilePath, TextSp
 		var location = new SourceLocationInfo(reference.SyntaxTree.FilePath, reference.Span);
 		return this with { AdditionalLocations = AdditionalLocations.AsImmutableArray().IsDefaultOrEmpty ? ImmutableArray.Create(location) : AdditionalLocations.AsImmutableArray().Add(location) };
 	}
+
+	/// <summary>
+	/// Points the diagnostic at every source declaration of <paramref name="symbol"/>, so a code fix can edit each part of a partial type. Nothing is added for a symbol that has no source.
+	/// </summary>
+	public DiagnosticInfo AddDeclarationLocationsOf(ISymbol symbol)
+	{
+		var result = this;
+		foreach (var reference in symbol.DeclaringSyntaxReferences)
+		{
+			if (reference.SyntaxTree.FilePath.Length is not 0)
+			{
+				var locations = result.AdditionalLocations.AsImmutableArray();
+				var location = new SourceLocationInfo(reference.SyntaxTree.FilePath, reference.Span);
+				result = result with { AdditionalLocations = locations.IsDefaultOrEmpty ? ImmutableArray.Create(location) : locations.Add(location) };
+			}
+		}
+
+		return result;
+	}
 }
 
 /// <summary>

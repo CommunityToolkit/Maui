@@ -77,6 +77,9 @@
   <data name="MakeAttachedPropertyTypePublicTitle" xml:space="preserve">
     <value>Make '{0}' public</value>
   </data>
+  <data name="RemoveFileFromTypeTitle" xml:space="preserve">
+    <value>Remove 'file' from '{0}'</value>
+  </data>
   <data name="MakeDeclaredFieldStaticReadonlyTitle" xml:space="preserve">
     <value>Make '{0}' static readonly</value>
   </data>

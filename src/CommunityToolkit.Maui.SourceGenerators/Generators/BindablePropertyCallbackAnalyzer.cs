@@ -62,7 +62,7 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 		var attributeData = property.GetAttributes().FirstOrDefault(static attribute => SymbolMatching.IsAttribute(attribute, SymbolMatching.BindablePropertyAttributeMetadataName));
 		if (attributeData is not null && GeneratorTargetDeclarations.DoesBindablePropertyGeneratorUse(attributeData, context.CancellationToken))
 		{
-			ReportCallbackDiagnostics(context, attributeData, property.ContainingType.Name, fileLocalHostName: null, attachedHostType: null);
+			ReportCallbackDiagnostics(context, attributeData, property.ContainingType.Name, fileLocalHost: null, attachedHostType: null);
 		}
 	}
 
@@ -90,12 +90,12 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 				&& attributeData.ConstructorArguments.Length is not 0
 				&& GeneratorTargetDeclarations.DoesAttachedGeneratorUse(attributeData, hostSymbol, context.CancellationToken))
 			{
-				ReportCallbackDiagnostics(context, attributeData, hostSymbol.Name, GeneratedTypeNames.FindFileLocalType(hostSymbol)?.Name, hostSymbol);
+				ReportCallbackDiagnostics(context, attributeData, hostSymbol.Name, GeneratedTypeNames.FindFileLocalType(hostSymbol), hostSymbol);
 			}
 		}
 	}
 
-	static void ReportCallbackDiagnostics(SymbolAnalysisContext context, AttributeData attributeData, string declaringTypeName, string? fileLocalHostName, INamedTypeSymbol? attachedHostType)
+	static void ReportCallbackDiagnostics(SymbolAnalysisContext context, AttributeData attributeData, string declaringTypeName, INamedTypeSymbol? fileLocalHost, INamedTypeSymbol? attachedHostType)
 	{
 		if (attributeData.ApplicationSyntaxReference is not SyntaxReference attributeReference || attributeReference.GetSyntax(context.CancellationToken) is not AttributeSyntax attributeSyntax)
 		{
@@ -106,7 +106,7 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 #pragma warning disable RS1030
 		var semanticModel = context.Compilation.GetSemanticModel(attributeSyntax.SyntaxTree);
 #pragma warning restore RS1030
-		var resolution = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, declaringTypeName, fileLocalHostName, needsExpressions: false, context.CancellationToken);
+		var resolution = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, declaringTypeName, fileLocalHost, needsExpressions: false, context.CancellationToken);
 		var diagnostics = resolution.Diagnostics.ToBuilder();
 		if (attachedHostType is not null)
 		{

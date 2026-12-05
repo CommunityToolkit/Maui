@@ -184,7 +184,7 @@ static class BindablePropertyRules
 		var fileLocalHost = GeneratedTypeNames.FindFileLocalType(propertySymbol.ContainingType);
 		if (fileLocalHost is not null)
 		{
-			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.FileLocalBindablePropertyHost, location, propertySymbol.Name, fileLocalHost.Name);
+			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.FileLocalBindablePropertyHost, location, GeneratedTypeNames.GetDeclarationLocations(fileLocalHost), properties: null, propertySymbol.Name, fileLocalHost.Name);
 		}
 
 		if (!DerivesFromBindableObject(propertySymbol.ContainingType))

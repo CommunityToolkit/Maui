@@ -65,6 +65,9 @@ static class GeneratedTypeNames
 		}
 	}
 
+	public static List<Location> GetDeclarationLocations(INamedTypeSymbol type) =>
+		[.. type.DeclaringSyntaxReferences.Select(static reference => Location.Create(reference.SyntaxTree, reference.Span))];
+
 	// A generic callback string such as "Changed<Secret>" is pasted into the generated file with its type arguments, so a file-local type argument breaks the build like a file-local containing type does.
 	public static INamedTypeSymbol? FindFileLocalTypeNamedByMethod(IMethodSymbol method) =>
 		FindFileLocalType(method.ContainingType) ?? method.TypeArguments.Select(FindFileLocalType).FirstOrDefault(static found => found is not null);

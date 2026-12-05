@@ -101,7 +101,7 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 		}
 
 		// The generator emits nothing for a property whose callbacks cannot be generated, so these two rules are only true when it does.
-		var callbacks = CallbackMethodResolver.ResolveAll(context.SemanticModel, attributeData, propertySymbol.ContainingType.Name, fileLocalHostName: null, needsExpressions: true, context.CancellationToken);
+		var callbacks = CallbackMethodResolver.ResolveAll(context.SemanticModel, attributeData, propertySymbol.ContainingType.Name, fileLocalHost: null, needsExpressions: true, context.CancellationToken);
 		if (!callbacks.CanBeGenerated)
 		{
 			return;
@@ -198,7 +198,7 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 	}
 
 	static bool CanCallbacksBeGenerated(SyntaxNodeAnalysisContext context, INamedTypeSymbol hostSymbol, AttributeData attributeData) =>
-		CallbackMethodResolver.ResolveAll(context.SemanticModel, attributeData, hostSymbol.Name, GeneratedTypeNames.FindFileLocalType(hostSymbol)?.Name, needsExpressions: false, context.CancellationToken).CanBeGenerated;
+		CallbackMethodResolver.ResolveAll(context.SemanticModel, attributeData, hostSymbol.Name, GeneratedTypeNames.FindFileLocalType(hostSymbol), needsExpressions: false, context.CancellationToken).CanBeGenerated;
 
 	// The generators see only the attributes written on the declaration they were asked about, never those of another part of a partial type.
 	static ImmutableArray<AttributeData> GetAttributesOnDeclaration(ImmutableArray<AttributeData> symbolAttributes, SyntaxNode declaration, string attributeMetadataName)

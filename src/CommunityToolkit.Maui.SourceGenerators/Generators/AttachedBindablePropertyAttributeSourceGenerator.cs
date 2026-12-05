@@ -618,7 +618,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		bool ResolveCallbacksAndCheckTheyCanBeGenerated()
 		{
-			callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, hostSymbol.Name, fileLocalHostType?.Name, needsExpressions: true, cancellationToken);
+			callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, hostSymbol.Name, fileLocalHostType, needsExpressions: true, cancellationToken);
 			return callbacks.CanBeGenerated;
 		}
 	}

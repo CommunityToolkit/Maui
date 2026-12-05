@@ -167,7 +167,7 @@ static class DeclaredBindablePropertyFields
 	static bool CanAttachedCallbacksBeGenerated(SemanticModel semanticModel, INamedTypeSymbol host, AttributeData attributeData, CancellationToken cancellationToken)
 	{
 		var attributeSemanticModel = attributeData.ApplicationSyntaxReference is SyntaxReference reference ? semanticModel.Compilation.GetSemanticModel(reference.SyntaxTree) : semanticModel;
-		return CallbackMethodResolver.ResolveAll(attributeSemanticModel, attributeData, host.Name, GeneratedTypeNames.FindFileLocalType(host)?.Name, needsExpressions: true, cancellationToken).CanBeGenerated;
+		return CallbackMethodResolver.ResolveAll(attributeSemanticModel, attributeData, host.Name, GeneratedTypeNames.FindFileLocalType(host), needsExpressions: true, cancellationToken).CanBeGenerated;
 	}
 
 	public static bool HasInitializerOtherThanFactoryCall(IFieldSymbol field, CancellationToken cancellationToken)

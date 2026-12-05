@@ -91,9 +91,9 @@ static class AttachedBindablePropertyRules
 			return false;
 		}
 
-		if (GeneratedTypeNames.FindFileLocalType(hostSymbol) is not null)
+		if (GeneratedTypeNames.FindFileLocalType(hostSymbol) is INamedTypeSymbol fileLocalHost)
 		{
-			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.FileLocalAttachedPropertyHost, attributeLocation, hostSymbol.Name));
+			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.FileLocalAttachedPropertyHost, attributeLocation, GeneratedTypeNames.GetDeclarationLocations(fileLocalHost), properties: null, hostSymbol.Name));
 		}
 
 		typeArgument = attributeData.AttributeClass.TypeArguments.FirstOrDefault();
@@ -106,7 +106,7 @@ static class AttachedBindablePropertyRules
 		var fileLocalType = GeneratedTypeNames.FindFileLocalType(typeArgument) ?? (defaultValueArgument.IsNull ? null : FindFileLocalType(defaultValueArgument));
 		if (fileLocalType is not null)
 		{
-			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.FileLocalTypeInAttachedProperty, attributeLocation, propertyName, fileLocalType.Name));
+			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.FileLocalTypeInAttachedProperty, attributeLocation, GeneratedTypeNames.GetDeclarationLocations(fileLocalType), properties: null, propertyName, fileLocalType.Name));
 			return false;
 		}
 
@@ -546,7 +546,7 @@ static class AttachedBindablePropertyRules
 		return false;
 	}
 
-	static ITypeSymbol? FindFileLocalType(TypedConstant constant)
+	static INamedTypeSymbol? FindFileLocalType(TypedConstant constant)
 	{
 		if (constant.Kind is TypedConstantKind.Array)
 		{

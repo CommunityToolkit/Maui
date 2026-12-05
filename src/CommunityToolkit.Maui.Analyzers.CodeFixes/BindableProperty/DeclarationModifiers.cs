@@ -71,6 +71,27 @@ static class DeclarationModifiers
 		return withoutModifier.ReplaceToken(nextToken, nextTokenWithTrivia);
 	}
 
+	public static TMember RemoveModifier<TMember>(TMember member, SyntaxKind kind)
+		where TMember : MemberDeclarationSyntax
+	{
+		var index = member.Modifiers.IndexOf(kind);
+		if (index < 0)
+		{
+			return member;
+		}
+
+		if (index > 0)
+		{
+			return (TMember)member.WithModifiers(member.Modifiers.RemoveAt(index));
+		}
+
+		// The first token of a declaration carries its indentation and comments, which must move to the token that becomes first.
+		var removedToken = member.Modifiers[index];
+		var nextToken = removedToken.GetNextToken();
+		var memberWithMovedTrivia = member.ReplaceToken(nextToken, nextToken.WithLeadingTrivia(removedToken.LeadingTrivia.AddRange(nextToken.LeadingTrivia)));
+		return (TMember)memberWithMovedTrivia.WithModifiers(memberWithMovedTrivia.Modifiers.RemoveAt(index));
+	}
+
 	/// <summary>
 	/// Replaces the accessibility keywords of a property with the ones for <paramref name="accessibility"/>, or adds them first when it has none. Accessor modifiers are not touched.
 	/// </summary>
