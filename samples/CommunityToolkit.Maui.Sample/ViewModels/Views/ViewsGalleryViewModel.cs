@@ -14,5 +14,6 @@ public sealed partial class ViewsGalleryViewModel() : BaseGalleryViewModel(
 	SectionModel.Create<RatingViewsViewModel>("RatingViews Page", Colors.Red, "A page demonstrating multiple different RatingViews"),
 	SectionModel.Create<SegmentedControlPageViewModel>("SegmentedControl", Colors.Red, "SegmentedControl shows a row of mutually exclusive segments, using the native segmented control of each platform."),
 	SectionModel.Create<SemanticOrderViewPageViewModel>("Semantic Order View", Colors.Red, "SemanticOrderView allows developers to indicate the focus order of visible controls when a user is navigating via TalkBack (Android), VoiceOver (iOS) or the Tab key (Windows)."),
+	SectionModel.Create<PopoverViewModel>("Popover Page", Colors.Red, "A Popover appears next to an anchor view, and closes when the user taps outside of it."),
 	SectionModel.Create<PopupsViewModel>("Popups Page", Colors.Red, "A page demonstrating multiple different Popups")
 ]);

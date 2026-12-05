@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<pages:BasePage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                xmlns:pages="clr-namespace:CommunityToolkit.Maui.Sample.Pages"
+                xmlns:viewModels="clr-namespace:CommunityToolkit.Maui.Sample.ViewModels.Views"
+                x:Class="CommunityToolkit.Maui.Sample.Pages.Views.PopoverPage"
+                x:TypeArguments="viewModels:PopoverViewModel"
+                x:DataType="viewModels:PopoverViewModel"
+                Title="Popover">
+
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12" Padding="12">
+        <Label Text="A Popover appears next to the view that you tap. Tap outside of it to dismiss it, unless the switch below is off." />
+
+        <Grid Grid.Row="1" RowDefinitions="*,*,*" ColumnDefinitions="*,*,*">
+            <Button Grid.Row="0" Grid.Column="1" Text="Top" Clicked="OnTopButtonClicked" VerticalOptions="Start" />
+            <Button Grid.Row="1" Grid.Column="0" Text="Leading" Clicked="OnLeadingButtonClicked" HorizontalOptions="Start" />
+            <Button Grid.Row="1" Grid.Column="1" Text="Default" Clicked="OnDefaultButtonClicked" />
+            <Button Grid.Row="1" Grid.Column="2" Text="Trailing" Clicked="OnTrailingButtonClicked" HorizontalOptions="End" />
+            <Button Grid.Row="2" Grid.Column="1" Text="Bottom" Clicked="OnBottomButtonClicked" VerticalOptions="End" />
+        </Grid>
+
+        <VerticalStackLayout Grid.Row="2" Spacing="8">
+            <HorizontalStackLayout Spacing="8">
+                <Label Text="Can be dismissed by tapping outside" VerticalOptions="Center" />
+                <Switch x:Name="CanBeDismissedSwitch" IsToggled="True" />
+            </HorizontalStackLayout>
+            <Label x:Name="ResultLabel" Text="No popover was shown yet." />
+        </VerticalStackLayout>
+    </Grid>
+</pages:BasePage>

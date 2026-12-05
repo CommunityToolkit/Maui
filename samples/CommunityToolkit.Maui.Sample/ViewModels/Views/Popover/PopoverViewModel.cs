@@ -1,0 +1,3 @@
+namespace CommunityToolkit.Maui.Sample.ViewModels.Views;
+
+public partial class PopoverViewModel : BaseViewModel;
