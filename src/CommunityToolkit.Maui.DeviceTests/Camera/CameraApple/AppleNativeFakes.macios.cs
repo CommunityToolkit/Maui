@@ -1,6 +1,7 @@
 using AVFoundation;
 using CoreMedia;
 using CoreMotion;
+using CoreVideo;
 using Foundation;
 using ObjCRuntime;
 
@@ -236,6 +237,8 @@ sealed class FakePhotoOutput : AVCapturePhotoOutput
 	// toolkit that asked it would choose differently, and check RequestedFileTypes.
 	public NSNumber[] SupportedPixelFormats { get; set; } = [];
 
+	public NSNumber[] AvailablePixelFormats { get; set; } = [];
+
 	public Action<FakePhotoOutput, AVCapturePhotoCaptureDelegate>? OnCapture { get; set; }
 
 	public List<string> RequestedMediaTypes { get; } = [];
@@ -254,6 +257,8 @@ sealed class FakePhotoOutput : AVCapturePhotoOutput
 	public bool? MirroredAtCapture { get; private set; }
 
 	public override AVCaptureFlashMode[] SupportedFlashModes => FlashModes;
+
+	public override NSNumber[] AvailablePhotoPixelFormatTypes => AvailablePixelFormats;
 
 	public override AVCaptureConnection ConnectionFromMediaType(NSString avMediaType)
 	{
@@ -302,6 +307,12 @@ sealed class FakeCapturePhoto : AVCapturePhoto
 
 	// The extra native retain keeps Handle non-zero after Dispose(), so disposal is recorded here.
 	public bool WasDisposed { get; private set; }
+
+	public CVPixelBuffer? BitmapPixels { get; set; }
+
+	public override CVPixelBuffer? PixelBuffer => BitmapPixels;
+
+	public override NSDictionary WeakMetadata => new();
 
 	protected override void Dispose(bool disposing)
 	{

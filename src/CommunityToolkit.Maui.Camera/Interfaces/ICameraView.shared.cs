@@ -44,7 +44,7 @@ public interface ICameraView : IView
 	/// recording again (for example after <c>null</c>): the change waits until the recording is stopped or replaced. <see cref="StopVideoRecording(CancellationToken)"/> applies the change before it returns, and
 	/// <see cref="StartVideoRecording(CancellationToken)"/> or <see cref="StartVideoRecording(Stream, CancellationToken)"/> applies it before it
 	/// starts the new recording, which then uses the selected camera. Until then this property returns the selected camera, while the
-	/// recording, the preview and <see cref="CaptureImage(CancellationToken)"/> keep using the camera of the recording.
+	/// recording, the preview and <see cref="CaptureImage(ImageFormat, CancellationToken)"/> keep using the camera of the recording.
 	/// <see cref="StopCameraPreview"/> still stops the preview and the recording, and the next <see cref="StartCameraPreview(CancellationToken)"/>
 	/// starts the selected camera.
 	/// </remarks>
@@ -71,8 +71,24 @@ public interface ICameraView : IView
 	bool IsBusy { get; internal set; }
 
 	/// <summary>
-	/// Triggers the camera to capture an image.
+	/// Triggers the camera to capture a JPEG image.
 	/// </summary>
+	/// <param name="token">A token that cancels waiting for the capture.</param>
+	/// <returns>An image stream positioned at its beginning, which the caller must dispose.</returns>
+	/// <remarks>
+	/// To request another image format, use <see cref="CaptureImage(ImageFormat, CancellationToken)"/>, which also documents the capture
+	/// and event behavior.
+	/// </remarks>
+	/// <exception cref="CameraException">Thrown when the platform reports that the image could not be captured, for example when the camera
+	/// preview has not been started; the view raises its MediaCaptureFailed event with the same reason.</exception>
+	Task<Stream> CaptureImage(CancellationToken token);
+
+	/// <summary>
+	/// Triggers the camera to capture an image in the requested format.
+	/// </summary>
+	/// <param name="imageFormat">The requested image format.</param>
+	/// <param name="token">A token that cancels waiting for the capture.</param>
+	/// <returns>An image stream positioned at its beginning, which the caller must dispose.</returns>
 	/// <remarks>
 	/// To customize the behavior of the camera when capturing an image, consider overriding the behavior through
 	/// <c>CameraViewHandler.CommandMapper.ReplaceMapping(nameof(ICameraView.CaptureImage), ADD YOUR METHOD);</c>.
@@ -82,10 +98,19 @@ public interface ICameraView : IView
 	/// MediaCaptureFailed event, and the capture returns the image.
 	/// An exception that a handler of the view's MediaCaptureFailed event throws is written to the trace output and reported through its
 	/// ErrorOccurred event, and does not change the result.
+	/// BMP capture obtains uncompressed pixels without an intermediate JPEG. BMP contains no EXIF metadata.
+	/// On Android it captures an analysis frame, not a flash photograph, and is not supported during video recording.
+	/// Its resolution is negotiated independently of JPEG capture and may differ from <see cref="ImageCaptureResolution"/>.
+	/// <para>On Android, await a BMP capture before starting video recording. Starting video recording before the BMP capture finishes
+	/// throws <see cref="InvalidOperationException"/> without cancelling the capture. BMP capture also throws
+	/// <see cref="InvalidOperationException"/> while video recording is starting or active; stop the recording before capturing BMP.
+	/// JPEG capture is not subject to this restriction.</para>
 	/// </remarks>
+	/// <exception cref="NotSupportedException">The format or native capture configuration is not supported.</exception>
+	/// <exception cref="InvalidOperationException">Thrown on Android when BMP capture is attempted while video recording is starting or active.</exception>
 	/// <exception cref="CameraException">Thrown when the platform reports that the image could not be captured, for example when the camera
 	/// preview has not been started; the view raises its MediaCaptureFailed event with the same reason.</exception>
-	Task<Stream> CaptureImage(CancellationToken token);
+	Task<Stream> CaptureImage(ImageFormat imageFormat, CancellationToken token);
 
 	/// <summary>
 	/// Starts the camera preview.
@@ -164,7 +189,10 @@ public interface ICameraView : IView
 	/// <para><see cref="StopCameraPreview"/> cancels a start that has not completed yet, like a cancellation of <paramref name="token"/>: the recording
 	/// does not start, and the start throws <see cref="OperationCanceledException"/>, also when the stop made the start fail. The
 	/// <see cref="OperationCanceledException.CancellationToken"/> of the exception is <paramref name="token"/> only when <paramref name="token"/>
-	/// cancelled the start.</para></remarks>
+	/// cancelled the start.</para>
+	/// <para>On Android, await a BMP capture from <see cref="CaptureImage(ImageFormat, CancellationToken)"/> before starting video recording.
+	/// A start while BMP capture is in progress throws <see cref="InvalidOperationException"/> without changing the camera session or
+	/// cancelling the capture. BMP capture is also rejected while video recording is starting or active; stop the recording first.</para></remarks>
 	/// <param name="token">A cancellation token that can be used to cancel the video recording operation.</param>
 	/// <returns>A task that represents the asynchronous video recording operation.</returns>
 	/// <exception cref="CameraException">Thrown when the recording cannot start, for example on iOS and Mac Catalyst when the camera permission is
@@ -174,6 +202,7 @@ public interface ICameraView : IView
 	/// camera.</exception>
 	/// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is cancelled, or <see cref="StopCameraPreview"/> is
 	/// called, before the recording started.</exception>
+	/// <exception cref="InvalidOperationException">Thrown on Android when a BMP capture has not finished.</exception>
 	Task StartVideoRecording(CancellationToken token = default);
 
 	/// <summary>
@@ -199,7 +228,10 @@ public interface ICameraView : IView
 	/// <para><see cref="StopCameraPreview"/> cancels a start that has not completed yet, like a cancellation of <paramref name="token"/>: the recording
 	/// does not start, and the start throws <see cref="OperationCanceledException"/>, also when the stop made the start fail. The
 	/// <see cref="OperationCanceledException.CancellationToken"/> of the exception is <paramref name="token"/> only when <paramref name="token"/>
-	/// cancelled the start.</para></remarks>
+	/// cancelled the start.</para>
+	/// <para>On Android, await a BMP capture from <see cref="CaptureImage(ImageFormat, CancellationToken)"/> before starting video recording.
+	/// A start while BMP capture is in progress throws <see cref="InvalidOperationException"/> without changing the camera session or
+	/// cancelling the capture. BMP capture is also rejected while video recording is starting or active; stop the recording first.</para></remarks>
 	/// <param name="stream">The stream to which the video data will be written. The stream must be writable and remain open for the duration of the recording.</param>
 	/// <param name="token">A cancellation token that can be used to cancel the video recording operation.</param>
 	/// <returns>A task that represents the asynchronous video recording operation.</returns>
@@ -211,6 +243,7 @@ public interface ICameraView : IView
 	/// camera.</exception>
 	/// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is cancelled, or <see cref="StopCameraPreview"/> is
 	/// called, before the recording started.</exception>
+	/// <exception cref="InvalidOperationException">Thrown on Android when a BMP capture has not finished.</exception>
 	Task StartVideoRecording(Stream stream, CancellationToken token = default);
 
 	/// <summary>

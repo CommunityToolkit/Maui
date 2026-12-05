@@ -31,4 +31,6 @@ sealed partial class CameraManager
 	private partial void PlatformDisconnect() => throw new NotSupportedException(notSupportedMessage);
 
 	private partial ValueTask PlatformTakePicture(CancellationToken token) => throw new NotSupportedException(notSupportedMessage);
+
+	private partial ValueTask PlatformTakeBitmap(CancellationToken token) => throw new NotSupportedException(notSupportedMessage);
 }

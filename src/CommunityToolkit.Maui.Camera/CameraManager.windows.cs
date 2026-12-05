@@ -183,6 +183,16 @@ partial class CameraManager
 
 	private async partial ValueTask PlatformTakePicture(CancellationToken token)
 	{
+		await CapturePhotoToStreamAsync(ImageEncodingProperties.CreateJpeg(), token);
+	}
+
+	private async partial ValueTask PlatformTakeBitmap(CancellationToken token)
+	{
+		await CapturePhotoToStreamAsync(ImageEncodingProperties.CreateBmp(), token);
+	}
+
+	async ValueTask CapturePhotoToStreamAsync(ImageEncodingProperties properties, CancellationToken token)
+	{
 		if (mediaCapture is null)
 		{
 			// CameraView.CaptureImage waits for MediaCaptured or MediaCaptureFailed, so a capture that cannot start must be reported
@@ -196,7 +206,7 @@ partial class CameraManager
 
 		try
 		{
-			await mediaCapture.CapturePhotoToStreamAsync(ImageEncodingProperties.CreateJpeg(), memoryStream.AsRandomAccessStream());
+			await mediaCapture.CapturePhotoToStreamAsync(properties, memoryStream.AsRandomAccessStream());
 
 			memoryStream.Position = 0;
 
@@ -204,6 +214,7 @@ partial class CameraManager
 		}
 		catch (Exception ex)
 		{
+			memoryStream.Dispose();
 			// Reported like on Android, iOS and Mac Catalyst: CameraView.CaptureImage then throws the CameraException of MediaCaptureFailed
 			// (a rethrow here made it throw the platform exception instead and left that CameraException unobserved)
 			cameraView.OnMediaCapturedFailed(ex.Message);

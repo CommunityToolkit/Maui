@@ -115,6 +115,38 @@ public class CameraManagerCaptureAndroidTests : CameraAndroidTestBase
 	}
 
 	[Fact]
+	public async Task TakePictureBmpFromBackgroundThreadReturnsDecodablePixelsAndJpegStillWorks()
+	{
+		SetupBuilder();
+		RequireStillCapture();
+
+		await RunWithStreamingSessionAsync(async session =>
+		{
+			using var timeout = new CancellationTokenSource(CameraTimeout);
+			var recorder = new CaptureRecorder(session.View);
+			for (var capture = 0; capture < 2; capture++)
+			{
+				await Task.Run(async () => await session.Manager.TakePicture(Microsoft.Maui.Graphics.ImageFormat.Bmp, timeout.Token), timeout.Token);
+
+				using var stream = recorder.Captured[capture];
+				Assert.Equal(0, stream.Position);
+				Assert.Equal((byte)'B', stream.ReadByte());
+				Assert.Equal((byte)'M', stream.ReadByte());
+				stream.Position = 0;
+				using var bitmap = BitmapFactory.DecodeStream(stream);
+				Assert.NotNull(bitmap);
+				Assert.True(bitmap.Width > 0);
+				Assert.True(bitmap.Height > 0);
+				Assert.Empty(recorder.Failures);
+			}
+
+			await session.Manager.TakePicture(timeout.Token);
+			await recorder.WaitForCaptureAsync(3);
+			Assert.True(IsJpeg(await ReadAllBytesAsync(recorder.Captured[2])));
+		});
+	}
+
+	[Fact]
 	public async Task TakePictureTwiceRaisesTwoSeparateStreams()
 	{
 		SetupBuilder();

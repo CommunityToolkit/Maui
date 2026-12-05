@@ -131,6 +131,24 @@ public class CameraManagerWindowsCaptureTests : CameraHandlerTestBase
 	}
 
 	[Fact]
+	public async Task TakePictureBmpReturnsANativeDecodableBitmap()
+	{
+		await RunWithConnectedCameraAsync(async (scope, _) =>
+		{
+			var recorder = new WindowsMediaRecorder(scope.View);
+			await scope.Manager.TakePicture(ImageFormat.Bmp, CancellationToken.None);
+			using var stream = await recorder.FirstCapture.Task.WaitAsync(captureTimeout);
+			Assert.Equal(0, stream.Position);
+			var decoder = await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream.AsRandomAccessStream());
+			Assert.Equal(Windows.Graphics.Imaging.BitmapDecoder.BmpDecoderId, decoder.DecoderInformation.CodecId);
+			Assert.True(decoder.PixelWidth > 0);
+			Assert.True(decoder.PixelHeight > 0);
+			Assert.Empty(recorder.Failures);
+			GC.KeepAlive(recorder);
+		});
+	}
+
+	[Fact]
 	public async Task TakePictureWhenAMediaCapturedHandlerThrowsReportsItOnceAndTheNextCaptureSucceeds()
 	{
 		const string subscriberFailureMessage = "The subscriber failed.";

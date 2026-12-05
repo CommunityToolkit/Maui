@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using AndroidX.Camera.Core;
 using AndroidX.Camera.Extensions;
 using CommunityToolkit.Maui.Core;
@@ -25,6 +26,76 @@ public class CameraViewAndroidTests : CameraAndroidTestBase
 	{
 		var type = typeof(CameraManager).GetNestedType("ImageCallBack", System.Reflection.BindingFlags.NonPublic) ?? throw new MissingMemberException("CameraManager.ImageCallBack");
 		return Activator.CreateInstance(type, view)!;
+	}
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "cameraPreviewSemaphoreSlim")]
+	static extern ref SemaphoreSlim GetCameraPreviewSemaphore(CameraManager manager);
+
+	[Fact]
+	public async Task StartVideoRecording_BmpCaptureWaitingForSetup_ThrowsWithoutChangingSession()
+	{
+		SetupBuilder();
+		RequireStillCapture();
+		RequireVideoRecording();
+
+		await RunWithCameraViewAsync(async host =>
+		{
+			using var timeout = new CancellationTokenSource(CameraTimeout);
+			var semaphore = GetCameraPreviewSemaphore(host.Manager);
+			await semaphore.WaitAsync(timeout.Token);
+			Task<Stream> captureTask;
+			try
+			{
+				captureTask = host.View.CaptureImage(Microsoft.Maui.Graphics.ImageFormat.Bmp, timeout.Token);
+				Assert.False(captureTask.IsCompleted);
+
+				await Assert.ThrowsAsync<InvalidOperationException>(() => host.View.StartVideoRecording(timeout.Token));
+
+				var preview = host.Native<Preview>("cameraPreview") ?? throw new InvalidOperationException("No camera preview.");
+				Assert.True(await IsNativelyBoundAsync(preview));
+			}
+			finally
+			{
+				semaphore.Release();
+			}
+
+			using var image = await captureTask;
+			Assert.Equal((byte)'B', image.ReadByte());
+			Assert.Equal((byte)'M', image.ReadByte());
+		}, includeRecordAudio: true);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task CaptureImage_VideoRecordingActive_RejectsBmpWithoutStoppingVideo(bool wasPreviewStopped)
+	{
+		SetupBuilder();
+		RequireVideoRecording();
+		var before = ListRecordingFiles();
+
+		await RunWithCameraViewAsync(async host =>
+		{
+			using var timeout = new CancellationTokenSource(CameraTimeout);
+			if (wasPreviewStopped)
+			{
+				host.View.StopCameraPreview();
+			}
+
+			using var recording = new MemoryStream();
+			await host.View.StartVideoRecording(recording, timeout.Token);
+			await WaitForRecordedVideoAsync(before);
+
+			await Assert.ThrowsAsync<InvalidOperationException>(() =>
+				host.View.CaptureImage(Microsoft.Maui.Graphics.ImageFormat.Bmp, timeout.Token));
+
+			var videoCapture = host.Native<AndroidX.Camera.Video.VideoCapture>("videoCapture")
+				?? throw new InvalidOperationException("No video capture.");
+			Assert.True(await IsNativelyBoundAsync(videoCapture));
+			var stopped = await host.View.StopVideoRecording(timeout.Token);
+			Assert.Same(recording, stopped);
+			AssertIsAPlayableVideo(recording.ToArray());
+		}, includeRecordAudio: true);
 	}
 
 	[Fact]

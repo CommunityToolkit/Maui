@@ -28,6 +28,37 @@ public class CameraViewTests : BaseViewTest
 		Assert.Null(mockCameraProvider.AvailableCameras);
 	}
 
+	[Theory]
+	[InlineData(ImageFormat.Png)]
+	[InlineData(ImageFormat.Gif)]
+	[InlineData(ImageFormat.Tiff)]
+	[InlineData((ImageFormat)999)]
+	public void CaptureImage_UnsupportedFormat_ThrowsBeforeAccessingHandler(ImageFormat imageFormat)
+	{
+		Assert.False(CameraView.IsImageFormatSupported(imageFormat));
+		Assert.Throws<NotSupportedException>(() =>
+		{
+			_ = cameraView.CaptureImage(imageFormat, TestContext.Current.CancellationToken);
+		});
+	}
+
+	[Theory]
+	[InlineData(ImageFormat.Jpeg)]
+	[InlineData(ImageFormat.Bmp)]
+	public async Task CaptureImage_SupportedFormat_RequiresCameraHandler(ImageFormat imageFormat)
+	{
+		Assert.True(CameraView.IsImageFormatSupported(imageFormat));
+		await Assert.ThrowsAsync<InvalidOperationException>(() => cameraView.CaptureImage(imageFormat, TestContext.Current.CancellationToken));
+	}
+
+	[Fact]
+	public async Task CaptureImage_OriginalMethodGroup_RequiresCameraHandler()
+	{
+		Func<CancellationToken, Task<Stream>> captureImage = cameraView.CaptureImage;
+
+		await Assert.ThrowsAsync<InvalidOperationException>(() => captureImage(TestContext.Current.CancellationToken));
+	}
+
 	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task ZoomFactor_WithSelectedCamera_IsCoercedToRange()
 	{

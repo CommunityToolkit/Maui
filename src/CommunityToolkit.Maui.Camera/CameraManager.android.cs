@@ -74,6 +74,7 @@ partial class CameraManager
 	// is ending or replacing
 	readonly SemaphoreSlim videoRecordingSemaphoreSlim = new(1, 1);
 	readonly SemaphoreSlim cameraPreviewSemaphoreSlim = new(1, 1);
+	readonly SemaphoreSlim bitmapCaptureSemaphoreSlim = new(1, 1);
 
 	NativePlatformCameraPreviewView? previewView;
 	IExecutorService? cameraExecutor;
@@ -153,6 +154,7 @@ partial class CameraManager
 		// LifecycleOwner, so their managed peers are shared: release them, never dispose them.
 		UnbindUseCases();
 		processCameraProvider = null;
+		ReleaseBitmapAnalysis();
 
 		camera = null;
 		cameraControl = null;
@@ -312,6 +314,12 @@ partial class CameraManager
 
 		if (isInitialized && IsCapturePhotoSession)
 		{
+			if (bitmapAnalysis is not null)
+			{
+				processCameraProvider?.Unbind(bitmapAnalysis);
+				ReleaseBitmapAnalysis();
+			}
+
 			RebuildCameraPreview();
 			RebuildImageCapture();
 			await RestartCameraPreview(token);
@@ -520,7 +528,9 @@ partial class CameraManager
 
 		if (sessionMode is CaptureSessionMode.Photo)
 		{
-			OnCameraBound(BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture));
+			OnCameraBound(bitmapAnalysis is null
+				? BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture)
+				: BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture, bitmapAnalysis));
 		}
 		else if (videoCapture is not null)
 		{
@@ -603,7 +613,7 @@ partial class CameraManager
 	// The ProcessCameraProvider is process-wide, so only the use cases of this manager are unbound
 	void UnbindUseCases()
 	{
-		UseCase[] useCases = [.. new UseCase?[] { cameraPreview, imageCapture, videoCapture }.OfType<UseCase>()];
+		UseCase[] useCases = [.. new UseCase?[] { cameraPreview, imageCapture, videoCapture, bitmapAnalysis }.OfType<UseCase>()];
 		processCameraProvider?.Unbind(useCases);
 	}
 
@@ -892,7 +902,19 @@ partial class CameraManager
 
 		try
 		{
-			await StartRecordingAsync(stream, token);
+			if (!await bitmapCaptureSemaphoreSlim.WaitAsync(0, token))
+			{
+				throw new InvalidOperationException("Video recording cannot start while a BMP capture is in progress. Await the BMP capture before starting video recording.");
+			}
+
+			try
+			{
+				await StartRecordingAsync(stream, token);
+			}
+			finally
+			{
+				bitmapCaptureSemaphoreSlim.Release();
+			}
 		}
 		finally
 		{
@@ -1298,6 +1320,7 @@ partial class CameraManager
 		imageCapture?.TargetRotation = rotation;
 		videoCapture?.TargetRotation = rotation;
 		cameraPreview?.TargetRotation = rotation;
+		bitmapAnalysis?.TargetRotation = rotation;
 	}
 
 	sealed class ImageCallBack(ICameraView cameraView) : ImageCapture.OnImageCapturedCallback
