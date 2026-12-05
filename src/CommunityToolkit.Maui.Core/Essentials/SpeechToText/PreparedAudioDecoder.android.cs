@@ -240,5 +240,4 @@ sealed class PreparedAudioDecoder : IDisposable
 		using var outputFormat = codec.OutputFormat;
 		return CreateConverter(outputFormat);
 	}
-
 }

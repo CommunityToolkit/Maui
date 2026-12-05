@@ -33,7 +33,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 	static readonly TimeSpan maximumTimeFromCancelToEnd = TimeSpan.FromSeconds(10);
 	static readonly TimeSpan timeBeforeTheCancelOfAnOnDeviceRecognition = TimeSpan.FromSeconds(3);
 	static readonly TimeSpan queuedCallbacksTimeout = TimeSpan.FromSeconds(10);
-	static readonly TimeSpan lateAnswerWindow = TimeSpan.FromSeconds(2);
+	static readonly TimeSpan sessionRejectionWindow = TimeSpan.FromSeconds(2);
 	static readonly CultureInfo englishUnitedStates = new(onDeviceLanguage);
 	static readonly SpeechToTextOptions options = new() { Culture = englishUnitedStates };
 
@@ -386,12 +386,9 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 
 			var lastPartialResultAtReturn = Volatile.Read(ref lastPartialResult);
 			Log($"long audio offline={isOffline} lastPartialResult='{lastPartialResultAtReturn}'");
-			if (!isOffline)
-			{
-				// The last partial result is from the final sentence, so the first sentence in it proves that partial results carry the text so far
-				Assert.NotNull(lastPartialResultAtReturn);
-				Assert.Contains(firstPhraseOfLongAudio, lastPartialResultAtReturn, StringComparison.OrdinalIgnoreCase);
-			}
+			// The last partial result is from the final sentence, so the first sentence in it proves that partial results carry the text so far
+			Assert.NotNull(lastPartialResultAtReturn);
+			Assert.Contains(firstPhraseOfLongAudio, lastPartialResultAtReturn, StringComparison.OrdinalIgnoreCase);
 		}
 		finally
 		{
@@ -411,22 +408,42 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		{
 			await using var speech = CreateImplementation(isOffline);
 			var events = new SpeechEventRecorder(speech);
+			using var cancellation = new CancellationTokenSource(recognitionTimeout);
+			await using var stream = await OpenAssetAsync(shortWavAsset, isStreamSeekable: true);
+			var stoppedSessionOutcomeTimestamp = 0L;
+			EventHandler<SpeechToTextRecognitionResultCompletedEventArgs> recordCompletedOutcome = (_, _) => Interlocked.CompareExchange(ref stoppedSessionOutcomeTimestamp, Stopwatch.GetTimestamp(), 0);
+			EventHandler<SpeechToTextStateChangedEventArgs> recordStateOutcome = (_, _) => Interlocked.CompareExchange(ref stoppedSessionOutcomeTimestamp, Stopwatch.GetTimestamp(), 0);
+			var stopTimestamp = 0L;
 			await InvokeOnMainThreadAsync(async () =>
 			{
 				await speech.StartListenAsync(options);
 				await speech.StopListenAsync();
+				stopTimestamp = Stopwatch.GetTimestamp();
+				speech.RecognitionResultCompleted += recordCompletedOutcome;
+				speech.StateChanged += recordStateOutcome;
 			});
-			using var cancellation = new CancellationTokenSource(recognitionTimeout);
-			await using var stream = await OpenAssetAsync(shortWavAsset, isStreamSeekable: true);
+			var recognizeCallTimestamp = Stopwatch.GetTimestamp();
 
-			var result = await speech.RecognizeAsync(stream, options, cancellation.Token);
+			try
+			{
+				var result = await speech.RecognizeAsync(stream, options, cancellation.Token);
 
-			SkipWhenTheServiceHasNoNetwork(result);
-			Log($"round={round} offline={isOffline} successful={result.IsSuccessful} text='{(result.IsSuccessful ? result.Text : result.Exception.Message)}'");
-			result.EnsureSuccess();
-			Assert.Contains(expectedPhrase, result.Text, StringComparison.OrdinalIgnoreCase);
-			await WaitForQueuedRecognitionCallbacksAsync();
-			Assert.DoesNotContain(GetFailureMessages(events), message => message.Contains(nameof(SpeechRecognizerError.RecognizerBusy), StringComparison.Ordinal));
+				SkipWhenTheServiceHasNoNetwork(result);
+				var outcomeTimestamp = Interlocked.Read(ref stoppedSessionOutcomeTimestamp);
+				var millisecondsToOutcome = outcomeTimestamp == 0 ? "none" : Stopwatch.GetElapsedTime(stopTimestamp, outcomeTimestamp).TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture);
+				Log($"round={round} offline={isOffline} successful={result.IsSuccessful} entries={events.Entries.Length} msStopToStoppedSessionOutcome={millisecondsToOutcome} msStopToRecognizeCall={Stopwatch.GetElapsedTime(stopTimestamp, recognizeCallTimestamp).TotalMilliseconds:F0} text='{(result.IsSuccessful ? result.Text : result.Exception.Message)}'");
+				result.EnsureSuccess();
+				Assert.Contains(expectedPhrase, result.Text, StringComparison.OrdinalIgnoreCase);
+				await WaitForQueuedRecognitionCallbacksAsync();
+				Assert.DoesNotContain(GetFailureMessages(events), message => message.Contains(nameof(SpeechRecognizerError.RecognizerBusy), StringComparison.Ordinal));
+			}
+			finally
+			{
+				speech.RecognitionResultCompleted -= recordCompletedOutcome;
+				speech.StateChanged -= recordStateOutcome;
+				GC.KeepAlive(events);
+			}
+
 			GC.KeepAlive(events);
 		}
 	}
@@ -449,7 +466,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		{
 			await InvokeOnMainThreadAsync(() => speech.StartListenAsync(options));
 
-			var didPlatformReportBusyOrDisconnected = await AssertHelpers.Wait(() => GetFailureMessages(events).Any(IsBusyOrDisconnectedMessage), (int)lateAnswerWindow.TotalMilliseconds, 25);
+			var didPlatformReportBusyOrDisconnected = await AssertHelpers.Wait(() => GetFailureMessages(events).Any(IsBusyOrDisconnectedMessage), (int)sessionRejectionWindow.TotalMilliseconds, 25);
 			Assert.False(didPlatformReportBusyOrDisconnected, $"The recognition service rejected the session: {string.Join(", ", GetFailureMessages(events))}");
 		}
 		finally
