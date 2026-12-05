@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using Java.Nio;
 using AndroidX.Camera.Core;
 using AndroidX.Camera.Core.ResolutionSelector;
 using Java.Util.Concurrent;
@@ -62,10 +61,17 @@ sealed class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor) : Platf
 				return;
 			}
 
+			IImageProxyPlaneProxy[]? planes = null;
 			try
 			{
 				var timestamp = Stopwatch.GetTimestamp();
-				if (stopped || image.GetPlanes() is not { Length: > 0 } planes || planes[0].Buffer is not ByteBuffer buffer)
+				if (stopped || (planes = image.GetPlanes()) is not { Length: > 0 })
+				{
+					return;
+				}
+
+				using var buffer = planes[0].Buffer;
+				if (buffer is null)
 				{
 					return;
 				}
@@ -130,10 +136,9 @@ sealed class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor) : Platf
 
 				if (!stopped)
 				{
-					processor.ProcessFrame(new CameraFrame(pixels, width, height, image.ImageInfo?.RotationDegrees, timestamp, format, stride));
+					using var imageInfo = image.ImageInfo;
+					processor.ProcessFrame(new CameraFrame(pixels, width, height, imageInfo?.RotationDegrees, timestamp, format, stride));
 				}
-
-				GC.KeepAlive(buffer);
 			}
 			catch (System.Exception exception)
 			{
@@ -141,7 +146,20 @@ sealed class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor) : Platf
 			}
 			finally
 			{
-				image.Close();
+				try
+				{
+					if (planes is not null)
+					{
+						foreach (var plane in planes)
+						{
+							plane.Dispose();
+						}
+					}
+				}
+				finally
+				{
+					image.Close();
+				}
 			}
 		}
 	}

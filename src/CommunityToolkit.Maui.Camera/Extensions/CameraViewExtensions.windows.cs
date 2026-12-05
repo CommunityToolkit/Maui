@@ -19,7 +19,7 @@ static class CameraViewExtensions
 
 	// Returns false when Media Foundation could not open the camera (a COMException, for example for a device id that no camera has; Windows 11
 	// still opens a camera that another capture holds): the camera discovery skips that camera, the preview reports it
-	public static async Task<bool> InitializeCameraForCameraView(this MediaCapture mediaCapture, string deviceId, CancellationToken token, bool useCpuMemory = false)
+	public static async Task<bool> InitializeCameraForCameraView(this MediaCapture mediaCapture, string deviceId, CancellationToken token, MediaCaptureMemoryPreference memoryPreference = MediaCaptureMemoryPreference.Auto)
 	{
 		// AsTask only asks the WinRT operation to cancel, and an initialization that ends first (Media Foundation rejects an unknown device at once)
 		// still reports its own outcome
@@ -31,7 +31,7 @@ static class CameraViewExtensions
 			{
 				VideoDeviceId = deviceId,
 				PhotoCaptureSource = PhotoCaptureSource.Auto,
-				MemoryPreference = useCpuMemory ? MediaCaptureMemoryPreference.Cpu : MediaCaptureMemoryPreference.Auto
+				MemoryPreference = memoryPreference
 			};
 
 			PermissionStatus microphonePermissionStatus = PermissionStatus.Unknown;

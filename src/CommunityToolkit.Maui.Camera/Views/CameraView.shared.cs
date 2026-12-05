@@ -428,15 +428,22 @@ public partial class CameraView : View, ICameraView, IDisposable
 
 	void DeliverPhoto(PendingPicture? picture, Stream imageData)
 	{
-		if (picture is not null && !picture.TryClaimAnswer())
+		if (picture?.ReturnsImage is true && !imageData.CanSeek)
 		{
-			imageData.Dispose();
+			if (picture.TryBeginBuffering())
+			{
+				_ = DeliverNonSeekablePhotoAsync(picture, imageData);
+			}
+			else
+			{
+				imageData.Dispose();
+			}
 			return;
 		}
 
-		if (picture?.ReturnsImage is true && !imageData.CanSeek)
+		if (picture is not null && !picture.TryClaimAnswer())
 		{
-			_ = DeliverNonSeekablePhotoAsync(picture, imageData);
+			imageData.Dispose();
 			return;
 		}
 
@@ -460,22 +467,35 @@ public partial class CameraView : View, ICameraView, IDisposable
 
 	async Task DeliverNonSeekablePhotoAsync(PendingPicture picture, Stream imageData)
 	{
+		using var buffer = new MemoryStream();
 		try
 		{
 			using (imageData)
-			using (var buffer = new MemoryStream())
 			{
-				await imageData.CopyToAsync(buffer);
-				var bytes = buffer.GetBuffer();
-				var length = checked((int)buffer.Length);
-				RaiseMediaCaptured(new MemoryStream(bytes, 0, length, writable: false));
-				picture.Completion.TrySetResult(new(new MemoryStream(bytes, 0, length, writable: false), string.Empty));
+				await imageData.CopyToAsync(buffer, picture.Token);
 			}
+		}
+		catch (OperationCanceledException) when (picture.Token.IsCancellationRequested)
+		{
+			picture.Cancel();
+			return;
 		}
 		catch (Exception exception)
 		{
-			RaiseMediaCaptureFailed(exception.Message);
-			picture.Completion.TrySetResult(new(null, exception.Message));
+			if (picture.TryFinishBuffering())
+			{
+				RaiseMediaCaptureFailed(exception.Message);
+				picture.Completion.TrySetResult(new(null, exception.Message));
+			}
+			return;
+		}
+
+		if (picture.TryFinishBuffering())
+		{
+			var bytes = buffer.GetBuffer();
+			var length = checked((int)buffer.Length);
+			RaiseMediaCaptured(new MemoryStream(bytes, 0, length, writable: false));
+			picture.Completion.TrySetResult(new(new MemoryStream(bytes, 0, length, writable: false), string.Empty));
 		}
 	}
 
@@ -708,19 +728,23 @@ public partial class CameraView : View, ICameraView, IDisposable
 
 	sealed class PendingPicture(CameraEffectScenario? effect, bool returnsImage, CancellationToken token)
 	{
-		int hasAnswer;
+		enum AnswerState { Pending, Buffering, Finished }
+		AnswerState state;
 
 		public CameraEffectScenario? Effect { get; } = effect;
 		public bool ReturnsImage { get; } = returnsImage;
 		public CancellationToken Token { get; } = token;
 		public TaskCompletionSource<PictureOutcome> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-		public bool HasAnswer => Volatile.Read(ref hasAnswer) != 0;
+		public bool HasAnswer => Interlocked.CompareExchange(ref state, AnswerState.Pending, AnswerState.Pending) != AnswerState.Pending;
 
-		public bool TryClaimAnswer() => Interlocked.CompareExchange(ref hasAnswer, 1, 0) == 0;
+		public bool TryClaimAnswer() => Interlocked.CompareExchange(ref state, AnswerState.Finished, AnswerState.Pending) == AnswerState.Pending;
+
+		public bool TryBeginBuffering() => Interlocked.CompareExchange(ref state, AnswerState.Buffering, AnswerState.Pending) == AnswerState.Pending;
+		public bool TryFinishBuffering() => Interlocked.CompareExchange(ref state, AnswerState.Finished, AnswerState.Buffering) == AnswerState.Buffering;
 
 		public void Cancel()
 		{
-			if (TryClaimAnswer())
+			if (Interlocked.Exchange(ref state, AnswerState.Finished) != AnswerState.Finished)
 			{
 				Completion.TrySetCanceled(Token);
 			}

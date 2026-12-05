@@ -292,6 +292,62 @@ public class CameraViewTests : BaseViewTest
 		GC.KeepAlive(handler);
 	}
 
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CancelingWhileBufferingAllowsAnotherCaptureAndDiscardsTheLatePhoto()
+	{
+		using var cancellation = new CancellationTokenSource();
+		using var source = new BlockedPhoto();
+		var eventCount = 0;
+		EventHandler<MediaCapturedEventArgs> handler = (_, _) => eventCount++;
+		cameraView.MediaCaptured += handler;
+		var captureTask = cameraView.CaptureImage(_ =>
+		{
+			((ICameraView)cameraView).OnMediaCaptured(source);
+			return ValueTask.CompletedTask;
+		}, cancellation.Token);
+
+		try
+		{
+			Assert.Equal(cancellation.Token, source.CopyToken);
+			cancellation.Cancel();
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => captureTask);
+			using var next = new MemoryStream([42]);
+			using var captured = await cameraView.CaptureImage(_ =>
+			{
+				((ICameraView)cameraView).OnMediaCaptured(next);
+				return ValueTask.CompletedTask;
+			}, TestContext.Current.CancellationToken);
+			Assert.Same(next, captured);
+		}
+		finally
+		{
+			source.FinishCopy();
+		}
+		await source.DisposedTask.WaitAsync(TestContext.Current.CancellationToken);
+		Assert.Equal(1, eventCount);
+		GC.KeepAlive(handler);
+	}
+
+	sealed class BlockedPhoto : MemoryStream
+	{
+		readonly TaskCompletionSource releaseSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		readonly TaskCompletionSource disposedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		public override bool CanSeek => false;
+		public CancellationToken CopyToken { get; private set; }
+		public Task DisposedTask => disposedSource.Task;
+		public void FinishCopy() => releaseSource.TrySetResult();
+		public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
+		{
+			CopyToken = cancellationToken;
+			return releaseSource.Task;
+		}
+		protected override void Dispose(bool disposing)
+		{
+			base.Dispose(disposing);
+			disposedSource.TrySetResult();
+		}
+	}
+
 	sealed class NonSeekablePhoto(byte[] bytes) : MemoryStream(bytes)
 	{
 		public override bool CanSeek => false;

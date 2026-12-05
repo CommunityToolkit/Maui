@@ -4,6 +4,11 @@ namespace CommunityToolkit.Maui.Core;
 
 public abstract partial class PlatformCameraScenario : CameraScenario
 {
+	/// <summary>Gets the memory preference used when initializing the Windows capture session.</summary>
+	/// <remarks>The default lets Windows choose the memory type. Override with <see cref="MediaCaptureMemoryPreference.Cpu"/>
+	/// when the scenario requires software bitmaps.</remarks>
+	public virtual MediaCaptureMemoryPreference MemoryPreference => MediaCaptureMemoryPreference.Auto;
+
 	/// <summary>Starts platform processing for the current Windows capture session.</summary>
 	/// <param name="mediaCapture">The session's media capture.</param>
 	/// <param name="token">Signals cancellation if attachment is canceled or the capture session stops.</param>

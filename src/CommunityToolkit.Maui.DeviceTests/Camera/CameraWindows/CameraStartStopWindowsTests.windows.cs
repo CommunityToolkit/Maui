@@ -1192,6 +1192,68 @@ public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 		});
 	}
 
+	[Theory]
+	[InlineData("none", MediaCaptureMemoryPreference.Auto)]
+	[InlineData("native", MediaCaptureMemoryPreference.Auto)]
+	[InlineData("softwareBitmap", MediaCaptureMemoryPreference.Cpu)]
+	[InlineData("shared", MediaCaptureMemoryPreference.Cpu)]
+	public async Task PreviewInitializesWithTheScenarioMemoryPreference(string scenarioKind, MediaCaptureMemoryPreference expected)
+	{
+		await RunAsync(async (scope, mediaFoundation, _) =>
+		{
+			using CameraScenario? scenario = scenarioKind switch
+			{
+				"none" => null,
+				"native" => new WaitingScenario(),
+				"softwareBitmap" => new SoftwareBitmapScenario(),
+				"shared" => new FrameScenario(),
+				_ => throw new ArgumentOutOfRangeException(nameof(scenarioKind))
+			};
+			scope.View.Scenario = scenario;
+			var startTask = scope.Manager.StartCameraPreview(CancellationToken.None);
+			Assert.Equal(expected, mediaFoundation.LastMemoryPreference);
+			Assert.Single(mediaFoundation.Initializations).Answer.SetResult(false);
+			await startTask.WaitAsync(timeout);
+		});
+	}
+
+	sealed partial class SoftwareBitmapScenario : PlatformCameraScenario
+	{
+		public override MediaCaptureMemoryPreference MemoryPreference => MediaCaptureMemoryPreference.Cpu;
+	}
+
+	sealed partial class FrameScenario : FrameAnalysisCameraScenario
+	{
+		public override void OnFrameReceived(CameraFrame frame) { }
+	}
+
+	[Fact]
+	public async Task ReusingPreviewDuringAttachmentKeepsRecordingWaiting()
+	{
+		await RunAsync(async (scope, mediaFoundation, _) =>
+		{
+			using var deadline = new CancellationTokenSource(timeout);
+			using var scenario = new WaitingScenario();
+			scope.View.Scenario = scenario;
+			scope.View.SelectedCamera = CreateCamera("scenario-device", WindowsCameraEnvironment.CreateJpegProperties(640, 480));
+			var startTask = scope.Manager.StartCameraPreview(deadline.Token);
+			var resolution = await OpenTheCameraOfTheLatestStartAsync(mediaFoundation);
+			resolution.Answer.SetResult(true);
+			await scenario.AttachmentStartedTask.WaitAsync(deadline.Token);
+
+			await scope.Manager.StartCameraPreview(deadline.Token);
+			using var destination = new MemoryStream();
+			var recordingTask = scope.Manager.StartVideoRecording(destination, deadline.Token);
+			Assert.Empty(mediaFoundation.RecordingPreparations);
+			scenario.CompleteAttachment();
+			await startTask.WaitAsync(deadline.Token);
+			await AssertHelpers.AssertEventually(() => mediaFoundation.RecordingPreparations.Count == 1, (int)timeout.TotalMilliseconds,
+				message: "Recording preparation did not resume after the camera scenario attached.");
+			PrepareWithoutARecording(Assert.Single(mediaFoundation.RecordingPreparations));
+			await recordingTask.WaitAsync(deadline.Token);
+		});
+	}
+
 	[Fact]
 	public async Task RestartWaitsForThePreviousAttachmentToDetach()
 	{

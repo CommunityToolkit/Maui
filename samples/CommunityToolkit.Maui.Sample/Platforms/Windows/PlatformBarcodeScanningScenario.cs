@@ -13,6 +13,9 @@ namespace CommunityToolkit.Maui.Sample;
 public partial class PlatformBarcodeScanningScenario
 {
 	/// <inheritdoc/>
+	public override MediaCaptureMemoryPreference MemoryPreference => MediaCaptureMemoryPreference.Cpu;
+
+	/// <inheritdoc/>
 	public override async Task<IDisposable?> OnAttached(MediaCapture mediaCapture, CancellationToken token = default)
 	{
 		token.ThrowIfCancellationRequested();

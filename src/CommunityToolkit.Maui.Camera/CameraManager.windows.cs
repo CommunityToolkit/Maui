@@ -54,8 +54,8 @@ partial class CameraManager
 
 	// The device tests replace them: their machines have no camera, so they script when and how Media Foundation answers a start, and the frame
 	// source of a MediaCapture that it never initialized
-	Func<MediaCapture, string, bool, CancellationToken, Task<bool>> initializeMediaCapture =
-		static (capture, deviceId, useCpuMemory, token) => capture.InitializeCameraForCameraView(deviceId, token, useCpuMemory);
+	Func<MediaCapture, string, MediaCaptureMemoryPreference, CancellationToken, Task<bool>> initializeMediaCapture =
+		static (capture, deviceId, memoryPreference, token) => capture.InitializeCameraForCameraView(deviceId, token, memoryPreference);
 
 	Func<MediaCapture, MediaFrameSource?> findColorVideoFrameSource =
 		static capture => capture.FrameSources
@@ -227,6 +227,12 @@ partial class CameraManager
 		isCameraStartedForTheRecording = isCameraSwitchOfARecordingCamera;
 		isCameraSwitchOfARecordingCamera = false;
 
+		if (isInitialized && mediaCapture is not null)
+		{
+			token.ThrowIfCancellationRequested();
+			return;
+		}
+
 		var start = StartPreviewAsync(cameraView.OnErrorOccurred, token);
 		pendingPreviewStart = start;
 		await start;
@@ -287,14 +293,19 @@ partial class CameraManager
 		// In the field while Media Foundation initializes it, so that StopCameraPreview and Dispose release it at once. A newer start can replace and
 		// release it there meanwhile, so this start releases only its own MediaCapture
 		var scenario = cameraView.Scenario;
-		var attachesToSession = scenario is FrameAnalysisCameraScenario or PlatformCameraScenario;
+		var memoryPreference = scenario switch
+		{
+			FrameAnalysisCameraScenario => MediaCaptureMemoryPreference.Cpu,
+			PlatformCameraScenario platformScenario => platformScenario.MemoryPreference,
+			_ => MediaCaptureMemoryPreference.Auto
+		};
 		var startedMediaCapture = new MediaCapture();
 		mediaCapture = startedMediaCapture;
 
 		try
 		{
 			var deviceId = cameraView.SelectedCamera.DeviceId;
-			var initialized = await initializeMediaCapture(startedMediaCapture, deviceId, attachesToSession, token);
+			var initialized = await initializeMediaCapture(startedMediaCapture, deviceId, memoryPreference, token);
 			if (!initialized)
 			{
 				throw new CameraException("Unable to open the selected camera. It may be unavailable or in use by another application.");
