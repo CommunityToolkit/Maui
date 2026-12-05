@@ -878,4 +878,51 @@ public class CallbackCodeFixTests
 
 		return IdeCodeFixTestHelper.VerifyNoFixAsync<CallbackCodeFixProvider>(cultureName, source, "MCTSG012", "MCTSG012:UseDelegateSignature");
 	}
+
+	public static TheoryData<string, string, string, string, string, string> IdeInstanceCallbackRows => new()
+	{
+		{
+			"make static",
+			CreateIdeRegularHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\tvoid OnTextChanged(BindableObject bindable, object oldValue, object newValue)\n\t{\n\t}\n"),
+			CreateIdeRegularHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\tstatic void OnTextChanged(BindableObject bindable, object oldValue, object newValue)\n\t{\n\t}\n"),
+			"MCTSG011",
+			"MCTSG011:MakeStatic",
+			"Make 'OnTextChanged' static"
+		},
+		{
+			"make static and use bindable",
+			CreateIdeRegularHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\tvoid OnTextChanged(BindableObject bindable, object oldValue, object newValue)\n\t{\n\t\tScale = 2;\n\t}\n"),
+			CreateIdeRegularHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\tstatic void OnTextChanged(BindableObject bindable, object oldValue, object newValue)\n\t{\n\t\tvar host = (Host)bindable;\n\t\thost.Scale = 2;\n\t}\n"),
+			"MCTSG011",
+			"MCTSG011:MakeStaticAndUseBindable",
+			"Make 'OnTextChanged' static and read the instance from 'bindable'"
+		},
+		{
+			"implement a partial callback",
+			CreateIdeRegularHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\tstatic partial void OnTextChanged(BindableObject bindable, object oldValue, object newValue);\n"),
+			CreateIdeRegularHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\tstatic partial void OnTextChanged(BindableObject bindable, object oldValue, object newValue);\n\n\tstatic partial void OnTextChanged(BindableObject bindable, object oldValue, object newValue)\n\t{\n\t}\n"),
+			"MCTSG025",
+			"MCTSG025:AddImplementation",
+			"Implement 'OnTextChanged'"
+		},
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(IdeInstanceCallbackRows))]
+	public Task InstanceCallbackFix_InAnIdeCompilationWithGeneratorOutput_OffersTheFix(string cultureName, string name, string source, string fixedSource, string diagnosticId, string equivalenceKey, string expectedTitle)
+	{
+		Assert.NotEmpty(name);
+		return IdeCodeFixTestHelper.VerifyFixAsync<CallbackCodeFixProvider>(cultureName, source, fixedSource, diagnosticId, equivalenceKey, expectedTitle: expectedTitle);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task MakeStatic_InAnIdeCompilationWithGeneratorOutput_WhenCodeCallsTheCallbackThroughAnInstance_OffersNoFix(string cultureName)
+	{
+		var source = CreateIdeRegularHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\tvoid OnTextChanged(BindableObject bindable, object oldValue, object newValue) { }\n\n\tstatic void Call(Host host) => host.OnTextChanged(host, \"a\", \"b\");\n");
+
+		return IdeCodeFixTestHelper.VerifyNoFixAsync<CallbackCodeFixProvider>(cultureName, source, "MCTSG011", "MCTSG011:MakeStatic");
+	}
 }

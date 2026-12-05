@@ -124,7 +124,8 @@ public sealed class DeclaredMemberCodeFixProvider : CodeFixProvider
 	{
 		if (site.Declaration is not MethodDeclarationSyntax { Body: null, ExpressionBody: null } method
 			|| !method.Modifiers.Any(SyntaxKind.PartialKeyword)
-			|| site.Symbol is not IMethodSymbol { PartialImplementationPart: null } accessor
+			|| site.Symbol is not IMethodSymbol accessor
+			|| !IsMissingUserImplementation(accessor)
 			|| diagnostic.Properties.GetValueOrDefault(DiagnosticPropertyNames.ExpectedType) is not string expectedType
 			|| method.ParameterList.Parameters.Count is not (1 or 2))
 		{
@@ -134,6 +135,11 @@ public sealed class DeclaredMemberCodeFixProvider : CodeFixProvider
 		var fixedMethod = RewriteAccessorSignature(method, expectedType);
 		return site.CreatePlan(string.Format(CultureInfo.CurrentCulture, CodeFixResources.UseGeneratedAccessorSignatureTitle, accessor.Name), site.Root.ReplaceNode(method, fixedMethod));
 	}
+
+	// The generator writes a throwing implementation for every accessor it skipped, so a missing user implementation is also one that only the generator wrote.
+	static bool IsMissingUserImplementation(IMethodSymbol accessor) =>
+		accessor.PartialImplementationPart is null
+		|| (accessor.PartialImplementationPart is IMethodSymbol implementation && DeclaredBindablePropertyFields.IsDeclaredInGeneratorOutput(implementation));
 
 	static MethodDeclarationSyntax RewriteAccessorSignature(MethodDeclarationSyntax method, string expectedType)
 	{

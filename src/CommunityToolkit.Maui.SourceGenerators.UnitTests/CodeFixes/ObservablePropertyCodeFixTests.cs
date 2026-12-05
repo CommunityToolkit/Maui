@@ -140,4 +140,16 @@ public class ObservablePropertyCodeFixTests
 
 		return test.RunInCultureAsync(TestContext.Current.CancellationToken);
 	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task HostIsNotBindableObject_InAnIdeCompilationWithGeneratorOutput_ReplacesBindablePropertyWithObservableProperty(string cultureName)
+	{
+		var source = CreateViewModel("\t[BindableProperty]\n\tpublic partial string Name { get; set; }");
+		var fixedSource = CreateFixedViewModel("\t[ObservableProperty]\n\tpublic partial string Name { get; set; }");
+
+		return IdeCodeFixTestHelper.VerifyFixAsync<ObservablePropertyCodeFixProvider>(cultureName, source, fixedSource, "MCTSG037", useObservablePropertyKey, [("/0/Mvvm.cs", modernAttributeStubs)], "Use [ObservableProperty] for 'Name'");
+	}
 }

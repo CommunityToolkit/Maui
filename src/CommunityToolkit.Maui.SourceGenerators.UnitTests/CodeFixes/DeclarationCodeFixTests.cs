@@ -698,4 +698,42 @@ public class DeclarationCodeFixTests
 	[CultureMemberData(nameof(CallBaseNoFixRows))]
 	public Task OverrideHidesBase_OffersNoFixForAnInitializer(string cultureName, string source) =>
 		VerifyNoFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, LanguageVersion.Preview);
+
+	const string ideInterface = "public interface IHasText { string Text { get; set; } }\n\n";
+
+	public static TheoryData<string, string, string, string, string, string> IdeSkippedPropertyRows => new()
+	{
+		{
+			"MCTSG005, protected property gets the closest accessibility",
+			CreateHost("\t[BindableProperty]\n\tprotected partial string Caption { get; set; }"),
+			CreateHost("\t[BindableProperty]\n\tprotected internal partial string Caption { get; set; }"),
+			"MCTSG005",
+			closestAccessibilityKey,
+			"Make 'Caption' protected internal"
+		},
+		{
+			"MCTSG005, protected property gets public",
+			CreateHost("\t[BindableProperty]\n\tprotected partial string Caption { get; set; }"),
+			CreateHost("\t[BindableProperty]\n\tpublic partial string Caption { get; set; }"),
+			"MCTSG005",
+			publicAccessibilityKey,
+			"Make 'Caption' public"
+		},
+		{
+			"MCTSG006, explicit interface implementation becomes implicit",
+			$"{HostHeader}{ideInterface}public partial class Host : View, IHasText\n{{\n\t[BindableProperty]\n\tpartial string IHasText.Text {{ get; set; }}\n}}\n",
+			$"{HostHeader}{ideInterface}public partial class Host : View, IHasText\n{{\n\t[BindableProperty]\n\tpublic partial string Text {{ get; set; }}\n}}\n",
+			"MCTSG006",
+			implementImplicitlyKey,
+			"Implement 'Text' implicitly"
+		},
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(IdeSkippedPropertyRows))]
+	public Task DeclarationFix_InAnIdeCompilationWithGeneratorOutput_RewritesTheSkippedProperty(string cultureName, string name, string source, string fixedSource, string diagnosticId, string equivalenceKey, string expectedTitle)
+	{
+		Assert.NotEmpty(name);
+		return IdeCodeFixTestHelper.VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, diagnosticId, equivalenceKey, expectedTitle: expectedTitle);
+	}
 }

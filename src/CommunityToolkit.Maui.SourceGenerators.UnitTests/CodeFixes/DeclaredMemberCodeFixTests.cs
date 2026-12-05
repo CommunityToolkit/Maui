@@ -791,4 +791,61 @@ public class DeclaredMemberCodeFixTests
 	[CultureMemberData(nameof(ReservedFactoryNoFixRows))]
 	public Task ReservedFactory_OffersNoFixWhenRemovingTheMemberWouldBreakOrChangeTheCode(string cultureName, string _, string source) =>
 		VerifyNoFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, equivalenceKey: removeMemberKey);
+
+	const string ideAttachedLevel = "[AttachedBindableProperty<int>(\"Level\")]";
+
+	static string CreateIdeAttachedHost(string members, string declaration = "public static partial class Host") =>
+		$"{HostHeader}{ideAttachedLevel}\n{declaration}\n{{\n{members}}}\n";
+
+	public static TheoryData<string, string, string, string, string, string> IdeDeclaredMemberRows => new()
+	{
+		{
+			"MCTSG031, getter of the wrong type",
+			CreateIdeAttachedHost("\tpublic static partial string GetLevel(BindableObject bindable);\n"),
+			CreateIdeAttachedHost("\tpublic static partial int GetLevel(BindableObject bindable);\n"),
+			"MCTSG031",
+			useGeneratedSignatureKey,
+			"Declare 'GetLevel' with the signature the generator writes"
+		},
+		{
+			"MCTSG031, setter of the wrong type",
+			CreateIdeAttachedHost("\tpublic static partial void SetLevel(BindableObject bindable, string value);\n"),
+			CreateIdeAttachedHost("\tpublic static partial void SetLevel(BindableObject bindable, int value);\n"),
+			"MCTSG031",
+			useGeneratedSignatureKey,
+			"Declare 'SetLevel' with the signature the generator writes"
+		},
+		{
+			"MCTSG031, getter that is not static",
+			CreateIdeAttachedHost("\tpublic partial int GetLevel(BindableObject bindable);\n", "public partial class Host : View"),
+			CreateIdeAttachedHost("\tpublic static partial int GetLevel(BindableObject bindable);\n", "public partial class Host : View"),
+			"MCTSG031",
+			useGeneratedSignatureKey,
+			"Declare 'GetLevel' with the signature the generator writes"
+		},
+		{
+			"MCTSG032, initializer is removed although the generator writes a static constructor",
+			CreateHost("\tpublic static readonly BindableProperty CaptionProperty = BindableProperty.Create(nameof(Caption), typeof(string), typeof(Host));\n\n\t[BindableProperty]\n\tpublic partial string Caption { get; set; }"),
+			CreateHost("\tpublic static readonly BindableProperty CaptionProperty;\n\n\t[BindableProperty]\n\tpublic partial string Caption { get; set; }"),
+			"MCTSG032",
+			removeInitializerKey,
+			"Remove the initializer of 'CaptionProperty'"
+		},
+		{
+			"MCTSG041, reserved factory is removed",
+			CreateHost("\tpublic static readonly BindableProperty CaptionProperty;\n\n\t[BindableProperty]\n\tpublic partial string Caption { get; set; }\n\n\tstatic BindableProperty CreateCaptionProperty() => BindableProperty.Create(nameof(Caption), typeof(string), typeof(Host));"),
+			CreateHost("\tpublic static readonly BindableProperty CaptionProperty;\n\n\t[BindableProperty]\n\tpublic partial string Caption { get; set; }"),
+			"MCTSG041",
+			removeMemberKey,
+			"Remove 'CreateCaptionProperty'"
+		},
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(IdeDeclaredMemberRows))]
+	public Task DeclaredMemberFix_InAnIdeCompilationWithGeneratorOutput_OffersTheFix(string cultureName, string name, string source, string fixedSource, string diagnosticId, string equivalenceKey, string expectedTitle)
+	{
+		Assert.NotEmpty(name);
+		return IdeCodeFixTestHelper.VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, diagnosticId, equivalenceKey, expectedTitle: expectedTitle);
+	}
 }
