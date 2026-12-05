@@ -5,6 +5,7 @@ using Windows.Media.Capture;
 using Windows.Media.Capture.Frames;
 using Windows.Media.MediaProperties;
 using Windows.Storage.Streams;
+using WindowsBuffer = global::Windows.Storage.Streams.Buffer;
 using ZXing;
 
 namespace CommunityToolkit.Maui.Sample;
@@ -48,7 +49,7 @@ public partial class PlatformBarcodeScanningScenario
 		};
 
 		byte[] pixels = [];
-		Windows.Storage.Streams.Buffer? buffer;
+		WindowsBuffer? buffer;
 
 		int processing;
 		int stopped;
@@ -94,7 +95,7 @@ public partial class PlatformBarcodeScanningScenario
 				if (buffer is null || pixels.Length != pixelLength)
 				{
 					pixels = new byte[pixelLength];
-					buffer = new Windows.Storage.Streams.Buffer((uint)pixelLength) { Length = (uint)pixelLength };
+					buffer = new WindowsBuffer((uint)pixelLength) { Length = (uint)pixelLength };
 				}
 
 				bitmap.CopyToBuffer(buffer);
