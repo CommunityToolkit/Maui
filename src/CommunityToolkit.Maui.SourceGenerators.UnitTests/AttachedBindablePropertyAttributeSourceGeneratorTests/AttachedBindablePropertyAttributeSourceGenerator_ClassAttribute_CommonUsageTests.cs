@@ -498,7 +498,12 @@ public class AttachedBindablePropertyAttributeSourceGenerator_ClassAttribute_Com
 			}
 			""";
 
-		await VerifySourceGeneratorAsync(source, expectedGenerated);
+		DiagnosticResult[] expectedDiagnostics =
+		[
+			new DiagnosticResult("MCTSG022", DiagnosticSeverity.Info).WithSpan(6, 2, 20, 55).WithArguments("Value", "CreateDefaultValue", "7", "DefaultValue")
+		];
+
+		await VerifySourceGeneratorAsync(source, expectedDiagnostics, ($"{defaultTestNamespace}.{defaultTestClassName}.g.cs", expectedGenerated));
 	}
 
 	[Fact]
