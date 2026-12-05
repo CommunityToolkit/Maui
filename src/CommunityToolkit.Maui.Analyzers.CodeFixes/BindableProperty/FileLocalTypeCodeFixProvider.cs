@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Composition;
 using System.Globalization;
 using CommunityToolkit.Maui.SourceGenerators;
+using CommunityToolkit.Maui.SourceGenerators.Generators;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
@@ -79,7 +80,7 @@ public sealed class FileLocalTypeCodeFixProvider : CodeFixProvider
 	}
 
 	/// <summary>
-	/// Finds every declaration of the file-local type, or none when the fix is unsafe: the type has another declaration outside this document, or another type of the same name and arity would clash once the type is no longer file-local.
+	/// Finds every declaration of the file-local type, or none when the fix is unsafe: the type has another declaration outside this document, another type of the same name and arity would clash once the type is no longer file-local, or the type would then expose another file-local type in its signatures.
 	/// </summary>
 	static List<MemberDeclarationSyntax> FindFileLocalDeclarations(SyntaxNode root, SemanticModel semanticModel, Diagnostic diagnostic, CancellationToken cancellationToken)
 	{
@@ -92,7 +93,8 @@ public sealed class FileLocalTypeCodeFixProvider : CodeFixProvider
 				|| !declaration.Modifiers.Any(SyntaxKind.FileKeyword)
 				|| semanticModel.GetDeclaredSymbol(declaration, cancellationToken) is not INamedTypeSymbol type
 				|| type.DeclaringSyntaxReferences.Length != diagnostic.AdditionalLocations.Count
-				|| !IsNameFreeOutsideFile(type, semanticModel.Compilation))
+				|| !IsNameFreeOutsideFile(type, semanticModel.Compilation)
+				|| ExposesOtherFileLocalType(type, type))
 			{
 				return [];
 			}
@@ -106,7 +108,7 @@ public sealed class FileLocalTypeCodeFixProvider : CodeFixProvider
 	static bool IsNameFreeOutsideFile(INamedTypeSymbol type, Compilation compilation)
 	{
 		var containingNamespace = type.ContainingNamespace;
-		if (containingNamespace.GetTypeMembers(type.Name, type.Arity).Any(other => !SymbolEqualityComparer.Default.Equals(other, type)))
+		if (containingNamespace.GetTypeMembers(type.Name, type.Arity).Any(other => !SymbolEqualityComparer.Default.Equals(other, type) && !IsCompanionOfFileLocalHost(other)))
 		{
 			return false;
 		}
@@ -115,7 +117,90 @@ public sealed class FileLocalTypeCodeFixProvider : CodeFixProvider
 		var aritySuffix = type.Arity is 0 ? string.Empty : "`" + type.Arity.ToString(CultureInfo.InvariantCulture);
 
 		// MetadataName of a file-local type carries a file-specific prefix, so the name is rebuilt from the plain identifier.
-		return compilation.GetTypeByMetadataName($"{namespacePrefix}{type.Name}{aritySuffix}") is null;
+		return compilation.GetTypesByMetadataName($"{namespacePrefix}{type.Name}{aritySuffix}")
+			.All(other => SymbolEqualityComparer.Default.Equals(other.ContainingAssembly, compilation.Assembly) || IsCompanionOfFileLocalHost(other));
+	}
+
+	// An IDE compilation includes generator output. The companion type of a file-local attached host merges into the host once 'file' is gone, so it is no clash.
+	static bool IsCompanionOfFileLocalHost(INamedTypeSymbol type) =>
+		type.DeclaringSyntaxReferences.Length > 0 && type.DeclaringSyntaxReferences.All(static reference => IsWrittenByAttachedPropertyGenerator(reference.SyntaxTree));
+
+	static bool IsWrittenByAttachedPropertyGenerator(SyntaxTree tree) =>
+		tree.FilePath.Split('/', '\\').Contains(typeof(AttachedBindablePropertyAttributeSourceGenerator).FullName ?? string.Empty, StringComparer.Ordinal);
+
+	// Without 'file' the type is visible outside its file, and C# rejects a visible signature that names a file-local type (CS9051, CS9053), private members included.
+	static bool ExposesOtherFileLocalType(INamedTypeSymbol type, INamedTypeSymbol fixedType)
+	{
+		if (type.BaseType is not null && ContainsOtherFileLocalType(type.BaseType, fixedType))
+		{
+			return true;
+		}
+
+		if (type.Interfaces.Any(@interface => ContainsOtherFileLocalType(@interface, fixedType))
+			|| type.TypeParameters.Any(typeParameter => typeParameter.ConstraintTypes.Any(constraint => ContainsOtherFileLocalType(constraint, fixedType)))
+			|| (type.DelegateInvokeMethod is IMethodSymbol invokeMethod && ExposesOtherFileLocalType(invokeMethod, fixedType)))
+		{
+			return true;
+		}
+
+		foreach (var member in type.GetMembers())
+		{
+			if (member is INamedTypeSymbol nestedType)
+			{
+				if (ExposesOtherFileLocalType(nestedType, fixedType))
+				{
+					return true;
+				}
+
+				continue;
+			}
+
+			if (!member.IsImplicitlyDeclared && ExposesOtherFileLocalType(member, fixedType))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	static bool ExposesOtherFileLocalType(ISymbol member, INamedTypeSymbol fixedType) => member switch
+	{
+		IFieldSymbol field => ContainsOtherFileLocalType(field.Type, fixedType),
+		IPropertySymbol property => ContainsOtherFileLocalType(property.Type, fixedType) || property.Parameters.Any(parameter => ContainsOtherFileLocalType(parameter.Type, fixedType)),
+		IEventSymbol eventSymbol => ContainsOtherFileLocalType(eventSymbol.Type, fixedType),
+		IMethodSymbol method => ContainsOtherFileLocalType(method.ReturnType, fixedType)
+			|| method.Parameters.Any(parameter => ContainsOtherFileLocalType(parameter.Type, fixedType))
+			|| method.TypeParameters.Any(typeParameter => typeParameter.ConstraintTypes.Any(constraint => ContainsOtherFileLocalType(constraint, fixedType))),
+		_ => false
+	};
+
+	static bool ContainsOtherFileLocalType(ITypeSymbol? type, INamedTypeSymbol fixedType)
+	{
+		switch (type)
+		{
+			case IArrayTypeSymbol arrayType:
+				return ContainsOtherFileLocalType(arrayType.ElementType, fixedType);
+			case IPointerTypeSymbol pointerType:
+				return ContainsOtherFileLocalType(pointerType.PointedAtType, fixedType);
+			case INamedTypeSymbol namedType:
+				for (var current = namedType; current is not null; current = current.ContainingType)
+				{
+					if (SymbolEqualityComparer.Default.Equals(current, fixedType))
+					{
+						return false;
+					}
+
+					if (current.IsFileLocal || current.TypeArguments.Any(typeArgument => ContainsOtherFileLocalType(typeArgument, fixedType)))
+					{
+						return true;
+					}
+				}
+
+				return false;
+			default:
+				return false;
+		}
 	}
 
 	static string GetTypeName(MemberDeclarationSyntax declaration) => declaration switch

@@ -25,16 +25,8 @@ public sealed record DiagnosticInfo(string DescriptorId, string FilePath, TextSp
 	/// <summary>
 	/// Points the diagnostic at the source declaration of <paramref name="symbol"/>, so a code fix can edit it. Nothing is added for a symbol that has no source, such as one from another assembly.
 	/// </summary>
-	public DiagnosticInfo AddDeclarationLocationOf(ISymbol? symbol)
-	{
-		if (symbol is null || symbol.DeclaringSyntaxReferences.Length is not 1 || symbol.DeclaringSyntaxReferences[0] is not SyntaxReference reference || reference.SyntaxTree.FilePath.Length is 0)
-		{
-			return this;
-		}
-
-		var location = new SourceLocationInfo(reference.SyntaxTree.FilePath, reference.Span);
-		return this with { AdditionalLocations = AdditionalLocations.AsImmutableArray().IsDefaultOrEmpty ? ImmutableArray.Create(location) : AdditionalLocations.AsImmutableArray().Add(location) };
-	}
+	public DiagnosticInfo AddDeclarationLocationOf(ISymbol? symbol) =>
+		symbol is null || symbol.DeclaringSyntaxReferences.Length is not 1 ? this : AppendLocationOf(symbol.DeclaringSyntaxReferences[0]);
 
 	/// <summary>
 	/// Points the diagnostic at every source declaration of <paramref name="symbol"/>, so a code fix can edit each part of a partial type. Nothing is added for a symbol that has no source.
@@ -44,15 +36,22 @@ public sealed record DiagnosticInfo(string DescriptorId, string FilePath, TextSp
 		var result = this;
 		foreach (var reference in symbol.DeclaringSyntaxReferences)
 		{
-			if (reference.SyntaxTree.FilePath.Length is not 0)
-			{
-				var locations = result.AdditionalLocations.AsImmutableArray();
-				var location = new SourceLocationInfo(reference.SyntaxTree.FilePath, reference.Span);
-				result = result with { AdditionalLocations = locations.IsDefaultOrEmpty ? ImmutableArray.Create(location) : locations.Add(location) };
-			}
+			result = result.AppendLocationOf(reference);
 		}
 
 		return result;
+	}
+
+	DiagnosticInfo AppendLocationOf(SyntaxReference reference)
+	{
+		if (reference.SyntaxTree.FilePath.Length is 0)
+		{
+			return this;
+		}
+
+		var locations = AdditionalLocations.AsImmutableArray();
+		var location = new SourceLocationInfo(reference.SyntaxTree.FilePath, reference.Span);
+		return this with { AdditionalLocations = locations.IsDefaultOrEmpty ? ImmutableArray.Create(location) : locations.Add(location) };
 	}
 }
 

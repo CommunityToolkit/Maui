@@ -10,7 +10,7 @@ using Microsoft.CodeAnalysis.Testing;
 namespace CommunityToolkit.Maui.SourceGenerators.UnitTests.CodeFixes;
 
 /// <summary>
-/// Runs a code fix over source that both generators and both analyzers see, like a real build, so a fixed state is also proven to have no MCTSG diagnostic.
+/// Runs a code fix, and checks that both generators and both analyzers see the fixed state as a real build does, so it has no MCTSG diagnostic. The harness runs the generators only for its own checks: the document and semantic model the code fix provider gets have no generated trees. <see cref="IdeCodeFixTestHelper"/> covers that IDE case.
 /// </summary>
 sealed class BindablePropertyCodeFixTest<TCodeFix> : CSharpCodeFixTest<BindablePropertyDeclarationAnalyzer, TCodeFix, DefaultVerifier>
 	where TCodeFix : CodeFixProvider, new()

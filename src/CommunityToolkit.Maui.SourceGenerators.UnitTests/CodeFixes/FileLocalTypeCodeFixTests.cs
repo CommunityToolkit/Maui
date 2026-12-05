@@ -19,7 +19,7 @@ public class FileLocalTypeCodeFixTests
 		$"{HostHeader}{attributes}\n{declaration}\n{{\n}}\n{followingTypes}";
 
 	static string CreateCallbackType(string modifiers, string name = "Callbacks") =>
-		$"\n{modifiers} static class {name}\n{{\n\tpublic static void OnChanged({callbackParameters}) {{ }}\n}}\n";
+		$"\n{modifiers}static class {name}\n{{\n\tpublic static void OnChanged({callbackParameters}) {{ }}\n}}\n";
 
 	public static TheoryData<string, string, string, string> RemoveFromAttachedHostRows => new()
 	{
@@ -42,7 +42,7 @@ public class FileLocalTypeCodeFixTests
 			"Remove 'file' from 'Host'"
 		},
 		{
-			"accessibility next to file",
+			"another modifier after file",
 			CreateAttachedHost("[{|MCTSG019:AttachedBindableProperty<int>(\"Count\")|}]", "file static partial class Host"),
 			CreateAttachedHost("[AttachedBindableProperty<int>(\"Count\")]", "static partial class Host"),
 			"Remove 'file' from 'Host'"
@@ -73,8 +73,8 @@ public class FileLocalTypeCodeFixTests
 	{
 		{
 			"nameof through a file-local class",
-			CreateRegularHost("{|MCTSG023:PropertyChangedMethodName = nameof(Callbacks.OnChanged)|}", CreateCallbackType("file")),
-			CreateRegularHost("PropertyChangedMethodName = nameof(Callbacks.OnChanged)", CreateCallbackType("")).Replace("\n static class", "\nstatic class", StringComparison.Ordinal),
+			CreateRegularHost("{|MCTSG023:PropertyChangedMethodName = nameof(Callbacks.OnChanged)|}", CreateCallbackType("file ")),
+			CreateRegularHost("PropertyChangedMethodName = nameof(Callbacks.OnChanged)", CreateCallbackType("")),
 			"Remove 'file' from 'Callbacks'"
 		},
 		{
@@ -210,7 +210,7 @@ public class FileLocalTypeCodeFixTests
 		},
 		{
 			"MCTSG023, file-local type of the same name in another file",
-			CreateRegularHost("{|MCTSG023:PropertyChangedMethodName = nameof(Callbacks.OnChanged)|}", CreateCallbackType("file")),
+			CreateRegularHost("{|MCTSG023:PropertyChangedMethodName = nameof(Callbacks.OnChanged)|}", CreateCallbackType("file ")),
 			$"{HostHeader}file class Callbacks\n{{\n}}\n",
 			removeFromCallbackTypeKey,
 			"clash"
@@ -236,4 +236,103 @@ public class FileLocalTypeCodeFixTests
 
 		return VerifyNoFixAsync<FileLocalTypeCodeFixProvider>(cultureName, source, equivalenceKey: removeFromHostKey, hasGeneratedCodeErrors: true);
 	}
+	public static TheoryData<string, string, string, string> OtherFileLocalTypeRows => new()
+	{
+		{
+			"MCTSG029, property type is another file-local type",
+			$"{HostHeader}file enum Mode\n{{\n\tOff,\n\tOn\n}}\n\nfile partial class Host : View\n{{\n\t[BindableProperty]\n\tpublic partial Mode {{|MCTSG029:Mode|}} {{ get; set; }}\n}}\n",
+			removeFromBindablePropertyHostKey,
+			"public member type"
+		},
+		{
+			"MCTSG019, base type is another file-local type",
+			$"{HostHeader}file class BaseView : View\n{{\n}}\n\n[{{|MCTSG019:AttachedBindableProperty<int>(\"Count\")|}}]\nfile partial class Host : BaseView\n{{\n}}\n",
+			removeFromHostKey,
+			"base type"
+		},
+		{
+			"MCTSG028, member type of the attached property type is another file-local type",
+			$"{HostHeader}file enum Kind\n{{\n\tA\n}}\n\nfile class Secret\n{{\n\tpublic Kind Kind {{ get; set; }}\n}}\n\n[{{|MCTSG028:AttachedBindableProperty<Secret>(\"Value\")|}}]\ninternal partial class Host : View\n{{\n}}\n",
+			removeFromAttachedPropertyTypeKey,
+			"property type"
+		},
+		{
+			"MCTSG023, private helper of the callback type takes another file-local type",
+			CreateRegularHost("{|MCTSG023:PropertyChangedMethodName = nameof(Callbacks.OnChanged)|}", $"\nfile class Secret\n{{\n}}\n\nfile static class Callbacks\n{{\n\tpublic static void OnChanged({callbackParameters}) {{ }}\n\n\tstatic void Use(Secret secret) {{ }}\n}}\n"),
+			removeFromCallbackTypeKey,
+			"private method parameter"
+		},
+		{
+			"MCTSG019, field of a nested type has another file-local type as a type argument",
+			$"{HostHeader}file class Secret\n{{\n}}\n\n[{{|MCTSG019:AttachedBindableProperty<int>(\"Count\")|}}]\nfile partial class Host : View\n{{\n\tclass Inner\n\t{{\n\t\tDictionary<Host.Inner, Secret>? entries;\n\t}}\n}}\n",
+			removeFromHostKey,
+			"type argument in a nested type"
+		},
+		{
+			"MCTSG019, implemented interface is another file-local type",
+			$"{HostHeader}file interface ILocal\n{{\n}}\n\n[{{|MCTSG019:AttachedBindableProperty<int>(\"Count\")|}}]\nfile partial class Host : View, ILocal\n{{\n}}\n",
+			removeFromHostKey,
+			"interface"
+		},
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(OtherFileLocalTypeRows))]
+	public Task RemoveFile_WhenTheTypeWouldExposeAnotherFileLocalType_OffersNoFix(string cultureName, string name, string source, string equivalenceKey, string reason)
+	{
+		Assert.NotEmpty(name);
+		Assert.NotEmpty(reason);
+		return VerifyNoFixAsync<FileLocalTypeCodeFixProvider>(cultureName, source, equivalenceKey: equivalenceKey, hasGeneratedCodeErrors: true);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task RemoveFile_WhenAnotherFileLocalTypeIsOnlyUsedInAMethodBody_RemovesTheModifier(string cultureName)
+	{
+		var source = $"{HostHeader}file class Secret\n{{\n}}\n\n[{{|MCTSG019:AttachedBindableProperty<int>(\"Count\")|}}]\nfile partial class Host : View\n{{\n\tstatic void Use()\n\t{{\n\t\t_ = new Secret();\n\t}}\n}}\n";
+		var fixedSource = $"{HostHeader}file class Secret\n{{\n}}\n\n[AttachedBindableProperty<int>(\"Count\")]\npartial class Host : View\n{{\n\tstatic void Use()\n\t{{\n\t\t_ = new Secret();\n\t}}\n}}\n";
+
+		return VerifyFixAsync<FileLocalTypeCodeFixProvider>(cultureName, source, fixedSource, removeFromHostKey, "Remove 'file' from 'Host'");
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task RemoveFile_InAnIdeCompilationWithGeneratorOutput_FromAFileLocalAttachedHost_RemovesTheModifier(string cultureName)
+	{
+		var source = $"{HostHeader}[AttachedBindableProperty<int>(\"Count\")]\nfile partial class Host : View\n{{\n}}\n";
+		var fixedSource = $"{HostHeader}[AttachedBindableProperty<int>(\"Count\")]\npartial class Host : View\n{{\n}}\n";
+
+		return IdeCodeFixTestHelper.VerifyFixAsync<FileLocalTypeCodeFixProvider>(cultureName, source, fixedSource, "MCTSG019", removeFromHostKey);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task RemoveFile_InAnIdeCompilationWithGeneratorOutput_FromAFileLocalHostOfACallbackWithAnotherProperty_RemovesTheModifier(string cultureName)
+	{
+		var attributes = $"[AttachedBindableProperty<int>(\"Count\", PropertyChangedMethodName = nameof(OnChanged))]\n[AttachedBindableProperty<int>(\"Other\")]\n";
+		var body = $"\n{{\n\tpublic static void OnChanged({callbackParameters}) {{ }}\n}}\n";
+		var source = $"{HostHeader}{attributes}file static partial class Host{body}";
+		var fixedSource = $"{HostHeader}{attributes}static partial class Host{body}";
+
+		return IdeCodeFixTestHelper.VerifyFixAsync<FileLocalTypeCodeFixProvider>(cultureName, source, fixedSource, "MCTSG023", removeFromCallbackTypeKey);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task RemoveFile_InAnIdeCompilationWithGeneratorOutput_WhenAnotherFileHasARegularHostOfTheSameName_OffersNoFix(string cultureName)
+	{
+		var source = $"{HostHeader}[AttachedBindableProperty<int>(\"Count\")]\nfile partial class Host : View\n{{\n}}\n";
+		var otherSource = $"{HostHeader}public partial class Host : View\n{{\n}}\n";
+
+		return IdeCodeFixTestHelper.VerifyNoFixAsync<FileLocalTypeCodeFixProvider>(cultureName, source, "MCTSG019", removeFromHostKey, otherDocuments: [("/0/Other.cs", otherSource)]);
+	}
+
 }
