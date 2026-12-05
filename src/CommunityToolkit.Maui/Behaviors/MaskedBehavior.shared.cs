@@ -18,7 +18,7 @@ public partial class MaskedBehavior : BaseBehavior<InputView>, IDisposable
 
 	IReadOnlyDictionary<int, char>? maskPositions;
 
-	string? maskedText;
+	string? lastWrittenText;
 
 	/// <summary>
 	/// Finalizer
@@ -64,6 +64,17 @@ public partial class MaskedBehavior : BaseBehavior<InputView>, IDisposable
 		isDisposed = true;
 	}
 
+	/// <inheritdoc/>
+	/// <exception cref="ArgumentNullException">Thrown when <paramref name="bindable"/> is <see langword="null"/>.</exception>
+	protected override void OnAttachedTo(InputView bindable)
+	{
+		ArgumentNullException.ThrowIfNull(bindable);
+
+		base.OnAttachedTo(bindable);
+
+		ForgetLastWrittenText();
+	}
+
 	/// <inheritdoc />
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="e"/> is <see langword="null"/>.</exception>
 	protected override void OnViewPropertyChanged(InputView sender, PropertyChangedEventArgs e)
@@ -85,6 +96,7 @@ public partial class MaskedBehavior : BaseBehavior<InputView>, IDisposable
 		var mask = (string?)newValue;
 		var maskedBehavior = (MaskedBehavior)bindable;
 
+		maskedBehavior.ForgetLastWrittenText();
 		maskedBehavior.SetMaskPositions(mask);
 	}
 
@@ -113,6 +125,9 @@ public partial class MaskedBehavior : BaseBehavior<InputView>, IDisposable
 #endif
 	}
 
+	// New input must not be compared with text written for another mask or another view, or fresh input is mistaken for a backspace
+	void ForgetLastWrittenText() => lastWrittenText = null;
+
 	void SetMaskPositions(in string? mask)
 	{
 		if (string.IsNullOrEmpty(mask))
@@ -136,6 +151,8 @@ public partial class MaskedBehavior : BaseBehavior<InputView>, IDisposable
 
 	async ValueTask OnMaskChanged(string? mask, CancellationToken token)
 	{
+		ForgetLastWrittenText();
+
 		if (string.IsNullOrEmpty(mask))
 		{
 			maskPositions = null;
@@ -174,7 +191,7 @@ public partial class MaskedBehavior : BaseBehavior<InputView>, IDisposable
 			if (!string.IsNullOrWhiteSpace(text) && maskPositions is not null)
 			{
 				// Otherwise backspace could not delete the format characters at the end of the mask: they would be added back right away
-				var isEndOfMaskedTextDeleted = maskedText is not null && maskedText.Length > text.Length && maskedText.StartsWith(text, StringComparison.Ordinal);
+				var isEndOfMaskedTextDeleted = lastWrittenText is not null && lastWrittenText.Length > text.Length && lastWrittenText.StartsWith(text, StringComparison.Ordinal);
 				var lastUnmaskedPosition = Mask?.LastIndexOf(UnmaskedCharacter, StringComparison.Ordinal) ?? -1;
 
 				if (Mask is not null && text.Length > Mask.Length)
@@ -202,7 +219,7 @@ public partial class MaskedBehavior : BaseBehavior<InputView>, IDisposable
 				}
 			}
 
-			maskedText = text;
+			lastWrittenText = text;
 
 			if (View is not null)
 			{

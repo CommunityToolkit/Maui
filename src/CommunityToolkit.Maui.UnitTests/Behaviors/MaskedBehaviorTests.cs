@@ -81,6 +81,42 @@ public class MaskedBehaviorTests() : BaseBehaviorTest<MaskedBehavior, InputView>
 	}
 
 	[Fact]
+	public void TextEnteredAfterTheMaskChangesIsNotMistakenForBackspace()
+	{
+		var maskedBehavior = new MaskedBehavior { Mask = "XXX" };
+		var entry = new Entry
+		{
+			Behaviors = { maskedBehavior },
+			Text = "abc"
+		};
+		Assert.Equal("abc", entry.Text);
+
+		maskedBehavior.Mask = "XX!";
+		entry.Text = "ab";
+
+		Assert.Equal("ab!", entry.Text);
+	}
+
+	[Fact]
+	public void TextEnteredAfterTheBehaviorMovesToAnotherEntryIsNotMistakenForBackspace()
+	{
+		var maskedBehavior = new MaskedBehavior { Mask = "XX!" };
+		var firstEntry = new Entry
+		{
+			Behaviors = { maskedBehavior },
+			Text = "12"
+		};
+		Assert.Equal("12!", firstEntry.Text);
+		firstEntry.Behaviors.Remove(maskedBehavior);
+
+		var secondEntry = new Entry();
+		secondEntry.Behaviors.Add(maskedBehavior);
+		secondEntry.Text = "12";
+
+		Assert.Equal("12!", secondEntry.Text);
+	}
+
+	[Fact]
 	public void AttachedToInvalidElementTest()
 	{
 		IReadOnlyList<VisualElement> invalidVisualElements =
