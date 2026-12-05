@@ -12,6 +12,7 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // and feeds it to an installed recognizer. No microphone and no permission is involved, so these tests skip only when
 // the machine lacks the desktop recognizer they need. Run only these: pwsh eng/devices/windows.ps1 -TestFilter 'Category=SpeechToTextFromStream'
 [Category(TestCategory.SpeechToTextFromStream)]
+[Collection(TestCollections.DisableParallelization)]
 public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBase
 {
 	// The Windows desktop recognizer hears "in the public domain" as "Asian Republic domain", so check a word it hears in every format
@@ -98,9 +99,38 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		using var cancellation = new CancellationTokenSource(longRecognitionTimeout);
 		await using var stream = await OpenAssetAsync(longRecordingAssetName, isStreamSeekable: false);
 
-		var result = await GetSpeech(isOffline).RecognizeAsync(stream, options, cancellation.Token);
+		var speech = GetSpeech(isOffline);
+		var partialResultGate = new object();
+		string? lastPartialResult = null;
+		speech.RecognitionResultUpdated += StoreLastPartialResult;
 
-		AssertContainsFirstAndLastSentenceOfLongRecording(result);
+		try
+		{
+			var result = await speech.RecognizeAsync(stream, new SpeechToTextOptions { Culture = options.Culture, ShouldReportPartialResults = true }, cancellation.Token);
+
+			AssertContainsFirstAndLastSentenceOfLongRecording(result);
+			string? lastPartialResultAtReturn;
+			lock (partialResultGate)
+			{
+				lastPartialResultAtReturn = lastPartialResult;
+			}
+
+			// The last partial result is from the final sentence, so the first sentence in it proves that partial results carry the text so far
+			Assert.NotNull(lastPartialResultAtReturn);
+			Assert.Contains(longRecordingFirstPhrase, lastPartialResultAtReturn, StringComparison.OrdinalIgnoreCase);
+		}
+		finally
+		{
+			speech.RecognitionResultUpdated -= StoreLastPartialResult;
+		}
+
+		void StoreLastPartialResult(object? sender, SpeechToTextRecognitionResultUpdatedEventArgs args)
+		{
+			lock (partialResultGate)
+			{
+				lastPartialResult = args.RecognitionResult;
+			}
+		}
 	}
 
 	[Theory]
@@ -178,8 +208,10 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		}
 	}
 
-	[Fact]
-	public async Task RecognizeAsyncIgnoresTheCurrentCulture()
+	[Theory]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public async Task RecognizeAsyncIgnoresTheCurrentCulture(string cultureName)
 	{
 		SetupBuilder();
 		Skip.IfNot(HasInstalledRecognizer(installedLanguage), $"Needs a System.Speech recognizer for {installedLanguage} (a Windows desktop recognizer; the speech language packs in Settings are not used by System.Speech).");
@@ -190,7 +222,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 
 		try
 		{
-			CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = new CultureInfo("tr-TR");
+			CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = new CultureInfo(cultureName);
 
 			var result = await SpeechToText.Default.RecognizeAsync(stream, options, cancellation.Token);
 
