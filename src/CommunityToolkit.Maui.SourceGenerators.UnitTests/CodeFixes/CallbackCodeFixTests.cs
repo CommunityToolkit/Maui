@@ -520,6 +520,30 @@ public class CallbackCodeFixTests
 			"Make 'OnChanged' internal"
 		},
 		{
+			"changing callback",
+			Regular(Arg("MCTSG039", "PropertyChangingMethodName", "\"Helpers.OnChanging\""), followingTypes: $"\npublic static class Helpers\n{{\n\tstatic void OnChanging({changedParameters}) {{ }}\n}}\n"),
+			Regular("PropertyChangingMethodName = \"Helpers.OnChanging\"", followingTypes: $"\npublic static class Helpers\n{{\n\tinternal static void OnChanging({changedParameters}) {{ }}\n}}\n"),
+			"Make 'OnChanging' internal"
+		},
+		{
+			"validate callback",
+			Regular(Arg("MCTSG039", "ValidateValueMethodName", "\"Helpers.IsValid\""), followingTypes: $"\npublic static class Helpers\n{{\n\tstatic bool IsValid({valueParameters}) => true;\n}}\n"),
+			Regular("ValidateValueMethodName = \"Helpers.IsValid\"", followingTypes: $"\npublic static class Helpers\n{{\n\tinternal static bool IsValid({valueParameters}) => true;\n}}\n"),
+			"Make 'IsValid' internal"
+		},
+		{
+			"coerce callback",
+			Regular(Arg("MCTSG039", "CoerceValueMethodName", "\"Helpers.Coerce\""), followingTypes: $"\npublic static class Helpers\n{{\n\tstatic object Coerce({valueParameters}) => value;\n}}\n"),
+			Regular("CoerceValueMethodName = \"Helpers.Coerce\"", followingTypes: $"\npublic static class Helpers\n{{\n\tinternal static object Coerce({valueParameters}) => value;\n}}\n"),
+			"Make 'Coerce' internal"
+		},
+		{
+			"creator callback",
+			Regular(Arg("MCTSG039", "DefaultValueCreatorMethodName", "\"Helpers.CreateDefault\""), followingTypes: "\npublic static class Helpers\n{\n\tstatic object CreateDefault(BindableObject bindable) => new object();\n}\n"),
+			Regular("DefaultValueCreatorMethodName = \"Helpers.CreateDefault\"", followingTypes: "\npublic static class Helpers\n{\n\tinternal static object CreateDefault(BindableObject bindable) => new object();\n}\n"),
+			"Make 'CreateDefault' internal"
+		},
+		{
 			"attached host",
 			Attached(Arg("MCTSG039", changedName, "\"Helpers.OnChanged\""), followingTypes: $"\npublic static class Helpers\n{{\n\tstatic void OnChanged({changedParameters}) {{ }}\n}}\n"),
 			Attached($"{changedName} = \"Helpers.OnChanged\"", followingTypes: $"\npublic static class Helpers\n{{\n\tinternal static void OnChanged({changedParameters}) {{ }}\n}}\n"),
