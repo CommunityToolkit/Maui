@@ -131,14 +131,14 @@ static class SharedStaticDefaultValueRules
 
 		return creator switch
 		{
-			IMethodSymbol method => FindReturnedValuesOfMethod(compilation, method.PartialImplementationPart ?? method, visitedCreators, cancellationToken),
+			IMethodSymbol method => FindReturnedValuesOfMethod(compilation, method.PartialImplementationPart ?? method, cancellationToken),
 			IFieldSymbol field => FindDelegateValuesOfDeclarations(compilation, field.DeclaringSyntaxReferences, visitedCreators, cancellationToken),
 			IPropertySymbol property => FindDelegateValuesOfDeclarations(compilation, property.DeclaringSyntaxReferences, visitedCreators, cancellationToken),
 			_ => []
 		};
 	}
 
-	static IEnumerable<IOperation> FindReturnedValuesOfMethod(Compilation compilation, IMethodSymbol method, HashSet<ISymbol> visitedCreators, CancellationToken cancellationToken)
+	static IEnumerable<IOperation> FindReturnedValuesOfMethod(Compilation compilation, IMethodSymbol method, CancellationToken cancellationToken)
 	{
 		foreach (var reference in method.DeclaringSyntaxReferences)
 		{

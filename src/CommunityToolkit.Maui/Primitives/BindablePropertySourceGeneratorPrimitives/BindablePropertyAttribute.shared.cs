@@ -131,6 +131,9 @@ public sealed partial class BindablePropertyAttribute : global::System.Attribute
 	/// <para>
 	/// When this is set, the property initializer is ignored (diagnostic <c>MCTSG022</c>).
 	/// </para>
+	/// <para>
+	/// The method must not return a static field or property that holds a mutable object, because every instance would share it (diagnostic <c>MCTSG043</c>).
+	/// </para>
 	/// </remarks>
 	public string? DefaultValueCreatorMethodName { get; init; }
 }

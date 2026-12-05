@@ -102,7 +102,7 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// A non-empty array is not shared: each target gets its own copy.
 	/// </para>
 	/// <para>
-	/// When <see cref="DefaultValueCreatorMethodName"/> is also set, the creator decides the value.
+	/// When <see cref="DefaultValueCreatorMethodName"/> is also set, the creator decides the value and this one is ignored (diagnostic <c>MCTSG022</c>).
 	/// </para>
 	/// </remarks>
 	public T? DefaultValue { get; init; }
@@ -154,6 +154,7 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// </summary>
 	/// <remarks>
 	/// The method must be <see langword="static"/> and have the signature <c>static object {MethodName}(BindableObject bindable)</c>.
+	/// It must not return a static field or property that holds a mutable object, because every target would share it (diagnostic <c>MCTSG043</c>).
 	/// </remarks>
 	public string? DefaultValueCreatorMethodName { get; init; }
 

@@ -1,0 +1,149 @@
+using CommunityToolkit.Maui.SourceGenerators.Helpers;
+using CommunityToolkit.Maui.SourceGenerators.UnitTests.CodeFixes;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
+
+namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
+
+/// <summary>
+/// MCTSG043 reports only a static that holds an instance of a mutable reference type; these tests pin which types and members count.
+/// </summary>
+public class SharedStaticDefaultValueTypeClassificationTests
+{
+	public static TheoryData<string, bool> TypeRows => new()
+	{
+		{ "System.Collections.Generic.List<int>", true },
+		{ "int[]", true },
+		{ "int[][]", true },
+		{ "System.Collections.Generic.IList<string>", true },
+		{ "System.Collections.Generic.ICollection<string>", true },
+		{ "System.Collections.Generic.IEnumerable<string>", true },
+		{ "System.Collections.Generic.Dictionary<string, int>", true },
+		{ "System.Collections.Generic.HashSet<string>", true },
+		{ "System.Collections.ObjectModel.ObservableCollection<int>", true },
+		{ "System.Collections.ObjectModel.Collection<int>", true },
+		{ "System.Text.StringBuilder", true },
+		{ "System.IO.Stream", true },
+		{ "Microsoft.Maui.Controls.Style", true },
+		{ "Microsoft.Maui.Controls.Brush", true },
+		{ "Microsoft.Maui.Controls.View", true },
+		{ "string", false },
+		{ "object", false },
+		{ "System.Type", false },
+		{ "System.Uri", false },
+		{ "System.Version", false },
+		{ "System.Func<int>", false },
+		{ "System.Action", false },
+		{ "System.EventHandler", false },
+		{ "Microsoft.Maui.Graphics.Color", false },
+		{ "System.Collections.Immutable.ImmutableList<int>", false },
+		{ "System.Collections.Immutable.ImmutableArray<int>", false },
+		{ "System.Collections.Immutable.ImmutableDictionary<string, int>", false },
+		{ "System.Collections.Immutable.IImmutableList<int>", false },
+		{ "System.Collections.ObjectModel.ReadOnlyCollection<int>", false },
+		{ "System.Collections.ObjectModel.ReadOnlyDictionary<string, int>", false },
+		{ "System.Collections.Generic.IReadOnlyList<int>", false },
+		{ "System.Collections.Generic.IReadOnlyCollection<int>", false },
+		{ "System.Collections.Generic.IReadOnlyDictionary<string, int>", false },
+		{ "System.Collections.Generic.IReadOnlySet<int>", false },
+		{ "int", false },
+		{ "int?", false },
+		{ "System.TimeSpan", false },
+		{ "System.DateTime", false },
+		{ "System.DayOfWeek", false },
+		{ "Microsoft.Maui.Thickness", false },
+		{ "(int, string)", false },
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(TypeRows))]
+	public void IsMutableReferenceType_SaysWhetherSharingAnInstanceCanSurpriseAnObject(string cultureName, string typeText, bool expectedIsMutable)
+	{
+		using var cultureScope = new CultureScope(cultureName);
+		var field = CompileAndGetMember($"public class Holder {{ public static readonly {typeText} Member = default!; }}", "Holder", "Member");
+
+		Assert.Equal(expectedIsMutable, SharedStaticDefaultValueRules.IsMutableReferenceType(((IFieldSymbol)field).Type));
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void IsMutableReferenceType_IsFalseForATypeParameterAndForDynamic(string cultureName)
+	{
+		using var cultureScope = new CultureScope(cultureName);
+
+		var typeParameterField = (IFieldSymbol)CompileAndGetMember("public class Holder<T> where T : class { public static T Member = default!; }", "Holder`1", "Member");
+		var dynamicField = (IFieldSymbol)CompileAndGetMember("public class Holder { public static dynamic Member = default!; }", "Holder", "Member");
+
+		Assert.False(SharedStaticDefaultValueRules.IsMutableReferenceType(typeParameterField.Type));
+		Assert.False(SharedStaticDefaultValueRules.IsMutableReferenceType(dynamicField.Type));
+	}
+
+	public static TheoryData<string, string, string, bool> MemberRows => new()
+	{
+		{ "static field", "public class Holder { public static readonly System.Collections.Generic.List<int> Member = []; }", "Holder", true },
+		{ "static field that is not read-only", "public class Holder { public static System.Collections.Generic.List<int> Member = []; }", "Holder", true },
+		{ "static get-only auto-property", "public class Holder { public static System.Collections.Generic.List<int> Member { get; } = []; }", "Holder", true },
+		{ "static auto-property with a setter", "public class Holder { public static System.Collections.Generic.List<int> Member { get; set; } = []; }", "Holder", true },
+		{ "static property that uses the field keyword", "public class Holder { public static System.Collections.Generic.List<int> Member { get => field; set => field = value; } = []; }", "Holder", true },
+		{ "static property with its own getter", "public class Holder { public static System.Collections.Generic.List<int> Member => []; }", "Holder", false },
+		{ "static property that reads another static", "public class Holder { static readonly System.Collections.Generic.List<int> other = []; public static System.Collections.Generic.List<int> Member => other; }", "Holder", false },
+		{ "instance field", "public class Holder { public readonly System.Collections.Generic.List<int> Member = []; }", "Holder", false },
+		{ "instance auto-property", "public class Holder { public System.Collections.Generic.List<int> Member { get; } = []; }", "Holder", false },
+		{ "const string", "public class Holder { public const string Member = \"x\"; }", "Holder", false },
+		{ "static field of an immutable type", "public class Holder { public static readonly string Member = \"x\"; }", "Holder", false },
+		{ "static indexer-free property of a value type", "public class Holder { public static int Member { get; } = 1; }", "Holder", false },
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(MemberRows))]
+	public void IsStaticMemberHoldingSharedInstance_NeedsAStaticMemberThatAlwaysReturnsTheSameMutableInstance(string cultureName, string scenario, string source, string typeName, bool expected)
+	{
+		using var cultureScope = new CultureScope(cultureName);
+		var member = CompileAndGetMember(source, typeName, "Member");
+
+		Assert.Equal(expected, SharedStaticDefaultValueRules.IsStaticMemberHoldingSharedInstance(member, out _));
+		Assert.NotNull(scenario);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void IsStaticMemberHoldingSharedInstance_IsTrueForAStaticFieldOfACompiledType(string cultureName)
+	{
+		using var cultureScope = new CultureScope(cultureName);
+		var compilation = CreateCompilation("public class Holder { }");
+		var nullStream = compilation.GetTypeByMetadataName("System.IO.Stream")!.GetMembers("Null").Single();
+
+		Assert.True(SharedStaticDefaultValueRules.IsStaticMemberHoldingSharedInstance(nullStream, out var memberType));
+		Assert.Equal("Stream", memberType.Name);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void IsStaticMemberHoldingSharedInstance_IsFalseForAStaticPropertyOfACompiledType(string cultureName)
+	{
+		using var cultureScope = new CultureScope(cultureName);
+		var compilation = CreateCompilation("public class Holder { }");
+		var utf8 = compilation.GetTypeByMetadataName("System.Text.Encoding")!.GetMembers("UTF8").Single();
+
+		Assert.False(SharedStaticDefaultValueRules.IsStaticMemberHoldingSharedInstance(utf8, out _));
+	}
+
+	static ISymbol CompileAndGetMember(string source, string typeMetadataName, string memberName)
+	{
+		var compilation = CreateCompilation(source);
+		return compilation.GetTypeByMetadataName(typeMetadataName)!.GetMembers(memberName).Single(static member => member is IFieldSymbol or IPropertySymbol);
+	}
+
+	static CSharpCompilation CreateCompilation(string source) => CSharpCompilation.Create(
+		"Classification",
+		[CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: TestContext.Current.CancellationToken)],
+		GeneratorCultureTests.GetReferences(),
+		new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+}
