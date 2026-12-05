@@ -23,6 +23,11 @@ public partial class MediaManager : IDisposable
 
 	float? previousSpeed;
 
+	// AVAudioSession is shared by the whole app, so only the last manager that activated it may deactivate it: deactivating it earlier would
+	// let the app that it interrupted resume while another MediaElement still uses the session
+	static int managersHoldingTheAudioSession;
+	bool isHoldingTheAudioSession;
+
 	bool hasMediaOpened;
 	bool hasMediaFailed;
 
@@ -124,7 +129,17 @@ public partial class MediaManager : IDisposable
 #endif
 		var avSession = AVAudioSession.SharedInstance();
 		avSession.SetCategory(AVAudioSessionCategory.Playback);
-		avSession.SetActive(true);
+		var activationError = avSession.SetActive(true);
+		if (activationError is not null)
+		{
+			// The session wasn't activated, so this manager interrupted no app and mustn't count as holding the session
+			Logger.LogWarning("{LogMessage}: {Error}", "Failed to activate the audio session", activationError.LocalizedDescription);
+		}
+		else if (!isHoldingTheAudioSession)
+		{
+			isHoldingTheAudioSession = true;
+			Interlocked.Increment(ref managersHoldingTheAudioSession);
+		}
 
 		AddPlayerObservers(ValueObserverOptions);
 		RateObserver = AVPlayer.Notifications.ObserveRateDidChange(RateChanged);
@@ -464,8 +479,8 @@ public partial class MediaManager : IDisposable
 				Player.InvokeOnMainThread(() => { UIApplication.SharedApplication.EndReceivingRemoteControlEvents(); });
 				// disable the idle timer so screen turns off when media is not playing
 				UIApplication.SharedApplication.IdleTimerDisabled = false;
-				var audioSession = AVAudioSession.SharedInstance();
-				audioSession.SetActive(false);
+
+				ReleaseTheAudioSession();
 
 				DestroyErrorObservers();
 				DestroyPlayedToEndObserver();
@@ -714,6 +729,28 @@ public partial class MediaManager : IDisposable
 		StatusObserver = null;
 		TimeControlStatusObserver?.Dispose();
 		TimeControlStatusObserver = null;
+	}
+
+	void ReleaseTheAudioSession()
+	{
+		if (!isHoldingTheAudioSession)
+		{
+			return;
+		}
+
+		isHoldingTheAudioSession = false;
+		if (Interlocked.Decrement(ref managersHoldingTheAudioSession) > 0)
+		{
+			return;
+		}
+
+		// The session interrupted other apps' audio when it was activated (CreatePlatformView): NotifyOthersOnDeactivation lets an app
+		// that paused for it, such as a music app, resume
+		var deactivationError = AVAudioSession.SharedInstance().SetActive(false, AVAudioSessionSetActiveOptions.NotifyOthersOnDeactivation);
+		if (deactivationError is not null)
+		{
+			Logger.LogWarning("{LogMessage}: {Error}", "Failed to deactivate the audio session", deactivationError.LocalizedDescription);
+		}
 	}
 
 	void ReleasePreviousPlayer()

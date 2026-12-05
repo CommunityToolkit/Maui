@@ -1,8 +1,8 @@
 ﻿using System.ComponentModel;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using CommunityToolkit.Maui.Converters;
 using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.Core.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace CommunityToolkit.Maui.Views;
@@ -316,12 +316,12 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// <para>
 	/// A source that cannot be applied or played is reported through <see cref="MediaFailed"/>. The change of the source raises events while it
 	/// applies the source: <see cref="StateChanged"/> (for example for <see cref="MediaElementState.Opening"/>), PropertyChanging and
-	/// PropertyChanged (for example of <see cref="Position"/> or <see cref="Duration"/>), <see cref="MediaFailed"/> for a source that cannot be
-	/// applied and, on Android, <see cref="MediaOpened"/>. An exception thrown by one of their handlers is not a failure of the source, and does not
-	/// reach the code that set the source, which is often MAUI's (XAML, a binding): it is caught and logged, the change goes on and applies the
-	/// source, and once the change has ended the first of these exceptions is reported through <see cref="MediaFailed"/>, without setting
-	/// <see cref="CurrentState"/> to <see cref="MediaElementState.Failed"/>. The events that the player raises afterwards, for example
-	/// <see cref="MediaOpened"/> on iOS, Mac Catalyst and Windows, are not part of the change. On Android, when the system refuses to start the
+	/// PropertyChanged (for example of <see cref="Position"/> or <see cref="Duration"/>) and <see cref="MediaFailed"/> for a source that cannot be
+	/// applied. An exception thrown by one of their handlers is not a failure of the source, and does not reach the code that set the source, which
+	/// is often MAUI's (XAML, a binding): it is caught and logged, the change goes on and applies the source, and once the change has ended the
+	/// first of these exceptions is reported through <see cref="MediaFailed"/>, without setting <see cref="CurrentState"/> to
+	/// <see cref="MediaElementState.Failed"/>. The events that the player raises afterwards, for example <see cref="MediaOpened"/> once the media
+	/// is ready to play, are not part of the change. On Android, when the system refuses to start the
 	/// foreground service of the media notification (see <see cref="IsAndroidForegroundServiceEnabled"/>) while a source is applied, the
 	/// change reports it the same way: the media plays without the notification, and the next change of the source starts the service again.
 	/// </para>
@@ -748,7 +748,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 
 		public bool IsRunningFor(MediaElement element) => ReferenceEquals(Volatile.Read(ref runningFor), element);
 
-		public void Catch(Exception exception) => Report(Unwrap(exception), handlerExceptionMessage);
+		public void Catch(Exception exception) => Report(exception.UnwrapHandlerException(), handlerExceptionMessage);
 
 		public void Report(Exception exception, string failure)
 		{
@@ -774,7 +774,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 			catch (Exception mediaFailedException)
 			{
 				// Reported like the exceptions of the update, it would be reported again, and again.
-				logger.LogError(Unwrap(mediaFailedException), "{LogMessage}", $"A {nameof(MediaFailed)} handler threw an exception while this was reported: {failure}");
+				logger.LogError(mediaFailedException.UnwrapHandlerException(), "{LogMessage}", $"A {nameof(MediaFailed)} handler threw an exception while this was reported: {failure}");
 			}
 		}
 
@@ -789,8 +789,5 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 			return exception.Message;
 #endif
 		}
-
-		// MAUI's WeakEventManager invokes the handlers through reflection.
-		static Exception Unwrap(Exception exception) => exception is TargetInvocationException { InnerException: Exception innerException } ? innerException : exception;
 	}
 }
