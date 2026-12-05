@@ -1,3 +1,4 @@
+using CommunityToolkit.Maui.Analyzers.BindableProperty;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Testing;
@@ -62,6 +63,17 @@ static class CodeFixTestHelper
 
 		Assert.Empty(result.Findings.Select(static finding => finding.Text));
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
+		AssertNoNullableWarnings(result);
+	}
+
+	// The harness checks this for the fixed state only when compiler diagnostics are on, which the generated code's own errors turn off.
+	static void AssertNoNullableWarnings(GeneratedCodeResult result)
+	{
+		var nullableWarnings = result.AllDiagnostics
+			.Where(static diagnostic => BindablePropertyCodeFixTest<CallbackCodeFixProvider>.NullableWarningsAsErrors.ContainsKey(diagnostic.Id))
+			.Select(static diagnostic => diagnostic.Text)
+			.ToList();
+		Assert.Empty(nullableWarnings);
 	}
 
 	public static async Task VerifyNoFixAsync<TCodeFix>(string cultureName, string source, LanguageVersion languageVersion = LanguageVersion.Preview, string? equivalenceKey = null, bool hasGeneratedCodeErrors = false)

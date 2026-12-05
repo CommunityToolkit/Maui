@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using CommunityToolkit.Maui.SourceGenerators;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
@@ -12,7 +14,12 @@ sealed class CallbackFixAllProvider : FixAllProvider
 	public static CallbackFixAllProvider Instance { get; } = new();
 
 	static readonly FixAllProvider generateMethodsProvider = FixAllProvider.Create(static async (fixAllContext, document, diagnostics) =>
-		await CallbackCodeFixProvider.GenerateMethodsAsync(document, diagnostics, fixAllContext.CancellationToken).ConfigureAwait(false));
+	{
+		var scopeDiagnostics = fixAllContext.Scope is FixAllScope.Document
+			? diagnostics
+			: (await fixAllContext.GetAllDiagnosticsAsync(document.Project).ConfigureAwait(false)).Where(static diagnostic => diagnostic.Id == BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound.Id).ToImmutableArray();
+		return await CallbackCodeFixProvider.GenerateMethodsAsync(document, diagnostics, scopeDiagnostics, fixAllContext.CancellationToken).ConfigureAwait(false);
+	});
 
 	public override IEnumerable<FixAllScope> GetSupportedFixAllScopes() => WellKnownFixAllProviders.BatchFixer.GetSupportedFixAllScopes();
 

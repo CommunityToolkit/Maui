@@ -94,6 +94,7 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 	{
 		if (diagnostic.Location.SourceTree is not SyntaxTree tree
 			|| solution.GetDocument(tree) is not Document document
+			|| document is SourceGeneratedDocument
 			|| await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false) is not SyntaxNode root
 			|| await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false) is not SemanticModel semanticModel
 			|| root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true).FirstAncestorOrSelf<AttributeArgumentSyntax>() is not AttributeArgumentSyntax argument
@@ -117,6 +118,7 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		if (diagnostic.AdditionalLocations.FirstOrDefault() is not Location memberLocation
 			|| memberLocation.SourceTree is not SyntaxTree memberTree
 			|| solution.GetDocument(memberTree) is not Document memberDocument
+			|| memberDocument is SourceGeneratedDocument
 			|| await memberDocument.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false) is not SyntaxNode root
 			|| await memberDocument.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false) is not SemanticModel semanticModel
 			|| root.FindNode(memberLocation.SourceSpan) is not SyntaxNode declaration
@@ -137,7 +139,7 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		}
 
 		var declarationWithNameof = site.HostDeclaration.ReplaceNode(site.Argument, edit.ArgumentWithNameof);
-		if (SourceLayout.TryAddMemberAtEnd(declarationWithNameof, edit.MethodLines, site.DefaultIndentationUnit) is not TypeDeclarationSyntax fixedDeclaration)
+		if (SourceLayout.AddMemberAtEnd(declarationWithNameof, edit.MethodLines, site.DefaultIndentationUnit) is not TypeDeclarationSyntax fixedDeclaration)
 		{
 			return null;
 		}
@@ -169,23 +171,57 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 
 	/// <summary>
 	/// Adds the generated methods of every diagnostic of a document in one edit, because two methods added at the end of the same type would overlap if each fix were applied on its own.
+	/// Properties that name the same missing method share one method, added where the first of them is written; <paramref name="scopeDiagnostics"/> holds the diagnostics of every document that the fix covers, so a partial type split over several documents still gets one method.
 	/// </summary>
-	internal static async Task<Document> GenerateMethodsAsync(Document document, IEnumerable<Diagnostic> diagnostics, CancellationToken cancellationToken)
+	internal static async Task<Document> GenerateMethodsAsync(Document document, IEnumerable<Diagnostic> diagnostics, ImmutableArray<Diagnostic> scopeDiagnostics, CancellationToken cancellationToken)
 	{
+		var solution = document.Project.Solution;
+		var methodWriters = await FindMethodWritersAsync(solution, scopeDiagnostics, cancellationToken).ConfigureAwait(false);
+		var documentPath = GetDocumentPath(document);
 		var editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
 		foreach (var diagnostic in diagnostics.OrderBy(static diagnostic => diagnostic.Location.SourceSpan.Start))
 		{
-			if (await FindAttributeSiteAsync(document.Project.Solution, diagnostic, cancellationToken).ConfigureAwait(false) is not AttributeSite site
-				|| CreateGenerateMethodEdit(site) is not GenerateMethodEdit edit)
+			if (await FindAttributeSiteAsync(solution, diagnostic, cancellationToken).ConfigureAwait(false) is not AttributeSite site
+				|| CreateGenerateMethodEdit(site) is not GenerateMethodEdit edit
+				|| GetMethodWriter(methodWriters, site.Host, edit.MethodName) is not MethodWriter methodWriter)
 			{
 				continue;
 			}
 
 			editor.ReplaceNode(site.Argument, edit.ArgumentWithNameof);
-			editor.ReplaceNode(site.HostDeclaration, (current, _) => current is TypeDeclarationSyntax currentHost ? SourceLayout.TryAddMemberAtEnd(currentHost, edit.MethodLines, site.DefaultIndentationUnit) ?? current : current);
+			if (methodWriter.DocumentPath == documentPath && methodWriter.ArgumentStart == site.Argument.SpanStart)
+			{
+				editor.ReplaceNode(site.HostDeclaration, (current, _) => current is TypeDeclarationSyntax currentHost ? SourceLayout.AddMemberAtEnd(currentHost, edit.MethodLines, site.DefaultIndentationUnit) ?? current : current);
+			}
 		}
 
 		return editor.GetChangedDocument();
+	}
+
+	static string GetDocumentPath(Document document) => document.FilePath ?? document.Name;
+
+	static MethodWriter? GetMethodWriter(IReadOnlyList<MethodWriter> methodWriters, INamedTypeSymbol host, string methodName) =>
+		methodWriters
+			.Where(methodWriter => string.Equals(methodWriter.MethodName, methodName, StringComparison.Ordinal) && SymbolEqualityComparer.Default.Equals(methodWriter.Host, host))
+			.OrderBy(static methodWriter => methodWriter.DocumentPath, StringComparer.Ordinal)
+			.ThenBy(static methodWriter => methodWriter.ArgumentStart)
+			.FirstOrDefault();
+
+	// Only a diagnostic whose type can take the new method may write it, otherwise the other properties would call a method that nobody added.
+	static async Task<IReadOnlyList<MethodWriter>> FindMethodWritersAsync(Solution solution, ImmutableArray<Diagnostic> scopeDiagnostics, CancellationToken cancellationToken)
+	{
+		List<MethodWriter> methodWriters = [];
+		foreach (var diagnostic in scopeDiagnostics)
+		{
+			if (await FindAttributeSiteAsync(solution, diagnostic, cancellationToken).ConfigureAwait(false) is AttributeSite site
+				&& CreateGenerateMethodEdit(site) is GenerateMethodEdit edit
+				&& SourceLayout.AddMemberAtEnd(site.HostDeclaration, edit.MethodLines, site.DefaultIndentationUnit) is not null)
+			{
+				methodWriters.Add(new MethodWriter(site.Host, edit.MethodName, GetDocumentPath(site.Document), site.Argument.SpanStart));
+			}
+		}
+
+		return methodWriters;
 	}
 
 	// The lines of a method with the delegate's signature whose body keeps what the generated code did before the callback existed.
@@ -630,6 +666,17 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		public SyntaxNode Declaration { get; } = declaration;
 
 		public ISymbol Symbol { get; } = symbol;
+	}
+
+	sealed class MethodWriter(INamedTypeSymbol host, string methodName, string documentPath, int argumentStart)
+	{
+		public INamedTypeSymbol Host { get; } = host;
+
+		public string MethodName { get; } = methodName;
+
+		public string DocumentPath { get; } = documentPath;
+
+		public int ArgumentStart { get; } = argumentStart;
 	}
 
 	sealed class GenerateMethodEdit(string methodName, IReadOnlyList<string> methodLines, AttributeArgumentSyntax argumentWithNameof)

@@ -373,7 +373,7 @@ public sealed class DeclaredMemberCodeFixProvider : CodeFixProvider
 		}
 
 		var indentation = leadingTrivia.Count > 0 && leadingTrivia[leadingTrivia.Count - 1].IsKind(SyntaxKind.WhitespaceTrivia) ? leadingTrivia[leadingTrivia.Count - 1].ToString() : string.Empty;
-		var endOfLine = FindEndOfLine(memberDeclaration);
+		var endOfLine = SourceLayout.GetEndOfLine(memberDeclaration);
 		var documentationText = string.Concat(documentationLines.Select(line => indentation + line + endOfLine));
 		var triviaBeforeIndentation = indentation.Length > 0 ? leadingTrivia.Take(leadingTrivia.Count - 1) : leadingTrivia;
 		var newLeadingTrivia = TriviaList(triviaBeforeIndentation).AddRange(ParseLeadingTrivia(documentationText)).AddRange(indentation.Length > 0 ? TriviaList(Whitespace(indentation)) : TriviaList());
@@ -406,12 +406,6 @@ public sealed class DeclaredMemberCodeFixProvider : CodeFixProvider
 		}
 
 		return documentationLines.Count > 0;
-	}
-
-	static string FindEndOfLine(SyntaxNode node)
-	{
-		var endOfLine = node.SyntaxTree.GetRoot().DescendantTrivia().FirstOrDefault(static trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia));
-		return endOfLine.IsKind(SyntaxKind.EndOfLineTrivia) ? endOfLine.ToString() : "\n";
 	}
 
 	static string GetPropertyName(IFieldSymbol field) =>

@@ -1,4 +1,6 @@
 using CommunityToolkit.Maui.Analyzers.BindableProperty;
+using Microsoft.CodeAnalysis.CodeFixes;
+using Microsoft.CodeAnalysis.Testing;
 using Xunit;
 using static CommunityToolkit.Maui.SourceGenerators.UnitTests.CodeFixes.CodeFixTestHelper;
 
@@ -126,6 +128,61 @@ public class CallbackCodeFixTests
 			$"\n\tprivate static void OnTextChangd({changedParameters})\n\t{{\n\t}}\n\n\tprivate static void OnTextChanging({changedParameters})\n\t{{\n\t}}\n");
 
 		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG010:GenerateMethod", expectedTitle: null);
+	}
+
+	static string TwoRegularProperties(string firstArgument, string secondArgument, string members = "") =>
+		$"{HostHeader}public partial class Host : View\n{{\n\t[BindableProperty({firstArgument})]\n\tpublic partial double Width {{ get; set; }}\n\n\t[BindableProperty({secondArgument})]\n\tpublic partial double Height {{ get; set; }}\n{members}}}\n";
+
+	static string PartialHostPart(string declaration, string argument, string propertyName, string members = "") =>
+		$"{HostHeader}{declaration}\n{{\n\t[BindableProperty({argument})]\n\tpublic partial double {propertyName} {{ get; set; }}\n{members}}}\n";
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task GenerateMethod_FixAll_AddsOneMethodForPropertiesThatNameTheSameMethod(string cultureName)
+	{
+		var source = TwoRegularProperties(Marked("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""), Marked("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""));
+		var method = $"\n\tprivate static void OnSizeChanged({changedParameters})\n\t{{\n\t}}\n";
+		var fixedSource = TwoRegularProperties("PropertyChangedMethodName = nameof(OnSizeChanged)", "PropertyChangedMethodName = \"OnSizeChanged\"", method);
+		var batchFixedSource = TwoRegularProperties("PropertyChangedMethodName = nameof(OnSizeChanged)", "PropertyChangedMethodName = nameof(OnSizeChanged)", method);
+
+		return VerifyFixAsync<CallbackCodeFixProvider>(cultureName, source, fixedSource, "MCTSG010:GenerateMethod", expectedTitle: null, batchFixedSource: batchFixedSource, hasGeneratedCodeErrors: true);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public async Task GenerateMethod_FixAllInProject_AddsOneMethodToAPartialTypeSplitOverTwoDocuments(string cultureName)
+	{
+		const string firstPath = "/0/Test0.cs";
+		const string secondPath = "/0/Test1.cs";
+		const string declaration = "public partial class Host : View";
+		const string otherDeclaration = "public partial class Host";
+		var method = $"\n\tprivate static void OnSizeChanged({changedParameters})\n\t{{\n\t}}\n";
+		var firstSource = PartialHostPart(declaration, Marked("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""), "Width");
+		var secondSource = PartialHostPart(otherDeclaration, Marked("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""), "Height");
+		var firstFixedSource = PartialHostPart(declaration, "PropertyChangedMethodName = nameof(OnSizeChanged)", "Width", method);
+		var secondUnfixedSource = PartialHostPart(otherDeclaration, "PropertyChangedMethodName = \"OnSizeChanged\"", "Height");
+		var secondBatchFixedSource = PartialHostPart(otherDeclaration, "PropertyChangedMethodName = nameof(OnSizeChanged)", "Height");
+
+		var test = new BindablePropertyCodeFixTest<CallbackCodeFixProvider>(cultureName)
+		{
+			CodeActionEquivalenceKey = "MCTSG010:GenerateMethod",
+			CompilerDiagnostics = CompilerDiagnostics.None,
+			CodeFixTestBehaviors = CodeFixTestBehaviors.SkipFixAllInDocumentCheck,
+		};
+		test.TestState.Sources.Add((firstPath, firstSource));
+		test.TestState.Sources.Add((secondPath, secondSource));
+		test.FixedState.Sources.Add((firstPath, firstFixedSource));
+		test.FixedState.Sources.Add((secondPath, secondUnfixedSource));
+		test.BatchFixedState.Sources.Add((firstPath, firstFixedSource));
+		test.BatchFixedState.Sources.Add((secondPath, secondBatchFixedSource));
+		await test.RunInCultureAsync(TestContext.Current.CancellationToken);
+
+		var methodCount = new[] { firstFixedSource, secondBatchFixedSource }.Sum(static source => source.Split("OnSizeChanged(" + changedParameters + ")", StringSplitOptions.None).Length - 1);
+		Assert.Equal(1, methodCount);
 	}
 
 	static string Arg(string id, string name, string value) => Marked(id, $"{name} = {value}");
@@ -520,6 +577,18 @@ public class CallbackCodeFixTests
 			"Make 'OnChanged' internal"
 		},
 		{
+			"private static delegate field of a base class",
+			Regular(Arg("MCTSG039", changedName, "\"onChanged\""), declaration: "public partial class Host : BaseView", followingTypes: "\npublic class BaseView : View\n{\n\tprivate static readonly BindableProperty.BindingPropertyChangedDelegate onChanged = (bindable, oldValue, newValue) => { };\n}\n"),
+			Regular($"{changedName} = \"onChanged\"", declaration: "public partial class Host : BaseView", followingTypes: "\npublic class BaseView : View\n{\n\tinternal static readonly BindableProperty.BindingPropertyChangedDelegate onChanged = (bindable, oldValue, newValue) => { };\n}\n"),
+			"Make 'onChanged' internal"
+		},
+		{
+			"private static delegate property of a base class",
+			Regular(Arg("MCTSG039", changedName, "\"OnChangedHandler\""), declaration: "public partial class Host : BaseView", followingTypes: "\npublic class BaseView : View\n{\n\tprivate static BindableProperty.BindingPropertyChangedDelegate OnChangedHandler => (bindable, oldValue, newValue) => { };\n}\n"),
+			Regular($"{changedName} = \"OnChangedHandler\"", declaration: "public partial class Host : BaseView", followingTypes: "\npublic class BaseView : View\n{\n\tinternal static BindableProperty.BindingPropertyChangedDelegate OnChangedHandler => (bindable, oldValue, newValue) => { };\n}\n"),
+			"Make 'OnChangedHandler' internal"
+		},
+		{
 			"changing callback",
 			Regular(Arg("MCTSG039", "PropertyChangingMethodName", "\"Helpers.OnChanging\""), followingTypes: $"\npublic static class Helpers\n{{\n\tstatic void OnChanging({changedParameters}) {{ }}\n}}\n"),
 			Regular("PropertyChangingMethodName = \"Helpers.OnChanging\"", followingTypes: $"\npublic static class Helpers\n{{\n\tinternal static void OnChanging({changedParameters}) {{ }}\n}}\n"),
@@ -569,13 +638,14 @@ public class CallbackCodeFixTests
 		var otherSource = Attached(Arg("MCTSG039", "CoerceValueMethodName", "\"Others.Coerce\""), declaration: "public static partial class Other").Replace("\"Count\"", "\"Level\"", StringComparison.Ordinal) + $"\npublic static class Others\n{{\n\tstatic object Coerce({valueParameters}) => value;\n}}\n";
 		var otherFixedSource = Attached("CoerceValueMethodName = \"Others.Coerce\"", declaration: "public static partial class Other").Replace("\"Count\"", "\"Level\"", StringComparison.Ordinal) + $"\npublic static class Others\n{{\n\tinternal static object Coerce({valueParameters}) => value;\n}}\n";
 
-		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG039:MakeInternal", expectedTitle: null, otherDocuments: [("Helpers.cs", helpersSource, helpersFixedSource), ("Other.cs", otherSource.Replace("namespace Shared;", "namespace Shared;", StringComparison.Ordinal), otherFixedSource)]);
+		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG039:MakeInternal", expectedTitle: null, otherDocuments: [("Helpers.cs", helpersSource, helpersFixedSource), ("Other.cs", otherSource, otherFixedSource)]);
 	}
 
 	public static TheoryData<string, string> MakeInternalNoFixRows => new()
 	{
 		{ "callback of a type from another assembly", Regular(Arg("MCTSG039", "ValidateValueMethodName", "\"System.Delegate.CombineImpl\"")) },
 		{ "instance method", Regular(Arg("MCTSG039", changedName, "\"Helpers.OnChanged\""), followingTypes: $"\npublic class Helpers\n{{\n\tvoid OnChanged({changedParameters}) {{ }}\n}}\n") },
+		{ "delegate field that shares its declaration with another field", Regular(Arg("MCTSG039", changedName, "\"first\""), declaration: "public partial class Host : BaseView", followingTypes: "\npublic class BaseView : View\n{\n\tprivate static readonly BindableProperty.BindingPropertyChangedDelegate first = (bindable, oldValue, newValue) => { }, second = (bindable, oldValue, newValue) => { };\n}\n") },
 		{ "signature does not convert", Regular(Arg("MCTSG039", changedName, "\"Helpers.OnChanged\""), followingTypes: "\npublic static class Helpers\n{\n\tstatic void OnChanged(string text) { }\n}\n") },
 	};
 

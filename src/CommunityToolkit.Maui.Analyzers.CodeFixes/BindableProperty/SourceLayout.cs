@@ -53,7 +53,7 @@ static class SourceLayout
 	/// <summary>
 	/// Adds the lines as the last member of <paramref name="type"/>, or returns null when the type has no braces or a brace shares its line with a member, where a new line cannot be added without reformatting.
 	/// </summary>
-	public static TypeDeclarationSyntax? TryAddMemberAtEnd(TypeDeclarationSyntax type, IReadOnlyList<string> memberLines, string defaultUnit)
+	public static TypeDeclarationSyntax? AddMemberAtEnd(TypeDeclarationSyntax type, IReadOnlyList<string> memberLines, string defaultUnit)
 	{
 		var isFirstMember = type.Members.Count is 0;
 		var precedingTrivia = isFirstMember ? type.OpenBraceToken.TrailingTrivia : type.Members[type.Members.Count - 1].GetTrailingTrivia();

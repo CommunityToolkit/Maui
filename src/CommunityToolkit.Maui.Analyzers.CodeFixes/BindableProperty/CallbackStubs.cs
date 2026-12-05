@@ -8,8 +8,6 @@ namespace CommunityToolkit.Maui.Analyzers.BindableProperty;
 /// </summary>
 static class CallbackStubs
 {
-	const string changedArgumentName = "PropertyChangedMethodName";
-	const string changingArgumentName = "PropertyChangingMethodName";
 	const string validateArgumentName = "ValidateValueMethodName";
 	const string coerceArgumentName = "CoerceValueMethodName";
 	const string creatorArgumentName = "DefaultValueCreatorMethodName";
@@ -27,9 +25,6 @@ static class CallbackStubs
 		var parameters = string.Join(", ", delegateInvoke.Parameters.Select(parameter => $"{FormatType(parameter.Type, semanticModel, position)} {parameter.Name}"));
 		return $"{modifiers}{FormatType(delegateInvoke.ReturnType, semanticModel, position)} {name}({parameters})";
 	}
-
-	public static bool HasDefaultBody(string argumentName) =>
-		argumentName is changedArgumentName or changingArgumentName or validateArgumentName or coerceArgumentName or creatorArgumentName;
 
 	/// <summary>
 	/// The lines that follow a method signature. A block for a callback that returns nothing, otherwise an expression body.
