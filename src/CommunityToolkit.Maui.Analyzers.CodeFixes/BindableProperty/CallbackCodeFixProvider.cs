@@ -8,6 +8,7 @@ using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Editing;
 using Microsoft.CodeAnalysis.FindSymbols;
 using static Microsoft.CodeAnalysis.CSharp.SyntaxFactory;
 
@@ -32,7 +33,7 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		BindablePropertyGeneratorDiagnostics.CallbackIsInaccessible.Id,
 	];
 
-	public override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;
+	public override FixAllProvider GetFixAllProvider() => CallbackFixAllProvider.Instance;
 
 	public override async Task RegisterCodeFixesAsync(CodeFixContext context)
 	{
@@ -107,7 +108,8 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 			return null;
 		}
 
-		return new AttributeSite(solution, document, root, semanticModel, argument, attribute, callbackKind, hostDeclaration, host, delegateType, delegateInvoke);
+		var defaultIndentationUnit = await SourceLayout.GetDefaultIndentationUnitAsync(document, cancellationToken).ConfigureAwait(false);
+		return new AttributeSite(solution, document, root, semanticModel, argument, attribute, callbackKind, hostDeclaration, host, delegateType, delegateInvoke, defaultIndentationUnit);
 	}
 
 	static async Task<CallbackMember?> FindCallbackAsync(Solution solution, Diagnostic diagnostic, CancellationToken cancellationToken)
@@ -123,10 +125,28 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 			return null;
 		}
 
-		return new CallbackMember(memberDocument, root, semanticModel, declaration, symbol);
+		var defaultIndentationUnit = await SourceLayout.GetDefaultIndentationUnitAsync(memberDocument, cancellationToken).ConfigureAwait(false);
+		return new CallbackMember(memberDocument, root, semanticModel, declaration, symbol, defaultIndentationUnit);
 	}
 
 	static FixPlan? CreateGenerateMethodPlan(AttributeSite site)
+	{
+		if (CreateGenerateMethodEdit(site) is not GenerateMethodEdit edit)
+		{
+			return null;
+		}
+
+		var declarationWithNameof = site.HostDeclaration.ReplaceNode(site.Argument, edit.ArgumentWithNameof);
+		if (SourceLayout.TryAddMemberAtEnd(declarationWithNameof, edit.MethodLines, site.DefaultIndentationUnit) is not TypeDeclarationSyntax fixedDeclaration)
+		{
+			return null;
+		}
+
+		var title = string.Format(CultureInfo.CurrentCulture, CodeFixResources.GenerateCallbackMethodTitle, edit.MethodName);
+		return new FixPlan(title, site.Solution.WithDocumentSyntaxRoot(site.Document.Id, site.Root.ReplaceNode(site.HostDeclaration, fixedDeclaration)));
+	}
+
+	static GenerateMethodEdit? CreateGenerateMethodEdit(AttributeSite site)
 	{
 		if (site.Argument.Expression is not LiteralExpressionSyntax literal
 			|| !literal.IsKind(SyntaxKind.StringLiteralExpression)
@@ -143,15 +163,29 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 			return null;
 		}
 
-		var nameofCall = InvocationExpression(IdentifierName("nameof"), ArgumentList(SingletonSeparatedList(Argument(IdentifierName(methodName)))));
-		var declarationWithNameof = site.HostDeclaration.ReplaceNode(site.Argument, site.Argument.WithExpression(nameofCall.WithTriviaFrom(site.Argument.Expression)));
-		if (SourceLayout.TryAddMemberAtEnd(declarationWithNameof, lines) is not TypeDeclarationSyntax fixedDeclaration)
+		var nameofCall = ParseExpression($"nameof({methodName})").WithTriviaFrom(site.Argument.Expression);
+		return new GenerateMethodEdit(methodName, lines, site.Argument.WithExpression(nameofCall));
+	}
+
+	/// <summary>
+	/// Adds the generated methods of every diagnostic of a document in one edit, because two methods added at the end of the same type would overlap if each fix were applied on its own.
+	/// </summary>
+	internal static async Task<Document> GenerateMethodsAsync(Document document, IEnumerable<Diagnostic> diagnostics, CancellationToken cancellationToken)
+	{
+		var editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
+		foreach (var diagnostic in diagnostics.OrderBy(static diagnostic => diagnostic.Location.SourceSpan.Start))
 		{
-			return null;
+			if (await FindAttributeSiteAsync(document.Project.Solution, diagnostic, cancellationToken).ConfigureAwait(false) is not AttributeSite site
+				|| CreateGenerateMethodEdit(site) is not GenerateMethodEdit edit)
+			{
+				continue;
+			}
+
+			editor.ReplaceNode(site.Argument, edit.ArgumentWithNameof);
+			editor.ReplaceNode(site.HostDeclaration, (current, _) => current is TypeDeclarationSyntax currentHost ? SourceLayout.TryAddMemberAtEnd(currentHost, edit.MethodLines, site.DefaultIndentationUnit) ?? current : current);
 		}
 
-		var title = string.Format(CultureInfo.CurrentCulture, CodeFixResources.GenerateCallbackMethodTitle, methodName);
-		return new FixPlan(title, site.Solution.WithDocumentSyntaxRoot(site.Document.Id, site.Root.ReplaceNode(site.HostDeclaration, fixedDeclaration)));
+		return editor.GetChangedDocument();
 	}
 
 	// The lines of a method with the delegate's signature whose body keeps what the generated code did before the callback existed.
@@ -207,7 +241,7 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		if (shouldReadInstanceFromBindable)
 		{
 			var bindableName = symbol.Parameters[0].Name;
-			staticMethod = ReadInstanceFromBindable(method, uses, symbol, bindableName, callback.SemanticModel);
+			staticMethod = ReadInstanceFromBindable(method, uses, symbol, bindableName, callback.SemanticModel, callback.DefaultIndentationUnit);
 			title = string.Format(CultureInfo.CurrentCulture, CodeFixResources.MakeCallbackStaticAndUseBindableTitle, symbol.Name, bindableName);
 		}
 		else
@@ -287,7 +321,7 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		return methodWithTrimmedFirstToken.WithModifiers(methodWithTrimmedFirstToken.Modifiers.Insert(0, staticToken));
 	}
 
-	static MethodDeclarationSyntax? ReadInstanceFromBindable(MethodDeclarationSyntax method, InstanceMemberUses uses, IMethodSymbol symbol, string bindableName, SemanticModel semanticModel)
+	static MethodDeclarationSyntax? ReadInstanceFromBindable(MethodDeclarationSyntax method, InstanceMemberUses uses, IMethodSymbol symbol, string bindableName, SemanticModel semanticModel, string defaultIndentationUnit)
 	{
 		var usedNames = CallbackStubs.CollectIdentifierNames(method);
 		var localName = CallbackStubs.CreateLocalName(symbol.ContainingType.Name, usedNames);
@@ -311,7 +345,7 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		}
 
 		var methodIndentation = SourceLayout.GetIndentation(method);
-		var bodyIndentation = methodIndentation + SourceLayout.GetIndentationUnit(method);
+		var bodyIndentation = methodIndentation + SourceLayout.GetIndentationUnit(method, defaultIndentationUnit);
 		var expression = arrow.Expression.WithoutTrivia();
 		var statementText = expression is ThrowExpressionSyntax throwExpression
 			? $"throw {throwExpression.Expression.WithoutTrivia()};"
@@ -322,9 +356,10 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		return rewrittenMethod.WithParameterList(parameterList).WithExpressionBody(null).WithSemicolonToken(Token(SyntaxKind.None)).WithBody(newBlock);
 	}
 
+	// Nodes from SyntaxFactory carry elastic trivia, which the code fix pipeline formats with the workspace's options and so would re-indent the developer's line; parsed text has none.
 	static ExpressionSyntax CreateInstanceAccess(SyntaxNode original, string localName) => original is ThisExpressionSyntax
-		? IdentifierName(localName).WithTriviaFrom(original)
-		: MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, IdentifierName(localName), ((SimpleNameSyntax)original).WithoutTrivia()).WithTriviaFrom(original);
+		? ParseExpression(localName).WithTriviaFrom(original)
+		: ParseExpression($"{localName}.{((SimpleNameSyntax)original).WithoutTrivia()}").WithTriviaFrom(original);
 
 	static async Task<FixPlan?> CreateUseDelegateSignaturePlanAsync(AttributeSite site, CallbackMember callback, CancellationToken cancellationToken)
 	{
@@ -422,7 +457,7 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		var uses = retypedIndexes.SelectMany(index => FindUses(semanticModel, body, symbol.Parameters[index]))
 			.Where(use => !IsInsideNameof(use) && !IsAlreadyCastTo(use, castTypeTexts[use.Identifier.ValueText]))
 			.ToList();
-		var methodWithCasts = method.ReplaceNodes(uses, (original, _) => ParenthesizedExpression(CastExpression(ParseTypeName(castTypeTexts[original.Identifier.ValueText]), original.WithoutTrivia())).WithTriviaFrom(original));
+		var methodWithCasts = method.ReplaceNodes(uses, (original, _) => ParseExpression($"(({castTypeTexts[original.Identifier.ValueText]}){original.WithoutTrivia()})").WithTriviaFrom(original));
 
 		var parameters = methodWithCasts.ParameterList.Parameters;
 		var rebuiltParameters = new List<ParameterSyntax>();
@@ -539,8 +574,10 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		_ => null
 	};
 
-	sealed class AttributeSite(Solution solution, Document document, SyntaxNode root, SemanticModel semanticModel, AttributeArgumentSyntax argument, AttributeSyntax attribute, CallbackMethodResolver.CallbackKind kind, TypeDeclarationSyntax hostDeclaration, INamedTypeSymbol host, INamedTypeSymbol delegateType, IMethodSymbol delegateInvoke)
+	sealed class AttributeSite(Solution solution, Document document, SyntaxNode root, SemanticModel semanticModel, AttributeArgumentSyntax argument, AttributeSyntax attribute, CallbackMethodResolver.CallbackKind kind, TypeDeclarationSyntax hostDeclaration, INamedTypeSymbol host, INamedTypeSymbol delegateType, IMethodSymbol delegateInvoke, string defaultIndentationUnit)
 	{
+		public string DefaultIndentationUnit { get; } = defaultIndentationUnit;
+
 		public Solution Solution { get; } = solution;
 
 		public Document Document { get; } = document;
@@ -580,8 +617,10 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		}
 	}
 
-	sealed class CallbackMember(Document document, SyntaxNode root, SemanticModel semanticModel, SyntaxNode declaration, ISymbol symbol)
+	sealed class CallbackMember(Document document, SyntaxNode root, SemanticModel semanticModel, SyntaxNode declaration, ISymbol symbol, string defaultIndentationUnit)
 	{
+		public string DefaultIndentationUnit { get; } = defaultIndentationUnit;
+
 		public Document Document { get; } = document;
 
 		public SyntaxNode Root { get; } = root;
@@ -591,6 +630,15 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		public SyntaxNode Declaration { get; } = declaration;
 
 		public ISymbol Symbol { get; } = symbol;
+	}
+
+	sealed class GenerateMethodEdit(string methodName, IReadOnlyList<string> methodLines, AttributeArgumentSyntax argumentWithNameof)
+	{
+		public string MethodName { get; } = methodName;
+
+		public IReadOnlyList<string> MethodLines { get; } = methodLines;
+
+		public AttributeArgumentSyntax ArgumentWithNameof { get; } = argumentWithNameof;
 	}
 
 	sealed class FixPlan(string title, Solution fixedSolution)
