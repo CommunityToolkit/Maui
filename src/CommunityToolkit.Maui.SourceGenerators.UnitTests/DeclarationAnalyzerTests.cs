@@ -49,6 +49,7 @@ public class DeclarationAnalyzerTests
 		{ "MCTSG020", DiagnosticSeverity.Error, CreateBindableHost("\t[BindableProperty]\n\tpublic partial int «Number» { set; }") },
 		{ "MCTSG021", DiagnosticSeverity.Error, CreateBindableHost("\t[BindableProperty]\n\tpublic partial int «this»[int index] { get; set; }") },
 		{ "MCTSG022", DiagnosticSeverity.Info, CreateBindableHost(creatorIgnoredMembers) },
+		{ "MCTSG022", DiagnosticSeverity.Info, CreateAttachedHostWithMembers("[«AttachedBindableProperty<int>(\"Level\", DefaultValue = 5, DefaultValueCreatorMethodName = nameof(CreateLevel))»]", "static object CreateLevel(BindableObject bindable) => 1;") },
 		{ "MCTSG026", DiagnosticSeverity.Info, CreateAttachedHost("[AttachedBindableProperty<int>(\"Count\")]", "public record «Host»;") },
 		{ "MCTSG027", DiagnosticSeverity.Error, overrideSource },
 		{ "MCTSG028", DiagnosticSeverity.Error, CreateAttachedHost("[«AttachedBindableProperty<Secret>(\"Value\")»]") + "\nfile class Secret\n{\n}\n" },
