@@ -71,6 +71,7 @@ static class AppleFileSpeechRecognition
 		};
 
 		var outcomeSource = new TaskCompletionSource<SpeechToTextResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var transcript = new SpeechUtteranceTranscript();
 
 		using var recognitionTask = recognizer.GetRecognitionTask(request, (result, error) =>
 		{
@@ -82,14 +83,32 @@ static class AppleFileSpeechRecognition
 			if (error is not null)
 			{
 				outcomeSource.TrySetResult(SpeechToTextResult.Failed(new NSErrorException(error)));
+				return;
+			}
+
+			var text = result.BestTranscription.FormattedString;
+
+			// Only a result that finishes an utterance carries metadata, with the utterance's place in the audio
+			if (result.SpeechRecognitionMetadata is SFSpeechRecognitionMetadata metadata)
+			{
+				transcript.AddFinishedUtterance(text, TimeSpan.FromSeconds(metadata.SpeechStartTimestamp), TimeSpan.FromSeconds(metadata.SpeechDuration));
 			}
 			else if (result.Final)
 			{
-				outcomeSource.TrySetResult(SpeechToTextResult.Success(result.BestTranscription.FormattedString));
+				transcript.AddFinalResult(text);
+			}
+			else
+			{
+				transcript.AddPartialResult(text);
+			}
+
+			if (result.Final)
+			{
+				outcomeSource.TrySetResult(SpeechToTextResult.Success(transcript.Text));
 			}
 			else if (options.ShouldReportPartialResults)
 			{
-				reportPartialResult(result.BestTranscription.FormattedString);
+				reportPartialResult(transcript.Text);
 			}
 		});
 

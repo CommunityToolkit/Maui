@@ -120,6 +120,115 @@ public class SpeechRecognitionFromStreamTests : BaseTest
 		SpeechTranscriptJoiner.AppendTranscript(transcript, text).Should().Be(expectedTranscript);
 	}
 
+	const string firstUtterance = "Chapter 1 of Walden this liver box recording is in the public domain Walden by Henry David throw chapter 1 economy part five";
+	const string secondUtterance = "For more than five years I maintain myself and I lost my time into the bargain";
+	const string thirdUtterance = "As I did not teach for the good of my fellow men what is called a good business";
+	const string lastUtterance = "End of chapter 1 part five";
+
+	[Fact]
+	public void SpeechUtteranceTranscriptJoinsTheUtterancesOfAnOnDeviceRecognitionThatEndsWithAnEmptyResult()
+	{
+		var transcript = new SpeechUtteranceTranscript();
+
+		transcript.AddPartialResult("Chapter 1 of Walden");
+		transcript.AddFinishedUtterance(firstUtterance, TimeSpan.FromSeconds(1.08), TimeSpan.FromSeconds(12.21));
+		transcript.AddPartialResult("For");
+		transcript.AddFinishedUtterance(secondUtterance, TimeSpan.FromSeconds(15.12), TimeSpan.FromSeconds(35.31));
+		transcript.AddPartialResult("As");
+		transcript.AddFinishedUtterance(thirdUtterance, TimeSpan.FromSeconds(51.36), TimeSpan.FromSeconds(22.29));
+		transcript.AddFinishedUtterance(lastUtterance, TimeSpan.FromSeconds(75.24), TimeSpan.FromSeconds(2.94));
+		transcript.AddFinalResult(string.Empty);
+
+		transcript.Text.Should().Be($"{firstUtterance} {secondUtterance} {thirdUtterance} {lastUtterance}");
+	}
+
+	[Fact]
+	public void SpeechUtteranceTranscriptReturnsTheFinalResultOfARecognitionWithOneUtterance()
+	{
+		const string shortText = "This Liber box recording is in the public domain Walden by Henry David Theroux";
+		var transcript = new SpeechUtteranceTranscript();
+
+		transcript.AddPartialResult("This");
+		transcript.AddPartialResult("This liver box");
+		transcript.AddFinishedUtterance(shortText, TimeSpan.FromSeconds(0.69), TimeSpan.FromSeconds(5.88));
+
+		transcript.Text.Should().Be(shortText);
+	}
+
+	[Fact]
+	public void SpeechUtteranceTranscriptReportsTheWholeTranscriptSoFarDuringALaterUtterance()
+	{
+		var transcript = new SpeechUtteranceTranscript();
+
+		transcript.AddFinishedUtterance(firstUtterance, TimeSpan.FromSeconds(1.08), TimeSpan.FromSeconds(12.21));
+		transcript.AddPartialResult("For more");
+
+		transcript.Text.Should().Be($"{firstUtterance} For more");
+	}
+
+	[Fact]
+	public void SpeechUtteranceTranscriptReplacesTheUtterancesThatALaterResultCoversAgain()
+	{
+		var repeatedTranscript = new SpeechUtteranceTranscript();
+		repeatedTranscript.AddFinishedUtterance("u1", TimeSpan.FromSeconds(1.08), TimeSpan.FromSeconds(12.21));
+		repeatedTranscript.AddFinishedUtterance("u2", TimeSpan.FromSeconds(15.12), TimeSpan.FromSeconds(35.31));
+		repeatedTranscript.AddFinishedUtterance("u2", TimeSpan.FromSeconds(15.12), TimeSpan.FromSeconds(35.31));
+
+		var cumulativeTranscript = new SpeechUtteranceTranscript();
+		cumulativeTranscript.AddFinishedUtterance("u1", TimeSpan.FromSeconds(1.08), TimeSpan.FromSeconds(12.21));
+		cumulativeTranscript.AddFinishedUtterance("u2", TimeSpan.FromSeconds(15.12), TimeSpan.FromSeconds(35.31));
+		cumulativeTranscript.AddFinishedUtterance("u1 u2 cumulative", TimeSpan.FromSeconds(1.08), TimeSpan.FromSeconds(49.35));
+
+		repeatedTranscript.Text.Should().Be("u1 u2");
+		cumulativeTranscript.Text.Should().Be("u1 u2 cumulative");
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("   ")]
+	public void SpeechUtteranceTranscriptKeepsTheLastPartialResultWhenTheFinalResultIsEmpty(string finalText)
+	{
+		var transcript = new SpeechUtteranceTranscript();
+
+		transcript.AddFinishedUtterance("u1", TimeSpan.FromSeconds(1.08), TimeSpan.FromSeconds(12.21));
+		transcript.AddPartialResult("End of chapter");
+		transcript.AddFinalResult(finalText);
+
+		transcript.Text.Should().Be("u1 End of chapter");
+	}
+
+	[Fact]
+	public void SpeechUtteranceTranscriptUsesTheTextOfAFinalResultWithoutMetadata()
+	{
+		var transcript = new SpeechUtteranceTranscript();
+
+		transcript.AddPartialResult("This liver");
+		transcript.AddFinalResult("This Liber box");
+
+		transcript.Text.Should().Be("This Liber box");
+	}
+
+	[Fact]
+	public void SpeechUtteranceTranscriptIsEmptyWithoutSpeech()
+	{
+		var transcript = new SpeechUtteranceTranscript();
+
+		transcript.AddFinalResult(string.Empty);
+
+		transcript.Text.Should().BeEmpty();
+	}
+
+	[Fact]
+	public void SpeechUtteranceTranscriptKeepsTurkishLettersUnchanged()
+	{
+		var transcript = new SpeechUtteranceTranscript();
+
+		transcript.AddFinishedUtterance("İstanbul'da", TimeSpan.Zero, TimeSpan.FromSeconds(1));
+		transcript.AddFinishedUtterance("ılık bir gün", TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1));
+
+		transcript.Text.Should().Be("İstanbul'da ılık bir gün");
+	}
+
 	[Theory]
 	[InlineData(new byte[] { 0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45 }, ".wav")]
 	[InlineData(new byte[] { 0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 0x4D, 0x34, 0x41, 0x20 }, ".m4a")]
