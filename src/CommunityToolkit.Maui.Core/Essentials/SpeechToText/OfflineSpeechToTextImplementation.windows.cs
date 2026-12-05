@@ -20,6 +20,9 @@ public sealed partial class OfflineSpeechToTextImplementation
 	TimeSpan silenceTimeout;
 	bool isSilenceTimeoutReached;
 
+	// A session that ends by itself leaves its engine stored until the next start or stop releases it
+	bool didListeningSessionComplete;
+
 	/// <inheritdoc/>
 	public SpeechToTextState CurrentState
 	{
@@ -83,11 +86,21 @@ public sealed partial class OfflineSpeechToTextImplementation
 		return Task.CompletedTask;
 	}
 
-	Task<SpeechToTextResult> InternalRecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken) =>
-		WindowsFileSpeechRecognition.RecognizeAsync(stream, options, OnRecognitionResultUpdated, cancellationToken);
+	Task<SpeechToTextResult> InternalRecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken)
+	{
+		// CurrentState follows AudioState, which stays Stopped after StartListenAsync until the engine has loaded its grammar and its audio stream starts
+		if (offlineSpeechRecognizer is not null && !Volatile.Read(ref didListeningSessionComplete))
+		{
+			throw new InvalidOperationException("A stream cannot be recognized while listening");
+		}
+
+		return WindowsFileSpeechRecognition.RecognizeAsync(stream, options, OnRecognitionResultUpdated, cancellationToken);
+	}
 
 	void OnRecognizeCompleted(object? sender, RecognizeCompletedEventArgs args)
 	{
+		Volatile.Write(ref didListeningSessionComplete, true);
+
 		bool isEndedBySilenceTimer;
 		lock (silenceTimerLock)
 		{
@@ -158,6 +171,7 @@ public sealed partial class OfflineSpeechToTextImplementation
 		speechToTextOptions = options;
 		recognitionText = string.Empty;
 		isSilenceTimeoutReached = false;
+		Volatile.Write(ref didListeningSessionComplete, false);
 		offlineSpeechRecognizer = CreateSpeechRecognitionEngine(options.Culture);
 		offlineSpeechRecognizer.LoadGrammarAsync(new DictationGrammar());
 	}
