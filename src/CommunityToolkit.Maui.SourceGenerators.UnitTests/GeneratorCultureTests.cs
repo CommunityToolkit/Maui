@@ -2,6 +2,7 @@ using System.Globalization;
 using CommunityToolkit.Maui.SourceGenerators.Helpers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Xunit;
 
 namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
@@ -134,8 +135,8 @@ public class GeneratorCultureTests : BaseTest
 
 		Assert.Empty(invariantErrors);
 		Assert.Empty(cultureErrors);
-		Assert.Contains("(Microsoft.Maui.Controls.BindingMode)1", string.Concat(invariantSources.Values), StringComparison.Ordinal);
-		Assert.Contains("(Microsoft.Maui.Controls.BindingMode)3", string.Concat(invariantSources.Values), StringComparison.Ordinal);
+		Assert.Contains("(global::Microsoft.Maui.Controls.BindingMode)1", string.Concat(invariantSources.Values), StringComparison.Ordinal);
+		Assert.Contains("(global::Microsoft.Maui.Controls.BindingMode)3", string.Concat(invariantSources.Values), StringComparison.Ordinal);
 		Assert.Equal(invariantSources.Count, cultureSources.Count);
 
 		foreach (var (hintName, text) in invariantSources)
@@ -218,11 +219,7 @@ public class GeneratorCultureTests : BaseTest
 				"CultureTestAssembly",
 				[syntaxTree],
 				GetReferences(),
-				new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable)
-					.WithSpecificDiagnosticOptions(new Dictionary<string, ReportDiagnostic>
-					{
-						{ BindablePropertyDiagnostic.BindablePropertyAttributeExperimentalDiagnosticId, ReportDiagnostic.Suppress }
-					}));
+				new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
 			var driver = CSharpGeneratorDriver.Create(
 				[new BindablePropertyAttributeSourceGenerator().AsSourceGenerator(), new AttachedBindablePropertyAttributeSourceGenerator().AsSourceGenerator()],
@@ -230,7 +227,13 @@ public class GeneratorCultureTests : BaseTest
 
 			driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var generatorDiagnostics);
 
-			errors = [.. generatorDiagnostics, .. outputCompilation.GetDiagnostics()];
+			var analyzerDiagnostics = outputCompilation
+				.WithAnalyzers([new BindablePropertyCallbackAnalyzer()])
+				.GetAnalyzerDiagnosticsAsync()
+				.GetAwaiter()
+				.GetResult();
+
+			errors = [.. generatorDiagnostics, .. outputCompilation.GetDiagnostics(), .. analyzerDiagnostics];
 			errors.RemoveAll(static x => x.Severity is not DiagnosticSeverity.Error);
 
 			var generatedTrees = outputCompilation.SyntaxTrees.Where(static x => !string.IsNullOrEmpty(x.FilePath) && x.FilePath.Contains("CommunityToolkit.Maui.SourceGenerators", StringComparison.Ordinal));

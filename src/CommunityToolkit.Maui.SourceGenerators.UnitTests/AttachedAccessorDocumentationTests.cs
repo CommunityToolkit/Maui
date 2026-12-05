@@ -1,0 +1,54 @@
+using System.Xml.Linq;
+using Xunit;
+
+namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
+
+public class AttachedAccessorDocumentationTests
+{
+	const string source =
+		"""
+		using CommunityToolkit.Maui;
+
+		namespace Probe;
+
+		[AttachedBindableProperty<int>("Rank")]
+		[AttachedBindableProperty<string>("İtem", SetterAccessibility = AccessModifier.Private)]
+		public partial class Host { }
+		""";
+
+	[Theory]
+	[InlineData("", "Rank")]
+	[InlineData("tr-TR", "Rank")]
+	[InlineData("az-Latn-AZ", "Rank")]
+	[InlineData("", "İtem")]
+	[InlineData("tr-TR", "İtem")]
+	[InlineData("az-Latn-AZ", "İtem")]
+	public void GeneratedGetAndSetAccessors_DocumentEveryParameterAndTheReturnValue(string cultureName, string propertyName)
+	{
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+		var generated = Assert.Single(result.Sources, static generatedFile => generatedFile.Key.Contains("Host", StringComparison.Ordinal)).Value;
+
+		var getterDocumentation = ReadDocumentationAbove(generated, $"Get{propertyName}(");
+		var setterDocumentation = ReadDocumentationAbove(generated, $"Set{propertyName}(");
+
+		Assert.Equal(["bindable"], getterDocumentation.Descendants("param").Select(static element => (string?)element.Attribute("name")));
+		Assert.Single(getterDocumentation.Descendants("returns"));
+		Assert.Equal(["bindable", "value"], setterDocumentation.Descendants("param").Select(static element => (string?)element.Attribute("name")));
+		Assert.Empty(setterDocumentation.Descendants("returns"));
+	}
+
+	static XElement ReadDocumentationAbove(string generated, string memberText)
+	{
+		var lines = generated.ReplaceLineEndings("\n").Split('\n');
+		var memberLine = Array.FindIndex(lines, line => line.Contains(memberText, StringComparison.Ordinal) && line.Contains("static", StringComparison.Ordinal));
+		Assert.True(memberLine > 0, $"{memberText} is not in the generated code.");
+
+		var documentationLines = new List<string>();
+		for (var index = memberLine - 1; index >= 0 && lines[index].TrimStart().StartsWith("///", StringComparison.Ordinal); index--)
+		{
+			documentationLines.Insert(0, lines[index].TrimStart()[3..]);
+		}
+
+		return XElement.Parse($"<doc>{string.Concat(documentationLines)}</doc>");
+	}
+}
