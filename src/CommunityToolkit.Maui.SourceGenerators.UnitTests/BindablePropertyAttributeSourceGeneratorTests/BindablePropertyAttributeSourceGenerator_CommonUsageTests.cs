@@ -237,7 +237,7 @@ public class BindablePropertyAttributeSourceGenerator_CommonUsageTests : BaseBin
 
 		DiagnosticResult[] expectedDiagnostics =
 		[
-			new DiagnosticResult("MCTSG022", DiagnosticSeverity.Info).WithSpan(15, 24, 15, 29).WithArguments("Value", "CreateDefaultValue", "42")
+			new DiagnosticResult("MCTSG022", DiagnosticSeverity.Info).WithSpan(15, 24, 15, 29).WithArguments("Value", "CreateDefaultValue", "42", "initializer")
 		];
 
 		await VerifySourceGeneratorAsync(source, expectedDiagnostics, ($"{defaultTestNamespace}.{defaultTestClassName}.g.cs", expectedGenerated));
