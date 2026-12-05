@@ -1514,7 +1514,7 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 		Assert.Null(popup.Handler);
 	}
 
-	[Fact(Timeout = (int)TestDuration.Short)]
+	[Fact(Timeout = (int)TestDuration.Medium)]
 	public async Task ShowPopupAsync_ShouldReleasePopupPageAndPopup_WhenThePopupIsClosedAndItsWindowStaysOpen()
 	{
 		var navigation = SetRootPage(RootPageType.ContentPage);

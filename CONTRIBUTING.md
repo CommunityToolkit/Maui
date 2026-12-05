@@ -190,7 +190,7 @@ if (canRetry)
 
 // Prefer - a comment that explains why
 // AVPlayerItem reports an indefinite duration until its asset has loaded, so wait for ReadyToPlay before reading it
-await readyToPlay.Task.WaitAsync(token);
+await readyToPlaySource.Task.WaitAsync(token);
 var duration = playerItem.Duration;
 ```
 
@@ -209,8 +209,39 @@ var duration = playerItem.Duration;
 
 * Always use `Unknown` at index 0 for return types that may have a value that is not known
 * Always use `Default` at index 0 for option types that can use the system default option
-* Follow naming guidelines for tense... `SensorSpeed` not `SensorSpeeds`
+* Follow naming guidelines for number (singular, not plural)... `SensorSpeed` not `SensorSpeeds`
 * Assign values (0,1,2,3) for all enums
+
+### Naming Conventions
+
+Names tell the story of the code, so it needs no comment that says *what* it does. Apply these rules to code you add or change. Don't rename code you aren't otherwise changing.
+
+* **Methods, `Action`s and `Func`s are verbs** that describe both the action they do and the result they return.
+  * `GetOrCreate(view, property)`, not `For(view, property)`
+  * `StartAnimationAndGetOriginalValue(currentValue)`, not `Start(currentValue)`
+  * A method that handles an event keeps the .NET `On<EventName>` form, such as `OnRegexPropertyChanged`. A callback passed as a parameter is still a verb: `handleFrame`, not `onFrame`.
+* **Past tense is only for events.** A method that records that something happened still starts with a verb.
+  * `RecordHandOverToApp(animationId)`, not `HandedOverToApp(animationId)`
+* **A method that returns a `bool` to say whether it succeeded follows the [Try-Parse pattern](https://learn.microsoft.com/dotnet/standard/design-guidelines/exceptions-and-performance#try-parse-pattern).**
+  * Start its name with `Try` and return `true` on success.
+  * Return any other result through an `out` parameter. The parameter is `null` when the method returns `false`, and `[NotNullWhen(true)]` tells the compiler it isn't `null` when the method returns `true`.
+  * A method that only answers a question, such as `IsLatest(animationId)`, is not a `Try` method.
+  * Exception: an async `Try<Verb>Async` method can't have an `out` parameter. It returns `Task<<Success>Or<Failure>>`, a union such as `PopupResultOrException`, instead of `bool` + `out`. It never throws for the operation's own failures, and it still throws `ArgumentNullException` (at the call) for invalid arguments.
+
+  ```csharp
+  public bool TryGetTracker(VisualElement view, [NotNullWhen(true)] out AnimatedPropertyTracker? tracker)
+  ```
+
+* **Properties, fields and local variables are nouns.** A `bool` is a question.
+  * `public bool DidAnimationComplete { get; private set; }`
+  * `var wasTranslationInterrupted = ...`, not `var translationWasInterrupted = ...`
+  * A `Task` or `TaskCompletionSource` ends with what it is: `peakReachedTask` and `animationEndedSource`, not `peakReached` and `animationEnded`.
+* **Events are past-tense verbs** that describe what happened.
+  * `MediaFailed`, `MediaEnded`
+* **Union types (C# 15) are named like any other type.**
+  * Use a noun for what the cases have in common, such as `Pet`. Never add a `Union` suffix.
+  * When the cases are a result and its failure, and the success case already has the concept's name, use `<Success>Or<Failure>`, such as `PopupResultOrException`.
+  * Never start a type name with `Try`. `Try` is reserved for methods: Try-Parse methods, and async Try methods that return a result-or-failure union.
 
 ### Property Names
 
@@ -259,19 +290,19 @@ if (something is Bucket bucket)
 
 #### Property patterns (non-null checks)
 
-* Avoid the empty property pattern `is { }` (e.g. `x is { } value`) to check for a non-null value and bind it. It reads unclearly and is hard to interpret for a human reviewing the code.
-* Prefer a **type pattern** (`x is Type value`) instead: it both confirms the type and binds the value, and reads clearly.
+* Don't use the empty property pattern `is { }` (e.g. `x is { } value`, or `{ Parent: { } parent }` inside another pattern) to check for a non-null value. It doesn't read well.
+* Use a **type pattern** (`x is Type value`) instead, with the expression's exact type (for a nullable value type `Size?`, `is Size size`): it both confirms the type and binds the value, and reads clearly.
 * For a pure non-null check with no binding, use `is not null` (see [Null checking](#null-checking)).
 
 e.g.
 
 ```csharp
-// Avoid - the empty property pattern is not clear at a glance
+// Don't - the empty property pattern doesn't read well
 if (someColor is { } color && color != Colors.Transparent)
 {
 }
 
-// Prefer - a type pattern reads clearly and binds the value
+// Do - a type pattern reads clearly and binds the value
 if (someColor is Color color && color != Colors.Transparent)
 {
 }

@@ -93,12 +93,12 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// <para>
 	/// A source that cannot be applied or played is reported through <see cref="MediaFailed(MediaFailedEventArgs)"/>. The change of the source raises
 	/// events while it applies the source: <see cref="StateChanged"/> (for example for <see cref="MediaElementState.Opening"/>), PropertyChanging and
-	/// PropertyChanged (for example of <see cref="Position"/> or <see cref="Duration"/>), MediaFailed for a source that cannot be applied and, on
-	/// Android, MediaOpened. An exception thrown by one of their handlers is not a failure of the source, and does not reach the code that set the
-	/// source, which is often MAUI's (XAML, a binding): it is caught and logged, the change goes on and applies the source, and once the change has
-	/// ended the first of these exceptions is reported through MediaFailed, without setting <see cref="CurrentState"/> to
-	/// <see cref="MediaElementState.Failed"/> (see <see cref="MediaFailed(MediaFailedEventArgs)"/>). The events that the player raises afterwards,
-	/// for example MediaOpened on iOS, Mac Catalyst and Windows, are not part of the change.
+	/// PropertyChanged (for example of <see cref="Position"/> or <see cref="Duration"/>) and MediaFailed for a source that cannot be applied. An
+	/// exception thrown by one of their handlers is not a failure of the source, and does not reach the code that set the source, which is often
+	/// MAUI's (XAML, a binding): it is caught and logged, the change goes on and applies the source, and once the change has ended the first of
+	/// these exceptions is reported through MediaFailed, without setting <see cref="CurrentState"/> to <see cref="MediaElementState.Failed"/> (see
+	/// <see cref="MediaFailed(MediaFailedEventArgs)"/>). The events that the player raises afterwards, for example MediaOpened once the media is
+	/// ready to play, are not part of the change.
 	/// </para>
 	/// </remarks>
 	MediaSource? Source { get; set; }
@@ -157,6 +157,18 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// <summary>
 	/// Occurs when the media has been loaded and is ready to play.
 	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// The player raises it once per source, the first time it has loaded the media and is ready to play it. It is not part of the change of
+	/// <see cref="Source"/>, so an exception that a handler throws is not reported through <see cref="MediaFailed(MediaFailedEventArgs)"/>. On
+	/// Android, iOS and Mac Catalyst it is logged, and the media stays open.
+	/// </para>
+	/// <para>
+	/// On Android, media that failed to load can still open: a later Play() loads it again, so MediaOpened can follow MediaFailed for the
+	/// same source. A Stop() before the media opens delays MediaOpened until a later Play() has loaded it, except while CurrentState is still
+	/// Opening (the image of MetadataArtworkUrl downloads): the media then opens once the download ends.
+	/// </para>
+	/// </remarks>
 	void MediaOpened();
 
 	/// <summary>
