@@ -407,7 +407,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 		Stream processedImage;
 		try
 		{
-			processedImage = await Task.Run(() => effect.ApplyPhotoEffect(imageData), token)
+			processedImage = await effect.ApplyPhotoEffectAsync(imageData, token)
 				?? throw new CameraException("The camera effect did not return a photo.");
 		}
 		catch (Exception exception)

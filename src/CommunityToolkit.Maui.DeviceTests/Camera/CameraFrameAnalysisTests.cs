@@ -23,8 +23,7 @@ public class CameraFrameAnalysisTests : CameraHandlerTestBase
 	[InlineData(CameraFrameFormat.Bgra8888)]
 	public async Task DeliversFramesWithValidRowsAfterStopAndRestart(CameraFrameFormat format)
 	{
-		var scenario = new RecordingScenario { PreferredFormat = format };
-		await RunWithScenarioAsync(scenario, async (manager, previewStartedTask, token) =>
+		await RunWithScenarioAsync(format, async (manager, scenario, previewStartedTask, token) =>
 		{
 			await previewStartedTask.WaitAsync(token);
 			AssertFrame(await scenario.FrameTask.WaitAsync(token), format);
@@ -43,8 +42,7 @@ public class CameraFrameAnalysisTests : CameraHandlerTestBase
 	[Fact]
 	public async Task UnsupportedFormatLeavesPreviewAvailable()
 	{
-		var scenario = new RecordingScenario { PreferredFormat = CameraFrameFormat.Unknown };
-		await RunWithScenarioAsync(scenario, async (manager, previewStartedTask, token) =>
+		await RunWithScenarioAsync(CameraFrameFormat.Unknown, async (manager, scenario, previewStartedTask, token) =>
 		{
 			await previewStartedTask.WaitAsync(token);
 			Assert.False(scenario.FrameTask.IsCompleted);
@@ -57,8 +55,8 @@ public class CameraFrameAnalysisTests : CameraHandlerTestBase
 	[Fact]
 	public async Task RecordingDetachesAnalysisAndStoppingRecordingRestoresIt()
 	{
-		var scenario = new RecordingScenario();
-		await RunWithScenarioAsync(scenario, async (manager, _, token) =>
+		RequireVideoRecording();
+		await RunWithScenarioAsync(CameraFrameFormat.Gray8, async (manager, scenario, _, token) =>
 		{
 			AssertFrame(await scenario.FrameTask.WaitAsync(token), CameraFrameFormat.Gray8);
 
@@ -75,7 +73,7 @@ public class CameraFrameAnalysisTests : CameraHandlerTestBase
 	}
 #endif
 
-	async Task RunWithScenarioAsync(RecordingScenario scenario, Func<CameraManager, Task, CancellationToken, Task> verifyScenario,
+	async Task RunWithScenarioAsync(CameraFrameFormat format, Func<CameraManager, RecordingScenario, Task, CancellationToken, Task> verifyScenario,
 		bool includeRecordAudio = false)
 	{
 		SetupBuilder();
@@ -87,11 +85,13 @@ public class CameraFrameAnalysisTests : CameraHandlerTestBase
 			await RequireCameraAsync(session.Provider, timeout.Token);
 			await session.ConnectAsync(timeout.Token).WaitAsync(timeout.Token);
 			Assert.True(session.LoadedCount > 0, "The camera preview did not start.");
-			await verifyScenario(session.Manager, Task.CompletedTask, timeout.Token);
-		}, createView: () => new CameraView { Scenario = scenario });
+			var scenario = Assert.IsType<RecordingScenario>(session.View.Scenario);
+			await verifyScenario(session.Manager, scenario, Task.CompletedTask, timeout.Token);
+		}, createView: () => new CameraView { Scenario = new RecordingScenario { PreferredFormat = format } });
 #else
 		await InvokeOnMainThreadAsync(async () =>
 		{
+			var scenario = new RecordingScenario { PreferredFormat = format };
 			using var view = new CameraView { Scenario = scenario };
 			using var provider = new CameraProvider();
 			await RequireCameraAsync(provider, timeout.Token);
@@ -99,7 +99,7 @@ public class CameraFrameAnalysisTests : CameraHandlerTestBase
 			using var manager = new CameraManager(MauiContext, view, provider, () => previewStarted.TrySetResult());
 			manager.CreatePlatformView();
 			await manager.ConnectCamera(timeout.Token);
-			await verifyScenario(manager, previewStarted.Task, timeout.Token);
+			await verifyScenario(manager, scenario, previewStarted.Task, timeout.Token);
 		});
 #endif
 	}

@@ -5,6 +5,8 @@ namespace CommunityToolkit.Maui.Core;
 /// without attaching to the native session. This contract applies to still photos.</remarks>
 public abstract class CameraEffectScenario : CameraScenario
 {
+	readonly SemaphoreSlim photoEffectSemaphore = new(1, 1);
+
 	/// <summary>Applies the effect to an encoded camera image.</summary>
 	/// <param name="photo">The readable, encoded photo stream at the beginning of the image. The caller owns this stream.</param>
 	/// <returns>A readable stream positioned at the beginning of the encoded result. Return <paramref name="photo"/>
@@ -12,4 +14,17 @@ public abstract class CameraEffectScenario : CameraScenario
 	/// <remarks>This method runs on a background thread. Use the input stream only for the
 	/// duration of the call and leave it open. An exception fails the photo capture.</remarks>
 	public abstract Stream ApplyPhotoEffect(Stream photo);
+
+	internal async Task<Stream> ApplyPhotoEffectAsync(Stream photo, CancellationToken token)
+	{
+		await photoEffectSemaphore.WaitAsync(token).ConfigureAwait(false);
+		try
+		{
+			return await Task.Run(() => ApplyPhotoEffect(photo), token).ConfigureAwait(false);
+		}
+		finally
+		{
+			photoEffectSemaphore.Release();
+		}
+	}
 }

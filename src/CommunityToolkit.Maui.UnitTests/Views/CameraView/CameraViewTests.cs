@@ -57,6 +57,58 @@ public class CameraViewTests : BaseViewTest
 		Assert.Same(current, await second);
 	}
 
+	[Fact]
+	public async Task CanceledCaptureKeepsItsEffectExclusiveUntilItReturns()
+	{
+		using var cancellation = new CancellationTokenSource();
+		using var releaseFirstEffect = new ManualResetEventSlim();
+		var firstEffectStartedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var isFirstEffectRunning = 0;
+		var didEffectsOverlap = false;
+		using var firstPhoto = new MemoryStream([1]);
+		using var secondPhoto = new MemoryStream([2]);
+		cameraView.Scenario = new PhotoEffect(photo =>
+		{
+			if (ReferenceEquals(photo, firstPhoto))
+			{
+				Volatile.Write(ref isFirstEffectRunning, 1);
+				firstEffectStartedSource.TrySetResult();
+				releaseFirstEffect.Wait(TestContext.Current.CancellationToken);
+				Volatile.Write(ref isFirstEffectRunning, 0);
+			}
+			else
+			{
+				didEffectsOverlap = Volatile.Read(ref isFirstEffectRunning) != 0;
+			}
+
+			return photo;
+		});
+
+		try
+		{
+			var firstTask = cameraView.CaptureImage(_ => Deliver(firstPhoto), cancellation.Token);
+			await firstEffectStartedSource.Task.WaitAsync(TestContext.Current.CancellationToken);
+			cancellation.Cancel();
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstTask);
+
+			var secondTask = cameraView.CaptureImage(_ => Deliver(secondPhoto), TestContext.Current.CancellationToken);
+			Assert.False(secondTask.IsCompleted);
+			releaseFirstEffect.Set();
+			Assert.Same(secondPhoto, await secondTask);
+			Assert.False(didEffectsOverlap);
+		}
+		finally
+		{
+			releaseFirstEffect.Set();
+		}
+
+		ValueTask Deliver(Stream photo)
+		{
+			((ICameraView)cameraView).OnMediaCaptured(photo);
+			return ValueTask.CompletedTask;
+		}
+	}
+
 	sealed class PassthroughPhotoEffect : CameraEffectScenario
 	{
 		public override Stream ApplyPhotoEffect(Stream photo) => photo;

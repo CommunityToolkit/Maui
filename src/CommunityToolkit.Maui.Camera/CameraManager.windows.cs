@@ -17,6 +17,7 @@ partial class CameraManager
 	MediaFrameSource? frameSource;
 	LowLagMediaRecording? mediaRecording;
 	Stream? videoCaptureStream;
+	readonly SemaphoreSlim scenarioAttachmentSemaphore = new(1, 1);
 	IDisposable? scenarioAttachment;
 	CameraScenario? attachedScenario;
 	CancellationTokenSource? scenarioAttachmentCancellation;
@@ -399,7 +400,15 @@ partial class CameraManager
 
 		if (scenario is FrameAnalysisCameraScenario or PlatformCameraScenario)
 		{
-			await AttachScenarioAsync(startedMediaCapture, scenario, token);
+			try
+			{
+				await AttachScenarioAsync(startedMediaCapture, scenario, token);
+			}
+			catch (OperationCanceledException) when (token.IsCancellationRequested)
+			{
+				// The start still owns cleanup if it was canceled waiting for the previous attachment.
+			}
+
 			if (token.IsCancellationRequested)
 			{
 				if (OwnsThePreview())
@@ -474,6 +483,24 @@ partial class CameraManager
 	}
 
 	async Task AttachScenarioAsync(MediaCapture capture, CameraScenario scenario, CancellationToken token)
+	{
+		// A stopped session can finish native attachment after its replacement has opened the camera.
+		// Wait for its cleanup before invoking lifecycle hooks for another attachment.
+		await scenarioAttachmentSemaphore.WaitAsync(token);
+		try
+		{
+			if (ReferenceEquals(capture, mediaCapture))
+			{
+				await AttachScenarioToCurrentCaptureAsync(capture, scenario, token);
+			}
+		}
+		finally
+		{
+			scenarioAttachmentSemaphore.Release();
+		}
+	}
+
+	async Task AttachScenarioToCurrentCaptureAsync(MediaCapture capture, CameraScenario scenario, CancellationToken token)
 	{
 		var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
 		scenarioAttachmentCancellation = cancellation;

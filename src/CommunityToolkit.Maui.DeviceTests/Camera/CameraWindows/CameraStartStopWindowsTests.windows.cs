@@ -1189,6 +1189,60 @@ public class CameraStartStopWindowsTests : CameraHandlerTestBase
 		});
 	}
 
+	[Fact]
+	public async Task RestartWaitsForThePreviousAttachmentToDetach()
+	{
+		await RunAsync(async (scope, mediaFoundation, _) =>
+		{
+			using var deadline = new CancellationTokenSource(timeout);
+			var scenario = new RestartedScenario(deadline.Token);
+			scope.View.Scenario = scenario;
+
+			var firstStartTask = scope.Manager.StartCameraPreview(deadline.Token);
+			var firstResolution = await OpenTheCameraOfTheLatestStartAsync(mediaFoundation);
+			firstResolution.Answer.SetResult(true);
+			await scenario.FirstAttachmentStartedTask.WaitAsync(deadline.Token);
+
+			scope.Manager.StopCameraPreview();
+			var restartedTask = scope.Manager.StartCameraPreview(deadline.Token);
+			var restartedResolution = await OpenTheCameraOfTheLatestStartAsync(mediaFoundation);
+			restartedResolution.Answer.SetResult(true);
+			await Task.Yield();
+
+			scenario.CompleteFirstAttachment();
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstStartTask);
+			await restartedTask.WaitAsync(deadline.Token);
+			Assert.Equal(new[] { "attach", "detach", "attach" }, scenario.Calls);
+			scope.Manager.StopCameraPreview();
+			Assert.Equal(new[] { "attach", "detach", "attach", "detach" }, scenario.Calls);
+		});
+	}
+
+	sealed partial class RestartedScenario(CancellationToken deadlineToken) : PlatformCameraScenario
+	{
+		readonly TaskCompletionSource firstAttachmentStartedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		readonly TaskCompletionSource firstAttachmentFinishedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		public List<string> Calls { get; } = [];
+		public Task FirstAttachmentStartedTask => firstAttachmentStartedSource.Task;
+
+		public override void OnAttached() => Calls.Add("attach");
+
+		public override async Task<IDisposable?> OnAttached(MediaCapture mediaCapture, CancellationToken token = default)
+		{
+			if (firstAttachmentStartedSource.TrySetResult())
+			{
+				await firstAttachmentFinishedSource.Task.WaitAsync(deadlineToken);
+			}
+
+			return null;
+		}
+
+		public override void OnDetached() => Calls.Add("detach");
+
+		public void CompleteFirstAttachment() => firstAttachmentFinishedSource.TrySetResult();
+	}
+
 	sealed class WaitingScenario : PlatformCameraScenario
 	{
 		readonly TaskCompletionSource attachmentStartedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);

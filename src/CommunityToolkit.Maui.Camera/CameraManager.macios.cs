@@ -33,6 +33,7 @@ partial class CameraManager
 
 	AVCaptureVideoOrientation videoOrientation;
 	AVCaptureMovieFileOutput? videoOutput;
+	bool isAnalysisPausedForRecording;
 	AVCaptureDeviceRotationCoordinator? rotationCoordinator;
 	AVCaptureMovieFileOutputRecordingDelegate? videoRecordingDelegate;
 	string? videoRecordingFileName;
@@ -411,6 +412,13 @@ partial class CameraManager
 				? new FrameAnalysisAdapter(processor)
 				: (PlatformCameraScenario)scenario;
 			var output = activeScenario.Output;
+			if (videoOutput is not null && IsAnalysisIncompatibleWithRecording(output))
+			{
+				isAnalysisPausedForRecording = true;
+				DetachScenario();
+				return;
+			}
+
 			if (!session.CanAddOutput(output))
 			{
 				throw new CameraException("The capture session does not support the requested analysis output.");
@@ -426,6 +434,10 @@ partial class CameraManager
 			Trace.TraceWarning($"Camera analysis is unavailable for this session: {exception}");
 		}
 	}
+
+	// Older iOS sessions cannot keep both the video-data and movie-file output connections active.
+	static bool IsAnalysisIncompatibleWithRecording(AVCaptureOutput? output) =>
+		OperatingSystem.IsIOS() && !OperatingSystem.IsIOSVersionAtLeast(16) && output is AVCaptureVideoDataOutput;
 
 	void DetachScenario()
 	{
@@ -594,6 +606,12 @@ partial class CameraManager
 
 			try
 			{
+				if (IsAnalysisIncompatibleWithRecording(scenarioOutput))
+				{
+					isAnalysisPausedForRecording = true;
+					DetachScenario();
+				}
+
 				videoOutput = new AVCaptureMovieFileOutput();
 
 				if (!captureSession.CanAddOutput(videoOutput))
@@ -824,7 +842,7 @@ partial class CameraManager
 
 		// A configuration block makes the running session reconfigure, which a release of a recording that never added anything (a start
 		// that failed before the movie output was added) must not cause
-		if (captureSession is not null && (expectedState is null || audioInput is not null || videoOutput is not null))
+		if (captureSession is not null && (expectedState is null || audioInput is not null || videoOutput is not null || isAnalysisPausedForRecording))
 		{
 			captureSession.BeginConfiguration();
 
@@ -840,6 +858,16 @@ partial class CameraManager
 				{
 					captureSession.RemoveOutput(videoOutput);
 					videoOutput.Dispose();
+					videoOutput = null;
+				}
+
+				if (isAnalysisPausedForRecording)
+				{
+					isAnalysisPausedForRecording = false;
+					if (!isDisposed && isInitialized && captureSession.Running && !isSessionStartedForTheRecording)
+					{
+						AttachScenario(captureSession);
+					}
 				}
 			}
 			finally
