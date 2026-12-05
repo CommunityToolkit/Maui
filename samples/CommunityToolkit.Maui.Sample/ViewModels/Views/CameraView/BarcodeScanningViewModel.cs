@@ -8,7 +8,11 @@ public abstract partial class BarcodeScanningViewModel(ICameraProvider cameraPro
 {
 	[ObservableProperty]
 	public partial string? DetectedCode { get; set; }
-	
+
+	internal Task RefreshCameras(CancellationToken token) => cameraProvider.AvailableCameras is null
+		? cameraProvider.RefreshAvailableCameras(token)
+		: Task.CompletedTask;
+
 	[RelayCommand]
 	void OnCodeDetected(string? code)
 	{
@@ -19,6 +23,4 @@ public abstract partial class BarcodeScanningViewModel(ICameraProvider cameraPro
 
 		DetectedCode = code;
 	}
-	
-	internal Task RefreshCameras(CancellationToken token) => cameraProvider.RefreshAvailableCameras(token);
 }

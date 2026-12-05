@@ -26,21 +26,34 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 			throw new NotSupportedException($"Camera analysis does not support {format}.");
 		}
 
-		// WinRT may complete creation even when the session has stopped. Take ownership before checking cancellation.
 		var subtype = source.CurrentFormat?.Subtype;
 		var matchesSource = subtype == MediaEncodingSubtypes.Bgra8
 			|| (format is CameraFrameFormat.Gray8 && subtype == MediaEncodingSubtypes.Nv12);
 		// Asking for an output subtype makes MediaFrameReader copy frames, including when the subtype matches.
-		var reader = matchesSource
-			? await capture.CreateFrameReaderAsync(source)
-			: await capture.CreateFrameReaderAsync(source, MediaEncodingSubtypes.Bgra8);
+		var creationTask = (matchesSource
+			? capture.CreateFrameReaderAsync(source)
+			: capture.CreateFrameReaderAsync(source, MediaEncodingSubtypes.Bgra8)).AsTask();
+		MediaFrameReader reader;
+		try
+		{
+			reader = await creationTask.WaitAsync(token);
+		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
+		{
+			// Native creation can still return a reader after a canceled wait.
+			_ = DisposeLateReaderAsync(creationTask);
+			throw;
+		}
+
 		var analysis = new FrameAnalysisAdapter(processor, reader, format);
+		Task<MediaFrameReaderStartStatus>? startTask = null;
 		try
 		{
 			token.ThrowIfCancellationRequested();
 			reader.AcquisitionMode = MediaFrameReaderAcquisitionMode.Realtime;
 			reader.FrameArrived += analysis.OnFrameArrived;
-			var status = await reader.StartAsync();
+			startTask = reader.StartAsync().AsTask();
+			var status = await startTask.WaitAsync(token);
 			token.ThrowIfCancellationRequested();
 			if (status is not MediaFrameReaderStartStatus.Success)
 			{
@@ -49,6 +62,12 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 
 			return analysis;
 		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested && startTask is not null)
+		{
+			// Closing the reader can wait for native startup. Leave that cleanup to a continuation.
+			_ = analysis.DisposeAfterStartupAsync(startTask);
+			throw;
+		}
 		catch
 		{
 			analysis.Dispose();
@@ -56,13 +75,53 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 		}
 	}
 
+	static async Task DisposeLateReaderAsync(Task<MediaFrameReader> creationTask)
+	{
+		try
+		{
+			using var reader = await creationTask.ConfigureAwait(false);
+		}
+		catch (Exception exception)
+		{
+			Trace.TraceWarning($"Unable to release a canceled camera frame reader: {exception}");
+		}
+	}
+
 	public void Dispose()
 	{
-		if (Interlocked.Exchange(ref stopped, 1) == 0)
+		if (TryStopFrameDelivery())
 		{
-			reader.FrameArrived -= OnFrameArrived;
 			reader.Dispose();
 		}
+	}
+
+	async Task DisposeAfterStartupAsync(Task<MediaFrameReaderStartStatus> startTask)
+	{
+		try
+		{
+			if (TryStopFrameDelivery())
+			{
+				using (reader)
+				{
+					await startTask.ConfigureAwait(false);
+				}
+			}
+		}
+		catch (Exception exception)
+		{
+			Trace.TraceWarning($"Unable to release a canceled camera frame reader: {exception}");
+		}
+	}
+
+	bool TryStopFrameDelivery()
+	{
+		if (Interlocked.Exchange(ref stopped, 1) != 0)
+		{
+			return false;
+		}
+
+		reader.FrameArrived -= OnFrameArrived;
+		return true;
 	}
 
 	unsafe void OnFrameArrived(MediaFrameReader sender, MediaFrameArrivedEventArgs args)

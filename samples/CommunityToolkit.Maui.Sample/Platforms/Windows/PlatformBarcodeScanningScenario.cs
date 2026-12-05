@@ -46,6 +46,9 @@ public partial class PlatformBarcodeScanningScenario
 			}
 		};
 
+		byte[] pixels = [];
+		Windows.Storage.Streams.Buffer? buffer;
+
 		int processing;
 		int stopped;
 
@@ -86,8 +89,13 @@ public partial class PlatformBarcodeScanningScenario
 					return;
 				}
 
-				var pixels = new byte[checked(bitmap.PixelWidth * bitmap.PixelHeight * 4)];
-				var buffer = new Windows.Storage.Streams.Buffer((uint)pixels.Length) { Length = (uint)pixels.Length };
+				var pixelLength = checked(bitmap.PixelWidth * bitmap.PixelHeight * 4);
+				if (buffer is null || pixels.Length != pixelLength)
+				{
+					pixels = new byte[pixelLength];
+					buffer = new Windows.Storage.Streams.Buffer((uint)pixelLength) { Length = (uint)pixelLength };
+				}
+
 				bitmap.CopyToBuffer(buffer);
 				using var dataReader = DataReader.FromBuffer(buffer);
 				dataReader.ReadBytes(pixels);

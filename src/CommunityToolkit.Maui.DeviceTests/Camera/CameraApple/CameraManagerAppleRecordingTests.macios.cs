@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using AVFoundation;
 using CommunityToolkit.Maui.Core;
 using Foundation;
@@ -17,6 +18,51 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 
 	// Generous for a scripted AVFoundation, and short enough that a start that waits for an answer that never comes fails the test instead of the run
 	static readonly TimeSpan startTimeout = TimeSpan.FromSeconds(5);
+
+	[Fact]
+	public async Task FailedRecordingLeavesFrameAnalysisAttached()
+	{
+		await RunAsync(async recording =>
+		{
+			recording.Scope.Access.IsInitialized = true;
+			recording.Session.RejectsMovieOutput = true;
+			var scenario = new CountingFrameScenario();
+			recording.Scope.View.Scenario = scenario;
+			AttachScenario(recording.Scope.Manager, recording.Session);
+			var oldOutput = Assert.Single(recording.Session.Outputs);
+
+			using var stream = new MemoryStream();
+			await Assert.ThrowsAsync<CameraException>(() => recording.Scope.Manager.StartVideoRecording(stream, CancellationToken.None));
+
+			var pausesAnalysis = OperatingSystem.IsIOS() && !OperatingSystem.IsIOSVersionAtLeast(16);
+			Assert.Equal(pausesAnalysis ? 2 : 1, scenario.AttachCount);
+			Assert.Equal(pausesAnalysis ? 1 : 0, scenario.DetachCount);
+			var output = Assert.IsType<AVCaptureVideoDataOutput>(Assert.Single(recording.Session.Outputs));
+			if (pausesAnalysis)
+			{
+				Assert.NotSame(oldOutput, output);
+			}
+			else
+			{
+				Assert.Same(oldOutput, output);
+			}
+		});
+	}
+
+	[UnsafeAccessor(UnsafeAccessorKind.Method)]
+	static extern void AttachScenario(CameraManager manager, AVCaptureSession session);
+
+	sealed class CountingFrameScenario : FrameAnalysisCameraScenario
+	{
+		public int AttachCount { get; private set; }
+		public int DetachCount { get; private set; }
+
+		public override void OnAttached() => AttachCount++;
+		public override void OnDetached() => DetachCount++;
+		public override void OnFrameReceived(CameraFrame frame)
+		{
+		}
+	}
 
 	[Fact]
 	public async Task StartVideoRecordingWithoutCameraPermissionThrowsCameraExceptionBeforeTouchingTheSession()

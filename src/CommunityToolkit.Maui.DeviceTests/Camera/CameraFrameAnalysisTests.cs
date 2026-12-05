@@ -73,6 +73,39 @@ public class CameraFrameAnalysisTests : CameraHandlerTestBase
 	}
 #endif
 
+#if IOS || MACCATALYST
+	[Fact]
+	public async Task RecordingPausesAnalysisOnlyOnOlderIOS()
+	{
+		await AppleCameraEnvironment.SkipUnlessCaptureSessionsStartPromptlyAsync();
+		var microphoneStatus = AVFoundation.AVCaptureDevice.GetAuthorizationStatus(AVFoundation.AVAuthorizationMediaType.Audio);
+		DeviceTestCapabilities.Require(DeviceTestCapabilities.MicrophonePermission, microphoneStatus is AVFoundation.AVAuthorizationStatus.Authorized,
+			"Needs microphone permission to record without a prompt.");
+
+		await RunWithScenarioAsync(CameraFrameFormat.Gray8, async (manager, scenario, _, token) =>
+		{
+			AssertFrame(await scenario.FrameTask.WaitAsync(token), CameraFrameFormat.Gray8);
+			using var recording = new MemoryStream();
+			await manager.StartVideoRecording(recording, token);
+
+			var pausesAnalysis = OperatingSystem.IsIOS() && !OperatingSystem.IsIOSVersionAtLeast(16);
+			Assert.Equal(pausesAnalysis ? 1 : 0, scenario.DetachCount);
+			if (!pausesAnalysis)
+			{
+				AssertFrame(await scenario.WaitForNextFrameAsync(token), CameraFrameFormat.Gray8);
+			}
+
+			var movieOutput = new CameraManagerAccessor(manager).VideoOutput ?? throw new InvalidOperationException("No movie output.");
+			await AssertHelpers.AssertEventually(() => movieOutput.Recording && movieOutput.RecordedDuration.Seconds > 0.3,
+				timeout: 10000, message: "The movie output did not start recording.");
+			await manager.StopVideoRecording(token);
+			Assert.Equal(pausesAnalysis ? 2 : 1, scenario.AttachCount);
+			AssertFrame(await scenario.WaitForNextFrameAsync(token), CameraFrameFormat.Gray8);
+			manager.StopCameraPreview();
+		});
+	}
+#endif
+
 	async Task RunWithScenarioAsync(CameraFrameFormat format, Func<CameraManager, RecordingScenario, Task, CancellationToken, Task> verifyScenario,
 		bool includeRecordAudio = false)
 	{
@@ -130,6 +163,15 @@ public class CameraFrameAnalysisTests : CameraHandlerTestBase
 		public Task<FrameDetails> FrameTask => Volatile.Read(ref frameSource).Task;
 		public int AttachCount { get; private set; }
 		public int DetachCount { get; private set; }
+
+#if IOS || MACCATALYST
+		public Task<FrameDetails> WaitForNextFrameAsync(CancellationToken token)
+		{
+			var nextFrameSource = new TaskCompletionSource<FrameDetails>(TaskCreationOptions.RunContinuationsAsynchronously);
+			Volatile.Write(ref frameSource, nextFrameSource);
+			return nextFrameSource.Task.WaitAsync(token);
+		}
+#endif
 
 		public override void OnAttached()
 		{

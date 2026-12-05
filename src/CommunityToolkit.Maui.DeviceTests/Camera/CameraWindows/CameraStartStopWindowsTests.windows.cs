@@ -9,7 +9,7 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // preparations of the manager when the test says so: a StopCameraPreview, or another start, lands while a start waits for Media Foundation.
 [Category(TestCategory.CameraWindows)]
 [Collection(TestCollections.DisableParallelization)]
-public class CameraStartStopWindowsTests : CameraHandlerTestBase
+public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 {
 	static readonly TimeSpan timeout = TimeSpan.FromSeconds(10);
 
@@ -1163,6 +1163,7 @@ public class CameraStartStopWindowsTests : CameraHandlerTestBase
 			using var cancellation = new CancellationTokenSource(timeout);
 			var scenario = new WaitingScenario();
 			scope.View.Scenario = scenario;
+			scope.View.SelectedCamera = CreateCamera("scenario-device", WindowsCameraEnvironment.CreateJpegProperties(640, 480));
 			var startTask = scope.Manager.StartCameraPreview(cancellation.Token);
 			var resolution = await OpenTheCameraOfTheLatestStartAsync(mediaFoundation);
 			resolution.Answer.SetResult(true);
@@ -1178,12 +1179,14 @@ public class CameraStartStopWindowsTests : CameraHandlerTestBase
 				scenario.CompleteAttachment();
 				await startTask;
 				Assert.False(scenario.AttachmentToken.IsCancellationRequested);
+				Assert.Equal(0, scenario.Registration.DisposeCount);
 				scope.Manager.StopCameraPreview();
 			}
 
 			Assert.True(scenario.AttachmentToken.IsCancellationRequested);
 			Assert.Equal(1, scenario.AttachCount);
 			Assert.Equal(1, scenario.DetachCount);
+			Assert.Equal(cancelDuringAttachment ? 0 : 1, scenario.Registration.DisposeCount);
 			Assert.Null(scope.Access.MediaCapture);
 			Assert.False(scope.Access.IsInitialized);
 		});
@@ -1197,6 +1200,7 @@ public class CameraStartStopWindowsTests : CameraHandlerTestBase
 			using var deadline = new CancellationTokenSource(timeout);
 			var scenario = new RestartedScenario(deadline.Token);
 			scope.View.Scenario = scenario;
+			scope.View.SelectedCamera = CreateCamera("scenario-device", WindowsCameraEnvironment.CreateJpegProperties(640, 480));
 
 			var firstStartTask = scope.Manager.StartCameraPreview(deadline.Token);
 			var firstResolution = await OpenTheCameraOfTheLatestStartAsync(mediaFoundation);
@@ -1213,8 +1217,12 @@ public class CameraStartStopWindowsTests : CameraHandlerTestBase
 			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstStartTask);
 			await restartedTask.WaitAsync(deadline.Token);
 			Assert.Equal(new[] { "attach", "detach", "attach" }, scenario.Calls);
+			Assert.Equal(1, scenario.FirstRegistration.DisposeCount);
+			Assert.Equal(0, scenario.RestartedRegistration.DisposeCount);
 			scope.Manager.StopCameraPreview();
 			Assert.Equal(new[] { "attach", "detach", "attach", "detach" }, scenario.Calls);
+			Assert.Equal(1, scenario.FirstRegistration.DisposeCount);
+			Assert.Equal(1, scenario.RestartedRegistration.DisposeCount);
 		});
 	}
 
@@ -1224,6 +1232,8 @@ public class CameraStartStopWindowsTests : CameraHandlerTestBase
 		readonly TaskCompletionSource firstAttachmentFinishedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		public List<string> Calls { get; } = [];
+		public ScenarioRegistration FirstRegistration { get; } = new();
+		public ScenarioRegistration RestartedRegistration { get; } = new();
 		public Task FirstAttachmentStartedTask => firstAttachmentStartedSource.Task;
 
 		public override void OnAttached() => Calls.Add("attach");
@@ -1233,9 +1243,10 @@ public class CameraStartStopWindowsTests : CameraHandlerTestBase
 			if (firstAttachmentStartedSource.TrySetResult())
 			{
 				await firstAttachmentFinishedSource.Task.WaitAsync(deadlineToken);
+				return FirstRegistration;
 			}
 
-			return null;
+			return RestartedRegistration;
 		}
 
 		public override void OnDetached() => Calls.Add("detach");
@@ -1243,11 +1254,12 @@ public class CameraStartStopWindowsTests : CameraHandlerTestBase
 		public void CompleteFirstAttachment() => firstAttachmentFinishedSource.TrySetResult();
 	}
 
-	sealed class WaitingScenario : PlatformCameraScenario
+	sealed partial class WaitingScenario : PlatformCameraScenario
 	{
 		readonly TaskCompletionSource attachmentStartedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		readonly TaskCompletionSource attachmentFinishedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+		public ScenarioRegistration Registration { get; } = new();
 		public CancellationToken AttachmentToken { get; private set; }
 		public Task AttachmentStartedTask => attachmentStartedSource.Task;
 		public int AttachCount { get; private set; }
@@ -1260,12 +1272,19 @@ public class CameraStartStopWindowsTests : CameraHandlerTestBase
 			AttachmentToken = token;
 			attachmentStartedSource.TrySetResult();
 			await attachmentFinishedSource.Task.WaitAsync(token);
-			return null;
+			return Registration;
 		}
 
 		public override void OnDetached() => DetachCount++;
 
 		public void CompleteAttachment() => attachmentFinishedSource.TrySetResult();
+	}
+
+	sealed partial class ScenarioRegistration : IDisposable
+	{
+		public int DisposeCount { get; private set; }
+
+		public void Dispose() => DisposeCount++;
 	}
 
 	static async Task<WindowsScriptedMediaFoundation.Request<bool>> OpenTheCameraOfTheLatestStartAsync(WindowsScriptedMediaFoundation mediaFoundation)

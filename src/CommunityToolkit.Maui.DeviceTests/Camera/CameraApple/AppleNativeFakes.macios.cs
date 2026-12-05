@@ -524,6 +524,8 @@ sealed class FakeCaptureSession : AVCaptureSession
 
 	public bool CanAddOutputResult { get; set; } = true;
 
+	public bool RejectsMovieOutput { get; set; }
+
 	// AVFoundation raises NSInvalidArgumentException for an input or output that the session cannot take, and NSGenericException for
 	// stopRunning between beginConfiguration and commitConfiguration, which the binding surfaces as ObjCException.
 	public Dictionary<string, Exception> Failures { get; } = [];
@@ -563,7 +565,7 @@ sealed class FakeCaptureSession : AVCaptureSession
 
 	public override bool CanAddInput(AVCaptureInput input) => CanAddInputResult;
 
-	public override bool CanAddOutput(AVCaptureOutput output) => CanAddOutputResult;
+	public override bool CanAddOutput(AVCaptureOutput output) => CanAddOutputResult && (!RejectsMovieOutput || output is not AVCaptureMovieFileOutput);
 
 	public override void AddInput(AVCaptureInput input)
 	{

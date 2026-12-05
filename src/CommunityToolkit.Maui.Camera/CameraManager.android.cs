@@ -1358,6 +1358,7 @@ partial class CameraManager
 
 	ICamera BindCamera(ProcessCameraProvider provider, CameraSelector cameraSelector, params UseCase[] useCases)
 	{
+		provider.UnbindAll();
 		return provider.BindToLifecycle((ILifecycleOwner)context, cameraSelector, useCases);
 	}
 

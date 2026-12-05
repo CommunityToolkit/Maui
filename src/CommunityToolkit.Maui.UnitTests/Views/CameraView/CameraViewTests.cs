@@ -57,7 +57,7 @@ public class CameraViewTests : BaseViewTest
 		Assert.Same(current, await second);
 	}
 
-	[Fact]
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task CanceledCaptureKeepsItsEffectExclusiveUntilItReturns()
 	{
 		using var cancellation = new CancellationTokenSource();

@@ -20,6 +20,7 @@ public class SharedBarcodeScanningScenario : FrameAnalysisCameraScenario
 
 	byte[] grayscale = [];
 	PlanarYUVLuminanceSource? luminance;
+	object? attachment;
 
 	/// <summary>
 	/// Backing BindableProperty for the <see cref="Command"/> property.
@@ -37,8 +38,20 @@ public class SharedBarcodeScanningScenario : FrameAnalysisCameraScenario
 	}
 
 	/// <inheritdoc/>
+	public override void OnAttached() => Volatile.Write(ref attachment, new object());
+
+	/// <inheritdoc/>
+	public override void OnDetached() => Volatile.Write(ref attachment, null);
+
+	/// <inheritdoc/>
 	public override void OnFrameReceived(CameraFrame frame)
 	{
+		var frameAttachment = Volatile.Read(ref attachment);
+		if (frameAttachment is null)
+		{
+			return;
+		}
+
 		if (luminance is null || luminance.Width != frame.Width || luminance.Height != frame.Height)
 		{
 			grayscale = new byte[checked(frame.Width * frame.Height)];
@@ -51,7 +64,7 @@ public class SharedBarcodeScanningScenario : FrameAnalysisCameraScenario
 		{
 			MainThread.BeginInvokeOnMainThread(() =>
 			{
-				if (Command is ICommand command && command.CanExecute(code))
+				if (ReferenceEquals(frameAttachment, Volatile.Read(ref attachment)) && Command is ICommand command && command.CanExecute(code))
 				{
 					command.Execute(code);
 				}
