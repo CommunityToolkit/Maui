@@ -2,14 +2,18 @@ using CommunityToolkit.Maui.Sample.ViewModels.Views;
 
 namespace CommunityToolkit.Maui.Sample.Pages.Views;
 
+/// <summary>Demonstrates barcode scanning using platform-native camera processing.</summary>
 public partial class PlatformSpecificBarcodeScanningPage : BasePage<PlatformSpecificBarcodeScanningViewModel>
 {
+	/// <summary>Initializes the platform-native camera processing barcode scanning page.</summary>
+	/// <param name="viewModel">The view model that receives detected barcodes.</param>
 	public PlatformSpecificBarcodeScanningPage(PlatformSpecificBarcodeScanningViewModel viewModel) : base(viewModel)
 	{
 		InitializeComponent();
 		Camera.Scenario = new PlatformBarcodeScanningScenario { Command = viewModel.CodeDetectedCommand };
 	}
 
+	/// <inheritdoc/>
 	protected override async void OnAppearing()
 	{
 		base.OnAppearing();

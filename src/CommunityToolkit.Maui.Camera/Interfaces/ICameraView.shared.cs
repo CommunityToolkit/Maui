@@ -71,7 +71,7 @@ public interface ICameraView : IView
 	bool IsBusy { get; internal set; }
 
 	/// <summary>
-	/// Gets the scenario to use when configuring the camera session.
+	/// Gets the scenario selected for preview analysis, native integration, or still-photo processing.
 	/// </summary>
 	CameraScenario? Scenario => null;
 
@@ -251,8 +251,8 @@ public interface ICameraView : IView
 	/// On Android, when CameraX cannot initialize (for example when the camera service lists fewer cameras than the device declares), the
 	/// exception in which CameraX reports it propagates to the caller (see <see cref="ICameraProvider.RefreshAvailableCameras(CancellationToken)"/>).
 	/// </remarks>
-	/// <param name="token"></param>
-	/// <returns></returns>
+	/// <param name="token">A token that cancels the wait for camera discovery.</param>
+	/// <returns>The cameras available on the current device.</returns>
 	ValueTask<IReadOnlyList<CameraInfo>> GetAvailableCameras(CancellationToken token);
 
 	/// <summary>

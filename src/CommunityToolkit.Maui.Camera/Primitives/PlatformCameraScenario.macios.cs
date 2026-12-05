@@ -2,13 +2,10 @@ using AVFoundation;
 
 namespace CommunityToolkit.Maui.Core;
 
-/// <summary>
-/// Apple based implementation of <see cref="PlatformCameraScenario"/>.
-/// </summary>
 public abstract partial class PlatformCameraScenario : CameraScenario
 {
 	/// <summary>
-	/// Gets the <see cref="AVCaptureOutput"/> for this scenario.
+	/// Gets the output to add to the capture session before calling the attachment hook.
 	/// </summary>
 	public abstract AVCaptureOutput Output { get; }
 }

@@ -10,8 +10,9 @@ public abstract class CameraScenario : BindableObject, IDisposable
 	}
 	
 	/// <summary>
-	/// Called before a session starts delivering camera frames to the scenario.
+	/// Called when a preview session prepares an analysis or platform scenario.
 	/// </summary>
+	/// <remarks>Use this hook to initialize session resources. Photo effects run per capture without attaching to a session.</remarks>
 	public virtual void OnAttached()
 	{
 	}
@@ -25,7 +26,7 @@ public abstract class CameraScenario : BindableObject, IDisposable
 	}
 
 	/// <summary>
-	/// Disposes the scenario.
+	/// Releases resources owned by the scenario.
 	/// </summary>
 	public void Dispose()
 	{
@@ -34,9 +35,9 @@ public abstract class CameraScenario : BindableObject, IDisposable
 	}
 
 	/// <summary>
-	/// Disposes the scenario.
+	/// Releases resources held by this scenario.
 	/// </summary>
-	/// <param name="disposing">Whether the scenario is being disposed.</param>
+	/// <param name="disposing"><see langword="true"/> to release managed resources.</param>
 	protected virtual void Dispose(bool disposing)
 	{
 	}

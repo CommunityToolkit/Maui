@@ -2,14 +2,18 @@ using CommunityToolkit.Maui.Sample.ViewModels.Views;
 
 namespace CommunityToolkit.Maui.Sample.Pages.Views;
 
+/// <summary>Demonstrates barcode scanning using shared frame analysis.</summary>
 public partial class SharedBarcodeScanningPage : BasePage<SharedBarcodeScanningViewModel>
 {
+	/// <summary>Initializes the shared frame analysis barcode scanning page.</summary>
+	/// <param name="viewModel">The view model that receives detected barcodes.</param>
 	public SharedBarcodeScanningPage(SharedBarcodeScanningViewModel viewModel) : base(viewModel)
 	{
 		InitializeComponent();
 		Camera.Scenario = new SharedBarcodeScanningScenario { Command = viewModel.CodeDetectedCommand };
 	}
 
+	/// <inheritdoc/>
 	protected override async void OnAppearing()
 	{
 		base.OnAppearing();

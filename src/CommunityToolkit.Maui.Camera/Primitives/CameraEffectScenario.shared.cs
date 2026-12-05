@@ -12,7 +12,9 @@ public abstract class CameraEffectScenario : CameraScenario
 	/// <returns>A readable stream positioned at the beginning of the encoded result. Return <paramref name="photo"/>
 	/// to deliver the original image, after rewinding it if needed. Ownership of a replacement stream passes to the caller.</returns>
 	/// <remarks>This method runs on a background thread. Use the input stream only for the
-	/// duration of the call and leave it open. An exception fails the photo capture.</remarks>
+	/// duration of the call and leave it open. The view serializes effect callbacks on the same instance.
+	/// If a caller cancels a capture while the effect is running, the effect can finish in the background.
+	/// An exception fails a capture that is still waiting for the result.</remarks>
 	public abstract Stream ApplyPhotoEffect(Stream photo);
 
 	internal async Task<Stream> ApplyPhotoEffectAsync(Stream photo, CancellationToken token)

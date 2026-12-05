@@ -313,13 +313,14 @@ public partial class CameraView : View, ICameraView, IDisposable
 
 #if ANDROID
 	/// <summary>
-	/// Set Extension Mode
+	/// Sets the CameraX extension mode for the selected camera.
 	/// </summary>
 	/// <remarks>
 	/// While the preview is stopped, a new mode binds the camera again: the camera turns on.
 	/// </remarks>
-	/// <param name="mode">mode</param>
-	/// <param name="token"></param>
+	/// <param name="mode">The CameraX extension mode to apply.</param>
+	/// <param name="token">A token that cancels applying the extension mode.</param>
+	/// <returns>A task that completes when the mode change has been handled.</returns>
 	public Task SetExtensionMode(int mode, CancellationToken token = default)
 	{
 		return Handler.CameraManager.SetExtensionMode(mode, token);

@@ -4,8 +4,11 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace CommunityToolkit.Maui.Sample.ViewModels.Views;
 
+/// <summary>Shares camera discovery and barcode result handling between the scanning pages.</summary>
+/// <param name="cameraProvider">The provider used to discover cameras.</param>
 public abstract partial class BarcodeScanningViewModel(ICameraProvider cameraProvider) : BaseViewModel
 {
+	/// <summary>Gets or sets the most recently detected barcode, or <see langword="null"/> before detection.</summary>
 	[ObservableProperty]
 	public partial string? DetectedCode { get; set; }
 

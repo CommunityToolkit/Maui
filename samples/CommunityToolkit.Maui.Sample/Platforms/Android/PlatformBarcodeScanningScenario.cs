@@ -10,8 +10,10 @@ public partial class PlatformBarcodeScanningScenario
 	BarcodeAnalyzer? analyzer;
 	IExecutorService? executor;
 
+	/// <inheritdoc/>
 	public override UseCase UseCase => analysis ?? throw new InvalidOperationException("Barcode scanning is not attached.");
 
+	/// <inheritdoc/>
 	public override void OnAttached(IExecutorService executor, ResolutionSelector? resolutionSelector)
 	{
 		var builder = new ImageAnalysis.Builder();
@@ -22,6 +24,7 @@ public partial class PlatformBarcodeScanningScenario
 		analysis.SetAnalyzer(executor, analyzer);
 	}
 
+	/// <inheritdoc/>
 	public override void OnDetached()
 	{
 		var previousAnalyzer = analyzer;
