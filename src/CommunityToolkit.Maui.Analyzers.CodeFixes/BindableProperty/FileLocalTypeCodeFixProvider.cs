@@ -8,15 +8,19 @@ using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Editing;
 
 namespace CommunityToolkit.Maui.Analyzers.BindableProperty;
 
 /// <summary>
-/// Fixes MCTSG019, MCTSG023, MCTSG028 and MCTSG029 by removing 'file' from the type that the generated code cannot see. A file-local type exists in one file only, so the type is always in the document of the diagnostic.
+/// Fixes MCTSG019, MCTSG023, MCTSG028 and MCTSG029 by removing 'file' from the type that the generated code cannot see, or by making it public when the generated public accessors of an attached property use it. A file-local type exists in one file only, so the type is always in the document of the diagnostic.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(FileLocalTypeCodeFixProvider)), Shared]
 public sealed class FileLocalTypeCodeFixProvider : CodeFixProvider
 {
+	static readonly Func<SyntaxNode, SyntaxGenerator, SyntaxNode> removeFile = static (declaration, _) => DeclarationModifiers.RemoveModifier((MemberDeclarationSyntax)declaration, SyntaxKind.FileKeyword);
+	static readonly Func<SyntaxNode, SyntaxGenerator, SyntaxNode> replaceFileWithPublic = static (declaration, _) => DeclarationModifiers.ReplaceModifier((MemberDeclarationSyntax)declaration, SyntaxKind.FileKeyword, SyntaxKind.PublicKeyword);
+
 	public override ImmutableArray<string> FixableDiagnosticIds { get; } =
 	[
 		BindablePropertyGeneratorDiagnostics.FileLocalAttachedPropertyHost.Id,
@@ -38,13 +42,19 @@ public sealed class FileLocalTypeCodeFixProvider : CodeFixProvider
 
 		foreach (var diagnostic in context.Diagnostics)
 		{
-			var declarations = FindFileLocalDeclarations(root, semanticModel, diagnostic, context.CancellationToken);
-			if (GetEquivalenceKey(diagnostic.Id) is not string equivalenceKey || declarations.Count is 0)
+			if (GetEquivalenceKey(diagnostic) is not string equivalenceKey)
 			{
 				continue;
 			}
 
-			var title = string.Format(CultureInfo.CurrentCulture, CodeFixResources.RemoveFileFromTypeTitle, GetTypeName(declarations[0]));
+			var declarations = FindDeclarationsToEdit(root, semanticModel, diagnostic, equivalenceKey, context.CancellationToken);
+			if (declarations.Count is 0)
+			{
+				continue;
+			}
+
+			var titleFormat = equivalenceKey is BindablePropertyEquivalenceKeys.MakeFileLocalAttachedPropertyTypePublic ? CodeFixResources.MakeAttachedPropertyTypePublicTitle : CodeFixResources.RemoveFileFromTypeTitle;
+			var title = string.Format(CultureInfo.CurrentCulture, titleFormat, GetTypeName(declarations[0]));
 			context.RegisterCodeFix(
 				CodeAction.Create(
 					title,
@@ -54,31 +64,52 @@ public sealed class FileLocalTypeCodeFixProvider : CodeFixProvider
 		}
 	}
 
-	static string? GetEquivalenceKey(string diagnosticId) => diagnosticId switch
+	static string? GetEquivalenceKey(Diagnostic diagnostic) => diagnostic.Id switch
 	{
 		"MCTSG019" => BindablePropertyEquivalenceKeys.RemoveFileFromHost,
 		"MCTSG023" => BindablePropertyEquivalenceKeys.RemoveFileFromCallbackType,
+		"MCTSG028" when IsPublicTypeNeeded(diagnostic) => BindablePropertyEquivalenceKeys.MakeFileLocalAttachedPropertyTypePublic,
 		"MCTSG028" => BindablePropertyEquivalenceKeys.RemoveFileFromAttachedPropertyType,
 		"MCTSG029" => BindablePropertyEquivalenceKeys.RemoveFileFromBindablePropertyHost,
 		_ => null
 	};
 
+	static bool IsPublicTypeNeeded(Diagnostic diagnostic) =>
+		diagnostic.Properties.TryGetValue(DiagnosticPropertyNames.SuggestedAccessModifier, out var accessModifier) && accessModifier is "Public";
+
 	static void ApplyFix(DocumentFixSession session, Diagnostic diagnostic)
 	{
-		if (!BindablePropertyEquivalenceKeys.IsKeyOfDiagnostic(session.EquivalenceKey, diagnostic.Id))
+		// An MCTSG028 diagnostic gets only the fix that suits it, so Fix All under one key skips the diagnostics that need the other fix.
+		if (!string.Equals(GetEquivalenceKey(diagnostic), session.EquivalenceKey, StringComparison.Ordinal))
 		{
 			return;
 		}
 
-		foreach (var declaration in FindFileLocalDeclarations(session.OriginalRoot, session.SemanticModel, diagnostic, session.CancellationToken))
+		var isTypeMadePublic = session.EquivalenceKey is BindablePropertyEquivalenceKeys.MakeFileLocalAttachedPropertyTypePublic;
+		foreach (var declaration in FindDeclarationsToEdit(session.OriginalRoot, session.SemanticModel, diagnostic, session.EquivalenceKey, session.CancellationToken))
 		{
 			if (session.TryMarkEdited(declaration))
 			{
-				session.Editor.ReplaceNode(declaration, static (node, _) => DeclarationModifiers.RemoveModifier((MemberDeclarationSyntax)node, SyntaxKind.FileKeyword));
+				session.Editor.ReplaceNode(declaration, isTypeMadePublic ? replaceFileWithPublic : removeFile);
 			}
 
 			AddPartialToTypesThatHoldTheDiagnostic(session, diagnostic, declaration);
 		}
+	}
+
+	static List<MemberDeclarationSyntax> FindDeclarationsToEdit(SyntaxNode root, SemanticModel semanticModel, Diagnostic diagnostic, string equivalenceKey, CancellationToken cancellationToken)
+	{
+		var declarations = FindFileLocalDeclarations(root, semanticModel, diagnostic, cancellationToken);
+		if (equivalenceKey is not BindablePropertyEquivalenceKeys.MakeFileLocalAttachedPropertyTypePublic || declarations.Count is 0)
+		{
+			return declarations;
+		}
+
+		return semanticModel.GetDeclaredSymbol(declarations[0], cancellationToken) is INamedTypeSymbol fileLocalType
+			&& PublicTypeExposure.FindAttachedPropertyType(root, semanticModel, diagnostic, cancellationToken) is ITypeSymbol attachedPropertyType
+			&& PublicTypeExposure.CanBeMadePublicForAttachedProperty(fileLocalType, attachedPropertyType)
+				? declarations
+				: [];
 	}
 
 	// The generator writes a partial declaration of the host and of each type around it, and C# rejects that (CS0260) when one of them is not partial.

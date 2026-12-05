@@ -23,6 +23,7 @@ static class BindablePropertyEquivalenceKeys
 	public const string RemoveFileFromHost = "MCTSG019:RemoveFile";
 	public const string RemoveFileFromCallbackType = "MCTSG023:RemoveFile";
 	public const string RemoveFileFromAttachedPropertyType = "MCTSG028:RemoveFile";
+	public const string MakeFileLocalAttachedPropertyTypePublic = "MCTSG028:MakeTypePublic";
 	public const string RemoveFileFromBindablePropertyHost = "MCTSG029:RemoveFile";
 	public const string UseObservableProperty = "MCTSG037:UseObservableProperty";
 

@@ -373,9 +373,8 @@ public sealed class AttachedBindablePropertyAttributeCodeFixProvider : CodeFixPr
 			|| await typeDocument.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false) is not SemanticModel typeSemanticModel
 			|| FindTypeDeclaration(typeRoot, typeLocation) is not MemberDeclarationSyntax typeDeclaration
 			|| typeSemanticModel.GetDeclaredSymbol(typeDeclaration, context.CancellationToken) is not INamedTypeSymbol typeSymbol
-			|| !PublicTypeExposure.CanBeMadePublic(typeSymbol)
 			|| await GetAttachedPropertyTypeAsync(context, diagnostic).ConfigureAwait(false) is not ITypeSymbol attachedPropertyType
-			|| !PublicTypeExposure.IsPublicAfterChange(attachedPropertyType, typeSymbol))
+			|| !PublicTypeExposure.CanBeMadePublicForAttachedProperty(typeSymbol, attachedPropertyType))
 		{
 			return;
 		}
@@ -393,12 +392,7 @@ public sealed class AttachedBindablePropertyAttributeCodeFixProvider : CodeFixPr
 	{
 		var root = await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
 		var semanticModel = await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false);
-		if (root is null || semanticModel is null || FindAttribute(root, diagnostic) is not AttributeSyntax attribute)
-		{
-			return null;
-		}
-
-		return semanticModel.GetSymbolInfo(attribute, context.CancellationToken).Symbol is IMethodSymbol { ContainingType.TypeArguments.Length: 1 } constructor ? constructor.ContainingType.TypeArguments[0] : null;
+		return root is null || semanticModel is null ? null : PublicTypeExposure.FindAttachedPropertyType(root, semanticModel, diagnostic, context.CancellationToken);
 	}
 
 	static MemberDeclarationSyntax? FindTypeDeclaration(SyntaxNode root, Location typeLocation) => root.FindToken(typeLocation.SourceSpan.Start).Parent switch

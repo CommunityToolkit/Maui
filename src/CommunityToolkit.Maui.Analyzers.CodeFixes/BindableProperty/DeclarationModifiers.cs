@@ -69,6 +69,22 @@ static class DeclarationModifiers
 	}
 
 	/// <summary>
+	/// Swaps one modifier for another in its place, so the trivia around it stays where the user put it.
+	/// </summary>
+	public static TMember ReplaceModifier<TMember>(TMember member, SyntaxKind kind, SyntaxKind replacementKind)
+		where TMember : MemberDeclarationSyntax
+	{
+		var index = member.Modifiers.IndexOf(kind);
+		if (index < 0)
+		{
+			return member;
+		}
+
+		var replacedToken = member.Modifiers[index];
+		return (TMember)member.WithModifiers(member.Modifiers.Replace(replacedToken, Token(replacedToken.LeadingTrivia, replacementKind, replacedToken.TrailingTrivia)));
+	}
+
+	/// <summary>
 	/// Replaces the accessibility keywords of a property with the ones for <paramref name="accessibility"/>, or adds them first when it has none. Accessor modifiers are not touched.
 	/// </summary>
 	public static PropertyDeclarationSyntax SetAccessibility(PropertyDeclarationSyntax property, Accessibility accessibility) =>

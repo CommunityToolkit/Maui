@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace CommunityToolkit.Maui.Analyzers.BindableProperty;
 
@@ -7,7 +8,19 @@ namespace CommunityToolkit.Maui.Analyzers.BindableProperty;
 /// </summary>
 static class PublicTypeExposure
 {
-	public static bool CanBeMadePublic(INamedTypeSymbol type)
+	/// <summary>
+	/// Making <paramref name="type"/> public lets the generated public accessors use the attached property type only when every other type in it is public already.
+	/// </summary>
+	public static bool CanBeMadePublicForAttachedProperty(INamedTypeSymbol type, ITypeSymbol attachedPropertyType) =>
+		CanBeMadePublic(type) && IsPublicAfterChange(attachedPropertyType, type);
+
+	public static ITypeSymbol? FindAttachedPropertyType(SyntaxNode root, SemanticModel semanticModel, Diagnostic attributeDiagnostic, CancellationToken cancellationToken) =>
+		root.FindNode(attributeDiagnostic.Location.SourceSpan, getInnermostNodeForTie: true).FirstAncestorOrSelf<AttributeSyntax>() is AttributeSyntax attribute
+		&& semanticModel.GetSymbolInfo(attribute, cancellationToken).Symbol is IMethodSymbol { ContainingType.TypeArguments.Length: 1 } constructor
+			? constructor.ContainingType.TypeArguments[0]
+			: null;
+
+	static bool CanBeMadePublic(INamedTypeSymbol type)
 	{
 		if (type.DeclaredAccessibility is Accessibility.Public
 			|| type.DeclaringSyntaxReferences.Length is not 1
@@ -75,7 +88,7 @@ static class PublicTypeExposure
 	}
 
 	// The type being changed counts as public because the edit makes it so.
-	internal static bool IsPublicAfterChange(ITypeSymbol exposedType, INamedTypeSymbol changedType)
+	static bool IsPublicAfterChange(ITypeSymbol exposedType, INamedTypeSymbol changedType)
 	{
 		switch (exposedType)
 		{

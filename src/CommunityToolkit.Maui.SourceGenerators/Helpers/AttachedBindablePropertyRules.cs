@@ -29,6 +29,7 @@ static class AttachedBindablePropertyRules
 	static readonly string[] getterSettingsIgnoredForDeclaredAccessor = ["GetterAccessibility", "GetterMethodXmlDocumentation"];
 	static readonly string[] setterSettingsIgnoredForDeclaredAccessor = ["SetterMethodXmlDocumentation"];
 	internal static readonly string[] AccessibilityArgumentNames = ["GetterAccessibility", "SetterAccessibility", bindablePropertyAccessibilityArgumentName];
+	static readonly ImmutableDictionary<string, string?> publicTypeNeededProperties = ImmutableDictionary<string, string?>.Empty.Add(DiagnosticPropertyNames.SuggestedAccessModifier, "Public");
 
 	public static Diagnostic CreateNonPartialRecordHostDiagnostic(INamedTypeSymbol hostSymbol) =>
 		Diagnostic.Create(BindablePropertyGeneratorDiagnostics.NonPartialAttachedPropertyRecordHost, hostSymbol.Locations.FirstOrDefault(), hostSymbol.Name);
@@ -91,9 +92,10 @@ static class AttachedBindablePropertyRules
 			return false;
 		}
 
-		if (GeneratedTypeNames.FindFileLocalType(hostSymbol) is INamedTypeSymbol fileLocalHost)
+		if (GeneratedTypeNames.FindFileLocalType(hostSymbol) is INamedTypeSymbol fileLocalHostOrContainer)
 		{
-			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.FileLocalAttachedPropertyHost, attributeLocation, GeneratedTypeNames.GetDeclarationLocations(fileLocalHost), properties: null, hostSymbol.Name));
+			var fileLocalDescription = SymbolEqualityComparer.Default.Equals(fileLocalHostOrContainer, hostSymbol) ? "file-local" : $"nested in the file-local type '{fileLocalHostOrContainer.Name}'";
+			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.FileLocalAttachedPropertyHost, attributeLocation, GeneratedTypeNames.GetDeclarationLocations(fileLocalHostOrContainer), properties: null, hostSymbol.Name, fileLocalDescription, fileLocalHostOrContainer.Name));
 		}
 
 		typeArgument = attributeData.AttributeClass.TypeArguments.FirstOrDefault();
@@ -103,10 +105,12 @@ static class AttachedBindablePropertyRules
 		}
 
 		var defaultValueArgument = attributeData.NamedArguments.FirstOrDefault(static argument => argument.Key is "DefaultValue").Value;
-		var fileLocalType = GeneratedTypeNames.FindFileLocalType(typeArgument) ?? (defaultValueArgument.IsNull ? null : FindFileLocalType(defaultValueArgument));
+		var fileLocalTypeInPropertyType = GeneratedTypeNames.FindFileLocalType(typeArgument);
+		var fileLocalType = fileLocalTypeInPropertyType ?? (defaultValueArgument.IsNull ? null : FindFileLocalType(defaultValueArgument));
 		if (fileLocalType is not null)
 		{
-			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.FileLocalTypeInAttachedProperty, attributeLocation, GeneratedTypeNames.GetDeclarationLocations(fileLocalType), properties: null, propertyName, fileLocalType.Name));
+			var properties = fileLocalTypeInPropertyType is not null && IsPublicPropertyTypeNeeded(attributeData, hostSymbol, propertyName, typeArgument) ? publicTypeNeededProperties : null;
+			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.FileLocalTypeInAttachedProperty, attributeLocation, GeneratedTypeNames.GetDeclarationLocations(fileLocalType), properties, propertyName, fileLocalType.Name));
 			return false;
 		}
 
@@ -145,10 +149,12 @@ static class AttachedBindablePropertyRules
 		FindDeclaredPartialAccessorCandidates(hostSymbol, "Set" + propertyName, parameterCount: 2).Any()
 		|| FindMethodsWrittenInFull(hostSymbol, "Set" + propertyName).Any(method => IsSetterSignatureValid(method, typeArgument, isNullable));
 
-	// The compiler reports CS0050 and CS0051 inside the generated file otherwise, where the user would not look for the cause.
-	static bool IsTypeAsAccessibleAsTheGeneratedAccessors(AttributeData attributeData, INamedTypeSymbol hostSymbol, string propertyName, ITypeSymbol typeArgument, Location? attributeLocation, List<Diagnostic> diagnostics)
+	// Without 'file' a type is internal, so removing 'file' alone would leave this property with an MCTSG036 error when its generated accessors are wider than internal.
+	static bool IsPublicPropertyTypeNeeded(AttributeData attributeData, INamedTypeSymbol hostSymbol, string propertyName, ITypeSymbol typeArgument) =>
+		FindGeneratedAccessorsMoreAccessibleThanType(attributeData, hostSymbol, propertyName, typeArgument, EffectiveAccessibility.GetForTypeIncludingTypeArguments(typeArgument, out _)).Count > 0;
+
+	static List<(string Name, string SettingName)> FindGeneratedAccessorsMoreAccessibleThanType(AttributeData attributeData, INamedTypeSymbol hostSymbol, string propertyName, ITypeSymbol typeArgument, Accessibility typeAccessibility)
 	{
-		var typeAccessibility = EffectiveAccessibility.GetForTypeIncludingTypeArguments(typeArgument, out var leastAccessibleType);
 		var hostAccessibility = EffectiveAccessibility.GetForTypeAndContainers(hostSymbol);
 		var isNullable = IsNullableArgumentSet(attributeData);
 
@@ -173,6 +179,14 @@ static class AttachedBindablePropertyRules
 			}
 		}
 
+		return accessorsMoreAccessibleThanTheType;
+	}
+
+	// The compiler reports CS0050 and CS0051 inside the generated file otherwise, where the user would not look for the cause.
+	static bool IsTypeAsAccessibleAsTheGeneratedAccessors(AttributeData attributeData, INamedTypeSymbol hostSymbol, string propertyName, ITypeSymbol typeArgument, Location? attributeLocation, List<Diagnostic> diagnostics)
+	{
+		var typeAccessibility = EffectiveAccessibility.GetForTypeIncludingTypeArguments(typeArgument, out var leastAccessibleType);
+		var accessorsMoreAccessibleThanTheType = FindGeneratedAccessorsMoreAccessibleThanType(attributeData, hostSymbol, propertyName, typeArgument, typeAccessibility);
 		if (accessorsMoreAccessibleThanTheType.Count == 0)
 		{
 			return true;
