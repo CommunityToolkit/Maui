@@ -545,7 +545,19 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		}
 	}
 
-	static string[] GetFailureMessages(SpeechEventRecorder events) => [.. events.Results.Where(result => !result.IsSuccessful).Select(result => result.Exception.Message)];
+	static string[] GetFailureMessages(SpeechEventRecorder events)
+	{
+		List<string> failureMessages = [];
+		foreach (var result in events.Results)
+		{
+			if (!result.IsSuccessful)
+			{
+				failureMessages.Add(result.Exception.Message);
+			}
+		}
+
+		return [.. failureMessages];
+	}
 
 	// The platform reports a rejected session as error 8 (RecognizerBusy) or 11 (ServerDisconnected)
 	static bool IsBusyOrDisconnectedMessage(string message) =>
