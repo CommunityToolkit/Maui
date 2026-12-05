@@ -26,6 +26,8 @@ static class SharedStaticDefaultValueRules
 		"System.Collections.Generic.IReadOnlyCollection`1",
 		"System.Collections.Generic.IReadOnlyDictionary`2",
 		"System.Collections.Generic.IReadOnlySet`1",
+		"System.Collections.Generic.IEnumerable`1",
+		"System.Collections.IEnumerable",
 	};
 
 	const string immutableCollectionsNamespace = "System.Collections.Immutable";

@@ -111,6 +111,7 @@ public class SharedStaticDefaultValueAnalyzerTests
 		{ "static Color", CreateCreatorHost("\tstatic readonly Color Accent = Colors.Red;\n\tstatic Color CreateColor(BindableObject bindable) => Accent;", "Color", "CreateColor") },
 		{ "ImmutableList.Empty", CreateCreatorHost("\tstatic IList<View> CreateViews(BindableObject bindable) => ImmutableList<View>.Empty;") },
 		{ "static ImmutableList", CreateCreatorHost("\tstatic readonly ImmutableList<View> SharedViews = ImmutableList<View>.Empty;\n\tstatic ImmutableList<View> CreateViews(BindableObject bindable) => SharedViews;", "ImmutableList<View>") },
+		{ "static IEnumerable", CreateCreatorHost("\tstatic readonly IEnumerable<View> SharedViews = new List<View>();\n\tstatic IEnumerable<View> CreateViews(BindableObject bindable) => SharedViews;", "IEnumerable<View>") },
 		{ "static IReadOnlyList", CreateCreatorHost("\tstatic readonly IReadOnlyList<View> SharedViews = new List<View>();\n\tstatic IReadOnlyList<View> CreateViews(BindableObject bindable) => SharedViews;", "IReadOnlyList<View>") },
 		{ "static object", CreateCreatorHost("\tstatic readonly object SharedValue = new List<View>();\n\tstatic object CreateViews(BindableObject bindable) => SharedValue;", "object") },
 		{ "static Uri", CreateCreatorHost("\tstatic readonly Uri SharedUri = new(\"https://example.com\");\n\tstatic Uri CreateUri(BindableObject bindable) => SharedUri;", "Uri", "CreateUri") },
