@@ -410,7 +410,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		var speech = SpeechToText.Default;
 
 		var recognitionTask = speech.RecognizeAsync(stream, options, cancellation.Token);
-		await WaitForTranscodedFileAsync(foldersBefore);
+		await AssertionExtensions.AssertEventually(() => HasTranscoderStartedWritingSpeechWaveFile(foldersBefore), (int)recognitionTimeout.TotalMilliseconds, 10, "The transcoder never started writing speech.wav");
 		var stopwatch = Stopwatch.StartNew();
 		await cancellation.CancelAsync();
 
@@ -465,25 +465,11 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 	static string[] GetTemporaryWorkingFolders() =>
 		Directory.GetDirectories(Path.GetTempPath(), "CommunityToolkit.Maui.SpeechToText.*");
 
-	static async Task WaitForTranscodedFileAsync(string[] foldersBefore)
-	{
-		var deadline = DateTime.UtcNow + recognitionTimeout;
-		while (DateTime.UtcNow < deadline)
-		{
-			foreach (var folder in GetTemporaryWorkingFolders().Except(foldersBefore, StringComparer.OrdinalIgnoreCase))
-			{
-				var waveFile = new FileInfo(Path.Combine(folder, "speech.wav"));
-				if (waveFile.Exists && waveFile.Length > 0)
-				{
-					return;
-				}
-			}
-
-			await Task.Delay(10);
-		}
-
-		throw new TimeoutException("The transcoder never started writing speech.wav");
-	}
+	static bool HasTranscoderStartedWritingSpeechWaveFile(string[] foldersBefore) =>
+		GetTemporaryWorkingFolders()
+			.Except(foldersBefore, StringComparer.OrdinalIgnoreCase)
+			.Select(folder => new FileInfo(Path.Combine(folder, "speech.wav")))
+			.Any(waveFile => waveFile.Exists && waveFile.Length > 0);
 
 	static void AssertContainsExpectedPhrase(SpeechToTextResult result, string assetName, bool isStreamSeekable)
 	{
