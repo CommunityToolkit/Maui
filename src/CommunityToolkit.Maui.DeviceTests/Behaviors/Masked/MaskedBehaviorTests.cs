@@ -34,6 +34,50 @@ public partial class MaskedBehaviorTests : CommunityToolkitHandlerTestBase
 		});
 	}
 
+	// Only Android turns these three sets into three Text changes, and so three queued passes: iOS and Mac Catalyst mask inside each set, and
+	// Windows raises TextChanged once, later, with the latest text, so the test waits only for the final text.
+	[Fact]
+	public async Task QueuedPassesKeepADeletedTrailingFormatCharacterDeleted()
+	{
+		SetupBuilder();
+		var entry = CreateEntryWithMask("XX)");
+
+		await AttachAndRun(entry, async handler =>
+		{
+			await entry.OnLoadedAsync();
+			var platformView = handler.PlatformView!;
+
+			SetPlatformText(platformView, "12");
+			await AssertEventually(() => entry.Text == "12)" && GetPlatformText(platformView) == "12)", timeout: 2000, message: "The mask did not add the trailing format character.");
+
+			SetPlatformText(platformView, "12)x");
+			SetPlatformText(platformView, "12)");
+			SetPlatformText(platformView, "12");
+			await WaitForTheEntryToHaveText(entry, "12");
+			await DrainDispatcher(entry);
+
+			Assert.Equal("12", entry.Text);
+			Assert.Equal("12", GetPlatformText(platformView));
+		});
+	}
+
+	// Windows raises TextChanged asynchronously, so the Entry only has the new text after it. Android still has its passes queued when this returns.
+	static async Task WaitForTheEntryToHaveText(Entry entry, string text)
+	{
+		await AssertEventually(() => entry.Text == text, timeout: 2000, message: $"The Entry did not get the text \"{text}\".");
+	}
+
+	static async Task DrainDispatcher(Entry entry)
+	{
+		// A pass that writes the text queues one more pass behind the drain
+		const int dispatcherRoundTrips = 3;
+
+		for (var i = 0; i < dispatcherRoundTrips; i++)
+		{
+			await entry.Dispatcher.DispatchAsync(() => { });
+		}
+	}
+
 	static Entry CreateEntryWithMask(string entryMask = mask) => new()
 	{
 		WidthRequest = 200,

@@ -1,4 +1,5 @@
-﻿using CommunityToolkit.Maui.Behaviors;
+﻿using System.ComponentModel;
+using CommunityToolkit.Maui.Behaviors;
 using FluentAssertions;
 using Xunit;
 
@@ -16,8 +17,10 @@ public class MaskedBehaviorTests() : BaseBehaviorTest<MaskedBehavior, InputView>
 	[InlineData("XX-XX-XXX", "ab12cdefg", "ab-12-cde")]
 	[InlineData("XX/XX/XXXX", "05312021", "05/31/2021")]
 	[InlineData("XX/XX/XXXX", "05312021abc", "05/31/2021")]
+	[InlineData("XX/XX/XXXX", "05//31/2021", "05/31/202")]
 	[InlineData("XX-XX-XX", "abcd", "ab-cd")]
 	[InlineData("XX-XX-XX\"", "abcdef", "ab-cd-ef\"")]
+	[InlineData("XX-XX-XX\"", "abcdefghij", "ab-cd-ef\"")]
 	public void ValidMaskTests(string? mask, string? input, string? expectedResult)
 	{
 		var maskedBehavior = new MaskedBehavior
@@ -117,6 +120,25 @@ public class MaskedBehaviorTests() : BaseBehaviorTest<MaskedBehavior, InputView>
 	}
 
 	[Fact]
+	public void HandlingTheSameTextChangeAgainKeepsTheDeletedTrailingFormatCharacter()
+	{
+		var maskedBehavior = new MaskedBehaviorThatHandlesTheTextChangeAgain { Mask = "XX)" };
+		var entry = new Entry
+		{
+			Behaviors = { maskedBehavior },
+			Text = "12"
+		};
+		Assert.Equal("12)", entry.Text);
+
+		entry.Text = "12";
+		Assert.Equal("12", entry.Text);
+
+		maskedBehavior.HandleTheTextChangeAgain(entry);
+
+		Assert.Equal("12", entry.Text);
+	}
+
+	[Fact]
 	public void AttachedToInvalidElementTest()
 	{
 		IReadOnlyList<VisualElement> invalidVisualElements =
@@ -155,4 +177,9 @@ public class MaskedBehaviorTests() : BaseBehaviorTest<MaskedBehavior, InputView>
 		Assert.Empty(entry.Behaviors);
 		Assert.Empty(editor.Behaviors);
 	}
+}
+
+sealed class MaskedBehaviorThatHandlesTheTextChangeAgain : MaskedBehavior
+{
+	public void HandleTheTextChangeAgain(InputView inputView) => OnViewPropertyChanged(inputView, new PropertyChangedEventArgs(nameof(InputView.Text)));
 }

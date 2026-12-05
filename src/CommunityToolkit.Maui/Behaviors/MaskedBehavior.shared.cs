@@ -188,35 +188,15 @@ public partial class MaskedBehavior : BaseBehavior<InputView>, IDisposable
 
 		try
 		{
+			// Android and Windows queue one pass per change and every pass reads the latest text, so a pass over the text this behavior wrote must not re-add what the user deleted
+			if (string.Equals(text, lastWrittenText, StringComparison.Ordinal))
+			{
+				return;
+			}
+
 			if (!string.IsNullOrWhiteSpace(text) && maskPositions is not null)
 			{
-				// Otherwise backspace could not delete the format characters at the end of the mask: they would be added back right away
-				var isEndOfMaskedTextDeleted = lastWrittenText is not null && lastWrittenText.Length > text.Length && lastWrittenText.StartsWith(text, StringComparison.Ordinal);
-				var lastUnmaskedPosition = Mask?.LastIndexOf(UnmaskedCharacter, StringComparison.Ordinal) ?? -1;
-
-				if (Mask is not null && text.Length > Mask.Length)
-				{
-					text = text.Remove(text.Length - 1);
-				}
-
-				text = RemoveMask(text);
-				foreach (var position in maskPositions)
-				{
-					// A format character is added once the text goes past it, but no typed character comes after the ones at the end of the mask, so they are added when the text reaches them
-					var isAddedWhenReached = position.Key > lastUnmaskedPosition && !isEndOfMaskedTextDeleted;
-					if (text.Length < (isAddedWhenReached ? position.Key : position.Key + 1))
-					{
-						continue;
-					}
-
-					var value = position.Value.ToString();
-
-					// !important - If user types in masked value, don't add masked value
-					if (text.Length == position.Key || text.Substring(position.Key, 1) != value)
-					{
-						text = text.Insert(position.Key, value);
-					}
-				}
+				text = MaskText(text, maskPositions);
 			}
 
 			lastWrittenText = text;
@@ -230,5 +210,40 @@ public partial class MaskedBehavior : BaseBehavior<InputView>, IDisposable
 		{
 			applyMaskSemaphoreSlim.Release();
 		}
+	}
+
+	string MaskText(string text, IReadOnlyDictionary<int, char> formatCharacters)
+	{
+		// Otherwise backspace could not delete the format characters at the end of the mask: they would be added back right away
+		var isEndOfLastWrittenTextDeleted = lastWrittenText is not null && lastWrittenText.Length > text.Length && lastWrittenText.StartsWith(text, StringComparison.Ordinal);
+		var lastUnmaskedPosition = Mask?.LastIndexOf(UnmaskedCharacter, StringComparison.Ordinal) ?? -1;
+
+		// Dropping the last character before RemoveMask keeps v17's result for text with extra format characters, such as a pasted 05//31/2021
+		if (Mask is not null && text.Length > Mask.Length)
+		{
+			text = text.Remove(text.Length - 1);
+		}
+
+		text = RemoveMask(text);
+		foreach (var position in formatCharacters)
+		{
+			// A format character is added once the text goes past it, but no typed character comes after the ones at the end of the mask, so they are added when the text reaches them
+			var isAddedWhenReached = position.Key > lastUnmaskedPosition && !isEndOfLastWrittenTextDeleted;
+			if (text.Length < (isAddedWhenReached ? position.Key : position.Key + 1))
+			{
+				continue;
+			}
+
+			var value = position.Value.ToString();
+
+			// !important - If user types in masked value, don't add masked value
+			if (text.Length == position.Key || text.Substring(position.Key, 1) != value)
+			{
+				text = text.Insert(position.Key, value);
+			}
+		}
+
+		// The pass raised by writing this text returns early, so the text must already fit the mask
+		return Mask is not null && text.Length > Mask.Length ? text.Remove(Mask.Length) : text;
 	}
 }
