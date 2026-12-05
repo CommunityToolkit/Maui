@@ -15,7 +15,7 @@ public class SharedStaticDefaultValueReferencedProjectTests
 	const string header = "using System.Collections.Generic;\nusing CommunityToolkit.Maui;\nusing Microsoft.Maui;\nusing Microsoft.Maui.Controls;\n\nnamespace Shared;\n\n";
 
 	const string libraryWithSharedCreator =
-		header + "public static class LibraryDefaults\n{\n\tstatic readonly IList<View> SharedViews = new List<View>();\n\n\tpublic static IList<View> CreateViews(BindableObject bindable) => SharedViews;\n\n\tpublic static IList<View> StaticProperty { get; } = new List<View>();\n}\n\npublic class LibraryBase : View\n{\n\tstatic readonly IList<View> SharedViews = new List<View>();\n\n\tprotected static IList<View> CreateInheritedViews(BindableObject bindable) => SharedViews;\n}\n";
+		header + "public static class LibraryDefaults\n{\n\tstatic readonly IList<View> SharedViews = new List<View>();\n\n\tpublic static IList<View> CreateViews(BindableObject bindable) => SharedViews;\n\n\tpublic static IList<View> StaticProperty { get; } = new List<View>();\n\n\tpublic static readonly IList<View>? NullField = null;\n}\n\npublic class LibraryBase : View\n{\n\tstatic readonly IList<View> SharedViews = new List<View>();\n\n\tprotected static IList<View> CreateInheritedViews(BindableObject bindable) => SharedViews;\n}\n";
 
 	public static TheoryData<string, string> ReferenceKinds => new()
 	{
@@ -90,5 +90,17 @@ public class SharedStaticDefaultValueReferencedProjectTests
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, extraReferences: [CreateReference(referenceKind)]);
 
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is ruleId or "AD0001");
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(ReferenceKinds))]
+	public void ReadOnlyStaticFieldSetToNullInAReferencedProject_IsReportedForBothReferenceKinds(string cultureName, string scenario, string referenceKind)
+	{
+		Assert.NotNull(scenario);
+		var source = header + "public partial class Host : View\n{\n\t[BindableProperty]\n\tpublic partial IList<View>? Views { get; set; } = LibraryDefaults.NullField;\n}\n";
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, extraReferences: [CreateReference(referenceKind)]);
+
+		Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is ruleId);
 	}
 }

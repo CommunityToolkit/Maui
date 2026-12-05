@@ -22,6 +22,8 @@ static class SharedStaticDefaultValueRules
 		"Microsoft.Maui.Graphics.Color",
 		"System.Collections.ObjectModel.ReadOnlyCollection`1",
 		"System.Collections.ObjectModel.ReadOnlyDictionary`2",
+		"System.Collections.ObjectModel.ReadOnlyObservableCollection`1",
+		"System.Collections.ObjectModel.ReadOnlySet`1",
 		"System.Collections.Generic.IReadOnlyList`1",
 		"System.Collections.Generic.IReadOnlyCollection`1",
 		"System.Collections.Generic.IReadOnlyDictionary`2",
@@ -31,6 +33,7 @@ static class SharedStaticDefaultValueRules
 	};
 
 	const string immutableCollectionsNamespace = "System.Collections.Immutable";
+	const string frozenCollectionsNamespace = "System.Collections.Frozen";
 
 	/// <summary>
 	/// Sharing one instance of a type that cannot change, or that exposes no way to change it, is harmless and often intended (a Color, a Uri), so only mutable types count.
@@ -47,7 +50,7 @@ static class SharedStaticDefaultValueRules
 
 		var definition = type.OriginalDefinition;
 		var containingNamespace = definition.ContainingNamespace?.ToDisplayString() ?? string.Empty;
-		if (string.Equals(containingNamespace, immutableCollectionsNamespace, StringComparison.Ordinal))
+		if (string.Equals(containingNamespace, immutableCollectionsNamespace, StringComparison.Ordinal) || string.Equals(containingNamespace, frozenCollectionsNamespace, StringComparison.Ordinal))
 		{
 			return false;
 		}
@@ -58,11 +61,12 @@ static class SharedStaticDefaultValueRules
 	/// <summary>
 	/// A static field always holds one instance. A static property does only when the compiler wrote its backing field, because a property with its own getter may build a new instance on every read.
 	/// A static property of another project is never reported: its backing field is private, so a project reference sees it (IDE) and a package reference does not (build), and both must give the same result.
-	/// A read-only member that is set to null shares nothing.
+	/// A read-only member that is set to null shares nothing, but only its own project's syntax is trusted for that: a referenced project's syntax exists in the IDE and not in a build.
 	/// </summary>
 	internal static bool IsStaticMemberHoldingSharedInstance(ISymbol member, IAssemblySymbol analyzedAssembly) => member switch
 	{
-		IFieldSymbol { IsStatic: true, IsConst: false } field => IsMutableReferenceType(field.Type) && !IsReadOnlyMemberSetToNull(field),
+		IFieldSymbol { IsStatic: true, IsConst: false } field => IsMutableReferenceType(field.Type)
+			&& !(SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, analyzedAssembly) && IsReadOnlyMemberSetToNull(field)),
 		IPropertySymbol { IsStatic: true, IsIndexer: false } property => IsMutableReferenceType(property.Type)
 			&& SymbolEqualityComparer.Default.Equals(property.ContainingAssembly, analyzedAssembly)
 			&& HasCompilerWrittenBackingField(property)

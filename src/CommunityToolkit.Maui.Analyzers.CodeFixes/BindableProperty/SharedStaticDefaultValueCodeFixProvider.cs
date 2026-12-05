@@ -14,7 +14,7 @@ namespace CommunityToolkit.Maui.Analyzers.BindableProperty;
 
 /// <summary>
 /// Fixes MCTSG043 by returning a copy of a static collection, <c>[.. Shared]</c>, so that every object gets its own instance.
-/// The fix is offered only when the copy compiles, because the target type of the creator or property decides whether a collection expression fits.
+/// The fix is offered only when the copy compiles and builds the same kind of collection as the original, because the target type of the creator or property decides what a collection expression builds.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(SharedStaticDefaultValueCodeFixProvider)), Shared]
 public sealed class SharedStaticDefaultValueCodeFixProvider : CodeFixProvider
@@ -67,12 +67,13 @@ public sealed class SharedStaticDefaultValueCodeFixProvider : CodeFixProvider
 	static async Task<bool> CanReturnCopyAsync(Document document, ExpressionSyntax sharedReference, CancellationToken cancellationToken)
 	{
 		var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
-		if (semanticModel is null || !IsCollectionThatCanBeSpread(semanticModel.GetSymbolInfo(sharedReference, cancellationToken).Symbol))
+		var member = semanticModel?.GetSymbolInfo(sharedReference, cancellationToken).Symbol;
+		if (semanticModel is null || !IsCollectionThatCanBeSpread(member))
 		{
 			return false;
 		}
 
-		if (!DoesCopyKeepTheCollectionType(semanticModel.GetTypeInfo(sharedReference, cancellationToken)))
+		if (!DoesCopyKeepTheCollectionType(semanticModel, semanticModel.GetTypeInfo(sharedReference, cancellationToken), member, cancellationToken))
 		{
 			return false;
 		}
@@ -101,12 +102,49 @@ public sealed class SharedStaticDefaultValueCodeFixProvider : CodeFixProvider
 	}
 
 	// A collection expression builds the target type, so a copy of an ObservableCollection<T> that is returned as IList<T> would become a List<T> and stop raising change notifications.
-	static bool DoesCopyKeepTheCollectionType(TypeInfo sharedReferenceTypeInfo) =>
-		sharedReferenceTypeInfo.Type is ITypeSymbol declaredType
-			&& (SymbolEqualityComparer.Default.Equals(declaredType, sharedReferenceTypeInfo.ConvertedType)
-				|| declaredType is IArrayTypeSymbol
-				|| declaredType.TypeKind is TypeKind.Interface
-				|| declaredType.OriginalDefinition.ToDisplayString() is "System.Collections.Generic.List<T>");
+	// An interface-declared static says nothing about its runtime type, so its own initializer decides.
+	static bool DoesCopyKeepTheCollectionType(SemanticModel semanticModel, TypeInfo sharedReferenceTypeInfo, ISymbol? member, CancellationToken cancellationToken)
+	{
+		if (sharedReferenceTypeInfo.Type is not ITypeSymbol declaredType)
+		{
+			return false;
+		}
+
+		if (declaredType.TypeKind is TypeKind.Interface)
+		{
+			return member is not null && DoesInitializerBuildAListOrArray(semanticModel.Compilation, member, cancellationToken);
+		}
+
+		return SymbolEqualityComparer.Default.Equals(declaredType, sharedReferenceTypeInfo.ConvertedType)
+			|| declaredType is IArrayTypeSymbol
+			|| declaredType.OriginalDefinition.ToDisplayString() is "System.Collections.Generic.List<T>";
+	}
+
+	static bool DoesInitializerBuildAListOrArray(Compilation compilation, ISymbol member, CancellationToken cancellationToken)
+	{
+		var initializers = member.DeclaringSyntaxReferences
+			.Select(reference => reference.GetSyntax(cancellationToken))
+			.Select(static declaration => declaration switch
+			{
+				VariableDeclaratorSyntax variable => variable.Initializer?.Value,
+				PropertyDeclarationSyntax property => property.Initializer?.Value,
+				_ => null
+			})
+			.ToList();
+
+		return initializers.Count is 1
+			&& initializers[0] is ExpressionSyntax initializer
+			&& compilation.ContainsSyntaxTree(initializer.SyntaxTree)
+			&& IsListOrArrayCreation(compilation.GetSemanticModel(initializer.SyntaxTree), initializer, cancellationToken);
+	}
+
+	static bool IsListOrArrayCreation(SemanticModel semanticModel, ExpressionSyntax initializer, CancellationToken cancellationToken) => initializer switch
+	{
+		ArrayCreationExpressionSyntax or ImplicitArrayCreationExpressionSyntax or CollectionExpressionSyntax => true,
+		ObjectCreationExpressionSyntax creation => semanticModel.GetTypeInfo(creation, cancellationToken).Type?.OriginalDefinition.ToDisplayString() is "System.Collections.Generic.List<T>",
+		ParenthesizedExpressionSyntax parenthesized => IsListOrArrayCreation(semanticModel, parenthesized.Expression, cancellationToken),
+		_ => false
+	};
 
 	static bool IsEnumerableOfT(ITypeSymbol type) => type.OriginalDefinition.SpecialType is SpecialType.System_Collections_Generic_IEnumerable_T;
 

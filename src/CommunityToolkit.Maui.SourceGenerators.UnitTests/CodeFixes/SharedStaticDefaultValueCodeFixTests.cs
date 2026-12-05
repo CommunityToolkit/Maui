@@ -89,9 +89,10 @@ public class SharedStaticDefaultValueCodeFixTests
 	// The diagnostic sits on the creator argument of the attribute; the expression to copy is its additional location, which the harness cannot mark.
 	static string MarkCreatorArguments(string source) => source.Replace(creatorArgument, "{|MCTSG043:" + creatorArgument + "|}", StringComparison.Ordinal);
 
-	// Each row is a shape where [.. Shared] would not compile or would throw, so no fix is offered.
+	// Each row is a shape where [.. Shared] would not compile, would throw or would build another collection type, so no fix is offered.
 	public static TheoryData<string> NoFixRows => new()
 	{
+		CreateCreatorHost("\tstatic readonly IList<View> SharedViews = new System.Collections.ObjectModel.ObservableCollection<View>();\n\tstatic IList<View> CreateViews(BindableObject bindable) => SharedViews;"),
 		CreateCreatorHost("\tstatic readonly System.Collections.ObjectModel.ObservableCollection<View> SharedViews = [];\n\tstatic IList<View> CreateViews(BindableObject bindable) => SharedViews;"),
 		CreateCreatorHost("\tstatic readonly Style SharedStyle = new(typeof(Label));\n\tstatic Style CreateViews(BindableObject bindable) => SharedStyle;", "Style"),
 		CreateCreatorHost(sharedList + "\tstatic object CreateViews(BindableObject bindable) => SharedViews;", "object"),
@@ -106,7 +107,7 @@ public class SharedStaticDefaultValueCodeFixTests
 
 	[Theory]
 	[CultureMemberData(nameof(NoFixRows))]
-	public Task ReturnCopy_OffersNoFixWhenTheCopyWouldNotCompileOrWouldThrow(string cultureName, string source) =>
+	public Task ReturnCopy_OffersNoFixWhenTheCopyWouldNotCompileWouldThrowOrChangeTheCollectionType(string cultureName, string source) =>
 		VerifyNoFixAsync<SharedStaticDefaultValueCodeFixProvider>(cultureName, MarkCreatorArguments(source), equivalenceKey: returnCopyKey);
 
 	[Theory]
