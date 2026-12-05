@@ -197,8 +197,8 @@ public class MediaManagerLifecycleAndroidTests : MediaElementAndroidTestBase
 
 			mediaElement.Source = new UriMediaSource();
 
-			// MediaOpened is raised synchronously by the source mapping when media is (re)loaded.
-			Assert.Equal(1, recorder.OpenedCount);
+			// MediaOpened is raised when the player is ready with the media of a source, and a source without data hands it none.
+			Assert.False(await AssertHelpers.Wait(() => recorder.OpenedCount > 1, timeout: 1000), $"MediaOpened was raised {recorder.OpenedCount} time(s).");
 		});
 	}
 

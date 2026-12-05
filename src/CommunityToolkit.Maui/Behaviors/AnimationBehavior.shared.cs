@@ -1,12 +1,20 @@
 ﻿using System.ComponentModel;
 using System.Diagnostics;
 using CommunityToolkit.Maui.Animations;
+using ToolkitDispatcherExtensions = CommunityToolkit.Maui.Core.Extensions.DispatcherExtensions;
 
 namespace CommunityToolkit.Maui.Behaviors;
 
 /// <summary>
 /// The <see cref="AnimationBehavior"/> is a behavior that shows an animation on any <see cref="VisualElement"/> when the <see cref="AnimateCommand"/> is called.
 /// </summary>
+/// <remarks>
+/// Before each trigger starts <see cref="AnimationType"/>, it stops the view's running .NET MAUI ...ToAsync animations, such as your FadeToAsync or TranslateToAsync, which stay where they were stopped.
+/// It also stops a running <see cref="FadeAnimation"/>, <see cref="ScaleAnimation"/>, <see cref="RotateAnimation"/>, <see cref="FlipHorizontalAnimation"/> or <see cref="FlipVerticalAnimation"/>, which returns the view to its original value on the next turn of the UI thread, unless the new animation animates the same property.
+/// It also stops a running <see cref="BounceAnimation"/>, <see cref="HeartbeatAnimation"/>, <see cref="RubberBandAnimation"/>, <see cref="ShakeAnimation"/>, <see cref="SwingAnimation"/>, <see cref="TadaAnimation"/> or <see cref="WobbleAnimation"/>, which returns the view to its original values at once.
+/// <see cref="Microsoft.Maui.Controls.ViewExtensions.CancelAnimations(VisualElement)"/> does not stop these seven, but the trigger does.
+/// Other animations, such as the Toolkit's BackgroundColorTo, keep running.
+/// </remarks>
 public partial class AnimationBehavior : EventToCommandBehavior
 {
 	const string animateCommandSetterWarning =
@@ -29,7 +37,8 @@ public partial class AnimationBehavior : EventToCommandBehavior
 	/// <c>behavior.SetBinding(AnimationBehavior.AnimateCommandProperty, nameof(ViewModel.TriggerAnimationCommand));</c>
 	/// </summary>
 	/// <remarks>
-	/// <see cref="AnimateCommand"/> has a <see cref="Type"/> of Command&lt;CancellationToken&gt; which requires a <see cref="CancellationToken"/> as a CommandParameter. See <see cref="Command{CancellationToken}"/> and <see cref="System.Windows.Input.ICommand.Execute(object)"/> for more information on passing a <see cref="CancellationToken"/> into <see cref="Command{T}"/> as a CommandParameter"
+	/// <see cref="AnimateCommand"/> has a <see cref="Type"/> of Command&lt;CancellationToken&gt; which requires a <see cref="CancellationToken"/> as a CommandParameter. See <see cref="Command{CancellationToken}"/> and <see cref="System.Windows.Input.ICommand.Execute(object)"/> for more information on passing a <see cref="CancellationToken"/> into <see cref="Command{T}"/> as a CommandParameter.
+	/// Cancelling that token stops the animation, which returns the view to its original values, and the command then ends without an exception.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWayToSource, PropertyChangingMethodName = nameof(OnAnimateCommandChanging), DefaultValueCreatorMethodName = nameof(CreateAnimateCommand))]
 	public partial Command<CancellationToken> AnimateCommand
@@ -120,6 +129,21 @@ public partial class AnimationBehavior : EventToCommandBehavior
 		}
 	}
 
+	static Task StopRunningAnimationsAndAnimate(VisualElement view, BaseAnimation animationType, CancellationToken token)
+	{
+		// A stopped run returns to rest only after both aborts returned, so MAUI's abort loop cannot end an animation that the return to rest starts
+		AnimatedWriteScope.Run(() =>
+		{
+			view.CancelAnimations();
+
+			// CancelAnimations stops only .NET MAUI's own animations; a running keyframe animation would keep moving the view this animation starts from
+			view.AbortAnimation(KeyframeAnimationExtensions.AnimationHandle);
+		});
+
+		token.ThrowIfCancellationRequested();
+		return animationType.Animate(view, token);
+	}
+
 	void AddTapGestureRecognizer()
 	{
 		if (View is not IGestureRecognizers gestureRecognizers)
@@ -151,19 +175,31 @@ public partial class AnimationBehavior : EventToCommandBehavior
 
 	async Task OnAnimate(CancellationToken token)
 	{
-		if (View is null || AnimationType is null)
+		var view = View;
+		if (view is null)
 		{
 			return;
 		}
 
-		View.CancelAnimations();
-
 		try
 		{
-			token.ThrowIfCancellationRequested();
 			// We must `await` `AnimationType.Animate()` here in order to properly implement `Options.ShouldSuppressExceptionsInAnimations`
 			// Returning the `Task` would cause the `OnAnimate()` method to return immediately, before `AnimationType.Animate()` has completed. Returning immediately exits our try/catch block and thus negates our opportunity to handle any Exceptions which breaks `Options.ShouldSuppressExceptionsInAnimations`.
-			await AnimationType.Animate(View, token);
+			var animationTask = Task.CompletedTask;
+			// From another thread, MAUI would dispatch the aborts and the new run's start separately, letting the view return to rest for a frame in between.
+			// View and AnimationType are read on the UI thread, where the start runs: the behavior can be detached or moved to another view, or its AnimationType replaced, while the start waits.
+			await ToolkitDispatcherExtensions.DispatchIfRequiredAsync(view.Dispatcher, () =>
+			{
+				if (ReferenceEquals(View, view) && AnimationType is BaseAnimation animationType)
+				{
+					animationTask = StopRunningAnimationsAndAnimate(view, animationType, token);
+				}
+			}, CancellationToken.None);
+			await animationTask;
+		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
+		{
+			// Cancelling its own token is the caller's request to stop, and an exception escaping the async void command would crash the app
 		}
 		catch (Exception ex) when (Options.ShouldSuppressExceptionsInAnimations)
 		{
