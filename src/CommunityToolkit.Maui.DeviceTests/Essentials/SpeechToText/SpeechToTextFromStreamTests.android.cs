@@ -32,7 +32,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 	static readonly TimeSpan longRecognitionTimeout = TimeSpan.FromMinutes(4);
 	static readonly TimeSpan maximumTimeFromCancelToEnd = TimeSpan.FromSeconds(10);
 	static readonly TimeSpan timeBeforeTheCancelOfAnOnDeviceRecognition = TimeSpan.FromSeconds(3);
-	static readonly TimeSpan quietTimeAfterTheCallReturned = TimeSpan.FromSeconds(2);
+	static readonly TimeSpan queuedCallbacksTimeout = TimeSpan.FromSeconds(10);
 	static readonly CultureInfo englishUnitedStates = new(onDeviceLanguage);
 	static readonly SpeechToTextOptions options = new() { Culture = englishUnitedStates };
 
@@ -114,7 +114,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		SkipWhenTheServiceHasNoNetwork(result);
 		result.EnsureSuccess();
 		var partialResultCountAtReturn = Volatile.Read(ref partialResultCount);
-		await Task.Delay(quietTimeAfterTheCallReturned);
+		await WaitForQueuedRecognitionCallbacksAsync();
 
 		Log($"partialResults={partialResultCountAtReturn} requested={shouldReportPartialResults}");
 		Assert.Equal(partialResultCountAtReturn, Volatile.Read(ref partialResultCount));
@@ -540,9 +540,17 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		Assert.True(timeFromCancelToEnd < maximumTimeFromCancelToEnd, $"The call took {timeFromCancelToEnd.TotalSeconds:F2}s to end after the cancel.");
 
 		var partialResultCountAtReturn = Volatile.Read(ref partialResultCount);
-		await Task.Delay(quietTimeAfterTheCallReturned);
+		await WaitForQueuedRecognitionCallbacksAsync();
 		Assert.Equal(partialResultCountAtReturn, Volatile.Read(ref partialResultCount));
 		speech.RecognitionResultUpdated -= countPartialResult;
+	}
+
+	// SpeechRecognizer posts every RecognitionListener callback to the main looper, which runs its messages in order
+	static Task WaitForQueuedRecognitionCallbacksAsync()
+	{
+		var queuedCallbacksRanSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		new Android.OS.Handler(Android.OS.Looper.MainLooper!).Post(() => queuedCallbacksRanSource.TrySetResult());
+		return queuedCallbacksRanSource.Task.WaitAsync(queuedCallbacksTimeout);
 	}
 
 	// AudioFileDecoder copies a non-seekable stream to "<guid>.audio" in the temporary folder

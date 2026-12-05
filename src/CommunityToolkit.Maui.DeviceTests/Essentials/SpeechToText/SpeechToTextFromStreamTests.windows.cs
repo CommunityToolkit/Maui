@@ -156,12 +156,12 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 
 			stream.Position = 0;
 			var withoutPartialResults = await speech.RecognizeAsync(stream, withoutPartialOptions, cancellation.Token);
-			await Task.Delay(TimeSpan.FromSeconds(1));
 
 			AssertContainsExpectedPhrase(withPartialResults, wavAssetName, isStreamSeekable: true);
 			AssertContainsExpectedPhrase(withoutPartialResults, wavAssetName, isStreamSeekable: true);
 			// One event per finished sentence gives exactly the sentence count; hypotheses of the phrase being recognized give more
 			Assert.True(countWhenReturned > sentencesOfTheClip, $"Only {countWhenReturned} partial results for a clip of {sentencesOfTheClip} sentences");
+			// System.Speech raises RecognizeCompleted after every other event of a recognition, and each call disposes its engine before it returns, so there is nothing to wait for
 			Assert.Equal(countWhenReturned, partialResults.Count);
 		}
 		finally

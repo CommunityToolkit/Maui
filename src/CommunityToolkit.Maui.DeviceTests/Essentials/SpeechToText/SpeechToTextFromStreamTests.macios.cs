@@ -23,6 +23,7 @@ public sealed class SpeechToTextFromStreamTests
 	const string notAuthorizedReason = "speech recognition not authorized";
 
 	static readonly TimeSpan recognitionTimeout = TimeSpan.FromMinutes(2);
+	static readonly TimeSpan queuedCallbacksTimeout = TimeSpan.FromSeconds(10);
 	static readonly CultureInfo englishUnitedStates = new("en-US");
 	static readonly SpeechToTextOptions options = new() { Culture = englishUnitedStates };
 
@@ -124,7 +125,7 @@ public sealed class SpeechToTextFromStreamTests
 			partialResultsAtReturn = [.. partialResults];
 		}
 
-		await Task.Delay(TimeSpan.FromSeconds(1));
+		await WaitForQueuedRecognitionCallbacksAsync();
 		lock (partialResults)
 		{
 			Assert.Equal(partialResultsAtReturn.Length, partialResults.Count);
@@ -194,7 +195,7 @@ public sealed class SpeechToTextFromStreamTests
 		Log($"offline long audio (about 80 s) partialResults={shouldReportPartialResults} partialEvents={partialResultsAtReturn.Length} lastPartialResult='{(partialResultsAtReturn.Length > 0 ? partialResultsAtReturn[^1] : string.Empty)}' elapsed={stopwatch.Elapsed.TotalSeconds:F1}s successful={result.IsSuccessful} text='{(result.IsSuccessful ? result.Text : result.Exception.Message)}'");
 		result.EnsureSuccess();
 
-		await Task.Delay(TimeSpan.FromSeconds(1));
+		await WaitForQueuedRecognitionCallbacksAsync();
 		lock (partialResults)
 		{
 			Assert.Equal(partialResultsAtReturn.Length, partialResults.Count);
@@ -507,6 +508,14 @@ public sealed class SpeechToTextFromStreamTests
 
 		SkipWhenThePlatformCannotRecognize(result);
 		AssertContainsExpectedPhrase(result, "speech/short-speech-16k-mono.wav", isStreamSeekable: false, isOffline);
+	}
+
+	// SFSpeechRecognizer runs its result handlers on its queue, the main operation queue by default, which runs its operations in order
+	static Task WaitForQueuedRecognitionCallbacksAsync()
+	{
+		var queuedCallbacksRanSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		NSOperationQueue.MainQueue.AddOperation(() => queuedCallbacksRanSource.TrySetResult());
+		return queuedCallbacksRanSource.Task.WaitAsync(queuedCallbacksTimeout);
 	}
 
 	static ISpeechToText CreateSpeech(bool isOffline) => isOffline ? new OfflineSpeechToTextImplementation() : new SpeechToTextImplementation();
