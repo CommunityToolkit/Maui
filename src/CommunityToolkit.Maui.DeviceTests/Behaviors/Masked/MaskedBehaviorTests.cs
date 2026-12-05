@@ -61,6 +61,34 @@ public partial class MaskedBehaviorTests : CommunityToolkitHandlerTestBase
 		});
 	}
 
+	[Fact]
+	public async Task DeletedTrailingFormatCharactersStayDeletedOneAtATime()
+	{
+		SetupBuilder();
+		var entry = CreateEntryWithMask("XX\")");
+
+		await AttachAndRun(entry, async handler =>
+		{
+			await entry.OnLoadedAsync();
+			var platformView = handler.PlatformView!;
+
+			SetPlatformText(platformView, "ab");
+			await AssertEventually(() => entry.Text == "ab\")" && GetPlatformText(platformView) == "ab\")", timeout: 2000, message: "The mask did not add the trailing format characters.");
+
+			SetPlatformText(platformView, "ab\"");
+			await WaitForTheEntryToHaveText(entry, "ab\"");
+			await DrainDispatcher(entry);
+			Assert.Equal("ab\"", entry.Text);
+			Assert.Equal("ab\"", GetPlatformText(platformView));
+
+			SetPlatformText(platformView, "ab");
+			await WaitForTheEntryToHaveText(entry, "ab");
+			await DrainDispatcher(entry);
+			Assert.Equal("ab", entry.Text);
+			Assert.Equal("ab", GetPlatformText(platformView));
+		});
+	}
+
 	// Windows raises TextChanged asynchronously, so the Entry only has the new text after it. Android still has its passes queued when this returns.
 	static async Task WaitForTheEntryToHaveText(Entry entry, string text)
 	{

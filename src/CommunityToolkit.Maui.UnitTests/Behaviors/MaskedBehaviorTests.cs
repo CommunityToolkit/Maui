@@ -139,6 +139,60 @@ public class MaskedBehaviorTests() : BaseBehaviorTest<MaskedBehavior, InputView>
 	}
 
 	[Fact]
+	public void BackspaceDeletesEveryTrailingFormatCharacterOneAtATime()
+	{
+		var entry = new Entry
+		{
+			Behaviors = { new MaskedBehavior { Mask = "XX\")" } },
+			Text = "ab"
+		};
+		Assert.Equal("ab\")", entry.Text);
+
+		entry.Text = "ab\"";
+		Assert.Equal("ab\"", entry.Text);
+
+		entry.Text = "ab";
+		Assert.Equal("ab", entry.Text);
+
+		entry.Text = "abc";
+		Assert.Equal("ab\")", entry.Text);
+	}
+
+	[Fact]
+	public void BackspaceDeletesTrailingFormatCharactersThatIncludeASpace()
+	{
+		var entry = new Entry
+		{
+			Behaviors = { new MaskedBehavior { Mask = "XXX km" } },
+			Text = "123"
+		};
+		Assert.Equal("123 km", entry.Text);
+
+		entry.Text = "123 k";
+		Assert.Equal("123 k", entry.Text);
+
+		entry.Text = "123 ";
+		Assert.Equal("123 ", entry.Text);
+
+		entry.Text = "123";
+		Assert.Equal("123", entry.Text);
+	}
+
+	[Fact]
+	public void BackspaceStillDeletesAMiddleSeparatorWithTheCharacterAfterIt()
+	{
+		var entry = new Entry
+		{
+			Behaviors = { new MaskedBehavior { Mask = "XX-XX-XX" } },
+			Text = "abcde"
+		};
+		Assert.Equal("ab-cd-e", entry.Text);
+
+		entry.Text = "ab-cd-";
+		Assert.Equal("ab-cd", entry.Text);
+	}
+
+	[Fact]
 	public void AttachedToInvalidElementTest()
 	{
 		IReadOnlyList<VisualElement> invalidVisualElements =

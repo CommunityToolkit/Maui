@@ -85,8 +85,41 @@ public partial class MaskedBehaviorTests
 		});
 	}
 
-	// MauiTextField raises TextPropertySet when code sets the text, so every pass of the behavior, until the text fits the mask, is done
-	// when the setter returns.
+	[Fact]
+	public async Task EveryTrailingFormatCharacterIsDeletedByItsOwnBackspace()
+	{
+		SetupBuilder();
+		var entry = CreateEntryWithMask("XX\")");
+
+		await AttachAndRun(entry, async handler =>
+		{
+			await entry.OnLoadedAsync();
+			var textField = Assert.IsType<UITextField>(handler.PlatformView, exactMatch: false);
+			Assert.True(textField.BecomeFirstResponder(), "The text field did not become the first responder.");
+
+			try
+			{
+				textField.InsertText("a");
+				textField.InsertText("b");
+				Assert.Equal("ab\")", textField.Text);
+				Assert.Equal("ab\")", entry.Text);
+
+				textField.DeleteBackward();
+				Assert.Equal("ab\"", textField.Text);
+				Assert.Equal("ab\"", entry.Text);
+
+				textField.DeleteBackward();
+				Assert.Equal("ab", textField.Text);
+				Assert.Equal("ab", entry.Text);
+			}
+			finally
+			{
+				textField.ResignFirstResponder();
+			}
+		});
+	}
+
+	// MauiTextField raises TextPropertySet when code sets the text, so the behavior's pass is done when the setter returns.
 	[Fact]
 	public async Task TextSetOnTheTextFieldIsMaskedBeforeTheSetterReturns()
 	{

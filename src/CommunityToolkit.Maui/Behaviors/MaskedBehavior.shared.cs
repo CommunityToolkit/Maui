@@ -212,11 +212,19 @@ public partial class MaskedBehavior : BaseBehavior<InputView>, IDisposable
 		}
 	}
 
+	bool IsEndOfLastWrittenTextDeleted(string text) => lastWrittenText is not null && lastWrittenText.Length > text.Length && lastWrittenText.StartsWith(text, StringComparison.Ordinal);
+
 	string MaskText(string text, IReadOnlyDictionary<int, char> formatCharacters)
 	{
-		// Otherwise backspace could not delete the format characters at the end of the mask: they would be added back right away
-		var isEndOfLastWrittenTextDeleted = lastWrittenText is not null && lastWrittenText.Length > text.Length && lastWrittenText.StartsWith(text, StringComparison.Ordinal);
 		var lastUnmaskedPosition = Mask?.LastIndexOf(UnmaskedCharacter, StringComparison.Ordinal) ?? -1;
+		// Otherwise backspace could not delete the format characters at the end of the mask: they would be added back right away
+		var isEndOfLastWrittenTextDeleted = IsEndOfLastWrittenTextDeleted(text);
+
+		// RemoveMask would strip the format characters that are still there and the next pass would add all of them back
+		if (isEndOfLastWrittenTextDeleted && text.Length > lastUnmaskedPosition + 1)
+		{
+			return text;
+		}
 
 		// Dropping the last character before RemoveMask keeps v17's result for text with extra format characters, such as a pasted 05//31/2021
 		if (Mask is not null && text.Length > Mask.Length)
