@@ -1092,15 +1092,12 @@ public class PopupServiceTests : BaseViewTest
 	}
 }
 
-sealed class GarbageCollectionHeavySelfClosingPopup(GarbageCollectionHeavyMockPageViewModel viewModel, object? result = null) : MockSelfClosingPopup(viewModel, TimeSpan.FromMilliseconds(500), result)
+sealed class GarbageCollectionHeavySelfClosingPopup(MockPageViewModel viewModel, object? result = null) : MockSelfClosingPopup(viewModel, TimeSpan.FromMilliseconds(500), result)
 {
-	// The collection runs while ShowPopupAsync waits for the popup to close, which is when #2703 lost the result. A collection after the
-	// popup has closed cannot: PopupPage raises PopupClosed, which completes ShowPopupAsync, before it raises Closed.
-	protected override void HandlePopupOpened(object? sender, EventArgs e)
+	// Collecting here, while ShowPopupAsync waits for the close, is when #2703 lost the result. In unit tests Opened runs during the push, before that wait.
+	protected override void RunBeforeClosing()
 	{
 		GC.Collect();
-
-		base.HandlePopupOpened(sender, e); // Closes the popup
 	}
 }
 
@@ -1173,6 +1170,10 @@ class MockSelfClosingPopup : Popup<object?>, IQueryAttributable, IDisposable
 		cancellationTokenSource?.Cancel();
 	}
 
+	protected virtual void RunBeforeClosing()
+	{
+	}
+
 	protected virtual async void HandlePopupOpened(object? sender, EventArgs e)
 	{
 		if (cancellationTokenSource is not null)
@@ -1193,6 +1194,8 @@ class MockSelfClosingPopup : Popup<object?>, IQueryAttributable, IDisposable
 
 		Console.WriteLine(
 			$@"{DateTime.Now:O} Closing {BindingContext.GetType().Name} - {Application.Current?.Windows.FirstOrDefault()?.Page?.Navigation.ModalStack.Count}");
+
+		RunBeforeClosing();
 
 		await CloseAsync(Result, cancellationTokenSource?.Token ?? TestContext.Current.CancellationToken);
 
