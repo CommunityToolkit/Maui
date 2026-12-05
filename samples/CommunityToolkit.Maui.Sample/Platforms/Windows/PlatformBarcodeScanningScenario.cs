@@ -22,18 +22,67 @@ public partial class PlatformBarcodeScanningScenario
 			return null;
 		}
 
-		var reader = await mediaCapture.CreateFrameReaderAsync(source, MediaEncodingSubtypes.Bgra8);
-		var scanner = new BarcodeFrameReader(reader, this);
+		var startTask = CreateAndStartReaderAsync(mediaCapture, source, token);
+		MediaFrameReader reader;
+		try
+		{
+			reader = await startTask.WaitAsync(token);
+		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
+		{
+			_ = DisposeLateReaderAsync(startTask);
+			throw;
+		}
+
 		try
 		{
 			token.ThrowIfCancellationRequested();
-			await scanner.StartAsync(token);
+			var scanner = new BarcodeFrameReader(reader, this);
+			scanner.Subscribe();
 			return scanner;
 		}
 		catch
 		{
-			scanner.Dispose();
+			reader.Dispose();
 			throw;
+		}
+	}
+
+	static async Task<MediaFrameReader> CreateAndStartReaderAsync(MediaCapture capture, MediaFrameSource source, CancellationToken token)
+	{
+		var reader = await capture.CreateFrameReaderAsync(source, MediaEncodingSubtypes.Bgra8);
+		try
+		{
+			token.ThrowIfCancellationRequested();
+			reader.AcquisitionMode = MediaFrameReaderAcquisitionMode.Realtime;
+			var status = await reader.StartAsync();
+			if (status is not MediaFrameReaderStartStatus.Success)
+			{
+				throw new InvalidOperationException($"Unable to start the barcode reader ({status}).");
+			}
+
+			return reader;
+		}
+		catch
+		{
+			reader.Dispose();
+			throw;
+		}
+	}
+
+	static async Task DisposeLateReaderAsync(Task<MediaFrameReader> startTask)
+	{
+		try
+		{
+			using var reader = await startTask.ConfigureAwait(false);
+		}
+		catch (OperationCanceledException)
+		{
+			// Cancellation between creation and startup already disposed the reader.
+		}
+		catch (Exception exception)
+		{
+			Trace.TraceWarning($"Barcode reader startup ended after cancellation: {exception}");
 		}
 	}
 
@@ -54,17 +103,7 @@ public partial class PlatformBarcodeScanningScenario
 		int processing;
 		int stopped;
 
-		public async Task StartAsync(CancellationToken token)
-		{
-			reader.AcquisitionMode = MediaFrameReaderAcquisitionMode.Realtime;
-			reader.FrameArrived += OnFrameArrived;
-			var status = await reader.StartAsync();
-			token.ThrowIfCancellationRequested();
-			if (status is not MediaFrameReaderStartStatus.Success)
-			{
-				throw new InvalidOperationException($"Unable to start the barcode reader ({status}).");
-			}
-		}
+		public void Subscribe() => reader.FrameArrived += OnFrameArrived;
 
 		public void Dispose()
 		{

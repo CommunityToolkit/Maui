@@ -12,10 +12,10 @@ namespace CommunityToolkit.Maui.DeviceTests;
 #endif
 #if ANDROID
 [Collection(TestCollections.PermanentAndroidGrants)]
-public class CameraFrameAnalysisTests : CameraAndroidTestBase
+public partial class CameraFrameAnalysisTests : CameraAndroidTestBase
 #else
 [Collection(TestCollections.DisableParallelization)]
-public class CameraFrameAnalysisTests : CameraHandlerTestBase
+public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 #endif
 {
 	[Theory]
@@ -156,7 +156,7 @@ public class CameraFrameAnalysisTests : CameraHandlerTestBase
 		Assert.Equal((frame.Height - 1) * frame.RowStride + frame.RowLength, frame.PixelLength);
 	}
 
-	sealed class RecordingScenario : FrameAnalysisCameraScenario
+	sealed partial class RecordingScenario : FrameAnalysisCameraScenario
 	{
 		TaskCompletionSource<FrameDetails> frameSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 

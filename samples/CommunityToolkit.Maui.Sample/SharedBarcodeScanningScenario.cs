@@ -7,7 +7,7 @@ namespace CommunityToolkit.Maui.Sample;
 /// <summary>
 /// A <see cref="FrameAnalysisCameraScenario"/> implementation that provides barcode scanning using raw frame data.
 /// </summary>
-public class SharedBarcodeScanningScenario : FrameAnalysisCameraScenario
+public partial class SharedBarcodeScanningScenario : FrameAnalysisCameraScenario
 {
 	readonly BarcodeReaderGeneric barcodeReader = new()
 	{

@@ -85,6 +85,9 @@ public interface ICameraView : IView
 	/// waits for that answer, for example of a video recording that its command cannot start, does not end the capture.
 	/// An exception that a handler of the view's MediaCaptured event throws does not end the capture: the view reports it through its
 	/// MediaCaptureFailed event, and the capture returns the image.
+	/// For a seekable image the view restores the original stream position after synchronous event handlers return.
+	/// Handlers must leave the stream open and copy any data they need for later use.
+	/// For a non-seekable image the view buffers the image once and gives the event and caller separate read-only streams.
 	/// An exception that a handler of the view's MediaCaptureFailed event throws is written to the trace output and reported through its
 	/// ErrorOccurred event, and does not change the result.
 	/// </remarks>

@@ -434,6 +434,53 @@ public partial class CameraView : View, ICameraView, IDisposable
 			return;
 		}
 
+		if (picture?.ReturnsImage is true && !imageData.CanSeek)
+		{
+			_ = DeliverNonSeekablePhotoAsync(picture, imageData);
+			return;
+		}
+
+		try
+		{
+			var position = picture?.ReturnsImage is true ? imageData.Position : (long?)null;
+			RaiseMediaCaptured(imageData);
+			if (position is long originalPosition && imageData.Position != originalPosition)
+			{
+				imageData.Position = originalPosition;
+			}
+			picture?.Completion.TrySetResult(new(imageData, string.Empty));
+		}
+		catch (Exception exception)
+		{
+			imageData.Dispose();
+			RaiseMediaCaptureFailed(exception.Message);
+			picture?.Completion.TrySetResult(new(null, exception.Message));
+		}
+	}
+
+	async Task DeliverNonSeekablePhotoAsync(PendingPicture picture, Stream imageData)
+	{
+		try
+		{
+			using (imageData)
+			using (var buffer = new MemoryStream())
+			{
+				await imageData.CopyToAsync(buffer);
+				var bytes = buffer.GetBuffer();
+				var length = checked((int)buffer.Length);
+				RaiseMediaCaptured(new MemoryStream(bytes, 0, length, writable: false));
+				picture.Completion.TrySetResult(new(new MemoryStream(bytes, 0, length, writable: false), string.Empty));
+			}
+		}
+		catch (Exception exception)
+		{
+			RaiseMediaCaptureFailed(exception.Message);
+			picture.Completion.TrySetResult(new(null, exception.Message));
+		}
+	}
+
+	void RaiseMediaCaptured(Stream imageData)
+	{
 		try
 		{
 			weakEventManager.HandleEvent(this, new MediaCapturedEventArgs(imageData), nameof(MediaCaptured));
@@ -441,10 +488,6 @@ public partial class CameraView : View, ICameraView, IDisposable
 		catch (Exception exception)
 		{
 			RaiseMediaCaptureFailed(GetHandlerException(exception).Message);
-		}
-		finally
-		{
-			picture?.Completion.TrySetResult(new(imageData, string.Empty));
 		}
 	}
 
@@ -465,7 +508,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 	// The platform's capture is a parameter so that unit tests can answer a capture the way each platform does
 	internal async Task<Stream> CaptureImage(Func<CancellationToken, ValueTask> takePlatformPicture, CancellationToken token)
 	{
-		var picture = await TakePicture(takePlatformPicture, token);
+		var picture = await TakePicture(takePlatformPicture, returnsImage: true, token);
 
 		return picture.Image ?? throw new CameraException(picture.FailureReason);
 	}
@@ -513,7 +556,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 		var cameraView = (CameraView)bindable;
 
 		// MediaCaptured and MediaCaptureFailed report what the platform answered: the command reports only what failed before
-		return new(async token => await ExecuteCommand(() => cameraView.TakePicture(cameraView.TakePlatformPicture, token), cameraView.ReportMediaCaptureFailure, token));
+		return new(async token => await ExecuteCommand(() => cameraView.TakePicture(cameraView.TakePlatformPicture, returnsImage: false, token), cameraView.ReportMediaCaptureFailure, token));
 	}
 
 	static Command<CancellationToken> CreateStartCameraPreviewCommand(BindableObject bindable)
@@ -605,14 +648,14 @@ public partial class CameraView : View, ICameraView, IDisposable
 		exception is TargetInvocationException { InnerException: Exception handlerException } ? handlerException : exception;
 
 	// What fails before the platform answered, for example a view without a handler, throws
-	async Task<PictureOutcome> TakePicture(Func<CancellationToken, ValueTask> takePlatformPicture, CancellationToken token)
+	async Task<PictureOutcome> TakePicture(Func<CancellationToken, ValueTask> takePlatformPicture, bool returnsImage, CancellationToken token)
 	{
 		// One capture at a time: the platform's answer completes the pending capture, so a second capture waits until the first one has ended
 		await captureImageSemaphoreSlim.WaitAsync(token);
 
 		try
 		{
-			var picture = new PendingPicture(Scenario as CameraEffectScenario, token);
+			var picture = new PendingPicture(Scenario as CameraEffectScenario, returnsImage, token);
 			using var registration = token.Register(picture.Cancel);
 			Volatile.Write(ref pendingPicture, picture);
 			await takePlatformPicture(token);
@@ -663,11 +706,12 @@ public partial class CameraView : View, ICameraView, IDisposable
 
 	void ReportError(Exception exception) => ((ICameraView)this).OnErrorOccurred(exception);
 
-	sealed class PendingPicture(CameraEffectScenario? effect, CancellationToken token)
+	sealed class PendingPicture(CameraEffectScenario? effect, bool returnsImage, CancellationToken token)
 	{
 		int hasAnswer;
 
 		public CameraEffectScenario? Effect { get; } = effect;
+		public bool ReturnsImage { get; } = returnsImage;
 		public CancellationToken Token { get; } = token;
 		public TaskCompletionSource<PictureOutcome> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		public bool HasAnswer => Volatile.Read(ref hasAnswer) != 0;

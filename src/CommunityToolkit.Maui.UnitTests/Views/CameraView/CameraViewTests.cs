@@ -261,6 +261,48 @@ public class CameraViewTests : BaseViewTest
 	}
 
 	[Theory(Timeout = (int)TestDuration.Short)]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task CaptureImage_AfterSubscriberReadsToEnd_ReturnsUnreadImage(bool isSeekable)
+	{
+		using var source = isSeekable ? new MemoryStream([0, 42, 17]) : new NonSeekablePhoto([0, 42, 17]);
+		source.ReadByte();
+		Stream? eventStream = null;
+		using var eventBytes = new MemoryStream();
+		EventHandler<MediaCapturedEventArgs> handler = (_, args) =>
+		{
+			eventStream = args.Media;
+			args.Media.CopyTo(eventBytes);
+		};
+		cameraView.MediaCaptured += handler;
+
+		using var captured = await cameraView.CaptureImage(_ =>
+		{
+			((ICameraView)cameraView).OnMediaCaptured(source);
+			return ValueTask.CompletedTask;
+		}, TestContext.Current.CancellationToken);
+
+		Assert.Equal(new byte[] { 42, 17 }, eventBytes.ToArray());
+		Assert.Equal(isSeekable, ReferenceEquals(eventStream, captured));
+		Assert.Equal(42, captured.ReadByte());
+		Assert.Equal(17, captured.ReadByte());
+		Assert.Equal(-1, captured.ReadByte());
+		Assert.Equal(isSeekable, source.CanRead);
+		eventStream?.Dispose();
+		GC.KeepAlive(handler);
+	}
+
+	sealed class NonSeekablePhoto(byte[] bytes) : MemoryStream(bytes)
+	{
+		public override bool CanSeek => false;
+		public override long Position
+		{
+			get => throw new NotSupportedException();
+			set => throw new NotSupportedException();
+		}
+	}
+
+	[Theory(Timeout = (int)TestDuration.Short)]
 	[InlineData(false)]
 	[InlineData(true)]
 	public async Task CaptureImage_WithPhotoEffect_DeliversTheEffectResult(bool replacesPhoto)
