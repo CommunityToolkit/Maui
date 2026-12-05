@@ -117,8 +117,30 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 		{
 			var location = diagnosticInfo.FilePath.Length is 0 ? attributeSyntax.GetLocation() : Location.Create(attributeSyntax.SyntaxTree, diagnosticInfo.TextSpan);
 			var descriptor = BindablePropertyGeneratorDiagnostics.DescriptorsById[diagnosticInfo.DescriptorId];
-			context.ReportDiagnostic(Diagnostic.Create(descriptor, location, diagnosticInfo.MessageArguments.AsImmutableArray().Cast<object?>().ToArray()));
+			var additionalLocations = CreateAdditionalLocations(context.Compilation, diagnosticInfo);
+			context.ReportDiagnostic(Diagnostic.Create(descriptor, location, additionalLocations, properties: null, diagnosticInfo.MessageArguments.AsImmutableArray().Cast<object?>().ToArray()));
 		}
+	}
+
+	static List<Location> CreateAdditionalLocations(Compilation compilation, DiagnosticInfo diagnosticInfo)
+	{
+		var locations = new List<Location>();
+		var additionalLocations = diagnosticInfo.AdditionalLocations.AsImmutableArray();
+		if (additionalLocations.IsDefaultOrEmpty)
+		{
+			return locations;
+		}
+
+		foreach (var additionalLocation in additionalLocations)
+		{
+			var syntaxTree = compilation.SyntaxTrees.FirstOrDefault(tree => string.Equals(tree.FilePath, additionalLocation.FilePath, StringComparison.Ordinal));
+			if (syntaxTree is not null)
+			{
+				locations.Add(Location.Create(syntaxTree, additionalLocation.TextSpan));
+			}
+		}
+
+		return locations;
 	}
 
 	static void ReportUnreachableDocumentationAttributeNames(SemanticModel semanticModel, AttributeData attributeData, INamedTypeSymbol hostType, ImmutableArray<DiagnosticInfo>.Builder diagnostics, CancellationToken cancellationToken)

@@ -23,6 +23,24 @@ static class CallbackMethodResolver
 		new("DefaultValueCreatorMethodName", "CreateDefaultValueDelegate", "object (BindableObject bindable)"),
 	];
 
+	internal static bool TryGetCallbackKind(string argumentName, out CallbackKind callbackKind)
+	{
+		foreach (var kind in callbackKinds)
+		{
+			if (string.Equals(kind.ArgumentName, argumentName, StringComparison.Ordinal))
+			{
+				callbackKind = kind;
+				return true;
+			}
+		}
+
+		callbackKind = default;
+		return false;
+	}
+
+	internal static INamedTypeSymbol? GetDelegateType(Compilation compilation, CallbackKind callbackKind) =>
+		compilation.GetTypeByMetadataName($"{bindablePropertyMetadataName}+{callbackKind.DelegateTypeName}");
+
 	public static CallbackResolution ResolveAll(SemanticModel semanticModel, AttributeData attributeData, string declaringTypeName, string? fileLocalHostName, bool needsExpressions, CancellationToken cancellationToken)
 	{
 		var attributeSyntax = attributeData.ApplicationSyntaxReference?.GetSyntax(cancellationToken) as AttributeSyntax;
@@ -117,9 +135,10 @@ static class CallbackMethodResolver
 			}
 
 			var canAnotherGeneratorFix = isIdentifier || IsMemberName(parsedName);
-			if (HasInaccessibleCallback(semanticModel, lookupPosition, parsedName))
+			var inaccessibleCallbacks = FindInaccessibleCallbacks(semanticModel, lookupPosition, parsedName);
+			if (!inaccessibleCallbacks.IsEmpty)
 			{
-				return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackIsInaccessible, argumentLocation, argumentDisplayName, name, declaringTypeName), canAnotherGeneratorFix);
+				return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackIsInaccessible, argumentLocation, argumentDisplayName, name, declaringTypeName).AddDeclarationLocationOf(GetSingleSymbol(inaccessibleCallbacks)), canAnotherGeneratorFix);
 			}
 
 			if (delegateType is not null && parsedName is GenericNameSyntax genericName && FindGenericCallbackThatDoesNotConvert(semanticModel, lookupPosition, genericName) is IMethodSymbol existingGenericCallback)
@@ -147,7 +166,7 @@ static class CallbackMethodResolver
 		var receivingType = qualifyingType ?? GetHostType(semanticModel, argumentSyntax, cancellationToken);
 		if (!candidateSymbols.Any(static symbol => symbol.IsStatic))
 		{
-			return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, declaringTypeName), CanAnotherGeneratorAddMethod(receivingType, name, cancellationToken));
+			return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, declaringTypeName).AddDeclarationLocationOf(GetSingleSymbol(candidateSymbols)), CanAnotherGeneratorAddMethod(receivingType, name, cancellationToken));
 		}
 
 		if (delegateType is not null)
@@ -159,7 +178,7 @@ static class CallbackMethodResolver
 
 			if (!conversion.Exists)
 			{
-				return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch, argumentLocation, argumentDisplayName, name, callbackKind.DelegateTypeName, callbackKind.SignatureText), CanAnotherGeneratorAddMethod(receivingType, name, cancellationToken));
+				return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch, argumentLocation, argumentDisplayName, name, callbackKind.DelegateTypeName, callbackKind.SignatureText).AddDeclarationLocationOf(GetSingleSymbol(candidateSymbols)), CanAnotherGeneratorAddMethod(receivingType, name, cancellationToken));
 			}
 
 			return CallbackStep.From(expression, CheckConvertedMethod(conversion.MethodSymbol, receivingType, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHostName: null, cancellationToken));
@@ -278,27 +297,31 @@ static class CallbackMethodResolver
 		if (boundCallbacks.IsEmpty)
 		{
 			var canAnotherGeneratorFix = IsMemberName(parsedExpression) && CanAnotherGeneratorAddMethodToReceiver(semanticModel, lookupPosition, parsedExpression, cancellationToken);
-			var unresolvedCallbackDescriptor = symbolInfo.CandidateReason is CandidateReason.Inaccessible && symbolInfo.CandidateSymbols.Any(IsCallbackCandidate)
-				? BindablePropertyGeneratorDiagnostics.CallbackIsInaccessible
-				: BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound;
-			return new(name, DiagnosticInfo.Create(unresolvedCallbackDescriptor, argumentLocation, argumentDisplayName, name, declaringTypeName, callbackKind.SignatureText), canAnotherGeneratorFix);
+			var inaccessibleCallbacks = symbolInfo.CandidateReason is CandidateReason.Inaccessible ? symbolInfo.CandidateSymbols.Where(IsCallbackCandidate).ToImmutableArray() : ImmutableArray<ISymbol>.Empty;
+			var unresolvedDiagnostic = inaccessibleCallbacks.IsEmpty
+				? DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName, callbackKind.SignatureText)
+				: DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackIsInaccessible, argumentLocation, argumentDisplayName, name, declaringTypeName, callbackKind.SignatureText).AddDeclarationLocationOf(GetSingleSymbol(inaccessibleCallbacks));
+			return new(name, unresolvedDiagnostic, canAnotherGeneratorFix);
 		}
 
 		var instanceMethod = parsedExpression is MemberAccessExpressionSyntax memberAccess && BindsToType(semanticModel, lookupPosition, memberAccess.Expression)
 			? boundCallbacks.OfType<IMethodSymbol>().FirstOrDefault(method => !method.IsStatic && HasShapeOfDelegate(semanticModel.Compilation, method, delegateType))
 			: null;
 		var diagnostic = instanceMethod is not null
-			? DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, instanceMethod.ContainingType.Name)
-			: DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch, argumentLocation, argumentDisplayName, name, callbackKind.DelegateTypeName, callbackKind.SignatureText);
+			? DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, instanceMethod.ContainingType.Name).AddDeclarationLocationOf(instanceMethod)
+			: DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch, argumentLocation, argumentDisplayName, name, callbackKind.DelegateTypeName, callbackKind.SignatureText).AddDeclarationLocationOf(GetSingleSymbol(boundCallbacks));
 		return new(name, diagnostic, CanAnotherGeneratorAddMethodToReceiver(semanticModel, lookupPosition, parsedExpression, cancellationToken));
 	}
 
 	// LookupSymbols leaves out members the host cannot access, so a callback that exists but is private would otherwise be reported as missing.
-	static bool HasInaccessibleCallback(SemanticModel semanticModel, int lookupPosition, ExpressionSyntax parsedName)
+	static ImmutableArray<ISymbol> FindInaccessibleCallbacks(SemanticModel semanticModel, int lookupPosition, ExpressionSyntax parsedName)
 	{
 		var symbolInfo = semanticModel.GetSpeculativeSymbolInfo(lookupPosition, parsedName, SpeculativeBindingOption.BindAsExpression);
-		return symbolInfo.CandidateReason is CandidateReason.Inaccessible && symbolInfo.CandidateSymbols.Any(IsCallbackCandidate);
+		return symbolInfo.CandidateReason is CandidateReason.Inaccessible ? symbolInfo.CandidateSymbols.Where(IsCallbackCandidate).ToImmutableArray() : ImmutableArray<ISymbol>.Empty;
 	}
+
+	// With overloads a code fix cannot tell which one the developer meant, so none is pointed at.
+	static ISymbol? GetSingleSymbol(ImmutableArray<ISymbol> symbols) => symbols.Length is 1 ? symbols[0] : null;
 
 	// FindCandidates only looks up plain identifiers, so a generic name such as "Gen<string>" that binds to a method which does not convert to the delegate would otherwise be reported as missing.
 	static IMethodSymbol? FindGenericCallbackThatDoesNotConvert(SemanticModel semanticModel, int lookupPosition, GenericNameSyntax genericName)
@@ -371,7 +394,7 @@ static class CallbackMethodResolver
 		return (receiverInfo.Symbol ?? receiverInfo.CandidateSymbols.FirstOrDefault()) is INamedTypeSymbol;
 	}
 
-	static bool HasShapeOfDelegate(Compilation compilation, IMethodSymbol method, INamedTypeSymbol delegateType)
+	internal static bool HasShapeOfDelegate(Compilation compilation, IMethodSymbol method, INamedTypeSymbol delegateType)
 	{
 		var invokeMethod = delegateType.DelegateInvokeMethod;
 		if (invokeMethod is null || method.IsGenericMethod || method.Parameters.Length != invokeMethod.Parameters.Length)
@@ -383,7 +406,7 @@ static class CallbackMethodResolver
 			&& IsIdentityOrReferenceConversion(compilation, method.ReturnType, invokeMethod.ReturnType);
 	}
 
-	static bool IsIdentityOrReferenceConversion(Compilation compilation, ITypeSymbol from, ITypeSymbol to)
+	internal static bool IsIdentityOrReferenceConversion(Compilation compilation, ITypeSymbol from, ITypeSymbol to)
 	{
 		var conversion = compilation.ClassifyCommonConversion(from, to);
 		return conversion.IsIdentity || (conversion.IsImplicit && conversion.IsReference);
@@ -694,7 +717,7 @@ static class CallbackMethodResolver
 		// C# picks the best overload for the delegate, which can be an instance one even when another overload is static; the generated static code cannot call it.
 		if (!method.IsStatic)
 		{
-			return new(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, declaringTypeName), CanAnotherGeneratorAddMethod(receivingType, method.Name, cancellationToken));
+			return new(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, declaringTypeName).AddDeclarationLocationOf(method), CanAnotherGeneratorAddMethod(receivingType, method.Name, cancellationToken));
 		}
 
 		return CreateHasNoBodyDiagnostic(method, argumentLocation, argumentDisplayName, name);
@@ -708,7 +731,7 @@ static class CallbackMethodResolver
 		}
 
 		// Another generator can write the implementation of a partial method, but nothing can remove a [Conditional] attribute.
-		return new(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodHasNoBody, argumentLocation, argumentDisplayName, name), CanAnotherGeneratorFix: !HasConditionalAttribute(method));
+		return new(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodHasNoBody, argumentLocation, argumentDisplayName, name).AddDeclarationLocationOf(HasConditionalAttribute(method) ? null : method), CanAnotherGeneratorFix: !HasConditionalAttribute(method));
 	}
 
 	static bool IsPartialWithoutImplementation(IMethodSymbol method) =>
@@ -796,7 +819,7 @@ static class CallbackMethodResolver
 		return typeDeclaration is null || typeDeclaration.OpenBraceToken.IsKind(SyntaxKind.None) ? attributeSyntax?.SpanStart ?? 0 : typeDeclaration.OpenBraceToken.Span.End;
 	}
 
-	readonly record struct CallbackKind(string ArgumentName, string DelegateTypeName, string SignatureText);
+	internal readonly record struct CallbackKind(string ArgumentName, string DelegateTypeName, string SignatureText);
 
 	// Unless a rule says otherwise, a problem is fixed only in the user's code, so the generators skip the declaration instead of emitting code that cannot build.
 	readonly record struct DiagnosticOutcome(DiagnosticInfo? Diagnostic, bool CanAnotherGeneratorFix = false)

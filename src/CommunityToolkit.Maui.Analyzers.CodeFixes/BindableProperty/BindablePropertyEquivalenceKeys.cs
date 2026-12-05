@@ -31,6 +31,13 @@ static class BindablePropertyEquivalenceKeys
 	public const string UseFactoryForDeclaredFieldWithStaticConstructor = "MCTSG034:UseFactory";
 	public const string RemoveReservedFactoryMember = "MCTSG041:RemoveMember";
 
+	public const string GenerateCallbackMethod = "MCTSG010:GenerateMethod";
+	public const string MakeCallbackStatic = "MCTSG011:MakeStatic";
+	public const string MakeCallbackStaticAndUseBindable = "MCTSG011:MakeStaticAndUseBindable";
+	public const string UseDelegateSignature = "MCTSG012:UseDelegateSignature";
+	public const string AddPartialCallbackImplementation = "MCTSG025:AddImplementation";
+	public const string MakeCallbackInternal = "MCTSG039:MakeInternal";
+
 	public static bool IsKeyOfDiagnostic(string equivalenceKey, string diagnosticId) =>
 		equivalenceKey.StartsWith(diagnosticId + ":", StringComparison.Ordinal);
 }

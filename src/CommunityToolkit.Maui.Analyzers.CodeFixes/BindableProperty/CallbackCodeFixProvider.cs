@@ -1,0 +1,602 @@
+using System.Collections.Immutable;
+using System.Composition;
+using System.Globalization;
+using CommunityToolkit.Maui.SourceGenerators;
+using CommunityToolkit.Maui.SourceGenerators.Helpers;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CodeActions;
+using Microsoft.CodeAnalysis.CodeFixes;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FindSymbols;
+using static Microsoft.CodeAnalysis.CSharp.SyntaxFactory;
+
+namespace CommunityToolkit.Maui.Analyzers.BindableProperty;
+
+/// <summary>
+/// Fixes the callbacks named by [BindableProperty] and [AttachedBindableProperty]. The callback can be in another file than the attribute, so every fix edits the solution.
+/// A fix is offered only when its result builds without an MCTSG diagnostic; otherwise the developer decides.
+/// </summary>
+[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(CallbackCodeFixProvider)), Shared]
+public sealed class CallbackCodeFixProvider : CodeFixProvider
+{
+	const string conditionalAttributeMetadataName = "System.Diagnostics.ConditionalAttribute";
+	const string creatorArgumentName = "DefaultValueCreatorMethodName";
+
+	public override ImmutableArray<string> FixableDiagnosticIds { get; } =
+	[
+		BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound.Id,
+		BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic.Id,
+		BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch.Id,
+		BindablePropertyGeneratorDiagnostics.CallbackMethodHasNoBody.Id,
+		BindablePropertyGeneratorDiagnostics.CallbackIsInaccessible.Id,
+	];
+
+	public override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;
+
+	public override async Task RegisterCodeFixesAsync(CodeFixContext context)
+	{
+		var solution = context.Document.Project.Solution;
+		foreach (var diagnostic in context.Diagnostics)
+		{
+			foreach (var equivalenceKey in GetEquivalenceKeys(diagnostic.Id))
+			{
+				var plan = await CreatePlanAsync(solution, diagnostic, equivalenceKey, context.CancellationToken).ConfigureAwait(false);
+				if (plan is not null)
+				{
+					context.RegisterCodeFix(CodeAction.Create(plan.Title, _ => Task.FromResult(plan.FixedSolution), equivalenceKey), diagnostic);
+				}
+			}
+		}
+	}
+
+	static string[] GetEquivalenceKeys(string diagnosticId) => diagnosticId switch
+	{
+		"MCTSG010" => [BindablePropertyEquivalenceKeys.GenerateCallbackMethod],
+		"MCTSG011" => [BindablePropertyEquivalenceKeys.MakeCallbackStatic, BindablePropertyEquivalenceKeys.MakeCallbackStaticAndUseBindable],
+		"MCTSG012" => [BindablePropertyEquivalenceKeys.UseDelegateSignature],
+		"MCTSG025" => [BindablePropertyEquivalenceKeys.AddPartialCallbackImplementation],
+		"MCTSG039" => [BindablePropertyEquivalenceKeys.MakeCallbackInternal],
+		_ => []
+	};
+
+	static async Task<FixPlan?> CreatePlanAsync(Solution solution, Diagnostic diagnostic, string equivalenceKey, CancellationToken cancellationToken)
+	{
+		if (!BindablePropertyEquivalenceKeys.IsKeyOfDiagnostic(equivalenceKey, diagnostic.Id)
+			|| await FindAttributeSiteAsync(solution, diagnostic, cancellationToken).ConfigureAwait(false) is not AttributeSite site)
+		{
+			return null;
+		}
+
+		if (equivalenceKey is BindablePropertyEquivalenceKeys.GenerateCallbackMethod)
+		{
+			return CreateGenerateMethodPlan(site);
+		}
+
+		if (await FindCallbackAsync(solution, diagnostic, cancellationToken).ConfigureAwait(false) is not CallbackMember callback)
+		{
+			return null;
+		}
+
+		return equivalenceKey switch
+		{
+			BindablePropertyEquivalenceKeys.MakeCallbackStatic => await CreateMakeStaticPlanAsync(site, callback, shouldReadInstanceFromBindable: false, cancellationToken).ConfigureAwait(false),
+			BindablePropertyEquivalenceKeys.MakeCallbackStaticAndUseBindable => await CreateMakeStaticPlanAsync(site, callback, shouldReadInstanceFromBindable: true, cancellationToken).ConfigureAwait(false),
+			BindablePropertyEquivalenceKeys.UseDelegateSignature => await CreateUseDelegateSignaturePlanAsync(site, callback, cancellationToken).ConfigureAwait(false),
+			BindablePropertyEquivalenceKeys.AddPartialCallbackImplementation => CreateAddImplementationPlan(site, callback),
+			BindablePropertyEquivalenceKeys.MakeCallbackInternal => CreateMakeInternalPlan(site, callback),
+			_ => null
+		};
+	}
+
+	static async Task<AttributeSite?> FindAttributeSiteAsync(Solution solution, Diagnostic diagnostic, CancellationToken cancellationToken)
+	{
+		if (diagnostic.Location.SourceTree is not SyntaxTree tree
+			|| solution.GetDocument(tree) is not Document document
+			|| await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false) is not SyntaxNode root
+			|| await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false) is not SemanticModel semanticModel
+			|| root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true).FirstAncestorOrSelf<AttributeArgumentSyntax>() is not AttributeArgumentSyntax argument
+			|| argument.NameEquals?.Name.Identifier.ValueText is not string argumentName
+			|| !CallbackMethodResolver.TryGetCallbackKind(argumentName, out var callbackKind)
+			|| argument.FirstAncestorOrSelf<AttributeSyntax>() is not AttributeSyntax attribute
+			|| attribute.FirstAncestorOrSelf<TypeDeclarationSyntax>() is not TypeDeclarationSyntax hostDeclaration
+			|| semanticModel.GetDeclaredSymbol(hostDeclaration, cancellationToken) is not INamedTypeSymbol host
+			|| CallbackMethodResolver.GetDelegateType(semanticModel.Compilation, callbackKind) is not INamedTypeSymbol delegateType
+			|| delegateType.DelegateInvokeMethod is not IMethodSymbol delegateInvoke)
+		{
+			return null;
+		}
+
+		return new AttributeSite(solution, document, root, semanticModel, argument, attribute, callbackKind, hostDeclaration, host, delegateType, delegateInvoke);
+	}
+
+	static async Task<CallbackMember?> FindCallbackAsync(Solution solution, Diagnostic diagnostic, CancellationToken cancellationToken)
+	{
+		if (diagnostic.AdditionalLocations.FirstOrDefault() is not Location memberLocation
+			|| memberLocation.SourceTree is not SyntaxTree memberTree
+			|| solution.GetDocument(memberTree) is not Document memberDocument
+			|| await memberDocument.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false) is not SyntaxNode root
+			|| await memberDocument.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false) is not SemanticModel semanticModel
+			|| root.FindNode(memberLocation.SourceSpan) is not SyntaxNode declaration
+			|| semanticModel.GetDeclaredSymbol(declaration, cancellationToken) is not ISymbol symbol)
+		{
+			return null;
+		}
+
+		return new CallbackMember(memberDocument, root, semanticModel, declaration, symbol);
+	}
+
+	static FixPlan? CreateGenerateMethodPlan(AttributeSite site)
+	{
+		if (site.Argument.Expression is not LiteralExpressionSyntax literal
+			|| !literal.IsKind(SyntaxKind.StringLiteralExpression)
+			|| literal.Token.ValueText is not string methodName
+			|| !CallbackStubs.IsPlainIdentifier(methodName)
+			|| site.Host.GetMembers(methodName).Length is not 0)
+		{
+			return null;
+		}
+
+		var position = site.HostDeclaration.OpenBraceToken.IsKind(SyntaxKind.None) ? site.HostDeclaration.SpanStart : site.HostDeclaration.OpenBraceToken.Span.End;
+		if (CreateBodyLines(site, site.DelegateInvoke, "private static ", methodName, site.SemanticModel, position) is not IReadOnlyList<string> lines)
+		{
+			return null;
+		}
+
+		var nameofCall = InvocationExpression(IdentifierName("nameof"), ArgumentList(SingletonSeparatedList(Argument(IdentifierName(methodName)))));
+		var declarationWithNameof = site.HostDeclaration.ReplaceNode(site.Argument, site.Argument.WithExpression(nameofCall.WithTriviaFrom(site.Argument.Expression)));
+		if (SourceLayout.TryAddMemberAtEnd(declarationWithNameof, lines) is not TypeDeclarationSyntax fixedDeclaration)
+		{
+			return null;
+		}
+
+		var title = string.Format(CultureInfo.CurrentCulture, CodeFixResources.GenerateCallbackMethodTitle, methodName);
+		return new FixPlan(title, site.Solution.WithDocumentSyntaxRoot(site.Document.Id, site.Root.ReplaceNode(site.HostDeclaration, fixedDeclaration)));
+	}
+
+	// The lines of a method with the delegate's signature whose body keeps what the generated code did before the callback existed.
+	static IReadOnlyList<string>? CreateBodyLines(AttributeSite site, IMethodSymbol signatureSource, string modifiers, string methodName, SemanticModel semanticModel, int position)
+	{
+		var defaultValue = string.Empty;
+		if (site.ArgumentName is creatorArgumentName)
+		{
+			if (site.FindValueType() is not ITypeSymbol valueType)
+			{
+				return null;
+			}
+
+			defaultValue = CallbackStubs.CreateDefaultValueExpression(valueType, semanticModel, position);
+		}
+
+		var signature = CallbackStubs.FormatSignature(signatureSource, modifiers, methodName, semanticModel, position);
+		var valueParameterName = signatureSource.Parameters.Length > 1 ? signatureSource.Parameters[1].Name : string.Empty;
+		return CallbackStubs.CreateBodyLines(signature, site.ArgumentName, valueParameterName, defaultValue);
+	}
+
+	static async Task<FixPlan?> CreateMakeStaticPlanAsync(AttributeSite site, CallbackMember callback, bool shouldReadInstanceFromBindable, CancellationToken cancellationToken)
+	{
+		if (callback.Declaration is not MethodDeclarationSyntax method
+			|| callback.Symbol is not IMethodSymbol { IsStatic: false } symbol
+			|| !IsFixableMethod(symbol)
+			|| symbol.ContainingType.TypeKind is not (TypeKind.Class or TypeKind.Struct)
+			|| (method.Body ?? (SyntaxNode?)method.ExpressionBody) is not SyntaxNode body
+			|| !CallbackMethodResolver.HasShapeOfDelegate(callback.SemanticModel.Compilation, symbol, site.DelegateType)
+			|| symbol.Parameters[0].RefKind is not RefKind.None)
+		{
+			return null;
+		}
+
+		var uses = InstanceMemberUses.Find(callback.SemanticModel, body);
+		if (uses.UsesBase || uses.UsesInstance != shouldReadInstanceFromBindable)
+		{
+			return null;
+		}
+
+		if (shouldReadInstanceFromBindable && !(site.IsRegularBindableProperty && IsHostOrBaseOfHost(symbol.ContainingType, site.Host)))
+		{
+			return null;
+		}
+
+		if (await HasCallThroughInstanceAsync(symbol, site.Solution, cancellationToken).ConfigureAwait(false))
+		{
+			return null;
+		}
+
+		MethodDeclarationSyntax? staticMethod;
+		string title;
+		if (shouldReadInstanceFromBindable)
+		{
+			var bindableName = symbol.Parameters[0].Name;
+			staticMethod = ReadInstanceFromBindable(method, uses, symbol, bindableName, callback.SemanticModel);
+			title = string.Format(CultureInfo.CurrentCulture, CodeFixResources.MakeCallbackStaticAndUseBindableTitle, symbol.Name, bindableName);
+		}
+		else
+		{
+			staticMethod = AddStatic(method);
+			title = string.Format(CultureInfo.CurrentCulture, CodeFixResources.MakeCallbackStaticTitle, symbol.Name);
+		}
+
+		return staticMethod is null ? null : new FixPlan(title, site.Solution.WithDocumentSyntaxRoot(callback.Document.Id, callback.Root.ReplaceNode(method, staticMethod)));
+	}
+
+	static bool IsFixableMethod(IMethodSymbol method) =>
+		method is { MethodKind: MethodKind.Ordinary, IsGenericMethod: false, IsAbstract: false, IsVirtual: false, IsOverride: false, IsExtern: false, IsPartialDefinition: false, PartialImplementationPart: null, PartialDefinitionPart: null }
+		&& method.ExplicitInterfaceImplementations.IsEmpty
+		&& !SymbolMatching.HasAttribute(method, conditionalAttributeMetadataName);
+
+	static bool IsHostOrBaseOfHost(INamedTypeSymbol type, INamedTypeSymbol host)
+	{
+		for (var current = host; current is not null; current = current.BaseType)
+		{
+			if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, type.OriginalDefinition))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	// 'instance.Callback(...)' would no longer compile once the method is static.
+	static async Task<bool> HasCallThroughInstanceAsync(IMethodSymbol method, Solution solution, CancellationToken cancellationToken)
+	{
+		foreach (var reference in await SymbolFinder.FindReferencesAsync(method, solution, cancellationToken).ConfigureAwait(false))
+		{
+			foreach (var location in reference.Locations)
+			{
+				if (await location.Document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false) is not SyntaxNode root
+					|| await location.Document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false) is not SemanticModel semanticModel
+					|| root.FindNode(location.Location.SourceSpan) is not SimpleNameSyntax name
+					|| IsInsideNameof(name))
+				{
+					continue;
+				}
+
+				if (name.Parent is MemberBindingExpressionSyntax
+					|| (name.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == name && semanticModel.GetSymbolInfo(memberAccess.Expression, cancellationToken).Symbol is not INamedTypeSymbol))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	static bool IsInsideNameof(SyntaxNode node) =>
+		node.Ancestors().OfType<InvocationExpressionSyntax>().Any(static invocation => invocation.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" });
+
+	static MethodDeclarationSyntax AddStatic(MethodDeclarationSyntax method)
+	{
+		var modifiers = method.Modifiers;
+		var insertIndex = 0;
+		while (insertIndex < modifiers.Count && modifiers[insertIndex].Kind() is SyntaxKind.PublicKeyword or SyntaxKind.PrivateKeyword or SyntaxKind.ProtectedKeyword or SyntaxKind.InternalKeyword or SyntaxKind.NewKeyword)
+		{
+			insertIndex++;
+		}
+
+		if (insertIndex > 0)
+		{
+			return method.WithModifiers(modifiers.Insert(insertIndex, Token(TriviaList(), SyntaxKind.StaticKeyword, TriviaList(Space))));
+		}
+
+		// The first token of a declaration carries its indentation and comments, which stay on whichever token is now first.
+		var firstToken = modifiers.Count > 0 ? modifiers[0] : method.ReturnType.GetFirstToken();
+		var staticToken = Token(firstToken.LeadingTrivia, SyntaxKind.StaticKeyword, TriviaList(Space));
+		var methodWithTrimmedFirstToken = method.ReplaceToken(firstToken, firstToken.WithLeadingTrivia(TriviaList()));
+		return methodWithTrimmedFirstToken.WithModifiers(methodWithTrimmedFirstToken.Modifiers.Insert(0, staticToken));
+	}
+
+	static MethodDeclarationSyntax? ReadInstanceFromBindable(MethodDeclarationSyntax method, InstanceMemberUses uses, IMethodSymbol symbol, string bindableName, SemanticModel semanticModel)
+	{
+		var usedNames = CallbackStubs.CollectIdentifierNames(method);
+		var localName = CallbackStubs.CreateLocalName(symbol.ContainingType.Name, usedNames);
+		var hostTypeText = CallbackStubs.FormatTypeWithoutNullability(symbol.ContainingType, semanticModel, method.SpanStart);
+		var rewrittenMethod = AddStatic(method.ReplaceNodes(uses.NodesToRewrite, (original, _) => CreateInstanceAccess(original, localName)));
+
+		var declarationText = $"var {localName} = ({hostTypeText}){bindableName};";
+		var endOfLine = SourceLayout.GetEndOfLine(method);
+		if (rewrittenMethod.Body is BlockSyntax block && block.Statements.Count > 0)
+		{
+			var opensOnOwnLine = block.OpenBraceToken.TrailingTrivia.Any(static trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia));
+			var declaration = ParseStatement(declarationText)
+				.WithLeadingTrivia(TriviaList(Whitespace(SourceLayout.GetIndentation(block.Statements[0]))))
+				.WithTrailingTrivia(opensOnOwnLine ? TriviaList(EndOfLine(endOfLine)) : TriviaList(Space));
+			return rewrittenMethod.WithBody(block.WithStatements(block.Statements.Insert(0, declaration)));
+		}
+
+		if (rewrittenMethod.ExpressionBody is not ArrowExpressionClauseSyntax arrow)
+		{
+			return null;
+		}
+
+		var methodIndentation = SourceLayout.GetIndentation(method);
+		var bodyIndentation = methodIndentation + SourceLayout.GetIndentationUnit(method);
+		var expression = arrow.Expression.WithoutTrivia();
+		var statementText = expression is ThrowExpressionSyntax throwExpression
+			? $"throw {throwExpression.Expression.WithoutTrivia()};"
+			: symbol.ReturnsVoid ? $"{expression};" : $"return {expression};";
+		var blockText = $"{{{endOfLine}{bodyIndentation}{declarationText}{endOfLine}{bodyIndentation}{statementText}{endOfLine}{methodIndentation}}}";
+		var newBlock = ((BlockSyntax)ParseStatement(blockText)).WithTrailingTrivia(rewrittenMethod.SemicolonToken.TrailingTrivia);
+		var parameterList = rewrittenMethod.ParameterList.WithTrailingTrivia(TriviaList(EndOfLine(endOfLine), Whitespace(methodIndentation)));
+		return rewrittenMethod.WithParameterList(parameterList).WithExpressionBody(null).WithSemicolonToken(Token(SyntaxKind.None)).WithBody(newBlock);
+	}
+
+	static ExpressionSyntax CreateInstanceAccess(SyntaxNode original, string localName) => original is ThisExpressionSyntax
+		? IdentifierName(localName).WithTriviaFrom(original)
+		: MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, IdentifierName(localName), ((SimpleNameSyntax)original).WithoutTrivia()).WithTriviaFrom(original);
+
+	static async Task<FixPlan?> CreateUseDelegateSignaturePlanAsync(AttributeSite site, CallbackMember callback, CancellationToken cancellationToken)
+	{
+		if (callback.Declaration is not MethodDeclarationSyntax method
+			|| callback.Symbol is not IMethodSymbol { IsStatic: true, ReturnsByRef: false } symbol
+			|| !IsFixableMethod(symbol)
+			|| symbol.ContainingType.TypeKind is not (TypeKind.Class or TypeKind.Struct)
+			|| (method.Body ?? (SyntaxNode?)method.ExpressionBody) is not SyntaxNode body
+			|| symbol.Parameters.Any(static parameter => parameter.RefKind is not RefKind.None || parameter.IsParams))
+		{
+			return null;
+		}
+
+		var compilation = callback.SemanticModel.Compilation;
+		var delegateParameters = site.DelegateInvoke.Parameters;
+		var isBindableMissing = symbol.Parameters.Length == delegateParameters.Length - 1;
+		if (!isBindableMissing && symbol.Parameters.Length != delegateParameters.Length)
+		{
+			return null;
+		}
+
+		var offset = isBindableMissing ? 1 : 0;
+		var retypedIndexes = Enumerable.Range(0, symbol.Parameters.Length)
+			.Where(index => !CallbackMethodResolver.IsIdentityOrReferenceConversion(compilation, delegateParameters[index + offset].Type, symbol.Parameters[index].Type))
+			.ToList();
+		var isReturnTypeChanged = !CallbackMethodResolver.IsIdentityOrReferenceConversion(compilation, symbol.ReturnType, site.DelegateInvoke.ReturnType);
+		if (isReturnTypeChanged && !(site.DelegateInvoke.ReturnType.SpecialType is SpecialType.System_Object && !symbol.ReturnsVoid && !symbol.IsAsync))
+		{
+			return null;
+		}
+
+		if (!isBindableMissing && retypedIndexes.Count is 0 && !isReturnTypeChanged)
+		{
+			return null;
+		}
+
+		var retypedSymbols = retypedIndexes.Select(index => symbol.Parameters[index]).ToList();
+		if (retypedSymbols.Any(parameter => IsAssignedOrPassedByReference(callback.SemanticModel, body, parameter)))
+		{
+			return null;
+		}
+
+		var usedNames = CallbackStubs.CollectIdentifierNames(method);
+		if (isBindableMissing && usedNames.Contains(delegateParameters[0].Name))
+		{
+			return null;
+		}
+
+		if (await HasReferenceOutsideAttributesAsync(symbol, site.Solution, cancellationToken).ConfigureAwait(false))
+		{
+			return null;
+		}
+
+		var fixedMethod = RewriteSignature(method, symbol, site, callback.SemanticModel, retypedIndexes, isReturnTypeChanged, isBindableMissing, body);
+		var title = string.Format(CultureInfo.CurrentCulture, CodeFixResources.UseDelegateSignatureTitle, symbol.Name, site.DelegateType.Name);
+		return new FixPlan(title, site.Solution.WithDocumentSyntaxRoot(callback.Document.Id, callback.Root.ReplaceNode(method, fixedMethod)));
+	}
+
+	static bool IsAssignedOrPassedByReference(SemanticModel semanticModel, SyntaxNode body, IParameterSymbol parameter) =>
+		FindUses(semanticModel, body, parameter).Any(static use => use.Parent switch
+		{
+			AssignmentExpressionSyntax assignment => assignment.Left == use,
+			PrefixUnaryExpressionSyntax prefix => prefix.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression or SyntaxKind.AddressOfExpression,
+			PostfixUnaryExpressionSyntax => true,
+			ArgumentSyntax argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None),
+			_ => false,
+		});
+
+	static List<IdentifierNameSyntax> FindUses(SemanticModel semanticModel, SyntaxNode body, IParameterSymbol parameter) =>
+		[.. body.DescendantNodes().OfType<IdentifierNameSyntax>().Where(name => name.Identifier.ValueText == parameter.Name && SymbolEqualityComparer.Default.Equals(semanticModel.GetSymbolInfo(name).Symbol, parameter))];
+
+	static async Task<bool> HasReferenceOutsideAttributesAsync(IMethodSymbol method, Solution solution, CancellationToken cancellationToken)
+	{
+		foreach (var reference in await SymbolFinder.FindReferencesAsync(method, solution, cancellationToken).ConfigureAwait(false))
+		{
+			foreach (var location in reference.Locations)
+			{
+				if (await location.Document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false) is not SyntaxNode root
+					|| !root.FindNode(location.Location.SourceSpan).AncestorsAndSelf().OfType<AttributeArgumentSyntax>().Any())
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	static MethodDeclarationSyntax RewriteSignature(MethodDeclarationSyntax method, IMethodSymbol symbol, AttributeSite site, SemanticModel semanticModel, List<int> retypedIndexes, bool isReturnTypeChanged, bool isBindableMissing, SyntaxNode body)
+	{
+		var delegateParameters = site.DelegateInvoke.Parameters;
+		var offset = isBindableMissing ? 1 : 0;
+		var position = method.SpanStart;
+		var castTypeTexts = retypedIndexes.ToDictionary(index => symbol.Parameters[index].Name, index => method.ParameterList.Parameters[index].Type?.ToString() ?? string.Empty, StringComparer.Ordinal);
+		var uses = retypedIndexes.SelectMany(index => FindUses(semanticModel, body, symbol.Parameters[index]))
+			.Where(use => !IsInsideNameof(use) && !IsAlreadyCastTo(use, castTypeTexts[use.Identifier.ValueText]))
+			.ToList();
+		var methodWithCasts = method.ReplaceNodes(uses, (original, _) => ParenthesizedExpression(CastExpression(ParseTypeName(castTypeTexts[original.Identifier.ValueText]), original.WithoutTrivia())).WithTriviaFrom(original));
+
+		var parameters = methodWithCasts.ParameterList.Parameters;
+		var rebuiltParameters = new List<ParameterSyntax>();
+		for (var index = 0; index < parameters.Count; index++)
+		{
+			var parameter = parameters[index];
+			if (retypedIndexes.Contains(index) && parameter.Type is TypeSyntax oldType)
+			{
+				parameter = parameter.WithType(ParseTypeName(CallbackStubs.FormatType(delegateParameters[index + offset].Type, semanticModel, position)).WithTriviaFrom(oldType));
+			}
+
+			rebuiltParameters.Add(parameter);
+		}
+
+		var separators = parameters.GetSeparators().ToList();
+		if (isBindableMissing)
+		{
+			var bindableType = ParseTypeName(CallbackStubs.FormatType(delegateParameters[0].Type, semanticModel, position)).WithTrailingTrivia(Space);
+			var bindable = Parameter(Identifier(delegateParameters[0].Name)).WithType(bindableType);
+			if (rebuiltParameters.Count > 0)
+			{
+				bindable = bindable.WithLeadingTrivia(rebuiltParameters[0].GetLeadingTrivia());
+				rebuiltParameters[0] = rebuiltParameters[0].WithLeadingTrivia(TriviaList());
+				separators.Insert(0, Token(TriviaList(), SyntaxKind.CommaToken, TriviaList(Space)));
+			}
+
+			rebuiltParameters.Insert(0, bindable);
+		}
+
+		var fixedMethod = methodWithCasts.WithParameterList(methodWithCasts.ParameterList.WithParameters(SeparatedList(rebuiltParameters, separators)));
+		if (!isReturnTypeChanged)
+		{
+			return fixedMethod;
+		}
+
+		var returnTypeText = CallbackStubs.FormatType(site.DelegateInvoke.ReturnType, semanticModel, position);
+		var isReturnTypeNullable = symbol.ReturnType.NullableAnnotation is NullableAnnotation.Annotated || symbol.ReturnType.OriginalDefinition.SpecialType is SpecialType.System_Nullable_T;
+		var nullableSuffix = isReturnTypeNullable && !returnTypeText.EndsWith("?", StringComparison.Ordinal) ? "?" : string.Empty;
+		return fixedMethod.WithReturnType(ParseTypeName(returnTypeText + nullableSuffix).WithTriviaFrom(fixedMethod.ReturnType));
+	}
+
+	static bool IsAlreadyCastTo(IdentifierNameSyntax use, string typeText) =>
+		use.Parent is CastExpressionSyntax cast && cast.Expression == use && string.Equals(cast.Type.ToString(), typeText, StringComparison.Ordinal);
+
+	static FixPlan? CreateAddImplementationPlan(AttributeSite site, CallbackMember callback)
+	{
+		if (callback.Declaration is not MethodDeclarationSyntax { Body: null, ExpressionBody: null } definition
+			|| callback.Symbol is not IMethodSymbol { IsPartialDefinition: true, PartialImplementationPart: null, IsGenericMethod: false } symbol
+			|| SymbolMatching.HasAttribute(symbol, conditionalAttributeMetadataName)
+			|| symbol.Parameters.Length != site.DelegateInvoke.Parameters.Length
+			|| !SymbolEqualityComparer.Default.Equals(symbol.ReturnType, site.DelegateInvoke.ReturnType))
+		{
+			return null;
+		}
+
+		var modifiers = string.Concat(definition.Modifiers.Select(static modifier => modifier.Text + " "));
+		var parameters = string.Join(", ", definition.ParameterList.Parameters.Select(static parameter => parameter.WithAttributeLists([]).WithoutTrivia().ToString()));
+		var signature = $"{modifiers}{definition.ReturnType.WithoutTrivia()} {definition.Identifier.Text}({parameters})";
+		var position = definition.SpanStart;
+		var defaultValue = string.Empty;
+		if (site.ArgumentName is creatorArgumentName)
+		{
+			if (site.FindValueType() is not ITypeSymbol valueType)
+			{
+				return null;
+			}
+
+			defaultValue = CallbackStubs.CreateDefaultValueExpression(valueType, callback.SemanticModel, position);
+		}
+
+		var valueParameterName = symbol.Parameters.Length > 1 ? symbol.Parameters[1].Name : string.Empty;
+		var lines = CallbackStubs.CreateBodyLines(signature, site.ArgumentName, valueParameterName, defaultValue);
+		var definitionEndsLine = definition.GetTrailingTrivia().Any(static trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia));
+		if (!definitionEndsLine || SourceLayout.CreateMember(definition, SourceLayout.GetIndentation(definition), lines, startsWithBlankLine: true) is not MemberDeclarationSyntax implementation)
+		{
+			return null;
+		}
+
+		var title = string.Format(CultureInfo.CurrentCulture, CodeFixResources.ImplementPartialCallbackTitle, symbol.Name);
+		return new FixPlan(title, site.Solution.WithDocumentSyntaxRoot(callback.Document.Id, callback.Root.InsertNodesAfter(definition, [implementation])));
+	}
+
+	static FixPlan? CreateMakeInternalPlan(AttributeSite site, CallbackMember callback)
+	{
+		var symbol = callback.Symbol;
+		if (!symbol.IsStatic
+			|| symbol.DeclaredAccessibility is not (Accessibility.Private or Accessibility.Protected or Accessibility.ProtectedAndInternal)
+			|| symbol.ContainingType is not INamedTypeSymbol containingType
+			|| !callback.SemanticModel.Compilation.IsSymbolAccessibleWithin(containingType, site.Host)
+			|| !ConvertsToDelegate(callback.SemanticModel.Compilation, symbol, site.DelegateType)
+			|| GetMemberToEdit(callback.Declaration) is not MemberDeclarationSyntax member)
+		{
+			return null;
+		}
+
+		var internalMember = DeclarationModifiers.SetAccessibility<MemberDeclarationSyntax>(member, Accessibility.Internal);
+		var title = string.Format(CultureInfo.CurrentCulture, CodeFixResources.MakeCallbackInternalTitle, symbol.Name);
+		return new FixPlan(title, site.Solution.WithDocumentSyntaxRoot(callback.Document.Id, callback.Root.ReplaceNode(member, internalMember)));
+	}
+
+	static bool ConvertsToDelegate(Compilation compilation, ISymbol symbol, INamedTypeSymbol delegateType) => symbol switch
+	{
+		IMethodSymbol method => IsFixableMethod(method) && CallbackMethodResolver.HasShapeOfDelegate(compilation, method, delegateType),
+		IFieldSymbol field => compilation.ClassifyConversion(field.Type, delegateType).IsImplicit,
+		IPropertySymbol property => compilation.ClassifyConversion(property.Type, delegateType).IsImplicit,
+		_ => false,
+	};
+
+	static MemberDeclarationSyntax? GetMemberToEdit(SyntaxNode declaration) => declaration switch
+	{
+		MethodDeclarationSyntax method => method,
+		PropertyDeclarationSyntax property => property,
+		VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Variables.Count: 1, Parent: FieldDeclarationSyntax field } } => field,
+		_ => null
+	};
+
+	sealed class AttributeSite(Solution solution, Document document, SyntaxNode root, SemanticModel semanticModel, AttributeArgumentSyntax argument, AttributeSyntax attribute, CallbackMethodResolver.CallbackKind kind, TypeDeclarationSyntax hostDeclaration, INamedTypeSymbol host, INamedTypeSymbol delegateType, IMethodSymbol delegateInvoke)
+	{
+		public Solution Solution { get; } = solution;
+
+		public Document Document { get; } = document;
+
+		public SyntaxNode Root { get; } = root;
+
+		public SemanticModel SemanticModel { get; } = semanticModel;
+
+		public AttributeArgumentSyntax Argument { get; } = argument;
+
+		public CallbackMethodResolver.CallbackKind Kind { get; } = kind;
+
+		public string ArgumentName => Kind.ArgumentName;
+
+		public TypeDeclarationSyntax HostDeclaration { get; } = hostDeclaration;
+
+		public INamedTypeSymbol Host { get; } = host;
+
+		public INamedTypeSymbol DelegateType { get; } = delegateType;
+
+		public IMethodSymbol DelegateInvoke { get; } = delegateInvoke;
+
+		// An attached property's target is any bindable object, not the host, so only a regular property can read its host from 'bindable'.
+		public bool IsRegularBindableProperty => attribute.Parent?.Parent is PropertyDeclarationSyntax;
+
+		public ITypeSymbol? FindValueType()
+		{
+			if (attribute.Parent?.Parent is PropertyDeclarationSyntax property)
+			{
+				return (SemanticModel.GetDeclaredSymbol(property) as IPropertySymbol)?.Type;
+			}
+
+			var attributeName = attribute.Name.DescendantNodesAndSelf().OfType<GenericNameSyntax>().FirstOrDefault();
+			return attributeName?.TypeArgumentList.Arguments.Count is 1
+				? SemanticModel.GetTypeInfo(attributeName.TypeArgumentList.Arguments[0]).Type
+				: null;
+		}
+	}
+
+	sealed class CallbackMember(Document document, SyntaxNode root, SemanticModel semanticModel, SyntaxNode declaration, ISymbol symbol)
+	{
+		public Document Document { get; } = document;
+
+		public SyntaxNode Root { get; } = root;
+
+		public SemanticModel SemanticModel { get; } = semanticModel;
+
+		public SyntaxNode Declaration { get; } = declaration;
+
+		public ISymbol Symbol { get; } = symbol;
+	}
+
+	sealed class FixPlan(string title, Solution fixedSolution)
+	{
+		public string Title { get; } = title;
+
+		public Solution FixedSolution { get; } = fixedSolution;
+	}
+}

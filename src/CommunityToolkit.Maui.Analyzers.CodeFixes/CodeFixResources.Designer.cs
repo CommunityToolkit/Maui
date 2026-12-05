@@ -284,5 +284,59 @@ namespace CommunityToolkit.Maui.Analyzers {
                 return ResourceManager.GetString("RemoveReservedFactoryMemberTitle", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Generate method '{0}'.
+        /// </summary>
+        internal static string GenerateCallbackMethodTitle {
+            get {
+                return ResourceManager.GetString("GenerateCallbackMethodTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Make '{0}' static.
+        /// </summary>
+        internal static string MakeCallbackStaticTitle {
+            get {
+                return ResourceManager.GetString("MakeCallbackStaticTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Make '{0}' static and read the instance from '{1}'.
+        /// </summary>
+        internal static string MakeCallbackStaticAndUseBindableTitle {
+            get {
+                return ResourceManager.GetString("MakeCallbackStaticAndUseBindableTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Change '{0}' to the signature of {1}.
+        /// </summary>
+        internal static string UseDelegateSignatureTitle {
+            get {
+                return ResourceManager.GetString("UseDelegateSignatureTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Implement '{0}'.
+        /// </summary>
+        internal static string ImplementPartialCallbackTitle {
+            get {
+                return ResourceManager.GetString("ImplementPartialCallbackTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Make '{0}' internal.
+        /// </summary>
+        internal static string MakeCallbackInternalTitle {
+            get {
+                return ResourceManager.GetString("MakeCallbackInternalTitle", resourceCulture);
+            }
+        }
     }
 }
