@@ -314,6 +314,11 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		{
 			foreach (var location in reference.Locations)
 			{
+				if (await IsInGeneratorOutputAsync(location.Document, cancellationToken).ConfigureAwait(false))
+				{
+					continue;
+				}
+
 				if (await location.Document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false) is not SyntaxNode root
 					|| await location.Document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false) is not SemanticModel semanticModel
 					|| root.FindNode(location.Location.SourceSpan) is not SimpleNameSyntax name
@@ -470,6 +475,11 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		{
 			foreach (var location in reference.Locations)
 			{
+				if (await IsInGeneratorOutputAsync(location.Document, cancellationToken).ConfigureAwait(false))
+				{
+					continue;
+				}
+
 				if (await location.Document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false) is not SyntaxNode root
 					|| !root.FindNode(location.Location.SourceSpan).AncestorsAndSelf().OfType<AttributeArgumentSyntax>().Any())
 				{
@@ -480,6 +490,12 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 
 		return false;
 	}
+
+	// The generators write the callback name into their own output as an argument, which is no use of the method that would stop the signature from changing.
+	static async Task<bool> IsInGeneratorOutputAsync(Document document, CancellationToken cancellationToken) =>
+		document is SourceGeneratedDocument
+		&& await document.GetSyntaxTreeAsync(cancellationToken).ConfigureAwait(false) is SyntaxTree tree
+		&& DeclaredBindablePropertyFields.IsGeneratorOutput(tree);
 
 	static MethodDeclarationSyntax RewriteSignature(MethodDeclarationSyntax method, IMethodSymbol symbol, AttributeSite site, SemanticModel semanticModel, List<int> retypedIndexes, bool isReturnTypeChanged, bool isBindableMissing, SyntaxNode body)
 	{

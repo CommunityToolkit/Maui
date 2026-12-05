@@ -189,7 +189,7 @@ static class DeclaredBindablePropertyFields
 		symbol.DeclaringSyntaxReferences.Length > 0 && symbol.DeclaringSyntaxReferences.All(static reference => IsGeneratorOutput(reference.SyntaxTree));
 
 	// A user file may be named *.g.cs too, so the folder of the path must be exactly one of the generators'.
-	static bool IsGeneratorOutput(SyntaxTree tree)
+	internal static bool IsGeneratorOutput(SyntaxTree tree)
 	{
 		var path = tree.FilePath;
 		if (!path.EndsWith(generatedFileExtension, StringComparison.Ordinal))

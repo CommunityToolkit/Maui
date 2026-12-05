@@ -825,4 +825,57 @@ public class CallbackCodeFixTests
 	[CultureMemberData(nameof(MakeInternalNoFixRows))]
 	public Task MakeInternal_OffersNoFix(string cultureName, string _, string source) =>
 		VerifyCallbackNoFixAsync(cultureName, source, equivalenceKey: "MCTSG039:MakeInternal");
+
+	static string CreateIdeRegularHost(string argument, string callback) =>
+		$"{HostHeader}public partial class Host : View\n{{\n\t[BindableProperty({argument})]\n\tpublic partial string Text {{ get; set; }}\n\n{callback}}}\n";
+
+	static string CreateIdeAttachedHost(string callback) =>
+		$"{HostHeader}[AttachedBindableProperty<int>(\"Count\", PropertyChangedMethodName = \"OnCountChanged\")]\npublic static partial class Host\n{{\n{callback}}}\n";
+
+	public static TheoryData<string, string, string, string> IdeUseDelegateSignatureRows => new()
+	{
+		{
+			"typed parameters",
+			CreateIdeRegularHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n\t\tvar length = oldValue.Length + newValue.Length;\n\t}\n"),
+			CreateIdeRegularHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\tstatic void OnTextChanged(BindableObject bindable, object oldValue, object newValue)\n\t{\n\t\tvar length = ((string)oldValue).Length + ((string)newValue).Length;\n\t}\n"),
+			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
+		},
+		{
+			"missing bindable",
+			CreateIdeRegularHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\tstatic void OnTextChanged(object oldValue, object newValue) { }\n"),
+			CreateIdeRegularHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\tstatic void OnTextChanged(BindableObject bindable, object oldValue, object newValue) { }\n"),
+			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
+		},
+		{
+			"validate value with a typed value",
+			CreateIdeRegularHost("ValidateValueMethodName = nameof(IsValid)", "\tstatic bool IsValid(BindableObject bindable, string value) => value.Length > 0;\n"),
+			CreateIdeRegularHost("ValidateValueMethodName = nameof(IsValid)", "\tstatic bool IsValid(BindableObject bindable, object value) => ((string)value).Length > 0;\n"),
+			"Change 'IsValid' to the signature of ValidateValueDelegate"
+		},
+		{
+			"attached static host with a string name",
+			CreateIdeAttachedHost("\tstatic void OnCountChanged(BindableObject bindable, int oldValue, int newValue)\n\t{\n\t\tvar sum = oldValue + newValue;\n\t}\n"),
+			CreateIdeAttachedHost("\tstatic void OnCountChanged(BindableObject bindable, object oldValue, object newValue)\n\t{\n\t\tvar sum = ((int)oldValue) + ((int)newValue);\n\t}\n"),
+			"Change 'OnCountChanged' to the signature of BindingPropertyChangedDelegate"
+		},
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(IdeUseDelegateSignatureRows))]
+	public async Task UseDelegateSignature_InAnIdeCompilationWithGeneratorOutput_OffersTheFix(string cultureName, string name, string source, string fixedSource, string expectedTitle)
+	{
+		Assert.NotEmpty(name);
+		await IdeCodeFixTestHelper.VerifyFixAsync<CallbackCodeFixProvider>(cultureName, source, fixedSource, "MCTSG012", "MCTSG012:UseDelegateSignature", expectedTitle: expectedTitle);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task UseDelegateSignature_InAnIdeCompilationWithGeneratorOutput_WhenUserCodeCallsTheCallback_OffersNoFix(string cultureName)
+	{
+		var source = CreateIdeRegularHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue) { }\n\n\tvoid Call() => OnTextChanged(this, \"a\", \"b\");\n");
+
+		return IdeCodeFixTestHelper.VerifyNoFixAsync<CallbackCodeFixProvider>(cultureName, source, "MCTSG012", "MCTSG012:UseDelegateSignature");
+	}
 }

@@ -32,7 +32,7 @@ static class IdeCodeFixTestHelper
 		public override ImmutableArray<ISourceGenerator> GetGeneratorsForAllLanguages() => GetGenerators(LanguageNames.CSharp);
 	}
 
-	public static async Task VerifyFixAsync<TCodeFix>(string cultureName, string source, string fixedSource, string diagnosticId, string equivalenceKey, IReadOnlyList<(string Path, string Source)>? otherDocuments = null)
+	public static async Task VerifyFixAsync<TCodeFix>(string cultureName, string source, string fixedSource, string diagnosticId, string equivalenceKey, IReadOnlyList<(string Path, string Source)>? otherDocuments = null, string? expectedTitle = null)
 		where TCodeFix : CodeFixProvider, new()
 	{
 		using var cultureScope = new CultureScope(cultureName);
@@ -40,6 +40,11 @@ static class IdeCodeFixTestHelper
 
 		var actions = await GetActionsAsync<TCodeFix>(source, diagnosticId, equivalenceKey, otherDocuments, cancellationToken);
 		var action = Assert.Single(actions);
+		if (expectedTitle is not null)
+		{
+			Assert.Equal(expectedTitle, action.Title);
+		}
+
 
 		var operations = await action.GetOperationsAsync(cancellationToken);
 		var changedSolution = Assert.IsType<ApplyChangesOperation>(Assert.Single(operations)).ChangedSolution;
