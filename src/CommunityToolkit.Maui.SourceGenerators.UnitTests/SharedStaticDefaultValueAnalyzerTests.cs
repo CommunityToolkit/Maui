@@ -62,7 +62,7 @@ public class SharedStaticDefaultValueAnalyzerTests
 		{ "parentheses and a cast", CreateCreatorHost(sharedListField + "\tstatic object CreateViews(BindableObject bindable) => (IList<View>)(‹SharedViews›);") },
 		{ "null-forgiving operator", CreateCreatorHost("\tstatic IList<View>? Maybe;\n\tstatic IList<View> CreateViews(BindableObject bindable) => ‹Maybe›!;") },
 		{ "one of several returns", CreateCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable)\n\t{\n\t\tif (bindable is null)\n\t\t{\n\t\t\treturn ‹SharedViews›;\n\t\t}\n\n\t\treturn [];\n\t}") },
-		{ "BindableObject-typed static", CreateCreatorHost("\tstatic readonly Style SharedStyle = new(typeof(Label));\n\tstatic Style CreateStyle(BindableObject bindable) => ‹SharedStyle›;", "Style", "CreateStyle") },
+		{ "Style-typed static", CreateCreatorHost("\tstatic readonly Style SharedStyle = new(typeof(Label));\n\tstatic Style CreateStyle(BindableObject bindable) => ‹SharedStyle›;", "Style", "CreateStyle") },
 		{ "Brush-typed static", CreateCreatorHost("\tstatic readonly Brush SharedBrush = new SolidColorBrush(Colors.Red);\n\tstatic Brush CreateBrush(BindableObject bindable) => ‹SharedBrush›;", "Brush", "CreateBrush") },
 		{ "qualified nameof", CreateCreatorHost("", creatorName: "Defaults.CreateViews", otherTypes: "\npublic static class Defaults\n{\n\tstatic readonly IList<View> SharedViews = new List<View>();\n\n\tpublic static IList<View> CreateViews(BindableObject bindable) => ‹SharedViews›;\n}\n") },
 		{ "creator in a base class", CreateBindableHost("\t[BindableProperty(«DefaultValueCreatorMethodName = nameof(CreateViews)»)]\n\tpublic partial IList<View> Views { get; set; }", "\npublic partial class BaseHost : View\n{\n\tstatic readonly IList<View> SharedViews = new List<View>();\n\n\tinternal static IList<View> CreateViews(BindableObject bindable) => ‹SharedViews›;\n}\n").Replace("public partial class Host : View", "public partial class Host : BaseHost", StringComparison.Ordinal) },
@@ -77,7 +77,7 @@ public class SharedStaticDefaultValueAnalyzerTests
 		{ "attached property, expression body", CreateAttachedCreatorHost(sharedListField + "\tstatic IList<View> CreateViews(BindableObject bindable) => ‹SharedViews›;") },
 		{ "attached property, qualified nameof", CreateAttachedCreatorHost("", creatorName: "Defaults.CreateViews", otherTypes: "\npublic static class Defaults\n{\n\tstatic readonly IList<View> SharedViews = new List<View>();\n\n\tpublic static IList<View> CreateViews(BindableObject bindable) => ‹SharedViews›;\n}\n") },
 		{ "attached property, delegate field", CreateAttachedCreatorHost(sharedListField + "\tstatic readonly BindableProperty.CreateDefaultValueDelegate CreateViews = _ => ‹SharedViews›;") },
-		{ "attached property, BindableObject-typed static", CreateAttachedCreatorHost("\tstatic readonly Style SharedStyle = new(typeof(Label));\n\tstatic Style CreateStyle(BindableObject bindable) => ‹SharedStyle›;", "Style", "CreateStyle") },
+		{ "attached property, Style-typed static", CreateAttachedCreatorHost("\tstatic readonly Style SharedStyle = new(typeof(Label));\n\tstatic Style CreateStyle(BindableObject bindable) => ‹SharedStyle›;", "Style", "CreateStyle") },
 	};
 
 	public static TheoryData<string, string> FlaggedInitializers => new()
@@ -87,7 +87,7 @@ public class SharedStaticDefaultValueAnalyzerTests
 		{ "static get-only property", CreateInitializerHost("\tstatic IList<View> SharedViews { get; } = new List<View>();\n", "«SharedViews»") },
 		{ "static field that is not read-only", CreateInitializerHost("\tstatic IList<View> SharedViews = new List<View>();\n", "«SharedViews»") },
 		{ "parentheses and a cast", CreateInitializerHost(sharedListField, "(IList<View>)(«SharedViews»)") },
-		{ "BindableObject-typed static", CreateInitializerHost("\tstatic readonly Style SharedStyle = new(typeof(Label));\n", "«SharedStyle»", "Style") },
+		{ "Style-typed static", CreateInitializerHost("\tstatic readonly Style SharedStyle = new(typeof(Label));\n", "«SharedStyle»", "Style") },
 	};
 
 	public static TheoryData<string, string> NotFlagged => new()
@@ -114,6 +114,10 @@ public class SharedStaticDefaultValueAnalyzerTests
 		{ "static IReadOnlyList", CreateCreatorHost("\tstatic readonly IReadOnlyList<View> SharedViews = new List<View>();\n\tstatic IReadOnlyList<View> CreateViews(BindableObject bindable) => SharedViews;", "IReadOnlyList<View>") },
 		{ "static object", CreateCreatorHost("\tstatic readonly object SharedValue = new List<View>();\n\tstatic object CreateViews(BindableObject bindable) => SharedValue;", "object") },
 		{ "static Uri", CreateCreatorHost("\tstatic readonly Uri SharedUri = new(\"https://example.com\");\n\tstatic Uri CreateUri(BindableObject bindable) => SharedUri;", "Uri", "CreateUri") },
+		{ "static Easing", CreateCreatorHost("\tstatic Easing CreateEasing(BindableObject bindable) => Easing.CubicInOut;", "Easing", "CreateEasing") },
+		{ "static read-only field set to null", CreateCreatorHost("\tstatic readonly IList<View>? Nothing = null;\n\tstatic IList<View>? CreateViews(BindableObject bindable) => Nothing;", "IList<View>?") },
+		{ "static get-only property set to null", CreateCreatorHost("\tstatic IList<View>? Nothing { get; } = null;\n\tstatic IList<View>? CreateViews(BindableObject bindable) => Nothing;", "IList<View>?") },
+		{ "nested type returns a static and the outer creator returns a new list", CreateCreatorHost("\tclass Nested\n\t{\n\t\tstatic readonly IList<View> SharedViews = new List<View>();\n\n\t\tinternal static IList<View> CreateViews(BindableObject bindable) => SharedViews;\n\t}\n\n\tstatic IList<View> CreateViews(BindableObject bindable) => new List<View>();") },
 		{ "static Type", CreateCreatorHost("\tstatic readonly Type SharedType = typeof(Host);\n\tstatic Type CreateType(BindableObject bindable) => SharedType;", "Type", "CreateType") },
 		{ "static delegate", CreateCreatorHost("\tstatic readonly Func<int> SharedFunc = () => 1;\n\tstatic object CreateFunc(BindableObject bindable) => SharedFunc;", "Func<int>", "CreateFunc") },
 		{ "const", CreateCreatorHost("\tconst string DefaultText = \"Default\";\n\tstatic string CreateText(BindableObject bindable) => DefaultText;", "string", "CreateText") },
@@ -126,6 +130,8 @@ public class SharedStaticDefaultValueAnalyzerTests
 		{ "initializer is a static string", CreateInitializerHost("\tstatic readonly string DefaultText = \"Default\";\n", "DefaultText", "string") },
 		{ "initializer is a static TimeSpan", CreateInitializerHost("\tstatic readonly TimeSpan SharedDuration = TimeSpan.FromSeconds(1);\n", "SharedDuration", "TimeSpan") },
 		{ "initializer is a static Color", CreateInitializerHost("\tstatic readonly Color Accent = Colors.Red;\n", "Accent", "Color") },
+		{ "initializer is Easing.Linear", CreateInitializerHost("", "Easing.Linear", "Easing") },
+		{ "initializer is a static get-only property set to null", CreateInitializerHost("\tstatic IList<View>? Nothing { get; } = null;\n", "Nothing", "IList<View>?") },
 		{ "initializer is a static IReadOnlyList", CreateInitializerHost("\tstatic readonly IReadOnlyList<View> SharedViews = new List<View>();\n", "SharedViews", "IReadOnlyList<View>") },
 		{ "initializer is a static object", CreateInitializerHost("\tstatic readonly object SharedValue = new List<View>();\n", "SharedValue", "object") },
 		{ "initializer is a static property with its own getter", CreateInitializerHost("\tstatic IList<View> Fresh => new List<View>();\n", "Fresh") },
@@ -139,7 +145,7 @@ public class SharedStaticDefaultValueAnalyzerTests
 
 	[Theory]
 	[CultureMemberData(nameof(FlaggedCreators))]
-	public void CreatorReturningASharedStaticInstance_IsReportedAtTheReturnedExpression(string cultureName, string scenario, string markedSource) =>
+	public void CreatorReturningASharedStaticInstance_IsReportedAtTheCreatorArgument(string cultureName, string scenario, string markedSource) =>
 		AssertReportedOnce(cultureName, scenario, markedSource);
 
 	[Theory]

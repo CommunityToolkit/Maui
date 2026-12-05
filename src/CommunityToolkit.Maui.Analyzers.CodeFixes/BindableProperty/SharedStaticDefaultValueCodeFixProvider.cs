@@ -72,6 +72,11 @@ public sealed class SharedStaticDefaultValueCodeFixProvider : CodeFixProvider
 			return false;
 		}
 
+		if (!DoesCopyKeepTheCollectionType(semanticModel.GetTypeInfo(sharedReference, cancellationToken)))
+		{
+			return false;
+		}
+
 		// A copy of null would throw at run time, and 'x!' cannot be put after a collection expression.
 		if (sharedReference.Parent is PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression })
 		{
@@ -94,6 +99,14 @@ public sealed class SharedStaticDefaultValueCodeFixProvider : CodeFixProvider
 			&& memberType.NullableAnnotation is not NullableAnnotation.Annotated
 			&& (memberType is IArrayTypeSymbol || IsEnumerableOfT(memberType) || memberType.AllInterfaces.Any(IsEnumerableOfT));
 	}
+
+	// A collection expression builds the target type, so a copy of an ObservableCollection<T> that is returned as IList<T> would become a List<T> and stop raising change notifications.
+	static bool DoesCopyKeepTheCollectionType(TypeInfo sharedReferenceTypeInfo) =>
+		sharedReferenceTypeInfo.Type is ITypeSymbol declaredType
+			&& (SymbolEqualityComparer.Default.Equals(declaredType, sharedReferenceTypeInfo.ConvertedType)
+				|| declaredType is IArrayTypeSymbol
+				|| declaredType.TypeKind is TypeKind.Interface
+				|| declaredType.OriginalDefinition.ToDisplayString() is "System.Collections.Generic.List<T>");
 
 	static bool IsEnumerableOfT(ITypeSymbol type) => type.OriginalDefinition.SpecialType is SpecialType.System_Collections_Generic_IEnumerable_T;
 

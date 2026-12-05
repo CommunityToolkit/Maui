@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -16,6 +17,7 @@ static class SharedStaticDefaultValueRules
 	{
 		"System.Type",
 		"System.Uri",
+		"Microsoft.Maui.Easing",
 		"System.Version",
 		"Microsoft.Maui.Graphics.Color",
 		"System.Collections.ObjectModel.ReadOnlyCollection`1",
@@ -53,23 +55,47 @@ static class SharedStaticDefaultValueRules
 
 	/// <summary>
 	/// A static field always holds one instance. A static property does only when the compiler wrote its backing field, because a property with its own getter may build a new instance on every read.
+	/// A static property of another project is never reported: its backing field is private, so a project reference sees it (IDE) and a package reference does not (build), and both must give the same result.
+	/// A read-only member that is set to null shares nothing.
 	/// </summary>
-	internal static bool IsStaticMemberHoldingSharedInstance(ISymbol member, out ITypeSymbol memberType)
+	internal static bool IsStaticMemberHoldingSharedInstance(ISymbol member, IAssemblySymbol analyzedAssembly) => member switch
 	{
-		memberType = null!;
-		switch (member)
+		IFieldSymbol { IsStatic: true, IsConst: false } field => IsMutableReferenceType(field.Type) && !IsReadOnlyMemberSetToNull(field),
+		IPropertySymbol { IsStatic: true, IsIndexer: false } property => IsMutableReferenceType(property.Type)
+			&& SymbolEqualityComparer.Default.Equals(property.ContainingAssembly, analyzedAssembly)
+			&& HasCompilerWrittenBackingField(property)
+			&& !IsReadOnlyMemberSetToNull(property),
+		_ => false
+	};
+
+	static bool IsReadOnlyMemberSetToNull(ISymbol member)
+	{
+		var isReadOnly = member switch
 		{
-			case IFieldSymbol { IsStatic: true, IsConst: false } field when IsMutableReferenceType(field.Type):
-				memberType = field.Type;
-				return true;
+			IFieldSymbol field => field.IsReadOnly,
+			IPropertySymbol property => property.SetMethod is null,
+			_ => false
+		};
 
-			case IPropertySymbol { IsStatic: true, IsIndexer: false } property when IsMutableReferenceType(property.Type) && HasCompilerWrittenBackingField(property):
-				memberType = property.Type;
-				return true;
+		return isReadOnly && member.DeclaringSyntaxReferences.Any(reference => IsNullOrDefaultInitializer(reference.GetSyntax()));
+	}
 
-			default:
-				return false;
+	static bool IsNullOrDefaultInitializer(SyntaxNode declaration)
+	{
+		var initializerValue = declaration switch
+		{
+			VariableDeclaratorSyntax variable => variable.Initializer?.Value,
+			PropertyDeclarationSyntax property => property.Initializer?.Value,
+			_ => null
+		};
+
+		while (initializerValue is ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression })
+		{
+			initializerValue = initializerValue is ParenthesizedExpressionSyntax parenthesized ? parenthesized.Expression : ((PostfixUnaryExpressionSyntax)initializerValue).Operand;
 		}
+
+		return initializerValue is LiteralExpressionSyntax { RawKind: (int)SyntaxKind.NullLiteralExpression or (int)SyntaxKind.DefaultLiteralExpression }
+			or DefaultExpressionSyntax;
 	}
 
 	public static Diagnostic? GetInitializerDiagnostic(SemanticModel semanticModel, PropertyDeclarationSyntax propertyDeclaration, string propertyName, CancellationToken cancellationToken)
@@ -79,8 +105,8 @@ static class SharedStaticDefaultValueRules
 			return null;
 		}
 
-		var sharedReference = GetSharedStaticReferenceThroughParenthesesAndConversions(initializerOperation);
-		return sharedReference is null ? null : CreateDiagnostic(sharedReference, propertyName, "used as its initializer", sharedReference.Syntax.GetLocation(), additionalLocations: []);
+		var sharedReference = GetSharedStaticReferenceThroughParenthesesAndConversions(initializerOperation, semanticModel.Compilation.Assembly);
+		return sharedReference is null ? null : CreateDiagnostic(sharedReference, propertyName, "used as its initializer", "give each object its own instance instead", sharedReference.Syntax.GetLocation(), additionalLocations: []);
 	}
 
 	/// <summary>
@@ -99,9 +125,9 @@ static class SharedStaticDefaultValueRules
 
 		var clause = $"returned by the creator '{creatorNameAsWritten}'";
 		return FindReturnedValues(attributeSemanticModel.Compilation, creator, new HashSet<ISymbol>(SymbolEqualityComparer.Default), cancellationToken)
-			.SelectMany(returnedValue => FindSharedStaticReferences(returnedValue))
+			.SelectMany(returnedValue => FindSharedStaticReferences(returnedValue, attributeSemanticModel.Compilation.Assembly))
 			.GroupBy(static reference => reference.Syntax)
-			.Select(group => CreateDiagnostic(group.First(), propertyName, clause, creatorArgumentLocation, [group.First().Syntax.GetLocation()]))
+			.Select(group => CreateDiagnostic(group.First(), propertyName, clause, "return a new instance instead", creatorArgumentLocation, [group.First().Syntax.GetLocation()]))
 			.ToList();
 	}
 
@@ -111,11 +137,11 @@ static class SharedStaticDefaultValueRules
 		return creatorArgument.Value is string creatorName ? creatorName.Trim() : string.Empty;
 	}
 
-	static Diagnostic CreateDiagnostic(IOperation sharedReference, string propertyName, string clause, Location location, IEnumerable<Location> additionalLocations)
+	static Diagnostic CreateDiagnostic(IOperation sharedReference, string propertyName, string clause, string fixHint, Location location, IEnumerable<Location> additionalLocations)
 	{
 		var member = sharedReference is IFieldReferenceOperation fieldReference ? (ISymbol)fieldReference.Field : ((IPropertyReferenceOperation)sharedReference).Property;
 		var kind = member is IFieldSymbol ? "field" : "property";
-		return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DefaultValueIsSharedStaticInstance, location, additionalLocations, properties: null, propertyName, kind, $"{member.ContainingType.Name}.{member.Name}", clause);
+		return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DefaultValueIsSharedStaticInstance, location, additionalLocations, properties: null, propertyName, kind, $"{member.ContainingType.Name}.{member.Name}", clause, fixHint);
 	}
 
 	static bool HasCompilerWrittenBackingField(IPropertySymbol property) =>
@@ -143,7 +169,7 @@ static class SharedStaticDefaultValueRules
 		foreach (var reference in method.DeclaringSyntaxReferences)
 		{
 			var declaration = reference.GetSyntax(cancellationToken);
-			if (compilation.GetSemanticModel(declaration.SyntaxTree).GetOperation(declaration, cancellationToken) is IMethodBodyOperation body)
+			if (compilation.ContainsSyntaxTree(declaration.SyntaxTree) && compilation.GetSemanticModel(declaration.SyntaxTree).GetOperation(declaration, cancellationToken) is IMethodBodyOperation body)
 			{
 				foreach (var returnedValue in FindReturnedValuesOfBody(body.BlockBody ?? body.ExpressionBody))
 				{
@@ -186,6 +212,11 @@ static class SharedStaticDefaultValueRules
 		foreach (var reference in declarations)
 		{
 			var declaration = reference.GetSyntax(cancellationToken);
+			if (!compilation.ContainsSyntaxTree(declaration.SyntaxTree))
+			{
+				continue;
+			}
+
 			var semanticModel = compilation.GetSemanticModel(declaration.SyntaxTree);
 			foreach (var delegateExpression in GetDelegateExpressions(declaration))
 			{
@@ -271,31 +302,31 @@ static class SharedStaticDefaultValueRules
 		}
 	}
 
-	static IOperation? GetSharedStaticReferenceThroughParenthesesAndConversions(IOperation operation) =>
-		IsSharedStaticReference(Unwrap(operation)) ? Unwrap(operation) : null;
+	static IOperation? GetSharedStaticReferenceThroughParenthesesAndConversions(IOperation operation, IAssemblySymbol analyzedAssembly) =>
+		IsSharedStaticReference(Unwrap(operation), analyzedAssembly) ? Unwrap(operation) : null;
 
-	static bool IsSharedStaticReference(IOperation operation) => operation switch
+	static bool IsSharedStaticReference(IOperation operation, IAssemblySymbol analyzedAssembly) => operation switch
 	{
-		IFieldReferenceOperation fieldReference => IsStaticMemberHoldingSharedInstance(fieldReference.Field, out _),
-		IPropertyReferenceOperation propertyReference => IsStaticMemberHoldingSharedInstance(propertyReference.Property, out _),
+		IFieldReferenceOperation fieldReference => IsStaticMemberHoldingSharedInstance(fieldReference.Field, analyzedAssembly),
+		IPropertyReferenceOperation propertyReference => IsStaticMemberHoldingSharedInstance(propertyReference.Property, analyzedAssembly),
 		_ => false
 	};
 
 	// The returned expression can pick the static in only one branch, so every branch is searched.
-	static IEnumerable<IOperation> FindSharedStaticReferences(IOperation returnedValue)
+	static IEnumerable<IOperation> FindSharedStaticReferences(IOperation returnedValue, IAssemblySymbol analyzedAssembly)
 	{
 		var operation = Unwrap(returnedValue);
 		switch (operation)
 		{
 			case IConditionalOperation conditional:
-				foreach (var reference in FindSharedStaticReferences(conditional.WhenTrue))
+				foreach (var reference in FindSharedStaticReferences(conditional.WhenTrue, analyzedAssembly))
 				{
 					yield return reference;
 				}
 
 				if (conditional.WhenFalse is IOperation whenFalse)
 				{
-					foreach (var reference in FindSharedStaticReferences(whenFalse))
+					foreach (var reference in FindSharedStaticReferences(whenFalse, analyzedAssembly))
 					{
 						yield return reference;
 					}
@@ -304,7 +335,7 @@ static class SharedStaticDefaultValueRules
 				break;
 
 			case ICoalesceOperation coalesce:
-				foreach (var reference in FindSharedStaticReferences(coalesce.Value).Concat(FindSharedStaticReferences(coalesce.WhenNull)))
+				foreach (var reference in FindSharedStaticReferences(coalesce.Value, analyzedAssembly).Concat(FindSharedStaticReferences(coalesce.WhenNull, analyzedAssembly)))
 				{
 					yield return reference;
 				}
@@ -312,7 +343,7 @@ static class SharedStaticDefaultValueRules
 				break;
 
 			case ISwitchExpressionOperation switchExpression:
-				foreach (var reference in switchExpression.Arms.SelectMany(static arm => FindSharedStaticReferences(arm.Value)))
+				foreach (var reference in switchExpression.Arms.SelectMany(arm => FindSharedStaticReferences(arm.Value, analyzedAssembly)))
 				{
 					yield return reference;
 				}
@@ -320,7 +351,7 @@ static class SharedStaticDefaultValueRules
 				break;
 
 			default:
-				if (IsSharedStaticReference(operation))
+				if (IsSharedStaticReference(operation, analyzedAssembly))
 				{
 					yield return operation;
 				}

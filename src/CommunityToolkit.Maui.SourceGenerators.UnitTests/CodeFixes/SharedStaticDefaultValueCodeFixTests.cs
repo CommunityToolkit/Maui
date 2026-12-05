@@ -25,6 +25,11 @@ public class SharedStaticDefaultValueCodeFixTests
 	public static TheoryData<string, string, string> ReturnCopyRows => new()
 	{
 		{
+			CreateCreatorHost("\tstatic readonly System.Collections.ObjectModel.ObservableCollection<View> SharedViews = [];\n\tstatic System.Collections.ObjectModel.ObservableCollection<View> CreateViews(BindableObject bindable) => SharedViews;", "System.Collections.ObjectModel.ObservableCollection<View>"),
+			CreateCreatorHost("\tstatic readonly System.Collections.ObjectModel.ObservableCollection<View> SharedViews = [];\n\tstatic System.Collections.ObjectModel.ObservableCollection<View> CreateViews(BindableObject bindable) => [.. SharedViews];", "System.Collections.ObjectModel.ObservableCollection<View>"),
+			"Return a copy of 'SharedViews'"
+		},
+		{
 			CreateCreatorHost(sharedList + "\tstatic IList<View> CreateViews(BindableObject bindable) => SharedViews;"),
 			CreateCreatorHost(sharedList + "\tstatic IList<View> CreateViews(BindableObject bindable) => [.. SharedViews];"),
 			"Return a copy of 'SharedViews'"
@@ -87,6 +92,7 @@ public class SharedStaticDefaultValueCodeFixTests
 	// Each row is a shape where [.. Shared] would not compile or would throw, so no fix is offered.
 	public static TheoryData<string> NoFixRows => new()
 	{
+		CreateCreatorHost("\tstatic readonly System.Collections.ObjectModel.ObservableCollection<View> SharedViews = [];\n\tstatic IList<View> CreateViews(BindableObject bindable) => SharedViews;"),
 		CreateCreatorHost("\tstatic readonly Style SharedStyle = new(typeof(Label));\n\tstatic Style CreateViews(BindableObject bindable) => SharedStyle;", "Style"),
 		CreateCreatorHost(sharedList + "\tstatic object CreateViews(BindableObject bindable) => SharedViews;", "object"),
 		CreateCreatorHost("\tstatic IList<View>? Maybe = new List<View>();\n\tstatic IList<View>? CreateViews(BindableObject bindable) => Maybe;", "IList<View>?"),
@@ -157,7 +163,7 @@ public class SharedStaticDefaultValueCodeFixTests
 	[InlineData("")]
 	[InlineData("tr-TR")]
 	[InlineData("az-Latn-AZ")]
-	public Task ReturnCopy_InAnIdeCompilation_OffersNoFixForABindableObjectStatic(string cultureName) =>
+	public Task ReturnCopy_InAnIdeCompilation_OffersNoFixForAStaticThatIsNotACollection(string cultureName) =>
 		IdeCodeFixTestHelper.VerifyNoFixAsync<SharedStaticDefaultValueCodeFixProvider>(
 			cultureName,
 			CreateCreatorHost("\tstatic readonly Style SharedStyle = new(typeof(Label));\n\tstatic Style CreateViews(BindableObject bindable) => SharedStyle;", "Style"),

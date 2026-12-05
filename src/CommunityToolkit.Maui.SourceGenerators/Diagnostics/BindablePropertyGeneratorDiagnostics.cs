@@ -277,7 +277,7 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor DefaultValueIsSharedStaticInstance = CreateDescriptor(
 		"MCTSG043",
 		"Default value is a shared static instance",
-		"The default value of '{0}' is the static {1} '{2}', {3}, so every object shares one instance; give each object its own instance instead",
+		"The default value of '{0}' is the static {1} '{2}', {3}, so every object shares one instance; {4}",
 		DiagnosticSeverity.Warning,
 		"A static field or property holds one instance, so every object that uses it as the default value shares it, and a change made through one object shows up in all of them. Create a new instance for each object, for example by copying a collection with [.. source].");
 

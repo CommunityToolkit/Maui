@@ -33,6 +33,7 @@ public class SharedStaticDefaultValueTypeClassificationTests
 		{ "System.Type", false },
 		{ "System.Uri", false },
 		{ "System.Version", false },
+		{ "Microsoft.Maui.Easing", false },
 		{ "System.Func<int>", false },
 		{ "System.Action", false },
 		{ "System.EventHandler", false },
@@ -90,6 +91,12 @@ public class SharedStaticDefaultValueTypeClassificationTests
 		{ "static property that uses the field keyword", "public class Holder { public static System.Collections.Generic.List<int> Member { get => field; set => field = value; } = []; }", "Holder", true },
 		{ "static property with its own getter", "public class Holder { public static System.Collections.Generic.List<int> Member => []; }", "Holder", false },
 		{ "static property that reads another static", "public class Holder { static readonly System.Collections.Generic.List<int> other = []; public static System.Collections.Generic.List<int> Member => other; }", "Holder", false },
+		{ "static read-only field set to null", "public class Holder { public static readonly System.Collections.Generic.List<int>? Member = null; }", "Holder", false },
+		{ "static read-only field set to default", "public class Holder { public static readonly System.Collections.Generic.List<int>? Member = default; }", "Holder", false },
+		{ "static get-only auto-property set to null", "public class Holder { public static System.Collections.Generic.List<int>? Member { get; } = null; }", "Holder", false },
+		{ "static get-only auto-property set to null!", "public class Holder { public static System.Collections.Generic.List<int> Member { get; } = null!; }", "Holder", false },
+		{ "static field that is not read-only set to null", "public class Holder { public static System.Collections.Generic.List<int>? Member = null; }", "Holder", true },
+		{ "static auto-property with a setter set to null", "public class Holder { public static System.Collections.Generic.List<int>? Member { get; set; } = null; }", "Holder", true },
 		{ "instance field", "public class Holder { public readonly System.Collections.Generic.List<int> Member = []; }", "Holder", false },
 		{ "instance auto-property", "public class Holder { public System.Collections.Generic.List<int> Member { get; } = []; }", "Holder", false },
 		{ "const string", "public class Holder { public const string Member = \"x\"; }", "Holder", false },
@@ -102,9 +109,10 @@ public class SharedStaticDefaultValueTypeClassificationTests
 	public void IsStaticMemberHoldingSharedInstance_NeedsAStaticMemberThatAlwaysReturnsTheSameMutableInstance(string cultureName, string scenario, string source, string typeName, bool expected)
 	{
 		using var cultureScope = new CultureScope(cultureName);
-		var member = CompileAndGetMember(source, typeName, "Member");
+		var compilation = CreateCompilation(source);
+		var member = GetMember(compilation, typeName, "Member");
 
-		Assert.Equal(expected, SharedStaticDefaultValueRules.IsStaticMemberHoldingSharedInstance(member, out _));
+		Assert.Equal(expected, SharedStaticDefaultValueRules.IsStaticMemberHoldingSharedInstance(member, compilation.Assembly));
 		Assert.NotNull(scenario);
 	}
 
@@ -118,8 +126,7 @@ public class SharedStaticDefaultValueTypeClassificationTests
 		var compilation = CreateCompilation("public class Holder { }");
 		var nullStream = compilation.GetTypeByMetadataName("System.IO.Stream")!.GetMembers("Null").Single();
 
-		Assert.True(SharedStaticDefaultValueRules.IsStaticMemberHoldingSharedInstance(nullStream, out var memberType));
-		Assert.Equal("Stream", memberType.Name);
+		Assert.True(SharedStaticDefaultValueRules.IsStaticMemberHoldingSharedInstance(nullStream, compilation.Assembly));
 	}
 
 	[Theory]
@@ -132,18 +139,44 @@ public class SharedStaticDefaultValueTypeClassificationTests
 		var compilation = CreateCompilation("public class Holder { }");
 		var utf8 = compilation.GetTypeByMetadataName("System.Text.Encoding")!.GetMembers("UTF8").Single();
 
-		Assert.False(SharedStaticDefaultValueRules.IsStaticMemberHoldingSharedInstance(utf8, out _));
+		Assert.False(SharedStaticDefaultValueRules.IsStaticMemberHoldingSharedInstance(utf8, compilation.Assembly));
 	}
 
-	static ISymbol CompileAndGetMember(string source, string typeMetadataName, string memberName)
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void IsStaticMemberHoldingSharedInstance_GivesTheSameAnswerForAStaticPropertyOfAProjectReferenceAndAPackageReference(string cultureName)
 	{
-		var compilation = CreateCompilation(source);
-		return compilation.GetTypeByMetadataName(typeMetadataName)!.GetMembers(memberName).Single(static member => member is IFieldSymbol or IPropertySymbol);
+		using var cultureScope = new CultureScope(cultureName);
+		const string librarySource = "public class Library { public static System.Collections.Generic.List<int> Member { get; } = []; }";
+		var library = CreateCompilation(librarySource);
+		var consumerSource = "public class Consumer { }";
+
+		var projectReferenceConsumer = CreateCompilation(consumerSource, library.ToMetadataReference());
+		var packageReferenceConsumer = CreateCompilation(consumerSource, GetPackageReference(library));
+
+		Assert.False(SharedStaticDefaultValueRules.IsStaticMemberHoldingSharedInstance(projectReferenceConsumer.GetTypeByMetadataName("Library")!.GetMembers("Member").Single(), projectReferenceConsumer.Assembly));
+		Assert.False(SharedStaticDefaultValueRules.IsStaticMemberHoldingSharedInstance(packageReferenceConsumer.GetTypeByMetadataName("Library")!.GetMembers("Member").Single(), packageReferenceConsumer.Assembly));
 	}
 
-	static CSharpCompilation CreateCompilation(string source) => CSharpCompilation.Create(
-		"Classification",
+	static MetadataReference GetPackageReference(CSharpCompilation library)
+	{
+		using var stream = new MemoryStream();
+		var emitResult = library.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+		Assert.True(emitResult.Success);
+		return MetadataReference.CreateFromImage(stream.ToArray());
+	}
+
+	static ISymbol CompileAndGetMember(string source, string typeMetadataName, string memberName) =>
+		GetMember(CreateCompilation(source), typeMetadataName, memberName);
+
+	static ISymbol GetMember(CSharpCompilation compilation, string typeMetadataName, string memberName) =>
+		compilation.GetTypeByMetadataName(typeMetadataName)!.GetMembers(memberName).Single(static member => member is IFieldSymbol or IPropertySymbol);
+
+	static CSharpCompilation CreateCompilation(string source, params MetadataReference[] extraReferences) => CSharpCompilation.Create(
+		extraReferences.Length is 0 ? "Classification" : "Consumer",
 		[CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: TestContext.Current.CancellationToken)],
-		GeneratorCultureTests.GetReferences(),
+		GeneratorCultureTests.GetReferences().Concat(extraReferences),
 		new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 }
