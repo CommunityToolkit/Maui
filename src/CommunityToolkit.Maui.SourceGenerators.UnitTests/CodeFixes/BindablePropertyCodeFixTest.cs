@@ -28,6 +28,8 @@ sealed class BindablePropertyCodeFixTest<TCodeFix> : CSharpCodeFixTest<BindableP
 		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(Microsoft.Maui.Controls.BindableObject).Assembly.Location));
 		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(Microsoft.Maui.Controls.BindableProperty).Assembly.Location));
 		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(Microsoft.Maui.Controls.BindingMode).Assembly.Location));
+		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(Microsoft.Maui.FlowDirection).Assembly.Location));
+		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(Microsoft.Maui.Graphics.Color).Assembly.Location));
 		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(AccessModifier).Assembly.Location));
 		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(BindablePropertyAttribute).Assembly.Location));
 		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(AttachedBindablePropertyAttribute<>).Assembly.Location));

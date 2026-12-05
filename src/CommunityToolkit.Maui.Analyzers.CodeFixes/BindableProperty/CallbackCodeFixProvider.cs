@@ -176,20 +176,20 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 	internal static async Task<Document> GenerateMethodsAsync(Document document, IEnumerable<Diagnostic> diagnostics, ImmutableArray<Diagnostic> scopeDiagnostics, CancellationToken cancellationToken)
 	{
 		var solution = document.Project.Solution;
-		var methodWriters = await FindMethodWritersAsync(solution, scopeDiagnostics, cancellationToken).ConfigureAwait(false);
+		var generatedMethodOwners = await FindGeneratedMethodOwnersAsync(solution, scopeDiagnostics, cancellationToken).ConfigureAwait(false);
 		var documentPath = GetDocumentPath(document);
 		var editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
 		foreach (var diagnostic in diagnostics.OrderBy(static diagnostic => diagnostic.Location.SourceSpan.Start))
 		{
 			if (await FindAttributeSiteAsync(solution, diagnostic, cancellationToken).ConfigureAwait(false) is not AttributeSite site
 				|| CreateGenerateMethodEdit(site) is not GenerateMethodEdit edit
-				|| GetMethodWriter(methodWriters, site.Host, edit.MethodName) is not MethodWriter methodWriter)
+				|| GetGeneratedMethodOwner(generatedMethodOwners, site.Host, edit.MethodName) is not GeneratedMethodOwner generatedMethodOwner)
 			{
 				continue;
 			}
 
 			editor.ReplaceNode(site.Argument, edit.ArgumentWithNameof);
-			if (methodWriter.DocumentPath == documentPath && methodWriter.ArgumentStart == site.Argument.SpanStart)
+			if (generatedMethodOwner.DocumentPath == documentPath && generatedMethodOwner.ArgumentStart == site.Argument.SpanStart)
 			{
 				editor.ReplaceNode(site.HostDeclaration, (current, _) => current is TypeDeclarationSyntax currentHost ? SourceLayout.AddMemberAtEnd(currentHost, edit.MethodLines, site.DefaultIndentationUnit) ?? current : current);
 			}
@@ -200,28 +200,28 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 
 	static string GetDocumentPath(Document document) => document.FilePath ?? document.Name;
 
-	static MethodWriter? GetMethodWriter(IReadOnlyList<MethodWriter> methodWriters, INamedTypeSymbol host, string methodName) =>
-		methodWriters
-			.Where(methodWriter => string.Equals(methodWriter.MethodName, methodName, StringComparison.Ordinal) && SymbolEqualityComparer.Default.Equals(methodWriter.Host, host))
-			.OrderBy(static methodWriter => methodWriter.DocumentPath, StringComparer.Ordinal)
-			.ThenBy(static methodWriter => methodWriter.ArgumentStart)
+	static GeneratedMethodOwner? GetGeneratedMethodOwner(IReadOnlyList<GeneratedMethodOwner> generatedMethodOwners, INamedTypeSymbol host, string methodName) =>
+		generatedMethodOwners
+			.Where(generatedMethodOwner => string.Equals(generatedMethodOwner.MethodName, methodName, StringComparison.Ordinal) && SymbolEqualityComparer.Default.Equals(generatedMethodOwner.Host, host))
+			.OrderBy(static generatedMethodOwner => generatedMethodOwner.DocumentPath, StringComparer.Ordinal)
+			.ThenBy(static generatedMethodOwner => generatedMethodOwner.ArgumentStart)
 			.FirstOrDefault();
 
-	// Only a diagnostic whose type can take the new method may write it, otherwise the other properties would call a method that nobody added.
-	static async Task<IReadOnlyList<MethodWriter>> FindMethodWritersAsync(Solution solution, ImmutableArray<Diagnostic> scopeDiagnostics, CancellationToken cancellationToken)
+	// Only a diagnostic whose type can take the new method may own it, otherwise the other properties would call a method that nobody added.
+	static async Task<IReadOnlyList<GeneratedMethodOwner>> FindGeneratedMethodOwnersAsync(Solution solution, ImmutableArray<Diagnostic> scopeDiagnostics, CancellationToken cancellationToken)
 	{
-		List<MethodWriter> methodWriters = [];
+		List<GeneratedMethodOwner> generatedMethodOwners = [];
 		foreach (var diagnostic in scopeDiagnostics)
 		{
 			if (await FindAttributeSiteAsync(solution, diagnostic, cancellationToken).ConfigureAwait(false) is AttributeSite site
 				&& CreateGenerateMethodEdit(site) is GenerateMethodEdit edit
 				&& SourceLayout.AddMemberAtEnd(site.HostDeclaration, edit.MethodLines, site.DefaultIndentationUnit) is not null)
 			{
-				methodWriters.Add(new MethodWriter(site.Host, edit.MethodName, GetDocumentPath(site.Document), site.Argument.SpanStart));
+				generatedMethodOwners.Add(new GeneratedMethodOwner(site.Host, edit.MethodName, GetDocumentPath(site.Document), site.Argument.SpanStart));
 			}
 		}
 
-		return methodWriters;
+		return generatedMethodOwners;
 	}
 
 	// The lines of a method with the delegate's signature whose body keeps what the generated code did before the callback existed.
@@ -647,10 +647,20 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 			}
 
 			var attributeName = attribute.Name.DescendantNodesAndSelf().OfType<GenericNameSyntax>().FirstOrDefault();
-			return attributeName?.TypeArgumentList.Arguments.Count is 1
-				? SemanticModel.GetTypeInfo(attributeName.TypeArgumentList.Arguments[0]).Type
-				: null;
+			if (attributeName?.TypeArgumentList.Arguments.Count is not 1
+				|| SemanticModel.GetTypeInfo(attributeName.TypeArgumentList.Arguments[0]).Type is not ITypeSymbol typeArgument)
+			{
+				return null;
+			}
+
+			return typeArgument.IsValueType && typeArgument.OriginalDefinition.SpecialType is not SpecialType.System_Nullable_T && IsNullableArgumentTrue()
+				? SemanticModel.Compilation.GetSpecialType(SpecialType.System_Nullable_T).Construct(typeArgument)
+				: typeArgument;
 		}
+
+		// Without a creator, a nullable attached property of a value type defaults to null, so the stub has to return the nullable default.
+		bool IsNullableArgumentTrue() =>
+			attribute.ArgumentList?.Arguments.Any(argument => argument.NameEquals?.Name.Identifier.ValueText is "IsNullable" && SemanticModel.GetConstantValue(argument.Expression).Value is true) is true;
 	}
 
 	sealed class CallbackMember(Document document, SyntaxNode root, SemanticModel semanticModel, SyntaxNode declaration, ISymbol symbol, string defaultIndentationUnit)
@@ -668,7 +678,7 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		public ISymbol Symbol { get; } = symbol;
 	}
 
-	sealed class MethodWriter(INamedTypeSymbol host, string methodName, string documentPath, int argumentStart)
+	sealed class GeneratedMethodOwner(INamedTypeSymbol host, string methodName, string documentPath, int argumentStart)
 	{
 		public INamedTypeSymbol Host { get; } = host;
 

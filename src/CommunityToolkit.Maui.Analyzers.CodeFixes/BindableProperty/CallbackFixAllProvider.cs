@@ -15,9 +15,9 @@ sealed class CallbackFixAllProvider : FixAllProvider
 
 	static readonly FixAllProvider generateMethodsProvider = FixAllProvider.Create(static async (fixAllContext, document, diagnostics) =>
 	{
-		var scopeDiagnostics = fixAllContext.Scope is FixAllScope.Document
-			? diagnostics
-			: (await fixAllContext.GetAllDiagnosticsAsync(document.Project).ConfigureAwait(false)).Where(static diagnostic => diagnostic.Id == BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound.Id).ToImmutableArray();
+		var scopeDiagnostics = fixAllContext.Scope is FixAllScope.Project or FixAllScope.Solution
+			? (await fixAllContext.GetAllDiagnosticsAsync(document.Project).ConfigureAwait(false)).Where(static diagnostic => diagnostic.Id == BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound.Id).ToImmutableArray()
+			: diagnostics;
 		return await CallbackCodeFixProvider.GenerateMethodsAsync(document, diagnostics, scopeDiagnostics, fixAllContext.CancellationToken).ConfigureAwait(false);
 	});
 

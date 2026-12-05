@@ -56,9 +56,11 @@ static class CodeFixTestHelper
 	}
 
 	// The generated code repeats the developer's mistake as compiler errors in generated files, which the harness cannot place in the source markup, so the fixed state is proven clean by a separate build.
-	static void AssertFixedSourcesBuildCleanly(string cultureName, string fixedSource, IReadOnlyList<(string Path, string Source, string FixedSource)>? otherDocuments, LanguageVersion languageVersion)
+	static void AssertFixedSourcesBuildCleanly(string cultureName, string fixedSource, IReadOnlyList<(string Path, string Source, string FixedSource)>? otherDocuments, LanguageVersion languageVersion) =>
+		AssertSourcesBuildCleanly(cultureName, [new("Test0.cs", fixedSource), .. (otherDocuments ?? []).Select(static document => new UserSourceFile(document.Path, document.FixedSource))], languageVersion);
+
+	internal static void AssertSourcesBuildCleanly(string cultureName, IReadOnlyList<UserSourceFile> files, LanguageVersion languageVersion = LanguageVersion.Preview)
 	{
-		List<UserSourceFile> files = [new("Test0.cs", fixedSource), .. (otherDocuments ?? []).Select(static document => new UserSourceFile(document.Path, document.FixedSource))];
 		var result = GeneratedCodeCompilation.Run(files, cultureName, TestContext.Current.CancellationToken, languageVersion: languageVersion);
 
 		Assert.Empty(result.Findings.Select(static finding => finding.Text));
