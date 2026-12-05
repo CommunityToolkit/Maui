@@ -94,6 +94,24 @@ public class DeclaredAttachedFieldTests
 		}
 		""";
 
+	const string readOnlyWithDeclaredSetterSource =
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace Declared;
+
+		[AttachedBindableProperty<int>("Stage", SetterAccessibility = AccessModifier.Private)]
+		public static partial class DeclaredSetterHost
+		{
+			public static readonly BindableProperty StageProperty;
+			public static partial int GetStage(BindableObject bindable);
+			public static partial void SetStage(BindableObject bindable, int value);
+		}
+		""";
+
 	const string readOnlyWithInitializerSource =
 		/* language=C#-test */
 		//lang=csharp
@@ -189,6 +207,23 @@ public class DeclaredAttachedFieldTests
 		Assert.Contains("StageProperty = stagePropertyKey.BindableProperty;", source, StringComparison.Ordinal);
 		Assert.Contains("bindable.SetValue(stagePropertyKey, value);", source, StringComparison.Ordinal);
 		Assert.DoesNotContain("static readonly global::Microsoft.Maui.Controls.BindableProperty StageProperty", source, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void DeclaredPartialSetter_WithAPrivateSetterAccessibility_StillMakesThePropertyReadOnly(string cultureName)
+	{
+		GeneratedCodeCompilation.AssertCompilesCleanly(readOnlyWithDeclaredSetterSource, cultureName, "DeclaredSetterHost");
+		var result = GeneratedCodeCompilation.Run(readOnlyWithDeclaredSetterSource, cultureName, TestContext.Current.CancellationToken);
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
+
+		var generated = DeclaredFieldTestHelpers.GetGeneratedInEveryCulture(readOnlyWithDeclaredSetterSource, "DeclaredSetterHost.g.cs");
+
+		Assert.Contains("stagePropertyKey = global::Microsoft.Maui.Controls.BindableProperty.CreateAttachedReadOnly(\"Stage\"", generated, StringComparison.Ordinal);
+		Assert.Contains("global::Microsoft.Maui.Controls.BindingMode.OneWayToSource", generated, StringComparison.Ordinal);
+		Assert.Contains("bindable.SetValue(stagePropertyKey, value);", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
