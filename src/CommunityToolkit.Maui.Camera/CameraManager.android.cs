@@ -75,9 +75,11 @@ partial class CameraManager
 	readonly SemaphoreSlim videoRecordingSemaphoreSlim = new(1, 1);
 	readonly SemaphoreSlim cameraPreviewSemaphoreSlim = new(1, 1);
 
-
 	NativePlatformCameraPreviewView? previewView;
 	IExecutorService? cameraExecutor;
+	IExecutorService? frameAnalysisExecutor;
+	PlatformCameraScenario? activeScenario;
+	UseCase? scenarioUseCase;
 	IExecutorService? focusAndMeteringExecutor;
 	ProcessCameraProvider? processCameraProvider;
 	ImageCapture? imageCapture;
@@ -181,6 +183,10 @@ partial class CameraManager
 		cameraExecutor?.Shutdown();
 		cameraExecutor?.Dispose();
 		cameraExecutor = null;
+
+		frameAnalysisExecutor?.Shutdown();
+		frameAnalysisExecutor?.Dispose();
+		frameAnalysisExecutor = null;
 
 		// The interrupt frees a thread that waits for the camera in StartFocusAndMetering
 		focusAndMeteringExecutor?.ShutdownNow();
@@ -397,18 +403,6 @@ partial class CameraManager
 		RebuildImageCapture();
 		RebuildVideoCapture();
 	}
-	
-	partial void AddPlatformScenario(PlatformCameraScenario scenario)
-	{
-		scenarios.Add(scenario);
-		InitializeUseCases();
-	}
-
-	partial void RemovePlatformScenario(PlatformCameraScenario scenario)
-	{
-		scenarios.Remove(scenario);
-		InitializeUseCases();
-	}
 
 	void RebuildCameraPreview()
 	{
@@ -511,8 +505,6 @@ partial class CameraManager
 			return;
 		}
 
-
-
 		var cameraSelector = await EnableModes(cameraView.SelectedCamera, token);
 
 		ObjectDisposedException.ThrowIf(isDisposed, this);
@@ -524,7 +516,6 @@ partial class CameraManager
 		}
 
 		BindSession(sessionMode ?? currentSessionMode, cameraSelector);
-
 	}
 
 	void BindSession(CaptureSessionMode sessionMode, CameraSelector cameraSelector)
@@ -534,22 +525,60 @@ partial class CameraManager
 			return;
 		}
 
-		if (sessionMode is CaptureSessionMode.Photo)
-		{
-			var useCases = scenarios.OfType<PlatformCameraScenario>().Select(s => s.UseCase).ToList();
-			useCases.Add(cameraPreview);
-			useCases.Add(imageCapture);
+		UnbindUseCases();
 
-			OnCameraBound(BindCamera(processCameraProvider, cameraSelector, [..useCases]));
+		UseCase[] captureUseCases = sessionMode is CaptureSessionMode.Video && videoCapture is not null
+			? [cameraPreview, imageCapture, videoCapture]
+			: [cameraPreview, imageCapture];
+
+		// CameraX cannot guarantee a session with preview, still capture, video and analysis together.
+		if (sessionMode is CaptureSessionMode.Photo && cameraView.Scenario is CameraScenario scenario)
+		{
+			try
+			{
+				frameAnalysisExecutor ??= Executors.NewSingleThreadExecutor()
+					?? throw new CameraException("Unable to create the frame analysis executor.");
+				activeScenario = scenario is FrameBasedCameraScenario processor
+					? new FrameAnalysisScenario(processor)
+					: (PlatformCameraScenario)scenario;
+				activeScenario.OnAttached(frameAnalysisExecutor, resolutionSelector);
+				scenarioUseCase = activeScenario.UseCase;
+				if (scenarioUseCase is ImageAnalysis analysis && targetRotation is int rotation)
+				{
+					analysis.TargetRotation = rotation;
+				}
+
+				var boundCamera = BindCamera(processCameraProvider, cameraSelector, [.. captureUseCases, scenarioUseCase]);
+				OnCameraBound(boundCamera);
+				return;
+			}
+			catch (System.Exception exception)
+			{
+				DetachScenario();
+				Trace.TraceWarning($"Camera analysis is unavailable for this session: {exception}");
+			}
 		}
-		else if (videoCapture is not null)
-		{
-			var useCases = scenarios.OfType<PlatformCameraScenario>().Select(s => s.UseCase).ToList();
-			useCases.Add(cameraPreview);
-			useCases.Add(imageCapture);
-			useCases.Add(videoCapture);
 
-			OnCameraBound(BindCamera(processCameraProvider, cameraSelector, [..useCases]));
+		OnCameraBound(BindCamera(processCameraProvider, cameraSelector, captureUseCases));
+	}
+
+	void DetachScenario()
+	{
+		if (scenarioUseCase is not null)
+		{
+			processCameraProvider?.Unbind(scenarioUseCase);
+			scenarioUseCase = null;
+		}
+
+		var scenario = activeScenario;
+		activeScenario = null;
+		try
+		{
+			scenario?.OnDetached();
+		}
+		catch (System.Exception exception)
+		{
+			Trace.TraceWarning($"Unable to detach the camera scenario: {exception}");
 		}
 	}
 
@@ -630,6 +659,7 @@ partial class CameraManager
 	{
 		UseCase[] useCases = [.. new UseCase?[] { cameraPreview, imageCapture, videoCapture }.OfType<UseCase>()];
 		processCameraProvider?.Unbind(useCases);
+		DetachScenario();
 	}
 
 	void OnCameraBound(ICamera boundCamera)
@@ -818,7 +848,7 @@ partial class CameraManager
 		}
 
 		isCameraSwitchDeferred = false;
-		processCameraProvider.UnbindAll();
+		UnbindUseCases();
 		isInitialized = false;
 	}
 
@@ -1311,7 +1341,6 @@ partial class CameraManager
 
 	ICamera BindCamera(ProcessCameraProvider provider, CameraSelector cameraSelector, params UseCase[] useCases)
 	{
-		provider.UnbindAll();
 		return provider.BindToLifecycle((ILifecycleOwner)context, cameraSelector, useCases);
 	}
 
@@ -1323,6 +1352,10 @@ partial class CameraManager
 		imageCapture?.TargetRotation = rotation;
 		videoCapture?.TargetRotation = rotation;
 		cameraPreview?.TargetRotation = rotation;
+		if (scenarioUseCase is ImageAnalysis analysis)
+		{
+			analysis.TargetRotation = rotation;
+		}
 	}
 
 	sealed class ImageCallBack(ICameraView cameraView) : ImageCapture.OnImageCapturedCallback

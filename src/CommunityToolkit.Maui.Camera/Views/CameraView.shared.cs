@@ -1,7 +1,5 @@
-﻿using System.Collections.ObjectModel;
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Reflection;
-
 using System.Windows.Input;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Handlers;
@@ -15,24 +13,10 @@ public partial class CameraView : View, ICameraView, IDisposable
 {
 	static readonly BindablePropertyKey isAvailablePropertyKey =
 		BindableProperty.CreateReadOnly(nameof(IsAvailable), typeof(bool), typeof(CameraView), CameraViewDefaults.IsAvailable);
-	
-	internal static readonly BindablePropertyKey ScenariosPropertyKey = BindableProperty.CreateReadOnly(nameof(Scenarios), typeof(IList<CameraScenario>), typeof(CameraView), default(IList<CameraScenario>),
-		defaultValueCreator: bindable =>
-		{
-			var collection = new ObservableCollection<CameraScenario>();
-			return collection;
-		});
 
-	/// <summary>Bindable property for <see cref="CameraScenario"/>.</summary>
-	public static readonly BindableProperty ScenariosProperty = ScenariosPropertyKey.BindableProperty;
-
-	/// <summary>
-	/// Represents a collection of <see cref="CameraScenario"/> instances associated with the camera view.
-	/// </summary>
-	public IList<CameraScenario> Scenarios
-	{
-		get { return (IList<CameraScenario>)GetValue(ScenariosProperty); }
-	}
+	/// <summary>Backing property for <see cref="Scenario"/>.</summary>
+	public static readonly BindableProperty ScenarioProperty =
+		BindableProperty.Create(nameof(Scenario), typeof(CameraScenario), typeof(CameraView));
 
 	/// <summary>
 	/// Backing <see cref="BindableProperty"/> for the <see cref="CameraFlashMode"/> property.
@@ -223,6 +207,16 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// </remarks>
 	public Command<Stream> StartVideoRecordingCommand => (Command<Stream>)GetValue(StartVideoRecordingCommandProperty);
 
+	/// <summary>Gets or sets the scenario to use when configuring the camera session.</summary>
+	/// <remarks>Set this before starting the preview. To apply a change immediately, stop the preview and start it again.
+	/// Frame delivery pauses during recording on Android and can pause on iOS 15. Analysis may be unavailable
+	/// when the selected camera or camera mode cannot provide an analysis stream.</remarks>
+	public CameraScenario? Scenario
+	{
+		get => (CameraScenario?)GetValue(ScenarioProperty);
+		set => SetValue(ScenarioProperty, value);
+	}
+
 	/// <summary>
 	/// Gets the <see cref="Command{CancellationToken}"/> that stops video recording.
 	/// </summary>
@@ -328,10 +322,12 @@ public partial class CameraView : View, ICameraView, IDisposable
 	public Task<Stream> CaptureImage(CancellationToken token) => CaptureImage(TakePlatformPicture, token);
 
 	/// <inheritdoc cref="ICameraView.StartCameraPreview"/>
-	public Task StartCameraPreview(CancellationToken token) => Handler.CameraManager.StartCameraPreview(token);
+	public Task StartCameraPreview(CancellationToken token) =>
+		Handler.CameraManager.StartCameraPreview(token);
 
 	/// <inheritdoc cref="ICameraView.StopCameraPreview"/>
-	public void StopCameraPreview() =>Handler.CameraManager.StopCameraPreview();
+	public void StopCameraPreview() =>
+		Handler.CameraManager.StopCameraPreview();
 
 	/// <inheritdoc cref="ICameraView.StartVideoRecording(CancellationToken)"/>
 	public Task StartVideoRecording(CancellationToken token = default) =>

@@ -19,8 +19,9 @@ partial class CameraManager
 	AVCaptureDeviceInput? audioInput;
 	AVCaptureDevice? captureDevice;
 	AVCaptureDeviceInput? captureInput;
-	
-	readonly IList<PlatformCameraScenario> cameraScenarios = [];
+
+	PlatformCameraScenario? activeScenario;
+	AVCaptureOutput? scenarioOutput;
 
 	AVCaptureSession? captureSession;
 
@@ -60,6 +61,7 @@ partial class CameraManager
 		CleanupVideoRecordingResources();
 
 		captureSession?.StopRunning();
+		DetachScenario();
 		captureSession?.Dispose();
 		captureSession = null;
 
@@ -319,6 +321,7 @@ partial class CameraManager
 		// (which Dispose calls) or startRunning is called between beginConfiguration and commitConfiguration
 		try
 		{
+			DetachScenario();
 			foreach (var input in captureSession.Inputs)
 			{
 				captureSession.RemoveInput(input);
@@ -359,16 +362,6 @@ partial class CameraManager
 				throw new CameraException(errorMessage);
 			}
 
-			foreach (var scenario in cameraScenarios)
-			{
-				if (captureSession.CanAddOutput(scenario.Output))
-				{
-					captureSession.AddOutput(scenario.Output);
-
-					scenario.OnAttached();
-				}
-			}
-
 			// On iOS 17+, create a new instance of AVCaptureDeviceRotationCoordinator when switching to a new camera
 			if (UIDevice.CurrentDevice.CheckSystemVersion(17, 0))
 			{
@@ -383,6 +376,7 @@ partial class CameraManager
 			}
 
 			await UpdateCaptureResolution(cameraView.ImageCaptureResolution, token);
+			AttachScenario(captureSession);
 		}
 		catch (Exception ex) when (ex is not OperationCanceledException && cameraView.SelectedCamera is not null && !isCameraAccessDenied)
 		{
@@ -398,52 +392,58 @@ partial class CameraManager
 			captureSession.CommitConfiguration();
 		}
 
-		captureSession.BeginConfiguration();
-		foreach (var scenario in cameraScenarios)
-		{
-			if (captureSession.CanAddOutput(scenario.Output))
-			{
-				captureSession.AddOutput(scenario.Output);
-
-				scenario.OnAttached();
-			}
-		}
-		captureSession.CommitConfiguration();
-
-
 		captureSession.StartRunning();
 		isInitialized = true;
 		onLoaded.Invoke();
 	}
-	
-	partial void AddPlatformScenario(PlatformCameraScenario scenario)
-	{
-		cameraScenarios.Add(scenario);
 
-		// if (captureSession is not null && captureSession.CanAddOutput(scenario.Output))
-		// {
-		// 	captureSession.AddOutput(scenario.Output);
-		// 	scenario.OnAttached();
-		// }
-		// else
-		// {
-			_ = RefreshCameraPreview(); // TODO: better async handling?
-		// }
+	void AttachScenario(AVCaptureSession session)
+	{
+		if (cameraView.Scenario is not CameraScenario scenario)
+		{
+			return;
+		}
+
+		try
+		{
+			activeScenario = scenario is FrameBasedCameraScenario processor
+				? new FrameAnalysisScenario(processor)
+				: (PlatformCameraScenario)scenario;
+			var output = activeScenario.Output;
+			if (!session.CanAddOutput(output))
+			{
+				throw new CameraException("The capture session does not support the requested analysis output.");
+			}
+
+			session.AddOutput(output);
+			scenarioOutput = output;
+			activeScenario.OnAttached();
+		}
+		catch (Exception exception)
+		{
+			DetachScenario();
+			Trace.TraceWarning($"Camera analysis is unavailable for this session: {exception}");
+		}
 	}
 
-	partial void RemovePlatformScenario(PlatformCameraScenario scenario)
+	void DetachScenario()
 	{
-		cameraScenarios.Remove(scenario);
+		if (scenarioOutput is not null)
+		{
+			captureSession?.RemoveOutput(scenarioOutput);
+			scenarioOutput = null;
+		}
 
-		// if (captureSession is not null)
-		// {
-		// 	captureSession.RemoveOutput(scenario.Output);
-		// 	scenario.OnDetached();
-		// }
-		// else
-		// {
-			_ = RefreshCameraPreview();// TODO: better async handling?
-		// }
+		var scenario = activeScenario;
+		activeScenario = null;
+		try
+		{
+			scenario?.OnDetached();
+		}
+		catch (Exception exception)
+		{
+			Trace.TraceWarning($"Unable to detach the camera scenario: {exception}");
+		}
 	}
 
 	private partial void PlatformStopCameraPreviewForCameraSwitch()
@@ -469,6 +469,7 @@ partial class CameraManager
 			captureSession.StopRunning();
 		}
 
+		DetachScenario();
 		isInitialized = false;
 	}
 

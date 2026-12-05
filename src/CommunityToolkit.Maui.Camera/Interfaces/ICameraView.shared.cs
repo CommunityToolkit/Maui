@@ -71,9 +71,9 @@ public interface ICameraView : IView
 	bool IsBusy { get; internal set; }
 
 	/// <summary>
-	/// Gets the collection of <see cref="CameraScenario"/> instances associated with the camera view.
+	/// Gets the scenario to use when configuring the camera session.
 	/// </summary>
-	IList<CameraScenario> Scenarios { get; }
+	CameraScenario? Scenario => null;
 
 	/// <summary>
 	/// Triggers the camera to capture an image.

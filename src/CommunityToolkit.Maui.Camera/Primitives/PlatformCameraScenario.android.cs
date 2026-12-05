@@ -12,9 +12,10 @@ public abstract partial class PlatformCameraScenario : CameraScenario
 	/// <summary>
 	/// Called when the scenario is attached to the camera.
 	/// </summary>
-	/// <returns>A <see cref="Task"/> that can be awaited.</returns>
-	public virtual Task OnAttached(IExecutorService? cameraExecutor, ResolutionSelector? resolutionSelector) => Task.CompletedTask;
-	
+	/// <param name="executor">The background executor to use for frame analysis.</param>
+	/// <param name="resolutionSelector">The camera view's capture resolution selector, if configured.</param>
+	public virtual void OnAttached(IExecutorService executor, ResolutionSelector? resolutionSelector) => OnAttached();
+
 	/// <summary>
 	/// Gets the <see cref="UseCase"/> for this scenario.
 	/// </summary>

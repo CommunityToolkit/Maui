@@ -7,13 +7,14 @@ public partial class SharedBarcodeScanningPage : BasePage<SharedBarcodeScanningV
 	public SharedBarcodeScanningPage(SharedBarcodeScanningViewModel viewModel) : base(viewModel)
 	{
 		InitializeComponent();
+		Camera.Scenario = new SharedBarcodeScanningScenario { Command = viewModel.CodeDetectedCommand };
 	}
-	
+
 	protected override async void OnAppearing()
 	{
 		base.OnAppearing();
 
-		var cancellationTokenSource = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+		using var cancellationTokenSource = new CancellationTokenSource(TimeSpan.FromSeconds(3));
 		await BindingContext.RefreshCamerasCommand.ExecuteAsync(cancellationTokenSource.Token);
 	}
 }

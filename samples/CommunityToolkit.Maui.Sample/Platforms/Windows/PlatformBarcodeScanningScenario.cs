@@ -1,88 +1,117 @@
+using System.Windows.Input;
+using System.Diagnostics;
+using Windows.Graphics.Imaging;
 using Windows.Media.Capture;
 using Windows.Media.Capture.Frames;
-using Windows.Graphics.Imaging;
+using Windows.Media.MediaProperties;
+using Windows.Storage.Streams;
 using ZXing;
-using ZXing.Windows.Compatibility;
 
 namespace CommunityToolkit.Maui.Sample;
 
-/// <summary>
-/// Windows based implementation of <see cref="PlatformBarcodeScanningScenario"/>.
-/// </summary>
-public partial class PlatformBarcodeScanningScenario : IDisposable
+public partial class PlatformBarcodeScanningScenario
 {
-	readonly BarcodeReader barcodeReader = new()
+	public override async Task<IDisposable?> OnAttached(MediaCapture mediaCapture, CancellationToken token = default)
 	{
-		Options = new ZXing.Common.DecodingOptions
-		{
-			PossibleFormats = [BarcodeFormat.QR_CODE, BarcodeFormat.CODE_128, BarcodeFormat.EAN_13, BarcodeFormat.EAN_8],
-			TryHarder = true
-		}
-	};
-
-	MediaFrameReader? frameReader;
-
-	/// <inheritdoc/>
-	public override async Task OnAttached(MediaCapture mediaCapture)
-	{
-		var source = mediaCapture.FrameSources.Values.FirstOrDefault(s => s.Info.SourceKind == MediaFrameSourceKind.Color);
+		token.ThrowIfCancellationRequested();
+		var source = mediaCapture.FrameSources.Values.FirstOrDefault(s => s.Info.SourceKind is MediaFrameSourceKind.Color);
 		if (source is null)
 		{
-			return;
+			return null;
 		}
 
-		var preferredFormat = source.SupportedFormats.FirstOrDefault(f => f.Subtype == "NV12") ?? source.SupportedFormats.FirstOrDefault();
-		if (preferredFormat is null)
+		var reader = await mediaCapture.CreateFrameReaderAsync(source, MediaEncodingSubtypes.Bgra8);
+		var scanner = new BarcodeFrameReader(reader, this);
+		try
 		{
-			return;
+			token.ThrowIfCancellationRequested();
+			await scanner.StartAsync(token);
+			return scanner;
 		}
-
-		frameReader = await mediaCapture.CreateFrameReaderAsync(source, preferredFormat.Subtype);
-		frameReader.FrameArrived += OnFrameArrived;
-		await frameReader.StartAsync();
+		catch
+		{
+			scanner.Dispose();
+			throw;
+		}
 	}
 
-	void OnFrameArrived(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
+	sealed class BarcodeFrameReader(MediaFrameReader reader, PlatformBarcodeScanningScenario scenario) : IDisposable
 	{
-		using var frame = sender.TryAcquireLatestFrame();
-		var videoFrame = frame?.VideoMediaFrame;
-		var softwareBitmap = videoFrame?.SoftwareBitmap;
-
-		if (softwareBitmap is null)
+		readonly BarcodeReaderGeneric barcodeReader = new()
 		{
-			return;
-		}
-
-		if (softwareBitmap.BitmapPixelFormat != BitmapPixelFormat.Bgra8 ||
-		    softwareBitmap.BitmapAlphaMode != BitmapAlphaMode.Ignore)
-		{
-			softwareBitmap = SoftwareBitmap.Convert(softwareBitmap, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore);
-		}
-
-		var result = barcodeReader.Decode(softwareBitmap);
-		if (result != null)
-		{
-			if (Command?.CanExecute(result.Text) is true)
+			Options = new ZXing.Common.DecodingOptions
 			{
-				MainThread.BeginInvokeOnMainThread(() => Command.Execute(result.Text));
+				PossibleFormats = [BarcodeFormat.QR_CODE, BarcodeFormat.CODE_128, BarcodeFormat.EAN_13, BarcodeFormat.EAN_8],
+				TryHarder = true
+			}
+		};
+
+		int processing;
+		int stopped;
+
+		public async Task StartAsync(CancellationToken token)
+		{
+			reader.AcquisitionMode = MediaFrameReaderAcquisitionMode.Realtime;
+			reader.FrameArrived += OnFrameArrived;
+			var status = await reader.StartAsync();
+			token.ThrowIfCancellationRequested();
+			if (status is not MediaFrameReaderStartStatus.Success)
+			{
+				throw new InvalidOperationException($"Unable to start the barcode reader ({status}).");
 			}
 		}
-	}
 
-	/// <inheritdoc/>
-	public override void OnDetached()
-	{
-		Dispose();
-	}
-
-	/// <inheritdoc/>
-	public void Dispose()
-	{
-		if (frameReader != null)
+		public void Dispose()
 		{
-			frameReader.FrameArrived -= OnFrameArrived;
-			frameReader.Dispose();
-			frameReader = null;
+			if (Interlocked.Exchange(ref stopped, 1) == 0)
+			{
+				reader.FrameArrived -= OnFrameArrived;
+				reader.Dispose();
+			}
+		}
+
+		void OnFrameArrived(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
+		{
+			if (Volatile.Read(ref stopped) != 0 || Interlocked.Exchange(ref processing, 1) != 0)
+			{
+				return;
+			}
+
+			try
+			{
+				using var frame = sender.TryAcquireLatestFrame();
+				using var bitmap = frame?.VideoMediaFrame?.SoftwareBitmap;
+				if (bitmap is null || bitmap.BitmapPixelFormat is not BitmapPixelFormat.Bgra8)
+				{
+					return;
+				}
+
+				var pixels = new byte[checked(bitmap.PixelWidth * bitmap.PixelHeight * 4)];
+				var buffer = new Windows.Storage.Streams.Buffer((uint)pixels.Length) { Length = (uint)pixels.Length };
+				bitmap.CopyToBuffer(buffer);
+				using var dataReader = DataReader.FromBuffer(buffer);
+				dataReader.ReadBytes(pixels);
+				var luminance = new RGBLuminanceSource(pixels, bitmap.PixelWidth, bitmap.PixelHeight, RGBLuminanceSource.BitmapFormat.BGRA32);
+				var code = barcodeReader.Decode(luminance)?.Text;
+				if (code is not null)
+				{
+					MainThread.BeginInvokeOnMainThread(() =>
+					{
+						if (Volatile.Read(ref stopped) == 0 && scenario.Command is ICommand command && command.CanExecute(code))
+						{
+							command.Execute(code);
+						}
+					});
+				}
+			}
+			catch (Exception exception)
+			{
+				Trace.TraceError($"Barcode processing failed: {exception}");
+			}
+			finally
+			{
+				Volatile.Write(ref processing, 0);
+			}
 		}
 	}
 }

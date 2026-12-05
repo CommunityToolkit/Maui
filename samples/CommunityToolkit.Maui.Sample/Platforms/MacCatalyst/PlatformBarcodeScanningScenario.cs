@@ -9,36 +9,38 @@ namespace CommunityToolkit.Maui.Sample;
 /// </summary>
 public partial class PlatformBarcodeScanningScenario
 {
-	readonly Lazy<AVCaptureMetadataOutput> lazyOutput;
-
-	/// <summary>
-	/// Initializes a new instance of the <see cref="PlatformBarcodeScanningScenario"/> class.
-	/// </summary>
-	public PlatformBarcodeScanningScenario()
-	{
-		lazyOutput = new Lazy<AVCaptureMetadataOutput>(() =>
-		{
-			var output = new AVCaptureMetadataOutput();
-
-			output.SetDelegate(new BarcodeDetectionDelegate(() => Command), DispatchQueue.MainQueue);
-
-			return output;
-		});
-	}
+	AVCaptureMetadataOutput? output;
+	BarcodeDetectionDelegate? outputDelegate;
 
 	/// <inheritdoc/>
-	public override AVCaptureOutput Output => lazyOutput.Value;
+	public override AVCaptureOutput Output => output ??= new AVCaptureMetadataOutput();
 
 	/// <inheritdoc/>
 	public override void OnAttached()
 	{
-		// Must apply this here once the output has been attached to the capture session.
-		lazyOutput.Value.MetadataObjectTypes = lazyOutput.Value.AvailableMetadataObjectTypes;
+		var metadataOutput = (AVCaptureMetadataOutput)Output;
+		outputDelegate = new BarcodeDetectionDelegate(() => Command);
+		metadataOutput.SetDelegate(outputDelegate, DispatchQueue.MainQueue);
+		metadataOutput.MetadataObjectTypes = metadataOutput.AvailableMetadataObjectTypes;
+	}
+
+	/// <inheritdoc/>
+	public override void OnDetached()
+	{
+		outputDelegate?.Stop();
+		output?.SetDelegate(null, null);
+		output?.Dispose();
+		output = null;
+		outputDelegate = null;
 	}
 }
 
 sealed class BarcodeDetectionDelegate(Func<ICommand?> commandProvider) : AVCaptureMetadataOutputObjectsDelegate
 {
+	bool stopped;
+
+	public void Stop() => stopped = true;
+
 	public override void DidOutputMetadataObjects(
 		AVCaptureMetadataOutput captureOutput,
 		AVMetadataObject[] metadataObjects,
@@ -46,18 +48,12 @@ sealed class BarcodeDetectionDelegate(Func<ICommand?> commandProvider) : AVCaptu
 	{
 		foreach (var metadataObject in metadataObjects)
 		{
-			if (metadataObject is AVMetadataMachineReadableCodeObject readableObject)
+			if (!stopped && metadataObject is AVMetadataMachineReadableCodeObject readableObject
+				&& readableObject.StringValue is string code
+				&& commandProvider() is ICommand command
+				&& command.CanExecute(code))
 			{
-				var code = readableObject.StringValue;
-					
-				Console.WriteLine($"Metadata object {code} at {string.Join(",", readableObject.Corners?? [])}");
-
-				var invokeCommand = commandProvider.Invoke(); 
-
-				if (invokeCommand?.CanExecute(readableObject.StringValue) is true)
-				{
-					invokeCommand.Execute(readableObject.StringValue);
-				}
+				command.Execute(code);
 			}
 		}
 	}

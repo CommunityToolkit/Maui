@@ -1,39 +1,42 @@
-// Qualifying 'Android.App.Application' inside this namespace would resolve against the
-// 'CommunityToolkit.Maui.Android' namespace the MediaElement source generator emits, so it
-// needs 'global::'. The bare 'Application' name would also be ambiguous with
-// Microsoft.Maui.Controls.Application. The analyzer callback updates the UI, so it runs on
-// the app's main executor (as CameraManager.android.cs does for its camera callbacks).
 using AndroidX.Camera.Core;
-using AndroidX.Core.Content;
-
+using AndroidX.Camera.Core.ResolutionSelector;
+using Java.Util.Concurrent;
 
 namespace CommunityToolkit.Maui.Sample;
 
-/// <summary>
-/// Android based implementation of <see cref="PlatformBarcodeScanningScenario"/>.
-/// </summary>
 public partial class PlatformBarcodeScanningScenario
 {
-	readonly Lazy<UseCase>? lazyUseCase = null;
-	
-	/// <summary>
-	/// Initializes a new instance of the <see cref="PlatformBarcodeScanningScenario"/> class.
-	/// </summary>
-	public PlatformBarcodeScanningScenario()
+	ImageAnalysis? analysis;
+	BarcodeAnalyzer? analyzer;
+	IExecutorService? executor;
+
+	public override UseCase UseCase => analysis ?? throw new InvalidOperationException("Barcode scanning is not attached.");
+
+	public override void OnAttached(IExecutorService executor, ResolutionSelector? resolutionSelector)
 	{
-		lazyUseCase = new Lazy<UseCase>(() =>
-		{
-			var imageAnalysisBuilder = new ImageAnalysis.Builder();
-			imageAnalysisBuilder.SetBackpressureStrategy(ImageAnalysis.StrategyKeepOnlyLatest);
-			var imageAnalysis = imageAnalysisBuilder.Build() ?? throw new InvalidOperationException("CameraX did not build the ImageAnalysis.");
-
-			imageAnalysis.SetAnalyzer(ContextCompat.GetMainExecutor(global::Android.App.Application.Context) ?? throw new InvalidOperationException("Unable to retrieve the main executor."), new BarcodeAnalyzer(() => Command));
-
-		
-			return imageAnalysis;
-		});
+		var builder = new ImageAnalysis.Builder();
+		builder.SetBackpressureStrategy(ImageAnalysis.StrategyKeepOnlyLatest);
+		analysis = builder.Build() ?? throw new InvalidOperationException("CameraX did not build image analysis.");
+		this.executor = executor;
+		analyzer = new BarcodeAnalyzer(() => Command);
+		analysis.SetAnalyzer(executor, analyzer);
 	}
-	
-	/// <inheritdoc/>
-	public override UseCase UseCase => lazyUseCase?.Value!;
+
+	public override void OnDetached()
+	{
+		var previousAnalyzer = analyzer;
+		analyzer = null;
+		previousAnalyzer?.Stop();
+		analysis?.ClearAnalyzer();
+		analysis?.Dispose();
+		analysis = null;
+
+		if (previousAnalyzer is not null && executor is not null)
+		{
+			// The last callback can be waiting for ML Kit on this executor.
+			executor.Execute(new Java.Lang.Runnable(previousAnalyzer.Dispose));
+		}
+
+		executor = null;
+	}
 }

@@ -1,6 +1,4 @@
-﻿using System.Collections.Specialized;
-using System.Diagnostics;
-
+﻿using System.Diagnostics;
 using CommunityToolkit.Maui.Extensions;
 using Microsoft.Maui.Handlers;
 
@@ -22,8 +20,7 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 		[nameof(ICameraView.IsAvailable)] = MapIsAvailable,
 		[nameof(ICameraView.ZoomFactor)] = MapZoomFactor,
 		[nameof(ICameraView.ImageCaptureResolution)] = MapImageCaptureResolution,
-		[nameof(ICameraView.SelectedCamera)] = MapSelectedCamera,
-		[nameof(ICameraView.Scenarios)] = MapScenarios
+		[nameof(ICameraView.SelectedCamera)] = MapSelectedCamera
 	};
 
 	/// <summary>
@@ -103,14 +100,8 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 
 		base.DisconnectHandler(platformView);
 
-		if (VirtualView.Scenarios is INotifyCollectionChanged scenarios)
-		{
-			scenarios.CollectionChanged -= OnScenariosCollectionChanged;
-		}
-
 		// The CameraManager is already released when the handler was disposed before it was disconnected
 		cameraManager?.Disconnect();
-
 
 		Dispose();
 	}
@@ -193,44 +184,6 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 		handler.CameraManager.UpdateZoom(view.ZoomFactor);
 	}
 
-	static async void MapScenarios(CameraViewHandler handler, ICameraView view)
-	{
-		if (view.Scenarios is INotifyCollectionChanged scenarios)
-		{
-			scenarios.CollectionChanged -= handler.OnScenariosCollectionChanged;
-			scenarios.CollectionChanged += handler.OnScenariosCollectionChanged;
-		}
-
-		foreach (var scenario in view.Scenarios)
-		{
-			await handler.CameraManager.AddScenario(scenario);
-		}
-	}
-
-	async void OnScenariosCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
-	{
-		if (e.Action is NotifyCollectionChangedAction.Reset)
-		{
-			await CameraManager.ResetScenarios();
-		}
-
-		if (e.OldItems is not null)
-		{
-			foreach (CameraScenario scenario in e.OldItems)
-			{
-				await CameraManager.RemoveScenario(scenario);
-			}
-		}
-
-		if (e.NewItems is not null)
-		{
-			foreach (CameraScenario scenario in e.NewItems)
-			{
-				await CameraManager.AddScenario(scenario);
-			}
-		}
-	}
-
 	// Work that the handler starts on its own runs in async void methods: no caller awaits them, and an exception that escaped from one would
 	// terminate the app, so their failures are reported through the view's ErrorOccurred event instead. A failure after the handler was
 	// disconnected (the view is gone, for example because its page closed while the camera connected) is only traced
@@ -273,5 +226,4 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 			view.ZoomFactor = 1.0f;
 		}
 	}
-
 }

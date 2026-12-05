@@ -18,14 +18,8 @@ public class SharedBarcodeScanningScenario : FrameBasedCameraScenario
 		}
 	};
 
-	/// <summary>
-	/// Initializes a new instance of the <see cref="SharedBarcodeScanningScenario"/> class.
-	/// </summary>
-	public SharedBarcodeScanningScenario()
-	{
-		// Request BGRA8888 as it is commonly supported and easy to work with in ZXing
-		PreferredFormat = CameraFrameFormat.Bgra8888;
-	}
+	byte[] grayscale = [];
+	PlanarYUVLuminanceSource? luminance;
 
 	/// <summary>
 	/// Backing BindableProperty for the <see cref="Command"/> property.
@@ -42,50 +36,26 @@ public class SharedBarcodeScanningScenario : FrameBasedCameraScenario
 		set => SetValue(CommandProperty, value);
 	}
 
-	// Example to highlight how you can convert from one format to another. This method should only be executed
-	// for Android where we don't currently support the BGRA8888 format.
-	/// <inheritdoc/>
-	public override CameraFrame Convert(CameraFrame frame, CameraFrameFormat format)
-	{
-		if (frame.Format == CameraFrameFormat.Rgba8888 && format == CameraFrameFormat.Bgra8888)
-		{
-			var data = Allocate(frame.Data.Length);
-			Array.Copy(frame.Data, data, frame.Data.Length);
-
-			// RGBA to BGRA: Swap R and B channels
-			for (var i = 0; i < frame.Data.Length; i += 4)
-			{
-				(data[i], data[i + 2]) = (data[i + 2], data[i]);
-			}
-
-			return CreateFrame(data, frame.Width, frame.Height, CameraFrameFormat.Bgra8888, Free);
-		}
-
-		return base.Convert(frame, format);
-	}
-
 	/// <inheritdoc/>
 	public override void OnFrameReceived(CameraFrame frame)
 	{
-		using var convertedFrame = Convert(frame, CameraFrameFormat.Bgra8888);
-		using (frame)
+		if (luminance is null || luminance.Width != frame.Width || luminance.Height != frame.Height)
 		{
-			RGBLuminanceSource luminanceSource = convertedFrame.Format switch
-			{
-				CameraFrameFormat.Rgba8888 => new RGBLuminanceSource(convertedFrame.Data, convertedFrame.Width, convertedFrame.Height, RGBLuminanceSource.BitmapFormat.RGBA32),
-				CameraFrameFormat.Bgra8888 => new RGBLuminanceSource(convertedFrame.Data, convertedFrame.Width, convertedFrame.Height, RGBLuminanceSource.BitmapFormat.BGRA32),
-				_ => new RGBLuminanceSource(convertedFrame.Data, convertedFrame.Width, convertedFrame.Height) // Fallback to grayscale/luminance only
-			};
+			grayscale = new byte[checked(frame.Width * frame.Height)];
+			luminance = new PlanarYUVLuminanceSource(grayscale, frame.Width, frame.Height, 0, 0, frame.Width, frame.Height, false);
+		}
 
-			var result = barcodeReader.Decode(luminanceSource);
-
-			if (result is not null)
+		frame.CopyPixelsTo(grayscale, CameraFrameFormat.Gray8);
+		var code = barcodeReader.Decode(luminance)?.Text;
+		if (code is not null)
+		{
+			MainThread.BeginInvokeOnMainThread(() =>
 			{
-				if (Command?.CanExecute(result.Text) is true)
+				if (Command is ICommand command && command.CanExecute(code))
 				{
-					MainThread.BeginInvokeOnMainThread(() => Command.Execute(result.Text));
+					command.Execute(code);
 				}
-			}
+			});
 		}
 	}
 }

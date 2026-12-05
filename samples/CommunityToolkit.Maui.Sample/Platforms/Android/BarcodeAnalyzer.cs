@@ -11,83 +11,73 @@ using Scanner = Xamarin.Google.MLKit.Vision.BarCode.BarcodeScanning;
 
 namespace CommunityToolkit.Maui.Sample;
 
-public class BarcodeAnalyzer(Func<ICommand?> commandProvider) : Java.Lang.Object, ImageAnalysis.IAnalyzer
+sealed class BarcodeAnalyzer(Func<ICommand?> commandProvider) : Java.Lang.Object, ImageAnalysis.IAnalyzer
 {
-	IBarcodeScanner? barcodeScanner;
-	readonly Lock resultsLock = new();
+	readonly IBarcodeScanner scanner = Scanner.GetClient(new BarcodeScannerOptions.Builder()
+		.SetBarcodeFormats(Barcode.FormatAllFormats)
+		.Build());
 
-	internal void UpdateSymbologies()
-	{
-		barcodeScanner?.Dispose();
-		barcodeScanner = Scanner.GetClient(new BarcodeScannerOptions.Builder()
-			.SetBarcodeFormats(Barcode.FormatAllFormats)
-			.Build());
-	}
-	
+	volatile bool stopped;
+
+	public void Stop() => stopped = true;
+
 	public void Analyze(IImageProxy? proxy)
-
 	{
 		try
 		{
-			ArgumentNullException.ThrowIfNull(proxy?.Image);
-			ArgumentNullException.ThrowIfNull(barcodeScanner);
-
-			using var inputImage = InputImage.FromMediaImage(proxy.Image, 0);
-			using var task  = barcodeScanner.Process(inputImage);
-			var result = TasksClass.Await(task);
-
-			lock (resultsLock)
+			if (stopped || proxy?.Image is not global::Android.Media.Image image)
 			{
-				ProcessResults(result);
+				return;
 			}
 
-			result?.Dispose();
+			using var inputImage = InputImage.FromMediaImage(image, proxy.ImageInfo?.RotationDegrees ?? 0);
+			using var task = scanner.Process(inputImage);
+			using var result = TasksClass.Await(task);
+			if (result is null)
+			{
+				return;
+			}
+
+			using var barcodes = result.JavaCast<JavaList>();
+			foreach (var item in barcodes)
+			{
+				if (item is not Java.Lang.Object javaObject)
+				{
+					continue;
+				}
+
+				using var barcode = javaObject.JavaCast<Barcode>();
+				var code = barcode.RawValue;
+				if (!string.IsNullOrEmpty(code))
+				{
+					MainThread.BeginInvokeOnMainThread(() =>
+					{
+						if (!stopped && commandProvider() is ICommand command && command.CanExecute(code))
+						{
+							command.Execute(code);
+						}
+					});
+				}
+			}
 		}
-		catch (Exception ex)
+		catch (Exception exception)
 		{
-			Debug.WriteLine(ex);
+			Trace.TraceError($"Barcode processing failed: {exception}");
 		}
 		finally
 		{
-			try
-			{
-				proxy?.Close();
-			}
-			catch (Exception ex)
-			{
-				Debug.WriteLine(ex);
-			}
+			proxy?.Close();
 		}
 	}
-	
-	void ProcessResults(Java.Lang.Object? result)
+
+	protected override void Dispose(bool disposing)
 	{
-		if (result is not JavaList javaList)
+		if (disposing)
 		{
-			return;
+			scanner.Close();
+			scanner.Dispose();
 		}
 
-		if (commandProvider.Invoke() is not Command command)
-		{
-			return;
-		}
-
-		foreach (Barcode barcode in javaList)
-		{
-			if (barcode is null)
-			{
-				continue;
-			}
-
-			if (string.IsNullOrEmpty(barcode.DisplayValue) && string.IsNullOrEmpty(barcode.RawValue))
-			{
-				continue;
-			}
-
-			if (command.CanExecute(barcode.RawValue) is true)
-			{
-				command.Execute(barcode.RawValue);
-			}
-		}
+		base.Dispose(disposing);
 	}
 }
