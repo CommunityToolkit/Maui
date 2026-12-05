@@ -35,7 +35,7 @@ public partial class PlatformBarcodeScanningScenario
 		}
 	}
 
-	sealed class BarcodeFrameReader(MediaFrameReader reader, PlatformBarcodeScanningScenario scenario) : IDisposable
+	sealed partial class BarcodeFrameReader(MediaFrameReader reader, PlatformBarcodeScanningScenario scenario) : IDisposable
 	{
 		readonly BarcodeReaderGeneric barcodeReader = new()
 		{

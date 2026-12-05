@@ -7,7 +7,7 @@ using Windows.Media.MediaProperties;
 
 namespace CommunityToolkit.Maui.Core;
 
-sealed class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor, MediaFrameReader reader, CameraFrameFormat format) : IDisposable
+sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor, MediaFrameReader reader, CameraFrameFormat format) : IDisposable
 {
 	// IMemoryBufferByteAccess is a native IUnknown interface on the bitmap memory reference.
 	static readonly Guid memoryBufferByteAccess = new("5B0D3235-4DBA-4D44-865E-8F1D0E4FD04D");
@@ -112,9 +112,8 @@ sealed class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor, MediaFr
 			}
 
 			var length = checked((height - 1) * plane.Stride + rowBytes);
-			var iid = memoryBufferByteAccess;
 			var native = ((WinRT.IWinRTObject)reference).NativeObject;
-			Marshal.ThrowExceptionForHR(Marshal.QueryInterface(native.ThisPtr, ref iid, out var access));
+			Marshal.ThrowExceptionForHR(Marshal.QueryInterface(native.ThisPtr, in memoryBufferByteAccess, out var access));
 			try
 			{
 				// The first three slots are IUnknown. Calling the ABI directly avoids runtime COM marshalling.
