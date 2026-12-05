@@ -100,6 +100,22 @@ sealed partial class CameraManager(
 	public ValueTask TakePicture(CancellationToken token) => PlatformTakePicture(token);
 
 	/// <summary>
+	/// Takes a picture in the requested image format.
+	/// </summary>
+	/// <param name="imageFormat">The requested image format.</param>
+	/// <param name="token">A token that cancels waiting for the capture. Defaults to <see langword="default"/>.</param>
+	/// <returns>The capture operation.</returns>
+	public ValueTask TakePicture(ImageFormat imageFormat, CancellationToken token = default)
+	{
+		if (!CommunityToolkit.Maui.Views.CameraView.IsImageFormatSupported(imageFormat))
+		{
+			throw new NotSupportedException($"Capturing images in {imageFormat} format is not supported.");
+		}
+
+		return imageFormat is ImageFormat.Jpeg ? PlatformTakePicture(token) : PlatformTakeBitmap(token);
+	}
+
+	/// <summary>
 	/// Starts the camera preview.
 	/// </summary>
 	/// <returns>A <see cref="Task"/> that can be awaited.</returns>
@@ -219,6 +235,8 @@ sealed partial class CameraManager(
 	/// <param name="token">A <see cref="CancellationToken"/> that can be used to cancel the work.</param>
 	/// <returns>A <see cref="ValueTask"/> that can be awaited.</returns>
 	private partial ValueTask PlatformTakePicture(CancellationToken token);
+
+	private partial ValueTask PlatformTakeBitmap(CancellationToken token);
 
 	/// <summary>
 	/// Starts the preview from the camera, at the platform-specific level.

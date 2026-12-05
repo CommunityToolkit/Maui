@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:BasePage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                xmlns:pages="clr-namespace:CommunityToolkit.Maui.Sample.Pages"
+                xmlns:viewModels="clr-namespace:CommunityToolkit.Maui.Sample.ViewModels.Views"
+                xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                x:Class="CommunityToolkit.Maui.Sample.Pages.Views.CameraViewWithColorDetectionPage"
+                x:TypeArguments="viewModels:CameraViewWithColorDetectionViewModel"
+                x:DataType="viewModels:CameraViewWithColorDetectionViewModel"
+                Title="CameraView with Color Detection"
+                Loaded="OnLoaded"
+                Unloaded="OnUnloaded">
+    <Grid BackgroundColor="{StaticResource Black}">
+        <toolkit:CameraView x:Name="Camera" ImageCaptureResolution="640,480" />
+        <Grid Margin="8" ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalOptions="Start">
+            <VerticalStackLayout Padding="6" Spacing="4"
+                                 HorizontalOptions="Start" VerticalOptions="Start" InputTransparent="True"
+                                 BackgroundColor="{StaticResource Black}">
+                <VerticalStackLayout x:Name="ColorResults" Spacing="4" IsVisible="False" />
+                <Label x:Name="StatusLabel" Text="Starting camera..." TextColor="Yellow" />
+            </VerticalStackLayout>
+            <Picker x:Name="CameraPicker" Grid.Column="1"
+                    Title="Cameras" AutomationId="CamerasPicker"
+                    MaximumWidthRequest="160" VerticalOptions="Start" IsEnabled="False"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource AppBackgroundLightColor}, Dark={StaticResource AppBackgroundDarkColor}}"
+                    SelectedIndexChanged="OnCameraSelectedIndexChanged" />
+        </Grid>
+    </Grid>
+</pages:BasePage>

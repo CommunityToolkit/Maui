@@ -44,7 +44,7 @@ public interface ICameraView : IView
 	/// recording again (for example after <c>null</c>): the change waits until the recording is stopped or replaced. <see cref="StopVideoRecording(CancellationToken)"/> applies the change before it returns, and
 	/// <see cref="StartVideoRecording(CancellationToken)"/> or <see cref="StartVideoRecording(Stream, CancellationToken)"/> applies it before it
 	/// starts the new recording, which then uses the selected camera. Until then this property returns the selected camera, while the
-	/// recording, the preview and <see cref="CaptureImage(CancellationToken)"/> keep using the camera of the recording.
+	/// recording, the preview and <see cref="CaptureImage(CancellationToken, ImageFormat)"/> keep using the camera of the recording.
 	/// <see cref="StopCameraPreview"/> still stops the preview and the recording, and the next <see cref="StartCameraPreview(CancellationToken)"/>
 	/// starts the selected camera.
 	/// </remarks>
@@ -73,6 +73,9 @@ public interface ICameraView : IView
 	/// <summary>
 	/// Triggers the camera to capture an image.
 	/// </summary>
+	/// <param name="token">A token that cancels waiting for the capture.</param>
+	/// <param name="imageFormat">The requested format. Defaults to <see cref="ImageFormat.Jpeg"/>.</param>
+	/// <returns>An image stream positioned at its beginning, which the caller must dispose.</returns>
 	/// <remarks>
 	/// To customize the behavior of the camera when capturing an image, consider overriding the behavior through
 	/// <c>CameraViewHandler.CommandMapper.ReplaceMapping(nameof(ICameraView.CaptureImage), ADD YOUR METHOD);</c>.
@@ -82,10 +85,14 @@ public interface ICameraView : IView
 	/// MediaCaptureFailed event, and the capture returns the image.
 	/// An exception that a handler of the view's MediaCaptureFailed event throws is written to the trace output and reported through its
 	/// ErrorOccurred event, and does not change the result.
+	/// BMP capture obtains uncompressed pixels without an intermediate JPEG. BMP contains no EXIF metadata.
+	/// On Android it captures an analysis frame, not a flash photograph, and is not supported during video recording.
+	/// Its resolution is negotiated independently of JPEG capture and may differ from <see cref="ImageCaptureResolution"/>.
 	/// </remarks>
+	/// <exception cref="NotSupportedException">The format or native capture configuration is not supported.</exception>
 	/// <exception cref="CameraException">Thrown when the platform reports that the image could not be captured, for example when the camera
 	/// preview has not been started; the view raises its MediaCaptureFailed event with the same reason.</exception>
-	Task<Stream> CaptureImage(CancellationToken token);
+	Task<Stream> CaptureImage(CancellationToken token, ImageFormat imageFormat = ImageFormat.Jpeg);
 
 	/// <summary>
 	/// Starts the camera preview.

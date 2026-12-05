@@ -118,6 +118,36 @@ public class CameraManagerAppleCaptureTests : CameraHandlerTestBase
 	}
 
 	[Fact]
+	public async Task TakePictureBmpReturnsDecodableUncompressedPixels()
+	{
+		await RunWithConnectedCameraAsync(async (scope, _) =>
+		{
+			var output = scope.Access.PhotoOutput ?? throw new InvalidOperationException("No photo output.");
+			if (!output.AvailablePhotoPixelFormatTypes.Contains((uint)CoreVideo.CVPixelFormatType.CV32BGRA))
+			{
+				await Assert.ThrowsAsync<NotSupportedException>(async () =>
+					await scope.Manager.TakePicture(ImageFormat.Bmp, CancellationToken.None));
+			}
+			else
+			{
+				var recorder = new AppleMediaRecorder(scope.View);
+				await scope.Manager.TakePicture(ImageFormat.Bmp, CancellationToken.None);
+				using var stream = await recorder.FirstCapture.Task.WaitAsync(captureTimeout);
+				Assert.Equal(0, stream.Position);
+				Assert.Equal((byte)'B', stream.ReadByte());
+				Assert.Equal((byte)'M', stream.ReadByte());
+				stream.Position = 0;
+				using var data = Foundation.NSData.FromStream(stream);
+				using var image = data is null ? null : UIKit.UIImage.LoadFromData(data);
+				Assert.NotNull(image);
+				Assert.True(image.Size.Width > 0);
+				Assert.True(image.Size.Height > 0);
+				GC.KeepAlive(recorder);
+			}
+		});
+	}
+
+	[Fact]
 	public async Task StartAndStopVideoRecordingCopiesTheRecordedMovieIntoTheStream()
 	{
 		var microphoneStatus = AVCaptureDevice.GetAuthorizationStatus(AVAuthorizationMediaType.Audio);

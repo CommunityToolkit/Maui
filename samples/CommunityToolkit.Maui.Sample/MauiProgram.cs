@@ -246,6 +246,8 @@ public static class MauiProgram
 
 		// Add Views Pages + ViewModels
 		services.AddTransientWithShellRoute<CameraViewPage, CameraViewViewModel>();
+		services.AddTransientWithShellRoute<CameraViewWithObjectDetectionPage, CameraViewWithObjectDetectionViewModel>();
+		services.AddTransientWithShellRoute<CameraViewWithColorDetectionPage, CameraViewWithColorDetectionViewModel>();
 		services.AddTransientWithShellRoute<DrawingViewPage, DrawingViewViewModel>();
 		services.AddTransientWithShellRoute<ColorPickerPage, ColorPickerViewModel>();
 		services.AddTransientWithShellRoute<ExpanderPage, ExpanderViewModel>();
