@@ -399,15 +399,16 @@ partial class CameraManager
 
 	void AttachScenario(AVCaptureSession session)
 	{
-		if (cameraView.Scenario is not CameraScenario scenario)
+		var scenario = cameraView.Scenario;
+		if (scenario is not (FrameAnalysisCameraScenario or PlatformCameraScenario))
 		{
 			return;
 		}
 
 		try
 		{
-			activeScenario = scenario is FrameBasedCameraScenario processor
-				? new FrameAnalysisScenario(processor)
+			activeScenario = scenario is FrameAnalysisCameraScenario processor
+				? new FrameAnalysisAdapter(processor)
 				: (PlatformCameraScenario)scenario;
 			var output = activeScenario.Output;
 			if (!session.CanAddOutput(output))

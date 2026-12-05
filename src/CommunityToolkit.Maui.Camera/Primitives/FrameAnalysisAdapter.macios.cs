@@ -7,13 +7,13 @@ using Foundation;
 
 namespace CommunityToolkit.Maui.Core;
 
-sealed class FrameAnalysisScenario : PlatformCameraScenario
+sealed class FrameAnalysisAdapter : PlatformCameraScenario
 {
 	readonly AVCaptureVideoDataOutput output;
 	readonly DispatchQueue queue = new("CommunityToolkit.Maui.Camera.FrameAnalysis");
 	readonly VideoDataOutputDelegate outputDelegate;
 
-	public FrameAnalysisScenario(FrameBasedCameraScenario processor)
+	public FrameAnalysisAdapter(FrameAnalysisCameraScenario processor)
 	{
 		var requested = processor.PreferredFormat;
 		var pixelFormat = requested switch
@@ -44,7 +44,7 @@ sealed class FrameAnalysisScenario : PlatformCameraScenario
 		queue.Dispose();
 	}
 
-	sealed class VideoDataOutputDelegate(FrameBasedCameraScenario processor, CameraFrameFormat format, CVPixelFormatType pixelFormat) : AVCaptureVideoDataOutputSampleBufferDelegate
+	sealed class VideoDataOutputDelegate(FrameAnalysisCameraScenario processor, CameraFrameFormat format, CVPixelFormatType pixelFormat) : AVCaptureVideoDataOutputSampleBufferDelegate
 	{
 		bool reportedFormatMismatch;
 		volatile bool stopped;

@@ -285,15 +285,16 @@ partial class CameraManager
 		// In the field while Media Foundation initializes it, so that StopCameraPreview and Dispose release it at once. A newer start can replace and
 		// release it there meanwhile, so this start releases only its own MediaCapture
 		var scenario = cameraView.Scenario;
+		var attachesToSession = scenario is FrameAnalysisCameraScenario or PlatformCameraScenario;
 		var startedMediaCapture = new MediaCapture();
 		mediaCapture = startedMediaCapture;
 
 		try
 		{
 			var deviceId = cameraView.SelectedCamera.DeviceId;
-			var initialized = scenario is null
-				? await initializeMediaCapture(startedMediaCapture, deviceId, token)
-				: await startedMediaCapture.InitializeCameraForCameraView(deviceId, token, useCpuMemory: true);
+			var initialized = attachesToSession
+				? await startedMediaCapture.InitializeCameraForCameraView(deviceId, token, useCpuMemory: true)
+				: await initializeMediaCapture(startedMediaCapture, deviceId, token);
 			if (!initialized)
 			{
 				throw new CameraException("Unable to open the selected camera. It may be unavailable or in use by another application.");
@@ -397,7 +398,7 @@ partial class CameraManager
 		}
 
 
-		if (scenario is not null)
+		if (scenario is FrameAnalysisCameraScenario or PlatformCameraScenario)
 		{
 			await AttachScenarioAsync(startedMediaCapture, scenario, token);
 			if (token.IsCancellationRequested || !OwnsThePreview())
@@ -471,7 +472,7 @@ partial class CameraManager
 		{
 			var attachment = scenario switch
 			{
-				FrameBasedCameraScenario processor => await FrameAnalysisScenario.StartAsync(capture,
+				FrameAnalysisCameraScenario processor => await FrameAnalysisAdapter.StartAsync(capture,
 					frameSource ?? capture.FrameSources.Values.FirstOrDefault(source => source.Info.SourceKind is MediaFrameSourceKind.Color)
 						?? throw new CameraException("No color frame source is available."),
 					processor, cancellation.Token),

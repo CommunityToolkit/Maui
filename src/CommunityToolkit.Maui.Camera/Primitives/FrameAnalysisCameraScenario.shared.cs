@@ -5,7 +5,7 @@ namespace CommunityToolkit.Maui.Core;
 /// <summary>Processes camera frames from the camera on a background thread.</summary>
 /// <remarks>Keep processing time short. Frames may be dropped while the processor is busy.
 /// Use a separate instance for each camera view and dispatch UI work to the main thread.</remarks>
-public abstract class FrameBasedCameraScenario : CameraScenario
+public abstract class FrameAnalysisCameraScenario : CameraScenario
 {
 	int processing;
 

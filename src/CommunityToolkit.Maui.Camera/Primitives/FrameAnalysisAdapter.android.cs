@@ -6,7 +6,7 @@ using Java.Util.Concurrent;
 
 namespace CommunityToolkit.Maui.Core;
 
-sealed class FrameAnalysisScenario(FrameBasedCameraScenario processor) : PlatformCameraScenario
+sealed class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor) : PlatformCameraScenario
 {
 	ImageAnalysis? analysis;
 	FrameAnalyzer? analyzer;
@@ -39,7 +39,7 @@ sealed class FrameAnalysisScenario(FrameBasedCameraScenario processor) : Platfor
 		analysis = null;
 	}
 
-	sealed class FrameAnalyzer(FrameBasedCameraScenario processor, CameraFrameFormat format) : Java.Lang.Object, ImageAnalysis.IAnalyzer
+	sealed class FrameAnalyzer(FrameAnalysisCameraScenario processor, CameraFrameFormat format) : Java.Lang.Object, ImageAnalysis.IAnalyzer
 	{
 		byte[] bufferCopy = [];
 		byte[] bgra = [];

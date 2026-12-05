@@ -98,7 +98,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 
 	// Only the platform's answer to the picture (ICameraView.OnMediaCaptured or OnMediaCapturedFailed) completes it: a failure that a command
 	// reports through MediaCaptureFailed does not
-	TaskCompletionSource<PictureOutcome>? pendingPictureTCS;
+	PendingPicture? pendingPicture;
 
 	/// <summary>
 	/// Event that is raised when the camera capture fails.
@@ -207,8 +207,9 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// </remarks>
 	public Command<Stream> StartVideoRecordingCommand => (Command<Stream>)GetValue(StartVideoRecordingCommandProperty);
 
-	/// <summary>Gets or sets the scenario to use when configuring the camera session.</summary>
-	/// <remarks>Set this before starting the preview. To apply a change immediately, stop the preview and start it again.
+	/// <summary>Gets or sets the scenario to use for camera analysis, effects, or platform-specific processing.</summary>
+	/// <remarks>Analysis and platform scenarios are configured when preview starts. To apply a change to those scenarios, restart preview.
+	/// A <see cref="CameraEffectScenario"/> is selected when a photo capture starts.
 	/// Frame delivery pauses during recording on Android and can pause on iOS 15. Analysis may be unavailable
 	/// when the selected camera or camera mode cannot provide an analysis stream.</remarks>
 	public CameraScenario? Scenario
@@ -368,8 +369,32 @@ public partial class CameraView : View, ICameraView, IDisposable
 
 	void ICameraView.OnMediaCaptured(Stream imageData)
 	{
-		// TrySetResult: a second answer of the platform must not throw into the platform's callback
-		Volatile.Read(ref pendingPictureTCS)?.TrySetResult(new(imageData, string.Empty));
+		var picture = Volatile.Read(ref pendingPicture);
+		if (picture?.Effect is CameraEffectScenario effect)
+		{
+			Stream processedImage;
+			try
+			{
+				processedImage = effect.ApplyPhotoEffect(imageData)
+					?? throw new CameraException("The camera effect did not return a photo.");
+			}
+			catch (Exception exception)
+			{
+				imageData.Dispose();
+				picture.Completion.TrySetResult(new(null, exception.Message));
+				RaiseMediaCaptureFailed(exception.Message);
+				return;
+			}
+
+			if (!ReferenceEquals(imageData, processedImage))
+			{
+				imageData.Dispose();
+				imageData = processedImage;
+			}
+		}
+
+		// A second answer of the platform must not throw into the platform's callback.
+		picture?.Completion.TrySetResult(new(imageData, string.Empty));
 
 		// Caught here, not by each platform: the iOS and Mac Catalyst capture has no catch of its own, and the capture already has its image
 		try
@@ -384,7 +409,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 
 	void ICameraView.OnMediaCapturedFailed(string failureReason)
 	{
-		Volatile.Read(ref pendingPictureTCS)?.TrySetResult(new(null, failureReason));
+		Volatile.Read(ref pendingPicture)?.Completion.TrySetResult(new(null, failureReason));
 
 		RaiseMediaCaptureFailed(failureReason);
 	}
@@ -518,19 +543,18 @@ public partial class CameraView : View, ICameraView, IDisposable
 		// One capture at a time: the platform's answer completes the pending capture, so a second capture waits until the first one has ended
 		await captureImageSemaphoreSlim.WaitAsync(token);
 
-		var pictureOutcomeTCS = new TaskCompletionSource<PictureOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
-		Volatile.Write(ref pendingPictureTCS, pictureOutcomeTCS);
-
 		try
 		{
+			var picture = new PendingPicture(Scenario as CameraEffectScenario);
+			Volatile.Write(ref pendingPicture, picture);
 			await takePlatformPicture(token);
 
-			return await pictureOutcomeTCS.Task.WaitAsync(token);
+			return await picture.Completion.Task.WaitAsync(token);
 		}
 		finally
 		{
 			// Cleared before the semaphore is released: an answer that arrives while no capture waits completes nothing
-			Volatile.Write(ref pendingPictureTCS, null);
+			Volatile.Write(ref pendingPicture, null);
 
 			captureImageSemaphoreSlim.Release();
 		}
@@ -545,6 +569,12 @@ public partial class CameraView : View, ICameraView, IDisposable
 		weakEventManager.HandleEvent(this, new MediaCaptureFailedEventArgs(failureReason), nameof(MediaCaptureFailed));
 
 	void ReportError(Exception exception) => ((ICameraView)this).OnErrorOccurred(exception);
+
+	sealed class PendingPicture(CameraEffectScenario? effect)
+	{
+		public CameraEffectScenario? Effect { get; } = effect;
+		public TaskCompletionSource<PictureOutcome> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+	}
 
 	readonly record struct PictureOutcome(Stream? Image, string FailureReason);
 }

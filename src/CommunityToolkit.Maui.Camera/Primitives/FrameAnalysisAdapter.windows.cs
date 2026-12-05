@@ -7,7 +7,7 @@ using Windows.Media.MediaProperties;
 
 namespace CommunityToolkit.Maui.Core;
 
-sealed class FrameAnalysisScenario(FrameBasedCameraScenario processor, MediaFrameReader reader, CameraFrameFormat format) : IDisposable
+sealed class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor, MediaFrameReader reader, CameraFrameFormat format) : IDisposable
 {
 	// IMemoryBufferByteAccess is a native IUnknown interface on the bitmap memory reference.
 	static readonly Guid memoryBufferByteAccess = new("5B0D3235-4DBA-4D44-865E-8F1D0E4FD04D");
@@ -17,7 +17,7 @@ sealed class FrameAnalysisScenario(FrameBasedCameraScenario processor, MediaFram
 	int processing;
 	int stopped;
 
-	public static async Task<FrameAnalysisScenario> StartAsync(MediaCapture capture, MediaFrameSource source, FrameBasedCameraScenario processor, CancellationToken token)
+	public static async Task<FrameAnalysisAdapter> StartAsync(MediaCapture capture, MediaFrameSource source, FrameAnalysisCameraScenario processor, CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
 		var format = processor.PreferredFormat;
@@ -34,7 +34,7 @@ sealed class FrameAnalysisScenario(FrameBasedCameraScenario processor, MediaFram
 		var reader = matchesSource
 			? await capture.CreateFrameReaderAsync(source)
 			: await capture.CreateFrameReaderAsync(source, MediaEncodingSubtypes.Bgra8);
-		var analysis = new FrameAnalysisScenario(processor, reader, format);
+		var analysis = new FrameAnalysisAdapter(processor, reader, format);
 		try
 		{
 			token.ThrowIfCancellationRequested();

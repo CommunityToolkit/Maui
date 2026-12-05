@@ -3,7 +3,7 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Views;
 
-public class FrameBasedCameraScenarioTests
+public class FrameAnalysisCameraScenarioTests
 {
 	[Fact]
 	public void ProcessorCanReceiveMoreFramesAfterThrowing()
@@ -29,7 +29,7 @@ public class FrameBasedCameraScenarioTests
 		Assert.Equal(new byte[] { 1, 2 }, processor.ReceivedPixels);
 	}
 
-	sealed class ThrowingProcessor : FrameBasedCameraScenario
+	sealed class ThrowingProcessor : FrameAnalysisCameraScenario
 	{
 		public int FrameCount { get; private set; }
 
@@ -46,7 +46,7 @@ public class FrameBasedCameraScenarioTests
 		}
 	}
 
-	sealed class ReentrantProcessor : FrameBasedCameraScenario
+	sealed class ReentrantProcessor : FrameAnalysisCameraScenario
 	{
 		public List<byte> ReceivedPixels { get; } = [];
 

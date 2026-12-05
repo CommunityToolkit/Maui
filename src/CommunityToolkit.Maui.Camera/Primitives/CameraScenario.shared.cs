@@ -1,7 +1,7 @@
 namespace CommunityToolkit.Maui.Core;
 
 /// <summary>
-/// Base class for output based processing for camera related activities.
+/// Base class for camera analysis, effects, and platform-specific processing.
 /// </summary>
 public abstract class CameraScenario : BindableObject, IDisposable
 {

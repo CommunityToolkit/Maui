@@ -162,6 +162,65 @@ public class CameraViewTests : BaseViewTest
 		Assert.NotSame(first, second);
 	}
 
+	[Theory(Timeout = (int)TestDuration.Short)]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task CaptureImage_WithPhotoEffect_DeliversTheEffectResult(bool replacesPhoto)
+	{
+		using var original = new MemoryStream([1]);
+		using var replacement = new MemoryStream([2]);
+		var expected = replacesPhoto ? replacement : original;
+		using var effect = new PhotoEffect(_ => expected);
+		cameraView.Scenario = effect;
+		Stream? eventPhoto = null;
+		EventHandler<MediaCapturedEventArgs> handler = (_, args) => eventPhoto = args.Media;
+		cameraView.MediaCaptured += handler;
+
+		ValueTask TakePlatformPicture(CancellationToken token)
+		{
+			cameraView.Scenario = null;
+			((ICameraView)cameraView).OnMediaCaptured(original);
+			return ValueTask.CompletedTask;
+		}
+
+		var photo = await cameraView.CaptureImage(TakePlatformPicture, TestContext.Current.CancellationToken);
+
+		Assert.Same(expected, photo);
+		Assert.Same(expected, eventPhoto);
+		Assert.Equal(!replacesPhoto, original.CanRead);
+		Assert.True(photo.CanRead);
+		GC.KeepAlive(handler);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CaptureImage_WhenPhotoEffectThrows_ReportsCaptureFailure()
+	{
+		using var original = new MemoryStream([1]);
+		using var effect = new PhotoEffect(_ => throw new InvalidOperationException("The photo effect failed."));
+		cameraView.Scenario = effect;
+		var failures = new List<string>();
+		var captured = false;
+		EventHandler<MediaCaptureFailedEventArgs> failureHandler = (_, args) => failures.Add(args.FailureReason);
+		EventHandler<MediaCapturedEventArgs> capturedHandler = (_, _) => captured = true;
+		cameraView.MediaCaptureFailed += failureHandler;
+		cameraView.MediaCaptured += capturedHandler;
+
+		ValueTask TakePlatformPicture(CancellationToken token)
+		{
+			((ICameraView)cameraView).OnMediaCaptured(original);
+			return ValueTask.CompletedTask;
+		}
+
+		var exception = await Assert.ThrowsAsync<CameraException>(() => cameraView.CaptureImage(TakePlatformPicture, TestContext.Current.CancellationToken));
+
+		Assert.Equal("The photo effect failed.", exception.Message);
+		Assert.Equal(["The photo effect failed."], failures);
+		Assert.False(captured);
+		Assert.False(original.CanRead);
+		GC.KeepAlive(failureHandler);
+		GC.KeepAlive(capturedHandler);
+	}
+
 	static void ThrowingSubscriber(object? sender, MediaCapturedEventArgs e) => throw new InvalidOperationException("The subscriber failed.");
 
 	[Fact]
@@ -340,6 +399,11 @@ public class CameraViewTests : BaseViewTest
 		}
 
 		return recorder.Exceptions;
+	}
+
+	sealed class PhotoEffect(Func<Stream, Stream> apply) : CameraEffectScenario
+	{
+		public override Stream ApplyPhotoEffect(Stream photo) => apply(photo);
 	}
 
 	sealed class AsyncVoidExceptionRecorder : SynchronizationContext

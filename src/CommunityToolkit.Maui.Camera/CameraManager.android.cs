@@ -531,15 +531,17 @@ partial class CameraManager
 			? [cameraPreview, imageCapture, videoCapture]
 			: [cameraPreview, imageCapture];
 
+		var scenario = cameraView.Scenario;
+
 		// CameraX cannot guarantee a session with preview, still capture, video and analysis together.
-		if (sessionMode is CaptureSessionMode.Photo && cameraView.Scenario is CameraScenario scenario)
+		if (sessionMode is CaptureSessionMode.Photo && scenario is FrameAnalysisCameraScenario or PlatformCameraScenario)
 		{
 			try
 			{
 				frameAnalysisExecutor ??= Executors.NewSingleThreadExecutor()
 					?? throw new CameraException("Unable to create the frame analysis executor.");
-				activeScenario = scenario is FrameBasedCameraScenario processor
-					? new FrameAnalysisScenario(processor)
+				activeScenario = scenario is FrameAnalysisCameraScenario processor
+					? new FrameAnalysisAdapter(processor)
 					: (PlatformCameraScenario)scenario;
 				activeScenario.OnAttached(frameAnalysisExecutor, resolutionSelector);
 				scenarioUseCase = activeScenario.UseCase;

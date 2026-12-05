@@ -5,9 +5,9 @@ using ZXing;
 namespace CommunityToolkit.Maui.Sample;
 
 /// <summary>
-/// A <see cref="FrameBasedCameraScenario"/> implementation that provides barcode scanning using raw frame data.
+/// A <see cref="FrameAnalysisCameraScenario"/> implementation that provides barcode scanning using raw frame data.
 /// </summary>
-public class SharedBarcodeScanningScenario : FrameBasedCameraScenario
+public class SharedBarcodeScanningScenario : FrameAnalysisCameraScenario
 {
 	readonly BarcodeReaderGeneric barcodeReader = new()
 	{

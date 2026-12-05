@@ -1,0 +1,15 @@
+namespace CommunityToolkit.Maui.Core;
+
+/// <summary>Transforms a still image captured by the camera before the view delivers it.</summary>
+/// <remarks>The view selects the scenario when each photo capture starts. Photo effects run per capture
+/// without attaching to the native session. This contract applies to still photos.</remarks>
+public abstract class CameraEffectScenario : CameraScenario
+{
+	/// <summary>Applies the effect to an encoded camera image.</summary>
+	/// <param name="photo">The readable, encoded photo stream at the beginning of the image. The caller owns this stream.</param>
+	/// <returns>A readable stream positioned at the beginning of the encoded result. Return <paramref name="photo"/>
+	/// to deliver the original image, after rewinding it if needed. Ownership of a replacement stream passes to the caller.</returns>
+	/// <remarks>This method runs on the platform capture callback thread. Use the input stream only for the
+	/// duration of the call and leave it open. An exception fails the photo capture.</remarks>
+	public abstract Stream ApplyPhotoEffect(Stream photo);
+}
