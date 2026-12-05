@@ -696,7 +696,7 @@ public class DeclarationCodeFixTests
 
 	[Theory]
 	[CultureMemberData(nameof(CallBaseNoFixRows))]
-	public Task OverrideHidesBase_OffersNoFixForAnInitializer(string cultureName, string source) =>
+	public Task OverrideHidesBase_OffersNoFixForAnInitializerOrAnAbstractBaseProperty(string cultureName, string source) =>
 		VerifyNoFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, LanguageVersion.Preview);
 
 	const string ideInterface = "public interface IHasText { string Text { get; set; } }\n\n";

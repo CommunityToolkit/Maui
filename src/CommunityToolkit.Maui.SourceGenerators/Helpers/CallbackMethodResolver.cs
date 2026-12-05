@@ -145,7 +145,7 @@ static class CallbackMethodResolver
 			{
 				var diagnostic = existingGenericCallback.IsStatic
 					? DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch, argumentLocation, argumentDisplayName, name, callbackKind.DelegateTypeName, callbackKind.SignatureText)
-					: DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, declaringTypeName);
+					: DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, existingGenericCallback.ContainingType.Name);
 				return new(expression, diagnostic, CanAnotherGeneratorAddMethod(existingGenericCallback.ContainingType, genericName.Identifier.ValueText, cancellationToken));
 			}
 
@@ -166,7 +166,7 @@ static class CallbackMethodResolver
 		var receivingType = qualifyingType ?? GetHostType(semanticModel, argumentSyntax, cancellationToken);
 		if (!candidateSymbols.Any(static symbol => symbol.IsStatic))
 		{
-			return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, declaringTypeName).AddDeclarationLocationOf(GetSingleSymbol(candidateSymbols)), CanAnotherGeneratorAddMethod(receivingType, name, cancellationToken));
+			return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, GetSingleSymbol(candidateSymbols)?.ContainingType.Name ?? declaringTypeName).AddDeclarationLocationOf(GetSingleSymbol(candidateSymbols)), CanAnotherGeneratorAddMethod(receivingType, name, cancellationToken));
 		}
 
 		if (delegateType is not null)
@@ -717,7 +717,7 @@ static class CallbackMethodResolver
 		// C# picks the best overload for the delegate, which can be an instance one even when another overload is static; the generated static code cannot call it.
 		if (!method.IsStatic)
 		{
-			return new(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, declaringTypeName).AddDeclarationLocationOf(method), CanAnotherGeneratorAddMethod(receivingType, method.Name, cancellationToken));
+			return new(DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotStatic, argumentLocation, argumentDisplayName, name, method.ContainingType.Name).AddDeclarationLocationOf(method), CanAnotherGeneratorAddMethod(receivingType, method.Name, cancellationToken));
 		}
 
 		return CreateHasNoBodyDiagnostic(method, argumentLocation, argumentDisplayName, name);

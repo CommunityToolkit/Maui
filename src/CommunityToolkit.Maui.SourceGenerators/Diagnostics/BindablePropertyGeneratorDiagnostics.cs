@@ -109,7 +109,7 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor NonPartialBindableProperty = CreateDescriptor(
 		"MCTSG018",
 		"[BindableProperty] property must be partial",
-		"The [BindableProperty] property '{0}' must be a partial property; {1}",
+		"The [BindableProperty] property '{0}' {1}; {2}",
 		DiagnosticSeverity.Error,
 		"The generator writes the implementation of a partial property, so the property and every type that contains it must be partial. Add the 'partial' modifier, and put [BindableProperty] on the declaration without accessor bodies.");
 
@@ -179,9 +179,9 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor FileLocalTypeInAttachedProperty = CreateDescriptor(
 		"MCTSG028",
 		"Attached property uses a file-local type",
-		"The attached property '{0}' uses the file-local type '{1}' as its type or DefaultValue, but the generated code is in another file and cannot see it; declare '{1}' without 'file'",
+		"The attached property '{0}' uses the file-local type '{1}' as its type or DefaultValue, but the generated code is in another file and cannot see it; {2}",
 		DiagnosticSeverity.Error,
-		"The generated members use the attached property's type and DefaultValue in another file, where a file-local type is not visible. Declare the type without 'file'.");
+		"The generated members use the attached property's type and DefaultValue in another file, where a file-local type is not visible. Declare the type without 'file', and make it public when the generated getter or setter is public.");
 
 	public static readonly DiagnosticDescriptor FileLocalBindablePropertyHost = CreateDescriptor(
 		"MCTSG029",
@@ -242,7 +242,7 @@ static class BindablePropertyGeneratorDiagnostics
 	public static readonly DiagnosticDescriptor BindablePropertyHostIsNotBindableObject = CreateDescriptor(
 		"MCTSG037",
 		"[BindableProperty] host must derive from BindableObject",
-		"The property '{0}' is in '{1}', which does not derive from Microsoft.Maui.Controls.BindableObject; [BindableProperty] works only in a BindableObject such as a View, so use [ObservableProperty] for a view model property",
+		"The property '{0}' is in '{1}', which does not derive from Microsoft.Maui.Controls.BindableObject; [BindableProperty] works only in a BindableObject, so derive '{1}' from a BindableObject such as ContentView, or use [ObservableProperty] for a view model property",
 		DiagnosticSeverity.Error,
 		"[BindableProperty] generates a BindableProperty, which only a BindableObject such as a View can store. Move the property to a BindableObject, or use [ObservableProperty] from CommunityToolkit.Mvvm for a view model property.");
 

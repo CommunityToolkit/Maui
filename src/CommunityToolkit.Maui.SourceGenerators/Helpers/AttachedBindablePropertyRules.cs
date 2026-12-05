@@ -109,8 +109,9 @@ static class AttachedBindablePropertyRules
 		var fileLocalType = fileLocalTypeInPropertyType ?? (defaultValueArgument.IsNull ? null : FindFileLocalType(defaultValueArgument));
 		if (fileLocalType is not null)
 		{
-			var properties = fileLocalTypeInPropertyType is not null && IsPublicPropertyTypeNeeded(attributeData, hostSymbol, propertyName, typeArgument) ? publicTypeNeededProperties : null;
-			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.FileLocalTypeInAttachedProperty, attributeLocation, GeneratedTypeNames.GetDeclarationLocations(fileLocalType), properties, propertyName, fileLocalType.Name));
+			var isPublicTypeNeeded = fileLocalTypeInPropertyType is not null && IsPublicPropertyTypeNeeded(attributeData, hostSymbol, propertyName, typeArgument);
+			var howToFix = isPublicTypeNeeded ? $"declare '{fileLocalType.Name}' as public, without 'file'" : $"declare '{fileLocalType.Name}' without 'file'";
+			diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.FileLocalTypeInAttachedProperty, attributeLocation, GeneratedTypeNames.GetDeclarationLocations(fileLocalType), isPublicTypeNeeded ? publicTypeNeededProperties : null, propertyName, fileLocalType.Name, howToFix));
 			return false;
 		}
 

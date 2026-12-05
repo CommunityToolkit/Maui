@@ -199,8 +199,10 @@ static class BindablePropertyRules
 
 		if (!propertySymbol.IsPartialDefinition)
 		{
-			var advice = propertySymbol.PartialDefinitionPart is not null ? "put [BindableProperty] on the defining declaration, not on the implementation" : "add the 'partial' modifier";
-			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.NonPartialBindableProperty, location, propertySymbol.Name, advice);
+			var (problem, howToFix) = propertySymbol.PartialDefinitionPart is not null
+				? ("is on the implementing declaration of a partial property", "put [BindableProperty] on the defining declaration instead")
+				: ("is not partial", "add the 'partial' modifier");
+			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.NonPartialBindableProperty, location, propertySymbol.Name, problem, howToFix);
 		}
 
 		if (propertySymbol.GetMethod is null)
