@@ -50,7 +50,7 @@ static class BindablePropertyRules
 	public static Diagnostic? GetInitializerIgnoredDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, AttributeData attributeData) =>
 		propertyDeclarationSyntax.Initializer is null
 			? null
-			: Diagnostic.Create(BindablePropertyGeneratorDiagnostics.InitializerIgnoredBecauseCreatorIsSet, propertyDeclarationSyntax.Identifier.GetLocation(), propertySymbol.Name, GetCreatorMethodNameAsWritten(attributeData), propertyDeclarationSyntax.Initializer.Value.ToString().Trim());
+			: Diagnostic.Create(BindablePropertyGeneratorDiagnostics.InitializerIgnoredBecauseCreatorIsSet, propertyDeclarationSyntax.Identifier.GetLocation(), propertySymbol.Name, GetCreatorMethodNameAsWritten(attributeData), propertyDeclarationSyntax.Initializer.Value.ToString().Trim(), "initializer");
 
 	// Reported but not skipped: the override can still be generated, and the Error keeps later support for overrides additive.
 	public static Diagnostic? GetOverrideHidesBaseDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax) =>

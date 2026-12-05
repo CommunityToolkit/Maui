@@ -8,7 +8,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace CommunityToolkit.Maui.SourceGenerators;
 
 /// <summary>
-/// Reports the declaration rules of [BindableProperty] and [AttachedBindableProperty] (every MCTSG005 to MCTSG038 rule except the callback rules, which <see cref="BindablePropertyCallbackAnalyzer"/> reports, plus MCTSG041 and MCTSG042).
+/// Reports the declaration rules of [BindableProperty] and [AttachedBindableProperty] (every MCTSG005 to MCTSG043 rule except the callback rules, which <see cref="BindablePropertyCallbackAnalyzer"/> reports).
 /// The generators skip the declarations these rules reject and report nothing themselves, so the diagnostics carry real source locations and honor #pragma, [SuppressMessage] and .editorconfig.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -46,6 +46,7 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 		BindablePropertyGeneratorDiagnostics.BindablePropertyTypeCannotBeStoredAsObject,
 		BindablePropertyGeneratorDiagnostics.DeclaredFactoryNameIsReserved,
 		BindablePropertyGeneratorDiagnostics.DocumentationIgnoredBecauseAccessorIsNone,
+		BindablePropertyGeneratorDiagnostics.DefaultValueIsSharedStaticInstance,
 	];
 
 	public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => supportedDiagnostics;
@@ -95,20 +96,22 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 		}
 
 		var overrideDiagnostic = BindablePropertyRules.GetOverrideHidesBaseDiagnostic(propertySymbol, propertyDeclaration);
-		var hasCreatorNamed = propertyDeclaration.Initializer is not null && attributeData.NamedArguments.Any(static argument => argument.Key is "DefaultValueCreatorMethodName");
-		if (overrideDiagnostic is null && !hasCreatorNamed)
+		var hasCreatorNamed = attributeData.NamedArguments.Any(static argument => argument.Key is "DefaultValueCreatorMethodName");
+		if (overrideDiagnostic is null && !hasCreatorNamed && propertyDeclaration.Initializer is null)
 		{
 			return;
 		}
 
-		// The generator emits nothing for a property whose callbacks cannot be generated, so these two rules are only true when it does.
+		// The generator emits nothing for a property whose callbacks cannot be generated, so these rules are only true when it does.
 		var callbacks = CallbackMethodResolver.ResolveAll(context.SemanticModel, attributeData, propertySymbol.ContainingType.Name, fileLocalHost: null, needsExpressions: true, context.CancellationToken);
 		if (!callbacks.CanBeGenerated)
 		{
 			return;
 		}
 
-		if (hasCreatorNamed && callbacks.GetExpression("DefaultValueCreatorMethodName") is not "null" && BindablePropertyRules.GetInitializerIgnoredDiagnostic(propertySymbol, propertyDeclaration, attributeData) is Diagnostic initializerIgnoredDiagnostic)
+		var creatorExpression = callbacks.GetExpression("DefaultValueCreatorMethodName");
+		var isCreatorUsed = hasCreatorNamed && creatorExpression is not "null";
+		if (isCreatorUsed && propertyDeclaration.Initializer is not null && BindablePropertyRules.GetInitializerIgnoredDiagnostic(propertySymbol, propertyDeclaration, attributeData) is Diagnostic initializerIgnoredDiagnostic)
 		{
 			context.ReportDiagnostic(initializerIgnoredDiagnostic);
 		}
@@ -116,6 +119,27 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 		if (overrideDiagnostic is not null)
 		{
 			context.ReportDiagnostic(overrideDiagnostic);
+		}
+
+		ReportSharedStaticDefaultValue(context, propertyDeclaration, propertySymbol.Name, attributeData, isCreatorUsed ? creatorExpression : null);
+	}
+
+	// An initializer is not used when a creator is set (MCTSG022), so only one of the two can hand every object the same instance.
+	static void ReportSharedStaticDefaultValue(SyntaxNodeAnalysisContext context, PropertyDeclarationSyntax propertyDeclaration, string propertyName, AttributeData attributeData, string? creatorExpression)
+	{
+		if (creatorExpression is not null)
+		{
+			foreach (var diagnostic in SharedStaticDefaultValueRules.GetCreatorDiagnostics(context.SemanticModel, attributeData, propertyName, creatorExpression, context.CancellationToken))
+			{
+				context.ReportDiagnostic(diagnostic);
+			}
+
+			return;
+		}
+
+		if (SharedStaticDefaultValueRules.GetInitializerDiagnostic(context.SemanticModel, propertyDeclaration, propertyName, context.CancellationToken) is Diagnostic initializerDiagnostic)
+		{
+			context.ReportDiagnostic(initializerDiagnostic);
 		}
 	}
 
@@ -189,13 +213,24 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 		var diagnostics = new List<Diagnostic>();
 		foreach (var attributeData in attributes)
 		{
-			AttachedBindablePropertyRules.TryValidate(attributeData, hostSymbol, allHostAttributes, context.CancellationToken, () => CanCallbacksBeGenerated(context, hostSymbol, attributeData), diagnostics, out _, out _);
+			var isValid = AttachedBindablePropertyRules.TryValidate(attributeData, hostSymbol, allHostAttributes, context.CancellationToken, () => CanCallbacksBeGenerated(context, hostSymbol, attributeData), diagnostics, out var propertyName, out _);
+			if (isValid && propertyName is not null)
+			{
+				diagnostics.AddRange(GetSharedStaticDefaultValueDiagnostics(context, hostSymbol, attributeData, propertyName));
+			}
 		}
 
 		foreach (var diagnostic in diagnostics)
 		{
 			context.ReportDiagnostic(diagnostic);
 		}
+	}
+
+	static IEnumerable<Diagnostic> GetSharedStaticDefaultValueDiagnostics(SyntaxNodeAnalysisContext context, INamedTypeSymbol hostSymbol, AttributeData attributeData, string propertyName)
+	{
+		var callbacks = CallbackMethodResolver.ResolveAll(context.SemanticModel, attributeData, hostSymbol.Name, GeneratedTypeNames.FindFileLocalType(hostSymbol), needsExpressions: true, context.CancellationToken);
+		var creatorExpression = callbacks.GetExpression("DefaultValueCreatorMethodName");
+		return creatorExpression is "null" ? [] : SharedStaticDefaultValueRules.GetCreatorDiagnostics(context.SemanticModel, attributeData, propertyName, creatorExpression, context.CancellationToken);
 	}
 
 	static bool CanCallbacksBeGenerated(SyntaxNodeAnalysisContext context, INamedTypeSymbol hostSymbol, AttributeData attributeData) =>

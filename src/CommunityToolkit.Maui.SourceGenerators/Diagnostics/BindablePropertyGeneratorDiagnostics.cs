@@ -136,10 +136,10 @@ static class BindablePropertyGeneratorDiagnostics
 
 	public static readonly DiagnosticDescriptor InitializerIgnoredBecauseCreatorIsSet = CreateDescriptor(
 		"MCTSG022",
-		"[BindableProperty] initializer is ignored",
-		"The initializer '{2}' of '{0}' is ignored because DefaultValueCreatorMethodName is set to '{1}'; remove one of them",
+		"[BindableProperty] initializer or [AttachedBindableProperty] DefaultValue is ignored",
+		"The {3} '{2}' of '{0}' is ignored because DefaultValueCreatorMethodName is set to '{1}'; remove one of them",
 		DiagnosticSeverity.Info,
-		"When DefaultValueCreatorMethodName is set, the creator supplies each instance's default value and the initializer is never used. Remove the initializer to keep the current behavior, or remove DefaultValueCreatorMethodName to use the initializer.");
+		"When DefaultValueCreatorMethodName is set, the creator supplies each instance's default value, so the property initializer or the DefaultValue setting is never used. Remove the initializer or DefaultValue to keep the current behavior, or remove DefaultValueCreatorMethodName to use it.");
 
 	public static readonly DiagnosticDescriptor FileLocalCallbackType = CreateDescriptor(
 		"MCTSG023",
@@ -274,6 +274,13 @@ static class BindablePropertyGeneratorDiagnostics
 		DiagnosticSeverity.Info,
 		"GetterAccessibility or SetterAccessibility set to None asks for no Get{Name} or Set{Name} method, so documentation for that method goes nowhere. Remove the documentation setting, or give the accessor an accessibility other than None.");
 
+	public static readonly DiagnosticDescriptor DefaultValueIsSharedStaticInstance = CreateDescriptor(
+		"MCTSG043",
+		"Default value is a shared static instance",
+		"The default value of '{0}' is the static {1} '{2}', {3}, so every object shares one instance; give each object its own instance instead",
+		DiagnosticSeverity.Warning,
+		"A static field or property holds one instance, so every object that uses it as the default value shares it, and a change made through one object shows up in all of them. Create a new instance for each object, for example by copying a collection with [.. source].");
+
 	internal static readonly ImmutableDictionary<string, DiagnosticDescriptor> DescriptorsById = ImmutableDictionary.CreateRange(StringComparer.Ordinal,
 	[
 		CreateEntry(UnsupportedPropertyAccessibility),
@@ -314,6 +321,7 @@ static class BindablePropertyGeneratorDiagnostics
 		CreateEntry(BindablePropertyTypeCannotBeStoredAsObject),
 		CreateEntry(DocumentationAttributeLineNameIsUnreachable),
 		CreateEntry(DocumentationIgnoredBecauseAccessorIsNone),
+		CreateEntry(DefaultValueIsSharedStaticInstance),
 	]);
 
 	static DiagnosticDescriptor CreateDescriptor(string id, string title, string messageFormat, DiagnosticSeverity severity, string description) => new(

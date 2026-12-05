@@ -819,6 +819,29 @@ static class CallbackMethodResolver
 		return typeDeclaration is null || typeDeclaration.OpenBraceToken.IsKind(SyntaxKind.None) ? attributeSyntax?.SpanStart ?? 0 : typeDeclaration.OpenBraceToken.Span.End;
 	}
 
+	/// <summary>
+	/// Finds the member that the resolved DefaultValueCreatorMethodName expression names: the method, or the delegate field or property.
+	/// </summary>
+	internal static ISymbol? FindDefaultValueCreator(SemanticModel semanticModel, AttributeData attributeData, string creatorExpression, CancellationToken cancellationToken)
+	{
+		var attributeSyntax = attributeData.ApplicationSyntaxReference?.GetSyntax(cancellationToken) as AttributeSyntax;
+		var lookupPosition = GetLookupPosition(attributeSyntax);
+		var parsedExpression = SyntaxFactory.ParseExpression(creatorExpression);
+		if (parsedExpression.ContainsDiagnostics || !CanBeBoundSpeculatively(parsedExpression))
+		{
+			return null;
+		}
+
+		var delegateType = semanticModel.Compilation.GetTypeByMetadataName($"{bindablePropertyMetadataName}+CreateDefaultValueDelegate");
+		if (delegateType is not null && TryClassifyConversion(semanticModel, lookupPosition, parsedExpression, delegateType, out var conversion) && conversion.MethodSymbol is IMethodSymbol convertedMethod)
+		{
+			return convertedMethod;
+		}
+
+		var symbolInfo = semanticModel.GetSpeculativeSymbolInfo(lookupPosition, parsedExpression, SpeculativeBindingOption.BindAsExpression);
+		return symbolInfo.Symbol is IFieldSymbol or IPropertySymbol ? symbolInfo.Symbol : null;
+	}
+
 	internal readonly record struct CallbackKind(string ArgumentName, string DelegateTypeName, string SignatureText);
 
 	// Unless a rule says otherwise, a problem is fixed only in the user's code, so the generators skip the declaration instead of emitting code that cannot build.

@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 
@@ -140,6 +141,7 @@ static class AttachedBindablePropertyRules
 		}
 
 		ReportIgnoredSettings(attributeData, hostSymbol, declaredField, propertyName, typeArgument, attributeLocation, diagnostics);
+		ReportDefaultValueIgnoredBecauseCreatorIsSet(attributeData, attributeLocation, propertyName, cancellationToken, diagnostics);
 		return true;
 	}
 
@@ -329,6 +331,20 @@ static class AttachedBindablePropertyRules
 		ReportIgnoredAccessorSettings(attributeData, declaredGetter, isGetterDeclaredPartial, isGetterWrittenInFull, getterSettingsIgnoredForDeclaredAccessor, propertyName, attributeLocation, diagnostics);
 		ReportIgnoredAccessorSettings(attributeData, declaredSetter, isSetterDeclaredPartial, isSetterWrittenInFull, setterSettingsIgnoredForDeclaredAccessor, propertyName, attributeLocation, diagnostics);
 		ReportDocumentationForAccessorsThatAreNotGenerated(attributeData, propertyName, attributeLocation, diagnostics);
+	}
+
+	// BindableObject.GetValue and CreateContext read DefaultValueCreator first and BindableProperty.DefaultValue only when there is none, so with both set DefaultValue never reaches an object.
+	static void ReportDefaultValueIgnoredBecauseCreatorIsSet(AttributeData attributeData, Location? attributeLocation, string propertyName, CancellationToken cancellationToken, List<Diagnostic> diagnostics)
+	{
+		var creatorArgument = attributeData.NamedArguments.FirstOrDefault(static argument => argument.Key is "DefaultValueCreatorMethodName").Value;
+		if (creatorArgument.Value is not string creatorName || creatorName.Trim() is "" or "null" or "default" || !HasNamedArgument(attributeData, "DefaultValue"))
+		{
+			return;
+		}
+
+		var defaultValueText = (attributeData.ApplicationSyntaxReference?.GetSyntax(cancellationToken) as AttributeSyntax)?.ArgumentList?.Arguments
+			.FirstOrDefault(static argument => argument.NameEquals?.Name.Identifier.ValueText is "DefaultValue")?.Expression.ToString().Trim() ?? string.Empty;
+		diagnostics.Add(Diagnostic.Create(BindablePropertyGeneratorDiagnostics.InitializerIgnoredBecauseCreatorIsSet, attributeLocation, propertyName, creatorName.Trim(), defaultValueText, "DefaultValue"));
 	}
 
 	// A declared accessor already gets MCTSG033 for the same documentation setting, so only the accessors that neither the generator nor the user writes are left.
