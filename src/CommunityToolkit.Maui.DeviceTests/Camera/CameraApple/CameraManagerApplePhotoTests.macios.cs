@@ -1,6 +1,7 @@
 using AVFoundation;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
+using CoreVideo;
 using Foundation;
 using ObjCRuntime;
 using UIKit;
@@ -14,6 +15,28 @@ namespace CommunityToolkit.Maui.DeviceTests;
 public class CameraManagerApplePhotoTests : CameraHandlerTestBase
 {
 	static readonly byte[] jpegBytes = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0xFF, 0xD9];
+
+	[Fact]
+	public async Task CaptureImage_BmpConversionFails_RaisesMediaCaptureFailedAndThrowsCameraException()
+	{
+		await RunAsync(async (scope, output, recorder) =>
+		{
+			using var pixelFormat = NSNumber.FromUInt32((uint)CVPixelFormatType.CV32BGRA);
+			output.AvailablePixelFormats = [pixelFormat];
+			using var pixels = CVPixelBuffer.Create(128, 1, CVPixelFormatType.OneComponent8, new byte[128], 128, new CVPixelBufferAttributes())
+				?? throw new InvalidOperationException("Unable to create the test pixel buffer.");
+			using var photo = new FakeCapturePhoto(() => null) { BitmapPixels = pixels };
+			output.OnCapture = (fakeOutput, completion) => completion.DidFinishProcessingPhoto(fakeOutput, photo, null);
+
+			var exception = await Assert.ThrowsAsync<CameraException>(() => scope.View.CaptureImage(
+				token => scope.Manager.TakePicture(ImageFormat.Bmp, token), CancellationToken.None));
+
+			Assert.Equal(exception.Message, Assert.Single(recorder.Failures));
+			Assert.Contains("rowStride", exception.Message);
+			Assert.Empty(recorder.Captured);
+			Assert.Equal(1, output.CaptureCount);
+		});
+	}
 
 	[Fact]
 	public async Task TakePictureRaisesMediaCapturedWithTheFileDataOfThePhoto()

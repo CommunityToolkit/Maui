@@ -71,19 +71,31 @@ partial class CameraManager
 			return;
 		}
 
-		// Photo connections describe rotation in metadata; BMP needs the orientation applied to its pixels.
-		if (result.Photo.Properties.Orientation is CIImageOrientation orientation
-			&& orientation is not CIImageOrientation.TopLeft)
+		Stream image;
+		try
 		{
-			using var source = CIImage.FromImageBuffer(pixels);
-			using var orientedImage = source.CreateByApplyingOrientation((CGImagePropertyOrientation)orientation);
-			using var orientedPixels = new CVPixelBuffer(checked((int)orientedImage.Extent.Width), checked((int)orientedImage.Extent.Height), CVPixelFormatType.CV32BGRA);
-			using var imageContext = CIContext.FromOptions(null);
-			imageContext.Render(orientedImage, orientedPixels);
-			cameraView.OnMediaCaptured(CreateBitmapStream(orientedPixels));
+			// Photo connections describe rotation in metadata; BMP needs the orientation applied to its pixels.
+			if (result.Photo.Properties.Orientation is CIImageOrientation orientation
+				&& orientation is not CIImageOrientation.TopLeft)
+			{
+				using var source = CIImage.FromImageBuffer(pixels);
+				using var orientedImage = source.CreateByApplyingOrientation((CGImagePropertyOrientation)orientation);
+				using var orientedPixels = new CVPixelBuffer(checked((int)orientedImage.Extent.Width), checked((int)orientedImage.Extent.Height), CVPixelFormatType.CV32BGRA);
+				using var imageContext = CIContext.FromOptions(null);
+				imageContext.Render(orientedImage, orientedPixels);
+				image = CreateBitmapStream(orientedPixels);
+			}
+			else
+			{
+				image = CreateBitmapStream(pixels);
+			}
+		}
+		catch (Exception exception) when (exception is not OperationCanceledException)
+		{
+			cameraView.OnMediaCapturedFailed(exception.Message);
 			return;
 		}
 
-		cameraView.OnMediaCaptured(CreateBitmapStream(pixels));
+		cameraView.OnMediaCaptured(image);
 	}
 }

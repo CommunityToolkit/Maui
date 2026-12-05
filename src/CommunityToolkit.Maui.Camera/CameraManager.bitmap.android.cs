@@ -11,6 +11,23 @@ partial class CameraManager
 
 	private async partial ValueTask PlatformTakeBitmap(CancellationToken token)
 	{
+		if (!await bitmapCaptureSemaphoreSlim.WaitAsync(0, token))
+		{
+			throw new InvalidOperationException("BMP capture cannot start while another BMP capture or video recording startup is in progress.");
+		}
+
+		try
+		{
+			await CaptureBitmap(token);
+		}
+		finally
+		{
+			bitmapCaptureSemaphoreSlim.Release();
+		}
+	}
+
+	async ValueTask CaptureBitmap(CancellationToken token)
+	{
 		using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, stopCameraPreviewTokenSource.Token);
 		var captureToken = lifetime.Token;
 		await cameraPreviewSemaphoreSlim.WaitAsync(captureToken);
@@ -18,13 +35,6 @@ partial class CameraManager
 		try
 		{
 			ObjectDisposedException.ThrowIf(isDisposed, this);
-			if (!isInitialized || cameraView.SelectedCamera is null || processCameraProvider is null || cameraExecutor is null)
-			{
-				cameraView.OnMediaCapturedFailed("Unable to capture an image because the camera is not initialized. Start the camera preview first.");
-				return;
-			}
-
-			var selector = await EnableModes(cameraView.SelectedCamera, captureToken);
 			var dispatcher = mauiContext.Services.GetRequiredService<IDispatcher>();
 			await dispatcher.DispatchAsync(() =>
 			{
@@ -32,8 +42,21 @@ partial class CameraManager
 				ObjectDisposedException.ThrowIf(isDisposed, this);
 				if (IsRecordingBound())
 				{
-					throw new NotSupportedException("BMP capture is not supported while recording video on Android.");
+					throw new InvalidOperationException("BMP capture cannot start while video recording is active on Android. Stop the recording before capturing BMP.");
 				}
+			});
+
+			if (!isInitialized || cameraView.SelectedCamera is null || processCameraProvider is null || cameraExecutor is null)
+			{
+				cameraView.OnMediaCapturedFailed("Unable to capture an image because the camera is not initialized. Start the camera preview first.");
+				return;
+			}
+
+			var selector = await EnableModes(cameraView.SelectedCamera, captureToken);
+			await dispatcher.DispatchAsync(() =>
+			{
+				captureToken.ThrowIfCancellationRequested();
+				ObjectDisposedException.ThrowIf(isDisposed, this);
 
 				if (bitmapAnalysis is null)
 				{
@@ -52,7 +75,16 @@ partial class CameraManager
 
 				if (!processCameraProvider.IsBound(bitmapAnalysis))
 				{
-					processCameraProvider.BindToLifecycle((ILifecycleOwner)context, selector, bitmapAnalysis);
+					try
+					{
+						processCameraProvider.BindToLifecycle((ILifecycleOwner)context, selector, bitmapAnalysis);
+					}
+					catch
+					{
+						processCameraProvider.Unbind(bitmapAnalysis);
+						ReleaseBitmapAnalysis();
+						throw;
+					}
 				}
 
 				bitmapAnalysis.SetAnalyzer(cameraExecutor, bitmapAnalyzer);

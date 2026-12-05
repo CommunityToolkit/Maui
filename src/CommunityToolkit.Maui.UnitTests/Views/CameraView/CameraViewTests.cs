@@ -38,7 +38,7 @@ public class CameraViewTests : BaseViewTest
 		Assert.False(CameraView.IsImageFormatSupported(imageFormat));
 		Assert.Throws<NotSupportedException>(() =>
 		{
-			_ = cameraView.CaptureImage(TestContext.Current.CancellationToken, imageFormat);
+			_ = cameraView.CaptureImage(imageFormat, TestContext.Current.CancellationToken);
 		});
 	}
 
@@ -48,7 +48,15 @@ public class CameraViewTests : BaseViewTest
 	public async Task CaptureImage_SupportedFormat_RequiresCameraHandler(ImageFormat imageFormat)
 	{
 		Assert.True(CameraView.IsImageFormatSupported(imageFormat));
-		await Assert.ThrowsAsync<InvalidOperationException>(() => cameraView.CaptureImage(TestContext.Current.CancellationToken, imageFormat));
+		await Assert.ThrowsAsync<InvalidOperationException>(() => cameraView.CaptureImage(imageFormat, TestContext.Current.CancellationToken));
+	}
+
+	[Fact]
+	public async Task CaptureImage_OriginalMethodGroup_RequiresCameraHandler()
+	{
+		Func<CancellationToken, Task<Stream>> captureImage = cameraView.CaptureImage;
+
+		await Assert.ThrowsAsync<InvalidOperationException>(() => captureImage(TestContext.Current.CancellationToken));
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]

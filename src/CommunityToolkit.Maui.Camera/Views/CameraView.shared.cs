@@ -102,7 +102,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// <remarks>
 	/// It also reports the failures of <see cref="CaptureImageCommand"/>, <see cref="StartVideoRecordingCommand"/> and
 	/// <see cref="StopVideoRecordingCommand"/>, which let no exception escape, and an exception that a <see cref="MediaCaptured"/> handler
-	/// throws, with its message; that capture still returns its image from <see cref="CaptureImage(CancellationToken, ImageFormat)"/>.
+	/// throws, with its message; that capture still returns its image from <see cref="CaptureImage(ImageFormat, CancellationToken)"/>.
 	/// An exception that a handler of this event throws does not end the capture or the app: it is written to <see cref="System.Diagnostics.Trace"/> and
 	/// reported through <see cref="ErrorOccurred"/>, and this event is not raised again for it. Handlers that subscribed after the one that threw are not
 	/// called for that failure. <see cref="ErrorOccurred"/> is raised on the same thread, which on Android is CameraX's executor thread for the platform's
@@ -120,7 +120,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// <remarks>
 	/// The <see cref="MediaCapturedEventArgs"/> contains the captured image data.
 	/// An exception that a handler throws does not end the capture: the view raises <see cref="MediaCaptureFailed"/> once, with the message of the
-	/// exception, and <see cref="CaptureImage(CancellationToken, ImageFormat)"/> still returns the image.
+	/// exception, and <see cref="CaptureImage(ImageFormat, CancellationToken)"/> still returns the image.
 	/// Handlers that subscribed after the one that threw are not called for that image.
 	/// </remarks>
 	public event EventHandler<MediaCapturedEventArgs> MediaCaptured
@@ -319,8 +319,11 @@ public partial class CameraView : View, ICameraView, IDisposable
 	}
 #endif
 
-	/// <inheritdoc cref="ICameraView.CaptureImage"/>
-	public Task<Stream> CaptureImage(CancellationToken token, ImageFormat imageFormat = ImageFormat.Jpeg)
+	/// <inheritdoc cref="ICameraView.CaptureImage(CancellationToken)"/>
+	public Task<Stream> CaptureImage(CancellationToken token) => CaptureImage(TakePlatformPicture, token);
+
+	/// <inheritdoc cref="ICameraView.CaptureImage(ImageFormat, CancellationToken)"/>
+	public Task<Stream> CaptureImage(ImageFormat imageFormat, CancellationToken token)
 	{
 		if (!IsImageFormatSupported(imageFormat))
 		{

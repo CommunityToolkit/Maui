@@ -74,6 +74,7 @@ partial class CameraManager
 	// is ending or replacing
 	readonly SemaphoreSlim videoRecordingSemaphoreSlim = new(1, 1);
 	readonly SemaphoreSlim cameraPreviewSemaphoreSlim = new(1, 1);
+	readonly SemaphoreSlim bitmapCaptureSemaphoreSlim = new(1, 1);
 
 	NativePlatformCameraPreviewView? previewView;
 	IExecutorService? cameraExecutor;
@@ -901,7 +902,19 @@ partial class CameraManager
 
 		try
 		{
-			await StartRecordingAsync(stream, token);
+			if (!await bitmapCaptureSemaphoreSlim.WaitAsync(0, token))
+			{
+				throw new InvalidOperationException("Video recording cannot start while a BMP capture is in progress. Await the BMP capture before starting video recording.");
+			}
+
+			try
+			{
+				await StartRecordingAsync(stream, token);
+			}
+			finally
+			{
+				bitmapCaptureSemaphoreSlim.Release();
+			}
 		}
 		finally
 		{

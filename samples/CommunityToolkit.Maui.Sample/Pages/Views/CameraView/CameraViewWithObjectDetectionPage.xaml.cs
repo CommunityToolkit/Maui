@@ -116,7 +116,7 @@ public partial class CameraViewWithObjectDetectionPage : BasePage<CameraViewWith
 
 				using var captureTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
 				captureTimeout.CancelAfter(TimeSpan.FromSeconds(15));
-				using var image = await Camera.CaptureImage(captureTimeout.Token, Microsoft.Maui.Graphics.ImageFormat.Bmp);
+				using var image = await Camera.CaptureImage(Microsoft.Maui.Graphics.ImageFormat.Bmp, captureTimeout.Token);
 				var stopwatch = Stopwatch.StartNew();
 				var frameDetections = await Task.Run(async () =>
 				{

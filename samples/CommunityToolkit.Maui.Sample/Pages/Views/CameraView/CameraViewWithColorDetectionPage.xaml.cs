@@ -138,7 +138,7 @@ public partial class CameraViewWithColorDetectionPage : BasePage<CameraViewWithC
 
 				using var captureTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
 				captureTimeout.CancelAfter(TimeSpan.FromSeconds(15));
-				using var image = await Camera.CaptureImage(captureTimeout.Token, Microsoft.Maui.Graphics.ImageFormat.Bmp);
+				using var image = await Camera.CaptureImage(Microsoft.Maui.Graphics.ImageFormat.Bmp, captureTimeout.Token);
 				var stopwatch = Stopwatch.StartNew();
 				var colors = await Task.Run(() => BitmapColorDetector.Detect(image, token), token);
 				token.ThrowIfCancellationRequested();
