@@ -33,6 +33,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 	static readonly TimeSpan maximumTimeFromCancelToEnd = TimeSpan.FromSeconds(10);
 	static readonly TimeSpan timeBeforeTheCancelOfAnOnDeviceRecognition = TimeSpan.FromSeconds(3);
 	static readonly TimeSpan queuedCallbacksTimeout = TimeSpan.FromSeconds(10);
+	static readonly TimeSpan lateAnswerWindow = TimeSpan.FromSeconds(2);
 	static readonly CultureInfo englishUnitedStates = new(onDeviceLanguage);
 	static readonly SpeechToTextOptions options = new() { Culture = englishUnitedStates };
 
@@ -151,6 +152,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		Java.Lang.Runtime.GetRuntime()?.Gc();
 		GC.Collect();
 		GC.WaitForPendingFinalizers();
+		// A window for a crash, not a wait for a callback: the platform closes the data source on a binder thread after the GC
 		await Task.Delay(TimeSpan.FromSeconds(2));
 	}
 
@@ -360,42 +362,101 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 
 	[Theory]
 	[MemberData(nameof(OnlineAndOffline))]
-	public async Task RecognizeAsyncTranscribesAFileLongerThanAMinuteOrFaultsWithFeatureNotSupportedException(bool isOffline)
+	public async Task RecognizeAsyncTranscribesAFileLongerThanAMinute(bool isOffline)
 	{
 		SetupBuilder();
-
-		if (isOffline)
-		{
-			Skip.IfNot(IsAndroid14OrNewer, "On-device file recognition needs Android 14.");
-			await SkipUnlessOnDeviceRecognitionIsPossibleAsync();
-		}
-		else
-		{
-			Skip.IfNot(IsAndroid13OrNewer, "File recognition needs Android 13.");
-			SkipUnlessOnlineRecognitionIsPossible();
-		}
-
+		await SkipUnlessRecognitionIsPossibleAsync(isOffline);
 		ISpeechToText speech = isOffline ? OfflineSpeechToText.Default : SpeechToText.Default;
+		string? lastPartialResult = null;
+		EventHandler<SpeechToTextRecognitionResultUpdatedEventArgs> storeLastPartialResult = (_, e) => Volatile.Write(ref lastPartialResult, e.RecognitionResult);
+		speech.RecognitionResultUpdated += storeLastPartialResult;
 		using var cancellation = new CancellationTokenSource(longRecognitionTimeout);
 		await using var stream = await OpenAssetAsync(longAacAsset, isStreamSeekable: false);
 		var startTimestamp = Stopwatch.GetTimestamp();
 
-		SpeechToTextResult result;
 		try
 		{
-			result = await speech.RecognizeAsync(stream, options, cancellation.Token);
-		}
-		catch (FeatureNotSupportedException exception)
-		{
-			Log($"long audio offline={isOffline} outcome=FeatureNotSupportedException elapsed={Stopwatch.GetElapsedTime(startTimestamp).TotalSeconds:F1}s message='{exception.Message}'");
-			return;
-		}
+			var result = await speech.RecognizeAsync(stream, new SpeechToTextOptions { Culture = englishUnitedStates, ShouldReportPartialResults = true }, cancellation.Token);
 
-		Log($"long audio offline={isOffline} outcome={(result.IsSuccessful ? "success" : "failed")} elapsed={Stopwatch.GetElapsedTime(startTimestamp).TotalSeconds:F1}s words={(result.IsSuccessful ? result.Text.Split(' ').Length : 0)} text='{(result.IsSuccessful ? result.Text : result.Exception.Message)}'");
+			Log($"long audio offline={isOffline} outcome={(result.IsSuccessful ? "success" : "failed")} elapsed={Stopwatch.GetElapsedTime(startTimestamp).TotalSeconds:F1}s words={(result.IsSuccessful ? result.Text.Split(' ').Length : 0)} text='{(result.IsSuccessful ? result.Text : result.Exception.Message)}'");
+			SkipWhenTheServiceHasNoNetwork(result);
+			result.EnsureSuccess();
+			Assert.Contains(firstPhraseOfLongAudio, result.Text, StringComparison.OrdinalIgnoreCase);
+			Assert.Contains(lastPhraseOfLongAudio, result.Text, StringComparison.OrdinalIgnoreCase);
+
+			var lastPartialResultAtReturn = Volatile.Read(ref lastPartialResult);
+			Log($"long audio offline={isOffline} lastPartialResult='{lastPartialResultAtReturn}'");
+			if (!isOffline)
+			{
+				// The last partial result is from the final sentence, so the first sentence in it proves that partial results carry the text so far
+				Assert.NotNull(lastPartialResultAtReturn);
+				Assert.Contains(firstPhraseOfLongAudio, lastPartialResultAtReturn, StringComparison.OrdinalIgnoreCase);
+			}
+		}
+		finally
+		{
+			speech.RecognitionResultUpdated -= storeLastPartialResult;
+			GC.KeepAlive(storeLastPartialResult);
+		}
+	}
+
+	[Theory]
+	[MemberData(nameof(OnlineAndOffline))]
+	public async Task RecognizeAsyncTranscribesAFileRightAfterStopListenAsync(bool isOffline)
+	{
+		SetupBuilder();
+		await SkipUnlessRecognitionIsPossibleAsync(isOffline);
+
+		for (var round = 1; round <= 3; round++)
+		{
+			await using var speech = CreateImplementation(isOffline);
+			var events = new SpeechEventRecorder(speech);
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				await speech.StartListenAsync(options);
+				await speech.StopListenAsync();
+			});
+			using var cancellation = new CancellationTokenSource(recognitionTimeout);
+			await using var stream = await OpenAssetAsync(shortWavAsset, isStreamSeekable: true);
+
+			var result = await speech.RecognizeAsync(stream, options, cancellation.Token);
+
+			SkipWhenTheServiceHasNoNetwork(result);
+			Log($"round={round} offline={isOffline} successful={result.IsSuccessful} text='{(result.IsSuccessful ? result.Text : result.Exception.Message)}'");
+			result.EnsureSuccess();
+			Assert.Contains(expectedPhrase, result.Text, StringComparison.OrdinalIgnoreCase);
+			await WaitForQueuedRecognitionCallbacksAsync();
+			Assert.DoesNotContain(GetFailureMessages(events), message => message.Contains(nameof(SpeechRecognizerError.RecognizerBusy), StringComparison.Ordinal));
+			GC.KeepAlive(events);
+		}
+	}
+
+	[Theory]
+	[MemberData(nameof(OnlineAndOffline))]
+	public async Task StartListenAsyncStartsRightAfterRecognizeAsync(bool isOffline)
+	{
+		SetupBuilder();
+		await SkipUnlessRecognitionIsPossibleAsync(isOffline);
+		await using var speech = CreateImplementation(isOffline);
+		var events = new SpeechEventRecorder(speech);
+		using var cancellation = new CancellationTokenSource(recognitionTimeout);
+		await using var stream = await OpenAssetAsync(shortWavAsset, isStreamSeekable: true);
+		var result = await speech.RecognizeAsync(stream, options, cancellation.Token);
 		SkipWhenTheServiceHasNoNetwork(result);
 		result.EnsureSuccess();
-		Assert.Contains(firstPhraseOfLongAudio, result.Text, StringComparison.OrdinalIgnoreCase);
-		Assert.Contains(lastPhraseOfLongAudio, result.Text, StringComparison.OrdinalIgnoreCase);
+
+		try
+		{
+			await InvokeOnMainThreadAsync(() => speech.StartListenAsync(options));
+
+			var didPlatformReportBusyOrDisconnected = await AssertHelpers.Wait(() => GetFailureMessages(events).Any(IsBusyOrDisconnectedMessage), (int)lateAnswerWindow.TotalMilliseconds, 25);
+			Assert.False(didPlatformReportBusyOrDisconnected, $"The recognition service rejected the session: {string.Join(", ", GetFailureMessages(events))}");
+		}
+		finally
+		{
+			await InvokeOnMainThreadAsync(() => speech.StopListenAsync());
+			GC.KeepAlive(events);
+		}
 	}
 
 	[Theory]
@@ -467,6 +528,30 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 			CultureInfo.CurrentUICulture = originalUiCulture;
 		}
 	}
+
+	static ISpeechToText CreateImplementation(bool isOffline) => isOffline ? new OfflineSpeechToTextImplementation() : new SpeechToTextImplementation();
+
+	static async Task SkipUnlessRecognitionIsPossibleAsync(bool isOffline)
+	{
+		if (isOffline)
+		{
+			Skip.IfNot(IsAndroid14OrNewer, "On-device file recognition needs Android 14.");
+			await SkipUnlessOnDeviceRecognitionIsPossibleAsync();
+		}
+		else
+		{
+			Skip.IfNot(IsAndroid13OrNewer, "File recognition needs Android 13.");
+			SkipUnlessOnlineRecognitionIsPossible();
+		}
+	}
+
+	static string[] GetFailureMessages(SpeechEventRecorder events) => [.. events.Results.Where(result => !result.IsSuccessful).Select(result => result.Exception.Message)];
+
+	// The platform reports a rejected session as error 8 (RecognizerBusy) or 11 (ServerDisconnected)
+	static bool IsBusyOrDisconnectedMessage(string message) =>
+		message.Contains(nameof(SpeechRecognizerError.RecognizerBusy), StringComparison.Ordinal)
+		|| message.Contains(nameof(SpeechRecognizerError.ServerDisconnected), StringComparison.Ordinal)
+		|| message.EndsWith($"- {(int)SpeechRecognizerError.ServerDisconnected}", StringComparison.Ordinal);
 
 	static async Task AssertFileRecognitionIsNotSupported(ISpeechToText speech)
 	{
