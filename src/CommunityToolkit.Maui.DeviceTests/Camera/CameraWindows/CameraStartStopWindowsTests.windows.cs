@@ -1211,7 +1211,7 @@ public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 			};
 			scope.View.Scenario = scenario;
 			var startTask = scope.Manager.StartCameraPreview(CancellationToken.None);
-			Assert.Equal(expected, mediaFoundation.LastMemoryPreference);
+			AotSafeAssert.Equal<MediaCaptureMemoryPreference?>(expected, mediaFoundation.LastMemoryPreference);
 			Assert.Single(mediaFoundation.Initializations).Answer.SetResult(false);
 			await startTask.WaitAsync(timeout);
 		});
