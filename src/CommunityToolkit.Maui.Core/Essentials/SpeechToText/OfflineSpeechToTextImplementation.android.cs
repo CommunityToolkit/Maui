@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Runtime.Versioning;
 using Android.Content;
 using Android.OS;
@@ -84,10 +85,10 @@ public sealed partial class OfflineSpeechToTextImplementation
 		return intent;
 	}
 
+	[SupportedOSPlatformGuard("android34.0")]
 	static bool IsSpeechRecognitionAvailable() => OperatingSystem.IsAndroidVersionAtLeast(34) && SpeechRecognizer.IsOnDeviceRecognitionAvailable(Application.Context);
 
 	[MemberNotNull(nameof(speechRecognizer), nameof(listener))]
-	[SupportedOSPlatform("Android34.0")]
 	async Task InternalStartListening(SpeechToTextOptions options, CancellationToken token = default)
 	{
 		if (!IsSpeechRecognitionAvailable())
@@ -150,6 +151,9 @@ public sealed partial class OfflineSpeechToTextImplementation
 		recognizer.StartListening(recognizerIntent);
 		recognitionListener.Phase = RecognitionPhase.Listening;
 	}
+
+	Task<SpeechToTextResult> InternalRecognizeAsync(System.IO.Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken) =>
+		AndroidFileSpeechRecognition.RecognizeAsync(stream, options, shouldRecognizeOnDevice: true, OnRecognitionResultUpdated, cancellationToken);
 
 	void HandleListenerError(SpeechRecognizerError error)
 	{
@@ -377,12 +381,12 @@ public sealed partial class OfflineSpeechToTextImplementation
 	}
 }
 
-[SupportedOSPlatform("Android33.0")]
+[SupportedOSPlatform("android33.0")]
 class RecognitionSupportCallback(TaskCompletionSource<RecognitionSupport> recognitionSupportTask) : Java.Lang.Object, IRecognitionSupportCallback
 {
 	public void OnError(int error)
 	{
-		recognitionSupportTask.TrySetException(new Exception(error.ToString()));
+		recognitionSupportTask.TrySetException(new Exception(error.ToString(CultureInfo.InvariantCulture)));
 	}
 
 	public void OnSupportResult(RecognitionSupport recognitionSupport)
@@ -399,12 +403,12 @@ class Executor : Java.Lang.Object, IExecutor
 	}
 }
 
-[SupportedOSPlatform("Android34.0")]
+[SupportedOSPlatform("android34.0")]
 class ModelDownloadListener(TaskCompletionSource downloadLanguageTask) : Java.Lang.Object, IModelDownloadListener
 {
 	public void OnError(SpeechRecognizerError error)
 	{
-		downloadLanguageTask.SetException(new Exception(error.ToString()));
+		downloadLanguageTask.TrySetException(new Exception(error.ToString()));
 	}
 
 	public void OnProgress(int completedPercent)
@@ -419,6 +423,6 @@ class ModelDownloadListener(TaskCompletionSource downloadLanguageTask) : Java.La
 
 	public void OnSuccess()
 	{
-		downloadLanguageTask.SetResult();
+		downloadLanguageTask.TrySetResult();
 	}
 }
