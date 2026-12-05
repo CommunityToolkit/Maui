@@ -26,11 +26,12 @@ public class CodeFixProviderCatalogTests
 		["MCTSG040"] = "the value can be any constant string expression, so no edit is safe",
 	};
 
-	// Batch P3C-7 must empty this list and delete it.
-	static readonly HashSet<string> plannedInLaterBatch = new(StringComparer.Ordinal)
-	{
-		"MCTSG019", "MCTSG023", "MCTSG028", "MCTSG029",
-	};
+	static readonly string[] idsWithCodeFix =
+	[
+		"MCTSG005", "MCTSG006", "MCTSG008", "MCTSG009", "MCTSG010", "MCTSG011", "MCTSG012", "MCTSG013", "MCTSG014", "MCTSG017",
+		"MCTSG018", "MCTSG019", "MCTSG020", "MCTSG022", "MCTSG023", "MCTSG025", "MCTSG026", "MCTSG027", "MCTSG028", "MCTSG029",
+		"MCTSG030", "MCTSG031", "MCTSG032", "MCTSG033", "MCTSG034", "MCTSG036", "MCTSG037", "MCTSG039", "MCTSG041",
+	];
 
 	static readonly Type[] providerTypes = [.. typeof(BindablePropertyDeclarationCodeFixProvider).Assembly.GetTypes()
 		.Where(static type => typeof(CodeFixProvider).IsAssignableFrom(type) && !type.IsAbstract && type.Namespace is providerNamespace)
@@ -90,7 +91,7 @@ public class CodeFixProviderCatalogTests
 		var fixedIds = GetFixedIds().ToHashSet(StringComparer.Ordinal);
 
 		var undecided = BindablePropertyGeneratorDiagnostics.DescriptorsById.Keys
-			.Where(id => !fixedIds.Contains(id) && !idsWithoutCodeFix.ContainsKey(id) && !plannedInLaterBatch.Contains(id))
+			.Where(id => !fixedIds.Contains(id) && !idsWithoutCodeFix.ContainsKey(id))
 			.OrderBy(static id => id, StringComparer.Ordinal)
 			.ToList();
 
@@ -119,15 +120,10 @@ public class CodeFixProviderCatalogTests
 	}
 
 	[Fact]
-	public void PlannedInLaterBatch_ListsOnlyDescriptorIdsThatHaveNoProviderYet()
+	public void IdsWithCodeFix_AreExactlyTheIdsThatTheProvidersFix()
 	{
-		var fixedIds = GetFixedIds().ToHashSet(StringComparer.Ordinal);
+		var fixedIds = GetFixedIds().OrderBy(static id => id, StringComparer.Ordinal).ToList();
 
-		Assert.All(plannedInLaterBatch, id =>
-		{
-			Assert.True(BindablePropertyGeneratorDiagnostics.DescriptorsById.ContainsKey(id), $"{id} is not a descriptor ID.");
-			Assert.DoesNotContain(id, fixedIds);
-			Assert.DoesNotContain(id, idsWithoutCodeFix.Keys);
-		});
+		Assert.Equal(idsWithCodeFix, fixedIds);
 	}
 }

@@ -80,15 +80,12 @@ static class DeclarationModifiers
 			return member;
 		}
 
-		if (index > 0)
-		{
-			return (TMember)member.WithModifiers(member.Modifiers.RemoveAt(index));
-		}
-
-		// The first token of a declaration carries its indentation and comments, which must move to the token that becomes first.
+		// The first token of a declaration carries its indentation and comments, and a comment after the modifier belongs to the code that follows it, so both move to the token that comes next.
 		var removedToken = member.Modifiers[index];
 		var nextToken = removedToken.GetNextToken();
-		var memberWithMovedTrivia = member.ReplaceToken(nextToken, nextToken.WithLeadingTrivia(removedToken.LeadingTrivia.AddRange(nextToken.LeadingTrivia)));
+		var keptLeadingTrivia = index is 0 ? removedToken.LeadingTrivia : TriviaList();
+		var keptTrailingTrivia = TriviaList(removedToken.TrailingTrivia.SkipWhile(static trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia)));
+		var memberWithMovedTrivia = member.ReplaceToken(nextToken, nextToken.WithLeadingTrivia(keptLeadingTrivia.AddRange(keptTrailingTrivia).AddRange(nextToken.LeadingTrivia)));
 		return (TMember)memberWithMovedTrivia.WithModifiers(memberWithMovedTrivia.Modifiers.RemoveAt(index));
 	}
 

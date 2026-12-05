@@ -112,7 +112,10 @@ public sealed class FileLocalTypeCodeFixProvider : CodeFixProvider
 		}
 
 		var namespacePrefix = containingNamespace.IsGlobalNamespace ? string.Empty : containingNamespace.ToDisplayString() + ".";
-		return compilation.GetTypeByMetadataName($"{namespacePrefix}{type.MetadataName}") is null;
+		var aritySuffix = type.Arity is 0 ? string.Empty : "`" + type.Arity.ToString(CultureInfo.InvariantCulture);
+
+		// MetadataName of a file-local type carries a file-specific prefix, so the name is rebuilt from the plain identifier.
+		return compilation.GetTypeByMetadataName($"{namespacePrefix}{type.Name}{aritySuffix}") is null;
 	}
 
 	static string GetTypeName(MemberDeclarationSyntax declaration) => declaration switch

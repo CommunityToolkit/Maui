@@ -78,7 +78,7 @@ static class CodeFixTestHelper
 		Assert.Empty(nullableWarnings);
 	}
 
-	public static async Task VerifyNoFixAsync<TCodeFix>(string cultureName, string source, LanguageVersion languageVersion = LanguageVersion.Preview, string? equivalenceKey = null, bool hasGeneratedCodeErrors = false)
+	public static async Task VerifyNoFixAsync<TCodeFix>(string cultureName, string source, LanguageVersion languageVersion = LanguageVersion.Preview, string? equivalenceKey = null, bool hasGeneratedCodeErrors = false, IReadOnlyList<(string Path, string Source)>? otherDocuments = null)
 		where TCodeFix : CodeFixProvider, new()
 	{
 		var test = new BindablePropertyCodeFixTest<TCodeFix>(cultureName, languageVersion)
@@ -91,6 +91,12 @@ static class CodeFixTestHelper
 		if (hasGeneratedCodeErrors)
 		{
 			test.CompilerDiagnostics = CompilerDiagnostics.None;
+		}
+
+		foreach (var (path, otherSource) in otherDocuments ?? [])
+		{
+			test.TestState.Sources.Add((path, otherSource));
+			test.FixedState.Sources.Add((path, otherSource));
 		}
 
 		await test.RunInCultureAsync(TestContext.Current.CancellationToken);
