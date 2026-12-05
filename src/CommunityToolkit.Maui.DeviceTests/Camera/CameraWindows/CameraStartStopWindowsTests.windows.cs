@@ -1153,6 +1153,67 @@ public class CameraStartStopWindowsTests : CameraHandlerTestBase
 		}
 	}
 
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ScenarioAttachmentTokenIsCanceledWhenThePreviewEnds(bool cancelDuringAttachment)
+	{
+		await RunAsync(async (scope, mediaFoundation, _) =>
+		{
+			using var cancellation = new CancellationTokenSource(timeout);
+			var scenario = new WaitingScenario();
+			scope.View.Scenario = scenario;
+			var startTask = scope.Manager.StartCameraPreview(cancellation.Token);
+			var resolution = await OpenTheCameraOfTheLatestStartAsync(mediaFoundation);
+			resolution.Answer.SetResult(true);
+			await scenario.AttachmentStartedTask.WaitAsync(cancellation.Token);
+
+			if (cancelDuringAttachment)
+			{
+				cancellation.Cancel();
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => startTask);
+			}
+			else
+			{
+				scenario.CompleteAttachment();
+				await startTask;
+				Assert.False(scenario.AttachmentToken.IsCancellationRequested);
+				scope.Manager.StopCameraPreview();
+			}
+
+			Assert.True(scenario.AttachmentToken.IsCancellationRequested);
+			Assert.Equal(1, scenario.AttachCount);
+			Assert.Equal(1, scenario.DetachCount);
+			Assert.Null(scope.Access.MediaCapture);
+			Assert.False(scope.Access.IsInitialized);
+		});
+	}
+
+	sealed class WaitingScenario : PlatformCameraScenario
+	{
+		readonly TaskCompletionSource attachmentStartedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		readonly TaskCompletionSource attachmentFinishedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		public CancellationToken AttachmentToken { get; private set; }
+		public Task AttachmentStartedTask => attachmentStartedSource.Task;
+		public int AttachCount { get; private set; }
+		public int DetachCount { get; private set; }
+
+		public override void OnAttached() => AttachCount++;
+
+		public override async Task<IDisposable?> OnAttached(MediaCapture mediaCapture, CancellationToken token = default)
+		{
+			AttachmentToken = token;
+			attachmentStartedSource.TrySetResult();
+			await attachmentFinishedSource.Task.WaitAsync(token);
+			return null;
+		}
+
+		public override void OnDetached() => DetachCount++;
+
+		public void CompleteAttachment() => attachmentFinishedSource.TrySetResult();
+	}
+
 	static async Task<WindowsScriptedMediaFoundation.Request<bool>> OpenTheCameraOfTheLatestStartAsync(WindowsScriptedMediaFoundation mediaFoundation)
 	{
 		var resolutionChanges = mediaFoundation.ResolutionChanges.Count;

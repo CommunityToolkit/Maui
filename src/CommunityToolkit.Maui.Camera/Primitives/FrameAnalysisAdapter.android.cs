@@ -10,6 +10,7 @@ sealed class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor) : Platf
 {
 	ImageAnalysis? analysis;
 	FrameAnalyzer? analyzer;
+	bool hasAttachedProcessor;
 
 	public override UseCase UseCase => analysis ?? throw new InvalidOperationException("Analysis is not attached.");
 
@@ -27,6 +28,8 @@ sealed class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor) : Platf
 
 		analysis = builder.Build() ?? throw new CameraException("CameraX could not create image analysis.");
 		analyzer = new FrameAnalyzer(processor, format);
+		hasAttachedProcessor = true;
+		processor.OnAttached();
 		analysis.SetAnalyzer(executor, analyzer);
 	}
 
@@ -37,6 +40,11 @@ sealed class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor) : Platf
 		analysis?.ClearAnalyzer();
 		analysis?.Dispose();
 		analysis = null;
+		if (hasAttachedProcessor)
+		{
+			hasAttachedProcessor = false;
+			processor.OnDetached();
+		}
 	}
 
 	sealed class FrameAnalyzer(FrameAnalysisCameraScenario processor, CameraFrameFormat format) : Java.Lang.Object, ImageAnalysis.IAnalyzer

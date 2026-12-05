@@ -9,7 +9,7 @@ public abstract class CameraEffectScenario : CameraScenario
 	/// <param name="photo">The readable, encoded photo stream at the beginning of the image. The caller owns this stream.</param>
 	/// <returns>A readable stream positioned at the beginning of the encoded result. Return <paramref name="photo"/>
 	/// to deliver the original image, after rewinding it if needed. Ownership of a replacement stream passes to the caller.</returns>
-	/// <remarks>This method runs on the platform capture callback thread. Use the input stream only for the
+	/// <remarks>This method runs on a background thread. Use the input stream only for the
 	/// duration of the call and leave it open. An exception fails the photo capture.</remarks>
 	public abstract Stream ApplyPhotoEffect(Stream photo);
 }

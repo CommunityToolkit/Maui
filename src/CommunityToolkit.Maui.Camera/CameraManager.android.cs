@@ -543,6 +543,7 @@ partial class CameraManager
 				activeScenario = scenario is FrameAnalysisCameraScenario processor
 					? new FrameAnalysisAdapter(processor)
 					: (PlatformCameraScenario)scenario;
+				activeScenario.OnAttached();
 				activeScenario.OnAttached(frameAnalysisExecutor, resolutionSelector);
 				scenarioUseCase = activeScenario.UseCase;
 				if (scenarioUseCase is ImageAnalysis analysis && targetRotation is int rotation)
@@ -930,7 +931,21 @@ partial class CameraManager
 			return ValueTask.CompletedTask;
 		}
 
-		imageCapture.TakePicture(cameraExecutor, imageCallback);
+		token.ThrowIfCancellationRequested();
+		var callback = imageCallback.CreateForCapture();
+		try
+		{
+			imageCapture.TakePicture(cameraExecutor, callback);
+		}
+		catch
+		{
+			if (!ReferenceEquals(callback, imageCallback))
+			{
+				callback.Dispose();
+			}
+
+			throw;
+		}
 		return ValueTask.CompletedTask;
 	}
 
@@ -1362,14 +1377,45 @@ partial class CameraManager
 
 	sealed class ImageCallBack(ICameraView cameraView) : ImageCapture.OnImageCapturedCallback
 	{
+		Action<Stream>? completeCapture;
+		Action<string>? failCapture;
+
+		public ImageCallBack CreateForCapture()
+		{
+			if (cameraView is not CommunityToolkit.Maui.Views.CameraView view)
+			{
+				return this;
+			}
+
+			var callbacks = view.GetPictureCallbacks();
+			return callbacks.HasValue
+				? new ImageCallBack(cameraView) { completeCapture = callbacks.Value.Complete, failCapture = callbacks.Value.Fail }
+				: this;
+		}
+
 		public override void OnCaptureSuccess(IImageProxy? image)
+		{
+			try
+			{
+				CompleteCapture(image);
+			}
+			finally
+			{
+				if (completeCapture is not null)
+				{
+					Dispose();
+				}
+			}
+		}
+
+		void CompleteCapture(IImageProxy? image)
 		{
 			base.OnCaptureSuccess(image);
 			var img = image?.Image;
 
 			if (img is null)
 			{
-				cameraView.OnMediaCapturedFailed("Unable to obtain Image data.");
+				FailCapture("Unable to obtain Image data.");
 				image?.Close();
 				return;
 			}
@@ -1378,7 +1424,7 @@ partial class CameraManager
 
 			if (buffer is null)
 			{
-				cameraView.OnMediaCapturedFailed("Unable to obtain a buffer for the image plane.");
+				FailCapture("Unable to obtain a buffer for the image plane.");
 				image?.Close();
 				return;
 			}
@@ -1388,12 +1434,19 @@ partial class CameraManager
 			{
 				buffer.Get(imgData);
 				var memStream = new MemoryStream(imgData);
-				cameraView.OnMediaCaptured(memStream);
+				if (completeCapture is Action<Stream> complete)
+				{
+					complete(memStream);
+				}
+				else
+				{
+					cameraView.OnMediaCaptured(memStream);
+				}
 			}
 			catch (System.Exception ex)
 			{
 				// Not rethrown: CameraX calls this on its executor thread, where an exception ends the app after the failure was reported
-				cameraView.OnMediaCapturedFailed(ex.Message);
+				FailCapture(ex.Message);
 			}
 			finally
 			{
@@ -1413,8 +1466,30 @@ partial class CameraManager
 
 		public override void OnError(ImageCaptureException? exception)
 		{
-			base.OnError(exception);
-			cameraView.OnMediaCapturedFailed(exception?.Message ?? "An unknown error occurred.");
+			try
+			{
+				base.OnError(exception);
+				FailCapture(exception?.Message ?? "An unknown error occurred.");
+			}
+			finally
+			{
+				if (failCapture is not null)
+				{
+					Dispose();
+				}
+			}
+		}
+
+		void FailCapture(string reason)
+		{
+			if (failCapture is Action<string> fail)
+			{
+				fail(reason);
+			}
+			else
+			{
+				cameraView.OnMediaCapturedFailed(reason);
+			}
 		}
 	}
 

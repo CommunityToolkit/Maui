@@ -14,7 +14,24 @@ public partial class SharedBarcodeScanningPage : BasePage<SharedBarcodeScanningV
 	{
 		base.OnAppearing();
 
-		using var cancellationTokenSource = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-		await BindingContext.RefreshCamerasCommand.ExecuteAsync(cancellationTokenSource.Token);
+		try
+		{
+			if (OperatingSystem.IsAndroid() && await Permissions.RequestAsync<Permissions.Camera>() is not PermissionStatus.Granted)
+			{
+				await DisplayAlertAsync("Camera permission required", "Grant camera access to scan barcodes.", "OK");
+				return;
+			}
+
+			using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+			await BindingContext.RefreshCameras(timeout.Token);
+		}
+		catch (OperationCanceledException)
+		{
+			// The camera refresh timed out or was canceled.
+		}
+		catch (Exception exception)
+		{
+			System.Diagnostics.Trace.TraceError($"Unable to initialize barcode scanning: {exception}");
+		}
 	}
 }

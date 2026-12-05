@@ -12,9 +12,12 @@ sealed class FrameAnalysisAdapter : PlatformCameraScenario
 	readonly AVCaptureVideoDataOutput output;
 	readonly DispatchQueue queue = new("CommunityToolkit.Maui.Camera.FrameAnalysis");
 	readonly VideoDataOutputDelegate outputDelegate;
+	readonly FrameAnalysisCameraScenario processor;
+	bool hasAttachedProcessor;
 
 	public FrameAnalysisAdapter(FrameAnalysisCameraScenario processor)
 	{
+		this.processor = processor;
 		var requested = processor.PreferredFormat;
 		var pixelFormat = requested switch
 		{
@@ -34,7 +37,12 @@ sealed class FrameAnalysisAdapter : PlatformCameraScenario
 
 	public override AVCaptureOutput Output => output;
 
-	public override void OnAttached() => output.SetSampleBufferDelegate(outputDelegate, queue);
+	public override void OnAttached()
+	{
+		hasAttachedProcessor = true;
+		processor.OnAttached();
+		output.SetSampleBufferDelegate(outputDelegate, queue);
+	}
 
 	public override void OnDetached()
 	{
@@ -42,6 +50,11 @@ sealed class FrameAnalysisAdapter : PlatformCameraScenario
 		output.SetSampleBufferDelegate(null, null);
 		output.Dispose();
 		queue.Dispose();
+		if (hasAttachedProcessor)
+		{
+			hasAttachedProcessor = false;
+			processor.OnDetached();
+		}
 	}
 
 	sealed class VideoDataOutputDelegate(FrameAnalysisCameraScenario processor, CameraFrameFormat format, CVPixelFormatType pixelFormat) : AVCaptureVideoDataOutputSampleBufferDelegate

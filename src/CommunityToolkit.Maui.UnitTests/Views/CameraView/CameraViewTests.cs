@@ -17,6 +17,52 @@ public class CameraViewTests : BaseViewTest
 	}
 
 	[Fact]
+	public void ScenarioInheritsTheCameraViewBindingContext()
+	{
+		var initialContext = new object();
+		var nextContext = new object();
+		var explicitContext = new object();
+		var scenario = new PassthroughPhotoEffect();
+		cameraView.BindingContext = initialContext;
+		cameraView.Scenario = scenario;
+		Assert.Same(initialContext, scenario.BindingContext);
+
+		cameraView.BindingContext = nextContext;
+		Assert.Same(nextContext, scenario.BindingContext);
+
+		scenario.BindingContext = explicitContext;
+		cameraView.BindingContext = initialContext;
+		cameraView.Scenario = null;
+		Assert.Same(explicitContext, scenario.BindingContext);
+	}
+
+	[Fact]
+	public async Task CanceledCaptureDisposesItsLatePhotoWithoutCompletingTheNextCapture()
+	{
+		using var cancellation = new CancellationTokenSource();
+		var first = cameraView.CaptureImage(static _ => ValueTask.CompletedTask, cancellation.Token);
+		var firstCallbacks = cameraView.GetPictureCallbacks() ?? throw new InvalidOperationException("No pending capture.");
+		cancellation.Cancel();
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+
+		var second = cameraView.CaptureImage(static _ => ValueTask.CompletedTask, TestContext.Current.CancellationToken);
+		var stale = new MemoryStream([1]);
+		firstCallbacks.Complete(stale);
+		Assert.False(stale.CanRead);
+		Assert.False(second.IsCompleted);
+
+		var secondCallbacks = cameraView.GetPictureCallbacks() ?? throw new InvalidOperationException("No pending capture.");
+		using var current = new MemoryStream([2]);
+		secondCallbacks.Complete(current);
+		Assert.Same(current, await second);
+	}
+
+	sealed class PassthroughPhotoEffect : CameraEffectScenario
+	{
+		public override Stream ApplyPhotoEffect(Stream photo) => photo;
+	}
+
+	[Fact]
 	public void VerifyDefaults()
 	{
 		Assert.Equal(CameraViewDefaults.IsAvailable, cameraView.IsAvailable);

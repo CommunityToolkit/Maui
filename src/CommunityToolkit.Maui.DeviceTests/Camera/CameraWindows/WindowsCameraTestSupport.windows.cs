@@ -192,9 +192,9 @@ sealed class WindowsCameraManagerAccessor(CameraManager manager)
 
 	public Action OnLoaded => Get<Action>("onLoaded");
 
-	public Func<MediaCapture, string, CancellationToken, Task<bool>> InitializeMediaCapture
+	public Func<MediaCapture, string, bool, CancellationToken, Task<bool>> InitializeMediaCapture
 	{
-		get => Get<Func<MediaCapture, string, CancellationToken, Task<bool>>>("initializeMediaCapture");
+		get => Get<Func<MediaCapture, string, bool, CancellationToken, Task<bool>>>("initializeMediaCapture");
 		set => Set("initializeMediaCapture", value);
 	}
 
@@ -305,7 +305,7 @@ sealed class WindowsScriptedMediaFoundation
 		access.FindColorVideoFrameSource = static _ => null;
 	}
 
-	Task<bool> InitializeAsync(MediaCapture mediaCapture, string deviceId, CancellationToken token) =>
+	Task<bool> InitializeAsync(MediaCapture mediaCapture, string deviceId, bool useCpuMemory, CancellationToken token) =>
 		Add(initializations, mediaCapture, token);
 
 	Task SetPhotoStreamPropertiesAsync(MediaCapture mediaCapture, ImageEncodingProperties properties, CancellationToken token) =>

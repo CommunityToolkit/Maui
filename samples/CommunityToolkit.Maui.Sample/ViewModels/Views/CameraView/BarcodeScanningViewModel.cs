@@ -7,7 +7,7 @@ namespace CommunityToolkit.Maui.Sample.ViewModels.Views;
 public abstract partial class BarcodeScanningViewModel(ICameraProvider cameraProvider) : BaseViewModel
 {
 	[ObservableProperty]
-	public partial string DetectedCode { get; set; }
+	public partial string? DetectedCode { get; set; }
 	
 	[RelayCommand]
 	void OnCodeDetected(string? code)
@@ -20,6 +20,5 @@ public abstract partial class BarcodeScanningViewModel(ICameraProvider cameraPro
 		DetectedCode = code;
 	}
 	
-	[RelayCommand]
-	async Task RefreshCameras(CancellationToken token) => await cameraProvider.RefreshAvailableCameras(token);
+	internal Task RefreshCameras(CancellationToken token) => cameraProvider.RefreshAvailableCameras(token);
 }
