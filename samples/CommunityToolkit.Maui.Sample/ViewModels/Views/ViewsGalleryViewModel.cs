@@ -6,6 +6,8 @@ public sealed partial class ViewsGalleryViewModel() : BaseGalleryViewModel(
 [
 	SectionModel.Create<AvatarViewsViewModel>("AvatarViews Page", Colors.Red, "A page demonstrating multiple different AvatarViews"),
 	SectionModel.Create<CameraViewViewModel>("CameraView Page", Colors.Red, "CameraView is a view for displaying camera output."),
+	SectionModel.Create<CameraViewWithColorDetectionViewModel>("CameraView with Color Detection", Colors.Red, "Match 100 named colors in live camera frames using overlapping hue ranges and black and white detection, without an image decoder or ML model."),
+	SectionModel.Create<CameraViewWithObjectDetectionViewModel>("CameraView with Object Detection", Colors.Red, "Detect objects in live camera frames using on-device ONNX inference."),
 	SectionModel.Create<PlatformSpecificBarcodeScanningViewModel>("Platform Barcode Scanning", Colors.Red, "Scan barcodes using native camera APIs."),
 	SectionModel.Create<SharedBarcodeScanningViewModel>("Shared Barcode Scanning", Colors.Red, "Scan barcodes using shared camera frame analysis."),
 	SectionModel.Create<ColorPickerViewModel>("ColorPicker", Colors.Red, "ColorPicker shows a color and lets the user pick another one with the platform color picker."),

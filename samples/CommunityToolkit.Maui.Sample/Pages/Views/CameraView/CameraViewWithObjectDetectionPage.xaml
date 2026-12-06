@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:BasePage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:pages="clr-namespace:CommunityToolkit.Maui.Sample.Pages"
+             xmlns:viewModels="clr-namespace:CommunityToolkit.Maui.Sample.ViewModels.Views"
+             xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+             x:Class="CommunityToolkit.Maui.Sample.Pages.Views.CameraViewWithObjectDetectionPage"
+             x:TypeArguments="viewModels:CameraViewWithObjectDetectionViewModel"
+             x:DataType="viewModels:CameraViewWithObjectDetectionViewModel"
+             Title="CameraView with Object Detection"
+             Loaded="OnLoaded"
+             Unloaded="OnUnloaded">
+    <pages:BasePage.Resources>
+        <SolidColorBrush x:Key="DetectionStroke" Color="{StaticResource Yellow100Accent}" />
+    </pages:BasePage.Resources>
+
+    <Grid x:Name="ImageArea" BackgroundColor="{StaticResource Black}" IsClippedToBounds="True" SizeChanged="OnImageAreaSizeChanged">
+        <toolkit:CameraView x:Name="Camera" />
+        <AbsoluteLayout x:Name="DetectionOverlay" InputTransparent="True" />
+        <Grid Margin="8" ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalOptions="Start">
+            <Label x:Name="StatusLabel" Text="Starting camera..." Padding="6"
+                   HorizontalOptions="Start" VerticalOptions="Start" InputTransparent="True"
+                   BackgroundColor="{StaticResource Black}" TextColor="{StaticResource Yellow100Accent}"
+                   MaxLines="3" LineBreakMode="TailTruncation" />
+            <Picker x:Name="CameraPicker" Grid.Column="1"
+                    Title="Cameras" AutomationId="CamerasPicker"
+                    MaximumWidthRequest="160" VerticalOptions="Start" IsEnabled="False"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource AppBackgroundLightColor}, Dark={StaticResource AppBackgroundDarkColor}}"
+                    SelectedIndexChanged="OnCameraSelectedIndexChanged" />
+        </Grid>
+    </Grid>
+</pages:BasePage>

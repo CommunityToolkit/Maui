@@ -1,0 +1,34 @@
+EfficientDet-D0 / COCO object detection
+
+efficientdet-d0.onnx is exported from tf_efficientdet_d0_34-f153e0cf.pth:
+https://github.com/rwightman/efficientdet-pytorch/releases/download/v0.1/tf_efficientdet_d0_34-f153e0cf.pth
+Implementation: https://github.com/rwightman/efficientdet-pytorch
+Original model: https://github.com/google/automl/tree/master/efficientdet
+Authors: Ross Wightman and contributors; Google Research.
+License: Apache-2.0; see efficientdet-LICENSE.txt.
+Model SHA256: 42b5cca8d423bb6e6665616d5d0ea3549a68232bf4fdd9481855fb20fb2a952f
+
+Exported using torch 2.6.0 CPU, torchvision 0.21.0, effdet 0.4.1,
+timm 1.0.22 and onnx 1.17.0, ONNX opset 17.
+Includes anchor decoding, sigmoid scores, class-aware NMS (IoU 0.5)
+and at most 100 detections. No custom ONNX operators are required.
+
+Input: float32 RGB NCHW [1, 3, 512, 512].
+Bilinear resize preserving aspect ratio, top-left placement and
+right/bottom RGB (124, 116, 104) padding. Normalize RGB / 255 with
+mean (0.485, 0.456, 0.406), standard deviation (0.229, 0.224, 0.225).
+Output: float32 [1, N, 6] rows containing left, top, right, bottom,
+confidence and COCO category ID. Coordinates are model-input pixels.
+
+The sample receives BGRA preview frames through FrameAnalysisCameraScenario.
+Resize and normalization read the borrowed frame directly on the background
+analysis thread, respecting row stride and reported rotation, without BMP
+encoding or image decoding. One detection runs at a time; busy frames are
+dropped. Only detection results are dispatched to the UI. Apple overlay
+rotation and mirroring are obtained from the native preview and analysis
+connections because Apple frames do not report rotation.
+
+coco-labels.txt uses the sparse COCO IDs and display names from:
+https://github.com/tensorflow/models/blob/master/research/object_detection/data/mscoco_label_map.pbtxt
+License: Apache-2.0.
+

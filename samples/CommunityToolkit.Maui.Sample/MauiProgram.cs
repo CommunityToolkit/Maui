@@ -247,6 +247,8 @@ public static class MauiProgram
 		services.AddTransientWithShellRoute<PlatformSpecificBarcodeScanningPage, PlatformSpecificBarcodeScanningViewModel>();
 		services.AddTransientWithShellRoute<SharedBarcodeScanningPage, SharedBarcodeScanningViewModel>();
 		services.AddTransientWithShellRoute<CameraViewPage, CameraViewViewModel>();
+		services.AddTransientWithShellRoute<CameraViewWithObjectDetectionPage, CameraViewWithObjectDetectionViewModel>();
+		services.AddTransientWithShellRoute<CameraViewWithColorDetectionPage, CameraViewWithColorDetectionViewModel>();
 		services.AddTransientWithShellRoute<DrawingViewPage, DrawingViewViewModel>();
 		services.AddTransientWithShellRoute<ColorPickerPage, ColorPickerViewModel>();
 		services.AddTransientWithShellRoute<ExpanderPage, ExpanderViewModel>();
