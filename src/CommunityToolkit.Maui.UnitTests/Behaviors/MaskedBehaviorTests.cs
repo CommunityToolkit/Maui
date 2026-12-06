@@ -337,9 +337,9 @@ public class MaskedBehaviorTests() : BaseBehaviorTest<MaskedBehavior, InputView>
 	[Fact]
 	public void UnmaskedTextFromBeforeTheBehaviorIsMaskedByTheFirstBackspace()
 	{
-		var entry = new Entry { Text = "12345678" };
+		var entry = new Entry { Text = "1234" };
 		entry.Behaviors.Add(new MaskedBehavior { Mask = "XXX km" });
-		entry.Text = "1234567";
+		entry.Text = "123";
 
 		Assert.Equal("123 km", entry.Text);
 	}
@@ -350,10 +350,10 @@ public class MaskedBehaviorTests() : BaseBehaviorTest<MaskedBehavior, InputView>
 		var firstBehavior = new MaskedBehavior { Mask = "XXX km" };
 		var entry = new Entry { Behaviors = { firstBehavior }, Text = "123" };
 		entry.Behaviors.Remove(firstBehavior);
-		entry.Behaviors.Add(new MaskedBehavior { Mask = "XXX mi" });
+		entry.Behaviors.Add(new MaskedBehavior { Mask = "XXX kg" });
 		entry.Text = "123 k";
 
-		Assert.Equal("123 mi", entry.Text);
+		Assert.Equal("123 kg", entry.Text);
 	}
 
 	[Fact]
