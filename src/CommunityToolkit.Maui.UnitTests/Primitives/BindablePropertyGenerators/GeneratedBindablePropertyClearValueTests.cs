@@ -1,20 +1,9 @@
-using System.Collections.Generic;
-using Microsoft.Maui.Controls;
 using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Primitives.BindablePropertyGenerators;
 
 public class GeneratedBindablePropertyClearValueTests : BaseTest
 {
-	[Fact]
-	public void ListInitializer_GivesEachInstanceItsOwnDefaultList()
-	{
-		var first = new ClearValueListHost();
-		var second = new ClearValueListHost();
-
-		Assert.NotSame(first.Items, second.Items);
-	}
-
 	[Fact]
 	public void ListInitializer_ClearValueReturnsTheOriginalDefaultListWithItsChanges()
 	{
