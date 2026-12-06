@@ -570,7 +570,7 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		{
 			AssignmentExpressionSyntax assignment => assignment.Left == use,
 			PrefixUnaryExpressionSyntax prefix => prefix.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression or SyntaxKind.AddressOfExpression,
-			PostfixUnaryExpressionSyntax => true,
+			PostfixUnaryExpressionSyntax postfix => postfix.Kind() is SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression,
 			ArgumentSyntax argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None),
 			_ => false,
 		});
@@ -657,7 +657,8 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 
 		var returnTypeText = CallbackStubs.FormatType(site.DelegateInvoke.ReturnType, semanticModel, position);
 		var isReturnTypeNullable = symbol.ReturnType.NullableAnnotation is NullableAnnotation.Annotated || symbol.ReturnType.OriginalDefinition.SpecialType is SpecialType.System_Nullable_T;
-		var nullableSuffix = isReturnTypeNullable && !returnTypeText.EndsWith("?", StringComparison.Ordinal) ? "?" : string.Empty;
+		var areAnnotationsEnabled = semanticModel.GetNullableContext(position).AnnotationsEnabled();
+		var nullableSuffix = areAnnotationsEnabled && isReturnTypeNullable && !returnTypeText.EndsWith("?", StringComparison.Ordinal) ? "?" : string.Empty;
 		return fixedMethod.WithReturnType(ParseTypeName(returnTypeText + nullableSuffix).WithTriviaFrom(fixedMethod.ReturnType));
 	}
 

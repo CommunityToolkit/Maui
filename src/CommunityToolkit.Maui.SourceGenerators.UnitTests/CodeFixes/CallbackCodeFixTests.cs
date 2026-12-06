@@ -596,6 +596,24 @@ public class CallbackCodeFixTests
 			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
 		},
 		{
+			"a null-forgiving use of a nullable parameter is a read",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string? oldValue, string? newValue) => System.Console.WriteLine(newValue!.Length);\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParameters}) => System.Console.WriteLine(((string?)newValue)!.Length);\n"),
+			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
+		},
+		{
+			"nullable annotations are left off where they are disabled, for parameters",
+			"#nullable disable\n" + CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, int? oldValue, int? newValue)\n\t{\n\t\tvar hasValue = oldValue.HasValue;\n\t}\n", propertyType: "int"),
+			"#nullable disable\n" + CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParameters})\n\t{{\n\t\tvar hasValue = ((int?)oldValue).HasValue;\n\t}}\n", propertyType: "int"),
+			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
+		},
+		{
+			"nullable annotations are left off where they are disabled, for the return type",
+			"#nullable disable\n" + CreateRegularHost(CreateMarkedArgument("MCTSG012", "DefaultValueCreatorMethodName", "nameof(CreateValue)"), "\n\tstatic int? CreateValue(BindableObject bindable) => 5;\n", propertyType: "int?"),
+			"#nullable disable\n" + CreateRegularHost("DefaultValueCreatorMethodName = nameof(CreateValue)", "\n\tstatic object CreateValue(BindableObject bindable) => 5;\n", propertyType: "int?"),
+			"Change 'CreateValue' to the signature of CreateDefaultValueDelegate"
+		},
+		{
 			"missing bindable parameter is added",
 			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(object oldValue, object newValue) { }\n"),
 			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParameters}) {{ }}\n"),
@@ -747,6 +765,9 @@ public class CallbackCodeFixTests
 		{ "extra parameter", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), $"\n\tstatic void OnTextChanged({changedParameters}, int extra) {{ }}\n") },
 		{ "two parameters missing", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(object newValue) { }\n") },
 		{ "parameter that is assigned", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n\t\toldValue = newValue;\n\t}\n") },
+		{ "parameter that is incremented", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnCountChanged)"), "\n\tstatic void OnCountChanged(BindableObject bindable, int oldValue, int newValue)\n\t{\n\t\tnewValue++;\n\t}\n", propertyType: "int") },
+		{ "parameter that is assigned a new value", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n\t\tnewValue = oldValue;\n\t}\n") },
+		{ "parameter that is passed by reference", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n\t\tReset(ref newValue);\n\t}\n\n\tstatic void Reset(ref string text) => text = string.Empty;\n") },
 		{ "ref parameter", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, ref string oldValue, string newValue) { }\n") },
 		{ "another method calls it", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue) { }\n\n\tstatic void Run() => OnTextChanged(null!, \"a\", \"b\");\n") },
 		{ "instance method", CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), "\n\tvoid OnTextChanged(string text) { }\n") },

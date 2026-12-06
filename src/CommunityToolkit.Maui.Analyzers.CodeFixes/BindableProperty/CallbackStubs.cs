@@ -14,8 +14,9 @@ static class CallbackStubs
 
 	static readonly SymbolDisplayFormat typeFormat = SymbolDisplayFormat.MinimallyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
+	// 'object?' in a file where annotations are off is warning CS8632 in the developer's code.
 	public static string FormatType(ITypeSymbol type, SemanticModel semanticModel, int position) =>
-		type.ToMinimalDisplayString(semanticModel, position, typeFormat);
+		type.ToMinimalDisplayString(semanticModel, position, semanticModel.GetNullableContext(position).AnnotationsEnabled() ? typeFormat : SymbolDisplayFormat.MinimallyQualifiedFormat);
 
 	public static string FormatTypeWithoutNullability(ITypeSymbol type, SemanticModel semanticModel, int position) =>
 		type.ToMinimalDisplayString(semanticModel, position, SymbolDisplayFormat.MinimallyQualifiedFormat);
