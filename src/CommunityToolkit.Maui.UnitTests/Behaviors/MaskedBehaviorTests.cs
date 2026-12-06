@@ -192,6 +192,63 @@ public class MaskedBehaviorTests() : BaseBehaviorTest<MaskedBehavior, InputView>
 		Assert.Equal("ab-cd", entry.Text);
 	}
 
+	[Theory]
+	[InlineData("XXX km", 'X', "123", "123 km", "13 km", "13 km", "153 km", "153 km")]
+	[InlineData("E 000° 00' 00\"", '0', "1802530", "E 180° 25' 30\"", "E 180° 2' 30\"", "E 180° 23' 0\"", "E 180° 243' 0\"", "E 180° 24' 30\"")]
+	[InlineData("XX-XX-XX\"", 'X', "abcdef", "ab-cd-ef\"", "ab-c-ef\"", "ab-ce-f\"", "ab-cde-f\"", "ab-cd-ef\"")]
+	[InlineData("XX\")", 'X', "ab", "ab\")", "b\")", "b\")", "zb\")", "zb\")")]
+	public void DeletingACharacterInTheMiddleOfAFullTextKeepsTheTrailingFormatCharacters(string mask, char unmaskedCharacter, string typedText, string fullText, string textAfterDeletion, string maskedTextAfterDeletion, string textAfterRetyping, string fixedText)
+	{
+		var entry = new Entry
+		{
+			Behaviors = { new MaskedBehavior { Mask = mask, UnmaskedCharacter = unmaskedCharacter } }
+		};
+
+		entry.Text = typedText;
+		Assert.Equal(fullText, entry.Text);
+
+		entry.Text = textAfterDeletion;
+		Assert.Equal(maskedTextAfterDeletion, entry.Text);
+
+		entry.Text = textAfterRetyping;
+		Assert.Equal(fixedText, entry.Text);
+	}
+
+	[Fact]
+	public void BackspaceDeletesTrailingFormatCharactersKeptByADeletionInTheMiddleOneAtATime()
+	{
+		var entry = new Entry
+		{
+			Behaviors = { new MaskedBehavior { Mask = "XX\")" } },
+			Text = "ab"
+		};
+		Assert.Equal("ab\")", entry.Text);
+
+		entry.Text = "a\")";
+		Assert.Equal("a\")", entry.Text);
+
+		entry.Text = "a\"";
+		Assert.Equal("a\"", entry.Text);
+
+		entry.Text = "a";
+		Assert.Equal("a", entry.Text);
+	}
+
+	[Fact]
+	public void DeletingEveryTypedCharacterDoesNotLeaveOnlyTheTrailingFormatCharacters()
+	{
+		var entry = new Entry
+		{
+			Behaviors = { new MaskedBehavior { Mask = "XXX km" } },
+			Text = "123"
+		};
+		Assert.Equal("123 km", entry.Text);
+
+		entry.Text = " km";
+
+		Assert.Equal(string.Empty, entry.Text);
+	}
+
 	[Fact]
 	public void AttachedToInvalidElementTest()
 	{

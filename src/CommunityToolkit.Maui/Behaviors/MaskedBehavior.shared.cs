@@ -106,6 +106,19 @@ public partial class MaskedBehavior : BaseBehavior<InputView>, IDisposable
 		await maskedBehavior.OnMaskChanged(maskedBehavior.Mask, CancellationToken.None).ConfigureAwait(false);
 	}
 
+	static int CountTrailingFormatCharactersAtTheEndOf(string text, string trailingFormatCharacters)
+	{
+		for (var count = trailingFormatCharacters.Length; count > 0; count--)
+		{
+			if (text.EndsWith(trailingFormatCharacters[..count], StringComparison.Ordinal))
+			{
+				return count;
+			}
+		}
+
+		return 0;
+	}
+
 	// An async void method reports a null argument through the synchronization context instead of to its caller, so the overrides validate their arguments before they call it
 	async void HandleTextPropertyChanged() => await OnTextPropertyChanged(CancellationToken.None);
 
@@ -212,19 +225,31 @@ public partial class MaskedBehavior : BaseBehavior<InputView>, IDisposable
 		}
 	}
 
+	[MemberNotNullWhen(true, nameof(lastWrittenText))]
 	bool IsEndOfLastWrittenTextDeleted(string text) => lastWrittenText is not null && lastWrittenText.Length > text.Length && lastWrittenText.StartsWith(text, StringComparison.Ordinal);
+
+	string GetTrailingFormatCharacters(int lastUnmaskedPosition) => Mask is null || lastUnmaskedPosition < 0 ? string.Empty : Mask[(lastUnmaskedPosition + 1)..];
+
+	bool IsDeletionInsideTheTrailingFormatCharacters(string text, string trailingFormatCharacters) => IsEndOfLastWrittenTextDeleted(text) && lastWrittenText.Length - text.Length < CountTrailingFormatCharactersAtTheEndOf(lastWrittenText, trailingFormatCharacters);
 
 	string MaskText(string text, IReadOnlyDictionary<int, char> formatCharacters)
 	{
 		var lastUnmaskedPosition = Mask?.LastIndexOf(UnmaskedCharacter, StringComparison.Ordinal) ?? -1;
+		var trailingFormatCharacters = GetTrailingFormatCharacters(lastUnmaskedPosition);
 		// Otherwise backspace could not delete the format characters at the end of the mask: they would be added back right away
 		var isEndOfLastWrittenTextDeleted = IsEndOfLastWrittenTextDeleted(text);
 
 		// RemoveMask would strip the format characters that are still there, so one backspace would delete all of them
-		if (isEndOfLastWrittenTextDeleted && text.Length > lastUnmaskedPosition + 1)
+		if (IsDeletionInsideTheTrailingFormatCharacters(text, trailingFormatCharacters))
 		{
 			return text;
 		}
+
+		// .NET MAUI moves the caret by the whole change in length, so trailing format characters removed at the end by an edit in the middle put the next character in the wrong place
+		var areTrailingFormatCharactersKept = !isEndOfLastWrittenTextDeleted
+			&& trailingFormatCharacters.Length > 0
+			&& lastWrittenText?.EndsWith(trailingFormatCharacters, StringComparison.Ordinal) is true
+			&& text.EndsWith(trailingFormatCharacters, StringComparison.Ordinal);
 
 		// Dropping the last character before RemoveMask keeps v17's result for text with extra format characters, such as a pasted 05//31/2021
 		if (Mask is not null && text.Length > Mask.Length)
@@ -252,6 +277,8 @@ public partial class MaskedBehavior : BaseBehavior<InputView>, IDisposable
 		}
 
 		// The pass raised by writing this text returns early, so the text must already fit the mask
-		return Mask is not null && text.Length > Mask.Length ? text.Remove(Mask.Length) : text;
+		var maskedText = Mask is not null && text.Length > Mask.Length ? text.Remove(Mask.Length) : text;
+
+		return areTrailingFormatCharactersKept && maskedText.Length > 0 && !maskedText.EndsWith(trailingFormatCharacters, StringComparison.Ordinal) ? maskedText + trailingFormatCharacters : maskedText;
 	}
 }

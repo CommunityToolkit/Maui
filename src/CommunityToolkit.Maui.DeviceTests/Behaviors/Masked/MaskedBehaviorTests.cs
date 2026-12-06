@@ -106,14 +106,15 @@ public partial class MaskedBehaviorTests : CommunityToolkitHandlerTestBase
 		}
 	}
 
-	static Entry CreateEntryWithMask(string entryMask = mask) => new()
+	static Entry CreateEntryWithMask(string entryMask = mask, char unmaskedCharacter = 'X') => new()
 	{
 		WidthRequest = 200,
 		Behaviors =
 		{
 			new MaskedBehavior
 			{
-				Mask = entryMask
+				Mask = entryMask,
+				UnmaskedCharacter = unmaskedCharacter
 			}
 		}
 	};
