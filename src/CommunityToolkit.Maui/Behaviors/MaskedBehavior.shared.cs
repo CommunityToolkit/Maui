@@ -73,6 +73,12 @@ public partial class MaskedBehavior : BaseBehavior<InputView>, IDisposable
 		base.OnAttachedTo(bindable);
 
 		ForgetLastWrittenText();
+
+		// Otherwise the first backspace in text that is already masked, such as a page adding the behavior back, adds the deleted format character back
+		if (IsMasked(bindable.Text))
+		{
+			lastWrittenText = bindable.Text;
+		}
 	}
 
 	/// <inheritdoc />
@@ -140,6 +146,8 @@ public partial class MaskedBehavior : BaseBehavior<InputView>, IDisposable
 
 	// New input must not be compared with text written for another mask or another view, or fresh input is mistaken for a backspace
 	void ForgetLastWrittenText() => lastWrittenText = null;
+
+	bool IsMasked([NotNullWhen(true)] string? text) => !string.IsNullOrWhiteSpace(text) && maskPositions is not null && string.Equals(MaskText(text, maskPositions), text, StringComparison.Ordinal);
 
 	void SetMaskPositions(in string? mask)
 	{

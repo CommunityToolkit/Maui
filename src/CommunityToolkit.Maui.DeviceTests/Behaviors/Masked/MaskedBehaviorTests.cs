@@ -24,13 +24,42 @@ public partial class MaskedBehaviorTests : CommunityToolkitHandlerTestBase
 		await AttachAndRun(entry, async handler =>
 		{
 			await entry.OnLoadedAsync();
-			var platformView = handler.PlatformView!;
+			var platformView = handler.PlatformView;
+			Assert.NotNull(platformView);
 
 			SetPlatformText(platformView, text);
 
 			await Wait(() => entry.Text == maskedText && GetPlatformText(platformView) == maskedText, timeout: 2000);
 			Assert.Equal(maskedText, entry.Text);
 			Assert.Equal(maskedText, GetPlatformText(platformView));
+		});
+	}
+
+	[Fact]
+	public async Task BackspaceDeletesTheTrailingFormatCharacterAfterTheBehaviorIsAddedAgain()
+	{
+		SetupBuilder();
+		var entry = CreateEntryWithMask("XX-XX-XX\"");
+		var maskedBehavior = entry.Behaviors.OfType<MaskedBehavior>().Single();
+
+		await AttachAndRun(entry, async handler =>
+		{
+			await entry.OnLoadedAsync();
+			var platformView = handler.PlatformView;
+			Assert.NotNull(platformView);
+
+			SetPlatformText(platformView, "abcdef");
+			await AssertEventually(() => entry.Text == "ab-cd-ef\"" && GetPlatformText(platformView) == "ab-cd-ef\"", timeout: 2000, message: "The mask did not add the trailing format character.");
+
+			entry.Behaviors.Remove(maskedBehavior);
+			entry.Behaviors.Add(maskedBehavior);
+
+			SetPlatformText(platformView, "ab-cd-ef");
+			await WaitForTheEntryToHaveText(entry, "ab-cd-ef");
+			await DrainDispatcher(entry);
+
+			Assert.Equal("ab-cd-ef", entry.Text);
+			Assert.Equal("ab-cd-ef", GetPlatformText(platformView));
 		});
 	}
 
@@ -45,7 +74,8 @@ public partial class MaskedBehaviorTests : CommunityToolkitHandlerTestBase
 		await AttachAndRun(entry, async handler =>
 		{
 			await entry.OnLoadedAsync();
-			var platformView = handler.PlatformView!;
+			var platformView = handler.PlatformView;
+			Assert.NotNull(platformView);
 
 			SetPlatformText(platformView, "12");
 			await AssertEventually(() => entry.Text == "12)" && GetPlatformText(platformView) == "12)", timeout: 2000, message: "The mask did not add the trailing format character.");
@@ -70,7 +100,8 @@ public partial class MaskedBehaviorTests : CommunityToolkitHandlerTestBase
 		await AttachAndRun(entry, async handler =>
 		{
 			await entry.OnLoadedAsync();
-			var platformView = handler.PlatformView!;
+			var platformView = handler.PlatformView;
+			Assert.NotNull(platformView);
 
 			SetPlatformText(platformView, "ab");
 			await AssertEventually(() => entry.Text == "ab\")" && GetPlatformText(platformView) == "ab\")", timeout: 2000, message: "The mask did not add the trailing format characters.");

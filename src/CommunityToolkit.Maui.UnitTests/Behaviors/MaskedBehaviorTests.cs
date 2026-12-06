@@ -250,6 +250,64 @@ public class MaskedBehaviorTests() : BaseBehaviorTest<MaskedBehavior, InputView>
 	}
 
 	[Fact]
+	public void BackspaceDeletesTheTrailingFormatCharacterAfterTheBehaviorIsAddedAgain()
+	{
+		var maskedBehavior = new MaskedBehavior { Mask = "XX-XX-XX\"" };
+		var entry = new Entry
+		{
+			Behaviors = { maskedBehavior },
+			Text = "abcdef"
+		};
+		Assert.Equal("ab-cd-ef\"", entry.Text);
+
+		entry.Behaviors.Remove(maskedBehavior);
+		entry.Behaviors.Add(maskedBehavior);
+		entry.Text = "ab-cd-ef";
+
+		Assert.Equal("ab-cd-ef", entry.Text);
+	}
+
+	[Fact]
+	public void BackspaceDeletesTheTrailingFormatCharacterOfTextMaskedByAnEarlierBehavior()
+	{
+		var firstBehavior = new MaskedBehavior { Mask = "XXX km" };
+		var entry = new Entry
+		{
+			Behaviors = { firstBehavior },
+			Text = "123"
+		};
+		Assert.Equal("123 km", entry.Text);
+
+		entry.Behaviors.Remove(firstBehavior);
+		entry.Behaviors.Add(new MaskedBehavior { Mask = "XXX km" });
+		entry.Text = "123 k";
+
+		Assert.Equal("123 k", entry.Text);
+	}
+
+	[Fact]
+	public void UnmaskedTextFromBeforeTheBehaviorIsMaskedByTheFirstBackspace()
+	{
+		var entry = new Entry { Text = "12345678" };
+		entry.Behaviors.Add(new MaskedBehavior { Mask = "XXX km" });
+		entry.Text = "1234567";
+
+		Assert.Equal("123 km", entry.Text);
+	}
+
+	[Fact]
+	public void TextMaskedForAnotherMaskIsMaskedAgainByTheFirstBackspace()
+	{
+		var firstBehavior = new MaskedBehavior { Mask = "XXX km" };
+		var entry = new Entry { Behaviors = { firstBehavior }, Text = "123" };
+		entry.Behaviors.Remove(firstBehavior);
+		entry.Behaviors.Add(new MaskedBehavior { Mask = "XXX mi" });
+		entry.Text = "123 k";
+
+		Assert.Equal("123 mi", entry.Text);
+	}
+
+	[Fact]
 	public void AttachedToInvalidElementTest()
 	{
 		IReadOnlyList<VisualElement> invalidVisualElements =
