@@ -401,16 +401,20 @@ partial class CameraManager
 	void AttachScenario(AVCaptureSession session)
 	{
 		var scenario = cameraView.Scenario;
-		if (scenario is not (FrameAnalysisCameraScenario or PlatformCameraScenario))
+		if (scenario is not (FrameAnalysisCameraScenario or PlatformCameraScenario or LiveCameraEffectScenario))
 		{
 			return;
 		}
 
 		try
 		{
-			activeScenario = scenario is FrameAnalysisCameraScenario processor
-				? new FrameAnalysisAdapter(processor)
-				: (PlatformCameraScenario)scenario;
+			activeScenario = scenario switch
+			{
+				FrameAnalysisCameraScenario processor => new FrameAnalysisAdapter(processor),
+				LiveCameraEffectScenario liveEffect when previewView is not null => new LiveEffectPreview(previewView, liveEffect, cameraView.OnErrorOccurred),
+				PlatformCameraScenario platform => platform,
+				_ => throw new CameraException("The camera has no preview view.")
+			};
 			var output = activeScenario.Output;
 			if (videoOutput is not null && IsAnalysisIncompatibleWithRecording(output))
 			{
@@ -427,11 +431,19 @@ partial class CameraManager
 			session.AddOutput(output);
 			scenarioOutput = output;
 			activeScenario.OnAttached();
+			UpdateLiveEffectOrientation();
 		}
 		catch (Exception exception)
 		{
 			DetachScenario();
-			Trace.TraceWarning($"Camera analysis is unavailable for this session: {exception}");
+			if (scenario is LiveCameraEffectScenario)
+			{
+				cameraView.OnErrorOccurred(exception);
+			}
+			else
+			{
+				Trace.TraceWarning($"Camera analysis is unavailable for this session: {exception}");
+			}
 		}
 	}
 
@@ -1018,6 +1030,15 @@ partial class CameraManager
 	{
 		videoOrientation = GetVideoOrientation();
 		previewView?.UpdatePreviewVideoOrientation(videoOrientation);
+		UpdateLiveEffectOrientation();
+	}
+
+	void UpdateLiveEffectOrientation()
+	{
+		if (activeScenario is LiveEffectPreview liveEffect)
+		{
+			liveEffect.UpdateConnection(videoOrientation, captureDevice?.Position is AVCaptureDevicePosition.Front);
+		}
 	}
 
 	sealed class AVCapturePhotoCaptureDelegateWrapper : AVCapturePhotoCaptureDelegate

@@ -15,6 +15,11 @@ public sealed partial class CameraViewPage : BasePage<CameraViewViewModel>
 	public CameraViewPage(CameraViewViewModel viewModel, IFileSystem fileSystem, IFileSaver fileSaver) : base(viewModel)
 	{
 		InitializeComponent();
+		if (OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst() || OperatingSystem.IsAndroidVersionAtLeast(31))
+		{
+			Camera.Scenario = new GrayscaleCameraEffect();
+			ColorFilterControls.IsVisible = true;
+		}
 
 		this.fileSaver = fileSaver;
 		imagePath = Path.Combine(fileSystem.CacheDirectory, "camera-view-image.jpg");
@@ -146,6 +151,14 @@ public sealed partial class CameraViewPage : BasePage<CameraViewViewModel>
 #else
 		await Task.CompletedTask;
 #endif
+	}
+
+	void OnColorFilterIntensityValueChanged(object? sender, ValueChangedEventArgs e)
+	{
+		if (Camera.Scenario is GrayscaleCameraEffect filter)
+		{
+			filter.Intensity = (float)e.NewValue;
+		}
 	}
 
 	async void StartCameraPreview(object? sender, EventArgs? e)

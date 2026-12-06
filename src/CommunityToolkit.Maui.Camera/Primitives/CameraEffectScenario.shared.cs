@@ -17,12 +17,17 @@ public abstract class CameraEffectScenario : CameraScenario
 	/// An exception fails a capture that is still waiting for the result.</remarks>
 	public abstract Stream ApplyPhotoEffect(Stream photo);
 
-	internal async Task<Stream> ApplyPhotoEffectAsync(Stream photo, CancellationToken token)
+	/// <summary>Creates the photo transformation for a capture as it starts.</summary>
+	/// <remarks>Override to snapshot mutable settings before the shutter. The returned callback is invoked
+	/// on a background thread with the same stream ownership contract as <see cref="ApplyPhotoEffect"/>.</remarks>
+	protected internal virtual Func<Stream, Stream> CreatePhotoEffect() => ApplyPhotoEffect;
+
+	internal async Task<Stream> ApplyPhotoEffectAsync(Func<Stream, Stream> applyPhotoEffect, Stream photo, CancellationToken token)
 	{
 		await photoEffectSemaphore.WaitAsync(token).ConfigureAwait(false);
 		try
 		{
-			return await Task.Run(() => ApplyPhotoEffect(photo), token).ConfigureAwait(false);
+			return await Task.Run(() => applyPhotoEffect(photo), token).ConfigureAwait(false);
 		}
 		finally
 		{

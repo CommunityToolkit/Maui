@@ -76,6 +76,7 @@ partial class CameraManager
 	readonly SemaphoreSlim cameraPreviewSemaphoreSlim = new(1, 1);
 
 	NativePlatformCameraPreviewView? previewView;
+	IDisposable? liveEffectPreview;
 	IExecutorService? cameraExecutor;
 	IExecutorService? frameAnalysisExecutor;
 	PlatformCameraScenario? activeScenario;
@@ -515,7 +516,15 @@ partial class CameraManager
 			return;
 		}
 
-		BindSession(sessionMode ?? currentSessionMode, cameraSelector);
+		try
+		{
+			BindSession(sessionMode ?? currentSessionMode, cameraSelector);
+		}
+		catch
+		{
+			DetachLiveEffectPreview();
+			throw;
+		}
 	}
 
 	void BindSession(CaptureSessionMode sessionMode, CameraSelector cameraSelector)
@@ -530,12 +539,14 @@ partial class CameraManager
 			if (videoCapture is not null)
 			{
 				UnbindUseCases();
+				AttachLiveEffectPreview();
 				OnCameraBound(BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture, videoCapture));
 			}
 			return;
 		}
 
 		UnbindUseCases();
+		AttachLiveEffectPreview();
 		var scenario = cameraView.Scenario;
 
 		// CameraX cannot guarantee a session with preview, still capture, video and analysis together.
@@ -568,6 +579,41 @@ partial class CameraManager
 		}
 
 		OnCameraBound(BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture));
+	}
+
+	void AttachLiveEffectPreview()
+	{
+		if (cameraView.Scenario is not LiveCameraEffectScenario scenario)
+		{
+			return;
+		}
+
+		if (!OperatingSystem.IsAndroidVersionAtLeast(31) || isPreviewViewOfTheApp || previewView is null)
+		{
+			cameraView.OnErrorOccurred(new CameraException("Live camera effects require Android 12 or later and the default camera viewfinder."));
+			return;
+		}
+
+		try
+		{
+			liveEffectPreview = new LiveEffectPreview(previewView, scenario, cameraView.OnErrorOccurred);
+			cameraPreview?.SetSurfaceProvider(cameraExecutor, previewView.SurfaceProvider);
+		}
+		catch (System.Exception exception)
+		{
+			DetachLiveEffectPreview();
+			cameraView.OnErrorOccurred(exception);
+		}
+	}
+
+	void DetachLiveEffectPreview()
+	{
+		if (liveEffectPreview is IDisposable previewEffect)
+		{
+			liveEffectPreview = null;
+			previewEffect.Dispose();
+			cameraPreview?.SetSurfaceProvider(cameraExecutor, previewView?.SurfaceProvider);
+		}
 	}
 
 	void DetachScenario()
@@ -667,6 +713,7 @@ partial class CameraManager
 	{
 		UseCase[] useCases = [.. new UseCase?[] { cameraPreview, imageCapture, videoCapture }.OfType<UseCase>()];
 		processCameraProvider?.Unbind(useCases);
+		DetachLiveEffectPreview();
 		DetachScenario();
 	}
 

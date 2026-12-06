@@ -215,7 +215,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 	public Command<Stream> StartVideoRecordingCommand => (Command<Stream>)GetValue(StartVideoRecordingCommandProperty);
 
 	/// <summary>Gets or sets the scenario to use for camera analysis, effects, or platform-specific processing.</summary>
-	/// <remarks>Analysis and platform scenarios are configured when preview starts. To apply a change to those scenarios, restart preview.
+	/// <remarks>Analysis, platform and live effect scenarios are configured when preview starts. Restart preview to replace the active scenario.
 	/// A <see cref="CameraEffectScenario"/> is selected when a photo capture starts.
 	/// Frame delivery pauses during recording on Android and can pause on iOS 15. Analysis may be unavailable
 	/// when the selected camera or camera mode cannot provide an analysis stream.</remarks>
@@ -408,7 +408,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 		Stream processedImage;
 		try
 		{
-			processedImage = await effect.ApplyPhotoEffectAsync(imageData, token)
+			processedImage = await effect.ApplyPhotoEffectAsync(picture.ApplyEffect, imageData, token)
 				?? throw new CameraException("The camera effect did not return a photo.");
 		}
 		catch (Exception exception)
@@ -732,6 +732,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 		AnswerState state;
 
 		public CameraEffectScenario? Effect { get; } = effect;
+		public Func<Stream, Stream> ApplyEffect { get; } = effect?.CreatePhotoEffect() ?? (static photo => photo);
 		public bool ReturnsImage { get; } = returnsImage;
 		public CancellationToken Token { get; } = token;
 		public TaskCompletionSource<PictureOutcome> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
