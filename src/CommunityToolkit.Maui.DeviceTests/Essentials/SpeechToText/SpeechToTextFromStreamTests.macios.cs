@@ -13,6 +13,7 @@ using Speech;
 namespace CommunityToolkit.Maui.DeviceTests;
 
 // The Speech framework decodes the file; tests that need a recognition skip when the app is not authorized (headless Mac Catalyst) or the platform cannot recognize.
+// Every CI job declares OnlineSpeechRecognition missing, so CI never sends the audio to Apple's servers.
 // Run only these: pwsh eng/devices/ios.ps1 -Target buildAndTest -Project Maui -TestFilter 'Category=SpeechToTextFromStream'
 [Category(TestCategory.SpeechToTextFromStream)]
 [Collection(TestCollections.DisableParallelization)]
@@ -36,9 +37,9 @@ public sealed class SpeechToTextFromStreamTests
 	[InlineData("speech/short-speech.mp3", false)]
 	public async Task RecognizeAsyncTranscribesAFile(string assetName, bool isStreamSeekable)
 	{
+		RequireOnlineSpeechRecognition();
 		RequireAuthorization();
 		await using var speech = new SpeechToTextImplementation();
-		SkipWhenRecognizerIsUnavailable();
 		var temporaryFilesBefore = ListTemporaryFiles();
 		using var cancellation = new CancellationTokenSource(recognitionTimeout);
 
@@ -56,7 +57,7 @@ public sealed class SpeechToTextFromStreamTests
 				return recognitionResult;
 			});
 
-		SkipWhenThePlatformCannotRecognize(result);
+		SkipOrFailWhenThePlatformCannotRecognize(result, isOffline: false);
 		AssertContainsExpectedPhrase(result, assetName, isStreamSeekable, isOffline: false);
 		Assert.Equal(temporaryFilesBefore, ListTemporaryFiles());
 	}
@@ -85,7 +86,7 @@ public sealed class SpeechToTextFromStreamTests
 
 		var result = await speech.RecognizeAsync(stream, options, cancellation.Token);
 
-		SkipWhenThePlatformCannotRecognize(result);
+		SkipOrFailWhenThePlatformCannotRecognize(result, isOffline: true);
 		AssertContainsExpectedPhrase(result, assetName, isStreamSeekable: false, isOffline: true);
 	}
 
@@ -94,9 +95,9 @@ public sealed class SpeechToTextFromStreamTests
 	[InlineData(true)]
 	public async Task RecognizeAsyncReportsPartialResultsOnlyWhenAskedFor(bool shouldReportPartialResults)
 	{
+		RequireOnlineSpeechRecognition();
 		RequireAuthorization();
 		await using var speech = CreateSpeech(isOffline: false);
-		SkipWhenRecognizerIsUnavailable();
 		var partialResults = new List<string>();
 		speech.RecognitionResultUpdated += (_, args) =>
 		{
@@ -119,7 +120,7 @@ public sealed class SpeechToTextFromStreamTests
 			},
 			stream => speech.RecognizeAsync(stream, new SpeechToTextOptions { Culture = englishUnitedStates, ShouldReportPartialResults = shouldReportPartialResults }, cancellation.Token));
 
-		SkipWhenThePlatformCannotRecognize(result);
+		SkipOrFailWhenThePlatformCannotRecognize(result, isOffline: false);
 		result.EnsureSuccess();
 		string[] partialResultsAtReturn;
 		lock (partialResults)
@@ -193,7 +194,7 @@ public sealed class SpeechToTextFromStreamTests
 
 		var result = await speech.RecognizeAsync(stream, recognitionOptions, cancellation.Token);
 
-		SkipWhenThePlatformCannotRecognize(result);
+		SkipOrFailWhenThePlatformCannotRecognize(result, isOffline: true);
 		string[] partialResultsAtReturn;
 		lock (partialResults)
 		{
@@ -233,9 +234,9 @@ public sealed class SpeechToTextFromStreamTests
 	[Fact]
 	public async Task RecognizeAsyncStopsPromptlyAndRemovesItsTemporaryFileWhenCanceledDuringRecognition()
 	{
+		RequireOnlineSpeechRecognition();
 		RequireAuthorization();
 		await using var speech = new SpeechToTextImplementation();
-		SkipWhenRecognizerIsUnavailable();
 		var temporaryFilesBefore = ListTemporaryFiles();
 		using var cancellation = new CancellationTokenSource(recognitionTimeout);
 		var cancelTimestampSource = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -261,7 +262,7 @@ public sealed class SpeechToTextFromStreamTests
 		await Task.WhenAny(recognitionTask, cancelTimestampSource.Task);
 		if (!cancelTimestampSource.Task.IsCompleted)
 		{
-			SkipWhenThePlatformCannotRecognize(await recognitionTask);
+			SkipOrFailWhenThePlatformCannotRecognize(await recognitionTask, isOffline: false);
 		}
 
 		Skip.IfNot(cancelTimestampSource.Task.IsCompleted, "No partial result arrived before the recognition ended, so there was nothing to cancel during recognition.");
@@ -416,9 +417,9 @@ public sealed class SpeechToTextFromStreamTests
 	[InlineData("az-Latn-AZ")]
 	public async Task RecognizeAsyncIgnoresTheCurrentCulture(string cultureName)
 	{
+		RequireOnlineSpeechRecognition();
 		RequireAuthorization();
 		await using var speech = new SpeechToTextImplementation();
-		SkipWhenRecognizerIsUnavailable();
 		var originalCulture = CultureInfo.CurrentCulture;
 		var originalUiCulture = CultureInfo.CurrentUICulture;
 		using var cancellation = new CancellationTokenSource(recognitionTimeout);
@@ -430,7 +431,7 @@ public sealed class SpeechToTextFromStreamTests
 				() => OpenAssetAsync("speech/short-speech-16k-mono.wav", isStreamSeekable: true),
 				stream => speech.RecognizeAsync(stream, options, cancellation.Token));
 
-			SkipWhenThePlatformCannotRecognize(result);
+			SkipOrFailWhenThePlatformCannotRecognize(result, isOffline: false);
 			AssertContainsExpectedPhrase(result, "speech/short-speech-16k-mono.wav", isStreamSeekable: true, isOffline: false);
 		}
 		finally
@@ -473,25 +474,25 @@ public sealed class SpeechToTextFromStreamTests
 	[InlineData("en-DE")]
 	public async Task RecognizeAsyncTranscribesAFileForACultureThatAppleMapsToASupportedLocale(string cultureName)
 	{
+		RequireOnlineSpeechRecognition();
 		RequireAuthorization();
 		await using var speech = new SpeechToTextImplementation();
-		SkipWhenRecognizerIsUnavailable();
 		using var cancellation = new CancellationTokenSource(recognitionTimeout);
 
 		var result = await RecognizeWithOneRetryOnASimulatorAsync(
 			() => OpenAssetAsync("speech/short-speech-16k-mono.wav", isStreamSeekable: true),
 			stream => speech.RecognizeAsync(stream, new SpeechToTextOptions { Culture = new CultureInfo(cultureName) }, cancellation.Token));
 
-		SkipWhenThePlatformCannotRecognize(result);
+		SkipOrFailWhenThePlatformCannotRecognize(result, isOffline: false);
 		AssertContainsExpectedPhrase(result, "speech/short-speech-16k-mono.wav", isStreamSeekable: true, isOffline: false);
 	}
 
 	[Fact]
 	public async Task RecognizeAsyncReadsASeekableStreamFromItsBeginningAndLeavesItOpen()
 	{
+		RequireOnlineSpeechRecognition();
 		RequireAuthorization();
 		await using var speech = new SpeechToTextImplementation();
-		SkipWhenRecognizerIsUnavailable();
 		using var cancellation = new CancellationTokenSource(recognitionTimeout);
 
 		var result = await RecognizeWithOneRetryOnASimulatorAsync(
@@ -508,7 +509,7 @@ public sealed class SpeechToTextFromStreamTests
 				return recognitionResult;
 			});
 
-		SkipWhenThePlatformCannotRecognize(result);
+		SkipOrFailWhenThePlatformCannotRecognize(result, isOffline: false);
 		AssertContainsExpectedPhrase(result, "speech/short-speech-16k-mono.wav", isStreamSeekable: true, isOffline: false);
 	}
 
@@ -516,7 +517,14 @@ public sealed class SpeechToTextFromStreamTests
 	[MemberData(nameof(OnlineAndOffline))]
 	public async Task StaticRecognizeAsyncTranscribesAFile(bool isOffline)
 	{
-		SkipWhenRecognizerIsUnavailable();
+		if (isOffline)
+		{
+			SkipWhenRecognizerIsUnavailable();
+		}
+		else
+		{
+			RequireOnlineSpeechRecognition();
+		}
 		using var cancellation = new CancellationTokenSource(recognitionTimeout);
 
 		if (isOffline && !SupportsOnDeviceRecognition())
@@ -545,7 +553,7 @@ public sealed class SpeechToTextFromStreamTests
 				stream => SpeechToText.RecognizeAsync(stream, options, cancellation.Token));
 		}
 
-		SkipWhenThePlatformCannotRecognize(result);
+		SkipOrFailWhenThePlatformCannotRecognize(result, isOffline: isOffline);
 		AssertContainsExpectedPhrase(result, "speech/short-speech-16k-mono.wav", isStreamSeekable: false, isOffline);
 	}
 
@@ -564,6 +572,14 @@ public sealed class SpeechToTextFromStreamTests
 		var status = SFSpeechRecognizer.AuthorizationStatus;
 		DeviceTestCapabilities.Require(DeviceTestCapabilities.SpeechRecognitionPermission, status is SFSpeechRecognizerAuthorizationStatus.Authorized,
 			$"{notAuthorizedReason} (status is {status}); the test never asks, because nobody can respond to a prompt in a headless run.");
+	}
+
+	// The online rows send the speech fixtures to Apple's servers: every CI job declares OnlineSpeechRecognition missing, because device tests on CI use no network (device-tests.instructions.md rule 12)
+	static void RequireOnlineSpeechRecognition()
+	{
+		DeviceTestCapabilities.SkipIfDeclaredMissing(DeviceTestCapabilities.OnlineSpeechRecognition);
+		using var recognizer = new SFSpeechRecognizer(NSLocale.FromLocaleIdentifier(englishUnitedStates.Name));
+		DeviceTestCapabilities.Require(DeviceTestCapabilities.OnlineSpeechRecognition, recognizer.Available, $"The {englishUnitedStates.Name} speech recognizer is unavailable on this device (SFSpeechRecognizer.Available is false).");
 	}
 
 	static void SkipWhenRecognizerIsUnavailable()
@@ -632,8 +648,9 @@ public sealed class SpeechToTextFromStreamTests
 		}
 	}
 
-	// Errors of the platform that mean that this device cannot recognize right now, not that the toolkit is wrong. Any other error fails the test.
-	static void SkipWhenThePlatformCannotRecognize(SpeechToTextResult result)
+	// Errors of the platform that mean that this device cannot recognize right now, not that the toolkit is wrong. Any other error fails the test;
+	// a run that requires OnlineSpeechRecognition also fails an online row without a network
+	static void SkipOrFailWhenThePlatformCannotRecognize(SpeechToTextResult result, bool isOffline)
 	{
 		if (result.IsSuccessful || result.Exception is not NSErrorException { Error: var error })
 		{
@@ -644,7 +661,16 @@ public sealed class SpeechToTextFromStreamTests
 
 		var isNotConnected = string.Equals(error.Domain, "NSURLErrorDomain", StringComparison.Ordinal) && error.Code == -1009;
 		var isSimulatorModelAssetMissing = DeviceInfo.Current.DeviceType is DeviceType.Virtual && string.Equals(error.Domain, "kLSRErrorDomain", StringComparison.Ordinal) && error.Code == 300;
-		Skip.If(isNotConnected, $"The recognition service has no network on this device (NSURLErrorDomain {error.Code}).");
+		var notConnectedReason = $"The recognition service has no network on this device (NSURLErrorDomain {error.Code}).";
+		if (isOffline)
+		{
+			Skip.If(isNotConnected, notConnectedReason);
+		}
+		else
+		{
+			DeviceTestCapabilities.Require(DeviceTestCapabilities.OnlineSpeechRecognition, !isNotConnected, notConnectedReason);
+		}
+
 		Skip.If(isSimulatorModelAssetMissing, "The simulator could not load its on-device speech model asset (kLSRErrorDomain 300), which the framework uses for online requests too once the simulator reports on-device support; a real device must not fail on it.");
 	}
 

@@ -49,7 +49,7 @@ CommunityToolkit.Maui.DeviceTests/
   class that several features' tests share stays in the folder of the feature it was written for (`StatusBarTestBase` in
   `Behaviors/StatusBar`); helpers that tests of several folders use are at the app root (`VisualBehaviorHelpers.cs`).
   Files added under `Resources/Images` and `Resources/Raw` are packaged without editing the `.csproj`. Keep assets small and
-  local: tests never use the network. The one exception is the online `SpeechToTextFromStream` rows on Android, iOS and Mac Catalyst: they send the fixtures to the platform's speech service, because no local recognizer can test the online path. They skip only without a network, so a service outage fails them.
+  local: tests never use the network.
 - **Speech fixtures** (`Resources/Raw/speech`) are cut from the public-domain LibriVox recording of *Walden* by Henry David Thoreau, read by Nick Bulka, section 05 "Economy (Part 5)" (https://librivox.org/walden-version-2-by-henry-david-thoreau/, https://archive.org/details/walden_version_2_nb_1501_librivox).
   - `short-speech-16k-mono.wav`: 7 s, "This LibriVox recording is in the public domain. Walden, by Henry David Thoreau.", 16 kHz mono 16-bit PCM.
   - `short-speech-aac.m4a`: the same clip as mono AAC, 22.05 kHz, 32 kbps.

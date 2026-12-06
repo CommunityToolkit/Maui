@@ -203,7 +203,7 @@ If you ran an earlier version of the test apps on this simulator, the old bundle
 
 ### Android: the emulator needs the cameras that CI gives it
 
-`android.ps1`, and so `run.ps1`, boots an AVD with both cameras emulated (`-camera-front emulated`), because an AVD that `avdmanager` creates has no front camera, and the tests of two cameras skip without one. An emulator that you start yourself needs the same options. The on-device speech tests can wait 30 seconds for each question on an emulator whose recognizer never answers, which the CI skips with `OnDeviceSpeech`; skip them the same way with `-SkipCapabilities OnDeviceSpeech`. See [Capability declarations](README.md#capability-declarations).
+`android.ps1`, and so `run.ps1`, boots an AVD with both cameras emulated (`-camera-front emulated`), because an AVD that `avdmanager` creates has no front camera, and the tests of two cameras skip without one. An emulator that you start yourself needs the same options. The on-device speech tests can wait 30 seconds for each question on an emulator whose recognizer never responds, which the CI skips with `OnDeviceSpeech`; skip them the same way with `-SkipCapabilities OnDeviceSpeech`. To run without the network, as the CI does, also declare the online speech rows missing: `-SkipCapabilities OnDeviceSpeech,OnlineSpeechRecognition` (on iOS and Mac Catalyst, `-SkipCapabilities OnlineSpeechRecognition`); `-RequireCapabilities OnlineSpeechRecognition` makes them fail instead of skip when the speech service cannot be reached. See [Capability declarations](README.md#capability-declarations).
 
 ### Android: the emulator's hardware video decoder
 

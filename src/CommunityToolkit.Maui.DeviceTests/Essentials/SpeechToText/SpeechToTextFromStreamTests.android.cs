@@ -10,6 +10,7 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 // The Google recognition service decodes nothing itself: the toolkit decodes the file and feeds the service through a pipe. These tests
 // run the real service, so they skip when the device has none, and when it has no network (the default service is a network service).
+// Every CI job declares OnlineSpeechRecognition missing, so CI never sends the audio to Google's service.
 [Category(TestCategory.SpeechToTextFromStream)]
 [Collection(TestCollections.PermanentAndroidGrants)]
 public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBase
@@ -63,14 +64,14 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 			return;
 		}
 
-		SkipUnlessOnlineRecognitionIsPossible();
+		RequireOnlineSpeechRecognition();
 		using var cancellation = new CancellationTokenSource(recognitionTimeout);
 		await using var stream = await OpenAssetAsync(assetName, isStreamSeekable);
 		Assert.Equal(isStreamSeekable, stream.CanSeek);
 
 		var result = await SpeechToText.Default.RecognizeAsync(stream, options, cancellation.Token);
 
-		SkipWhenTheServiceHasNoNetwork(result);
+		SkipOrFailWhenTheServiceHasNoNetwork(result, isOffline: false);
 		AssertContainsExpectedPhrase(result, assetName, isStreamSeekable, isOffline: false);
 	}
 
@@ -103,7 +104,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 	{
 		SetupBuilder();
 		Skip.IfNot(IsAndroid13OrNewer, "File recognition needs Android 13.");
-		SkipUnlessOnlineRecognitionIsPossible();
+		RequireOnlineSpeechRecognition();
 		await using var speech = new SpeechToTextImplementation();
 		var partialResultCount = 0;
 		EventHandler<SpeechToTextRecognitionResultUpdatedEventArgs> countPartialResult = (_, _) => Interlocked.Increment(ref partialResultCount);
@@ -113,7 +114,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 
 		var result = await speech.RecognizeAsync(stream, new SpeechToTextOptions { Culture = englishUnitedStates, ShouldReportPartialResults = shouldReportPartialResults }, cancellation.Token);
 
-		SkipWhenTheServiceHasNoNetwork(result);
+		SkipOrFailWhenTheServiceHasNoNetwork(result, isOffline: false);
 		result.EnsureSuccess();
 		var partialResultCountAtReturn = Volatile.Read(ref partialResultCount);
 		await WaitForQueuedRecognitionCallbacksAsync();
@@ -195,7 +196,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 	{
 		SetupBuilder();
 		Skip.IfNot(IsAndroid13OrNewer, "File recognition needs Android 13.");
-		SkipUnlessOnlineRecognitionIsPossible();
+		RequireOnlineSpeechRecognition();
 		await using var speech = new SpeechToTextImplementation();
 
 		// A non-seekable stream is copied in managed code that observes the token, so the first call can be canceled while it waits for the gate
@@ -214,7 +215,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 
 			gatedStream.Release();
 			var firstCallResult = await firstCallTask;
-			SkipWhenTheServiceHasNoNetwork(firstCallResult);
+			SkipOrFailWhenTheServiceHasNoNetwork(firstCallResult, isOffline: false);
 			AssertContainsExpectedPhrase(firstCallResult, shortWavAsset, isStreamSeekable: false, isOffline: false);
 
 			await using var thirdStream = await OpenAssetAsync(shortWavAsset, isStreamSeekable: false);
@@ -232,6 +233,43 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		}
 	}
 
+	// The first call waits inside its copy of the stream, before any recognizer exists, and is canceled there: this row needs no network, so it runs on CI
+	[Fact]
+	public async Task RecognizeAsyncFaultsWithInvalidOperationExceptionWhileAnotherStreamIsCopied()
+	{
+		SetupBuilder();
+		Skip.IfNot(IsAndroid13OrNewer, "The stream is read after the Android version check.");
+		Skip.IfNot(IsRecognitionAvailable, "Needs a speech recognition service on the device.");
+		await using var speech = new SpeechToTextImplementation();
+		var temporaryFilesBefore = ListTemporaryAudioFiles();
+
+		await using var gatedStream = new GatedStream(await OpenAssetAsync(shortWavAsset, isStreamSeekable: false));
+		using var firstCallCancellation = new CancellationTokenSource(recognitionTimeout);
+		Task<SpeechToTextResult>? firstCallTask = null;
+		try
+		{
+			firstCallTask = speech.RecognizeAsync(gatedStream, options, firstCallCancellation.Token);
+			await gatedStream.ReadStartedTask.WaitAsync(TimeSpan.FromSeconds(30));
+			using var secondStream = new MemoryStream();
+
+			await Assert.ThrowsAsync<InvalidOperationException>(() => speech.RecognizeAsync(secondStream, options));
+			await Assert.ThrowsAsync<InvalidOperationException>(() => InvokeOnMainThreadAsync(() => speech.StartListenAsync(options)));
+
+			await firstCallCancellation.CancelAsync();
+			var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstCallTask);
+			Assert.Equal(firstCallCancellation.Token, exception.CancellationToken);
+			Assert.Equal(temporaryFilesBefore, ListTemporaryAudioFiles());
+		}
+		finally
+		{
+			await firstCallCancellation.CancelAsync();
+			if (firstCallTask is not null)
+			{
+				await Record.ExceptionAsync(() => firstCallTask);
+			}
+		}
+	}
+
 	// The service falls back to another language and reports no error for a culture it does not know (measured on API 33 and 35)
 	[Theory]
 	[InlineData("fo-FO")]
@@ -240,13 +278,13 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 	{
 		SetupBuilder();
 		Skip.IfNot(IsAndroid13OrNewer, "File recognition needs Android 13.");
-		SkipUnlessOnlineRecognitionIsPossible();
+		RequireOnlineSpeechRecognition();
 		using var cancellation = new CancellationTokenSource(recognitionTimeout);
 		await using var stream = await OpenAssetAsync(shortWavAsset, isStreamSeekable: false);
 
 		var result = await SpeechToText.Default.RecognizeAsync(stream, new SpeechToTextOptions { Culture = new CultureInfo(cultureName) }, cancellation.Token);
 
-		SkipWhenTheServiceHasNoNetwork(result);
+		SkipOrFailWhenTheServiceHasNoNetwork(result, isOffline: false);
 		AssertContainsExpectedPhrase(result, shortWavAsset, isStreamSeekable: false, isOffline: false);
 	}
 
@@ -303,7 +341,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		else
 		{
 			Skip.IfNot(IsAndroid13OrNewer, "File recognition needs Android 13.");
-			SkipUnlessOnlineRecognitionIsPossible();
+			RequireOnlineSpeechRecognition();
 		}
 
 		await using ISpeechToText speech = isOffline ? new OfflineSpeechToTextImplementation() : new SpeechToTextImplementation();
@@ -314,7 +352,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		using var cancellation = new CancellationTokenSource(recognitionTimeout);
 		await using var stream = await OpenAssetAsync(shortWavAsset, isStreamSeekable: false);
 		var result = await speech.RecognizeAsync(stream, options, cancellation.Token);
-		SkipWhenTheServiceHasNoNetwork(result);
+		SkipOrFailWhenTheServiceHasNoNetwork(result, isOffline: isOffline);
 		AssertContainsExpectedPhrase(result, shortWavAsset, isStreamSeekable: false, isOffline);
 	}
 
@@ -323,7 +361,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 	{
 		SetupBuilder();
 		Skip.IfNot(IsAndroid13OrNewer, "File recognition needs Android 13.");
-		SkipUnlessOnlineRecognitionIsPossible();
+		RequireOnlineSpeechRecognition();
 		await using var speech = new SpeechToTextImplementation();
 		var temporaryFilesBefore = ListTemporaryAudioFiles();
 
@@ -331,18 +369,8 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		{
 			await using var stream = await OpenAssetAsync(shortWavAsset, isStreamSeekable: false);
 			var result = await speech.RecognizeAsync(stream, options, cancellation.Token);
-			SkipWhenTheServiceHasNoNetwork(result);
+			SkipOrFailWhenTheServiceHasNoNetwork(result, isOffline: false);
 			result.EnsureSuccess();
-		}
-
-		Assert.Equal(temporaryFilesBefore, ListTemporaryAudioFiles());
-
-		await using (var undecodableStream = new NonSeekableStream(Encoding.UTF8.GetBytes("This is text, not audio.")))
-		{
-			var undecodableResult = await speech.RecognizeAsync(undecodableStream, options);
-
-			Assert.False(undecodableResult.IsSuccessful);
-			Assert.IsType<NotSupportedException>(undecodableResult.Exception);
 		}
 
 		Assert.Equal(temporaryFilesBefore, ListTemporaryAudioFiles());
@@ -353,18 +381,38 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 	}
 
 	[Fact]
+	public async Task RecognizeAsyncDeletesItsTemporaryFileForAudioThatCannotBeDecoded()
+	{
+		SetupBuilder();
+		Skip.IfNot(IsAndroid13OrNewer, "The audio is checked after the Android version.");
+		Skip.IfNot(IsRecognitionAvailable, "Needs a speech recognition service on the device.");
+		await using var speech = new SpeechToTextImplementation();
+		var temporaryFilesBefore = ListTemporaryAudioFiles();
+
+		await using (var undecodableStream = new NonSeekableStream(Encoding.UTF8.GetBytes("This is text, not audio.")))
+		{
+			var result = await speech.RecognizeAsync(undecodableStream, options);
+
+			Assert.False(result.IsSuccessful);
+			Assert.IsType<NotSupportedException>(result.Exception);
+		}
+
+		Assert.Equal(temporaryFilesBefore, ListTemporaryAudioFiles());
+	}
+
+	[Fact]
 	public async Task RecognizeAsyncReadsASeekableStreamFromItsBeginningAndLeavesItOpen()
 	{
 		SetupBuilder();
 		Skip.IfNot(IsAndroid13OrNewer, "File recognition needs Android 13.");
-		SkipUnlessOnlineRecognitionIsPossible();
+		RequireOnlineSpeechRecognition();
 		using var cancellation = new CancellationTokenSource(recognitionTimeout);
 		await using var stream = await OpenAssetAsync(shortWavAsset, isStreamSeekable: true);
 		stream.Position = stream.Length / 2;
 
 		var result = await SpeechToText.Default.RecognizeAsync(stream, options, cancellation.Token);
 
-		SkipWhenTheServiceHasNoNetwork(result);
+		SkipOrFailWhenTheServiceHasNoNetwork(result, isOffline: false);
 		AssertContainsExpectedPhrase(result, shortWavAsset, isStreamSeekable: true, isOffline: false);
 		Assert.True(stream.CanRead, "The caller's stream must stay open.");
 	}
@@ -388,7 +436,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 			var result = await speech.RecognizeAsync(stream, new SpeechToTextOptions { Culture = englishUnitedStates, ShouldReportPartialResults = true }, cancellation.Token);
 
 			Log($"long audio offline={isOffline} outcome={(result.IsSuccessful ? "success" : "failed")} elapsed={Stopwatch.GetElapsedTime(startTimestamp).TotalSeconds:F1}s words={(result.IsSuccessful ? result.Text.Split(' ').Length : 0)} text='{(result.IsSuccessful ? result.Text : result.Exception.Message)}'");
-			SkipWhenTheServiceHasNoNetwork(result);
+			SkipOrFailWhenTheServiceHasNoNetwork(result, isOffline: isOffline);
 			result.EnsureSuccess();
 			Assert.Contains(firstPhraseOfLongAudio, result.Text, StringComparison.OrdinalIgnoreCase);
 			Assert.Contains(lastPhraseOfLongAudio, result.Text, StringComparison.OrdinalIgnoreCase);
@@ -456,7 +504,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 			{
 				var result = await speech.RecognizeAsync(stream, new SpeechToTextOptions { Culture = englishUnitedStates, ShouldReportPartialResults = true }, cancellation.Token);
 
-				SkipWhenTheServiceHasNoNetwork(result);
+				SkipOrFailWhenTheServiceHasNoNetwork(result, isOffline: isOffline);
 				await WaitForQueuedRecognitionCallbacksAsync();
 				var outcomeTimestamp = Interlocked.Read(ref stoppedSessionOutcomeTimestamp);
 				var firstPartialResultTimestamp = Interlocked.Read(ref firstStreamPartialResultTimestamp);
@@ -487,7 +535,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		using var cancellation = new CancellationTokenSource(recognitionTimeout);
 		await using var stream = await OpenAssetAsync(shortWavAsset, isStreamSeekable: true);
 		var result = await speech.RecognizeAsync(stream, options, cancellation.Token);
-		SkipWhenTheServiceHasNoNetwork(result);
+		SkipOrFailWhenTheServiceHasNoNetwork(result, isOffline: isOffline);
 		result.EnsureSuccess();
 
 		try
@@ -524,7 +572,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		else
 		{
 			Skip.IfNot(IsAndroid13OrNewer, "File recognition needs Android 13.");
-			SkipUnlessOnlineRecognitionIsPossible();
+			RequireOnlineSpeechRecognition();
 		}
 
 		using var cancellation = new CancellationTokenSource(recognitionTimeout);
@@ -534,7 +582,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 			? await OfflineSpeechToText.RecognizeAsync(stream, options, cancellation.Token)
 			: await SpeechToText.RecognizeAsync(stream, options, cancellation.Token);
 
-		SkipWhenTheServiceHasNoNetwork(result);
+		SkipOrFailWhenTheServiceHasNoNetwork(result, isOffline: isOffline);
 		AssertContainsExpectedPhrase(result, shortWavAsset, isStreamSeekable: true, isOffline);
 	}
 
@@ -559,7 +607,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 	{
 		SetupBuilder();
 		Skip.IfNot(IsAndroid13OrNewer, "File recognition needs Android 13.");
-		SkipUnlessOnlineRecognitionIsPossible();
+		RequireOnlineSpeechRecognition();
 		var originalCulture = CultureInfo.CurrentCulture;
 		var originalUiCulture = CultureInfo.CurrentUICulture;
 		using var cancellation = new CancellationTokenSource(recognitionTimeout);
@@ -570,7 +618,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 
 			var result = await SpeechToText.Default.RecognizeAsync(stream, options, cancellation.Token);
 
-			SkipWhenTheServiceHasNoNetwork(result);
+			SkipOrFailWhenTheServiceHasNoNetwork(result, isOffline: false);
 			AssertContainsExpectedPhrase(result, shortWavAsset, isStreamSeekable: true, isOffline: false);
 		}
 		finally
@@ -592,7 +640,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		else
 		{
 			Skip.IfNot(IsAndroid13OrNewer, "File recognition needs Android 13.");
-			SkipUnlessOnlineRecognitionIsPossible();
+			RequireOnlineSpeechRecognition();
 		}
 	}
 
@@ -626,9 +674,10 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		Assert.IsType<FeatureNotSupportedException>(result.Exception);
 	}
 
-	static void SkipUnlessOnlineRecognitionIsPossible()
+	// The online service sends the audio to Google's servers: every CI job declares OnlineSpeechRecognition missing, because device tests on CI use no network (device-tests.instructions.md rule 12)
+	static void RequireOnlineSpeechRecognition()
 	{
-		Skip.IfNot(IsRecognitionAvailable, "Needs a speech recognition service on the device.");
+		DeviceTestCapabilities.Require(DeviceTestCapabilities.OnlineSpeechRecognition, IsRecognitionAvailable, "Needs a speech recognition service on the device.");
 		AndroidRuntimePermissions.EnsureGranted(Android.Manifest.Permission.RecordAudio);
 	}
 
@@ -679,7 +728,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 
 		if (!canceledAtSource.Task.IsCompleted)
 		{
-			SkipWhenTheServiceHasNoNetwork(await recognitionTask);
+			SkipOrFailWhenTheServiceHasNoNetwork(await recognitionTask, isOffline: speech is OfflineSpeechToTextImplementation);
 		}
 
 		Assert.True(canceledAtSource.Task.IsCompleted, "The recognition ended before the cancel, so there was nothing to cancel during recognition.");
@@ -724,10 +773,20 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		}
 	}
 
-	// The Google service needs the network, and the emulators of this repository need -dns-server to have it.
-	// A network error on a validated network is the service failing, so the test must fail then.
-	static void SkipWhenTheServiceHasNoNetwork(SpeechToTextResult result) =>
-		Skip.If(!result.IsSuccessful && result.Exception.Message.Contains("Network", StringComparison.Ordinal) && !HasValidatedInternet(), "The recognition service has no network on this device.");
+	// The Google service needs the network, and the emulators of this repository need -dns-server to have it. A network error on a validated network
+	// is the service failing, so the test must fail then; a run that requires OnlineSpeechRecognition also fails an online row without a network
+	static void SkipOrFailWhenTheServiceHasNoNetwork(SpeechToTextResult result, bool isOffline)
+	{
+		const string noNetworkReason = "The recognition service has no network on this device.";
+		var hasNoNetwork = !result.IsSuccessful && result.Exception.Message.Contains("Network", StringComparison.Ordinal) && !HasValidatedInternet();
+		if (isOffline)
+		{
+			Skip.If(hasNoNetwork, noNetworkReason);
+			return;
+		}
+
+		DeviceTestCapabilities.Require(DeviceTestCapabilities.OnlineSpeechRecognition, !hasNoNetwork, noNetworkReason);
+	}
 
 	// MAUI's Connectivity reports Internet for any connected network; only Android's validation tells that DNS and the internet work
 	static bool HasValidatedInternet()
