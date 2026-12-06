@@ -1,0 +1,21 @@
+SqueezeNet 1.1 / ImageNet image classification
+
+Source: https://github.com/onnx/models/tree/main/validated/vision/classification/squeezenet
+Archive: https://media.githubusercontent.com/media/onnx/models/main/validated/vision/classification/squeezenet/model/squeezenet1.1-7.tar.gz
+Labels: https://raw.githubusercontent.com/onnx/models/main/validated/vision/classification/synset.txt
+License: Apache-2.0; see squeezenet-LICENSE.txt.
+
+squeezenet1.1.onnx is the unmodified model from the archive, copied from MauiOnnxDemo.
+imagenet-labels.txt contains one display label per line in zero-based output order.
+
+Input: float32 RGB NCHW [1, 3, 224, 224].
+Bilinear resize preserving aspect ratio with a 256-pixel short side,
+then center-crop to 224 x 224. Normalize RGB / 255 with mean
+(0.485, 0.456, 0.406) and standard deviation (0.229, 0.224, 0.225).
+Output: float32 [1, 1000] logits; the sample displays the highest-scoring
+label and its softmax probability, which is not a calibrated accuracy.
+
+The sample reads borrowed BGRA CameraFrame pixels directly, respecting row
+stride and reported rotation, without image encoding, decoding or SkiaSharp.
+CameraDetectionScenario serializes inference and drains frame callbacks
+before camera switching or classifier disposal. Only results reach the UI.

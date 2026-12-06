@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:BasePage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                xmlns:pages="clr-namespace:CommunityToolkit.Maui.Sample.Pages"
+                xmlns:viewModels="clr-namespace:CommunityToolkit.Maui.Sample.ViewModels.Views"
+                xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                x:Class="CommunityToolkit.Maui.Sample.Pages.Views.CameraViewWithImageClassificationPage"
+                x:TypeArguments="viewModels:CameraViewWithImageClassificationViewModel"
+                x:DataType="viewModels:CameraViewWithImageClassificationViewModel"
+                Title="CameraView with Image Classification"
+                Loaded="OnLoaded"
+                Unloaded="OnUnloaded">
+    <Grid BackgroundColor="{StaticResource Black}" IsClippedToBounds="True">
+        <toolkit:CameraView x:Name="Camera" />
+        <Label x:Name="PredictionLabel" Margin="16" Padding="12" FontSize="24"
+               HorizontalOptions="Center" VerticalOptions="Center" HorizontalTextAlignment="Center"
+               InputTransparent="True" IsVisible="False"
+               BackgroundColor="{StaticResource Black}" TextColor="{StaticResource Yellow100Accent}" />
+        <Grid Margin="8" ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalOptions="Start">
+            <Label x:Name="StatusLabel" Text="Starting camera..." Padding="6"
+                   HorizontalOptions="Start" VerticalOptions="Start" InputTransparent="True"
+                   BackgroundColor="{StaticResource Black}" TextColor="{StaticResource Yellow100Accent}"
+                   MaxLines="3" LineBreakMode="TailTruncation" />
+            <Picker x:Name="CameraPicker" Grid.Column="1"
+                    Title="Cameras" AutomationId="CamerasPicker"
+                    MaximumWidthRequest="160" VerticalOptions="Start" IsEnabled="False"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource AppBackgroundLightColor}, Dark={StaticResource AppBackgroundDarkColor}}"
+                    SelectedIndexChanged="OnCameraSelectedIndexChanged" />
+        </Grid>
+    </Grid>
+</pages:BasePage>

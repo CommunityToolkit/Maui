@@ -5,12 +5,19 @@ namespace CommunityToolkit.Maui.Sample.Pages.Views;
 static class CameraFrameModelInput
 {
 	public static void FillNormalizedRgb(CameraFrame frame, Span<float> pixels, int width, int height,
+		out int sourceWidth, out int sourceHeight, CancellationToken token) =>
+		FillNormalizedRgb(frame, pixels, width, height, false, out sourceWidth, out sourceHeight, token);
+
+	public static void FillImageNetRgb(CameraFrame frame, Span<float> pixels, CancellationToken token) =>
+		FillNormalizedRgb(frame, pixels, 224, 224, true, out _, out _, token);
+
+	static void FillNormalizedRgb(CameraFrame frame, Span<float> pixels, int width, int height, bool useCenterCrop,
 		out int sourceWidth, out int sourceHeight, CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
 		if (frame.Format != CameraFrameFormat.Bgra8888)
 		{
-			throw new NotSupportedException("Object detection requires BGRA camera frames.");
+			throw new NotSupportedException("Model inference requires BGRA camera frames.");
 		}
 
 		var rotation = frame.RotationDegrees ?? 0;
@@ -22,22 +29,30 @@ static class CameraFrameModelInput
 		sourceWidth = rotation is 90 or 270 ? frame.Height : frame.Width;
 		sourceHeight = rotation is 90 or 270 ? frame.Width : frame.Height;
 		var channelSize = checked(width * height);
-		// EfficientDet expects top-left alignment and mean-color padding, not a center crop.
-		pixels[..channelSize].Fill((124 / 255f - 0.485f) / 0.229f);
-		pixels.Slice(channelSize, channelSize).Fill((116 / 255f - 0.456f) / 0.224f);
-		pixels.Slice(2 * channelSize, channelSize).Fill((104 / 255f - 0.406f) / 0.225f);
-		var scale = Math.Min((double)width / sourceWidth, (double)height / sourceHeight);
-		var resizedWidth = Math.Max(1, (int)(sourceWidth * scale));
-		var resizedHeight = Math.Max(1, (int)(sourceHeight * scale));
-		for (var y = 0; y < resizedHeight; y++)
+		// ImageNet uses a 256-pixel short side and 224-pixel center crop; EfficientDet uses top-left placement and mean-color padding.
+		var scale = useCenterCrop
+			? Math.Max((double)width / sourceWidth, (double)height / sourceHeight) / 0.875
+			: Math.Min((double)width / sourceWidth, (double)height / sourceHeight);
+		var resizedWidth = Math.Max(1, useCenterCrop ? (int)Math.Round(sourceWidth * scale) : (int)(sourceWidth * scale));
+		var resizedHeight = Math.Max(1, useCenterCrop ? (int)Math.Round(sourceHeight * scale) : (int)(sourceHeight * scale));
+		var offsetX = useCenterCrop ? (resizedWidth - width) / 2 : 0;
+		var offsetY = useCenterCrop ? (resizedHeight - height) / 2 : 0;
+		if (!useCenterCrop)
+		{
+			pixels[..channelSize].Fill((124 / 255f - 0.485f) / 0.229f);
+			pixels.Slice(channelSize, channelSize).Fill((116 / 255f - 0.456f) / 0.224f);
+			pixels.Slice(2 * channelSize, channelSize).Fill((104 / 255f - 0.406f) / 0.225f);
+		}
+
+		for (var y = 0; y < (useCenterCrop ? height : resizedHeight); y++)
 		{
 			token.ThrowIfCancellationRequested();
-			var sourceY = Math.Clamp((y + 0.5) * sourceHeight / resizedHeight - 0.5, 0, sourceHeight - 1);
+			var sourceY = Math.Clamp((y + offsetY + 0.5) * sourceHeight / resizedHeight - 0.5, 0, sourceHeight - 1);
 			var y0 = (int)sourceY;
 			var y1 = Math.Min(y0 + 1, sourceHeight - 1);
-			for (var x = 0; x < resizedWidth; x++)
+			for (var x = 0; x < (useCenterCrop ? width : resizedWidth); x++)
 			{
-				var sourceX = Math.Clamp((x + 0.5) * sourceWidth / resizedWidth - 0.5, 0, sourceWidth - 1);
+				var sourceX = Math.Clamp((x + offsetX + 0.5) * sourceWidth / resizedWidth - 0.5, 0, sourceWidth - 1);
 				var x0 = (int)sourceX;
 				var x1 = Math.Min(x0 + 1, sourceWidth - 1);
 				var topLeft = GetPixelOffset(frame, rotation, x0, y0);
