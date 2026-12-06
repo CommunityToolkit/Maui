@@ -446,6 +446,11 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 			return null;
 		}
 
+		if (isReturnTypeChanged && !DoesEveryReturnedValueKeepItsType(callback.SemanticModel, symbol.ReturnType, body))
+		{
+			return null;
+		}
+
 		var usedNames = CallbackStubs.CollectIdentifierNames(method);
 		if (isBindableMissing && usedNames.Contains(delegateParameters[0].Name))
 		{
@@ -485,6 +490,49 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 
 		return retypedIndexes.Where(index => index + offset >= 1).All(index => AcceptsEveryValue(compilation, symbol.Parameters[index].Type, valueType))
 			&& (!isReturnTypeChanged || IsReturnedValueStoredAs(compilation, symbol.ReturnType, valueType));
+	}
+
+	// Returning object drops the declared return type as the target type, so 1 in a double method would box an int and new(4) would no longer compile.
+	static bool DoesEveryReturnedValueKeepItsType(SemanticModel semanticModel, ITypeSymbol returnType, SyntaxNode body)
+	{
+		var returnedExpressions = body is ArrowExpressionClauseSyntax arrow
+			? [arrow.Expression]
+			: body.DescendantNodes(static node => node is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax))
+				.OfType<ReturnStatementSyntax>()
+				.Select(static statement => statement.Expression)
+				.OfType<ExpressionSyntax>()
+				.ToList();
+
+		return returnedExpressions.All(expression => DoesReturnedValueKeepItsType(semanticModel, returnType, expression));
+	}
+
+	static bool DoesReturnedValueKeepItsType(SemanticModel semanticModel, ITypeSymbol returnType, ExpressionSyntax expression)
+	{
+		var unwrapped = expression;
+		while (unwrapped is ParenthesizedExpressionSyntax parenthesized)
+		{
+			unwrapped = parenthesized.Expression;
+		}
+
+		if (unwrapped is ImplicitObjectCreationExpressionSyntax or CollectionExpressionSyntax
+			|| unwrapped.IsKind(SyntaxKind.DefaultLiteralExpression))
+		{
+			return false;
+		}
+
+		var conversion = semanticModel.GetConversion(expression);
+		if (conversion.IsIdentity)
+		{
+			return true;
+		}
+
+		if (!IsNullableValueType(returnType) || returnType is not INamedTypeSymbol { TypeArguments.Length: 1 } nullable)
+		{
+			return false;
+		}
+
+		return conversion.IsNullLiteral
+			|| (conversion.IsNullable && SymbolEqualityComparer.Default.Equals(semanticModel.GetTypeInfo(expression).Type, nullable.TypeArguments[0]));
 	}
 
 	static bool AcceptsEveryValue(Compilation compilation, ITypeSymbol parameterType, ITypeSymbol valueType)

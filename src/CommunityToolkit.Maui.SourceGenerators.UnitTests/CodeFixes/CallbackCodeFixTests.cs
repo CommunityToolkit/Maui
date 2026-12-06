@@ -626,6 +626,42 @@ public class CallbackCodeFixTests
 			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
 		},
 		{
+			"return value that is already the property type stays valid",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", "DefaultValueCreatorMethodName", "nameof(CreateValue)"), "\n\tstatic double CreateValue(BindableObject bindable) => 1.0;\n", propertyType: "double"),
+			CreateRegularHost("DefaultValueCreatorMethodName = nameof(CreateValue)", "\n\tstatic object CreateValue(BindableObject bindable) => 1.0;\n", propertyType: "double"),
+			"Change 'CreateValue' to the signature of CreateDefaultValueDelegate"
+		},
+		{
+			"return value of a struct constructor call stays valid",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", "DefaultValueCreatorMethodName", "nameof(CreateValue)"), "\n\tstatic Microsoft.Maui.Thickness CreateValue(BindableObject bindable) => new Microsoft.Maui.Thickness(4);\n", propertyType: "Microsoft.Maui.Thickness"),
+			CreateRegularHost("DefaultValueCreatorMethodName = nameof(CreateValue)", "\n\tstatic object CreateValue(BindableObject bindable) => new Microsoft.Maui.Thickness(4);\n", propertyType: "Microsoft.Maui.Thickness"),
+			"Change 'CreateValue' to the signature of CreateDefaultValueDelegate"
+		},
+		{
+			"nested lambda that returns another type does not count",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", "DefaultValueCreatorMethodName", "nameof(CreateValue)"), "\n\tstatic double CreateValue(BindableObject bindable)\n\t{\n\t\tSystem.Func<int> count = () => { return 1; };\n\t\treturn count() + 0.5;\n\t}\n", propertyType: "double"),
+			CreateRegularHost("DefaultValueCreatorMethodName = nameof(CreateValue)", "\n\tstatic object CreateValue(BindableObject bindable)\n\t{\n\t\tSystem.Func<int> count = () => { return 1; };\n\t\treturn count() + 0.5;\n\t}\n", propertyType: "double"),
+			"Change 'CreateValue' to the signature of CreateDefaultValueDelegate"
+		},
+		{
+			"nullable creator that returns the underlying value",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", "DefaultValueCreatorMethodName", "nameof(CreateValue)"), "\n\tstatic int? CreateValue(BindableObject bindable) => 5;\n", propertyType: "int?"),
+			CreateRegularHost("DefaultValueCreatorMethodName = nameof(CreateValue)", "\n\tstatic object? CreateValue(BindableObject bindable) => 5;\n", propertyType: "int?"),
+			"Change 'CreateValue' to the signature of CreateDefaultValueDelegate"
+		},
+		{
+			"nullable creator that returns null",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", "DefaultValueCreatorMethodName", "nameof(CreateValue)"), "\n\tstatic int? CreateValue(BindableObject bindable) => null;\n", propertyType: "int?"),
+			CreateRegularHost("DefaultValueCreatorMethodName = nameof(CreateValue)", "\n\tstatic object? CreateValue(BindableObject bindable) => null;\n", propertyType: "int?"),
+			"Change 'CreateValue' to the signature of CreateDefaultValueDelegate"
+		},
+		{
+			"unchanged return type with retyped parameters",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", "CoerceValueMethodName", "nameof(Coerce)"), "\n\tstatic object Coerce(BindableObject bindable, string value) => value;\n"),
+			CreateRegularHost("CoerceValueMethodName = nameof(Coerce)", $"\n\tstatic object Coerce({valueParameters}) => ((string)value);\n"),
+			"Change 'Coerce' to the signature of CoerceValueDelegate"
+		},
+		{
 			"return type that is not object becomes object for an int property",
 			CreateRegularHost(CreateMarkedArgument("MCTSG012", "CoerceValueMethodName", "nameof(CoerceCount)"), "\n\tstatic int CoerceCount(BindableObject bindable, object value) => 1;\n", propertyType: "int"),
 			CreateRegularHost("CoerceValueMethodName = nameof(CoerceCount)", $"\n\tstatic object CoerceCount({valueParameters}) => 1;\n", propertyType: "int"),
@@ -710,6 +746,12 @@ public class CallbackCodeFixTests
 		{ "unnamed parameters", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string , string ) { }\n") },
 		{ "derived type parameters of a reference type property", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, Label oldValue, Label newValue) { }\n", propertyType: "View") },
 		{ "coerce that returns a nullable type for a non-nullable property", CreateRegularHost(CreateMarkedArgument("MCTSG012", "CoerceValueMethodName", "nameof(Coerce)"), "\n\tstatic int? Coerce(BindableObject bindable, object value) => 1;\n", propertyType: "int") },
+		{ "double creator that returns an int literal", CreateRegularHost(CreateMarkedArgument("MCTSG012", "DefaultValueCreatorMethodName", "nameof(CreateValue)"), "\n\tstatic double CreateValue(BindableObject bindable) => 1;\n", propertyType: "double") },
+		{ "double creator with a block body that returns an int literal", CreateRegularHost(CreateMarkedArgument("MCTSG012", "DefaultValueCreatorMethodName", "nameof(CreateValue)"), "\n\tstatic double CreateValue(BindableObject bindable)\n\t{\n\t\treturn 1;\n\t}\n", propertyType: "double") },
+		{ "double creator that returns a conditional with int arms", CreateRegularHost(CreateMarkedArgument("MCTSG012", "DefaultValueCreatorMethodName", "nameof(CreateValue)"), "\n\tstatic double CreateValue(BindableObject bindable) => bindable is null ? 1 : 2;\n", propertyType: "double") },
+		{ "struct creator that returns a target-typed new with arguments", CreateRegularHost(CreateMarkedArgument("MCTSG012", "DefaultValueCreatorMethodName", "nameof(CreateValue)"), "\n\tstatic Microsoft.Maui.Thickness CreateValue(BindableObject bindable) => new(4);\n", propertyType: "Microsoft.Maui.Thickness") },
+		{ "struct creator that returns a target-typed new", CreateRegularHost(CreateMarkedArgument("MCTSG012", "DefaultValueCreatorMethodName", "nameof(CreateValue)"), "\n\tstatic Microsoft.Maui.Thickness CreateValue(BindableObject bindable) => new();\n", propertyType: "Microsoft.Maui.Thickness") },
+		{ "struct creator that returns the default literal", CreateRegularHost(CreateMarkedArgument("MCTSG012", "DefaultValueCreatorMethodName", "nameof(CreateValue)"), "\n\tstatic Microsoft.Maui.Thickness CreateValue(BindableObject bindable) => default;\n", propertyType: "Microsoft.Maui.Thickness") },
 		{ "duplicate parameter names", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string oldValue) { }\n") },
 	};
 
