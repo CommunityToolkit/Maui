@@ -283,14 +283,14 @@ public partial class MaskedBehavior : BaseBehavior<InputView>, IDisposable
 		// The pass raised by writing this text returns early, so the text must already fit the mask
 		var maskedText = Mask is not null && text.Length > Mask.Length ? text.Remove(Mask.Length) : text;
 
-		var isKeptTextMissingTrailingFormatCharacters = areTrailingFormatCharactersKept && maskedText.Length > 0 && !maskedText.EndsWith(trailingFormatCharacters, StringComparison.Ordinal);
+		var areTrailingFormatCharactersAddedBack = areTrailingFormatCharactersKept && maskedText.Length > 0 && !maskedText.EndsWith(trailingFormatCharacters, StringComparison.Ordinal);
 		var textWithTrailingFormatCharacters = maskedText + trailingFormatCharacters;
 
 #if ANDROID
 		// Android puts the caret at the end on every write, so the next backspace would delete the trailing format characters instead of a digit
-		isKeptTextMissingTrailingFormatCharacters &= string.Equals(textWithTrailingFormatCharacters, incomingText, StringComparison.Ordinal);
+		areTrailingFormatCharactersAddedBack &= string.Equals(textWithTrailingFormatCharacters, incomingText, StringComparison.Ordinal);
 #endif
 
-		return isKeptTextMissingTrailingFormatCharacters ? textWithTrailingFormatCharacters : maskedText;
+		return areTrailingFormatCharactersAddedBack ? textWithTrailingFormatCharacters : maskedText;
 	}
 }
