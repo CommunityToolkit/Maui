@@ -37,6 +37,36 @@ public class AttachedAccessorDocumentationTests
 		Assert.Empty(setterDocumentation.Descendants("returns"));
 	}
 
+	public static TheoryData<string, string> ProseLinesThatLookLikeCode { get; } = new()
+	{
+		{ "BindablePropertyXmlDocumentation", "[0, 1]." },
+		{ "BindablePropertyXmlDocumentation", "[0, 1)." },
+		{ "GetterMethodXmlDocumentation", "#1 is the highest rank." },
+		{ "GetterMethodXmlDocumentation", "#512BD4 is the default." },
+		{ "SetterMethodXmlDocumentation", "[0, 1]." },
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(ProseLinesThatLookLikeCode))]
+	public void ProseLineStartingWithBracketOrHash_GetsDocumentationPrefixInsteadOfBeingPastedAsCode(string cultureName, string optionName, string proseLine)
+	{
+		var source = $$"""
+			using CommunityToolkit.Maui;
+
+			namespace Probe;
+
+			[AttachedBindableProperty<int>("A", {{optionName}} = "/// <summary>Doc</summary>\n{{proseLine}}")]
+			public static partial class Host { }
+			""";
+
+		GeneratedCodeCompilation.AssertCompilesCleanly(source, cultureName);
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+		var generated = Assert.Single(result.Sources, static generatedFile => generatedFile.Key.Contains("Host", StringComparison.Ordinal)).Value;
+		Assert.Contains($"/// {proseLine}", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain(result.Diagnostics, static diagnostic => diagnostic.Contains("MCTSG040", StringComparison.Ordinal));
+	}
+
 	static XElement ReadDocumentationAbove(string generated, string memberText)
 	{
 		var lines = generated.ReplaceLineEndings("\n").Split('\n');
