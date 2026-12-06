@@ -36,7 +36,7 @@ static class AndroidFileSpeechRecognition
 	static readonly TimeSpan supportCheckTimeout = TimeSpan.FromSeconds(30);
 	static readonly TimeSpan firstCallbackTimeout = TimeSpan.FromSeconds(2);
 
-	public static async Task<SpeechToTextResult> RecognizeAsync(System.IO.Stream stream, SpeechToTextOptions options, bool shouldRecognizeOnDevice, Action<string> reportPartialResult, CancellationToken cancellationToken)
+	public static async Task<SpeechToTextResult> RecognizeAsync(System.IO.Stream stream, SpeechToTextOptions options, bool shouldRecognizeOnDevice, Action<string> reportPartialResult, Action<SpeechRecognizer> keepRecognizer, Action releaseOlderSessions, CancellationToken cancellationToken)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 
@@ -62,11 +62,11 @@ static class AndroidFileSpeechRecognition
 			throw new FeatureNotSupportedException("Speech Recognition is not available on this device");
 		}
 
-		return await RecognizeCoreAsync(stream, options, shouldRecognizeOnDevice, reportPartialResult, cancellationToken).ConfigureAwait(false);
+		return await RecognizeCoreAsync(stream, options, shouldRecognizeOnDevice, reportPartialResult, keepRecognizer, releaseOlderSessions, cancellationToken).ConfigureAwait(false);
 	}
 
 	[SupportedOSPlatform("android33.0")]
-	static async Task<SpeechToTextResult> RecognizeCoreAsync(System.IO.Stream stream, SpeechToTextOptions options, bool shouldRecognizeOnDevice, Action<string> reportPartialResult, CancellationToken cancellationToken)
+	static async Task<SpeechToTextResult> RecognizeCoreAsync(System.IO.Stream stream, SpeechToTextOptions options, bool shouldRecognizeOnDevice, Action<string> reportPartialResult, Action<SpeechRecognizer> keepRecognizer, Action releaseOlderSessions, CancellationToken cancellationToken)
 	{
 		var languageTag = Java.Util.Locale.ForLanguageTag(options.Culture.Name).ToLanguageTag();
 
@@ -76,7 +76,7 @@ static class AndroidFileSpeechRecognition
 		using var sessionCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 		var outcomeSource = new TaskCompletionSource<SpeechToTextResult>(TaskCreationOptions.RunContinuationsAsynchronously);
 		var audioWriteProgress = new AudioWriteProgress();
-		var listener = new FileRecognitionListener(outcomeSource, languageTag, options.ShouldReportPartialResults ? reportPartialResult : null);
+		var listener = new FileRecognitionListener(outcomeSource, languageTag, options.ShouldReportPartialResults ? reportPartialResult : null, releaseOlderSessions);
 		ParcelFileDescriptor? readSide = null;
 		ParcelFileDescriptor? writeSide = null;
 		SpeechRecognizer? recognizer = null;
@@ -91,7 +91,7 @@ static class AndroidFileSpeechRecognition
 
 			try
 			{
-				recognizer = await MainThread.InvokeOnMainThreadAsync(() => StartRecognizerAsync(readSide, languageTag, options, shouldRecognizeOnDevice, listener, cancellationToken)).ConfigureAwait(false);
+				recognizer = await MainThread.InvokeOnMainThreadAsync(() => StartRecognizerAsync(readSide, languageTag, options, shouldRecognizeOnDevice, listener, keepRecognizer, cancellationToken)).ConfigureAwait(false);
 			}
 			catch (OnDeviceLanguageException exception)
 			{
@@ -127,7 +127,7 @@ static class AndroidFileSpeechRecognition
 			}
 
 			var hasServiceEndedSession = outcomeSource.Task.IsCompletedSuccessfully;
-			await MainThread.InvokeOnMainThreadAsync(() => ReleaseRecognizer(recognizer, listener, hasServiceEndedSession)).ConfigureAwait(false);
+			await MainThread.InvokeOnMainThreadAsync(() => ReleaseRecognizer(recognizer, listener, hasServiceEndedSession, keepRecognizer)).ConfigureAwait(false);
 
 			if (decoderTask is null)
 			{
@@ -143,7 +143,7 @@ static class AndroidFileSpeechRecognition
 	}
 
 	[SupportedOSPlatform("android33.0")]
-	static async Task<SpeechRecognizer> StartRecognizerAsync(ParcelFileDescriptor readSide, string languageTag, SpeechToTextOptions options, bool shouldRecognizeOnDevice, FileRecognitionListener listener, CancellationToken cancellationToken)
+	static async Task<SpeechRecognizer> StartRecognizerAsync(ParcelFileDescriptor readSide, string languageTag, SpeechToTextOptions options, bool shouldRecognizeOnDevice, FileRecognitionListener listener, Action<SpeechRecognizer> keepRecognizer, CancellationToken cancellationToken)
 	{
 		// SpeechRecognizer may only be created and used on the main thread
 		var recognizer = shouldRecognizeOnDevice && OperatingSystem.IsAndroidVersionAtLeast(34)
@@ -170,8 +170,8 @@ static class AndroidFileSpeechRecognition
 		}
 		catch
 		{
-			recognizer.Destroy();
-			recognizer.Dispose();
+			// No start reached the service, so the recognizer is kept like the one of a finished stream: destroying it could unbind the connection under the caller's next session
+			keepRecognizer(recognizer);
 			throw;
 		}
 	}
@@ -404,7 +404,7 @@ static class AndroidFileSpeechRecognition
 		}
 	}
 
-	static void ReleaseRecognizer(SpeechRecognizer? recognizer, FileRecognitionListener listener, bool hasServiceEndedSession)
+	static void ReleaseRecognizer(SpeechRecognizer? recognizer, FileRecognitionListener listener, bool hasServiceEndedSession, Action<SpeechRecognizer> keepRecognizer)
 	{
 		if (recognizer is null)
 		{
@@ -418,10 +418,8 @@ static class AndroidFileSpeechRecognition
 			recognizer.Cancel();
 		}
 
-		// The listener's Java peer is not disposed: before Android 15 Destroy() keeps messages already queued on the main looper, which
-		// attach the listener again and report ERROR_CLIENT to it, and a callback to a disposed peer ends the app. The GC frees the listener.
-		recognizer.Destroy();
-		recognizer.Dispose();
+		// Destroying it now would unbind the connection to the recognition service under the session that the caller starts next
+		keepRecognizer(recognizer);
 	}
 
 	sealed class OnDeviceLanguageException(Exception failure) : Exception(failure.Message, failure)
@@ -466,7 +464,7 @@ static class AndroidFileSpeechRecognition
 		}
 	}
 
-	sealed class FileRecognitionListener(TaskCompletionSource<SpeechToTextResult> outcomeSource, string languageTag, Action<string>? reportPartialResult) : Java.Lang.Object, IRecognitionListener
+	sealed class FileRecognitionListener(TaskCompletionSource<SpeechToTextResult> outcomeSource, string languageTag, Action<string>? reportPartialResult, Action releaseOlderSessions) : Java.Lang.Object, IRecognitionListener
 	{
 		readonly TaskCompletionSource firstCallbackSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -483,19 +481,19 @@ static class AndroidFileSpeechRecognition
 		// Callbacks still arrive after the call returned: before Android 15 Destroy() keeps the messages that are already queued
 		public void End() => hasEnded = true;
 
-		public void OnReadyForSpeech(Bundle? @params) => MarkCallbackReceived();
+		public void OnReadyForSpeech(Bundle? @params) => MarkProgressCallbackReceived();
 
-		public void OnBeginningOfSpeech() => MarkCallbackReceived();
+		public void OnBeginningOfSpeech() => MarkProgressCallbackReceived();
 
-		public void OnRmsChanged(float rmsdB) => MarkCallbackReceived();
+		public void OnRmsChanged(float rmsdB) => MarkProgressCallbackReceived();
 
-		public void OnBufferReceived(byte[]? buffer) => MarkCallbackReceived();
+		public void OnBufferReceived(byte[]? buffer) => MarkProgressCallbackReceived();
 
-		public void OnEndOfSpeech() => MarkCallbackReceived();
+		public void OnEndOfSpeech() => MarkProgressCallbackReceived();
 
-		public void OnEvent(int eventType, Bundle? @params) => MarkCallbackReceived();
+		public void OnEvent(int eventType, Bundle? @params) => MarkProgressCallbackReceived();
 
-		public void OnLanguageDetection(Bundle? results) => MarkCallbackReceived();
+		public void OnLanguageDetection(Bundle? results) => MarkProgressCallbackReceived();
 
 		public void OnError([GeneratedEnum] SpeechRecognizerError error)
 		{
@@ -506,7 +504,7 @@ static class AndroidFileSpeechRecognition
 
 		public void OnPartialResults(Bundle? partialResults)
 		{
-			MarkCallbackReceived();
+			MarkProgressCallbackReceived();
 
 			var partialResult = GetTopCandidate(partialResults);
 			if (hasEnded || partialResult is null)
@@ -520,7 +518,7 @@ static class AndroidFileSpeechRecognition
 
 		public void OnSegmentResults(Bundle? segmentResults)
 		{
-			MarkCallbackReceived();
+			MarkProgressCallbackReceived();
 
 			var segment = GetTopCandidate(segmentResults);
 			if (hasEnded || segment is null)
@@ -534,7 +532,7 @@ static class AndroidFileSpeechRecognition
 
 		public void OnEndOfSegmentedSession()
 		{
-			MarkCallbackReceived();
+			MarkProgressCallbackReceived();
 			End();
 			outcomeSource.TrySetResult(SpeechToTextResult.Success(transcript.Trim()));
 		}
@@ -543,7 +541,7 @@ static class AndroidFileSpeechRecognition
 		// segmentation puts the whole transcript in the last partial result and ends with OnResults.
 		public void OnResults(Bundle? results)
 		{
-			MarkCallbackReceived();
+			MarkProgressCallbackReceived();
 
 			if (hasReceivedSegment)
 			{
@@ -573,6 +571,18 @@ static class AndroidFileSpeechRecognition
 			}
 
 			return new Exception($"Failure in speech engine - {error}");
+		}
+
+		// The service has processed the stream's start by now, so the sessions that were set aside before it can be destroyed without unbinding the connection
+		// under it. A failure removes the stream's client first, and a late callback of a kept recognizer must not release anything.
+		void MarkProgressCallbackReceived()
+		{
+			MarkCallbackReceived();
+
+			if (!hasEnded)
+			{
+				releaseOlderSessions();
+			}
 		}
 
 		void MarkCallbackReceived()

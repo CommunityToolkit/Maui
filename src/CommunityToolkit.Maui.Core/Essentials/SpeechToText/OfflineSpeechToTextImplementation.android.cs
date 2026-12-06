@@ -16,12 +16,14 @@ namespace CommunityToolkit.Maui.Media;
 /// <inheritdoc />
 public sealed partial class OfflineSpeechToTextImplementation
 {
+	const int maxKeptStreamRecognizers = 2;
 	static readonly TimeSpan stoppedSessionOutcomeTimeout = TimeSpan.FromSeconds(10);
 
 	SpeechRecognizer? speechRecognizer;
 	SpeechRecognitionListener? listener;
 
-	// The recognizers of replaced sessions are destroyed once a newer session is in progress or ended (see SetPreviousSessionAside)
+	// The recognizers of replaced sessions are destroyed once a newer session is in progress or ended (see SetPreviousSessionAside).
+	// The recognizers of recognized streams have no listener: they are destroyed the same way.
 	readonly List<(SpeechRecognizer Recognizer, SpeechRecognitionListener? Listener)> replacedSessions = [];
 
 	// The outcome (onResults or onError) of a session also arrives after StopListening, and only the first one is reported
@@ -156,16 +158,8 @@ public sealed partial class OfflineSpeechToTextImplementation
 
 	async Task<SpeechToTextResult> InternalRecognizeAsync(System.IO.Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken)
 	{
-		try
-		{
-			await WaitForTheStoppedSessionToEndAsync(cancellationToken).ConfigureAwait(false);
-			return await AndroidFileSpeechRecognition.RecognizeAsync(stream, options, shouldRecognizeOnDevice: true, OnRecognitionResultUpdated, cancellationToken).ConfigureAwait(false);
-		}
-		finally
-		{
-			// No listening session can start while a stream is recognized, so the sessions set aside before or during the stream are released here
-			await MainThread.InvokeOnMainThreadAsync(ReleaseReplacedSessions).ConfigureAwait(false);
-		}
+		await WaitForTheStoppedSessionToEndAsync(cancellationToken).ConfigureAwait(false);
+		return await AndroidFileSpeechRecognition.RecognizeAsync(stream, options, shouldRecognizeOnDevice: true, OnRecognitionResultUpdated, KeepStreamRecognizer, ReleaseReplacedSessions, cancellationToken).ConfigureAwait(false);
 	}
 
 	// The recognition service runs one session per app (Android 13: the system's RemoteSpeechRecognitionService; Android 14+: the service's capacity),
@@ -285,6 +279,20 @@ public sealed partial class OfflineSpeechToTextImplementation
 		{
 			ReleaseReplacedSessions();
 		}
+	}
+
+	// A stream's recognizer is kept instead of destroyed: Android unbinds the connection to the recognition service when the last recognizer is destroyed,
+	// also under a session that has just connected to it, so the next session releases it once it is in progress (see OnRecognitionSessionInProgress)
+	void KeepStreamRecognizer(SpeechRecognizer recognizer)
+	{
+		// A recognizer that reaches this limit had no callback other than an error, so the service no longer holds it: destroying it is what the end of its stream would have done
+		if (replacedSessions.Count(session => session.Listener is null) >= maxKeptStreamRecognizers)
+		{
+			ReleaseSession(recognizer, null);
+			return;
+		}
+
+		replacedSessions.Add((recognizer, null));
 	}
 
 	void ReleaseReplacedSessions()
