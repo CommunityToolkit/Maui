@@ -28,12 +28,12 @@ public sealed partial class SpeechToTextFromStreamPermissionTests
 		var events = new SpeechEventRecorder(speech);
 
 		await RecognizeWithoutRecordAudioAsync(speech);
-		SpeechKeptRecognizerSupport.Observe("entries after the failed stream", await CountEntriesAsync(speech), 1, Stopwatch.GetElapsedTime(lastRecognizeAsyncReturnedTimestamp));
+		SpeechKeptRecognizerSupport.AssertObservedValue("entries after the failed stream", await CountEntriesAsync(speech), 1, Stopwatch.GetElapsedTime(lastRecognizeAsyncReturnedTimestamp));
 
 		await InvokeOnMainThreadAsync(() => speech.StartListenAsync(englishOptions)).WaitAsync(sessionOutcomeTimeout, CancellationToken.None);
 		await WaitForSessionOutcomeAsync(events);
 
-		SpeechKeptRecognizerSupport.Observe("entries after the listening session's outcome", await CountEntriesAsync(speech), 0);
+		SpeechKeptRecognizerSupport.AssertObservedValue("entries after the listening session's outcome", await CountEntriesAsync(speech), 0);
 		GC.KeepAlive(events);
 	}
 
@@ -46,7 +46,7 @@ public sealed partial class SpeechToTextFromStreamPermissionTests
 
 		await RecognizeWithAnUnsupportedCultureAsync(speech);
 
-		SpeechKeptRecognizerSupport.Observe("entries after the failed stream", await CountEntriesAsync(speech), 1, Stopwatch.GetElapsedTime(lastRecognizeAsyncReturnedTimestamp));
+		SpeechKeptRecognizerSupport.AssertObservedValue("entries after the failed stream", await CountEntriesAsync(speech), 1, Stopwatch.GetElapsedTime(lastRecognizeAsyncReturnedTimestamp));
 	}
 
 	[Fact]
@@ -60,7 +60,7 @@ public sealed partial class SpeechToTextFromStreamPermissionTests
 		await RecognizeWithAnUnsupportedCultureAsync(speech);
 		await RecognizeWithAnUnsupportedCultureAsync(speech);
 
-		SpeechKeptRecognizerSupport.Observe("entries after three failed streams", await CountEntriesAsync(speech), 2, Stopwatch.GetElapsedTime(lastRecognizeAsyncReturnedTimestamp));
+		SpeechKeptRecognizerSupport.AssertObservedValue("entries after three failed streams", await CountEntriesAsync(speech), 2, Stopwatch.GetElapsedTime(lastRecognizeAsyncReturnedTimestamp));
 	}
 
 	[Fact]
@@ -72,15 +72,15 @@ public sealed partial class SpeechToTextFromStreamPermissionTests
 		var events = new SpeechEventRecorder(speech);
 
 		await RecognizeWithoutRecordAudioAsync(speech);
-		SpeechKeptRecognizerSupport.Observe("entries after the failed stream", await CountEntriesAsync(speech), 1, Stopwatch.GetElapsedTime(lastRecognizeAsyncReturnedTimestamp));
+		SpeechKeptRecognizerSupport.AssertObservedValue("entries after the failed stream", await CountEntriesAsync(speech), 1, Stopwatch.GetElapsedTime(lastRecognizeAsyncReturnedTimestamp));
 
 		await Task.Delay(SpeechKeptRecognizerSupport.ReadIdleReleaseDelay() + SpeechKeptRecognizerSupport.IdleReleaseMargin);
-		SpeechKeptRecognizerSupport.Observe("entries after the idle delay", await CountEntriesAsync(speech), 0);
+		SpeechKeptRecognizerSupport.AssertObservedValue("entries after the idle delay", await CountEntriesAsync(speech), 0);
 
 		// An idle release that left its entries in the list would release them again when this session ends, and end the app with an ObjectDisposedException
 		await InvokeOnMainThreadAsync(() => speech.StartListenAsync(englishOptions)).WaitAsync(sessionOutcomeTimeout, CancellationToken.None);
 		await WaitForSessionOutcomeAsync(events);
-		SpeechKeptRecognizerSupport.Observe("entries after the next session's outcome", await CountEntriesAsync(speech), 0);
+		SpeechKeptRecognizerSupport.AssertObservedValue("entries after the next session's outcome", await CountEntriesAsync(speech), 0);
 		GC.KeepAlive(events);
 	}
 
@@ -96,21 +96,21 @@ public sealed partial class SpeechToTextFromStreamPermissionTests
 			var listener = (IRecognitionListener)SpeechKeptRecognizerSupport.CreateFileRecognitionListener(() => releaseCount++);
 
 			listener.OnRmsChanged(0);
-			SpeechKeptRecognizerSupport.Observe("releases after a progress callback", releaseCount, 1);
+			SpeechKeptRecognizerSupport.AssertObservedValue("releases after a progress callback", releaseCount, 1);
 
 			listener.OnError(SpeechRecognizerError.NoMatch);
-			SpeechKeptRecognizerSupport.Observe("releases after the error", releaseCount, 1);
+			SpeechKeptRecognizerSupport.AssertObservedValue("releases after the error", releaseCount, 1);
 
 			listener.OnRmsChanged(0);
 			listener.OnPartialResults(null);
 			listener.OnResults(null);
-			SpeechKeptRecognizerSupport.Observe("releases after callbacks of an ended listener", releaseCount, 1);
+			SpeechKeptRecognizerSupport.AssertObservedValue("releases after callbacks of an ended listener", releaseCount, 1);
 
 			var releaseCountOfHandedOverListener = 0;
 			var handedOverListener = (IRecognitionListener)SpeechKeptRecognizerSupport.CreateFileRecognitionListener(() => releaseCountOfHandedOverListener++);
 			SpeechKeptRecognizerSupport.EndFileRecognitionListener(handedOverListener);
 			handedOverListener.OnReadyForSpeech(null);
-			SpeechKeptRecognizerSupport.Observe("releases of a listener that was ended by the handover", releaseCountOfHandedOverListener, 0);
+			SpeechKeptRecognizerSupport.AssertObservedValue("releases of a listener that was ended by the handover", releaseCountOfHandedOverListener, 0);
 		});
 	}
 
@@ -130,7 +130,7 @@ public sealed partial class SpeechToTextFromStreamPermissionTests
 			return SpeechKeptRecognizerSupport.CountReplacedSessions(speech);
 		});
 
-		SpeechKeptRecognizerSupport.Observe("entries after an idle release while listening", countWhileListening, 1, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
+		SpeechKeptRecognizerSupport.AssertObservedValue("entries after an idle release while listening", countWhileListening, 1, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
 	}
 
 	[Fact]
@@ -143,7 +143,7 @@ public sealed partial class SpeechToTextFromStreamPermissionTests
 		await RecognizeWithoutRecordAudioAsync(speech);
 		var timestampOfLastRecognizeAsync = lastRecognizeAsyncReturnedTimestamp;
 
-		var countWhileStopping = await InvokeOnMainThreadAsync(async () =>
+		var stateWhileStopping = await InvokeOnMainThreadAsync(async () =>
 		{
 			await speech.StartListenAsync(englishOptions);
 			await speech.StopListenAsync();
@@ -151,10 +151,10 @@ public sealed partial class SpeechToTextFromStreamPermissionTests
 			return (Phase: SpeechKeptRecognizerSupport.GetListenerPhase(speech), Count: SpeechKeptRecognizerSupport.CountReplacedSessions(speech));
 		});
 
-		SpeechKeptRecognizerSupport.Observe("phase of the stopped session", countWhileStopping.Phase, "Stopping");
-		SpeechKeptRecognizerSupport.Observe("entries after an idle release while stopping", countWhileStopping.Count, 1, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
+		SpeechKeptRecognizerSupport.AssertObservedValue("phase of the stopped session", stateWhileStopping.Phase, "Stopping");
+		SpeechKeptRecognizerSupport.AssertObservedValue("entries after an idle release while stopping", stateWhileStopping.Count, 1, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
 		await WaitForSessionOutcomeAsync(events);
-		SpeechKeptRecognizerSupport.Observe("entries after the stopped session's outcome", await CountEntriesAsync(speech), 0);
+		SpeechKeptRecognizerSupport.AssertObservedValue("entries after the stopped session's outcome", await CountEntriesAsync(speech), 0);
 		GC.KeepAlive(events);
 	}
 
@@ -168,7 +168,7 @@ public sealed partial class SpeechToTextFromStreamPermissionTests
 		var timestampOfLastRecognizeAsync = lastRecognizeAsyncReturnedTimestamp;
 		Task? startTask = null;
 
-		var countWhileStarting = await InvokeOnMainThreadAsync(async () =>
+		var stateWhileStarting = await InvokeOnMainThreadAsync(async () =>
 		{
 			startTask = speech.StartListenAsync(englishOptions);
 			SpeechKeptRecognizerSupport.ReleaseWhenIdle(speech, SpeechKeptRecognizerSupport.GetIdleReleaseGeneration(speech));
@@ -177,8 +177,8 @@ public sealed partial class SpeechToTextFromStreamPermissionTests
 			return count;
 		});
 
-		SpeechKeptRecognizerSupport.Observe("phase of the starting session", countWhileStarting.Phase, "Starting");
-		SpeechKeptRecognizerSupport.Observe("entries after an idle release while starting", countWhileStarting.Count, 1, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
+		SpeechKeptRecognizerSupport.AssertObservedValue("phase of the starting session", stateWhileStarting.Phase, "Starting");
+		SpeechKeptRecognizerSupport.AssertObservedValue("entries after an idle release while starting", stateWhileStarting.Count, 1, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
 		await startTask!.WaitAsync(sessionOutcomeTimeout);
 	}
 
@@ -205,7 +205,7 @@ public sealed partial class SpeechToTextFromStreamPermissionTests
 				return SpeechKeptRecognizerSupport.CountReplacedSessions(speech);
 			});
 
-			SpeechKeptRecognizerSupport.Observe("entries after an idle release while a stream is recognized", countWhileRecognizing, 1, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
+			SpeechKeptRecognizerSupport.AssertObservedValue("entries after an idle release while a stream is recognized", countWhileRecognizing, 1, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
 		}
 		finally
 		{
@@ -237,8 +237,8 @@ public sealed partial class SpeechToTextFromStreamPermissionTests
 			return (countAfterStale, SpeechKeptRecognizerSupport.CountReplacedSessions(speech));
 		});
 
-		SpeechKeptRecognizerSupport.Observe("entries after an idle release of an earlier stream", countAfterStaleGeneration, countBefore, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
-		SpeechKeptRecognizerSupport.Observe("entries after the idle release of the latest stream", countAfterCurrentGeneration, 0);
+		SpeechKeptRecognizerSupport.AssertObservedValue("entries after an idle release of an earlier stream", countAfterStaleGeneration, countBefore, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
+		SpeechKeptRecognizerSupport.AssertObservedValue("entries after the idle release of the latest stream", countAfterCurrentGeneration, 0);
 	}
 
 	// A session that ended by itself stays the current listener, so an idle release that tested for any listener would never release after "dictate, then transcribe a file"
@@ -261,8 +261,8 @@ public sealed partial class SpeechToTextFromStreamPermissionTests
 			return (currentPhase, SpeechKeptRecognizerSupport.CountReplacedSessions(speech));
 		});
 
-		SpeechKeptRecognizerSupport.Observe("phase of the ended listener", phase, "Ended");
-		SpeechKeptRecognizerSupport.Observe("entries after an idle release when the listener has ended", countAfterRelease, 0, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
+		SpeechKeptRecognizerSupport.AssertObservedValue("phase of the ended listener", phase, "Ended");
+		SpeechKeptRecognizerSupport.AssertObservedValue("entries after an idle release when the listener has ended", countAfterRelease, 0, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
 		GC.KeepAlive(events);
 	}
 
