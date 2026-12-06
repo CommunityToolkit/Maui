@@ -428,7 +428,8 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 				// The on-device start waits for the service's reply to CheckRecognitionSupport, which the unbinding of a destroyed recognizer can lose; the dispose below then ends the pending start
 				await InvokeOnMainThreadAsync(async () =>
 				{
-					await speech.StartListenAsync(options);
+					// No partial results from the listening session, so every RecognitionResultUpdated after the stop is the stream's
+					await speech.StartListenAsync(new SpeechToTextOptions { Culture = englishUnitedStates, ShouldReportPartialResults = false });
 					await speech.StopListenAsync();
 					stopTimestamp = Stopwatch.GetTimestamp();
 					speech.RecognitionResultCompleted += recordCompletedOutcome;
