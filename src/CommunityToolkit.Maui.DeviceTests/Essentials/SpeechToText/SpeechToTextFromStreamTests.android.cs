@@ -13,7 +13,7 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // Every CI job declares OnlineSpeechRecognition missing, so CI never sends the audio to Google's service.
 [Category(TestCategory.SpeechToTextFromStream)]
 [Collection(TestCollections.PermanentAndroidGrants)]
-public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBase
+public sealed partial class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBase
 {
 	const string shortWavAsset = "speech/short-speech-16k-mono.wav";
 	const string shortAacAsset = "speech/short-speech-aac.m4a";
@@ -817,7 +817,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 	}
 
 	// Reads nothing until the test releases it, so a call stays inside its copy of the stream
-	sealed class GatedStream(Stream inner) : Stream
+	internal sealed class GatedStream(Stream inner) : Stream
 	{
 		readonly TaskCompletionSource readStartedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		readonly TaskCompletionSource releaseSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
