@@ -323,7 +323,7 @@ public class CallbackAnalyzerTests
 		Assert.Equal(isNonPartialRecord, result.AllDiagnostics.Any(static diagnostic => diagnostic.Id is nonPartialRecordHostId && diagnostic.Severity is DiagnosticSeverity.Info));
 	}
 
-	// 17.0.0 generated nothing for these, because its generators matched only class and property declarations. The generator still skips them, and a non-partial record's type-level attributes get MCTSG026 (Info).
+	// 17.0.0 generated nothing for these, because none of its generators matched a struct, record struct or record declaration, where a primary constructor's attributes sit. The generator still skips them, and a non-partial record's type-level attributes get MCTSG026 (Info).
 	public static TheoryData<string, bool> PrimaryConstructorSourcesTheGeneratorSkips => new()
 	{
 		{ CreatePrimaryConstructorSource("public partial struct Host()\n{\n}", "\"Typo\""), false },
