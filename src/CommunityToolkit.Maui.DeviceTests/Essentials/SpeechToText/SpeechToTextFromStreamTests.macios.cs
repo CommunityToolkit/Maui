@@ -339,8 +339,11 @@ public sealed class SpeechToTextFromStreamTests
 
 		var temporaryFilesBefore = ListTemporaryFiles();
 		using var stream = new MemoryStream(Encoding.UTF8.GetBytes("This is text, not audio."));
+		SpeechToTextResult? unexpectedResult = null;
 
-		await Assert.ThrowsAsync<NotSupportedException>(() => speech.RecognizeAsync(stream, options));
+		var exception = await Record.ExceptionAsync(async () => unexpectedResult = await speech.RecognizeAsync(stream, options));
+		SkipWhenAnUnexpectedResultShowsTheRecognizerBecameUnavailable(unexpectedResult);
+		Assert.IsType<NotSupportedException>(exception);
 
 		Assert.Equal(temporaryFilesBefore, ListTemporaryFiles());
 	}
@@ -380,14 +383,23 @@ public sealed class SpeechToTextFromStreamTests
 		using var firstCallCancellation = new CancellationTokenSource(recognitionTimeout);
 		using var secondStream = new MemoryStream();
 		var firstCallTask = speech.RecognizeAsync(blockedStream, options, firstCallCancellation.Token);
-		await blockedStream.ReadStartedTask.WaitAsync(TimeSpan.FromSeconds(30));
+		await Task.WhenAny(blockedStream.ReadStartedTask, firstCallTask).WaitAsync(TimeSpan.FromSeconds(30));
+		if (!blockedStream.ReadStartedTask.IsCompleted)
+		{
+			var firstCallResult = await firstCallTask;
+			SkipWhenTheRecognizerBecameUnavailable(firstCallResult);
+			Assert.Fail($"The first call ended before it read the stream: {(firstCallResult.IsSuccessful ? "success" : firstCallResult.Exception.GetType().Name)}.");
+		}
 
 		await Assert.ThrowsAsync<InvalidOperationException>(() => speech.RecognizeAsync(secondStream, options));
 
 		await firstCallCancellation.CancelAsync();
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstCallTask);
 		using var undecodableStream = new MemoryStream(Encoding.UTF8.GetBytes("This is text, not audio."));
-		await Assert.ThrowsAsync<NotSupportedException>(() => speech.RecognizeAsync(undecodableStream, options));
+		SpeechToTextResult? unexpectedResult = null;
+		var exception = await Record.ExceptionAsync(async () => unexpectedResult = await speech.RecognizeAsync(undecodableStream, options));
+		SkipWhenAnUnexpectedResultShowsTheRecognizerBecameUnavailable(unexpectedResult);
+		Assert.IsType<NotSupportedException>(exception);
 	}
 
 	[Theory]
@@ -433,7 +445,13 @@ public sealed class SpeechToTextFromStreamTests
 		await using var blockedStream = new BlockedStream();
 		using var recognitionCancellation = new CancellationTokenSource(recognitionTimeout);
 		var recognitionTask = speech.RecognizeAsync(blockedStream, options, recognitionCancellation.Token);
-		await blockedStream.ReadStartedTask.WaitAsync(TimeSpan.FromSeconds(30));
+		await Task.WhenAny(blockedStream.ReadStartedTask, recognitionTask).WaitAsync(TimeSpan.FromSeconds(30));
+		if (!blockedStream.ReadStartedTask.IsCompleted)
+		{
+			var recognitionResult = await recognitionTask;
+			SkipWhenTheRecognizerBecameUnavailable(recognitionResult);
+			Assert.Fail($"The recognition ended before it read the stream: {(recognitionResult.IsSuccessful ? "success" : recognitionResult.Exception.GetType().Name)}.");
+		}
 
 		await Assert.ThrowsAsync<InvalidOperationException>(() => speech.StartListenAsync(options));
 
@@ -541,6 +559,19 @@ public sealed class SpeechToTextFromStreamTests
 	{
 		using var recognizer = new SFSpeechRecognizer(NSLocale.FromLocaleIdentifier(englishUnitedStates.Name));
 		Skip.IfNot(recognizer.Available, $"The {englishUnitedStates.Name} speech recognizer is unavailable on this device (SFSpeechRecognizer.Available is false).");
+	}
+
+	// The recognizer can become unavailable between the test's check and the implementation's own check, as on the iOS 26.5 CI simulator
+	static void SkipWhenTheRecognizerBecameUnavailable(SpeechToTextResult result) =>
+		Skip.If(!result.IsSuccessful && result.Exception is InvalidOperationException,
+			$"The {englishUnitedStates.Name} speech recognizer became unavailable after the test checked it ({result.Exception?.Message}).");
+
+	static void SkipWhenAnUnexpectedResultShowsTheRecognizerBecameUnavailable(SpeechToTextResult? unexpectedResult)
+	{
+		if (unexpectedResult is SpeechToTextResult result)
+		{
+			SkipWhenTheRecognizerBecameUnavailable(result);
+		}
 	}
 
 	static bool SupportsOnDeviceRecognition()
