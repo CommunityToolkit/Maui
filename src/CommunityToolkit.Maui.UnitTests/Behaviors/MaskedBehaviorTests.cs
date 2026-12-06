@@ -120,7 +120,7 @@ public class MaskedBehaviorTests() : BaseBehaviorTest<MaskedBehavior, InputView>
 	}
 
 	[Fact]
-	public void HandlingTheSameTextChangeAgainKeepsTheDeletedTrailingFormatCharacter()
+	public void HandlingTheSameTextChangeAgainKeepsTheTrailingFormatCharacterDeleted()
 	{
 		var maskedBehavior = new MaskedBehaviorThatHandlesTheTextChangeAgain { Mask = "XX)" };
 		var entry = new Entry
