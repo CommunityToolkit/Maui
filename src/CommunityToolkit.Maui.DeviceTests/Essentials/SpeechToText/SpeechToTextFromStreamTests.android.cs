@@ -34,6 +34,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 	static readonly TimeSpan timeBeforeTheCancelOfAnOnDeviceRecognition = TimeSpan.FromSeconds(3);
 	static readonly TimeSpan queuedCallbacksTimeout = TimeSpan.FromSeconds(10);
 	static readonly TimeSpan sessionRejectionWindow = TimeSpan.FromSeconds(2);
+	static readonly TimeSpan listeningStartTimeout = TimeSpan.FromSeconds(30);
 	static readonly CultureInfo englishUnitedStates = new(onDeviceLanguage);
 	static readonly SpeechToTextOptions options = new() { Culture = englishUnitedStates };
 
@@ -369,10 +370,10 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		ISpeechToText speech = isOffline ? OfflineSpeechToText.Default : SpeechToText.Default;
 		string? lastPartialResult = null;
 		EventHandler<SpeechToTextRecognitionResultUpdatedEventArgs> storeLastPartialResult = (_, e) => Volatile.Write(ref lastPartialResult, e.RecognitionResult);
-		speech.RecognitionResultUpdated += storeLastPartialResult;
 		using var cancellation = new CancellationTokenSource(longRecognitionTimeout);
 		await using var stream = await OpenAssetAsync(longAacAsset, isStreamSeekable: false);
 		var startTimestamp = Stopwatch.GetTimestamp();
+		speech.RecognitionResultUpdated += storeLastPartialResult;
 
 		try
 		{
@@ -411,40 +412,58 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 			using var cancellation = new CancellationTokenSource(recognitionTimeout);
 			await using var stream = await OpenAssetAsync(shortWavAsset, isStreamSeekable: true);
 			var stoppedSessionOutcomeTimestamp = 0L;
+			var firstStreamPartialResultTimestamp = 0L;
 			EventHandler<SpeechToTextRecognitionResultCompletedEventArgs> recordCompletedOutcome = (_, _) => Interlocked.CompareExchange(ref stoppedSessionOutcomeTimestamp, Stopwatch.GetTimestamp(), 0);
-			EventHandler<SpeechToTextStateChangedEventArgs> recordStateOutcome = (_, _) => Interlocked.CompareExchange(ref stoppedSessionOutcomeTimestamp, Stopwatch.GetTimestamp(), 0);
-			var stopTimestamp = 0L;
-			await InvokeOnMainThreadAsync(async () =>
+			EventHandler<SpeechToTextRecognitionResultUpdatedEventArgs> recordFirstStreamPartialResult = (_, e) =>
 			{
-				await speech.StartListenAsync(options);
-				await speech.StopListenAsync();
-				stopTimestamp = Stopwatch.GetTimestamp();
-				speech.RecognitionResultCompleted += recordCompletedOutcome;
-				speech.StateChanged += recordStateOutcome;
-			});
+				if (!string.IsNullOrEmpty(e.RecognitionResult))
+				{
+					Interlocked.CompareExchange(ref firstStreamPartialResultTimestamp, Stopwatch.GetTimestamp(), 0);
+				}
+			};
+			var stopTimestamp = 0L;
+
+			try
+			{
+				// The on-device start waits for the service's reply to CheckRecognitionSupport, which the unbinding of a destroyed recognizer can lose; the dispose below then ends the pending start
+				await InvokeOnMainThreadAsync(async () =>
+				{
+					await speech.StartListenAsync(options);
+					await speech.StopListenAsync();
+					stopTimestamp = Stopwatch.GetTimestamp();
+					speech.RecognitionResultCompleted += recordCompletedOutcome;
+					speech.RecognitionResultUpdated += recordFirstStreamPartialResult;
+				}).WaitAsync(listeningStartTimeout, CancellationToken.None);
+			}
+			catch (TimeoutException)
+			{
+				Assert.Fail("StartListenAsync did not complete within 30 s: the recognition service did not reply to the start.");
+				throw;
+			}
+
 			var recognizeCallTimestamp = Stopwatch.GetTimestamp();
 
 			try
 			{
-				var result = await speech.RecognizeAsync(stream, options, cancellation.Token);
+				var result = await speech.RecognizeAsync(stream, new SpeechToTextOptions { Culture = englishUnitedStates, ShouldReportPartialResults = true }, cancellation.Token);
 
 				SkipWhenTheServiceHasNoNetwork(result);
+				await WaitForQueuedRecognitionCallbacksAsync();
 				var outcomeTimestamp = Interlocked.Read(ref stoppedSessionOutcomeTimestamp);
+				var firstPartialResultTimestamp = Interlocked.Read(ref firstStreamPartialResultTimestamp);
 				var millisecondsToOutcome = outcomeTimestamp == 0 ? "none" : Stopwatch.GetElapsedTime(stopTimestamp, outcomeTimestamp).TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture);
-				Log($"round={round} offline={isOffline} successful={result.IsSuccessful} entries={events.Entries.Length} msStopToStoppedSessionOutcome={millisecondsToOutcome} msStopToRecognizeCall={Stopwatch.GetElapsedTime(stopTimestamp, recognizeCallTimestamp).TotalMilliseconds:F0} text='{(result.IsSuccessful ? result.Text : result.Exception.Message)}'");
+				var millisecondsToFirstPartialResult = firstPartialResultTimestamp == 0 ? "none" : Stopwatch.GetElapsedTime(stopTimestamp, firstPartialResultTimestamp).TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture);
+				Log($"round={round} offline={isOffline} successful={result.IsSuccessful} entries={events.Entries.Length} msStopToStoppedSessionOutcome={millisecondsToOutcome} msStopToFirstStreamPartialResult={millisecondsToFirstPartialResult} msStopToRecognizeCall={Stopwatch.GetElapsedTime(stopTimestamp, recognizeCallTimestamp).TotalMilliseconds:F0} text='{(result.IsSuccessful ? result.Text : result.Exception.Message)}'");
 				result.EnsureSuccess();
 				Assert.Contains(expectedPhrase, result.Text, StringComparison.OrdinalIgnoreCase);
-				await WaitForQueuedRecognitionCallbacksAsync();
 				Assert.DoesNotContain(GetFailureMessages(events), message => message.Contains(nameof(SpeechRecognizerError.RecognizerBusy), StringComparison.Ordinal));
 			}
 			finally
 			{
 				speech.RecognitionResultCompleted -= recordCompletedOutcome;
-				speech.StateChanged -= recordStateOutcome;
+				speech.RecognitionResultUpdated -= recordFirstStreamPartialResult;
 				GC.KeepAlive(events);
 			}
-
-			GC.KeepAlive(events);
 		}
 	}
 
@@ -464,10 +483,16 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 
 		try
 		{
-			await InvokeOnMainThreadAsync(() => speech.StartListenAsync(options));
+			// The on-device start waits for the service's reply to CheckRecognitionSupport, which the stream's recognizer destroy can lose; the dispose then ends the pending start
+			await InvokeOnMainThreadAsync(() => speech.StartListenAsync(options)).WaitAsync(listeningStartTimeout, CancellationToken.None);
 
 			var didPlatformReportBusyOrDisconnected = await AssertHelpers.Wait(() => GetFailureMessages(events).Any(IsBusyOrDisconnectedMessage), (int)sessionRejectionWindow.TotalMilliseconds, 25);
 			Assert.False(didPlatformReportBusyOrDisconnected, $"The recognition service rejected the session: {string.Join(", ", GetFailureMessages(events))}");
+		}
+		catch (TimeoutException)
+		{
+			Assert.Fail("StartListenAsync did not complete within 30 s: the recognition service did not reply to the start.");
+			throw;
 		}
 		finally
 		{
