@@ -232,6 +232,37 @@ public class MaskedBehaviorTests() : BaseBehaviorTest<MaskedBehavior, InputView>
 		Assert.Equal(fixedText, entry.Text);
 	}
 
+	[Theory]
+	[InlineData("XXX km", 'X', "123", "123 km", "9", "9")]
+	[InlineData("XX-XX-XX\"", 'X', "abcdef", "ab-cd-ef\"", "zy", "zy")]
+	[InlineData("E 000° 00' 00\"", '0', "1802530", "E 180° 25' 30\"", "4", "E 4")]
+	public void TextWithoutTheTrailingFormatCharactersReplacingAFullTextGetsNoTrailingFormatCharacters(string mask, char unmaskedCharacter, string typedText, string fullText, string replacingText, string expectedText)
+	{
+		var entry = new Entry
+		{
+			Behaviors = { new MaskedBehavior { Mask = mask, UnmaskedCharacter = unmaskedCharacter } }
+		};
+
+		entry.Text = typedText;
+		Assert.Equal(fullText, entry.Text);
+
+		entry.Text = replacingText;
+		Assert.Equal(expectedText, entry.Text);
+	}
+
+	[Fact]
+	public void PastingFormattedTextShorterThanTheMaskIntoAnEmptyEntryAddsNoTrailingFormatCharacters()
+	{
+		var entry = new Entry
+		{
+			Behaviors = { new MaskedBehavior { Mask = "XXX km" } }
+		};
+
+		entry.Text = "12 km";
+
+		Assert.Equal("12", entry.Text);
+	}
+
 	[Fact]
 	public void BackspaceDeletesTrailingFormatCharactersKeptByADeletionInTheMiddleOneAtATime()
 	{
