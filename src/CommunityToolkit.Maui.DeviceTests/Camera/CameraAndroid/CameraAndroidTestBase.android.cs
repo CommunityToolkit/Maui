@@ -428,7 +428,7 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 		}
 	}
 
-	// Waiting only for STREAMING could return before the rebind took effect, while the PreviewView still reports the stream of the
+	// Waiting for the state to read STREAMING could return before the rebind took effect, while the PreviewView still reports the stream of the
 	// old session. Must be called on the UI thread: LiveData observers are added there.
 	protected async Task RunAndWaitForANewPreviewStreamAsync(PreviewView previewView, Func<Task> action)
 	{
