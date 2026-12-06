@@ -59,7 +59,7 @@ static class CallbackStubs
 		new(node.DescendantTokens().Where(static token => token.IsKind(SyntaxKind.IdentifierToken)).Select(static token => token.ValueText).Concat(CollectDisabledTextIdentifierNames(node)), StringComparer.Ordinal);
 
 	public static HashSet<string> CollectDisabledTextIdentifierNames(SyntaxNode node) =>
-		new(node.DescendantTrivia().Where(static trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
+		new(node.DescendantTrivia(node.Span).Where(static trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
 			.SelectMany(static trivia => SyntaxFactory.ParseTokens(trivia.ToString()))
 			.Where(static token => token.IsKind(SyntaxKind.IdentifierToken))
 			.Select(static token => token.ValueText), StringComparer.Ordinal);
