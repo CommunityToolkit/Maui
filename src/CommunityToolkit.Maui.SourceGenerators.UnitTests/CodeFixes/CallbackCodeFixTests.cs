@@ -639,8 +639,14 @@ public class CallbackCodeFixTests
 		},
 		{
 			"nested lambda that returns another type does not count",
-			CreateRegularHost(CreateMarkedArgument("MCTSG012", "DefaultValueCreatorMethodName", "nameof(CreateValue)"), "\n\tstatic double CreateValue(BindableObject bindable)\n\t{\n\t\tSystem.Func<int> count = () => { return 1; };\n\t\treturn count() + 0.5;\n\t}\n", propertyType: "double"),
-			CreateRegularHost("DefaultValueCreatorMethodName = nameof(CreateValue)", "\n\tstatic object CreateValue(BindableObject bindable)\n\t{\n\t\tSystem.Func<int> count = () => { return 1; };\n\t\treturn count() + 0.5;\n\t}\n", propertyType: "double"),
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", "DefaultValueCreatorMethodName", "nameof(CreateValue)"), "\n\tstatic double CreateValue(BindableObject bindable)\n\t{\n\t\tSystem.Func<double> half = () => { return 1; };\n\t\treturn half();\n\t}\n", propertyType: "double"),
+			CreateRegularHost("DefaultValueCreatorMethodName = nameof(CreateValue)", "\n\tstatic object CreateValue(BindableObject bindable)\n\t{\n\t\tSystem.Func<double> half = () => { return 1; };\n\t\treturn half();\n\t}\n", propertyType: "double"),
+			"Change 'CreateValue' to the signature of CreateDefaultValueDelegate"
+		},
+		{
+			"local function that returns another type does not count",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", "DefaultValueCreatorMethodName", "nameof(CreateValue)"), "\n\tstatic double CreateValue(BindableObject bindable)\n\t{\n\t\treturn Half();\n\t\tstatic double Half() { return 1; }\n\t}\n", propertyType: "double"),
+			CreateRegularHost("DefaultValueCreatorMethodName = nameof(CreateValue)", "\n\tstatic object CreateValue(BindableObject bindable)\n\t{\n\t\treturn Half();\n\t\tstatic double Half() { return 1; }\n\t}\n", propertyType: "double"),
 			"Change 'CreateValue' to the signature of CreateDefaultValueDelegate"
 		},
 		{

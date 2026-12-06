@@ -508,31 +508,10 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 
 	static bool DoesReturnedValueKeepItsType(SemanticModel semanticModel, ITypeSymbol returnType, ExpressionSyntax expression)
 	{
-		var unwrapped = expression;
-		while (unwrapped is ParenthesizedExpressionSyntax parenthesized)
-		{
-			unwrapped = parenthesized.Expression;
-		}
-
-		if (unwrapped is ImplicitObjectCreationExpressionSyntax or CollectionExpressionSyntax
-			|| unwrapped.IsKind(SyntaxKind.DefaultLiteralExpression))
-		{
-			return false;
-		}
-
 		var conversion = semanticModel.GetConversion(expression);
-		if (conversion.IsIdentity)
-		{
-			return true;
-		}
-
-		if (!IsNullableValueType(returnType) || returnType is not INamedTypeSymbol { TypeArguments.Length: 1 } nullable)
-		{
-			return false;
-		}
-
-		return conversion.IsNullLiteral
-			|| (conversion.IsNullable && SymbolEqualityComparer.Default.Equals(semanticModel.GetTypeInfo(expression).Type, nullable.TypeArguments[0]));
+		return conversion.IsIdentity
+			|| (IsNullableValueType(returnType) && conversion.IsNullLiteral)
+			|| (conversion.IsNullable && semanticModel.GetTypeInfo(expression).Type is ITypeSymbol valueType && IsNullableOf(returnType, valueType));
 	}
 
 	static bool AcceptsEveryValue(Compilation compilation, ITypeSymbol parameterType, ITypeSymbol valueType)
