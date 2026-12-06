@@ -415,10 +415,10 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 			for (var index = 0; index < leadingTrivia.Count; index++)
 			{
 				var startsLine = index is 0 ? previousToken.TrailingTrivia.LastOrDefault().IsKind(SyntaxKind.EndOfLineTrivia) : leadingTrivia[index - 1].IsKind(SyntaxKind.EndOfLineTrivia);
-				var existing = leadingTrivia[index].ToString();
-				if (startsLine && leadingTrivia[index].IsKind(SyntaxKind.WhitespaceTrivia) && existing.StartsWith(firstLineIndentation, StringComparison.Ordinal))
+				var lineIndentation = leadingTrivia[index].ToString();
+				if (startsLine && leadingTrivia[index].IsKind(SyntaxKind.WhitespaceTrivia) && lineIndentation.StartsWith(firstLineIndentation, StringComparison.Ordinal))
 				{
-					movedTrivia[leadingTrivia[index]] = Whitespace(bodyIndentation + existing.Substring(firstLineIndentation.Length));
+					movedTrivia[leadingTrivia[index]] = Whitespace(bodyIndentation + lineIndentation.Substring(firstLineIndentation.Length));
 				}
 			}
 
