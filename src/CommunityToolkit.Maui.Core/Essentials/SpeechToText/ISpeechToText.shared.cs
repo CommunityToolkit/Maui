@@ -69,6 +69,7 @@ public interface ISpeechToText : IAsyncDisposable
 	/// <para>
 	/// Android requires Android 13 (API 33) or later, and Android 14 (API 34) or later for offline recognition.
 	/// The app must hold the <c>RECORD_AUDIO</c> permission although no microphone is used, and list the <c>android.speech.RecognitionService</c> intent in the <c>&lt;queries&gt;</c> of its manifest.
+	/// Called right after <see cref="StopListenAsync"/>, this method first waits up to 10 seconds for the stopped session's result.
 	/// The default Android recognizer can send the audio to a server; use the offline implementation to keep it on the device.
 	/// Offline recognition needs a culture that the device lists as an on-device language, for example en-US, as <see cref="StartListenAsync"/> does; online recognition passes the culture to the recognition service, which can fall back to another language instead of failing for an unsupported culture.
 	/// Online recognition feeds the audio at about four times real time, so it takes at least a quarter as long as the audio. Offline recognition feeds the audio to the on-device service at about real time, so it takes about as long as the audio, because the service drops audio it has already read when it ends a segment at a pause.
