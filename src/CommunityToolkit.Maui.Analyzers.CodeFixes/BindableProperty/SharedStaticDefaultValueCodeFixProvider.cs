@@ -119,7 +119,7 @@ public sealed class SharedStaticDefaultValueCodeFixProvider : CodeFixProvider
 
 		return sharedInstanceType is not null
 			&& CanCopyBuildTheTarget(sharedInstanceType, targetType)
-			&& !DoesCopyDropConstructorArguments(sharedInstanceType, initializer);
+			&& (!IsHashSetOrSortedSet(sharedInstanceType) || IsSetBuiltWithoutConstructorArguments(initializer));
 	}
 
 	static bool CanCopyBuildTheTarget(ITypeSymbol sharedInstanceType, ITypeSymbol targetType)
@@ -136,10 +136,15 @@ public sealed class SharedStaticDefaultValueCodeFixProvider : CodeFixProvider
 			&& SymbolEqualityComparer.Default.Equals(list.TypeArguments[0], target.TypeArguments[0]);
 	}
 
-	// The copy runs the parameterless constructor, so a comparer passed to the shared set would be lost.
-	static bool DoesCopyDropConstructorArguments(ITypeSymbol sharedInstanceType, ExpressionSyntax? initializer) =>
-		sharedInstanceType.OriginalDefinition.ToDisplayString() is "System.Collections.Generic.HashSet<T>" or "System.Collections.Generic.SortedSet<T>"
-		&& UnwrapParentheses(initializer) is BaseObjectCreationExpressionSyntax { ArgumentList.Arguments.Count: > 0 };
+	// The copy runs the parameterless constructor, so a set keeps its comparer only when its own initializer passes no constructor arguments either.
+	static bool IsSetBuiltWithoutConstructorArguments(ExpressionSyntax? initializer) => UnwrapParentheses(initializer) switch
+	{
+		BaseObjectCreationExpressionSyntax creation => creation.ArgumentList is null || creation.ArgumentList.Arguments.Count is 0,
+		CollectionExpressionSyntax collection => collection.Elements.All(static element => element is ExpressionElementSyntax or SpreadElementSyntax),
+		_ => false
+	};
+
+	static bool IsHashSetOrSortedSet(ITypeSymbol type) => type.OriginalDefinition.ToDisplayString() is "System.Collections.Generic.HashSet<T>" or "System.Collections.Generic.SortedSet<T>";
 
 	static ExpressionSyntax? UnwrapParentheses(ExpressionSyntax? expression)
 	{

@@ -79,6 +79,21 @@ public class SharedStaticDefaultValueCodeFixTests
 			CreateInitializerHost("\tstatic IList<View> Shared { get; } = new List<View>();\n", "[.. Shared]"),
 			"Return a copy of 'Shared'"
 		},
+		{
+			CreateInitializerHost("\tstatic readonly HashSet<string> SharedSet = new();\n", "{|MCTSG043:SharedSet|}", "HashSet<string>"),
+			CreateInitializerHost("\tstatic readonly HashSet<string> SharedSet = new();\n", "[.. SharedSet]", "HashSet<string>"),
+			"Return a copy of 'SharedSet'"
+		},
+		{
+			CreateInitializerHost("\tstatic readonly SortedSet<string> SharedSorted = new() { \"a\" };\n", "{|MCTSG043:SharedSorted|}", "SortedSet<string>"),
+			CreateInitializerHost("\tstatic readonly SortedSet<string> SharedSorted = new() { \"a\" };\n", "[.. SharedSorted]", "SortedSet<string>"),
+			"Return a copy of 'SharedSorted'"
+		},
+		{
+			CreateInitializerHost("\tstatic readonly HashSet<string> SharedSet = [\"a\"];\n", "{|MCTSG043:SharedSet|}", "HashSet<string>"),
+			CreateInitializerHost("\tstatic readonly HashSet<string> SharedSet = [\"a\"];\n", "[.. SharedSet]", "HashSet<string>"),
+			"Return a copy of 'SharedSet'"
+		},
 	};
 
 	[Theory]
@@ -108,6 +123,9 @@ public class SharedStaticDefaultValueCodeFixTests
 		CreateCreatorHost("\tstatic readonly View[] SharedViews = [];\n\tstatic IList<View> CreateViews(BindableObject bindable) => SharedViews;"),
 		CreateInitializerHost("\tstatic readonly HashSet<string> SharedSet = new(System.StringComparer.OrdinalIgnoreCase);\n", "{|MCTSG043:SharedSet|}", "HashSet<string>"),
 		CreateInitializerHost("\tstatic readonly SortedSet<string> SharedSorted = new(System.StringComparer.OrdinalIgnoreCase) { \"a\" };\n", "{|MCTSG043:SharedSorted|}", "SortedSet<string>"),
+		CreateInitializerHost("\tstatic readonly HashSet<string> SharedSet = [with(System.StringComparer.OrdinalIgnoreCase), \"a\"];\n", "{|MCTSG043:SharedSet|}", "HashSet<string>"),
+		CreateInitializerHost("\tstatic readonly HashSet<string> SharedSet = System.Linq.Enumerable.ToHashSet(new[] { \"a\" }, System.StringComparer.OrdinalIgnoreCase);\n", "{|MCTSG043:SharedSet|}", "HashSet<string>"),
+		CreateInitializerHost("\tstatic readonly HashSet<string> SharedSet;\n\n\tstatic Host()\n\t{\n\t\tSharedSet = new(System.StringComparer.OrdinalIgnoreCase);\n\t}\n", "{|MCTSG043:SharedSet|}", "HashSet<string>"),
 	};
 
 	[Theory]
