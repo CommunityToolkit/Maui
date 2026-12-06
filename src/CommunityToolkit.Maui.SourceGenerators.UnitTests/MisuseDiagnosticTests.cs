@@ -941,6 +941,20 @@ public class MisuseDiagnosticTests
 	[InlineData("")]
 	[InlineData("tr-TR")]
 	[InlineData("az-Latn-AZ")]
+	public void QualifiedNameofCallbackNamingAPartialMethodWithoutImplementationInTheOuterTypeWhileTheHostDeclaresAMatchingMethod_IsReported(string cultureName)
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", "nameof(Outer.OnChanged)", "public static void OnChanged(BindableObject bindable, object oldValue, object newValue) { }", string.Empty, "static partial void OnChanged(BindableObject bindable, object oldValue, object newValue);", string.Empty, string.Empty);
+
+			AssertReported(cultureName, source, callbackHasNoBodyId, DiagnosticSeverity.Error, "PropertyChangedMethodName =", allowedGeneratedErrorIds: errorIdsOfNamesNoOneDeclared);
+		}
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
 	public void QualifiedNameofCallbackNamingAPartialMethodWithImplementationInTheOuterType_StaysSilentAndCompiles(string cultureName)
 	{
 		foreach (var createSource in callbackSourceFactories)
@@ -1169,6 +1183,31 @@ public class MisuseDiagnosticTests
 			""");
 
 		AssertReported(cultureName, source, readOnlyKeyNameCollisionId, DiagnosticSeverity.Error, $"string {secondName} {{");
+	}
+
+	// A property whose name is being retyped parses with an empty name; the check against earlier read-only properties must skip it instead of crashing the generator.
+	[Theory]
+	[InlineData("", "public string  { get; }")]
+	[InlineData("tr-TR", "public string  { get; }")]
+	[InlineData("az-Latn-AZ", "public string  { get; }")]
+	[InlineData("", "public string  => \"\";")]
+	[InlineData("tr-TR", "public string  => \"\";")]
+	[InlineData("az-Latn-AZ", "public string  => \"\";")]
+	public void NamelessBindablePropertyBeforeAReadOnlyOne_DoesNotCrashTheGeneratorOrAnalyzer(string cultureName, string namelessProperty)
+	{
+		var source = CreateBindablePropertySource($$"""
+			[BindableProperty]
+			{{namelessProperty}}
+
+			[BindableProperty]
+			public partial string Title { get; }
+			""");
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "CS8785" or analyzerCrashedId);
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is readOnlyKeyNameCollisionId);
+		Assert.Contains(result.Sources, static generatedSource => generatedSource.Value.Contains("TitleProperty", StringComparison.Ordinal));
 	}
 
 	// Only a titlecase letter (which is not lowercase, so a valid attached name) and its uppercase twin lowercase to the same first character.

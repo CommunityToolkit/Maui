@@ -132,7 +132,7 @@ static class BindablePropertyRules
 
 		foreach (var otherProperty in propertySymbol.ContainingType.GetMembers().OfType<IPropertySymbol>())
 		{
-			if (SymbolEqualityComparer.Default.Equals(otherProperty, propertySymbol) || !IsDeclaredBefore(otherProperty, propertyDeclarationSyntax) || !HasBindablePropertyAttribute(otherProperty))
+			if (SymbolEqualityComparer.Default.Equals(otherProperty, propertySymbol) || !IsDeclaredBefore(otherProperty, propertyDeclarationSyntax) || !HasBindablePropertyAttribute(otherProperty) || !otherProperty.IsPartialDefinition || otherProperty.Name.Length is 0)
 			{
 				continue;
 			}
