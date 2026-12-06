@@ -220,7 +220,7 @@ public partial class MaskedBehavior : BaseBehavior<InputView>, IDisposable
 		// Otherwise backspace could not delete the format characters at the end of the mask: they would be added back right away
 		var isEndOfLastWrittenTextDeleted = IsEndOfLastWrittenTextDeleted(text);
 
-		// RemoveMask would strip the format characters that are still there and the next pass would add all of them back
+		// RemoveMask would strip the format characters that are still there, so one backspace would delete all of them
 		if (isEndOfLastWrittenTextDeleted && text.Length > lastUnmaskedPosition + 1)
 		{
 			return text;
