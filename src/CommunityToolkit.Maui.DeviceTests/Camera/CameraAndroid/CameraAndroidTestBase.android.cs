@@ -389,24 +389,36 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 		}
 	}
 
-	// Waiting only for STREAMING could return before the rebind took effect, while the PreviewView still reports the stream of the
+	// Waiting for the state to read STREAMING could return before the rebind took effect, while the PreviewView still reports the stream of the
 	// old session. Must be called on the UI thread: LiveData observers are added there.
-	protected static async Task RunAndWaitForANewPreviewStreamAsync(PreviewView previewView, Func<Task> action)
+	protected async Task RunAndWaitForANewPreviewStreamAsync(PreviewView previewView, Func<Task> action)
 	{
-		var states = new LiveDataRecorder(previewView.PreviewStreamState!);
+		var streamStates = new LiveDataRecorder(previewView.PreviewStreamState!);
+		var stateCountBeforeTheAction = streamStates.Values.Count;
+
+		// CameraX posts the stream states with LiveData.postValue, which drops an IDLE when STREAMING is posted before the UI thread delivers
+		// it (1-2 ms apart when a rebind keeps the camera device open). CameraX posts STREAMING only after an IDLE of the same stream.
+		bool HasANewStreamStarted() => streamStates.Values.Skip(stateCountBeforeTheAction).Contains("STREAMING");
+
 		try
 		{
 			await action();
-			await AssertionExtensions.AssertEventually(() =>
+			try
 			{
-				var values = states.Values.ToList();
-				var idle = values.IndexOf("IDLE");
-				return idle >= 0 && values.Skip(idle + 1).Contains("STREAMING");
-			}, 30000, 50, $"The preview did not restart its stream (stream states: {string.Join(", ", states.Values)}).");
+				await AssertionExtensions.AssertEventually(HasANewStreamStarted, 30000, 50, "The preview did not restart its stream.");
+			}
+			catch (Xunit.Sdk.XunitException)
+			{
+				throw new Xunit.Sdk.XunitException($"The preview did not restart its stream (stream states delivered since the recorder subscribed: {string.Join(", ", streamStates.Values)}).");
+			}
+
+			// A dropped IDLE leaves STREAMING to the task that the IDLE post queued, which can run before the zoom and torch resets that
+			// CameraX posted when it detached the use cases.
+			await SettleUiThreadAsync();
 		}
 		finally
 		{
-			states.Stop();
+			streamStates.Stop();
 		}
 	}
 
