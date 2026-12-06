@@ -1036,19 +1036,35 @@ public class PopupExtensionsTests : BaseViewTest
 		Assert.Equal(shellParameterViewModelTextValue, view.BindingContext.Text);
 	}
 
-	[Fact(Timeout = (int)TestDuration.Medium)]
+	// The popup forces a full collection of the whole test process, which has taken over 6 seconds on the macOS runner
+	[Fact(Timeout = (int)TestDuration.Long)]
 	public async Task ShowPopupAsync_ShouldSuccessfullyCompleteAndReturnResultUnderHeavyGarbageCollection()
 	{
 		// Arrange
-		var mockPopup = ServiceProvider.GetRequiredService<GarbageCollectionHeavySelfClosingPopup>();
-		var selfClosingPopup = ServiceProvider.GetRequiredService<GarbageCollectionHeavySelfClosingPopup>() ?? throw new InvalidOperationException();
+		var expectedResult = new object();
+		var resultSource = new TaskCompletionSource<IPopupResult<object?>>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var selfClosingPopup = new GarbageCollectionHeavySelfClosingPopup(new MockPageViewModel(), expectedResult);
 
 		// Act
-		var result = await navigation.ShowPopupAsync<object?>(selfClosingPopup, PopupOptions.Empty, TestContext.Current.CancellationToken);
+		_ = ShowPopupAndCompleteSourceAsync(navigation, selfClosingPopup, resultSource);
+		var result = await resultSource.Task.WaitAsync(TestContext.Current.CancellationToken);
 
 		// Assert
-		Assert.Same(mockPopup.Result, result.Result);
+		Assert.Same(expectedResult, result.Result);
 		Assert.False(result.WasDismissedByTappingOutsideOfPopup);
+
+		// No token, and nothing keeps the ShowPopupAsync task: either would keep the waiting code alive and hide #2703
+		static async Task ShowPopupAndCompleteSourceAsync(INavigation navigation, Popup<object?> popup, TaskCompletionSource<IPopupResult<object?>> resultSource)
+		{
+			try
+			{
+				resultSource.TrySetResult(await navigation.ShowPopupAsync<object?>(popup, PopupOptions.Empty));
+			}
+			catch (Exception e)
+			{
+				resultSource.TrySetException(e);
+			}
+		}
 	}
 
 	[Fact(Timeout = (int)TestDuration.Medium)]

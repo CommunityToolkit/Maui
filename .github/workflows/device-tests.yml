@@ -71,9 +71,9 @@ jobs:
             contents: read
         # Pinned, not ubuntu-latest: a new Ubuntu reaches this job only through the nightly bump pull request, whose CI tests it first.
         runs-on: ubuntu-26.04
-        # 110 minutes: this job also builds the app in its test step (coverage), with the emulator running. A trimmed leg gets 120: its
-        # build step runs before the emulator, and a known platform crash gets one retry.
-        timeout-minutes: ${{ matrix.trimming == 'none' && 110 || 120 }}
+        # 210 minutes: a known platform crash gets one retry, so two attempts of up to 93 minutes each (90 plus the evidence grace), and
+        # this job also builds the app in its test step (coverage). A trimmed leg gets 220: its build step runs before the emulator.
+        timeout-minutes: ${{ matrix.trimming == 'none' && 210 || 220 }}
         strategy:
             fail-fast: false
             matrix:
@@ -230,12 +230,12 @@ jobs:
                     disable-animations: true
                     # The first script line is the target=android-0 guard (see device_tests_android_runtime), on one line because the action
                     # runs each line in its own shell.
-                    # 50 minutes: the tests of every package took 14.7 minutes on API 36 and 14.6 on API 28 on this runner (232630d9, three apps then) and
-                    # 13.4 minutes on an arm64 emulator on an M4 Max (one app); a slow runner is about 2x slower.
+                    # 90 minutes: with the animation device tests, the 3,584 tests took 37 to 51 minutes on these runners (CI run 46237553696),
+                    # and one slow API 33 runner passed the old 50-minute limit with every test green.
                     # -ResultsFolder, not -Results: the coverage upload below reads this exact folder, and the coverage report is named after it.
                     script: |
                         avd="${ANDROID_AVD_HOME:-$HOME/.android/avd}"; grep -s '^target=' "$avd/test.ini" "$avd/test.avd/config.ini"; if [ ! -f "$avd/test.ini" ] || grep -qs '^target=android-0$' "$avd/test.ini" "$avd/test.avd/config.ini"; then echo "::error::The AVD in $avd is missing or has target=android-0 (old cmdline-tools)."; exit 1; fi
-                        pwsh ./eng/devices/run.ps1 -Platform android -Target ${{ env.DEVICE_TEST_COVERAGE == 'true' && 'buildAndTest' || 'testOnly' }} -Configuration "$DEVICE_TEST_CONFIGURATION" -DeviceId emulator-5554 -Timeout 00:50:00 -ResultsFolder artifacts/device-tests/${{ steps.api.outputs.leg }}
+                        pwsh ./eng/devices/run.ps1 -Platform android -Target ${{ env.DEVICE_TEST_COVERAGE == 'true' && 'buildAndTest' || 'testOnly' }} -Configuration "$DEVICE_TEST_CONFIGURATION" -DeviceId emulator-5554 -Timeout 01:30:00 -ResultsFolder artifacts/device-tests/${{ steps.api.outputs.leg }}
 
             -   name: Upload device test results
                 if: always()
@@ -380,8 +380,8 @@ jobs:
             contents: read
         # Pinned, not ubuntu-latest: a new Ubuntu reaches this job only through the nightly bump pull request, whose CI tests it first.
         runs-on: ubuntu-26.04
-        # Room for the one retry of a known platform crash, which runs a second attempt of up to 53 minutes (50 plus the evidence grace).
-        timeout-minutes: 120
+        # Room for the one retry of a known platform crash: two attempts of up to 93 minutes each (90 plus the evidence grace), plus setup.
+        timeout-minutes: 200
         strategy:
             fail-fast: false
             matrix:
@@ -528,7 +528,7 @@ jobs:
                     # See device_tests_android for the emulator options.
                     emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated -camera-front emulated ${{ matrix.emulator-features }}
                     disable-animations: true
-                    # 50 minutes, as device_tests_android. The first script line is the guard against target=android-0: a failing
+                    # 90 minutes, as device_tests_android. The first script line is the guard against target=android-0: a failing
                     # pre-emulator-launch-script does not stop the action, and a script line that fails skips the lines after it.
                     # The guard stays on one line because the action runs each line in its own shell.
                     # The second line fails a ps16k leg whose guest does not run 16 KB pages, so that leg cannot pass on 4 KB ones.
@@ -536,7 +536,7 @@ jobs:
                     script: |
                         avd="${ANDROID_AVD_HOME:-$HOME/.android/avd}"; grep -s '^target=' "$avd/test.ini" "$avd/test.avd/config.ini"; if [ ! -f "$avd/test.ini" ] || grep -qs '^target=android-0$' "$avd/test.ini" "$avd/test.avd/config.ini"; then echo "::error::The AVD in $avd is missing or has target=android-0 (old cmdline-tools)."; exit 1; fi
                         case '${{ matrix.target }}' in *ps16k) size=$(adb shell getconf PAGE_SIZE | tr -d '\r'); echo "Guest page size: $size"; if [ "$size" != 16384 ]; then echo "::error::The 16 KB page-size image reports a page size of '$size'."; exit 1; fi ;; esac
-                        pwsh ./eng/devices/run.ps1 -Platform android -Target testOnly -Configuration "$DEVICE_TEST_CONFIGURATION" -DeviceId emulator-5554 -Timeout 00:50:00 -ResultsFolder artifacts/device-tests/android-api${{ matrix.api-level }}
+                        pwsh ./eng/devices/run.ps1 -Platform android -Target testOnly -Configuration "$DEVICE_TEST_CONFIGURATION" -DeviceId emulator-5554 -Timeout 01:30:00 -ResultsFolder artifacts/device-tests/android-api${{ matrix.api-level }}
 
             -   name: Upload device test results
                 if: always()

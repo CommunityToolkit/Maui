@@ -149,6 +149,73 @@ public class MediaManagerListenerAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	// The second tap in the app of #3079: a new source replaces media that is still playing. Once the MediaElement is Opening, the previous media
+	// reports nothing more: applying ShouldAutoPlay to the player while that media was still ready showed it as Paused, before the new media buffered.
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ReplacingPlayingMediaRaisesOnlyTheStatesOfTheNewSource(bool shouldAutoPlay)
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element =>
+		{
+			element.ShouldAutoPlay = true;
+			element.Source = MediaSource.FromResource(toneAsset);
+		});
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
+			var expected = shouldAutoPlay ? MediaElementState.Playing : MediaElementState.Paused;
+			using var recorder = new MediaElementRecorder(mediaElement);
+
+			mediaElement.ShouldAutoPlay = shouldAutoPlay;
+			mediaElement.Source = MediaSource.FromResource(toneAsset);
+
+			await WaitUntilAsync(() => recorder.States.Contains(expected), $"The new source never became {expected}: {string.Join(" > ", recorder.States)}");
+			AotSafeAssert.SequenceEqual(new[] { MediaElementState.Opening, MediaElementState.Buffering, expected }, recorder.States);
+			Assert.Equal(0, recorder.EndedCount);
+		});
+	}
+
+	// The same for media that has ended (ExoPlayer's ended state) or was stopped (its idle state): the new source opens, buffers and is ready.
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ReplacingEndedOrStoppedMediaRaisesOnlyTheStatesOfTheNewSource(bool hasEnded)
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element =>
+		{
+			element.ShouldAutoPlay = hasEnded;
+			element.Source = MediaSource.FromResource(hasEnded ? shortToneAsset : toneAsset);
+		});
+		using var endRecorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			if (hasEnded)
+			{
+				await WaitUntilAsync(() => endRecorder.EndedCount > 0, "The clip never ended.");
+			}
+			else
+			{
+				await WaitForStateAsync(mediaElement, MediaElementState.Paused);
+				mediaElement.Stop();
+			}
+
+			await WaitForStateAsync(mediaElement, MediaElementState.Stopped);
+			using var recorder = new MediaElementRecorder(mediaElement);
+
+			mediaElement.ShouldAutoPlay = true;
+			mediaElement.Source = MediaSource.FromResource(toneAsset);
+
+			await WaitUntilAsync(() => recorder.States.Contains(MediaElementState.Playing), $"The new source never played: {string.Join(" > ", recorder.States)}");
+			AotSafeAssert.SequenceEqual(new[] { MediaElementState.Opening, MediaElementState.Buffering, MediaElementState.Playing }, recorder.States);
+			Assert.Equal(0, recorder.EndedCount);
+		});
+	}
+
 	[Theory]
 	[InlineData(-1)]
 	[InlineData(0)]
