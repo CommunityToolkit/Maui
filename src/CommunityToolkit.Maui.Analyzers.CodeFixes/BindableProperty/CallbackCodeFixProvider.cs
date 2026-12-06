@@ -506,13 +506,27 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		return returnedExpressions.All(expression => DoesReturnedValueKeepItsType(semanticModel, returnType, expression));
 	}
 
+	// Boxing an int? gives the same object as boxing its int or null, so those conversions stay valid.
 	static bool DoesReturnedValueKeepItsType(SemanticModel semanticModel, ITypeSymbol returnType, ExpressionSyntax expression)
 	{
 		var conversion = semanticModel.GetConversion(expression);
+		if (conversion.IsConditionalExpression && expression is ConditionalExpressionSyntax conditional)
+		{
+			return DoesArmKeepItsType(semanticModel, returnType, conditional.WhenTrue) && DoesArmKeepItsType(semanticModel, returnType, conditional.WhenFalse);
+		}
+
+		if (conversion.IsSwitchExpression && expression is SwitchExpressionSyntax switchExpression)
+		{
+			return switchExpression.Arms.All(arm => DoesArmKeepItsType(semanticModel, returnType, arm.Expression));
+		}
+
 		return conversion.IsIdentity
 			|| (IsNullableValueType(returnType) && conversion.IsNullLiteral)
 			|| (conversion.IsNullable && semanticModel.GetTypeInfo(expression).Type is ITypeSymbol valueType && IsNullableOf(returnType, valueType));
 	}
+
+	static bool DoesArmKeepItsType(SemanticModel semanticModel, ITypeSymbol returnType, ExpressionSyntax arm) =>
+		arm is ThrowExpressionSyntax || DoesReturnedValueKeepItsType(semanticModel, returnType, arm);
 
 	static bool AcceptsEveryValue(Compilation compilation, ITypeSymbol parameterType, ITypeSymbol valueType)
 	{
