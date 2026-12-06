@@ -30,6 +30,7 @@ namespace CommunityToolkit.Maui;
 /// A <see langword="static"/> <see langword="readonly"/> field of the declaring class that its static constructor assigns, or that is declared after (or in another file or another partial declaration than) a <c>= Create{PropertyName}Property()</c> field, or another type's <see langword="static"/> <see langword="readonly"/> field that reads one of these, is not assigned yet when the property is created. Such an initializer runs once for each instance instead.
 /// Any other initializer runs once for each instance through a generated creator, and <c>{PropertyName}Property.DefaultValue</c> is then <see langword="default"/> for the property type.
 /// Examples: <c>new List&lt;string&gt;()</c>, <c>DateTime.Now</c>, or a value that needs a user-defined conversion, such as <c>"a.png"</c> or <c>(ImageSource)"a.png"</c> for an <c>ImageSource</c> property.
+/// <c>ClearValue</c> returns the property to that object, with any changes made to it since, as it does for any default value creator.
 /// When <see cref="DefaultValueCreatorMethodName"/> is set, the initializer is ignored (diagnostic <c>MCTSG022</c>).
 /// </para>
 /// <para><b>Callbacks</b></para>
