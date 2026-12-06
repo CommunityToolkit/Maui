@@ -37,6 +37,11 @@ public sealed partial class OfflineSpeechToTextImplementation : ISpeechToText
 	bool IsListeningSessionActive => false;
 #endif
 
+#if !WINDOWS
+	// Android, iOS and Mac Catalyst count a starting session in IsListeningSessionActive
+	bool HasUnfinishedListeningSession => false;
+#endif
+
 	/// <inheritdoc/>
 	public Task StartListenAsync(SpeechToTextOptions options, CancellationToken cancellationToken = default)
 	{
@@ -97,7 +102,7 @@ public sealed partial class OfflineSpeechToTextImplementation : ISpeechToText
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 
-			if (CurrentState is not SpeechToTextState.Stopped || IsListeningSessionActive)
+			if (CurrentState is not SpeechToTextState.Stopped || IsListeningSessionActive || HasUnfinishedListeningSession)
 			{
 				throw new InvalidOperationException("A stream cannot be recognized while listening");
 			}
@@ -110,6 +115,11 @@ public sealed partial class OfflineSpeechToTextImplementation : ISpeechToText
 			try
 			{
 				return await InternalRecognizeAsync(stream, options, cancellationToken).ConfigureAwait(false);
+			}
+			catch (Exception exception) when (StreamRecognitionFailure.IsReturnedAsFailedResult(exception, cancellationToken))
+			{
+				// Callers check one place for every outcome of the recognition: the result (ISpeechToText.RecognizeAsync, <returns>)
+				return SpeechToTextResult.Failed(exception);
 			}
 			finally
 			{

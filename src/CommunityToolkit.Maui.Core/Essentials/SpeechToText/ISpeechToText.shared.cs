@@ -80,29 +80,36 @@ public interface ISpeechToText : IAsyncDisposable
 	/// No microphone permission is needed.
 	/// The recognizer maps a culture to a supported locale, for example en to en-US; a culture it cannot map fails with <see cref="NotSupportedException"/>.
 	/// <see cref="SpeechToText"/> may send the audio to Apple's servers, which limit the requests per device and per app and stop after one minute of audio while still reporting the shortened transcript as complete.
-	/// So <see cref="SpeechToText"/> throws <see cref="FeatureNotSupportedException"/> for audio longer than one minute: split longer audio, or use <see cref="OfflineSpeechToText"/>.
+	/// So <see cref="SpeechToText"/> returns a failed result with <see cref="FeatureNotSupportedException"/> for audio longer than one minute, before any request: split longer audio, or use <see cref="OfflineSpeechToText"/>.
 	/// </para>
 	/// <para>
 	/// Windows recognizes the stream with System.Speech for both implementations. It needs no microphone permission.
 	/// System.Speech uses only the desktop speech recognizers installed on the PC, which exist for a few languages (en-US, en-GB, de-DE, es-ES, fr-FR, ja-JP, zh-CN and zh-TW), not the recognizers of the Windows speech language packs.
 	/// A <see cref="SpeechToTextOptions.Culture"/> with the same language as an installed recognizer falls back to it (en-AU to en-US).
 	/// Desktop dictation is less accurate than speech recognition on Android, iOS and Mac Catalyst, and the desktop recognizers belong to Windows Speech Recognition, which Microsoft has deprecated.
-	/// Trimmed apps must set <c>BuiltInComInteropSupport</c> to <see langword="true"/>, otherwise the returned <see cref="Task"/> faults with <see cref="NotSupportedException"/>; NativeAOT does not support it.
+	/// Trimmed apps must set <c>BuiltInComInteropSupport</c> to <see langword="true"/>, otherwise the result fails with <see cref="NotSupportedException"/>; NativeAOT does not support it.
+	/// </para>
+	/// <para>
+	/// The <see cref="SpeechToTextResult.Exception"/> of a failed result is:
+	/// <list type="bullet">
+	/// <item><description><see cref="FeatureNotSupportedException"/> when the device or its operating system cannot recognize speech from a stream: below Android 13; for <see cref="OfflineSpeechToText"/>, below Android 14 or without on-device recognition (on iOS and Mac Catalyst, for the culture); for <see cref="SpeechToText"/> on iOS and Mac Catalyst, audio longer than one minute; or an Android recognition service that did not read or recognize the whole stream.</description></item>
+	/// <item><description><see cref="NotSupportedException"/> when the audio format or the culture is not supported (online recognition on Android can fall back to another language instead), the platform does not support speech recognition, built-in COM interop is off on Windows, or the <see cref="ISpeechToText"/> implementation does not implement <see cref="RecognizeAsync"/>.</description></item>
+	/// <item><description><see cref="PermissionException"/> for a missing permission (Android <c>RECORD_AUDIO</c>, the iOS and Mac Catalyst speech recognition authorization).</description></item>
+	/// <item><description><see cref="TimeoutException"/> when the Android recognition service stops responding.</description></item>
+	/// <item><description><see cref="InvalidOperationException"/>, for example when the iOS or Mac Catalyst recognizer is not available right now (such as without a network).</description></item>
+	/// <item><description>Otherwise, the exception of the failure, for example an <see cref="System.IO.IOException"/> while reading the stream, or the platform's error from the recognition service.</description></item>
+	/// </list>
 	/// </para>
 	/// </remarks>
 	/// <param name="stream">The audio stream to recognize.</param>
 	/// <param name="options">The <see cref="SpeechToTextOptions"/> used to customize how the speech will be detected and converted to text.</param>
 	/// <param name="cancellationToken">A <see cref="CancellationToken"/> that cancels the recognition.</param>
 	/// <returns>
-	/// A <see cref="SpeechToTextResult"/> with the recognized text, or a failed result: its <see cref="SpeechToTextResult.Exception"/> is a <see cref="NotSupportedException"/> for an unsupported culture (online recognition on Android can fall back to another language instead),
-	/// a <see cref="PermissionException"/> for a missing permission (Android <c>RECORD_AUDIO</c>, the iOS and Mac Catalyst speech recognition authorization),
-	/// a <see cref="TimeoutException"/> when the Android recognition service stops responding, an <see cref="InvalidOperationException"/> when the iOS or Mac Catalyst recognizer is not available right now (for example without a network),
-	/// or the platform's exception for another error of the recognition service.
+	/// A <see cref="SpeechToTextResult"/> with the recognized text, or a failed result whose <see cref="SpeechToTextResult.Exception"/> says why: the method throws only <see cref="ArgumentNullException"/> for a null argument, <see cref="InvalidOperationException"/> while the instance is listening or already recognizing another stream, and <see cref="OperationCanceledException"/> when <paramref name="cancellationToken"/> is canceled; every other failure is a failed result.
 	/// </returns>
 	/// <exception cref="ArgumentNullException">Thrown by the call itself, before a <see cref="Task"/> exists, when <paramref name="stream"/> or <paramref name="options"/> is null.</exception>
-	/// <exception cref="InvalidOperationException">The instance is listening, or it is already recognizing another stream. <see cref="StartListenAsync"/> also throws it while a stream is being recognized.</exception>
-	/// <exception cref="FeatureNotSupportedException">The device or its operating system version cannot recognize speech from a stream (below Android 13; for <see cref="OfflineSpeechToText"/>, below Android 14 or without on-device recognition, or on iOS and Mac Catalyst without on-device recognition for the culture), or the Android speech recognition service did not read or recognize the whole stream, or <see cref="SpeechToText"/> on iOS and Mac Catalyst was given more than one minute of audio.</exception>
-	/// <exception cref="NotSupportedException">The platform does not support speech recognition, the audio format of the stream is not supported, built-in COM interop is off on Windows (see <c>BuiltInComInteropSupport</c> above), or the <see cref="ISpeechToText"/> implementation does not implement <see cref="RecognizeAsync"/>.</exception>
+	/// <exception cref="InvalidOperationException">The instance is listening, or it is already recognizing another stream (the returned <see cref="Task"/> faults). <see cref="StartListenAsync"/> also throws it while a stream is being recognized.</exception>
+	/// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled (the returned <see cref="Task"/> is canceled).</exception>
 #if ANDROID
 	[SupportedOSPlatform("android33.0")]
 #endif
@@ -111,8 +118,13 @@ public interface ISpeechToText : IAsyncDisposable
 		ArgumentNullException.ThrowIfNull(stream);
 		ArgumentNullException.ThrowIfNull(options);
 
+		if (cancellationToken.IsCancellationRequested)
+		{
+			return Task.FromCanceled<SpeechToTextResult>(cancellationToken);
+		}
+
 		// A default implementation keeps the implementations of ISpeechToText written before RecognizeAsync existed compiling
-		return Task.FromException<SpeechToTextResult>(new NotSupportedException($"{GetType().FullName} does not implement {nameof(RecognizeAsync)}"));
+		return Task.FromResult(SpeechToTextResult.Failed(new NotSupportedException($"{GetType().FullName} does not implement {nameof(RecognizeAsync)}")));
 	}
 
 	/// <summary>

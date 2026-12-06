@@ -125,16 +125,18 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 	}
 
 	[Fact]
-	public async Task RecognizeAsyncFaultsWithNotSupportedExceptionForAudioThatCannotBeDecoded()
+	public async Task RecognizeAsyncFailsWithNotSupportedExceptionForAudioThatCannotBeDecoded()
 	{
 		SetupBuilder();
 		Skip.IfNot(IsAndroid13OrNewer, "The audio is checked after the Android version.");
 		Skip.IfNot(IsRecognitionAvailable, "Needs a speech recognition service on the device.");
 		using var stream = new MemoryStream(Encoding.UTF8.GetBytes("This is text, not audio."));
 
-		var recognitionTask = SpeechToText.Default.RecognizeAsync(stream, options);
+		var result = await SpeechToText.Default.RecognizeAsync(stream, options);
 
-		await Assert.ThrowsAsync<NotSupportedException>(() => recognitionTask);
+		Assert.False(result.IsSuccessful);
+		Assert.IsType<NotSupportedException>(result.Exception);
+		Assert.True(stream.CanRead, "The caller's stream must stay open.");
 	}
 
 	[Fact]
@@ -147,7 +149,10 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		for (var attempt = 0; attempt < 3; attempt++)
 		{
 			using var stream = new MemoryStream(Encoding.UTF8.GetBytes("This is text, not audio."));
-			await Assert.ThrowsAsync<NotSupportedException>(() => SpeechToText.Default.RecognizeAsync(stream, options));
+			var result = await SpeechToText.Default.RecognizeAsync(stream, options);
+
+			Assert.False(result.IsSuccessful);
+			Assert.IsType<NotSupportedException>(result.Exception);
 		}
 
 		Java.Lang.Runtime.GetRuntime()?.Gc();
@@ -334,7 +339,10 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 
 		await using (var undecodableStream = new NonSeekableStream(Encoding.UTF8.GetBytes("This is text, not audio.")))
 		{
-			await Assert.ThrowsAsync<NotSupportedException>(() => speech.RecognizeAsync(undecodableStream, options));
+			var undecodableResult = await speech.RecognizeAsync(undecodableStream, options);
+
+			Assert.False(undecodableResult.IsSuccessful);
+			Assert.IsType<NotSupportedException>(undecodableResult.Exception);
 		}
 
 		Assert.Equal(temporaryFilesBefore, ListTemporaryAudioFiles());
@@ -612,7 +620,10 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 	{
 		using var stream = new MemoryStream();
 
-		await Assert.ThrowsAsync<FeatureNotSupportedException>(() => speech.RecognizeAsync(stream, options));
+		var result = await speech.RecognizeAsync(stream, options);
+
+		Assert.False(result.IsSuccessful);
+		Assert.IsType<FeatureNotSupportedException>(result.Exception);
 	}
 
 	static void SkipUnlessOnlineRecognitionIsPossible()

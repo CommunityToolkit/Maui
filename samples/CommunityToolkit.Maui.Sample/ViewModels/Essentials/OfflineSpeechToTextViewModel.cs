@@ -163,11 +163,19 @@ public partial class OfflineSpeechToTextViewModel : BaseViewModel
 				ShouldReportPartialResults = false
 			}, token);
 
-			RecognitionText = result.IsSuccessful ? result.Text : result.Exception.Message;
+			if (result.IsSuccessful)
+			{
+				RecognitionText = result.Text;
+			}
+			else
+			{
+				RecognitionText = $"{result.Exception.GetType().Name}: {result.Exception.Message}";
+				await Toast.Make(RecognitionText).Show(token);
+			}
 		}
 		catch (Exception e) when (e is not OperationCanceledException)
 		{
-			// For example a FeatureNotSupportedException on a device without on-device recognition, or a NotSupportedException for a file that is not audio
+			// The permission request, the picker and opening the file can throw; RecognizeAsync reports its own failures in its result, except a busy instance and a cancellation
 			RecognitionText = e.Message;
 			await Toast.Make($"{e.GetType().Name}: {e.Message}").Show(token);
 		}

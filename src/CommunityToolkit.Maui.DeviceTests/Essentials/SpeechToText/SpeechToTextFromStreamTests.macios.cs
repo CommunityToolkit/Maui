@@ -74,8 +74,10 @@ public sealed class SpeechToTextFromStreamTests
 		if (!SupportsOnDeviceRecognition())
 		{
 			// An assertion, not a skip: offline recognition must refuse instead of sending the audio to a server
-			Log($"on-device recognition for {englishUnitedStates.Name} is not supported here, asserting FeatureNotSupportedException");
-			await Assert.ThrowsAsync<FeatureNotSupportedException>(() => speech.RecognizeAsync(stream, options, cancellation.Token));
+			Log($"on-device recognition for {englishUnitedStates.Name} is not supported here, asserting a failed result with FeatureNotSupportedException");
+			var unsupportedResult = await speech.RecognizeAsync(stream, options, cancellation.Token);
+			Assert.False(unsupportedResult.IsSuccessful);
+			Assert.IsType<FeatureNotSupportedException>(unsupportedResult.Exception);
 			return;
 		}
 
@@ -136,7 +138,7 @@ public sealed class SpeechToTextFromStreamTests
 	}
 
 	[Fact]
-	public async Task RecognizeAsyncFaultsWithFeatureNotSupportedExceptionForAudioLongerThanAMinute()
+	public async Task RecognizeAsyncFailsWithFeatureNotSupportedExceptionForAudioLongerThanAMinute()
 	{
 		await using var speech = new SpeechToTextImplementation();
 		SkipWhenRecognizerIsUnavailable();
@@ -145,7 +147,11 @@ public sealed class SpeechToTextFromStreamTests
 		await using var stream = await OpenAssetAsync("speech/long-speech-aac.m4a", isStreamSeekable: false);
 		var stopwatch = Stopwatch.StartNew();
 
-		await Assert.ThrowsAsync<FeatureNotSupportedException>(() => speech.RecognizeAsync(stream, options, cancellation.Token));
+		var result = await speech.RecognizeAsync(stream, options, cancellation.Token);
+
+		SkipWhenTheRecognizerBecameUnavailable(result);
+		Assert.False(result.IsSuccessful);
+		Assert.IsType<FeatureNotSupportedException>(result.Exception);
 
 		// A fast refusal proves that no request reached Apple's servers
 		Log($"long audio refused after {stopwatch.Elapsed.TotalSeconds:F1}s");
@@ -174,8 +180,10 @@ public sealed class SpeechToTextFromStreamTests
 		if (!SupportsOnDeviceRecognition())
 		{
 			// An assertion, not a skip: offline recognition must refuse instead of sending the audio to a server
-			Log($"on-device recognition for {englishUnitedStates.Name} is not supported here, asserting FeatureNotSupportedException");
-			await Assert.ThrowsAsync<FeatureNotSupportedException>(() => speech.RecognizeAsync(stream, recognitionOptions, cancellation.Token));
+			Log($"on-device recognition for {englishUnitedStates.Name} is not supported here, asserting a failed result with FeatureNotSupportedException");
+			var unsupportedResult = await speech.RecognizeAsync(stream, recognitionOptions, cancellation.Token);
+			Assert.False(unsupportedResult.IsSuccessful);
+			Assert.IsType<FeatureNotSupportedException>(unsupportedResult.Exception);
 			return;
 		}
 
@@ -328,7 +336,7 @@ public sealed class SpeechToTextFromStreamTests
 
 	[Theory]
 	[MemberData(nameof(OnlineAndOffline))]
-	public async Task RecognizeAsyncFaultsWithNotSupportedExceptionForAudioThatCannotBeDecoded(bool isOffline)
+	public async Task RecognizeAsyncFailsWithNotSupportedExceptionForAudioThatCannotBeDecoded(bool isOffline)
 	{
 		await using var speech = CreateSpeech(isOffline);
 		SkipWhenRecognizerIsUnavailable();
@@ -339,11 +347,12 @@ public sealed class SpeechToTextFromStreamTests
 
 		var temporaryFilesBefore = ListTemporaryFiles();
 		using var stream = new MemoryStream(Encoding.UTF8.GetBytes("This is text, not audio."));
-		SpeechToTextResult? unexpectedResult = null;
 
-		var exception = await Record.ExceptionAsync(async () => unexpectedResult = await speech.RecognizeAsync(stream, options));
-		SkipWhenAnUnexpectedResultShowsTheRecognizerBecameUnavailable(unexpectedResult);
-		Assert.IsType<NotSupportedException>(exception);
+		var result = await speech.RecognizeAsync(stream, options);
+
+		SkipWhenTheRecognizerBecameUnavailable(result);
+		Assert.False(result.IsSuccessful);
+		Assert.IsType<NotSupportedException>(result.Exception);
 
 		Assert.Equal(temporaryFilesBefore, ListTemporaryFiles());
 	}
@@ -396,10 +405,10 @@ public sealed class SpeechToTextFromStreamTests
 		await firstCallCancellation.CancelAsync();
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstCallTask);
 		using var undecodableStream = new MemoryStream(Encoding.UTF8.GetBytes("This is text, not audio."));
-		SpeechToTextResult? unexpectedResult = null;
-		var exception = await Record.ExceptionAsync(async () => unexpectedResult = await speech.RecognizeAsync(undecodableStream, options));
-		SkipWhenAnUnexpectedResultShowsTheRecognizerBecameUnavailable(unexpectedResult);
-		Assert.IsType<NotSupportedException>(exception);
+		var undecodableResult = await speech.RecognizeAsync(undecodableStream, options);
+		SkipWhenTheRecognizerBecameUnavailable(undecodableResult);
+		Assert.False(undecodableResult.IsSuccessful);
+		Assert.IsType<NotSupportedException>(undecodableResult.Exception);
 	}
 
 	[Theory]
@@ -514,8 +523,10 @@ public sealed class SpeechToTextFromStreamTests
 		{
 			await using var unsupportedStream = await OpenAssetAsync("speech/short-speech-16k-mono.wav", isStreamSeekable: false);
 			// An assertion, not a skip: offline recognition must refuse instead of sending the audio to a server
-			Log($"on-device recognition for {englishUnitedStates.Name} is not supported here, asserting FeatureNotSupportedException");
-			await Assert.ThrowsAsync<FeatureNotSupportedException>(() => OfflineSpeechToText.RecognizeAsync(unsupportedStream, options, cancellation.Token));
+			Log($"on-device recognition for {englishUnitedStates.Name} is not supported here, asserting a failed result with FeatureNotSupportedException");
+			var unsupportedResult = await OfflineSpeechToText.RecognizeAsync(unsupportedStream, options, cancellation.Token);
+			Assert.False(unsupportedResult.IsSuccessful);
+			Assert.IsType<FeatureNotSupportedException>(unsupportedResult.Exception);
 			return;
 		}
 
@@ -563,16 +574,8 @@ public sealed class SpeechToTextFromStreamTests
 
 	// The recognizer can become unavailable between the test's check and the implementation's own check, as on the iOS 26.5 CI simulator
 	static void SkipWhenTheRecognizerBecameUnavailable(SpeechToTextResult result) =>
-		Skip.If(!result.IsSuccessful && result.Exception is InvalidOperationException,
+		Skip.If(!result.IsSuccessful && result.Exception?.GetType() == typeof(InvalidOperationException),
 			$"The {englishUnitedStates.Name} speech recognizer became unavailable after the test checked it ({result.Exception?.Message}).");
-
-	static void SkipWhenAnUnexpectedResultShowsTheRecognizerBecameUnavailable(SpeechToTextResult? unexpectedResult)
-	{
-		if (unexpectedResult is SpeechToTextResult result)
-		{
-			SkipWhenTheRecognizerBecameUnavailable(result);
-		}
-	}
 
 	static bool SupportsOnDeviceRecognition()
 	{

@@ -8,15 +8,28 @@ namespace CommunityToolkit.Maui.UnitTests.Essentials;
 public class SpeechToTextDefaultRecognizeAsyncTests : BaseTest
 {
 	[Fact(Timeout = (int)TestDuration.Short)]
-	public async Task RecognizeAsyncOfAnImplementationWrittenBeforeItExistedFaultsWithNotSupportedException()
+	public async Task RecognizeAsyncOfAnImplementationWrittenBeforeItExistedFailsWithNotSupportedException()
 	{
 		ISpeechToText speechToText = new SpeechToTextWithoutRecognizeAsync();
 		using var stream = new MemoryStream();
 
-		var recognizeTask = speechToText.RecognizeAsync(stream, new SpeechToTextOptions { Culture = CultureInfo.InvariantCulture }, TestContext.Current.CancellationToken);
+		var result = await speechToText.RecognizeAsync(stream, new SpeechToTextOptions { Culture = CultureInfo.InvariantCulture }, TestContext.Current.CancellationToken);
 
-		var exception = await Assert.ThrowsAsync<NotSupportedException>(() => recognizeTask);
-		exception.Message.Should().Contain(nameof(SpeechToTextWithoutRecognizeAsync));
+		result.IsSuccessful.Should().BeFalse();
+		result.Exception.Should().BeOfType<NotSupportedException>().Which.Message.Should().Contain(nameof(SpeechToTextWithoutRecognizeAsync));
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task RecognizeAsyncOfAnImplementationWrittenBeforeItExistedIsCanceledForACanceledToken()
+	{
+		ISpeechToText speechToText = new SpeechToTextWithoutRecognizeAsync();
+		using var stream = new MemoryStream();
+		using var canceledTokenSource = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+		await canceledTokenSource.CancelAsync();
+
+		var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => speechToText.RecognizeAsync(stream, new SpeechToTextOptions { Culture = CultureInfo.InvariantCulture }, canceledTokenSource.Token));
+
+		exception.CancellationToken.Should().Be(canceledTokenSource.Token);
 	}
 
 	[Fact]

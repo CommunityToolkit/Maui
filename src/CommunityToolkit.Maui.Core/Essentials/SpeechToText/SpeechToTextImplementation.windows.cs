@@ -38,6 +38,9 @@ public sealed partial class SpeechToTextImplementation
 		}
 	}
 
+	// CurrentState stays Stopped while a session starts: the recognizer is Idle while it compiles its constraints and opens the session
+	bool HasUnfinishedListeningSession => Volatile.Read(ref speechRecognizer) is not null && !Volatile.Read(ref didListeningSessionComplete);
+
 	/// <inheritdoc />
 	public async ValueTask DisposeAsync()
 	{
@@ -45,16 +48,8 @@ public sealed partial class SpeechToTextImplementation
 	}
 
 	// Windows.Media.SpeechRecognition listens to the capture device only, so a stream is recognized offline with System.Speech
-	Task<SpeechToTextResult> InternalRecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken)
-	{
-		// CurrentState stays Stopped while a session starts: the recognizer is Idle while it compiles its constraints and opens the session
-		if (Volatile.Read(ref speechRecognizer) is not null && !Volatile.Read(ref didListeningSessionComplete))
-		{
-			throw new InvalidOperationException("A stream cannot be recognized while listening");
-		}
-
-		return WindowsFileSpeechRecognition.RecognizeAsync(stream, options, OnRecognitionResultUpdated, cancellationToken);
-	}
+	Task<SpeechToTextResult> InternalRecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken) =>
+		WindowsFileSpeechRecognition.RecognizeAsync(stream, options, OnRecognitionResultUpdated, cancellationToken);
 
 	async Task InternalStartListeningAsync(SpeechToTextOptions options, CancellationToken cancellationToken)
 	{

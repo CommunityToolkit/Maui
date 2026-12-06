@@ -137,11 +137,19 @@ public partial class SpeechToTextViewModel : BaseViewModel
 				ShouldReportPartialResults = false
 			}, cancellationToken);
 
-			RecognitionText = result.IsSuccessful ? result.Text : result.Exception.Message;
+			if (result.IsSuccessful)
+			{
+				RecognitionText = result.Text;
+			}
+			else
+			{
+				RecognitionText = $"{result.Exception.GetType().Name}: {result.Exception.Message}";
+				await Toast.Make(RecognitionText).Show(cancellationToken);
+			}
 		}
 		catch (Exception e) when (e is not OperationCanceledException)
 		{
-			// For example a FeatureNotSupportedException on a device without a speech recognition service, or a NotSupportedException for a file that is not audio
+			// The permission request, the picker, opening the file and CultureInfo.GetCultureInfo can throw; RecognizeAsync reports its own failures in its result, except a busy instance and a cancellation
 			RecognitionText = e.Message;
 			await Toast.Make($"{e.GetType().Name}: {e.Message}").Show(cancellationToken);
 		}

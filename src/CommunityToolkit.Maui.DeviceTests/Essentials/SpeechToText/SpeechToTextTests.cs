@@ -30,14 +30,15 @@ public sealed partial class SpeechToTextTests : SpeechImplementationTestsBase
 #endif
 
 	[Fact]
-	public async Task RecognizeAsyncOfAnImplementationWrittenBeforeItExistedFaultsWithNotSupportedException()
+	public async Task RecognizeAsyncOfAnImplementationWrittenBeforeItExistedFailsWithNotSupportedException()
 	{
 		ISpeechToText speechToText = new SpeechToTextWithoutRecognizeAsync();
 		using var stream = new MemoryStream();
 
-		var recognizeTask = speechToText.RecognizeAsync(stream, new SpeechToTextOptions { Culture = CultureInfo.InvariantCulture });
+		var result = await speechToText.RecognizeAsync(stream, new SpeechToTextOptions { Culture = CultureInfo.InvariantCulture });
 
-		var exception = await Assert.ThrowsAsync<NotSupportedException>(() => recognizeTask);
+		Assert.False(result.IsSuccessful);
+		var exception = Assert.IsType<NotSupportedException>(result.Exception);
 		Assert.Contains(nameof(SpeechToTextWithoutRecognizeAsync), exception.Message, StringComparison.Ordinal);
 	}
 

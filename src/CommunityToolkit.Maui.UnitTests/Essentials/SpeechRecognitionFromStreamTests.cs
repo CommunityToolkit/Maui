@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using CommunityToolkit.Maui.Media;
 using FluentAssertions;
+using Microsoft.Maui.ApplicationModel;
 using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Essentials;
@@ -52,7 +53,10 @@ public class SpeechRecognitionFromStreamTests : BaseTest
 		var speechToText = CreateSpeechToText(isOffline);
 		using var stream = new MemoryStream();
 
-		await Assert.ThrowsAsync<NotSupportedException>(() => speechToText.RecognizeAsync(stream, new SpeechToTextOptions { Culture = CultureInfo.InvariantCulture }, TestContext.Current.CancellationToken));
+		var result = await speechToText.RecognizeAsync(stream, new SpeechToTextOptions { Culture = CultureInfo.InvariantCulture }, TestContext.Current.CancellationToken);
+
+		result.IsSuccessful.Should().BeFalse();
+		result.Exception.Should().BeOfType<NotSupportedException>();
 	}
 
 	// A failed recognition must not leave the instance marked as recognizing a stream
@@ -64,8 +68,38 @@ public class SpeechRecognitionFromStreamTests : BaseTest
 		using var stream = new MemoryStream();
 		var options = new SpeechToTextOptions { Culture = CultureInfo.InvariantCulture };
 
-		await Assert.ThrowsAsync<NotSupportedException>(() => speechToText.RecognizeAsync(stream, options, TestContext.Current.CancellationToken));
-		await Assert.ThrowsAsync<NotSupportedException>(() => speechToText.RecognizeAsync(stream, options, TestContext.Current.CancellationToken));
+		var firstResult = await speechToText.RecognizeAsync(stream, options, TestContext.Current.CancellationToken);
+		var secondResult = await speechToText.RecognizeAsync(stream, options, TestContext.Current.CancellationToken);
+
+		firstResult.Exception.Should().BeOfType<NotSupportedException>();
+		secondResult.Exception.Should().BeOfType<NotSupportedException>();
+	}
+
+	[Fact]
+	public void StreamRecognitionFailureReturnsEveryFailureButTheCallersCancellationAsAResult()
+	{
+		using var canceledTokenSource = new CancellationTokenSource();
+		canceledTokenSource.Cancel();
+		Exception[] failures = [new NotSupportedException(), new FeatureNotSupportedException(), new PermissionException("permission"), new TimeoutException(), new InvalidOperationException()];
+
+		foreach (var failure in failures)
+		{
+			StreamRecognitionFailure.IsReturnedAsFailedResult(failure, CancellationToken.None).Should().BeTrue();
+			StreamRecognitionFailure.IsReturnedAsFailedResult(failure, canceledTokenSource.Token).Should().BeTrue();
+		}
+
+		StreamRecognitionFailure.IsReturnedAsFailedResult(new OperationCanceledException(), CancellationToken.None).Should().BeTrue();
+		StreamRecognitionFailure.IsReturnedAsFailedResult(new TaskCanceledException(), CancellationToken.None).Should().BeTrue();
+	}
+
+	[Fact]
+	public void StreamRecognitionFailureLetsTheCallersCancellationThrow()
+	{
+		using var canceledTokenSource = new CancellationTokenSource();
+		canceledTokenSource.Cancel();
+
+		StreamRecognitionFailure.IsReturnedAsFailedResult(new OperationCanceledException(), canceledTokenSource.Token).Should().BeFalse();
+		StreamRecognitionFailure.IsReturnedAsFailedResult(new TaskCanceledException(), canceledTokenSource.Token).Should().BeFalse();
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]

@@ -29,16 +29,16 @@ public sealed class OfflineSpeechToTextBuiltInComInteropTests : CommunityToolkit
 
 	// Runs only where BuiltInComInteropSupport is false (the trimmed default); skips elsewhere because System.Speech works there.
 	[Fact]
-	public async Task RecognizeAsyncFaultsWithNotSupportedExceptionNamingBuiltInComInteropSupportWhenBuiltInComInteropIsDisabled()
+	public async Task RecognizeAsyncFailsWithNotSupportedExceptionNamingBuiltInComInteropSupportWhenBuiltInComInteropIsDisabled()
 	{
 		Skip.If(!AppContext.TryGetSwitch(builtInComInteropSwitchName, out var isBuiltInComInteropSupported) || isBuiltInComInteropSupported, "Built-in COM interop is enabled in this build, so System.Speech works.");
 		SetupBuilder();
 
-		await AssertRecognizeAsyncFaultsNamingBuiltInComInteropSupportAsync();
+		await AssertRecognizeAsyncFailsNamingBuiltInComInteropSupportAsync();
 	}
 
 	[Fact]
-	public async Task RecognizeAsyncFaultsWithNotSupportedExceptionWhenBuiltInComInteropIsSwitchedOffAtRunTime()
+	public async Task RecognizeAsyncFailsWithNotSupportedExceptionWhenBuiltInComInteropIsSwitchedOffAtRunTime()
 	{
 		var hadSwitch = AppContext.TryGetSwitch(builtInComInteropSwitchName, out var previousValue);
 		AppContext.SetSwitch(builtInComInteropSwitchName, false);
@@ -46,7 +46,7 @@ public sealed class OfflineSpeechToTextBuiltInComInteropTests : CommunityToolkit
 		{
 			SetupBuilder();
 
-			await AssertRecognizeAsyncFaultsNamingBuiltInComInteropSupportAsync();
+			await AssertRecognizeAsyncFailsNamingBuiltInComInteropSupportAsync();
 		}
 		finally
 		{
@@ -80,13 +80,18 @@ public sealed class OfflineSpeechToTextBuiltInComInteropTests : CommunityToolkit
 		}
 	}
 
-	static async Task AssertRecognizeAsyncFaultsNamingBuiltInComInteropSupportAsync()
+	static async Task AssertRecognizeAsyncFailsNamingBuiltInComInteropSupportAsync()
 	{
 		using var stream = new MemoryStream();
 		var options = new SpeechToTextOptions { Culture = new CultureInfo("en-US") };
 
-		var offlineException = await Assert.ThrowsAsync<NotSupportedException>(() => OfflineSpeechToText.Default.RecognizeAsync(stream, options));
-		var onlineException = await Assert.ThrowsAsync<NotSupportedException>(() => SpeechToText.Default.RecognizeAsync(stream, options));
+		var offlineResult = await OfflineSpeechToText.Default.RecognizeAsync(stream, options);
+		var onlineResult = await SpeechToText.Default.RecognizeAsync(stream, options);
+
+		Assert.False(offlineResult.IsSuccessful);
+		Assert.False(onlineResult.IsSuccessful);
+		var offlineException = Assert.IsType<NotSupportedException>(offlineResult.Exception);
+		var onlineException = Assert.IsType<NotSupportedException>(onlineResult.Exception);
 
 		Assert.Contains("BuiltInComInteropSupport", offlineException.Message, StringComparison.Ordinal);
 		Assert.Contains("BuiltInComInteropSupport", onlineException.Message, StringComparison.Ordinal);

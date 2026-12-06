@@ -214,9 +214,10 @@ public sealed partial class OfflineSpeechToTextTests
 		SpeechInternals.Invoke(speech, "OnRecognizeCompleted", null, CreateRecognizeCompletedEventArgs(error: null, cancelled: false));
 		using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("This is text, not audio."));
 
-		var exception = await Record.ExceptionAsync(() => speech.RecognizeAsync(stream, DefaultOptions));
+		var result = await speech.RecognizeAsync(stream, DefaultOptions);
 
-		Assert.IsType<NotSupportedException>(exception);
+		Assert.False(result.IsSuccessful);
+		Assert.IsType<NotSupportedException>(result.Exception);
 
 		await speech.DisposeAsync();
 	}

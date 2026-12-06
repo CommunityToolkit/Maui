@@ -301,9 +301,10 @@ public sealed partial class SpeechToTextTests
 		SpeechInternals.SetField(speech, "didListeningSessionComplete", true);
 		using var stream = new MemoryStream(Encoding.UTF8.GetBytes("This is text, not audio."));
 
-		var exception = await Record.ExceptionAsync(() => speech.RecognizeAsync(stream, DefaultOptions));
+		var result = await speech.RecognizeAsync(stream, DefaultOptions);
 
-		Assert.IsType<NotSupportedException>(exception);
+		Assert.False(result.IsSuccessful);
+		Assert.IsType<NotSupportedException>(result.Exception);
 
 		await speech.DisposeAsync();
 	}

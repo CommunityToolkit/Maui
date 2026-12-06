@@ -274,7 +274,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 	}
 
 	[Fact]
-	public async Task RecognizeAsyncFaultsWithNotSupportedExceptionForAudioThatCannotBeDecoded()
+	public async Task RecognizeAsyncFailsWithNotSupportedExceptionForAudioThatCannotBeDecoded()
 	{
 		SetupBuilder();
 		Skip.IfNot(HasInstalledRecognizer(installedLanguage), $"Needs a System.Speech recognizer for {installedLanguage} (a Windows desktop recognizer; the speech language packs in Settings are not used by System.Speech).");
@@ -282,7 +282,10 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		using var stream = new MemoryStream(Encoding.UTF8.GetBytes("This is text, not audio."));
 
 		using var cancellation = new CancellationTokenSource(recognitionTimeout);
-		await Assert.ThrowsAsync<NotSupportedException>(() => SpeechToText.Default.RecognizeAsync(stream, options, cancellation.Token));
+		var result = await SpeechToText.Default.RecognizeAsync(stream, options, cancellation.Token);
+
+		Assert.False(result.IsSuccessful);
+		Assert.IsType<NotSupportedException>(result.Exception);
 
 		Assert.Empty(GetTemporaryAudioFiles().Except(filesBefore, StringComparer.OrdinalIgnoreCase));
 	}
@@ -290,7 +293,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
-	public async Task RecognizeAsyncFaultsWithNotSupportedExceptionForATruncatedAudioFile(bool isOffline)
+	public async Task RecognizeAsyncFailsWithNotSupportedExceptionForATruncatedAudioFile(bool isOffline)
 	{
 		const int truncatedLength = 4096;
 		SetupBuilder();
@@ -302,7 +305,10 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		using var truncatedStream = new MemoryStream(truncatedBytes);
 
 		using var cancellation = new CancellationTokenSource(recognitionTimeout);
-		await Assert.ThrowsAsync<NotSupportedException>(() => GetSpeech(isOffline).RecognizeAsync(truncatedStream, options, cancellation.Token));
+		var result = await GetSpeech(isOffline).RecognizeAsync(truncatedStream, options, cancellation.Token);
+
+		Assert.False(result.IsSuccessful);
+		Assert.IsType<NotSupportedException>(result.Exception);
 
 		Assert.Empty(GetTemporaryAudioFiles().Except(filesBefore, StringComparer.OrdinalIgnoreCase));
 	}
