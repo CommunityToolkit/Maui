@@ -7,6 +7,7 @@ namespace CommunityToolkit.Maui.Behaviors;
 /// The MaskedBehavior is a behavior that allows the user to define an input mask for data entry. Adding this behavior to an <see cref="InputView"/> (i.e. <see cref="Entry"/>) control will force the user to only input values matching a given mask. Examples of its usage include input of a credit card number or a phone number.
 /// </summary>
 /// <remarks>
+/// Format characters after the last <see cref="UnmaskedCharacter"/> in <see cref="Mask"/>, such as a closing quote or a unit, are added as soon as the text reaches them.
 /// On iOS and Mac Catalyst the mask is applied while the change of <see cref="InputView.Text"/> is handled, so the text is already masked when the change returns.
 /// On the other platforms the mask is applied right after the change, from the dispatcher of the view.
 /// </remarks>
