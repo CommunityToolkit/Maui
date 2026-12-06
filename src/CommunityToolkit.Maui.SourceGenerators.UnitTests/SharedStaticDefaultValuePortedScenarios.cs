@@ -1,7 +1,7 @@
 namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
 
 /// <summary>
-/// The sources of the scenarios that CommunityToolkit/Maui#3096 tested for its MCT003 analyzer, without the hand-written generated half of each: the real generators write it here.
+/// The sources of the scenarios that CommunityToolkit/Maui#3096 tested for its default value creator analyzer, without the hand-written generated half of each: the real generators write it here.
 /// A flagged source marks the expected span with « and », and the returned expression with ‹ and ›.
 /// </summary>
 static class SharedStaticDefaultValuePortedScenarios
