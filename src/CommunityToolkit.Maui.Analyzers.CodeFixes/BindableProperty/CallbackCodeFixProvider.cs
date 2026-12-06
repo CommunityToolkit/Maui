@@ -366,18 +366,25 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		var hostTypeText = CallbackStubs.FormatTypeWithoutNullability(symbol.ContainingType, semanticModel, method.SpanStart);
 		var rewrittenMethod = AddStatic(method.ReplaceNodes(uses.NodesToRewrite, (original, _) => CreateInstanceAccess(original, localName)));
 
-		var declarationText = $"var {localName} = ({hostTypeText}){bindableName};";
+		return InsertDeclarationsAtStart(rewrittenMethod, [$"var {localName} = ({hostTypeText}){bindableName};"], symbol.ReturnsVoid, defaultIndentationUnit);
+	}
+
+	/// <summary>
+	/// Writes the declarations as the first statements of the method, turning an expression body into a block, or returns null for a method with neither.
+	/// </summary>
+	static MethodDeclarationSyntax? InsertDeclarationsAtStart(MethodDeclarationSyntax method, IReadOnlyList<string> declarationTexts, bool returnsVoid, string defaultIndentationUnit)
+	{
 		var endOfLine = SourceLayout.GetEndOfLine(method);
-		if (rewrittenMethod.Body is BlockSyntax block && block.Statements.Count > 0)
+		if (method.Body is BlockSyntax block && block.Statements.Count > 0)
 		{
 			var opensOnOwnLine = block.OpenBraceToken.TrailingTrivia.Any(static trivia => trivia.IsKind(SyntaxKind.EndOfLineTrivia));
-			var declaration = ParseStatement(declarationText)
+			var declarations = declarationTexts.Select(declarationText => ParseStatement(declarationText)
 				.WithLeadingTrivia(TriviaList(Whitespace(SourceLayout.GetIndentation(block.Statements[0]))))
-				.WithTrailingTrivia(opensOnOwnLine ? TriviaList(EndOfLine(endOfLine)) : TriviaList(Space));
-			return rewrittenMethod.WithBody(block.WithStatements(block.Statements.Insert(0, declaration)));
+				.WithTrailingTrivia(opensOnOwnLine ? TriviaList(EndOfLine(endOfLine)) : TriviaList(Space)));
+			return method.WithBody(block.WithStatements(block.Statements.InsertRange(0, declarations)));
 		}
 
-		if (rewrittenMethod.ExpressionBody is not ArrowExpressionClauseSyntax arrow)
+		if (method.ExpressionBody is not ArrowExpressionClauseSyntax arrow)
 		{
 			return null;
 		}
@@ -387,11 +394,12 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		var expression = arrow.Expression.WithoutTrivia();
 		var statementText = expression is ThrowExpressionSyntax throwExpression
 			? $"throw {throwExpression.Expression.WithoutTrivia()};"
-			: symbol.ReturnsVoid ? $"{expression};" : $"return {expression};";
-		var blockText = $"{{{endOfLine}{bodyIndentation}{declarationText}{endOfLine}{bodyIndentation}{statementText}{endOfLine}{methodIndentation}}}";
-		var newBlock = ((BlockSyntax)ParseStatement(blockText)).WithTrailingTrivia(rewrittenMethod.SemicolonToken.TrailingTrivia);
-		var parameterList = rewrittenMethod.ParameterList.WithTrailingTrivia(TriviaList(EndOfLine(endOfLine), Whitespace(methodIndentation)));
-		return rewrittenMethod.WithParameterList(parameterList).WithExpressionBody(null).WithSemicolonToken(Token(SyntaxKind.None)).WithBody(newBlock);
+			: returnsVoid ? $"{expression};" : $"return {expression};";
+		var statementLines = declarationTexts.Append(statementText).Select(line => $"{bodyIndentation}{line}{endOfLine}");
+		var blockText = $"{{{endOfLine}{string.Concat(statementLines)}{methodIndentation}}}";
+		var newBlock = ((BlockSyntax)ParseStatement(blockText)).WithTrailingTrivia(method.SemicolonToken.TrailingTrivia);
+		var parameterList = method.ParameterList.WithTrailingTrivia(TriviaList(EndOfLine(endOfLine), Whitespace(methodIndentation)));
+		return method.WithParameterList(parameterList).WithExpressionBody(null).WithSemicolonToken(Token(SyntaxKind.None)).WithBody(newBlock);
 	}
 
 	// Nodes from SyntaxFactory carry elastic trivia, which the code fix pipeline formats with the workspace's options and so would re-indent the developer's line; parsed text has none.
@@ -440,12 +448,6 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 			return null;
 		}
 
-		var retypedSymbols = retypedIndexes.Select(index => symbol.Parameters[index]).ToList();
-		if (retypedSymbols.Any(parameter => IsAssignedOrPassedByReference(callback.SemanticModel, body, parameter)))
-		{
-			return null;
-		}
-
 		if (isReturnTypeChanged && !DoesEveryReturnedValueKeepItsType(callback.SemanticModel, symbol.ReturnType, body))
 		{
 			return null;
@@ -462,7 +464,22 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 			return null;
 		}
 
-		var fixedMethod = RewriteSignature(method, symbol, site, callback.SemanticModel, retypedIndexes, isReturnTypeChanged, isBindableMissing, body);
+		var typedLocalIndexes = retypedIndexes.Where(index => IsReadAsDeveloperType(callback.SemanticModel, method, symbol, body, index)).ToList();
+		if (DoAttributesMentionAnyName(method, typedLocalIndexes.Select(index => symbol.Parameters[index].Name)))
+		{
+			return null;
+		}
+
+		if (isBindableMissing)
+		{
+			usedNames.Add(delegateParameters[0].Name);
+		}
+
+		if (RewriteSignature(method, symbol, site, callback.SemanticModel, retypedIndexes, isReturnTypeChanged, isBindableMissing, typedLocalIndexes, usedNames, callback.DefaultIndentationUnit) is not MethodDeclarationSyntax fixedMethod)
+		{
+			return null;
+		}
+
 		var title = string.Format(CultureInfo.CurrentCulture, CodeFixResources.UseDelegateSignatureTitle, symbol.Name, site.DelegateType.Name);
 		return new FixPlan(title, site.Solution.WithDocumentSyntaxRoot(callback.Document.Id, callback.Root.ReplaceNode(method, fixedMethod)));
 	}
@@ -565,16 +582,6 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 
 	static bool IsNullableValueType(ITypeSymbol type) => type.OriginalDefinition.SpecialType is SpecialType.System_Nullable_T;
 
-	static bool IsAssignedOrPassedByReference(SemanticModel semanticModel, SyntaxNode body, IParameterSymbol parameter) =>
-		FindUses(semanticModel, body, parameter).Any(static use => use.Parent switch
-		{
-			AssignmentExpressionSyntax assignment => assignment.Left == use,
-			PrefixUnaryExpressionSyntax prefix => prefix.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression or SyntaxKind.AddressOfExpression,
-			PostfixUnaryExpressionSyntax postfix => postfix.Kind() is SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression,
-			ArgumentSyntax argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None),
-			_ => false,
-		});
-
 	static List<IdentifierNameSyntax> FindUses(SemanticModel semanticModel, SyntaxNode body, IParameterSymbol parameter) =>
 		[.. body.DescendantNodes().OfType<IdentifierNameSyntax>().Where(name => name.Identifier.ValueText == parameter.Name && SymbolEqualityComparer.Default.Equals(semanticModel.GetSymbolInfo(name).Symbol, parameter))];
 
@@ -606,22 +613,49 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		&& await document.GetSyntaxTreeAsync(cancellationToken).ConfigureAwait(false) is SyntaxTree tree
 		&& DeclaredBindablePropertyFields.IsGeneratorOutput(tree);
 
-	static MethodDeclarationSyntax RewriteSignature(MethodDeclarationSyntax method, IMethodSymbol symbol, AttributeSite site, SemanticModel semanticModel, List<int> retypedIndexes, bool isReturnTypeChanged, bool isBindableMissing, SyntaxNode body)
+	// A read that is not already a cast needs the developer's type back; a local of that type keeps the developer's null checks, struct copies and nameof text as they were.
+	static bool IsReadAsDeveloperType(SemanticModel semanticModel, MethodDeclarationSyntax method, IMethodSymbol symbol, SyntaxNode body, int index)
+	{
+		var typeText = method.ParameterList.Parameters[index].Type?.ToString() ?? string.Empty;
+		return FindUses(semanticModel, body, symbol.Parameters[index]).Any(use => !NameofSyntax.IsInsideNameof(use) && !IsAlreadyCastTo(use, typeText));
+	}
+
+	// A renamed parameter breaks an attribute that points at it by name, such as [return: NotNullIfNotNull(nameof(value))].
+	static bool DoAttributesMentionAnyName(MethodDeclarationSyntax method, IEnumerable<string> names)
+	{
+		var nameSet = new HashSet<string>(names, StringComparer.Ordinal);
+		return method.AttributeLists.Concat(method.ParameterList.Parameters.SelectMany(static parameter => parameter.AttributeLists))
+			.SelectMany(static attributeList => attributeList.DescendantNodes())
+			.Any(node => node switch
+			{
+				IdentifierNameSyntax identifier => nameSet.Contains(identifier.Identifier.ValueText),
+				LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.StringLiteralExpression) => nameSet.Contains(literal.Token.ValueText),
+				_ => false,
+			});
+	}
+
+	static MethodDeclarationSyntax RenameParametersInDocumentation(MethodDeclarationSyntax method, IReadOnlyDictionary<string, string> newNamesByOldName)
+	{
+		var documentedNames = method.DescendantNodes(descendIntoTrivia: true).OfType<XmlNameAttributeSyntax>().Where(name => newNamesByOldName.ContainsKey(name.Identifier.Identifier.ValueText)).ToList();
+		return method.ReplaceNodes(documentedNames, (original, _) => original.WithIdentifier(IdentifierName(Identifier(newNamesByOldName[original.Identifier.Identifier.ValueText])).WithTriviaFrom(original.Identifier)));
+	}
+
+	static MethodDeclarationSyntax? RewriteSignature(MethodDeclarationSyntax method, IMethodSymbol symbol, AttributeSite site, SemanticModel semanticModel, List<int> retypedIndexes, bool isReturnTypeChanged, bool isBindableMissing, List<int> typedLocalIndexes, HashSet<string> usedNames, string defaultIndentationUnit)
 	{
 		var delegateParameters = site.DelegateInvoke.Parameters;
 		var offset = isBindableMissing ? 1 : 0;
 		var position = method.SpanStart;
-		var castTypeTextsByUse = retypedIndexes
-			.SelectMany(index =>
-			{
-				var castTypeText = method.ParameterList.Parameters[index].Type?.ToString() ?? string.Empty;
-				return FindUses(semanticModel, body, symbol.Parameters[index]).Select(use => (Use: use, CastTypeText: castTypeText));
-			})
-			.Where(static entry => !NameofSyntax.IsInsideNameof(entry.Use) && !IsAlreadyCastTo(entry.Use, entry.CastTypeText))
-			.ToDictionary(static entry => entry.Use, static entry => entry.CastTypeText);
-		var methodWithCasts = method.ReplaceNodes(castTypeTextsByUse.Keys, (original, _) => ParseExpression($"(({castTypeTextsByUse[original]}){original.WithoutTrivia()})").WithTriviaFrom(original));
+		var newNamesByIndex = new Dictionary<int, string>();
+		foreach (var index in typedLocalIndexes)
+		{
+			var delegateName = delegateParameters[index + offset].Name;
+			var newName = usedNames.Contains(delegateName) ? CallbackStubs.CreateLocalName(symbol.Parameters[index].Name + "Object", usedNames) : delegateName;
+			usedNames.Add(newName.TrimStart('@'));
+			newNamesByIndex[index] = newName;
+		}
 
-		var parameters = methodWithCasts.ParameterList.Parameters;
+		var methodWithDocumentation = RenameParametersInDocumentation(method, newNamesByIndex.ToDictionary(entry => symbol.Parameters[entry.Key].Name, static entry => entry.Value, StringComparer.Ordinal));
+		var parameters = methodWithDocumentation.ParameterList.Parameters;
 		var rebuiltParameters = new List<ParameterSyntax>();
 		for (var index = 0; index < parameters.Count; index++)
 		{
@@ -629,6 +663,11 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 			if (retypedIndexes.Contains(index) && parameter.Type is TypeSyntax oldType)
 			{
 				parameter = parameter.WithType(ParseTypeName(CallbackStubs.FormatType(delegateParameters[index + offset].Type, semanticModel, position)).WithTriviaFrom(oldType));
+			}
+
+			if (newNamesByIndex.TryGetValue(index, out var newName))
+			{
+				parameter = parameter.WithIdentifier(Identifier(parameter.Identifier.LeadingTrivia, newName, parameter.Identifier.TrailingTrivia));
 			}
 
 			rebuiltParameters.Add(parameter);
@@ -649,12 +688,25 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 			rebuiltParameters.Insert(0, bindable);
 		}
 
-		var fixedMethod = methodWithCasts.WithParameterList(methodWithCasts.ParameterList.WithParameters(SeparatedList(rebuiltParameters, separators)));
-		if (!isReturnTypeChanged)
+		var fixedMethod = methodWithDocumentation.WithParameterList(methodWithDocumentation.ParameterList.WithParameters(SeparatedList(rebuiltParameters, separators)));
+		if (isReturnTypeChanged)
+		{
+			fixedMethod = WithReturnTypeOfDelegate(fixedMethod, symbol, site, semanticModel, position);
+		}
+
+		if (newNamesByIndex.Count is 0)
 		{
 			return fixedMethod;
 		}
 
+		var declarationTexts = newNamesByIndex.OrderBy(static entry => entry.Key)
+			.Select(entry => $"var {method.ParameterList.Parameters[entry.Key].Identifier.Text} = ({method.ParameterList.Parameters[entry.Key].Type}){entry.Value};")
+			.ToList();
+		return InsertDeclarationsAtStart(fixedMethod, declarationTexts, symbol.ReturnsVoid, defaultIndentationUnit);
+	}
+
+	static MethodDeclarationSyntax WithReturnTypeOfDelegate(MethodDeclarationSyntax fixedMethod, IMethodSymbol symbol, AttributeSite site, SemanticModel semanticModel, int position)
+	{
 		var returnTypeText = CallbackStubs.FormatType(site.DelegateInvoke.ReturnType, semanticModel, position);
 		var isReturnTypeNullable = symbol.ReturnType.NullableAnnotation is NullableAnnotation.Annotated || symbol.ReturnType.OriginalDefinition.SpecialType is SpecialType.System_Nullable_T;
 		var areAnnotationsEnabled = semanticModel.GetNullableContext(position).AnnotationsEnabled();

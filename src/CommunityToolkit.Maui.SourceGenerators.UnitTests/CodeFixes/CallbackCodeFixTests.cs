@@ -13,6 +13,9 @@ public class CallbackCodeFixTests
 {
 	const string changedParameters = "BindableObject bindable, object oldValue, object newValue";
 	const string valueParameters = "BindableObject bindable, object value";
+	const string changedParametersWithObjectNames = "BindableObject bindable, object oldValueObject, object newValueObject";
+	const string observableCollectionType = "System.Collections.ObjectModel.ObservableCollection<string>";
+	const string changedTitle = "Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate";
 
 	static string CreateRegularHost(string argument, string members = "", string propertyType = "string", string declaration = "public partial class Host : View", string followingTypes = "") =>
 		$"{HostHeader}{declaration}\n{{\n\t[BindableProperty({argument})]\n\tpublic partial {propertyType} Text {{ get; set; }}\n{members}}}\n{followingTypes}";
@@ -412,6 +415,12 @@ public class CallbackCodeFixTests
 			"Make 'OnTextChanged' static and read the instance from 'bindable'"
 		},
 		{
+			"block body on one line",
+			CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), $"\n{captionProperty}\n\t{instanceChangedSignature} {{ Caption = (string)newValue; }}\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n{captionProperty}\n\tstatic {instanceChangedSignature} {{ var host = (Host)bindable; host.Caption = (string)newValue; }}\n"),
+			"Make 'OnTextChanged' static and read the instance from 'bindable'"
+		},
+		{
 			"expression body becomes a block",
 			CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), $"\n{captionProperty}\n\t{instanceChangedSignature} => Caption = (string)newValue;\n"),
 			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n{captionProperty}\n\tstatic {instanceChangedSignature}\n\t{{\n\t\tvar host = (Host)bindable;\n\t\thost.Caption = (string)newValue;\n\t}}\n"),
@@ -572,15 +581,15 @@ public class CallbackCodeFixTests
 	public static TheoryData<string, string, string, string> UseDelegateSignatureRows => new()
 	{
 		{
-			"typed values get casts at their uses",
+			"typed values are read into typed locals",
 			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n\t\tvar length = oldValue.Length + newValue.Length;\n\t}\n"),
-			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParameters})\n\t{{\n\t\tvar length = ((string)oldValue).Length + ((string)newValue).Length;\n\t}}\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParametersWithObjectNames})\n\t{{\n\t\tvar oldValue = (string)oldValueObject;\n\t\tvar newValue = (string)newValueObject;\n\t\tvar length = oldValue.Length + newValue.Length;\n\t}}\n"),
 			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
 		},
 		{
 			"typed bindable becomes BindableObject",
 			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(Host bindable, object oldValue, object newValue)\n\t{\n\t\tbindable.Scale = 2;\n\t}\n"),
-			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParameters})\n\t{{\n\t\t((Host)bindable).Scale = 2;\n\t}}\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", "\n\tstatic void OnTextChanged(BindableObject bindableObject, object oldValue, object newValue)\n\t{\n\t\tvar bindable = (Host)bindableObject;\n\t\tbindable.Scale = 2;\n\t}\n"),
 			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
 		},
 		{
@@ -590,21 +599,21 @@ public class CallbackCodeFixTests
 			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
 		},
 		{
-			"a nullable parameter keeps its nullability in the cast",
+			"a nullable parameter keeps its nullability in the local",
 			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string? oldValue, string? newValue)\n\t{\n\t\tvar isNew = oldValue is null && newValue is not null;\n\t}\n"),
-			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParameters})\n\t{{\n\t\tvar isNew = ((string?)oldValue) is null && ((string?)newValue) is not null;\n\t}}\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParametersWithObjectNames})\n\t{{\n\t\tvar oldValue = (string?)oldValueObject;\n\t\tvar newValue = (string?)newValueObject;\n\t\tvar isNew = oldValue is null && newValue is not null;\n\t}}\n"),
 			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
 		},
 		{
 			"a null-forgiving use of a nullable parameter is a read",
 			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string? oldValue, string? newValue) => System.Console.WriteLine(newValue!.Length);\n"),
-			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParameters}) => System.Console.WriteLine(((string?)newValue)!.Length);\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", "\n\tstatic void OnTextChanged(BindableObject bindable, object oldValue, object newValueObject)\n\t{\n\t\tvar newValue = (string?)newValueObject;\n\t\tSystem.Console.WriteLine(newValue!.Length);\n\t}\n"),
 			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
 		},
 		{
 			"nullable annotations are left off where they are disabled, for parameters",
 			"#nullable disable\n" + CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, int? oldValue, int? newValue)\n\t{\n\t\tvar hasValue = oldValue.HasValue;\n\t}\n", propertyType: "int"),
-			"#nullable disable\n" + CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParameters})\n\t{{\n\t\tvar hasValue = ((int?)oldValue).HasValue;\n\t}}\n", propertyType: "int"),
+			"#nullable disable\n" + CreateRegularHost($"{changedName} = nameof(OnTextChanged)", "\n\tstatic void OnTextChanged(BindableObject bindable, object oldValueObject, object newValue)\n\t{\n\t\tvar oldValue = (int?)oldValueObject;\n\t\tvar hasValue = oldValue.HasValue;\n\t}\n", propertyType: "int"),
 			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
 		},
 		{
@@ -634,13 +643,13 @@ public class CallbackCodeFixTests
 		{
 			"value type parameters become nullable value type parameters",
 			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, int? oldValue, int? newValue)\n\t{\n\t\tvar hasValue = oldValue.HasValue;\n\t}\n", propertyType: "int"),
-			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParameters})\n\t{{\n\t\tvar hasValue = ((int?)oldValue).HasValue;\n\t}}\n", propertyType: "int"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", "\n\tstatic void OnTextChanged(BindableObject bindable, object oldValueObject, object newValue)\n\t{\n\t\tvar oldValue = (int?)oldValueObject;\n\t\tvar hasValue = oldValue.HasValue;\n\t}\n", propertyType: "int"),
 			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
 		},
 		{
 			"nullable reference type property with non-nullable parameters",
 			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n\t\tvar length = newValue.Length;\n\t}\n", propertyType: "string?"),
-			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParameters})\n\t{{\n\t\tvar length = ((string)newValue).Length;\n\t}}\n", propertyType: "string?"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", "\n\tstatic void OnTextChanged(BindableObject bindable, object oldValue, object newValueObject)\n\t{\n\t\tvar newValue = (string)newValueObject;\n\t\tvar length = newValue.Length;\n\t}\n", propertyType: "string?"),
 			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
 		},
 		{
@@ -694,13 +703,13 @@ public class CallbackCodeFixTests
 		{
 			"unchanged return type with retyped parameters",
 			CreateRegularHost(CreateMarkedArgument("MCTSG012", "CoerceValueMethodName", "nameof(Coerce)"), "\n\tstatic object Coerce(BindableObject bindable, string value) => value;\n"),
-			CreateRegularHost("CoerceValueMethodName = nameof(Coerce)", $"\n\tstatic object Coerce({valueParameters}) => ((string)value);\n"),
+			CreateRegularHost("CoerceValueMethodName = nameof(Coerce)", "\n\tstatic object Coerce(BindableObject bindable, object valueObject)\n\t{\n\t\tvar value = (string)valueObject;\n\t\treturn value;\n\t}\n"),
 			"Change 'Coerce' to the signature of CoerceValueDelegate"
 		},
 		{
 			"base type parameters of a reference type property",
 			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, View oldValue, View newValue)\n\t{\n\t\tvar scale = newValue.Scale;\n\t}\n", propertyType: "Label"),
-			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParameters})\n\t{{\n\t\tvar scale = ((View)newValue).Scale;\n\t}}\n", propertyType: "Label"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", "\n\tstatic void OnTextChanged(BindableObject bindable, object oldValue, object newValueObject)\n\t{\n\t\tvar newValue = (View)newValueObject;\n\t\tvar scale = newValue.Scale;\n\t}\n", propertyType: "Label"),
 			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
 		},
 		{
@@ -712,19 +721,19 @@ public class CallbackCodeFixTests
 		{
 			"interface parameters of a value type property",
 			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, System.IComparable oldValue, System.IComparable newValue)\n\t{\n\t\tvar order = newValue.CompareTo(oldValue);\n\t}\n", propertyType: "int"),
-			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParameters})\n\t{{\n\t\tvar order = ((System.IComparable)newValue).CompareTo(((System.IComparable)oldValue));\n\t}}\n", propertyType: "int"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParametersWithObjectNames})\n\t{{\n\t\tvar oldValue = (System.IComparable)oldValueObject;\n\t\tvar newValue = (System.IComparable)newValueObject;\n\t\tvar order = newValue.CompareTo(oldValue);\n\t}}\n", propertyType: "int"),
 			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
 		},
 		{
 			"typed value of a validate callback",
 			CreateRegularHost(CreateMarkedArgument("MCTSG012", "ValidateValueMethodName", "nameof(IsValid)"), "\n\tstatic bool IsValid(BindableObject bindable, string value) => value.Length > 0;\n"),
-			CreateRegularHost("ValidateValueMethodName = nameof(IsValid)", $"\n\tstatic bool IsValid({valueParameters}) => ((string)value).Length > 0;\n"),
+			CreateRegularHost("ValidateValueMethodName = nameof(IsValid)", "\n\tstatic bool IsValid(BindableObject bindable, object valueObject)\n\t{\n\t\tvar value = (string)valueObject;\n\t\treturn value.Length > 0;\n\t}\n"),
 			"Change 'IsValid' to the signature of ValidateValueDelegate"
 		},
 		{
 			"string name, attached host",
 			CreateAttachedHost(CreateMarkedArgument("MCTSG012", changedName, "\"OnCountChanged\""), "\tstatic void OnCountChanged(BindableObject bindable, int oldValue, int newValue)\n\t{\n\t\tvar sum = oldValue + newValue;\n\t}\n"),
-			CreateAttachedHost($"{changedName} = \"OnCountChanged\"", $"\tstatic void OnCountChanged({changedParameters})\n\t{{\n\t\tvar sum = ((int)oldValue) + ((int)newValue);\n\t}}\n"),
+			CreateAttachedHost($"{changedName} = \"OnCountChanged\"", $"\tstatic void OnCountChanged({changedParametersWithObjectNames})\n\t{{\n\t\tvar oldValue = (int)oldValueObject;\n\t\tvar newValue = (int)newValueObject;\n\t\tvar sum = oldValue + newValue;\n\t}}\n"),
 			"Change 'OnCountChanged' to the signature of BindingPropertyChangedDelegate"
 		},
 		{
@@ -736,14 +745,105 @@ public class CallbackCodeFixTests
 		{
 			"callback of a base class",
 			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), declaration: "public partial class Host : BaseView", followingTypes: "\npublic class BaseView : View\n{\n\tprotected static void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n\t\tvar length = newValue.Length;\n\t}\n}\n"),
-			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", declaration: "public partial class Host : BaseView", followingTypes: $"\npublic class BaseView : View\n{{\n\tprotected static void OnTextChanged({changedParameters})\n\t{{\n\t\tvar length = ((string)newValue).Length;\n\t}}\n}}\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", declaration: "public partial class Host : BaseView", followingTypes: "\npublic class BaseView : View\n{\n\tprotected static void OnTextChanged(BindableObject bindable, object oldValue, object newValueObject)\n\t{\n\t\tvar newValue = (string)newValueObject;\n\t\tvar length = newValue.Length;\n\t}\n}\n"),
 			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
+		},
+
+		{
+			"nullable collections keep the null checks of the developer's code",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnItemsChanged)"), $"\n\tstatic void OnItemsChanged(BindableObject bindable, {observableCollectionType}? oldValue, {observableCollectionType}? newValue)\n\t{{\n\t\tif (oldValue is not null)\n\t\t{{\n\t\t\toldValue.CollectionChanged -= OnCollectionChanged;\n\t\t}}\n\n\t\tif (newValue is not null)\n\t\t{{\n\t\t\tnewValue.CollectionChanged += OnCollectionChanged;\n\t\t}}\n\t}}\n\n\tstatic void OnCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) {{ }}\n", propertyType: $"{observableCollectionType}?"),
+			CreateRegularHost($"{changedName} = nameof(OnItemsChanged)", $"\n\tstatic void OnItemsChanged({changedParametersWithObjectNames})\n\t{{\n\t\tvar oldValue = ({observableCollectionType}?)oldValueObject;\n\t\tvar newValue = ({observableCollectionType}?)newValueObject;\n\t\tif (oldValue is not null)\n\t\t{{\n\t\t\toldValue.CollectionChanged -= OnCollectionChanged;\n\t\t}}\n\n\t\tif (newValue is not null)\n\t\t{{\n\t\t\tnewValue.CollectionChanged += OnCollectionChanged;\n\t\t}}\n\t}}\n\n\tstatic void OnCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) {{ }}\n", propertyType: $"{observableCollectionType}?"),
+			"Change 'OnItemsChanged' to the signature of BindingPropertyChangedDelegate"
+		},
+		{
+			"an IsNullOrEmpty early return keeps the string non-null afterwards, and an unread parameter keeps its name",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string? oldValue, string? newValue)\n\t{\n\t\tif (string.IsNullOrEmpty(newValue))\n\t\t{\n\t\t\treturn;\n\t\t}\n\n\t\tvar length = newValue.Length;\n\t}\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", "\n\tstatic void OnTextChanged(BindableObject bindable, object oldValue, object newValueObject)\n\t{\n\t\tvar newValue = (string?)newValueObject;\n\t\tif (string.IsNullOrEmpty(newValue))\n\t\t{\n\t\t\treturn;\n\t\t}\n\n\t\tvar length = newValue.Length;\n\t}\n"),
+			changedTitle
+		},
+		{
+			"nullable value types keep HasValue checks before Value",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, int? oldValue, int? newValue)\n\t{\n\t\tif (oldValue.HasValue && newValue.HasValue)\n\t\t{\n\t\t\tvar sum = oldValue.Value + newValue.Value;\n\t\t}\n\t}\n", propertyType: "int"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParametersWithObjectNames})\n\t{{\n\t\tvar oldValue = (int?)oldValueObject;\n\t\tvar newValue = (int?)newValueObject;\n\t\tif (oldValue.HasValue && newValue.HasValue)\n\t\t{{\n\t\t\tvar sum = oldValue.Value + newValue.Value;\n\t\t}}\n\t}}\n", propertyType: "int"),
+			changedTitle
+		},
+		{
+			"an expression body with a null check becomes a block that reads the value into a local",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", "ValidateValueMethodName", "nameof(IsValid)"), "\n\tstatic bool IsValid(BindableObject bindable, string? value) => value is not null && value.Length > 0;\n"),
+			CreateRegularHost("ValidateValueMethodName = nameof(IsValid)", "\n\tstatic bool IsValid(BindableObject bindable, object valueObject)\n\t{\n\t\tvar value = (string?)valueObject;\n\t\treturn value is not null && value.Length > 0;\n\t}\n"),
+			"Change 'IsValid' to the signature of ValidateValueDelegate"
+		},
+		{
+			"a developer's parameter name that differs from the delegate's becomes the local and the delegate's name is used",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", "ValidateValueMethodName", "nameof(IsValid)"), "\n\tstatic bool IsValid(BindableObject bindable, string text) => text.Length > 0;\n"),
+			CreateRegularHost("ValidateValueMethodName = nameof(IsValid)", "\n\tstatic bool IsValid(BindableObject bindable, object value)\n\t{\n\t\tvar text = (string)value;\n\t\treturn text.Length > 0;\n\t}\n"),
+			"Change 'IsValid' to the signature of ValidateValueDelegate"
+		},
+		{
+			"both developer names differ from the delegate's",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldText, string newText)\n\t{\n\t\tvar length = oldText.Length + newText.Length;\n\t}\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParameters})\n\t{{\n\t\tvar oldText = (string)oldValue;\n\t\tvar newText = (string)newValue;\n\t\tvar length = oldText.Length + newText.Length;\n\t}}\n"),
+			changedTitle
+		},
+		{
+			"a name that the method already uses gets a numbered object name",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n\t\tvar newValueObject = newValue.Length;\n\t\tvar total = oldValue.Length + newValueObject;\n\t}\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", "\n\tstatic void OnTextChanged(BindableObject bindable, object oldValueObject, object newValueObject2)\n\t{\n\t\tvar oldValue = (string)oldValueObject;\n\t\tvar newValue = (string)newValueObject2;\n\t\tvar newValueObject = newValue.Length;\n\t\tvar total = oldValue.Length + newValueObject;\n\t}\n"),
+			changedTitle
+		},
+		{
+			"nameof next to a real read keeps its text",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n\t\tvar name = nameof(newValue);\n\t\tvar length = newValue.Length;\n\t}\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", "\n\tstatic void OnTextChanged(BindableObject bindable, object oldValue, object newValueObject)\n\t{\n\t\tvar newValue = (string)newValueObject;\n\t\tvar name = nameof(newValue);\n\t\tvar length = newValue.Length;\n\t}\n"),
+			changedTitle
+		},
+		{
+			"a parameter that is only named by nameof keeps its name and gets no local",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n\t\tvar name = nameof(newValue);\n\t}\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParameters})\n\t{{\n\t\tvar name = nameof(newValue);\n\t}}\n"),
+			changedTitle
+		},
+		{
+			"documentation parameters follow the renamed parameters",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\t/// <summary>Uses <paramref name=\"newValue\"/>.</summary>\n\t/// <param name=\"bindable\">The host.</param>\n\t/// <param name=\"oldValue\">The old text.</param>\n\t/// <param name=\"newValue\">The new text.</param>\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n\t\tvar length = newValue.Length;\n\t}\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", "\n\t/// <summary>Uses <paramref name=\"newValueObject\"/>.</summary>\n\t/// <param name=\"bindable\">The host.</param>\n\t/// <param name=\"oldValue\">The old text.</param>\n\t/// <param name=\"newValueObject\">The new text.</param>\n\tstatic void OnTextChanged(BindableObject bindable, object oldValue, object newValueObject)\n\t{\n\t\tvar newValue = (string)newValueObject;\n\t\tvar length = newValue.Length;\n\t}\n"),
+			changedTitle
+		},
+		{
+			"a missing bindable parameter and typed values do not clash",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(string oldValue, string newValue)\n\t{\n\t\tvar length = oldValue.Length + newValue.Length;\n\t}\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged(BindableObject bindable, object oldValueObject, object newValueObject)\n\t{{\n\t\tvar oldValue = (string)oldValueObject;\n\t\tvar newValue = (string)newValueObject;\n\t\tvar length = oldValue.Length + newValue.Length;\n\t}}\n"),
+			changedTitle
+		},
+		{
+			"a block body on one line keeps its line",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue) { System.Console.WriteLine(newValue); }\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", "\n\tstatic void OnTextChanged(BindableObject bindable, object oldValue, object newValueObject) { var newValue = (string)newValueObject; System.Console.WriteLine(newValue); }\n"),
+			changedTitle
+		},
+		{
+			"a parameter that is assigned acts on the local",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n\t\toldValue = newValue;\n\t\tSystem.Console.WriteLine(oldValue);\n\t}\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParametersWithObjectNames})\n\t{{\n\t\tvar oldValue = (string)oldValueObject;\n\t\tvar newValue = (string)newValueObject;\n\t\toldValue = newValue;\n\t\tSystem.Console.WriteLine(oldValue);\n\t}}\n"),
+			changedTitle
+		},
+		{
+			"a parameter that is incremented acts on the local",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnCountChanged)"), "\n\tstatic void OnCountChanged(BindableObject bindable, int oldValue, int newValue)\n\t{\n\t\tnewValue++;\n\t\tSystem.Console.WriteLine(newValue + oldValue);\n\t}\n", propertyType: "int"),
+			CreateRegularHost($"{changedName} = nameof(OnCountChanged)", $"\n\tstatic void OnCountChanged({changedParametersWithObjectNames})\n\t{{\n\t\tvar oldValue = (int)oldValueObject;\n\t\tvar newValue = (int)newValueObject;\n\t\tnewValue++;\n\t\tSystem.Console.WriteLine(newValue + oldValue);\n\t}}\n", propertyType: "int"),
+			"Change 'OnCountChanged' to the signature of BindingPropertyChangedDelegate"
+		},
+		{
+			"a parameter that is passed by reference acts on the local",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n\t\tReset(ref newValue);\n\t\tSystem.Console.WriteLine(oldValue + newValue);\n\t}\n\n\tstatic void Reset(ref string text) => text = string.Empty;\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParametersWithObjectNames})\n\t{{\n\t\tvar oldValue = (string)oldValueObject;\n\t\tvar newValue = (string)newValueObject;\n\t\tReset(ref newValue);\n\t\tSystem.Console.WriteLine(oldValue + newValue);\n\t}}\n\n\tstatic void Reset(ref string text) => text = string.Empty;\n"),
+			changedTitle
 		},
 	};
 
 	[Theory]
 	[CultureMemberData(nameof(UseDelegateSignatureRows))]
-	public Task UseDelegateSignature_ChangesTheSignatureAndCastsTheValues(string cultureName, string _, string source, string fixedSource, string title) =>
+	public Task UseDelegateSignature_ChangesTheSignatureAndReadsEachValueIntoATypedLocal(string cultureName, string _, string source, string fixedSource, string title) =>
 		VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG012:UseDelegateSignature", title);
 
 	[Theory]
@@ -764,10 +864,7 @@ public class CallbackCodeFixTests
 		{ "bool instead of void", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), $"\n\tstatic bool OnTextChanged({changedParameters}) => true;\n") },
 		{ "extra parameter", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), $"\n\tstatic void OnTextChanged({changedParameters}, int extra) {{ }}\n") },
 		{ "two parameters missing", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(object newValue) { }\n") },
-		{ "parameter that is assigned", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n\t\toldValue = newValue;\n\t}\n") },
-		{ "parameter that is incremented", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnCountChanged)"), "\n\tstatic void OnCountChanged(BindableObject bindable, int oldValue, int newValue)\n\t{\n\t\tnewValue++;\n\t}\n", propertyType: "int") },
-		{ "parameter that is assigned a new value", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n\t\tnewValue = oldValue;\n\t}\n") },
-		{ "parameter that is passed by reference", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n\t\tReset(ref newValue);\n\t}\n\n\tstatic void Reset(ref string text) => text = string.Empty;\n") },
+		{ "attribute that names a renamed parameter", CreateRegularHost(CreateMarkedArgument("MCTSG012", "CoerceValueMethodName", "nameof(Coerce)"), "\n\t[return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]\n\tstatic string? Coerce(BindableObject bindable, string? value) => value;\n") },
 		{ "ref parameter", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, ref string oldValue, string newValue) { }\n") },
 		{ "another method calls it", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue) { }\n\n\tstatic void Run() => OnTextChanged(null!, \"a\", \"b\");\n") },
 		{ "instance method", CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), "\n\tvoid OnTextChanged(string text) { }\n") },
@@ -1025,7 +1122,7 @@ public class CallbackCodeFixTests
 		{
 			"typed parameters",
 			CreateIdeRegularHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n\t\tvar length = oldValue.Length + newValue.Length;\n\t}\n"),
-			CreateIdeRegularHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\tstatic void OnTextChanged(BindableObject bindable, object oldValue, object newValue)\n\t{\n\t\tvar length = ((string)oldValue).Length + ((string)newValue).Length;\n\t}\n"),
+			CreateIdeRegularHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\tstatic void OnTextChanged(BindableObject bindable, object oldValueObject, object newValueObject)\n\t{\n\t\tvar oldValue = (string)oldValueObject;\n\t\tvar newValue = (string)newValueObject;\n\t\tvar length = oldValue.Length + newValue.Length;\n\t}\n"),
 			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
 		},
 		{
@@ -1037,13 +1134,13 @@ public class CallbackCodeFixTests
 		{
 			"validate value with a typed value",
 			CreateIdeRegularHost("ValidateValueMethodName = nameof(IsValid)", "\tstatic bool IsValid(BindableObject bindable, string value) => value.Length > 0;\n"),
-			CreateIdeRegularHost("ValidateValueMethodName = nameof(IsValid)", "\tstatic bool IsValid(BindableObject bindable, object value) => ((string)value).Length > 0;\n"),
+			CreateIdeRegularHost("ValidateValueMethodName = nameof(IsValid)", "\tstatic bool IsValid(BindableObject bindable, object valueObject)\n\t{\n\t\tvar value = (string)valueObject;\n\t\treturn value.Length > 0;\n\t}\n"),
 			"Change 'IsValid' to the signature of ValidateValueDelegate"
 		},
 		{
 			"attached static host with a string name",
 			CreateIdeAttachedHost("\tstatic void OnCountChanged(BindableObject bindable, int oldValue, int newValue)\n\t{\n\t\tvar sum = oldValue + newValue;\n\t}\n"),
-			CreateIdeAttachedHost("\tstatic void OnCountChanged(BindableObject bindable, object oldValue, object newValue)\n\t{\n\t\tvar sum = ((int)oldValue) + ((int)newValue);\n\t}\n"),
+			CreateIdeAttachedHost("\tstatic void OnCountChanged(BindableObject bindable, object oldValueObject, object newValueObject)\n\t{\n\t\tvar oldValue = (int)oldValueObject;\n\t\tvar newValue = (int)newValueObject;\n\t\tvar sum = oldValue + newValue;\n\t}\n"),
 			"Change 'OnCountChanged' to the signature of BindingPropertyChangedDelegate"
 		},
 	};
