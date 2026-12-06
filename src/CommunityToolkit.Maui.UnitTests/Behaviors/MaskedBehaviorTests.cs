@@ -17,7 +17,6 @@ public class MaskedBehaviorTests() : BaseBehaviorTest<MaskedBehavior, InputView>
 	[InlineData("XX-XX-XXX", "ab12cdefg", "ab-12-cde")]
 	[InlineData("XX/XX/XXXX", "05312021", "05/31/2021")]
 	[InlineData("XX/XX/XXXX", "05312021abc", "05/31/2021")]
-	[InlineData("XX/XX/XXXX", "05//31/2021", "05/31/202")]
 	[InlineData("XX-XX-XX", "abcd", "ab-cd")]
 	[InlineData("XX-XX-XX\"", "abcdef", "ab-cd-ef\"")]
 	[InlineData("XX-XX-XX\"", "abcdefghij", "ab-cd-ef\"")]
@@ -35,6 +34,18 @@ public class MaskedBehaviorTests() : BaseBehaviorTest<MaskedBehavior, InputView>
 		};
 
 		Assert.Equal(expectedResult, entry.Text);
+	}
+
+	[Fact]
+	public void TextWithAnExtraFormatCharacterLosesItsLastCharacterAsInVersion17()
+	{
+		var entry = new Entry
+		{
+			Behaviors = { new MaskedBehavior { Mask = "XX/XX/XXXX" } },
+			Text = "05//31/2021"
+		};
+
+		Assert.Equal("05/31/202", entry.Text);
 	}
 
 	[Theory]
