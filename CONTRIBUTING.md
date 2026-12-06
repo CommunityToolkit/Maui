@@ -169,7 +169,7 @@ When a feature needs a newer OS version than the library's minimum for that plat
   ```
 
   A `[SupportedOSPlatform]` list makes the API unsupported on every platform it does not name, so an unconditional Android attribute would also warn iOS, Mac Catalyst and Windows callers. Don't copy the full platform list that `FileSaver` and `FolderPicker` use for a limit that applies to one platform.
-* **Keep the runtime check and the documented exception,** because callers can suppress the warning: `OperatingSystem.IsAndroidVersionAtLeast(33)` and a `FeatureNotSupportedException`.
+* **Keep the runtime check and the documented failure,** because callers can suppress the warning: `OperatingSystem.IsAndroidVersionAtLeast(33)` and the `FeatureNotSupportedException` that the API documents (`RecognizeAsync` returns it in a failed `SpeechToTextResult`).
 * **State the minimum in the XML docs.**
 * **Add no CA1416 warning and no suppression** in library or Sample code. Guard the call instead. The analyzer does not accept the early return `if (OperatingSystem.IsAndroid() && !OperatingSystem.IsAndroidVersionAtLeast(33)) return;`. Put the version check on its own under `#if ANDROID` instead:
 

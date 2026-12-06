@@ -50,7 +50,7 @@ This document provides guidelines for using GitHub Copilot to contribute to the 
 ### Mark OS-version limits with [SupportedOSPlatform]
 * When a feature needs a newer OS version than the library's minimum for that platform, mark every public way in (interface members, static wrappers, implementation classes, extension methods) with `[SupportedOSPlatform("<platform><version>")]` in lowercase, for example `android33.0` on `RecognizeAsync`.
 * On a shared declaration, put a single-platform attribute under that platform's `#if` (for example `#if ANDROID`): a `[SupportedOSPlatform]` list makes the API unsupported on every platform it does not name.
-* Keep the runtime check (`OperatingSystem.IsAndroidVersionAtLeast(33)`) and the documented exception (`FeatureNotSupportedException`), and state the minimum in the XML docs.
+* Keep the runtime check (`OperatingSystem.IsAndroidVersionAtLeast(33)`) and the documented failure (`RecognizeAsync` returns a failed result with `FeatureNotSupportedException`), and state the minimum in the XML docs.
 * Add no CA1416 warnings or suppressions: guard callers with `#if ANDROID` and `if (!OperatingSystem.IsAndroidVersionAtLeast(33)) return;`. The early return `if (OperatingSystem.IsAndroid() && !OperatingSystem.IsAndroidVersionAtLeast(33)) return;` does not satisfy the analyzer.
 * Full rules: CONTRIBUTING.md, "Mark OS-version limits with [SupportedOSPlatform]".
 

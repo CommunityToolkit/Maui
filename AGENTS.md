@@ -16,7 +16,7 @@ Every change to the four packages must keep them fully trim-safe and NativeAOT-s
 
 ## Mark OS-version limits with [SupportedOSPlatform]
 
-When a feature needs a newer OS version than the library's minimum for that platform, mark every public way in (interface members, static wrappers, implementation classes, extension methods) with `[SupportedOSPlatform("<platform><version>")]`, for example `android33.0` on `RecognizeAsync`. On a shared declaration, put it under `#if ANDROID` (or the platform's symbol): a `[SupportedOSPlatform]` list makes the API unsupported on every platform it does not name. Keep the runtime check and its documented exception, document the minimum in the XML docs, and add no CA1416 suppressions. Full rules: [CONTRIBUTING.md](CONTRIBUTING.md#mark-os-version-limits-with-supportedosplatform).
+When a feature needs a newer OS version than the library's minimum for that platform, mark every public way in (interface members, static wrappers, implementation classes, extension methods) with `[SupportedOSPlatform("<platform><version>")]`, for example `android33.0` on `RecognizeAsync`. On a shared declaration, put it under `#if ANDROID` (or the platform's symbol): a `[SupportedOSPlatform]` list makes the API unsupported on every platform it does not name. Keep the runtime check and its documented failure, document the minimum in the XML docs, and add no CA1416 suppressions. Full rules: [CONTRIBUTING.md](CONTRIBUTING.md#mark-os-version-limits-with-supportedosplatform).
 
 ## Naming
 
