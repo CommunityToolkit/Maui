@@ -525,6 +525,7 @@ public sealed class SpeechToTextFromStreamTests
 		{
 			RequireOnlineSpeechRecognition();
 		}
+
 		using var cancellation = new CancellationTokenSource(recognitionTimeout);
 
 		if (isOffline && !SupportsOnDeviceRecognition())
