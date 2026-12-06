@@ -512,6 +512,22 @@ public class DeclaredMemberCodeFixTests
 			"LevelProperty"
 		},
 		{
+			"field documentation with a prose line that starts with a bracket",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyXmlDocumentation = \"/// <summary>The level.</summary>\\n[0, 1].\""), levelField),
+			CreateAttachedHost(FixedAttachedLevel(), levelField),
+			CreateAttachedHost(FixedAttachedLevel(), "\t/// <summary>The level.</summary>\n\t/// [0, 1].\n" + levelField),
+			"BindablePropertyXmlDocumentation",
+			"LevelProperty"
+		},
+		{
+			"getter documentation with a prose line that starts with a hash",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", GetterMethodXmlDocumentation = \"/// <summary>Gets the level.</summary>\\n#1 is the highest rank.\""), getterInFull),
+			CreateAttachedHost(FixedAttachedLevel(), getterInFull),
+			CreateAttachedHost(FixedAttachedLevel(), "\t/// <summary>Gets the level.</summary>\n\t/// #1 is the highest rank.\n" + getterInFull),
+			"GetterMethodXmlDocumentation",
+			"GetLevel"
+		},
+		{
 			"field documentation after a comment",
 			CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyXmlDocumentation = \"/// <summary>The level.</summary>\""), "\t// keep this comment\n" + levelField),
 			CreateAttachedHost(FixedAttachedLevel(), "\t// keep this comment\n" + levelField),
@@ -588,6 +604,12 @@ public class DeclaredMemberCodeFixTests
 		{
 			"the documentation holds an attribute line",
 			CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyXmlDocumentation = \"/// <summary>The level.</summary>\\n[System.Obsolete]\""), levelField),
+			CreateAttachedHost(FixedAttachedLevel(), levelField),
+			"BindablePropertyXmlDocumentation"
+		},
+		{
+			"the documentation holds a directive line",
+			CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyXmlDocumentation = \"/// <summary>The level.</summary>\\n#if DEBUG\\n/// Debug only.\\n#endif\""), levelField),
 			CreateAttachedHost(FixedAttachedLevel(), levelField),
 			"BindablePropertyXmlDocumentation"
 		},
