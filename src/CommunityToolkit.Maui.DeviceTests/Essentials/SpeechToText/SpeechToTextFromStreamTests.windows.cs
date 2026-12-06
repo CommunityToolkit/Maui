@@ -33,10 +33,27 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 	static readonly SpeechToTextOptions options = new() { Culture = new CultureInfo(installedLanguage) };
 
 	static bool HasInstalledRecognizer(string languageName) =>
-		SpeechRecognitionEngine.InstalledRecognizers().Any(recognizer => string.Equals(recognizer.Culture.Name, languageName, StringComparison.OrdinalIgnoreCase));
+		GetInstalledRecognizerCultures().Any(culture => string.Equals(culture.Name, languageName, StringComparison.OrdinalIgnoreCase));
 
 	static bool HasInstalledRecognizerForLanguage(string twoLetterLanguageName) =>
-		SpeechRecognitionEngine.InstalledRecognizers().Any(recognizer => string.Equals(recognizer.Culture.TwoLetterISOLanguageName, twoLetterLanguageName, StringComparison.Ordinal));
+		GetInstalledRecognizerCultures().Any(culture => string.Equals(culture.TwoLetterISOLanguageName, twoLetterLanguageName, StringComparison.Ordinal));
+
+	static CultureInfo[] GetInstalledRecognizerCultures()
+	{
+		var installedRecognizers = SpeechRecognitionEngine.InstalledRecognizers();
+		try
+		{
+			return [.. installedRecognizers.Select(static recognizer => recognizer.Culture)];
+		}
+		finally
+		{
+			// Each RecognizerInfo holds a SAPI object token and its registry key until it is disposed
+			foreach (var recognizer in installedRecognizers)
+			{
+				recognizer.Dispose();
+			}
+		}
+	}
 
 	static ISpeechToText GetSpeech(bool isOffline) => isOffline ? OfflineSpeechToText.Default : SpeechToText.Default;
 

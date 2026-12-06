@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Speech.AudioFormat;
 using System.Speech.Recognition;
@@ -24,7 +25,7 @@ static class WindowsFileSpeechRecognition
 		cancellationToken.ThrowIfCancellationRequested();
 		OfflineSpeechToTextImplementation.ThrowIfBuiltInComInteropIsDisabled();
 
-		if (!InstalledRecognizerCultureMatcher.IsSupported(options.Culture, SpeechRecognitionEngine.InstalledRecognizers().Select(static recognizer => recognizer.Culture)))
+		if (!IsCultureSupportedByAnInstalledRecognizer(options.Culture))
 		{
 			return SpeechToTextResult.Failed(new NotSupportedException($"Windows has no desktop speech recognizer for culture '{options.Culture.Name}' or its language"));
 		}
@@ -47,7 +48,23 @@ static class WindowsFileSpeechRecognition
 		}
 	}
 
-	// Unsupported audio throws, as on Android.
+	static bool IsCultureSupportedByAnInstalledRecognizer(CultureInfo culture)
+	{
+		var installedRecognizers = SpeechRecognitionEngine.InstalledRecognizers();
+		try
+		{
+			return InstalledRecognizerCultureMatcher.IsSupported(culture, [.. installedRecognizers.Select(static recognizer => recognizer.Culture)]);
+		}
+		finally
+		{
+			// Each RecognizerInfo holds a SAPI object token and its registry key until it is disposed
+			foreach (var recognizer in installedRecognizers)
+			{
+				recognizer.Dispose();
+			}
+		}
+	}
+
 	static async Task TranscodeToSpeechWaveFileAsync(string audioFilePath, string workingDirectory, CancellationToken cancellationToken)
 	{
 		var workingFolder = await RunToEndAsync(StorageFolder.GetFolderFromPathAsync(workingDirectory), cancellationToken).ConfigureAwait(false);
