@@ -95,6 +95,33 @@ public class DocumentationForAccessorThatIsNotGeneratedTests
 		Assert.Contains(result.AllDiagnostics, diagnostic => diagnostic.Id is "MCTSG033" && diagnostic.Properties?[DiagnosticPropertyNames.SettingName] == documentationSettingName);
 	}
 
+	static string CreateTwoAttributeHost(string firstAttribute, string secondAttribute, string members) =>
+		$"using CommunityToolkit.Maui;\nusing Microsoft.Maui.Controls;\n\nnamespace Shared;\n\n{firstAttribute}\n{secondAttribute}\npublic static partial class Host\n{{\n{members}}}\n";
+
+	static string CreateRowAttribute(string settings) => $"[AttachedBindableProperty<int>(\"Row\", {settings})]";
+
+	public static TheoryData<string, string, string, string> RowsOfOneDeclaredAccessorAndOneNoneAccessor => new()
+	{
+		{ "getters, declared first", CreateTwoAttributeHost(CreateAttribute(getterDocumentation), CreateRowAttribute($"GetterAccessibility = AccessModifier.None, {getterDocumentation}"), "\tpublic static partial int GetLevel(BindableObject bindable);\n"), "GetLevel", "GetRow" },
+		{ "getters, declared last", CreateTwoAttributeHost(CreateRowAttribute($"GetterAccessibility = AccessModifier.None, {getterDocumentation}"), CreateAttribute(getterDocumentation), "\tpublic static partial int GetLevel(BindableObject bindable);\n"), "GetLevel", "GetRow" },
+		{ "setters, declared first", CreateTwoAttributeHost(CreateAttribute(setterDocumentation), CreateRowAttribute($"SetterAccessibility = AccessModifier.None, {setterDocumentation}"), "\tpublic static partial void SetLevel(BindableObject bindable, int value);\n"), "SetLevel", "SetRow" },
+		{ "setters, declared last", CreateTwoAttributeHost(CreateRowAttribute($"SetterAccessibility = AccessModifier.None, {setterDocumentation}"), CreateAttribute(setterDocumentation), "\tpublic static partial void SetLevel(BindableObject bindable, int value);\n"), "SetLevel", "SetRow" },
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(RowsOfOneDeclaredAccessorAndOneNoneAccessor))]
+	public void DeclaredAccessorOfOneAttributeAndNoneAccessorOfAnother_ReportsEachOnceInEitherOrder(string cultureName, string name, string source, string declaredMethodName, string noneMethodName)
+	{
+		Assert.NotEmpty(name);
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		var mctsg042 = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG042");
+		Assert.Contains($"writes no '{noneMethodName}' method", mctsg042.Message, StringComparison.Ordinal);
+		var mctsg033 = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG033");
+		Assert.Contains($"'{declaredMethodName}'", mctsg033.Message, StringComparison.Ordinal);
+	}
+
 	[Theory]
 	[InlineData("")]
 	[InlineData("tr-TR")]

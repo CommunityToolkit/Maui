@@ -210,31 +210,34 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 	static void ReportAttachedAttributeDiagnostics(SyntaxNodeAnalysisContext context, INamedTypeSymbol hostSymbol, ImmutableArray<AttributeData> attributes)
 	{
 		var allHostAttributes = AttachedBindablePropertyRules.GetAllAttachedAttributesOfHost(hostSymbol, context.CancellationToken);
-		var diagnostics = new List<Diagnostic>();
 		foreach (var attributeData in attributes)
 		{
-			var isValid = AttachedBindablePropertyRules.TryValidate(attributeData, hostSymbol, allHostAttributes, context.CancellationToken, () => CanCallbacksBeGenerated(context, hostSymbol, attributeData), diagnostics, out var propertyName, out _);
-			if (isValid && propertyName is not null)
+			var diagnostics = new List<Diagnostic>();
+			CallbackResolution? callbacks = null;
+			var isValid = AttachedBindablePropertyRules.TryValidate(attributeData, hostSymbol, allHostAttributes, context.CancellationToken, ResolveCallbacksAndCheckTheyCanBeGenerated, diagnostics, out var propertyName, out _);
+			if (isValid && propertyName is not null && callbacks is not null)
 			{
-				diagnostics.AddRange(GetSharedStaticDefaultValueDiagnostics(context, hostSymbol, attributeData, propertyName));
+				diagnostics.AddRange(GetSharedStaticDefaultValueDiagnostics(context, attributeData, propertyName, callbacks));
 			}
-		}
 
-		foreach (var diagnostic in diagnostics)
-		{
-			context.ReportDiagnostic(diagnostic);
+			foreach (var diagnostic in diagnostics)
+			{
+				context.ReportDiagnostic(diagnostic);
+			}
+
+			bool ResolveCallbacksAndCheckTheyCanBeGenerated()
+			{
+				callbacks = CallbackMethodResolver.ResolveAll(context.SemanticModel, attributeData, hostSymbol.Name, GeneratedTypeNames.FindFileLocalType(hostSymbol), needsExpressions: true, context.CancellationToken);
+				return callbacks.CanBeGenerated;
+			}
 		}
 	}
 
-	static IEnumerable<Diagnostic> GetSharedStaticDefaultValueDiagnostics(SyntaxNodeAnalysisContext context, INamedTypeSymbol hostSymbol, AttributeData attributeData, string propertyName)
+	static IEnumerable<Diagnostic> GetSharedStaticDefaultValueDiagnostics(SyntaxNodeAnalysisContext context, AttributeData attributeData, string propertyName, CallbackResolution callbacks)
 	{
-		var callbacks = CallbackMethodResolver.ResolveAll(context.SemanticModel, attributeData, hostSymbol.Name, GeneratedTypeNames.FindFileLocalType(hostSymbol), needsExpressions: true, context.CancellationToken);
 		var creatorExpression = callbacks.GetExpression("DefaultValueCreatorMethodName");
 		return creatorExpression is "null" ? [] : SharedStaticDefaultValueRules.GetCreatorDiagnostics(context.SemanticModel, attributeData, propertyName, creatorExpression, context.CancellationToken);
 	}
-
-	static bool CanCallbacksBeGenerated(SyntaxNodeAnalysisContext context, INamedTypeSymbol hostSymbol, AttributeData attributeData) =>
-		CallbackMethodResolver.ResolveAll(context.SemanticModel, attributeData, hostSymbol.Name, GeneratedTypeNames.FindFileLocalType(hostSymbol), needsExpressions: false, context.CancellationToken).CanBeGenerated;
 
 	// The generators see only the attributes written on the declaration they were asked about, never those of another part of a partial type.
 	static ImmutableArray<AttributeData> GetAttributesOnDeclaration(ImmutableArray<AttributeData> symbolAttributes, SyntaxNode declaration, string attributeMetadataName)
