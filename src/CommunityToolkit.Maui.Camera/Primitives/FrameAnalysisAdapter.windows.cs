@@ -14,6 +14,7 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 
 	byte[] grayscale = [];
 	bool reportedFormatMismatch;
+	bool reportedFrameReadFailure;
 	int processing;
 	int stopped;
 
@@ -190,29 +191,33 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 				if (format == sourceFormat)
 				{
 					processor.ProcessFrame(source);
-					return;
 				}
-
-				var grayLength = checked(width * height);
-				if (grayscale.Length < grayLength)
+				else
 				{
-					grayscale = new byte[grayLength];
-				}
+					var grayLength = checked(width * height);
+					if (grayscale.Length < grayLength)
+					{
+						grayscale = new byte[grayLength];
+					}
 
-				var grayPixels = grayscale.AsSpan(0, grayLength);
-				source.CopyPixelsTo(grayPixels, CameraFrameFormat.Gray8);
-				processor.ProcessFrame(new CameraFrame(grayPixels, width, height, null, timestamp, CameraFrameFormat.Gray8, width));
+					var grayPixels = grayscale.AsSpan(0, grayLength);
+					source.CopyPixelsTo(grayPixels, CameraFrameFormat.Gray8);
+					processor.ProcessFrame(new CameraFrame(grayPixels, width, height, null, timestamp, CameraFrameFormat.Gray8, width));
+				}
 			}
 			finally
 			{
 				Marshal.Release(access);
 			}
+
+			reportedFrameReadFailure = false;
 		}
 		catch (Exception exception)
 		{
-			if (Volatile.Read(ref stopped) == 0)
+			if (Volatile.Read(ref stopped) == 0 && !reportedFrameReadFailure)
 			{
-				Trace.TraceError($"Unable to read a camera frame: {exception}");
+				reportedFrameReadFailure = true;
+				Trace.TraceError($"Unable to read a camera frame. Further errors will be suppressed until a frame is read successfully: {exception}");
 			}
 		}
 		finally
