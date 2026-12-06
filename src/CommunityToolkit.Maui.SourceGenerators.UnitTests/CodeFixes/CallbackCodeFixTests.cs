@@ -421,6 +421,12 @@ public class CallbackCodeFixTests
 			"Make 'OnTextChanged' static and read the instance from 'bindable'"
 		},
 		{
+			"expression body in a block-scoped namespace indented with spaces",
+			"using CommunityToolkit.Maui;\nusing Microsoft.Maui.Controls;\n\nnamespace Shared\n{\n    public partial class Host : View\n    {\n        [BindableProperty({|MCTSG011:PropertyChangedMethodName = nameof(OnTextChanged)|})]\n        public partial string Text { get; set; }\n\n        public string Caption { get; set; } = \"\";\n\n        void OnTextChanged(BindableObject bindable, object oldValue, object newValue) => Caption = (string)newValue;\n    }\n}\n",
+			"using CommunityToolkit.Maui;\nusing Microsoft.Maui.Controls;\n\nnamespace Shared\n{\n    public partial class Host : View\n    {\n        [BindableProperty(PropertyChangedMethodName = nameof(OnTextChanged))]\n        public partial string Text { get; set; }\n\n        public string Caption { get; set; } = \"\";\n\n        static void OnTextChanged(BindableObject bindable, object oldValue, object newValue)\n        {\n            var host = (Host)bindable;\n            host.Caption = (string)newValue;\n        }\n    }\n}\n",
+			"Make 'OnTextChanged' static and read the instance from 'bindable'"
+		},
+		{
 			"expression body becomes a block",
 			CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), $"\n{captionProperty}\n\t{instanceChangedSignature} => Caption = (string)newValue;\n"),
 			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n{captionProperty}\n\tstatic {instanceChangedSignature}\n\t{{\n\t\tvar host = (Host)bindable;\n\t\thost.Caption = (string)newValue;\n\t}}\n"),
@@ -748,7 +754,42 @@ public class CallbackCodeFixTests
 			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", declaration: "public partial class Host : BaseView", followingTypes: "\npublic class BaseView : View\n{\n\tprotected static void OnTextChanged(BindableObject bindable, object oldValue, object newValueObject)\n\t{\n\t\tvar newValue = (string)newValueObject;\n\t\tvar length = newValue.Length;\n\t}\n}\n"),
 			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
 		},
-
+		{
+			"expression body of a multi-line switch expression keeps its layout inside the new block",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", "ValidateValueMethodName", "nameof(IsValid)"), "\n\tstatic bool IsValid(BindableObject bindable, string? value) => value switch\n\t{\n\t\tnull => false,\n\t\t\"\" => false,\n\t\t_ => value.Length < 10,\n\t};\n", propertyType: "string?"),
+			CreateRegularHost("ValidateValueMethodName = nameof(IsValid)", "\n\tstatic bool IsValid(BindableObject bindable, object valueObject)\n\t{\n\t\tvar value = (string?)valueObject;\n\t\treturn value switch\n\t\t{\n\t\t\tnull => false,\n\t\t\t\"\" => false,\n\t\t\t_ => value.Length < 10,\n\t\t};\n\t}\n", propertyType: "string?"),
+			"Change 'IsValid' to the signature of ValidateValueDelegate"
+		},
+		{
+			"expression body with a multi-line lambda keeps its layout inside the new block",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", "ValidateValueMethodName", "nameof(IsValid)"), "\n\tstatic bool IsValid(BindableObject bindable, string value) => System.Linq.Enumerable.All(value, character =>\n\t{\n\t\treturn char.IsLetter(character);\n\t});\n"),
+			CreateRegularHost("ValidateValueMethodName = nameof(IsValid)", "\n\tstatic bool IsValid(BindableObject bindable, object valueObject)\n\t{\n\t\tvar value = (string)valueObject;\n\t\treturn System.Linq.Enumerable.All(value, character =>\n\t\t{\n\t\t\treturn char.IsLetter(character);\n\t\t});\n\t}\n"),
+			"Change 'IsValid' to the signature of ValidateValueDelegate"
+		},
+		{
+			"expression body that is a method chain keeps its hanging indent",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", "ValidateValueMethodName", "nameof(IsValid)"), "\n\tstatic bool IsValid(BindableObject bindable, string value) => value\n\t\t.Trim()\n\t\t.Length > 0;\n"),
+			CreateRegularHost("ValidateValueMethodName = nameof(IsValid)", "\n\tstatic bool IsValid(BindableObject bindable, object valueObject)\n\t{\n\t\tvar value = (string)valueObject;\n\t\treturn value\n\t\t\t.Trim()\n\t\t\t.Length > 0;\n\t}\n"),
+			"Change 'IsValid' to the signature of ValidateValueDelegate"
+		},
+		{
+			"a parameter read only in an inactive #if branch still gets its typed local",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n\t\tSystem.Console.WriteLine(oldValue);\n#if ANDROID\n\t\tSystem.Console.WriteLine(newValue.Length);\n#endif\n\t}\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", "\n\tstatic void OnTextChanged(BindableObject bindable, object oldValueObject, object newValueObject)\n\t{\n\t\tvar oldValue = (string)oldValueObject;\n\t\tvar newValue = (string)newValueObject;\n\t\tSystem.Console.WriteLine(oldValue);\n#if ANDROID\n\t\tSystem.Console.WriteLine(newValue.Length);\n#endif\n\t}\n"),
+			changedTitle
+		},
+		{
+			"a name declared in an inactive #if branch is not reused for the new parameter",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldText, string newText)\n\t{\n\t\tSystem.Console.WriteLine(newText.Length);\n#if ANDROID\n\t\tvar newValue = newText.ToUpperInvariant();\n\t\tSystem.Console.WriteLine(newValue);\n#endif\n\t}\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", "\n\tstatic void OnTextChanged(BindableObject bindable, object oldText, object newTextObject)\n\t{\n\t\tvar newText = (string)newTextObject;\n\t\tSystem.Console.WriteLine(newText.Length);\n#if ANDROID\n\t\tvar newValue = newText.ToUpperInvariant();\n\t\tSystem.Console.WriteLine(newValue);\n#endif\n\t}\n"),
+			changedTitle
+		},
+		{
+			"expression body in a block-scoped namespace indented with spaces",
+			"using CommunityToolkit.Maui;\nusing Microsoft.Maui.Controls;\n\nnamespace Shared\n{\n    public partial class Host : View\n    {\n        [BindableProperty({|MCTSG012:ValidateValueMethodName = nameof(IsValid)|})]\n        public partial string Text { get; set; }\n\n        static bool IsValid(BindableObject bindable, string value) => value.Length > 0;\n    }\n}\n",
+			"using CommunityToolkit.Maui;\nusing Microsoft.Maui.Controls;\n\nnamespace Shared\n{\n    public partial class Host : View\n    {\n        [BindableProperty(ValidateValueMethodName = nameof(IsValid))]\n        public partial string Text { get; set; }\n\n        static bool IsValid(BindableObject bindable, object valueObject)\n        {\n            var value = (string)valueObject;\n            return value.Length > 0;\n        }\n    }\n}\n",
+			"Change 'IsValid' to the signature of ValidateValueDelegate"
+		},
 		{
 			"nullable collections keep the null checks of the developer's code",
 			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnItemsChanged)"), $"\n\tstatic void OnItemsChanged(BindableObject bindable, {observableCollectionType}? oldValue, {observableCollectionType}? newValue)\n\t{{\n\t\tif (oldValue is not null)\n\t\t{{\n\t\t\toldValue.CollectionChanged -= OnCollectionChanged;\n\t\t}}\n\n\t\tif (newValue is not null)\n\t\t{{\n\t\t\tnewValue.CollectionChanged += OnCollectionChanged;\n\t\t}}\n\t}}\n\n\tstatic void OnCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) {{ }}\n", propertyType: $"{observableCollectionType}?"),
@@ -865,6 +906,7 @@ public class CallbackCodeFixTests
 		{ "extra parameter", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), $"\n\tstatic void OnTextChanged({changedParameters}, int extra) {{ }}\n") },
 		{ "two parameters missing", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(object newValue) { }\n") },
 		{ "attribute that names a renamed parameter", CreateRegularHost(CreateMarkedArgument("MCTSG012", "CoerceValueMethodName", "nameof(Coerce)"), "\n\t[return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]\n\tstatic string? Coerce(BindableObject bindable, string? value) => value;\n") },
+		{ "parameter that is read only in an inactive #if branch of a block with no statements", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n#if ANDROID\n\t\tSystem.Console.WriteLine(newValue.Length);\n#endif\n\t}\n") },
 		{ "ref parameter", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, ref string oldValue, string newValue) { }\n") },
 		{ "another method calls it", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue) { }\n\n\tstatic void Run() => OnTextChanged(null!, \"a\", \"b\");\n") },
 		{ "instance method", CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), "\n\tvoid OnTextChanged(string text) { }\n") },

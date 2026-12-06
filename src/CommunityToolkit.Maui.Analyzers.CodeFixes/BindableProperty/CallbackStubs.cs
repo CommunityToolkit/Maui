@@ -54,8 +54,15 @@ static class CallbackStubs
 	public static bool IsPlainIdentifier(string name) =>
 		name.Length > 0 && SyntaxFacts.IsValidIdentifier(name) && SyntaxFacts.GetKeywordKind(name) is SyntaxKind.None;
 
+	// Code in an inactive #if branch is not syntax here, yet the developer's other target frameworks still compile it, so its names count too.
 	public static HashSet<string> CollectIdentifierNames(SyntaxNode node) =>
-		new(node.DescendantTokens().Where(static token => token.IsKind(SyntaxKind.IdentifierToken)).Select(static token => token.ValueText), StringComparer.Ordinal);
+		new(node.DescendantTokens().Where(static token => token.IsKind(SyntaxKind.IdentifierToken)).Select(static token => token.ValueText).Concat(CollectDisabledTextIdentifierNames(node)), StringComparer.Ordinal);
+
+	public static HashSet<string> CollectDisabledTextIdentifierNames(SyntaxNode node) =>
+		new(node.DescendantTrivia().Where(static trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
+			.SelectMany(static trivia => SyntaxFactory.ParseTokens(trivia.ToString()))
+			.Where(static token => token.IsKind(SyntaxKind.IdentifierToken))
+			.Select(static token => token.ValueText), StringComparer.Ordinal);
 
 	public static string CreateLocalName(string typeName, ISet<string> usedNames)
 	{

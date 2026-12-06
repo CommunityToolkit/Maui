@@ -366,13 +366,13 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		var hostTypeText = CallbackStubs.FormatTypeWithoutNullability(symbol.ContainingType, semanticModel, method.SpanStart);
 		var rewrittenMethod = AddStatic(method.ReplaceNodes(uses.NodesToRewrite, (original, _) => CreateInstanceAccess(original, localName)));
 
-		return InsertDeclarationsAtStart(rewrittenMethod, [$"var {localName} = ({hostTypeText}){bindableName};"], symbol.ReturnsVoid, defaultIndentationUnit);
+		return InsertDeclarationsAtStart(rewrittenMethod, [$"var {localName} = ({hostTypeText}){bindableName};"], symbol.ReturnsVoid, SourceLayout.GetIndentationUnit(method, defaultIndentationUnit));
 	}
 
 	/// <summary>
 	/// Writes the declarations as the first statements of the method, turning an expression body into a block, or returns null for a method with neither.
 	/// </summary>
-	static MethodDeclarationSyntax? InsertDeclarationsAtStart(MethodDeclarationSyntax method, IReadOnlyList<string> declarationTexts, bool returnsVoid, string defaultIndentationUnit)
+	static MethodDeclarationSyntax? InsertDeclarationsAtStart(MethodDeclarationSyntax method, IReadOnlyList<string> declarationTexts, bool returnsVoid, string indentationUnit)
 	{
 		var endOfLine = SourceLayout.GetEndOfLine(method);
 		if (method.Body is BlockSyntax block && block.Statements.Count > 0)
@@ -390,8 +390,8 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		}
 
 		var methodIndentation = SourceLayout.GetIndentation(method);
-		var bodyIndentation = methodIndentation + SourceLayout.GetIndentationUnit(method, defaultIndentationUnit);
-		var expression = arrow.Expression.WithoutTrivia();
+		var bodyIndentation = methodIndentation + indentationUnit;
+		var expression = MoveContinuationLines(arrow, bodyIndentation);
 		var statementText = expression is ThrowExpressionSyntax throwExpression
 			? $"throw {throwExpression.Expression.WithoutTrivia()};"
 			: returnsVoid ? $"{expression};" : $"return {expression};";
@@ -401,6 +401,34 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		var parameterList = method.ParameterList.WithTrailingTrivia(TriviaList(EndOfLine(endOfLine), Whitespace(methodIndentation)));
 		return method.WithParameterList(parameterList).WithExpressionBody(null).WithSemicolonToken(Token(SyntaxKind.None)).WithBody(newBlock);
 	}
+
+	// The lines after the first keep their old indentation otherwise, which leaves a switch expression's or lambda's braces at the method's own level inside the new body.
+	static ExpressionSyntax MoveContinuationLines(ArrowExpressionClauseSyntax arrow, string bodyIndentation)
+	{
+		var expression = arrow.Expression;
+		var firstLineIndentation = GetLeadingWhitespace(arrow.SyntaxTree.GetText().Lines.GetLineFromPosition(expression.SpanStart).ToString());
+		var movedTrivia = new Dictionary<SyntaxTrivia, SyntaxTrivia>();
+		var previousToken = expression.GetFirstToken();
+		foreach (var token in expression.DescendantTokens().Skip(1))
+		{
+			var leadingTrivia = token.LeadingTrivia;
+			for (var index = 0; index < leadingTrivia.Count; index++)
+			{
+				var startsLine = index is 0 ? previousToken.TrailingTrivia.LastOrDefault().IsKind(SyntaxKind.EndOfLineTrivia) : leadingTrivia[index - 1].IsKind(SyntaxKind.EndOfLineTrivia);
+				var existing = leadingTrivia[index].ToString();
+				if (startsLine && leadingTrivia[index].IsKind(SyntaxKind.WhitespaceTrivia) && existing.StartsWith(firstLineIndentation, StringComparison.Ordinal))
+				{
+					movedTrivia[leadingTrivia[index]] = Whitespace(bodyIndentation + existing.Substring(firstLineIndentation.Length));
+				}
+			}
+
+			previousToken = token;
+		}
+
+		return expression.ReplaceTrivia(movedTrivia.Keys, (original, _) => movedTrivia[original]).WithoutTrivia();
+	}
+
+	static string GetLeadingWhitespace(string line) => line.Substring(0, line.Length - line.TrimStart(' ', '\t').Length);
 
 	// Nodes from SyntaxFactory carry elastic trivia, which the code fix pipeline formats with the workspace's options and so would re-indent the developer's line; parsed text has none.
 	static ExpressionSyntax CreateInstanceAccess(SyntaxNode original, string localName) => original is ThisExpressionSyntax
@@ -617,7 +645,8 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 	static bool IsReadAsDeveloperType(SemanticModel semanticModel, MethodDeclarationSyntax method, IMethodSymbol symbol, SyntaxNode body, int index)
 	{
 		var typeText = method.ParameterList.Parameters[index].Type?.ToString() ?? string.Empty;
-		return FindUses(semanticModel, body, symbol.Parameters[index]).Any(use => !NameofSyntax.IsInsideNameof(use) && !IsAlreadyCastTo(use, typeText));
+		return FindUses(semanticModel, body, symbol.Parameters[index]).Any(use => !NameofSyntax.IsInsideNameof(use) && !IsAlreadyCastTo(use, typeText))
+			|| CallbackStubs.CollectDisabledTextIdentifierNames(body).Contains(symbol.Parameters[index].Name);
 	}
 
 	// A renamed parameter breaks an attribute that points at it by name, such as [return: NotNullIfNotNull(nameof(value))].
@@ -691,7 +720,7 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		var fixedMethod = methodWithDocumentation.WithParameterList(methodWithDocumentation.ParameterList.WithParameters(SeparatedList(rebuiltParameters, separators)));
 		if (isReturnTypeChanged)
 		{
-			fixedMethod = WithReturnTypeOfDelegate(fixedMethod, symbol, site, semanticModel, position);
+			fixedMethod = ReplaceReturnTypeWithDelegateReturnType(fixedMethod, symbol, site, semanticModel, position);
 		}
 
 		if (newNamesByIndex.Count is 0)
@@ -702,10 +731,10 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		var declarationTexts = newNamesByIndex.OrderBy(static entry => entry.Key)
 			.Select(entry => $"var {method.ParameterList.Parameters[entry.Key].Identifier.Text} = ({method.ParameterList.Parameters[entry.Key].Type}){entry.Value};")
 			.ToList();
-		return InsertDeclarationsAtStart(fixedMethod, declarationTexts, symbol.ReturnsVoid, defaultIndentationUnit);
+		return InsertDeclarationsAtStart(fixedMethod, declarationTexts, symbol.ReturnsVoid, SourceLayout.GetIndentationUnit(method, defaultIndentationUnit));
 	}
 
-	static MethodDeclarationSyntax WithReturnTypeOfDelegate(MethodDeclarationSyntax fixedMethod, IMethodSymbol symbol, AttributeSite site, SemanticModel semanticModel, int position)
+	static MethodDeclarationSyntax ReplaceReturnTypeWithDelegateReturnType(MethodDeclarationSyntax fixedMethod, IMethodSymbol symbol, AttributeSite site, SemanticModel semanticModel, int position)
 	{
 		var returnTypeText = CallbackStubs.FormatType(site.DelegateInvoke.ReturnType, semanticModel, position);
 		var isReturnTypeNullable = symbol.ReturnType.NullableAnnotation is NullableAnnotation.Annotated || symbol.ReturnType.OriginalDefinition.SpecialType is SpecialType.System_Nullable_T;
