@@ -568,11 +568,11 @@ jobs:
         env:
             # Trimmed legs never collect coverage: coverlet rewrites the toolkit assemblies, and the trimming guard fails such a build.
             DEVICE_TEST_COVERAGE: ${{ matrix.trimming == 'none' && github.event_name != 'workflow_dispatch' }}
-            # ios.ps1 grants all three and checks them before the app runs; requiring them fails the tests if a grant is still lost, instead
-            # of skipping them on a passing leg (run 44928036772 skipped 6).
             # OnlineSpeechRecognition: the online SpeechToTextFromStream rows send audio to Apple's speech service. Keep it: device tests on CI
             # use no network (rule 12 of .github/instructions/device-tests.instructions.md); it is a rule, not a runner limit.
             DEVICE_TEST_SKIP_CAPABILITIES: ${{ !inputs.run-everything && 'OnlineSpeechRecognition' || '' }}
+            # ios.ps1 grants all three and checks them before the app runs; requiring them fails the tests if a grant is still lost, instead
+            # of skipping them on a passing leg (run 44928036772 skipped 6).
             DEVICE_TEST_REQUIRE_CAPABILITIES: 'CameraPermission,MicrophonePermission,SpeechRecognitionPermission'
         steps:
             -   name: Checkout code
@@ -809,11 +809,11 @@ jobs:
                         xcode: '16.4'
                         install-runtime: true
         env:
-            # ios.ps1 grants all three and checks them before the app runs; requiring them fails the tests if a grant is still lost, instead
-            # of skipping them on a passing leg (run 44928036772 skipped 6).
             # OnlineSpeechRecognition: the online SpeechToTextFromStream rows send audio to Apple's speech service. Keep it: device tests on CI
             # use no network (rule 12 of .github/instructions/device-tests.instructions.md); it is a rule, not a runner limit.
             DEVICE_TEST_SKIP_CAPABILITIES: ${{ !inputs.run-everything && 'OnlineSpeechRecognition' || '' }}
+            # ios.ps1 grants all three and checks them before the app runs; requiring them fails the tests if a grant is still lost, instead
+            # of skipping them on a passing leg (run 44928036772 skipped 6).
             DEVICE_TEST_REQUIRE_CAPABILITIES: 'CameraPermission,MicrophonePermission,SpeechRecognitionPermission'
             DEVICE_TEST_COVERAGE: false
         steps:
