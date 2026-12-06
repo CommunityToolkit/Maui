@@ -162,8 +162,8 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// Replaces the XML documentation of the generated <see cref="Microsoft.Maui.Controls.BindableProperty"/> field.
 	/// </summary>
 	/// <remarks>
-	/// Give the whole XML text. A line that starts with an attribute list, a preprocessor directive, <c>//</c> or <c>/*</c> stays as written; any other line gets <c>///</c>. Blank lines and lines inside a <c>/* */</c> block stay as written.
-	/// An attribute list that starts a line with <c>[</c>, including one that continues over several lines, becomes an attribute on the generated member, and its continuation lines get no <c>///</c>. Names in it resolve as in your file, and a name the generated file cannot reach is reported as <c>MCTSG040</c>.
+	/// Give the whole XML text. A line that starts with <c>//</c>, <c>/*</c>, a preprocessor directive, or <c>[</c> followed by a letter, <c>_</c>, <c>@</c> or nothing stays as written; any other line gets <c>///</c>. Blank lines and lines inside a <c>/* */</c> block stay as written.
+	/// Such a <c>[</c> line is read as an attribute list, also when it is prose such as a Markdown link, so start a prose line like that with <c>///</c>. The attribute list, including one that continues over several lines, becomes an attribute on the generated member, and its continuation lines get no <c>///</c>. Names in it resolve as in your file, and a name the generated file cannot reach is reported as <c>MCTSG040</c>.
 	/// The setting is ignored when you declare the field yourself, because the declaration is yours (diagnostic <c>MCTSG033</c>).
 	/// </remarks>
 	public string? BindablePropertyXmlDocumentation { get; init; }
@@ -172,8 +172,8 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// Replaces the XML documentation of <c>Get{PropertyName}(BindableObject bindable)</c>.
 	/// </summary>
 	/// <remarks>
-	/// Give the whole XML text. A line that starts with an attribute list, a preprocessor directive, <c>//</c> or <c>/*</c> stays as written; any other line gets <c>///</c>. Blank lines and lines inside a <c>/* */</c> block stay as written.
-	/// An attribute list that starts a line with <c>[</c>, including one that continues over several lines, becomes an attribute on the generated member, and its continuation lines get no <c>///</c>. Names in it resolve as in your file, and a name the generated file cannot reach is reported as <c>MCTSG040</c>.
+	/// Give the whole XML text. A line that starts with <c>//</c>, <c>/*</c>, a preprocessor directive, or <c>[</c> followed by a letter, <c>_</c>, <c>@</c> or nothing stays as written; any other line gets <c>///</c>. Blank lines and lines inside a <c>/* */</c> block stay as written.
+	/// Such a <c>[</c> line is read as an attribute list, also when it is prose such as a Markdown link, so start a prose line like that with <c>///</c>. The attribute list, including one that continues over several lines, becomes an attribute on the generated member, and its continuation lines get no <c>///</c>. Names in it resolve as in your file, and a name the generated file cannot reach is reported as <c>MCTSG040</c>.
 	/// The setting is ignored when you declare the getter yourself, as a <see langword="partial"/> method or in full, because the declaration is yours (diagnostic <c>MCTSG033</c>).
 	/// It is also ignored when <see cref="GetterAccessibility"/> is <see cref="AccessModifier.None"/>, because no getter method is generated (diagnostic <c>MCTSG042</c>).
 	/// </remarks>
@@ -183,8 +183,8 @@ public sealed partial class AttachedBindablePropertyAttribute<T>(string property
 	/// Replaces the XML documentation of <c>Set{PropertyName}(BindableObject bindable, T value)</c>.
 	/// </summary>
 	/// <remarks>
-	/// Give the whole XML text. A line that starts with an attribute list, a preprocessor directive, <c>//</c> or <c>/*</c> stays as written; any other line gets <c>///</c>. Blank lines and lines inside a <c>/* */</c> block stay as written.
-	/// An attribute list that starts a line with <c>[</c>, including one that continues over several lines, becomes an attribute on the generated member, and its continuation lines get no <c>///</c>. Names in it resolve as in your file, and a name the generated file cannot reach is reported as <c>MCTSG040</c>.
+	/// Give the whole XML text. A line that starts with <c>//</c>, <c>/*</c>, a preprocessor directive, or <c>[</c> followed by a letter, <c>_</c>, <c>@</c> or nothing stays as written; any other line gets <c>///</c>. Blank lines and lines inside a <c>/* */</c> block stay as written.
+	/// Such a <c>[</c> line is read as an attribute list, also when it is prose such as a Markdown link, so start a prose line like that with <c>///</c>. The attribute list, including one that continues over several lines, becomes an attribute on the generated member, and its continuation lines get no <c>///</c>. Names in it resolve as in your file, and a name the generated file cannot reach is reported as <c>MCTSG040</c>.
 	/// The setting is ignored when you declare the setter yourself, as a <see langword="partial"/> method or in full, because the declaration is yours (diagnostic <c>MCTSG033</c>).
 	/// It is also ignored when <see cref="SetterAccessibility"/> is <see cref="AccessModifier.None"/>, because no setter method is generated (diagnostic <c>MCTSG042</c>).
 	/// </remarks>
