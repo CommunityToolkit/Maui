@@ -712,6 +712,18 @@ public class CallbackCodeFixTests
 		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG025:AddImplementation", expectedTitle: null);
 	}
 
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task AddImplementation_QualifiedNameofNamingAPartialMethodOfTheOuterType_ImplementsItInTheOuterType(string cultureName)
+	{
+		var source = $"{HostHeader}public partial class Outer\n{{\n\tstatic partial void OnChanged({changedParameters});\n\n\tpublic partial class Host : View\n\t{{\n\t\t[BindableProperty({CreateMarkedArgument("MCTSG025", changedName, "nameof(Outer.OnChanged)")})]\n\t\tpublic partial string Text {{ get; set; }}\n\t}}\n}}\n";
+		var fixedSource = $"{HostHeader}public partial class Outer\n{{\n\tstatic partial void OnChanged({changedParameters});\n\n\tstatic partial void OnChanged({changedParameters})\n\t{{\n\t}}\n\n\tpublic partial class Host : View\n\t{{\n\t\t[BindableProperty({changedName} = nameof(Outer.OnChanged))]\n\t\tpublic partial string Text {{ get; set; }}\n\t}}\n}}\n";
+
+		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG025:AddImplementation", "Implement 'OnChanged'");
+	}
+
 	public static TheoryData<string, string> AddImplementationNoFixRows => new()
 	{
 		{ "conditional method", CreateRegularHost(CreateMarkedArgument("MCTSG025", changedName, "nameof(OnChanged)"), $"\n\t[System.Diagnostics.Conditional(\"DEBUG\")]\n\tstatic void OnChanged({changedParameters}) {{ }}\n") },

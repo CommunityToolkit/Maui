@@ -913,6 +913,48 @@ public class MisuseDiagnosticTests
 	[InlineData("")]
 	[InlineData("tr-TR")]
 	[InlineData("az-Latn-AZ")]
+	public void QualifiedNameofCallbackNamingAPartialMethodWithoutImplementationInTheOuterType_IsReported(string cultureName)
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", "nameof(Outer.OnChanged)", string.Empty, string.Empty, "static partial void OnChanged(BindableObject bindable, object oldValue, object newValue);", string.Empty, string.Empty);
+
+			AssertReported(cultureName, source, callbackHasNoBodyId, DiagnosticSeverity.Error, "PropertyChangedMethodName =", allowedGeneratedErrorIds: errorIdsOfNamesNoOneDeclared);
+		}
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void QualifiedNameofCallbackNamingAPartialMethodWithoutImplementationInTheHost_IsReported(string cultureName)
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", "nameof(Host.OnChanged)", "static partial void OnChanged(BindableObject bindable, object oldValue, object newValue);", string.Empty, string.Empty, string.Empty, string.Empty);
+
+			AssertReported(cultureName, source, callbackHasNoBodyId, DiagnosticSeverity.Error, "PropertyChangedMethodName =", allowedGeneratedErrorIds: errorIdsOfNamesNoOneDeclared);
+		}
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void QualifiedNameofCallbackNamingAPartialMethodWithImplementationInTheOuterType_StaysSilentAndCompiles(string cultureName)
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			var source = createSource("PropertyChangedMethodName", "nameof(Outer.OnChanged)", string.Empty, string.Empty, "static partial void OnChanged(BindableObject bindable, object oldValue, object newValue);\n\n    static partial void OnChanged(BindableObject bindable, object oldValue, object newValue) { }", string.Empty, string.Empty);
+
+			AssertSilentAndCompiles(cultureName, source);
+		}
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
 	public void ConditionalCallback_IsReported(string cultureName)
 	{
 		foreach (var createSource in callbackSourceFactories)
