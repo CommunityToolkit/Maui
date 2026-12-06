@@ -180,6 +180,7 @@ static class AndroidFileSpeechRecognition
 		catch
 		{
 			// No start reached the service, so the recognizer is kept like the one of a finished stream: destroying it could unbind the connection under the caller's next session
+			listener.End();
 			keepRecognizer(recognizer);
 			throw;
 		}
