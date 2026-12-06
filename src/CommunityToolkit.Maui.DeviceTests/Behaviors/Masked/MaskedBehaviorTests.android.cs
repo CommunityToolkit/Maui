@@ -46,4 +46,54 @@ public partial class MaskedBehaviorTests
 			Assert.Equal("153 km", GetPlatformText(editText));
 		});
 	}
+
+	[Fact]
+	public async Task BackspaceBeforeTheTrailingFormatCharactersDeletesADigitAfterTheSeparatorsMove()
+	{
+		SetupBuilder();
+		var entry = CreateEntryWithMask("E 000° 00' 00\"", '0');
+
+		await AttachAndRun(entry, async handler =>
+		{
+			await entry.OnLoadedAsync();
+			var editText = Assert.IsType<EditText>(handler.PlatformView, exactMatch: false);
+
+			SetPlatformText(editText, "1802530");
+			await AssertEventually(() => entry.Text == "E 180° 25' 30\"" && GetPlatformText(editText) == "E 180° 25' 30\"", timeout: 2000, message: "The mask did not format the coordinates.");
+
+			editText.SetSelection(13);
+
+			await DeleteTheCharacterBeforeTheCaret(entry, editText, "E 180° 25' 3\"");
+			await DeleteTheCharacterBeforeTheCaret(entry, editText, "E 180° 25");
+			await DeleteTheCharacterBeforeTheCaret(entry, editText, "E 180° 2");
+
+			await TypeAtTheCaret(entry, editText, "4", "E 180° 24");
+			await TypeAtTheCaret(entry, editText, "5", "E 180° 24' 5\"");
+			await TypeAtTheCaret(entry, editText, "1", "E 180° 24' 51\"");
+
+			Assert.Equal("E 180° 24' 51\"", entry.Text);
+			Assert.Equal("E 180° 24' 51\"", GetPlatformText(editText));
+		});
+	}
+
+	static async Task DeleteTheCharacterBeforeTheCaret(Entry entry, EditText editText, string expectedText)
+	{
+		var caret = editText.SelectionStart;
+		GetEditableText(editText).Delete(caret - 1, caret);
+		await WaitForTheEntryToHaveText(entry, expectedText);
+		await DrainDispatcher(entry);
+
+		Assert.Equal(expectedText, entry.Text);
+		Assert.Equal(expectedText, GetPlatformText(editText));
+	}
+
+	static async Task TypeAtTheCaret(Entry entry, EditText editText, string character, string expectedText)
+	{
+		GetEditableText(editText).Insert(editText.SelectionStart, new Java.Lang.String(character));
+		await WaitForTheEntryToHaveText(entry, expectedText);
+		await DrainDispatcher(entry);
+
+		Assert.Equal(expectedText, entry.Text);
+		Assert.Equal(expectedText, GetPlatformText(editText));
+	}
 }
