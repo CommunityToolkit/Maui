@@ -655,6 +655,7 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 	static bool IsReadAsDeveloperType(SemanticModel semanticModel, MethodDeclarationSyntax method, IMethodSymbol symbol, SyntaxNode body, int index)
 	{
 		var typeText = method.ParameterList.Parameters[index].Type?.ToString() ?? string.Empty;
+		// The whole method is scanned because a #if between the signature and the body can hold another target framework's body.
 		return FindUses(semanticModel, body, symbol.Parameters[index]).Any(use => !NameofSyntax.IsInsideNameof(use) && !IsAlreadyCastTo(use, typeText))
 			|| CallbackStubs.CollectDisabledTextIdentifierNames(method).Contains(symbol.Parameters[index].Name);
 	}
@@ -665,7 +666,6 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		var nameSet = new HashSet<string>(names, StringComparer.Ordinal);
 		return method.AttributeLists.Concat(method.ParameterList.Parameters.SelectMany(static parameter => parameter.AttributeLists))
 			.SelectMany(static attributeList => attributeList.DescendantNodes())
-		// The whole method is scanned because a #if between the signature and the body can hold another target framework's body.
 			.Any(node => node switch
 			{
 				IdentifierNameSyntax identifier => nameSet.Contains(identifier.Identifier.ValueText),

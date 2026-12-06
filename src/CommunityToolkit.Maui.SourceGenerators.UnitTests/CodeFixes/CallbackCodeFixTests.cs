@@ -566,6 +566,7 @@ public class CallbackCodeFixTests
 		{ "instance field", CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "nameof(onChanged)"), "\n\tpublic BindableProperty.BindingPropertyChangedDelegate onChanged = (bindable, oldValue, newValue) => { };\n") },
 		{ "callback of a base class that the host's attribute cannot cast to", CreateAttachedHost(CreateMarkedArgument("MCTSG011", changedName, "\"Callbacks.OnChanged\""), "", followingTypes: $"\npublic class Callbacks\n{{\n\tpublic string Caption {{ get; set; }} = \"\";\n\n\tpublic void OnChanged({changedParameters}) => Caption = \"x\";\n}}\n") },
 		{ "dotted callback of another type that uses its instance", CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "\"Callbacks.OnChanged\""), followingTypes: $"\npublic class Callbacks\n{{\n\tpublic string Caption {{ get; set; }} = \"\";\n\n\tpublic void OnChanged({changedParameters}) => Caption = \"x\";\n}}\n") },
+		{ "#if around the expression of an expression body that uses the instance", CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), $"\n{captionProperty}\n\t{instanceChangedSignature} =>\n#if ANDROID\n\t\tCaption = \"android\";\n#else\n\t\tCaption = (string)newValue;\n#endif\n") },
 	};
 
 	[Theory]
@@ -880,6 +881,54 @@ public class CallbackCodeFixTests
 			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParametersWithObjectNames})\n\t{{\n\t\tvar oldValue = (string)oldValueObject;\n\t\tvar newValue = (string)newValueObject;\n\t\tReset(ref newValue);\n\t\tSystem.Console.WriteLine(oldValue + newValue);\n\t}}\n\n\tstatic void Reset(ref string text) => text = string.Empty;\n"),
 			changedTitle
 		},
+		{
+			"an inactive #if member above the callback does not block the added bindable parameter",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n#if ANDROID\n\tstatic void OnOtherChanged(BindableObject bindable, object oldValue, object newValue) { }\n#endif\n\tstatic void OnTextChanged(string oldValue, string newValue)\n\t{\n\t\tvar length = oldValue.Length + newValue.Length;\n\t}\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", "\n#if ANDROID\n\tstatic void OnOtherChanged(BindableObject bindable, object oldValue, object newValue) { }\n#endif\n\tstatic void OnTextChanged(BindableObject bindable, object oldValueObject, object newValueObject)\n\t{\n\t\tvar oldValue = (string)oldValueObject;\n\t\tvar newValue = (string)newValueObject;\n\t\tvar length = oldValue.Length + newValue.Length;\n\t}\n"),
+			changedTitle
+		},
+		{
+			"a comment after the arrow moves into the new block",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", "ValidateValueMethodName", "nameof(IsValid)"), "\n\tstatic bool IsValid(BindableObject bindable, string value) =>\n\t\t// Empty text is fine while the user types.\n\t\tvalue.Length >= 0;\n"),
+			CreateRegularHost("ValidateValueMethodName = nameof(IsValid)", "\n\tstatic bool IsValid(BindableObject bindable, object valueObject)\n\t{\n\t\tvar value = (string)valueObject;\n\t\t// Empty text is fine while the user types.\n\t\treturn value.Length >= 0;\n\t}\n"),
+			"Change 'IsValid' to the signature of ValidateValueDelegate"
+		},
+		{
+			"a comment after the signature moves into the new block",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", "ValidateValueMethodName", "nameof(IsValid)"), "\n\tstatic bool IsValid(BindableObject bindable, string value) // Empty text is fine while the user types.\n\t\t=> value.Length >= 0;\n"),
+			CreateRegularHost("ValidateValueMethodName = nameof(IsValid)", "\n\tstatic bool IsValid(BindableObject bindable, object valueObject)\n\t{\n\t\tvar value = (string)valueObject;\n\t\t// Empty text is fine while the user types.\n\t\treturn value.Length >= 0;\n\t}\n"),
+			"Change 'IsValid' to the signature of ValidateValueDelegate"
+		},
+		{
+			"the typed local goes above a #if block and a comment at the top of the body",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n#if ANDROID\n\t\tSystem.Console.WriteLine(newValue);\n#endif\n\t\t// keep this comment\n\t\tvar length = newValue.Length;\n\t}\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", "\n\tstatic void OnTextChanged(BindableObject bindable, object oldValue, object newValueObject)\n\t{\n\t\tvar newValue = (string)newValueObject;\n#if ANDROID\n\t\tSystem.Console.WriteLine(newValue);\n#endif\n\t\t// keep this comment\n\t\tvar length = newValue.Length;\n\t}\n"),
+			changedTitle
+		},
+		{
+			"the typed local goes above a #if and #else at the top of the body, so both branches see it",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n#if ANDROID\n\t\tSystem.Console.WriteLine(newValue.Length);\n#else\n\t\tSystem.Console.WriteLine(newValue.Trim());\n#endif\n\t}\n"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", "\n\tstatic void OnTextChanged(BindableObject bindable, object oldValue, object newValueObject)\n\t{\n\t\tvar newValue = (string)newValueObject;\n#if ANDROID\n\t\tSystem.Console.WriteLine(newValue.Length);\n#else\n\t\tSystem.Console.WriteLine(newValue.Trim());\n#endif\n\t}\n"),
+			changedTitle
+		},
+		{
+			"an attribute that names no parameter keeps the fix",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", "ValidateValueMethodName", "nameof(IsValid)"), "\n\t[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n\tstatic bool IsValid(BindableObject bindable, string value) => value.Length > 0;\n"),
+			CreateRegularHost("ValidateValueMethodName = nameof(IsValid)", "\n\t[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n\tstatic bool IsValid(BindableObject bindable, object valueObject)\n\t{\n\t\tvar value = (string)valueObject;\n\t\treturn value.Length > 0;\n\t}\n"),
+			"Change 'IsValid' to the signature of ValidateValueDelegate"
+		},
+		{
+			"an expression body in a CRLF file becomes a block with CRLF line endings",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", "ValidateValueMethodName", "nameof(IsValid)"), "\n\tstatic bool IsValid(BindableObject bindable, string value) => value.Length > 0;\n").Replace("\n", "\r\n", StringComparison.Ordinal),
+			CreateRegularHost("ValidateValueMethodName = nameof(IsValid)", "\n\tstatic bool IsValid(BindableObject bindable, object valueObject)\n\t{\n\t\tvar value = (string)valueObject;\n\t\treturn value.Length > 0;\n\t}\n").Replace("\n", "\r\n", StringComparison.Ordinal),
+			"Change 'IsValid' to the signature of ValidateValueDelegate"
+		},
+		{
+			"typed locals in a CRLF file end their lines with CRLF",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n\t\tvar length = oldValue.Length + newValue.Length;\n\t}\n").Replace("\n", "\r\n", StringComparison.Ordinal),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParametersWithObjectNames})\n\t{{\n\t\tvar oldValue = (string)oldValueObject;\n\t\tvar newValue = (string)newValueObject;\n\t\tvar length = oldValue.Length + newValue.Length;\n\t}}\n").Replace("\n", "\r\n", StringComparison.Ordinal),
+			changedTitle
+		},
 	};
 
 	[Theory]
@@ -927,6 +976,9 @@ public class CallbackCodeFixTests
 		{ "double? creator that returns a conditional with an int arm and a null arm", CreateRegularHost(CreateMarkedArgument("MCTSG012", "DefaultValueCreatorMethodName", "nameof(CreateValue)"), "\n\tstatic double? CreateValue(BindableObject bindable) => bindable is null ? null : 1;\n", propertyType: "double?") },
 		{ "Thickness? creator that returns a conditional with a target-typed new arm and a null arm", CreateRegularHost(CreateMarkedArgument("MCTSG012", "DefaultValueCreatorMethodName", "nameof(CreateValue)"), "\n\tstatic Microsoft.Maui.Thickness? CreateValue(BindableObject bindable) => bindable is not null ? new(4) : null;\n", propertyType: "Microsoft.Maui.Thickness?") },
 		{ "duplicate parameter names", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string oldValue) { }\n") },
+		{ "parameter read only in an inactive body between the signature and the active body", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n#if ANDROID\n\t{\n\t\tSystem.Console.WriteLine(newValue.Length);\n\t}\n#else\n\t{\n\t}\n#endif\n") },
+		{ "#if around the expression of an expression body", CreateRegularHost(CreateMarkedArgument("MCTSG012", "ValidateValueMethodName", "nameof(IsValid)"), "\n\tstatic bool IsValid(BindableObject bindable, string value) =>\n#if ANDROID\n\t\tvalue.Length > 1;\n#else\n\t\tvalue.Length > 0;\n#endif\n") },
+		{ "attribute that names a renamed parameter with a string", CreateRegularHost(CreateMarkedArgument("MCTSG012", "CoerceValueMethodName", "nameof(Coerce)"), "\n\t[return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(\"value\")]\n\tstatic string? Coerce(BindableObject bindable, string? value) => value;\n") },
 	};
 
 	[Theory]
