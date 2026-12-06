@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Collections.Immutable;
 using System.Composition;
 using System.Globalization;
@@ -195,9 +196,9 @@ public sealed class AttachedBindablePropertyAttributeCodeFixProvider : CodeFixPr
 		FindNameArgument(attribute) is AttributeArgumentSyntax nameArgument ? semanticModel.GetConstantValue(nameArgument.Expression, cancellationToken).Value as string : null;
 
 	// An uppercase first letter is only a fix for a literal that C# can read back as a name, and only when no other member would then use that name.
-	static bool TryGetCapitalizedName(AttributeSyntax attribute, SemanticModel semanticModel, CancellationToken cancellationToken, out string capitalizedName)
+	static bool TryGetCapitalizedName(AttributeSyntax attribute, SemanticModel semanticModel, CancellationToken cancellationToken, [NotNullWhen(true)] out string? capitalizedName)
 	{
-		capitalizedName = string.Empty;
+		capitalizedName = null;
 		if (FindNameArgument(attribute)?.Expression is not LiteralExpressionSyntax literal || !literal.IsKind(SyntaxKind.StringLiteralExpression))
 		{
 			return false;
@@ -217,8 +218,13 @@ public sealed class AttachedBindablePropertyAttributeCodeFixProvider : CodeFixPr
 
 		var isNameTaken = GetAttachedAttributes(host).Any(other => other.ConstructorArguments.Length > 0 && string.Equals(other.ConstructorArguments[0].Value as string, candidate, StringComparison.Ordinal))
 			|| AttachedBindablePropertyRules.IsNameOfBindablePropertyOfHost(host, candidate);
+		if (isNameTaken)
+		{
+			return false;
+		}
+
 		capitalizedName = candidate;
-		return !isNameTaken;
+		return true;
 	}
 
 	static void CapitalizeName(DocumentFixSession session, AttributeSyntax attribute)

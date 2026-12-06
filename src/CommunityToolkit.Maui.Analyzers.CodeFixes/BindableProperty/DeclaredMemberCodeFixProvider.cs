@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Collections.Immutable;
 using System.Composition;
 using System.Globalization;
@@ -387,14 +388,15 @@ public sealed class DeclaredMemberCodeFixProvider : CodeFixProvider
 	}
 
 	// A line that is not already a '///' comment would be an attribute list, a directive or a block comment, which the generator copies in other ways, so no edit here can repeat them exactly.
-	static bool TryGetDocumentationLines(string documentation, out List<string> documentationLines)
+	static bool TryGetDocumentationLines(string documentation, [NotNullWhen(true)] out List<string>? documentationLines)
 	{
-		documentationLines = [];
+		documentationLines = null;
 		if (XmlDocumentationLines.FindAttributeLists(documentation).Count > 0 || XmlDocumentationLines.Prefix(documentation, static attributeList => attributeList) is not string prefixedDocumentation)
 		{
 			return false;
 		}
 
+		var lines = new List<string>();
 		foreach (var line in prefixedDocumentation.Split('\n'))
 		{
 			var trimmedLine = line.Trim();
@@ -408,10 +410,16 @@ public sealed class DeclaredMemberCodeFixProvider : CodeFixProvider
 				return false;
 			}
 
-			documentationLines.Add(trimmedLine);
+			lines.Add(trimmedLine);
 		}
 
-		return documentationLines.Count > 0;
+		if (lines.Count is 0)
+		{
+			return false;
+		}
+
+		documentationLines = lines;
+		return true;
 	}
 
 	static string GetPropertyName(IFieldSymbol field) =>

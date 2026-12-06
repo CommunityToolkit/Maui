@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -6,9 +7,9 @@ namespace CommunityToolkit.Maui.Analyzers.BindableProperty;
 
 static class AttributeEditing
 {
-	public static bool TryRemoveNamedArgument(AttributeSyntax attribute, string argumentName, out AttributeSyntax editedAttribute)
+	public static bool TryRemoveNamedArgument(AttributeSyntax attribute, string argumentName, [NotNullWhen(true)] out AttributeSyntax? editedAttribute)
 	{
-		editedAttribute = attribute;
+		editedAttribute = null;
 		if (attribute.ArgumentList is not AttributeArgumentListSyntax argumentList)
 		{
 			return false;

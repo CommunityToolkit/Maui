@@ -221,7 +221,7 @@ static class CallbackMethodResolver
 		return CallbackStep.From(TryQualifyThroughDeclaringType(name, method, out var qualifiedExpression) ? qualifiedExpression : name, outcome);
 	}
 
-	static bool TryQualifyThroughDeclaringType(string name, IMethodSymbol method, out string qualifiedExpression)
+	static bool TryQualifyThroughDeclaringType(string name, IMethodSymbol method, [NotNullWhen(true)] out string? qualifiedExpression)
 	{
 		var expression = SyntaxFactory.ParseExpression(name);
 		while (expression is ParenthesizedExpressionSyntax parenthesizedExpression)
@@ -239,7 +239,7 @@ static class CallbackMethodResolver
 			return true;
 		}
 
-		qualifiedExpression = name;
+		qualifiedExpression = null;
 		return false;
 	}
 

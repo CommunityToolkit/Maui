@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using CommunityToolkit.Maui.SourceGenerators.Models;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -30,8 +31,9 @@ static class DocumentationAttributeLineResolver
 			var replacements = new List<(int Start, int End, string Text)>();
 			foreach (var attribute in method.AttributeLists.SelectMany(static list => list.Attributes))
 			{
-				if (!TryAddNameReplacement(semanticModel, hostType, lookupPosition, attribute, replacements, out var unreachableName, cancellationToken)
-					|| !TryAddArgumentReplacements(semanticModel, hostType, lookupPosition, attribute, replacements, out unreachableName, cancellationToken))
+				var unreachableName = AddNameReplacementOrFindUnreachableName(semanticModel, hostType, lookupPosition, attribute, replacements, cancellationToken)
+					?? AddArgumentReplacementsOrFindUnreachableName(semanticModel, hostType, lookupPosition, attribute, replacements, cancellationToken);
+				if (unreachableName is not null)
 				{
 					ReportUnreachableName(diagnostics, attributeSyntax, optionName, unreachableName);
 					return string.Empty;
@@ -53,12 +55,11 @@ static class DocumentationAttributeLineResolver
 		}
 	}
 
-	static bool TryAddNameReplacement(SemanticModel semanticModel, INamedTypeSymbol hostType, int lookupPosition, AttributeSyntax attribute, List<(int Start, int End, string Text)> replacements, out string unreachableName, CancellationToken cancellationToken)
+	static string? AddNameReplacementOrFindUnreachableName(SemanticModel semanticModel, INamedTypeSymbol hostType, int lookupPosition, AttributeSyntax attribute, List<(int Start, int End, string Text)> replacements, CancellationToken cancellationToken)
 	{
-		unreachableName = attribute.Name.ToString();
 		if (GetFirstName(attribute.Name) is not IdentifierNameSyntax firstName)
 		{
-			return true;
+			return null;
 		}
 
 		var isWholeName = firstName == attribute.Name;
@@ -79,16 +80,16 @@ static class DocumentationAttributeLineResolver
 				continue;
 			}
 
-			if (!TryQualify(semanticModel, hostType, symbol, isNonGlobalAlias: alias is not null && !CallbackMethodResolver.IsGlobalAlias(alias, cancellationToken), cancellationToken, out var qualifiedName))
+			if (!TryQualify(semanticModel, hostType, symbol, firstName.ToString(), isNonGlobalAlias: alias is not null && !CallbackMethodResolver.IsGlobalAlias(alias, cancellationToken), cancellationToken, out var qualifiedName))
 			{
-				return false;
+				return attribute.Name.ToString();
 			}
 
-			AddReplacementWhenQualified(replacements, firstName, qualifiedName);
-			return true;
+			AddReplacementWhenChanged(replacements, firstName, qualifiedName);
+			return null;
 		}
 
-		return true;
+		return null;
 	}
 
 	static bool IsAttributeType(Compilation compilation, ISymbol symbol)
@@ -105,11 +106,12 @@ static class DocumentationAttributeLineResolver
 		return false;
 	}
 
-	static bool TryQualify(SemanticModel semanticModel, INamedTypeSymbol hostType, ISymbol symbol, bool isNonGlobalAlias, CancellationToken cancellationToken, out string? qualifiedName)
+	static bool TryQualify(SemanticModel semanticModel, INamedTypeSymbol hostType, ISymbol symbol, string writtenName, bool isNonGlobalAlias, CancellationToken cancellationToken, [NotNullWhen(true)] out string? qualifiedName)
 	{
 		qualifiedName = null;
 		if (symbol is INamespaceSymbol && !isNonGlobalAlias)
 		{
+			qualifiedName = writtenName;
 			return true;
 		}
 
@@ -120,6 +122,7 @@ static class DocumentationAttributeLineResolver
 
 		if (symbol is ITypeParameterSymbol || (!isNonGlobalAlias && CallbackMethodResolver.IsVisibleToGeneratedCode(semanticModel.Compilation, symbol, hostType, cancellationToken)))
 		{
+			qualifiedName = writtenName;
 			return true;
 		}
 
@@ -127,25 +130,23 @@ static class DocumentationAttributeLineResolver
 		return true;
 	}
 
-	static void AddReplacementWhenQualified(List<(int Start, int End, string Text)> replacements, SyntaxNode node, string? qualifiedName)
+	static void AddReplacementWhenChanged(List<(int Start, int End, string Text)> replacements, SyntaxNode node, string qualifiedName)
 	{
-		if (qualifiedName is not null)
+		if (!string.Equals(node.ToString(), qualifiedName, StringComparison.Ordinal))
 		{
 			replacements.Add((node.SpanStart, node.Span.End, qualifiedName));
 		}
 	}
 
-	static bool TryAddArgumentReplacements(SemanticModel semanticModel, INamedTypeSymbol hostType, int lookupPosition, AttributeSyntax attribute, List<(int Start, int End, string Text)> replacements, out string unreachableName, CancellationToken cancellationToken)
+	static string? AddArgumentReplacementsOrFindUnreachableName(SemanticModel semanticModel, INamedTypeSymbol hostType, int lookupPosition, AttributeSyntax attribute, List<(int Start, int End, string Text)> replacements, CancellationToken cancellationToken)
 	{
-		unreachableName = string.Empty;
 		foreach (var argument in attribute.ArgumentList?.Arguments ?? default)
 		{
 			var expressionText = argument.Expression.ToString();
 			var qualifiedExpression = CallbackMethodResolver.QualifyNamesInExpression(semanticModel, hostType, lookupPosition, expressionText, cancellationToken);
 			if (qualifiedExpression is null)
 			{
-				unreachableName = expressionText;
-				return false;
+				return expressionText;
 			}
 
 			if (!string.Equals(qualifiedExpression, expressionText, StringComparison.Ordinal))
@@ -154,7 +155,7 @@ static class DocumentationAttributeLineResolver
 			}
 		}
 
-		return true;
+		return null;
 	}
 
 	static NameSyntax? GetFirstName(NameSyntax name) => name switch
