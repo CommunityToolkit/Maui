@@ -25,7 +25,7 @@ public class InlineCallbackExpressionNameQualificationTests
 		{ "\"(b, o, n) => Repeat(o, 1)\"", "using static System.Linq.Enumerable;" },
 	};
 
-	// 17.0.0 (origin/main) builds and runs these as written, so D5b allows no Error or Warning for them.
+	// 17.0.0 built and ran these as written, and the generated file still resolves them, so they get no diagnostic.
 	public static TheoryData<string, string> CallbackStringsTheGeneratedFileCanResolve { get; } = new()
 	{
 		{ "\"(b, o, n) => System.Console.WriteLine()\"", "using System;" },

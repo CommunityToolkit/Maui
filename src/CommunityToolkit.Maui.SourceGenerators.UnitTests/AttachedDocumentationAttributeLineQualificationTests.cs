@@ -57,7 +57,7 @@ public class AttachedDocumentationAttributeLineQualificationTests
 		{ """[Old(\"x\")]""", "using Old = System.ObsoleteAttribute;", "System.ObsoleteAttribute" },
 	};
 
-	// origin/main builds these as written and applies the attribute, so D5b allows no Error or Warning for them.
+	// 17.0.0 built these as written and applied the attribute, and the generated file still resolves them, so they get no diagnostic.
 	public static TheoryData<string, string, string> AttributeLinesTheGeneratedFileCanResolve { get; } = new()
 	{
 		{ """[global::System.Obsolete(\"x\")]""", "using System;", "System.ObsoleteAttribute" },

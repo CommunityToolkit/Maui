@@ -151,7 +151,7 @@ public class SharedStaticDefaultValueTypeClassificationTests
 	[InlineData("")]
 	[InlineData("tr-TR")]
 	[InlineData("az-Latn-AZ")]
-	public void IsStaticMemberHoldingSharedInstance_GivesTheSameAnswerForAStaticPropertyOfAProjectReferenceAndAPackageReference(string cultureName)
+	public void IsStaticMemberHoldingSharedInstance_IsFalseForAStaticPropertyOfAProjectReferenceAndAPackageReference(string cultureName)
 	{
 		using var cultureScope = new CultureScope(cultureName);
 		const string librarySource = "public class Library { public static System.Collections.Generic.List<int> Member { get; } = []; }";

@@ -7,7 +7,7 @@ using Xunit;
 namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
 
 /// <summary>
-/// An IDE hands the analyzer a referenced project as a compilation, and a build hands it a compiled image; MCTSG043 must give the same answer for both and never fail on the project's syntax trees.
+/// An IDE hands the analyzer a referenced project as a compilation, and a build hands it a compiled image; MCTSG043 must report the same diagnostics for both and never fail on the project's syntax trees.
 /// </summary>
 public class SharedStaticDefaultValueReferencedProjectTests
 {
@@ -82,7 +82,7 @@ public class SharedStaticDefaultValueReferencedProjectTests
 
 	[Theory]
 	[CultureMemberData(nameof(ReferenceKinds))]
-	public void StaticPropertyOfAReferencedProject_GivesTheSameAnswerForBothReferenceKinds(string cultureName, string scenario, string referenceKind)
+	public void StaticPropertyOfAReferencedProject_IsNotReportedForEitherReferenceKind(string cultureName, string scenario, string referenceKind)
 	{
 		Assert.NotNull(scenario);
 		var source = header + "public partial class Host : View\n{\n\t[BindableProperty]\n\tpublic partial IList<View> Views { get; set; } = LibraryDefaults.StaticProperty;\n}\n";
