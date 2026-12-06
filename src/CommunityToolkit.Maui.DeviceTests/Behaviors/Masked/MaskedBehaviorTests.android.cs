@@ -68,7 +68,7 @@ public partial class MaskedBehaviorTests
 			await DeleteTheCharacterBeforeTheCaret(entry, editText, "E 180° 2");
 
 			await TypeAtTheCaret(entry, editText, "4", "E 180° 24");
-			await TypeAtTheCaret(entry, editText, "5", "E 180° 24' 5\"");
+			await TypeAtTheCaret(entry, editText, "5", "E 180° 24' 5");
 			await TypeAtTheCaret(entry, editText, "1", "E 180° 24' 51\"");
 
 			Assert.Equal("E 180° 24' 51\"", entry.Text);
