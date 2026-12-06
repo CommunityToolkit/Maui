@@ -103,6 +103,10 @@ public class SharedStaticDefaultValueCodeFixTests
 		CreateCreatorHost(sharedList + "\tstatic readonly BindableProperty.CreateDefaultValueDelegate CreateViews = _ => SharedViews;", "object"),
 		CreateInitializerHost("\tstatic readonly Style SharedStyle = new(typeof(Label));\n", "{|MCTSG043:SharedStyle|}", "Style"),
 		CreateInitializerHost("\tstatic readonly List<View> SharedViews = [];\n", "{|MCTSG043:SharedViews|}", "object"),
+		CreateInitializerHost("\tstatic readonly List<View> SharedViews = [];\n", "{|MCTSG043:SharedViews|}", "IEnumerable<View>"),
+		CreateCreatorHost("\tstatic readonly List<View> SharedViews = [];\n\tstatic IReadOnlyList<View> CreateViews(BindableObject bindable) => SharedViews;", "IReadOnlyList<View>"),
+		CreateCreatorHost("\tstatic readonly View[] SharedViews = [];\n\tstatic IList<View> CreateViews(BindableObject bindable) => SharedViews;"),
+		CreateInitializerHost("\tstatic readonly HashSet<string> SharedSet = new(System.StringComparer.OrdinalIgnoreCase);\n", "{|MCTSG043:SharedSet|}", "HashSet<string>"),
 	};
 
 	[Theory]

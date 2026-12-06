@@ -102,25 +102,57 @@ public sealed class SharedStaticDefaultValueCodeFixProvider : CodeFixProvider
 	}
 
 	// A collection expression builds the target type, so a copy of an ObservableCollection<T> that is returned as IList<T> would become a List<T> and stop raising change notifications.
+	// The copy is safe only when it builds the type of the shared instance: a List<T> may become an IList<T> or ICollection<T>, any other target must be that exact type.
 	// An interface-declared static says nothing about its runtime type, so its own initializer decides.
 	static bool DoesCopyKeepTheCollectionType(SemanticModel semanticModel, TypeInfo sharedReferenceTypeInfo, ISymbol? member, CancellationToken cancellationToken)
 	{
-		if (sharedReferenceTypeInfo.Type is not ITypeSymbol declaredType)
+		if (member is null
+			|| sharedReferenceTypeInfo.Type is not ITypeSymbol declaredType
+			|| sharedReferenceTypeInfo.ConvertedType is not ITypeSymbol targetType)
 		{
 			return false;
 		}
 
-		if (declaredType.TypeKind is TypeKind.Interface)
-		{
-			return member is not null && DoesInitializerBuildAListOrArray(semanticModel.Compilation, member, cancellationToken);
-		}
+		var initializer = FindSingleInitializer(semanticModel.Compilation, member, cancellationToken);
+		var sharedInstanceType = declaredType.TypeKind is TypeKind.Interface
+			? FindTypeBuiltBy(semanticModel.Compilation, initializer, declaredType, cancellationToken)
+			: declaredType;
 
-		return SymbolEqualityComparer.Default.Equals(declaredType, sharedReferenceTypeInfo.ConvertedType)
-			|| declaredType is IArrayTypeSymbol
-			|| declaredType.OriginalDefinition.ToDisplayString() is "System.Collections.Generic.List<T>";
+		return sharedInstanceType is not null
+			&& CanCopyBuildTheTarget(sharedInstanceType, targetType)
+			&& !DoesCopyDropConstructorArguments(sharedInstanceType, initializer);
 	}
 
-	static bool DoesInitializerBuildAListOrArray(Compilation compilation, ISymbol member, CancellationToken cancellationToken)
+	static bool CanCopyBuildTheTarget(ITypeSymbol sharedInstanceType, ITypeSymbol targetType)
+	{
+		if (SymbolEqualityComparer.Default.Equals(sharedInstanceType, targetType))
+		{
+			return true;
+		}
+
+		return IsListOfT(sharedInstanceType)
+			&& sharedInstanceType is INamedTypeSymbol { TypeArguments.Length: 1 } list
+			&& targetType is INamedTypeSymbol { TypeArguments.Length: 1 } target
+			&& target.OriginalDefinition.ToDisplayString() is "System.Collections.Generic.IList<T>" or "System.Collections.Generic.ICollection<T>"
+			&& SymbolEqualityComparer.Default.Equals(list.TypeArguments[0], target.TypeArguments[0]);
+	}
+
+	// The copy runs the parameterless constructor, so a comparer or capacity passed to the shared set would be lost.
+	static bool DoesCopyDropConstructorArguments(ITypeSymbol sharedInstanceType, ExpressionSyntax? initializer) =>
+		sharedInstanceType.OriginalDefinition.ToDisplayString() is "System.Collections.Generic.HashSet<T>" or "System.Collections.Generic.SortedSet<T>"
+		&& UnwrapParentheses(initializer) is BaseObjectCreationExpressionSyntax { ArgumentList.Arguments.Count: > 0 };
+
+	static ExpressionSyntax? UnwrapParentheses(ExpressionSyntax? expression)
+	{
+		while (expression is ParenthesizedExpressionSyntax parenthesized)
+		{
+			expression = parenthesized.Expression;
+		}
+
+		return expression;
+	}
+
+	static ExpressionSyntax? FindSingleInitializer(Compilation compilation, ISymbol member, CancellationToken cancellationToken)
 	{
 		var initializers = member.DeclaringSyntaxReferences
 			.Select(reference => reference.GetSyntax(cancellationToken))
@@ -132,19 +164,26 @@ public sealed class SharedStaticDefaultValueCodeFixProvider : CodeFixProvider
 			})
 			.ToList();
 
-		return initializers.Count is 1
-			&& initializers[0] is ExpressionSyntax initializer
-			&& compilation.ContainsSyntaxTree(initializer.SyntaxTree)
-			&& IsListOrArrayCreation(compilation.GetSemanticModel(initializer.SyntaxTree), initializer, cancellationToken);
+		return initializers.Count is 1 && initializers[0] is ExpressionSyntax initializer && compilation.ContainsSyntaxTree(initializer.SyntaxTree)
+			? initializer
+			: null;
 	}
 
-	static bool IsListOrArrayCreation(SemanticModel semanticModel, ExpressionSyntax initializer, CancellationToken cancellationToken) => initializer switch
+	static ITypeSymbol? FindTypeBuiltBy(Compilation compilation, ExpressionSyntax? initializer, ITypeSymbol declaredType, CancellationToken cancellationToken)
 	{
-		ArrayCreationExpressionSyntax or ImplicitArrayCreationExpressionSyntax or CollectionExpressionSyntax => true,
-		ObjectCreationExpressionSyntax creation => semanticModel.GetTypeInfo(creation, cancellationToken).Type?.OriginalDefinition.ToDisplayString() is "System.Collections.Generic.List<T>",
-		ParenthesizedExpressionSyntax parenthesized => IsListOrArrayCreation(semanticModel, parenthesized.Expression, cancellationToken),
-		_ => false
-	};
+		return initializer is null ? null : FindTypeBuiltByExpression(compilation.GetSemanticModel(initializer.SyntaxTree), initializer);
+
+		ITypeSymbol? FindTypeBuiltByExpression(SemanticModel semanticModel, ExpressionSyntax expression) => expression switch
+		{
+			ArrayCreationExpressionSyntax or ImplicitArrayCreationExpressionSyntax => semanticModel.GetTypeInfo(expression, cancellationToken).Type,
+			CollectionExpressionSyntax => declaredType,
+			ObjectCreationExpressionSyntax creation when semanticModel.GetTypeInfo(creation, cancellationToken).Type is ITypeSymbol createdType && IsListOfT(createdType) => createdType,
+			ParenthesizedExpressionSyntax parenthesized => FindTypeBuiltByExpression(semanticModel, parenthesized.Expression),
+			_ => null
+		};
+	}
+
+	static bool IsListOfT(ITypeSymbol type) => type.OriginalDefinition.ToDisplayString() is "System.Collections.Generic.List<T>";
 
 	static bool IsEnumerableOfT(ITypeSymbol type) => type.OriginalDefinition.SpecialType is SpecialType.System_Collections_Generic_IEnumerable_T;
 
