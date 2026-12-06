@@ -52,17 +52,28 @@ sealed class InstanceMemberUses
 		return new InstanceMemberUses(nodes, usesBase);
 	}
 
-	// The right side of a member access, a named argument and an object initializer member are looked up inside something else, not in the method's scope.
+	// The right side of a member access, a named argument, an object or with initializer member and the first name of a property pattern path such as 'Padding.Left:' are looked up inside something else, not in the method's scope.
 	static bool IsLookedUpInScope(SimpleNameSyntax name) => name.Parent switch
 	{
-		MemberAccessExpressionSyntax memberAccess => memberAccess.Name != name,
+		MemberAccessExpressionSyntax memberAccess => memberAccess.Name != name && !IsFirstNameOfPropertyPatternPath(name),
 		QualifiedNameSyntax qualifiedName => qualifiedName.Right != name,
 		MemberBindingExpressionSyntax => false,
 		NameColonSyntax => false,
 		NameEqualsSyntax => false,
-		AssignmentExpressionSyntax { Parent: InitializerExpressionSyntax { RawKind: (int)SyntaxKind.ObjectInitializerExpression } } assignment => assignment.Left != name,
+		AssignmentExpressionSyntax { Parent: InitializerExpressionSyntax { RawKind: (int)SyntaxKind.ObjectInitializerExpression or (int)SyntaxKind.WithInitializerExpression } } assignment => assignment.Left != name,
 		_ => true,
 	};
+
+	static bool IsFirstNameOfPropertyPatternPath(SimpleNameSyntax name)
+	{
+		SyntaxNode current = name;
+		while (current.Parent is MemberAccessExpressionSyntax parent && parent.Expression == current)
+		{
+			current = parent;
+		}
+
+		return current.Parent is ExpressionColonSyntax;
+	}
 
 	static bool IsInstanceMember(SemanticModel semanticModel, SimpleNameSyntax name)
 	{

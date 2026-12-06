@@ -406,7 +406,8 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 			|| !IsFixableMethod(symbol)
 			|| symbol.ContainingType.TypeKind is not (TypeKind.Class or TypeKind.Struct)
 			|| (method.Body ?? (SyntaxNode?)method.ExpressionBody) is not SyntaxNode body
-			|| symbol.Parameters.Any(static parameter => parameter.RefKind is not RefKind.None || parameter.IsParams))
+			|| symbol.Parameters.Any(static parameter => parameter.RefKind is not RefKind.None || parameter.IsParams)
+			|| HasMissingOrDuplicateParameterNames(method))
 		{
 			return null;
 		}
@@ -434,6 +435,11 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 			return null;
 		}
 
+		if (!DoesEveryPropertyValueFitTheRetypedSignature(compilation, site, symbol, offset, retypedIndexes, isReturnTypeChanged))
+		{
+			return null;
+		}
+
 		var retypedSymbols = retypedIndexes.Select(index => symbol.Parameters[index]).ToList();
 		if (retypedSymbols.Any(parameter => IsAssignedOrPassedByReference(callback.SemanticModel, body, parameter)))
 		{
@@ -455,6 +461,68 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		var title = string.Format(CultureInfo.CurrentCulture, CodeFixResources.UseDelegateSignatureTitle, symbol.Name, site.DelegateType.Name);
 		return new FixPlan(title, site.Solution.WithDocumentSyntaxRoot(callback.Document.Id, callback.Root.ReplaceNode(method, fixedMethod)));
 	}
+
+	static bool HasMissingOrDuplicateParameterNames(MethodDeclarationSyntax method)
+	{
+		var parameters = method.ParameterList.Parameters;
+		return parameters.Any(static parameter => parameter.Identifier.IsMissing)
+			|| parameters.Select(static parameter => parameter.Identifier.ValueText).Distinct(StringComparer.Ordinal).Count() != parameters.Count;
+	}
+
+	// The cast back to the developer's type unboxes the stored value, and unboxing needs the exact type: (int)boxedLong and (int)null both throw.
+	static bool DoesEveryPropertyValueFitTheRetypedSignature(Compilation compilation, AttributeSite site, IMethodSymbol symbol, int offset, List<int> retypedIndexes, bool isReturnTypeChanged)
+	{
+		var isValueRetyped = retypedIndexes.Any(index => index + offset >= 1);
+		if (!isValueRetyped && !isReturnTypeChanged)
+		{
+			return true;
+		}
+
+		if (site.FindValueType() is not ITypeSymbol valueType)
+		{
+			return false;
+		}
+
+		return retypedIndexes.Where(index => index + offset >= 1).All(index => AcceptsEveryValue(compilation, symbol.Parameters[index].Type, valueType))
+			&& (!isReturnTypeChanged || IsReturnedValueStoredAs(compilation, symbol.ReturnType, valueType));
+	}
+
+	static bool AcceptsEveryValue(Compilation compilation, ITypeSymbol parameterType, ITypeSymbol valueType)
+	{
+		if (SymbolEqualityComparer.Default.Equals(parameterType, valueType))
+		{
+			return true;
+		}
+
+		if (parameterType.IsReferenceType)
+		{
+			var conversion = compilation.ClassifyConversion(valueType, parameterType);
+			return conversion.IsImplicit && (conversion.IsReference || conversion.IsBoxing);
+		}
+
+		return IsNullableOf(parameterType, valueType) && !IsNullableValueType(valueType);
+	}
+
+	static bool IsReturnedValueStoredAs(Compilation compilation, ITypeSymbol returnType, ITypeSymbol valueType)
+	{
+		if (SymbolEqualityComparer.Default.Equals(returnType, valueType) || IsNullableOf(valueType, returnType))
+		{
+			return true;
+		}
+
+		if (!valueType.IsReferenceType)
+		{
+			return false;
+		}
+
+		var conversion = compilation.ClassifyConversion(returnType, valueType);
+		return conversion.IsImplicit && (conversion.IsReference || conversion.IsBoxing);
+	}
+
+	static bool IsNullableOf(ITypeSymbol nullableType, ITypeSymbol underlyingType) =>
+		IsNullableValueType(nullableType) && nullableType is INamedTypeSymbol { TypeArguments.Length: 1 } nullable && SymbolEqualityComparer.Default.Equals(nullable.TypeArguments[0], underlyingType);
+
+	static bool IsNullableValueType(ITypeSymbol type) => type.OriginalDefinition.SpecialType is SpecialType.System_Nullable_T;
 
 	static bool IsAssignedOrPassedByReference(SemanticModel semanticModel, SyntaxNode body, IParameterSymbol parameter) =>
 		FindUses(semanticModel, body, parameter).Any(static use => use.Parent switch
@@ -502,11 +570,15 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		var delegateParameters = site.DelegateInvoke.Parameters;
 		var offset = isBindableMissing ? 1 : 0;
 		var position = method.SpanStart;
-		var castTypeTexts = retypedIndexes.ToDictionary(index => symbol.Parameters[index].Name, index => method.ParameterList.Parameters[index].Type?.ToString() ?? string.Empty, StringComparer.Ordinal);
-		var uses = retypedIndexes.SelectMany(index => FindUses(semanticModel, body, symbol.Parameters[index]))
-			.Where(use => !NameofSyntax.IsInsideNameof(use) && !IsAlreadyCastTo(use, castTypeTexts[use.Identifier.ValueText]))
-			.ToList();
-		var methodWithCasts = method.ReplaceNodes(uses, (original, _) => ParseExpression($"(({castTypeTexts[original.Identifier.ValueText]}){original.WithoutTrivia()})").WithTriviaFrom(original));
+		var castTypeTextsByUse = retypedIndexes
+			.SelectMany(index =>
+			{
+				var castTypeText = method.ParameterList.Parameters[index].Type?.ToString() ?? string.Empty;
+				return FindUses(semanticModel, body, symbol.Parameters[index]).Select(use => (Use: use, CastTypeText: castTypeText));
+			})
+			.Where(static entry => !NameofSyntax.IsInsideNameof(entry.Use) && !IsAlreadyCastTo(entry.Use, entry.CastTypeText))
+			.ToDictionary(static entry => entry.Use, static entry => entry.CastTypeText);
+		var methodWithCasts = method.ReplaceNodes(castTypeTextsByUse.Keys, (original, _) => ParseExpression($"(({castTypeTextsByUse[original]}){original.WithoutTrivia()})").WithTriviaFrom(original));
 
 		var parameters = methodWithCasts.ParameterList.Parameters;
 		var rebuiltParameters = new List<ParameterSyntax>();

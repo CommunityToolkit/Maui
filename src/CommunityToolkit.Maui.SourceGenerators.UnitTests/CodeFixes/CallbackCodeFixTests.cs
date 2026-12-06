@@ -325,6 +325,12 @@ public class CallbackCodeFixTests
 			"Make 'OnTextChanged' static"
 		},
 		{
+			"with expression on a value that is no instance member",
+			CreateHostWithMauiUsings(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), $"\n\t{instanceChangedSignature}\n\t{{\n\t\tvar cleared = ((Thickness)newValue) with {{ Left = 0 }};\n\t}}\n"),
+			CreateHostWithMauiUsings($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic {instanceChangedSignature}\n\t{{\n\t\tvar cleared = ((Thickness)newValue) with {{ Left = 0 }};\n\t}}\n"),
+			"Make 'OnTextChanged' static"
+		},
+		{
 			"private keyword kept in front",
 			CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), $"\n\tprivate {instanceChangedSignature} {{ }}\n"),
 			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tprivate static {instanceChangedSignature} {{ }}\n"),
@@ -460,6 +466,18 @@ public class CallbackCodeFixTests
 			"Make 'OnTextChanged' static and read the instance from 'bindable'"
 		},
 		{
+			"with expression keeps the names of its initializer and qualifies the instance",
+			CreateHostWithMauiUsings(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), $"\n\t{instanceChangedSignature}\n\t{{\n\t\tMargin = Margin with {{ Left = WidthRequest }};\n\t}}\n"),
+			CreateHostWithMauiUsings($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic {instanceChangedSignature}\n\t{{\n\t\tvar host = (Host)bindable;\n\t\thost.Margin = host.Margin with {{ Left = host.WidthRequest }};\n\t}}\n"),
+			"Make 'OnTextChanged' static and read the instance from 'bindable'"
+		},
+		{
+			"first name of an extended property pattern path stays as written",
+			CreateHostWithMauiUsings(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), $"\n\t{instanceChangedSignature}\n\t{{\n\t\tif (newValue is Label {{ Margin.Left: > 0 }})\n\t\t{{\n\t\t\tScale = 2;\n\t\t}}\n\t}}\n"),
+			CreateHostWithMauiUsings($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic {instanceChangedSignature}\n\t{{\n\t\tvar host = (Host)bindable;\n\t\tif (newValue is Label {{ Margin.Left: > 0 }})\n\t\t{{\n\t\t\thost.Scale = 2;\n\t\t}}\n\t}}\n"),
+			"Make 'OnTextChanged' static and read the instance from 'bindable'"
+		},
+		{
 			"enum member that shares its name with a property stays as written",
 			CreateHostWithMauiUsings(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), $"\n\t{instanceChangedSignature}\n\t{{\n\t\tFlowDirection = FlowDirection.RightToLeft;\n\t}}\n"),
 			CreateHostWithMauiUsings($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic {instanceChangedSignature}\n\t{{\n\t\tvar host = (Host)bindable;\n\t\thost.FlowDirection = FlowDirection.RightToLeft;\n\t}}\n"),
@@ -591,9 +609,27 @@ public class CallbackCodeFixTests
 		},
 		{
 			"return type that is not object becomes object",
-			CreateRegularHost(CreateMarkedArgument("MCTSG012", "CoerceValueMethodName", "nameof(Coerce)"), "\n\tstatic int Coerce(BindableObject bindable, object value) => 1;\n"),
-			CreateRegularHost("CoerceValueMethodName = nameof(Coerce)", $"\n\tstatic object Coerce({valueParameters}) => 1;\n"),
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", "CoerceValueMethodName", "nameof(Coerce)"), "\n\tstatic int Coerce(BindableObject bindable, object value) => 1;\n", propertyType: "int"),
+			CreateRegularHost("CoerceValueMethodName = nameof(Coerce)", $"\n\tstatic object Coerce({valueParameters}) => 1;\n", propertyType: "int"),
 			"Change 'Coerce' to the signature of CoerceValueDelegate"
+		},
+		{
+			"value type parameters become nullable value type parameters",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, int? oldValue, int? newValue)\n\t{\n\t\tvar hasValue = oldValue.HasValue;\n\t}\n", propertyType: "int"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParameters})\n\t{{\n\t\tvar hasValue = ((int?)oldValue).HasValue;\n\t}}\n", propertyType: "int"),
+			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
+		},
+		{
+			"nullable reference type property with non-nullable parameters",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue)\n\t{\n\t\tvar length = newValue.Length;\n\t}\n", propertyType: "string?"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParameters})\n\t{{\n\t\tvar length = ((string)newValue).Length;\n\t}}\n", propertyType: "string?"),
+			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
+		},
+		{
+			"return type that is not object becomes object for an int property",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", "CoerceValueMethodName", "nameof(CoerceCount)"), "\n\tstatic int CoerceCount(BindableObject bindable, object value) => 1;\n", propertyType: "int"),
+			CreateRegularHost("CoerceValueMethodName = nameof(CoerceCount)", $"\n\tstatic object CoerceCount({valueParameters}) => 1;\n", propertyType: "int"),
+			"Change 'CoerceCount' to the signature of CoerceValueDelegate"
 		},
 		{
 			"typed value of a validate callback",
@@ -648,6 +684,13 @@ public class CallbackCodeFixTests
 		{ "ref parameter", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, ref string oldValue, string newValue) { }\n") },
 		{ "another method calls it", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue) { }\n\n\tstatic void Run() => OnTextChanged(null!, \"a\", \"b\");\n") },
 		{ "instance method", CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), "\n\tvoid OnTextChanged(string text) { }\n") },
+		{ "nullable value type property with value type parameters", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, int oldValue, int newValue) { }\n", propertyType: "int?") },
+		{ "double property with int parameters", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, int oldValue, int newValue) { }\n", propertyType: "double") },
+		{ "int property with long parameters", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, long oldValue, long newValue) { }\n", propertyType: "int") },
+		{ "nullable attached property with value type parameters", CreateAttachedHost($"IsNullable = true, {CreateMarkedArgument("MCTSG012", changedName, "nameof(OnCountChanged)")}", "\tstatic void OnCountChanged(BindableObject bindable, int oldValue, int newValue) { }\n") },
+		{ "coerce that returns a type the property does not hold", CreateRegularHost(CreateMarkedArgument("MCTSG012", "CoerceValueMethodName", "nameof(Coerce)"), "\n\tstatic int Coerce(BindableObject bindable, object value) => 1;\n") },
+		{ "unnamed parameters", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string , string ) { }\n") },
+		{ "duplicate parameter names", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string oldValue) { }\n") },
 	};
 
 	[Theory]
@@ -720,6 +763,42 @@ public class CallbackCodeFixTests
 	{
 		var source = $"{HostHeader}public partial class Outer\n{{\n\tstatic partial void OnChanged({changedParameters});\n\n\tpublic partial class Host : View\n\t{{\n\t\t[BindableProperty({CreateMarkedArgument("MCTSG025", changedName, "nameof(Outer.OnChanged)")})]\n\t\tpublic partial string Text {{ get; set; }}\n\t}}\n}}\n";
 		var fixedSource = $"{HostHeader}public partial class Outer\n{{\n\tstatic partial void OnChanged({changedParameters});\n\n\tstatic partial void OnChanged({changedParameters})\n\t{{\n\t}}\n\n\tpublic partial class Host : View\n\t{{\n\t\t[BindableProperty({changedName} = nameof(Outer.OnChanged))]\n\t\tpublic partial string Text {{ get; set; }}\n\t}}\n}}\n";
+
+		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG025:AddImplementation", "Implement 'OnChanged'");
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task AddImplementation_QualifiedNameofNamingAPartialMethodOfTheHost_ImplementsItInTheHost(string cultureName)
+	{
+		var source = $"{HostHeader}public partial class Host : View\n{{\n\t[BindableProperty({CreateMarkedArgument("MCTSG025", changedName, "nameof(Host.OnChanged)")})]\n\tpublic partial string Text {{ get; set; }}\n\n\tstatic partial void OnChanged({changedParameters});\n}}\n";
+		var fixedSource = $"{HostHeader}public partial class Host : View\n{{\n\t[BindableProperty({changedName} = nameof(Host.OnChanged))]\n\tpublic partial string Text {{ get; set; }}\n\n\tstatic partial void OnChanged({changedParameters});\n\n\tstatic partial void OnChanged({changedParameters})\n\t{{\n\t}}\n}}\n";
+
+		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG025:AddImplementation", "Implement 'OnChanged'");
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task AddImplementation_QualifiedNameofOfAnAttachedPropertyNamingAPartialMethodOfTheOuterType_ImplementsItInTheOuterType(string cultureName)
+	{
+		var source = $"{HostHeader}public partial class Outer\n{{\n\tstatic partial void OnChanged({changedParameters});\n\n\t[AttachedBindableProperty<int>(\"Count\", {CreateMarkedArgument("MCTSG025", changedName, "nameof(Outer.OnChanged)")})]\n\tpublic static partial class Host\n\t{{\n\t}}\n}}\n";
+		var fixedSource = $"{HostHeader}public partial class Outer\n{{\n\tstatic partial void OnChanged({changedParameters});\n\n\tstatic partial void OnChanged({changedParameters})\n\t{{\n\t}}\n\n\t[AttachedBindableProperty<int>(\"Count\", {changedName} = nameof(Outer.OnChanged))]\n\tpublic static partial class Host\n\t{{\n\t}}\n}}\n";
+
+		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG025:AddImplementation", "Implement 'OnChanged'");
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task AddImplementation_QualifiedNameofOfAnAttachedPropertyNamingAPartialMethodOfTheHost_ImplementsItInTheHost(string cultureName)
+	{
+		var source = $"{HostHeader}[AttachedBindableProperty<int>(\"Count\", {CreateMarkedArgument("MCTSG025", changedName, "nameof(Host.OnChanged)")})]\npublic static partial class Host\n{{\n\tstatic partial void OnChanged({changedParameters});\n}}\n";
+		var fixedSource = $"{HostHeader}[AttachedBindableProperty<int>(\"Count\", {changedName} = nameof(Host.OnChanged))]\npublic static partial class Host\n{{\n\tstatic partial void OnChanged({changedParameters});\n\n\tstatic partial void OnChanged({changedParameters})\n\t{{\n\t}}\n}}\n";
 
 		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG025:AddImplementation", "Implement 'OnChanged'");
 	}
