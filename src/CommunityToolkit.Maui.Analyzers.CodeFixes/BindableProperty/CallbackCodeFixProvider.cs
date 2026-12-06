@@ -395,7 +395,17 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		var statementText = expression is ThrowExpressionSyntax throwExpression
 			? $"throw {throwExpression.Expression.WithoutTrivia()};"
 			: returnsVoid ? $"{expression};" : $"return {expression};";
-		var statementLines = declarationTexts.Append(statementText).Select(line => $"{bodyIndentation}{line}{endOfLine}");
+		// The block is written as text, so trivia around the arrow is not carried over: a comment there moves into the block, and a #if there would leave its #endif behind.
+		var triviaAroundArrow = method.ParameterList.GetTrailingTrivia().Concat(arrow.ArrowToken.LeadingTrivia).Concat(arrow.ArrowToken.TrailingTrivia)
+			.Concat(arrow.Expression.GetLeadingTrivia()).Concat(arrow.Expression.GetTrailingTrivia()).Concat(method.SemicolonToken.LeadingTrivia)
+			.ToList();
+		if (triviaAroundArrow.Any(static trivia => trivia.IsDirective || trivia.IsKind(SyntaxKind.DisabledTextTrivia)))
+		{
+			return null;
+		}
+
+		var commentTexts = triviaAroundArrow.Where(static trivia => trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) || trivia.IsKind(SyntaxKind.MultiLineCommentTrivia)).Select(static trivia => trivia.ToString());
+		var statementLines = declarationTexts.Concat(commentTexts).Append(statementText).Select(line => $"{bodyIndentation}{line}{endOfLine}");
 		var blockText = $"{{{endOfLine}{string.Concat(statementLines)}{methodIndentation}}}";
 		var newBlock = ((BlockSyntax)ParseStatement(blockText)).WithTrailingTrivia(method.SemicolonToken.TrailingTrivia);
 		var parameterList = method.ParameterList.WithTrailingTrivia(TriviaList(EndOfLine(endOfLine), Whitespace(methodIndentation)));
