@@ -452,7 +452,7 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 			}
 
 			// A dropped IDLE leaves STREAMING to the task that the IDLE post queued, which can run before the zoom and torch resets that
-			// CameraX posted when it detached the use cases
+			// CameraX posted when it detached the use cases.
 			await SettleUiThreadAsync();
 		}
 		finally
