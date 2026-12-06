@@ -444,7 +444,7 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 			await action();
 			try
 			{
-				await AssertionExtensions.AssertEventually(HasANewStreamStarted, 30000, frequentPollIntervalMilliseconds, "The preview did not restart its stream.");
+				await AssertionExtensions.AssertEventually(HasANewStreamStarted, 30000, 50, "The preview did not restart its stream.");
 			}
 			catch (Xunit.Sdk.XunitException)
 			{
