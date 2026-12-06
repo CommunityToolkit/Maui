@@ -23,8 +23,10 @@ public sealed partial class OfflineSpeechToTextImplementation
 	SpeechRecognitionListener? listener;
 
 	// The recognizers of replaced sessions are destroyed once a newer session is in progress or ended (see SetPreviousSessionAside).
-	// The recognizers of recognized streams have no listener: they are destroyed the same way.
+	// The recognizers of recognized streams have no listener: they are destroyed the same way, or when the instance has been idle for a while (see ScheduleIdleRelease).
 	readonly List<(SpeechRecognizer Recognizer, SpeechRecognitionListener? Listener)> replacedSessions = [];
+
+	int idleReleaseGeneration;
 
 	// The outcome (onResults or onError) of a session also arrives after StopListening, and only the first one is reported
 	enum RecognitionPhase
@@ -158,8 +160,15 @@ public sealed partial class OfflineSpeechToTextImplementation
 
 	async Task<SpeechToTextResult> InternalRecognizeAsync(System.IO.Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken)
 	{
-		await WaitForTheStoppedSessionToEndAsync(cancellationToken).ConfigureAwait(false);
-		return await AndroidFileSpeechRecognition.RecognizeAsync(stream, options, shouldRecognizeOnDevice: true, OnRecognitionResultUpdated, KeepStreamRecognizer, ReleaseReplacedSessions, cancellationToken).ConfigureAwait(false);
+		try
+		{
+			await WaitForTheStoppedSessionToEndAsync(cancellationToken).ConfigureAwait(false);
+			return await AndroidFileSpeechRecognition.RecognizeAsync(stream, options, shouldRecognizeOnDevice: true, OnRecognitionResultUpdated, KeepStreamRecognizer, ReleaseReplacedSessions, cancellationToken).ConfigureAwait(false);
+		}
+		finally
+		{
+			await MainThread.InvokeOnMainThreadAsync(ScheduleIdleRelease).ConfigureAwait(false);
+		}
 	}
 
 	// The recognition service runs one session per app (Android 13: the system's RemoteSpeechRecognitionService; Android 14+: the service's capacity),
@@ -293,6 +302,31 @@ public sealed partial class OfflineSpeechToTextImplementation
 		}
 
 		replacedSessions.Add((recognizer, null));
+	}
+
+	void ScheduleIdleRelease()
+	{
+		if (replacedSessions.Count is 0)
+		{
+			return;
+		}
+
+		var generation = ++idleReleaseGeneration;
+		AndroidFileSpeechRecognition.PostAfterIdleReleaseDelay(() => ReleaseReplacedSessionsWhenIdle(generation));
+	}
+
+	// A session or a stream that is starting may not be registered with the recognition service yet: releasing the kept recognizers then could
+	// unbind the connection under it (see SetPreviousSessionAside), so they stay until that session releases them
+	void ReleaseReplacedSessionsWhenIdle(int generation)
+	{
+		if (generation != idleReleaseGeneration
+			|| streamRecognitionTracker.IsRecognizingStream
+			|| listener?.Phase is RecognitionPhase.Starting or RecognitionPhase.Listening or RecognitionPhase.Stopping)
+		{
+			return;
+		}
+
+		ReleaseReplacedSessions();
 	}
 
 	void ReleaseReplacedSessions()
