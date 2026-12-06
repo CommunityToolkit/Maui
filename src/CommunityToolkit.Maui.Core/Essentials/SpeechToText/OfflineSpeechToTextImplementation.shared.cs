@@ -38,7 +38,7 @@ public sealed partial class OfflineSpeechToTextImplementation : ISpeechToText
 #endif
 
 #if !WINDOWS
-	// Android, iOS and Mac Catalyst count a starting session in IsListeningSessionActive
+	// Only Windows can start a session while CurrentState is Stopped and IsListeningSessionActive is false
 	bool HasUnfinishedListeningSession => false;
 #endif
 
