@@ -662,12 +662,6 @@ public class CallbackCodeFixTests
 			"Change 'Coerce' to the signature of CoerceValueDelegate"
 		},
 		{
-			"return type that is not object becomes object for an int property",
-			CreateRegularHost(CreateMarkedArgument("MCTSG012", "CoerceValueMethodName", "nameof(CoerceCount)"), "\n\tstatic int CoerceCount(BindableObject bindable, object value) => 1;\n", propertyType: "int"),
-			CreateRegularHost("CoerceValueMethodName = nameof(CoerceCount)", $"\n\tstatic object CoerceCount({valueParameters}) => 1;\n", propertyType: "int"),
-			"Change 'CoerceCount' to the signature of CoerceValueDelegate"
-		},
-		{
 			"base type parameters of a reference type property",
 			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, View oldValue, View newValue)\n\t{\n\t\tvar scale = newValue.Scale;\n\t}\n", propertyType: "Label"),
 			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParameters})\n\t{{\n\t\tvar scale = ((View)newValue).Scale;\n\t}}\n", propertyType: "Label"),

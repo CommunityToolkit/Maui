@@ -101,8 +101,7 @@ public sealed class SharedStaticDefaultValueCodeFixProvider : CodeFixProvider
 			&& (memberType is IArrayTypeSymbol || IsEnumerableOfT(memberType) || memberType.AllInterfaces.Any(IsEnumerableOfT));
 	}
 
-	// A collection expression builds the target type, so a copy of an ObservableCollection<T> that is returned as IList<T> would become a List<T> and stop raising change notifications.
-	// The copy is safe only when it builds the type of the shared instance: a List<T> may become an IList<T> or ICollection<T>, any other target must be that exact type.
+	// A collection expression builds the target type, so the copy must build the shared instance's type: an ObservableCollection<T> returned as IList<T> would become a List<T> and stop raising change notifications.
 	// An interface-declared static says nothing about its runtime type, so its own initializer decides.
 	static bool DoesCopyKeepTheCollectionType(SemanticModel semanticModel, TypeInfo sharedReferenceTypeInfo, ISymbol? member, CancellationToken cancellationToken)
 	{
@@ -137,7 +136,7 @@ public sealed class SharedStaticDefaultValueCodeFixProvider : CodeFixProvider
 			&& SymbolEqualityComparer.Default.Equals(list.TypeArguments[0], target.TypeArguments[0]);
 	}
 
-	// The copy runs the parameterless constructor, so a comparer or capacity passed to the shared set would be lost.
+	// The copy runs the parameterless constructor, so a comparer passed to the shared set would be lost.
 	static bool DoesCopyDropConstructorArguments(ITypeSymbol sharedInstanceType, ExpressionSyntax? initializer) =>
 		sharedInstanceType.OriginalDefinition.ToDisplayString() is "System.Collections.Generic.HashSet<T>" or "System.Collections.Generic.SortedSet<T>"
 		&& UnwrapParentheses(initializer) is BaseObjectCreationExpressionSyntax { ArgumentList.Arguments.Count: > 0 };

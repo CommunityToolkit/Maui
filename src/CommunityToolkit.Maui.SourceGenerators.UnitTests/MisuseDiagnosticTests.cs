@@ -1207,6 +1207,7 @@ public class MisuseDiagnosticTests
 
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "CS8785" or analyzerCrashedId);
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is readOnlyKeyNameCollisionId);
+		Assert.Contains(result.AllDiagnostics, static diagnostic => diagnostic.Id is nonPartialPropertyId);
 		Assert.Contains(result.Sources, static generatedSource => generatedSource.Value.Contains("TitleProperty", StringComparison.Ordinal));
 	}
 

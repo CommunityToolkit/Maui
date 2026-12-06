@@ -22,7 +22,8 @@ static class XmlDocumentationLines
 
 	public static string? Prefix(string? documentation, Func<string, string> rewriteAttributeList) => Rewrite(documentation, rewriteAttributeList, prefixCommentlessLines: true);
 
-	// A line without the comment prefix is code to the compiler (CS1519 in the .g.cs). Attribute lists, preprocessor directives and block comment lines compiled in 17.0.0 and need no prefix; an attribute list only gets its names qualified. Prose such as "[0, 1]." or "#1 is the best." is not code, so it gets the prefix.
+	// A line without the comment prefix is code to the compiler (CS1519), yet 17.0.0 compiled attribute lists, preprocessor directives and block comments, so they stay unprefixed.
+	// Prose such as "[0, 1]." or "#1 is the best." is not code, so it gets the prefix.
 	static string? Rewrite(string? documentation, Func<string, string> rewriteAttributeList, bool prefixCommentlessLines)
 	{
 		if (documentation is null)

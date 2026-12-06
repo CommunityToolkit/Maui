@@ -96,7 +96,7 @@ public class DocumentationForAccessorThatIsNotGeneratedTests
 	}
 
 	static string CreateTwoAttributeHost(string firstAttribute, string secondAttribute, string members) =>
-		$"using CommunityToolkit.Maui;\nusing Microsoft.Maui.Controls;\n\nnamespace Shared;\n\n{firstAttribute}\n{secondAttribute}\npublic static partial class Host\n{{\n{members}}}\n";
+		CreateHost($"{firstAttribute}\n{secondAttribute}", members);
 
 	static string CreateRowAttribute(string settings) => $"[AttachedBindableProperty<int>(\"Row\", {settings})]";
 

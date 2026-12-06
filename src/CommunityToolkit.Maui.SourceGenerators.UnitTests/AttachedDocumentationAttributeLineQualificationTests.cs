@@ -64,6 +64,7 @@ public class AttachedDocumentationAttributeLineQualificationTests
 		{ """[global::System.Obsolete(\n\"x\")]""", string.Empty, "System.ObsoleteAttribute" },
 		{ "[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]", "using System.ComponentModel;", "System.ComponentModel.EditorBrowsableAttribute" },
 		{ """[global::System.Obsolete(\n\"x\")]\n[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]""", string.Empty, "System.ComponentModel.EditorBrowsableAttribute" },
+		{ """[\nglobal::System.Obsolete(\"x\")]""", string.Empty, "System.ObsoleteAttribute" },
 		{ "[global::Probe.Markers.Marker]", string.Empty, "Probe.Markers.MarkerAttribute" },
 	};
 
