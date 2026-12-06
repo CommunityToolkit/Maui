@@ -632,6 +632,24 @@ public class CallbackCodeFixTests
 			"Change 'CoerceCount' to the signature of CoerceValueDelegate"
 		},
 		{
+			"base type parameters of a reference type property",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, View oldValue, View newValue)\n\t{\n\t\tvar scale = newValue.Scale;\n\t}\n", propertyType: "Label"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParameters})\n\t{{\n\t\tvar scale = ((View)newValue).Scale;\n\t}}\n", propertyType: "Label"),
+			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
+		},
+		{
+			"coerce that returns the underlying type of a nullable property",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", "CoerceValueMethodName", "nameof(Coerce)"), "\n\tstatic int Coerce(BindableObject bindable, object value) => 1;\n", propertyType: "int?"),
+			CreateRegularHost("CoerceValueMethodName = nameof(Coerce)", $"\n\tstatic object Coerce({valueParameters}) => 1;\n", propertyType: "int?"),
+			"Change 'Coerce' to the signature of CoerceValueDelegate"
+		},
+		{
+			"interface parameters of a value type property",
+			CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, System.IComparable oldValue, System.IComparable newValue)\n\t{\n\t\tvar order = newValue.CompareTo(oldValue);\n\t}\n", propertyType: "int"),
+			CreateRegularHost($"{changedName} = nameof(OnTextChanged)", $"\n\tstatic void OnTextChanged({changedParameters})\n\t{{\n\t\tvar order = ((System.IComparable)newValue).CompareTo(((System.IComparable)oldValue));\n\t}}\n", propertyType: "int"),
+			"Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate"
+		},
+		{
 			"typed value of a validate callback",
 			CreateRegularHost(CreateMarkedArgument("MCTSG012", "ValidateValueMethodName", "nameof(IsValid)"), "\n\tstatic bool IsValid(BindableObject bindable, string value) => value.Length > 0;\n"),
 			CreateRegularHost("ValidateValueMethodName = nameof(IsValid)", $"\n\tstatic bool IsValid({valueParameters}) => ((string)value).Length > 0;\n"),
@@ -690,6 +708,8 @@ public class CallbackCodeFixTests
 		{ "nullable attached property with value type parameters", CreateAttachedHost($"IsNullable = true, {CreateMarkedArgument("MCTSG012", changedName, "nameof(OnCountChanged)")}", "\tstatic void OnCountChanged(BindableObject bindable, int oldValue, int newValue) { }\n") },
 		{ "coerce that returns a type the property does not hold", CreateRegularHost(CreateMarkedArgument("MCTSG012", "CoerceValueMethodName", "nameof(Coerce)"), "\n\tstatic int Coerce(BindableObject bindable, object value) => 1;\n") },
 		{ "unnamed parameters", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string , string ) { }\n") },
+		{ "derived type parameters of a reference type property", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, Label oldValue, Label newValue) { }\n", propertyType: "View") },
+		{ "coerce that returns a nullable type for a non-nullable property", CreateRegularHost(CreateMarkedArgument("MCTSG012", "CoerceValueMethodName", "nameof(Coerce)"), "\n\tstatic int? Coerce(BindableObject bindable, object value) => 1;\n", propertyType: "int") },
 		{ "duplicate parameter names", CreateRegularHost(CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)"), "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string oldValue) { }\n") },
 	};
 

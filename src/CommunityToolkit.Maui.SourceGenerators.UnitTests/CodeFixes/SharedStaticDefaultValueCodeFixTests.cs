@@ -107,6 +107,7 @@ public class SharedStaticDefaultValueCodeFixTests
 		CreateCreatorHost("\tstatic readonly List<View> SharedViews = [];\n\tstatic IReadOnlyList<View> CreateViews(BindableObject bindable) => SharedViews;", "IReadOnlyList<View>"),
 		CreateCreatorHost("\tstatic readonly View[] SharedViews = [];\n\tstatic IList<View> CreateViews(BindableObject bindable) => SharedViews;"),
 		CreateInitializerHost("\tstatic readonly HashSet<string> SharedSet = new(System.StringComparer.OrdinalIgnoreCase);\n", "{|MCTSG043:SharedSet|}", "HashSet<string>"),
+		CreateInitializerHost("\tstatic readonly SortedSet<string> SharedSorted = new(System.StringComparer.OrdinalIgnoreCase) { \"a\" };\n", "{|MCTSG043:SharedSorted|}", "SortedSet<string>"),
 	};
 
 	[Theory]
