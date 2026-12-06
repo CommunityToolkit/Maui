@@ -95,13 +95,13 @@ public sealed partial class SpeechToTextImplementation
 		}
 		finally
 		{
-			// No listening session can start while a stream is recognized, so the recognizers that its start or the stopped session left behind are released now
+			// No listening session can start while a stream is recognized, so the sessions set aside before or during the stream are released here
 			await MainThread.InvokeOnMainThreadAsync(ReleaseReplacedSessions).ConfigureAwait(false);
 		}
 	}
 
-	// Android 13 runs one session per app at the recognition service, and a stopped session holds it until its outcome: a stream's session started
-	// before that is rejected as busy.
+	// The recognition service runs one session per app (Android 13: the system's RemoteSpeechRecognitionService; Android 14+: the service's capacity),
+	// and a stopped session holds it until its outcome: a stream's session started before that is rejected as busy.
 	async Task WaitForTheStoppedSessionToEndAsync(CancellationToken cancellationToken)
 	{
 		var stoppedListener = await MainThread.InvokeOnMainThreadAsync(() => listener?.Phase is RecognitionPhase.Stopping ? listener : null).ConfigureAwait(false);
@@ -116,7 +116,7 @@ public sealed partial class SpeechToTextImplementation
 		}
 		catch (TimeoutException)
 		{
-			// A session that the service never answers is replaced, as StartListenAsync replaces it
+			// A stopped session whose outcome never arrives is replaced, as StartListenAsync replaces it
 			await MainThread.InvokeOnMainThreadAsync(() =>
 			{
 				if (ReferenceEquals(stoppedListener, listener) && stoppedListener.Phase is RecognitionPhase.Stopping)
@@ -329,13 +329,13 @@ public sealed partial class SpeechToTextImplementation
 
 	class SpeechRecognitionListener(SpeechToTextImplementation speechToText) : Java.Lang.Object, IRecognitionListener
 	{
+		readonly TaskCompletionSource sessionEndedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
 		public required Action<SpeechRecognizerError> Error { get; init; }
 		public required Action<string> PartialResults { get; init; }
 		public required Action<string> Results { get; init; }
 		public required Intent StartIntent { get; init; }
 		public required bool HadPreviousRecognizer { get; init; }
-
-		readonly TaskCompletionSource sessionEndedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		public RecognitionPhase Phase
 		{
@@ -351,6 +351,7 @@ public sealed partial class SpeechToTextImplementation
 		}
 
 		public Task SessionEndedTask => sessionEndedSource.Task;
+
 		public int RestartsAfterRecognizerBusy { get; set; }
 
 		// After StopListenAsync the session can still report speech boundaries, but CurrentState stays Stopped

@@ -163,13 +163,13 @@ public sealed partial class OfflineSpeechToTextImplementation
 		}
 		finally
 		{
-			// No listening session can start while a stream is recognized, so the recognizers that its start or the stopped session left behind are released now
+			// No listening session can start while a stream is recognized, so the sessions set aside before or during the stream are released here
 			await MainThread.InvokeOnMainThreadAsync(ReleaseReplacedSessions).ConfigureAwait(false);
 		}
 	}
 
-	// Android 13 runs one session per app at the recognition service, and a stopped session holds it until its outcome: a stream's session started
-	// before that is rejected as busy.
+	// The recognition service runs one session per app (Android 13: the system's RemoteSpeechRecognitionService; Android 14+: the service's capacity),
+	// and a stopped session holds it until its outcome: a stream's session started before that is rejected as busy.
 	async Task WaitForTheStoppedSessionToEndAsync(CancellationToken cancellationToken)
 	{
 		var stoppedListener = await MainThread.InvokeOnMainThreadAsync(() => listener?.Phase is RecognitionPhase.Stopping ? listener : null).ConfigureAwait(false);
@@ -184,7 +184,7 @@ public sealed partial class OfflineSpeechToTextImplementation
 		}
 		catch (System.TimeoutException)
 		{
-			// A session that the service never answers is replaced, as StartListenAsync replaces it
+			// A stopped session whose outcome never arrives is replaced, as StartListenAsync replaces it
 			await MainThread.InvokeOnMainThreadAsync(() =>
 			{
 				if (ReferenceEquals(stoppedListener, listener) && stoppedListener.Phase is RecognitionPhase.Stopping)
@@ -321,11 +321,11 @@ public sealed partial class OfflineSpeechToTextImplementation
 
 	class SpeechRecognitionListener(OfflineSpeechToTextImplementation speechToText) : Java.Lang.Object, IRecognitionListener
 	{
+		readonly TaskCompletionSource sessionEndedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
 		public required Action<SpeechRecognizerError> Error { get; init; }
 		public required Action<string> PartialResults { get; init; }
 		public required Action<string> Results { get; init; }
-
-		readonly TaskCompletionSource sessionEndedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		public RecognitionPhase Phase
 		{
