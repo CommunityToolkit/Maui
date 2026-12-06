@@ -67,6 +67,35 @@ public class AttachedAccessorDocumentationTests
 		Assert.DoesNotContain(result.Diagnostics, static diagnostic => diagnostic.Contains("MCTSG040", StringComparison.Ordinal));
 	}
 
+	public static TheoryData<string, string, string> DirectiveDocumentation { get; } = new()
+	{
+		{ "BindablePropertyXmlDocumentation", "#if DEBUG\n/// <remarks>Debug only.</remarks>\n#endif", "#if DEBUG" },
+		{ "GetterMethodXmlDocumentation", "# if DEBUG\n/// <remarks>Debug only.</remarks>\n# endif", "#if DEBUG" },
+		{ "SetterMethodXmlDocumentation", "#pragma warning disable CS0618\n[System.Obsolete(\"x\")]\n#pragma warning restore CS0618", "#pragma warning disable CS0618" },
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(DirectiveDocumentation))]
+	public void PreprocessorDirectiveLine_StaysAsWrittenInsteadOfBecomingDocumentation(string cultureName, string optionName, string documentation, string expectedDirectiveLine)
+	{
+		var escapedDocumentation = documentation.Replace("\"", "\\\"", StringComparison.Ordinal).Replace("\n", "\\n", StringComparison.Ordinal);
+		var source = $$"""
+			using CommunityToolkit.Maui;
+
+			namespace Probe;
+
+			[AttachedBindableProperty<int>("A", {{optionName}} = "/// <summary>Doc</summary>\n{{escapedDocumentation}}")]
+			public static partial class Host { }
+			""";
+
+		GeneratedCodeCompilation.AssertCompilesCleanly(source, cultureName);
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+		var generated = Assert.Single(result.Sources, static generatedFile => generatedFile.Key.Contains("Host", StringComparison.Ordinal)).Value;
+		Assert.Contains(expectedDirectiveLine, generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("/// #", generated, StringComparison.Ordinal);
+	}
+
 	static XElement ReadDocumentationAbove(string generated, string memberText)
 	{
 		var lines = generated.ReplaceLineEndings("\n").Split('\n');
