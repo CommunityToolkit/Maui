@@ -17,6 +17,10 @@ public class MaskedBehaviorTests() : BaseBehaviorTest<MaskedBehavior, InputView>
 	[InlineData("XX-XX-XXX", "ab12cdefg", "ab-12-cde")]
 	[InlineData("XX/XX/XXXX", "05312021", "05/31/2021")]
 	[InlineData("XX/XX/XXXX", "05312021abc", "05/31/2021")]
+	[InlineData("XX/XX/XXXX", "05//31/2021", "05/31/2021")]
+	[InlineData("(XXX) XXX-XXXX", " (555) 123-4567", "(555) 123-4567")]
+	[InlineData("(XXX) XXX-XXXX", "(555)  123-4567", "(555) 123-4567")]
+	[InlineData("XXXX XXXX XXXX XXXX", " 4111 1111 1111 1111", "4111 1111 1111 1111")]
 	[InlineData("XX-XX-XX", "abcd", "ab-cd")]
 	[InlineData("XX-XX-XX\"", "abcdef", "ab-cd-ef\"")]
 	[InlineData("XX-XX-XX\"", "abcdefghij", "ab-cd-ef\"")]
@@ -37,15 +41,18 @@ public class MaskedBehaviorTests() : BaseBehaviorTest<MaskedBehavior, InputView>
 	}
 
 	[Fact]
-	public void TextWithAnExtraFormatCharacterLosesItsLastCharacterAsInVersion17()
+	public void TypingAFormatCharacterIntoAFullValueKeepsEveryCharacter()
 	{
 		var entry = new Entry
 		{
-			Behaviors = { new MaskedBehavior { Mask = "XX/XX/XXXX" } },
-			Text = "05//31/2021"
+			Behaviors = { new MaskedBehavior { Mask = "XXX-XXX-XXXX" } },
+			Text = "5551234567"
 		};
+		Assert.Equal("555-123-4567", entry.Text);
 
-		Assert.Equal("05/31/202", entry.Text);
+		entry.Text = "555--123-4567";
+
+		Assert.Equal("555-123-4567", entry.Text);
 	}
 
 	[Theory]

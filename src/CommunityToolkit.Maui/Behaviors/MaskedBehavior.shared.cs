@@ -260,12 +260,6 @@ public partial class MaskedBehavior : BaseBehavior<InputView>, IDisposable
 			&& lastWrittenText?.EndsWith(trailingFormatCharacters, StringComparison.Ordinal) is true
 			&& text.EndsWith(trailingFormatCharacters, StringComparison.Ordinal);
 
-		// Dropping the last character before RemoveMask keeps v17's result for text with extra format characters, such as a pasted 05//31/2021
-		if (Mask is not null && text.Length > Mask.Length)
-		{
-			text = text.Remove(text.Length - 1);
-		}
-
 		text = RemoveMask(text);
 		foreach (var position in formatCharacters)
 		{

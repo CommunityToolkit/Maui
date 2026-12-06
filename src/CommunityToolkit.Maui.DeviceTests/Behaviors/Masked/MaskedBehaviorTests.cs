@@ -16,6 +16,7 @@ public partial class MaskedBehaviorTests : CommunityToolkitHandlerTestBase
 	[InlineData("abcdef", "ab-cd-ef")]
 	[InlineData("abc", "ab-c")]
 	[InlineData("abcdefghij", "ab-cd-ef")]
+	[InlineData("ab--cd-ef", "ab-cd-ef")]
 	public async Task TextFromThePlatformViewIsMasked(string text, string maskedText)
 	{
 		SetupBuilder();
