@@ -40,7 +40,7 @@ public static class FilesApplePicker
 
 	// A failed run's logs cannot tell what stayed presented: the canceled call's picker, after a dismissal that UIKit reported done or a
 	// presentation that it never finished, or another view controller. The message says which.
-	public static async Task AssertNothingStaysPresentedAsync(string message, IntPtr presentedBeforeTheStart, TimeSpan timeToReturnAfterTheCancel)
+	public static async Task AssertNothingStaysPresentedAsync(string message, IntPtr viewControllerPresentedBeforeTheStart, TimeSpan timeToReturnAfterTheCancel)
 	{
 		try
 		{
@@ -48,30 +48,10 @@ public static class FilesApplePicker
 		}
 		catch (XunitException)
 		{
-			var presentedViewControllerDescription = await MainThread.InvokeOnMainThreadAsync(() => DescribePresentedViewController(presentedBeforeTheStart));
+			var presentedViewControllerDescription = await MainThread.InvokeOnMainThreadAsync(() => DescribePresentedViewController(viewControllerPresentedBeforeTheStart));
 			throw new XunitException(FormattableString.Invariant($"{message} The canceled call returned {timeToReturnAfterTheCancel.TotalMilliseconds:F0} ms after the cancel. {presentedViewControllerDescription}"));
 		}
 	}
-
-	static string DescribePresentedViewController(IntPtr presentedBeforeTheStart)
-	{
-		var root = WindowStateManager.Default.GetCurrentUIWindow()?.RootViewController;
-		var presented = root is null ? IntPtr.Zero : ObjcMessageSend(root.Handle, Selector.GetHandle("presentedViewController"));
-		if (root is null || presented == IntPtr.Zero)
-		{
-			return "Nothing is presented any more.";
-		}
-
-		var view = ObjcMessageSend(presented, Selector.GetHandle("viewIfLoaded"));
-		var isViewInAWindow = view != IntPtr.Zero && ObjcMessageSend(view, Selector.GetHandle("window")) != IntPtr.Zero;
-		var identity = presented == presentedBeforeTheStart ? "already presented when the save or pick started" : "not presented when the save or pick started";
-
-		return FormattableString.Invariant($"Presented on the key window's {GetClassName(root.Handle)}: {GetClassName(presented)} ({identity}), isBeingPresented: {SendReturningBool(presented, "isBeingPresented")}, isBeingDismissed: {SendReturningBool(presented, "isBeingDismissed")}, presentingViewController: {GetClassName(ObjcMessageSend(presented, Selector.GetHandle("presentingViewController")))}, presentedViewController: {GetClassName(ObjcMessageSend(presented, Selector.GetHandle("presentedViewController")))}, view in a window: {isViewInAWindow}.");
-	}
-
-	static bool SendReturningBool(IntPtr receiver, string selector) => ObjcMessageSendReturningBool(receiver, Selector.GetHandle(selector)) is not 0;
-
-	static string GetClassName(IntPtr instance) => instance == IntPtr.Zero ? "none" : Marshal.PtrToStringUTF8(ObjcGetClassName(instance)) ?? "unknown";
 
 	public static async Task<UIDocumentPickerViewController> WaitForPickerAsync()
 	{
@@ -146,6 +126,26 @@ public static class FilesApplePicker
 
 	static Task DismissAsync(UIDocumentPickerViewController picker) =>
 		MainThread.InvokeOnMainThreadAsync(() => picker.DismissViewControllerAsync(false));
+
+	static string DescribePresentedViewController(IntPtr viewControllerPresentedBeforeTheStart)
+	{
+		var root = WindowStateManager.Default.GetCurrentUIWindow()?.RootViewController;
+		var presentedViewController = root is null ? IntPtr.Zero : ObjcMessageSend(root.Handle, Selector.GetHandle("presentedViewController"));
+		if (root is null || presentedViewController == IntPtr.Zero)
+		{
+			return "Nothing is presented any more.";
+		}
+
+		var view = ObjcMessageSend(presentedViewController, Selector.GetHandle("viewIfLoaded"));
+		var isViewInAWindow = view != IntPtr.Zero && ObjcMessageSend(view, Selector.GetHandle("window")) != IntPtr.Zero;
+		var identity = presentedViewController == viewControllerPresentedBeforeTheStart ? "already presented when the save or pick started" : "not presented when the save or pick started";
+
+		return FormattableString.Invariant($"Presented on the key window's {GetClassName(root.Handle)}: {GetClassName(presentedViewController)} ({identity}), isBeingPresented: {SendReturningBool(presentedViewController, "isBeingPresented")}, isBeingDismissed: {SendReturningBool(presentedViewController, "isBeingDismissed")}, presentingViewController: {GetClassName(ObjcMessageSend(presentedViewController, Selector.GetHandle("presentingViewController")))}, presentedViewController: {GetClassName(ObjcMessageSend(presentedViewController, Selector.GetHandle("presentedViewController")))}, view in a window: {isViewInAWindow}.");
+	}
+
+	static bool SendReturningBool(IntPtr receiver, string selector) => ObjcMessageSendReturningBool(receiver, Selector.GetHandle(selector)) is not 0;
+
+	static string GetClassName(IntPtr instance) => instance == IntPtr.Zero ? "none" : Marshal.PtrToStringUTF8(ObjcGetClassName(instance)) ?? "unknown";
 
 #if MACCATALYST
 	const string appleAssembly = "Microsoft.MacCatalyst";

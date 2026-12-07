@@ -608,10 +608,10 @@ public partial class FileSaverTests
 			var fileName = UniqueName("report", ".txt");
 			TrackTemporaryFolders(fileName);
 			using var cancellation = new CancellationTokenSource();
-			var presentedBeforeTheStart = IntPtr.Zero;
+			var viewControllerPresentedBeforeTheStart = IntPtr.Zero;
 			var operation = await StartOnMainThreadAsync(() =>
 			{
-				presentedBeforeTheStart = FilesApplePicker.GetPresentedViewControllerHandle();
+				viewControllerPresentedBeforeTheStart = FilesApplePicker.GetPresentedViewControllerHandle();
 				return FileSaver.Default.SaveAsync(TemporaryRoot, fileName, new MemoryStream([1]), cancellation.Token);
 			});
 
@@ -622,10 +622,10 @@ public partial class FileSaverTests
 				await Task.Delay(viewServiceSettleTime);
 			}
 
-			var canceledAt = Stopwatch.GetTimestamp();
+			var cancellationTimestamp = Stopwatch.GetTimestamp();
 			await cancellation.CancelAsync();
 			await operation.WaitAsync(operationTimeout);
-			await FilesApplePicker.AssertNothingStaysPresentedAsync(FormattableString.Invariant($"The document picker is still on screen after the save was canceled. Iteration {i} of the canceled saves."), presentedBeforeTheStart, Stopwatch.GetElapsedTime(canceledAt));
+			await FilesApplePicker.AssertNothingStaysPresentedAsync(FormattableString.Invariant($"The document picker is still on screen after the save was canceled. Iteration {i} of the canceled saves."), viewControllerPresentedBeforeTheStart, Stopwatch.GetElapsedTime(cancellationTimestamp));
 		}
 
 		// Lets the last pickers be released inside this test, where a crash is blamed on it: the library's settle time plus a 1 s margin
