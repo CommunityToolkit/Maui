@@ -263,6 +263,18 @@ pwsh eng/devices/run.ps1 -Platform android -Configuration Release -BuildArgs '/p
 * Delete the app's `bin` and `obj` folders when you switch modes: the trimmer's incremental check ignores `TrimMode`.
 * CI: the `Trimmed Device Tests` check (the `Build` workflow calls `device-tests.yml` with `trimming: full-and-nativeaot`) runs the newest Android API level of the 4 KB `google_apis` image in `device-tests.yml` (`full` and `nativeaot`), the iOS simulator (`nativeaot`) and Windows unpackaged (`full`) on every pull request and push to `main`. From the Actions tab, start the `Device Tests` workflow with that input. After each build, `.github/scripts/check-trimmed-device-test-app.sh` fails the job unless the build used the switch and the trimmer or ILC processed the app.
 
+## Material 3 run
+
+`/p:CtmDeviceTestsMaterial3=true` builds the Android app with `UseMaterial3`, so MAUI registers its Material 3 handlers (EntryHandler2, EditorHandler2, SearchBarHandler2, PickerHandler2, ...) and the runner's activity uses `Maui.Material3.Theme.NoActionBar`. Pass it with `-BuildArgs`:
+
+```bash
+pwsh eng/devices/run.ps1 -Platform android -Configuration Release -BuildArgs '/p:CtmDeviceTestsMaterial3=true'
+```
+
+* Only the app changes (`src/CommunityToolkit.Maui.DeviceTests/Directory.Build.props`). The build fails for another platform or when a global `UseMaterial3` overrides the app's. `.github/scripts/check-material3-device-test-app.sh` fails when the switch is missing from the app's runtime configuration, and `Material3InfrastructureTests` fails when the running app disagrees with what it was built for. Delete the app's `bin` and `obj` folders when you switch.
+* Every Android leg also runs Entry, Editor and SearchBar rows with the Material 3 handlers that `SelectAllTextBehaviorTests` registers itself.
+* CI: the `Device Tests (Android newest API, Material 3)` job of the `Device Tests` check runs on the newest 4 KB `google_apis` level; `check-material3-device-test-app.sh` fails the job unless the build used the switch.
+
 ## Windows details
 
 * `unpackaged` publishes a self-contained app with `-p:WindowsPackageType=None -p:_CtmDeviceTestUnpackaged=true`; the app project bundles the Windows App SDK in that case (`WindowsAppSDKSelfContained` must not be passed on the command line, it would reach every library) and builds into `bin\unpackaged` and `obj\unpackaged`. In the folders of a packaged build, an unpackaged build keeps the packaged `resources.pri`, which lacks the Windows App SDK resources that the unpackaged app needs, and the app crashes at startup (0xC000027B).
@@ -325,6 +337,7 @@ Every job builds and tests with [`run.ps1`](#one-command-runps1), the command th
 | Mac Catalyst (coverage) | `maccatalyst` | `maccatalyst` |
 | Windows (coverage) | `windows-packaged` and `windows-unpackaged`, run by Windows PowerShell 5.1 | `windows-packaged` and `windows-unpackaged` |
 | Trimmed legs | `android`, `ios` and `windows-unpackaged`, built with `-BuildArgs '/p:CtmDeviceTestsTrimming=<mode>'` | `trimmed-android-api<level>-<mode>`, `ios-nativeaot`, `windows-unpackaged-full` |
+| Android Material 3 | `android`, built with `-BuildArgs '/p:CtmDeviceTestsMaterial3=true'` | `android-api<level>-material3` |
 
 The platform script runs in the process of `run.ps1`, so a step gets the script's exit code (such as 94 for an app that produced no results, which fails the step), its `::error` and `::warning` annotations, and the table that it appends to the job summary (`$GITHUB_STEP_SUMMARY`). A Windows step ends with exit code 1 for every failure, because the runner starts a `shell: powershell` step as `powershell -command ". '<script>'"`, which turns a non-zero exit code into 1; the code itself is in the step's annotation and in the last line that `run.ps1` prints (`Exit code: 94 (TEST_RESULTS_MISSING)`). The script reads the `env` of the job (`DEVICE_TEST_COVERAGE`, `DEVICE_TEST_SKIP_CAPABILITIES`, `DEVICE_TEST_REQUIRE_CAPABILITIES` and `TEST_FILTER`), and the log gains the plan that `run.ps1` prints first and its summary last. To replay a job on your machine, set its `env` and run its lines, for example Mac Catalyst:
 
