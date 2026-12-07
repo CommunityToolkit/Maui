@@ -28,6 +28,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			recording.Session.RejectsMovieOutput = true;
 			var scenario = new CountingFrameScenario();
 			recording.Scope.View.Scenario = scenario;
+			recording.Scope.View.SelectedCamera = AppleFakeCameras.WithoutCaptureDevice("fake-analysis-camera");
 			AttachScenario(recording.Scope.Manager, recording.Session);
 			var oldOutput = Assert.Single(recording.Session.Outputs);
 
@@ -57,9 +58,9 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 		public int AttachCount { get; private set; }
 		public int DetachCount { get; private set; }
 
-		public override void OnAttached() => AttachCount++;
-		public override void OnDetached() => DetachCount++;
-		public override void OnFrameReceived(CameraFrame frame)
+		protected override void OnAttached() => AttachCount++;
+		protected override void OnDetached() => DetachCount++;
+		public override void AnalyzeFrame(CameraFrame frame)
 		{
 		}
 	}
