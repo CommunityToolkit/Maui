@@ -11,9 +11,9 @@ static class SpeechKeptRecognizerSupport
 {
 	const string fileRecognitionListenerName = "FileRecognitionListener";
 
-	public static readonly TimeSpan IdleReleaseMargin = TimeSpan.FromSeconds(5);
+	static readonly TimeSpan idleReleaseMargin = TimeSpan.FromSeconds(5);
 
-	public static TimeSpan IdleReleaseTimeout => ReadIdleReleaseDelay() + IdleReleaseMargin;
+	public static TimeSpan IdleReleaseTimeout => ReadIdleReleaseDelay() + idleReleaseMargin;
 
 	// Every count and flag of the kept-recognizer rows goes through this method, so that an eval-only commit can log them instead of asserting them
 	public static void AssertObservedValue<T>(string checkName, T actual, T expected, TimeSpan? timeSinceLastRecognizeAsync = null)
@@ -26,6 +26,7 @@ static class SpeechKeptRecognizerSupport
 		Assert.Equal(expected, actual);
 	}
 
+	// idleReleaseDelay is private, so the tests reach it by reflection
 	public static TimeSpan ReadIdleReleaseDelay() => (TimeSpan)typeof(AndroidFileSpeechRecognition).GetField("idleReleaseDelay", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
 
 	public static async Task<int> WaitForCountAsync(Func<Task<int>> readCount, int expected, TimeSpan timeout)
@@ -71,7 +72,7 @@ static class SpeechKeptRecognizerSupport
 		return listener is null ? null : (bool?)GetListenerProperty(speech, "HadPreviousRecognizer").GetValue(listener);
 	}
 
-	// FileRecognitionListener and idleReleaseDelay are private, so the tests reach them by reflection (NativeAotReflectionRoots keeps the listener's members)
+	// FileRecognitionListener is private, so the tests reach it by reflection (NativeAotReflectionRoots keeps its members)
 	public static object CreateFileRecognitionListener(Action releaseOlderSessions)
 	{
 		var listenerType = typeof(AndroidFileSpeechRecognition).GetNestedType(fileRecognitionListenerName, BindingFlags.NonPublic) ?? throw new MissingMemberException(nameof(AndroidFileSpeechRecognition), fileRecognitionListenerName);

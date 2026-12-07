@@ -356,7 +356,7 @@ public sealed partial class OfflineSpeechToTextImplementation
 		recognitionListener?.End();
 
 		// The listener's Java peer is not disposed: before Android 15 Destroy() keeps messages already queued on the main looper, which
-		// attach the listener again and reply to it with ERROR_CLIENT, and a callback to a disposed peer ends the app. The GC frees the listener.
+		// attach the listener again and answer it with ERROR_CLIENT, and a callback to a disposed peer ends the app. The GC frees the listener.
 		recognizer?.Destroy();
 		recognizer?.Dispose();
 	}

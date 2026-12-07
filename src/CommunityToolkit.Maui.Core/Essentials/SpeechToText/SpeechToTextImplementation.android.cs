@@ -216,7 +216,7 @@ public sealed partial class SpeechToTextImplementation
 	}
 
 	// Android 12 and 13 allow one session at the recognition service, and the start of a replaced recognizer can reach it before that recognizer's cancel,
-	// so the new session is reported busy by the app's own replaced session: starting it again once the cancel arrived succeeds.
+	// so the new session is answered busy by the app's own replaced session: starting it again once the cancel arrived succeeds.
 	bool TryRestartAfterRecognizerBusy(SpeechRecognitionListener busyListener)
 	{
 		var recognizer = speechRecognizer;
@@ -364,7 +364,7 @@ public sealed partial class SpeechToTextImplementation
 		recognitionListener?.Phase = RecognitionPhase.Ended;
 
 		// The listener's Java peer is not disposed: before Android 15 Destroy() keeps messages already queued on the main looper, which
-		// attach the listener again and reply to it with ERROR_CLIENT, and a callback to a disposed peer ends the app. The GC frees the listener.
+		// attach the listener again and answer it with ERROR_CLIENT, and a callback to a disposed peer ends the app. The GC frees the listener.
 		recognizer?.Destroy();
 		recognizer?.Dispose();
 	}
