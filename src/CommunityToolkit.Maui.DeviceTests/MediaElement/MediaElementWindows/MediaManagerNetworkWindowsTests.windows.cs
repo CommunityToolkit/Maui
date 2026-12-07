@@ -327,8 +327,8 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 		Assert.DoesNotContain(server.Requests, request => request.Path == "/hls/seg0.ts");
 	}
 
-	// Nothing uses the adaptive source of the superseded update any more (the newer update has unsubscribed it), so the update closes it, and the
-	// MediaSource it created around it, instead of leaving their resources to the garbage collector.
+	// Nothing uses the adaptive source of the superseded update any more, so the update closes it instead of leaving its resources to the garbage
+	// collector.
 	[Fact]
 	public async Task HeaderHlsSourceReplacedOnItsWayToThePlayerIsClosed()
 	{
@@ -343,6 +343,99 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 
 		Assert.True(WinMediaClosed.IsClosed(() => superseded.IsLive), "The adaptive source of the superseded update was not closed.");
 	}
+
+	// A disposed MediaElement leaves its MediaPlayerElement holding the MediaSource of a header source, and XAML can drop that last reference on the
+	// UI thread during a frame, where a release that pumps messages ends the app (0xC000027B).
+	[Fact]
+	public async Task ReleasingTheMediaSourceOfAHeaderHlsSourceOnTheUIThreadPumpsNoMessages()
+	{
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		await using var server = StartHlsServer(DummySegment);
+		var playlistUri = server.UriFor(WinMediaHls.PlaylistPath);
+		await RequireAdaptiveManifestAsync(playlistUri);
+		await RequireThatReleasingAMediaSourceMadeOnTheThreadPoolPumpsMessagesAsync(playlistUri);
+		var fixture = await CreateManagerAsync(view => view.Source = HeaderSource(playlistUri));
+
+		await UpdateSourceAsync(fixture);
+		Assert.True(await InvokeOnMainThreadAsync(() => HoldsAnAdaptiveMediaSource(fixture.Element!)), "The header source gave the player no MediaSource around an AdaptiveMediaSource.");
+
+		Assert.False(await DoesReleasingTheSourceOfADisposedPlayerPumpMessagesAsync(fixture), "Releasing the MediaSource of a header source on the UI thread pumped messages.");
+	}
+
+	// The probe of the test above must tell a call that pumps messages from one that does not, or that test could not fail.
+	[Fact]
+	public async Task MessagePumpProbeTellsACallThatPumpsMessagesFromOneThatDoesNot()
+	{
+		var probe = await InvokeOnMainThreadAsync(() => WinMessagePumpProbe.Create());
+		try
+		{
+			var doesEmptyCallPumpMessages = await InvokeOnMainThreadAsync(() => probe.DoesCallPumpMessages(static () => { }));
+			await probe.SendTask.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+			var doesPeekMessagePumpMessages = await InvokeOnMainThreadAsync(() => probe.DoesCallPumpMessages(WinMessagePumpProbe.PeekSentMessages));
+			await probe.SendTask.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+
+			Assert.False(doesEmptyCallPumpMessages, "The probe saw a message pump in a call that pumps no messages.");
+			Assert.True(doesPeekMessagePumpMessages, "The probe saw no message pump in PeekMessage, which delivers the messages that other threads sent.");
+		}
+		finally
+		{
+			await InvokeOnMainThreadAsync(probe.Dispose);
+		}
+	}
+
+	// Without this pump the test above could not fail: XAML would not release the MediaSource when its Source is cleared, or the probe would not see
+	// the pump. The MediaSource is made the way the toolkit made it before the fix: on the thread pool.
+	async Task RequireThatReleasingAMediaSourceMadeOnTheThreadPoolPumpsMessagesAsync(Uri playlistUri)
+	{
+		var fixture = await CreateManagerAsync();
+		await InvokeOnMainThreadAsync(async () => fixture.Element!.Source = await Task.Run(() => CreateAdaptiveMediaSourceOnTheThreadPoolAsync(playlistUri)));
+
+		if (!await DoesReleasingTheSourceOfADisposedPlayerPumpMessagesAsync(fixture))
+		{
+			throw new SkipException("On this machine the UI thread pumps no messages when it releases a MediaSource made on the thread pool, so the test cannot tell whether the toolkit's MediaSource makes it pump.");
+		}
+	}
+
+	static async Task<WinMediaSource> CreateAdaptiveMediaSourceOnTheThreadPoolAsync(Uri playlistUri)
+	{
+		var result = await AdaptiveMediaSource.CreateFromUriAsync(playlistUri).AsTask().ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+		return WinMediaSource.CreateFromAdaptiveMediaSource(result.MediaSource);
+	}
+
+	// Disposes the way MauiMediaElement.Dispose does, which leaves the MediaSource in the element.
+	static async Task<bool> DoesReleasingTheSourceOfADisposedPlayerPumpMessagesAsync(WinMediaManagerFixture fixture)
+	{
+		var element = fixture.Element!;
+		await InvokeOnMainThreadAsync(() =>
+		{
+			fixture.Manager.Dispose();
+			ReleasePlayer(fixture.Player, element);
+		});
+
+		// The managed wrappers release their references on the finalizer thread, which leaves the element as the last holder of the MediaSource.
+		await Task.Run(static () =>
+		{
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+		});
+
+		var probe = await InvokeOnMainThreadAsync(() => WinMessagePumpProbe.Create());
+		try
+		{
+			var doesReleasePumpMessages = await InvokeOnMainThreadAsync(() => probe.DoesCallPumpMessages(() => element.Source = null));
+			await probe.SendTask.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+			return doesReleasePumpMessages;
+		}
+		finally
+		{
+			await InvokeOnMainThreadAsync(probe.Dispose);
+		}
+	}
+
+	static bool HoldsAnAdaptiveMediaSource(Microsoft.UI.Xaml.Controls.MediaPlayerElement element) =>
+		element.Source is WinMediaSource source && source.AdaptiveMediaSource is not null;
 
 	// At the moment the manager hands the adaptive source of the older update to the UI thread (its manifest has loaded, the version check under the
 	// lock has passed), the dispatcher starts the update to a newer stream source on the UI thread and waits until its synchronous part (the new
