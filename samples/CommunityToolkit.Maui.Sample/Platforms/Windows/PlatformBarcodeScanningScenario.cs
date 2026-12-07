@@ -1,5 +1,6 @@
 using System.Windows.Input;
 using System.Diagnostics;
+using CommunityToolkit.Maui.Core;
 using Windows.Graphics.Imaging;
 using Windows.Media.Capture;
 using Windows.Media.Capture.Frames;
@@ -13,13 +14,14 @@ namespace CommunityToolkit.Maui.Sample;
 public partial class PlatformBarcodeScanningScenario
 {
 	/// <inheritdoc/>
-	public override MediaCaptureMemoryPreference MemoryPreference => MediaCaptureMemoryPreference.Cpu;
+	protected override MediaCaptureMemoryPreference MemoryPreference => MediaCaptureMemoryPreference.Cpu;
 
 	/// <inheritdoc/>
-	public override async Task<IDisposable?> OnAttached(MediaCapture mediaCapture, CancellationToken token = default)
+	protected override async Task<IDisposable?> AttachToMediaCapture(PlatformCameraSession session, CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
-		var source = mediaCapture.FrameSources.Values.FirstOrDefault(s => s.Info.SourceKind is MediaFrameSourceKind.Color);
+		var mediaCapture = session.MediaCapture;
+		var source = session.PreviewFrameSource ?? mediaCapture.FrameSources.Values.FirstOrDefault(s => s.Info.SourceKind is MediaFrameSourceKind.Color);
 		if (source is null)
 		{
 			return null;
