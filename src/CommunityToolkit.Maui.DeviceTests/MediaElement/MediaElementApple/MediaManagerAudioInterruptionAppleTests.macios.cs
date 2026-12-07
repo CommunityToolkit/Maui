@@ -64,11 +64,9 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 
 			Assert.Equal(isAmbient ? ambient : playback, session.Category.ToString());
 
-			// Ambient always mixes, and iOS 15 reports that as MixWithOthers even when no options were set.
-			if (!isAmbient)
-			{
-				Assert.Equal(expectedOptions, session.CategoryOptions & mixingOptions);
-			}
+			// Ambient always mixes, and iOS 15 reports that as MixWithOthers even when no option is set
+			var comparedOptions = isAmbient ? AVAudioSessionCategoryOptions.DuckOthers : mixingOptions;
+			Assert.Equal(expectedOptions, session.CategoryOptions & comparedOptions);
 		});
 	}
 
