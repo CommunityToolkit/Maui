@@ -12,7 +12,7 @@ public partial class SharedBarcodeScanningPage : BasePage<SharedBarcodeScanningV
 	{
 		InitializeComponent();
 		Camera.ErrorOccurred += OnCameraErrorOccurred;
-		Camera.Scenario = new SharedBarcodeScanningScenario { Command = viewModel.CodeDetectedCommand, FrameInfoCommand = viewModel.FrameInfoChangedCommand };
+		Camera.Scenario = new SharedBarcodeScanningScenario { Command = viewModel.CodeDetectedCommand, FrameInfoCommand = viewModel.ShowFrameInfoCommand };
 	}
 
 	void OnCameraErrorOccurred(object? sender, ErrorOccurredEventArgs e) => BindingContext.ShowError(e.Exception);

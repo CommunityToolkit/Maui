@@ -13,5 +13,5 @@ public partial class SharedBarcodeScanningViewModel(ICameraProvider cameraProvid
 	public partial string? FrameInfo { get; set; }
 
 	[RelayCommand]
-	void OnFrameInfoChanged(string? frameInfo) => FrameInfo = frameInfo;
+	void ShowFrameInfo(string? frameInfo) => FrameInfo = frameInfo;
 }

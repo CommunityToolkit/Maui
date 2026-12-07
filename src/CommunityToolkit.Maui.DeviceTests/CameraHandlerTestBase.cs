@@ -22,7 +22,7 @@ public abstract class CameraHandlerTestBase : HandlerTestBase
 		base.ConfigureBuilder(mauiAppBuilder).UseMauiCommunityToolkitCamera();
 
 #if !ANDROID
-	protected async Task RunWithConnectedManagerAsync(CameraScenario scenario, List<Exception> reportedErrors, Func<CameraManager, CameraView, CancellationToken, Task> verify)
+	internal async Task RunWithConnectedManagerAsync(CameraScenario scenario, List<Exception> reportedErrors, Func<CameraManager, CameraView, CancellationToken, Task> verify)
 	{
 		SetupBuilder();
 		using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));

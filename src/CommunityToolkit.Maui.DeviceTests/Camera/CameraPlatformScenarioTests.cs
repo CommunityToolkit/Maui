@@ -138,7 +138,7 @@ public class CameraPlatformScenarioTests : CameraHandlerTestBase
 	[Fact]
 	public async Task PlatformScenarioIsReadyBeforeOnAttachedAndRemovedBeforeOnDetached()
 	{
-		var scenario = new OutputScenario();
+		using var scenario = new OutputScenario();
 
 		await RunWithScenarioAsync(scenario, (manager, view, _) =>
 		{
@@ -158,7 +158,7 @@ public class CameraPlatformScenarioTests : CameraHandlerTestBase
 	[Fact]
 	public async Task PlatformScenarioAttachesAgainAfterACameraSwitch()
 	{
-		var scenario = new OutputScenario();
+		using var scenario = new OutputScenario();
 
 		await RunWithScenarioAsync(scenario, async (manager, view, token) =>
 		{
@@ -182,7 +182,7 @@ public class CameraPlatformScenarioTests : CameraHandlerTestBase
 		await RunWithConnectedManagerAsync(scenario, scenario.ReportedErrors, verify);
 	}
 
-	sealed class OutputScenario : PlatformCameraScenario
+	sealed class OutputScenario : PlatformCameraScenario, IDisposable
 	{
 		AVCaptureVideoDataOutput? output;
 
@@ -211,6 +211,11 @@ public class CameraPlatformScenarioTests : CameraHandlerTestBase
 		{
 			DetachCount++;
 			ConnectionCountInOnDetached = output?.Connections.Length;
+			Dispose();
+		}
+
+		public void Dispose()
+		{
 			output?.Dispose();
 			output = null;
 		}
