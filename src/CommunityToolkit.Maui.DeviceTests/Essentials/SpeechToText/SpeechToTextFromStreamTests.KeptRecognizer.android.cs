@@ -285,11 +285,12 @@ public sealed partial class SpeechToTextFromStreamTests
 	{
 		var speech = new SpeechToTextImplementation();
 		var disposeStartedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var disposeTask = Task.CompletedTask;
 		EventHandler<SpeechToTextRecognitionResultUpdatedEventArgs> disposeOnTheFirstPartialResult = (_, _) =>
 		{
 			if (disposeStartedSource.TrySetResult())
 			{
-				_ = Task.Run(() => speech.DisposeAsync());
+				disposeTask = Task.Run(async () => await speech.DisposeAsync());
 			}
 		};
 		speech.RecognitionResultUpdated += disposeOnTheFirstPartialResult;
@@ -303,6 +304,7 @@ public sealed partial class SpeechToTextFromStreamTests
 		SkipOrFailWhenTheServiceHasNoNetwork(result, isOffline: false);
 		result.EnsureSuccess();
 		SpeechKeptRecognizerSupport.AssertObservedValue("DisposeAsync ran during the stream", disposeStartedSource.Task.IsCompleted, true);
+		await disposeTask;
 		SpeechKeptRecognizerSupport.AssertObservedValue("stream entries after RecognizeAsync", await CountKeptStreamRecognizersAsync(new WeakReference(speech)), 1, Stopwatch.GetElapsedTime(lastRecognizeAsyncReturnedTimestamp));
 		return new WeakReference(speech);
 	}
