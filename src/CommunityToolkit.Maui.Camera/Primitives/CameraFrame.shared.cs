@@ -182,7 +182,13 @@ public readonly ref struct CameraFrame
 	internal static CameraFrameRotation ToFrameRotation(int degrees)
 	{
 		var normalized = ((degrees % 360) + 360) % 360;
-		return (CameraFrameRotation)((normalized + 45) / 90 % 4 * 90);
+		return normalized switch
+		{
+			< 45 or >= 315 => CameraFrameRotation.None,
+			< 135 => CameraFrameRotation.Clockwise90Degrees,
+			< 225 => CameraFrameRotation.Clockwise180Degrees,
+			_ => CameraFrameRotation.Clockwise270Degrees
+		};
 	}
 
 	internal static CameraFrameRotation GetFrameRotation(int horizonLevelAngle, int connectionAngle) =>
