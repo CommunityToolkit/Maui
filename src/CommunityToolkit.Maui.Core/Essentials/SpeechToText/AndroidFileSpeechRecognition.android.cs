@@ -129,7 +129,7 @@ static class AndroidFileSpeechRecognition
 		{
 			await sessionCancellation.CancelAsync().ConfigureAwait(false);
 
-			// A start that the service has not responded to yet is still queued on the main looper (Destroy waits behind it from Android 15), and it holds the read side
+			// A start that the service has not responded to yet is still queued on the main looper and holds the read side; the release hands the recognizer over, and a later Destroy waits behind that start from Android 15
 			if (recognizer is not null)
 			{
 				await WaitForFirstCallbackAsync(listener).ConfigureAwait(false);
@@ -488,7 +488,7 @@ static class AndroidFileSpeechRecognition
 
 		public Task FirstCallbackTask => firstCallbackSource.Task;
 
-		// Callbacks still arrive after the call returned: before Android 15 Destroy() keeps the messages that are already queued
+		// Callbacks still arrive after the call returned, mainly because the recognizer is kept with its listener until it is released
 		public void End() => hasEnded = true;
 
 		public void OnReadyForSpeech(Bundle? @params) => MarkProgressCallbackReceived();
