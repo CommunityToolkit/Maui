@@ -4,7 +4,7 @@ using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
 using NativeTextInput = UIKit.UIView;
 using PlatformView = UIKit.UIView;
 #elif ANDROID
-using NativeTextInput = Android.Widget.EditText;
+using NativeTextInput = Android.Views.View;
 using PlatformView = Android.Views.View;
 #elif WINDOWS
 using NativeTextInput = Microsoft.UI.Xaml.Controls.TextBox;

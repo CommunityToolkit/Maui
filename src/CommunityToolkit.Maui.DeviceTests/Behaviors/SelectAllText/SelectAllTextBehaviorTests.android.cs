@@ -14,19 +14,28 @@ public partial class SelectAllTextBehaviorTests
 
 	static (int Start, int Length) GetNativeSelection(PlatformView platformView)
 	{
-		var editText = (AEditText)platformView;
+		var editText = GetEditText(platformView);
 
 		return (editText.SelectionStart, editText.SelectionEnd - editText.SelectionStart);
 	}
 
-	static void CollapseNativeSelection(PlatformView platformView) => ((AEditText)platformView).SetSelection(0);
+	static void CollapseNativeSelection(PlatformView platformView) => GetEditText(platformView).SetSelection(0);
+
+	// Under Material 3 the platform view is a TextInputLayout that hosts the EditText
+	static AEditText GetEditText(PlatformView platformView) => platformView switch
+	{
+		AEditText editText => editText,
+		Google.Android.Material.TextField.TextInputLayout { EditText: { } editText } => editText,
+		_ => throw new InvalidOperationException($"Unexpected platform view {platformView.GetType()}")
+	};
 
 	[Fact]
-	public async Task BehaviorIsNotAttachedToAPlatformViewThatIsNotAnEditText()
+	public async Task BehaviorDoesNothingForAPlatformViewWithoutAnEditText()
 	{
 		SetupBuilder();
 
-		// A SearchBar is an InputView, but its platform view is a SearchView, not an EditText: MAUI never attaches the behavior.
+		// A SearchBar is an InputView, but its platform view is a SearchView: it has neither an EditText nor a TextInputLayout to configure,
+		// so the behavior attaches and detaches without throwing.
 		var behavior = new CountingSelectAllTextBehavior();
 		var searchBar = new SearchBar { Text = text, WidthRequest = 200 };
 		searchBar.Behaviors.Add(behavior);
@@ -36,14 +45,12 @@ public partial class SelectAllTextBehaviorTests
 			await searchBar.OnLoadedAsync();
 
 			Assert.IsNotType<AEditText>(handler.PlatformView);
-			Assert.Equal(0, behavior.AttachedCount);
-			Assert.Equal(0, behavior.DetachedCount);
+			Assert.Equal(1, behavior.AttachedCount);
 		});
 
 		await searchBar.OnUnloadedAsync();
 
-		Assert.Equal(0, behavior.AttachedCount);
-		Assert.Equal(0, behavior.DetachedCount);
+		Assert.Equal(1, behavior.DetachedCount);
 	}
 
 	// Safety net: a keyboard that something else still brought up must not outlive the test.
