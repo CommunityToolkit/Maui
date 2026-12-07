@@ -57,7 +57,7 @@ public class CameraViewTests : BaseViewTest
 		Assert.Same(explicitContext, photoEffect.BindingContext);
 	}
 
-	[Fact]
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task CanceledCaptureDisposesItsLatePhotoWithoutCompletingTheNextCapture()
 	{
 		using var cancellation = new CancellationTokenSource();

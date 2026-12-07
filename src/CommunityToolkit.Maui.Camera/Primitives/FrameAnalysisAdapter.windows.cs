@@ -129,7 +129,7 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 		return true;
 	}
 
-	unsafe void OnFrameArrived(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
+	void OnFrameArrived(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
 	{
 		var receivedTimestamp = Stopwatch.GetTimestamp();
 		if (Volatile.Read(ref stopped) != 0 || Interlocked.Exchange(ref processing, 1) != 0)
@@ -167,55 +167,7 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 				return;
 			}
 
-			using var locked = bitmap.LockBuffer(BitmapBufferAccessMode.Read);
-			using var reference = locked.CreateReference();
-			var plane = locked.GetPlaneDescription(0);
-			var width = bitmap.PixelWidth;
-			var height = bitmap.PixelHeight;
-			var rowBytes = checked(width * CameraFrame.GetBytesPerPixel(sourceFormat));
-			if (width <= 0 || height <= 0 || plane.StartIndex < 0 || plane.Stride < rowBytes)
-			{
-				return;
-			}
-
-			var length = checked((height - 1) * plane.Stride + rowBytes);
-			var native = ((WinRT.IWinRTObject)reference).NativeObject;
-			Marshal.ThrowExceptionForHR(Marshal.QueryInterface(native.ThisPtr, in memoryBufferByteAccess, out var access));
-			try
-			{
-				// The first three slots are IUnknown. Calling the ABI directly avoids runtime COM marshalling.
-				var getBuffer = (delegate* unmanaged[Stdcall]<nint, byte**, uint*, int>)(*(nint**)access)[3];
-				byte* address;
-				uint capacity;
-				Marshal.ThrowExceptionForHR(getBuffer(access, &address, &capacity));
-				if (address == null || (long)plane.StartIndex + length > capacity || Volatile.Read(ref stopped) != 0)
-				{
-					return;
-				}
-
-				var pixels = new ReadOnlySpan<byte>(address + plane.StartIndex, length);
-				var source = new CameraFrame(pixels, width, height, sourceFormat, plane.Stride) { Rotation = CameraFrameRotation.None, Timestamp = frameTimestamp };
-				if (format == sourceFormat)
-				{
-					processor.ProcessFrame(source, failureReporter);
-				}
-				else
-				{
-					var grayLength = checked(width * height);
-					if (grayscale.Length < grayLength)
-					{
-						grayscale = new byte[grayLength];
-					}
-
-					var grayPixels = grayscale.AsSpan(0, grayLength);
-					source.CopyPixelsTo(grayPixels, CameraFrameFormat.Gray8);
-					processor.ProcessFrame(new CameraFrame(grayPixels, width, height, CameraFrameFormat.Gray8, width) { Rotation = CameraFrameRotation.None, Timestamp = frameTimestamp }, failureReporter);
-				}
-			}
-			finally
-			{
-				Marshal.Release(access);
-			}
+			TryDeliverFrame(bitmap, sourceFormat, format, frameTimestamp, ref grayscale, frameToReceive => processor.ProcessFrame(frameToReceive, failureReporter), () => Volatile.Read(ref stopped) != 0);
 		}
 		catch (Exception exception)
 		{
@@ -224,6 +176,61 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 		finally
 		{
 			Volatile.Write(ref processing, 0);
+		}
+	}
+
+	internal delegate void FrameReceiver(CameraFrame frame);
+
+	internal static unsafe bool TryDeliverFrame(SoftwareBitmap bitmap, CameraFrameFormat sourceFormat, CameraFrameFormat analysisFormat, TimeSpan timestamp, ref byte[] grayscale, FrameReceiver receiveFrame, Func<bool> hasStopped)
+	{
+		using var locked = bitmap.LockBuffer(BitmapBufferAccessMode.Read);
+		using var reference = locked.CreateReference();
+		var plane = locked.GetPlaneDescription(0);
+		var width = bitmap.PixelWidth;
+		var height = bitmap.PixelHeight;
+		var rowBytes = checked(width * CameraFrame.GetBytesPerPixel(sourceFormat));
+		if (width <= 0 || height <= 0 || plane.StartIndex < 0 || plane.Stride < rowBytes)
+		{
+			return false;
+		}
+
+		var length = checked((height - 1) * plane.Stride + rowBytes);
+		var native = ((WinRT.IWinRTObject)reference).NativeObject;
+		Marshal.ThrowExceptionForHR(Marshal.QueryInterface(native.ThisPtr, in memoryBufferByteAccess, out var access));
+		try
+		{
+			// The first three slots are IUnknown. Calling the ABI directly avoids runtime COM marshalling.
+			var getBuffer = (delegate* unmanaged[Stdcall]<nint, byte**, uint*, int>)(*(nint**)access)[3];
+			byte* address;
+			uint capacity;
+			Marshal.ThrowExceptionForHR(getBuffer(access, &address, &capacity));
+			if (address == null || (long)plane.StartIndex + length > capacity || hasStopped())
+			{
+				return false;
+			}
+
+			var pixels = new ReadOnlySpan<byte>(address + plane.StartIndex, length);
+			var source = new CameraFrame(pixels, width, height, sourceFormat, plane.Stride) { Rotation = CameraFrameRotation.None, Timestamp = timestamp };
+			if (analysisFormat == sourceFormat)
+			{
+				receiveFrame(source);
+				return true;
+			}
+
+			var grayLength = checked(width * height);
+			if (grayscale.Length < grayLength)
+			{
+				grayscale = new byte[grayLength];
+			}
+
+			var grayPixels = grayscale.AsSpan(0, grayLength);
+			source.CopyPixelsTo(grayPixels, CameraFrameFormat.Gray8);
+			receiveFrame(new CameraFrame(grayPixels, width, height, CameraFrameFormat.Gray8, width) { Rotation = CameraFrameRotation.None, Timestamp = timestamp });
+			return true;
+		}
+		finally
+		{
+			Marshal.Release(access);
 		}
 	}
 

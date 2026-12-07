@@ -58,6 +58,7 @@ public class CameraScenarioAppleTests : CameraHandlerTestBase
 			using var errors = new CameraErrorRecorder(scope.View);
 
 			AttachScenario(scope.Manager, session);
+			ReportPendingAttachFailure(scope.Manager);
 
 			var error = Assert.IsType<CameraScenarioException>(Assert.Single(errors.Errors));
 			Assert.Same(scenario, error.Scenario);
@@ -199,6 +200,9 @@ public class CameraScenarioAppleTests : CameraHandlerTestBase
 
 	[UnsafeAccessor(UnsafeAccessorKind.Method)]
 	static extern void AttachScenario(CameraManager manager, AVCaptureSession session);
+
+	[UnsafeAccessor(UnsafeAccessorKind.Method)]
+	static extern void ReportPendingAttachFailure(CameraManager manager);
 
 	[UnsafeAccessor(UnsafeAccessorKind.Method)]
 	static extern void DetachScenario(CameraManager manager);
