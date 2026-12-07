@@ -168,7 +168,15 @@ sealed class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor, CameraS
 				}
 				finally
 				{
-					image.Close();
+					// Close returns the frame to CameraX; Dispose releases this frame's JNI reference now instead of at the next GC
+					try
+					{
+						image.Close();
+					}
+					finally
+					{
+						image.Dispose();
+					}
 				}
 			}
 		}

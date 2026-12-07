@@ -14,6 +14,7 @@ public abstract partial class PlatformCameraScenario
 	/// <remarks>
 	/// <para>Called on the main thread at the start of each preview session, before <see cref="CameraScenario.OnAttached"/>.</para>
 	/// <para>CameraX can't bind every combination of use cases, for example with some extension modes.
+	/// While the app has not chosen an extension mode, the view binds the scenario without the default extension mode when the device's extension can't run your use case's analysis.
 	/// If binding fails, the preview continues without the scenario and the view raises <see cref="Views.CameraView.ErrorOccurred"/>.
 	/// <see cref="CameraScenario.OnAttached"/> doesn't run then, but <see cref="CameraScenario.OnDetached"/> does.</para>
 	/// <para>While a video recording runs, the scenario is not bound: its session ends when the recording starts, and a new one starts when it stops.</para>

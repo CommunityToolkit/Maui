@@ -106,6 +106,7 @@ partial class CameraManager
 	// A rebuilt use case starts without the sensor rotation, and OrientationEventListener reports only changes
 	int? targetRotation;
 	int extensionMode = ExtensionMode.Auto;
+	bool isExtensionModeExplicit;
 	bool isDisposed;
 
 	bool isPreviewViewOfTheApp;
@@ -128,6 +129,7 @@ partial class CameraManager
 	public async Task SetExtensionMode(int mode, CancellationToken token)
 	{
 		extensionMode = mode;
+		isExtensionModeExplicit = true;
 		if (cameraView.SelectedCamera is null
 			|| processCameraProvider is null
 			|| cameraPreview is null)
@@ -506,7 +508,7 @@ partial class CameraManager
 			return;
 		}
 
-		var cameraSelector = await EnableModes(selectedCamera, token);
+		var cameraSelector = await EnableModes(selectedCamera, (sessionMode ?? currentSessionMode) is CaptureSessionMode.Photo && IsBindingScenario(), token);
 
 		ObjectDisposedException.ThrowIf(isDisposed, this);
 
@@ -538,6 +540,8 @@ partial class CameraManager
 
 		UnbindUseCases();
 		var scenario = cameraView.Scenario;
+		CameraScenarioFailureReporter? attachFailureReporter = null;
+		System.Exception? attachFailure = null;
 
 		// CameraX cannot guarantee a session with preview, still capture, video and analysis together.
 		if (scenario is FrameAnalysisCameraScenario or PlatformCameraScenario)
@@ -567,11 +571,18 @@ partial class CameraManager
 			{
 				DetachScenario();
 				Trace.TraceWarning($"Camera analysis is unavailable for this session: {exception}");
-				failureReporter.ReportAttachFailure(exception);
+				attachFailureReporter = failureReporter;
+				attachFailure = exception;
 			}
 		}
 
 		OnCameraBound(BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture));
+
+		// An ErrorOccurred handler can stop the preview, which must not be undone by the fallback bind that this report would precede
+		if (attachFailureReporter is not null && attachFailure is not null)
+		{
+			attachFailureReporter.ReportAttachFailure(attachFailure);
+		}
 	}
 
 	void DetachScenario()
@@ -608,7 +619,7 @@ partial class CameraManager
 	{
 		var selectedCamera = cameraView.SelectedCamera;
 		var cameraSelector = bindSession && selectedCamera is not null
-			? await EnableModes(selectedCamera, token)
+			? await EnableModes(selectedCamera, sessionMode is CaptureSessionMode.Photo && IsBindingScenario(), token)
 			: null;
 
 		ObjectDisposedException.ThrowIf(isDisposed, this);
@@ -799,6 +810,7 @@ partial class CameraManager
 				try
 				{
 					await BindPhotoSessionAsync(token);
+					token.ThrowIfCancellationRequested();
 				}
 				catch (System.Exception ex) when (ex is not OperationCanceledException)
 				{
@@ -1329,7 +1341,9 @@ partial class CameraManager
 		videoRecordingState = null;
 	}
 
-	async Task<CameraSelector> EnableModes(CameraInfo selectedCamera, CancellationToken token)
+	bool IsBindingScenario() => cameraView.Scenario is FrameAnalysisCameraScenario or PlatformCameraScenario;
+
+	async Task<CameraSelector> EnableModes(CameraInfo selectedCamera, bool willBindScenario, CancellationToken token)
 	{
 		var cameraFutureCts = new TaskCompletionSource();
 		var cameraSelector = selectedCamera.CameraSelector ?? throw new CameraException($"Unable to retrieve {nameof(CameraSelector)}");
@@ -1351,7 +1365,12 @@ partial class CameraManager
 					try
 					{
 						var extensionsManager = (ExtensionsManager?)extensionsManagerFuture.Get();
-						if (extensionsManager is not null && extensionsManager.IsExtensionAvailable(cameraSelector, extensionMode))
+						if (extensionsManager is not null
+							&& CameraExtensionDecision.ShouldEnableExtension(
+								extensionsManager.IsExtensionAvailable(cameraSelector, extensionMode),
+								willBindScenario,
+								isExtensionModeExplicit,
+								willBindScenario && extensionsManager.IsImageAnalysisSupported(cameraSelector, extensionMode)))
 						{
 							cameraSelector = extensionsManager.GetExtensionEnabledCameraSelector(cameraSelector, extensionMode);
 						}
