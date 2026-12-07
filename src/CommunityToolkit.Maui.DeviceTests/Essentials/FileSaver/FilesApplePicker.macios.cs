@@ -39,8 +39,8 @@ public static class FilesApplePicker
 		AssertionExtensions.AssertEventuallyAsync(IsAnyViewControllerPresentedWithoutWrapperAsync, timeout: 15000, message: "No view controller was presented.");
 
 	// A failed run's logs cannot tell what stayed presented: the canceled call's picker, after a dismissal that UIKit reported done or a
-	// presentation that it never finished, or another view controller. The message says which; the assertion is unchanged.
-	public static async Task AssertNothingStaysPresentedAsync(string message, IntPtr presentedBeforeTheStart, TimeSpan returnedAfterTheCancel)
+	// presentation that it never finished, or another view controller. The message says which.
+	public static async Task AssertNothingStaysPresentedAsync(string message, IntPtr presentedBeforeTheStart, TimeSpan timeToReturnAfterTheCancel)
 	{
 		try
 		{
@@ -48,8 +48,8 @@ public static class FilesApplePicker
 		}
 		catch (XunitException)
 		{
-			var presentedNow = await MainThread.InvokeOnMainThreadAsync(() => DescribePresentedViewController(presentedBeforeTheStart));
-			throw new XunitException(FormattableString.Invariant($"{message} The canceled call returned {returnedAfterTheCancel.TotalMilliseconds:F0} ms after the cancel. {presentedNow}"));
+			var presentedViewControllerDescription = await MainThread.InvokeOnMainThreadAsync(() => DescribePresentedViewController(presentedBeforeTheStart));
+			throw new XunitException(FormattableString.Invariant($"{message} The canceled call returned {timeToReturnAfterTheCancel.TotalMilliseconds:F0} ms after the cancel. {presentedViewControllerDescription}"));
 		}
 	}
 
