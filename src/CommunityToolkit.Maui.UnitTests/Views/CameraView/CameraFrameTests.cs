@@ -114,7 +114,7 @@ public class CameraFrameTests
 	[InlineData(44, CameraFrameRotation.None)]
 	[InlineData(359, CameraFrameRotation.None)]
 	[InlineData(180, CameraFrameRotation.Clockwise180Degrees)]
-	public void ToFrameRotationSnapsToQuarterTurns(int degrees, CameraFrameRotation expected)
+	public void ToFrameRotationRoundsToTheNearestQuarterTurn(int degrees, CameraFrameRotation expected)
 	{
 		Assert.Equal(expected, CameraFrame.ToFrameRotation(degrees));
 	}
@@ -145,6 +145,8 @@ public class CameraFrameTests
 	[InlineData(1_000_000_000L, 1_000_000_000, 1)]
 	[InlineData(600L, 600, 1)]
 	[InlineData(90_000L * 86_400 * 30, 90_000, 30 * 86_400)]
+	[InlineData(3_600_000_000_000L, 1_000_000_000, 3_600)]
+	[InlineData(604_800_000_000_000L, 1_000_000_000, 604_800)]
 	public void MediaTimeConvertsWithoutOverflowOrUnitErrors(long value, int timescale, int expectedSeconds)
 	{
 		Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), CameraFrame.ConvertMediaTimeToTimestamp(value, timescale));

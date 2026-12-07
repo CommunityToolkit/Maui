@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CommunityToolkit.Maui.Core;
 using Xunit;
 
@@ -57,7 +58,69 @@ public class CameraScenarioFailureReporterTests
 		Assert.Same(second, reports[1].InnerException);
 	}
 
+	[Fact]
+	public void TracesOnlyTheFirstFrameFailureOfAStreak()
+	{
+		var reporter = CreateReporter([]);
+
+		Assert.Equal(1, CountFrameFailureTraces(() =>
+		{
+			reporter.ReportFrameFailure(new InvalidOperationException("one"));
+			reporter.ReportFrameFailure(new InvalidOperationException("two"));
+			reporter.ReportFrameFailure(new InvalidOperationException("three"));
+		}));
+
+		Assert.Equal(1, CountFrameFailureTraces(() =>
+		{
+			reporter.RecordFrameSuccess();
+			reporter.ReportFrameFailure(new InvalidOperationException("four"));
+			reporter.ReportFrameFailure(new InvalidOperationException("five"));
+		}));
+
+		Assert.Equal(1, CountFrameFailureTraces(() =>
+		{
+			reporter.StopReportingFrameFailures();
+			reporter.RecordFrameSuccess();
+			reporter.ReportFrameFailure(new InvalidOperationException("six"));
+		}));
+	}
+
+	static int CountFrameFailureTraces(Action reportFailures)
+	{
+		var listener = new CapturingTraceListener();
+		Trace.Listeners.Add(listener);
+		try
+		{
+			reportFailures();
+		}
+		finally
+		{
+			Trace.Listeners.Remove(listener);
+		}
+
+		return listener.LineCount;
+	}
+
 	static CameraScenarioFailureReporter CreateReporter(List<CameraScenarioException> reports) => new(new TestScenario(), reports.Add);
 
 	sealed class TestScenario : PlatformCameraScenario;
+
+	sealed class CapturingTraceListener : TraceListener
+	{
+		int lineCount;
+
+		public int LineCount => Volatile.Read(ref lineCount);
+
+		public override void Write(string? message)
+		{
+		}
+
+		public override void WriteLine(string? message)
+		{
+			if (message?.Contains(nameof(TestScenario), StringComparison.Ordinal) is true)
+			{
+				Interlocked.Increment(ref lineCount);
+			}
+		}
+	}
 }

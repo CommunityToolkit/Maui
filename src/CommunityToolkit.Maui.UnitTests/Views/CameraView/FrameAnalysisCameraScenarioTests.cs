@@ -90,6 +90,36 @@ public class FrameAnalysisCameraScenarioTests : BaseTest
 		Assert.Equal(["analysis ended", "detached"], scenario.Events.Where(static item => item is "analysis ended" or "detached"));
 	}
 
+	[Fact(Timeout = (int)TestDuration.Medium)]
+	public async Task DetachRunsOnDetachedAfterTheWaitWhileAnalysisIsStillRunning()
+	{
+		var scenario = new RecordingScenario();
+		var reporter = CreateReporter(scenario, []);
+		scenario.AttachToSession();
+		using var releaseAnalysis = new ManualResetEventSlim();
+		scenario.BlockAnalysisUntil = releaseAnalysis;
+		var analysisTask = Task.Run(() => scenario.ProcessFrame(CreateFrame(1), reporter), TestContext.Current.CancellationToken);
+		await scenario.AnalysisStartedSource.Task.WaitAsync(TestContext.Current.CancellationToken);
+
+		try
+		{
+			var stopwatch = Stopwatch.StartNew();
+			await Task.Run(scenario.DetachFromSession, TestContext.Current.CancellationToken);
+			var elapsed = stopwatch.Elapsed;
+
+			Assert.Contains("detached", scenario.Events);
+			Assert.DoesNotContain("analysis ended", scenario.Events);
+			Assert.True(elapsed >= TimeSpan.FromSeconds(0.9), $"Detach returned after {elapsed}, before the 1 second wait ended.");
+			Assert.True(elapsed < TimeSpan.FromSeconds(5), $"Detach returned after {elapsed}, so it waited for the analysis to end.");
+		}
+		finally
+		{
+			releaseAnalysis.Set();
+		}
+
+		await analysisTask;
+	}
+
 	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task ClosingTheGateStopsWaitingAfterTheTimeout()
 	{
