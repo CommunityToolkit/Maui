@@ -74,14 +74,28 @@ public sealed partial class SpeechToTextFromStreamPermissionTests
 		await RecognizeWithoutRecordAudioAsync(speech);
 		SpeechKeptRecognizerSupport.AssertObservedValue("entries after the failed stream", await CountEntriesAsync(speech), 1, Stopwatch.GetElapsedTime(lastRecognizeAsyncReturnedTimestamp));
 
-		await Task.Delay(SpeechKeptRecognizerSupport.ReadIdleReleaseDelay() + SpeechKeptRecognizerSupport.IdleReleaseMargin);
-		SpeechKeptRecognizerSupport.AssertObservedValue("entries after the idle delay", await CountEntriesAsync(speech), 0);
+		var entryCountAfterTheIdleDelay = await SpeechKeptRecognizerSupport.WaitForCountAsync(() => CountEntriesAsync(speech), expected: 0, SpeechKeptRecognizerSupport.IdleReleaseTimeout);
+		SpeechKeptRecognizerSupport.AssertObservedValue("entries after the idle delay", entryCountAfterTheIdleDelay, 0);
 
 		// An idle release that left its entries in the list would release them again when this session ends, and end the app with an ObjectDisposedException
 		await InvokeOnMainThreadAsync(() => speech.StartListenAsync(englishOptions)).WaitAsync(sessionOutcomeTimeout, CancellationToken.None);
 		await WaitForSessionOutcomeAsync(events);
 		SpeechKeptRecognizerSupport.AssertObservedValue("entries after the next session's outcome", await CountEntriesAsync(speech), 0);
 		GC.KeepAlive(events);
+	}
+
+	[Fact]
+	public async Task OfflineRecognizeAsyncReleasesTheRecognizerOfAFailedStreamWhenNoSessionStartsWithinTheIdleDelay()
+	{
+		SetupBuilder();
+		await SkipUnlessOfflineStreamsFailForAnUnsupportedCultureAsync();
+		await using var speech = new OfflineSpeechToTextImplementation();
+
+		await RecognizeWithAnUnsupportedCultureAsync(speech);
+		SpeechKeptRecognizerSupport.AssertObservedValue("entries after the failed stream", await CountEntriesAsync(speech), 1, Stopwatch.GetElapsedTime(lastRecognizeAsyncReturnedTimestamp));
+
+		var entryCountAfterTheIdleDelay = await SpeechKeptRecognizerSupport.WaitForCountAsync(() => CountEntriesAsync(speech), expected: 0, SpeechKeptRecognizerSupport.IdleReleaseTimeout);
+		SpeechKeptRecognizerSupport.AssertObservedValue("entries after the idle delay", entryCountAfterTheIdleDelay, 0);
 	}
 
 	[Fact]
@@ -172,9 +186,9 @@ public sealed partial class SpeechToTextFromStreamPermissionTests
 		{
 			startTask = speech.StartListenAsync(englishOptions);
 			SpeechKeptRecognizerSupport.ReleaseWhenIdle(speech, SpeechKeptRecognizerSupport.GetIdleReleaseGeneration(speech));
-			var count = (Phase: SpeechKeptRecognizerSupport.GetListenerPhase(speech), Count: SpeechKeptRecognizerSupport.CountReplacedSessions(speech));
+			var startingState = (Phase: SpeechKeptRecognizerSupport.GetListenerPhase(speech), Count: SpeechKeptRecognizerSupport.CountReplacedSessions(speech));
 			await speech.StopListenAsync();
-			return count;
+			return startingState;
 		});
 
 		SpeechKeptRecognizerSupport.AssertObservedValue("phase of the starting session", stateWhileStarting.Phase, "Starting");
