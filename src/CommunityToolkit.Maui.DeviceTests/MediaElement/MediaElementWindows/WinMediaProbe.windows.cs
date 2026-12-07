@@ -838,8 +838,8 @@ sealed class WinMediaDownloadProbe
 	public TaskCompletionSource<bool> FirstSegmentAnsweredByTheManager { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 	/// <summary>
-	/// The fixture must have a <see cref="WinMediaDispatcher"/> (recordDispatches: true): the probe subscribes when the manager hands the new source
-	/// to the UI thread, which is after the manager subscribed and before the player can request anything from the source.
+	/// The fixture must have a <see cref="WinMediaDispatcher"/> (recordDispatches: true): when the manager hands the new source to the UI thread, the
+	/// probe queues its subscription ahead of the manager's work, so it subscribes on the UI thread before the player can request anything.
 	/// </summary>
 	public static WinMediaDownloadProbe AttachToTheNextAdaptiveSource(WinMediaManagerFixture fixture)
 	{
@@ -850,7 +850,9 @@ sealed class WinMediaDownloadProbe
 			var adaptive = WinMediaReflection.GetField<AdaptiveMediaSource?>(fixture.Manager, "adaptiveMediaSource");
 			if (adaptive is not null && Interlocked.Exchange(ref probe.attached, 1) is 0)
 			{
-				adaptive.DownloadRequested += probe.OnDownloadRequested;
+				// Not on this thread-pool thread: the UI thread pumps messages when it lets go of a handler added there, and a pump inside a XAML
+				// frame can end the app (0xC000027B).
+				TestDispatcher.Current.Dispatch(() => adaptive.DownloadRequested += probe.OnDownloadRequested);
 			}
 		};
 		return probe;
