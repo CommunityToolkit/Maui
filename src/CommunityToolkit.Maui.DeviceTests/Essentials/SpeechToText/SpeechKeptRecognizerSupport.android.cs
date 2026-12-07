@@ -15,7 +15,7 @@ static class SpeechKeptRecognizerSupport
 
 	public static TimeSpan IdleReleaseTimeout => ReadIdleReleaseDelay() + idleReleaseMargin;
 
-	// Every count and flag of the kept-recognizer rows goes through this method, so that an eval-only commit can log them instead of asserting them
+	// Every observed count and flag goes through this method, so that they are easy to log instead of assert while investigating
 	public static void AssertObservedValue<T>(string checkName, T actual, T expected, TimeSpan? timeSinceLastRecognizeAsync = null)
 	{
 		if (timeSinceLastRecognizeAsync is TimeSpan elapsed)
