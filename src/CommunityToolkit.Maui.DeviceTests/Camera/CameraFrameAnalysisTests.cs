@@ -101,7 +101,82 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 		}, configureScenario: scenario => scenario.AnalysisDuration = TimeSpan.FromMilliseconds(200));
 	}
 
+	[Fact]
+	public async Task ChangingTheScenarioBetweenSessionsAttachesOnlyTheNewOne()
+	{
+		await RunWithScenarioAsync(CameraFrameFormat.Gray8, async run =>
+		{
+			var (manager, firstScenario, token) = (run.Manager, run.Scenario, run.Token);
+			await run.PreviewStartedTask.WaitAsync(token);
+			await firstScenario.FrameTask.WaitAsync(token);
+			manager.StopCameraPreview();
+
+			var secondScenario = new RecordingScenario { FrameFormat = CameraFrameFormat.Gray8 };
+			run.View.Scenario = secondScenario;
+			await manager.StartCameraPreview(token);
+			AssertFrame(await secondScenario.FrameTask.WaitAsync(token), CameraFrameFormat.Gray8);
+			manager.StopCameraPreview();
+
+			Assert.Equal(1, firstScenario.AttachCount);
+			Assert.Equal(1, firstScenario.DetachCount);
+			Assert.Equal(1, secondScenario.AttachCount);
+			Assert.Equal(1, secondScenario.DetachCount);
+
+			run.View.Scenario = null;
+			await manager.StartCameraPreview(token);
+			var countsWithoutScenario = (firstScenario.AnalyzedFrameCount, secondScenario.AnalyzedFrameCount);
+			await Task.Delay(500, token);
+			manager.StopCameraPreview();
+
+			Assert.Equal(1, firstScenario.AttachCount);
+			Assert.Equal(1, secondScenario.AttachCount);
+			AotSafeAssert.Equal(countsWithoutScenario, (firstScenario.AnalyzedFrameCount, secondScenario.AnalyzedFrameCount));
+			Assert.Empty(run.Reports.Snapshot());
+		});
+	}
+
+	[Fact]
+	public async Task CapturingWhileScanningDeliversAPhotoAndKeepsAnalyzing()
+	{
 #if ANDROID
+		RequireStillCapture();
+#endif
+		await RunWithScenarioAsync(CameraFrameFormat.Gray8, async run =>
+		{
+			var (manager, scenario, token) = (run.Manager, run.Scenario, run.Token);
+			await run.PreviewStartedTask.WaitAsync(token);
+			await scenario.FrameTask.WaitAsync(token);
+
+			using var photo = await run.View.CaptureImage(token);
+
+			Assert.True(photo.Length > 0, "The capture returned an empty photo.");
+			var countAfterCapture = scenario.AnalyzedFrameCount;
+			await WaitUntilAsync(() => scenario.AnalyzedFrameCount > countAfterCapture, "No frame was analyzed after the capture.", token);
+			Assert.Empty(run.Reports.Snapshot());
+			manager.StopCameraPreview();
+		}, needsHandler: true);
+	}
+
+#if ANDROID
+	[Fact]
+	public async Task DisposingWhileScanningDetachesOnceAndAnalyzesNoMoreFrames()
+	{
+		await RunWithScenarioAsync(CameraFrameFormat.Gray8, async run =>
+		{
+			var (manager, scenario, token) = (run.Manager, run.Scenario, run.Token);
+			await scenario.FrameTask.WaitAsync(token);
+
+			manager.Dispose();
+
+			Assert.Equal(1, scenario.DetachCount);
+			Assert.Null(GetPrivateField<Java.Util.Concurrent.IExecutorService>(manager, "frameAnalysisExecutor"));
+			var countAfterDispose = scenario.AnalyzedFrameCount;
+			await Task.Delay(500, token);
+			Assert.Equal(countAfterDispose, scenario.AnalyzedFrameCount);
+			Assert.Empty(run.Reports.Snapshot());
+		});
+	}
+
 	[Fact]
 	public async Task RecordingDetachesAnalysisAndStoppingRecordingRestoresIt()
 	{
@@ -158,42 +233,55 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 	}
 #endif
 
+	// CameraView drops a report it dispatched to the main thread when the view has no handler, and frame failures arrive on the analysis thread.
 	async Task RunWithScenarioAsync(CameraFrameFormat format, Func<ScenarioRun, Task> verifyScenario,
 		bool includeRecordAudio = false, Action<RecordingScenario>? configureScenario = null, bool needsHandler = false)
 	{
 		SetupBuilder();
-		using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-		var scenario = new RecordingScenario { FrameFormat = format };
-		configureScenario?.Invoke(scenario);
-		var reports = new ScenarioReports();
+		RecordingScenario CreateScenario()
+		{
+			var scenario = new RecordingScenario { FrameFormat = format };
+			configureScenario?.Invoke(scenario);
+			return scenario;
+		}
+
 #if ANDROID
 		EnsureCameraPermissions(includeRecordAudio);
 
-		// CameraView drops a report it dispatched to the main thread when the view has no handler, and frame failures arrive on the analysis thread.
 		if (needsHandler)
 		{
-			using var handlerProvider = new CameraProvider();
-			await RequireCameraAsync(handlerProvider, timeout.Token);
-			var viewWithHandler = new CameraView { Scenario = scenario };
-			viewWithHandler.ErrorOccurred += reports.Record;
-			await RunWithCameraViewAsync(host => verifyScenario(new(host.Manager, scenario, Task.CompletedTask, reports, timeout.Token)), viewWithHandler, includeRecordAudio);
+			using var handlerTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+			var handlerScenario = CreateScenario();
+			var handlerReports = new ScenarioReports();
+			using var provider = new CameraProvider();
+			await RequireCameraAsync(provider, handlerTimeout.Token);
+			var viewWithHandler = new CameraView { Scenario = handlerScenario };
+			viewWithHandler.ErrorOccurred += handlerReports.Record;
+			await RunWithCameraViewAsync(host => verifyScenario(new(host.Manager, host.View, handlerScenario, Task.CompletedTask, handlerReports, handlerTimeout.Token)), viewWithHandler, includeRecordAudio);
 			return;
 		}
 
+		// Android reruns the body in a new activity with a new view when it recreated the runner's activity, so every attempt gets its own reports.
+		var reports = new ScenarioReports();
 		await RunWithSessionAsync(async session =>
 		{
+			using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 			await RequireCameraAsync(session.Provider, timeout.Token);
 			await session.ConnectAsync(timeout.Token).WaitAsync(timeout.Token);
 			Assert.True(session.LoadedCount > 0, "The camera preview did not start.");
-			Assert.Same(scenario, session.View.Scenario);
-			await verifyScenario(new(session.Manager, scenario, Task.CompletedTask, reports, timeout.Token));
+			var scenario = Assert.IsType<RecordingScenario>(session.View.Scenario);
+			await verifyScenario(new(session.Manager, session.View, scenario, Task.CompletedTask, reports, timeout.Token));
 		}, createView: () =>
 		{
-			var view = new CameraView { Scenario = scenario };
+			reports = new ScenarioReports();
+			var view = new CameraView { Scenario = CreateScenario() };
 			view.ErrorOccurred += reports.Record;
 			return view;
 		});
 #else
+		using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+		var scenario = CreateScenario();
+		var reports = new ScenarioReports();
 		await InvokeOnMainThreadAsync(async () =>
 		{
 			using var view = new CameraView { Scenario = scenario };
@@ -206,7 +294,7 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 				var handler = CreateHandler<CameraViewHandler>(view);
 				try
 				{
-					await verifyScenario(new(handler.CameraManager, scenario, Task.CompletedTask, reports, timeout.Token));
+					await verifyScenario(new(handler.CameraManager, view, scenario, Task.CompletedTask, reports, timeout.Token));
 				}
 				finally
 				{
@@ -220,7 +308,7 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 			using var manager = new CameraManager(MauiContext, view, provider, () => previewStarted.TrySetResult());
 			manager.CreatePlatformView();
 			await manager.ConnectCamera(timeout.Token);
-			await verifyScenario(new(manager, scenario, previewStarted.Task, reports, timeout.Token));
+			await verifyScenario(new(manager, view, scenario, previewStarted.Task, reports, timeout.Token));
 		});
 #endif
 	}
@@ -245,9 +333,9 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 		var gaps = frames.Zip(frames.Skip(1), static (previous, next) => next.Timestamp - previous.Timestamp).Order().ToArray();
 		var medianGap = gaps[gaps.Length / 2];
 		Assert.InRange(medianGap, TimeSpan.FromMilliseconds(5), TimeSpan.FromSeconds(2));
-		Assert.All(frames, static frame => Assert.True(Enum.IsDefined(frame.Rotation)));
+		AotSafeAssert.All(frames, static frame => Assert.True(Enum.IsDefined(frame.Rotation)));
 #if MACCATALYST || WINDOWS
-		Assert.All(frames, static frame => AotSafeAssert.Equal(CameraFrameRotation.None, frame.Rotation));
+		AotSafeAssert.All(frames, static frame => AotSafeAssert.Equal(CameraFrameRotation.None, frame.Rotation));
 #endif
 	}
 
@@ -270,7 +358,7 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 		Assert.Equal((frame.Height - 1) * frame.RowStride + frame.RowLength, frame.PixelLength);
 	}
 
-	sealed record ScenarioRun(CameraManager Manager, RecordingScenario Scenario, Task PreviewStartedTask, ScenarioReports Reports, CancellationToken Token);
+	sealed record ScenarioRun(CameraManager Manager, CameraView View, RecordingScenario Scenario, Task PreviewStartedTask, ScenarioReports Reports, CancellationToken Token);
 
 	sealed class ScenarioReports
 	{

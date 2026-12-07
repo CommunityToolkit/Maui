@@ -23,7 +23,7 @@ public class CameraPlatformScenarioAppleTests : CameraHandlerTestBase
 			manager.StopCameraPreview();
 
 			Assert.Equal(1, scenario.DetachCount);
-			Assert.Equal(0, scenario.ConnectionCountInOnDetached);
+			AotSafeAssert.Equal<int?>(0, scenario.ConnectionCountInOnDetached);
 			return Task.CompletedTask;
 		});
 	}

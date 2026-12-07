@@ -24,13 +24,13 @@ sealed class MarkerPhotoEffect : CameraPhotoEffect
 	{
 		Assert.Equal(1, effect.ApplyCount);
 		Assert.Equal("image/jpeg", effect.ReceivedContentType);
-		Assert.Equal(new byte[] { 0xFF, 0xD8 }, effect.ReceivedPrefix);
+		AotSafeAssert.SequenceEqual(new byte[] { 0xFF, 0xD8 }, effect.ReceivedPrefix);
 	}
 
 	public static void AssertIsMarker(Stream captured)
 	{
 		using var copy = new MemoryStream();
 		captured.CopyTo(copy);
-		Assert.Equal(MarkerBytes.ToArray(), copy.ToArray());
+		AotSafeAssert.SequenceEqual(MarkerBytes.ToArray(), copy.ToArray());
 	}
 }

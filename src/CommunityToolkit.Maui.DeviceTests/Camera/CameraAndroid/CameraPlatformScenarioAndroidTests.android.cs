@@ -13,9 +13,8 @@ public class CameraPlatformScenarioAndroidTests : CameraAndroidTestBase
 	public async Task ThrowingCreateUseCaseReportsOnceAndRunsNoHook()
 	{
 		SetupBuilder();
-		var scenario = new UseCaseScenario { ThrowInCreateUseCase = true };
 
-		await RunWithStreamingSessionAsync(async session =>
+		await RunWithScenarioAsync(() => new UseCaseScenario { ThrowInCreateUseCase = true }, async (session, scenario) =>
 		{
 			var report = Assert.Single(session.Errors.Errors);
 			var scenarioException = Assert.IsType<CameraScenarioException>(report);
@@ -24,7 +23,7 @@ public class CameraPlatformScenarioAndroidTests : CameraAndroidTestBase
 			Assert.Equal(0, scenario.AttachCount);
 			Assert.Equal(0, scenario.DetachCount);
 			Assert.True(await IsNativelyBoundAsync(session.CameraPreview), "The preview did not keep running without the scenario.");
-		}, createView: () => new CameraView { Scenario = scenario });
+		});
 	}
 
 	[Fact]
@@ -32,9 +31,8 @@ public class CameraPlatformScenarioAndroidTests : CameraAndroidTestBase
 	{
 		SetupBuilder();
 		var provider = await GetNativeCameraProviderAsync();
-		var scenario = new UseCaseScenario { Provider = provider };
 
-		await RunWithStreamingSessionAsync(async session =>
+		await RunWithScenarioAsync(() => new UseCaseScenario { Provider = provider }, (session, scenario) =>
 		{
 			Assert.Equal(1, scenario.CreateCount);
 			Assert.Equal(1, scenario.AttachCount);
@@ -47,8 +45,8 @@ public class CameraPlatformScenarioAndroidTests : CameraAndroidTestBase
 			Assert.Equal(1, scenario.DetachCount);
 			Assert.False(scenario.WasBoundInOnDetached);
 			Assert.Empty(session.Errors.Errors);
-			await Task.CompletedTask;
-		}, createView: () => new CameraView { Scenario = scenario });
+			return Task.CompletedTask;
+		});
 	}
 
 	[Fact]
@@ -57,9 +55,8 @@ public class CameraPlatformScenarioAndroidTests : CameraAndroidTestBase
 		SetupBuilder();
 		var cameras = await GetRealCamerasAsync();
 		DeviceTestCapabilities.Require(DeviceTestCapabilities.SecondCamera, cameras.Count >= 2, "Needs two cameras to switch between; this device has one.");
-		var scenario = new UseCaseScenario();
 
-		await RunWithStreamingSessionAsync(async session =>
+		await RunWithScenarioAsync(() => new UseCaseScenario(), async (session, scenario) =>
 		{
 			var first = session.View.SelectedCamera ?? throw new InvalidOperationException("The connected session has no selected camera.");
 			var other = cameras.First(camera => camera.DeviceId != first.DeviceId);
@@ -72,8 +69,35 @@ public class CameraPlatformScenarioAndroidTests : CameraAndroidTestBase
 			Assert.Equal(1, scenario.DetachCount);
 			Assert.Equal(other.DeviceId, scenario.SessionCameraDeviceId);
 			Assert.Empty(session.Errors.Errors);
-		}, createView: () => new CameraView { Scenario = scenario });
+		});
 	}
+
+	[Fact]
+	public async Task ThrowingOnDetachedIsReportedOnStopButNotOnDispose()
+	{
+		SetupBuilder();
+
+		await RunWithScenarioAsync(() => new UseCaseScenario { ThrowInOnDetached = true }, async (session, scenario) =>
+		{
+			session.Manager.StopCameraPreview();
+
+			var report = Assert.IsType<CameraScenarioException>(Assert.Single(session.Errors.Errors));
+			Assert.Same(scenario, report.Scenario);
+			Assert.Equal("Test OnDetached failure.", Assert.IsType<InvalidOperationException>(report.InnerException).Message);
+
+			await session.Manager.StartCameraPreview(CancellationToken.None).WaitAsync(CameraTimeout);
+			Assert.Equal(2, scenario.AttachCount);
+			session.Manager.Dispose();
+
+			Assert.Equal(2, scenario.DetachCount);
+			Assert.Single(session.Errors.Errors);
+		});
+	}
+
+	// The scenario is created for every attempt: Android reruns the body in a new activity with a new view when it recreated the runner's activity.
+	Task RunWithScenarioAsync(Func<UseCaseScenario> createScenario, Func<ManagerSession, UseCaseScenario, Task> verifyScenario) =>
+		RunWithStreamingSessionAsync(session => verifyScenario(session, Assert.IsType<UseCaseScenario>(session.View.Scenario)),
+			createView: () => new CameraView { Scenario = createScenario() });
 
 	sealed class UseCaseScenario : PlatformCameraScenario
 	{
@@ -81,6 +105,7 @@ public class CameraPlatformScenarioAndroidTests : CameraAndroidTestBase
 
 		public ProcessCameraProvider? Provider { get; init; }
 		public bool ThrowInCreateUseCase { get; init; }
+		public bool ThrowInOnDetached { get; init; }
 		public int CreateCount { get; private set; }
 		public int AttachCount { get; private set; }
 		public int DetachCount { get; private set; }
@@ -116,6 +141,11 @@ public class CameraPlatformScenarioAndroidTests : CameraAndroidTestBase
 			WasBoundInOnDetached = IsBound();
 			useCase?.Dispose();
 			useCase = null;
+
+			if (ThrowInOnDetached)
+			{
+				throw new InvalidOperationException("Test OnDetached failure.");
+			}
 		}
 	}
 }
