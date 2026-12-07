@@ -36,7 +36,7 @@ public sealed partial class SpeechToTextFromStreamTests : CommunityToolkitHandle
 	static readonly TimeSpan queuedCallbacksTimeout = TimeSpan.FromSeconds(10);
 	static readonly TimeSpan sessionRejectionWindow = TimeSpan.FromSeconds(2);
 	static readonly TimeSpan listeningStartTimeout = TimeSpan.FromSeconds(30);
-	static readonly TimeSpan onDeviceMicrophoneStartTime = TimeSpan.FromSeconds(1);
+	static readonly TimeSpan onDeviceMicrophoneStartAllowance = TimeSpan.FromSeconds(1);
 	static readonly CultureInfo englishUnitedStates = new(onDeviceLanguage);
 	static readonly SpeechToTextOptions options = new() { Culture = englishUnitedStates };
 
@@ -485,7 +485,7 @@ public sealed partial class SpeechToTextFromStreamTests : CommunityToolkitHandle
 				// The on-device start waits for the service's reply to CheckRecognitionSupport, which the unbinding of a destroyed recognizer can lose; the dispose below then ends the pending start
 				// No partial results from the listening session, so every RecognitionResultUpdated after the stop is the stream's
 				await InvokeOnMainThreadAsync(() => speech.StartListenAsync(new SpeechToTextOptions { Culture = englishUnitedStates, ShouldReportPartialResults = false })).WaitAsync(listeningStartTimeout, CancellationToken.None);
-				await WaitForOnDeviceMicrophoneToStartAsync(isOffline);
+				await GiveTheOnDeviceMicrophoneTimeToStartAsync(isOffline);
 				await InvokeOnMainThreadAsync(async () =>
 				{
 					await speech.StopListenAsync();
@@ -542,7 +542,7 @@ public sealed partial class SpeechToTextFromStreamTests : CommunityToolkitHandle
 
 		try
 		{
-			// The on-device start waits for the service's reply to CheckRecognitionSupport, which the stream's recognizer destroy can lose; the dispose then ends the pending start
+			// The on-device start waits for the service's reply to CheckRecognitionSupport, which a destroyed stream recognizer could lose (the reason RecognizeAsync keeps it); the dispose then ends the pending start
 			await InvokeOnMainThreadAsync(() => speech.StartListenAsync(options)).WaitAsync(listeningStartTimeout, CancellationToken.None);
 
 			var didPlatformReportBusyOrDisconnected = await AssertHelpers.Wait(() => GetFailureMessages(events).Any(IsBusyOrDisconnectedMessage), (int)sessionRejectionWindow.TotalMilliseconds, 25);
