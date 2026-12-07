@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using CommunityToolkit.Maui.Core.Primitives;
 using CommunityToolkit.Maui.Storage;
@@ -369,15 +370,16 @@ public partial class FolderPickerTests
 			var operation = await StartOnMainThreadAsync(() => FolderPicker.Default.PickAsync(TemporaryRoot, cancellation.Token));
 
 			// The presentation has started once a view controller is presented; every second iteration also lets UIKit finish it
-			await FilesApplePicker.WaitUntilAnyViewControllerIsPresentedAsync();
+			var presentedBeforeTheCancel = await FilesApplePicker.WaitUntilAnyViewControllerIsPresentedAsync();
 			if (i % 2 is 0)
 			{
 				await Task.Delay(viewServiceSettleTime);
 			}
 
+			var canceledAt = Stopwatch.GetTimestamp();
 			await cancellation.CancelAsync();
 			await operation.WaitAsync(operationTimeout);
-			await AssertionExtensions.AssertEventuallyAsync(async () => !await FilesApplePicker.IsAnyViewControllerPresentedWithoutWrapperAsync(), timeout: 5000, message: "The document picker is still on screen after the pick was canceled.");
+			await FilesApplePicker.AssertNothingStaysPresentedAsync(FormattableString.Invariant($"The document picker is still on screen after the pick was canceled. Iteration {i} of the canceled picks."), presentedBeforeTheCancel, Stopwatch.GetElapsedTime(canceledAt));
 		}
 
 		// Lets the last pickers be released inside this test, where a crash is blamed on it: the library's settle time plus a 1 s margin
