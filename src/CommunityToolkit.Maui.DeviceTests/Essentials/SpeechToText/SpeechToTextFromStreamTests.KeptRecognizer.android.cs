@@ -248,6 +248,8 @@ public sealed partial class SpeechToTextFromStreamTests
 			return (speech, null);
 		}
 
+		await WaitForOnDeviceMicrophoneToStartAsync(isOffline);
+
 		Task<SpeechToTextResult>? recognizeTask = null;
 		await InvokeOnMainThreadAsync(async () =>
 		{
@@ -265,6 +267,9 @@ public sealed partial class SpeechToTextFromStreamTests
 
 		return (speech, recognizeTask);
 	}
+
+	// The on-device service starts its microphone on a worker thread after the start; a stop that gets there first leaves the microphone running, and the next on-device session hears nothing
+	static Task WaitForOnDeviceMicrophoneToStartAsync(bool isOffline) => isOffline ? Task.Delay(onDeviceMicrophoneStartTime) : Task.CompletedTask;
 
 	static async Task DisposeSpeechesAsync(List<ISpeechToText> speeches)
 	{
