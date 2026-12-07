@@ -1,5 +1,6 @@
 using System.Windows.Input;
 using AVFoundation;
+using CommunityToolkit.Maui.Core;
 using CoreFoundation;
 
 namespace CommunityToolkit.Maui.Sample;
@@ -7,25 +8,34 @@ namespace CommunityToolkit.Maui.Sample;
 /// <summary>
 /// Apple based implementation of <see cref="PlatformBarcodeScanningScenario"/>.
 /// </summary>
-public partial class PlatformBarcodeScanningScenario
+public sealed partial class PlatformBarcodeScanningScenario : IDisposable
 {
 	AVCaptureMetadataOutput? output;
 	BarcodeDetectionDelegate? outputDelegate;
 
 	/// <inheritdoc/>
-	public override AVCaptureOutput Output => output ??= new AVCaptureMetadataOutput();
+	protected override AVCaptureOutput CreateCaptureOutput(PlatformCameraSession session) => output = new AVCaptureMetadataOutput();
 
 	/// <inheritdoc/>
-	public override void OnAttached()
+	protected override void OnAttached()
 	{
-		var metadataOutput = (AVCaptureMetadataOutput)Output;
+		if (output is null)
+		{
+			return;
+		}
+
 		outputDelegate = new BarcodeDetectionDelegate(() => Command);
-		metadataOutput.SetDelegate(outputDelegate, DispatchQueue.MainQueue);
-		metadataOutput.MetadataObjectTypes = metadataOutput.AvailableMetadataObjectTypes;
+		output.SetDelegate(outputDelegate, DispatchQueue.MainQueue);
+		output.MetadataObjectTypes = output.AvailableMetadataObjectTypes;
 	}
 
 	/// <inheritdoc/>
-	public override void OnDetached()
+	protected override void OnDetached() => Dispose();
+
+	/// <summary>
+	/// Releases the output, which <see cref="OnDetached"/> does at the end of every preview session.
+	/// </summary>
+	public void Dispose()
 	{
 		outputDelegate?.Stop();
 		output?.SetDelegate(null, null);
