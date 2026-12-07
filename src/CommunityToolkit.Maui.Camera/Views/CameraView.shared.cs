@@ -587,7 +587,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 		Dispatcher.Dispatch(() =>
 		{
 			// The ErrorOccurred docs promise no reports after the handler disconnected
-			if (Handler is not null)
+			if (base.Handler is not null)
 			{
 				RaiseScenarioFailure(exception);
 			}

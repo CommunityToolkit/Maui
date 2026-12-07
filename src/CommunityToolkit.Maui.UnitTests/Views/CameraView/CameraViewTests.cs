@@ -583,7 +583,49 @@ public class CameraViewTests : BaseViewTest
 		GC.KeepAlive(throwingHandler);
 	}
 
+	[Fact]
+	public void ScenarioFailureReportedFromAnotherThreadIsDroppedWithoutExceptionWhenTheViewHasNoHandler()
+	{
+		var dispatchedActions = new Queue<Action>();
+		DispatcherProvider.SetCurrent(new QueueingDispatcherProvider(dispatchedActions));
+		var viewWithoutHandler = new CameraView();
+		var failure = new CameraScenarioException("The scenario failed.", new NoOpScenario(), new InvalidOperationException("inner"));
+		var errorCount = 0;
+		EventHandler<ErrorOccurredEventArgs> countingHandler = (_, _) => errorCount++;
+		viewWithoutHandler.ErrorOccurred += countingHandler;
+
+		((ICameraView)viewWithoutHandler).ReportScenarioFailure(failure);
+		var dispatchedAction = Assert.Single(dispatchedActions);
+		var exception = Record.Exception(dispatchedAction);
+
+		Assert.Null(exception);
+		Assert.Equal(0, errorCount);
+		GC.KeepAlive(countingHandler);
+	}
+
 	static void ThrowingSubscriber(object? sender, MediaCapturedEventArgs e) => throw new InvalidOperationException("The subscriber failed.");
+
+	sealed class QueueingDispatcherProvider(Queue<Action> dispatchedActions) : IDispatcherProvider
+	{
+		readonly QueueingDispatcher dispatcher = new(dispatchedActions);
+
+		public IDispatcher? GetForCurrentThread() => dispatcher;
+	}
+
+	sealed class QueueingDispatcher(Queue<Action> dispatchedActions) : IDispatcher
+	{
+		public bool IsDispatchRequired => true;
+
+		public IDispatcherTimer CreateTimer() => throw new NotSupportedException();
+
+		public bool Dispatch(Action action)
+		{
+			dispatchedActions.Enqueue(action);
+			return true;
+		}
+
+		public bool DispatchDelayed(TimeSpan delay, Action action) => Dispatch(action);
+	}
 
 	[Fact]
 	public async Task StartVideoRecording_ShouldThrowException()
