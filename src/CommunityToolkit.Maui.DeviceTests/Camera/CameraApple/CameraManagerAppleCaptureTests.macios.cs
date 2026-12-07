@@ -113,6 +113,7 @@ public class CameraManagerAppleCaptureTests : CameraHandlerTestBase
 			MarkerPhotoEffect.AssertReceivedAJpeg(effect);
 			MarkerPhotoEffect.AssertIsMarker(stream);
 			Assert.Same(stream, Assert.Single(recorder.Captured));
+			Assert.Empty(recorder.Failures);
 			GC.KeepAlive(recorder);
 		});
 	}

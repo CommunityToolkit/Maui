@@ -109,6 +109,7 @@ public class CameraManagerCaptureAndroidTests : CameraAndroidTestBase
 
 			MarkerPhotoEffect.AssertReceivedAJpeg(effect);
 			MarkerPhotoEffect.AssertIsMarker(stream);
+			Assert.Same(stream, Assert.Single(recorder.Captured));
 			Assert.Empty(recorder.Failures);
 		}, new CameraView { PhotoEffect = effect });
 	}

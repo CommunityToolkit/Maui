@@ -409,7 +409,7 @@ sealed class FakeRotationCoordinator : AVCaptureDeviceRotationCoordinator
 		this.captureAngle = captureAngle;
 	}
 
-	// The extra native retain keeps -dealloc from running, so Dispose() records disposal here and clears Handle itself, as a real wrapper type does.
+	// The extra native retain keeps -dealloc from running, so disposal is recorded here.
 	public bool WasDisposed { get; private set; }
 
 	// Allocating it below iOS 17 aborts the whole test app (a root class without NSObject), so fail the one test instead.
