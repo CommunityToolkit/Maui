@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Windows.Input;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Handlers;
+using CommunityToolkit.Maui.Extensions;
 
 namespace CommunityToolkit.Maui.Views;
 
@@ -132,6 +133,8 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// An exception that a handler throws does not end the capture: the view raises <see cref="MediaCaptureFailed"/> once, with the message of the
 	/// exception, and <see cref="CaptureImage(CancellationToken)"/> still returns the image.
 	/// Handlers that subscribed after the one that threw are not called for that image.
+	/// Leave <see cref="MediaCapturedEventArgs.Media"/> open and copy what you need: if a handler disposes it while the app awaits
+	/// <see cref="CaptureImage(CancellationToken)"/>, that call throws a <see cref="CameraException"/> and the view raises <see cref="MediaCaptureFailed"/>.
 	/// </remarks>
 	public event EventHandler<MediaCapturedEventArgs> MediaCaptured
 	{
@@ -229,12 +232,14 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// </summary>
 	/// <remarks>
 	/// <para>The view attaches the scenario each time a preview session starts. A change made while the preview runs, including <see langword="null"/>,
-	/// applies the next time a session starts: at the next preview start or camera switch and, on Android, also when the capture resolution,
-	/// the extension mode or a video recording starts or stops. To apply it now, call <see cref="StopCameraPreview"/> and then
+	/// applies the next time a session starts: at the next preview start or camera switch; on Android, also when the capture resolution or
+	/// the extension mode changes or a video recording starts or stops; on iOS 15, also when a recording that paused frame analysis stops. To apply it now, call <see cref="StopCameraPreview"/> and then
 	/// <see cref="StartCameraPreview(CancellationToken)"/>.</para>
 	/// <para>To change still photos, use <see cref="PhotoEffect"/>. Both can be set at the same time.</para>
-	/// <para>Some cameras or modes can't run a scenario, for example some Android extension modes. The preview then runs without it,
-	/// and <see cref="ErrorOccurred"/> reports why. Frame analysis pauses while a video recording runs on Android and on iOS 15.</para>
+	/// <para>Some cameras or modes can't run a scenario. The preview then runs without it, and <see cref="ErrorOccurred"/> reports why.
+	/// On Android, when a scenario is set and the app hasn't chosen an extension mode, the camera runs without the default Auto extension
+	/// if that extension can't run the scenario. An extension mode the app sets with <c>SetExtensionMode</c> stays, and the preview then runs
+	/// without the scenario and <see cref="ErrorOccurred"/> reports why. Frame analysis pauses while a video recording runs on Android and on iOS 15.</para>
 	/// <para>The scenario inherits this view's <see cref="BindableObject.BindingContext"/>. Use one instance per view that runs at the same time.</para>
 	/// </remarks>
 	public CameraScenario? Scenario
@@ -423,7 +428,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 
 	void CompleteCapture(PendingPicture? picture, Stream imageData)
 	{
-		if (picture?.HasAnswer is true)
+		if (picture?.IsCompletionClaimed is true)
 		{
 			imageData.Dispose();
 			return;
@@ -431,7 +436,8 @@ public partial class CameraView : View, ICameraView, IDisposable
 
 		if (picture?.Effect is CameraPhotoEffect effect)
 		{
-			_ = ApplyPhotoEffectAndDeliverPhoto(picture, effect, imageData, picture.Token);
+			ApplyPhotoEffectAndDeliverPhoto(picture, effect, imageData, picture.Token)
+				.SafeFireAndForget(exception => FailPhotoDelivery(picture, exception), continueOnCapturedContext: true);
 			return;
 		}
 
@@ -455,6 +461,13 @@ public partial class CameraView : View, ICameraView, IDisposable
 			{
 				photoEffectSemaphoreSlim.Release();
 			}
+		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
+		{
+			// The effect's own token callback can end the effect inside picture.Cancel, before Cancel completes the capture as canceled
+			imageData.Dispose();
+			picture.Cancel();
+			return;
 		}
 		catch (Exception exception)
 		{
@@ -482,7 +495,8 @@ public partial class CameraView : View, ICameraView, IDisposable
 		{
 			if (picture.TryBeginBuffering())
 			{
-				_ = DeliverNonSeekablePhotoAsync(picture, imageData);
+				DeliverNonSeekablePhotoAsync(picture, imageData)
+					.SafeFireAndForget(exception => FailPhotoDelivery(picture, exception), continueOnCapturedContext: true);
 			}
 			else
 			{
@@ -491,7 +505,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 			return;
 		}
 
-		if (picture is not null && !picture.TryClaimAnswer())
+		if (picture is not null && !picture.TryClaimCompletion())
 		{
 			imageData.Dispose();
 			return;
@@ -561,9 +575,20 @@ public partial class CameraView : View, ICameraView, IDisposable
 		}
 	}
 
+	// Backstop for an exception that escaped the delivery: the capture must end whatever state it is in, or CaptureImage waits forever
+	void FailPhotoDelivery(PendingPicture picture, Exception exception)
+	{
+		if (picture.TryClaimCompletion() || picture.TryFinishBuffering())
+		{
+			RaiseMediaCaptureFailed(exception.Message);
+		}
+
+		picture.Completion.TrySetResult(new(null, exception.Message, exception));
+	}
+
 	void FailCapture(PendingPicture? picture, string failureReason, Exception? failure = null)
 	{
-		if (picture is null || picture.TryClaimAnswer())
+		if (picture is null || picture.TryClaimCompletion())
 		{
 			RaiseMediaCaptureFailed(failureReason);
 			picture?.Completion.TrySetResult(new(null, failureReason, failure));
@@ -829,23 +854,23 @@ public partial class CameraView : View, ICameraView, IDisposable
 
 	sealed class PendingPicture(CameraPhotoEffect? effect, bool returnsImage, CancellationToken token)
 	{
-		enum AnswerState { Pending, Buffering, Finished }
-		AnswerState state;
+		enum CompletionState { Unclaimed, Buffering, Completed }
+		CompletionState state;
 
 		public CameraPhotoEffect? Effect { get; } = effect;
 		public bool ReturnsImage { get; } = returnsImage;
 		public CancellationToken Token { get; } = token;
 		public TaskCompletionSource<PictureOutcome> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-		public bool HasAnswer => Interlocked.CompareExchange(ref state, AnswerState.Pending, AnswerState.Pending) != AnswerState.Pending;
+		public bool IsCompletionClaimed => Interlocked.CompareExchange(ref state, CompletionState.Unclaimed, CompletionState.Unclaimed) != CompletionState.Unclaimed;
 
-		public bool TryClaimAnswer() => Interlocked.CompareExchange(ref state, AnswerState.Finished, AnswerState.Pending) == AnswerState.Pending;
+		public bool TryClaimCompletion() => Interlocked.CompareExchange(ref state, CompletionState.Completed, CompletionState.Unclaimed) == CompletionState.Unclaimed;
 
-		public bool TryBeginBuffering() => Interlocked.CompareExchange(ref state, AnswerState.Buffering, AnswerState.Pending) == AnswerState.Pending;
-		public bool TryFinishBuffering() => Interlocked.CompareExchange(ref state, AnswerState.Finished, AnswerState.Buffering) == AnswerState.Buffering;
+		public bool TryBeginBuffering() => Interlocked.CompareExchange(ref state, CompletionState.Buffering, CompletionState.Unclaimed) == CompletionState.Unclaimed;
+		public bool TryFinishBuffering() => Interlocked.CompareExchange(ref state, CompletionState.Completed, CompletionState.Buffering) == CompletionState.Buffering;
 
 		public void Cancel()
 		{
-			if (Interlocked.Exchange(ref state, AnswerState.Finished) != AnswerState.Finished)
+			if (Interlocked.Exchange(ref state, CompletionState.Completed) != CompletionState.Completed)
 			{
 				Completion.TrySetCanceled(Token);
 			}

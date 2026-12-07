@@ -27,7 +27,9 @@ public abstract class CameraPhotoEffect : BindableObject
 	/// is raised and <see cref="Views.CameraView.CaptureImage(CancellationToken)"/> completes. Calls from the same view never overlap: the next capture's effect waits
 	/// until this one returns, even after its capture was canceled. Calls from different views that share one instance can overlap.</para>
 	/// <para>If it throws, the capture fails: the view raises <see cref="Views.CameraView.MediaCaptureFailed"/> with the exception's message,
-	/// and <see cref="Views.CameraView.CaptureImage(CancellationToken)"/> throws a <see cref="CameraException"/> whose <see cref="Exception.InnerException"/> is your exception.</para>
+	/// and <see cref="Views.CameraView.CaptureImage(CancellationToken)"/> throws a <see cref="CameraException"/> whose <see cref="Exception.InnerException"/> is your exception.
+	/// The same happens when you return <see langword="null"/>. When the capture's token is canceled and your effect throws an <see cref="OperationCanceledException"/>,
+	/// the capture ends as canceled instead: <see cref="Views.CameraView.CaptureImage(CancellationToken)"/> throws <see cref="OperationCanceledException"/> and no event is raised.</para>
 	/// <para>A photo can store its orientation in metadata (EXIF) instead of rotating its pixels. If your effect decodes and re-encodes the image,
 	/// apply or copy that orientation, or the result can look sideways.</para>
 	/// <para>A synchronous effect can return <c>ValueTask.FromResult(result)</c>. The method is public so that unit tests can call it with a

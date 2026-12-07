@@ -57,8 +57,10 @@ public readonly ref struct CameraFrame
 	/// <see cref="CopyPixelsTo"/>. The bytes are borrowed and valid only during the <see cref="FrameAnalysisCameraScenario.AnalyzeFrame"/> call.</remarks>
 	public ReadOnlySpan<byte> Pixels { get; }
 
-	/// <summary>Gets how each pixel is stored in <see cref="Pixels"/>.
-	/// Frames from the toolkit always have the scenario's <see cref="FrameAnalysisCameraScenario.FrameFormat"/>.</summary>
+	/// <summary>Gets how each pixel is stored in <see cref="Pixels"/>.</summary>
+	/// <remarks>A frame has the <see cref="FrameAnalysisCameraScenario.FrameFormat"/> that the scenario had when its current session started,
+	/// so it can differ from the property's current value after a change in the middle of a session. Read this property, not
+	/// <see cref="FrameAnalysisCameraScenario.FrameFormat"/>, before you read <see cref="Pixels"/>.</remarks>
 	public CameraFrameFormat Format { get; }
 
 	/// <summary>Gets the number of bytes from the start of one row of <see cref="Pixels"/> to the start of the next.</summary>

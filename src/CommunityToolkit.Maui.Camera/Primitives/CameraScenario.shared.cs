@@ -12,8 +12,9 @@ namespace CommunityToolkit.Maui.Core;
 /// </list>
 /// <para>To change still photos, use <see cref="CameraPhotoEffect"/> with <see cref="Views.CameraView.PhotoEffect"/> instead.</para>
 /// <para>Lifetime: the view attaches the scenario to the camera each time a preview session starts and detaches it when the session ends.
-/// One instance has many sessions: the preview stops and starts again, the app switches cameras, and on Android the session also restarts
-/// when the capture resolution or extension mode changes and when a video recording starts or stops.
+/// One instance has many sessions: the preview stops and starts again, the app switches cameras, on Android the session also restarts
+/// when the capture resolution or extension mode changes and when a video recording starts or stops, and on iOS 15 it restarts when a recording
+/// that paused frame analysis stops.
 /// <see cref="OnAttached"/> and <see cref="OnDetached"/> run in pairs on the main thread, so set up per-session resources in the first and release them in the second.
 /// (A <see cref="PlatformCameraScenario"/> can also get an <see cref="OnDetached"/> call without <see cref="OnAttached"/>; see <see cref="OnDetached"/>.)
 /// The toolkit never disposes a scenario. If yours owns resources that outlive one session, release them yourself, for example by implementing <see cref="IDisposable"/>.</para>

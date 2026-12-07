@@ -90,7 +90,8 @@ public interface ICameraView : IView
 	/// ErrorOccurred event, and does not change the result.
 	/// </remarks>
 	/// <exception cref="CameraException">Thrown when the platform reports that the image could not be captured, for example when the camera
-	/// preview has not been started; the view raises its MediaCaptureFailed event with the same reason.</exception>
+	/// preview has not been started, when a photo effect throws (its exception is the <see cref="Exception.InnerException"/>), or when a handler disposed
+	/// the image of the MediaCaptured event; the view raises its MediaCaptureFailed event with the same reason.</exception>
 	Task<Stream> CaptureImage(CancellationToken token);
 
 	/// <summary>
