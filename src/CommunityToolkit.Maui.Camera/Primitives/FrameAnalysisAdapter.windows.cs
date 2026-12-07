@@ -7,21 +7,22 @@ using Windows.Media.MediaProperties;
 
 namespace CommunityToolkit.Maui.Core;
 
-sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor, MediaFrameReader reader, CameraFrameFormat format) : IDisposable
+sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor, CameraScenarioFailureReporter failureReporter, MediaFrameReader reader, CameraFrameFormat format) : IDisposable
 {
 	// IMemoryBufferByteAccess is a native IUnknown interface on the bitmap memory reference.
 	static readonly Guid memoryBufferByteAccess = new("5B0D3235-4DBA-4D44-865E-8F1D0E4FD04D");
 
 	byte[] grayscale = [];
-	bool reportedFormatMismatch;
-	bool reportedFrameReadFailure;
+	// Decided at the first frame and kept for the session, so timestamps never decrease
+	bool? hasCaptureTime;
+	TimeSpan lastTimestamp;
 	int processing;
 	int stopped;
 
-	public static async Task<FrameAnalysisAdapter> StartAsync(MediaCapture capture, MediaFrameSource source, FrameAnalysisCameraScenario processor, CancellationToken token)
+	public static async Task<FrameAnalysisAdapter> StartAsync(MediaCapture capture, MediaFrameSource source, FrameAnalysisCameraScenario processor, CameraScenarioFailureReporter failureReporter, CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
-		var format = processor.PreferredFormat;
+		var format = processor.FrameFormat;
 		if (format is not (CameraFrameFormat.Gray8 or CameraFrameFormat.Bgra8888))
 		{
 			throw new NotSupportedException($"Camera analysis does not support {format}.");
@@ -46,7 +47,7 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 			throw;
 		}
 
-		var analysis = new FrameAnalysisAdapter(processor, reader, format);
+		var analysis = new FrameAnalysisAdapter(processor, failureReporter, reader, format);
 		Task<MediaFrameReaderStartStatus>? startTask = null;
 		try
 		{
@@ -127,7 +128,7 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 
 	unsafe void OnFrameArrived(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
 	{
-		var timestamp = Stopwatch.GetTimestamp();
+		var receivedTimestamp = Stopwatch.GetTimestamp();
 		if (Volatile.Read(ref stopped) != 0 || Interlocked.Exchange(ref processing, 1) != 0)
 		{
 			return;
@@ -137,10 +138,12 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 		{
 			using var frame = sender.TryAcquireLatestFrame();
 			using var bitmap = frame?.VideoMediaFrame?.SoftwareBitmap;
-			if (bitmap is null)
+			if (frame is null || bitmap is null)
 			{
 				return;
 			}
+
+			var frameTimestamp = GetFrameTimestamp(frame.SystemRelativeTime, receivedTimestamp);
 
 			var pixelFormat = bitmap.BitmapPixelFormat;
 			var sourceFormat = pixelFormat switch
@@ -151,12 +154,7 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 			};
 			if (sourceFormat is CameraFrameFormat.Unknown)
 			{
-				if (!reportedFormatMismatch)
-				{
-					reportedFormatMismatch = true;
-					Trace.TraceWarning($"Camera delivered {pixelFormat}, which cannot be used for {format} analysis.");
-				}
-
+				ReportFrameFailure(new CameraException($"Camera delivered {pixelFormat}, which cannot be used for {format} analysis."));
 				return;
 			}
 
@@ -187,10 +185,10 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 				}
 
 				var pixels = new ReadOnlySpan<byte>(address + plane.StartIndex, length);
-				var source = new CameraFrame(pixels, width, height, null, timestamp, sourceFormat, plane.Stride);
+				var source = new CameraFrame(pixels, width, height, sourceFormat, plane.Stride) { Rotation = CameraFrameRotation.None, Timestamp = frameTimestamp };
 				if (format == sourceFormat)
 				{
-					processor.ProcessFrame(source);
+					processor.ProcessFrame(source, failureReporter);
 				}
 				else
 				{
@@ -202,7 +200,7 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 
 					var grayPixels = grayscale.AsSpan(0, grayLength);
 					source.CopyPixelsTo(grayPixels, CameraFrameFormat.Gray8);
-					processor.ProcessFrame(new CameraFrame(grayPixels, width, height, null, timestamp, CameraFrameFormat.Gray8, width));
+					processor.ProcessFrame(new CameraFrame(grayPixels, width, height, CameraFrameFormat.Gray8, width) { Rotation = CameraFrameRotation.None, Timestamp = frameTimestamp }, failureReporter);
 				}
 			}
 			finally
@@ -210,19 +208,36 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 				Marshal.Release(access);
 			}
 
-			reportedFrameReadFailure = false;
+			failureReporter.RecordFrameSuccess();
 		}
 		catch (Exception exception)
 		{
-			if (Volatile.Read(ref stopped) == 0 && !reportedFrameReadFailure)
-			{
-				reportedFrameReadFailure = true;
-				Trace.TraceError($"Unable to read a camera frame. Further errors will be suppressed until a frame is read successfully: {exception}");
-			}
+			ReportFrameFailure(exception);
 		}
 		finally
 		{
 			Volatile.Write(ref processing, 0);
 		}
+	}
+
+	// A frame that was still being read when the session ended must not reach ErrorOccurred
+	void ReportFrameFailure(Exception exception)
+	{
+		if (Volatile.Read(ref stopped) == 0)
+		{
+			failureReporter.ReportFrameFailure(exception);
+			return;
+		}
+
+		Trace.TraceWarning($"Unable to read a camera frame after the session ended: {exception}");
+	}
+
+	TimeSpan GetFrameTimestamp(TimeSpan? captureTime, long receivedTimestamp)
+	{
+		hasCaptureTime ??= captureTime is not null;
+		lastTimestamp = hasCaptureTime is true
+			? captureTime ?? lastTimestamp
+			: Stopwatch.GetElapsedTime(0, receivedTimestamp);
+		return lastTimestamp;
 	}
 }
