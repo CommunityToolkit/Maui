@@ -474,8 +474,7 @@ partial class CameraManager
 		}
 	}
 
-	// The angle that turns a frame upright for the device's current orientation. Runs on the analysis queue, while a camera switch or
-	// Dispose can release the coordinator or the motion manager on the main thread
+	// Runs on the analysis queue, while a camera switch or Dispose can release the coordinator or the motion manager on the main thread
 	int GetHorizonLevelRotationAngle(int fallbackAngle)
 	{
 		try
@@ -483,7 +482,7 @@ partial class CameraManager
 			if (OperatingSystem.IsIOSVersionAtLeast(17) || OperatingSystem.IsMacCatalystVersionAtLeast(17))
 			{
 				var coordinator = rotationCoordinator;
-				return coordinator is null
+				return coordinator is null || coordinator.Handle == NativeHandle.Zero
 					? fallbackAngle
 					: (int)Math.Round((double)coordinator.VideoRotationAngleForHorizonLevelCapture);
 			}

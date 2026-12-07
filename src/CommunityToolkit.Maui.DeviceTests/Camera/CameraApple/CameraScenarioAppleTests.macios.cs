@@ -153,7 +153,7 @@ public class CameraScenarioAppleTests : CameraHandlerTestBase
 	[InlineData(-1.0, 0.0, 0)]
 	public async Task HorizonLevelAngleBeforeIos17ComesFromTheAccelerometer(double x, double y, int expectedAngle)
 	{
-		Skip.IfNot(OperatingSystem.IsIOS(), "Mac Catalyst has no accelerometer path: its minimum is 17.");
+		Skip.If(OperatingSystem.IsMacCatalyst(), "Mac Catalyst has no accelerometer path: its minimum is 17.");
 		SetupBuilder();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -171,7 +171,7 @@ public class CameraScenarioAppleTests : CameraHandlerTestBase
 	[Fact]
 	public async Task HorizonLevelAngleBeforeIos17IsTheFallbackWithoutAnAccelerometerReading()
 	{
-		Skip.IfNot(OperatingSystem.IsIOS(), "Mac Catalyst has no accelerometer path: its minimum is 17.");
+		Skip.If(OperatingSystem.IsMacCatalyst(), "Mac Catalyst has no accelerometer path: its minimum is 17.");
 		SetupBuilder();
 
 		await InvokeOnMainThreadAsync(() =>

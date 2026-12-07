@@ -431,10 +431,8 @@ sealed class FakeRotationCoordinator : AVCaptureDeviceRotationCoordinator
 
 	public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
 
-	// Like the real binding, which throws for a released coordinator
-	public override nfloat VideoRotationAngleForHorizonLevelCapture => WasDisposed
-		? throw new ObjectDisposedException(nameof(FakeRotationCoordinator))
-		: (nfloat)captureAngle;
+	// The real binding messages a released (nil) handle, which returns 0 instead of throwing
+	public override nfloat VideoRotationAngleForHorizonLevelCapture => WasDisposed ? 0 : (nfloat)captureAngle;
 }
 
 [Register("DeviceTestsFakeCaptureDeviceInput")]

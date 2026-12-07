@@ -38,7 +38,7 @@ sealed class FrameAnalysisAdapter : PlatformCameraScenario, IDisposable
 
 	protected override void OnAttached()
 	{
-		outputDelegate.ConnectionAngle = PinAnalysisConnectionUnmirrored();
+		outputDelegate.ConnectionAngle = PinAnalysisConnectionUnmirroredAndGetItsAngle();
 		processor.AttachToSession();
 		output.SetSampleBufferDelegate(outputDelegate, queue);
 	}
@@ -58,7 +58,7 @@ sealed class FrameAnalysisAdapter : PlatformCameraScenario, IDisposable
 	}
 
 	// The frames' Rotation is the coordinator's angle minus the connection's angle, which holds only while the connection doesn't mirror
-	int PinAnalysisConnectionUnmirrored()
+	int PinAnalysisConnectionUnmirroredAndGetItsAngle()
 	{
 		if (AVMediaTypes.Video.GetConstant() is not NSString videoMediaType
 			|| output.ConnectionFromMediaType(videoMediaType) is not AVCaptureConnection connection)

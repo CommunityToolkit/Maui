@@ -207,8 +207,6 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 			{
 				Marshal.Release(access);
 			}
-
-			failureReporter.RecordFrameSuccess();
 		}
 		catch (Exception exception)
 		{

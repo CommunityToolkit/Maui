@@ -431,7 +431,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 
 		if (picture?.Effect is CameraPhotoEffect effect)
 		{
-			_ = ApplyPhotoEffectAndDeliverPhoto(picture, effect, imageData);
+			_ = ApplyPhotoEffectAndDeliverPhoto(picture, effect, imageData, picture.Token);
 			return;
 		}
 
@@ -439,9 +439,8 @@ public partial class CameraView : View, ICameraView, IDisposable
 	}
 
 	// No ConfigureAwait(false) here: DeliverPhoto has to resume on the context that CompleteCapture ran on, which is the main thread on iOS, Mac Catalyst and Windows
-	async Task ApplyPhotoEffectAndDeliverPhoto(PendingPicture picture, CameraPhotoEffect effect, Stream imageData)
+	async Task ApplyPhotoEffectAndDeliverPhoto(PendingPicture picture, CameraPhotoEffect effect, Stream imageData, CancellationToken token)
 	{
-		var token = picture.Token;
 		Stream processedImage;
 		try
 		{

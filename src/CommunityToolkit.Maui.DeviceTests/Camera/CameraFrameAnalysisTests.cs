@@ -60,7 +60,6 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 		}, configureScenario: scenario => scenario.ThrowOnAttached = true);
 	}
 
-#if ANDROID
 	[Fact]
 	public async Task ThrowingAnalyzeFrameReportsOneErrorPerSession()
 	{
@@ -79,9 +78,8 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 			await manager.StartCameraPreview(token);
 			await WaitUntilAsync(() => run.Reports.Snapshot().Count == 2, "The next session did not report its frame failure.", token);
 			manager.StopCameraPreview();
-		}, configureScenario: scenario => scenario.ThrowOnEveryFrame = true);
+		}, configureScenario: scenario => scenario.ThrowOnEveryFrame = true, useHandler: true);
 	}
-#endif
 
 	[Fact]
 	public async Task NoFrameIsAnalyzedDuringOrAfterOnDetached()
@@ -160,7 +158,7 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 #endif
 
 	async Task RunWithScenarioAsync(CameraFrameFormat format, Func<ScenarioRun, Task> verifyScenario,
-		bool includeRecordAudio = false, Action<RecordingScenario>? configureScenario = null)
+		bool includeRecordAudio = false, Action<RecordingScenario>? configureScenario = null, bool useHandler = false)
 	{
 		SetupBuilder();
 		using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -189,6 +187,23 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 			view.ErrorOccurred += reports.Record;
 			using var provider = new CameraProvider();
 			await RequireCameraAsync(provider, timeout.Token);
+
+			// CameraView drops the failure reports of a view that has no handler, so the report tests need one
+			if (useHandler)
+			{
+				var handler = CreateHandler<CameraViewHandler>(view);
+				try
+				{
+					await verifyScenario(new(handler.CameraManager, scenario, Task.CompletedTask, reports, timeout.Token));
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+
+				return;
+			}
+
 			var previewStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			using var manager = new CameraManager(MauiContext, view, provider, () => previewStarted.TrySetResult());
 			manager.CreatePlatformView();

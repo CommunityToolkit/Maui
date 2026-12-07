@@ -178,7 +178,6 @@ public readonly ref struct CameraFrame
 		_ => throw new ArgumentOutOfRangeException(nameof(format))
 	};
 
-	// Normalizes any angle to 0-359, then snaps to the nearest quarter turn
 	internal static CameraFrameRotation ToFrameRotation(int degrees)
 	{
 		var normalized = ((degrees % 360) + 360) % 360;
