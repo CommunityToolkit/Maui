@@ -38,19 +38,15 @@ public partial class SharedBarcodeScanningScenario : FrameAnalysisCameraScenario
 	}
 
 	/// <inheritdoc/>
-	public override void OnAttached() => Volatile.Write(ref attachment, new object());
+	protected override void OnAttached() => Volatile.Write(ref attachment, new object());
 
 	/// <inheritdoc/>
-	public override void OnDetached() => Volatile.Write(ref attachment, null);
+	protected override void OnDetached() => Volatile.Write(ref attachment, null);
 
 	/// <inheritdoc/>
-	public override void OnFrameReceived(CameraFrame frame)
+	public override void AnalyzeFrame(CameraFrame frame)
 	{
 		var frameAttachment = Volatile.Read(ref attachment);
-		if (frameAttachment is null)
-		{
-			return;
-		}
 
 		if (luminance is null || luminance.Width != frame.Width || luminance.Height != frame.Height)
 		{
@@ -64,6 +60,7 @@ public partial class SharedBarcodeScanningScenario : FrameAnalysisCameraScenario
 		{
 			MainThread.BeginInvokeOnMainThread(() =>
 			{
+				// A posted callback can run after OnDetached, or in a later session, so it only acts for the session that found the code
 				if (ReferenceEquals(frameAttachment, Volatile.Read(ref attachment)) && Command is ICommand command && command.CanExecute(code))
 				{
 					command.Execute(code);

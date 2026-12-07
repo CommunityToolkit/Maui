@@ -23,10 +23,12 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 	[InlineData(CameraFrameFormat.Bgra8888)]
 	public async Task DeliversFramesWithValidRowsAfterStopAndRestart(CameraFrameFormat format)
 	{
-		await RunWithScenarioAsync(format, async (manager, scenario, previewStartedTask, token) =>
+		await RunWithScenarioAsync(format, async run =>
 		{
-			await previewStartedTask.WaitAsync(token);
+			var (manager, scenario, token) = (run.Manager, run.Scenario, run.Token);
+			await run.PreviewStartedTask.WaitAsync(token);
 			AssertFrame(await scenario.FrameTask.WaitAsync(token), format);
+			AssertTimestampsAndRotation(await scenario.WaitForFramesAsync(5, token));
 
 			manager.StopCameraPreview();
 			Assert.Equal(1, scenario.DetachCount);
@@ -40,15 +42,64 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 	}
 
 	[Fact]
-	public async Task UnsupportedFormatLeavesPreviewAvailable()
+	public async Task ThrowingOnAttachedReportsOneErrorAndKeepsThePreview()
 	{
-		await RunWithScenarioAsync(CameraFrameFormat.Unknown, async (manager, scenario, previewStartedTask, token) =>
+		await RunWithScenarioAsync(CameraFrameFormat.Gray8, async run =>
 		{
-			await previewStartedTask.WaitAsync(token);
+			var (manager, scenario, token) = (run.Manager, run.Scenario, run.Token);
+			await run.PreviewStartedTask.WaitAsync(token);
+			await Task.Delay(500, token);
+
+			var report = Assert.Single(run.Reports.Snapshot());
+			var scenarioException = Assert.IsType<CameraScenarioException>(report.Exception);
+			Assert.Same(scenario, scenarioException.Scenario);
+			Assert.Equal("Test OnAttached failure.", Assert.IsType<InvalidOperationException>(scenarioException.InnerException).Message);
+			Assert.Equal(1, scenario.DetachCount);
 			Assert.False(scenario.FrameTask.IsCompleted);
 			manager.StopCameraPreview();
-			Assert.Equal(scenario.AttachCount, scenario.DetachCount);
-		});
+		}, configureScenario: scenario => scenario.ThrowOnAttached = true);
+	}
+
+#if ANDROID
+	[Fact]
+	public async Task ThrowingAnalyzeFrameReportsOneErrorPerSession()
+	{
+		await RunWithScenarioAsync(CameraFrameFormat.Gray8, async run =>
+		{
+			var (manager, scenario, token) = (run.Manager, run.Scenario, run.Token);
+			await WaitUntilAsync(() => run.Reports.Snapshot().Count == 1, "The first frame failure was not reported.", token);
+			var firstReport = run.Reports.Snapshot()[0];
+			Assert.True(firstReport.IsMainThread);
+			Assert.Same(scenario, Assert.IsType<CameraScenarioException>(firstReport.Exception).Scenario);
+
+			await Task.Delay(1000, token);
+			Assert.Single(run.Reports.Snapshot());
+
+			manager.StopCameraPreview();
+			await manager.StartCameraPreview(token);
+			await WaitUntilAsync(() => run.Reports.Snapshot().Count == 2, "The next session did not report its frame failure.", token);
+			manager.StopCameraPreview();
+		}, configureScenario: scenario => scenario.ThrowOnEveryFrame = true);
+	}
+#endif
+
+	[Fact]
+	public async Task NoFrameIsAnalyzedDuringOrAfterOnDetached()
+	{
+		await RunWithScenarioAsync(CameraFrameFormat.Gray8, async run =>
+		{
+			var (manager, scenario, token) = (run.Manager, run.Scenario, run.Token);
+			await run.PreviewStartedTask.WaitAsync(token);
+			await scenario.FrameTask.WaitAsync(token);
+
+			manager.StopCameraPreview();
+
+			Assert.Equal(1, scenario.DetachCount);
+			Assert.False(scenario.WasAnalyzingDuringDetach);
+			var countAfterStop = scenario.AnalyzedFrameCount;
+			await Task.Delay(500, token);
+			Assert.Equal(countAfterStop, scenario.AnalyzedFrameCount);
+		}, configureScenario: scenario => scenario.AnalysisDuration = TimeSpan.FromMilliseconds(200));
 	}
 
 #if ANDROID
@@ -56,8 +107,9 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 	public async Task RecordingDetachesAnalysisAndStoppingRecordingRestoresIt()
 	{
 		RequireVideoRecording();
-		await RunWithScenarioAsync(CameraFrameFormat.Gray8, async (manager, scenario, _, token) =>
+		await RunWithScenarioAsync(CameraFrameFormat.Gray8, async run =>
 		{
+			var (manager, scenario, token) = (run.Manager, run.Scenario, run.Token);
 			AssertFrame(await scenario.FrameTask.WaitAsync(token), CameraFrameFormat.Gray8);
 
 			using var recording = new MemoryStream();
@@ -82,8 +134,9 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 		DeviceTestCapabilities.Require(DeviceTestCapabilities.MicrophonePermission, microphoneStatus is AVFoundation.AVAuthorizationStatus.Authorized,
 			"Needs microphone permission to record without a prompt.");
 
-		await RunWithScenarioAsync(CameraFrameFormat.Gray8, async (manager, scenario, _, token) =>
+		await RunWithScenarioAsync(CameraFrameFormat.Gray8, async run =>
 		{
+			var (manager, scenario, token) = (run.Manager, run.Scenario, run.Token);
 			AssertFrame(await scenario.FrameTask.WaitAsync(token), CameraFrameFormat.Gray8);
 			using var recording = new MemoryStream();
 			await manager.StartVideoRecording(recording, token);
@@ -106,11 +159,14 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 	}
 #endif
 
-	async Task RunWithScenarioAsync(CameraFrameFormat format, Func<CameraManager, RecordingScenario, Task, CancellationToken, Task> verifyScenario,
-		bool includeRecordAudio = false)
+	async Task RunWithScenarioAsync(CameraFrameFormat format, Func<ScenarioRun, Task> verifyScenario,
+		bool includeRecordAudio = false, Action<RecordingScenario>? configureScenario = null)
 	{
 		SetupBuilder();
 		using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+		var scenario = new RecordingScenario { FrameFormat = format };
+		configureScenario?.Invoke(scenario);
+		var reports = new ScenarioReports();
 #if ANDROID
 		EnsureCameraPermissions(includeRecordAudio);
 		await RunWithSessionAsync(async session =>
@@ -118,22 +174,53 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 			await RequireCameraAsync(session.Provider, timeout.Token);
 			await session.ConnectAsync(timeout.Token).WaitAsync(timeout.Token);
 			Assert.True(session.LoadedCount > 0, "The camera preview did not start.");
-			var scenario = Assert.IsType<RecordingScenario>(session.View.Scenario);
-			await verifyScenario(session.Manager, scenario, Task.CompletedTask, timeout.Token);
-		}, createView: () => new CameraView { Scenario = new RecordingScenario { PreferredFormat = format } });
+			Assert.Same(scenario, session.View.Scenario);
+			await verifyScenario(new(session.Manager, scenario, Task.CompletedTask, reports, timeout.Token));
+		}, createView: () =>
+		{
+			var view = new CameraView { Scenario = scenario };
+			view.ErrorOccurred += reports.Record;
+			return view;
+		});
 #else
 		await InvokeOnMainThreadAsync(async () =>
 		{
-			var scenario = new RecordingScenario { PreferredFormat = format };
 			using var view = new CameraView { Scenario = scenario };
+			view.ErrorOccurred += reports.Record;
 			using var provider = new CameraProvider();
 			await RequireCameraAsync(provider, timeout.Token);
 			var previewStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			using var manager = new CameraManager(MauiContext, view, provider, () => previewStarted.TrySetResult());
 			manager.CreatePlatformView();
 			await manager.ConnectCamera(timeout.Token);
-			await verifyScenario(manager, scenario, previewStarted.Task, timeout.Token);
+			await verifyScenario(new(manager, scenario, previewStarted.Task, reports, timeout.Token));
 		});
+#endif
+	}
+
+	static async Task WaitUntilAsync(Func<bool> condition, string message, CancellationToken token)
+	{
+		while (!condition())
+		{
+			try
+			{
+				await Task.Delay(50, token);
+			}
+			catch (OperationCanceledException)
+			{
+				throw new Xunit.Sdk.XunitException(message);
+			}
+		}
+	}
+
+	static void AssertTimestampsAndRotation(IReadOnlyList<FrameDetails> frames)
+	{
+		var gaps = frames.Zip(frames.Skip(1), static (previous, next) => next.Timestamp - previous.Timestamp).Order().ToArray();
+		var medianGap = gaps[gaps.Length / 2];
+		Assert.InRange(medianGap, TimeSpan.FromMilliseconds(5), TimeSpan.FromSeconds(2));
+		Assert.All(frames, static frame => Assert.True(Enum.IsDefined(frame.Rotation)));
+#if MACCATALYST || WINDOWS
+		Assert.All(frames, static frame => AotSafeAssert.Equal(CameraFrameRotation.None, frame.Rotation));
 #endif
 	}
 
@@ -156,13 +243,62 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 		Assert.Equal((frame.Height - 1) * frame.RowStride + frame.RowLength, frame.PixelLength);
 	}
 
+	sealed record ScenarioRun(CameraManager Manager, RecordingScenario Scenario, Task PreviewStartedTask, ScenarioReports Reports, CancellationToken Token);
+
+	sealed class ScenarioReports
+	{
+		readonly List<ScenarioReport> reports = [];
+
+		public IReadOnlyList<ScenarioReport> Snapshot()
+		{
+			lock (reports)
+			{
+				return [.. reports];
+			}
+		}
+
+		public void Record(object? sender, ErrorOccurredEventArgs e)
+		{
+			lock (reports)
+			{
+				reports.Add(new(e.Exception, MainThread.IsMainThread));
+			}
+		}
+	}
+
+	readonly record struct ScenarioReport(Exception Exception, bool IsMainThread);
+
 	sealed partial class RecordingScenario : FrameAnalysisCameraScenario
 	{
+		readonly List<FrameDetails> frames = [];
 		TaskCompletionSource<FrameDetails> frameSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		int isAnalyzingFrame;
+		int analyzedFrameCount;
 
 		public Task<FrameDetails> FrameTask => Volatile.Read(ref frameSource).Task;
 		public int AttachCount { get; private set; }
 		public int DetachCount { get; private set; }
+		public int AnalyzedFrameCount => Volatile.Read(ref analyzedFrameCount);
+		public bool ThrowOnAttached { get; set; }
+		public bool ThrowOnEveryFrame { get; set; }
+		public TimeSpan AnalysisDuration { get; set; }
+		public bool WasAnalyzingDuringDetach { get; private set; }
+
+		public async Task<IReadOnlyList<FrameDetails>> WaitForFramesAsync(int count, CancellationToken token)
+		{
+			while (true)
+			{
+				lock (frames)
+				{
+					if (frames.Count >= count)
+					{
+						return [.. frames];
+					}
+				}
+
+				await Task.Delay(50, token);
+			}
+		}
 
 #if IOS || MACCATALYST
 		public Task<FrameDetails> WaitForNextFrameAsync(CancellationToken token)
@@ -173,20 +309,59 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 		}
 #endif
 
-		public override void OnAttached()
+		protected override void OnAttached()
 		{
 			AttachCount++;
 			Volatile.Write(ref frameSource, new(TaskCreationOptions.RunContinuationsAsynchronously));
+			lock (frames)
+			{
+				frames.Clear();
+			}
+
+			if (ThrowOnAttached)
+			{
+				throw new InvalidOperationException("Test OnAttached failure.");
+			}
 		}
 
-		public override void OnDetached() => DetachCount++;
-
-		public override void OnFrameReceived(CameraFrame frame)
+		protected override void OnDetached()
 		{
-			Volatile.Read(ref frameSource).TrySetResult(new(frame.Format, frame.Width, frame.Height, frame.RowStride,
-				frame.GetRow(frame.Height - 1).Length, frame.Pixels.Length));
+			WasAnalyzingDuringDetach = Volatile.Read(ref isAnalyzingFrame) != 0;
+			DetachCount++;
+		}
+
+		public override void AnalyzeFrame(CameraFrame frame)
+		{
+			Volatile.Write(ref isAnalyzingFrame, 1);
+			try
+			{
+				if (ThrowOnEveryFrame)
+				{
+					throw new InvalidOperationException("Test AnalyzeFrame failure.");
+				}
+
+				var details = new FrameDetails(frame.Format, frame.Width, frame.Height, frame.RowStride,
+					frame.GetRow(frame.Height - 1).Length, frame.Pixels.Length, frame.Rotation, frame.Timestamp);
+				lock (frames)
+				{
+					frames.Add(details);
+				}
+
+				Volatile.Read(ref frameSource).TrySetResult(details);
+				if (AnalysisDuration > TimeSpan.Zero)
+				{
+					Thread.Sleep(AnalysisDuration);
+				}
+
+				Interlocked.Increment(ref analyzedFrameCount);
+			}
+			finally
+			{
+				Volatile.Write(ref isAnalyzingFrame, 0);
+			}
 		}
 	}
 
-	readonly record struct FrameDetails(CameraFrameFormat Format, int Width, int Height, int RowStride, int RowLength, int PixelLength);
+	readonly record struct FrameDetails(CameraFrameFormat Format, int Width, int Height, int RowStride, int RowLength, int PixelLength,
+		CameraFrameRotation Rotation, TimeSpan Timestamp);
 }
