@@ -39,6 +39,9 @@ public static class DeviceTestCapabilities
 	/// <summary>Android: an on-device speech recognition service that answers and has a language installed.</summary>
 	public const string OnDeviceSpeech = nameof(OnDeviceSpeech);
 
+	/// <summary>Android, iOS and Mac Catalyst: the platform's online speech recognition service, which the online <c>SpeechToTextFromStream</c> tests send their audio to; CI declares it missing because device tests on CI use no network.</summary>
+	public const string OnlineSpeechRecognition = nameof(OnlineSpeechRecognition);
+
 	/// <summary>iOS and Mac Catalyst: the app has the camera permission, which the CI grants before the run.</summary>
 	public const string CameraPermission = nameof(CameraPermission);
 

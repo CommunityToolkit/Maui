@@ -153,6 +153,36 @@ The four NuGet packages must stay fully trim-safe and NativeAOT-safe. Every `IL2
 
 ## Contributing Code - Best Practices
 
+### Mark OS-version limits with [SupportedOSPlatform]
+
+When a feature needs a newer OS version than the library's minimum for that platform, mark its public API with `[SupportedOSPlatform("<platform><version>")]`. The platform compatibility analyzer (CA1416) then warns developers whose apps target older versions at build time, instead of failing at run time. For example, `RecognizeAsync` reads audio from a file on Android only from Android 13, so every public way to call it carries `[SupportedOSPlatform("android33.0")]`.
+
+* **Cover every way in:** interface members, static wrappers, implementation classes and extension methods, with the same version as the runtime check.
+* **Spell it in lowercase,** `<platform><version>` as in Microsoft's documentation (`android33.0`, `ios17.0`). The analyzer ignores case, so older capitalized spellings still work.
+* **On a shared declaration, put a single-platform attribute under that platform's `#if`:**
+
+  ```csharp
+  #if ANDROID
+  	[SupportedOSPlatform("android33.0")]
+  #endif
+  	Task<SpeechToTextResult> RecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken = default);
+  ```
+
+  A `[SupportedOSPlatform]` list makes the API unsupported on every platform it does not name, so an unconditional Android attribute would also warn iOS, Mac Catalyst and Windows callers. Don't copy the full platform list that `FileSaver` and `FolderPicker` use for a limit that applies to one platform.
+* **Keep the runtime check and the documented failure,** because callers can suppress the warning: `OperatingSystem.IsAndroidVersionAtLeast(33)` and the `FeatureNotSupportedException` that the API documents (`RecognizeAsync` returns it in a failed `SpeechToTextResult`).
+* **State the minimum in the XML docs.**
+* **Add no CA1416 warning and no suppression** in library or Sample code. Guard the call instead. The analyzer does not accept the early return `if (OperatingSystem.IsAndroid() && !OperatingSystem.IsAndroidVersionAtLeast(33)) return;`. Put the version check on its own under `#if ANDROID` instead:
+
+  ```csharp
+  #if ANDROID
+  	if (!OperatingSystem.IsAndroidVersionAtLeast(33))
+  	{
+  		return;
+  	}
+  #endif
+  ```
+* **Test both sides of the version** where an emulator or device exists.
+
 ### Code Formatting
 
 To format your code, run `eng/format.ps1`. It runs [`dotnet format`](https://learn.microsoft.com/dotnet/core/tools/dotnet-format) on the samples solution, which includes every project in this repository:
