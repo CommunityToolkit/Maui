@@ -517,6 +517,7 @@ public sealed class CapturingLoggerFactory : ILoggerFactory
 {
 	readonly object gate = new();
 	readonly List<(LogLevel Level, string Category, string Message)> entries = [];
+	readonly List<Exception?> exceptions = [];
 
 	public IReadOnlyList<(LogLevel Level, string Category, string Message)> Entries
 	{
@@ -530,6 +531,18 @@ public sealed class CapturingLoggerFactory : ILoggerFactory
 	}
 
 	public IReadOnlyList<string> Messages => [.. Entries.Select(entry => entry.Message)];
+
+	/// <summary>The exception of each entry of <see cref="Entries"/>, at the same index.</summary>
+	public IReadOnlyList<Exception?> Exceptions
+	{
+		get
+		{
+			lock (gate)
+			{
+				return exceptions.ToArray();
+			}
+		}
+	}
 
 	public ILogger CreateLogger(string categoryName) => new CapturingLogger(this, categoryName);
 
@@ -552,6 +565,7 @@ public sealed class CapturingLoggerFactory : ILoggerFactory
 			lock (factory.gate)
 			{
 				factory.entries.Add((logLevel, category, formatter(state, exception)));
+				factory.exceptions.Add(exception);
 			}
 		}
 	}

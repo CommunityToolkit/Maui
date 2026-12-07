@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Maui.ApplicationModel;
 using Windows.Globalization;
@@ -15,6 +14,9 @@ public sealed partial class SpeechToTextImplementation
 	string recognitionText = string.Empty;
 	SpeechRecognizer? speechRecognizer;
 	SpeechToTextOptions? speechToTextOptions;
+
+	// A session that ends by itself leaves its recognizer stored until the next start or stop releases it
+	bool didListeningSessionComplete;
 
 	// Initialize stores the lifetime before the recognizer, and a stop reads the recognizer before the lifetime, so a stop that sees a recognizer also
 	// sees its lifetime: releasing it through an older lifetime would close it while it compiles
@@ -36,11 +38,18 @@ public sealed partial class SpeechToTextImplementation
 		}
 	}
 
+	// CurrentState stays Stopped while a session starts: the recognizer is Idle while it compiles its constraints and opens the session
+	bool HasUnfinishedListeningSession => Volatile.Read(ref speechRecognizer) is not null && !Volatile.Read(ref didListeningSessionComplete);
+
 	/// <inheritdoc />
 	public async ValueTask DisposeAsync()
 	{
 		await StopRecording(CancellationToken.None);
 	}
+
+	// Windows.Media.SpeechRecognition listens to the capture device only, so a stream is recognized offline with System.Speech
+	Task<SpeechToTextResult> InternalRecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken) =>
+		WindowsFileSpeechRecognition.RecognizeAsync(stream, options, OnRecognitionResultUpdated, cancellationToken);
 
 	async Task InternalStartListeningAsync(SpeechToTextOptions options, CancellationToken cancellationToken)
 	{
@@ -87,6 +96,8 @@ public sealed partial class SpeechToTextImplementation
 
 	void OnCompleted(SpeechContinuousRecognitionSession sender, SpeechContinuousRecognitionCompletedEventArgs args)
 	{
+		Volatile.Write(ref didListeningSessionComplete, true);
+
 		switch (args.Status)
 		{
 			case SpeechRecognitionResultStatus.Success:
@@ -174,6 +185,7 @@ public sealed partial class SpeechToTextImplementation
 	{
 		speechToTextOptions = options;
 		recognitionText = string.Empty;
+		Volatile.Write(ref didListeningSessionComplete, false);
 		var lifetime = speechRecognizerLifetime = new SpeechRecognizerLifetime();
 		var recognizer = new SpeechRecognizer(new Language(options.Culture.IetfLanguageTag));
 		Volatile.Write(ref speechRecognizer, recognizer);

@@ -50,6 +50,11 @@ CommunityToolkit.Maui.DeviceTests/
   `Behaviors/StatusBar`); helpers that tests of several folders use are at the app root (`VisualBehaviorHelpers.cs`).
   Files added under `Resources/Images` and `Resources/Raw` are packaged without editing the `.csproj`. Keep assets small and
   local: tests never use the network.
+- **Speech fixtures** (`Resources/Raw/speech`) are cut from the public-domain LibriVox recording of *Walden* by Henry David Thoreau, read by Nick Bulka, section 05 "Economy (Part 5)" (https://librivox.org/walden-version-2-by-henry-david-thoreau/, https://archive.org/details/walden_version_2_nb_1501_librivox).
+  - `short-speech-16k-mono.wav`: 7 s, "This LibriVox recording is in the public domain. Walden, by Henry David Thoreau.", 16 kHz mono 16-bit PCM.
+  - `short-speech-aac.m4a`: the same clip as mono AAC, 22.05 kHz, 32 kbps.
+  - `short-speech.mp3`: the same clip as MP3 (MPEG-2 Layer III, 16 kHz, 64 kbps).
+  - `long-speech-aac.m4a`: 80 s, the first 74 s of the section, a 1 s pause, then its closing "End of chapter one, part five.", as mono AAC, 22.05 kHz, 32 kbps.
 - **MediaElement and Camera apps.** Their implementations are almost entirely platform code (one `MediaManager` and one `CameraManager`
   per platform), so their tests are classes per platform and concern in one folder per platform, for example
   `MediaManagerPlaybackAndroidTests`, `MediaManagerPlaybackAppleTests` and `MediaManagerPlaybackWindowsTests`, rather than one feature
@@ -223,7 +228,8 @@ previous values with `StaticPropertySnapshot` and restores them when the test en
   v2 only discovers collection definitions in the test assembly, so the app declares this one in
   `DisableParallelizationCollection.cs`.
 - **`[Collection(TestCollections.PermanentAndroidGrants)]`** (Android only) is for the classes that derive from
-  `CameraAndroidTestBase`: their tests grant CAMERA and RECORD_AUDIO with `pm grant`, and the app keeps a grant until XHarness
+  `CameraAndroidTestBase` and for `SpeechToTextFromStreamTests`: their tests grant CAMERA and RECORD_AUDIO with `pm grant`
+  (`AndroidRuntimePermissions.EnsureGranted`), and the app keeps a grant until XHarness
   uninstalls it, because revoking one kills the process. `PermanentGrantsLastOrderer`, an assembly-level
   `TestCollectionOrderer`, runs this collection after every other one, so the SpeechToText tests that need RECORD_AUDIO denied run
   first. The base class's constructor fails a test whose class forgot the attribute. When the cleanup of such a test finds a camera that

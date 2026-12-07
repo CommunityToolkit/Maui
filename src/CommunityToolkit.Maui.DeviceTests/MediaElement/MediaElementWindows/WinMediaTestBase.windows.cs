@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Concurrent;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Handlers;
@@ -73,6 +74,20 @@ public sealed class WinMediaFinalizerProbeView(MediaPlayerElement mediaPlayerEle
 }
 
 public sealed record WinMediaManagerFixture(WinMediaManager Manager, MediaElement View, MediaPlayerElement? Element, MediaPlayer? Player, WinMediaDispatcher? Dispatcher = null);
+
+// MediaElement holds its handlers' targets weakly (WeakEventManager), so a lambda only the event references can be collected before MediaFailed.
+public sealed class WinMediaFailureRecorder : IEnumerable<MediaFailedEventArgs>
+{
+	readonly ConcurrentQueue<MediaFailedEventArgs> failures = new();
+
+	public WinMediaFailureRecorder(MediaElement view) => view.MediaFailed += OnMediaFailed;
+
+	public IEnumerator<MediaFailedEventArgs> GetEnumerator() => failures.GetEnumerator();
+
+	IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+	void OnMediaFailed(object? sender, MediaFailedEventArgs e) => failures.Enqueue(e);
+}
 
 public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 {
@@ -230,12 +245,7 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 
 	protected static Task FlushDispatcherAsync() => InvokeOnMainThreadAsync(static () => { });
 
-	protected static ConcurrentQueue<MediaFailedEventArgs> RecordFailures(MediaElement view)
-	{
-		var failures = new ConcurrentQueue<MediaFailedEventArgs>();
-		view.MediaFailed += (_, e) => failures.Enqueue(e);
-		return failures;
-	}
+	protected static WinMediaFailureRecorder RecordFailures(MediaElement view) => new(view);
 
 	protected static void AssertReportsTheExceptionOfTheHandler(IEnumerable<MediaFailedEventArgs> failures, WinMediaLoggerFactory loggerFactory, Exception handlerException)
 	{

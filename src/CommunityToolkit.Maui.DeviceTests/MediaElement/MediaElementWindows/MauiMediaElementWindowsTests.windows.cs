@@ -427,6 +427,8 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 
 		public IReadOnlyList<Popup> OpenPopups => Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(element.XamlRoot);
 
+		public CustomTransportControls Controls => Assert.IsType<CustomTransportControls>(element.TransportControls);
+
 		// The element's window is a plain WinUI window, so no application window shows the element and MauiMediaElement falls back to the first window's
 		// page (Application.Current.Windows.FirstOrDefault()?.Page): a fake application whose only window shows our page is current while the click runs.
 		public void Click()
@@ -451,6 +453,27 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 
 		public Task WaitForPresenterAsync(Func<AppWindowPresenterKind, bool> predicate, string message) =>
 			AssertionExtensions.AssertEventually(() => predicate(appWindow.Presenter.Kind), 5000, 50, message);
+
+		// Once the template is applied, OnTemplateLoaded has subscribed MauiMediaElement to the template's own FullWindowButton
+		public async Task ShowTheFullWindowButtonAsync()
+		{
+			element.AreTransportControlsEnabled = true;
+			await AssertionExtensions.AssertEventually(() => Controls.FullScreenButton.Name == "FullWindowButton", 5000, 50, "The FullWindowButton of the template was never found.");
+		}
+
+		public void AssertTheButtonOffersToEnterFullScreen(string when) =>
+			Assert.True(Controls.FullScreenButton.Icon is Microsoft.UI.Xaml.Controls.FontIcon { Glyph: "\uE740" }, $"{when}, the button does not show the full-window glyph: {DescribeButtonIcon()}.");
+
+		public void AssertTheButtonOffersToLeaveFullScreen(string when) =>
+			Assert.True(Controls.FullScreenButton.Icon is Microsoft.UI.Xaml.Controls.SymbolIcon { Symbol: Microsoft.UI.Xaml.Controls.Symbol.BackToWindow }, $"{when}, the button does not show BackToWindow: {DescribeButtonIcon()}.");
+
+		string DescribeButtonIcon() => Controls.FullScreenButton.Icon switch
+		{
+			Microsoft.UI.Xaml.Controls.FontIcon fontIcon => $"FontIcon {(int)fontIcon.Glyph.FirstOrDefault():X4}",
+			Microsoft.UI.Xaml.Controls.SymbolIcon symbolIcon => $"SymbolIcon {symbolIcon.Symbol}",
+			null => "no icon",
+			var icon => icon.GetType().Name
+		};
 	}
 
 	// The full-screen click finds the window that shows the element by the platform view of each window's handler, so the other members do nothing.
@@ -700,6 +723,59 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 			{
 				runnerAppWindow.SetPresenter(runnerKind);
 			}
+		}));
+	}
+
+	// The window can leave full screen without the button (F11, the app), while the element stays shown full screen in its popup. The button
+	// then puts the window back in full screen and the element stays where it is: the button must keep offering to leave full screen.
+	// Catches: the button flipping its icon on every click, whatever the click did, so that it offered to enter a full screen the element was in.
+	[Fact]
+	public async Task FullScreenButtonOffersToLeaveFullScreenWhileTheElementIsShownFullScreen()
+	{
+		await RunFullScreenScenarioAsync(context => RunAgainstTheRunnerPageAsync(async (_, _) =>
+		{
+			var windowedKind = context.AppWindow.Presenter.Kind;
+			await context.ShowTheFullWindowButtonAsync();
+			context.AssertTheButtonOffersToEnterFullScreen("Before the first click");
+
+			WinMediaAutomation.Invoke(context.Controls.FullScreenButton);
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "Clicking the FullWindowButton did not enter full screen.");
+			context.AssertTheButtonOffersToLeaveFullScreen("Once the element is shown full screen");
+
+			context.AppWindow.SetPresenter(AppWindowPresenterKind.Default);
+			await context.WaitForPresenterAsync(kind => kind == windowedKind, "The window did not leave full screen.");
+			context.AssertTheButtonOffersToLeaveFullScreen("Once the window left full screen without the button");
+
+			WinMediaAutomation.Invoke(context.Controls.FullScreenButton);
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "Clicking the FullWindowButton did not enter full screen again.");
+			Assert.Same(context.Popup, Assert.Single(context.OpenPopups));
+			context.AssertTheButtonOffersToLeaveFullScreen("Once the button put the window back in full screen");
+
+			WinMediaAutomation.Invoke(context.Controls.FullScreenButton);
+			await context.WaitForPresenterAsync(kind => kind == windowedKind, "Clicking the FullWindowButton again did not leave full screen.");
+			Assert.Same(context.Element, Assert.Single(context.View.Children));
+			context.AssertTheButtonOffersToEnterFullScreen("Once the element left full screen");
+		}));
+	}
+
+	// The window can enter full screen without the button (F11, the app). The button then only takes the window out of it: the element was
+	// never shown full screen, and the button must keep offering to enter full screen.
+	// Catches: the button flipping its icon on every click, so that it offered to leave a full screen the element was never shown in.
+	[Fact]
+	public async Task FullScreenButtonOffersToEnterFullScreenAfterItLeftAFullScreenItDidNotStart()
+	{
+		await RunFullScreenScenarioAsync(context => RunAgainstTheRunnerPageAsync(async (_, _) =>
+		{
+			var windowedKind = context.AppWindow.Presenter.Kind;
+			await context.ShowTheFullWindowButtonAsync();
+			context.AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
+			context.AssertTheButtonOffersToEnterFullScreen("While the window is in a full screen the button did not start");
+
+			WinMediaAutomation.Invoke(context.Controls.FullScreenButton);
+			await context.WaitForPresenterAsync(kind => kind == windowedKind, "Clicking the FullWindowButton did not leave full screen.");
+			Assert.Same(context.Element, Assert.Single(context.View.Children));
+			context.AssertTheButtonOffersToEnterFullScreen("Once the button took the window out of full screen");
 		}));
 	}
 }
