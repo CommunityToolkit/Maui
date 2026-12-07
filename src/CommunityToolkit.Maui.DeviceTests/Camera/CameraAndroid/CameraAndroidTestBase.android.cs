@@ -104,47 +104,8 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 
 	protected IReadOnlyList<Exception> UnhandledAsyncVoidExceptions => asyncVoidGuard.Snapshot();
 
-	protected static bool IsPermissionGranted(string permission) =>
-		AppContext.CheckSelfPermission(permission) == Permission.Granted;
-
-	// Revoking a runtime permission kills the app process, so tests never revoke: the permissions stay granted until XHarness
-	// uninstalls the app. Tests that need a denied permission use a Context whose permission checks are denied instead.
-	protected static void EnsureCameraPermissions(bool includeRecordAudio = false)
-	{
-		string[] permissions = includeRecordAudio ? [CameraPermission, RecordAudioPermission] : [CameraPermission];
-
-		foreach (var permission in permissions.Where(permission => !IsPermissionGranted(permission)))
-		{
-			TryGrantPermission(permission);
-		}
-
-		Skip.IfNot(permissions.All(IsPermissionGranted),
-			$"The app does not have {string.Join(" and ", permissions)} and the instrumentation could not grant it (start the tests through eng/devices/android.ps1, or grant it in the app settings).");
-	}
-
-	static void TryGrantPermission(string permission)
-	{
-		try
-		{
-			_ = RunShellCommand($"pm grant {AppContext.PackageName} {permission}");
-		}
-		catch (Exception ex)
-		{
-			Android.Util.Log.Warn("CameraAndroidTests", $"Could not grant {permission}: {ex.Message}");
-		}
-	}
-
-	// The instrumentation's UiAutomation has the identity of the adb shell; AndroidX's GrantPermissionRule grants permissions the same way.
-	static string RunShellCommand(string command)
-	{
-		var uiAutomation = MauiTestInstrumentation.Current?.UiAutomation
-			?? throw new InvalidOperationException("The app was not started by an instrumentation, so it has no UiAutomation to run shell commands.");
-
-		using var descriptor = uiAutomation.ExecuteShellCommand(command);
-		using var stream = new Android.Runtime.InputStreamInvoker(new Android.OS.ParcelFileDescriptor.AutoCloseInputStream(descriptor));
-		using var reader = new StreamReader(stream);
-		return reader.ReadToEnd();
-	}
+	protected static void EnsureCameraPermissions(bool includeRecordAudio = false) =>
+		AndroidRuntimePermissions.EnsureGranted(includeRecordAudio ? [CameraPermission, RecordAudioPermission] : [CameraPermission]);
 
 	// The accelerometer connections that OrientationEventListener.enable registers (and disable removes) appear in dumpsys sensorservice
 	// as "android.view.OrientationEventListener | WakeLockRefCount 0 | uid 10216 | ...".
@@ -153,7 +114,7 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 		string dump;
 		try
 		{
-			dump = await Task.Run(() => RunShellCommand("dumpsys sensorservice"));
+			dump = await Task.Run(() => AndroidRuntimePermissions.RunShellCommand("dumpsys sensorservice"));
 		}
 		catch (InvalidOperationException ex)
 		{
@@ -428,24 +389,36 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 		}
 	}
 
-	// Waiting only for STREAMING could return before the rebind took effect, while the PreviewView still reports the stream of the
+	// Waiting for the state to read STREAMING could return before the rebind took effect, while the PreviewView still reports the stream of the
 	// old session. Must be called on the UI thread: LiveData observers are added there.
-	protected static async Task RunAndWaitForANewPreviewStreamAsync(PreviewView previewView, Func<Task> action)
+	protected async Task RunAndWaitForANewPreviewStreamAsync(PreviewView previewView, Func<Task> action)
 	{
-		var states = new LiveDataRecorder(previewView.PreviewStreamState!);
+		var streamStates = new LiveDataRecorder(previewView.PreviewStreamState!);
+		var stateCountBeforeTheAction = streamStates.Values.Count;
+
+		// CameraX posts the stream states with LiveData.postValue, which drops an IDLE when STREAMING is posted before the UI thread delivers
+		// it (1-2 ms apart when a rebind keeps the camera device open). CameraX posts STREAMING only after an IDLE of the same stream.
+		bool HasANewStreamStarted() => streamStates.Values.Skip(stateCountBeforeTheAction).Contains("STREAMING");
+
 		try
 		{
 			await action();
-			await AssertionExtensions.AssertEventually(() =>
+			try
 			{
-				var values = states.Values.ToList();
-				var idle = values.IndexOf("IDLE");
-				return idle >= 0 && values.Skip(idle + 1).Contains("STREAMING");
-			}, 30000, 50, $"The preview did not restart its stream (stream states: {string.Join(", ", states.Values)}).");
+				await AssertionExtensions.AssertEventually(HasANewStreamStarted, 30000, 50, "The preview did not restart its stream.");
+			}
+			catch (Xunit.Sdk.XunitException)
+			{
+				throw new Xunit.Sdk.XunitException($"The preview did not restart its stream (stream states delivered since the recorder subscribed: {string.Join(", ", streamStates.Values)}).");
+			}
+
+			// A dropped IDLE leaves STREAMING to the task that the IDLE post queued, which can run before the zoom and torch resets that
+			// CameraX posted when it detached the use cases.
+			await SettleUiThreadAsync();
 		}
 		finally
 		{
-			states.Stop();
+			streamStates.Stop();
 		}
 	}
 

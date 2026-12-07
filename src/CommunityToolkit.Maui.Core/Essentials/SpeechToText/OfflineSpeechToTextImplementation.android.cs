@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Runtime.Versioning;
 using Android.Content;
 using Android.OS;
@@ -15,11 +16,17 @@ namespace CommunityToolkit.Maui.Media;
 /// <inheritdoc />
 public sealed partial class OfflineSpeechToTextImplementation
 {
+	const int maxKeptStreamRecognizers = 2;
+	static readonly TimeSpan stoppedSessionOutcomeTimeout = TimeSpan.FromSeconds(10);
+
 	SpeechRecognizer? speechRecognizer;
 	SpeechRecognitionListener? listener;
 
-	// The recognizers of replaced sessions are destroyed once a newer session is in progress or ended (see SetPreviousSessionAside)
+	// The recognizers of replaced sessions are destroyed once a newer session is in progress or ended (see SetPreviousSessionAside).
+	// The recognizers of recognized streams have no listener: they are destroyed the same way, or when the instance has been idle for a while (see ScheduleIdleRelease).
 	readonly List<(SpeechRecognizer Recognizer, SpeechRecognitionListener? Listener)> replacedSessions = [];
+
+	int idleReleaseGeneration;
 
 	// The outcome (onResults or onError) of a session also arrives after StopListening, and only the first one is reported
 	enum RecognitionPhase
@@ -84,10 +91,10 @@ public sealed partial class OfflineSpeechToTextImplementation
 		return intent;
 	}
 
+	[SupportedOSPlatformGuard("android34.0")]
 	static bool IsSpeechRecognitionAvailable() => OperatingSystem.IsAndroidVersionAtLeast(34) && SpeechRecognizer.IsOnDeviceRecognitionAvailable(Application.Context);
 
 	[MemberNotNull(nameof(speechRecognizer), nameof(listener))]
-	[SupportedOSPlatform("Android34.0")]
 	async Task InternalStartListening(SpeechToTextOptions options, CancellationToken token = default)
 	{
 		if (!IsSpeechRecognitionAvailable())
@@ -114,9 +121,9 @@ public sealed partial class OfflineSpeechToTextImplementation
 
 		try
 		{
-			var recognitionSupportTask = new TaskCompletionSource<RecognitionSupport>();
-			recognizer.CheckRecognitionSupport(recognizerIntent, new Executor(), new RecognitionSupportCallback(recognitionSupportTask));
-			var recognitionSupportResult = await recognitionSupportTask.Task.WaitAsync(startCancellation.Token);
+			var recognitionSupportSource = new TaskCompletionSource<RecognitionSupport>();
+			recognizer.CheckRecognitionSupport(recognizerIntent, new Executor(), new RecognitionSupportCallback(recognitionSupportSource));
+			var recognitionSupportResult = await recognitionSupportSource.Task.WaitAsync(startCancellation.Token);
 
 			// The model download is not triggered for a session that ended while the start waited
 			if (recognitionListener.Phase is RecognitionPhase.Starting && !recognitionSupportResult.InstalledOnDeviceLanguages.Contains(options.Culture.Name))
@@ -126,9 +133,9 @@ public sealed partial class OfflineSpeechToTextImplementation
 					throw new NotSupportedException($"Culture '{options.Culture.Name}' is not supported");
 				}
 
-				var downloadLanguageTask = new TaskCompletionSource();
-				recognizer.TriggerModelDownload(recognizerIntent, new Executor(), new ModelDownloadListener(downloadLanguageTask));
-				await downloadLanguageTask.Task.WaitAsync(startCancellation.Token);
+				var downloadLanguageSource = new TaskCompletionSource();
+				recognizer.TriggerModelDownload(recognizerIntent, new Executor(), new ModelDownloadListener(downloadLanguageSource));
+				await downloadLanguageSource.Task.WaitAsync(startCancellation.Token);
 			}
 		}
 		catch (System.OperationCanceledException) when (recognitionListener.Phase is RecognitionPhase.Ended && !token.IsCancellationRequested)
@@ -149,6 +156,46 @@ public sealed partial class OfflineSpeechToTextImplementation
 		recognizer.SetRecognitionListener(recognitionListener);
 		recognizer.StartListening(recognizerIntent);
 		recognitionListener.Phase = RecognitionPhase.Listening;
+	}
+
+	async Task<SpeechToTextResult> InternalRecognizeAsync(System.IO.Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken)
+	{
+		try
+		{
+			await WaitForTheStoppedSessionToEndAsync(cancellationToken).ConfigureAwait(false);
+			return await AndroidFileSpeechRecognition.RecognizeAsync(stream, options, shouldRecognizeOnDevice: true, OnRecognitionResultUpdated, KeepStreamRecognizer, ReleaseReplacedSessions, cancellationToken).ConfigureAwait(false);
+		}
+		finally
+		{
+			await MainThread.InvokeOnMainThreadAsync(ScheduleIdleRelease).ConfigureAwait(false);
+		}
+	}
+
+	// The recognition service runs one session per app (Android 13: the system's RemoteSpeechRecognitionService; Android 14+: the service's capacity),
+	// and a stopped session holds it until its outcome: a stream's session started before that is rejected as busy.
+	async Task WaitForTheStoppedSessionToEndAsync(CancellationToken cancellationToken)
+	{
+		var stoppedListener = await MainThread.InvokeOnMainThreadAsync(() => listener?.Phase is RecognitionPhase.Stopping ? listener : null).ConfigureAwait(false);
+		if (stoppedListener is null)
+		{
+			return;
+		}
+
+		try
+		{
+			await stoppedListener.SessionEndedTask.WaitAsync(stoppedSessionOutcomeTimeout, cancellationToken).ConfigureAwait(false);
+		}
+		catch (System.TimeoutException)
+		{
+			// A stopped session whose outcome never arrives is replaced, as StartListenAsync replaces it
+			await MainThread.InvokeOnMainThreadAsync(() =>
+			{
+				if (ReferenceEquals(stoppedListener, listener) && stoppedListener.Phase is RecognitionPhase.Stopping)
+				{
+					SetPreviousSessionAside();
+				}
+			}).ConfigureAwait(false);
+		}
 	}
 
 	void HandleListenerError(SpeechRecognizerError error)
@@ -196,6 +243,16 @@ public sealed partial class OfflineSpeechToTextImplementation
 		// its recognizer are released with the next session or by DisposeAsync). A session started from the outcome has set this one aside instead.
 		if (ReferenceEquals(endedListener, listener))
 		{
+			// A stream's session that starts right after the last recognizer was destroyed is unbound by Android 14 and later (see SetPreviousSessionAside),
+			// so the ended session is released with the stream's recognizers instead
+			if (streamRecognitionTracker.IsRecognizingStream && speechRecognizer is not null)
+			{
+				replacedSessions.Add((speechRecognizer, endedListener));
+				speechRecognizer = null;
+				listener = null;
+				return;
+			}
+
 			speechRecognizer?.Destroy();
 			ReleaseReplacedSessions();
 		}
@@ -233,6 +290,45 @@ public sealed partial class OfflineSpeechToTextImplementation
 		}
 	}
 
+	// A stream's recognizer is kept instead of destroyed: Android unbinds the connection to the recognition service when the last recognizer is destroyed,
+	// also under a session that has just connected to it, so the next session releases it once it is in progress (see OnRecognitionSessionInProgress)
+	void KeepStreamRecognizer(SpeechRecognizer recognizer)
+	{
+		// A recognizer that reaches this limit had no callback other than an error, so the service no longer holds it: destroying it is what the end of its stream would have done
+		if (replacedSessions.Count(session => session.Listener is null) >= maxKeptStreamRecognizers)
+		{
+			ReleaseSession(recognizer, null);
+			return;
+		}
+
+		replacedSessions.Add((recognizer, null));
+	}
+
+	void ScheduleIdleRelease()
+	{
+		if (replacedSessions.Count is 0)
+		{
+			return;
+		}
+
+		var generation = ++idleReleaseGeneration;
+		AndroidFileSpeechRecognition.PostAfterIdleReleaseDelay(() => ReleaseReplacedSessionsWhenIdle(generation));
+	}
+
+	// A session or a stream that is starting may not be registered with the recognition service yet: releasing the kept recognizers then could
+	// unbind the connection under it (see SetPreviousSessionAside), so they stay until that session releases them
+	void ReleaseReplacedSessionsWhenIdle(int generation)
+	{
+		if (generation != idleReleaseGeneration
+			|| streamRecognitionTracker.IsRecognizingStream
+			|| listener?.Phase is RecognitionPhase.Starting or RecognitionPhase.Listening or RecognitionPhase.Stopping)
+		{
+			return;
+		}
+
+		ReleaseReplacedSessions();
+	}
+
 	void ReleaseReplacedSessions()
 	{
 		foreach (var (recognizer, recognitionListener) in replacedSessions)
@@ -267,11 +363,26 @@ public sealed partial class OfflineSpeechToTextImplementation
 
 	class SpeechRecognitionListener(OfflineSpeechToTextImplementation speechToText) : Java.Lang.Object, IRecognitionListener
 	{
+		readonly TaskCompletionSource sessionEndedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
 		public required Action<SpeechRecognizerError> Error { get; init; }
 		public required Action<string> PartialResults { get; init; }
 		public required Action<string> Results { get; init; }
 
-		public RecognitionPhase Phase { get; set; }
+		public RecognitionPhase Phase
+		{
+			get;
+			set
+			{
+				field = value;
+				if (value is RecognitionPhase.Ended)
+				{
+					sessionEndedSource.TrySetResult();
+				}
+			}
+		}
+
+		public Task SessionEndedTask => sessionEndedSource.Task;
 
 		// Set while the start waits for the recognition service: ending the session ends the wait
 		public CancellationTokenSource? StartCancellation { get; set; }
@@ -377,17 +488,17 @@ public sealed partial class OfflineSpeechToTextImplementation
 	}
 }
 
-[SupportedOSPlatform("Android33.0")]
-class RecognitionSupportCallback(TaskCompletionSource<RecognitionSupport> recognitionSupportTask) : Java.Lang.Object, IRecognitionSupportCallback
+[SupportedOSPlatform("android33.0")]
+class RecognitionSupportCallback(TaskCompletionSource<RecognitionSupport> recognitionSupportSource) : Java.Lang.Object, IRecognitionSupportCallback
 {
 	public void OnError(int error)
 	{
-		recognitionSupportTask.TrySetException(new Exception(error.ToString()));
+		recognitionSupportSource.TrySetException(new Exception(error.ToString(CultureInfo.InvariantCulture)));
 	}
 
 	public void OnSupportResult(RecognitionSupport recognitionSupport)
 	{
-		recognitionSupportTask.TrySetResult(recognitionSupport);
+		recognitionSupportSource.TrySetResult(recognitionSupport);
 	}
 }
 
@@ -399,12 +510,12 @@ class Executor : Java.Lang.Object, IExecutor
 	}
 }
 
-[SupportedOSPlatform("Android34.0")]
-class ModelDownloadListener(TaskCompletionSource downloadLanguageTask) : Java.Lang.Object, IModelDownloadListener
+[SupportedOSPlatform("android34.0")]
+class ModelDownloadListener(TaskCompletionSource downloadLanguageSource) : Java.Lang.Object, IModelDownloadListener
 {
 	public void OnError(SpeechRecognizerError error)
 	{
-		downloadLanguageTask.SetException(new Exception(error.ToString()));
+		downloadLanguageSource.TrySetException(new Exception(error.ToString()));
 	}
 
 	public void OnProgress(int completedPercent)
@@ -414,11 +525,11 @@ class ModelDownloadListener(TaskCompletionSource downloadLanguageTask) : Java.La
 	// The download will happen later and this listener gets no further updates: the language is supported but not available now
 	public void OnScheduled()
 	{
-		downloadLanguageTask.TrySetException(new Exception(SpeechRecognizerError.LanguageUnavailable.ToString()));
+		downloadLanguageSource.TrySetException(new Exception(SpeechRecognizerError.LanguageUnavailable.ToString()));
 	}
 
 	public void OnSuccess()
 	{
-		downloadLanguageTask.SetResult();
+		downloadLanguageSource.TrySetResult();
 	}
 }
