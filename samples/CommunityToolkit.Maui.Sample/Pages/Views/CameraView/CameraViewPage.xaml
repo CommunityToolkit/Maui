@@ -86,7 +86,7 @@
                 </HorizontalStackLayout>
 
                 <HorizontalStackLayout>
-                    <CheckBox IsChecked="{Binding ShrinkPhotos, Mode=TwoWay}" />
+                    <CheckBox IsChecked="{Binding ShouldShrinkPhotos, Mode=TwoWay}" />
                     <Label Text="Shrink photos (photo effect)" VerticalOptions="Center" />
                 </HorizontalStackLayout>
 

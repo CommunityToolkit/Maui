@@ -30,7 +30,7 @@ public partial class CameraViewViewModel : BaseViewModel
 	[ObservableProperty]
 	public partial CameraPhotoEffect? PhotoEffect { get; set; }
 
-	public bool ShrinkPhotos
+	public bool ShouldShrinkPhotos
 	{
 		get => PhotoEffect is ResizePhotoEffect;
 		set => PhotoEffect = value ? new ResizePhotoEffect() : null;
@@ -63,7 +63,7 @@ public partial class CameraViewViewModel : BaseViewModel
 	[ObservableProperty]
 	public partial string ResolutionText { get; set; } = string.Empty;
 
-	partial void OnPhotoEffectChanged(CameraPhotoEffect? value) => OnPropertyChanged(nameof(ShrinkPhotos));
+	partial void OnPhotoEffectChanged(CameraPhotoEffect? value) => OnPropertyChanged(nameof(ShouldShrinkPhotos));
 
 	partial void OnFlashModeChanged(CameraFlashMode value)
 	{
