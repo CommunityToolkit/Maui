@@ -359,7 +359,8 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 		{
 			// Lets XAML release what earlier tests left to the garbage collector, so that the frames below release only what the test gives them
 			await CountFramesThatPumpMessagesAsync(frames, CollectGarbageAsync);
-			Assert.True(await CountFramesThatPumpMessagesAsync(frames, CollectGarbageAsync) is 0, "XAML frames pumped messages although the test gave XAML nothing to release.");
+			var pumpingFramesWithNothingToRelease = await CountFramesThatPumpMessagesAsync(frames, CollectGarbageAsync);
+			Assert.True(pumpingFramesWithNothingToRelease is 0, $"{pumpingFramesWithNothingToRelease} XAML frames pumped messages although the test gave XAML nothing to release.");
 			await RequireThatAFramePumpsMessagesWhenXamlReleasesAMediaSourceMadeOnTheThreadPoolAsync(frames, playlistUri);
 
 			var pumpingFrames = await CountFramesThatPumpMessagesAsync(frames, async () =>
@@ -385,6 +386,7 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 		var fixture = await CreateManagerAsync(view => view.Source = HeaderSource(playlistUri));
 		await UpdateSourceAsync(fixture);
 		Assert.NotNull(WinMediaReflection.GetField<object?>(fixture.Manager, "adaptiveMediaSource"));
+		Assert.True(await InvokeOnMainThreadAsync(() => HoldsAnAdaptiveMediaSource(fixture.Element!)), "The UI thread did not hand the adaptive source to the player.");
 
 		var probe = await InvokeOnMainThreadAsync(() => WinMessagePumpProbe.Create());
 		try
