@@ -22,7 +22,7 @@ public class CameraViewTests : BaseViewTest
 		var initialContext = new object();
 		var nextContext = new object();
 		var explicitContext = new object();
-		var scenario = new PassthroughPhotoEffect();
+		var scenario = new NoOpScenario();
 		cameraView.BindingContext = initialContext;
 		cameraView.Scenario = scenario;
 		Assert.Same(initialContext, scenario.BindingContext);
@@ -34,6 +34,26 @@ public class CameraViewTests : BaseViewTest
 		cameraView.BindingContext = initialContext;
 		cameraView.Scenario = null;
 		Assert.Same(explicitContext, scenario.BindingContext);
+	}
+
+	[Fact]
+	public void PhotoEffectInheritsTheCameraViewBindingContext()
+	{
+		var initialContext = new object();
+		var nextContext = new object();
+		var explicitContext = new object();
+		var photoEffect = new TestPhotoEffect(static photo => photo);
+		cameraView.BindingContext = initialContext;
+		cameraView.PhotoEffect = photoEffect;
+		Assert.Same(initialContext, photoEffect.BindingContext);
+
+		cameraView.BindingContext = nextContext;
+		Assert.Same(nextContext, photoEffect.BindingContext);
+
+		photoEffect.BindingContext = explicitContext;
+		cameraView.BindingContext = initialContext;
+		cameraView.PhotoEffect = null;
+		Assert.Same(explicitContext, photoEffect.BindingContext);
 	}
 
 	[Fact]
@@ -67,7 +87,7 @@ public class CameraViewTests : BaseViewTest
 		var didEffectsOverlap = false;
 		using var firstPhoto = new MemoryStream([1]);
 		using var secondPhoto = new MemoryStream([2]);
-		cameraView.Scenario = new PhotoEffect(photo =>
+		cameraView.PhotoEffect = new TestPhotoEffect(photo =>
 		{
 			if (ReferenceEquals(photo, firstPhoto))
 			{
@@ -107,11 +127,6 @@ public class CameraViewTests : BaseViewTest
 			((ICameraView)cameraView).OnMediaCaptured(photo);
 			return ValueTask.CompletedTask;
 		}
-	}
-
-	sealed class PassthroughPhotoEffect : CameraEffectScenario
-	{
-		public override Stream ApplyPhotoEffect(Stream photo) => photo;
 	}
 
 	[Fact]
@@ -366,15 +381,15 @@ public class CameraViewTests : BaseViewTest
 		using var original = new MemoryStream([1]);
 		using var replacement = new MemoryStream([2]);
 		var expected = replacesPhoto ? replacement : original;
-		using var effect = new PhotoEffect(_ => expected);
-		cameraView.Scenario = effect;
+		var effect = new TestPhotoEffect(_ => expected);
+		cameraView.PhotoEffect = effect;
 		Stream? eventPhoto = null;
 		EventHandler<MediaCapturedEventArgs> handler = (_, args) => eventPhoto = args.Media;
 		cameraView.MediaCaptured += handler;
 
 		ValueTask TakePlatformPicture(CancellationToken token)
 		{
-			cameraView.Scenario = null;
+			cameraView.PhotoEffect = null;
 			((ICameraView)cameraView).OnMediaCaptured(original);
 			return ValueTask.CompletedTask;
 		}
@@ -389,11 +404,11 @@ public class CameraViewTests : BaseViewTest
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
-	public async Task CaptureImage_WhenPhotoEffectThrows_ReportsCaptureFailure()
+	public async Task CaptureImage_WhenPhotoEffectThrows_ThrowsCameraExceptionWithTheEffectException()
 	{
 		using var original = new MemoryStream([1]);
-		using var effect = new PhotoEffect(_ => throw new InvalidOperationException("The photo effect failed."));
-		cameraView.Scenario = effect;
+		var effectException = new InvalidOperationException("The photo effect failed.");
+		cameraView.PhotoEffect = new TestPhotoEffect(_ => throw effectException);
 		var failures = new List<string>();
 		var captured = false;
 		EventHandler<MediaCaptureFailedEventArgs> failureHandler = (_, args) => failures.Add(args.FailureReason);
@@ -401,20 +416,171 @@ public class CameraViewTests : BaseViewTest
 		cameraView.MediaCaptureFailed += failureHandler;
 		cameraView.MediaCaptured += capturedHandler;
 
-		ValueTask TakePlatformPicture(CancellationToken token)
-		{
-			((ICameraView)cameraView).OnMediaCaptured(original);
-			return ValueTask.CompletedTask;
-		}
-
-		var exception = await Assert.ThrowsAsync<CameraException>(() => cameraView.CaptureImage(TakePlatformPicture, TestContext.Current.CancellationToken));
+		var exception = await Assert.ThrowsAsync<CameraException>(() => cameraView.CaptureImage(DeliverPhoto(original), TestContext.Current.CancellationToken));
 
 		Assert.Equal("The photo effect failed.", exception.Message);
+		Assert.Same(effectException, exception.InnerException);
 		Assert.Equal(["The photo effect failed."], failures);
 		Assert.False(captured);
 		Assert.False(original.CanRead);
 		GC.KeepAlive(failureHandler);
 		GC.KeepAlive(capturedHandler);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CaptureImage_AppliesThePhotoEffectWhileAScenarioIsSet()
+	{
+		using var original = new MemoryStream([1]);
+		using var replacement = new MemoryStream([2]);
+		cameraView.Scenario = new NoOpScenario();
+		cameraView.PhotoEffect = new TestPhotoEffect(_ => replacement);
+
+		var photo = await cameraView.CaptureImage(DeliverPhoto(original), TestContext.Current.CancellationToken);
+
+		Assert.Same(replacement, photo);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CaptureImage_PassesTheCaptureTokenToThePhotoEffect()
+	{
+		using var cancellation = new CancellationTokenSource();
+		using var original = new MemoryStream([1]);
+		var effectStartedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var effectCanceledSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		cameraView.PhotoEffect = new AsyncTestPhotoEffect(async (photo, token) =>
+		{
+			effectStartedSource.TrySetResult();
+			try
+			{
+				await Task.Delay(Timeout.Infinite, token);
+			}
+			catch (OperationCanceledException)
+			{
+				effectCanceledSource.TrySetResult();
+				throw;
+			}
+
+			return photo.Stream;
+		});
+
+		var captureTask = cameraView.CaptureImage(DeliverPhoto(original), cancellation.Token);
+		await effectStartedSource.Task.WaitAsync(TestContext.Current.CancellationToken);
+		cancellation.Cancel();
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => captureTask);
+		await effectCanceledSource.Task.WaitAsync(TestContext.Current.CancellationToken);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CaptureImage_RewindsTheEffectResult()
+	{
+		using var original = new MemoryStream([1]);
+		cameraView.PhotoEffect = new TestPhotoEffect(_ =>
+		{
+			var result = new MemoryStream();
+			result.Write([1, 2, 3]);
+			return result;
+		});
+
+		using var photo = await cameraView.CaptureImage(DeliverPhoto(original), TestContext.Current.CancellationToken);
+
+		Assert.Equal(0, photo.Position);
+		Assert.Equal([1, 2, 3], ReadAll(photo));
+	}
+
+	[Theory(Timeout = (int)TestDuration.Short)]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task CaptureImage_WithPhotoEffect_RaisesMediaCapturedOnTheCapturingContext(bool hasPhotoEffect)
+	{
+		using var context = new SingleThreadSynchronizationContext();
+		using var original = new MemoryStream([1]);
+		if (hasPhotoEffect)
+		{
+			cameraView.PhotoEffect = new TestPhotoEffect(static photo => photo);
+		}
+
+		var mediaCapturedThreadId = -1;
+		EventHandler<MediaCapturedEventArgs> handler = (_, _) => mediaCapturedThreadId = Environment.CurrentManagedThreadId;
+		cameraView.MediaCaptured += handler;
+
+		using var photo = await context.RunAsync(() => cameraView.CaptureImage(DeliverPhoto(original), TestContext.Current.CancellationToken));
+
+		Assert.Equal(context.ThreadId, mediaCapturedThreadId);
+		GC.KeepAlive(handler);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CanceledCaptureDropsALatePhotoFromAPlatformThatStopsWaitingOnCancel()
+	{
+		using var cancellation = new CancellationTokenSource();
+		using var latePhoto = new MemoryStream([1]);
+		var answerSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var mediaCapturedCount = 0;
+		EventHandler<MediaCapturedEventArgs> handler = (_, _) => mediaCapturedCount++;
+		cameraView.MediaCaptured += handler;
+
+		async ValueTask TakePlatformPicture(CancellationToken token)
+		{
+			await answerSource.Task.WaitAsync(token);
+			((ICameraView)cameraView).OnMediaCaptured(latePhoto);
+		}
+
+		var captureTask = cameraView.CaptureImage(TakePlatformPicture, cancellation.Token);
+		cancellation.Cancel();
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => captureTask.WaitAsync(TestContext.Current.CancellationToken));
+		answerSource.TrySetResult();
+
+		Assert.Equal(0, mediaCapturedCount);
+		GC.KeepAlive(handler);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CanceledCaptureDropsALatePhotoFromAPlatformThatAnswersAfterTheCancel()
+	{
+		using var cancellation = new CancellationTokenSource();
+		var latePhoto = new MemoryStream([1]);
+		var answerSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var mediaCapturedCount = 0;
+		EventHandler<MediaCapturedEventArgs> handler = (_, _) => mediaCapturedCount++;
+		cameraView.MediaCaptured += handler;
+
+		async ValueTask TakePlatformPicture(CancellationToken token)
+		{
+			await answerSource.Task;
+			((ICameraView)cameraView).OnMediaCaptured(latePhoto);
+		}
+
+		var captureTask = cameraView.CaptureImage(TakePlatformPicture, cancellation.Token);
+		cancellation.Cancel();
+		answerSource.TrySetResult();
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => captureTask.WaitAsync(TestContext.Current.CancellationToken));
+
+		Assert.Equal(0, mediaCapturedCount);
+		Assert.False(latePhoto.CanRead);
+		GC.KeepAlive(handler);
+	}
+
+	[Fact]
+	public void ScenarioFailureRaisesErrorOccurredWithTheSameException()
+	{
+		var scenario = new NoOpScenario();
+		var failure = new CameraScenarioException("The scenario failed.", scenario, new InvalidOperationException("inner"));
+		var raised = new List<Exception>();
+		EventHandler<ErrorOccurredEventArgs> recordingHandler = (_, args) => raised.Add(args.Exception);
+		cameraView.ErrorOccurred += recordingHandler;
+
+		((ICameraView)cameraView).ReportScenarioFailure(failure);
+
+		Assert.Same(failure, Assert.Single(raised));
+
+		EventHandler<ErrorOccurredEventArgs> throwingHandler = (_, _) => throw new InvalidOperationException("The ErrorOccurred handler failed.");
+		cameraView.ErrorOccurred += throwingHandler;
+		var exception = Record.Exception(() => ((ICameraView)cameraView).ReportScenarioFailure(failure));
+
+		Assert.Null(exception);
+		GC.KeepAlive(recordingHandler);
+		GC.KeepAlive(throwingHandler);
 	}
 
 	static void ThrowingSubscriber(object? sender, MediaCapturedEventArgs e) => throw new InvalidOperationException("The subscriber failed.");
@@ -597,9 +763,105 @@ public class CameraViewTests : BaseViewTest
 		return recorder.Exceptions;
 	}
 
-	sealed class PhotoEffect(Func<Stream, Stream> apply) : CameraEffectScenario
+	Func<CancellationToken, ValueTask> DeliverPhoto(Stream photo) => _ =>
 	{
-		public override Stream ApplyPhotoEffect(Stream photo) => apply(photo);
+		((ICameraView)cameraView).OnMediaCaptured(photo);
+		return ValueTask.CompletedTask;
+	};
+
+	static byte[] ReadAll(Stream stream)
+	{
+		using var buffer = new MemoryStream();
+		stream.CopyTo(buffer);
+		return buffer.ToArray();
+	}
+
+	sealed class NoOpScenario : FrameAnalysisCameraScenario
+	{
+		public override void AnalyzeFrame(CameraFrame frame)
+		{
+		}
+	}
+
+	sealed class TestPhotoEffect(Func<Stream, Stream> apply) : CameraPhotoEffect
+	{
+		public override ValueTask<Stream> ApplyPhotoEffect(CameraPhoto photo, CancellationToken token = default) =>
+			ValueTask.FromResult(apply(photo.Stream));
+	}
+
+	sealed class AsyncTestPhotoEffect(Func<CameraPhoto, CancellationToken, Task<Stream>> apply) : CameraPhotoEffect
+	{
+		public override async ValueTask<Stream> ApplyPhotoEffect(CameraPhoto photo, CancellationToken token = default) =>
+			await apply(photo, token);
+	}
+
+	sealed class SingleThreadSynchronizationContext : SynchronizationContext, IDisposable
+	{
+		readonly System.Collections.Concurrent.BlockingCollection<(SendOrPostCallback Callback, object? State)> work = [];
+		readonly Thread thread;
+
+		public SingleThreadSynchronizationContext()
+		{
+			thread = new Thread(Run) { IsBackground = true };
+			thread.Start();
+			ThreadId = thread.ManagedThreadId;
+		}
+
+		public int ThreadId { get; }
+
+		public Task<T> RunAsync<T>(Func<Task<T>> start)
+		{
+			var resultSource = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+			Post(_ =>
+			{
+				try
+				{
+					start().ContinueWith(
+						static (task, state) => CompleteFrom(task, (TaskCompletionSource<T>)state!),
+						resultSource,
+						TaskScheduler.Default);
+				}
+				catch (Exception exception)
+				{
+					resultSource.TrySetException(exception);
+				}
+			}, null);
+			return resultSource.Task;
+		}
+
+		public override void Post(SendOrPostCallback d, object? state) => work.Add((d, state));
+
+		public void Dispose()
+		{
+			work.CompleteAdding();
+			thread.Join();
+			work.Dispose();
+		}
+
+		static void CompleteFrom<T>(Task<T> task, TaskCompletionSource<T> source)
+		{
+			if (task.IsCanceled)
+			{
+				source.TrySetCanceled();
+			}
+			else if (task.IsFaulted)
+			{
+				source.TrySetException(task.Exception!.InnerExceptions);
+			}
+			else
+			{
+				source.TrySetResult(task.Result);
+			}
+		}
+
+		void Run()
+		{
+			SetSynchronizationContext(this);
+			foreach (var (callback, state) in work.GetConsumingEnumerable())
+			{
+				callback(state);
+			}
+		}
 	}
 
 	sealed class AsyncVoidExceptionRecorder : SynchronizationContext

@@ -1,61 +1,234 @@
+using System.Diagnostics;
 using CommunityToolkit.Maui.Core;
 using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Views;
 
-public class FrameAnalysisCameraScenarioTests
+public class FrameAnalysisCameraScenarioTests : BaseTest
 {
-	[Fact]
-	public void ProcessorCanReceiveMoreFramesAfterThrowing()
+	[Theory]
+	[InlineData(CameraFrameFormat.Unknown)]
+	[InlineData((CameraFrameFormat)3)]
+	public void FrameFormatRejectsUnknownAndUndefinedValues(CameraFrameFormat format)
 	{
-		var processor = new ThrowingProcessor();
-		var frame = new CameraFrame([42], 1, 1, 90, 123, CameraFrameFormat.Gray8, 1);
+		var scenario = new RecordingScenario();
 
-		processor.ProcessFrame(frame);
-		processor.ProcessFrame(frame);
+		Assert.Throws<ArgumentOutOfRangeException>(() => scenario.FrameFormat = format);
+		Assert.Equal(CameraFrameFormat.Gray8, scenario.FrameFormat);
+	}
 
-		Assert.Equal(2, processor.FrameCount);
-		Assert.Equal(new byte[] { 42 }, processor.Pixels);
+	[Fact]
+	public void FrameFormatDefaultsToGray8AndAcceptsBgra8888()
+	{
+		var scenario = new RecordingScenario();
+		Assert.Equal(CameraFrameFormat.Gray8, scenario.FrameFormat);
+
+		scenario.FrameFormat = CameraFrameFormat.Bgra8888;
+
+		Assert.Equal(CameraFrameFormat.Bgra8888, scenario.FrameFormat);
+	}
+
+	[Fact]
+	public void AnalyzesFramesOnlyBetweenAttachAndDetach()
+	{
+		var scenario = new RecordingScenario();
+		var reporter = CreateReporter(scenario, []);
+
+		scenario.ProcessFrame(CreateFrame(1), reporter);
+		Assert.Empty(scenario.AnalyzedPixels);
+
+		scenario.AttachToSession();
+		scenario.ProcessFrame(CreateFrame(2), reporter);
+		Assert.Equal([2], scenario.AnalyzedPixels);
+
+		scenario.DetachFromSession();
+		scenario.ProcessFrame(CreateFrame(3), reporter);
+		Assert.Equal([2], scenario.AnalyzedPixels);
+	}
+
+	[Fact]
+	public void DoesNotAnalyzeAFrameThatArrivesDuringOnAttached()
+	{
+		var scenario = new RecordingScenario();
+		var reporter = CreateReporter(scenario, []);
+		scenario.ProcessFrameDuringOnAttached = frame => scenario.ProcessFrame(frame, reporter);
+
+		scenario.AttachToSession();
+
+		Assert.Empty(scenario.AnalyzedPixels);
+		scenario.ProcessFrame(CreateFrame(7), reporter);
+		Assert.Equal([7], scenario.AnalyzedPixels);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task OnDetachedWaitsForTheFrameBeingAnalyzed()
+	{
+		var scenario = new RecordingScenario();
+		var reporter = CreateReporter(scenario, []);
+		scenario.AttachToSession();
+		using var releaseAnalysis = new ManualResetEventSlim();
+		scenario.BlockAnalysisUntil = releaseAnalysis;
+		var analysisTask = Task.Run(() => scenario.ProcessFrame(CreateFrame(1), reporter), TestContext.Current.CancellationToken);
+		await scenario.AnalysisStartedSource.Task.WaitAsync(TestContext.Current.CancellationToken);
+
+		try
+		{
+			var detachTask = Task.Run(scenario.DetachFromSession, TestContext.Current.CancellationToken);
+			await Task.Delay(100, TestContext.Current.CancellationToken);
+			Assert.DoesNotContain("detached", scenario.Events);
+			Assert.False(detachTask.IsCompleted);
+
+			releaseAnalysis.Set();
+			await detachTask;
+			await analysisTask;
+		}
+		finally
+		{
+			releaseAnalysis.Set();
+		}
+
+		Assert.Equal(["analysis ended", "detached"], scenario.Events.Where(static item => item is "analysis ended" or "detached"));
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ClosingTheGateStopsWaitingAfterTheTimeout()
+	{
+		var scenario = new RecordingScenario();
+		var reporter = CreateReporter(scenario, []);
+		scenario.AttachToSession();
+		using var releaseAnalysis = new ManualResetEventSlim();
+		scenario.BlockAnalysisUntil = releaseAnalysis;
+		var analysisTask = Task.Run(() => scenario.ProcessFrame(CreateFrame(1), reporter), TestContext.Current.CancellationToken);
+		await scenario.AnalysisStartedSource.Task.WaitAsync(TestContext.Current.CancellationToken);
+
+		try
+		{
+			var stopwatch = Stopwatch.StartNew();
+			var didAnalysisEnd = scenario.TryCloseAnalysisGate(TimeSpan.FromMilliseconds(100));
+
+			Assert.False(didAnalysisEnd);
+			Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(1));
+		}
+		finally
+		{
+			releaseAnalysis.Set();
+		}
+
+		await analysisTask;
+		Assert.True(scenario.TryCloseAnalysisGate(TimeSpan.FromMilliseconds(100)));
 	}
 
 	[Fact]
 	public void DropsFramesWhileTheProcessorIsBusy()
 	{
-		var processor = new ReentrantProcessor();
+		var scenario = new RecordingScenario();
+		var reporter = CreateReporter(scenario, []);
+		scenario.ProcessNestedFrameDuringAnalysis = nested => scenario.ProcessFrame(nested, reporter);
+		scenario.AttachToSession();
 
-		processor.ProcessFrame(new CameraFrame([1], 1, 1, null, 123, CameraFrameFormat.Gray8, 1));
-		processor.ProcessFrame(new CameraFrame([2], 1, 1, null, 124, CameraFrameFormat.Gray8, 1));
+		scenario.ProcessFrame(CreateFrame(1), reporter);
+		scenario.ProcessFrame(CreateFrame(2), reporter);
 
-		Assert.Equal(new byte[] { 1, 2 }, processor.ReceivedPixels);
+		Assert.Equal([1, 2], scenario.AnalyzedPixels);
+		Assert.Equal(2, scenario.DroppedNestedFrameCount);
 	}
 
-	sealed class ThrowingProcessor : FrameAnalysisCameraScenario
+	[Fact]
+	public void ProcessorCanReceiveMoreFramesAfterThrowing()
 	{
+		var scenario = new RecordingScenario { ThrowOnFirstFrame = true };
+		var reports = new List<CameraScenarioException>();
+		var reporter = CreateReporter(scenario, reports);
+		scenario.AttachToSession();
+
+		scenario.ProcessFrame(CreateFrame(42), reporter);
+		scenario.ProcessFrame(CreateFrame(42), reporter);
+
+		Assert.Equal(2, scenario.FrameCount);
+		Assert.Equal([42], scenario.AnalyzedPixels);
+		var report = Assert.Single(reports);
+		Assert.Same(scenario, report.Scenario);
+		Assert.IsType<InvalidOperationException>(report.InnerException);
+	}
+
+	static CameraScenarioFailureReporter CreateReporter(CameraScenario scenario, List<CameraScenarioException> reports) =>
+		new(scenario, reports.Add);
+
+	static CameraFrame CreateFrame(byte pixel) => new(new[] { pixel }, 1, 1, CameraFrameFormat.Gray8, 1);
+
+	sealed class RecordingScenario : FrameAnalysisCameraScenario
+	{
+		readonly object eventsGate = new();
+		readonly List<string> events = [];
+
+		public List<byte> AnalyzedPixels { get; } = [];
+
+		public TaskCompletionSource AnalysisStartedSource { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		public IReadOnlyList<string> Events
+		{
+			get
+			{
+				lock (eventsGate)
+				{
+					return [.. events];
+				}
+			}
+		}
+
 		public int FrameCount { get; private set; }
 
-		public byte[] Pixels { get; private set; } = [];
+		public int DroppedNestedFrameCount { get; private set; }
 
-		public override void OnFrameReceived(CameraFrame frame)
+		public bool ThrowOnFirstFrame { get; init; }
+
+		public ManualResetEventSlim? BlockAnalysisUntil { get; set; }
+
+		public Action<CameraFrame>? ProcessFrameDuringOnAttached { get; set; }
+
+		public Action<CameraFrame>? ProcessNestedFrameDuringAnalysis { get; set; }
+
+		public override void AnalyzeFrame(CameraFrame frame)
 		{
-			if (++FrameCount == 1)
+			FrameCount++;
+			if (ThrowOnFirstFrame && FrameCount == 1)
 			{
-				throw new InvalidOperationException("Test processor failure.");
+				throw new InvalidOperationException("Test scenario failure.");
 			}
 
-			Pixels = frame.Pixels.ToArray();
-		}
-	}
+			AnalyzedPixels.Add(frame.Pixels[0]);
 
-	sealed class ReentrantProcessor : FrameAnalysisCameraScenario
-	{
-		public List<byte> ReceivedPixels { get; } = [];
-
-		public override void OnFrameReceived(CameraFrame frame)
-		{
-			ReceivedPixels.Add(frame.Pixels[0]);
-			if (frame.Pixels[0] != 0)
+			if (BlockAnalysisUntil is ManualResetEventSlim release)
 			{
-				ProcessFrame(new CameraFrame([0], 1, 1, null, frame.Timestamp, CameraFrameFormat.Gray8, 1));
+				AnalysisStartedSource.TrySetResult();
+				release.Wait();
+				AddEvent("analysis ended");
+			}
+
+			if (ProcessNestedFrameDuringAnalysis is Action<CameraFrame> processNestedFrame && frame.Pixels[0] != 0)
+			{
+				var countBefore = AnalyzedPixels.Count;
+				processNestedFrame(new CameraFrame([0], 1, 1, CameraFrameFormat.Gray8, 1));
+				if (AnalyzedPixels.Count == countBefore)
+				{
+					DroppedNestedFrameCount++;
+				}
+			}
+		}
+
+		protected override void OnAttached()
+		{
+			ProcessFrameDuringOnAttached?.Invoke(CreateFrame(9));
+			AddEvent("attached");
+		}
+
+		protected override void OnDetached() => AddEvent("detached");
+
+		void AddEvent(string name)
+		{
+			lock (eventsGate)
+			{
+				events.Add(name);
 			}
 		}
 	}
