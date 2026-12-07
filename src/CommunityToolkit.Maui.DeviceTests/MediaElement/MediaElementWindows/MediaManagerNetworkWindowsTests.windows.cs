@@ -464,8 +464,8 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 			ReleasePlayer(player, element);
 		});
 
-		// The finalizer runs the MediaSource wrappers while the manager still holds the element, so XAML's last release of the element comes later,
-		// in a frame, and not on the finalizer thread, where it would not pump.
+		// Finalizing the MediaSource wrappers while the manager still holds the element makes the element's release in a XAML frame the MediaSource's last one;
+		// a wrapper finalized later would make that last release on the finalizer thread, which does not pump.
 		await CollectGarbageAsync();
 		GC.KeepAlive(manager);
 
