@@ -363,12 +363,15 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 			Assert.True(pumpingFramesWithNothingToRelease is 0, $"{pumpingFramesWithNothingToRelease} XAML frames pumped messages although the test gave XAML nothing to release.");
 			await RequireThatAFramePumpsMessagesWhenXamlReleasesAMediaSourceMadeOnTheThreadPoolAsync(frames, playlistUri);
 
+			WeakReference? droppedElement = null;
 			var pumpingFrames = await CountFramesThatPumpMessagesAsync(frames, async () =>
 			{
-				await DisposeAPlayerAndDropItsElementAsync(HeaderSource(playlistUri), static manager => manager.UpdateSource().AsTask());
+				droppedElement = await DisposeAPlayerAndDropItsElementAsync(HeaderSource(playlistUri), static manager => manager.UpdateSource().AsTask());
 				await CollectGarbageAsync();
 			});
 
+			Assert.NotNull(droppedElement);
+			Assert.False(droppedElement.IsAlive, "Something still referenced the element of the disposed header HLS player, so XAML had nothing to release in the frames.");
 			Assert.True(pumpingFrames is 0, $"{pumpingFrames} XAML frames pumped messages while XAML released the MediaSource of a disposed header HLS player.");
 		});
 	}
@@ -433,10 +436,7 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 			await CollectGarbageAsync();
 		});
 
-		if (pumpingFrames is 0)
-		{
-			throw new SkipException("On this machine no XAML frame pumped messages while XAML released a MediaSource made on the thread pool, so the test cannot tell whether the toolkit's MediaSource makes a frame pump.");
-		}
+		Skip.If(pumpingFrames is 0, "On this machine no XAML frame pumped messages while XAML released a MediaSource made on the thread pool, so the test cannot tell whether the toolkit's MediaSource makes a frame pump.");
 	}
 
 	static async Task<WinMediaSource> CreateMediaSourceOfAnHlsPlaylistOnTheThreadPoolAsync(Uri playlistUri)
@@ -447,19 +447,29 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 
 	// Disposes the player the way MauiMediaElement.Dispose does, which leaves the MediaSource in the element, and keeps no reference to the element,
 	// so that its last release is left to the garbage collector and XAML.
-	async Task DisposeAPlayerAndDropItsElementAsync(MediaSource? source, Func<WinMediaManager, Task> giveThePlayerAMediaSource)
+	async Task<WeakReference> DisposeAPlayerAndDropItsElementAsync(MediaSource? source, Func<WinMediaManager, Task> giveThePlayerAMediaSource)
 	{
 		var (manager, _) = await CreateManagerThatOnlyTheCallerReferencesAsync(source);
+		WeakReference? droppedElement = null;
 		await InvokeOnMainThreadAsync(async () =>
 		{
 			await giveThePlayerAMediaSource(manager);
 			var element = manager.PlayerElement!;
 			Assert.True(HoldsAnAdaptiveMediaSource(element), "The player was given no MediaSource around an AdaptiveMediaSource.");
 
+			droppedElement = new WeakReference(element);
+
 			var player = element.MediaPlayer;
 			manager.Dispose();
 			ReleasePlayer(player, element);
 		});
+
+		// The finalizer runs the MediaSource wrappers while the manager still holds the element, so XAML's last release of the element comes later,
+		// in a frame, and not on the finalizer thread, where it would not pump.
+		await CollectGarbageAsync();
+		GC.KeepAlive(manager);
+
+		return droppedElement!;
 	}
 
 	static bool HoldsAnAdaptiveMediaSource(Microsoft.UI.Xaml.Controls.MediaPlayerElement element) =>
@@ -484,12 +494,12 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 	}
 
 	// XAML releases what the finalizer left to it within the next frames; the frames counted after the work leave it time for all of it.
-	static async Task<int> CountFramesThatPumpMessagesAsync(WinXamlFrameProbe frames, Func<Task> work)
+	static async Task<int> CountFramesThatPumpMessagesAsync(WinXamlFrameProbe frames, Func<Task> giveXamlObjectsToRelease)
 	{
 		const int framesAfterTheWork = 30;
 
 		await InvokeOnMainThreadAsync(frames.StartCounting);
-		await work();
+		await giveXamlObjectsToRelease();
 		var framesDrawnTask = await InvokeOnMainThreadAsync<Task>(() => frames.WaitForDrawnFramesAsync(framesAfterTheWork));
 		await framesDrawnTask.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
 
