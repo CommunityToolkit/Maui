@@ -691,8 +691,8 @@ partial class MediaManager : IDisposable
 				return;
 			}
 
-			// Made on the UI thread, which releases them: when XAML releases a MediaSource made on the thread pool, the UI thread pumps messages, and that
-			// ends the app (0xC000027B) inside a XAML frame. The subscription is added there too, where it is removed.
+			// Made on the UI thread, which releases it: the UI thread pumps messages when it releases a MediaSource made on the thread pool, and a pump
+			// inside a XAML frame can end the app (0xC000027B). The subscription is added there too, where it is removed.
 			await Dispatcher.DispatchAsync(() =>
 			{
 				// Checked again on the UI thread, where source updates start: a newer update has also released this adaptive source, so it is closed
