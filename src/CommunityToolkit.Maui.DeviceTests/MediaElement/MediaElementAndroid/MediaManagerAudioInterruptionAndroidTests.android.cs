@@ -43,6 +43,27 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 		});
 	}
 
+	// The test resets the player's audio attributes behind MediaManager's back, so a volume change that reapplied them would show
+	[Fact]
+	public async Task InterruptWhenAudibleSetsTheAudioAttributesOnlyWhenAudibilityChanges()
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible);
+
+		await WithHandlerAsync(mediaElement, handler =>
+		{
+			var player = GetPlayer(mediaElement);
+			Assert.Equal(C.AudioContentTypeMovie, player.AudioAttributes!.ContentType);
+			player.SetAudioAttributes(Media3AudioAttributes.Default, false);
+
+			mediaElement.Volume = 0.5;
+			Assert.Equal(Media3AudioAttributes.Default, player.AudioAttributes);
+
+			mediaElement.Volume = 0;
+			Assert.Equal(C.AudioContentTypeMovie, player.AudioAttributes!.ContentType);
+		});
+	}
+
 	// ExoPlayer requests AUDIOFOCUS_GAIN for every media playback that handles focus, so DuckOthers pauses other audio (a full Loss) rather
 	// than ducking it.
 	[Theory]

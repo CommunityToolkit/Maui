@@ -168,6 +168,34 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	// The test changes the session behind MediaManager's back, so a volume change that reapplied it would show
+	[Fact]
+	public async Task InterruptWhenAudibleSetsTheAudioSessionOnlyWhenAudibilityChanges()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var session = ResetAudioSession();
+			var mediaElement = CreateMediaElement();
+			mediaElement.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible;
+			using var manager = CreateManager(mediaElement);
+			manager.CreatePlatformView();
+			Assert.Equal(playback, session.Category.ToString());
+			ResetAudioSession();
+
+			mediaElement.Volume = 0.5;
+			manager.UpdateVolume();
+			mediaElement.ShouldMute = false;
+			manager.UpdateShouldMute();
+			Assert.Equal(soloAmbient, session.Category.ToString());
+
+			mediaElement.Volume = 0;
+			manager.UpdateVolume();
+			Assert.Equal(ambient, session.Category.ToString());
+		});
+	}
+
 	// Apps often call Play() from code for a muted background video, which must not stop other apps' audio
 	[Fact]
 	public async Task PlayLeavesInterruptWhenAudibleAmbientWhileMuted()

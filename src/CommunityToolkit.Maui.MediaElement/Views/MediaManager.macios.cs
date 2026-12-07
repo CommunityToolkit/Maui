@@ -421,10 +421,7 @@ public partial class MediaManager : IDisposable
 			Player.Volume = (float)MediaElement.Volume;
 		}
 
-		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible)
-		{
-			ApplyAudioInterruptionMode();
-		}
+		UpdateAudioSessionForAudibility();
 	}
 
 
@@ -448,10 +445,7 @@ public partial class MediaManager : IDisposable
 
 		Player.Muted = MediaElement.ShouldMute;
 
-		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible)
-		{
-			ApplyAudioInterruptionMode();
-		}
+		UpdateAudioSessionForAudibility();
 	}
 
 	protected virtual partial void PlatformUpdateShouldLoopPlayback()
@@ -643,8 +637,18 @@ public partial class MediaManager : IDisposable
 		return "public.mpeg-4";
 	}
 
+	void UpdateAudioSessionForAudibility()
+	{
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible && IsAudible != appliedAudibility)
+		{
+			ApplyAudioInterruptionMode();
+		}
+	}
+
 	void ApplyAudioInterruptionMode()
 	{
+		appliedAudibility = IsAudible;
+
 		AVAudioSessionCategoryOptions? options;
 		(var category, options) = MediaElement.AudioInterruptionMode switch
 		{

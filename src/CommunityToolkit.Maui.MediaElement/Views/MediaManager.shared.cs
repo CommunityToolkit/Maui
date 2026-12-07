@@ -70,6 +70,10 @@ public partial class MediaManager
 #endif
 
 #if ANDROID || IOS || MACCATALYST
+	// What IsAudible was when the mode was last applied: InterruptWhenAudible reapplies it only when that changes, so dragging a volume
+	// slider doesn't set the audio session or the audio attributes many times a second
+	bool? appliedAudibility;
+
 	bool IsAudible => MediaElement.Volume > 0 && !MediaElement.ShouldMute;
 #endif
 
