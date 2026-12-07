@@ -1,4 +1,4 @@
-namespace CommunityToolkit.Maui.Extensions;
+namespace CommunityToolkit.Maui.Core;
 
 static class SafeFireAndForgetExtensions
 {

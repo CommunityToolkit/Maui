@@ -1365,14 +1365,18 @@ partial class CameraManager
 					try
 					{
 						var extensionsManager = (ExtensionsManager?)extensionsManagerFuture.Get();
-						if (extensionsManager is not null
-							&& CameraExtensionDecision.ShouldEnableExtension(
-								extensionsManager.IsExtensionAvailable(cameraSelector, extensionMode),
-								willBindScenario,
-								isExtensionModeExplicit,
-								willBindScenario && extensionsManager.IsImageAnalysisSupported(cameraSelector, extensionMode)))
+						if (extensionsManager is not null)
 						{
-							cameraSelector = extensionsManager.GetExtensionEnabledCameraSelector(cameraSelector, extensionMode);
+							var isExtensionAvailable = extensionsManager.IsExtensionAvailable(cameraSelector, extensionMode);
+							var canExtensionAnalyzeFrames = willBindScenario && extensionsManager.IsImageAnalysisSupported(cameraSelector, extensionMode);
+							if (CameraExtensionDecision.ShouldEnableExtension(isExtensionAvailable, willBindScenario, isExtensionModeExplicit, canExtensionAnalyzeFrames))
+							{
+								cameraSelector = extensionsManager.GetExtensionEnabledCameraSelector(cameraSelector, extensionMode);
+							}
+							else if (isExtensionAvailable)
+							{
+								System.Diagnostics.Trace.TraceInformation($"{nameof(CameraManager)}: the default extension mode can't run the scenario's analysis, so this session binds without it.");
+							}
 						}
 
 						cameraFutureCts.SetResult();

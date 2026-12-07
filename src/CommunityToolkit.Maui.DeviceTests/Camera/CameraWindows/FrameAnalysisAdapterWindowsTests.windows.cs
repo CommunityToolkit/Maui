@@ -87,7 +87,16 @@ public class FrameAnalysisAdapterWindowsTests
 		DeliveredFrame? delivered = null;
 
 		var result = FrameAnalysisAdapter.TryDeliverFrame(bitmap, sourceFormat, analysisFormat, TimeSpan.FromMilliseconds(5), ref grayscale,
-			frame => delivered = new(frame.Format, frame.Width, frame.Height, frame.RowStride, [.. Enumerable.Range(0, frame.Height).Select(row => frame.GetRow(row).ToArray())], frame.Timestamp),
+			frame =>
+			{
+				var rows = new byte[frame.Height][];
+				for (var row = 0; row < frame.Height; row++)
+				{
+					rows[row] = frame.GetRow(row).ToArray();
+				}
+
+				delivered = new(frame.Format, frame.Width, frame.Height, frame.RowStride, rows, frame.Timestamp);
+			},
 			static () => false);
 
 		Assert.True(result, "The adapter did not deliver the frame.");

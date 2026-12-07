@@ -94,6 +94,29 @@ public class CameraPlatformScenarioAndroidTests : CameraAndroidTestBase
 		});
 	}
 
+	// The failure is reported after the fallback bind, so a handler that stops the preview is not undone by the bind, the load and the initialization that follow the attach.
+	[Fact]
+	public async Task ScenarioAttachFailureRaisedByAStartCanStopThePreview()
+	{
+		SetupBuilder();
+		EnsureCameraPermissions(includeRecordAudio: false);
+
+		await RunWithSessionAsync(async session =>
+		{
+			var stopsThePreview = new EventHandler<ErrorOccurredEventArgs>((_, _) => session.Manager.StopCameraPreview());
+			session.View.ErrorOccurred += stopsThePreview;
+			await session.ConnectAsync().WaitAsync(CameraTimeout);
+
+			await session.Manager.StartCameraPreview(CancellationToken.None).WaitAsync(CameraTimeout);
+			session.View.ErrorOccurred -= stopsThePreview;
+
+			Assert.IsType<CameraScenarioException>(Assert.Single(session.Errors.Errors));
+			Assert.False(GetPrivateField<bool>(session.Manager, "isInitialized"), "The start initialized the manager after a handler stopped the preview.");
+			Assert.Equal(0, session.LoadedCount);
+			Assert.False(await IsNativelyBoundAsync(session.CameraPreview), "The preview is still bound after a handler stopped it.");
+		}, createView: () => new CameraView { Scenario = new UseCaseScenario { ThrowInCreateUseCase = true } });
+	}
+
 	// The scenario is created for every attempt: Android reruns the body in a new activity with a new view when it recreated the runner's activity.
 	Task RunWithScenarioAsync(Func<UseCaseScenario> createScenario, Func<ManagerSession, UseCaseScenario, Task> verifyScenario) =>
 		RunWithStreamingSessionAsync(session => verifyScenario(session, Assert.IsType<UseCaseScenario>(session.View.Scenario)),

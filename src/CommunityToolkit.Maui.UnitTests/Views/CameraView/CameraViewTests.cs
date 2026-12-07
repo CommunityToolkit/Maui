@@ -468,40 +468,77 @@ public class CameraViewTests : BaseViewTest
 
 		var captureTask = cameraView.CaptureImage(DeliverPhoto(original), cancellation.Token);
 		await effectStartedSource.Task.WaitAsync(TestContext.Current.CancellationToken);
+		Assert.Equal(cancellation.Token, effectToken);
 		cancellation.Cancel();
 
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => captureTask);
 		await effectCanceledSource.Task.WaitAsync(TestContext.Current.CancellationToken);
-		Assert.Equal(cancellation.Token, effectToken);
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task CaptureImage_WhenThePhotoEffectEndsWithTheCanceledToken_ThrowsOperationCanceledExceptionAndRaisesNoFailure()
 	{
 		using var cancellation = new CancellationTokenSource();
-		using var original = new MemoryStream([1]);
-		var effectStartedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-		cameraView.PhotoEffect = new AsyncTestPhotoEffect(async (_, token) =>
-		{
-			// Without RunContinuationsAsynchronously, like a callback-based encoder wrapped in a source, the effect ends inside the token's cancel
-			var encodedPhotoSource = new TaskCompletionSource<Stream>();
-			using var registration = token.Register(() => encodedPhotoSource.TrySetCanceled(token));
-			effectStartedSource.TrySetResult();
-			return await encodedPhotoSource.Task;
-		});
+		using var original = new DisposalSignalingPhoto();
 		var failures = new List<string>();
 		EventHandler<MediaCaptureFailedEventArgs> failureHandler = (_, args) => failures.Add(args.FailureReason);
 		cameraView.MediaCaptureFailed += failureHandler;
+		var effectStartedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		Task? capture = null;
+		cameraView.PhotoEffect = CreateEffectThatEndsInsideTheTokenCancel(effectStartedSource, () => capture?.IsCompleted is true);
 
-		var captureTask = cameraView.CaptureImage(DeliverPhotoFromNewThread(original), cancellation.Token);
+		capture = cameraView.CaptureImage(DeliverPhoto(original), cancellation.Token);
 		await effectStartedSource.Task.WaitAsync(TestContext.Current.CancellationToken);
 		await Task.Run(cancellation.Cancel, TestContext.Current.CancellationToken);
 
-		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => captureTask);
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => capture);
 		Assert.Empty(failures);
-		Assert.False(original.CanRead);
+		Assert.True(original.DisposedTask.IsCompleted);
 		GC.KeepAlive(failureHandler);
 	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CaptureImageCommand_WhenThePhotoEffectEndsWithTheCanceledToken_RaisesNoFailure()
+	{
+		using var view = new DeliveringCameraView();
+		using var cancellation = new CancellationTokenSource();
+		using var original = new DisposalSignalingPhoto();
+		var failures = new List<string>();
+		EventHandler<MediaCaptureFailedEventArgs> failureHandler = (_, args) => failures.Add(args.FailureReason);
+		view.MediaCaptureFailed += failureHandler;
+		var effectStartedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		view.PictureDelivery = _ =>
+		{
+			((ICameraView)view).OnMediaCaptured(original);
+			return ValueTask.CompletedTask;
+		};
+		view.PhotoEffect = CreateEffectThatEndsInsideTheTokenCancel(effectStartedSource, () => !view.IsCapturePending);
+
+		view.CaptureImageCommand.Execute(cancellation.Token);
+		await effectStartedSource.Task.WaitAsync(TestContext.Current.CancellationToken);
+		await Task.Run(cancellation.Cancel, TestContext.Current.CancellationToken);
+		await Task.Run(() => SpinWait.SpinUntil(() => !view.IsCapturePending, TimeSpan.FromSeconds(5)), TestContext.Current.CancellationToken);
+
+		Assert.False(view.IsCapturePending);
+		Assert.Empty(failures);
+		Assert.True(original.DisposedTask.IsCompleted);
+		GC.KeepAlive(failureHandler);
+	}
+
+	// The effect ends inside the token's cancel, like a callback-based encoder wrapped in a source. Its callback is registered after the capture's own,
+	// so it runs first. It then waits until the capture has ended, which proves that the view handled the canceled effect before the capture's own cancel ran.
+	static CameraPhotoEffect CreateEffectThatEndsInsideTheTokenCancel(TaskCompletionSource effectStartedSource, Func<bool> hasCaptureEnded) =>
+		new AsyncTestPhotoEffect(async (_, token) =>
+		{
+			var encodedPhotoSource = new TaskCompletionSource<Stream>(TaskCreationOptions.RunContinuationsAsynchronously);
+			token.Register(() =>
+			{
+				encodedPhotoSource.TrySetCanceled(token);
+				SpinWait.SpinUntil(hasCaptureEnded, TimeSpan.FromSeconds(5));
+			});
+			effectStartedSource.TrySetResult();
+			return await encodedPhotoSource.Task;
+		});
 
 	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task CaptureImage_WhenACanceledCaptureWaitsForTheRunningPhotoEffect_DisposesItsPhotoAtOnceAndNeverRunsItsEffect()
@@ -916,14 +953,6 @@ public class CameraViewTests : BaseViewTest
 		return ValueTask.CompletedTask;
 	};
 
-	Func<CancellationToken, ValueTask> DeliverPhotoFromNewThread(Stream photo) => _ =>
-	{
-		// A thread without a synchronization context runs the capture's continuations on the thread that completes them, like CameraX's executor
-		var thread = new Thread(() => ((ICameraView)cameraView).OnMediaCaptured(photo));
-		thread.Start();
-		return ValueTask.CompletedTask;
-	};
-
 	static byte[] ReadAll(Stream stream)
 	{
 		using var buffer = new MemoryStream();
@@ -942,6 +971,13 @@ public class CameraViewTests : BaseViewTest
 			base.Dispose(disposing);
 			disposedSource.TrySetResult();
 		}
+	}
+
+	sealed class DeliveringCameraView : CameraView
+	{
+		public Func<CancellationToken, ValueTask>? PictureDelivery { get; set; }
+
+		internal override ValueTask TakePlatformPicture(CancellationToken token) => PictureDelivery?.Invoke(token) ?? ValueTask.CompletedTask;
 	}
 
 	sealed class NoOpScenario : FrameAnalysisCameraScenario

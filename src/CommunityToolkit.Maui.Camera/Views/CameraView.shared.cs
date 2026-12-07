@@ -3,7 +3,6 @@ using System.Reflection;
 using System.Windows.Input;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Handlers;
-using CommunityToolkit.Maui.Extensions;
 
 namespace CommunityToolkit.Maui.Views;
 
@@ -357,6 +356,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// </summary>
 	/// <remarks>
 	/// While the preview is stopped, a new mode binds the camera again: the camera turns on.
+	/// With a <see cref="Scenario"/> set, a mode that can't run the scenario leaves the preview running without it, and <see cref="ErrorOccurred"/> reports why.
 	/// </remarks>
 	/// <param name="mode">The CameraX extension mode to apply.</param>
 	/// <param name="token">A token that cancels applying the extension mode.</param>
@@ -817,7 +817,10 @@ public partial class CameraView : View, ICameraView, IDisposable
 		}
 	}
 
-	ValueTask TakePlatformPicture(CancellationToken token) => Handler.CameraManager.TakePicture(token);
+	internal bool IsCapturePending => Volatile.Read(ref pendingPicture) is not null;
+
+	// Virtual so that unit tests can answer the capture command's picture the way each platform does
+	internal virtual ValueTask TakePlatformPicture(CancellationToken token) => Handler.CameraManager.TakePicture(token);
 
 	// A failure of a command is reported to the app only: it is not the platform's answer to a capture that is pending
 	void ReportMediaCaptureFailure(Exception exception) => RaiseMediaCaptureFailed(exception.Message);
