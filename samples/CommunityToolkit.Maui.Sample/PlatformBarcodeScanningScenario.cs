@@ -13,7 +13,7 @@ public partial class PlatformBarcodeScanningScenario : PlatformCameraScenario
 	/// </summary>
 	public static readonly BindableProperty CommandProperty =
 		BindableProperty.Create(nameof(Command), typeof(ICommand), typeof(PlatformBarcodeScanningScenario));
-	
+
 	/// <summary>
 	/// The Command that should be executed when a barcode is detected.
 	/// </summary>
