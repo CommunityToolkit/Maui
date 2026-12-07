@@ -62,7 +62,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			recording.Session.CanAddOutputResult = false;
 			using var coordinators = new AppleRotationCoordinatorStub();
 			using var errors = new CameraErrorRecorder(recording.Scope.View);
-			var stopsThePreview = new EventHandler<CameraErrorOccurredEventArgs>((_, _) => recording.Scope.Manager.StopCameraPreview());
+			var stopsThePreview = new EventHandler<ErrorOccurredEventArgs>((_, _) => recording.Scope.Manager.StopCameraPreview());
 			recording.Scope.View.ErrorOccurred += stopsThePreview;
 
 			await recording.Scope.Manager.StartCameraPreview(CancellationToken.None);
