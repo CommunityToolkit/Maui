@@ -148,6 +148,12 @@ public partial class MediaManager : IDisposable
 
 	protected virtual partial void PlatformUpdateAudioInterruptionMode()
 	{
+		// Without a player, Dispose doesn't release the session, so activating it here would hold it for good
+		if (Player is null)
+		{
+			return;
+		}
+
 		ApplyAudioInterruptionMode();
 	}
 
@@ -419,9 +425,9 @@ public partial class MediaManager : IDisposable
 			return;
 		}
 
-		// A volume of 0 is always applied: InterruptWhenAudible treats it as silent, so the player must be silent too
+		// A change to or from 0 is always applied: InterruptWhenAudible follows it, so the player must be silent exactly when it is
 		var volumeDiff = Math.Abs(Player.Volume - MediaElement.Volume);
-		if (volumeDiff > 0.01 || MediaElement.Volume is 0.0)
+		if (volumeDiff > 0.01 || MediaElement.Volume is 0.0 || Player.Volume is 0f)
 		{
 			Player.Volume = (float)MediaElement.Volume;
 		}

@@ -140,6 +140,48 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 	}
 
 	[Fact]
+	public async Task VolumeLeavingZeroReachesThePlayerEvenWithinTheVolumeTolerance()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var session = ResetAudioSession();
+			var mediaElement = CreateMediaElement();
+			mediaElement.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible;
+			mediaElement.Volume = 0;
+			using var manager = CreateManager(mediaElement);
+			var (player, _) = manager.CreatePlatformView();
+			Assert.Equal(ambient, session.Category.ToString());
+
+			mediaElement.Volume = 0.005;
+			manager.UpdateVolume();
+
+			Assert.Equal(0.005f, player.Volume);
+			Assert.Equal(playback, session.Category.ToString());
+		});
+	}
+
+	// Dispose releases the session only for a manager with a player, so a mode change before CreatePlatformView mustn't activate it
+	[Fact]
+	public async Task AudioInterruptionModeChangeWithoutAPlayerLeavesTheAudioSessionAlone()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var session = ResetAudioSession();
+			var mediaElement = CreateMediaElement();
+			using var manager = CreateManager(mediaElement);
+
+			mediaElement.AudioInterruptionMode = AudioInterruptionMode.DoNotMix;
+			manager.UpdateAudioInterruptionMode();
+
+			Assert.Equal(soloAmbient, session.Category.ToString());
+		});
+	}
+
+	[Fact]
 	public async Task InterruptWhenAudibleFollowsMuteAndVolume()
 	{
 		SetupApple();
