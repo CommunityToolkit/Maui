@@ -95,6 +95,26 @@ public class CameraManagerCaptureAndroidTests : CameraAndroidTestBase
 	}
 
 	[Fact]
+	public async Task CaptureImageAppliesThePhotoEffect()
+	{
+		SetupBuilder();
+		RequireStillCapture();
+		var effect = new MarkerPhotoEffect();
+
+		await RunWithStreamingSessionAsync(async session =>
+		{
+			var recorder = new CaptureRecorder(session.View);
+
+			await session.Manager.TakePicture(CancellationToken.None);
+			await recorder.WaitForCaptureAsync();
+
+			MarkerPhotoEffect.AssertReceivedAJpeg(effect);
+			MarkerPhotoEffect.AssertIsMarker(Assert.Single(recorder.Captured));
+			Assert.Empty(recorder.Failures);
+		}, createView: () => new CameraView { PhotoEffect = effect });
+	}
+
+	[Fact]
 	public async Task TakePictureHonorsTheCaptureResolution()
 	{
 		SetupBuilder();

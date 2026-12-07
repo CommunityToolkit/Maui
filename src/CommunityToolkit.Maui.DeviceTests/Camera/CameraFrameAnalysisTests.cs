@@ -224,7 +224,7 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 #endif
 	}
 
-	static async Task RequireCameraAsync(ICameraProvider provider, CancellationToken token)
+	internal static async Task RequireCameraAsync(ICameraProvider provider, CancellationToken token)
 	{
 		await provider.RefreshAvailableCameras(token);
 		DeviceTestCapabilities.Require(DeviceTestCapabilities.Camera, provider.AvailableCameras?.Count > 0, "Needs a camera to deliver frames.");

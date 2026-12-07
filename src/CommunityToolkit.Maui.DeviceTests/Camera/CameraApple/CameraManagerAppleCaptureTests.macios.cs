@@ -98,6 +98,26 @@ public class CameraManagerAppleCaptureTests : CameraHandlerTestBase
 		});
 	}
 
+	[Fact]
+	public async Task CaptureImageAppliesThePhotoEffect()
+	{
+		var effect = new MarkerPhotoEffect();
+
+		await RunWithConnectedCameraAsync(async (scope, _) =>
+		{
+			scope.View.PhotoEffect = effect;
+			var recorder = new AppleMediaRecorder(scope.View);
+
+			await scope.Manager.TakePicture(CancellationToken.None);
+			var stream = await recorder.FirstCapture.Task.WaitAsync(captureTimeout);
+
+			MarkerPhotoEffect.AssertReceivedAJpeg(effect);
+			MarkerPhotoEffect.AssertIsMarker(stream);
+			Assert.Single(recorder.Captured);
+			GC.KeepAlive(recorder);
+		});
+	}
+
 	[Theory]
 	[InlineData(CameraFlashMode.Off)]
 	[InlineData(CameraFlashMode.On)]

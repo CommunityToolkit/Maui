@@ -21,6 +21,8 @@ public partial class SharedBarcodeScanningScenario : FrameAnalysisCameraScenario
 	byte[] grayscale = [];
 	PlanarYUVLuminanceSource? luminance;
 	object? attachment;
+	TimeSpan? lastRateReportTimestamp;
+	int framesSinceRateReport;
 
 	/// <summary>
 	/// Backing BindableProperty for the <see cref="Command"/> property.
@@ -37,8 +39,28 @@ public partial class SharedBarcodeScanningScenario : FrameAnalysisCameraScenario
 		set => SetValue(CommandProperty, value);
 	}
 
+	/// <summary>
+	/// Backing BindableProperty for the <see cref="FrameInfoCommand"/> property.
+	/// </summary>
+	public static readonly BindableProperty FrameInfoCommandProperty =
+		BindableProperty.Create(nameof(FrameInfoCommand), typeof(ICommand), typeof(SharedBarcodeScanningScenario));
+
+	/// <summary>
+	/// The Command that receives the latest frame's rotation and the analysis rate, about once per second.
+	/// </summary>
+	public ICommand? FrameInfoCommand
+	{
+		get => (ICommand?)GetValue(FrameInfoCommandProperty);
+		set => SetValue(FrameInfoCommandProperty, value);
+	}
+
 	/// <inheritdoc/>
-	protected override void OnAttached() => Volatile.Write(ref attachment, new object());
+	protected override void OnAttached()
+	{
+		lastRateReportTimestamp = null;
+		framesSinceRateReport = 0;
+		Volatile.Write(ref attachment, new object());
+	}
 
 	/// <inheritdoc/>
 	protected override void OnDetached() => Volatile.Write(ref attachment, null);
@@ -47,6 +69,7 @@ public partial class SharedBarcodeScanningScenario : FrameAnalysisCameraScenario
 	public override void AnalyzeFrame(CameraFrame frame)
 	{
 		var frameAttachment = Volatile.Read(ref attachment);
+		ReportFrameInfo(frame, frameAttachment);
 
 		if (luminance is null || luminance.Width != frame.Width || luminance.Height != frame.Height)
 		{
@@ -67,5 +90,28 @@ public partial class SharedBarcodeScanningScenario : FrameAnalysisCameraScenario
 				}
 			});
 		}
+	}
+
+	void ReportFrameInfo(CameraFrame frame, object? frameAttachment)
+	{
+		framesSinceRateReport++;
+		var rateStart = lastRateReportTimestamp ??= frame.Timestamp;
+		var elapsed = frame.Timestamp - rateStart;
+		if (elapsed < TimeSpan.FromSeconds(1))
+		{
+			return;
+		}
+
+		var framesPerSecond = framesSinceRateReport / elapsed.TotalSeconds;
+		lastRateReportTimestamp = frame.Timestamp;
+		framesSinceRateReport = 0;
+		var frameInfo = $"Rotation: {frame.Rotation}, {framesPerSecond:0.#} frames per second";
+		MainThread.BeginInvokeOnMainThread(() =>
+		{
+			if (ReferenceEquals(frameAttachment, Volatile.Read(ref attachment)) && FrameInfoCommand is ICommand command && command.CanExecute(frameInfo))
+			{
+				command.Execute(frameInfo);
+			}
+		});
 	}
 }
