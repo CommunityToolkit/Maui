@@ -36,7 +36,7 @@ public static class FilesApplePicker
 	static extern IntPtr ObjcGetClassName(IntPtr instance);
 
 	public static Task WaitUntilAnyViewControllerIsPresentedAsync() =>
-		AssertionExtensions.AssertEventuallyAsync(() => IsAnyViewControllerPresentedWithoutWrapperAsync(), timeout: 15000, message: "No view controller was presented.");
+		AssertionExtensions.AssertEventuallyAsync(IsAnyViewControllerPresentedWithoutWrapperAsync, timeout: 15000, message: "No view controller was presented.");
 
 	// A failed run's logs cannot tell what stayed presented: the canceled call's picker, after a dismissal that UIKit reported done or a
 	// presentation that it never finished, or another view controller. The message says which; the assertion is unchanged.
