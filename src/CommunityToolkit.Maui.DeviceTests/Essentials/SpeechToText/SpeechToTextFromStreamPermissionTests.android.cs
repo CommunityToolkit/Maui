@@ -8,7 +8,7 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // Runs before the PermanentAndroidGrants collection, which grants RECORD_AUDIO for good.
 [Category(TestCategory.SpeechToTextFromStream)]
 [Collection(TestCollections.DisableParallelization)]
-public sealed class SpeechToTextFromStreamPermissionTests : CommunityToolkitHandlerTestBase
+public sealed partial class SpeechToTextFromStreamPermissionTests : CommunityToolkitHandlerTestBase
 {
 	[Fact]
 	public async Task RecognizeAsyncFailsWithPermissionExceptionWithoutRecordAudio()

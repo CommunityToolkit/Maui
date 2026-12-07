@@ -13,7 +13,7 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // Every CI job declares OnlineSpeechRecognition missing, so CI never sends the audio to Google's service.
 [Category(TestCategory.SpeechToTextFromStream)]
 [Collection(TestCollections.PermanentAndroidGrants)]
-public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBase
+public sealed partial class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBase
 {
 	const string shortWavAsset = "speech/short-speech-16k-mono.wav";
 	const string shortAacAsset = "speech/short-speech-aac.m4a";
@@ -36,6 +36,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 	static readonly TimeSpan queuedCallbacksTimeout = TimeSpan.FromSeconds(10);
 	static readonly TimeSpan sessionRejectionWindow = TimeSpan.FromSeconds(2);
 	static readonly TimeSpan listeningStartTimeout = TimeSpan.FromSeconds(30);
+	static readonly TimeSpan onDeviceMicrophoneStartAllowance = TimeSpan.FromSeconds(1);
 	static readonly CultureInfo englishUnitedStates = new(onDeviceLanguage);
 	static readonly SpeechToTextOptions options = new() { Culture = englishUnitedStates };
 
@@ -482,10 +483,11 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 			try
 			{
 				// The on-device start waits for the service's reply to CheckRecognitionSupport, which the unbinding of a destroyed recognizer can lose; the dispose below then ends the pending start
+				// No partial results from the listening session, so every RecognitionResultUpdated after the stop is the stream's
+				await InvokeOnMainThreadAsync(() => speech.StartListenAsync(new SpeechToTextOptions { Culture = englishUnitedStates, ShouldReportPartialResults = false })).WaitAsync(listeningStartTimeout, CancellationToken.None);
+				await GiveTheOnDeviceMicrophoneTimeToStartAsync(isOffline);
 				await InvokeOnMainThreadAsync(async () =>
 				{
-					// No partial results from the listening session, so every RecognitionResultUpdated after the stop is the stream's
-					await speech.StartListenAsync(new SpeechToTextOptions { Culture = englishUnitedStates, ShouldReportPartialResults = false });
 					await speech.StopListenAsync();
 					stopTimestamp = Stopwatch.GetTimestamp();
 					speech.RecognitionResultCompleted += recordCompletedOutcome;
@@ -540,7 +542,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 
 		try
 		{
-			// The on-device start waits for the service's reply to CheckRecognitionSupport, which the stream's recognizer destroy can lose; the dispose then ends the pending start
+			// The on-device start waits for the service's reply to CheckRecognitionSupport, which a destroyed stream recognizer could lose (the reason RecognizeAsync keeps it); the dispose then ends the pending start
 			await InvokeOnMainThreadAsync(() => speech.StartListenAsync(options)).WaitAsync(listeningStartTimeout, CancellationToken.None);
 
 			var didPlatformReportBusyOrDisconnected = await AssertHelpers.Wait(() => GetFailureMessages(events).Any(IsBusyOrDisconnectedMessage), (int)sessionRejectionWindow.TotalMilliseconds, 25);
@@ -817,7 +819,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 	}
 
 	// Reads nothing until the test releases it, so a call stays inside its copy of the stream
-	sealed class GatedStream(Stream inner) : Stream
+	internal sealed class GatedStream(Stream inner) : Stream
 	{
 		readonly TaskCompletionSource readStartedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		readonly TaskCompletionSource releaseSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
