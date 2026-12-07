@@ -73,24 +73,33 @@ StyleCop rules SA1201, SA1202, SA1204, SA1214, and SA1215 are reported as **buil
 * If the method is used outside of a .net MAUI control, Use `CancellationToken.ThrowIfCancellationRequested()` to verify the `CancellationToken`, as it is not possible to catch exceptions in XAML.
 
 ### Await every Task and ValueTask
-* Await every `Task` and `ValueTask`, so that no task can fault without anyone knowing. This applies to tests too: an unobserved fault hides a failing test.
-* Never discard a task (`_ = Task.Run(...)`, `_ = LoadAsync()`), and never start one that nothing keeps. `.editorconfig` makes CS4014 an error, but CS4014 misses many cases: outside an `async` method it only checks calls to methods declared `async` in the same project, and a discard hides the task from it.
-  * One discard is fine: a test that proves a method throws before it returns its task, `Assert.Throws<ArgumentNullException>(() => { _ = LoadAsync(null); })`. If the method throws, no task exists; if it doesn't, the test fails. xunit.v3 rejects the form without `_ =` (CS0619, xUnit2014), and `Assert.ThrowsAsync` can't tell a throw at the call from a faulted task. For a `ValueTask`, discard its `AsTask()` (CA2012).
-* A task doesn't have to be awaited where it starts:
-  * Return it, so the caller awaits it, as the static `FileSaver.SaveAsync` methods do.
-  * Keep it in a local and await it later in the same method, for example to run work concurrently or with `Task.WhenAll`.
-  * Rarely, keep it in a field and await it on a later path that is sure to run, for example in the next call or in `DisposeAsync`. Await the old task before anything overwrites the field.
-* Where the code can't await, for example in a synchronous callback, use the internal `SafeFireAndForget` extension. It awaits the task and hands any fault to its `onException` handler. Library code always passes an `onException` handler that takes `Exception`: a fault that no handler takes is rethrown and crashes the app. `CommunityToolkit.Maui` and `CommunityToolkit.Maui.MediaElement` each have a copy; another project can add one when it needs it.
-* An `async` lambda passed where an `Action` is expected becomes `async void`, so nothing awaits it, for example `MainThread.BeginInvokeOnMainThread(async () => ...)`. Use the awaitable version and await it (`await MainThread.InvokeOnMainThreadAsync(async () => ...)`), so the lambda's fault reaches your `await`, or, from code that can't await, use `SafeFireAndForget`.
-* Await a `ValueTask` exactly once (the build warns when it isn't, CA2012); to use it twice, call `AsTask()` once and keep the `Task`. `Task.Run(() => speech.DisposeAsync())` returns a `Task<ValueTask>`, and awaiting it doesn't await the `ValueTask`. Write `Task.Run(async () => await speech.DisposeAsync())`.
-* A task that can't fault or be canceled needs no `await`. Only these count, and any other task must be awaited, also when it loses a `Task.WhenAny`:
-  * `Task.Delay` without a `CancellationToken`. A `Task.Delay` with one can be canceled, so await it; if it lost a `Task.WhenAny`, cancel it first, or the `await` waits out the delay;
-  * `Task.CompletedTask` and `Task.FromResult`, which have already succeeded;
-  * a `TaskCompletionSource` task that our code completes only with `SetResult` or `TrySetResult`, for example `SpeechRecognizerLifetime.Released` in the Windows `SpeechToTextImplementation`.
-* Don't use `ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing)`, except on a `Task.Delay` with a `CancellationToken`: `await Task.Delay(delay, token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);` replaces a `try`/`catch (OperationCanceledException)` around the delay. Anywhere else it swallows every fault of the task, like `_ = task.Exception;`. If another use is truly needed, add a comment that explains in full why every fault of that task is safe to ignore. This also covers the `SafeFireAndForget` overload that takes `ConfigureAwaitOptions`: with `SuppressThrowing`, its `onException` handler never runs. On a `Task<TResult>`, `SuppressThrowing` throws `ArgumentOutOfRangeException` (the build warns, CA2261).
-* Two exceptions are allowed, only where the code can't await. They are a code smell, so add a comment that says why. Each must handle the fault the way a `catch` block would: log, report or rethrow it. Ignoring one exception type you expect is fine, as when a `catch (OperationCanceledException)` does nothing. Reading `Exception` only to mark the fault observed (`_ = task.Exception;`) doesn't handle it.
-  * After the task has completed, read its `Exception` and handle the fault. Checking `IsFaulted` alone leaves the fault unobserved.
-  * A `ContinueWith` reads the task's `Exception` and logs or reports it, in a continuation that can't throw. The task that `ContinueWith` returns then can't fault, so it may be discarded (`_ = task.ContinueWith(...)`). Pass `TaskScheduler.Default`: without a scheduler, `ContinueWith` runs on the scheduler of whichever task is running at the call, which isn't always the thread pool. CA2008 warns when no scheduler is passed.
+Await every `Task` and `ValueTask`, so that no task can fault without anyone knowing. This applies to tests too: an unobserved fault hides a failing test.
+
+**Allowed:**
+
+* `await` the task where it starts, return it so the caller awaits it, or keep it in a local and await it later in the same method, for example with `Task.WhenAll`.
+* Rarely, keep it in a field and await it later, for example in the next call or in `DisposeAsync`. Await the old task before anything overwrites the field.
+* From code that can't await, such as a synchronous callback, call the internal `SafeFireAndForget` extension. It awaits the task and hands any fault to `onException`. Library code passes a handler that takes `Exception`, never the `SafeFireAndForget<TException>` overload: a fault that no handler takes crashes the app. `CommunityToolkit.Maui` and `CommunityToolkit.Maui.MediaElement` each have a copy; another project adds one when it needs it.
+* Skip the `await` only for a task that can't fault or be canceled: `Task.Delay` without a token or with `CancellationToken.None`, `Task.CompletedTask`, `Task.FromResult`, and a `TaskCompletionSource` task that our code completes only with `SetResult` or `TrySetResult`, for example `SpeechRecognizerLifetime.Released` in the Windows `SpeechToTextImplementation`. Every other task must be awaited, also when it loses a `Task.WhenAny`.
+* In a test that proves a method throws before it returns its task, discard the task inside `Assert.Throws`: `Assert.Throws<ArgumentNullException>(() => { _ = LoadAsync(null!); })`. xunit.v3 rejects the form without `_ =`, and `Assert.ThrowsAsync` can't tell a throw at the call from a faulted task. For a `ValueTask`, discard its `AsTask()`.
+
+**Never:**
+
+* Discard a task (`_ = Task.Run(...)`, `_ = LoadAsync()`) or start one that nothing keeps. CS4014 is an error, but a discard hides the task from it, and outside an `async` method it only checks calls to `async` methods of the same project.
+* Pass an `async` lambda where an `Action` is expected, as in `MainThread.BeginInvokeOnMainThread(async () => ...)`: it becomes `async void`. Await the awaitable version instead (`await MainThread.InvokeOnMainThreadAsync(async () => ...)`), or use `SafeFireAndForget`.
+* Use `ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing)`: it swallows every fault, also when passed to `SafeFireAndForget`. The one valid use is `await Task.Delay(delay, token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);`, which replaces a `try`/`catch (OperationCanceledException)`, for example after you cancel a `Task.Delay` that lost a `Task.WhenAny`. Any other use needs a comment that explains in full why every fault of that task is safe to ignore.
+
+**Two exceptions,** where `SafeFireAndForget` doesn't fit. They are a code smell, so add a comment that says why. Each handles the fault the way a `catch` block would: log, report or rethrow it; ignoring one exception type you expect, such as `OperationCanceledException`, is fine. Reading `Exception` only to mark the fault observed (`_ = task.Exception;`) doesn't handle it.
+
+* After the task has completed, read its `Exception` and handle the fault. Checking `IsFaulted` alone leaves the fault unobserved.
+* A `ContinueWith` whose continuation reads the task's `Exception`, logs or reports it, and can't throw. The task that `ContinueWith` returns then can't fault, so it may be discarded (`_ = task.ContinueWith(...)`).
+
+**Traps:**
+
+* `Task.WhenAny` returns the first task to finish without observing it: await that task too.
+* Await a `ValueTask` exactly once; to use it twice, call `AsTask()` once and keep the `Task`. CA2012 warns about some misuse.
+* `Task.Run(() => speech.DisposeAsync())` returns a `Task<ValueTask>`, and awaiting it doesn't await the `ValueTask`. Write `Task.Run(async () => await speech.DisposeAsync())`.
+* Pass `TaskScheduler.Default` to `ContinueWith` and `Task.Factory.StartNew`, unless the work must run on another scheduler on purpose. Without one, they use the scheduler of whichever task is running at the call, which isn't always the thread pool. CA2008 warns when it's missing.
 
 e.g.
 
