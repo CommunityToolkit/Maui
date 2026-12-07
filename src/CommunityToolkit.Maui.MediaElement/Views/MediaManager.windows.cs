@@ -689,7 +689,6 @@ partial class MediaManager : IDisposable
 				if (!isSuperseded)
 				{
 					adaptiveMediaSource = newAdaptiveMediaSource;
-					adaptiveMediaSource.DownloadRequested += OnAdaptiveMediaSourceDownloadRequested;
 				}
 			}
 
@@ -700,20 +699,29 @@ partial class MediaManager : IDisposable
 				return;
 			}
 
-			var mediaSource = WinMediaSource.CreateFromAdaptiveMediaSource(newAdaptiveMediaSource);
+			// Made on the UI thread, which releases it: the UI thread pumps messages when it releases a MediaSource made on the thread pool, and a pump
+			// inside a XAML frame can end the app (0xC000027B). The subscription is added there too, where it is removed.
 			await Dispatcher.DispatchAsync(() =>
 			{
-				// Checked again on the UI thread, where source updates start: a newer update has also released this adaptive source, so neither
-				// source is used, and both are closed
-				if (!IsCurrentSourceUpdate(version))
+				// Checked again on the UI thread, where source updates start: a newer update has also released this adaptive source, so it is closed
+				bool isStillCurrent;
+				lock (sourceUpdateLock)
 				{
-					mediaSource.Dispose();
+					isStillCurrent = IsCurrentSourceUpdate(version);
+					if (isStillCurrent)
+					{
+						newAdaptiveMediaSource.DownloadRequested += OnAdaptiveMediaSourceDownloadRequested;
+					}
+				}
+
+				if (!isStillCurrent)
+				{
 					newAdaptiveMediaSource.Dispose();
 					return;
 				}
 
 				Player.AutoPlay = MediaElement.ShouldAutoPlay;
-				Player.Source = mediaSource;
+				Player.Source = WinMediaSource.CreateFromAdaptiveMediaSource(newAdaptiveMediaSource);
 			});
 		}
 		else
