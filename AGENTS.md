@@ -29,6 +29,7 @@ When a feature needs a newer OS version than the library's minimum for that plat
 ## Code style
 
 * Never use the empty property pattern `is { }` to check for a non-null value, also not nested (`{ Parent: { } parent }`). Use a type pattern with the expression's exact type (`someColor is Color color`; for `Size?`, `is Size size`), or `is not null` when nothing is bound. Full rules: [.github/instructions/codestyle.instructions.md](.github/instructions/codestyle.instructions.md).
+* Await every `Task` and `ValueTask`, so that no task can fault without anyone knowing. Never discard one (`_ = Task.Run(...)`) or pass an `async` lambda where an `Action` is expected. Returning a task, or keeping it in a local and awaiting it later, is fine; from code that can't await, use `SafeFireAndForget`, in library code with a handler that takes `Exception`. Full rules, with the few exceptions: [CONTRIBUTING.md](CONTRIBUTING.md#await-every-task-and-valuetask).
 
 ## Instructions
 
