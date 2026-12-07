@@ -4,7 +4,6 @@ using Android.Views;
 using Android.Views.Accessibility;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Extensions;
-using Google.Android.Material.TextField;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using AEditText = Android.Widget.EditText;
@@ -103,12 +102,14 @@ public partial class TouchBehavior
 		Element = null;
 		base.OnDetachedFrom(bindable, platformView);
 
-		view = GetTouchedView(platformView);
 		SetElementClickedHandler(bindable, false);
 
 		try
 		{
 			RemoveAccessibilityListener();
+
+			// Only PlatformDispose drops the view the attach hooked; reading a layout's EditText is a JNI call that fails on a disposed wrapper.
+			view ??= GetTouchedView(platformView);
 
 			if (view is not null)
 			{
@@ -134,9 +135,14 @@ public partial class TouchBehavior
 		isHoverSupported = false;
 	}
 
-	// MAUI's Material 3 Entry, SearchBar, Picker, DatePicker and TimePicker are TextInputLayouts whose EditText takes the touches, and a
-	// ViewGroup's own touch listener only hears the touches that no child took.
-	static AView GetTouchedView(AView platformView) => platformView is TextInputLayout { EditText: AEditText editText } ? editText : platformView;
+	// The EditText of MAUI's Material 3 Entry, SearchBar and Picker takes the touches (a ViewGroup's own touch listener hears only those no child
+	// took), and the attach makes a DatePicker's or TimePicker's read-only field clickable. Another layout's field may own its touch listener.
+	static AView GetTouchedView(AView platformView) => platformView switch
+	{
+		MauiMaterialTextInputLayout { EditText: AEditText editText } => editText,
+		MauiMaterialSearchBarTextInputLayout { EditText: AEditText editText } => editText,
+		_ => platformView
+	};
 
 	// A Button keeps the press and release handling that the attach gave it (AddButtonTouchHandler)
 	void RemoveListeners(AView platformView)

@@ -5,6 +5,7 @@ using Android.Views;
 using Android.Views.Accessibility;
 using CommunityToolkit.Maui.Behaviors;
 using CommunityToolkit.Maui.Core;
+using Google.Android.Material.TextField;
 using Microsoft.Maui.Handlers;
 using AView = Android.Views.View;
 using FrameLayout = Android.Widget.FrameLayout;
@@ -1453,8 +1454,50 @@ public partial class TouchBehaviorInputTests
 		});
 	}
 
-	// These rows pin how MAUI's default pickers click and open. A Material 3 app gets PickerHandler2, DatePickerHandler2 and
-	// TimePickerHandler2 instead, which the Material 3 rows below register themselves.
+	// An app's own handler may build a plain TextInputLayout with an exposed dropdown: the behavior must leave the dropdown's own touch listener
+	// alone, so the field still opens on a tap while the behavior is attached and after it is removed.
+	[Fact]
+	public async Task ExposedDropdownOfAnAppsOwnTextInputLayoutOpensOnATapWhileTheBehaviorIsAttachedAndAfterItIsRemoved()
+	{
+		SetupBuilder(builder => builder.ConfigureMauiHandlers(static handlers => handlers.AddHandler<ExposedDropdownField, ExposedDropdownFieldHandler>()));
+
+		var field = new ExposedDropdownField { WidthRequest = 200, HeightRequest = 60 };
+		var behavior = new TouchBehavior();
+		field.Behaviors.Add(behavior);
+
+		await RunLoadedAsync(field, async handler =>
+		{
+			Assert.NotNull(behavior.Element);
+			var dropdown = ((ExposedDropdownFieldHandler)handler).Dropdown;
+
+			await TapAndAssertThatTheDropdownOpensAsync(handler, field, dropdown, "while the behavior is attached");
+
+			await Task.Delay(500);
+			field.Behaviors.Remove(behavior);
+
+			await TapAndAssertThatTheDropdownOpensAsync(handler, field, dropdown, "after the behavior was removed");
+		});
+	}
+
+	async Task TapAndAssertThatTheDropdownOpensAsync(IPlatformViewHandler handler, VisualElement field, MaterialAutoCompleteTextView dropdown, string step)
+	{
+		try
+		{
+			NativePress(handler, field.Width / 2, field.Height / 2);
+			NativeRelease(handler, field.Width / 2, field.Height / 2);
+			await WaitUntilAsync(() => dropdown.IsPopupShowing, $"A tap did not open the exposed dropdown {step}.");
+		}
+		finally
+		{
+			dropdown.DismissDropDown();
+			dropdown.ClearFocus();
+		}
+
+		await WaitUntilAsync(() => !dropdown.IsPopupShowing, $"The exposed dropdown did not close {step}.");
+	}
+
+	// UseMaterial3 registers PickerHandler2, DatePickerHandler2 and TimePickerHandler2 for the whole app, so the rows that pin MAUI's default
+	// pickers register the default handlers here to keep testing them on the Material 3 leg too.
 	void SetupBuilderWithTheDefaultPickerHandlers() =>
 		SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
 		{
@@ -1463,7 +1506,7 @@ public partial class TouchBehaviorInputTests
 			handlers.AddHandler<Picker, PickerHandler>();
 		}));
 
-	// MAUI registers its Material 3 handlers for the whole app only with UseMaterial3; registering them here runs these rows on every Android leg.
+	// MAUI registers its Material 3 handlers for the whole app only with UseMaterial3; registering them here runs the rows that call this on every Android leg.
 	void SetupBuilderWithTheMaterial3TextFieldHandlers() =>
 		SetupBuilder(builder => builder.ConfigureMauiHandlers(static handlers =>
 		{
@@ -1549,6 +1592,26 @@ public partial class TouchBehaviorInputTests
 			var dialog = base.CreateTimePickerDialog(hour, minute);
 			Dialogs.Add(dialog);
 			return dialog;
+		}
+	}
+
+	sealed class ExposedDropdownField : Microsoft.Maui.Controls.View;
+
+	sealed class ExposedDropdownFieldHandler() : ViewHandler<ExposedDropdownField, TextInputLayout>(ViewMapper)
+	{
+		public MaterialAutoCompleteTextView Dropdown { get; private set; } = null!;
+
+		protected override TextInputLayout CreatePlatformView()
+		{
+			var layout = new TextInputLayout(Context);
+			Dropdown = new MaterialAutoCompleteTextView(layout.Context ?? Context)
+			{
+				Adapter = new Android.Widget.ArrayAdapter<string>(Context, Android.Resource.Layout.SimpleDropDownItem1Line, new[] { "a", "b" }),
+				ShowSoftInputOnFocus = false
+			};
+			layout.AddView(Dropdown);
+			layout.EndIconMode = TextInputLayout.EndIconDropdownMenu;
+			return layout;
 		}
 	}
 }

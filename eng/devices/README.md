@@ -292,7 +292,7 @@ The scripts only touch devices they create or that you name; `run.ps1` follows t
 
 The device test jobs, in `.github/workflows/device-tests.yml`, run the app on the newest release of every supported major Android and iOS version, on Mac Catalyst and on Windows. The legs:
 
-* Android: the newest release of every major from API 27 (8.1) in `device_tests_android_runtime`, and, where that release ships only as a 16 KB page-size `google_apis_ps16k` image, also the newest 4 KB release of that major; `device_tests_android` adds API 36 and 25 (Android 7.1). Not API 24. x86_64 emulators on the pinned `ubuntu-NN.NN` runner.
+* Android: the newest release of every major from API 27 (8.1) in `device_tests_android_runtime`, and, where that release ships only as a 16 KB page-size `google_apis_ps16k` image, also the newest 4 KB release of that major; `device_tests_android` adds API 36 and 25 (Android 7.1), and a [Material 3](#material-3-run) leg on the newest 4 KB `google_apis` level. Not API 24. x86_64 emulators on the pinned `ubuntu-NN.NN` runner.
 * iOS simulator: the newest runtime of the `xcode-NN` image, and the newest release of every older supported major (`device_tests_ios_runtime`, on `macos-26` and `macos-15`; a leg with `install-runtime: true` downloads its runtime with `xcodes` when the image lacks it).
 * Mac Catalyst (the `xcode-NN` image).
 * Windows packaged and unpackaged (the pinned `windows-NNNN` runner).
@@ -314,7 +314,7 @@ Who updates which version:
   * Problems that stop a change or need a choice, such as a failed job of the bot, a bump pull request whose checks failed or that didn't merge, a source the bot can't read, an Android leg that Google dropped, a level that two jobs would share, a 16 KB leg that now has a 4 KB image, an Xcode that the image lacks, or a token that is unusable or expires soon. A wait, such as a runner image that is still rolling out or an Android level without its platforms package, shows only in the run summary and in the bump pull request when there is one.
 * **A person, with no reminder. Check these at each .NET MAUI release and each new Android major:**
   * The coverage legs `36` and `25` (`device_tests_android`) and the API 27 `default` leg (`device_tests_android_runtime`).
-  * Emulator settings: the trimmed legs' `37|37.*` decoder workaround and `ram-size` default (`device_tests_android`), and each leg's `emulator-features` (`device_tests_android_runtime`). A new Android major may need its own. The pull request that adds the major reminds you to check the trimmed legs; a missing setting fails its checks.
+  * Emulator settings: the trimmed and Material 3 legs' `37|37.*` decoder workaround and `ram-size` default (`device_tests_android`), and each leg's `emulator-features` (`device_tests_android_runtime`). A new Android major may need its own. The pull request that adds the major reminds you to check the trimmed and Material 3 legs; a missing setting fails its checks.
   * A new job on the `xcode-NN` label: the label-move patch moves only the five Apple jobs it knows (`pinned_versions.py`).
   * A newer runtime for the iOS legs with `install-runtime: true`.
   * Mac Catalyst's macOS: its jobs run on whatever macOS the `xcode-NN` image has.
