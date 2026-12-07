@@ -14,9 +14,13 @@ public partial class CameraView : View, ICameraView, IDisposable
 	static readonly BindablePropertyKey isAvailablePropertyKey =
 		BindableProperty.CreateReadOnly(nameof(IsAvailable), typeof(bool), typeof(CameraView), CameraViewDefaults.IsAvailable);
 
-	/// <summary>Backing property for <see cref="Scenario"/>.</summary>
+	/// <summary>Backing <see cref="BindableProperty"/> for the <see cref="Scenario"/> property.</summary>
 	public static readonly BindableProperty ScenarioProperty =
 		BindableProperty.Create(nameof(Scenario), typeof(CameraScenario), typeof(CameraView), propertyChanged: OnScenarioPropertyChanged);
+
+	/// <summary>Backing <see cref="BindableProperty"/> for the <see cref="PhotoEffect"/> property.</summary>
+	public static readonly BindableProperty PhotoEffectProperty =
+		BindableProperty.Create(nameof(PhotoEffect), typeof(CameraPhotoEffect), typeof(CameraView), propertyChanged: OnPhotoEffectPropertyChanged);
 
 	/// <summary>
 	/// Backing <see cref="BindableProperty"/> for the <see cref="CameraFlashMode"/> property.
@@ -92,6 +96,8 @@ public partial class CameraView : View, ICameraView, IDisposable
 		BindableProperty.CreateReadOnly(nameof(StopVideoRecordingCommand), typeof(Command<CancellationToken>), typeof(CameraView), null, BindingMode.OneWayToSource, defaultValueCreator: CreateStopVideoRecordingCommand).BindableProperty;
 
 	readonly SemaphoreSlim captureImageSemaphoreSlim = new(1, 1);
+	// A canceled capture releases the capture semaphore at once while its effect can still run, so the next effect has to wait on its own semaphore
+	readonly SemaphoreSlim photoEffectSemaphoreSlim = new(1, 1);
 	readonly WeakEventManager weakEventManager = new();
 
 	bool isDisposed;
@@ -150,6 +156,9 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// It also reports an exception that a <see cref="MediaCaptureFailed"/> handler throws, with the exception of the handler. An exception that an
 	/// <see cref="ErrorOccurred"/> handler throws while it reports that is written to <see cref="System.Diagnostics.Trace"/> and ignored; handlers that
 	/// subscribed after the one that threw are not called for that report.
+	/// It also reports a <see cref="CameraScenarioException"/> when the <see cref="Scenario"/> fails: when it can't be attached to the camera
+	/// (once per failed start), when its <c>OnAttached</c> or <c>OnDetached</c> method throws, and, once per preview session, when its frames can't be read or
+	/// <see cref="FrameAnalysisCameraScenario.AnalyzeFrame"/> throws. Those reports are raised on the main thread.
 	/// </remarks>
 	public event EventHandler<ErrorOccurredEventArgs> ErrorOccurred
 	{
@@ -214,15 +223,41 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// </remarks>
 	public Command<Stream> StartVideoRecordingCommand => (Command<Stream>)GetValue(StartVideoRecordingCommandProperty);
 
-	/// <summary>Gets or sets the scenario to use for camera analysis, effects, or platform-specific processing.</summary>
-	/// <remarks>Analysis and platform scenarios are configured when preview starts. To apply a change to those scenarios, restart preview.
-	/// A <see cref="CameraEffectScenario"/> is selected when a photo capture starts.
-	/// Frame delivery pauses during recording on Android and can pause on iOS 15. Analysis may be unavailable
-	/// when the selected camera or camera mode cannot provide an analysis stream.</remarks>
+	/// <summary>
+	/// Gets or sets the scenario that processes the live preview, such as a barcode scanner: a <see cref="FrameAnalysisCameraScenario"/>
+	/// or a <see cref="PlatformCameraScenario"/>. The default is <see langword="null"/>, no processing. This is a bindable property.
+	/// </summary>
+	/// <remarks>
+	/// <para>The view attaches the scenario each time a preview session starts. A change made while the preview runs, including <see langword="null"/>,
+	/// applies the next time a session starts: at the next preview start or camera switch and, on Android, also when the capture resolution,
+	/// the extension mode or a video recording starts or stops. To apply it now, call <see cref="StopCameraPreview"/> and then
+	/// <see cref="StartCameraPreview(CancellationToken)"/>.</para>
+	/// <para>To change still photos, use <see cref="PhotoEffect"/>. Both can be set at the same time.</para>
+	/// <para>Some cameras or modes can't run a scenario, for example some Android extension modes. The preview then runs without it,
+	/// and <see cref="ErrorOccurred"/> reports why. Frame analysis pauses while a video recording runs on Android and on iOS 15.</para>
+	/// <para>The scenario inherits this view's <see cref="BindableObject.BindingContext"/>. Use one instance per view that runs at the same time.</para>
+	/// </remarks>
 	public CameraScenario? Scenario
 	{
 		get => (CameraScenario?)GetValue(ScenarioProperty);
 		set => SetValue(ScenarioProperty, value);
+	}
+
+	/// <summary>
+	/// Gets or sets the effect that changes each captured still photo before the app receives it, for example to resize it or add a watermark.
+	/// The default is <see langword="null"/>: photos are delivered as captured. This is a bindable property.
+	/// </summary>
+	/// <remarks>
+	/// <para>The view reads it when each capture starts, so a change applies to the next photo without restarting the preview.
+	/// It doesn't affect the preview or video recordings. It inherits this view's <see cref="BindableObject.BindingContext"/>.</para>
+	/// <para>The effect runs on a background thread, but it doesn't change the thread that raises <see cref="MediaCaptured"/>: that is a background
+	/// thread on Android, and on iOS, Mac Catalyst and Windows the thread that started the capture (the main thread when you capture from the UI).
+	/// See <see cref="CameraPhotoEffect.ApplyPhotoEffect"/> for cancellation and failures.</para>
+	/// </remarks>
+	public CameraPhotoEffect? PhotoEffect
+	{
+		get => (CameraPhotoEffect?)GetValue(PhotoEffectProperty);
+		set => SetValue(PhotoEffectProperty, value);
 	}
 
 	/// <summary>
@@ -394,33 +429,49 @@ public partial class CameraView : View, ICameraView, IDisposable
 			return;
 		}
 
-		if (picture?.Effect is CameraEffectScenario effect)
+		if (picture?.Effect is CameraPhotoEffect effect)
 		{
-			_ = ApplyPhotoEffectAsync(picture, effect, imageData, picture.Token);
+			_ = ApplyPhotoEffectAndDeliverPhoto(picture, effect, imageData);
 			return;
 		}
 
 		DeliverPhoto(picture, imageData);
 	}
 
-	async Task ApplyPhotoEffectAsync(PendingPicture picture, CameraEffectScenario effect, Stream imageData, CancellationToken token)
+	// No ConfigureAwait(false) here: DeliverPhoto has to resume on the context that CompleteCapture ran on, which is the main thread on iOS, Mac Catalyst and Windows
+	async Task ApplyPhotoEffectAndDeliverPhoto(PendingPicture picture, CameraPhotoEffect effect, Stream imageData)
 	{
+		var token = picture.Token;
 		Stream processedImage;
 		try
 		{
-			processedImage = await effect.ApplyPhotoEffectAsync(imageData, token)
-				?? throw new CameraException("The camera effect did not return a photo.");
+			await photoEffectSemaphoreSlim.WaitAsync(token);
+			try
+			{
+				var photo = new CameraPhoto(imageData, "image/jpeg");
+				processedImage = await Task.Run(() => effect.ApplyPhotoEffect(photo, token).AsTask(), token)
+					?? throw new CameraException("The photo effect returned no stream.");
+			}
+			finally
+			{
+				photoEffectSemaphoreSlim.Release();
+			}
 		}
 		catch (Exception exception)
 		{
 			imageData.Dispose();
-			FailCapture(picture, exception.Message);
+			FailCapture(picture, exception.Message, exception);
 			return;
 		}
 
 		if (!ReferenceEquals(imageData, processedImage))
 		{
 			imageData.Dispose();
+		}
+
+		if (processedImage.CanSeek)
+		{
+			processedImage.Position = 0;
 		}
 
 		DeliverPhoto(picture, processedImage);
@@ -455,13 +506,13 @@ public partial class CameraView : View, ICameraView, IDisposable
 			{
 				imageData.Position = originalPosition;
 			}
-			picture?.Completion.TrySetResult(new(imageData, string.Empty));
+			picture?.Completion.TrySetResult(new(imageData, string.Empty, null));
 		}
 		catch (Exception exception)
 		{
 			imageData.Dispose();
 			RaiseMediaCaptureFailed(exception.Message);
-			picture?.Completion.TrySetResult(new(null, exception.Message));
+			picture?.Completion.TrySetResult(new(null, exception.Message, exception));
 		}
 	}
 
@@ -485,7 +536,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 			if (picture.TryFinishBuffering())
 			{
 				RaiseMediaCaptureFailed(exception.Message);
-				picture.Completion.TrySetResult(new(null, exception.Message));
+				picture.Completion.TrySetResult(new(null, exception.Message, exception));
 			}
 			return;
 		}
@@ -495,7 +546,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 			var bytes = buffer.GetBuffer();
 			var length = checked((int)buffer.Length);
 			RaiseMediaCaptured(new MemoryStream(bytes, 0, length, writable: false));
-			picture.Completion.TrySetResult(new(new MemoryStream(bytes, 0, length, writable: false), string.Empty));
+			picture.Completion.TrySetResult(new(new MemoryStream(bytes, 0, length, writable: false), string.Empty, null));
 		}
 	}
 
@@ -511,12 +562,12 @@ public partial class CameraView : View, ICameraView, IDisposable
 		}
 	}
 
-	void FailCapture(PendingPicture? picture, string failureReason)
+	void FailCapture(PendingPicture? picture, string failureReason, Exception? failure = null)
 	{
 		if (picture is null || picture.TryClaimAnswer())
 		{
 			RaiseMediaCaptureFailed(failureReason);
-			picture?.Completion.TrySetResult(new(null, failureReason));
+			picture?.Completion.TrySetResult(new(null, failureReason, failure));
 		}
 	}
 
@@ -525,12 +576,44 @@ public partial class CameraView : View, ICameraView, IDisposable
 		weakEventManager.HandleEvent(this, new ErrorOccurredEventArgs(ex), nameof(ErrorOccurred));
 	}
 
+	// Frame failures arrive on the analysis thread, attach and detach failures on the main thread
+	void ICameraView.ReportScenarioFailure(CameraScenarioException exception)
+	{
+		if (!Dispatcher.IsDispatchRequired)
+		{
+			RaiseScenarioFailure(exception);
+			return;
+		}
+
+		Dispatcher.Dispatch(() =>
+		{
+			// The ErrorOccurred docs promise no reports after the handler disconnected
+			if (Handler is not null)
+			{
+				RaiseScenarioFailure(exception);
+			}
+		});
+	}
+
+	// Nothing awaits a dispatched report, so an exception that escaped a handler would end the app
+	void RaiseScenarioFailure(CameraScenarioException exception)
+	{
+		try
+		{
+			ReportError(exception);
+		}
+		catch (Exception handlerException)
+		{
+			System.Diagnostics.Trace.TraceError($"{nameof(CameraView)}: an {nameof(ErrorOccurred)} handler threw while reporting a scenario failure: {GetHandlerException(handlerException)}");
+		}
+	}
+
 	// The platform's capture is a parameter so that unit tests can answer a capture the way each platform does
 	internal async Task<Stream> CaptureImage(Func<CancellationToken, ValueTask> takePlatformPicture, CancellationToken token)
 	{
 		var picture = await TakePicture(takePlatformPicture, returnsImage: true, token);
 
-		return picture.Image ?? throw new CameraException(picture.FailureReason);
+		return picture.Image ?? throw new CameraException(picture.FailureReason, picture.Failure);
 	}
 
 	/// <inheritdoc/>
@@ -539,6 +622,11 @@ public partial class CameraView : View, ICameraView, IDisposable
 		if (Scenario is CameraScenario scenario)
 		{
 			SetInheritedBindingContext(scenario, BindingContext);
+		}
+
+		if (PhotoEffect is CameraPhotoEffect photoEffect)
+		{
+			SetInheritedBindingContext(photoEffect, BindingContext);
 		}
 
 		base.OnBindingContextChanged();
@@ -557,6 +645,19 @@ public partial class CameraView : View, ICameraView, IDisposable
 		}
 	}
 
+	static void OnPhotoEffectPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+	{
+		if (oldValue is CameraPhotoEffect previous)
+		{
+			SetInheritedBindingContext(previous, null);
+		}
+
+		if (newValue is CameraPhotoEffect photoEffect)
+		{
+			SetInheritedBindingContext(photoEffect, bindable.BindingContext);
+		}
+	}
+
 	/// <inheritdoc/>
 	protected virtual void Dispose(bool disposing)
 	{
@@ -565,6 +666,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 			if (disposing)
 			{
 				captureImageSemaphoreSlim.Dispose();
+				photoEffectSemaphoreSlim.Dispose();
 			}
 
 			isDisposed = true;
@@ -675,7 +777,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 
 		try
 		{
-			var picture = new PendingPicture(Scenario as CameraEffectScenario, returnsImage, token);
+			var picture = new PendingPicture(PhotoEffect, returnsImage, token);
 			using var registration = token.Register(picture.Cancel);
 			Volatile.Write(ref pendingPicture, picture);
 			await takePlatformPicture(token);
@@ -726,12 +828,12 @@ public partial class CameraView : View, ICameraView, IDisposable
 
 	void ReportError(Exception exception) => ((ICameraView)this).OnErrorOccurred(exception);
 
-	sealed class PendingPicture(CameraEffectScenario? effect, bool returnsImage, CancellationToken token)
+	sealed class PendingPicture(CameraPhotoEffect? effect, bool returnsImage, CancellationToken token)
 	{
 		enum AnswerState { Pending, Buffering, Finished }
 		AnswerState state;
 
-		public CameraEffectScenario? Effect { get; } = effect;
+		public CameraPhotoEffect? Effect { get; } = effect;
 		public bool ReturnsImage { get; } = returnsImage;
 		public CancellationToken Token { get; } = token;
 		public TaskCompletionSource<PictureOutcome> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -751,5 +853,5 @@ public partial class CameraView : View, ICameraView, IDisposable
 		}
 	}
 
-	readonly record struct PictureOutcome(Stream? Image, string FailureReason);
+	readonly record struct PictureOutcome(Stream? Image, string FailureReason, Exception? Failure);
 }

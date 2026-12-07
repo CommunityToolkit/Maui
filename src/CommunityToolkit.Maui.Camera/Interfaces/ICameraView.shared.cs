@@ -70,10 +70,8 @@ public interface ICameraView : IView
 	/// </summary>
 	bool IsBusy { get; internal set; }
 
-	/// <summary>
-	/// Gets the scenario selected for preview analysis, native integration, or still-photo processing.
-	/// </summary>
-	CameraScenario? Scenario => null;
+	/// <summary>Gets the scenario that processes the live preview. See <see cref="Views.CameraView.Scenario"/>.</summary>
+	CameraScenario? Scenario { get; }
 
 	/// <summary>
 	/// Triggers the camera to capture an image.
@@ -275,4 +273,10 @@ public interface ICameraView : IView
 	/// </summary>
 	/// <param name="ex">exception with details.</param>
 	internal void OnErrorOccurred(Exception ex);
+
+	/// <summary>
+	/// Reports that the <see cref="Scenario"/> failed.
+	/// </summary>
+	/// <param name="exception">The failure, with the scenario and the original exception.</param>
+	internal void ReportScenarioFailure(CameraScenarioException exception);
 }
