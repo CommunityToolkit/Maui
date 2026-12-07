@@ -9,7 +9,7 @@ This cheat sheet should serve as a quick reminder of best practices when writing
 
 ## DOs
 - **Await Every Task and ValueTask:**
-  Await every `Task` and `ValueTask`, so that no task can fault without anyone knowing. A task doesn't have to be awaited where it starts: keep it in a local (or, rarely, a field) and await it later. Await a `ValueTask` exactly once. `Task.Run(() => speech.DisposeAsync())` returns a `Task<ValueTask>` whose `ValueTask` nothing awaits, so write `Task.Run(async () => await speech.DisposeAsync())`. Full rule: [CONTRIBUTING.md](../../CONTRIBUTING.md#await-every-task-and-valuetask).
+  Await every `Task` and `ValueTask`, so that no task can fault without anyone knowing. A task doesn't have to be awaited where it starts: return it to the caller, or keep it in a local (or, rarely, a field) and await it later. Await a `ValueTask` exactly once. `Task.Run(() => speech.DisposeAsync())` returns a `Task<ValueTask>` whose `ValueTask` nothing awaits, so write `Task.Run(async () => await speech.DisposeAsync())`. Full rule: [CONTRIBUTING.md](../../CONTRIBUTING.md#await-every-task-and-valuetask).
 - **Use Async Task/Task<T> Methods:**
   Prefer returning `Task`, `Task<T>`, `ValueTask` or `ValueTask<T>` over `async void` so that exceptions can be observed, and methods are easily composable and testable.
 - **Name Methods with the "Async" Suffix Only When Necessary:**
@@ -33,5 +33,13 @@ This cheat sheet should serve as a quick reminder of best practices when writing
 - **Avoid Wrapping Return Task in Try/Catch or Using Blocks:**
   When a method returns a `Task`, wrapping it in a try/catch or using block may lead to unexpected behaviour because the task completes outside those blocks.  For these scenarios use `async/await`.
 - **Never Discard a Task:**
-  Never write `_ = Task.Run(...)` or `_ = LoadAsync()`, and never start a task that nothing keeps: if it faults, nobody knows. CS4014 only checks `async` methods, and a discard hides the task from it. From code that can't await, use the `SafeFireAndForget` extension, which awaits the task and hands any fault to its `onException` handler (in library code, a handler that takes `Exception`). Two exceptions are a code smell and need a comment that says why: after the task completed, reading its `Exception` and handling the fault; and a `ContinueWith` that reads `Exception` and handles the fault, can't throw and passes `TaskScheduler.Default` (the build warns when it's missing, CA2008), whose returned task may then be discarded. Handling means what a `catch` block does: log, report or rethrow it, or ignore one exception type you expect, such as `OperationCanceledException`. `_ = task.Exception;` alone doesn't handle it. Only a task that can't fault needs no `await`: `Task.Delay`, an already-complete task, or a `TaskCompletionSource` task our code never faults.
+  Never write `_ = Task.Run(...)` or `_ = LoadAsync()`, and never start a task that nothing keeps: if it faults, nobody knows. CS4014 misses many cases: outside an `async` method it only checks calls to methods declared `async` in the same project, and a discard hides the task from it.
+  - From code that can't await, use the `SafeFireAndForget` extension. It awaits the task and hands any fault to its `onException` handler; library code passes one that takes `Exception`.
+  - Only a task that can't fault or be canceled needs no `await`: `Task.Delay` without a `CancellationToken`, `Task.CompletedTask`, `Task.FromResult`, or a `TaskCompletionSource` task our code completes only with `SetResult` or `TrySetResult`.
+  - In a test, `Assert.Throws<ArgumentNullException>(() => { _ = LoadAsync(null); })` is fine: it proves the method throws before it returns a task.
+  - Two exceptions, only where the code can't await, are a code smell and need a comment that says why. Each must handle the fault the way a `catch` block does: log, report or rethrow it, or ignore one exception type you expect, such as `OperationCanceledException`. `_ = task.Exception;` alone doesn't handle it.
+    - After the task has completed, read its `Exception` and handle the fault.
+    - A `ContinueWith` whose continuation reads `Exception`, handles the fault and can't throw. Pass `TaskScheduler.Default` (CA2008 warns when no scheduler is passed). The task `ContinueWith` returns can't fault, so it may be discarded.
+- **Avoid ConfigureAwaitOptions.SuppressThrowing:**
+  It swallows every fault of the task, also when passed to `SafeFireAndForget`. Its only use that needs no comment is awaiting a `Task.Delay` with a `CancellationToken`, where it replaces a `try`/`catch (OperationCanceledException)`. Any other use needs a comment that justifies it in full.
   

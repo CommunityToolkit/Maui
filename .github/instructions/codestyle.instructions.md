@@ -434,7 +434,7 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
 		return order;
 	}
 	```
-- Await every Task and ValueTask; never discard one (full rule: CONTRIBUTING.md, "Await every Task and ValueTask"):
+- Await every Task and ValueTask; never discard one (full rule: [CONTRIBUTING.md](../../CONTRIBUTING.md#await-every-task-and-valuetask)):
 	```csharp
 	// Good: Using await
 	public async Task<Order> ProcessOrderAsync(OrderId id)
