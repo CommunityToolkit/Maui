@@ -367,10 +367,15 @@ public partial class FolderPickerTests
 		for (var i = 0; i < iterations; i++)
 		{
 			using var cancellation = new CancellationTokenSource();
-			var operation = await StartOnMainThreadAsync(() => FolderPicker.Default.PickAsync(TemporaryRoot, cancellation.Token));
+			var presentedBeforeTheStart = IntPtr.Zero;
+			var operation = await StartOnMainThreadAsync(() =>
+			{
+				presentedBeforeTheStart = FilesApplePicker.GetPresentedViewControllerHandle();
+				return FolderPicker.Default.PickAsync(TemporaryRoot, cancellation.Token);
+			});
 
 			// The presentation has started once a view controller is presented; every second iteration also lets UIKit finish it
-			var presentedBeforeTheCancel = await FilesApplePicker.WaitUntilAnyViewControllerIsPresentedAsync();
+			await FilesApplePicker.WaitUntilAnyViewControllerIsPresentedAsync();
 			if (i % 2 is 0)
 			{
 				await Task.Delay(viewServiceSettleTime);
@@ -379,7 +384,7 @@ public partial class FolderPickerTests
 			var canceledAt = Stopwatch.GetTimestamp();
 			await cancellation.CancelAsync();
 			await operation.WaitAsync(operationTimeout);
-			await FilesApplePicker.AssertNothingStaysPresentedAsync(FormattableString.Invariant($"The document picker is still on screen after the pick was canceled. Iteration {i} of the canceled picks."), presentedBeforeTheCancel, Stopwatch.GetElapsedTime(canceledAt));
+			await FilesApplePicker.AssertNothingStaysPresentedAsync(FormattableString.Invariant($"The document picker is still on screen after the pick was canceled. Iteration {i} of the canceled picks."), presentedBeforeTheStart, Stopwatch.GetElapsedTime(canceledAt));
 		}
 
 		// Lets the last pickers be released inside this test, where a crash is blamed on it: the library's settle time plus a 1 s margin
