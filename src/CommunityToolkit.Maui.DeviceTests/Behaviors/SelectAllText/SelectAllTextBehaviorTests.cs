@@ -1,13 +1,10 @@
 using CommunityToolkit.Maui.Behaviors;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
 #if IOS || MACCATALYST
-using NativeTextInput = UIKit.UIView;
 using PlatformView = UIKit.UIView;
 #elif ANDROID
-using NativeTextInput = Android.Views.View;
 using PlatformView = Android.Views.View;
 #elif WINDOWS
-using NativeTextInput = Microsoft.UI.Xaml.Controls.TextBox;
 using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
 #endif
 
@@ -25,15 +22,19 @@ public partial class SelectAllTextBehaviorTests : CommunityToolkitHandlerTestBas
 	public enum InputKind
 	{
 		Entry,
-		Editor
+		Editor,
+		SearchBar,
+		// Android rows only (see InputKinds): the test registers MAUI's Material 3 handler, so every Android leg runs it.
+		Material3Entry,
+		Material3Editor,
+		Material3SearchBar
 	}
 
 	[Theory]
-	[InlineData(InputKind.Entry)]
-	[InlineData(InputKind.Editor)]
+	[MemberData(nameof(InputKinds))]
 	public async Task TextIsSelectedWhenTheViewIsFocusedWhileTheBehaviorIsAttached(InputKind kind)
 	{
-		SetupBuilder();
+		SetupBuilderWithTheHandlersOf(kind);
 		await SkipWhenFocusSelectsTheTextByItselfAsync(kind);
 
 		var behavior = new CountingSelectAllTextBehavior();
@@ -63,11 +64,10 @@ public partial class SelectAllTextBehaviorTests : CommunityToolkitHandlerTestBas
 	}
 
 	[Theory]
-	[InlineData(InputKind.Entry)]
-	[InlineData(InputKind.Editor)]
+	[MemberData(nameof(InputKinds))]
 	public async Task TextIsNotSelectedWhenTheViewIsFocusedAfterTheBehaviorIsRemoved(InputKind kind)
 	{
-		SetupBuilder();
+		SetupBuilderWithTheHandlersOf(kind);
 		await SkipWhenFocusSelectsTheTextByItselfAsync(kind);
 
 		var behavior = new CountingSelectAllTextBehavior();
@@ -95,11 +95,10 @@ public partial class SelectAllTextBehaviorTests : CommunityToolkitHandlerTestBas
 	}
 
 	[Theory]
-	[InlineData(InputKind.Entry)]
-	[InlineData(InputKind.Editor)]
+	[MemberData(nameof(InputKinds))]
 	public async Task TextIsSelectedWhenTheViewIsFocusedAfterTheBehaviorAttachedAgain(InputKind kind)
 	{
-		SetupBuilder();
+		SetupBuilderWithTheHandlersOf(kind);
 		await SkipWhenFocusSelectsTheTextByItselfAsync(kind);
 
 		var behavior = new CountingSelectAllTextBehavior();
@@ -125,11 +124,10 @@ public partial class SelectAllTextBehaviorTests : CommunityToolkitHandlerTestBas
 	}
 
 	[Theory]
-	[InlineData(InputKind.Entry)]
-	[InlineData(InputKind.Editor)]
+	[MemberData(nameof(InputKinds))]
 	public async Task BehaviorAttachesWhenTheViewLoadsAndDetachesWhenItUnloads(InputKind kind)
 	{
-		SetupBuilder();
+		SetupBuilderWithTheHandlersOf(kind);
 
 		var behavior = new CountingSelectAllTextBehavior();
 		var input = CreateInput(kind);
@@ -156,11 +154,10 @@ public partial class SelectAllTextBehaviorTests : CommunityToolkitHandlerTestBas
 	}
 
 	[Theory]
-	[InlineData(InputKind.Entry)]
-	[InlineData(InputKind.Editor)]
+	[MemberData(nameof(InputKinds))]
 	public async Task ViewAndBehaviorAreCollectedAfterTheBehaviorDetaches(InputKind kind)
 	{
-		SetupBuilder();
+		SetupBuilderWithTheHandlersOf(kind);
 
 		var (viewReference, behaviorReference, platformViewReference) = await HostInputAndReleaseItAsync(kind, focus: false);
 
@@ -172,11 +169,10 @@ public partial class SelectAllTextBehaviorTests : CommunityToolkitHandlerTestBas
 	// UIKit keeps the UITextView of an Editor that had the focus alive for a while (it does without the behavior too), so the platform
 	// view is not part of this one.
 	[Theory]
-	[InlineData(InputKind.Entry)]
-	[InlineData(InputKind.Editor)]
+	[MemberData(nameof(InputKinds))]
 	public async Task ViewAndBehaviorAreCollectedAfterTheBehaviorHandledAFocus(InputKind kind)
 	{
-		SetupBuilder();
+		SetupBuilderWithTheHandlersOf(kind);
 
 		var (viewReference, behaviorReference, _) = await HostInputAndReleaseItAsync(kind, focus: true);
 
@@ -220,10 +216,15 @@ public partial class SelectAllTextBehaviorTests : CommunityToolkitHandlerTestBas
 
 	static Task WaitForGCAsync(params WeakReference[] references) => VisualBehaviorHelpers.WaitForGCAsync(references);
 
+	void SetupBuilderWithTheHandlersOf(InputKind kind) => SetupBuilder(builder => RegisterTheHandlersOf(kind, builder));
+
+	static partial void RegisterTheHandlersOf(InputKind kind, MauiAppBuilder builder);
+
 	static InputView CreateInput(InputKind kind) => kind switch
 	{
-		InputKind.Entry => new Entry { Text = text, WidthRequest = 200 },
-		InputKind.Editor => new Editor { Text = text, WidthRequest = 200, HeightRequest = 80 },
+		InputKind.Entry or InputKind.Material3Entry => new Entry { Text = text, WidthRequest = 200 },
+		InputKind.Editor or InputKind.Material3Editor => new Editor { Text = text, WidthRequest = 200, HeightRequest = 80 },
+		InputKind.SearchBar or InputKind.Material3SearchBar => new SearchBar { Text = text, WidthRequest = 200 },
 		_ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
 	};
 
@@ -294,16 +295,16 @@ public partial class SelectAllTextBehaviorTests : CommunityToolkitHandlerTestBas
 
 		public int DetachedCount { get; private set; }
 
-		public NativeTextInput? AttachedPlatformView { get; private set; }
+		public PlatformView? AttachedPlatformView { get; private set; }
 
-		protected override void OnAttachedTo(InputView bindable, NativeTextInput platformView)
+		protected override void OnAttachedTo(InputView bindable, PlatformView platformView)
 		{
 			base.OnAttachedTo(bindable, platformView);
 			AttachedCount++;
 			AttachedPlatformView = platformView;
 		}
 
-		protected override void OnDetachedFrom(InputView bindable, NativeTextInput platformView)
+		protected override void OnDetachedFrom(InputView bindable, PlatformView platformView)
 		{
 			base.OnDetachedFrom(bindable, platformView);
 			DetachedCount++;
@@ -312,8 +313,8 @@ public partial class SelectAllTextBehaviorTests : CommunityToolkitHandlerTestBas
 
 	sealed class SelectAllTextBehaviorProbe : SelectAllTextBehavior
 	{
-		public void AttachTo(InputView view, NativeTextInput platformView) => OnAttachedTo(view, platformView);
+		public void AttachTo(InputView view, PlatformView platformView) => OnAttachedTo(view, platformView);
 
-		public void DetachFrom(InputView view, NativeTextInput platformView) => OnDetachedFrom(view, platformView);
+		public void DetachFrom(InputView view, PlatformView platformView) => OnDetachedFrom(view, platformView);
 	}
 }
