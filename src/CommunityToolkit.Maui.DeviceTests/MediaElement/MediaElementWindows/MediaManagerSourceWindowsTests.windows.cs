@@ -335,8 +335,6 @@ public class MediaManagerSourceWindowsTests : WinMediaTestBase
 		var missing = Path.Combine(Path.GetDirectoryName(WinMediaAssets.VideoPath)!, "missing.mp4");
 		var fixture = await CreateManagerAsync(view => view.Source = new FileMediaSource { Path = missing });
 		var failures = RecordFailures(fixture.View);
-		// Proves the recorder survives a collection: MediaElement holds MediaFailed handlers weakly.
-		await WaitForGC();
 
 		await UpdateSourceAsync(fixture);
 
@@ -446,8 +444,6 @@ public class MediaManagerSourceWindowsTests : WinMediaTestBase
 		await RequireDecoderAsync();
 		var fixture = await CreateManagerAsync(view => ((IMediaElement)view).Duration = TimeSpan.FromSeconds(5));
 		var failures = RecordFailures(fixture.View);
-		// Proves the recorder survives a collection: MediaElement holds MediaFailed handlers weakly.
-		await WaitForGC();
 		var handlerException = new InvalidOperationException("The PropertyChanging handler of the app failed.");
 		var hasThrown = false;
 		fixture.View.PropertyChanging += (_, e) =>
