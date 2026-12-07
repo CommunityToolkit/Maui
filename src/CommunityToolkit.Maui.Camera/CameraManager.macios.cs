@@ -22,6 +22,7 @@ partial class CameraManager
 
 	PlatformCameraScenario? activeScenario;
 	AVCaptureOutput? scenarioOutput;
+	CameraScenarioFailureReporter? scenarioFailureReporter;
 
 	AVCaptureSession? captureSession;
 
@@ -398,20 +399,23 @@ partial class CameraManager
 		onLoaded.Invoke();
 	}
 
+	// The signature is bound by the device tests through UnsafeAccessor
 	void AttachScenario(AVCaptureSession session)
 	{
 		var scenario = cameraView.Scenario;
-		if (scenario is not (FrameAnalysisCameraScenario or PlatformCameraScenario))
+		if (scenario is not (FrameAnalysisCameraScenario or PlatformCameraScenario) || cameraView.SelectedCamera is not CameraInfo camera)
 		{
 			return;
 		}
 
+		var failureReporter = new CameraScenarioFailureReporter(scenario, cameraView.ReportScenarioFailure);
+		scenarioFailureReporter = failureReporter;
 		try
 		{
 			activeScenario = scenario is FrameAnalysisCameraScenario processor
-				? new FrameAnalysisAdapter(processor)
+				? new FrameAnalysisAdapter(processor, failureReporter, GetHorizonLevelRotationAngle)
 				: (PlatformCameraScenario)scenario;
-			var output = activeScenario.Output;
+			var output = activeScenario.CreateCaptureOutputForSession(new PlatformCameraSession(camera));
 			if (videoOutput is not null && IsAnalysisIncompatibleWithRecording(output))
 			{
 				isAnalysisPausedForRecording = true;
@@ -426,12 +430,12 @@ partial class CameraManager
 
 			session.AddOutput(output);
 			scenarioOutput = output;
-			activeScenario.OnAttached();
+			activeScenario.AttachToSession();
 		}
 		catch (Exception exception)
 		{
 			DetachScenario();
-			Trace.TraceWarning($"Camera analysis is unavailable for this session: {exception}");
+			failureReporter.ReportAttachFailure(exception);
 		}
 	}
 
@@ -441,6 +445,10 @@ partial class CameraManager
 
 	void DetachScenario()
 	{
+		var failureReporter = scenarioFailureReporter;
+		scenarioFailureReporter = null;
+		failureReporter?.StopReportingFrameFailures();
+
 		if (scenarioOutput is not null)
 		{
 			captureSession?.RemoveOutput(scenarioOutput);
@@ -451,13 +459,54 @@ partial class CameraManager
 		activeScenario = null;
 		try
 		{
-			scenario?.OnDetached();
+			scenario?.DetachFromSession();
 		}
 		catch (Exception exception)
 		{
-			Trace.TraceWarning($"Unable to detach the camera scenario: {exception}");
+			if (failureReporter is not null && !isDisposed)
+			{
+				failureReporter.ReportDetachFailure(exception);
+			}
+			else
+			{
+				Trace.TraceWarning($"Unable to detach the camera scenario: {exception}");
+			}
 		}
 	}
+
+	// The angle that turns a frame upright for the device's current orientation. Runs on the analysis queue, while a camera switch or
+	// Dispose can release the coordinator or the motion manager on the main thread
+	int GetHorizonLevelRotationAngle(int fallbackAngle)
+	{
+		try
+		{
+			if (OperatingSystem.IsIOSVersionAtLeast(17) || OperatingSystem.IsMacCatalystVersionAtLeast(17))
+			{
+				var coordinator = rotationCoordinator;
+				return coordinator is null
+					? fallbackAngle
+					: (int)Math.Round((double)coordinator.VideoRotationAngleForHorizonLevelCapture);
+			}
+
+			return motionManager?.AccelerometerData is CMAccelerometerData data
+				? GetRotationAngle(GetVideoOrientationFromAccelerometer(data.Acceleration.X, data.Acceleration.Y))
+				: fallbackAngle;
+		}
+		catch (ObjectDisposedException)
+		{
+			return fallbackAngle;
+		}
+	}
+
+	// Apple documents these orientations as equal to the rotation angles of iOS 17
+	internal static int GetRotationAngle(AVCaptureVideoOrientation orientation) => orientation switch
+	{
+		AVCaptureVideoOrientation.LandscapeRight => 0,
+		AVCaptureVideoOrientation.Portrait => 90,
+		AVCaptureVideoOrientation.LandscapeLeft => 180,
+		AVCaptureVideoOrientation.PortraitUpsideDown => 270,
+		_ => 0
+	};
 
 	private partial void PlatformStopCameraPreviewForCameraSwitch()
 	{
