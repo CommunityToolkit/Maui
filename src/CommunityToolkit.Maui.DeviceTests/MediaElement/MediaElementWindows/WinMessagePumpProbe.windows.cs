@@ -1,11 +1,16 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using CompositionTarget = Microsoft.UI.Xaml.Media.CompositionTarget;
+using FrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
+using Rectangle = Microsoft.UI.Xaml.Shapes.Rectangle;
+using RenderedEventArgs = Microsoft.UI.Xaml.Media.RenderedEventArgs;
+using SolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
 /// <summary>
-/// Tells whether a call on the UI thread pumps messages. A message that another thread sends to a window of the UI thread is delivered only while
-/// the UI thread retrieves messages, so the text that such a message sets on the probe's window shows whether the call retrieved any.
+/// Tells whether the UI thread pumps messages. A message that another thread sends to a window of the UI thread is delivered only while the UI thread
+/// retrieves messages, so the text that such a message sets on the probe's window shows whether the UI thread retrieved any since it was sent.
 /// </summary>
 sealed class WinMessagePumpProbe : IDisposable
 {
@@ -15,16 +20,17 @@ sealed class WinMessagePumpProbe : IDisposable
 	const uint queueSentMessages = 0x0040;
 	const string sentText = "pumped";
 
-	// The settle time is a lower bound: the probe also waits until the sent message is queued, so the call cannot run before it.
-	static readonly TimeSpan sendSettleTime = TimeSpan.FromMilliseconds(200);
 	static readonly TimeSpan senderStartTimeout = TimeSpan.FromSeconds(10);
 
 	readonly IntPtr window;
 
 	WinMessagePumpProbe(IntPtr window) => this.window = window;
 
-	/// <summary>Completes once the UI thread has received the message of the last <see cref="DoesCallPumpMessages"/>.</summary>
+	/// <summary>Completes once the UI thread has received the last message that <see cref="SendMessageFromAnotherThread"/> sent.</summary>
 	public Task SendTask { get; private set; } = Task.CompletedTask;
+
+	/// <summary>Call it on the UI thread.</summary>
+	public bool HasReceivedTheSentMessage => GetWindowTextLength(window) > 0;
 
 	/// <summary>Call it on the UI thread, which then owns the probe's window.</summary>
 	public static WinMessagePumpProbe Create()
@@ -38,6 +44,14 @@ sealed class WinMessagePumpProbe : IDisposable
 	/// <summary>Call it on the UI thread.</summary>
 	public bool DoesCallPumpMessages(Action call)
 	{
+		SendMessageFromAnotherThread();
+		call();
+		return HasReceivedTheSentMessage;
+	}
+
+	/// <summary>Call it on the UI thread. Returns once the message waits in the UI thread's queue, which delivers it at the next pump.</summary>
+	public void SendMessageFromAnotherThread()
+	{
 		SetWindowText(window, string.Empty);
 
 		var isSending = false;
@@ -49,17 +63,15 @@ sealed class WinMessagePumpProbe : IDisposable
 
 		// Only spins: a blocking wait of the UI thread, a COM single-threaded apartment, would pump messages itself.
 		SpinFor(() => Volatile.Read(ref isSending), senderStartTimeout, "The thread that sends the probe's message never started.");
-		var settling = Stopwatch.StartNew();
-		SpinFor(() => settling.Elapsed >= sendSettleTime, sendSettleTime + senderStartTimeout, "The probe's settle time never ended.");
 		SpinFor(IsSentMessageQueued, senderStartTimeout, "The probe's message never reached the UI thread's queue.");
-
-		call();
-
-		return GetWindowTextLength(window) > 0;
 	}
 
-	/// <summary>Call it on the UI thread, after <see cref="SendTask"/> has completed.</summary>
-	public void Dispose() => DestroyWindow(window);
+	/// <summary>Call it on the UI thread. A message still on its way is delivered first, so its sending thread does not wait on a destroyed window.</summary>
+	public void Dispose()
+	{
+		PeekSentMessages();
+		DestroyWindow(window);
+	}
 
 	/// <summary>Delivers the messages that other threads sent to the windows of the calling thread, as every message pump does.</summary>
 	public static void PeekSentMessages() => PeekMessage(out _, IntPtr.Zero, 0, 0, peekWithoutRemoving | peekSentMessagesOnly);
@@ -116,5 +128,98 @@ sealed class WinMessagePumpProbe : IDisposable
 		public readonly int X;
 		public readonly int Y;
 		public readonly uint Private;
+	}
+}
+
+/// <summary>
+/// Tells whether XAML pumps messages inside its frames. Within one frame XAML raises CompositionTarget.Rendering, then releases the objects that the
+/// garbage collector left to it (its UI-affinity release queue), then draws and raises CompositionTarget.Rendered, so the probe sends a message to the
+/// UI thread in Rendering and looks in Rendered whether it has arrived.
+/// </summary>
+sealed class WinXamlFrameProbe : IDisposable
+{
+	readonly WinMessagePumpProbe messageProbe;
+	readonly Rectangle redrawnElement;
+
+	TaskCompletionSource framesDrawnSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+	int framesLeftToDraw;
+	bool isMessageSentInThisFrame;
+
+	WinXamlFrameProbe(WinMessagePumpProbe messageProbe, Rectangle redrawnElement)
+	{
+		this.messageProbe = messageProbe;
+		this.redrawnElement = redrawnElement;
+	}
+
+	/// <summary>Must be on screen while the probe counts frames: XAML raises Rendered only for a frame that it draws.</summary>
+	public FrameworkElement RedrawnElement => redrawnElement;
+
+	/// <summary>The drawn frames that pumped messages since <see cref="StartCounting"/>. Read it on the UI thread.</summary>
+	public int PumpingFrames { get; private set; }
+
+	/// <summary>Call it on the UI thread.</summary>
+	public static WinXamlFrameProbe Start()
+	{
+		var redrawnElement = new Rectangle { Width = 8, Height = 8, Fill = new SolidColorBrush(Microsoft.UI.Colors.Gray) };
+		var probe = new WinXamlFrameProbe(WinMessagePumpProbe.Create(), redrawnElement);
+		CompositionTarget.Rendering += probe.OnRendering;
+		CompositionTarget.Rendered += probe.OnRendered;
+		return probe;
+	}
+
+	/// <summary>Call it on the UI thread.</summary>
+	public void StartCounting() => PumpingFrames = 0;
+
+	/// <summary>Call it on the UI thread. The continuations of the task do not run inside the frame that completes it.</summary>
+	public Task WaitForDrawnFramesAsync(int frameCount)
+	{
+		framesLeftToDraw = frameCount;
+		framesDrawnSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		return framesDrawnSource.Task;
+	}
+
+	/// <summary>Call it on the UI thread.</summary>
+	public void Dispose()
+	{
+		CompositionTarget.Rendering -= OnRendering;
+		CompositionTarget.Rendered -= OnRendered;
+		messageProbe.Dispose();
+	}
+
+	void OnRendering(object? sender, object e)
+	{
+		// XAML draws a frame only when something on screen changed.
+		redrawnElement.Opacity = redrawnElement.Opacity < 1 ? 1 : 0.9;
+
+		try
+		{
+			messageProbe.SendMessageFromAnotherThread();
+			isMessageSentInThisFrame = true;
+		}
+		catch (TimeoutException ex)
+		{
+			// An exception that leaves a XAML event handler ends the app.
+			framesDrawnSource.TrySetException(ex);
+		}
+	}
+
+	void OnRendered(object? sender, RenderedEventArgs e)
+	{
+		if (!isMessageSentInThisFrame)
+		{
+			return;
+		}
+
+		isMessageSentInThisFrame = false;
+		if (messageProbe.HasReceivedTheSentMessage)
+		{
+			PumpingFrames++;
+		}
+
+		framesLeftToDraw--;
+		if (framesLeftToDraw is 0)
+		{
+			framesDrawnSource.TrySetResult();
+		}
 	}
 }
