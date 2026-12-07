@@ -434,7 +434,7 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
 		return order;
 	}
 	```
-- Prefer await:
+- Await every Task and ValueTask; never discard one (full rule: [CONTRIBUTING.md](../../CONTRIBUTING.md#await-every-task-and-valuetask)):
 	```csharp
 	// Good: Using await
 	public async Task<Order> ProcessOrderAsync(OrderId id)
@@ -443,6 +443,20 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
 		await _validator.ValidateAsync(order);
 		return order;
 	}
+	
+	// Good: Start it now, await it later
+	var disposeTask = Task.Run(async () => await speech.DisposeAsync());
+	// ...
+	await disposeTask;
+	
+	// Good: From a synchronous callback that can't await
+	LoadImageAsync(source).SafeFireAndForget(static ex => Trace.WriteLine(ex));
+	
+	// Avoid: If DisposeAsync faults, nobody knows
+	_ = Task.Run(() => speech.DisposeAsync());
+	
+	// Avoid: Awaits the Task<ValueTask>, not the ValueTask, so its fault is lost
+	await Task.Run(() => speech.DisposeAsync());
 	```
 - Never use Task.Result or Task.Wait:
 	```csharp

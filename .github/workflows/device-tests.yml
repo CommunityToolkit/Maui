@@ -17,7 +17,7 @@ on:
                 required: false
                 default: ''
             run-everything:
-                description: 'Also run the tests that each job declares its runner cannot run (empties DEVICE_TEST_SKIP_CAPABILITIES), to find out whether the runner can run them now'
+                description: 'Also run the tests that each job declares its runner cannot run (empties DEVICE_TEST_SKIP_CAPABILITIES), to find out whether the runner can run them now; this also runs the online speech rows, which send audio to the Google and Apple speech services'
                 required: false
                 type: boolean
                 default: false
@@ -90,8 +90,10 @@ jobs:
             DEVICE_TEST_COVERAGE: ${{ matrix.trimming == 'none' && github.event_name != 'workflow_dispatch' }}
             # OnDeviceSpeech: the emulator image gets no Play updates, so its on-device recognizer may have no language installed or never
             # answer, and then every OfflineSpeechToTextTests question waits 30 s (25 rows on API 36), which can exceed the time budget.
-            # Delete it when a run-everything run shows those rows passing, or skipping without the 30 s waits, on every API level.
-            DEVICE_TEST_SKIP_CAPABILITIES: ${{ !inputs.run-everything && 'OnDeviceSpeech' || '' }}
+            # Delete OnDeviceSpeech when a run-everything run shows those rows passing, or skipping without the 30 s waits, on every API level.
+            # OnlineSpeechRecognition: the online SpeechToTextFromStream rows send audio to Google's speech service. Keep it: device tests on CI
+            # use no network (rule 12 of .github/instructions/device-tests.instructions.md); it is a rule, not a runner limit.
+            DEVICE_TEST_SKIP_CAPABILITIES: ${{ !inputs.run-everything && 'OnDeviceSpeech,OnlineSpeechRecognition' || '' }}
             # SecondCamera: the emulator has a back and a front camera (-camera-front emulated below), so the two-camera tests fail, instead of
             # skipping, if the emulator options ever lose one.
             DEVICE_TEST_REQUIRE_CAPABILITIES: 'SecondCamera'
@@ -422,8 +424,10 @@ jobs:
             DEVICE_TEST_COVERAGE: false
             # OnDeviceSpeech: the emulator image gets no Play updates, so its on-device recognizer may have no language installed or never
             # answer, and then every OfflineSpeechToTextTests question waits 30 s, which can exceed the time budget.
-            # Delete it when a run-everything run shows those rows passing, or skipping without the 30 s waits, on every API level.
-            DEVICE_TEST_SKIP_CAPABILITIES: ${{ !inputs.run-everything && 'OnDeviceSpeech' || '' }}
+            # Delete OnDeviceSpeech when a run-everything run shows those rows passing, or skipping without the 30 s waits, on every API level.
+            # OnlineSpeechRecognition: the online SpeechToTextFromStream rows send audio to Google's speech service. Keep it: device tests on CI
+            # use no network (rule 12 of .github/instructions/device-tests.instructions.md); it is a rule, not a runner limit.
+            DEVICE_TEST_SKIP_CAPABILITIES: ${{ !inputs.run-everything && 'OnDeviceSpeech,OnlineSpeechRecognition' || '' }}
             # SecondCamera: the emulator has a back and a front camera (-camera-front emulated below), so the two-camera tests fail, instead of
             # skipping, if the emulator options ever lose one.
             DEVICE_TEST_REQUIRE_CAPABILITIES: 'SecondCamera'
@@ -564,6 +568,9 @@ jobs:
         env:
             # Trimmed legs never collect coverage: coverlet rewrites the toolkit assemblies, and the trimming guard fails such a build.
             DEVICE_TEST_COVERAGE: ${{ matrix.trimming == 'none' && github.event_name != 'workflow_dispatch' }}
+            # OnlineSpeechRecognition: the online SpeechToTextFromStream rows send audio to Apple's speech service. Keep it: device tests on CI
+            # use no network (rule 12 of .github/instructions/device-tests.instructions.md); it is a rule, not a runner limit.
+            DEVICE_TEST_SKIP_CAPABILITIES: ${{ !inputs.run-everything && 'OnlineSpeechRecognition' || '' }}
             # ios.ps1 grants all three and checks them before the app runs; requiring them fails the tests if a grant is still lost, instead
             # of skipping them on a passing leg (run 44928036772 skipped 6).
             DEVICE_TEST_REQUIRE_CAPABILITIES: 'CameraPermission,MicrophonePermission,SpeechRecognitionPermission'
@@ -802,6 +809,9 @@ jobs:
                         xcode: '16.4'
                         install-runtime: true
         env:
+            # OnlineSpeechRecognition: the online SpeechToTextFromStream rows send audio to Apple's speech service. Keep it: device tests on CI
+            # use no network (rule 12 of .github/instructions/device-tests.instructions.md); it is a rule, not a runner limit.
+            DEVICE_TEST_SKIP_CAPABILITIES: ${{ !inputs.run-everything && 'OnlineSpeechRecognition' || '' }}
             # ios.ps1 grants all three and checks them before the app runs; requiring them fails the tests if a grant is still lost, instead
             # of skipping them on a passing leg (run 44928036772 skipped 6).
             DEVICE_TEST_REQUIRE_CAPABILITIES: 'CameraPermission,MicrophonePermission,SpeechRecognitionPermission'
@@ -914,9 +924,11 @@ jobs:
         runs-on: xcode-27
         timeout-minutes: 90
         env:
-            # Camera: the runner VM has no camera and no step can add one (local runs on a Mac run these tests). Delete it if the runner
+            # Camera: the runner VM has no camera and no step can add one (local runs on a Mac run these tests). Delete Camera if the runner
             # image gains a camera.
-            DEVICE_TEST_SKIP_CAPABILITIES: ${{ !inputs.run-everything && 'Camera' || '' }}
+            # OnlineSpeechRecognition: the online SpeechToTextFromStream rows send audio to Apple's speech service. Keep it: device tests on CI
+            # use no network (rule 12 of .github/instructions/device-tests.instructions.md); it is a rule, not a runner limit.
+            DEVICE_TEST_SKIP_CAPABILITIES: ${{ !inputs.run-everything && 'Camera,OnlineSpeechRecognition' || '' }}
             # The grant step below only warns when it cannot write a grant, so requiring all three fails the tests instead of skipping them.
             DEVICE_TEST_REQUIRE_CAPABILITIES: 'CameraPermission,MicrophonePermission,SpeechRecognitionPermission'
             DEVICE_TEST_COVERAGE: ${{ github.event_name != 'workflow_dispatch' }}
