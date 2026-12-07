@@ -1,6 +1,7 @@
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.UnitTests.Mocks;
 using CommunityToolkit.Maui.Views;
+using Microsoft.Maui.Handlers;
 using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Views;
@@ -603,29 +604,38 @@ public class CameraViewTests : BaseViewTest
 		GC.KeepAlive(countingHandler);
 	}
 
+	[Fact]
+	public void ScenarioFailureReportedFromAnotherThreadIsDeliveredWhenTheViewHasAHandler()
+	{
+		var dispatchedActions = new Queue<Action>();
+		DispatcherProvider.SetCurrent(new QueueingDispatcherProvider(dispatchedActions));
+		var viewWithHandler = new CameraView();
+		((Element)viewWithHandler).Handler = new MockCameraViewHandler();
+		var failure = new CameraScenarioException("The scenario failed.", new NoOpScenario(), new InvalidOperationException("inner"));
+		var raised = new List<Exception>();
+		EventHandler<ErrorOccurredEventArgs> recordingHandler = (_, args) => raised.Add(args.Exception);
+		viewWithHandler.ErrorOccurred += recordingHandler;
+
+		((ICameraView)viewWithHandler).ReportScenarioFailure(failure);
+		Assert.Empty(raised);
+		Assert.Single(dispatchedActions).Invoke();
+
+		Assert.Same(failure, Assert.Single(raised));
+
+		((ICameraView)viewWithHandler).ReportScenarioFailure(failure);
+		((Element)viewWithHandler).Handler = null;
+		dispatchedActions.Dequeue().Invoke();
+
+		Assert.Single(raised);
+		GC.KeepAlive(recordingHandler);
+	}
+
+	sealed class MockCameraViewHandler() : ViewHandler<IView, object>(new PropertyMapper<IView>())
+	{
+		protected override object CreatePlatformView() => new();
+	}
+
 	static void ThrowingSubscriber(object? sender, MediaCapturedEventArgs e) => throw new InvalidOperationException("The subscriber failed.");
-
-	sealed class QueueingDispatcherProvider(Queue<Action> dispatchedActions) : IDispatcherProvider
-	{
-		readonly QueueingDispatcher dispatcher = new(dispatchedActions);
-
-		public IDispatcher? GetForCurrentThread() => dispatcher;
-	}
-
-	sealed class QueueingDispatcher(Queue<Action> dispatchedActions) : IDispatcher
-	{
-		public bool IsDispatchRequired => true;
-
-		public IDispatcherTimer CreateTimer() => throw new NotSupportedException();
-
-		public bool Dispatch(Action action)
-		{
-			dispatchedActions.Enqueue(action);
-			return true;
-		}
-
-		public bool DispatchDelayed(TimeSpan delay, Action action) => Dispatch(action);
-	}
 
 	[Fact]
 	public async Task StartVideoRecording_ShouldThrowException()

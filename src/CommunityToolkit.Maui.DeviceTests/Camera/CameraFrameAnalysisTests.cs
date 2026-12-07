@@ -168,6 +168,18 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 		var reports = new ScenarioReports();
 #if ANDROID
 		EnsureCameraPermissions(includeRecordAudio);
+
+		// CameraView drops a report it dispatched to the main thread when the view has no handler, and frame failures arrive on the analysis thread.
+		if (needsHandler)
+		{
+			using var handlerProvider = new CameraProvider();
+			await RequireCameraAsync(handlerProvider, timeout.Token);
+			var viewWithHandler = new CameraView { Scenario = scenario };
+			viewWithHandler.ErrorOccurred += reports.Record;
+			await RunWithCameraViewAsync(host => verifyScenario(new(host.Manager, scenario, Task.CompletedTask, reports, timeout.Token)), viewWithHandler, includeRecordAudio);
+			return;
+		}
+
 		await RunWithSessionAsync(async session =>
 		{
 			await RequireCameraAsync(session.Provider, timeout.Token);
@@ -189,7 +201,6 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 			using var provider = new CameraProvider();
 			await RequireCameraAsync(provider, timeout.Token);
 
-			// CameraView drops a report it dispatched to the main thread when the view has no handler, and frame failures arrive on the analysis thread.
 			if (needsHandler)
 			{
 				var handler = CreateHandler<CameraViewHandler>(view);

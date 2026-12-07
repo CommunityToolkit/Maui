@@ -108,12 +108,11 @@ public class CameraManagerAppleCaptureTests : CameraHandlerTestBase
 			scope.View.PhotoEffect = effect;
 			var recorder = new AppleMediaRecorder(scope.View);
 
-			await scope.Manager.TakePicture(CancellationToken.None);
-			var stream = await recorder.FirstCapture.Task.WaitAsync(captureTimeout);
+			var stream = await scope.View.CaptureImage(token => scope.Manager.TakePicture(token), CancellationToken.None).WaitAsync(captureTimeout);
 
 			MarkerPhotoEffect.AssertReceivedAJpeg(effect);
 			MarkerPhotoEffect.AssertIsMarker(stream);
-			Assert.Single(recorder.Captured);
+			Assert.Same(stream, Assert.Single(recorder.Captured));
 			GC.KeepAlive(recorder);
 		});
 	}

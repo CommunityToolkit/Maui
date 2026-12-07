@@ -101,17 +101,16 @@ public class CameraManagerCaptureAndroidTests : CameraAndroidTestBase
 		RequireStillCapture();
 		var effect = new MarkerPhotoEffect();
 
-		await RunWithStreamingSessionAsync(async session =>
+		await RunWithCameraViewAsync(async host =>
 		{
-			var recorder = new CaptureRecorder(session.View);
+			var recorder = new CaptureRecorder(host.View);
 
-			await session.Manager.TakePicture(CancellationToken.None);
-			await recorder.WaitForCaptureAsync();
+			var stream = await host.View.CaptureImage(CancellationToken.None).WaitAsync(CameraTimeout);
 
 			MarkerPhotoEffect.AssertReceivedAJpeg(effect);
-			MarkerPhotoEffect.AssertIsMarker(Assert.Single(recorder.Captured));
+			MarkerPhotoEffect.AssertIsMarker(stream);
 			Assert.Empty(recorder.Failures);
-		}, createView: () => new CameraView { PhotoEffect = effect });
+		}, new CameraView { PhotoEffect = effect });
 	}
 
 	[Fact]
