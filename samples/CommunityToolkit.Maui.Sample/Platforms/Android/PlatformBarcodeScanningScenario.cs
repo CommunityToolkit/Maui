@@ -1,5 +1,4 @@
 using AndroidX.Camera.Core;
-using AndroidX.Camera.Core.ResolutionSelector;
 using Java.Util.Concurrent;
 
 namespace CommunityToolkit.Maui.Sample;
@@ -8,24 +7,22 @@ public partial class PlatformBarcodeScanningScenario
 {
 	ImageAnalysis? analysis;
 	BarcodeAnalyzer? analyzer;
-	IExecutorService? executor;
+	IExecutor? executor;
 
 	/// <inheritdoc/>
-	public override UseCase UseCase => analysis ?? throw new InvalidOperationException("Barcode scanning is not attached.");
-
-	/// <inheritdoc/>
-	public override void OnAttached(IExecutorService executor, ResolutionSelector? resolutionSelector)
+	protected override UseCase CreateUseCase(PlatformCameraSession session)
 	{
 		var builder = new ImageAnalysis.Builder();
 		builder.SetBackpressureStrategy(ImageAnalysis.StrategyKeepOnlyLatest);
 		analysis = builder.Build() ?? throw new InvalidOperationException("CameraX did not build image analysis.");
-		this.executor = executor;
+		executor = session.AnalysisExecutor;
 		analyzer = new BarcodeAnalyzer(() => Command);
 		analysis.SetAnalyzer(executor, analyzer);
+		return analysis;
 	}
 
 	/// <inheritdoc/>
-	public override void OnDetached()
+	protected override void OnDetached()
 	{
 		var previousAnalyzer = analyzer;
 		analyzer = null;
