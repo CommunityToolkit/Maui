@@ -28,13 +28,16 @@ sealed class FakeCaptureDevice : AVCaptureDevice
 		DangerousRetain();
 	}
 
-	// The extra native retain keeps Handle non-zero after Dispose(), so disposal is recorded here.
+	// The extra native retain keeps -dealloc from running, so disposal is recorded here and Dispose() clears Handle itself.
 	public bool WasDisposed { get; private set; }
 
 	protected override void Dispose(bool disposing)
 	{
 		WasDisposed = true;
 		base.Dispose(disposing);
+
+		// A real coordinator is a wrapper type, whose Dispose clears Handle; this user type would clear it only in -dealloc, which the extra retain prevents.
+		Handle = NativeHandle.Zero;
 	}
 
 	// xUnit formats the values of a failed assertion with ToString, Equals and GetHashCode: their native implementations would
@@ -207,7 +210,7 @@ sealed class FakeCaptureDeviceFormat : AVCaptureDeviceFormat
 
 	public int Height { get; }
 
-	// The extra native retain keeps Handle non-zero after Dispose(), so disposal is recorded here.
+	// The extra native retain keeps -dealloc from running, so disposal is recorded here and Dispose() clears Handle itself.
 	public bool WasDisposed { get; private set; }
 
 	protected override void Dispose(bool disposing)
@@ -300,7 +303,7 @@ sealed class FakeCapturePhoto : AVCapturePhoto
 		this.fileData = fileData;
 	}
 
-	// The extra native retain keeps Handle non-zero after Dispose(), so disposal is recorded here.
+	// The extra native retain keeps -dealloc from running, so disposal is recorded here and Dispose() clears Handle itself.
 	public bool WasDisposed { get; private set; }
 
 	protected override void Dispose(bool disposing)
@@ -330,7 +333,7 @@ sealed class FakeCaptureConnection : AVCaptureConnection
 		DangerousRetain();
 	}
 
-	// The extra native retain keeps Handle non-zero after Dispose(), so disposal is recorded here.
+	// The extra native retain keeps -dealloc from running, so disposal is recorded here and Dispose() clears Handle itself.
 	public bool WasDisposed { get; private set; }
 
 	protected override void Dispose(bool disposing)
@@ -409,7 +412,7 @@ sealed class FakeRotationCoordinator : AVCaptureDeviceRotationCoordinator
 		this.captureAngle = captureAngle;
 	}
 
-	// The extra native retain keeps Handle non-zero after Dispose(), so disposal is recorded here.
+	// The extra native retain keeps -dealloc from running, so disposal is recorded here and Dispose() clears Handle itself.
 	public bool WasDisposed { get; private set; }
 
 	// Allocating it below iOS 17 aborts the whole test app (a root class without NSObject), so fail the one test instead.
@@ -443,7 +446,7 @@ sealed class FakeCaptureDeviceInput : AVCaptureDeviceInput
 		DangerousRetain();
 	}
 
-	// The extra native retain keeps Handle non-zero after Dispose(), so disposal is recorded here.
+	// The extra native retain keeps -dealloc from running, so disposal is recorded here and Dispose() clears Handle itself.
 	public bool WasDisposed { get; private set; }
 
 	protected override void Dispose(bool disposing)

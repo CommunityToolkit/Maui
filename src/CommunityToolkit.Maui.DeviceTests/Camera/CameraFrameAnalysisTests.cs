@@ -1,5 +1,5 @@
-using CommunityToolkit.Maui.Core.Handlers;
 using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.Core.Handlers;
 using CommunityToolkit.Maui.Views;
 
 namespace CommunityToolkit.Maui.DeviceTests;
@@ -79,7 +79,7 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 			await manager.StartCameraPreview(token);
 			await WaitUntilAsync(() => run.Reports.Snapshot().Count == 2, "The next session did not report its frame failure.", token);
 			manager.StopCameraPreview();
-		}, configureScenario: scenario => scenario.ThrowOnEveryFrame = true, useHandler: true);
+		}, configureScenario: scenario => scenario.ThrowOnEveryFrame = true, needsHandler: true);
 	}
 
 	[Fact]
@@ -159,7 +159,7 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 #endif
 
 	async Task RunWithScenarioAsync(CameraFrameFormat format, Func<ScenarioRun, Task> verifyScenario,
-		bool includeRecordAudio = false, Action<RecordingScenario>? configureScenario = null, bool useHandler = false)
+		bool includeRecordAudio = false, Action<RecordingScenario>? configureScenario = null, bool needsHandler = false)
 	{
 		SetupBuilder();
 		using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -189,8 +189,8 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 			using var provider = new CameraProvider();
 			await RequireCameraAsync(provider, timeout.Token);
 
-			// CameraView drops the failure reports of a view that has no handler, so the report tests need one
-			if (useHandler)
+			// CameraView drops a report it dispatched to the main thread when the view has no handler, and frame failures arrive on the analysis thread.
+			if (needsHandler)
 			{
 				var handler = CreateHandler<CameraViewHandler>(view);
 				try
