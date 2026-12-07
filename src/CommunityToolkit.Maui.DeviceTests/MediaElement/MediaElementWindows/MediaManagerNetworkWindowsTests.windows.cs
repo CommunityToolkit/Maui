@@ -345,7 +345,7 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 	}
 
 	// A disposed MediaElement leaves its MediaPlayerElement holding the MediaSource of a header source, and XAML can drop that last reference on the
-	// UI thread during a frame, where a release that pumps messages ends the app (0xC000027B).
+	// UI thread during a frame, where a release that pumps messages can end the app (0xC000027B).
 	[Fact]
 	public async Task ReleasingTheMediaSourceOfAHeaderHlsSourceOnTheUIThreadPumpsNoMessages()
 	{
@@ -385,11 +385,11 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 	}
 
 	// Without this pump the test above could not fail: XAML would not release the MediaSource when its Source is cleared, or the probe would not see
-	// the pump. The MediaSource is made the way the toolkit made it before the fix: on the thread pool.
+	// the pump. The MediaSource is made on the thread pool, which is what makes its release pump.
 	async Task RequireThatReleasingAMediaSourceMadeOnTheThreadPoolPumpsMessagesAsync(Uri playlistUri)
 	{
 		var fixture = await CreateManagerAsync();
-		await InvokeOnMainThreadAsync(async () => fixture.Element!.Source = await Task.Run(() => CreateAdaptiveMediaSourceOnTheThreadPoolAsync(playlistUri)));
+		await InvokeOnMainThreadAsync(async () => fixture.Element!.Source = await Task.Run(() => CreateMediaSourceOfAnHlsPlaylistOnTheThreadPoolAsync(playlistUri)));
 
 		if (!await DoesReleasingTheSourceOfADisposedPlayerPumpMessagesAsync(fixture))
 		{
@@ -397,7 +397,7 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 		}
 	}
 
-	static async Task<WinMediaSource> CreateAdaptiveMediaSourceOnTheThreadPoolAsync(Uri playlistUri)
+	static async Task<WinMediaSource> CreateMediaSourceOfAnHlsPlaylistOnTheThreadPoolAsync(Uri playlistUri)
 	{
 		var result = await AdaptiveMediaSource.CreateFromUriAsync(playlistUri).AsTask().ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
 		return WinMediaSource.CreateFromAdaptiveMediaSource(result.MediaSource);

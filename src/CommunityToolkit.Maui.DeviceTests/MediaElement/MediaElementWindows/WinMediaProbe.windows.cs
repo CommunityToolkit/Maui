@@ -839,7 +839,7 @@ sealed class WinMediaDownloadProbe
 
 	/// <summary>
 	/// The fixture must have a <see cref="WinMediaDispatcher"/> (recordDispatches: true): the probe subscribes when the manager hands the new source
-	/// to the UI thread, which is after the manager subscribed and before the player can request anything from the source.
+	/// to the UI thread, before the player can request anything from the source.
 	/// </summary>
 	public static WinMediaDownloadProbe AttachToTheNextAdaptiveSource(WinMediaManagerFixture fixture)
 	{

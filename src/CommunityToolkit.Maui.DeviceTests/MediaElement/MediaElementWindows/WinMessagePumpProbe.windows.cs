@@ -12,9 +12,10 @@ sealed class WinMessagePumpProbe : IDisposable
 	const uint setTextMessage = 0x000C;
 	const uint peekWithoutRemoving = 0x0000;
 	const uint peekSentMessagesOnly = 0x0040_0000;
+	const uint queueSentMessages = 0x0040;
 	const string sentText = "pumped";
 
-	// The sender is blocked in SendMessage well before the call starts, so its message is already waiting when the call runs.
+	// The settle time is a lower bound: the probe also waits until the sent message is queued, so the call cannot run before it.
 	static readonly TimeSpan sendSettleTime = TimeSpan.FromMilliseconds(200);
 	static readonly TimeSpan senderStartTimeout = TimeSpan.FromSeconds(10);
 
@@ -50,6 +51,7 @@ sealed class WinMessagePumpProbe : IDisposable
 		SpinFor(() => Volatile.Read(ref isSending), senderStartTimeout, "The thread that sends the probe's message never started.");
 		var settling = Stopwatch.StartNew();
 		SpinFor(() => settling.Elapsed >= sendSettleTime, sendSettleTime + senderStartTimeout, "The probe's settle time never ended.");
+		SpinFor(IsSentMessageQueued, senderStartTimeout, "The probe's message never reached the UI thread's queue.");
 
 		call();
 
@@ -61,6 +63,9 @@ sealed class WinMessagePumpProbe : IDisposable
 
 	/// <summary>Delivers the messages that other threads sent to the windows of the calling thread, as every message pump does.</summary>
 	public static void PeekSentMessages() => PeekMessage(out _, IntPtr.Zero, 0, 0, peekWithoutRemoving | peekSentMessagesOnly);
+
+	// The high-order word of GetQueueStatus lists the messages in the queue now; it reports a sent message without delivering it.
+	static bool IsSentMessageQueued() => ((GetQueueStatus(queueSentMessages) >> 16) & queueSentMessages) is not 0;
 
 	static void SpinFor(Func<bool> condition, TimeSpan timeout, string timeoutMessage)
 	{
@@ -92,6 +97,9 @@ sealed class WinMessagePumpProbe : IDisposable
 	[DllImport("user32.dll")]
 	[return: MarshalAs(UnmanagedType.Bool)]
 	static extern bool DestroyWindow(IntPtr window);
+
+	[DllImport("user32.dll")]
+	static extern uint GetQueueStatus(uint flags);
 
 	[DllImport("user32.dll", EntryPoint = "PeekMessageW")]
 	[return: MarshalAs(UnmanagedType.Bool)]
