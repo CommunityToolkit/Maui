@@ -23,6 +23,11 @@ public partial class MediaManager : IDisposable
 
 	float? previousSpeed;
 
+	// AVAudioSession is shared by the whole app, so only the last manager that activated it may deactivate it: deactivating it earlier would
+	// let the app that it interrupted resume while another MediaElement still uses the session
+	static int managersHoldingTheAudioSession;
+	bool isHoldingTheAudioSession;
+
 	bool hasMediaOpened;
 	bool hasMediaFailed;
 
@@ -143,6 +148,12 @@ public partial class MediaManager : IDisposable
 
 	protected virtual partial void PlatformUpdateAudioInterruptionMode()
 	{
+		// Without a player, Dispose doesn't release the session, so activating it here would hold it for good
+		if (Player is null)
+		{
+			return;
+		}
+
 		ApplyAudioInterruptionMode();
 	}
 
@@ -414,17 +425,14 @@ public partial class MediaManager : IDisposable
 			return;
 		}
 
-		// A volume of 0 is always applied: InterruptWhenAudible treats it as silent, so the player must be silent too
+		// A change to or from 0 is always applied: InterruptWhenAudible follows it, so the player must be silent exactly when it is
 		var volumeDiff = Math.Abs(Player.Volume - MediaElement.Volume);
-		if (volumeDiff > 0.01 || MediaElement.Volume is 0.0)
+		if (volumeDiff > 0.01 || MediaElement.Volume is 0.0 || Player.Volume is 0f)
 		{
 			Player.Volume = (float)MediaElement.Volume;
 		}
 
-		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible)
-		{
-			ApplyAudioInterruptionMode();
-		}
+		UpdateAudioSessionForAudibility();
 	}
 
 
@@ -448,10 +456,7 @@ public partial class MediaManager : IDisposable
 
 		Player.Muted = MediaElement.ShouldMute;
 
-		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible)
-		{
-			ApplyAudioInterruptionMode();
-		}
+		UpdateAudioSessionForAudibility();
 	}
 
 	protected virtual partial void PlatformUpdateShouldLoopPlayback()
@@ -478,8 +483,8 @@ public partial class MediaManager : IDisposable
 				Player.InvokeOnMainThread(() => { UIApplication.SharedApplication.EndReceivingRemoteControlEvents(); });
 				// disable the idle timer so screen turns off when media is not playing
 				UIApplication.SharedApplication.IdleTimerDisabled = false;
-				var audioSession = AVAudioSession.SharedInstance();
-				audioSession.SetActive(false);
+
+				ReleaseTheAudioSession();
 
 				DestroyErrorObservers();
 				DestroyPlayedToEndObserver();
@@ -643,8 +648,18 @@ public partial class MediaManager : IDisposable
 		return "public.mpeg-4";
 	}
 
+	void UpdateAudioSessionForAudibility()
+	{
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible && IsAudible != appliedAudibility)
+		{
+			ApplyAudioInterruptionMode();
+		}
+	}
+
 	void ApplyAudioInterruptionMode()
 	{
+		appliedAudibility = IsAudible;
+
 		AVAudioSessionCategoryOptions? options;
 		(var category, options) = MediaElement.AudioInterruptionMode switch
 		{
@@ -665,15 +680,28 @@ public partial class MediaManager : IDisposable
 	void SetAudioSessionCategory(AVAudioSessionCategory category, AVAudioSessionCategoryOptions? options)
 	{
 		var avSession = AVAudioSession.SharedInstance();
-		var error = options is { } categoryOptions ? avSession.SetCategory(category, categoryOptions) : avSession.SetCategory(category);
-		if (error is null && category is AVAudioSessionCategory.Playback)
+		var categoryError = options is AVAudioSessionCategoryOptions categoryOptions ? avSession.SetCategory(category, categoryOptions) : avSession.SetCategory(category);
+		if (categoryError is not null)
 		{
-			error = avSession.SetActive(true);
+			Logger.LogWarning("Failed to set the audio session category {Category}: {Error}", category, categoryError.LocalizedDescription);
+			return;
 		}
 
-		if (error is not null)
+		if (category is not AVAudioSessionCategory.Playback)
 		{
-			Logger.LogWarning("Failed to apply the audio session category {Category}: {Error}", category, error.LocalizedDescription);
+			return;
+		}
+
+		var activationError = avSession.SetActive(true);
+		if (activationError is not null)
+		{
+			// The session wasn't activated, so this manager interrupted no app and mustn't count as holding the session
+			Logger.LogWarning("{LogMessage}: {Error}", "Failed to activate the audio session", activationError.LocalizedDescription);
+		}
+		else if (!isHoldingTheAudioSession)
+		{
+			isHoldingTheAudioSession = true;
+			Interlocked.Increment(ref managersHoldingTheAudioSession);
 		}
 	}
 
@@ -762,6 +790,28 @@ public partial class MediaManager : IDisposable
 		StatusObserver = null;
 		TimeControlStatusObserver?.Dispose();
 		TimeControlStatusObserver = null;
+	}
+
+	void ReleaseTheAudioSession()
+	{
+		if (!isHoldingTheAudioSession)
+		{
+			return;
+		}
+
+		isHoldingTheAudioSession = false;
+		if (Interlocked.Decrement(ref managersHoldingTheAudioSession) > 0)
+		{
+			return;
+		}
+
+		// The session interrupted other apps' audio when it was activated (CreatePlatformView): NotifyOthersOnDeactivation lets an app
+		// that paused for it, such as a music app, resume
+		var deactivationError = AVAudioSession.SharedInstance().SetActive(false, AVAudioSessionSetActiveOptions.NotifyOthersOnDeactivation);
+		if (deactivationError is not null)
+		{
+			Logger.LogWarning("{LogMessage}: {Error}", "Failed to deactivate the audio session", deactivationError.LocalizedDescription);
+		}
 	}
 
 	void ReleasePreviousPlayer()
