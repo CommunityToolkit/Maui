@@ -1,4 +1,5 @@
 using AndroidX.Camera.Core;
+using CommunityToolkit.Maui.Core;
 using Java.Util.Concurrent;
 
 namespace CommunityToolkit.Maui.Sample;
@@ -6,7 +7,9 @@ namespace CommunityToolkit.Maui.Sample;
 public partial class PlatformBarcodeScanningScenario
 {
 	ImageAnalysis? analysis;
-	BarcodeAnalyzer? analyzer;
+	// Delegates instead of the analyzer: a field that owns a disposable would make this public scenario IDisposable (CA1001)
+	Action? stopAnalyzer;
+	Action? disposeAnalyzer;
 	IExecutor? executor;
 
 	/// <inheritdoc/>
@@ -16,25 +19,28 @@ public partial class PlatformBarcodeScanningScenario
 		builder.SetBackpressureStrategy(ImageAnalysis.StrategyKeepOnlyLatest);
 		analysis = builder.Build() ?? throw new InvalidOperationException("CameraX did not build image analysis.");
 		executor = session.AnalysisExecutor;
-		analyzer = new BarcodeAnalyzer(() => Command);
-		analysis.SetAnalyzer(executor, analyzer);
+		var barcodeAnalyzer = new BarcodeAnalyzer(() => Command);
+		stopAnalyzer = barcodeAnalyzer.Stop;
+		disposeAnalyzer = barcodeAnalyzer.Dispose;
+		analysis.SetAnalyzer(executor, barcodeAnalyzer);
 		return analysis;
 	}
 
 	/// <inheritdoc/>
 	protected override void OnDetached()
 	{
-		var previousAnalyzer = analyzer;
-		analyzer = null;
-		previousAnalyzer?.Stop();
+		var disposePreviousAnalyzer = disposeAnalyzer;
+		stopAnalyzer?.Invoke();
+		stopAnalyzer = null;
+		disposeAnalyzer = null;
 		analysis?.ClearAnalyzer();
 		analysis?.Dispose();
 		analysis = null;
 
-		if (previousAnalyzer is not null && executor is not null)
+		if (disposePreviousAnalyzer is not null && executor is not null)
 		{
 			// The last callback can be waiting for ML Kit on this executor.
-			executor.Execute(new Java.Lang.Runnable(previousAnalyzer.Dispose));
+			executor.Execute(new Java.Lang.Runnable(disposePreviousAnalyzer));
 		}
 
 		executor = null;
