@@ -1,4 +1,4 @@
-using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using CommunityToolkit.Maui.Media;
@@ -9,11 +9,11 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // so the tests count the entries of the implementation's replacedSessions list that have no listener (the kept stream recognizers).
 static class SpeechKeptRecognizerSupport
 {
-	const string fileRecognitionTypeName = "CommunityToolkit.Maui.Media.AndroidFileSpeechRecognition, CommunityToolkit.Maui.Core";
-	const string fileRecognitionListenerTypeName = "CommunityToolkit.Maui.Media.AndroidFileSpeechRecognition+FileRecognitionListener, CommunityToolkit.Maui.Core";
-	const BindingFlags allFields = BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+	const string fileRecognitionListenerName = "FileRecognitionListener";
 
 	public static readonly TimeSpan IdleReleaseMargin = TimeSpan.FromSeconds(5);
+
+	public static TimeSpan IdleReleaseTimeout => ReadIdleReleaseDelay() + IdleReleaseMargin;
 
 	// Every count and flag of the kept-recognizer rows goes through this method, so that an eval-only commit can log them instead of asserting them
 	public static void AssertObservedValue<T>(string checkName, T actual, T expected, TimeSpan? timeSinceLastRecognizeAsync = null)
@@ -26,7 +26,26 @@ static class SpeechKeptRecognizerSupport
 		Assert.Equal(expected, actual);
 	}
 
-	public static TimeSpan ReadIdleReleaseDelay() => (TimeSpan)GetFileRecognitionType().GetField("idleReleaseDelay", allFields)!.GetValue(null)!;
+	public static TimeSpan ReadIdleReleaseDelay() => (TimeSpan)typeof(AndroidFileSpeechRecognition).GetField("idleReleaseDelay", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+
+	public static async Task<int> WaitForCountAsync(Func<Task<int>> readCount, int expected, TimeSpan timeout)
+	{
+		var startTimestamp = Stopwatch.GetTimestamp();
+		int count;
+		do
+		{
+			count = await readCount();
+			if (count == expected)
+			{
+				break;
+			}
+
+			await Task.Delay(25);
+		}
+		while (Stopwatch.GetElapsedTime(startTimestamp) < timeout);
+
+		return count;
+	}
 
 	public static int CountKeptStreamRecognizers(ISpeechToText speech) => GetKeptStreamRecognizers(speech).Length;
 
@@ -52,24 +71,19 @@ static class SpeechKeptRecognizerSupport
 		return listener is null ? null : (bool?)GetListenerProperty(speech, "HadPreviousRecognizer").GetValue(listener);
 	}
 
-	// FileRecognitionListener is private to a static class in Core, which has no InternalsVisibleTo for the tests (NativeAotReflectionRoots keeps its members)
-	[UnconditionalSuppressMessage("Trimming", "IL2057", Justification = "NativeAotReflectionRoots keeps the listener type with the members the tests use.")]
-	[UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "NativeAotReflectionRoots keeps the listener type with the members the tests use.")]
+	// FileRecognitionListener and idleReleaseDelay are private, so the tests reach them by reflection (NativeAotReflectionRoots keeps the listener's members)
 	public static object CreateFileRecognitionListener(Action releaseOlderSessions)
 	{
-		var listenerType = Type.GetType(fileRecognitionListenerTypeName) ?? throw new MissingMemberException(fileRecognitionListenerTypeName);
+		var listenerType = typeof(AndroidFileSpeechRecognition).GetNestedType(fileRecognitionListenerName, BindingFlags.NonPublic) ?? throw new MissingMemberException(nameof(AndroidFileSpeechRecognition), fileRecognitionListenerName);
 		var constructor = listenerType.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Single();
 		return constructor.Invoke([new TaskCompletionSource<SpeechToTextResult>(), "en-US", null, releaseOlderSessions]);
 	}
 
-	[UnconditionalSuppressMessage("Trimming", "IL2057", Justification = "NativeAotReflectionRoots keeps the listener type with the members the tests use.")]
-	[UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "NativeAotReflectionRoots keeps the listener type with the members the tests use.")]
-	public static void EndFileRecognitionListener(object listener) =>
-		listener.GetType().GetMethod("End", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.Invoke(listener, null);
-
-	[UnconditionalSuppressMessage("Trimming", "IL2057", Justification = "NativeAotReflectionRoots keeps the file recognition type with its fields.")]
-	[UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "NativeAotReflectionRoots keeps the file recognition type with its fields.")]
-	static Type GetFileRecognitionType() => Type.GetType(fileRecognitionTypeName) ?? throw new MissingMemberException(fileRecognitionTypeName);
+	public static void EndFileRecognitionListener(object listener)
+	{
+		var listenerType = typeof(AndroidFileSpeechRecognition).GetNestedType(fileRecognitionListenerName, BindingFlags.NonPublic) ?? throw new MissingMemberException(nameof(AndroidFileSpeechRecognition), fileRecognitionListenerName);
+		listenerType.GetMethod("End", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.Invoke(listener, null);
+	}
 
 	static PropertyInfo GetListenerProperty(ISpeechToText speech, string name) =>
 		SpeechInternals.GetNestedType(speech, "SpeechRecognitionListener").GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) ?? throw new MissingMemberException(name);
