@@ -1375,7 +1375,7 @@ partial class CameraManager
 							}
 							else if (isExtensionAvailable)
 							{
-								System.Diagnostics.Trace.TraceInformation($"{nameof(CameraManager)}: the default extension mode can't run the scenario's analysis, so this session binds without it.");
+								Trace.TraceInformation($"{nameof(CameraManager)}: the default extension mode can't run the scenario's analysis, so this session binds without it.");
 							}
 						}
 

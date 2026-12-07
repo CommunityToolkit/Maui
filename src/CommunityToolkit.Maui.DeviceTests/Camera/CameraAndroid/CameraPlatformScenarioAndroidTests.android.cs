@@ -103,16 +103,26 @@ public class CameraPlatformScenarioAndroidTests : CameraAndroidTestBase
 
 		await RunWithSessionAsync(async session =>
 		{
+			// The connection starts the preview and reports the failure too, so the handler joins only for the start under test
+			await session.ConnectAsync().WaitAsync(CameraTimeout);
+			session.Manager.StopCameraPreview();
+			var loadedCountBeforeTheStart = session.LoadedCount;
 			var stopsThePreview = new EventHandler<ErrorOccurredEventArgs>((_, _) => session.Manager.StopCameraPreview());
 			session.View.ErrorOccurred += stopsThePreview;
-			await session.ConnectAsync().WaitAsync(CameraTimeout);
 
-			await session.Manager.StartCameraPreview(CancellationToken.None).WaitAsync(CameraTimeout);
-			session.View.ErrorOccurred -= stopsThePreview;
+			try
+			{
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.Manager.StartCameraPreview(CancellationToken.None).WaitAsync(CameraTimeout));
+			}
+			finally
+			{
+				session.View.ErrorOccurred -= stopsThePreview;
+			}
 
-			Assert.IsType<CameraScenarioException>(Assert.Single(session.Errors.Errors));
+			Assert.Equal(2, session.Errors.Errors.Count);
+			Assert.All(session.Errors.Errors, error => Assert.IsType<CameraScenarioException>(error));
 			Assert.False(GetPrivateField<bool>(session.Manager, "isInitialized"), "The start initialized the manager after a handler stopped the preview.");
-			Assert.Equal(0, session.LoadedCount);
+			Assert.Equal(loadedCountBeforeTheStart, session.LoadedCount);
 			Assert.False(await IsNativelyBoundAsync(session.CameraPreview), "The preview is still bound after a handler stopped it.");
 		}, createView: () => new CameraView { Scenario = new UseCaseScenario { ThrowInCreateUseCase = true } });
 	}
