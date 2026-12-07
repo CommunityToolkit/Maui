@@ -231,6 +231,20 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 		Assert.Equal(MediaElementState.Failed, view.CurrentState);
 	}
 
+	// MediaElement holds the targets of its MediaFailed handlers weakly, so the recorder the MediaFailed tests rely on must survive a collection.
+	[Fact]
+	public async Task RecordFailuresStillRecordsAfterAGarbageCollection()
+	{
+		SetupWindowsBuilder();
+		using var view = NewMediaElement();
+		var failures = RecordFailures(view);
+
+		await WaitForGC();
+		await InvokeOnMainThreadAsync(() => ((IMediaElement)view).MediaFailed(new MediaFailedEventArgs("The recorder must still receive this failure.")));
+
+		Assert.Equal("The recorder must still receive this failure.", Assert.Single(failures).ErrorMessage);
+	}
+
 	// The previous media must leave the player, or it would keep playing (it loops, so it would not end by itself) and report a state over Failed.
 	[Theory]
 	[InlineData("a missing file")]

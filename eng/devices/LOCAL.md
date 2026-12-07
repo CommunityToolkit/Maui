@@ -203,7 +203,7 @@ If you ran an earlier version of the test apps on this simulator, the old bundle
 
 ### Android: the emulator needs the cameras that CI gives it
 
-`android.ps1`, and so `run.ps1`, boots an AVD with both cameras emulated (`-camera-front emulated`), because an AVD that `avdmanager` creates has no front camera, and the tests of two cameras skip without one. An emulator that you start yourself needs the same options. The on-device speech tests can wait 30 seconds for each question on an emulator whose recognizer never answers, which the CI skips with `OnDeviceSpeech`; skip them the same way with `-SkipCapabilities OnDeviceSpeech`. See [Capability declarations](README.md#capability-declarations).
+`android.ps1`, and so `run.ps1`, boots an AVD with both cameras emulated (`-camera-front emulated`), because an AVD that `avdmanager` creates has no front camera, and the tests of two cameras skip without one. An emulator that you start yourself needs the same options. The on-device speech tests can wait 30 seconds for each question on an emulator whose recognizer never responds, which the CI skips with `OnDeviceSpeech`; skip them the same way with `-SkipCapabilities OnDeviceSpeech`. See [Capability declarations](README.md#capability-declarations).
 
 ### Android: the emulator's hardware video decoder
 
@@ -214,6 +214,7 @@ The emulator's `HardwareDecoder` feature is on by default. It gives Android the 
 ### Everything else
 
 * CI builds and runs `Release`; the scripts default to `Debug`. A Release build trims and compiles ahead of time, so a failure that only CI shows needs `-Configuration Release` (see [CI](README.md#ci)). It builds much more slowly.
+* CI sends no audio to a speech service: every Android, iOS and Mac Catalyst job declares `OnlineSpeechRecognition` missing, so the online `SpeechToTextFromStream` rows skip there. A local run sends the speech fixtures to Google's (Android) or Apple's (iOS, Mac Catalyst) service, and those rows skip when the service can't be reached. To run without the network as CI does, add `-SkipCapabilities OnlineSpeechRecognition` (on Android, `-SkipCapabilities OnDeviceSpeech,OnlineSpeechRecognition`). `-RequireCapabilities OnlineSpeechRecognition` makes those rows fail instead of skip. See [Capability declarations](README.md#capability-declarations).
 * A Mac that goes to sleep stops the run in the middle; keep it awake with `caffeinate -di pwsh eng/devices/run.ps1`.
 * The scripts find the Android SDK in `ANDROID_HOME`, `ANDROID_SDK_ROOT` or the folder where Android Studio installs it, and `run.ps1` skips Android without one. Visual Studio installs the SDK in `C:\Program Files (x86)\Android\android-sdk`; set `ANDROID_HOME` to that folder.
 * The Mac Catalyst apps open a window while they run and need your session: stay logged in, leave the screen unlocked, and leave the window alone. Run one Mac Catalyst test app at a time.
