@@ -80,6 +80,7 @@ partial class CameraManager
 	IExecutorService? frameAnalysisExecutor;
 	PlatformCameraScenario? activeScenario;
 	UseCase? scenarioUseCase;
+	CameraScenarioFailureReporter? scenarioFailureReporter;
 	IExecutorService? focusAndMeteringExecutor;
 	ProcessCameraProvider? processCameraProvider;
 	ImageCapture? imageCapture;
@@ -500,12 +501,12 @@ partial class CameraManager
 	// capture resolution can have replaced (and disposed) the use cases meanwhile, and a recording can have started.
 	async Task BindSessionAsync(CaptureSessionMode? sessionMode, CancellationToken token)
 	{
-		if (processCameraProvider is null || cameraView.SelectedCamera is null)
+		if (processCameraProvider is null || cameraView.SelectedCamera is not CameraInfo selectedCamera)
 		{
 			return;
 		}
 
-		var cameraSelector = await EnableModes(cameraView.SelectedCamera, token);
+		var cameraSelector = await EnableModes(selectedCamera, token);
 
 		ObjectDisposedException.ThrowIf(isDisposed, this);
 
@@ -515,10 +516,10 @@ partial class CameraManager
 			return;
 		}
 
-		BindSession(sessionMode ?? currentSessionMode, cameraSelector);
+		BindSession(sessionMode ?? currentSessionMode, cameraSelector, selectedCamera);
 	}
 
-	void BindSession(CaptureSessionMode sessionMode, CameraSelector cameraSelector)
+	void BindSession(CaptureSessionMode sessionMode, CameraSelector cameraSelector, CameraInfo selectedCamera)
 	{
 		if (processCameraProvider is null || cameraPreview is null || imageCapture is null)
 		{
@@ -541,16 +542,17 @@ partial class CameraManager
 		// CameraX cannot guarantee a session with preview, still capture, video and analysis together.
 		if (scenario is FrameAnalysisCameraScenario or PlatformCameraScenario)
 		{
+			var failureReporter = new CameraScenarioFailureReporter(scenario, cameraView.ReportScenarioFailure);
+			scenarioFailureReporter = failureReporter;
 			try
 			{
 				frameAnalysisExecutor ??= Executors.NewSingleThreadExecutor()
 					?? throw new CameraException("Unable to create the frame analysis executor.");
-				activeScenario = scenario is FrameAnalysisCameraScenario processor
-					? new FrameAnalysisAdapter(processor)
+				var scenarioToAttach = scenario is FrameAnalysisCameraScenario processor
+					? new FrameAnalysisAdapter(processor, failureReporter)
 					: (PlatformCameraScenario)scenario;
-				activeScenario.OnAttached();
-				activeScenario.OnAttached(frameAnalysisExecutor, resolutionSelector);
-				scenarioUseCase = activeScenario.UseCase;
+				activeScenario = scenarioToAttach;
+				scenarioUseCase = scenarioToAttach.CreateUseCaseForSession(new PlatformCameraSession(selectedCamera, frameAnalysisExecutor));
 				if (scenarioUseCase is ImageAnalysis analysis && targetRotation is int rotation)
 				{
 					analysis.TargetRotation = rotation;
@@ -558,12 +560,14 @@ partial class CameraManager
 
 				var boundCamera = BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture, scenarioUseCase);
 				OnCameraBound(boundCamera);
+				scenarioToAttach.AttachToSession();
 				return;
 			}
 			catch (System.Exception exception)
 			{
 				DetachScenario();
 				Trace.TraceWarning($"Camera analysis is unavailable for this session: {exception}");
+				failureReporter.ReportAttachFailure(exception);
 			}
 		}
 
@@ -572,6 +576,10 @@ partial class CameraManager
 
 	void DetachScenario()
 	{
+		var failureReporter = scenarioFailureReporter;
+		scenarioFailureReporter = null;
+		failureReporter?.StopReportingFrameFailures();
+
 		if (scenarioUseCase is not null)
 		{
 			processCameraProvider?.Unbind(scenarioUseCase);
@@ -582,11 +590,15 @@ partial class CameraManager
 		activeScenario = null;
 		try
 		{
-			scenario?.OnDetached();
+			scenario?.DetachFromSession();
 		}
 		catch (System.Exception exception)
 		{
 			Trace.TraceWarning($"Unable to detach the camera scenario: {exception}");
+			if (!isDisposed)
+			{
+				failureReporter?.ReportDetachFailure(exception);
+			}
 		}
 	}
 
@@ -594,8 +606,9 @@ partial class CameraManager
 	// ImageCapture that can not be created) leaves the current session as it was.
 	async Task SwitchSessionAsync(CaptureSessionMode sessionMode, bool bindSession, CancellationToken token)
 	{
-		var cameraSelector = bindSession && cameraView.SelectedCamera is not null
-			? await EnableModes(cameraView.SelectedCamera, token)
+		var selectedCamera = cameraView.SelectedCamera;
+		var cameraSelector = bindSession && selectedCamera is not null
+			? await EnableModes(selectedCamera, token)
 			: null;
 
 		ObjectDisposedException.ThrowIf(isDisposed, this);
@@ -608,9 +621,9 @@ partial class CameraManager
 		{
 			UnbindUseCases();
 		}
-		else if (cameraSelector is not null)
+		else if (cameraSelector is not null && selectedCamera is not null)
 		{
-			BindSession(sessionMode, cameraSelector);
+			BindSession(sessionMode, cameraSelector, selectedCamera);
 		}
 	}
 
