@@ -23,6 +23,7 @@ partial class CameraManager
 	PlatformCameraScenario? activeScenario;
 	AVCaptureOutput? scenarioOutput;
 	CameraScenarioFailureReporter? scenarioFailureReporter;
+	(CameraScenarioFailureReporter Reporter, Exception Failure)? pendingAttachFailure;
 
 	AVCaptureSession? captureSession;
 
@@ -142,8 +143,8 @@ partial class CameraManager
 	public partial void UpdateIsTorchOn(bool isTorchOn)
 	{
 		if (!isInitialized ||
-		    captureDevice is null ||
-		    !captureDevice.TorchAvailable)
+			captureDevice is null ||
+			!captureDevice.TorchAvailable)
 		{
 			return;
 		}
@@ -281,7 +282,7 @@ partial class CameraManager
 	{
 		var dimensions = ((CMVideoFormatDescription)format.FormatDescription).Dimensions;
 		return dimensions.Width <= resolution.Width
-		       && dimensions.Height <= resolution.Height;
+			   && dimensions.Height <= resolution.Height;
 	}
 
 	// AVFoundation refuses the device input of a camera that the app may not use (the camera permission was denied, or is restricted) with
@@ -397,11 +398,13 @@ partial class CameraManager
 		captureSession.StartRunning();
 		isInitialized = true;
 		onLoaded.Invoke();
+		ReportPendingAttachFailure();
 	}
 
 	// The signature is bound by the device tests through UnsafeAccessor
 	void AttachScenario(AVCaptureSession session)
 	{
+		pendingAttachFailure = null;
 		var scenario = cameraView.Scenario;
 		if (scenario is not (FrameAnalysisCameraScenario or PlatformCameraScenario) || cameraView.SelectedCamera is not CameraInfo camera)
 		{
@@ -435,8 +438,16 @@ partial class CameraManager
 		catch (Exception exception)
 		{
 			DetachScenario();
-			failureReporter.ReportAttachFailure(exception);
+			pendingAttachFailure = (failureReporter, exception);
 		}
+	}
+
+	// An ErrorOccurred handler can stop the preview. Raised inside the configuration block, its stop would be undone by the commit and the start that follows.
+	void ReportPendingAttachFailure()
+	{
+		var pending = pendingAttachFailure;
+		pendingAttachFailure = null;
+		pending?.Reporter.ReportAttachFailure(pending.Value.Failure);
 	}
 
 	// Older iOS sessions cannot keep both the video-data and movie-file output connections active.
@@ -513,7 +524,6 @@ partial class CameraManager
 		PlatformStopCameraPreview();
 		isCameraSwitchOfARecordingCamera = isStartedForTheRecording;
 	}
-
 
 	private partial void PlatformStopCameraPreview()
 	{
@@ -756,7 +766,6 @@ partial class CameraManager
 	{
 		if (videoRecordingState is not { } recordingState
 			|| !await recordingState.TryWaitForStartAsync(token))
-
 		{
 			return Stream.Null;
 		}
@@ -922,6 +931,8 @@ partial class CameraManager
 			{
 				captureSession.CommitConfiguration();
 			}
+
+			ReportPendingAttachFailure();
 		}
 
 		videoOutput = null;
