@@ -1300,6 +1300,7 @@ public partial class TouchBehaviorInputTests
 			dialog.Dismiss();
 		}
 	}
+
 	// The tap goes to the platform view, which hands it to the field under the finger, as Android delivers a finger's tap.
 	[Theory]
 	[InlineData(nameof(Entry))]

@@ -272,7 +272,7 @@ pwsh eng/devices/run.ps1 -Platform android -Configuration Release -BuildArgs '/p
 ```
 
 * Only the app changes (`src/CommunityToolkit.Maui.DeviceTests/Directory.Build.props`). The build fails for another platform or when a global `UseMaterial3` overrides the app's. `.github/scripts/check-material3-device-test-app.sh` fails when the switch is missing from the app's runtime configuration, and `Material3InfrastructureTests` fails when the running app disagrees with what it was built for. Delete the app's `bin` and `obj` folders when you switch.
-* Every Android leg also runs Entry, Editor and SearchBar rows with the Material 3 handlers that `SelectAllTextBehaviorTests` registers itself.
+* Every Android leg also runs rows with MAUI's Material 3 handlers that the tests register themselves: Entry, Editor and SearchBar in `SelectAllTextBehaviorTests`, and Entry, SearchBar, Picker, DatePicker and TimePicker in `TouchBehaviorInputTests`.
 * CI: the `Device Tests (Android newest API, Material 3)` job of the `Device Tests` check runs on the newest 4 KB `google_apis` level; `check-material3-device-test-app.sh` fails the job unless the build used the switch.
 
 ## Windows details

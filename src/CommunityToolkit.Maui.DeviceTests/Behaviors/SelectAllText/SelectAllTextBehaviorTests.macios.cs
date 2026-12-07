@@ -61,12 +61,12 @@ public partial class SelectAllTextBehaviorTests
 		SetupBuilder();
 
 		var behavior = new CountingSelectAllTextBehavior();
-		var entry = CreateInput(kind);
-		entry.Behaviors.Add(behavior);
+		var input = CreateInput(kind);
+		input.Behaviors.Add(behavior);
 
-		await AttachAndRun(entry, async handler =>
+		await AttachAndRun(input, async handler =>
 		{
-			await entry.OnLoadedAsync();
+			await input.OnLoadedAsync();
 			var textField = GetTextField(handler.PlatformView!);
 
 			Assert.Equal(1, behavior.AttachedCount);
@@ -87,18 +87,18 @@ public partial class SelectAllTextBehaviorTests
 		SetupBuilder();
 
 		var behavior = new CountingSelectAllTextBehavior();
-		var entry = CreateInput(kind);
-		entry.Behaviors.Add(behavior);
+		var input = CreateInput(kind);
+		input.Behaviors.Add(behavior);
 
-		await AttachAndRun(entry, async handler =>
+		await AttachAndRun(input, async handler =>
 		{
-			await entry.OnLoadedAsync();
+			await input.OnLoadedAsync();
 			var textField = GetTextField(handler.PlatformView!);
 			CollapseNativeSelection(textField);
 			textField.SendActionForControlEvents(UIControlEvent.EditingDidBegin);
 			await AssertAllTextIsSelectedAsync(handler);
 
-			entry.Behaviors.Remove(behavior);
+			input.Behaviors.Remove(behavior);
 
 			Assert.Equal(1, behavior.DetachedCount);
 			CollapseNativeSelection(textField);
@@ -115,16 +115,16 @@ public partial class SelectAllTextBehaviorTests
 		SetupBuilder();
 
 		var behavior = new CountingSelectAllTextBehavior();
-		var entry = CreateInput(kind);
-		entry.Behaviors.Add(behavior);
+		var input = CreateInput(kind);
+		input.Behaviors.Add(behavior);
 
-		await AttachAndRun(entry, async handler =>
+		await AttachAndRun(input, async handler =>
 		{
-			await entry.OnLoadedAsync();
+			await input.OnLoadedAsync();
 			var textField = GetTextField(handler.PlatformView!);
 
-			entry.Behaviors.Remove(behavior);
-			entry.Behaviors.Add(behavior);
+			input.Behaviors.Remove(behavior);
+			input.Behaviors.Add(behavior);
 
 			Assert.Equal(2, behavior.AttachedCount);
 			CollapseNativeSelection(textField);
