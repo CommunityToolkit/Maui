@@ -233,13 +233,13 @@ public class CameraPlatformScenarioTests : CameraHandlerTestBase
 
 		await RunWithScenarioAsync(scenario, (manager, view, _) =>
 		{
-			Assert.Equal(["attach-to-capture", "attached"], scenario.Calls);
+			AssertCalls(scenario, "attach-to-capture", "attached");
 			Assert.True(scenario.HadMediaCapture);
 			Assert.Equal(view.SelectedCamera?.DeviceId, scenario.SessionCameraDeviceId);
 
 			manager.StopCameraPreview();
 
-			Assert.Equal(["attach-to-capture", "attached", "attachment-disposed", "detached"], scenario.Calls);
+			AssertCalls(scenario, "attach-to-capture", "attached", "attachment-disposed", "detached");
 			return Task.CompletedTask;
 		});
 	}
@@ -267,6 +267,8 @@ public class CameraPlatformScenarioTests : CameraHandlerTestBase
 			manager.StopCameraPreview();
 		});
 	}
+
+	static void AssertCalls(MediaCaptureScenario scenario, params string[] expectedCalls) => Assert.Equal(expectedCalls, scenario.Calls);
 
 	async Task RunWithScenarioAsync(MediaCaptureScenario scenario, Func<CameraManager, CameraView, CancellationToken, Task> verify)
 	{
