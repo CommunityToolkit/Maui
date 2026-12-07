@@ -448,8 +448,10 @@ public class CameraViewTests : BaseViewTest
 		using var original = new MemoryStream([1]);
 		var effectStartedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		var effectCanceledSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var effectToken = CancellationToken.None;
 		cameraView.PhotoEffect = new AsyncTestPhotoEffect(async (photo, token) =>
 		{
+			effectToken = token;
 			effectStartedSource.TrySetResult();
 			try
 			{
@@ -470,6 +472,99 @@ public class CameraViewTests : BaseViewTest
 
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => captureTask);
 		await effectCanceledSource.Task.WaitAsync(TestContext.Current.CancellationToken);
+		Assert.Equal(cancellation.Token, effectToken);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CaptureImage_WhenThePhotoEffectEndsWithTheCanceledToken_ThrowsOperationCanceledExceptionAndRaisesNoFailure()
+	{
+		using var cancellation = new CancellationTokenSource();
+		using var original = new MemoryStream([1]);
+		var effectStartedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		cameraView.PhotoEffect = new AsyncTestPhotoEffect(async (_, token) =>
+		{
+			// Without RunContinuationsAsynchronously, like a callback-based encoder wrapped in a source, the effect ends inside the token's cancel
+			var encodedPhotoSource = new TaskCompletionSource<Stream>();
+			using var registration = token.Register(() => encodedPhotoSource.TrySetCanceled(token));
+			effectStartedSource.TrySetResult();
+			return await encodedPhotoSource.Task;
+		});
+		var failures = new List<string>();
+		EventHandler<MediaCaptureFailedEventArgs> failureHandler = (_, args) => failures.Add(args.FailureReason);
+		cameraView.MediaCaptureFailed += failureHandler;
+
+		var captureTask = cameraView.CaptureImage(DeliverPhotoFromNewThread(original), cancellation.Token);
+		await effectStartedSource.Task.WaitAsync(TestContext.Current.CancellationToken);
+		await Task.Run(cancellation.Cancel, TestContext.Current.CancellationToken);
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => captureTask);
+		Assert.Empty(failures);
+		Assert.False(original.CanRead);
+		GC.KeepAlive(failureHandler);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CaptureImage_WhenACanceledCaptureWaitsForTheRunningPhotoEffect_DisposesItsPhotoAtOnceAndNeverRunsItsEffect()
+	{
+		using var cancelFirstCapture = new CancellationTokenSource();
+		using var cancelSecondCapture = new CancellationTokenSource();
+		using var releaseFirstEffect = new ManualResetEventSlim();
+		var firstEffectStartedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var effectRunCount = 0;
+		cameraView.PhotoEffect = new TestPhotoEffect(photo =>
+		{
+			if (Interlocked.Increment(ref effectRunCount) == 1)
+			{
+				firstEffectStartedSource.TrySetResult();
+				releaseFirstEffect.Wait();
+			}
+
+			return photo;
+		});
+
+		try
+		{
+			using var firstPhoto = new MemoryStream([1]);
+			var firstCaptureTask = cameraView.CaptureImage(DeliverPhoto(firstPhoto), cancelFirstCapture.Token);
+			await firstEffectStartedSource.Task.WaitAsync(TestContext.Current.CancellationToken);
+			cancelFirstCapture.Cancel();
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstCaptureTask);
+
+			using var secondPhoto = new DisposalSignalingPhoto();
+			var secondCaptureTask = cameraView.CaptureImage(DeliverPhoto(secondPhoto), cancelSecondCapture.Token);
+			cancelSecondCapture.Cancel();
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => secondCaptureTask);
+
+			await secondPhoto.DisposedTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+		}
+		finally
+		{
+			releaseFirstEffect.Set();
+		}
+
+		Assert.Equal(1, effectRunCount);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CaptureImage_WhenPhotoEffectReturnsNull_ThrowsCameraExceptionAndDisposesThePhoto()
+	{
+		using var original = new MemoryStream([1]);
+		cameraView.PhotoEffect = new TestPhotoEffect(_ => null!);
+		var failures = new List<string>();
+		var captured = false;
+		EventHandler<MediaCaptureFailedEventArgs> failureHandler = (_, args) => failures.Add(args.FailureReason);
+		EventHandler<MediaCapturedEventArgs> capturedHandler = (_, _) => captured = true;
+		cameraView.MediaCaptureFailed += failureHandler;
+		cameraView.MediaCaptured += capturedHandler;
+
+		var exception = await Assert.ThrowsAsync<CameraException>(() => cameraView.CaptureImage(DeliverPhoto(original), TestContext.Current.CancellationToken));
+
+		Assert.Equal("The photo effect returned no stream.", exception.Message);
+		Assert.Equal(["The photo effect returned no stream."], failures);
+		Assert.False(captured);
+		Assert.False(original.CanRead);
+		GC.KeepAlive(failureHandler);
+		GC.KeepAlive(capturedHandler);
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
@@ -821,11 +916,32 @@ public class CameraViewTests : BaseViewTest
 		return ValueTask.CompletedTask;
 	};
 
+	Func<CancellationToken, ValueTask> DeliverPhotoFromNewThread(Stream photo) => _ =>
+	{
+		// A thread without a synchronization context runs the capture's continuations on the thread that completes them, like CameraX's executor
+		var thread = new Thread(() => ((ICameraView)cameraView).OnMediaCaptured(photo));
+		thread.Start();
+		return ValueTask.CompletedTask;
+	};
+
 	static byte[] ReadAll(Stream stream)
 	{
 		using var buffer = new MemoryStream();
 		stream.CopyTo(buffer);
 		return buffer.ToArray();
+	}
+
+	sealed class DisposalSignalingPhoto : MemoryStream
+	{
+		readonly TaskCompletionSource disposedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		public Task DisposedTask => disposedSource.Task;
+
+		protected override void Dispose(bool disposing)
+		{
+			base.Dispose(disposing);
+			disposedSource.TrySetResult();
+		}
 	}
 
 	sealed class NoOpScenario : FrameAnalysisCameraScenario
