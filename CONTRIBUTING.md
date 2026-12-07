@@ -235,6 +235,42 @@ var duration = playerItem.Duration;
   * If the method is not public, do not provide a default value for the `CancellationToken`
 * Use `CancellationToken.ThrowIfCancellationRequested()` to verify the `CancellationToken`
 
+### Await every Task and ValueTask
+
+* Await every `Task` and `ValueTask`, so that no task can fault without anyone knowing. This applies to tests too: an unobserved fault hides a failing test.
+* Never discard a task (`_ = Task.Run(...)`, `_ = LoadAsync()`), and never start one that nothing keeps. `.editorconfig` makes CS4014 an error, but CS4014 only checks `async` methods, and a discard hides the task from it.
+* A task doesn't have to be awaited where it starts:
+  * Keep it in a local and await it later in the same method, for example to run work concurrently or with `Task.WhenAll`.
+  * Rarely, keep it in a field and await it later, for example in the next call or in `DisposeAsync`. Await the old task before anything overwrites the field.
+* Where the code can't await, for example in a synchronous callback, use the internal `SafeFireAndForget` extension. It awaits the task and hands any fault to its `onException` handler. Library code always passes an `onException` handler that takes `Exception`: a fault that no handler takes is rethrown and crashes the app. `CommunityToolkit.Maui` and `CommunityToolkit.Maui.MediaElement` each have a copy; another project can add one when it needs it.
+* An `async` lambda passed where an `Action` is expected becomes `async void`, so nothing awaits it, for example `MainThread.BeginInvokeOnMainThread(async () => ...)`. Use the awaitable version and await it (`await MainThread.InvokeOnMainThreadAsync(async () => ...)`), so the lambda's fault reaches your `await`, or use `SafeFireAndForget`.
+* Await a `ValueTask` exactly once; to use it twice, call `AsTask()` once and keep the `Task`. `Task.Run(() => speech.DisposeAsync())` returns a `Task<ValueTask>`, and awaiting it doesn't await the `ValueTask`. Write `Task.Run(async () => await speech.DisposeAsync())`.
+* A task that can't fault needs no `await`. Only these count; any other task can fault, including one that loses a `Task.WhenAny`, so await it too:
+  * `Task.Delay`, which only completes or is canceled, for example one that loses a `Task.WhenAny`;
+  * `Task.CompletedTask`, `Task.FromResult` and `Task.FromCanceled`, which are already complete;
+  * a `TaskCompletionSource` task that our code completes only with `SetResult`, `SetCanceled` or their `Try` forms, for example the `Released` task of the Windows `SpeechToText` recognizer.
+* Two exceptions are allowed. They are a code smell, so add a comment that says why. Each one handles the fault the way a `catch` block would: it logs, reports or rethrows it. Ignoring one exception type you expect is fine, as when a `catch (OperationCanceledException)` does nothing. Reading `Exception` only to mark the fault observed (`_ = task.Exception;`) doesn't handle it.
+  * After the task has completed, read its `Exception` and handle the fault. Checking `IsFaulted` alone leaves the fault unobserved.
+  * A `ContinueWith` reads the task's `Exception` and logs or reports it, in a continuation that can't throw. The task that `ContinueWith` returns then can't fault, so it may be discarded (`_ = task.ContinueWith(...)`). Pass `TaskScheduler.Default`: without a scheduler, `ContinueWith` runs on the scheduler of whichever task is running at the call, which isn't always the thread pool.
+
+e.g.
+
+```csharp
+// Don't - if DisposeAsync faults, nobody knows
+_ = Task.Run(() => speech.DisposeAsync());
+
+// Don't - this awaits the Task<ValueTask>, not the ValueTask, so its fault is lost
+await Task.Run(() => speech.DisposeAsync());
+
+// Do - start it now, await it later
+var disposeTask = Task.Run(async () => await speech.DisposeAsync());
+// ...
+await disposeTask;
+
+// Do - from a synchronous callback that can't await
+LoadImageAsync(source).SafeFireAndForget(static ex => Trace.WriteLine(ex));
+```
+
 ### Enums
 
 * Always use `Unknown` at index 0 for return types that may have a value that is not known
