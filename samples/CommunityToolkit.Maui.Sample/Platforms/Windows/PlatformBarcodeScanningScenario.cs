@@ -35,7 +35,12 @@ public partial class PlatformBarcodeScanningScenario
 		}
 		catch (OperationCanceledException) when (token.IsCancellationRequested)
 		{
-			_ = DisposeLateReaderAsync(startTask);
+			// The sample can't reach the library's internal SafeFireAndForget. This continuation handles every fault, so the task it returns can't fault.
+			_ = DisposeLateReaderAsync(startTask).ContinueWith(
+				static task => Trace.TraceWarning($"Unable to release a canceled barcode reader: {task.Exception}"),
+				CancellationToken.None,
+				TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+				TaskScheduler.Default);
 			throw;
 		}
 

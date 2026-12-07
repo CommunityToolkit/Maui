@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using CommunityToolkit.Maui.Extensions;
 using Windows.Graphics.Imaging;
 using Windows.Media.Capture;
 using Windows.Media.Capture.Frames;
@@ -43,7 +44,7 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 		catch (OperationCanceledException) when (token.IsCancellationRequested)
 		{
 			// Native creation can still return a reader after a canceled wait.
-			_ = DisposeLateReaderAsync(creationTask);
+			DisposeLateReaderAsync(creationTask).SafeFireAndForget(ReportUnreleasedReader);
 			throw;
 		}
 
@@ -67,7 +68,7 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 		catch (OperationCanceledException) when (token.IsCancellationRequested && startTask is not null)
 		{
 			// Closing the reader can wait for native startup. Leave that cleanup to a continuation.
-			_ = analysis.DisposeAfterStartupAsync(startTask);
+			analysis.DisposeAfterStartupAsync(startTask).SafeFireAndForget(ReportUnreleasedReader);
 			throw;
 		}
 		catch
@@ -76,6 +77,8 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 			throw;
 		}
 	}
+
+	static void ReportUnreleasedReader(Exception exception) => Trace.TraceWarning($"Unable to release a canceled camera frame reader: {exception}");
 
 	static async Task DisposeLateReaderAsync(Task<MediaFrameReader> creationTask)
 	{
@@ -137,13 +140,19 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 		try
 		{
 			using var frame = sender.TryAcquireLatestFrame();
-			using var bitmap = frame?.VideoMediaFrame?.SoftwareBitmap;
-			if (frame is null || bitmap is null)
+			using var receivedBitmap = frame?.VideoMediaFrame?.SoftwareBitmap;
+			if (frame is null || receivedBitmap is null)
 			{
 				return;
 			}
 
 			var frameTimestamp = GetFrameTimestamp(frame.SystemRelativeTime, receivedTimestamp);
+
+			// A recording switches the shared source to its largest format, and a reader created without an output subtype passes that format through.
+			using var convertedBitmap = IsReadable(receivedBitmap.BitmapPixelFormat)
+				? null
+				: SoftwareBitmap.Convert(receivedBitmap, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+			var bitmap = convertedBitmap ?? receivedBitmap;
 
 			var pixelFormat = bitmap.BitmapPixelFormat;
 			var sourceFormat = pixelFormat switch
@@ -217,6 +226,13 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 			Volatile.Write(ref processing, 0);
 		}
 	}
+
+	bool IsReadable(BitmapPixelFormat pixelFormat) => pixelFormat switch
+	{
+		BitmapPixelFormat.Bgra8 => true,
+		BitmapPixelFormat.Nv12 or BitmapPixelFormat.Gray8 => format is CameraFrameFormat.Gray8,
+		_ => false
+	};
 
 	// A frame that was still being read when the session ended must not reach ErrorOccurred
 	void ReportFrameFailure(Exception exception)
