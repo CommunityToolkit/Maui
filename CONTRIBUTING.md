@@ -251,7 +251,7 @@ var duration = playerItem.Duration;
   * a `TaskCompletionSource` task that our code completes only with `SetResult`, `SetCanceled` or their `Try` forms, for example the `Released` task of the Windows `SpeechToText` recognizer.
 * Two exceptions are allowed. They are a code smell, so add a comment that says why. Each one handles the fault the way a `catch` block would: it logs, reports or rethrows it. Ignoring one exception type you expect is fine, as when a `catch (OperationCanceledException)` does nothing. Reading `Exception` only to mark the fault observed (`_ = task.Exception;`) doesn't handle it.
   * After the task has completed, read its `Exception` and handle the fault. Checking `IsFaulted` alone leaves the fault unobserved.
-  * A `ContinueWith` reads the task's `Exception` and logs or reports it, in a continuation that can't throw. The task that `ContinueWith` returns then can't fault, so it may be discarded (`_ = task.ContinueWith(...)`). Pass `TaskScheduler.Default`: without a scheduler, `ContinueWith` runs on the scheduler of whichever task is running at the call, which isn't always the thread pool.
+  * A `ContinueWith` reads the task's `Exception` and logs or reports it, in a continuation that can't throw. The task that `ContinueWith` returns then can't fault, so it may be discarded (`_ = task.ContinueWith(...)`). Pass `TaskScheduler.Default` (the build warns when it's missing, CA2008): without a scheduler, `ContinueWith` runs on the scheduler of whichever task is running at the call, which isn't always the thread pool.
 
 e.g.
 
