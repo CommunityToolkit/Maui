@@ -62,8 +62,8 @@ sealed class WinMessagePumpProbe : IDisposable
 		}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
 		// Only spins: a blocking wait of the UI thread, a COM single-threaded apartment, would pump messages itself.
-		SpinFor(() => Volatile.Read(ref isSending), senderStartTimeout, "The thread that sends the probe's message never started.");
-		SpinFor(IsSentMessageQueued, senderStartTimeout, "The probe's message never reached the UI thread's queue.");
+		SpinUntil(() => Volatile.Read(ref isSending), senderStartTimeout, "The thread that sends the probe's message never started.");
+		SpinUntil(IsSentMessageQueued, senderStartTimeout, "The probe's message never reached the UI thread's queue.");
 	}
 
 	/// <summary>Call it on the UI thread. A message still on its way is delivered first, so its sending thread does not wait on a destroyed window.</summary>
@@ -79,10 +79,10 @@ sealed class WinMessagePumpProbe : IDisposable
 	// The high-order word of GetQueueStatus lists the messages in the queue now; it reports a sent message without delivering it.
 	static bool IsSentMessageQueued() => ((GetQueueStatus(queueSentMessages) >> 16) & queueSentMessages) is not 0;
 
-	static void SpinFor(Func<bool> condition, TimeSpan timeout, string timeoutMessage)
+	static void SpinUntil(Func<bool> isDone, TimeSpan timeout, string timeoutMessage)
 	{
 		var spinning = Stopwatch.StartNew();
-		while (!condition())
+		while (!isDone())
 		{
 			if (spinning.Elapsed > timeout)
 			{

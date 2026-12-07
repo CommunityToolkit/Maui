@@ -428,6 +428,8 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 
 	// Without this pump the frame test above could not fail: XAML would release the MediaSource outside the frames that the probe watches, or the
 	// probe would not see the pump. The MediaSource is made on the thread pool, which is what makes its release pump.
+	// This release can itself end the app (0xC000027B) if XAML work from another thread arrives during the pump; the test makes only this one,
+	// while nothing else runs, to keep that chance small.
 	async Task RequireThatAFramePumpsMessagesWhenXamlReleasesAMediaSourceMadeOnTheThreadPoolAsync(WinXamlFrameProbe frames, Uri playlistUri)
 	{
 		var pumpingFrames = await CountFramesThatPumpMessagesAsync(frames, async () =>
