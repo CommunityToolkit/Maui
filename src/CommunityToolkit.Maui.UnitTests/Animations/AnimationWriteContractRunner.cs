@@ -1782,7 +1782,7 @@ sealed class MatrixScenarioRunner : IDisposable
 				});
 				break;
 
-			// On .NET MAUI 11.0.10 the setter's binding ranks below the frame it keeps under it, so its value never shows during the run; from 11.0.20 on it replaces the frame (AnimationWriteContract.md L8)
+			// On .NET MAUI 11.0.10 the setter's binding ranks below the frame it keeps under it, so its value never shows during the run; from 11.0.20 on it replaces the frame as a plain Style setter does, unless a binding the app set keeps it from applying (AnimationWriteContract.md L8)
 			case OtherWrite.StyleWithABindingSetterAssigned:
 				var bindingSettersValue = MatrixValues.GetExternalWritesValue(property, originalValue);
 				Act(FormattableString.Invariant($"app assigns a Style whose setter binds {bindingSettersValue:0.####}"), () =>
