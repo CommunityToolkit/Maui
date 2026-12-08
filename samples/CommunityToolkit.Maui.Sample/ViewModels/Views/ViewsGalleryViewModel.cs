@@ -5,9 +5,7 @@ namespace CommunityToolkit.Maui.Sample.ViewModels.Views;
 public sealed partial class ViewsGalleryViewModel() : BaseGalleryViewModel(
 [
 	SectionModel.Create<AvatarViewsViewModel>("AvatarViews Page", Colors.Red, "A page demonstrating multiple different AvatarViews"),
-	SectionModel.Create<CameraViewViewModel>("CameraView Page", Colors.Red, "CameraView is a view for displaying camera output."),
-	SectionModel.Create<PlatformSpecificBarcodeScanningViewModel>("Platform Barcode Scanning", Colors.Red, "Scan barcodes using native camera APIs."),
-	SectionModel.Create<SharedBarcodeScanningViewModel>("Shared Barcode Scanning", Colors.Red, "Scan barcodes using shared camera frame analysis."),
+	SectionModel.Create<CameraViewsViewModel>("CameraViews Page", Colors.Red, "A page demonstrating multiple different CameraView samples"),
 	SectionModel.Create<ColorPickerViewModel>("ColorPicker", Colors.Red, "ColorPicker shows a color and lets the user pick another one with the platform color picker."),
 	SectionModel.Create<DrawingViewViewModel>("DrawingView", Colors.Red, "DrawingView provides a canvas for users to \"paint\" on the screen. The drawing can also be captured and displayed as an Image."),
 	SectionModel.Create<ExpanderViewModel>("Expander Page", Colors.Red, "Expander allows collapse and expand content."),
