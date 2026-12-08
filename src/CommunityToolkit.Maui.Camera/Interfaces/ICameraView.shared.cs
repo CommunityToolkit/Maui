@@ -73,6 +73,9 @@ public interface ICameraView : IView
 	/// <summary>Gets the scenario that processes the live preview. See <see cref="Views.CameraView.Scenario"/>.</summary>
 	CameraScenario? Scenario { get; }
 
+	/// <summary>Gets the effect that changes what the live preview shows. See <see cref="Views.CameraView.PreviewEffect"/>.</summary>
+	CameraPreviewEffect? PreviewEffect { get; }
+
 	/// <summary>
 	/// Triggers the camera to capture an image.
 	/// </summary>
@@ -280,4 +283,10 @@ public interface ICameraView : IView
 	/// </summary>
 	/// <param name="exception">The failure, with the scenario and the original exception.</param>
 	internal void ReportScenarioFailure(CameraScenarioException exception);
+
+	/// <summary>
+	/// Reports that the <see cref="PreviewEffect"/> failed.
+	/// </summary>
+	/// <param name="exception">The failure, with the effect and the original exception.</param>
+	internal void ReportPreviewEffectFailure(CameraPreviewEffectException exception);
 }

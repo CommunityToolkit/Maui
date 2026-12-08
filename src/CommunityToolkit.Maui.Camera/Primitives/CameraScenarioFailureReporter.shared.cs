@@ -40,17 +40,6 @@ sealed class CameraScenarioFailureReporter(CameraScenario scenario, Action<Camer
 		reportFailure(new CameraScenarioException($"The camera scenario {scenario.GetType().Name} failed to process a camera frame.", scenario, exception));
 	}
 
-	public void ReportPreviewEffectFailure(Exception exception)
-	{
-		Trace.TraceError($"Camera preview effect {scenario.GetType().Name} failed: {exception}");
-		if (hasStoppedReportingFrameFailures || Interlocked.Exchange(ref hasReportedFrameFailure, 1) != 0)
-		{
-			return;
-		}
-
-		reportFailure(new CameraScenarioException($"The camera scenario {scenario.GetType().Name} failed to apply its preview effect.", scenario, exception));
-	}
-
 	public void RecordFrameSuccess() => isInFrameFailureStreak = false;
 
 	public void StopReportingFrameFailures() => hasStoppedReportingFrameFailures = true;

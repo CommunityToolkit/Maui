@@ -77,7 +77,11 @@ partial class CameraManager
 
 	NativePlatformCameraPreviewView? previewView;
 	PreviewEffectAdapter? previewEffectAdapter;
-	PreviewEffectCameraScenario? attachedPreviewEffectScenario;
+	CameraPreviewEffectFailureReporter? previewEffectFailureReporter;
+	(CameraPreviewEffectFailureReporter Reporter, System.Exception Failure)? pendingPreviewEffectFailure;
+
+	// Set while the toolkit switched the viewfinder to the Compatible mode in this session, so that the session end gives back the mode it found
+	NativePlatformCameraPreviewView.ImplementationMode? viewfinderModeToRestore;
 	IExecutorService? cameraExecutor;
 	IExecutorService? frameAnalysisExecutor;
 	PlatformCameraScenario? activeScenario;
@@ -527,6 +531,8 @@ partial class CameraManager
 		catch
 		{
 			// A failed bind must not leave the viewfinder in the effect's TextureView mode until the next unbind
+			DetachPreviewEffect();
+			RestoreViewfinderMode();
 			DetachScenario();
 			throw;
 		}
@@ -544,33 +550,18 @@ partial class CameraManager
 			if (videoCapture is not null)
 			{
 				UnbindUseCases();
-				var provider = processCameraProvider;
-				var preview = cameraPreview;
-				var capture = imageCapture;
-				var recorder = videoCapture;
-				void BindVideoCamera() => OnCameraBound(BindCamera(provider, cameraSelector, preview, capture, recorder));
-				if (cameraView.Scenario is PreviewEffectCameraScenario videoPreviewEffect)
-				{
-					BindWithPreviewEffect(videoPreviewEffect, BindVideoCamera);
-				}
-				else
-				{
-					BindVideoCamera();
-				}
+				AttachPreviewEffect();
+				OnCameraBound(BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture, videoCapture));
+				ReportPendingPreviewEffectFailure();
 			}
 			return;
 		}
 
 		UnbindUseCases();
+		AttachPreviewEffect();
 		var scenario = cameraView.Scenario;
 		CameraScenarioFailureReporter? attachFailureReporter = null;
 		System.Exception? attachFailure = null;
-
-		if (scenario is PreviewEffectCameraScenario previewEffect)
-		{
-			BindWithPreviewEffect(previewEffect, () => OnCameraBound(BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture)));
-			return;
-		}
 
 		// CameraX cannot guarantee a session with preview, still capture, video and analysis together.
 		if (scenario is FrameAnalysisCameraScenario or PlatformCameraScenario)
@@ -594,6 +585,7 @@ partial class CameraManager
 				var boundCamera = BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture, scenarioUseCase);
 				OnCameraBound(boundCamera);
 				scenarioToAttach.AttachToSession();
+				ReportPendingPreviewEffectFailure();
 				return;
 			}
 			catch (System.Exception exception)
@@ -612,62 +604,106 @@ partial class CameraManager
 		{
 			attachFailureReporter.ReportAttachFailure(attachFailure);
 		}
+
+		ReportPendingPreviewEffectFailure();
 	}
 
-	// The viewfinder keeps its effect while recording, so the video session binds through here as well
-	void BindWithPreviewEffect(PreviewEffectCameraScenario previewEffect, Action bindCamera)
+	// Runs on the main thread, before the bind, so that the bind's surface request already uses the viewfinder mode that the effect needs
+	void AttachPreviewEffect()
 	{
-		var failureReporter = new CameraScenarioFailureReporter(previewEffect, cameraView.ReportScenarioFailure);
-		scenarioFailureReporter = failureReporter;
-		System.Exception? failure = null;
+		pendingPreviewEffectFailure = null;
+		if (cameraView.PreviewEffect is not CameraPreviewEffect previewEffect)
+		{
+			return;
+		}
+
+		var failureReporter = new CameraPreviewEffectFailureReporter(previewEffect, cameraView.ReportPreviewEffectFailure);
+		previewEffectFailureReporter = failureReporter;
 		try
 		{
-			previewEffectAdapter = CreatePreviewEffectAdapter(previewEffect, failureReporter);
-			cameraPreview?.SetSurfaceProvider(cameraExecutor, previewView?.SurfaceProvider);
+			if (!OperatingSystem.IsAndroidVersionAtLeast(31))
+			{
+				throw new PlatformNotSupportedException("Preview effects need Android 12 (API 31) or later.");
+			}
+
+			var viewfinder = previewView ?? throw new CameraException("The camera has no viewfinder.");
+			UseCompatibleViewfinder();
+			previewEffectAdapter = new PreviewEffectAdapter(viewfinder, previewEffect, failureReporter);
 		}
 		catch (System.Exception exception)
 		{
-			DetachScenario();
-			failure = exception;
-		}
-
-		bindCamera();
-
-		if (failure is null)
-		{
-			try
-			{
-				attachedPreviewEffectScenario = previewEffect;
-				previewEffect.AttachToSession();
-			}
-			catch (System.Exception exception)
-			{
-				DetachScenario();
-				failure = exception;
-			}
-		}
-
-		if (failure is not null)
-		{
-			Trace.TraceWarning($"The preview effect is unavailable for this session: {failure}");
-			// An ErrorOccurred handler can stop the preview, which must not be undone by the bind that this report follows
-			failureReporter.ReportAttachFailure(failure);
+			DetachPreviewEffect();
+			pendingPreviewEffectFailure = (failureReporter, exception);
 		}
 	}
 
-	PreviewEffectAdapter CreatePreviewEffectAdapter(PreviewEffectCameraScenario previewEffect, CameraScenarioFailureReporter failureReporter)
+	// An ErrorOccurred handler can stop the preview, which must not be undone by the bind that this report follows
+	void ReportPendingPreviewEffectFailure()
 	{
-		if (!OperatingSystem.IsAndroidVersionAtLeast(31))
+		var pending = pendingPreviewEffectFailure;
+		pendingPreviewEffectFailure = null;
+		pending?.Reporter.ReportAttachFailure(pending.Value.Failure);
+	}
+
+	void DetachPreviewEffect()
+	{
+		previewEffectFailureReporter?.StopReporting();
+		previewEffectFailureReporter = null;
+		if (OperatingSystem.IsAndroidVersionAtLeast(31))
 		{
-			throw new PlatformNotSupportedException("Preview effects need Android 12 (API 31) or later.");
+			previewEffectAdapter?.Dispose();
 		}
 
-		if (isPreviewViewOfTheApp || previewView is null)
+		previewEffectAdapter = null;
+	}
+
+	// Returns whether the mode changed, which makes the viewfinder request a new surface
+	bool UseCompatibleViewfinder()
+	{
+		var viewfinder = previewView ?? throw new CameraException("The camera has no viewfinder.");
+		if (viewfinderModeToRestore is not null)
 		{
-			throw new CameraException("Preview effects need the CameraView's own viewfinder; a PlatformViewFactory view can't show them.");
+			return false;
 		}
 
-		return new PreviewEffectAdapter(previewView, previewEffect, failureReporter);
+		var currentMode = viewfinder.GetImplementationMode() ?? throw new CameraException("Unable to determine the camera preview mode.");
+		if (currentMode == NativePlatformCameraPreviewView.ImplementationMode.Compatible)
+		{
+			return false;
+		}
+
+		viewfinderModeToRestore = currentMode;
+		// A SurfaceView composes outside the view's RenderNode, so a RenderEffect would not see the camera pixels
+		viewfinder.SetImplementationMode(NativePlatformCameraPreviewView.ImplementationMode.Compatible);
+		return true;
+	}
+
+	void RestoreViewfinderMode()
+	{
+		if (viewfinderModeToRestore is NativePlatformCameraPreviewView.ImplementationMode modeToRestore)
+		{
+			viewfinderModeToRestore = null;
+			previewView?.SetImplementationMode(modeToRestore);
+		}
+	}
+
+	public partial void UpdatePreviewEffect()
+	{
+		if (cameraPreview is null || processCameraProvider?.IsBound(cameraPreview) is not true)
+		{
+			return;
+		}
+
+		// The mode stays Compatible when the effect is removed, so that turning an effect off and on again doesn't blink
+		DetachPreviewEffect();
+		var wasModeSwitched = viewfinderModeToRestore is not null;
+		AttachPreviewEffect();
+		if (!wasModeSwitched && viewfinderModeToRestore is not null)
+		{
+			cameraPreview.SetSurfaceProvider(cameraExecutor, previewView?.SurfaceProvider);
+		}
+
+		ReportPendingPreviewEffectFailure();
 	}
 
 	void DetachScenario()
@@ -676,22 +712,14 @@ partial class CameraManager
 		scenarioFailureReporter = null;
 		failureReporter?.StopReportingFrameFailures();
 
-		if (OperatingSystem.IsAndroidVersionAtLeast(31) && previewEffectAdapter is not null)
-		{
-			previewEffectAdapter.Dispose();
-			previewEffectAdapter = null;
-			cameraPreview?.SetSurfaceProvider(cameraExecutor, previewView?.SurfaceProvider);
-		}
-
 		if (scenarioUseCase is not null)
 		{
 			processCameraProvider?.Unbind(scenarioUseCase);
 			scenarioUseCase = null;
 		}
 
-		CameraScenario? scenario = (CameraScenario?)activeScenario ?? attachedPreviewEffectScenario;
+		var scenario = activeScenario;
 		activeScenario = null;
-		attachedPreviewEffectScenario = null;
 		try
 		{
 			scenario?.DetachFromSession();
@@ -784,6 +812,8 @@ partial class CameraManager
 	{
 		UseCase[] useCases = [.. new UseCase?[] { cameraPreview, imageCapture, videoCapture }.OfType<UseCase>()];
 		processCameraProvider?.Unbind(useCases);
+		DetachPreviewEffect();
+		RestoreViewfinderMode();
 		DetachScenario();
 	}
 

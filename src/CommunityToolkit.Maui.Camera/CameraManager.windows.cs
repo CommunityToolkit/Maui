@@ -147,6 +147,25 @@ partial class CameraManager
 		}
 	}
 
+	public partial void UpdatePreviewEffect()
+	{
+		if (mediaCapture is not null)
+		{
+			ReportUnsupportedPreviewEffect();
+		}
+	}
+
+	void ReportUnsupportedPreviewEffect()
+	{
+		if (cameraView.PreviewEffect is not CameraPreviewEffect previewEffect)
+		{
+			return;
+		}
+
+		var failureReporter = new CameraPreviewEffectFailureReporter(previewEffect, cameraView.ReportPreviewEffectFailure);
+		failureReporter.ReportAttachFailure(new PlatformNotSupportedException("Preview effects aren't supported on Windows."));
+	}
+
 	public partial void UpdateZoom(float zoomLevel)
 	{
 		if (!isInitialized || mediaCapture is null || !mediaCapture.VideoDeviceController.ZoomControl.Supported)
@@ -412,8 +431,9 @@ partial class CameraManager
 			return;
 		}
 
+		ReportUnsupportedPreviewEffect();
 
-		if (scenario is FrameAnalysisCameraScenario or PlatformCameraScenario or PreviewEffectCameraScenario)
+		if (scenario is FrameAnalysisCameraScenario or PlatformCameraScenario)
 		{
 			try
 			{
@@ -533,7 +553,6 @@ partial class CameraManager
 						?? throw new CameraException("No color frame source is available."),
 					processor, failureReporter, cancellation.Token),
 				PlatformCameraScenario platform => await platform.AttachToMediaCaptureForSession(new PlatformCameraSession(camera, capture, frameSource), cancellation.Token),
-				PreviewEffectCameraScenario => throw new PlatformNotSupportedException("Preview effects aren't supported on Windows yet."),
 				_ => null
 			};
 

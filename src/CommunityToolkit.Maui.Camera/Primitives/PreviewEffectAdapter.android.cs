@@ -6,55 +6,37 @@ namespace CommunityToolkit.Maui.Core;
 sealed class PreviewEffectAdapter : IDisposable
 {
 	readonly NativePlatformCameraPreviewView view;
-	readonly PreviewEffectCameraScenario scenario;
-	readonly CameraScenarioFailureReporter failureReporter;
-	readonly NativePlatformCameraPreviewView.ImplementationMode originalMode;
+	readonly CameraPreviewEffect previewEffect;
+	readonly CameraPreviewEffectFailureReporter failureReporter;
 
-	public PreviewEffectAdapter(NativePlatformCameraPreviewView view, PreviewEffectCameraScenario scenario, CameraScenarioFailureReporter failureReporter)
+	public PreviewEffectAdapter(NativePlatformCameraPreviewView view, CameraPreviewEffect previewEffect, CameraPreviewEffectFailureReporter failureReporter)
 	{
 		this.view = view;
-		this.scenario = scenario;
+		this.previewEffect = previewEffect;
 		this.failureReporter = failureReporter;
-		originalMode = view.GetImplementationMode() ?? throw new CameraException("Unable to determine the camera preview mode.");
-		// A SurfaceView composes outside the view's RenderNode. Use a TextureView so RenderEffect sees the camera pixels.
-		view.SetImplementationMode(NativePlatformCameraPreviewView.ImplementationMode.Compatible);
-		try
-		{
-			UpdateEffect();
-			scenario.PreviewEffectInvalidated += OnPreviewEffectInvalidated;
-		}
-		catch
-		{
-			view.SetRenderEffect(null);
-			view.SetImplementationMode(originalMode);
-			throw;
-		}
+		previewEffect.PreviewEffectInvalidated += UpdateEffect;
+		UpdateEffect();
 	}
 
 	public void Dispose()
 	{
-		scenario.PreviewEffectInvalidated -= OnPreviewEffectInvalidated;
+		previewEffect.PreviewEffectInvalidated -= UpdateEffect;
 		view.SetRenderEffect(null);
-		view.SetImplementationMode(originalMode);
 	}
 
-	void OnPreviewEffectInvalidated()
+	// The adapter stays subscribed after a failure, so the next invalidation tries again
+	void UpdateEffect()
 	{
 		try
 		{
-			UpdateEffect();
+			using var effect = previewEffect.CreateRenderEffectForViewfinder();
+			view.SetRenderEffect(effect);
 		}
 		catch (Exception exception)
 		{
 			view.SetRenderEffect(null);
 			// Posted so that an ErrorOccurred handler that stops the preview doesn't dispose this adapter inside its own callback
-			view.Post(() => failureReporter.ReportPreviewEffectFailure(exception));
+			view.Post(() => failureReporter.ReportEffectFailure(exception));
 		}
-	}
-
-	void UpdateEffect()
-	{
-		using var effect = scenario.CreatePreviewEffectForSession();
-		view.SetRenderEffect(effect);
 	}
 }
