@@ -621,7 +621,13 @@ partial class CameraManager
 		if (previewFrameOutput is not null)
 		{
 			previewFrameOutput.Stop();
-			captureSession?.RemoveOutput(previewFrameOutput.Output);
+			var ownOutput = previewFrameOutput.Output;
+			// An attach that the session refused never added the output
+			if (captureSession?.Outputs.Any(output => output.Handle == ownOutput.Handle) is true)
+			{
+				captureSession.RemoveOutput(ownOutput);
+			}
+
 			previewFrameOutput.Dispose();
 			previewFrameOutput = null;
 		}

@@ -1,127 +1,186 @@
-using Android.Graphics;
+using AndroidX.Camera.Core;
 using AndroidX.Camera.View;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-[Category(TestCategory.CameraManagerAndroid)]
-[Collection(TestCollections.PermanentAndroidGrants)]
-public class CameraPreviewEffectAndroidTests : CameraAndroidTestBase
+public partial class CameraPreviewEffectTests
 {
 	[Fact]
-	public async Task PreviewEffectUsesACompatibleViewfinderAndRestoresIt()
+	public async Task PreviewEffectIsVisibleOnTheViewfinder()
 	{
-		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(31), "Preview effects need Android 12 (API 31) or later.");
-		SetupBuilder();
-
-		await RunWithScenarioAsync(() => new RecordingPreviewEffectScenario(), (session, scenario) =>
+		await RunAsync(async run =>
 		{
-			var previewView = GetPrivateField<PreviewView>(session.Manager, "previewView")!;
-			Assert.Equal(PreviewView.ImplementationMode.Compatible, previewView.GetImplementationMode());
-			Assert.Equal(1, scenario.CreateEffectCount);
-			Assert.Equal(1, scenario.AttachCount);
-			Assert.Empty(session.Errors.Errors);
+			var previewView = Assert.IsType<PreviewView>(run.PlatformView);
 
-			session.Manager.StopCameraPreview();
-
-			Assert.Equal(PreviewView.ImplementationMode.Performance, previewView.GetImplementationMode());
-			Assert.Equal(1, scenario.DetachCount);
-			return Task.CompletedTask;
+			Assert.Equal(PreviewView.ImplementationMode.Compatible, await InvokeOnMainThreadAsync(previewView.GetImplementationMode));
+			Assert.Equal(1, run.Effect.HookCallCount);
+			await AssertPreviewEffectIsRunningAsync(run);
+			Assert.Empty(run.Reports.Snapshot());
 		});
 	}
 
 	[Fact]
-	public async Task InvalidatePreviewEffectCreatesTheEffectAgain()
+	public async Task RemovingThePreviewEffectShowsTheCameraAgainAndRestoresTheModeAtTheEnd()
 	{
-		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(31), "Preview effects need Android 12 (API 31) or later.");
-		SetupBuilder();
-
-		await RunWithScenarioAsync(() => new RecordingPreviewEffectScenario(), async (session, scenario) =>
+		await RunAsync(async run =>
 		{
-			await InvokeOnMainThreadAsync(scenario.Invalidate);
+			var previewView = Assert.IsType<PreviewView>(run.PlatformView);
+			await AssertPreviewEffectIsRunningAsync(run);
 
-			Assert.Equal(2, scenario.CreateEffectCount);
-			Assert.Empty(session.Errors.Errors);
+			await SetPreviewEffectAsync(run, null);
+
+			await AssertHelpers.AssertEventually(async () => !await IsPreviewMagentaAsync(previewView), timeout: 10000, message: "The viewfinder still showed the removed effect.");
+			Assert.Equal(PreviewView.ImplementationMode.Compatible, await InvokeOnMainThreadAsync(previewView.GetImplementationMode));
+
+			await InvokeOnMainThreadAsync(run.Manager.StopCameraPreview);
+			Assert.Equal(PreviewView.ImplementationMode.Performance, await InvokeOnMainThreadAsync(previewView.GetImplementationMode));
 		});
 	}
 
 	[Fact]
-	public async Task ThrowingCreatePreviewEffectReportsOnceAndRestoresTheViewfinder()
+	public async Task SettingAPreviewEffectWhileRunningSwitchesTheViewfinderWithoutARebind()
 	{
-		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(31), "Preview effects need Android 12 (API 31) or later.");
-		SetupBuilder();
-
-		await RunWithScenarioAsync(() => new RecordingPreviewEffectScenario { ThrowsInCreateEffect = true }, async (session, scenario) =>
+		await RunAsync(async run =>
 		{
-			var report = Assert.IsType<CameraScenarioException>(Assert.Single(session.Errors.Errors));
-			Assert.Same(scenario, report.Scenario);
-			Assert.Equal((0, 0), (scenario.AttachCount, scenario.DetachCount));
-			Assert.NotEqual(PreviewView.ImplementationMode.Compatible, GetPrivateField<PreviewView>(session.Manager, "previewView")!.GetImplementationMode());
+			var session = run.Session ?? throw new InvalidOperationException("No session.");
+			var previewView = Assert.IsType<PreviewView>(run.PlatformView);
+			Assert.Equal(PreviewView.ImplementationMode.Performance, await InvokeOnMainThreadAsync(previewView.GetImplementationMode));
+			Assert.False(await IsPreviewMagentaAsync(previewView));
+			var cameraBefore = session.Native<ICamera>("camera");
+
+			var effect = new RecordingPreviewEffect();
+			await SetPreviewEffectAsync(run, effect);
+
+			Assert.Equal(PreviewView.ImplementationMode.Compatible, await InvokeOnMainThreadAsync(previewView.GetImplementationMode));
+			await AssertHelpers.AssertEventually(async () => await IsPreviewMagentaAsync(previewView), timeout: 10000, message: "The viewfinder never showed the effect that was set while it ran.");
+			Assert.Same(cameraBefore, session.Native<ICamera>("camera"));
+			Assert.Equal((1, 0), (run.Scenario.AttachCount, run.Scenario.DetachCount));
+			Assert.Empty(run.Reports.Snapshot());
+		}, withPreviewEffect: false);
+	}
+
+	[Fact]
+	public async Task ThrowingCreateRenderEffectReportsAndRetriesOnInvalidation()
+	{
+		await RunAsync(async run =>
+		{
+			var session = run.Session ?? throw new InvalidOperationException("No session.");
+			var previewView = Assert.IsType<PreviewView>(run.PlatformView);
+			var effect = run.Effect;
+			await WaitUntilAsync(() => run.Reports.Snapshot().Count is 1, "The failing effect was not reported.", TimeSpan.FromSeconds(10), run.Token);
+			Assert.Same(effect, Assert.IsType<CameraPreviewEffectException>(run.Reports.Snapshot()[0].Exception).PreviewEffect);
+			Assert.False(await IsPreviewMagentaAsync(previewView));
 			Assert.True(await IsNativelyBoundAsync(session.CameraPreview), "The preview did not keep running without the effect.");
-		});
+
+			effect.Throws = false;
+			await InvokeOnMainThreadAsync(effect.Invalidate);
+
+			await AssertHelpers.AssertEventually(async () => await IsPreviewMagentaAsync(previewView), timeout: 10000, message: "The invalidation did not bring the effect back.");
+			Assert.Single(run.Reports.Snapshot());
+		}, configureEffect: effect => effect.Throws = true);
 	}
 
 	[Fact]
-	public async Task ThrowingInvalidationReportsOncePerSession()
-	{
-		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(31), "Preview effects need Android 12 (API 31) or later.");
-		SetupBuilder();
-
-		await RunWithScenarioAsync(() => new RecordingPreviewEffectScenario(), async (session, scenario) =>
-		{
-			scenario.ThrowsInCreateEffect = true;
-			await InvokeOnMainThreadAsync(scenario.Invalidate);
-			await InvokeOnMainThreadAsync(scenario.Invalidate);
-			await InvokeOnMainThreadAsync(() => { });
-
-			Assert.IsType<CameraScenarioException>(Assert.Single(session.Errors.Errors));
-		});
-	}
-
-	[Fact]
-	public async Task PreviewEffectBelowAndroid12IsReportedAndThePreviewKeepsRunning()
+	public async Task PreviewEffectBelowAndroid12IsReportedOnEveryStart()
 	{
 		Skip.If(OperatingSystem.IsAndroidVersionAtLeast(31), "Needs Android 11 (API 30) or earlier.");
-		SetupBuilder();
 
-		await RunWithScenarioAsync(() => new RecordingPreviewEffectScenario(), async (session, scenario) =>
+		await RunAsync(async run =>
 		{
-			var report = Assert.IsType<CameraScenarioException>(Assert.Single(session.Errors.Errors));
-			Assert.IsType<PlatformNotSupportedException>(report.InnerException);
-			Assert.Equal((0, 0), (scenario.AttachCount, scenario.DetachCount));
+			var session = run.Session ?? throw new InvalidOperationException("No session.");
+			await WaitUntilAsync(() => run.Reports.Snapshot().Count is 1, "The preview effect was not reported at the start.", TimeSpan.FromSeconds(10), run.Token);
+			Assert.IsType<PlatformNotSupportedException>(Assert.IsType<CameraPreviewEffectException>(run.Reports.Snapshot()[0].Exception).InnerException);
 			Assert.True(await IsNativelyBoundAsync(session.CameraPreview), "The preview did not keep running without the effect.");
-		});
+
+			run.Manager.StopCameraPreview();
+			await run.Manager.StartCameraPreview(run.Token);
+			await WaitUntilAsync(() => run.Reports.Snapshot().Count is 2, "The next start did not report the preview effect.", TimeSpan.FromSeconds(10), run.Token);
+
+			await SetPreviewEffectAsync(run, new RecordingPreviewEffect());
+			await WaitUntilAsync(() => run.Reports.Snapshot().Count is 3, "Setting an effect while the preview ran was not reported.", TimeSpan.FromSeconds(10), run.Token);
+		}, allowsOlderAndroid: true);
 	}
 
-	// The scenario is created for every attempt: Android reruns the body in a new activity with a new view when it recreated the runner's activity.
-	Task RunWithScenarioAsync(Func<RecordingPreviewEffectScenario> createScenario, Func<ManagerSession, RecordingPreviewEffectScenario, Task> verifyScenario) =>
-		RunWithStreamingSessionAsync(session => verifyScenario(session, Assert.IsType<RecordingPreviewEffectScenario>(session.View.Scenario)),
-			createView: () => new CameraView { Scenario = createScenario() });
-
-	[System.Runtime.Versioning.SupportedOSPlatform("android31.0")]
-	sealed class RecordingPreviewEffectScenario : PreviewEffectCameraScenario
+	[Fact]
+	public async Task PreviewEffectOnAnAppViewfinderRestoresItsMode()
 	{
-		public bool ThrowsInCreateEffect { get; set; }
-		public int CreateEffectCount { get; private set; }
-		public int AttachCount { get; private set; }
-		public int DetachCount { get; private set; }
+		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(31), "Preview effects need Android 12 (API 31) or later.");
+		SetupBuilder();
+		EnsureCameraPermissions();
+		var view = CreateViewWithEffect(null, null);
+		var session = await CreateSessionAsync(createPlatformView: false, view: view);
+		PreviewView? previewViewOfTheApp = null;
 
-		public void Invalidate() => InvalidatePreviewEffect();
-
-		protected override RenderEffect? CreatePreviewEffect()
+		await InvokeOnMainThreadAsync(() =>
 		{
-			CreateEffectCount++;
-			if (ThrowsInCreateEffect)
-			{
-				throw new InvalidOperationException("Test CreatePreviewEffect failure.");
-			}
+			previewViewOfTheApp = new PreviewView(AppContext);
+			previewViewOfTheApp.SetImplementationMode(PreviewView.ImplementationMode.Performance ?? throw new InvalidOperationException("AndroidX has no Performance mode."));
+			session.Manager.AdoptPlatformView(previewViewOfTheApp);
+		});
+		session.PreviewView = previewViewOfTheApp;
 
-			return null;
-		}
+		await HostAsync(async () =>
+		{
+			await session.ConnectAsync().WaitAsync(CameraTimeout);
+			await WaitUntilCameraIsStreamingAsync(session);
 
-		protected override void OnAttached() => AttachCount++;
+			Assert.Equal(PreviewView.ImplementationMode.Compatible, await InvokeOnMainThreadAsync(previewViewOfTheApp!.GetImplementationMode));
+			await AssertHelpers.AssertEventually(async () => await IsPreviewMagentaAsync(previewViewOfTheApp!), timeout: 10000, message: "The app's viewfinder never showed the effect.");
 
-		protected override void OnDetached() => DetachCount++;
+			await InvokeOnMainThreadAsync(session.Manager.StopCameraPreview);
+			Assert.Equal(PreviewView.ImplementationMode.Performance, await InvokeOnMainThreadAsync(previewViewOfTheApp!.GetImplementationMode));
+		}, previewViewOfTheApp!);
+	}
+
+	[Fact]
+	public async Task PreviewEffectStaysOnWhileRecording()
+	{
+		RequireVideoRecording();
+		var before = ListRecordingFiles();
+
+		await RunAsync(async run =>
+		{
+			var previewView = Assert.IsType<PreviewView>(run.PlatformView);
+			var effect = run.Effect;
+			await AssertPreviewEffectIsRunningAsync(run);
+			var callsBeforeTheRecording = effect.HookCallCount;
+			using var recording = new MemoryStream();
+
+			await run.Manager.StartVideoRecording(recording, run.Token);
+			await WaitForRecordedVideoAsync(before);
+
+			Assert.Equal(PreviewView.ImplementationMode.Compatible, await InvokeOnMainThreadAsync(previewView.GetImplementationMode));
+			await AssertHelpers.AssertEventually(async () => await IsPreviewMagentaAsync(previewView), timeout: 10000, message: "The effect was not shown while recording.");
+			Assert.Equal(callsBeforeTheRecording + 1, effect.HookCallCount);
+
+			await run.Manager.StopVideoRecording(run.Token);
+
+			Assert.Equal(callsBeforeTheRecording + 2, effect.HookCallCount);
+		}, includeRecordAudio: true);
+	}
+
+	[Fact]
+	public async Task SettingAPreviewEffectDuringARecordingKeepsTheRecording()
+	{
+		RequireVideoRecording();
+		var before = ListRecordingFiles();
+
+		await RunAsync(async run =>
+		{
+			var previewView = Assert.IsType<PreviewView>(run.PlatformView);
+			using var recording = new MemoryStream();
+			await run.Manager.StartVideoRecording(recording, run.Token);
+			await WaitForRecordedVideoAsync(before);
+
+			await SetPreviewEffectAsync(run, new RecordingPreviewEffect());
+			await Task.Delay(1000, run.Token);
+			await run.Manager.StopVideoRecording(run.Token);
+
+			Assert.True(recording.Length > 0, "The recording that was running when the effect was set delivered no video.");
+			Assert.Empty(run.Reports.Snapshot());
+			GC.KeepAlive(previewView);
+		}, withPreviewEffect: false, includeRecordAudio: true);
 	}
 }
