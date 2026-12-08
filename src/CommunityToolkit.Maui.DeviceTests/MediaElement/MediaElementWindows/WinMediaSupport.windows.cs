@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -279,6 +280,12 @@ static class WinMediaMediaSessions
 			{
 				if (await FindInAsync(manager, title) is GlobalSystemMediaTransportControlsSession session)
 				{
+					if (round > 0)
+					{
+						// A session found only in a later round is the platform miss of CTM#3519: logged so that CI shows how often it still happens.
+						Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[WinMediaMediaSessions] Found the session titled {title} in round {round + 1}, after {stopwatch.ElapsedMilliseconds} ms."));
+					}
+
 					return session;
 				}
 
@@ -319,8 +326,10 @@ static class WinMediaMediaSessions
 		{
 			return await Bounded(GlobalSystemMediaTransportControlsSessionManager.RequestAsync(), timeoutMilliseconds);
 		}
-		catch (Exception)
+		catch (Exception ex)
 		{
+			Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[WinMediaMediaSessions] A session manager request failed: {Describe(ex)}."));
+
 			// The media session service is not part of this Windows installation or this session, it did not answer in time, or one request failed
 			// (a NullReferenceException with E_POINTER in a packaged CI run, CTM#3519): the next round asks again.
 			return null;
