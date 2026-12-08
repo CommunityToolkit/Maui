@@ -374,6 +374,31 @@ public class CameraViewTests : BaseViewTest
 		}
 	}
 
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CaptureImage_UsesThePhotoEffectThatWasSetWhenTheCaptureStarted()
+	{
+		using var original = new MemoryStream([1]);
+		using var resultOfFirstEffect = new MemoryStream([2]);
+		var secondEffectRan = false;
+		cameraView.PhotoEffect = new TestPhotoEffect(_ => resultOfFirstEffect);
+
+		ValueTask TakePlatformPicture(CancellationToken token)
+		{
+			cameraView.PhotoEffect = new TestPhotoEffect(photo =>
+			{
+				secondEffectRan = true;
+				return photo;
+			});
+			((ICameraView)cameraView).OnMediaCaptured(original);
+			return ValueTask.CompletedTask;
+		}
+
+		var photo = await cameraView.CaptureImage(TakePlatformPicture, TestContext.Current.CancellationToken);
+
+		Assert.Same(resultOfFirstEffect, photo);
+		Assert.False(secondEffectRan);
+	}
+
 	[Theory(Timeout = (int)TestDuration.Short)]
 	[InlineData(false)]
 	[InlineData(true)]
