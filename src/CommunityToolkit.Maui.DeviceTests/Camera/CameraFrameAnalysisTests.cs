@@ -294,6 +294,8 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 				var handler = CreateHandler<CameraViewHandler>(view);
 				try
 				{
+					// The handler starts the camera after ConnectHandler returns, and OnAttached replaces the source behind FrameTask
+					await WaitUntilAsync(() => scenario.AttachCount > 0, "The handler did not attach the scenario.", timeout.Token);
 					await verifyScenario(new(handler.CameraManager, view, scenario, Task.CompletedTask, reports, timeout.Token));
 				}
 				finally
