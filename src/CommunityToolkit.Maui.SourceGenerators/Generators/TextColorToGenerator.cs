@@ -283,20 +283,21 @@ class TextColorToGenerator : IIncrementalGenerator
 				return null;
 			}
 
-			switch (current.DeclaredAccessibility)
+			if (!TryGetExposureToExtensionClass(current.DeclaredAccessibility, out var isInternalType))
 			{
-				case Accessibility.Public:
-					break;
-				case Accessibility.Internal:
-				case Accessibility.ProtectedOrInternal:
-					isInternal = true;
-					break;
-				default:
-					return null;
+				return null;
 			}
+
+			isInternal |= isInternalType;
 		}
 
 		return isInternal ? "internal" : "public";
+	}
+
+	internal static bool TryGetExposureToExtensionClass(Accessibility accessibility, out bool isInternal)
+	{
+		isInternal = accessibility is Accessibility.Internal or Accessibility.ProtectedOrInternal;
+		return accessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal;
 	}
 
 	static string GetNamespaceName(INamedTypeSymbol namedTypeSymbol) => namedTypeSymbol.ContainingNamespace.IsGlobalNamespace ? string.Empty : namedTypeSymbol.ContainingNamespace.ToDisplayString();
