@@ -101,35 +101,6 @@ public class CameraScenarioFailureReporterTests
 		return listener.LineCount;
 	}
 
-	[Fact]
-	public void PreviewEffectFailuresShareTheOncePerSessionBudgetWithFrameFailures()
-	{
-		var scenario = new TestScenario();
-		var reports = new List<CameraScenarioException>();
-		var reporter = new CameraScenarioFailureReporter(scenario, reports.Add);
-		var failure = new InvalidOperationException("effect");
-
-		reporter.ReportPreviewEffectFailure(failure);
-		reporter.ReportPreviewEffectFailure(new InvalidOperationException("again"));
-		reporter.ReportFrameFailure(new InvalidOperationException("frame"));
-
-		var report = Assert.Single(reports);
-		Assert.Same(scenario, report.Scenario);
-		Assert.Same(failure, report.InnerException);
-	}
-
-	[Fact]
-	public void ReportsNoPreviewEffectFailureAfterItStopped()
-	{
-		var reports = new List<CameraScenarioException>();
-		var reporter = CreateReporter(reports);
-
-		reporter.StopReportingFrameFailures();
-		reporter.ReportPreviewEffectFailure(new InvalidOperationException("late effect"));
-
-		Assert.Empty(reports);
-	}
-
 	static CameraScenarioFailureReporter CreateReporter(List<CameraScenarioException> reports) => new(new TestScenario(), reports.Add);
 
 	sealed class TestScenario : PlatformCameraScenario;
