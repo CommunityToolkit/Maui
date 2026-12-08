@@ -25,14 +25,7 @@ sealed class BindablePropertyCodeFixTest<TCodeFix> : CSharpCodeFixTest<BindableP
 
 		ReferenceAssemblies = TestReferenceAssemblies.Current;
 		TestBehaviors |= TestBehaviors.SkipGeneratedSourcesCheck;
-		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(Microsoft.Maui.Controls.BindableObject).Assembly.Location));
-		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(Microsoft.Maui.Controls.BindableProperty).Assembly.Location));
-		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(Microsoft.Maui.Controls.BindingMode).Assembly.Location));
-		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(Microsoft.Maui.FlowDirection).Assembly.Location));
-		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(Microsoft.Maui.Graphics.Color).Assembly.Location));
-		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(AccessModifier).Assembly.Location));
-		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(BindablePropertyAttribute).Assembly.Location));
-		TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(AttachedBindablePropertyAttribute<>).Assembly.Location));
+		TestState.AdditionalReferences.AddRange([SharedMetadataReferences.MauiControls, SharedMetadataReferences.MauiCore, SharedMetadataReferences.MauiGraphics, SharedMetadataReferences.CommunityToolkitMaui]);
 
 		SolutionTransforms.Add((solution, projectId) =>
 		{
