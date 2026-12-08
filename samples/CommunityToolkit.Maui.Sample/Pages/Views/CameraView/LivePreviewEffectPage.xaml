@@ -11,6 +11,7 @@
 
     <Grid RowDefinitions="Auto,*,Auto">
         <VerticalStackLayout Grid.Row="0">
+            <Label Text="Drag Grayscale to change what the camera preview shows while barcode scanning keeps running. Capture takes a photo with the same look. Preview effects work on iOS, Mac Catalyst and Android 12 or later." TextColor="{StaticResource NormalLabelTextColor}" Margin="8" />
             <Label x:Name="UnsupportedLabel" Text="Preview effects need iOS, Mac Catalyst or Android 12 or later." IsVisible="False" />
             <Label Text="{Binding DetectedCode, StringFormat='Last code: {0}'}" />
             <Label Text="{Binding ErrorMessage}" TextColor="Red" />
