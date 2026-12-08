@@ -4,10 +4,9 @@ using CommunityToolkit.Maui.Views;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-// Tests that need a person: they trigger the system camera prompt. Headless runs never execute them (RequiresUserInteraction is
-// in every skip list); start the app without arguments to run them in the visual runner on a Mac. The answer is remembered by the
-// system, so allow the camera in the first test once to enable CameraManagerAppleCaptureTests (their permission-gated tests)
-// until the app is rebuilt, or deny it in the second one to run the denied-permission path.
+// Tests that need a person: they trigger the system camera or microphone prompt. Headless runs never execute them
+// (RequiresUserInteraction is in every skip list); start the app without arguments to run them in the visual runner on a Mac.
+// The system remembers each answer: allow the camera and the microphone once to enable the recording tests, or deny the camera to run the denied-permission test.
 [Category(TestCategory.CameraApple)]
 [Collection(TestCollections.DisableParallelization)]
 public class CameraAppleUserInteractionTests : CameraHandlerTestBase
@@ -44,13 +43,13 @@ public class CameraAppleUserInteractionTests : CameraHandlerTestBase
 
 	[Fact]
 	[Category(TestCategory.RequiresUserInteraction)]
-	public async Task AllowingTheMicrophonePromptLetsTheCameraRecordAudio()
+	public async Task AllowingTheMicrophonePromptGrantsTheMicrophonePermission()
 	{
 		Skip.If(AVCaptureDevice.GetDefaultDevice(AVMediaTypes.Audio) is null, "Needs an audio capture device.");
 
 		var isGranted = await AVCaptureDevice.RequestAccessForMediaTypeAsync(AVAuthorizationMediaType.Audio);
 
-		Assert.True(isGranted, "The microphone permission was denied in the prompt; allow it so that the recording tests can run.");
+		Assert.True(isGranted, "The microphone permission was denied in the prompt; allow it so that the recording tests can run, or reset it with 'tccutil reset Microphone com.communitytoolkit.maui.devicetests'.");
 		Assert.Equal(AVAuthorizationStatus.Authorized, AVCaptureDevice.GetAuthorizationStatus(AVAuthorizationMediaType.Audio));
 	}
 

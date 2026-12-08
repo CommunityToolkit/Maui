@@ -118,7 +118,7 @@ public partial class CameraPreviewEffectTests
 			await AssertTheRecordingKeepsRunningAsync(movieOutput, "the preview effect was set");
 
 			await SetPreviewEffectAsync(run, null);
-			await Task.Delay(500, run.Token);
+			await AssertHelpers.AssertEventually(() => new CameraManagerAccessor(run.Manager).CaptureSession?.Outputs.OfType<AVCaptureVideoDataOutput>().Any() is false, timeout: 5000, message: "Removing the preview effect left its output in the session.");
 			await AssertTheRecordingKeepsRunningAsync(movieOutput, "the preview effect was removed");
 
 			await run.Manager.StopVideoRecording(run.Token);
