@@ -5,7 +5,7 @@ using UIKit;
 namespace CommunityToolkit.Maui.Behaviors;
 
 /// <summary>
-/// A behavior that selects all text when the view is focused.
+/// A behavior that selects all the text of an <see cref="Entry"/>, an <see cref="Editor"/> or a <see cref="SearchBar"/> when it gets the focus.
 /// </summary>
 public class SelectAllTextBehavior : BasePlatformBehavior<InputView>
 {
@@ -49,6 +49,12 @@ public class SelectAllTextBehavior : BasePlatformBehavior<InputView>
 		{
 			case (_, UITextField textField):
 				ApplyToTextField(textField, apply);
+				break;
+
+			// The SearchBar's UISearchBar edits its text in its SearchTextField. MauiSearchBar sets and clears that field's Delegate as it moves
+			// in and out of a window, so the behavior keeps to the EditingDidBegin target-action event.
+			case (_, UISearchBar searchBar):
+				ApplyToTextField(searchBar.SearchTextField, apply);
 				break;
 
 			case (Editor editor, UITextView):

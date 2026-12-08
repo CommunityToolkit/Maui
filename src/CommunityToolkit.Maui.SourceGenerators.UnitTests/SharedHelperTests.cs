@@ -234,7 +234,7 @@ public class SharedHelperTests
 					public Outer<int>.Inner<string> CleanGeneric;
 				}
 				""", cancellationToken: TestContext.Current.CancellationToken)],
-			[MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
+			[SharedMetadataReferences.CoreLibrary],
 			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
 		var probe = compilation.GetTypeByMetadataName("Probe") ?? throw new InvalidOperationException("Probe is missing");
 
@@ -279,7 +279,7 @@ public class SharedHelperTests
 			CultureInfo.CurrentCulture = new CultureInfo(cultureName);
 			var typeName = value.GetType().FullName;
 			var tree = CSharpSyntaxTree.ParseText($"class Probe {{ public const {typeName} Value = {formattedText}; }}", cancellationToken: TestContext.Current.CancellationToken);
-			var compilation = CSharpCompilation.Create("RoundTrip", [tree], [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+			var compilation = CSharpCompilation.Create("RoundTrip", [tree], [SharedMetadataReferences.CoreLibrary], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 			var field = (IFieldSymbol)compilation.GetTypeByMetadataName("Probe")!.GetMembers("Value").Single();
 
 			Assert.Empty(compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error));

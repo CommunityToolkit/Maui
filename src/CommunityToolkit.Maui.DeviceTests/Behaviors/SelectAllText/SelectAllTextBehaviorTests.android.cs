@@ -1,5 +1,6 @@
+using Android.Widget;
 using CommunityToolkit.Maui.Behaviors;
-using AEditText = Android.Widget.EditText;
+using Microsoft.Maui.Handlers;
 using PlatformView = Android.Views.View;
 
 namespace CommunityToolkit.Maui.DeviceTests;
@@ -10,40 +11,59 @@ public partial class SelectAllTextBehaviorTests
 {
 	static bool CanAssertPlatformViewIsCollected => false;
 
+	private static partial Func<Task> ObservePlatformTextChanged(InputView input) => static () => Task.CompletedTask;
+
 	static partial void ReplaceSoftwareKeyboard(InputView input) => SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(input);
+
+	public static TheoryData<InputKind> InputKinds =>
+		[InputKind.Entry, InputKind.Editor, InputKind.SearchBar, InputKind.Material3Entry, InputKind.Material3Editor, InputKind.Material3SearchBar];
+
+	static partial void RegisterTheHandlersOf(InputKind kind, MauiAppBuilder builder)
+	{
+		switch (kind)
+		{
+			case InputKind.Material3Entry:
+				builder.ConfigureMauiHandlers(static handlers => handlers.AddHandler<Entry, EntryHandler2>());
+				break;
+
+			case InputKind.Material3Editor:
+				builder.ConfigureMauiHandlers(static handlers => handlers.AddHandler<Editor, EditorHandler2>());
+				break;
+
+			case InputKind.Material3SearchBar:
+				builder.ConfigureMauiHandlers(static handlers => handlers.AddHandler<SearchBar, SearchBarHandler2>());
+				break;
+		}
+	}
 
 	static (int Start, int Length) GetNativeSelection(PlatformView platformView)
 	{
-		var editText = (AEditText)platformView;
+		var editText = EditTextHelpers.GetEditText(platformView);
 
 		return (editText.SelectionStart, editText.SelectionEnd - editText.SelectionStart);
 	}
 
-	static void CollapseNativeSelection(PlatformView platformView) => ((AEditText)platformView).SetSelection(0);
+	static void CollapseNativeSelection(PlatformView platformView) => EditTextHelpers.GetEditText(platformView).SetSelection(0);
 
 	[Fact]
-	public async Task BehaviorIsNotAttachedToAPlatformViewThatIsNotAnEditText()
+	public async Task AttachingAndDetachingDoNothingForAPlatformViewWithoutAnEditText()
 	{
 		SetupBuilder();
 
-		// A SearchBar is an InputView, but its platform view is a SearchView, not an EditText: MAUI never attaches the behavior.
-		var behavior = new CountingSelectAllTextBehavior();
-		var searchBar = new SearchBar { Text = text, WidthRequest = 200 };
-		searchBar.Behaviors.Add(behavior);
+		var probe = new SelectAllTextBehaviorProbe();
+		var entry = new Entry { Text = text };
 
-		await AttachAndRun(searchBar, async handler =>
+		await InvokeOnMainThreadAsync(() =>
 		{
-			await searchBar.OnLoadedAsync();
+			using var plainView = new PlatformView(MauiContext.Context!);
+			using var emptyLayout = new FrameLayout(MauiContext.Context!);
 
-			Assert.IsNotType<AEditText>(handler.PlatformView);
-			Assert.Equal(0, behavior.AttachedCount);
-			Assert.Equal(0, behavior.DetachedCount);
+			foreach (var platformView in new PlatformView[] { plainView, emptyLayout })
+			{
+				Assert.Null(Record.Exception(() => probe.AttachTo(entry, platformView)));
+				Assert.Null(Record.Exception(() => probe.DetachFrom(entry, platformView)));
+			}
 		});
-
-		await searchBar.OnUnloadedAsync();
-
-		Assert.Equal(0, behavior.AttachedCount);
-		Assert.Equal(0, behavior.DetachedCount);
 	}
 
 	// Safety net: a keyboard that something else still brought up must not outlive the test.
