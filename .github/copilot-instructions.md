@@ -47,6 +47,10 @@ This document provides guidelines for using GitHub Copilot to contribute to the 
 * Code that reads or formats with **CurrentCulture** or takes a **CultureInfo** must be tested in Turkish (tr-TR, az-Latn-AZ) and the other notorious cultures; see `.github/instructions/culture.instructions.md`.
 * Handler lifecycle: confirmed in .NET MAUI 11.0.10, `CreatePlatformView` runs once per handler in a real app; do not ask for guards against a second call; see `.github/instructions/handler-lifecycle.instructions.md`.
 
+### Sample pages
+
+Every new or changed Sample page starts with a header: a first `Label` that says in one to three short sentences what the page demonstrates and how to use it, with `TextColor="{StaticResource NormalLabelTextColor}"` like the other Sample pages. A page that only lists other pages describes that list.
+
 ### Mark OS-version limits with [SupportedOSPlatform]
 * When a feature needs a newer OS version than the library's minimum for that platform, mark every public way in (interface members, static wrappers, implementation classes, extension methods) with `[SupportedOSPlatform("<platform><version>")]` in lowercase, for example `android33.0` on `RecognizeAsync`.
 * On a shared declaration, put a single-platform attribute under that platform's `#if` (for example `#if ANDROID`): a `[SupportedOSPlatform]` list makes the API unsupported on every platform it does not name.
