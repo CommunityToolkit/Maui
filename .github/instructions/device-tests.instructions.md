@@ -28,7 +28,7 @@ The full guide is `src/CommunityToolkit.Maui.DeviceTests/README.md`, and running
    - Property mapping: `CreateHandlerAsync<THandler>(view)`, `GetValueAsync` or `SetValueAsync`.
    - Loaded/Unloaded, `PlatformBehavior`s, focus and pixels: `AttachAndRun(view, async handler => ...)`.
    - Wait with `await view.OnLoadedAsync()` and `OnUnloadedAsync()`, an event with a `TaskCompletionSource` and `WaitAsync`, or `AssertEventually`. Never synchronize with `Task.Delay`, and never use `[Fact(Timeout = ...)]`.
-8. **Assert virtual and platform state.** Read the native property, such as `UIImageView.TintColor` or `ImageView.ColorFilter`, never a field the toolkit caches.
+8. **Assert virtual and platform state.** Read the native property, such as `UIImageView.TintColor` or `ImageView.ColorFilter`, never a field the toolkit caches. On Android, read the text field of an Entry, Editor or SearchBar with `EditTextHelpers.GetEditText`: a SearchBar's sits inside a SearchView, and under Material 3 an Entry's and a SearchBar's sit inside a TextInputLayout.
    - Behaviors: assert before attach, while attached, after a property change and after detach, which must restore the state.
    - Disconnect the handlers of views that hold platform resources.
 9. **Cover every branch.** That means the happy path, each `#if` and OS-version branch, edge values, the exact exception types, cancellation, calls off the UI thread, detach/re-attach/dispose, and a leak test (`AssertionExtensions.WaitForGC`) for views and behaviors with platform code.

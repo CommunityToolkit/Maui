@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:BasePage
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:pages="clr-namespace:CommunityToolkit.Maui.Sample.Pages"
+    xmlns:views="clr-namespace:CommunityToolkit.Maui.Sample.Views"
+    xmlns:vm="clr-namespace:CommunityToolkit.Maui.Sample.ViewModels.Extensions"
+    x:Class="CommunityToolkit.Maui.Sample.Pages.Extensions.BindablePropertySourceGeneratorsPage"
+    x:TypeArguments="vm:BindablePropertySourceGeneratorsViewModel"
+    x:DataType="vm:BindablePropertySourceGeneratorsViewModel"
+    Title="BindableProperty source generators">
+    <pages:BasePage.Resources>
+        <x:String x:Key="GaugeCaption">Caption set from a DynamicResource</x:String>
+    </pages:BasePage.Resources>
+    <pages:BasePage.Content>
+        <ScrollView>
+            <VerticalStackLayout Spacing="12" Padding="16">
+                <Label Text="[BindableProperty] and [AttachedBindableProperty&lt;T&gt;] write the BindableProperty code for you. The bindings below are compiled (x:DataType)."
+                       HorizontalTextAlignment="Center" />
+                <Label Text="In a few cases, XAML in the same project as the class cannot see what the generator writes. Then declare the property field yourself (for an attached property, also its getter), and the generator fills it in. This page's attached properties and the Caption property do that; the other properties need nothing."
+                       HorizontalTextAlignment="Center" />
+
+                <Label Text="Level defaults to 5 and binds two ways; a coerce callback keeps it between 0 and 10 (the Stepper goes past both ends), and a changed callback counts each change." FontAttributes="Bold" />
+                <views:BindablePropertyDemoGauge x:Name="Gauge" Level="{Binding Level}" ChangeCount="{Binding ChangeCount}" Summary="{Binding Summary}" Caption="{DynamicResource GaugeCaption}" />
+                <Stepper Value="{Binding Level}" Minimum="-5" Maximum="15" Increment="1" />
+                <Label Text="{Binding Level, StringFormat='ViewModel Level: {0}'}" />
+
+                <Label Text="Caption is set with a {DynamicResource}. That needs the declared CaptionProperty field in the control; without it the XAML source generator cannot build this page." FontAttributes="Bold" />
+                <Label Text="{Binding Caption, Source={x:Reference Gauge}, x:DataType=views:BindablePropertyDemoGauge}" />
+
+                <Label Text="CreatedAt defaults to DateTime.Now, so each control gets its own value." FontAttributes="Bold" />
+                <Label Text="ChangeCount has a private setter, so it is read-only and its binding defaults to OneWayToSource. The control counts with the setter, and the binding reports the count to the ViewModel." FontAttributes="Bold" />
+                <Label Text="{Binding ChangeCount, StringFormat='Level changes: {0}'}" />
+
+                <Label Text="Summary has no setter; the control sets it through summaryPropertyKey." FontAttributes="Bold" />
+                <Label Text="{Binding Summary}" />
+
+                <Label Text="Emphasis is an attached property with a default of 0; its changed callback sets the font size. Attached properties used from XAML in the same project need the declared field and getter, so BindablePropertyDemoEmphasis declares them." FontAttributes="Bold" />
+                <Label Text="Emphasis 1" views:BindablePropertyDemoEmphasis.Emphasis="1" />
+                <Label Text="Emphasis 3" views:BindablePropertyDemoEmphasis.Emphasis="3" />
+                <Label Text="Emphasis from the ViewModel" views:BindablePropertyDemoEmphasis.Emphasis="{Binding Emphasis}"
+                       views:BindablePropertyDemoEmphasis.AppliedFontSize="{Binding AppliedFontSize}" />
+                <Stepper Value="{Binding Emphasis}" Minimum="0" Maximum="5" Increment="1" />
+
+                <Label Text="AppliedFontSize is a read-only attached property, so its binding defaults to OneWayToSource. The 'Emphasis from the ViewModel' label reports it to the ViewModel." FontAttributes="Bold" />
+                <Label Text="{Binding AppliedFontSize, StringFormat='AppliedFontSize: {0}'}" />
+            </VerticalStackLayout>
+        </ScrollView>
+    </pages:BasePage.Content>
+</pages:BasePage>

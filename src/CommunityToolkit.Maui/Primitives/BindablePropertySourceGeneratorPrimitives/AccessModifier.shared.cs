@@ -1,20 +1,30 @@
-﻿namespace CommunityToolkit.Maui;
+namespace CommunityToolkit.Maui;
 
-/// <summary>Used by CommunityToolkit.Maui source generators to define access modifiers for generated code</summary>
+/// <summary>
+/// The access modifier of a member that a CommunityToolkit.Maui source generator creates.
+/// </summary>
 public enum AccessModifier
 {
-	/// <summary>Generates <see langword="public"/> access modifier</summary>
+	/// <summary>Generates the <see langword="public"/> access modifier.</summary>
 	Public = 0,
-	/// <summary>Generates <see langword="internal"/> access modifier</summary>
+
+	/// <summary>Generates the <see langword="internal"/> access modifier.</summary>
 	Internal = 1,
-	/// <summary>Generates <see langword="protected"/> <see langword="internal"/> access modifier</summary>
+
+	/// <summary>Generates the <see langword="protected"/> <see langword="internal"/> access modifier. A <see langword="static"/> class cannot use it.</summary>
 	ProtectedInternal = 2,
-	/// <summary>Generates <see langword="protected"/> access modifier</summary>
+
+	/// <summary>Generates the <see langword="protected"/> access modifier. A <see langword="static"/> class cannot use it.</summary>
 	Protected = 3,
-	/// <summary>Generates <see langword="private"/> <see langword="protected"/> access modifier</summary>
+
+	/// <summary>Generates the <see langword="private"/> <see langword="protected"/> access modifier. A <see langword="static"/> class cannot use it.</summary>
 	PrivateProtected = 4,
-	/// <summary>Generates <see langword="private"/> access modifier</summary>
+
+	/// <summary>Generates the <see langword="private"/> access modifier.</summary>
 	Private = 5,
-	/// <summary>Generates no code</summary>
+
+	/// <summary>
+	/// Generates no member. For the setter of an attached property, this also makes the property read-only. It is not valid for the <see cref="Microsoft.Maui.Controls.BindableProperty"/> field itself.
+	/// </summary>
 	None = 6
 }
