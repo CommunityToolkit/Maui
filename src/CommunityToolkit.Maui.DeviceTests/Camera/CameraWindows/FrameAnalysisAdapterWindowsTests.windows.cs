@@ -43,6 +43,30 @@ public class FrameAnalysisAdapterWindowsTests
 	}
 
 	[Fact]
+	public void Nv12LumaOfVideoRangeIsDeliveredAsFullRangeGray8()
+	{
+		byte[] luma = [16, 235, 126, 0, 255, 17, 100, 200];
+		byte[] chroma = [128, 128, 128, 128];
+		using var bitmap = CreateBitmap(BitmapPixelFormat.Nv12, [.. luma, .. chroma]);
+
+		var frame = DeliverFrame(bitmap, CameraFrameFormat.Gray8, CameraFrameFormat.Gray8, isVideoRange: true);
+
+		var delivered = frame.Rows.SelectMany(static row => row).ToArray();
+		AotSafeAssert.SequenceEqual(new byte[] { 0, 255, 128, 0, 255, 1, 98, 214 }, delivered);
+	}
+
+	[Theory]
+	[InlineData(BitmapPixelFormat.Nv12, null, true)]
+	[InlineData(BitmapPixelFormat.Nv12, 2u, true)]
+	[InlineData(BitmapPixelFormat.Nv12, 1u, false)]
+	[InlineData(BitmapPixelFormat.Gray8, null, false)]
+	[InlineData(BitmapPixelFormat.Bgra8, null, false)]
+	public void OnlyNv12WithoutAFullRangeReportIsVideoRangeLuma(BitmapPixelFormat pixelFormat, uint? nominalRange, bool expected)
+	{
+		Assert.Equal(expected, FrameAnalysisAdapter.IsVideoRangeLuma(pixelFormat, nominalRange));
+	}
+
+	[Fact]
 	public void GrayBgraBitmapIsConvertedToTheSameGray8Brightness()
 	{
 		byte[] brightness = [0, 64, 128, 255, 10, 90, 170, 250];
@@ -68,7 +92,7 @@ public class FrameAnalysisAdapterWindowsTests
 		var wasDelivered = false;
 
 		var result = FrameAnalysisAdapter.TryDeliverFrame(bitmap, CameraFrameFormat.Bgra8888, CameraFrameFormat.Bgra8888, TimeSpan.Zero,
-			ref grayscale, _ => wasDelivered = true, static () => true);
+			false, ref grayscale, _ => wasDelivered = true, static () => true);
 
 		Assert.False(result);
 		Assert.False(wasDelivered);
@@ -154,12 +178,12 @@ public class FrameAnalysisAdapterWindowsTests
 		return bitmap;
 	}
 
-	static DeliveredFrame DeliverFrame(SoftwareBitmap bitmap, CameraFrameFormat sourceFormat, CameraFrameFormat analysisFormat)
+	static DeliveredFrame DeliverFrame(SoftwareBitmap bitmap, CameraFrameFormat sourceFormat, CameraFrameFormat analysisFormat, bool isVideoRange = false)
 	{
 		var grayscale = Array.Empty<byte>();
 		DeliveredFrame? delivered = null;
 
-		var result = FrameAnalysisAdapter.TryDeliverFrame(bitmap, sourceFormat, analysisFormat, TimeSpan.FromMilliseconds(5), ref grayscale,
+		var result = FrameAnalysisAdapter.TryDeliverFrame(bitmap, sourceFormat, analysisFormat, TimeSpan.FromMilliseconds(5), isVideoRange, ref grayscale,
 			frame =>
 			{
 				var rows = new byte[frame.Height][];

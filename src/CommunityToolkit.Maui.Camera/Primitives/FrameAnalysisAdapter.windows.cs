@@ -9,6 +9,10 @@ namespace CommunityToolkit.Maui.Core;
 
 sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor, CameraScenarioFailureReporter failureReporter, MediaFrameReader reader, CameraFrameFormat format) : IDisposable
 {
+	// MF_MT_VIDEO_NOMINAL_RANGE: 1 is 0-255, 2 is 16-235
+	static readonly Guid nominalRangeKey = new("C21B8EE5-B956-4071-8DAF-325EDF5CAB11");
+	const uint fullNominalRange = 1;
+
 	// IMemoryBufferByteAccess is a native IUnknown interface on the bitmap memory reference.
 	static readonly Guid memoryBufferByteAccess = new("5B0D3235-4DBA-4D44-865E-8F1D0E4FD04D");
 
@@ -147,7 +151,8 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 				return;
 			}
 
-			TryDeliverFrame(bitmap, sourceFormat, format, frameTimestamp, ref grayscale, receiveFrame ??= ReceiveFrame, hasStopped ??= HasStopped);
+			var isVideoRange = IsVideoRangeLuma(pixelFormat, GetNominalRange(frame));
+			TryDeliverFrame(bitmap, sourceFormat, format, frameTimestamp, isVideoRange, ref grayscale, receiveFrame ??= ReceiveFrame, hasStopped ??= HasStopped);
 		}
 		catch (Exception exception)
 		{
@@ -165,7 +170,7 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 
 	internal delegate void FrameReceiver(CameraFrame frame);
 
-	internal static unsafe bool TryDeliverFrame(SoftwareBitmap bitmap, CameraFrameFormat sourceFormat, CameraFrameFormat analysisFormat, TimeSpan timestamp, ref byte[] grayscale, FrameReceiver receiveFrame, Func<bool> hasStopped)
+	internal static unsafe bool TryDeliverFrame(SoftwareBitmap bitmap, CameraFrameFormat sourceFormat, CameraFrameFormat analysisFormat, TimeSpan timestamp, bool isVideoRange, ref byte[] grayscale, FrameReceiver receiveFrame, Func<bool> hasStopped)
 	{
 		using var locked = bitmap.LockBuffer(BitmapBufferAccessMode.Read);
 		using var reference = locked.CreateReference();
@@ -195,6 +200,21 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 
 			var pixels = new ReadOnlySpan<byte>(address + plane.StartIndex, length);
 			var source = new CameraFrame(pixels, width, height, sourceFormat, plane.Stride) { Rotation = CameraFrameRotation.None, Timestamp = timestamp };
+			if (isVideoRange && sourceFormat is CameraFrameFormat.Gray8)
+			{
+				var lumaLength = checked(width * height);
+				if (grayscale.Length < lumaLength)
+				{
+					grayscale = new byte[lumaLength];
+				}
+
+				var lumaPixels = grayscale.AsSpan(0, lumaLength);
+				source.CopyPixelsTo(lumaPixels, CameraFrameFormat.Gray8);
+				VideoRangeLuma.ExpandToFullRange(lumaPixels);
+				receiveFrame(new CameraFrame(lumaPixels, width, height, CameraFrameFormat.Gray8, width) { Rotation = CameraFrameRotation.None, Timestamp = timestamp });
+				return true;
+			}
+
 			if (analysisFormat == sourceFormat)
 			{
 				receiveFrame(source);
@@ -222,6 +242,16 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 		=> IsReadable(bitmap.BitmapPixelFormat, analysisFormat)
 			? null
 			: SoftwareBitmap.Convert(bitmap, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+
+	// Media Foundation treats YUV without a reported range as 16-235. Only NV12 luma is expanded: Gray8 bitmaps and frames converted from color are already 0-255
+	internal static bool IsVideoRangeLuma(BitmapPixelFormat pixelFormat, uint? nominalRange) =>
+		pixelFormat is BitmapPixelFormat.Nv12 && nominalRange is not fullNominalRange;
+
+	static uint? GetNominalRange(MediaFrameReference frame)
+	{
+		var properties = frame.VideoMediaFrame?.VideoFormat?.MediaFrameFormat?.Properties;
+		return properties is not null && properties.TryGetValue(nominalRangeKey, out var value) && value is uint range ? range : null;
+	}
 
 	internal static CameraFrameFormat GetSourceFormat(BitmapPixelFormat pixelFormat, CameraFrameFormat analysisFormat) => pixelFormat switch
 	{
