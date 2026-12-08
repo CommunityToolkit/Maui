@@ -1,34 +1,21 @@
 #if ANDROID
 using System.Runtime.Versioning;
 using Android.Graphics;
-using Java.Nio;
 using CommunityToolkit.Maui.Core;
+using Java.Nio;
 
 namespace CommunityToolkit.Maui.Sample.Pages.Views;
 
-sealed partial class GrayscaleCameraEffect
+static partial class GrayscaleColorFilter
 {
-	[SupportedOSPlatform("android31.0")]
-	protected override RenderEffect? CreatePreviewEffect()
-	{
-		var intensity = Intensity;
-		if (intensity is 0)
-		{
-			return null;
-		}
-
-		using var filter = CreateNativeColorFilter(intensity);
-		return RenderEffect.CreateColorFilterEffect(filter);
-	}
-
-	static ColorMatrixColorFilter CreateNativeColorFilter(float intensity)
+	public static ColorMatrixColorFilter CreateNativeColorFilter(float intensity)
 	{
 		using var matrix = new ColorMatrix(CreateColorMatrix(intensity));
 		return new ColorMatrixColorFilter(matrix);
 	}
 
 	[SupportedOSPlatform("android28.0")]
-	static Stream RenderPhoto(Stream photo, float intensity)
+	public static Stream RenderPhoto(Stream photo, float intensity)
 	{
 		using var encoded = new MemoryStream();
 		photo.CopyTo(encoded);

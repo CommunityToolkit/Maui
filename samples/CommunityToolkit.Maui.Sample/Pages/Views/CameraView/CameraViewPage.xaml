@@ -38,10 +38,6 @@
                     ItemsSource="{Binding SupportedResolutions}"
                     ItemDisplayBinding="{Binding ., Converter={StaticResource SizeToStringConverter}, x:DataType={x:Null}}"
                     SelectedItem="{Binding SelectedResolution}" />
-                <HorizontalStackLayout x:Name="ColorFilterControls" IsVisible="False" Spacing="8">
-                    <Label Text="Grayscale" VerticalOptions="Center" />
-                    <Slider x:Name="ColorFilterIntensity" WidthRequest="120" ValueChanged="OnColorFilterIntensityValueChanged" />
-                </HorizontalStackLayout>
                 <Label x:Name="debugText"/>
 
             </VerticalStackLayout>

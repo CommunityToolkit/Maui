@@ -1,20 +1,14 @@
 #if IOS || MACCATALYST
+using CommunityToolkit.Maui.Core;
 using CoreGraphics;
 using CoreImage;
 using Foundation;
-using CommunityToolkit.Maui.Core;
 
 namespace CommunityToolkit.Maui.Sample.Pages.Views;
 
-sealed partial class GrayscaleCameraEffect
+static partial class GrayscaleColorFilter
 {
-	protected override CIImage? ApplyPreviewEffect(CIImage frame)
-	{
-		var intensity = Intensity;
-		return intensity is 0 ? null : RenderImage(frame, intensity);
-	}
-
-	static CIImage RenderImage(CIImage image, float intensity)
+	public static CIImage Apply(CIImage image, float intensity)
 	{
 		var matrix = CreateColorMatrix(intensity);
 		using var red = new CIVector(matrix[0], matrix[1], matrix[2], 0);
@@ -24,13 +18,13 @@ sealed partial class GrayscaleCameraEffect
 		return filter.OutputImage ?? throw new CameraException("Unable to apply the color filter.");
 	}
 
-	static Stream RenderPhoto(Stream photo, float intensity)
+	public static Stream RenderPhoto(Stream photo, float intensity)
 	{
 		using var data = NSData.FromStream(photo)
 			?? throw new CameraException("Unable to read the captured photo.");
 		using var image = CIImage.FromData(data, new CIImageInitializationOptionsWithMetadata { ApplyOrientationProperty = true })
 			?? throw new CameraException("Unable to decode the captured photo.");
-		using var transformed = RenderImage(image, intensity);
+		using var transformed = Apply(image, intensity);
 		using var colorSpace = CGColorSpace.CreateSrgb();
 		using var context = CIContext.FromOptions(new CIContextOptions { WorkingColorSpace = colorSpace });
 		using var bitmap = context.CreateCGImage(transformed, transformed.Extent)

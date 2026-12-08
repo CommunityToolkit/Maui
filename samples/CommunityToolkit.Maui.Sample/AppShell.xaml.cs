@@ -123,6 +123,7 @@ public partial class AppShell : Shell
 		CreateViewModelMapping<AvatarViewSizesPage, AvatarViewSizesViewModel, ViewsGalleryPage, ViewsGalleryViewModel>(),
 		CreateViewModelMapping<PlatformSpecificBarcodeScanningPage, PlatformSpecificBarcodeScanningViewModel, ViewsGalleryPage, ViewsGalleryViewModel>(),
 		CreateViewModelMapping<SharedBarcodeScanningPage, SharedBarcodeScanningViewModel, ViewsGalleryPage, ViewsGalleryViewModel>(),
+		CreateViewModelMapping<LivePreviewEffectPage, LivePreviewEffectViewModel, ViewsGalleryPage, ViewsGalleryViewModel>(),
 
 		CreateViewModelMapping<CameraViewPage, CameraViewViewModel, ViewsGalleryPage, ViewsGalleryViewModel>(),
 		CreateViewModelMapping<ColorPickerPage, ColorPickerViewModel, ViewsGalleryPage, ViewsGalleryViewModel>(),
