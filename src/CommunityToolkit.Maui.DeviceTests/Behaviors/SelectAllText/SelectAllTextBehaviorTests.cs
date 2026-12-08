@@ -222,7 +222,7 @@ public partial class SelectAllTextBehaviorTests : CommunityToolkitHandlerTestBas
 
 	static partial void RegisterTheHandlersOf(InputKind kind, MauiAppBuilder builder);
 
-	// Returns the function that waits until the platform view has finished the text change that setting the view's Text starts.
+	// Releasing a Windows SearchBar before the text change its Text started has finished crashes the app (see the Windows partial).
 	private static partial Func<Task> ObservePlatformTextChanged(InputView input);
 
 	static InputView CreateInput(InputKind kind) => kind switch
