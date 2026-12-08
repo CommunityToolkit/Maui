@@ -132,6 +132,59 @@ public class CameraPreviewEffectAppleTests : CameraHandlerTestBase
 	}
 
 	[Fact]
+	public async Task ChangingThePreviewEffectNextToFrameAnalysisDoesNotReconfigureTheRunningSession()
+	{
+		await RunWithFakeSessionAsync((scope, session, previewView) =>
+		{
+			scope.View.Scenario = new CountingScenario { FrameFormat = CameraFrameFormat.Bgra8888 };
+			AttachScenario(scope.Manager, session);
+			scope.Access.IsInitialized = true;
+			session.IsRunning = true;
+			var configurationsBefore = CountConfigurations(session);
+
+			scope.View.PreviewEffect = new TestPreviewEffect();
+			scope.Manager.UpdatePreviewEffect();
+
+			Assert.Single(session.Outputs);
+			Assert.Single(previewView.Subviews.OfType<MTKView>());
+
+			scope.View.PreviewEffect = null;
+			scope.Manager.UpdatePreviewEffect();
+
+			Assert.Equal(configurationsBefore, CountConfigurations(session));
+			Assert.Single(session.Outputs);
+			Assert.Empty(previewView.Subviews.OfType<MTKView>());
+			DetachScenario(scope.Manager);
+		});
+	}
+
+	[Fact]
+	public async Task ChangingThePreviewEffectWithoutFrameAnalysisReconfiguresTheRunningSessionOncePerChange()
+	{
+		await RunWithFakeSessionAsync((scope, session, previewView) =>
+		{
+			scope.Access.IsInitialized = true;
+			session.IsRunning = true;
+			var configurationsBefore = CountConfigurations(session);
+
+			scope.View.PreviewEffect = new TestPreviewEffect();
+			scope.Manager.UpdatePreviewEffect();
+
+			Assert.Equal(configurationsBefore + 1, CountConfigurations(session));
+			Assert.Single(session.Outputs);
+
+			scope.View.PreviewEffect = null;
+			scope.Manager.UpdatePreviewEffect();
+
+			Assert.Equal(configurationsBefore + 2, CountConfigurations(session));
+			Assert.Empty(session.Outputs);
+			Assert.False(session.IsConfiguring);
+		});
+	}
+
+	static int CountConfigurations(FakeCaptureSession session) => session.Calls.Count(static call => call is "begin");
+
+	[Fact]
 	public async Task RendererAppliesTheEffectToReceivedFramesOnTheMainThread()
 	{
 		DeviceTestCapabilities.Require(DeviceTestCapabilities.Metal, MTLDevice.SystemDefault is not null, "Needs Metal.");
