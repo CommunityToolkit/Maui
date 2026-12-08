@@ -11,7 +11,7 @@
 
     <Grid RowDefinitions="200,*,Auto,Auto" ColumnDefinitions="3*,*">
         <VerticalStackLayout Grid.ColumnSpan="2">
-            <Label Text="{Binding DetectedCode}" />
+            <Label Text="{Binding LastScannedText}" FontSize="12" Opacity="0.7" Margin="12,8" />
             <Label Text="{Binding FrameInfo}" />
             <Label Text="{Binding ErrorMessage}" TextColor="Red" />
         </VerticalStackLayout>

@@ -6,7 +6,8 @@ namespace CommunityToolkit.Maui.Sample.ViewModels.Views;
 
 /// <summary>Tracks barcodes detected using shared frame analysis.</summary>
 /// <param name="cameraProvider">The provider used to discover cameras.</param>
-public partial class SharedBarcodeScanningViewModel(ICameraProvider cameraProvider) : BarcodeScanningViewModel(cameraProvider)
+/// <param name="popupService">The service that shows the scan result popup.</param>
+public partial class SharedBarcodeScanningViewModel(ICameraProvider cameraProvider, IPopupService popupService) : BarcodeScanningViewModel(cameraProvider, popupService)
 {
 	/// <summary>Gets or sets the rotation of the latest analyzed frame and how many frames are analyzed per second.</summary>
 	[ObservableProperty]
