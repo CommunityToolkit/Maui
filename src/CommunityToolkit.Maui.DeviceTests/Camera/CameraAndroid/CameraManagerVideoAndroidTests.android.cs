@@ -102,7 +102,7 @@ public partial class CameraManagerVideoAndroidTests : CameraAndroidTestBase
 
 	// CameraX finalizes a recording whose VideoCapture was unbound within about half a second, so a recording that is still running after
 	// this window of two seconds was kept.
-	static async Task AssertTheRecordingKeepsRunningAsync(VideoRecordingState recordingState, string cause)
+	internal static async Task AssertTheRecordingKeepsRunningAsync(VideoRecordingState recordingState, string cause)
 	{
 		var window = Stopwatch.StartNew();
 		await AssertionExtensions.AssertEventually(() => recordingState.Finalized.IsCompleted || window.ElapsedMilliseconds >= 2000, 30000, 50, "The observation window did not end.");

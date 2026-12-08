@@ -684,7 +684,13 @@ partial class CameraManager
 			return;
 		}
 
-		session.BeginConfiguration();
+		// A configuration block makes the running session reconfigure, so an effect that only taps the scenario's frames skips it
+		var changesSessionOutputs = previewFrameOutput is not null || (cameraView.PreviewEffect is not null && !(activeScenario is FrameAnalysisAdapter && scenarioOutput is not null));
+		if (changesSessionOutputs)
+		{
+			session.BeginConfiguration();
+		}
+
 		try
 		{
 			DetachPreviewEffect();
@@ -692,7 +698,10 @@ partial class CameraManager
 		}
 		finally
 		{
-			session.CommitConfiguration();
+			if (changesSessionOutputs)
+			{
+				session.CommitConfiguration();
+			}
 		}
 
 		DropPreviewEffectOutputOverHardwareBudget();

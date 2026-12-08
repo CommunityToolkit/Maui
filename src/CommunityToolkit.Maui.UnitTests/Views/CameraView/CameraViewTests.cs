@@ -787,7 +787,7 @@ public class CameraViewTests : BaseViewTest
 		GC.KeepAlive(recordingHandler);
 	}
 
-	sealed class MockCameraViewHandler() : ViewHandler<IView, object>(new PropertyMapper<IView>())
+	internal sealed class MockCameraViewHandler() : ViewHandler<IView, object>(new PropertyMapper<IView>())
 	{
 		protected override object CreatePlatformView() => new();
 	}

@@ -181,9 +181,9 @@ public partial class CameraPreviewEffectTests
 			await WaitForRecordedVideoAsync(before);
 
 			await SetPreviewEffectAsync(run, new RecordingPreviewEffect());
-			await Task.Delay(1000, run.Token);
 
-			Assert.NotNull(session.Native<object>("videoRecording"));
+			var recordingState = session.Native<VideoRecordingState>("videoRecordingState") ?? throw new InvalidOperationException("No recording state.");
+			await CameraManagerVideoAndroidTests.AssertTheRecordingKeepsRunningAsync(recordingState, "the preview effect was set");
 			await AssertViewfinderUsesATextureViewAsync(previewView);
 			await AssertHelpers.AssertEventually(async () => await IsPreviewMagentaAsync(previewView), timeout: 10000, message: "The effect was not shown after it was set during the recording.");
 			await run.Manager.StopVideoRecording(run.Token);

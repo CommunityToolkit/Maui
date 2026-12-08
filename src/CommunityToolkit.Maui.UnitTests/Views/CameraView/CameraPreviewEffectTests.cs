@@ -189,7 +189,7 @@ public class CameraPreviewEffectTests : BaseViewTest
 		var dispatchedActions = new Queue<Action>();
 		DispatcherProvider.SetCurrent(new QueueingDispatcherProvider(dispatchedActions));
 		var viewWithHandler = new CameraView();
-		((Element)viewWithHandler).Handler = new MockCameraViewHandler();
+		((Element)viewWithHandler).Handler = new CameraViewTests.MockCameraViewHandler();
 		var failure = new CameraPreviewEffectException("failed", new TestPreviewEffect(), new InvalidOperationException("inner"));
 		var raised = new List<Exception>();
 		EventHandler<ErrorOccurredEventArgs> recordingHandler = (_, args) => raised.Add(args.Exception);
@@ -248,11 +248,6 @@ public class CameraPreviewEffectTests : BaseViewTest
 		}
 
 		public bool DispatchDelayed(TimeSpan delay, Action action) => Dispatch(action);
-	}
-
-	sealed class MockCameraViewHandler() : Microsoft.Maui.Handlers.ViewHandler<IView, object>(new PropertyMapper<IView>())
-	{
-		protected override object CreatePlatformView() => new();
 	}
 
 	sealed class TestPreviewEffect : CameraPreviewEffect

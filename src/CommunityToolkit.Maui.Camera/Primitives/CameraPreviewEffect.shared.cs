@@ -7,8 +7,9 @@ namespace CommunityToolkit.Maui.Core;
 /// <remarks>
 /// <para>Android 12 (API 31) and later: override <c>CreateRenderEffect</c> to return a <c>RenderEffect</c>.
 /// iOS and Mac Catalyst: override <c>ApplyPreviewEffect</c> to transform each frame as a Core Image <c>CIImage</c>. Windows doesn't support preview effects.</para>
-/// <para>To avoid platform-compatibility warnings (CA1416), mark your subclass <c>[SupportedOSPlatform("android31.0")]</c> and create it only after
-/// <c>OperatingSystem.IsAndroidVersionAtLeast(31)</c>. On Windows, mark it <c>[UnsupportedOSPlatform("windows")]</c> or keep it out of the Windows build.</para>
+/// <para>To avoid platform-compatibility warnings (CA1416), on Android put <c>[SupportedOSPlatform("android31.0")]</c> on the Android part of your subclass
+/// (or under <c>#if ANDROID</c>), so iOS callers aren't flagged, and create it only after <c>OperatingSystem.IsAndroidVersionAtLeast(31)</c>.
+/// On Windows, mark it <c>[UnsupportedOSPlatform("windows")]</c> and create it under <c>#if !WINDOWS</c>, or leave it out of the Windows build.</para>
 /// <para>It changes only what the viewfinder shows. Photos, videos and the frames that <see cref="Views.CameraView.Scenario"/> analyzes stay unchanged.
 /// To give photos the same look, also set <see cref="Views.CameraView.PhotoEffect"/>.</para>
 /// <para>It runs next to a <see cref="Views.CameraView.Scenario"/>, so a view can scan barcodes while it shows a filtered preview.

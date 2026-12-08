@@ -79,21 +79,7 @@ public partial class CameraPreviewEffectTests
 	}
 
 	static Task<(int SurfaceViewCount, int TextureViewCount)> GetViewfinderSurfaceCountsAsync(PreviewView previewView) =>
-		InvokeOnMainThreadAsync(() => (CountDescendants<SurfaceView>(previewView), CountDescendants<TextureView>(previewView)));
-
-	static int CountDescendants<TView>(Android.Views.View view) where TView : Android.Views.View
-	{
-		var count = view is TView ? 1 : 0;
-		if (view is ViewGroup group)
-		{
-			for (var index = 0; index < group.ChildCount; index++)
-			{
-				count += CountDescendants<TView>(group.GetChildAt(index) ?? throw new InvalidOperationException("No child view."));
-			}
-		}
-
-		return count;
-	}
+		InvokeOnMainThreadAsync(() => (CameraManagerConnectionAndroidTests.CountDescendants<SurfaceView>(previewView), CameraManagerConnectionAndroidTests.CountDescendants<TextureView>(previewView)));
 
 	static async Task AssertInvalidationFromABackgroundThreadAsync(EffectRun run)
 	{

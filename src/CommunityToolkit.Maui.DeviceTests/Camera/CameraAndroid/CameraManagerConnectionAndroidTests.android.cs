@@ -101,7 +101,7 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 		Assert.Equal(PreviewView.ImplementationMode.Performance, mode);
 	}
 
-	static int CountDescendants<TView>(Android.Views.View view) where TView : Android.Views.View
+	internal static int CountDescendants<TView>(Android.Views.View view) where TView : Android.Views.View
 	{
 		var count = view is TView ? 1 : 0;
 		if (view is Android.Views.ViewGroup group)
