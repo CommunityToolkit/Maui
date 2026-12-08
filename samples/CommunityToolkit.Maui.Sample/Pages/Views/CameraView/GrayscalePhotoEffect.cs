@@ -3,7 +3,7 @@ using CommunityToolkit.Maui.Core;
 namespace CommunityToolkit.Maui.Sample.Pages.Views;
 
 // Immutable on purpose: the view reads PhotoEffect when a capture starts, so a new instance keeps each photo matched to the preview at the shutter
-sealed class GrayscalePhotoEffect : CameraPhotoEffect
+sealed partial class GrayscalePhotoEffect : CameraPhotoEffect
 {
 	public float Intensity { get; init; }
 
