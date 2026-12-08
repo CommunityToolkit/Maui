@@ -765,6 +765,49 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 	}
 
 	[Fact]
+	public async Task CaptureImage_GarbageCollectedBeforePhotoDelivery_ReturnsCapturedPhoto()
+	{
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var view = new CameraView();
+			var handler = CreateHandler<AppleNoConnectCameraViewHandler>(view);
+			// Like AVFoundation, the fake must not keep the delegate alive on the manager's behalf.
+			var submittedSource = new TaskCompletionSource<WeakReference<AVCapturePhotoCaptureDelegate>>(TaskCreationOptions.RunContinuationsAsynchronously);
+			var output = new FakePhotoOutput { OnCapture = (_, callback) => submittedSource.SetResult(new(callback)) };
+			new CameraManagerAccessor(handler.CameraManager).PhotoOutput = output;
+
+			try
+			{
+				var captureTask = view.CaptureImage(CancellationToken.None);
+				var delegateReference = await submittedSource.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+				await Task.Run(static () =>
+				{
+					GC.Collect();
+					GC.WaitForPendingFinalizers();
+					GC.Collect();
+				});
+
+				Assert.True(delegateReference.TryGetTarget(out var callback), "The photo delegate was collected before delivery.");
+				byte[] expected = [0xFF, 0xD8, 0xFF, 0xD9];
+				using var photo = new FakeCapturePhoto(() => NSData.FromArray(expected));
+				callback.DidFinishProcessingPhoto(output, photo, null);
+
+				using var stream = await captureTask.WaitAsync(TimeSpan.FromSeconds(5));
+				using var copy = new MemoryStream();
+				stream.CopyTo(copy);
+				AotSafeAssert.SequenceEqual(expected, copy.ToArray());
+			}
+			finally
+			{
+				DisconnectAndRelease(view);
+			}
+		});
+	}
+
+	[Fact]
 	public async Task CaptureImageReturnsThePhotoAndRaisesMediaCaptureFailedAndErrorOccurredOnceWhenBothTheMediaCapturedAndTheMediaCaptureFailedHandlersThrow()
 	{
 		SetupBuilder();
@@ -853,6 +896,45 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 
 			Assert.Equal("Capture failed", exception.Message);
 			DisconnectAndRelease(view);
+		});
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task CaptureImage_HandlerDisconnectsBeforeDelivery_CancelsWithoutRaisingMediaEvents(bool photoAlreadyProcessed)
+	{
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var view = new CameraView();
+			var handler = CreateHandler<AppleNoConnectCameraViewHandler>(view);
+			AVCapturePhotoCaptureDelegate? completion = null;
+			var output = new FakePhotoOutput { OnCapture = (_, callback) => completion = callback };
+			new CameraManagerAccessor(handler.CameraManager).PhotoOutput = output;
+			var recorder = new AppleMediaRecorder(view);
+
+			var capture = view.CaptureImage(CancellationToken.None);
+			Assert.NotNull(completion);
+			Assert.False(capture.IsCompleted);
+			using var photo = new FakeCapturePhoto(() => throw new InvalidOperationException("A disconnected camera must not read the photo."));
+			if (photoAlreadyProcessed)
+			{
+				completion.DidFinishProcessingPhoto(output, photo, null);
+			}
+
+			DisconnectAndRelease(view);
+
+			var cancellation = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => capture.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.True(cancellation.CancellationToken.IsCancellationRequested);
+			if (!photoAlreadyProcessed)
+			{
+				completion.DidFinishProcessingPhoto(output, photo, null);
+			}
+
+			Assert.Empty(recorder.Captured);
+			Assert.Empty(recorder.Failures);
 		});
 	}
 

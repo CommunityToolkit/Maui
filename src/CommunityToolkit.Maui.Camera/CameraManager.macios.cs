@@ -31,6 +31,7 @@ partial class CameraManager
 	AVCaptureVideoOrientation videoOrientation;
 	AVCaptureMovieFileOutput? videoOutput;
 	AVCaptureDeviceRotationCoordinator? rotationCoordinator;
+	AVCapturePhotoCaptureDelegateWrapper? photoCaptureDelegateWrapper;
 	AVCaptureMovieFileOutputRecordingDelegate? videoRecordingDelegate;
 	string? videoRecordingFileName;
 	VideoRecordingState? videoRecordingState;
@@ -55,6 +56,7 @@ partial class CameraManager
 		// released here (like on Android)
 		isDisposed = true;
 
+		photoCaptureDelegateWrapper?.CancelPendingCapture();
 		CleanupVideoRecordingResources();
 
 		captureSession?.StopRunning();
@@ -71,6 +73,9 @@ partial class CameraManager
 
 		photoOutput?.Dispose();
 		photoOutput = null;
+
+		photoCaptureDelegateWrapper?.Dispose();
+		photoCaptureDelegateWrapper = null;
 
 		// A view of an app's CameraViewHandler.PlatformViewFactory can outlive the manager, for example when the app reuses it, and must not keep
 		// a released preview in front of the next one
@@ -837,10 +842,17 @@ partial class CameraManager
 		}
 
 		var wrapper = new AVCapturePhotoCaptureDelegateWrapper();
+		photoCaptureDelegateWrapper = wrapper;
 
 		photoOutput.CapturePhoto(capturePhotoSettings, wrapper);
 
 		var result = await wrapper.Task.WaitAsync(token);
+		if (isDisposed)
+		{
+			// The native result may already be queued on the UI thread when the handler disconnects.
+			throw new OperationCanceledException(new CancellationToken(canceled: true));
+		}
+
 		if (result.Error is not null)
 		{
 			var failureReason = result.Error.LocalizedDescription;
@@ -935,10 +947,12 @@ partial class CameraManager
 
 	sealed class AVCapturePhotoCaptureDelegateWrapper : AVCapturePhotoCaptureDelegate
 	{
-		readonly TaskCompletionSource<CapturePhotoResult> taskCompletionSource = new();
+		readonly TaskCompletionSource<CapturePhotoResult> taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		public Task<CapturePhotoResult> Task =>
 			taskCompletionSource.Task;
+
+		public void CancelPendingCapture() => taskCompletionSource.TrySetCanceled(new CancellationToken(canceled: true));
 
 		public override void DidFinishProcessingPhoto(AVCapturePhotoOutput output, AVCapturePhoto photo, NSError? error)
 		{
