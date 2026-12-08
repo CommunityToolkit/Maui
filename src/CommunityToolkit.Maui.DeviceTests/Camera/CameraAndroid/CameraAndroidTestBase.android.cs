@@ -546,7 +546,6 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 		Assert.True(survivors.Count is 0, $"Expected every reference to be collected, but these are still alive after 20 seconds of garbage collections: {string.Join(", ", survivors)}.");
 	}
 
-	// White box on purpose: the tests assert the native objects that CameraManager holds in its private fields, never its flags.
 	protected static bool IsExecutorShutdown(IntPtr executor)
 	{
 		var type = JNIEnv.GetObjectClass(executor);
@@ -560,6 +559,7 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 		}
 	}
 
+	// White box on purpose: the tests assert the native objects that CameraManager holds in its private fields, never its flags.
 	protected static T? GetPrivateField<T>(object target, string name) =>
 		(T?)GetFieldInfo(target, name).GetValue(target);
 

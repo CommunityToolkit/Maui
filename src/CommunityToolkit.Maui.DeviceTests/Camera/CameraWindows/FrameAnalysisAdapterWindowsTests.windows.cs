@@ -101,7 +101,7 @@ public class FrameAnalysisAdapterWindowsTests
 		var frame = DeliverFrame(converted, sourceFormat, CameraFrameFormat.Gray8);
 		AotSafeAssert.Equal(CameraFrameFormat.Gray8, frame.Format);
 		AssertGeometry(frame, rowBytes: width);
-		Assert.All(frame.Rows.SelectMany(static row => row), value => Assert.InRange(value, 120, 136));
+		AotSafeAssert.All(frame.Rows.SelectMany(static row => row), value => Assert.InRange(value, 120, 136));
 	}
 
 	[Fact]
