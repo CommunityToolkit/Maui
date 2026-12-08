@@ -134,9 +134,11 @@ public partial class CameraPreviewEffectTests
 			await AssertHelpers.AssertEventually(() => secondMovieOutput.Recording && secondMovieOutput.RecordedDuration.Seconds > 0.3, timeout: 10000, message: "The second movie output did not start recording.");
 
 			await SetPreviewEffectAsync(run, null);
+			var hookCallsAfterRemoval = effect.HookCallCount;
 			await Task.Delay(500, run.Token);
 			Assert.True(HasEffectOutput(), "Removing the preview effect took its output out of the session while a video recorded.");
 			await AssertTheRecordingKeepsRunningAsync(secondMovieOutput, "the preview effect was removed");
+			Assert.Equal(hookCallsAfterRemoval, effect.HookCallCount);
 
 			await run.Manager.StopVideoRecording(run.Token);
 			await AssertHelpers.AssertEventually(() => !HasEffectOutput(), timeout: 5000, message: "The preview effect's output stayed in the session after the recording ended.");

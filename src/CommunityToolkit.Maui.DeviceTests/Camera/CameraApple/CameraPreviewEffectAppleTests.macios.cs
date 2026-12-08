@@ -182,6 +182,43 @@ public class CameraPreviewEffectAppleTests : CameraHandlerTestBase
 		});
 	}
 
+	[Fact]
+	public async Task AnEffectTurnedOnDuringARecordingWithoutAFrameAnalysisScenarioWaitsForTheRecordingToEnd()
+	{
+		await RunWithFakeSessionAsync((scope, session, previewView) =>
+		{
+			scope.Access.IsInitialized = true;
+			session.IsRunning = true;
+			scope.Access.VideoOutput = new AVCaptureMovieFileOutput();
+			var configurationsBefore = CountConfigurations(session);
+
+			scope.View.PreviewEffect = new TestPreviewEffect();
+			scope.Manager.UpdatePreviewEffect();
+
+			Assert.Equal(configurationsBefore, CountConfigurations(session));
+			Assert.Empty(session.Outputs);
+			Assert.Empty(previewView.Subviews.OfType<MTKView>());
+
+			CleanupVideoRecordingResources(scope.Manager, null);
+
+			Assert.IsType<AVCaptureVideoDataOutput>(Assert.Single(session.Outputs));
+			Assert.Single(previewView.Subviews.OfType<MTKView>());
+
+			scope.Access.VideoOutput = new AVCaptureMovieFileOutput();
+			var configurationsBeforeRemoval = CountConfigurations(session);
+			scope.View.PreviewEffect = null;
+			scope.Manager.UpdatePreviewEffect();
+
+			Assert.Equal(configurationsBeforeRemoval, CountConfigurations(session));
+			Assert.Single(session.Outputs);
+			Assert.Empty(previewView.Subviews.OfType<MTKView>());
+
+			CleanupVideoRecordingResources(scope.Manager, null);
+
+			Assert.Empty(session.Outputs);
+		});
+	}
+
 	static int CountConfigurations(FakeCaptureSession session) => session.Calls.Count(static call => call is "begin");
 
 	[Fact]
