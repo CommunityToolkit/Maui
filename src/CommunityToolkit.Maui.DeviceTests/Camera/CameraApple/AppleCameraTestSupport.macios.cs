@@ -107,18 +107,21 @@ static class AppleCameraEnvironment
 	public static async Task<IReadOnlyList<CameraInfo>> DiscoverCamerasThatCanRunAsync()
 	{
 		var cameras = await DiscoverCamerasAsync();
-#if MACCATALYST
 		return [.. cameras.Where(camera => !IsVirtualCamera(camera))];
+	}
+
+	public static bool IsVirtualCamera(CameraInfo camera)
+	{
+#if MACCATALYST
+		return camera.CaptureDevice?.WeakTransportType == virtualTransportType;
 #else
-		return cameras;
+		return false;
 #endif
 	}
 
 #if MACCATALYST
 	// kIOAudioDeviceTransportTypeVirtual ('virt'), the transport type of the OBS Virtual Camera
 	const int virtualTransportType = 0x76697274;
-
-	public static bool IsVirtualCamera(CameraInfo camera) => camera.CaptureDevice?.WeakTransportType == virtualTransportType;
 #endif
 }
 

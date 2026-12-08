@@ -517,6 +517,7 @@ sealed class FakeCaptureSession : AVCaptureSession
 {
 	readonly List<string> calls = [];
 	readonly List<AVCaptureInput> inputs = [];
+	readonly HashSet<AVCaptureInput> inputsWithARefusedFormat = new(ReferenceEqualityComparer.Instance);
 	readonly List<AVCaptureOutput> outputs = [];
 
 	public IReadOnlyList<string> Calls => calls;
@@ -582,6 +583,11 @@ sealed class FakeCaptureSession : AVCaptureSession
 		ThrowIfScriptedToFail("add-input");
 		Record("add-input");
 		inputs.Add(input);
+		if (RefusesTheFormatOf(input))
+		{
+			inputsWithARefusedFormat.Add(input);
+		}
+
 		ThrowIfItRefusesTheFormatOfAnInput();
 	}
 
@@ -592,6 +598,7 @@ sealed class FakeCaptureSession : AVCaptureSession
 		Record("remove-input");
 		RemovedInputs.Add(input);
 		inputs.Remove(input);
+		inputsWithARefusedFormat.Remove(input);
 	}
 
 	public override void AddOutput(AVCaptureOutput output)
@@ -630,6 +637,10 @@ sealed class FakeCaptureSession : AVCaptureSession
 	protected override void Dispose(bool disposing)
 	{
 		WasDisposed = true;
+		// -[AVCaptureSession dealloc] reads the inputs and outputs through these overrides, and a disposed wrapper left by a failed test
+		// can't be marshalled, so the app would abort instead of reporting the failure
+		inputs.RemoveAll(static input => input.Handle == NativeHandle.Zero);
+		outputs.RemoveAll(static output => output.Handle == NativeHandle.Zero);
 		base.Dispose(disposing);
 	}
 
@@ -641,7 +652,7 @@ sealed class FakeCaptureSession : AVCaptureSession
 
 	void ThrowIfItRefusesTheFormatOfAnInput()
 	{
-		if (inputs.Any(RefusesTheFormatOf))
+		if (inputs.Any(inputsWithARefusedFormat.Contains))
 		{
 			throw new ObjCException(new NSException("NSInvalidArgumentException", "*** -[AVCaptureDevice _setActiveFormat:resetVideoZoomFactorAndMinMaxFrameDurations:sessionPreset:] Unsupported format ((null)) - use -formats to discover valid formats", null));
 		}

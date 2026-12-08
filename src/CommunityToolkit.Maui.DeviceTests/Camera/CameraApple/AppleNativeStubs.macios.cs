@@ -268,7 +268,7 @@ sealed class AppleDeviceInputStub : IDisposable
 	public void Dispose() => replacement.Dispose();
 
 	// The created inputs are uninitialized native objects, so AVCaptureDeviceInput.Device must never be called on them
-	public AVCaptureDevice? DeviceOf(AVCaptureInput input)
+	public AVCaptureDevice? GetDevice(AVCaptureInput input)
 	{
 		lock (devices)
 		{

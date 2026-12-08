@@ -206,9 +206,19 @@ public class CameraManagerAppleCaptureTests : CameraHandlerTestBase
 				scope.PlatformView = scope.Manager.CreatePlatformView();
 				scope.View.SelectedCamera = camera;
 
-				var startFailure = await Record.ExceptionAsync(() => scope.Manager.StartCameraPreview(CancellationToken.None));
+				using var errorRecorder = new CameraErrorRecorder(scope.View);
+				await scope.Manager.StartCameraPreview(CancellationToken.None);
+				Exception? startFailure = errorRecorder.Errors switch
+				{
+					[] => null,
+					[var error] => error,
+					var errors => new AggregateException(errors)
+				};
 				var outcome = DescribeStartOutcome(scope, camera, startFailure);
-				startedCameraCount += startFailure is null && outcome is "OK" ? 1 : 0;
+				if (outcome is "OK")
+				{
+					startedCameraCount++;
+				}
 
 				scope.Manager.StopCameraPreview();
 				var disposeFailure = Record.Exception(scope.Manager.Dispose);
@@ -267,18 +277,9 @@ public class CameraManagerAppleCaptureTests : CameraHandlerTestBase
 			&& session.Inputs.Length is 0
 			&& !session.Running
 			&& scope.Access.IsInitialized
-			&& IsVirtualCamera(camera);
+			&& AppleCameraEnvironment.IsVirtualCamera(camera);
 
 		return isRefusedBySession ? "OK (refused)" : $"failed unexpectedly: {startFailure}";
-	}
-
-	static bool IsVirtualCamera(CameraInfo camera)
-	{
-#if MACCATALYST
-		return AppleCameraEnvironment.IsVirtualCamera(camera);
-#else
-		return false;
-#endif
 	}
 
 	[Fact]
