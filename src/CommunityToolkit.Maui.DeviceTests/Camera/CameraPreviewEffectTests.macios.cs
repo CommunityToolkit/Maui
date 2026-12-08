@@ -108,7 +108,7 @@ public partial class CameraPreviewEffectTests
 		await RunAsync(async run =>
 		{
 			using var recording = new MemoryStream();
-			await run.Manager.StartVideoRecording(recording, run.Token);
+			await StartVideoRecordingAsync(run, recording);
 			var movieOutput = new CameraManagerAccessor(run.Manager).VideoOutput ?? throw new InvalidOperationException("No movie output.");
 			await AssertHelpers.AssertEventually(() => movieOutput.Recording && movieOutput.RecordedDuration.Seconds > 0.3, timeout: 10000, message: "The movie output did not start recording.");
 
@@ -173,11 +173,34 @@ public partial class CameraPreviewEffectTests
 
 		await AttachAndRun<CameraViewHandler>(view, async handler =>
 		{
-			await view.OnLoadedAsync();
-			var access = new CameraManagerAccessor(handler.CameraManager);
-			await AssertHelpers.AssertEventually(() => access.CaptureSession?.Running is true, timeout: 20000, message: "The handler did not start the camera session.");
-			await verifyEffect(new EffectRun(handler.CameraManager, view, reports, timeout.Token) { PlatformView = handler.PlatformView });
+			try
+			{
+				await view.OnLoadedAsync();
+				var access = new CameraManagerAccessor(handler.CameraManager);
+				// Running turns true before startRunning returns, and AVFoundation drops a configuration committed while it still starts the session
+				await AssertHelpers.AssertEventually(() => access.IsInitialized && access.CaptureSession?.Running is true, timeout: 20000, message: "The handler did not start the camera session.");
+				await verifyEffect(new EffectRun(handler.CameraManager, view, reports, timeout.Token) { PlatformView = handler.PlatformView });
+			}
+			finally
+			{
+				// AttachAndRun doesn't disconnect the handler, and a session left running takes the camera back from the next test's session
+				await InvokeOnMainThreadAsync(() => ((IElementHandler)handler).DisconnectHandler());
+			}
 		});
+	}
+
+	static async Task StartVideoRecordingAsync(EffectRun run, Stream recording)
+	{
+		using var startTimeout = CancellationTokenSource.CreateLinkedTokenSource(run.Token);
+		startTimeout.CancelAfter(TimeSpan.FromSeconds(15));
+		try
+		{
+			await run.Manager.StartVideoRecording(recording, startTimeout.Token);
+		}
+		catch (OperationCanceledException) when (!run.Token.IsCancellationRequested)
+		{
+			throw new Xunit.Sdk.XunitException("AVFoundation never reported the start of the recording.");
+		}
 	}
 
 	// The handler's mapper starts the new effect as soon as the property changes
