@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:CommunityToolkit.Maui.UnitTests.Primitives.BindablePropertyGenerators.DeclaredFields"
+             x:Class="CommunityToolkit.Maui.UnitTests.Primitives.BindablePropertyGenerators.DeclaredFields.DeclaredFieldRegularPage"
+             x:DataType="local:DeclaredFieldViewModel">
+    <ContentPage.Resources>
+        <x:String x:Key="CaptionText">from resource</x:String>
+        <x:Int32 x:Key="LevelValue">13</x:Int32>
+        <Style x:Key="LevelStyle" TargetType="local:DeclaredFieldBadge">
+            <Setter Property="Level" Value="5" />
+        </Style>
+    </ContentPage.Resources>
+
+    <VerticalStackLayout>
+        <local:DeclaredFieldBadge x:Name="LiteralBadge" x:FieldModifier="public" Level="3" Caption="literal" />
+        <local:DeclaredFieldBadge x:Name="BindingBadge" x:FieldModifier="public" Level="{Binding Number}" />
+        <local:DeclaredFieldBadge x:Name="StyleBadge" x:FieldModifier="public" Style="{StaticResource LevelStyle}" />
+        <local:DeclaredFieldBadge x:Name="DynamicCaptionBadge" x:FieldModifier="public" Caption="{DynamicResource CaptionText}" />
+        <local:DeclaredFieldBadge x:Name="DynamicLevelBadge" x:FieldModifier="public" Level="{DynamicResource LevelValue}" />
+        <local:DeclaredFieldBadge x:Name="VisualStateBadge" x:FieldModifier="public">
+            <VisualStateManager.VisualStateGroups>
+                <VisualStateGroup x:Name="States">
+                    <VisualState x:Name="Active">
+                        <VisualState.Setters>
+                            <Setter Property="Level" Value="7" />
+                        </VisualState.Setters>
+                    </VisualState>
+                </VisualStateGroup>
+            </VisualStateManager.VisualStateGroups>
+        </local:DeclaredFieldBadge>
+        <local:DeclaredFieldBadge x:Name="DataTriggerBadge" x:FieldModifier="public">
+            <local:DeclaredFieldBadge.Triggers>
+                <DataTrigger TargetType="local:DeclaredFieldBadge" Binding="{Binding Flag}" Value="True">
+                    <Setter Property="Level" Value="9" />
+                </DataTrigger>
+            </local:DeclaredFieldBadge.Triggers>
+        </local:DeclaredFieldBadge>
+        <Label x:Name="StaticLabel" x:FieldModifier="public" BindingContext="{x:Static local:DeclaredFieldBadge.LevelProperty}" />
+        <local:DeclaredFieldProbe x:Name="StaticProbe" x:FieldModifier="public" Target="{x:Static local:DeclaredFieldBadge.LevelProperty}" />
+        <local:DeclaredFieldFactoryBadge x:Name="FactoryDynamicBadge" x:FieldModifier="public" Caption="{DynamicResource CaptionText}" />
+        <local:DeclaredFieldFactoryBadge x:Name="FactoryVisualStateBadge" x:FieldModifier="public">
+            <VisualStateManager.VisualStateGroups>
+                <VisualStateGroup x:Name="FactoryStates">
+                    <VisualState x:Name="Active">
+                        <VisualState.Setters>
+                            <Setter Property="Level" Value="7" />
+                        </VisualState.Setters>
+                    </VisualState>
+                </VisualStateGroup>
+            </VisualStateManager.VisualStateGroups>
+        </local:DeclaredFieldFactoryBadge>
+        <local:DeclaredFieldScore x:Name="ScoreBadge" x:FieldModifier="public" Score="{Binding Score, Mode=OneWayToSource}" />
+        <Label x:Name="ScoreStaticLabel" x:FieldModifier="public" BindingContext="{x:Static local:DeclaredFieldScore.ScoreProperty}" />
+        <local:DeclaredFieldFactoryScore x:Name="FactoryScoreBadge" x:FieldModifier="public" />
+        <local:DeclaredFieldMixedHost x:Name="MixedHost" x:FieldModifier="public" local:DeclaredFieldMixedHost.Rating="4" Caption="{DynamicResource CaptionText}" />
+    </VerticalStackLayout>
+</ContentPage>
