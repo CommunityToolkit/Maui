@@ -96,7 +96,49 @@ public partial class CameraPreviewEffectTests
 		});
 	}
 
-	async Task RunAsync(Func<EffectRun, Task> verifyEffect, Action<RecordingPreviewEffect>? configureEffect = null, Action<AnalyzingScenario>? configureScenario = null, PlatformCameraScenario? platformScenario = null)
+	[Fact]
+	public async Task ChangingThePreviewEffectWithoutAScenarioWhileRecordingKeepsTheRecordingRunning()
+	{
+		var microphoneStatus = AVCaptureDevice.GetAuthorizationStatus(AVAuthorizationMediaType.Audio);
+		DeviceTestCapabilities.Require(DeviceTestCapabilities.MicrophonePermission, microphoneStatus is AVAuthorizationStatus.Authorized,
+			"Needs microphone permission to record without a prompt.");
+		var pausesTheEffect = OperatingSystem.IsIOS() && !OperatingSystem.IsIOSVersionAtLeast(16);
+		Skip.If(pausesTheEffect, "iOS 15 pauses the preview effect while a video records.");
+
+		await RunAsync(async run =>
+		{
+			using var recording = new MemoryStream();
+			await run.Manager.StartVideoRecording(recording, run.Token);
+			var movieOutput = new CameraManagerAccessor(run.Manager).VideoOutput ?? throw new InvalidOperationException("No movie output.");
+			await AssertHelpers.AssertEventually(() => movieOutput.Recording && movieOutput.RecordedDuration.Seconds > 0.3, timeout: 10000, message: "The movie output did not start recording.");
+
+			var effect = new RecordingPreviewEffect();
+			await SetPreviewEffectAsync(run, effect);
+			await WaitUntilAsync(() => effect.HookCallCount > 0, "The preview effect never rendered a frame.", TimeSpan.FromSeconds(10), run.Token);
+			await AssertTheRecordingKeepsRunningAsync(movieOutput, "the preview effect was set");
+
+			await SetPreviewEffectAsync(run, null);
+			await Task.Delay(500, run.Token);
+			await AssertTheRecordingKeepsRunningAsync(movieOutput, "the preview effect was removed");
+
+			await run.Manager.StopVideoRecording(run.Token);
+
+			Assert.Empty(run.Reports.Snapshot());
+			Assert.True(recording.Length > 100);
+			AotSafeAssert.SequenceEqual("ftyp"u8.ToArray(), recording.ToArray().AsSpan(4, 4).ToArray());
+		}, startsWithEffectAndScenario: false);
+	}
+
+	static async Task AssertTheRecordingKeepsRunningAsync(AVCaptureMovieFileOutput movieOutput, string cause)
+	{
+		var durationBefore = movieOutput.RecordedDuration.Seconds;
+		await Task.Delay(500);
+
+		Assert.True(movieOutput.Recording, $"AVFoundation finished the recording after {cause}.");
+		Assert.True(movieOutput.RecordedDuration.Seconds > durationBefore, $"The recording stopped growing after {cause}.");
+	}
+
+	async Task RunAsync(Func<EffectRun, Task> verifyEffect, Action<RecordingPreviewEffect>? configureEffect = null, Action<AnalyzingScenario>? configureScenario = null, PlatformCameraScenario? platformScenario = null, bool startsWithEffectAndScenario = true)
 	{
 		await AppleCameraEnvironment.SkipUnlessCaptureSessionsStartPromptlyAsync();
 		DeviceTestCapabilities.Require(DeviceTestCapabilities.Camera, AppleCameraEnvironment.HasVideoCaptureDevice, $"Needs a camera ({AppleCameraEnvironment.DescribeCameraAccess()}).");
@@ -120,7 +162,13 @@ public partial class CameraPreviewEffectTests
 			scenario = analyzingScenario;
 		}
 
-		var view = new CameraView { WidthRequest = 320, HeightRequest = 240, Scenario = scenario, PreviewEffect = effect };
+		var view = new CameraView { WidthRequest = 320, HeightRequest = 240 };
+		if (startsWithEffectAndScenario)
+		{
+			view.Scenario = scenario;
+			view.PreviewEffect = effect;
+		}
+
 		view.ErrorOccurred += reports.Record;
 
 		await AttachAndRun<CameraViewHandler>(view, async handler =>

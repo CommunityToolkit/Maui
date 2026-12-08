@@ -44,6 +44,18 @@ public class CameraAppleUserInteractionTests : CameraHandlerTestBase
 
 	[Fact]
 	[Category(TestCategory.RequiresUserInteraction)]
+	public async Task AllowingTheMicrophonePromptLetsTheCameraRecordAudio()
+	{
+		Skip.If(AVCaptureDevice.GetDefaultDevice(AVMediaTypes.Audio) is null, "Needs an audio capture device.");
+
+		var isGranted = await AVCaptureDevice.RequestAccessForMediaTypeAsync(AVAuthorizationMediaType.Audio);
+
+		Assert.True(isGranted, "The microphone permission was denied in the prompt; allow it so that the recording tests can run.");
+		Assert.Equal(AVAuthorizationStatus.Authorized, AVCaptureDevice.GetAuthorizationStatus(AVAuthorizationMediaType.Audio));
+	}
+
+	[Fact]
+	[Category(TestCategory.RequiresUserInteraction)]
 	public async Task DenyingTheCameraPromptMakesStartVideoRecordingThrowCameraException()
 	{
 		Skip.IfNot(AppleCameraEnvironment.HasVideoCaptureDevice, $"Needs a camera ({AppleCameraEnvironment.DescribeCameraAccess()}).");
