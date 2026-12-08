@@ -74,6 +74,79 @@ public class FrameAnalysisAdapterWindowsTests
 		Assert.False(wasDelivered);
 	}
 
+	[Theory]
+	[InlineData(BitmapPixelFormat.Bgra8, CameraFrameFormat.Gray8)]
+	[InlineData(BitmapPixelFormat.Bgra8, CameraFrameFormat.Bgra8888)]
+	[InlineData(BitmapPixelFormat.Nv12, CameraFrameFormat.Gray8)]
+	public void ReadableBitmapNeedsNoConversion(BitmapPixelFormat pixelFormat, CameraFrameFormat analysisFormat)
+	{
+		using var bitmap = CreateBitmap(pixelFormat, new byte[GetBitmapLength(pixelFormat)]);
+
+		using var converted = FrameAnalysisAdapter.ConvertToBgra8IfUnreadable(bitmap, analysisFormat);
+
+		Assert.Null(converted);
+	}
+
+	[Fact]
+	public void Yuy2BitmapIsConvertedToBgra8AndDeliveredAsGray8()
+	{
+		using var bitmap = CreateBitmap(BitmapPixelFormat.Yuy2, CreateYuy2Pixels(luma: 128));
+
+		using var converted = FrameAnalysisAdapter.ConvertToBgra8IfUnreadable(bitmap, CameraFrameFormat.Gray8);
+
+		Assert.NotNull(converted);
+		AotSafeAssert.Equal(BitmapPixelFormat.Bgra8, converted.BitmapPixelFormat);
+		var sourceFormat = FrameAnalysisAdapter.GetSourceFormat(converted.BitmapPixelFormat, CameraFrameFormat.Gray8);
+		AotSafeAssert.Equal(CameraFrameFormat.Bgra8888, sourceFormat);
+		var frame = DeliverFrame(converted, sourceFormat, CameraFrameFormat.Gray8);
+		AotSafeAssert.Equal(CameraFrameFormat.Gray8, frame.Format);
+		AssertGeometry(frame, rowBytes: width);
+		AotSafeAssert.All(frame.Rows.SelectMany(static row => row), value => Assert.InRange(value, 120, 136));
+	}
+
+	[Fact]
+	public void Nv12BitmapIsConvertedToBgra8AndDeliveredAsBgra8888()
+	{
+		byte[] nv12 = [.. Enumerable.Repeat((byte)128, width * height), .. Enumerable.Repeat((byte)128, width * height / 2)];
+		using var bitmap = CreateBitmap(BitmapPixelFormat.Nv12, nv12);
+
+		using var converted = FrameAnalysisAdapter.ConvertToBgra8IfUnreadable(bitmap, CameraFrameFormat.Bgra8888);
+
+		Assert.NotNull(converted);
+		AotSafeAssert.Equal(BitmapPixelFormat.Bgra8, converted.BitmapPixelFormat);
+		var sourceFormat = FrameAnalysisAdapter.GetSourceFormat(converted.BitmapPixelFormat, CameraFrameFormat.Bgra8888);
+		AotSafeAssert.Equal(CameraFrameFormat.Bgra8888, sourceFormat);
+		var frame = DeliverFrame(converted, sourceFormat, CameraFrameFormat.Bgra8888);
+		AotSafeAssert.Equal(CameraFrameFormat.Bgra8888, frame.Format);
+		AssertGeometry(frame, rowBytes: width * 4);
+	}
+
+	[Theory]
+	[InlineData(BitmapPixelFormat.Bgra8, CameraFrameFormat.Gray8, CameraFrameFormat.Bgra8888)]
+	[InlineData(BitmapPixelFormat.Nv12, CameraFrameFormat.Gray8, CameraFrameFormat.Gray8)]
+	[InlineData(BitmapPixelFormat.Nv12, CameraFrameFormat.Bgra8888, CameraFrameFormat.Unknown)]
+	[InlineData(BitmapPixelFormat.Yuy2, CameraFrameFormat.Gray8, CameraFrameFormat.Unknown)]
+	public void SourceFormatFollowsThePixelFormatAndTheAnalysisFormat(BitmapPixelFormat pixelFormat, CameraFrameFormat analysisFormat, CameraFrameFormat expected)
+		=> AotSafeAssert.Equal(expected, FrameAnalysisAdapter.GetSourceFormat(pixelFormat, analysisFormat));
+
+	static int GetBitmapLength(BitmapPixelFormat pixelFormat) => pixelFormat switch
+	{
+		BitmapPixelFormat.Bgra8 => width * height * 4,
+		_ => width * height * 3 / 2
+	};
+
+	static byte[] CreateYuy2Pixels(byte luma)
+	{
+		var pixels = new byte[width * height * 2];
+		for (var index = 0; index < pixels.Length; index += 2)
+		{
+			pixels[index] = luma;
+			pixels[index + 1] = 128;
+		}
+
+		return pixels;
+	}
+
 	static SoftwareBitmap CreateBitmap(BitmapPixelFormat pixelFormat, byte[] bytes)
 	{
 		var bitmap = new SoftwareBitmap(pixelFormat, width, height, BitmapAlphaMode.Ignore);

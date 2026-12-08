@@ -18,6 +18,8 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 	TimeSpan lastTimestamp;
 	int processing;
 	int stopped;
+	FrameReceiver? receiveFrame;
+	Func<bool>? hasStopped;
 
 	public static async Task<FrameAnalysisAdapter> StartAsync(MediaCapture capture, MediaFrameSource source, FrameAnalysisCameraScenario processor, CameraScenarioFailureReporter failureReporter, CancellationToken token)
 	{
@@ -81,14 +83,7 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 
 	static async Task DisposeLateReaderAsync(Task<MediaFrameReader> creationTask)
 	{
-		try
-		{
-			using var reader = await creationTask.ConfigureAwait(false);
-		}
-		catch (Exception exception)
-		{
-			Trace.TraceWarning($"Unable to release a canceled camera frame reader: {exception}");
-		}
+		using var reader = await creationTask.ConfigureAwait(false);
 	}
 
 	public void Dispose()
@@ -101,19 +96,12 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 
 	async Task DisposeAfterStartupAsync(Task<MediaFrameReaderStartStatus> startTask)
 	{
-		try
+		if (TryStopFrameDelivery())
 		{
-			if (TryStopFrameDelivery())
+			using (reader)
 			{
-				using (reader)
-				{
-					await startTask.ConfigureAwait(false);
-				}
+				await startTask.ConfigureAwait(false);
 			}
-		}
-		catch (Exception exception)
-		{
-			Trace.TraceWarning($"Unable to release a canceled camera frame reader: {exception}");
 		}
 	}
 
@@ -148,25 +136,18 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 			var frameTimestamp = GetFrameTimestamp(frame.SystemRelativeTime, receivedTimestamp);
 
 			// A recording switches the shared source to its largest format, and a reader created without an output subtype passes that format through.
-			using var convertedBitmap = IsReadable(receivedBitmap.BitmapPixelFormat)
-				? null
-				: SoftwareBitmap.Convert(receivedBitmap, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+			using var convertedBitmap = ConvertToBgra8IfUnreadable(receivedBitmap, format);
 			var bitmap = convertedBitmap ?? receivedBitmap;
 
 			var pixelFormat = bitmap.BitmapPixelFormat;
-			var sourceFormat = pixelFormat switch
-			{
-				BitmapPixelFormat.Bgra8 => CameraFrameFormat.Bgra8888,
-				BitmapPixelFormat.Nv12 or BitmapPixelFormat.Gray8 when format is CameraFrameFormat.Gray8 => CameraFrameFormat.Gray8,
-				_ => CameraFrameFormat.Unknown
-			};
+			var sourceFormat = GetSourceFormat(pixelFormat, format);
 			if (sourceFormat is CameraFrameFormat.Unknown)
 			{
 				ReportFrameFailure(new CameraException($"Camera delivered {pixelFormat}, which cannot be used for {format} analysis."));
 				return;
 			}
 
-			TryDeliverFrame(bitmap, sourceFormat, format, frameTimestamp, ref grayscale, frameToReceive => processor.ProcessFrame(frameToReceive, failureReporter), () => Volatile.Read(ref stopped) != 0);
+			TryDeliverFrame(bitmap, sourceFormat, format, frameTimestamp, ref grayscale, receiveFrame ??= ReceiveFrame, hasStopped ??= HasStopped);
 		}
 		catch (Exception exception)
 		{
@@ -177,6 +158,10 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 			Volatile.Write(ref processing, 0);
 		}
 	}
+
+	void ReceiveFrame(CameraFrame frame) => processor.ProcessFrame(frame, failureReporter);
+
+	bool HasStopped() => Volatile.Read(ref stopped) != 0;
 
 	internal delegate void FrameReceiver(CameraFrame frame);
 
@@ -233,10 +218,22 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 		}
 	}
 
-	bool IsReadable(BitmapPixelFormat pixelFormat) => pixelFormat switch
+	internal static SoftwareBitmap? ConvertToBgra8IfUnreadable(SoftwareBitmap bitmap, CameraFrameFormat analysisFormat)
+		=> IsReadable(bitmap.BitmapPixelFormat, analysisFormat)
+			? null
+			: SoftwareBitmap.Convert(bitmap, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+
+	internal static CameraFrameFormat GetSourceFormat(BitmapPixelFormat pixelFormat, CameraFrameFormat analysisFormat) => pixelFormat switch
+	{
+		BitmapPixelFormat.Bgra8 => CameraFrameFormat.Bgra8888,
+		BitmapPixelFormat.Nv12 or BitmapPixelFormat.Gray8 when analysisFormat is CameraFrameFormat.Gray8 => CameraFrameFormat.Gray8,
+		_ => CameraFrameFormat.Unknown
+	};
+
+	static bool IsReadable(BitmapPixelFormat pixelFormat, CameraFrameFormat analysisFormat) => pixelFormat switch
 	{
 		BitmapPixelFormat.Bgra8 => true,
-		BitmapPixelFormat.Nv12 or BitmapPixelFormat.Gray8 => format is CameraFrameFormat.Gray8,
+		BitmapPixelFormat.Nv12 or BitmapPixelFormat.Gray8 => analysisFormat is CameraFrameFormat.Gray8,
 		_ => false
 	};
 

@@ -166,7 +166,21 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 			var (manager, scenario, token) = (run.Manager, run.Scenario, run.Token);
 			await scenario.FrameTask.WaitAsync(token);
 
-			manager.Dispose();
+			var executor = GetPrivateField<Java.Lang.Object>(manager, "frameAnalysisExecutor")!;
+			// A global reference of the test keeps the Java executor reachable after Dispose released the managed peer.
+			var reference = Android.Runtime.JNIEnv.NewGlobalRef(executor.Handle);
+			try
+			{
+				Assert.False(IsExecutorShutdown(reference));
+
+				manager.Dispose();
+
+				Assert.True(IsExecutorShutdown(reference), "Dispose left the frame analysis executor running: its Java thread lives on.");
+			}
+			finally
+			{
+				Android.Runtime.JNIEnv.DeleteGlobalRef(reference);
+			}
 
 			Assert.Equal(1, scenario.DetachCount);
 			Assert.Null(GetPrivateField<Java.Util.Concurrent.IExecutorService>(manager, "frameAnalysisExecutor"));
