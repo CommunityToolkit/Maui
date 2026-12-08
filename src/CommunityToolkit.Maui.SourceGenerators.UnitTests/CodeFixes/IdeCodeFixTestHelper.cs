@@ -72,13 +72,7 @@ static class IdeCodeFixTestHelper
 		where TCodeFix : CodeFixProvider, new()
 	{
 		var references = (await TestReferenceAssemblies.Current.ResolveAsync(LanguageNames.CSharp, cancellationToken)).ToList();
-		references.Add(MetadataReference.CreateFromFile(typeof(Microsoft.Maui.Controls.BindableObject).Assembly.Location));
-		references.Add(MetadataReference.CreateFromFile(typeof(Microsoft.Maui.Controls.BindingMode).Assembly.Location));
-		references.Add(MetadataReference.CreateFromFile(typeof(Microsoft.Maui.FlowDirection).Assembly.Location));
-		references.Add(MetadataReference.CreateFromFile(typeof(Microsoft.Maui.Graphics.Color).Assembly.Location));
-		references.Add(MetadataReference.CreateFromFile(typeof(AccessModifier).Assembly.Location));
-		references.Add(MetadataReference.CreateFromFile(typeof(BindablePropertyAttribute).Assembly.Location));
-		references.Add(MetadataReference.CreateFromFile(typeof(AttachedBindablePropertyAttribute<>).Assembly.Location));
+		references.AddRange([SharedMetadataReferences.MauiControls, SharedMetadataReferences.MauiCore, SharedMetadataReferences.MauiGraphics, SharedMetadataReferences.CommunityToolkitMaui]);
 
 		using var workspace = new AdhocWorkspace();
 		var projectId = ProjectId.CreateNewId();
