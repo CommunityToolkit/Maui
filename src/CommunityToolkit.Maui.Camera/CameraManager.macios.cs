@@ -419,7 +419,7 @@ partial class CameraManager
 	{
 		pendingAttachFailure = null;
 		var scenario = cameraView.Scenario;
-		if (scenario is not (FrameAnalysisCameraScenario or PlatformCameraScenario) || cameraView.SelectedCamera is not CameraInfo camera)
+		if (scenario is not (FrameAnalysisCameraScenario or PlatformCameraScenario or PreviewEffectCameraScenario) || cameraView.SelectedCamera is not CameraInfo camera)
 		{
 			return;
 		}
@@ -428,9 +428,12 @@ partial class CameraManager
 		scenarioFailureReporter = failureReporter;
 		try
 		{
-			activeScenario = scenario is FrameAnalysisCameraScenario processor
-				? new FrameAnalysisAdapter(processor, failureReporter, GetHorizonLevelRotationAngle)
-				: (PlatformCameraScenario)scenario;
+			activeScenario = scenario switch
+			{
+				FrameAnalysisCameraScenario processor => new FrameAnalysisAdapter(processor, failureReporter, GetHorizonLevelRotationAngle),
+				PreviewEffectCameraScenario previewEffect => new PreviewEffectAdapter(previewEffect, failureReporter, previewView ?? throw new CameraException("The camera has no preview view."), () => videoOrientation),
+				_ => (PlatformCameraScenario)scenario
+			};
 			var output = activeScenario.CreateCaptureOutputForSession(new PlatformCameraSession(camera));
 			if (videoOutput is not null && IsAnalysisIncompatibleWithRecording(output))
 			{
@@ -1090,15 +1093,7 @@ partial class CameraManager
 	{
 		videoOrientation = GetVideoOrientation();
 		previewView?.UpdatePreviewVideoOrientation(videoOrientation);
-		UpdateLiveEffectOrientation();
-	}
-
-	void UpdateLiveEffectOrientation()
-	{
-		if (activeScenario is LiveEffectPreview liveEffect)
-		{
-			liveEffect.UpdateConnection(videoOrientation, captureDevice?.Position is AVCaptureDevicePosition.Front);
-		}
+		(activeScenario as PreviewEffectAdapter)?.UpdateConnection(videoOrientation);
 	}
 
 	sealed class AVCapturePhotoCaptureDelegateWrapper : AVCapturePhotoCaptureDelegate

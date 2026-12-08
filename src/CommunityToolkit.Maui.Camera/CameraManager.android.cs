@@ -76,7 +76,8 @@ partial class CameraManager
 	readonly SemaphoreSlim cameraPreviewSemaphoreSlim = new(1, 1);
 
 	NativePlatformCameraPreviewView? previewView;
-	IDisposable? liveEffectPreview;
+	PreviewEffectAdapter? previewEffectAdapter;
+	PreviewEffectCameraScenario? attachedPreviewEffectScenario;
 	IExecutorService? cameraExecutor;
 	IExecutorService? frameAnalysisExecutor;
 	PlatformCameraScenario? activeScenario;
@@ -519,7 +520,16 @@ partial class CameraManager
 			return;
 		}
 
-		BindSession(sessionMode ?? currentSessionMode, cameraSelector, selectedCamera);
+		try
+		{
+			BindSession(sessionMode ?? currentSessionMode, cameraSelector, selectedCamera);
+		}
+		catch
+		{
+			// A failed bind must not leave the viewfinder in the effect's TextureView mode until the next unbind
+			DetachScenario();
+			throw;
+		}
 	}
 
 	void BindSession(CaptureSessionMode sessionMode, CameraSelector cameraSelector, CameraInfo selectedCamera)
@@ -534,17 +544,33 @@ partial class CameraManager
 			if (videoCapture is not null)
 			{
 				UnbindUseCases();
-				AttachLiveEffectPreview();
-				OnCameraBound(BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture, videoCapture));
+				var provider = processCameraProvider;
+				var preview = cameraPreview;
+				var capture = imageCapture;
+				var recorder = videoCapture;
+				void BindVideoCamera() => OnCameraBound(BindCamera(provider, cameraSelector, preview, capture, recorder));
+				if (cameraView.Scenario is PreviewEffectCameraScenario videoPreviewEffect)
+				{
+					BindWithPreviewEffect(videoPreviewEffect, BindVideoCamera);
+				}
+				else
+				{
+					BindVideoCamera();
+				}
 			}
 			return;
 		}
 
 		UnbindUseCases();
-		AttachLiveEffectPreview();
 		var scenario = cameraView.Scenario;
 		CameraScenarioFailureReporter? attachFailureReporter = null;
 		System.Exception? attachFailure = null;
+
+		if (scenario is PreviewEffectCameraScenario previewEffect)
+		{
+			BindWithPreviewEffect(previewEffect, () => OnCameraBound(BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture)));
+			return;
+		}
 
 		// CameraX cannot guarantee a session with preview, still capture, video and analysis together.
 		if (scenario is FrameAnalysisCameraScenario or PlatformCameraScenario)
@@ -588,39 +614,60 @@ partial class CameraManager
 		}
 	}
 
-	void AttachLiveEffectPreview()
+	// The viewfinder keeps its effect while recording, so the video session binds through here as well
+	void BindWithPreviewEffect(PreviewEffectCameraScenario previewEffect, Action bindCamera)
 	{
-		if (cameraView.Scenario is not LiveCameraEffectScenario scenario)
-		{
-			return;
-		}
-
-		if (!OperatingSystem.IsAndroidVersionAtLeast(31) || isPreviewViewOfTheApp || previewView is null)
-		{
-			cameraView.OnErrorOccurred(new CameraException("Live camera effects require Android 12 or later and the default camera viewfinder."));
-			return;
-		}
-
+		var failureReporter = new CameraScenarioFailureReporter(previewEffect, cameraView.ReportScenarioFailure);
+		scenarioFailureReporter = failureReporter;
+		System.Exception? failure = null;
 		try
 		{
-			liveEffectPreview = new LiveEffectPreview(previewView, scenario, cameraView.OnErrorOccurred);
-			cameraPreview?.SetSurfaceProvider(cameraExecutor, previewView.SurfaceProvider);
+			previewEffectAdapter = CreatePreviewEffectAdapter(previewEffect, failureReporter);
+			cameraPreview?.SetSurfaceProvider(cameraExecutor, previewView?.SurfaceProvider);
 		}
 		catch (System.Exception exception)
 		{
-			DetachLiveEffectPreview();
-			cameraView.OnErrorOccurred(exception);
+			DetachScenario();
+			failure = exception;
+		}
+
+		bindCamera();
+
+		if (failure is null)
+		{
+			try
+			{
+				attachedPreviewEffectScenario = previewEffect;
+				previewEffect.AttachToSession();
+			}
+			catch (System.Exception exception)
+			{
+				DetachScenario();
+				failure = exception;
+			}
+		}
+
+		if (failure is not null)
+		{
+			Trace.TraceWarning($"The preview effect is unavailable for this session: {failure}");
+			// An ErrorOccurred handler can stop the preview, which must not be undone by the bind that this report follows
+			failureReporter.ReportAttachFailure(failure);
 		}
 	}
 
-	void DetachLiveEffectPreview()
+	PreviewEffectAdapter CreatePreviewEffectAdapter(PreviewEffectCameraScenario previewEffect, CameraScenarioFailureReporter failureReporter)
 	{
-		if (liveEffectPreview is IDisposable previewEffect)
+		if (!OperatingSystem.IsAndroidVersionAtLeast(31))
 		{
-			liveEffectPreview = null;
-			previewEffect.Dispose();
-			cameraPreview?.SetSurfaceProvider(cameraExecutor, previewView?.SurfaceProvider);
+			throw new PlatformNotSupportedException("Preview effects need Android 12 (API 31) or later.");
 		}
+
+		if (isPreviewViewOfTheApp || previewView is null)
+		{
+			throw new CameraException("Preview effects need the CameraView's own viewfinder; a PlatformViewFactory view can't show them.");
+		}
+
+		return new PreviewEffectAdapter(previewView, previewEffect, failureReporter);
 	}
 
 	void DetachScenario()
@@ -629,14 +676,22 @@ partial class CameraManager
 		scenarioFailureReporter = null;
 		failureReporter?.StopReportingFrameFailures();
 
+		if (OperatingSystem.IsAndroidVersionAtLeast(31) && previewEffectAdapter is not null)
+		{
+			previewEffectAdapter.Dispose();
+			previewEffectAdapter = null;
+			cameraPreview?.SetSurfaceProvider(cameraExecutor, previewView?.SurfaceProvider);
+		}
+
 		if (scenarioUseCase is not null)
 		{
 			processCameraProvider?.Unbind(scenarioUseCase);
 			scenarioUseCase = null;
 		}
 
-		var scenario = activeScenario;
+		CameraScenario? scenario = (CameraScenario?)activeScenario ?? attachedPreviewEffectScenario;
 		activeScenario = null;
+		attachedPreviewEffectScenario = null;
 		try
 		{
 			scenario?.DetachFromSession();
@@ -729,7 +784,6 @@ partial class CameraManager
 	{
 		UseCase[] useCases = [.. new UseCase?[] { cameraPreview, imageCapture, videoCapture }.OfType<UseCase>()];
 		processCameraProvider?.Unbind(useCases);
-		DetachLiveEffectPreview();
 		DetachScenario();
 	}
 

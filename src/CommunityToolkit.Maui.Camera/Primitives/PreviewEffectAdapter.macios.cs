@@ -11,67 +11,94 @@ using UIKit;
 
 namespace CommunityToolkit.Maui.Core;
 
-sealed class LiveEffectPreview : PlatformCameraScenario
+sealed class PreviewEffectAdapter(
+	PreviewEffectCameraScenario scenario,
+	CameraScenarioFailureReporter failureReporter,
+	UIView host,
+	Func<AVCaptureVideoOrientation> getVideoOrientation) : PlatformCameraScenario, IDisposable
 {
-	readonly AVCaptureVideoDataOutput output = new() { AlwaysDiscardsLateVideoFrames = true };
-	readonly DispatchQueue captureQueue = new("CommunityToolkit.Maui.Camera.LiveEffectPreview");
-	readonly FrameReceiver receiver = new();
-	readonly UIView host;
-	readonly MTKView view;
-	readonly Renderer renderer;
+	AVCaptureVideoDataOutput? output;
+	DispatchQueue? captureQueue;
+	FrameReceiver? receiver;
+	MTKView? view;
+	Renderer? renderer;
+	bool isFrontCamera;
 
-	public LiveEffectPreview(UIView host, LiveCameraEffectScenario scenario, Action<Exception> reportError)
+	protected override AVCaptureOutput CreateCaptureOutput(PlatformCameraSession session)
 	{
-		this.host = host;
+		isFrontCamera = session.Camera.Position is CameraPosition.Front;
 		var device = MTLDevice.SystemDefault ?? throw new CameraException("Metal is unavailable for the camera preview.");
-		renderer = new Renderer(device, receiver, scenario, reportError);
+		output = new AVCaptureVideoDataOutput { AlwaysDiscardsLateVideoFrames = true };
+		captureQueue = new DispatchQueue("CommunityToolkit.Maui.Camera.PreviewEffect");
+		receiver = new FrameReceiver();
+		renderer = new Renderer(device, receiver, scenario, failureReporter);
 		view = new MTKView(host.Bounds, device)
 		{
 			AutoresizingMask = UIViewAutoresizing.FlexibleDimensions,
 			UserInteractionEnabled = false,
 			FramebufferOnly = false,
 			Delegate = renderer,
-			PreferredFramesPerSecond = 30
+			PreferredFramesPerSecond = 30,
+			Paused = true
 		};
+		return output;
 	}
 
-	public override AVCaptureOutput Output => output;
-
-	public override void OnAttached()
+	protected override void OnAttached()
 	{
+		if (output is null || receiver is null || view is null)
+		{
+			return;
+		}
+
+		UpdateConnection(getVideoOrientation());
+		scenario.AttachToSession();
+		view.Frame = host.Bounds;
 		host.AddSubview(view);
+		view.Paused = false;
 		output.SetSampleBufferDelegate(receiver, captureQueue);
 	}
 
-	public override void OnDetached()
+	protected override void OnDetached()
 	{
-		output.SetSampleBufferDelegate(null, null);
-		receiver.Stop();
-		captureQueue.DispatchSync(static () => { });
-		view.Paused = true;
-		view.Delegate = null;
-		view.RemoveFromSuperview();
-		view.Dispose();
-		renderer.Dispose();
-		receiver.Dispose();
-		output.Dispose();
-		captureQueue.Dispose();
+		Dispose();
+		scenario.DetachFromSession();
 	}
 
-	public void UpdateConnection(AVCaptureVideoOrientation orientation, bool isFrontCamera)
+	// Also runs when the session could not add the output, so every member can be missing
+	public void Dispose()
 	{
-		if (AVMediaTypes.Video.GetConstant() is Foundation.NSString mediaType &&
-			output.ConnectionFromMediaType(mediaType) is AVCaptureConnection connection)
+		output?.SetSampleBufferDelegate(null, null);
+		receiver?.Stop();
+		captureQueue?.DispatchSync(static () => { });
+		if (view is not null)
+		{
+			view.Paused = true;
+			view.Delegate = null;
+			view.RemoveFromSuperview();
+			view.Dispose();
+		}
+
+		renderer?.Dispose();
+		receiver?.Dispose();
+		output?.Dispose();
+		captureQueue?.Dispose();
+		view = null;
+		renderer = null;
+		receiver = null;
+		output = null;
+		captureQueue = null;
+	}
+
+	public void UpdateConnection(AVCaptureVideoOrientation orientation)
+	{
+		if (output is not null
+			&& AVMediaTypes.Video.GetConstant() is Foundation.NSString mediaType
+			&& output.ConnectionFromMediaType(mediaType) is AVCaptureConnection connection)
 		{
 			if (OperatingSystem.IsIOSVersionAtLeast(17) || OperatingSystem.IsMacCatalystVersionAtLeast(17))
 			{
-				var angle = orientation switch
-				{
-					AVCaptureVideoOrientation.Portrait => 90,
-					AVCaptureVideoOrientation.PortraitUpsideDown => 270,
-					AVCaptureVideoOrientation.LandscapeLeft => 180,
-					_ => 0
-				};
+				var angle = CameraManager.GetRotationAngle(orientation);
 				if (connection.IsVideoRotationAngleSupported(angle))
 				{
 					connection.VideoRotationAngle = angle;
@@ -140,7 +167,7 @@ sealed class LiveEffectPreview : PlatformCameraScenario
 		}
 	}
 
-	sealed class Renderer(IMTLDevice device, FrameReceiver receiver, LiveCameraEffectScenario scenario, Action<Exception> reportError) : MTKViewDelegate
+	sealed class Renderer(IMTLDevice device, FrameReceiver receiver, PreviewEffectCameraScenario scenario, CameraScenarioFailureReporter failureReporter) : MTKViewDelegate
 	{
 		readonly IMTLCommandQueue commandQueue = device.CreateCommandQueue()
 			?? throw new CameraException("Unable to create the camera preview command queue.");
@@ -177,12 +204,14 @@ sealed class LiveEffectPreview : PlatformCameraScenario
 				context.Render(centered, drawable.Texture, commandBuffer, bounds, colorSpace);
 				commandBuffer.PresentDrawable(drawable);
 				commandBuffer.Commit();
+				failureReporter.RecordFrameSuccess();
 			}
 			catch (Exception exception)
 			{
 				view.Paused = true;
 				view.Hidden = true;
-				reportError(exception);
+				// Posted so that an ErrorOccurred handler that stops the preview doesn't dispose this renderer inside Draw
+				DispatchQueue.MainQueue.DispatchAsync(() => failureReporter.ReportFrameFailure(exception));
 			}
 		}
 

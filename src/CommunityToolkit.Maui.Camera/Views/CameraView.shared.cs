@@ -160,7 +160,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// subscribed after the one that threw are not called for that report.
 	/// It also reports a <see cref="CameraScenarioException"/> when the <see cref="Scenario"/> fails: when it can't be attached to the camera
 	/// (once per failed start), when its <c>OnAttached</c> or <c>OnDetached</c> method throws, and, once per preview session, when its frames can't be read or
-	/// <see cref="FrameAnalysisCameraScenario.AnalyzeFrame"/> throws. Those reports are raised on the main thread.
+	/// <see cref="FrameAnalysisCameraScenario.AnalyzeFrame"/> throws or a preview effect fails to render or update. Those reports are raised on the main thread.
 	/// </remarks>
 	public event EventHandler<ErrorOccurredEventArgs> ErrorOccurred
 	{
@@ -226,8 +226,8 @@ public partial class CameraView : View, ICameraView, IDisposable
 	public Command<Stream> StartVideoRecordingCommand => (Command<Stream>)GetValue(StartVideoRecordingCommandProperty);
 
 	/// <summary>
-	/// Gets or sets the scenario that processes the live preview, such as a barcode scanner: a <see cref="FrameAnalysisCameraScenario"/>
-	/// or a <see cref="PlatformCameraScenario"/>. The default is <see langword="null"/>, no processing. This is a bindable property.
+	/// Gets or sets the scenario that processes the live preview, such as a barcode scanner: a <see cref="FrameAnalysisCameraScenario"/>,
+	/// a <see cref="PlatformCameraScenario"/> or a <see cref="PreviewEffectCameraScenario"/>. The default is <see langword="null"/>, no processing. This is a bindable property.
 	/// </summary>
 	/// <remarks>
 	/// <para>The view attaches the scenario each time a preview session starts. A change made while the preview runs, including <see langword="null"/>,
@@ -238,7 +238,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// <para>Some cameras or modes can't run a scenario. The preview then runs without it, and <see cref="ErrorOccurred"/> reports why.
 	/// On Android, when a scenario is set and the app hasn't chosen an extension mode, the camera runs without the default Auto extension
 	/// if that extension can't run the scenario. An extension mode the app sets with <c>SetExtensionMode</c> stays, and the preview then runs
-	/// without the scenario and <see cref="ErrorOccurred"/> reports why. Frame analysis pauses while a video recording runs on Android and on iOS 15.</para>
+	/// without the scenario and <see cref="ErrorOccurred"/> reports why. Frame analysis pauses while a video recording runs on Android and on iOS 15. Preview effects keep running while recording, except on iOS 15.</para>
 	/// <para>The scenario inherits this view's <see cref="BindableObject.BindingContext"/>. Use one instance per view that runs at the same time.</para>
 	/// </remarks>
 	public CameraScenario? Scenario

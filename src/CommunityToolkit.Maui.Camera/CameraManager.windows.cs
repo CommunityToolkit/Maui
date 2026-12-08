@@ -413,7 +413,7 @@ partial class CameraManager
 		}
 
 
-		if (scenario is FrameAnalysisCameraScenario or PlatformCameraScenario)
+		if (scenario is FrameAnalysisCameraScenario or PlatformCameraScenario or PreviewEffectCameraScenario)
 		{
 			try
 			{
@@ -533,6 +533,7 @@ partial class CameraManager
 						?? throw new CameraException("No color frame source is available."),
 					processor, failureReporter, cancellation.Token),
 				PlatformCameraScenario platform => await platform.AttachToMediaCaptureForSession(new PlatformCameraSession(camera, capture, frameSource), cancellation.Token),
+				PreviewEffectCameraScenario => throw new PlatformNotSupportedException("Preview effects aren't supported on Windows yet."),
 				_ => null
 			};
 
