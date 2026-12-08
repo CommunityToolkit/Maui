@@ -246,24 +246,5 @@ public class GeneratorCultureTests : BaseTest
 		}
 	}
 
-	internal static List<MetadataReference> GetReferences()
-	{
-		var trustedPlatformAssemblies = (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? throw new InvalidOperationException("TRUSTED_PLATFORM_ASSEMBLIES is not available");
-
-		var references = new List<MetadataReference>();
-		foreach (var path in trustedPlatformAssemblies.Split(Path.PathSeparator))
-		{
-			try
-			{
-				// Skips native libraries in the list
-				System.Reflection.AssemblyName.GetAssemblyName(path);
-				references.Add(MetadataReference.CreateFromFile(path));
-			}
-			catch (BadImageFormatException)
-			{
-			}
-		}
-
-		return references;
-	}
+	internal static List<MetadataReference> GetReferences() => [.. SharedMetadataReferences.TrustedPlatformAssemblies];
 }
