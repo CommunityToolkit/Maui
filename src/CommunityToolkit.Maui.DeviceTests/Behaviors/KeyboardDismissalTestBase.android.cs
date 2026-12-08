@@ -1,4 +1,3 @@
-using Android.Widget;
 using CommunityToolkit.Maui.Core.Platform;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
 using PlatformView = Android.Views.View;
@@ -14,9 +13,9 @@ public abstract partial class KeyboardDismissalTestBase
 	protected static PlatformView GetPlatformView(InputView input) =>
 		(input.Handler as IPlatformViewHandler)?.PlatformView ?? throw new InvalidOperationException("The view has no platform view.");
 
-	protected static void SetPlatformText(PlatformView platformView, string text) => ((EditText)platformView).Text = text;
+	protected static void SetPlatformText(PlatformView platformView, string text) => EditTextHelpers.GetEditText(platformView).Text = text;
 
-	protected static bool IsPlatformViewFocused(PlatformView platformView) => platformView.IsFocused;
+	protected static bool IsPlatformViewFocused(PlatformView platformView) => EditTextHelpers.GetEditText(platformView).IsFocused;
 
 	protected static void SkipWhenTheSoftKeyboardCannotShow() => SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
 

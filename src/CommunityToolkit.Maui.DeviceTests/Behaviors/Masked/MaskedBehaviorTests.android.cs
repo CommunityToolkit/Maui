@@ -7,9 +7,9 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class MaskedBehaviorTests
 {
-	static void SetPlatformText(PlatformView platformView, string text) => ((EditText)platformView).Text = text;
+	static void SetPlatformText(PlatformView platformView, string text) => EditTextHelpers.GetEditText(platformView).Text = text;
 
-	static string? GetPlatformText(PlatformView platformView) => ((EditText)platformView).Text;
+	static string? GetPlatformText(PlatformView platformView) => EditTextHelpers.GetEditText(platformView).Text;
 
 	// Setting Text replaces the Editable, so it must be read again after the last write.
 	static IEditable GetEditableText(EditText editText) => Assert.IsType<IEditable>(editText.EditableText, exactMatch: false);
@@ -24,7 +24,7 @@ public partial class MaskedBehaviorTests
 		await AttachAndRun(entry, async handler =>
 		{
 			await entry.OnLoadedAsync();
-			var editText = Assert.IsType<EditText>(handler.PlatformView, exactMatch: false);
+			var editText = EditTextHelpers.GetEditText((PlatformView)handler.PlatformView!);
 
 			SetPlatformText(editText, "123");
 			await AssertEventually(() => entry.Text == "123 km" && GetPlatformText(editText) == "123 km", timeout: 2000, message: "The mask did not add the trailing format characters.");
@@ -56,7 +56,7 @@ public partial class MaskedBehaviorTests
 		await AttachAndRun(entry, async handler =>
 		{
 			await entry.OnLoadedAsync();
-			var editText = Assert.IsType<EditText>(handler.PlatformView, exactMatch: false);
+			var editText = EditTextHelpers.GetEditText((PlatformView)handler.PlatformView!);
 
 			SetPlatformText(editText, "1802530");
 			await AssertEventually(() => entry.Text == "E 180° 25' 30\"" && GetPlatformText(editText) == "E 180° 25' 30\"", timeout: 2000, message: "The mask did not format the coordinates.");
