@@ -15,6 +15,8 @@ public partial class SelectAllTextBehaviorTests
 
 	static bool CanAssertPlatformViewIsCollected => true;
 
+	private static partial Func<Task> ObservePlatformTextChanged(InputView input) => static () => Task.CompletedTask;
+
 	static (int Start, int Length) GetNativeSelection(PlatformView platformView)
 	{
 		switch (platformView)

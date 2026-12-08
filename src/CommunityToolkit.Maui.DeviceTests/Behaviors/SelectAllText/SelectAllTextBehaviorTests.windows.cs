@@ -13,6 +13,47 @@ public partial class SelectAllTextBehaviorTests
 
 	public static TheoryData<InputKind> InputKinds => [InputKind.Entry, InputKind.Editor, InputKind.SearchBar];
 
+	// WinUI's AutoSuggestBox starts a 150 ms timer when its Text is set and crashes the app (0xC0000005 in AutoSuggestBox::OnTextChangedEventTimerTick)
+	// if it is destroyed before the timer fires, so the leak tests must let TextChanged arrive before they release a SearchBar.
+	private static partial Func<Task> ObservePlatformTextChanged(InputView input)
+	{
+		if (input is not SearchBar searchBar)
+		{
+			return static () => Task.CompletedTask;
+		}
+
+		var textChangedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		searchBar.HandlerChanged += OnHandlerChanged;
+
+		return async () =>
+		{
+			try
+			{
+				await textChangedSource.Task.WaitAsync(TimeSpan.FromSeconds(3));
+			}
+			catch (TimeoutException ex)
+			{
+				throw new Xunit.Sdk.XunitException("The SearchBar's AutoSuggestBox never raised TextChanged within 3 seconds of loading, so releasing it could crash the app: " + ex.Message);
+			}
+		};
+
+		void OnHandlerChanged(object? sender, EventArgs e)
+		{
+			searchBar.HandlerChanged -= OnHandlerChanged;
+
+			if (searchBar.Handler?.PlatformView is AutoSuggestBox autoSuggestBox)
+			{
+				autoSuggestBox.TextChanged += OnTextChanged;
+			}
+		}
+
+		void OnTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+		{
+			sender.TextChanged -= OnTextChanged;
+			textChangedSource.TrySetResult();
+		}
+	}
+
 	static (int Start, int Length) GetNativeSelection(PlatformView platformView)
 	{
 		var textBox = GetTextBox(platformView);

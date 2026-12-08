@@ -11,6 +11,8 @@ public partial class SelectAllTextBehaviorTests
 {
 	static bool CanAssertPlatformViewIsCollected => false;
 
+	private static partial Func<Task> ObservePlatformTextChanged(InputView input) => static () => Task.CompletedTask;
+
 	static partial void ReplaceSoftwareKeyboard(InputView input) => SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(input);
 
 	public static TheoryData<InputKind> InputKinds =>

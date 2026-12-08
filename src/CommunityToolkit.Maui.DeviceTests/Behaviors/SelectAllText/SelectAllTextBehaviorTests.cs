@@ -185,11 +185,13 @@ public partial class SelectAllTextBehaviorTests : CommunityToolkitHandlerTestBas
 		var input = CreateInput(kind);
 		input.Behaviors.Add(behavior);
 		WeakReference? platformViewReference = null;
+		var awaitPlatformTextChanged = ObservePlatformTextChanged(input);
 
 		await using var clearedFocusTarget = await FocusHelpers.AddClearedFocusTargetAsync();
 		await AttachAndRun(input, async handler =>
 		{
 			await input.OnLoadedAsync();
+			await awaitPlatformTextChanged();
 
 			if (focus)
 			{
@@ -219,6 +221,9 @@ public partial class SelectAllTextBehaviorTests : CommunityToolkitHandlerTestBas
 	void SetupBuilderWithTheHandlersOf(InputKind kind) => SetupBuilder(builder => RegisterTheHandlersOf(kind, builder));
 
 	static partial void RegisterTheHandlersOf(InputKind kind, MauiAppBuilder builder);
+
+	// Returns the function that waits until the platform view has finished the text change that setting the view's Text starts.
+	private static partial Func<Task> ObservePlatformTextChanged(InputView input);
 
 	static InputView CreateInput(InputKind kind) => kind switch
 	{
