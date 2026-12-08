@@ -526,6 +526,7 @@ partial class CameraManager
 		var didAttach = false;
 		try
 		{
+			scenario.ClaimFor(this);
 			attachment = scenario switch
 			{
 				FrameAnalysisCameraScenario processor => await FrameAnalysisAdapter.StartAsync(capture,
@@ -638,6 +639,10 @@ partial class CameraManager
 		catch (Exception exception)
 		{
 			ReportDetachFailure(failureReporter, exception);
+		}
+		finally
+		{
+			scenario?.ReleaseClaim(this);
 		}
 	}
 

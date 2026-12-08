@@ -81,6 +81,7 @@ partial class CameraManager
 	PlatformCameraScenario? activeScenario;
 	UseCase? scenarioUseCase;
 	CameraScenarioFailureReporter? scenarioFailureReporter;
+	CameraScenario? claimedScenario;
 	IExecutorService? focusAndMeteringExecutor;
 	ProcessCameraProvider? processCameraProvider;
 	ImageCapture? imageCapture;
@@ -550,6 +551,8 @@ partial class CameraManager
 			scenarioFailureReporter = failureReporter;
 			try
 			{
+				scenario.ClaimFor(this);
+				claimedScenario = scenario;
 				frameAnalysisExecutor ??= Executors.NewSingleThreadExecutor()
 					?? throw new CameraException("Unable to create the frame analysis executor.");
 				var scenarioToAttach = scenario is FrameAnalysisCameraScenario processor
@@ -610,6 +613,11 @@ partial class CameraManager
 			{
 				failureReporter?.ReportDetachFailure(exception);
 			}
+		}
+		finally
+		{
+			claimedScenario?.ReleaseClaim(this);
+			claimedScenario = null;
 		}
 	}
 

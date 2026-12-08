@@ -24,6 +24,7 @@ partial class CameraManager
 	PlatformCameraScenario? activeScenario;
 	AVCaptureOutput? scenarioOutput;
 	CameraScenarioFailureReporter? scenarioFailureReporter;
+	CameraScenario? claimedScenario;
 	(CameraScenarioFailureReporter Reporter, Exception Failure)? pendingAttachFailure;
 
 	AVCaptureSession? captureSession;
@@ -428,6 +429,8 @@ partial class CameraManager
 		scenarioFailureReporter = failureReporter;
 		try
 		{
+			scenario.ClaimFor(this);
+			claimedScenario = scenario;
 			activeScenario = scenario is FrameAnalysisCameraScenario processor
 				? new FrameAnalysisAdapter(processor, failureReporter, GetHorizonLevelRotationAngle)
 				: (PlatformCameraScenario)scenario;
@@ -495,6 +498,11 @@ partial class CameraManager
 			{
 				Trace.TraceWarning($"Unable to detach the camera scenario: {exception}");
 			}
+		}
+		finally
+		{
+			claimedScenario?.ReleaseClaim(this);
+			claimedScenario = null;
 		}
 	}
 
