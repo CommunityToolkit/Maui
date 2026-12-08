@@ -101,6 +101,25 @@ static class AppleCameraEnvironment
 			provider.Dispose();
 		}
 	}
+
+	// Mac Catalyst cannot run a camera extension such as the OBS Virtual Camera in a session with a photo or video data output (Apple
+	// FB15294117): CameraManager reports it as refused, which EveryCameraStartsThePreviewOrIsRefusedWithoutBreakingTheManager covers
+	public static async Task<IReadOnlyList<CameraInfo>> DiscoverCamerasThatCanRunAsync()
+	{
+		var cameras = await DiscoverCamerasAsync();
+#if MACCATALYST
+		return [.. cameras.Where(camera => !IsVirtualCamera(camera))];
+#else
+		return cameras;
+#endif
+	}
+
+#if MACCATALYST
+	// kIOAudioDeviceTransportTypeVirtual ('virt'), the transport type of the OBS Virtual Camera
+	const int virtualTransportType = 0x76697274;
+
+	public static bool IsVirtualCamera(CameraInfo camera) => camera.CaptureDevice?.WeakTransportType == virtualTransportType;
+#endif
 }
 
 static class AppleNativeClasses

@@ -534,6 +534,10 @@ sealed class FakeCaptureSession : AVCaptureSession
 	// stopRunning between beginConfiguration and commitConfiguration, which the binding surfaces as ObjCException.
 	public Dictionary<string, Exception> Failures { get; } = [];
 
+	// AVFoundation adds the input of a camera without a format for the session preset, then raises NSInvalidArgumentException from addInput:
+	// and from every later reconfiguration until the input is removed (the OBS Virtual Camera on Mac Catalyst)
+	public Func<AVCaptureInput, bool> RefusesTheFormatOf { get; set; } = static _ => false;
+
 	public bool IsRunning { get; set; }
 
 	// A real session that AVFoundation cannot start (an interruption, a camera that another app holds) returns from startRunning still stopped
@@ -565,6 +569,7 @@ sealed class FakeCaptureSession : AVCaptureSession
 	{
 		Record("commit");
 		IsConfiguring = false;
+		ThrowIfItRefusesTheFormatOfAnInput();
 	}
 
 	public override bool CanAddInput(AVCaptureInput input) => CanAddInputResult;
@@ -577,6 +582,7 @@ sealed class FakeCaptureSession : AVCaptureSession
 		ThrowIfScriptedToFail("add-input");
 		Record("add-input");
 		inputs.Add(input);
+		ThrowIfItRefusesTheFormatOfAnInput();
 	}
 
 	public override void RemoveInput(AVCaptureInput input)
@@ -594,6 +600,7 @@ sealed class FakeCaptureSession : AVCaptureSession
 		ThrowIfScriptedToFail("add-output");
 		Record("add-output");
 		outputs.Add(output);
+		ThrowIfItRefusesTheFormatOfAnInput();
 	}
 
 	public override void RemoveOutput(AVCaptureOutput output)
@@ -603,11 +610,13 @@ sealed class FakeCaptureSession : AVCaptureSession
 		Record("remove-output");
 		RemovedOutputs.Add(output);
 		outputs.Remove(output);
+		ThrowIfItRefusesTheFormatOfAnInput();
 	}
 
 	public override void StartRunning()
 	{
 		Record("start");
+		ThrowIfItRefusesTheFormatOfAnInput();
 		IsRunning = !StaysStoppedOnStartRunning;
 	}
 
@@ -628,6 +637,14 @@ sealed class FakeCaptureSession : AVCaptureSession
 	{
 		calls.Add(call);
 		Timeline?.Add($"session:{call}");
+	}
+
+	void ThrowIfItRefusesTheFormatOfAnInput()
+	{
+		if (inputs.Any(RefusesTheFormatOf))
+		{
+			throw new ObjCException(new NSException("NSInvalidArgumentException", "*** -[AVCaptureDevice _setActiveFormat:resetVideoZoomFactorAndMinMaxFrameDurations:sessionPreset:] Unsupported format ((null)) - use -formats to discover valid formats", null));
+		}
 	}
 
 	void ThrowIfScriptedToFail(string call)

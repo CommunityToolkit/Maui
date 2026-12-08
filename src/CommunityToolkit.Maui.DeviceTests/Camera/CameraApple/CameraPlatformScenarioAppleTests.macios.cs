@@ -35,7 +35,7 @@ public class CameraPlatformScenarioAppleTests : CameraHandlerTestBase
 
 		await RunWithScenarioAsync(scenario, async (manager, view, token) =>
 		{
-			var cameras = await AppleCameraEnvironment.DiscoverCamerasAsync();
+			var cameras = await AppleCameraEnvironment.DiscoverCamerasThatCanRunAsync();
 			DeviceTestCapabilities.Require(DeviceTestCapabilities.SecondCamera, cameras.Count >= 2, $"Needs two cameras (found {cameras.Count}).");
 			var other = cameras.First(camera => camera.DeviceId != view.SelectedCamera?.DeviceId);
 

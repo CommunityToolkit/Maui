@@ -13,6 +13,7 @@ namespace CommunityToolkit.Maui.Core;
 partial class CameraManager
 {
 	const string cameraPermissionNotGrantedMessage = "Camera permission is not granted. Please enable it in the app settings.";
+	const string sessionRejectsTheInputMessage = "Unable to add capture device input to capture session.";
 
 	// TODO: Check if we really need this
 	readonly NSDictionary<NSString, NSObject> codecSettings = new([AVVideo.CodecKey], [new NSString("jpeg")]);
@@ -349,7 +350,19 @@ partial class CameraManager
 
 			if (captureInput is not null && error is null && captureSession.CanAddInput(captureInput))
 			{
-				captureSession.AddInput(captureInput);
+				try
+				{
+					captureSession.AddInput(captureInput);
+				}
+				catch (ObjCException exception) when (exception.Name == "NSInvalidArgumentException")
+				{
+					// addInput: keeps the input of a camera without a format for the session preset (the OBS Virtual Camera on Mac Catalyst) after it
+					// raises "Unsupported format", and every later commit, also the one of Dispose, would raise it again
+					captureSession.RemoveInput(captureInput);
+					captureInput.Dispose();
+					captureInput = null;
+					throw new CameraException(sessionRejectsTheInputMessage, exception);
+				}
 			}
 			else
 			{
@@ -358,7 +371,7 @@ partial class CameraManager
 					? cameraPermissionNotGrantedMessage
 					: error is not null
 						? $"Error creating capture device input: {error.LocalizedDescription}"
-						: "Unable to add capture device input to capture session.";
+						: sessionRejectsTheInputMessage;
 
 				captureInput?.Dispose();
 				captureInput = null;
