@@ -7,6 +7,7 @@ using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Maui.ApplicationModel;
 using Color = Android.Graphics.Color;
+using Rect = Android.Graphics.Rect;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -102,7 +103,7 @@ public partial class CameraPreviewEffectTests
 		using var rectangle = new Rect(area.Left, area.Top, area.Left + area.Width, area.Top + area.Height);
 		using var handler = new Handler(Looper.MainLooper ?? throw new InvalidOperationException("No main looper."));
 		PixelCopy.Request(activity.Window ?? throw new InvalidOperationException("No window."), rectangle, bitmap, listener, handler);
-		if (await copyFinished.Task.WaitAsync(TimeSpan.FromSeconds(5)) is not PixelCopy.Success)
+		if (await copyFinished.Task.WaitAsync(TimeSpan.FromSeconds(5)) != (int)PixelCopyResult.Success)
 		{
 			return false;
 		}

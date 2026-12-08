@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using AVFoundation;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Handlers;
@@ -188,13 +189,20 @@ public partial class CameraPreviewEffectTests
 		}
 	}
 
-	sealed class VideoDataPlatformScenario : PlatformCameraScenario
+	sealed class VideoDataPlatformScenario : PlatformCameraScenario, IDisposable
 	{
 		readonly AVCaptureVideoDataOutput output = new();
 		readonly FrameCounter frameCounter = new();
 		readonly DispatchQueue queue = new("CommunityToolkit.Maui.DeviceTests.PlatformScenario");
 
 		public int FrameCount => frameCounter.Count;
+
+		public void Dispose()
+		{
+			output.Dispose();
+			frameCounter.Dispose();
+			queue.Dispose();
+		}
 
 		protected override AVCaptureOutput CreateCaptureOutput(PlatformCameraSession session) => output;
 

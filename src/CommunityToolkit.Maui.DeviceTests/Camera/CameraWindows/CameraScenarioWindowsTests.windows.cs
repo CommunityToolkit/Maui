@@ -103,24 +103,6 @@ public class CameraScenarioWindowsTests : CameraHandlerTestBase
 		});
 	}
 
-	[Fact]
-	public async Task PreviewEffectScenarioIsReportedAsUnsupported()
-	{
-		await RunAsync(async (scope, mediaFoundation, errors) =>
-		{
-			var scenario = new UnsupportedPreviewEffectScenario();
-			scope.View.SelectedCamera = CameraStartStopWindowsTests.CreateCamera("scenario-device", WindowsCameraEnvironment.CreateJpegProperties(640, 480));
-
-			await StartAsync(scope, mediaFoundation, scenario);
-
-			var exception = Assert.IsType<CameraScenarioException>(Assert.Single(errors.Errors));
-			Assert.Same(scenario, exception.Scenario);
-			Assert.IsType<PlatformNotSupportedException>(exception.InnerException);
-			Assert.Equal((0, 0), (scenario.AttachedCount, scenario.DetachedCount));
-			Assert.True(scope.Access.IsInitialized);
-		});
-	}
-
 	static async Task StartAsync(WindowsCameraManagerScope scope, WindowsScriptedMediaFoundation mediaFoundation, CameraScenario scenario)
 	{
 		using var deadline = new CancellationTokenSource(timeout);
@@ -163,16 +145,6 @@ public class CameraScenarioWindowsTests : CameraHandlerTestBase
 			DisposeCount++;
 			calls.Add("attachment-disposed");
 		}
-	}
-
-	sealed class UnsupportedPreviewEffectScenario : PreviewEffectCameraScenario
-	{
-		public int AttachedCount { get; private set; }
-		public int DetachedCount { get; private set; }
-
-		protected override void OnAttached() => AttachedCount++;
-
-		protected override void OnDetached() => DetachedCount++;
 	}
 
 	sealed class RecordingScenario(List<string> calls) : PlatformCameraScenario

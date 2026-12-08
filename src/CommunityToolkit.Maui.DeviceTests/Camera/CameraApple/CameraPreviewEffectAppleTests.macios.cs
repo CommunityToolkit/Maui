@@ -52,7 +52,7 @@ public class CameraPreviewEffectAppleTests : CameraHandlerTestBase
 			var receiver = GetPreviewFrameReceiver(scope.Manager) ?? throw new InvalidOperationException("The effect has no frame receiver.");
 			using var pixels = CreateBgraPixelBuffer(64, 48);
 			using var sampleBuffer = CreateSampleBuffer(pixels);
-			var outputDelegate = output.WeakSampleBufferDelegate as AVCaptureVideoDataOutputSampleBufferDelegate ?? throw new InvalidOperationException("The output has no delegate.");
+			var outputDelegate = output.SampleBufferDelegate as AVCaptureVideoDataOutputSampleBufferDelegate ?? throw new InvalidOperationException("The output has no delegate.");
 
 			outputDelegate.DidOutputSampleBuffer(output, sampleBuffer, null!);
 
@@ -293,7 +293,7 @@ public class CameraPreviewEffectAppleTests : CameraHandlerTestBase
 
 	static CVPixelBuffer CreateBgraPixelBuffer(int width, int height, bool redTopLeft = false)
 	{
-		var buffer = CVPixelBuffer.Create(width, height, CVPixelFormatType.CV32BGRA, out var status) ?? throw new InvalidOperationException($"No pixel buffer: {status}");
+		var buffer = new CVPixelBuffer(width, height, CVPixelFormatType.CV32BGRA);
 		buffer.Lock(CVPixelBufferLock.None);
 		try
 		{
@@ -332,7 +332,7 @@ public class CameraPreviewEffectAppleTests : CameraHandlerTestBase
 	// The pixels of the rendered image, with row 0 at the top
 	static (int Column, int Row) FindRedPixel(CIImage image)
 	{
-		using var context = CIContext.FromOptions(new CIContextOptions { UseSoftwareRenderer = true }) ?? throw new InvalidOperationException("No CIContext.");
+		using var context = new CIContext();
 		var width = (int)image.Extent.Width;
 		var height = (int)image.Extent.Height;
 		using var cgImage = context.CreateCGImage(image, image.Extent) ?? throw new InvalidOperationException("No CGImage.");
