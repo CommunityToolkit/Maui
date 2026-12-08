@@ -3,7 +3,7 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Animations;
 
-// .NET MAUI's SetBinding, which a Style's, VisualState's or Trigger's setter whose value is a binding goes through too, keeps the frame the view shows under the binding (AnimationWriteContract.md L8)
+// .NET MAUI's SetBinding, which a VisualState's or Trigger's setter whose value is a binding goes through too, keeps the frame the view shows under the binding, and so does a Style's on .NET MAUI 11.0.10 (AnimationWriteContract.md L8)
 public class BindingSetMidRunTests : BaseAnimationTest
 {
 	const int frameOfTheBinding = 3;
@@ -86,39 +86,63 @@ public class BindingSetMidRunTests : BaseAnimationTest
 		Assert.Empty(rig.EscapedExceptions);
 	}
 
-	// The setter's binding ranks below the kept frame, so the run never sees it, and a later change of its source is stored under that frame
+	// A Style's setter ranks below a binding's slot. .NET MAUI 11.0.10 still moved the run's frame into that slot, over the setter's value, so the run never saw the setter;
+	// from 11.0.20 on (dotnet/maui#40327) the setter replaces the frame as a plain setter does, an external write (AnimationWriteContract.md L8)
 	[Theory]
 	[MemberData(nameof(AnimationsWithEveryTickerTiming))]
-	public void Animate_StyleWhoseSetterIsABindingAssignedMidRun_NeverShowsTheSettersValue(string animationName, string tickerTimingName)
+	public void Animate_StyleWhoseSetterIsABindingAssignedMidRun_EndsAtTheSettersValueUnlessMauiStoresItUnderTheFrame(string animationName, string tickerTimingName)
 	{
 		var animation = Enum.Parse<MatrixAnimation>(animationName);
 		using var rig = new ManualFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), shouldStartFromLocalValues: false);
 		var property = MatrixAnimations.GetPrimaryProperty(animation);
 		var originalValue = rig.GetValue(property);
-		var settersSource = new MatrixBindingSource { Value = MatrixValues.GetExternalWritesValue(property, originalValue) };
-		var frameKeptUnderTheBinding = double.NaN;
+		var settersValue = MatrixValues.GetExternalWritesValue(property, originalValue);
+		var settersSource = new MatrixBindingSource { Value = settersValue };
+		var frameShownWhenTheStyleWasAssigned = double.NaN;
 
 		var runTask = MatrixAnimations.Create(animation).Animate(rig.View, TestContext.Current.CancellationToken);
 		rig.PumpUntil(() => runTask.IsCompleted && rig.View.GetTickingAnimationCount() is 0, () =>
 		{
-			if (double.IsNaN(frameKeptUnderTheBinding) && rig.FrameCount >= frameOfTheBinding)
+			if (double.IsNaN(frameShownWhenTheStyleWasAssigned) && rig.FrameCount >= frameOfTheBinding)
 			{
-				frameKeptUnderTheBinding = rig.GetValue(property);
-				rig.View.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = property, Value = new Binding(nameof(MatrixBindingSource.Value), BindingMode.OneWay, source: settersSource) } } };
+				frameShownWhenTheStyleWasAssigned = rig.GetValue(property);
+				rig.View.Style = CreateStyleWhoseSetterBindsTo(property, settersSource);
 			}
 		});
 		rig.PumpQuietFrames();
 
-		var descriptionAtTheEnd = FormattableString.Invariant($"{animation}, Style whose setter binds {settersSource.Value} assigned over the frame {frameKeptUnderTheBinding}: original {originalValue}, at the end {rig.DescribeSync(property)}");
-		Assert.True(rig.GetValue(property) == originalValue, "the run never saw the setter, so it ends at its original value: " + descriptionAtTheEnd);
+		Assert.NotEqual(settersValue, frameShownWhenTheStyleWasAssigned);
+		var doesMauiStoreTheSetterUnderTheFrame = DoesMauiStoreAStyleSettersBindingUnderAHandlerValue(property, frameShownWhenTheStyleWasAssigned, settersValue);
+		var descriptionAtTheEnd = FormattableString.Invariant($"{animation}, Style whose setter binds {settersValue} assigned over the frame {frameShownWhenTheStyleWasAssigned}, .NET MAUI stores the setter under the frame: {doesMauiStoreTheSetterUnderTheFrame}; original {originalValue}, at the end {rig.DescribeSync(property)}");
+
+		if (doesMauiStoreTheSetterUnderTheFrame)
+		{
+			Assert.True(rig.GetValue(property) == originalValue, "the run never saw the setter, so it ends at its original value: " + descriptionAtTheEnd);
+		}
+		else
+		{
+			Assert.True(rig.GetValue(property) == settersValue, "the setter replaced the frame, an external write, so the run ends at the setter's value: " + descriptionAtTheEnd);
+		}
+
 		Assert.True(rig.IsInSync(property), descriptionAtTheEnd);
 
-		settersSource.Value = MatrixValues.GetLaterValue(property);
+		var settersLaterValue = MatrixValues.GetLaterValue(property);
+		settersSource.Value = settersLaterValue;
 		rig.RunPostedWork();
 
-		var description = FormattableString.Invariant($"{descriptionAtTheEnd}; after the setter's source changed to {settersSource.Value}: {rig.DescribeSync(property)}");
-		Assert.True(rig.GetValue(property) == frameKeptUnderTheBinding, "the view shows the frame the binding kept under it: " + description);
-		Assert.True(rig.GetPlatformValue(property) == originalValue && rig.GetLastNotifiedValue(property) == originalValue, "the change is stored without a PropertyChanged, so the platform view keeps the end value: " + description);
+		var description = FormattableString.Invariant($"{descriptionAtTheEnd}; after the setter's source changed to {settersLaterValue}: {rig.DescribeSync(property)}");
+
+		if (doesMauiStoreTheSetterUnderTheFrame)
+		{
+			Assert.True(rig.GetValue(property) == frameShownWhenTheStyleWasAssigned, "the view shows the frame the binding kept under it: " + description);
+			Assert.True(rig.GetPlatformValue(property) == originalValue && rig.GetLastNotifiedValue(property) == originalValue, "the change is stored without a PropertyChanged, so the platform view keeps the end value: " + description);
+		}
+		else
+		{
+			Assert.True(rig.GetValue(property) == settersLaterValue, "the setter's binding keeps following its source: " + description);
+			Assert.True(rig.IsInSync(property), description);
+		}
+
 		Assert.Equal(TaskStatus.RanToCompletion, runTask.Status);
 		Assert.Empty(rig.EscapedExceptions);
 	}
@@ -284,6 +308,22 @@ public class BindingSetMidRunTests : BaseAnimationTest
 		dataTrigger.Setters.Add(new Setter { Property = property, Value = new Binding(nameof(MatrixBindingSource.Value), BindingMode.OneWay, source: new MatrixBindingSource { Value = MatrixValues.GetEnteredStateValue(property) }) });
 		rig.View.Triggers.Add(dataTrigger);
 	}
+
+	// Asks .NET MAUI itself, on a view that no run writes, rather than reading its version: a servicing release changed this (dotnet/maui#40327, 11.0.20)
+	static bool DoesMauiStoreAStyleSettersBindingUnderAHandlerValue(BindableProperty property, double handlerValue, double settersValue)
+	{
+		var viewWithoutARun = new Label();
+		viewWithoutARun.SetValueFromRenderer(property, handlerValue);
+		viewWithoutARun.Style = CreateStyleWhoseSetterBindsTo(property, new MatrixBindingSource { Value = settersValue });
+
+		var shownValue = (double)viewWithoutARun.GetValue(property);
+		Assert.True(shownValue == handlerValue || shownValue == settersValue, FormattableString.Invariant($".NET MAUI shows neither the handler value {handlerValue} nor the setter's value {settersValue}, but {shownValue}"));
+
+		return shownValue == handlerValue;
+	}
+
+	static Style CreateStyleWhoseSetterBindsTo(BindableProperty property, MatrixBindingSource source) =>
+		new(typeof(Label)) { Setters = { new Setter { Property = property, Value = new Binding(nameof(MatrixBindingSource.Value), BindingMode.OneWay, source: source) } } };
 
 	static TheoryData<string, bool, StepAfterTheEnd, string> BuildAnimationsWithEveryStartLaterStepAndTickerTiming()
 	{
