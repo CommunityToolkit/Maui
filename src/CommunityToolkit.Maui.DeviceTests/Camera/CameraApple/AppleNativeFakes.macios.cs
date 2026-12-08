@@ -409,7 +409,7 @@ sealed class FakeRotationCoordinator : AVCaptureDeviceRotationCoordinator
 		this.captureAngle = captureAngle;
 	}
 
-	// The extra native retain keeps Handle non-zero after Dispose(), so disposal is recorded here.
+	// The extra native retain keeps -dealloc from running, so disposal is recorded here.
 	public bool WasDisposed { get; private set; }
 
 	// Allocating it below iOS 17 aborts the whole test app (a root class without NSObject), so fail the one test instead.
@@ -421,6 +421,9 @@ sealed class FakeRotationCoordinator : AVCaptureDeviceRotationCoordinator
 	{
 		WasDisposed = true;
 		base.Dispose(disposing);
+
+		// A real coordinator is a wrapper type, whose Dispose clears Handle; this user type would clear it only in -dealloc, which the extra retain prevents.
+		Handle = NativeHandle.Zero;
 	}
 
 	// xUnit formats the values of a failed assertion with ToString, Equals and GetHashCode: their native implementations would
@@ -431,7 +434,8 @@ sealed class FakeRotationCoordinator : AVCaptureDeviceRotationCoordinator
 
 	public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
 
-	public override nfloat VideoRotationAngleForHorizonLevelCapture => (nfloat)captureAngle;
+	// The real binding messages a released (nil) handle, which returns 0 instead of throwing
+	public override nfloat VideoRotationAngleForHorizonLevelCapture => WasDisposed ? 0 : (nfloat)captureAngle;
 }
 
 [Register("DeviceTestsFakeCaptureDeviceInput")]
@@ -513,6 +517,7 @@ sealed class FakeCaptureSession : AVCaptureSession
 {
 	readonly List<string> calls = [];
 	readonly List<AVCaptureInput> inputs = [];
+	readonly HashSet<AVCaptureInput> inputsWithARefusedFormat = new(ReferenceEqualityComparer.Instance);
 	readonly List<AVCaptureOutput> outputs = [];
 
 	public IReadOnlyList<string> Calls => calls;
@@ -524,9 +529,15 @@ sealed class FakeCaptureSession : AVCaptureSession
 
 	public bool CanAddOutputResult { get; set; } = true;
 
+	public bool RejectsMovieOutput { get; set; }
+
 	// AVFoundation raises NSInvalidArgumentException for an input or output that the session cannot take, and NSGenericException for
 	// stopRunning between beginConfiguration and commitConfiguration, which the binding surfaces as ObjCException.
 	public Dictionary<string, Exception> Failures { get; } = [];
+
+	// AVFoundation adds the input of a camera without a format for the session preset, then raises NSInvalidArgumentException from addInput:
+	// and from every later reconfiguration until the input is removed (the OBS Virtual Camera on Mac Catalyst)
+	public Func<AVCaptureInput, bool> RefusesTheFormatOf { get; set; } = static _ => false;
 
 	public bool IsRunning { get; set; }
 
@@ -559,11 +570,12 @@ sealed class FakeCaptureSession : AVCaptureSession
 	{
 		Record("commit");
 		IsConfiguring = false;
+		ThrowIfItRefusesTheFormatOfAnInput();
 	}
 
 	public override bool CanAddInput(AVCaptureInput input) => CanAddInputResult;
 
-	public override bool CanAddOutput(AVCaptureOutput output) => CanAddOutputResult;
+	public override bool CanAddOutput(AVCaptureOutput output) => CanAddOutputResult && (!RejectsMovieOutput || output is not AVCaptureMovieFileOutput);
 
 	public override void AddInput(AVCaptureInput input)
 	{
@@ -571,6 +583,12 @@ sealed class FakeCaptureSession : AVCaptureSession
 		ThrowIfScriptedToFail("add-input");
 		Record("add-input");
 		inputs.Add(input);
+		if (RefusesTheFormatOf(input))
+		{
+			inputsWithARefusedFormat.Add(input);
+		}
+
+		ThrowIfItRefusesTheFormatOfAnInput();
 	}
 
 	public override void RemoveInput(AVCaptureInput input)
@@ -580,6 +598,7 @@ sealed class FakeCaptureSession : AVCaptureSession
 		Record("remove-input");
 		RemovedInputs.Add(input);
 		inputs.Remove(input);
+		inputsWithARefusedFormat.Remove(input);
 	}
 
 	public override void AddOutput(AVCaptureOutput output)
@@ -588,6 +607,7 @@ sealed class FakeCaptureSession : AVCaptureSession
 		ThrowIfScriptedToFail("add-output");
 		Record("add-output");
 		outputs.Add(output);
+		ThrowIfItRefusesTheFormatOfAnInput();
 	}
 
 	public override void RemoveOutput(AVCaptureOutput output)
@@ -597,11 +617,13 @@ sealed class FakeCaptureSession : AVCaptureSession
 		Record("remove-output");
 		RemovedOutputs.Add(output);
 		outputs.Remove(output);
+		ThrowIfItRefusesTheFormatOfAnInput();
 	}
 
 	public override void StartRunning()
 	{
 		Record("start");
+		ThrowIfItRefusesTheFormatOfAnInput();
 		IsRunning = !StaysStoppedOnStartRunning;
 	}
 
@@ -615,6 +637,10 @@ sealed class FakeCaptureSession : AVCaptureSession
 	protected override void Dispose(bool disposing)
 	{
 		WasDisposed = true;
+		// -[AVCaptureSession dealloc] reads the inputs and outputs through these overrides, and a disposed wrapper left by a failed test
+		// can't be marshalled, so the app would abort instead of reporting the failure
+		inputs.RemoveAll(static input => input.Handle == NativeHandle.Zero);
+		outputs.RemoveAll(static output => output.Handle == NativeHandle.Zero);
 		base.Dispose(disposing);
 	}
 
@@ -622,6 +648,14 @@ sealed class FakeCaptureSession : AVCaptureSession
 	{
 		calls.Add(call);
 		Timeline?.Add($"session:{call}");
+	}
+
+	void ThrowIfItRefusesTheFormatOfAnInput()
+	{
+		if (inputs.Any(inputsWithARefusedFormat.Contains))
+		{
+			throw new ObjCException(new NSException("NSInvalidArgumentException", "*** -[AVCaptureDevice _setActiveFormat:resetVideoZoomFactorAndMinMaxFrameDurations:sessionPreset:] Unsupported format ((null)) - use -formats to discover valid formats", null));
+		}
 	}
 
 	void ThrowIfScriptedToFail(string call)

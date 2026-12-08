@@ -19,6 +19,7 @@
             Grid.Column="0" Grid.Row="0" Grid.ColumnSpan="2" Grid.RowSpan="3"
             CameraFlashMode="{Binding FlashMode}"
             IsTorchOn="{Binding IsTorchOn, Mode=TwoWay}"
+            PhotoEffect="{Binding PhotoEffect}"
             ZoomFactor="{Binding CurrentZoom}"
             ImageCaptureResolution="{Binding SelectedResolution}"
             SelectedCamera="{Binding SelectedCamera}"/>
@@ -82,6 +83,11 @@
                 <HorizontalStackLayout>
                     <CheckBox IsChecked="{Binding IsTorchOn, Mode=TwoWay}" />
                     <Label Text="Torch" VerticalOptions="Center" />
+                </HorizontalStackLayout>
+
+                <HorizontalStackLayout>
+                    <CheckBox IsChecked="{Binding ShouldShrinkPhotos, Mode=TwoWay}" />
+                    <Label Text="Shrink photos (photo effect)" VerticalOptions="Center" />
                 </HorizontalStackLayout>
 
                 <!--  The CameraView methods throw when the camera fails: no camera, preview not started, permission not granted, ...
