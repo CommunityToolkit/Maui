@@ -1,6 +1,6 @@
 using Xunit;
 
-namespace CommunityToolkit.Maui.UnitTests.Primitives;
+namespace CommunityToolkit.Maui.UnitTests.Primitives.BindablePropertyGenerators;
 
 public class GeneratedAttachedDefaultValueTests : BaseTest
 {
