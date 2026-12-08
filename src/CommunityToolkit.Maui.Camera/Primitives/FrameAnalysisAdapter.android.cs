@@ -1,23 +1,19 @@
 using System.Diagnostics;
 using AndroidX.Camera.Core;
-using AndroidX.Camera.Core.ResolutionSelector;
-using Java.Util.Concurrent;
 
 namespace CommunityToolkit.Maui.Core;
 
-sealed class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor) : PlatformCameraScenario
+sealed class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor, CameraScenarioFailureReporter failureReporter) : PlatformCameraScenario
 {
 	ImageAnalysis? analysis;
-	FrameAnalyzer? analyzer;
-	bool hasAttachedProcessor;
+	// A delegate instead of the analyzer itself: the adapter would own a disposable field (CA1001), and the analyzer is released by the garbage collector as before
+	Action? stopAnalyzer;
 
-	public override UseCase UseCase => analysis ?? throw new InvalidOperationException("Analysis is not attached.");
-
-	public override void OnAttached(IExecutorService executor, ResolutionSelector? resolutionSelector)
+	protected override UseCase CreateUseCase(PlatformCameraSession session)
 	{
 		var builder = new ImageAnalysis.Builder();
 		builder.SetBackpressureStrategy(ImageAnalysis.StrategyKeepOnlyLatest);
-		var format = processor.PreferredFormat;
+		var format = processor.FrameFormat;
 		builder.SetOutputImageFormat(format switch
 		{
 			CameraFrameFormat.Gray8 => ImageAnalysis.OutputImageFormatYuv420888,
@@ -26,31 +22,31 @@ sealed class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor) : Platf
 		});
 
 		analysis = builder.Build() ?? throw new CameraException("CameraX could not create image analysis.");
-		analyzer = new FrameAnalyzer(processor, format);
-		hasAttachedProcessor = true;
-		processor.OnAttached();
-		analysis.SetAnalyzer(executor, analyzer);
+		var frameAnalyzer = new FrameAnalyzer(processor, format, failureReporter);
+		stopAnalyzer = frameAnalyzer.Stop;
+		analysis.SetAnalyzer(session.AnalysisExecutor, frameAnalyzer);
+		return analysis;
 	}
 
-	public override void OnDetached()
+	protected override void OnAttached() => processor.AttachToSession();
+
+	protected override void OnDetached()
 	{
-		analyzer?.Stop();
-		analyzer = null;
+		stopAnalyzer?.Invoke();
+		stopAnalyzer = null;
 		analysis?.ClearAnalyzer();
 		analysis?.Dispose();
 		analysis = null;
-		if (hasAttachedProcessor)
-		{
-			hasAttachedProcessor = false;
-			processor.OnDetached();
-		}
+		processor.DetachFromSession();
 	}
 
-	sealed class FrameAnalyzer(FrameAnalysisCameraScenario processor, CameraFrameFormat format) : Java.Lang.Object, ImageAnalysis.IAnalyzer
+	sealed class FrameAnalyzer(FrameAnalysisCameraScenario processor, CameraFrameFormat format, CameraScenarioFailureReporter failureReporter) : Java.Lang.Object, ImageAnalysis.IAnalyzer
 	{
 		byte[] bufferCopy = [];
 		byte[] bgra = [];
 		volatile bool stopped;
+		// Decided at the first frame and kept for the session, so that timestamps never decrease
+		bool? hasCaptureTime;
 
 		public void Stop() => stopped = true;
 
@@ -64,7 +60,7 @@ sealed class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor) : Platf
 			IImageProxyPlaneProxy[]? planes = null;
 			try
 			{
-				var timestamp = Stopwatch.GetTimestamp();
+				var receivedTimestamp = Stopwatch.GetTimestamp();
 				if (stopped || (planes = image.GetPlanes()) is not { Length: > 0 })
 				{
 					return;
@@ -137,12 +133,26 @@ sealed class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor) : Platf
 				if (!stopped)
 				{
 					using var imageInfo = image.ImageInfo;
-					processor.ProcessFrame(new CameraFrame(pixels, width, height, imageInfo?.RotationDegrees, timestamp, format, stride));
+					hasCaptureTime ??= imageInfo?.Timestamp > 0;
+					var timestamp = hasCaptureTime is true && imageInfo is not null
+						? CameraFrame.ConvertNanosecondsToTimestamp(imageInfo.Timestamp)
+						: Stopwatch.GetElapsedTime(0, receivedTimestamp);
+					var rotation = imageInfo is not null
+						? CameraFrame.ToFrameRotation(imageInfo.RotationDegrees)
+						: CameraFrameRotation.None;
+					processor.ProcessFrame(new CameraFrame(pixels, width, height, format, stride) { Rotation = rotation, Timestamp = timestamp }, failureReporter);
 				}
 			}
 			catch (System.Exception exception)
 			{
-				Trace.TraceError($"Unable to read a camera frame: {exception}");
+				if (stopped)
+				{
+					Trace.TraceWarning($"Unable to read a camera frame after the scenario detached: {exception}");
+				}
+				else
+				{
+					failureReporter.ReportFrameFailure(exception);
+				}
 			}
 			finally
 			{
@@ -158,7 +168,15 @@ sealed class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor) : Platf
 				}
 				finally
 				{
-					image.Close();
+					// Close returns the frame to CameraX; Dispose releases this frame's JNI reference now instead of at the next GC
+					try
+					{
+						image.Close();
+					}
+					finally
+					{
+						image.Dispose();
+					}
 				}
 			}
 		}

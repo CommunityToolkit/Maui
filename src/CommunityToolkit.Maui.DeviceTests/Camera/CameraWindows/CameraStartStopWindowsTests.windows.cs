@@ -1184,8 +1184,8 @@ public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 			}
 
 			Assert.True(scenario.AttachmentToken.IsCancellationRequested);
-			Assert.Equal(1, scenario.AttachCount);
-			Assert.Equal(1, scenario.DetachCount);
+			Assert.Equal(cancelDuringAttachment ? 0 : 1, scenario.AttachCount);
+			Assert.Equal(cancelDuringAttachment ? 0 : 1, scenario.DetachCount);
 			Assert.Equal(cancelDuringAttachment ? 0 : 1, scenario.Registration.DisposeCount);
 			Assert.Null(scope.Access.MediaCapture);
 			Assert.False(scope.Access.IsInitialized);
@@ -1201,7 +1201,7 @@ public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 	{
 		await RunAsync(async (scope, mediaFoundation, _) =>
 		{
-			using CameraScenario? scenario = scenarioKind switch
+			CameraScenario? scenario = scenarioKind switch
 			{
 				"none" => null,
 				"native" => new WaitingScenario(),
@@ -1219,12 +1219,12 @@ public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 
 	sealed partial class SoftwareBitmapScenario : PlatformCameraScenario
 	{
-		public override MediaCaptureMemoryPreference MemoryPreference => MediaCaptureMemoryPreference.Cpu;
+		protected override MediaCaptureMemoryPreference MemoryPreference => MediaCaptureMemoryPreference.Cpu;
 	}
 
 	sealed partial class FrameScenario : FrameAnalysisCameraScenario
 	{
-		public override void OnFrameReceived(CameraFrame frame) { }
+		public override void AnalyzeFrame(CameraFrame frame) { }
 	}
 
 	[Fact]
@@ -1233,7 +1233,7 @@ public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 		await RunAsync(async (scope, mediaFoundation, _) =>
 		{
 			using var deadline = new CancellationTokenSource(timeout);
-			using var scenario = new WaitingScenario();
+			var scenario = new WaitingScenario();
 			scope.View.Scenario = scenario;
 			scope.View.SelectedCamera = CreateCamera("scenario-device", WindowsCameraEnvironment.CreateJpegProperties(640, 480));
 			var startTask = scope.Manager.StartCameraPreview(deadline.Token);
@@ -1278,11 +1278,11 @@ public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 			scenario.CompleteFirstAttachment();
 			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstStartTask);
 			await restartedTask.WaitAsync(deadline.Token);
-			Assert.Equal(new[] { "attach", "detach", "attach" }, scenario.Calls);
+			Assert.Equal(new[] { "attach" }, scenario.Calls);
 			Assert.Equal(1, scenario.FirstRegistration.DisposeCount);
 			Assert.Equal(0, scenario.RestartedRegistration.DisposeCount);
 			scope.Manager.StopCameraPreview();
-			Assert.Equal(new[] { "attach", "detach", "attach", "detach" }, scenario.Calls);
+			Assert.Equal(new[] { "attach", "detach" }, scenario.Calls);
 			Assert.Equal(1, scenario.FirstRegistration.DisposeCount);
 			Assert.Equal(1, scenario.RestartedRegistration.DisposeCount);
 		});
@@ -1298,9 +1298,9 @@ public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 		public ScenarioRegistration RestartedRegistration { get; } = new();
 		public Task FirstAttachmentStartedTask => firstAttachmentStartedSource.Task;
 
-		public override void OnAttached() => Calls.Add("attach");
+		protected override void OnAttached() => Calls.Add("attach");
 
-		public override async Task<IDisposable?> OnAttached(MediaCapture mediaCapture, CancellationToken token = default)
+		protected override async Task<IDisposable?> AttachToMediaCapture(PlatformCameraSession session, CancellationToken token)
 		{
 			if (firstAttachmentStartedSource.TrySetResult())
 			{
@@ -1311,7 +1311,7 @@ public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 			return RestartedRegistration;
 		}
 
-		public override void OnDetached() => Calls.Add("detach");
+		protected override void OnDetached() => Calls.Add("detach");
 
 		public void CompleteFirstAttachment() => firstAttachmentFinishedSource.TrySetResult();
 	}
@@ -1327,9 +1327,9 @@ public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 		public int AttachCount { get; private set; }
 		public int DetachCount { get; private set; }
 
-		public override void OnAttached() => AttachCount++;
+		protected override void OnAttached() => AttachCount++;
 
-		public override async Task<IDisposable?> OnAttached(MediaCapture mediaCapture, CancellationToken token = default)
+		protected override async Task<IDisposable?> AttachToMediaCapture(PlatformCameraSession session, CancellationToken token)
 		{
 			AttachmentToken = token;
 			attachmentStartedSource.TrySetResult();
@@ -1337,7 +1337,7 @@ public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 			return Registration;
 		}
 
-		public override void OnDetached() => DetachCount++;
+		protected override void OnDetached() => DetachCount++;
 
 		public void CompleteAttachment() => attachmentFinishedSource.TrySetResult();
 	}
@@ -1349,7 +1349,7 @@ public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 		public void Dispose() => DisposeCount++;
 	}
 
-	static async Task<WindowsScriptedMediaFoundation.Request<bool>> OpenTheCameraOfTheLatestStartAsync(WindowsScriptedMediaFoundation mediaFoundation)
+	internal static async Task<WindowsScriptedMediaFoundation.Request<bool>> OpenTheCameraOfTheLatestStartAsync(WindowsScriptedMediaFoundation mediaFoundation)
 	{
 		var resolutionChanges = mediaFoundation.ResolutionChanges.Count;
 
@@ -1361,7 +1361,7 @@ public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 		return mediaFoundation.ResolutionChanges[^1];
 	}
 
-	static CameraInfo CreateCamera(string deviceId, params ImageEncodingProperties[] photoResolutions)
+	internal static CameraInfo CreateCamera(string deviceId, params ImageEncodingProperties[] photoResolutions)
 	{
 		// The scripted Media Foundation answers for a camera that no device has, so it has no frame source group
 #pragma warning disable CS8625 // Cannot convert null literal to non-nullable reference type.

@@ -23,14 +23,26 @@ sealed class BarcodeAnalyzer(Func<ICommand?> commandProvider) : Java.Lang.Object
 
 	public void Analyze(IImageProxy? proxy)
 	{
+		if (proxy is null)
+		{
+			return;
+		}
+
 		try
 		{
-			if (stopped || proxy?.Image is not global::Android.Media.Image image)
+			if (stopped)
 			{
 				return;
 			}
 
-			using var inputImage = InputImage.FromMediaImage(image, proxy.ImageInfo?.RotationDegrees ?? 0);
+			using var imageInfo = proxy.ImageInfo;
+			using var mediaImage = proxy.Image;
+			if (mediaImage is null)
+			{
+				return;
+			}
+
+			using var inputImage = InputImage.FromMediaImage(mediaImage, imageInfo?.RotationDegrees ?? 0);
 			using var task = scanner.Process(inputImage);
 			using var result = TasksClass.Await(task);
 			if (result is null)
@@ -66,7 +78,15 @@ sealed class BarcodeAnalyzer(Func<ICommand?> commandProvider) : Java.Lang.Object
 		}
 		finally
 		{
-			proxy?.Close();
+			// Close returns the frame to CameraX; Dispose releases this frame's JNI reference now instead of at the next GC
+			try
+			{
+				proxy.Close();
+			}
+			finally
+			{
+				proxy.Dispose();
+			}
 		}
 	}
 

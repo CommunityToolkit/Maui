@@ -7,21 +7,22 @@ using Windows.Media.MediaProperties;
 
 namespace CommunityToolkit.Maui.Core;
 
-sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor, MediaFrameReader reader, CameraFrameFormat format) : IDisposable
+sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor, CameraScenarioFailureReporter failureReporter, MediaFrameReader reader, CameraFrameFormat format) : IDisposable
 {
 	// IMemoryBufferByteAccess is a native IUnknown interface on the bitmap memory reference.
 	static readonly Guid memoryBufferByteAccess = new("5B0D3235-4DBA-4D44-865E-8F1D0E4FD04D");
 
 	byte[] grayscale = [];
-	bool reportedFormatMismatch;
-	bool reportedFrameReadFailure;
+	// Decided at the first frame and kept for the session, so timestamps never decrease
+	bool? hasCaptureTime;
+	TimeSpan lastTimestamp;
 	int processing;
 	int stopped;
 
-	public static async Task<FrameAnalysisAdapter> StartAsync(MediaCapture capture, MediaFrameSource source, FrameAnalysisCameraScenario processor, CancellationToken token)
+	public static async Task<FrameAnalysisAdapter> StartAsync(MediaCapture capture, MediaFrameSource source, FrameAnalysisCameraScenario processor, CameraScenarioFailureReporter failureReporter, CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
-		var format = processor.PreferredFormat;
+		var format = processor.FrameFormat;
 		if (format is not (CameraFrameFormat.Gray8 or CameraFrameFormat.Bgra8888))
 		{
 			throw new NotSupportedException($"Camera analysis does not support {format}.");
@@ -42,11 +43,11 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 		catch (OperationCanceledException) when (token.IsCancellationRequested)
 		{
 			// Native creation can still return a reader after a canceled wait.
-			_ = DisposeLateReaderAsync(creationTask);
+			DisposeLateReaderAsync(creationTask).SafeFireAndForget(ReportUnreleasedReader);
 			throw;
 		}
 
-		var analysis = new FrameAnalysisAdapter(processor, reader, format);
+		var analysis = new FrameAnalysisAdapter(processor, failureReporter, reader, format);
 		Task<MediaFrameReaderStartStatus>? startTask = null;
 		try
 		{
@@ -66,7 +67,7 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 		catch (OperationCanceledException) when (token.IsCancellationRequested && startTask is not null)
 		{
 			// Closing the reader can wait for native startup. Leave that cleanup to a continuation.
-			_ = analysis.DisposeAfterStartupAsync(startTask);
+			analysis.DisposeAfterStartupAsync(startTask).SafeFireAndForget(ReportUnreleasedReader);
 			throw;
 		}
 		catch
@@ -75,6 +76,8 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 			throw;
 		}
 	}
+
+	static void ReportUnreleasedReader(Exception exception) => Trace.TraceWarning($"Unable to release a canceled camera frame reader: {exception}");
 
 	static async Task DisposeLateReaderAsync(Task<MediaFrameReader> creationTask)
 	{
@@ -125,9 +128,9 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 		return true;
 	}
 
-	unsafe void OnFrameArrived(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
+	void OnFrameArrived(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
 	{
-		var timestamp = Stopwatch.GetTimestamp();
+		var receivedTimestamp = Stopwatch.GetTimestamp();
 		if (Volatile.Read(ref stopped) != 0 || Interlocked.Exchange(ref processing, 1) != 0)
 		{
 			return;
@@ -136,11 +139,19 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 		try
 		{
 			using var frame = sender.TryAcquireLatestFrame();
-			using var bitmap = frame?.VideoMediaFrame?.SoftwareBitmap;
-			if (bitmap is null)
+			using var receivedBitmap = frame?.VideoMediaFrame?.SoftwareBitmap;
+			if (frame is null || receivedBitmap is null)
 			{
 				return;
 			}
+
+			var frameTimestamp = GetFrameTimestamp(frame.SystemRelativeTime, receivedTimestamp);
+
+			// A recording switches the shared source to its largest format, and a reader created without an output subtype passes that format through.
+			using var convertedBitmap = IsReadable(receivedBitmap.BitmapPixelFormat)
+				? null
+				: SoftwareBitmap.Convert(receivedBitmap, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+			var bitmap = convertedBitmap ?? receivedBitmap;
 
 			var pixelFormat = bitmap.BitmapPixelFormat;
 			var sourceFormat = pixelFormat switch
@@ -151,78 +162,102 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 			};
 			if (sourceFormat is CameraFrameFormat.Unknown)
 			{
-				if (!reportedFormatMismatch)
-				{
-					reportedFormatMismatch = true;
-					Trace.TraceWarning($"Camera delivered {pixelFormat}, which cannot be used for {format} analysis.");
-				}
-
+				ReportFrameFailure(new CameraException($"Camera delivered {pixelFormat}, which cannot be used for {format} analysis."));
 				return;
 			}
 
-			using var locked = bitmap.LockBuffer(BitmapBufferAccessMode.Read);
-			using var reference = locked.CreateReference();
-			var plane = locked.GetPlaneDescription(0);
-			var width = bitmap.PixelWidth;
-			var height = bitmap.PixelHeight;
-			var rowBytes = checked(width * CameraFrame.GetBytesPerPixel(sourceFormat));
-			if (width <= 0 || height <= 0 || plane.StartIndex < 0 || plane.Stride < rowBytes)
-			{
-				return;
-			}
-
-			var length = checked((height - 1) * plane.Stride + rowBytes);
-			var native = ((WinRT.IWinRTObject)reference).NativeObject;
-			Marshal.ThrowExceptionForHR(Marshal.QueryInterface(native.ThisPtr, in memoryBufferByteAccess, out var access));
-			try
-			{
-				// The first three slots are IUnknown. Calling the ABI directly avoids runtime COM marshalling.
-				var getBuffer = (delegate* unmanaged[Stdcall]<nint, byte**, uint*, int>)(*(nint**)access)[3];
-				byte* address;
-				uint capacity;
-				Marshal.ThrowExceptionForHR(getBuffer(access, &address, &capacity));
-				if (address == null || (long)plane.StartIndex + length > capacity || Volatile.Read(ref stopped) != 0)
-				{
-					return;
-				}
-
-				var pixels = new ReadOnlySpan<byte>(address + plane.StartIndex, length);
-				var source = new CameraFrame(pixels, width, height, null, timestamp, sourceFormat, plane.Stride);
-				if (format == sourceFormat)
-				{
-					processor.ProcessFrame(source);
-				}
-				else
-				{
-					var grayLength = checked(width * height);
-					if (grayscale.Length < grayLength)
-					{
-						grayscale = new byte[grayLength];
-					}
-
-					var grayPixels = grayscale.AsSpan(0, grayLength);
-					source.CopyPixelsTo(grayPixels, CameraFrameFormat.Gray8);
-					processor.ProcessFrame(new CameraFrame(grayPixels, width, height, null, timestamp, CameraFrameFormat.Gray8, width));
-				}
-			}
-			finally
-			{
-				Marshal.Release(access);
-			}
-
-			reportedFrameReadFailure = false;
+			TryDeliverFrame(bitmap, sourceFormat, format, frameTimestamp, ref grayscale, frameToReceive => processor.ProcessFrame(frameToReceive, failureReporter), () => Volatile.Read(ref stopped) != 0);
 		}
 		catch (Exception exception)
 		{
-			if (Volatile.Read(ref stopped) == 0 && !reportedFrameReadFailure)
-			{
-				reportedFrameReadFailure = true;
-				Trace.TraceError($"Unable to read a camera frame. Further errors will be suppressed until a frame is read successfully: {exception}");
-			}
+			ReportFrameFailure(exception);
 		}
 		finally
 		{
 			Volatile.Write(ref processing, 0);
 		}
+	}
+
+	internal delegate void FrameReceiver(CameraFrame frame);
+
+	internal static unsafe bool TryDeliverFrame(SoftwareBitmap bitmap, CameraFrameFormat sourceFormat, CameraFrameFormat analysisFormat, TimeSpan timestamp, ref byte[] grayscale, FrameReceiver receiveFrame, Func<bool> hasStopped)
+	{
+		using var locked = bitmap.LockBuffer(BitmapBufferAccessMode.Read);
+		using var reference = locked.CreateReference();
+		var plane = locked.GetPlaneDescription(0);
+		var width = bitmap.PixelWidth;
+		var height = bitmap.PixelHeight;
+		var rowBytes = checked(width * CameraFrame.GetBytesPerPixel(sourceFormat));
+		if (width <= 0 || height <= 0 || plane.StartIndex < 0 || plane.Stride < rowBytes)
+		{
+			return false;
+		}
+
+		var length = checked((height - 1) * plane.Stride + rowBytes);
+		var native = ((WinRT.IWinRTObject)reference).NativeObject;
+		Marshal.ThrowExceptionForHR(Marshal.QueryInterface(native.ThisPtr, in memoryBufferByteAccess, out var access));
+		try
+		{
+			// The first three slots are IUnknown. Calling the ABI directly avoids runtime COM marshalling.
+			var getBuffer = (delegate* unmanaged[Stdcall]<nint, byte**, uint*, int>)(*(nint**)access)[3];
+			byte* address;
+			uint capacity;
+			Marshal.ThrowExceptionForHR(getBuffer(access, &address, &capacity));
+			if (address == null || (long)plane.StartIndex + length > capacity || hasStopped())
+			{
+				return false;
+			}
+
+			var pixels = new ReadOnlySpan<byte>(address + plane.StartIndex, length);
+			var source = new CameraFrame(pixels, width, height, sourceFormat, plane.Stride) { Rotation = CameraFrameRotation.None, Timestamp = timestamp };
+			if (analysisFormat == sourceFormat)
+			{
+				receiveFrame(source);
+				return true;
+			}
+
+			var grayLength = checked(width * height);
+			if (grayscale.Length < grayLength)
+			{
+				grayscale = new byte[grayLength];
+			}
+
+			var grayPixels = grayscale.AsSpan(0, grayLength);
+			source.CopyPixelsTo(grayPixels, CameraFrameFormat.Gray8);
+			receiveFrame(new CameraFrame(grayPixels, width, height, CameraFrameFormat.Gray8, width) { Rotation = CameraFrameRotation.None, Timestamp = timestamp });
+			return true;
+		}
+		finally
+		{
+			Marshal.Release(access);
+		}
+	}
+
+	bool IsReadable(BitmapPixelFormat pixelFormat) => pixelFormat switch
+	{
+		BitmapPixelFormat.Bgra8 => true,
+		BitmapPixelFormat.Nv12 or BitmapPixelFormat.Gray8 => format is CameraFrameFormat.Gray8,
+		_ => false
+	};
+
+	// A frame that was still being read when the session ended must not reach ErrorOccurred
+	void ReportFrameFailure(Exception exception)
+	{
+		if (Volatile.Read(ref stopped) == 0)
+		{
+			failureReporter.ReportFrameFailure(exception);
+			return;
+		}
+
+		Trace.TraceWarning($"Unable to read a camera frame after the session ended: {exception}");
+	}
+
+	TimeSpan GetFrameTimestamp(TimeSpan? captureTime, long receivedTimestamp)
+	{
+		hasCaptureTime ??= captureTime is not null;
+		lastTimestamp = hasCaptureTime is true
+			? captureTime ?? lastTimestamp
+			: Stopwatch.GetElapsedTime(0, receivedTimestamp);
+		return lastTimestamp;
 	}
 }

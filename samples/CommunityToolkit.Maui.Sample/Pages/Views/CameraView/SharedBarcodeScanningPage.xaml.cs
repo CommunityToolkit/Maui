@@ -1,3 +1,4 @@
+using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Sample.ViewModels.Views;
 
 namespace CommunityToolkit.Maui.Sample.Pages.Views;
@@ -10,8 +11,11 @@ public partial class SharedBarcodeScanningPage : BasePage<SharedBarcodeScanningV
 	public SharedBarcodeScanningPage(SharedBarcodeScanningViewModel viewModel) : base(viewModel)
 	{
 		InitializeComponent();
-		Camera.Scenario = new SharedBarcodeScanningScenario { Command = viewModel.CodeDetectedCommand };
+		Camera.ErrorOccurred += OnCameraErrorOccurred;
+		Camera.Scenario = new SharedBarcodeScanningScenario { Command = viewModel.CodeDetectedCommand, FrameInfoCommand = viewModel.ShowFrameInfoCommand };
 	}
+
+	void OnCameraErrorOccurred(object? sender, ErrorOccurredEventArgs e) => BindingContext.ShowError(e.Exception);
 
 	/// <inheritdoc/>
 	protected override async void OnAppearing()

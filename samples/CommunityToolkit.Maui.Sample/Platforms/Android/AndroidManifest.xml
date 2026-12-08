@@ -26,5 +26,9 @@
     <intent>
       <action android:name="android.media.action.VIDEO_CAPTURE"/>
     </intent>
+    <!-- SpeechRecognizer binds to the recognition service, which Android 11+ hides from apps that do not list it -->
+    <intent>
+      <action android:name="android.speech.RecognitionService" />
+    </intent>
   </queries>
 </manifest>

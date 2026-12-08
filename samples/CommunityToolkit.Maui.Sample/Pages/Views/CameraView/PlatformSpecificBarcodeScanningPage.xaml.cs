@@ -1,3 +1,4 @@
+using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Sample.ViewModels.Views;
 
 namespace CommunityToolkit.Maui.Sample.Pages.Views;
@@ -10,8 +11,11 @@ public partial class PlatformSpecificBarcodeScanningPage : BasePage<PlatformSpec
 	public PlatformSpecificBarcodeScanningPage(PlatformSpecificBarcodeScanningViewModel viewModel) : base(viewModel)
 	{
 		InitializeComponent();
+		Camera.ErrorOccurred += OnCameraErrorOccurred;
 		Camera.Scenario = new PlatformBarcodeScanningScenario { Command = viewModel.CodeDetectedCommand };
 	}
+
+	void OnCameraErrorOccurred(object? sender, ErrorOccurredEventArgs e) => BindingContext.ShowError(e.Exception);
 
 	/// <inheritdoc/>
 	protected override async void OnAppearing()

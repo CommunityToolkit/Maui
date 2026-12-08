@@ -21,6 +21,8 @@ public partial class SharedBarcodeScanningScenario : FrameAnalysisCameraScenario
 	byte[] grayscale = [];
 	PlanarYUVLuminanceSource? luminance;
 	object? attachment;
+	TimeSpan? lastRateReportTimestamp;
+	int framesSinceRateReport;
 
 	/// <summary>
 	/// Backing BindableProperty for the <see cref="Command"/> property.
@@ -37,20 +39,37 @@ public partial class SharedBarcodeScanningScenario : FrameAnalysisCameraScenario
 		set => SetValue(CommandProperty, value);
 	}
 
-	/// <inheritdoc/>
-	public override void OnAttached() => Volatile.Write(ref attachment, new object());
+	/// <summary>
+	/// Backing BindableProperty for the <see cref="FrameInfoCommand"/> property.
+	/// </summary>
+	public static readonly BindableProperty FrameInfoCommandProperty =
+		BindableProperty.Create(nameof(FrameInfoCommand), typeof(ICommand), typeof(SharedBarcodeScanningScenario));
+
+	/// <summary>
+	/// The Command that receives the latest frame's rotation and the analysis rate, about once per second.
+	/// </summary>
+	public ICommand? FrameInfoCommand
+	{
+		get => (ICommand?)GetValue(FrameInfoCommandProperty);
+		set => SetValue(FrameInfoCommandProperty, value);
+	}
 
 	/// <inheritdoc/>
-	public override void OnDetached() => Volatile.Write(ref attachment, null);
+	protected override void OnAttached()
+	{
+		lastRateReportTimestamp = null;
+		framesSinceRateReport = 0;
+		Volatile.Write(ref attachment, new object());
+	}
 
 	/// <inheritdoc/>
-	public override void OnFrameReceived(CameraFrame frame)
+	protected override void OnDetached() => Volatile.Write(ref attachment, null);
+
+	/// <inheritdoc/>
+	public override void AnalyzeFrame(CameraFrame frame)
 	{
 		var frameAttachment = Volatile.Read(ref attachment);
-		if (frameAttachment is null)
-		{
-			return;
-		}
+		ReportFrameInfo(frame, frameAttachment);
 
 		if (luminance is null || luminance.Width != frame.Width || luminance.Height != frame.Height)
 		{
@@ -64,11 +83,35 @@ public partial class SharedBarcodeScanningScenario : FrameAnalysisCameraScenario
 		{
 			MainThread.BeginInvokeOnMainThread(() =>
 			{
+				// A posted callback can run after OnDetached, or in a later session, so it only acts for the session that found the code
 				if (ReferenceEquals(frameAttachment, Volatile.Read(ref attachment)) && Command is ICommand command && command.CanExecute(code))
 				{
 					command.Execute(code);
 				}
 			});
 		}
+	}
+
+	void ReportFrameInfo(CameraFrame frame, object? frameAttachment)
+	{
+		framesSinceRateReport++;
+		var rateStart = lastRateReportTimestamp ??= frame.Timestamp;
+		var elapsed = frame.Timestamp - rateStart;
+		if (elapsed < TimeSpan.FromSeconds(1))
+		{
+			return;
+		}
+
+		var framesPerSecond = framesSinceRateReport / elapsed.TotalSeconds;
+		lastRateReportTimestamp = frame.Timestamp;
+		framesSinceRateReport = 0;
+		var frameInfo = $"Rotation: {frame.Rotation}, {framesPerSecond:0.#} frames per second";
+		MainThread.BeginInvokeOnMainThread(() =>
+		{
+			if (ReferenceEquals(frameAttachment, Volatile.Read(ref attachment)) && FrameInfoCommand is ICommand command && command.CanExecute(frameInfo))
+			{
+				command.Execute(frameInfo);
+			}
+		});
 	}
 }

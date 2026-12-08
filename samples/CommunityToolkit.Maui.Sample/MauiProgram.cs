@@ -232,6 +232,7 @@ public static class MauiProgram
 		// Add Extensions Pages + ViewModels
 		services.AddTransientWithShellRoute<ColorAnimationExtensionsPage, ColorAnimationExtensionsViewModel>();
 		services.AddTransientWithShellRoute<KeyboardExtensionsPage, KeyboardExtensionsViewModel>();
+		services.AddTransientWithShellRoute<BindablePropertySourceGeneratorsPage, BindablePropertySourceGeneratorsViewModel>();
 
 		// Add ImageSources Pages + ViewModels
 		services.AddTransientWithShellRoute<GravatarImageSourcePage, GravatarImageSourceViewModel>();
@@ -244,6 +245,7 @@ public static class MauiProgram
 		// Add PlatformSpecific Pages + ViewModels
 		services.AddTransientWithShellRoute<NavigationBarPage, NavigationBarAndroidViewModel>();
 
+		// Add Views Pages + ViewModels
 		services.AddTransientWithShellRoute<PlatformSpecificBarcodeScanningPage, PlatformSpecificBarcodeScanningViewModel>();
 		services.AddTransientWithShellRoute<SharedBarcodeScanningPage, SharedBarcodeScanningViewModel>();
 		services.AddTransientWithShellRoute<CameraViewPage, CameraViewViewModel>();

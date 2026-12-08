@@ -1,0 +1,118 @@
+using System.Runtime.InteropServices.WindowsRuntime;
+using CommunityToolkit.Maui.Core;
+using Windows.Graphics.Imaging;
+
+namespace CommunityToolkit.Maui.DeviceTests;
+
+// No camera needed: the bitmaps are made in memory, so these tests run on every Windows CI job and catch a broken
+// IMemoryBufferByteAccess IID, vtable slot or row copy that the camera tests (skipped on CI runners without a webcam) never reach.
+[Category(TestCategory.CameraWindows)]
+[Collection(TestCollections.DisableParallelization)]
+public class FrameAnalysisAdapterWindowsTests
+{
+	const int width = 4;
+	const int height = 2;
+
+	[Fact]
+	public void BgraBitmapIsDeliveredAsBgra8888WithEveryRowIntact()
+	{
+		var pixels = Enumerable.Range(0, width * height * 4).Select(static value => (byte)(value + 1)).ToArray();
+		using var bitmap = CreateBitmap(BitmapPixelFormat.Bgra8, pixels);
+
+		var frame = DeliverFrame(bitmap, CameraFrameFormat.Bgra8888, CameraFrameFormat.Bgra8888);
+
+		AotSafeAssert.Equal(CameraFrameFormat.Bgra8888, frame.Format);
+		AssertGeometry(frame, rowBytes: width * 4);
+		AotSafeAssert.SequenceEqual(pixels[..(width * 4)], frame.Rows[0]);
+		AotSafeAssert.SequenceEqual(pixels[(width * 4)..], frame.Rows[1]);
+	}
+
+	[Fact]
+	public void Nv12BitmapIsDeliveredAsGray8WithTheLumaRows()
+	{
+		var luma = Enumerable.Range(0, width * height).Select(static value => (byte)(value * 10 + 16)).ToArray();
+		byte[] chroma = [128, 128, 128, 128];
+		using var bitmap = CreateBitmap(BitmapPixelFormat.Nv12, [.. luma, .. chroma]);
+
+		var frame = DeliverFrame(bitmap, CameraFrameFormat.Gray8, CameraFrameFormat.Gray8);
+
+		AotSafeAssert.Equal(CameraFrameFormat.Gray8, frame.Format);
+		AssertGeometry(frame, rowBytes: width);
+		AotSafeAssert.SequenceEqual(luma[..width], frame.Rows[0]);
+		AotSafeAssert.SequenceEqual(luma[width..], frame.Rows[1]);
+	}
+
+	[Fact]
+	public void GrayBgraBitmapIsConvertedToTheSameGray8Brightness()
+	{
+		byte[] brightness = [0, 64, 128, 255, 10, 90, 170, 250];
+		var pixels = brightness.SelectMany(static value => new byte[] { value, value, value, 255 }).ToArray();
+		using var bitmap = CreateBitmap(BitmapPixelFormat.Bgra8, pixels);
+
+		var frame = DeliverFrame(bitmap, CameraFrameFormat.Bgra8888, CameraFrameFormat.Gray8);
+
+		AotSafeAssert.Equal(CameraFrameFormat.Gray8, frame.Format);
+		AssertGeometry(frame, rowBytes: width);
+		var delivered = frame.Rows.SelectMany(static row => row).ToArray();
+		for (var index = 0; index < brightness.Length; index++)
+		{
+			Assert.True(Math.Abs(delivered[index] - brightness[index]) <= 1, $"Pixel {index} is {delivered[index]}, expected about {brightness[index]}.");
+		}
+	}
+
+	[Fact]
+	public void StoppedAdapterDeliversNoFrame()
+	{
+		using var bitmap = CreateBitmap(BitmapPixelFormat.Bgra8, new byte[width * height * 4]);
+		var grayscale = Array.Empty<byte>();
+		var wasDelivered = false;
+
+		var result = FrameAnalysisAdapter.TryDeliverFrame(bitmap, CameraFrameFormat.Bgra8888, CameraFrameFormat.Bgra8888, TimeSpan.Zero,
+			ref grayscale, _ => wasDelivered = true, static () => true);
+
+		Assert.False(result);
+		Assert.False(wasDelivered);
+	}
+
+	static SoftwareBitmap CreateBitmap(BitmapPixelFormat pixelFormat, byte[] bytes)
+	{
+		var bitmap = new SoftwareBitmap(pixelFormat, width, height, BitmapAlphaMode.Ignore);
+		bitmap.CopyFromBuffer(bytes.AsBuffer());
+		return bitmap;
+	}
+
+	static DeliveredFrame DeliverFrame(SoftwareBitmap bitmap, CameraFrameFormat sourceFormat, CameraFrameFormat analysisFormat)
+	{
+		var grayscale = Array.Empty<byte>();
+		DeliveredFrame? delivered = null;
+
+		var result = FrameAnalysisAdapter.TryDeliverFrame(bitmap, sourceFormat, analysisFormat, TimeSpan.FromMilliseconds(5), ref grayscale,
+			frame =>
+			{
+				var rows = new byte[frame.Height][];
+				for (var row = 0; row < frame.Height; row++)
+				{
+					rows[row] = frame.GetRow(row).ToArray();
+				}
+
+				delivered = new(frame.Format, frame.Width, frame.Height, frame.RowStride, rows, frame.Timestamp);
+			},
+			static () => false);
+
+		Assert.True(result, "The adapter did not deliver the frame.");
+		var deliveredFrame = delivered ?? throw new InvalidOperationException("The adapter returned true without calling the receiver.");
+		AotSafeAssert.Equal(TimeSpan.FromMilliseconds(5), deliveredFrame.Timestamp);
+		return deliveredFrame;
+	}
+
+	static void AssertGeometry(DeliveredFrame frame, int rowBytes)
+	{
+		Assert.Equal(width, frame.Width);
+		Assert.Equal(height, frame.Height);
+		Assert.True(frame.RowStride >= rowBytes, $"RowStride {frame.RowStride} is shorter than a row of {rowBytes} bytes.");
+		Assert.Equal(height, frame.Rows.Length);
+		Assert.All(frame.Rows, row => Assert.Equal(rowBytes, row.Length));
+	}
+
+	sealed record DeliveredFrame(CameraFrameFormat Format, int Width, int Height, int RowStride, byte[][] Rows, TimeSpan Timestamp);
+}

@@ -21,6 +21,8 @@ partial class CameraManager
 	IDisposable? scenarioAttachment;
 	CameraScenario? attachedScenario;
 	CancellationTokenSource? scenarioAttachmentCancellation;
+	CameraScenarioFailureReporter? scenarioFailureReporter;
+	bool isDisposed;
 
 	// The video of a stop that its token cancelled after the recording was finished: the next StopVideoRecording returns it, as on Android, iOS
 	// and Mac Catalyst, where the token only cancels waiting for the video
@@ -92,6 +94,8 @@ partial class CameraManager
 
 	public void Dispose()
 	{
+		// A detach that fails while the view goes away has nobody left to report to
+		isDisposed = true;
 		finishedVideoStream = null;
 		PlatformStopCameraPreview();
 		mediaCapture?.Dispose();
@@ -296,16 +300,16 @@ partial class CameraManager
 		var memoryPreference = scenario switch
 		{
 			FrameAnalysisCameraScenario => MediaCaptureMemoryPreference.Cpu,
-			PlatformCameraScenario platformScenario => platformScenario.MemoryPreference,
+			PlatformCameraScenario platformScenario => platformScenario.SessionMemoryPreference,
 			_ => MediaCaptureMemoryPreference.Auto
 		};
+		var camera = cameraView.SelectedCamera;
 		var startedMediaCapture = new MediaCapture();
 		mediaCapture = startedMediaCapture;
 
 		try
 		{
-			var deviceId = cameraView.SelectedCamera.DeviceId;
-			var initialized = await initializeMediaCapture(startedMediaCapture, deviceId, memoryPreference, token);
+			var initialized = await initializeMediaCapture(startedMediaCapture, camera.DeviceId, memoryPreference, token);
 			if (!initialized)
 			{
 				throw new CameraException("Unable to open the selected camera. It may be unavailable or in use by another application.");
@@ -413,7 +417,7 @@ partial class CameraManager
 		{
 			try
 			{
-				await AttachScenarioAsync(startedMediaCapture, scenario, token);
+				await AttachScenarioAsync(startedMediaCapture, scenario, camera, token);
 			}
 			catch (OperationCanceledException) when (token.IsCancellationRequested)
 			{
@@ -493,7 +497,7 @@ partial class CameraManager
 		}
 	}
 
-	async Task AttachScenarioAsync(MediaCapture capture, CameraScenario scenario, CancellationToken token)
+	async Task AttachScenarioAsync(MediaCapture capture, CameraScenario scenario, CameraInfo camera, CancellationToken token)
 	{
 		// A stopped session can finish native attachment after its replacement has opened the camera.
 		// Wait for its cleanup before invoking lifecycle hooks for another attachment.
@@ -502,7 +506,7 @@ partial class CameraManager
 		{
 			if (ReferenceEquals(capture, mediaCapture))
 			{
-				await AttachScenarioToCurrentCaptureAsync(capture, scenario, token);
+				await AttachScenarioToCurrentCaptureAsync(capture, scenario, camera, token);
 			}
 		}
 		finally
@@ -511,40 +515,45 @@ partial class CameraManager
 		}
 	}
 
-	async Task AttachScenarioToCurrentCaptureAsync(MediaCapture capture, CameraScenario scenario, CancellationToken token)
+	async Task AttachScenarioToCurrentCaptureAsync(MediaCapture capture, CameraScenario scenario, CameraInfo camera, CancellationToken token)
 	{
 		var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
 		scenarioAttachmentCancellation = cancellation;
+		var failureReporter = new CameraScenarioFailureReporter(scenario, cameraView.ReportScenarioFailure);
+		scenarioFailureReporter = failureReporter;
+		IDisposable? attachment = null;
+		Exception? attachFailure = null;
 		var didAttach = false;
 		try
 		{
-			scenario.OnAttached();
-			cancellation.Token.ThrowIfCancellationRequested();
-			var attachment = scenario switch
+			attachment = scenario switch
 			{
 				FrameAnalysisCameraScenario processor => await FrameAnalysisAdapter.StartAsync(capture,
 					frameSource ?? capture.FrameSources.Values.FirstOrDefault(source => source.Info.SourceKind is MediaFrameSourceKind.Color)
 						?? throw new CameraException("No color frame source is available."),
-					processor, cancellation.Token),
-				PlatformCameraScenario platform => await platform.OnAttached(capture, cancellation.Token),
+					processor, failureReporter, cancellation.Token),
+				PlatformCameraScenario platform => await platform.AttachToMediaCaptureForSession(new PlatformCameraSession(camera, capture, frameSource), cancellation.Token),
 				_ => null
 			};
 
 			if (cancellation.IsCancellationRequested || !ReferenceEquals(capture, mediaCapture))
 			{
 				attachment?.Dispose();
+				attachment = null;
 				return;
 			}
 
+			// Stored before OnAttached runs, so that a StopCameraPreview from inside it finds the attachment
 			scenarioAttachment = attachment;
 			attachedScenario = scenario;
+			scenario.AttachToSession();
 			didAttach = true;
 		}
 		catch (Exception exception)
 		{
 			if (!cancellation.IsCancellationRequested)
 			{
-				Trace.TraceWarning($"Camera analysis is unavailable for this session: {exception}");
+				attachFailure = exception;
 			}
 		}
 		finally
@@ -556,8 +565,28 @@ partial class CameraManager
 					scenarioAttachmentCancellation = null;
 				}
 
-				StopScenario(cancellation, scenario, null);
+				if (ReferenceEquals(scenarioFailureReporter, failureReporter))
+				{
+					scenarioFailureReporter = null;
+				}
+
+				if (attachment is not null && ReferenceEquals(scenarioAttachment, attachment))
+				{
+					scenarioAttachment = null;
+				}
+
+				if (ReferenceEquals(attachedScenario, scenario))
+				{
+					attachedScenario = null;
+				}
+
+				StopScenario(cancellation, scenario, attachment, failureReporter);
 				cancellation.Dispose();
+
+				if (attachFailure is not null)
+				{
+					failureReporter.ReportAttachFailure(attachFailure);
+				}
 			}
 		}
 	}
@@ -570,16 +599,20 @@ partial class CameraManager
 		scenarioAttachment = null;
 		var scenario = attachedScenario;
 		attachedScenario = null;
+		var failureReporter = scenarioFailureReporter;
+		scenarioFailureReporter = null;
 
-		StopScenario(cancellation, scenario, attachment);
+		StopScenario(cancellation, scenario, attachment, failureReporter);
 		if (scenario is not null)
 		{
 			cancellation?.Dispose();
 		}
 	}
 
-	static void StopScenario(CancellationTokenSource? cancellation, CameraScenario? scenario, IDisposable? attachment)
+	void StopScenario(CancellationTokenSource? cancellation, CameraScenario? scenario, IDisposable? attachment, CameraScenarioFailureReporter? failureReporter)
 	{
+		failureReporter?.StopReportingFrameFailures();
+
 		try
 		{
 			cancellation?.Cancel();
@@ -595,17 +628,28 @@ partial class CameraManager
 		}
 		catch (Exception exception)
 		{
-			Trace.TraceWarning($"Unable to detach the camera scenario: {exception}");
+			ReportDetachFailure(failureReporter, exception);
 		}
 
 		try
 		{
-			scenario?.OnDetached();
+			scenario?.DetachFromSession();
 		}
 		catch (Exception exception)
 		{
-			Trace.TraceWarning($"Unable to detach the camera scenario: {exception}");
+			ReportDetachFailure(failureReporter, exception);
 		}
+	}
+
+	void ReportDetachFailure(CameraScenarioFailureReporter? failureReporter, Exception exception)
+	{
+		if (failureReporter is null || isDisposed)
+		{
+			Trace.TraceWarning($"Unable to detach the camera scenario: {exception}");
+			return;
+		}
+
+		failureReporter.ReportDetachFailure(exception);
 	}
 
 	private partial Task PlatformStartVideoRecording(Stream stream, CancellationToken token)

@@ -21,6 +21,7 @@ public class SpeechToTextOptions
 	/// <summary>
 	/// The duration of continuous silence after which speech recognition will automatically stop.
 	/// Use <see cref="TimeSpan.MaxValue"/> (the default) to indicate that auto-stop based on silence is disabled.
+	/// <see cref="ISpeechToText.RecognizeAsync"/> does not use it.
 	/// </summary>
 	public TimeSpan AutoStopSilenceTimeout
 	{

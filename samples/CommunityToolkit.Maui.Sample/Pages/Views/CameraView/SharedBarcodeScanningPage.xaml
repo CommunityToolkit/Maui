@@ -10,7 +10,11 @@
                 x:DataType="viewModels:SharedBarcodeScanningViewModel">
 
     <Grid RowDefinitions="200,*,Auto,Auto" ColumnDefinitions="3*,*">
-        <Label Text="{Binding DetectedCode}" />
+        <VerticalStackLayout Grid.ColumnSpan="2">
+            <Label Text="{Binding DetectedCode}" />
+            <Label Text="{Binding FrameInfo}" />
+            <Label Text="{Binding ErrorMessage}" TextColor="Red" />
+        </VerticalStackLayout>
 
         <toolkit:CameraView
             x:Name="Camera"

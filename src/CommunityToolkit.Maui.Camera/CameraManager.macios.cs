@@ -13,6 +13,7 @@ namespace CommunityToolkit.Maui.Core;
 partial class CameraManager
 {
 	const string cameraPermissionNotGrantedMessage = "Camera permission is not granted. Please enable it in the app settings.";
+	const string sessionRejectsTheInputMessage = "Unable to add capture device input to capture session.";
 
 	// TODO: Check if we really need this
 	readonly NSDictionary<NSString, NSObject> codecSettings = new([AVVideo.CodecKey], [new NSString("jpeg")]);
@@ -22,6 +23,8 @@ partial class CameraManager
 
 	PlatformCameraScenario? activeScenario;
 	AVCaptureOutput? scenarioOutput;
+	CameraScenarioFailureReporter? scenarioFailureReporter;
+	(CameraScenarioFailureReporter Reporter, Exception Failure)? pendingAttachFailure;
 
 	AVCaptureSession? captureSession;
 
@@ -141,8 +144,8 @@ partial class CameraManager
 	public partial void UpdateIsTorchOn(bool isTorchOn)
 	{
 		if (!isInitialized ||
-		    captureDevice is null ||
-		    !captureDevice.TorchAvailable)
+			captureDevice is null ||
+			!captureDevice.TorchAvailable)
 		{
 			return;
 		}
@@ -280,7 +283,7 @@ partial class CameraManager
 	{
 		var dimensions = ((CMVideoFormatDescription)format.FormatDescription).Dimensions;
 		return dimensions.Width <= resolution.Width
-		       && dimensions.Height <= resolution.Height;
+			   && dimensions.Height <= resolution.Height;
 	}
 
 	// AVFoundation refuses the device input of a camera that the app may not use (the camera permission was denied, or is restricted) with
@@ -347,7 +350,19 @@ partial class CameraManager
 
 			if (captureInput is not null && error is null && captureSession.CanAddInput(captureInput))
 			{
-				captureSession.AddInput(captureInput);
+				try
+				{
+					captureSession.AddInput(captureInput);
+				}
+				catch (ObjCException exception) when (exception.Name == "NSInvalidArgumentException")
+				{
+					// addInput: keeps the input of a camera without a format for the session preset (the OBS Virtual Camera on Mac Catalyst) after it
+					// raises "Unsupported format", and every later commit, also the one of Dispose, would raise it again
+					captureSession.RemoveInput(captureInput);
+					captureInput.Dispose();
+					captureInput = null;
+					throw new CameraException(sessionRejectsTheInputMessage, exception);
+				}
 			}
 			else
 			{
@@ -356,7 +371,7 @@ partial class CameraManager
 					? cameraPermissionNotGrantedMessage
 					: error is not null
 						? $"Error creating capture device input: {error.LocalizedDescription}"
-						: "Unable to add capture device input to capture session.";
+						: sessionRejectsTheInputMessage;
 
 				captureInput?.Dispose();
 				captureInput = null;
@@ -396,26 +411,27 @@ partial class CameraManager
 		captureSession.StartRunning();
 		isInitialized = true;
 		onLoaded.Invoke();
+		ReportPendingAttachFailure();
 	}
 
+	// The signature is bound by the device tests through UnsafeAccessor
 	void AttachScenario(AVCaptureSession session)
 	{
+		pendingAttachFailure = null;
 		var scenario = cameraView.Scenario;
-		if (scenario is not (FrameAnalysisCameraScenario or PlatformCameraScenario or LiveCameraEffectScenario))
+		if (scenario is not (FrameAnalysisCameraScenario or PlatformCameraScenario) || cameraView.SelectedCamera is not CameraInfo camera)
 		{
 			return;
 		}
 
+		var failureReporter = new CameraScenarioFailureReporter(scenario, cameraView.ReportScenarioFailure);
+		scenarioFailureReporter = failureReporter;
 		try
 		{
-			activeScenario = scenario switch
-			{
-				FrameAnalysisCameraScenario processor => new FrameAnalysisAdapter(processor),
-				LiveCameraEffectScenario liveEffect when previewView is not null => new LiveEffectPreview(previewView, liveEffect, cameraView.OnErrorOccurred),
-				PlatformCameraScenario platform => platform,
-				_ => throw new CameraException("The camera has no preview view.")
-			};
-			var output = activeScenario.Output;
+			activeScenario = scenario is FrameAnalysisCameraScenario processor
+				? new FrameAnalysisAdapter(processor, failureReporter, GetHorizonLevelRotationAngle)
+				: (PlatformCameraScenario)scenario;
+			var output = activeScenario.CreateCaptureOutputForSession(new PlatformCameraSession(camera));
 			if (videoOutput is not null && IsAnalysisIncompatibleWithRecording(output))
 			{
 				isAnalysisPausedForRecording = true;
@@ -430,21 +446,21 @@ partial class CameraManager
 
 			session.AddOutput(output);
 			scenarioOutput = output;
-			activeScenario.OnAttached();
-			UpdateLiveEffectOrientation();
+			activeScenario.AttachToSession();
 		}
 		catch (Exception exception)
 		{
 			DetachScenario();
-			if (scenario is LiveCameraEffectScenario)
-			{
-				cameraView.OnErrorOccurred(exception);
-			}
-			else
-			{
-				Trace.TraceWarning($"Camera analysis is unavailable for this session: {exception}");
-			}
+			pendingAttachFailure = (failureReporter, exception);
 		}
+	}
+
+	// An ErrorOccurred handler can stop the preview. Raised inside the configuration block, its stop would be undone by the commit and the start that follows.
+	void ReportPendingAttachFailure()
+	{
+		var pending = pendingAttachFailure;
+		pendingAttachFailure = null;
+		pending?.Reporter.ReportAttachFailure(pending.Value.Failure);
 	}
 
 	// Older iOS sessions cannot keep both the video-data and movie-file output connections active.
@@ -453,6 +469,10 @@ partial class CameraManager
 
 	void DetachScenario()
 	{
+		var failureReporter = scenarioFailureReporter;
+		scenarioFailureReporter = null;
+		failureReporter?.StopReportingFrameFailures();
+
 		if (scenarioOutput is not null)
 		{
 			captureSession?.RemoveOutput(scenarioOutput);
@@ -463,13 +483,53 @@ partial class CameraManager
 		activeScenario = null;
 		try
 		{
-			scenario?.OnDetached();
+			scenario?.DetachFromSession();
 		}
 		catch (Exception exception)
 		{
-			Trace.TraceWarning($"Unable to detach the camera scenario: {exception}");
+			if (failureReporter is not null && !isDisposed)
+			{
+				failureReporter.ReportDetachFailure(exception);
+			}
+			else
+			{
+				Trace.TraceWarning($"Unable to detach the camera scenario: {exception}");
+			}
 		}
 	}
+
+	// Runs on the analysis queue, while a camera switch or Dispose can release the coordinator or the motion manager on the main thread
+	int GetHorizonLevelRotationAngle(int fallbackAngle)
+	{
+		try
+		{
+			if (OperatingSystem.IsIOSVersionAtLeast(17) || OperatingSystem.IsMacCatalystVersionAtLeast(17))
+			{
+				var coordinator = rotationCoordinator;
+				return coordinator is null || coordinator.Handle == NativeHandle.Zero
+					? fallbackAngle
+					: (int)Math.Round((double)coordinator.VideoRotationAngleForHorizonLevelCapture);
+			}
+
+			return motionManager?.AccelerometerData is CMAccelerometerData data
+				? GetRotationAngle(GetVideoOrientationFromAccelerometer(data.Acceleration.X, data.Acceleration.Y))
+				: fallbackAngle;
+		}
+		catch (ObjectDisposedException)
+		{
+			return fallbackAngle;
+		}
+	}
+
+	// Apple documents these orientations as equal to the rotation angles of iOS 17
+	internal static int GetRotationAngle(AVCaptureVideoOrientation orientation) => orientation switch
+	{
+		AVCaptureVideoOrientation.LandscapeRight => 0,
+		AVCaptureVideoOrientation.Portrait => 90,
+		AVCaptureVideoOrientation.LandscapeLeft => 180,
+		AVCaptureVideoOrientation.PortraitUpsideDown => 270,
+		_ => 0
+	};
 
 	private partial void PlatformStopCameraPreviewForCameraSwitch()
 	{
@@ -477,7 +537,6 @@ partial class CameraManager
 		PlatformStopCameraPreview();
 		isCameraSwitchOfARecordingCamera = isStartedForTheRecording;
 	}
-
 
 	private partial void PlatformStopCameraPreview()
 	{
@@ -720,7 +779,6 @@ partial class CameraManager
 	{
 		if (videoRecordingState is not { } recordingState
 			|| !await recordingState.TryWaitForStartAsync(token))
-
 		{
 			return Stream.Null;
 		}
@@ -886,6 +944,8 @@ partial class CameraManager
 			{
 				captureSession.CommitConfiguration();
 			}
+
+			ReportPendingAttachFailure();
 		}
 
 		videoOutput = null;

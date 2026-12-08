@@ -70,10 +70,8 @@ public interface ICameraView : IView
 	/// </summary>
 	bool IsBusy { get; internal set; }
 
-	/// <summary>
-	/// Gets the scenario selected for preview analysis, native integration, or still-photo processing.
-	/// </summary>
-	CameraScenario? Scenario => null;
+	/// <summary>Gets the scenario that processes the live preview. See <see cref="Views.CameraView.Scenario"/>.</summary>
+	CameraScenario? Scenario { get; }
 
 	/// <summary>
 	/// Triggers the camera to capture an image.
@@ -92,7 +90,8 @@ public interface ICameraView : IView
 	/// ErrorOccurred event, and does not change the result.
 	/// </remarks>
 	/// <exception cref="CameraException">Thrown when the platform reports that the image could not be captured, for example when the camera
-	/// preview has not been started; the view raises its MediaCaptureFailed event with the same reason.</exception>
+	/// preview has not been started, when a photo effect throws (its exception is the <see cref="Exception.InnerException"/>), or when a handler disposed
+	/// the image of the MediaCaptured event; the view raises its MediaCaptureFailed event with the same reason.</exception>
 	Task<Stream> CaptureImage(CancellationToken token);
 
 	/// <summary>
@@ -275,4 +274,10 @@ public interface ICameraView : IView
 	/// </summary>
 	/// <param name="ex">exception with details.</param>
 	internal void OnErrorOccurred(Exception ex);
+
+	/// <summary>
+	/// Reports that the <see cref="Scenario"/> failed.
+	/// </summary>
+	/// <param name="exception">The failure, with the scenario and the original exception.</param>
+	internal void ReportScenarioFailure(CameraScenarioException exception);
 }

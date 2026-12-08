@@ -28,6 +28,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			recording.Session.RejectsMovieOutput = true;
 			var scenario = new CountingFrameScenario();
 			recording.Scope.View.Scenario = scenario;
+			recording.Scope.View.SelectedCamera = AppleFakeCameras.WithoutCaptureDevice("fake-analysis-camera");
 			AttachScenario(recording.Scope.Manager, recording.Session);
 			var oldOutput = Assert.Single(recording.Session.Outputs);
 
@@ -49,6 +50,30 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 		});
 	}
 
+	// The failure is raised after the start, so a handler that stops the preview is not undone by the commit and the start that follow the attach.
+	[Fact]
+	public async Task ScenarioAttachFailureRaisedByAStartCanStopThePreview()
+	{
+		await RunAsync(async recording =>
+		{
+			using var device = new FakeCaptureDevice { Identifier = "fake-attach-failure-camera" };
+			recording.Scope.View.SelectedCamera = AppleFakeCameras.Create(device, CameraPosition.Rear, new FakeCaptureDeviceFormat(640, 480));
+			recording.Scope.View.Scenario = new CountingFrameScenario();
+			recording.Session.CanAddOutputResult = false;
+			using var coordinators = new AppleRotationCoordinatorStub();
+			using var errors = new CameraErrorRecorder(recording.Scope.View);
+			var stopsThePreview = new EventHandler<ErrorOccurredEventArgs>((_, _) => recording.Scope.Manager.StopCameraPreview());
+			recording.Scope.View.ErrorOccurred += stopsThePreview;
+
+			await recording.Scope.Manager.StartCameraPreview(CancellationToken.None);
+			recording.Scope.View.ErrorOccurred -= stopsThePreview;
+
+			Assert.IsType<CameraScenarioException>(Assert.Single(errors.Errors));
+			Assert.False(recording.Session.IsRunning);
+			Assert.False(recording.Scope.Access.IsInitialized);
+		});
+	}
+
 	[UnsafeAccessor(UnsafeAccessorKind.Method)]
 	static extern void AttachScenario(CameraManager manager, AVCaptureSession session);
 
@@ -57,9 +82,9 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 		public int AttachCount { get; private set; }
 		public int DetachCount { get; private set; }
 
-		public override void OnAttached() => AttachCount++;
-		public override void OnDetached() => DetachCount++;
-		public override void OnFrameReceived(CameraFrame frame)
+		protected override void OnAttached() => AttachCount++;
+		protected override void OnDetached() => DetachCount++;
+		public override void AnalyzeFrame(CameraFrame frame)
 		{
 		}
 	}

@@ -1728,28 +1728,6 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 	static int CountPopupPages(INavigation navigation, NavigationPage modalNavigationPage) =>
 		navigation.ModalStack.OfType<PopupPage>().Count() + modalNavigationPage.Navigation.NavigationStack.OfType<PopupPage>().Count();
 
-	sealed class QueueingDispatcherProvider(Queue<Action> dispatchedActions) : IDispatcherProvider
-	{
-		readonly QueueingDispatcher dispatcher = new(dispatchedActions);
-
-		public IDispatcher? GetForCurrentThread() => dispatcher;
-	}
-
-	sealed class QueueingDispatcher(Queue<Action> dispatchedActions) : IDispatcher
-	{
-		public bool IsDispatchRequired => true;
-
-		public IDispatcherTimer CreateTimer() => throw new NotSupportedException();
-
-		public bool Dispatch(Action action)
-		{
-			dispatchedActions.Enqueue(action);
-			return true;
-		}
-
-		public bool DispatchDelayed(TimeSpan delay, Action action) => Dispatch(action);
-	}
-
 	// Pushes the PopupPage into the modal NavigationPage the way .NET MAUI does for a popup shown on top of one, which raises no NavigatedTo in the unit test environment
 	sealed class PushesIntoNavigationPage(NavigationPage navigationPage) : INavigation
 	{
