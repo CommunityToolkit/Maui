@@ -264,7 +264,8 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// <para>It works next to <see cref="Scenario"/> and <see cref="PhotoEffect"/>: a view can scan barcodes, show a filtered preview and change photos at the same time.
 	/// The effect changes neither the frames that the scenario analyzes nor photos and videos.</para>
 	/// <para>It needs Android 12 (API 31) or later, iOS or Mac Catalyst. Where it can't run, the preview runs without it and <see cref="ErrorOccurred"/>
-	/// reports a <see cref="CameraPreviewEffectException"/>. It stays on while a video records, except on iOS 15, where it pauses until the recording ends.</para>
+	/// reports a <see cref="CameraPreviewEffectException"/>. It stays on while a video records, except on iOS 15, where it pauses until the recording ends.
+	/// On iOS and Mac Catalyst, turning the effect on or off during a recording, with no <see cref="Scenario"/> that analyzes frames, takes effect when the recording ends. Swapping one effect for another applies at once.</para>
 	/// <para>It inherits this view's <see cref="BindableObject.BindingContext"/>. Set it on the main thread, like the other properties of a view.</para>
 	/// </remarks>
 	public CameraPreviewEffect? PreviewEffect

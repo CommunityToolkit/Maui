@@ -667,6 +667,23 @@ partial class CameraManager
 		}
 	}
 
+	// Reconfiguring the session while it records ends the recording, so the output of an effect that is being removed stays until the recording ends
+	void PausePreviewEffectUntilTheRecordingEnds()
+	{
+		isPreviewEffectPausedForRecording = true;
+
+		previewEffectFailureReporter?.StopReporting();
+		previewEffectFailureReporter = null;
+
+		previewFrameOutput?.Stop();
+
+		previewFrameReceiver?.Stop();
+		previewFrameReceiver = null;
+
+		previewEffectRenderer?.Detach();
+		previewEffectRenderer = null;
+	}
+
 	bool CanPreviewEffectShareTheFrameAnalysisOutput() => activeScenario is FrameAnalysisAdapter && scenarioOutput is not null;
 
 	public partial void UpdatePreviewEffect()
@@ -688,6 +705,12 @@ partial class CameraManager
 
 		// A configuration block makes the running session reconfigure, so an effect that only taps the scenario's frames skips it
 		var willSessionOutputsChange = previewFrameOutput is not null || (cameraView.PreviewEffect is not null && !CanPreviewEffectShareTheFrameAnalysisOutput());
+		if (willSessionOutputsChange && videoOutput is not null)
+		{
+			PausePreviewEffectUntilTheRecordingEnds();
+			return;
+		}
+
 		if (willSessionOutputsChange)
 		{
 			session.BeginConfiguration();
@@ -1162,6 +1185,7 @@ partial class CameraManager
 				if (isPreviewEffectPausedForRecording)
 				{
 					isPreviewEffectPausedForRecording = false;
+					DetachPreviewEffect();
 					if (!isDisposed && isInitialized && captureSession.Running && !isSessionStartedForTheRecording)
 					{
 						AttachPreviewEffect(captureSession);

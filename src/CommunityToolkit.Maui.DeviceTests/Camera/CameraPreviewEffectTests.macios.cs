@@ -97,7 +97,7 @@ public partial class CameraPreviewEffectTests
 	}
 
 	[Fact]
-	public async Task ChangingThePreviewEffectWithoutAScenarioWhileRecordingKeepsTheRecordingRunning()
+	public async Task ChangingThePreviewEffectWithoutAScenarioWhileRecordingTakesEffectWhenTheRecordingEnds()
 	{
 		var microphoneStatus = AVCaptureDevice.GetAuthorizationStatus(AVAuthorizationMediaType.Audio);
 		DeviceTestCapabilities.Require(DeviceTestCapabilities.MicrophonePermission, microphoneStatus is AVAuthorizationStatus.Authorized,
@@ -107,25 +107,43 @@ public partial class CameraPreviewEffectTests
 
 		await RunAsync(async run =>
 		{
-			using var recording = new MemoryStream();
-			await StartVideoRecordingAsync(run, recording);
-			var movieOutput = new CameraManagerAccessor(run.Manager).VideoOutput ?? throw new InvalidOperationException("No movie output.");
-			await AssertHelpers.AssertEventually(() => movieOutput.Recording && movieOutput.RecordedDuration.Seconds > 0.3, timeout: 10000, message: "The movie output did not start recording.");
+			var access = new CameraManagerAccessor(run.Manager);
+			bool HasEffectOutput() => access.CaptureSession?.Outputs.OfType<AVCaptureVideoDataOutput>().Any() is true;
+
+			using var firstRecording = new MemoryStream();
+			await StartVideoRecordingAsync(run, firstRecording);
+			var firstMovieOutput = access.VideoOutput ?? throw new InvalidOperationException("No movie output.");
+			await AssertHelpers.AssertEventually(() => firstMovieOutput.Recording && firstMovieOutput.RecordedDuration.Seconds > 0.3, timeout: 10000, message: "The movie output did not start recording.");
 
 			var effect = new RecordingPreviewEffect();
 			await SetPreviewEffectAsync(run, effect);
-			await WaitUntilAsync(() => effect.HookCallCount > 0, "The preview effect never rendered a frame.", TimeSpan.FromSeconds(10), run.Token);
-			await AssertTheRecordingKeepsRunningAsync(movieOutput, "the preview effect was set");
-
-			await SetPreviewEffectAsync(run, null);
-			await AssertHelpers.AssertEventually(() => new CameraManagerAccessor(run.Manager).CaptureSession?.Outputs.OfType<AVCaptureVideoDataOutput>().Any() is false, timeout: 5000, message: "Removing the preview effect left its output in the session.");
-			await AssertTheRecordingKeepsRunningAsync(movieOutput, "the preview effect was removed");
+			await Task.Delay(1000, run.Token);
+			Assert.False(HasEffectOutput(), "Setting the preview effect added its output to the session while a video recorded.");
+			Assert.Equal(0, effect.HookCallCount);
+			await AssertTheRecordingKeepsRunningAsync(firstMovieOutput, "the preview effect was set");
 
 			await run.Manager.StopVideoRecording(run.Token);
+			await WaitUntilAsync(() => effect.HookCallCount > 0, "The preview effect did not start when the recording ended.", TimeSpan.FromSeconds(10), run.Token);
+			Assert.True(HasEffectOutput());
+			Assert.True(firstRecording.Length > 100);
+			AotSafeAssert.SequenceEqual("ftyp"u8.ToArray(), firstRecording.ToArray().AsSpan(4, 4).ToArray());
+
+			using var secondRecording = new MemoryStream();
+			await StartVideoRecordingAsync(run, secondRecording);
+			var secondMovieOutput = access.VideoOutput ?? throw new InvalidOperationException("No movie output.");
+			await AssertHelpers.AssertEventually(() => secondMovieOutput.Recording && secondMovieOutput.RecordedDuration.Seconds > 0.3, timeout: 10000, message: "The second movie output did not start recording.");
+
+			await SetPreviewEffectAsync(run, null);
+			await Task.Delay(500, run.Token);
+			Assert.True(HasEffectOutput(), "Removing the preview effect took its output out of the session while a video recorded.");
+			await AssertTheRecordingKeepsRunningAsync(secondMovieOutput, "the preview effect was removed");
+
+			await run.Manager.StopVideoRecording(run.Token);
+			await AssertHelpers.AssertEventually(() => !HasEffectOutput(), timeout: 5000, message: "The preview effect's output stayed in the session after the recording ended.");
 
 			Assert.Empty(run.Reports.Snapshot());
-			Assert.True(recording.Length > 100);
-			AotSafeAssert.SequenceEqual("ftyp"u8.ToArray(), recording.ToArray().AsSpan(4, 4).ToArray());
+			Assert.True(secondRecording.Length > 100);
+			AotSafeAssert.SequenceEqual("ftyp"u8.ToArray(), secondRecording.ToArray().AsSpan(4, 4).ToArray());
 		}, startsWithEffectAndScenario: false);
 	}
 
