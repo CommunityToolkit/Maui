@@ -287,7 +287,7 @@ All of these are in the `CommunityToolkit.Maui.DeviceTests` namespace.
   input method has laid the keyboard out (a keyboard that flashes and hides again fails the wait); `SoftKeyboardHelpers.HideAsync()` and `EnsureHiddenAsync()` hide a keyboard that the view which
   opened it can no longer hide, because it has left the window. A test that needs the focus but not the keyboard calls
   `SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(input)` first, so the keyboard show that MAUI's focus posts can't land in
-  the next test.
+  the next test. On Android, read the text field of an Entry, Editor or SearchBar with `EditTextHelpers.GetEditText`: a SearchBar's sits inside a SearchView, and under Material 3 an Entry's and a SearchBar's sit inside a TextInputLayout.
 - Main app, `FocusHelpers.AddClearedFocusTargetAsync` (app root; a no-op off Android): `await using var _ = await FocusHelpers.AddClearedFocusTargetAsync();`
   before `AttachAndRun` in a test that clears the focus or checks that it was lost. Android 8.1 and earlier give the focus back to the
   first focusable view, so without it such a test fails only on the API 25 and 27 legs.

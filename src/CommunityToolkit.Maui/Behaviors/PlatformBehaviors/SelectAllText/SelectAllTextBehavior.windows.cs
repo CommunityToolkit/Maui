@@ -4,13 +4,13 @@ using Microsoft.UI.Xaml.Controls;
 namespace CommunityToolkit.Maui.Behaviors;
 
 /// <summary>
-/// A behavior that selects all text when the view is focused.
+/// A behavior that selects all the text of an <see cref="Entry"/>, an <see cref="Editor"/> or a <see cref="SearchBar"/> when it gets the focus.
 /// </summary>
-public partial class SelectAllTextBehavior : PlatformBehavior<InputView, TextBox>
+public partial class SelectAllTextBehavior : BasePlatformBehavior<InputView>
 {
 	/// <inheritdoc/>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="bindable"/> or <paramref name="platformView"/> is <see langword="null"/>.</exception>
-	protected override void OnAttachedTo(InputView bindable, TextBox platformView)
+	protected override void OnAttachedTo(InputView bindable, FrameworkElement platformView)
 	{
 		ArgumentNullException.ThrowIfNull(bindable);
 		ArgumentNullException.ThrowIfNull(platformView);
@@ -22,7 +22,7 @@ public partial class SelectAllTextBehavior : PlatformBehavior<InputView, TextBox
 
 	/// <inheritdoc/>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="bindable"/> or <paramref name="platformView"/> is <see langword="null"/>.</exception>
-	protected override void OnDetachedFrom(InputView bindable, TextBox platformView)
+	protected override void OnDetachedFrom(InputView bindable, FrameworkElement platformView)
 	{
 		ArgumentNullException.ThrowIfNull(bindable);
 		ArgumentNullException.ThrowIfNull(platformView);
@@ -32,16 +32,17 @@ public partial class SelectAllTextBehavior : PlatformBehavior<InputView, TextBox
 		ApplyEffect(false, platformView);
 	}
 
-	void ApplyEffect(bool apply, TextBox editText)
+	static void ApplyEffect(bool apply, FrameworkElement platformView)
 	{
-		editText.GotFocus -= OnGotFocus;
+		platformView.GotFocus -= OnGotFocus;
 
 		if (apply)
 		{
-			editText.GotFocus += OnGotFocus;
+			platformView.GotFocus += OnGotFocus;
 		}
-
-		// Static, so that the handler removed when the behavior detaches is the one added when it attached.
-		static void OnGotFocus(object sender, RoutedEventArgs e) => (sender as TextBox)?.SelectAll();
 	}
+
+	// Static, so that the handler removed when the behavior detaches is the one added when it attached. The AutoSuggestBox of a SearchBar
+	// raises GotFocus for the TextBox in its template, which is the event's original source.
+	static void OnGotFocus(object sender, RoutedEventArgs e) => (sender as TextBox ?? e.OriginalSource as TextBox)?.SelectAll();
 }
