@@ -14,8 +14,6 @@ public partial class CameraPreviewEffectTests : CameraAndroidTestBase
 public partial class CameraPreviewEffectTests : CameraHandlerTestBase
 #endif
 {
-	static CameraPreviewEffect? effectHeldByAStaticField;
-
 	[Fact]
 	public async Task FrameAnalysisKeepsAnalyzingWhileAPreviewEffectRuns()
 	{
@@ -95,27 +93,25 @@ public partial class CameraPreviewEffectTests : CameraHandlerTestBase
 	}
 
 	[Fact]
-	public async Task PreviewEffectThatOutlivesItsViewDoesNotKeepTheViewAlive()
+	public async Task PreviewEffectHasNoSubscriberAfterThePreviewStopped()
 	{
-		WeakReference? viewReference = null;
 		await RunAsync(async run =>
 		{
-			await WaitUntilAsync(() => run.Effect.HookCallCount > 0, "The preview effect never ran.", TimeSpan.FromSeconds(10), run.Token);
-			effectHeldByAStaticField = run.Effect;
-			viewReference = new WeakReference(run.View);
-			run.Manager.StopCameraPreview();
-		});
+			var effect = run.Effect;
+			await WaitUntilAsync(() => effect.HookCallCount > 0, "The preview effect never ran.", TimeSpan.FromSeconds(10), run.Token);
+			Assert.Equal(1, CountInvalidationSubscribers(effect));
 
-		Assert.NotNull(viewReference);
-		await AssertHelpers.AssertEventually(() =>
-		{
-			GC.Collect();
-			GC.WaitForPendingFinalizers();
-			return !viewReference.IsAlive;
-		}, timeout: 10000, message: "A preview effect that outlives its view kept the view alive.");
-		GC.KeepAlive(effectHeldByAStaticField);
-		effectHeldByAStaticField = null;
+			run.Manager.StopCameraPreview();
+
+			Assert.Equal(0, CountInvalidationSubscribers(effect));
+		});
 	}
+
+	// A subscriber would keep the viewfinder, and through it the camera view, alive for as long as an app keeps the effect
+	static int CountInvalidationSubscribers(CameraPreviewEffect previewEffect) => GetInvalidationDelegate(previewEffect)?.GetInvocationList().Length ?? 0;
+
+	[System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "PreviewEffectInvalidated")]
+	static extern ref Action? GetInvalidationDelegate(CameraPreviewEffect previewEffect);
 
 	static async Task WaitUntilAsync(Func<bool> condition, string message, TimeSpan timeout, CancellationToken token)
 	{

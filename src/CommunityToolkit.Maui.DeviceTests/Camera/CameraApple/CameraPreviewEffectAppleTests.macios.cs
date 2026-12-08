@@ -271,6 +271,38 @@ public class CameraPreviewEffectAppleTests : CameraHandlerTestBase
 		});
 	}
 
+	[Fact]
+	public async Task PreviewEffectThatOutlivesTheManagerDoesNotKeepTheViewAlive()
+	{
+		DeviceTestCapabilities.Require(DeviceTestCapabilities.Metal, MTLDevice.SystemDefault is not null, "Needs Metal.");
+		SetupBuilder();
+		var effectHeldByTheTest = new TestPreviewEffect();
+
+		var viewReference = await InvokeOnMainThreadAsync(() => AttachAndReleaseAView(effectHeldByTheTest));
+
+		await AssertHelpers.AssertEventually(() =>
+		{
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			return !viewReference.IsAlive;
+		}, timeout: 10000, message: "A preview effect that outlives the manager kept the camera view alive.");
+		GC.KeepAlive(effectHeldByTheTest);
+	}
+
+	// Not inlined, so that no local of the test keeps the view alive
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	WeakReference AttachAndReleaseAView(CameraPreviewEffect previewEffect)
+	{
+		using var scope = new AppleCameraManagerScope(MauiContext);
+		scope.Manager.CreatePlatformView();
+		var session = new FakeCaptureSession();
+		scope.Access.CaptureSession = session;
+		scope.View.SelectedCamera = AppleFakeCameras.WithoutCaptureDevice("fake-preview-effect-camera");
+		scope.View.PreviewEffect = previewEffect;
+		AttachPreviewEffect(scope.Manager, session);
+		return new WeakReference(scope.View);
+	}
+
 	async Task RunWithFakeSessionAsync(Func<AppleCameraManagerScope, FakeCaptureSession, UIView, Task> test)
 	{
 		DeviceTestCapabilities.Require(DeviceTestCapabilities.Metal, MTLDevice.SystemDefault is not null, "Needs Metal.");
