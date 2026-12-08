@@ -259,7 +259,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// </summary>
 	/// <remarks>
 	/// <para>A change applies at once, also while the preview runs, without restarting the camera or the <see cref="Scenario"/>.
-	/// On Android, the first effect of a preview session switches the viewfinder to a <c>TextureView</c>, which makes the preview blink once. After you set
+	/// On Android, setting the first effect while the preview runs switches the viewfinder to a <c>TextureView</c>, which makes the preview blink once. After you set
 	/// <see langword="null"/>, it stays a <c>TextureView</c> until the session ends, so turning an effect off and on again doesn't blink.</para>
 	/// <para>It works next to <see cref="Scenario"/> and <see cref="PhotoEffect"/>: a view can scan barcodes, show a filtered preview and change photos at the same time.
 	/// The effect changes neither the frames that the scenario analyzes nor photos and videos.</para>

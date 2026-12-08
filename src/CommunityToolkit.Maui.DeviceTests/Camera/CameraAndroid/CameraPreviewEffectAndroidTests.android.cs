@@ -15,6 +15,7 @@ public partial class CameraPreviewEffectTests
 			var previewView = Assert.IsType<PreviewView>(run.PlatformView);
 
 			Assert.Equal(PreviewView.ImplementationMode.Compatible, await InvokeOnMainThreadAsync(previewView.GetImplementationMode));
+			await AssertViewfinderUsesATextureViewAsync(previewView);
 			Assert.Equal(1, run.Effect.HookCallCount);
 			await AssertPreviewEffectIsRunningAsync(run);
 			Assert.Empty(run.Reports.Snapshot());
@@ -47,6 +48,8 @@ public partial class CameraPreviewEffectTests
 			var session = run.Session ?? throw new InvalidOperationException("No session.");
 			var previewView = Assert.IsType<PreviewView>(run.PlatformView);
 			Assert.Equal(PreviewView.ImplementationMode.Performance, await InvokeOnMainThreadAsync(previewView.GetImplementationMode));
+			var (surfaceViewCountBefore, _) = await GetViewfinderSurfaceCountsAsync(previewView);
+			Skip.If(surfaceViewCountBefore is 0, "This device already uses a TextureView in Performance mode, so it can't show the switch. Cover it with hardware check H1.");
 			Assert.False(await IsPreviewMagentaAsync(previewView));
 			var cameraBefore = session.Native<ICamera>("camera");
 
@@ -54,6 +57,7 @@ public partial class CameraPreviewEffectTests
 			await SetPreviewEffectAsync(run, effect);
 
 			Assert.Equal(PreviewView.ImplementationMode.Compatible, await InvokeOnMainThreadAsync(previewView.GetImplementationMode));
+			await AssertHelpers.AssertEventually(async () => (await GetViewfinderSurfaceCountsAsync(previewView)) == (0, 1), timeout: 10000, message: "The viewfinder never switched to a TextureView.");
 			await AssertHelpers.AssertEventually(async () => await IsPreviewMagentaAsync(previewView), timeout: 10000, message: "The viewfinder never showed the effect that was set while it ran.");
 			Assert.Same(cameraBefore, session.Native<ICamera>("camera"));
 			Assert.Equal((1, 0), (run.Scenario.AttachCount, run.Scenario.DetachCount));
@@ -127,6 +131,7 @@ public partial class CameraPreviewEffectTests
 			await WaitUntilCameraIsStreamingAsync(session);
 
 			Assert.Equal(PreviewView.ImplementationMode.Compatible, await InvokeOnMainThreadAsync(previewViewOfTheApp!.GetImplementationMode));
+			await AssertViewfinderUsesATextureViewAsync(previewViewOfTheApp!);
 			await AssertHelpers.AssertEventually(async () => await IsPreviewMagentaAsync(previewViewOfTheApp!), timeout: 10000, message: "The app's viewfinder never showed the effect.");
 
 			await InvokeOnMainThreadAsync(session.Manager.StopCameraPreview);
@@ -170,17 +175,21 @@ public partial class CameraPreviewEffectTests
 		await RunAsync(async run =>
 		{
 			var previewView = Assert.IsType<PreviewView>(run.PlatformView);
+			var session = run.Session ?? throw new InvalidOperationException("No session.");
 			using var recording = new MemoryStream();
 			await run.Manager.StartVideoRecording(recording, run.Token);
 			await WaitForRecordedVideoAsync(before);
 
 			await SetPreviewEffectAsync(run, new RecordingPreviewEffect());
 			await Task.Delay(1000, run.Token);
+
+			Assert.NotNull(session.Native<object>("videoRecording"));
+			await AssertViewfinderUsesATextureViewAsync(previewView);
+			await AssertHelpers.AssertEventually(async () => await IsPreviewMagentaAsync(previewView), timeout: 10000, message: "The effect was not shown after it was set during the recording.");
 			await run.Manager.StopVideoRecording(run.Token);
 
 			Assert.True(recording.Length > 0, "The recording that was running when the effect was set delivered no video.");
 			Assert.Empty(run.Reports.Snapshot());
-			GC.KeepAlive(previewView);
 		}, withPreviewEffect: false, includeRecordAudio: true);
 	}
 }

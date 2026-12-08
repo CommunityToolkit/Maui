@@ -627,7 +627,7 @@ partial class CameraManager
 			}
 
 			var viewfinder = previewView ?? throw new CameraException("The camera has no viewfinder.");
-			UseCompatibleViewfinder();
+			UseCompatibleViewfinder(viewfinder);
 			previewEffectAdapter = new PreviewEffectAdapter(viewfinder, previewEffect, failureReporter);
 		}
 		catch (System.Exception exception)
@@ -657,25 +657,22 @@ partial class CameraManager
 		previewEffectAdapter = null;
 	}
 
-	// Returns whether the mode changed, which makes the viewfinder request a new surface
-	bool UseCompatibleViewfinder()
+	void UseCompatibleViewfinder(NativePlatformCameraPreviewView viewfinder)
 	{
-		var viewfinder = previewView ?? throw new CameraException("The camera has no viewfinder.");
 		if (viewfinderModeToRestore is not null)
 		{
-			return false;
+			return;
 		}
 
 		var currentMode = viewfinder.GetImplementationMode() ?? throw new CameraException("Unable to determine the camera preview mode.");
 		if (currentMode == NativePlatformCameraPreviewView.ImplementationMode.Compatible)
 		{
-			return false;
+			return;
 		}
 
 		viewfinderModeToRestore = currentMode;
 		// A SurfaceView composes outside the view's RenderNode, so a RenderEffect would not see the camera pixels
 		viewfinder.SetImplementationMode(NativePlatformCameraPreviewView.ImplementationMode.Compatible);
-		return true;
 	}
 
 	void RestoreViewfinderMode()

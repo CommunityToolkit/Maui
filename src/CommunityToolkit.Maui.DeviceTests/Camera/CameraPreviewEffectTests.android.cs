@@ -63,12 +63,36 @@ public partial class CameraPreviewEffectTests
 			run.Manager.UpdatePreviewEffect();
 		});
 
-	// Android calls CreateRenderEffect on attach and invalidation only, so the pixels prove that the effect reaches the screen
+	// The effect keeps each pixel's alpha, so only real camera pixels turn magenta, and a SurfaceView's transparent hole stays unpainted.
+	// A RenderEffect can only change a TextureView, which is why the viewfinder must have switched to one.
 	static async Task AssertPreviewEffectIsRunningAsync(EffectRun run)
 	{
 		Assert.True(run.Effect.HookCallCount >= 1);
 		var previewView = Assert.IsType<PreviewView>(run.PlatformView);
+		await AssertViewfinderUsesATextureViewAsync(previewView);
 		await AssertHelpers.AssertEventually(async () => await IsPreviewMagentaAsync(previewView), timeout: 10000, message: "The viewfinder never showed the magenta effect.");
+	}
+
+	static async Task AssertViewfinderUsesATextureViewAsync(PreviewView previewView)
+	{
+		await AssertHelpers.AssertEventually(async () => await GetViewfinderSurfaceCountsAsync(previewView) == (0, 1), timeout: 10000, message: "The viewfinder does not use exactly one TextureView and no SurfaceView.");
+	}
+
+	static Task<(int SurfaceViewCount, int TextureViewCount)> GetViewfinderSurfaceCountsAsync(PreviewView previewView) =>
+		InvokeOnMainThreadAsync(() => (CountDescendants<SurfaceView>(previewView), CountDescendants<TextureView>(previewView)));
+
+	static int CountDescendants<TView>(Android.Views.View view) where TView : Android.Views.View
+	{
+		var count = view is TView ? 1 : 0;
+		if (view is ViewGroup group)
+		{
+			for (var index = 0; index < group.ChildCount; index++)
+			{
+				count += CountDescendants<TView>(group.GetChildAt(index) ?? throw new InvalidOperationException("No child view."));
+			}
+		}
+
+		return count;
 	}
 
 	static async Task AssertInvalidationFromABackgroundThreadAsync(EffectRun run)
@@ -135,7 +159,7 @@ public partial class CameraPreviewEffectTests
 			0, 0, 0, 0, 255,
 			0, 0, 0, 0, 0,
 			0, 0, 0, 0, 255,
-			0, 0, 0, 0, 255
+			0, 0, 0, 1, 0
 		];
 
 		protected override RenderEffect? CreateRenderEffect()
