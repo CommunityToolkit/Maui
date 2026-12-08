@@ -570,7 +570,7 @@ partial class CameraManager
 			var receiver = new PreviewFrameReceiver();
 			previewFrameReceiver = receiver;
 			int connectionAngle;
-			if (activeScenario is FrameAnalysisAdapter analysis && scenarioOutput is not null)
+			if (CanPreviewEffectShareTheFrameAnalysisOutput() && activeScenario is FrameAnalysisAdapter analysis)
 			{
 				analysis.StartSendingPreviewFrames(receiver);
 				previewFrameSourceAdapter = analysis;
@@ -667,6 +667,8 @@ partial class CameraManager
 		}
 	}
 
+	bool CanPreviewEffectShareTheFrameAnalysisOutput() => activeScenario is FrameAnalysisAdapter && scenarioOutput is not null;
+
 	public partial void UpdatePreviewEffect()
 	{
 		if (!isInitialized || captureSession?.Running is not true)
@@ -685,8 +687,8 @@ partial class CameraManager
 		}
 
 		// A configuration block makes the running session reconfigure, so an effect that only taps the scenario's frames skips it
-		var changesSessionOutputs = previewFrameOutput is not null || (cameraView.PreviewEffect is not null && !(activeScenario is FrameAnalysisAdapter && scenarioOutput is not null));
-		if (changesSessionOutputs)
+		var willSessionOutputsChange = previewFrameOutput is not null || (cameraView.PreviewEffect is not null && !CanPreviewEffectShareTheFrameAnalysisOutput());
+		if (willSessionOutputsChange)
 		{
 			session.BeginConfiguration();
 		}
@@ -698,7 +700,7 @@ partial class CameraManager
 		}
 		finally
 		{
-			if (changesSessionOutputs)
+			if (willSessionOutputsChange)
 			{
 				session.CommitConfiguration();
 			}
