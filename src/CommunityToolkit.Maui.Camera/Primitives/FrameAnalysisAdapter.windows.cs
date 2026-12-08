@@ -18,8 +18,8 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 	TimeSpan lastTimestamp;
 	int processing;
 	int stopped;
-	FrameReceiver? receiveFrameDelegate;
-	Func<bool>? hasStoppedDelegate;
+	FrameReceiver? receiveFrame;
+	Func<bool>? hasStopped;
 
 	public static async Task<FrameAnalysisAdapter> StartAsync(MediaCapture capture, MediaFrameSource source, FrameAnalysisCameraScenario processor, CameraScenarioFailureReporter failureReporter, CancellationToken token)
 	{
@@ -147,7 +147,7 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 				return;
 			}
 
-			TryDeliverFrame(bitmap, sourceFormat, format, frameTimestamp, ref grayscale, receiveFrameDelegate ??= ReceiveFrame, hasStoppedDelegate ??= HasStopped);
+			TryDeliverFrame(bitmap, sourceFormat, format, frameTimestamp, ref grayscale, receiveFrame ??= ReceiveFrame, hasStopped ??= HasStopped);
 		}
 		catch (Exception exception)
 		{
