@@ -33,8 +33,8 @@ sealed class FrameAnalysisAdapter : PlatformCameraScenario, IDisposable
 			CameraFrameFormat.Bgra8888 => CVPixelFormatType.CV32BGRA,
 			_ => throw new ArgumentOutOfRangeException(nameof(processor), requested, $"Camera analysis does not support {requested}.")
 		};
-		var isLumaExpanded = pixelFormat is CVPixelFormatType.CV420YpCbCr8BiPlanarVideoRange;
-		outputDelegate = new VideoDataOutputDelegate(processor, failureReporter, getHorizonLevelAngle, requested, pixelFormat, isLumaExpanded);
+		var isVideoRangeLuma = pixelFormat is CVPixelFormatType.CV420YpCbCr8BiPlanarVideoRange;
+		outputDelegate = new VideoDataOutputDelegate(processor, failureReporter, getHorizonLevelAngle, requested, pixelFormat, isVideoRangeLuma);
 		using var format = NSNumber.FromUInt32((uint)pixelFormat);
 		using var settings = new NSDictionary(CVPixelBuffer.PixelFormatTypeKey, format);
 		output.WeakVideoSettings = settings;
@@ -98,7 +98,7 @@ sealed class FrameAnalysisAdapter : PlatformCameraScenario, IDisposable
 		Func<int, int> getHorizonLevelAngle,
 		CameraFrameFormat format,
 		CVPixelFormatType pixelFormat,
-		bool isLumaExpanded) : AVCaptureVideoDataOutputSampleBufferDelegate
+		bool isVideoRangeLuma) : AVCaptureVideoDataOutputSampleBufferDelegate
 	{
 		// Grown to the largest luma plane, then reused. Analysis queue only
 		byte[] expandedLuma = [];
@@ -154,7 +154,7 @@ sealed class FrameAnalysisAdapter : PlatformCameraScenario, IDisposable
 						if (!stopped && address != 0 && stride >= rowBytes)
 						{
 							var pixels = new ReadOnlySpan<byte>((void*)address, checked((height - 1) * stride + rowBytes));
-							if (isLumaExpanded)
+							if (isVideoRangeLuma)
 							{
 								pixels = ExpandLumaToFullRange(pixels, height, stride, rowBytes);
 								stride = rowBytes;

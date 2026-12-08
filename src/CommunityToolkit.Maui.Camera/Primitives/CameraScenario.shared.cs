@@ -19,8 +19,7 @@ namespace CommunityToolkit.Maui.Core;
 /// (A <see cref="PlatformCameraScenario"/> can also get an <see cref="OnDetached"/> call without <see cref="OnAttached"/>; see <see cref="OnDetached"/>.)
 /// The toolkit never disposes a scenario. If yours owns resources that outlive one session, release them yourself, for example by implementing <see cref="IDisposable"/>.</para>
 /// <para>Use one instance per <see cref="Views.CameraView"/> that runs at the same time. Reusing an instance on pages shown one after another is fine.
-/// If a second running view uses an instance that another view still has attached, the toolkit reports a <see cref="CameraScenarioException"/>
-/// through that view's <see cref="Views.CameraView.ErrorOccurred"/>, and its preview runs without the scenario. The first view isn't affected.</para>
+/// If a second running view uses an instance that another view still has attached, the second view raises <see cref="Views.CameraView.ErrorOccurred"/> with a <see cref="CameraScenarioException"/> and runs its preview without the scenario. The first view isn't affected.</para>
 /// <para>A scenario inherits the <see cref="BindableObject.BindingContext"/> of its view, so its bindable properties can bind to the page's view model.</para>
 /// <para>If the scenario can't be attached, or one of its methods throws, the preview keeps running and the view raises
 /// <see cref="Views.CameraView.ErrorOccurred"/> with a <see cref="CameraScenarioException"/>.</para>

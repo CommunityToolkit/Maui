@@ -1,8 +1,8 @@
 using System.Runtime.CompilerServices;
 using AVFoundation;
+using CommunityToolkit.Maui.Core;
 using CoreVideo;
 using Foundation;
-using CommunityToolkit.Maui.Core;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 

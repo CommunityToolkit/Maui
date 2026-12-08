@@ -56,11 +56,11 @@ public class FrameAnalysisAdapterWindowsTests
 	}
 
 	[Theory]
-	[InlineData(BitmapPixelFormat.Nv12, null, true)]
+	[InlineData(BitmapPixelFormat.Nv12, null!, true)]
 	[InlineData(BitmapPixelFormat.Nv12, 2u, true)]
 	[InlineData(BitmapPixelFormat.Nv12, 1u, false)]
-	[InlineData(BitmapPixelFormat.Gray8, null, false)]
-	[InlineData(BitmapPixelFormat.Bgra8, null, false)]
+	[InlineData(BitmapPixelFormat.Gray8, null!, false)]
+	[InlineData(BitmapPixelFormat.Bgra8, null!, false)]
 	public void OnlyNv12WithoutAFullRangeReportIsVideoRangeLuma(BitmapPixelFormat pixelFormat, uint? nominalRange, bool expected)
 	{
 		Assert.Equal(expected, FrameAnalysisAdapter.IsVideoRangeLuma(pixelFormat, nominalRange));

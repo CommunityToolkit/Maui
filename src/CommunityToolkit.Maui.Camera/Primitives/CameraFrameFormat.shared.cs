@@ -15,8 +15,8 @@ public enum CameraFrameFormat
 	Unknown = 0,
 
 	/// <summary>Grayscale: one byte per pixel with its brightness (the luminance, or "Y", that cameras produce). 0 is black and 255 is white, on every platform.</summary>
-	/// <remarks>Cameras that report a narrower range (16 for black to 235 for white) are expanded by the toolkit, so fixed brightness thresholds behave the same everywhere.</remarks>
-		Gray8 = 1,
+	/// <remarks>The toolkit expands frames from cameras that use the narrower video range (16 for black to 235 for white), so fixed brightness thresholds behave the same everywhere.</remarks>
+	Gray8 = 1,
 
 	/// <summary>Color: four bytes per pixel, in the order blue, green, red, alpha, each 0 to 255.</summary>
 	/// <remarks>This is the byte order of SkiaSharp's <c>SKColorType.Bgra8888</c>, Windows' <c>BitmapPixelFormat.Bgra8</c> and Apple's <c>kCVPixelFormatType_32BGRA</c>.

@@ -524,9 +524,11 @@ partial class CameraManager
 		IDisposable? attachment = null;
 		Exception? attachFailure = null;
 		var didAttach = false;
+		var didClaim = false;
 		try
 		{
 			scenario.ClaimFor(this);
+			didClaim = true;
 			attachment = scenario switch
 			{
 				FrameAnalysisCameraScenario processor => await FrameAnalysisAdapter.StartAsync(capture,
@@ -581,7 +583,8 @@ partial class CameraManager
 					attachedScenario = null;
 				}
 
-				StopScenario(cancellation, scenario, attachment, failureReporter);
+				// Without the claim, another view owns this scenario's session, so none of its hooks run here
+				StopScenario(cancellation, didClaim ? scenario : null, attachment, failureReporter);
 				cancellation.Dispose();
 
 				if (attachFailure is not null)
