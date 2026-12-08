@@ -5,6 +5,7 @@ using Android.Views;
 using Android.Views.Accessibility;
 using CommunityToolkit.Maui.Behaviors;
 using CommunityToolkit.Maui.Core;
+using Google.Android.Material.TextField;
 using Microsoft.Maui.Handlers;
 using AView = Android.Views.View;
 using FrameLayout = Android.Widget.FrameLayout;
@@ -789,7 +790,7 @@ public partial class TouchBehaviorInputTests
 	[InlineData(true, true)]
 	public async Task PickerOpensOnATapWhileTheBehaviorIsAttachedAndAfterItIsRemoved(bool timePicker, bool behaviorRemoved)
 	{
-		SetupBuilderRecordingPickerDialogs();
+		SetupBuilderWithTheDefaultPickerHandlers();
 
 		VisualElement picker = timePicker
 			? new TimePicker { WidthRequest = 200, HeightRequest = 50 }
@@ -995,7 +996,7 @@ public partial class TouchBehaviorInputTests
 	[InlineData(nameof(Picker))]
 	public async Task PickerOpensOnAClickInTouchExplorationWithoutCompletingTheGesture(string pickerType)
 	{
-		SetupBuilderRecordingPickerDialogs();
+		SetupBuilderWithTheDefaultPickerHandlers();
 
 		var (picker, isOpen, close) = CreatePicker(pickerType);
 		var behaviorCommand = new CountingCommand();
@@ -1080,7 +1081,7 @@ public partial class TouchBehaviorInputTests
 	[Fact]
 	public async Task PickerEnabledWhileTheBehaviorWasAttachedOpensOnATapOnceTheBehaviorIsRemoved()
 	{
-		SetupBuilder();
+		SetupBuilderWithTheDefaultPickerHandlers();
 
 		var picker = new Picker { IsEnabled = false, ItemsSource = new List<string> { "a", "b" }, WidthRequest = HostSize, HeightRequest = 50 };
 		var behavior = new TouchBehavior();
@@ -1301,12 +1302,230 @@ public partial class TouchBehaviorInputTests
 		}
 	}
 
-	void SetupBuilderRecordingPickerDialogs() =>
+	// The tap goes to the platform view, which hands it to the field under the finger, as Android delivers a finger's tap.
+	[Theory]
+	[InlineData(nameof(Entry))]
+	[InlineData(nameof(SearchBar))]
+	[InlineData(nameof(Picker))]
+	[InlineData(nameof(DatePicker))]
+	[InlineData(nameof(TimePicker))]
+	public async Task TapOnAMaterial3TextFieldCompletesTheGesture(string controlType)
+	{
+		SetupBuilderWithTheMaterial3TextFieldHandlers();
+
+		var control = CreateMaterial3TextField(controlType);
+		var behaviorCommand = new CountingCommand();
+
+		await RunAttachedAsync(control, new TouchBehavior { Command = behaviorCommand }, async handler =>
+		{
+			if (control is InputView input)
+			{
+				SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(input);
+			}
+
+			try
+			{
+				NativePress(handler, control.Width / 2, control.Height / 2);
+				NativeRelease(handler, control.Width / 2, control.Height / 2);
+
+				await WaitUntilAsync(() => behaviorCommand.ExecuteCount is 1, $"A tap on the Material 3 {controlType} did not complete the gesture.");
+			}
+			finally
+			{
+				if (control is Picker picker)
+				{
+					picker.IsOpen = false;
+				}
+
+				control.Unfocus();
+			}
+
+			await WaitUntilAsync(() => control is not Picker { IsOpen: true }, $"The Material 3 {controlType} did not close.");
+		});
+	}
+
+	// The behavior listens on the Material 3 Picker's inner picker, which opens the dialog from its own click, so the tap must still open it,
+	// and the removal must give the inner picker back its own Clickable values.
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task Material3PickerOpensOnATapWhileTheBehaviorIsAttachedAndAfterItIsRemoved(bool behaviorRemoved)
+	{
+		SetupBuilderWithTheMaterial3TextFieldHandlers();
+
+		var picker = (Picker)CreateMaterial3TextField(nameof(Picker));
+		var behavior = new TouchBehavior();
+		var step = behaviorRemoved ? "after the behavior was removed" : "while the behavior is attached";
+
+		await RunLoadedAsync(picker, async handler =>
+		{
+			var innerPicker = EditTextHelpers.GetEditText(GetPlatformView(handler));
+			var wasClickable = innerPicker.Clickable;
+			var wasLongClickable = innerPicker.LongClickable;
+
+			picker.Behaviors.Add(behavior);
+			await WaitUntilAsync(() => behavior.Element is not null, "The behavior did not attach.");
+
+			if (behaviorRemoved)
+			{
+				picker.Behaviors.Remove(behavior);
+
+				Assert.Equal(wasClickable, innerPicker.Clickable);
+				Assert.Equal(wasLongClickable, innerPicker.LongClickable);
+			}
+
+			try
+			{
+				NativePress(handler, picker.Width / 2, picker.Height / 2);
+				NativeRelease(handler, picker.Width / 2, picker.Height / 2);
+				await WaitUntilAsync(() => picker.IsOpen, $"A tap did not open the Material 3 Picker {step}.");
+			}
+			finally
+			{
+				picker.IsOpen = false;
+			}
+
+			await WaitUntilAsync(() => !picker.IsOpen, $"The Material 3 Picker did not close {step}.");
+		});
+	}
+
+	// TalkBack activates the Material 3 Picker's inner picker, the view that holds MAUI's click listener: the click is the picker's alone, as
+	// for MAUI's default Picker.
+	[Fact]
+	public async Task Material3PickerOpensOnAClickInTouchExplorationWithoutCompletingTheGesture()
+	{
+		SetupBuilderWithTheMaterial3TextFieldHandlers();
+
+		var picker = (Picker)CreateMaterial3TextField(nameof(Picker));
+		var behaviorCommand = new CountingCommand();
+
+		await RunAttachedAsync(picker, new TouchBehavior { Command = behaviorCommand }, async handler =>
+		{
+			var innerPicker = EditTextHelpers.GetEditText(GetPlatformView(handler));
+
+			await WithTouchExplorationAsync(innerPicker, async () =>
+			{
+				try
+				{
+					innerPicker.PerformClick();
+					await WaitUntilAsync(() => picker.IsOpen, "The click did not open the Material 3 Picker.");
+				}
+				finally
+				{
+					picker.IsOpen = false;
+				}
+
+				await WaitUntilAsync(() => !picker.IsOpen, "The Material 3 Picker did not close.");
+				await SettleAsync();
+
+				Assert.Equal(0, behaviorCommand.ExecuteCount);
+			});
+		});
+	}
+
+	// MAUI opens a Material 3 DatePicker or TimePicker from its end icon and keeps the field itself read-only: the behavior makes the field
+	// clickable to hear its taps, and only while it is attached.
+	[Theory]
+	[InlineData(nameof(DatePicker))]
+	[InlineData(nameof(TimePicker))]
+	public async Task FieldOfAMaterial3DateOrTimePickerIsClickableOnlyWhileTheBehaviorIsAttached(string controlType)
+	{
+		SetupBuilderWithTheMaterial3TextFieldHandlers();
+
+		var picker = CreateMaterial3TextField(controlType);
+		var behavior = new TouchBehavior();
+
+		await RunLoadedAsync(picker, async handler =>
+		{
+			var field = EditTextHelpers.GetEditText(GetPlatformView(handler));
+			var wasClickable = field.Clickable;
+			var wasLongClickable = field.LongClickable;
+
+			picker.Behaviors.Add(behavior);
+			await WaitUntilAsync(() => behavior.Element is not null, "The behavior did not attach.");
+
+			AssertNativeHooksAttached(field);
+
+			picker.Behaviors.Remove(behavior);
+
+			Assert.Equal(wasClickable, field.Clickable);
+			Assert.Equal(wasLongClickable, field.LongClickable);
+			AssertNativeHooksDetached(field);
+		});
+	}
+
+	// An app's own handler may build a plain TextInputLayout with an exposed dropdown: the behavior must leave the dropdown's own touch listener
+	// alone, so the field still opens on a tap while the behavior is attached and after it is removed.
+	[Fact]
+	public async Task ExposedDropdownOfAnAppsOwnTextInputLayoutOpensOnATapWhileTheBehaviorIsAttachedAndAfterItIsRemoved()
+	{
+		SetupBuilder(builder => builder.ConfigureMauiHandlers(static handlers => handlers.AddHandler<ExposedDropdownField, ExposedDropdownFieldHandler>()));
+
+		var field = new ExposedDropdownField { WidthRequest = 200, HeightRequest = 60 };
+		var behavior = new TouchBehavior();
+		field.Behaviors.Add(behavior);
+
+		await RunLoadedAsync(field, async handler =>
+		{
+			Assert.NotNull(behavior.Element);
+			var dropdown = ((ExposedDropdownFieldHandler)handler).Dropdown;
+
+			await TapAndAssertThatTheDropdownOpensAsync(handler, field, dropdown, "while the behavior is attached");
+
+			await Task.Delay(500);
+			field.Behaviors.Remove(behavior);
+
+			await TapAndAssertThatTheDropdownOpensAsync(handler, field, dropdown, "after the behavior was removed");
+		});
+	}
+
+	async Task TapAndAssertThatTheDropdownOpensAsync(IPlatformViewHandler handler, VisualElement field, MaterialAutoCompleteTextView dropdown, string step)
+	{
+		try
+		{
+			NativePress(handler, field.Width / 2, field.Height / 2);
+			NativeRelease(handler, field.Width / 2, field.Height / 2);
+			await WaitUntilAsync(() => dropdown.IsPopupShowing, $"A tap did not open the exposed dropdown {step}.");
+		}
+		finally
+		{
+			dropdown.DismissDropDown();
+			dropdown.ClearFocus();
+		}
+
+		await WaitUntilAsync(() => !dropdown.IsPopupShowing, $"The exposed dropdown did not close {step}.");
+	}
+
+	// UseMaterial3 registers PickerHandler2, DatePickerHandler2 and TimePickerHandler2 for the whole app, so the rows that pin MAUI's default
+	// pickers register the default handlers here to keep testing them on the Material 3 leg too.
+	void SetupBuilderWithTheDefaultPickerHandlers() =>
 		SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
 		{
 			handlers.AddHandler<DatePicker, DialogRecordingDatePickerHandler>();
 			handlers.AddHandler<TimePicker, DialogRecordingTimePickerHandler>();
+			handlers.AddHandler<Picker, PickerHandler>();
 		}));
+
+	// MAUI registers its Material 3 handlers for the whole app only with UseMaterial3; registering them here runs the rows that call this on every Android leg.
+	void SetupBuilderWithTheMaterial3TextFieldHandlers() =>
+		SetupBuilder(builder => builder.ConfigureMauiHandlers(static handlers =>
+		{
+			handlers.AddHandler<Entry, EntryHandler2>();
+			handlers.AddHandler<SearchBar, SearchBarHandler2>();
+			handlers.AddHandler<Picker, PickerHandler2>();
+			handlers.AddHandler<DatePicker, DatePickerHandler2>();
+			handlers.AddHandler<TimePicker, TimePickerHandler2>();
+		}));
+
+	static VisualElement CreateMaterial3TextField(string controlType) => controlType switch
+	{
+		nameof(Entry) => new Entry { Text = "text", WidthRequest = 200, HeightRequest = 60 },
+		nameof(SearchBar) => new SearchBar { Text = "text", WidthRequest = 200, HeightRequest = 60 },
+		nameof(Picker) => new Picker { ItemsSource = new List<string> { "a", "b" }, WidthRequest = 200, HeightRequest = 60 },
+		nameof(DatePicker) => new DatePicker { WidthRequest = 200, HeightRequest = 60 },
+		nameof(TimePicker) => new TimePicker { WidthRequest = 200, HeightRequest = 60 },
+		_ => throw new ArgumentOutOfRangeException(nameof(controlType), controlType, null)
+	};
 
 	async Task TapAndCloseThePickerAsync(IPlatformViewHandler handler, VisualElement picker, string step)
 	{
@@ -1373,6 +1592,26 @@ public partial class TouchBehaviorInputTests
 			var dialog = base.CreateTimePickerDialog(hour, minute);
 			Dialogs.Add(dialog);
 			return dialog;
+		}
+	}
+
+	sealed class ExposedDropdownField : Microsoft.Maui.Controls.View;
+
+	sealed class ExposedDropdownFieldHandler() : ViewHandler<ExposedDropdownField, TextInputLayout>(ViewMapper)
+	{
+		public MaterialAutoCompleteTextView Dropdown { get; private set; } = null!;
+
+		protected override TextInputLayout CreatePlatformView()
+		{
+			var layout = new TextInputLayout(Context);
+			Dropdown = new MaterialAutoCompleteTextView(layout.Context ?? Context)
+			{
+				Adapter = new Android.Widget.ArrayAdapter<string>(Context, Android.Resource.Layout.SimpleDropDownItem1Line, new[] { "a", "b" }),
+				ShowSoftInputOnFocus = false
+			};
+			layout.AddView(Dropdown);
+			layout.EndIconMode = TextInputLayout.EndIconDropdownMenu;
+			return layout;
 		}
 	}
 }

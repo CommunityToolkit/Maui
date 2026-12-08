@@ -1019,10 +1019,31 @@ public partial class SnackbarTests
 		});
 	}
 
+	// Material builds the snackbar's background as a GradientDrawable under a Material Components theme and as a MaterialShapeDrawable
+	// under a Material 3 theme, which the Material 3 device-test leg gives every test.
 	static float[] GetCornerRadii()
 	{
-		var background = Assert.IsType<GradientDrawable>(AlertsAndroid.GetNativeSnackbar(GetPlatformSnackbar()).View.Background);
-		return background.GetCornerRadii() ?? throw new InvalidOperationException("The snackbar background has no corner radii.");
+		var background = AlertsAndroid.GetNativeSnackbar(GetPlatformSnackbar()).View.Background;
+
+		return background switch
+		{
+			GradientDrawable gradientDrawable => gradientDrawable.GetCornerRadii() ?? throw new InvalidOperationException("The snackbar background has no corner radii."),
+			MaterialShapeDrawable materialShapeDrawable => GetCornerRadii(materialShapeDrawable.ShapeAppearanceModel),
+			_ => throw new InvalidOperationException($"The snackbar background is a {background?.Class.Name}, which has no corner radii.")
+		};
+	}
+
+	// In the order of GradientDrawable.GetCornerRadii: an x and a y radius for the top left, top right, bottom right and bottom left corners.
+	static float[] GetCornerRadii(ShapeAppearanceModel shapeAppearance)
+	{
+		// The sizes are absolute: the bounds that GetCornerSize takes do not change them.
+		using var bounds = new Android.Graphics.RectF(0, 0, 1000, 1000);
+		var topLeft = shapeAppearance.TopLeftCornerSize.GetCornerSize(bounds);
+		var topRight = shapeAppearance.TopRightCornerSize.GetCornerSize(bounds);
+		var bottomRight = shapeAppearance.BottomRightCornerSize.GetCornerSize(bounds);
+		var bottomLeft = shapeAppearance.BottomLeftCornerSize.GetCornerSize(bounds);
+
+		return [topLeft, topLeft, topRight, topRight, bottomRight, bottomRight, bottomLeft, bottomLeft];
 	}
 
 	static int GetBottomMargin(View snackbarView) => Assert.IsType<FrameLayout.LayoutParams>(snackbarView.LayoutParameters).BottomMargin;
