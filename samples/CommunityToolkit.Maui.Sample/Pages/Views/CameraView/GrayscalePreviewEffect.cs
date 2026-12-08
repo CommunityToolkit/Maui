@@ -1,8 +1,10 @@
+using System.Runtime.Versioning;
 using CommunityToolkit.Maui.Core;
 
 namespace CommunityToolkit.Maui.Sample.Pages.Views;
 
-sealed partial class GrayscalePreviewScenario : PreviewEffectCameraScenario
+[UnsupportedOSPlatform("windows")]
+sealed partial class GrayscalePreviewEffect : CameraPreviewEffect
 {
 	float intensity;
 

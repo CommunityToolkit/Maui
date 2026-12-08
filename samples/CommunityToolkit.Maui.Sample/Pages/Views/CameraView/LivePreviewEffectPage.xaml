@@ -12,6 +12,7 @@
     <Grid RowDefinitions="Auto,*,Auto">
         <VerticalStackLayout Grid.Row="0">
             <Label x:Name="UnsupportedLabel" Text="Preview effects need iOS, Mac Catalyst or Android 12 or later." IsVisible="False" />
+            <Label Text="{Binding DetectedCode, StringFormat='Last code: {0}'}" />
             <Label Text="{Binding ErrorMessage}" TextColor="Red" />
         </VerticalStackLayout>
 
@@ -20,6 +21,8 @@
         <HorizontalStackLayout Grid.Row="2" Spacing="8" Padding="8">
             <Label Text="Grayscale" VerticalOptions="Center" />
             <Slider x:Name="GrayscaleIntensity" WidthRequest="160" ValueChanged="OnGrayscaleIntensityValueChanged" />
+            <Label Text="Scan barcodes" VerticalOptions="Center" />
+            <Switch x:Name="ScanBarcodes" IsToggled="True" Toggled="OnScanBarcodesToggled" />
             <Button Text="Capture" Clicked="OnCaptureClicked" />
             <Image x:Name="Thumbnail" HeightRequest="48" WidthRequest="48" />
         </HorizontalStackLayout>

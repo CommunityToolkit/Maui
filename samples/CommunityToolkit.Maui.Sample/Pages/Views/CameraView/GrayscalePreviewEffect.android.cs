@@ -5,9 +5,9 @@ using Android.Graphics;
 namespace CommunityToolkit.Maui.Sample.Pages.Views;
 
 [SupportedOSPlatform("android31.0")]
-sealed partial class GrayscalePreviewScenario
+sealed partial class GrayscalePreviewEffect
 {
-	protected override RenderEffect? CreatePreviewEffect()
+	protected override RenderEffect? CreateRenderEffect()
 	{
 		var currentIntensity = Intensity;
 		if (currentIntensity is 0)

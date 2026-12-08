@@ -3,7 +3,7 @@ using CoreImage;
 
 namespace CommunityToolkit.Maui.Sample.Pages.Views;
 
-sealed partial class GrayscalePreviewScenario
+sealed partial class GrayscalePreviewEffect
 {
 	public override CIImage? ApplyPreviewEffect(CIImage frame)
 	{

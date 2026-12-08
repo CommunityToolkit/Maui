@@ -6,24 +6,28 @@ namespace CommunityToolkit.Maui.Sample.Pages.Views;
 /// <summary>Demonstrates a live grayscale preview and photos that match it.</summary>
 public partial class LivePreviewEffectPage : BasePage<LivePreviewEffectViewModel>
 {
-	readonly GrayscalePreviewScenario? grayscaleScenario;
+#if ANDROID || IOS || MACCATALYST
+	readonly GrayscalePreviewEffect? grayscaleEffect;
+#endif
 
 	/// <summary>Initializes the live preview effect page.</summary>
-	/// <param name="viewModel">The view model that shows camera errors.</param>
+	/// <param name="viewModel">The view model that shows detected barcodes and camera errors.</param>
 	public LivePreviewEffectPage(LivePreviewEffectViewModel viewModel) : base(viewModel)
 	{
 		InitializeComponent();
+		Camera.Scenario = CreateBarcodeScenario();
 
+#if ANDROID || IOS || MACCATALYST
 		if (OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst() || OperatingSystem.IsAndroidVersionAtLeast(31))
 		{
-			grayscaleScenario = new GrayscalePreviewScenario();
-			Camera.Scenario = grayscaleScenario;
+			grayscaleEffect = new GrayscalePreviewEffect();
+			Camera.PreviewEffect = grayscaleEffect;
+			return;
 		}
-		else
-		{
-			UnsupportedLabel.IsVisible = true;
-			GrayscaleIntensity.IsEnabled = false;
-		}
+#endif
+
+		UnsupportedLabel.IsVisible = true;
+		GrayscaleIntensity.IsEnabled = false;
 	}
 
 	void OnCameraErrorOccurred(object? sender, ErrorOccurredEventArgs e) => BindingContext.ShowError(e.Exception);
@@ -31,12 +35,32 @@ public partial class LivePreviewEffectPage : BasePage<LivePreviewEffectViewModel
 	void OnGrayscaleIntensityValueChanged(object? sender, ValueChangedEventArgs e)
 	{
 		var intensity = (float)e.NewValue;
+		// The view reads PhotoEffect when each capture starts, so a new instance carries the new setting
 		Camera.PhotoEffect = new GrayscalePhotoEffect { Intensity = intensity };
-		if (grayscaleScenario is not null && (OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst() || OperatingSystem.IsAndroidVersionAtLeast(31)))
+#if ANDROID || IOS || MACCATALYST
+		if (grayscaleEffect is not null && (OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst() || OperatingSystem.IsAndroidVersionAtLeast(31)))
 		{
-			grayscaleScenario.Intensity = intensity;
+			grayscaleEffect.Intensity = intensity;
+		}
+#endif
+	}
+
+	// A scenario change applies at the next preview start
+	async void OnScanBarcodesToggled(object? sender, ToggledEventArgs e)
+	{
+		try
+		{
+			Camera.Scenario = e.Value ? CreateBarcodeScenario() : null;
+			Camera.StopCameraPreview();
+			await Camera.StartCameraPreview(CancellationToken.None);
+		}
+		catch (Exception exception)
+		{
+			BindingContext.ShowError(exception);
 		}
 	}
+
+	SharedBarcodeScanningScenario CreateBarcodeScenario() => new() { Command = BindingContext.CodeDetectedCommand };
 
 	async void OnCaptureClicked(object? sender, EventArgs e)
 	{
