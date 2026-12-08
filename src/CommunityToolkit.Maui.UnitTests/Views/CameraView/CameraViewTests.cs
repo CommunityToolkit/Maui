@@ -379,14 +379,14 @@ public class CameraViewTests : BaseViewTest
 	{
 		using var original = new MemoryStream([1]);
 		using var resultOfFirstEffect = new MemoryStream([2]);
-		var secondEffectRan = false;
+		var didSecondEffectRun = false;
 		cameraView.PhotoEffect = new TestPhotoEffect(_ => resultOfFirstEffect);
 
 		ValueTask TakePlatformPicture(CancellationToken token)
 		{
 			cameraView.PhotoEffect = new TestPhotoEffect(photo =>
 			{
-				secondEffectRan = true;
+				didSecondEffectRun = true;
 				return photo;
 			});
 			((ICameraView)cameraView).OnMediaCaptured(original);
@@ -396,7 +396,7 @@ public class CameraViewTests : BaseViewTest
 		var photo = await cameraView.CaptureImage(TakePlatformPicture, TestContext.Current.CancellationToken);
 
 		Assert.Same(resultOfFirstEffect, photo);
-		Assert.False(secondEffectRan);
+		Assert.False(didSecondEffectRun);
 	}
 
 	[Theory(Timeout = (int)TestDuration.Short)]

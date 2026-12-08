@@ -13,8 +13,6 @@ public partial class LivePreviewEffectPage : BasePage<LivePreviewEffectViewModel
 	public LivePreviewEffectPage(LivePreviewEffectViewModel viewModel) : base(viewModel)
 	{
 		InitializeComponent();
-		Camera.ErrorOccurred += OnCameraErrorOccurred;
-		Camera.MediaCaptured += OnMediaCaptured;
 
 		if (OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst() || OperatingSystem.IsAndroidVersionAtLeast(31))
 		{
@@ -64,6 +62,8 @@ public partial class LivePreviewEffectPage : BasePage<LivePreviewEffectViewModel
 	protected override async void OnAppearing()
 	{
 		base.OnAppearing();
+		Camera.ErrorOccurred += OnCameraErrorOccurred;
+		Camera.MediaCaptured += OnMediaCaptured;
 
 		try
 		{

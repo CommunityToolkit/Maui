@@ -5,10 +5,11 @@ namespace CommunityToolkit.Maui.Core;
 /// Assign an instance to <see cref="Views.CameraView.Scenario"/> and implement the preview hook of each platform you target.
 /// </summary>
 /// <remarks>
-/// <para>Android: override <c>CreatePreviewEffect</c> to return a <c>RenderEffect</c> (Android 12, API 31, or later; the view's own viewfinder only).
+/// <para>Android: override <c>CreatePreviewEffect</c> to return a <c>RenderEffect</c> (Android 12, API 31, or later; not with a viewfinder from <c>CameraViewHandler.PlatformViewFactory</c>).
 /// iOS and Mac Catalyst: override <c>ApplyPreviewEffect</c> to transform each frame as a Core Image <c>CIImage</c> (needs Metal).
 /// Windows doesn't support preview effects yet. Where the effect can't run, the preview runs without it and <see cref="Views.CameraView.ErrorOccurred"/>
 /// reports a <see cref="CameraScenarioException"/>.</para>
+/// <para>A view runs one <see cref="Views.CameraView.Scenario"/>, so a preview effect can't run together with barcode scanning or other frame analysis.</para>
 /// <para>It changes only the preview: photos and videos are captured unchanged. To give photos the same look, also set <see cref="Views.CameraView.PhotoEffect"/>.
 /// The view reads that property when each capture starts, so assign a new effect instance when your settings change.</para>
 /// <para>After you change a setting, call <see cref="InvalidatePreviewEffect"/> on the main thread. The effect stays on while a video records,

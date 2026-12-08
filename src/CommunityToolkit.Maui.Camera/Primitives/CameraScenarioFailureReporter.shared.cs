@@ -48,7 +48,7 @@ sealed class CameraScenarioFailureReporter(CameraScenario scenario, Action<Camer
 			return;
 		}
 
-		reportFailure(new CameraScenarioException($"The camera scenario {scenario.GetType().Name} failed to update its preview effect.", scenario, exception));
+		reportFailure(new CameraScenarioException($"The camera scenario {scenario.GetType().Name} failed to apply its preview effect.", scenario, exception));
 	}
 
 	public void RecordFrameSuccess() => isInFrameFailureStreak = false;

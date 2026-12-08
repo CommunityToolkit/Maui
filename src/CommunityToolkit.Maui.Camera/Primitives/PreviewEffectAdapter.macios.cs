@@ -28,19 +28,28 @@ sealed class PreviewEffectAdapter(
 	{
 		isFrontCamera = session.Camera.Position is CameraPosition.Front;
 		var device = MTLDevice.SystemDefault ?? throw new CameraException("Metal is unavailable for the camera preview.");
-		output = new AVCaptureVideoDataOutput { AlwaysDiscardsLateVideoFrames = true };
-		captureQueue = new DispatchQueue("CommunityToolkit.Maui.Camera.PreviewEffect");
-		receiver = new FrameReceiver();
-		renderer = new Renderer(device, receiver, scenario, failureReporter);
-		view = new MTKView(host.Bounds, device)
+		try
 		{
-			AutoresizingMask = UIViewAutoresizing.FlexibleDimensions,
-			UserInteractionEnabled = false,
-			FramebufferOnly = false,
-			Delegate = renderer,
-			PreferredFramesPerSecond = 30,
-			Paused = true
-		};
+			output = new AVCaptureVideoDataOutput { AlwaysDiscardsLateVideoFrames = true };
+			captureQueue = new DispatchQueue("CommunityToolkit.Maui.Camera.PreviewEffect");
+			receiver = new FrameReceiver();
+			renderer = new Renderer(device, receiver, scenario, failureReporter);
+			view = new MTKView(host.Bounds, device)
+			{
+				AutoresizingMask = UIViewAutoresizing.FlexibleDimensions,
+				UserInteractionEnabled = false,
+				FramebufferOnly = false,
+				Delegate = renderer,
+				PreferredFramesPerSecond = 30,
+				Paused = true
+			};
+		}
+		catch
+		{
+			Dispose();
+			throw;
+		}
+
 		return output;
 	}
 
@@ -211,7 +220,7 @@ sealed class PreviewEffectAdapter(
 				view.Paused = true;
 				view.Hidden = true;
 				// Posted so that an ErrorOccurred handler that stops the preview doesn't dispose this renderer inside Draw
-				DispatchQueue.MainQueue.DispatchAsync(() => failureReporter.ReportFrameFailure(exception));
+				DispatchQueue.MainQueue.DispatchAsync(() => failureReporter.ReportPreviewEffectFailure(exception));
 			}
 		}
 

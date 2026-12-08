@@ -24,7 +24,7 @@ public class CameraPreviewEffectAppleTests : CameraHandlerTestBase
 			var session = new FakeCaptureSession { Timeline = events };
 			scope.Access.CaptureSession = session;
 			scope.View.SelectedCamera = AppleFakeCameras.WithoutCaptureDevice("fake-preview-effect-camera", CameraPosition.Front);
-			using var scenario = new RecordingPreviewEffectScenario(events);
+			var scenario = new RecordingPreviewEffectScenario(events);
 			scope.View.Scenario = scenario;
 
 			AttachScenario(scope.Manager, session);
@@ -54,7 +54,7 @@ public class CameraPreviewEffectAppleTests : CameraHandlerTestBase
 			var session = new FakeCaptureSession { Timeline = events, CanAddOutputResult = false };
 			scope.Access.CaptureSession = session;
 			scope.View.SelectedCamera = AppleFakeCameras.WithoutCaptureDevice("fake-preview-effect-camera");
-			using var scenario = new RecordingPreviewEffectScenario(events);
+			var scenario = new RecordingPreviewEffectScenario(events);
 			scope.View.Scenario = scenario;
 			using var errors = new CameraErrorRecorder(scope.View);
 
@@ -82,7 +82,7 @@ public class CameraPreviewEffectAppleTests : CameraHandlerTestBase
 			var session = new FakeCaptureSession { Timeline = events };
 			scope.Access.CaptureSession = session;
 			scope.View.SelectedCamera = AppleFakeCameras.WithoutCaptureDevice("fake-preview-effect-camera");
-			using var scenario = new RecordingPreviewEffectScenario(events) { ThrowsInOnAttached = true };
+			var scenario = new RecordingPreviewEffectScenario(events) { ThrowsInOnAttached = true };
 			scope.View.Scenario = scenario;
 			using var errors = new CameraErrorRecorder(scope.View);
 
@@ -106,15 +106,11 @@ public class CameraPreviewEffectAppleTests : CameraHandlerTestBase
 	[UnsafeAccessor(UnsafeAccessorKind.Method)]
 	static extern void DetachScenario(CameraManager manager);
 
-	sealed class RecordingPreviewEffectScenario(List<string> events) : PreviewEffectCameraScenario, IDisposable
+	sealed class RecordingPreviewEffectScenario(List<string> events) : PreviewEffectCameraScenario
 	{
 		public bool ThrowsInOnAttached { get; init; }
 		public int AttachCount { get; private set; }
 		public int DetachCount { get; private set; }
-
-		public void Dispose()
-		{
-		}
 
 		public override CIImage? ApplyPreviewEffect(CIImage frame) => null;
 

@@ -61,6 +61,7 @@ public abstract class CameraScenario : BindableObject
 	/// <see cref="OnAttached"/> didn't run in that case, so release only what exists.</para>
 	/// <para>For a <see cref="PlatformCameraScenario"/>, callbacks you registered on a native executor or dispatch queue can still run after this method.
 	/// Release what they use on that executor or queue.</para>
+	/// <para>For a <see cref="PreviewEffectCameraScenario"/>, the preview effect isn't applied during or after this method.</para>
 	/// <para>The base implementation does nothing.</para>
 	/// </remarks>
 	protected virtual void OnDetached()

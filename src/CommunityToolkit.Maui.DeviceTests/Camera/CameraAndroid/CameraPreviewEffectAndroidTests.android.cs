@@ -18,7 +18,6 @@ public class CameraPreviewEffectAndroidTests : CameraAndroidTestBase
 		await RunWithScenarioAsync(() => new RecordingPreviewEffectScenario(), (session, scenario) =>
 		{
 			var previewView = GetPrivateField<PreviewView>(session.Manager, "previewView")!;
-			var originalMode = PreviewView.ImplementationMode.Performance;
 			Assert.Equal(PreviewView.ImplementationMode.Compatible, previewView.GetImplementationMode());
 			Assert.Equal(1, scenario.CreateEffectCount);
 			Assert.Equal(1, scenario.AttachCount);
@@ -26,7 +25,7 @@ public class CameraPreviewEffectAndroidTests : CameraAndroidTestBase
 
 			session.Manager.StopCameraPreview();
 
-			Assert.Equal(originalMode, previewView.GetImplementationMode());
+			Assert.Equal(PreviewView.ImplementationMode.Performance, previewView.GetImplementationMode());
 			Assert.Equal(1, scenario.DetachCount);
 			return Task.CompletedTask;
 		});
