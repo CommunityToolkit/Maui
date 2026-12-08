@@ -547,6 +547,19 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 	}
 
 	// White box on purpose: the tests assert the native objects that CameraManager holds in its private fields, never its flags.
+	protected static bool IsExecutorShutdown(IntPtr executor)
+	{
+		var type = JNIEnv.GetObjectClass(executor);
+		try
+		{
+			return JNIEnv.CallBooleanMethod(executor, JNIEnv.GetMethodID(type, "isShutdown", "()Z"));
+		}
+		finally
+		{
+			JNIEnv.DeleteLocalRef(type);
+		}
+	}
+
 	protected static T? GetPrivateField<T>(object target, string name) =>
 		(T?)GetFieldInfo(target, name).GetValue(target);
 

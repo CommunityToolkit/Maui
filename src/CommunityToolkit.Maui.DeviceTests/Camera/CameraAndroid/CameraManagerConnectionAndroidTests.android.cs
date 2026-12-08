@@ -1370,19 +1370,6 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 
 	internal static bool IsSharedCameraXObject(string field) => field is "processCameraProvider" or "camera" or "cameraControl";
 
-	static bool IsExecutorShutdown(IntPtr executor)
-	{
-		var type = JNIEnv.GetObjectClass(executor);
-		try
-		{
-			return JNIEnv.CallBooleanMethod(executor, JNIEnv.GetMethodID(type, "isShutdown", "()Z"));
-		}
-		finally
-		{
-			JNIEnv.DeleteLocalRef(type);
-		}
-	}
-
 	[Fact]
 	public async Task ManagerViewAndPreviewViewAreCollectedAfterDispose()
 	{

@@ -236,9 +236,9 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// <see cref="StartCameraPreview(CancellationToken)"/>.</para>
 	/// <para>To change still photos, use <see cref="PhotoEffect"/>. Both can be set at the same time.</para>
 	/// <para>Some cameras or modes can't run a scenario. The preview then runs without it, and <see cref="ErrorOccurred"/> reports why.
-	/// On Android, when a scenario is set and the app hasn't chosen an extension mode, the camera runs without the default Auto extension
-	/// if that extension can't run the scenario. An extension mode the app sets with <c>SetExtensionMode</c> stays, and the preview then runs
-	/// without the scenario and <see cref="ErrorOccurred"/> reports why. Frame analysis pauses while a video recording runs on Android and on iOS 15.</para>
+	/// On Android, while the app hasn't called <c>SetExtensionMode</c>, a session that runs the scenario binds without the default Auto extension
+	/// when that extension can't run the scenario. A mode that the app sets with <c>SetExtensionMode</c> is kept even when it can't run the scenario:
+	/// the preview then runs without the scenario, and <see cref="ErrorOccurred"/> reports why. Frame analysis pauses while a video recording runs on Android and on iOS 15.</para>
 	/// <para>The scenario inherits this view's <see cref="BindableObject.BindingContext"/>. Use one instance per view that runs at the same time.</para>
 	/// </remarks>
 	public CameraScenario? Scenario
@@ -464,7 +464,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 		}
 		catch (OperationCanceledException) when (token.IsCancellationRequested)
 		{
-			// The effect's own token callback can end the effect inside picture.Cancel, before Cancel completes the capture as canceled
+			// The token runs the effect's cancel callback before the capture's own picture.Cancel (newest first), so a canceled effect can end here first
 			imageData.Dispose();
 			picture.Cancel();
 			return;

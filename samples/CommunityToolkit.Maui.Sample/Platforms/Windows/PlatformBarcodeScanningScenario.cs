@@ -90,10 +90,6 @@ public partial class PlatformBarcodeScanningScenario
 		{
 			// Cancellation between creation and startup already disposed the reader.
 		}
-		catch (Exception exception)
-		{
-			Trace.TraceWarning($"Barcode reader startup ended after cancellation: {exception}");
-		}
 	}
 
 	sealed partial class BarcodeFrameReader(MediaFrameReader reader, PlatformBarcodeScanningScenario scenario) : IDisposable
