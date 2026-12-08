@@ -10,6 +10,7 @@
 
     <ScrollView>
         <VerticalStackLayout Spacing="12">
+            <Label Text="CameraView shows the live camera and can run extra code on every frame. Choose a sample below to try it." TextColor="{StaticResource NormalLabelTextColor}" />
             <Button Text="CameraView" Command="{Binding OpenCameraViewCommand}" />
             <Label Text="Show the camera output and take pictures or record videos." />
 
