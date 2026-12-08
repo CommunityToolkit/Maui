@@ -8,6 +8,7 @@ using CoreMedia;
 using CoreVideo;
 using Metal;
 using MetalKit;
+using ObjCRuntime;
 using UIKit;
 
 namespace CommunityToolkit.Maui.DeviceTests;
@@ -259,10 +260,13 @@ public class CameraPreviewEffectAppleTests : CameraHandlerTestBase
 			scope.View.PreviewEffect = effect;
 			AttachPreviewEffect(scope.Manager, session);
 			Assert.Equal(1, effect.InvalidationSubscriberCount);
+			var metalView = Assert.Single(previewView.Subviews.OfType<MTKView>());
 
 			scope.Manager.Dispose();
 
-			Assert.Empty(previewView.Subviews.OfType<MTKView>());
+			// The manager disposes the preview view, so the Metal view can only be told apart by its own release
+			AotSafeAssert.Equal(NativeHandle.Zero, metalView.Handle);
+			Assert.Empty(session.Outputs);
 			Assert.Equal(0, effect.InvalidationSubscriberCount);
 		});
 	}
