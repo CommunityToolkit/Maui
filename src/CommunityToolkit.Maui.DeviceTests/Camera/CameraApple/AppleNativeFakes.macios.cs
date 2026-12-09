@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using AVFoundation;
 using CoreMedia;
 using CoreMotion;
@@ -226,6 +227,8 @@ sealed class FakeCaptureDeviceFormat : AVCaptureDeviceFormat
 [Register("DeviceTestsFakePhotoOutput")]
 sealed class FakePhotoOutput : AVCapturePhotoOutput
 {
+	readonly ConditionalWeakTable<AVCapturePhotoCaptureDelegate, AVCapturePhotoSettings> settingsByDelegate = new();
+
 	public AVCaptureFlashMode[] FlashModes { get; set; } = [AVCaptureFlashMode.Off, AVCaptureFlashMode.On, AVCaptureFlashMode.Auto];
 
 	// A photo output that captures needs a video connection, so the default is a connection that supports nothing.
@@ -285,8 +288,36 @@ sealed class FakePhotoOutput : AVCapturePhotoOutput
 		FormatAtCapture = settings.Format;
 		MirroredAtCapture = (VideoConnection as FakeCaptureConnection)?.Mirrored;
 
-		OnCapture?.Invoke(this, (AVCapturePhotoCaptureDelegate)cb);
+		var completion = (AVCapturePhotoCaptureDelegate)cb;
+		settingsByDelegate.Add(completion, settings);
+		OnCapture?.Invoke(this, completion);
 	}
+
+	public void DeliverPhoto(AVCapturePhotoCaptureDelegate completion, AVCapturePhoto? photo, NSError? error = null)
+	{
+		completion.DidFinishProcessingPhoto(this, photo!, error);
+		FinishCapture(completion, error);
+	}
+
+	public void FinishCapture(AVCapturePhotoCaptureDelegate completion, NSError? error = null)
+	{
+		Assert.True(settingsByDelegate.TryGetValue(completion, out var settings));
+		using var resolved = new FakeResolvedPhotoSettings(settings.UniqueID);
+		completion.DidFinishCapture(this, resolved, error);
+		settingsByDelegate.Remove(completion);
+	}
+}
+
+[Register("DeviceTestsFakeResolvedPhotoSettings")]
+sealed class FakeResolvedPhotoSettings : AVCaptureResolvedPhotoSettings
+{
+	public FakeResolvedPhotoSettings(long id) : base(NSObjectFlag.Empty)
+	{
+		DangerousRetain();
+		UniqueID = id;
+	}
+
+	public override long UniqueID { get; }
 }
 
 [Register("DeviceTestsFakeCapturePhoto")]

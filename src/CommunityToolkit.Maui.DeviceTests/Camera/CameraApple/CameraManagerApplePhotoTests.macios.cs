@@ -128,14 +128,19 @@ public class CameraManagerApplePhotoTests : CameraHandlerTestBase
 		});
 	}
 
-	[Fact]
-	public async Task TakePictureWithAnErrorRaisesMediaCaptureFailedWithTheDescriptionAndNeverTouchesThePhoto()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task TakePictureWithAnErrorRaisesMediaCaptureFailedWithTheDescriptionAndNeverTouchesThePhoto(bool finalCallbackOnly)
 	{
 		await RunAsync(async (scope, output, recorder) =>
 		{
-			output.OnCapture = (fakeOutput, completion) => completion.DidFinishProcessingPhoto(fakeOutput, null!, CreateError("Capture failed", failureReason: null));
+			using var error = CreateError("Capture failed", failureReason: null);
+			output.OnCapture = finalCallbackOnly
+				? (fakeOutput, completion) => fakeOutput.FinishCapture(completion, error)
+				: (fakeOutput, completion) => fakeOutput.DeliverPhoto(completion, null, error);
 
-			await scope.Manager.TakePicture(CancellationToken.None);
+			await scope.Manager.TakePicture(CancellationToken.None).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
 
 			Assert.Equal(["Capture failed"], recorder.Failures);
 			Assert.Empty(recorder.Captured);
@@ -147,7 +152,7 @@ public class CameraManagerApplePhotoTests : CameraHandlerTestBase
 	{
 		await RunAsync(async (scope, output, recorder) =>
 		{
-			output.OnCapture = (fakeOutput, completion) => completion.DidFinishProcessingPhoto(fakeOutput, null!, CreateError("Capture failed", failureReason: "No space left"));
+			output.OnCapture = (fakeOutput, completion) => fakeOutput.DeliverPhoto(completion, null, CreateError("Capture failed", failureReason: "No space left"));
 
 			await scope.Manager.TakePicture(CancellationToken.None);
 
@@ -161,7 +166,7 @@ public class CameraManagerApplePhotoTests : CameraHandlerTestBase
 	{
 		await RunAsync(async (scope, output, recorder) =>
 		{
-			output.OnCapture = (fakeOutput, completion) => completion.DidFinishProcessingPhoto(fakeOutput, null!, CreateError("Capture failed", failureReason: string.Empty));
+			output.OnCapture = (fakeOutput, completion) => fakeOutput.DeliverPhoto(completion, null, CreateError("Capture failed", failureReason: string.Empty));
 
 			await scope.Manager.TakePicture(CancellationToken.None);
 
@@ -198,6 +203,26 @@ public class CameraManagerApplePhotoTests : CameraHandlerTestBase
 	}
 
 	[Fact]
+	public async Task TakePictureWhenSubmissionThrowsReleasesTheDelegate()
+	{
+		await RunAsync(async (scope, output, _) =>
+		{
+			WeakReference? submitted = null;
+			output.OnCapture = (_, completion) =>
+			{
+				submitted = new(completion);
+				throw new InvalidOperationException("Capture rejected");
+			};
+
+			var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => scope.Manager.TakePicture(CancellationToken.None).AsTask());
+
+			Assert.Equal("Capture rejected", exception.Message);
+			Assert.NotNull(submitted);
+			await AssertionExtensions.WaitForGC(submitted);
+		});
+	}
+
+	[Fact]
 	public async Task TakePictureWaitsForTheCaptureAndStopsWaitingWhenCancelled()
 	{
 		await RunAsync(async (scope, output, recorder) =>
@@ -216,7 +241,7 @@ public class CameraManagerApplePhotoTests : CameraHandlerTestBase
 			Assert.Empty(recorder.Failures);
 
 			// The native callback can still arrive after the caller gave up: it must be ignored.
-			lateCompletion.DidFinishProcessingPhoto(output, new FakeCapturePhoto(() => NSData.FromArray(jpegBytes)), null!);
+			output.DeliverPhoto(lateCompletion, new FakeCapturePhoto(() => NSData.FromArray(jpegBytes)));
 			Assert.Empty(recorder.Captured);
 		});
 	}
@@ -484,7 +509,7 @@ public class CameraManagerApplePhotoTests : CameraHandlerTestBase
 	}
 
 	static Action<FakePhotoOutput, AVCapturePhotoCaptureDelegate> FinishWithPhoto(Func<NSData?> fileData) =>
-		(output, completion) => completion.DidFinishProcessingPhoto(output, new FakeCapturePhoto(fileData), null!);
+		(output, completion) => output.DeliverPhoto(completion, new FakeCapturePhoto(fileData));
 
 	static NSError CreateError(string description, string? failureReason)
 	{

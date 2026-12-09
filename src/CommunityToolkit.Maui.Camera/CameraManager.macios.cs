@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+﻿using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using AVFoundation;
 using CommunityToolkit.Maui.Extensions;
@@ -31,7 +32,7 @@ partial class CameraManager
 	AVCaptureVideoOrientation videoOrientation;
 	AVCaptureMovieFileOutput? videoOutput;
 	AVCaptureDeviceRotationCoordinator? rotationCoordinator;
-	AVCapturePhotoCaptureDelegateWrapper? photoCaptureDelegateWrapper;
+	AVCapturePhotoCaptureDelegateWrapper? currentPhotoCaptureDelegate;
 	AVCaptureMovieFileOutputRecordingDelegate? videoRecordingDelegate;
 	string? videoRecordingFileName;
 	VideoRecordingState? videoRecordingState;
@@ -56,7 +57,7 @@ partial class CameraManager
 		// released here (like on Android)
 		isDisposed = true;
 
-		photoCaptureDelegateWrapper?.CancelPendingCapture();
+		Interlocked.Exchange(ref currentPhotoCaptureDelegate, null)?.CancelPendingCapture();
 		CleanupVideoRecordingResources();
 
 		captureSession?.StopRunning();
@@ -73,9 +74,6 @@ partial class CameraManager
 
 		photoOutput?.Dispose();
 		photoOutput = null;
-
-		photoCaptureDelegateWrapper?.Dispose();
-		photoCaptureDelegateWrapper = null;
 
 		// A view of an app's CameraViewHandler.PlatformViewFactory can outlive the manager, for example when the app reuses it, and must not keep
 		// a released preview in front of the next one
@@ -841,12 +839,21 @@ partial class CameraManager
 			return;
 		}
 
+		token.ThrowIfCancellationRequested();
 		var wrapper = new AVCapturePhotoCaptureDelegateWrapper();
-		photoCaptureDelegateWrapper = wrapper;
+		CapturePhotoResult result;
+		Interlocked.Exchange(ref currentPhotoCaptureDelegate, wrapper);
+		try
+		{
+			wrapper.TryCapturePhoto(photoOutput, capturePhotoSettings);
+			result = await wrapper.Task.WaitAsync(token);
+		}
+		finally
+		{
+			// Release the current photo capture delegate if it's the one captured by this wrapper.
+			Interlocked.CompareExchange(ref currentPhotoCaptureDelegate, null, wrapper);
+		}
 
-		photoOutput.CapturePhoto(capturePhotoSettings, wrapper);
-
-		var result = await wrapper.Task.WaitAsync(token);
 		if (isDisposed)
 		{
 			// The native result may already be queued on the UI thread when the handler disconnects.
@@ -868,7 +875,7 @@ partial class CameraManager
 		Stream? imageData;
 		try
 		{
-			imageData = result.Photo.FileDataRepresentation?.AsStream();
+			imageData = result.Photo?.FileDataRepresentation?.AsStream();
 		}
 		catch (Exception e)
 		{
@@ -947,12 +954,46 @@ partial class CameraManager
 
 	sealed class AVCapturePhotoCaptureDelegateWrapper : AVCapturePhotoCaptureDelegate
 	{
+		static readonly ConcurrentDictionary<long, AVCapturePhotoCaptureDelegateWrapper> inFlightCaptures = new();
 		readonly TaskCompletionSource<CapturePhotoResult> taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-		public Task<CapturePhotoResult> Task =>
-			taskCompletionSource.Task;
+		public Task<CapturePhotoResult> Task => taskCompletionSource.Task;
 
 		public void CancelPendingCapture() => taskCompletionSource.TrySetCanceled(new CancellationToken(canceled: true));
+
+		public void TryCapturePhoto(AVCapturePhotoOutput output, AVCapturePhotoSettings settings)
+		{
+			var id = settings.UniqueID;
+			if (!inFlightCaptures.TryAdd(id, this))
+			{
+				throw new InvalidOperationException($"Photo capture {id} has already been submitted.");
+			}
+
+			try
+			{
+				output.CapturePhoto(settings, this);
+			}
+			catch
+			{
+				inFlightCaptures.TryRemove(id, out _);
+				throw;
+			}
+		}
+
+		public override void DidFinishCapture(AVCapturePhotoOutput output, AVCaptureResolvedPhotoSettings resolvedSettings, NSError? error)
+		{
+			inFlightCaptures.TryRemove(resolvedSettings.UniqueID, out _);
+			if (!taskCompletionSource.Task.IsCompleted)
+			{
+				// Set the result with an error and no photo if the capture failed before processing a photo.
+				taskCompletionSource.TrySetResult(new() 
+				{ 
+					Output = output, 
+					Photo = null, 
+					Error = error 
+				});
+			}
+		}
 
 		public override void DidFinishProcessingPhoto(AVCapturePhotoOutput output, AVCapturePhoto photo, NSError? error)
 		{
@@ -969,7 +1010,7 @@ partial class CameraManager
 	{
 		public required AVCapturePhotoOutput Output { get; init; }
 
-		public required AVCapturePhoto Photo { get; init; }
+		public required AVCapturePhoto? Photo { get; init; }
 
 		public NSError? Error { get; init; }
 	}

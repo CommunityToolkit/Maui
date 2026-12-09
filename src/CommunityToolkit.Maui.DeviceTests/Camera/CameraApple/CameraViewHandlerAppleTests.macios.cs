@@ -750,7 +750,7 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 			var access = new CameraManagerAccessor(handler.CameraManager);
 			var output = new FakePhotoOutput
 			{
-				OnCapture = (fakeOutput, completion) => completion.DidFinishProcessingPhoto(fakeOutput, new FakeCapturePhoto(() => NSData.FromArray(jpegBytes)), null!)
+				OnCapture = (fakeOutput, completion) => fakeOutput.DeliverPhoto(completion, new FakeCapturePhoto(() => NSData.FromArray(jpegBytes)))
 			};
 			access.PhotoOutput = output;
 
@@ -765,7 +765,7 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 	}
 
 	[Fact]
-	public async Task CaptureImage_GarbageCollectedBeforePhotoDelivery_ReturnsCapturedPhoto()
+	public async Task CaptureImageWithGarbageCollectionBeforeDeliveryReturnsTheCapturedPhoto()
 	{
 		SetupBuilder();
 
@@ -773,7 +773,7 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 		{
 			var view = new CameraView();
 			var handler = CreateHandler<AppleNoConnectCameraViewHandler>(view);
-			// Like AVFoundation, the fake must not keep the delegate alive on the manager's behalf.
+			// Like AVFoundation, the fake must not keep the delegate alive on the toolkit's behalf.
 			var submittedSource = new TaskCompletionSource<WeakReference<AVCapturePhotoCaptureDelegate>>(TaskCreationOptions.RunContinuationsAsynchronously);
 			var output = new FakePhotoOutput { OnCapture = (_, callback) => submittedSource.SetResult(new(callback)) };
 			new CameraManagerAccessor(handler.CameraManager).PhotoOutput = output;
@@ -793,7 +793,7 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 				Assert.True(delegateReference.TryGetTarget(out var callback), "The photo delegate was collected before delivery.");
 				byte[] expected = [0xFF, 0xD8, 0xFF, 0xD9];
 				using var photo = new FakeCapturePhoto(() => NSData.FromArray(expected));
-				callback.DidFinishProcessingPhoto(output, photo, null);
+				output.DeliverPhoto(callback, photo);
 
 				using var stream = await captureTask.WaitAsync(TimeSpan.FromSeconds(5));
 				using var copy = new MemoryStream();
@@ -820,7 +820,7 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 			var access = new CameraManagerAccessor(handler.CameraManager);
 			access.PhotoOutput = new FakePhotoOutput
 			{
-				OnCapture = (fakeOutput, completion) => completion.DidFinishProcessingPhoto(fakeOutput, new FakeCapturePhoto(() => NSData.FromArray(jpegBytes)), null!)
+				OnCapture = (fakeOutput, completion) => fakeOutput.DeliverPhoto(completion, new FakeCapturePhoto(() => NSData.FromArray(jpegBytes)))
 			};
 			using var errors = new CameraErrorRecorder(view);
 			var recorder = new AppleMediaRecorder(view);
@@ -855,7 +855,7 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 			var access = new CameraManagerAccessor(handler.CameraManager);
 			access.PhotoOutput = new FakePhotoOutput
 			{
-				OnCapture = (fakeOutput, completion) => completion.DidFinishProcessingPhoto(fakeOutput, new FakeCapturePhoto(() => NSData.FromArray(jpegBytes)), null!)
+				OnCapture = (fakeOutput, completion) => fakeOutput.DeliverPhoto(completion, new FakeCapturePhoto(() => NSData.FromArray(jpegBytes)))
 			};
 			var recorder = new AppleMediaRecorder(view);
 			var throwingSubscriber = new AppleThrowingMediaCapturedSubscriber(view);
@@ -889,7 +889,7 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 			var error = new NSError(new NSString("test-domain"), 5, NSDictionary.FromObjectsAndKeys([new NSString("Capture failed")], [NSError.LocalizedDescriptionKey]));
 			access.PhotoOutput = new FakePhotoOutput
 			{
-				OnCapture = (fakeOutput, completion) => completion.DidFinishProcessingPhoto(fakeOutput, null!, error)
+				OnCapture = (fakeOutput, completion) => fakeOutput.DeliverPhoto(completion, null, error)
 			};
 
 			var exception = await Assert.ThrowsAsync<CameraException>(() => view.CaptureImage(CancellationToken.None));
@@ -902,7 +902,7 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
-	public async Task CaptureImage_HandlerDisconnectsBeforeDelivery_CancelsWithoutRaisingMediaEvents(bool photoAlreadyProcessed)
+	public async Task CaptureImageWhenTheHandlerDisconnectsBeforeDeliveryCancelsWithoutRaisingMediaEvents(bool photoAlreadyProcessed)
 	{
 		SetupBuilder();
 
@@ -910,31 +910,89 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 		{
 			var view = new CameraView();
 			var handler = CreateHandler<AppleNoConnectCameraViewHandler>(view);
-			AVCapturePhotoCaptureDelegate? completion = null;
-			var output = new FakePhotoOutput { OnCapture = (_, callback) => completion = callback };
+			var delegateReference = new WeakReference(null);
+			var output = new FakePhotoOutput { OnCapture = (_, callback) => delegateReference.Target = callback };
 			new CameraManagerAccessor(handler.CameraManager).PhotoOutput = output;
 			var recorder = new AppleMediaRecorder(view);
 
 			var capture = view.CaptureImage(CancellationToken.None);
-			Assert.NotNull(completion);
+			Assert.Equal(1, output.CaptureCount);
 			Assert.False(capture.IsCompleted);
 			using var photo = new FakeCapturePhoto(() => throw new InvalidOperationException("A disconnected camera must not read the photo."));
 			if (photoAlreadyProcessed)
 			{
-				completion.DidFinishProcessingPhoto(output, photo, null);
+				GetCallback().DidFinishProcessingPhoto(output, photo, null);
 			}
 
 			DisconnectAndRelease(view);
 
 			var cancellation = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => capture.WaitAsync(TimeSpan.FromSeconds(5)));
 			Assert.True(cancellation.CancellationToken.IsCancellationRequested);
+			await Task.Run(WaitForGC);
+			var completion = GetCallback();
+			Assert.NotEqual(NativeHandle.Zero, completion.Handle);
 			if (!photoAlreadyProcessed)
 			{
 				completion.DidFinishProcessingPhoto(output, photo, null);
 			}
 
+			output.FinishCapture(completion);
 			Assert.Empty(recorder.Captured);
 			Assert.Empty(recorder.Failures);
+
+			AVCapturePhotoCaptureDelegate GetCallback() =>
+				Assert.IsType<AVCapturePhotoCaptureDelegate>(delegateReference.Target, exactMatch: false);
+		});
+	}
+
+	[Fact]
+	public async Task CaptureImageRetriedAfterCancellationRetainsEachDelegateUntilNativeCompletion()
+	{
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var view = new CameraView();
+			var handler = CreateHandler<AppleNoConnectCameraViewHandler>(view);
+			var requests = new List<WeakReference>();
+			var output = new FakePhotoOutput { OnCapture = (_, callback) => requests.Add(new(callback)) };
+			new CameraManagerAccessor(handler.CameraManager).PhotoOutput = output;
+			var recorder = new AppleMediaRecorder(view);
+
+			try
+			{
+				using var cancellation = new CancellationTokenSource();
+				var firstCapture = view.CaptureImage(cancellation.Token);
+				await cancellation.CancelAsync();
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstCapture.WaitAsync(TimeSpan.FromSeconds(5)));
+
+				var retry = view.CaptureImage(CancellationToken.None);
+				Assert.Equal(2, requests.Count);
+				await Task.Run(WaitForGC);
+				using var abandonedPhoto = new FakeCapturePhoto(() => throw new InvalidOperationException("The cancelled capture must not read its photo."));
+				GetCallback(0).DidFinishProcessingPhoto(output, abandonedPhoto, null);
+				await Task.Run(WaitForGC);
+				output.FinishCapture(GetCallback(0));
+				Assert.False(retry.IsCompleted);
+				Assert.Empty(recorder.Captured);
+				Assert.Empty(recorder.Failures);
+
+				await AssertionExtensions.WaitForGC(requests[0]);
+				using var retryPhoto = new FakeCapturePhoto(() => NSData.FromArray([2]));
+				output.DeliverPhoto(GetCallback(1), retryPhoto);
+				using var stream = await retry.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Same(stream, Assert.Single(recorder.Captured));
+				Assert.Equal(2, stream.ReadByte());
+				Assert.Empty(recorder.Failures);
+				await AssertionExtensions.WaitForGC(requests[1]);
+			}
+			finally
+			{
+				DisconnectAndRelease(view);
+			}
+
+			AVCapturePhotoCaptureDelegate GetCallback(int index) =>
+				Assert.IsType<AVCapturePhotoCaptureDelegate>(requests[index].Target, exactMatch: false);
 		});
 	}
 
@@ -956,10 +1014,10 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 			var second = view.CaptureImage(CancellationToken.None);
 
 			Assert.Single(pendingCompletions);
-			pendingCompletions[0].Completion.DidFinishProcessingPhoto(output, new FakeCapturePhoto(() => NSData.FromArray([1, 1, 1])), null!);
+			output.DeliverPhoto(pendingCompletions[0].Completion, new FakeCapturePhoto(() => NSData.FromArray([1, 1, 1])));
 			var firstStream = await first.WaitAsync(TimeSpan.FromSeconds(5));
 			await AssertionExtensions.AssertEventually(() => pendingCompletions.Count is 2, timeout: 5000, message: "The second capture did not start after the first one finished.");
-			pendingCompletions[1].Completion.DidFinishProcessingPhoto(output, new FakeCapturePhoto(() => NSData.FromArray([2, 2])), null!);
+			output.DeliverPhoto(pendingCompletions[1].Completion, new FakeCapturePhoto(() => NSData.FromArray([2, 2])));
 			var secondStream = await second.WaitAsync(TimeSpan.FromSeconds(5));
 
 			Assert.Equal(3, firstStream.Length);
