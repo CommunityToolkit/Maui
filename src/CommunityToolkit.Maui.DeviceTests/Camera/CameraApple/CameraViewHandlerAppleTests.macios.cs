@@ -925,7 +925,7 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 			Assert.True(cancellation.CancellationToken.IsCancellationRequested);
 			await Task.Run(WaitForGC);
 			var completion = GetCallback();
-			Assert.NotEqual(NativeHandle.Zero, completion.Handle);
+			Assert.True(completion.Handle != NativeHandle.Zero);
 			if (!photoAlreadyProcessed)
 			{
 				completion.DidFinishProcessingPhoto(output, photo, null);
