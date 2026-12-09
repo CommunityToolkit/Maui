@@ -12,4 +12,10 @@ public partial class CameraViewsViewModel : BaseViewModel
 
 	[RelayCommand]
 	static Task OpenSharedBarcodeScanningAsync() => Shell.Current.GoToAsync(AppShell.GetPageRoute(typeof(SharedBarcodeScanningViewModel)));
+
+	[RelayCommand]
+	static Task OpenObjectDetectionAsync() => Shell.Current.GoToAsync(AppShell.GetPageRoute(typeof(ObjectDetectionViewModel)));
+
+	[RelayCommand]
+	static Task OpenImageClassificationAsync() => Shell.Current.GoToAsync(AppShell.GetPageRoute(typeof(ImageClassificationViewModel)));
 }

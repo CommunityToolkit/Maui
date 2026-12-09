@@ -19,6 +19,12 @@
 
             <Button Text="Shared Barcode Scanning" Command="{Binding OpenSharedBarcodeScanningCommand}" />
             <Label Text="Scan barcodes using shared camera frame analysis." />
+
+            <Button Text="Object Detection" Command="{Binding OpenObjectDetectionCommand}" />
+            <Label Text="Detect objects in live camera frames using on-device ONNX inference." />
+
+            <Button Text="Image Classification" Command="{Binding OpenImageClassificationCommand}" />
+            <Label Text="Recognize clothing colors using an on-device ONNX model and show its top three color scores." />
         </VerticalStackLayout>
     </ScrollView>
 </pages:BasePage>

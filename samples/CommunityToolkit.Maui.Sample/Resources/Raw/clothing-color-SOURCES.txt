@@ -1,0 +1,40 @@
+Clothing color recognition / MobileNetV3-Small V4
+
+Author: Gio Sanchez.
+Model card:
+https://huggingface.co/giosanchez0208/clothing-color-recognition
+Model revision: a2650675ea2af6fbb01a94e66432774a6e0381bf
+clothing-color.onnx is the unmodified distilV4_student.onnx from that revision:
+https://huggingface.co/giosanchez0208/clothing-color-recognition/resolve/a2650675ea2af6fbb01a94e66432774a6e0381bf/distilV4_student.onnx
+Model SHA256: 7c93e068a1f1e3fbb9b3734dc537e8b4d04fc6afea578b2ea1f9a45e629d0887
+Project code license: MIT; see clothing-color-LICENSE.txt.
+The model repository declares MIT. Its model card and upstream NOTICE.md
+also caution that the ImageNet-pretrained torchvision backbones have
+upstream terms that must be checked before commercial reuse:
+https://github.com/giosanchez0208/Clothing-Color-Recognition-ML-With-Synthetic-Dataset/blob/main/NOTICE.md
+Training backgrounds derive from MIT Indoor Scene Recognition; no
+background images, pose detector or training dependencies are bundled here.
+
+Input: float32 RGB NCHW [batch, 3, 224, 224], ONNX opset 17.
+Output: float32 [batch, 13] logits. Both support a dynamic batch; the sample
+uses batch 1. clothing-color-labels.txt follows the model card's output order.
+
+Preprocessing follows compose_input's center-region mode, without pose:
+https://github.com/giosanchez0208/Clothing-Color-Recognition-ML-With-Synthetic-Dataset/blob/main/scripts/predict.py
+Rotate the borrowed BGRA frame upright using CameraFrame.Rotation.
+Area-resize the centered garment square, half the image's shorter side,
+to 112 x 112. Area-resize a centered context square twice the garment's
+size (at least 20 pixels wider, clipped to the shorter image dimension)
+to 224 x 224, then paste the garment at (56, 56).
+Normalize RGB / 255 using mean (0.485, 0.456, 0.406) and standard
+deviation (0.229, 0.224, 0.225).
+
+The preview outline shows the garment region. Only classification results
+reach the UI. The sample displays the three largest softmax scores and
+marks the result uncertain when the largest is below 0.25, following the
+upstream demo's ambiguity threshold. Scores are model estimates, not
+calibrated accuracy or measured percentages of garment area.
+
+Limitations: the model was trained and evaluated only on synthetic images,
+with no large-scale validation on real photographs. It does not locate
+garments: the user must fill the guide with the garment to analyze.

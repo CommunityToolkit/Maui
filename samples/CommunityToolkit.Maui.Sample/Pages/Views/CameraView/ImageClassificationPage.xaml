@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:BasePage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                xmlns:pages="clr-namespace:CommunityToolkit.Maui.Sample.Pages"
+                xmlns:viewModels="clr-namespace:CommunityToolkit.Maui.Sample.ViewModels.Views"
+                xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                x:Class="CommunityToolkit.Maui.Sample.Pages.Views.ImageClassificationPage"
+                x:TypeArguments="viewModels:ImageClassificationViewModel"
+                x:DataType="viewModels:ImageClassificationViewModel"
+                Title="Image Classification"
+                Loaded="OnLoaded"
+                Unloaded="OnUnloaded">
+    <Grid RowDefinitions="Auto,*" RowSpacing="12">
+        <Label Text="Recognize clothing colors with on-device ONNX inference. Fill the outlined center square with a garment; use the picker to switch cameras. This model was trained only on synthetic images."
+               TextColor="{StaticResource NormalLabelTextColor}" />
+        <Grid x:Name="ImageArea" Grid.Row="1" BackgroundColor="{StaticResource Black}" IsClippedToBounds="True" SizeChanged="OnImageAreaSizeChanged">
+            <toolkit:CameraView x:Name="Camera" />
+            <AbsoluteLayout x:Name="GarmentGuideOverlay" InputTransparent="True" IsVisible="False">
+                <BoxView x:Name="TopShade" Color="{StaticResource Black}" Opacity="0.6" />
+                <BoxView x:Name="BottomShade" Color="{StaticResource Black}" Opacity="0.6" />
+                <BoxView x:Name="LeftShade" Color="{StaticResource Black}" Opacity="0.6" />
+                <BoxView x:Name="RightShade" Color="{StaticResource Black}" Opacity="0.6" />
+                <Border x:Name="GarmentGuide" Stroke="{StaticResource Yellow100Accent}" StrokeThickness="2"
+                        BackgroundColor="Transparent" />
+            </AbsoluteLayout>
+            <VerticalStackLayout x:Name="PredictionPanel" Margin="16" Padding="12" Spacing="8"
+                                 HorizontalOptions="Center" VerticalOptions="End"
+                                 InputTransparent="True" IsVisible="{Binding HasPredictions}" BackgroundColor="{StaticResource Black}">
+                <Label x:Name="PredictionHeading" Text="{Binding PredictionHeading}" FontSize="24" TextColor="{StaticResource Yellow100Accent}" />
+                <HorizontalStackLayout Spacing="8">
+                    <Border x:Name="FirstColorSwatch" WidthRequest="32" HeightRequest="32" Padding="0"
+                            BackgroundColor="{Binding FirstPrediction.Color}" Stroke="{StaticResource Yellow100Accent}" StrokeThickness="2" />
+                    <Label x:Name="FirstColorLabel" Text="{Binding FirstPrediction.Text}" FontSize="24" VerticalOptions="Center"
+                           TextColor="{StaticResource Yellow100Accent}" />
+                </HorizontalStackLayout>
+                <HorizontalStackLayout Spacing="8">
+                    <Border x:Name="SecondColorSwatch" WidthRequest="32" HeightRequest="32" Padding="0"
+                            BackgroundColor="{Binding SecondPrediction.Color}" Stroke="{StaticResource Yellow100Accent}" StrokeThickness="2" />
+                    <Label x:Name="SecondColorLabel" Text="{Binding SecondPrediction.Text}" FontSize="24" VerticalOptions="Center"
+                           TextColor="{StaticResource Yellow100Accent}" />
+                </HorizontalStackLayout>
+                <HorizontalStackLayout Spacing="8">
+                    <Border x:Name="ThirdColorSwatch" WidthRequest="32" HeightRequest="32" Padding="0"
+                            BackgroundColor="{Binding ThirdPrediction.Color}" Stroke="{StaticResource Yellow100Accent}" StrokeThickness="2" />
+                    <Label x:Name="ThirdColorLabel" Text="{Binding ThirdPrediction.Text}" FontSize="24" VerticalOptions="Center"
+                           TextColor="{StaticResource Yellow100Accent}" />
+                </HorizontalStackLayout>
+            </VerticalStackLayout>
+            <Grid Margin="8" ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalOptions="Start">
+                <Label x:Name="StatusLabel" Text="{Binding StatusText}" Padding="6"
+                       HorizontalOptions="Start" VerticalOptions="Start" InputTransparent="True"
+                       BackgroundColor="{StaticResource Black}" TextColor="{StaticResource Yellow100Accent}"
+                       MaxLines="3" LineBreakMode="TailTruncation" />
+                <Picker x:Name="CameraPicker" Grid.Column="1"
+                        AutomationId="CamerasPicker" SemanticProperties.Description="Select camera"
+                        MaximumWidthRequest="160" VerticalOptions="Start"
+                        ItemsSource="{Binding Cameras}" IsEnabled="{Binding IsCameraPickerEnabled}"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource AppBackgroundLightColor}, Dark={StaticResource AppBackgroundDarkColor}}"
+                        SelectedIndexChanged="OnCameraSelectedIndexChanged" />
+            </Grid>
+        </Grid>
+    </Grid>
+</pages:BasePage>
