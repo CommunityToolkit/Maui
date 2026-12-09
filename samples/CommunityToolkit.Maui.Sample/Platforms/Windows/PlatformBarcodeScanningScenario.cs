@@ -1,13 +1,13 @@
-using System.Windows.Input;
 using System.Diagnostics;
+using System.Windows.Input;
 using CommunityToolkit.Maui.Core;
 using Windows.Graphics.Imaging;
 using Windows.Media.Capture;
 using Windows.Media.Capture.Frames;
 using Windows.Media.MediaProperties;
 using Windows.Storage.Streams;
-using WindowsBuffer = global::Windows.Storage.Streams.Buffer;
 using ZXing;
+using WindowsBuffer = global::Windows.Storage.Streams.Buffer;
 
 namespace CommunityToolkit.Maui.Sample;
 

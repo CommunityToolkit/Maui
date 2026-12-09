@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:BasePage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                xmlns:pages="clr-namespace:CommunityToolkit.Maui.Sample.Pages"
+                xmlns:viewModels="clr-namespace:CommunityToolkit.Maui.Sample.ViewModels.Views"
+                x:Class="CommunityToolkit.Maui.Sample.Pages.Views.CameraViewsPage"
+                Title="CameraViews Page"
+                x:TypeArguments="viewModels:CameraViewsViewModel"
+                x:DataType="viewModels:CameraViewsViewModel">
+
+    <ScrollView>
+        <VerticalStackLayout Spacing="12">
+            <Label Text="CameraView shows the live camera and can run extra code on every frame. Choose a sample below to try it." TextColor="{StaticResource NormalLabelTextColor}" />
+            <Button Text="CameraView" Command="{Binding OpenCameraViewCommand}" />
+            <Label Text="Show the camera output and take pictures or record videos." />
+
+            <Button Text="Platform Barcode Scanning" Command="{Binding OpenPlatformBarcodeScanningCommand}" />
+            <Label Text="Scan barcodes using native camera APIs." />
+
+            <Button Text="Shared Barcode Scanning" Command="{Binding OpenSharedBarcodeScanningCommand}" />
+            <Label Text="Scan barcodes using shared camera frame analysis." />
+        </VerticalStackLayout>
+    </ScrollView>
+</pages:BasePage>

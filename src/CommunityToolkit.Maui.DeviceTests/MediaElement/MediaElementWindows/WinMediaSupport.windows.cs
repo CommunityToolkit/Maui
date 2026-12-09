@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -246,50 +247,146 @@ static class WinMediaWindowing
 /// </summary>
 static class WinMediaMediaSessions
 {
+	const int roundMilliseconds = 2500;
+	const int sessionReadTimeoutMilliseconds = 2000;
+
 	/// <summary>
 	/// The system media session service runs out of process: an answer that never comes must end the test (or the lookup), not hang the whole run.
 	/// </summary>
 	public static Task<T> Bounded<T>(Windows.Foundation.IAsyncOperation<T> operation, int timeoutMilliseconds = 15000) =>
 		operation.AsTask().WaitAsync(TimeSpan.FromMilliseconds(timeoutMilliseconds));
 
-	public static async Task<GlobalSystemMediaTransportControlsSession?> FindAsync(string title, int timeoutMilliseconds = 15000)
+	// A lookup cannot tell a session that the service never showed from one that its session manager missed (CTM#3519), so each round asks for a
+	// new manager and, when the caller passes publishAgain, publishes the session again first.
+	public static async Task<GlobalSystemMediaTransportControlsSession?> FindAsync(string title, int timeoutMilliseconds = 15000, Func<Task>? publishAgain = null)
+	{
+		var stopwatch = Stopwatch.StartNew();
+		for (var round = 0; stopwatch.ElapsedMilliseconds < timeoutMilliseconds; round++)
+		{
+			if (round > 0 && publishAgain is not null)
+			{
+				await publishAgain();
+			}
+
+			var roundEndMilliseconds = Math.Min(stopwatch.ElapsedMilliseconds + roundMilliseconds, timeoutMilliseconds);
+			var manager = await RequestManagerAsync((int)Math.Max(1, timeoutMilliseconds - stopwatch.ElapsedMilliseconds));
+			if (manager is null)
+			{
+				await Task.Delay(250);
+				continue;
+			}
+
+			do
+			{
+				if (await FindInAsync(manager, title) is GlobalSystemMediaTransportControlsSession session)
+				{
+					if (round > 0)
+					{
+						// A session found only in a later round is the platform miss of CTM#3519: logged so that CI shows how often it still happens.
+						Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[WinMediaMediaSessions] Found the session titled {title} in round {round + 1}, after {stopwatch.ElapsedMilliseconds} ms."));
+					}
+
+					return session;
+				}
+
+				await Task.Delay(100);
+			}
+			while (stopwatch.ElapsedMilliseconds < roundEndMilliseconds);
+		}
+
+		return null;
+	}
+
+	// For a failure message: what a new session manager lists now, so that a missing session, a session with another title and a service that does
+	// not answer can be told apart.
+	public static async Task<string> DescribeSessionsAsync()
 	{
 		GlobalSystemMediaTransportControlsSessionManager manager;
 		try
 		{
-			manager = await Bounded(GlobalSystemMediaTransportControlsSessionManager.RequestAsync(), timeoutMilliseconds);
+			manager = await Bounded(GlobalSystemMediaTransportControlsSessionManager.RequestAsync(), 5000);
 		}
-		catch (Exception)
+		catch (Exception ex)
 		{
-			// The media session service is not part of this Windows installation or this session, or it did not answer in time.
+			return $"no session manager ({Describe(ex)})";
+		}
+
+		var descriptions = new List<string>();
+		foreach (var session in manager.GetSessions())
+		{
+			descriptions.Add(await DescribeAsync(session));
+		}
+
+		return descriptions.Count is 0 ? "no sessions" : string.Join("; ", descriptions);
+	}
+
+	static async Task<GlobalSystemMediaTransportControlsSessionManager?> RequestManagerAsync(int timeoutMilliseconds)
+	{
+		try
+		{
+			return await Bounded(GlobalSystemMediaTransportControlsSessionManager.RequestAsync(), timeoutMilliseconds);
+		}
+		catch (Exception ex)
+		{
+			Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[WinMediaMediaSessions] A session manager request failed: {Describe(ex)}."));
+
+			// The media session service is not part of this Windows installation or this session, it did not answer in time, or one request failed
+			// (a NullReferenceException with E_POINTER in a packaged CI run, CTM#3519): the next round asks again.
 			return null;
 		}
+	}
 
-		var stopwatch = Stopwatch.StartNew();
-		do
+	static async Task<GlobalSystemMediaTransportControlsSession?> FindInAsync(GlobalSystemMediaTransportControlsSessionManager manager, string title)
+	{
+		foreach (var session in manager.GetSessions())
 		{
-			foreach (var session in manager.GetSessions())
+			try
 			{
-				try
+				var properties = await Bounded(session.TryGetMediaPropertiesAsync(), sessionReadTimeoutMilliseconds);
+				if (properties.Title == title)
 				{
-					var properties = await Bounded(session.TryGetMediaPropertiesAsync(), 5000);
-					if (properties.Title == title)
-					{
-						return session;
-					}
-				}
-				catch (Exception)
-				{
-					// A session of another app that went away (or did not answer) while it was being read.
+					return session;
 				}
 			}
-
-			await Task.Delay(100);
+			catch (Exception)
+			{
+				// A session that went away (or did not answer) while it was being read.
+			}
 		}
-		while (stopwatch.ElapsedMilliseconds < timeoutMilliseconds);
 
 		return null;
 	}
+
+	static async Task<string> DescribeAsync(GlobalSystemMediaTransportControlsSession session)
+	{
+		var app = Read(() => session.SourceAppUserModelId);
+		string title;
+		try
+		{
+			title = $"title \"{(await Bounded(session.TryGetMediaPropertiesAsync(), sessionReadTimeoutMilliseconds)).Title}\"";
+		}
+		catch (Exception ex)
+		{
+			title = $"title unreadable ({Describe(ex)})";
+		}
+
+		var status = Read(() => session.GetPlaybackInfo().PlaybackStatus.ToString());
+		return $"{app}: {title}, {status}";
+
+		static string Read(Func<string> read)
+		{
+			try
+			{
+				return read();
+			}
+			catch (Exception ex)
+			{
+				return $"unreadable ({Describe(ex)})";
+			}
+		}
+	}
+
+	static string Describe(Exception ex) => $"{ex.GetType().Name}, HRESULT 0x{ex.HResult:X8}";
 }
 
 static class WinMediaAutomation

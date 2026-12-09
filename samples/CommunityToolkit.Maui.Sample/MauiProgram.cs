@@ -248,6 +248,7 @@ public static class MauiProgram
 		// Add Views Pages + ViewModels
 		services.AddTransientWithShellRoute<PlatformSpecificBarcodeScanningPage, PlatformSpecificBarcodeScanningViewModel>();
 		services.AddTransientWithShellRoute<SharedBarcodeScanningPage, SharedBarcodeScanningViewModel>();
+		services.AddTransientWithShellRoute<CameraViewsPage, CameraViewsViewModel>();
 		services.AddTransientWithShellRoute<CameraViewPage, CameraViewViewModel>();
 		services.AddTransientWithShellRoute<DrawingViewPage, DrawingViewViewModel>();
 		services.AddTransientWithShellRoute<ColorPickerPage, ColorPickerViewModel>();
@@ -297,6 +298,8 @@ public static class MauiProgram
 		services.AddTransientPopup<XamlBindingPopup, XamlBindingPopupViewModel>();
 		services.AddTransientPopup<SoftInputKeyboardPopup>();
 		services.AddTransientPopup<AppThemePopup>();
+		services.AddTransientPopup<BarcodeResultPopup, BarcodeResultPopupViewModel>();
+
 	}
 
 	static void RegisterEssentials(in IServiceCollection services)

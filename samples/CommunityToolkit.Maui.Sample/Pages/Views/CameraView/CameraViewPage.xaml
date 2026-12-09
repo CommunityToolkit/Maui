@@ -28,6 +28,7 @@
         <Grid Grid.Column="0" Grid.Row="0" RowDefinitions="Auto" BackgroundColor="{AppThemeBinding Light=#CCFAFAFA, Dark=#CC050505}">
 
             <VerticalStackLayout Spacing="5" Padding="5" >
+                <Label Text="CameraView shows the live camera. Pick a camera, flash, zoom, resolution or photo effect below, then take a picture." TextColor="{StaticResource NormalLabelTextColor}" />
                 <Label Text="{Binding CameraNameText}" />
                 <Label Text="{Binding FlashModeText}" />
                 <Label Text="{Binding ZoomRangeText}" />
