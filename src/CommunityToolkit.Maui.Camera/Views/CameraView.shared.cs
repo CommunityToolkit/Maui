@@ -466,7 +466,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 		{
 			// The token runs the effect's cancel callback before the capture's own picture.Cancel (newest first), so a canceled effect can end here first
 			imageData.Dispose();
-			picture.Cancel(token);
+			picture.Cancel();
 			return;
 		}
 		catch (Exception exception)
@@ -656,18 +656,6 @@ public partial class CameraView : View, ICameraView, IDisposable
 		base.OnBindingContextChanged();
 	}
 
-	/// <inheritdoc/>
-	protected override void OnHandlerChanging(HandlerChangingEventArgs args)
-	{
-		if (args.OldHandler is not null && Volatile.Read(ref pendingPicture) is { Effect: not null } picture)
-		{
-			// Cancel any pending picture to ensure that late results do not reach the disconnected view.
-			picture.Cancel(new CancellationToken(canceled: true));
-		}
-
-		base.OnHandlerChanging(args);
-	}
-
 	static void OnScenarioPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 	{
 		if (oldValue is CameraScenario previous)
@@ -808,24 +796,36 @@ public partial class CameraView : View, ICameraView, IDisposable
 	// What fails before the platform answered, for example a view without a handler, throws
 	async Task<PictureOutcome> TakePicture(Func<CancellationToken, ValueTask> takePlatformPicture, bool returnsImage, CancellationToken token)
 	{
-		// One capture at a time: the platform's answer completes the pending capture, so a second capture waits until the first one has ended
-		await captureImageSemaphoreSlim.WaitAsync(token);
-
+		// Capture the lifetime before queuing: an old request must not run on a newly attached handler.
+		var handlerToken = (base.Handler as CameraViewHandler)?.PhotoCaptureLifetimeToken ?? default;
+		using var linkedSource = handlerToken.CanBeCanceled && token.CanBeCanceled
+			? CancellationTokenSource.CreateLinkedTokenSource(token, handlerToken)
+			: null;
+		var captureToken = linkedSource?.Token ?? (handlerToken.CanBeCanceled ? handlerToken : token);
 		try
 		{
-			var picture = new PendingPicture(PhotoEffect, returnsImage, token);
-			using var registration = token.Register(picture.Cancel);
-			Volatile.Write(ref pendingPicture, picture);
-			await takePlatformPicture(token);
+			await captureImageSemaphoreSlim.WaitAsync(captureToken);
+			try
+			{
+				handlerToken.ThrowIfCancellationRequested();
+				var picture = new PendingPicture(PhotoEffect, returnsImage, captureToken);
+				using var registration = captureToken.Register(picture.Cancel);
+				Volatile.Write(ref pendingPicture, picture);
+				await takePlatformPicture(captureToken);
 
-			return await picture.Completion.Task;
+				return await picture.Completion.Task;
+			}
+			finally
+			{
+				Volatile.Write(ref pendingPicture, null);
+				captureImageSemaphoreSlim.Release();
+			}
 		}
-		finally
+		catch (OperationCanceledException ex) when (token.IsCancellationRequested && ex.CancellationToken != token)
 		{
-			// Cleared before the semaphore is released: an answer that arrives while no capture waits completes nothing
-			Volatile.Write(ref pendingPicture, null);
-
-			captureImageSemaphoreSlim.Release();
+			throw ex is TaskCanceledException
+				? new TaskCanceledException(ex.Message, ex, token)
+				: new OperationCanceledException(ex.Message, ex, token);
 		}
 	}
 
@@ -883,13 +883,11 @@ public partial class CameraView : View, ICameraView, IDisposable
 		public bool TryBeginBuffering() => Interlocked.CompareExchange(ref state, CompletionState.Buffering, CompletionState.Unclaimed) == CompletionState.Unclaimed;
 		public bool TryFinishBuffering() => Interlocked.CompareExchange(ref state, CompletionState.Completed, CompletionState.Buffering) == CompletionState.Buffering;
 
-		public void Cancel() => Cancel(Token);
-
-		public void Cancel(CancellationToken cancellationToken)
+		public void Cancel()
 		{
 			if (Interlocked.Exchange(ref state, CompletionState.Completed) != CompletionState.Completed)
 			{
-				Completion.TrySetCanceled(cancellationToken);
+				Completion.TrySetCanceled(Token);
 			}
 		}
 	}

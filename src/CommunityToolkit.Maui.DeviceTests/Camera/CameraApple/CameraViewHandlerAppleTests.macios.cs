@@ -783,12 +783,7 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 				var captureTask = view.CaptureImage(CancellationToken.None);
 				var delegateReference = await submittedSource.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-				await Task.Run(static () =>
-				{
-					GC.Collect();
-					GC.WaitForPendingFinalizers();
-					GC.Collect();
-				});
+				await Task.Run(WaitForGC);
 
 				Assert.True(delegateReference.TryGetTarget(out var callback), "The photo delegate was collected before delivery.");
 				byte[] expected = [0xFF, 0xD8, 0xFF, 0xD9];
@@ -945,6 +940,50 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 		});
 	}
 
+	[Fact]
+	public async Task CaptureImageDeliversTheCommittedPhotoWhenTheHandlerDisconnectsBeforeNotification()
+	{
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var timeout = TimeSpan.FromSeconds(5);
+			var positionRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using var resume = new ManualResetEventSlim();
+			using var expected = new PhotoWithPositionReadBarrier(positionRead, resume, timeout);
+			var effect = new DelayedPhotoEffect();
+			effect.ResultSource.SetResult(expected);
+			var view = new CameraView { PhotoEffect = effect };
+			var handler = CreateHandler<AppleNoConnectCameraViewHandler>(view);
+			using var photo = new FakeCapturePhoto(() => NSData.FromArray([1]));
+			new CameraManagerAccessor(handler.CameraManager).PhotoOutput = new FakePhotoOutput
+			{
+				OnCapture = (output, callback) => output.DeliverPhoto(callback, photo)
+			};
+			var recorder = new AppleMediaRecorder(view);
+
+			try
+			{
+				var capture = Task.Run(() => view.CaptureImage(CancellationToken.None));
+				// For a seekable photo the view reads Position after claiming delivery, but before notifying subscribers.
+				await positionRead.Task.WaitAsync(timeout);
+				DisconnectAndRelease(view);
+				Assert.Empty(recorder.Captured);
+				Assert.False(capture.IsCompleted);
+
+				resume.Set();
+				Assert.Same(expected, await capture.WaitAsync(timeout));
+				Assert.Same(expected, Assert.Single(recorder.Captured));
+				Assert.Empty(recorder.Failures);
+			}
+			finally
+			{
+				resume.Set();
+				DisconnectAndRelease(view);
+			}
+		});
+	}
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
@@ -996,6 +1035,58 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 	}
 
 	[Fact]
+	public async Task DisconnectCancelsQueuedCapturesAndLetsAReattachedViewRunItsNextPhotoEffect()
+	{
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var timeout = TimeSpan.FromSeconds(5);
+			var effect = new DelayedPhotoEffect(observeCancellation: true);
+			var view = new CameraView { PhotoEffect = effect };
+			var recorder = new AppleMediaRecorder(view);
+			using var photo = new FakeCapturePhoto(() => NSData.FromArray([0xFF, 0xD8]));
+
+			FakePhotoOutput Attach()
+			{
+				var handler = CreateHandler<AppleNoConnectCameraViewHandler>(view);
+				var output = new FakePhotoOutput { OnCapture = (sender, callback) => sender.DeliverPhoto(callback, photo) };
+				new CameraManagerAccessor(handler.CameraManager).PhotoOutput = output;
+				return output;
+			}
+
+			try
+			{
+				var oldOutput = Attach();
+				var active = view.CaptureImage(CancellationToken.None);
+				await effect.StartedSource.Task.WaitAsync(timeout);
+				using var queuedCaller = new CancellationTokenSource();
+				var queued = view.CaptureImage(queuedCaller.Token);
+				view.CaptureImageCommand.Execute(CancellationToken.None);
+
+				DisconnectAndRelease(view);
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => active.WaitAsync(timeout));
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued.WaitAsync(timeout));
+				Assert.False(queuedCaller.IsCancellationRequested);
+				Assert.Equal(1, oldOutput.CaptureCount);
+
+				view.PhotoEffect = new MarkerPhotoEffect();
+				var newOutput = Attach();
+				using var retry = await view.CaptureImage(CancellationToken.None).WaitAsync(timeout);
+				MarkerPhotoEffect.AssertIsMarker(retry);
+				Assert.Equal(1, newOutput.CaptureCount);
+				Assert.Same(retry, Assert.Single(recorder.Captured));
+				Assert.Empty(recorder.Failures);
+			}
+			finally
+			{
+				effect.ResultSource.TrySetCanceled();
+				DisconnectAndRelease(view);
+			}
+		});
+	}
+
+	[Fact]
 	public async Task CaptureImageRetriedAfterCancellationRetainsEachDelegateUntilNativeCompletion()
 	{
 		SetupBuilder();
@@ -1014,7 +1105,8 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 				using var cancellation = new CancellationTokenSource();
 				var firstCapture = view.CaptureImage(cancellation.Token);
 				await cancellation.CancelAsync();
-				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstCapture.WaitAsync(TimeSpan.FromSeconds(5)));
+				var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstCapture.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.Equal(cancellation.Token, exception.CancellationToken);
 
 				var retry = view.CaptureImage(CancellationToken.None);
 				Assert.Equal(2, requests.Count);
@@ -1096,7 +1188,23 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 		view.Handler = null;
 	}
 
-	sealed class DelayedPhotoEffect : CameraPhotoEffect
+	sealed class PhotoWithPositionReadBarrier(TaskCompletionSource positionRead, ManualResetEventSlim resume, TimeSpan timeout) : MemoryStream([1])
+	{
+		public override long Position
+		{
+			get
+			{
+				if (positionRead.TrySetResult() && !resume.Wait(timeout))
+				{
+					throw new TimeoutException("Photo delivery did not resume after disconnect.");
+				}
+				return base.Position;
+			}
+			set => base.Position = value;
+		}
+	}
+
+	sealed class DelayedPhotoEffect(bool observeCancellation = false) : CameraPhotoEffect
 	{
 		public TaskCompletionSource<Stream> StartedSource { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		public TaskCompletionSource<Stream> ResultSource { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1104,7 +1212,7 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 		public override ValueTask<Stream> ApplyPhotoEffect(CameraPhoto photo, CancellationToken token = default)
 		{
 			StartedSource.TrySetResult(photo.Stream);
-			return new(ResultSource.Task);
+			return new(observeCancellation ? ResultSource.Task.WaitAsync(token) : ResultSource.Task);
 		}
 	}
 }

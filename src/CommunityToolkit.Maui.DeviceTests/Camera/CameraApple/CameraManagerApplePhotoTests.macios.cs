@@ -203,6 +203,48 @@ public class CameraManagerApplePhotoTests : CameraHandlerTestBase
 	}
 
 	[Fact]
+	public async Task TakePictureWhenTeardownHasStartedCancelsWithoutSubmittingToThePhotoOutput()
+	{
+		await RunAsync(async (scope, output, recorder) =>
+		{
+			var timeout = TimeSpan.FromSeconds(5);
+			var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using var submissionReturned = new ManualResetEventSlim();
+			scope.Access.CaptureSession = new FakeCaptureSession
+			{
+				OnStopRunning = () =>
+				{
+					stopping.SetResult();
+					Assert.True(submissionReturned.Wait(timeout), "The capture did not leave submission during session teardown.");
+				}
+			};
+			output.OnCapture = FinishWithPhoto(() => NSData.FromArray(jpegBytes));
+
+			var capture = Task.Run(async () =>
+			{
+				await stopping.Task.WaitAsync(timeout);
+				ValueTask pending;
+				try
+				{
+					pending = scope.Manager.TakePicture(CancellationToken.None);
+				}
+				finally
+				{
+					submissionReturned.Set();
+				}
+				await pending;
+			});
+
+			scope.Manager.Dispose();
+			var cancellation = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => capture.WaitAsync(timeout));
+			Assert.True(cancellation.CancellationToken.IsCancellationRequested);
+			Assert.Equal(0, output.CaptureCount);
+			Assert.Empty(recorder.Captured);
+			Assert.Empty(recorder.Failures);
+		});
+	}
+
+	[Fact]
 	public async Task TakePictureWhenSubmissionThrowsReleasesTheDelegate()
 	{
 		await RunAsync(async (scope, output, _) =>

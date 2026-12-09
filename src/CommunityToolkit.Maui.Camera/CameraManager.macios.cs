@@ -18,6 +18,7 @@ partial class CameraManager
 
 	// TODO: Check if we really need this
 	readonly NSDictionary<NSString, NSObject> codecSettings = new([AVVideo.CodecKey], [new NSString("jpeg")]);
+	readonly Lock photoSubmissionLock = new();
 	AVCaptureDeviceInput? audioInput;
 	AVCaptureDevice? captureDevice;
 	AVCaptureDeviceInput? captureInput;
@@ -62,9 +63,13 @@ partial class CameraManager
 	{
 		// A StopVideoRecording that still waits for AVFoundation to finish the recording completes with Stream.Null instead of using what is
 		// released here (like on Android)
-		isDisposed = true;
-
-		Interlocked.Exchange(ref currentPhotoCaptureDelegate, null)?.CancelPendingCapture();
+		AVCapturePhotoCaptureDelegateWrapper? pendingPhoto;
+		lock (photoSubmissionLock)
+		{
+			isDisposed = true;
+			pendingPhoto = Interlocked.Exchange(ref currentPhotoCaptureDelegate, null);
+		}
+		pendingPhoto?.CancelPendingCapture();
 		CleanupVideoRecordingResources();
 
 		captureSession?.StopRunning();
@@ -980,31 +985,20 @@ partial class CameraManager
 
 	private async partial ValueTask PlatformTakePicture(CancellationToken token)
 	{
-		if (photoOutput is null)
+		var wrapper = SubmitPhotoIfAvailable(token, out var connectionError);
+		if (wrapper is null)
 		{
-			// The camera never started (StartCameraPreview creates the photo output): CameraView.CaptureImage waits for MediaCaptured or
-			// MediaCaptureFailed, so the capture that cannot start is reported, as on Windows
-			cameraView.OnMediaCapturedFailed("Unable to capture an image because the camera is not initialized. Start the camera preview first.");
+			if (connectionError is not null)
+			{
+				Trace.TraceWarning(connectionError);
+			}
+			cameraView.OnMediaCapturedFailed(connectionError ?? "Unable to capture an image because the camera is not initialized. Start the camera preview first.");
 			return;
 		}
 
-		var capturePhotoSettings = AVCapturePhotoSettings.FromFormat(codecSettings);
-		capturePhotoSettings.FlashMode = photoOutput.SupportedFlashModes.Contains(flashMode) ? flashMode : photoOutput.SupportedFlashModes.First();
-
-		if (!TryConfigureAVCaptureConnection(photoOutput, out var errorMessage))
-		{
-			Trace.TraceWarning(errorMessage);
-			cameraView.OnMediaCapturedFailed(errorMessage);
-			return;
-		}
-
-		token.ThrowIfCancellationRequested();
-		var wrapper = new AVCapturePhotoCaptureDelegateWrapper();
 		CapturePhotoResult result;
-		Interlocked.Exchange(ref currentPhotoCaptureDelegate, wrapper);
 		try
 		{
-			wrapper.TryCapturePhoto(photoOutput, capturePhotoSettings);
 			result = await wrapper.Task.WaitAsync(token);
 		}
 		finally
@@ -1050,6 +1044,37 @@ partial class CameraManager
 		else
 		{
 			cameraView.OnMediaCaptured(imageData);
+		}
+	}
+
+	AVCapturePhotoCaptureDelegateWrapper? SubmitPhotoIfAvailable(CancellationToken token, out string? connectionError)
+	{
+		// Dispose must not release the photo output between configuring it, submitting the request and registering its waiter.
+		lock (photoSubmissionLock)
+		{
+			if (isDisposed)
+			{
+				throw new OperationCanceledException(new CancellationToken(canceled: true));
+			}
+
+			connectionError = null;
+			if (photoOutput is null)
+			{
+				return null;
+			}
+
+			var settings = AVCapturePhotoSettings.FromFormat(codecSettings);
+			settings.FlashMode = photoOutput.SupportedFlashModes.Contains(flashMode) ? flashMode : photoOutput.SupportedFlashModes.First();
+			if (!TryConfigureAVCaptureConnection(photoOutput, out connectionError))
+			{
+				return null;
+			}
+
+			token.ThrowIfCancellationRequested();
+			var wrapper = new AVCapturePhotoCaptureDelegateWrapper();
+			wrapper.TryCapturePhoto(photoOutput, settings);
+			currentPhotoCaptureDelegate = wrapper;
+			return wrapper;
 		}
 	}
 
@@ -1145,11 +1170,11 @@ partial class CameraManager
 			if (!taskCompletionSource.Task.IsCompleted)
 			{
 				// Set the result with an error and no photo if the capture failed before processing a photo.
-				taskCompletionSource.TrySetResult(new() 
-				{ 
-					Output = output, 
-					Photo = null, 
-					Error = error 
+				taskCompletionSource.TrySetResult(new()
+				{
+					Output = output,
+					Photo = null,
+					Error = error
 				});
 			}
 		}
