@@ -1106,7 +1106,7 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 				var firstCapture = view.CaptureImage(cancellation.Token);
 				await cancellation.CancelAsync();
 				var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstCapture.WaitAsync(TimeSpan.FromSeconds(5)));
-				Assert.Equal(cancellation.Token, exception.CancellationToken);
+				AotSafeAssert.Equal(cancellation.Token, exception.CancellationToken);
 
 				var retry = view.CaptureImage(CancellationToken.None);
 				Assert.Equal(2, requests.Count);

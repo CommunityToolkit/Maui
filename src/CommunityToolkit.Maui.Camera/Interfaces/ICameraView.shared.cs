@@ -88,9 +88,6 @@ public interface ICameraView : IView
 	/// For a non-seekable image the view buffers the image once and gives the event and caller separate read-only streams.
 	/// An exception that a handler of the view's MediaCaptureFailed event throws is written to the trace output and reported through its
 	/// ErrorOccurred event, and does not change the result.
-	/// <para>Disconnect cancels a queued capture or one whose result the view has not yet committed for delivery. Once the view commits a photo
-	/// or failure for delivery, disconnect does not retract that result. <see cref="Views.CameraView.MediaCaptured"/> or
-	/// <see cref="Views.CameraView.MediaCaptureFailed"/> may be raised after disconnect returns, even while the caller is still awaiting the capture.</para>
 	/// </remarks>
 	/// <exception cref="CameraException">Thrown when the platform reports that the image could not be captured, for example when the camera
 	/// preview has not been started, when a photo effect throws (its exception is the <see cref="Exception.InnerException"/>), or when a handler disposed
