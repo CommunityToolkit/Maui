@@ -5,7 +5,8 @@ namespace CommunityToolkit.Maui.Sample.Pages.Views;
 
 public partial class ImageClassificationPage : BasePage<ImageClassificationViewModel>
 {
-	CancellationTokenSource? cancellationSource;
+	CancellationTokenSource? pageCancellationTokenSource;
+	Task pageRunTask = Task.CompletedTask;
 	Exception? cameraError;
 	CameraInfo? pendingCamera;
 
@@ -15,23 +16,37 @@ public partial class ImageClassificationPage : BasePage<ImageClassificationViewM
 		CameraPicker.ItemDisplayBinding = BindingBase.Create(static (CameraInfo camera) => camera.Name);
 	}
 
-	protected override void OnDisappearing()
+	async void OnLoaded(object? sender, EventArgs args)
 	{
+		if (pageCancellationTokenSource is not null)
+		{
+			return;
+		}
+
+		// Unloaded releases the source reference before the previous run finishes draining its callbacks.
+		await pageRunTask;
+		if (!IsLoaded || pageCancellationTokenSource is not null)
+		{
+			return;
+		}
+
+		pageRunTask = RunClassificationAsync(CancellationToken.None);
+		await pageRunTask;
+	}
+
+	void OnUnloaded(object? sender, EventArgs args)
+	{
+		if (pageCancellationTokenSource is not null)
+		{
+			pageCancellationTokenSource.Cancel();
+			pageCancellationTokenSource = null;
+		}
+
 		BindingContext.IsCameraPickerEnabled = false;
-		cancellationSource?.Cancel();
 		if (Camera.Handler is not null)
 		{
 			Camera.StopCameraPreview();
 		}
-		base.OnDisappearing();
-	}
-
-	async void OnLoaded(object? sender, EventArgs args) =>
-		await RunClassificationAsync(CancellationToken.None);
-
-	void OnUnloaded(object? sender, EventArgs args)
-	{
-		cancellationSource?.Cancel();
 		BindingContext.ClearResults();
 		GarmentGuideOverlay.IsVisible = false;
 	}
@@ -54,19 +69,14 @@ public partial class ImageClassificationPage : BasePage<ImageClassificationViewM
 		{
 			cameraError = args.Exception;
 			BindingContext.StatusText = $"Camera error: {args.Exception.Message}";
-			cancellationSource?.Cancel();
+			pageCancellationTokenSource?.Cancel();
 		});
 	}
 
 	async Task RunClassificationAsync(CancellationToken token)
 	{
-		if (cancellationSource is not null)
-		{
-			return;
-		}
-
 		using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
-		cancellationSource = lifetime;
+		pageCancellationTokenSource = lifetime;
 		token = lifetime.Token;
 		cameraError = null;
 		pendingCamera = null;
@@ -150,7 +160,7 @@ public partial class ImageClassificationPage : BasePage<ImageClassificationViewM
 			BindingContext.UnloadModel();
 			BindingContext.ClearResults();
 			GarmentGuideOverlay.IsVisible = false;
-			cancellationSource = null;
+			pageCancellationTokenSource = null;
 		}
 
 		void HandleFrame(CameraFrame frame)
