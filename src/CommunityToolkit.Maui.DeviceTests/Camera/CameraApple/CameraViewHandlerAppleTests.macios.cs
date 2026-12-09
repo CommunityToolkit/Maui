@@ -945,6 +945,56 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 		});
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task DisconnectDuringPhotoEffectCancelsCaptureWithoutRaisingMediaEvents(bool effectFails)
+	{
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var timeout = TimeSpan.FromSeconds(5);
+			var effect = new DelayedPhotoEffect();
+			var view = new CameraView { PhotoEffect = effect };
+			var handler = CreateHandler<AppleNoConnectCameraViewHandler>(view);
+			var recorder = new AppleMediaRecorder(view);
+			using var photo = new FakeCapturePhoto(() => NSData.FromArray([1]));
+			new CameraManagerAccessor(handler.CameraManager).PhotoOutput = new FakePhotoOutput
+			{
+				OnCapture = (output, callback) => output.DeliverPhoto(callback, photo)
+			};
+
+			try
+			{
+				var capture = view.CaptureImage(CancellationToken.None);
+				var input = await effect.StartedSource.Task.WaitAsync(timeout);
+				DisconnectAndRelease(view);
+
+				var cancellation = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => capture.WaitAsync(timeout));
+				Assert.True(cancellation.CancellationToken.IsCancellationRequested);
+				if (effectFails)
+				{
+					effect.ResultSource.SetException(new InvalidOperationException("Late effect failure."));
+				}
+				else
+				{
+					effect.ResultSource.SetResult(input);
+				}
+
+				await AssertionExtensions.AssertEventually(() => !input.CanRead, timeout: 5000,
+					message: "The disconnected view did not discard the effect's photo.");
+				Assert.Empty(recorder.Captured);
+				Assert.Empty(recorder.Failures);
+			}
+			finally
+			{
+				effect.ResultSource.TrySetCanceled();
+				DisconnectAndRelease(view);
+			}
+		});
+	}
+
 	[Fact]
 	public async Task CaptureImageRetriedAfterCancellationRetainsEachDelegateUntilNativeCompletion()
 	{
@@ -1044,5 +1094,17 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 	{
 		view.Handler?.DisconnectHandler();
 		view.Handler = null;
+	}
+
+	sealed class DelayedPhotoEffect : CameraPhotoEffect
+	{
+		public TaskCompletionSource<Stream> StartedSource { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		public TaskCompletionSource<Stream> ResultSource { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		public override ValueTask<Stream> ApplyPhotoEffect(CameraPhoto photo, CancellationToken token = default)
+		{
+			StartedSource.TrySetResult(photo.Stream);
+			return new(ResultSource.Task);
+		}
 	}
 }

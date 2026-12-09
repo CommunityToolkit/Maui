@@ -466,7 +466,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 		{
 			// The token runs the effect's cancel callback before the capture's own picture.Cancel (newest first), so a canceled effect can end here first
 			imageData.Dispose();
-			picture.Cancel();
+			picture.Cancel(token);
 			return;
 		}
 		catch (Exception exception)
@@ -654,6 +654,18 @@ public partial class CameraView : View, ICameraView, IDisposable
 		}
 
 		base.OnBindingContextChanged();
+	}
+
+	/// <inheritdoc/>
+	protected override void OnHandlerChanging(HandlerChangingEventArgs args)
+	{
+		if (args.OldHandler is not null && Volatile.Read(ref pendingPicture) is { Effect: not null } picture)
+		{
+			// Cancel any pending picture to ensure that late results do not reach the disconnected view.
+			picture.Cancel(new CancellationToken(canceled: true));
+		}
+
+		base.OnHandlerChanging(args);
 	}
 
 	static void OnScenarioPropertyChanged(BindableObject bindable, object oldValue, object newValue)
@@ -871,11 +883,13 @@ public partial class CameraView : View, ICameraView, IDisposable
 		public bool TryBeginBuffering() => Interlocked.CompareExchange(ref state, CompletionState.Buffering, CompletionState.Unclaimed) == CompletionState.Unclaimed;
 		public bool TryFinishBuffering() => Interlocked.CompareExchange(ref state, CompletionState.Completed, CompletionState.Buffering) == CompletionState.Buffering;
 
-		public void Cancel()
+		public void Cancel() => Cancel(Token);
+
+		public void Cancel(CancellationToken cancellationToken)
 		{
 			if (Interlocked.Exchange(ref state, CompletionState.Completed) != CompletionState.Completed)
 			{
-				Completion.TrySetCanceled(Token);
+				Completion.TrySetCanceled(cancellationToken);
 			}
 		}
 	}
