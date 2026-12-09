@@ -1,0 +1,181 @@
+using System.Diagnostics;
+using AVFoundation;
+using CoreFoundation;
+using CoreMedia;
+using CoreVideo;
+using Foundation;
+
+namespace CommunityToolkit.Maui.Core;
+
+sealed class FrameAnalysisAdapter : PlatformCameraScenario, IDisposable
+{
+	readonly AVCaptureVideoDataOutput output;
+	readonly DispatchQueue queue = new("CommunityToolkit.Maui.Camera.FrameAnalysis");
+	readonly VideoDataOutputDelegate outputDelegate;
+	readonly FrameAnalysisCameraScenario processor;
+
+	public FrameAnalysisAdapter(FrameAnalysisCameraScenario processor, CameraScenarioFailureReporter failureReporter, Func<int, int> getHorizonLevelAngle)
+	{
+		this.processor = processor;
+		var requested = processor.FrameFormat;
+		var pixelFormat = requested switch
+		{
+			CameraFrameFormat.Gray8 => CVPixelFormatType.CV420YpCbCr8BiPlanarVideoRange,
+			CameraFrameFormat.Bgra8888 => CVPixelFormatType.CV32BGRA,
+			_ => throw new ArgumentOutOfRangeException(nameof(processor), requested, $"Camera analysis does not support {requested}.")
+		};
+		outputDelegate = new VideoDataOutputDelegate(processor, failureReporter, getHorizonLevelAngle, requested, pixelFormat);
+		using var format = NSNumber.FromUInt32((uint)pixelFormat);
+		using var settings = new NSDictionary(CVPixelBuffer.PixelFormatTypeKey, format);
+		output = new AVCaptureVideoDataOutput
+		{
+			AlwaysDiscardsLateVideoFrames = true,
+			WeakVideoSettings = settings
+		};
+	}
+
+	protected override AVCaptureOutput CreateCaptureOutput(PlatformCameraSession session) => output;
+
+	protected override void OnAttached()
+	{
+		outputDelegate.ConnectionAngle = PinAnalysisConnectionUnmirroredAndGetItsAngle();
+		processor.AttachToSession();
+		output.SetSampleBufferDelegate(outputDelegate, queue);
+	}
+
+	protected override void OnDetached()
+	{
+		Dispose();
+		processor.DetachFromSession();
+	}
+
+	public void Dispose()
+	{
+		outputDelegate.Stop();
+		output.SetSampleBufferDelegate(null, null);
+		output.Dispose();
+		queue.Dispose();
+	}
+
+	// The frames' Rotation is the coordinator's angle minus the connection's angle, which holds only while the connection doesn't mirror
+	int PinAnalysisConnectionUnmirroredAndGetItsAngle()
+	{
+		if (AVMediaTypes.Video.GetConstant() is not NSString videoMediaType
+			|| output.ConnectionFromMediaType(videoMediaType) is not AVCaptureConnection connection)
+		{
+			return 0;
+		}
+
+		if (connection.SupportsVideoMirroring)
+		{
+			connection.AutomaticallyAdjustsVideoMirroring = false;
+			connection.VideoMirrored = false;
+		}
+
+		if (OperatingSystem.IsIOSVersionAtLeast(17) || OperatingSystem.IsMacCatalystVersionAtLeast(17))
+		{
+			return (int)Math.Round((double)connection.VideoRotationAngle);
+		}
+
+		return CameraManager.GetRotationAngle(connection.VideoOrientation);
+	}
+
+	sealed class VideoDataOutputDelegate(
+		FrameAnalysisCameraScenario processor,
+		CameraScenarioFailureReporter failureReporter,
+		Func<int, int> getHorizonLevelAngle,
+		CameraFrameFormat format,
+		CVPixelFormatType pixelFormat) : AVCaptureVideoDataOutputSampleBufferDelegate
+	{
+		volatile bool stopped;
+
+		// Decided at the first frame and kept, so that timestamps of one session never mix two clocks. Analysis queue only
+		bool? isCaptureTimeAvailable;
+
+		// Written on the main thread before the delegate is set, so the analysis queue sees it
+		public int ConnectionAngle { get; set; }
+
+		public void Stop() => stopped = true;
+
+		public override unsafe void DidOutputSampleBuffer(AVCaptureOutput captureOutput, CMSampleBuffer sampleBuffer, AVCaptureConnection connection)
+		{
+			using (sampleBuffer)
+			{
+				var receivedTimestamp = Stopwatch.GetTimestamp();
+				if (stopped)
+				{
+					return;
+				}
+
+				try
+				{
+					using var image = sampleBuffer.GetImageBuffer() as CVPixelBuffer;
+					if (image is null)
+					{
+						return;
+					}
+
+					var actualFormat = image.PixelFormatType;
+					if (actualFormat != pixelFormat)
+					{
+						ReportFailure(new CameraException($"Camera delivered {actualFormat} instead of {pixelFormat}."));
+						return;
+					}
+
+					var width = (int)image.Width;
+					var height = (int)image.Height;
+					if (image.Lock(CVPixelBufferLock.ReadOnly) != CVReturn.Success)
+					{
+						return;
+					}
+
+					try
+					{
+						var planar = format is CameraFrameFormat.Gray8;
+						var address = planar ? image.GetBaseAddress(0) : image.BaseAddress;
+						var stride = (int)(planar ? image.GetBytesPerRowOfPlane(0) : image.BytesPerRow);
+						var rowBytes = checked(width * CameraFrame.GetBytesPerPixel(format));
+						if (!stopped && address != 0 && stride >= rowBytes)
+						{
+							var pixels = new ReadOnlySpan<byte>((void*)address, checked((height - 1) * stride + rowBytes));
+							var frame = new CameraFrame(pixels, width, height, format, stride)
+							{
+								Rotation = CameraFrame.GetFrameRotation(getHorizonLevelAngle(ConnectionAngle), ConnectionAngle),
+								Timestamp = GetTimestamp(sampleBuffer.PresentationTimeStamp, receivedTimestamp)
+							};
+							processor.ProcessFrame(frame, failureReporter);
+						}
+					}
+					finally
+					{
+						image.Unlock(CVPixelBufferLock.ReadOnly);
+					}
+				}
+				catch (Exception exception)
+				{
+					ReportFailure(exception);
+				}
+			}
+		}
+
+		TimeSpan GetTimestamp(CMTime presentationTime, long receivedTimestamp)
+		{
+			isCaptureTimeAvailable ??= !presentationTime.IsInvalid && !presentationTime.IsIndefinite && presentationTime.TimeScale > 0;
+			return isCaptureTimeAvailable is true
+				? CameraFrame.ConvertMediaTimeToTimestamp(presentationTime.Value, presentationTime.TimeScale)
+				: Stopwatch.GetElapsedTime(0, receivedTimestamp);
+		}
+
+		// A frame that was still being read when the session ended can fail on released objects: that is no failure of the scenario
+		void ReportFailure(Exception exception)
+		{
+			if (stopped)
+			{
+				Trace.TraceWarning($"A camera frame failed after the camera session ended: {exception}");
+				return;
+			}
+
+			failureReporter.ReportFrameFailure(exception);
+		}
+	}
+}

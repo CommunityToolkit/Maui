@@ -77,6 +77,10 @@ partial class CameraManager
 
 	NativePlatformCameraPreviewView? previewView;
 	IExecutorService? cameraExecutor;
+	IExecutorService? frameAnalysisExecutor;
+	PlatformCameraScenario? activeScenario;
+	UseCase? scenarioUseCase;
+	CameraScenarioFailureReporter? scenarioFailureReporter;
 	IExecutorService? focusAndMeteringExecutor;
 	ProcessCameraProvider? processCameraProvider;
 	ImageCapture? imageCapture;
@@ -102,6 +106,7 @@ partial class CameraManager
 	// A rebuilt use case starts without the sensor rotation, and OrientationEventListener reports only changes
 	int? targetRotation;
 	int extensionMode = ExtensionMode.Auto;
+	bool isExtensionModeExplicit;
 	bool isDisposed;
 
 	bool isPreviewViewOfTheApp;
@@ -124,6 +129,7 @@ partial class CameraManager
 	public async Task SetExtensionMode(int mode, CancellationToken token)
 	{
 		extensionMode = mode;
+		isExtensionModeExplicit = true;
 		if (cameraView.SelectedCamera is null
 			|| processCameraProvider is null
 			|| cameraPreview is null)
@@ -180,6 +186,10 @@ partial class CameraManager
 		cameraExecutor?.Shutdown();
 		cameraExecutor?.Dispose();
 		cameraExecutor = null;
+
+		frameAnalysisExecutor?.Shutdown();
+		frameAnalysisExecutor?.Dispose();
+		frameAnalysisExecutor = null;
 
 		// The interrupt frees a thread that waits for the camera in StartFocusAndMetering
 		focusAndMeteringExecutor?.ShutdownNow();
@@ -493,12 +503,12 @@ partial class CameraManager
 	// capture resolution can have replaced (and disposed) the use cases meanwhile, and a recording can have started.
 	async Task BindSessionAsync(CaptureSessionMode? sessionMode, CancellationToken token)
 	{
-		if (processCameraProvider is null || cameraView.SelectedCamera is null)
+		if (processCameraProvider is null || cameraView.SelectedCamera is not CameraInfo selectedCamera)
 		{
 			return;
 		}
 
-		var cameraSelector = await EnableModes(cameraView.SelectedCamera, token);
+		var cameraSelector = await EnableModes(selectedCamera, (sessionMode ?? currentSessionMode) is CaptureSessionMode.Photo && IsBindingScenario(), token);
 
 		ObjectDisposedException.ThrowIf(isDisposed, this);
 
@@ -508,23 +518,98 @@ partial class CameraManager
 			return;
 		}
 
-		BindSession(sessionMode ?? currentSessionMode, cameraSelector);
+		BindSession(sessionMode ?? currentSessionMode, cameraSelector, selectedCamera);
 	}
 
-	void BindSession(CaptureSessionMode sessionMode, CameraSelector cameraSelector)
+	void BindSession(CaptureSessionMode sessionMode, CameraSelector cameraSelector, CameraInfo selectedCamera)
 	{
 		if (processCameraProvider is null || cameraPreview is null || imageCapture is null)
 		{
 			return;
 		}
 
-		if (sessionMode is CaptureSessionMode.Photo)
+		if (sessionMode is CaptureSessionMode.Video)
 		{
-			OnCameraBound(BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture));
+			if (videoCapture is not null)
+			{
+				UnbindUseCases();
+				OnCameraBound(BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture, videoCapture));
+			}
+			return;
 		}
-		else if (videoCapture is not null)
+
+		UnbindUseCases();
+		var scenario = cameraView.Scenario;
+		CameraScenarioFailureReporter? attachFailureReporter = null;
+		System.Exception? attachFailure = null;
+
+		// CameraX cannot guarantee a session with preview, still capture, video and analysis together.
+		if (scenario is FrameAnalysisCameraScenario or PlatformCameraScenario)
 		{
-			OnCameraBound(BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture, videoCapture));
+			var failureReporter = new CameraScenarioFailureReporter(scenario, cameraView.ReportScenarioFailure);
+			scenarioFailureReporter = failureReporter;
+			try
+			{
+				frameAnalysisExecutor ??= Executors.NewSingleThreadExecutor()
+					?? throw new CameraException("Unable to create the frame analysis executor.");
+				var scenarioToAttach = scenario is FrameAnalysisCameraScenario processor
+					? new FrameAnalysisAdapter(processor, failureReporter)
+					: (PlatformCameraScenario)scenario;
+				activeScenario = scenarioToAttach;
+				scenarioUseCase = scenarioToAttach.CreateUseCaseForSession(new PlatformCameraSession(selectedCamera, frameAnalysisExecutor));
+				if (scenarioUseCase is ImageAnalysis analysis && targetRotation is int rotation)
+				{
+					analysis.TargetRotation = rotation;
+				}
+
+				var boundCamera = BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture, scenarioUseCase);
+				OnCameraBound(boundCamera);
+				scenarioToAttach.AttachToSession();
+				return;
+			}
+			catch (System.Exception exception)
+			{
+				DetachScenario();
+				Trace.TraceWarning($"Camera analysis is unavailable for this session: {exception}");
+				attachFailureReporter = failureReporter;
+				attachFailure = exception;
+			}
+		}
+
+		OnCameraBound(BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture));
+
+		// An ErrorOccurred handler can stop the preview, which must not be undone by the fallback bind that this report would precede
+		if (attachFailureReporter is not null && attachFailure is not null)
+		{
+			attachFailureReporter.ReportAttachFailure(attachFailure);
+		}
+	}
+
+	void DetachScenario()
+	{
+		var failureReporter = scenarioFailureReporter;
+		scenarioFailureReporter = null;
+		failureReporter?.StopReportingFrameFailures();
+
+		if (scenarioUseCase is not null)
+		{
+			processCameraProvider?.Unbind(scenarioUseCase);
+			scenarioUseCase = null;
+		}
+
+		var scenario = activeScenario;
+		activeScenario = null;
+		try
+		{
+			scenario?.DetachFromSession();
+		}
+		catch (System.Exception exception)
+		{
+			Trace.TraceWarning($"Unable to detach the camera scenario: {exception}");
+			if (!isDisposed)
+			{
+				failureReporter?.ReportDetachFailure(exception);
+			}
 		}
 	}
 
@@ -532,8 +617,9 @@ partial class CameraManager
 	// ImageCapture that can not be created) leaves the current session as it was.
 	async Task SwitchSessionAsync(CaptureSessionMode sessionMode, bool bindSession, CancellationToken token)
 	{
-		var cameraSelector = bindSession && cameraView.SelectedCamera is not null
-			? await EnableModes(cameraView.SelectedCamera, token)
+		var selectedCamera = cameraView.SelectedCamera;
+		var cameraSelector = bindSession && selectedCamera is not null
+			? await EnableModes(selectedCamera, sessionMode is CaptureSessionMode.Photo && IsBindingScenario(), token)
 			: null;
 
 		ObjectDisposedException.ThrowIf(isDisposed, this);
@@ -546,9 +632,9 @@ partial class CameraManager
 		{
 			UnbindUseCases();
 		}
-		else if (cameraSelector is not null)
+		else if (cameraSelector is not null && selectedCamera is not null)
 		{
-			BindSession(sessionMode, cameraSelector);
+			BindSession(sessionMode, cameraSelector, selectedCamera);
 		}
 	}
 
@@ -605,6 +691,7 @@ partial class CameraManager
 	{
 		UseCase[] useCases = [.. new UseCase?[] { cameraPreview, imageCapture, videoCapture }.OfType<UseCase>()];
 		processCameraProvider?.Unbind(useCases);
+		DetachScenario();
 	}
 
 	void OnCameraBound(ICamera boundCamera)
@@ -723,6 +810,7 @@ partial class CameraManager
 				try
 				{
 					await BindPhotoSessionAsync(token);
+					token.ThrowIfCancellationRequested();
 				}
 				catch (System.Exception ex) when (ex is not OperationCanceledException)
 				{
@@ -793,7 +881,7 @@ partial class CameraManager
 		}
 
 		isCameraSwitchDeferred = false;
-		processCameraProvider.UnbindAll();
+		UnbindUseCases();
 		isInitialized = false;
 	}
 
@@ -873,7 +961,21 @@ partial class CameraManager
 			return ValueTask.CompletedTask;
 		}
 
-		imageCapture.TakePicture(cameraExecutor, imageCallback);
+		token.ThrowIfCancellationRequested();
+		var callback = imageCallback.CreateForCapture();
+		try
+		{
+			imageCapture.TakePicture(cameraExecutor, callback);
+		}
+		catch
+		{
+			if (!ReferenceEquals(callback, imageCallback))
+			{
+				callback.Dispose();
+			}
+
+			throw;
+		}
 		return ValueTask.CompletedTask;
 	}
 
@@ -1239,7 +1341,9 @@ partial class CameraManager
 		videoRecordingState = null;
 	}
 
-	async Task<CameraSelector> EnableModes(CameraInfo selectedCamera, CancellationToken token)
+	bool IsBindingScenario() => cameraView.Scenario is FrameAnalysisCameraScenario or PlatformCameraScenario;
+
+	async Task<CameraSelector> EnableModes(CameraInfo selectedCamera, bool willBindScenario, CancellationToken token)
 	{
 		var cameraFutureCts = new TaskCompletionSource();
 		var cameraSelector = selectedCamera.CameraSelector ?? throw new CameraException($"Unable to retrieve {nameof(CameraSelector)}");
@@ -1261,9 +1365,18 @@ partial class CameraManager
 					try
 					{
 						var extensionsManager = (ExtensionsManager?)extensionsManagerFuture.Get();
-						if (extensionsManager is not null && extensionsManager.IsExtensionAvailable(cameraSelector, extensionMode))
+						if (extensionsManager is not null)
 						{
-							cameraSelector = extensionsManager.GetExtensionEnabledCameraSelector(cameraSelector, extensionMode);
+							var isExtensionAvailable = extensionsManager.IsExtensionAvailable(cameraSelector, extensionMode);
+							var canExtensionAnalyzeFrames = willBindScenario && extensionsManager.IsImageAnalysisSupported(cameraSelector, extensionMode);
+							if (CameraExtensionDecision.ShouldEnableExtension(isExtensionAvailable, willBindScenario, isExtensionModeExplicit, canExtensionAnalyzeFrames))
+							{
+								cameraSelector = extensionsManager.GetExtensionEnabledCameraSelector(cameraSelector, extensionMode);
+							}
+							else if (isExtensionAvailable)
+							{
+								Trace.TraceInformation($"{nameof(CameraManager)}: the default extension mode can't run the scenario's analysis, so this session binds without it.");
+							}
 						}
 
 						cameraFutureCts.SetResult();
@@ -1298,18 +1411,53 @@ partial class CameraManager
 		imageCapture?.TargetRotation = rotation;
 		videoCapture?.TargetRotation = rotation;
 		cameraPreview?.TargetRotation = rotation;
+		if (scenarioUseCase is ImageAnalysis analysis)
+		{
+			analysis.TargetRotation = rotation;
+		}
 	}
 
 	sealed class ImageCallBack(ICameraView cameraView) : ImageCapture.OnImageCapturedCallback
 	{
+		Action<Stream>? completeCapture;
+		Action<string>? failCapture;
+
+		public ImageCallBack CreateForCapture()
+		{
+			if (cameraView is not CommunityToolkit.Maui.Views.CameraView view)
+			{
+				return this;
+			}
+
+			var callbacks = view.GetPictureCallbacks();
+			return callbacks.HasValue
+				? new ImageCallBack(cameraView) { completeCapture = callbacks.Value.Complete, failCapture = callbacks.Value.Fail }
+				: this;
+		}
+
 		public override void OnCaptureSuccess(IImageProxy? image)
+		{
+			try
+			{
+				CompleteCapture(image);
+			}
+			finally
+			{
+				if (completeCapture is not null)
+				{
+					Dispose();
+				}
+			}
+		}
+
+		void CompleteCapture(IImageProxy? image)
 		{
 			base.OnCaptureSuccess(image);
 			var img = image?.Image;
 
 			if (img is null)
 			{
-				cameraView.OnMediaCapturedFailed("Unable to obtain Image data.");
+				FailCapture("Unable to obtain Image data.");
 				image?.Close();
 				return;
 			}
@@ -1318,7 +1466,7 @@ partial class CameraManager
 
 			if (buffer is null)
 			{
-				cameraView.OnMediaCapturedFailed("Unable to obtain a buffer for the image plane.");
+				FailCapture("Unable to obtain a buffer for the image plane.");
 				image?.Close();
 				return;
 			}
@@ -1328,12 +1476,19 @@ partial class CameraManager
 			{
 				buffer.Get(imgData);
 				var memStream = new MemoryStream(imgData);
-				cameraView.OnMediaCaptured(memStream);
+				if (completeCapture is Action<Stream> complete)
+				{
+					complete(memStream);
+				}
+				else
+				{
+					cameraView.OnMediaCaptured(memStream);
+				}
 			}
 			catch (System.Exception ex)
 			{
 				// Not rethrown: CameraX calls this on its executor thread, where an exception ends the app after the failure was reported
-				cameraView.OnMediaCapturedFailed(ex.Message);
+				FailCapture(ex.Message);
 			}
 			finally
 			{
@@ -1353,8 +1508,30 @@ partial class CameraManager
 
 		public override void OnError(ImageCaptureException? exception)
 		{
-			base.OnError(exception);
-			cameraView.OnMediaCapturedFailed(exception?.Message ?? "An unknown error occurred.");
+			try
+			{
+				base.OnError(exception);
+				FailCapture(exception?.Message ?? "An unknown error occurred.");
+			}
+			finally
+			{
+				if (failCapture is not null)
+				{
+					Dispose();
+				}
+			}
+		}
+
+		void FailCapture(string reason)
+		{
+			if (failCapture is Action<string> fail)
+			{
+				fail(reason);
+			}
+			else
+			{
+				cameraView.OnMediaCapturedFailed(reason);
+			}
 		}
 	}
 

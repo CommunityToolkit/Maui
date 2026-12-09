@@ -70,6 +70,9 @@ public interface ICameraView : IView
 	/// </summary>
 	bool IsBusy { get; internal set; }
 
+	/// <summary>Gets the scenario that processes the live preview. See <see cref="Views.CameraView.Scenario"/>.</summary>
+	CameraScenario? Scenario { get; }
+
 	/// <summary>
 	/// Triggers the camera to capture an image.
 	/// </summary>
@@ -80,11 +83,15 @@ public interface ICameraView : IView
 	/// waits for that answer, for example of a video recording that its command cannot start, does not end the capture.
 	/// An exception that a handler of the view's MediaCaptured event throws does not end the capture: the view reports it through its
 	/// MediaCaptureFailed event, and the capture returns the image.
+	/// For a seekable image the view restores the original stream position after synchronous event handlers return.
+	/// Handlers must leave the stream open and copy any data they need for later use.
+	/// For a non-seekable image the view buffers the image once and gives the event and caller separate read-only streams.
 	/// An exception that a handler of the view's MediaCaptureFailed event throws is written to the trace output and reported through its
 	/// ErrorOccurred event, and does not change the result.
 	/// </remarks>
 	/// <exception cref="CameraException">Thrown when the platform reports that the image could not be captured, for example when the camera
-	/// preview has not been started; the view raises its MediaCaptureFailed event with the same reason.</exception>
+	/// preview has not been started, when a photo effect throws (its exception is the <see cref="Exception.InnerException"/>), or when a handler disposed
+	/// the image of the MediaCaptured event; the view raises its MediaCaptureFailed event with the same reason.</exception>
 	Task<Stream> CaptureImage(CancellationToken token);
 
 	/// <summary>
@@ -246,8 +253,8 @@ public interface ICameraView : IView
 	/// On Android, when CameraX cannot initialize (for example when the camera service lists fewer cameras than the device declares), the
 	/// exception in which CameraX reports it propagates to the caller (see <see cref="ICameraProvider.RefreshAvailableCameras(CancellationToken)"/>).
 	/// </remarks>
-	/// <param name="token"></param>
-	/// <returns></returns>
+	/// <param name="token">A token that cancels the wait for camera discovery.</param>
+	/// <returns>The cameras available on the current device.</returns>
 	ValueTask<IReadOnlyList<CameraInfo>> GetAvailableCameras(CancellationToken token);
 
 	/// <summary>
@@ -267,4 +274,10 @@ public interface ICameraView : IView
 	/// </summary>
 	/// <param name="ex">exception with details.</param>
 	internal void OnErrorOccurred(Exception ex);
+
+	/// <summary>
+	/// Reports that the <see cref="Scenario"/> failed.
+	/// </summary>
+	/// <param name="exception">The failure, with the scenario and the original exception.</param>
+	internal void ReportScenarioFailure(CameraScenarioException exception);
 }
