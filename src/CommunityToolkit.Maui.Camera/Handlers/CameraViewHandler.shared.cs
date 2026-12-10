@@ -32,6 +32,7 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 	readonly ICameraProvider cameraProvider = IPlatformApplication.Current?.Services.GetRequiredService<ICameraProvider>() ?? throw new CameraException($"{nameof(CameraProvider)} not found");
 
 	CameraManager? cameraManager;
+	CancellationTokenSource? photoCaptureLifetimeSource;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="CameraViewHandler	"/> class.
@@ -54,6 +55,8 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 
 	internal CameraManager CameraManager => cameraManager
 		?? throw new InvalidOperationException($"{nameof(CameraManager)} cannot be used until the native view has been created");
+
+	internal CancellationToken PhotoCaptureLifetimeToken { get; private set; }
 
 	/// <inheritdoc/>
 	public void Dispose()
@@ -114,6 +117,7 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 	{
 		if (disposing)
 		{
+			CancelPhotoCaptures();
 			cameraManager?.Dispose();
 			cameraManager = null;
 		}
@@ -184,6 +188,20 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 		handler.CameraManager.UpdateZoom(view.ZoomFactor);
 	}
 
+	void CancelPhotoCaptures()
+	{
+		using var source = Interlocked.Exchange(ref photoCaptureLifetimeSource, null);
+		try
+		{
+			source?.Cancel();
+		}
+		catch (AggregateException ex)
+		{
+			// A cancellation callback supplied by an effect must not prevent native camera teardown.
+			Trace.TraceError($"{nameof(CameraViewHandler)}: photo capture cancellation failed: {ex}");
+		}
+	}
+
 	// Work that the handler starts on its own runs in async void methods: no caller awaits them, and an exception that escaped from one would
 	// terminate the app, so their failures are reported through the view's ErrorOccurred event instead. A failure after the handler was
 	// disconnected (the view is gone, for example because its page closed while the camera connected) is only traced
@@ -215,6 +233,8 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 	{
 		ArgumentNullException.ThrowIfNull(MauiContext);
 
+		photoCaptureLifetimeSource = new();
+		PhotoCaptureLifetimeToken = photoCaptureLifetimeSource.Token;
 		return new(MauiContext, VirtualView, cameraProvider, () => Init(VirtualView));
 
 		// When camera is loaded(switched), map the current flash mode to the platform view,

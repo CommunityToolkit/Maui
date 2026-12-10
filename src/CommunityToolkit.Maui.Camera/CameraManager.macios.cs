@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+﻿using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using AVFoundation;
 using CommunityToolkit.Maui.Extensions;
@@ -17,6 +18,7 @@ partial class CameraManager
 
 	// TODO: Check if we really need this
 	readonly NSDictionary<NSString, NSObject> codecSettings = new([AVVideo.CodecKey], [new NSString("jpeg")]);
+	readonly Lock photoSubmissionLock = new();
 	AVCaptureDeviceInput? audioInput;
 	AVCaptureDevice? captureDevice;
 	AVCaptureDeviceInput? captureInput;
@@ -38,6 +40,7 @@ partial class CameraManager
 	AVCaptureMovieFileOutput? videoOutput;
 	bool isAnalysisPausedForRecording;
 	AVCaptureDeviceRotationCoordinator? rotationCoordinator;
+	AVCapturePhotoCaptureDelegateWrapper? currentPhotoCaptureDelegate;
 	AVCaptureMovieFileOutputRecordingDelegate? videoRecordingDelegate;
 	string? videoRecordingFileName;
 	VideoRecordingState? videoRecordingState;
@@ -60,8 +63,13 @@ partial class CameraManager
 	{
 		// A StopVideoRecording that still waits for AVFoundation to finish the recording completes with Stream.Null instead of using what is
 		// released here (like on Android)
-		isDisposed = true;
-
+		AVCapturePhotoCaptureDelegateWrapper? pendingPhoto;
+		lock (photoSubmissionLock)
+		{
+			isDisposed = true;
+			pendingPhoto = Interlocked.Exchange(ref currentPhotoCaptureDelegate, null);
+		}
+		pendingPhoto?.CancelPendingCapture();
 		CleanupVideoRecordingResources();
 
 		captureSession?.StopRunning();
@@ -977,29 +985,34 @@ partial class CameraManager
 
 	private async partial ValueTask PlatformTakePicture(CancellationToken token)
 	{
-		if (photoOutput is null)
+		var wrapper = SubmitPhotoIfAvailable(token, out var connectionError);
+		if (wrapper is null)
 		{
-			// The camera never started (StartCameraPreview creates the photo output): CameraView.CaptureImage waits for MediaCaptured or
-			// MediaCaptureFailed, so the capture that cannot start is reported, as on Windows
-			cameraView.OnMediaCapturedFailed("Unable to capture an image because the camera is not initialized. Start the camera preview first.");
+			if (connectionError is not null)
+			{
+				Trace.TraceWarning(connectionError);
+			}
+			cameraView.OnMediaCapturedFailed(connectionError ?? "Unable to capture an image because the camera is not initialized. Start the camera preview first.");
 			return;
 		}
 
-		var capturePhotoSettings = AVCapturePhotoSettings.FromFormat(codecSettings);
-		capturePhotoSettings.FlashMode = photoOutput.SupportedFlashModes.Contains(flashMode) ? flashMode : photoOutput.SupportedFlashModes.First();
-
-		if (!TryConfigureAVCaptureConnection(photoOutput, out var errorMessage))
+		CapturePhotoResult result;
+		try
 		{
-			Trace.TraceWarning(errorMessage);
-			cameraView.OnMediaCapturedFailed(errorMessage);
-			return;
+			result = await wrapper.Task.WaitAsync(token);
+		}
+		finally
+		{
+			// Release the current photo capture delegate if it's the one captured by this wrapper.
+			Interlocked.CompareExchange(ref currentPhotoCaptureDelegate, null, wrapper);
 		}
 
-		var wrapper = new AVCapturePhotoCaptureDelegateWrapper();
+		if (isDisposed)
+		{
+			// The native result may already be queued on the UI thread when the handler disconnects.
+			throw new OperationCanceledException(new CancellationToken(canceled: true));
+		}
 
-		photoOutput.CapturePhoto(capturePhotoSettings, wrapper);
-
-		var result = await wrapper.Task.WaitAsync(token);
 		if (result.Error is not null)
 		{
 			var failureReason = result.Error.LocalizedDescription;
@@ -1015,7 +1028,7 @@ partial class CameraManager
 		Stream? imageData;
 		try
 		{
-			imageData = result.Photo.FileDataRepresentation?.AsStream();
+			imageData = result.Photo?.FileDataRepresentation?.AsStream();
 		}
 		catch (Exception e)
 		{
@@ -1031,6 +1044,37 @@ partial class CameraManager
 		else
 		{
 			cameraView.OnMediaCaptured(imageData);
+		}
+	}
+
+	AVCapturePhotoCaptureDelegateWrapper? SubmitPhotoIfAvailable(CancellationToken token, out string? connectionError)
+	{
+		// Dispose must not release the photo output between configuring it, submitting the request and registering its waiter.
+		lock (photoSubmissionLock)
+		{
+			if (isDisposed)
+			{
+				throw new OperationCanceledException(new CancellationToken(canceled: true));
+			}
+
+			connectionError = null;
+			if (photoOutput is null)
+			{
+				return null;
+			}
+
+			var settings = AVCapturePhotoSettings.FromFormat(codecSettings);
+			settings.FlashMode = photoOutput.SupportedFlashModes.Contains(flashMode) ? flashMode : photoOutput.SupportedFlashModes.First();
+			if (!TryConfigureAVCaptureConnection(photoOutput, out connectionError))
+			{
+				return null;
+			}
+
+			token.ThrowIfCancellationRequested();
+			var wrapper = new AVCapturePhotoCaptureDelegateWrapper();
+			wrapper.TryCapturePhoto(photoOutput, settings);
+			currentPhotoCaptureDelegate = wrapper;
+			return wrapper;
 		}
 	}
 
@@ -1094,10 +1138,46 @@ partial class CameraManager
 
 	sealed class AVCapturePhotoCaptureDelegateWrapper : AVCapturePhotoCaptureDelegate
 	{
-		readonly TaskCompletionSource<CapturePhotoResult> taskCompletionSource = new();
+		static readonly ConcurrentDictionary<long, AVCapturePhotoCaptureDelegateWrapper> inFlightCaptures = new();
+		readonly TaskCompletionSource<CapturePhotoResult> taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-		public Task<CapturePhotoResult> Task =>
-			taskCompletionSource.Task;
+		public Task<CapturePhotoResult> Task => taskCompletionSource.Task;
+
+		public void CancelPendingCapture() => taskCompletionSource.TrySetCanceled(new CancellationToken(canceled: true));
+
+		public void TryCapturePhoto(AVCapturePhotoOutput output, AVCapturePhotoSettings settings)
+		{
+			var id = settings.UniqueID;
+			if (!inFlightCaptures.TryAdd(id, this))
+			{
+				throw new InvalidOperationException($"Photo capture {id} has already been submitted.");
+			}
+
+			try
+			{
+				output.CapturePhoto(settings, this);
+			}
+			catch
+			{
+				inFlightCaptures.TryRemove(id, out _);
+				throw;
+			}
+		}
+
+		public override void DidFinishCapture(AVCapturePhotoOutput output, AVCaptureResolvedPhotoSettings resolvedSettings, NSError? error)
+		{
+			inFlightCaptures.TryRemove(resolvedSettings.UniqueID, out _);
+			if (!taskCompletionSource.Task.IsCompleted)
+			{
+				// Set the result with an error and no photo if the capture failed before processing a photo.
+				taskCompletionSource.TrySetResult(new()
+				{
+					Output = output,
+					Photo = null,
+					Error = error
+				});
+			}
+		}
 
 		public override void DidFinishProcessingPhoto(AVCapturePhotoOutput output, AVCapturePhoto photo, NSError? error)
 		{
@@ -1114,7 +1194,7 @@ partial class CameraManager
 	{
 		public required AVCapturePhotoOutput Output { get; init; }
 
-		public required AVCapturePhoto Photo { get; init; }
+		public required AVCapturePhoto? Photo { get; init; }
 
 		public NSError? Error { get; init; }
 	}

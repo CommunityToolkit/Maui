@@ -796,24 +796,45 @@ public partial class CameraView : View, ICameraView, IDisposable
 	// What fails before the platform answered, for example a view without a handler, throws
 	async Task<PictureOutcome> TakePicture(Func<CancellationToken, ValueTask> takePlatformPicture, bool returnsImage, CancellationToken token)
 	{
-		// One capture at a time: the platform's answer completes the pending capture, so a second capture waits until the first one has ended
-		await captureImageSemaphoreSlim.WaitAsync(token);
-
+		// Capture the lifetime before queuing: an old request must not run on a newly attached handler.
+		var handlerToken = (base.Handler as CameraViewHandler)?.PhotoCaptureLifetimeToken ?? default;
+		using var linkedSource = handlerToken.CanBeCanceled && token.CanBeCanceled
+			? CancellationTokenSource.CreateLinkedTokenSource(token, handlerToken)
+			: null;
+		var captureToken = linkedSource?.Token ?? (handlerToken.CanBeCanceled ? handlerToken : token);
 		try
 		{
-			var picture = new PendingPicture(PhotoEffect, returnsImage, token);
-			using var registration = token.Register(picture.Cancel);
-			Volatile.Write(ref pendingPicture, picture);
-			await takePlatformPicture(token);
+			await captureImageSemaphoreSlim.WaitAsync(captureToken);
+			try
+			{
+				handlerToken.ThrowIfCancellationRequested();
+				var picture = new PendingPicture(PhotoEffect, returnsImage, captureToken);
+				using var registration = captureToken.Register(picture.Cancel);
+				Volatile.Write(ref pendingPicture, picture);
+				ValueTask platformCaptureTask;
+				try
+				{
+					platformCaptureTask = takePlatformPicture(captureToken);
+				}
+				catch (InvalidOperationException ex) when (handlerToken.IsCancellationRequested)
+				{
+					throw new OperationCanceledException("The camera handler disconnected before photo capture could start.", ex, captureToken);
+				}
+				await platformCaptureTask;
 
-			return await picture.Completion.Task;
+				return await picture.Completion.Task;
+			}
+			finally
+			{
+				Volatile.Write(ref pendingPicture, null);
+				captureImageSemaphoreSlim.Release();
+			}
 		}
-		finally
+		catch (OperationCanceledException ex) when (token.IsCancellationRequested && ex.CancellationToken != token)
 		{
-			// Cleared before the semaphore is released: an answer that arrives while no capture waits completes nothing
-			Volatile.Write(ref pendingPicture, null);
-
-			captureImageSemaphoreSlim.Release();
+			throw ex is TaskCanceledException
+				? new TaskCanceledException(ex.Message, ex, token)
+				: new OperationCanceledException(ex.Message, ex, token);
 		}
 	}
 
