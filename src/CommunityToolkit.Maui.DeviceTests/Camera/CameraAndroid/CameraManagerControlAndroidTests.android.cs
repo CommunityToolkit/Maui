@@ -505,22 +505,29 @@ public class CameraManagerControlAndroidTests : CameraAndroidTestBase
 			var imageCapture = session.ImageCapture;
 			var preview = session.CameraPreview;
 			var videoCapture = session.Native<AndroidX.Camera.Video.VideoCapture>("videoCapture")!;
+			var expectedPreviewRotation = GetExpectedPreviewRotation(GetPrivateField<PreviewView>(session.Manager, "previewView")!, expectedRotation);
 
 			// Start from a rotation that differs from the expected one, so that the assertions can fail.
 			var other = (expectedRotation + 1) % 4;
 			imageCapture.TargetRotation = other;
-			preview.TargetRotation = other;
+			preview.TargetRotation = (expectedPreviewRotation + 1) % 4;
 			videoCapture.TargetRotation = other;
 
 			// Everything happens in this one UI-thread message, so that a sensor event of the emulator can not interleave.
 			listener.OnOrientationChanged(degrees);
 
 			Assert.Equal(expectedRotation, imageCapture.TargetRotation);
-			Assert.Equal(expectedRotation, preview.TargetRotation);
+			Assert.Equal(expectedPreviewRotation, preview.TargetRotation);
 			Assert.Equal(expectedRotation, videoCapture.TargetRotation);
 			return Task.CompletedTask;
 		});
 	}
+
+	// A TextureView viewfinder (the Compatible mode, which Android 8.x always uses) follows the screen, not the device
+	static int GetExpectedPreviewRotation(PreviewView previewView, int deviceRotation) =>
+		previewView.GetImplementationMode() == PreviewView.ImplementationMode.Compatible
+			? (int)(previewView.Display ?? throw new InvalidOperationException("The viewfinder is not on a screen.")).Rotation
+			: deviceRotation;
 
 	[Fact]
 	public async Task UnknownOrientationDoesNotChangeTheTargetRotation()

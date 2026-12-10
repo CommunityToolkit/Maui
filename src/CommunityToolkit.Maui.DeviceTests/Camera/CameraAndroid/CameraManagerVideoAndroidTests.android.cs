@@ -238,16 +238,17 @@ public partial class CameraManagerVideoAndroidTests : CameraAndroidTestBase
 			var listener = GetPrivateField<OrientationEventListener>(session.Manager, "orientationListener")!;
 			listener.Disable();
 			listener.OnOrientationChanged(90);
-			var expectedRotation = session.CameraPreview.TargetRotation;
 			var preview = session.CameraPreview;
 			var imageCapture = session.ImageCapture;
+			var expectedPreviewRotation = preview.TargetRotation;
+			var expectedCaptureRotation = imageCapture.TargetRotation;
 
 			await session.Manager.UpdateCaptureResolution(SmallResolution, CancellationToken.None).AsTask().WaitAsync(CameraTimeout);
 
 			Assert.NotSame(preview, session.CameraPreview);
 			Assert.NotSame(imageCapture, session.ImageCapture);
-			Assert.Equal(expectedRotation, session.CameraPreview.TargetRotation);
-			Assert.Equal(expectedRotation, session.ImageCapture.TargetRotation);
+			Assert.Equal(expectedPreviewRotation, session.CameraPreview.TargetRotation);
+			Assert.Equal(expectedCaptureRotation, session.ImageCapture.TargetRotation);
 		});
 	}
 

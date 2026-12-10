@@ -105,6 +105,7 @@ partial class CameraManager
 	ResolutionSelector? resolutionSelector;
 	ResolutionFilter? resolutionFilter;
 	OrientationListener? orientationListener;
+	ScreenRotationListener? screenRotationListener;
 	ActivityResumedObserver? activityResumedObserver;
 	Java.IO.File? videoRecordingFile;
 	CameraConsumer? videoRecordingConsumer;
@@ -230,6 +231,13 @@ partial class CameraManager
 		orientationListener?.Dispose();
 		orientationListener = null;
 
+		if (screenRotationListener is not null)
+		{
+			GetDisplayManager()?.UnregisterDisplayListener(screenRotationListener);
+			screenRotationListener.Dispose();
+			screenRotationListener = null;
+		}
+
 		if (activityResumedObserver is not null && context is ILifecycleOwner lifecycleOwner)
 		{
 			lifecycleOwner.Lifecycle.RemoveObserver(activityResumedObserver);
@@ -352,6 +360,9 @@ partial class CameraManager
 		focusAndMeteringExecutor = Executors.NewSingleThreadExecutor() ?? throw new CameraException($"Unable to retrieve {nameof(IExecutorService)}");
 		orientationListener = new OrientationListener(OnOrientationChanged, context);
 		orientationListener.Enable();
+
+		screenRotationListener = new ScreenRotationListener(OnScreenChanged);
+		GetDisplayManager()?.RegisterDisplayListener(screenRotationListener, new Android.OS.Handler(Android.OS.Looper.MainLooper ?? throw new InvalidOperationException("Android has no main looper.")));
 
 		// Observed for the lifetime of the manager rather than only while a start waits for the camera permission: a lifecycle accepts
 		// observers only on the main thread, on which the platform view is created and disposed, while a start can fail on any thread
@@ -1544,6 +1555,18 @@ partial class CameraManager
 		return provider.BindToLifecycle((ILifecycleOwner)context, cameraSelector, useCases);
 	}
 
+	Android.Hardware.Display.DisplayManager? GetDisplayManager() => context.GetSystemService(Context.DisplayService) as Android.Hardware.Display.DisplayManager;
+
+	// OrientationEventListener reports only turns of the device, and the screen often turns after its last report,
+	// so a TextureView viewfinder on a device lying still would keep the old screen rotation
+	void OnScreenChanged()
+	{
+		if (cameraPreview is Preview preview)
+		{
+			preview.TargetRotation = GetPreviewTargetRotation(targetRotation ?? preview.TargetRotation);
+		}
+	}
+
 	void OnOrientationChanged(int orientationDegrees)
 	{
 		var rotation = GetSurfaceRotation(orientationDegrees);
@@ -1689,6 +1712,19 @@ partial class CameraManager
 			return filteredList is null || filteredList.Count is 0
 				? supportedSizes ?? []
 				: filteredList;
+		}
+	}
+
+	sealed class ScreenRotationListener(Action onScreenChanged) : Object, Android.Hardware.Display.DisplayManager.IDisplayListener
+	{
+		public void OnDisplayAdded(int displayId)
+		{
+		}
+
+		public void OnDisplayChanged(int displayId) => onScreenChanged();
+
+		public void OnDisplayRemoved(int displayId)
+		{
 		}
 	}
 

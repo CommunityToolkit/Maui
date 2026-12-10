@@ -47,6 +47,29 @@ public partial class CameraPreviewEffectTests
 	}
 
 	[Fact]
+	public async Task ViewfinderWithAPreviewEffectFollowsTheScreenWhenOnlyTheScreenTurns()
+	{
+		await RunAsync(async run =>
+		{
+			var session = run.Session ?? throw new InvalidOperationException("No session.");
+			var previewView = Assert.IsType<PreviewView>(run.PlatformView);
+			var screenListener = session.Native<Android.Hardware.Display.DisplayManager.IDisplayListener>("screenRotationListener") ?? throw new InvalidOperationException("The manager has no screen listener.");
+
+			var (screenRotation, previewRotation) = await InvokeOnMainThreadAsync(() =>
+			{
+				var screen = previewView.Display ?? throw new InvalidOperationException("The viewfinder is not on a screen.");
+				var rotationOfScreen = (int)screen.Rotation;
+				// As if the screen turned after the device's last report, which left the Preview at the old rotation
+				session.CameraPreview.TargetRotation = (rotationOfScreen + 1) % 4;
+				screenListener.OnDisplayChanged(screen.DisplayId);
+				return (rotationOfScreen, session.CameraPreview.TargetRotation);
+			});
+
+			Assert.Equal(screenRotation, previewRotation);
+		});
+	}
+
+	[Fact]
 	public async Task RemovingThePreviewEffectShowsTheCameraAgainAndRestoresTheModeAtTheEnd()
 	{
 		await RunAsync(async run =>
