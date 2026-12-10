@@ -248,6 +248,7 @@ public static class MauiProgram
 		// Add Views Pages + ViewModels
 		services.AddTransientWithShellRoute<PlatformSpecificBarcodeScanningPage, PlatformSpecificBarcodeScanningViewModel>();
 		services.AddTransientWithShellRoute<SharedBarcodeScanningPage, SharedBarcodeScanningViewModel>();
+		services.AddTransientWithShellRoute<LivePreviewEffectPage, LivePreviewEffectViewModel>();
 		services.AddTransientWithShellRoute<CameraViewsPage, CameraViewsViewModel>();
 		services.AddTransientWithShellRoute<CameraViewPage, CameraViewViewModel>();
 		services.AddTransientWithShellRoute<DrawingViewPage, DrawingViewViewModel>();

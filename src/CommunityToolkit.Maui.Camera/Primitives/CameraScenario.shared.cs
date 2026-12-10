@@ -10,7 +10,8 @@ namespace CommunityToolkit.Maui.Core;
 /// <item><description><see cref="FrameAnalysisCameraScenario"/>: analyze preview frames in shared .NET code (barcodes, brightness, machine learning). Start here.</description></item>
 /// <item><description><see cref="PlatformCameraScenario"/>: plug in a native pipeline, such as an ML Kit analyzer on Android or an <c>AVCaptureMetadataOutput</c> on iOS.</description></item>
 /// </list>
-/// <para>To change still photos, use <see cref="CameraPhotoEffect"/> with <see cref="Views.CameraView.PhotoEffect"/> instead.</para>
+/// <para>To change still photos, use <see cref="CameraPhotoEffect"/> with <see cref="Views.CameraView.PhotoEffect"/> instead.
+/// To change what the viewfinder shows, use <see cref="CameraPreviewEffect"/> with <see cref="Views.CameraView.PreviewEffect"/>; it runs next to the scenario.</para>
 /// <para>Lifetime: the view attaches the scenario to the camera each time a preview session starts and detaches it when the session ends.
 /// One instance has many sessions: the preview stops and starts again, the app switches cameras, on Android the session also restarts
 /// when the capture resolution or extension mode changes and when a video recording starts or stops, and on iOS 15 it restarts when a recording

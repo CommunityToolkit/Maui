@@ -20,7 +20,8 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 		[nameof(ICameraView.IsAvailable)] = MapIsAvailable,
 		[nameof(ICameraView.ZoomFactor)] = MapZoomFactor,
 		[nameof(ICameraView.ImageCaptureResolution)] = MapImageCaptureResolution,
-		[nameof(ICameraView.SelectedCamera)] = MapSelectedCamera
+		[nameof(ICameraView.SelectedCamera)] = MapSelectedCamera,
+		[nameof(ICameraView.PreviewEffect)] = MapPreviewEffect
 	};
 
 	/// <summary>
@@ -186,6 +187,11 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 	static void MapZoomFactor(CameraViewHandler handler, ICameraView view)
 	{
 		handler.CameraManager.UpdateZoom(view.ZoomFactor);
+	}
+
+	static void MapPreviewEffect(CameraViewHandler handler, ICameraView view)
+	{
+		handler.CameraManager.UpdatePreviewEffect();
 	}
 
 	void CancelPhotoCaptures()

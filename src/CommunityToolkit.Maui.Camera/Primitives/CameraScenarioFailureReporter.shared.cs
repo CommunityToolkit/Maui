@@ -7,7 +7,7 @@ sealed class CameraScenarioFailureReporter(CameraScenario scenario, Action<Camer
 	// A frame failure repeats on every frame, so only the first one of a session reaches ErrorOccurred
 	int hasReportedFrameFailure;
 	volatile bool hasStoppedReportingFrameFailures;
-	// Analysis thread only: frame callbacks of one session never overlap
+	// Analysis queue, plus the capture queue on Apple for a frame it can't hand over; a race there only repeats a trace line
 	bool isInFrameFailureStreak;
 
 	public void ReportAttachFailure(Exception exception)

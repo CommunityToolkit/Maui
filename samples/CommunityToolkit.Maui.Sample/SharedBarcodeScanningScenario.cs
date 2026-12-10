@@ -25,34 +25,16 @@ public partial class SharedBarcodeScanningScenario : FrameAnalysisCameraScenario
 	int framesSinceRateReport;
 
 	/// <summary>
-	/// Backing BindableProperty for the <see cref="Command"/> property.
-	/// </summary>
-	public static readonly BindableProperty CommandProperty =
-		BindableProperty.Create(nameof(Command), typeof(ICommand), typeof(SharedBarcodeScanningScenario));
-
-	/// <summary>
 	/// The Command that should be executed when a barcode is detected.
 	/// </summary>
-	public ICommand? Command
-	{
-		get => (ICommand?)GetValue(CommandProperty);
-		set => SetValue(CommandProperty, value);
-	}
-
-	/// <summary>
-	/// Backing BindableProperty for the <see cref="FrameInfoCommand"/> property.
-	/// </summary>
-	public static readonly BindableProperty FrameInfoCommandProperty =
-		BindableProperty.Create(nameof(FrameInfoCommand), typeof(ICommand), typeof(SharedBarcodeScanningScenario));
+	[BindableProperty]
+	public partial ICommand? Command { get; set; }
 
 	/// <summary>
 	/// The Command that receives the latest frame's rotation and the analysis rate, about once per second.
 	/// </summary>
-	public ICommand? FrameInfoCommand
-	{
-		get => (ICommand?)GetValue(FrameInfoCommandProperty);
-		set => SetValue(FrameInfoCommandProperty, value);
-	}
+	[BindableProperty]
+	public partial ICommand? FrameInfoCommand { get; set; }
 
 	/// <inheritdoc/>
 	protected override void OnAttached()

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:BasePage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                xmlns:pages="clr-namespace:CommunityToolkit.Maui.Sample.Pages"
+                xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                xmlns:viewModels="clr-namespace:CommunityToolkit.Maui.Sample.ViewModels.Views"
+                Title="Live Preview Effect"
+                x:Class="CommunityToolkit.Maui.Sample.Pages.Views.LivePreviewEffectPage"
+                x:TypeArguments="viewModels:LivePreviewEffectViewModel"
+                x:DataType="viewModels:LivePreviewEffectViewModel">
+
+    <Grid RowDefinitions="Auto,*,Auto">
+        <VerticalStackLayout Grid.Row="0">
+            <Label Text="Drag Grayscale to change what the camera preview shows while barcode scanning keeps running. Capture takes a photo with the same look. Preview effects work on iOS, Mac Catalyst and Android 12 or later." TextColor="{StaticResource NormalLabelTextColor}" Margin="8" />
+            <Label x:Name="UnsupportedLabel" Text="Preview effects need iOS, Mac Catalyst or Android 12 or later." IsVisible="False" />
+            <Label Text="{Binding DetectedCode, StringFormat='Last code: {0}'}" />
+            <Label Text="{Binding ErrorMessage}" TextColor="Red" />
+        </VerticalStackLayout>
+
+        <toolkit:CameraView x:Name="Camera" Grid.Row="1" />
+
+        <HorizontalStackLayout Grid.Row="2" Spacing="8" Padding="8">
+            <Label Text="Grayscale" VerticalOptions="Center" />
+            <Slider x:Name="GrayscaleIntensity" WidthRequest="160" ValueChanged="OnGrayscaleIntensityValueChanged" />
+            <Label Text="Scan barcodes" VerticalOptions="Center" />
+            <Switch x:Name="ScanBarcodes" IsToggled="True" Toggled="OnScanBarcodesToggled" />
+            <Button Text="Capture" Clicked="OnCaptureClicked" />
+            <Image x:Name="Thumbnail" HeightRequest="48" WidthRequest="48" />
+        </HorizontalStackLayout>
+    </Grid>
+</pages:BasePage>

@@ -6,6 +6,7 @@ using CommunityToolkit.Maui.Extensions;
 using CoreMedia;
 using CoreMotion;
 using Foundation;
+using Metal;
 using ObjCRuntime;
 using UIKit;
 
@@ -28,6 +29,16 @@ partial class CameraManager
 	CameraScenarioFailureReporter? scenarioFailureReporter;
 	CameraScenario? claimedScenario;
 	(CameraScenarioFailureReporter Reporter, Exception Failure)? pendingAttachFailure;
+
+	PreviewEffectRenderer? previewEffectRenderer;
+	PreviewFrameReceiver? previewFrameReceiver;
+
+	// The effect's own output, which exists only when no frame analysis runs to share its output with the effect
+	PreviewFrameOutput? previewFrameOutput;
+	FrameAnalysisAdapter? previewFrameSourceAdapter;
+	CameraPreviewEffectFailureReporter? previewEffectFailureReporter;
+	(CameraPreviewEffectFailureReporter Reporter, Exception Failure)? pendingPreviewEffectFailure;
+	bool isPreviewEffectPausedForRecording;
 
 	AVCaptureSession? captureSession;
 
@@ -74,6 +85,7 @@ partial class CameraManager
 		CleanupVideoRecordingResources();
 
 		captureSession?.StopRunning();
+		DetachPreviewEffect();
 		DetachScenario();
 		captureSession?.Dispose();
 		captureSession = null;
@@ -334,6 +346,7 @@ partial class CameraManager
 		// (which Dispose calls) or startRunning is called between beginConfiguration and commitConfiguration
 		try
 		{
+			DetachPreviewEffect();
 			DetachScenario();
 			foreach (var input in captureSession.Inputs)
 			{
@@ -402,6 +415,7 @@ partial class CameraManager
 
 			await UpdateCaptureResolution(cameraView.ImageCaptureResolution, token);
 			AttachScenario(captureSession);
+			AttachPreviewEffect(captureSession);
 		}
 		catch (Exception ex) when (ex is not OperationCanceledException && cameraView.SelectedCamera is not null && !isCameraAccessDenied)
 		{
@@ -417,10 +431,12 @@ partial class CameraManager
 			captureSession.CommitConfiguration();
 		}
 
+		DropPreviewEffectOutputOverHardwareBudget();
 		captureSession.StartRunning();
 		isInitialized = true;
 		onLoaded.Invoke();
 		ReportPendingAttachFailure();
+		ReportPendingPreviewEffectFailure();
 	}
 
 	// The signature is bound by the device tests through UnsafeAccessor
@@ -478,8 +494,41 @@ partial class CameraManager
 	static bool IsAnalysisIncompatibleWithRecording(AVCaptureOutput? output) =>
 		OperatingSystem.IsIOS() && !OperatingSystem.IsIOSVersionAtLeast(16) && output is AVCaptureVideoDataOutput;
 
+	// The effect's own video data output has the same limit as the scenario's
+	static bool IsVideoDataIncompatibleWithRecording(AVCaptureMovieFileOutput? movieOutput) =>
+		movieOutput is not null && OperatingSystem.IsIOS() && !OperatingSystem.IsIOSVersionAtLeast(16);
+
+	// The frames' Rotation is the coordinator's angle minus the connection's angle, which holds only while the connection doesn't mirror
+	internal static int PinConnectionUnmirroredAndGetItsAngle(AVCaptureVideoDataOutput output)
+	{
+		if (AVMediaTypes.Video.GetConstant() is not NSString videoMediaType
+			|| output.ConnectionFromMediaType(videoMediaType) is not AVCaptureConnection connection)
+		{
+			return 0;
+		}
+
+		if (connection.SupportsVideoMirroring)
+		{
+			connection.AutomaticallyAdjustsVideoMirroring = false;
+			connection.VideoMirrored = false;
+		}
+
+		if (OperatingSystem.IsIOSVersionAtLeast(17) || OperatingSystem.IsMacCatalystVersionAtLeast(17))
+		{
+			return (int)Math.Round((double)connection.VideoRotationAngle);
+		}
+
+		return GetRotationAngle(connection.VideoOrientation);
+	}
+
 	void DetachScenario()
 	{
+		// An effect that shows the frames of the scenario's output would freeze on its last frame above the live preview
+		if (previewFrameSourceAdapter is not null)
+		{
+			DetachPreviewEffect();
+		}
+
 		var failureReporter = scenarioFailureReporter;
 		scenarioFailureReporter = null;
 		failureReporter?.StopReportingFrameFailures();
@@ -512,6 +561,192 @@ partial class CameraManager
 			claimedScenario?.ReleaseClaim(this);
 			claimedScenario = null;
 		}
+	}
+
+	// The signature is bound by the device tests through UnsafeAccessor
+	void AttachPreviewEffect(AVCaptureSession session)
+	{
+		pendingPreviewEffectFailure = null;
+		if (cameraView.PreviewEffect is not CameraPreviewEffect previewEffect || previewView is null)
+		{
+			return;
+		}
+
+		var failureReporter = new CameraPreviewEffectFailureReporter(previewEffect, cameraView.ReportPreviewEffectFailure);
+		previewEffectFailureReporter = failureReporter;
+		try
+		{
+			if (IsVideoDataIncompatibleWithRecording(videoOutput))
+			{
+				isPreviewEffectPausedForRecording = true;
+				return;
+			}
+
+			var device = MTLDevice.SystemDefault ?? throw new CameraException("Preview effects need Metal, which this device doesn't have.");
+			var receiver = new PreviewFrameReceiver();
+			previewFrameReceiver = receiver;
+			int connectionAngle;
+			if (CanPreviewEffectShareTheFrameAnalysisOutput() && activeScenario is FrameAnalysisAdapter analysis)
+			{
+				analysis.StartSendingPreviewFrames(receiver);
+				previewFrameSourceAdapter = analysis;
+				connectionAngle = analysis.ConnectionAngle;
+			}
+			else
+			{
+				var frameOutput = new PreviewFrameOutput(receiver);
+				previewFrameOutput = frameOutput;
+				if (!session.CanAddOutput(frameOutput.Output))
+				{
+					throw new CameraException("The capture session can't add a video data output for the preview effect. On iOS 15, a preview effect can't run next to a scenario that adds an AVCaptureVideoDataOutput.");
+				}
+
+				session.AddOutput(frameOutput.Output);
+				connectionAngle = PinConnectionUnmirroredAndGetItsAngle(frameOutput.Output);
+			}
+
+			var renderer = new PreviewEffectRenderer(device, receiver, previewEffect, failureReporter, connectionAngle, () => previewView?.PreviewConnection);
+			previewEffectRenderer = renderer;
+			renderer.Attach(previewView);
+			previewFrameOutput?.Start();
+		}
+		catch (Exception exception)
+		{
+			DetachPreviewEffect();
+			pendingPreviewEffectFailure = (failureReporter, exception);
+		}
+	}
+
+	// An ErrorOccurred handler can stop the preview. Raised inside the configuration block, its stop would be undone by the commit and the start that follows.
+	void ReportPendingPreviewEffectFailure()
+	{
+		var pending = pendingPreviewEffectFailure;
+		pendingPreviewEffectFailure = null;
+		pending?.Reporter.ReportAttachFailure(pending.Value.Failure);
+	}
+
+	// The signature is bound by the device tests through UnsafeAccessor. Runs inside the caller's configuration block when it removes an own output
+	void DetachPreviewEffect()
+	{
+		previewEffectFailureReporter?.StopReporting();
+		previewEffectFailureReporter = null;
+
+		previewFrameSourceAdapter?.StopSendingPreviewFrames();
+		previewFrameSourceAdapter = null;
+
+		if (previewFrameOutput is not null)
+		{
+			previewFrameOutput.Stop();
+			var ownOutput = previewFrameOutput.Output;
+			// An attach that the session refused never added the output
+			if (captureSession?.Outputs.Any(output => output.Handle == ownOutput.Handle) is true)
+			{
+				captureSession.RemoveOutput(ownOutput);
+			}
+
+			previewFrameOutput.Dispose();
+			previewFrameOutput = null;
+		}
+
+		previewFrameReceiver?.Stop();
+		previewFrameReceiver = null;
+
+		previewEffectRenderer?.Detach();
+		previewEffectRenderer = null;
+	}
+
+	// A second video data output raises the session's hardwareCost, and above 1 the whole camera fails to start, not only the effect
+	void DropPreviewEffectOutputOverHardwareBudget()
+	{
+		if (previewFrameOutput is null
+			|| captureSession is null
+			|| !(OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16))
+			|| captureSession.HardwareCost <= 1)
+		{
+			return;
+		}
+
+		var failureReporter = previewEffectFailureReporter;
+		captureSession.BeginConfiguration();
+		try
+		{
+			DetachPreviewEffect();
+		}
+		finally
+		{
+			captureSession.CommitConfiguration();
+		}
+
+		if (failureReporter is not null)
+		{
+			pendingPreviewEffectFailure = (failureReporter, new CameraException("The camera can't run the preview effect next to the scenario: the capture session would exceed its hardware budget."));
+		}
+	}
+
+	// Reconfiguring the session while it records ends the recording, so the output of an effect that is being removed stays until the recording ends
+	void PausePreviewEffectUntilTheRecordingEnds()
+	{
+		isPreviewEffectPausedForRecording = true;
+
+		previewEffectFailureReporter?.StopReporting();
+		previewEffectFailureReporter = null;
+
+		previewFrameOutput?.Stop();
+
+		previewFrameReceiver?.Stop();
+		previewFrameReceiver = null;
+
+		previewEffectRenderer?.Detach();
+		previewEffectRenderer = null;
+	}
+
+	bool CanPreviewEffectShareTheFrameAnalysisOutput() => activeScenario is FrameAnalysisAdapter && scenarioOutput is not null;
+
+	public partial void UpdatePreviewEffect()
+	{
+		if (!isInitialized || captureSession?.Running is not true)
+		{
+			return;
+		}
+
+		var session = captureSession;
+		if (previewEffectRenderer is not null && cameraView.PreviewEffect is CameraPreviewEffect newEffect)
+		{
+			var failureReporter = new CameraPreviewEffectFailureReporter(newEffect, cameraView.ReportPreviewEffectFailure);
+			previewEffectFailureReporter?.StopReporting();
+			previewEffectFailureReporter = failureReporter;
+			previewEffectRenderer.SwapEffect(newEffect, failureReporter);
+			return;
+		}
+
+		// A configuration block makes the running session reconfigure, so an effect that only taps the scenario's frames skips it
+		var willSessionOutputsChange = previewFrameOutput is not null || (cameraView.PreviewEffect is not null && !CanPreviewEffectShareTheFrameAnalysisOutput());
+		if (willSessionOutputsChange && videoOutput is not null)
+		{
+			PausePreviewEffectUntilTheRecordingEnds();
+			return;
+		}
+
+		if (willSessionOutputsChange)
+		{
+			session.BeginConfiguration();
+		}
+
+		try
+		{
+			DetachPreviewEffect();
+			AttachPreviewEffect(session);
+		}
+		finally
+		{
+			if (willSessionOutputsChange)
+			{
+				session.CommitConfiguration();
+			}
+		}
+
+		DropPreviewEffectOutputOverHardwareBudget();
+		ReportPendingPreviewEffectFailure();
 	}
 
 	// Runs on the analysis queue, while a camera switch or Dispose can release the coordinator or the motion manager on the main thread
@@ -569,6 +804,7 @@ partial class CameraManager
 			captureSession.StopRunning();
 		}
 
+		DetachPreviewEffect();
 		DetachScenario();
 		isInitialized = false;
 	}
@@ -693,6 +929,12 @@ partial class CameraManager
 
 			try
 			{
+				if (OperatingSystem.IsIOS() && !OperatingSystem.IsIOSVersionAtLeast(16) && previewEffectRenderer is not null)
+				{
+					isPreviewEffectPausedForRecording = true;
+					DetachPreviewEffect();
+				}
+
 				if (IsAnalysisIncompatibleWithRecording(scenarioOutput))
 				{
 					isAnalysisPausedForRecording = true;
@@ -928,7 +1170,7 @@ partial class CameraManager
 
 		// A configuration block makes the running session reconfigure, which a release of a recording that never added anything (a start
 		// that failed before the movie output was added) must not cause
-		if (captureSession is not null && (expectedState is null || audioInput is not null || videoOutput is not null || isAnalysisPausedForRecording))
+		if (captureSession is not null && (expectedState is null || audioInput is not null || videoOutput is not null || isAnalysisPausedForRecording || isPreviewEffectPausedForRecording))
 		{
 			captureSession.BeginConfiguration();
 
@@ -955,13 +1197,25 @@ partial class CameraManager
 						AttachScenario(captureSession);
 					}
 				}
+
+				if (isPreviewEffectPausedForRecording)
+				{
+					isPreviewEffectPausedForRecording = false;
+					DetachPreviewEffect();
+					if (!isDisposed && isInitialized && captureSession.Running && !isSessionStartedForTheRecording)
+					{
+						AttachPreviewEffect(captureSession);
+					}
+				}
 			}
 			finally
 			{
 				captureSession.CommitConfiguration();
 			}
 
+			DropPreviewEffectOutputOverHardwareBudget();
 			ReportPendingAttachFailure();
+			ReportPendingPreviewEffectFailure();
 		}
 
 		videoOutput = null;
@@ -1219,6 +1473,8 @@ partial class CameraManager
 			get => PreviewLayer.Session;
 			set => PreviewLayer.Session = value;
 		}
+
+		public AVCaptureConnection? PreviewConnection => PreviewLayer.Connection;
 
 		AVCaptureVideoPreviewLayer PreviewLayer => (AVCaptureVideoPreviewLayer)Layer;
 

@@ -43,6 +43,7 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 		Assert.Contains(nameof(ICameraView.ZoomFactor), keys);
 		Assert.Contains(nameof(ICameraView.ImageCaptureResolution), keys);
 		Assert.Contains(nameof(ICameraView.SelectedCamera), keys);
+		Assert.Contains(nameof(ICameraView.PreviewEffect), keys);
 	}
 
 	// Without custom mappers the handlers take CameraViewHandler's static PropertyMapper and CommandMapper when they are created, so the test

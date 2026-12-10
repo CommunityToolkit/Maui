@@ -19,6 +19,9 @@
 
             <Button Text="Shared Barcode Scanning" Command="{Binding OpenSharedBarcodeScanningCommand}" />
             <Label Text="Scan barcodes using shared camera frame analysis." />
+
+            <Button Text="Live Preview Effect" Command="{Binding OpenLivePreviewEffectCommand}" />
+            <Label Text="Show the camera preview in grayscale while scanning barcodes, and capture matching photos." />
         </VerticalStackLayout>
     </ScrollView>
 </pages:BasePage>

@@ -374,6 +374,31 @@ public class CameraViewTests : BaseViewTest
 		}
 	}
 
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CaptureImage_UsesThePhotoEffectThatWasSetWhenTheCaptureStarted()
+	{
+		using var original = new MemoryStream([1]);
+		using var resultOfFirstEffect = new MemoryStream([2]);
+		var didSecondEffectRun = false;
+		cameraView.PhotoEffect = new TestPhotoEffect(_ => resultOfFirstEffect);
+
+		ValueTask TakePlatformPicture(CancellationToken token)
+		{
+			cameraView.PhotoEffect = new TestPhotoEffect(photo =>
+			{
+				didSecondEffectRun = true;
+				return photo;
+			});
+			((ICameraView)cameraView).OnMediaCaptured(original);
+			return ValueTask.CompletedTask;
+		}
+
+		var photo = await cameraView.CaptureImage(TakePlatformPicture, TestContext.Current.CancellationToken);
+
+		Assert.Same(resultOfFirstEffect, photo);
+		Assert.False(didSecondEffectRun);
+	}
+
 	[Theory(Timeout = (int)TestDuration.Short)]
 	[InlineData(false)]
 	[InlineData(true)]
@@ -762,7 +787,7 @@ public class CameraViewTests : BaseViewTest
 		GC.KeepAlive(recordingHandler);
 	}
 
-	sealed class MockCameraViewHandler() : ViewHandler<IView, object>(new PropertyMapper<IView>())
+	internal sealed class MockCameraViewHandler() : ViewHandler<IView, object>(new PropertyMapper<IView>())
 	{
 		protected override object CreatePlatformView() => new();
 	}

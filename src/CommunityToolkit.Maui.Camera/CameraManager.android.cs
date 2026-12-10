@@ -76,6 +76,12 @@ partial class CameraManager
 	readonly SemaphoreSlim cameraPreviewSemaphoreSlim = new(1, 1);
 
 	NativePlatformCameraPreviewView? previewView;
+	PreviewEffectAdapter? previewEffectAdapter;
+	CameraPreviewEffectFailureReporter? previewEffectFailureReporter;
+	(CameraPreviewEffectFailureReporter Reporter, System.Exception Failure)? pendingPreviewEffectFailure;
+
+	// Set while the toolkit switched the viewfinder to the Compatible mode in this session, so that the session end gives back the mode it found
+	NativePlatformCameraPreviewView.ImplementationMode? viewfinderModeToRestore;
 	IExecutorService? cameraExecutor;
 	IExecutorService? frameAnalysisExecutor;
 	PlatformCameraScenario? activeScenario;
@@ -99,6 +105,7 @@ partial class CameraManager
 	ResolutionSelector? resolutionSelector;
 	ResolutionFilter? resolutionFilter;
 	OrientationListener? orientationListener;
+	ScreenRotationListener? screenRotationListener;
 	ActivityResumedObserver? activityResumedObserver;
 	Java.IO.File? videoRecordingFile;
 	CameraConsumer? videoRecordingConsumer;
@@ -224,6 +231,13 @@ partial class CameraManager
 		orientationListener?.Dispose();
 		orientationListener = null;
 
+		if (screenRotationListener is not null)
+		{
+			GetDisplayManager()?.UnregisterDisplayListener(screenRotationListener);
+			screenRotationListener.Dispose();
+			screenRotationListener = null;
+		}
+
 		if (activityResumedObserver is not null && context is ILifecycleOwner lifecycleOwner)
 		{
 			lifecycleOwner.Lifecycle.RemoveObserver(activityResumedObserver);
@@ -347,6 +361,9 @@ partial class CameraManager
 		orientationListener = new OrientationListener(OnOrientationChanged, context);
 		orientationListener.Enable();
 
+		screenRotationListener = new ScreenRotationListener(OnScreenChanged);
+		GetDisplayManager()?.RegisterDisplayListener(screenRotationListener, new Android.OS.Handler(Android.OS.Looper.MainLooper ?? throw new InvalidOperationException("Android has no main looper.")));
+
 		// Observed for the lifetime of the manager rather than only while a start waits for the camera permission: a lifecycle accepts
 		// observers only on the main thread, on which the platform view is created and disposed, while a start can fail on any thread
 		if (activityResumedObserver is null && context is ILifecycleOwner lifecycleOwner)
@@ -425,7 +442,7 @@ partial class CameraManager
 
 		if (targetRotation is int rotation)
 		{
-			cameraPreview.TargetRotation = rotation;
+			cameraPreview.TargetRotation = GetPreviewTargetRotation(rotation);
 		}
 	}
 
@@ -519,7 +536,18 @@ partial class CameraManager
 			return;
 		}
 
-		BindSession(sessionMode ?? currentSessionMode, cameraSelector, selectedCamera);
+		try
+		{
+			BindSession(sessionMode ?? currentSessionMode, cameraSelector, selectedCamera);
+		}
+		catch
+		{
+			// A failed bind must not leave the viewfinder in the effect's TextureView mode until the next unbind
+			DetachPreviewEffect();
+			RestoreViewfinderMode();
+			DetachScenario();
+			throw;
+		}
 	}
 
 	void BindSession(CaptureSessionMode sessionMode, CameraSelector cameraSelector, CameraInfo selectedCamera)
@@ -534,12 +562,15 @@ partial class CameraManager
 			if (videoCapture is not null)
 			{
 				UnbindUseCases();
+				AttachPreviewEffect();
 				OnCameraBound(BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture, videoCapture));
+				ReportPendingPreviewEffectFailure();
 			}
 			return;
 		}
 
 		UnbindUseCases();
+		AttachPreviewEffect();
 		var scenario = cameraView.Scenario;
 		CameraScenarioFailureReporter? attachFailureReporter = null;
 		System.Exception? attachFailure = null;
@@ -568,6 +599,7 @@ partial class CameraManager
 				var boundCamera = BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture, scenarioUseCase);
 				OnCameraBound(boundCamera);
 				scenarioToAttach.AttachToSession();
+				ReportPendingPreviewEffectFailure();
 				return;
 			}
 			catch (System.Exception exception)
@@ -586,6 +618,116 @@ partial class CameraManager
 		{
 			attachFailureReporter.ReportAttachFailure(attachFailure);
 		}
+
+		ReportPendingPreviewEffectFailure();
+	}
+
+	// Runs on the main thread, before the bind, so that the bind's surface request already uses the viewfinder mode that the effect needs
+	void AttachPreviewEffect()
+	{
+		pendingPreviewEffectFailure = null;
+		if (cameraView.PreviewEffect is not CameraPreviewEffect previewEffect)
+		{
+			return;
+		}
+
+		var failureReporter = new CameraPreviewEffectFailureReporter(previewEffect, cameraView.ReportPreviewEffectFailure);
+		previewEffectFailureReporter = failureReporter;
+		try
+		{
+			if (!OperatingSystem.IsAndroidVersionAtLeast(31))
+			{
+				throw new PlatformNotSupportedException("Preview effects need Android 12 (API 31) or later.");
+			}
+
+			var viewfinder = previewView ?? throw new CameraException("The camera has no viewfinder.");
+			UseCompatibleViewfinder(viewfinder);
+			previewEffectAdapter = new PreviewEffectAdapter(viewfinder, previewEffect, failureReporter);
+		}
+		catch (System.Exception exception)
+		{
+			DetachPreviewEffect();
+			pendingPreviewEffectFailure = (failureReporter, exception);
+		}
+	}
+
+	// An ErrorOccurred handler can stop the preview, which must not be undone by the bind that this report follows
+	void ReportPendingPreviewEffectFailure()
+	{
+		var pending = pendingPreviewEffectFailure;
+		pendingPreviewEffectFailure = null;
+		pending?.Reporter.ReportAttachFailure(pending.Value.Failure);
+	}
+
+	void DetachPreviewEffect()
+	{
+		previewEffectFailureReporter?.StopReporting();
+		previewEffectFailureReporter = null;
+		if (OperatingSystem.IsAndroidVersionAtLeast(31))
+		{
+			previewEffectAdapter?.Dispose();
+		}
+
+		previewEffectAdapter = null;
+	}
+
+	void UseCompatibleViewfinder(NativePlatformCameraPreviewView viewfinder)
+	{
+		if (viewfinderModeToRestore is not null)
+		{
+			return;
+		}
+
+		var currentMode = viewfinder.GetImplementationMode() ?? throw new CameraException("Unable to determine the camera preview mode.");
+		if (currentMode == NativePlatformCameraPreviewView.ImplementationMode.Compatible)
+		{
+			return;
+		}
+
+		viewfinderModeToRestore = currentMode;
+		// A SurfaceView composes outside the view's RenderNode, so a RenderEffect would not see the camera pixels
+		viewfinder.SetImplementationMode(NativePlatformCameraPreviewView.ImplementationMode.Compatible);
+		if (targetRotation is int deviceRotation)
+		{
+			cameraPreview?.TargetRotation = GetPreviewTargetRotation(deviceRotation);
+		}
+	}
+
+	// A TextureView viewfinder turns the image by the Preview's target rotation, so it has to follow the screen:
+	// following the device would draw it sideways on a page that doesn't rotate. A SurfaceView viewfinder uses the screen's rotation by itself
+	int GetPreviewTargetRotation(int deviceRotation) =>
+		previewView is NativePlatformCameraPreviewView viewfinder
+		&& viewfinder.GetImplementationMode() == NativePlatformCameraPreviewView.ImplementationMode.Compatible
+		&& viewfinder.Display is Android.Views.Display screen
+			? (int)screen.Rotation
+			: deviceRotation;
+
+	void RestoreViewfinderMode()
+	{
+		if (viewfinderModeToRestore is NativePlatformCameraPreviewView.ImplementationMode modeToRestore)
+		{
+			viewfinderModeToRestore = null;
+			previewView?.SetImplementationMode(modeToRestore);
+		}
+	}
+
+	public partial void UpdatePreviewEffect()
+	{
+		if (cameraPreview is null || processCameraProvider?.IsBound(cameraPreview) is not true)
+		{
+			return;
+		}
+
+		// The mode stays Compatible when the effect is removed, so that turning an effect off and on again doesn't blink
+		DetachPreviewEffect();
+		var wasModeSwitched = viewfinderModeToRestore is not null;
+		AttachPreviewEffect();
+		if (!wasModeSwitched && viewfinderModeToRestore is not null)
+		{
+			cameraPreview.SetSurfaceProvider(cameraExecutor, previewView?.SurfaceProvider);
+		}
+
+		ReportPendingPreviewEffectFailure();
 	}
 
 	void DetachScenario()
@@ -699,6 +841,8 @@ partial class CameraManager
 	{
 		UseCase[] useCases = [.. new UseCase?[] { cameraPreview, imageCapture, videoCapture }.OfType<UseCase>()];
 		processCameraProvider?.Unbind(useCases);
+		DetachPreviewEffect();
+		RestoreViewfinderMode();
 		DetachScenario();
 	}
 
@@ -1411,6 +1555,18 @@ partial class CameraManager
 		return provider.BindToLifecycle((ILifecycleOwner)context, cameraSelector, useCases);
 	}
 
+	Android.Hardware.Display.DisplayManager? GetDisplayManager() => context.GetSystemService(Context.DisplayService) as Android.Hardware.Display.DisplayManager;
+
+	// OrientationEventListener reports only turns of the device, and the screen often turns after its last report,
+	// so a TextureView viewfinder on a device lying still would keep the old screen rotation
+	void OnScreenChanged()
+	{
+		if (cameraPreview is Preview preview)
+		{
+			preview.TargetRotation = GetPreviewTargetRotation(targetRotation ?? preview.TargetRotation);
+		}
+	}
+
 	void OnOrientationChanged(int orientationDegrees)
 	{
 		var rotation = GetSurfaceRotation(orientationDegrees);
@@ -1418,7 +1574,7 @@ partial class CameraManager
 
 		imageCapture?.TargetRotation = rotation;
 		videoCapture?.TargetRotation = rotation;
-		cameraPreview?.TargetRotation = rotation;
+		cameraPreview?.TargetRotation = GetPreviewTargetRotation(rotation);
 		if (scenarioUseCase is ImageAnalysis analysis)
 		{
 			analysis.TargetRotation = rotation;
@@ -1556,6 +1712,19 @@ partial class CameraManager
 			return filteredList is null || filteredList.Count is 0
 				? supportedSizes ?? []
 				: filteredList;
+		}
+	}
+
+	sealed class ScreenRotationListener(Action handleScreenChange) : Object, Android.Hardware.Display.DisplayManager.IDisplayListener
+	{
+		public void OnDisplayAdded(int displayId)
+		{
+		}
+
+		public void OnDisplayChanged(int displayId) => handleScreenChange();
+
+		public void OnDisplayRemoved(int displayId)
+		{
 		}
 	}
 
