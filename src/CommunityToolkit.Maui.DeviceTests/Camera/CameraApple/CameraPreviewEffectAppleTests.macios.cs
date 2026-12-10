@@ -244,7 +244,7 @@ public class CameraPreviewEffectAppleTests : CameraHandlerTestBase
 
 			Assert.Equal(1, effect.ApplyCount);
 			Assert.True(effect.AllCallsWereOnTheMainThread);
-			Assert.Equal(new CGSize(64, 48), effect.LastFrameSize);
+			AotSafeAssert.Equal(new CGSize(64, 48), effect.LastFrameSize);
 			Assert.False(metalView.Hidden);
 			renderer.Detach();
 		});
@@ -267,9 +267,9 @@ public class CameraPreviewEffectAppleTests : CameraHandlerTestBase
 
 		var extent = oriented.Extent;
 		var expectedSize = rotation is CameraFrameRotation.Clockwise90Degrees or CameraFrameRotation.Clockwise270Degrees ? new CGSize(2, 4) : new CGSize(4, 2);
-		Assert.Equal(expectedSize, extent.Size);
+		AotSafeAssert.Equal(expectedSize, extent.Size);
 		var (column, row) = FindRedPixel(oriented);
-		Assert.Equal(GetExpectedCorner(rotation, isMirrored), (column is 0 ? "left" : "right", row is 0 ? "top" : "bottom"));
+		AotSafeAssert.Equal(GetExpectedCorner(rotation, isMirrored), (column is 0 ? "left" : "right", row is 0 ? "top" : "bottom"));
 	}
 
 	[Fact]

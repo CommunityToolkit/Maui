@@ -22,7 +22,7 @@ public partial class CameraPreviewEffectTests : CameraHandlerTestBase
 			await WaitUntilAsync(() => run.Scenario.AnalyzedFrameCount >= 10, "Frame analysis did not analyze 10 frames next to the preview effect.", TimeSpan.FromSeconds(10), run.Token);
 			await AssertPreviewEffectIsRunningAsync(run);
 
-			Assert.Equal((1, 0), (run.Scenario.AttachCount, run.Scenario.DetachCount));
+			AotSafeAssert.Equal((1, 0), (run.Scenario.AttachCount, run.Scenario.DetachCount));
 			Assert.Equal(0, run.Effect.OffMainThreadCallCount);
 			Assert.Empty(run.Reports.Snapshot());
 		});
@@ -51,7 +51,7 @@ public partial class CameraPreviewEffectTests : CameraHandlerTestBase
 
 			Assert.Equal(callsOfBAfterRemoval, effectB.HookCallCount);
 			Assert.True(run.Scenario.AnalyzedFrameCount > framesAfterRemoval, "Frame analysis stopped after the preview effect was removed.");
-			Assert.Equal((1, 0), (run.Scenario.AttachCount, run.Scenario.DetachCount));
+			AotSafeAssert.Equal((1, 0), (run.Scenario.AttachCount, run.Scenario.DetachCount));
 			Assert.Empty(run.Reports.Snapshot());
 		});
 	}

@@ -1,3 +1,4 @@
+using Android.Views;
 using AndroidX.Camera.Core;
 using AndroidX.Camera.View;
 using CommunityToolkit.Maui.Core;
@@ -19,6 +20,29 @@ public partial class CameraPreviewEffectTests
 			Assert.Equal(1, run.Effect.HookCallCount);
 			await AssertPreviewEffectIsRunningAsync(run);
 			Assert.Empty(run.Reports.Snapshot());
+		});
+	}
+
+	[Fact]
+	public async Task ViewfinderWithAPreviewEffectFollowsTheScreenWhenOnlyTheDeviceTurns()
+	{
+		await RunAsync(async run =>
+		{
+			var session = run.Session ?? throw new InvalidOperationException("No session.");
+			var previewView = Assert.IsType<PreviewView>(run.PlatformView);
+			var orientationListener = session.Native<OrientationEventListener>("orientationListener") ?? throw new InvalidOperationException("The manager has no orientation listener.");
+
+			// One main-thread block, so that the sensor's next real reading can't overwrite the turn before it is read
+			var (screenRotation, previewRotation, captureRotation) = await InvokeOnMainThreadAsync(() =>
+			{
+				var screen = previewView.Display ?? throw new InvalidOperationException("The viewfinder is not on a screen.");
+				var rotationOfScreen = (int)screen.Rotation;
+				orientationListener.OnOrientationChanged(rotationOfScreen == (int)SurfaceOrientation.Rotation270 ? 180 : 90);
+				return (rotationOfScreen, session.CameraPreview.TargetRotation, session.ImageCapture.TargetRotation);
+			});
+
+			Assert.Equal(screenRotation, previewRotation);
+			Assert.NotEqual(screenRotation, captureRotation);
 		});
 	}
 
@@ -60,7 +84,7 @@ public partial class CameraPreviewEffectTests
 			await AssertHelpers.AssertEventually(async () => (await GetViewfinderSurfaceCountsAsync(previewView)) == (0, 1), timeout: 10000, message: "The viewfinder never switched to a TextureView.");
 			await AssertHelpers.AssertEventually(async () => await IsPreviewMagentaAsync(previewView), timeout: 10000, message: "The viewfinder never showed the effect that was set while it ran.");
 			Assert.Same(cameraBefore, session.Native<ICamera>("camera"));
-			Assert.Equal((1, 0), (run.Scenario.AttachCount, run.Scenario.DetachCount));
+			AotSafeAssert.Equal((1, 0), (run.Scenario.AttachCount, run.Scenario.DetachCount));
 			Assert.Empty(run.Reports.Snapshot());
 		}, withPreviewEffect: false);
 	}

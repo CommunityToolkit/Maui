@@ -430,7 +430,7 @@ partial class CameraManager
 
 		if (targetRotation is int rotation)
 		{
-			cameraPreview.TargetRotation = rotation;
+			cameraPreview.TargetRotation = GetPreviewTargetRotation(rotation);
 		}
 	}
 
@@ -673,7 +673,20 @@ partial class CameraManager
 		viewfinderModeToRestore = currentMode;
 		// A SurfaceView composes outside the view's RenderNode, so a RenderEffect would not see the camera pixels
 		viewfinder.SetImplementationMode(NativePlatformCameraPreviewView.ImplementationMode.Compatible);
+		if (targetRotation is int deviceRotation)
+		{
+			cameraPreview?.TargetRotation = GetPreviewTargetRotation(deviceRotation);
+		}
 	}
+
+	// A TextureView viewfinder turns the image by the Preview's target rotation, so it has to follow the screen:
+	// following the device would draw it sideways on a page that doesn't rotate. A SurfaceView viewfinder uses the screen's rotation by itself
+	int GetPreviewTargetRotation(int deviceRotation) =>
+		previewView is NativePlatformCameraPreviewView viewfinder
+		&& viewfinder.GetImplementationMode() == NativePlatformCameraPreviewView.ImplementationMode.Compatible
+		&& viewfinder.Display is Android.Views.Display screen
+			? (int)screen.Rotation
+			: deviceRotation;
 
 	void RestoreViewfinderMode()
 	{
@@ -1530,7 +1543,7 @@ partial class CameraManager
 
 		imageCapture?.TargetRotation = rotation;
 		videoCapture?.TargetRotation = rotation;
-		cameraPreview?.TargetRotation = rotation;
+		cameraPreview?.TargetRotation = GetPreviewTargetRotation(rotation);
 		if (scenarioUseCase is ImageAnalysis analysis)
 		{
 			analysis.TargetRotation = rotation;
