@@ -811,7 +811,16 @@ public partial class CameraView : View, ICameraView, IDisposable
 				var picture = new PendingPicture(PhotoEffect, returnsImage, captureToken);
 				using var registration = captureToken.Register(picture.Cancel);
 				Volatile.Write(ref pendingPicture, picture);
-				await takePlatformPicture(captureToken);
+				ValueTask platformCaptureTask;
+				try
+				{
+					platformCaptureTask = takePlatformPicture(captureToken);
+				}
+				catch (InvalidOperationException ex) when (handlerToken.IsCancellationRequested)
+				{
+					throw new OperationCanceledException("The camera handler disconnected before photo capture could start.", ex, captureToken);
+				}
+				await platformCaptureTask;
 
 				return await picture.Completion.Task;
 			}
