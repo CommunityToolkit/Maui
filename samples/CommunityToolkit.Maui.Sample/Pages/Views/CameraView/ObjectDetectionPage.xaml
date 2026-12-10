@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:BasePage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:pages="clr-namespace:CommunityToolkit.Maui.Sample.Pages"
+             xmlns:viewModels="clr-namespace:CommunityToolkit.Maui.Sample.ViewModels.Views"
+             xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+             x:Class="CommunityToolkit.Maui.Sample.Pages.Views.ObjectDetectionPage"
+             x:TypeArguments="viewModels:ObjectDetectionViewModel"
+             x:DataType="viewModels:ObjectDetectionViewModel"
+             Title="Object Detection"
+             Loaded="OnLoaded"
+             Unloaded="OnUnloaded">
+    <pages:BasePage.Resources>
+        <SolidColorBrush x:Key="DetectionStroke" Color="{StaticResource Yellow100Accent}" />
+    </pages:BasePage.Resources>
+
+    <Grid RowDefinitions="Auto,*" RowSpacing="12">
+        <Label Text="Detect objects in live camera frames using on-device ONNX inference. Point the camera at objects to see their labels and bounding boxes, or use the picker to switch cameras."
+               TextColor="{StaticResource NormalLabelTextColor}" />
+        <Grid x:Name="ImageArea" Grid.Row="1" BackgroundColor="{StaticResource Black}" IsClippedToBounds="True" SizeChanged="OnImageAreaSizeChanged">
+            <toolkit:CameraView x:Name="Camera" />
+            <AbsoluteLayout x:Name="DetectionOverlay" InputTransparent="True" />
+            <Grid Margin="8" ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalOptions="Start">
+                <Label x:Name="StatusLabel" Text="{Binding StatusText}" Padding="6"
+                       HorizontalOptions="Start" VerticalOptions="Start" InputTransparent="True"
+                       BackgroundColor="{StaticResource Black}" TextColor="{StaticResource Yellow100Accent}"
+                       MaxLines="3" LineBreakMode="TailTruncation" />
+                <Picker x:Name="CameraPicker" Grid.Column="1"
+                        AutomationId="CamerasPicker" SemanticProperties.Description="Select camera"
+                        MaximumWidthRequest="160" VerticalOptions="Start"
+                        ItemsSource="{Binding Cameras}" IsEnabled="{Binding IsCameraPickerEnabled}"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource AppBackgroundLightColor}, Dark={StaticResource AppBackgroundDarkColor}}"
+                        SelectedIndexChanged="OnCameraSelectedIndexChanged" />
+            </Grid>
+        </Grid>
+    </Grid>
+</pages:BasePage>

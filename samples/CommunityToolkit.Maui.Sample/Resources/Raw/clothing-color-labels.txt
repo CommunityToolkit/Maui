@@ -1,0 +1,13 @@
+red
+orange
+yellow
+green
+blue
+violet
+purple
+white
+gray
+black
+pink
+brown
+olive
