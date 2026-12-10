@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.Versioning;
 
 namespace CommunityToolkit.Maui.Media;
 
@@ -24,6 +25,13 @@ public static class OfflineSpeechToText
 	/// <inheritdoc cref="ISpeechToText.StopListenAsync"/>
 	public static Task StopListenAsync(CancellationToken cancellationToken = default) =>
 		Default.StopListenAsync(cancellationToken);
+
+	/// <inheritdoc cref="ISpeechToText.RecognizeAsync"/>
+#if ANDROID
+	[SupportedOSPlatform("android34.0")]
+#endif
+	public static Task<SpeechToTextResult> RecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken = default) =>
+		Default.RecognizeAsync(stream, options, cancellationToken);
 
 	/// <inheritdoc cref="ISpeechToText.RequestPermissions"/>
 	public static Task<bool> RequestPermissions(CancellationToken cancellationToken = default) =>

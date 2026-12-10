@@ -17,6 +17,12 @@ partial class CameraManager
 	MediaFrameSource? frameSource;
 	LowLagMediaRecording? mediaRecording;
 	Stream? videoCaptureStream;
+	readonly SemaphoreSlim scenarioAttachmentSemaphore = new(1, 1);
+	IDisposable? scenarioAttachment;
+	CameraScenario? attachedScenario;
+	CancellationTokenSource? scenarioAttachmentCancellation;
+	CameraScenarioFailureReporter? scenarioFailureReporter;
+	bool isDisposed;
 
 	// The video of a stop that its token cancelled after the recording was finished: the next StopVideoRecording returns it, as on Android, iOS
 	// and Mac Catalyst, where the token only cancels waiting for the video
@@ -50,8 +56,8 @@ partial class CameraManager
 
 	// The device tests replace them: their machines have no camera, so they script when and how Media Foundation answers a start, and the frame
 	// source of a MediaCapture that it never initialized
-	Func<MediaCapture, string, CancellationToken, Task<bool>> initializeMediaCapture =
-		static (capture, deviceId, token) => capture.InitializeCameraForCameraView(deviceId, token);
+	Func<MediaCapture, string, MediaCaptureMemoryPreference, CancellationToken, Task<bool>> initializeMediaCapture =
+		static (capture, deviceId, memoryPreference, token) => capture.InitializeCameraForCameraView(deviceId, token, memoryPreference);
 
 	Func<MediaCapture, MediaFrameSource?> findColorVideoFrameSource =
 		static capture => capture.FrameSources
@@ -63,6 +69,7 @@ partial class CameraManager
 
 	Func<MediaCapture, MediaEncodingProfile, IRandomAccessStream, CancellationToken, Task<LowLagMediaRecording>> prepareLowLagRecording =
 		static (capture, profile, stream, token) => capture.PrepareLowLagRecordToStreamAsync(profile, stream).AsTask(token);
+
 
 	public MediaPlayerElement CreatePlatformView()
 	{
@@ -87,6 +94,8 @@ partial class CameraManager
 
 	public void Dispose()
 	{
+		// A detach that fails while the view goes away has nobody left to report to
+		isDisposed = true;
 		finishedVideoStream = null;
 		PlatformStopCameraPreview();
 		mediaCapture?.Dispose();
@@ -212,6 +221,7 @@ partial class CameraManager
 
 	private partial Task PlatformConnectCamera(CancellationToken token) => PlatformStartCameraPreview(token);
 
+
 	private async partial Task PlatformStartCameraPreview(CancellationToken token)
 	{
 		await WaitForTheEarlierOperationAsync(pendingVideoRecordingStart, token);
@@ -220,6 +230,12 @@ partial class CameraManager
 		// because the recording that was waited for sets it. Only the restart of a camera switch keeps the camera of a recording.
 		isCameraStartedForTheRecording = isCameraSwitchOfARecordingCamera;
 		isCameraSwitchOfARecordingCamera = false;
+
+		if (isInitialized && mediaCapture is not null)
+		{
+			token.ThrowIfCancellationRequested();
+			return;
+		}
 
 		var start = StartPreviewAsync(cameraView.OnErrorOccurred, token);
 		pendingPreviewStart = start;
@@ -275,16 +291,26 @@ partial class CameraManager
 
 		// The MediaCapture of a start that still waits for Media Foundation is released now, not when Media Foundation answers (which a camera
 		// that hangs never does). That start ends without reporting anything, as it does when a StopCameraPreview releases its MediaCapture.
+		DetachScenario();
 		mediaCapture?.Dispose();
 
 		// In the field while Media Foundation initializes it, so that StopCameraPreview and Dispose release it at once. A newer start can replace and
 		// release it there meanwhile, so this start releases only its own MediaCapture
+		var scenario = cameraView.Scenario;
+		var memoryPreference = scenario switch
+		{
+			FrameAnalysisCameraScenario => MediaCaptureMemoryPreference.Cpu,
+			PlatformCameraScenario platformScenario => platformScenario.SessionMemoryPreference,
+			_ => MediaCaptureMemoryPreference.Auto
+		};
+		var camera = cameraView.SelectedCamera;
 		var startedMediaCapture = new MediaCapture();
 		mediaCapture = startedMediaCapture;
 
 		try
 		{
-			if (!await initializeMediaCapture(startedMediaCapture, cameraView.SelectedCamera.DeviceId, token))
+			var initialized = await initializeMediaCapture(startedMediaCapture, camera.DeviceId, memoryPreference, token);
+			if (!initialized)
 			{
 				throw new CameraException("Unable to open the selected camera. It may be unavailable or in use by another application.");
 			}
@@ -386,6 +412,34 @@ partial class CameraManager
 			return;
 		}
 
+
+		if (scenario is FrameAnalysisCameraScenario or PlatformCameraScenario)
+		{
+			try
+			{
+				await AttachScenarioAsync(startedMediaCapture, scenario, camera, token);
+			}
+			catch (OperationCanceledException) when (token.IsCancellationRequested)
+			{
+				// The start still owns cleanup if it was canceled waiting for the previous attachment.
+			}
+
+			if (token.IsCancellationRequested)
+			{
+				if (OwnsThePreview())
+				{
+					PlatformStopCameraPreview();
+				}
+
+				token.ThrowIfCancellationRequested();
+			}
+
+			if (!OwnsThePreview())
+			{
+				return;
+			}
+		}
+
 		onLoaded.Invoke();
 
 		bool OwnsThePreview() => ReferenceEquals(mediaCapture, startedMediaCapture);
@@ -408,6 +462,7 @@ partial class CameraManager
 		}
 
 		mediaElement.Source = null;
+		DetachScenario();
 		mediaCapture?.Dispose();
 
 		// Releasing the MediaCapture ends the recording that it runs, so the recording is forgotten with its stream: a later StopVideoRecording
@@ -440,6 +495,161 @@ partial class CameraManager
 		{
 			await setPhotoStreamProperties(mediaCapture, filteredPropertiesList.First(), token);
 		}
+	}
+
+	async Task AttachScenarioAsync(MediaCapture capture, CameraScenario scenario, CameraInfo camera, CancellationToken token)
+	{
+		// A stopped session can finish native attachment after its replacement has opened the camera.
+		// Wait for its cleanup before invoking lifecycle hooks for another attachment.
+		await scenarioAttachmentSemaphore.WaitAsync(token);
+		try
+		{
+			if (ReferenceEquals(capture, mediaCapture))
+			{
+				await AttachScenarioToCurrentCaptureAsync(capture, scenario, camera, token);
+			}
+		}
+		finally
+		{
+			scenarioAttachmentSemaphore.Release();
+		}
+	}
+
+	async Task AttachScenarioToCurrentCaptureAsync(MediaCapture capture, CameraScenario scenario, CameraInfo camera, CancellationToken token)
+	{
+		var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+		scenarioAttachmentCancellation = cancellation;
+		var failureReporter = new CameraScenarioFailureReporter(scenario, cameraView.ReportScenarioFailure);
+		scenarioFailureReporter = failureReporter;
+		IDisposable? attachment = null;
+		Exception? attachFailure = null;
+		var didAttach = false;
+		try
+		{
+			attachment = scenario switch
+			{
+				FrameAnalysisCameraScenario processor => await FrameAnalysisAdapter.StartAsync(capture,
+					frameSource ?? capture.FrameSources.Values.FirstOrDefault(source => source.Info.SourceKind is MediaFrameSourceKind.Color)
+						?? throw new CameraException("No color frame source is available."),
+					processor, failureReporter, cancellation.Token),
+				PlatformCameraScenario platform => await platform.AttachToMediaCaptureForSession(new PlatformCameraSession(camera, capture, frameSource), cancellation.Token),
+				_ => null
+			};
+
+			if (cancellation.IsCancellationRequested || !ReferenceEquals(capture, mediaCapture))
+			{
+				attachment?.Dispose();
+				attachment = null;
+				return;
+			}
+
+			// Stored before OnAttached runs, so that a StopCameraPreview from inside it finds the attachment
+			scenarioAttachment = attachment;
+			attachedScenario = scenario;
+			scenario.AttachToSession();
+			didAttach = true;
+		}
+		catch (Exception exception)
+		{
+			if (!cancellation.IsCancellationRequested)
+			{
+				attachFailure = exception;
+			}
+		}
+		finally
+		{
+			if (!didAttach)
+			{
+				if (ReferenceEquals(scenarioAttachmentCancellation, cancellation))
+				{
+					scenarioAttachmentCancellation = null;
+				}
+
+				if (ReferenceEquals(scenarioFailureReporter, failureReporter))
+				{
+					scenarioFailureReporter = null;
+				}
+
+				if (attachment is not null && ReferenceEquals(scenarioAttachment, attachment))
+				{
+					scenarioAttachment = null;
+				}
+
+				if (ReferenceEquals(attachedScenario, scenario))
+				{
+					attachedScenario = null;
+				}
+
+				StopScenario(cancellation, scenario, attachment, failureReporter);
+				cancellation.Dispose();
+
+				if (attachFailure is not null)
+				{
+					failureReporter.ReportAttachFailure(attachFailure);
+				}
+			}
+		}
+	}
+
+	void DetachScenario()
+	{
+		var cancellation = scenarioAttachmentCancellation;
+		scenarioAttachmentCancellation = null;
+		var attachment = scenarioAttachment;
+		scenarioAttachment = null;
+		var scenario = attachedScenario;
+		attachedScenario = null;
+		var failureReporter = scenarioFailureReporter;
+		scenarioFailureReporter = null;
+
+		StopScenario(cancellation, scenario, attachment, failureReporter);
+		if (scenario is not null)
+		{
+			cancellation?.Dispose();
+		}
+	}
+
+	void StopScenario(CancellationTokenSource? cancellation, CameraScenario? scenario, IDisposable? attachment, CameraScenarioFailureReporter? failureReporter)
+	{
+		failureReporter?.StopReportingFrameFailures();
+
+		try
+		{
+			cancellation?.Cancel();
+		}
+		catch (AggregateException exception)
+		{
+			Trace.TraceWarning($"Unable to cancel camera scenario attachment: {exception}");
+		}
+
+		try
+		{
+			attachment?.Dispose();
+		}
+		catch (Exception exception)
+		{
+			ReportDetachFailure(failureReporter, exception);
+		}
+
+		try
+		{
+			scenario?.DetachFromSession();
+		}
+		catch (Exception exception)
+		{
+			ReportDetachFailure(failureReporter, exception);
+		}
+	}
+
+	void ReportDetachFailure(CameraScenarioFailureReporter? failureReporter, Exception exception)
+	{
+		if (failureReporter is null || isDisposed)
+		{
+			Trace.TraceWarning($"Unable to detach the camera scenario: {exception}");
+			return;
+		}
+
+		failureReporter.ReportDetachFailure(exception);
 	}
 
 	private partial Task PlatformStartVideoRecording(Stream stream, CancellationToken token)
@@ -599,6 +809,7 @@ partial class CameraManager
 	}
 
 	async Task RecordAsync(Stream stream, CancellationToken token)
+
 	{
 		if (!isInitialized || mediaCapture is null || mediaElement is null)
 		{

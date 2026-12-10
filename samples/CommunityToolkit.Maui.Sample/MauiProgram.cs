@@ -232,6 +232,7 @@ public static class MauiProgram
 		// Add Extensions Pages + ViewModels
 		services.AddTransientWithShellRoute<ColorAnimationExtensionsPage, ColorAnimationExtensionsViewModel>();
 		services.AddTransientWithShellRoute<KeyboardExtensionsPage, KeyboardExtensionsViewModel>();
+		services.AddTransientWithShellRoute<BindablePropertySourceGeneratorsPage, BindablePropertySourceGeneratorsViewModel>();
 
 		// Add ImageSources Pages + ViewModels
 		services.AddTransientWithShellRoute<GravatarImageSourcePage, GravatarImageSourceViewModel>();
@@ -245,6 +246,9 @@ public static class MauiProgram
 		services.AddTransientWithShellRoute<NavigationBarPage, NavigationBarAndroidViewModel>();
 
 		// Add Views Pages + ViewModels
+		services.AddTransientWithShellRoute<PlatformSpecificBarcodeScanningPage, PlatformSpecificBarcodeScanningViewModel>();
+		services.AddTransientWithShellRoute<SharedBarcodeScanningPage, SharedBarcodeScanningViewModel>();
+		services.AddTransientWithShellRoute<CameraViewsPage, CameraViewsViewModel>();
 		services.AddTransientWithShellRoute<CameraViewPage, CameraViewViewModel>();
 		services.AddTransientWithShellRoute<DrawingViewPage, DrawingViewViewModel>();
 		services.AddTransientWithShellRoute<ColorPickerPage, ColorPickerViewModel>();
@@ -294,6 +298,8 @@ public static class MauiProgram
 		services.AddTransientPopup<XamlBindingPopup, XamlBindingPopupViewModel>();
 		services.AddTransientPopup<SoftInputKeyboardPopup>();
 		services.AddTransientPopup<AppThemePopup>();
+		services.AddTransientPopup<BarcodeResultPopup, BarcodeResultPopupViewModel>();
+
 	}
 
 	static void RegisterEssentials(in IServiceCollection services)

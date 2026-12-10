@@ -17,7 +17,7 @@
 			Spacing="20"
 			VerticalOptions="Fill">
 
-            <Label Text="The SelectAllTextBehavior is a behavior that selects all text in an Entry / Editor when it becomes focused. Useful applications for this behavior would be custom url address bars, a copy paste button etc." />
+            <Label Text="The SelectAllTextBehavior is a behavior that selects all text in an Entry, Editor or SearchBar when it becomes focused. Useful applications for this behavior would be custom url address bars, a copy paste button etc." />
 
             <Label FontAttributes="Bold" Text="Entry without the Behavior"/>
             <Label FontAttributes="Italic" Text="When focused no text will be selected" />
@@ -70,6 +70,30 @@
                        Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.
                     </Editor.Text>
                 </Editor>
+            </Border>
+
+            <Label FontAttributes="Bold" Text="SearchBar without the Behavior" />
+            <Label FontAttributes="Italic" Text="When focused no text will be selected" />
+            <Border BackgroundColor="{StaticResource SoftBorderBackgroundColor}" >
+                <SearchBar
+					BackgroundColor="{StaticResource PrimaryColor}"
+					PlaceholderColor="{StaticResource DarkLabelPlaceholderColor}"
+					Text="https://github.com/CommunityToolkit/Maui/"
+					TextColor="{StaticResource DarkLabelTextColor}" />
+            </Border>
+
+            <Label FontAttributes="Bold" Text="SearchBar with the Behavior" />
+            <Label FontAttributes="Italic" Text="When focused all text will be selected" />
+            <Border BackgroundColor="{StaticResource SoftBorderBackgroundColor}" >
+                <SearchBar
+					BackgroundColor="{StaticResource PrimaryColor}"
+					PlaceholderColor="{StaticResource DarkLabelPlaceholderColor}"
+					Text="https://github.com/CommunityToolkit/Maui/"
+					TextColor="{StaticResource DarkLabelTextColor}">
+                    <SearchBar.Behaviors>
+                        <mct:SelectAllTextBehavior />
+                    </SearchBar.Behaviors>
+                </SearchBar>
             </Border>
         </VerticalStackLayout>
     </ScrollView>

@@ -172,6 +172,9 @@ static class SpeechInternals
 	public static T? GetField<T>(object target, string fieldName) where T : class =>
 		(T?)FindField(GetImplementationType(target), fieldName).GetValue(target);
 
+	public static T GetValueField<T>(object target, string fieldName) where T : struct =>
+		(T)FindField(GetImplementationType(target), fieldName).GetValue(target)!;
+
 	public static void SetField(object target, string fieldName, object? value) =>
 		FindField(GetImplementationType(target), fieldName).SetValue(target, value);
 

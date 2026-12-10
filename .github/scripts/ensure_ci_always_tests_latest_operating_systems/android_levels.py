@@ -259,12 +259,12 @@ class _AndroidPlanner:
             listed = ' and '.join([', '.join(str(major) for major in majors[:-1]), str(majors[-1])] if len(majors) > 1
                                   else [str(majors[0])])
             self.plan.notes.append(
-                'New Android major%s %s: the trimmed Android legs (`device_tests_android`) now boot %s. Their emulator '
+                'New Android major%s %s: the trimmed and Material 3 Android legs (`device_tests_android`) now boot %s. Their emulator '
                 'features (step `api`, `case "$level" in 37|37.*`) and RAM default are set in that job; check them if '
                 'CI fails on the new leg.' % ('s' if len(majors) > 1 else '', listed, trimmed_level.text))
         for major in self.majors_without_four_kb_image:
             self.plan.notes.append(
-                'New Android major %d has no 4 KB image yet, so the trimmed Android legs (`device_tests_android`) '
+                'New Android major %d has no 4 KB image yet, so the trimmed and Material 3 Android legs (`device_tests_android`) '
                 'stay on %s.' % (major, trimmed_level.text))
 
     def _note_levels_waiting_for_platforms(self) -> None:
