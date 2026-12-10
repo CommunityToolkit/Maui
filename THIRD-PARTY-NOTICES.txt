@@ -110,7 +110,7 @@ Vendored .NET MAUI device-test infrastructure
 Source: dotnet/maui at 2067dd42c6032fbc40d2e46245806679a85df5e6.
 https://github.com/dotnet/maui/tree/2067dd42c6032fbc40d2e46245806679a85df5e6
 Copyright (c) .NET Foundation and Contributors.
-MIT License. The original licence text is preserved in LICENSE-dotnet-maui.txt
+MIT License. The original license text is preserved in LICENSE-dotnet-maui.txt
 in each of these directories:
 
   src/CommunityToolkit.Maui.DeviceTests.Runners/
