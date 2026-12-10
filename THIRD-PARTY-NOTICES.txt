@@ -121,20 +121,17 @@ in each of these directories:
 The runners' README.md lists imported files and Toolkit adaptations. The header
 of eng/devices/Run-PackagedAppAndWait.ps1 documents changes to that script.
 
-Existing assets requiring provenance review
--------------------------------------------
-The following entries record open questions for maintainers. Confirm the
-exact source, redistribution terms and any changes before treating these
-entries as verified attributions.
+.NET MAUI app template artwork
+-----------------------------
+Copyright (c) .NET Foundation and Contributors.
+MIT License. See eng/devices/LICENSE-dotnet-maui.txt for the upstream text.
 
-* Sample Resources/Raw/{AndroidVideo,AppleVideo,WindowsVideo}.mp4. The clips
-  were introduced in #667. Confirm the original publisher, any underlying
-  footage or audio, and the redistribution terms for each clip.
-* Sample Resources/Images/dotnet_bot.svg, Resources/Raw/dotnet_bot.png and
-  src/CommunityToolkit.Maui.UnitTests/Resources/dotnet-bot.png. Confirm the
-  exact upstream illustrations and any conversions or artwork changes.
-* Sample Resources/Embedded/{MCT,XCT}.png and the sample and device-test
-  Resources/{AppIcon,Splash} artwork. Confirm the sources and applicable
-  branding terms, including for the icon shipped in NuGet (build/nuget.png).
-* Sample Resources/Images/{avatar_icon,button,button_pressed,shield}.png.
-  Confirm the original artwork sources and any modifications.
+In samples/CommunityToolkit.Maui.Sample/Resources/ and
+src/CommunityToolkit.Maui.DeviceTests/Resources/, AppIcon/appicon.svg,
+AppIcon/appiconfg.svg and Splash/splash.svg match the .NET MAUI 11.0.10
+mobile template files byte for byte.
+https://github.com/dotnet/maui/tree/11.0.10/src/Templates/src/templates/maui-mobile/Resources
+
+The sample's Resources/Images/dotnet_bot.svg matches the .NET MAUI 7.0.101
+mobile template file byte for byte.
+https://github.com/dotnet/maui/blob/7.0.101/src/Templates/src/templates/maui-mobile/Resources/Images/dotnet_bot.svg

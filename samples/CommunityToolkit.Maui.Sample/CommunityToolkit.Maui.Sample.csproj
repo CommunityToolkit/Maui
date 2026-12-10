@@ -64,6 +64,7 @@
     <MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
 
     <MauiAsset Include="..\..\THIRD-PARTY-NOTICES.txt" LogicalName="THIRD-PARTY-NOTICES.txt" />
+    <MauiAsset Include="..\..\eng\devices\LICENSE-dotnet-maui.txt" LogicalName="LICENSE-dotnet-maui.txt" />
 
     <EmbeddedResource Include="Resources\Embedded\*" />
 
