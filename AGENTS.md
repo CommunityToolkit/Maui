@@ -28,6 +28,8 @@ Every change to the four packages must keep them fully trim-safe and NativeAOT-s
 
 ## Instructions
 
+* When adding, replacing or reviewing third-party assets, follow the [third-party asset review instructions](.github/instructions/third-party-assets.instructions.md).
+
 * [.github/copilot-instructions.md](.github/copilot-instructions.md): general rules for contributors and agents
 * [.github/instructions/trimming-aot.instructions.md](.github/instructions/trimming-aot.instructions.md): trimming and NativeAOT
 * [.github/instructions/codestyle.instructions.md](.github/instructions/codestyle.instructions.md): C# style
