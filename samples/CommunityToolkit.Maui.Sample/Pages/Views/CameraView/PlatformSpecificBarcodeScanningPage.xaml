@@ -11,7 +11,8 @@
 
     <Grid RowDefinitions="200,*,Auto,Auto" ColumnDefinitions="3*,*">
         <VerticalStackLayout Grid.ColumnSpan="2">
-            <Label Text="{Binding DetectedCode}" />
+            <Label Text="Point the camera at a QR code or barcode. The platform's own barcode scanner (Google ML Kit on Android, AVFoundation on iOS and Mac Catalyst, ZXing on Windows) reads it, then a popup shows the result to open or copy." TextColor="{StaticResource NormalLabelTextColor}" Margin="12,8" />
+            <Label Text="{Binding LastScannedText}" FontSize="12" Opacity="0.7" Margin="12,8" />
             <Label Text="{Binding ErrorMessage}" TextColor="Red" />
         </VerticalStackLayout>
 
