@@ -74,7 +74,7 @@
     <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="11.1.0" />
     <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="11.0.1" />
     <!-- Shared barcode scanning and the Windows frame reader sample. -->
-    <PackageReference Include="ZXing.Net" Version="0.16.10" />
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
   </ItemGroup>
 
   <ItemGroup>
