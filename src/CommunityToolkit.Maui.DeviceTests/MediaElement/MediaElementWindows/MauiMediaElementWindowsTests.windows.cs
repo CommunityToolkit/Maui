@@ -454,6 +454,12 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 		public Task WaitForPresenterAsync(Func<AppWindowPresenterKind, bool> predicate, string message) =>
 			AssertionExtensions.AssertEventually(() => predicate(appWindow.Presenter.Kind), 5000, 50, message);
 
+		public Task WaitForTheElementInThePopupAsync(string message) =>
+			AssertionExtensions.AssertEventually(() => view.Children.Count is 0 && Popup.IsOpen && Popup.Child is WinGrid popupGrid && popupGrid.Children.Contains(element), 5000, 50, message);
+
+		public Task WaitForTheElementInTheViewAsync(string message) =>
+			AssertionExtensions.AssertEventually(() => view.Children.Contains(element) && !Popup.IsOpen, 5000, 50, message);
+
 		// Once the template is applied, OnTemplateLoaded has subscribed MauiMediaElement to the template's own FullWindowButton
 		public async Task ShowTheFullWindowButtonAsync()
 		{
@@ -618,28 +624,39 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 		});
 	}
 
+	// A kiosk app, or an app with its own full-screen key, runs its window full screen: the button shows the element full screen in that window
+	// and takes it back out, and the window stays full screen because the app chose it.
+	// Catches: the click following the window instead of the element, which took the app out of full screen and left the element in the page.
 	[Fact]
-	public async Task LeavingAFullScreenTheButtonDidNotStartKeepsTheElementAndTheNavigationBar()
+	public async Task FullScreenClickInAWindowTheAppMadeFullScreenMovesOnlyTheElement()
 	{
 		await RunFullScreenScenarioAsync(async context =>
 		{
-			var windowedKind = context.AppWindow.Presenter.Kind;
 			Shell.SetNavBarIsVisible(context.Page, true);
 			context.AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
 			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
 
-			var failure = Record.Exception(context.Click);
+			context.Click();
 
-			Assert.Null(failure);
-			await context.WaitForPresenterAsync(kind => kind == windowedKind, "The window did not leave full screen.");
-			Assert.Same(context.Element, Assert.Single(context.View.Children));
-			Assert.True(Shell.GetNavBarIsVisible(context.Page));
+			await context.WaitForTheElementInThePopupAsync("The click did not show the element full screen.");
+			Assert.Same(context.Popup, Assert.Single(context.OpenPopups));
+			Assert.False(Shell.GetNavBarIsVisible(context.Page));
+			Assert.Equal(AppWindowPresenterKind.FullScreen, context.AppWindow.Presenter.Kind);
+
+			context.Click();
+
+			await context.WaitForTheElementInTheViewAsync("The second click did not take the element out of full screen.");
 			Assert.Empty(context.OpenPopups);
+			Assert.True(Shell.GetNavBarIsVisible(context.Page));
+			Assert.Equal(AppWindowPresenterKind.FullScreen, context.AppWindow.Presenter.Kind);
 		});
 	}
 
+	// The app can take its window out of full screen itself (its own Escape key) while the element is shown full screen: one click then takes the
+	// element out too, and the window stays as the app put it.
+	// Catches: the click following the window instead of the element, which put the window back in full screen and needed a second click.
 	[Fact]
-	public async Task ReenteringFullScreenAfterThePresenterWasResetKeepsThePopupAndRestoresTheNavigationBar()
+	public async Task FullScreenClickAfterTheAppRestoredTheWindowTakesTheElementOutOfFullScreen()
 	{
 		await RunFullScreenScenarioAsync(async context =>
 		{
@@ -650,19 +667,66 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 			context.AppWindow.SetPresenter(AppWindowPresenterKind.Default);
 			await context.WaitForPresenterAsync(kind => kind == windowedKind, "The window did not leave full screen.");
 
-			var failure = Record.Exception(context.Click);
+			context.Click();
 
-			Assert.Null(failure);
-			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen again.");
-			Assert.Same(context.Popup, Assert.Single(context.OpenPopups));
-			Assert.Contains(context.Element, Assert.IsType<WinGrid>(context.Popup.Child).Children);
+			await context.WaitForTheElementInTheViewAsync("One click did not take the element out of full screen.");
+			Assert.Empty(context.OpenPopups);
+			Assert.True(Shell.GetNavBarIsVisible(context.Page));
+			Assert.Equal(windowedKind, context.AppWindow.Presenter.Kind);
+		});
+	}
+
+	// A mini player (a compact overlay window) can show its video full screen too, and must be the same mini player again afterwards.
+	// Catches: leaving full screen always setting the default presenter, whatever presenter the window had, and restoring only the presenter's
+	// kind, which applies a compact overlay with the default size.
+	[Fact]
+	public async Task FullScreenClickRestoresTheCompactOverlayPresenterTheWindowHadBefore()
+	{
+		await RunFullScreenScenarioAsync(async context =>
+		{
+			var appPresenter = CompactOverlayPresenter.Create();
+			appPresenter.InitialSize = CompactOverlaySize.Large;
+			context.AppWindow.SetPresenter(appPresenter);
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.CompactOverlay, "The window did not become a compact overlay.");
 
 			context.Click();
 
-			await context.WaitForPresenterAsync(kind => kind == windowedKind, "The window did not leave full screen.");
-			Assert.True(Shell.GetNavBarIsVisible(context.Page));
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
+
+			context.Click();
+
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.CompactOverlay, "Leaving full screen did not make the window a compact overlay again.");
+			var restoredPresenter = Assert.IsType<CompactOverlayPresenter>(context.AppWindow.Presenter);
+			Assert.Equal(CompactOverlaySize.Large, restoredPresenter.InitialSize);
 			Assert.Same(context.Element, Assert.Single(context.View.Children));
-			Assert.Empty(context.OpenPopups);
+		});
+	}
+
+	// An app can apply its own presenter to its window, here one that the user cannot resize or maximize: once the element leaves full screen,
+	// the window must have that presenter again, with its settings.
+	// Catches: restoring only the presenter's kind, which applies the window's default presenter and drops the app's settings.
+	[Fact]
+	public async Task FullScreenClickRestoresThePresenterTheAppAppliedWithItsSettings()
+	{
+		await RunFullScreenScenarioAsync(async context =>
+		{
+			var appPresenter = OverlappedPresenter.Create();
+			appPresenter.IsResizable = false;
+			appPresenter.IsMaximizable = false;
+			context.AppWindow.SetPresenter(appPresenter);
+			var appliedPresenter = Assert.IsType<OverlappedPresenter>(context.AppWindow.Presenter);
+			Assert.False(appliedPresenter.IsResizable, "The app's presenter was not applied.");
+
+			context.Click();
+
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
+
+			context.Click();
+
+			await context.WaitForTheElementInTheViewAsync("The second click did not take the element out of full screen.");
+			var restoredPresenter = Assert.IsType<OverlappedPresenter>(context.AppWindow.Presenter);
+			Assert.False(restoredPresenter.IsResizable, "Leaving full screen did not restore the app's presenter: the window is resizable again.");
+			Assert.False(restoredPresenter.IsMaximizable, "Leaving full screen did not restore the app's presenter: the window can be maximized again.");
 		});
 	}
 
@@ -726,9 +790,9 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 		}));
 	}
 
-	// The window can leave full screen without the button (F11, the app), while the element stays shown full screen in its popup. The button
-	// then puts the window back in full screen and the element stays where it is: the button must keep offering to leave full screen.
-	// Catches: the button flipping its icon on every click, whatever the click did, so that it offered to enter a full screen the element was in.
+	// The app can take its window out of full screen itself (its own Escape key) while the element stays shown full screen in its popup. The
+	// button must keep offering to leave full screen, and one click must take the element out and leave the window as the app put it.
+	// Catches: the button flipping its icon on every click, and the click following the window, which put the window back in full screen.
 	[Fact]
 	public async Task FullScreenButtonOffersToLeaveFullScreenWhileTheElementIsShownFullScreen()
 	{
@@ -744,38 +808,38 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 
 			context.AppWindow.SetPresenter(AppWindowPresenterKind.Default);
 			await context.WaitForPresenterAsync(kind => kind == windowedKind, "The window did not leave full screen.");
-			context.AssertTheButtonOffersToLeaveFullScreen("Once the window left full screen without the button");
+			context.AssertTheButtonOffersToLeaveFullScreen("Once the app took the window out of full screen");
 
 			WinMediaAutomation.Invoke(context.Controls.FullScreenButton);
-			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "Clicking the FullWindowButton did not enter full screen again.");
-			Assert.Same(context.Popup, Assert.Single(context.OpenPopups));
-			context.AssertTheButtonOffersToLeaveFullScreen("Once the button put the window back in full screen");
-
-			WinMediaAutomation.Invoke(context.Controls.FullScreenButton);
-			await context.WaitForPresenterAsync(kind => kind == windowedKind, "Clicking the FullWindowButton again did not leave full screen.");
-			Assert.Same(context.Element, Assert.Single(context.View.Children));
+			await context.WaitForTheElementInTheViewAsync("One click of the FullWindowButton did not take the element out of full screen.");
+			Assert.Empty(context.OpenPopups);
+			Assert.Equal(windowedKind, context.AppWindow.Presenter.Kind);
 			context.AssertTheButtonOffersToEnterFullScreen("Once the element left full screen");
 		}));
 	}
 
-	// The window can enter full screen without the button (F11, the app). The button then only takes the window out of it: the element was
-	// never shown full screen, and the button must keep offering to enter full screen.
-	// Catches: the button flipping its icon on every click, so that it offered to leave a full screen the element was never shown in.
+	// A kiosk app, or an app with its own full-screen key, runs its window full screen while the element is in the page. The button must offer
+	// to show the element full screen, do it without touching the window, and then offer to leave.
+	// Catches: the click following the window, which took the app out of full screen and left the element in the page.
 	[Fact]
-	public async Task FullScreenButtonOffersToEnterFullScreenAfterItLeftAFullScreenItDidNotStart()
+	public async Task FullScreenButtonShowsTheElementFullScreenInAWindowTheAppMadeFullScreen()
 	{
 		await RunFullScreenScenarioAsync(context => RunAgainstTheRunnerPageAsync(async (_, _) =>
 		{
-			var windowedKind = context.AppWindow.Presenter.Kind;
 			await context.ShowTheFullWindowButtonAsync();
 			context.AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
 			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
-			context.AssertTheButtonOffersToEnterFullScreen("While the window is in a full screen the button did not start");
+			context.AssertTheButtonOffersToEnterFullScreen("While the app shows its window full screen");
 
 			WinMediaAutomation.Invoke(context.Controls.FullScreenButton);
-			await context.WaitForPresenterAsync(kind => kind == windowedKind, "Clicking the FullWindowButton did not leave full screen.");
-			Assert.Same(context.Element, Assert.Single(context.View.Children));
-			context.AssertTheButtonOffersToEnterFullScreen("Once the button took the window out of full screen");
+			await context.WaitForTheElementInThePopupAsync("Clicking the FullWindowButton did not show the element full screen.");
+			Assert.Equal(AppWindowPresenterKind.FullScreen, context.AppWindow.Presenter.Kind);
+			context.AssertTheButtonOffersToLeaveFullScreen("Once the element is shown full screen");
+
+			WinMediaAutomation.Invoke(context.Controls.FullScreenButton);
+			await context.WaitForTheElementInTheViewAsync("Clicking the FullWindowButton again did not take the element out of full screen.");
+			Assert.Equal(AppWindowPresenterKind.FullScreen, context.AppWindow.Presenter.Kind);
+			context.AssertTheButtonOffersToEnterFullScreen("Once the element left full screen");
 		}));
 	}
 }
