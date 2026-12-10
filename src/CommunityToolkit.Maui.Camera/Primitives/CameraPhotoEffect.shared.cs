@@ -18,7 +18,7 @@ public abstract class CameraPhotoEffect : BindableObject
 	/// </summary>
 	/// <param name="photo">The captured photo: an encoded image file (JPEG today; see <see cref="CameraPhoto.ContentType"/>) in
 	/// <see cref="CameraPhoto.Stream"/>, positioned at its start. It is borrowed: read it before the returned task completes, and don't dispose it.</param>
-	/// <param name="token">Canceled when the app cancels the capture. Pass it to the asynchronous calls you make; a canceled capture delivers no photo.</param>
+	/// <param name="token">Canceled when the app cancels the capture or the camera handler disconnects. Pass it to the asynchronous calls you make; a canceled capture delivers no photo.</param>
 	/// <returns>A readable stream with the encoded result, or <see cref="CameraPhoto.Stream"/> itself to deliver the photo unchanged.
 	/// The toolkit moves a seekable result to its start and delivers it to the app, which owns it from then on.
 	/// When you return a new stream, the toolkit disposes the input.</returns>
