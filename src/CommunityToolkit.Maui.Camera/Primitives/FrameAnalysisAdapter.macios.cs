@@ -19,21 +19,33 @@ sealed class FrameAnalysisAdapter : PlatformCameraScenario, IDisposable
 	{
 		this.processor = processor;
 		var requested = processor.FrameFormat;
+		if (requested is not (CameraFrameFormat.Gray8 or CameraFrameFormat.Bgra8888))
+		{
+			throw new ArgumentOutOfRangeException(nameof(processor), requested, $"Camera analysis does not support {requested}.");
+		}
+
+		output = new AVCaptureVideoDataOutput
+		{
+			AlwaysDiscardsLateVideoFrames = true
+		};
 		var pixelFormat = requested switch
 		{
-			CameraFrameFormat.Gray8 => CVPixelFormatType.CV420YpCbCr8BiPlanarVideoRange,
+			CameraFrameFormat.Gray8 => GetGrayscalePixelFormat(output),
 			CameraFrameFormat.Bgra8888 => CVPixelFormatType.CV32BGRA,
 			_ => throw new ArgumentOutOfRangeException(nameof(processor), requested, $"Camera analysis does not support {requested}.")
 		};
-		outputDelegate = new VideoDataOutputDelegate(processor, failureReporter, getHorizonLevelAngle, requested, pixelFormat, analysisQueue);
+		var isVideoRangeLuma = pixelFormat is CVPixelFormatType.CV420YpCbCr8BiPlanarVideoRange;
+		outputDelegate = new VideoDataOutputDelegate(processor, failureReporter, getHorizonLevelAngle, requested, pixelFormat, isVideoRangeLuma, analysisQueue);
 		using var format = NSNumber.FromUInt32((uint)pixelFormat);
 		using var settings = new NSDictionary(CVPixelBuffer.PixelFormatTypeKey, format);
-		output = new AVCaptureVideoDataOutput
-		{
-			AlwaysDiscardsLateVideoFrames = true,
-			WeakVideoSettings = settings
-		};
+		output.WeakVideoSettings = settings;
 	}
+
+	// Full range gives 0-255 brightness without a copy. Without it, the delegate expands the video range (16-235) while copying
+	static CVPixelFormatType GetGrayscalePixelFormat(AVCaptureVideoDataOutput output) =>
+		output.AvailableVideoCVPixelFormatTypes?.Contains(CVPixelFormatType.CV420YpCbCr8BiPlanarFullRange) is true
+			? CVPixelFormatType.CV420YpCbCr8BiPlanarFullRange
+			: CVPixelFormatType.CV420YpCbCr8BiPlanarVideoRange;
 
 	protected override AVCaptureOutput CreateCaptureOutput(PlatformCameraSession session) => output;
 
@@ -73,8 +85,12 @@ sealed class FrameAnalysisAdapter : PlatformCameraScenario, IDisposable
 		Func<int, int> getHorizonLevelAngle,
 		CameraFrameFormat format,
 		CVPixelFormatType pixelFormat,
+		bool isVideoRangeLuma,
 		DispatchQueue analysisQueue) : AVCaptureVideoDataOutputSampleBufferDelegate
 	{
+		// Grown to the largest luma plane, then reused. Analysis queue only
+		byte[] expandedLuma = [];
+
 		volatile bool stopped;
 		volatile PreviewFrameReceiver? previewFrameReceiver;
 
@@ -169,6 +185,12 @@ sealed class FrameAnalysisAdapter : PlatformCameraScenario, IDisposable
 					if (!stopped && address != 0 && stride >= rowBytes)
 					{
 						var pixels = new ReadOnlySpan<byte>((void*)address, checked((height - 1) * stride + rowBytes));
+						if (isVideoRangeLuma)
+						{
+							pixels = ExpandLumaToFullRange(pixels, height, stride, rowBytes);
+							stride = rowBytes;
+						}
+
 						var frame = new CameraFrame(pixels, width, height, format, stride)
 						{
 							Rotation = CameraFrame.GetFrameRotation(getHorizonLevelAngle(ConnectionAngle), ConnectionAngle),
@@ -191,6 +213,25 @@ sealed class FrameAnalysisAdapter : PlatformCameraScenario, IDisposable
 				image.Dispose();
 				Volatile.Write(ref isAnalysisQueued, 0);
 			}
+		}
+
+		// The camera's buffer is read-only and shared, so the expanded luma goes into the toolkit's own buffer
+		ReadOnlySpan<byte> ExpandLumaToFullRange(ReadOnlySpan<byte> source, int height, int stride, int rowBytes)
+		{
+			var length = checked(height * rowBytes);
+			if (expandedLuma.Length < length)
+			{
+				expandedLuma = new byte[length];
+			}
+
+			var destination = expandedLuma.AsSpan(0, length);
+			for (var row = 0; row < height; row++)
+			{
+				source.Slice(row * stride, rowBytes).CopyTo(destination.Slice(row * rowBytes, rowBytes));
+			}
+
+			VideoRangeLuma.ExpandToFullRange(destination);
+			return destination;
 		}
 
 		TimeSpan GetTimestamp(CMTime presentationTime, long receivedTimestamp)

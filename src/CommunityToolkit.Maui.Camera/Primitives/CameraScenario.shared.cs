@@ -19,7 +19,8 @@ namespace CommunityToolkit.Maui.Core;
 /// <see cref="OnAttached"/> and <see cref="OnDetached"/> run in pairs on the main thread, so set up per-session resources in the first and release them in the second.
 /// (A <see cref="PlatformCameraScenario"/> can also get an <see cref="OnDetached"/> call without <see cref="OnAttached"/>; see <see cref="OnDetached"/>.)
 /// The toolkit never disposes a scenario. If yours owns resources that outlive one session, release them yourself, for example by implementing <see cref="IDisposable"/>.</para>
-/// <para>Use one instance per <see cref="Views.CameraView"/> that runs at the same time. Reusing an instance on pages shown one after another is fine.</para>
+/// <para>Use one instance per <see cref="Views.CameraView"/> that runs at the same time. Another view can reuse an instance once the earlier view has stopped its preview or left the page; when a new page replaces the old one before the old one is gone, give each page its own instance.
+/// If a second running view uses an instance that another view still has attached, the second view raises <see cref="Views.CameraView.ErrorOccurred"/> with a <see cref="CameraScenarioException"/> and runs its preview without the scenario. The first view isn't affected.</para>
 /// <para>A scenario inherits the <see cref="BindableObject.BindingContext"/> of its view, so its bindable properties can bind to the page's view model.</para>
 /// <para>If the scenario can't be attached, or one of its methods throws, the preview keeps running and the view raises
 /// <see cref="Views.CameraView.ErrorOccurred"/> with a <see cref="CameraScenarioException"/>.</para>
@@ -28,6 +29,9 @@ public abstract class CameraScenario : BindableObject
 {
 	// Main thread only (the attach and detach paths), so a plain field is enough
 	bool isInSession;
+
+	// Interlocked, because two views on different threads can race to claim the same instance
+	object? owner;
 
 	private protected CameraScenario()
 	{
@@ -66,6 +70,19 @@ public abstract class CameraScenario : BindableObject
 	protected virtual void OnDetached()
 	{
 	}
+
+	// Taken right before the platform create method, so a second view is rejected before any scenario hook runs
+	internal void ClaimFor(object newOwner)
+	{
+		var currentOwner = Interlocked.CompareExchange(ref owner, newOwner, null);
+		if (currentOwner is not null && !ReferenceEquals(currentOwner, newOwner))
+		{
+			throw new CameraException("This CameraScenario is already attached to another CameraView. Use one instance per CameraView.");
+		}
+	}
+
+	// Only the owner releases, so the rejected view's cleanup can't free the first view's claim
+	internal void ReleaseClaim(object releasingOwner) => Interlocked.CompareExchange(ref owner, null, releasingOwner);
 
 	// Android and Apple managers call this right after the create method returned, so OnDetached runs even when the result couldn't be bound or added
 	internal void BeginSession() => isInSession = true;
