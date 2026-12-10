@@ -1715,13 +1715,13 @@ partial class CameraManager
 		}
 	}
 
-	sealed class ScreenRotationListener(Action onScreenChanged) : Object, Android.Hardware.Display.DisplayManager.IDisplayListener
+	sealed class ScreenRotationListener(Action handleScreenChange) : Object, Android.Hardware.Display.DisplayManager.IDisplayListener
 	{
 		public void OnDisplayAdded(int displayId)
 		{
 		}
 
-		public void OnDisplayChanged(int displayId) => onScreenChanged();
+		public void OnDisplayChanged(int displayId) => handleScreenChange();
 
 		public void OnDisplayRemoved(int displayId)
 		{
