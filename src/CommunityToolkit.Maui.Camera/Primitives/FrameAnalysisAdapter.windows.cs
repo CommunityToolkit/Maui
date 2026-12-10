@@ -151,7 +151,8 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 				return;
 			}
 
-			var isVideoRange = IsVideoRangeLuma(pixelFormat, GetNominalRange(frame));
+			// Only NV12 can be video range, so BGRA frames skip the per-frame WinRT property reads
+			var isVideoRange = pixelFormat is BitmapPixelFormat.Nv12 && IsVideoRangeLuma(pixelFormat, GetNominalRange(frame));
 			TryDeliverFrame(bitmap, sourceFormat, format, frameTimestamp, isVideoRange, ref grayscale, receiveFrame ??= ReceiveFrame, hasStopped ??= HasStopped);
 		}
 		catch (Exception exception)

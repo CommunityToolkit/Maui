@@ -63,7 +63,7 @@ public class CameraScenarioAppleTests : CameraHandlerTestBase
 			var expectedFormat = offersFullRange
 				? CVPixelFormatType.CV420YpCbCr8BiPlanarFullRange
 				: CVPixelFormatType.CV420YpCbCr8BiPlanarVideoRange;
-			Assert.Equal((uint)expectedFormat, requestedFormat);
+			AotSafeAssert.Equal<uint?>((uint)expectedFormat, requestedFormat);
 			DetachScenario(scope.Manager);
 		});
 	}
