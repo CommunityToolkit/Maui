@@ -37,14 +37,13 @@ When a feature needs a newer OS version than the library's minimum for that plat
 
 ## Instructions
 
-* When adding, replacing or reviewing third-party assets, follow the [third-party asset review instructions](.github/instructions/third-party-assets.instructions.md).
-
 * [.github/copilot-instructions.md](.github/copilot-instructions.md): general rules for contributors and agents
 * [.github/instructions/trimming-aot.instructions.md](.github/instructions/trimming-aot.instructions.md): trimming and NativeAOT
 * [.github/instructions/codestyle.instructions.md](.github/instructions/codestyle.instructions.md): C# style
 * [.github/instructions/async.instructions.md](.github/instructions/async.instructions.md): asynchronous code
 * [.github/instructions/culture.instructions.md](.github/instructions/culture.instructions.md): culture-safe code and Turkish tests
 * [.github/instructions/sample-pages.instructions.md](.github/instructions/sample-pages.instructions.md): Sample page headers
+* [.github/instructions/third-party-assets.instructions.md](.github/instructions/third-party-assets.instructions.md): adding, replacing or reviewing third-party assets
 * [.github/instructions/device-tests.instructions.md](.github/instructions/device-tests.instructions.md): device tests
 * [.github/instructions/mobile-memory-leaks.instructions.md](.github/instructions/mobile-memory-leaks.instructions.md): memory leaks on mobile
 * [.github/instructions/handler-lifecycle.instructions.md](.github/instructions/handler-lifecycle.instructions.md): handler lifecycle (`CreatePlatformView` runs once per handler)

@@ -91,12 +91,12 @@ In addition, we would want a new feature or change to be as clear as possible fo
 
 #### Third-party assets in the sample app
 
-The Toolkit uses the [MIT licence](LICENSE). Third-party fonts, images and media retain their own terms.
+The Toolkit uses the [MIT license](LICENSE). Third-party fonts, images and media retain their own terms.
 
-1. Verify that the upstream licence for the exact asset permits redistribution in the repository and sample app. Ask maintainers about unclear rights before merge.
-2. Add the asset path, upstream source, licence and any modifications to [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Preserve required licence text, copyright and attribution, including any applicable upstream NOTICE.
-3. Keep sample assets and dependencies in the sample project. Inspect the published sample for the required notices and tell reviewers where they appear. The sample bundles the root notices file and files under `Resources/Raw`.
-4. Follow the [.NET Foundation copyright guidance](https://github.com/dotnet-foundation/foundation/blob/master/guidance/copyright.md) and [Contribution License Agreement](https://dotnetfoundation.org/docs/default-source/default-document-library/contribution-license-agreement.pdf). In the PR description, include `Submission containing materials of a third party:` followed by the third parties, licences and known restrictions.
+1. Verify that the upstream license for the exact asset permits redistribution in the repository and sample app. Ask maintainers about unclear rights before merge.
+2. Add the asset path, upstream source, license and any modifications to [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Preserve required license text, copyright and attribution, including any applicable upstream NOTICE.
+3. Keep sample assets and dependencies in the sample project. For assets supplied by a package, pin the reviewed version and add it to the ignore list in [.github/dependabot.yml](.github/dependabot.yml) so updates receive a fresh license review.
+4. Follow the [.NET Foundation copyright guidance](https://github.com/dotnet-foundation/foundation/blob/master/guidance/copyright.md) and [Contribution License Agreement](https://dotnetfoundation.org/docs/default-source/default-document-library/contribution-license-agreement.pdf). In the PR description, include `Submission containing materials of a third party:` followed by the third parties, licenses and known restrictions.
 
 #### Sample pages
 
