@@ -202,4 +202,82 @@ public class CustomTransportControlsWindowsTests : WinMediaTestBase
 			Assert.Same(templateIcon, fixture.Controls.FullScreenButton.Icon);
 		});
 	}
+
+	// WinUI 3 compiles out its own naming of this button (DISABLE_FULL_WINDOW), so without the toolkit's name Narrator reads only "app bar button"
+	// and hovering shows no tooltip (#3499).
+	// Catches also: OnApplyTemplate calling UpdateFullScreenButtonIcon, which would replace the template's own icon.
+	[Fact]
+	public async Task ToolkitTemplateNamesTheFullWindowButtonForEnteringFullScreenAndKeepsItsIcon()
+	{
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var fixture = await CreateControlsAsync(LoadToolkitStyle);
+
+		await HostAsync(fixture.Element, async _ =>
+		{
+			await AssertionExtensions.AssertEventually(() => fixture.Controls.FullScreenButton.Name == "FullWindowButton", 5000, 50, "The FullWindowButton of the template was never picked up.");
+			var button = fixture.Controls.FullScreenButton;
+			var enterFullScreenText = CustomTransportControls.LoadEnterFullScreenText();
+
+			Assert.True(button.Icon is Microsoft.UI.Xaml.Controls.FontIcon { Name: "FullWindowSymbol", Glyph: "" }, "The template's own icon was replaced.");
+			Assert.Equal(enterFullScreenText, WinMediaAutomation.GetName(button));
+			Assert.Equal(enterFullScreenText, Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button));
+			Assert.Equal(enterFullScreenText, WinMediaAutomation.GetToolTipText(button));
+		});
+	}
+
+	[Fact]
+	public async Task UpdateFullScreenButtonIconNamesTheButtonForWhatItOffers()
+	{
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var fixture = await CreateControlsAsync(LoadToolkitStyle);
+
+		await HostAsync(fixture.Element, async _ =>
+		{
+			await AssertionExtensions.AssertEventually(() => fixture.Controls.FullScreenButton.Name == "FullWindowButton", 5000, 50, "The FullWindowButton of the template was never picked up.");
+			var button = fixture.Controls.FullScreenButton;
+			var enterFullScreenText = CustomTransportControls.LoadEnterFullScreenText();
+			var exitFullScreenText = CustomTransportControls.LoadExitFullScreenText();
+			Assert.NotEqual(enterFullScreenText, exitFullScreenText);
+
+			fixture.Controls.UpdateFullScreenButtonIcon(isElementShownFullScreen: true);
+			AssertTheButtonIsDescribedAs(exitFullScreenText);
+
+			// The name follows the state it is given: the same state twice keeps it
+			fixture.Controls.UpdateFullScreenButtonIcon(isElementShownFullScreen: true);
+			AssertTheButtonIsDescribedAs(exitFullScreenText);
+
+			fixture.Controls.UpdateFullScreenButtonIcon(isElementShownFullScreen: false);
+			AssertTheButtonIsDescribedAs(enterFullScreenText);
+
+			void AssertTheButtonIsDescribedAs(string description)
+			{
+				Assert.Equal(description, WinMediaAutomation.GetName(button));
+				Assert.Equal(description, Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button));
+				Assert.Equal(description, WinMediaAutomation.GetToolTipText(button));
+			}
+		});
+	}
+
+	// WinUI's own translations, from the Microsoft.ui.xaml.dll.mui files of the Windows App SDK. Running in both the packaged and the unpackaged app
+	// shows that both ship the files, and a Windows App SDK update that renumbers the strings fails here.
+	[Theory]
+	[InlineData("en-US", "Full Screen", "Exit Full Screen")]
+	[InlineData("tr-TR", "Tam Ekran", "Tam Ekrandan Çık")]
+	[InlineData("de-DE", "Vollbild", "Vollbildmodus beenden")]
+	public void FullScreenButtonTextsAreWinUIsTranslations(string languageName, string expectedEnterFullScreenText, string expectedExitFullScreenText)
+	{
+		Assert.Equal(expectedEnterFullScreenText, WinMediaUILanguages.LoadInLanguage(languageName, CustomTransportControls.LoadEnterFullScreenText));
+		Assert.Equal(expectedExitFullScreenText, WinMediaUILanguages.LoadInLanguage(languageName, CustomTransportControls.LoadExitFullScreenText));
+	}
+
+	[Fact]
+	public void LoadStringOrDefaultReturnsTheDefaultTextWhenTheModuleOrTheStringIsMissing()
+	{
+		Assert.Equal("Default", CustomTransportControls.LoadStringOrDefault("CommunityToolkit.Maui.NotLoaded.dll", 5275, "Default"));
+
+		// WinUI's string table has no string with this id
+		Assert.Equal("Default", CustomTransportControls.LoadStringOrDefault("Microsoft.ui.xaml.dll", ushort.MaxValue, "Default"));
+	}
 }
