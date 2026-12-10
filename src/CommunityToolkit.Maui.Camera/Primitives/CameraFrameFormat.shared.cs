@@ -14,10 +14,8 @@ public enum CameraFrameFormat
 	/// and <see cref="FrameAnalysisCameraScenario.FrameFormat"/> rejects it.</summary>
 	Unknown = 0,
 
-	/// <summary>Grayscale: one byte per pixel with its brightness (the luminance, or "Y", that cameras produce). Higher is brighter.</summary>
-	/// <remarks>The range depends on the source. Android, and frames the toolkit converts from color, use 0 for black to 255 for white.
-	/// iOS, Mac Catalyst, and Windows cameras that send NV12 frames typically use video range, about 16 for black to 235 for white.
-	/// Code that compares brightness to fixed thresholds should allow for both.</remarks>
+	/// <summary>Grayscale: one byte per pixel with its brightness (the luminance, or "Y", that cameras produce). 0 is black and 255 is white, on every platform.</summary>
+	/// <remarks>The toolkit expands frames from cameras that use the narrower video range (16 for black to 235 for white), so fixed brightness thresholds behave the same everywhere.</remarks>
 	Gray8 = 1,
 
 	/// <summary>Color: four bytes per pixel, in the order blue, green, red, alpha, each 0 to 255.</summary>
