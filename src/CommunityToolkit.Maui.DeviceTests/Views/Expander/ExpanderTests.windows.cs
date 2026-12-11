@@ -809,7 +809,7 @@ public partial class ExpanderTests
 			var native = Assert.IsType<WListView>(handler.PlatformView, exactMatch: false);
 			await WaitForRealizedItemsAsync(native, expanders, 3);
 			var expander = GetExpanderOfItem(native, expanders, 1);
-			var headerPlatformView = Assert.IsAssignableFrom<WFrameworkElement>(expander.Header.Handler?.PlatformView);
+			var headerPlatformView = Assert.IsType<WFrameworkElement>(expander.Header.Handler?.PlatformView, exactMatch: false);
 			var positionsAndHeaderCenters = new List<(Point? Position, Point HeaderCenter)>();
 			var resizeItem = expander.HandleHeaderTapped;
 			expander.HandleHeaderTapped = tappedEventArgs =>
@@ -951,10 +951,10 @@ public partial class ExpanderTests
 			message: $"The CollectionView never showed the realized Expander of item {index} at its top.");
 
 	static double GetItemHeight(WListViewBase native, int index) =>
-		Assert.IsAssignableFrom<WFrameworkElement>(native.ContainerFromIndex(index)).ActualHeight;
+		Assert.IsType<WFrameworkElement>(native.ContainerFromIndex(index), exactMatch: false).ActualHeight;
 
 	static double GetExpanderPlatformHeight(Expander expander) =>
-		Assert.IsAssignableFrom<WFrameworkElement>(expander.Handler?.PlatformView).ActualHeight;
+		Assert.IsType<WFrameworkElement>(expander.Handler?.PlatformView, exactMatch: false).ActualHeight;
 
 	static Task WaitForItemHeightsAsync(WListViewBase native, int count, Func<int, double> getExpectedHeight) =>
 		WaitForItemHeightsAsync(native, Enumerable.Range(0, count).ToArray(), getExpectedHeight);
@@ -986,8 +986,8 @@ public partial class ExpanderTests
 	{
 		for (var index = 0; index < count - 1; index++)
 		{
-			var expectedTopOfNextItem = GetTop(Assert.IsAssignableFrom<WFrameworkElement>(native.ContainerFromIndex(index)), native) + GetItemHeight(native, index);
-			var topOfNextItem = GetTop(Assert.IsAssignableFrom<WFrameworkElement>(native.ContainerFromIndex(index + 1)), native);
+			var expectedTopOfNextItem = GetTop(Assert.IsType<WFrameworkElement>(native.ContainerFromIndex(index), exactMatch: false), native) + GetItemHeight(native, index);
+			var topOfNextItem = GetTop(Assert.IsType<WFrameworkElement>(native.ContainerFromIndex(index + 1), exactMatch: false), native);
 			Assert.InRange(topOfNextItem, expectedTopOfNextItem - heightTolerance, expectedTopOfNextItem + heightTolerance);
 		}
 	}
