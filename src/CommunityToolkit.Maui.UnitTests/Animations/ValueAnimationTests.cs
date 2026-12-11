@@ -11,6 +11,7 @@ public class ValueAnimationTests : BaseTest
 	const double startHeight = 0;
 	const double targetHeight = 100;
 	const uint length = 320;
+	const double styleHeight = 7;
 	const double precision = 0.000001;
 	const int framesInsideTheLength = (int)(length / 16);
 	static readonly BindableProperty heightProperty = VisualElement.HeightRequestProperty;
@@ -77,6 +78,10 @@ public class ValueAnimationTests : BaseTest
 		Assert.Equal(0, rig.View.GetTickingAnimationCount());
 		Assert.Equal(framesAtTheEnd, frames.Count);
 		Assert.Empty(rig.EscapedExceptions);
+
+		// A Style ranks below a local value, so the end value holds only when the move left a local one, as .NET MAUI's own To methods do
+		rig.View.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = heightProperty, Value = styleHeight } } };
+		Assert.Equal(targetHeight, rig.View.HeightRequest);
 	}
 
 	[Theory]
@@ -114,7 +119,12 @@ public class ValueAnimationTests : BaseTest
 		var frames = RecordHeights(rig.View);
 		var curve = Enum.Parse<ValueAnimationCurve>(curveName);
 		var firstMove = StartMove(rig, curve: curve);
-		var continuationRan = firstMove.ContinueWith(_ => rig.View.HeightRequest = valueWrittenByTheContinuation, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+		var wasTheHandleHeldInTheContinuation = true;
+		var continuationRan = firstMove.ContinueWith(_ =>
+		{
+			wasTheHandleHeldInTheContinuation = rig.View.AnimationIsRunning(animationHandle);
+			rig.View.HeightRequest = valueWrittenByTheContinuation;
+		}, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 		rig.PumpUntil(() => rig.FrameCount >= 3);
 
 		var framesBeforeTheTakeover = frames.Count;
@@ -123,6 +133,7 @@ public class ValueAnimationTests : BaseTest
 
 		var framesOfTheSecondMove = frames.Skip(framesBeforeTheTakeover).ToList();
 		Assert.True(continuationRan.IsCompleted);
+		Assert.False(wasTheHandleHeldInTheContinuation, "The replaced move's continuation ran before .NET MAUI's abort returned");
 		Assert.Equal(valueWrittenByTheContinuation, framesOfTheSecondMove[0]);
 		Assert.All(framesOfTheSecondMove, frame => Assert.InRange(frame, valueWrittenByTheContinuation - precision, secondTarget + precision));
 		Assert.Equal(secondTarget, rig.View.HeightRequest);
