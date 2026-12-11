@@ -43,6 +43,10 @@ public partial class SegmentedControl : View, ISegmentedControl
 	// it again when it processes the notifications up to that number
 	int? notificationNumberReflectedBySelectedIndex;
 
+#if ANDROID
+	AppThemeChangedSubscription? appThemeChangedSubscription;
+#endif
+
 	/// <summary>
 	/// Occurs when <see cref="SelectedIndex"/> changes, whether the user selected a segment, the app set it, or a change of <see cref="Segments"/>
 	/// moved or removed the selected segment.
@@ -319,6 +323,55 @@ public partial class SegmentedControl : View, ISegmentedControl
 			Handler?.UpdateValue(nameof(ISegmentedControl.Segments));
 		}
 	}
+
+#if ANDROID
+	/// <inheritdoc/>
+	protected override void OnHandlerChanged()
+	{
+		base.OnHandlerChanged();
+
+		appThemeChangedSubscription?.Dispose();
+		appThemeChangedSubscription = Handler is SegmentedControlHandler ? new AppThemeChangedSubscription(this) : null;
+	}
+
+	// Only Application knows the app theme, and its RequestedThemeChanged holds handlers weakly, so this control keeps the subscription
+	// alive while the subscription holds the control weakly.
+	sealed class AppThemeChangedSubscription : IDisposable
+	{
+		readonly WeakReference<SegmentedControl> segmentedControlReference;
+		readonly Application? application = Application.Current;
+
+		public AppThemeChangedSubscription(SegmentedControl segmentedControl)
+		{
+			segmentedControlReference = new WeakReference<SegmentedControl>(segmentedControl);
+
+			if (application is not null)
+			{
+				application.RequestedThemeChanged += OnRequestedThemeChanged;
+			}
+		}
+
+		public void Dispose()
+		{
+			if (application is not null)
+			{
+				application.RequestedThemeChanged -= OnRequestedThemeChanged;
+			}
+		}
+
+		void OnRequestedThemeChanged(object? sender, AppThemeChangedEventArgs e)
+		{
+			if (segmentedControlReference.TryGetTarget(out var segmentedControl))
+			{
+				(segmentedControl.Handler as SegmentedControlHandler)?.OnAppThemeChanged();
+			}
+			else
+			{
+				Dispose();
+			}
+		}
+	}
+#endif
 
 	// One subscription for each collection, shared by the controls that show it. It numbers the notifications, so that a control can tell
 	// whether it has processed the one for which another control publishes its moved selection, even when the change doesn't change the labels
