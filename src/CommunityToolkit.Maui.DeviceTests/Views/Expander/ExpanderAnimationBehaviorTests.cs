@@ -313,7 +313,9 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	{
 		SetupBuilder();
 		const double expanderHeight = 300;
-		var expander = CreateExpander(direction);
+
+		// On Windows a Label's TextBlock is only as tall as its text, so a Border marks where the header's row ends
+		var expander = CreateExpander(direction, header: new Border { HeightRequest = headerHeight, Content = new Label { Text = "Header" } });
 		expander.HeightRequest = expanderHeight;
 		var rig = CreateRig(expander);
 
