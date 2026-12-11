@@ -7,6 +7,17 @@ namespace CommunityToolkit.Maui.Core.Handlers;
 /// <summary>
 /// Handler definition for the <see cref="ICameraView"/> implementation on each platform.
 /// </summary>
+/// <remarks>
+/// <para>To show the camera in a platform view that your app creates, set <c>CameraViewHandler.PlatformViewFactory</c>. The view stays your app's:
+/// when the handler disconnects, the toolkit releases the camera but doesn't dispose your view.</para>
+/// <list type="bullet">
+/// <item><description>Android: the <c>PreviewView</c> keeps what your app set on it, such as its scale type and implementation mode. One exception: while
+/// <see cref="Views.CameraView.PreviewEffect"/> is set, the toolkit switches it to <c>ImplementationMode.Compatible</c> and restores your mode when the preview session ends.</description></item>
+/// <item><description>iOS and Mac Catalyst: the toolkit adds its preview to your <c>UIView</c>, behind your subviews and sized to follow your view, and removes it when the handler disconnects.</description></item>
+/// <item><description>Windows: only a <c>MediaPlayerElement</c> can show the preview, and it keeps settings such as its <c>Stretch</c>.
+/// With any other element the camera works without a visible preview, and a warning is written to the trace output.</description></item>
+/// </list>
+/// </remarks>
 public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatformCameraPreviewView>, IDisposable
 {
 	/// <summary>
@@ -69,6 +80,11 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 	/// <summary>
 	/// Creates a platform-specific view that will be rendered on that platform.
 	/// </summary>
+	/// <remarks>
+	/// On Android 8.0 and 8.1 (API 26 and 27), the <c>PreviewView</c> that this method creates draws through a <c>TextureView</c>
+	/// (<c>ImplementationMode.Compatible</c>), because removing a <c>SurfaceView</c> preview there can crash the app. To use a <c>SurfaceView</c> there anyway,
+	/// return your own <c>PreviewView</c> from <c>CameraViewHandler.PlatformViewFactory</c>, which the handler then uses instead of this method.
+	/// </remarks>
 	protected override NativePlatformCameraPreviewView CreatePlatformView()
 	{
 		cameraManager = CreateCameraManager();
