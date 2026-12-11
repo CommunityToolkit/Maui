@@ -191,19 +191,19 @@ public class MediaElementTests : BaseViewTest
 	[Theory]
 	[InlineData(MediaElementScreenState.Default)]
 	[InlineData(MediaElementScreenState.FullScreen)]
-	public void FullScreenStateReportedAgainRaisesNoFullScreenStateChanged(MediaElementScreenState fullFullScreenState)
+	public void FullScreenStateReportedAgainRaisesNoFullScreenStateChanged(MediaElementScreenState reportedState)
 	{
 		// Arrange
 		MediaElement mediaElement = new();
 		List<FullScreenStateChangedEventArgs> raisedEvents = [];
-		((IMediaElement)mediaElement).ReportFullScreenState(fullFullScreenState);
+		((IMediaElement)mediaElement).ReportFullScreenState(reportedState);
 		mediaElement.FullScreenStateChanged += (_, e) => raisedEvents.Add(e);
 
 		// Act
-		((IMediaElement)mediaElement).ReportFullScreenState(fullFullScreenState);
+		((IMediaElement)mediaElement).ReportFullScreenState(reportedState);
 
 		// Assert
-		Assert.Equal(fullFullScreenState, mediaElement.FullScreenState);
+		Assert.Equal(reportedState, mediaElement.FullScreenState);
 		Assert.Empty(raisedEvents);
 	}
 
