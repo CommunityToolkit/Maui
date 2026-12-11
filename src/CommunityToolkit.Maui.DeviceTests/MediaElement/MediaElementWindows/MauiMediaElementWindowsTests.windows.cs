@@ -405,9 +405,9 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 		});
 	}
 
-	sealed class FullScreenContext(WinMediaView view, MediaPlayerElement element, ContentPage page, AppWindow appWindow, Microsoft.UI.Xaml.Window platformWindow)
+	sealed class FullScreenContext(MauiMediaElement view, MediaPlayerElement element, ContentPage page, AppWindow appWindow, Microsoft.UI.Xaml.Window platformWindow)
 	{
-		public WinMediaView View => view;
+		public MauiMediaElement View => view;
 
 		public MediaPlayerElement Element => element;
 
@@ -494,22 +494,22 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 		public void DisconnectHandler() => VirtualView = null;
 	}
 
-	async Task RunFullScreenScenarioAsync(Func<FullScreenContext, Task> scenario)
+	async Task RunFullScreenScenarioAsync(Func<FullScreenContext, Task> scenario, MediaElement? connectedMediaElement = null)
 	{
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
-		var fixture = await CreateViewAsync();
+		var (view, element) = await CreateFullScreenViewAsync(connectedMediaElement);
 		await InvokeOnMainThreadAsync(() =>
 		{
-			fixture.View.Width = 320;
-			fixture.View.Height = 180;
+			view.Width = 320;
+			view.Height = 180;
 		});
 
-		await HostAsync(fixture.View, async window =>
+		await HostAsync(view, async window =>
 		{
 			// MauiMediaElement toggles the window that hosts it, whichever window is in front, so the scenarios need not bring it to the front
 			var appWindow = window.AppWindow;
-			var context = new FullScreenContext(fixture.View, fixture.Element, new ContentPage(), appWindow, window);
+			var context = new FullScreenContext(view, element, new ContentPage(), appWindow, window);
 			try
 			{
 				await scenario(context);
@@ -520,6 +520,18 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 				context.Popup.IsOpen = false;
 			}
 		});
+	}
+
+	async Task<(MauiMediaElement View, MediaPlayerElement Element)> CreateFullScreenViewAsync(MediaElement? connectedMediaElement)
+	{
+		if (connectedMediaElement is MediaElement mediaElement)
+		{
+			var handler = await ConnectAsync(mediaElement);
+			return await InvokeOnMainThreadAsync(() => (handler.MauiView, handler.PlayerElement));
+		}
+
+		var fixture = await CreateViewAsync();
+		return (fixture.View, fixture.Element);
 	}
 
 	// The click runs against the real application, so the toolkit hides and restores the navigation bar of the runner's own page: its value is
@@ -589,6 +601,36 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 	}
 
 	// The element is in the second window, so the first window, whose page CurrentPage returns, keeps its navigation bar.
+	// The other full-screen tests click a bare view. This one goes through a connected handler to the MediaElement that apps subscribe to.
+	[Fact]
+	public async Task FullScreenClickChangesTheScreenStateOfTheMediaElementAndRaisesScreenStateChanged()
+	{
+		var mediaElement = NewMediaElement(view => view.ShouldShowPlaybackControls = true);
+		List<ScreenStateChangedEventArgs> screenStateChanges = [];
+		mediaElement.ScreenStateChanged += (_, e) => screenStateChanges.Add(e);
+
+		await RunFullScreenScenarioAsync(async context =>
+		{
+			var windowedKind = context.AppWindow.Presenter.Kind;
+
+			context.Click();
+
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
+			Assert.Equal(MediaElementScreenState.FullScreen, mediaElement.ScreenState);
+			var entered = Assert.Single(screenStateChanges);
+			Assert.Equal(MediaElementScreenState.Default, entered.PreviousState);
+			Assert.Equal(MediaElementScreenState.FullScreen, entered.NewState);
+
+			context.Click();
+
+			await context.WaitForPresenterAsync(kind => kind == windowedKind, "The window did not leave full screen.");
+			Assert.Equal(MediaElementScreenState.Default, mediaElement.ScreenState);
+			Assert.Equal(2, screenStateChanges.Count);
+			Assert.Equal(MediaElementScreenState.FullScreen, screenStateChanges[1].PreviousState);
+			Assert.Equal(MediaElementScreenState.Default, screenStateChanges[1].NewState);
+		}, connectedMediaElement: mediaElement);
+	}
+
 	[Fact]
 	public async Task FullScreenClickHidesTheNavigationBarOfThePageInTheElementsWindow()
 	{
