@@ -440,15 +440,15 @@ public partial class Expander : ContentView, IExpander
 	{
 		if (latestTransitionTask.IsCompleted)
 		{
-			ResizeItemsViewsAroundTheExpander();
+			ResizeItemsViewsAroundTheExpander(tappedEventArgs);
 		}
 		else
 		{
-			ResizeAfterTheLatestTransitionAsync(++latestResizeRequestNumber).SafeFireAndForget(static exception => Trace.WriteLine(exception));
+			ResizeAfterTheLatestTransitionAsync(++latestResizeRequestNumber, tappedEventArgs).SafeFireAndForget(static exception => Trace.WriteLine(exception));
 		}
 	}
 
-	async Task ResizeAfterTheLatestTransitionAsync(int resizeRequestNumber)
+	async Task ResizeAfterTheLatestTransitionAsync(int resizeRequestNumber, TappedEventArgs tappedEventArgs)
 	{
 		// A change made meanwhile, by a tap or a binding, moves the rows again, and a binding's change resizes nothing by itself.
 		// Forced to yield: a replaced transition completes inside the next one's start, before latestTransitionTask points at the next one
@@ -462,11 +462,11 @@ public partial class Expander : ContentView, IExpander
 
 		if (resizeRequestNumber == latestResizeRequestNumber)
 		{
-			ResizeItemsViewsAroundTheExpander();
+			ResizeItemsViewsAroundTheExpander(tappedEventArgs);
 		}
 	}
 
-	void ResizeItemsViewsAroundTheExpander()
+	void ResizeItemsViewsAroundTheExpander(TappedEventArgs tappedEventArgs)
 	{
 		ItemsViewResizeCount++;
 
@@ -476,6 +476,12 @@ public partial class Expander : ContentView, IExpander
 		}
 
 		Element element = this;
+#if WINDOWS
+		// The grid's items are as tall as the first one, so the rest height is measured after the latest transition, as in v17
+		var size = IsExpanded
+					? Measure(double.PositiveInfinity, double.PositiveInfinity)
+					: Header.Measure(double.PositiveInfinity, double.PositiveInfinity);
+#endif
 		while (element is not null)
 		{
 #if IOS || MACCATALYST
@@ -489,6 +495,11 @@ public partial class Expander : ContentView, IExpander
 			if (element.Parent is ListView listView && element is Cell cell)
 			{
 				cell.ForceUpdateSize();
+			}
+			else if (element is CollectionView collectionView)
+			{
+				var tapLocation = tappedEventArgs.GetPosition(collectionView);
+				ForceUpdateCellSize(collectionView, size, tapLocation);
 			}
 #endif
 
