@@ -148,7 +148,7 @@ public partial class Expander : ContentView, IExpander
 	/// </para>
 	/// <para>
 	/// For an activation without a tap, <see cref="TappedEventArgs.Parameter"/> is <see langword="null"/> and
-	/// <see cref="TappedEventArgs.GetPosition(Element)"/> returns <see langword="null"/>.
+	/// <see cref="TappedEventArgs.GetPosition(Element)"/> returns the center of the <see cref="Header"/> on Windows and <see langword="null"/> on the other platforms.
 	/// </para>
 	/// <para>
 	/// Warning: Overriding this <see cref="Action"/> may cause <see cref="Expander"/> to work improperly when placed inside a <see cref="ListView"/>.

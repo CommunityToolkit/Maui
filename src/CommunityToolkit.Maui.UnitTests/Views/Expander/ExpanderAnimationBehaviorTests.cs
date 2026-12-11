@@ -120,6 +120,7 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		Assert.NotEmpty(collapseFractions);
 		Assert.All(collapseFractions, fraction => Assert.InRange(fraction, 0, reachedFraction));
 		Assert.Equal(collapseFractions.OrderByDescending(static fraction => fraction), collapseFractions);
+		Assert.Contains(collapseFractions, fraction => fraction > 0 && fraction < reachedFraction);
 		Assert.Equal(0, collapseFractions[^1]);
 		Assert.False(rig.Expander.IsExpanded);
 		Assert.False(rig.Content.IsVisible);
@@ -145,6 +146,7 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		Assert.NotEmpty(expandFractions);
 		Assert.All(expandFractions, fraction => Assert.InRange(fraction, reachedFraction, 1));
 		Assert.Equal(expandFractions.OrderBy(static fraction => fraction), expandFractions);
+		Assert.Contains(expandFractions, fraction => fraction > reachedFraction && fraction < 1);
 		Assert.True(rig.Expander.IsExpanded);
 		Assert.True(rig.Content.IsVisible);
 		AssertTheGridIsAtRest(rig, expandedHeight);

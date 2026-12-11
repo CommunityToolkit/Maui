@@ -298,7 +298,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	{
 		SetupBuilder();
 
-		var references = await LeaveThePageMidRunAsync();
+		var references = await RemoveTheExpanderFromItsWindowMidRunAsync();
 
 		await VisualBehaviorHelpers.WaitForGCAsync(references);
 	}
@@ -520,7 +520,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 		Assert.True(IsDirectPlatformChild(expander.Content, grid), $"The content's platform view is not a child of the grid's platform view when {moment}.");
 	}
 
-	async Task<WeakReference[]> LeaveThePageMidRunAsync()
+	async Task<WeakReference[]> RemoveTheExpanderFromItsWindowMidRunAsync()
 	{
 		var expander = CreateExpander();
 		var behavior = expander.Behaviors.OfType<ExpanderAnimationBehavior>().Single();
@@ -541,8 +541,6 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 		return references;
 	}
 
-	// The only members that read the Expander's internals, so that a fork branch with an older library swaps just these
-	// library hooks begin
 	static VisualElement GetAnimatedView(Expander expander) => expander.ContentGrid;
 
 	static BindableProperty ShownFractionProperty => Expander.ExpanderLayout.ShownContentFractionProperty;
@@ -552,7 +550,6 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	static bool IsShownFractionUnset(Expander expander) => !expander.ContentGrid.IsSet(ShownFractionProperty);
 
 	static bool IsInTransition(Expander expander) => expander.ContentGrid.IsInTransition;
-	// library hooks end
 
 	static Grid GetGrid(Expander expander) => (Grid)((ContentView)expander).Content!;
 
@@ -659,19 +656,19 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 		return new BoxSample(GetPlatformRect(grid), GetPlatformClip(grid), GetPlatformRect(header), GetVisibleRect(header), GetPlatformRect(expander.Content), GetVisibleRect(expander.Content));
 	}
 
-	// Both platforms write the first fractions before they lay out the run, so a sample counts only after the first layout; the last ones are at its end
+	// The platform views show the latest layout, and every platform lays out a fraction only after it is written
 	static List<Sample<T>> GetMidRunSamples<T>(FractionSampler<T> sampler) =>
-		[.. sampler.Samples.Where(static sample => sample.IsAfterALayoutOfTheRun && sample.IsInTransition && sample.Fraction is > firstMidRunFraction and < lastMidRunFraction)];
+		[.. sampler.Samples.Where(static sample => sample.IsInTransition && sample.LaidOutFraction is > firstMidRunFraction and < lastMidRunFraction)];
 
 	static bool IsAbout(double actual, double expected) => Math.Abs(actual - expected) <= heightTolerance;
 
-	readonly record struct Sample<T>(double Fraction, bool IsInTransition, bool IsAfterALayoutOfTheRun, T Measure);
+	readonly record struct Sample<T>(double Fraction, bool IsInTransition, double LaidOutFraction, T Measure);
 
 	sealed record BoxSample(Rect Grid, Rect? GridClip, Rect Header, Rect? VisibleHeader, Rect Content, Rect? VisibleContent);
 
 	sealed record ExpanderRig(VerticalStackLayout Stack, Label Above, Expander Expander, Label Below);
 
-	sealed class ExpanderRow(int number, bool isOpen)
+	internal sealed class ExpanderRow(int number, bool isOpen)
 	{
 		public int Number { get; } = number;
 
@@ -686,7 +683,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 		readonly Func<T> measure;
 		readonly Grid grid;
 		bool hasWrittenAFraction;
-		bool isAfterALayoutOfTheRun;
+		double laidOutFraction = double.NaN;
 
 		public FractionSampler(Expander expander, Func<T> measure)
 		{
@@ -710,7 +707,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 		{
 			if (hasWrittenAFraction)
 			{
-				isAfterALayoutOfTheRun = true;
+				laidOutFraction = GetShownFraction(expander);
 			}
 		}
 
@@ -718,7 +715,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 		{
 			if (e.PropertyName == ShownFractionProperty.PropertyName)
 			{
-				Samples.Add(new Sample<T>(GetShownFraction(expander), IsInTransition(expander), isAfterALayoutOfTheRun, measure()));
+				Samples.Add(new Sample<T>(GetShownFraction(expander), IsInTransition(expander), laidOutFraction, measure()));
 				hasWrittenAFraction = true;
 			}
 		}

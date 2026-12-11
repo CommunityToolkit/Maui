@@ -10,7 +10,7 @@ namespace CommunityToolkit.Maui.Behaviors;
 /// <remarks>
 /// <para>
 /// The <see cref="Views.Expander.Content"/> keeps its full size while it is revealed or hidden: the <see cref="Views.Expander"/> grows or
-/// shrinks around it and cuts off what sticks out. Detaching it restores the previous ExpansionController, which is null by default, so changes are instant again.
+/// shrinks around it and cuts off what sticks out. Detaching it restores the previous <see cref="Views.Expander.ExpansionController"/>, which is <see langword="null"/> by default, so changes are instant again.
 /// </para>
 /// <para>
 /// Tapping again during an animation reverses it from the height it has reached. When the operating system turns animations off
