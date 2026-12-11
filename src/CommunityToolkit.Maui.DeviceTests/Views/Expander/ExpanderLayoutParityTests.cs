@@ -235,7 +235,7 @@ public class ExpanderLayoutParityTests : CommunityToolkitHandlerTestBase
 
 	public sealed record ParityPair(Expander Expander, View Header, View Content, ContentView ReferenceExpander, Grid ReferenceGrid, View ReferenceHeader, View ReferenceContent)
 	{
-		// Public API only, so that the same test compiles on the original PR head for the fail-first run
+		// Reaches the grid through public API, the way an app can
 		public View ExpanderLayoutGrid => (View)((ContentView)Expander).Content;
 	}
 }

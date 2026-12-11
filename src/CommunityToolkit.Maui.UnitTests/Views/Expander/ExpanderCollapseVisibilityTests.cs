@@ -127,6 +127,9 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 
 		var replacementContent = new FixedHeightView(ExpanderFrameRig.ContentHeight);
 		rig.Expander.Content = replacementContent;
+
+		Assert.False(rig.Content.IsVisible);
+
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();
 
