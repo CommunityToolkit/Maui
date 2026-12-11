@@ -398,8 +398,8 @@ sealed class AppleFakeTransitionCoordinator : IUIViewControllerTransitionCoordin
 	bool isCancelled;
 
 	/// <summary>
-	/// What AnimateAlongsideTransition answers: <see langword="false"/> when the animation block is not queued. As in UIKit, the completion still
-	/// runs when the transition ends.
+	/// What AnimateAlongsideTransition answers: <see langword="false"/> when the animation block is not queued. UIKit can still run the completion
+	/// then; this fake always does.
 	/// </summary>
 	public bool QueuesAnimations { get; set; } = true;
 

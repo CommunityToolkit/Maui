@@ -21,7 +21,7 @@ public partial class MediaManager : IDisposable
 	StreamAssetResourceLoader? streamResourceLoader;
 	CancellationTokenSource? playerItemCancellationTokenSource;
 
-	MediaManagerDelegate? fullScreenDelegate;
+	FullScreenPresentationDelegate? fullScreenDelegate;
 	float? previousSpeed;
 
 	// AVAudioSession is shared by the whole app, so only the last manager that activated it may deactivate it: deactivating it earlier would
@@ -106,12 +106,10 @@ public partial class MediaManager : IDisposable
 	{
 		ReleasePreviousPlayer();
 
-		// The view controller of an earlier call is not used anymore: its full screen transitions must not change the state of the MediaElement
-		PlayerViewController?.Delegate = null;
 		ReleaseFullScreenDelegate();
 
 		Player = new();
-		fullScreenDelegate = new MediaManagerDelegate();
+		fullScreenDelegate = new FullScreenPresentationDelegate();
 		fullScreenDelegate.ScreenStateChanged += OnScreenStateChanged;
 
 		PlayerViewController = new()
@@ -515,11 +513,11 @@ public partial class MediaManager : IDisposable
 			metaData?.Dispose();
 			metaData = null;
 
+			// Before the controller is disposed: the setter of a disposed wrapper silently does nothing
+			ReleaseFullScreenDelegate();
+
 			PlayerViewController?.Dispose();
 			PlayerViewController = null;
-
-			// After its view controller, which holds it as its delegate
-			ReleaseFullScreenDelegate();
 		}
 	}
 
@@ -1225,13 +1223,15 @@ public partial class MediaManager : IDisposable
 			return;
 		}
 
+		// The controller can outlive this manager, so it must not keep pointing at a disposed delegate
+		PlayerViewController?.Delegate = null;
 		fullScreenDelegate.ScreenStateChanged -= OnScreenStateChanged;
 		fullScreenDelegate.Dispose();
 		fullScreenDelegate = null;
 	}
 }
 
-sealed class MediaManagerDelegate : AVPlayerViewControllerDelegate
+sealed class FullScreenPresentationDelegate : AVPlayerViewControllerDelegate
 {
 	readonly WeakEventManager screenStateEventManager = new();
 
@@ -1247,12 +1247,11 @@ sealed class MediaManagerDelegate : AVPlayerViewControllerDelegate
 	public override void WillEndFullScreenPresentation(AVPlayerViewController playerViewController, IUIViewControllerTransitionCoordinator coordinator) =>
 		RaiseScreenStateChangedAfterTransition(coordinator, MediaElementScreenState.FullScreen, MediaElementScreenState.Default);
 
-	// AVKit calls the delegate before the transition runs, and the user can cancel an interactive one (a swipe down on the full screen player
-	// that is released early): the player then stays as it was, so the state only changes once the transition has ended without being cancelled
+	// AVKit calls these before the transition runs, and the user can cancel an interactive one (a swipe down released early), so the state
+	// changes only in the completion, when the transition wasn't cancelled. The bool only says whether the animation block was queued; Apple
+	// says the completion can still run when it is false.
 	void RaiseScreenStateChangedAfterTransition(IUIViewControllerTransitionCoordinator coordinator, MediaElementScreenState previousState, MediaElementScreenState newState)
 	{
-		// The completion runs once the transition has ended, also when AnimateAlongsideTransition answers false: that only says the animation
-		// block was not queued. Only the completion knows whether the transition was cancelled, so the state changes there alone.
 		coordinator.AnimateAlongsideTransition(static _ => { }, context =>
 		{
 			if (!context.IsCancelled)

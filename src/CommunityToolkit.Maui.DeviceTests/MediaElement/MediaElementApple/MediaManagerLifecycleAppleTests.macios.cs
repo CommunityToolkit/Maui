@@ -37,6 +37,27 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	// AVKit only calls the delegate methods the delegate answers: the other tests call the C# overrides directly, so only this proves AVKit can reach
+	// them, and that AVKit keeps the Picture in Picture and restore defaults it had before the toolkit set a delegate
+	[Fact]
+	public async Task FullScreenDelegateAnswersOnlyTheFullScreenPresentationSelectors()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			using var manager = CreateManager(CreateMediaElement());
+			var (_, controller) = manager.CreatePlatformView();
+			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
+
+			Assert.True(fullScreenDelegate.RespondsToSelector(new Selector("playerViewController:willBeginFullScreenPresentationWithAnimationCoordinator:")));
+			Assert.True(fullScreenDelegate.RespondsToSelector(new Selector("playerViewController:willEndFullScreenPresentationWithAnimationCoordinator:")));
+			Assert.False(fullScreenDelegate.RespondsToSelector(new Selector("playerViewControllerShouldAutomaticallyDismissAtPictureInPictureStart:")));
+			Assert.False(fullScreenDelegate.RespondsToSelector(new Selector("playerViewController:restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:")));
+			Assert.False(fullScreenDelegate.RespondsToSelector(new Selector("playerViewController:restoreUserInterfaceForFullScreenExitWithCompletionHandler:")));
+		});
+	}
+
 	// AVKit tells the delegate of the AVPlayerViewController about a full screen transition before the transition runs
 	[Fact]
 	public async Task FullScreenTransitionChangesTheScreenStateOfTheMediaElementOnceItHasEnded()
@@ -50,7 +71,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			mediaElement.ScreenStateChanged += (_, e) => screenStateChanges.Add(e);
 			using var manager = CreateManager(mediaElement);
 			var (_, controller) = manager.CreatePlatformView();
-			var fullScreenDelegate = Assert.IsType<MediaManagerDelegate>(controller.Delegate);
+			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
 			using var coordinator = new AppleFakeTransitionCoordinator();
 
 			fullScreenDelegate.WillBeginFullScreenPresentation(controller, coordinator);
@@ -86,7 +107,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			var mediaElement = CreateMediaElement();
 			using var manager = CreateManager(mediaElement);
 			var (_, controller) = manager.CreatePlatformView();
-			var fullScreenDelegate = Assert.IsType<MediaManagerDelegate>(controller.Delegate);
+			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
 			using var coordinator = new AppleFakeTransitionCoordinator();
 			if (isLeavingFullScreen)
 			{
@@ -115,8 +136,8 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	// AnimateAlongsideTransition answers false when it does not queue the animation block, but the completion still runs when the transition ends:
-	// the state changes then, and not at all for a cancelled transition
+	// AnimateAlongsideTransition answers false when it does not queue the animation block. UIKit can still run the completion then, so the state
+	// changes there, and not at all for a cancelled transition
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
@@ -131,7 +152,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			mediaElement.ScreenStateChanged += (_, e) => screenStateChanges.Add(e);
 			using var manager = CreateManager(mediaElement);
 			var (_, controller) = manager.CreatePlatformView();
-			var fullScreenDelegate = Assert.IsType<MediaManagerDelegate>(controller.Delegate);
+			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
 			using var coordinator = new AppleFakeTransitionCoordinator { QueuesAnimations = false };
 
 			fullScreenDelegate.WillBeginFullScreenPresentation(controller, coordinator);
@@ -154,9 +175,9 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 		await InvokeOnMainThreadAsync(() =>
 		{
 			var mediaElement = CreateMediaElement();
-			var manager = CreateManager(mediaElement);
+			using var manager = CreateManager(mediaElement);
 			var (_, controller) = manager.CreatePlatformView();
-			var fullScreenDelegate = Assert.IsType<MediaManagerDelegate>(controller.Delegate);
+			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
 			using var coordinator = new AppleFakeTransitionCoordinator();
 			fullScreenDelegate.WillBeginFullScreenPresentation(controller, coordinator);
 
@@ -181,22 +202,13 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			mediaElement.ScreenStateChanged += (_, e) => screenStateChanges.Add(e);
 			using var manager = CreateManager(mediaElement);
 
-			// Reading the weak Delegate property returns the delegate autoreleased, and this test runs in one turn of the main thread, whose pool
-			// would keep the native delegate alive after the manager disposed it: this pool lets go of it, so the native delegate is freed and its
-			// Handle cleared
-			AVKit.AVPlayerViewController firstController, secondController;
-			MediaManagerDelegate firstDelegate;
-			using (new NSAutoreleasePool())
-			{
-				(_, firstController) = manager.CreatePlatformView();
-				firstDelegate = Assert.IsType<MediaManagerDelegate>(firstController.Delegate);
+			var (_, firstController) = manager.CreatePlatformView();
+			var firstDelegate = Assert.IsType<FullScreenPresentationDelegate>(firstController.Delegate);
 
-				(_, secondController) = manager.CreatePlatformView();
-			}
+			var (_, secondController) = manager.CreatePlatformView();
 
 			Assert.Null(firstController.Delegate);
-			Assert.Equal(NativeHandle.Zero, firstDelegate.Handle);
-			var secondDelegate = Assert.IsType<MediaManagerDelegate>(secondController.Delegate);
+			var secondDelegate = Assert.IsType<FullScreenPresentationDelegate>(secondController.Delegate);
 			Assert.NotSame(firstDelegate, secondDelegate);
 
 			using var coordinator = new AppleFakeTransitionCoordinator();
@@ -205,6 +217,25 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 
 			Assert.Equal(MediaElementScreenState.Default, mediaElement.ScreenState);
 			Assert.Empty(screenStateChanges);
+		});
+	}
+
+	// The native controller holds its delegate weakly and can outlive the manager, for example while a presentation animation still runs
+	[Fact]
+	public async Task DisposeDetachesTheFullScreenDelegateFromAPlayerViewControllerThatOutlivesTheManager()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var manager = CreateManager(CreateMediaElement());
+			var (_, controller) = manager.CreatePlatformView();
+			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
+			using var nativeHolder = NSArray.FromNSObjects(controller, fullScreenDelegate);
+
+			manager.Dispose();
+
+			Assert.Null(nativeHolder.GetItem<AVKit.AVPlayerViewController>(0).Delegate);
 		});
 	}
 
