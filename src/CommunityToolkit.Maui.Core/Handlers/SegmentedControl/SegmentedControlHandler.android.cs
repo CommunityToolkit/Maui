@@ -129,7 +129,7 @@ public partial class SegmentedControlHandler
 
 		new Handler(mainLooper).Post(() =>
 		{
-			// The handler may have been disconnected before the posted update runs, and its platform view disposed with the app
+			// The handler may have been disconnected before the posted update runs, or its Java peer already disposed, as when the MauiApp that created it was disposed while the control stays alive
 			if (((IElementHandler)this).VirtualView is ISegmentedControl view && ((IElementHandler)this).PlatformView is MaterialButtonToggleGroup platformView && platformView.Handle != IntPtr.Zero)
 			{
 				updatePlatformView(view);

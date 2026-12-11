@@ -335,7 +335,8 @@ public partial class SegmentedControl : View, ISegmentedControl
 	}
 
 	// Android segments take the colors of the theme when they are created, and the Core handler can't see the app's theme, which only
-	// Application knows. Application is a static root, so it only holds this subscription, which holds the control weakly.
+	// Application knows. Application's RequestedThemeChanged holds its handlers weakly, so appThemeChangedSubscription keeps this alive;
+	// the subscription holds the control weakly, so the app-wide event can never keep the control alive.
 	sealed class AppThemeChangedSubscription : IDisposable
 	{
 		readonly WeakReference<SegmentedControl> segmentedControlReference;
