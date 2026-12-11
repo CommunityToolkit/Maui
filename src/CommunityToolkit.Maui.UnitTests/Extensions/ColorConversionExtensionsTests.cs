@@ -1144,13 +1144,6 @@ public class ColorConversionExtensionsTests : BaseTest
 		CultureInfo.CurrentUICulture = culture;
 	}
 
-	sealed class CultureWithBracketingFormatter(string name) : CultureInfo(name, useUserOverride: false), ICustomFormatter
-	{
-		public override object? GetFormat(Type? formatType) => formatType == typeof(ICustomFormatter) ? this : base.GetFormat(formatType);
-
-		public string Format(string? format, object? arg, IFormatProvider? formatProvider) => FormattableString.Invariant($"[{arg}]");
-	}
-
 	public class ColorTestDefinition
 	{
 		internal ColorTestDefinition(float r, float g, float b, float a,
@@ -1232,5 +1225,12 @@ public class ColorConversionExtensionsTests : BaseTest
 		internal string ExpectedHslString { get; }
 		internal string ExpectedHslaString { get; }
 		internal double ExpectedDegreeHue { get; }
+	}
+
+	sealed class CultureWithBracketingFormatter(string name) : CultureInfo(name, useUserOverride: false), ICustomFormatter
+	{
+		public override object? GetFormat(Type? formatType) => formatType == typeof(ICustomFormatter) ? this : base.GetFormat(formatType);
+
+		public string Format(string? format, object? arg, IFormatProvider? formatProvider) => FormattableString.Invariant($"[{arg}]");
 	}
 }
