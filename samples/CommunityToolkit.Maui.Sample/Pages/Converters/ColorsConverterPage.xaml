@@ -42,7 +42,7 @@
     <pages:BasePage.Content>
         <ScrollView>
             <VerticalStackLayout x:DataType="{x:Type BoxView}" Spacing="10">
-                <Label Text="Pick a color to see what each color converter returns: RGB, RGBA, hex, CMYK and HSL strings, single channel values, and the text, grayscale and inverse colors. The two HSLa lines compare your device's language with the culture-invariant format." TextColor="{StaticResource NormalLabelTextColor}" />
+                <Label Text="Pick a color to see what each color converter returns: RGB, RGBA, hex, CMYK and HSL strings, single channel values, and the black-or-white, text, grayscale and inverse colors. The two HSLa lines compare your device's language with the culture-invariant format." TextColor="{StaticResource NormalLabelTextColor}" />
                 <Picker x:Name="Picker" SelectedIndexChanged="HandleSelectedIndexChanged"/>
 
                 <BoxView x:Name="BoxView" HeightRequest="100" BackgroundColor="White" />
