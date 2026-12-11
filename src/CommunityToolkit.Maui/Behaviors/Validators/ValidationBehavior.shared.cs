@@ -125,7 +125,8 @@ public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, 
 	/// </summary>
 	/// <remarks>
 	/// A name that matches a <see cref="BindableProperty"/> on the view (for example <c>Text</c>, <c>IsChecked</c> or <c>SelectedItem</c>) is safe to use with trimming and NativeAOT.
-	/// To validate any other property, set this property to <see langword="null"/> first, then bind <see cref="Value"/> with a compiled binding, which the behavior leaves untouched.
+	/// A name matches when the view's class or a base class, including your own view classes, has a <see langword="public"/> <see langword="static"/> <see cref="BindableProperty"/> field named <c>&lt;Name&gt;Property</c>, such as <c>TextProperty</c> for <c>Text</c>. An <see langword="internal"/> field, or a field with another name, does not match.
+	/// To validate any other property, set this property to <see langword="null"/> first (<c>{x:Null}</c> in XAML), then bind <see cref="Value"/> with a compiled binding, which the behavior leaves untouched.
 	/// Any other non-empty name (a CLR property, a dotted path, a typo) throws an <see cref="ArgumentException"/> when the behavior attaches, or when the name changes while attached (a trace warning instead when exceptions in behaviors are suppressed).
 	/// Exception: while the name has its default (<see cref="DefaultValuePropertyName"/>, set or not), for example before a binding on it delivers or after it loses its value, a view without that BindableProperty only gets a trace warning and <see cref="Value"/> stays unbound until the name changes.
 	/// </remarks>

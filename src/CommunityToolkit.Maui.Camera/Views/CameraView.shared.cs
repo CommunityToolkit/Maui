@@ -159,6 +159,8 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// connection reported, and the failures of <see cref="StartCameraPreviewCommand"/> and <see cref="StopCameraPreviewCommand"/>, which
 	/// let no exception escape. A start that <see cref="StopCameraPreview"/> cancels before the preview started is not a failure and is not
 	/// reported.
+	/// On Android, it also reports a failure to switch the camera back to taking photos at the end of <see cref="StopVideoRecording(CancellationToken)"/>,
+	/// whether or not the video could be saved.
 	/// It also reports an exception that a <see cref="MediaCaptureFailed"/> handler throws, with the exception of the handler. An exception that an
 	/// <see cref="ErrorOccurred"/> handler throws while it reports that is written to <see cref="System.Diagnostics.Trace"/> and ignored; handlers that
 	/// subscribed after the one that threw are not called for that report.

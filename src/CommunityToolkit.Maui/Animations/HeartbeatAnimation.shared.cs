@@ -6,7 +6,7 @@ namespace CommunityToolkit.Maui.Animations;
 /// Animation that scales the supplied view up and back twice in a row, like a double heartbeat.
 /// </summary>
 /// <remarks>
-/// The view beats relative to its original scale over <see cref="BaseAnimation{TAnimatable}.Length"/>, and then returns to it.
+/// The view beats relative to its original scale over <see cref="BaseAnimation{TAnimatable}.Length"/> (default: 900 milliseconds), and then returns to it.
 /// Starting it stops a running .NET MAUI ScaleToAsync or <see cref="ScaleAnimation"/>.
 /// A <see cref="ScaleAnimation"/> or your own ScaleToAsync that starts while it runs stops this animation.
 /// A view plays only one of <see cref="BounceAnimation"/>, <see cref="HeartbeatAnimation"/>, <see cref="RubberBandAnimation"/>, <see cref="ShakeAnimation"/>, <see cref="SwingAnimation"/>, <see cref="TadaAnimation"/> and <see cref="WobbleAnimation"/> at a time.
@@ -29,6 +29,8 @@ public partial class HeartbeatAnimation() : BaseAnimation(HeartbeatAnimationDefa
 	/// </summary>
 	/// <remarks>
 	/// Must be a finite number; assigning NaN or an infinity is ignored.
+	/// The default is 1.3, which grows the view to 130% of its original scale.
+	/// Unlike <see cref="ScaleAnimation.Scale"/>, which is an absolute scale, this is a factor of the view's original scale.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWay, ValidateValueMethodName = nameof(IsFinite))]
 	public partial double MaximumScale { get; set; } = HeartbeatAnimationDefaults.MaximumScale;
