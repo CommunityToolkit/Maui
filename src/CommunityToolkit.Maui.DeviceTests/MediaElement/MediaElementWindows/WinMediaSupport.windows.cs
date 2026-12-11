@@ -164,11 +164,14 @@ static class WinMediaSeeks
 }
 
 /// <summary>
-/// MauiMediaElement toggles the window that hosts the element and falls back to GetForegroundWindow when it cannot resolve that window, so the
-/// full-screen tests bring their own window to the front first (Windows may refuse; the tests then skip visibly).
+/// MauiMediaElement toggles the window that hosts the element, whichever window is in front. A test that checks this puts another window in
+/// front first (Windows may refuse; the test then skips visibly).
 /// </summary>
 static class WinMediaWindowing
 {
+	[DllImport("user32.dll")]
+	static extern IntPtr GetForegroundWindow();
+
 	[DllImport("user32.dll")]
 	[return: MarshalAs(UnmanagedType.Bool)]
 	static extern bool SetForegroundWindow(IntPtr hWnd);
@@ -185,12 +188,14 @@ static class WinMediaWindowing
 
 	public static IntPtr GetHandle(Microsoft.UI.Xaml.Window window) => WinRT.Interop.WindowNative.GetWindowHandle(window);
 
+	static IntPtr? FindForegroundWindow() => GetForegroundWindow() is var handle && handle != IntPtr.Zero ? handle : null;
+
 	/// <summary>Call it on the thread of the window.</summary>
 	public static async Task<bool> TryBringToForegroundAsync(IntPtr handle)
 	{
 		for (var attempt = 0; attempt < 20; attempt++)
 		{
-			var foreground = Maui.Core.Views.MauiMediaElement.TryGetForegroundWindow();
+			var foreground = FindForegroundWindow();
 			if (foreground == handle)
 			{
 				return true;
@@ -217,12 +222,12 @@ static class WinMediaWindowing
 			await Task.Delay(100);
 		}
 
-		return Maui.Core.Views.MauiMediaElement.TryGetForegroundWindow() == handle;
+		return FindForegroundWindow() == handle;
 	}
 
 	public static string DescribeForegroundWindow()
 	{
-		if (Maui.Core.Views.MauiMediaElement.TryGetForegroundWindow() is not IntPtr foreground)
+		if (FindForegroundWindow() is not IntPtr foreground)
 		{
 			return "there is no foreground window";
 		}
