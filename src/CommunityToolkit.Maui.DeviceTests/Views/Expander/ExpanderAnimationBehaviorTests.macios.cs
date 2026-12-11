@@ -68,14 +68,26 @@ public partial class ExpanderAnimationBehaviorTests
 			// The Expander walks up its parents to the ListView that a row would sit in. The table here has no rows, so the Expander is hosted on screen and only its parent is the ListView
 			expander.Parent = listView;
 
+			using var sampler = new FractionSampler<int>(expander, () => table.ReloadCount);
 			var reloadCountAtTheSecondTap = 0;
+			var samplesBeforeTheSecondTap = 0;
 			var runTask = await StartTransitionAndActMidRunAsync(expander, () =>
 			{
 				reloadCountAtTheSecondTap = table.ReloadCount;
+				samplesBeforeTheSecondTap = sampler.Samples.Count;
 				Tap(expander);
 				AotSafeAssert.Equal(reloadCountAtTheSecondTap, table.ReloadCount);
 			});
 			await runTask.WaitAsync(waitTimeout);
+
+			// A table reloaded mid-run sizes the row at a height the Expander is about to leave
+			var samplesOfTheLastTransition = sampler.Samples.Skip(samplesBeforeTheSecondTap).Where(static sample => sample.IsInTransition).ToList();
+			AotSafeAssert.NotEmpty(samplesOfTheLastTransition);
+
+			foreach (var sample in samplesOfTheLastTransition)
+			{
+				Assert.False(sample.Measure > reloadCountAtTheSecondTap, $"The table was reloaded {sample.Measure - reloadCountAtTheSecondTap} times while the last transition still ran, at a shown fraction of {sample.Fraction}.");
+			}
 
 			await AssertionExtensions.AssertEventually(() => table.ReloadCount == reloadCountAtTheSecondTap + 1, timeout: layoutTimeout, message: $"The table was reloaded {table.ReloadCount - reloadCountAtTheSecondTap} times after the last transition instead of once.");
 			await WaitForTickerFramesAsync(GetGrid(expander));
