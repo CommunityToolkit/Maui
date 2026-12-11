@@ -165,6 +165,8 @@ public partial class SegmentedControlHandler : ViewHandler<ISegmentedControl, Pl
 #endif
 	}
 
+	internal void OnAppThemeChanged() => UpdateAppTheme();
+
 	// A new Segments collection replaces the segments without collection changes, so the changes of the previous collection no longer apply
 	internal void RecordSegmentsReplacement()
 	{
@@ -190,6 +192,8 @@ public partial class SegmentedControlHandler : ViewHandler<ISegmentedControl, Pl
 	partial void UpdateSelectedIndex(ISegmentedControl view);
 
 	partial void UpdateColors(ISegmentedControl view);
+
+	partial void UpdateAppTheme();
 
 	partial void UpdateIsEnabled(ISegmentedControl view);
 }
