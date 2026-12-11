@@ -1,5 +1,4 @@
 #pragma warning disable CS0618 // ListView and ViewCell are obsolete, but Expander still supports them in a ListView
-using System.Reflection;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Maui.Handlers;
@@ -15,7 +14,6 @@ using WFocusState = Microsoft.UI.Xaml.FocusState;
 using WFrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
 using WGrid = Microsoft.UI.Xaml.Controls.Grid;
 using WGridView = Microsoft.UI.Xaml.Controls.GridView;
-using WGridViewItem = Microsoft.UI.Xaml.Controls.GridViewItem;
 using WListView = Microsoft.UI.Xaml.Controls.ListView;
 using WListViewBase = Microsoft.UI.Xaml.Controls.ListViewBase;
 using WListViewItem = Microsoft.UI.Xaml.Controls.ListViewItem;
@@ -30,6 +28,9 @@ public partial class ExpanderTests
 {
 	const double collectionViewWidth = 400;
 	const double collectionViewHeight = 400;
+	const double collapsedItemHeight = headerHeight;
+	const double expandedItemHeight = headerHeight + contentHeight;
+	const double heightTolerance = 1;
 
 	static readonly TimeSpan windowsLayoutTimeout = TimeSpan.FromSeconds(5);
 
@@ -81,62 +82,39 @@ public partial class ExpanderTests
 		});
 	}
 
-	[Fact]
-	public async Task HeaderTapInsideACollectionViewResizesOnlyTheItemContainerThatWasTapped()
+	[Theory]
+	[InlineData(0)]
+	[InlineData(3)]
+	public async Task HeaderTapInACollectionViewGrowsTheTappedItemAndShrinksItBack(int tappedItem)
 	{
 		SetupBuilder();
-		var (collectionView, expanders) = CreateCollectionView(new LinearItemsLayout(ItemsLayoutOrientation.Vertical), itemCount: 4);
+		const int itemCount = 4;
+		var (collectionView, expanders) = CreateCollectionView(new LinearItemsLayout(ItemsLayoutOrientation.Vertical), itemCount);
 
 		await AttachAndRun(collectionView, async handler =>
 		{
 			var native = Assert.IsType<WListView>(handler.PlatformView, exactMatch: false);
-			await WaitForRealizedItemsAsync(native, expanders, 4);
-			var heightsBefore = Enumerable.Range(0, 4).Select(index => GetItemContainer(native, index).Height).ToArray();
-			var tapY = GetItemContainer(native, 0).ActualHeight + GetItemContainer(native, 1).ActualHeight / 2;
-			var expander = GetExpanderOfItem(native, expanders, 1);
+			await WaitForRealizedItemsAsync(native, expanders, itemCount);
+			var expander = GetExpanderOfItem(native, expanders, tappedItem);
 
-			expander.HandleHeaderTap(new PositionedTappedEventArgs(new Point(10, tapY)));
+			expander.HandleHeaderTap(new TappedEventArgs(null));
 
 			Assert.True(expander.IsExpanded);
-			var expandedHeight = expander.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
-			Assert.True(expandedHeight >= headerHeight + contentHeight - 1, $"The expanded Expander should measure at least header + content but measured {expandedHeight}.");
-			Assert.Equal(expandedHeight, GetItemContainer(native, 1).Height, precision: 1);
-			Assert.Equal(heightsBefore[0], GetItemContainer(native, 0).Height);
-			Assert.Equal(heightsBefore[2], GetItemContainer(native, 2).Height);
-			Assert.Equal(heightsBefore[3], GetItemContainer(native, 3).Height);
-		});
-	}
+			await WaitForItemHeightsAsync(native, itemCount, index => index == tappedItem ? expandedItemHeight : collapsedItemHeight);
+			AssertItemsAreStackedWithoutGaps(native, itemCount);
 
-	[Fact]
-	public async Task HeaderTapOnAnExpandedExpanderInACollectionViewShrinksItsContainerToTheHeader()
-	{
-		SetupBuilder();
-		var (collectionView, expanders) = CreateCollectionView(new LinearItemsLayout(ItemsLayoutOrientation.Vertical), itemCount: 3);
-
-		await AttachAndRun(collectionView, async handler =>
-		{
-			var native = Assert.IsType<WListView>(handler.PlatformView, exactMatch: false);
-			await WaitForRealizedItemsAsync(native, expanders, 3);
-			var expander = GetExpanderOfItem(native, expanders, 0);
-			var tapY = GetItemContainer(native, 0).ActualHeight / 2;
-
-			expander.HandleHeaderTap(new PositionedTappedEventArgs(new Point(10, tapY)));
-			Assert.True(expander.IsExpanded);
-			Assert.True(GetItemContainer(native, 0).Height >= headerHeight + contentHeight - 1);
-
-			// The container is as tall as the expanded Expander now, so the same tap position still hits it.
-			expander.HandleHeaderTap(new PositionedTappedEventArgs(new Point(10, tapY)));
+			expander.HandleHeaderTap(new TappedEventArgs(null));
 
 			Assert.False(expander.IsExpanded);
-			Assert.Equal(expander.Header.Measure(double.PositiveInfinity, double.PositiveInfinity).Height, GetItemContainer(native, 0).Height, precision: 1);
-			Assert.Equal(headerHeight, GetItemContainer(native, 0).Height, precision: 1);
+			await WaitForItemHeightsAsync(native, itemCount, _ => collapsedItemHeight);
+			AssertItemsAreStackedWithoutGaps(native, itemCount);
 		});
 	}
 
 	[Theory]
 	[InlineData(-1.0)]
 	[InlineData(100000.0)]
-	public async Task HeaderTapAwayFromEveryItemOfACollectionViewResizesNoContainer(double tapY)
+	public async Task HeaderTapAtAnyPositionInACollectionViewGrowsTheItemOfTheTappedExpander(double tapY)
 	{
 		SetupBuilder();
 		var (collectionView, expanders) = CreateCollectionView(new LinearItemsLayout(ItemsLayoutOrientation.Vertical), itemCount: 3);
@@ -145,16 +123,15 @@ public partial class ExpanderTests
 		{
 			var native = Assert.IsType<WListView>(handler.PlatformView, exactMatch: false);
 			await WaitForRealizedItemsAsync(native, expanders, 3);
-			var heightsBefore = Enumerable.Range(0, 3).Select(index => GetItemContainer(native, index).Height).ToArray();
 
 			GetExpanderOfItem(native, expanders, 1).HandleHeaderTap(new PositionedTappedEventArgs(new Point(10, tapY)));
 
-			Assert.Equal(heightsBefore, Enumerable.Range(0, 3).Select(index => GetItemContainer(native, index).Height));
+			await WaitForItemHeightsAsync(native, 3, index => index == 1 ? expandedItemHeight : collapsedItemHeight);
 		});
 	}
 
 	[Fact]
-	public async Task HeaderTapWithoutAPositionInACollectionViewResizesNoContainer()
+	public async Task HeaderTapWithoutAPositionInACollectionViewGrowsTheItemOfTheTappedExpander()
 	{
 		SetupBuilder();
 		var (collectionView, expanders) = CreateCollectionView(new LinearItemsLayout(ItemsLayoutOrientation.Vertical), itemCount: 3);
@@ -163,20 +140,17 @@ public partial class ExpanderTests
 		{
 			var native = Assert.IsType<WListView>(handler.PlatformView, exactMatch: false);
 			await WaitForRealizedItemsAsync(native, expanders, 3);
-			var heightsBefore = Enumerable.Range(0, 3).Select(index => GetItemContainer(native, index).Height).ToArray();
-			var expander = GetExpanderOfItem(native, expanders, 1);
-
 			var args = new TappedEventArgs(null);
 			Assert.Null(args.GetPosition(collectionView));
-			expander.HandleHeaderTap(args);
 
-			Assert.True(expander.IsExpanded);
-			Assert.Equal(heightsBefore, Enumerable.Range(0, 3).Select(index => GetItemContainer(native, index).Height));
+			GetExpanderOfItem(native, expanders, 1).HandleHeaderTap(args);
+
+			await WaitForItemHeightsAsync(native, 3, index => index == 1 ? expandedItemHeight : collapsedItemHeight);
 		});
 	}
 
 	[Fact]
-	public async Task HeaderTapInACollectionViewSkipsItemsThatAreNotRealized()
+	public async Task HeaderTapInACollectionViewOfManyItemsGrowsTheTappedItemWhileTheOthersAreNotRealized()
 	{
 		SetupBuilder();
 		const int itemCount = 200;
@@ -188,23 +162,16 @@ public partial class ExpanderTests
 			await WaitForRealizedItemsAsync(native, expanders, 3);
 			Assert.Equal(itemCount, native.Items.Count);
 			Assert.Null(native.ContainerFromIndex(itemCount - 1));
-			var expander = GetExpanderOfItem(native, expanders, 0);
-			var tapY = GetItemContainer(native, 0).ActualHeight / 2;
 
-			var exception = Record.Exception(() => expander.HandleHeaderTap(new PositionedTappedEventArgs(new Point(10, tapY))));
+			var exception = Record.Exception(() => GetExpanderOfItem(native, expanders, 0).HandleHeaderTap(new TappedEventArgs(null)));
 
 			Assert.Null(exception);
-			Assert.True(GetItemContainer(native, 0).Height >= headerHeight + contentHeight - 1);
+			await WaitForItemHeightsAsync(native, 3, index => index == 0 ? expandedItemHeight : collapsedItemHeight);
 		});
 	}
 
-	// The ListView branch of ForceUpdateCellSize used to compare the tap with offsets summed from the heights of the realized item containers
-	// (a container it resized moved the offsets by its new height), which resized the wrong container in a horizontal list, after a collapse whose
-	// tap lies below the new height of the container, and in a scrolled list. It now compares the tap with the bounds of each container where the
-	// list shows it, like the GridView branch.
-
 	[Fact]
-	public async Task HeaderTapInAHorizontalCollectionViewResizesTheContainerOfTheTappedItem()
+	public async Task HeaderTapInAHorizontalCollectionViewGrowsTheTappedExpanderAndKeepsItInsideItsItem()
 	{
 		SetupBuilder();
 		var (collectionView, expanders) = CreateCollectionView(new LinearItemsLayout(ItemsLayoutOrientation.Horizontal), itemCount: 4);
@@ -213,28 +180,25 @@ public partial class ExpanderTests
 		{
 			var native = Assert.IsType<WListView>(handler.PlatformView, exactMatch: false);
 			await WaitForRealizedItemsAsync(native, expanders, 3);
-			var heightsBefore = GetItemContainerHeights(native, 3);
 			var expander = GetExpanderOfItem(native, expanders, 2);
+			var siblingHeightBefore = GetExpanderPlatformHeight(GetExpanderOfItem(native, expanders, 1));
 
-			expander.HandleHeaderTap(new PositionedTappedEventArgs(CenterOf(GetItemContainer(native, 2), native)));
+			expander.HandleHeaderTap(new TappedEventArgs(null));
 
-			var heightsAfter = GetItemContainerHeights(native, 3);
+			await WaitForExpanderPlatformHeightAsync(expander, expandedItemHeight);
+			Assert.True(GetItemHeight(native, 2) >= GetExpanderPlatformHeight(expander) - 1, "The item of the expanded Expander is shorter than the Expander.");
+			Assert.Equal(siblingHeightBefore, GetExpanderPlatformHeight(GetExpanderOfItem(native, expanders, 1)), precision: 1);
 
-			var expandedHeight = expander.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
-			Assert.Equal(expandedHeight, heightsAfter[2], precision: 1);
-			Assert.Equal(heightsBefore[0], heightsAfter[0]);
-			Assert.Equal(heightsBefore[1], heightsAfter[1]);
+			expander.HandleHeaderTap(new TappedEventArgs(null));
+
+			await WaitForExpanderPlatformHeightAsync(expander, collapsedItemHeight);
 		});
 	}
 
-	// With ExpandDirection.Up the header is the bottom of the container, so the tap lies below the collapsed height and also inside the range
-	// that the summed offsets gave container 1 after the resize; with Down that happens only for a tap on the bottom edge of the header (that
-	// range included both ends). The tap in the middle of a Down header is the control row.
 	[Theory]
-	[InlineData(ExpandDirection.Up, 0.5)]
-	[InlineData(ExpandDirection.Down, 1.0)]
-	[InlineData(ExpandDirection.Down, 0.5)]
-	public async Task HeaderTapCollapsingAnExpanderInACollectionViewKeepsTheContainerOfTheNextItem(ExpandDirection direction, double tapInHeader)
+	[InlineData(ExpandDirection.Down)]
+	[InlineData(ExpandDirection.Up)]
+	public async Task HeaderTapCollapsingAnExpanderInACollectionViewShrinksItsItemAndKeepsTheNextItemExpanded(ExpandDirection direction)
 	{
 		SetupBuilder();
 		var (collectionView, expanders) = CreateCollectionView(new LinearItemsLayout(ItemsLayoutOrientation.Vertical), itemCount: 3, direction);
@@ -246,30 +210,23 @@ public partial class ExpanderTests
 			var first = GetExpanderOfItem(native, expanders, 0);
 			var second = GetExpanderOfItem(native, expanders, 1);
 
-			first.HandleHeaderTap(new PositionedTappedEventArgs(new Point(10, GetTop(GetItemContainer(native, 0), native) + GetItemContainer(native, 0).ActualHeight / 2)));
-			await WaitForContainerHeightAsync(native, 0, headerHeight + contentHeight);
-			second.HandleHeaderTap(new PositionedTappedEventArgs(new Point(10, GetTop(GetItemContainer(native, 1), native) + GetItemContainer(native, 1).ActualHeight / 2)));
-			await WaitForContainerHeightAsync(native, 1, headerHeight + contentHeight);
+			first.HandleHeaderTap(new TappedEventArgs(null));
+			second.HandleHeaderTap(new TappedEventArgs(null));
 			Assert.True(first.IsExpanded);
 			Assert.True(second.IsExpanded);
-			var heightsBefore = GetItemContainerHeights(native, 3);
+			await WaitForItemHeightsAsync(native, 3, index => index < 2 ? expandedItemHeight : collapsedItemHeight);
 
-			var container = GetItemContainer(native, 0);
-			var headerTop = GetTop(container, native) + (direction == ExpandDirection.Up ? container.ActualHeight - headerHeight : 0);
-			first.HandleHeaderTap(new PositionedTappedEventArgs(new Point(10, headerTop + tapInHeader * headerHeight)));
+			first.HandleHeaderTap(new TappedEventArgs(null));
 
 			Assert.False(first.IsExpanded);
-			var heightsAfter = GetItemContainerHeights(native, 3);
-			var collapsedHeight = first.Header.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
-
-			Assert.Equal(collapsedHeight, heightsAfter[0], precision: 1);
-			Assert.Equal(heightsBefore[1], heightsAfter[1]);
-			Assert.Equal(heightsBefore[2], heightsAfter[2]);
+			Assert.True(second.IsExpanded);
+			await WaitForItemHeightsAsync(native, 3, index => index == 1 ? expandedItemHeight : collapsedItemHeight);
+			AssertItemsAreStackedWithoutGaps(native, 3);
 		});
 	}
 
 	[Fact]
-	public async Task HeaderTapInAScrolledCollectionViewResizesTheContainerOfTheTappedItem()
+	public async Task HeaderTapInAScrolledCollectionViewGrowsTheTappedItemAndShrinksItBack()
 	{
 		SetupBuilder();
 		const int itemCount = 200;
@@ -284,48 +241,51 @@ public partial class ExpanderTests
 			collectionView.ScrollTo(tappedItem, position: ScrollToPosition.Start, animate: false);
 			await WaitForItemAtTheTopAsync(native, expanders, tappedItem);
 			var realized = Enumerable.Range(0, itemCount).Where(index => native.ContainerFromIndex(index) is WListViewItem).ToArray();
-			var heightsBefore = realized.ToDictionary(index => index, index => GetItemContainer(native, index).Height);
 			var expander = GetExpanderOfItem(native, expanders, tappedItem);
 
-			// The tap position is relative to the CollectionView, i.e. to what it shows: the header of the item at its top.
-			expander.HandleHeaderTap(new PositionedTappedEventArgs(new Point(10, GetTop(GetItemContainer(native, tappedItem), native) + headerHeight / 2)));
+			expander.HandleHeaderTap(new TappedEventArgs(null));
 
 			Assert.True(expander.IsExpanded);
-			var changed = realized.Where(index => !GetItemContainer(native, index).Height.Equals(heightsBefore[index])).ToArray();
+			await WaitForItemHeightsAsync(native, realized, index => index == tappedItem ? expandedItemHeight : collapsedItemHeight);
 
-			var expandedHeight = expander.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
-			Assert.Equal([tappedItem], changed);
-			Assert.Equal(expandedHeight, GetItemContainer(native, tappedItem).Height, precision: 1);
+			expander.HandleHeaderTap(new TappedEventArgs(null));
+
+			Assert.False(expander.IsExpanded);
+			await WaitForItemHeightsAsync(native, realized, _ => collapsedItemHeight);
 		});
 	}
 
-	[Fact]
-	public async Task HeaderTapInAGridCollectionViewResizesEveryContainerOfTheTappedRow()
+	[Theory]
+	[InlineData(0)]
+	[InlineData(3)]
+	public async Task HeaderTapInAGridCollectionViewGrowsEveryItemOfTheTappedRowAndShrinksThemBack(int tappedItem)
 	{
 		SetupBuilder();
-		var (collectionView, expanders) = CreateCollectionView(new GridItemsLayout(2, ItemsLayoutOrientation.Vertical), itemCount: 4);
+		const int itemCount = 4;
+		const int span = 2;
+		var (collectionView, expanders) = CreateCollectionView(new GridItemsLayout(span, ItemsLayoutOrientation.Vertical), itemCount);
 
 		await AttachAndRun(collectionView, async handler =>
 		{
 			var native = Assert.IsType<WGridView>(handler.PlatformView, exactMatch: false);
-			await WaitForRealizedItemsAsync(native, expanders, 4);
-			var heightsBefore = Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height).ToArray();
-			var expander = GetExpanderOfItem(native, expanders, 3);
+			await WaitForRealizedItemsAsync(native, expanders, itemCount);
+			var expander = GetExpanderOfItem(native, expanders, tappedItem);
+			Func<int, double> expectedHeightWhileExpanded = index => index / span == tappedItem / span ? expandedItemHeight : collapsedItemHeight;
 
-			expander.HandleHeaderTap(new PositionedTappedEventArgs(CenterOf(GetGridItemContainer(native, 3), native)));
+			expander.HandleHeaderTap(new TappedEventArgs(null));
 
-			var expandedHeight = expander.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
-			Assert.True(expandedHeight >= headerHeight + contentHeight - 1);
-			// IterateItemsInRow adds a random fraction below 1 to the height, so that the container always changes size.
-			Assert.InRange(GetGridItemContainer(native, 2).Height, expandedHeight, expandedHeight + 1);
-			Assert.InRange(GetGridItemContainer(native, 3).Height, expandedHeight, expandedHeight + 1);
-			Assert.Equal(heightsBefore[0], GetGridItemContainer(native, 0).Height);
-			Assert.Equal(heightsBefore[1], GetGridItemContainer(native, 1).Height);
+			Assert.True(expander.IsExpanded);
+			await WaitForItemHeightsAsync(native, itemCount, expectedHeightWhileExpanded);
+
+			expander.HandleHeaderTap(new TappedEventArgs(null));
+
+			Assert.False(expander.IsExpanded);
+			await WaitForItemHeightsAsync(native, itemCount, _ => collapsedItemHeight);
 		});
 	}
 
 	[Fact]
-	public async Task HeaderTapInTheLastShortRowOfAGridCollectionViewResizesOnlyItsContainers()
+	public async Task HeaderTapInTheLastShortRowOfAGridCollectionViewGrowsItsItemAndNotTheRowsAbove()
 	{
 		SetupBuilder();
 		var (collectionView, expanders) = CreateCollectionView(new GridItemsLayout(2, ItemsLayoutOrientation.Vertical), itemCount: 3);
@@ -334,21 +294,18 @@ public partial class ExpanderTests
 		{
 			var native = Assert.IsType<WGridView>(handler.PlatformView, exactMatch: false);
 			await WaitForRealizedItemsAsync(native, expanders, 3);
-			var heightsBefore = Enumerable.Range(0, 3).Select(index => GetGridItemContainer(native, index).Height).ToArray();
-			var expander = GetExpanderOfItem(native, expanders, 2);
 
-			// The last row only holds item 2 while the span is 2, so IterateItemsInRow must stop at the end of the items.
-			var exception = Record.Exception(() => expander.HandleHeaderTap(new PositionedTappedEventArgs(CenterOf(GetGridItemContainer(native, 2), native))));
+			var exception = Record.Exception(() => GetExpanderOfItem(native, expanders, 2).HandleHeaderTap(new TappedEventArgs(null)));
 
 			Assert.Null(exception);
-			Assert.InRange(GetGridItemContainer(native, 2).Height, headerHeight + contentHeight - 1, double.MaxValue);
-			Assert.Equal(heightsBefore[0], GetGridItemContainer(native, 0).Height);
-			Assert.Equal(heightsBefore[1], GetGridItemContainer(native, 1).Height);
+			await WaitForItemHeightsAsync(native, 3, index => index == 2 ? expandedItemHeight : collapsedItemHeight);
 		});
 	}
 
-	[Fact]
-	public async Task HeaderTapOutsideEveryItemOfAGridCollectionViewResizesNoContainer()
+	[Theory]
+	[InlineData(-50.0)]
+	[InlineData(100000.0)]
+	public async Task HeaderTapAtAnyPositionInAGridCollectionViewGrowsTheRowOfTheTappedExpander(double tapY)
 	{
 		SetupBuilder();
 		var (collectionView, expanders) = CreateCollectionView(new GridItemsLayout(2, ItemsLayoutOrientation.Vertical), itemCount: 4);
@@ -357,16 +314,15 @@ public partial class ExpanderTests
 		{
 			var native = Assert.IsType<WGridView>(handler.PlatformView, exactMatch: false);
 			await WaitForRealizedItemsAsync(native, expanders, 4);
-			var heightsBefore = Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height).ToArray();
 
-			GetExpanderOfItem(native, expanders, 0).HandleHeaderTap(new PositionedTappedEventArgs(new Point(-50, -50)));
+			GetExpanderOfItem(native, expanders, 0).HandleHeaderTap(new PositionedTappedEventArgs(new Point(-50, tapY)));
 
-			Assert.Equal(heightsBefore, Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height));
+			await WaitForItemHeightsAsync(native, 4, index => index < 2 ? expandedItemHeight : collapsedItemHeight);
 		});
 	}
 
 	[Fact]
-	public async Task HeaderTapWithoutAPositionInAGridCollectionViewResizesNoContainer()
+	public async Task HeaderTapWithoutAPositionInAGridCollectionViewGrowsTheRowOfTheTappedExpander()
 	{
 		SetupBuilder();
 		var (collectionView, expanders) = CreateCollectionView(new GridItemsLayout(2, ItemsLayoutOrientation.Vertical), itemCount: 4);
@@ -375,16 +331,15 @@ public partial class ExpanderTests
 		{
 			var native = Assert.IsType<WGridView>(handler.PlatformView, exactMatch: false);
 			await WaitForRealizedItemsAsync(native, expanders, 4);
-			var heightsBefore = Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height).ToArray();
 
 			GetExpanderOfItem(native, expanders, 1).HandleHeaderTap(new TappedEventArgs(null));
 
-			Assert.Equal(heightsBefore, Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height));
+			await WaitForItemHeightsAsync(native, 4, index => index < 2 ? expandedItemHeight : collapsedItemHeight);
 		});
 	}
 
 	[Fact]
-	public async Task HeaderTapInAGridViewWhoseItemsLayoutWasReplacedByAListLayoutResizesNoContainer()
+	public async Task HeaderTapInAGridViewWhoseItemsLayoutWasReplacedByAListLayoutGrowsTheTappedItem()
 	{
 		SetupBuilder();
 		var (collectionView, expanders) = CreateCollectionView(new GridItemsLayout(2, ItemsLayoutOrientation.Vertical), itemCount: 4);
@@ -398,16 +353,18 @@ public partial class ExpanderTests
 			collectionView.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical);
 			Assert.Same(native, handler.PlatformView);
 			await WaitForRealizedItemsAsync(native, expanders, 4);
-			var heightsBefore = Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height).ToArray();
 
-			GetExpanderOfItem(native, expanders, 0).HandleHeaderTap(new PositionedTappedEventArgs(CenterOf(GetGridItemContainer(native, 0), native)));
+			GetExpanderOfItem(native, expanders, 0).HandleHeaderTap(new TappedEventArgs(null));
 
-			Assert.Equal(heightsBefore, Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height));
+			await AssertionExtensions.AssertEventually(
+				() => Math.Abs(GetItemHeight(native, 0) - expandedItemHeight) <= heightTolerance,
+				timeout: 5000,
+				message: $"The first item never grew to {expandedItemHeight}, it is {GetItemHeight(native, 0)} high.");
 		});
 	}
 
 	[Fact]
-	public async Task HeaderTapInAGridCollectionViewSkipsItemsThatAreNotRealized()
+	public async Task HeaderTapInAGridCollectionViewOfManyItemsGrowsTheTappedRowWhileTheOthersAreNotRealized()
 	{
 		SetupBuilder();
 		const int itemCount = 400;
@@ -419,38 +376,11 @@ public partial class ExpanderTests
 			await WaitForRealizedItemsAsync(native, expanders, 4);
 			Assert.Equal(itemCount, native.Items.Count);
 			Assert.Null(native.ContainerFromIndex(itemCount - 1));
-			var heightsBefore = Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height).ToArray();
 
-			// The tap is below every item, so the loop does not stop at an item: it passes over the items that are not realized.
-			var exception = Record.Exception(() => GetExpanderOfItem(native, expanders, 0).HandleHeaderTap(new PositionedTappedEventArgs(new Point(10, 100000))));
+			var exception = Record.Exception(() => GetExpanderOfItem(native, expanders, 0).HandleHeaderTap(new TappedEventArgs(null)));
 
 			Assert.Null(exception);
-			Assert.Equal(heightsBefore, Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height));
-		});
-	}
-
-	[Fact]
-	public async Task IterateItemsInRowSkipsItemsWhoseContainersAreNotRealized()
-	{
-		SetupBuilder();
-		var iterateItemsInRow = typeof(Expander).GetMethod("IterateItemsInRow", BindingFlags.NonPublic | BindingFlags.Static)
-			?? throw new InvalidOperationException("Expander has no 'IterateItemsInRow' method: the Expander changed.");
-
-		await InvokeOnMainThreadAsync(() =>
-		{
-			// An ItemsControl that is not in a visual tree never generates item containers.
-			var itemsControl = new Microsoft.UI.Xaml.Controls.ItemsControl();
-			for (var index = 0; index < 4; index++)
-			{
-				itemsControl.Items.Add($"Item {index}");
-			}
-
-			Assert.Null(itemsControl.ContainerFromIndex(1));
-
-			// The row of item 1 holds the items 0 and 1, and neither has a container.
-			var exception = Record.Exception(() => iterateItemsInRow.Invoke(null, [itemsControl, 1, 2, 50.0]));
-
-			Assert.Null(exception);
+			await WaitForItemHeightsAsync(native, 4, index => index < 2 ? expandedItemHeight : collapsedItemHeight);
 		});
 	}
 
@@ -465,7 +395,7 @@ public partial class ExpanderTests
 		expander.Parent = collectionView;
 		Assert.Null(collectionView.Handler);
 
-		var exception = await Record.ExceptionAsync(() => InvokeOnMainThreadAsync(() => expander.HandleHeaderTap(new PositionedTappedEventArgs(new Point(10, 10)))));
+		var exception = await Record.ExceptionAsync(() => InvokeOnMainThreadAsync(() => expander.HandleHeaderTap(new TappedEventArgs(null))));
 
 		Assert.Null(exception);
 		Assert.True(expander.IsExpanded);
@@ -484,7 +414,7 @@ public partial class ExpanderTests
 			var handler = CreateHandler<NonListCollectionViewHandler>(collectionView);
 			Assert.IsType<WGrid>(handler.PlatformView);
 
-			expander.HandleHeaderTap(new PositionedTappedEventArgs(new Point(10, 10)));
+			expander.HandleHeaderTap(new TappedEventArgs(null));
 		}));
 
 		Assert.Null(exception);
@@ -869,7 +799,7 @@ public partial class ExpanderTests
 	}
 
 	[Fact]
-	public async Task KeyboardAndUIAutomationActivationsResizeTheItemContainerOfTheirExpanderInACollectionView()
+	public async Task KeyboardAndUIAutomationActivationsGrowAndShrinkTheItemOfTheirExpanderInACollectionView()
 	{
 		SetupBuilder();
 		var (collectionView, expanders) = CreateCollectionView(new LinearItemsLayout(ItemsLayoutOrientation.Vertical), itemCount: 3);
@@ -878,23 +808,18 @@ public partial class ExpanderTests
 		{
 			var native = Assert.IsType<WListView>(handler.PlatformView, exactMatch: false);
 			await WaitForRealizedItemsAsync(native, expanders, 3);
-			var heightsBefore = GetItemContainerHeights(native, 3);
 			var expander = GetExpanderOfItem(native, expanders, 1);
 
 			Assert.True(GetLayoutPanel(expander).HandleKey(VirtualKey.Enter, isKeyDown: true, isRepeat: false));
 			Assert.True(GetLayoutPanel(expander).HandleKey(VirtualKey.Enter, isKeyDown: false, isRepeat: false));
 
 			Assert.True(expander.IsExpanded);
-			var expandedHeight = expander.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
-			Assert.True(expandedHeight >= headerHeight + contentHeight - 1, $"The expanded Expander should measure at least header + content but measured {expandedHeight}.");
-			Assert.Equal(expandedHeight, GetItemContainer(native, 1).Height, precision: 1);
-			Assert.Equal(heightsBefore[0], GetItemContainer(native, 0).Height);
-			Assert.Equal(heightsBefore[2], GetItemContainer(native, 2).Height);
+			await WaitForItemHeightsAsync(native, 3, index => index == 1 ? expandedItemHeight : collapsedItemHeight);
 
 			GetInvokeProvider(GetAutomationPeer(expander)).Invoke();
 
 			Assert.False(expander.IsExpanded);
-			Assert.Equal(headerHeight, GetItemContainer(native, 1).Height, precision: 1);
+			await WaitForItemHeightsAsync(native, 3, _ => collapsedItemHeight);
 		});
 	}
 
@@ -1007,23 +932,33 @@ public partial class ExpanderTests
 			timeout: 5000,
 			message: $"The CollectionView never showed the realized Expander of item {index} at its top.");
 
-	static WListViewItem GetItemContainer(WListView native, int index) => Assert.IsType<WListViewItem>(native.ContainerFromIndex(index), exactMatch: false);
+	static double GetItemHeight(WListViewBase native, int index) =>
+		Assert.IsAssignableFrom<WFrameworkElement>(native.ContainerFromIndex(index)).ActualHeight;
 
-	// Height is the property the Expander writes: it is NaN until it wrote one, so compare with Equals.
-	static double[] GetItemContainerHeights(WListView native, int count) => [.. Enumerable.Range(0, count).Select(index => GetItemContainer(native, index).Height)];
+	static double GetExpanderPlatformHeight(Expander expander) =>
+		Assert.IsAssignableFrom<WFrameworkElement>(expander.Handler?.PlatformView).ActualHeight;
 
-	static Task WaitForContainerHeightAsync(WListView native, int index, double atLeast) =>
+	static Task WaitForItemHeightsAsync(WListViewBase native, int count, Func<int, double> getExpectedHeight) =>
+		WaitForItemHeightsAsync(native, Enumerable.Range(0, count).ToArray(), getExpectedHeight);
+
+	static Task WaitForItemHeightsAsync(WListViewBase native, int[] indexes, Func<int, double> getExpectedHeight) =>
 		AssertionExtensions.AssertEventually(
-			() => native.ContainerFromIndex(index) is WFrameworkElement container && container.ActualHeight >= atLeast - 1,
+			() => indexes.All(index => native.ContainerFromIndex(index) is not WFrameworkElement || Math.Abs(GetItemHeight(native, index) - getExpectedHeight(index)) <= heightTolerance),
 			timeout: 5000,
-			message: $"The container of item {index} never grew to {atLeast}.");
+			message: $"The items never reached their expected heights. Expected {string.Join(", ", indexes.Select(getExpectedHeight))} but they are {string.Join(", ", indexes.Select(index => native.ContainerFromIndex(index) is WFrameworkElement ? GetItemHeight(native, index) : double.NaN))}.");
 
-	static WGridViewItem GetGridItemContainer(WGridView native, int index) => Assert.IsType<WGridViewItem>(native.ContainerFromIndex(index), exactMatch: false);
+	static Task WaitForExpanderPlatformHeightAsync(Expander expander, double expectedHeight) =>
+		AssertionExtensions.AssertEventually(
+			() => Math.Abs(GetExpanderPlatformHeight(expander) - expectedHeight) <= heightTolerance,
+			timeout: 5000,
+			message: $"The Expander never reached a height of {expectedHeight}, it is {GetExpanderPlatformHeight(expander)} high.");
 
-	// The Expander compares the tap with coordinates in the platform list.
-	static Point CenterOf(WFrameworkElement container, WFrameworkElement list)
+	static void AssertItemsAreStackedWithoutGaps(WListView native, int count)
 	{
-		var topLeft = container.TransformToVisual(list).TransformPoint(new WPoint(0, 0));
-		return new Point(topLeft.X + container.ActualWidth / 2, topLeft.Y + container.ActualHeight / 2);
+		for (var index = 0; index < count - 1; index++)
+		{
+			var expectedTopOfNextItem = GetTop(Assert.IsAssignableFrom<WFrameworkElement>(native.ContainerFromIndex(index)), native) + GetItemHeight(native, index);
+			var topOfNextItem = GetTop(Assert.IsAssignableFrom<WFrameworkElement>(native.ContainerFromIndex(index + 1)), native);
+			Assert.InRange(topOfNextItem, expectedTopOfNextItem - heightTolerance, expectedTopOfNextItem + heightTolerance);
+		}
 	}
-}

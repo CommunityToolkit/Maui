@@ -7,7 +7,6 @@ using Microsoft.UI.Xaml.Input;
 using Windows.System;
 // Microsoft.Maui.Controls.AutomationProperties comes in through the implicit global using, so the unqualified name is ambiguous (CS0104)
 using WAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
-using WPoint = Windows.Foundation.Point;
 using WSize = Windows.Foundation.Size;
 using WThickness = Microsoft.UI.Xaml.Thickness;
 using WVisualTreeHelper = Microsoft.UI.Xaml.Media.VisualTreeHelper;
@@ -95,7 +94,7 @@ sealed partial class ExpanderLayoutPanel : LayoutPanel
 	{
 		if (ParentExpander is Expander { IsHeaderActivatable: true } expander)
 		{
-			expander.HandleHeaderTap(HeaderCenterTappedEventArgs.Create(expander));
+			expander.HandleHeaderTap(new TappedEventArgs(null));
 		}
 	}
 
@@ -149,7 +148,7 @@ sealed partial class ExpanderLayoutPanel : LayoutPanel
 		public void Invoke()
 		{
 			var expander = GetActivatableExpander();
-			expander.HandleHeaderTap(HeaderCenterTappedEventArgs.Create(expander));
+			expander.HandleHeaderTap(new TappedEventArgs(null));
 			RaiseAutomationEvent(AutomationEvents.InvokePatternOnInvoked);
 		}
 
@@ -224,43 +223,11 @@ sealed partial class ExpanderLayoutPanel : LayoutPanel
 		void SetIsExpanded(bool isExpanded)
 		{
 			var expander = GetActivatableExpander();
-			expander.SetIsExpandedFromHeader(isExpanded, HeaderCenterTappedEventArgs.Create(expander));
+			expander.SetIsExpandedFromHeader(isExpanded, new TappedEventArgs(null));
 		}
 
 		Expander GetActivatableExpander() => Panel.ParentExpander is Expander { IsHeaderActivatable: true } expander
 			? expander
 			: throw new ElementNotEnabledException();
-	}
-
-	// An Expander in a CollectionView resizes the item container that holds the position of the tap (ForceUpdateCellSize), so an activation
-	// without a pointer reports the center of the header as its position.
-	sealed class HeaderCenterTappedEventArgs(FrameworkElement header) : TappedEventArgs(null)
-	{
-		public static TappedEventArgs Create(Expander expander) => expander.Header?.Handler?.PlatformView is FrameworkElement headerView
-			? new HeaderCenterTappedEventArgs(headerView)
-			: new TappedEventArgs(null);
-
-		public override Point? GetPosition(Element? relativeTo)
-		{
-			UIElement? target = null;
-			if (relativeTo is not null)
-			{
-				if (relativeTo.Handler?.PlatformView is not UIElement relativeToPlatformView)
-				{
-					return null;
-				}
-
-				target = relativeToPlatformView;
-			}
-
-			// TransformToVisual throws for an element of another XAML tree.
-			if (header.XamlRoot is null || (target is not null && target.XamlRoot != header.XamlRoot))
-			{
-				return null;
-			}
-
-			var center = header.TransformToVisual(target).TransformPoint(new WPoint(header.ActualWidth / 2, header.ActualHeight / 2));
-			return new Point(center.X, center.Y);
-		}
 	}
 }

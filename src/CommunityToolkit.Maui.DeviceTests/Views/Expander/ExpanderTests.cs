@@ -180,8 +180,7 @@ public partial class ExpanderTests : CommunityToolkitHandlerTestBase
 			await expander.OnLoadedAsync();
 			Assert.Null(expander.Header);
 
-			// ResizeExpanderInItemsView returns before it walks the parents. On Windows it measures the Expander after a tap that expands
-			// and the header after a tap that collapses, so only the second tap would reach the missing header.
+			// Two taps, so that both the expand and the collapse run the resize that walks the parents, which must cope with the missing header.
 			var exception = Record.Exception(() =>
 			{
 				expander.HandleHeaderTap(new TappedEventArgs(null));

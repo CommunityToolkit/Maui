@@ -134,16 +134,16 @@ public partial class Expander : ContentView, IExpander
 	/// <summary>
 	/// The Action that fires when <see cref="Header"/> is tapped, and when the <see cref="Header"/> is activated without a tap: from the keyboard
 	/// or by UI Automation on Windows, by the expand or collapse action of TalkBack on Android, and by VoiceOver on iOS and Mac Catalyst.
-	/// By default, this <see cref="Action"/> runs <see cref="ResizeExpanderInItemsView(TappedEventArgs)"/>.
+	/// By default, this <see cref="Action"/> makes an <see cref="Expander"/> inside a <see cref="ListView"/> on Windows, iOS and Mac Catalyst ask
+	/// its row to resize. A <see cref="CollectionView"/> needs nothing from it: its items resize themselves to the <see cref="Expander"/>.
 	/// </summary>
 	/// <remarks>
 	/// <para>
-	/// For an activation without a tap, <see cref="TappedEventArgs.Parameter"/> is <see langword="null"/>, and
-	/// <see cref="TappedEventArgs.GetPosition(Element)"/> returns the center of the <see cref="Header"/> on Windows and <see langword="null"/>
-	/// on the other platforms.
+	/// For an activation without a tap, <see cref="TappedEventArgs.Parameter"/> is <see langword="null"/> and
+	/// <see cref="TappedEventArgs.GetPosition(Element)"/> returns <see langword="null"/>.
 	/// </para>
 	/// <para>
-	/// Warning: Overriding this <see cref="Action"/> may cause <see cref="Expander"/> to work improperly when placed inside a <see cref="CollectionView"/> and placed inside a <see cref="ListView"/>.
+	/// Warning: Overriding this <see cref="Action"/> may cause <see cref="Expander"/> to work improperly when placed inside a <see cref="ListView"/>.
 	/// </para>
 	/// </remarks>
 	public Action<TappedEventArgs>? HandleHeaderTapped { get; set; }
