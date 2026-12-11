@@ -4,33 +4,49 @@ using CommunityToolkit.Maui.Core;
 namespace CommunityToolkit.Maui.Behaviors;
 
 /// <summary>
-/// A behavior that adds smooth expand and collapse animations to an <see cref="Views.Expander"/>.
+/// A behavior that makes an <see cref="Views.Expander"/> open and close smoothly instead of at once. Add it to the
+/// <see cref="VisualElement.Behaviors"/> of the <see cref="Views.Expander"/>; it needs no other setup.
 /// </summary>
+/// <remarks>
+/// <para>
+/// The <see cref="Views.Expander.Content"/> keeps its full size while it is revealed or hidden: the <see cref="Views.Expander"/> grows or
+/// shrinks around it and cuts off what sticks out. Detaching the behavior brings back the instant change.
+/// </para>
+/// <para>
+/// Tapping again during an animation reverses it from the height it has reached. When the operating system turns animations off
+/// (for example the "Remove animations" setting on Android or "Reduce Motion" on iOS), the <see cref="Views.Expander"/> changes at once.
+/// Setting a length to 0 does the same for that direction.
+/// </para>
+/// <para>
+/// In a <see cref="ListView"/> on iOS and Mac Catalyst, the row changes its height only when the animation ends, so it jumps at the end.
+/// Use a <see cref="CollectionView"/> for rows that animate along with the <see cref="Views.Expander"/>.
+/// </para>
+/// </remarks>
 public partial class ExpanderAnimationBehavior : BaseBehavior<Views.Expander>, IExpansionController
 {
 	// .NET MAUI has no animation of this property whose name to share. One name per Expander lets the next change take over the running animation
 	const string shownContentFractionAnimationHandle = nameof(Views.Expander.ExpanderLayout.ShownContentFraction);
 
 	/// <summary>
-	/// Gets or sets the easing function used when the expander collapses.
+	/// Gets or sets how the speed of the collapse animation changes over time. The default is <see cref="Easing.Linear"/>, a steady speed.
 	/// </summary>
 	[BindableProperty]
 	public partial Easing CollapsingEasing { get; set; } = ExpanderAnimationBehaviorDefaults.CollapsingEasing;
 
 	/// <summary>
-	/// Gets or sets the duration, in milliseconds, of the collapse animation.
+	/// Gets or sets how long the collapse animation takes, in milliseconds. The default is 250. With 0, the <see cref="Views.Expander"/> collapses at once.
 	/// </summary>
 	[BindableProperty]
 	public partial uint CollapsingLength { get; set; } = ExpanderAnimationBehaviorDefaults.CollapsingLength;
 
 	/// <summary>
-	/// Gets or sets the easing function used when the expander expands.
+	/// Gets or sets how the speed of the expand animation changes over time. The default is <see cref="Easing.Linear"/>, a steady speed.
 	/// </summary>
 	[BindableProperty]
 	public partial Easing ExpandingEasing { get; set; } = ExpanderAnimationBehaviorDefaults.ExpandingEasing;
 
 	/// <summary>
-	/// Gets or sets the duration, in milliseconds, of the expansion animation.
+	/// Gets or sets how long the expand animation takes, in milliseconds. The default is 250. With 0, the <see cref="Views.Expander"/> expands at once.
 	/// </summary>
 	[BindableProperty]
 	public partial uint ExpandingLength { get; set; } = ExpanderAnimationBehaviorDefaults.ExpandingLength;

@@ -71,7 +71,8 @@ public partial class Expander : ContentView, IExpander
 	}
 
 	/// <summary>
-	/// Triggered when the expander is about to change
+	/// Raised just before <see cref="IsExpanded"/> changes, with the old and the new value. It runs on the thread that sets <see cref="IsExpanded"/>
+	/// and can't cancel the change.
 	/// </summary>
 	public event EventHandler<ExpandedChangingEventArgs> ExpandedChanging
 	{
@@ -80,7 +81,9 @@ public partial class Expander : ContentView, IExpander
 	}
 
 	/// <summary>
-	/// Triggered when the value of <see cref="IsExpanded"/> changes.
+	/// Raised when <see cref="IsExpanded"/> has changed, with the new value. It runs on the thread that sets <see cref="IsExpanded"/>, before
+	/// the setter returns. With an <see cref="ExpansionController"/> that animates, it does not wait for the animation: the content's
+	/// height is still changing when it is raised.
 	/// </summary>
 	public event EventHandler<ExpandedChangedEventArgs> ExpandedChanged
 	{
@@ -125,8 +128,9 @@ public partial class Expander : ContentView, IExpander
 	public partial IView Header { get; set; }
 
 	/// <summary>
-	/// Gets or sets the component that performs the expansion and collapse
-	/// logic for this expander, including any optional animations.
+	/// Gets or sets the component that animates the <see cref="Content"/> when <see cref="IsExpanded"/> changes. It is <see langword="null"/>
+	/// by default, and then the <see cref="Content"/> appears and disappears at once. Add an <see cref="Behaviors.ExpanderAnimationBehavior"/>
+	/// to the <see cref="Expander"/> to animate it: the behavior sets this property itself.
 	/// </summary>
 	[BindableProperty]
 	public partial IExpansionController? ExpansionController { get; set; }
@@ -138,6 +142,10 @@ public partial class Expander : ContentView, IExpander
 	/// its row to resize. A <see cref="CollectionView"/> needs nothing from it: its items resize themselves to the <see cref="Expander"/>.
 	/// </summary>
 	/// <remarks>
+	/// <para>
+	/// While an <see cref="ExpansionController"/> animates the change, this <see cref="Action"/> waits for the animation to end before it
+	/// asks the row to resize.
+	/// </para>
 	/// <para>
 	/// For an activation without a tap, <see cref="TappedEventArgs.Parameter"/> is <see langword="null"/> and
 	/// <see cref="TappedEventArgs.GetPosition(Element)"/> returns <see langword="null"/>.
