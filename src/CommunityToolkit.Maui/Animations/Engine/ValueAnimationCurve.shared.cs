@@ -6,6 +6,6 @@ enum ValueAnimationCurve
 	// .NET MAUI's AnimateToAsync behind FadeToAsync: the Easing shapes every step, the last one included
 	EaseEveryStep,
 
-	// .NET MAUI's Animate(name, callback, start, end, easing): eased steps, then exactly the target
+	// .NET MAUI's Animate(name, callback, start, end, easing): the exact start and target, with eased steps between
 	ExactEnds,
 }

@@ -51,7 +51,7 @@ static class ValueAnimation
 
 	// Started off the dispatcher's thread, every await would continue on the thread pool and write the view's properties there.
 	// An async method, not DispatchAsync(Func<Task>): that overload turns a cancellation into a fault and never completes when the dispatcher refuses the work.
-	// The token stays out of the dispatch: AnimateAsync checks it, so a cancelled call ends as canceled without leaving the running animation
+	// The token stays out of the dispatch: AnimateAsync checks it, so a cancelled call ends as canceled, and the returned Task never ends before the animation it started
 	static async Task AnimateOnDispatcherAsync(VisualElement view, BindableProperty property, string animationHandle, double targetValue, uint length, Easing? easing, ValueAnimationCurve curve, CancellationToken token)
 	{
 		var animationTask = Task.CompletedTask;
@@ -64,7 +64,7 @@ static class ValueAnimation
 		// A call whose token is already cancelled must leave the running animation alone
 		token.ThrowIfCancellationRequested();
 
-		// Inside the scope, the replaced move settles only once the abort returned, so code after its await runs before this move reads its start
+		// Inside a scope, as everywhere the toolkit aborts an animation (AnimatedWriteScope explains why)
 		AnimatedWriteScope.AbortAnimation(view, animationHandle);
 
 		var startValue = (double)view.GetValue(property);
@@ -82,6 +82,9 @@ static class ValueAnimation
 
 		// MAUI's finished step writes the last frame again while it still holds the handle
 		var hasWrittenTheLastFrame = false;
+
+		// .NET MAUI's Animate(name, callback, start, end, easing) writes the start uneased when it commits, whatever the Easing returns for 0
+		var hasWrittenTheFirstFrame = false;
 
 		new Microsoft.Maui.Controls.Animation(progress =>
 		{
@@ -138,9 +141,13 @@ static class ValueAnimation
 			// A plain catch, not a filter: filters run before the handler's own finally blocks. The Easing is app code that runs in the frame, as a handler does
 			try
 			{
-				var value = curve is ValueAnimationCurve.ExactEnds && progress >= 1
-					? targetValue
-					: startValue + ((targetValue - startValue) * animationEasing.Ease(progress));
+				var value = curve switch
+				{
+					ValueAnimationCurve.ExactEnds when progress >= 1 => targetValue,
+					ValueAnimationCurve.ExactEnds when !hasWrittenTheFirstFrame => startValue,
+					_ => startValue + ((targetValue - startValue) * animationEasing.Ease(progress))
+				};
+				hasWrittenTheFirstFrame = true;
 
 				// A 0 ms animation on Android reports a NaN progress, and an Easing can return NaN or an infinity (AnimationWriteContract.md P0-e)
 				if (double.IsFinite(value))

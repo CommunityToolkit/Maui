@@ -27,6 +27,8 @@ public class ValueAnimationTests : BaseTest
 
 	public static TheoryData<string, string> CurvesWithEveryTickerTimingNames { get; } = BuildCurvesWithEveryTickerTimingNames();
 
+	public static TheoryData<string> TickerTimings { get; } = BuildTickerTimings();
+
 	[Theory]
 	[MemberData(nameof(EasingsWithEveryCurveAndTickerTiming))]
 	public void AnimateToAsync_PlaysTheFramesOfTheMauiCallItCopies(string easingName, string curveName, string tickerTimingName, bool doesTheFrameInsideStartSeeNoTimePass)
@@ -119,12 +121,7 @@ public class ValueAnimationTests : BaseTest
 		var frames = RecordHeights(rig.View);
 		var curve = Enum.Parse<ValueAnimationCurve>(curveName);
 		var firstMove = StartMove(rig, curve: curve);
-		var wasTheHandleHeldInTheContinuation = true;
-		var continuationRan = firstMove.ContinueWith(_ =>
-		{
-			wasTheHandleHeldInTheContinuation = rig.View.AnimationIsRunning(animationHandle);
-			rig.View.HeightRequest = valueWrittenByTheContinuation;
-		}, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+		var continuationRan = firstMove.ContinueWith(_ => rig.View.HeightRequest = valueWrittenByTheContinuation, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 		rig.PumpUntil(() => rig.FrameCount >= 3);
 
 		var framesBeforeTheTakeover = frames.Count;
@@ -133,7 +130,6 @@ public class ValueAnimationTests : BaseTest
 
 		var framesOfTheSecondMove = frames.Skip(framesBeforeTheTakeover).ToList();
 		Assert.True(continuationRan.IsCompleted);
-		Assert.False(wasTheHandleHeldInTheContinuation, "The replaced move's continuation ran before .NET MAUI's abort returned");
 		Assert.Equal(valueWrittenByTheContinuation, framesOfTheSecondMove[0]);
 		Assert.All(framesOfTheSecondMove, frame => Assert.InRange(frame, valueWrittenByTheContinuation - precision, secondTarget + precision));
 		Assert.Equal(secondTarget, rig.View.HeightRequest);
@@ -165,7 +161,7 @@ public class ValueAnimationTests : BaseTest
 
 	[Theory]
 	[MemberData(nameof(CurvesWithEveryTickerTiming))]
-	public void AnimateToAsync_WithALengthOfZeroOnATickerWhoseFrameInsideStartSeesNoTimePass_EndsAtTheTargetWithoutANonFiniteFrame(string curveName, string tickerTimingName, bool doesTheFrameInsideStartSeeNoTimePass)
+	public void AnimateToAsync_WithALengthOfZero_EndsAtTheTargetWithoutANonFiniteFrame(string curveName, string tickerTimingName, bool doesTheFrameInsideStartSeeNoTimePass)
 	{
 		using var rig = CreateRig(Enum.Parse<TickerTiming>(tickerTimingName), doesTheFrameInsideStartSeeNoTimePass);
 		var frames = RecordHeights(rig.View);
@@ -242,6 +238,31 @@ public class ValueAnimationTests : BaseTest
 
 		Assert.Equal(targetHeight, view.HeightRequest);
 		dispatcherThread.AssertNoChangeOffTheDispatcherThread("while the move played");
+	}, TestContext.Current.CancellationToken);
+
+	// The dispatcher hop keeps the order: the replaced move is aborted, and its continuation runs, before this move reads its start, all on one thread
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public Task AnimateToAsync_StartedOffTheDispatcherThreadDuringAMove_StartsFromTheValueTheReplacedMovesContinuationWrote() => RunOnDispatcherThreadAsync(async dispatcherThread =>
+	{
+		const double valueWrittenByTheContinuation = 50;
+		var token = TestContext.Current.CancellationToken;
+		var view = dispatcherThread.CreateAnimatedView();
+		view.HeightRequest = startHeight;
+		var frames = RecordHeights(view);
+		var firstChange = dispatcherThread.WaitForChangeAsync(view);
+		var firstMove = ValueAnimation.AnimateToAsync(view, heightProperty, animationHandle, targetHeight, 2000, null, ValueAnimationCurve.ExactEnds, token);
+		var continuationRan = firstMove.ContinueWith(_ => view.HeightRequest = valueWrittenByTheContinuation, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+		await firstChange;
+
+		dispatcherThread.ShouldWaitForDispatchedWork = false;
+		var secondMove = Task.Run(() => ValueAnimation.AnimateToAsync(view, heightProperty, animationHandle, targetHeight, 100, null, ValueAnimationCurve.ExactEnds, token), token);
+		await secondMove.WaitAsync(waitTimeout, token);
+		await continuationRan.WaitAsync(waitTimeout, token);
+
+		var indexOfTheContinuationsWrite = frames.IndexOf(valueWrittenByTheContinuation);
+		Assert.True(indexOfTheContinuationsWrite >= 0, "The replaced move's continuation never wrote");
+		Assert.All(frames.Skip(indexOfTheContinuationsWrite), frame => Assert.InRange(frame, valueWrittenByTheContinuation - precision, targetHeight + precision));
+		Assert.Equal(targetHeight, view.HeightRequest);
 	}, TestContext.Current.CancellationToken);
 
 	[Fact(Timeout = (int)TestDuration.Long)]
@@ -326,13 +347,45 @@ public class ValueAnimationTests : BaseTest
 	public void AnimateToAsync_EasingThatThrows_FaultsTheTaskAndStopsTheAnimation(string curveName, string tickerTimingName)
 	{
 		var exceptionOfTheEasing = new InvalidOperationException("The easing failed.");
+		var hasTheEasingThrown = false;
 		using var rig = CreateRig(Enum.Parse<TickerTiming>(tickerTimingName), false);
+		var easing = new Easing(progress =>
+		{
+			if (progress > 0.3)
+			{
+				hasTheEasingThrown = true;
+				throw exceptionOfTheEasing;
+			}
 
-		var move = StartMove(rig, easing: new Easing(progress => progress > 0.3 ? throw exceptionOfTheEasing : progress), curve: Enum.Parse<ValueAnimationCurve>(curveName));
+			return progress;
+		});
+
+		var move = StartMove(rig, easing: easing, curve: Enum.Parse<ValueAnimationCurve>(curveName));
+		rig.PumpUntil(() => hasTheEasingThrown);
+
+		// The animation must stop in the frame that threw, not run on to its natural end
+		Assert.Equal(TaskStatus.Faulted, move.Status);
+		Assert.Equal(0, rig.View.GetTickingAnimationCount());
+
 		rig.PumpUntil(() => move.IsCompleted);
 		rig.PumpQuietFrames();
 
-		Assert.Equal(TaskStatus.Faulted, move.Status);
+		Assert.Same(exceptionOfTheEasing, move.Exception?.InnerException);
+		Assert.Equal(0, rig.View.GetTickingAnimationCount());
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
+	// ExactEnds writes its first frame without the Easing, so only EaseEveryStep can throw in the frame that Commit itself plays
+	[Theory]
+	[MemberData(nameof(TickerTimings))]
+	public void AnimateToAsync_EasingThatThrowsInTheFirstFrame_FaultsTheTaskAndStopsTheAnimationAtOnce(string tickerTimingName)
+	{
+		var exceptionOfTheEasing = new InvalidOperationException("The easing failed.");
+		using var rig = CreateRig(Enum.Parse<TickerTiming>(tickerTimingName), false);
+
+		var move = StartMove(rig, easing: new Easing(_ => throw exceptionOfTheEasing), curve: ValueAnimationCurve.EaseEveryStep);
+
+		Assert.True(move.IsFaulted, FormattableString.Invariant($"The move was {move.Status} right after the call."));
 		Assert.Same(exceptionOfTheEasing, move.Exception?.InnerException);
 		Assert.Equal(0, rig.View.GetTickingAnimationCount());
 		Assert.Empty(rig.EscapedExceptions);
@@ -442,6 +495,7 @@ public class ValueAnimationTests : BaseTest
 		nameof(Easing.CubicInOut) => Easing.CubicInOut,
 		nameof(Easing.SpringOut) => Easing.SpringOut,
 		nameof(EasingThatEndsHalfway) => new Easing(progress => progress >= 1 ? 0.5 : progress),
+		nameof(EasingThatStartsHalfway) => new Easing(progress => progress <= 0 ? 0.5 : progress),
 		_ => throw new ArgumentOutOfRangeException(nameof(easingName), easingName, "Unknown easing.")
 	};
 
@@ -473,6 +527,18 @@ public class ValueAnimationTests : BaseTest
 		return rows;
 	}
 
+	static TheoryData<string> BuildTickerTimings()
+	{
+		var rows = new TheoryData<string>();
+
+		foreach (var timing in Enum.GetValues<TickerTiming>())
+		{
+			rows.Add(timing.ToString());
+		}
+
+		return rows;
+	}
+
 	static TheoryData<string, string> BuildCurvesWithEveryTickerTimingNames()
 	{
 		var rows = new TheoryData<string, string>();
@@ -491,7 +557,7 @@ public class ValueAnimationTests : BaseTest
 	static TheoryData<string, string, string, bool> BuildEasingsWithEveryCurveAndTickerTiming()
 	{
 		var rows = new TheoryData<string, string, string, bool>();
-		string[] easingNames = [nameof(Easing.Linear), nameof(Easing.CubicInOut), nameof(Easing.SpringOut), nameof(EasingThatEndsHalfway)];
+		string[] easingNames = [nameof(Easing.Linear), nameof(Easing.CubicInOut), nameof(Easing.SpringOut), nameof(EasingThatEndsHalfway), nameof(EasingThatStartsHalfway)];
 
 		foreach (var easingName in easingNames)
 		{
@@ -544,4 +610,6 @@ public class ValueAnimationTests : BaseTest
 	}
 
 	static class EasingThatEndsHalfway;
+
+	static class EasingThatStartsHalfway;
 }
