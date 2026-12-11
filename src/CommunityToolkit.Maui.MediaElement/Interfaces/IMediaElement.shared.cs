@@ -47,9 +47,9 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// </summary>
 	/// <remarks>
 	/// <para>
-	/// Compare it with <see cref="MediaElementScreenState.FullScreen"/>, and not with <see cref="MediaElementScreenState.Default"/>: another value,
-	/// such as picture-in-picture, can be added later. On iOS and Mac Catalyst it is <see cref="MediaElementScreenState.Default"/> while the video
-	/// plays in picture-in-picture.
+	/// To find out whether the media element is full screen, compare it with <see cref="MediaElementScreenState.FullScreen"/>, and not with
+	/// <see cref="MediaElementScreenState.Default"/>: another value, such as picture-in-picture, can be added later. On iOS and Mac Catalyst it is
+	/// <see cref="MediaElementScreenState.Default"/> while the video plays in picture-in-picture.
 	/// </para>
 	/// <para>
 	/// An app can't set this property, and MediaElement has no method that enters or leaves full screen. To react to a change, bind to this

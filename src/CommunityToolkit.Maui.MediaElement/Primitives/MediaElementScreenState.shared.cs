@@ -4,7 +4,8 @@
 /// Represents how a media element is shown: in its place on the page, or full screen.
 /// </summary>
 /// <remarks>
-/// Compare with <see cref="FullScreen"/>, and not with <see cref="Default"/>: another value, such as picture-in-picture, can be added later.
+/// To find out whether the media element is full screen, compare with <see cref="FullScreen"/>, and not with <see cref="Default"/>: another value,
+/// such as picture-in-picture, can be added later.
 /// </remarks>
 public enum MediaElementScreenState
 {
