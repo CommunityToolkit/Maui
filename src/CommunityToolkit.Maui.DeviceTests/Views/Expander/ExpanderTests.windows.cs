@@ -809,6 +809,15 @@ public partial class ExpanderTests
 			var native = Assert.IsType<WListView>(handler.PlatformView, exactMatch: false);
 			await WaitForRealizedItemsAsync(native, expanders, 3);
 			var expander = GetExpanderOfItem(native, expanders, 1);
+			var headerPlatformView = Assert.IsAssignableFrom<WFrameworkElement>(expander.Header.Handler?.PlatformView);
+			var positionsAndHeaderCenters = new List<(Point? Position, Point HeaderCenter)>();
+			var resizeItem = expander.HandleHeaderTapped;
+			expander.HandleHeaderTapped = tappedEventArgs =>
+			{
+				var headerCenter = headerPlatformView.TransformToVisual(null).TransformPoint(new WPoint(headerPlatformView.ActualWidth / 2, headerPlatformView.ActualHeight / 2));
+				positionsAndHeaderCenters.Add((tappedEventArgs.GetPosition(null), new Point(headerCenter.X, headerCenter.Y)));
+				resizeItem?.Invoke(tappedEventArgs);
+			};
 
 			Assert.True(GetLayoutPanel(expander).HandleKey(VirtualKey.Enter, isKeyDown: true, isRepeat: false));
 			Assert.True(GetLayoutPanel(expander).HandleKey(VirtualKey.Enter, isKeyDown: false, isRepeat: false));
@@ -820,6 +829,15 @@ public partial class ExpanderTests
 
 			Assert.False(expander.IsExpanded);
 			await WaitForItemHeightsAsync(native, 3, _ => collapsedItemHeight);
+
+			AotSafeAssert.Equal(2, positionsAndHeaderCenters.Count);
+
+			foreach (var (position, headerCenter) in positionsAndHeaderCenters)
+			{
+				var activationPosition = Assert.IsType<Point>(position);
+				Assert.InRange(activationPosition.X, headerCenter.X - 1, headerCenter.X + 1);
+				Assert.InRange(activationPosition.Y, headerCenter.Y - 1, headerCenter.Y + 1);
+			}
 		});
 	}
 
