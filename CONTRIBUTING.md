@@ -83,6 +83,10 @@ And most important: **Please, help us to help you ❤️**
 
 We love your enthusiasm, but small changes and small PRs are easier to digest. We're all doing this in our spare time, it is easier to review a couple of small things and merge that and iterate from there than to have a PR with 100+ files changed that will sit there forever.
 
+#### PR titles say what the PR does
+
+The PR title becomes the squash-merge commit message and the PR's line in the release notes, so it must say what the PR actually changes. Start with a verb, for example `Find the Windows System Media Session Reliably in the Device Tests`. Describe the change, not the bug report: "Color conversion not behaving as expected" describes a symptom, while "Write Culture-Invariant Color Strings When No Culture Is Passed" describes the PR. When the scope of a PR changes, update its title and description with it.
+
 #### Added features should have tests, a sample and documentation
 
 We like quality as much as the next person, so please provide tests.

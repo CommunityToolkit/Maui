@@ -383,34 +383,25 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 		});
 	}
 
+	// Only a button on screen can be pressed, and its element is then in a window. An element that never was has no window to put in full screen,
+	// so the click does nothing. Catches: a fallback to another window (the foreground one, which can belong to another app and then throws a
+	// COMException, or the app's last activated one) being put in full screen instead.
 	[Fact]
-	public void TryGetForegroundWindowReturnsNullOrTheWin32Handle()
+	public async Task FullScreenClickOfAnElementThatWasNeverInAWindowDoesNothing()
 	{
-		// The foreground window can change between two calls: compare only when it did not.
-		for (var attempt = 0; attempt < 20; attempt++)
+		SetupWindowsBuilder();
+		var fixture = await CreateViewAsync();
+
+		await InvokeOnMainThreadAsync(() =>
 		{
-			var before = MauiMediaElement.GetForegroundWindow();
-			var safe = MauiMediaElement.TryGetForegroundWindow();
-			var after = MauiMediaElement.GetForegroundWindow();
+			Assert.Null(fixture.View.XamlRoot);
 
-			if (before == after)
-			{
-				Assert.Equal(before == IntPtr.Zero ? null : (IntPtr?)before, safe);
-				return;
-			}
-		}
+			var failure = Record.Exception(() => WinMediaReflection.Invoke(fixture.View, "OnFullScreenButtonClick", null, null));
 
-		throw new SkipException("The foreground window kept changing, so the two Win32 reads could not be compared.");
-	}
-
-	[Fact]
-	public void NoForegroundWindowMakesTheFullScreenClickThrowInvalidOperationException()
-	{
-		Skip.If(MauiMediaElement.TryGetForegroundWindow() is not null, "This session has a foreground window. The null arm of TryGetForegroundWindow and the InvalidOperationException('No foreground window found.') of GetAppWindowForCurrentWindow need a session without one (locked or disconnected).");
-
-		var exception = Assert.Throws<InvalidOperationException>(() => WinMediaReflection.InvokeStatic(typeof(MauiMediaElement), "GetAppWindowForCurrentWindow"));
-
-		Assert.Equal("No foreground window found.", exception.Message);
+			Assert.Null(failure);
+			Assert.False(WinMediaReflection.GetField<Popup>(fixture.View, "popup").IsOpen);
+			Assert.Same(fixture.Element, Assert.Single(fixture.View.Children));
+		});
 	}
 
 	sealed class FullScreenContext(WinMediaView view, MediaPlayerElement element, ContentPage page, AppWindow appWindow, Microsoft.UI.Xaml.Window platformWindow)
@@ -530,13 +521,8 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 
 		await HostAsync(fixture.View, async window =>
 		{
-			var handle = WinMediaWindowing.GetHandle(window);
-			if (!await WinMediaWindowing.TryBringToForegroundAsync(handle))
-			{
-				throw new SkipException($"Windows did not bring the test window to the foreground, where the full-screen scenarios start (the window MauiMediaElement falls back to, the foreground window, is then the element's window as well): {WinMediaWindowing.DescribeForegroundWindow()}.");
-			}
-
-			var appWindow = AppWindow.GetFromWindowId(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(handle));
+			// MauiMediaElement toggles the window that hosts it, whichever window is in front, so the scenarios need not bring it to the front
+			var appWindow = window.AppWindow;
 			var context = new FullScreenContext(fixture.View, fixture.Element, new ContentPage(), appWindow, window);
 			try
 			{

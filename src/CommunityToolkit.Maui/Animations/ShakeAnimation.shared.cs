@@ -7,7 +7,7 @@ namespace CommunityToolkit.Maui.Animations;
 /// and then reducing each time by the <see cref="ReducingAmount"/>.
 /// </summary>
 /// <remarks>
-/// The view shakes around its original horizontal translation over <see cref="BaseAnimation{TAnimatable}.Length"/>, and then returns to it.
+/// The view shakes around its original horizontal translation over <see cref="BaseAnimation{TAnimatable}.Length"/> (default: 300 milliseconds), and then returns to it.
 /// <see cref="BaseAnimation{TAnimatable}.Easing"/> shapes each movement.
 /// The shake makes at most 100 swings.
 /// A .NET MAUI TranslateToAsync that runs at the same time keeps running and reaches its target, with the shake on top, unless an <see cref="Behaviors.AnimationBehavior"/> trigger stops it.
@@ -33,6 +33,7 @@ public partial class ShakeAnimation() : BaseAnimation(ShakeAnimationDefaults.Len
 	/// </summary>
 	/// <remarks>
 	/// Must be a finite number; assigning NaN or an infinity is ignored.
+	/// The distance is in device-independent units, and the default is 15. A value of 0 or less does not move the view.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWay, ValidateValueMethodName = nameof(IsFinite))]
 	public partial double StartFactor { get; set; } = ShakeAnimationDefaults.StartFactor;
@@ -42,6 +43,8 @@ public partial class ShakeAnimation() : BaseAnimation(ShakeAnimationDefaults.Len
 	/// </summary>
 	/// <remarks>
 	/// Must be a finite number; assigning NaN or an infinity is ignored.
+	/// The amount is in device-independent units, and the default is 5.
+	/// Must be greater than 0, or <see cref="Animate(VisualElement, CancellationToken)"/> throws an <see cref="ArgumentOutOfRangeException"/>; called off the UI thread, it faults the returned <see cref="Task"/> with it instead.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWay, ValidateValueMethodName = nameof(IsFinite))]
 	public partial double ReducingAmount { get; set; } = ShakeAnimationDefaults.ReducingAmount;
