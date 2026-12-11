@@ -1,3 +1,4 @@
+using CommunityToolkit.Maui.Views;
 using Microsoft.UI.Xaml.Media;
 using WFrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
 using WGridView = Microsoft.UI.Xaml.Controls.GridView;
@@ -10,7 +11,7 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class ExpanderAnimationBehaviorTests
 {
-	// The old Windows CollectionView handler gives a grid item the Expander's height only after the transition, as v17 did after a tap with a position
+	// On the old Windows CollectionView handler, the Expander gives the tapped row its height only after the transition, as v17 did after a tap with a position
 	[Fact]
 	public async Task HeaderTapInAGridCollectionViewGivesTheTappedRowItsHeightOnlyAfterTheTransition()
 	{
@@ -41,19 +42,21 @@ public partial class ExpanderAnimationBehaviorTests
 			tappedExpander.HandleHeaderTap(new PositionedTappedEventArgs(CenterOf(GetGridItemContainer(gridView, 3), gridView)));
 
 			await WaitForTheTransitionEndAsync(tappedExpander);
-			var midRunSamples = GetMidRunSamples(sampler);
+			// The grid's cell keeps the first item's height, so the Expander's own layout never changes size mid-run: only the written fraction shows the run
+			var midRunSamples = sampler.Samples.Where(static sample => sample.IsInTransition && sample.Fraction is > firstMidRunFraction and < lastMidRunFraction).ToList();
 			AotSafeAssert.NotEmpty(midRunSamples);
 			Assert.True(midRunSamples.All(static sample => sample.Measure), "A container of the grid got a Height while the transition still ran.");
+			var measuredHeight = tappedExpander.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
 			await AssertionExtensions.AssertEventually(
-				() => IsInTheRangeOfTheExpandedHeight(GetGridItemContainer(gridView, 2).Height) && IsInTheRangeOfTheExpandedHeight(GetGridItemContainer(gridView, 3).Height),
+				() => IsInTheRangeOf(measuredHeight, GetGridItemContainer(gridView, 2).Height) && IsInTheRangeOf(measuredHeight, GetGridItemContainer(gridView, 3).Height),
 				timeout: layoutTimeout,
-				message: $"The containers of the tapped row never got a Height between {expandedHeight} and {expandedHeight + 1}: {string.Join(", ", GetGridItemHeights(gridView))}.");
+				message: $"The containers of the tapped row never got a Height between {measuredHeight} and {measuredHeight + 1}: {string.Join(", ", GetGridItemHeights(gridView))}.");
 			Assert.Equal(heightsBefore[0], GetGridItemContainer(gridView, 0).Height);
 			Assert.Equal(heightsBefore[1], GetGridItemContainer(gridView, 1).Height);
 		});
 	}
 
-	static bool IsInTheRangeOfTheExpandedHeight(double height) => height >= expandedHeight && height <= expandedHeight + 1;
+	static bool IsInTheRangeOf(double measuredHeight, double height) => height >= measuredHeight && height <= measuredHeight + 1;
 
 	static double[] GetGridItemHeights(WGridView gridView) => [.. Enumerable.Range(0, 4).Select(index => GetGridItemContainer(gridView, index).Height)];
 

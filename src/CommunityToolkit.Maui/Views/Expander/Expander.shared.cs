@@ -143,7 +143,7 @@ public partial class Expander : ContentView, IExpander
 	/// The Action that fires when <see cref="Header"/> is tapped, and when the <see cref="Header"/> is activated without a tap: from the keyboard
 	/// or by UI Automation on Windows, by the expand or collapse action of TalkBack on Android, and by VoiceOver on iOS and Mac Catalyst.
 	/// By default, this <see cref="Action"/> makes an <see cref="Expander"/> inside a <see cref="ListView"/> on Windows, iOS and Mac Catalyst ask
-	/// its row to resize. On Windows, after a tap or an activation that has a position, it also gives the tapped item of a <see cref="CollectionView"/>
+	/// its row to resize. On Windows, in an app that sets <c>UseWindowsCollectionView2Handler</c> to <see langword="false"/>, after a tap or an activation that has a position, it also gives the tapped item of a <see cref="CollectionView"/>
 	/// with a horizontal <see cref="LinearItemsLayout"/>, and each item in the tapped row of a <see cref="CollectionView"/> with a <see cref="GridItemsLayout"/>,
 	/// the <see cref="Expander"/>'s height. Other <see cref="CollectionView"/> items resize themselves to the <see cref="Expander"/>.
 	/// </summary>

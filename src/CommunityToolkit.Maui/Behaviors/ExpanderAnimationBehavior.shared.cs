@@ -20,7 +20,7 @@ namespace CommunityToolkit.Maui.Behaviors;
 /// <para>
 /// In a <see cref="ListView"/> on iOS and Mac Catalyst, the row changes its height only when the animation ends, so it jumps at the end.
 /// Use a <see cref="CollectionView"/> for rows that animate along with the <see cref="Views.Expander"/>.
-/// On Windows, a <see cref="CollectionView"/> with a <see cref="GridItemsLayout"/> or a horizontal <see cref="LinearItemsLayout"/> also changes the
+/// On Windows, in an app that sets <c>UseWindowsCollectionView2Handler</c> to <see langword="false"/>, a <see cref="CollectionView"/> with a <see cref="GridItemsLayout"/> or a horizontal <see cref="LinearItemsLayout"/> also changes the
 /// height of those items only when the animation ends.
 /// </para>
 /// </remarks>
