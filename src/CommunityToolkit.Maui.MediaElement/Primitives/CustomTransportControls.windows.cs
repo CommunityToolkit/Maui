@@ -26,7 +26,7 @@ sealed partial class CustomTransportControls : MediaTransportControls
 	{
 		FullScreenButton.Icon = isElementShownFullScreen
 			? new SymbolIcon(Symbol.BackToWindow)
-			: new FontIcon { Glyph = "" };
+			: new FontIcon { Glyph = "\uE740" };
 
 		DescribeFullScreenButton(isElementShownFullScreen);
 	}

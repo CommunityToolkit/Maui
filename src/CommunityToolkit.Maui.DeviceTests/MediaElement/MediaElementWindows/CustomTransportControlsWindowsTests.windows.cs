@@ -219,7 +219,7 @@ public class CustomTransportControlsWindowsTests : WinMediaTestBase
 			var button = fixture.Controls.FullScreenButton;
 			var enterFullScreenText = CustomTransportControls.LoadEnterFullScreenText();
 
-			Assert.True(button.Icon is Microsoft.UI.Xaml.Controls.FontIcon { Name: "FullWindowSymbol", Glyph: "" }, "The template's own icon was replaced.");
+			Assert.True(button.Icon is Microsoft.UI.Xaml.Controls.FontIcon { Name: "FullWindowSymbol", Glyph: "\uE740" }, "The template's own icon was replaced.");
 			Assert.Equal(enterFullScreenText, WinMediaAutomation.GetName(button));
 			Assert.Equal(enterFullScreenText, Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button));
 			Assert.Equal(enterFullScreenText, WinMediaAutomation.GetToolTipText(button));
