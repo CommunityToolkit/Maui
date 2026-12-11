@@ -1,5 +1,4 @@
-﻿using System.Runtime.CompilerServices;
-using CommunityToolkit.Maui.Core;
+﻿using CommunityToolkit.Maui.Core;
 
 namespace CommunityToolkit.Maui.Animations;
 
@@ -8,30 +7,37 @@ namespace CommunityToolkit.Maui.Animations;
 /// and then back to its original <see cref="VisualElement.Opacity"/>.
 /// </summary>
 /// <remarks>
-/// The original opacity is the opacity the view had before it started fading. An animation that starts while another
-/// <see cref="FadeAnimation"/> is still fading the same view, for example when an <see cref="Behaviors.AnimationBehavior"/> is triggered
-/// again before its animation ended, returns the view to the opacity it had before the first of these animations, not to the partially
-/// faded opacity it starts from; the animation it interrupts ends without fading the view back. The same applies to an animation that
-/// starts after an interrupted animation left the view partially faded, unless the view's opacity was changed in the meantime.
+/// The animation plays over <see cref="BaseAnimation{TAnimatable}.Length"/>: half of it to fade to <see cref="Opacity"/>, and half to fade back to the original opacity.
+/// An <see cref="Opacity"/> outside 0 to 1, or an easing that overshoots, holds the opacity at 0 or 1 for those frames.
+/// Starting it again while it runs continues from where the view is, and the view still returns to the value it had before the first run.
+/// When <see cref="Microsoft.Maui.Controls.ViewExtensions.CancelAnimations(VisualElement)"/> or another <see cref="Behaviors.AnimationBehavior"/> of the view stops it, the view returns to its original value on the next turn of the UI thread, and then the returned <see cref="Task"/> completes.
+/// If the code that stopped it starts another animation of the property or sets the property before then, even to the value the animation had reached, the view does not return.
+/// Cancelling the token returns the view to its original value and ends the returned <see cref="Task"/> as canceled.
+/// If anything else sets or clears an animated property during this animation, or during a Toolkit animation it replaced, the property ends at that value, and a binding that set it keeps following its source.
+/// Otherwise, a OneWay binding, a Style or an earlier value on the property applies again afterwards.
+/// The animation shows over an active VisualState or Trigger setter of the property.
+/// A <see cref="System.ComponentModel.INotifyPropertyChanged.PropertyChanged">PropertyChanged</see> handler or <see cref="BaseAnimation{TAnimatable}.Easing"/> that throws during the run faults the returned <see cref="Task"/>.
+/// Rare setups, such as a <see cref="System.ComponentModel.INotifyPropertyChanged.PropertyChanged">PropertyChanged</see> handler that sets the animated property whenever the animation changes it, can end differently: see <see href="https://learn.microsoft.com/dotnet/communitytoolkit/maui/animations/#rare-setups">Rare setups</see>.
 /// </remarks>
 public partial class FadeAnimation() : BaseAnimation(FadeAnimationDefaults.Length)
 {
-	// A new FadeToAsync replaces the one running on the view, so the fades of a view are tracked per view, whichever FadeAnimation started them
-	static readonly ConditionalWeakTable<VisualElement, ViewFades> viewFades = new();
-
 	/// <summary>
 	/// Gets or sets the opacity to fade to before returning to the element's original <see cref="VisualElement.Opacity"/>.
 	/// </summary>
-	[BindableProperty(DefaultBindingMode = BindingMode.TwoWay)]
+	/// <remarks>
+	/// Must be a finite number; assigning NaN or an infinity is ignored.
+	/// </remarks>
+	[BindableProperty(DefaultBindingMode = BindingMode.OneWay, ValidateValueMethodName = nameof(IsFinite))]
 	public partial double Opacity { get; set; } = FadeAnimationDefaults.Opacity;
 
 	/// <inheritdoc />
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="view"/> is <see langword="null"/>.</exception>
+	/// <exception cref="OperationCanceledException">The returned <see cref="Task"/> ends canceled when <paramref name="token"/> is cancelled; when that happens while the animation runs, the view returns to its original opacity first.</exception>
 	public override Task Animate(VisualElement view, CancellationToken token = default)
 	{
 		ArgumentNullException.ThrowIfNull(view);
 
-		return FadeAsync(view, token);
+		return AnimateOnDispatcherAsync(view, () => FadeAsync(view, token));
 	}
 
 	// Animate validates its arguments before it calls this method: in an async method, a null argument would only fault the returned Task instead of throwing at the call that passed it
@@ -39,70 +45,30 @@ public partial class FadeAnimation() : BaseAnimation(FadeAnimationDefaults.Lengt
 	{
 		token.ThrowIfCancellationRequested();
 
-		var fades = viewFades.GetValue(view, static _ => new ViewFades());
-		var (fadeId, originalOpacity) = fades.Start(view.Opacity);
+		// Read before the stop below, which can run the app's code after an aborted await, so the whole run plays with the settings it started with
+		var targetOpacity = Opacity;
+		var easing = Easing;
+		// Length is the duration of the whole animation, fading out and back: https://github.com/CommunityToolkit/Maui/discussions/1231
+		var halfLength = Length / 2;
+
+		StopAnimationsOf(view, VisualElement.OpacityProperty, nameof(Microsoft.Maui.Controls.ViewExtensions.FadeToAsync));
+
+		var tracker = AnimatedPropertyTracker.GetOrCreate(view, VisualElement.OpacityProperty);
+		var (fadeId, originalOpacity) = tracker.StartAnimationAndGetOriginalValue(view.Opacity);
 
 		try
 		{
-			await view.FadeToAsync(Opacity, Length, Easing, token);
-
-			// A newer animation started fading the view meanwhile and returns it to its original opacity: fading it back here would interrupt it.
-			if (!fades.IsLatest(fadeId))
+			if (await TryFadeToOpacityAsync(targetOpacity) && tracker.IsLatest(fadeId) && await TryFadeToOpacityAsync(originalOpacity) && tracker.IsLatest(fadeId))
 			{
-				return;
+				await ReturnToUnderlyingValueAtTheNaturalEndAsync(tracker, fadeId, token);
 			}
-
-			await view.FadeToAsync(originalOpacity, Length, Easing, token);
 		}
 		finally
 		{
-			fades.End(view.Opacity);
-		}
-	}
-
-	// Animate can start, and continue after an await, on any thread.
-	sealed class ViewFades
-	{
-		readonly Lock fadesLock = new();
-
-		int runningFades, latestFadeId;
-		double originalOpacity;
-		double? opacityLeftByLastFade;
-
-		public (int FadeId, double OriginalOpacity) Start(double currentOpacity)
-		{
-			lock (fadesLock)
-			{
-				// The current opacity is the original opacity only while the view is at rest: no fade is running, and the opacity is not the
-				// partially faded one an interrupted fade left (the opacity the last fade left is the original one when that fade completed)
-				if (runningFades is 0 && currentOpacity != opacityLeftByLastFade)
-				{
-					originalOpacity = currentOpacity;
-				}
-
-				runningFades++;
-
-				return (++latestFadeId, originalOpacity);
-			}
+			tracker.EndAnimation(fadeId, view.Opacity);
 		}
 
-		public bool IsLatest(int fadeId)
-		{
-			lock (fadesLock)
-			{
-				return fadeId == latestFadeId;
-			}
-		}
-
-		public void End(double currentOpacity)
-		{
-			lock (fadesLock)
-			{
-				if (--runningFades is 0)
-				{
-					opacityLeftByLastFade = currentOpacity;
-				}
-			}
-		}
+		Task<bool> TryFadeToOpacityAsync(double opacity) =>
+			TryAnimateAndRestoreIfStoppedAsync(view, VisualElement.OpacityProperty, tracker, nameof(Microsoft.Maui.Controls.ViewExtensions.FadeToAsync), fadeId, opacity, halfLength, easing, token);
 	}
 }

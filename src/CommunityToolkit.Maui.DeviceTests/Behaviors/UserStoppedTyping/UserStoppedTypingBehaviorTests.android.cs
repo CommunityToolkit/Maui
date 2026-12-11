@@ -2,7 +2,6 @@ using CommunityToolkit.Maui.Behaviors;
 using CommunityToolkit.Maui.Core.Platform;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
 using AView = Android.Views.View;
-using SearchView = AndroidX.AppCompat.Widget.SearchView;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -61,7 +60,7 @@ public partial class UserStoppedTypingBehaviorTests
 		});
 	}
 
-	// MAUI keeps the IsFocused of a SearchBar from the focus of its query editor, not of its SearchView, and the behavior only dismisses the keyboard
+	// MAUI keeps the IsFocused of a SearchBar from the focus of its text field, not of its platform view, and the behavior only dismisses the keyboard
 	// of an InputView that has the focus.
 	[Fact]
 	public async Task SoftKeyboardIsHiddenWhenTheUserStopsTypingInASearchBar()
@@ -87,10 +86,10 @@ public partial class UserStoppedTypingBehaviorTests
 		await AttachAndRun(searchBar, async _ =>
 		{
 			await searchBar.OnLoadedAsync();
-			var searchView = (SearchView)GetPlatformView(searchBar);
-			var frame = await ShowSoftKeyboardAsync(searchBar, searchView);
+			var platformView = GetPlatformView(searchBar);
+			var frame = await ShowSoftKeyboardAsync(searchBar, platformView);
 
-			searchView.SetQuery("abc", false);
+			SetPlatformText(platformView, "abc");
 
 			Assert.Equal("abc", await commandTCS.Task.WaitAsync(TimeSpan.FromSeconds(5)));
 			await AssertSoftKeyboardIsDismissedAsync(frame, isDismissed: true);

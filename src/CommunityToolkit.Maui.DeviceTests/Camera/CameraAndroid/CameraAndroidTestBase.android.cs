@@ -32,6 +32,9 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 	// Only an upper bound: reached when a test fails or the machine is overloaded.
 	internal static readonly TimeSpan CameraTimeout = TimeSpan.FromSeconds(45);
 
+	// Nearly every camera test waits on these polls, so a coarse interval adds half of it to every test.
+	const int frequentPollIntervalMilliseconds = 20;
+
 	const string cameraWedgeLogTag = "CameraWedge";
 
 	// Process-wide, because the wedge never recovers in this process.
@@ -101,47 +104,8 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 
 	protected IReadOnlyList<Exception> UnhandledAsyncVoidExceptions => asyncVoidGuard.Snapshot();
 
-	protected static bool IsPermissionGranted(string permission) =>
-		AppContext.CheckSelfPermission(permission) == Permission.Granted;
-
-	// Revoking a runtime permission kills the app process, so tests never revoke: the permissions stay granted until XHarness
-	// uninstalls the app. Tests that need a denied permission use a Context whose permission checks are denied instead.
-	protected static void EnsureCameraPermissions(bool includeRecordAudio = false)
-	{
-		string[] permissions = includeRecordAudio ? [CameraPermission, RecordAudioPermission] : [CameraPermission];
-
-		foreach (var permission in permissions.Where(permission => !IsPermissionGranted(permission)))
-		{
-			TryGrantPermission(permission);
-		}
-
-		Skip.IfNot(permissions.All(IsPermissionGranted),
-			$"The app does not have {string.Join(" and ", permissions)} and the instrumentation could not grant it (start the tests through eng/devices/android.ps1, or grant it in the app settings).");
-	}
-
-	static void TryGrantPermission(string permission)
-	{
-		try
-		{
-			_ = RunShellCommand($"pm grant {AppContext.PackageName} {permission}");
-		}
-		catch (Exception ex)
-		{
-			Android.Util.Log.Warn("CameraAndroidTests", $"Could not grant {permission}: {ex.Message}");
-		}
-	}
-
-	// The instrumentation's UiAutomation has the identity of the adb shell; AndroidX's GrantPermissionRule grants permissions the same way.
-	static string RunShellCommand(string command)
-	{
-		var uiAutomation = MauiTestInstrumentation.Current?.UiAutomation
-			?? throw new InvalidOperationException("The app was not started by an instrumentation, so it has no UiAutomation to run shell commands.");
-
-		using var descriptor = uiAutomation.ExecuteShellCommand(command);
-		using var stream = new Android.Runtime.InputStreamInvoker(new Android.OS.ParcelFileDescriptor.AutoCloseInputStream(descriptor));
-		using var reader = new StreamReader(stream);
-		return reader.ReadToEnd();
-	}
+	protected static void EnsureCameraPermissions(bool includeRecordAudio = false) =>
+		AndroidRuntimePermissions.EnsureGranted(includeRecordAudio ? [CameraPermission, RecordAudioPermission] : [CameraPermission]);
 
 	// The accelerometer connections that OrientationEventListener.enable registers (and disable removes) appear in dumpsys sensorservice
 	// as "android.view.OrientationEventListener | WakeLockRefCount 0 | uid 10216 | ...".
@@ -150,7 +114,7 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 		string dump;
 		try
 		{
-			dump = await Task.Run(() => RunShellCommand("dumpsys sensorservice"));
+			dump = await Task.Run(() => AndroidRuntimePermissions.RunShellCommand("dumpsys sensorservice"));
 		}
 		catch (InvalidOperationException ex)
 		{
@@ -232,7 +196,7 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 	{
 		try
 		{
-			await AssertionExtensions.AssertEventually(() => IsStreaming(previewView), timeoutMilliseconds, 100, "The preview never started streaming.");
+			await AssertionExtensions.AssertEventually(() => IsStreaming(previewView), timeoutMilliseconds, frequentPollIntervalMilliseconds, "The preview never started streaming.");
 		}
 		catch (Xunit.Sdk.XunitException ex) when (ex.Message.Contains("never started streaming", StringComparison.Ordinal))
 		{
@@ -270,7 +234,7 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 				throw new Xunit.Sdk.XunitException($"{failureMessage} (camera service: {result.Description}; CameraX: {await DescribeNativeCameraStatesAsync()}).");
 			}
 
-			await Task.Delay(100);
+			await Task.Delay(CameraClosedCheck.GetDelayBeforeTheNextCheck(result, TimeSpan.FromMilliseconds(100)));
 			result = EvaluateSince(stopwatch, monitor, ids);
 		}
 
@@ -294,7 +258,7 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 				break;
 			}
 
-			await Task.Delay(result.Verdict is CameraClosedVerdict.Settling ? result.RemainingStableTime + TimeSpan.FromMilliseconds(10) : TimeSpan.FromMilliseconds(50));
+			await Task.Delay(CameraClosedCheck.GetDelayBeforeTheNextCheck(result, TimeSpan.FromMilliseconds(50)));
 			result = EvaluateSince(stopwatch, monitor, ids);
 		}
 
@@ -425,24 +389,36 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 		}
 	}
 
-	// Waiting only for STREAMING could return before the rebind took effect, while the PreviewView still reports the stream of the
+	// Waiting for the state to read STREAMING could return before the rebind took effect, while the PreviewView still reports the stream of the
 	// old session. Must be called on the UI thread: LiveData observers are added there.
-	protected static async Task RunAndWaitForANewPreviewStreamAsync(PreviewView previewView, Func<Task> action)
+	protected async Task RunAndWaitForANewPreviewStreamAsync(PreviewView previewView, Func<Task> action)
 	{
-		var states = new LiveDataRecorder(previewView.PreviewStreamState!);
+		var streamStates = new LiveDataRecorder(previewView.PreviewStreamState!);
+		var stateCountBeforeTheAction = streamStates.Values.Count;
+
+		// CameraX posts the stream states with LiveData.postValue, which drops an IDLE when STREAMING is posted before the UI thread delivers
+		// it (1-2 ms apart when a rebind keeps the camera device open). CameraX posts STREAMING only after an IDLE of the same stream.
+		bool HasANewStreamStarted() => streamStates.Values.Skip(stateCountBeforeTheAction).Contains("STREAMING");
+
 		try
 		{
 			await action();
-			await AssertionExtensions.AssertEventually(() =>
+			try
 			{
-				var values = states.Values.ToList();
-				var idle = values.IndexOf("IDLE");
-				return idle >= 0 && values.Skip(idle + 1).Contains("STREAMING");
-			}, 30000, 50, $"The preview did not restart its stream (stream states: {string.Join(", ", states.Values)}).");
+				await AssertionExtensions.AssertEventually(HasANewStreamStarted, 30000, 50, "The preview did not restart its stream.");
+			}
+			catch (Xunit.Sdk.XunitException)
+			{
+				throw new Xunit.Sdk.XunitException($"The preview did not restart its stream (stream states delivered since the recorder subscribed: {string.Join(", ", streamStates.Values)}).");
+			}
+
+			// A dropped IDLE leaves STREAMING to the task that the IDLE post queued, which can run before the zoom and torch resets that
+			// CameraX posted when it detached the use cases.
+			await SettleUiThreadAsync();
 		}
 		finally
 		{
-			states.Stop();
+			streamStates.Stop();
 		}
 	}
 
@@ -505,6 +481,7 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 	{
 		string? path = null;
 		long headerLength = 0;
+		// A poll during MediaMuxer.start can see a partly written header, so this one stays coarse.
 		await AssertionExtensions.AssertEventually(() =>
 		{
 			path = ListRecordingFiles().Except(before).SingleOrDefault();
@@ -512,7 +489,7 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 			return headerLength > 0;
 		}, 40000, 100, message);
 
-		await AssertionExtensions.AssertEventually(() => new FileInfo(path!).Length > headerLength, 40000, 100, "The recording never wrote a sample after the MP4 header.");
+		await AssertionExtensions.AssertEventually(() => new FileInfo(path!).Length > headerLength, 40000, frequentPollIntervalMilliseconds, "The recording never wrote a sample after the MP4 header.");
 
 		return path!;
 	}
@@ -567,6 +544,19 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 
 		var survivors = references.Where(entry => entry.Reference.IsAlive).Select(entry => $"{entry.Name} ({entry.Reference.Target?.GetType().FullName})").ToList();
 		Assert.True(survivors.Count is 0, $"Expected every reference to be collected, but these are still alive after 20 seconds of garbage collections: {string.Join(", ", survivors)}.");
+	}
+
+	protected static bool IsExecutorShutdown(IntPtr executor)
+	{
+		var type = JNIEnv.GetObjectClass(executor);
+		try
+		{
+			return JNIEnv.CallBooleanMethod(executor, JNIEnv.GetMethodID(type, "isShutdown", "()Z"));
+		}
+		finally
+		{
+			JNIEnv.DeleteLocalRef(type);
+		}
 	}
 
 	// White box on purpose: the tests assert the native objects that CameraManager holds in its private fields, never its flags.

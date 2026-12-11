@@ -192,9 +192,9 @@ sealed class WindowsCameraManagerAccessor(CameraManager manager)
 
 	public Action OnLoaded => Get<Action>("onLoaded");
 
-	public Func<MediaCapture, string, CancellationToken, Task<bool>> InitializeMediaCapture
+	public Func<MediaCapture, string, MediaCaptureMemoryPreference, CancellationToken, Task<bool>> InitializeMediaCapture
 	{
-		get => Get<Func<MediaCapture, string, CancellationToken, Task<bool>>>("initializeMediaCapture");
+		get => Get<Func<MediaCapture, string, MediaCaptureMemoryPreference, CancellationToken, Task<bool>>>("initializeMediaCapture");
 		set => Set("initializeMediaCapture", value);
 	}
 
@@ -287,6 +287,8 @@ sealed class WindowsScriptedMediaFoundation
 	readonly List<Request<bool>> resolutionChanges = [];
 	readonly List<Request<LowLagMediaRecording>> recordingPreparations = [];
 
+	public MediaCaptureMemoryPreference? LastMemoryPreference { get; private set; }
+
 	public bool ObservesCancellation { get; init; }
 
 	public IReadOnlyList<Request<bool>> Initializations => initializations;
@@ -305,8 +307,11 @@ sealed class WindowsScriptedMediaFoundation
 		access.FindColorVideoFrameSource = static _ => null;
 	}
 
-	Task<bool> InitializeAsync(MediaCapture mediaCapture, string deviceId, CancellationToken token) =>
-		Add(initializations, mediaCapture, token);
+	Task<bool> InitializeAsync(MediaCapture mediaCapture, string deviceId, MediaCaptureMemoryPreference memoryPreference, CancellationToken token)
+	{
+		LastMemoryPreference = memoryPreference;
+		return Add(initializations, mediaCapture, token);
+	}
 
 	Task SetPhotoStreamPropertiesAsync(MediaCapture mediaCapture, ImageEncodingProperties properties, CancellationToken token) =>
 		Add(resolutionChanges, mediaCapture, token);

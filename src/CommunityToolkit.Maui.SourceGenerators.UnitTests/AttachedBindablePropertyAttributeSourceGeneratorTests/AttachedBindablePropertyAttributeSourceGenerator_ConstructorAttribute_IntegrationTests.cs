@@ -49,15 +49,28 @@ public class AttachedBindablePropertyAttributeSourceGenerator_ConstructorAttribu
 			    /// <summary>
 			    /// Attached BindableProperty for the Text property.
 			    /// </summary>
-			    public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.CreateAttached("Text", typeof(string), typeof({{defaultTestNamespace}}.BaseView), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.CreateAttached("Text", typeof(string), typeof(global::{{defaultTestNamespace}}.BaseView), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
 			    /// <summary>
 			    /// Gets Text for the <paramref name = "bindable"/> child element.
 			    /// </summary>
-			    public static string GetText(global::Microsoft.Maui.Controls.BindableObject bindable) => (string)bindable.GetValue(TextProperty);
+			    /// <param name = "bindable">The element to read Text from.</param>
+			    /// <returns>The current Text value of <paramref name = "bindable"/>.</returns>
+			    public static string GetText(global::Microsoft.Maui.Controls.BindableObject bindable)
+			    {
+			        global::System.ArgumentNullException.ThrowIfNull(bindable);
+			        return (string)bindable.GetValue(TextProperty);
+			    }
+
 			    /// <summary>
 			    /// Sets Text for the <paramref name = "bindable"/> child element.
 			    /// </summary>
-			    public static void SetText(global::Microsoft.Maui.Controls.BindableObject bindable, string value) => bindable.SetValue(TextProperty, value);
+			    /// <param name = "bindable">The element to set Text on.</param>
+			    /// <param name = "value">The new Text value.</param>
+			    public static void SetText(global::Microsoft.Maui.Controls.BindableObject bindable, string value)
+			    {
+			        global::System.ArgumentNullException.ThrowIfNull(bindable);
+			        bindable.SetValue(TextProperty, value);
+			    }
 			}
 			""";
 
@@ -76,15 +89,28 @@ public class AttachedBindablePropertyAttributeSourceGenerator_ConstructorAttribu
 			    /// <summary>
 			    /// Attached BindableProperty for the DerivedText property.
 			    /// </summary>
-			    public static readonly global::Microsoft.Maui.Controls.BindableProperty DerivedTextProperty = global::Microsoft.Maui.Controls.BindableProperty.CreateAttached("DerivedText", typeof(string), typeof({{defaultTestNamespace}}.DerivedView), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    public static readonly global::Microsoft.Maui.Controls.BindableProperty DerivedTextProperty = global::Microsoft.Maui.Controls.BindableProperty.CreateAttached("DerivedText", typeof(string), typeof(global::{{defaultTestNamespace}}.DerivedView), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
 			    /// <summary>
 			    /// Gets DerivedText for the <paramref name = "bindable"/> child element.
 			    /// </summary>
-			    public static string GetDerivedText(global::Microsoft.Maui.Controls.BindableObject bindable) => (string)bindable.GetValue(DerivedTextProperty);
+			    /// <param name = "bindable">The element to read DerivedText from.</param>
+			    /// <returns>The current DerivedText value of <paramref name = "bindable"/>.</returns>
+			    public static string GetDerivedText(global::Microsoft.Maui.Controls.BindableObject bindable)
+			    {
+			        global::System.ArgumentNullException.ThrowIfNull(bindable);
+			        return (string)bindable.GetValue(DerivedTextProperty);
+			    }
+
 			    /// <summary>
 			    /// Sets DerivedText for the <paramref name = "bindable"/> child element.
 			    /// </summary>
-			    public static void SetDerivedText(global::Microsoft.Maui.Controls.BindableObject bindable, string value) => bindable.SetValue(DerivedTextProperty, value);
+			    /// <param name = "bindable">The element to set DerivedText on.</param>
+			    /// <param name = "value">The new DerivedText value.</param>
+			    public static void SetDerivedText(global::Microsoft.Maui.Controls.BindableObject bindable, string value)
+			    {
+			        global::System.ArgumentNullException.ThrowIfNull(bindable);
+			        bindable.SetValue(DerivedTextProperty, value);
+			    }
 			}
 			""";
 
@@ -127,15 +153,28 @@ public class AttachedBindablePropertyAttributeSourceGenerator_ConstructorAttribu
 			    /// <summary>
 			    /// Attached BindableProperty for the Text property.
 			    /// </summary>
-			    public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.CreateAttached("Text", typeof(string), typeof({{defaultTestNamespace}}.{{defaultTestClassName}}<T, U>), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.CreateAttached("Text", typeof(string), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}<T, U>), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
 			    /// <summary>
 			    /// Gets Text for the <paramref name = "bindable"/> child element.
 			    /// </summary>
-			    public static string GetText(global::Microsoft.Maui.Controls.BindableObject bindable) => (string)bindable.GetValue(TextProperty);
+			    /// <param name = "bindable">The element to read Text from.</param>
+			    /// <returns>The current Text value of <paramref name = "bindable"/>.</returns>
+			    public static string GetText(global::Microsoft.Maui.Controls.BindableObject bindable)
+			    {
+			        global::System.ArgumentNullException.ThrowIfNull(bindable);
+			        return (string)bindable.GetValue(TextProperty);
+			    }
+
 			    /// <summary>
 			    /// Sets Text for the <paramref name = "bindable"/> child element.
 			    /// </summary>
-			    public static void SetText(global::Microsoft.Maui.Controls.BindableObject bindable, string value) => bindable.SetValue(TextProperty, value);
+			    /// <param name = "bindable">The element to set Text on.</param>
+			    /// <param name = "value">The new Text value.</param>
+			    public static void SetText(global::Microsoft.Maui.Controls.BindableObject bindable, string value)
+			    {
+			        global::System.ArgumentNullException.ThrowIfNull(bindable);
+			        bindable.SetValue(TextProperty, value);
+			    }
 			}
 			""";
 
@@ -189,15 +228,28 @@ public class AttachedBindablePropertyAttributeSourceGenerator_ConstructorAttribu
 			        /// <summary>
 			        /// Attached BindableProperty for the Text property.
 			        /// </summary>
-			        public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.CreateAttached("Text", typeof(string), typeof({{{defaultTestNamespace}}}.{{{outerClassName}}}.{{{defaultTestClassName}}}), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			        public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.CreateAttached("Text", typeof(string), typeof(global::{{{defaultTestNamespace}}}.{{{outerClassName}}}.{{{defaultTestClassName}}}), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
 			        /// <summary>
 			        /// Gets Text for the <paramref name = "bindable"/> child element.
 			        /// </summary>
-			        public static string GetText(global::Microsoft.Maui.Controls.BindableObject bindable) => (string)bindable.GetValue(TextProperty);
+			        /// <param name = "bindable">The element to read Text from.</param>
+			        /// <returns>The current Text value of <paramref name = "bindable"/>.</returns>
+			        public static string GetText(global::Microsoft.Maui.Controls.BindableObject bindable)
+			        {
+			            global::System.ArgumentNullException.ThrowIfNull(bindable);
+			            return (string)bindable.GetValue(TextProperty);
+			        }
+
 			        /// <summary>
 			        /// Sets Text for the <paramref name = "bindable"/> child element.
 			        /// </summary>
-			        public static void SetText(global::Microsoft.Maui.Controls.BindableObject bindable, string value) => bindable.SetValue(TextProperty, value);
+			        /// <param name = "bindable">The element to set Text on.</param>
+			        /// <param name = "value">The new Text value.</param>
+			        public static void SetText(global::Microsoft.Maui.Controls.BindableObject bindable, string value)
+			        {
+			            global::System.ArgumentNullException.ThrowIfNull(bindable);
+			            bindable.SetValue(TextProperty, value);
+			        }
 			    }
 			}
 			"""";
@@ -250,15 +302,28 @@ public class AttachedBindablePropertyAttributeSourceGenerator_ConstructorAttribu
 			    /// <summary>
 			    /// Attached BindableProperty for the Text property.
 			    /// </summary>
-			    public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.CreateAttached("Text", typeof(string), typeof({{{defaultTestNamespace}}}.{{{outerClassName}}}), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.CreateAttached("Text", typeof(string), typeof(global::{{{defaultTestNamespace}}}.{{{outerClassName}}}), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
 			    /// <summary>
 			    /// Gets Text for the <paramref name = "bindable"/> child element.
 			    /// </summary>
-			    public static string GetText(global::Microsoft.Maui.Controls.BindableObject bindable) => (string)bindable.GetValue(TextProperty);
+			    /// <param name = "bindable">The element to read Text from.</param>
+			    /// <returns>The current Text value of <paramref name = "bindable"/>.</returns>
+			    public static string GetText(global::Microsoft.Maui.Controls.BindableObject bindable)
+			    {
+			        global::System.ArgumentNullException.ThrowIfNull(bindable);
+			        return (string)bindable.GetValue(TextProperty);
+			    }
+
 			    /// <summary>
 			    /// Sets Text for the <paramref name = "bindable"/> child element.
 			    /// </summary>
-			    public static void SetText(global::Microsoft.Maui.Controls.BindableObject bindable, string value) => bindable.SetValue(TextProperty, value);
+			    /// <param name = "bindable">The element to set Text on.</param>
+			    /// <param name = "value">The new Text value.</param>
+			    public static void SetText(global::Microsoft.Maui.Controls.BindableObject bindable, string value)
+			    {
+			        global::System.ArgumentNullException.ThrowIfNull(bindable);
+			        bindable.SetValue(TextProperty, value);
+			    }
 			}
 			"""";
 
@@ -307,15 +372,28 @@ public class AttachedBindablePropertyAttributeSourceGenerator_ConstructorAttribu
 			    /// <summary>
 			    /// Attached BindableProperty for the Model property.
 			    /// </summary>
-			    public static readonly global::Microsoft.Maui.Controls.BindableProperty ModelProperty = global::Microsoft.Maui.Controls.BindableProperty.CreateAttached("Model", typeof(global::{{defaultTestNamespace}}.CustomModel), typeof({{defaultTestNamespace}}.{{defaultTestClassName}}), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    public static readonly global::Microsoft.Maui.Controls.BindableProperty ModelProperty = global::Microsoft.Maui.Controls.BindableProperty.CreateAttached("Model", typeof(global::{{defaultTestNamespace}}.CustomModel), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
 			    /// <summary>
 			    /// Gets Model for the <paramref name = "bindable"/> child element.
 			    /// </summary>
-			    public static global::{{defaultTestNamespace}}.CustomModel? GetModel(global::Microsoft.Maui.Controls.BindableObject bindable) => (global::{{defaultTestNamespace}}.CustomModel? )bindable.GetValue(ModelProperty);
+			    /// <param name = "bindable">The element to read Model from.</param>
+			    /// <returns>The current Model value of <paramref name = "bindable"/>.</returns>
+			    public static global::{{defaultTestNamespace}}.CustomModel? GetModel(global::Microsoft.Maui.Controls.BindableObject bindable)
+			    {
+			        global::System.ArgumentNullException.ThrowIfNull(bindable);
+			        return (global::{{defaultTestNamespace}}.CustomModel? )bindable.GetValue(ModelProperty);
+			    }
+
 			    /// <summary>
 			    /// Sets Model for the <paramref name = "bindable"/> child element.
 			    /// </summary>
-			    public static void SetModel(global::Microsoft.Maui.Controls.BindableObject bindable, global::{{defaultTestNamespace}}.CustomModel? value) => bindable.SetValue(ModelProperty, value);
+			    /// <param name = "bindable">The element to set Model on.</param>
+			    /// <param name = "value">The new Model value.</param>
+			    public static void SetModel(global::Microsoft.Maui.Controls.BindableObject bindable, global::{{defaultTestNamespace}}.CustomModel? value)
+			    {
+			        global::System.ArgumentNullException.ThrowIfNull(bindable);
+			        bindable.SetValue(ModelProperty, value);
+			    }
 			}
 			""";
 
@@ -366,15 +444,28 @@ public class AttachedBindablePropertyAttributeSourceGenerator_ConstructorAttribu
 			    /// <summary>
 			    /// Attached BindableProperty for the FirstText property.
 			    /// </summary>
-			    public static readonly global::Microsoft.Maui.Controls.BindableProperty FirstTextProperty = global::Microsoft.Maui.Controls.BindableProperty.CreateAttached("FirstText", typeof(string), typeof({{defaultTestNamespace}}.FirstView), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    public static readonly global::Microsoft.Maui.Controls.BindableProperty FirstTextProperty = global::Microsoft.Maui.Controls.BindableProperty.CreateAttached("FirstText", typeof(string), typeof(global::{{defaultTestNamespace}}.FirstView), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
 			    /// <summary>
 			    /// Gets FirstText for the <paramref name = "bindable"/> child element.
 			    /// </summary>
-			    public static string GetFirstText(global::Microsoft.Maui.Controls.BindableObject bindable) => (string)bindable.GetValue(FirstTextProperty);
+			    /// <param name = "bindable">The element to read FirstText from.</param>
+			    /// <returns>The current FirstText value of <paramref name = "bindable"/>.</returns>
+			    public static string GetFirstText(global::Microsoft.Maui.Controls.BindableObject bindable)
+			    {
+			        global::System.ArgumentNullException.ThrowIfNull(bindable);
+			        return (string)bindable.GetValue(FirstTextProperty);
+			    }
+
 			    /// <summary>
 			    /// Sets FirstText for the <paramref name = "bindable"/> child element.
 			    /// </summary>
-			    public static void SetFirstText(global::Microsoft.Maui.Controls.BindableObject bindable, string value) => bindable.SetValue(FirstTextProperty, value);
+			    /// <param name = "bindable">The element to set FirstText on.</param>
+			    /// <param name = "value">The new FirstText value.</param>
+			    public static void SetFirstText(global::Microsoft.Maui.Controls.BindableObject bindable, string value)
+			    {
+			        global::System.ArgumentNullException.ThrowIfNull(bindable);
+			        bindable.SetValue(FirstTextProperty, value);
+			    }
 			}
 			""";
 
@@ -393,15 +484,28 @@ public class AttachedBindablePropertyAttributeSourceGenerator_ConstructorAttribu
 			    /// <summary>
 			    /// Attached BindableProperty for the SecondText property.
 			    /// </summary>
-			    public static readonly global::Microsoft.Maui.Controls.BindableProperty SecondTextProperty = global::Microsoft.Maui.Controls.BindableProperty.CreateAttached("SecondText", typeof(string), typeof({{defaultTestNamespace}}.SecondView), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    public static readonly global::Microsoft.Maui.Controls.BindableProperty SecondTextProperty = global::Microsoft.Maui.Controls.BindableProperty.CreateAttached("SecondText", typeof(string), typeof(global::{{defaultTestNamespace}}.SecondView), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
 			    /// <summary>
 			    /// Gets SecondText for the <paramref name = "bindable"/> child element.
 			    /// </summary>
-			    public static string GetSecondText(global::Microsoft.Maui.Controls.BindableObject bindable) => (string)bindable.GetValue(SecondTextProperty);
+			    /// <param name = "bindable">The element to read SecondText from.</param>
+			    /// <returns>The current SecondText value of <paramref name = "bindable"/>.</returns>
+			    public static string GetSecondText(global::Microsoft.Maui.Controls.BindableObject bindable)
+			    {
+			        global::System.ArgumentNullException.ThrowIfNull(bindable);
+			        return (string)bindable.GetValue(SecondTextProperty);
+			    }
+
 			    /// <summary>
 			    /// Sets SecondText for the <paramref name = "bindable"/> child element.
 			    /// </summary>
-			    public static void SetSecondText(global::Microsoft.Maui.Controls.BindableObject bindable, string value) => bindable.SetValue(SecondTextProperty, value);
+			    /// <param name = "bindable">The element to set SecondText on.</param>
+			    /// <param name = "value">The new SecondText value.</param>
+			    public static void SetSecondText(global::Microsoft.Maui.Controls.BindableObject bindable, string value)
+			    {
+			        global::System.ArgumentNullException.ThrowIfNull(bindable);
+			        bindable.SetValue(SecondTextProperty, value);
+			    }
 			}
 			""";
 
@@ -447,11 +551,20 @@ public class AttachedBindablePropertyAttributeSourceGenerator_ConstructorAttribu
 			public partial class {{defaultTestClassName}}
 			{
 			    {{bindablePropertyXmlDocumentation}}
-			    public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.CreateAttached("Text", typeof(string), typeof({{defaultTestNamespace}}.{{defaultTestClassName}}), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.CreateAttached("Text", typeof(string), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
 			    {{getterMethodXmlDocumentation}}
-			    public static string GetText(global::Microsoft.Maui.Controls.BindableObject bindable) => (string)bindable.GetValue(TextProperty);
+			    public static string GetText(global::Microsoft.Maui.Controls.BindableObject bindable)
+			    {
+			        global::System.ArgumentNullException.ThrowIfNull(bindable);
+			        return (string)bindable.GetValue(TextProperty);
+			    }
+
 			    {{setterMethodXmlDocumentation}}
-			    public static void SetText(global::Microsoft.Maui.Controls.BindableObject bindable, string value) => bindable.SetValue(TextProperty, value);
+			    public static void SetText(global::Microsoft.Maui.Controls.BindableObject bindable, string value)
+			    {
+			        global::System.ArgumentNullException.ThrowIfNull(bindable);
+			        bindable.SetValue(TextProperty, value);
+			    }
 			}
 			""";
 

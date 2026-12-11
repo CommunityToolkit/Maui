@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prints the highest api-level of the google_apis image in a workflow file, so the trimmed Android legs, which boot that image, follow
+"""Prints the highest api-level of the google_apis image in a workflow file, so the trimmed and Material 3 Android legs, which boot that image, follow
 the untrimmed matrix. An entry that names another target, such as API 27's default or a google_apis_ps16k (16 KB page size) leg,
 does not count.
 
