@@ -431,10 +431,13 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 
 		// The element's window is a plain WinUI window, so no application window shows the element and MauiMediaElement falls back to the first window's
 		// page (Application.Current.Windows.FirstOrDefault()?.Page): a fake application whose only window shows our page is current while the click runs.
-		public void Click()
+		public void Click() => ClickWhileShowing(page);
+
+		// The page that the application shows when the click runs, as after a navigation while the element was shown full screen
+		public void ClickWhileShowing(Page currentPage)
 		{
 			using var scope = new WinMediaApplicationScope();
-			var application = new WinMediaFakeApplication(() => new Window(page));
+			var application = new WinMediaFakeApplication(() => new Window(currentPage));
 			application.AddWindow();
 
 			WinMediaReflection.Invoke(view, "OnFullScreenButtonClick", null, null);
@@ -777,5 +780,111 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 			Assert.Same(context.Element, Assert.Single(context.View.Children));
 			context.AssertTheButtonOffersToEnterFullScreen("Once the button took the window out of full screen");
 		}));
+	}
+
+	// Another page can be current when the element leaves full screen (the app navigated while the element was shown full screen).
+	// Catches: the navigation bar coming back on the page that is current then, while the page it was hidden on keeps it hidden.
+	[Fact]
+	public async Task LeavingFullScreenBringsTheNavigationBarBackOnThePageItWasHiddenOn()
+	{
+		await RunFullScreenScenarioAsync(async context =>
+		{
+			var windowedKind = context.AppWindow.Presenter.Kind;
+			var laterPage = new ContentPage();
+			Shell.SetNavBarIsVisible(context.Page, true);
+			Shell.SetNavBarIsVisible(laterPage, false);
+
+			context.Click();
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
+
+			context.ClickWhileShowing(laterPage);
+
+			await context.WaitForPresenterAsync(kind => kind == windowedKind, "The window did not leave full screen.");
+			Assert.True(Shell.GetNavBarIsVisible(context.Page), "The page the navigation bar was hidden on did not get it back.");
+			Assert.False(Shell.GetNavBarIsVisible(laterPage), "The page that was current when the element left full screen got a navigation bar it did not have.");
+		});
+	}
+
+	// The handler disposes the element when it disconnects, for example when the app pops the page while the element is shown full screen. The
+	// full-screen button is gone with it. Catches: the window staying in full screen with the popup over a disposed player and the navigation bar
+	// hidden, which nothing could undo but F11 or closing the window.
+	[Fact]
+	public async Task DisposingTheElementWhileShownFullScreenLeavesFullScreenAndBringsTheNavigationBarBack()
+	{
+		await RunFullScreenScenarioAsync(async context =>
+		{
+			var windowedKind = context.AppWindow.Presenter.Kind;
+			Shell.SetNavBarIsVisible(context.Page, true);
+			context.Click();
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
+			Assert.Single(context.OpenPopups);
+
+			context.View.Dispose();
+
+			await context.WaitForPresenterAsync(kind => kind == windowedKind, "Disposing the element left the window in full screen.");
+			Assert.Empty(context.OpenPopups);
+			Assert.True(Shell.GetNavBarIsVisible(context.Page), "Disposing the element left the navigation bar hidden.");
+		});
+	}
+
+	// Catches: Dispose taking the window out of a full screen that the app or the user (F11) started, not the element.
+	[Fact]
+	public async Task DisposingTheElementKeepsAFullScreenItDidNotStart()
+	{
+		await RunFullScreenScenarioAsync(async context =>
+		{
+			context.AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
+
+			context.View.Dispose();
+
+			Assert.Equal(AppWindowPresenterKind.FullScreen, context.AppWindow.Presenter.Kind);
+			Assert.Empty(context.OpenPopups);
+		});
+	}
+
+	// Closing the window unloads the element, and the handler disposes it then. Catches: Dispose throwing while it reads or resets the
+	// presenter of a window that no longer exists.
+	[Fact]
+	public async Task DisposingTheElementAfterItsFullScreenWindowClosedDoesNotThrow()
+	{
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var fixture = await CreateViewAsync();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var window = new Microsoft.UI.Xaml.Window { Content = fixture.View };
+			var isClosed = false;
+			window.Closed += (_, _) => isClosed = true;
+			try
+			{
+				window.Activate();
+				await AssertionExtensions.AssertEventually(() => fixture.View.IsLoaded, 5000, 50, "The element was never loaded in its window.");
+
+				using (new WinMediaApplicationScope())
+				{
+					new WinMediaFakeApplication(() => new Window(new ContentPage())).AddWindow();
+					WinMediaReflection.Invoke(fixture.View, "OnFullScreenButtonClick", null, null);
+				}
+
+				Assert.True(WinMediaReflection.GetField<Popup>(fixture.View, "popup").IsOpen, "The click did not show the element full screen.");
+
+				window.Close();
+				await AssertionExtensions.AssertEventually(() => isClosed, 5000, 50, "The window did not close.");
+
+				var failure = Record.Exception(fixture.View.Dispose);
+
+				Assert.Null(failure);
+				Assert.False(WinMediaReflection.GetField<Popup>(fixture.View, "popup").IsOpen);
+			}
+			finally
+			{
+				if (!isClosed)
+				{
+					window.Close();
+				}
+			}
+		});
 	}
 }
