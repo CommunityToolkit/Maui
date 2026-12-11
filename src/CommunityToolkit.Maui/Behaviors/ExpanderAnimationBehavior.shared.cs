@@ -61,24 +61,16 @@ public partial class ExpanderAnimationBehavior : BaseBehavior<Views.Expander>, I
 		}
 	}
 
-	/// <summary>
-	/// Performs the animation that runs when the expander transitions from a collapsed to an expanded state.
-	/// </summary>
-	/// <param name="expander">The Expander control that is expanding.</param>
-	public Task OnExpandingAsync(Views.Expander expander)
+	Task IExpansionController.ExpandContentAsync(Views.Expander expander, CancellationToken token)
 	{
 		ArgumentNullException.ThrowIfNull(expander);
-		return AnimateShownContentFractionAsync(expander.ContentGrid, 1, ExpandingLength, ExpandingEasing, CancellationToken.None);
+		return AnimateShownContentFractionAsync(expander.ContentGrid, 1, ExpandingLength, ExpandingEasing, token);
 	}
 
-	/// <summary>
-	/// Performs the animation that runs when the expander transitions from an expanded to a collapsed state.
-	/// </summary>
-	/// <param name="expander">The Expander control that is collapsing.</param>
-	public Task OnCollapsingAsync(Views.Expander expander)
+	Task IExpansionController.CollapseContentAsync(Views.Expander expander, CancellationToken token)
 	{
 		ArgumentNullException.ThrowIfNull(expander);
-		return AnimateShownContentFractionAsync(expander.ContentGrid, 0, CollapsingLength, CollapsingEasing, CancellationToken.None);
+		return AnimateShownContentFractionAsync(expander.ContentGrid, 0, CollapsingLength, CollapsingEasing, token);
 	}
 
 	// With a length of 0 the Expander shows the end state itself, inside the IsExpanded setter

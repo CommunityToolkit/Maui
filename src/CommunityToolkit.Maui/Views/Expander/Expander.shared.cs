@@ -339,11 +339,11 @@ public partial class Expander : ContentView, IExpander
 					if (!wasExpanded && isExpanded)
 					{
 						view.IsVisible = true;
-						await controller.OnExpandingAsync(this);
+						await controller.ExpandContentAsync(this, CancellationToken.None);
 					}
 					else
 					{
-						await controller.OnCollapsingAsync(this);
+						await controller.CollapseContentAsync(this, CancellationToken.None);
 					}
 				}
 				finally
@@ -458,6 +458,6 @@ sealed class InstantExpansionController : IExpansionController
 {
 	public static InstantExpansionController Instance { get; } = new();
 	InstantExpansionController() { }
-	public Task OnExpandingAsync(Expander expander) => Task.CompletedTask;
-	public Task OnCollapsingAsync(Expander expander) => Task.CompletedTask;
+	public Task ExpandContentAsync(Expander expander, CancellationToken token) => Task.CompletedTask;
+	public Task CollapseContentAsync(Expander expander, CancellationToken token) => Task.CompletedTask;
 }

@@ -158,8 +158,8 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 
 	sealed class MockController : IExpansionController
 	{
-		public Task OnExpandingAsync(Maui.Views.Expander expander) => Task.CompletedTask;
+		public Task ExpandContentAsync(Maui.Views.Expander expander, CancellationToken token = default) => Task.CompletedTask;
 
-		public Task OnCollapsingAsync(Maui.Views.Expander expander) => Task.CompletedTask;
+		public Task CollapseContentAsync(Maui.Views.Expander expander, CancellationToken token = default) => Task.CompletedTask;
 	}
 }

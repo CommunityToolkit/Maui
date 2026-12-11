@@ -233,6 +233,22 @@ public class ExpanderTests : BaseViewTest
 		Assert.Equal(0, controller.CollapsingCount);
 	}
 
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CollapsingCallsOnlyTheCollapseMethod()
+	{
+		var collapsedSource = new TaskCompletionSource();
+		var expander = new Maui.Views.Expander { IsExpanded = true };
+		expander.ExpandedChanged += (_, _) => collapsedSource.TrySetResult();
+		var controller = new MockExpansionController();
+		expander.ExpansionController = controller;
+		expander.Header = new Label { Text = "Header" };
+		expander.Content = new Label { Text = "Hello" };
+		expander.IsExpanded = false;
+		await collapsedSource.Task.WaitAsync(TestContext.Current.CancellationToken);
+		Assert.Equal(0, controller.ExpandingCount);
+		Assert.Equal(1, controller.CollapsingCount);
+	}
+
 	[Fact]
 	public void ExpandWithoutAController_ShowsTheWholeContentAtOnce()
 	{
@@ -301,18 +317,18 @@ public class ExpanderTests : BaseViewTest
 		public int ExpandingCount { get; private set; } = 0;
 		public int CollapsingCount { get; private set; } = 0;
 
-		public async Task OnExpandingAsync(Expander expander)
+		public async Task ExpandContentAsync(Expander expander, CancellationToken token = default)
 		{
-			await Task.Yield();
 			ExpandingCount++;
 			Expanding?.Invoke(this, EventArgs.Empty);
+			await Task.Yield();
 		}
 
-		public async Task OnCollapsingAsync(Expander expander)
+		public async Task CollapseContentAsync(Expander expander, CancellationToken token = default)
 		{
-			await Task.Yield();
 			CollapsingCount++;
 			Collapsing?.Invoke(this, EventArgs.Empty);
+			await Task.Yield();
 		}
 	}
 
