@@ -1,0 +1,84 @@
+#pragma warning disable CS0618 // ListView is obsolete, but Expander still supports it
+using UIKit;
+
+namespace CommunityToolkit.Maui.DeviceTests;
+
+public partial class ExpanderAnimationBehaviorTests
+{
+	// The view that .NET MAUI positions: the container when the handler has one, as for a view with a Shadow
+	static UIView? TryGetOutermostPlatformView(IView view) => (view.Handler?.ContainerView ?? view.Handler?.PlatformView) as UIView;
+
+	static UIView GetOutermostPlatformView(IView view) => TryGetOutermostPlatformView(view) ?? throw new InvalidOperationException($"{view.GetType().Name} has no platform view.");
+
+	static bool IsPlatformViewVisible(IView view) => !GetOutermostPlatformView(view).Hidden;
+
+	static Rect GetPlatformRect(IView view) => GetRectInWindow(GetOutermostPlatformView(view));
+
+	// UIKit draws a subview only inside every ancestor that clips to its bounds
+	static Rect? GetVisibleRect(IView view)
+	{
+		var platformView = GetOutermostPlatformView(view);
+
+		if (platformView.Window is null || platformView.Hidden)
+		{
+			return null;
+		}
+
+		Rect? visibleRect = GetRectInWindow(platformView);
+
+		for (var ancestor = platformView.Superview; ancestor is not null && visibleRect is Rect rect; ancestor = ancestor.Superview)
+		{
+			if (ancestor.ClipsToBounds)
+			{
+				var ancestorRect = GetRectInWindow(ancestor);
+				visibleRect = rect.IntersectsWith(ancestorRect) ? rect.Intersect(ancestorRect) : null;
+			}
+		}
+
+		return visibleRect;
+	}
+
+	static Rect? GetPlatformClip(IView view)
+	{
+		var platformView = GetOutermostPlatformView(view);
+		return platformView.ClipsToBounds ? new Rect(0, 0, platformView.Bounds.Width, platformView.Bounds.Height) : null;
+	}
+
+	static bool IsDirectPlatformChild(IView child, IView parent) =>
+		TryGetOutermostPlatformView(child) is UIView childView && TryGetOutermostPlatformView(parent) is UIView parentView && childView.Superview?.Equals(parentView) is true;
+
+	static Rect GetRectInWindow(UIView platformView)
+	{
+		var rect = platformView.ConvertRectToView(platformView.Bounds, null);
+		return new Rect(rect.X, rect.Y, rect.Width, rect.Height);
+	}
+
+	[Fact]
+	public async Task TwoTapsMidRunInAListView_ReloadTheTableOnceAfterTheLastTransition()
+	{
+		SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<ListView, ExpanderTests.ReloadCountingListViewHandler>()));
+		var rig = CreateRig(CreateExpander());
+		var expander = rig.Expander;
+		var listView = new ListView();
+
+		await RunRigAsync(rig, async _ =>
+		{
+			var table = CreateHandler<ExpanderTests.ReloadCountingListViewHandler>(listView).PlatformView;
+
+			// The Expander walks up its parents to the ListView that a row would sit in. The table here has no rows, so the Expander is hosted on screen and only its parent is the ListView
+			expander.Parent = listView;
+
+			var runTask = await StartTransitionAndActMidRunAsync(expander, () =>
+			{
+				AotSafeAssert.Equal(0, table.ReloadCount);
+				Tap(expander);
+				AotSafeAssert.Equal(0, table.ReloadCount);
+			});
+			await runTask.WaitAsync(waitTimeout);
+
+			await AssertionExtensions.AssertEventually(() => table.ReloadCount is 1, timeout: layoutTimeout, message: $"The table was reloaded {table.ReloadCount} times after the last transition instead of once.");
+			await WaitForTickerFramesAsync(GetGrid(expander));
+			AotSafeAssert.Equal(1, table.ReloadCount);
+		});
+	}
+}

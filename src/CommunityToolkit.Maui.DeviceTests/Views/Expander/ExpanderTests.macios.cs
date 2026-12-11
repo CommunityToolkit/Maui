@@ -431,7 +431,7 @@ public partial class ExpanderTests
 		protected override UIView CreatePlatformView() => new();
 	}
 
-	sealed class ReloadCountingListViewHandler : ViewHandler<ListView, ReloadCountingTableView>
+	internal sealed class ReloadCountingListViewHandler : ViewHandler<ListView, ReloadCountingTableView>
 	{
 		public ReloadCountingListViewHandler() : base(ViewMapper)
 		{
