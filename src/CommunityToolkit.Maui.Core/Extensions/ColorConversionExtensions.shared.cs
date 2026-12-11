@@ -496,10 +496,11 @@ public static class ColorConversionExtensions
 		return (byte)Math.Round(clampedInput);
 	}
 
-	static IFormatProvider GetNumberFormat(CultureInfo? cultureInfo) =>
+	// The culture's NumberFormatInfo, like v17.0.0's ToString(format, culture), so a culture that supplies an ICustomFormatter can't reformat the numbers.
+	static NumberFormatInfo GetNumberFormat(CultureInfo? cultureInfo) =>
 		cultureInfo is null || cultureInfo.Equals(CultureInfo.InvariantCulture)
 			? invariantNumberFormat
-			: cultureInfo;
+			: NumberFormatInfo.GetInstance(cultureInfo);
 
 	static NumberFormatInfo CreateInvariantNumberFormat()
 	{

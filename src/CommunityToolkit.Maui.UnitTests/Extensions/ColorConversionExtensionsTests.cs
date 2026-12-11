@@ -848,7 +848,7 @@ public class ColorConversionExtensionsTests : BaseTest
 
 		var expectedRed = (1 - pctCyan) * (1 - testDef.ExpectedPctBlack);
 
-		Assert.Equal(Math.Round(expectedRed, 2), Math.Round(newColor.Red, 2));
+		Assert.Equal(expectedRed, newColor.Red, tolerance);
 		Assert.Equal(Math.Round(testDef.G, 2), Math.Round(newColor.Green, 2));
 		Assert.Equal(Math.Round(testDef.B, 2), Math.Round(newColor.Blue, 2));
 		Assert.Equal(Math.Round(testDef.A, 2), Math.Round(newColor.Alpha, 2));
@@ -871,10 +871,22 @@ public class ColorConversionExtensionsTests : BaseTest
 
 		var expectedGreen = (1 - pctMagenta) * (1 - testDef.ExpectedPctBlack);
 
-		Assert.Equal(Math.Round(expectedGreen, 2), Math.Round(newColor.Green, 2));
+		Assert.Equal(expectedGreen, newColor.Green, tolerance);
 		Assert.Equal(Math.Round(testDef.R, 2), Math.Round(newColor.Red, 2));
 		Assert.Equal(Math.Round(testDef.B, 2), Math.Round(newColor.Blue, 2));
 		Assert.Equal(Math.Round(testDef.A, 2), Math.Round(newColor.Alpha, 2));
+	}
+
+	[Fact]
+	public void WithMagenta_ComponentOnARoundingBoundary_KeepsTheExpectedGreen()
+	{
+		// 0.695000001 rounds to 0.70, but its float value 0.69499999 rounds to 0.69.
+		const double magentaOnARoundingBoundary = 0.304999999;
+		var expectedGreen = 1 - magentaOnARoundingBoundary;
+
+		var newColor = Colors.Red.WithMagenta(magentaOnARoundingBoundary);
+
+		Assert.Equal(expectedGreen, newColor.Green, tolerance);
 	}
 
 	[Fact]
@@ -894,7 +906,7 @@ public class ColorConversionExtensionsTests : BaseTest
 
 		var expectedBlue = (1 - pctYellow) * (1 - testDef.ExpectedPctBlack);
 
-		Assert.Equal(Math.Round(expectedBlue, 2), Math.Round(newColor.Blue, 2));
+		Assert.Equal(expectedBlue, newColor.Blue, tolerance);
 		Assert.Equal(Math.Round(testDef.R, 2), Math.Round(newColor.Red, 2));
 		Assert.Equal(Math.Round(testDef.G, 2), Math.Round(newColor.Green, 2));
 		Assert.Equal(Math.Round(testDef.A, 2), Math.Round(newColor.Alpha, 2));
@@ -919,9 +931,9 @@ public class ColorConversionExtensionsTests : BaseTest
 		var expectedGreen = (1 - testDef.ExpectedPctMagenta) * (1 - pctBlack);
 		var expectedBlue = (1 - testDef.ExpectedPctYellow) * (1 - pctBlack);
 
-		Assert.Equal(Math.Round(expectedRed, 2), Math.Round(newColor.Red, 2));
-		Assert.Equal(Math.Round(expectedGreen, 2), Math.Round(newColor.Green, 2));
-		Assert.Equal(Math.Round(expectedBlue, 2), Math.Round(newColor.Blue, 2));
+		Assert.Equal(expectedRed, newColor.Red, tolerance);
+		Assert.Equal(expectedGreen, newColor.Green, tolerance);
+		Assert.Equal(expectedBlue, newColor.Blue, tolerance);
 		Assert.Equal(testDef.A, newColor.Alpha);
 	}
 
@@ -1109,11 +1121,34 @@ public class ColorConversionExtensionsTests : BaseTest
 		Assert.Equal(lightRed.ToHslaString(english), lightRed.ToHslaString(null));
 	}
 
+	[Theory]
+	[InlineData("en-US")]
+	[InlineData("tr-TR")]
+	[InlineData("de-DE")]
+	public void StringMethods_CultureWithCustomFormatter_FormatLikeItsBaseCulture(string cultureName)
+	{
+		var baseCulture = CultureInfo.GetCultureInfo(cultureName);
+		var cultureWithCustomFormatter = new CultureWithBracketingFormatter(cultureName);
+
+		Assert.Equal(halfTransparentRed.ToRgbaString(baseCulture), halfTransparentRed.ToRgbaString(cultureWithCustomFormatter));
+		Assert.Equal(halfTransparentRed.ToCmykString(baseCulture), halfTransparentRed.ToCmykString(cultureWithCustomFormatter));
+		Assert.Equal(halfTransparentRed.ToCmykaString(baseCulture), halfTransparentRed.ToCmykaString(cultureWithCustomFormatter));
+		Assert.Equal(halfTransparentRed.ToHslString(baseCulture), halfTransparentRed.ToHslString(cultureWithCustomFormatter));
+		Assert.Equal(halfTransparentRed.ToHslaString(baseCulture), halfTransparentRed.ToHslaString(cultureWithCustomFormatter));
+	}
+
 	static void SetCurrentCultures(string cultureName)
 	{
 		var culture = CultureInfo.GetCultureInfo(cultureName);
 		CultureInfo.CurrentCulture = culture;
 		CultureInfo.CurrentUICulture = culture;
+	}
+
+	sealed class CultureWithBracketingFormatter(string name) : CultureInfo(name, useUserOverride: false), ICustomFormatter
+	{
+		public override object? GetFormat(Type? formatType) => formatType == typeof(ICustomFormatter) ? this : base.GetFormat(formatType);
+
+		public string Format(string? format, object? arg, IFormatProvider? formatProvider) => FormattableString.Invariant($"[{arg}]");
 	}
 
 	public class ColorTestDefinition
