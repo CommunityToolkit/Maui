@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Reflection;
 using CommunityToolkit.Maui.Behaviors;
 using CommunityToolkit.Maui.Core;
 using Xunit;
@@ -117,6 +119,76 @@ public class GestureManagerTests : BaseTest
 		{
 			touchBehavior.LongPressCompleted -= HandleLongPressCompleted;
 			longPressCompletedRaised = true;
+		}
+	}
+
+	// The release cancels the timer, but the cancellation of the Task.Delay can run after the Delay's own timer fired. The test holds the
+	// cancellation back with a callback of its own (callbacks run newest first) until the next press is under way.
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task HandleLongPress_ShouldRaiseNoLongPressForAReleasedPressWhoseCancellationIsLate()
+	{
+		// Arrange
+		const int longPressDuration = 300;
+		var touchBehavior = new TouchBehavior
+		{
+			IsEnabled = true,
+			Element = new Button(),
+			CurrentTouchState = TouchState.Pressed,
+			CurrentInteractionStatus = TouchInteractionStatus.Started,
+			LongPressDuration = longPressDuration,
+			LongPressCommand = null
+		};
+		var sinceTheSecondPress = Stopwatch.StartNew();
+		var millisecondsIntoTheSecondPress = new List<long>();
+		touchBehavior.LongPressCompleted += (_, _) =>
+		{
+			lock (millisecondsIntoTheSecondPress)
+			{
+				millisecondsIntoTheSecondPress.Add(sinceTheSecondPress.ElapsedMilliseconds);
+			}
+		};
+		var token = TestContext.Current.CancellationToken;
+		var gestureManager = new GestureManager();
+
+		var firstPress = gestureManager.HandleLongPress(touchBehavior, token);
+		var releasedPressSource = (CancellationTokenSource?)typeof(GestureManager)
+			.GetField("longPressTokenSource", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(gestureManager);
+		Assert.NotNull(releasedPressSource);
+
+		using var cancellationMayFinish = new ManualResetEventSlim(false);
+		using var slowCallback = releasedPressSource.Token.Register(() => cancellationMayFinish.Wait(TimeSpan.FromSeconds(5)));
+
+		Task release;
+		Task secondPress;
+		Task secondRelease;
+		try
+		{
+			// Act
+			touchBehavior.CurrentTouchState = TouchState.Default;
+			release = gestureManager.HandleLongPress(touchBehavior, token);
+
+			await Task.Delay(150, token);
+			touchBehavior.CurrentTouchState = TouchState.Pressed;
+			sinceTheSecondPress.Restart();
+			secondPress = gestureManager.HandleLongPress(touchBehavior, token);
+
+			// Past the timer of the first press, which ends 150 ms into the second press
+			await Task.Delay(200, token);
+			touchBehavior.CurrentTouchState = TouchState.Default;
+			secondRelease = gestureManager.HandleLongPress(touchBehavior, token);
+		}
+		finally
+		{
+			cancellationMayFinish.Set();
+		}
+
+		await Task.WhenAll(firstPress, release, secondPress, secondRelease);
+
+		// Assert
+		lock (millisecondsIntoTheSecondPress)
+		{
+			Assert.All(millisecondsIntoTheSecondPress, milliseconds => Assert.True(milliseconds >= longPressDuration - 50,
+				$"A long press came {milliseconds} ms into the second press: the timer of the released first press raised it."));
 		}
 	}
 }
