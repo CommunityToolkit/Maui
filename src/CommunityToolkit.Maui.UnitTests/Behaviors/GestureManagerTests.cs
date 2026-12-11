@@ -123,7 +123,7 @@ public class GestureManagerTests : BaseTest
 	}
 
 	// The release cancels the timer, but the cancellation of the Task.Delay can run after the Delay's own timer fired. The test holds the
-	// cancellation back with a callback of its own (callbacks run newest first) until the next press is under way.
+	// cancellation back with a callback of its own (callbacks run newest first) until the second press is released, past the first press's timer.
 	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task HandleLongPress_ShouldRaiseNoLongPressForAReleasedPressWhoseCancellationIsLate()
 	{
@@ -168,8 +168,8 @@ public class GestureManagerTests : BaseTest
 			release = gestureManager.HandleLongPress(touchBehavior, token);
 
 			await Task.Delay(150, token);
-			touchBehavior.CurrentTouchState = TouchState.Pressed;
 			sinceTheSecondPress.Restart();
+			touchBehavior.CurrentTouchState = TouchState.Pressed;
 			secondPress = gestureManager.HandleLongPress(touchBehavior, token);
 
 			// Past the timer of the first press, which ends 150 ms into the second press
