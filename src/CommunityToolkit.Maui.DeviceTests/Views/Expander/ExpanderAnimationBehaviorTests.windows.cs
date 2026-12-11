@@ -1,5 +1,7 @@
 using Microsoft.UI.Xaml.Media;
 using WFrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
+using WGridView = Microsoft.UI.Xaml.Controls.GridView;
+using WGridViewItem = Microsoft.UI.Xaml.Controls.GridViewItem;
 using WRect = Windows.Foundation.Rect;
 using WUIElement = Microsoft.UI.Xaml.UIElement;
 using WVisibility = Microsoft.UI.Xaml.Visibility;
@@ -8,6 +10,88 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class ExpanderAnimationBehaviorTests
 {
+	// The old Windows CollectionView handler gives a grid item the Expander's height only after the transition, as v17 did after a tap with a position
+	[Fact]
+	public async Task HeaderTapInAGridCollectionViewGivesTheTappedRowItsHeightOnlyAfterTheTransition()
+	{
+		SetupBuilder();
+		var expanders = new List<Expander>();
+		var collectionView = new CollectionView
+		{
+			WidthRequest = 300,
+			HeightRequest = 500,
+			ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical),
+			ItemsSource = Enumerable.Range(0, 4).Select(static index => $"Item {index}").ToList(),
+			ItemTemplate = new DataTemplate(() =>
+			{
+				var expander = CreateExpander();
+				expanders.Add(expander);
+				return expander;
+			})
+		};
+
+		await HostInAPageAsync(collectionView, async _ =>
+		{
+			var gridView = Assert.IsType<WGridView>(collectionView.Handler?.PlatformView, exactMatch: false);
+			await AssertionExtensions.AssertEventually(() => Enumerable.Range(0, 4).All(index => FindRealizedExpander(gridView, expanders, index) is not null), timeout: layoutTimeout, message: "The CollectionView never realized its four items.");
+			var heightsBefore = GetGridItemHeights(gridView);
+			var tappedExpander = FindRealizedExpander(gridView, expanders, 3) ?? throw new InvalidOperationException("Item 3 has no realized Expander.");
+			using var sampler = new FractionSampler<bool>(tappedExpander, () => GetGridItemHeights(gridView).SequenceEqual(heightsBefore));
+
+			tappedExpander.HandleHeaderTap(new PositionedTappedEventArgs(CenterOf(GetGridItemContainer(gridView, 3), gridView)));
+
+			await WaitForTheTransitionEndAsync(tappedExpander);
+			var midRunSamples = GetMidRunSamples(sampler);
+			AotSafeAssert.NotEmpty(midRunSamples);
+			Assert.True(midRunSamples.All(static sample => sample.Measure), "A container of the grid got a Height while the transition still ran.");
+			await AssertionExtensions.AssertEventually(
+				() => IsInTheRangeOfTheExpandedHeight(GetGridItemContainer(gridView, 2).Height) && IsInTheRangeOfTheExpandedHeight(GetGridItemContainer(gridView, 3).Height),
+				timeout: layoutTimeout,
+				message: $"The containers of the tapped row never got a Height between {expandedHeight} and {expandedHeight + 1}: {string.Join(", ", GetGridItemHeights(gridView))}.");
+			Assert.Equal(heightsBefore[0], GetGridItemContainer(gridView, 0).Height);
+			Assert.Equal(heightsBefore[1], GetGridItemContainer(gridView, 1).Height);
+		});
+	}
+
+	static bool IsInTheRangeOfTheExpandedHeight(double height) => height >= expandedHeight && height <= expandedHeight + 1;
+
+	static double[] GetGridItemHeights(WGridView gridView) => [.. Enumerable.Range(0, 4).Select(index => GetGridItemContainer(gridView, index).Height)];
+
+	static WGridViewItem GetGridItemContainer(WGridView gridView, int index) => Assert.IsType<WGridViewItem>(gridView.ContainerFromIndex(index), exactMatch: false);
+
+	// WinUI lays out a container before it puts the item's Expander in it, and the template also runs while MAUI measures
+	static Expander? FindRealizedExpander(WGridView gridView, List<Expander> expanders, int index) =>
+		gridView.ContainerFromIndex(index) is WGridViewItem container
+			? expanders.LastOrDefault(expander => Equals(expander.BindingContext, $"Item {index}")
+				&& expander.Handler?.PlatformView is Microsoft.UI.Xaml.DependencyObject platformView
+				&& IsVisualDescendant(platformView, container))
+			: null;
+
+	static bool IsVisualDescendant(Microsoft.UI.Xaml.DependencyObject element, Microsoft.UI.Xaml.DependencyObject ancestor)
+	{
+		for (var current = element; current is not null; current = VisualTreeHelper.GetParent(current))
+		{
+			if (ReferenceEquals(current, ancestor))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	static Point CenterOf(WFrameworkElement container, WFrameworkElement list)
+	{
+		var topLeft = container.TransformToVisual(list).TransformPoint(new Windows.Foundation.Point(0, 0));
+		return new Point(topLeft.X + container.ActualWidth / 2, topLeft.Y + container.ActualHeight / 2);
+	}
+
+	// MAUI only provides a pointer position for a real pointer tap
+	sealed class PositionedTappedEventArgs(Point position) : TappedEventArgs(null)
+	{
+		public override Point? GetPosition(Element? relativeTo) => position;
+	}
+
 	// The element that .NET MAUI positions: the container when the handler has one, as for a view with a Shadow
 	static WFrameworkElement? TryGetOutermostPlatformView(IView view) => (view.Handler?.ContainerView ?? view.Handler?.PlatformView) as WFrameworkElement;
 
