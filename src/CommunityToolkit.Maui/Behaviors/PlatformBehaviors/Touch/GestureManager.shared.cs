@@ -183,7 +183,7 @@ sealed partial class GestureManager : IDisposable, IAsyncDisposable
 		if (touchBehavior.CurrentTouchState is TouchState.Default)
 		{
 			// The cancellation must be complete before the token source is disposed: disposing it while CancelAsync's callbacks are
-			// pending drops them, and the timer of the ended touch then raises its long press during the next touch
+			// pending drops them, and the timer of the ended touch then runs to its end instead of stopping at the release
 			var longPressSource = longPressTokenSource;
 			longPressTokenSource = null;
 
