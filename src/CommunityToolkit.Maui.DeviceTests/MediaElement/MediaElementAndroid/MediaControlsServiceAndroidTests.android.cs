@@ -131,7 +131,7 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 		var player = (IExoPlayer?)typeof(MediaManager).GetProperty("Player", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager);
 		return player is null
 			? FormattableString.Invariant($"no player, session set: {session is not null}")
-			: FormattableString.Invariant($"PlaybackState: {player.PlaybackState}, session set: {session is not null}");
+			: FormattableString.Invariant($"{DescribePlaybackState(player.PlaybackState)}, session set: {session is not null}");
 	}
 
 	static string DescribeNotificationOfTheServiceOf(BoundServiceConnection connection)
@@ -306,6 +306,9 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 				{
 					Assert.Fail($"The service notification never became the media notification.{Environment.NewLine}{await DescribeNotificationStateAsync(connection)}");
 				}
+
+				// A passing run reads the field that the failure message relies on, so renaming it fails here instead of blanking that message
+				Assert.NotNull(notificationSessionField.GetValue(connection.Binder!.Service));
 			});
 		}
 		finally
