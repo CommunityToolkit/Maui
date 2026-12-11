@@ -258,9 +258,12 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	{
 		SetupBuilder();
 		var expander = CreateExpander();
+
+		// Before the setter: a transition started there writes its first fraction inside the setter, and in this test app
+		// .NET MAUI finds no animation manager for a view without a handler, so that write can be the only sign of it
+		using var sampler = new FractionSampler<double>(expander, static () => 0);
 		expander.IsExpanded = true;
 		var rig = CreateRig(expander);
-		using var sampler = new FractionSampler<double>(expander, static () => 0);
 
 		await RunRigAsync(rig, async _ =>
 		{
