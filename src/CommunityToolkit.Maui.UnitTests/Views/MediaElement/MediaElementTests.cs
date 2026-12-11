@@ -37,7 +37,7 @@ public class MediaElementTests : BaseViewTest
 		Assert.Equal(MediaElementDefaults.Speed, mediaElement.Speed);
 		Assert.Equal(MediaElementDefaults.Volume, mediaElement.Volume);
 		Assert.Equal(MediaElementDefaults.MetadataTitle, mediaElement.MetadataTitle);
-		Assert.Equal(MediaElementScreenState.Default, mediaElement.ScreenState);
+		Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
 	}
 
 	[Fact]
@@ -148,63 +148,67 @@ public class MediaElementTests : BaseViewTest
 	}
 
 	[Fact]
-	public void ScreenStateChangeUpdatesScreenStateAndRaisesScreenStateChanged()
+	public void EnteringFullScreenSetsFullScreenStateAndRaisesFullScreenStateChanged()
 	{
 		// Arrange
 		MediaElement mediaElement = new();
-		List<ScreenStateChangedEventArgs> raisedEvents = [];
-		mediaElement.ScreenStateChanged += (_, e) => raisedEvents.Add(e);
+		List<(object? Sender, MediaElementScreenState StateDuringEvent, FullScreenStateChangedEventArgs EventArgs)> raisedEvents = [];
+		mediaElement.FullScreenStateChanged += (sender, e) => raisedEvents.Add((sender, mediaElement.FullScreenState, e));
 
 		// Act
-		((IMediaElement)mediaElement).FullScreenChanged(MediaElementScreenState.FullScreen);
+		((IMediaElement)mediaElement).ReportFullScreenState(MediaElementScreenState.FullScreen);
 
 		// Assert
-		Assert.Equal(MediaElementScreenState.FullScreen, mediaElement.ScreenState);
+		Assert.Equal(MediaElementScreenState.FullScreen, mediaElement.FullScreenState);
 		var raisedEvent = Assert.Single(raisedEvents);
-		Assert.Equal(MediaElementScreenState.Default, raisedEvent.PreviousState);
-		Assert.Equal(MediaElementScreenState.FullScreen, raisedEvent.NewState);
+		Assert.Same(mediaElement, raisedEvent.Sender);
+		Assert.Equal(raisedEvent.EventArgs.NewState, raisedEvent.StateDuringEvent);
+		Assert.Equal(MediaElementScreenState.Default, raisedEvent.EventArgs.PreviousState);
+		Assert.Equal(MediaElementScreenState.FullScreen, raisedEvent.EventArgs.NewState);
 	}
 
 	[Fact]
-	public void ScreenStateChangeBackToDefaultRaisesScreenStateChangedWithThePreviousState()
+	public void LeavingFullScreenSetsFullScreenStateBackToDefaultAndRaisesFullScreenStateChanged()
 	{
 		// Arrange
 		MediaElement mediaElement = new();
-		List<ScreenStateChangedEventArgs> raisedEvents = [];
-		((IMediaElement)mediaElement).FullScreenChanged(MediaElementScreenState.FullScreen);
-		mediaElement.ScreenStateChanged += (_, e) => raisedEvents.Add(e);
+		List<(object? Sender, MediaElementScreenState StateDuringEvent, FullScreenStateChangedEventArgs EventArgs)> raisedEvents = [];
+		((IMediaElement)mediaElement).ReportFullScreenState(MediaElementScreenState.FullScreen);
+		mediaElement.FullScreenStateChanged += (sender, e) => raisedEvents.Add((sender, mediaElement.FullScreenState, e));
 
 		// Act
-		((IMediaElement)mediaElement).FullScreenChanged(MediaElementScreenState.Default);
+		((IMediaElement)mediaElement).ReportFullScreenState(MediaElementScreenState.Default);
 
 		// Assert
-		Assert.Equal(MediaElementScreenState.Default, mediaElement.ScreenState);
+		Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
 		var raisedEvent = Assert.Single(raisedEvents);
-		Assert.Equal(MediaElementScreenState.FullScreen, raisedEvent.PreviousState);
-		Assert.Equal(MediaElementScreenState.Default, raisedEvent.NewState);
+		Assert.Same(mediaElement, raisedEvent.Sender);
+		Assert.Equal(raisedEvent.EventArgs.NewState, raisedEvent.StateDuringEvent);
+		Assert.Equal(MediaElementScreenState.FullScreen, raisedEvent.EventArgs.PreviousState);
+		Assert.Equal(MediaElementScreenState.Default, raisedEvent.EventArgs.NewState);
 	}
 
 	[Theory]
 	[InlineData(MediaElementScreenState.Default)]
 	[InlineData(MediaElementScreenState.FullScreen)]
-	public void ScreenStateReportedAgainRaisesNoScreenStateChanged(MediaElementScreenState screenState)
+	public void FullScreenStateReportedAgainRaisesNoFullScreenStateChanged(MediaElementScreenState fullFullScreenState)
 	{
 		// Arrange
 		MediaElement mediaElement = new();
-		List<ScreenStateChangedEventArgs> raisedEvents = [];
-		((IMediaElement)mediaElement).FullScreenChanged(screenState);
-		mediaElement.ScreenStateChanged += (_, e) => raisedEvents.Add(e);
+		List<FullScreenStateChangedEventArgs> raisedEvents = [];
+		((IMediaElement)mediaElement).ReportFullScreenState(fullFullScreenState);
+		mediaElement.FullScreenStateChanged += (_, e) => raisedEvents.Add(e);
 
 		// Act
-		((IMediaElement)mediaElement).FullScreenChanged(screenState);
+		((IMediaElement)mediaElement).ReportFullScreenState(fullFullScreenState);
 
 		// Assert
-		Assert.Equal(screenState, mediaElement.ScreenState);
+		Assert.Equal(fullFullScreenState, mediaElement.FullScreenState);
 		Assert.Empty(raisedEvents);
 	}
 
 	[Fact]
-	public void ScreenStateChangeRaisesPropertyChangedForScreenState()
+	public void FullScreenStateChangeRaisesPropertyChangedForFullScreenState()
 	{
 		// Arrange
 		MediaElement mediaElement = new();
@@ -212,26 +216,32 @@ public class MediaElementTests : BaseViewTest
 		mediaElement.PropertyChanged += (_, e) => changedProperties.Add(e.PropertyName);
 
 		// Act
-		((IMediaElement)mediaElement).FullScreenChanged(MediaElementScreenState.FullScreen);
+		((IMediaElement)mediaElement).ReportFullScreenState(MediaElementScreenState.FullScreen);
 
 		// Assert
-		Assert.Contains(nameof(MediaElement.ScreenState), changedProperties);
+		Assert.Contains(nameof(MediaElement.FullScreenState), changedProperties);
 	}
 
 	[Fact]
-	public void ScreenStatePropertyIsReadOnly()
+	public void FullScreenStatePropertyNameMatchesTheProperty()
+	{
+		Assert.Equal(nameof(MediaElement.FullScreenState), MediaElement.FullScreenStateProperty.PropertyName);
+	}
+
+	[Fact]
+	public void FullScreenStatePropertyIsReadOnly()
 	{
 		// Arrange
 		MediaElement mediaElement = new();
-		List<ScreenStateChangedEventArgs> raisedEvents = [];
-		mediaElement.ScreenStateChanged += (_, e) => raisedEvents.Add(e);
+		List<FullScreenStateChangedEventArgs> raisedEvents = [];
+		mediaElement.FullScreenStateChanged += (_, e) => raisedEvents.Add(e);
 
 		// Act
-		mediaElement.SetValue(MediaElement.ScreenStateProperty, MediaElementScreenState.FullScreen);
+		mediaElement.SetValue(MediaElement.FullScreenStateProperty, MediaElementScreenState.FullScreen);
 
 		// Assert
-		Assert.True(MediaElement.ScreenStateProperty.IsReadOnly);
-		Assert.Equal(MediaElementScreenState.Default, mediaElement.ScreenState);
+		Assert.True(MediaElement.FullScreenStateProperty.IsReadOnly);
+		Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
 		Assert.Empty(raisedEvents);
 	}
 }

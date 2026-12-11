@@ -60,15 +60,15 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 
 	// AVKit tells the delegate of the AVPlayerViewController about a full screen transition before the transition runs
 	[Fact]
-	public async Task FullScreenTransitionChangesTheScreenStateOfTheMediaElementOnceItHasEnded()
+	public async Task FullScreenTransitionChangesTheFullScreenStateOfTheMediaElementOnceItHasEnded()
 	{
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
 		{
 			var mediaElement = CreateMediaElement();
-			List<ScreenStateChangedEventArgs> screenStateChanges = [];
-			mediaElement.ScreenStateChanged += (_, e) => screenStateChanges.Add(e);
+			List<FullScreenStateChangedEventArgs> fullScreenStateChanges = [];
+			mediaElement.FullScreenStateChanged += (_, e) => fullScreenStateChanges.Add(e);
 			using var manager = CreateManager(mediaElement);
 			var (_, controller) = manager.CreatePlatformView();
 			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
@@ -76,21 +76,21 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 
 			fullScreenDelegate.WillBeginFullScreenPresentation(controller, coordinator);
 
-			Assert.Equal(MediaElementScreenState.Default, mediaElement.ScreenState);
+			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
 			coordinator.End(cancelled: false);
-			Assert.Equal(MediaElementScreenState.FullScreen, mediaElement.ScreenState);
-			var entered = Assert.Single(screenStateChanges);
+			Assert.Equal(MediaElementScreenState.FullScreen, mediaElement.FullScreenState);
+			var entered = Assert.Single(fullScreenStateChanges);
 			Assert.Equal(MediaElementScreenState.Default, entered.PreviousState);
 			Assert.Equal(MediaElementScreenState.FullScreen, entered.NewState);
 
 			fullScreenDelegate.WillEndFullScreenPresentation(controller, coordinator);
 
-			Assert.Equal(MediaElementScreenState.FullScreen, mediaElement.ScreenState);
+			Assert.Equal(MediaElementScreenState.FullScreen, mediaElement.FullScreenState);
 			coordinator.End(cancelled: false);
-			Assert.Equal(MediaElementScreenState.Default, mediaElement.ScreenState);
-			Assert.Equal(2, screenStateChanges.Count);
-			Assert.Equal(MediaElementScreenState.FullScreen, screenStateChanges[1].PreviousState);
-			Assert.Equal(MediaElementScreenState.Default, screenStateChanges[1].NewState);
+			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
+			Assert.Equal(2, fullScreenStateChanges.Count);
+			Assert.Equal(MediaElementScreenState.FullScreen, fullScreenStateChanges[1].PreviousState);
+			Assert.Equal(MediaElementScreenState.Default, fullScreenStateChanges[1].NewState);
 		});
 	}
 
@@ -98,7 +98,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
-	public async Task CancelledFullScreenTransitionKeepsTheScreenStateOfTheMediaElement(bool isLeavingFullScreen)
+	public async Task CancelledFullScreenTransitionKeepsTheFullScreenStateOfTheMediaElement(bool isLeavingFullScreen)
 	{
 		SetupApple();
 
@@ -115,9 +115,9 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 				coordinator.End(cancelled: false);
 			}
 
-			var screenStateBefore = mediaElement.ScreenState;
-			List<ScreenStateChangedEventArgs> screenStateChanges = [];
-			mediaElement.ScreenStateChanged += (_, e) => screenStateChanges.Add(e);
+			var fullScreenStateBefore = mediaElement.FullScreenState;
+			List<FullScreenStateChangedEventArgs> fullScreenStateChanges = [];
+			mediaElement.FullScreenStateChanged += (_, e) => fullScreenStateChanges.Add(e);
 
 			if (isLeavingFullScreen)
 			{
@@ -130,9 +130,9 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 
 			coordinator.End(cancelled: true);
 
-			Assert.Equal(isLeavingFullScreen ? MediaElementScreenState.FullScreen : MediaElementScreenState.Default, screenStateBefore);
-			Assert.Equal(screenStateBefore, mediaElement.ScreenState);
-			Assert.Empty(screenStateChanges);
+			Assert.Equal(isLeavingFullScreen ? MediaElementScreenState.FullScreen : MediaElementScreenState.Default, fullScreenStateBefore);
+			Assert.Equal(fullScreenStateBefore, mediaElement.FullScreenState);
+			Assert.Empty(fullScreenStateChanges);
 		});
 	}
 
@@ -141,15 +141,15 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
-	public async Task FullScreenTransitionWhoseAnimationIsNotQueuedChangesTheScreenStateOnlyWhenItCompletes(bool cancelled)
+	public async Task FullScreenTransitionWhoseAnimationIsNotQueuedChangesTheFullScreenStateOnlyWhenItCompletes(bool cancelled)
 	{
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
 		{
 			var mediaElement = CreateMediaElement();
-			List<ScreenStateChangedEventArgs> screenStateChanges = [];
-			mediaElement.ScreenStateChanged += (_, e) => screenStateChanges.Add(e);
+			List<FullScreenStateChangedEventArgs> fullScreenStateChanges = [];
+			mediaElement.FullScreenStateChanged += (_, e) => fullScreenStateChanges.Add(e);
 			using var manager = CreateManager(mediaElement);
 			var (_, controller) = manager.CreatePlatformView();
 			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
@@ -157,18 +157,18 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 
 			fullScreenDelegate.WillBeginFullScreenPresentation(controller, coordinator);
 
-			Assert.Equal(MediaElementScreenState.Default, mediaElement.ScreenState);
-			Assert.Empty(screenStateChanges);
+			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
+			Assert.Empty(fullScreenStateChanges);
 
 			coordinator.End(cancelled);
 
-			Assert.Equal(cancelled ? MediaElementScreenState.Default : MediaElementScreenState.FullScreen, mediaElement.ScreenState);
-			Assert.Equal(cancelled ? 0 : 1, screenStateChanges.Count);
+			Assert.Equal(cancelled ? MediaElementScreenState.Default : MediaElementScreenState.FullScreen, mediaElement.FullScreenState);
+			Assert.Equal(cancelled ? 0 : 1, fullScreenStateChanges.Count);
 		});
 	}
 
 	[Fact]
-	public async Task FullScreenTransitionThatEndsAfterTheManagerWasDisposedLeavesTheScreenStateOfTheMediaElement()
+	public async Task FullScreenTransitionThatEndsAfterTheManagerWasDisposedLeavesTheFullScreenStateOfTheMediaElement()
 	{
 		SetupApple();
 
@@ -185,7 +185,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			var failure = Record.Exception(() => coordinator.End(cancelled: false));
 
 			Assert.Null(failure);
-			Assert.Equal(MediaElementScreenState.Default, mediaElement.ScreenState);
+			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
 		});
 	}
 
@@ -198,8 +198,8 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 		await InvokeOnMainThreadAsync(() =>
 		{
 			var mediaElement = CreateMediaElement();
-			List<ScreenStateChangedEventArgs> screenStateChanges = [];
-			mediaElement.ScreenStateChanged += (_, e) => screenStateChanges.Add(e);
+			List<FullScreenStateChangedEventArgs> fullScreenStateChanges = [];
+			mediaElement.FullScreenStateChanged += (_, e) => fullScreenStateChanges.Add(e);
 			using var manager = CreateManager(mediaElement);
 
 			var (_, firstController) = manager.CreatePlatformView();
@@ -215,8 +215,8 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			firstDelegate.WillBeginFullScreenPresentation(firstController, coordinator);
 			coordinator.End(cancelled: false);
 
-			Assert.Equal(MediaElementScreenState.Default, mediaElement.ScreenState);
-			Assert.Empty(screenStateChanges);
+			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
+			Assert.Empty(fullScreenStateChanges);
 		});
 	}
 

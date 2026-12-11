@@ -33,7 +33,7 @@
                 Grid.Row="0"
                 Padding="0,0,0,10"
                 TextColor="{StaticResource NormalLabelTextColor}"
-                Text="MediaElement plays video and audio. Use the controls below to play, seek and change its settings. Turn on Show playback controls and tap the player's full screen button: ScreenStateChanged is raised and the line under the player shows the last full screen change." />
+                Text="MediaElement plays video and audio, controlled by the buttons and switches below. To try full screen, turn on Show playback controls and use the player's full-screen button; the line under the playback state then shows the last full-screen change." />
             <toolkit:MediaElement
                 x:Name="MediaElement"
                 Grid.Row="1"
@@ -48,7 +48,7 @@
                 PositionChanged="OnPositionChanged"
                 StateChanged="OnStateChanged"
                 SeekCompleted="OnSeekCompleted"
-                ScreenStateChanged="OnScreenStateChanged"/>
+                FullScreenStateChanged="OnFullScreenStateChanged"/>
             <HorizontalStackLayout Grid.Row="2" Padding="0,0,0,15">
                 <Label HorizontalOptions="Center" x:DataType="toolkit:MediaElement">
                     <Label.Text>
@@ -62,7 +62,7 @@
 
             </HorizontalStackLayout>
 
-            <Label Grid.Row="3" x:Name="ScreenStateChangeLabel" Text="Full screen: not entered yet" />
+            <Label Grid.Row="3" x:Name="LastFullScreenChangeLabel" Text="Last full-screen change: none yet" />
 
             <Grid Grid.Row="4" Padding="0,10,0,10" ColumnDefinitions="*,*,*,*,*" ColumnSpacing="5">
                 <Button Grid.Column="0" Text="Play" Clicked="OnPlayClicked" />
