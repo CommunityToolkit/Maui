@@ -131,6 +131,33 @@ public class ExpanderTransitionTests : BaseViewTest
 		Assert.Empty(rig.EscapedExceptions);
 	}
 
+	[Fact]
+	public void TapWithoutAController_ResizesInsideEachTapWithoutPumping()
+	{
+		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, shouldAttachTheBehavior: false);
+
+		rig.Expander.HandleHeaderTap(new TappedEventArgs(null));
+
+		Assert.Equal(1, rig.Expander.ItemsViewResizeCount);
+
+		rig.Expander.HandleHeaderTap(new TappedEventArgs(null));
+
+		Assert.Equal(2, rig.Expander.ItemsViewResizeCount);
+	}
+
+	[Fact]
+	public void ChangeWithoutAController_RunsTheCommandBeforeRaisingExpandedChanged()
+	{
+		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, shouldAttachTheBehavior: false);
+		var order = new List<string>();
+		rig.Expander.Command = new Command(() => order.Add("Command"));
+		rig.Expander.ExpandedChanged += (_, _) => order.Add("ExpandedChanged");
+
+		rig.Expander.IsExpanded = true;
+
+		Assert.Equal<string>(["Command", "ExpandedChanged"], order);
+	}
+
 	[Theory]
 	[MemberData(nameof(TickerTimings))]
 	public void TwoTapsDuringMoves_ResizeOnceAfterTheLastTransition(string tickerTimingName)

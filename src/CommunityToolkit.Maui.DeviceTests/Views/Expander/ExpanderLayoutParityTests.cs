@@ -33,7 +33,7 @@ public class ExpanderLayoutParityTests : CommunityToolkitHandlerTestBase
 		await AttachAndRun(new ContentPage { Content = hostView }, async _ =>
 		{
 			await hostView.OnLoadedAsync();
-			await AssertionExtensions.AssertEventually(() => pairs.Count > 0 && pairs.All(static pair => ExpanderAnimationBehaviorTests.GetPlatformRect(pair.Expander.ContentGrid).Height > 0), timeout: layoutTimeout, message: "The Expander and its neighbour were never laid out.");
+			await AssertionExtensions.AssertEventually(() => pairs.Count > 0 && pairs.All(static pair => ExpanderAnimationBehaviorTests.GetPlatformRect(pair.ExpanderLayoutGrid).Height > 0), timeout: layoutTimeout, message: "The Expander and its neighbour were never laid out.");
 			var pair = pairs[0];
 
 			await AssertTheSameLayoutAsync(pair, $"{state} at the start");
@@ -77,7 +77,7 @@ public class ExpanderLayoutParityTests : CommunityToolkitHandlerTestBase
 		var mismatches = new List<string>();
 
 		AddIfDifferent(mismatches, "Expander size", ToSize(expanderRect), ToSize(referenceRect));
-		AddIfDifferent(mismatches, "Layout grid", RelativeTo(expanderRect, pair.Expander.ContentGrid), RelativeTo(referenceRect, pair.ReferenceGrid));
+		AddIfDifferent(mismatches, "Layout grid", RelativeTo(expanderRect, pair.ExpanderLayoutGrid), RelativeTo(referenceRect, pair.ReferenceGrid));
 		AddIfDifferent(mismatches, "Header", RelativeTo(expanderRect, pair.Header), RelativeTo(referenceRect, pair.ReferenceHeader));
 
 		var isExpanderContentVisible = ExpanderAnimationBehaviorTests.IsPlatformViewVisible(pair.Content);
@@ -233,5 +233,9 @@ public class ExpanderLayoutParityTests : CommunityToolkitHandlerTestBase
 		Toggled
 	}
 
-	public sealed record ParityPair(Expander Expander, View Header, View Content, ContentView ReferenceExpander, Grid ReferenceGrid, View ReferenceHeader, View ReferenceContent);
+	public sealed record ParityPair(Expander Expander, View Header, View Content, ContentView ReferenceExpander, Grid ReferenceGrid, View ReferenceHeader, View ReferenceContent)
+	{
+		// Public API only, so that the same test compiles on the original PR head for the fail-first run
+		public View ExpanderLayoutGrid => (View)((ContentView)Expander).Content;
+	}
 }
