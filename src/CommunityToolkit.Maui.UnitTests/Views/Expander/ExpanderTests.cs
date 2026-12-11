@@ -222,16 +222,16 @@ public class ExpanderTests : BaseViewTest
 	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task ExpanderCallsCorrectControllerMethod()
 	{
-		TaskCompletionSource tcs = new();
+		TaskCompletionSource expandedChangedSource = new();
 		var expander = new Maui.Views.Expander();
-		expander.ExpandedChanged += (_, _) => tcs.TrySetResult();
+		expander.ExpandedChanged += (_, _) => expandedChangedSource.TrySetResult();
 		var controller = new MockExpansionController();
 		expander.ExpansionController = controller;
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
 		LayOut(expander);
 		expander.IsExpanded = true;
-		await tcs.Task.WaitAsync(TestContext.Current.CancellationToken);
+		await expandedChangedSource.Task.WaitAsync(TestContext.Current.CancellationToken);
 		Assert.Equal(1, controller.ExpandingCount);
 		Assert.Equal(0, controller.CollapsingCount);
 	}
@@ -307,9 +307,7 @@ public class ExpanderTests : BaseViewTest
 		var expander = new Maui.Views.Expander();
 		var behavior = new ExpanderAnimationBehavior();
 		expander.Behaviors.Add(behavior);
-		Assert.IsType<ExpanderAnimationBehavior>(expander.Behaviors[0]);
-		Assert.IsType<ExpanderAnimationBehavior>(behavior);
-		Assert.IsType<ExpanderAnimationBehavior>(expander.ExpansionController);
+		Assert.Same(behavior, Assert.Single(expander.Behaviors));
 		Assert.Same(behavior, expander.ExpansionController);
 	}
 
