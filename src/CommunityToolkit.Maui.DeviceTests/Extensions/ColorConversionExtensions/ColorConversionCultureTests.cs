@@ -3,8 +3,7 @@ using CommunityToolkit.Maui.Core.Extensions;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-// Shared formatting code, but each platform ships its own globalization data (ICU, NLS or hybrid), so the "same output on every machine" promise is proven on every platform.
-// The Android test app behaves invariantly for culture, so there this passes without proving the machine-culture half.
+// Shared code, but the device apps run it on each platform's runtime and culture data, including Mono, NativeAOT and trimmed builds, so the "same output in every culture" promise is checked on every platform.
 [Category(TestCategory.ColorConversionExtensions)]
 [Collection(TestCollections.DisableParallelization)]
 public class ColorConversionCultureTests : CommunityToolkitHandlerTestBase
@@ -47,7 +46,7 @@ public class ColorConversionCultureTests : CommunityToolkitHandlerTestBase
 		});
 	}
 
-	// The expectations come from each culture's NumberFormatInfo instead of literals, because iOS and Mac Catalyst may use hybrid globalization data.
+	// The expectations come from each culture's NumberFormatInfo instead of literals, because each platform's culture data can format percents differently.
 	[Theory]
 	[InlineData("tr-TR")]
 	[InlineData("de-DE")]
