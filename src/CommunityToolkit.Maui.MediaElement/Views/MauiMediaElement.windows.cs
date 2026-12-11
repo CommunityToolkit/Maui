@@ -226,9 +226,9 @@ public partial class MauiMediaElement : Grid, IDisposable
 				return;
 			}
 
-			// The page is kept, so the navigation bar comes back on the page it was hidden on, also when another page is current by then
-			// Shell.GetNavBarIsVisible reads only the page's own value, while Shell also uses a value set on a parent (the Shell itself), so
-			// whether the page set one is kept too: a page that had none gets none back, and its parents decide again.
+			// The page is kept, so the navigation bar comes back on the page it was hidden on, also when another page is current by then.
+			// Shell.GetNavBarIsVisible reads only the page's own value, while Shell also uses one set on a parent (its ShellContent, ShellSection,
+			// ShellItem or the Shell), so whether the page set one is kept too: a page that had none gets none back, and its parents decide again.
 			var currentPage = GetCurrentPageOfWindow(appWindow);
 			didPageSetNavigationBarVisibility = currentPage.IsSet(Shell.NavBarIsVisibleProperty);
 			doesNavigationBarExistBeforeFullScreen = Shell.GetNavBarIsVisible(currentPage);
