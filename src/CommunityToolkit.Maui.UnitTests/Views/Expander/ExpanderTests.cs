@@ -2,6 +2,7 @@
 using System.Text;
 using CommunityToolkit.Maui.Behaviors;
 using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.UnitTests.Mocks;
 using CommunityToolkit.Maui.Views;
 using FluentAssertions;
 using Xunit;
@@ -198,22 +199,22 @@ public class ExpanderTests : BaseViewTest
 		Assert.Equal(ExpanderDefaults.Direction, expander.Direction);
 	}
 
-	[Fact(Timeout = (int)TestDuration.Short)]
-	public async Task ExpanderRaisesEventsInCorrectOrderWhenExpanding()
+	[Fact]
+	public void ExpanderRaisesEventsInCorrectOrderWhenExpanding()
 	{
-		TaskCompletionSource tcs = new();
 		var expander = new Maui.Views.Expander();
 		StringBuilder callOrder = new();
 		expander.ExpandedChanging += (_, _) => callOrder.Append("changing,");
-		expander.ExpandedChanged += (_, _) => { callOrder.Append("changed,"); tcs.TrySetResult(); };
+		expander.ExpandedChanged += (_, _) => callOrder.Append("changed,");
 		var controller = new MockExpansionController();
 		controller.Expanding += (_, _) => callOrder.Append("controllerExpanding,");
 		controller.Collapsing += (_, _) => callOrder.Append("controllerCollapsing,");
 		expander.ExpansionController = controller;
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
+
 		expander.IsExpanded = true;
-		await tcs.Task.WaitAsync(TestContext.Current.CancellationToken);
+
 		Assert.Equal("changing,controllerExpanding,changed,", callOrder.ToString());
 	}
 
@@ -359,6 +360,58 @@ public class ExpanderTests : BaseViewTest
 		Assert.Equal<bool>([true, false], expandedChanges);
 	}
 
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void ExpandedChangedIsExpandedPassedWithEvent_WhenTheDispatcherQueuesItsActions(bool expectedIsExpanded)
+	{
+		var dispatchedActions = UseAMainThreadQueueingDispatcher();
+		var expander = new Maui.Views.Expander();
+		bool? isExpanded = null;
+		expander.ExpandedChanged += (_, e) => isExpanded = e.IsExpanded;
+
+		((IExpander)expander).ExpandedChanged(expectedIsExpanded);
+
+		Assert.Equal(expectedIsExpanded, isExpanded);
+		Assert.Empty(dispatchedActions);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void ExpandedChangedCommandExecutedWithParams_WhenTheDispatcherQueuesItsActions(bool expectedIsExpanded)
+	{
+		var dispatchedActions = UseAMainThreadQueueingDispatcher();
+		var expander = new Maui.Views.Expander();
+		bool? isExpanded = null;
+		expander.Command = new Command<bool>(parameter => isExpanded = parameter);
+		expander.CommandParameter = expectedIsExpanded;
+
+		((IExpander)expander).ExpandedChanged(expectedIsExpanded);
+
+		Assert.Equal(expectedIsExpanded, isExpanded);
+		Assert.Empty(dispatchedActions);
+	}
+
+	[Fact]
+	public void SetIsExpandedFromHeaderTapsTheHeaderOnlyWhenTheStateChanges_WhenTheDispatcherQueuesItsActions()
+	{
+		var dispatchedActions = UseAMainThreadQueueingDispatcher();
+		var expander = new Maui.Views.Expander { Header = new MockView(), Content = new MockView() };
+		var handleHeaderTappedCount = 0;
+		List<bool> expandedChanges = [];
+		expander.HandleHeaderTapped = _ => handleHeaderTappedCount++;
+		expander.ExpandedChanged += (_, e) => expandedChanges.Add(e.IsExpanded);
+
+		expander.SetIsExpandedFromHeader(true, new TappedEventArgs(null));
+		expander.SetIsExpandedFromHeader(true, new TappedEventArgs(null));
+		expander.SetIsExpandedFromHeader(false, new TappedEventArgs(null));
+
+		Assert.Equal(2, handleHeaderTappedCount);
+		Assert.Equal<bool>([true, false], expandedChanges);
+		Assert.Empty(dispatchedActions);
+	}
+
 	[Fact]
 	public void IsHeaderActivatableOnlyWhileATapCanToggleTheHeader()
 	{
@@ -393,6 +446,13 @@ public class ExpanderTests : BaseViewTest
 		Assert.False(expander.ContentGrid.IsSet(Maui.Views.Expander.ExpanderLayout.ShownContentFractionProperty));
 		Assert.False(expander.ContentGrid.IsSet(Layout.IsClippedToBoundsProperty));
 		Assert.False(expander.ContentGrid.IsSet(View.VerticalOptionsProperty));
+	}
+
+	static Queue<Action> UseAMainThreadQueueingDispatcher()
+	{
+		var dispatchedActions = new Queue<Action>();
+		DispatcherProvider.SetCurrent(new MainThreadQueueingDispatcherProvider(dispatchedActions));
+		return dispatchedActions;
 	}
 
 	// Implicit Styles in Application.Resources reach the elements of the Window's Page

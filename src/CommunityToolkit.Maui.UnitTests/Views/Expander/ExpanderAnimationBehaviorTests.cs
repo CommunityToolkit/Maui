@@ -11,6 +11,8 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 
 	public static TheoryData<string> TickerTimings { get; } = BuildTickerTimings();
 
+	public static TheoryData<string, int> TickerTimingsAndFramesBeforeTheSecondChange { get; } = BuildTickerTimingsAndFramesBeforeTheSecondChange();
+
 	[Theory]
 	[MemberData(nameof(TickerTimings))]
 	public void TapWithTheBehavior_ShowsMoreOfTheContentEachFrame(string tickerTimingName)
@@ -99,6 +101,165 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		AssertTheGridIsAtRest(rig, isExpanded ? headerHeight : expandedHeight);
 	}
 
+	[Theory]
+	[MemberData(nameof(TickerTimingsAndFramesBeforeTheSecondChange))]
+	public void CollapseDuringTheExpand_GoesOnFromTheReachedFraction(string tickerTimingName, int framesBeforeTheCollapse)
+	{
+		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
+		rig.Tap();
+		rig.PumpFrames(framesBeforeTheCollapse);
+		var reachedFraction = rig.Frames[^1].Fraction;
+		var frameCountBeforeTheCollapse = rig.Frames.Count;
+		Assert.InRange(reachedFraction, double.Epsilon, 1 - double.Epsilon);
+
+		rig.Tap();
+		rig.PumpUntilTheTransitionEnds();
+		rig.PumpQuietFrames();
+
+		var collapseFractions = rig.Frames.Skip(frameCountBeforeTheCollapse).Select(static frame => frame.Fraction).ToList();
+		Assert.NotEmpty(collapseFractions);
+		Assert.All(collapseFractions, fraction => Assert.InRange(fraction, 0, reachedFraction));
+		Assert.Equal(collapseFractions.OrderByDescending(static fraction => fraction), collapseFractions);
+		Assert.Equal(0, collapseFractions[^1]);
+		Assert.False(rig.Expander.IsExpanded);
+		Assert.False(rig.Content.IsVisible);
+		AssertTheGridIsAtRest(rig, headerHeight);
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
+	[Theory]
+	[MemberData(nameof(TickerTimingsAndFramesBeforeTheSecondChange))]
+	public void ExpandDuringTheCollapse_EndsExpandedWithVisibleContent(string tickerTimingName, int framesBeforeTheExpand)
+	{
+		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), isExpanded: true);
+		rig.Tap();
+		rig.PumpFrames(framesBeforeTheExpand);
+		var frameCountBeforeTheExpand = rig.Frames.Count;
+
+		rig.Tap();
+		rig.PumpUntilTheTransitionEnds();
+		rig.PumpQuietFrames();
+
+		var expandFractions = rig.Frames.Skip(frameCountBeforeTheExpand).Select(static frame => frame.Fraction).ToList();
+		Assert.Equal(expandFractions.OrderBy(static fraction => fraction), expandFractions);
+		Assert.True(rig.Expander.IsExpanded);
+		Assert.True(rig.Content.IsVisible);
+		AssertTheGridIsAtRest(rig, expandedHeight);
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
+	[Theory]
+	[MemberData(nameof(TickerTimings))]
+	public void IsExpandedSetFalseThenTrueInOneMethod_EndsExpandedAndVisible(string tickerTimingName)
+	{
+		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), isExpanded: true);
+
+		rig.Expander.IsExpanded = false;
+		rig.Expander.IsExpanded = true;
+		rig.PumpUntilTheTransitionEnds();
+		rig.PumpQuietFrames();
+
+		Assert.True(rig.Expander.IsExpanded);
+		Assert.True(rig.Content.IsVisible);
+		AssertTheGridIsAtRest(rig, expandedHeight);
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
+	[Theory]
+	[MemberData(nameof(TickerTimings))]
+	public void ChangeWithSystemAnimationsOff_SettlesInsideTheSetter(string tickerTimingName)
+	{
+		var dispatchedActions = new Queue<Action>();
+		DispatcherProvider.SetCurrent(new MainThreadQueueingDispatcherProvider(dispatchedActions));
+		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
+		rig.Ticker.SwitchOffSystemAnimations();
+
+		rig.Expander.IsExpanded = true;
+
+		Assert.True(rig.Content.IsVisible);
+		AssertTheGridIsAtRest(rig, expandedHeight);
+
+		rig.Expander.IsExpanded = false;
+
+		Assert.False(rig.Content.IsVisible);
+		AssertTheGridIsAtRest(rig, headerHeight);
+		Assert.Empty(dispatchedActions);
+		rig.PumpQuietFrames();
+		Assert.All(rig.Frames, static frame => Assert.True(frame.Fraction is 0 or 1));
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
+	[Theory]
+	[MemberData(nameof(TickerTimings))]
+	public void BehaviorDetachedMidMove_ThenATap_KeepsTheTapsState(string tickerTimingName)
+	{
+		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
+		rig.Tap();
+		rig.PumpFrames(3);
+		rig.Expander.Behaviors.Remove(rig.Behavior!);
+
+		rig.Tap();
+
+		Assert.False(rig.Expander.IsExpanded);
+		Assert.False(rig.Content.IsVisible);
+		AssertTheGridIsAtRest(rig, headerHeight);
+		var fractionChangeCountAfterTheTap = rig.FractionChangeCount;
+
+		for (var frame = 0; frame < 10; frame++)
+		{
+			rig.PumpQuietFrames();
+		}
+
+		Assert.Equal(fractionChangeCountAfterTheTap, rig.FractionChangeCount);
+		AssertTheGridIsAtRest(rig, headerHeight);
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
+	[Theory]
+	[MemberData(nameof(TickerTimingsAndFramesBeforeTheSecondChange))]
+	public void ContentReplacedDuringAnExpand_KeepsRevealingTheNewContent(string tickerTimingName, int framesBeforeTheReplacement)
+	{
+		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
+		rig.Tap();
+		rig.PumpFrames(framesBeforeTheReplacement);
+		var reachedFraction = rig.Frames[^1].Fraction;
+		var frameCountBeforeTheReplacement = rig.Frames.Count;
+		var replacementContent = new FixedHeightView(ExpanderFrameRig.ContentHeight);
+
+		rig.Expander.Content = replacementContent;
+		rig.PumpUntilTheTransitionEnds();
+		rig.PumpQuietFrames();
+
+		Assert.True(replacementContent.IsVisible);
+		Assert.Null(rig.Content.Parent);
+		var fractionsAfterTheReplacement = rig.Frames.Skip(frameCountBeforeTheReplacement).Select(static frame => frame.Fraction).ToList();
+		Assert.NotEmpty(fractionsAfterTheReplacement);
+		Assert.All(fractionsAfterTheReplacement, fraction => Assert.InRange(fraction, reachedFraction, 1));
+		Assert.Equal(1, fractionsAfterTheReplacement[^1]);
+		AssertTheGridIsAtRest(rig, expandedHeight);
+	}
+
+	[Theory]
+	[MemberData(nameof(TickerTimingsAndFramesBeforeTheSecondChange))]
+	public void ContentReplacedDuringACollapse_HidesTheNewContentAtOnce(string tickerTimingName, int framesBeforeTheReplacement)
+	{
+		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), isExpanded: true);
+		rig.Tap();
+		rig.PumpFrames(framesBeforeTheReplacement);
+		var replacementContent = new FixedHeightView(ExpanderFrameRig.ContentHeight);
+
+		rig.Expander.Content = replacementContent;
+
+		Assert.False(replacementContent.IsVisible);
+		Assert.Equal(headerHeight, rig.MeasureHeight(), 0.000001);
+
+		rig.PumpUntilTheTransitionEnds();
+		rig.PumpQuietFrames();
+
+		Assert.False(replacementContent.IsVisible);
+		AssertTheGridIsAtRest(rig, headerHeight);
+	}
+
 	[Fact]
 	public void Detach_RestoresThePreviousController()
 	{
@@ -145,6 +306,21 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		foreach (var timing in Enum.GetValues<TickerTiming>())
 		{
 			rows.Add(timing.ToString());
+		}
+
+		return rows;
+	}
+
+	static TheoryData<string, int> BuildTickerTimingsAndFramesBeforeTheSecondChange()
+	{
+		var rows = new TheoryData<string, int>();
+
+		foreach (var timing in Enum.GetValues<TickerTiming>())
+		{
+			foreach (var frameCount in new[] { 1, 3, 6 })
+			{
+				rows.Add(timing.ToString(), frameCount);
+			}
 		}
 
 		return rows;

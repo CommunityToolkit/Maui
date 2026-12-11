@@ -1,0 +1,307 @@
+using System.Diagnostics;
+using CommunityToolkit.Maui.UnitTests.Animations;
+using CommunityToolkit.Maui.UnitTests.Mocks;
+using Xunit;
+
+namespace CommunityToolkit.Maui.UnitTests.Views;
+
+public class ExpanderTransitionTests : BaseViewTest
+{
+	const double headerHeight = ExpanderFrameRig.HeaderHeight;
+	const double expandedHeight = ExpanderFrameRig.HeaderHeight + ExpanderFrameRig.ContentHeight;
+
+	public static TheoryData<string> TickerTimings { get; } = BuildTickerTimings();
+
+	[Theory]
+	[MemberData(nameof(TickerTimings))]
+	public void ChangeWithTheBehavior_RunsCommandAndRaisesExpandedChangedInsideTheSetter(string tickerTimingName)
+	{
+		var dispatchedActions = new Queue<Action>();
+		DispatcherProvider.SetCurrent(new MainThreadQueueingDispatcherProvider(dispatchedActions));
+		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
+		var commandCount = 0;
+		var raisedChanges = new List<bool>();
+		var isExpandedSeenInsideExpandedChanging = new List<bool>();
+		rig.Expander.Command = new Command(() => commandCount++);
+		rig.Expander.ExpandedChanging += (_, e) => isExpandedSeenInsideExpandedChanging.Add(rig.Expander.IsExpanded == e.OldIsExpanded);
+		rig.Expander.ExpandedChanged += (_, e) => raisedChanges.Add(e.IsExpanded);
+
+		rig.Tap();
+
+		Assert.Equal(1, commandCount);
+		Assert.Equal<bool>([true], raisedChanges);
+		Assert.Equal<bool>([true], isExpandedSeenInsideExpandedChanging);
+
+		rig.Tap();
+
+		Assert.Equal(2, commandCount);
+		Assert.Equal<bool>([true, false], raisedChanges);
+		Assert.Equal<bool>([true, true], isExpandedSeenInsideExpandedChanging);
+		Assert.Empty(dispatchedActions);
+
+		rig.PumpUntilTheTransitionEnds();
+		rig.PumpQuietFrames();
+
+		Assert.Equal(2, commandCount);
+		Assert.Equal<bool>([true, false], raisedChanges);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void ChangeWithoutAController_SettlesEverythingInsideTheSetter(bool isExpandedAtStart)
+	{
+		var dispatchedActions = new Queue<Action>();
+		DispatcherProvider.SetCurrent(new MainThreadQueueingDispatcherProvider(dispatchedActions));
+		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpandedAtStart, shouldAttachTheBehavior: false);
+		var commandCount = 0;
+		var raisedChanges = new List<bool>();
+		rig.Expander.Command = new Command(() => commandCount++);
+		rig.Expander.ExpandedChanged += (_, e) => raisedChanges.Add(e.IsExpanded);
+
+		rig.Expander.IsExpanded = !isExpandedAtStart;
+
+		Assert.Equal(!isExpandedAtStart, rig.Content.IsVisible);
+		Assert.False(rig.ContentGrid.IsInTransition);
+		Assert.False(rig.ContentGrid.IsSet(Maui.Views.Expander.ExpanderLayout.ShownContentFractionProperty));
+		Assert.Equal(1, commandCount);
+		Assert.Equal<bool>([!isExpandedAtStart], raisedChanges);
+		Assert.Empty(dispatchedActions);
+		Assert.Equal(0, rig.FractionChangeCount);
+		Assert.Equal(!isExpandedAtStart ? expandedHeight : headerHeight, rig.MeasureHeight(), 0.000001);
+	}
+
+	[Fact]
+	public void ControllerThatThrows_EndsInTheNewStateAndReportsTheFault()
+	{
+		const string faultMessage = "The controller of ControllerThatThrows_EndsInTheNewStateAndReportsTheFault failed";
+		using var traceCapture = new TraceCapture(faultMessage);
+		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, shouldAttachTheBehavior: false);
+		rig.Expander.ExpansionController = new ThrowingController(faultMessage);
+
+		rig.Tap();
+		rig.PumpUntilTheTransitionEnds();
+		rig.PumpQuietFrames();
+
+		Assert.True(rig.Expander.IsExpanded);
+		Assert.True(rig.Content.IsVisible);
+		Assert.False(rig.ContentGrid.IsInTransition);
+		Assert.False(rig.ContentGrid.IsSet(Maui.Views.Expander.ExpanderLayout.ShownContentFractionProperty));
+		Assert.Equal(expandedHeight, rig.MeasureHeight(), 0.000001);
+		// Awaiting would post its continuation to the rig's loop, which no one pumps
+		Assert.True(SpinWait.SpinUntil(() => traceCapture.FaultWasReported.IsCompleted, TimeSpan.FromSeconds(10)));
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
+	[Fact]
+	public void CommandThatThrowsWithoutAController_ReachesTheCodeThatSetIsExpanded()
+	{
+		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, shouldAttachTheBehavior: false);
+		rig.Expander.Command = new Command(static () => throw new InvalidOperationException("The command failed"));
+
+		var exception = Assert.Throws<InvalidOperationException>(() => rig.Expander.IsExpanded = true);
+
+		Assert.Equal("The command failed", exception.Message);
+		Assert.False(rig.HasPostedWork());
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
+	[Fact]
+	public void SecondChange_CancelsTheFirstControllersToken()
+	{
+		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, shouldAttachTheBehavior: false);
+		var controller = new WaitingExpandController();
+		rig.Expander.ExpansionController = controller;
+
+		rig.Tap();
+
+		Assert.NotNull(controller.ExpandToken);
+		Assert.False(controller.ExpandToken.Value.IsCancellationRequested);
+
+		rig.Tap();
+		rig.PumpUntilTheTransitionEnds();
+		rig.PumpQuietFrames();
+
+		Assert.True(controller.ExpandToken.Value.IsCancellationRequested);
+		Assert.True(controller.WasTheExpandTokenCancelledWhenTheCollapseStarted);
+		Assert.False(rig.Expander.IsExpanded);
+		Assert.False(rig.Content.IsVisible);
+		Assert.False(rig.ContentGrid.IsInTransition);
+		Assert.False(rig.ContentGrid.IsSet(Maui.Views.Expander.ExpanderLayout.ShownContentFractionProperty));
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
+	[Theory]
+	[MemberData(nameof(TickerTimings))]
+	public void TwoTapsDuringMoves_ResizeOnceAfterTheLastTransition(string tickerTimingName)
+	{
+		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
+		rig.Tap();
+		rig.PumpFrames(3);
+		rig.Tap();
+		rig.PumpFrames(3);
+
+		Assert.Equal(0, rig.Expander.ItemsViewResizeCount);
+
+		rig.PumpUntil(() => rig.Expander.ItemsViewResizeCount > 0);
+
+		Assert.False(rig.ContentGrid.IsInTransition);
+		Assert.False(rig.Expander.IsExpanded);
+
+		rig.PumpQuietFrames();
+
+		Assert.Equal(1, rig.Expander.ItemsViewResizeCount);
+	}
+
+	[Theory]
+	[MemberData(nameof(TickerTimings))]
+	public void TapThenABindingChange_ResizesAfterTheBindingsTransition(string tickerTimingName)
+	{
+		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
+		rig.Tap();
+		rig.PumpFrames(3);
+		rig.Expander.IsExpanded = false;
+		rig.PumpFrames(2);
+
+		Assert.Equal(0, rig.Expander.ItemsViewResizeCount);
+
+		rig.PumpUntil(() => rig.Expander.ItemsViewResizeCount > 0);
+
+		Assert.False(rig.ContentGrid.IsInTransition);
+		Assert.False(rig.Content.IsVisible);
+
+		rig.PumpQuietFrames();
+
+		Assert.Equal(1, rig.Expander.ItemsViewResizeCount);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void CustomController_GetsTheWholeContentForTheWholeChange(bool isExpandedAtStart)
+	{
+		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpandedAtStart, shouldAttachTheBehavior: false);
+		var controller = new SnapshotController(rig);
+		rig.Expander.ExpansionController = controller;
+
+		rig.Tap();
+
+		var snapshot = Assert.Single(controller.Snapshots);
+		Assert.False(snapshot.IsFractionSet);
+		Assert.Equal(expandedHeight, snapshot.Height, 0.000001);
+		Assert.True(snapshot.IsContentVisible);
+		Assert.True(snapshot.IsClipped);
+		Assert.Equal(isExpandedAtStart ? nameof(IExpansionController.CollapseContentAsync) : nameof(IExpansionController.ExpandContentAsync), snapshot.MethodName);
+
+		rig.PumpUntilTheTransitionEnds();
+		rig.PumpQuietFrames();
+
+		Assert.Equal(!isExpandedAtStart, rig.Content.IsVisible);
+		Assert.False(rig.ContentGrid.IsInTransition);
+		Assert.Equal(!isExpandedAtStart ? expandedHeight : headerHeight, rig.MeasureHeight(), 0.000001);
+		Assert.Equal(0, rig.FractionChangeCount);
+	}
+
+	static TheoryData<string> BuildTickerTimings()
+	{
+		var rows = new TheoryData<string>();
+
+		foreach (var timing in Enum.GetValues<TickerTiming>())
+		{
+			rows.Add(timing.ToString());
+		}
+
+		return rows;
+	}
+
+	sealed class ThrowingController(string faultMessage) : IExpansionController
+	{
+		public async Task ExpandContentAsync(Maui.Views.Expander expander, CancellationToken token = default)
+		{
+			await Task.Yield();
+			throw new InvalidOperationException(faultMessage);
+		}
+
+		public async Task CollapseContentAsync(Maui.Views.Expander expander, CancellationToken token = default)
+		{
+			await Task.Yield();
+			throw new InvalidOperationException(faultMessage);
+		}
+	}
+
+	sealed class WaitingExpandController : IExpansionController
+	{
+		public CancellationToken? ExpandToken { get; private set; }
+
+		public bool WasTheExpandTokenCancelledWhenTheCollapseStarted { get; private set; }
+
+		public Task ExpandContentAsync(Maui.Views.Expander expander, CancellationToken token = default)
+		{
+			ExpandToken = token;
+			return Task.Delay(Timeout.Infinite, token);
+		}
+
+		public Task CollapseContentAsync(Maui.Views.Expander expander, CancellationToken token = default)
+		{
+			WasTheExpandTokenCancelledWhenTheCollapseStarted = ExpandToken?.IsCancellationRequested is true;
+			return Task.CompletedTask;
+		}
+	}
+
+	sealed class SnapshotController(ExpanderFrameRig rig) : IExpansionController
+	{
+		public List<ControllerSnapshot> Snapshots { get; } = [];
+
+		public Task ExpandContentAsync(Maui.Views.Expander expander, CancellationToken token = default) => TakeSnapshot(nameof(ExpandContentAsync));
+
+		public Task CollapseContentAsync(Maui.Views.Expander expander, CancellationToken token = default) => TakeSnapshot(nameof(CollapseContentAsync));
+
+		Task TakeSnapshot(string methodName)
+		{
+			Snapshots.Add(new ControllerSnapshot(
+				methodName,
+				rig.ContentGrid.IsSet(Maui.Views.Expander.ExpanderLayout.ShownContentFractionProperty),
+				rig.MeasureHeight(),
+				rig.Content.IsVisible,
+				rig.ContentGrid.IsClippedToBounds));
+
+			return Task.CompletedTask;
+		}
+	}
+
+	sealed record ControllerSnapshot(string MethodName, bool IsFractionSet, double Height, bool IsContentVisible, bool IsClipped);
+
+	sealed class TraceCapture : TraceListener
+	{
+		readonly string expectedText;
+		readonly TaskCompletionSource faultWasReportedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		public TraceCapture(string expectedText)
+		{
+			this.expectedText = expectedText;
+			Trace.Listeners.Add(this);
+		}
+
+		public Task FaultWasReported => faultWasReportedSource.Task;
+
+		public override void Write(string? message) => WriteLine(message);
+
+		public override void WriteLine(string? message)
+		{
+			if (message?.Contains(expectedText, StringComparison.Ordinal) is true)
+			{
+				faultWasReportedSource.TrySetResult();
+			}
+		}
+
+		protected override void Dispose(bool disposing)
+		{
+			if (disposing)
+			{
+				Trace.Listeners.Remove(this);
+			}
+
+			base.Dispose(disposing);
+		}
+	}
+}

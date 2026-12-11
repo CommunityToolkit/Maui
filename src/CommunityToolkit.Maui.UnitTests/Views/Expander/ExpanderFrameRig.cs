@@ -51,6 +51,8 @@ sealed class ExpanderFrameRig : IDisposable
 
 	public List<FrameOfTheGrid> Frames { get; } = [];
 
+	public int FractionChangeCount { get; private set; }
+
 	public IEnumerable<Exception> EscapedExceptions => Ticker.EscapedExceptions.Concat(loop.EscapedExceptions);
 
 	public double MeasureHeight() => ((ICrossPlatformLayout)ContentGrid).CrossPlatformMeasure(Width, double.PositiveInfinity).Height;
@@ -58,6 +60,8 @@ sealed class ExpanderFrameRig : IDisposable
 	public void Tap() => Expander.HandleHeaderTap(new TappedEventArgs(Header));
 
 	public void RunPostedWork() => loop.RunPostedWork(static () => { });
+
+	public bool HasPostedWork() => loop.HasPostedWork;
 
 	public void PumpUntil(Func<bool> isDone)
 	{
@@ -110,8 +114,15 @@ sealed class ExpanderFrameRig : IDisposable
 
 	void RecordFrame(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
 	{
+		if (e.PropertyName != nameof(Maui.Views.Expander.ExpanderLayout.ShownContentFraction))
+		{
+			return;
+		}
+
+		FractionChangeCount++;
+
 		// The change that clears the fraction at the end of a transition is not a frame
-		if (e.PropertyName == nameof(Maui.Views.Expander.ExpanderLayout.ShownContentFraction) && ContentGrid.IsInTransition)
+		if (ContentGrid.IsInTransition)
 		{
 			Frames.Add(new FrameOfTheGrid(ContentGrid.ShownContentFraction, MeasureHeight(), Content.IsVisible, ContentGrid.IsClippedToBounds, ContentGrid.VerticalOptions));
 		}

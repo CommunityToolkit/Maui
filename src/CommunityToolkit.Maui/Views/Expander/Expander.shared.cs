@@ -1,6 +1,8 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Windows.Input;
 using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.Extensions;
 using Microsoft.Maui.Layouts;
 
 namespace CommunityToolkit.Maui.Views;
@@ -21,7 +23,7 @@ namespace CommunityToolkit.Maui.Views;
 /// ExpandCollapse and Invoke patterns, with the name and the help text of the <see cref="Header"/>.
 /// On Android, TalkBack announces the <see cref="Header"/> as collapsed or expanded and offers its expand or collapse action.
 /// On iOS and Mac Catalyst, VoiceOver reads the whole <see cref="Header"/> as one button that a double tap toggles, and announces it as
-/// collapsed or expanded from version 18. A <see cref="Header"/> that holds a control, such as a <see cref="Button"/>, a <see cref="Switch"/>
+/// collapsed or expanded from version 18. A <see cref="Header"/> that holds a control, such as a <see cref="Button"/>, a <see cref="Microsoft.Maui.Controls.Switch"/>
 /// or an <see cref="Entry"/>, is not read as one button, so that VoiceOver still reaches the control.
 /// </para>
 /// </remarks>
@@ -30,6 +32,21 @@ public partial class Expander : ContentView, IExpander
 {
 	readonly WeakEventManager expandedChangingEventManager = new();
 	readonly WeakEventManager expandedChangedEventManager = new();
+
+	// Each IsExpanded change is a transition, and only the latest one may show the expansion state
+	int latestTransitionNumber;
+
+	// The next change cancels the latest transition's token, so that a controller that is still animating stops before the next state shows.
+	// A delegate, not the CancellationTokenSource: the Expander would own a disposable field (CA1001) without being IDisposable
+	Action? cancelTheLatestTransition;
+
+	Task latestTransitionTask = Task.CompletedTask;
+
+	// A later resize request waits for the same transition, so only the latest request resizes
+	int latestResizeRequestNumber;
+
+	// Read by unit tests: a list's rows resize on a platform view that the tests don't have
+	internal int ItemsViewResizeCount { get; private set; }
 
 	/// <summary>
 	/// Initialize a new instance of <see cref="Expander"/>.
@@ -217,8 +234,7 @@ public partial class Expander : ContentView, IExpander
 
 	static void OnIsExpandedPropertyChanging(BindableObject bindable, object oldValue, object newValue)
 	{
-		Expander expander = (Expander)bindable;
-		expander.expansionGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		var expander = (Expander)bindable;
 		expander.expandedChangingEventManager.HandleEvent(expander, new ExpandedChangingEventArgs((bool)oldValue, (bool)newValue), nameof(ExpandedChanging));
 	}
 
@@ -281,19 +297,136 @@ public partial class Expander : ContentView, IExpander
 
 	partial void UpdateHeaderAccessibility();
 
-	TaskCompletionSource expansionGate = new();
+	void IExpander.ExpandedChanged(bool isExpanded)
+	{
+		if (ExpansionController is IExpansionController controller && Content is View content)
+		{
+			AnimateTheChange(controller, content, isExpanded);
+		}
+		else
+		{
+			ShowExpansionStateAtOnce();
+		}
+
+		// As in v17, inside the IsExpanded setter, so that their exceptions reach the code that set IsExpanded
+		if (Command?.CanExecute(CommandParameter) is true)
+		{
+			Command.Execute(CommandParameter);
+		}
+
+		expandedChangedEventManager.HandleEvent(this, new ExpandedChangedEventArgs(isExpanded), nameof(ExpandedChanged));
+	}
+
+	void AnimateTheChange(IExpansionController controller, View content, bool isExpanded)
+	{
+		// Before the cancel: the replaced transition's code after its await runs inside the cancel and must already see that it was replaced
+		var transitionNumber = ++latestTransitionNumber;
+		StopTheReplacedTransition();
+
+		var cancellationSource = new CancellationTokenSource();
+		cancelTheLatestTransition = () =>
+		{
+			cancellationSource.Cancel();
+			cancellationSource.Dispose();
+		};
+
+		latestTransitionTask = AnimateTransitionAsync(controller, content, transitionNumber, isExpanded, cancellationSource.Token);
+
+		// A fault comes from the app's controller, after the Expander already shows the new state
+		latestTransitionTask.SafeFireAndForget(static exception => Trace.WriteLine(exception));
+	}
+
+	void ShowExpansionStateAtOnce()
+	{
+		++latestTransitionNumber;
+		StopTheReplacedTransition();
+		latestTransitionTask = Task.CompletedTask;
+		ShowExpansionState();
+	}
+
+	// A source whose transition already ended holds no registrations, so cancelling it does nothing
+	void StopTheReplacedTransition()
+	{
+		var cancelTheReplacedTransition = cancelTheLatestTransition;
+		cancelTheLatestTransition = null;
+		cancelTheReplacedTransition?.Invoke();
+	}
+
+	async Task AnimateTransitionAsync(IExpansionController controller, View content, int transitionNumber, bool isExpanded, CancellationToken token)
+	{
+		ContentGrid.StartTransition();
+
+		try
+		{
+			if (isExpanded)
+			{
+				content.IsVisible = true;
+				await controller.ExpandContentAsync(this, token);
+			}
+			else
+			{
+				await controller.CollapseContentAsync(this, token);
+			}
+		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
+		{
+			// Only the next change cancels the token, and it shows its own state
+		}
+		finally
+		{
+			// Also after the controller failed, so that the Expander never stays half open
+			if (transitionNumber == latestTransitionNumber)
+			{
+				ShowExpansionState();
+			}
+		}
+	}
+
+	// At rest the layout has no fraction, alignment or clip of its own, as in v17, whatever the controller did
+	void ShowExpansionState()
+	{
+		if (Content is View content)
+		{
+			content.IsVisible = IsExpanded;
+		}
+
+		ContentGrid.EndTransition();
+	}
 
 	void ResizeExpanderInItemsView(TappedEventArgs tappedEventArgs)
 	{
-		_ = Dispatcher.Dispatch(async () =>
+		if (latestTransitionTask.IsCompleted)
 		{
-			await expansionGate.Task;
-			ResizeExpanderInItemsView2(tappedEventArgs);
-		});
+			ResizeItemsViewsAroundTheExpander();
+		}
+		else
+		{
+			ResizeAfterTheLatestTransitionAsync(++latestResizeRequestNumber).SafeFireAndForget(static exception => Trace.WriteLine(exception));
+		}
 	}
 
-	void ResizeExpanderInItemsView2(TappedEventArgs tappedEventArgs)
+	async Task ResizeAfterTheLatestTransitionAsync(int resizeRequestNumber)
 	{
+		// A change made meanwhile, by a tap or a binding, moves the rows again, and a binding's change resizes nothing by itself.
+		// Forced to yield: a replaced transition completes inside the next one's start, before latestTransitionTask points at the next one
+		Task transitionTask;
+		do
+		{
+			transitionTask = latestTransitionTask;
+			await transitionTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
+		}
+		while (transitionTask != latestTransitionTask);
+
+		if (resizeRequestNumber == latestResizeRequestNumber)
+		{
+			ResizeItemsViewsAroundTheExpander();
+		}
+	}
+
+	void ResizeItemsViewsAroundTheExpander()
+	{
+		ItemsViewResizeCount++;
+
 		if (Header is null)
 		{
 			return;
@@ -318,52 +451,6 @@ public partial class Expander : ContentView, IExpander
 
 			element = element.Parent;
 		}
-	}
-
-	void IExpander.ExpandedChanged(bool isExpanded)
-	{
-		_ = Dispatcher.Dispatch(async () => await ExpandedChangedAsync(!isExpanded, isExpanded));
-	}
-
-	async Task ExpandedChangedAsync(bool wasExpanded, bool isExpanded)
-	{
-		try
-		{
-			if (Content is View view)
-			{
-				IExpansionController controller = ExpansionController ?? InstantExpansionController.Instance;
-				ContentGrid.StartTransition();
-
-				try
-				{
-					if (!wasExpanded && isExpanded)
-					{
-						view.IsVisible = true;
-						await controller.ExpandContentAsync(this, CancellationToken.None);
-					}
-					else
-					{
-						await controller.CollapseContentAsync(this, CancellationToken.None);
-					}
-				}
-				finally
-				{
-					view.IsVisible = isExpanded;
-					ContentGrid.EndTransition();
-				}
-			}
-		}
-		finally
-		{
-			expansionGate.TrySetResult();
-		}
-
-		if (Command?.CanExecute(CommandParameter) is true)
-		{
-			Command.Execute(CommandParameter);
-		}
-
-		expandedChangedEventManager.HandleEvent(this, new ExpandedChangedEventArgs(isExpanded), nameof(ExpandedChanged));
 	}
 
 	// An implicit Style only applies to its exact TargetType unless it sets ApplyToDerivedTypes, so the app's implicit Grid Style does not reach this subclass.
@@ -452,12 +539,4 @@ public partial class Expander : ContentView, IExpander
 			}
 		}
 	}
-}
-
-sealed class InstantExpansionController : IExpansionController
-{
-	public static InstantExpansionController Instance { get; } = new();
-	InstantExpansionController() { }
-	public Task ExpandContentAsync(Expander expander, CancellationToken token) => Task.CompletedTask;
-	public Task CollapseContentAsync(Expander expander, CancellationToken token) => Task.CompletedTask;
 }
