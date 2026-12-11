@@ -235,7 +235,9 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 
 			manager.Dispose();
 
-			Assert.Null(nativeHolder.GetItem<AVKit.AVPlayerViewController>(0).Delegate);
+			var heldController = nativeHolder.GetItem<AVKit.AVPlayerViewController>(0);
+			Assert.NotNull(heldController);
+			Assert.Null(heldController.Delegate);
 		});
 	}
 
