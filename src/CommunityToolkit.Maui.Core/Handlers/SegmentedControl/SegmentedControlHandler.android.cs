@@ -90,6 +90,10 @@ public partial class SegmentedControlHandler
 		}
 	}
 
+	// The segments took the colors of the theme when they were created, and the app handles a theme change itself instead of recreating
+	// the activity, so rebuilding them is what gives them the colors of the new theme
+	partial void RebuildSegmentsForAppTheme() => PostPlatformUpdate(UpdateSegments);
+
 	void OnPlatformButtonChecked(int buttonId, bool isChecked)
 	{
 		if (isUpdatingPlatformSegments || VirtualView is not ISegmentedControl view)
@@ -125,8 +129,8 @@ public partial class SegmentedControlHandler
 
 		new Handler(mainLooper).Post(() =>
 		{
-			// The handler may have been disconnected before the posted update runs
-			if (((IElementHandler)this).VirtualView is ISegmentedControl view && ((IElementHandler)this).PlatformView is not null)
+			// The handler may have been disconnected before the posted update runs, or its Java peer already disposed, as when the MauiApp that created it was disposed while the control stays alive
+			if (((IElementHandler)this).VirtualView is ISegmentedControl view && ((IElementHandler)this).PlatformView is MaterialButtonToggleGroup platformView && platformView.Handle != IntPtr.Zero)
 			{
 				updatePlatformView(view);
 			}
@@ -166,6 +170,10 @@ public partial class SegmentedControlHandler
 					Id = AView.GenerateViewId(),
 					Text = segment,
 					Enabled = view.IsEnabled,
+
+					// The group makes its buttons checkable only after AddView has attached them. A button that attaches as not checkable gets
+					// the selector color of an action button (colorPrimary) for its text and keeps it until its state changes.
+					Checkable = true,
 				};
 
 				segmentButtons.Add(new SegmentButton(button, button.TextColors, button.BackgroundTintList));

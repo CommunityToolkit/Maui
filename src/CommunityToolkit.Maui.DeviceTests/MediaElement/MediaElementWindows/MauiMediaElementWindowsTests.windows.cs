@@ -457,11 +457,26 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 			await AssertionExtensions.AssertEventually(() => Controls.FullScreenButton.Name == "FullWindowButton", 5000, 50, "The FullWindowButton of the template was never found.");
 		}
 
-		public void AssertTheButtonOffersToEnterFullScreen(string when) =>
+		public void AssertTheButtonOffersToEnterFullScreen(string when)
+		{
 			Assert.True(Controls.FullScreenButton.Icon is Microsoft.UI.Xaml.Controls.FontIcon { Glyph: "\uE740" }, $"{when}, the button does not show the full-window glyph: {DescribeButtonIcon()}.");
+			AssertTheButtonIsDescribedAs(CustomTransportControls.LoadEnterFullScreenText(), when);
+		}
 
-		public void AssertTheButtonOffersToLeaveFullScreen(string when) =>
+		public void AssertTheButtonOffersToLeaveFullScreen(string when)
+		{
 			Assert.True(Controls.FullScreenButton.Icon is Microsoft.UI.Xaml.Controls.SymbolIcon { Symbol: Microsoft.UI.Xaml.Controls.Symbol.BackToWindow }, $"{when}, the button does not show BackToWindow: {DescribeButtonIcon()}.");
+			AssertTheButtonIsDescribedAs(CustomTransportControls.LoadExitFullScreenText(), when);
+		}
+
+		// The name is what Narrator reads; the tooltip is what hovering shows (#3499)
+		void AssertTheButtonIsDescribedAs(string description, string when)
+		{
+			var automationName = WinMediaAutomation.GetName(Controls.FullScreenButton);
+			var toolTipText = WinMediaAutomation.GetToolTipText(Controls.FullScreenButton);
+			Assert.True(automationName == description, $"{when}, assistive technology reads the button as '{automationName}', not '{description}'.");
+			Assert.True(toolTipText == description, $"{when}, the button's tooltip is '{toolTipText ?? "(none)"}', not '{description}'.");
+		}
 
 		string DescribeButtonIcon() => Controls.FullScreenButton.Icon switch
 		{
@@ -719,7 +734,8 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 
 	// The window can leave full screen without the button (F11, the app), while the element stays shown full screen in its popup. The button
 	// then puts the window back in full screen and the element stays where it is: the button must keep offering to leave full screen.
-	// Catches: the button flipping its icon on every click, whatever the click did, so that it offered to enter a full screen the element was in.
+	// Catches: the button flipping its icon on every click, whatever the click did, so that it offered to enter a full screen the element was in,
+	// and a name or tooltip that does not follow the icon.
 	[Fact]
 	public async Task FullScreenButtonOffersToLeaveFullScreenWhileTheElementIsShownFullScreen()
 	{
@@ -751,7 +767,8 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 
 	// The window can enter full screen without the button (F11, the app). The button then only takes the window out of it: the element was
 	// never shown full screen, and the button must keep offering to enter full screen.
-	// Catches: the button flipping its icon on every click, so that it offered to leave a full screen the element was never shown in.
+	// Catches: the button flipping its icon on every click, so that it offered to leave a full screen the element was never shown in,
+	// and a name or tooltip that does not follow the icon.
 	[Fact]
 	public async Task FullScreenButtonOffersToEnterFullScreenAfterItLeftAFullScreenItDidNotStart()
 	{
