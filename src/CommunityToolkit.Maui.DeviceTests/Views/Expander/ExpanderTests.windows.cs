@@ -172,8 +172,9 @@ public partial class ExpanderTests
 		});
 	}
 
+	// v17 resized the container of the tapped item of a horizontal list by hand after a tap with a position, and left its neighbours alone
 	[Fact]
-	public async Task HeaderTapInAHorizontalCollectionViewGrowsTheTappedExpanderAndKeepsItInsideItsItem()
+	public async Task HeaderTapInAHorizontalCollectionViewResizesTheContainerOfTheTappedItem()
 	{
 		SetupBuilder();
 		var (collectionView, expanders) = CreateCollectionView(new LinearItemsLayout(ItemsLayoutOrientation.Horizontal), itemCount: 4);
@@ -182,18 +183,17 @@ public partial class ExpanderTests
 		{
 			var native = Assert.IsType<WListView>(handler.PlatformView, exactMatch: false);
 			await WaitForRealizedItemsAsync(native, expanders, 3);
+			var heightsBefore = GetItemContainerHeights(native, 3);
 			var expander = GetExpanderOfItem(native, expanders, 2);
-			var siblingHeightBefore = GetExpanderPlatformHeight(GetExpanderOfItem(native, expanders, 1));
 
-			expander.HandleHeaderTap(new TappedEventArgs(null));
+			expander.HandleHeaderTap(new PositionedTappedEventArgs(CenterOf(GetItemContainer(native, 2), native)));
 
-			await WaitForExpanderPlatformHeightAsync(expander, expandedItemHeight);
-			Assert.True(GetItemHeight(native, 2) >= GetExpanderPlatformHeight(expander) - 1, "The item of the expanded Expander is shorter than the Expander.");
-			Assert.Equal(siblingHeightBefore, GetExpanderPlatformHeight(GetExpanderOfItem(native, expanders, 1)), precision: 1);
+			var heightsAfter = GetItemContainerHeights(native, 3);
 
-			expander.HandleHeaderTap(new TappedEventArgs(null));
-
-			await WaitForExpanderPlatformHeightAsync(expander, collapsedItemHeight);
+			var expandedHeight = expander.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
+			Assert.Equal(expandedHeight, heightsAfter[2], precision: 1);
+			Assert.Equal(heightsBefore[0], heightsAfter[0]);
+			Assert.Equal(heightsBefore[1], heightsAfter[1]);
 		});
 	}
 
@@ -994,8 +994,9 @@ public partial class ExpanderTests
 	static double GetItemHeight(WListViewBase native, int index) =>
 		Assert.IsType<WFrameworkElement>(native.ContainerFromIndex(index), exactMatch: false).ActualHeight;
 
-	static double GetExpanderPlatformHeight(Expander expander) =>
-		Assert.IsType<WFrameworkElement>(expander.Handler?.PlatformView, exactMatch: false).ActualHeight;
+	static WListViewItem GetItemContainer(WListView native, int index) => Assert.IsType<WListViewItem>(native.ContainerFromIndex(index), exactMatch: false);
+
+	static double[] GetItemContainerHeights(WListView native, int count) => [.. Enumerable.Range(0, count).Select(index => GetItemContainer(native, index).Height)];
 
 	static Task WaitForItemHeightsAsync(WListViewBase native, int count, Func<int, double> getExpectedHeight) =>
 		WaitForItemHeightsAsync(native, Enumerable.Range(0, count).ToArray(), getExpectedHeight);
@@ -1016,12 +1017,6 @@ public partial class ExpanderTests
 		native.ContainerFromIndex(index) is WFrameworkElement
 			? Math.Abs(GetItemHeight(native, index) - expectedHeight) <= heightTolerance
 			: !isRequired;
-
-	static Task WaitForExpanderPlatformHeightAsync(Expander expander, double expectedHeight) =>
-		AssertionExtensions.AssertEventually(
-			() => Math.Abs(GetExpanderPlatformHeight(expander) - expectedHeight) <= heightTolerance,
-			timeout: 5000,
-			message: $"The Expander never reached a height of {expectedHeight}, it is {GetExpanderPlatformHeight(expander)} high.");
 
 	static void AssertItemsAreStackedWithoutGaps(WListView native, int count)
 	{
