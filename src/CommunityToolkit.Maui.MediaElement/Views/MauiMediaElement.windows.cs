@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Runtime.InteropServices;
 using CommunityToolkit.Maui.Extensions;
 using CommunityToolkit.Maui.Primitives;
 using CommunityToolkit.Maui.Views;
@@ -63,18 +62,6 @@ public partial class MauiMediaElement : Grid, IDisposable
 		GC.SuppressFinalize(this);
 	}
 
-	[LibraryImport("user32.dll")]
-	internal static partial IntPtr GetForegroundWindow();
-
-	/// <summary>
-	/// Safely gets the foreground window handle, returning null if no foreground window exists.
-	/// </summary>
-	internal static IntPtr? TryGetForegroundWindow()
-	{
-		var hwnd = GetForegroundWindow();
-		return hwnd == IntPtr.Zero ? null : hwnd;
-	}
-
 	/// <summary>
 	/// Releases the managed and unmanaged resources used by the <see cref="MauiMediaElement"/>.
 	/// </summary>
@@ -113,15 +100,8 @@ public partial class MauiMediaElement : Grid, IDisposable
 		isDisposed = true;
 	}
 
-	static AppWindow GetAppWindowForCurrentWindow()
-	{
-		var windowHandle = TryGetForegroundWindow() ?? throw new InvalidOperationException("No foreground window found.");
-		var id = Win32Interop.GetWindowIdFromWindow(windowHandle);
-		return AppWindow.GetFromWindowId(id);
-	}
-
-	// The foreground window can be another one than this element's: another window of the app (or of another app) is in front when the
-	// button is pressed from the keyboard or by assistive technology.
+	// The window that hosts the element, not the foreground one: another window of the app (or of another app) is in front when the button is
+	// pressed from the keyboard or by assistive technology. The XamlRoot stays set once the element has been in a window, also after it left it.
 	AppWindow? GetAppWindowOfThisElement() =>
 		XamlRoot?.ContentIslandEnvironment is Microsoft.UI.Content.ContentIslandEnvironment environment && environment.AppWindowId.Value is not 0
 			? AppWindow.GetFromWindowId(environment.AppWindowId)
@@ -197,7 +177,12 @@ public partial class MauiMediaElement : Grid, IDisposable
 
 	void OnFullScreenButtonClick(object sender, RoutedEventArgs e)
 	{
-		var appWindow = GetAppWindowOfThisElement() ?? GetAppWindowForCurrentWindow();
+		// A button that can be pressed is in a window, so its element has one: without a window there is nothing to put in full screen
+		if (GetAppWindowOfThisElement() is not AppWindow appWindow)
+		{
+			return;
+		}
+
 		var currentPage = GetCurrentPageOfWindow(appWindow);
 
 		// The window can also enter or leave full screen without this button (F11, the app, the user), so the element, the navigation bar and
