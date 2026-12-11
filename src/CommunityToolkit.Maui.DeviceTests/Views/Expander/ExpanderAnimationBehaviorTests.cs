@@ -262,7 +262,9 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 		// Before the setter: a transition started there writes its first fraction inside the setter, and in this test app
 		// .NET MAUI finds no animation manager for a view without a handler, so that write can be the only sign of it
 		using var sampler = new FractionSampler<double>(expander, static () => 0);
-		expander.IsExpanded = true;
+		// On the UI thread, as in an app: a transition that a broken setter starts then ends inside the setter and fails the sample count below,
+		// instead of ending on the thread pool, where Android rejects its layout request and no later test gets a layout
+		await InvokeOnMainThreadAsync(() => { expander.IsExpanded = true; });
 		var rig = CreateRig(expander);
 
 		await RunRigAsync(rig, async _ =>
