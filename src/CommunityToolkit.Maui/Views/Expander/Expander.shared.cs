@@ -42,6 +42,10 @@ public partial class Expander : ContentView, IExpander
 
 	Task latestTransitionTask = Task.CompletedTask;
 
+	// The Content's IsVisible follows IsExpanded through a binding, as in v17. Only an animated collapse sets a local value on it, so that the
+	// Content stays visible while it shrinks; the end of the latest transition clears that value, and the binding applies again
+	View? contentHeldVisible;
+
 	// A later resize request waits for the same transition, so only the latest request resizes
 	int latestResizeRequestNumber;
 
@@ -207,12 +211,13 @@ public partial class Expander : ContentView, IExpander
 
 		if (oldValue is IView oldContent)
 		{
+			expander.ReleaseContentHeldVisible();
 			expander.ContentGrid.Remove(oldContent);
 		}
 
 		if (newValue is View content)
 		{
-			content.IsVisible = expander.IsExpanded;
+			content.SetBinding(IsVisibleProperty, static (Expander x) => x.IsExpanded, source: expander);
 			expander.ContentGrid.Add(content);
 			expander.ContentGrid.SetRow(content, expander.Direction switch
 			{
@@ -388,11 +393,11 @@ public partial class Expander : ContentView, IExpander
 		{
 			if (isExpanded)
 			{
-				content.IsVisible = true;
 				await controller.ExpandContentAsync(this, token);
 			}
 			else
 			{
+				HoldContentVisible(content);
 				await controller.CollapseContentAsync(this, token);
 			}
 		}
@@ -410,15 +415,25 @@ public partial class Expander : ContentView, IExpander
 		}
 	}
 
-	// At rest the layout has no fraction, alignment or clip of its own, as in v17, whatever the controller did
+	// At rest the layout has no fraction, alignment or clip of its own and the binding decides whether the Content is visible, as in v17, whatever the controller did
 	void ShowExpansionState()
 	{
-		if (Content is View content)
-		{
-			content.IsVisible = IsExpanded;
-		}
-
+		ReleaseContentHeldVisible();
 		ContentGrid.EndTransition();
+	}
+
+	// The binding already hid the Content when IsExpanded became false, and a local value outranks it
+	void HoldContentVisible(View content)
+	{
+		ReleaseContentHeldVisible();
+		contentHeldVisible = content;
+		content.IsVisible = true;
+	}
+
+	void ReleaseContentHeldVisible()
+	{
+		contentHeldVisible?.ClearValue(IsVisibleProperty);
+		contentHeldVisible = null;
 	}
 
 	void ResizeExpanderInItemsView(TappedEventArgs tappedEventArgs)
