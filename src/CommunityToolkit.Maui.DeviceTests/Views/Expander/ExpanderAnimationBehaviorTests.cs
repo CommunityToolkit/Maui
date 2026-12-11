@@ -414,6 +414,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 				using (var growingSampler = new FractionSampler<double>(first, () => GetPlatformRect(second).Top))
 				{
 					await TapAndWaitForTheEndAsync(first, expectedHeight: expandedHeight);
+					AotSafeAssert.NotEmpty(growingSampler.Samples);
 					AssertTheTopOnlyMovesOneWay(growingSampler.Samples.Select(static sample => sample.Measure), isMovingDown: true, $"expand {cycle}");
 				}
 
@@ -422,6 +423,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 				using (var shrinkingSampler = new FractionSampler<double>(first, () => GetPlatformRect(second).Top))
 				{
 					await TapAndWaitForTheEndAsync(first, expectedHeight: headerHeight);
+					AotSafeAssert.NotEmpty(shrinkingSampler.Samples);
 					AssertTheTopOnlyMovesOneWay(shrinkingSampler.Samples.Select(static sample => sample.Measure), isMovingDown: false, $"collapse {cycle}");
 				}
 
