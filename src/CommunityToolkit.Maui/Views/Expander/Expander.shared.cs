@@ -145,7 +145,7 @@ public partial class Expander : ContentView, IExpander
 	/// By default, this <see cref="Action"/> makes an <see cref="Expander"/> inside a <see cref="ListView"/> on Windows, iOS and Mac Catalyst ask
 	/// its row to resize. On Windows, in an app that sets <c>UseWindowsCollectionView2Handler</c> to <see langword="false"/>, after a tap or an activation that has a position, it also gives the tapped item of a <see cref="CollectionView"/>
 	/// with a horizontal <see cref="LinearItemsLayout"/>, and each item in the tapped row of a <see cref="CollectionView"/> with a <see cref="GridItemsLayout"/>,
-	/// the <see cref="Expander"/>'s height. On screen, WinUI lays out every item of such a grid as tall as its first item. Other <see cref="CollectionView"/> items resize themselves to the <see cref="Expander"/>.
+	/// the <see cref="Expander"/>'s height. On screen, WinUI lays out every item of a vertical grid as tall as its first item. Other <see cref="CollectionView"/> items resize themselves to the <see cref="Expander"/>.
 	/// </summary>
 	/// <remarks>
 	/// <para>
