@@ -57,8 +57,8 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 		DescribeSafely("notification permission", DescribeNotificationPermission),
 		DescribeSafely("active notifications", DescribeActiveNotifications),
 		DescribeSafely("connection", () => DescribeConnection(connection)),
-		await DescribeSafelyAsync("dumpsys activity services", () => DescribeAndroidDumpAsync($"dumpsys activity services {PackageName}")),
-		await DescribeSafelyAsync("dumpsys notification", () => DescribeAndroidDumpAsync($"dumpsys notification --noredact {PackageName}")),
+		await DescribeSafelyAsync("dumpsys activity services", () => DescribeAndroidDumpAsync($"dumpsys activity services {PackageName}", maxCharacters: 4096)),
+		await DescribeSafelyAsync("dumpsys notification", () => DescribeAndroidDumpAsync($"dumpsys notification --noredact --package {PackageName}", maxCharacters: 16384)),
 	]);
 
 	static string PackageName => Microsoft.Maui.ApplicationModel.Platform.AppContext.PackageName!;
@@ -140,19 +140,18 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 		var didReachUpdateNotifications = notificationSessionField.GetValue(service) is not null;
 		var builder = (NotificationCompat.Builder?)notificationBuilderField.GetValue(service);
 		var isBuiltAsMediaStyle = IsMediaStyle(builder?.Build());
-		return FormattableString.Invariant($"UpdateNotifications reached: {didReachUpdateNotifications}, builder exists: {builder is not null}, builder builds a MediaStyle notification: {isBuiltAsMediaStyle}, ForegroundServiceType: {ForegroundServiceTypeOf(service)}");
+		return FormattableString.Invariant($"UpdateNotifications reached: {didReachUpdateNotifications}, builder exists: {builder is not null}, builder builds a MediaStyle notification: {isBuiltAsMediaStyle}, ForegroundServiceType: {DescribeForegroundServiceType(service)}");
 	}
 
 	// A service type exists from Android 10.
-	static string ForegroundServiceTypeOf(MediaControlsService service) => OperatingSystem.IsAndroidVersionAtLeast(29)
+	static string DescribeForegroundServiceType(MediaControlsService service) => OperatingSystem.IsAndroidVersionAtLeast(29)
 		? service.ForegroundServiceType.ToString()
 		: "not available before Android 10";
 
 	// The shell runs on the instrumentation's UiAutomation: a visual runner has none. Reading it can reconnect it, which must not happen on
 	// the UI thread, where this description runs.
-	static async Task<string> DescribeAndroidDumpAsync(string command)
+	static async Task<string> DescribeAndroidDumpAsync(string command, int maxCharacters)
 	{
-		const int maxCharacters = 4096;
 		var shellTimeout = TimeSpan.FromSeconds(15);
 		if (MauiTestInstrumentation.Current is null)
 		{
@@ -281,7 +280,8 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 	}
 
 	// A first start can load its media before the manager connects. Either permission state works: without POST_NOTIFICATIONS the first wait
-	// needs the media notification, with it the second wait does.
+	// needs the media notification, with it the second wait does. Only a run without the permission takes the path that failed in CI, and the
+	// order of the tests decides which state this one gets there; MediaControlsNotificationLoopAndroidTests runs it without the permission.
 	[Fact]
 	public async Task ServiceShowsTheMediaNotificationWhenTheMediaIsReadyBeforeItsManagerConnected()
 	{
