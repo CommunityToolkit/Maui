@@ -4,9 +4,9 @@ using CommunityToolkit.Maui.Core.Views;
 using CommunityToolkit.Maui.Primitives;
 using CommunityToolkit.Maui.Views;
 using Microsoft.UI.Windowing;
-using Microsoft.UI.Xaml.Controls.Primitives;
 using Windows.Media.Playback;
 using Stretch = Microsoft.UI.Xaml.Media.Stretch;
+using WinPopup = Microsoft.UI.Xaml.Controls.Primitives.Popup;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -801,8 +801,7 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 		});
 	}
 
-	// The Windows full-screen PRs move the two reports when they merge, and none of them edits this file. This presses the button a user presses and
-	// reads what an app reads, so a merge that drops a report, or the handler's subscription, fails here.
+	// This presses the button a user presses and reads what an app reads, so a change that drops a report, or the handler's subscription, fails here.
 	[Fact]
 	public async Task FullWindowButtonChangesFullScreenStateOfTheMediaElementBothWays()
 	{
@@ -851,7 +850,7 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 			finally
 			{
 				window.AppWindow.SetPresenter(AppWindowPresenterKind.Default);
-				WinMediaReflection.GetField<Popup>(platformView, "popup").IsOpen = false;
+				WinMediaReflection.GetField<WinPopup>(platformView, "popup").IsOpen = false;
 			}
 		}));
 	}

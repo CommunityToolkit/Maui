@@ -41,7 +41,8 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	MediaElementState CurrentState { get; }
 
 	/// <summary>
-	/// Gets whether the media element is shown full screen. The user enters full screen from the platform's playback controls, which are shown
+	/// Gets whether the media element is shown full screen (<see cref="MediaElementScreenState.FullScreen"/>) or in its place on the page
+	/// (<see cref="MediaElementScreenState.Default"/>). The user enters full screen from the platform's playback controls, which are shown
 	/// only while <see cref="MediaElement.ShouldShowPlaybackControls"/> is <see langword="true"/> (the default is <see langword="false"/>).
 	/// </summary>
 	/// <remarks>
