@@ -82,7 +82,7 @@ public partial class Expander : ContentView, IExpander
 
 	/// <summary>
 	/// Raised when <see cref="IsExpanded"/> has changed, with the new value. It runs on the thread that sets <see cref="IsExpanded"/>, before
-	/// the setter returns. With an <see cref="ExpansionController"/> that animates, it does not wait for the animation: the content's
+	/// the setter returns. With an <see cref="ExpansionController"/> that animates, it does not wait for the animation: the Expander's
 	/// height is still changing when it is raised.
 	/// </summary>
 	public event EventHandler<ExpandedChangedEventArgs> ExpandedChanged

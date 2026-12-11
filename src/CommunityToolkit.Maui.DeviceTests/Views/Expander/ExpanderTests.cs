@@ -180,7 +180,7 @@ public partial class ExpanderTests : CommunityToolkitHandlerTestBase
 			await expander.OnLoadedAsync();
 			Assert.Null(expander.Header);
 
-			// Two taps, so that both the expand and the collapse run the resize that walks the parents, which must cope with the missing header.
+			// Both directions, because the resize runs after every tap and must cope with the missing header.
 			var exception = Record.Exception(() =>
 			{
 				expander.HandleHeaderTap(new TappedEventArgs(null));

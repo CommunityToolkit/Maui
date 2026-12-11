@@ -135,12 +135,15 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		rig.Tap();
 		rig.PumpFrames(framesBeforeTheExpand);
 		var frameCountBeforeTheExpand = rig.Frames.Count;
+		var reachedFraction = rig.Frames[^1].Fraction;
 
 		rig.Tap();
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();
 
 		var expandFractions = rig.Frames.Skip(frameCountBeforeTheExpand).Select(static frame => frame.Fraction).ToList();
+		Assert.NotEmpty(expandFractions);
+		Assert.All(expandFractions, fraction => Assert.InRange(fraction, reachedFraction, 1));
 		Assert.Equal(expandFractions.OrderBy(static fraction => fraction), expandFractions);
 		Assert.True(rig.Expander.IsExpanded);
 		Assert.True(rig.Content.IsVisible);

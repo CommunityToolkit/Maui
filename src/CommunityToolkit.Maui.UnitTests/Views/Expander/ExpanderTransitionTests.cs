@@ -89,7 +89,7 @@ public class ExpanderTransitionTests : BaseViewTest
 		Assert.False(rig.ContentGrid.IsSet(Maui.Views.Expander.ExpanderLayout.ShownContentFractionProperty));
 		Assert.Equal(expandedHeight, rig.MeasureHeight(), 0.000001);
 		// Awaiting would post its continuation to the rig's loop, which no one pumps
-		Assert.True(SpinWait.SpinUntil(() => traceCapture.FaultWasReported.IsCompleted, TimeSpan.FromSeconds(10)));
+		Assert.True(SpinWait.SpinUntil(() => traceCapture.WasFaultReported, TimeSpan.FromSeconds(10)));
 		Assert.Empty(rig.EscapedExceptions);
 	}
 
@@ -274,7 +274,7 @@ public class ExpanderTransitionTests : BaseViewTest
 	sealed class TraceCapture : TraceListener
 	{
 		readonly string expectedText;
-		readonly TaskCompletionSource faultWasReportedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		volatile bool wasFaultReported;
 
 		public TraceCapture(string expectedText)
 		{
@@ -282,7 +282,7 @@ public class ExpanderTransitionTests : BaseViewTest
 			Trace.Listeners.Add(this);
 		}
 
-		public Task FaultWasReported => faultWasReportedSource.Task;
+		public bool WasFaultReported => wasFaultReported;
 
 		public override void Write(string? message) => WriteLine(message);
 
@@ -290,7 +290,7 @@ public class ExpanderTransitionTests : BaseViewTest
 		{
 			if (message?.Contains(expectedText, StringComparison.Ordinal) is true)
 			{
-				faultWasReportedSource.TrySetResult();
+				wasFaultReported = true;
 			}
 		}
 

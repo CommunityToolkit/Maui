@@ -941,11 +941,22 @@ public partial class ExpanderTests
 	static Task WaitForItemHeightsAsync(WListViewBase native, int count, Func<int, double> getExpectedHeight) =>
 		WaitForItemHeightsAsync(native, Enumerable.Range(0, count).ToArray(), getExpectedHeight);
 
-	static Task WaitForItemHeightsAsync(WListViewBase native, int[] indexes, Func<int, double> getExpectedHeight) =>
-		AssertionExtensions.AssertEventually(
-			() => indexes.All(index => native.ContainerFromIndex(index) is not WFrameworkElement || Math.Abs(GetItemHeight(native, index) - getExpectedHeight(index)) <= heightTolerance),
+	// The tallest items are the ones a test acted on: they must be realized, so that the wait can't pass without checking them. The others may be virtualized away.
+	static Task WaitForItemHeightsAsync(WListViewBase native, int[] indexes, Func<int, double> getExpectedHeight)
+	{
+		var tallestExpectedHeight = indexes.Max(getExpectedHeight);
+		var actedOnIndexes = indexes.Where(index => getExpectedHeight(index) >= tallestExpectedHeight).ToArray();
+
+		return AssertionExtensions.AssertEventually(
+			() => indexes.All(index => IsItemAtItsExpectedHeight(native, index, getExpectedHeight(index), isRequired: actedOnIndexes.Contains(index))),
 			timeout: 5000,
 			message: $"The items never reached their expected heights. Expected {string.Join(", ", indexes.Select(getExpectedHeight))} but they are {string.Join(", ", indexes.Select(index => native.ContainerFromIndex(index) is WFrameworkElement ? GetItemHeight(native, index) : double.NaN))}.");
+	}
+
+	static bool IsItemAtItsExpectedHeight(WListViewBase native, int index, double expectedHeight, bool isRequired) =>
+		native.ContainerFromIndex(index) is WFrameworkElement
+			? Math.Abs(GetItemHeight(native, index) - expectedHeight) <= heightTolerance
+			: !isRequired;
 
 	static Task WaitForExpanderPlatformHeightAsync(Expander expander, double expectedHeight) =>
 		AssertionExtensions.AssertEventually(

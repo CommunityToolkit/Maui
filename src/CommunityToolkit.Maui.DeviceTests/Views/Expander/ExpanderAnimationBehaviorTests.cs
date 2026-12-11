@@ -5,9 +5,7 @@ using CommunityToolkit.Maui.Views;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-// What a user sees while an Expander with the ExpanderAnimationBehavior opens and closes: the heights of its platform views, what the platform
-// clips, and what is visible. Every wait is on a state of the platform views, never on a fixed time, because a run lasts runLength and each
-// frame of an emulator can take 100 ms.
+// Every wait is on a state of the platform views, never on a fixed time, because emulator frames can take 100 ms.
 [Category(TestCategory.Expander)]
 [Collection(TestCollections.DisableParallelization)]
 public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
@@ -27,7 +25,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	const int transitionEndTimeout = 15_000;
 
 	[Fact]
-	public async Task BehaviorLifecycle_InstantBeforeAttach_AnimatedWhileAttached_InstantAfterDetach()
+	public async Task BehaviorLifecycleIsInstantBeforeAttachAnimatedWhileAttachedAndInstantAfterDetach()
 	{
 		SetupBuilder();
 		var rig = CreateRig(CreateExpander(withBehavior: false));
@@ -63,7 +61,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	}
 
 	[Fact]
-	public async Task TapDuringTheExpand_CollapsesFromTheReachedHeight()
+	public async Task TapDuringTheExpandCollapsesFromTheReachedHeight()
 	{
 		SetupBuilder();
 		var rig = CreateRig(CreateExpander());
@@ -106,7 +104,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	}
 
 	[Fact]
-	public async Task TapDuringTheCollapse_EndsExpandedWithTheContentShown()
+	public async Task TapDuringTheCollapseEndsExpandedWithTheContentShown()
 	{
 		SetupBuilder();
 		var rig = CreateRig(CreateExpander());
@@ -142,7 +140,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	}
 
 	[Fact]
-	public async Task WithSystemAnimationsOff_EachTapEndsInTheSetter()
+	public async Task WithSystemAnimationsOffEachTapEndsInTheSetter()
 	{
 		SetupBuilder();
 		var rig = CreateRig(CreateExpander());
@@ -180,7 +178,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	}
 
 	[Fact]
-	public async Task SystemAnimationsSwitchedOffMidRun_EndInTheNewState()
+	public async Task SystemAnimationsSwitchedOffMidRunEndInTheNewState()
 	{
 		SetupBuilder();
 		var rig = CreateRig(CreateExpander());
@@ -202,7 +200,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	[Theory]
 	[InlineData(ExpandDirection.Down)]
 	[InlineData(ExpandDirection.Up)]
-	public async Task MidRun_TheContentIsCutAtTheExpandersEdge_AtRestNothingIsClipped(ExpandDirection direction)
+	public async Task MidRunTheContentIsCutAtTheExpandersEdgeAndAtRestNothingIsClipped(ExpandDirection direction)
 	{
 		SetupBuilder();
 		var headerWithShadow = new Border
@@ -256,7 +254,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	}
 
 	[Fact]
-	public async Task IsExpandedTrueBeforeLoad_LoadsExpandedWithoutFrames()
+	public async Task IsExpandedTrueBeforeLoadLoadsExpandedWithoutFrames()
 	{
 		SetupBuilder();
 		var expander = CreateExpander();
@@ -278,7 +276,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	[Theory]
 	[InlineData(double.NaN)]
 	[InlineData(double.PositiveInfinity)]
-	public async Task NonFiniteEasing_NeverWritesANonFiniteFraction(double easingValue)
+	public async Task NonFiniteEasingNeverWritesANonFiniteFraction(double easingValue)
 	{
 		SetupBuilder();
 		var rig = CreateRig(CreateExpander(easing: new Easing(_ => easingValue)));
@@ -296,7 +294,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	}
 
 	[Fact]
-	public async Task ExpandedExpanderWithTheBehavior_IsCollectedAfterItsPageIsLeftMidRun()
+	public async Task ExpanderRemovedFromItsWindowMidExpandIsCollected()
 	{
 		SetupBuilder();
 
@@ -308,7 +306,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	[Theory]
 	[InlineData(ExpandDirection.Down)]
 	[InlineData(ExpandDirection.Up)]
-	public async Task ExpanderTallerThanItsRows_RevealsInsideTheBox(ExpandDirection direction)
+	public async Task ExpanderTallerThanItsRowsRevealsInsideTheBox(ExpandDirection direction)
 	{
 		SetupBuilder();
 		const double expanderHeight = 300;
@@ -350,7 +348,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
-	public async Task ContentSwappedAToBToA_AfterALayout_ShowsA(bool isExpanded)
+	public async Task ContentSwappedAToBToAAfterALayoutShowsA(bool isExpanded)
 	{
 		SetupBuilder();
 		var contentA = new BoxView { Color = Colors.Red, HeightRequest = contentHeight };
@@ -382,7 +380,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	}
 
 	[Fact]
-	public async Task HeaderAndContentPlatformViews_AreChildrenOfTheGridsPlatformView()
+	public async Task HeaderAndContentPlatformViewsAreChildrenOfTheGridsPlatformView()
 	{
 		SetupBuilder();
 		var rig = CreateRig(CreateExpander());
@@ -398,10 +396,8 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 		});
 	}
 
-#if !WINDOWS
-	// Windows asks WinUI for the item heights instead, in ExpanderTests
 	[Fact]
-	public async Task InACollectionView_TheItemGrowsToTheContentAndShrinksBack()
+	public async Task InACollectionViewTheItemGrowsToTheContentAndShrinksBack()
 	{
 		SetupBuilder();
 		var expanders = new List<Expander>();
@@ -450,10 +446,9 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 		() => IsAbout(GetPlatformRect(second).Top - GetPlatformRect(first).Top, heightOfTheFirst),
 		timeout: layoutTimeout,
 		message: $"The second item never moved to {heightOfTheFirst} below the first. It is {GetPlatformRect(second).Top - GetPlatformRect(first).Top} below.");
-#endif
 
 	[Fact]
-	public async Task ScrolledCollectionViewWithBoundIsExpanded_ShowsEachItemsStateWithoutFrames()
+	public async Task ScrolledCollectionViewWithBoundIsExpandedShowsEachItemsStateWithoutFrames()
 	{
 		SetupBuilder();
 		const int rowCount = 100;
@@ -493,7 +488,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 
 			if (bindIsExpanded)
 			{
-				expander.SetBinding(Expander.IsExpandedProperty, new Binding(nameof(ExpanderRow.IsOpen)));
+				expander.SetBinding(Expander.IsExpandedProperty, static (ExpanderRow row) => row.IsOpen);
 			}
 
 			GetAnimatedView(expander).PropertyChanged += (_, e) =>
@@ -664,13 +659,13 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 		return new BoxSample(GetPlatformRect(grid), GetPlatformClip(grid), GetPlatformRect(header), GetVisibleRect(header), GetPlatformRect(expander.Content), GetVisibleRect(expander.Content));
 	}
 
-	// The first write comes before any layout of this run, and the last ones are at its end
+	// Both platforms write the first fractions before they lay out the run, so a sample counts only after the first layout; the last ones are at its end
 	static List<Sample<T>> GetMidRunSamples<T>(FractionSampler<T> sampler) =>
-		[.. sampler.Samples.Where(static (sample, index) => index > 0 && sample.IsInTransition && sample.Fraction is > firstMidRunFraction and < lastMidRunFraction)];
+		[.. sampler.Samples.Where(static sample => sample.IsAfterALayoutOfTheRun && sample.IsInTransition && sample.Fraction is > firstMidRunFraction and < lastMidRunFraction)];
 
 	static bool IsAbout(double actual, double expected) => Math.Abs(actual - expected) <= heightTolerance;
 
-	readonly record struct Sample<T>(double Fraction, bool IsInTransition, T Measure);
+	readonly record struct Sample<T>(double Fraction, bool IsInTransition, bool IsAfterALayoutOfTheRun, T Measure);
 
 	sealed record BoxSample(Rect Grid, Rect? GridClip, Rect Header, Rect? VisibleHeader, Rect Content, Rect? VisibleContent);
 
@@ -683,30 +678,48 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 		public bool IsOpen { get; } = isOpen;
 	}
 
-	// Takes a measurement of the platform views at each write of the shown fraction, which is where the platform views show the previous frame's layout
+	// Sampled at each write, which is when the platform views still show the previous frame's layout
 	sealed class FractionSampler<T> : IDisposable
 	{
 		readonly Expander expander;
 		readonly VisualElement animatedView;
 		readonly Func<T> measure;
+		readonly Grid grid;
+		bool hasWrittenAFraction;
+		bool isAfterALayoutOfTheRun;
 
 		public FractionSampler(Expander expander, Func<T> measure)
 		{
 			this.expander = expander;
 			this.measure = measure;
 			animatedView = GetAnimatedView(expander);
+			grid = GetGrid(expander);
 			animatedView.PropertyChanged += OnPropertyChanged;
+			grid.SizeChanged += OnGridSizeChanged;
 		}
 
 		public List<Sample<T>> Samples { get; } = [];
 
-		public void Dispose() => animatedView.PropertyChanged -= OnPropertyChanged;
+		public void Dispose()
+		{
+			animatedView.PropertyChanged -= OnPropertyChanged;
+			grid.SizeChanged -= OnGridSizeChanged;
+		}
+
+		void OnGridSizeChanged(object? sender, EventArgs e)
+		{
+			if (hasWrittenAFraction)
+			{
+				isAfterALayoutOfTheRun = true;
+			}
+		}
 
 		void OnPropertyChanged(object? sender, PropertyChangedEventArgs e)
 		{
 			if (e.PropertyName == ShownFractionProperty.PropertyName)
 			{
-				Samples.Add(new Sample<T>(GetShownFraction(expander), IsInTransition(expander), measure()));
+				Samples.Add(new Sample<T>(GetShownFraction(expander), IsInTransition(expander), isAfterALayoutOfTheRun, measure()));
+				hasWrittenAFraction = true;
 			}
 		}
 	}

@@ -84,7 +84,7 @@ public class ExpanderTests : BaseViewTest
 
 			Assert.Equal(direction, expander.Direction);
 			Assert.Equal(direction is ExpandDirection.Down ? 0 : 1, Grid.GetRow(header));
-			Assert.Equal(direction is ExpandDirection.Down ? 1 : 0, expander.ContentGrid.GetRow(expander.Content));
+			Assert.Equal(direction is ExpandDirection.Down ? 1 : 0, Grid.GetRow(content));
 		}
 	}
 
@@ -219,36 +219,30 @@ public class ExpanderTests : BaseViewTest
 		Assert.Equal("changing,controllerExpanding,changed,", callOrder.ToString());
 	}
 
-	[Fact(Timeout = (int)TestDuration.Short)]
-	public async Task ExpanderCallsCorrectControllerMethod()
+	[Fact]
+	public void ExpanderCallsCorrectControllerMethod()
 	{
-		TaskCompletionSource expandedChangedSource = new();
 		var expander = new Maui.Views.Expander();
-		expander.ExpandedChanged += (_, _) => expandedChangedSource.TrySetResult();
 		var controller = new MockExpansionController();
 		expander.ExpansionController = controller;
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
 		LayOut(expander);
 		expander.IsExpanded = true;
-		await expandedChangedSource.Task.WaitAsync(TestContext.Current.CancellationToken);
 		Assert.Equal(1, controller.ExpandingCount);
 		Assert.Equal(0, controller.CollapsingCount);
 	}
 
-	[Fact(Timeout = (int)TestDuration.Short)]
-	public async Task CollapsingCallsOnlyTheCollapseMethod()
+	[Fact]
+	public void CollapsingCallsOnlyTheCollapseMethod()
 	{
-		var collapsedSource = new TaskCompletionSource();
 		var expander = new Maui.Views.Expander { IsExpanded = true };
-		expander.ExpandedChanged += (_, _) => collapsedSource.TrySetResult();
 		var controller = new MockExpansionController();
 		expander.ExpansionController = controller;
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
 		LayOut(expander);
 		expander.IsExpanded = false;
-		await collapsedSource.Task.WaitAsync(TestContext.Current.CancellationToken);
 		Assert.Equal(0, controller.ExpandingCount);
 		Assert.Equal(1, controller.CollapsingCount);
 	}

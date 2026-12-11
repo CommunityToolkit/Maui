@@ -4,7 +4,7 @@ using CommunityToolkit.Maui.UnitTests.Mocks;
 
 namespace CommunityToolkit.Maui.UnitTests.Views;
 
-// Plays the animations of an Expander's Grid frame by frame on the test's thread, and records what the Grid showed each time its fraction changed
+// Frame by frame on the test's thread, so that a test decides which frame comes next and can change state between two frames
 sealed class ExpanderFrameRig : IDisposable
 {
 	public const double HeaderHeight = 30;
