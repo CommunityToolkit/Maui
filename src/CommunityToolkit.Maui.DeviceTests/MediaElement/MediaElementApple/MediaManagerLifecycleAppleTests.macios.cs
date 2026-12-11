@@ -228,7 +228,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 
 		await InvokeOnMainThreadAsync(() =>
 		{
-			var manager = CreateManager(CreateMediaElement());
+			using var manager = CreateManager(CreateMediaElement());
 			var (_, controller) = manager.CreatePlatformView();
 			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
 			using var nativeHolder = NSArray.FromNSObjects(controller, fullScreenDelegate);
