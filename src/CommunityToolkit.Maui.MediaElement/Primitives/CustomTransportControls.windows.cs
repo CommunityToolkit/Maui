@@ -28,7 +28,7 @@ sealed partial class CustomTransportControls : MediaTransportControls
 			? new SymbolIcon(Symbol.BackToWindow)
 			: new FontIcon { Glyph = "\uE740" };
 
-		DescribeFullScreenButton(isElementShownFullScreen);
+		SetFullScreenButtonAutomationNameAndToolTip(isElementShownFullScreen);
 	}
 
 	internal static string LoadEnterFullScreenText() => LoadStringOrDefault(winUIModuleName, enterFullScreenStringId, "Full Screen");
@@ -58,18 +58,18 @@ sealed partial class CustomTransportControls : MediaTransportControls
 			FullScreenButton.Visibility = Microsoft.UI.Xaml.Visibility.Visible;
 
 			// Not UpdateFullScreenButtonIcon: the template's own icon stays until the element is first shown full screen
-			DescribeFullScreenButton(isElementShownFullScreen: false);
+			SetFullScreenButtonAutomationNameAndToolTip(isElementShownFullScreen: false);
 			OnTemplateLoaded?.Invoke(this, EventArgs.Empty);
 		}
 	}
 
 	// An AppBarButton's automation name is AutomationProperties.Name, else its Label; a tooltip never becomes the name, so both are set.
-	void DescribeFullScreenButton(bool isElementShownFullScreen)
+	void SetFullScreenButtonAutomationNameAndToolTip(bool isElementShownFullScreen)
 	{
-		var description = isElementShownFullScreen ? LoadExitFullScreenText() : LoadEnterFullScreenText();
+		var text = isElementShownFullScreen ? LoadExitFullScreenText() : LoadEnterFullScreenText();
 
-		Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(FullScreenButton, description);
-		ToolTipService.SetToolTip(FullScreenButton, description);
+		Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(FullScreenButton, text);
+		ToolTipService.SetToolTip(FullScreenButton, text);
 	}
 
 	[LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW", StringMarshalling = StringMarshalling.Utf16)]
