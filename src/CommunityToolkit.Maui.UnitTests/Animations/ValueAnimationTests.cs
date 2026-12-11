@@ -34,6 +34,12 @@ public class ValueAnimationTests : BaseTest
 		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
 		var mauisFrames = PlayTheMauiCall(easingName, curve, timing, doesTheFrameInsideStartSeeNoTimePass);
 
+		// .NET MAUI's Animate plays the eased last step, here 50, and only then the target. ValueAnimation writes the target at once, so the view never steps back
+		if (curve is ValueAnimationCurve.ExactEnds && GetEasing(easingName).Ease(1) != 1)
+		{
+			mauisFrames.RemoveAt(mauisFrames.Count - 2);
+		}
+
 		using var rig = CreateRig(timing, doesTheFrameInsideStartSeeNoTimePass);
 		var frames = RecordHeights(rig.View);
 		var move = StartMove(rig, easing: GetEasing(easingName), curve: curve);
@@ -42,7 +48,6 @@ public class ValueAnimationTests : BaseTest
 
 		Assert.Equal(TaskStatus.RanToCompletion, move.Status);
 		Assert.Equal(mauisFrames.Count, frames.Count);
-
 		for (var index = 0; index < frames.Count; index++)
 		{
 			Assert.True(Math.Abs(mauisFrames[index] - frames[index]) <= precision, FormattableString.Invariant($"Frame {index}: .NET MAUI wrote {mauisFrames[index]}, ValueAnimation wrote {frames[index]}."));
@@ -327,15 +332,15 @@ public class ValueAnimationTests : BaseTest
 	{
 		var view = new Label();
 
-		Assert.Throws<ArgumentNullException>(() => ValueAnimation.AnimateToAsync(null!, heightProperty, animationHandle, targetHeight, length, null, ValueAnimationCurve.ExactEnds, CancellationToken.None));
-		Assert.Throws<ArgumentNullException>(() => ValueAnimation.AnimateToAsync(view, null!, animationHandle, targetHeight, length, null, ValueAnimationCurve.ExactEnds, CancellationToken.None));
-		Assert.Throws<ArgumentNullException>(() => ValueAnimation.AnimateToAsync(view, heightProperty, null!, targetHeight, length, null, ValueAnimationCurve.ExactEnds, CancellationToken.None));
-		Assert.Throws<ArgumentException>(() => ValueAnimation.AnimateToAsync(view, heightProperty, string.Empty, targetHeight, length, null, ValueAnimationCurve.ExactEnds, CancellationToken.None));
-		Assert.Throws<ArgumentException>(() => ValueAnimation.AnimateToAsync(view, Label.TextProperty, animationHandle, targetHeight, length, null, ValueAnimationCurve.ExactEnds, CancellationToken.None));
+		AssertThrowsAtTheCall<ArgumentNullException>(() => ValueAnimation.AnimateToAsync(null!, heightProperty, animationHandle, targetHeight, length, null, ValueAnimationCurve.ExactEnds, TestContext.Current.CancellationToken));
+		AssertThrowsAtTheCall<ArgumentNullException>(() => ValueAnimation.AnimateToAsync(view, null!, animationHandle, targetHeight, length, null, ValueAnimationCurve.ExactEnds, TestContext.Current.CancellationToken));
+		AssertThrowsAtTheCall<ArgumentNullException>(() => ValueAnimation.AnimateToAsync(view, heightProperty, null!, targetHeight, length, null, ValueAnimationCurve.ExactEnds, TestContext.Current.CancellationToken));
+		AssertThrowsAtTheCall<ArgumentException>(() => ValueAnimation.AnimateToAsync(view, heightProperty, string.Empty, targetHeight, length, null, ValueAnimationCurve.ExactEnds, TestContext.Current.CancellationToken));
+		AssertThrowsAtTheCall<ArgumentException>(() => ValueAnimation.AnimateToAsync(view, Label.TextProperty, animationHandle, targetHeight, length, null, ValueAnimationCurve.ExactEnds, TestContext.Current.CancellationToken));
 
 		foreach (var nonFiniteTarget in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity })
 		{
-			Assert.Throws<ArgumentOutOfRangeException>(() => ValueAnimation.AnimateToAsync(view, heightProperty, animationHandle, nonFiniteTarget, length, null, ValueAnimationCurve.ExactEnds, CancellationToken.None));
+			AssertThrowsAtTheCall<ArgumentOutOfRangeException>(() => ValueAnimation.AnimateToAsync(view, heightProperty, animationHandle, nonFiniteTarget, length, null, ValueAnimationCurve.ExactEnds, TestContext.Current.CancellationToken));
 		}
 	}
 
@@ -365,6 +370,14 @@ public class ValueAnimationTests : BaseTest
 		Assert.Equal(valueOfTheAppsHandler, rig.View.HeightRequest);
 	}
 
+	// Validation that moved into the async method would show up in the returned Task instead
+	static void AssertThrowsAtTheCall<TException>(Func<Task> call) where TException : Exception =>
+		Assert.Throws<TException>(() =>
+		{
+			var move = call();
+			Assert.Fail(FormattableString.Invariant($"The call returned a {move.Status} Task instead of throwing."));
+		});
+
 	static ManualFrameRig CreateRig(TickerTiming timing, bool doesTheFrameInsideStartSeeNoTimePass)
 	{
 		var rig = new ManualFrameRig(timing, doesTheFrameInsideStartSeeNoTimePass: doesTheFrameInsideStartSeeNoTimePass);
@@ -387,8 +400,8 @@ public class ValueAnimationTests : BaseTest
 		return heights;
 	}
 
-	static Task StartMove(ManualFrameRig rig, double target = targetHeight, uint length = length, Easing? easing = null, ValueAnimationCurve curve = ValueAnimationCurve.EaseEveryStep, CancellationToken token = default) =>
-		ValueAnimation.AnimateToAsync(rig.View, heightProperty, animationHandle, target, length, easing, curve, token);
+	static Task StartMove(ManualFrameRig rig, double target = targetHeight, uint length = length, Easing? easing = null, ValueAnimationCurve curve = ValueAnimationCurve.EaseEveryStep, CancellationToken? token = null) =>
+		ValueAnimation.AnimateToAsync(rig.View, heightProperty, animationHandle, target, length, easing, curve, token ?? TestContext.Current.CancellationToken);
 
 	static List<double> PlayTheMauiCall(string easingName, ValueAnimationCurve curve, TickerTiming timing, bool doesTheFrameInsideStartSeeNoTimePass)
 	{

@@ -50,11 +50,12 @@ static class ValueAnimation
 	}
 
 	// Started off the dispatcher's thread, every await would continue on the thread pool and write the view's properties there.
-	// An async method, not DispatchAsync(Func<Task>): that overload turns a cancellation into a fault and never completes when the dispatcher refuses the work
+	// An async method, not DispatchAsync(Func<Task>): that overload turns a cancellation into a fault and never completes when the dispatcher refuses the work.
+	// The token stays out of the dispatch: AnimateAsync checks it, so a cancelled call ends as canceled without leaving the running animation
 	static async Task AnimateOnDispatcherAsync(VisualElement view, BindableProperty property, string animationHandle, double targetValue, uint length, Easing? easing, ValueAnimationCurve curve, CancellationToken token)
 	{
 		var animationTask = Task.CompletedTask;
-		await ToolkitDispatcherExtensions.DispatchIfRequiredAsync(view.Dispatcher, () => animationTask = AnimateAsync(view, property, animationHandle, targetValue, length, easing, curve, token));
+		await ToolkitDispatcherExtensions.DispatchIfRequiredAsync(view.Dispatcher, () => animationTask = AnimateAsync(view, property, animationHandle, targetValue, length, easing, curve, token), CancellationToken.None);
 		await animationTask;
 	}
 
