@@ -143,7 +143,6 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 		return FormattableString.Invariant($"UpdateNotifications reached: {didReachUpdateNotifications}, builder exists: {builder is not null}, builder builds a MediaStyle notification: {isBuiltAsMediaStyle}, ForegroundServiceType: {DescribeForegroundServiceType(service)}");
 	}
 
-	// A service type exists from Android 10.
 	static string DescribeForegroundServiceType(MediaControlsService service) => OperatingSystem.IsAndroidVersionAtLeast(29)
 		? service.ForegroundServiceType.ToString()
 		: "not available before Android 10";
@@ -158,19 +157,19 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 			return "unavailable: the app was not started by an instrumentation";
 		}
 
-		var shell = Task.Run(() => AndroidRuntimePermissions.RunShellCommand(command));
-		if (await Task.WhenAny(shell, Task.Delay(shellTimeout)) != shell)
+		var shellTask = Task.Run(() => AndroidRuntimePermissions.RunShellCommand(command));
+		if (await Task.WhenAny(shellTask, Task.Delay(shellTimeout)) != shellTask)
 		{
 			// Only a task that can't be awaited any more is left to a continuation: it logs the fault the way a catch block would.
-			_ = shell.ContinueWith(
-				finishedShell => Android.Util.Log.Warn(nameof(MediaControlsServiceAndroidTests), $"A late shell command failed: {finishedShell.Exception?.GetBaseException().Message}"),
+			_ = shellTask.ContinueWith(
+				finishedShellTask => Android.Util.Log.Warn(nameof(MediaControlsServiceAndroidTests), $"A late shell command failed: {finishedShellTask.Exception?.GetBaseException().Message}"),
 				CancellationToken.None,
 				TaskContinuationOptions.OnlyOnFaulted,
 				TaskScheduler.Default);
 			return FormattableString.Invariant($"unavailable: the shell command did not finish within {shellTimeout.TotalSeconds} seconds");
 		}
 
-		var text = await shell;
+		var text = await shellTask;
 		return text.Length <= maxCharacters ? text : text[..maxCharacters] + "...(cut)";
 	}
 
@@ -279,9 +278,8 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 		}
 	}
 
-	// A first start can load its media before the manager connects. Either permission state works: without POST_NOTIFICATIONS the first wait
-	// needs the media notification, with it the second wait does. Only a run without the permission takes the path that failed in CI, and the
-	// order of the tests decides which state this one gets there; MediaControlsNotificationLoopAndroidTests runs it without the permission.
+	// A first start can load its media before the manager connects. CI runs this test after POST_NOTIFICATIONS is granted, so CI covers
+	// only that state, not the state without the permission in which the flaky foreground-notification wait failed.
 	[Fact]
 	public async Task ServiceShowsTheMediaNotificationWhenTheMediaIsReadyBeforeItsManagerConnected()
 	{
