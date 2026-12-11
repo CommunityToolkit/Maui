@@ -208,14 +208,16 @@ public class ColorToRgbaStringConverterTests : BaseConverterTest<ColorToRgbaStri
 	[InlineData("tr-TR", "RGBA(255,0,0,1,5)", 1f, 0f, 0f, 1f)]
 	[InlineData("de-DE", "RGBA(255,0,0,-0,5)", 1f, 0f, 0f, 0f)]
 	[InlineData("tr-TR", "RGBA(255,0,0,-0,5)", 1f, 0f, 0f, 0f)]
-	public void ColorToRgbaStringConverter_ConvertBack_CommaDecimalInput_ParsesAndClampsAlpha(string cultureName, string colorString, float red, float green, float blue, float alpha)
+	[InlineData("de-DE", "RGBA(255,0,0,1.25E-05)", 1f, 0f, 0f, 1.25e-5f)]
+	[InlineData("ar-SA", "RGBA(255,0,0,5E-05)", 1f, 0f, 0f, 5e-5f)]
+	public void ColorToRgbaStringConverter_ConvertBack_PassedCulture_ParsesAndClampsAlpha(string cultureName, string colorString, float red, float green, float blue, float alpha)
 	{
 		var result = new ColorToRgbaStringConverter().ConvertBackTo(colorString, new System.Globalization.CultureInfo(cultureName));
 
 		Assert.Equal(red, result.Red, 2);
 		Assert.Equal(green, result.Green, 2);
 		Assert.Equal(blue, result.Blue, 2);
-		Assert.Equal(alpha, result.Alpha, 2);
+		Assert.Equal(alpha, result.Alpha);
 	}
 
 	[Theory]
@@ -282,52 +284,26 @@ public class ColorToRgbaStringConverterTests : BaseConverterTest<ColorToRgbaStri
 	}
 
 	[Theory]
-	[InlineData("de-DE")]
-	[InlineData("tr-TR")]
-	public void ColorToRgbaStringConverter_NullCulture_ConvertsBackCommaDecimalFromCurrentCulture(string cultureName)
+	[InlineData("de-DE", 0.5f)]
+	[InlineData("tr-TR", 0.5f)]
+	[InlineData("de-DE", 1.25e-5f)]
+	[InlineData("ar-SA", 1.25e-5f)]
+	[InlineData("sv-SE", 1.25e-5f)]
+	public void ColorToRgbaStringConverter_NullCulture_ConvertsBackWhatV17WroteInCurrentCulture(string cultureName, float alpha)
 	{
 		var currentCulture = System.Globalization.CultureInfo.GetCultureInfo(cultureName);
 		System.Globalization.CultureInfo.CurrentCulture = currentCulture;
 		System.Globalization.CultureInfo.CurrentUICulture = currentCulture;
 		var converter = new ColorToRgbaStringConverter();
-		const string stringWrittenByV17 = "RGBA(255,0,0,0,5)";
+		var stringWrittenByV17 = $"RGBA(255,0,0,{alpha.ToString(currentCulture)})";
 
 		var resultConvertBackTo = converter.ConvertBackTo(stringWrittenByV17, null);
 		var resultConvertBack = ((ICommunityToolkitValueConverter)converter).ConvertBack(stringWrittenByV17, typeof(Color), null, null) as Color;
 
 		AssertColorComparison(new Color(1f, 0f, 0f), resultConvertBackTo);
-		Assert.Equal(0.5f, resultConvertBackTo.Alpha, 2);
+		Assert.Equal(alpha, resultConvertBackTo.Alpha);
 		AssertColorComparison(new Color(1f, 0f, 0f), resultConvertBack);
-		Assert.Equal(0.5f, resultConvertBack?.Alpha ?? float.NaN, 2);
-	}
-
-	[Theory]
-	[InlineData("de-DE", "RGBA(255,0,0,1.25E-05)", 1.25e-5f)]
-	[InlineData("ar-SA", "RGBA(255,0,0,5E-05)", 5e-5f)]
-	public void ColorToRgbaStringConverter_PassedCulture_ReadsInvariantExponentAlpha(string cultureName, string text, float expectedAlpha)
-	{
-		var result = new ColorToRgbaStringConverter().ConvertBackTo(text, System.Globalization.CultureInfo.GetCultureInfo(cultureName));
-
-		AssertColorComparison(new Color(1f, 0f, 0f), result);
-		Assert.Equal(expectedAlpha, result.Alpha);
-	}
-
-	[Theory]
-	[InlineData("de-DE")]
-	[InlineData("ar-SA")]
-	[InlineData("sv-SE")]
-	public void ColorToRgbaStringConverter_NullCulture_ConvertsBackExponentAlphaWrittenByV17(string cultureName)
-	{
-		const float alpha = 1.25e-5f;
-		var writerCulture = System.Globalization.CultureInfo.GetCultureInfo(cultureName);
-		System.Globalization.CultureInfo.CurrentCulture = writerCulture;
-		System.Globalization.CultureInfo.CurrentUICulture = writerCulture;
-		var stringWrittenByV17 = $"RGBA(255,0,0,{alpha.ToString(writerCulture)})";
-
-		var result = new ColorToRgbaStringConverter().ConvertBackTo(stringWrittenByV17, null);
-
-		AssertColorComparison(new Color(1f, 0f, 0f), result);
-		Assert.Equal(alpha, result.Alpha);
+		Assert.Equal(alpha, resultConvertBack?.Alpha ?? float.NaN);
 	}
 
 	static void AssertColorComparison(Color expectedResult, Color? result)
