@@ -924,6 +924,49 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 		});
 	}
 
+	// A kiosk app runs its window full screen and pops the page while the element is shown full screen: Dispose takes the element out the way the
+	// button does, and the window stays full screen because the app chose it.
+	// Catches: Dispose setting the default presenter whenever the window is full screen, which took the kiosk app out of full screen.
+	[Fact]
+	public async Task DisposingTheElementWhileShownFullScreenKeepsAWindowTheAppMadeFullScreen()
+	{
+		await RunFullScreenScenarioAsync(async context =>
+		{
+			context.AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
+			context.Click();
+			await context.WaitForTheElementInThePopupAsync("The click did not show the element full screen.");
+
+			context.View.Dispose();
+
+			Assert.Empty(context.OpenPopups);
+			Assert.Equal(AppWindowPresenterKind.FullScreen, context.AppWindow.Presenter.Kind);
+		});
+	}
+
+	// A mini player (a compact overlay window) shows its video full screen and the app pops the page: Dispose puts back the same mini player.
+	// Catches: Dispose setting the default presenter, which turned the mini player into an ordinary window.
+	[Fact]
+	public async Task DisposingTheElementWhileShownFullScreenRestoresTheCompactOverlayPresenterTheWindowHadBefore()
+	{
+		await RunFullScreenScenarioAsync(async context =>
+		{
+			var appPresenter = CompactOverlayPresenter.Create();
+			appPresenter.InitialSize = CompactOverlaySize.Large;
+			context.AppWindow.SetPresenter(appPresenter);
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.CompactOverlay, "The window did not become a compact overlay.");
+			context.Click();
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
+
+			context.View.Dispose();
+
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.CompactOverlay, "Disposing the element did not make the window a compact overlay again.");
+			Assert.Empty(context.OpenPopups);
+			var restoredPresenter = Assert.IsType<CompactOverlayPresenter>(context.AppWindow.Presenter);
+			Assert.Equal(CompactOverlaySize.Large, restoredPresenter.InitialSize);
+		});
+	}
+
 	// The handler never disposes an element that is still in the tree: a page pop disconnects it once the page has unloaded, so the handler
 	// disposes at once, and an app that disconnects it while the page is shown gets it disposed from Unloaded. Catches: Dispose no longer finding
 	// the window of an element that left the tree, which leaves the window stuck in full screen.
