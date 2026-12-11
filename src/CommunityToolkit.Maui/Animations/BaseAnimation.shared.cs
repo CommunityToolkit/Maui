@@ -7,9 +7,10 @@ namespace CommunityToolkit.Maui.Animations;
 /// <summary>
 /// Abstract class for animation types to inherit.
 /// </summary>
-/// <typeparam name="TAnimatable">The <see cref="VisualElement"/> that the behavior can be applied to</typeparam>
+/// <typeparam name="TAnimatable">The type of element that the animation animates, such as <see cref="VisualElement"/>.</typeparam>
 /// <remarks>
-/// Initialize BaseAnimation
+/// To create your own animation, derive from <see cref="BaseAnimation"/> and override <see cref="Animate"/>.
+/// A custom animation does not get the behavior that the Toolkit's animations share, such as returning the view to its original values when it is cancelled: see <see href="https://learn.microsoft.com/dotnet/communitytoolkit/maui/animations/#behavior-shared-by-the-toolkits-animations">Behavior shared by the Toolkit's animations</see>.
 /// </remarks>
 /// <param name="defaultLength">The default time, in milliseconds, over which to animate the transition</param>
 public abstract partial class BaseAnimation<TAnimatable>(uint defaultLength = BaseAnimationDefaults.Length) : BindableObject where TAnimatable : IAnimatable
@@ -21,6 +22,7 @@ public abstract partial class BaseAnimation<TAnimatable>(uint defaultLength = Ba
 	/// </summary>
 	/// <remarks>
 	/// At a Length of 0, the Toolkit's animations end at once, with the view at its original values.
+	/// The default depends on the animation, for example 300 for <see cref="FadeAnimation"/>; each Toolkit animation's remarks give its default.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWay, DefaultValueCreatorMethodName = nameof(CreateLengthDefaultValue))]
 	public partial uint Length { get; set; }
@@ -29,6 +31,7 @@ public abstract partial class BaseAnimation<TAnimatable>(uint defaultLength = Ba
 	/// Gets or sets the easing function to use for the animation
 	/// </summary>
 	/// <remarks>
+	/// The default is <see cref="Easing.Linear"/>.
 	/// The Toolkit's animations play a <see langword="null"/> easing linearly, as .NET MAUI's own animations do.
 	/// In the Toolkit's animations, an exception that the easing throws faults the <see cref="Task"/> that <see cref="Animate"/> returns.
 	/// </remarks>
@@ -39,7 +42,11 @@ public abstract partial class BaseAnimation<TAnimatable>(uint defaultLength = Ba
 	/// Performs the animation on the View
 	/// </summary>
 	/// <param name="view">The view to perform the animation on.</param>
-	/// <param name="token"> <see cref="CancellationToken"/>.</param>
+	/// <param name="token">A token that stops the animation when it is cancelled.</param>
+	/// <remarks>
+	/// The Toolkit's animations can be called from any thread: each run starts on the view's dispatcher and reads its settings, such as <see cref="Length"/> and <see cref="Easing"/>, once when it starts, so a change during a run applies to the next run.
+	/// With the system's animations turned off, for example Reduce Motion on iOS, they complete at once and leave the view at its original values.
+	/// </remarks>
 	public abstract Task Animate(TAnimatable view, CancellationToken token = default);
 
 	// A NaN or infinite value would be written into the platform view's transform on every frame
@@ -50,7 +57,7 @@ public abstract partial class BaseAnimation<TAnimatable>(uint defaultLength = Ba
 
 /// <inheritdoc/>
 /// <summary>
-/// Initialize BaseAnimation
+/// Base class for animations of a <see cref="VisualElement"/>, such as the Toolkit's <see cref="FadeAnimation"/>. Derive from it to create your own animation.
 /// </summary>
 /// <param name="defaultLength">The default time, in milliseconds, over which to animate the transition</param>
 public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.Length) : BaseAnimation<VisualElement>(defaultLength)
