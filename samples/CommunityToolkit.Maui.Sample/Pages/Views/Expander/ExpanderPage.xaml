@@ -13,6 +13,9 @@
 
     <ScrollView>
         <VerticalStackLayout Spacing="10">
+            <Label Text="Tap a header to expand or collapse its content. The simple, multi-level and list expanders animate with ExpanderAnimationBehavior; the grid expanders open at once."
+                   TextColor="{StaticResource NormalLabelTextColor}"/>
+
             <Button Text="Navigate to C# Sample" Clicked="GoToCSharpSampleClicked"/>
 
             <Label Text="Simple expander" FontSize="24" FontAttributes="Bold"/>
@@ -101,6 +104,7 @@
                 </CollectionView.ItemsLayout>
                 <CollectionView.ItemTemplate>
                     <DataTemplate>
+                        <!-- Each grid item keeps one height so that the four columns stay aligned while an item opens -->
                         <mct:Expander x:DataType="sample:ContentCreator"
                                       HeightRequest="180"
                                       ExpandedChanged="Expander_ExpandedChanged">
