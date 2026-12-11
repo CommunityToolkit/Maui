@@ -145,6 +145,46 @@ public class ExpanderLayoutTests : BaseViewTest
 	}
 
 	[Fact]
+	public void EndTransition_WithoutATransition_ChangesNothingAndAsksForNoMeasure()
+	{
+		var rig = CreateRig(ExpandDirection.Down);
+		var layoutInvalidations = 0;
+		rig.ContentGrid.MeasureInvalidated += (_, _) => layoutInvalidations++;
+
+		rig.ContentGrid.EndTransition();
+
+		AssertTheLayoutIsAtRest(rig.ContentGrid);
+		Assert.Equal(0, layoutInvalidations);
+	}
+
+	[Theory]
+	[InlineData(ExpandDirection.Down)]
+	[InlineData(ExpandDirection.Up)]
+	public void TogglingWithoutAController_NeverTouchesTheLayoutsValuesAndInvalidatesLikeAStockGrid(ExpandDirection direction)
+	{
+		var rig = CreateRig(direction);
+		rig.Expander.IsExpanded = false;
+		var stockHeader = new FixedHeightView(headerHeight);
+		var stockContent = new FixedHeightView(contentHeight) { IsVisible = false };
+		var stockGrid = CreateStockGrid(direction, stockHeader, stockContent);
+		var layoutInvalidations = 0;
+		var stockGridInvalidations = 0;
+		rig.ContentGrid.MeasureInvalidated += (_, _) => layoutInvalidations++;
+		stockGrid.MeasureInvalidated += (_, _) => stockGridInvalidations++;
+
+		for (var toggle = 0; toggle < 10; toggle++)
+		{
+			rig.Expander.IsExpanded = !rig.Expander.IsExpanded;
+			stockContent.IsVisible = rig.Expander.IsExpanded;
+
+			AssertTheLayoutIsAtRest(rig.ContentGrid);
+			Assert.Equal(stockGridInvalidations, layoutInvalidations);
+		}
+
+		Assert.True(layoutInvalidations > 0);
+	}
+
+	[Fact]
 	public void TransitionValues_AreClearedSoThatTheDefaultsApplyAgain()
 	{
 		var rig = CreateRig(ExpandDirection.Down);

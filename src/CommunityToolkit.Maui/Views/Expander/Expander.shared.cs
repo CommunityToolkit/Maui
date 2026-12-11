@@ -541,6 +541,12 @@ public partial class Expander : ContentView, IExpander
 		// Cleared, not reset, so that a Grid Style that applies to derived types reaches the layout again, as in v17
 		internal void EndTransition()
 		{
+			// Without a controller no transition ever started, and the layout must not touch its own values or ask for a measure, as in v17
+			if (!IsInTransition)
+			{
+				return;
+			}
+
 			IsInTransition = false;
 			ClearValue(ShownContentFractionProperty);
 			ClearValue(IsClippedToBoundsProperty);
