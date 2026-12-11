@@ -190,12 +190,12 @@ public partial class MediaManager
 	}
 
 	/// <summary>
-	/// Update the screen state of the associated <see cref="IMediaElement"/>.
+	/// Passes on to the <see cref="IMediaElement"/> whether the platform view is now shown full screen.
 	/// </summary>
 	/// <param name="newState">The screen state that the platform view entered.</param>
-	internal void UpdateFullScreenState(MediaElementScreenState newState)
+	internal void ReportFullScreenState(MediaElementScreenState newState)
 	{
-		MediaElement.FullScreenChanged(newState);
+		MediaElement.ReportFullScreenState(newState);
 	}
 
 	/// <summary>

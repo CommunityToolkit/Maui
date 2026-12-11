@@ -50,9 +50,9 @@ public partial class MauiMediaElement : Grid, IDisposable
 	~MauiMediaElement() => Dispose(false);
 
 	/// <summary>
-	/// Occurs when the full screen button moved the element into its full screen popup, or back out of it.
+	/// Occurs when the element moved into its full-screen popup, or back out of it.
 	/// </summary>
-	internal event EventHandler<ScreenStateChangedEventArgs> FullScreenStateChanged
+	internal event EventHandler<FullScreenStateChangedEventArgs> FullScreenStateChanged
 	{
 		add => fullScreenEventManager.AddEventHandler(value);
 		remove => fullScreenEventManager.RemoveEventHandler(value);
@@ -221,7 +221,7 @@ public partial class MauiMediaElement : Grid, IDisposable
 			mediaPlayerElement.Height = parent?.Height ?? mediaPlayerElement.Height;
 
 			customTransportControls?.UpdateFullScreenButtonIcon(isElementShownFullScreen: false);
-			OnFullScreenStateChanged(MediaElementScreenState.FullScreen, MediaElementScreenState.Default);
+			RaiseFullScreenStateChanged(MediaElementScreenState.FullScreen, MediaElementScreenState.Default);
 		}
 		else
 		{
@@ -258,11 +258,11 @@ public partial class MauiMediaElement : Grid, IDisposable
 			}
 
 			customTransportControls?.UpdateFullScreenButtonIcon(isElementShownFullScreen: true);
-			OnFullScreenStateChanged(MediaElementScreenState.Default, MediaElementScreenState.FullScreen);
+			RaiseFullScreenStateChanged(MediaElementScreenState.Default, MediaElementScreenState.FullScreen);
 		}
 	}
 
 	// Raised only where the element moved: the early returns above change the presenter of the window alone, the element stays where it is
-	void OnFullScreenStateChanged(MediaElementScreenState previousState, MediaElementScreenState newState) =>
-		fullScreenEventManager.HandleEvent(this, new ScreenStateChangedEventArgs(previousState, newState), nameof(FullScreenStateChanged));
+	void RaiseFullScreenStateChanged(MediaElementScreenState previousState, MediaElementScreenState newState) =>
+		fullScreenEventManager.HandleEvent(this, new FullScreenStateChangedEventArgs(previousState, newState), nameof(FullScreenStateChanged));
 }

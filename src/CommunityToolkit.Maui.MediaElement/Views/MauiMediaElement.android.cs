@@ -90,7 +90,7 @@ public class MauiMediaElement : CoordinatorLayout
 	/// <summary>
 	/// Occurs when the view entered or left full screen.
 	/// </summary>
-	internal event EventHandler<ScreenStateChangedEventArgs> FullScreenStateChanged
+	internal event EventHandler<FullScreenStateChangedEventArgs> FullScreenStateChanged
 	{
 		add => fullScreenEventManager.AddEventHandler(value);
 		remove => fullScreenEventManager.RemoveEventHandler(value);
@@ -243,9 +243,9 @@ public class MauiMediaElement : CoordinatorLayout
 		RaiseFullScreenStateChanged(MediaElementScreenState.FullScreen, MediaElementScreenState.Default);
 	}
 
-	// Every way into and out of full screen (the button, a detach, a window that is removed) goes through EnterFullScreen and LeaveFullScreen
+	// Every way into and out of full screen (the button, a detach, a window that is removed, the view's disposal) goes through EnterFullScreen and LeaveFullScreen
 	void RaiseFullScreenStateChanged(MediaElementScreenState previousState, MediaElementScreenState newState) =>
-		fullScreenEventManager.HandleEvent(this, new ScreenStateChangedEventArgs(previousState, newState), nameof(FullScreenStateChanged));
+		fullScreenEventManager.HandleEvent(this, new FullScreenStateChangedEventArgs(previousState, newState), nameof(FullScreenStateChanged));
 
 	// While the window is torn down, the decor view detaches its children in a loop over the count it read before: a child removed during that
 	// loop leaves a null that the loop then dereferences, and a child also attached to this view is detached twice. Android tells the window

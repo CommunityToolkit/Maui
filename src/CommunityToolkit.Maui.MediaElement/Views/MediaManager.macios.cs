@@ -110,7 +110,7 @@ public partial class MediaManager : IDisposable
 
 		Player = new();
 		fullScreenDelegate = new FullScreenPresentationDelegate();
-		fullScreenDelegate.ScreenStateChanged += OnScreenStateChanged;
+		fullScreenDelegate.FullScreenStateChanged += OnFullScreenStateChanged;
 
 		PlayerViewController = new()
 		{
@@ -1211,9 +1211,9 @@ public partial class MediaManager : IDisposable
 		}
 	}
 
-	void OnScreenStateChanged(object? sender, ScreenStateChangedEventArgs e)
+	void OnFullScreenStateChanged(object? sender, FullScreenStateChangedEventArgs e)
 	{
-		UpdateFullScreenState(e.NewState);
+		ReportFullScreenState(e.NewState);
 	}
 
 	void ReleaseFullScreenDelegate()
@@ -1225,7 +1225,7 @@ public partial class MediaManager : IDisposable
 
 		// The controller can outlive this manager, so it must not keep pointing at a disposed delegate
 		PlayerViewController?.Delegate = null;
-		fullScreenDelegate.ScreenStateChanged -= OnScreenStateChanged;
+		fullScreenDelegate.FullScreenStateChanged -= OnFullScreenStateChanged;
 		fullScreenDelegate.Dispose();
 		fullScreenDelegate = null;
 	}
@@ -1233,34 +1233,34 @@ public partial class MediaManager : IDisposable
 
 sealed class FullScreenPresentationDelegate : AVPlayerViewControllerDelegate
 {
-	readonly WeakEventManager screenStateEventManager = new();
+	readonly WeakEventManager fullScreenEventManager = new();
 
-	internal event EventHandler<ScreenStateChangedEventArgs> ScreenStateChanged
+	internal event EventHandler<FullScreenStateChangedEventArgs> FullScreenStateChanged
 	{
-		add => screenStateEventManager.AddEventHandler(value);
-		remove => screenStateEventManager.RemoveEventHandler(value);
+		add => fullScreenEventManager.AddEventHandler(value);
+		remove => fullScreenEventManager.RemoveEventHandler(value);
 	}
 
 	public override void WillBeginFullScreenPresentation(AVPlayerViewController playerViewController, IUIViewControllerTransitionCoordinator coordinator) =>
-		RaiseScreenStateChangedAfterTransition(coordinator, MediaElementScreenState.Default, MediaElementScreenState.FullScreen);
+		RaiseFullScreenStateChangedAfterTransition(coordinator, MediaElementScreenState.Default, MediaElementScreenState.FullScreen);
 
 	public override void WillEndFullScreenPresentation(AVPlayerViewController playerViewController, IUIViewControllerTransitionCoordinator coordinator) =>
-		RaiseScreenStateChangedAfterTransition(coordinator, MediaElementScreenState.FullScreen, MediaElementScreenState.Default);
+		RaiseFullScreenStateChangedAfterTransition(coordinator, MediaElementScreenState.FullScreen, MediaElementScreenState.Default);
 
 	// AVKit calls these before the transition runs, and the user can cancel an interactive one (a swipe down released early), so the state
 	// changes only in the completion, when the transition wasn't cancelled. The bool only says whether the animation block was queued; Apple
 	// says the completion can still run when it is false.
-	void RaiseScreenStateChangedAfterTransition(IUIViewControllerTransitionCoordinator coordinator, MediaElementScreenState previousState, MediaElementScreenState newState)
+	void RaiseFullScreenStateChangedAfterTransition(IUIViewControllerTransitionCoordinator coordinator, MediaElementScreenState previousState, MediaElementScreenState newState)
 	{
 		coordinator.AnimateAlongsideTransition(static _ => { }, context =>
 		{
 			if (!context.IsCancelled)
 			{
-				RaiseScreenStateChanged(previousState, newState);
+				RaiseFullScreenStateChanged(previousState, newState);
 			}
 		});
 	}
 
-	void RaiseScreenStateChanged(MediaElementScreenState previousState, MediaElementScreenState newState) =>
-		screenStateEventManager.HandleEvent(this, new ScreenStateChangedEventArgs(previousState, newState), nameof(ScreenStateChanged));
+	void RaiseFullScreenStateChanged(MediaElementScreenState previousState, MediaElementScreenState newState) =>
+		fullScreenEventManager.HandleEvent(this, new FullScreenStateChangedEventArgs(previousState, newState), nameof(FullScreenStateChanged));
 }
