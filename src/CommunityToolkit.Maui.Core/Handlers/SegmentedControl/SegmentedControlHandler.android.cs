@@ -92,7 +92,7 @@ public partial class SegmentedControlHandler
 
 	// The segments took the colors of the theme when they were created, and the app handles a theme change itself instead of recreating
 	// the activity, so rebuilding them is what gives them the colors of the new theme
-	partial void UpdateAppTheme() => PostPlatformUpdate(UpdateSegments);
+	partial void RebuildSegmentsForAppTheme() => PostPlatformUpdate(UpdateSegments);
 
 	void OnPlatformButtonChecked(int buttonId, bool isChecked)
 	{

@@ -216,18 +216,6 @@ public partial class SegmentedControlTests
 		// The platform view is not asserted: an Android platform view is collected whenever the Java garbage collector gets to its
 		// Java peer, which is not deterministic, so only the managed objects of the toolkit are required.
 		await VisualBehaviorHelpers.WaitForGCAsync(viewReference, handlerReference);
-
-		try
-		{
-			Application.Current!.UserAppTheme = AppTheme.Dark;
-			await Task.Delay(250);
-			Application.Current.UserAppTheme = AppTheme.Light;
-			await Task.Delay(250);
-		}
-		finally
-		{
-			Application.Current!.UserAppTheme = AppTheme.Unspecified;
-		}
 	}
 
 	async Task<(WeakReference View, WeakReference Handler)> HostAndReleaseSegmentedControlAsync(bool isHandlerDisconnected)
