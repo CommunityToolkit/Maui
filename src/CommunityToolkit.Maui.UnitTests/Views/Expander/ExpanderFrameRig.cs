@@ -18,7 +18,7 @@ sealed class ExpanderFrameRig : IDisposable
 	readonly SynchronizationContext? previousContext = SynchronizationContext.Current;
 	readonly ManualFrameLoop loop = new();
 
-	public ExpanderFrameRig(TickerTiming timing, bool isExpanded = false, bool shouldAttachTheBehavior = true)
+	public ExpanderFrameRig(TickerTiming timing, bool isExpanded = false, bool shouldAttachTheBehavior = true, bool isLaidOut = true)
 	{
 		SynchronizationContext.SetSynchronizationContext(loop);
 		Ticker = new ManualFrameTicker(timing is TickerTiming.TickerRestartsInsideStart);
@@ -33,7 +33,11 @@ sealed class ExpanderFrameRig : IDisposable
 		}
 
 		ContentGrid.EnableAnimationsWithTicker(Ticker, new PropertyMapper<IView>());
-		((IView)ContentGrid).Arrange(new Rect(0, 0, Width, HeaderHeight));
+		if (isLaidOut)
+		{
+			((IView)ContentGrid).Arrange(new Rect(0, 0, Width, HeaderHeight));
+		}
+
 		ContentGrid.PropertyChanged += RecordFrame;
 	}
 

@@ -45,6 +45,10 @@ public partial class Expander : ContentView, IExpander
 	// A later resize request waits for the same transition, so only the latest request resizes
 	int latestResizeRequestNumber;
 
+	// MAUI applies the bindings of a new BindingContext before OnBindingContextChanged, so an IsExpanded change made while the two differ
+	// comes from a rebind, such as a recycled list item
+	object? bindingContextSeenByOnBindingContextChanged;
+
 	// Read by unit tests: a list's rows resize on a platform view that the tests don't have
 	internal int ItemsViewResizeCount { get; private set; }
 
@@ -161,6 +165,19 @@ public partial class Expander : ContentView, IExpander
 		if (IsExpanded != isExpanded)
 		{
 			HandleHeaderTap(tappedEventArgs);
+		}
+	}
+
+	/// <inheritdoc/>
+	protected override void OnBindingContextChanged()
+	{
+		base.OnBindingContextChanged();
+		bindingContextSeenByOnBindingContextChanged = BindingContext;
+
+		// A recycled list item shows its own state at once instead of finishing the animation of the item it showed before
+		if (!latestTransitionTask.IsCompleted)
+		{
+			ShowExpansionStateAtOnce();
 		}
 	}
 
@@ -299,7 +316,7 @@ public partial class Expander : ContentView, IExpander
 
 	void IExpander.ExpandedChanged(bool isExpanded)
 	{
-		if (ExpansionController is IExpansionController controller && Content is View content)
+		if (ExpansionController is IExpansionController controller && Content is View content && CanAnimateTheChange())
 		{
 			AnimateTheChange(controller, content, isExpanded);
 		}
@@ -316,6 +333,9 @@ public partial class Expander : ContentView, IExpander
 
 		expandedChangedEventManager.HandleEvent(this, new ExpandedChangedEventArgs(isExpanded), nameof(ExpandedChanged));
 	}
+
+	// Before its first layout the Expander is not on screen yet, and a recycled list item shows its own state at once instead of animating away the previous item's
+	bool CanAnimateTheChange() => ContentGrid.Width > 0 && ReferenceEquals(BindingContext, bindingContextSeenByOnBindingContextChanged);
 
 	void AnimateTheChange(IExpansionController controller, View content, bool isExpanded)
 	{

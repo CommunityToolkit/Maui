@@ -212,6 +212,7 @@ public class ExpanderTests : BaseViewTest
 		expander.ExpansionController = controller;
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
+		LayOut(expander);
 
 		expander.IsExpanded = true;
 
@@ -228,6 +229,7 @@ public class ExpanderTests : BaseViewTest
 		expander.ExpansionController = controller;
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
+		LayOut(expander);
 		expander.IsExpanded = true;
 		await tcs.Task.WaitAsync(TestContext.Current.CancellationToken);
 		Assert.Equal(1, controller.ExpandingCount);
@@ -244,6 +246,7 @@ public class ExpanderTests : BaseViewTest
 		expander.ExpansionController = controller;
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
+		LayOut(expander);
 		expander.IsExpanded = false;
 		await collapsedSource.Task.WaitAsync(TestContext.Current.CancellationToken);
 		Assert.Equal(0, controller.ExpandingCount);
@@ -447,6 +450,9 @@ public class ExpanderTests : BaseViewTest
 		Assert.False(expander.ContentGrid.IsSet(Layout.IsClippedToBoundsProperty));
 		Assert.False(expander.ContentGrid.IsSet(View.VerticalOptionsProperty));
 	}
+
+	// Before its first layout an Expander shows each change at once, so a test that needs its controller to run lays it out first
+	static void LayOut(Maui.Views.Expander expander) => ((IView)expander.ContentGrid).Arrange(new Rect(0, 0, 300, 100));
 
 	static Queue<Action> UseAMainThreadQueueingDispatcher()
 	{
