@@ -76,7 +76,18 @@ partial class CameraManager
 	readonly SemaphoreSlim cameraPreviewSemaphoreSlim = new(1, 1);
 
 	NativePlatformCameraPreviewView? previewView;
+	PreviewEffectAdapter? previewEffectAdapter;
+	CameraPreviewEffectFailureReporter? previewEffectFailureReporter;
+	(CameraPreviewEffectFailureReporter Reporter, System.Exception Failure)? pendingPreviewEffectFailure;
+
+	// Set while the toolkit switched the viewfinder to the Compatible mode in this session, so that the session end gives back the mode it found
+	NativePlatformCameraPreviewView.ImplementationMode? viewfinderModeToRestore;
 	IExecutorService? cameraExecutor;
+	IExecutorService? frameAnalysisExecutor;
+	PlatformCameraScenario? activeScenario;
+	UseCase? scenarioUseCase;
+	CameraScenarioFailureReporter? scenarioFailureReporter;
+	CameraScenario? claimedScenario;
 	IExecutorService? focusAndMeteringExecutor;
 	ProcessCameraProvider? processCameraProvider;
 	ImageCapture? imageCapture;
@@ -94,6 +105,7 @@ partial class CameraManager
 	ResolutionSelector? resolutionSelector;
 	ResolutionFilter? resolutionFilter;
 	OrientationListener? orientationListener;
+	ScreenRotationListener? screenRotationListener;
 	ActivityResumedObserver? activityResumedObserver;
 	Java.IO.File? videoRecordingFile;
 	CameraConsumer? videoRecordingConsumer;
@@ -102,6 +114,7 @@ partial class CameraManager
 	// A rebuilt use case starts without the sensor rotation, and OrientationEventListener reports only changes
 	int? targetRotation;
 	int extensionMode = ExtensionMode.Auto;
+	bool isExtensionModeExplicit;
 	bool isDisposed;
 
 	bool isPreviewViewOfTheApp;
@@ -124,6 +137,7 @@ partial class CameraManager
 	public async Task SetExtensionMode(int mode, CancellationToken token)
 	{
 		extensionMode = mode;
+		isExtensionModeExplicit = true;
 		if (cameraView.SelectedCamera is null
 			|| processCameraProvider is null
 			|| cameraPreview is null)
@@ -181,6 +195,10 @@ partial class CameraManager
 		cameraExecutor?.Dispose();
 		cameraExecutor = null;
 
+		frameAnalysisExecutor?.Shutdown();
+		frameAnalysisExecutor?.Dispose();
+		frameAnalysisExecutor = null;
+
 		// The interrupt frees a thread that waits for the camera in StartFocusAndMetering
 		focusAndMeteringExecutor?.ShutdownNow();
 		focusAndMeteringExecutor?.Dispose();
@@ -212,6 +230,13 @@ partial class CameraManager
 		orientationListener?.Disable();
 		orientationListener?.Dispose();
 		orientationListener = null;
+
+		if (screenRotationListener is not null)
+		{
+			GetDisplayManager()?.UnregisterDisplayListener(screenRotationListener);
+			screenRotationListener.Dispose();
+			screenRotationListener = null;
+		}
 
 		if (activityResumedObserver is not null && context is ILifecycleOwner lifecycleOwner)
 		{
@@ -336,6 +361,9 @@ partial class CameraManager
 		orientationListener = new OrientationListener(OnOrientationChanged, context);
 		orientationListener.Enable();
 
+		screenRotationListener = new ScreenRotationListener(OnScreenChanged);
+		GetDisplayManager()?.RegisterDisplayListener(screenRotationListener, new Android.OS.Handler(Android.OS.Looper.MainLooper ?? throw new InvalidOperationException("Android has no main looper.")));
+
 		// Observed for the lifetime of the manager rather than only while a start waits for the camera permission: a lifecycle accepts
 		// observers only on the main thread, on which the platform view is created and disposed, while a start can fail on any thread
 		if (activityResumedObserver is null && context is ILifecycleOwner lifecycleOwner)
@@ -414,7 +442,7 @@ partial class CameraManager
 
 		if (targetRotation is int rotation)
 		{
-			cameraPreview.TargetRotation = rotation;
+			cameraPreview.TargetRotation = GetPreviewTargetRotation(rotation);
 		}
 	}
 
@@ -493,12 +521,12 @@ partial class CameraManager
 	// capture resolution can have replaced (and disposed) the use cases meanwhile, and a recording can have started.
 	async Task BindSessionAsync(CaptureSessionMode? sessionMode, CancellationToken token)
 	{
-		if (processCameraProvider is null || cameraView.SelectedCamera is null)
+		if (processCameraProvider is null || cameraView.SelectedCamera is not CameraInfo selectedCamera)
 		{
 			return;
 		}
 
-		var cameraSelector = await EnableModes(cameraView.SelectedCamera, token);
+		var cameraSelector = await EnableModes(selectedCamera, (sessionMode ?? currentSessionMode) is CaptureSessionMode.Photo && IsBindingScenario(), token);
 
 		ObjectDisposedException.ThrowIf(isDisposed, this);
 
@@ -508,23 +536,230 @@ partial class CameraManager
 			return;
 		}
 
-		BindSession(sessionMode ?? currentSessionMode, cameraSelector);
+		try
+		{
+			BindSession(sessionMode ?? currentSessionMode, cameraSelector, selectedCamera);
+		}
+		catch
+		{
+			// A failed bind must not leave the viewfinder in the effect's TextureView mode until the next unbind
+			DetachPreviewEffect();
+			RestoreViewfinderMode();
+			DetachScenario();
+			throw;
+		}
 	}
 
-	void BindSession(CaptureSessionMode sessionMode, CameraSelector cameraSelector)
+	void BindSession(CaptureSessionMode sessionMode, CameraSelector cameraSelector, CameraInfo selectedCamera)
 	{
 		if (processCameraProvider is null || cameraPreview is null || imageCapture is null)
 		{
 			return;
 		}
 
-		if (sessionMode is CaptureSessionMode.Photo)
+		if (sessionMode is CaptureSessionMode.Video)
 		{
-			OnCameraBound(BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture));
+			if (videoCapture is not null)
+			{
+				UnbindUseCases();
+				AttachPreviewEffect();
+				OnCameraBound(BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture, videoCapture));
+				ReportPendingPreviewEffectFailure();
+			}
+			return;
 		}
-		else if (videoCapture is not null)
+
+		UnbindUseCases();
+		AttachPreviewEffect();
+		var scenario = cameraView.Scenario;
+		CameraScenarioFailureReporter? attachFailureReporter = null;
+		System.Exception? attachFailure = null;
+
+		// CameraX cannot guarantee a session with preview, still capture, video and analysis together.
+		if (scenario is FrameAnalysisCameraScenario or PlatformCameraScenario)
 		{
-			OnCameraBound(BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture, videoCapture));
+			var failureReporter = new CameraScenarioFailureReporter(scenario, cameraView.ReportScenarioFailure);
+			scenarioFailureReporter = failureReporter;
+			try
+			{
+				scenario.ClaimFor(this);
+				claimedScenario = scenario;
+				frameAnalysisExecutor ??= Executors.NewSingleThreadExecutor()
+					?? throw new CameraException("Unable to create the frame analysis executor.");
+				var scenarioToAttach = scenario is FrameAnalysisCameraScenario processor
+					? new FrameAnalysisAdapter(processor, failureReporter)
+					: (PlatformCameraScenario)scenario;
+				activeScenario = scenarioToAttach;
+				scenarioUseCase = scenarioToAttach.CreateUseCaseForSession(new PlatformCameraSession(selectedCamera, frameAnalysisExecutor));
+				if (scenarioUseCase is ImageAnalysis analysis && targetRotation is int rotation)
+				{
+					analysis.TargetRotation = rotation;
+				}
+
+				var boundCamera = BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture, scenarioUseCase);
+				OnCameraBound(boundCamera);
+				scenarioToAttach.AttachToSession();
+				ReportPendingPreviewEffectFailure();
+				return;
+			}
+			catch (System.Exception exception)
+			{
+				DetachScenario();
+				Trace.TraceWarning($"Camera analysis is unavailable for this session: {exception}");
+				attachFailureReporter = failureReporter;
+				attachFailure = exception;
+			}
+		}
+
+		OnCameraBound(BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture));
+
+		// An ErrorOccurred handler can stop the preview, which must not be undone by the fallback bind that this report would precede
+		if (attachFailureReporter is not null && attachFailure is not null)
+		{
+			attachFailureReporter.ReportAttachFailure(attachFailure);
+		}
+
+		ReportPendingPreviewEffectFailure();
+	}
+
+	// Runs on the main thread, before the bind, so that the bind's surface request already uses the viewfinder mode that the effect needs
+	void AttachPreviewEffect()
+	{
+		pendingPreviewEffectFailure = null;
+		if (cameraView.PreviewEffect is not CameraPreviewEffect previewEffect)
+		{
+			return;
+		}
+
+		var failureReporter = new CameraPreviewEffectFailureReporter(previewEffect, cameraView.ReportPreviewEffectFailure);
+		previewEffectFailureReporter = failureReporter;
+		try
+		{
+			if (!OperatingSystem.IsAndroidVersionAtLeast(31))
+			{
+				throw new PlatformNotSupportedException("Preview effects need Android 12 (API 31) or later.");
+			}
+
+			var viewfinder = previewView ?? throw new CameraException("The camera has no viewfinder.");
+			UseCompatibleViewfinder(viewfinder);
+			previewEffectAdapter = new PreviewEffectAdapter(viewfinder, previewEffect, failureReporter);
+		}
+		catch (System.Exception exception)
+		{
+			DetachPreviewEffect();
+			pendingPreviewEffectFailure = (failureReporter, exception);
+		}
+	}
+
+	// An ErrorOccurred handler can stop the preview, which must not be undone by the bind that this report follows
+	void ReportPendingPreviewEffectFailure()
+	{
+		var pending = pendingPreviewEffectFailure;
+		pendingPreviewEffectFailure = null;
+		pending?.Reporter.ReportAttachFailure(pending.Value.Failure);
+	}
+
+	void DetachPreviewEffect()
+	{
+		previewEffectFailureReporter?.StopReporting();
+		previewEffectFailureReporter = null;
+		if (OperatingSystem.IsAndroidVersionAtLeast(31))
+		{
+			previewEffectAdapter?.Dispose();
+		}
+
+		previewEffectAdapter = null;
+	}
+
+	void UseCompatibleViewfinder(NativePlatformCameraPreviewView viewfinder)
+	{
+		if (viewfinderModeToRestore is not null)
+		{
+			return;
+		}
+
+		var currentMode = viewfinder.GetImplementationMode() ?? throw new CameraException("Unable to determine the camera preview mode.");
+		if (currentMode == NativePlatformCameraPreviewView.ImplementationMode.Compatible)
+		{
+			return;
+		}
+
+		viewfinderModeToRestore = currentMode;
+		// A SurfaceView composes outside the view's RenderNode, so a RenderEffect would not see the camera pixels
+		viewfinder.SetImplementationMode(NativePlatformCameraPreviewView.ImplementationMode.Compatible);
+		if (targetRotation is int deviceRotation)
+		{
+			cameraPreview?.TargetRotation = GetPreviewTargetRotation(deviceRotation);
+		}
+	}
+
+	// A TextureView viewfinder turns the image by the Preview's target rotation, so it has to follow the screen:
+	// following the device would draw it sideways on a page that doesn't rotate. A SurfaceView viewfinder uses the screen's rotation by itself
+	int GetPreviewTargetRotation(int deviceRotation) =>
+		previewView is NativePlatformCameraPreviewView viewfinder
+		&& viewfinder.GetImplementationMode() == NativePlatformCameraPreviewView.ImplementationMode.Compatible
+		&& viewfinder.Display is Android.Views.Display screen
+			? (int)screen.Rotation
+			: deviceRotation;
+
+	void RestoreViewfinderMode()
+	{
+		if (viewfinderModeToRestore is NativePlatformCameraPreviewView.ImplementationMode modeToRestore)
+		{
+			viewfinderModeToRestore = null;
+			previewView?.SetImplementationMode(modeToRestore);
+		}
+	}
+
+	public partial void UpdatePreviewEffect()
+	{
+		if (cameraPreview is null || processCameraProvider?.IsBound(cameraPreview) is not true)
+		{
+			return;
+		}
+
+		// The mode stays Compatible when the effect is removed, so that turning an effect off and on again doesn't blink
+		DetachPreviewEffect();
+		var wasModeSwitched = viewfinderModeToRestore is not null;
+		AttachPreviewEffect();
+		if (!wasModeSwitched && viewfinderModeToRestore is not null)
+		{
+			cameraPreview.SetSurfaceProvider(cameraExecutor, previewView?.SurfaceProvider);
+		}
+
+		ReportPendingPreviewEffectFailure();
+	}
+
+	void DetachScenario()
+	{
+		var failureReporter = scenarioFailureReporter;
+		scenarioFailureReporter = null;
+		failureReporter?.StopReportingFrameFailures();
+
+		if (scenarioUseCase is not null)
+		{
+			processCameraProvider?.Unbind(scenarioUseCase);
+			scenarioUseCase = null;
+		}
+
+		var scenario = activeScenario;
+		activeScenario = null;
+		try
+		{
+			scenario?.DetachFromSession();
+		}
+		catch (System.Exception exception)
+		{
+			Trace.TraceWarning($"Unable to detach the camera scenario: {exception}");
+			if (!isDisposed)
+			{
+				failureReporter?.ReportDetachFailure(exception);
+			}
+		}
+		finally
+		{
+			claimedScenario?.ReleaseClaim(this);
+			claimedScenario = null;
 		}
 	}
 
@@ -532,8 +767,9 @@ partial class CameraManager
 	// ImageCapture that can not be created) leaves the current session as it was.
 	async Task SwitchSessionAsync(CaptureSessionMode sessionMode, bool bindSession, CancellationToken token)
 	{
-		var cameraSelector = bindSession && cameraView.SelectedCamera is not null
-			? await EnableModes(cameraView.SelectedCamera, token)
+		var selectedCamera = cameraView.SelectedCamera;
+		var cameraSelector = bindSession && selectedCamera is not null
+			? await EnableModes(selectedCamera, sessionMode is CaptureSessionMode.Photo && IsBindingScenario(), token)
 			: null;
 
 		ObjectDisposedException.ThrowIf(isDisposed, this);
@@ -546,9 +782,9 @@ partial class CameraManager
 		{
 			UnbindUseCases();
 		}
-		else if (cameraSelector is not null)
+		else if (cameraSelector is not null && selectedCamera is not null)
 		{
-			BindSession(sessionMode, cameraSelector);
+			BindSession(sessionMode, cameraSelector, selectedCamera);
 		}
 	}
 
@@ -605,6 +841,9 @@ partial class CameraManager
 	{
 		UseCase[] useCases = [.. new UseCase?[] { cameraPreview, imageCapture, videoCapture }.OfType<UseCase>()];
 		processCameraProvider?.Unbind(useCases);
+		DetachPreviewEffect();
+		RestoreViewfinderMode();
+		DetachScenario();
 	}
 
 	void OnCameraBound(ICamera boundCamera)
@@ -723,6 +962,7 @@ partial class CameraManager
 				try
 				{
 					await BindPhotoSessionAsync(token);
+					token.ThrowIfCancellationRequested();
 				}
 				catch (System.Exception ex) when (ex is not OperationCanceledException)
 				{
@@ -793,7 +1033,7 @@ partial class CameraManager
 		}
 
 		isCameraSwitchDeferred = false;
-		processCameraProvider.UnbindAll();
+		UnbindUseCases();
 		isInitialized = false;
 	}
 
@@ -873,7 +1113,21 @@ partial class CameraManager
 			return ValueTask.CompletedTask;
 		}
 
-		imageCapture.TakePicture(cameraExecutor, imageCallback);
+		token.ThrowIfCancellationRequested();
+		var callback = imageCallback.CreateForCapture();
+		try
+		{
+			imageCapture.TakePicture(cameraExecutor, callback);
+		}
+		catch
+		{
+			if (!ReferenceEquals(callback, imageCallback))
+			{
+				callback.Dispose();
+			}
+
+			throw;
+		}
 		return ValueTask.CompletedTask;
 	}
 
@@ -1239,7 +1493,9 @@ partial class CameraManager
 		videoRecordingState = null;
 	}
 
-	async Task<CameraSelector> EnableModes(CameraInfo selectedCamera, CancellationToken token)
+	bool IsBindingScenario() => cameraView.Scenario is FrameAnalysisCameraScenario or PlatformCameraScenario;
+
+	async Task<CameraSelector> EnableModes(CameraInfo selectedCamera, bool willBindScenario, CancellationToken token)
 	{
 		var cameraFutureCts = new TaskCompletionSource();
 		var cameraSelector = selectedCamera.CameraSelector ?? throw new CameraException($"Unable to retrieve {nameof(CameraSelector)}");
@@ -1261,9 +1517,18 @@ partial class CameraManager
 					try
 					{
 						var extensionsManager = (ExtensionsManager?)extensionsManagerFuture.Get();
-						if (extensionsManager is not null && extensionsManager.IsExtensionAvailable(cameraSelector, extensionMode))
+						if (extensionsManager is not null)
 						{
-							cameraSelector = extensionsManager.GetExtensionEnabledCameraSelector(cameraSelector, extensionMode);
+							var isExtensionAvailable = extensionsManager.IsExtensionAvailable(cameraSelector, extensionMode);
+							var canExtensionAnalyzeFrames = willBindScenario && extensionsManager.IsImageAnalysisSupported(cameraSelector, extensionMode);
+							if (CameraExtensionDecision.ShouldEnableExtension(isExtensionAvailable, willBindScenario, isExtensionModeExplicit, canExtensionAnalyzeFrames))
+							{
+								cameraSelector = extensionsManager.GetExtensionEnabledCameraSelector(cameraSelector, extensionMode);
+							}
+							else if (isExtensionAvailable)
+							{
+								Trace.TraceInformation($"{nameof(CameraManager)}: the default extension mode can't run the scenario's analysis, so this session binds without it.");
+							}
 						}
 
 						cameraFutureCts.SetResult();
@@ -1290,6 +1555,18 @@ partial class CameraManager
 		return provider.BindToLifecycle((ILifecycleOwner)context, cameraSelector, useCases);
 	}
 
+	Android.Hardware.Display.DisplayManager? GetDisplayManager() => context.GetSystemService(Context.DisplayService) as Android.Hardware.Display.DisplayManager;
+
+	// OrientationEventListener reports only turns of the device, and the screen often turns after its last report,
+	// so a TextureView viewfinder on a device lying still would keep the old screen rotation
+	void OnScreenChanged()
+	{
+		if (cameraPreview is Preview preview)
+		{
+			preview.TargetRotation = GetPreviewTargetRotation(targetRotation ?? preview.TargetRotation);
+		}
+	}
+
 	void OnOrientationChanged(int orientationDegrees)
 	{
 		var rotation = GetSurfaceRotation(orientationDegrees);
@@ -1297,19 +1574,54 @@ partial class CameraManager
 
 		imageCapture?.TargetRotation = rotation;
 		videoCapture?.TargetRotation = rotation;
-		cameraPreview?.TargetRotation = rotation;
+		cameraPreview?.TargetRotation = GetPreviewTargetRotation(rotation);
+		if (scenarioUseCase is ImageAnalysis analysis)
+		{
+			analysis.TargetRotation = rotation;
+		}
 	}
 
 	sealed class ImageCallBack(ICameraView cameraView) : ImageCapture.OnImageCapturedCallback
 	{
+		Action<Stream>? completeCapture;
+		Action<string>? failCapture;
+
+		public ImageCallBack CreateForCapture()
+		{
+			if (cameraView is not CommunityToolkit.Maui.Views.CameraView view)
+			{
+				return this;
+			}
+
+			var callbacks = view.GetPictureCallbacks();
+			return callbacks.HasValue
+				? new ImageCallBack(cameraView) { completeCapture = callbacks.Value.Complete, failCapture = callbacks.Value.Fail }
+				: this;
+		}
+
 		public override void OnCaptureSuccess(IImageProxy? image)
+		{
+			try
+			{
+				CompleteCapture(image);
+			}
+			finally
+			{
+				if (completeCapture is not null)
+				{
+					Dispose();
+				}
+			}
+		}
+
+		void CompleteCapture(IImageProxy? image)
 		{
 			base.OnCaptureSuccess(image);
 			var img = image?.Image;
 
 			if (img is null)
 			{
-				cameraView.OnMediaCapturedFailed("Unable to obtain Image data.");
+				FailCapture("Unable to obtain Image data.");
 				image?.Close();
 				return;
 			}
@@ -1318,7 +1630,7 @@ partial class CameraManager
 
 			if (buffer is null)
 			{
-				cameraView.OnMediaCapturedFailed("Unable to obtain a buffer for the image plane.");
+				FailCapture("Unable to obtain a buffer for the image plane.");
 				image?.Close();
 				return;
 			}
@@ -1328,12 +1640,19 @@ partial class CameraManager
 			{
 				buffer.Get(imgData);
 				var memStream = new MemoryStream(imgData);
-				cameraView.OnMediaCaptured(memStream);
+				if (completeCapture is Action<Stream> complete)
+				{
+					complete(memStream);
+				}
+				else
+				{
+					cameraView.OnMediaCaptured(memStream);
+				}
 			}
 			catch (System.Exception ex)
 			{
 				// Not rethrown: CameraX calls this on its executor thread, where an exception ends the app after the failure was reported
-				cameraView.OnMediaCapturedFailed(ex.Message);
+				FailCapture(ex.Message);
 			}
 			finally
 			{
@@ -1353,8 +1672,30 @@ partial class CameraManager
 
 		public override void OnError(ImageCaptureException? exception)
 		{
-			base.OnError(exception);
-			cameraView.OnMediaCapturedFailed(exception?.Message ?? "An unknown error occurred.");
+			try
+			{
+				base.OnError(exception);
+				FailCapture(exception?.Message ?? "An unknown error occurred.");
+			}
+			finally
+			{
+				if (failCapture is not null)
+				{
+					Dispose();
+				}
+			}
+		}
+
+		void FailCapture(string reason)
+		{
+			if (failCapture is Action<string> fail)
+			{
+				fail(reason);
+			}
+			else
+			{
+				cameraView.OnMediaCapturedFailed(reason);
+			}
 		}
 	}
 
@@ -1371,6 +1712,19 @@ partial class CameraManager
 			return filteredList is null || filteredList.Count is 0
 				? supportedSizes ?? []
 				: filteredList;
+		}
+	}
+
+	sealed class ScreenRotationListener(Action handleScreenChange) : Object, Android.Hardware.Display.DisplayManager.IDisplayListener
+	{
+		public void OnDisplayAdded(int displayId)
+		{
+		}
+
+		public void OnDisplayChanged(int displayId) => handleScreenChange();
+
+		public void OnDisplayRemoved(int displayId)
+		{
 		}
 	}
 

@@ -98,6 +98,26 @@ public class CameraManagerAppleCaptureTests : CameraHandlerTestBase
 		});
 	}
 
+	[Fact]
+	public async Task CaptureImageAppliesThePhotoEffect()
+	{
+		var effect = new MarkerPhotoEffect();
+
+		await RunWithConnectedCameraAsync(async (scope, _) =>
+		{
+			scope.View.PhotoEffect = effect;
+			var recorder = new AppleMediaRecorder(scope.View);
+
+			var stream = await scope.View.CaptureImage(token => scope.Manager.TakePicture(token), CancellationToken.None).WaitAsync(captureTimeout);
+
+			MarkerPhotoEffect.AssertReceivedAJpeg(effect);
+			MarkerPhotoEffect.AssertIsMarker(stream);
+			Assert.Same(stream, Assert.Single(recorder.Captured));
+			Assert.Empty(recorder.Failures);
+			GC.KeepAlive(recorder);
+		});
+	}
+
 	[Theory]
 	[InlineData(CameraFlashMode.Off)]
 	[InlineData(CameraFlashMode.On)]
@@ -148,7 +168,7 @@ public class CameraManagerAppleCaptureTests : CameraHandlerTestBase
 	[Fact]
 	public async Task UpdateCurrentCameraSwitchesThePreviewToTheOtherCamera()
 	{
-		var cameras = await AppleCameraEnvironment.DiscoverCamerasAsync();
+		var cameras = await AppleCameraEnvironment.DiscoverCamerasThatCanRunAsync();
 		DeviceTestCapabilities.Require(DeviceTestCapabilities.SecondCamera, cameras.Count >= 2, $"Needs two cameras (found {cameras.Count}).");
 
 		await RunWithConnectedCameraAsync(async (scope, first) =>
@@ -164,6 +184,102 @@ public class CameraManagerAppleCaptureTests : CameraHandlerTestBase
 			Assert.Equal(other.DeviceId, scope.Access.CaptureDevice?.UniqueID);
 			Assert.Equal(2, scope.LoadedCount);
 		});
+	}
+
+	[Fact]
+	public async Task EveryCameraStartsThePreviewOrIsRefusedWithoutBreakingTheManager()
+	{
+		RequireAnAuthorizedCamera();
+		var cameras = await AppleCameraEnvironment.DiscoverCamerasAsync();
+		Skip.If(cameras.Count is 0, "The camera provider found no camera.");
+		SetupBuilder();
+
+		var outcomes = new List<string>();
+		var startedCameraCount = 0;
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			foreach (var camera in cameras)
+			{
+				var provider = new AppleFakeCameraProvider { AvailableCameras = cameras };
+				using var scope = new AppleCameraManagerScope(MauiContext, provider);
+				scope.PlatformView = scope.Manager.CreatePlatformView();
+				scope.View.SelectedCamera = camera;
+
+				using var errorRecorder = new CameraErrorRecorder(scope.View);
+				await scope.Manager.StartCameraPreview(CancellationToken.None);
+				Exception? startFailure = errorRecorder.Errors switch
+				{
+					[] => null,
+					[var error] => error,
+					var errors => new AggregateException(errors)
+				};
+				var outcome = DescribeStartOutcome(scope, camera, startFailure);
+				if (outcome is "OK")
+				{
+					startedCameraCount++;
+				}
+
+				scope.Manager.StopCameraPreview();
+				var disposeFailure = Record.Exception(scope.Manager.Dispose);
+				outcomes.Add($"{camera.Name}: {outcome}{(disposeFailure is null ? string.Empty : $", Dispose threw {disposeFailure}")}");
+			}
+		});
+
+		var report = string.Join(Environment.NewLine, outcomes);
+		Assert.True(outcomes.All(static outcome => outcome.EndsWith(": OK", StringComparison.Ordinal) || outcome.EndsWith(": OK (refused)", StringComparison.Ordinal)), report);
+		Assert.True(startedCameraCount > 0, report);
+	}
+
+	[Fact]
+	public async Task SwitchingToEveryOtherCameraAndBackKeepsThePreviewWorking()
+	{
+		RequireAnAuthorizedCamera();
+		var cameras = await AppleCameraEnvironment.DiscoverCamerasAsync();
+		DeviceTestCapabilities.Require(DeviceTestCapabilities.SecondCamera, cameras.Count >= 2, $"Needs two cameras (found {cameras.Count}).");
+		var outcomes = new List<string>();
+
+		await RunWithConnectedCameraAsync(async (scope, first) =>
+		{
+			foreach (var other in cameras.Where(camera => camera.DeviceId != first.DeviceId))
+			{
+				scope.View.SelectedCamera = other;
+				var switchFailure = await Record.ExceptionAsync(() => scope.Manager.UpdateCurrentCamera(other, CancellationToken.None).AsTask());
+				var outcome = DescribeStartOutcome(scope, other, switchFailure);
+
+				scope.View.SelectedCamera = first;
+				await scope.Manager.UpdateCurrentCamera(first, CancellationToken.None);
+				var session = scope.Access.CaptureSession ?? throw new InvalidOperationException("No capture session.");
+				var isFirstCameraRunningAgain = session.Running && Assert.IsType<AVCaptureDeviceInput>(Assert.Single(session.Inputs), exactMatch: false).Device.UniqueID == first.DeviceId;
+
+				outcomes.Add($"{other.Name}: {outcome}{(isFirstCameraRunningAgain ? string.Empty : $", {first.Name} did not run again")}");
+			}
+		});
+
+		var report = string.Join(Environment.NewLine, outcomes);
+		Assert.True(outcomes.All(static outcome => outcome.EndsWith(": OK", StringComparison.Ordinal) || outcome.EndsWith(": OK (refused)", StringComparison.Ordinal)), report);
+	}
+
+	static string DescribeStartOutcome(AppleCameraManagerScope scope, CameraInfo camera, Exception? startFailure)
+	{
+		var session = scope.Access.CaptureSession ?? throw new InvalidOperationException("No capture session.");
+
+		if (startFailure is null)
+		{
+			var isRunningWithTheCamera = session.Running
+				&& session.Inputs.Length is 1
+				&& Assert.IsType<AVCaptureDeviceInput>(session.Inputs[0], exactMatch: false).Device.UniqueID == camera.DeviceId;
+
+			return isRunningWithTheCamera ? "OK" : $"started, but running={session.Running} with {session.Inputs.Length} inputs";
+		}
+
+		var isRefusedBySession = startFailure is CameraException { InnerException: ObjCException { Name: "NSInvalidArgumentException" } }
+			&& session.Inputs.Length is 0
+			&& !session.Running
+			&& scope.Access.IsInitialized
+			&& AppleCameraEnvironment.IsVirtualCamera(camera);
+
+		return isRefusedBySession ? "OK (refused)" : $"failed unexpectedly: {startFailure}";
 	}
 
 	[Fact]

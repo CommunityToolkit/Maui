@@ -208,12 +208,25 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 	}
 
 	// The title and the artist of fixture's MediaElement must both be token.
-	protected static async Task<GlobalSystemMediaTransportControlsSession> PublishSystemMediaSessionAsync(WinMediaManagerFixture fixture, string token)
+	protected static async Task<GlobalSystemMediaTransportControlsSession> PublishSystemMediaSessionAsync(WinMediaManagerFixture fixture, string token, int timeoutMilliseconds = 15000)
 	{
 		await RequireMediaSessionAsync();
 
-		await InvokeOnMainThreadAsync(async () =>
+		var publications = 0;
+		await PublishAsync();
+
+		var session = await WinMediaMediaSessions.FindAsync(token, timeoutMilliseconds, PublishAgainAsync);
+		var failure = session is null
+			? $"No system media session showed the title {token} within {timeoutMilliseconds} ms ({publications} publications). "
+				+ $"A new session manager lists: {await WinMediaMediaSessions.DescribeSessionsAsync()}. "
+				+ $"The player's system media transport controls: {await DescribeSystemMediaControlsAsync(fixture.Player!)}."
+			: null;
+		Assert.True(session is not null, failure);
+		return session;
+
+		Task PublishAsync() => InvokeOnMainThreadAsync(async () =>
 		{
+			publications++;
 			var player = fixture.Player!;
 
 			// The system media controls are driven by hand: the player's command manager would otherwise own them.
@@ -230,10 +243,26 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 			await (ValueTask)WinMediaReflection.Invoke(fixture.Manager, "UpdateMetadata")!;
 		});
 
-		var session = await WinMediaMediaSessions.FindAsync(token);
-		Assert.True(session is not null, "This machine shows the system media session of a plain MediaPlayer, but not the one whose metadata the toolkit published.");
-		return session;
+		// A single publication sometimes never shows up in a lookup (CTM#3519). A moment with the controls off ends the session, so that switching them
+		// on registers it again; the title still comes only from the toolkit's UpdateMetadata.
+		async Task PublishAgainAsync()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				fixture.Player!.SystemMediaTransportControls.IsEnabled = false;
+			});
+			await Task.Delay(250);
+			await PublishAsync();
+		}
 	}
+
+	static Task<string> DescribeSystemMediaControlsAsync(MediaPlayer player) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var controls = player.SystemMediaTransportControls;
+			return $"enabled: {controls.IsEnabled}, playback status: {controls.PlaybackStatus}, display type: {controls.DisplayUpdater.Type}, "
+				+ $"title: \"{controls.DisplayUpdater.MusicProperties.Title}\", command manager enabled: {player.CommandManager.IsEnabled}";
+		});
 
 	protected void RegisterCleanup(Action cleanup)
 	{

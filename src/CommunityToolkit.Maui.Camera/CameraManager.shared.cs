@@ -206,6 +206,12 @@ sealed partial class CameraManager(
 	public partial void UpdateZoom(float zoomLevel);
 
 	/// <summary>
+	/// Shows the <see cref="ICameraView.PreviewEffect"/> that the view has now, also while the preview runs. Does nothing while the preview doesn't run:
+	/// the next preview start attaches the effect.
+	/// </summary>
+	public partial void UpdatePreviewEffect();
+
+	/// <summary>
 	/// Updates the capture resolution of the camera.
 	/// </summary>
 	/// <param name="resolution">The <see cref="Size" /> resolution to use when capturing an image from the current camera.</param>

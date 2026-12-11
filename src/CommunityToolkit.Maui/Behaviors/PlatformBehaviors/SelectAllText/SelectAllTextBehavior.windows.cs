@@ -6,6 +6,11 @@ namespace CommunityToolkit.Maui.Behaviors;
 /// <summary>
 /// A behavior that selects all the text of an <see cref="Entry"/>, an <see cref="Editor"/> or a <see cref="SearchBar"/> when it gets the focus.
 /// </summary>
+/// <remarks>
+/// A class that derives from this behavior gets the platform view as a <see cref="FrameworkElement"/>, so it overrides <c>OnAttachedTo(InputView, FrameworkElement)</c>
+/// and <c>OnDetachedFrom(InputView, FrameworkElement)</c>. For an <see cref="Entry"/> or an <see cref="Editor"/> that view is a <see cref="TextBox"/>. For a
+/// <see cref="SearchBar"/> it is an <see cref="AutoSuggestBox"/>: the <see cref="TextBox"/> in its template is the original source of its <c>GotFocus</c> event.
+/// </remarks>
 public partial class SelectAllTextBehavior : BasePlatformBehavior<InputView>
 {
 	/// <inheritdoc/>
