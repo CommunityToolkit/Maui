@@ -390,6 +390,15 @@ if (someColor is Color color && color != Colors.Transparent)
 }
 ```
 
+### Keep view hierarchies flat
+
+Every layout level costs a measure and an arrange pass each time the layout changes, on every platform, and lists pay it for every item. So:
+
+- Don't wrap a view in a `ContentView`, `Grid`, `Border` or `StackLayout` only to clip, animate, pad, color or position it. Set the property on the view itself, or on the layout that already holds it.
+- In a control, put its parts in its own single internal layout, as the Expander does with its Grid: header and content are direct children.
+- When a stock layout can't do it, subclass that layout or give it its own `ILayoutManager`, instead of adding a level.
+- Changing the depth of a shipped control is a behavior change: app code that walks `Parent` sees it. List it in the PR description.
+
 ### File Scoped Namespaces
 
 * Use [file scoped namespaces](https://docs.microsoft.com/en-us/dotnet/csharp/language-reference/proposals/csharp-10.0/file-scoped-namespaces) to help reduce code verbosity.
