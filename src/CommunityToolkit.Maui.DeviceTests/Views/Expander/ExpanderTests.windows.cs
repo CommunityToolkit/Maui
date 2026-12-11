@@ -973,3 +973,4 @@ public partial class ExpanderTests
 			Assert.InRange(topOfNextItem, expectedTopOfNextItem - heightTolerance, expectedTopOfNextItem + heightTolerance);
 		}
 	}
+}
