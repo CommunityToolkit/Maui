@@ -11,6 +11,12 @@ namespace CommunityToolkit.Maui.Views;
 /// A horizontal row of mutually exclusive text segments, of which at most one is selected: a UISegmentedControl on iOS and Mac Catalyst,
 /// Material segmented buttons on Android, and toggle buttons on Windows.
 /// </summary>
+/// <remarks>
+/// Use it to switch between a few views or modes, such as Day, Week and Month. <see cref="VisualElement.IsEnabled"/> applies to every segment,
+/// including segments that are added while the control is disabled. Each platform's screen reader announces the segments with the semantics of
+/// its native control: VoiceOver reads the segments of the UISegmentedControl, TalkBack reads the Material toggle buttons and their checked state,
+/// and Narrator reads each segment as a radio button with its selected state and its position in the group.
+/// </remarks>
 public partial class SegmentedControl : View, ISegmentedControl
 {
 	readonly WeakEventManager weakEventManager = new();
@@ -37,8 +43,13 @@ public partial class SegmentedControl : View, ISegmentedControl
 	// it again when it processes the notifications up to that number
 	int? notificationNumberReflectedBySelectedIndex;
 
+#if ANDROID
+	AppThemeChangedSubscription? appThemeChangedSubscription;
+#endif
+
 	/// <summary>
-	/// Occurs when <see cref="SelectedIndex"/> changes, whether the user selected a segment or the app set it.
+	/// Occurs when <see cref="SelectedIndex"/> changes, whether the user selected a segment, the app set it, or a change of <see cref="Segments"/>
+	/// moved or removed the selected segment.
 	/// </summary>
 	/// <remarks>
 	/// When a change of the <see cref="Segments"/> collection moves or clears the selection, the event occurs while the collection raises its
@@ -74,8 +85,16 @@ public partial class SegmentedControl : View, ISegmentedControl
 	/// <remarks>
 	/// The default binding mode is <see cref="BindingMode.TwoWay"/>. A value below -1, or a value that is not an index of <see cref="Segments"/>
 	/// once it has segments, is converted to -1. A value set while <see cref="Segments"/> is empty, as XAML or a binding may do before the segments
-	/// arrive, selects its segment once the segments are set or added. When segments are inserted, removed or moved, the index follows the
+	/// arrive, selects its segment once the segments are set or added. When segments are inserted, removed, moved or replaced, the index follows the
 	/// selected segment, and it becomes -1 when the selected segment is removed.
+	/// <para>
+	/// Like the native controls, the control keeps a segment selected when the user taps it again. Set <see cref="SelectedIndex"/> to -1 to clear
+	/// the selection.
+	/// </para>
+	/// <para>
+	/// A segment that the user selects, or a change the control makes to follow the selected segment, doesn't replace a <see cref="BindingMode.OneWay"/>
+	/// binding or a <see cref="Microsoft.Maui.Controls.Style"/> that sets <see cref="SelectedIndex"/>: their later values still apply.
+	/// </para>
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.TwoWay, PropertyChangedMethodName = nameof(OnSelectedIndexPropertyChanged), CoerceValueMethodName = nameof(CoerceSelectedIndex))]
 	public partial int SelectedIndex { get; set; } = -1;
@@ -304,6 +323,55 @@ public partial class SegmentedControl : View, ISegmentedControl
 			Handler?.UpdateValue(nameof(ISegmentedControl.Segments));
 		}
 	}
+
+#if ANDROID
+	/// <inheritdoc/>
+	protected override void OnHandlerChanged()
+	{
+		base.OnHandlerChanged();
+
+		appThemeChangedSubscription?.Dispose();
+		appThemeChangedSubscription = Handler is SegmentedControlHandler ? new AppThemeChangedSubscription(this) : null;
+	}
+
+	// Only Application knows the app theme, and its RequestedThemeChanged holds handlers weakly, so this control keeps the subscription
+	// alive while the subscription holds the control weakly.
+	sealed class AppThemeChangedSubscription : IDisposable
+	{
+		readonly WeakReference<SegmentedControl> segmentedControlReference;
+		readonly Application? application = Application.Current;
+
+		public AppThemeChangedSubscription(SegmentedControl segmentedControl)
+		{
+			segmentedControlReference = new WeakReference<SegmentedControl>(segmentedControl);
+
+			if (application is not null)
+			{
+				application.RequestedThemeChanged += OnRequestedThemeChanged;
+			}
+		}
+
+		public void Dispose()
+		{
+			if (application is not null)
+			{
+				application.RequestedThemeChanged -= OnRequestedThemeChanged;
+			}
+		}
+
+		void OnRequestedThemeChanged(object? sender, AppThemeChangedEventArgs e)
+		{
+			if (segmentedControlReference.TryGetTarget(out var segmentedControl))
+			{
+				(segmentedControl.Handler as SegmentedControlHandler)?.OnAppThemeChanged();
+			}
+			else
+			{
+				Dispose();
+			}
+		}
+	}
+#endif
 
 	// One subscription for each collection, shared by the controls that show it. It numbers the notifications, so that a control can tell
 	// whether it has processed the one for which another control publishes its moved selection, even when the change doesn't change the labels

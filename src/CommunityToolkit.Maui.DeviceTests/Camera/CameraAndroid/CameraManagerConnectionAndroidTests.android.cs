@@ -101,7 +101,7 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 		Assert.Equal(PreviewView.ImplementationMode.Performance, mode);
 	}
 
-	static int CountDescendants<TView>(Android.Views.View view) where TView : Android.Views.View
+	internal static int CountDescendants<TView>(Android.Views.View view) where TView : Android.Views.View
 	{
 		var count = view is TView ? 1 : 0;
 		if (view is Android.Views.ViewGroup group)
@@ -1369,19 +1369,6 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 	}
 
 	internal static bool IsSharedCameraXObject(string field) => field is "processCameraProvider" or "camera" or "cameraControl";
-
-	static bool IsExecutorShutdown(IntPtr executor)
-	{
-		var type = JNIEnv.GetObjectClass(executor);
-		try
-		{
-			return JNIEnv.CallBooleanMethod(executor, JNIEnv.GetMethodID(type, "isShutdown", "()Z"));
-		}
-		finally
-		{
-			JNIEnv.DeleteLocalRef(type);
-		}
-	}
 
 	[Fact]
 	public async Task ManagerViewAndPreviewViewAreCollectedAfterDispose()

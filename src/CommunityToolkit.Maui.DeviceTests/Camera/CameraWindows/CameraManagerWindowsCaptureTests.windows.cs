@@ -93,6 +93,26 @@ public class CameraManagerWindowsCaptureTests : CameraHandlerTestBase
 	}
 
 	[Fact]
+	public async Task CaptureImageAppliesThePhotoEffect()
+	{
+		var effect = new MarkerPhotoEffect();
+
+		await RunWithConnectedCameraAsync(async (scope, _) =>
+		{
+			scope.View.PhotoEffect = effect;
+			var recorder = new WindowsMediaRecorder(scope.View);
+
+			var stream = await scope.View.CaptureImage(token => scope.Manager.TakePicture(token), CancellationToken.None).WaitAsync(captureTimeout);
+
+			MarkerPhotoEffect.AssertReceivedAJpeg(effect);
+			MarkerPhotoEffect.AssertIsMarker(stream);
+			Assert.Same(stream, Assert.Single(recorder.Captured));
+			Assert.Empty(recorder.Failures);
+			GC.KeepAlive(recorder);
+		});
+	}
+
+	[Fact]
 	public async Task TakePictureWhenBothTheMediaCapturedAndTheMediaCaptureFailedHandlersThrowRaisesMediaCaptureFailedOnceReportsTheHandlersExceptionAndTheNextCaptureSucceeds()
 	{
 		const string subscriberFailureMessage = "The subscriber failed.";

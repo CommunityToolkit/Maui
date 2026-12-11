@@ -6,7 +6,7 @@ namespace CommunityToolkit.Maui.Animations;
 /// Animation that shrinks the supplied view with a tilt, then grows it while wiggling it four times, and settles it back.
 /// </summary>
 /// <remarks>
-/// The view shrinks with a tilt and wiggles, relative to its original scale and rotation, over <see cref="BaseAnimation{TAnimatable}.Length"/>, and then returns to them.
+/// The view shrinks with a tilt and wiggles, relative to its original scale and rotation, over <see cref="BaseAnimation{TAnimatable}.Length"/> (default: 1000 milliseconds), and then returns to them.
 /// Starting it stops a running .NET MAUI ScaleToAsync, RotateToAsync, <see cref="ScaleAnimation"/> or <see cref="RotateAnimation"/>.
 /// Any of these that starts while it runs stops this animation, and whichever of the scale and rotation the new animation does not animate returns to its original value.
 /// A view plays only one of <see cref="BounceAnimation"/>, <see cref="HeartbeatAnimation"/>, <see cref="RubberBandAnimation"/>, <see cref="ShakeAnimation"/>, <see cref="SwingAnimation"/>, <see cref="TadaAnimation"/> and <see cref="WobbleAnimation"/> at a time.
@@ -29,6 +29,7 @@ public partial class TadaAnimation() : BaseAnimation(TadaAnimationDefaults.Lengt
 	/// </summary>
 	/// <remarks>
 	/// Must be a finite number; assigning NaN or an infinity is ignored.
+	/// The default is 0.9, which shrinks the view to 90% of its original scale.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWay, ValidateValueMethodName = nameof(IsFinite))]
 	public partial double MinimumScale { get; set; } = TadaAnimationDefaults.MinimumScale;
@@ -38,6 +39,7 @@ public partial class TadaAnimation() : BaseAnimation(TadaAnimationDefaults.Lengt
 	/// </summary>
 	/// <remarks>
 	/// Must be a finite number; assigning NaN or an infinity is ignored.
+	/// The default is 1.1, which grows the view to 110% of its original scale.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWay, ValidateValueMethodName = nameof(IsFinite))]
 	public partial double MaximumScale { get; set; } = TadaAnimationDefaults.MaximumScale;
@@ -47,6 +49,7 @@ public partial class TadaAnimation() : BaseAnimation(TadaAnimationDefaults.Lengt
 	/// </summary>
 	/// <remarks>
 	/// Must be a finite number; assigning NaN or an infinity is ignored.
+	/// The default is 3.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWay, ValidateValueMethodName = nameof(IsFinite))]
 	public partial double RotationAngle { get; set; } = TadaAnimationDefaults.RotationAngle;

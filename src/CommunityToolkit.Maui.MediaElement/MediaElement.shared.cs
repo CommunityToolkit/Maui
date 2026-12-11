@@ -247,6 +247,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// <summary>
 	/// Gets the current <see cref="Position"/> of the media playback.
 	/// </summary>
+	/// <remarks>To change the position, call <see cref="SeekTo(TimeSpan, CancellationToken)"/>.</remarks>
 	public TimeSpan Position => (TimeSpan)GetValue(PositionProperty);
 
 	/// <summary>
@@ -312,6 +313,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// <summary>
 	/// Gets or sets the <see cref="ShouldShowPlaybackControls"/> indicating whether playback controls should be shown.
 	/// </summary>
+	/// <remarks>The default is <see langword="false"/>: the platform's playback controls are hidden until this is set to <see langword="true"/>.</remarks>
 	public bool ShouldShowPlaybackControls
 	{
 		get => (bool)GetValue(ShouldShowPlaybackControlsProperty);
@@ -338,8 +340,9 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// first of these exceptions is reported through <see cref="MediaFailed"/>, without setting <see cref="CurrentState"/> to
 	/// <see cref="MediaElementState.Failed"/>. The events that the player raises afterwards, for example <see cref="MediaOpened"/> once the media
 	/// is ready to play, are not part of the change. On Android, when the system refuses to start the
-	/// foreground service of the media notification (see <see cref="IsAndroidForegroundServiceEnabled"/>) while a source is applied, the
-	/// change reports it the same way: the media plays without the notification, and the next change of the source starts the service again.
+	/// foreground service of the media notification (see <see cref="IsAndroidForegroundServiceEnabled"/>) while a source is applied, for example
+	/// on Android 12 and later while the app is in the background, the change reports it like an exception of an event handler, through
+	/// <see cref="MediaFailed"/>: the media plays without the notification, and the next change of the source tries to start the service again.
 	/// </para>
 	/// </remarks>
 	[TypeConverter(typeof(MediaSourceConverter))]
@@ -386,8 +389,10 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	}
 
 	/// <summary>
-	/// Gets or sets the <see cref="Volume"/> of the media.
+	/// Gets or sets the volume of the audio, from 0 (silence) to 1 (full volume).
 	/// </summary>
+	/// <remarks>The default is 1. Bindings to this property are two-way by default.</remarks>
+	/// <exception cref="ArgumentOutOfRangeException">The value is less than 0 or greater than 1.</exception>
 	public double Volume
 	{
 		get => (double)GetValue(VolumeProperty);
