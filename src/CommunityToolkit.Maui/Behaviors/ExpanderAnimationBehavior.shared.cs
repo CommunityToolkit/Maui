@@ -1,3 +1,4 @@
+using CommunityToolkit.Maui.Animations.Engine;
 using CommunityToolkit.Maui.Core;
 
 namespace CommunityToolkit.Maui.Behaviors;
@@ -7,6 +8,9 @@ namespace CommunityToolkit.Maui.Behaviors;
 /// </summary>
 public partial class ExpanderAnimationBehavior : BaseBehavior<Views.Expander>, IExpansionController
 {
+	// .NET MAUI has no animation of this property whose name to share. One name per Expander lets the next change take over the running animation
+	const string shownContentFractionAnimationHandle = nameof(Views.Expander.ExpanderLayout.ShownContentFraction);
+
 	/// <summary>
 	/// Gets or sets the easing function used when the expander collapses.
 	/// </summary>
@@ -61,33 +65,36 @@ public partial class ExpanderAnimationBehavior : BaseBehavior<Views.Expander>, I
 	/// Performs the animation that runs when the expander transitions from a collapsed to an expanded state.
 	/// </summary>
 	/// <param name="expander">The Expander control that is expanding.</param>
-	public async Task OnExpandingAsync(Views.Expander expander)
+	public Task OnExpandingAsync(Views.Expander expander)
 	{
-		if (expander.ContentHost is ContentView host && expander.Content is View view)
-		{
-			var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			var size = view.Measure(host.Width, double.PositiveInfinity);
-			var animation = new Animation(v => host.HeightRequest = v, 0, size.Height);
-			animation.Commit(expander, "ExpanderAnimation", 16, ExpandingLength, ExpandingEasing, (v, c) => tcs.TrySetResult());
-			await tcs.Task;
-			host.HeightRequest = -1;
-		}
+		ArgumentNullException.ThrowIfNull(expander);
+		return AnimateShownContentFractionAsync(expander.ContentGrid, 1, ExpandingLength, ExpandingEasing, CancellationToken.None);
 	}
 
 	/// <summary>
 	/// Performs the animation that runs when the expander transitions from an expanded to a collapsed state.
 	/// </summary>
 	/// <param name="expander">The Expander control that is collapsing.</param>
-	public async Task OnCollapsingAsync(Views.Expander expander)
+	public Task OnCollapsingAsync(Views.Expander expander)
 	{
-		if (expander.ContentHost is ContentView host && expander.Content is View view)
+		ArgumentNullException.ThrowIfNull(expander);
+		return AnimateShownContentFractionAsync(expander.ContentGrid, 0, CollapsingLength, CollapsingEasing, CancellationToken.None);
+	}
+
+	// With a length of 0 the Expander shows the end state itself, inside the IsExpanded setter
+	static Task AnimateShownContentFractionAsync(Views.Expander.ExpanderLayout layout, double targetFraction, uint length, Easing easing, CancellationToken token)
+	{
+		if (length is 0)
 		{
-			var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			var size = view.Measure(host.Width, double.PositiveInfinity);
-			var animation = new Animation(v => host.HeightRequest = v, size.Height, 0);
-			animation.Commit(expander, "ExpanderAnimation", 16, CollapsingLength, CollapsingEasing, (v, c) => tcs.TrySetResult());
-			await tcs.Task;
-			host.HeightRequest = 0;
+			return Task.CompletedTask;
 		}
+
+		// Unset, the layout shows the whole Content, so a change from rest starts from the state it leaves. A change that replaces a running one goes on from the fraction that one reached
+		if (!layout.IsSet(Views.Expander.ExpanderLayout.ShownContentFractionProperty))
+		{
+			layout.ShownContentFraction = 1 - targetFraction;
+		}
+
+		return ValueAnimation.AnimateToAsync(layout, Views.Expander.ExpanderLayout.ShownContentFractionProperty, shownContentFractionAnimationHandle, targetFraction, length, easing, ValueAnimationCurve.ExactEnds, token);
 	}
 }

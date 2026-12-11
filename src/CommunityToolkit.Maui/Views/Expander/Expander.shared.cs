@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows.Input;
 using CommunityToolkit.Maui.Core;
+using Microsoft.Maui.Layouts;
 
 namespace CommunityToolkit.Maui.Views;
 
@@ -146,13 +147,7 @@ public partial class Expander : ContentView, IExpander
 		}
 	}
 
-	Grid ContentGrid => (Grid)base.Content;
-
-	/// <summary>
-	/// Gets the <see cref="ContentView"/> that hosts the expander's content,
-	/// which can be used to apply animation or transition effects during expansion and collapse.
-	/// </summary>
-	public ContentView? ContentHost { get; internal set; }
+	internal ExpanderLayout ContentGrid => (ExpanderLayout)base.Content;
 
 	// Validation only: BindableObject stores newValue after this callback. Setting Direction here as well would store it as a local
 	// value, which outranks Bindings, Styles and DynamicResources, so they could change Direction only once.
@@ -168,25 +163,16 @@ public partial class Expander : ContentView, IExpander
 	{
 		var expander = (Expander)bindable;
 
-		if (expander.ContentHost is not null)
+		if (oldValue is IView oldContent)
 		{
-			expander.ContentGrid.Remove(expander.ContentHost);
-			expander.ContentHost = null;
+			expander.ContentGrid.Remove(oldContent);
 		}
 
-		if (newValue is View view)
+		if (newValue is View content)
 		{
-			// Initialize content visibility and height based on the current expansion state
-			view.IsVisible = expander.IsExpanded;
-			expander.ContentHost = new ContentView
-			{
-				Content = view,
-				IsClippedToBounds = true,
-				HeightRequest = expander.IsExpanded ? -1 : 0
-			};
-
-			expander.ContentGrid.Add(expander.ContentHost);
-			expander.ContentGrid.SetRow(expander.ContentHost, expander.Direction switch
+			content.IsVisible = expander.IsExpanded;
+			expander.ContentGrid.Add(content);
+			expander.ContentGrid.SetRow(content, expander.Direction switch
 			{
 				ExpandDirection.Down => 1,
 				ExpandDirection.Up => 0,
@@ -247,7 +233,7 @@ public partial class Expander : ContentView, IExpander
 
 	void HandleDirectionChanged(ExpandDirection expandDirection)
 	{
-		if (Header is null || ContentHost is null)
+		if (Header is null || Content is null)
 		{
 			return;
 		}
@@ -256,12 +242,12 @@ public partial class Expander : ContentView, IExpander
 		{
 			case ExpandDirection.Down:
 				ContentGrid.SetRow(Header, 0);
-				ContentGrid.SetRow(ContentHost, 1);
+				ContentGrid.SetRow(Content, 1);
 				break;
 
 			case ExpandDirection.Up:
 				ContentGrid.SetRow(Header, 1);
-				ContentGrid.SetRow(ContentHost, 0);
+				ContentGrid.SetRow(Content, 0);
 				break;
 
 			default:
@@ -343,20 +329,27 @@ public partial class Expander : ContentView, IExpander
 	{
 		try
 		{
-			if (ContentHost is ContentView host && Content is View view)
+			if (Content is View view)
 			{
 				IExpansionController controller = ExpansionController ?? InstantExpansionController.Instance;
-				if (!wasExpanded && isExpanded)
+				ContentGrid.StartTransition();
+
+				try
 				{
-					view.IsVisible = true;
-					await controller.OnExpandingAsync(this);
-					host.HeightRequest = -1;
+					if (!wasExpanded && isExpanded)
+					{
+						view.IsVisible = true;
+						await controller.OnExpandingAsync(this);
+					}
+					else
+					{
+						await controller.OnCollapsingAsync(this);
+					}
 				}
-				else
+				finally
 				{
-					await controller.OnCollapsingAsync(this);
-					host.HeightRequest = 0;
-					view.IsVisible = false;
+					view.IsVisible = isExpanded;
+					ContentGrid.EndTransition();
 				}
 			}
 		}
@@ -381,6 +374,82 @@ public partial class Expander : ContentView, IExpander
 		public ExpanderLayout()
 		{
 			Background = BackgroundColor = null;
+		}
+
+		// How much of the Content's height ExpanderAnimationBehavior shows while a transition runs, from 0 (none) to 1 (all).
+		// Unset at rest and with any other controller, which leaves the whole Content shown
+		[BindableProperty(PropertyChangedMethodName = nameof(OnShownContentFractionChanged))]
+		internal partial double ShownContentFraction { get; set; } = 1;
+
+		// Only a transition makes the layout shorter than its rows on purpose; at rest it measures and arranges them as v17's Grid did.
+		// The measure reads it, so StartTransition and EndTransition ask for a new measure
+		internal bool IsInTransition { get; private set; }
+
+		IView? ExpanderContent => Parent is Expander expander ? expander.Content : null;
+
+		// Below 0 the header would lose part of its row. Above 1, an Easing that overshoots briefly grows the layout past the Content, as the app asked
+		double HiddenContentHeight => ExpanderContent is IView content && content.Visibility is not Visibility.Collapsed
+			? content.DesiredSize.Height * (1 - Math.Max(0, ShownContentFraction))
+			: 0;
+
+		// The row, not Direction, because the row is what the layout arranges
+		bool IsContentAboveTheHeader => ExpanderContent is IView content && GetRow(content) is 0;
+
+		internal void StartTransition()
+		{
+			IsInTransition = true;
+
+			// The layout's own clip: Clip would wrap its platform view in a container, and the Expander's ContentViewHandler maps no ClipsToBounds
+			IsClippedToBounds = true;
+
+			// A Fill layout in a taller Expander gets the whole height, which would leave the clip nothing to cut off
+			VerticalOptions = LayoutOptions.Start;
+
+			InvalidateMeasure();
+		}
+
+		// Cleared, not reset, so that a Grid Style that applies to derived types reaches the layout again, as in v17
+		internal void EndTransition()
+		{
+			IsInTransition = false;
+			ClearValue(ShownContentFractionProperty);
+			ClearValue(IsClippedToBoundsProperty);
+			ClearValue(VerticalOptionsProperty);
+			InvalidateMeasure();
+		}
+
+		protected override ILayoutManager CreateLayoutManager() => new ExpanderLayoutManager(this);
+
+		static void OnShownContentFractionChanged(BindableObject bindable, object oldValue, object newValue) => ((ExpanderLayout)bindable).InvalidateMeasure();
+
+		// While a transition runs, the layout measures the header and the shown part of the Content, and arranges the Content at its full
+		// height so that it never reflows; the clip cuts off the rest
+		sealed class ExpanderLayoutManager(ExpanderLayout layout) : GridLayoutManager(layout)
+		{
+			// The height of the rows with the whole Content, from the measure that comes before each arrange
+			double rowsHeight;
+
+			public override Size Measure(double widthConstraint, double heightConstraint)
+			{
+				var rowsSize = base.Measure(widthConstraint, heightConstraint);
+				rowsHeight = rowsSize.Height;
+
+				return layout.IsInTransition ? new Size(rowsSize.Width, rowsHeight - layout.HiddenContentHeight) : rowsSize;
+			}
+
+			public override Size ArrangeChildren(Rect bounds)
+			{
+				if (!layout.IsInTransition)
+				{
+					return base.ArrangeChildren(bounds);
+				}
+
+				// Content above the header keeps the header at the bottom edge, whatever height the layout gets
+				var rowsTop = layout.IsContentAboveTheHeader ? bounds.Bottom - rowsHeight : bounds.Top;
+				var arrangedRowsSize = base.ArrangeChildren(new Rect(bounds.X, rowsTop, bounds.Width, rowsHeight));
+
+				return new Size(arrangedRowsSize.Width, bounds.Height);
+			}
 		}
 	}
 }

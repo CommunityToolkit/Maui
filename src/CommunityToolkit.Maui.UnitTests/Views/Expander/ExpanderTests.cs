@@ -83,8 +83,7 @@ public class ExpanderTests : BaseViewTest
 
 			Assert.Equal(direction, expander.Direction);
 			Assert.Equal(direction is ExpandDirection.Down ? 0 : 1, Grid.GetRow(header));
-			// The PR wraps Content in ContentHost, so ContentHost, not Content, is the child that holds the row in the Expander's Grid
-			Assert.Equal(direction is ExpandDirection.Down ? 1 : 0, Grid.GetRow(expander.ContentHost!));
+			Assert.Equal(direction is ExpandDirection.Down ? 1 : 0, expander.ContentGrid.GetRow(expander.Content));
 		}
 	}
 
@@ -234,41 +233,39 @@ public class ExpanderTests : BaseViewTest
 		Assert.Equal(0, controller.CollapsingCount);
 	}
 
-	[Fact(Timeout = (int)TestDuration.Short)]
-	public async Task ExpanderExpandsContentBecomesVisibleHeightRestored()
+	[Fact]
+	public void ExpandWithoutAController_ShowsTheWholeContentAtOnce()
 	{
-		var tcs = new TaskCompletionSource();
 		var expander = new Maui.Views.Expander();
-		expander.ExpandedChanged += (_, _) => tcs.TrySetResult();
+		var expandedChanges = new List<bool>();
+		expander.ExpandedChanged += (_, e) => expandedChanges.Add(e.IsExpanded);
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
+
 		expander.IsExpanded = true;
-		await tcs.Task.WaitAsync(TestContext.Current.CancellationToken);
-		var element = expander.Content as VisualElement;
-		Assert.NotNull(expander.ContentHost);
-		Assert.NotNull(expander.Content);
-		Assert.NotNull(element);
+
+		var element = Assert.IsType<VisualElement>(expander.Content, exactMatch: false);
 		Assert.True(element.IsVisible);
-		Assert.Equal(-1, expander.ContentHost.HeightRequest);
+		Assert.Equal<bool>([true], expandedChanges);
+		AssertTheGridIsAtRest(expander);
 	}
 
-	[Fact(Timeout = (int)TestDuration.Short)]
-	public async Task ExpanderCollapseContentHiddenHeightZero()
+	[Fact]
+	public void CollapseWithoutAController_HidesTheContentAtOnce()
 	{
 		var expander = new Maui.Views.Expander();
 		expander.IsExpanded = true;
-		var tcs = new TaskCompletionSource();
-		expander.ExpandedChanged += (_, _) => tcs.TrySetResult();
+		var expandedChanges = new List<bool>();
+		expander.ExpandedChanged += (_, e) => expandedChanges.Add(e.IsExpanded);
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
+
 		expander.IsExpanded = false;
-		await tcs.Task.WaitAsync(TestContext.Current.CancellationToken);
-		var element = expander.Content as VisualElement;
-		Assert.NotNull(expander.ContentHost);
-		Assert.NotNull(expander.Content);
-		Assert.NotNull(element);
+
+		var element = Assert.IsType<VisualElement>(expander.Content, exactMatch: false);
 		Assert.False(element.IsVisible);
-		Assert.Equal(0, expander.ContentHost.HeightRequest);
+		Assert.Equal<bool>([false], expandedChanges);
+		AssertTheGridIsAtRest(expander);
 	}
 
 	[Fact]
@@ -278,11 +275,10 @@ public class ExpanderTests : BaseViewTest
 		expander.IsExpanded = true;
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
-		var element = expander.Content as VisualElement;
-		Assert.NotNull(expander.ContentHost);
-		Assert.NotNull(element);
+
+		var element = Assert.IsType<VisualElement>(expander.Content, exactMatch: false);
 		Assert.True(element.IsVisible);
-		Assert.Equal(-1, expander.ContentHost.HeightRequest);
+		AssertTheGridIsAtRest(expander);
 	}
 
 	[Fact]
@@ -295,37 +291,6 @@ public class ExpanderTests : BaseViewTest
 		Assert.IsType<ExpanderAnimationBehavior>(behavior);
 		Assert.IsType<ExpanderAnimationBehavior>(expander.ExpansionController);
 		Assert.Same(behavior, expander.ExpansionController);
-	}
-
-	[Fact(Timeout = (int)TestDuration.Short)]
-	public async Task OnExpandingAsyncAnimatesHeightCorrectly()
-	{
-		var tcs = new TaskCompletionSource();
-		var expander = new Maui.Views.Expander();
-		expander.ExpandedChanged += (_, _) => tcs.TrySetResult();
-		var behavior = new ExpanderAnimationBehavior();
-		expander.Behaviors.Add(behavior);
-		expander.Header = new Label { Text = "Header" };
-		expander.Content = new Label { Text = "Hello" };
-		Assert.NotNull(expander.ContentHost);
-		expander.ContentHost.HeightRequest = 0;
-		expander.IsExpanded = true;
-		await tcs.Task.WaitAsync(TestContext.Current.CancellationToken);
-		var element = expander.Content as VisualElement;
-		Assert.True(expander.IsExpanded);
-		Assert.Equal(-1, expander.ContentHost.HeightRequest);
-		Assert.NotNull(element);
-		Assert.True(element.IsVisible);
-	}
-
-	[Fact]
-	public void ExpanderContentHostIsUnsetWhenContentIsRemoved()
-	{
-		var expander = new Expander();
-		expander.Content = new Label { Text = "Hello" };
-		Assert.NotNull(expander.ContentHost);
-		expander.SetValue(Expander.ContentProperty, null);
-		Assert.Null(expander.ContentHost);
 	}
 
 	class MockExpansionController : IExpansionController
@@ -404,6 +369,14 @@ public class ExpanderTests : BaseViewTest
 		expander.IsEnabled = true;
 
 		Assert.True(expander.IsHeaderActivatable);
+	}
+
+	static void AssertTheGridIsAtRest(Maui.Views.Expander expander)
+	{
+		Assert.False(expander.ContentGrid.IsInTransition);
+		Assert.False(expander.ContentGrid.IsSet(Maui.Views.Expander.ExpanderLayout.ShownContentFractionProperty));
+		Assert.False(expander.ContentGrid.IsSet(Layout.IsClippedToBoundsProperty));
+		Assert.False(expander.ContentGrid.IsSet(View.VerticalOptionsProperty));
 	}
 
 	// Implicit Styles in Application.Resources reach the elements of the Window's Page

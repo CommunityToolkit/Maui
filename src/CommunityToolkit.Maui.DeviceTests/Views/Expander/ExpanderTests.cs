@@ -62,8 +62,8 @@ public partial class ExpanderTests : CommunityToolkitHandlerTestBase
 
 			await AssertionExtensions.AssertEventually(() => IsPlatformViewVisible(newContent), message: "The replaced content should be visible while the expander is expanded.");
 			var expanderGrid = (Grid)((ContentView)expander).Content!;
-			AotSafeAssert.DoesNotContain<View?>(oldContent, expanderGrid.Children.OfType<ContentView>().Select(static contentHost => contentHost.Content));
-			Assert.Same(newContent, expander.ContentHost?.Content);
+			AotSafeAssert.DoesNotContain<IView>(oldContent, expanderGrid.Children);
+			AotSafeAssert.Contains<IView>(newContent, expanderGrid.Children);
 
 			expander.IsExpanded = false;
 
