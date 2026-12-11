@@ -1,0 +1,5 @@
+[*.cs]
+
+# A switch expression that misses a case, also when only a `when` arm covers it, must fail the build in the animation engine
+dotnet_diagnostic.CS8509.severity = error
+dotnet_diagnostic.CS8846.severity = error
