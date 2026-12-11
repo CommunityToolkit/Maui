@@ -9,6 +9,8 @@
  Any PR submitted that does not fit with the above options will be closed.
  -->
 
+ <!-- The PR title becomes the squash-merge commit message and the PR's line in the release notes. Make it say what this PR changes, starting with a verb, and update it if the PR's scope changes. -->
+
  ### Description of Change ###
 
  <!-- Describe your changes here. This only needs to be brief as the linked issues below will already cover the detailed changes. -->

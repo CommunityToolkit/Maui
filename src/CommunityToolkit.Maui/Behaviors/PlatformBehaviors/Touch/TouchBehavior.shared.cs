@@ -229,6 +229,7 @@ public partial class TouchBehavior : BasePlatformBehavior<VisualElement>
 
 	/// <summary>
 	/// Gets or sets the background color of the element when the <see cref="TouchState" /> is <see cref="TouchState.Default" />.
+	/// It also shows while the element is hovered and <see cref="HoveredBackgroundColor"/> is <see langword="null"/>.
 	/// </summary>
 	/// <remarks>
 	/// The colour of a state is painted as the element's <see cref="VisualElement.Background"/>, a <see cref="SolidColorBrush"/> of the
@@ -263,6 +264,7 @@ public partial class TouchBehavior : BasePlatformBehavior<VisualElement>
 
 	/// <summary>
 	/// Gets or sets the background color of the element when the <see cref="HoverState" /> is <see cref="HoverState.Hovered" />.
+	/// When it is <see langword="null"/>, a hovered element shows <see cref="DefaultBackgroundColor"/>.
 	/// </summary>
 	/// <remarks>
 	/// The colour of a state is painted as the element's <see cref="VisualElement.Background"/>, a <see cref="SolidColorBrush"/> of the
@@ -297,6 +299,7 @@ public partial class TouchBehavior : BasePlatformBehavior<VisualElement>
 
 	/// <summary>
 	/// Gets or sets the background color of the element when the <see cref="TouchState" /> is <see cref="TouchState.Pressed" />.
+	/// When it is <see langword="null"/>, a pressed element shows its own <see cref="VisualElement.BackgroundColor"/>: <see cref="DefaultBackgroundColor"/> and <see cref="HoveredBackgroundColor"/> are not used.
 	/// </summary>
 	/// <remarks>
 	/// The colour of a state is painted as the element's <see cref="VisualElement.Background"/>, a <see cref="SolidColorBrush"/> of the
