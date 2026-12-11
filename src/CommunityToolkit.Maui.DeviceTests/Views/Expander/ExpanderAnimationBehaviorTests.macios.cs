@@ -10,9 +10,9 @@ public partial class ExpanderAnimationBehaviorTests
 
 	static UIView GetOutermostPlatformView(IView view) => TryGetOutermostPlatformView(view) ?? throw new InvalidOperationException($"{view.GetType().Name} has no platform view.");
 
-	static bool IsPlatformViewVisible(IView view) => !GetOutermostPlatformView(view).Hidden;
+	internal static bool IsPlatformViewVisible(IView view) => !GetOutermostPlatformView(view).Hidden;
 
-	static Rect GetPlatformRect(IView view) => GetRectInWindow(GetOutermostPlatformView(view));
+	internal static Rect GetPlatformRect(IView view) => GetRectInWindow(GetOutermostPlatformView(view));
 
 	// UIKit draws a subview only inside every ancestor that clips to its bounds
 	static Rect? GetVisibleRect(IView view)

@@ -12,9 +12,9 @@ public partial class ExpanderAnimationBehaviorTests
 
 	static float GetDensity(AView platformView) => platformView.Context?.Resources?.DisplayMetrics?.Density ?? throw new InvalidOperationException("The platform view has no display metrics.");
 
-	static bool IsPlatformViewVisible(IView view) => GetOutermostPlatformView(view).Visibility == ViewStates.Visible;
+	internal static bool IsPlatformViewVisible(IView view) => GetOutermostPlatformView(view).Visibility == ViewStates.Visible;
 
-	static Rect GetPlatformRect(IView view)
+	internal static Rect GetPlatformRect(IView view)
 	{
 		var platformView = GetOutermostPlatformView(view);
 		var density = GetDensity(platformView);

@@ -13,9 +13,9 @@ public partial class ExpanderAnimationBehaviorTests
 
 	static WFrameworkElement GetOutermostPlatformView(IView view) => TryGetOutermostPlatformView(view) ?? throw new InvalidOperationException($"{view.GetType().Name} has no platform view.");
 
-	static bool IsPlatformViewVisible(IView view) => GetOutermostPlatformView(view).Visibility == WVisibility.Visible;
+	internal static bool IsPlatformViewVisible(IView view) => GetOutermostPlatformView(view).Visibility == WVisibility.Visible;
 
-	static Rect GetPlatformRect(IView view) => GetRectInWindow(GetOutermostPlatformView(view));
+	internal static Rect GetPlatformRect(IView view) => GetRectInWindow(GetOutermostPlatformView(view));
 
 	// WinUI draws an element only inside the Clip of every ancestor
 	static Rect? GetVisibleRect(IView view)
