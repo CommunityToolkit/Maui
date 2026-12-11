@@ -19,7 +19,7 @@ sealed partial class CustomTransportControls : MediaTransportControls
 
 	public event EventHandler<EventArgs>? OnTemplateLoaded;
 
-	// The icon follows the element, not the window: the window can also enter or leave full screen without the button (F11, the app),
+	// The icon follows the element, not the window: the app can also put its window in or out of full screen (a kiosk app, its own key),
 	// and only MauiMediaElement knows whether the element is shown full screen.
 	// The name and tooltip change with the icon, so that they always say what the button offers.
 	public void UpdateFullScreenButtonIcon(bool isElementShownFullScreen)
