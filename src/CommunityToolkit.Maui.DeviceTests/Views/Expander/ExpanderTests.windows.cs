@@ -319,7 +319,7 @@ public partial class ExpanderTests
 
 			GetExpanderOfItem(native, expanders, 0).HandleHeaderTap(new PositionedTappedEventArgs(new Point(-50, -50)));
 
-			Assert.Equal(heightsBefore, Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height));
+			AotSafeAssert.SequenceEqual(heightsBefore, Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height));
 		});
 	}
 
@@ -337,12 +337,12 @@ public partial class ExpanderTests
 
 			GetExpanderOfItem(native, expanders, 1).HandleHeaderTap(new TappedEventArgs(null));
 
-			Assert.Equal(heightsBefore, Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height));
+			AotSafeAssert.SequenceEqual(heightsBefore, Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height));
 		});
 	}
 
 	[Fact]
-	public async Task HeaderTapInAGridViewWhoseItemsLayoutWasReplacedByAListLayoutResizesNoContainer()
+	public async Task HeaderTapInAGridViewWhoseItemsLayoutWasReplacedByAListLayoutGrowsTheTappedItem()
 	{
 		SetupBuilder();
 		var (collectionView, expanders) = CreateCollectionView(new GridItemsLayout(2, ItemsLayoutOrientation.Vertical), itemCount: 4);
@@ -358,9 +358,14 @@ public partial class ExpanderTests
 			await WaitForRealizedItemsAsync(native, expanders, 4);
 			var heightsBefore = Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height).ToArray();
 
+			// A tap inside item 0 reaches v17's grid code, which must leave a list layout to WinUI
 			GetExpanderOfItem(native, expanders, 0).HandleHeaderTap(new PositionedTappedEventArgs(CenterOf(GetGridItemContainer(native, 0), native)));
 
-			Assert.Equal(heightsBefore, Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height));
+			AotSafeAssert.SequenceEqual(heightsBefore, Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height));
+			await AssertionExtensions.AssertEventually(
+				() => Math.Abs(GetItemHeight(native, 0) - expandedItemHeight) <= heightTolerance,
+				timeout: 5000,
+				message: $"The first item never grew to {expandedItemHeight}, it is {GetItemHeight(native, 0)} high.");
 		});
 	}
 
@@ -383,7 +388,7 @@ public partial class ExpanderTests
 			var exception = Record.Exception(() => GetExpanderOfItem(native, expanders, 0).HandleHeaderTap(new PositionedTappedEventArgs(new Point(10, 100000))));
 
 			Assert.Null(exception);
-			Assert.Equal(heightsBefore, Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height));
+			AotSafeAssert.SequenceEqual(heightsBefore, Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height));
 		});
 	}
 
