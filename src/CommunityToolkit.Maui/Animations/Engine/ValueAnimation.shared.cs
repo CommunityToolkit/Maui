@@ -145,7 +145,7 @@ static class ValueAnimation
 				{
 					ValueAnimationCurve.ExactEnds when progress >= 1 => targetValue,
 					ValueAnimationCurve.ExactEnds when !hasWrittenTheFirstFrame => startValue,
-					_ => startValue + ((targetValue - startValue) * animationEasing.Ease(progress))
+					ValueAnimationCurve.ExactEnds or ValueAnimationCurve.EaseEveryStep => startValue + ((targetValue - startValue) * animationEasing.Ease(progress))
 				};
 				hasWrittenTheFirstFrame = true;
 
