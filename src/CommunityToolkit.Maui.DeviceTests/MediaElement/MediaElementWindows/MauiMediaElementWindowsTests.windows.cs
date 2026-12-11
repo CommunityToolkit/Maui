@@ -677,6 +677,34 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 		});
 	}
 
+	// The app can apply its own presenter while the element is shown full screen, here a mini player (a compact overlay window): one click takes
+	// the element out of full screen, and the window stays the app's mini player.
+	// Catches: leaving full screen restoring the presenter the button saved when the window is no longer full screen, which replaced the app's
+	// presenter with the window's earlier one.
+	[Fact]
+	public async Task FullScreenClickKeepsThePresenterTheAppAppliedWhileTheElementWasShownFullScreen()
+	{
+		await RunFullScreenScenarioAsync(async context =>
+		{
+			Assert.NotEqual(AppWindowPresenterKind.CompactOverlay, context.AppWindow.Presenter.Kind);
+			Shell.SetNavBarIsVisible(context.Page, true);
+			context.Click();
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
+			var appPresenter = CompactOverlayPresenter.Create();
+			appPresenter.InitialSize = CompactOverlaySize.Large;
+			context.AppWindow.SetPresenter(appPresenter);
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.CompactOverlay, "The window did not become a compact overlay.");
+
+			context.Click();
+
+			await context.WaitForTheElementInTheViewAsync("One click did not take the element out of full screen.");
+			Assert.Empty(context.OpenPopups);
+			Assert.True(Shell.GetNavBarIsVisible(context.Page));
+			var keptPresenter = Assert.IsType<CompactOverlayPresenter>(context.AppWindow.Presenter);
+			Assert.Equal(CompactOverlaySize.Large, keptPresenter.InitialSize);
+		});
+	}
+
 	// A mini player (a compact overlay window) can show its video full screen too, and must be the same mini player again afterwards.
 	// Catches: leaving full screen always setting the default presenter, whatever presenter the window had, and restoring only the presenter's
 	// kind, which applies a compact overlay with the default size.
