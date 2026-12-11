@@ -14,6 +14,27 @@ This is the .NET MAUI Community Toolkit: four NuGet packages (`CommunityToolkit.
 
 Every change to the four packages must keep them fully trim-safe and NativeAOT-safe. The trim, AOT and single-file analyzers run in every library build, every `IL2xxx`, `IL3xxx` and `IL4xxx` warning is an error, and a guard fails the build with `CTMTRIM001-004` if an analyzer is ever off or `IsAotCompatible` is not `true`. Do not use reflection on unannotated types or string-path bindings, and do not add `[RequiresUnreferencedCode]`, `[RequiresDynamicCode]` or trim or AOT (`IL`) warning suppressions. Read [.github/instructions/trimming-aot.instructions.md](.github/instructions/trimming-aot.instructions.md) before changing code, and check your change with `pwsh eng/trim-audit/run.ps1` (packs the libraries, builds the Sample with NativeAOT or full trimming and prints PASS or FAIL).
 
+## Mark OS-version limits with [SupportedOSPlatform]
+
+When a feature needs a newer OS version than the library's minimum for that platform, mark every public way in (interface members, static wrappers, implementation classes, extension methods) with `[SupportedOSPlatform("<platform><version>")]`, for example `android33.0` on `RecognizeAsync`. On a shared declaration, put it under `#if ANDROID` (or the platform's symbol): a `[SupportedOSPlatform]` list makes the API unsupported on every platform it does not name. Keep the runtime check and its documented failure, document the minimum in the XML docs, and add no CA1416 suppressions. Full rules: [CONTRIBUTING.md](CONTRIBUTING.md#mark-os-version-limits-with-supportedosplatform).
+
+## Naming
+
+* Methods, `Action`s and `Func`s are verbs that say the action and the result: `GetOrCreate`, not `For`. Past tense is only for events. A method that handles an event keeps the .NET `On<EventName>` form (`OnRegexPropertyChanged`); a callback parameter is a verb (`handleFrame`).
+* A method that returns a `bool` to say whether it succeeded starts with `Try` and returns any other result through a `[NotNullWhen(true)] out` parameter. A method that only answers a question, such as `IsLatest`, is not a `Try` method. Exception: an async `Try<Verb>Async` method can't have an `out` parameter. It returns `Task<<Success>Or<Failure>>`, a union such as `PopupResultOrException`, instead of `bool` + `out`. It never throws for the operation's own failures, and it still throws `ArgumentNullException` (at the call) for invalid arguments.
+* Properties, fields and locals are nouns; a `bool` is a question (`DidAnimationComplete`). A `Task` ends with `Task` and a `TaskCompletionSource` with `Source` (`peakReachedTask`, `animationEndedSource`).
+* A union (C# 15) is named like any other type: a noun for what its cases share (`Pet`), never a `Union` suffix. For a result and its failure where the success case has the concept's name, use `<Success>Or<Failure>` (`PopupResultOrException`). Never start a type name with `Try`. `Try` is reserved for methods: Try-Parse methods, and async Try methods that return a result-or-failure union.
+* Apply this to code you add or change. Don't rename code you aren't otherwise changing. Full rules: [CONTRIBUTING.md](CONTRIBUTING.md#naming-conventions).
+
+## Code style
+
+* Never use the empty property pattern `is { }` to check for a non-null value, also not nested (`{ Parent: { } parent }`). Use a type pattern with the expression's exact type (`someColor is Color color`; for `Size?`, `is Size size`), or `is not null` when nothing is bound. Full rules: [.github/instructions/codestyle.instructions.md](.github/instructions/codestyle.instructions.md).
+* Await every `Task` and `ValueTask`, so that no task can fault without anyone knowing. Never discard one (`_ = Task.Run(...)`) or pass an `async` lambda where an `Action` is expected. Returning a task, or keeping it in a local and awaiting it later, is fine; from code that can't await, use `SafeFireAndForget`, in library code with a handler that takes `Exception`. Full rules, with the few exceptions: [CONTRIBUTING.md](CONTRIBUTING.md#await-every-task-and-valuetask).
+
+## Sample pages
+
+* Every new or changed Sample page starts with a header: a first `Label` that says in one to three short sentences what the page demonstrates and how to use it, with `TextColor="{StaticResource NormalLabelTextColor}"` like the other Sample pages. A page that only lists other pages describes that list. Full rules: [.github/instructions/sample-pages.instructions.md](.github/instructions/sample-pages.instructions.md).
+
 ## Instructions
 
 * [.github/copilot-instructions.md](.github/copilot-instructions.md): general rules for contributors and agents
@@ -21,6 +42,7 @@ Every change to the four packages must keep them fully trim-safe and NativeAOT-s
 * [.github/instructions/codestyle.instructions.md](.github/instructions/codestyle.instructions.md): C# style
 * [.github/instructions/async.instructions.md](.github/instructions/async.instructions.md): asynchronous code
 * [.github/instructions/culture.instructions.md](.github/instructions/culture.instructions.md): culture-safe code and Turkish tests
+* [.github/instructions/sample-pages.instructions.md](.github/instructions/sample-pages.instructions.md): Sample page headers
 * [.github/instructions/device-tests.instructions.md](.github/instructions/device-tests.instructions.md): device tests
 * [.github/instructions/mobile-memory-leaks.instructions.md](.github/instructions/mobile-memory-leaks.instructions.md): memory leaks on mobile
 * [.github/instructions/handler-lifecycle.instructions.md](.github/instructions/handler-lifecycle.instructions.md): handler lifecycle (`CreatePlatformView` runs once per handler)

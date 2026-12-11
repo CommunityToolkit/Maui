@@ -50,6 +50,11 @@ CommunityToolkit.Maui.DeviceTests/
   `Behaviors/StatusBar`); helpers that tests of several folders use are at the app root (`VisualBehaviorHelpers.cs`).
   Files added under `Resources/Images` and `Resources/Raw` are packaged without editing the `.csproj`. Keep assets small and
   local: tests never use the network.
+- **Speech fixtures** (`Resources/Raw/speech`) are cut from the public-domain LibriVox recording of *Walden* by Henry David Thoreau, read by Nick Bulka, section 05 "Economy (Part 5)" (https://librivox.org/walden-version-2-by-henry-david-thoreau/, https://archive.org/details/walden_version_2_nb_1501_librivox).
+  - `short-speech-16k-mono.wav`: 7 s, "This LibriVox recording is in the public domain. Walden, by Henry David Thoreau.", 16 kHz mono 16-bit PCM.
+  - `short-speech-aac.m4a`: the same clip as mono AAC, 22.05 kHz, 32 kbps.
+  - `short-speech.mp3`: the same clip as MP3 (MPEG-2 Layer III, 16 kHz, 64 kbps).
+  - `long-speech-aac.m4a`: 80 s, the first 74 s of the section, a 1 s pause, then its closing "End of chapter one, part five.", as mono AAC, 22.05 kHz, 32 kbps.
 - **MediaElement and Camera apps.** Their implementations are almost entirely platform code (one `MediaManager` and one `CameraManager`
   per platform), so their tests are classes per platform and concern in one folder per platform, for example
   `MediaManagerPlaybackAndroidTests`, `MediaManagerPlaybackAppleTests` and `MediaManagerPlaybackWindowsTests`, rather than one feature
@@ -223,7 +228,8 @@ previous values with `StaticPropertySnapshot` and restores them when the test en
   v2 only discovers collection definitions in the test assembly, so the app declares this one in
   `DisableParallelizationCollection.cs`.
 - **`[Collection(TestCollections.PermanentAndroidGrants)]`** (Android only) is for the classes that derive from
-  `CameraAndroidTestBase`: their tests grant CAMERA and RECORD_AUDIO with `pm grant`, and the app keeps a grant until XHarness
+  `CameraAndroidTestBase` and for `SpeechToTextFromStreamTests`: their tests grant CAMERA and RECORD_AUDIO with `pm grant`
+  (`AndroidRuntimePermissions.EnsureGranted`), and the app keeps a grant until XHarness
   uninstalls it, because revoking one kills the process. `PermanentGrantsLastOrderer`, an assembly-level
   `TestCollectionOrderer`, runs this collection after every other one, so the SpeechToText tests that need RECORD_AUDIO denied run
   first. The base class's constructor fails a test whose class forgot the attribute. When the cleanup of such a test finds a camera that
@@ -281,7 +287,7 @@ All of these are in the `CommunityToolkit.Maui.DeviceTests` namespace.
   input method has laid the keyboard out (a keyboard that flashes and hides again fails the wait); `SoftKeyboardHelpers.HideAsync()` and `EnsureHiddenAsync()` hide a keyboard that the view which
   opened it can no longer hide, because it has left the window. A test that needs the focus but not the keyboard calls
   `SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(input)` first, so the keyboard show that MAUI's focus posts can't land in
-  the next test.
+  the next test. On Android, read the text field of an Entry, Editor or SearchBar with `EditTextHelpers.GetEditText`: a SearchBar's sits inside a SearchView, and under Material 3 an Entry's and a SearchBar's sit inside a TextInputLayout.
 - Main app, `FocusHelpers.AddClearedFocusTargetAsync` (app root; a no-op off Android): `await using var _ = await FocusHelpers.AddClearedFocusTargetAsync();`
   before `AttachAndRun` in a test that clears the focus or checks that it was lost. Android 8.1 and earlier give the focus back to the
   first focusable view, so without it such a test fails only on the API 25 and 27 legs.

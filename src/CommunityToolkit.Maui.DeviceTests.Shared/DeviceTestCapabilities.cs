@@ -33,11 +33,17 @@ public static class DeviceTestCapabilities
 
 	public const string Camera = nameof(Camera);
 
+	/// <summary>iOS and Mac Catalyst: <c>MTLDevice.SystemDefault</c> exists, so Metal views draw; some virtualized runners have no GPU.</summary>
+	public const string Metal = nameof(Metal);
+
 	/// <summary>A run that declares <see cref="Camera"/> missing has no second camera either.</summary>
 	public const string SecondCamera = nameof(SecondCamera);
 
 	/// <summary>Android: an on-device speech recognition service that answers and has a language installed.</summary>
 	public const string OnDeviceSpeech = nameof(OnDeviceSpeech);
+
+	/// <summary>Android, iOS and Mac Catalyst: the platform's online speech recognition service, which the online <c>SpeechToTextFromStream</c> tests send their audio to; CI declares it missing because device tests on CI use no network.</summary>
+	public const string OnlineSpeechRecognition = nameof(OnlineSpeechRecognition);
 
 	/// <summary>iOS and Mac Catalyst: the app has the camera permission, which the CI grants before the run.</summary>
 	public const string CameraPermission = nameof(CameraPermission);

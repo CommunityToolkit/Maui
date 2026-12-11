@@ -176,7 +176,7 @@ Some tests need something that a machine may lack: a camera, a second camera, a 
 Only the CI jobs set the variables, so local script runs and the visual runner declare nothing and run everything. The scripts pass the lists the way they pass `TestFilter`: `--arg SkipCapabilities=...` on Android, `--set-env SkipCapabilities=...` on iOS and Mac Catalyst, and on Windows a `devicetestcapabilities.txt` file next to the results file, because a packaged app does not inherit the environment. A name in both lists is an invalid argument (3), and the app's `DeclaredCapabilitiesAreValid` infrastructure test fails on a name that is not a capability. The run header and `summary.md` show the declarations. To see what a CI job skips, replay it locally with its lists:
 
 ```bash
-pwsh eng/devices/run.ps1 -Platform maccatalyst -Project All -SkipCapabilities Camera
+pwsh eng/devices/run.ps1 -Platform maccatalyst -Project All -SkipCapabilities Camera,OnlineSpeechRecognition
 ```
 
 ## Results and exit codes
@@ -263,6 +263,18 @@ pwsh eng/devices/run.ps1 -Platform android -Configuration Release -BuildArgs '/p
 * Delete the app's `bin` and `obj` folders when you switch modes: the trimmer's incremental check ignores `TrimMode`.
 * CI: the `Trimmed Device Tests` check (the `Build` workflow calls `device-tests.yml` with `trimming: full-and-nativeaot`) runs the newest Android API level of the 4 KB `google_apis` image in `device-tests.yml` (`full` and `nativeaot`), the iOS simulator (`nativeaot`) and Windows unpackaged (`full`) on every pull request and push to `main`. From the Actions tab, start the `Device Tests` workflow with that input. After each build, `.github/scripts/check-trimmed-device-test-app.sh` fails the job unless the build used the switch and the trimmer or ILC processed the app.
 
+## Material 3 run
+
+`/p:CtmDeviceTestsMaterial3=true` builds the Android app with `UseMaterial3`, so MAUI registers its Material 3 handlers (EntryHandler2, EditorHandler2, SearchBarHandler2, PickerHandler2, ...) and the runner's activity uses `Maui.Material3.Theme.NoActionBar`. Pass it with `-BuildArgs`:
+
+```bash
+pwsh eng/devices/run.ps1 -Platform android -Configuration Release -BuildArgs '/p:CtmDeviceTestsMaterial3=true'
+```
+
+* Only the app changes (`src/CommunityToolkit.Maui.DeviceTests/Directory.Build.props`). The build fails for another platform or when a global `UseMaterial3` overrides the app's. `.github/scripts/check-material3-device-test-app.sh` fails when the switch is missing from the app's runtime configuration, and `Material3InfrastructureTests` fails when the running app disagrees with what it was built for. Delete the app's `bin` and `obj` folders when you switch.
+* Every Android leg also runs rows with MAUI's Material 3 handlers that the tests register themselves: Entry, Editor and SearchBar in `SelectAllTextBehaviorTests`, and Entry, SearchBar, Picker, DatePicker and TimePicker in `TouchBehaviorInputTests`.
+* CI: the `Device Tests (Android newest API, Material 3)` job of the `Device Tests` check runs on the newest 4 KB `google_apis` level; `check-material3-device-test-app.sh` fails the job unless the build used the switch.
+
 ## Windows details
 
 * `unpackaged` publishes a self-contained app with `-p:WindowsPackageType=None -p:_CtmDeviceTestUnpackaged=true`; the app project bundles the Windows App SDK in that case (`WindowsAppSDKSelfContained` must not be passed on the command line, it would reach every library) and builds into `bin\unpackaged` and `obj\unpackaged`. In the folders of a packaged build, an unpackaged build keeps the packaged `resources.pri`, which lacks the Windows App SDK resources that the unpackaged app needs, and the app crashes at startup (0xC000027B).
@@ -280,27 +292,29 @@ The scripts only touch devices they create or that you name; `run.ps1` follows t
 
 The device test jobs, in `.github/workflows/device-tests.yml`, run the app on the newest release of every supported major Android and iOS version, on Mac Catalyst and on Windows. The legs:
 
-* Android: the newest release of every major from API 27 (8.1) in `device_tests_android_runtime`, and, where that release ships only as a 16 KB page-size `google_apis_ps16k` image, also the newest 4 KB release of that major; `device_tests_android` adds API 36 and 25 (Android 7.1). Not API 24. x86_64 emulators on `ubuntu-24.04`.
+* Android: the newest release of every major from API 27 (8.1) in `device_tests_android_runtime`, and, where that release ships only as a 16 KB page-size `google_apis_ps16k` image, also the newest 4 KB release of that major; `device_tests_android` adds API 36 and 25 (Android 7.1), and a [Material 3](#material-3-run) leg on the newest 4 KB `google_apis` level. Not API 24. x86_64 emulators on the pinned `ubuntu-NN.NN` runner.
 * iOS simulator: the newest runtime of the `xcode-NN` image, and the newest release of every older supported major (`device_tests_ios_runtime`, on `macos-26` and `macos-15`; a leg with `install-runtime: true` downloads its runtime with `xcodes` when the image lacks it).
 * Mac Catalyst (the `xcode-NN` image).
-* Windows packaged and unpackaged (`windows-2025`).
+* Windows packaged and unpackaged (the pinned `windows-NNNN` runner).
 * With `trimming: full-and-nativeaot` (the `Trimmed Device Tests` check), only the trimmed legs run; see [Trimmed and NativeAOT runs](#trimmed-and-nativeaot-runs).
 
-The Ensure CI Always Tests Latest Operating Systems workflow (`.github/workflows/ensure-ci-always-tests-latest-operating-systems.yml`) keeps the Android levels and the Xcode versions current every night: it opens one pull request, which GitHub Actions approves and auto-merges when CI passes, and one issue for anything a person must do, such as moving to a new `xcode-NN` label. Make its `Run the unit tests of the scripts` job a required check: it runs on every pull request and fails one that changes the workflow files in a way the bot can no longer edit.
+The Ensure CI Always Tests Latest Operating Systems workflow (`.github/workflows/ensure-ci-always-tests-latest-operating-systems.yml`) keeps the Android levels, the Xcode versions and the Ubuntu and Windows runners of the device tests current every night: it opens one pull request, which GitHub Actions approves and auto-merges when CI passes, and one issue for anything a person must do, such as moving to a new `xcode-NN` label. Make its `Run the unit tests of the scripts` job a required check: it runs on every pull request and fails one that changes the workflow files in a way the bot can no longer edit.
 
 Who updates which version:
 
 * **The bot, in its auto-merged pull request:**
   * `CommunityToolkitLibrary_Xcode_Version` and `CommunityToolkitSample_Xcode_Version` in `shared.env`, when the current `xcode-NN` image has the Xcode that the newest workload set needs. While a move to a newer label waits in the issue, the pull request changes neither.
   * The `google_apis` and `google_apis_ps16k` legs of `device_tests_android_runtime`: a leg rises within its major, and a new major gets a leg. When a major's newest release ships only as a 16 KB image, it gets a `google_apis_ps16k` leg, and the 4 KB leg stays on the newest 4 KB release.
+  * The `ubuntu-NN.NN` and `windows-NNNN` runners of the jobs that `device_tests` needs (the Android emulator jobs and the Windows device tests): each `runs-on:` label moves to the newest x64 label of its family that the [runner images README](https://github.com/actions/runner-images#available-images) lists once and with no badge (GA). A newer label still in beta or preview waits, with a note in the run summary. Only these jobs move, because the required `Device Tests` check runs them. The unit tests fail a pull request that pins such a label anywhere else in `device-tests.yml`.
 * **A person, from the bot's issue:**
   * A move to a new `xcode-NN` label, once a workload set needs an Xcode that only that image has. The issue has a ready patch, which also keeps a leg for the old iOS major when the old image has a runtime that can run the tests. A repo admin renames the required checks in the `main` ruleset right before the pull request with the patch merges; the issue lists which ones.
-  * A runner label that GitHub deprecates or drops, and a newer `ubuntu-NN.NN` or `windows-NNNN` label.
+  * An `xcode-NN` or `macos-NN` label that GitHub deprecates or drops.
+  * An `ubuntu-NN.NN` or `windows-NNNN` label that GitHub deprecates or drops, when the bump pull request doesn't move every job off it, for example: no newer GA label exists yet, `dotnet-build.yml` pins it, the move would rename a required check, a person closed the bump pull request that held the move, or the open bump pull request has a person's commit and doesn't hold the move.
   * Older iOS legs (`device_tests_ios_runtime`): a missing Xcode and, for a leg that uses the image's runtime, a newer or missing runtime, or one that lists no iPhone with one built-in screen.
   * Problems that stop a change or need a choice, such as a failed job of the bot, a bump pull request whose checks failed or that didn't merge, a source the bot can't read, an Android leg that Google dropped, a level that two jobs would share, a 16 KB leg that now has a 4 KB image, an Xcode that the image lacks, or a token that is unusable or expires soon. A wait, such as a runner image that is still rolling out or an Android level without its platforms package, shows only in the run summary and in the bump pull request when there is one.
 * **A person, with no reminder. Check these at each .NET MAUI release and each new Android major:**
   * The coverage legs `36` and `25` (`device_tests_android`) and the API 27 `default` leg (`device_tests_android_runtime`).
-  * Emulator settings: the trimmed legs' `37|37.*` decoder workaround and `ram-size` default (`device_tests_android`), and each leg's `emulator-features` (`device_tests_android_runtime`). A new Android major may need its own. The pull request that adds the major reminds you to check the trimmed legs; a missing setting fails its checks.
+  * Emulator settings: the trimmed and Material 3 legs' `37|37.*` decoder workaround and `ram-size` default (`device_tests_android`), and each leg's `emulator-features` (`device_tests_android_runtime`). A new Android major may need its own. The pull request that adds the major reminds you to check the trimmed and Material 3 legs; a missing setting fails its checks.
   * A new job on the `xcode-NN` label: the label-move patch moves only the five Apple jobs it knows (`pinned_versions.py`).
   * A newer runtime for the iOS legs with `install-runtime: true`.
   * Mac Catalyst's macOS: its jobs run on whatever macOS the `xcode-NN` image has.
@@ -323,11 +337,12 @@ Every job builds and tests with [`run.ps1`](#one-command-runps1), the command th
 | Mac Catalyst (coverage) | `maccatalyst` | `maccatalyst` |
 | Windows (coverage) | `windows-packaged` and `windows-unpackaged`, run by Windows PowerShell 5.1 | `windows-packaged` and `windows-unpackaged` |
 | Trimmed legs | `android`, `ios` and `windows-unpackaged`, built with `-BuildArgs '/p:CtmDeviceTestsTrimming=<mode>'` | `trimmed-android-api<level>-<mode>`, `ios-nativeaot`, `windows-unpackaged-full` |
+| Android Material 3 | `android`, built with `-BuildArgs '/p:CtmDeviceTestsMaterial3=true'` | `android-api<level>-material3` |
 
 The platform script runs in the process of `run.ps1`, so a step gets the script's exit code (such as 94 for an app that produced no results, which fails the step), its `::error` and `::warning` annotations, and the table that it appends to the job summary (`$GITHUB_STEP_SUMMARY`). A Windows step ends with exit code 1 for every failure, because the runner starts a `shell: powershell` step as `powershell -command ". '<script>'"`, which turns a non-zero exit code into 1; the code itself is in the step's annotation and in the last line that `run.ps1` prints (`Exit code: 94 (TEST_RESULTS_MISSING)`). The script reads the `env` of the job (`DEVICE_TEST_COVERAGE`, `DEVICE_TEST_SKIP_CAPABILITIES`, `DEVICE_TEST_REQUIRE_CAPABILITIES` and `TEST_FILTER`), and the log gains the plan that `run.ps1` prints first and its summary last. To replay a job on your machine, set its `env` and run its lines, for example Mac Catalyst:
 
 ```bash
-export DEVICE_TEST_CONFIGURATION=Release DEVICE_TEST_SKIP_CAPABILITIES=Camera
+export DEVICE_TEST_CONFIGURATION=Release DEVICE_TEST_SKIP_CAPABILITIES=Camera,OnlineSpeechRecognition
 pwsh eng/devices/run.ps1 -Platform maccatalyst -Target buildOnly -Configuration "$DEVICE_TEST_CONFIGURATION"
 pwsh eng/devices/run.ps1 -Platform maccatalyst -Target testOnly -Configuration "$DEVICE_TEST_CONFIGURATION" -Timeout 00:30:00
 ```
@@ -351,11 +366,11 @@ Each job declares its capabilities in its `env` (see [Capability declarations](#
 
 | Job | `DEVICE_TEST_SKIP_CAPABILITIES` | `DEVICE_TEST_REQUIRE_CAPABILITIES` |
 | --- | --- | --- |
-| Every Android leg | `OnDeviceSpeech`: the image's on-device recognizer may never answer, and each question would wait 30 s | `SecondCamera`: the emulator has a back and a front camera, so the two-camera tests fail instead of skipping if it loses one |
-| iOS simulator | | `CameraPermission, MicrophonePermission, SpeechRecognitionPermission`: `ios.ps1` grants all three, and the requirement makes a lost grant fail its tests instead of skipping them |
-| Mac Catalyst | `Camera`: the runner has none | `CameraPermission, MicrophonePermission, SpeechRecognitionPermission`: the grant step only warns when it cannot write them, so their tests fail instead of skipping |
+| Every Android job | `OnDeviceSpeech`: the image's on-device recognizer may never respond, and each question would wait 30 s; `OnlineSpeechRecognition`: the online SpeechToTextFromStream rows send audio to the platform's speech service, and CI device tests use no network (rule 12) | `SecondCamera`: the emulator has a back and a front camera, so the two-camera tests fail instead of skipping if it loses one |
+| iOS simulator | `OnlineSpeechRecognition`: the online SpeechToTextFromStream rows send audio to the platform's speech service, and CI device tests use no network (rule 12) | `CameraPermission, MicrophonePermission, SpeechRecognitionPermission`: `ios.ps1` grants all three, and the requirement makes a lost grant fail its tests instead of skipping them |
+| Mac Catalyst | `Camera`: the runner has none; `OnlineSpeechRecognition`: the online SpeechToTextFromStream rows send audio to the platform's speech service, and CI device tests use no network (rule 12) | `CameraPermission, MicrophonePermission, SpeechRecognitionPermission`: the grant step only warns when it cannot write them, so their tests fail instead of skipping |
 | Windows packaged and unpackaged | `VideoRendering`: the runner has no GPU, and whether it renders the H.264 test clip is unknown (48 MediaElement tests); `Camera` | `MediaPlayback`: the job installs Media Foundation (`Server-Media-Foundation`, which the Windows Server runner images do not include) |
 
-A skipped capability is the CI's statement that its runner cannot run those tests; local runs execute them (a Windows 11 ARM64 VM in Parallels, for example, opens the clip but renders no video, so its probe skips the 48 tests visibly). To find out whether a runner can run them now, start the `Device Tests` workflow by hand with `run-everything` checked, which empties the skip lists; when the tests pass, delete the entry from the job.
+A skipped capability is the CI's statement that its runner cannot run those tests; local runs execute them (a Windows 11 ARM64 VM in Parallels, for example, opens the clip but renders no video, so its probe skips the 48 tests visibly). To find out whether a runner can run them now, start the `Device Tests` workflow by hand with `run-everything` checked, which empties the skip lists; when the tests pass, delete the entry from the job. `OnlineSpeechRecognition` stays declared even when a run-everything run passes: CI device tests use no network (rule 12 of [device-tests.instructions.md](../../.github/instructions/device-tests.instructions.md)).
 
 The Windows (packaged and unpackaged), Android API 36 and 25, newest iOS simulator and Mac Catalyst jobs of a `Build` run also collect [code coverage](#code-coverage) (`DEVICE_TEST_COVERAGE` in their `env`) and upload it as `coverage-device-tests-<results folder>`. The `Code Coverage` job of the `Build` workflow (`dotnet-build.yml`) merges these with the unit tests' coverage (`coverage-unit-tests`, from the Windows library build, which runs the unit tests a third time, also in Release, to collect it; only the pinned and latest-.NET MAUI runs can fail the build) into one report with `eng/coverage-report.ps1`: its job summary in the `Build` run, and the HTML report in the `code-coverage-report` artifact. The device test jobs run in a called workflow, whose artifacts belong to the `Build` run, so the job waits for the whole `Device Tests` job. It runs whatever the tests' results are; a tag build has no device tests and merges the unit tests alone. A manual run of the `Device Tests` workflow collects no coverage: nothing merges it there, a run of one app or with a filter covers only part of the tests, and the instrumentation is needless work for it.

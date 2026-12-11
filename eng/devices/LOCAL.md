@@ -149,7 +149,7 @@ Some answers can only be given once. The system remembers a permission, so the t
 | --- | --- | --- |
 | Maui | `BadgeTests` (iOS only; on Mac Catalyst they run without you) | Answer the "Would Like to Send You Notifications" prompt that the first test shows, with Allow or Don't Allow. The tests that do not fit your answer skip. Uninstall the app from the simulator to be asked again. |
 | Maui | `SpeechToTextTests` (also matches `OfflineSpeechToTextTests`) | `StartListenAsyncRecognizesWhatAPersonSays`: allow speech recognition and the microphone, say something in English, and then keep quiet for 3 seconds. `RequestPermissionsReturnsTheDecisionOfTheUser`: answer the speech recognition prompt. |
-| Camera | `CameraAppleUserInteractionTests` | A Mac with a camera, so Mac Catalyst (the simulator has none, and the tests skip). `AllowingTheCameraPromptLetsTheCameraViewPreviewAndCaptureAPhoto`: tap Allow. `DenyingTheCameraPromptMakesStartVideoRecordingThrowCameraException`: tap Don't Allow. The system remembers the first answer, so run one test, then `tccutil reset Camera com.communitytoolkit.maui.devicetests` and run the other. |
+| Maui | `CameraAppleUserInteractionTests` | A Mac with a camera, so Mac Catalyst (the simulator has none, and the tests skip). `AllowingTheCameraPromptLetsTheCameraViewPreviewAndCaptureAPhoto`: tap Allow. `DenyingTheCameraPromptMakesStartVideoRecordingThrowCameraException`: tap Don't Allow. The system remembers the first answer, so run one test, then `tccutil reset Camera com.communitytoolkit.maui.devicetests` and run the other. `AllowingTheMicrophonePromptGrantsTheMicrophonePermission`: tap Allow; `tccutil reset Microphone com.communitytoolkit.maui.devicetests` asks again. |
 
 ### Android emulator
 
@@ -203,11 +203,18 @@ If you ran an earlier version of the test apps on this simulator, the old bundle
 
 ### Android: the emulator needs the cameras that CI gives it
 
-`android.ps1`, and so `run.ps1`, boots an AVD with both cameras emulated (`-camera-front emulated`), because an AVD that `avdmanager` creates has no front camera, and the tests of two cameras skip without one. An emulator that you start yourself needs the same options. The on-device speech tests can wait 30 seconds for each question on an emulator whose recognizer never answers, which the CI skips with `OnDeviceSpeech`; skip them the same way with `-SkipCapabilities OnDeviceSpeech`. See [Capability declarations](README.md#capability-declarations).
+`android.ps1`, and so `run.ps1`, boots an AVD with both cameras emulated (`-camera-front emulated`), because an AVD that `avdmanager` creates has no front camera, and the tests of two cameras skip without one. An emulator that you start yourself needs the same options. The on-device speech tests can wait 30 seconds for each question on an emulator whose recognizer never responds, which the CI skips with `OnDeviceSpeech`; skip them the same way with `-SkipCapabilities OnDeviceSpeech`. See [Capability declarations](README.md#capability-declarations).
+
+### Android: the emulator's hardware video decoder
+
+The emulator's `HardwareDecoder` feature is on by default. It gives Android the goldfish H.264 decoder (`c2.goldfish.h264.decoder`), which sends the video to a decoder on the host. On some hosts that decoder never returns a frame: the video file of the MediaElement tests has no audio, so the player never leaves buffering, and `FileSourceLoadsAVideoAndReportsItsSize`, `AspectResizesTheVideoInsideThePlayerView` and `TextureViewShowsTheFramesOfThePlayingVideo` time out after 30 seconds each, with "the video decoder never produced a frame" in their message. The GPU mode does not change this.
+
+`android.ps1`, and so `run.ps1`, boots an AVD with `-feature -HardwareDecoder`, so Android decodes with its own software decoder (`c2.android.avc.decoder`), as the CI legs of Android 17 do. An emulator that you start yourself needs the same option, `emulator -avd <name> -feature -HardwareDecoder`; when the scripts use a running emulator that decodes on the host (`adb shell getprop ro.boot.qemu.hwcodec.avcdec` is not empty), they warn.
 
 ### Everything else
 
 * CI builds and runs `Release`; the scripts default to `Debug`. A Release build trims and compiles ahead of time, so a failure that only CI shows needs `-Configuration Release` (see [CI](README.md#ci)). It builds much more slowly.
+* CI sends no audio to a speech service: every Android, iOS and Mac Catalyst job declares `OnlineSpeechRecognition` missing, so the online `SpeechToTextFromStream` rows skip there. A local run sends the speech fixtures to Google's (Android) or Apple's (iOS, Mac Catalyst) service, and those rows skip when the service can't be reached. To run without the network as CI does, add `-SkipCapabilities OnlineSpeechRecognition` (on Android, `-SkipCapabilities OnDeviceSpeech,OnlineSpeechRecognition`). `-RequireCapabilities OnlineSpeechRecognition` makes those rows fail instead of skip. See [Capability declarations](README.md#capability-declarations).
 * A Mac that goes to sleep stops the run in the middle; keep it awake with `caffeinate -di pwsh eng/devices/run.ps1`.
 * The scripts find the Android SDK in `ANDROID_HOME`, `ANDROID_SDK_ROOT` or the folder where Android Studio installs it, and `run.ps1` skips Android without one. Visual Studio installs the SDK in `C:\Program Files (x86)\Android\android-sdk`; set `ANDROID_HOME` to that folder.
 * The Mac Catalyst apps open a window while they run and need your session: stay logged in, leave the screen unlocked, and leave the window alone. Run one Mac Catalyst test app at a time.
