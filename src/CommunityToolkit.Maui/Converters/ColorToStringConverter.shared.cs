@@ -48,7 +48,12 @@ public partial class ColorToRgbaStringConverter : BaseConverter<Color, string>
 	/// <inheritdoc/>
 	public override Color DefaultConvertBackReturnValue { get; set; } = Colors.Transparent;
 
-	/// <inheritdoc/>
+	/// <summary>
+	/// Converts an RGBA string back to a <see cref="Color"/>. It reads the culture-invariant format first, including an exponent alpha such as <c>RGBA(255,0,0,1.25E-05)</c>, and then the format of <paramref name="culture"/>.
+	/// </summary>
+	/// <param name="value">The RGBA string to convert.</param>
+	/// <param name="culture">The culture whose format is read after the invariant format fails. <see langword="null"/> means <see cref="CultureInfo.CurrentCulture"/> here, so strings that v17.0.0 wrote still convert back.</param>
+	/// <returns>The <see cref="Color"/> that <paramref name="value"/> describes, or <see cref="DefaultConvertBackReturnValue"/> when it can't be read.</returns>
 	public override Color ConvertBackTo(string value, CultureInfo? culture)
 	{
 		if (Color.TryParse(value, out var color))
@@ -56,9 +61,10 @@ public partial class ColorToRgbaStringConverter : BaseConverter<Color, string>
 			return color;
 		}
 
-		// A comma-decimal culture writes the alpha as "0,5" ("RGBA(255,0,0,0,5)" in de-DE), which the invariant Color.TryParse rejects.
-		// A null culture reads CurrentCulture here so strings that v17.0.0 wrote for a null culture still convert back.
-		return TryParseCultureAwareRgba(value, culture ?? CultureInfo.CurrentCulture, out color)
+		// Color.TryParse rejects a comma-decimal alpha ("RGBA(255,0,0,0,5)" in de-DE) and the exponent the invariant format writes for an alpha below 0.0001 ("1.25E-05").
+		// A null culture reads CurrentCulture so strings that v17.0.0 wrote for a null culture still convert back.
+		return TryParseCultureAwareRgba(value, CultureInfo.InvariantCulture, out color)
+			|| TryParseCultureAwareRgba(value, culture ?? CultureInfo.CurrentCulture, out color)
 			? color
 			: DefaultConvertBackReturnValue;
 	}

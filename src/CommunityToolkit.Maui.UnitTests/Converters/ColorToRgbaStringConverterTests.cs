@@ -289,6 +289,64 @@ public class ColorToRgbaStringConverterTests : BaseConverterTest<ColorToRgbaStri
 		Assert.Equal(0.5f, resultConvertBack?.Alpha ?? float.NaN, 2);
 	}
 
+	[Theory]
+	[InlineData("en-US", 1.25e-5f, "RGBA(255,0,0,1.25E-05)")]
+	[InlineData("en-US", 5e-5f, "RGBA(255,0,0,5E-05)")]
+	[InlineData("de-DE", 1.25e-5f, "RGBA(255,0,0,1.25E-05)")]
+	[InlineData("de-DE", 5e-5f, "RGBA(255,0,0,5E-05)")]
+	[InlineData("tr-TR", 1.25e-5f, "RGBA(255,0,0,1.25E-05)")]
+	[InlineData("tr-TR", 5e-5f, "RGBA(255,0,0,5E-05)")]
+	[InlineData("az-Latn-AZ", 1.25e-5f, "RGBA(255,0,0,1.25E-05)")]
+	[InlineData("az-Latn-AZ", 5e-5f, "RGBA(255,0,0,5E-05)")]
+	[InlineData("sv-SE", 1.25e-5f, "RGBA(255,0,0,1.25E-05)")]
+	[InlineData("sv-SE", 5e-5f, "RGBA(255,0,0,5E-05)")]
+	[InlineData("ar-SA", 1.25e-5f, "RGBA(255,0,0,1.25E-05)")]
+	[InlineData("ar-SA", 5e-5f, "RGBA(255,0,0,5E-05)")]
+	public void ColorToRgbaStringConverter_NullCulture_RoundTripsExponentAlphaExactly(string cultureName, float alpha, string expectedText)
+	{
+		var currentCulture = System.Globalization.CultureInfo.GetCultureInfo(cultureName);
+		System.Globalization.CultureInfo.CurrentCulture = currentCulture;
+		System.Globalization.CultureInfo.CurrentUICulture = currentCulture;
+		var converter = new ColorToRgbaStringConverter();
+		var color = new Color(1f, 0f, 0f, alpha);
+
+		var text = converter.ConvertFrom(color, null);
+		var result = converter.ConvertBackTo(text, null);
+
+		Assert.Equal(expectedText, text);
+		AssertColorComparison(color, result);
+		Assert.Equal(alpha, result.Alpha);
+	}
+
+	[Theory]
+	[InlineData("de-DE", "RGBA(255,0,0,1.25E-05)", 1.25e-5f)]
+	[InlineData("ar-SA", "RGBA(255,0,0,5E-05)", 5e-5f)]
+	public void ColorToRgbaStringConverter_PassedCulture_ReadsInvariantExponentAlpha(string cultureName, string text, float expectedAlpha)
+	{
+		var result = new ColorToRgbaStringConverter().ConvertBackTo(text, System.Globalization.CultureInfo.GetCultureInfo(cultureName));
+
+		AssertColorComparison(new Color(1f, 0f, 0f), result);
+		Assert.Equal(expectedAlpha, result.Alpha);
+	}
+
+	[Theory]
+	[InlineData("de-DE")]
+	[InlineData("ar-SA")]
+	[InlineData("sv-SE")]
+	public void ColorToRgbaStringConverter_NullCulture_ConvertsBackExponentAlphaWrittenByV17(string cultureName)
+	{
+		const float alpha = 1.25e-5f;
+		var writerCulture = System.Globalization.CultureInfo.GetCultureInfo(cultureName);
+		System.Globalization.CultureInfo.CurrentCulture = writerCulture;
+		System.Globalization.CultureInfo.CurrentUICulture = writerCulture;
+		var stringWrittenByV17 = $"RGBA(255,0,0,{alpha.ToString(writerCulture)})";
+
+		var result = new ColorToRgbaStringConverter().ConvertBackTo(stringWrittenByV17, null);
+
+		AssertColorComparison(new Color(1f, 0f, 0f), result);
+		Assert.Equal(alpha, result.Alpha);
+	}
+
 	static void AssertColorComparison(Color expectedResult, Color? result)
 	{
 		const int precision = 2;
