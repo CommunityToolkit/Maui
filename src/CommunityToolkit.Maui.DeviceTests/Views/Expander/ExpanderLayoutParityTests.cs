@@ -1,5 +1,6 @@
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
+using Microsoft.Maui.Layouts;
 using Xunit.Sdk;
 
 namespace CommunityToolkit.Maui.DeviceTests;
@@ -52,12 +53,12 @@ public class ExpanderLayoutParityTests : CommunityToolkitHandlerTestBase
 		});
 	}
 
-	// Both trees keep their old, matching frames until the next layout pass. DesiredSize changes only when a pass measures,
-	// and the pass that measures v17's tree also lays out the Expander, which changed in the same UI-thread turn
+	// Both trees keep their old, matching frames until the next layout pass. The layout manager of v17's grid sees every pass that measures it,
+	// on every platform (DesiredSize is not set when UIKit measures with fixed constraints), and that pass also lays out the Expander, which changed in the same UI-thread turn
 	static Task WaitForTheReferenceToMeasureItsNewStateAsync(ParityPair pair, string moment)
 	{
 		var newGridHeight = headerHeight + (pair.ReferenceContent.IsVisible ? contentHeight : 0);
-		return AssertionExtensions.AssertEventually(() => Math.Abs(pair.ReferenceGrid.DesiredSize.Height - newGridHeight) < contentHeight / 2, timeout: layoutTimeout, interval: 50, message: $"v17's tree never measured its new state ({moment}).");
+		return AssertionExtensions.AssertEventually(() => Math.Abs(pair.ReferenceGrid.LastMeasuredHeight - newGridHeight) < contentHeight / 2, timeout: layoutTimeout, interval: 50, message: $"v17's tree never measured its new state ({moment}).");
 	}
 
 	static async Task AssertTheSameLayoutAsync(ParityPair pair, string moment)
@@ -133,7 +134,7 @@ public class ExpanderLayoutParityTests : CommunityToolkitHandlerTestBase
 
 		var referenceHeader = new Label { Text = "Header", HeightRequest = headerHeight };
 		var referenceContent = new BoxView { Color = Colors.Red, HeightRequest = contentHeight, IsVisible = isExpanded };
-		var referenceGrid = new Grid
+		var referenceGrid = new GridThatRecordsItsLastMeasuredHeight
 		{
 			RowDefinitions =
 			{
@@ -242,7 +243,27 @@ public class ExpanderLayoutParityTests : CommunityToolkitHandlerTestBase
 		Toggled
 	}
 
-	public sealed record ParityPair(Expander Expander, View Header, View Content, ContentView ReferenceExpander, Grid ReferenceGrid, View ReferenceHeader, View ReferenceContent)
+	// Lays out exactly like a Grid, because the stock GridLayoutManager does all the work
+	public sealed class GridThatRecordsItsLastMeasuredHeight : Grid
+	{
+		public double LastMeasuredHeight { get; private set; } = double.NaN;
+
+		protected override ILayoutManager CreateLayoutManager() => new HeightRecordingLayoutManager(this, new GridLayoutManager(this));
+
+		sealed class HeightRecordingLayoutManager(GridThatRecordsItsLastMeasuredHeight grid, ILayoutManager stockLayoutManager) : ILayoutManager
+		{
+			public Size Measure(double widthConstraint, double heightConstraint)
+			{
+				var measuredSize = stockLayoutManager.Measure(widthConstraint, heightConstraint);
+				grid.LastMeasuredHeight = measuredSize.Height;
+				return measuredSize;
+			}
+
+			public Size ArrangeChildren(Rect bounds) => stockLayoutManager.ArrangeChildren(bounds);
+		}
+	}
+
+	public sealed record ParityPair(Expander Expander, View Header, View Content, ContentView ReferenceExpander, GridThatRecordsItsLastMeasuredHeight ReferenceGrid, View ReferenceHeader, View ReferenceContent)
 	{
 		// Reaches the grid through public API, the way an app can
 		public View ExpanderLayoutGrid => (View)((ContentView)Expander).Content;
