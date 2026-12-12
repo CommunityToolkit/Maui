@@ -26,6 +26,12 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	Aspect Aspect { get; }
 
 	/// <summary>
+	/// Gets the audio interruption mode that controls how this media element
+	/// interacts with audio from other applications.
+	/// </summary>
+	AudioInterruptionMode AudioInterruptionMode { get; }
+
+	/// <summary>
 	/// The current state of the <see cref="MediaElement"/>.
 	/// </summary>
 	MediaElementState CurrentState { get; }
