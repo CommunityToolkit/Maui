@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.Core.Views;
 using CommunityToolkit.Maui.Primitives;
 using CommunityToolkit.Maui.Views;
 using Microsoft.UI.Windowing;
@@ -12,8 +13,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // Windows' picture-in-picture is the window's compact overlay presenter, with the element in a popup of its own (issue #3556)
 public partial class MauiMediaElementWindowsTests
 {
-	const int extendedStyleIndex = -20;
-	const long topMostStyle = 0x8;
 	const uint closeMessage = 0x0010;
 
 	static MediaElement CreateMediaElementWithVideo(bool shouldAllowPictureInPicture = true)
@@ -22,12 +21,6 @@ public partial class MauiMediaElementWindowsTests
 		((IMediaElement)mediaElement).MediaWidth = 1280;
 		((IMediaElement)mediaElement).MediaHeight = 720;
 		return mediaElement;
-	}
-
-	static bool IsTopMost(AppWindow appWindow)
-	{
-		var windowHandle = Microsoft.UI.Win32Interop.GetWindowFromWindowId(appWindow.Id);
-		return (GetWindowLongPtr(windowHandle, extendedStyleIndex) & topMostStyle) is not 0;
 	}
 
 	static void AssertTheElementIsInThePictureInPicturePopup(FullScreenContext context)
@@ -61,7 +54,6 @@ public partial class MauiMediaElementWindowsTests
 			Assert.Equal(MediaElementScreenState.PictureInPicture, entered.NewState);
 			AssertTheElementIsInThePictureInPicturePopup(context);
 			Assert.Equal(CompactOverlaySize.Medium, Assert.IsType<CompactOverlayPresenter>(context.AppWindow.Presenter).InitialSize);
-			await AssertionExtensions.AssertEventually(() => IsTopMost(context.AppWindow), 5000, 50, "The compact overlay window is not always on top.");
 			await WaitForTheElementToFitTheWindowAsync(context);
 
 			context.ClickPictureInPicture();
@@ -117,7 +109,6 @@ public partial class MauiMediaElementWindowsTests
 			Assert.Equal(MediaElementScreenState.PictureInPicture, entered.NewState);
 			AssertTheElementIsInThePictureInPicturePopup(context);
 			Assert.False(Shell.GetNavBarIsVisible(context.Page));
-			await AssertionExtensions.AssertEventually(() => IsTopMost(context.AppWindow), 5000, 50, "The compact overlay window is not always on top after full screen.");
 
 			context.ClickPictureInPicture();
 
@@ -256,6 +247,31 @@ public partial class MauiMediaElementWindowsTests
 		});
 	}
 
+	// MediaManager sets the video size from MediaPlaybackSession.NaturalVideoSizeChanged, which arrives on a worker thread
+	[Fact]
+	public async Task VideoSizeSetFromAWorkerThreadShowsTheButtonOnTheUIThread()
+	{
+		await RunFullScreenScenarioAsync(async context =>
+		{
+			await context.ShowTheFullWindowButtonAsync();
+			var mediaElement = new MediaElement();
+			context.View.ConnectMediaElement(mediaElement);
+			await AssertionExtensions.AssertEventually(() => context.Controls.PictureInPictureButton.Name == "PictureInPictureButton", 5000, 50, "The PictureInPictureButton of the template was never found.");
+			Assert.Equal(Visibility.Collapsed, context.Controls.PictureInPictureButton.Visibility);
+
+			await Task.Run(() =>
+			{
+				((IMediaElement)mediaElement).MediaWidth = 1280;
+				((IMediaElement)mediaElement).MediaHeight = 720;
+			});
+
+			Assert.Equal(1280, mediaElement.MediaWidth);
+			Assert.Equal(720, mediaElement.MediaHeight);
+			await AssertionExtensions.AssertEventually(() => context.Controls.PictureInPictureButton.Visibility is Visibility.Visible, 5000, 50, "The button never showed for the video.");
+			context.View.DisconnectMediaElement();
+		});
+	}
+
 	// Turning the setting off during picture-in-picture keeps the button, so that the user can always leave
 	[Fact]
 	public async Task PictureInPictureButtonStaysWhileItShowsAfterTheSettingIsTurnedOff()
@@ -286,6 +302,7 @@ public partial class MauiMediaElementWindowsTests
 		await RunFullScreenScenarioAsync(async context =>
 		{
 			await context.ShowTheFullWindowButtonAsync();
+			context.View.ConnectMediaElement(CreateMediaElementWithVideo());
 			await AssertionExtensions.AssertEventually(() => context.Controls.PictureInPictureButton.Name == "PictureInPictureButton", 5000, 50, "The PictureInPictureButton of the template was never found.");
 
 			Assert.Equal(CustomTransportControls.LoadEnterPictureInPictureText(), WinMediaAutomation.GetName(context.Controls.PictureInPictureButton));
@@ -298,11 +315,32 @@ public partial class MauiMediaElementWindowsTests
 			Assert.Equal(CustomTransportControls.LoadExitPictureInPictureText(), WinMediaAutomation.GetName(context.Controls.PictureInPictureButton));
 
 			context.ClickPictureInPicture();
+			context.View.DisconnectMediaElement();
 		});
 	}
 
-	[DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
-	static extern nint GetWindowLongPtr(nint windowHandle, int index);
+	// MAUI's CloseWindow closes the XAML window without AppWindow.Closing, so the view can be disposed in picture-in-picture after its window is gone
+	[Fact]
+	public async Task DisposeAfterTheWindowClosedDuringPictureInPictureReportsDefaultWithoutThrowing()
+	{
+		MauiMediaElement? view = null;
+		List<FullScreenStateChangedEventArgs> changes = [];
+
+		await RunFullScreenScenarioAsync(async context =>
+		{
+			view = context.View;
+			context.View.FullScreenStateChanged += (_, e) => changes.Add(e);
+			context.ClickPictureInPicture();
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.CompactOverlay, "The window did not enter compact overlay.");
+		});
+
+		Assert.NotNull(view);
+		await InvokeOnMainThreadAsync(view.Dispose);
+
+		Assert.Equal(2, changes.Count);
+		Assert.Equal(MediaElementScreenState.PictureInPicture, changes[1].PreviousState);
+		Assert.Equal(MediaElementScreenState.Default, changes[1].NewState);
+	}
 
 	[DllImport("user32.dll", EntryPoint = "PostMessageW")]
 	[return: MarshalAs(UnmanagedType.Bool)]

@@ -188,7 +188,15 @@ public partial class MauiMediaElement
 			or nameof(MediaElement.MediaHeight)
 			or nameof(MediaElement.CurrentState))
 		{
-			RefreshPictureInPicture();
+			// The button and the activity's parameters are main-thread objects, and a property can be set from another thread
+			if (Android.OS.Looper.MainLooper?.IsCurrentThread is true)
+			{
+				RefreshPictureInPicture();
+			}
+			else
+			{
+				Post(RefreshPictureInPicture);
+			}
 		}
 	}
 

@@ -35,9 +35,19 @@ public partial class MauiMediaElement
 
 	void OnMediaElementPropertyChanged(object? sender, PropertyChangedEventArgs e)
 	{
-		if (e.PropertyName is nameof(MediaElement.ShouldAllowPictureInPicture) or nameof(MediaElement.MediaWidth) or nameof(MediaElement.MediaHeight))
+		if (e.PropertyName is not (nameof(MediaElement.ShouldAllowPictureInPicture) or nameof(MediaElement.MediaWidth) or nameof(MediaElement.MediaHeight)))
+		{
+			return;
+		}
+
+		// The video size arrives on a worker thread (MediaPlaybackSession.NaturalVideoSizeChanged), and the button is a XAML object
+		if (DispatcherQueue.HasThreadAccess)
 		{
 			RefreshPictureInPictureButton();
+		}
+		else
+		{
+			DispatcherQueue.TryEnqueue(RefreshPictureInPictureButton);
 		}
 	}
 
@@ -144,8 +154,12 @@ public partial class MauiMediaElement
 				? presenterBeforeFullScreen
 				: windowPresenterBeforePictureInPicture;
 
-		// Only if the window is still in compact overlay: the app can have given it another presenter meanwhile, and that one stays
-		if (windowPresenterBeforePictureInPicture is not null && presenterToRestore is not null && appWindow.Presenter.Kind is AppWindowPresenterKind.CompactOverlay)
+		// Only if the window is still in compact overlay: the app can have given it another presenter meanwhile, and that one stays.
+		// A window that has closed has no presenter: Dispose can run after the window closed during picture-in-picture.
+		if (windowPresenterBeforePictureInPicture is not null
+			&& presenterToRestore is not null
+			&& appWindow.Presenter is AppWindowPresenter currentPresenter
+			&& currentPresenter.Kind is AppWindowPresenterKind.CompactOverlay)
 		{
 			appWindow.SetPresenter(presenterToRestore);
 		}
