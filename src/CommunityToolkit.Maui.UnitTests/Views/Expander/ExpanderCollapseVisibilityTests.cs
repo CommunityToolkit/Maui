@@ -149,6 +149,55 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 		Assert.False(rig.Content.IsVisible);
 	}
 
+	[Theory]
+	[InlineData(false, ExpanderFrameRig.AnimationLength)]
+	[InlineData(true, ExpanderFrameRig.AnimationLength)]
+	[InlineData(false, 0u)]
+	[InlineData(true, 0u)]
+	public void AnimatedCollapse_OfContentWithTheAppsOwnVisibility_KeepsTheAppsValue(bool localValue, uint length)
+	{
+		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpanded: true);
+		rig.Behavior!.CollapsingLength = length;
+		rig.Behavior.ExpandingLength = length;
+
+		rig.Content.IsVisible = localValue;
+
+		for (var toggle = 0; toggle < 4; toggle++)
+		{
+			rig.Tap();
+			rig.PumpUntilTheTransitionEnds();
+			rig.PumpQuietFrames();
+
+			Assert.Equal(localValue, rig.Content.IsVisible);
+		}
+
+		Assert.All(rig.Frames, frame => Assert.Equal(localValue, frame.IsContentVisible));
+
+		rig.Content.ClearValue(VisualElement.IsVisibleProperty);
+
+		Assert.Equal(rig.Expander.IsExpanded, rig.Content.IsVisible);
+	}
+
+	[Fact]
+	public void AnimatedCollapse_OfContentHiddenByTheAppsOwnBinding_KeepsItHidden()
+	{
+		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpanded: true);
+		var viewModel = new ExpanderContentVisibilityTests.VisibilityViewModel();
+		rig.Content.BindingContext = viewModel;
+		rig.Content.SetBinding(VisualElement.IsVisibleProperty, static (ExpanderContentVisibilityTests.VisibilityViewModel x) => x.IsShown);
+
+		rig.Tap();
+		rig.PumpUntilTheTransitionEnds();
+		rig.PumpQuietFrames();
+
+		Assert.NotEmpty(rig.Frames);
+		Assert.All(rig.Frames, static frame => Assert.False(frame.IsContentVisible));
+
+		viewModel.IsShown = true;
+
+		Assert.True(rig.Content.IsVisible);
+	}
+
 	// A value of the Expander's own would outrank the binding, so that IsExpanded changes without a controller would not reach the Content
 	static void AssertTheBindingDecidesTheVisibility(ExpanderFrameRig rig)
 	{

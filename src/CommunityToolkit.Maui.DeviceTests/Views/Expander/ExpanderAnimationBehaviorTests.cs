@@ -167,6 +167,30 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	}
 
 	[Fact]
+	public async Task ContentTheAppHidesStaysHiddenThroughAnAnimatedCollapse()
+	{
+		SetupBuilder();
+		var rig = CreateRig(CreateExpander());
+		var expander = rig.Expander;
+
+		await RunRigAsync(rig, async _ =>
+		{
+			await TapAndWaitForTheEndAsync(expander, expectedHeight: expandedHeight);
+			((View)expander.Content).IsVisible = false;
+			await WaitForContentVisibilityAsync(expander, isVisible: false);
+
+			using var sampler = new FractionSampler<bool>(expander, () => IsPlatformViewVisible(expander.Content));
+
+			await TapAndWaitForTheEndAsync(expander, expectedHeight: headerHeight);
+			await TapAndWaitForTheEndAsync(expander, expectedHeight: headerHeight);
+
+			Assert.True(sampler.Samples.Count > 0, "No transition wrote a fraction.");
+			Assert.True(sampler.Samples.All(static sample => !sample.Measure), "The content showed during an animated change that the app had hidden it for.");
+			await WaitForContentVisibilityAsync(expander, isVisible: false);
+		});
+	}
+
+	[Fact]
 	public async Task WithSystemAnimationsOffEachTapEndsInTheSetter()
 	{
 		SetupBuilder();

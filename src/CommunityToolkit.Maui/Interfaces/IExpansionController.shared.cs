@@ -13,7 +13,8 @@
 /// is not a <see cref="View"/>: those changes show at once.
 /// </para>
 /// <para>
-/// While the returned <see cref="Task"/> runs, the <see cref="Views.Expander.Content"/> is visible, and the <see cref="Views.Expander"/> cuts off
+/// While the returned <see cref="Task"/> runs, the <see cref="Views.Expander.Content"/> is visible, unless the app hides it with an
+/// <see cref="VisualElement.IsVisible"/> value of its own, and the <see cref="Views.Expander"/> cuts off
 /// anything that its header and content draw outside its edges. A controller animates the content's own properties, for example its
 /// <see cref="VisualElement.Opacity"/> or <see cref="VisualElement.TranslationY"/>.
 /// </para>

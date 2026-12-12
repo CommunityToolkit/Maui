@@ -49,6 +49,9 @@ public partial class Expander : ContentView, IExpander
 	// Content stays visible while it shrinks; the end of the latest transition clears that value, and the binding applies again
 	View? contentHeldVisible;
 
+	// Read just before IsExpanded changes. Content that the app hides or keeps shown with an IsVisible value of its own ignores the binding, and a hold would overwrite that value
+	bool wasContentVisibleBeforeTheChange;
+
 	// A later resize request waits for the same transition, so only the latest request resizes
 	int latestResizeRequestNumber;
 
@@ -271,6 +274,7 @@ public partial class Expander : ContentView, IExpander
 	{
 		var expander = (Expander)bindable;
 		expander.expandedChangingEventManager.HandleEvent(expander, new ExpandedChangingEventArgs((bool)oldValue, (bool)newValue), nameof(ExpandedChanging));
+		expander.wasContentVisibleBeforeTheChange = expander.Content is View { IsVisible: true };
 	}
 
 	static void OnIsExpandedPropertyChanged(BindableObject bindable, object oldValue, object newValue)
@@ -410,7 +414,13 @@ public partial class Expander : ContentView, IExpander
 			}
 			else
 			{
-				HoldContentVisible(content);
+				var didTheBindingJustHideTheContent = wasContentVisibleBeforeTheChange && !content.IsVisible;
+
+				if (didTheBindingJustHideTheContent)
+				{
+					HoldContentVisible(content);
+				}
+
 				await controller.CollapseContentAsync(this, token);
 			}
 		}
