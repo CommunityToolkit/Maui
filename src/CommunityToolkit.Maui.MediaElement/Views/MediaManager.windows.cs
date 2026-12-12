@@ -246,6 +246,9 @@ partial class MediaManager : IDisposable
 		if (CanSeekMedia(Player.MediaPlayer))
 		{
 			Player.MediaPlayer.Position = TimeSpan.Zero;
+
+			// The session raises no PositionChanged for the reset of the paused player, so the MediaElement is told here, as on Android
+			MediaElement.Position = TimeSpan.Zero;
 		}
 
 		MediaElement.CurrentStateChanged(MediaElementState.Stopped);
@@ -1055,8 +1058,9 @@ partial class MediaManager : IDisposable
 		}
 	}
 
-	// The session raises PositionChanged on a worker thread about every 250 ms while the media plays, and once more for a seek (Stop() included)
-	// and for the end of the media. It does not raise it while the media is paused or stopped, so nothing runs then. The update runs on the UI
+	// The session raises PositionChanged on a worker thread about every 250 ms while the media plays, and once more for a seek
+	// and for the end of the media. It does not raise it while the media is paused or stopped, so nothing runs then, and PlatformStop reports
+	// the reset to the start itself. The update runs on the UI
 	// thread, and one that was queued before Dispose finds no player in use (PlatformUpdatePosition).
 	void OnPlaybackSessionPositionChanged(MediaPlaybackSession sender, object args)
 	{
