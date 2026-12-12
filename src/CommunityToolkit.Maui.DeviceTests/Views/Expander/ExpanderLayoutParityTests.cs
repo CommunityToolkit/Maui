@@ -53,8 +53,8 @@ public class ExpanderLayoutParityTests : CommunityToolkitHandlerTestBase
 		});
 	}
 
-	// Both trees keep their old, matching frames until the next layout pass. The layout manager of v17's grid sees every pass that measures it,
-	// on every platform (DesiredSize is not set when UIKit measures with fixed constraints), and that pass also lays out the Expander, which changed in the same UI-thread turn
+	// Both trees keep their old, matching frames until a layout pass measures v17's grid, and that pass also lays out the Expander, which changed in the same UI-thread turn.
+	// UIKit measures a grid with fixed constraints through its layout manager without setting DesiredSize, so the wait reads what the layout manager returned
 	static Task WaitForTheReferenceToMeasureItsNewStateAsync(ParityPair pair, string moment)
 	{
 		var newGridHeight = headerHeight + (pair.ReferenceContent.IsVisible ? contentHeight : 0);
