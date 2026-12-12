@@ -42,6 +42,9 @@ public partial class Expander : ContentView, IExpander
 
 	Task latestTransitionTask = Task.CompletedTask;
 
+	// The fraction that a replaced transition reached belongs to its controller: the same controller goes on from it, another one gets the whole Content
+	IExpansionController? latestTransitionController;
+
 	// The Content's IsVisible follows IsExpanded through a binding, as in v17. Only an animated collapse sets a local value on it, so that the
 	// Content stays visible while it shrinks; the end of the latest transition clears that value, and the binding applies again
 	View? contentHeldVisible;
@@ -359,6 +362,13 @@ public partial class Expander : ContentView, IExpander
 		var transitionNumber = ++latestTransitionNumber;
 		StopTheReplacedTransition();
 
+		if (!ReferenceEquals(controller, latestTransitionController))
+		{
+			ContentGrid.ClearValue(ExpanderLayout.ShownContentFractionProperty);
+		}
+
+		latestTransitionController = controller;
+
 		var cancellationSource = new CancellationTokenSource();
 		cancelTheLatestTransition = () =>
 		{
@@ -421,6 +431,7 @@ public partial class Expander : ContentView, IExpander
 	// At rest the layout has no fraction, alignment or clip of its own and the binding decides whether the Content is visible, as in v17, whatever the controller did
 	void ShowExpansionState()
 	{
+		latestTransitionController = null;
 		ReleaseContentHeldVisible();
 		ContentGrid.EndTransition();
 	}

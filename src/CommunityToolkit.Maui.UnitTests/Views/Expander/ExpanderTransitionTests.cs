@@ -258,6 +258,31 @@ public class ExpanderTransitionTests : BaseViewTest
 		Assert.Equal(0, rig.FractionChangeCount);
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void ControllerReplacedDuringTheBehaviorsAnimation_GetsTheWholeContent(bool isExpandedAtStart)
+	{
+		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpandedAtStart);
+		rig.Tap();
+		rig.PumpFrames(3);
+		Assert.InRange(rig.ContentGrid.ShownContentFraction, 0.01, 0.99);
+
+		var controller = new SnapshotController(rig);
+		rig.Expander.ExpansionController = controller;
+		rig.Tap();
+
+		var snapshot = Assert.Single(controller.Snapshots);
+		Assert.False(snapshot.IsFractionSet);
+		Assert.Equal(expandedHeight, snapshot.Height, 0.000001);
+
+		rig.PumpUntilTheTransitionEnds();
+		rig.PumpQuietFrames();
+
+		Assert.Equal(isExpandedAtStart ? expandedHeight : headerHeight, rig.MeasureHeight(), 0.000001);
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
 	static TheoryData<string> BuildTickerTimings()
 	{
 		var rows = new TheoryData<string>();

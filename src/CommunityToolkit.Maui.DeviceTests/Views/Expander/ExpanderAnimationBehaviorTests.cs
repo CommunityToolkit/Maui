@@ -140,6 +140,33 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	}
 
 	[Fact]
+	public async Task ControllerReplacedMidRunGetsTheWholeContent()
+	{
+		SetupBuilder();
+		var rig = CreateRig(CreateExpander());
+		var expander = rig.Expander;
+		var controller = new PendingController();
+
+		await RunRigAsync(rig, async _ =>
+		{
+			var runTask = await StartTransitionAndActMidRunAsync(expander, () =>
+			{
+				expander.ExpansionController = controller;
+				Tap(expander);
+			});
+
+			await WaitForPlatformHeightAsync(expander, expandedHeight);
+			Assert.True(IsShownFractionUnset(expander), "The fraction that the replaced controller reached was still set.");
+
+			controller.End();
+			await runTask.WaitAsync(waitTimeout);
+
+			AotSafeAssert.Equal(false, expander.IsExpanded);
+			await WaitForPlatformHeightAsync(expander, headerHeight);
+		});
+	}
+
+	[Fact]
 	public async Task WithSystemAnimationsOffEachTapEndsInTheSetter()
 	{
 		SetupBuilder();
@@ -672,6 +699,17 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	static bool IsAbout(double actual, double expected) => Math.Abs(actual - expected) <= heightTolerance;
 
 	readonly record struct Sample<T>(double Fraction, bool IsInTransition, double LaidOutFraction, T Measure);
+
+	sealed class PendingController : IExpansionController
+	{
+		readonly TaskCompletionSource endSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		public void End() => endSource.TrySetResult();
+
+		public Task ExpandContentAsync(Expander expander, CancellationToken token = default) => endSource.Task;
+
+		public Task CollapseContentAsync(Expander expander, CancellationToken token = default) => endSource.Task;
+	}
 
 	sealed record BoxSample(Rect Grid, Rect? GridClip, Rect Header, Rect? VisibleHeader, Rect Content, Rect? VisibleContent);
 
