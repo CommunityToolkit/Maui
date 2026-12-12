@@ -28,7 +28,7 @@ public class ExpanderTransitionTests : BaseViewTest
 		rig.Expander.Command = new Command(() => commandCount++);
 		rig.Expander.ExpandedChanging += (_, e) =>
 		{
-			isExpandedSeenInsideExpandedChanging.Add(rig.Expander.IsExpanded == (e.State is ExpanderState.Collapsing));
+			isExpandedSeenInsideExpandedChanging.Add(rig.Expander.IsExpanded);
 			statesSeenInsideExpandedChanging.Add(e.State);
 		};
 		rig.Expander.ExpandedChanged += (_, e) => raisedChanges.Add(e.IsExpanded);
@@ -37,14 +37,14 @@ public class ExpanderTransitionTests : BaseViewTest
 
 		Assert.Equal(1, commandCount);
 		Assert.Equal<bool>([true], raisedChanges);
-		Assert.Equal<bool>([true], isExpandedSeenInsideExpandedChanging);
+		Assert.Equal<bool>([false], isExpandedSeenInsideExpandedChanging);
 		Assert.Equal<ExpanderState>([ExpanderState.Expanding], statesSeenInsideExpandedChanging);
 
 		rig.Tap();
 
 		Assert.Equal(2, commandCount);
 		Assert.Equal<bool>([true, false], raisedChanges);
-		Assert.Equal<bool>([true, true], isExpandedSeenInsideExpandedChanging);
+		Assert.Equal<bool>([false, true], isExpandedSeenInsideExpandedChanging);
 		Assert.Equal<ExpanderState>([ExpanderState.Expanding, ExpanderState.Collapsing], statesSeenInsideExpandedChanging);
 		Assert.Empty(dispatchedActions);
 

@@ -81,7 +81,7 @@ public partial class Expander : ContentView, IExpander
 	}
 
 	/// <summary>
-	/// Raised just before <see cref="IsExpanded"/> changes, saying whether the Expander is about to expand or to collapse (<see cref="ExpanderState"/>). <see cref="IsExpanded"/> still has its old value inside the handler. It runs on the thread that sets <see cref="IsExpanded"/>
+	/// Raised just before <see cref="IsExpanded"/> changes, saying whether the Expander is about to expand or to collapse. Its <see cref="ExpandedChangingEventArgs.State"/> says which. <see cref="IsExpanded"/> still has its old value inside the handler. It runs on the thread that sets <see cref="IsExpanded"/>
 	/// and can't cancel the change.
 	/// </summary>
 	public event EventHandler<ExpandedChangingEventArgs> ExpandedChanging
