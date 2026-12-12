@@ -1782,7 +1782,7 @@ sealed class MatrixScenarioRunner : IDisposable
 				});
 				break;
 
-			// The setter's binding ranks below the frame it keeps under it, so its value never shows during the run
+			// On .NET MAUI 11.0.10 the setter's binding ranks below the frame it keeps under it, so its value never shows during the run; from 11.0.20 on it replaces the frame as a plain Style setter does, unless a binding the app set keeps it from applying (AnimationWriteContract.md L8)
 			case OtherWrite.StyleWithABindingSetterAssigned:
 				var bindingSettersValue = MatrixValues.GetExternalWritesValue(property, originalValue);
 				Act(FormattableString.Invariant($"app assigns a Style whose setter binds {bindingSettersValue:0.####}"), () =>
@@ -1946,7 +1946,7 @@ sealed class MatrixScenarioRunner : IDisposable
 		});
 	}
 
-	// SetBinding moves the top entry into the binding's slot when it ranks above it: during a run that entry is the run's frame (AnimationWriteContract.md L8)
+	// SetBinding moves the top entry into the binding's slot when it ranks above it (from .NET MAUI 11.0.20 on only for a binding at or above that slot, which a Style's setter is not): during a run that entry is the run's frame (AnimationWriteContract.md L8)
 	void RecordTheFrameABindingKeepsUnderIt()
 	{
 		if (runs.Exists(run => !run.HasEnded && run.Animates(property)))

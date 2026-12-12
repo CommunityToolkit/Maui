@@ -38,7 +38,7 @@ public class Options : Core.Options
 	internal static DefaultPopupOptionsSettings DefaultPopupOptionsSettings { get; private set; } = new();
 
 	/// <summary>
-	/// Will return the <see cref="ICommunityToolkitValueConverter.DefaultConvertReturnValue"/> default value instead of throwing an exception when using <see cref="BaseConverter{TFrom,TTo}"/>.
+	/// Catches exceptions thrown when using <see cref="BaseConverter{TFrom,TTo}"/>, reports them to <see cref="System.Diagnostics.Trace"/>, and returns <see cref="ICommunityToolkitValueConverter.DefaultConvertReturnValue"/> (<see cref="ICommunityToolkitValueConverter.DefaultConvertBackReturnValue"/> for ConvertBack) instead of throwing.
 	/// </summary>
 	/// <remarks>
 	/// Default value is false.
@@ -51,14 +51,18 @@ public class Options : Core.Options
 	/// <remarks>
 	/// Default value is false.
 	/// Covers the exceptions that the animation's <see cref="Task"/> reports, such as one that a PropertyChanged handler or the animation's Easing throws during the animation.
+	/// Cancelling the token passed to <see cref="AnimationBehavior.AnimateCommand"/> never throws, with or without this option.
 	/// </remarks>
 	public void SetShouldSuppressExceptionsInAnimations(bool value) => ShouldSuppressExceptionsInAnimations = value;
 
 	/// <summary>
-	/// Catches exceptions thrown when using <see cref="AnimationBehavior"/> and reports it to <see cref="System.Diagnostics.Trace"/>.
+	/// Catches exceptions thrown by the toolkit's behaviors, such as the validation behaviors, and reports them to <see cref="System.Diagnostics.Trace"/> instead of throwing.
 	/// </summary>
 	/// <remarks>
 	/// Default value is false.
+	/// Covers the exceptions that a behavior throws while it handles a property change of its view, or while it validates a value (the value is then not valid).
+	/// When <see cref="ValidationBehavior.ValuePropertyName"/> names no <see cref="BindableProperty"/> on the view, the behavior writes a trace message instead of throwing an <see cref="ArgumentException"/>, and leaves <see cref="ValidationBehavior.Value"/> unbound.
+	/// Exceptions of <see cref="AnimationBehavior"/> animations are covered by <see cref="SetShouldSuppressExceptionsInAnimations"/>.
 	/// </remarks>
 	public void SetShouldSuppressExceptionsInBehaviors(bool value) => ShouldSuppressExceptionsInBehaviors = value;
 

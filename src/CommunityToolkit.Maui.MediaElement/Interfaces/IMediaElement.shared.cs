@@ -20,6 +20,16 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	event EventHandler<MediaPositionChangedEventArgs> PositionChanged;
 
 	/// <summary>
+	/// Occurs when <see cref="FullScreenState"/> changed: the media element entered or left full screen.
+	/// </summary>
+	/// <remarks>
+	/// It is raised on the UI thread, once <see cref="FullScreenState"/> has the new value. It is also raised, with
+	/// <see cref="FullScreenStateChangedEventArgs.NewState"/> set to <see cref="MediaElementScreenState.Default"/>, while the handler of a media
+	/// element that is shown full screen disconnects. See <see cref="FullScreenState"/> for when each platform changes it.
+	/// </remarks>
+	event EventHandler<FullScreenStateChangedEventArgs> FullScreenStateChanged;
+
+	/// <summary>
 	/// Gets the media aspect ratio.
 	/// </summary>
 	/// <remarks>Not functional for non-visual media.</remarks>
@@ -29,6 +39,39 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// The current state of the <see cref="MediaElement"/>.
 	/// </summary>
 	MediaElementState CurrentState { get; }
+
+	/// <summary>
+	/// Gets whether the media element is shown full screen (<see cref="MediaElementScreenState.FullScreen"/>) or in its place on the page
+	/// (<see cref="MediaElementScreenState.Default"/>). The user enters full screen from the platform's playback controls, which are shown
+	/// only while <see cref="MediaElement.ShouldShowPlaybackControls"/> is <see langword="true"/> (the default is <see langword="false"/>).
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// To find out whether the media element is full screen, compare it with <see cref="MediaElementScreenState.FullScreen"/>, and not with
+	/// <see cref="MediaElementScreenState.Default"/>: another value, such as picture-in-picture, can be added later. On iOS and Mac Catalyst it is
+	/// <see cref="MediaElementScreenState.Default"/> while the video plays in picture-in-picture.
+	/// </para>
+	/// <para>
+	/// An app can't set this property, and MediaElement has no method that enters or leaves full screen. To react to a change, bind to this
+	/// property or handle <see cref="FullScreenStateChanged"/>.
+	/// </para>
+	/// <para>
+	/// Only the media element's own full screen counts: on Android, the video covers the app's window and the status and navigation bars are
+	/// hidden; on Windows, the media element is shown in a full-screen popup over the window; on iOS and Mac Catalyst, AVKit shows its
+	/// full-screen player. A window that is full screen on its own, for example through its AppWindow presenter on Windows or the green button
+	/// on Mac Catalyst, leaves it <see cref="MediaElementScreenState.Default"/>.
+	/// </para>
+	/// <para>
+	/// On Android and Windows it changes as soon as the media element has moved into or out of full screen. On iOS and Mac Catalyst it changes
+	/// once AVKit's full-screen animation has ended, and not when the user cancels it, for example a swipe down released early. On Android it
+	/// also changes to <see cref="MediaElementScreenState.Default"/> when the media element leaves its window, for example when its page is closed.
+	/// </para>
+	/// <para>
+	/// It is <see cref="MediaElementScreenState.Default"/> while the media element has no handler. If the handler disconnects while the media
+	/// element is shown full screen, it changes to <see cref="MediaElementScreenState.Default"/> during the disconnect.
+	/// </para>
+	/// </remarks>
+	MediaElementScreenState FullScreenState { get; }
 
 	/// <summary>
 	/// Gets the height (in pixels) of the loaded media in pixels.
@@ -100,6 +143,13 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// <see cref="MediaFailed(MediaFailedEventArgs)"/>). The events that the player raises afterwards, for example MediaOpened once the media is
 	/// ready to play, are not part of the change.
 	/// </para>
+	/// <para>
+	/// On Android, when the system refuses to start the foreground service of the media notification (see
+	/// <see cref="MediaElement.IsAndroidForegroundServiceEnabled"/>) while a source is applied, for example on Android 12 and later while the app is
+	/// in the background, the change reports it like an exception of an event handler: once through <see cref="MediaFailed(MediaFailedEventArgs)"/>,
+	/// without setting <see cref="CurrentState"/> to <see cref="MediaElementState.Failed"/>. The media plays without the notification, and the next
+	/// change of the source tries to start the service again.
+	/// </para>
 	/// </remarks>
 	MediaSource? Source { get; set; }
 
@@ -157,6 +207,11 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// stays applied and <see cref="CurrentState"/> is not set to <see cref="MediaElementState.Failed"/>. An exception that a MediaFailed handler throws
 	/// while such an exception is reported is only logged.
 	/// </para>
+	/// <para>
+	/// On Android it is raised the same way when the system refuses to start the foreground service of the media notification while a source is
+	/// applied, for example on Android 12 and later while the app is in the background (see <see cref="Source"/>). The media plays without the
+	/// notification.
+	/// </para>
 	/// </remarks>
 	void MediaFailed(MediaFailedEventArgs args);
 
@@ -170,7 +225,8 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// Android, iOS and Mac Catalyst it is logged, and the media stays open.
 	/// </para>
 	/// <para>
-	/// On Android, media that failed to load can still open: a later Play() loads it again, so MediaOpened can follow MediaFailed for the
+	/// On Android, <see cref="CurrentState"/>, <see cref="Duration"/> and <see cref="Position"/> are already set when it is raised. Media that
+	/// failed to load can still open: a later Play() loads it again, so MediaOpened can follow MediaFailed for the
 	/// same source. A Stop() before the media opens delays MediaOpened until a later Play() has loaded it, except while CurrentState is still
 	/// Opening (the image of MetadataArtworkUrl downloads): the media then opens once the download ends.
 	/// </para>
@@ -185,7 +241,7 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// <summary>
 	/// Starts playing the loaded media.
 	/// </summary>
-	/// <remarks>Media that has played to its end starts again from its start.</remarks>
+	/// <remarks>On Android, iOS and Mac Catalyst, media that has played to its end starts again from its start.</remarks>
 	void Play();
 
 	/// <summary>
@@ -231,6 +287,13 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// </summary>
 	/// <param name="newState">The new state the <see cref="MediaElement"/> transitioned to.</param>
 	internal void CurrentStateChanged(MediaElementState newState);
+
+	/// <summary>
+	/// Sets <see cref="FullScreenState"/> to what the platform view reports. <see cref="FullScreenStateChanged"/> is raised only when the value
+	/// changes.
+	/// </summary>
+	/// <param name="newState">The screen state the platform view is now in.</param>
+	internal void ReportFullScreenState(MediaElementScreenState newState);
 
 	/// <summary>
 	/// Runs the platform's update for a change of <see cref="Source"/>, catching the exceptions of the event handlers that it raises (see

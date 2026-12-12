@@ -9,6 +9,14 @@ namespace CommunityToolkit.Maui.Behaviors;
 /// <summary>
 /// A behavior that selects all the text of an <see cref="Entry"/>, an <see cref="Editor"/> or a <see cref="SearchBar"/> when it gets the focus.
 /// </summary>
+/// <remarks>
+/// <para>It works with and without Material 3 (the <c>UseMaterial3</c> project property).</para>
+/// <para>
+/// A class that derives from this behavior gets the platform view as an <c>Android.Views.View</c>, so it overrides <c>OnAttachedTo(InputView, Android.Views.View)</c>
+/// and <c>OnDetachedFrom(InputView, Android.Views.View)</c>. That view is the <see cref="EditText"/> itself, the <see cref="TextInputLayout"/> that holds it with
+/// Material 3, or a view group that contains it, such as the search view of a <see cref="SearchBar"/>.
+/// </para>
+/// </remarks>
 public class SelectAllTextBehavior : BasePlatformBehavior<InputView>
 {
 	/// <inheritdoc/>

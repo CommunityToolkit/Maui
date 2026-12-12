@@ -6,7 +6,7 @@ namespace CommunityToolkit.Maui.Animations;
 /// Animation that makes the supplied view hop up by <see cref="Distance"/>, fall back, and then make two smaller hops, slowing down on the way up and speeding up on the way down.
 /// </summary>
 /// <remarks>
-/// The view hops relative to its original vertical translation over <see cref="BaseAnimation{TAnimatable}.Length"/>, and then returns to it.
+/// The view hops relative to its original vertical translation over <see cref="BaseAnimation{TAnimatable}.Length"/> (default: 800 milliseconds), and then returns to it.
 /// A .NET MAUI TranslateToAsync that runs at the same time keeps running and reaches its target, with the hops on top, unless an <see cref="Behaviors.AnimationBehavior"/> trigger stops it.
 /// A view plays only one of <see cref="BounceAnimation"/>, <see cref="HeartbeatAnimation"/>, <see cref="RubberBandAnimation"/>, <see cref="ShakeAnimation"/>, <see cref="SwingAnimation"/>, <see cref="TadaAnimation"/> and <see cref="WobbleAnimation"/> at a time.
 /// Starting one of them, cancelling the token or triggering an <see cref="Behaviors.AnimationBehavior"/> of the view stops this animation and returns the view to its original values at once.
@@ -28,6 +28,7 @@ public partial class BounceAnimation() : BaseAnimation(BounceAnimationDefaults.L
 	/// </summary>
 	/// <remarks>
 	/// Must be a finite number; assigning NaN or an infinity is ignored.
+	/// The default is 30. The second hop is half of this height, and the third is two-fifteenths of it.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWay, ValidateValueMethodName = nameof(IsFinite))]
 	public partial double Distance { get; set; } = BounceAnimationDefaults.Distance;

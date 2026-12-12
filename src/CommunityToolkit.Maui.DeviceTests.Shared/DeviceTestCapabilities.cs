@@ -33,6 +33,9 @@ public static class DeviceTestCapabilities
 
 	public const string Camera = nameof(Camera);
 
+	/// <summary>iOS and Mac Catalyst: <c>MTLDevice.SystemDefault</c> exists, so Metal views draw; some virtualized runners have no GPU.</summary>
+	public const string Metal = nameof(Metal);
+
 	/// <summary>A run that declares <see cref="Camera"/> missing has no second camera either.</summary>
 	public const string SecondCamera = nameof(SecondCamera);
 
