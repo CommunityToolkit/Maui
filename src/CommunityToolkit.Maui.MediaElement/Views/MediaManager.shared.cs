@@ -190,6 +190,15 @@ public partial class MediaManager
 	}
 
 	/// <summary>
+	/// Passes on to the <see cref="IMediaElement"/> whether the platform view is now shown full screen.
+	/// </summary>
+	/// <param name="newState">The screen state that the platform view entered.</param>
+	internal void ReportFullScreenState(MediaElementScreenState newState)
+	{
+		MediaElement.ReportFullScreenState(newState);
+	}
+
+	/// <summary>
 	/// Invokes the platform play functionality and starts media playback.
 	/// </summary>
 	protected virtual partial void PlatformPlay();

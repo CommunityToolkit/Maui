@@ -77,6 +77,12 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 	void OnStateChanged(object? sender, MediaStateChangedEventArgs e) =>
 		logger.LogInformation("Media State Changed. Old State: {PreviousState}, New State: {NewState}", e.PreviousState, e.NewState);
 
+	void OnFullScreenStateChanged(object? sender, FullScreenStateChangedEventArgs e)
+	{
+		logger.LogInformation("Full screen state changed. Old State: {PreviousState}, New State: {NewState}", e.PreviousState, e.NewState);
+		LastFullScreenChangeLabel.Text = $"Last full-screen change: {e.PreviousState} to {e.NewState}";
+	}
+
 	void OnMediaFailed(object? sender, MediaFailedEventArgs e) => logger.LogInformation("Media failed. Error: {ErrorMessage}", e.ErrorMessage);
 
 	void OnMediaEnded(object? sender, EventArgs? e) => logger.LogInformation("Media ended.");
