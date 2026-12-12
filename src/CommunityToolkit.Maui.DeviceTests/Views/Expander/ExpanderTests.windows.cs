@@ -284,13 +284,10 @@ public partial class ExpanderTests
 			// Arrange
 			await WaitForRealizedItemsAsync(native, expanders, 3);
 
-			// Act
 			collectionView.ScrollTo(tappedItem, position: ScrollToPosition.Start, animate: false);
 
-			// Assert
 			await WaitForItemAtTheTopAsync(native, expanders, tappedItem);
 
-			// Arrange
 			var realized = Enumerable.Range(0, itemCount).Where(index => native.ContainerFromIndex(index) is WListViewItem).ToArray();
 			var expander = GetExpanderOfItem(native, expanders, tappedItem);
 
@@ -432,14 +429,11 @@ public partial class ExpanderTests
 			// Arrange
 			await WaitForRealizedItemsAsync(native, expanders, 4);
 
-			// Act
 			// MAUI keeps the platform view it created, so the GridView stays while the virtual layout is not a grid anymore.
 			collectionView.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical);
 
-			// Assert
 			Assert.Same(native, handler.PlatformView);
 
-			// Arrange
 			await WaitForRealizedItemsAsync(native, expanders, 4);
 			var heightsBefore = Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height).ToArray();
 

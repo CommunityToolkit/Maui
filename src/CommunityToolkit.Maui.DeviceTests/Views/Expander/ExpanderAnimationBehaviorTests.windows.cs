@@ -54,8 +54,6 @@ public partial class ExpanderAnimationBehaviorTests
 			// Assert
 			// The grid's cell keeps the first item's height, so the Expander's own layout never changes size mid-run: only the written fraction shows the run
 			var midRunSamples = sampler.Samples.Where(static sample => sample.IsInTransition && sample.Fraction is > lowestMidRunFraction and < highestMidRunFraction).ToList();
-
-			// Assert
 			AotSafeAssert.NotEmpty(midRunSamples);
 			Assert.True(midRunSamples.All(static sample => sample.Value), "A container of the grid got a Height while the transition still ran.");
 			var measuredHeight = tappedExpander.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;

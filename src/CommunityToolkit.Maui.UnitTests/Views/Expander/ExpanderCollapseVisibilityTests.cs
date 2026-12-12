@@ -216,7 +216,6 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 			Assert.Equal(localIsVisible, rig.Content.IsVisible);
 		}
 
-
 		// Assert
 		Assert.All(rig.Frames, frame => Assert.Equal(localIsVisible, frame.IsContentVisible));
 

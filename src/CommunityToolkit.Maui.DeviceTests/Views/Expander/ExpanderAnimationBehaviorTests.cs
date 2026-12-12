@@ -35,7 +35,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 
 		await RunRigAsync(rig, async _ =>
 		{
-			// Act
+			// Act & Assert
 			await ToggleInTheSetterAsync(expander, expectedHeight: expandedHeight);
 			await ToggleInTheSetterAsync(expander, expectedHeight: headerHeight);
 
@@ -52,7 +52,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 					$"While the behavior was attached, the Expander never had a height between its collapsed and expanded height. Its heights: {string.Join(", ", sampler.Samples.Select(sample => FormatNativeValue(sample.Value)))}.");
 			}
 
-			// Act
+			// Act & Assert
 			await TapAndWaitForTheEndAsync(expander, expectedHeight: headerHeight);
 
 			// Arrange
