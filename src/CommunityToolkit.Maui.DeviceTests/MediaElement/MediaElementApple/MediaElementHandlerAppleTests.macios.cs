@@ -256,7 +256,7 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 
 				await WaitUntilAsync(() => secondPlayer.CurrentTime.Seconds > 0.3, "The playhead of the new player did not advance.");
 				Assert.True(secondPlayer.Rate > 0);
-				await WaitUntilAsync(() => mediaElement.Position > TimeSpan.FromSeconds(0.3), "Position did not follow the new player: the status timer did not start again.");
+				await WaitUntilAsync(() => mediaElement.Position > TimeSpan.FromSeconds(0.3), "Position did not follow the new player: its position observer was not added.");
 			});
 		}
 		finally

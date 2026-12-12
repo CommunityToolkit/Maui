@@ -32,6 +32,11 @@ public partial class MediaManager : IDisposable
 	bool hasMediaOpened;
 	bool hasMediaFailed;
 
+	// The player calls the observer every 200 ms while the media plays, and when its time jumps (a seek, Stop()) or playback starts or stops. Only the
+	// player that added it can remove it, so it is kept with that player.
+	static readonly CMTime positionUpdateInterval = CMTime.FromSeconds(0.2, 1000);
+	(AVPlayer Player, NSObject Token)? periodicTimeObserver;
+
 	/// <summary>
 	/// The default <see cref="NSKeyValueObservingOptions"/> flags used in the iOS and macOS observers.
 	/// </summary>
@@ -727,10 +732,18 @@ public partial class MediaManager : IDisposable
 		VolumeObserver = Player.AddObserver("volume", options, VolumeChanged);
 		StatusObserver = Player.AddObserver("status", options, StatusChanged);
 		TimeControlStatusObserver = Player.AddObserver("timeControlStatus", options, TimeControlStatusChanged);
+		periodicTimeObserver = (Player, Player.AddPeriodicTimeObserver(positionUpdateInterval, DispatchQueue.MainQueue, _ => PlatformUpdatePosition()));
 	}
 
 	void RemovePlayerObservers()
 	{
+		if (periodicTimeObserver is (AVPlayer observedPlayer, NSObject token))
+		{
+			observedPlayer.RemoveTimeObserver(token);
+			token.Dispose();
+			periodicTimeObserver = null;
+		}
+
 		MutedObserver?.Dispose();
 		MutedObserver = null;
 		VolumeObserver?.Dispose();

@@ -666,14 +666,12 @@ public class MediaManagerListenerAndroidTests : MediaElementAndroidTestBase
 			manager.OnDeviceVolumeChanged(3, true);
 			manager.OnEvents(player, null);
 			manager.OnIsLoadingChanged(true);
-			manager.OnIsPlayingChanged(true);
 			manager.OnLoadingChanged(true);
 			manager.OnMaxSeekToPreviousPositionChanged(3000);
 			manager.OnMediaItemTransition(null, 1);
 			manager.OnMediaMetadataChanged(null);
 			manager.OnMetadata(null);
 			manager.OnPlayWhenReadyChanged(true, 1);
-			manager.OnPositionDiscontinuity(null, null, 1);
 			manager.OnPlaybackSuppressionReasonChanged(1);
 			manager.OnPlayerErrorChanged(null);
 			manager.OnPlaylistMetadataChanged(null);

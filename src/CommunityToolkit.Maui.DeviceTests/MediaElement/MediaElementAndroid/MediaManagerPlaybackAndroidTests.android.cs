@@ -480,7 +480,7 @@ public class MediaManagerPlaybackAndroidTests : MediaElementAndroidTestBase
 			((IMediaElement)mediaElement).Position = TimeSpan.FromSeconds(3);
 			Assert.Equal(TimeSpan.Zero, mediaElement.Duration);
 
-			mediaElement.Handler!.Invoke(nameof(MediaElement.StatusUpdated));
+			mediaElement.Handler!.Invoke(MediaElement.StatusUpdatedCommand);
 
 			// Duration zero means nothing is loaded: the player's position (0) must not overwrite the position.
 			Assert.Equal(TimeSpan.FromSeconds(3), mediaElement.Position);

@@ -31,7 +31,7 @@ public partial class MediaElementHandler
 	/// </summary>
 	public static CommandMapper<MediaElement, MediaElementHandler> CommandMapper = new(ViewCommandMapper)
 	{
-		[nameof(MediaElement.StatusUpdated)] = MapStatusUpdated,
+		[MediaElement.StatusUpdatedCommand] = MapStatusUpdated,
 		[nameof(MediaElement.PlayRequested)] = MapPlayRequested,
 		[nameof(MediaElement.PauseRequested)] = MapPauseRequested,
 		[nameof(MediaElement.SeekRequested)] = MapSeekRequested,
@@ -135,12 +135,16 @@ public partial class MediaElementHandler
 	}
 
 	/// <summary>
-	/// Maps the status update between the abstract <see cref="MediaElement"/> and platform counterpart.
+	/// Maps the status update between the abstract <see cref="MediaElement"/> and platform counterpart: copies the position of the platform's
+	/// player into the <see cref="MediaElement"/> at once.
 	/// </summary>
 	/// <param name="handler">The associated handler.</param>
 	/// <param name="mediaElement">The associated <see cref="MediaElement"/> instance.</param>
 	/// <param name="args">The associated event arguments for this request.</param>
-	/// <remarks><paramref name="args"/> is not used.</remarks>
+	/// <remarks>
+	/// <paramref name="args"/> is not used. The platform's <see cref="Views.MediaManager"/> reports the position by itself while the media plays,
+	/// and when it seeks or stops, so nothing needs to invoke this command for <see cref="MediaElement.Position"/> to follow the media.
+	/// </remarks>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="handler"/> is <see langword="null"/>.</exception>
 	public static void MapStatusUpdated(MediaElementHandler handler, MediaElement mediaElement, object? args)
 	{
@@ -315,18 +319,16 @@ public partial class MediaElementHandler
 	{
 		if (disposing)
 		{
+			// The manager stops reporting the position of the media (its player's events, or the update it posts while the media plays), which the
+			// platform holds and which references the MediaElement: a MediaElement that is not disposed (a page only disconnects its handler) is then
+			// not kept alive after it is left
 			MediaManager?.Dispose();
 			MediaManager = null;
 			PlatformDispose();
 
-			// The dispatcher timer of the MediaElement is rooted by the platform (the main dispatch queue on iOS and Mac Catalyst, the Looper on Android, the DispatcherQueue on Windows)
-			// and its tick handler references the MediaElement, so a MediaElement that is not disposed (a page only disconnects its handler) would stay alive after it is left,
-			// and with it a page that handles one of its events. A handler that is connected later opens the media again, which starts the timer again.
 			// The typed VirtualView throws once DisconnectHandler has cleared it, and Dispose can run again after that
 			if (((IElementHandler)this).VirtualView is MediaElement mediaElement)
 			{
-				mediaElement.StopPositionTimer();
-
 				// The platform view is released while it is shown full screen (the page is left, or the app disconnects the handler): it reports
 				// nothing more, so the state it left behind would stay, and the next handler's first full screen would raise no event
 				((IMediaElement)mediaElement).ReportFullScreenState(MediaElementScreenState.Default);
