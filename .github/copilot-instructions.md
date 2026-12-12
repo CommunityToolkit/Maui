@@ -19,6 +19,9 @@ This document provides guidelines for using GitHub Copilot to contribute to the 
 * Avoid using Xamarin.Forms-specific code unless there is a direct .NET MAUI equivalent.
 * Follow the project's coding style and best practices as outlined in the [contributing](https://github.com/CommunityToolkit/Maui/blob/main/CONTRIBUTING.md) document.
 
+### Third-party assets
+* When adding, replacing or reviewing third-party assets, follow the [third-party asset review instructions](instructions/third-party-assets.instructions.md).
+
 ### .NET and .NET MAUI Versions
 * The libraries pin the first .NET SDK of each major version (11.0.100) and the oldest .NET MAUI release they support (`MauiPackageVersion` in `Directory.Build.props`), so apps can use any later release.
 * Raise a pinned version only when a bug fix or a feature requires it. `MauiPackageVersion` is 11.0.10, not 11.0.0: .NET MAUI 11.0.0 crashes on iOS 17 and earlier when a view with a managed KVO observer is collected (dotnet/maui#38662).
