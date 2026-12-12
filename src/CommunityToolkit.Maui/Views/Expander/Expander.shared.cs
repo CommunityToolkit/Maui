@@ -155,8 +155,8 @@ public partial class Expander : ContentView, IExpander
 	/// <remarks>
 	/// <para>
 	/// While an <see cref="ExpansionController"/> animates the change, this <see cref="Action"/> waits for the animation to end before it
-	/// asks the row to resize. On Windows it finds the tapped item of a <see cref="CollectionView"/> before it waits, so a list that scrolls
-	/// meanwhile still resizes that item.
+	/// asks the row to resize. On Windows, in a grid or horizontal list of the old <see cref="CollectionView"/> handler, it finds the tapped item before it
+	/// waits, so a scroll meanwhile still resizes that item or its row.
 	/// </para>
 	/// <para>
 	/// For an activation without a tap, <see cref="TappedEventArgs.Parameter"/> is <see langword="null"/> and
