@@ -45,10 +45,19 @@ public class ExpanderLayoutParityTests : CommunityToolkitHandlerTestBase
 					pair.Expander.HandleHeaderTap(new TappedEventArgs(null));
 					pair.ReferenceContent.IsVisible = !pair.ReferenceContent.IsVisible;
 
+					await WaitForTheReferenceToMeasureItsNewStateAsync(pair, $"toggle {toggle}");
 					await AssertTheSameLayoutAsync(pair, $"toggle {toggle}");
 				}
 			}
 		});
+	}
+
+	// Both trees keep their old, matching frames until the next layout pass. DesiredSize changes only when a pass measures,
+	// and the pass that measures v17's tree also lays out the Expander, which changed in the same UI-thread turn
+	static Task WaitForTheReferenceToMeasureItsNewStateAsync(ParityPair pair, string moment)
+	{
+		var newGridHeight = headerHeight + (pair.ReferenceContent.IsVisible ? contentHeight : 0);
+		return AssertionExtensions.AssertEventually(() => Math.Abs(pair.ReferenceGrid.DesiredSize.Height - newGridHeight) < contentHeight / 2, timeout: layoutTimeout, interval: 50, message: $"v17's tree never measured its new state ({moment}).");
 	}
 
 	static async Task AssertTheSameLayoutAsync(ParityPair pair, string moment)
