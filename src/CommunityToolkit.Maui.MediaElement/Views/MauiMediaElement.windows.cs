@@ -21,6 +21,7 @@ namespace CommunityToolkit.Maui.Core.Views;
 /// </summary>
 public partial class MauiMediaElement : Grid, IDisposable
 {
+	readonly WeakEventManager fullScreenEventManager = new();
 	readonly Popup popup = new();
 	readonly Grid fullScreenGrid = new();
 	readonly MediaPlayerElement mediaPlayerElement;
@@ -54,6 +55,15 @@ public partial class MauiMediaElement : Grid, IDisposable
 	/// Finalizer
 	/// </summary>
 	~MauiMediaElement() => Dispose(false);
+
+	/// <summary>
+	/// Occurs when the element moved into its full-screen popup, or back out of it.
+	/// </summary>
+	internal event EventHandler<FullScreenStateChangedEventArgs> FullScreenStateChanged
+	{
+		add => fullScreenEventManager.AddEventHandler(value);
+		remove => fullScreenEventManager.RemoveEventHandler(value);
+	}
 
 	/// <summary>
 	/// Gets the presented page.
@@ -259,6 +269,7 @@ public partial class MauiMediaElement : Grid, IDisposable
 		}
 
 		customTransportControls?.UpdateFullScreenButtonIcon(isElementShownFullScreen: true);
+		RaiseFullScreenStateChanged(MediaElementScreenState.Default, MediaElementScreenState.FullScreen);
 	}
 
 	// The one way the element leaves full screen, for the button and for Dispose. The presenter comes back only if the button replaced it and the
@@ -301,5 +312,9 @@ public partial class MauiMediaElement : Grid, IDisposable
 		mediaPlayerElement.Height = parent?.Height ?? mediaPlayerElement.Height;
 
 		customTransportControls?.UpdateFullScreenButtonIcon(isElementShownFullScreen: false);
+		RaiseFullScreenStateChanged(MediaElementScreenState.FullScreen, MediaElementScreenState.Default);
 	}
+
+	void RaiseFullScreenStateChanged(MediaElementScreenState previousState, MediaElementScreenState newState) =>
+		fullScreenEventManager.HandleEvent(this, new FullScreenStateChangedEventArgs(previousState, newState), nameof(FullScreenStateChanged));
 }

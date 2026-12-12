@@ -325,6 +325,14 @@ public partial class MediaElementHandler
 			MediaManager?.Dispose();
 			MediaManager = null;
 			PlatformDispose();
+
+			// The typed VirtualView throws once DisconnectHandler has cleared it, and Dispose can run again after that
+			if (((IElementHandler)this).VirtualView is MediaElement mediaElement)
+			{
+				// The platform view is released while it is shown full screen (the page is left, or the app disconnects the handler): it reports
+				// nothing more, so the state it left behind would stay, and the next handler's first full screen would raise no event
+				((IMediaElement)mediaElement).ReportFullScreenState(MediaElementScreenState.Default);
+			}
 		}
 	}
 

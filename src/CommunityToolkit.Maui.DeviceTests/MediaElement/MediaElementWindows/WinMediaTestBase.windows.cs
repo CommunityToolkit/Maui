@@ -110,6 +110,31 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 			}
 		});
 
+	// The click runs against the real application, so the toolkit hides and restores the navigation bar of the runner's own page: its value is
+	// captured first and put back afterwards, whatever happens in between.
+	protected static async Task RunAgainstTheRunnerPageAsync(Func<Page, bool, Task> scenario)
+	{
+		Page runnerPage;
+		try
+		{
+			runnerPage = WinMediaView.GetCurrentPage();
+		}
+		catch (Exception ex) when (ex is InvalidOperationException or ArgumentOutOfRangeException)
+		{
+			throw new SkipException($"The runner app has no current page ({ex.Message}), so the toolkit's full-screen click cannot run against the real application.");
+		}
+
+		var runnerNavigationBarVisible = Shell.GetNavBarIsVisible(runnerPage);
+		try
+		{
+			await scenario(runnerPage, runnerNavigationBarVisible);
+		}
+		finally
+		{
+			Shell.SetNavBarIsVisible(runnerPage, runnerNavigationBarVisible);
+		}
+	}
+
 	// A run that requires DeviceTestCapabilities.MediaPlayback (the Windows CI jobs, which install Media Foundation) fails here instead of skipping,
 	// so that a runner without media support cannot turn most of the area into skips.
 	protected static async Task RequireMediaPlayerAsync() => DeviceTestCapabilities.Require(DeviceTestCapabilities.MediaPlayback, await WinMediaProbe.PlayerUnavailableReason);

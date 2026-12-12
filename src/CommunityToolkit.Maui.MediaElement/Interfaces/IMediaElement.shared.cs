@@ -20,6 +20,16 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	event EventHandler<MediaPositionChangedEventArgs> PositionChanged;
 
 	/// <summary>
+	/// Occurs when <see cref="FullScreenState"/> changed: the media element entered or left full screen.
+	/// </summary>
+	/// <remarks>
+	/// It is raised on the UI thread, once <see cref="FullScreenState"/> has the new value. It is also raised, with
+	/// <see cref="FullScreenStateChangedEventArgs.NewState"/> set to <see cref="MediaElementScreenState.Default"/>, while the handler of a media
+	/// element that is shown full screen disconnects. See <see cref="FullScreenState"/> for when each platform changes it.
+	/// </remarks>
+	event EventHandler<FullScreenStateChangedEventArgs> FullScreenStateChanged;
+
+	/// <summary>
 	/// Gets the media aspect ratio.
 	/// </summary>
 	/// <remarks>Not functional for non-visual media.</remarks>
@@ -29,6 +39,39 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// The current state of the <see cref="MediaElement"/>.
 	/// </summary>
 	MediaElementState CurrentState { get; }
+
+	/// <summary>
+	/// Gets whether the media element is shown full screen (<see cref="MediaElementScreenState.FullScreen"/>) or in its place on the page
+	/// (<see cref="MediaElementScreenState.Default"/>). The user enters full screen from the platform's playback controls, which are shown
+	/// only while <see cref="MediaElement.ShouldShowPlaybackControls"/> is <see langword="true"/> (the default is <see langword="false"/>).
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// To find out whether the media element is full screen, compare it with <see cref="MediaElementScreenState.FullScreen"/>, and not with
+	/// <see cref="MediaElementScreenState.Default"/>: another value, such as picture-in-picture, can be added later. On iOS and Mac Catalyst it is
+	/// <see cref="MediaElementScreenState.Default"/> while the video plays in picture-in-picture.
+	/// </para>
+	/// <para>
+	/// An app can't set this property, and MediaElement has no method that enters or leaves full screen. To react to a change, bind to this
+	/// property or handle <see cref="FullScreenStateChanged"/>.
+	/// </para>
+	/// <para>
+	/// Only the media element's own full screen counts: on Android, the video covers the app's window and the status and navigation bars are
+	/// hidden; on Windows, the media element is shown in a full-screen popup over the window; on iOS and Mac Catalyst, AVKit shows its
+	/// full-screen player. A window that is full screen on its own, for example through its AppWindow presenter on Windows or the green button
+	/// on Mac Catalyst, leaves it <see cref="MediaElementScreenState.Default"/>.
+	/// </para>
+	/// <para>
+	/// On Android and Windows it changes as soon as the media element has moved into or out of full screen. On iOS and Mac Catalyst it changes
+	/// once AVKit's full-screen animation has ended, and not when the user cancels it, for example a swipe down released early. On Android it
+	/// also changes to <see cref="MediaElementScreenState.Default"/> when the media element leaves its window, for example when its page is closed.
+	/// </para>
+	/// <para>
+	/// It is <see cref="MediaElementScreenState.Default"/> while the media element has no handler. If the handler disconnects while the media
+	/// element is shown full screen, it changes to <see cref="MediaElementScreenState.Default"/> during the disconnect.
+	/// </para>
+	/// </remarks>
+	MediaElementScreenState FullScreenState { get; }
 
 	/// <summary>
 	/// Gets the height (in pixels) of the loaded media in pixels.
@@ -238,6 +281,13 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// </summary>
 	/// <param name="newState">The new state the <see cref="MediaElement"/> transitioned to.</param>
 	internal void CurrentStateChanged(MediaElementState newState);
+
+	/// <summary>
+	/// Sets <see cref="FullScreenState"/> to what the platform view reports. <see cref="FullScreenStateChanged"/> is raised only when the value
+	/// changes.
+	/// </summary>
+	/// <param name="newState">The screen state the platform view is now in.</param>
+	internal void ReportFullScreenState(MediaElementScreenState newState);
 
 	/// <summary>
 	/// Runs the platform's update for a change of <see cref="Source"/>, catching the exceptions of the event handlers that it raises (see
