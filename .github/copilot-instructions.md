@@ -320,6 +320,12 @@ Read and follow our [Pull Request template](https://github.com/CommunityToolkit/
 * Never delete, skip, weaken or blanket-retry a valid test to get green. Improve the test instead.
 * Retry only infrastructure failures and proven platform crashes with a narrow signature. `eng/devices` retries a leg once on CI for infrastructure failures and for the three Android platform crashes listed in `eng/devices/README.md`, only when the crash explains every failure, and shows every retry in the run summary and `gate.json`.
 
+## Realistic Scenarios
+* Review, fix and test the flows that real app developers write and their users hit.
+* A far-fetched edge case that no developer would run into in a real app is never a blocker. Examples: app code (an event handler, a property-changed handler, a custom controller's cancellation callback) that changes the same control again, or throws, while the control is still handling a change; several handlers writing the same state; values no app would use.
+* Report such a case at most once, as Low and optional, and never ask for guards stacked on guards. Don't raise it again in later reviews unless new commits caused it.
+* A bug reported from a real app is always realistic. Full rules: [CONTRIBUTING.md](https://github.com/CommunityToolkit/Maui/blob/main/CONTRIBUTING.md#focus-on-what-real-apps-do).
+
 ## Pull Request Titles
 * The title becomes the squash-merge commit message and the pull request's line in the release notes, so it must say what the pull request actually changes.
 * Start it with a verb, for example `Find the Windows System Media Session Reliably in the Device Tests`. Describe the change, not the symptom from the bug report.

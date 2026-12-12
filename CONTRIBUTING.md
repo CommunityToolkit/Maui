@@ -87,6 +87,15 @@ We love your enthusiasm, but small changes and small PRs are easier to digest. W
 
 The PR title becomes the squash-merge commit message and the PR's line in the release notes, so it must say what the PR actually changes. Start with a verb, for example `Find the Windows System Media Session Reliably in the Device Tests`. Describe the change, not the bug report: "Color conversion not behaving as expected" describes a symptom, while "Write Culture-Invariant Color Strings When No Culture Is Passed" describes the PR. When the scope of a PR changes, update its title and description with it.
 
+#### Focus on what real apps do
+
+Fix, test and review the flows that real app developers write and their users hit. Don't spin your wheels on far-fetched edge cases that no developer would run into in a real app, for example:
+
+* app code (an event handler, a property-changed handler, a custom controller's cancellation callback) that changes the same control again, or throws, while the control is still handling a change;
+* several handlers writing the same state, or values no app would use.
+
+Reviewers, people and AI alike, report such a case at most once, as a Low and optional finding, never as a blocker, and never ask for guards stacked on guards. Fix one only when the fix is small, safe and breaks no realistic flow. A bug reported from a real app is always realistic.
+
 #### Added features should have tests, a sample and documentation
 
 We like quality as much as the next person, so please provide tests.

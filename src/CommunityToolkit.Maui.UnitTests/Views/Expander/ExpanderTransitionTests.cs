@@ -388,8 +388,7 @@ public class ExpanderTransitionTests : BaseViewTest
 		Assert.Equal(headerHeight, rig.MeasureHeight(), 0.000001);
 		Assert.Equal<bool>([true, false], raisedChanges);
 		Assert.Equal(2, commandCount);
-		// Awaiting would post its continuation to the rig's loop, which no one pumps
-		Assert.True(SpinWait.SpinUntil(() => traceCapture.WasFaultReported, TimeSpan.FromSeconds(10)));
+		Assert.True(traceCapture.WasFaultReported);
 		Assert.Empty(rig.EscapedExceptions);
 
 		// Act
