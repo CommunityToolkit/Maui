@@ -332,6 +332,76 @@ public class ExpanderTransitionTests : BaseViewTest
 		Assert.Equal(2, commandCount);
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void ControllerWhoseCancelCallbackChangesTheBindingContext_EndsAtRestInTheNewState(bool isExpandedAtStart)
+	{
+		// Arrange
+		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpanded: isExpandedAtStart, shouldAttachTheBehavior: false);
+		var controller = new ControllerWithAppCodeInItsCancelCallback(() => rig.Expander.BindingContext = new object());
+		rig.Expander.ExpansionController = controller;
+		rig.Tap();
+
+		// Act
+		rig.Tap();
+		rig.RunPostedWork();
+		controller.FinishEveryChange();
+		rig.PumpQuietFrames();
+
+		// Assert
+		Assert.Equal(isExpandedAtStart, rig.Expander.IsExpanded);
+		Assert.Equal(isExpandedAtStart, rig.Content.IsVisible);
+		Assert.False(rig.ContentGrid.IsInTransition);
+		Assert.False(rig.ContentGrid.IsClippedToBounds);
+		Assert.False(rig.ContentGrid.IsSet(View.VerticalOptionsProperty));
+		Assert.Equal(isExpandedAtStart ? expandedHeight : headerHeight, rig.MeasureHeight(), 0.000001);
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
+	[Fact]
+	public void ControllerWhoseCancelCallbackThrows_RunsTheNewerChangeAndReportsTheFault()
+	{
+		// Arrange
+		const string faultMessage = "The cancel callback of ControllerWhoseCancelCallbackThrows_RunsTheNewerChangeAndReportsTheFault failed";
+		using var traceCapture = new TraceCapture(faultMessage);
+		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, shouldAttachTheBehavior: false);
+		var controller = new ControllerWithAppCodeInItsCancelCallback(() => throw new InvalidOperationException(faultMessage));
+		rig.Expander.ExpansionController = controller;
+		var raisedChanges = new List<bool>();
+		var commandCount = 0;
+		rig.Expander.ExpandedChanged += (_, e) => raisedChanges.Add(e.IsExpanded);
+		rig.Expander.Command = new Command(() => commandCount++);
+		rig.Tap();
+
+		// Act
+		var exception = Record.Exception(rig.Tap);
+		controller.FinishEveryChange();
+		rig.PumpUntilTheTransitionEnds();
+		rig.PumpQuietFrames();
+
+		// Assert
+		Assert.Null(exception);
+		Assert.False(rig.Expander.IsExpanded);
+		Assert.False(rig.Content.IsVisible);
+		Assert.False(rig.ContentGrid.IsInTransition);
+		Assert.Equal(headerHeight, rig.MeasureHeight(), 0.000001);
+		Assert.Equal<bool>([true, false], raisedChanges);
+		Assert.Equal(2, commandCount);
+		// Awaiting would post its continuation to the rig's loop, which no one pumps
+		Assert.True(SpinWait.SpinUntil(() => traceCapture.WasFaultReported, TimeSpan.FromSeconds(10)));
+		Assert.Empty(rig.EscapedExceptions);
+
+		// Act
+		rig.Tap();
+		controller.FinishEveryChange();
+		rig.PumpUntilTheTransitionEnds();
+
+		// Assert
+		Assert.True(rig.Expander.IsExpanded);
+		Assert.Equal<bool>([true, false, true], raisedChanges);
+	}
+
 	[Fact]
 	public void TapWithoutAController_ResizesInsideEachTapWithoutPumping()
 	{
@@ -620,6 +690,37 @@ public class ExpanderTransitionTests : BaseViewTest
 		}
 
 		public Task CollapseContentAsync(Maui.Views.Expander expander, CancellationToken token = default) => Task.CompletedTask;
+	}
+
+	// Like a hand-written controller whose cancel callback runs app code before it completes the source
+	sealed class ControllerWithAppCodeInItsCancelCallback(Action runTheAppCode) : IExpansionController
+	{
+		readonly List<TaskCompletionSource> sources = [];
+
+		public void FinishEveryChange()
+		{
+			foreach (var source in sources)
+			{
+				source.TrySetResult();
+			}
+		}
+
+		public Task ExpandContentAsync(Maui.Views.Expander expander, CancellationToken token = default) => StartTheChange(token);
+
+		public Task CollapseContentAsync(Maui.Views.Expander expander, CancellationToken token = default) => StartTheChange(token);
+
+		Task StartTheChange(CancellationToken token)
+		{
+			var source = new TaskCompletionSource();
+			sources.Add(source);
+			token.Register(() =>
+			{
+				runTheAppCode();
+				source.TrySetCanceled(token);
+			});
+
+			return source.Task;
+		}
 	}
 
 	sealed class SnapshotController(ExpanderFrameRig rig) : IExpansionController

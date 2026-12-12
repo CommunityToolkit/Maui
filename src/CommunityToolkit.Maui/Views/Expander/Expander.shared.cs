@@ -366,6 +366,10 @@ public partial class Expander : ContentView, IExpander
 		// Before the cancel: the replaced transition's code after its await runs inside the cancel and must already see that it was replaced
 		var transitionNumber = ++latestTransitionNumber;
 		StopTheReplacedTransition();
+		if (transitionNumber != latestTransitionNumber)
+		{
+			return;
+		}
 
 		if (!ReferenceEquals(controller, latestTransitionController))
 		{
@@ -377,8 +381,19 @@ public partial class Expander : ContentView, IExpander
 		var cancellationSource = new CancellationTokenSource();
 		cancelTheLatestTransition = () =>
 		{
-			cancellationSource.Cancel();
-			cancellationSource.Dispose();
+			try
+			{
+				cancellationSource.Cancel();
+			}
+			catch (AggregateException exception)
+			{
+				// Thrown by the app controller's own cancellation callback: reported like its other faults, so the newer change still runs
+				Trace.WriteLine(exception);
+			}
+			finally
+			{
+				cancellationSource.Dispose();
+			}
 		};
 
 		latestTransitionTask = AnimateTransitionAsync(controller, content, transitionNumber, isExpanded, cancellationSource.Token);
@@ -391,6 +406,11 @@ public partial class Expander : ContentView, IExpander
 	{
 		var transitionNumber = ++latestTransitionNumber;
 		StopTheReplacedTransition();
+		if (transitionNumber != latestTransitionNumber)
+		{
+			return;
+		}
+
 		latestTransitionTask = Task.CompletedTask;
 
 		// A change off the UI thread can interrupt a transition that the UI thread runs, and Android rejects layout changes from other threads.
@@ -410,6 +430,7 @@ public partial class Expander : ContentView, IExpander
 		EndTransitionAndShowExpansionState();
 	}
 
+	// The cancellation runs the app controller's callbacks, which can start a newer change (for example by changing BindingContext); that change then owns the Expander, so callers check the transition number afterwards
 	void StopTheReplacedTransition()
 	{
 		var cancelTheReplacedTransition = cancelTheLatestTransition;
