@@ -3,12 +3,15 @@ using Android.App;
 using Android.Content.PM;
 using Android.Util;
 using Android.Views;
+using AndroidX.AppCompat.App;
 using AndroidX.Core.App;
+using AndroidX.Lifecycle;
 using AndroidX.Media3.Common;
 using AndroidX.Media3.ExoPlayer;
 using AndroidX.Media3.UI;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Views;
+using CommunityToolkit.Maui.DeviceTests.Runners.HeadlessRunner;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Extensions.Logging.Abstractions;
 using AView = Android.Views.View;
@@ -105,7 +108,15 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			var mediaElement = CreateMediaElementWithVideo();
 			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
 			List<FullScreenStateChangedEventArgs> changes = [];
-			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
+			bool? wasStartedAtTheEnd = null;
+			platformView.FullScreenStateChanged += (_, e) =>
+			{
+				changes.Add(e);
+				if (e.NewState is MediaElementScreenState.Default)
+				{
+					wasStartedAtTheEnd = hostActivity.Lifecycle.CurrentState.IsAtLeast(Lifecycle.State.Started ?? throw new InvalidOperationException("Lifecycle.State.Started cannot be null"));
+				}
+			};
 			var relativeLayout = GetLayout(platformView);
 			var player = GetPlayerOf(playerView);
 			mediaElement.ShouldShowPlaybackControls = true;
@@ -129,13 +140,12 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			Assert.Equal(platformView.Handle, ParentHandle(relativeLayout));
 			Assert.True(playerView.UseController);
 
-			// From Android 12, MoveTaskToBack stops the activity before Android reports the end, as the window's close button does, so it's a close
-			// and the video pauses. Before, it reports the end while the activity is still started (seen on API 30), unlike the close button, which
-			// stops it first there too: ClosingPictureInPicturePausesAndPutsThePlayerBackOnThePage covers the pause on those versions.
-			if (OperatingSystem.IsAndroidVersionAtLeast(31))
-			{
-				Assert.False(player.PlayWhenReady);
-			}
+			// An end that Android reports after it stopped the activity is a close, as with the window's close button, and the video pauses; one
+			// while the activity is still started is an expand, and the video keeps playing. Whether MoveTaskToBack stops the activity first
+			// differs between Android versions, so the test checks the outcome against the state Android reported the end in:
+			// ClosingPictureInPicturePausesAndPutsThePlayerBackOnThePage covers the close on every version.
+			var wasStarted = wasStartedAtTheEnd ?? throw new InvalidOperationException("The end of picture-in-picture was never reported.");
+			Assert.Equal(wasStarted, player.PlayWhenReady);
 		});
 	}
 
@@ -577,8 +587,11 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 	static IPlayer GetPlayerOf(PlayerView playerView) =>
 		playerView.Player ?? throw new InvalidOperationException("The PlayerView has no player.");
 
-	static Activity GetRunnerActivity() =>
-		MauiPlatform.CurrentActivity ?? throw new InvalidOperationException("The runner has no activity.");
+	// The instrumentation's activity, not Platform.CurrentActivity, which can name an activity that a test already finished
+	static AppCompatActivity GetRunnerActivity() =>
+		MauiTestInstrumentation.Current is MauiTestInstrumentation instrumentation && instrumentation.CurrentExecutionContext is AppCompatActivity testActivity
+			? testActivity
+			: MauiPlatform.CurrentActivity as AppCompatActivity ?? throw new InvalidOperationException("The runner has no AndroidX activity.");
 
 	static MauiMediaElement CreateMauiMediaElementWithAPlayer(Activity activity, out PlayerView playerView)
 	{
