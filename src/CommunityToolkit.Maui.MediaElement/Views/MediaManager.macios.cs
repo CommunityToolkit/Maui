@@ -21,7 +21,7 @@ public partial class MediaManager : IDisposable
 	StreamAssetResourceLoader? streamResourceLoader;
 	CancellationTokenSource? playerItemCancellationTokenSource;
 
-	FullScreenPresentationDelegate? fullScreenDelegate;
+	PlayerViewControllerDelegate? playerViewControllerDelegate;
 	float? previousSpeed;
 
 	// AVAudioSession is shared by the whole app, so only the last manager that activated it may deactivate it: deactivating it earlier would
@@ -106,18 +106,20 @@ public partial class MediaManager : IDisposable
 	{
 		ReleasePreviousPlayer();
 
-		ReleaseFullScreenDelegate();
+		ReleasePlayerViewControllerDelegate();
 
 		Player = new();
-		fullScreenDelegate = new FullScreenPresentationDelegate();
-		fullScreenDelegate.FullScreenStateChanged += OnFullScreenStateChanged;
+		playerViewControllerDelegate = new PlayerViewControllerDelegate(Logger);
+		playerViewControllerDelegate.FullScreenStateChanged += OnFullScreenStateChanged;
+		playerViewControllerDelegate.PictureInPictureEnded += OnPictureInPictureEnded;
 
 		PlayerViewController = new()
 		{
 			Player = Player,
-			Delegate = fullScreenDelegate,
+			Delegate = playerViewControllerDelegate,
 		};
 		PlayerViewController.ShowsPlaybackControls = MediaElement.ShouldShowPlaybackControls;
+		PlayerViewController.AllowsPictureInPicturePlayback = MediaElement.ShouldAllowPictureInPicture;
 
 		// Pre-initialize Volume and Muted properties to the player object
 		Player.Muted = MediaElement.ShouldMute;
@@ -394,6 +396,18 @@ public partial class MediaManager : IDisposable
 			MediaElement.ShouldShowPlaybackControls;
 	}
 
+	protected virtual partial void PlatformUpdateShouldAllowPictureInPicture()
+	{
+		// Turning the setting off during picture-in-picture would end it at once (AVKit calls WillStop inside the setter), and the setting only
+		// hides the button and stops the automatic start: PictureInPictureEnded applies it once picture-in-picture has ended
+		if (PlayerViewController is null || (!MediaElement.ShouldAllowPictureInPicture && playerViewControllerDelegate?.IsPictureInPictureActive is true))
+		{
+			return;
+		}
+
+		PlayerViewController.AllowsPictureInPicturePlayback = MediaElement.ShouldAllowPictureInPicture;
+	}
+
 	protected virtual partial void PlatformUpdatePosition()
 	{
 		if (Player is null)
@@ -514,7 +528,7 @@ public partial class MediaManager : IDisposable
 			metaData = null;
 
 			// Before the controller is disposed: the setter of a disposed wrapper silently does nothing
-			ReleaseFullScreenDelegate();
+			ReleasePlayerViewControllerDelegate();
 
 			PlayerViewController?.Dispose();
 			PlayerViewController = null;
@@ -1216,51 +1230,120 @@ public partial class MediaManager : IDisposable
 		ReportFullScreenState(e.NewState);
 	}
 
-	void ReleaseFullScreenDelegate()
+	void OnPictureInPictureEnded(object? sender, EventArgs e)
 	{
-		if (fullScreenDelegate is null)
+		PlatformUpdateShouldAllowPictureInPicture();
+	}
+
+	void ReleasePlayerViewControllerDelegate()
+	{
+		if (playerViewControllerDelegate is null)
 		{
 			return;
 		}
 
 		// The controller can outlive this manager, so it must not keep pointing at a disposed delegate
 		PlayerViewController?.Delegate = null;
-		fullScreenDelegate.FullScreenStateChanged -= OnFullScreenStateChanged;
-		fullScreenDelegate.Dispose();
-		fullScreenDelegate = null;
+		playerViewControllerDelegate.FullScreenStateChanged -= OnFullScreenStateChanged;
+		playerViewControllerDelegate.PictureInPictureEnded -= OnPictureInPictureEnded;
+		playerViewControllerDelegate.Dispose();
+		playerViewControllerDelegate = null;
 	}
 }
 
-sealed class FullScreenPresentationDelegate : AVPlayerViewControllerDelegate
+// Only the callbacks overridden here are exported to Objective-C, so AVKit keeps its own behavior for the others: it dismisses its full-screen
+// player when picture-in-picture starts, and it restores no user interface when picture-in-picture stops
+sealed class PlayerViewControllerDelegate(ILogger logger) : AVPlayerViewControllerDelegate
 {
-	readonly WeakEventManager fullScreenEventManager = new();
+	readonly WeakEventManager eventManager = new();
+
+	MediaElementScreenState screenState = MediaElementScreenState.Default;
+	bool isFullScreenPresented;
 
 	internal event EventHandler<FullScreenStateChangedEventArgs> FullScreenStateChanged
 	{
-		add => fullScreenEventManager.AddEventHandler(value);
-		remove => fullScreenEventManager.RemoveEventHandler(value);
+		add => eventManager.AddEventHandler(value);
+		remove => eventManager.RemoveEventHandler(value);
 	}
 
+	internal event EventHandler PictureInPictureEnded
+	{
+		add => eventManager.AddEventHandler(value);
+		remove => eventManager.RemoveEventHandler(value);
+	}
+
+	// From WillStart until DidStop or FailedToStart
+	internal bool IsPictureInPictureActive { get; private set; }
+
 	public override void WillBeginFullScreenPresentation(AVPlayerViewController playerViewController, IUIViewControllerTransitionCoordinator coordinator) =>
-		RaiseFullScreenStateChangedAfterTransition(coordinator, MediaElementScreenState.Default, MediaElementScreenState.FullScreen);
+		UpdateFullScreenPresentationAfterTransition(coordinator, isPresented: true);
 
 	public override void WillEndFullScreenPresentation(AVPlayerViewController playerViewController, IUIViewControllerTransitionCoordinator coordinator) =>
-		RaiseFullScreenStateChangedAfterTransition(coordinator, MediaElementScreenState.FullScreen, MediaElementScreenState.Default);
+		UpdateFullScreenPresentationAfterTransition(coordinator, isPresented: false);
+
+	public override void WillStartPictureInPicture(AVPlayerViewController playerViewController)
+	{
+		IsPictureInPictureActive = true;
+	}
+
+	public override void DidStartPictureInPicture(AVPlayerViewController playerViewController)
+	{
+		IsPictureInPictureActive = true;
+		ReportScreenState(MediaElementScreenState.PictureInPicture);
+	}
+
+	public override void FailedToStartPictureInPicture(AVPlayerViewController playerViewController, NSError error)
+	{
+		logger.LogWarning("{LogMessage}: {Error}", "Picture-in-picture failed to start", error.LocalizedDescription);
+		EndPictureInPicture();
+	}
+
+	// Mac Catalyst calls it twice when the user closes the picture-in-picture window: the second call finds the state already reported
+	public override void DidStopPictureInPicture(AVPlayerViewController playerViewController) => EndPictureInPicture();
 
 	// AVKit calls these before the transition runs, and the user can cancel an interactive one (a swipe down released early), so the state
 	// changes only in the completion, when the transition wasn't cancelled. The bool only says whether the animation block was queued; Apple
-	// says the completion can still run when it is false.
-	void RaiseFullScreenStateChangedAfterTransition(IUIViewControllerTransitionCoordinator coordinator, MediaElementScreenState previousState, MediaElementScreenState newState)
+	// says the completion can still run when it is false. The animation block isn't null: the binding throws ArgumentNullException for null,
+	// which inside WillBeginFullScreenPresentation would end the app.
+	void UpdateFullScreenPresentationAfterTransition(IUIViewControllerTransitionCoordinator coordinator, bool isPresented)
 	{
 		coordinator.AnimateAlongsideTransition(static _ => { }, context =>
 		{
 			if (!context.IsCancelled)
 			{
-				RaiseFullScreenStateChanged(previousState, newState);
+				UpdateFullScreenPresentation(isPresented);
 			}
 		});
 	}
 
-	void RaiseFullScreenStateChanged(MediaElementScreenState previousState, MediaElementScreenState newState) =>
-		fullScreenEventManager.HandleEvent(this, new FullScreenStateChangedEventArgs(previousState, newState), nameof(FullScreenStateChanged));
+	// From full screen, AVKit ends its full-screen player after DidStartPictureInPicture, about half a second later: reported, it would say
+	// Default while picture-in-picture still shows. Full screen is only remembered then, and counts again once picture-in-picture has ended.
+	void UpdateFullScreenPresentation(bool isPresented)
+	{
+		isFullScreenPresented = isPresented;
+
+		if (!IsPictureInPictureActive)
+		{
+			ReportScreenState(isPresented ? MediaElementScreenState.FullScreen : MediaElementScreenState.Default);
+		}
+	}
+
+	void EndPictureInPicture()
+	{
+		IsPictureInPictureActive = false;
+		ReportScreenState(isFullScreenPresented ? MediaElementScreenState.FullScreen : MediaElementScreenState.Default);
+		eventManager.HandleEvent(this, EventArgs.Empty, nameof(PictureInPictureEnded));
+	}
+
+	void ReportScreenState(MediaElementScreenState newState)
+	{
+		if (newState == screenState)
+		{
+			return;
+		}
+
+		var previousState = screenState;
+		screenState = newState;
+		eventManager.HandleEvent(this, new FullScreenStateChangedEventArgs(previousState, newState), nameof(FullScreenStateChanged));
+	}
 }

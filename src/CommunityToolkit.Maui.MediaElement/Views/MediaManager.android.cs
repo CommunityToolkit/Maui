@@ -771,6 +771,11 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		}
 	}
 
+	protected virtual partial void PlatformUpdateShouldAllowPictureInPicture()
+	{
+		// The platform view follows the setting itself (MauiMediaElement.RefreshPictureInPicture), with the video size and the playback state
+	}
+
 	protected virtual partial void PlatformUpdateShouldShowPlaybackControls()
 	{
 		if (PlayerView is null)

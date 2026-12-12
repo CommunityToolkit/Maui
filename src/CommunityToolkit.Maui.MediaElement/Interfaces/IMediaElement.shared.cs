@@ -20,12 +20,13 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	event EventHandler<MediaPositionChangedEventArgs> PositionChanged;
 
 	/// <summary>
-	/// Occurs when <see cref="FullScreenState"/> changed: the media element entered or left full screen.
+	/// Occurs when the video enters or leaves full screen or picture-in-picture.
 	/// </summary>
 	/// <remarks>
-	/// It is raised on the UI thread, once <see cref="FullScreenState"/> has the new value. It is also raised, with
+	/// It is raised on the UI thread, once <see cref="FullScreenState"/> has the new value, and once per move: from full screen to
+	/// picture-in-picture it is raised once, with no <see cref="MediaElementScreenState.Default"/> in between. It is also raised, with
 	/// <see cref="FullScreenStateChangedEventArgs.NewState"/> set to <see cref="MediaElementScreenState.Default"/>, while the handler of a media
-	/// element that is shown full screen disconnects. See <see cref="FullScreenState"/> for when each platform changes it.
+	/// element that is shown full screen or in picture-in-picture disconnects. See <see cref="FullScreenState"/> for when each platform changes it.
 	/// </remarks>
 	event EventHandler<FullScreenStateChangedEventArgs> FullScreenStateChanged;
 
@@ -41,19 +42,21 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	MediaElementState CurrentState { get; }
 
 	/// <summary>
-	/// Gets whether the media element is shown full screen (<see cref="MediaElementScreenState.FullScreen"/>) or in its place on the page
-	/// (<see cref="MediaElementScreenState.Default"/>). The user enters full screen from the platform's playback controls, which are shown
-	/// only while <see cref="MediaElement.ShouldShowPlaybackControls"/> is <see langword="true"/> (the default is <see langword="false"/>).
+	/// Gets where the video is shown: in its place on the page (<see cref="MediaElementScreenState.Default"/>), full screen
+	/// (<see cref="MediaElementScreenState.FullScreen"/>), or in picture-in-picture (<see cref="MediaElementScreenState.PictureInPicture"/>). The user
+	/// enters full screen and picture-in-picture from the platform's playback controls, which are shown only while
+	/// <see cref="MediaElement.ShouldShowPlaybackControls"/> is <see langword="true"/> (the default is <see langword="false"/>).
 	/// </summary>
 	/// <remarks>
 	/// <para>
-	/// To find out whether the media element is full screen, compare it with <see cref="MediaElementScreenState.FullScreen"/>, and not with
-	/// <see cref="MediaElementScreenState.Default"/>: another value, such as picture-in-picture, can be added later. On iOS and Mac Catalyst it is
-	/// <see cref="MediaElementScreenState.Default"/> while the video plays in picture-in-picture.
+	/// Compare it with <see cref="MediaElementScreenState.FullScreen"/> and <see cref="MediaElementScreenState.PictureInPicture"/>, and not with
+	/// <see cref="MediaElementScreenState.Default"/>: another value can be added later. While picture-in-picture shows, it is
+	/// <see cref="MediaElementScreenState.PictureInPicture"/>, also where the platform still counts the video as full screen.
 	/// </para>
 	/// <para>
-	/// An app can't set this property, and MediaElement has no method that enters or leaves full screen. To react to a change, bind to this
-	/// property or handle <see cref="FullScreenStateChanged"/>.
+	/// An app can't set this property, and MediaElement has no method that enters or leaves full screen or picture-in-picture. To react to a
+	/// change, bind to this property or handle <see cref="FullScreenStateChanged"/>. See <see cref="ShouldAllowPictureInPicture"/> for how
+	/// picture-in-picture starts and ends on each platform.
 	/// </para>
 	/// <para>
 	/// Only the media element's own full screen counts: on Android, the video covers the app's window and the status and navigation bars are
@@ -67,8 +70,13 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// also changes to <see cref="MediaElementScreenState.Default"/> when the media element leaves its window, for example when its page is closed.
 	/// </para>
 	/// <para>
+	/// Picture-in-picture changes it once the platform reports that picture-in-picture has started or ended, never when the user only asks for
+	/// it: a start that the platform refuses or that fails changes nothing. Only the media element's own picture-in-picture counts: a window that
+	/// the app itself put in picture-in-picture or in compact overlay leaves it where it was.
+	/// </para>
+	/// <para>
 	/// It is <see cref="MediaElementScreenState.Default"/> while the media element has no handler. If the handler disconnects while the media
-	/// element is shown full screen, it changes to <see cref="MediaElementScreenState.Default"/> during the disconnect.
+	/// element is shown full screen or in picture-in-picture, it changes to <see cref="MediaElementScreenState.Default"/> during the disconnect.
 	/// </para>
 	/// </remarks>
 	MediaElementScreenState FullScreenState { get; }
@@ -121,6 +129,35 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// Gets or sets whether the player should show the platform playback controls.
 	/// </summary>
 	bool ShouldShowPlaybackControls { get; set; }
+
+	/// <summary>
+	/// Gets or sets whether the user can play the video in picture-in-picture. The default is <see langword="true"/>.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// Only the user starts picture-in-picture, with the picture-in-picture button of the playback controls: AVKit's own button on iOS and Mac
+	/// Catalyst, a button next to the full-screen button on Android and Windows. On iOS and Android it also starts when the user leaves the app
+	/// while the video plays full screen. Both need <see cref="ShouldShowPlaybackControls"/> set to <see langword="true"/>. On Android and Windows
+	/// the button shows only for media with a video (<see cref="MediaWidth"/> and <see cref="MediaHeight"/> above 0). On Android it also hides
+	/// while the user has turned picture-in-picture off for the app in the device's settings.
+	/// </para>
+	/// <para>
+	/// Apps need setup: on Android, <c>SupportsPictureInPicture = true</c> on the <c>[Activity]</c> attribute of MainActivity; on iOS and Mac
+	/// Catalyst, the <c>audio</c> background mode. Without it, picture-in-picture isn't available and <see cref="FullScreenState"/> never becomes
+	/// <see cref="MediaElementScreenState.PictureInPicture"/>. On Windows the app's whole window becomes the picture-in-picture window.
+	/// </para>
+	/// <para>
+	/// Leaving picture-in-picture puts the video back where it was on Android and Windows (on the page or full screen), and on iOS and Mac
+	/// Catalyst where AVKit puts it, on the page. Closing the picture-in-picture window pauses the video and puts it back on the page; on Windows,
+	/// the window's close button does that while picture-in-picture shows, and doesn't close the window.
+	/// </para>
+	/// <para>
+	/// Setting it to <see langword="false"/> hides the button and stops the automatic start, but doesn't end a picture-in-picture that is already
+	/// showing: on Windows the button stays while picture-in-picture shows, so that the user can leave it. On Android, the toolkit's
+	/// picture-in-picture settings replace the activity's own: an app with its own picture-in-picture code sets it to <see langword="false"/>.
+	/// </para>
+	/// </remarks>
+	bool ShouldAllowPictureInPicture { get; set; }
 
 	/// <summary>
 	/// Gets or sets the source of the media to play.

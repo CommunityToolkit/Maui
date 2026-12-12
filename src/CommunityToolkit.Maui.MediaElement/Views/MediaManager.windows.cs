@@ -293,6 +293,11 @@ partial class MediaManager : IDisposable
 		}
 	}
 
+	protected virtual partial void PlatformUpdateShouldAllowPictureInPicture()
+	{
+		// The platform view follows the setting itself (MauiMediaElement.RefreshPictureInPictureButton), with the video size
+	}
+
 	protected virtual partial void PlatformUpdateShouldShowPlaybackControls()
 	{
 		if (Player is null)

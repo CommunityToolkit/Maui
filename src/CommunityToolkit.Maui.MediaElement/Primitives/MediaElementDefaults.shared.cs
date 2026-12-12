@@ -18,6 +18,8 @@ static class MediaElementDefaults
 
 	public const bool ShouldShowPlaybackControls = false;
 
+	public const bool ShouldAllowPictureInPicture = true;
+
 	public const double Speed = 1.0;
 
 	public const double Volume = 1.0;
