@@ -18,6 +18,7 @@ public class ExpanderTransitionTests : BaseViewTest
 	[MemberData(nameof(TickerTimings))]
 	public void ChangeWithTheBehavior_RunsCommandAndRaisesExpandedChangedInsideTheSetter(string tickerTimingName)
 	{
+		// Arrange
 		var dispatchedActions = new Queue<Action>();
 		DispatcherProvider.SetCurrent(new MainThreadQueueingDispatcherProvider(dispatchedActions));
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
@@ -33,24 +34,30 @@ public class ExpanderTransitionTests : BaseViewTest
 		};
 		rig.Expander.ExpandedChanged += (_, e) => raisedChanges.Add(e.IsExpanded);
 
+		// Act
 		rig.Tap();
 
+		// Assert
 		Assert.Equal(1, commandCount);
 		Assert.Equal<bool>([true], raisedChanges);
 		Assert.Equal<bool>([false], isExpandedSeenInsideExpandedChanging);
 		Assert.Equal<ExpanderState>([ExpanderState.Expanding], statesSeenInsideExpandedChanging);
 
+		// Act
 		rig.Tap();
 
+		// Assert
 		Assert.Equal(2, commandCount);
 		Assert.Equal<bool>([true, false], raisedChanges);
 		Assert.Equal<bool>([false, true], isExpandedSeenInsideExpandedChanging);
 		Assert.Equal<ExpanderState>([ExpanderState.Expanding, ExpanderState.Collapsing], statesSeenInsideExpandedChanging);
 		Assert.Empty(dispatchedActions);
 
+		// Act
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.Equal(2, commandCount);
 		Assert.Equal<bool>([true, false], raisedChanges);
 	}
@@ -60,6 +67,7 @@ public class ExpanderTransitionTests : BaseViewTest
 	[InlineData(true)]
 	public void ChangeWhereTheDispatcherRequiresADispatch_WithTheBehavior_ShowsAtOnce(bool isExpandedAtStart)
 	{
+		// Arrange
 		var dispatchedActions = new Queue<Action>();
 		DispatcherProvider.SetCurrent(new QueueingDispatcherProvider(dispatchedActions));
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpandedAtStart);
@@ -68,18 +76,22 @@ public class ExpanderTransitionTests : BaseViewTest
 		rig.Expander.Command = new Command(() => commandCount++);
 		rig.Expander.ExpandedChanged += (_, e) => raisedChanges.Add(e.IsExpanded);
 
+		// Act
 		rig.Expander.IsExpanded = !isExpandedAtStart;
 
+		// Assert
 		Assert.False(rig.ContentGrid.IsInTransition);
 		Assert.Equal(0, rig.FractionChangeCount);
 		Assert.Equal(1, commandCount);
 		Assert.Equal<bool>([!isExpandedAtStart], raisedChanges);
 
+		// Act
 		while (dispatchedActions.TryDequeue(out var action))
 		{
 			action();
 		}
 
+		// Assert
 		Assert.Equal(!isExpandedAtStart, rig.Content.IsVisible);
 		Assert.Equal(!isExpandedAtStart ? expandedHeight : headerHeight, rig.MeasureHeight(), 0.000001);
 	}
@@ -89,6 +101,7 @@ public class ExpanderTransitionTests : BaseViewTest
 	[InlineData(true)]
 	public void ChangeOnAWorkerThreadDuringATransition_CleansUpOnTheUIThread(bool isExpandedAtStart)
 	{
+		// Arrange
 		var dispatchedActions = new ConcurrentQueue<Action>();
 		DispatcherProvider.SetCurrent(new ThreadAwareQueueingDispatcherProvider(dispatchedActions));
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpandedAtStart);
@@ -96,24 +109,33 @@ public class ExpanderTransitionTests : BaseViewTest
 		var raisedChanges = new List<bool>();
 		rig.Expander.Command = new Command(() => commandCount++);
 		rig.Expander.ExpandedChanged += (_, e) => raisedChanges.Add(e.IsExpanded);
+
+		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
+
+		// Assert
 		Assert.True(rig.ContentGrid.IsInTransition);
 
+		// Arrange
 		var layoutWrites = new ConcurrentQueue<string>();
 		rig.ContentGrid.PropertyChanged += (_, e) => layoutWrites.Enqueue(e.PropertyName ?? string.Empty);
 		rig.Content.PropertyChanged += (_, e) => layoutWrites.Enqueue(e.PropertyName ?? string.Empty);
 		var commandCountBeforeTheChange = commandCount;
+
+		// Act
 		raisedChanges.Clear();
 
 		var workerThread = new Thread(() => rig.Expander.IsExpanded = isExpandedAtStart);
 		workerThread.Start();
 		workerThread.Join();
 
+		// Assert
 		Assert.Empty(layoutWrites);
 		Assert.Equal(commandCountBeforeTheChange + 1, commandCount);
 		Assert.Equal<bool>([isExpandedAtStart], raisedChanges);
 
+		// Act
 		while (dispatchedActions.TryDequeue(out var action))
 		{
 			action();
@@ -121,6 +143,7 @@ public class ExpanderTransitionTests : BaseViewTest
 
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.Equal(isExpandedAtStart, rig.Content.IsVisible);
 		Assert.Equal(isExpandedAtStart ? expandedHeight : headerHeight, rig.MeasureHeight(), 0.000001);
 		Assert.Empty(rig.EscapedExceptions);
@@ -131,14 +154,22 @@ public class ExpanderTransitionTests : BaseViewTest
 	[InlineData(true)]
 	public void QueuedCleanupOfAReplacedChange_DoesNotStopTheNewerTransition(bool isExpandedAtStart)
 	{
+		// Arrange
 		var dispatchedActions = new ConcurrentQueue<Action>();
 		DispatcherProvider.SetCurrent(new ThreadAwareQueueingDispatcherProvider(dispatchedActions));
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpandedAtStart);
+
+		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
+
+		// Assert
 		Assert.True(rig.ContentGrid.IsInTransition);
 
+		// Arrange
 		var workerThread = new Thread(() => rig.Expander.IsExpanded = isExpandedAtStart);
+
+		// Act
 		workerThread.Start();
 		workerThread.Join();
 		rig.Tap();
@@ -148,11 +179,14 @@ public class ExpanderTransitionTests : BaseViewTest
 			action();
 		}
 
+		// Assert
 		Assert.True(rig.ContentGrid.IsInTransition);
 
+		// Act
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.Equal(!isExpandedAtStart, rig.Expander.IsExpanded);
 		Assert.Equal(!isExpandedAtStart, rig.Content.IsVisible);
 		Assert.Equal(!isExpandedAtStart ? expandedHeight : headerHeight, rig.MeasureHeight(), 0.000001);
@@ -164,6 +198,7 @@ public class ExpanderTransitionTests : BaseViewTest
 	[InlineData(true)]
 	public void ChangeWithoutAController_SettlesEverythingInsideTheSetter(bool isExpandedAtStart)
 	{
+		// Arrange
 		var dispatchedActions = new Queue<Action>();
 		DispatcherProvider.SetCurrent(new MainThreadQueueingDispatcherProvider(dispatchedActions));
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpandedAtStart, shouldAttachTheBehavior: false);
@@ -172,8 +207,10 @@ public class ExpanderTransitionTests : BaseViewTest
 		rig.Expander.Command = new Command(() => commandCount++);
 		rig.Expander.ExpandedChanged += (_, e) => raisedChanges.Add(e.IsExpanded);
 
+		// Act
 		rig.Expander.IsExpanded = !isExpandedAtStart;
 
+		// Assert
 		Assert.Equal(!isExpandedAtStart, rig.Content.IsVisible);
 		Assert.False(rig.ContentGrid.IsInTransition);
 		Assert.False(rig.ContentGrid.IsSet(Maui.Views.Expander.ExpanderLayout.ShownContentFractionProperty));
@@ -187,15 +224,18 @@ public class ExpanderTransitionTests : BaseViewTest
 	[Fact]
 	public void ControllerThatThrows_EndsInTheNewStateAndReportsTheFault()
 	{
+		// Arrange
 		const string faultMessage = "The controller of ControllerThatThrows_EndsInTheNewStateAndReportsTheFault failed";
 		using var traceCapture = new TraceCapture(faultMessage);
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, shouldAttachTheBehavior: false);
 		rig.Expander.ExpansionController = new ThrowingController(faultMessage);
 
+		// Act
 		rig.Tap();
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.True(rig.Expander.IsExpanded);
 		Assert.True(rig.Content.IsVisible);
 		Assert.False(rig.ContentGrid.IsInTransition);
@@ -209,11 +249,14 @@ public class ExpanderTransitionTests : BaseViewTest
 	[Fact]
 	public void CommandThatThrowsWithoutAController_ReachesTheCodeThatSetIsExpanded()
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, shouldAttachTheBehavior: false);
 		rig.Expander.Command = new Command(static () => throw new InvalidOperationException("The command failed"));
 
+		// Act
 		var exception = Assert.Throws<InvalidOperationException>(() => rig.Expander.IsExpanded = true);
 
+		// Assert
 		Assert.Equal("The command failed", exception.Message);
 		Assert.False(rig.HasPostedWork());
 		Assert.Empty(rig.EscapedExceptions);
@@ -222,19 +265,24 @@ public class ExpanderTransitionTests : BaseViewTest
 	[Fact]
 	public void SecondChange_CancelsTheFirstControllersToken()
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, shouldAttachTheBehavior: false);
 		var controller = new WaitingExpandController();
 		rig.Expander.ExpansionController = controller;
 
+		// Act
 		rig.Tap();
 
+		// Assert
 		Assert.NotNull(controller.ExpandToken);
 		Assert.False(controller.ExpandToken.Value.IsCancellationRequested);
 
+		// Act
 		rig.Tap();
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.True(controller.ExpandToken.Value.IsCancellationRequested);
 		Assert.True(controller.WasTheExpandTokenCancelledWhenTheCollapseStarted);
 		Assert.False(rig.Expander.IsExpanded);
@@ -247,24 +295,30 @@ public class ExpanderTransitionTests : BaseViewTest
 	[Fact]
 	public void TokenOfAFinishedExpand_StaysUncancelledWhenTheNextChangeStarts()
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, shouldAttachTheBehavior: false);
 		var controller = new ManuallyFinishedController(doesTheCancelCallbackThrowIfTheExpandFinished: false);
 		rig.Expander.ExpansionController = controller;
 
+		// Act
 		rig.Tap();
 		controller.FinishTheExpand();
 		rig.PumpUntilTheTransitionEnds();
 
+		// Assert
 		Assert.False(controller.ExpandToken?.IsCancellationRequested);
 
+		// Act
 		rig.Tap();
 
+		// Assert
 		Assert.False(controller.ExpandToken?.IsCancellationRequested);
 	}
 
 	[Fact]
 	public void ControllerWhoseUndisposedCancelCallbackCompletesItsSource_DoesNotThrowFromTheNextTap()
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, shouldAttachTheBehavior: false);
 		var controller = new ManuallyFinishedController(doesTheCancelCallbackThrowIfTheExpandFinished: true);
 		rig.Expander.ExpansionController = controller;
@@ -273,12 +327,14 @@ public class ExpanderTransitionTests : BaseViewTest
 		rig.Expander.ExpandedChanged += (_, e) => raisedChanges.Add(e.IsExpanded);
 		rig.Expander.Command = new Command(() => commandCount++);
 
+		// Act
 		rig.Tap();
 		controller.FinishTheExpand();
 		rig.PumpUntilTheTransitionEnds();
 
 		var exception = Record.Exception(rig.Tap);
 
+		// Assert
 		Assert.Null(exception);
 		Assert.False(rig.Expander.IsExpanded);
 		Assert.Equal<bool>([true, false], raisedChanges);
@@ -288,27 +344,35 @@ public class ExpanderTransitionTests : BaseViewTest
 	[Fact]
 	public void TapWithoutAController_ResizesInsideEachTapWithoutPumping()
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, shouldAttachTheBehavior: false);
 
+		// Act
 		rig.Expander.HandleHeaderTap(new TappedEventArgs(null));
 
+		// Assert
 		Assert.Equal(1, rig.Expander.ItemsViewResizeCount);
 
+		// Act
 		rig.Expander.HandleHeaderTap(new TappedEventArgs(null));
 
+		// Assert
 		Assert.Equal(2, rig.Expander.ItemsViewResizeCount);
 	}
 
 	[Fact]
 	public void ChangeWithoutAController_RunsTheCommandBeforeRaisingExpandedChanged()
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, shouldAttachTheBehavior: false);
 		var order = new List<string>();
 		rig.Expander.Command = new Command(() => order.Add("Command"));
 		rig.Expander.ExpandedChanged += (_, _) => order.Add("ExpandedChanged");
 
+		// Act
 		rig.Expander.IsExpanded = true;
 
+		// Assert
 		Assert.Equal<string>(["Command", "ExpandedChanged"], order);
 	}
 
@@ -316,21 +380,29 @@ public class ExpanderTransitionTests : BaseViewTest
 	[MemberData(nameof(TickerTimings))]
 	public void TwoTapsDuringATransition_ResizeOnceAfterTheLastTransition(string tickerTimingName)
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
+
+		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
 		rig.Tap();
 		rig.PumpFrames(3);
 
+		// Assert
 		Assert.Equal(0, rig.Expander.ItemsViewResizeCount);
 
+		// Act
 		rig.PumpUntil(() => rig.Expander.ItemsViewResizeCount > 0);
 
+		// Assert
 		Assert.False(rig.ContentGrid.IsInTransition);
 		Assert.False(rig.Expander.IsExpanded);
 
+		// Act
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.Equal(1, rig.Expander.ItemsViewResizeCount);
 	}
 
@@ -338,20 +410,28 @@ public class ExpanderTransitionTests : BaseViewTest
 	[MemberData(nameof(TickerTimings))]
 	public void AnimatedExpandThenAnInstantCollapse_ResizesOnceForTheInstantCollapse(string tickerTimingName)
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
 		rig.Behavior!.CollapsingLength = 0;
 
+		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
+
+		// Assert
 		Assert.True(rig.ContentGrid.IsInTransition);
 
+		// Act
 		rig.Tap();
 
+		// Assert
 		Assert.False(rig.Expander.IsExpanded);
 		Assert.Equal(1, rig.Expander.ItemsViewResizeCount);
 
+		// Act
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.Equal(1, rig.Expander.ItemsViewResizeCount);
 		Assert.Empty(rig.EscapedExceptions);
 	}
@@ -360,20 +440,28 @@ public class ExpanderTransitionTests : BaseViewTest
 	[MemberData(nameof(TickerTimings))]
 	public void AnimatedCollapseThenAnInstantExpand_ResizesOnceForTheInstantExpand(string tickerTimingName)
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), isExpanded: true);
 		rig.Behavior!.ExpandingLength = 0;
 
+		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
+
+		// Assert
 		Assert.True(rig.ContentGrid.IsInTransition);
 
+		// Act
 		rig.Tap();
 
+		// Assert
 		Assert.True(rig.Expander.IsExpanded);
 		Assert.Equal(1, rig.Expander.ItemsViewResizeCount);
 
+		// Act
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.Equal(1, rig.Expander.ItemsViewResizeCount);
 		Assert.Empty(rig.EscapedExceptions);
 	}
@@ -382,21 +470,29 @@ public class ExpanderTransitionTests : BaseViewTest
 	[MemberData(nameof(TickerTimings))]
 	public void TapThenABindingChange_ResizesAfterTheBindingsTransition(string tickerTimingName)
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
+
+		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
 		rig.Expander.IsExpanded = false;
 		rig.PumpFrames(2);
 
+		// Assert
 		Assert.Equal(0, rig.Expander.ItemsViewResizeCount);
 
+		// Act
 		rig.PumpUntil(() => rig.Expander.ItemsViewResizeCount > 0);
 
+		// Assert
 		Assert.False(rig.ContentGrid.IsInTransition);
 		Assert.False(rig.Content.IsVisible);
 
+		// Act
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.Equal(1, rig.Expander.ItemsViewResizeCount);
 	}
 
@@ -405,22 +501,28 @@ public class ExpanderTransitionTests : BaseViewTest
 	[InlineData(true)]
 	public void CustomController_GetsTheWholeContentForTheWholeChange(bool isExpandedAtStart)
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpandedAtStart, shouldAttachTheBehavior: false);
 		var controller = new SnapshotController(rig);
 		rig.Expander.ExpansionController = controller;
 
+		// Act
 		rig.Tap();
 
 		var snapshot = Assert.Single(controller.Snapshots);
+
+		// Assert
 		Assert.False(snapshot.IsFractionSet);
 		Assert.Equal(expandedHeight, snapshot.Height, 0.000001);
 		Assert.True(snapshot.IsContentVisible);
 		Assert.True(snapshot.IsClipped);
 		Assert.Equal(isExpandedAtStart ? nameof(IExpansionController.CollapseContentAsync) : nameof(IExpansionController.ExpandContentAsync), snapshot.MethodName);
 
+		// Act
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.Equal(!isExpandedAtStart, rig.Content.IsVisible);
 		Assert.False(rig.ContentGrid.IsInTransition);
 		Assert.Equal(!isExpandedAtStart ? expandedHeight : headerHeight, rig.MeasureHeight(), 0.000001);
@@ -432,22 +534,34 @@ public class ExpanderTransitionTests : BaseViewTest
 	[InlineData(true)]
 	public void ControllerReplacedDuringTheBehaviorsAnimation_GetsTheWholeContent(bool isExpandedAtStart)
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpandedAtStart);
+
+		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
+
+		// Assert
 		Assert.InRange(rig.ContentGrid.ShownContentFraction, 0.01, 0.99);
 
+		// Arrange
 		var controller = new SnapshotController(rig);
 		rig.Expander.ExpansionController = controller;
+
+		// Act
 		rig.Tap();
 
 		var snapshot = Assert.Single(controller.Snapshots);
+
+		// Assert
 		Assert.False(snapshot.IsFractionSet);
 		Assert.Equal(expandedHeight, snapshot.Height, 0.000001);
 
+		// Act
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.Equal(isExpandedAtStart ? expandedHeight : headerHeight, rig.MeasureHeight(), 0.000001);
 		Assert.Empty(rig.EscapedExceptions);
 	}

@@ -56,6 +56,7 @@ public partial class ExpanderAnimationBehaviorTests
 	[Fact]
 	public async Task TwoTapsMidRunInAListViewReloadTheTableOnceAfterTheLastTransition()
 	{
+		// Arrange
 		SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<ListView, ExpanderTests.ReloadCountingListViewHandler>()));
 		var rig = CreateRig(CreateExpander());
 		var expander = rig.Expander;
@@ -65,6 +66,7 @@ public partial class ExpanderAnimationBehaviorTests
 		{
 			var table = CreateHandler<ExpanderTests.ReloadCountingListViewHandler>(listView).PlatformView;
 
+			// Act
 			// The Expander walks up its parents to the ListView that a row would sit in. The table here has no rows, so the Expander is hosted on screen and only its parent is the ListView
 			expander.Parent = listView;
 
@@ -76,12 +78,18 @@ public partial class ExpanderAnimationBehaviorTests
 				reloadCountAtTheSecondTap = table.ReloadCount;
 				sampleCountBeforeTheSecondTap = sampler.Samples.Count;
 				Tap(expander);
+
+				// Assert
 				AotSafeAssert.Equal(reloadCountAtTheSecondTap, table.ReloadCount);
 			});
+
+			// Act
 			await runTask.WaitAsync(waitTimeout);
 
 			// A table reloaded mid-run sizes the row at a height the Expander is about to leave
 			var samplesOfTheLastTransition = sampler.Samples.Skip(sampleCountBeforeTheSecondTap).Where(static sample => sample.IsInTransition).ToList();
+
+			// Assert
 			AotSafeAssert.NotEmpty(samplesOfTheLastTransition);
 
 			foreach (var sample in samplesOfTheLastTransition)
@@ -90,7 +98,11 @@ public partial class ExpanderAnimationBehaviorTests
 			}
 
 			await AssertionExtensions.AssertEventually(() => table.ReloadCount == reloadCountAtTheSecondTap + 1, timeout: layoutTimeout, message: $"The table was reloaded {table.ReloadCount - reloadCountAtTheSecondTap} times after the last transition instead of once.");
+
+			// Act
 			await WaitForTickerFramesAsync(GetGrid(expander));
+
+			// Assert
 			AotSafeAssert.Equal(reloadCountAtTheSecondTap + 1, table.ReloadCount);
 		});
 	}

@@ -202,6 +202,7 @@ public class ExpanderTests : BaseViewTest
 	[Fact]
 	public void ExpandWithAController_CallsExpandContentAsyncBetweenExpandedChangingAndExpandedChanged()
 	{
+		// Arrange
 		var expander = new Maui.Views.Expander();
 		StringBuilder callOrder = new();
 		expander.ExpandedChanging += (_, _) => callOrder.Append("changing,");
@@ -212,23 +213,31 @@ public class ExpanderTests : BaseViewTest
 		expander.ExpansionController = controller;
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
+
+		// Act
 		LayOut(expander);
 
 		expander.IsExpanded = true;
 
+		// Assert
 		Assert.Equal("changing,expandContentCalled,changed,", callOrder.ToString());
 	}
 
 	[Fact]
 	public void ExpandWithAController_CallsOnlyExpandContentAsync()
 	{
+		// Arrange
 		var expander = new Maui.Views.Expander();
 		var controller = new MockExpansionController();
 		expander.ExpansionController = controller;
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
+
+		// Act
 		LayOut(expander);
 		expander.IsExpanded = true;
+
+		// Assert
 		Assert.Equal(1, controller.ExpandContentCallCount);
 		Assert.Equal(0, controller.CollapseContentCallCount);
 	}
@@ -236,13 +245,18 @@ public class ExpanderTests : BaseViewTest
 	[Fact]
 	public void CollapseWithAController_CallsOnlyCollapseContentAsync()
 	{
+		// Arrange
 		var expander = new Maui.Views.Expander { IsExpanded = true };
 		var controller = new MockExpansionController();
 		expander.ExpansionController = controller;
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
+
+		// Act
 		LayOut(expander);
 		expander.IsExpanded = false;
+
+		// Assert
 		Assert.Equal(0, controller.ExpandContentCallCount);
 		Assert.Equal(1, controller.CollapseContentCallCount);
 	}
@@ -250,15 +264,19 @@ public class ExpanderTests : BaseViewTest
 	[Fact]
 	public void ExpandWithoutAController_ShowsTheWholeContentAtOnce()
 	{
+		// Arrange
 		var expander = new Maui.Views.Expander();
 		var expandedChanges = new List<bool>();
 		expander.ExpandedChanged += (_, e) => expandedChanges.Add(e.IsExpanded);
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
 
+		// Act
 		expander.IsExpanded = true;
 
 		var element = Assert.IsType<VisualElement>(expander.Content, exactMatch: false);
+
+		// Assert
 		Assert.True(element.IsVisible);
 		Assert.Equal<bool>([true], expandedChanges);
 		AssertTheGridIsAtRest(expander);
@@ -267,7 +285,10 @@ public class ExpanderTests : BaseViewTest
 	[Fact]
 	public void CollapseWithoutAController_HidesTheContentAtOnce()
 	{
+		// Arrange
 		var expander = new Maui.Views.Expander();
+
+		// Act
 		expander.IsExpanded = true;
 		var expandedChanges = new List<bool>();
 		expander.ExpandedChanged += (_, e) => expandedChanges.Add(e.IsExpanded);
@@ -277,6 +298,8 @@ public class ExpanderTests : BaseViewTest
 		expander.IsExpanded = false;
 
 		var element = Assert.IsType<VisualElement>(expander.Content, exactMatch: false);
+
+		// Assert
 		Assert.False(element.IsVisible);
 		Assert.Equal<bool>([false], expandedChanges);
 		AssertTheGridIsAtRest(expander);
@@ -285,12 +308,17 @@ public class ExpanderTests : BaseViewTest
 	[Fact]
 	public void ExpandBeforeTheContentIsSet_ShowsTheWholeContentAtOnce()
 	{
+		// Arrange
 		var expander = new Maui.Views.Expander();
+
+		// Act
 		expander.IsExpanded = true;
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
 
 		var element = Assert.IsType<VisualElement>(expander.Content, exactMatch: false);
+
+		// Assert
 		Assert.True(element.IsVisible);
 		AssertTheGridIsAtRest(expander);
 	}
@@ -298,9 +326,14 @@ public class ExpanderTests : BaseViewTest
 	[Fact]
 	public void AttachingAnimationBehaviorSetsExpansionController()
 	{
+		// Arrange
 		var expander = new Maui.Views.Expander();
 		var behavior = new ExpanderAnimationBehavior();
+
+		// Act
 		expander.Behaviors.Add(behavior);
+
+		// Assert
 		Assert.Same(behavior, Assert.Single(expander.Behaviors));
 		Assert.Same(behavior, expander.ExpansionController);
 	}
@@ -360,6 +393,7 @@ public class ExpanderTests : BaseViewTest
 	[InlineData(false)]
 	public void ExpandedChangedIsExpandedPassedWithEvent_WhenTheDispatcherQueuesItsActions(bool expectedIsExpanded)
 	{
+		// Act
 		var dispatchedActions = UseAMainThreadQueueingDispatcherAndGetItsQueue();
 		var expander = new Maui.Views.Expander();
 		bool? isExpanded = null;
@@ -367,6 +401,7 @@ public class ExpanderTests : BaseViewTest
 
 		((IExpander)expander).ExpandedChanged(expectedIsExpanded);
 
+		// Assert
 		Assert.Equal(expectedIsExpanded, isExpanded);
 		Assert.Empty(dispatchedActions);
 	}
@@ -376,6 +411,7 @@ public class ExpanderTests : BaseViewTest
 	[InlineData(false)]
 	public void ExpandedChangedCommandExecutedWithParams_WhenTheDispatcherQueuesItsActions(bool expectedIsExpanded)
 	{
+		// Act
 		var dispatchedActions = UseAMainThreadQueueingDispatcherAndGetItsQueue();
 		var expander = new Maui.Views.Expander();
 		bool? isExpanded = null;
@@ -384,6 +420,7 @@ public class ExpanderTests : BaseViewTest
 
 		((IExpander)expander).ExpandedChanged(expectedIsExpanded);
 
+		// Assert
 		Assert.Equal(expectedIsExpanded, isExpanded);
 		Assert.Empty(dispatchedActions);
 	}
@@ -391,6 +428,7 @@ public class ExpanderTests : BaseViewTest
 	[Fact]
 	public void SetIsExpandedFromHeaderTapsTheHeaderOnlyWhenTheStateChanges_WhenTheDispatcherQueuesItsActions()
 	{
+		// Act
 		var dispatchedActions = UseAMainThreadQueueingDispatcherAndGetItsQueue();
 		var expander = new Maui.Views.Expander { Header = new MockView(), Content = new MockView() };
 		var handleHeaderTappedCount = 0;
@@ -402,6 +440,7 @@ public class ExpanderTests : BaseViewTest
 		expander.SetIsExpandedFromHeader(true, new TappedEventArgs(null));
 		expander.SetIsExpandedFromHeader(false, new TappedEventArgs(null));
 
+		// Assert
 		Assert.Equal(2, handleHeaderTappedCount);
 		Assert.Equal<bool>([true, false], expandedChanges);
 		Assert.Empty(dispatchedActions);

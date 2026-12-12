@@ -16,8 +16,11 @@ public class ExpanderLayoutTests : BaseViewTest
 	[InlineData(ExpandDirection.Up)]
 	public void AtRest_MeasuresAndArrangesLikeAGrid(ExpandDirection direction)
 	{
+		// Arrange
 		var rig = CreateRig(direction);
 		rig.Content.Margin = new Thickness(4);
+
+		// Act
 		ConfigureSpacing(rig.ContentGrid);
 		var stockHeader = new FixedHeightView(headerHeight);
 		var stockContent = new FixedHeightView(contentHeight) { Margin = new Thickness(4) };
@@ -27,6 +30,7 @@ public class ExpanderLayoutTests : BaseViewTest
 		var size = MeasureAndArrange(rig.ContentGrid, null);
 		var stockSize = MeasureAndArrange(stockGrid, null);
 
+		// Assert
 		Assert.Equal(178, size.Height, precision);
 		Assert.Equal(stockSize, size);
 		Assert.Equal(stockHeader.Frame, rig.Header.Frame);
@@ -41,24 +45,32 @@ public class ExpanderLayoutTests : BaseViewTest
 	[InlineData(1, 150)]
 	public void DuringATransition_MeasuresTheHeaderPlusTheShownPartOfTheContent(double fraction, double expectedHeight)
 	{
+		// Arrange
 		var rig = CreateRig(ExpandDirection.Down);
+
+		// Act
 		rig.ContentGrid.StartTransition();
 		rig.ContentGrid.ShownContentFraction = fraction;
 
 		var size = Measure(rig.ContentGrid);
 
+		// Assert
 		Assert.Equal(expectedHeight, size.Height, precision);
 	}
 
 	[Fact]
 	public void DirectionDown_KeepsTheHeaderAtTheTopAndTheContentAtFullHeight()
 	{
+		// Arrange
 		var rig = CreateRig(ExpandDirection.Down);
+
+		// Act
 		rig.ContentGrid.StartTransition();
 		rig.ContentGrid.ShownContentFraction = 0.5;
 
 		var size = MeasureAndArrange(rig.ContentGrid, null);
 
+		// Assert
 		Assert.Equal(90, size.Height, precision);
 		Assert.Equal(new Rect(0, 0, width, headerHeight), rig.Header.Frame);
 		Assert.Equal(new Rect(0, headerHeight, width, contentHeight), rig.Content.Frame);
@@ -70,12 +82,16 @@ public class ExpanderLayoutTests : BaseViewTest
 	[InlineData(0.5, 30d, 0, -120)]
 	public void DirectionUp_KeepsTheHeaderAtTheBottomEdge(double fraction, double? arrangedHeight, double expectedHeaderTop, double expectedContentTop)
 	{
+		// Arrange
 		var rig = CreateRig(ExpandDirection.Up);
+
+		// Act
 		rig.ContentGrid.StartTransition();
 		rig.ContentGrid.ShownContentFraction = fraction;
 
 		MeasureAndArrange(rig.ContentGrid, arrangedHeight);
 
+		// Assert
 		Assert.Equal(new Rect(0, expectedHeaderTop, width, headerHeight), rig.Header.Frame);
 		Assert.Equal(new Rect(0, expectedContentTop, width, contentHeight), rig.Content.Frame);
 	}
@@ -85,14 +101,21 @@ public class ExpanderLayoutTests : BaseViewTest
 	[InlineData(ExpandDirection.Up)]
 	public void CollapsedContent_IsLeftOutWhateverTheFraction(ExpandDirection direction)
 	{
+		// Arrange
 		var rig = CreateRig(direction);
+
+		// Act
+		// Assert
 		Assert.Equal(150, Measure(rig.ContentGrid).Height, precision);
+
+		// Act
 		rig.ContentGrid.StartTransition();
 		rig.Content.IsVisible = false;
 		rig.ContentGrid.ShownContentFraction = 0.5;
 
 		var size = Measure(rig.ContentGrid);
 
+		// Assert
 		Assert.Equal(headerHeight, size.Height, precision);
 	}
 
@@ -101,12 +124,16 @@ public class ExpanderLayoutTests : BaseViewTest
 	[InlineData(ExpandDirection.Up)]
 	public void FractionBelowZero_KeepsTheHeadersRow(ExpandDirection direction)
 	{
+		// Arrange
 		var rig = CreateRig(direction);
+
+		// Act
 		rig.ContentGrid.StartTransition();
 		rig.ContentGrid.ShownContentFraction = -0.2;
 
 		var size = MeasureAndArrange(rig.ContentGrid, null);
 
+		// Assert
 		Assert.Equal(headerHeight, size.Height, precision);
 		Assert.InRange(rig.Header.Frame.Top, -precision, precision);
 		Assert.InRange(rig.Header.Frame.Bottom, headerHeight - precision, headerHeight + precision);
@@ -117,12 +144,16 @@ public class ExpanderLayoutTests : BaseViewTest
 	[InlineData(ExpandDirection.Up, 174, 144, 24)]
 	public void FractionAboveOne_GrowsPastTheContentWithTheHeaderInside(ExpandDirection direction, double expectedHeight, double expectedHeaderTop, double expectedContentTop)
 	{
+		// Arrange
 		var rig = CreateRig(direction);
+
+		// Act
 		rig.ContentGrid.StartTransition();
 		rig.ContentGrid.ShownContentFraction = 1.2;
 
 		var size = MeasureAndArrange(rig.ContentGrid, null);
 
+		// Assert
 		Assert.Equal(expectedHeight, size.Height, precision);
 		Assert.Equal(expectedHeaderTop, rig.Header.Frame.Top, precision);
 		Assert.Equal(expectedContentTop, rig.Content.Frame.Top, precision);
@@ -131,7 +162,10 @@ public class ExpanderLayoutTests : BaseViewTest
 	[Fact]
 	public void FractionChange_InvalidatesTheMeasureOfTheLayoutAndTheExpander()
 	{
+		// Arrange
 		var rig = CreateRig(ExpandDirection.Down);
+
+		// Act
 		rig.ContentGrid.StartTransition();
 		var layoutInvalidations = 0;
 		var expanderInvalidations = 0;
@@ -140,6 +174,7 @@ public class ExpanderLayoutTests : BaseViewTest
 
 		rig.ContentGrid.ShownContentFraction = 0.5;
 
+		// Assert
 		Assert.Equal(1, layoutInvalidations);
 		Assert.Equal(1, expanderInvalidations);
 	}
@@ -147,12 +182,15 @@ public class ExpanderLayoutTests : BaseViewTest
 	[Fact]
 	public void EndTransition_WithoutATransition_ChangesNothingAndAsksForNoMeasure()
 	{
+		// Arrange
 		var rig = CreateRig(ExpandDirection.Down);
 		var layoutInvalidations = 0;
 		rig.ContentGrid.MeasureInvalidated += (_, _) => layoutInvalidations++;
 
+		// Act
 		rig.ContentGrid.EndTransition();
 
+		// Assert
 		AssertTheLayoutIsAtRest(rig.ContentGrid);
 		Assert.Equal(0, layoutInvalidations);
 	}
@@ -162,7 +200,10 @@ public class ExpanderLayoutTests : BaseViewTest
 	[InlineData(ExpandDirection.Up)]
 	public void TogglingWithoutAController_NeverTouchesTheLayoutsValuesAndInvalidatesLikeAStockGrid(ExpandDirection direction)
 	{
+		// Arrange
 		var rig = CreateRig(direction);
+
+		// Act
 		rig.Expander.IsExpanded = false;
 		var stockHeader = new FixedHeightView(headerHeight);
 		var stockContent = new FixedHeightView(contentHeight) { IsVisible = false };
@@ -172,6 +213,7 @@ public class ExpanderLayoutTests : BaseViewTest
 		rig.ContentGrid.MeasureInvalidated += (_, _) => layoutInvalidations++;
 		stockGrid.MeasureInvalidated += (_, _) => stockGridInvalidations++;
 
+		// Assert
 		for (var toggle = 0; toggle < 10; toggle++)
 		{
 			rig.Expander.IsExpanded = !rig.Expander.IsExpanded;
@@ -187,14 +229,20 @@ public class ExpanderLayoutTests : BaseViewTest
 	[Fact]
 	public void TransitionValues_AreClearedSoThatTheDefaultsApplyAgain()
 	{
+		// Arrange
 		var rig = CreateRig(ExpandDirection.Down);
+
+		// Act
 		rig.ContentGrid.StartTransition();
 		rig.ContentGrid.ShownContentFraction = 0.5;
 
+		// Assert
 		AssertTheTransitionValues(rig.ContentGrid);
 
+		// Act
 		rig.ContentGrid.EndTransition();
 
+		// Assert
 		AssertTheLayoutIsAtRest(rig.ContentGrid);
 		Assert.Equal(LayoutOptions.Fill, rig.ContentGrid.VerticalOptions);
 		Assert.False(rig.ContentGrid.IsClippedToBounds);
@@ -204,6 +252,7 @@ public class ExpanderLayoutTests : BaseViewTest
 	[Fact]
 	public void TransitionValues_AreClearedSoThatAGridStyleForDerivedTypesAppliesAgain()
 	{
+		// Act
 		Application.Current!.Resources.Add(new Style(typeof(Grid))
 		{
 			ApplyToDerivedTypes = true,
@@ -217,10 +266,14 @@ public class ExpanderLayoutTests : BaseViewTest
 		Application.Current.Windows[0].Page = new ContentPage { Content = rig.Expander };
 
 		rig.ContentGrid.StartTransition();
+
+		// Assert
 		AssertTheTransitionValues(rig.ContentGrid);
 
+		// Act
 		rig.ContentGrid.EndTransition();
 
+		// Assert
 		Assert.False(rig.ContentGrid.IsInTransition);
 		Assert.False(rig.ContentGrid.IsSet(Maui.Views.Expander.ExpanderLayout.ShownContentFractionProperty));
 		Assert.Equal(LayoutOptions.End, rig.ContentGrid.VerticalOptions);
@@ -230,12 +283,23 @@ public class ExpanderLayoutTests : BaseViewTest
 	[Fact]
 	public void HeaderAndContent_AreChildrenOfTheExpandersOwnGrid()
 	{
+		// Arrange
 		var rig = CreateRig(ExpandDirection.Down);
 
+		// Act
+		// Assert
 		AssertTheGridHolds(rig, rig.Content);
+
+		// Act
 		rig.ContentGrid.StartTransition();
+
+		// Assert
 		AssertTheGridHolds(rig, rig.Content);
+
+		// Act
 		rig.ContentGrid.EndTransition();
+
+		// Assert
 		AssertTheGridHolds(rig, rig.Content);
 	}
 
@@ -246,11 +310,15 @@ public class ExpanderLayoutTests : BaseViewTest
 	[InlineData(ExpandDirection.Up, true)]
 	public void ContentSwappedAToBToA_KeepsOneAInTheGrid(ExpandDirection direction, bool isExpanded)
 	{
+		// Arrange
 		var rig = CreateRig(direction);
+
+		// Act
 		rig.Expander.IsExpanded = isExpanded;
 		var contentA = rig.Content;
 		var contentB = new FixedHeightView(contentHeight);
 
+		// Assert
 		for (var pass = 0; pass < 2; pass++)
 		{
 			rig.Expander.Content = contentB;
@@ -264,9 +332,11 @@ public class ExpanderLayoutTests : BaseViewTest
 			rig.ContentGrid.StartTransition();
 		}
 
+		// Act
 		rig.Expander.Content = contentB;
 		rig.Expander.Content = contentA;
 
+		// Assert
 		AssertTheGridHolds(rig, contentA);
 		Assert.Null(contentB.Parent);
 	}
@@ -274,10 +344,13 @@ public class ExpanderLayoutTests : BaseViewTest
 	[Fact]
 	public void ContentSetToNull_RemovesTheOldContentFromTheGrid()
 	{
+		// Arrange
 		var rig = CreateRig(ExpandDirection.Down);
 
+		// Act
 		rig.Expander.SetValue(Maui.Views.Expander.ContentProperty, null);
 
+		// Assert
 		Assert.Null(rig.Content.Parent);
 		Assert.Same(rig.Header, Assert.Single(rig.ContentGrid.Children));
 	}

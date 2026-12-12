@@ -9,6 +9,7 @@ public partial class ExpanderAnimationBehaviorTests
 	[Fact]
 	public async Task IsExpandedSetOnAWorkerThreadAfterLayoutShowsTheStateAtOnce()
 	{
+		// Arrange
 		SetupBuilder();
 		var rig = CreateRig(CreateExpander());
 		var expander = rig.Expander;
@@ -17,8 +18,10 @@ public partial class ExpanderAnimationBehaviorTests
 		{
 			using var sampler = new FractionSampler<double>(expander, static () => 0);
 
+			// Act
 			await Task.Run(() => expander.IsExpanded = true);
 
+			// Assert
 			Assert.False(IsInTransition(expander), "A transition started on a worker thread.");
 			AotSafeAssert.Equal(0, sampler.Samples.Count);
 			await WaitForPlatformHeightAsync(expander, expandedHeight);
@@ -31,6 +34,7 @@ public partial class ExpanderAnimationBehaviorTests
 	[Fact]
 	public async Task IsExpandedSetOnAWorkerThreadMidRunShowsTheStateAtOnce()
 	{
+		// Arrange
 		SetupBuilder();
 		var rig = CreateRig(CreateExpander());
 		var expander = rig.Expander;
@@ -42,6 +46,7 @@ public partial class ExpanderAnimationBehaviorTests
 
 			var runTask = await StartTransitionAndActMidRunAsync(expander, () =>
 			{
+				// Act
 				var workerTask = Task.Run(() => expander.IsExpanded = false);
 
 				try
@@ -55,6 +60,7 @@ public partial class ExpanderAnimationBehaviorTests
 			});
 			await runTask.WaitAsync(waitTimeout);
 
+			// Assert
 			Assert.True(exceptionFromTheWorkerThread is null, $"Setting IsExpanded on a worker thread mid-run threw {exceptionFromTheWorkerThread}.");
 			Assert.True(didTheWorkerFinish, "Setting IsExpanded on a worker thread mid-run did not finish in time.");
 			await WaitForPlatformHeightAsync(expander, headerHeight);

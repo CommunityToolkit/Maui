@@ -9,21 +9,28 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 	[Fact]
 	public void AnimatedCollapse_KeepsTheContentVisibleUntilItEndsAndLeavesNoValueOfItsOwn()
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpanded: true);
 
+		// Act
 		rig.Tap();
 
+		// Assert
 		Assert.False(rig.Expander.IsExpanded);
 		Assert.True(rig.ContentGrid.IsInTransition);
 		Assert.True(rig.Content.IsVisible);
 
+		// Act
 		rig.PumpFrames(3);
 
+		// Assert
 		Assert.True(rig.Content.IsVisible);
 
+		// Act
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.False(rig.Content.IsVisible);
 		AssertTheBindingDecidesTheVisibility(rig);
 	}
@@ -31,18 +38,24 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 	[Fact]
 	public void AnimatedCollapse_ReplacedByAnExpandMidRun_EndsExpandedWithNoValueOfItsOwn()
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpanded: true);
+
+		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
 
 		rig.Tap();
 
+		// Assert
 		Assert.True(rig.Expander.IsExpanded);
 		Assert.True(rig.Content.IsVisible);
 
+		// Act
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.True(rig.Content.IsVisible);
 		AssertTheBindingDecidesTheVisibility(rig);
 	}
@@ -50,7 +63,10 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 	[Fact]
 	public void AnimatedCollapse_ReplacedByAnotherCollapseAfterAnExpand_EndsCollapsedWithNoValueOfItsOwn()
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpanded: true);
+
+		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
 		rig.Tap();
@@ -58,11 +74,14 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 
 		rig.Tap();
 
+		// Assert
 		Assert.True(rig.Content.IsVisible);
 
+		// Act
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.False(rig.Content.IsVisible);
 		AssertTheBindingDecidesTheVisibility(rig);
 	}
@@ -70,18 +89,23 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 	[Fact]
 	public void AnimatedCollapse_CancelledByTheNextChange_LeavesNoValueOfItsOwn()
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpanded: true, shouldAttachTheBehavior: false);
 		var controller = new WaitingCollapseController();
 		rig.Expander.ExpansionController = controller;
 
+		// Act
 		rig.Tap();
 
+		// Assert
 		Assert.True(rig.Content.IsVisible);
 		Assert.False(controller.CollapseToken?.IsCancellationRequested);
 
+		// Act
 		rig.Expander.ExpansionController = null;
 		rig.Expander.IsExpanded = true;
 
+		// Assert
 		Assert.True(controller.CollapseToken?.IsCancellationRequested);
 		Assert.True(rig.Content.IsVisible);
 		AssertTheBindingDecidesTheVisibility(rig);
@@ -90,16 +114,21 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 	[Fact]
 	public void AnimatedCollapse_WhoseControllerThrows_EndsCollapsedWithNoValueOfItsOwn()
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpanded: true, shouldAttachTheBehavior: false);
 		rig.Expander.ExpansionController = new ThrowingCollapseController();
 
+		// Act
 		rig.Tap();
 
+		// Assert
 		Assert.True(rig.Content.IsVisible);
 
+		// Act
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.False(rig.Content.IsVisible);
 		AssertTheBindingDecidesTheVisibility(rig);
 	}
@@ -107,12 +136,16 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 	[Fact]
 	public void AnimatedCollapse_ReplacedByARebind_LeavesNoValueOfItsOwn()
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpanded: true);
+
+		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
 
 		rig.Expander.BindingContext = new object();
 
+		// Assert
 		Assert.False(rig.ContentGrid.IsInTransition);
 		Assert.False(rig.Content.IsVisible);
 		AssertTheBindingDecidesTheVisibility(rig);
@@ -121,30 +154,40 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 	[Fact]
 	public void AnimatedCollapse_WhenTheContentIsReplacedMidRun_LeavesNoValueOnTheOldContent()
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpanded: true);
+
+		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
 
 		var replacementContent = new FixedHeightView(ExpanderFrameRig.ContentHeight);
 		rig.Expander.Content = replacementContent;
 
+		// Assert
 		Assert.False(rig.Content.IsVisible);
 
+		// Act
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.False(replacementContent.IsVisible);
 		Assert.False(rig.Content.IsVisible);
 
+		// Act
 		rig.Expander.ExpansionController = null;
 		rig.Expander.IsExpanded = true;
 
+		// Assert
 		// As on main, the old Content stays bound to the Expander. The held value would have kept it visible after the next collapse
 		Assert.True(replacementContent.IsVisible);
 		Assert.True(rig.Content.IsVisible);
 
+		// Act
 		rig.Expander.IsExpanded = false;
 
+		// Assert
 		Assert.False(replacementContent.IsVisible);
 		Assert.False(rig.Content.IsVisible);
 	}
@@ -156,12 +199,15 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 	[InlineData(true, 0u)]
 	public void AnimatedCollapse_OfContentWithTheAppsOwnVisibility_KeepsTheAppsValue(bool localIsVisible, uint length)
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpanded: true);
 		rig.Behavior!.CollapsingLength = length;
 		rig.Behavior.ExpandingLength = length;
 
+		// Act
 		rig.Content.IsVisible = localIsVisible;
 
+		// Assert
 		for (var toggle = 0; toggle < 4; toggle++)
 		{
 			rig.Tap();
@@ -173,28 +219,36 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 
 		Assert.All(rig.Frames, frame => Assert.Equal(localIsVisible, frame.IsContentVisible));
 
+		// Act
 		rig.Content.ClearValue(VisualElement.IsVisibleProperty);
 
+		// Assert
 		Assert.Equal(rig.Expander.IsExpanded, rig.Content.IsVisible);
 	}
 
 	[Fact]
 	public void AnimatedCollapse_OfContentHiddenByTheAppsOwnBinding_KeepsItHidden()
 	{
+		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpanded: true);
 		var viewModel = new ExpanderContentVisibilityTests.VisibilityViewModel();
 		rig.Content.BindingContext = viewModel;
+
+		// Act
 		rig.Content.SetBinding(VisualElement.IsVisibleProperty, static (ExpanderContentVisibilityTests.VisibilityViewModel x) => x.IsShown);
 
 		rig.Tap();
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.NotEmpty(rig.Frames);
 		Assert.All(rig.Frames, static frame => Assert.False(frame.IsContentVisible));
 
+		// Act
 		viewModel.IsShown = true;
 
+		// Assert
 		Assert.True(rig.Content.IsVisible);
 	}
 

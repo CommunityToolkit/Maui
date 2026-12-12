@@ -33,8 +33,11 @@ public class ValueAnimationTests : BaseTest
 	[MemberData(nameof(EasingsWithEveryEndpointModeAndTickerTiming))]
 	public void AnimateToAsync_PlaysTheFramesOfTheMauiCallItCopies(string easingName, string endpointModeName, string tickerTimingName, bool doesTheFrameInsideStartSeeNoTimePass)
 	{
+		// Arrange
 		var endpointMode = Enum.Parse<ValueAnimationEndpointMode>(endpointModeName);
 		var timing = Enum.Parse<TickerTiming>(tickerTimingName);
+
+		// Act
 		var mauisFrames = PlayTheMauiCallAndRecordItsFrames(easingName, endpointMode, timing, doesTheFrameInsideStartSeeNoTimePass);
 
 		// .NET MAUI's Animate plays the eased last step, here 50, and only then the target. ValueAnimation writes the target at once, so the view never steps back
@@ -49,6 +52,7 @@ public class ValueAnimationTests : BaseTest
 		rig.PumpUntil(() => animationTask.IsCompleted);
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.Equal(TaskStatus.RanToCompletion, animationTask.Status);
 		Assert.Equal(mauisFrames.Count, frames.Count);
 		for (var index = 0; index < frames.Count; index++)
@@ -66,14 +70,17 @@ public class ValueAnimationTests : BaseTest
 	[MemberData(nameof(EndpointModesWithEveryTickerTimingAndWhetherTheFrameInsideStartSeesNoTimePass))]
 	public void AnimateToAsync_EndsAtTheTargetAsALocalValueAndStopsTicking(string endpointModeName, string tickerTimingName, bool doesTheFrameInsideStartSeeNoTimePass)
 	{
+		// Arrange
 		using var rig = CreateRig(Enum.Parse<TickerTiming>(tickerTimingName), doesTheFrameInsideStartSeeNoTimePass);
 		var frames = RecordHeights(rig.View);
 
+		// Act
 		var animationTask = StartHeightAnimation(rig, endpointMode: Enum.Parse<ValueAnimationEndpointMode>(endpointModeName));
 		rig.PumpUntil(() => animationTask.IsCompleted);
 		var frameCountAtTheEnd = frames.Count;
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.Equal(TaskStatus.RanToCompletion, animationTask.Status);
 		Assert.Equal(targetHeight, rig.View.HeightRequest);
 		Assert.True(rig.View.IsSet(heightProperty));
@@ -81,8 +88,11 @@ public class ValueAnimationTests : BaseTest
 		Assert.Equal(frameCountAtTheEnd, frames.Count);
 		Assert.Empty(rig.EscapedExceptions);
 
+		// Act
 		// A Style ranks below a local value, so the end value holds only when the animation left a local one, as .NET MAUI's own To methods do
 		rig.View.Style = new Style(typeof(Label)) { Setters = { new Setter { Property = heightProperty, Value = styleHeight } } };
+
+		// Assert
 		Assert.Equal(targetHeight, rig.View.HeightRequest);
 	}
 
@@ -90,8 +100,11 @@ public class ValueAnimationTests : BaseTest
 	[MemberData(nameof(AnimationsReplacedAfterSomeFrames))]
 	public void AnimateToAsync_StartedDuringAnAnimationUnderTheSameHandle_StartsFromTheValueTheAnimationReached(string tickerTimingName, int frameCountBeforeTheSecondAnimation, double secondTarget)
 	{
+		// Arrange
 		using var rig = CreateRig(Enum.Parse<TickerTiming>(tickerTimingName), false);
 		var frames = RecordHeights(rig.View);
+
+		// Act
 		var firstAnimationTask = StartHeightAnimation(rig);
 		rig.PumpUntil(() => rig.FrameCount >= frameCountBeforeTheSecondAnimation);
 
@@ -103,6 +116,8 @@ public class ValueAnimationTests : BaseTest
 		rig.PumpQuietFrames();
 
 		var framesOfTheSecondAnimation = frames.Skip(frameCountBeforeTheTakeover).ToList();
+
+		// Assert
 		Assert.Equal(TaskStatus.RanToCompletion, firstAnimationTask.Status);
 		Assert.Equal(TaskStatus.RanToCompletion, secondAnimationTask.Status);
 		Assert.Equal(secondTarget, rig.View.HeightRequest);
@@ -115,11 +130,14 @@ public class ValueAnimationTests : BaseTest
 	[MemberData(nameof(EndpointModesWithEveryTickerTiming))]
 	public void AnimateToAsync_LetsTheReplacedAnimationsContinuationFinishBeforeItReadsItsStart(string endpointModeName, string tickerTimingName)
 	{
+		// Arrange
 		const double valueWrittenByTheContinuation = 50;
 		const double secondTarget = 70;
 		using var rig = CreateRig(Enum.Parse<TickerTiming>(tickerTimingName), false);
 		var frames = RecordHeights(rig.View);
 		var endpointMode = Enum.Parse<ValueAnimationEndpointMode>(endpointModeName);
+
+		// Act
 		var firstAnimationTask = StartHeightAnimation(rig, endpointMode: endpointMode);
 		var continuationTask = firstAnimationTask.ContinueWith(_ => rig.View.HeightRequest = valueWrittenByTheContinuation, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 		rig.PumpUntil(() => rig.FrameCount >= 3);
@@ -129,6 +147,8 @@ public class ValueAnimationTests : BaseTest
 		rig.PumpUntil(() => secondAnimationTask.IsCompleted);
 
 		var framesOfTheSecondAnimation = frames.Skip(frameCountBeforeTheTakeover).ToList();
+
+		// Assert
 		Assert.True(continuationTask.IsCompleted);
 		Assert.Equal(valueWrittenByTheContinuation, framesOfTheSecondAnimation[0]);
 		Assert.All(framesOfTheSecondAnimation, frame => Assert.InRange(frame, valueWrittenByTheContinuation - precision, secondTarget + precision));
@@ -139,15 +159,18 @@ public class ValueAnimationTests : BaseTest
 	[MemberData(nameof(NonFiniteEasingsWithEveryEndpointModeAndTickerTiming))]
 	public void AnimateToAsync_SkipsStepsThatAreNotFiniteNumbers(string nonFiniteValueName, string endpointModeName, string tickerTimingName)
 	{
+		// Arrange
 		var endpointMode = Enum.Parse<ValueAnimationEndpointMode>(endpointModeName);
 		var nonFiniteValue = GetNonFiniteValue(nonFiniteValueName);
 		using var rig = CreateRig(Enum.Parse<TickerTiming>(tickerTimingName), false);
 		var frames = RecordHeights(rig.View);
 
+		// Act
 		var animationTask = StartHeightAnimation(rig, easing: new Easing(progress => progress >= 0.5 ? nonFiniteValue : progress), endpointMode: endpointMode);
 		rig.PumpUntil(() => animationTask.IsCompleted);
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.Equal(TaskStatus.RanToCompletion, animationTask.Status);
 		Assert.NotEmpty(frames);
 		Assert.All(frames, frame => Assert.True(double.IsFinite(frame), FormattableString.Invariant($"A frame wrote {frame}.")));
@@ -163,13 +186,16 @@ public class ValueAnimationTests : BaseTest
 	[MemberData(nameof(EndpointModesWithEveryTickerTimingAndWhetherTheFrameInsideStartSeesNoTimePass))]
 	public void AnimateToAsync_WithALengthOfZero_EndsAtTheTargetWithoutANonFiniteFrame(string endpointModeName, string tickerTimingName, bool doesTheFrameInsideStartSeeNoTimePass)
 	{
+		// Arrange
 		using var rig = CreateRig(Enum.Parse<TickerTiming>(tickerTimingName), doesTheFrameInsideStartSeeNoTimePass);
 		var frames = RecordHeights(rig.View);
 
+		// Act
 		var animationTask = StartHeightAnimation(rig, length: 0, endpointMode: Enum.Parse<ValueAnimationEndpointMode>(endpointModeName));
 		rig.PumpUntil(() => animationTask.IsCompleted);
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.Equal(TaskStatus.RanToCompletion, animationTask.Status);
 		Assert.All(frames, frame => Assert.True(double.IsFinite(frame), FormattableString.Invariant($"A frame wrote {frame}.")));
 		Assert.Equal(targetHeight, rig.View.HeightRequest);
@@ -180,14 +206,17 @@ public class ValueAnimationTests : BaseTest
 	[MemberData(nameof(EndpointModesWithEveryTickerTiming))]
 	public void AnimateToAsync_WithALengthOfZeroOnTheRealAnimationManager_EndsAtTheTargetWithoutANonFiniteFrame(string endpointModeName, string tickerTimingName)
 	{
+		// Arrange
 		using var rig = new NonFiniteFrameTests.RealAnimationManagerRig(Enum.Parse<TickerTiming>(tickerTimingName));
 		rig.View.HeightRequest = startHeight;
 		var frames = RecordHeights(rig.View);
 
+		// Act
 		var animationTask = ValueAnimation.AnimateToAsync(rig.View, heightProperty, animationHandle, targetHeight, 0, null, Enum.Parse<ValueAnimationEndpointMode>(endpointModeName), TestContext.Current.CancellationToken);
 		rig.PumpUntil(() => animationTask.IsCompleted && !rig.Ticker.IsRunning);
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.Equal(TaskStatus.RanToCompletion, animationTask.Status);
 		Assert.All(frames, frame => Assert.True(double.IsFinite(frame), FormattableString.Invariant($"A frame wrote {frame}.")));
 		Assert.Equal(targetHeight, rig.View.HeightRequest);
@@ -198,12 +227,16 @@ public class ValueAnimationTests : BaseTest
 	[MemberData(nameof(EndpointModesWithEveryTickerTiming))]
 	public void AnimateToAsync_WithSystemAnimationsOff_IsCompleteAtTheTargetWhenItReturns(string endpointModeName, string tickerTimingName)
 	{
+		// Arrange
 		using var rig = CreateRig(Enum.Parse<TickerTiming>(tickerTimingName), false);
 		var frames = RecordHeights(rig.View);
+
+		// Act
 		rig.Ticker.SwitchOffSystemAnimations();
 
 		var animationTask = StartHeightAnimation(rig, endpointMode: Enum.Parse<ValueAnimationEndpointMode>(endpointModeName));
 
+		// Assert
 		Assert.True(animationTask.IsCompletedSuccessfully, FormattableString.Invariant($"The animation was {animationTask.Status} right after the call."));
 		Assert.Equal(targetHeight, rig.View.HeightRequest);
 		Assert.Single(frames);
@@ -214,7 +247,10 @@ public class ValueAnimationTests : BaseTest
 	[MemberData(nameof(EndpointModesWithEveryTickerTiming))]
 	public void AnimateToAsync_WithSystemAnimationsSwitchedOffMidRun_EndsAtTheTarget(string endpointModeName, string tickerTimingName)
 	{
+		// Arrange
 		using var rig = CreateRig(Enum.Parse<TickerTiming>(tickerTimingName), false);
+
+		// Act
 		var animationTask = StartHeightAnimation(rig, endpointMode: Enum.Parse<ValueAnimationEndpointMode>(endpointModeName));
 		rig.PumpUntil(() => rig.FrameCount >= 3);
 
@@ -222,6 +258,7 @@ public class ValueAnimationTests : BaseTest
 		rig.PumpUntil(() => animationTask.IsCompleted);
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.Equal(TaskStatus.RanToCompletion, animationTask.Status);
 		Assert.Equal(targetHeight, rig.View.HeightRequest);
 		Assert.Equal(0, rig.View.GetTickingAnimationCount());
@@ -230,12 +267,14 @@ public class ValueAnimationTests : BaseTest
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task AnimateToAsync_StartedOffTheDispatcherThread_WritesOnlyOnIt() => RunOnDispatcherThreadAsync(async dispatcherThread =>
 	{
+		// Act
 		var view = dispatcherThread.CreateAnimatedView();
 		view.HeightRequest = startHeight;
 
 		var animationTask = Task.Run(() => ValueAnimation.AnimateToAsync(view, heightProperty, animationHandle, targetHeight, 100, null, ValueAnimationEndpointMode.Exact, TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
 		await animationTask.WaitAsync(waitTimeout, TestContext.Current.CancellationToken);
 
+		// Assert
 		Assert.Equal(targetHeight, view.HeightRequest);
 		dispatcherThread.AssertNoChangeOffTheDispatcherThread("while the animation played");
 	}, TestContext.Current.CancellationToken);
@@ -244,8 +283,11 @@ public class ValueAnimationTests : BaseTest
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task AnimateToAsync_StartedOffTheDispatcherThreadDuringAnAnimation_StartsFromTheValueTheReplacedAnimationsContinuationWrote() => RunOnDispatcherThreadAsync(async dispatcherThread =>
 	{
+		// Arrange
 		const double valueWrittenByTheContinuation = 50;
 		var token = TestContext.Current.CancellationToken;
+
+		// Act
 		var view = dispatcherThread.CreateAnimatedView();
 		view.HeightRequest = startHeight;
 		var frames = RecordHeights(view);
@@ -260,6 +302,8 @@ public class ValueAnimationTests : BaseTest
 		await continuationTask.WaitAsync(waitTimeout, token);
 
 		var indexOfTheContinuationsWrite = frames.IndexOf(valueWrittenByTheContinuation);
+
+		// Assert
 		Assert.True(indexOfTheContinuationsWrite >= 0, "The replaced animation's continuation never wrote");
 		Assert.All(frames.Skip(indexOfTheContinuationsWrite), frame => Assert.InRange(frame, valueWrittenByTheContinuation - precision, targetHeight + precision));
 		Assert.Equal(targetHeight, view.HeightRequest);
@@ -268,11 +312,13 @@ public class ValueAnimationTests : BaseTest
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task AnimateToAsync_StartedOffTheDispatcherThreadWhileTheDispatcherRefusesTheWork_Faults() => RunOnDispatcherThreadAsync(async dispatcherThread =>
 	{
+		// Act
 		var view = dispatcherThread.CreateAnimatedView();
 		dispatcherThread.ShouldRefuseDispatch = true;
 
 		var animationTask = Task.Run(() => ValueAnimation.AnimateToAsync(view, heightProperty, animationHandle, targetHeight, 100, null, ValueAnimationEndpointMode.Exact, TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
 
+		// Assert
 		await Assert.ThrowsAsync<InvalidOperationException>(() => animationTask.WaitAsync(waitTimeout, TestContext.Current.CancellationToken));
 	}, TestContext.Current.CancellationToken);
 
@@ -280,9 +326,12 @@ public class ValueAnimationTests : BaseTest
 	[MemberData(nameof(EndpointModesWithEveryTickerTiming))]
 	public void AnimateToAsync_TokenCancelledMidRun_StopsWhereItIsAndEndsCanceled(string endpointModeName, string tickerTimingName)
 	{
+		// Arrange
 		using var rig = CreateRig(Enum.Parse<TickerTiming>(tickerTimingName), false);
 		using var cancellation = new CancellationTokenSource();
 		var frames = RecordHeights(rig.View);
+
+		// Act
 		var animationTask = StartHeightAnimation(rig, endpointMode: Enum.Parse<ValueAnimationEndpointMode>(endpointModeName), token: cancellation.Token);
 		rig.PumpUntil(() => rig.FrameCount >= 5);
 
@@ -291,6 +340,7 @@ public class ValueAnimationTests : BaseTest
 		rig.PumpUntil(() => animationTask.IsCompleted);
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.Equal(TaskStatus.Canceled, animationTask.Status);
 		Assert.Equal(valueWhenCancelled, rig.View.HeightRequest);
 		Assert.InRange(valueWhenCancelled, startHeight + precision, targetHeight - precision);
@@ -302,9 +352,12 @@ public class ValueAnimationTests : BaseTest
 	[MemberData(nameof(EndpointModesWithEveryTickerTiming))]
 	public void AnimateToAsync_WithAnAlreadyCancelledToken_LeavesTheRunningAnimationAlone(string endpointModeName, string tickerTimingName)
 	{
+		// Arrange
 		using var rig = CreateRig(Enum.Parse<TickerTiming>(tickerTimingName), false);
 		using var cancellation = new CancellationTokenSource();
 		var endpointMode = Enum.Parse<ValueAnimationEndpointMode>(endpointModeName);
+
+		// Act
 		var runningAnimationTask = StartHeightAnimation(rig, endpointMode: endpointMode);
 		rig.PumpUntil(() => rig.FrameCount >= 3);
 		cancellation.Cancel();
@@ -313,6 +366,7 @@ public class ValueAnimationTests : BaseTest
 		rig.PumpUntil(() => runningAnimationTask.IsCompleted && cancelledAnimationTask.IsCompleted);
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.Equal(TaskStatus.Canceled, cancelledAnimationTask.Status);
 		Assert.Equal(TaskStatus.RanToCompletion, runningAnimationTask.Status);
 		Assert.Equal(targetHeight, rig.View.HeightRequest);
@@ -321,7 +375,10 @@ public class ValueAnimationTests : BaseTest
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public Task AnimateToAsync_TokenCancelledAfterANewerAnimationTookTheHandle_LeavesTheNewerAnimationRunning() => RunOnDispatcherThreadAsync(async dispatcherThread =>
 	{
+		// Arrange
 		var token = TestContext.Current.CancellationToken;
+
+		// Act
 		var view = dispatcherThread.CreateAnimatedView();
 		view.HeightRequest = startHeight;
 		using var replacedAnimationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -336,8 +393,13 @@ public class ValueAnimationTests : BaseTest
 		await Task.Yield();
 		await Task.Yield();
 
+		// Assert
 		Assert.True(view.AnimationIsRunning(animationHandle), "the replaced animation's token aborted the newer animation");
+
+		// Act
 		await newerAnimationTask.WaitAsync(waitTimeout, token);
+
+		// Assert
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => replacedAnimationTask.WaitAsync(waitTimeout, token));
 		Assert.Equal(startHeight, view.HeightRequest);
 	}, TestContext.Current.CancellationToken);
@@ -346,6 +408,7 @@ public class ValueAnimationTests : BaseTest
 	[MemberData(nameof(EndpointModesWithEveryTickerTiming))]
 	public void AnimateToAsync_EasingThatThrows_FaultsTheTaskAndStopsTheAnimation(string endpointModeName, string tickerTimingName)
 	{
+		// Arrange
 		var exceptionOfTheEasing = new InvalidOperationException("The easing failed.");
 		var hasTheEasingThrown = false;
 		using var rig = CreateRig(Enum.Parse<TickerTiming>(tickerTimingName), false);
@@ -360,16 +423,20 @@ public class ValueAnimationTests : BaseTest
 			return progress;
 		});
 
+		// Act
 		var animationTask = StartHeightAnimation(rig, easing: easing, endpointMode: Enum.Parse<ValueAnimationEndpointMode>(endpointModeName));
 		rig.PumpUntil(() => hasTheEasingThrown);
 
+		// Assert
 		// The animation must stop in the frame that threw, not run on to its natural end
 		Assert.Equal(TaskStatus.Faulted, animationTask.Status);
 		Assert.Equal(0, rig.View.GetTickingAnimationCount());
 
+		// Act
 		rig.PumpUntil(() => animationTask.IsCompleted);
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.Same(exceptionOfTheEasing, animationTask.Exception?.InnerException);
 		Assert.Equal(0, rig.View.GetTickingAnimationCount());
 		Assert.Empty(rig.EscapedExceptions);
@@ -380,11 +447,14 @@ public class ValueAnimationTests : BaseTest
 	[MemberData(nameof(TickerTimings))]
 	public void AnimateToAsync_EasingThatThrowsInTheFirstFrame_FaultsTheTaskAndStopsTheAnimationAtOnce(string tickerTimingName)
 	{
+		// Arrange
 		var exceptionOfTheEasing = new InvalidOperationException("The easing failed.");
 		using var rig = CreateRig(Enum.Parse<TickerTiming>(tickerTimingName), false);
 
+		// Act
 		var animationTask = StartHeightAnimation(rig, easing: new Easing(_ => throw exceptionOfTheEasing), endpointMode: ValueAnimationEndpointMode.Eased);
 
+		// Assert
 		Assert.True(animationTask.IsFaulted, FormattableString.Invariant($"The animation was {animationTask.Status} right after the call."));
 		Assert.Same(exceptionOfTheEasing, animationTask.Exception?.InnerException);
 		Assert.Equal(0, rig.View.GetTickingAnimationCount());
@@ -394,8 +464,11 @@ public class ValueAnimationTests : BaseTest
 	[Fact]
 	public void AnimateToAsync_RejectsInvalidArgumentsAtTheCall()
 	{
+		// Arrange
 		var view = new Label();
 
+		// Act
+		// Assert
 		AssertThrowsAtTheCall<ArgumentNullException>(() => ValueAnimation.AnimateToAsync(null!, heightProperty, animationHandle, targetHeight, length, null, ValueAnimationEndpointMode.Exact, TestContext.Current.CancellationToken));
 		AssertThrowsAtTheCall<ArgumentNullException>(() => ValueAnimation.AnimateToAsync(view, null!, animationHandle, targetHeight, length, null, ValueAnimationEndpointMode.Exact, TestContext.Current.CancellationToken));
 		AssertThrowsAtTheCall<ArgumentNullException>(() => ValueAnimation.AnimateToAsync(view, heightProperty, null!, targetHeight, length, null, ValueAnimationEndpointMode.Exact, TestContext.Current.CancellationToken));
@@ -412,6 +485,7 @@ public class ValueAnimationTests : BaseTest
 	[MemberData(nameof(EndpointModesWithEveryTickerTimingAndWhetherTheFrameInsideStartSeesNoTimePass))]
 	public void AnimateToAsync_WritesNothingInMauisFinishedReplay(string endpointModeName, string tickerTimingName, bool doesTheFrameInsideStartSeeNoTimePass)
 	{
+		// Arrange
 		const double valueOfTheAppsHandler = targetHeight + 7;
 		using var rig = CreateRig(Enum.Parse<TickerTiming>(tickerTimingName), doesTheFrameInsideStartSeeNoTimePass);
 		var frames = RecordHeights(rig.View);
@@ -425,10 +499,12 @@ public class ValueAnimationTests : BaseTest
 			}
 		};
 
+		// Act
 		var animationTask = StartHeightAnimation(rig, endpointMode: Enum.Parse<ValueAnimationEndpointMode>(endpointModeName));
 		rig.PumpUntil(() => animationTask.IsCompleted);
 		rig.PumpQuietFrames();
 
+		// Assert
 		Assert.Equal(TaskStatus.RanToCompletion, animationTask.Status);
 		Assert.Equal(1, frames.Count(frame => frame == targetHeight));
 		Assert.Equal(valueOfTheAppsHandler, rig.View.HeightRequest);

@@ -27,16 +27,24 @@ public class ExpanderLayoutParityTests : CommunityToolkitHandlerTestBase
 	[MemberData(nameof(Rows))]
 	public async Task ExpanderWithoutAControllerLaysOutLikeV17sTree(ParityHost host, ExpandDirection direction, ParityState state, bool hasPaddingAndMargin)
 	{
+		// Arrange
 		SetupBuilder();
 		var pairs = new List<ParityPair>();
 		var hostView = CreateHostView(host, () => CreatePair(direction, state is not ParityState.Collapsed and not ParityState.Toggled, hasPaddingAndMargin, pairs));
 
 		await AttachAndRun(new ContentPage { Content = hostView }, async _ =>
 		{
+			// Act
 			await hostView.OnLoadedAsync();
+
+			// Assert
 			await AssertionExtensions.AssertEventually(() => pairs.Count > 0 && pairs.All(static pair => ExpanderAnimationBehaviorTests.GetPlatformRect(pair.Grid).Height > 0), timeout: layoutTimeout, message: "The Expander and its neighbour were never laid out.");
+
+			// Arrange
 			var pair = pairs[0];
 
+			// Act
+			// Assert
 			await AssertTheSameLayoutAsync(pair, $"{state} at the start");
 
 			if (state is ParityState.Toggled)
