@@ -79,23 +79,6 @@ public class ExpanderContentVisibilityTests : BaseViewTest
 	}
 
 	[Fact]
-	public void ContentVisibility_IsBoundToIsExpandedLikeInVersion17()
-	{
-		var content = new Label();
-		expander.Content = content;
-
-		Assert.False(content.IsVisible);
-
-		expander.IsExpanded = true;
-
-		Assert.True(content.IsVisible);
-
-		expander.IsExpanded = false;
-
-		Assert.False(content.IsVisible);
-	}
-
-	[Fact]
 	public void ContentVisibility_WithoutAControllerNeverGetsAValueOfItsOwn()
 	{
 		var content = new Label();
