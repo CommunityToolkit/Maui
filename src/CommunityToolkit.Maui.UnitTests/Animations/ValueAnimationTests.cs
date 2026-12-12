@@ -103,7 +103,7 @@ public class ValueAnimationTests : BaseTest
 		rig.PumpQuietFrames();
 
 		var framesOfTheSecondMove = frames.Skip(framesBeforeTheTakeover).ToList();
-		Assert.True(firstMove.IsCompleted);
+		Assert.Equal(TaskStatus.RanToCompletion, firstMove.Status);
 		Assert.Equal(TaskStatus.RanToCompletion, secondMove.Status);
 		Assert.Equal(secondTarget, rig.View.HeightRequest);
 		Assert.NotEmpty(framesOfTheSecondMove);
