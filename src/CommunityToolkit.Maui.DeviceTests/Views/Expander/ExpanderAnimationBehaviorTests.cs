@@ -777,7 +777,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 		return references;
 	}
 
-		static BindableProperty ShownFractionProperty => Expander.ExpanderLayout.ShownContentFractionProperty;
+	static BindableProperty ShownFractionProperty => Expander.ExpanderLayout.ShownContentFractionProperty;
 
 	static double GetShownFraction(Expander expander) => expander.ContentGrid.ShownContentFraction;
 
