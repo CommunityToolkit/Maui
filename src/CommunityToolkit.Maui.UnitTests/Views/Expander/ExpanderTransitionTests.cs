@@ -49,6 +49,35 @@ public class ExpanderTransitionTests : BaseViewTest
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
+	public void ChangeWhereTheDispatcherRequiresADispatch_WithTheBehavior_ShowsAtOnce(bool isExpandedAtStart)
+	{
+		var dispatchedActions = new Queue<Action>();
+		DispatcherProvider.SetCurrent(new QueueingDispatcherProvider(dispatchedActions));
+		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpandedAtStart);
+		var commandCount = 0;
+		var raisedChanges = new List<bool>();
+		rig.Expander.Command = new Command(() => commandCount++);
+		rig.Expander.ExpandedChanged += (_, e) => raisedChanges.Add(e.IsExpanded);
+
+		rig.Expander.IsExpanded = !isExpandedAtStart;
+
+		Assert.False(rig.ContentGrid.IsInTransition);
+		Assert.Equal(0, rig.FractionChangeCount);
+		Assert.Equal(1, commandCount);
+		Assert.Equal<bool>([!isExpandedAtStart], raisedChanges);
+
+		while (dispatchedActions.TryDequeue(out var action))
+		{
+			action();
+		}
+
+		Assert.Equal(!isExpandedAtStart, rig.Content.IsVisible);
+		Assert.Equal(!isExpandedAtStart ? expandedHeight : headerHeight, rig.MeasureHeight(), 0.000001);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
 	public void ChangeWithoutAController_SettlesEverythingInsideTheSetter(bool isExpandedAtStart)
 	{
 		var dispatchedActions = new Queue<Action>();

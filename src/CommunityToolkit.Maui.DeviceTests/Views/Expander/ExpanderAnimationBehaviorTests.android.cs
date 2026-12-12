@@ -5,6 +5,28 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class ExpanderAnimationBehaviorTests
 {
+	// Android rejects a layout request from another thread and then stalls every later layout of the run, so only Android can fail this
+	[Fact]
+	public async Task IsExpandedSetOnAWorkerThreadAfterLayoutShowsTheStateAtOnce()
+	{
+		SetupBuilder();
+		var rig = CreateRig(CreateExpander());
+		var expander = rig.Expander;
+
+		await RunRigAsync(rig, async _ =>
+		{
+			using var sampler = new FractionSampler<double>(expander, static () => 0);
+
+			await Task.Run(() => expander.IsExpanded = true);
+
+			Assert.False(IsInTransition(expander), "A transition started on a worker thread.");
+			AotSafeAssert.Equal(0, sampler.Samples.Count);
+			await WaitForPlatformHeightAsync(expander, expandedHeight);
+			await WaitForContentVisibilityAsync(expander, isVisible: true);
+			await TapAndWaitForTheEndAsync(expander, expectedHeight: headerHeight);
+		});
+	}
+
 	// The view that .NET MAUI positions: the container when the handler has one, as for a view with a Shadow
 	static AView? TryGetOutermostPlatformView(IView view) => (view.Handler?.ContainerView ?? view.Handler?.PlatformView) as AView;
 

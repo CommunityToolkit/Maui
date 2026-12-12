@@ -349,8 +349,9 @@ public partial class Expander : ContentView, IExpander
 		expandedChangedEventManager.HandleEvent(this, new ExpandedChangedEventArgs(isExpanded), nameof(ExpandedChanged));
 	}
 
-	// Before its first layout the Expander is not on screen yet, and a recycled list item shows its own state at once instead of animating away the previous item's
-	bool CanAnimateTheChange() => ContentGrid.Width > 0 && ReferenceEquals(BindingContext, bindingContextSeenByOnBindingContextChanged);
+	// Before its first layout the Expander is not on screen yet, and a recycled list item shows its own state at once instead of animating away the previous item's.
+	// Off the UI thread the change shows at once, as in v17, because a transition changes the layout. Read last: Dispatcher throws where there is none, as in an app's unit tests
+	bool CanAnimateTheChange() => ContentGrid.Width > 0 && ReferenceEquals(BindingContext, bindingContextSeenByOnBindingContextChanged) && !Dispatcher.IsDispatchRequired;
 
 	void AnimateTheChange(IExpansionController controller, View content, bool isExpanded)
 	{

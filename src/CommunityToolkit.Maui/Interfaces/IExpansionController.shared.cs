@@ -8,8 +8,9 @@
 /// <para>
 /// The <see cref="Views.Expander"/> calls a method on the UI thread as soon as <see cref="Views.Expander.IsExpanded"/> changes, then runs
 /// <see cref="Views.Expander.Command"/> and raises <see cref="Views.Expander.ExpandedChanged"/> without waiting for the returned <see cref="Task"/>.
-/// It calls neither method for a change before its first layout, for a change that a new <see cref="BindableObject.BindingContext"/> makes
-/// (as in a recycled list item), or when the <see cref="Views.Expander.Content"/> is not a <see cref="View"/>: those changes show at once.
+/// It calls neither method for a change before its first layout, for a change made on another thread than the UI thread,
+/// for a change that a new <see cref="BindableObject.BindingContext"/> makes (as in a recycled list item), or when the <see cref="Views.Expander.Content"/>
+/// is not a <see cref="View"/>: those changes show at once.
 /// </para>
 /// <para>
 /// While the returned <see cref="Task"/> runs, the <see cref="Views.Expander.Content"/> is visible, and the <see cref="Views.Expander"/> cuts off
