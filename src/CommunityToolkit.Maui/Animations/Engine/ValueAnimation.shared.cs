@@ -4,9 +4,9 @@ namespace CommunityToolkit.Maui.Animations.Engine;
 
 static class ValueAnimation
 {
-	// Leaves a local value, as .NET MAUI's To methods do: state-driven moves keep .NET MAUI's write semantics.
+	// Leaves a local value, as .NET MAUI's To methods do: state-driven animations keep .NET MAUI's write semantics.
 	// A later call under the same handle takes over from the value this one reached
-	public static Task AnimateToAsync(VisualElement view, BindableProperty property, string animationHandle, double targetValue, uint length, Easing? easing, ValueAnimationCurve curve, CancellationToken token)
+	public static Task AnimateToAsync(VisualElement view, BindableProperty property, string animationHandle, double targetValue, uint length, Easing? easing, ValueAnimationEndpointMode endpointMode, CancellationToken token)
 	{
 		ArgumentNullException.ThrowIfNull(view);
 		ArgumentNullException.ThrowIfNull(property);
@@ -23,7 +23,7 @@ static class ValueAnimation
 			throw new ArgumentOutOfRangeException(nameof(targetValue), targetValue, "The target must be a finite number.");
 		}
 
-		return AnimateOnDispatcherAsync(view, property, animationHandle, targetValue, length, easing, curve, token);
+		return AnimateOnDispatcherAsync(view, property, animationHandle, targetValue, length, easing, endpointMode, token);
 	}
 
 	// Dispatch returns false only for a dispatcher that takes no more work (app closing), which leaves no animation to stop
@@ -52,14 +52,14 @@ static class ValueAnimation
 	// Started off the dispatcher's thread, every await would continue on the thread pool and write the view's properties there.
 	// An async method, not DispatchAsync(Func<Task>): that overload turns a cancellation into a fault and never completes when the dispatcher refuses the work.
 	// The token stays out of the dispatch: AnimateAsync checks it, so a cancelled call ends as canceled, and the returned Task never ends before the animation it started
-	static async Task AnimateOnDispatcherAsync(VisualElement view, BindableProperty property, string animationHandle, double targetValue, uint length, Easing? easing, ValueAnimationCurve curve, CancellationToken token)
+	static async Task AnimateOnDispatcherAsync(VisualElement view, BindableProperty property, string animationHandle, double targetValue, uint length, Easing? easing, ValueAnimationEndpointMode endpointMode, CancellationToken token)
 	{
 		var animationTask = Task.CompletedTask;
-		await ToolkitDispatcherExtensions.DispatchIfRequiredAsync(view.Dispatcher, () => animationTask = AnimateAsync(view, property, animationHandle, targetValue, length, easing, curve, token), CancellationToken.None);
+		await ToolkitDispatcherExtensions.DispatchIfRequiredAsync(view.Dispatcher, () => animationTask = AnimateAsync(view, property, animationHandle, targetValue, length, easing, endpointMode, token), CancellationToken.None);
 		await animationTask;
 	}
 
-	static async Task AnimateAsync(VisualElement view, BindableProperty property, string animationHandle, double targetValue, uint length, Easing? easing, ValueAnimationCurve curve, CancellationToken token)
+	static async Task AnimateAsync(VisualElement view, BindableProperty property, string animationHandle, double targetValue, uint length, Easing? easing, ValueAnimationEndpointMode endpointMode, CancellationToken token)
 	{
 		// A call whose token is already cancelled must leave the running animation alone
 		token.ThrowIfCancellationRequested();
@@ -97,7 +97,7 @@ static class ValueAnimation
 		{
 			hasMauisAnimationEnded = true;
 
-			// A PropertyChanged handler can still throw in the write that ended the animation, and that exception faults the move
+			// A PropertyChanged handler can still throw in the write that ended the animation, and that exception faults the animation
 			AnimatedWriteScope.SettleAfterTheOutermostScope(() =>
 			{
 				if (frameException is not null)
@@ -118,14 +118,14 @@ static class ValueAnimation
 			AnimatedWriteScope.AbortAnimation(view, animationHandle);
 		}
 
-		// Not passed to MAUI, which queues AbortAnimation(handle) for a token cancelled off the UI thread, when a newer move can own the handle.
+		// Not passed to MAUI, which queues AbortAnimation(handle) for a token cancelled off the UI thread, when a newer animation can own the handle.
 		// MAUI's animation starts first, so that a token cancelled meanwhile aborts it
 		await using (token.Register(() => AbortAnimationOnDispatcher(view, animationHandle, () => hasMauisAnimationEnded)))
 		{
 			await animationEndedSource.Task;
 		}
 
-		// Cancelled before its Task ended, the move ends as canceled even once it reached its target
+		// Cancelled before its Task ended, the animation ends as canceled even once it reached its target
 		token.ThrowIfCancellationRequested();
 
 		void WriteFrameAt(double progress)
@@ -135,17 +135,17 @@ static class ValueAnimation
 				return;
 			}
 
-			// The frame is the outermost write, so the move settles only after the catch below recorded a handler's exception
+			// The frame is the outermost write, so the animation settles only after the catch below recorded a handler's exception
 			using var scope = AnimatedWriteScope.Enter();
 
 			// A plain catch, not a filter: filters run before the handler's own finally blocks. The Easing is app code that runs in the frame, as a handler does
 			try
 			{
-				var value = curve switch
+				var value = endpointMode switch
 				{
-					ValueAnimationCurve.ExactEnds when progress >= 1 => targetValue,
-					ValueAnimationCurve.ExactEnds when !hasWrittenTheFirstFrame => startValue,
-					ValueAnimationCurve.ExactEnds or ValueAnimationCurve.EaseEveryStep => startValue + ((targetValue - startValue) * animationEasing.Ease(progress))
+					ValueAnimationEndpointMode.Exact when progress >= 1 => targetValue,
+					ValueAnimationEndpointMode.Exact when !hasWrittenTheFirstFrame => startValue,
+					ValueAnimationEndpointMode.Exact or ValueAnimationEndpointMode.Eased => startValue + ((targetValue - startValue) * animationEasing.Ease(progress))
 				};
 				hasWrittenTheFirstFrame = true;
 

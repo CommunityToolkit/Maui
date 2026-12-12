@@ -401,13 +401,13 @@ public partial class Expander : ContentView, IExpander
 			{
 				if (transitionNumber == latestTransitionNumber)
 				{
-					ShowExpansionState();
+					EndTransitionAndShowExpansionState();
 				}
 			});
 			return;
 		}
 
-		ShowExpansionState();
+		EndTransitionAndShowExpansionState();
 	}
 
 	void StopTheReplacedTransition()
@@ -450,13 +450,13 @@ public partial class Expander : ContentView, IExpander
 			{
 				// A finished transition's token stays uncancelled, as IExpansionController documents
 				cancelTheLatestTransition = null;
-				ShowExpansionState();
+				EndTransitionAndShowExpansionState();
 			}
 		}
 	}
 
 	// At rest the layout has no fraction, alignment or clip of its own and the binding decides whether the Content is visible, as in v17, whatever the controller did
-	void ShowExpansionState()
+	void EndTransitionAndShowExpansionState()
 	{
 		latestTransitionController = null;
 		ReleaseContentHeldVisible();
@@ -519,7 +519,7 @@ public partial class Expander : ContentView, IExpander
 
 		for (var element = Parent; element is not null; element = element.Parent)
 		{
-			if (element is CollectionView collectionView && FindTappedItem(collectionView, tappedEventArgs.GetPosition(collectionView)) is object platformItem)
+			if (element is CollectionView collectionView && FindTappedPlatformItem(collectionView, tappedEventArgs.GetPosition(collectionView)) is object platformItem)
 			{
 				tappedItems.Add(new TappedItem(collectionView, platformItem));
 			}
@@ -549,7 +549,7 @@ public partial class Expander : ContentView, IExpander
 
 		foreach (var tappedItem in tappedItems)
 		{
-			ResizeTappedItem(tappedItem, size.Height);
+			ResizeTappedItemOrItsRow(tappedItem, size.Height);
 		}
 #endif
 		while (element is not null)

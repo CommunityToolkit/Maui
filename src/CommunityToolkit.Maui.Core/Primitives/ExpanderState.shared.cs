@@ -6,12 +6,12 @@
 public enum ExpanderState
 {
 	/// <summary>
-	/// The Expander is about to open. Its <see cref="IExpander.IsExpanded"/> is still false and is about to become true.
+	/// The Expander is about to expand. Its <see cref="IExpander.IsExpanded"/> is still false and is about to become true.
 	/// </summary>
-	Expanding,
+	Expanding = 0,
 
 	/// <summary>
-	/// The Expander is about to close. Its <see cref="IExpander.IsExpanded"/> is still true and is about to become false.
+	/// The Expander is about to collapse. Its <see cref="IExpander.IsExpanded"/> is still true and is about to become false.
 	/// </summary>
-	Collapsing
+	Collapsing = 1
 }

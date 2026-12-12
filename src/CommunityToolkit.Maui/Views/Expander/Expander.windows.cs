@@ -9,7 +9,7 @@ namespace CommunityToolkit.Maui.Views;
 public partial class Expander
 {
 	// A vertical list needs no tapped item: WinUI measures its items again by itself
-	static object? FindTappedItem(CollectionView collectionView, Point? tapLocation)
+	static object? FindTappedPlatformItem(CollectionView collectionView, Point? tapLocation)
 	{
 		if (tapLocation is null)
 		{
@@ -20,14 +20,14 @@ public partial class Expander
 			&& collectionView.ItemsLayout is LinearItemsLayout linearItemsLayout
 			&& linearItemsLayout.Orientation is ItemsLayoutOrientation.Horizontal)
 		{
-			return FindTappedItemOfHorizontalList(listView, tapLocation.Value);
+			return FindTappedPlatformItemOfHorizontalList(listView, tapLocation.Value);
 		}
 
 		if (collectionView.Handler?.PlatformView is PlatformGridView gridView
 			&& collectionView.ItemsLayout is GridItemsLayout gridItemsLayout
 			&& gridItemsLayout.Span > 0)
 		{
-			return FindTappedItemOfGrid(gridView, tapLocation.Value);
+			return FindTappedPlatformItemOfGrid(gridView, tapLocation.Value);
 		}
 
 		return null;
@@ -35,7 +35,7 @@ public partial class Expander
 
 	// WinUI's ItemsWrapGrid sizes every item like the first one, so each container of the tapped row gets the Expander's height, and a horizontal list
 	// gets it on the tapped item alone, as in v17. The list can scroll before a transition ends, so the container that shows the item by then gets it
-	static void ResizeTappedItem(TappedItem tappedItem, double height)
+	static void ResizeTappedItemOrItsRow(TappedItem tappedItem, double height)
 	{
 		var collectionView = tappedItem.CollectionView;
 
@@ -59,7 +59,7 @@ public partial class Expander
 		}
 	}
 
-	static object? FindTappedItemOfHorizontalList(PlatformListView listView, Point tapLocation)
+	static object? FindTappedPlatformItemOfHorizontalList(PlatformListView listView, Point tapLocation)
 	{
 		foreach (var item in listView.Items)
 		{
@@ -79,7 +79,7 @@ public partial class Expander
 		return null;
 	}
 
-	static object? FindTappedItemOfGrid(PlatformGridView gridView, Point tapLocation)
+	static object? FindTappedPlatformItemOfGrid(PlatformGridView gridView, Point tapLocation)
 	{
 		for (var i = 0; i < gridView.Items.Count; i++)
 		{

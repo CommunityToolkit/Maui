@@ -114,6 +114,6 @@ public partial class ExpanderAnimationBehavior : BaseBehavior<Views.Expander>, I
 			layout.ShownContentFraction = 1 - targetFraction;
 		}
 
-		return ValueAnimation.AnimateToAsync(layout, Views.Expander.ExpanderLayout.ShownContentFractionProperty, shownContentFractionAnimationHandle, targetFraction, length, easing, ValueAnimationCurve.ExactEnds, token);
+		return ValueAnimation.AnimateToAsync(layout, Views.Expander.ExpanderLayout.ShownContentFractionProperty, shownContentFractionAnimationHandle, targetFraction, length, easing, ValueAnimationEndpointMode.Exact, token);
 	}
 }
