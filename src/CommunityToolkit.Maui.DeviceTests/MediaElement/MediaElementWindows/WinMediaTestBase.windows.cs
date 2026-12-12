@@ -110,6 +110,31 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 			}
 		});
 
+	// The click runs against the real application, so the toolkit hides and restores the navigation bar of the runner's own page: its value is
+	// captured first and put back afterwards, whatever happens in between.
+	protected static async Task RunAgainstTheRunnerPageAsync(Func<Page, bool, Task> scenario)
+	{
+		Page runnerPage;
+		try
+		{
+			runnerPage = WinMediaView.GetCurrentPage();
+		}
+		catch (Exception ex) when (ex is InvalidOperationException or ArgumentOutOfRangeException)
+		{
+			throw new SkipException($"The runner app has no current page ({ex.Message}), so the toolkit's full-screen click cannot run against the real application.");
+		}
+
+		var runnerNavigationBarVisible = Shell.GetNavBarIsVisible(runnerPage);
+		try
+		{
+			await scenario(runnerPage, runnerNavigationBarVisible);
+		}
+		finally
+		{
+			Shell.SetNavBarIsVisible(runnerPage, runnerNavigationBarVisible);
+		}
+	}
+
 	// A run that requires DeviceTestCapabilities.MediaPlayback (the Windows CI jobs, which install Media Foundation) fails here instead of skipping,
 	// so that a runner without media support cannot turn most of the area into skips.
 	protected static async Task RequireMediaPlayerAsync() => DeviceTestCapabilities.Require(DeviceTestCapabilities.MediaPlayback, await WinMediaProbe.PlayerUnavailableReason);
@@ -208,12 +233,25 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 	}
 
 	// The title and the artist of fixture's MediaElement must both be token.
-	protected static async Task<GlobalSystemMediaTransportControlsSession> PublishSystemMediaSessionAsync(WinMediaManagerFixture fixture, string token)
+	protected static async Task<GlobalSystemMediaTransportControlsSession> PublishSystemMediaSessionAsync(WinMediaManagerFixture fixture, string token, int timeoutMilliseconds = 15000)
 	{
 		await RequireMediaSessionAsync();
 
-		await InvokeOnMainThreadAsync(async () =>
+		var publications = 0;
+		await PublishAsync();
+
+		var session = await WinMediaMediaSessions.FindAsync(token, timeoutMilliseconds, PublishAgainAsync);
+		var failure = session is null
+			? $"No system media session showed the title {token} within {timeoutMilliseconds} ms ({publications} publications). "
+				+ $"A new session manager lists: {await WinMediaMediaSessions.DescribeSessionsAsync()}. "
+				+ $"The player's system media transport controls: {await DescribeSystemMediaControlsAsync(fixture.Player!)}."
+			: null;
+		Assert.True(session is not null, failure);
+		return session;
+
+		Task PublishAsync() => InvokeOnMainThreadAsync(async () =>
 		{
+			publications++;
 			var player = fixture.Player!;
 
 			// The system media controls are driven by hand: the player's command manager would otherwise own them.
@@ -230,10 +268,26 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 			await (ValueTask)WinMediaReflection.Invoke(fixture.Manager, "UpdateMetadata")!;
 		});
 
-		var session = await WinMediaMediaSessions.FindAsync(token);
-		Assert.True(session is not null, "This machine shows the system media session of a plain MediaPlayer, but not the one whose metadata the toolkit published.");
-		return session;
+		// A single publication sometimes never shows up in a lookup (CTM#3519). A moment with the controls off ends the session, so that switching them
+		// on registers it again; the title still comes only from the toolkit's UpdateMetadata.
+		async Task PublishAgainAsync()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				fixture.Player!.SystemMediaTransportControls.IsEnabled = false;
+			});
+			await Task.Delay(250);
+			await PublishAsync();
+		}
 	}
+
+	static Task<string> DescribeSystemMediaControlsAsync(MediaPlayer player) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var controls = player.SystemMediaTransportControls;
+			return $"enabled: {controls.IsEnabled}, playback status: {controls.PlaybackStatus}, display type: {controls.DisplayUpdater.Type}, "
+				+ $"title: \"{controls.DisplayUpdater.MusicProperties.Title}\", command manager enabled: {player.CommandManager.IsEnabled}";
+		});
 
 	protected void RegisterCleanup(Action cleanup)
 	{

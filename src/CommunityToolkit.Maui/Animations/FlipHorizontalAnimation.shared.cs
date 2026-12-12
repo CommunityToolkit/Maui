@@ -6,7 +6,7 @@ namespace CommunityToolkit.Maui.Animations;
 /// Animation that will flip the supplied view horizontally.
 /// </summary>
 /// <remarks>
-/// The view rotates around its y-axis over <see cref="BaseAnimation{TAnimatable}.Length"/>: half of it to turn to <see cref="RotateAnimation.Rotation"/>, and half to turn back to the original y-axis rotation.
+/// The view rotates around its y-axis over <see cref="BaseAnimation{TAnimatable}.Length"/> (default: 600 milliseconds): half of it to turn to <see cref="RotateAnimation.Rotation"/>, and half to turn back to the original y-axis rotation, with <see cref="BaseAnimation{TAnimatable}.Easing"/> applied to each half.
 /// Starting it again while it runs continues from where the view is, and the view still returns to the value it had before the first run.
 /// When <see cref="Microsoft.Maui.Controls.ViewExtensions.CancelAnimations(VisualElement)"/> or another <see cref="Behaviors.AnimationBehavior"/> of the view stops it, the view returns to its original value on the next turn of the UI thread, and then the returned <see cref="Task"/> completes.
 /// If the code that stopped it starts another animation of the property or sets the property before then, even to the value the animation had reached, the view does not return.

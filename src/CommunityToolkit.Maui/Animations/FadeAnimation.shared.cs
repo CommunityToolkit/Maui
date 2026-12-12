@@ -7,7 +7,7 @@ namespace CommunityToolkit.Maui.Animations;
 /// and then back to its original <see cref="VisualElement.Opacity"/>.
 /// </summary>
 /// <remarks>
-/// The animation plays over <see cref="BaseAnimation{TAnimatable}.Length"/>: half of it to fade to <see cref="Opacity"/>, and half to fade back to the original opacity.
+/// The animation plays over <see cref="BaseAnimation{TAnimatable}.Length"/> (default: 300 milliseconds): half of it to fade to <see cref="Opacity"/>, and half to fade back to the original opacity, with <see cref="BaseAnimation{TAnimatable}.Easing"/> applied to each half.
 /// An <see cref="Opacity"/> outside 0 to 1, or an easing that overshoots, holds the opacity at 0 or 1 for those frames.
 /// Starting it again while it runs continues from where the view is, and the view still returns to the value it had before the first run.
 /// When <see cref="Microsoft.Maui.Controls.ViewExtensions.CancelAnimations(VisualElement)"/> or another <see cref="Behaviors.AnimationBehavior"/> of the view stops it, the view returns to its original value on the next turn of the UI thread, and then the returned <see cref="Task"/> completes.
@@ -26,6 +26,7 @@ public partial class FadeAnimation() : BaseAnimation(FadeAnimationDefaults.Lengt
 	/// </summary>
 	/// <remarks>
 	/// Must be a finite number; assigning NaN or an infinity is ignored.
+	/// The default is 0.3.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWay, ValidateValueMethodName = nameof(IsFinite))]
 	public partial double Opacity { get; set; } = FadeAnimationDefaults.Opacity;

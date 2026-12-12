@@ -99,9 +99,9 @@ jobs:
             # OnlineSpeechRecognition: the online SpeechToTextFromStream rows send audio to Google's speech service. Keep it: device tests on CI
             # use no network (rule 12 of .github/instructions/device-tests.instructions.md); it is a rule, not a runner limit.
             DEVICE_TEST_SKIP_CAPABILITIES: ${{ !inputs.run-everything && 'OnDeviceSpeech,OnlineSpeechRecognition' || '' }}
-            # SecondCamera: the emulator has a back and a front camera (-camera-front emulated below), so the two-camera tests fail, instead of
-            # skipping, if the emulator options ever lose one.
-            DEVICE_TEST_REQUIRE_CAPABILITIES: 'SecondCamera'
+            # Camera and SecondCamera: the emulator has a back and a front camera (-camera-front emulated below), so the camera tests and the
+            # two-camera tests fail, instead of skipping, if the emulator options ever lose one.
+            DEVICE_TEST_REQUIRE_CAPABILITIES: 'Camera,SecondCamera'
         steps:
             -   name: Checkout code
                 uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -443,9 +443,9 @@ jobs:
             # OnlineSpeechRecognition: the online SpeechToTextFromStream rows send audio to Google's speech service. Keep it: device tests on CI
             # use no network (rule 12 of .github/instructions/device-tests.instructions.md); it is a rule, not a runner limit.
             DEVICE_TEST_SKIP_CAPABILITIES: ${{ !inputs.run-everything && 'OnDeviceSpeech,OnlineSpeechRecognition' || '' }}
-            # SecondCamera: the emulator has a back and a front camera (-camera-front emulated below), so the two-camera tests fail, instead of
-            # skipping, if the emulator options ever lose one.
-            DEVICE_TEST_REQUIRE_CAPABILITIES: 'SecondCamera'
+            # Camera and SecondCamera: the emulator has a back and a front camera (-camera-front emulated below), so the camera tests and the
+            # two-camera tests fail, instead of skipping, if the emulator options ever lose one.
+            DEVICE_TEST_REQUIRE_CAPABILITIES: 'Camera,SecondCamera'
         steps:
             -   name: Checkout code
                 uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

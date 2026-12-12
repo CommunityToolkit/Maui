@@ -6,7 +6,7 @@ namespace CommunityToolkit.Maui.Animations;
 /// Animation that swings the supplied view like a pendulum hanging from its top edge: it swings by <see cref="RotationAngle"/>, then back and forth by smaller angles, and comes to rest.
 /// </summary>
 /// <remarks>
-/// The view swings relative to its original rotation over <see cref="BaseAnimation{TAnimatable}.Length"/>, and then returns to it.
+/// The view swings relative to its original rotation over <see cref="BaseAnimation{TAnimatable}.Length"/> (default: 1000 milliseconds), and then returns to it.
 /// While it runs, the view's anchor moves to its top edge, so a view that starts with a Scale or ScaleY other than 1, or a Rotation, RotationX or RotationY other than 0, looks shifted.
 /// Starting it stops a running .NET MAUI RotateToAsync or <see cref="RotateAnimation"/>.
 /// A <see cref="RotateAnimation"/> or your own RotateToAsync that starts while it runs stops this animation, and the anchor moves back.
@@ -30,6 +30,7 @@ public partial class SwingAnimation() : BaseAnimation(SwingAnimationDefaults.Len
 	/// </summary>
 	/// <remarks>
 	/// Must be a finite number; assigning NaN or an infinity is ignored.
+	/// The default is 15. A positive angle swings clockwise first.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWay, ValidateValueMethodName = nameof(IsFinite))]
 	public partial double RotationAngle { get; set; } = SwingAnimationDefaults.RotationAngle;

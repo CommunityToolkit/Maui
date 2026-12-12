@@ -290,6 +290,24 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 		}
 	}
 
+	// Player.STATE_IDLE, STATE_BUFFERING, STATE_READY and STATE_ENDED, as MediaManager names them
+	protected static string DescribePlaybackState(int playbackState)
+	{
+		const int idleState = 1;
+		const int bufferingState = 2;
+		const int readyState = 3;
+		const int endedState = 4;
+
+		return playbackState switch
+		{
+			idleState => "idle",
+			bufferingState => "buffering",
+			readyState => "ready",
+			endedState => "ended",
+			var other => other.ToString(System.Globalization.CultureInfo.InvariantCulture),
+		};
+	}
+
 	/// <summary>
 	/// The state of the player, for a failure message. MediaManager reports the duration only once the player is ready, and a source without
 	/// audio is ready only once the video decoder has produced a frame: a decoder that never does (the emulator's goldfish decoder on some
@@ -302,27 +320,14 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 			return "the element has no handler";
 		}
 
-		// Player.STATE_IDLE, STATE_BUFFERING, STATE_READY and STATE_ENDED, as MediaManager names them
-		const int idleState = 1;
-		const int bufferingState = 2;
-		const int readyState = 3;
-		const int endedState = 4;
-
 		try
 		{
 			var player = GetPlayer(mediaElement);
-			var playbackState = player.PlaybackState switch
-			{
-				idleState => "idle",
-				bufferingState => "buffering",
-				readyState => "ready",
-				endedState => "ended",
-				var other => other.ToString(System.Globalization.CultureInfo.InvariantCulture),
-			};
+			var playbackState = DescribePlaybackState(player.PlaybackState);
 			var description = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"player {playbackState}, position {player.CurrentPosition} ms, MediaElement {mediaElement.CurrentState}");
 
 			// The video renderer knows the format of its input once a decoder has been set up, and the size of its output from the first frame.
-			if (player.PlaybackState == bufferingState && player.VideoFormat is { } videoFormat && player.VideoSize is not { Width: > 0 })
+			if (player.PlaybackState == AndroidX.Media3.Common.BasePlayer.InterfaceConsts.StateBuffering && player.VideoFormat is AndroidX.Media3.Common.Format videoFormat && player.VideoSize is not { Width: > 0 })
 			{
 				return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{description}; the video decoder never produced a frame: its input is {videoFormat.SampleMimeType} {videoFormat.Width}x{videoFormat.Height} and its output has no size yet");
 			}

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using AVFoundation;
 using CommunityToolkit.Maui.Core;
 using Foundation;
@@ -17,6 +18,76 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 
 	// Generous for a scripted AVFoundation, and short enough that a start that waits for an answer that never comes fails the test instead of the run
 	static readonly TimeSpan startTimeout = TimeSpan.FromSeconds(5);
+
+	[Fact]
+	public async Task FailedRecordingLeavesFrameAnalysisAttached()
+	{
+		await RunAsync(async recording =>
+		{
+			recording.Scope.Access.IsInitialized = true;
+			recording.Session.RejectsMovieOutput = true;
+			var scenario = new CountingFrameScenario();
+			recording.Scope.View.Scenario = scenario;
+			recording.Scope.View.SelectedCamera = AppleFakeCameras.WithoutCaptureDevice("fake-analysis-camera");
+			AttachScenario(recording.Scope.Manager, recording.Session);
+			var oldOutput = Assert.Single(recording.Session.Outputs);
+
+			using var stream = new MemoryStream();
+			await Assert.ThrowsAsync<CameraException>(() => recording.Scope.Manager.StartVideoRecording(stream, CancellationToken.None));
+
+			var pausesAnalysis = OperatingSystem.IsIOS() && !OperatingSystem.IsIOSVersionAtLeast(16);
+			Assert.Equal(pausesAnalysis ? 2 : 1, scenario.AttachCount);
+			Assert.Equal(pausesAnalysis ? 1 : 0, scenario.DetachCount);
+			var output = Assert.IsType<AVCaptureVideoDataOutput>(Assert.Single(recording.Session.Outputs));
+			if (pausesAnalysis)
+			{
+				Assert.NotSame(oldOutput, output);
+			}
+			else
+			{
+				Assert.Same(oldOutput, output);
+			}
+		});
+	}
+
+	// The failure is raised after the start, so a handler that stops the preview is not undone by the commit and the start that follow the attach.
+	[Fact]
+	public async Task ScenarioAttachFailureRaisedByAStartCanStopThePreview()
+	{
+		await RunAsync(async recording =>
+		{
+			using var device = new FakeCaptureDevice { Identifier = "fake-attach-failure-camera" };
+			recording.Scope.View.SelectedCamera = AppleFakeCameras.Create(device, CameraPosition.Rear, new FakeCaptureDeviceFormat(640, 480));
+			recording.Scope.View.Scenario = new CountingFrameScenario();
+			recording.Session.CanAddOutputResult = false;
+			using var coordinators = new AppleRotationCoordinatorStub();
+			using var errors = new CameraErrorRecorder(recording.Scope.View);
+			var stopsThePreview = new EventHandler<ErrorOccurredEventArgs>((_, _) => recording.Scope.Manager.StopCameraPreview());
+			recording.Scope.View.ErrorOccurred += stopsThePreview;
+
+			await recording.Scope.Manager.StartCameraPreview(CancellationToken.None);
+			recording.Scope.View.ErrorOccurred -= stopsThePreview;
+
+			Assert.IsType<CameraScenarioException>(Assert.Single(errors.Errors));
+			Assert.False(recording.Session.IsRunning);
+			Assert.False(recording.Scope.Access.IsInitialized);
+		});
+	}
+
+	[UnsafeAccessor(UnsafeAccessorKind.Method)]
+	static extern void AttachScenario(CameraManager manager, AVCaptureSession session);
+
+	sealed class CountingFrameScenario : FrameAnalysisCameraScenario
+	{
+		public int AttachCount { get; private set; }
+		public int DetachCount { get; private set; }
+
+		protected override void OnAttached() => AttachCount++;
+		protected override void OnDetached() => DetachCount++;
+		public override void AnalyzeFrame(CameraFrame frame)
+		{
+		}
+	}
 
 	[Fact]
 	public async Task StartVideoRecordingWithoutCameraPermissionThrowsCameraExceptionBeforeTouchingTheSession()
