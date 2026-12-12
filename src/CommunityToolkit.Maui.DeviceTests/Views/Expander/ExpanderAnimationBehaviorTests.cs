@@ -61,6 +61,24 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	}
 
 	[Fact]
+	public async Task TwoBehaviorsClearedLeaveChangesInstant()
+	{
+		SetupBuilder();
+		var rig = CreateRig(CreateExpander(withBehavior: false));
+		var expander = rig.Expander;
+		expander.Behaviors.Add(CreateBehavior());
+		expander.Behaviors.Add(CreateBehavior());
+
+		await RunRigAsync(rig, async _ =>
+		{
+			expander.Behaviors.Clear();
+
+			Assert.Null(expander.ExpansionController);
+			await ToggleInTheSetterAsync(expander, expectedHeight: expandedHeight);
+		});
+	}
+
+	[Fact]
 	public async Task TapDuringTheExpandCollapsesFromTheReachedHeight()
 	{
 		SetupBuilder();

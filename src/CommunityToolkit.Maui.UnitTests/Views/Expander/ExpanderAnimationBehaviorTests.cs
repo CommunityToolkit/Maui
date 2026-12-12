@@ -282,6 +282,37 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 	}
 
 	[Fact]
+	public void TwoBehaviorsRemovedInTheOrderTheyWereAdded_RestoreThePreviousController()
+	{
+		var expander = new Maui.Views.Expander();
+		var previousController = new MockController();
+		expander.ExpansionController = previousController;
+		var firstBehavior = new Maui.Behaviors.ExpanderAnimationBehavior();
+		var secondBehavior = new Maui.Behaviors.ExpanderAnimationBehavior();
+		expander.Behaviors.Add(firstBehavior);
+		expander.Behaviors.Add(secondBehavior);
+
+		expander.Behaviors.Remove(firstBehavior);
+		expander.Behaviors.Remove(secondBehavior);
+
+		Assert.Same(previousController, expander.ExpansionController);
+	}
+
+	[Fact]
+	public void BehaviorsClearedWithTwoBehaviors_RestoresThePreviousController()
+	{
+		var expander = new Maui.Views.Expander();
+		var previousController = new MockController();
+		expander.ExpansionController = previousController;
+		expander.Behaviors.Add(new Maui.Behaviors.ExpanderAnimationBehavior());
+		expander.Behaviors.Add(new Maui.Behaviors.ExpanderAnimationBehavior());
+
+		expander.Behaviors.Clear();
+
+		Assert.Same(previousController, expander.ExpansionController);
+	}
+
+	[Fact]
 	public void ControllerAssignedAfterAttaching_IsKeptOnDetach()
 	{
 		var expander = new Maui.Views.Expander();

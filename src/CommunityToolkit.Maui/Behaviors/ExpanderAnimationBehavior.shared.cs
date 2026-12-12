@@ -77,6 +77,15 @@ public partial class ExpanderAnimationBehavior : BaseBehavior<Views.Expander>, I
 		{
 			bindable.ExpansionController = previousController;
 		}
+
+		// Behaviors.Clear() removes the first behavior first, and the last one removed must not restore a behavior that is already gone
+		foreach (var behavior in bindable.Behaviors)
+		{
+			if (behavior is ExpanderAnimationBehavior laterBehavior && laterBehavior.previousController == this)
+			{
+				laterBehavior.previousController = previousController;
+			}
+		}
 	}
 
 	Task IExpansionController.ExpandContentAsync(Views.Expander expander, CancellationToken token)
