@@ -43,7 +43,7 @@ This document provides guidelines for using GitHub Copilot to contribute to the 
 * Use file-scoped namespaces to reduce code verbosity.
 * Write comments only to explain **why** (a non-intuitive decision, a platform quirk or workaround, code that looks out of scope); never to explain **what** the code does. Use descriptive names instead.
 * Avoid using the **!** null forgiving operator.
-* Split every test method (unit and device) into three parts marked with the comments `// Arrange`, `// Act` and `// Assert`, in that order. A test with nothing to arrange still marks `// Act` and `// Assert`; when acting and asserting interleave, label each step (`// Act`, `// Assert`, `// Act`, `// Assert`).
+* Split every test method (unit and device) into three parts marked with the comments `// Arrange`, `// Act` and `// Assert`, in that order. A test with nothing to arrange still marks `// Act` and `// Assert`; when acting and asserting interleave, label each step (`// Act`, `// Assert`, `// Act`, `// Assert`). A step that needs its own setup starts with `// Arrange`. When the act runs inside the assertion, such as `Assert.Throws`, mark it `// Act & Assert`.
 * Follow the Naming Conventions section below, and the naming guidelines for enums and property names.
 * Code that reads or formats with **CurrentCulture** or takes a **CultureInfo** must be tested in Turkish (tr-TR, az-Latn-AZ) and the other notorious cultures; see `.github/instructions/culture.instructions.md`.
 * Keep view hierarchies flat. Never add a layout or `ContentView` level only to wrap a view, for example to clip, animate or pad it: every level adds its own measure and arrange to each layout pass, which costs most in lists. Use the view or layout that is already there (its own properties, Grid rows, a custom `ILayoutManager`). Full rules: [CONTRIBUTING.md](../CONTRIBUTING.md#keep-view-hierarchies-flat).
@@ -141,7 +141,7 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
   * `StartAnimationAndGetOriginalValue(currentValue)`, not `Start(currentValue)`
   * A method that handles an event keeps the .NET `On<EventName>` form, such as `OnRegexPropertyChanged`. A callback passed as a parameter is still a verb: `handleFrame`, not `onFrame`.
   * Name every delegate for what calling it does, wherever it is stored (parameter, field, property or local): `runTest`, `getExpectedHeight`, `cancelTheLatestTransition`, not `test`, `height`, `cancellation`. A delegate is a verb even where other fields, properties and locals are nouns.
-  * A delegate that returns a `bool` asks a question, like the method `IsLatest(animationId)`: `isRowOpen(index)`, not `rowsAreOpen`.
+  * A delegate that returns a `bool` asks a question, like the method `IsLatest(animationId)`: `isRowExpanded(index)`, not `rowsAreOpen`.
 * **Past tense is only for events.** A method that records that something happened still starts with a verb.
   * `RecordHandOverToApp(animationId)`, not `HandedOverToApp(animationId)`
 * **A method that returns a `bool` to say whether it succeeded follows the [Try-Parse pattern](https://learn.microsoft.com/dotnet/standard/design-guidelines/exceptions-and-performance#try-parse-pattern).**
@@ -159,7 +159,7 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
   * `var wasTranslationInterrupted = ...`, not `var translationWasInterrupted = ...`
   * A `Task` or `TaskCompletionSource` ends with what it is: `peakReachedTask` and `animationEndedSource`, not `peakReached` and `animationEnded`.
 * **Events say when they are raised:** past tense after a change (`MediaFailed`, `ExpandedChanged`), the -ing form just before one, paired with its past-tense event (`ExpandedChanging`). Never use a `Before` or `After` prefix.
-  * `MediaFailed`, `MediaEnded`
+  * `ExpandedChanging`, then `ExpandedChanged`
 * **Union types (C# 15) are named like any other type.**
   * Use a noun for what the cases have in common, such as `Pet`. Never add a `Union` suffix.
   * When the cases are a result and its failure, and the success case already has the concept's name, use `<Success>Or<Failure>`, such as `PopupResultOrException`.

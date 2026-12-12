@@ -11,7 +11,7 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
   - `StartAnimationAndGetOriginalValue(currentValue)`, not `Start(currentValue)`
   - A method that handles an event keeps the .NET `On<EventName>` form, such as `OnRegexPropertyChanged`. A callback passed as a parameter is still a verb: `handleFrame`, not `onFrame`.
   - Name every delegate for what calling it does, wherever it is stored (parameter, field, property or local): `runTest`, `getExpectedHeight`, `cancelTheLatestTransition`, not `test`, `height`, `cancellation`. A delegate is a verb even where other fields, properties and locals are nouns.
-  - A delegate that returns a `bool` asks a question, like the method `IsLatest(animationId)`: `isRowOpen(index)`, not `rowsAreOpen`.
+  - A delegate that returns a `bool` asks a question, like the method `IsLatest(animationId)`: `isRowExpanded(index)`, not `rowsAreOpen`.
 - **Past tense is only for events.** A method that records that something happened still starts with a verb.
   - `RecordHandOverToApp(animationId)`, not `HandedOverToApp(animationId)`
 - **A method that returns a `bool` to say whether it succeeded follows the [Try-Parse pattern](https://learn.microsoft.com/dotnet/standard/design-guidelines/exceptions-and-performance#try-parse-pattern).**
@@ -29,7 +29,7 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
   - `var wasTranslationInterrupted = ...`, not `var translationWasInterrupted = ...`
   - A `Task` or `TaskCompletionSource` ends with what it is: `peakReachedTask` and `animationEndedSource`, not `peakReached` and `animationEnded`.
 - **Events say when they are raised:** past tense after a change (`MediaFailed`, `ExpandedChanged`), the -ing form just before one, paired with its past-tense event (`ExpandedChanging`). Never use a `Before` or `After` prefix.
-  - `MediaFailed`, `MediaEnded`
+  - `ExpandedChanging`, then `ExpandedChanged`
 - **Union types (C# 15) are named like any other type.**
   - Use a noun for what the cases have in common, such as `Pet`. Never add a `Union` suffix.
   - When the cases are a result and its failure, and the success case already has the concept's name, use `<Success>Or<Failure>`, such as `PopupResultOrException`.
