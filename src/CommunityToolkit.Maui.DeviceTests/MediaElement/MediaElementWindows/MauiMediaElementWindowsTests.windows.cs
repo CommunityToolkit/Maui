@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Views;
 using CommunityToolkit.Maui.DeviceTests.Runners;
 using CommunityToolkit.Maui.Primitives;
@@ -547,31 +548,6 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 		});
 	}
 
-	// The click runs against the real application, so the toolkit hides and restores the navigation bar of the runner's own page: its value is
-	// captured first and put back afterwards, whatever happens in between.
-	static async Task RunAgainstTheRunnerPageAsync(Func<Page, bool, Task> scenario)
-	{
-		Page runnerPage;
-		try
-		{
-			runnerPage = WinMediaView.GetCurrentPage();
-		}
-		catch (Exception ex) when (ex is InvalidOperationException or ArgumentOutOfRangeException)
-		{
-			throw new SkipException($"The runner app has no current page ({ex.Message}), so the toolkit's full-screen click cannot run against the real application.");
-		}
-
-		var runnerNavigationBarVisible = Shell.GetNavBarIsVisible(runnerPage);
-		try
-		{
-			await scenario(runnerPage, runnerNavigationBarVisible);
-		}
-		finally
-		{
-			Shell.SetNavBarIsVisible(runnerPage, runnerNavigationBarVisible);
-		}
-	}
-
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
@@ -582,10 +558,15 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 			var windowedKind = context.AppWindow.Presenter.Kind;
 			Assert.NotEqual(AppWindowPresenterKind.FullScreen, windowedKind);
 			Shell.SetNavBarIsVisible(context.Page, navigationBarVisible);
+			List<FullScreenStateChangedEventArgs> fullScreenStateChanges = [];
+			context.View.FullScreenStateChanged += (_, e) => fullScreenStateChanges.Add(e);
 
 			context.Click();
 
 			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
+			var entered = Assert.Single(fullScreenStateChanges);
+			Assert.Equal(MediaElementScreenState.Default, entered.PreviousState);
+			Assert.Equal(MediaElementScreenState.FullScreen, entered.NewState);
 			Assert.False(Shell.GetNavBarIsVisible(context.Page));
 			Assert.Empty(context.View.Children);
 			var popup = Assert.Single(context.OpenPopups);
@@ -597,6 +578,9 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 			context.Click();
 
 			await context.WaitForPresenterAsync(kind => kind == windowedKind, "The window did not leave full screen.");
+			Assert.Equal(2, fullScreenStateChanges.Count);
+			Assert.Equal(MediaElementScreenState.FullScreen, fullScreenStateChanges[1].PreviousState);
+			Assert.Equal(MediaElementScreenState.Default, fullScreenStateChanges[1].NewState);
 			Assert.Equal(navigationBarVisible, Shell.GetNavBarIsVisible(context.Page));
 			Assert.Empty(context.OpenPopups);
 			Assert.Same(context.Element, Assert.Single(context.View.Children));
@@ -641,10 +625,15 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 			Shell.SetNavBarIsVisible(context.Page, true);
 			context.AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
 			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
+			List<FullScreenStateChangedEventArgs> fullScreenStateChanges = [];
+			context.View.FullScreenStateChanged += (_, e) => fullScreenStateChanges.Add(e);
 
 			context.Click();
 
 			await context.WaitForTheElementInThePopupAsync("The click did not show the element full screen.");
+			var entered = Assert.Single(fullScreenStateChanges);
+			Assert.Equal(MediaElementScreenState.Default, entered.PreviousState);
+			Assert.Equal(MediaElementScreenState.FullScreen, entered.NewState);
 			Assert.Same(context.Popup, Assert.Single(context.OpenPopups));
 			Assert.False(Shell.GetNavBarIsVisible(context.Page));
 			Assert.Equal(AppWindowPresenterKind.FullScreen, context.AppWindow.Presenter.Kind);
@@ -652,6 +641,9 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 			context.Click();
 
 			await context.WaitForTheElementInTheViewAsync("The second click did not take the element out of full screen.");
+			Assert.Equal(2, fullScreenStateChanges.Count);
+			Assert.Equal(MediaElementScreenState.FullScreen, fullScreenStateChanges[1].PreviousState);
+			Assert.Equal(MediaElementScreenState.Default, fullScreenStateChanges[1].NewState);
 			Assert.Empty(context.OpenPopups);
 			Assert.True(Shell.GetNavBarIsVisible(context.Page));
 			Assert.Equal(AppWindowPresenterKind.FullScreen, context.AppWindow.Presenter.Kind);
@@ -672,10 +664,15 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
 			context.AppWindow.SetPresenter(AppWindowPresenterKind.Default);
 			await context.WaitForPresenterAsync(kind => kind == windowedKind, "The window did not leave full screen.");
+			List<FullScreenStateChangedEventArgs> fullScreenStateChanges = [];
+			context.View.FullScreenStateChanged += (_, e) => fullScreenStateChanges.Add(e);
 
 			context.Click();
 
 			await context.WaitForTheElementInTheViewAsync("One click did not take the element out of full screen.");
+			var left = Assert.Single(fullScreenStateChanges);
+			Assert.Equal(MediaElementScreenState.FullScreen, left.PreviousState);
+			Assert.Equal(MediaElementScreenState.Default, left.NewState);
 			Assert.Empty(context.OpenPopups);
 			Assert.True(Shell.GetNavBarIsVisible(context.Page));
 			Assert.Equal(windowedKind, context.AppWindow.Presenter.Kind);
