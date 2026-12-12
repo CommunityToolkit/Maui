@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.UnitTests.Animations;
 using CommunityToolkit.Maui.UnitTests.Mocks;
 using Xunit;
@@ -23,12 +24,12 @@ public class ExpanderTransitionTests : BaseViewTest
 		var commandCount = 0;
 		var raisedChanges = new List<bool>();
 		var isExpandedSeenInsideExpandedChanging = new List<bool>();
-		var newIsExpandedSeenInsideExpandedChanging = new List<bool>();
+		var statesSeenInsideExpandedChanging = new List<ExpanderState>();
 		rig.Expander.Command = new Command(() => commandCount++);
 		rig.Expander.ExpandedChanging += (_, e) =>
 		{
-			isExpandedSeenInsideExpandedChanging.Add(rig.Expander.IsExpanded == e.OldIsExpanded);
-			newIsExpandedSeenInsideExpandedChanging.Add(e.NewIsExpanded);
+			isExpandedSeenInsideExpandedChanging.Add(rig.Expander.IsExpanded == (e.State is ExpanderState.Collapsing));
+			statesSeenInsideExpandedChanging.Add(e.State);
 		};
 		rig.Expander.ExpandedChanged += (_, e) => raisedChanges.Add(e.IsExpanded);
 
@@ -37,14 +38,14 @@ public class ExpanderTransitionTests : BaseViewTest
 		Assert.Equal(1, commandCount);
 		Assert.Equal<bool>([true], raisedChanges);
 		Assert.Equal<bool>([true], isExpandedSeenInsideExpandedChanging);
-		Assert.Equal<bool>([true], newIsExpandedSeenInsideExpandedChanging);
+		Assert.Equal<ExpanderState>([ExpanderState.Expanding], statesSeenInsideExpandedChanging);
 
 		rig.Tap();
 
 		Assert.Equal(2, commandCount);
 		Assert.Equal<bool>([true, false], raisedChanges);
 		Assert.Equal<bool>([true, true], isExpandedSeenInsideExpandedChanging);
-		Assert.Equal<bool>([true, false], newIsExpandedSeenInsideExpandedChanging);
+		Assert.Equal<ExpanderState>([ExpanderState.Expanding, ExpanderState.Collapsing], statesSeenInsideExpandedChanging);
 		Assert.Empty(dispatchedActions);
 
 		rig.PumpUntilTheTransitionEnds();

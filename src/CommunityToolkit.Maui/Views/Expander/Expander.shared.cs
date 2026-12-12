@@ -81,7 +81,7 @@ public partial class Expander : ContentView, IExpander
 	}
 
 	/// <summary>
-	/// Raised just before <see cref="IsExpanded"/> changes, with the old and the new value. It runs on the thread that sets <see cref="IsExpanded"/>
+	/// Raised just before <see cref="IsExpanded"/> changes, saying whether the Expander is about to expand or to collapse (<see cref="ExpanderState"/>). <see cref="IsExpanded"/> still has its old value inside the handler. It runs on the thread that sets <see cref="IsExpanded"/>
 	/// and can't cancel the change.
 	/// </summary>
 	public event EventHandler<ExpandedChangingEventArgs> ExpandedChanging
@@ -274,7 +274,7 @@ public partial class Expander : ContentView, IExpander
 	static void OnIsExpandedPropertyChanging(BindableObject bindable, object oldValue, object newValue)
 	{
 		var expander = (Expander)bindable;
-		expander.expandedChangingEventManager.HandleEvent(expander, new ExpandedChangingEventArgs((bool)oldValue, (bool)newValue), nameof(ExpandedChanging));
+		expander.expandedChangingEventManager.HandleEvent(expander, new ExpandedChangingEventArgs((bool)newValue ? ExpanderState.Expanding : ExpanderState.Collapsing), nameof(ExpandedChanging));
 		expander.wasContentVisibleBeforeTheChange = expander.Content is View { IsVisible: true };
 	}
 
