@@ -15,7 +15,7 @@
 /// <para>
 /// While the returned <see cref="Task"/> runs, the <see cref="Views.Expander.Content"/> is visible, unless the app hides it with an
 /// <see cref="VisualElement.IsVisible"/> value of its own.
-/// The <see cref="Views.Expander"/> also cuts off anything that its header and content draw outside its edges. A controller animates the content's own properties, for example its
+/// While it runs, the <see cref="Views.Expander"/> also cuts off anything that its header and content draw outside its edges. A controller animates the content's own properties, for example its
 /// <see cref="VisualElement.Opacity"/> or <see cref="VisualElement.TranslationY"/>. Apart from <see cref="VisualElement.IsVisible"/>, the
 /// <see cref="Views.Expander"/> never sets those properties back, and it can show a state without calling the controller (see above). So when the returned
 /// <see cref="Task"/> ends, also after a cancel, set them back to their resting values, for example an <see cref="VisualElement.Opacity"/> of 1
