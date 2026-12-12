@@ -13,6 +13,9 @@
 
     <ScrollView>
         <VerticalStackLayout Spacing="10">
+            <Label Text="Tap a header to expand or collapse its content. The simple, multi-level and list expanders animate with ExpanderAnimationBehavior; the grid expanders open at once."
+                   TextColor="{StaticResource NormalLabelTextColor}"/>
+
             <Button Text="Navigate to C# Sample" Clicked="GoToCSharpSampleClicked"/>
 
             <Label Text="Simple expander" FontSize="24" FontAttributes="Bold"/>
@@ -21,6 +24,10 @@
                 <mct:Expander.Header>
                     <Label Text="Simple Expander (Tap Me)" FontSize="16" FontAttributes="Bold"/>
                 </mct:Expander.Header>
+
+                <mct:Expander.Behaviors>
+                    <mct:ExpanderAnimationBehavior />
+                </mct:Expander.Behaviors>
 
                 <mct:Expander.Content>
                     <VerticalStackLayout>
@@ -36,11 +43,21 @@
                 <mct:Expander.Header>
                     <Label Text="Multi-Level Expander (Tap Me)" FontSize="16" FontAttributes="Bold"/>
                 </mct:Expander.Header>
+
+                <mct:Expander.Behaviors>
+                    <mct:ExpanderAnimationBehavior />
+                </mct:Expander.Behaviors>
+
                 <mct:Expander.Content>
                     <mct:Expander Direction="Down" BackgroundColor="LightGray">
                         <mct:Expander.Header>
                             <Label Text="Nested Expander (Tap Me)" FontSize="14" FontAttributes="Bold" TextColor="Black"/>
                         </mct:Expander.Header>
+
+                        <mct:Expander.Behaviors>
+                            <mct:ExpanderAnimationBehavior />
+                        </mct:Expander.Behaviors>
+
                         <mct:Expander.Content>
                             <Label Text="Item 1" TextColor="Black" />
                         </mct:Expander.Content>
@@ -58,6 +75,11 @@
                             <mct:Expander.Header>
                                 <Label Text="{Binding Name}"/>
                             </mct:Expander.Header>
+
+                            <mct:Expander.Behaviors>
+                                <mct:ExpanderAnimationBehavior />
+                            </mct:Expander.Behaviors>
+
                             <mct:Expander.Content>
                                 <VerticalStackLayout>
                                     <Label Text="{Binding Resource}" HorizontalOptions="Center"/>
@@ -82,7 +104,9 @@
                 </CollectionView.ItemsLayout>
                 <CollectionView.ItemTemplate>
                     <DataTemplate>
+                        <!-- Each grid item keeps one height so that the four columns stay aligned while an item opens -->
                         <mct:Expander x:DataType="sample:ContentCreator"
+                                      HeightRequest="180"
                                       ExpandedChanged="Expander_ExpandedChanged">
                             <mct:Expander.Header>
                                 <Label Text="{Binding Name}"/>
