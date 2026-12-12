@@ -20,16 +20,24 @@ When a feature needs a newer OS version than the library's minimum for that plat
 
 ## Naming
 
+* A name explains itself: a developer understands what it is or does from the name alone, without reading its code or XML docs. In public API, read each new name as an app developer sees it in IntelliSense: expose one fact, not two members whose values always go together (`State`, not `OldIsExpanded` + `NewIsExpanded`), use an `enum` when a `bool` reads well for only one of its values (`ExpanderState.Collapsing`, not `IsExpanding == false`), and name pairs the same way (`ExpandingLength`/`CollapsingLength`).
 * Methods, `Action`s and `Func`s are verbs that say the action and the result: `GetOrCreate`, not `For`. Past tense is only for events. A method that handles an event keeps the .NET `On<EventName>` form (`OnRegexPropertyChanged`); a callback parameter is a verb (`handleFrame`).
+* Name every delegate for what calling it does, wherever it is stored, even in a field, property or local: `runTest`, `getExpectedHeight`, not `test`, `height`. One that returns a `bool` asks a question: `isRowExpanded(index)`, not `rowsAreOpen`.
 * A method that returns a `bool` to say whether it succeeded starts with `Try` and returns any other result through a `[NotNullWhen(true)] out` parameter. A method that only answers a question, such as `IsLatest`, is not a `Try` method. Exception: an async `Try<Verb>Async` method can't have an `out` parameter. It returns `Task<<Success>Or<Failure>>`, a union such as `PopupResultOrException`, instead of `bool` + `out`. It never throws for the operation's own failures, and it still throws `ArgumentNullException` (at the call) for invalid arguments.
 * Properties, fields and locals are nouns; a `bool` is a question (`DidAnimationComplete`). A `Task` ends with `Task` and a `TaskCompletionSource` with `Source` (`peakReachedTask`, `animationEndedSource`).
 * A union (C# 15) is named like any other type: a noun for what its cases share (`Pet`), never a `Union` suffix. For a result and its failure where the success case has the concept's name, use `<Success>Or<Failure>` (`PopupResultOrException`). Never start a type name with `Try`. `Try` is reserved for methods: Try-Parse methods, and async Try methods that return a result-or-failure union.
+* A test method's name states the behavior it checks and the result it expects (`ControllerThatThrows_EndsInTheNewStateAndReportsTheFault`).
 * Apply this to code you add or change. Don't rename code you aren't otherwise changing. Full rules: [CONTRIBUTING.md](CONTRIBUTING.md#naming-conventions).
 
 ## Code style
 
 * Never use the empty property pattern `is { }` to check for a non-null value, also not nested (`{ Parent: { } parent }`). Use a type pattern with the expression's exact type (`someColor is Color color`; for `Size?`, `is Size size`), or `is not null` when nothing is bound. Full rules: [.github/instructions/codestyle.instructions.md](.github/instructions/codestyle.instructions.md).
 * Await every `Task` and `ValueTask`, so that no task can fault without anyone knowing. Never discard one (`_ = Task.Run(...)`) or pass an `async` lambda where an `Action` is expected. Returning a task, or keeping it in a local and awaiting it later, is fine; from code that can't await, use `SafeFireAndForget`, in library code with a handler that takes `Exception`. Full rules, with the few exceptions: [CONTRIBUTING.md](CONTRIBUTING.md#await-every-task-and-valuetask).
+* Keep view hierarchies flat. Never add a layout or `ContentView` level only to wrap a view, for example to clip, animate or pad it: every level adds its own measure and arrange to each layout pass, which costs most in lists. Use the view or layout that is already there (its own properties, Grid rows, a custom `ILayoutManager`). Full rules: [CONTRIBUTING.md](CONTRIBUTING.md#keep-view-hierarchies-flat).
+
+## Tests
+
+* Every test method (unit and device) is split into three parts marked with the comments `// Arrange`, `// Act` and `// Assert`, in that order. With nothing to arrange, still mark `// Act` and `// Assert`; when acting and asserting interleave, label each step (`// Act`, `// Assert`, `// Act`, `// Assert`). A step with its own setup starts with `// Arrange`; an act that runs inside the assertion (`Assert.Throws`) is marked `// Act & Assert`. Full rules: [CONTRIBUTING.md](CONTRIBUTING.md#added-features-should-have-tests-a-sample-and-documentation).
 
 ## Sample pages
 

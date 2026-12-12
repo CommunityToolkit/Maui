@@ -34,10 +34,13 @@ This guide provides a set of best practices and coding standards for writing C# 
 
 Names tell the story of the code, so it needs no comment that says *what* it does. Apply these rules to code you add or change. Don't rename code you aren't otherwise changing.
 
+- **A name explains itself.** A developer understands what it is or does from the name alone, without reading its code or XML docs. Reviewers flag a name that needs its code or docs to be understood.
 - **Methods, `Action`s and `Func`s are verbs** that describe both the action they do and the result they return.
   - `GetOrCreate(view, property)`, not `For(view, property)`
   - `StartAnimationAndGetOriginalValue(currentValue)`, not `Start(currentValue)`
   - A method that handles an event keeps the .NET `On<EventName>` form, such as `OnRegexPropertyChanged`. A callback passed as a parameter is still a verb: `handleFrame`, not `onFrame`.
+  - Name every delegate for what calling it does, wherever it is stored (parameter, field, property or local): `runTest`, `getExpectedHeight`, `cancelTheLatestTransition`, not `test`, `height`, `cancellation`. A delegate is a verb even where other fields, properties and locals are nouns.
+  - A delegate that returns a `bool` asks a question, like the method `IsLatest(animationId)`: `isRowExpanded(index)`, not `rowsAreOpen`.
 - **Past tense is only for events.** A method that records that something happened still starts with a verb.
   - `RecordHandOverToApp(animationId)`, not `HandedOverToApp(animationId)`
 - **A method that returns a `bool` to say whether it succeeded follows the [Try-Parse pattern](https://learn.microsoft.com/dotnet/standard/design-guidelines/exceptions-and-performance#try-parse-pattern).**
@@ -54,12 +57,19 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
   - `public bool DidAnimationComplete { get; private set; }`
   - `var wasTranslationInterrupted = ...`, not `var translationWasInterrupted = ...`
   - A `Task` or `TaskCompletionSource` ends with what it is: `peakReachedTask` and `animationEndedSource`, not `peakReached` and `animationEnded`.
-- **Events are past-tense verbs** that describe what happened.
-  - `MediaFailed`, `MediaEnded`
+- **Events say when they are raised:** past tense after a change (`MediaFailed`, `ExpandedChanged`), the -ing form just before one, paired with its past-tense event (`ExpandedChanging`). Never use a `Before` or `After` prefix.
+  - `ExpandedChanging`, then `ExpandedChanged`
 - **Union types (C# 15) are named like any other type.**
   - Use a noun for what the cases have in common, such as `Pet`. Never add a `Union` suffix.
   - When the cases are a result and its failure, and the success case already has the concept's name, use `<Success>Or<Failure>`, such as `PopupResultOrException`.
   - Never start a type name with `Try`. `Try` is reserved for methods: Try-Parse methods, and async Try methods that return a result-or-failure union.
+- **In public API, read each new name the way an app developer sees it in IntelliSense.**
+  - Expose one fact, not two members whose values always go together or follow from each other: `ExpandedChangingEventArgs.State`, not `OldIsExpanded` and `NewIsExpanded`, which always hold opposite values.
+  - When a `bool` reads well for only one of its values, use an `enum` that names each case: `ExpanderState.Collapsing`, not `IsExpanding == false`.
+  - Members that belong together read the same way: `ExpandingLength` and `CollapsingLength`, not `ExpandingLength` and `CollapseLength`.
+- **A test method's name states the behavior it checks and the result it expects.**
+  - `ControllerThatThrows_EndsInTheNewStateAndReportsTheFault`, not `ControllerExceptionTest`
+- **Every test method is split into three parts marked with the comments `// Arrange`, `// Act` and `// Assert`, in that order.** A test with nothing to arrange still marks `// Act` and `// Assert`. When acting and asserting interleave, such as a sequence of taps that are each checked, use the labels per step: `// Act`, `// Assert`, `// Act`, `// Assert`. A step that needs its own setup starts with `// Arrange`. When the act runs inside the assertion, such as `Assert.Throws`, mark it `// Act & Assert`.
 
 ## Type Definitions:
 - Prefer records for data types:

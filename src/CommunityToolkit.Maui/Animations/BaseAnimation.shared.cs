@@ -1,4 +1,5 @@
-﻿using CommunityToolkit.Maui.Core;
+﻿using CommunityToolkit.Maui.Animations.Engine;
+using CommunityToolkit.Maui.Core;
 using Microsoft.Maui.Animations;
 using ToolkitDispatcherExtensions = CommunityToolkit.Maui.Core.Extensions.DispatcherExtensions;
 
@@ -231,7 +232,7 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 
 		// Not passed to MAUI, which queues AbortAnimation(handle) for a token cancelled off the UI thread, when a newer run can own the handle.
 		// MAUI's animation starts first, so that a token that is already cancelled aborts it
-		await using (token.Register(() => AbortAnimationOnDispatcher(view, animationHandle, () => hasMauisAnimationEnded)))
+		await using (token.Register(() => ValueAnimation.AbortAnimationOnDispatcher(view, animationHandle, () => hasMauisAnimationEnded)))
 		{
 			return await animationEndedSource.Task;
 		}
@@ -277,29 +278,6 @@ public abstract class BaseAnimation(uint defaultLength = BaseAnimationDefaults.L
 		catch
 		{
 			// The exception that failed the animation is the one the returned Task reports
-		}
-	}
-
-	// Dispatch returns false only for a dispatcher that takes no more work (app closing), which leaves no animation to stop
-	static void AbortAnimationOnDispatcher(VisualElement view, string animationHandle, Func<bool> hasAnimationEnded)
-	{
-		var dispatcher = view.Dispatcher;
-
-		if (dispatcher.IsDispatchRequired)
-		{
-			dispatcher.Dispatch(() => AbortIfAnimationIsRunning(view, animationHandle, hasAnimationEnded));
-		}
-		else
-		{
-			AbortIfAnimationIsRunning(view, animationHandle, hasAnimationEnded);
-		}
-	}
-
-	static void AbortIfAnimationIsRunning(VisualElement view, string animationHandle, Func<bool> hasAnimationEnded)
-	{
-		if (!hasAnimationEnded())
-		{
-			AnimatedWriteScope.AbortAnimation(view, animationHandle);
 		}
 	}
 
