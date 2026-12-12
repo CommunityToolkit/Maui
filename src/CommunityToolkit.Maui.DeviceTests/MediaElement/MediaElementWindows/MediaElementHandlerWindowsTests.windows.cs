@@ -3,8 +3,10 @@ using CommunityToolkit.Maui.Core.Handlers;
 using CommunityToolkit.Maui.Core.Views;
 using CommunityToolkit.Maui.Primitives;
 using CommunityToolkit.Maui.Views;
+using Microsoft.UI.Windowing;
 using Windows.Media.Playback;
 using Stretch = Microsoft.UI.Xaml.Media.Stretch;
+using WinPopup = Microsoft.UI.Xaml.Controls.Primitives.Popup;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -771,6 +773,86 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 			Assert.Null(view.Handler);
 			Assert.Null(element.MediaPlayer);
 		});
+	}
+
+	// A handler that is disconnected while its view is shown full screen reports nothing more: without the reset the MediaElement would stay
+	// in FullScreen, and the first full screen of its next handler would raise no FullScreenStateChanged.
+	[Fact]
+	public async Task DisconnectingSetsTheFullScreenStateOfTheMediaElementBackToDefault()
+	{
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var view = NewMediaElement();
+		var handler = await ConnectAsync(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			List<FullScreenStateChangedEventArgs> fullScreenStateChanges = [];
+			((IMediaElement)view).ReportFullScreenState(MediaElementScreenState.FullScreen);
+			Assert.Equal(MediaElementScreenState.FullScreen, view.FullScreenState);
+			view.FullScreenStateChanged += (_, e) => fullScreenStateChanges.Add(e);
+
+			((IElementHandler)handler).DisconnectHandler();
+
+			Assert.Equal(MediaElementScreenState.Default, view.FullScreenState);
+			var change = Assert.Single(fullScreenStateChanges);
+			Assert.Equal(MediaElementScreenState.FullScreen, change.PreviousState);
+			Assert.Equal(MediaElementScreenState.Default, change.NewState);
+		});
+	}
+
+	// This presses the button a user presses and reads what an app reads, so a change that drops a report, or the handler's subscription, fails here.
+	[Fact]
+	public async Task FullWindowButtonChangesFullScreenStateOfTheMediaElementBothWays()
+	{
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var mediaElement = NewMediaElement(element => element.ShouldShowPlaybackControls = true);
+		var handler = await ConnectAsync(mediaElement);
+		var platformView = await InvokeOnMainThreadAsync(() => handler.MauiView);
+
+		await HostAsync(platformView, window => RunAgainstTheRunnerPageAsync(async (_, _) =>
+		{
+			// PlayerElement looks for the element among the view's children, which it leaves while it is shown full screen
+			var playerElement = handler.PlayerElement;
+			var controls = Assert.IsType<CustomTransportControls>(playerElement.TransportControls);
+			await AssertionExtensions.AssertEventually(() => controls.FullScreenButton.Name == "FullWindowButton", 5000, 50, "The FullWindowButton of the template was never found.");
+			List<(MediaElementScreenState PreviousState, MediaElementScreenState NewState, MediaElementScreenState StateDuringEvent, bool WasElementInTheView, bool WasOnTheMainThread)> raised = [];
+			mediaElement.FullScreenStateChanged += (_, e) => raised.Add((
+				e.PreviousState,
+				e.NewState,
+				mediaElement.FullScreenState,
+				platformView.Children.Contains(playerElement),
+				Microsoft.Maui.ApplicationModel.MainThread.IsMainThread));
+
+			try
+			{
+				WinMediaAutomation.Invoke(controls.FullScreenButton);
+
+				await AssertionExtensions.AssertEventually(() => mediaElement.FullScreenState is MediaElementScreenState.FullScreen, 5000, 50, "Pressing the FullWindowButton did not set FullScreenState.");
+				var entered = Assert.Single(raised);
+				Assert.Equal(MediaElementScreenState.Default, entered.PreviousState);
+				Assert.Equal(MediaElementScreenState.FullScreen, entered.NewState);
+				Assert.Equal(MediaElementScreenState.FullScreen, entered.StateDuringEvent);
+				Assert.False(entered.WasElementInTheView, "FullScreenStateChanged was raised before the element moved into its full-screen popup.");
+				Assert.True(entered.WasOnTheMainThread);
+
+				WinMediaAutomation.Invoke(controls.FullScreenButton);
+
+				await AssertionExtensions.AssertEventually(() => mediaElement.FullScreenState is MediaElementScreenState.Default, 5000, 50, "Pressing the FullWindowButton again did not set FullScreenState back to Default.");
+				Assert.Equal(2, raised.Count);
+				Assert.Equal(MediaElementScreenState.FullScreen, raised[1].PreviousState);
+				Assert.Equal(MediaElementScreenState.Default, raised[1].NewState);
+				Assert.Equal(MediaElementScreenState.Default, raised[1].StateDuringEvent);
+				Assert.True(raised[1].WasElementInTheView, "FullScreenStateChanged was raised before the element was back in the view.");
+				Assert.True(raised[1].WasOnTheMainThread);
+			}
+			finally
+			{
+				window.AppWindow.SetPresenter(AppWindowPresenterKind.Default);
+				WinMediaReflection.GetField<WinPopup>(platformView, "popup").IsOpen = false;
+			}
+		}));
 	}
 
 	// Dispose leaves the handler as the view's handler, so property changes still reach the toolkit's mappers, which must find no manager and do

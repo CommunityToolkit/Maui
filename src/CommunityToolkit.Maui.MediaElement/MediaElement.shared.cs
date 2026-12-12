@@ -35,6 +35,15 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// </summary>
 	public static readonly BindableProperty DurationProperty = durationPropertyKey.BindableProperty;
 
+	static readonly BindablePropertyKey fullScreenStatePropertyKey =
+		BindableProperty.CreateReadOnly(nameof(FullScreenState), typeof(MediaElementScreenState), typeof(MediaElement),
+			MediaElementScreenState.Default, propertyChanged: OnFullScreenStatePropertyChanged);
+
+	/// <summary>
+	/// Bindable property for the <see cref="FullScreenState"/> property.
+	/// </summary>
+	public static readonly BindableProperty FullScreenStateProperty = fullScreenStatePropertyKey.BindableProperty;
+
 	/// <summary>
 	/// Bindable property for the <see cref="ShouldAutoPlay"/> property.
 	/// </summary>
@@ -163,6 +172,13 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 
 	/// <inheritdoc cref="IMediaElement.SeekCompleted"/>
 	public event EventHandler SeekCompleted
+	{
+		add => eventManager.AddEventHandler(value);
+		remove => eventManager.RemoveEventHandler(value);
+	}
+
+	/// <inheritdoc cref="IMediaElement.FullScreenStateChanged"/>
+	public event EventHandler<FullScreenStateChangedEventArgs> FullScreenStateChanged
 	{
 		add => eventManager.AddEventHandler(value);
 		remove => eventManager.RemoveEventHandler(value);
@@ -297,7 +313,8 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// <summary>
 	/// Gets or sets the <see cref="ShouldShowPlaybackControls"/> indicating whether playback controls should be shown.
 	/// </summary>
-	/// <remarks>The default is <see langword="false"/>: the platform's playback controls are hidden until this is set to <see langword="true"/>.</remarks>
+	/// <remarks>The default is <see langword="false"/>: the platform's playback controls, including their full-screen button (see
+	/// <see cref="FullScreenState"/>), are hidden until this is set to <see langword="true"/>.</remarks>
 	public bool ShouldShowPlaybackControls
 	{
 		get => (bool)GetValue(ShouldShowPlaybackControlsProperty);
@@ -404,6 +421,13 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		private set => SetValue(currentStatePropertyKey, value);
 	}
 
+	/// <inheritdoc cref="IMediaElement.FullScreenState"/>
+	public MediaElementScreenState FullScreenState
+	{
+		get => (MediaElementScreenState)GetValue(FullScreenStateProperty);
+		private set => SetValue(fullScreenStatePropertyKey, value);
+	}
+
 	/// <inheritdoc/>
 	TaskCompletionSource IAsynchronousMediaElementHandler.SeekCompletedTCS => seekCompletedTaskCompletionSource;
 
@@ -505,6 +529,8 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	void IMediaElement.SeekCompleted() => OnSeekCompleted();
 
 	void IMediaElement.CurrentStateChanged(MediaElementState newState) => CurrentState = newState;
+
+	void IMediaElement.ReportFullScreenState(MediaElementScreenState newState) => FullScreenState = newState;
 
 	// The code that sets the Source is often MAUI's (XAML, a binding), so the app cannot catch what its event handlers throw during the update. The
 	// exception is caught where the event is raised (RaiseEvent, OnPropertyChanging, OnPropertyChanged), before it can end the update or leave a
@@ -657,6 +683,15 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		oldMediaSource?.SourceChanged -= mediaElement.OnSourceChanged;
 	}
 
+	static void OnFullScreenStatePropertyChanged(BindableObject bindable, object oldValue, object newValue)
+	{
+		var mediaElement = (MediaElement)bindable;
+		var previousState = (MediaElementScreenState)oldValue;
+		var newState = (MediaElementScreenState)newValue;
+
+		mediaElement.OnFullScreenStateChanged(new FullScreenStateChangedEventArgs(previousState, newState));
+	}
+
 	static void OnCurrentStatePropertyChanged(BindableObject bindable, object oldValue, object newValue)
 	{
 		var mediaElement = (MediaElement)bindable;
@@ -717,6 +752,8 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	void OnPositionChanged(MediaPositionChangedEventArgs mediaPositionChangedEventArgs) => RaiseEvent(mediaPositionChangedEventArgs, nameof(PositionChanged));
 
 	void OnStateChanged(MediaStateChangedEventArgs mediaStateChangedEventArgs) => RaiseEvent(mediaStateChangedEventArgs, nameof(StateChanged));
+
+	void OnFullScreenStateChanged(FullScreenStateChangedEventArgs fullScreenStateChangedEventArgs) => RaiseEvent(fullScreenStateChangedEventArgs, nameof(FullScreenStateChanged));
 
 	void OnPauseRequested() => RaiseEvent(EventArgs.Empty, nameof(PauseRequested));
 
