@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Android.App;
 using Android.Content;
@@ -769,6 +769,11 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			previousSpeed = 0;
 			Player.Pause();
 		}
+	}
+
+	protected virtual partial void PlatformUpdateShouldAllowPictureInPicture()
+	{
+		// The platform view follows the setting itself (MauiMediaElement.RefreshPictureInPicture), with the video size and the playback state
 	}
 
 	protected virtual partial void PlatformUpdateShouldShowPlaybackControls()

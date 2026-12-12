@@ -778,6 +778,14 @@
                                                     <FontIcon Glyph="&#xEC15;" />
                                                 </AppBarButton.Icon>
                                             </AppBarButton>
+                                            <AppBarButton x:Name='PictureInPictureButton'
+                                                  Style='{StaticResource AppBarButtonStyle}'
+                                                  MediaTransportControlsHelper.DropoutOrder='24'
+                                                  Visibility='Collapsed'>
+                                                <AppBarButton.Icon>
+                                                    <FontIcon x:Name="PictureInPictureSymbol" Glyph="&#xE8B9;" />
+                                                </AppBarButton.Icon>
+                                            </AppBarButton>
                                             <AppBarButton x:Name='FullWindowButton'
                                                   Style='{StaticResource AppBarButtonStyle}'
                                                   MediaTransportControlsHelper.DropoutOrder='17'>

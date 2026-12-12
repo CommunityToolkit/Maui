@@ -21,6 +21,7 @@ public partial class MediaElementHandler
 		[nameof(IMediaElement.Volume)] = MapVolume,
 		[nameof(IMediaElement.ShouldKeepScreenOn)] = MapShouldKeepScreenOn,
 		[nameof(IMediaElement.ShouldMute)] = MapShouldMute,
+		[nameof(IMediaElement.ShouldAllowPictureInPicture)] = MapShouldAllowPictureInPicture,
 #if ANDROID || WINDOWS
 		[nameof(IMediaElement.ShouldLoopPlayback)] = ShouldLoopPlayback
 #endif
@@ -175,6 +176,20 @@ public partial class MediaElementHandler
 		ArgumentNullException.ThrowIfNull(handler);
 
 		handler.MediaManager?.UpdateShouldKeepScreenOn();
+	}
+
+	/// <summary>
+	/// Maps the <see cref="Core.IMediaElement.ShouldAllowPictureInPicture"/> property between the abstract
+	/// <see cref="MediaElement"/> and platform counterpart.
+	/// </summary>
+	/// <param name="handler">The associated handler.</param>
+	/// <param name="mediaElement">The associated <see cref="MediaElement"/> instance.</param>
+	/// <exception cref="ArgumentNullException">Thrown when <paramref name="handler"/> is <see langword="null"/>.</exception>
+	public static void MapShouldAllowPictureInPicture(MediaElementHandler handler, MediaElement mediaElement)
+	{
+		ArgumentNullException.ThrowIfNull(handler);
+
+		handler.MediaManager?.UpdateShouldAllowPictureInPicture();
 	}
 
 	/// <summary>

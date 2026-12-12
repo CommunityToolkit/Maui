@@ -15,7 +15,7 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 [Category(TestCategory.MauiMediaElementWindows)]
 [Collection(TestCollections.DisableParallelization)]
-public class MauiMediaElementWindowsTests : WinMediaTestBase
+public partial class MauiMediaElementWindowsTests : WinMediaTestBase
 {
 	sealed record ViewFixture(WinMediaView View, MediaPlayerElement Element, MediaPlayer Player, Microsoft.UI.Xaml.Controls.MediaTransportControls StockControls);
 
@@ -419,6 +419,8 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 
 		public Popup Popup => WinMediaReflection.GetField<Popup>(view, "popup");
 
+		public Popup PictureInPicturePopup => WinMediaReflection.GetField<Popup>(view, "pictureInPicturePopup");
+
 		public IReadOnlyList<Popup> OpenPopups => Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(element.XamlRoot);
 
 		public CustomTransportControls Controls => Assert.IsType<CustomTransportControls>(element.TransportControls);
@@ -435,6 +437,15 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 			application.AddWindow();
 
 			WinMediaReflection.Invoke(view, "OnFullScreenButtonClick", null, null);
+		}
+
+		public void ClickPictureInPicture()
+		{
+			using var scope = new WinMediaApplicationScope();
+			var application = new WinMediaFakeApplication(() => new Window(page));
+			application.AddWindow();
+
+			WinMediaReflection.Invoke(view, "OnPictureInPictureButtonClick", null, null);
 		}
 
 		public void ClickWithTheElementInTheSecondWindow(Page firstWindowPage)
@@ -544,6 +555,7 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 			{
 				appWindow.SetPresenter(AppWindowPresenterKind.Default);
 				context.Popup.IsOpen = false;
+				context.PictureInPicturePopup.IsOpen = false;
 			}
 		});
 	}

@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using AVFoundation;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Views;
@@ -38,9 +38,9 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 	}
 
 	// AVKit only calls the delegate methods the delegate answers: the other tests call the C# overrides directly, so only this proves AVKit can reach
-	// them, and that AVKit keeps the Picture in Picture and restore defaults it had before the toolkit set a delegate
+	// them, and that AVKit keeps its own dismiss and restore behavior for picture-in-picture and full screen
 	[Fact]
-	public async Task FullScreenDelegateAnswersOnlyTheFullScreenPresentationSelectors()
+	public async Task PlayerViewControllerDelegateAnswersOnlyTheFullScreenAndPictureInPictureSelectorsItHandles()
 	{
 		SetupApple();
 
@@ -48,13 +48,18 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 		{
 			using var manager = CreateManager(CreateMediaElement());
 			var (_, controller) = manager.CreatePlatformView();
-			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
+			var playerViewControllerDelegate = Assert.IsType<PlayerViewControllerDelegate>(controller.Delegate);
 
-			Assert.True(fullScreenDelegate.RespondsToSelector(new Selector("playerViewController:willBeginFullScreenPresentationWithAnimationCoordinator:")));
-			Assert.True(fullScreenDelegate.RespondsToSelector(new Selector("playerViewController:willEndFullScreenPresentationWithAnimationCoordinator:")));
-			Assert.False(fullScreenDelegate.RespondsToSelector(new Selector("playerViewControllerShouldAutomaticallyDismissAtPictureInPictureStart:")));
-			Assert.False(fullScreenDelegate.RespondsToSelector(new Selector("playerViewController:restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:")));
-			Assert.False(fullScreenDelegate.RespondsToSelector(new Selector("playerViewController:restoreUserInterfaceForFullScreenExitWithCompletionHandler:")));
+			Assert.True(playerViewControllerDelegate.RespondsToSelector(new Selector("playerViewController:willBeginFullScreenPresentationWithAnimationCoordinator:")));
+			Assert.True(playerViewControllerDelegate.RespondsToSelector(new Selector("playerViewController:willEndFullScreenPresentationWithAnimationCoordinator:")));
+			Assert.True(playerViewControllerDelegate.RespondsToSelector(new Selector("playerViewControllerWillStartPictureInPicture:")));
+			Assert.True(playerViewControllerDelegate.RespondsToSelector(new Selector("playerViewControllerDidStartPictureInPicture:")));
+			Assert.True(playerViewControllerDelegate.RespondsToSelector(new Selector("playerViewController:failedToStartPictureInPictureWithError:")));
+			Assert.True(playerViewControllerDelegate.RespondsToSelector(new Selector("playerViewControllerDidStopPictureInPicture:")));
+			Assert.False(playerViewControllerDelegate.RespondsToSelector(new Selector("playerViewControllerWillStopPictureInPicture:")));
+			Assert.False(playerViewControllerDelegate.RespondsToSelector(new Selector("playerViewControllerShouldAutomaticallyDismissAtPictureInPictureStart:")));
+			Assert.False(playerViewControllerDelegate.RespondsToSelector(new Selector("playerViewController:restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:")));
+			Assert.False(playerViewControllerDelegate.RespondsToSelector(new Selector("playerViewController:restoreUserInterfaceForFullScreenExitWithCompletionHandler:")));
 		});
 	}
 
@@ -71,7 +76,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			mediaElement.FullScreenStateChanged += (_, e) => fullScreenStateChanges.Add(e);
 			using var manager = CreateManager(mediaElement);
 			var (_, controller) = manager.CreatePlatformView();
-			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
+			var fullScreenDelegate = Assert.IsType<PlayerViewControllerDelegate>(controller.Delegate);
 			using var coordinator = new AppleFakeTransitionCoordinator();
 
 			fullScreenDelegate.WillBeginFullScreenPresentation(controller, coordinator);
@@ -107,7 +112,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			var mediaElement = CreateMediaElement();
 			using var manager = CreateManager(mediaElement);
 			var (_, controller) = manager.CreatePlatformView();
-			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
+			var fullScreenDelegate = Assert.IsType<PlayerViewControllerDelegate>(controller.Delegate);
 			using var coordinator = new AppleFakeTransitionCoordinator();
 			if (isLeavingFullScreen)
 			{
@@ -152,7 +157,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			mediaElement.FullScreenStateChanged += (_, e) => fullScreenStateChanges.Add(e);
 			using var manager = CreateManager(mediaElement);
 			var (_, controller) = manager.CreatePlatformView();
-			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
+			var fullScreenDelegate = Assert.IsType<PlayerViewControllerDelegate>(controller.Delegate);
 			using var coordinator = new AppleFakeTransitionCoordinator { QueuesAnimations = false };
 
 			fullScreenDelegate.WillBeginFullScreenPresentation(controller, coordinator);
@@ -177,7 +182,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			var mediaElement = CreateMediaElement();
 			using var manager = CreateManager(mediaElement);
 			var (_, controller) = manager.CreatePlatformView();
-			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
+			var fullScreenDelegate = Assert.IsType<PlayerViewControllerDelegate>(controller.Delegate);
 			using var coordinator = new AppleFakeTransitionCoordinator();
 			fullScreenDelegate.WillBeginFullScreenPresentation(controller, coordinator);
 
@@ -191,7 +196,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 
 	// Calling CreatePlatformView again releases what the first call made: the first view controller must not report full screen anymore
 	[Fact]
-	public async Task CreatePlatformViewTwiceReleasesTheFullScreenDelegateOfTheFirstPlayerViewController()
+	public async Task CreatePlatformViewTwiceReleasesThePlayerViewControllerDelegateOfTheFirstPlayerViewController()
 	{
 		SetupApple();
 
@@ -203,12 +208,12 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			using var manager = CreateManager(mediaElement);
 
 			var (_, firstController) = manager.CreatePlatformView();
-			var firstDelegate = Assert.IsType<FullScreenPresentationDelegate>(firstController.Delegate);
+			var firstDelegate = Assert.IsType<PlayerViewControllerDelegate>(firstController.Delegate);
 
 			var (_, secondController) = manager.CreatePlatformView();
 
 			Assert.Null(firstController.Delegate);
-			var secondDelegate = Assert.IsType<FullScreenPresentationDelegate>(secondController.Delegate);
+			var secondDelegate = Assert.IsType<PlayerViewControllerDelegate>(secondController.Delegate);
 			Assert.NotSame(firstDelegate, secondDelegate);
 
 			using var coordinator = new AppleFakeTransitionCoordinator();
@@ -222,7 +227,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 
 	// The native controller holds its delegate weakly and can outlive the manager, for example while a presentation animation still runs
 	[Fact]
-	public async Task DisposeDetachesTheFullScreenDelegateFromAPlayerViewControllerThatOutlivesTheManager()
+	public async Task DisposeDetachesThePlayerViewControllerDelegateFromAPlayerViewControllerThatOutlivesTheManager()
 	{
 		SetupApple();
 
@@ -230,7 +235,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 		{
 			using var manager = CreateManager(CreateMediaElement());
 			var (_, controller) = manager.CreatePlatformView();
-			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
+			var fullScreenDelegate = Assert.IsType<PlayerViewControllerDelegate>(controller.Delegate);
 			using var nativeHolder = NSArray.FromNSObjects(controller, fullScreenDelegate);
 
 			manager.Dispose();

@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using CommunityToolkit.Maui.Core.Extensions;
@@ -291,6 +291,11 @@ partial class MediaManager : IDisposable
 		{
 			MediaElement.Play();
 		}
+	}
+
+	protected virtual partial void PlatformUpdateShouldAllowPictureInPicture()
+	{
+		// The platform view follows the setting itself (MauiMediaElement.RefreshPictureInPicture), with the video size and the playback state
 	}
 
 	protected virtual partial void PlatformUpdateShouldShowPlaybackControls()
