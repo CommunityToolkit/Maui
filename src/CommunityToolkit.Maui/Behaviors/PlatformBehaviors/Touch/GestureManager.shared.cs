@@ -183,7 +183,7 @@ sealed partial class GestureManager : IDisposable, IAsyncDisposable
 		if (touchBehavior.CurrentTouchState is TouchState.Default)
 		{
 			// The cancellation must be complete before the token source is disposed: disposing it while CancelAsync's callbacks are
-			// pending drops them, and the timer of the ended touch then raises its long press during the next touch
+			// pending drops them, and the timer of the ended touch then runs to its end instead of stopping at the release
 			var longPressSource = longPressTokenSource;
 			longPressTokenSource = null;
 
@@ -201,7 +201,8 @@ sealed partial class GestureManager : IDisposable, IAsyncDisposable
 			return;
 		}
 
-		longPressTokenSource = new CancellationTokenSource();
+		var longPressTimerSource = new CancellationTokenSource();
+		longPressTokenSource = longPressTimerSource;
 
 		// Task.Delay accepts no negative delay other than Timeout.Infinite (-1, the long press never comes):
 		// any other negative duration takes effect at once, as a negative animation duration does
@@ -213,15 +214,17 @@ sealed partial class GestureManager : IDisposable, IAsyncDisposable
 
 		try
 		{
-			await Task.Delay(longPressDuration, longPressTokenSource.Token).WaitAsync(token);
-
-			if (touchBehavior.CurrentTouchState is not TouchState.Pressed)
-			{
-				return;
-			}
+			await Task.Delay(longPressDuration, longPressTimerSource.Token).WaitAsync(token);
 
 			var longPressAction = new Action(() =>
 			{
+				// Checked here, on the UI thread, together with the raise: the cancellation of a released press can reach the Delay after its
+				// timer fired, and the touch that is pressed by then is the next one. IsCancellationRequested stays readable after Dispose.
+				if (longPressTimerSource.IsCancellationRequested || touchBehavior.CurrentTouchState is not TouchState.Pressed)
+				{
+					return;
+				}
+
 				touchBehavior.HandleUserInteraction(TouchInteractionStatus.Completed);
 				touchBehavior.RaiseLongPressCompleted();
 			});
