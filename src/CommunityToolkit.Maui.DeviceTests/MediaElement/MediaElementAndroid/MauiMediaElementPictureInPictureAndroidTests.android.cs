@@ -268,9 +268,9 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		{
 			var aspectRatio = PictureInPictureCoordinator.CreateAspectRatio(mediaWidth, mediaHeight);
 
+			// Rational reduces the fraction (1778/1000 is 889/500), so its value is compared, not its numerator
 			Assert.NotNull(aspectRatio);
-			Assert.Equal(expectedNumerator, aspectRatio.Numerator);
-			Assert.Equal(1000, aspectRatio.Denominator);
+			Assert.Equal(expectedNumerator / 1000.0, aspectRatio.DoubleValue(), 6);
 
 			if (!HasPictureInPicture())
 			{
