@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using CommunityToolkit.Maui.UnitTests.Animations;
 using CommunityToolkit.Maui.UnitTests.Mocks;
@@ -80,6 +81,48 @@ public class ExpanderTransitionTests : BaseViewTest
 
 		Assert.Equal(!isExpandedAtStart, rig.Content.IsVisible);
 		Assert.Equal(!isExpandedAtStart ? expandedHeight : headerHeight, rig.MeasureHeight(), 0.000001);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void ChangeOnAWorkerThreadDuringATransition_CleansUpOnTheUIThread(bool isExpandedAtStart)
+	{
+		var dispatchedActions = new ConcurrentQueue<Action>();
+		DispatcherProvider.SetCurrent(new ThreadAwareQueueingDispatcherProvider(dispatchedActions));
+		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpandedAtStart);
+		var commandCount = 0;
+		var raisedChanges = new List<bool>();
+		rig.Expander.Command = new Command(() => commandCount++);
+		rig.Expander.ExpandedChanged += (_, e) => raisedChanges.Add(e.IsExpanded);
+		rig.Tap();
+		rig.PumpFrames(3);
+		Assert.True(rig.ContentGrid.IsInTransition);
+
+		var layoutWrites = new ConcurrentQueue<string>();
+		rig.ContentGrid.PropertyChanged += (_, e) => layoutWrites.Enqueue(e.PropertyName ?? string.Empty);
+		rig.Content.PropertyChanged += (_, e) => layoutWrites.Enqueue(e.PropertyName ?? string.Empty);
+		var commandCountBeforeTheChange = commandCount;
+		raisedChanges.Clear();
+
+		var workerThread = new Thread(() => rig.Expander.IsExpanded = isExpandedAtStart);
+		workerThread.Start();
+		workerThread.Join();
+
+		Assert.Empty(layoutWrites);
+		Assert.Equal(commandCountBeforeTheChange + 1, commandCount);
+		Assert.Equal<bool>([isExpandedAtStart], raisedChanges);
+
+		while (dispatchedActions.TryDequeue(out var action))
+		{
+			action();
+		}
+
+		rig.PumpQuietFrames();
+
+		Assert.Equal(isExpandedAtStart, rig.Content.IsVisible);
+		Assert.Equal(isExpandedAtStart ? expandedHeight : headerHeight, rig.MeasureHeight(), 0.000001);
+		Assert.Empty(rig.EscapedExceptions);
 	}
 
 	[Theory]

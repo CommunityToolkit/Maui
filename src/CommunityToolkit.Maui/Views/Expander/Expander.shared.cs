@@ -389,9 +389,24 @@ public partial class Expander : ContentView, IExpander
 
 	void ShowExpansionStateAtOnce()
 	{
-		++latestTransitionNumber;
+		var transitionNumber = ++latestTransitionNumber;
 		StopTheReplacedTransition();
 		latestTransitionTask = Task.CompletedTask;
+
+		// A change off the UI thread can interrupt a transition that the UI thread runs, and Android rejects layout changes from other threads.
+		// Without a controller no transition runs, so Dispatcher is never read here, as in v17
+		if (ContentGrid.IsInTransition && Dispatcher.IsDispatchRequired)
+		{
+			Dispatcher.Dispatch(() =>
+			{
+				if (transitionNumber == latestTransitionNumber)
+				{
+					ShowExpansionState();
+				}
+			});
+			return;
+		}
+
 		ShowExpansionState();
 	}
 

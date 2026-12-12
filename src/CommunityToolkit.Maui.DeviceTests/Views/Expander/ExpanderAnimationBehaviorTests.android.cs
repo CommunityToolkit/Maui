@@ -27,6 +27,40 @@ public partial class ExpanderAnimationBehaviorTests
 		});
 	}
 
+	// Without the fix the worker's cleanup touches the layout from the worker, Android throws from the setter and every later layout of the run stalls, so run this test alone
+	[Fact]
+	public async Task IsExpandedSetOnAWorkerThreadMidRunShowsTheStateAtOnce()
+	{
+		SetupBuilder();
+		var rig = CreateRig(CreateExpander());
+		var expander = rig.Expander;
+
+		await RunRigAsync(rig, async _ =>
+		{
+			Exception? exceptionFromTheWorkerThread = null;
+
+			var runTask = await StartTransitionAndActMidRunAsync(expander, () =>
+			{
+				var workerTask = Task.Run(() => expander.IsExpanded = false);
+
+				try
+				{
+					workerTask.Wait(waitTimeout);
+				}
+				catch (AggregateException exception)
+				{
+					exceptionFromTheWorkerThread = exception.GetBaseException();
+				}
+			});
+			await runTask.WaitAsync(waitTimeout);
+
+			Assert.True(exceptionFromTheWorkerThread is null, $"Setting IsExpanded on a worker thread mid-run threw {exceptionFromTheWorkerThread}.");
+			await WaitForPlatformHeightAsync(expander, headerHeight);
+			await WaitForContentVisibilityAsync(expander, isVisible: false);
+			await TapAndWaitForTheEndAsync(expander, expectedHeight: expandedHeight);
+		});
+	}
+
 	// The view that .NET MAUI positions: the container when the handler has one, as for a view with a Shadow
 	static AView? TryGetOutermostPlatformView(IView view) => (view.Handler?.ContainerView ?? view.Handler?.PlatformView) as AView;
 
