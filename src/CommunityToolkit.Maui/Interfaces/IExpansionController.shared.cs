@@ -19,7 +19,9 @@
 /// <see cref="VisualElement.Opacity"/> or <see cref="VisualElement.TranslationY"/>. Apart from <see cref="VisualElement.IsVisible"/>, the
 /// <see cref="Views.Expander"/> never sets those properties back, and it can show a state without calling the controller (see above). So when the returned
 /// <see cref="Task"/> ends, also after a cancel, set them back to their resting values, for example an <see cref="VisualElement.Opacity"/> of 1
-/// and a <see cref="VisualElement.TranslationY"/> of 0.
+/// and a <see cref="VisualElement.TranslationY"/> of 0. The next change calls the next method without waiting for a cancelled <see cref="Task"/> to end,
+/// so after a cancel, set them back as soon as the animation stops, for example right after awaiting a .NET MAUI animation that takes the token,
+/// such as <c>FadeToAsync</c>, and before awaiting anything else.
 /// </para>
 /// <para>
 /// When the <see cref="Task"/> ends, also by failing, the <see cref="Views.Expander"/> shows the state of <see cref="Views.Expander.IsExpanded"/>:
