@@ -128,6 +128,39 @@ public class ExpanderTransitionTests : BaseViewTest
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
+	public void QueuedCleanupOfAReplacedChange_DoesNotStopTheNewerTransition(bool isExpandedAtStart)
+	{
+		var dispatchedActions = new ConcurrentQueue<Action>();
+		DispatcherProvider.SetCurrent(new ThreadAwareQueueingDispatcherProvider(dispatchedActions));
+		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpandedAtStart);
+		rig.Tap();
+		rig.PumpFrames(3);
+		Assert.True(rig.ContentGrid.IsInTransition);
+
+		var workerThread = new Thread(() => rig.Expander.IsExpanded = isExpandedAtStart);
+		workerThread.Start();
+		workerThread.Join();
+		rig.Tap();
+
+		while (dispatchedActions.TryDequeue(out var action))
+		{
+			action();
+		}
+
+		Assert.True(rig.ContentGrid.IsInTransition);
+
+		rig.PumpUntilTheTransitionEnds();
+		rig.PumpQuietFrames();
+
+		Assert.Equal(!isExpandedAtStart, rig.Expander.IsExpanded);
+		Assert.Equal(!isExpandedAtStart, rig.Content.IsVisible);
+		Assert.Equal(!isExpandedAtStart ? expandedHeight : headerHeight, rig.MeasureHeight(), 0.000001);
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
 	public void ChangeWithoutAController_SettlesEverythingInsideTheSetter(bool isExpandedAtStart)
 	{
 		var dispatchedActions = new Queue<Action>();
