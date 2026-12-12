@@ -304,6 +304,38 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		Assert.Equal(expectedHeight, rig.MeasureHeight(), 0.000001);
 	}
 
+	[Theory]
+	[MemberData(nameof(TickerTimings))]
+	public void EachDirection_UsesItsOwnLengthAndEasing(string tickerTimingName)
+	{
+		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
+		var expandingEasingCalls = 0;
+		var collapsingEasingCalls = 0;
+		rig.Behavior!.ExpandingLength = 160;
+		rig.Behavior.CollapsingLength = 480;
+		rig.Behavior.ExpandingEasing = new Easing(progress => { expandingEasingCalls++; return progress; });
+		rig.Behavior.CollapsingEasing = new Easing(progress => { collapsingEasingCalls++; return progress; });
+
+		var framesBeforeTheExpand = rig.Ticker.FireCount;
+		rig.Tap();
+		rig.PumpUntilTheTransitionEnds();
+		var expandFrames = rig.Ticker.FireCount - framesBeforeTheExpand;
+		rig.PumpQuietFrames();
+
+		Assert.True(expandingEasingCalls > 0, "The expand did not use ExpandingEasing.");
+		Assert.Equal(0, collapsingEasingCalls);
+
+		var expandingEasingCallsAfterTheExpand = expandingEasingCalls;
+		var framesBeforeTheCollapse = rig.Ticker.FireCount;
+		rig.Tap();
+		rig.PumpUntilTheTransitionEnds();
+		var collapseFrames = rig.Ticker.FireCount - framesBeforeTheCollapse;
+
+		Assert.True(collapsingEasingCalls > 0, "The collapse did not use CollapsingEasing.");
+		Assert.Equal(expandingEasingCallsAfterTheExpand, expandingEasingCalls);
+		Assert.True(collapseFrames >= 2 * expandFrames, FormattableString.Invariant($"The expand took {expandFrames} frames and the collapse {collapseFrames}."));
+	}
+
 	static TheoryData<string> BuildTickerTimings()
 	{
 		var rows = new TheoryData<string>();
