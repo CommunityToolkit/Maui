@@ -84,6 +84,25 @@ public class ExpanderFirstLayoutAndRebindTests : BaseViewTest
 		AssertTheMoveEndedAtOnce(rig, isExpandedAfterTheRebind: true);
 	}
 
+	[Fact]
+	public void RebindDuringAControllersMoveThatKeepsIsExpanded_CancelsTheTokenAndCallsTheControllerNoMore()
+	{
+		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, shouldAttachTheBehavior: false);
+		var controller = new WaitingController();
+		rig.Expander.ExpansionController = controller;
+		rig.Expander.SetBinding(Maui.Views.Expander.IsExpandedProperty, nameof(ExpandedViewModel.IsExpanded), BindingMode.TwoWay);
+		rig.Expander.BindingContext = new ExpandedViewModel(isExpanded: false);
+		rig.Tap();
+
+		Assert.False(controller.ExpandToken?.IsCancellationRequested);
+
+		rig.Expander.BindingContext = new ExpandedViewModel(isExpanded: true);
+
+		Assert.True(controller.ExpandToken?.IsCancellationRequested);
+		Assert.Equal(1, controller.CallCount);
+		AssertTheMoveEndedAtOnce(rig, isExpandedAfterTheRebind: true);
+	}
+
 	[Theory]
 	[MemberData(nameof(TickerTimings))]
 	public void ViewModelChangeOnALaidOutExpander_Animates(string tickerTimingName)
@@ -135,6 +154,26 @@ public class ExpanderFirstLayoutAndRebindTests : BaseViewTest
 		}
 
 		return rows;
+	}
+
+	sealed class WaitingController : IExpansionController
+	{
+		public CancellationToken? ExpandToken { get; private set; }
+
+		public int CallCount { get; private set; }
+
+		public Task ExpandContentAsync(Maui.Views.Expander expander, CancellationToken token = default)
+		{
+			CallCount++;
+			ExpandToken = token;
+			return Task.Delay(Timeout.Infinite, token);
+		}
+
+		public Task CollapseContentAsync(Maui.Views.Expander expander, CancellationToken token = default)
+		{
+			CallCount++;
+			return Task.CompletedTask;
+		}
 	}
 
 	sealed class ExpandedViewModel(bool isExpanded) : INotifyPropertyChanged

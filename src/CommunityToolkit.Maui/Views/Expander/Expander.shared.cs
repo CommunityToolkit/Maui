@@ -36,7 +36,7 @@ public partial class Expander : ContentView, IExpander
 	// Each IsExpanded change is a transition, and only the latest one may show the expansion state
 	int latestTransitionNumber;
 
-	// The next change cancels the latest transition's token, so that a controller that is still animating stops before the next state shows.
+	// The next change, or a new BindingContext, cancels the latest transition's token, so that a controller that is still animating stops before the next state shows.
 	// A delegate, not the CancellationTokenSource: the Expander would own a disposable field (CA1001) without being IDisposable
 	Action? cancelTheLatestTransition;
 
@@ -426,7 +426,7 @@ public partial class Expander : ContentView, IExpander
 		}
 		catch (OperationCanceledException) when (token.IsCancellationRequested)
 		{
-			// Only the next change cancels the token, and it shows its own state
+			// Only the next change or a new BindingContext cancels the token, and each shows its own state
 		}
 		finally
 		{
