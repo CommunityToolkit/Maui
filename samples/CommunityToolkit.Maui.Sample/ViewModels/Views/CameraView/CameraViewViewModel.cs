@@ -28,6 +28,15 @@ public partial class CameraViewViewModel : BaseViewModel
 	public partial bool IsTorchOn { get; set; }
 
 	[ObservableProperty]
+	public partial CameraPhotoEffect? PhotoEffect { get; set; }
+
+	public bool ShouldShrinkPhotos
+	{
+		get => PhotoEffect is ResizePhotoEffect;
+		set => PhotoEffect = value ? new ResizePhotoEffect() : null;
+	}
+
+	[ObservableProperty]
 	public partial CameraInfo? SelectedCamera { get; set; }
 
 	[ObservableProperty]
@@ -53,6 +62,8 @@ public partial class CameraViewViewModel : BaseViewModel
 
 	[ObservableProperty]
 	public partial string ResolutionText { get; set; } = string.Empty;
+
+	partial void OnPhotoEffectChanged(CameraPhotoEffect? value) => OnPropertyChanged(nameof(ShouldShrinkPhotos));
 
 	partial void OnFlashModeChanged(CameraFlashMode value)
 	{

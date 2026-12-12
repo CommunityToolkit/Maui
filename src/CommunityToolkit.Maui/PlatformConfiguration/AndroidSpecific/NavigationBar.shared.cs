@@ -77,6 +77,9 @@ public static partial class NavigationBar
 	/// <summary>
 	/// Sets the style of the navigation bar.
 	/// </summary>
+	/// <remarks>
+	/// The style changes nothing on Android 7 (API 24 and 25): light navigation bars need Android 8.0 (API 26).
+	/// </remarks>
 	/// <param name="config">The platform element configuration.</param>
 	/// <param name="value">The style to set.</param>
 	/// <returns>The platform element configuration.</returns>

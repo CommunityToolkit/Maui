@@ -19,6 +19,7 @@
             Grid.Column="0" Grid.Row="0" Grid.ColumnSpan="2" Grid.RowSpan="3"
             CameraFlashMode="{Binding FlashMode}"
             IsTorchOn="{Binding IsTorchOn, Mode=TwoWay}"
+            PhotoEffect="{Binding PhotoEffect}"
             ZoomFactor="{Binding CurrentZoom}"
             ImageCaptureResolution="{Binding SelectedResolution}"
             SelectedCamera="{Binding SelectedCamera}"/>
@@ -27,6 +28,7 @@
         <Grid Grid.Column="0" Grid.Row="0" RowDefinitions="Auto" BackgroundColor="{AppThemeBinding Light=#CCFAFAFA, Dark=#CC050505}">
 
             <VerticalStackLayout Spacing="5" Padding="5" >
+                <Label Text="CameraView shows the live camera. Pick a camera, flash, zoom, resolution or photo effect below, then take a picture." TextColor="{StaticResource NormalLabelTextColor}" />
                 <Label Text="{Binding CameraNameText}" />
                 <Label Text="{Binding FlashModeText}" />
                 <Label Text="{Binding ZoomRangeText}" />
@@ -82,6 +84,11 @@
                 <HorizontalStackLayout>
                     <CheckBox IsChecked="{Binding IsTorchOn, Mode=TwoWay}" />
                     <Label Text="Torch" VerticalOptions="Center" />
+                </HorizontalStackLayout>
+
+                <HorizontalStackLayout>
+                    <CheckBox IsChecked="{Binding ShouldShrinkPhotos, Mode=TwoWay}" />
+                    <Label Text="Shrink photos (photo effect)" VerticalOptions="Center" />
                 </HorizontalStackLayout>
 
                 <!--  The CameraView methods throw when the camera fails: no camera, preview not started, permission not granted, ...

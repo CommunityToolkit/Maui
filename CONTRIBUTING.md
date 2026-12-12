@@ -83,11 +83,19 @@ And most important: **Please, help us to help you ❤️**
 
 We love your enthusiasm, but small changes and small PRs are easier to digest. We're all doing this in our spare time, it is easier to review a couple of small things and merge that and iterate from there than to have a PR with 100+ files changed that will sit there forever.
 
+#### PR titles say what the PR does
+
+The PR title becomes the squash-merge commit message and the PR's line in the release notes, so it must say what the PR actually changes. Start with a verb, for example `Find the Windows System Media Session Reliably in the Device Tests`. Describe the change, not the bug report: "Color conversion not behaving as expected" describes a symptom, while "Write Culture-Invariant Color Strings When No Culture Is Passed" describes the PR. When the scope of a PR changes, update its title and description with it.
+
 #### Added features should have tests, a sample and documentation
 
 We like quality as much as the next person, so please provide tests.
 
 In addition, we would want a new feature or change to be as clear as possible for other developers. Please add a sample to the sample app as part of your PR and also provide a PR to our [documentation repository](https://github.com/MicrosoftDocs/CommunityToolkit).
+
+#### Sample pages
+
+Every new or changed Sample page starts with a header: a first `Label` that says in one to three short sentences what the page demonstrates and how to use it, with `TextColor="{StaticResource NormalLabelTextColor}"` like the other Sample pages. A page that only lists other pages describes that list. See [.github/instructions/sample-pages.instructions.md](.github/instructions/sample-pages.instructions.md).
 
 ## Where to make your changes?
 

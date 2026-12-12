@@ -30,6 +30,10 @@ public abstract partial class LazyView : ContentView
 	/// <summary>
 	/// Gets a value indicating whether the view has been loaded.
 	/// </summary>
+	/// <remarks>
+	/// This property is read-only, and its default binding mode is <see cref="BindingMode.OneWayToSource"/>.
+	/// A binding on it without a <c>Mode</c>, such as <c>HasLazyViewLoaded="{Binding IsLoaded}"</c>, copies its value to the binding source.
+	/// </remarks>
 	[BindableProperty]
 	public partial bool HasLazyViewLoaded { get; }
 

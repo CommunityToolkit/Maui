@@ -9,6 +9,7 @@ using AndroidX.CoordinatorLayout.Widget;
 using AndroidX.Core.View;
 using AndroidX.Media3.ExoPlayer;
 using AndroidX.Media3.UI;
+using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Views;
 using CommunityToolkit.Maui.Views;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
@@ -1485,6 +1486,77 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 			Assert.Equal(legacyFullscreenFlags, window.DecorView.SystemUiFlags & legacyFullscreenFlags);
 			Assert.NotEqual(flagsBefore & legacyFullscreenFlags, window.DecorView.SystemUiFlags & legacyFullscreenFlags);
 		}
+	}
+
+	[Fact]
+	public async Task FullscreenButtonChangesTheFullScreenStateOfTheMediaElementAndRaisesFullScreenStateChanged()
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.ShouldShowPlaybackControls = true);
+		List<FullScreenStateChangedEventArgs> fullScreenStateChanges = [];
+		List<bool> wereChangesOnTheMainThread = [];
+		mediaElement.FullScreenStateChanged += (_, e) =>
+		{
+			fullScreenStateChanges.Add(e);
+			wereChangesOnTheMainThread.Add(Microsoft.Maui.ApplicationModel.MainThread.IsMainThread);
+		};
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			var window = GetActivityWindow();
+			var button = GetFullscreenButton(mediaElement);
+			await ShowSystemBarsAsync(window);
+			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
+
+			button.PerformClick();
+
+			Assert.Equal(MediaElementScreenState.FullScreen, mediaElement.FullScreenState);
+			var entered = Assert.Single(fullScreenStateChanges);
+			Assert.Equal(MediaElementScreenState.Default, entered.PreviousState);
+			Assert.Equal(MediaElementScreenState.FullScreen, entered.NewState);
+			await WaitUntilSystemBarsAsync(window, visible: false);
+
+			button.PerformClick();
+
+			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
+			Assert.Equal(2, fullScreenStateChanges.Count);
+			Assert.Equal(MediaElementScreenState.FullScreen, fullScreenStateChanges[1].PreviousState);
+			Assert.Equal(MediaElementScreenState.Default, fullScreenStateChanges[1].NewState);
+			Assert.Equal(2, wereChangesOnTheMainThread.Count);
+			Assert.True(wereChangesOnTheMainThread[0]);
+			Assert.True(wereChangesOnTheMainThread[1]);
+			await WaitUntilSystemBarsAsync(window, visible: true);
+		});
+	}
+
+	// The view leaves full screen without its button when it is detached, which the MediaElement must also be told
+	[Fact]
+	public async Task DetachingTheViewWhileInFullscreenSetsTheFullScreenStateOfTheMediaElementToDefault()
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.ShouldShowPlaybackControls = true);
+		List<FullScreenStateChangedEventArgs> fullScreenStateChanges = [];
+		mediaElement.FullScreenStateChanged += (_, e) => fullScreenStateChanges.Add(e);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			var platformView = GetMauiMediaElement(mediaElement);
+			var window = GetActivityWindow();
+			await ShowSystemBarsAsync(window);
+			GetFullscreenButton(mediaElement).PerformClick();
+			Assert.Equal(MediaElementScreenState.FullScreen, mediaElement.FullScreenState);
+			await WaitUntilSystemBarsAsync(window, visible: false);
+
+			((ViewGroup)platformView.Parent!).RemoveView(platformView);
+
+			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
+			Assert.Equal(2, fullScreenStateChanges.Count);
+			Assert.Equal(MediaElementScreenState.Default, fullScreenStateChanges[1].NewState);
+			await WaitUntilSystemBarsAsync(window, visible: true);
+		});
+
+		// The disconnect that HostAsync ends with must not report the same leave a second time
+		Assert.Equal(2, fullScreenStateChanges.Count);
 	}
 
 	// A view that was in a window is collected later than one that never was. On the API 36 emulator the view and its player view were collected

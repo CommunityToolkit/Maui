@@ -178,6 +178,31 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	// A handler that is disconnected while its player is shown full screen reports nothing more: without the reset the MediaElement would
+	// stay in FullScreen, and the first full screen of its next handler would raise no FullScreenStateChanged.
+	[Fact]
+	public async Task DisconnectHandlerSetsTheFullScreenStateOfTheMediaElementBackToDefault()
+	{
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			await handler.Manager!.TakeSourceUpdates();
+			List<FullScreenStateChangedEventArgs> fullScreenStateChanges = [];
+			((IMediaElement)mediaElement).ReportFullScreenState(MediaElementScreenState.FullScreen);
+			Assert.Equal(MediaElementScreenState.FullScreen, mediaElement.FullScreenState);
+			mediaElement.FullScreenStateChanged += (_, e) => fullScreenStateChanges.Add(e);
+
+			handler.Disconnect();
+
+			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
+			var change = Assert.Single(fullScreenStateChanges);
+			Assert.Equal(MediaElementScreenState.FullScreen, change.PreviousState);
+			Assert.Equal(MediaElementScreenState.Default, change.NewState);
+		});
+	}
+
 	[Fact]
 	public async Task DisconnectHandlerRemovesThePlayerViewControllerFromItsParentViewController()
 	{
