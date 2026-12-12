@@ -619,7 +619,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 		await HostInAPageAsync(collectionView, async _ =>
 		{
 			// Arrange
-			await AssertionExtensions.AssertEventually(() => FindShownExpander(expanders, 1) is not null, timeout: layoutTimeout, message: "The CollectionView never showed its first two items.");
+			await AssertionExtensions.AssertEventually(() => FindShownExpander(expanders, 0) is not null && FindShownExpander(expanders, 1) is not null, timeout: layoutTimeout, message: "The CollectionView never showed its first two items.");
 			var first = GetShownExpander(expanders, 0);
 			var second = GetShownExpander(expanders, 1);
 
@@ -681,9 +681,9 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 			{
 				collectionView.ScrollTo(firstVisibleRow, position: ScrollToPosition.Start, animate: false);
 
-				await AssertionExtensions.AssertEventually(() => FindShownExpander(expanders, firstVisibleRow) is not null && GetShownExpanders(expanders).All(ShowsTheStateOfItsRow), timeout: layoutTimeout,
-					message: $"After scrolling to row {firstVisibleRow}, the shown items did not have the heights of their rows: {DescribeShownExpanders(expanders)}.");
-				Assert.True(GetShownExpanders(expanders).Count() > 2, $"Only {GetShownExpanders(expanders).Count()} items are shown.");
+				// Until a scroll's layout settles, UIKit can show the scrolled-to row alone.
+				var didTheRowsSettle = await AssertHelpers.Wait(() => FindShownExpander(expanders, firstVisibleRow) is not null && GetShownExpanders(expanders).Count() > 2 && GetShownExpanders(expanders).All(ShowsTheStateOfItsRow), timeout: layoutTimeout);
+				Assert.True(didTheRowsSettle, $"After scrolling to row {firstVisibleRow}, the list never showed that row and more than 2 items at the heights of their rows: {DescribeShownExpanders(expanders)}.");
 			}
 
 			// Act
