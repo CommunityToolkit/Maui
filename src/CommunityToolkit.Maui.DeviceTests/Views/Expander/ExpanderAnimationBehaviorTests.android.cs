@@ -27,7 +27,7 @@ public partial class ExpanderAnimationBehaviorTests
 		});
 	}
 
-	// Without the fix the worker's cleanup touches the layout from the worker, Android throws from the setter and every later layout of the run stalls, so run this test alone
+	// Android rejects a layout change from another thread and then stalls every later layout of the run, so only Android can fail this, and a failure can also fail the tests after it
 	[Fact]
 	public async Task IsExpandedSetOnAWorkerThreadMidRunShowsTheStateAtOnce()
 	{
@@ -38,6 +38,7 @@ public partial class ExpanderAnimationBehaviorTests
 		await RunRigAsync(rig, async _ =>
 		{
 			Exception? exceptionFromTheWorkerThread = null;
+			var didTheWorkerFinish = false;
 
 			var runTask = await StartTransitionAndActMidRunAsync(expander, () =>
 			{
@@ -45,7 +46,7 @@ public partial class ExpanderAnimationBehaviorTests
 
 				try
 				{
-					workerTask.Wait(waitTimeout);
+					didTheWorkerFinish = workerTask.Wait(waitTimeout);
 				}
 				catch (AggregateException exception)
 				{
@@ -54,6 +55,7 @@ public partial class ExpanderAnimationBehaviorTests
 			});
 			await runTask.WaitAsync(waitTimeout);
 
+			Assert.True(didTheWorkerFinish, "Setting IsExpanded on a worker thread mid-run did not finish in time.");
 			Assert.True(exceptionFromTheWorkerThread is null, $"Setting IsExpanded on a worker thread mid-run threw {exceptionFromTheWorkerThread}.");
 			await WaitForPlatformHeightAsync(expander, headerHeight);
 			await WaitForContentVisibilityAsync(expander, isVisible: false);
