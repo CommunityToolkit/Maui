@@ -24,8 +24,8 @@
 /// <para>
 /// When the <see cref="Task"/> ends, also by failing, the <see cref="Views.Expander"/> shows the state of <see cref="Views.Expander.IsExpanded"/>:
 /// the whole content when expanded, none of it when collapsed. The next change of <see cref="Views.Expander.IsExpanded"/>, or a new
-/// <see cref="BindableObject.BindingContext"/>, cancels the token first, and only the latest change shows its state. A new
-/// <see cref="BindableObject.BindingContext"/> cancels the token even when <see cref="Views.Expander.IsExpanded"/> keeps its value, and then no call follows. The <see cref="Views.Expander"/> writes an exception from either method to
+/// <see cref="BindableObject.BindingContext"/>, first cancels the token of a <see cref="Task"/> that still runs, and only the latest change shows its state. A new
+/// <see cref="BindableObject.BindingContext"/> cancels it even when <see cref="Views.Expander.IsExpanded"/> keeps its value, and then no call follows. The <see cref="Views.Expander"/> writes an exception from either method to
 /// <see cref="System.Diagnostics.Trace"/>.
 /// </para>
 /// </remarks>
