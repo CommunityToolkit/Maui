@@ -244,6 +244,47 @@ public class ExpanderTransitionTests : BaseViewTest
 	}
 
 	[Fact]
+	public void TokenOfAFinishedExpand_StaysUncancelledWhenTheNextChangeStarts()
+	{
+		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, shouldAttachTheBehavior: false);
+		var controller = new ManuallyFinishedController(isCancelCallbackStrict: false);
+		rig.Expander.ExpansionController = controller;
+
+		rig.Tap();
+		controller.FinishTheExpand();
+		rig.PumpUntilTheTransitionEnds();
+
+		Assert.False(controller.ExpandToken?.IsCancellationRequested);
+
+		rig.Tap();
+
+		Assert.False(controller.ExpandToken?.IsCancellationRequested);
+	}
+
+	[Fact]
+	public void ControllerWhoseUndisposedCancelCallbackCompletesItsSource_DoesNotThrowFromTheNextTap()
+	{
+		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, shouldAttachTheBehavior: false);
+		var controller = new ManuallyFinishedController(isCancelCallbackStrict: true);
+		rig.Expander.ExpansionController = controller;
+		var raisedChanges = new List<bool>();
+		var commandCount = 0;
+		rig.Expander.ExpandedChanged += (_, e) => raisedChanges.Add(e.IsExpanded);
+		rig.Expander.Command = new Command(() => commandCount++);
+
+		rig.Tap();
+		controller.FinishTheExpand();
+		rig.PumpUntilTheTransitionEnds();
+
+		var exception = Record.Exception(rig.Tap);
+
+		Assert.Null(exception);
+		Assert.False(rig.Expander.IsExpanded);
+		Assert.Equal<bool>([true, false], raisedChanges);
+		Assert.Equal(2, commandCount);
+	}
+
+	[Fact]
 	public void TapWithoutAController_ResizesInsideEachTapWithoutPumping()
 	{
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, shouldAttachTheBehavior: false);
@@ -454,6 +495,39 @@ public class ExpanderTransitionTests : BaseViewTest
 			WasTheExpandTokenCancelledWhenTheCollapseStarted = ExpandToken?.IsCancellationRequested is true;
 			return Task.CompletedTask;
 		}
+	}
+
+	// Like a hand-written controller: its cancel callback completes the source, and the registration is never disposed.
+	// The strict callback uses SetCanceled, which throws when the source has already finished
+	sealed class ManuallyFinishedController(bool isCancelCallbackStrict) : IExpansionController
+	{
+		TaskCompletionSource? expandSource;
+
+		public CancellationToken? ExpandToken { get; private set; }
+
+		public void FinishTheExpand() => expandSource?.SetResult();
+
+		public Task ExpandContentAsync(Maui.Views.Expander expander, CancellationToken token = default)
+		{
+			ExpandToken = token;
+			var source = new TaskCompletionSource();
+			expandSource = source;
+			token.Register(() =>
+			{
+				if (isCancelCallbackStrict)
+				{
+					source.SetCanceled(token);
+				}
+				else
+				{
+					source.TrySetCanceled(token);
+				}
+			});
+
+			return source.Task;
+		}
+
+		public Task CollapseContentAsync(Maui.Views.Expander expander, CancellationToken token = default) => Task.CompletedTask;
 	}
 
 	sealed class SnapshotController(ExpanderFrameRig rig) : IExpansionController

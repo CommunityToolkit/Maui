@@ -185,6 +185,27 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	}
 
 	[Fact]
+	public async Task TokenOfAFinishedExpandStaysUncancelledWhenTheNextChangeStarts()
+	{
+		SetupBuilder();
+		var rig = CreateRig(CreateExpander());
+		var expander = rig.Expander;
+		var controller = new RecordingController();
+		expander.ExpansionController = controller;
+
+		await RunRigAsync(rig, async _ =>
+		{
+			await TapAndWaitForTheEndAsync(expander, expectedHeight: expandedHeight);
+			AotSafeAssert.Equal(true, controller.ExpandToken.HasValue);
+
+			Tap(expander);
+			await WaitForPlatformHeightAsync(expander, headerHeight);
+
+			AotSafeAssert.Equal(false, controller.ExpandToken?.IsCancellationRequested);
+		});
+	}
+
+	[Fact]
 	public async Task ContentTheAppHidesStaysHiddenThroughAnAnimatedCollapse()
 	{
 		SetupBuilder();
@@ -766,6 +787,19 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	static bool IsAbout(double actual, double expected) => Math.Abs(actual - expected) <= heightTolerance;
 
 	readonly record struct Sample<T>(double Fraction, bool IsInTransition, double LaidOutFraction, T Measure);
+
+	sealed class RecordingController : IExpansionController
+	{
+		public CancellationToken? ExpandToken { get; private set; }
+
+		public Task ExpandContentAsync(Expander expander, CancellationToken token = default)
+		{
+			ExpandToken = token;
+			return Task.CompletedTask;
+		}
+
+		public Task CollapseContentAsync(Expander expander, CancellationToken token = default) => Task.CompletedTask;
+	}
 
 	sealed class PendingController : IExpansionController
 	{

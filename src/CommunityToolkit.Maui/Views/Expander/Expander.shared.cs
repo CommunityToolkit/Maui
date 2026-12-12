@@ -409,7 +409,6 @@ public partial class Expander : ContentView, IExpander
 		ShowExpansionState();
 	}
 
-	// A source whose transition already ended holds no registrations, so cancelling it does nothing
 	void StopTheReplacedTransition()
 	{
 		var cancelTheReplacedTransition = cancelTheLatestTransition;
@@ -448,6 +447,8 @@ public partial class Expander : ContentView, IExpander
 			// Also after the controller failed, so that the Expander never stays half open
 			if (transitionNumber == latestTransitionNumber)
 			{
+				// A finished transition's token stays uncancelled, as IExpansionController documents
+				cancelTheLatestTransition = null;
 				ShowExpansionState();
 			}
 		}
