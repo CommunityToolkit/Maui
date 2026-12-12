@@ -8,30 +8,58 @@ namespace CommunityToolkit.Maui.Views;
 
 public partial class Expander
 {
-	// WinUI's ItemsWrapGrid sizes every item like the first one, so each container of the tapped row gets the Expander's height.
-	// A horizontal list gets the height on the tapped item alone, as in v17. A vertical list needs nothing: WinUI measures its items again by itself
-	static void ForceUpdateCellSize(CollectionView collectionView, Size size, Point? tapLocation)
+	// A vertical list needs no tapped item: WinUI measures its items again by itself
+	static object? FindTappedItem(CollectionView collectionView, Point? tapLocation)
 	{
 		if (tapLocation is null)
 		{
-			return;
+			return null;
 		}
 
 		if (collectionView.Handler?.PlatformView is PlatformListView listView
 			&& collectionView.ItemsLayout is LinearItemsLayout linearItemsLayout
 			&& linearItemsLayout.Orientation is ItemsLayoutOrientation.Horizontal)
 		{
-			ResizeTappedItemOfHorizontalList(listView, size.Height, tapLocation.Value);
+			return FindTappedItemOfHorizontalList(listView, tapLocation.Value);
+		}
+
+		if (collectionView.Handler?.PlatformView is PlatformGridView gridView
+			&& collectionView.ItemsLayout is GridItemsLayout gridItemsLayout
+			&& gridItemsLayout.Span > 0)
+		{
+			return FindTappedItemOfGrid(gridView, tapLocation.Value);
+		}
+
+		return null;
+	}
+
+	// WinUI's ItemsWrapGrid sizes every item like the first one, so each container of the tapped row gets the Expander's height, and a horizontal list
+	// gets it on the tapped item alone, as in v17. The list can scroll before a transition ends, so the container that shows the item by then gets it
+	static void ResizeTappedItem(TappedItem tappedItem, double height)
+	{
+		var collectionView = tappedItem.CollectionView;
+
+		if (collectionView.Handler?.PlatformView is PlatformListView listView
+			&& collectionView.ItemsLayout is LinearItemsLayout linearItemsLayout
+			&& linearItemsLayout.Orientation is ItemsLayoutOrientation.Horizontal)
+		{
+			if (listView.ContainerFromItem(tappedItem.PlatformItem) is PlatformListViewItem cell)
+			{
+				cell.Height = height;
+			}
 		}
 		else if (collectionView.Handler?.PlatformView is PlatformGridView gridView
 			&& collectionView.ItemsLayout is GridItemsLayout gridItemsLayout
 			&& gridItemsLayout.Span > 0)
 		{
-			ResizeTappedRowOfGrid(gridView, gridItemsLayout.Span, size.Height, tapLocation.Value);
+			if (gridView.ContainerFromItem(tappedItem.PlatformItem) is PlatformGridViewItem gridViewItem)
+			{
+				IterateItemsInRow(gridView, gridView.IndexFromContainer(gridViewItem), gridItemsLayout.Span, height);
+			}
 		}
 	}
 
-	static void ResizeTappedItemOfHorizontalList(PlatformListView listView, double height, Point tapLocation)
+	static object? FindTappedItemOfHorizontalList(PlatformListView listView, Point tapLocation)
 	{
 		foreach (var item in listView.Items)
 		{
@@ -43,14 +71,15 @@ public partial class Expander
 
 				if (cellBounds.Contains(tapLocation))
 				{
-					cell.Height = height;
-					break;
+					return item;
 				}
 			}
 		}
+
+		return null;
 	}
 
-	static void ResizeTappedRowOfGrid(PlatformGridView gridView, int span, double height, Point tapLocation)
+	static object? FindTappedItemOfGrid(PlatformGridView gridView, Point tapLocation)
 	{
 		for (var i = 0; i < gridView.Items.Count; i++)
 		{
@@ -62,11 +91,12 @@ public partial class Expander
 
 				if (itemBounds.Contains(tapLocation))
 				{
-					IterateItemsInRow(gridView, i, span, height);
-					break;
+					return gridView.ItemFromContainer(gridViewItem);
 				}
 			}
 		}
+
+		return null;
 	}
 
 	// The random fraction below 1 makes the Height differ from the last one, so that WinUI measures the container again
