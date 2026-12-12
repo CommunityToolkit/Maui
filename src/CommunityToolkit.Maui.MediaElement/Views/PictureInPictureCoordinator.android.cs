@@ -103,6 +103,7 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 			var pictureInPictureParams = CreateParams(mediaWidth, mediaHeight, sourceRectHint, isAutoEnterEnabled: isAutoEnterApplied);
 			if (activity.EnterPictureInPictureMode(pictureInPictureParams))
 			{
+				appliedAspectRatio = CreateAspectRatio(mediaWidth, mediaHeight) ?? appliedAspectRatio;
 				return true;
 			}
 
@@ -172,6 +173,37 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 			logger.LogWarning(exception, "{LogMessage}", "Android refused the picture-in-picture settings");
 		}
 	}
+
+	// Android sizes the picture-in-picture window from the params' aspect ratio, not from the video: a next video of another shape needs new params
+	public void UpdatePictureInPictureAspectRatio(MauiMediaElement element, int mediaWidth, int mediaHeight)
+	{
+		if (PictureInPictureElement != element
+			|| CreateAspectRatio(mediaWidth, mediaHeight) is not Rational aspectRatio
+			|| Equals(aspectRatio, appliedAspectRatio))
+		{
+			return;
+		}
+
+		try
+		{
+			// Android keeps the settings that these params don't set, such as auto-enter and the source rect hint
+			activity.SetPictureInPictureParams(new PictureInPictureParams.Builder().SetAspectRatio(aspectRatio)?.Build() ?? throw new InvalidOperationException("PictureInPictureParams cannot be null"));
+			appliedAspectRatio = aspectRatio;
+		}
+		catch (Java.Lang.IllegalStateException exception)
+		{
+			logger.LogWarning(exception, "{LogMessage}", "Android refused the picture-in-picture aspect ratio");
+		}
+	}
+
+	// The user can turn picture-in-picture off for the app (Settings > Apps > Special app access). Android then refuses EnterPictureInPictureMode
+	// but still accepts SetPictureInPictureParams, so the cached probe can't see it; it's read every time, because the user can change it while
+	// the app runs.
+	public bool IsAllowedByUser() =>
+		activity.GetSystemService(Context.AppOpsService) is not AppOpsManager appOpsManager
+		|| activity.ApplicationInfo is not ApplicationInfo applicationInfo
+		|| activity.PackageName is not string packageName
+		|| appOpsManager.CheckOpNoThrow(AppOpsManager.OpstrPictureInPicture, applicationInfo.Uid, packageName) is AppOpsManagerMode.Allowed;
 
 	public void Remove(MauiMediaElement element)
 	{

@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using AVFoundation;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Views;

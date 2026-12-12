@@ -19,7 +19,6 @@ public partial class MauiMediaElement
 	ImageButton? pictureInPictureButton;
 	PictureInPictureCoordinator? pictureInPictureCoordinator;
 
-	// Where the video goes back to when the user expands picture-in-picture
 	MediaElementScreenState screenStateBeforePictureInPicture = MediaElementScreenState.Default;
 
 	// From the press of the button, or the user leaving the app, until Android reports that picture-in-picture started
@@ -215,7 +214,8 @@ public partial class MauiMediaElement
 			&& element.MediaHeight > 0
 			&& IsAttachedToWindow
 			&& TryGetPictureInPictureCoordinator(out var coordinator)
-			&& coordinator.IsPictureInPictureAvailable();
+			&& coordinator.IsPictureInPictureAvailable()
+			&& coordinator.IsAllowedByUser();
 
 		pictureInPictureButton?.Visibility = isPictureInPictureAvailable ? ViewStates.Visible : ViewStates.Gone;
 
@@ -223,7 +223,10 @@ public partial class MauiMediaElement
 			&& screenState is MediaElementScreenState.FullScreen
 			&& element?.CurrentState is MediaElementState.Playing;
 
-		pictureInPictureCoordinator?.UpdateAutoEnter(this, canAutoEnter, element?.MediaWidth ?? 0, element?.MediaHeight ?? 0, canAutoEnter ? GetSourceRectHint() : null);
+		// No source rect hint for the automatic start: the layout has only just moved over the window, so its bounds aren't laid out yet, and a
+		// stale hint would make Android's animation start from the wrong part of the window. Without one, Android uses its own animation.
+		pictureInPictureCoordinator?.UpdateAutoEnter(this, canAutoEnter, element?.MediaWidth ?? 0, element?.MediaHeight ?? 0, null);
+		pictureInPictureCoordinator?.UpdatePictureInPictureAspectRatio(this, element?.MediaWidth ?? 0, element?.MediaHeight ?? 0);
 	}
 
 	bool TryGetPictureInPictureCoordinator([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out PictureInPictureCoordinator? coordinator)
@@ -245,6 +248,14 @@ public partial class MauiMediaElement
 			|| mediaElement is not MediaElement element
 			|| pictureInPictureCoordinator is not PictureInPictureCoordinator coordinator)
 		{
+			return;
+		}
+
+		// The user may have turned picture-in-picture off in Settings since the button showed: Android would refuse it after the video had
+		// already moved over the window
+		if (!coordinator.IsAllowedByUser())
+		{
+			RefreshPictureInPicture();
 			return;
 		}
 
@@ -370,12 +381,17 @@ public partial class MauiMediaElement
 		}
 
 		areControlsHiddenForPictureInPicture = false;
-		playerView.UseController = wasControllerUsedBeforePictureInPicture;
+
+		// The app can change ShouldShowPlaybackControls during picture-in-picture: its value wins over the one saved before
+		playerView.UseController = mediaElement?.ShouldShowPlaybackControls ?? wasControllerUsedBeforePictureInPicture;
 	}
 
+	// The video's own frame, not the whole PlayerView: Android ignores a hint whose aspect ratio differs from the picture-in-picture window's,
+	// and the PlayerView has the letterbox around the video
 	Rect? GetSourceRectHint()
 	{
+		var videoFrame = playerView.FindViewById(Resource.Id.exo_content_frame) ?? playerView;
 		var bounds = new Rect();
-		return playerView.GetGlobalVisibleRect(bounds) ? bounds : null;
+		return videoFrame.GetGlobalVisibleRect(bounds) ? bounds : null;
 	}
 }

@@ -183,9 +183,17 @@ public partial class MauiMediaElementWindowsTests
 	[Fact]
 	public async Task CloseButtonDuringPictureInPictureLeavesItAndPausesInsteadOfClosingTheWindow()
 	{
+		await RequireDecoderAsync();
+
 		await RunFullScreenScenarioAsync(async context =>
 		{
 			var windowedKind = context.AppWindow.Presenter.Kind;
+			var mediaPlayer = context.Element.MediaPlayer;
+			mediaPlayer.IsMuted = true;
+			mediaPlayer.Source = Windows.Media.Core.MediaSource.CreateFromUri(WinMediaAssets.VideoUri);
+			mediaPlayer.Play();
+			await AssertionExtensions.AssertEventually(() => mediaPlayer.PlaybackSession.PlaybackState is Windows.Media.Playback.MediaPlaybackState.Playing,
+				decodeTimeoutMilliseconds, 50, "The video never started playing.");
 			context.ClickPictureInPicture();
 			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.CompactOverlay, "The window did not enter compact overlay.");
 			List<FullScreenStateChangedEventArgs> changes = [];
@@ -198,7 +206,52 @@ public partial class MauiMediaElementWindowsTests
 			var left = Assert.Single(changes);
 			Assert.Equal(MediaElementScreenState.Default, left.NewState);
 			Assert.Same(context.Element, Assert.Single(context.View.Children));
-			Assert.NotEqual(Windows.Media.Playback.MediaPlaybackState.Playing, context.Element.MediaPlayer.PlaybackSession.PlaybackState);
+			Assert.Equal(Windows.Media.Playback.MediaPlaybackState.Paused, mediaPlayer.PlaybackSession.PlaybackState);
+		});
+	}
+
+	// Leaving a picture-in-picture that started full screen for the page (the close button, or the page is popped) skips full screen: the
+	// window gets its presenter of before full screen back, and the navigation bar that full screen hid shows again
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task LeavingPictureInPictureFromFullScreenForThePageRestoresTheWindowedPresenterAndTheNavigationBar(bool isLeftByTheCloseButton)
+	{
+		await RunFullScreenScenarioAsync(async context =>
+		{
+			var windowedKind = context.AppWindow.Presenter.Kind;
+			Shell.SetNavBarIsVisible(context.Page, true);
+			context.Click();
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
+			context.ClickPictureInPicture();
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.CompactOverlay, "The window did not enter compact overlay.");
+			List<FullScreenStateChangedEventArgs> changes = [];
+			context.View.FullScreenStateChanged += (_, e) => changes.Add(e);
+
+			if (isLeftByTheCloseButton)
+			{
+				PostMessage(Microsoft.UI.Win32Interop.GetWindowFromWindowId(context.AppWindow.Id), closeMessage, 0, 0);
+			}
+			else
+			{
+				context.View.Dispose();
+			}
+
+			await context.WaitForPresenterAsync(kind => kind == windowedKind, "Leaving picture-in-picture did not restore the windowed presenter.");
+			var left = Assert.Single(changes);
+			Assert.Equal(MediaElementScreenState.PictureInPicture, left.PreviousState);
+			Assert.Equal(MediaElementScreenState.Default, left.NewState);
+			Assert.True(Shell.GetNavBarIsVisible(context.Page));
+			Assert.False(context.Popup.IsOpen);
+			Assert.False(context.PictureInPicturePopup.IsOpen);
+
+			if (isLeftByTheCloseButton)
+			{
+				Assert.True(context.AppWindow.IsVisible);
+				Assert.Same(context.Element, Assert.Single(context.View.Children));
+				Assert.Equal(320, context.Element.Width);
+				Assert.Equal(180, context.Element.Height);
+			}
 		});
 	}
 

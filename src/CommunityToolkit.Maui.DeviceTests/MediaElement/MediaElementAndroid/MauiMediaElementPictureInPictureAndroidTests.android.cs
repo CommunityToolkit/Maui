@@ -3,6 +3,8 @@ using Android.App;
 using Android.Content.PM;
 using Android.Util;
 using Android.Views;
+using AndroidX.Core.App;
+using AndroidX.Media3.Common;
 using AndroidX.Media3.ExoPlayer;
 using AndroidX.Media3.UI;
 using CommunityToolkit.Maui.Core;
@@ -56,7 +58,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		{
 			using var platformView = CreateMauiMediaElementWithAPlayer(GetRunnerActivity(), out var playerView);
 			var pictureInPictureButton = GetPictureInPictureButton(playerView);
-			var basicControls = (ViewGroup)pictureInPictureButton.Parent!;
+			var basicControls = pictureInPictureButton.Parent as ViewGroup ?? throw new InvalidOperationException("The button has no parent.");
 
 			Assert.Equal(GetId(playerView, "exo_basic_controls"), basicControls.Id);
 			Assert.Equal(basicControls.IndexOfChild(GetFullscreenButton(playerView)) - 1, basicControls.IndexOfChild(pictureInPictureButton));
@@ -92,7 +94,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 	}
 
 	// The real path: the button moves the player over the window, hides the controls and enters picture-in-picture; Android's listener then
-	// reports it. Finishing the activity during picture-in-picture puts the video back and reports Default once.
+	// reports it. MoveTaskToBack leaves picture-in-picture: the video goes back on the page and Default is reported once.
 	[Fact]
 	public async Task PictureInPictureButtonEntersPictureInPictureWithThePlayerOverTheWindowAndTheControlsHidden()
 	{
@@ -104,7 +106,9 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
 			List<FullScreenStateChangedEventArgs> changes = [];
 			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
-			var relativeLayout = platformView.GetChildAt(0)!;
+			var relativeLayout = GetLayout(platformView);
+			var player = GetPlayerOf(playerView);
+			mediaElement.ShouldShowPlaybackControls = true;
 			playerView.UseController = true;
 
 			GetPictureInPictureButton(playerView).PerformClick();
@@ -113,17 +117,190 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			var started = Assert.Single(changes);
 			Assert.Equal(MediaElementScreenState.Default, started.PreviousState);
 			Assert.Equal(MediaElementScreenState.PictureInPicture, started.NewState);
-			Assert.Equal(hostActivity.Window!.DecorView.Handle, ParentHandle(relativeLayout));
+			Assert.Equal(GetDecorView(hostActivity).Handle, ParentHandle(relativeLayout));
 			Assert.False(playerView.UseController);
+			player.PlayWhenReady = true;
 
-			await hostActivity.FinishAndWaitAsync(videoWaitTimeout);
-			await WaitUntilAsync(() => changes.Count > 1, "Leaving picture-in-picture was never reported.");
+			hostActivity.MoveTaskToBack(true);
+			await WaitUntilAsync(() => changes.Count > 1, "Closing picture-in-picture was never reported.", videoWaitTimeout);
 
 			Assert.Equal(MediaElementScreenState.Default, changes[^1].NewState);
 			Assert.Equal(2, changes.Count);
 			Assert.Equal(platformView.Handle, ParentHandle(relativeLayout));
 			Assert.True(playerView.UseController);
+
+			// From Android 12, MoveTaskToBack stops the activity before Android reports the end, as the window's close button does, so it's a close
+			// and the video pauses. Before, it reports the end while the activity is still started (seen on API 30), unlike the close button, which
+			// stops it first there too: ClosingPictureInPicturePausesAndPutsThePlayerBackOnThePage covers the pause on those versions.
+			if (OperatingSystem.IsAndroidVersionAtLeast(31))
+			{
+				Assert.False(player.PlayWhenReady);
+			}
 		});
+	}
+
+	// Android's listener reports the end of picture-in-picture: while the activity is still started, the user expanded it, so the video goes
+	// back where it was and keeps playing (closing it stops the activity first, see the test above)
+	[Fact]
+	public async Task EndOfPictureInPictureWhileTheActivityIsStartedExpandsIt()
+	{
+		SkipWithoutPictureInPicture();
+
+		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		{
+			var mediaElement = CreateMediaElementWithVideo();
+			mediaElement.ShouldShowPlaybackControls = true;
+			playerView.UseController = true;
+			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
+			var coordinator = GetCoordinator(platformView);
+			var relativeLayout = GetLayout(platformView);
+			var player = GetPlayerOf(playerView);
+			List<FullScreenStateChangedEventArgs> changes = [];
+			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
+
+			GetPictureInPictureButton(playerView).PerformClick();
+			await WaitUntilAsync(() => hostActivity.IsInPictureInPictureMode && changes.Count > 0, "Picture-in-picture never started.", videoWaitTimeout);
+			player.PlayWhenReady = true;
+
+			coordinator.Accept(new PictureInPictureModeChangedInfo(false));
+
+			Assert.Equal(2, changes.Count);
+			Assert.Equal(MediaElementScreenState.PictureInPicture, changes[1].PreviousState);
+			Assert.Equal(MediaElementScreenState.Default, changes[1].NewState);
+			Assert.Equal(platformView.Handle, ParentHandle(relativeLayout));
+			Assert.True(playerView.UseController);
+			Assert.True(player.PlayWhenReady);
+		});
+	}
+
+	// Before Android 12 the app enters picture-in-picture itself when the user leaves it (the user-leave hint): only while the video plays full screen
+	[Fact]
+	public async Task LeavingTheAppDuringFullScreenPlaybackEntersPictureInPictureBeforeAndroid12()
+	{
+		SkipWithoutPictureInPicture();
+		Skip.If(OperatingSystem.IsAndroidVersionAtLeast(31), "Android 12 and later enter picture-in-picture on their own (auto-enter).");
+
+		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		{
+			var mediaElement = CreateMediaElementWithVideo();
+			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
+			var coordinator = GetCoordinator(platformView);
+			List<FullScreenStateChangedEventArgs> changes = [];
+			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
+			GetFullscreenButton(playerView).PerformClick();
+
+			SetCurrentState(mediaElement, MediaElementState.Paused);
+			coordinator.Run();
+			Assert.False(IsPictureInPictureStarting(platformView));
+
+			SetCurrentState(mediaElement, MediaElementState.Playing);
+			coordinator.Run();
+
+			await WaitUntilAsync(() => hostActivity.IsInPictureInPictureMode && changes.Count > 1, "Leaving the app never started picture-in-picture.", videoWaitTimeout);
+			Assert.Equal(2, changes.Count);
+			Assert.Equal(MediaElementScreenState.FullScreen, changes[1].PreviousState);
+			Assert.Equal(MediaElementScreenState.PictureInPicture, changes[1].NewState);
+			Assert.False(playerView.UseController);
+		});
+	}
+
+	// Android sizes the picture-in-picture window from the aspect ratio it was given: a next video of another shape gives it a new one
+	[Fact]
+	public async Task NextVideoOfAnotherShapeDuringPictureInPictureUpdatesTheAspectRatio()
+	{
+		SkipWithoutPictureInPicture();
+
+		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		{
+			var mediaElement = CreateMediaElementWithVideo();
+			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
+			var coordinator = GetCoordinator(platformView);
+			List<FullScreenStateChangedEventArgs> changes = [];
+			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
+
+			GetPictureInPictureButton(playerView).PerformClick();
+			await WaitUntilAsync(() => hostActivity.IsInPictureInPictureMode && changes.Count > 0, "Picture-in-picture never started.", videoWaitTimeout);
+			Assert.Equal(1.778, GetAppliedAspectRatio(coordinator).DoubleValue(), 3);
+
+			((IMediaElement)mediaElement).MediaWidth = videoHeight;
+			((IMediaElement)mediaElement).MediaHeight = videoWidth;
+
+			Assert.Equal(0.563, GetAppliedAspectRatio(coordinator).DoubleValue(), 3);
+			Assert.Single(changes);
+		});
+	}
+
+	// The app can change ShouldShowPlaybackControls during picture-in-picture, for example from its FullScreenStateChanged handler: its value
+	// wins over the one saved when picture-in-picture started
+	[Fact]
+	public async Task ShouldShowPlaybackControlsSetDuringPictureInPictureAppliesWhenItEnds()
+	{
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var runnerActivity = GetRunnerActivity();
+			using var platformView = CreateMauiMediaElementWithAPlayer(runnerActivity, out var playerView);
+			await ShowInActivityAsync(runnerActivity, platformView);
+			var mediaElement = CreateMediaElementWithVideo();
+			mediaElement.ShouldShowPlaybackControls = true;
+			playerView.UseController = true;
+			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
+			try
+			{
+				platformView.OnPictureInPictureStarted();
+				mediaElement.ShouldShowPlaybackControls = false;
+
+				platformView.OnPictureInPictureEnded(wasClosed: false);
+
+				Assert.False(playerView.UseController);
+			}
+			finally
+			{
+				platformView.DisconnectMediaElement();
+				((ViewGroup?)platformView.Parent)?.RemoveView(platformView);
+			}
+		});
+	}
+
+	// The activity's coordinator lives as long as the activity and holds the element while it's in picture-in-picture: it lets go of it once
+	// the view leaves it, as when the page is popped
+	[Fact]
+	public async Task ViewAndMediaElementAreCollectedAfterPictureInPicture()
+	{
+		SkipWithoutPictureInPicture();
+		WeakReference? hostActivityReference = null;
+		WeakReference? platformViewReference = null;
+		WeakReference? mediaElementReference = null;
+
+		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		{
+			var mediaElement = CreateMediaElementWithVideo();
+			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
+			GetPictureInPictureButton(playerView).PerformClick();
+			await WaitUntilAsync(() => hostActivity.IsInPictureInPictureMode, "Picture-in-picture never started.", videoWaitTimeout);
+
+			platformView.DisconnectMediaElement();
+			((ViewGroup?)platformView.Parent)?.RemoveView(platformView);
+			playerView.Player?.Release();
+			hostActivityReference = new(hostActivity);
+			platformViewReference = new(platformView);
+			mediaElementReference = new(mediaElement);
+		});
+
+		var references = new[]
+		{
+			("PictureInPictureHostActivity", hostActivityReference ?? throw new InvalidOperationException("The test never ran.")),
+			("MauiMediaElement", platformViewReference ?? throw new InvalidOperationException("The test never ran.")),
+			("MediaElement", mediaElementReference ?? throw new InvalidOperationException("The test never ran."))
+		};
+
+		// Android lets go of a destroyed activity, and of the views of its window, only after several collections, also without
+		// picture-in-picture: a leak is an object that is never freed, so the check gets a few passes
+		for (var pass = 0; pass < 4 && references.Any(reference => reference.Item2.IsAlive); pass++)
+		{
+			await AssertionExtensions.WaitForCollect(references.Select(reference => reference.Item2).ToArray());
+		}
+
+		await AssertCollectedAsync(references);
 	}
 
 	[Theory]
@@ -138,8 +315,8 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			await ShowInActivityAsync(runnerActivity, platformView);
 			try
 			{
-				var relativeLayout = platformView.GetChildAt(0)!;
-				var decorView = runnerActivity.Window!.DecorView;
+				var relativeLayout = GetLayout(platformView);
+				var decorView = GetDecorView(runnerActivity);
 				playerView.UseController = true;
 				if (didStartFullScreen)
 				{
@@ -187,8 +364,8 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			await ShowInActivityAsync(runnerActivity, platformView);
 			try
 			{
-				var relativeLayout = platformView.GetChildAt(0)!;
-				var player = playerView.Player!;
+				var relativeLayout = GetLayout(platformView);
+				var player = GetPlayerOf(playerView);
 				if (didStartFullScreen)
 				{
 					GetFullscreenButton(playerView).PerformClick();
@@ -239,8 +416,8 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			var runnerActivity = GetRunnerActivity();
 			var platformView = CreateMauiMediaElementWithAPlayer(runnerActivity, out var playerView);
 			await ShowInActivityAsync(runnerActivity, platformView);
-			var relativeLayout = platformView.GetChildAt(0)!;
-			var decorView = runnerActivity.Window!.DecorView;
+			var relativeLayout = GetLayout(platformView);
+			var decorView = GetDecorView(runnerActivity);
 			GetFullscreenButton(playerView).PerformClick();
 			platformView.OnPictureInPictureStarted();
 			List<FullScreenStateChangedEventArgs> changes = [];
@@ -264,23 +441,33 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 	[InlineData(10000, 100, 2390)]
 	public async Task AspectRatioIsClampedToTheLimitsAndroidAccepts(int mediaWidth, int mediaHeight, int expectedNumerator)
 	{
-		await InvokeOnMainThreadAsync(async () =>
+		await InvokeOnMainThreadAsync(() =>
 		{
 			var aspectRatio = PictureInPictureCoordinator.CreateAspectRatio(mediaWidth, mediaHeight);
 
 			// Rational reduces the fraction (1778/1000 is 889/500), so its value is compared, not its numerator
 			Assert.NotNull(aspectRatio);
 			Assert.Equal(expectedNumerator / 1000.0, aspectRatio.DoubleValue(), 6);
+		});
+	}
 
-			if (!HasPictureInPicture())
-			{
-				return;
-			}
+	[Theory]
+	[InlineData(1920, 1080)]
+	[InlineData(1080, 1920)]
+	[InlineData(100, 1000)]
+	[InlineData(10000, 100)]
+	public async Task ActivityAcceptsTheClampedAspectRatio(int mediaWidth, int mediaHeight)
+	{
+		SkipWithoutPictureInPicture();
 
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var aspectRatio = PictureInPictureCoordinator.CreateAspectRatio(mediaWidth, mediaHeight);
 			var hostActivity = await PictureInPictureHostActivity.StartAsync(GetRunnerActivity(), waitTimeout);
 			try
 			{
-				var failure = Record.Exception(() => hostActivity.SetPictureInPictureParams(new PictureInPictureParams.Builder().SetAspectRatio(aspectRatio)!.Build()!));
+				var pictureInPictureParams = new PictureInPictureParams.Builder().SetAspectRatio(aspectRatio)?.Build() ?? throw new InvalidOperationException("PictureInPictureParams cannot be null");
+				var failure = Record.Exception(() => hostActivity.SetPictureInPictureParams(pictureInPictureParams));
 				Assert.Null(failure);
 			}
 			finally
@@ -303,10 +490,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 	public async Task AutoEnterIsOnOnlyWhileTheVideoPlaysFullScreen()
 	{
 		SkipWithoutPictureInPicture();
-		if (!OperatingSystem.IsAndroidVersionAtLeast(31))
-		{
-			return;
-		}
+		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(31), "Before Android 12 the user-leave hint enters picture-in-picture (LeavingTheAppDuringFullScreenPlaybackEntersPictureInPictureBeforeAndroid12).");
 
 		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
 		{
@@ -368,11 +552,30 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 	}
 
 	static PictureInPictureCoordinator GetCoordinator(MauiMediaElement platformView) =>
-		(PictureInPictureCoordinator)(typeof(MauiMediaElement).GetField("pictureInPictureCoordinator", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(platformView)
-			?? throw new InvalidOperationException("The view has no picture-in-picture coordinator."));
+		GetPrivateField<PictureInPictureCoordinator>(typeof(MauiMediaElement), platformView, "pictureInPictureCoordinator");
 
 	static bool IsAutoEnterApplied(PictureInPictureCoordinator coordinator) =>
-		(bool)typeof(PictureInPictureCoordinator).GetField("isAutoEnterApplied", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(coordinator)!;
+		GetPrivateField<bool>(typeof(PictureInPictureCoordinator), coordinator, "isAutoEnterApplied");
+
+	static bool IsPictureInPictureStarting(MauiMediaElement platformView) =>
+		GetPrivateField<bool>(typeof(MauiMediaElement), platformView, "isPictureInPictureStarting");
+
+	static Rational GetAppliedAspectRatio(PictureInPictureCoordinator coordinator) =>
+		GetPrivateField<Rational>(typeof(PictureInPictureCoordinator), coordinator, "appliedAspectRatio");
+
+	static T GetPrivateField<T>(Type type, object target, string name) =>
+		type.GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(target) is T value
+			? value
+			: throw new InvalidOperationException($"{type.Name}.{name} is missing or not a {typeof(T).Name}.");
+
+	static AView GetLayout(MauiMediaElement platformView) =>
+		platformView.GetChildAt(0) ?? throw new InvalidOperationException("The view has no layout.");
+
+	static AView GetDecorView(Activity activity) =>
+		activity.Window?.DecorView ?? throw new InvalidOperationException("The activity has no window.");
+
+	static IPlayer GetPlayerOf(PlayerView playerView) =>
+		playerView.Player ?? throw new InvalidOperationException("The PlayerView has no player.");
 
 	static Activity GetRunnerActivity() =>
 		MauiPlatform.CurrentActivity ?? throw new InvalidOperationException("The runner has no activity.");
@@ -394,7 +597,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 	}
 
 	static int GetId(PlayerView playerView, string name) =>
-		playerView.Context!.Resources!.GetIdentifier(name, "id", playerView.Context.PackageName);
+		playerView.Context?.Resources?.GetIdentifier(name, "id", playerView.Context.PackageName) ?? throw new InvalidOperationException("The PlayerView has no resources.");
 
 	static AView GetFullscreenButton(PlayerView playerView) =>
 		playerView.FindViewById(GetId(playerView, "exo_fullscreen")) ?? throw new InvalidOperationException("The PlayerView has no full-screen button.");
@@ -409,5 +612,6 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			: throw new InvalidOperationException("The PlayerView has no picture-in-picture button before its full-screen button.");
 	}
 
-	static IntPtr ParentHandle(AView view) => ((Java.Lang.Object)view.Parent!).Handle;
+	static IntPtr ParentHandle(AView view) =>
+		view.Parent is Java.Lang.Object parent ? parent.Handle : throw new InvalidOperationException("The view has no parent.");
 }

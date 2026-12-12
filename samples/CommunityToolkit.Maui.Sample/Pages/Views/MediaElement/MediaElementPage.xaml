@@ -33,7 +33,7 @@
                 Grid.Row="0"
                 Padding="0,0,0,10"
                 TextColor="{StaticResource NormalLabelTextColor}"
-                Text="MediaElement plays video and audio, controlled by the buttons and switches below. To try full screen or picture-in-picture, turn on Show playback controls and use the player's full-screen or picture-in-picture button (on iOS and Android, leaving the app during full screen also starts picture-in-picture); the line under the playback state then shows the last change. Allow picture-in-picture turns the picture-in-picture button off." />
+                Text="MediaElement plays video and audio, controlled by the buttons and switches below. To try full screen or picture-in-picture, turn on Show playback controls and use the player's buttons; the line under the playback state shows the last change. Turn off Allow picture-in-picture to hide the picture-in-picture button." />
             <toolkit:MediaElement
                 x:Name="MediaElement"
                 Grid.Row="1"

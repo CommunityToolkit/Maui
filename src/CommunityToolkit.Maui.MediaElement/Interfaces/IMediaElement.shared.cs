@@ -138,7 +138,8 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// Only the user starts picture-in-picture, with the picture-in-picture button of the playback controls: AVKit's own button on iOS and Mac
 	/// Catalyst, a button next to the full-screen button on Android and Windows. On iOS and Android it also starts when the user leaves the app
 	/// while the video plays full screen. Both need <see cref="ShouldShowPlaybackControls"/> set to <see langword="true"/>. On Android and Windows
-	/// the button shows only for media with a video (<see cref="MediaWidth"/> and <see cref="MediaHeight"/> above 0).
+	/// the button shows only for media with a video (<see cref="MediaWidth"/> and <see cref="MediaHeight"/> above 0). On Android it also hides
+	/// while the user has turned picture-in-picture off for the app in the device's settings.
 	/// </para>
 	/// <para>
 	/// Apps need setup: on Android, <c>SupportsPictureInPicture = true</c> on the <c>[Activity]</c> attribute of MainActivity; on iOS and Mac
@@ -152,8 +153,8 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// </para>
 	/// <para>
 	/// Setting it to <see langword="false"/> hides the button and stops the automatic start, but doesn't end a picture-in-picture that is already
-	/// showing. On Android, the toolkit's picture-in-picture settings replace the activity's own: an app with its own picture-in-picture code
-	/// sets it to <see langword="false"/>.
+	/// showing: on Windows the button stays while picture-in-picture shows, so that the user can leave it. On Android, the toolkit's
+	/// picture-in-picture settings replace the activity's own: an app with its own picture-in-picture code sets it to <see langword="false"/>.
 	/// </para>
 	/// </remarks>
 	bool ShouldAllowPictureInPicture { get; set; }

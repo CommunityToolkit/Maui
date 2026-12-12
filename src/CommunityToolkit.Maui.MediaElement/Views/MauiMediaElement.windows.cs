@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using CommunityToolkit.Maui.Extensions;
 using CommunityToolkit.Maui.Primitives;
 using CommunityToolkit.Maui.Views;
@@ -39,7 +39,6 @@ public partial class MauiMediaElement : Grid, IDisposable
 	MediaElement? mediaElement;
 	MediaElementScreenState screenState = MediaElementScreenState.Default;
 
-	// Where the PiP button returns the video to
 	MediaElementScreenState screenStateBeforePictureInPicture = MediaElementScreenState.Default;
 
 	// Null unless the PiP button replaced the window's presenter: a window that the app put in compact overlay itself stays in it. As for full
