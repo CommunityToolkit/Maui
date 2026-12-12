@@ -1,4 +1,5 @@
-﻿using CommunityToolkit.Maui.Core;
+﻿using System.Runtime.CompilerServices;
+using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
 using FluentAssertions;
 using Xunit;
@@ -37,6 +38,25 @@ public class MediaElementTests : BaseViewTest
 		Assert.Equal(MediaElementDefaults.Speed, mediaElement.Speed);
 		Assert.Equal(MediaElementDefaults.Volume, mediaElement.Volume);
 		Assert.Equal(MediaElementDefaults.MetadataTitle, mediaElement.MetadataTitle);
+	}
+
+	// Setting a Source used to start the position timer of the MediaElement, also without a handler: the timer of the dispatcher is a root while it
+	// runs, and its tick handler held the MediaElement for the rest of the app's life
+	[Fact]
+	public void MediaElementWithASourceAndNoHandlerCanBeCollected()
+	{
+		var mediaElementReference = CreateMediaElementWithASource();
+
+		for (var attempt = 0; attempt < 10 && mediaElementReference.IsAlive; attempt++)
+		{
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+		}
+
+		Assert.False(mediaElementReference.IsAlive);
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference CreateMediaElementWithASource() => new(new MediaElement { Source = MediaSource.FromUri("https://www.example.com/video.mp4") });
 	}
 
 	[Fact]

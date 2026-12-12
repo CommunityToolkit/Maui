@@ -298,7 +298,7 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 			var view = new MediaElement();
 			configure?.Invoke(view);
 
-			// Resolve the view's dispatcher here, on the UI thread: MediaElement creates its status timer when the media opens, from a native thread.
+			// Resolve the view's dispatcher here, on the UI thread: the events of the media reach the view on native threads.
 			_ = view.Dispatcher;
 
 			var countingDispatcher = dispatchRequired is not null || recordDispatches ? new WinMediaDispatcher(TestDispatcher.Current, dispatchRequired) : null;
@@ -372,7 +372,7 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 		}
 	}
 
-	// Runs on the UI thread because a Source change starts and stops the MediaElement's status timer, which belongs there. A view without a handler
+	// Runs on the UI thread, where the handler's mapper applies a Source change. A view without a handler
 	// has no mapper, so pass its manager to apply the source; the exceptions of the manager's UpdateSource then reach the caller.
 	protected static Task SetSourceAsync(MediaElement view, CommunityToolkit.Maui.Views.MediaSource? source, MediaManager? manager = null) =>
 		InvokeOnMainThreadAsync(async () =>
