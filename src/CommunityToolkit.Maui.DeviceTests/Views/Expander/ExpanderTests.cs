@@ -55,8 +55,9 @@ public partial class ExpanderTests : CommunityToolkitHandlerTestBase
 
 		await AttachAndRun(expander, async _ =>
 		{
-			// Act
 			await expander.OnLoadedAsync();
+
+			// Act
 			expander.IsExpanded = true;
 
 			// Assert
@@ -67,12 +68,7 @@ public partial class ExpanderTests : CommunityToolkitHandlerTestBase
 
 			// Assert
 			await AssertionExtensions.AssertEventually(() => IsPlatformViewVisible(newContent), message: "The replaced content should be visible while the expander is expanded.");
-
-			// Arrange
 			var expanderGrid = (Grid)((ContentView)expander).Content!;
-
-			// Act
-			// Assert
 			AotSafeAssert.DoesNotContain<IView>(oldContent, expanderGrid.Children);
 			AotSafeAssert.Contains<IView>(newContent, expanderGrid.Children);
 
@@ -191,13 +187,10 @@ public partial class ExpanderTests : CommunityToolkitHandlerTestBase
 
 		await AttachAndRun(expander, async _ =>
 		{
-			// Act
 			await expander.OnLoadedAsync();
-
-			// Assert
 			Assert.Null(expander.Header);
 
-			// Arrange
+			// Act
 			// Both directions, because the resize runs after every tap and must cope with the missing header.
 			var exception = Record.Exception(() =>
 			{
@@ -206,7 +199,6 @@ public partial class ExpanderTests : CommunityToolkitHandlerTestBase
 				expander.HandleHeaderTap(new TappedEventArgs(null));
 			});
 
-			// Act
 			// Assert
 			Assert.Null(exception);
 			Assert.False(expander.IsExpanded);

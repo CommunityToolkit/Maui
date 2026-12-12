@@ -213,10 +213,9 @@ public class ExpanderTests : BaseViewTest
 		expander.ExpansionController = controller;
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
-
-		// Act
 		LayOut(expander);
 
+		// Act
 		expander.IsExpanded = true;
 
 		// Assert
@@ -232,9 +231,9 @@ public class ExpanderTests : BaseViewTest
 		expander.ExpansionController = controller;
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
+		LayOut(expander);
 
 		// Act
-		LayOut(expander);
 		expander.IsExpanded = true;
 
 		// Assert
@@ -251,9 +250,9 @@ public class ExpanderTests : BaseViewTest
 		expander.ExpansionController = controller;
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
+		LayOut(expander);
 
 		// Act
-		LayOut(expander);
 		expander.IsExpanded = false;
 
 		// Assert
@@ -274,9 +273,8 @@ public class ExpanderTests : BaseViewTest
 		// Act
 		expander.IsExpanded = true;
 
-		var element = Assert.IsType<VisualElement>(expander.Content, exactMatch: false);
-
 		// Assert
+		var element = Assert.IsType<VisualElement>(expander.Content, exactMatch: false);
 		Assert.True(element.IsVisible);
 		Assert.Equal<bool>([true], expandedChanges);
 		AssertTheGridIsAtRest(expander);
@@ -288,18 +286,17 @@ public class ExpanderTests : BaseViewTest
 		// Arrange
 		var expander = new Maui.Views.Expander();
 
-		// Act
 		expander.IsExpanded = true;
 		var expandedChanges = new List<bool>();
 		expander.ExpandedChanged += (_, e) => expandedChanges.Add(e.IsExpanded);
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
 
+		// Act
 		expander.IsExpanded = false;
 
-		var element = Assert.IsType<VisualElement>(expander.Content, exactMatch: false);
-
 		// Assert
+		var element = Assert.IsType<VisualElement>(expander.Content, exactMatch: false);
 		Assert.False(element.IsVisible);
 		Assert.Equal<bool>([false], expandedChanges);
 		AssertTheGridIsAtRest(expander);
@@ -316,9 +313,8 @@ public class ExpanderTests : BaseViewTest
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
 
-		var element = Assert.IsType<VisualElement>(expander.Content, exactMatch: false);
-
 		// Assert
+		var element = Assert.IsType<VisualElement>(expander.Content, exactMatch: false);
 		Assert.True(element.IsVisible);
 		AssertTheGridIsAtRest(expander);
 	}
@@ -393,12 +389,13 @@ public class ExpanderTests : BaseViewTest
 	[InlineData(false)]
 	public void ExpandedChangedIsExpandedPassedWithEvent_WhenTheDispatcherQueuesItsActions(bool expectedIsExpanded)
 	{
-		// Act
+		// Arrange
 		var dispatchedActions = UseAMainThreadQueueingDispatcherAndGetItsQueue();
 		var expander = new Maui.Views.Expander();
 		bool? isExpanded = null;
 		expander.ExpandedChanged += (_, e) => isExpanded = e.IsExpanded;
 
+		// Act
 		((IExpander)expander).ExpandedChanged(expectedIsExpanded);
 
 		// Assert
@@ -411,13 +408,14 @@ public class ExpanderTests : BaseViewTest
 	[InlineData(false)]
 	public void ExpandedChangedCommandExecutedWithParams_WhenTheDispatcherQueuesItsActions(bool expectedIsExpanded)
 	{
-		// Act
+		// Arrange
 		var dispatchedActions = UseAMainThreadQueueingDispatcherAndGetItsQueue();
 		var expander = new Maui.Views.Expander();
 		bool? isExpanded = null;
 		expander.Command = new Command<bool>(parameter => isExpanded = parameter);
 		expander.CommandParameter = expectedIsExpanded;
 
+		// Act
 		((IExpander)expander).ExpandedChanged(expectedIsExpanded);
 
 		// Assert
@@ -428,7 +426,7 @@ public class ExpanderTests : BaseViewTest
 	[Fact]
 	public void SetIsExpandedFromHeaderTapsTheHeaderOnlyWhenTheStateChanges_WhenTheDispatcherQueuesItsActions()
 	{
-		// Act
+		// Arrange
 		var dispatchedActions = UseAMainThreadQueueingDispatcherAndGetItsQueue();
 		var expander = new Maui.Views.Expander { Header = new MockView(), Content = new MockView() };
 		var handleHeaderTappedCount = 0;
@@ -436,6 +434,7 @@ public class ExpanderTests : BaseViewTest
 		expander.HandleHeaderTapped = _ => handleHeaderTappedCount++;
 		expander.ExpandedChanged += (_, e) => expandedChanges.Add(e.IsExpanded);
 
+		// Act
 		expander.SetIsExpandedFromHeader(true, new TappedEventArgs(null));
 		expander.SetIsExpandedFromHeader(true, new TappedEventArgs(null));
 		expander.SetIsExpandedFromHeader(false, new TappedEventArgs(null));

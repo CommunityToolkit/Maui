@@ -66,30 +66,30 @@ public partial class ExpanderAnimationBehaviorTests
 		{
 			var table = CreateHandler<ExpanderTests.ReloadCountingListViewHandler>(listView).PlatformView;
 
-			// Act
 			// The Expander walks up its parents to the ListView that a row would sit in. The table here has no rows, so the Expander is hosted on screen and only its parent is the ListView
 			expander.Parent = listView;
 
 			using var sampler = new FractionSampler<int>(expander, () => table.ReloadCount);
 			var reloadCountAtTheSecondTap = 0;
 			var sampleCountBeforeTheSecondTap = 0;
+
+			// Act
 			var runTask = await StartTransitionAndActMidRunAsync(expander, () =>
 			{
 				reloadCountAtTheSecondTap = table.ReloadCount;
 				sampleCountBeforeTheSecondTap = sampler.Samples.Count;
+
+				// Act
 				Tap(expander);
 
 				// Assert
 				AotSafeAssert.Equal(reloadCountAtTheSecondTap, table.ReloadCount);
 			});
-
-			// Act
 			await runTask.WaitAsync(waitTimeout);
 
+			// Assert
 			// A table reloaded mid-run sizes the row at a height the Expander is about to leave
 			var samplesOfTheLastTransition = sampler.Samples.Skip(sampleCountBeforeTheSecondTap).Where(static sample => sample.IsInTransition).ToList();
-
-			// Assert
 			AotSafeAssert.NotEmpty(samplesOfTheLastTransition);
 
 			foreach (var sample in samplesOfTheLastTransition)

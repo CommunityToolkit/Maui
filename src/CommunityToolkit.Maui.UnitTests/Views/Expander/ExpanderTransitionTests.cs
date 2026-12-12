@@ -110,22 +110,17 @@ public class ExpanderTransitionTests : BaseViewTest
 		rig.Expander.Command = new Command(() => commandCount++);
 		rig.Expander.ExpandedChanged += (_, e) => raisedChanges.Add(e.IsExpanded);
 
-		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
-
-		// Assert
 		Assert.True(rig.ContentGrid.IsInTransition);
 
-		// Arrange
 		var layoutWrites = new ConcurrentQueue<string>();
 		rig.ContentGrid.PropertyChanged += (_, e) => layoutWrites.Enqueue(e.PropertyName ?? string.Empty);
 		rig.Content.PropertyChanged += (_, e) => layoutWrites.Enqueue(e.PropertyName ?? string.Empty);
 		var commandCountBeforeTheChange = commandCount;
-
-		// Act
 		raisedChanges.Clear();
 
+		// Act
 		var workerThread = new Thread(() => rig.Expander.IsExpanded = isExpandedAtStart);
 		workerThread.Start();
 		workerThread.Join();
@@ -159,14 +154,10 @@ public class ExpanderTransitionTests : BaseViewTest
 		DispatcherProvider.SetCurrent(new ThreadAwareQueueingDispatcherProvider(dispatchedActions));
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpandedAtStart);
 
-		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
-
-		// Assert
 		Assert.True(rig.ContentGrid.IsInTransition);
 
-		// Arrange
 		var workerThread = new Thread(() => rig.Expander.IsExpanded = isExpandedAtStart);
 
 		// Act
@@ -327,11 +318,11 @@ public class ExpanderTransitionTests : BaseViewTest
 		rig.Expander.ExpandedChanged += (_, e) => raisedChanges.Add(e.IsExpanded);
 		rig.Expander.Command = new Command(() => commandCount++);
 
-		// Act
 		rig.Tap();
 		controller.FinishTheExpand();
 		rig.PumpUntilTheTransitionEnds();
 
+		// Act
 		var exception = Record.Exception(rig.Tap);
 
 		// Assert
@@ -414,11 +405,8 @@ public class ExpanderTransitionTests : BaseViewTest
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
 		rig.Behavior!.CollapsingLength = 0;
 
-		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
-
-		// Assert
 		Assert.True(rig.ContentGrid.IsInTransition);
 
 		// Act
@@ -444,11 +432,8 @@ public class ExpanderTransitionTests : BaseViewTest
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), isExpanded: true);
 		rig.Behavior!.ExpandingLength = 0;
 
-		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
-
-		// Assert
 		Assert.True(rig.ContentGrid.IsInTransition);
 
 		// Act
@@ -509,9 +494,8 @@ public class ExpanderTransitionTests : BaseViewTest
 		// Act
 		rig.Tap();
 
-		var snapshot = Assert.Single(controller.Snapshots);
-
 		// Assert
+		var snapshot = Assert.Single(controller.Snapshots);
 		Assert.False(snapshot.IsFractionSet);
 		Assert.Equal(expandedHeight, snapshot.Height, 0.000001);
 		Assert.True(snapshot.IsContentVisible);
@@ -537,23 +521,17 @@ public class ExpanderTransitionTests : BaseViewTest
 		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpandedAtStart);
 
-		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
-
-		// Assert
 		Assert.InRange(rig.ContentGrid.ShownContentFraction, 0.01, 0.99);
-
-		// Arrange
 		var controller = new SnapshotController(rig);
 		rig.Expander.ExpansionController = controller;
 
 		// Act
 		rig.Tap();
 
-		var snapshot = Assert.Single(controller.Snapshots);
-
 		// Assert
+		var snapshot = Assert.Single(controller.Snapshots);
 		Assert.False(snapshot.IsFractionSet);
 		Assert.Equal(expandedHeight, snapshot.Height, 0.000001);
 

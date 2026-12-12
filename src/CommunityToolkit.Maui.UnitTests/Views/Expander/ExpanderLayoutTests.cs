@@ -20,13 +20,13 @@ public class ExpanderLayoutTests : BaseViewTest
 		var rig = CreateRig(direction);
 		rig.Content.Margin = new Thickness(4);
 
-		// Act
 		ConfigureSpacing(rig.ContentGrid);
 		var stockHeader = new FixedHeightView(headerHeight);
 		var stockContent = new FixedHeightView(contentHeight) { Margin = new Thickness(4) };
 		var stockGrid = CreateStockGrid(direction, stockHeader, stockContent);
 		ConfigureSpacing(stockGrid);
 
+		// Act
 		var size = MeasureAndArrange(rig.ContentGrid, null);
 		var stockSize = MeasureAndArrange(stockGrid, null);
 
@@ -104,8 +104,7 @@ public class ExpanderLayoutTests : BaseViewTest
 		// Arrange
 		var rig = CreateRig(direction);
 
-		// Act
-		// Assert
+		// Act & Assert
 		Assert.Equal(150, Measure(rig.ContentGrid).Height, precision);
 
 		// Act
@@ -165,13 +164,13 @@ public class ExpanderLayoutTests : BaseViewTest
 		// Arrange
 		var rig = CreateRig(ExpandDirection.Down);
 
-		// Act
 		rig.ContentGrid.StartTransition();
 		var layoutInvalidations = 0;
 		var expanderInvalidations = 0;
 		rig.ContentGrid.MeasureInvalidated += (_, _) => layoutInvalidations++;
 		rig.Expander.MeasureInvalidated += (_, _) => expanderInvalidations++;
 
+		// Act
 		rig.ContentGrid.ShownContentFraction = 0.5;
 
 		// Assert
@@ -203,7 +202,6 @@ public class ExpanderLayoutTests : BaseViewTest
 		// Arrange
 		var rig = CreateRig(direction);
 
-		// Act
 		rig.Expander.IsExpanded = false;
 		var stockHeader = new FixedHeightView(headerHeight);
 		var stockContent = new FixedHeightView(contentHeight) { IsVisible = false };
@@ -213,7 +211,7 @@ public class ExpanderLayoutTests : BaseViewTest
 		rig.ContentGrid.MeasureInvalidated += (_, _) => layoutInvalidations++;
 		stockGrid.MeasureInvalidated += (_, _) => stockGridInvalidations++;
 
-		// Assert
+		// Act & Assert
 		for (var toggle = 0; toggle < 10; toggle++)
 		{
 			rig.Expander.IsExpanded = !rig.Expander.IsExpanded;
@@ -223,6 +221,7 @@ public class ExpanderLayoutTests : BaseViewTest
 			Assert.Equal(stockGridInvalidations, layoutInvalidations);
 		}
 
+		// Assert
 		Assert.True(layoutInvalidations > 0);
 	}
 
@@ -232,11 +231,8 @@ public class ExpanderLayoutTests : BaseViewTest
 		// Arrange
 		var rig = CreateRig(ExpandDirection.Down);
 
-		// Act
 		rig.ContentGrid.StartTransition();
 		rig.ContentGrid.ShownContentFraction = 0.5;
-
-		// Assert
 		AssertTheTransitionValues(rig.ContentGrid);
 
 		// Act
@@ -252,7 +248,7 @@ public class ExpanderLayoutTests : BaseViewTest
 	[Fact]
 	public void TransitionValues_AreClearedSoThatAGridStyleForDerivedTypesAppliesAgain()
 	{
-		// Act
+		// Arrange
 		Application.Current!.Resources.Add(new Style(typeof(Grid))
 		{
 			ApplyToDerivedTypes = true,
@@ -266,8 +262,6 @@ public class ExpanderLayoutTests : BaseViewTest
 		Application.Current.Windows[0].Page = new ContentPage { Content = rig.Expander };
 
 		rig.ContentGrid.StartTransition();
-
-		// Assert
 		AssertTheTransitionValues(rig.ContentGrid);
 
 		// Act
@@ -286,8 +280,6 @@ public class ExpanderLayoutTests : BaseViewTest
 		// Arrange
 		var rig = CreateRig(ExpandDirection.Down);
 
-		// Act
-		// Assert
 		AssertTheGridHolds(rig, rig.Content);
 
 		// Act
@@ -313,12 +305,11 @@ public class ExpanderLayoutTests : BaseViewTest
 		// Arrange
 		var rig = CreateRig(direction);
 
-		// Act
 		rig.Expander.IsExpanded = isExpanded;
 		var contentA = rig.Content;
 		var contentB = new FixedHeightView(contentHeight);
 
-		// Assert
+		// Act & Assert
 		for (var pass = 0; pass < 2; pass++)
 		{
 			rig.Expander.Content = contentB;

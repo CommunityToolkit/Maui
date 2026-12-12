@@ -45,12 +45,13 @@ public class ExpanderContentVisibilityTests : BaseViewTest
 	[Fact]
 	public void ContentVisibility_FollowsIsExpanded_WhenTheDispatcherQueuesItsActions()
 	{
-		// Act
+		// Arrange
 		var dispatchedActions = UseAMainThreadQueueingDispatcherAndGetItsQueue();
 		var expanderWithAQueueingDispatcher = new Maui.Views.Expander();
 		var content = new Label();
 		expanderWithAQueueingDispatcher.Content = content;
 
+		// Act
 		expanderWithAQueueingDispatcher.IsExpanded = true;
 
 		// Assert
@@ -67,12 +68,13 @@ public class ExpanderContentVisibilityTests : BaseViewTest
 	[Fact]
 	public void ReplacedContentVisibility_FollowsIsExpanded_WhenTheDispatcherQueuesItsActions()
 	{
-		// Act
+		// Arrange
 		var dispatchedActions = UseAMainThreadQueueingDispatcherAndGetItsQueue();
 		var expanderWithAQueueingDispatcher = new Maui.Views.Expander { Content = new Label() };
 		expanderWithAQueueingDispatcher.IsExpanded = true;
-
 		var replacementContent = new Label();
+
+		// Act
 		expanderWithAQueueingDispatcher.Content = replacementContent;
 
 		// Assert
@@ -93,8 +95,7 @@ public class ExpanderContentVisibilityTests : BaseViewTest
 		var content = new Label();
 		expander.Content = content;
 
-		// Act
-		// Assert
+		// Act & Assert
 		for (var toggle = 0; toggle < 6; toggle++)
 		{
 			expander.IsExpanded = !expander.IsExpanded;
@@ -124,14 +125,11 @@ public class ExpanderContentVisibilityTests : BaseViewTest
 	{
 		// Arrange
 		var content = new Label();
-
-		// Act
 		expander.IsExpanded = isExpandedAtStart;
 		expander.Content = content;
-
 		content.IsVisible = localIsVisible;
 
-		// Assert
+		// Act & Assert
 		for (var toggle = 0; toggle < 4; toggle++)
 		{
 			expander.IsExpanded = !expander.IsExpanded;

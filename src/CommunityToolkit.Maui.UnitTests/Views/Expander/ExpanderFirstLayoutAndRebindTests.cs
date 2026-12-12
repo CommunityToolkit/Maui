@@ -41,10 +41,10 @@ public class ExpanderFirstLayoutAndRebindTests : BaseViewTest
 		// Arrange
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
 
-		// Act
 		rig.Expander.SetBinding(Maui.Views.Expander.IsExpandedProperty, nameof(ExpansionViewModel.IsExpanded), BindingMode.TwoWay);
 		rig.Expander.BindingContext = new ExpansionViewModel(isExpanded: false);
 
+		// Act
 		rig.Expander.BindingContext = new ExpansionViewModel(isExpanded: true);
 
 		// Assert
@@ -70,12 +70,12 @@ public class ExpanderFirstLayoutAndRebindTests : BaseViewTest
 		// Arrange
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
 
-		// Act
 		rig.Expander.SetBinding(Maui.Views.Expander.IsExpandedProperty, nameof(ExpansionViewModel.IsExpanded), BindingMode.TwoWay);
 		rig.Expander.BindingContext = new ExpansionViewModel(isExpanded: false);
 		rig.Tap();
 		rig.PumpFrames(3);
 
+		// Act
 		rig.Expander.BindingContext = new ExpansionViewModel(isExpanded: false);
 
 		// Assert
@@ -89,12 +89,12 @@ public class ExpanderFirstLayoutAndRebindTests : BaseViewTest
 		// Arrange
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
 
-		// Act
 		rig.Expander.SetBinding(Maui.Views.Expander.IsExpandedProperty, nameof(ExpansionViewModel.IsExpanded), BindingMode.TwoWay);
 		rig.Expander.BindingContext = new ExpansionViewModel(isExpanded: false);
 		rig.Tap();
 		rig.PumpFrames(3);
 
+		// Act
 		rig.Expander.BindingContext = new ExpansionViewModel(isExpanded: true);
 
 		// Assert
@@ -109,12 +109,9 @@ public class ExpanderFirstLayoutAndRebindTests : BaseViewTest
 		var controller = new WaitingExpandController();
 		rig.Expander.ExpansionController = controller;
 
-		// Act
 		rig.Expander.SetBinding(Maui.Views.Expander.IsExpandedProperty, nameof(ExpansionViewModel.IsExpanded), BindingMode.TwoWay);
 		rig.Expander.BindingContext = new ExpansionViewModel(isExpanded: false);
 		rig.Tap();
-
-		// Assert
 		Assert.False(controller.ExpandToken?.IsCancellationRequested);
 
 		// Act
@@ -134,10 +131,10 @@ public class ExpanderFirstLayoutAndRebindTests : BaseViewTest
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
 		var viewModel = new ExpansionViewModel(isExpanded: false);
 
-		// Act
 		rig.Expander.SetBinding(Maui.Views.Expander.IsExpandedProperty, nameof(ExpansionViewModel.IsExpanded), BindingMode.TwoWay);
 		rig.Expander.BindingContext = viewModel;
 
+		// Act
 		viewModel.IsExpanded = true;
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();

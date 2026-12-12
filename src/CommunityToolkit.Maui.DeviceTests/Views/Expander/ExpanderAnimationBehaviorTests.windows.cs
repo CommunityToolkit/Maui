@@ -40,33 +40,25 @@ public partial class ExpanderAnimationBehaviorTests
 
 		await HostInAPageAsync(collectionView, async _ =>
 		{
-			// Act
 			var gridView = Assert.IsType<WGridView>(collectionView.Handler?.PlatformView, exactMatch: false);
-
-			// Assert
 			await AssertionExtensions.AssertEventually(() => Enumerable.Range(0, 4).All(index => FindRealizedExpander(gridView, expanders, index) is not null), timeout: layoutTimeout, message: "The CollectionView never realized its four items.");
 
-			// Arrange
 			var heightsBefore = GetGridItemHeights(gridView);
-
-			// Act
 			var tappedExpander = FindRealizedExpander(gridView, expanders, 3) ?? throw new InvalidOperationException("Item 3 has no realized Expander.");
 			using var sampler = new FractionSampler<bool>(tappedExpander, () => GetGridItemHeights(gridView).SequenceEqual(heightsBefore));
 
+			// Act
 			tappedExpander.HandleHeaderTap(new PositionedTappedEventArgs(GetCenterInList(GetGridItemContainer(gridView, 3), gridView)));
-
 			await WaitForTheTransitionEndAsync(tappedExpander);
+
+			// Assert
 			// The grid's cell keeps the first item's height, so the Expander's own layout never changes size mid-run: only the written fraction shows the run
 			var midRunSamples = sampler.Samples.Where(static sample => sample.IsInTransition && sample.Fraction is > lowestMidRunFraction and < highestMidRunFraction).ToList();
 
 			// Assert
 			AotSafeAssert.NotEmpty(midRunSamples);
 			Assert.True(midRunSamples.All(static sample => sample.Value), "A container of the grid got a Height while the transition still ran.");
-
-			// Act
 			var measuredHeight = tappedExpander.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
-
-			// Assert
 			await AssertionExtensions.AssertEventually(
 				() => IsTheMeasuredHeightPlusAFractionBelowOne(GetGridItemContainer(gridView, 2).Height, measuredHeight) && IsTheMeasuredHeightPlusAFractionBelowOne(GetGridItemContainer(gridView, 3).Height, measuredHeight),
 				timeout: layoutTimeout,
@@ -88,6 +80,7 @@ public partial class ExpanderAnimationBehaviorTests
 	// position, as a user's scroll during the animation does, so the resize must go to the item that was tapped, not to the one under that position now
 	async Task AssertTheTappedRowGetsTheHeightAfterAScrollMidRunAsync<TPlatformList>(IItemsLayout itemsLayout, int itemsPerRow, int tappedIndex) where TPlatformList : WListViewBase
 	{
+		// Arrange
 		SetupBuilder();
 		var expanders = new List<Expander>();
 		var collectionView = new CollectionView
@@ -121,9 +114,11 @@ public partial class ExpanderAnimationBehaviorTests
 			var tapPosition = GetCenterInList(GetItemContainer(list, tappedIndex), list);
 			var resizeCountBeforeTheTap = tappedExpander.ItemsViewResizeCount;
 
+			// Act
 			tappedExpander.HandleHeaderTap(new PositionedTappedEventArgs(tapPosition));
 			collectionView.ScrollTo(tappedIndex - tappedIndex % itemsPerRow, position: ScrollToPosition.Start, animate: false);
 
+			// Assert
 			await AssertionExtensions.AssertEventually(
 				() => FindIndexOfTheItemAt(list, tapPosition) is int index && index / itemsPerRow != tappedIndex / itemsPerRow && list.ContainerFromIndex(tappedIndex) is not null,
 				timeout: layoutTimeout,

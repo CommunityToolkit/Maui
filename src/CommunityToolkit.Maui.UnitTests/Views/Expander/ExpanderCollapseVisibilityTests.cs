@@ -41,10 +41,10 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpanded: true);
 
-		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
 
+		// Act
 		rig.Tap();
 
 		// Assert
@@ -66,12 +66,12 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpanded: true);
 
-		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
 		rig.Tap();
 		rig.PumpFrames(3);
 
+		// Act
 		rig.Tap();
 
 		// Assert
@@ -139,10 +139,10 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpanded: true);
 
-		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
 
+		// Act
 		rig.Expander.BindingContext = new object();
 
 		// Assert
@@ -157,11 +157,11 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 		// Arrange
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpanded: true);
 
-		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
-
 		var replacementContent = new FixedHeightView(ExpanderFrameRig.ContentHeight);
+
+		// Act
 		rig.Expander.Content = replacementContent;
 
 		// Assert
@@ -204,10 +204,9 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 		rig.Behavior!.CollapsingLength = length;
 		rig.Behavior.ExpandingLength = length;
 
-		// Act
 		rig.Content.IsVisible = localIsVisible;
 
-		// Assert
+		// Act & Assert
 		for (var toggle = 0; toggle < 4; toggle++)
 		{
 			rig.Tap();
@@ -217,6 +216,8 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 			Assert.Equal(localIsVisible, rig.Content.IsVisible);
 		}
 
+
+		// Assert
 		Assert.All(rig.Frames, frame => Assert.Equal(localIsVisible, frame.IsContentVisible));
 
 		// Act
@@ -234,9 +235,9 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 		var viewModel = new ExpanderContentVisibilityTests.VisibilityViewModel();
 		rig.Content.BindingContext = viewModel;
 
-		// Act
 		rig.Content.SetBinding(VisualElement.IsVisibleProperty, static (ExpanderContentVisibilityTests.VisibilityViewModel x) => x.IsShown);
 
+		// Act
 		rig.Tap();
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();

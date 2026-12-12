@@ -37,11 +37,9 @@ public class ExpanderLayoutParityTests : BaseViewTest
 		var v17Header = new FixedHeightView(headerHeight);
 		var v17Content = new FixedHeightView(contentHeight) { IsVisible = isExpandedAtStart };
 		var v17Grid = CreateV17Grid(direction, v17Header, v17Content);
-
-		// Act
 		ApplyTheSameSpacing(spacing, expander.ContentGrid, header, content, v17Grid, v17Header, v17Content);
 
-		// Assert
+		// Act & Assert
 		AssertTheSameLayout(expander.ContentGrid, header, content, v17Grid, v17Header, v17Content);
 
 		for (var toggle = 0; toggle < toggleCount; toggle++)

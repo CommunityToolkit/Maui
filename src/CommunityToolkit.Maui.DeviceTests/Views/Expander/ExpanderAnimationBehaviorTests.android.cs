@@ -26,6 +26,8 @@ public partial class ExpanderAnimationBehaviorTests
 			AotSafeAssert.Equal(0, sampler.Samples.Count);
 			await WaitForPlatformHeightAsync(expander, expandedHeight);
 			await WaitForContentVisibilityAsync(expander, isVisible: true);
+
+			// Act & Assert
 			await TapAndWaitForTheEndAsync(expander, expectedHeight: headerHeight);
 		});
 	}
@@ -65,6 +67,8 @@ public partial class ExpanderAnimationBehaviorTests
 			Assert.True(didTheWorkerFinish, "Setting IsExpanded on a worker thread mid-run did not finish in time.");
 			await WaitForPlatformHeightAsync(expander, headerHeight);
 			await WaitForContentVisibilityAsync(expander, isVisible: false);
+
+			// Act & Assert
 			await TapAndWaitForTheEndAsync(expander, expectedHeight: expandedHeight);
 		});
 	}

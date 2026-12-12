@@ -25,9 +25,8 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();
 
-		var fractions = rig.Frames.Select(static frame => frame.Fraction).ToList();
-
 		// Assert
+		var fractions = rig.Frames.Select(static frame => frame.Fraction).ToList();
 		Assert.Equal(0, fractions[0]);
 		Assert.Equal(1, fractions[^1]);
 		Assert.Contains(fractions, static fraction => fraction is > 0 and < 1);
@@ -57,10 +56,9 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();
 
+		// Assert
 		// Writing the start value 1 raises no change, because 1 is the default of the fraction
 		var fractions = rig.Frames.Select(static frame => frame.Fraction).ToList();
-
-		// Assert
 		Assert.Equal(0, fractions[^1]);
 		Assert.Contains(fractions, static fraction => fraction is > 0 and < 1);
 		Assert.Equal(fractions.OrderByDescending(static fraction => fraction), fractions);
@@ -122,13 +120,10 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		// Arrange
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
 
-		// Act
 		rig.Tap();
 		rig.PumpFrames(framesBeforeTheCollapse);
 		var reachedFraction = rig.Frames[^1].Fraction;
 		var frameCountBeforeTheCollapse = rig.Frames.Count;
-
-		// Assert
 		Assert.InRange(reachedFraction, double.Epsilon, 1 - double.Epsilon);
 
 		// Act
@@ -136,9 +131,8 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();
 
-		var collapseFractions = rig.Frames.Skip(frameCountBeforeTheCollapse).Select(static frame => frame.Fraction).ToList();
-
 		// Assert
+		var collapseFractions = rig.Frames.Skip(frameCountBeforeTheCollapse).Select(static frame => frame.Fraction).ToList();
 		Assert.NotEmpty(collapseFractions);
 		Assert.All(collapseFractions, fraction => Assert.InRange(fraction, 0, reachedFraction));
 		Assert.Equal(collapseFractions.OrderByDescending(static fraction => fraction), collapseFractions);
@@ -157,19 +151,18 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		// Arrange
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), isExpanded: true);
 
-		// Act
 		rig.Tap();
 		rig.PumpFrames(framesBeforeTheExpand);
 		var frameCountBeforeTheExpand = rig.Frames.Count;
 		var reachedFraction = rig.Frames[^1].Fraction;
 
+		// Act
 		rig.Tap();
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();
 
-		var expandFractions = rig.Frames.Skip(frameCountBeforeTheExpand).Select(static frame => frame.Fraction).ToList();
-
 		// Assert
+		var expandFractions = rig.Frames.Skip(frameCountBeforeTheExpand).Select(static frame => frame.Fraction).ToList();
 		Assert.NotEmpty(expandFractions);
 		Assert.All(expandFractions, fraction => Assert.InRange(fraction, reachedFraction, 1));
 		Assert.Equal(expandFractions.OrderBy(static fraction => fraction), expandFractions);
@@ -209,9 +202,9 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		DispatcherProvider.SetCurrent(new MainThreadQueueingDispatcherProvider(dispatchedActions));
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
 
-		// Act
 		rig.Ticker.SwitchOffSystemAnimations();
 
+		// Act
 		rig.Expander.IsExpanded = true;
 
 		// Assert
@@ -241,11 +234,11 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		// Arrange
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
 
-		// Act
 		rig.Tap();
 		rig.PumpFrames(3);
-		rig.Expander.Behaviors.Remove(rig.Behavior!);
 
+		// Act
+		rig.Expander.Behaviors.Remove(rig.Behavior!);
 		rig.Tap();
 
 		// Assert
@@ -275,13 +268,13 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		// Arrange
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
 
-		// Act
 		rig.Tap();
 		rig.PumpFrames(framesBeforeTheReplacement);
 		var reachedFraction = rig.Frames[^1].Fraction;
 		var frameCountBeforeTheReplacement = rig.Frames.Count;
 		var replacementContent = new FixedHeightView(ExpanderFrameRig.ContentHeight);
 
+		// Act
 		rig.Expander.Content = replacementContent;
 		rig.PumpUntilTheTransitionEnds();
 		rig.PumpQuietFrames();
@@ -290,10 +283,7 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		Assert.True(replacementContent.IsVisible);
 		Assert.Null(rig.Content.Parent);
 
-		// Act
 		var fractionsAfterTheReplacement = rig.Frames.Skip(frameCountBeforeTheReplacement).Select(static frame => frame.Fraction).ToList();
-
-		// Assert
 		Assert.NotEmpty(fractionsAfterTheReplacement);
 		Assert.All(fractionsAfterTheReplacement, fraction => Assert.InRange(fraction, reachedFraction, 1));
 		Assert.Equal(1, fractionsAfterTheReplacement[^1]);
@@ -307,11 +297,11 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		// Arrange
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), isExpanded: true);
 
-		// Act
 		rig.Tap();
 		rig.PumpFrames(framesBeforeTheReplacement);
 		var replacementContent = new FixedHeightView(ExpanderFrameRig.ContentHeight);
 
+		// Act
 		rig.Expander.Content = replacementContent;
 
 		// Assert
@@ -336,10 +326,7 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		expander.ExpansionController = previousController;
 		var behavior = new Maui.Behaviors.ExpanderAnimationBehavior();
 
-		// Act
 		expander.Behaviors.Add(behavior);
-
-		// Assert
 		Assert.Same(behavior, expander.ExpansionController);
 
 		// Act
@@ -359,10 +346,10 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		var firstBehavior = new Maui.Behaviors.ExpanderAnimationBehavior();
 		var secondBehavior = new Maui.Behaviors.ExpanderAnimationBehavior();
 
-		// Act
 		expander.Behaviors.Add(firstBehavior);
 		expander.Behaviors.Add(secondBehavior);
 
+		// Act
 		expander.Behaviors.Remove(firstBehavior);
 		expander.Behaviors.Remove(secondBehavior);
 
@@ -378,10 +365,10 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		var previousController = new MockController();
 		expander.ExpansionController = previousController;
 
-		// Act
 		expander.Behaviors.Add(new Maui.Behaviors.ExpanderAnimationBehavior());
 		expander.Behaviors.Add(new Maui.Behaviors.ExpanderAnimationBehavior());
 
+		// Act
 		expander.Behaviors.Clear();
 
 		// Assert
@@ -395,11 +382,11 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		var expander = new Maui.Views.Expander();
 		var behavior = new Maui.Behaviors.ExpanderAnimationBehavior();
 
-		// Act
 		expander.Behaviors.Add(behavior);
 		var laterController = new MockController();
 		expander.ExpansionController = laterController;
 
+		// Act
 		expander.Behaviors.Remove(behavior);
 
 		// Assert

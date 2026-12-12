@@ -39,13 +39,15 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 			await ToggleInTheSetterAsync(expander, expectedHeight: expandedHeight);
 			await ToggleInTheSetterAsync(expander, expectedHeight: headerHeight);
 
+			// Arrange
 			expander.Behaviors.Add(behavior);
 
-			// Assert
 			using (var sampler = new FractionSampler<double>(expander, () => GetPlatformRect(expander).Height))
 			{
+				// Act
 				await TapAndWaitForTheEndAsync(expander, expectedHeight: expandedHeight);
 
+				// Assert
 				Assert.True(sampler.Samples.Any(sample => sample.IsInTransition && sample.Value > headerHeight + heightTolerance && sample.Value < expandedHeight - heightTolerance),
 					$"While the behavior was attached, the Expander never had a height between its collapsed and expanded height. Its heights: {string.Join(", ", sampler.Samples.Select(sample => FormatNativeValue(sample.Value)))}.");
 			}
@@ -53,7 +55,10 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 			// Act
 			await TapAndWaitForTheEndAsync(expander, expectedHeight: headerHeight);
 
+			// Arrange
 			behavior.ExpandingLength = 300;
+
+			// Act
 			await TapAndWaitForTheEndAsync(expander, expectedHeight: expandedHeight);
 
 			// Assert
@@ -76,12 +81,12 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 		var rig = CreateRig(CreateExpander(withBehavior: false));
 		var expander = rig.Expander;
 
-		// Act
 		expander.Behaviors.Add(CreateBehavior());
 		expander.Behaviors.Add(CreateBehavior());
 
 		await RunRigAsync(rig, async _ =>
 		{
+			// Act
 			expander.Behaviors.Clear();
 
 			// Assert
@@ -104,28 +109,23 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 			var fractionAtTheTap = 0.0;
 			var sampleCountBeforeTheTap = 0;
 
+			// Act
 			var runTask = await StartTransitionAndActMidRunAsync(expander, () =>
 			{
-				// Act
 				fractionAtTheTap = GetShownFraction(expander);
 				sampleCountBeforeTheTap = sampler.Samples.Count;
 				Tap(expander);
 			});
 			await runTask.WaitAsync(waitTimeout);
 
-			var samplesAfterTheTap = sampler.Samples.Skip(sampleCountBeforeTheTap).Where(static sample => sample.IsInTransition).ToList();
-
 			// Assert
+			var samplesAfterTheTap = sampler.Samples.Skip(sampleCountBeforeTheTap).Where(static sample => sample.IsInTransition).ToList();
 			AotSafeAssert.NotEmpty(samplesAfterTheTap);
 
-			// Arrange
 			var previousFraction = fractionAtTheTap;
 			var previousHeight = double.MaxValue;
-
-			// Act
 			var highestHeightAllowed = headerHeight + (contentHeight * fractionAtTheTap) + heightTolerance;
 
-			// Assert
 			foreach (var sample in samplesAfterTheTap)
 			{
 				Assert.True(sample.Fraction <= previousFraction + 0.001, $"The collapse started over after the tap: the shown fraction went from {previousFraction} to {sample.Fraction} (it was {fractionAtTheTap} at the tap).");
@@ -151,12 +151,13 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 
 		await RunRigAsync(rig, async _ =>
 		{
-			// Act
+			// Arrange
 			await TapAndWaitForTheEndAsync(expander, expectedHeight: expandedHeight);
 			using var sampler = new FractionSampler<double>(expander, () => GetPlatformRect(expander).Height);
 			var fractionAtTheTap = 0.0;
 			var sampleCountBeforeTheTap = 0;
 
+			// Act
 			var runTask = await StartTransitionAndActMidRunAsync(expander, () =>
 			{
 				fractionAtTheTap = GetShownFraction(expander);
@@ -165,9 +166,9 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 			});
 			await runTask.WaitAsync(waitTimeout);
 
+			// Assert
 			var previousFraction = fractionAtTheTap;
 
-			// Assert
 			foreach (var sample in sampler.Samples.Skip(sampleCountBeforeTheTap).Where(static sample => sample.IsInTransition))
 			{
 				Assert.True(sample.Fraction >= previousFraction - 0.001, $"The expand started over after the tap: the shown fraction went from {previousFraction} to {sample.Fraction} (it was {fractionAtTheTap} at the tap).");
@@ -191,11 +192,10 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 
 		await RunRigAsync(rig, async _ =>
 		{
+			// Act
 			var runTask = await StartTransitionAndActMidRunAsync(expander, () =>
 			{
 				expander.ExpansionController = controller;
-
-				// Act
 				Tap(expander);
 			});
 
@@ -251,14 +251,10 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 
 		await RunRigAsync(rig, async _ =>
 		{
-			// Act
+			// Arrange
 			await TapAndWaitForTheEndAsync(expander, expectedHeight: expandedHeight);
 			((View)expander.Content).IsVisible = false;
-
-			// Assert
 			await WaitForContentVisibilityAsync(expander, isVisible: false);
-
-			// Arrange
 			using var sampler = new FractionSampler<bool>(expander, () => IsPlatformViewVisible(expander.Content));
 
 			// Act
@@ -279,7 +275,6 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 		SetupBuilder();
 		var expander = CreateExpander();
 
-		// Act
 		expander.Behaviors.OfType<ExpanderAnimationBehavior>().Single().CollapsingLength = 0;
 		var rig = CreateRig(expander);
 
@@ -287,6 +282,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 		{
 			var resizeCountAtTheTap = 0;
 
+			// Act
 			var runTask = await StartTransitionAndActMidRunAsync(expander, () =>
 			{
 				resizeCountAtTheTap = expander.ItemsViewResizeCount;
@@ -395,17 +391,13 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 			// Act
 			await TapAndWaitForTheEndAsync(expander, expectedHeight: expandedHeight);
 
-			var midRunSamples = GetMidRunSamples(sampler);
-
 			// Assert
+			var midRunSamples = GetMidRunSamples(sampler);
 			AotSafeAssert.NotEmpty(midRunSamples);
 
-			// Arrange
 			var aboveRect = GetPlatformRect(rig.Above);
 			var belowRect = GetPlatformRect(rig.Below);
 
-			// Act
-			// Assert
 			foreach (var rects in midRunSamples.Select(static sample => sample.Value))
 			{
 				var description = $"{direction} Expander mid-run: grid {rects.Grid}, clip {rects.GridClip?.ToString() ?? "none"}, header {rects.Header} (visible {rects.VisibleHeader?.ToString() ?? "none"}), content {rects.Content} (visible {rects.VisibleContent?.ToString() ?? "none"})";
@@ -520,20 +512,16 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 
 		await RunRigAsync(rig, async _ =>
 		{
-			// Act
-			// Assert
-			await WaitForPlatformHeightAsync(GetGrid(expander), expanderHeight);
-
 			// Arrange
+			await WaitForPlatformHeightAsync(GetGrid(expander), expanderHeight);
 			var expanderRect = GetPlatformRect(expander);
 			using var sampler = new FractionSampler<PlatformRects>(expander, () => GetPlatformRects(expander));
 
 			// Act
 			await TapAndWaitForTheEndAsync(expander, expectedHeight: expanderHeight);
 
-			var midRunSamples = GetMidRunSamples(sampler);
-
 			// Assert
+			var midRunSamples = GetMidRunSamples(sampler);
 			AotSafeAssert.NotEmpty(midRunSamples);
 
 			foreach (var rects in midRunSamples.Select(static sample => sample.Value))
@@ -571,21 +559,25 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 
 		await RunRigAsync(rig, async _ =>
 		{
-			// Act
+			// Arrange
 			if (isExpanded)
 			{
 				await TapAndWaitForTheEndAsync(expander, expectedHeight: expandedHeight);
 			}
 
-			// Assert
+			// Act & Assert
 			Assert.Null(Record.Exception(() => { expander.Content = contentB; }));
+
+			// Assert
 			await WaitForContentToBeShownAsync(contentB);
 
-			// Act
+			// Arrange
 			await WaitForTickerFramesAsync(GetGrid(expander));
 
-			// Assert
+			// Act & Assert
 			Assert.Null(Record.Exception(() => { expander.Content = contentA; }));
+
+			// Assert
 			await WaitForContentToBeShownAsync(contentA);
 		});
 
@@ -605,8 +597,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 
 		await RunRigAsync(rig, async _ =>
 		{
-			// Act
-			// Assert
+			// Arrange
 			AssertHeaderAndContentAreChildrenOfTheGrid(expander, "collapsed");
 
 			// Act
@@ -627,16 +618,12 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 
 		await HostInAPageAsync(collectionView, async _ =>
 		{
-			// Act
-			// Assert
-			await AssertionExtensions.AssertEventually(() => FindShownExpander(expanders, 1) is not null, timeout: layoutTimeout, message: "The CollectionView never showed its first two items.");
-
 			// Arrange
+			await AssertionExtensions.AssertEventually(() => FindShownExpander(expanders, 1) is not null, timeout: layoutTimeout, message: "The CollectionView never showed its first two items.");
 			var first = GetShownExpander(expanders, 0);
 			var second = GetShownExpander(expanders, 1);
 
-			// Act
-			// Assert
+			// Act & Assert
 			for (var cycle = 1; cycle <= 2; cycle++)
 			{
 				using (var growingSampler = new FractionSampler<double>(first, () => GetPlatformRect(second).Top))
@@ -689,8 +676,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 
 		await HostInAPageAsync(collectionView, async _ =>
 		{
-			// Act
-			// Assert
+			// Act & Assert
 			foreach (var firstVisibleRow in new[] { 0, 50, 0, 75 })
 			{
 				collectionView.ScrollTo(firstVisibleRow, position: ScrollToPosition.Start, animate: false);
