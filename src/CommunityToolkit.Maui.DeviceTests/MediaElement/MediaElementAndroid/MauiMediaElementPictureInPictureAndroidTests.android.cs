@@ -1,4 +1,4 @@
-using System.Reflection;
+using System.Runtime.CompilerServices;
 using Android.App;
 using Android.Content.PM;
 using Android.Util;
@@ -562,21 +562,27 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 	}
 
 	static PictureInPictureCoordinator GetCoordinator(MauiMediaElement platformView) =>
-		GetPrivateField<PictureInPictureCoordinator>(typeof(MauiMediaElement), platformView, "pictureInPictureCoordinator");
+		GetPictureInPictureCoordinatorField(platformView) ?? throw new InvalidOperationException("The view has no picture-in-picture coordinator.");
 
-	static bool IsAutoEnterApplied(PictureInPictureCoordinator coordinator) =>
-		GetPrivateField<bool>(typeof(PictureInPictureCoordinator), coordinator, "isAutoEnterApplied");
+	static bool IsAutoEnterApplied(PictureInPictureCoordinator coordinator) => GetIsAutoEnterAppliedField(coordinator);
 
-	static bool IsPictureInPictureStarting(MauiMediaElement platformView) =>
-		GetPrivateField<bool>(typeof(MauiMediaElement), platformView, "isPictureInPictureStarting");
+	static bool IsPictureInPictureStarting(MauiMediaElement platformView) => GetIsPictureInPictureStartingField(platformView);
 
 	static Rational GetAppliedAspectRatio(PictureInPictureCoordinator coordinator) =>
-		GetPrivateField<Rational>(typeof(PictureInPictureCoordinator), coordinator, "appliedAspectRatio");
+		GetAppliedAspectRatioField(coordinator) ?? throw new InvalidOperationException("The coordinator has applied no aspect ratio.");
 
-	static T GetPrivateField<T>(Type type, object target, string name) =>
-		type.GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(target) is T value
-			? value
-			: throw new InvalidOperationException($"{type.Name}.{name} is missing or not a {typeof(T).Name}.");
+	// UnsafeAccessor, not reflection over a field name passed in: NativeAOT keeps only the fields that it can see a test read
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "pictureInPictureCoordinator")]
+	static extern ref PictureInPictureCoordinator? GetPictureInPictureCoordinatorField(MauiMediaElement platformView);
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "isPictureInPictureStarting")]
+	static extern ref bool GetIsPictureInPictureStartingField(MauiMediaElement platformView);
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "isAutoEnterApplied")]
+	static extern ref bool GetIsAutoEnterAppliedField(PictureInPictureCoordinator coordinator);
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "appliedAspectRatio")]
+	static extern ref Rational? GetAppliedAspectRatioField(PictureInPictureCoordinator coordinator);
 
 	static AView GetLayout(MauiMediaElement platformView) =>
 		platformView.GetChildAt(0) ?? throw new InvalidOperationException("The view has no layout.");
