@@ -191,6 +191,31 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	}
 
 	[Fact]
+	public async Task InstantTapDuringAnAnimatedTapResizesOnce()
+	{
+		SetupBuilder();
+		var expander = CreateExpander();
+		expander.Behaviors.OfType<ExpanderAnimationBehavior>().Single().CollapsingLength = 0;
+		var rig = CreateRig(expander);
+
+		await RunRigAsync(rig, async _ =>
+		{
+			var resizeCountAtTheTap = 0;
+
+			var runTask = await StartTransitionAndActMidRunAsync(expander, () =>
+			{
+				resizeCountAtTheTap = expander.ItemsViewResizeCount;
+				Tap(expander);
+			});
+			await runTask.WaitAsync(waitTimeout);
+			await WaitForTickerFramesAsync(GetGrid(expander));
+
+			AotSafeAssert.Equal(false, expander.IsExpanded);
+			AotSafeAssert.Equal(resizeCountAtTheTap + 1, expander.ItemsViewResizeCount);
+		});
+	}
+
+	[Fact]
 	public async Task WithSystemAnimationsOffEachTapEndsInTheSetter()
 	{
 		SetupBuilder();

@@ -52,7 +52,7 @@ public partial class Expander : ContentView, IExpander
 	// Read just before IsExpanded changes. Content that the app hides or keeps shown with an IsVisible value of its own ignores the binding, and a hold would overwrite that value
 	bool wasContentVisibleBeforeTheChange;
 
-	// A later resize request waits for the same transition, so only the latest request resizes
+	// Every tap's resize request takes a number, also one that resizes at once, so a request still waiting for a transition resizes only if no tap came after it
 	int latestResizeRequestNumber;
 
 	// MAUI applies the bindings of a new BindingContext before OnBindingContextChanged, so an IsExpanded change made while the two differ
@@ -462,13 +462,15 @@ public partial class Expander : ContentView, IExpander
 
 	void ResizeExpanderInItemsView(TappedEventArgs tappedEventArgs)
 	{
+		var resizeRequestNumber = ++latestResizeRequestNumber;
+
 		if (latestTransitionTask.IsCompleted)
 		{
 			ResizeItemsViewsAroundTheExpander(tappedEventArgs);
 		}
 		else
 		{
-			ResizeAfterTheLatestTransitionAsync(++latestResizeRequestNumber, tappedEventArgs).SafeFireAndForget(static exception => Trace.WriteLine(exception));
+			ResizeAfterTheLatestTransitionAsync(resizeRequestNumber, tappedEventArgs).SafeFireAndForget(static exception => Trace.WriteLine(exception));
 		}
 	}
 

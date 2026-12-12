@@ -211,6 +211,50 @@ public class ExpanderTransitionTests : BaseViewTest
 
 	[Theory]
 	[MemberData(nameof(TickerTimings))]
+	public void AnimatedTapThenAnInstantTap_ResizesOnceForTheInstantTap(string tickerTimingName)
+	{
+		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
+		rig.Behavior!.CollapsingLength = 0;
+
+		rig.Tap();
+		rig.PumpFrames(3);
+		Assert.True(rig.ContentGrid.IsInTransition);
+
+		rig.Tap();
+
+		Assert.False(rig.Expander.IsExpanded);
+		Assert.Equal(1, rig.Expander.ItemsViewResizeCount);
+
+		rig.PumpQuietFrames();
+
+		Assert.Equal(1, rig.Expander.ItemsViewResizeCount);
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
+	[Theory]
+	[MemberData(nameof(TickerTimings))]
+	public void AnimatedCollapseThenAnInstantExpand_ResizesOnceForTheInstantTap(string tickerTimingName)
+	{
+		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), isExpanded: true);
+		rig.Behavior!.ExpandingLength = 0;
+
+		rig.Tap();
+		rig.PumpFrames(3);
+		Assert.True(rig.ContentGrid.IsInTransition);
+
+		rig.Tap();
+
+		Assert.True(rig.Expander.IsExpanded);
+		Assert.Equal(1, rig.Expander.ItemsViewResizeCount);
+
+		rig.PumpQuietFrames();
+
+		Assert.Equal(1, rig.Expander.ItemsViewResizeCount);
+		Assert.Empty(rig.EscapedExceptions);
+	}
+
+	[Theory]
+	[MemberData(nameof(TickerTimings))]
 	public void TapThenABindingChange_ResizesAfterTheBindingsTransition(string tickerTimingName)
 	{
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
