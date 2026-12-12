@@ -45,16 +45,16 @@ public class ExpanderContentVisibilityTests : BaseViewTest
 	[Fact]
 	public void ContentVisibility_FollowsIsExpanded_WhenTheDispatcherQueuesItsActions()
 	{
-		var dispatchedActions = UseAMainThreadQueueingDispatcher();
-		var queuedExpander = new Maui.Views.Expander();
+		var dispatchedActions = UseAMainThreadQueueingDispatcherAndGetItsQueue();
+		var expanderWithAQueueingDispatcher = new Maui.Views.Expander();
 		var content = new Label();
-		queuedExpander.Content = content;
+		expanderWithAQueueingDispatcher.Content = content;
 
-		queuedExpander.IsExpanded = true;
+		expanderWithAQueueingDispatcher.IsExpanded = true;
 
 		content.IsVisible.Should().BeTrue();
 
-		queuedExpander.IsExpanded = false;
+		expanderWithAQueueingDispatcher.IsExpanded = false;
 
 		content.IsVisible.Should().BeFalse();
 		dispatchedActions.Should().BeEmpty();
@@ -63,16 +63,16 @@ public class ExpanderContentVisibilityTests : BaseViewTest
 	[Fact]
 	public void ReplacedContentVisibility_FollowsIsExpanded_WhenTheDispatcherQueuesItsActions()
 	{
-		var dispatchedActions = UseAMainThreadQueueingDispatcher();
-		var queuedExpander = new Maui.Views.Expander { Content = new Label() };
-		queuedExpander.IsExpanded = true;
+		var dispatchedActions = UseAMainThreadQueueingDispatcherAndGetItsQueue();
+		var expanderWithAQueueingDispatcher = new Maui.Views.Expander { Content = new Label() };
+		expanderWithAQueueingDispatcher.IsExpanded = true;
 
 		var replacementContent = new Label();
-		queuedExpander.Content = replacementContent;
+		expanderWithAQueueingDispatcher.Content = replacementContent;
 
 		replacementContent.IsVisible.Should().BeTrue();
 
-		queuedExpander.IsExpanded = false;
+		expanderWithAQueueingDispatcher.IsExpanded = false;
 
 		replacementContent.IsVisible.Should().BeFalse();
 		dispatchedActions.Should().BeEmpty();
@@ -102,18 +102,18 @@ public class ExpanderContentVisibilityTests : BaseViewTest
 	[InlineData(false, true)]
 	[InlineData(true, false)]
 	[InlineData(true, true)]
-	public void AppsOwnLocalVisibilityOfTheContent_OutranksIsExpandedUntilItIsCleared(bool isExpandedAtStart, bool localValue)
+	public void AppsOwnLocalVisibilityOfTheContent_OutranksIsExpandedUntilItIsCleared(bool isExpandedAtStart, bool localIsVisible)
 	{
 		var content = new Label();
 		expander.IsExpanded = isExpandedAtStart;
 		expander.Content = content;
 
-		content.IsVisible = localValue;
+		content.IsVisible = localIsVisible;
 
 		for (var toggle = 0; toggle < 4; toggle++)
 		{
 			expander.IsExpanded = !expander.IsExpanded;
-			Assert.Equal(localValue, content.IsVisible);
+			Assert.Equal(localIsVisible, content.IsVisible);
 		}
 
 		content.ClearValue(VisualElement.IsVisibleProperty);
@@ -165,7 +165,7 @@ public class ExpanderContentVisibilityTests : BaseViewTest
 		}
 	}
 
-	static Queue<Action> UseAMainThreadQueueingDispatcher()
+	static Queue<Action> UseAMainThreadQueueingDispatcherAndGetItsQueue()
 	{
 		var dispatchedActions = new Queue<Action>();
 		DispatcherProvider.SetCurrent(new MainThreadQueueingDispatcherProvider(dispatchedActions));

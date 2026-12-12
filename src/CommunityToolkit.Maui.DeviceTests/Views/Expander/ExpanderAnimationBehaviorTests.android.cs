@@ -64,9 +64,9 @@ public partial class ExpanderAnimationBehaviorTests
 	}
 
 	// The view that .NET MAUI positions: the container when the handler has one, as for a view with a Shadow
-	static AView? TryGetOutermostPlatformView(IView view) => (view.Handler?.ContainerView ?? view.Handler?.PlatformView) as AView;
+	static AView? FindOutermostPlatformView(IView view) => (view.Handler?.ContainerView ?? view.Handler?.PlatformView) as AView;
 
-	static AView GetOutermostPlatformView(IView view) => TryGetOutermostPlatformView(view) ?? throw new InvalidOperationException($"{view.GetType().Name} has no platform view.");
+	static AView GetOutermostPlatformView(IView view) => FindOutermostPlatformView(view) ?? throw new InvalidOperationException($"{view.GetType().Name} has no platform view.");
 
 	static float GetDensity(AView platformView) => platformView.Context?.Resources?.DisplayMetrics?.Density ?? throw new InvalidOperationException("The platform view has no display metrics.");
 
@@ -101,5 +101,5 @@ public partial class ExpanderAnimationBehaviorTests
 	}
 
 	static bool IsDirectPlatformChild(IView child, IView parent) =>
-		TryGetOutermostPlatformView(child) is AView childView && TryGetOutermostPlatformView(parent) is AView parentView && childView.Parent is AView childParent && childParent.Equals(parentView);
+		FindOutermostPlatformView(child) is AView childView && FindOutermostPlatformView(parent) is AView parentView && childView.Parent is AView childParent && childParent.Equals(parentView);
 }

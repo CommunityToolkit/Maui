@@ -34,7 +34,7 @@ public class ExpanderLayoutParityTests : CommunityToolkitHandlerTestBase
 		await AttachAndRun(new ContentPage { Content = hostView }, async _ =>
 		{
 			await hostView.OnLoadedAsync();
-			await AssertionExtensions.AssertEventually(() => pairs.Count > 0 && pairs.All(static pair => ExpanderAnimationBehaviorTests.GetPlatformRect(pair.ExpanderLayoutGrid).Height > 0), timeout: layoutTimeout, message: "The Expander and its neighbour were never laid out.");
+			await AssertionExtensions.AssertEventually(() => pairs.Count > 0 && pairs.All(static pair => ExpanderAnimationBehaviorTests.GetPlatformRect(pair.Grid).Height > 0), timeout: layoutTimeout, message: "The Expander and its neighbour were never laid out.");
 			var pair = pairs[0];
 
 			await AssertTheSameLayoutAsync(pair, $"{state} at the start");
@@ -86,9 +86,9 @@ public class ExpanderLayoutParityTests : CommunityToolkitHandlerTestBase
 		var referenceRect = ExpanderAnimationBehaviorTests.GetPlatformRect(pair.ReferenceExpander);
 		var mismatches = new List<string>();
 
-		AddIfDifferent(mismatches, "Expander size", ToSize(expanderRect), ToSize(referenceRect));
-		AddIfDifferent(mismatches, "Layout grid", RelativeTo(expanderRect, pair.ExpanderLayoutGrid), RelativeTo(referenceRect, pair.ReferenceGrid));
-		AddIfDifferent(mismatches, "Header", RelativeTo(expanderRect, pair.Header), RelativeTo(referenceRect, pair.ReferenceHeader));
+		AddIfDifferent(mismatches, "Expander size", MoveToOrigin(expanderRect), MoveToOrigin(referenceRect));
+		AddIfDifferent(mismatches, "Layout grid", GetPlatformRectRelativeTo(expanderRect, pair.Grid), GetPlatformRectRelativeTo(referenceRect, pair.ReferenceGrid));
+		AddIfDifferent(mismatches, "Header", GetPlatformRectRelativeTo(expanderRect, pair.Header), GetPlatformRectRelativeTo(referenceRect, pair.ReferenceHeader));
 
 		var isExpanderContentVisible = ExpanderAnimationBehaviorTests.IsPlatformViewVisible(pair.Content);
 		var isReferenceContentVisible = ExpanderAnimationBehaviorTests.IsPlatformViewVisible(pair.ReferenceContent);
@@ -99,19 +99,19 @@ public class ExpanderLayoutParityTests : CommunityToolkitHandlerTestBase
 		}
 		else if (isExpanderContentVisible)
 		{
-			AddIfDifferent(mismatches, "Content", RelativeTo(expanderRect, pair.Content), RelativeTo(referenceRect, pair.ReferenceContent));
+			AddIfDifferent(mismatches, "Content", GetPlatformRectRelativeTo(expanderRect, pair.Content), GetPlatformRectRelativeTo(referenceRect, pair.ReferenceContent));
 		}
 
 		return string.Join("; ", mismatches);
 	}
 
-	static Rect RelativeTo(Rect parentRect, IView view)
+	static Rect GetPlatformRectRelativeTo(Rect parentRect, IView view)
 	{
 		var rect = ExpanderAnimationBehaviorTests.GetPlatformRect(view);
 		return new Rect(rect.X - parentRect.X, rect.Y - parentRect.Y, rect.Width, rect.Height);
 	}
 
-	static Rect ToSize(Rect rect) => new(0, 0, rect.Width, rect.Height);
+	static Rect MoveToOrigin(Rect rect) => new(0, 0, rect.Width, rect.Height);
 
 	static void AddIfDifferent(List<string> mismatches, string name, Rect expanderValue, Rect referenceValue)
 	{
@@ -163,12 +163,12 @@ public class ExpanderLayoutParityTests : CommunityToolkitHandlerTestBase
 
 	static View CreateHostView(ParityHost host, Func<ParityPair> createPair)
 	{
-		static VerticalStackLayout Stack(ParityPair pair) => new() { Children = { pair.Expander, pair.ReferenceExpander } };
+		static VerticalStackLayout CreateStack(ParityPair pair) => new() { Children = { pair.Expander, pair.ReferenceExpander } };
 
 		switch (host)
 		{
 			case ParityHost.VerticalStackLayout:
-				return Stack(createPair());
+				return CreateStack(createPair());
 
 			case ParityHost.GridStarRow:
 				var pair = createPair();
@@ -188,18 +188,18 @@ public class ExpanderLayoutParityTests : CommunityToolkitHandlerTestBase
 				return grid;
 
 			case ParityHost.ScrollView:
-				return new ScrollView { HeightRequest = hostHeight, Content = Stack(createPair()) };
+				return new ScrollView { HeightRequest = hostHeight, Content = CreateStack(createPair()) };
 
 			case ParityHost.CollectionViewItem:
 				return new CollectionView
 				{
 					HeightRequest = hostHeight,
 					ItemsSource = new[] { 0 },
-					ItemTemplate = new DataTemplate(() => Stack(createPair()))
+					ItemTemplate = new DataTemplate(() => CreateStack(createPair()))
 				};
 
 			case ParityHost.Border:
-				return new Border { Content = Stack(createPair()) };
+				return new Border { Content = CreateStack(createPair()) };
 
 			default:
 				throw new NotSupportedException($"{host} is not a host of these tests");
@@ -266,6 +266,6 @@ public class ExpanderLayoutParityTests : CommunityToolkitHandlerTestBase
 	public sealed record ParityPair(Expander Expander, View Header, View Content, ContentView ReferenceExpander, GridThatRecordsItsLastMeasuredHeight ReferenceGrid, View ReferenceHeader, View ReferenceContent)
 	{
 		// Reaches the grid through public API, the way an app can
-		public View ExpanderLayoutGrid => (View)((ContentView)Expander).Content;
+		public View Grid => (View)((ContentView)Expander).Content;
 	}
 }

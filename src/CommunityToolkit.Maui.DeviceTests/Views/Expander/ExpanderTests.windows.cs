@@ -186,7 +186,7 @@ public partial class ExpanderTests
 			var heightsBefore = GetItemContainerHeights(native, 3);
 			var expander = GetExpanderOfItem(native, expanders, 2);
 
-			expander.HandleHeaderTap(new PositionedTappedEventArgs(CenterOf(GetItemContainer(native, 2), native)));
+			expander.HandleHeaderTap(new PositionedTappedEventArgs(GetCenterInList(GetItemContainer(native, 2), native)));
 
 			var heightsAfter = GetItemContainerHeights(native, 3);
 
@@ -270,7 +270,7 @@ public partial class ExpanderTests
 			var heightsBefore = Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height).ToArray();
 			var expander = GetExpanderOfItem(native, expanders, 3);
 
-			expander.HandleHeaderTap(new PositionedTappedEventArgs(CenterOf(GetGridItemContainer(native, 3), native)));
+			expander.HandleHeaderTap(new PositionedTappedEventArgs(GetCenterInList(GetGridItemContainer(native, 3), native)));
 
 			var expandedHeight = expander.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
 			Assert.True(expandedHeight >= headerHeight + contentHeight - 1);
@@ -296,7 +296,7 @@ public partial class ExpanderTests
 			var expander = GetExpanderOfItem(native, expanders, 2);
 
 			// The last row only holds item 2 while the span is 2, so IterateItemsInRow must stop at the end of the items.
-			var exception = Record.Exception(() => expander.HandleHeaderTap(new PositionedTappedEventArgs(CenterOf(GetGridItemContainer(native, 2), native))));
+			var exception = Record.Exception(() => expander.HandleHeaderTap(new PositionedTappedEventArgs(GetCenterInList(GetGridItemContainer(native, 2), native))));
 
 			Assert.Null(exception);
 			Assert.InRange(GetGridItemContainer(native, 2).Height, headerHeight + contentHeight - 1, double.MaxValue);
@@ -359,7 +359,7 @@ public partial class ExpanderTests
 			var heightsBefore = Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height).ToArray();
 
 			// A tap inside item 0 reaches v17's grid code, which must leave a list layout to WinUI
-			GetExpanderOfItem(native, expanders, 0).HandleHeaderTap(new PositionedTappedEventArgs(CenterOf(GetGridItemContainer(native, 0), native)));
+			GetExpanderOfItem(native, expanders, 0).HandleHeaderTap(new PositionedTappedEventArgs(GetCenterInList(GetGridItemContainer(native, 0), native)));
 
 			AotSafeAssert.SequenceEqual(heightsBefore, Enumerable.Range(0, 4).Select(index => GetGridItemContainer(native, index).Height));
 			await AssertionExtensions.AssertEventually(
@@ -950,7 +950,7 @@ public partial class ExpanderTests
 
 	static WGridViewItem GetGridItemContainer(WGridView native, int index) => Assert.IsType<WGridViewItem>(native.ContainerFromIndex(index), exactMatch: false);
 
-	static Point CenterOf(WFrameworkElement container, WFrameworkElement list)
+	static Point GetCenterInList(WFrameworkElement container, WFrameworkElement list)
 	{
 		var topLeft = container.TransformToVisual(list).TransformPoint(new WPoint(0, 0));
 		return new Point(topLeft.X + container.ActualWidth / 2, topLeft.Y + container.ActualHeight / 2);
@@ -1008,15 +1008,15 @@ public partial class ExpanderTests
 		var actedOnIndexes = indexes.Where(index => getExpectedHeight(index) >= tallestExpectedHeight).ToArray();
 
 		return AssertionExtensions.AssertEventually(
-			() => indexes.All(index => IsItemAtItsExpectedHeight(native, index, getExpectedHeight(index), isRequired: actedOnIndexes.Contains(index))),
+			() => indexes.All(index => IsItemAtItsExpectedHeight(native, index, getExpectedHeight(index), mustBeRealized: actedOnIndexes.Contains(index))),
 			timeout: 5000,
 			message: $"The items never reached their expected heights. Expected {string.Join(", ", indexes.Select(getExpectedHeight))} but they are {string.Join(", ", indexes.Select(index => native.ContainerFromIndex(index) is WFrameworkElement ? GetItemHeight(native, index) : double.NaN))}.");
 	}
 
-	static bool IsItemAtItsExpectedHeight(WListViewBase native, int index, double expectedHeight, bool isRequired) =>
+	static bool IsItemAtItsExpectedHeight(WListViewBase native, int index, double expectedHeight, bool mustBeRealized) =>
 		native.ContainerFromIndex(index) is WFrameworkElement
 			? Math.Abs(GetItemHeight(native, index) - expectedHeight) <= heightTolerance
-			: !isRequired;
+			: !mustBeRealized;
 
 	static void AssertItemsAreStackedWithoutGaps(WListView native, int count)
 	{

@@ -154,13 +154,13 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 	[InlineData(true, ExpanderFrameRig.AnimationLength)]
 	[InlineData(false, 0u)]
 	[InlineData(true, 0u)]
-	public void AnimatedCollapse_OfContentWithTheAppsOwnVisibility_KeepsTheAppsValue(bool localValue, uint length)
+	public void AnimatedCollapse_OfContentWithTheAppsOwnVisibility_KeepsTheAppsValue(bool localIsVisible, uint length)
 	{
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpanded: true);
 		rig.Behavior!.CollapsingLength = length;
 		rig.Behavior.ExpandingLength = length;
 
-		rig.Content.IsVisible = localValue;
+		rig.Content.IsVisible = localIsVisible;
 
 		for (var toggle = 0; toggle < 4; toggle++)
 		{
@@ -168,10 +168,10 @@ public class ExpanderCollapseVisibilityTests : BaseViewTest
 			rig.PumpUntilTheTransitionEnds();
 			rig.PumpQuietFrames();
 
-			Assert.Equal(localValue, rig.Content.IsVisible);
+			Assert.Equal(localIsVisible, rig.Content.IsVisible);
 		}
 
-		Assert.All(rig.Frames, frame => Assert.Equal(localValue, frame.IsContentVisible));
+		Assert.All(rig.Frames, frame => Assert.Equal(localIsVisible, frame.IsContentVisible));
 
 		rig.Content.ClearValue(VisualElement.IsVisibleProperty);
 

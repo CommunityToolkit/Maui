@@ -36,17 +36,17 @@ public class ExpanderFirstLayoutAndRebindTests : BaseViewTest
 	public void RebindThatFlipsIsExpanded_ShowsTheNewStateWithoutAFrame(string tickerTimingName)
 	{
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
-		rig.Expander.SetBinding(Maui.Views.Expander.IsExpandedProperty, nameof(ExpandedViewModel.IsExpanded), BindingMode.TwoWay);
-		rig.Expander.BindingContext = new ExpandedViewModel(isExpanded: false);
+		rig.Expander.SetBinding(Maui.Views.Expander.IsExpandedProperty, nameof(ExpansionViewModel.IsExpanded), BindingMode.TwoWay);
+		rig.Expander.BindingContext = new ExpansionViewModel(isExpanded: false);
 
-		rig.Expander.BindingContext = new ExpandedViewModel(isExpanded: true);
+		rig.Expander.BindingContext = new ExpansionViewModel(isExpanded: true);
 
 		Assert.True(rig.Content.IsVisible);
 		Assert.False(rig.ContentGrid.IsInTransition);
 		Assert.Equal(0, rig.FractionChangeCount);
 		Assert.Empty(rig.Frames);
 
-		rig.Expander.BindingContext = new ExpandedViewModel(isExpanded: false);
+		rig.Expander.BindingContext = new ExpansionViewModel(isExpanded: false);
 
 		Assert.False(rig.Content.IsVisible);
 		Assert.False(rig.ContentGrid.IsInTransition);
@@ -56,51 +56,51 @@ public class ExpanderFirstLayoutAndRebindTests : BaseViewTest
 
 	[Theory]
 	[MemberData(nameof(TickerTimings))]
-	public void RebindDuringAMoveThatFlipsIsExpanded_EndsTheMoveAtOnce(string tickerTimingName)
+	public void RebindThatFlipsIsExpandedDuringATransition_EndsTheTransitionAtOnce(string tickerTimingName)
 	{
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
-		rig.Expander.SetBinding(Maui.Views.Expander.IsExpandedProperty, nameof(ExpandedViewModel.IsExpanded), BindingMode.TwoWay);
-		rig.Expander.BindingContext = new ExpandedViewModel(isExpanded: false);
+		rig.Expander.SetBinding(Maui.Views.Expander.IsExpandedProperty, nameof(ExpansionViewModel.IsExpanded), BindingMode.TwoWay);
+		rig.Expander.BindingContext = new ExpansionViewModel(isExpanded: false);
 		rig.Tap();
 		rig.PumpFrames(3);
 
-		rig.Expander.BindingContext = new ExpandedViewModel(isExpanded: false);
+		rig.Expander.BindingContext = new ExpansionViewModel(isExpanded: false);
 
-		AssertTheMoveEndedAtOnce(rig, isExpandedAfterTheRebind: false);
+		AssertTheTransitionEndedAtOnce(rig, isExpandedAfterTheRebind: false);
 	}
 
 	[Theory]
 	[MemberData(nameof(TickerTimings))]
-	public void RebindDuringAMoveThatKeepsIsExpanded_EndsTheMoveAtOnce(string tickerTimingName)
+	public void RebindThatKeepsIsExpandedDuringATransition_EndsTheTransitionAtOnce(string tickerTimingName)
 	{
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
-		rig.Expander.SetBinding(Maui.Views.Expander.IsExpandedProperty, nameof(ExpandedViewModel.IsExpanded), BindingMode.TwoWay);
-		rig.Expander.BindingContext = new ExpandedViewModel(isExpanded: false);
+		rig.Expander.SetBinding(Maui.Views.Expander.IsExpandedProperty, nameof(ExpansionViewModel.IsExpanded), BindingMode.TwoWay);
+		rig.Expander.BindingContext = new ExpansionViewModel(isExpanded: false);
 		rig.Tap();
 		rig.PumpFrames(3);
 
-		rig.Expander.BindingContext = new ExpandedViewModel(isExpanded: true);
+		rig.Expander.BindingContext = new ExpansionViewModel(isExpanded: true);
 
-		AssertTheMoveEndedAtOnce(rig, isExpandedAfterTheRebind: true);
+		AssertTheTransitionEndedAtOnce(rig, isExpandedAfterTheRebind: true);
 	}
 
 	[Fact]
-	public void RebindDuringAControllersMoveThatKeepsIsExpanded_CancelsTheTokenAndCallsTheControllerNoMore()
+	public void RebindThatKeepsIsExpandedDuringAControllersTransition_CancelsTheTokenAndCallsTheControllerNoMore()
 	{
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, shouldAttachTheBehavior: false);
-		var controller = new WaitingController();
+		var controller = new WaitingExpandController();
 		rig.Expander.ExpansionController = controller;
-		rig.Expander.SetBinding(Maui.Views.Expander.IsExpandedProperty, nameof(ExpandedViewModel.IsExpanded), BindingMode.TwoWay);
-		rig.Expander.BindingContext = new ExpandedViewModel(isExpanded: false);
+		rig.Expander.SetBinding(Maui.Views.Expander.IsExpandedProperty, nameof(ExpansionViewModel.IsExpanded), BindingMode.TwoWay);
+		rig.Expander.BindingContext = new ExpansionViewModel(isExpanded: false);
 		rig.Tap();
 
 		Assert.False(controller.ExpandToken?.IsCancellationRequested);
 
-		rig.Expander.BindingContext = new ExpandedViewModel(isExpanded: true);
+		rig.Expander.BindingContext = new ExpansionViewModel(isExpanded: true);
 
 		Assert.True(controller.ExpandToken?.IsCancellationRequested);
 		Assert.Equal(1, controller.CallCount);
-		AssertTheMoveEndedAtOnce(rig, isExpandedAfterTheRebind: true);
+		AssertTheTransitionEndedAtOnce(rig, isExpandedAfterTheRebind: true);
 	}
 
 	[Theory]
@@ -108,8 +108,8 @@ public class ExpanderFirstLayoutAndRebindTests : BaseViewTest
 	public void ViewModelChangeOnALaidOutExpander_Animates(string tickerTimingName)
 	{
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
-		var viewModel = new ExpandedViewModel(isExpanded: false);
-		rig.Expander.SetBinding(Maui.Views.Expander.IsExpandedProperty, nameof(ExpandedViewModel.IsExpanded), BindingMode.TwoWay);
+		var viewModel = new ExpansionViewModel(isExpanded: false);
+		rig.Expander.SetBinding(Maui.Views.Expander.IsExpandedProperty, nameof(ExpansionViewModel.IsExpanded), BindingMode.TwoWay);
 		rig.Expander.BindingContext = viewModel;
 
 		viewModel.IsExpanded = true;
@@ -123,7 +123,7 @@ public class ExpanderFirstLayoutAndRebindTests : BaseViewTest
 		Assert.Equal(expandedHeight, rig.MeasureHeight(), 0.000001);
 	}
 
-	static void AssertTheMoveEndedAtOnce(ExpanderFrameRig rig, bool isExpandedAfterTheRebind)
+	static void AssertTheTransitionEndedAtOnce(ExpanderFrameRig rig, bool isExpandedAfterTheRebind)
 	{
 		Assert.Equal(isExpandedAfterTheRebind, rig.Expander.IsExpanded);
 		Assert.Equal(isExpandedAfterTheRebind, rig.Content.IsVisible);
@@ -156,7 +156,7 @@ public class ExpanderFirstLayoutAndRebindTests : BaseViewTest
 		return rows;
 	}
 
-	sealed class WaitingController : IExpansionController
+	sealed class WaitingExpandController : IExpansionController
 	{
 		public CancellationToken? ExpandToken { get; private set; }
 
@@ -176,7 +176,7 @@ public class ExpanderFirstLayoutAndRebindTests : BaseViewTest
 		}
 	}
 
-	sealed class ExpandedViewModel(bool isExpanded) : INotifyPropertyChanged
+	sealed class ExpansionViewModel(bool isExpanded) : INotifyPropertyChanged
 	{
 		public event PropertyChangedEventHandler? PropertyChanged;
 

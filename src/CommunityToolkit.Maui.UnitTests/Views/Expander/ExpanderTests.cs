@@ -200,15 +200,15 @@ public class ExpanderTests : BaseViewTest
 	}
 
 	[Fact]
-	public void ExpanderRaisesEventsInCorrectOrderWhenExpanding()
+	public void ExpandWithAController_CallsExpandContentAsyncBetweenExpandedChangingAndExpandedChanged()
 	{
 		var expander = new Maui.Views.Expander();
 		StringBuilder callOrder = new();
 		expander.ExpandedChanging += (_, _) => callOrder.Append("changing,");
 		expander.ExpandedChanged += (_, _) => callOrder.Append("changed,");
 		var controller = new MockExpansionController();
-		controller.Expanding += (_, _) => callOrder.Append("controllerExpanding,");
-		controller.Collapsing += (_, _) => callOrder.Append("controllerCollapsing,");
+		controller.ExpandContentCalled += (_, _) => callOrder.Append("expandContentCalled,");
+		controller.CollapseContentCalled += (_, _) => callOrder.Append("collapseContentCalled,");
 		expander.ExpansionController = controller;
 		expander.Header = new Label { Text = "Header" };
 		expander.Content = new Label { Text = "Hello" };
@@ -216,11 +216,11 @@ public class ExpanderTests : BaseViewTest
 
 		expander.IsExpanded = true;
 
-		Assert.Equal("changing,controllerExpanding,changed,", callOrder.ToString());
+		Assert.Equal("changing,expandContentCalled,changed,", callOrder.ToString());
 	}
 
 	[Fact]
-	public void ExpanderCallsCorrectControllerMethod()
+	public void ExpandWithAController_CallsOnlyExpandContentAsync()
 	{
 		var expander = new Maui.Views.Expander();
 		var controller = new MockExpansionController();
@@ -229,12 +229,12 @@ public class ExpanderTests : BaseViewTest
 		expander.Content = new Label { Text = "Hello" };
 		LayOut(expander);
 		expander.IsExpanded = true;
-		Assert.Equal(1, controller.ExpandingCount);
-		Assert.Equal(0, controller.CollapsingCount);
+		Assert.Equal(1, controller.ExpandContentCallCount);
+		Assert.Equal(0, controller.CollapseContentCallCount);
 	}
 
 	[Fact]
-	public void CollapsingCallsOnlyTheCollapseMethod()
+	public void CollapseWithAController_CallsOnlyCollapseContentAsync()
 	{
 		var expander = new Maui.Views.Expander { IsExpanded = true };
 		var controller = new MockExpansionController();
@@ -243,8 +243,8 @@ public class ExpanderTests : BaseViewTest
 		expander.Content = new Label { Text = "Hello" };
 		LayOut(expander);
 		expander.IsExpanded = false;
-		Assert.Equal(0, controller.ExpandingCount);
-		Assert.Equal(1, controller.CollapsingCount);
+		Assert.Equal(0, controller.ExpandContentCallCount);
+		Assert.Equal(1, controller.CollapseContentCallCount);
 	}
 
 	[Fact]
@@ -283,7 +283,7 @@ public class ExpanderTests : BaseViewTest
 	}
 
 	[Fact]
-	public void ExpanderIsExpandedSetBeforeContentAssignedInitialStateCorrect()
+	public void ExpandBeforeTheContentIsSet_ShowsTheWholeContentAtOnce()
 	{
 		var expander = new Maui.Views.Expander();
 		expander.IsExpanded = true;
@@ -307,23 +307,23 @@ public class ExpanderTests : BaseViewTest
 
 	class MockExpansionController : IExpansionController
 	{
-		public event EventHandler? Expanding;
-		public event EventHandler? Collapsing;
+		public event EventHandler? ExpandContentCalled;
+		public event EventHandler? CollapseContentCalled;
 
-		public int ExpandingCount { get; private set; } = 0;
-		public int CollapsingCount { get; private set; } = 0;
+		public int ExpandContentCallCount { get; private set; } = 0;
+		public int CollapseContentCallCount { get; private set; } = 0;
 
 		public async Task ExpandContentAsync(Expander expander, CancellationToken token = default)
 		{
-			ExpandingCount++;
-			Expanding?.Invoke(this, EventArgs.Empty);
+			ExpandContentCallCount++;
+			ExpandContentCalled?.Invoke(this, EventArgs.Empty);
 			await Task.Yield();
 		}
 
 		public async Task CollapseContentAsync(Expander expander, CancellationToken token = default)
 		{
-			CollapsingCount++;
-			Collapsing?.Invoke(this, EventArgs.Empty);
+			CollapseContentCallCount++;
+			CollapseContentCalled?.Invoke(this, EventArgs.Empty);
 			await Task.Yield();
 		}
 	}
@@ -360,7 +360,7 @@ public class ExpanderTests : BaseViewTest
 	[InlineData(false)]
 	public void ExpandedChangedIsExpandedPassedWithEvent_WhenTheDispatcherQueuesItsActions(bool expectedIsExpanded)
 	{
-		var dispatchedActions = UseAMainThreadQueueingDispatcher();
+		var dispatchedActions = UseAMainThreadQueueingDispatcherAndGetItsQueue();
 		var expander = new Maui.Views.Expander();
 		bool? isExpanded = null;
 		expander.ExpandedChanged += (_, e) => isExpanded = e.IsExpanded;
@@ -376,7 +376,7 @@ public class ExpanderTests : BaseViewTest
 	[InlineData(false)]
 	public void ExpandedChangedCommandExecutedWithParams_WhenTheDispatcherQueuesItsActions(bool expectedIsExpanded)
 	{
-		var dispatchedActions = UseAMainThreadQueueingDispatcher();
+		var dispatchedActions = UseAMainThreadQueueingDispatcherAndGetItsQueue();
 		var expander = new Maui.Views.Expander();
 		bool? isExpanded = null;
 		expander.Command = new Command<bool>(parameter => isExpanded = parameter);
@@ -391,7 +391,7 @@ public class ExpanderTests : BaseViewTest
 	[Fact]
 	public void SetIsExpandedFromHeaderTapsTheHeaderOnlyWhenTheStateChanges_WhenTheDispatcherQueuesItsActions()
 	{
-		var dispatchedActions = UseAMainThreadQueueingDispatcher();
+		var dispatchedActions = UseAMainThreadQueueingDispatcherAndGetItsQueue();
 		var expander = new Maui.Views.Expander { Header = new MockView(), Content = new MockView() };
 		var handleHeaderTappedCount = 0;
 		List<bool> expandedChanges = [];
@@ -446,7 +446,7 @@ public class ExpanderTests : BaseViewTest
 	// Before its first layout an Expander shows each change at once, so a test that needs its controller to run lays it out first
 	static void LayOut(Maui.Views.Expander expander) => ((IView)expander.ContentGrid).Arrange(new Rect(0, 0, 300, 100));
 
-	static Queue<Action> UseAMainThreadQueueingDispatcher()
+	static Queue<Action> UseAMainThreadQueueingDispatcherAndGetItsQueue()
 	{
 		var dispatchedActions = new Queue<Action>();
 		DispatcherProvider.SetCurrent(new MainThreadQueueingDispatcherProvider(dispatchedActions));

@@ -95,8 +95,8 @@ sealed class ExpanderFrameRig : IDisposable
 
 	public void PumpFrames(int count)
 	{
-		var framesToFire = Ticker.FireCount + count;
-		PumpUntil(() => Ticker.FireCount >= framesToFire || !ContentGrid.IsInTransition);
+		var fireCountToReach = Ticker.FireCount + count;
+		PumpUntil(() => Ticker.FireCount >= fireCountToReach || !ContentGrid.IsInTransition);
 	}
 
 	public void PumpQuietFrames()

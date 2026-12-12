@@ -6,9 +6,9 @@ namespace CommunityToolkit.Maui.DeviceTests;
 public partial class ExpanderAnimationBehaviorTests
 {
 	// The view that .NET MAUI positions: the container when the handler has one, as for a view with a Shadow
-	static UIView? TryGetOutermostPlatformView(IView view) => (view.Handler?.ContainerView ?? view.Handler?.PlatformView) as UIView;
+	static UIView? FindOutermostPlatformView(IView view) => (view.Handler?.ContainerView ?? view.Handler?.PlatformView) as UIView;
 
-	static UIView GetOutermostPlatformView(IView view) => TryGetOutermostPlatformView(view) ?? throw new InvalidOperationException($"{view.GetType().Name} has no platform view.");
+	static UIView GetOutermostPlatformView(IView view) => FindOutermostPlatformView(view) ?? throw new InvalidOperationException($"{view.GetType().Name} has no platform view.");
 
 	internal static bool IsPlatformViewVisible(IView view) => !GetOutermostPlatformView(view).Hidden;
 
@@ -45,7 +45,7 @@ public partial class ExpanderAnimationBehaviorTests
 	}
 
 	static bool IsDirectPlatformChild(IView child, IView parent) =>
-		TryGetOutermostPlatformView(child) is UIView childView && TryGetOutermostPlatformView(parent) is UIView parentView && childView.Superview?.Equals(parentView) is true;
+		FindOutermostPlatformView(child) is UIView childView && FindOutermostPlatformView(parent) is UIView parentView && childView.Superview?.Equals(parentView) is true;
 
 	static Rect GetRectInWindow(UIView platformView)
 	{
@@ -70,23 +70,23 @@ public partial class ExpanderAnimationBehaviorTests
 
 			using var sampler = new FractionSampler<int>(expander, () => table.ReloadCount);
 			var reloadCountAtTheSecondTap = 0;
-			var samplesBeforeTheSecondTap = 0;
+			var sampleCountBeforeTheSecondTap = 0;
 			var runTask = await StartTransitionAndActMidRunAsync(expander, () =>
 			{
 				reloadCountAtTheSecondTap = table.ReloadCount;
-				samplesBeforeTheSecondTap = sampler.Samples.Count;
+				sampleCountBeforeTheSecondTap = sampler.Samples.Count;
 				Tap(expander);
 				AotSafeAssert.Equal(reloadCountAtTheSecondTap, table.ReloadCount);
 			});
 			await runTask.WaitAsync(waitTimeout);
 
 			// A table reloaded mid-run sizes the row at a height the Expander is about to leave
-			var samplesOfTheLastTransition = sampler.Samples.Skip(samplesBeforeTheSecondTap).Where(static sample => sample.IsInTransition).ToList();
+			var samplesOfTheLastTransition = sampler.Samples.Skip(sampleCountBeforeTheSecondTap).Where(static sample => sample.IsInTransition).ToList();
 			AotSafeAssert.NotEmpty(samplesOfTheLastTransition);
 
 			foreach (var sample in samplesOfTheLastTransition)
 			{
-				Assert.False(sample.Measure > reloadCountAtTheSecondTap, $"The table was reloaded {sample.Measure - reloadCountAtTheSecondTap} times while the last transition still ran, at a shown fraction of {sample.Fraction}.");
+				Assert.False(sample.Value > reloadCountAtTheSecondTap, $"The table was reloaded {sample.Value - reloadCountAtTheSecondTap} times while the last transition still ran, at a shown fraction of {sample.Fraction}.");
 			}
 
 			await AssertionExtensions.AssertEventually(() => table.ReloadCount == reloadCountAtTheSecondTap + 1, timeout: layoutTimeout, message: $"The table was reloaded {table.ReloadCount - reloadCountAtTheSecondTap} times after the last transition instead of once.");

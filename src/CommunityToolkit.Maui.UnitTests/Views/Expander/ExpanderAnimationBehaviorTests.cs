@@ -86,9 +86,9 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
-	public void LengthZero_TogglesWithoutAFrame(bool isExpanded)
+	public void LengthZero_TogglesWithoutAFrame(bool isExpandedAtStart)
 	{
-		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpanded);
+		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, isExpandedAtStart);
 		rig.Behavior!.ExpandingLength = 0;
 		rig.Behavior.CollapsingLength = 0;
 
@@ -97,8 +97,8 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 
 		Assert.Empty(rig.Frames);
 		Assert.Equal(0, rig.Ticker.FireCount);
-		Assert.Equal(!isExpanded, rig.Content.IsVisible);
-		AssertTheGridIsAtRest(rig, isExpanded ? headerHeight : expandedHeight);
+		Assert.Equal(!isExpandedAtStart, rig.Content.IsVisible);
+		AssertTheGridIsAtRest(rig, isExpandedAtStart ? headerHeight : expandedHeight);
 	}
 
 	[Theory]
@@ -196,7 +196,7 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 
 	[Theory]
 	[MemberData(nameof(TickerTimings))]
-	public void BehaviorDetachedMidMove_ThenATap_KeepsTheTapsState(string tickerTimingName)
+	public void BehaviorDetachedDuringATransition_ThenATap_KeepsTheTapsState(string tickerTimingName)
 	{
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
 		rig.Tap();
@@ -347,24 +347,24 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		rig.Behavior.ExpandingEasing = new Easing(progress => { expandingEasingCalls++; return progress; });
 		rig.Behavior.CollapsingEasing = new Easing(progress => { collapsingEasingCalls++; return progress; });
 
-		var framesBeforeTheExpand = rig.Ticker.FireCount;
+		var fireCountBeforeTheExpand = rig.Ticker.FireCount;
 		rig.Tap();
 		rig.PumpUntilTheTransitionEnds();
-		var expandFrames = rig.Ticker.FireCount - framesBeforeTheExpand;
+		var expandFrameCount = rig.Ticker.FireCount - fireCountBeforeTheExpand;
 		rig.PumpQuietFrames();
 
 		Assert.True(expandingEasingCalls > 0, "The expand did not use ExpandingEasing.");
 		Assert.Equal(0, collapsingEasingCalls);
 
 		var expandingEasingCallsAfterTheExpand = expandingEasingCalls;
-		var framesBeforeTheCollapse = rig.Ticker.FireCount;
+		var fireCountBeforeTheCollapse = rig.Ticker.FireCount;
 		rig.Tap();
 		rig.PumpUntilTheTransitionEnds();
-		var collapseFrames = rig.Ticker.FireCount - framesBeforeTheCollapse;
+		var collapseFrameCount = rig.Ticker.FireCount - fireCountBeforeTheCollapse;
 
 		Assert.True(collapsingEasingCalls > 0, "The collapse did not use CollapsingEasing.");
 		Assert.Equal(expandingEasingCallsAfterTheExpand, expandingEasingCalls);
-		Assert.True(collapseFrames >= 2 * expandFrames, FormattableString.Invariant($"The expand took {expandFrames} frames and the collapse {collapseFrames}."));
+		Assert.True(collapseFrameCount >= 2 * expandFrameCount, FormattableString.Invariant($"The expand took {expandFrameCount} frames and the collapse {collapseFrameCount}."));
 	}
 
 	static TheoryData<string> BuildTickerTimings()

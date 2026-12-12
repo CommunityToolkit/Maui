@@ -45,16 +45,16 @@ public partial class ExpanderAnimationBehaviorTests
 			var tappedExpander = FindRealizedExpander(gridView, expanders, 3) ?? throw new InvalidOperationException("Item 3 has no realized Expander.");
 			using var sampler = new FractionSampler<bool>(tappedExpander, () => GetGridItemHeights(gridView).SequenceEqual(heightsBefore));
 
-			tappedExpander.HandleHeaderTap(new PositionedTappedEventArgs(CenterOf(GetGridItemContainer(gridView, 3), gridView)));
+			tappedExpander.HandleHeaderTap(new PositionedTappedEventArgs(GetCenterInList(GetGridItemContainer(gridView, 3), gridView)));
 
 			await WaitForTheTransitionEndAsync(tappedExpander);
 			// The grid's cell keeps the first item's height, so the Expander's own layout never changes size mid-run: only the written fraction shows the run
-			var midRunSamples = sampler.Samples.Where(static sample => sample.IsInTransition && sample.Fraction is > firstMidRunFraction and < lastMidRunFraction).ToList();
+			var midRunSamples = sampler.Samples.Where(static sample => sample.IsInTransition && sample.Fraction is > lowestMidRunFraction and < highestMidRunFraction).ToList();
 			AotSafeAssert.NotEmpty(midRunSamples);
-			Assert.True(midRunSamples.All(static sample => sample.Measure), "A container of the grid got a Height while the transition still ran.");
+			Assert.True(midRunSamples.All(static sample => sample.Value), "A container of the grid got a Height while the transition still ran.");
 			var measuredHeight = tappedExpander.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
 			await AssertionExtensions.AssertEventually(
-				() => IsInTheRangeOf(measuredHeight, GetGridItemContainer(gridView, 2).Height) && IsInTheRangeOf(measuredHeight, GetGridItemContainer(gridView, 3).Height),
+				() => IsTheMeasuredHeightPlusAFractionBelowOne(GetGridItemContainer(gridView, 2).Height, measuredHeight) && IsTheMeasuredHeightPlusAFractionBelowOne(GetGridItemContainer(gridView, 3).Height, measuredHeight),
 				timeout: layoutTimeout,
 				message: $"The containers of the tapped row never got a Height between {measuredHeight} and {measuredHeight + 1}: {string.Join(", ", GetGridItemHeights(gridView))}.");
 			Assert.Equal(heightsBefore[0], GetGridItemContainer(gridView, 0).Height);
@@ -100,11 +100,11 @@ public partial class ExpanderAnimationBehaviorTests
 			await AssertionExtensions.AssertEventually(
 				() => FindRealizedExpander(list, expanders, tappedIndex) is Expander expander && GetGrid(expander).Width > 0
 					&& FindRealizedExpander(list, expanders, tappedIndex + itemsPerRow) is not null
-					&& list.ContainerFromIndex(tappedIndex) is WFrameworkElement tappedContainer && FindIndexOfTheItemAt(list, CenterOf(tappedContainer, list)) == tappedIndex,
+					&& list.ContainerFromIndex(tappedIndex) is WFrameworkElement tappedContainer && FindIndexOfTheItemAt(list, GetCenterInList(tappedContainer, list)) == tappedIndex,
 				timeout: layoutTimeout,
 				message: "The CollectionView never laid out the tapped row and the row after it.");
 			var tappedExpander = FindRealizedExpander(list, expanders, tappedIndex) ?? throw new InvalidOperationException($"Item {tappedIndex} has no realized Expander.");
-			var tapPosition = CenterOf(GetItemContainer(list, tappedIndex), list);
+			var tapPosition = GetCenterInList(GetItemContainer(list, tappedIndex), list);
 			var resizeCountBeforeTheTap = tappedExpander.ItemsViewResizeCount;
 
 			tappedExpander.HandleHeaderTap(new PositionedTappedEventArgs(tapPosition));
@@ -124,7 +124,7 @@ public partial class ExpanderAnimationBehaviorTests
 
 			var measuredHeight = tappedExpander.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
 			var heightsOfTheTappedRow = GetItemContainerHeights(list, GetIndexesOfTheRowOf(tappedIndex, itemsPerRow));
-			Assert.True(heightsOfTheTappedRow.All(height => IsInTheRangeOf(measuredHeight, height)),
+			Assert.True(heightsOfTheTappedRow.All(height => IsTheMeasuredHeightPlusAFractionBelowOne(height, measuredHeight)),
 				$"The containers of the tapped row didn't get a Height between {measuredHeight} and {measuredHeight + 1}: {string.Join(", ", heightsOfTheTappedRow)}. The row under the tap's position has {string.Join(", ", GetItemContainerHeights(list, rowUnderTheTap))}.");
 			AotSafeAssert.SequenceEqual(heightsOfTheRowUnderTheTapBefore, GetItemContainerHeights(list, rowUnderTheTap));
 		});
@@ -154,7 +154,7 @@ public partial class ExpanderAnimationBehaviorTests
 
 	static WFrameworkElement GetItemContainer(WListViewBase list, int index) => Assert.IsType<WFrameworkElement>(list.ContainerFromIndex(index), exactMatch: false);
 
-	static bool IsInTheRangeOf(double measuredHeight, double height) => height >= measuredHeight && height <= measuredHeight + 1;
+	static bool IsTheMeasuredHeightPlusAFractionBelowOne(double height, double measuredHeight) => height >= measuredHeight && height <= measuredHeight + 1;
 
 	static double[] GetGridItemHeights(WGridView gridView) => [.. Enumerable.Range(0, 4).Select(index => GetGridItemContainer(gridView, index).Height)];
 
@@ -181,7 +181,7 @@ public partial class ExpanderAnimationBehaviorTests
 		return false;
 	}
 
-	static Point CenterOf(WFrameworkElement container, WFrameworkElement list)
+	static Point GetCenterInList(WFrameworkElement container, WFrameworkElement list)
 	{
 		var topLeft = container.TransformToVisual(list).TransformPoint(new Windows.Foundation.Point(0, 0));
 		return new Point(topLeft.X + container.ActualWidth / 2, topLeft.Y + container.ActualHeight / 2);
@@ -194,9 +194,9 @@ public partial class ExpanderAnimationBehaviorTests
 	}
 
 	// The element that .NET MAUI positions: the container when the handler has one, as for a view with a Shadow
-	static WFrameworkElement? TryGetOutermostPlatformView(IView view) => (view.Handler?.ContainerView ?? view.Handler?.PlatformView) as WFrameworkElement;
+	static WFrameworkElement? FindOutermostPlatformView(IView view) => (view.Handler?.ContainerView ?? view.Handler?.PlatformView) as WFrameworkElement;
 
-	static WFrameworkElement GetOutermostPlatformView(IView view) => TryGetOutermostPlatformView(view) ?? throw new InvalidOperationException($"{view.GetType().Name} has no platform view.");
+	static WFrameworkElement GetOutermostPlatformView(IView view) => FindOutermostPlatformView(view) ?? throw new InvalidOperationException($"{view.GetType().Name} has no platform view.");
 
 	internal static bool IsPlatformViewVisible(IView view) => GetOutermostPlatformView(view).Visibility == WVisibility.Visible;
 
@@ -230,7 +230,7 @@ public partial class ExpanderAnimationBehaviorTests
 		GetOutermostPlatformView(view).Clip is RectangleGeometry clip ? ToRect(clip.Rect) : null;
 
 	static bool IsDirectPlatformChild(IView child, IView parent) =>
-		TryGetOutermostPlatformView(child) is WFrameworkElement childElement && TryGetOutermostPlatformView(parent) is WFrameworkElement parentElement && ReferenceEquals(VisualTreeHelper.GetParent(childElement), parentElement);
+		FindOutermostPlatformView(child) is WFrameworkElement childElement && FindOutermostPlatformView(parent) is WFrameworkElement parentElement && ReferenceEquals(VisualTreeHelper.GetParent(childElement), parentElement);
 
 	static Rect GetRectInWindow(WFrameworkElement element) =>
 		ToRect(element.TransformToVisual(null).TransformBounds(new WRect(0, 0, element.ActualWidth, element.ActualHeight)));

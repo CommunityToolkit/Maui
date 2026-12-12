@@ -248,7 +248,7 @@ public class ExpanderTransitionTests : BaseViewTest
 	public void TokenOfAFinishedExpand_StaysUncancelledWhenTheNextChangeStarts()
 	{
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, shouldAttachTheBehavior: false);
-		var controller = new ManuallyFinishedController(isCancelCallbackStrict: false);
+		var controller = new ManuallyFinishedController(doesTheCancelCallbackThrowIfTheExpandFinished: false);
 		rig.Expander.ExpansionController = controller;
 
 		rig.Tap();
@@ -266,7 +266,7 @@ public class ExpanderTransitionTests : BaseViewTest
 	public void ControllerWhoseUndisposedCancelCallbackCompletesItsSource_DoesNotThrowFromTheNextTap()
 	{
 		using var rig = new ExpanderFrameRig(TickerTiming.TickerRestartsInsideStart, shouldAttachTheBehavior: false);
-		var controller = new ManuallyFinishedController(isCancelCallbackStrict: true);
+		var controller = new ManuallyFinishedController(doesTheCancelCallbackThrowIfTheExpandFinished: true);
 		rig.Expander.ExpansionController = controller;
 		var raisedChanges = new List<bool>();
 		var commandCount = 0;
@@ -314,7 +314,7 @@ public class ExpanderTransitionTests : BaseViewTest
 
 	[Theory]
 	[MemberData(nameof(TickerTimings))]
-	public void TwoTapsDuringMoves_ResizeOnceAfterTheLastTransition(string tickerTimingName)
+	public void TwoTapsDuringATransition_ResizeOnceAfterTheLastTransition(string tickerTimingName)
 	{
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
 		rig.Tap();
@@ -336,7 +336,7 @@ public class ExpanderTransitionTests : BaseViewTest
 
 	[Theory]
 	[MemberData(nameof(TickerTimings))]
-	public void AnimatedTapThenAnInstantTap_ResizesOnceForTheInstantTap(string tickerTimingName)
+	public void AnimatedExpandThenAnInstantCollapse_ResizesOnceForTheInstantCollapse(string tickerTimingName)
 	{
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName));
 		rig.Behavior!.CollapsingLength = 0;
@@ -358,7 +358,7 @@ public class ExpanderTransitionTests : BaseViewTest
 
 	[Theory]
 	[MemberData(nameof(TickerTimings))]
-	public void AnimatedCollapseThenAnInstantExpand_ResizesOnceForTheInstantTap(string tickerTimingName)
+	public void AnimatedCollapseThenAnInstantExpand_ResizesOnceForTheInstantExpand(string tickerTimingName)
 	{
 		using var rig = new ExpanderFrameRig(Enum.Parse<TickerTiming>(tickerTimingName), isExpanded: true);
 		rig.Behavior!.ExpandingLength = 0;
@@ -499,8 +499,7 @@ public class ExpanderTransitionTests : BaseViewTest
 	}
 
 	// Like a hand-written controller: its cancel callback completes the source, and the registration is never disposed.
-	// The strict callback uses SetCanceled, which throws when the source has already finished
-	sealed class ManuallyFinishedController(bool isCancelCallbackStrict) : IExpansionController
+	sealed class ManuallyFinishedController(bool doesTheCancelCallbackThrowIfTheExpandFinished) : IExpansionController
 	{
 		TaskCompletionSource? expandSource;
 
@@ -515,7 +514,7 @@ public class ExpanderTransitionTests : BaseViewTest
 			expandSource = source;
 			token.Register(() =>
 			{
-				if (isCancelCallbackStrict)
+				if (doesTheCancelCallbackThrowIfTheExpandFinished)
 				{
 					source.SetCanceled(token);
 				}

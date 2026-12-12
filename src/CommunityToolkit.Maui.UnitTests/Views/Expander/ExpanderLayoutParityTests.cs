@@ -14,11 +14,21 @@ public class ExpanderLayoutParityTests : BaseViewTest
 	const double taller = 400;
 	const double precision = 0.000001;
 
-	public static TheoryData<ExpandDirection, bool, int, int> Rows { get; } = BuildRows();
+	public enum LayoutSpacing
+	{
+		None = 0,
+		RowSpacing = 1,
+		Padding = 2,
+		HeaderMargin = 3,
+		ContentMargin = 4,
+		All = 5
+	}
+
+	public static TheoryData<ExpandDirection, bool, int, LayoutSpacing> Rows { get; } = BuildRows();
 
 	[Theory]
 	[MemberData(nameof(Rows))]
-	public void WithoutAController_MeasuresAndArrangesLikeV17sGrid(ExpandDirection direction, bool isExpandedAtStart, int toggleCount, int variation)
+	public void WithoutAController_MeasuresAndArrangesLikeV17sGrid(ExpandDirection direction, bool isExpandedAtStart, int toggleCount, LayoutSpacing spacing)
 	{
 		var header = new FixedHeightView(headerHeight);
 		var content = new FixedHeightView(contentHeight);
@@ -26,7 +36,7 @@ public class ExpanderLayoutParityTests : BaseViewTest
 		var v17Header = new FixedHeightView(headerHeight);
 		var v17Content = new FixedHeightView(contentHeight) { IsVisible = isExpandedAtStart };
 		var v17Grid = CreateV17Grid(direction, v17Header, v17Content);
-		ApplyVariation(variation, expander.ContentGrid, header, content, v17Grid, v17Header, v17Content);
+		ApplyTheSameSpacing(spacing, expander.ContentGrid, header, content, v17Grid, v17Header, v17Content);
 
 		AssertTheSameLayout(expander.ContentGrid, header, content, v17Grid, v17Header, v17Content);
 
@@ -58,27 +68,27 @@ public class ExpanderLayoutParityTests : BaseViewTest
 		}
 	}
 
-	static void ApplyVariation(int variation, Grid layout, View header, View content, Grid v17Grid, View v17Header, View v17Content)
+	static void ApplyTheSameSpacing(LayoutSpacing spacing, Grid layout, View header, View content, Grid v17Grid, View v17Header, View v17Content)
 	{
-		switch (variation)
+		switch (spacing)
 		{
-			case 1:
+			case LayoutSpacing.RowSpacing:
 				layout.RowSpacing = v17Grid.RowSpacing = 10;
 				break;
 
-			case 2:
+			case LayoutSpacing.Padding:
 				layout.Padding = v17Grid.Padding = new Thickness(5, 7, 9, 11);
 				break;
 
-			case 3:
+			case LayoutSpacing.HeaderMargin:
 				header.Margin = v17Header.Margin = new Thickness(2, 3, 4, 5);
 				break;
 
-			case 4:
+			case LayoutSpacing.ContentMargin:
 				content.Margin = v17Content.Margin = new Thickness(4, 6, 8, 10);
 				break;
 
-			case 5:
+			case LayoutSpacing.All:
 				layout.RowSpacing = v17Grid.RowSpacing = 10;
 				layout.Padding = v17Grid.Padding = new Thickness(5);
 				header.Margin = v17Header.Margin = new Thickness(2);
@@ -110,9 +120,9 @@ public class ExpanderLayoutParityTests : BaseViewTest
 
 	static void Arrange(IView view, double height) => ((ICrossPlatformLayout)view).CrossPlatformArrange(new Rect(0, 0, width, height));
 
-	static TheoryData<ExpandDirection, bool, int, int> BuildRows()
+	static TheoryData<ExpandDirection, bool, int, LayoutSpacing> BuildRows()
 	{
-		var rows = new TheoryData<ExpandDirection, bool, int, int>();
+		var rows = new TheoryData<ExpandDirection, bool, int, LayoutSpacing>();
 
 		foreach (var direction in new[] { ExpandDirection.Down, ExpandDirection.Up })
 		{
@@ -120,9 +130,9 @@ public class ExpanderLayoutParityTests : BaseViewTest
 			{
 				foreach (var toggleCount in new[] { 0, 1, 2, 5 })
 				{
-					for (var variation = 0; variation <= 5; variation++)
+					foreach (var spacing in Enum.GetValues<LayoutSpacing>())
 					{
-						rows.Add(direction, isExpandedAtStart, toggleCount, variation);
+						rows.Add(direction, isExpandedAtStart, toggleCount, spacing);
 					}
 				}
 			}
