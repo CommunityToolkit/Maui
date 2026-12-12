@@ -163,7 +163,8 @@ public partial class Expander : ContentView, IExpander
 	/// <see cref="TappedEventArgs.GetPosition(Element)"/> returns the center of the <see cref="Header"/> on Windows and <see langword="null"/> on the other platforms.
 	/// </para>
 	/// <para>
-	/// Warning: Overriding this <see cref="Action"/> may cause <see cref="Expander"/> to work improperly when placed inside a <see cref="ListView"/>.
+	/// Warning: Overriding this <see cref="Action"/> may cause <see cref="Expander"/> to work improperly when placed inside a <see cref="ListView"/>, and on Windows, in an app that sets
+	/// <c>UseWindowsCollectionView2Handler</c> to <see langword="false"/>, inside a <see cref="CollectionView"/> with a <see cref="GridItemsLayout"/> or a horizontal <see cref="LinearItemsLayout"/>.
 	/// </para>
 	/// </remarks>
 	public Action<TappedEventArgs>? HandleHeaderTapped { get; set; }
