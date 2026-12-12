@@ -130,7 +130,35 @@ public partial class MediaManager
 	/// Other exceptions of the update are thrown.
 	/// </remarks>
 	/// <returns>A task that completes when the update has ended.</returns>
-	public ValueTask UpdateSource() => MediaElement.RunSourceUpdate(PlatformUpdateSource, Logger);
+	public ValueTask UpdateSource()
+	{
+		var sourceUpdate = MediaElement.RunSourceUpdate(PlatformUpdateSource, Logger);
+		if (sourceUpdate.IsCompletedSuccessfully)
+		{
+			SourceUpdateTask = Task.CompletedTask;
+			return sourceUpdate;
+		}
+
+		var sourceUpdateTask = sourceUpdate.AsTask();
+		SourceUpdateTask = sourceUpdateTask;
+		return new ValueTask(sourceUpdateTask);
+	}
+
+	/// <summary>
+	/// The update that <see cref="UpdateSource"/> started last. A test that replaces a source while it loads awaits the replaced update, to know
+	/// that it has ended before it checks that the update applied nothing.
+	/// </summary>
+	internal Task SourceUpdateTask { get; private set; } = Task.CompletedTask;
+
+	/// <summary>
+	/// Update the artwork of the loaded media from <see cref="IMediaElement.MetadataArtworkSource"/> (or, while it is <see langword="null"/>,
+	/// <see cref="IMediaElement.MetadataArtworkUrl"/>).
+	/// </summary>
+	/// <remarks>
+	/// Without loaded media it does nothing: media that is loaded later reads its artwork itself. Artwork that cannot be loaded is logged and left out.
+	/// </remarks>
+	/// <returns>A task that completes when the artwork has been updated.</returns>
+	public ValueTask UpdateMetadataArtwork() => PlatformUpdateMetadataArtwork();
 
 	/// <summary>
 	/// Update the media playback speed.
@@ -231,6 +259,11 @@ public partial class MediaManager
 	protected virtual partial ValueTask PlatformUpdateSource();
 
 	/// <summary>
+	/// Invokes the platform functionality to update the artwork of the loaded media.
+	/// </summary>
+	protected virtual partial ValueTask PlatformUpdateMetadataArtwork();
+
+	/// <summary>
 	/// Invokes the platform functionality to update the media playback speed.
 	/// </summary>
 	protected virtual partial void PlatformUpdateSpeed();
@@ -280,6 +313,7 @@ partial class MediaManager
 	protected virtual partial void PlatformStop() { }
 	protected virtual partial void PlatformUpdateAspect() { }
 	protected virtual partial ValueTask PlatformUpdateSource() => ValueTask.CompletedTask;
+	protected virtual partial ValueTask PlatformUpdateMetadataArtwork() => ValueTask.CompletedTask;
 	protected virtual partial void PlatformUpdateSpeed() { }
 	protected virtual partial void PlatformUpdateShouldShowPlaybackControls() { }
 	protected virtual partial void PlatformUpdatePosition() { }
