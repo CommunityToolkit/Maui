@@ -55,8 +55,8 @@ public partial class ExpanderAnimationBehaviorTests
 			});
 			await runTask.WaitAsync(waitTimeout);
 
-			Assert.True(didTheWorkerFinish, "Setting IsExpanded on a worker thread mid-run did not finish in time.");
 			Assert.True(exceptionFromTheWorkerThread is null, $"Setting IsExpanded on a worker thread mid-run threw {exceptionFromTheWorkerThread}.");
+			Assert.True(didTheWorkerFinish, "Setting IsExpanded on a worker thread mid-run did not finish in time.");
 			await WaitForPlatformHeightAsync(expander, headerHeight);
 			await WaitForContentVisibilityAsync(expander, isVisible: false);
 			await TapAndWaitForTheEndAsync(expander, expectedHeight: expandedHeight);
