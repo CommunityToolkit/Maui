@@ -30,6 +30,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	const int bufferState = 2;
 	const int readyState = 3;
 	const int endedState = 4;
+	const int noPlaybackSuppression = 0;
 
 	static int managersBoundToTheService;
 
@@ -56,6 +57,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	bool isMediaOpenWaitingForPlayWhenReady;
 
 	double? previousSpeed;
+	bool hasAppliedAudioAttributes;
 
 	TaskCompletionSource? seekToTaskCompletionSource;
 	CancellationTokenSource? cancellationTokenSource;
@@ -126,9 +128,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 			bufferState => MediaElementState.Buffering,
 
-			readyState => playWhenReady
-				? MediaElementState.Playing
-				: MediaElementState.Paused,
+			readyState => GetReadyState(playWhenReady),
 
 			endedState => MediaElementState.Stopped,
 
@@ -419,6 +419,14 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 	public void OnPlaybackSuppressionReasonChanged(int playbackSuppressionReason)
 	{
+		// ExoPlayer reports a short loss of the audio focus (a phone call, a navigation prompt) only through this callback: it keeps PlayWhenReady
+		// and its playback state, and plays again once the focus comes back. An app's UI follows CurrentState, which must not stay Playing meanwhile
+		if (Player is null || MediaElement.Source is null || Player.PlaybackState is not readyState)
+		{
+			return;
+		}
+
+		MediaElement.CurrentStateChanged(GetReadyState(Player.PlayWhenReady));
 	}
 
 	public void OnPlayerErrorChanged(PlaybackException? error)
@@ -804,10 +812,12 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		// While muted, the player stays silent: unmuting applies the MediaElement's volume (PlatformUpdateShouldMute)
 		if (MediaElement.ShouldMute)
 		{
+			UpdateAudioFocusForAudibility();
 			return;
 		}
 
 		Player.Volume = (float)MediaElement.Volume;
+		UpdateAudioFocusForAudibility();
 	}
 
 	protected virtual partial void PlatformUpdateShouldKeepScreenOn()
@@ -830,6 +840,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		// Unmuting restores the MediaElement's volume. It is the volume to restore, also a volume of 0: the player's volume changes reach it
 		// only while unmuted (OnVolumeChanged), and a volume set while muted is stored in it without reaching the player (PlatformUpdateVolume)
 		Player.Volume = MediaElement.ShouldMute ? 0 : (float)MediaElement.Volume;
+		UpdateAudioFocusForAudibility();
 	}
 
 	protected virtual partial void PlatformUpdateShouldLoopPlayback()
@@ -840,6 +851,70 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		}
 
 		Player.RepeatMode = MediaElement.ShouldLoopPlayback ? RepeatModeUtil.RepeatToggleModeOne : RepeatModeUtil.RepeatToggleModeNone;
+	}
+
+	protected virtual partial void PlatformUpdateAudioInterruptionMode()
+	{
+		if (Player is null)
+		{
+			return;
+		}
+
+		appliedAudibility = IsAudible;
+
+		// Default keeps ExoPlayer's own default of not handling audio focus, which MediaElement has always had on Android: requesting
+		// focus by default would start pausing other apps' audio in apps that never asked for it
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.Default)
+		{
+			if (hasAppliedAudioAttributes)
+			{
+				Player.SetAudioAttributes(AudioAttributes.Default, false);
+				Player.SetHandleAudioBecomingNoisy(false);
+				hasAppliedAudioAttributes = false;
+			}
+
+			return;
+		}
+
+		var handleAudioFocus = MediaElement.AudioInterruptionMode switch
+		{
+			Core.AudioInterruptionMode.InterruptWhenAudible => IsAudible,
+			Core.AudioInterruptionMode.MixWithOthers or Core.AudioInterruptionMode.NonInterrupting => false,
+			_ => true,
+		};
+
+		ApplyAudioAttributes(handleAudioFocus);
+	}
+
+	void ApplyAudioAttributes(bool handleAudioFocus)
+	{
+		if (Player is null)
+		{
+			return;
+		}
+
+		var builder = new AudioAttributes.Builder();
+		builder.SetContentType(C.AudioContentTypeMovie);
+		builder.SetUsage(C.UsageMedia);
+		var audioAttributes = builder.Build();
+
+		if (audioAttributes is not null)
+		{
+			Player.SetAudioAttributes(audioAttributes, handleAudioFocus);
+
+			// Android asks a media app that takes the audio focus to also pause when headphones are unplugged
+			// (https://developer.android.com/media/platform/output#becoming-noisy)
+			Player.SetHandleAudioBecomingNoisy(handleAudioFocus);
+			hasAppliedAudioAttributes = true;
+		}
+	}
+
+	void UpdateAudioFocusForAudibility()
+	{
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible && IsAudible != appliedAudibility)
+		{
+			PlatformUpdateAudioInterruptionMode();
+		}
 	}
 
 	protected override void Dispose(bool disposing)
@@ -902,6 +977,12 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		boundServiceConnection.Dispose();
 	}
 
+	// A ready player plays only while nothing suppresses it: a short loss of the audio focus leaves PlayWhenReady on while the player is silent
+	MediaElementState GetReadyState(bool playWhenReady) =>
+		playWhenReady && Player?.PlaybackSuppressionReason is null or noPlaybackSuppression
+			? MediaElementState.Playing
+			: MediaElementState.Paused;
+
 	// The state, the duration and the position are first taken from the player, so that an app can rely on them in its MediaOpened handler: a
 	// SeekCompleted handler that paused or played the player changed PlayWhenReady, which ExoPlayer reports only after this callback, and in the
 	// order ExoPlayer uses the other two are set already.
@@ -921,7 +1002,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		}
 
 		var playWhenReady = Player.PlayWhenReady;
-		MediaElement.CurrentStateChanged(playWhenReady ? MediaElementState.Playing : MediaElementState.Paused);
+		MediaElement.CurrentStateChanged(GetReadyState(playWhenReady));
 		if (!IsMediaStillOpening(sourceTokenSource))
 		{
 			return;
