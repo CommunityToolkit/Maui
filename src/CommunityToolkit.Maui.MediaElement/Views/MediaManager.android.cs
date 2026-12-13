@@ -249,8 +249,9 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 				newState = MediaElementState.Buffering;
 				break;
 			case endedState:
-				newState = MediaElementState.Stopped;
+				// MediaEnded() applies Stopped before it raises the event. A handler that sets another Source leaves it Opening
 				MediaElement.MediaEnded();
+				newState = MediaElement.CurrentState;
 				break;
 		}
 
