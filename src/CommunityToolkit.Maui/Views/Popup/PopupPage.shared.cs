@@ -800,9 +800,9 @@ partial class PopupPage : ContentPage, IQueryAttributable
 			PopupBorder.SetBinding(Border.HorizontalOptionsProperty, static (Popup popup) => popup.HorizontalOptions, source: popupContent, mode: BindingMode.OneWay, converter: new HorizontalOptionsConverter());
 
 			// Bind `PopupOptions` values through to Border using OneWay Bindings
-			PopupBorder.SetBinding(Border.ShadowProperty, static (IPopupOptions options) => options.Shadow, source: options, mode: BindingMode.OneWay);
+			PopupBorder.SetBinding(Border.ShadowProperty, static (IPopupOptions options) => options.Shadow, source: options, mode: BindingMode.OneWay, converter: new ShadowConverter());
 			PopupBorder.SetBinding(Border.StrokeProperty, static (IPopupOptions options) => options.Shape, source: options, mode: BindingMode.OneWay, converter: new BorderStrokeConverter());
-			PopupBorder.SetBinding(Border.StrokeShapeProperty, static (IPopupOptions options) => options.Shape, source: options, mode: BindingMode.OneWay);
+			PopupBorder.SetBinding(Border.StrokeShapeProperty, static (IPopupOptions options) => options.Shape, source: options, mode: BindingMode.OneWay, converter: new StrokeShapeConverter());
 			PopupBorder.SetBinding(Border.StrokeThicknessProperty, static (IPopupOptions options) => options.Shape, source: options, mode: BindingMode.OneWay, converter: new BorderStrokeThicknessConverter());
 
 			var overlayTapGestureRecognizer = new TapGestureRecognizer();
@@ -872,6 +872,35 @@ partial class PopupPage : ContentPage, IQueryAttributable
 			public override Brush? DefaultConvertReturnValue { get; set; } = Options.DefaultPopupOptionsSettings.Shape?.Stroke;
 
 			public override Brush? ConvertFrom(Shape? value, CultureInfo? culture) => value?.Stroke;
+		}
+
+		sealed partial class StrokeShapeConverter : BaseConverterOneWay<Shape?, IShape?>
+		{
+			public override IShape? DefaultConvertReturnValue { get; set; } = null;
+
+			public override IShape? ConvertFrom(Shape? value, CultureInfo? culture) => value is RoundRectangle shape && ReferenceEquals(shape, DefaultPopupOptionsSettings.PopupOptionsDefaults.Shape)
+				? new RoundRectangle
+				{
+					CornerRadius = shape.CornerRadius,
+					StrokeThickness = shape.StrokeThickness,
+					Stroke = shape.Stroke
+				}
+				: value;
+		}
+
+		sealed partial class ShadowConverter : BaseConverterOneWay<Shadow?, Shadow?>
+		{
+			public override Shadow? DefaultConvertReturnValue { get; set; } = null;
+
+			public override Shadow? ConvertFrom(Shadow? value, CultureInfo? culture) => value is not null && ReferenceEquals(value, DefaultPopupOptionsSettings.PopupOptionsDefaults.Shadow)
+				? new Shadow
+				{
+					Brush = value.Brush,
+					Offset = value.Offset,
+					Radius = value.Radius,
+					Opacity = value.Opacity
+				}
+				: value;
 		}
 
 		sealed partial class HorizontalOptionsConverter : BaseConverterOneWay<LayoutOptions, LayoutOptions>
