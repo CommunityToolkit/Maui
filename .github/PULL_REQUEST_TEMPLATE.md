@@ -14,6 +14,7 @@
  ### Description of Change ###
 
  <!-- Describe your changes here. This only needs to be brief as the linked issues below will already cover the detailed changes. -->
+ <!-- Adding third-party sample assets? Follow https://github.com/CommunityToolkit/Maui/blob/main/CONTRIBUTING.md#third-party-assets-in-the-sample-app and include the licensing evidence and package check here. -->
 
  ### Linked Issues ###
  <!-- Provide links to issues here (#35 will link to issue number 35). Ensure that a GitHub issue was created for your bug/proposal and it has been approved/Championed. -->
