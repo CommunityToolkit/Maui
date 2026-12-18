@@ -11,10 +11,20 @@ from ensure_ci_always_tests_latest_operating_systems.data_types import SafeChang
 from ensure_ci_always_tests_latest_operating_systems.markers import PIN_FILES
 from ensure_ci_always_tests_latest_operating_systems.pinned_versions import read_pinned_versions
 from ensure_ci_always_tests_latest_operating_systems.runner_labels import build_runner_label_move
+from ensure_ci_always_tests_latest_operating_systems.version_numbers import (
+    format_workload_set_with_xcode, major, major_minor, parse_workload_set_with_xcode)
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
 NEWEST_ANDROID_API_LEVEL_SCRIPT = os.path.join(REPO_ROOT, '.github', 'scripts', 'newest-android-api-level.py')
 DEVICE_TESTS_FILE = os.path.join(REPO_ROOT, '.github', 'workflows', 'device-tests.yml')
+
+
+def read_the_real_pin_file_texts() -> dict:
+    texts = {}
+    for path in PIN_FILES:
+        with open(os.path.join(REPO_ROOT, *path.split('/')), encoding='utf-8', newline='') as file:
+            texts[path] = file.read()
+    return texts
 
 
 def newest_four_kb_level_by_the_trimmed_legs_script() -> str:
@@ -57,9 +67,7 @@ class LiveRepoFilesTests(unittest.TestCase):
         self.assertIn('CommunityToolkitSample_Xcode_Version', self.pinned.shared_env)
 
     def test_a_plan_without_changes_validates(self) -> None:
-        for path in PIN_FILES:
-            with open(os.path.join(REPO_ROOT, *path.split('/')), encoding='utf-8', newline='') as file:
-                text = file.read()
+        for path, text in read_the_real_pin_file_texts().items():
             self.assertEqual(editor.apply_changes(text, []), text)
             self.assertEqual(validator.validate_file_change(path, text, text), [])
 
@@ -78,10 +86,7 @@ class LiveRepoFilesTests(unittest.TestCase):
                          'removed, update this list so the change is deliberate.')
 
     def test_moving_every_movable_label_to_a_higher_one_validates(self) -> None:
-        texts = {}
-        for path in PIN_FILES:
-            with open(os.path.join(REPO_ROOT, *path.split('/')), encoding='utf-8', newline='') as file:
-                texts[path] = file.read()
+        texts = read_the_real_pin_file_texts()
         higher = {'ubuntu': 'ubuntu-98.04', 'windows': 'windows-2098'}
         changes = [build_runner_label_move(occurrence, higher[occurrence.label.split('-')[0]])
                    for occurrence in self.pinned.ubuntu_and_windows_label_occurrences if occurrence.is_movable]
@@ -90,18 +95,20 @@ class LiveRepoFilesTests(unittest.TestCase):
 
     def test_a_sample_pair_change_applied_to_the_real_files_validates(self) -> None:
         # Arrange
-        texts = {}
-        for path in PIN_FILES:
-            with open(os.path.join(REPO_ROOT, *path.split('/')), encoding='utf-8', newline='') as file:
-                texts[path] = file.read()
+        texts = read_the_real_pin_file_texts()
         shared_env_file = PIN_FILES[0]
         set_key = 'CommunityToolkitSample_WorkloadSet_Version'
         xcode_key = 'CommunityToolkitSample_Xcode_Version'
         sample_set = self.pinned.shared_env[set_key]
         sample_xcode = self.pinned.shared_env[xcode_key]
+        if parse_workload_set_with_xcode('%s with Xcode %s' % (sample_set.value, sample_xcode.value)) is None:
+            self.skipTest('The bot never moves a build pinned to a preview workload set; the yearly .NET major PR sets it by hand.')
+        newer_set = '%s.999' % major_minor(sample_set.value)
+        newer_xcode = '%d.98' % major(sample_xcode.value)
         pair_change = SafeChange(
             family='xcode', kind='set-workload-set-and-xcode', file=shared_env_file, line=sample_set.line,
-            old='%s with Xcode %s' % (sample_set.value, sample_xcode.value), new='11.0.999 with Xcode 27.98',
+            old=format_workload_set_with_xcode(sample_set.value, sample_xcode.value),
+            new=format_workload_set_with_xcode(newer_set, newer_xcode),
             inserted_lines=[], pin='env:%s' % set_key, description='', source='test')
 
         # Act
@@ -112,7 +119,7 @@ class LiveRepoFilesTests(unittest.TestCase):
         self.assertEqual(problems, [])
         changed_values = dict(line.split('=', 1) for line in changed_texts[shared_env_file].splitlines()
                               if line.startswith((set_key + '=', xcode_key + '=')))
-        self.assertEqual(changed_values, {set_key: '11.0.999', xcode_key: '27.98'})
+        self.assertEqual(changed_values, {set_key: newer_set, xcode_key: newer_xcode})
 
     def test_the_trimmed_legs_script_agrees_with_the_newest_four_kb_leg(self) -> None:
         newest = max((leg for leg in self.pinned.android_legs if leg.target == 'google_apis'), key=lambda leg: leg.level)
