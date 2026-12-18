@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using CommunityToolkit.Maui.Core;
 using CoreGraphics;
+using Foundation;
 using Microsoft.Maui.Platform;
 using UIKit;
 
@@ -11,18 +12,57 @@ sealed class PopoverPresenter : IPopoverPresenter
 	// UIKit never calls the completion of a transition that it drops, for example a dismissal requested while the presentation is still animating
 	static readonly TimeSpan transitionTimeout = TimeSpan.FromSeconds(2);
 
+	// UIKit draws the arrow, and Apple documents no size for it. The device tests measure it
+	static readonly PopoverArrow arrow = new(13, 0);
+
+	// UIKit resizes an animated popover for a change smaller than this, which is only measurement noise
+	const double minimumPreferredContentSizeChange = 0.5;
+
 	PopoverViewController? viewController;
 
 	// UIKit holds the delegate of a presentation controller weakly
 	PopoverPresentationDelegate? presentationDelegate;
 
+	WeakReference<Popover>? popoverReference;
+	WeakReference<View>? anchorReference;
+	Action? handleAnchorUnavailable;
+	readonly List<IDisposable> contentOffsetObservers = [];
+	bool isPreferredContentSizeUpdatePending;
+	bool didReportAnchorUnavailable;
+
 	internal UIViewController? ViewController => viewController;
 
-	public PopoverAnchorAvailability GetAnchorAvailability(View anchor) => PopoverAnchorAvailability.Available;
+	internal UIPopoverPresentationController? PresentationController => viewController?.PopoverPresentationController;
+
+	internal PopoverLayout? CurrentLayout { get; private set; }
+
+	public PopoverAnchorAvailability GetAnchorAvailability(View anchor)
+	{
+		if (anchor.Handler?.PlatformView is not UIView anchorView || anchorView.Window is not UIWindow platformWindow)
+		{
+			return PopoverAnchorAvailability.NotInWindow;
+		}
+
+		for (UIView? view = anchorView; view is not null; view = view.Superview)
+		{
+			if (view.Hidden)
+			{
+				return PopoverAnchorAvailability.Hidden;
+			}
+		}
+
+		if (anchorView.Bounds.Width <= 0 || anchorView.Bounds.Height <= 0)
+		{
+			return PopoverAnchorAvailability.NotLaidOut;
+		}
+
+		var visibleAnchor = GetVisibleAnchorRect(anchorView, platformWindow);
+		return visibleAnchor.Width <= 0 || visibleAnchor.Height <= 0 ? PopoverAnchorAvailability.OutsideWindow : PopoverAnchorAvailability.Available;
+	}
 
 	public async Task ShowAsync(PopoverPresentationRequest request)
 	{
-		var (popover, anchor, options, isRightToLeft, handleNativePopoverClosed, _) = request;
+		var (popover, anchor, options, isRightToLeft, handleNativePopoverClosed, handleAnchorUnavailable) = request;
 
 		var mauiContext = anchor.Handler?.MauiContext ?? throw new InvalidOperationException("The anchor has no handler.");
 		if (anchor.Handler?.PlatformView is not UIView anchorView || anchorView.Window is not UIWindow platformWindow)
@@ -31,36 +71,66 @@ sealed class PopoverPresenter : IPopoverPresenter
 		}
 
 		var presentingViewController = GetTopmostViewController(platformWindow);
-
 		var contentView = popover.ToPlatform(mauiContext);
-		var maximumSize = platformWindow.SafeAreaLayoutGuide.LayoutFrame.Size;
-		var contentSize = ((IView)popover).Measure(maximumSize.Width, maximumSize.Height);
 
 		var popoverViewController = new PopoverViewController(popover, contentView)
 		{
 			ModalPresentationStyle = UIModalPresentationStyle.Popover,
-			PreferredContentSize = new CGSize(Math.Min(contentSize.Width, maximumSize.Width), Math.Min(contentSize.Height, maximumSize.Height)),
 			ModalInPresentation = !options.CanBeDismissedByTappingOutsideOfPopover
 		};
 
-		var popoverDelegate = new PopoverPresentationDelegate(() =>
-		{
-			ReleaseViewController();
-			handleNativePopoverClosed(PopoverCloseReason.DismissedByUser);
-		});
+		var popoverDelegate = new PopoverPresentationDelegate(
+			options.CanBeDismissedByTappingOutsideOfPopover,
+			() =>
+			{
+				ReleaseViewController();
+				handleNativePopoverClosed(PopoverCloseReason.DismissedByUser);
+			},
+			CheckAnchor);
 
-		if (popoverViewController.PopoverPresentationController is UIPopoverPresentationController presentationController)
+		var presentationController = popoverViewController.PopoverPresentationController ?? throw new InvalidOperationException("UIKit created no popover presentation controller.");
+
+		var usableBounds = GetUsableBounds(platformWindow, presentationController);
+		var contentSize = ((IView)popover).Measure(usableBounds.Width, usableBounds.Height);
+		var layout = PopoverPlacementCalculator.CalculateLayout(GetVisibleAnchorRect(anchorView, platformWindow), contentSize, usableBounds, options.Placement, isRightToLeft, arrow);
+
+		CurrentLayout = layout;
+		popoverViewController.PreferredContentSize = new CGSize(layout.Bounds.Width, layout.Bounds.Height);
+
+		// SourceRect stays unset: since iOS 13.2 UIKit then follows the frame of the source view
+		presentationController.SourceView = anchorView;
+		presentationController.PermittedArrowDirections = options.Placement is PopoverPlacement.Default ? UIPopoverArrowDirection.Any : GetArrowDirection(layout.Side);
+		presentationController.Delegate = popoverDelegate;
+
+		if (popover.GetSolidBackgroundColor()?.ToPlatform() is UIColor backgroundColor)
 		{
-			presentationController.SourceView = anchorView;
-			presentationController.SourceRect = anchorView.Bounds;
-			presentationController.PermittedArrowDirections = GetArrowDirection(options.Placement, isRightToLeft);
-			presentationController.Delegate = popoverDelegate;
+			presentationController.BackgroundColor = backgroundColor;
 		}
 
 		viewController = popoverViewController;
 		presentationDelegate = popoverDelegate;
+		popoverReference = new WeakReference<Popover>(popover);
+		anchorReference = new WeakReference<View>(anchor);
+		this.handleAnchorUnavailable = handleAnchorUnavailable;
+		didReportAnchorUnavailable = false;
 
-		await WaitForTransitionAsync(completion => presentingViewController.PresentViewController(popoverViewController, true, completion), "presentation");
+		try
+		{
+			await WaitForTransitionAsync(completion => presentingViewController.PresentViewController(popoverViewController, true, completion), "presentation");
+		}
+		catch
+		{
+			ReleaseViewController();
+			throw;
+		}
+
+		if (!ReferenceEquals(viewController, popoverViewController))
+		{
+			return;
+		}
+
+		popover.MeasureInvalidated += OnPopoverMeasureInvalidated;
+		ObserveScrollingOfAnchor(anchorView);
 	}
 
 	public async Task HideAsync()
@@ -70,7 +140,9 @@ sealed class PopoverPresenter : IPopoverPresenter
 			return;
 		}
 
-		// A dismissal that the app starts does not call DidDismiss on the delegate, so handleDismissedByUser is not called
+		StopTracking();
+
+		// A dismissal that the app starts does not call DidDismiss on the delegate, so handleNativePopoverClosed is not called
 		if (popoverViewController.PresentingViewController is not null)
 		{
 			await WaitForTransitionAsync(completion => popoverViewController.DismissViewController(true, completion), "dismissal");
@@ -111,20 +183,142 @@ sealed class PopoverPresenter : IPopoverPresenter
 	}
 
 	// The arrow points from the popover to the anchor, so it is on the side of the popover that faces the anchor
-	static UIPopoverArrowDirection GetArrowDirection(PopoverPlacement placement, bool isRightToLeft) => placement switch
+	static UIPopoverArrowDirection GetArrowDirection(PopoverSide side) => side switch
 	{
-		PopoverPlacement.Top => UIPopoverArrowDirection.Down,
-		PopoverPlacement.Bottom => UIPopoverArrowDirection.Up,
-		PopoverPlacement.Leading => isRightToLeft ? UIPopoverArrowDirection.Left : UIPopoverArrowDirection.Right,
-		PopoverPlacement.Trailing => isRightToLeft ? UIPopoverArrowDirection.Right : UIPopoverArrowDirection.Left,
-		_ => UIPopoverArrowDirection.Any
+		PopoverSide.Top => UIPopoverArrowDirection.Down,
+		PopoverSide.Bottom => UIPopoverArrowDirection.Up,
+		PopoverSide.Left => UIPopoverArrowDirection.Right,
+		_ => UIPopoverArrowDirection.Left
 	};
+
+	static PopoverSide? GetSide(UIPopoverArrowDirection arrowDirection) => arrowDirection switch
+	{
+		UIPopoverArrowDirection.Up => PopoverSide.Bottom,
+		UIPopoverArrowDirection.Down => PopoverSide.Top,
+		UIPopoverArrowDirection.Left => PopoverSide.Right,
+		UIPopoverArrowDirection.Right => PopoverSide.Left,
+		_ => null
+	};
+
+	static Rect GetUsableBounds(UIWindow platformWindow, UIPopoverPresentationController presentationController)
+	{
+		var safeArea = platformWindow.SafeAreaLayoutGuide.LayoutFrame;
+		var margins = presentationController.PopoverLayoutMargins;
+		return new Rect(safeArea.X + margins.Left, safeArea.Y + margins.Top, Math.Max(0, safeArea.Width - margins.Left - margins.Right), Math.Max(0, safeArea.Height - margins.Top - margins.Bottom));
+	}
+
+	// The part of the anchor that is inside the window and not clipped by a scrolling parent, in window coordinates
+	static Rect GetVisibleAnchorRect(UIView anchorView, UIWindow platformWindow)
+	{
+		var visibleRect = anchorView.ConvertRectToView(anchorView.Bounds, null);
+
+		for (var superview = anchorView.Superview; superview is not null; superview = superview.Superview)
+		{
+			if (superview.ClipsToBounds)
+			{
+				visibleRect = CGRect.Intersect(visibleRect, superview.ConvertRectToView(superview.Bounds, null));
+			}
+		}
+
+		visibleRect = CGRect.Intersect(visibleRect, platformWindow.Bounds);
+		return visibleRect.IsNull() || visibleRect.Width <= 0 || visibleRect.Height <= 0 ? Rect.Zero : new Rect(visibleRect.X, visibleRect.Y, visibleRect.Width, visibleRect.Height);
+	}
+
+	void ObserveScrollingOfAnchor(UIView anchorView)
+	{
+		// Users can't scroll beneath a presented popover, so this catches programmatic scrolls, for example a chat list that scrolls itself
+		for (var superview = anchorView.Superview; superview is not null; superview = superview.Superview)
+		{
+			if (superview is UIScrollView scrollView)
+			{
+				contentOffsetObservers.Add(scrollView.AddObserver("contentOffset", NSKeyValueObservingOptions.New, _ => CheckAnchor()));
+			}
+		}
+	}
+
+	void CheckAnchor()
+	{
+		if (didReportAnchorUnavailable || anchorReference?.TryGetTarget(out var anchor) is not true)
+		{
+			return;
+		}
+
+		var availability = GetAnchorAvailability(anchor);
+		if (availability is PopoverAnchorAvailability.Available or PopoverAnchorAvailability.NotInWindow)
+		{
+			return;
+		}
+
+		didReportAnchorUnavailable = true;
+		handleAnchorUnavailable?.Invoke();
+	}
+
+	void OnPopoverMeasureInvalidated(object? sender, EventArgs e)
+	{
+		if (isPreferredContentSizeUpdatePending || sender is not Popover popover)
+		{
+			return;
+		}
+
+		isPreferredContentSizeUpdatePending = true;
+		popover.Dispatcher.Dispatch(UpdatePreferredContentSize);
+	}
+
+	void UpdatePreferredContentSize()
+	{
+		isPreferredContentSizeUpdatePending = false;
+
+		if (viewController is not PopoverViewController popoverViewController
+			|| popoverViewController.PopoverPresentationController is not UIPopoverPresentationController presentationController
+			|| popoverReference?.TryGetTarget(out var popover) is not true
+			|| anchorReference?.TryGetTarget(out var anchor) is not true
+			|| anchor.Handler?.PlatformView is not UIView anchorView
+			|| anchorView.Window is not UIWindow platformWindow
+			|| CurrentLayout is not PopoverLayout currentLayout)
+		{
+			return;
+		}
+
+		var side = GetSide(presentationController.ArrowDirection) ?? currentLayout.Side;
+		var usableBounds = GetUsableBounds(platformWindow, presentationController);
+		var contentSize = ((IView)popover).Measure(usableBounds.Width, usableBounds.Height);
+		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(side, GetVisibleAnchorRect(anchorView, platformWindow), contentSize, usableBounds, arrow);
+		CurrentLayout = layout;
+
+		var currentSize = popoverViewController.PreferredContentSize;
+		if (Math.Abs(currentSize.Width - layout.Bounds.Width) > minimumPreferredContentSizeChange || Math.Abs(currentSize.Height - layout.Bounds.Height) > minimumPreferredContentSizeChange)
+		{
+			popoverViewController.PreferredContentSize = new CGSize(layout.Bounds.Width, layout.Bounds.Height);
+		}
+	}
+
+	void StopTracking()
+	{
+		if (popoverReference?.TryGetTarget(out var popover) is true)
+		{
+			popover.MeasureInvalidated -= OnPopoverMeasureInvalidated;
+		}
+
+		foreach (var observer in contentOffsetObservers)
+		{
+			observer.Dispose();
+		}
+
+		contentOffsetObservers.Clear();
+	}
 
 	void ReleaseViewController()
 	{
+		StopTracking();
+
 		viewController?.RemoveContent();
 		viewController = null;
 		presentationDelegate = null;
+		popoverReference = null;
+		anchorReference = null;
+		handleAnchorUnavailable = null;
+		CurrentLayout = null;
+		isPreferredContentSizeUpdatePending = false;
 	}
 
 	sealed class PopoverViewController(Popover popover, UIView contentView) : UIViewController
@@ -165,14 +359,19 @@ sealed class PopoverPresenter : IPopoverPresenter
 		}
 	}
 
-	sealed class PopoverPresentationDelegate(Action handleDismissedByUser) : UIPopoverPresentationControllerDelegate
+	sealed class PopoverPresentationDelegate(bool canBeDismissedByUser, Action handleDismissedByUser, Action checkAnchor) : UIPopoverPresentationControllerDelegate
 	{
 		// Without this, a compact width (iPhone) presents the popover as a full-screen sheet
 		public override UIModalPresentationStyle GetAdaptivePresentationStyle(UIPresentationController forPresentationController) => UIModalPresentationStyle.None;
 
 		public override UIModalPresentationStyle GetAdaptivePresentationStyle(UIPresentationController controller, UITraitCollection traitCollection) => UIModalPresentationStyle.None;
 
+		public override bool ShouldDismiss(UIPresentationController presentationController) => canBeDismissedByUser;
+
 		// UIKit calls DidDismiss only when the user dismisses the popover
 		public override void DidDismiss(UIPresentationController presentationController) => handleDismissedByUser();
+
+		// UIKit calls this when the frame of the anchor changes, on rotation and for the keyboard
+		public override void WillRepositionPopover(UIPopoverPresentationController popoverPresentationController, ref CGRect targetRect, ref UIView inView) => checkAnchor();
 	}
 }
