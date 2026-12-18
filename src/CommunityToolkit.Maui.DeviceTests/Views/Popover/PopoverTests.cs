@@ -11,6 +11,7 @@ public partial class PopoverTests : PopupWindowHostTestBase
 {
 	const int nativeStateTimeout = 5000;
 	const int scenarioTimeout = 30000;
+	const string macCatalystPopoverPositionSkipReason = "Mac Catalyst shows a popover in its own NSPopover window (WWDC20 session 10143), and UIKit's window conversion leaves its frame in that window's coordinates, so it can't be compared with the anchor.";
 
 	[Fact]
 	public Task ShowAsyncShowsTheNativePopoverAndCloseAsyncHidesIt() => RunWithAnchorAsync(async (_, anchor) =>
@@ -385,16 +386,16 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		var bodyBounds = await GetLaidOutPopoverBoundsInWindowAsync(presenter);
 		var anchorBounds = GetAnchorBoundsInWindow(anchor);
 		var windowBounds = GetWindowBounds(anchor);
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 
 		// Assert
+		Assert.True(bodyBounds.Width >= 200 - tolerance, $"The popover {bodyBounds} was squeezed in width.");
+		Assert.True(bodyBounds.Height >= 100 - tolerance, $"The popover {bodyBounds} was squeezed in height.");
+		Skip.If(OperatingSystem.IsMacCatalyst(), macCatalystPopoverPositionSkipReason);
 		Assert.True(windowBounds.Inflate(tolerance, tolerance).Contains(bodyBounds), $"The popover {bodyBounds} is not inside the window {windowBounds}.");
 		var anchorWithoutTolerance = new Rect(anchorBounds.X + tolerance, anchorBounds.Y + tolerance, anchorBounds.Width - 2 * tolerance, anchorBounds.Height - 2 * tolerance);
 		Assert.False(bodyBounds.IntersectsWith(anchorWithoutTolerance), $"The popover {bodyBounds} covers the anchor {anchorBounds}.");
-		Assert.True(bodyBounds.Width >= 200 - tolerance, $"The popover {bodyBounds} was squeezed in width.");
-		Assert.True(bodyBounds.Height >= 100 - tolerance, $"The popover {bodyBounds} was squeezed in height.");
-
-		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
-		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	}, new LayoutOptions(horizontalAlignment, false), new LayoutOptions(verticalAlignment, false));
 
 	[Theory]
@@ -404,22 +405,27 @@ public partial class PopoverTests : PopupWindowHostTestBase
 	[InlineData(FlowDirection.LeftToRight, FlowDirection.RightToLeft, true, PopoverPlacement.Trailing)]
 	[InlineData(FlowDirection.LeftToRight, FlowDirection.LeftToRight, false, PopoverPlacement.Leading)]
 	[InlineData(FlowDirection.LeftToRight, FlowDirection.LeftToRight, false, PopoverPlacement.Trailing)]
-	public Task LeadingAndTrailingFollowTheReadingDirection(FlowDirection pageFlowDirection, FlowDirection anchorFlowDirection, bool isRightToLeft, PopoverPlacement placement) => RunWithAnchorAsync(async (_, anchor) =>
+	public async Task LeadingAndTrailingFollowTheReadingDirection(FlowDirection pageFlowDirection, FlowDirection anchorFlowDirection, bool isRightToLeft, PopoverPlacement placement)
 	{
-		// Arrange
-		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Red });
-		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
-		var expectedSide = (placement == PopoverPlacement.Leading) == isRightToLeft ? PopoverSide.Right : PopoverSide.Left;
+		Skip.If(OperatingSystem.IsMacCatalyst(), macCatalystPopoverPositionSkipReason);
 
-		// Act
-		var side = GetSideOfAnchor(await GetLaidOutPopoverBoundsInWindowAsync(getPresenter()), GetAnchorBoundsInWindow(anchor));
+		await RunWithAnchorAsync(async (_, anchor) =>
+		{
+			// Arrange
+			var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Red });
+			var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
+			var expectedSide = (placement == PopoverPlacement.Leading) == isRightToLeft ? PopoverSide.Right : PopoverSide.Left;
 
-		// Assert
-		Assert.Equal(expectedSide, side);
+			// Act
+			var side = GetSideOfAnchor(await GetLaidOutPopoverBoundsInWindowAsync(getPresenter()), GetAnchorBoundsInWindow(anchor));
 
-		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
-		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
-	}, pageFlowDirection: pageFlowDirection, anchorFlowDirection: anchorFlowDirection);
+			// Assert
+			Assert.Equal(expectedSide, side);
+
+			await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+			await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+		}, pageFlowDirection: pageFlowDirection, anchorFlowDirection: anchorFlowDirection);
+	}
 
 	[Fact]
 	public Task ContentThatGrowsWhileOpenGrowsThePopover() => RunWithAnchorAsync(async (_, anchor) =>

@@ -16,20 +16,13 @@ public partial class PopoverTests
 
 	static bool IsShown(object nativePopover) => nativePopover is UIViewController { PresentingViewController: not null };
 
+	// On Mac Catalyst the popover is in its own NSPopover window, and UIKit's window conversion doesn't map it into the anchor's window, so only its size is comparable there
 	static Rect GetNativePopoverBoundsInWindow(PopoverPresenter presenter)
 	{
 		var view = presenter.ViewController?.View ?? throw new InvalidOperationException("The native popover is not shown.");
-		var anchorWindow = presenter.PresentationController?.SourceView?.Window ?? throw new InvalidOperationException("The anchor is not in a window.");
 
 		// Since iOS 13 the view of a popover includes its arrow, and its safe area is the body
 		var bounds = view.ConvertRectToView(view.SafeAreaLayoutGuide.LayoutFrame, null);
-
-		// Mac Catalyst shows a popover in an NSPopover, which has its own window (WWDC20 session 10143)
-		if (view.Window is UIWindow popoverWindow && !ReferenceEquals(popoverWindow, anchorWindow))
-		{
-			bounds = popoverWindow.ConvertRectToWindow(bounds, anchorWindow);
-		}
-
 		return new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
 	}
 
@@ -78,11 +71,14 @@ public partial class PopoverTests
 
 		// Act
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
-
-		// Assert
 		var presenter = getPresenter();
 		var permittedArrowDirections = presenter.PresentationController?.PermittedArrowDirections;
+		var arrowDirection = presenter.PresentationController?.ArrowDirection;
 		var side = presenter.CurrentLayout?.Side ?? throw new InvalidOperationException("The presenter has no layout.");
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+
+		// Assert
 		var expectedArrowDirections = placement is PopoverPlacement.Default ? UIPopoverArrowDirection.Any : side switch
 		{
 			PopoverSide.Top => UIPopoverArrowDirection.Down,
@@ -93,11 +89,9 @@ public partial class PopoverTests
 		Assert.Equal(expectedArrowDirections, permittedArrowDirections);
 		if (placement is not PopoverPlacement.Default)
 		{
-			Assert.Equal(expectedArrowDirections, presenter.PresentationController?.ArrowDirection);
+			Skip.If(OperatingSystem.IsMacCatalyst(), "On Mac Catalyst, UIPopoverPresentationController.ArrowDirection reads Unknown once the popover has opened, so the arrow AppKit draws can't be checked.");
+			Assert.Equal(expectedArrowDirections, arrowDirection);
 		}
-
-		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
-		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	});
 
 	[Fact]
@@ -165,21 +159,26 @@ public partial class PopoverTests
 	[Theory]
 	[InlineData(PopoverPlacement.Top)]
 	[InlineData(PopoverPlacement.Bottom)]
-	public Task MeasureTheArrowLength(PopoverPlacement placement) => RunWithAnchorAsync(async (_, anchor) =>
+	public async Task MeasureTheArrowLength(PopoverPlacement placement)
 	{
-		// Arrange
-		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 60 });
+		Skip.If(OperatingSystem.IsMacCatalyst(), macCatalystPopoverPositionSkipReason);
 
-		// Act
-		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
+		await RunWithAnchorAsync(async (_, anchor) =>
+		{
+			// Arrange
+			var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 60 });
 
-		// Assert
-		var popoverBounds = GetNativePopoverBoundsInWindow(getPresenter());
-		var anchorBounds = GetAnchorBoundsInWindow(anchor);
-		var distance = placement is PopoverPlacement.Bottom ? popoverBounds.Top - anchorBounds.Bottom : anchorBounds.Top - popoverBounds.Bottom;
-		Assert.Equal(arrowLength, distance, tolerance: 2.0);
+			// Act
+			var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
 
-		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
-		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
-	});
+			// Assert
+			var popoverBounds = GetNativePopoverBoundsInWindow(getPresenter());
+			var anchorBounds = GetAnchorBoundsInWindow(anchor);
+			var distance = placement is PopoverPlacement.Bottom ? popoverBounds.Top - anchorBounds.Bottom : anchorBounds.Top - popoverBounds.Bottom;
+			Assert.Equal(arrowLength, distance, tolerance: 2.0);
+
+			await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+			await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+		});
+	}
 }
