@@ -110,14 +110,13 @@ public partial class PopoverTests
 		{
 			var result = await WaitForStepAsync(showTask, "ShowAsync after the resize");
 			Assert.NotEqual(PopoverCloseReason.AnchorUnavailable, result.CloseReason);
-			Skip.If(true, $"WinUI closed the flyout when the window was resized ({result.CloseReason}).");
+			throw new SkipException($"WinUI closed the flyout when the window was resized ({result.CloseReason}).");
 		}
 
 		await WaitUntilTheFlyoutStopsMovingAsync(getPresenter());
 		var windowBounds = GetWindowBounds(anchor);
 		var flyoutBounds = GetNativePopoverBoundsInWindow(getPresenter());
-		Assert.True(flyoutBounds.Left >= windowBounds.Left - 1 && flyoutBounds.Top >= windowBounds.Top - 1
-			&& flyoutBounds.Right <= windowBounds.Right + 1 && flyoutBounds.Bottom <= windowBounds.Bottom + 1,
+		Assert.True(IsInside(flyoutBounds, windowBounds),
 			$"The flyout {flyoutBounds} is not inside the window {windowBounds}.");
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
@@ -137,16 +136,27 @@ public partial class PopoverTests
 		window.Width = windowBoundsBeforeResize.Width - 300;
 		window.Height = windowBoundsBeforeResize.Height - 300;
 		await AssertionExtensions.AssertEventually(
-			() => GetWindowBounds(anchor).Width < windowBoundsBeforeResize.Width && GetWindowBounds(anchor).Contains(GetAnchorBoundsInWindow(anchor)),
+			() => GetWindowBounds(anchor).Width < windowBoundsBeforeResize.Width && IsInside(GetAnchorBoundsInWindow(anchor), GetWindowBounds(anchor)),
 			nativeStateTimeout,
 			message: "The window was not resized and laid out.");
 
 		// Assert
+		if (!popover.IsOpen)
+		{
+			var dismissedResult = await WaitForStepAsync(showTask, "ShowAsync after the resize");
+			Assert.NotEqual(PopoverCloseReason.AnchorUnavailable, dismissedResult.CloseReason);
+			throw new SkipException($"WinUI closed the flyout when the window was resized ({dismissedResult.CloseReason}).");
+		}
+
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		var result = await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
-		Skip.If(result.CloseReason is PopoverCloseReason.DismissedByUser, "WinUI closed the flyout when the window was resized.");
 		Assert.Equal(PopoverCloseReason.ClosedByApp, result.CloseReason);
 	}, horizontalOptions: LayoutOptions.End, verticalOptions: LayoutOptions.End);
+
+	// Layout rounding and single-precision transforms put an edge that touches the window up to a fraction of a DIP outside it
+	static bool IsInside(Rect bounds, Rect windowBounds) =>
+		bounds.Left >= windowBounds.Left - 1 && bounds.Top >= windowBounds.Top - 1
+		&& bounds.Right <= windowBounds.Right + 1 && bounds.Bottom <= windowBounds.Bottom + 1;
 
 	static bool IsNativePopoverShown(PopoverPresenter presenter) => presenter.NativeFlyout?.IsOpen is true;
 
