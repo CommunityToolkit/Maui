@@ -2,7 +2,6 @@ using CommunityToolkit.Maui.Core;
 
 namespace CommunityToolkit.Maui.Views;
 
-// The physical side of the anchor where the popover body sits
 enum PopoverSide
 {
 	Top,
@@ -11,13 +10,12 @@ enum PopoverSide
 	Right
 }
 
-// Length: how far the arrow sticks out toward the anchor. MinimumOffset: corner radius plus half the arrow base
+// MinimumOffset keeps the arrow clear of the rounded corner: corner radius plus half the arrow base
 readonly record struct PopoverArrow(double Length, double MinimumOffset);
 
-// Bounds: the body without the arrow. ArrowOffset: from Bounds.Left (Top and Bottom) or Bounds.Top (Left and Right) to the centre line of the arrow
+// ArrowOffset is measured from Bounds.Left (Top and Bottom) or Bounds.Top (Left and Right) to the centre line of the arrow
 readonly record struct PopoverLayout(PopoverSide Side, Rect Bounds, double ArrowOffset);
 
-// Platforms without a native anchored placement (Android) and the arrow-aware Apple presentation position the popover with this. All values are in DIPs, in the coordinates of the window
 static class PopoverPlacementCalculator
 {
 	public static PopoverLayout CalculateLayout(Rect anchorBounds, Size contentSize, Rect usableBounds, PopoverPlacement requestedPlacement, bool isRightToLeft, PopoverArrow arrow)
@@ -85,7 +83,6 @@ static class PopoverPlacementCalculator
 		};
 	}
 
-	// The part of the anchor inside the usable area, or an edge segment of it when the anchor is outside
 	static Rect GetVisibleAnchor(Rect anchorBounds, Rect usableBounds) => Rect.FromLTRB(
 		Clamp(anchorBounds.Left, usableBounds.Left, usableBounds.Right),
 		Clamp(anchorBounds.Top, usableBounds.Top, usableBounds.Bottom),

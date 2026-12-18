@@ -377,7 +377,7 @@ public class PopoverAnchorTests : BasePopoverTest
 	[Fact]
 	public void PopoverAnchorUnavailableException_IsAnInvalidPopoverOperationException()
 	{
-		// Arrange & Act
+		// Act
 		var exception = new PopoverAnchorUnavailableException("message");
 
 		// Assert

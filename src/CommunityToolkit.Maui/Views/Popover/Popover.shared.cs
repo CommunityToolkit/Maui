@@ -44,7 +44,7 @@ public partial class Popover : ContentView
 	public event EventHandler<IPopoverResult>? Closed;
 
 	/// <summary>
-	/// Gets a value indicating whether the <see cref="Popover"/> is open: <see langword="true"/> from the call to <see cref="ShowAsync(View, PopoverOptions?, CancellationToken)"/> or <see cref="TryShowAsync(View, PopoverOptions?, CancellationToken)"/> until <see cref="Closed"/> is raised, or until the show fails, including while it appears and while it closes.
+	/// Gets a value indicating whether the <see cref="Popover"/> is open: <see langword="true"/> from the call to <see cref="ShowAsync(View, PopoverOptions?, CancellationToken)"/> or <see cref="TryShowAsync(View, PopoverOptions?, CancellationToken)"/> until <see cref="Closed"/> is raised, or until the show fails, including while it appears and while it closes. Raises <see cref="BindableObject.PropertyChanged"/> when it changes, so it can be the source of a binding.
 	/// </summary>
 	public bool IsOpen => presentation is not null;
 
@@ -61,7 +61,7 @@ public partial class Popover : ContentView
 	/// <remarks>
 	/// The returned <see cref="Task"/> faults with <see cref="PopoverAnchorUnavailableException"/> when the anchor can't be used,
 	/// <see cref="InvalidPopoverOperationException"/> when the popover is already open, has a parent, or another popover is open in that window,
-	/// <see cref="OperationCanceledException"/> when <paramref name="token"/> is canceled, and <see cref="PlatformNotSupportedException"/> on platforms without a native popover.
+	/// <see cref="OperationCanceledException"/> when <paramref name="token"/> is canceled, <see cref="PlatformNotSupportedException"/> on platforms without a native popover, and with the platform's exception when the native popover can't be shown.
 	/// </remarks>
 	public Task<IPopoverResult> ShowAsync(View anchor, PopoverOptions? options = null, CancellationToken token = default)
 	{
@@ -209,6 +209,9 @@ public partial class Popover : ContentView
 		{
 			// The anchor gives the popover its BindingContext, resources and styles, as a parent in a layout would
 			anchor.AddLogicalChild(this);
+
+			// Raised once the window and the anchor are taken, inside this try, so a handler that throws or closes the popover leaves nothing taken
+			OnPropertyChanged(nameof(IsOpen));
 
 			// An app handler raised by AddLogicalChild can close the popover before the presenter starts, and a closed popover must not be watched
 			if (ReferenceEquals(presentation, current))
@@ -400,17 +403,16 @@ public partial class Popover : ContentView
 		}
 
 		var result = CreateResult(closeReason, closeReason is PopoverCloseReason.ClosedByApp ? current.CloseResult : null);
-		ReleaseAnchorAndWindow(current);
-
-		// Ends the wait without an error: the show finds the popover released and awaits this result, so it doesn't matter when its continuation runs
-		current.FirstArrangeSource?.TrySetResult();
 
 		try
 		{
+			ReleaseAnchorAndWindow(current);
 			Closed?.Invoke(this, result);
 		}
 		finally
 		{
+			// Ends the wait without an error: the show finds the popover released and awaits this result, so it doesn't matter when its continuation runs
+			current.FirstArrangeSource?.TrySetResult();
 			current.ClosedSource.TrySetResult(result);
 		}
 	}
@@ -440,6 +442,9 @@ public partial class Popover : ContentView
 		this.DisconnectHandlers();
 
 		current.Anchor.RemoveLogicalChild(this);
+
+		// Raised once everything is released, so a handler can show this or another popover in the window again
+		OnPropertyChanged(nameof(IsOpen));
 	}
 
 	void OnAnchorUnloaded(object? sender, EventArgs e)
@@ -546,7 +551,7 @@ public partial class Popover<T> : Popover
 	/// <remarks>
 	/// The returned <see cref="Task"/> faults with <see cref="PopoverAnchorUnavailableException"/> when the anchor can't be used,
 	/// <see cref="InvalidPopoverOperationException"/> when the popover is already open, has a parent, or another popover is open in that window,
-	/// <see cref="OperationCanceledException"/> when <paramref name="token"/> is canceled, and <see cref="PlatformNotSupportedException"/> on platforms without a native popover.
+	/// <see cref="OperationCanceledException"/> when <paramref name="token"/> is canceled, <see cref="PlatformNotSupportedException"/> on platforms without a native popover, and with the platform's exception when the native popover can't be shown.
 	/// </remarks>
 	public new Task<IPopoverResult<T>> ShowAsync(View anchor, PopoverOptions? options = null, CancellationToken token = default)
 	{
