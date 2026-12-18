@@ -106,4 +106,31 @@ public class PopoverResultTests : BaseViewTest
 		// Act & Assert
 		popover.GetSolidBackgroundColor().Should().BeNull();
 	}
+
+	[Fact]
+	public void ToString_DismissedPopoverResultOfNonNullableType_DoesNotThrow()
+	{
+		// Arrange
+		var result = new PopoverResult<bool>(PopoverCloseReason.DismissedByUser, default);
+
+		// Act
+		var text = result.ToString();
+
+		// Assert
+		text.Should().Contain("CloseReason = DismissedByUser");
+		text.Should().Contain("Result = (none)");
+	}
+
+	[Fact]
+	public void ToString_PopoverResultClosedByApp_ContainsTheResult()
+	{
+		// Arrange
+		var result = new PopoverResult<bool>(PopoverCloseReason.ClosedByApp, true);
+
+		// Act
+		var text = result.ToString();
+
+		// Assert
+		text.Should().Contain("Result = True");
+	}
 }

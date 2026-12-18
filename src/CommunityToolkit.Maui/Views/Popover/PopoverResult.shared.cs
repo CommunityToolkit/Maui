@@ -1,3 +1,4 @@
+using System.Text;
 using CommunityToolkit.Maui.Core;
 
 namespace CommunityToolkit.Maui.Views;
@@ -17,6 +18,24 @@ sealed record PopoverResult<T> : PopoverResult, IPopoverResult<T>
 	public T? Result => WasDismissedByTappingOutsideOfPopover && default(T) is not null
 		? throw new PopoverResultException($"{nameof(Result)} has no value because the popover closed with {nameof(CloseReason)} {CloseReason}, and {typeof(T)} cannot be null. Check {nameof(WasDismissedByTappingOutsideOfPopover)} before reading {nameof(Result)}.")
 		: result;
+
+	// The generated ToString would read Result, which throws for a dismissed popover whose T can't be null
+	protected override bool PrintMembers(StringBuilder builder)
+	{
+		base.PrintMembers(builder);
+		builder.Append(", Result = ");
+
+		if (WasDismissedByTappingOutsideOfPopover && default(T) is not null)
+		{
+			builder.Append("(none)");
+		}
+		else
+		{
+			builder.Append(result);
+		}
+
+		return true;
+	}
 }
 
 sealed class PopoverResultException(string message) : InvalidCastException(message);

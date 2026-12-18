@@ -144,6 +144,118 @@ public class PopoverAnchorTests : BasePopoverTest
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_CloseAsyncWhileWaitingForTheArrange_CompletesWithClosedByAppWithoutShowing()
+	{
+		// Arrange
+		var presenter = new FakePopoverPresenter();
+		var popover = CreatePopover(presenter);
+		var unarrangedAnchor = new Button();
+		Window.Page = new ContentPage { Content = unarrangedAnchor };
+		var closedCount = 0;
+		var openedCount = 0;
+		popover.Closed += (_, _) => closedCount++;
+		popover.Opened += (_, _) => openedCount++;
+		var showTask = popover.ShowAsync(unarrangedAnchor, token: TestContext.Current.CancellationToken);
+
+		// Act
+		await popover.CloseAsync(TestContext.Current.CancellationToken);
+		var result = await showTask;
+
+		// Assert
+		result.CloseReason.Should().Be(PopoverCloseReason.ClosedByApp);
+		closedCount.Should().Be(1);
+		openedCount.Should().Be(0);
+		presenter.ShowCount.Should().Be(0);
+		presenter.HideCount.Should().Be(0);
+		popover.IsOpen.Should().BeFalse();
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_WindowDestroyedWhileWaitingForTheArrange_CompletesWithWindowDestroyed()
+	{
+		// Arrange
+		var presenter = new FakePopoverPresenter();
+		var popover = CreatePopover(presenter);
+		var unarrangedAnchor = new Button();
+		Window.Page = new ContentPage { Content = unarrangedAnchor };
+		var showTask = popover.ShowAsync(unarrangedAnchor, token: TestContext.Current.CancellationToken);
+
+		// Act
+		((IWindow)Window).Destroying();
+		var result = await showTask;
+
+		// Assert
+		result.CloseReason.Should().Be(PopoverCloseReason.WindowDestroyed);
+		presenter.ShowCount.Should().Be(0);
+		popover.IsOpen.Should().BeFalse();
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_CloseAsyncBetweenTheArrangeAndTheContinuation_DoesNotShow()
+	{
+		// Arrange
+		var presenter = new FakePopoverPresenter();
+		var popover = CreatePopover(presenter);
+		var unarrangedAnchor = new Button();
+		Window.Page = new ContentPage { Content = unarrangedAnchor };
+		var uiThread = new QueueingSynchronizationContext();
+		var previousContext = SynchronizationContext.Current;
+		Task<IPopoverResult> showTask;
+		Task closeTask;
+
+		// Act
+		SynchronizationContext.SetSynchronizationContext(uiThread);
+		try
+		{
+			showTask = popover.ShowAsync(unarrangedAnchor, token: TestContext.Current.CancellationToken);
+			unarrangedAnchor.Arrange(new Rect(0, 0, 100, 40));
+			closeTask = popover.CloseAsync(TestContext.Current.CancellationToken);
+			uiThread.RunQueuedPosts();
+		}
+		finally
+		{
+			SynchronizationContext.SetSynchronizationContext(previousContext);
+		}
+
+		await closeTask;
+		var result = await showTask;
+
+		// Assert
+		result.CloseReason.Should().Be(PopoverCloseReason.ClosedByApp);
+		presenter.ShowCount.Should().Be(0);
+		presenter.HideCount.Should().Be(0);
+		popover.IsOpen.Should().BeFalse();
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_AnchorHiddenWhileWaitingForTheArrange_FaultsAndReleasesTheWindow()
+	{
+		// Arrange
+		var presenter = new FakePopoverPresenter();
+		var popover = CreatePopover(presenter);
+		var unarrangedAnchor = new Button();
+		Window.Page = new ContentPage { Content = unarrangedAnchor };
+		var showTask = popover.ShowAsync(unarrangedAnchor, token: TestContext.Current.CancellationToken);
+
+		// Act
+		unarrangedAnchor.IsVisible = false;
+		var exception = await Assert.ThrowsAsync<PopoverAnchorUnavailableException>(() => showTask);
+
+		// Assert
+		exception.Message.Should().Be("The anchor or one of its parents is hidden.");
+		presenter.ShowCount.Should().Be(0);
+		popover.IsOpen.Should().BeFalse();
+
+		unarrangedAnchor.IsVisible = true;
+		unarrangedAnchor.Arrange(new Rect(0, 0, 100, 40));
+		var nextPopover = CreatePopover(new FakePopoverPresenter());
+		var nextShowTask = nextPopover.ShowAsync(unarrangedAnchor, token: TestContext.Current.CancellationToken);
+		nextPopover.IsOpen.Should().BeTrue();
+		await nextPopover.CloseAsync(TestContext.Current.CancellationToken);
+		await nextShowTask;
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task ShowAsync_AnchorWithZeroOpacity_Shows()
 	{
 		// Arrange
@@ -314,5 +426,20 @@ public class PopoverAnchorTests : BasePopoverTest
 		// Assert
 		presenter.HideCount.Should().Be(1);
 		popover.IsOpen.Should().BeFalse();
+	}
+
+	sealed class QueueingSynchronizationContext : SynchronizationContext
+	{
+		readonly Queue<(SendOrPostCallback Callback, object? State)> queuedPosts = new();
+
+		public override void Post(SendOrPostCallback callback, object? state) => queuedPosts.Enqueue((callback, state));
+
+		public void RunQueuedPosts()
+		{
+			while (queuedPosts.TryDequeue(out var post))
+			{
+				post.Callback(post.State);
+			}
+		}
 	}
 }
