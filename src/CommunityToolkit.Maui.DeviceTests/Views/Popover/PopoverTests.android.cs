@@ -68,6 +68,7 @@ public partial class PopoverTests
 			_ => PopoverSide.Bottom
 		};
 		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 60 });
+		popover.BackgroundColor = Colors.Red;
 
 		// Act
 		await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
@@ -75,6 +76,7 @@ public partial class PopoverTests
 		var chrome = GetChrome(presenter);
 		var layout = GetLayout(presenter);
 		var arrowLength = chrome.ArrowLength;
+		var drawnArrowCenter = GetDrawnArrowCenter(chrome);
 		var context = chrome.Context ?? throw new InvalidOperationException("The chrome has no context.");
 
 		// Assert
@@ -86,6 +88,7 @@ public partial class PopoverTests
 		Assert.Equal(expectedSide is PopoverSide.Top ? arrowLength : 0, chrome.PaddingBottom);
 		Assert.InRange(chrome.Width - chrome.PaddingLeft - chrome.PaddingRight, context.ToPixels(layout.Bounds.Width) - 1, context.ToPixels(layout.Bounds.Width) + 1);
 		Assert.InRange(chrome.Height - chrome.PaddingTop - chrome.PaddingBottom, context.ToPixels(layout.Bounds.Height) - 1, context.ToPixels(layout.Bounds.Height) + 1);
+		Assert.NotNull(drawnArrowCenter);
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 	});
@@ -93,10 +96,11 @@ public partial class PopoverTests
 	[Theory]
 	[InlineData(PopoverPlacement.Bottom)]
 	[InlineData(PopoverPlacement.Leading)]
-	public Task TheArrowPointsAtTheAnchorCentre(PopoverPlacement placement) => RunWithAnchorAsync(async (_, anchor) =>
+	public Task TheArrowPointsAtTheAnchorCenter(PopoverPlacement placement) => RunWithAnchorAsync(async (_, anchor) =>
 	{
 		// Arrange
 		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 60 });
+		popover.BackgroundColor = Colors.Red;
 
 		// Act
 		await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
@@ -105,15 +109,16 @@ public partial class PopoverTests
 		var anchorView = presenter.AnchorPlatformView ?? throw new InvalidOperationException("The popover has no anchor view.");
 		var chromeLocation = GetLocationOnScreen(chrome);
 		var anchorLocation = GetLocationOnScreen(anchorView);
+		var drawnArrowCenter = GetDrawnArrowCenter(chrome) ?? throw new InvalidOperationException("The chrome drew no arrow.");
 
 		// Assert
 		if (chrome.ArrowSide is PopoverSide.Top or PopoverSide.Bottom)
 		{
-			Assert.InRange(chromeLocation[0] + chrome.PaddingLeft + chrome.ArrowOffset, anchorLocation[0] + (anchorView.Width / 2.0) - 2, anchorLocation[0] + (anchorView.Width / 2.0) + 2);
+			Assert.InRange(chromeLocation[0] + drawnArrowCenter, anchorLocation[0] + (anchorView.Width / 2.0) - 2, anchorLocation[0] + (anchorView.Width / 2.0) + 2);
 		}
 		else
 		{
-			Assert.InRange(chromeLocation[1] + chrome.PaddingTop + chrome.ArrowOffset, anchorLocation[1] + (anchorView.Height / 2.0) - 2, anchorLocation[1] + (anchorView.Height / 2.0) + 2);
+			Assert.InRange(chromeLocation[1] + drawnArrowCenter, anchorLocation[1] + (anchorView.Height / 2.0) - 2, anchorLocation[1] + (anchorView.Height / 2.0) + 2);
 		}
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
@@ -161,6 +166,37 @@ public partial class PopoverTests
 		Assert.False(popover.IsOpen);
 	});
 
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public Task EscapeDismissesThePopoverOnlyWhenAllowed(bool canBeDismissed) => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(33), "Android's PopupWindow handles Escape like Back from Android 13 (API 33).");
+		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { CanBeDismissedByTappingOutsideOfPopover = canBeDismissed });
+		var presenter = getPresenter();
+
+		// Act
+		PressKey(presenter, Keycode.Escape);
+
+		// Assert
+		if (canBeDismissed)
+		{
+			var result = await WaitForStepAsync(showTask, "ShowAsync after Escape");
+			Assert.Equal(PopoverCloseReason.DismissedByUser, result.CloseReason);
+			Assert.False(popover.IsOpen);
+		}
+		else
+		{
+			Assert.True(IsNativePopoverShown(presenter));
+			Assert.True(popover.IsOpen);
+
+			await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+			await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+		}
+	});
+
 	[Fact]
 	public Task BackButtonDoesNothingWhenNotAllowed() => RunWithAnchorAsync(async (_, anchor) =>
 	{
@@ -186,6 +222,7 @@ public partial class PopoverTests
 	{
 		// Arrange
 		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 60 });
+		popover.BackgroundColor = Colors.Red;
 		await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
 		var presenter = getPresenter();
 		var chrome = GetChrome(presenter);
@@ -198,9 +235,9 @@ public partial class PopoverTests
 		// Assert
 		var anchorView = presenter.AnchorPlatformView ?? throw new InvalidOperationException("The popover has no anchor view.");
 		await AssertionExtensions.AssertEventually(
-			() => Math.Abs(GetLocationOnScreen(chrome)[0] + chrome.PaddingLeft + chrome.ArrowOffset - (GetLocationOnScreen(anchorView)[0] + (anchorView.Width / 2.0))) <= 2,
+			() => GetDrawnArrowCenter(chrome) is double drawnArrowCenter && Math.Abs(GetLocationOnScreen(chrome)[0] + drawnArrowCenter - (GetLocationOnScreen(anchorView)[0] + (anchorView.Width / 2.0))) <= 2,
 			nativeStateTimeout,
-			message: "The arrow does not point at the centre of the moved anchor.");
+			message: "The arrow does not point at the center of the moved anchor.");
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 	}, verticalOptions: LayoutOptions.Start);
@@ -329,11 +366,45 @@ public partial class PopoverTests
 
 	static PopoverLayout GetLayout(PopoverPresenter presenter) => presenter.CurrentLayout ?? throw new InvalidOperationException("The popover has no layout.");
 
-	static bool PressBack(PopoverPresenter presenter)
+	static bool PressBack(PopoverPresenter presenter) => PressKey(presenter, Keycode.Back);
+
+	static bool PressKey(PopoverPresenter presenter, Keycode keycode)
 	{
 		var rootView = presenter.NativePopupWindow?.ContentView?.RootView ?? throw new InvalidOperationException("The popover has no window.");
-		rootView.DispatchKeyEvent(new KeyEvent(KeyEventActions.Down, Keycode.Back));
-		return rootView.DispatchKeyEvent(new KeyEvent(KeyEventActions.Up, Keycode.Back));
+		rootView.DispatchKeyEvent(new KeyEvent(KeyEventActions.Down, keycode));
+		return rootView.DispatchKeyEvent(new KeyEvent(KeyEventActions.Up, keycode));
+	}
+
+	// Reads the pixels the chrome really draws, so a wrong arrow path fails even when the values passed to the chrome are right
+	static double? GetDrawnArrowCenter(PopoverChromeLayout chrome)
+	{
+		using var bitmap = ABitmap.CreateBitmap(chrome.Width, chrome.Height, ABitmap.Config.Argb8888!) ?? throw new InvalidOperationException("The bitmap could not be created.");
+		using var canvas = new ACanvas(bitmap);
+		chrome.Draw(canvas);
+
+		var isArrowOnHorizontalEdge = chrome.ArrowSide is PopoverSide.Top or PopoverSide.Bottom;
+		var lineLength = isArrowOnHorizontalEdge ? chrome.Width : chrome.Height;
+		var halfwayThroughTheArrow = chrome.ArrowSide switch
+		{
+			PopoverSide.Bottom => chrome.PaddingTop / 2,
+			PopoverSide.Top => chrome.Height - (chrome.PaddingBottom / 2),
+			PopoverSide.Right => chrome.PaddingLeft / 2,
+			_ => chrome.Width - (chrome.PaddingRight / 2)
+		};
+
+		var firstDrawnPixel = -1;
+		var lastDrawnPixel = -1;
+		for (var position = 0; position < lineLength; position++)
+		{
+			var pixel = isArrowOnHorizontalEdge ? bitmap.GetPixel(position, halfwayThroughTheArrow) : bitmap.GetPixel(halfwayThroughTheArrow, position);
+			if (AColor.GetAlphaComponent(pixel) > 0)
+			{
+				firstDrawnPixel = firstDrawnPixel < 0 ? position : firstDrawnPixel;
+				lastDrawnPixel = position;
+			}
+		}
+
+		return firstDrawnPixel < 0 ? null : (firstDrawnPixel + lastDrawnPixel + 1) / 2.0;
 	}
 
 	// The ContentPage is attached to the activity the way a hosted Shell is, so the anchor has a platform view in a window
