@@ -72,6 +72,15 @@ sealed class PopoverPresenter : IPopoverPresenter
 			throw new InvalidOperationException("The anchor is not in a window.");
 		}
 
+		await WaitForRunningTransitionAsync(anchorView, platformWindow);
+
+		// The anchor's page can leave during the transition, for example a modal page that is popped right after it was pushed
+		var availability = GetAnchorAvailability(anchor);
+		if (availability is not PopoverAnchorAvailability.Available)
+		{
+			throw availability.CreateException();
+		}
+
 		var presentingViewController = GetTopmostViewController(platformWindow);
 		var contentView = popover.ToPlatform(mauiContext);
 
@@ -170,6 +179,51 @@ sealed class PopoverPresenter : IPopoverPresenter
 		}
 
 		return topmostViewController;
+	}
+
+	// UIKit drops a presentation that starts while another presentation or dismissal animates ("Attempt to present ... while a presentation is in progress"),
+	// for example when the Loaded event of the anchor runs during an animated PushModalAsync. .NET MAUI's alerts wait the same way (dotnet/maui#41192)
+	static Task WaitForRunningTransitionAsync(UIView anchorView, UIWindow platformWindow)
+	{
+		var coordinator = GetRunningTransitionCoordinator(anchorView, platformWindow);
+		if (coordinator is null)
+		{
+			return Task.CompletedTask;
+		}
+
+		return WaitForTransitionAsync(completion =>
+		{
+			// UIKit can call the completion even when it doesn't queue the animation; the second call does nothing
+			if (!coordinator.AnimateAlongsideTransition(static _ => { }, _ => completion()))
+			{
+				completion();
+			}
+		}, "page transition");
+	}
+
+	// The anchor's view controller also covers a page that is still sliding in after PushAsync: UIKit checks its ancestors, up to the navigation controller
+	static IUIViewControllerTransitionCoordinator? GetRunningTransitionCoordinator(UIView anchorView, UIWindow platformWindow)
+	{
+		var topmostCoordinator = GetTopmostViewController(platformWindow).GetTransitionCoordinator();
+		if (topmostCoordinator is not null)
+		{
+			return topmostCoordinator;
+		}
+
+		return GetViewControllerOf(anchorView)?.GetTransitionCoordinator();
+	}
+
+	static UIViewController? GetViewControllerOf(UIView view)
+	{
+		for (UIResponder? responder = view; responder is not null; responder = responder.NextResponder)
+		{
+			if (responder is UIViewController viewController)
+			{
+				return viewController;
+			}
+		}
+
+		return null;
 	}
 
 	static async Task WaitForTransitionAsync(Action<Action> startTransition, string transitionName)
