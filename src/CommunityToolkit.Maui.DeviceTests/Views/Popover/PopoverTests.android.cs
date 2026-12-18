@@ -427,7 +427,7 @@ public partial class PopoverTests
 			var popoverBottomBeforeTheKeyboard = GetLocationOnScreen(chrome)[1] + chrome.Height;
 
 			// Act
-			Assert.True(await entry.ShowKeyboardAsync(), "ShowKeyboardAsync returned false.");
+			Skip.IfNot(await SoftKeyboardHelpers.TryShowAsync(entry), $"This runner's input method never served the popover's Entry within {SoftKeyboardHelpers.Timeout} ms, so the soft keyboard could not show for it (ShowKeyboardAsync kept returning false).");
 			Assert.True(
 				await frame.WaitUntilTheKeyboardShowsSteadilyAsync(SoftKeyboardHelpers.Timeout),
 				$"The anchor's window does not report the soft keyboard of the popover's Entry ({frame}); the popover's window insets {(SoftKeyboardHelpers.InsetsShowKeyboard(chrome) ? "show" : "do not show")} it.");
