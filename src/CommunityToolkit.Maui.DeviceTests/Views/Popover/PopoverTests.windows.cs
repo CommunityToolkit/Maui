@@ -127,7 +127,7 @@ public partial class PopoverTests
 	public Task WindowShrinkWithTheAnchorAtTheBottomRightKeepsThePopoverOpen() => RunWithAnchorAsync(async (_, anchor) =>
 	{
 		// Arrange
-		var popover = CreatePopover(out _, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Red });
+		var popover = CreatePopover(out var _, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Red });
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
 		var window = anchor.Window ?? throw new InvalidOperationException("The anchor has no window.");
 		var windowBoundsBeforeResize = GetWindowBounds(anchor);
