@@ -16,7 +16,13 @@ public partial class PopoverTests
 	{
 		var view = presenter.ViewController?.View ?? throw new InvalidOperationException("The native popover is not shown.");
 		// Since iOS 13 the view of a popover includes its arrow, and its safe area is the body
+		var anchorWindow = presenter.PresentationController?.SourceView?.Window ?? throw new InvalidOperationException("The anchor is not in a window.");
 		var bounds = view.ConvertRectToView(view.SafeAreaLayoutGuide.LayoutFrame, null);
+		// Mac Catalyst shows a popover in an NSPopover, which has its own window (WWDC20 session 10143)
+		if (view.Window is UIWindow popoverWindow && !ReferenceEquals(popoverWindow, anchorWindow))
+		{
+			bounds = popoverWindow.ConvertRectToWindow(bounds, anchorWindow);
+		}
 		return new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
 	}
 

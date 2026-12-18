@@ -383,7 +383,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		}
 	}
 
-	sealed class PopoverPresentationDelegate(bool canBeDismissedByUser, Action handleDismissedByUser, Action reportAnchorIfUnavailable) : UIPopoverPresentationControllerDelegate
+	sealed class PopoverPresentationDelegate(bool canBeDismissedByUser, Action handleDismissedByUser, Action scheduleAnchorCheck) : UIPopoverPresentationControllerDelegate
 	{
 		// Without this, a compact width (iPhone) presents the popover as a full-screen sheet
 		public override UIModalPresentationStyle GetAdaptivePresentationStyle(UIPresentationController forPresentationController) => UIModalPresentationStyle.None;
@@ -396,6 +396,6 @@ sealed class PopoverPresenter : IPopoverPresenter
 		public override void DidDismiss(UIPresentationController presentationController) => handleDismissedByUser();
 
 		// UIKit calls this for interface changes that need a new popover size, such as the keyboard
-		public override void WillRepositionPopover(UIPopoverPresentationController popoverPresentationController, ref CGRect targetRect, ref UIView inView) => reportAnchorIfUnavailable();
+		public override void WillRepositionPopover(UIPopoverPresentationController popoverPresentationController, ref CGRect targetRect, ref UIView inView) => scheduleAnchorCheck();
 	}
 }
