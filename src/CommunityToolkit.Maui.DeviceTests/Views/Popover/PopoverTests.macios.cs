@@ -28,7 +28,9 @@ public partial class PopoverTests
 
 		// Since iOS 13 the view of a popover includes its arrow, and its safe area is the body
 		var bounds = view.ConvertRectToView(view.SafeAreaLayoutGuide.LayoutFrame, null);
-		return new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+
+		// A body that UIKit can't lay out (a zero preferred size, seen on iOS 15.5) converts to CGRect.Infinite, whose parts are finite doubles
+		return bounds.IsInfinite() || bounds.IsNull() ? Rect.Zero : new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
 	}
 
 	static Rect GetAnchorBoundsInWindow(View anchor)
@@ -173,7 +175,7 @@ public partial class PopoverTests
 			return;
 		}
 
-		// When a popover finishes dismissing, UIKit gives the first responder back to the view that had it, which can come after editing ended, so every check ends it again
+		// On iOS 26.5 the keyboard came back after a popover closed and editing had ended once, so every check ends editing again
 		await AssertionExtensions.AssertEventually(() =>
 		{
 			EndEditingInEveryWindowOfTheScene(page);

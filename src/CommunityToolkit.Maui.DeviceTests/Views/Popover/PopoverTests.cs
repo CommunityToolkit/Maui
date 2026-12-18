@@ -558,7 +558,7 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		await AssertionExtensions.AssertEventually(() =>
 		{
 			var bounds = GetNativePopoverBoundsInWindow(presenter);
-			var isLaidOutAndStill = double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height) && bounds.Width > 0 && bounds.Height > 0 && bounds == previousBounds;
+			var isLaidOutAndStill = bounds.Width > 0 && bounds.Height > 0 && bounds == previousBounds;
 			previousBounds = bounds;
 			return isLaidOutAndStill;
 		}, nativeStateTimeout, interval: 100, message: "The native popover was not laid out and still.");

@@ -274,7 +274,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		return new Rect(safeArea.X + margins.Left, safeArea.Y + margins.Top, Math.Max(0, safeArea.Width - margins.Left - margins.Right), Math.Max(0, safeArea.Height - margins.Top - margins.Bottom));
 	}
 
-	// A docked software keyboard is in another window, so the safe area of the window still includes the part that it covers. With the keyboard hidden, the top of its guide is the bottom of the safe area
+	// A docked software keyboard is in another window, so the safe area of the window still includes the part that it covers
 	static Rect GetUsableBoundsAboveTheKeyboard(UIWindow platformWindow, UIPopoverPresentationController presentationController)
 	{
 		var usableBounds = GetUsableBounds(platformWindow, presentationController);
