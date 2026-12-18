@@ -279,8 +279,12 @@ public partial class Popover : ContentView
 		}
 		finally
 		{
-			// A close that has started always ends closed: a failed native hide would otherwise keep the window slot taken
-			Complete(current, current.CloseReason ?? PopoverCloseReason.Unknown);
+			// ShowAndWaitUntilClosedAsync releases and reports a failed show, whichever continuation of ShowTask runs first
+			if (current.ShowTask.IsCompletedSuccessfully)
+			{
+				// A close that has started always ends closed: a failed native hide would otherwise keep the window slot taken
+				Complete(current, current.CloseReason ?? PopoverCloseReason.Unknown);
+			}
 		}
 	}
 

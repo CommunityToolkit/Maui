@@ -92,8 +92,9 @@ public class PopoverTests : BasePopoverTest
 		// Assert
 		popover.IsOpen.Should().BeTrue();
 		openedCount.Should().Be(1);
-		(presenter.Request ?? throw new InvalidOperationException("The popover was not shown.")).Anchor.Should().Be(Anchor);
-		(presenter.Request ?? throw new InvalidOperationException("The popover was not shown.")).Options.Should().Be(options);
+		var request = presenter.Request ?? throw new InvalidOperationException("The popover was not shown.");
+		request.Anchor.Should().Be(Anchor);
+		request.Options.Should().Be(options);
 		popover.Parent.Should().Be(Anchor);
 		popover.BindingContext.Should().Be("Anchor context");
 
@@ -678,7 +679,7 @@ public class PopoverTests : BasePopoverTest
 
 		// Assert
 		Assert.NotNull(closedResult);
-		closedResult!.CloseReason.Should().Be(PopoverCloseReason.WindowDestroyed);
+		closedResult.CloseReason.Should().Be(PopoverCloseReason.WindowDestroyed);
 		popover.IsOpen.Should().BeFalse();
 		presenter.HideCount.Should().Be(0);
 
@@ -720,7 +721,7 @@ public class PopoverTests : BasePopoverTest
 		showTaskInWindowB.IsCompleted.Should().BeFalse();
 
 		await popover.CloseAsync(TestContext.Current.CancellationToken);
-		await (showTaskInWindowB ?? throw new InvalidOperationException("The popover was not shown in window B."));
+		await showTaskInWindowB;
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
