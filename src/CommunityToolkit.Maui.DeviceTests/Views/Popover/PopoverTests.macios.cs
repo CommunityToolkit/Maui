@@ -230,11 +230,11 @@ public partial class PopoverTests
 			PopoverSide.Left => UIPopoverArrowDirection.Right,
 			_ => UIPopoverArrowDirection.Left
 		};
-		Assert.Equal(expectedArrowDirections, permittedArrowDirections);
+		AotSafeAssert.Equal(expectedArrowDirections, permittedArrowDirections);
 		if (placement is not PopoverPlacement.Default)
 		{
 			Skip.If(OperatingSystem.IsMacCatalyst(), "On Mac Catalyst, UIPopoverPresentationController.ArrowDirection reads Unknown once the popover has opened, so the arrow AppKit draws can't be checked.");
-			Assert.Equal(expectedArrowDirections, arrowDirection);
+			AotSafeAssert.Equal(expectedArrowDirections, arrowDirection);
 		}
 	});
 
@@ -275,8 +275,8 @@ public partial class PopoverTests
 
 		// Assert
 		var presenter = getPresenter();
-		Assert.Equal(!canBeDismissed, presenter.ViewController?.ModalInPresentation);
-		Assert.Equal(canBeDismissed, presenter.PresentationController?.Delegate?.ShouldDismiss(presenter.PresentationController));
+		AotSafeAssert.Equal(!canBeDismissed, presenter.ViewController?.ModalInPresentation);
+		AotSafeAssert.Equal(canBeDismissed, presenter.PresentationController?.Delegate?.ShouldDismiss(presenter.PresentationController));
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
@@ -428,7 +428,7 @@ public partial class PopoverTests
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Trailing });
 		var presenter = getPresenter();
 		var presentationController = presenter.PresentationController ?? throw new InvalidOperationException("The native popover is not shown.");
-		Assert.Equal(PopoverSide.Right, presenter.CurrentLayout?.Side);
+		AotSafeAssert.Equal(PopoverSide.Right, presenter.CurrentLayout?.Side);
 		var anchorBounds = GetAnchorBoundsInWindow(anchor);
 		var usableBounds = GetUsableBoundsInWindow(anchor, presentationController);
 
@@ -443,7 +443,7 @@ public partial class PopoverTests
 		await ClosePopoverAsync(popover, showTask);
 
 		// Assert
-		Assert.Equal(PopoverSide.Right, side);
+		AotSafeAssert.Equal(PopoverSide.Right, side);
 		Assert.Equal(UIPopoverArrowDirection.Left, permittedArrowDirections);
 		Skip.If(OperatingSystem.IsMacCatalyst(), macCatalystPopoverPositionSkipReason);
 		Assert.Equal(UIPopoverArrowDirection.Left, arrowDirection);
@@ -461,7 +461,7 @@ public partial class PopoverTests
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
 		var presenter = getPresenter();
 		var presentationController = presenter.PresentationController ?? throw new InvalidOperationException("The native popover is not shown.");
-		Assert.Equal(PopoverSide.Bottom, presenter.CurrentLayout?.Side);
+		AotSafeAssert.Equal(PopoverSide.Bottom, presenter.CurrentLayout?.Side);
 		var anchorBounds = GetAnchorBoundsInWindow(anchor);
 		var usableBounds = GetUsableBoundsInWindow(anchor, presentationController);
 		var roomBelowAnchor = usableBounds.Bottom - anchorBounds.Bottom - arrowLength;

@@ -65,7 +65,7 @@ public partial class PopoverTests
 		var side = GetSideOfAnchor(GetNativePopoverBoundsInWindow(getPresenter()), GetAnchorBoundsInWindow(anchor));
 
 		// Assert
-		Assert.Equal(WFlyoutPlacementMode.Left, requestedPlacementMode);
+		AotSafeAssert.Equal(WFlyoutPlacementMode.Left, requestedPlacementMode);
 		Assert.Equal(PopoverSide.Right, side);
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
