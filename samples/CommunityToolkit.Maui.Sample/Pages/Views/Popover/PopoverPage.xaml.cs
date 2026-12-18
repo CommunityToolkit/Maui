@@ -6,47 +6,73 @@ namespace CommunityToolkit.Maui.Sample.Pages.Views;
 
 public partial class PopoverPage : BasePage<PopoverViewModel>
 {
+	readonly IReadOnlyList<Button> anchorButtons;
+
 	public PopoverPage(PopoverViewModel viewModel) : base(viewModel)
 	{
 		InitializeComponent();
+
+		anchorButtons =
+		[
+			TopStartButton, TopButton, TopEndButton,
+			StartButton, CenterButton, EndButton,
+			BottomStartButton, BottomButton, BottomEndButton
+		];
+
+		PlacementPicker.ItemsSource = Enum.GetValues<PopoverPlacement>().ToList();
+		PlacementPicker.SelectedItem = PopoverPlacement.Default;
 	}
 
-	static Popover<string> CreateNamePopover()
+	Popover<string> CreatePopover(View anchor)
 	{
 		var popover = new Popover<string> { Padding = 12 };
-		var entry = new Entry { Placeholder = "Your name", WidthRequest = 200 };
 		var okButton = new Button { Text = "OK" };
+		var hideAnchorButton = new Button { Text = "Hide this button" };
+		var entry = new Entry { Placeholder = "Your name", WidthRequest = 200 };
+
 		okButton.Clicked += async (_, _) =>
 		{
 			okButton.IsEnabled = false;
 			await popover.TryCloseAsync(entry.Text ?? string.Empty, CancellationToken.None);
 		};
 
-		popover.Content = new VerticalStackLayout
+		hideAnchorButton.Clicked += (_, _) => anchor.IsVisible = false;
+
+		var layout = new VerticalStackLayout { Spacing = 8 };
+		layout.Add(new Label { Text = "What is your name?" });
+		layout.Add(entry);
+		layout.Add(okButton);
+		layout.Add(hideAnchorButton);
+
+		if (LongContentSwitch.IsToggled)
 		{
-			Spacing = 8,
-			Children =
+			for (var line = 1; line <= 50; line++)
 			{
-				new Label { Text = "What is your name?" },
-				entry,
-				okButton
+				layout.Add(new Label { Text = $"Line {line}" });
 			}
-		};
+
+			popover.Content = new ScrollView { Content = layout };
+		}
+		else
+		{
+			popover.Content = layout;
+		}
 
 		return popover;
 	}
 
-	async void OnTopButtonClicked(object? sender, EventArgs e) => await ShowPopoverAsync(sender, PopoverPlacement.Top, CancellationToken.None);
+	void OnRightToLeftSwitchToggled(object? sender, ToggledEventArgs e) =>
+		FlowDirection = e.Value ? FlowDirection.RightToLeft : FlowDirection.MatchParent;
 
-	async void OnLeadingButtonClicked(object? sender, EventArgs e) => await ShowPopoverAsync(sender, PopoverPlacement.Leading, CancellationToken.None);
+	void OnShowAllButtonsClicked(object? sender, EventArgs e)
+	{
+		foreach (var button in anchorButtons)
+		{
+			button.IsVisible = true;
+		}
+	}
 
-	async void OnDefaultButtonClicked(object? sender, EventArgs e) => await ShowPopoverAsync(sender, PopoverPlacement.Default, CancellationToken.None);
-
-	async void OnTrailingButtonClicked(object? sender, EventArgs e) => await ShowPopoverAsync(sender, PopoverPlacement.Trailing, CancellationToken.None);
-
-	async void OnBottomButtonClicked(object? sender, EventArgs e) => await ShowPopoverAsync(sender, PopoverPlacement.Bottom, CancellationToken.None);
-
-	async Task ShowPopoverAsync(object? sender, PopoverPlacement placement, CancellationToken token)
+	async void OnAnchorButtonClicked(object? sender, EventArgs e)
 	{
 		if (sender is not View anchor)
 		{
@@ -55,16 +81,39 @@ public partial class PopoverPage : BasePage<PopoverViewModel>
 
 		var options = new PopoverOptions
 		{
-			Placement = placement,
+			Placement = PlacementPicker.SelectedItem is PopoverPlacement placement ? placement : PopoverPlacement.Default,
 			CanBeDismissedByTappingOutsideOfPopover = CanBeDismissedSwitch.IsToggled
 		};
 
-		ResultLabel.Text = await CreateNamePopover().TryShowAsync(anchor, options, token) switch
+		var popover = CreatePopover(anchor);
+
+		ResultLabel.Text = UseShowAsyncSwitch.IsToggled
+			? await ShowAsyncAndDescribeResult(popover, anchor, options)
+			: await popover.TryShowAsync(anchor, options, CancellationToken.None) switch
+			{
+				IPopoverResult<string> { CloseReason: PopoverCloseReason.ClosedByApp } result => $"Hello, {result.Result}!",
+				IPopoverResult<string> result => $"The popover closed: {result.CloseReason}.",
+				PopoverAnchorUnavailableException exception => $"This button can't show a popover: {exception.Message}",
+				Exception exception => $"The popover could not be shown: {exception.Message}"
+			};
+	}
+
+	static async Task<string> ShowAsyncAndDescribeResult(Popover<string> popover, View anchor, PopoverOptions options)
+	{
+		try
 		{
-			IPopoverResult<string> { CloseReason: PopoverCloseReason.ClosedByApp } result => $"Hello, {result.Result}!",
-			IPopoverResult<string> result => $"The popover closed: {result.CloseReason}.",
-			PopoverAnchorUnavailableException exception => $"This button can't show a popover: {exception.Message}",
-			Exception exception => $"The popover could not be shown: {exception.Message}"
-		};
+			var result = await popover.ShowAsync(anchor, options, CancellationToken.None);
+			return result.CloseReason is PopoverCloseReason.ClosedByApp
+				? $"Hello, {result.Result}!"
+				: $"The popover closed: {result.CloseReason}.";
+		}
+		catch (PopoverAnchorUnavailableException exception)
+		{
+			return $"This button can't show a popover: {exception.Message}";
+		}
+		catch (Exception exception)
+		{
+			return $"The popover could not be shown: {exception.Message}";
+		}
 	}
 }
