@@ -139,13 +139,21 @@ class EachKindChangesOnlyTheIntendedLinesTests(unittest.TestCase):
         wrong_set.old = '11.0.101.0 with Xcode 27.2'
         wrong_xcode = sample_pair_change()
         wrong_xcode.old = '11.0.101.1 with Xcode 27.1'
-        not_a_pair = sample_pair_change('27.3')
 
-        for bad in [wrong_set, wrong_xcode, not_a_pair]:
+        for bad in [wrong_set, wrong_xcode]:
             with self.subTest(bad.old + ' to ' + bad.new):
                 # Act & Assert
                 with self.assertRaises(ValueError):
                     editor.apply_changes(texts[SHARED_ENV], [bad])
+
+    def test_a_pair_change_is_refused_when_its_new_value_is_not_a_pair(self) -> None:
+        # Arrange
+        texts = repo_texts()
+        not_a_pair = sample_pair_change('27.3')
+
+        # Act & Assert
+        with self.assertRaises(ValueError):
+            editor.apply_changes(texts[SHARED_ENV], [not_a_pair])
 
     def test_a_pair_change_is_refused_when_the_xcode_line_is_missing_or_twice(self) -> None:
         # Arrange
@@ -169,24 +177,34 @@ class EachKindChangesOnlyTheIntendedLinesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             editor.apply_changes(texts[SHARED_ENV], [bad])
 
-    def test_two_pair_changes_for_one_build_are_refused_even_with_different_set_lines(self) -> None:
+    def test_two_pair_changes_of_one_build_are_refused_as_a_double_replacement(self) -> None:
         # Arrange
         texts = repo_texts()
 
         # Act & Assert
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'line 27 is replaced by two changes'):
             editor.apply_changes(texts[SHARED_ENV], [sample_pair_change(), sample_pair_change('11.0.101.3 with Xcode 27.3')])
 
-    def test_a_pair_change_and_an_xcode_only_edit_of_the_same_xcode_line_are_refused(self) -> None:
+    def test_a_pair_change_is_refused_when_another_change_replaces_the_xcode_line_of_its_build(self) -> None:
         # Arrange
         texts = repo_texts()
-        pair_of_library = library_pair_change()
-        other = change('set-workload-set-and-xcode', SHARED_ENV, 23, '11.0.100 with Xcode 27.2', '11.0.100.1 with Xcode 27.3',
-                       pin='env:CommunityToolkitLibrary_WorkloadSet_Version')
+        xcode_line_number = texts[SHARED_ENV].split('\n').index('CommunityToolkitLibrary_Xcode_Version=27.2') + 1
+        xcode_only = change('set-xcode-version', SHARED_ENV, xcode_line_number, '27.2', '27.3',
+                            pin='env:CommunityToolkitLibrary_Xcode_Version')
 
         # Act & Assert
-        with self.assertRaises(ValueError):
-            editor.apply_changes(texts[SHARED_ENV], [pair_of_library, other])
+        with self.assertRaisesRegex(ValueError, 'line %d is replaced by two changes' % xcode_line_number):
+            editor.apply_changes(texts[SHARED_ENV], [library_pair_change(), xcode_only])
+
+    def test_a_pair_change_is_refused_when_another_change_replaces_its_set_line(self) -> None:
+        # Arrange
+        texts = repo_texts()
+        same_line = change('set-xcode-version', SHARED_ENV, 22, '11.0.100', '11.0.100.1',
+                           pin='env:CommunityToolkitLibrary_Xcode_Version')
+
+        # Act & Assert
+        with self.assertRaisesRegex(ValueError, 'line 22 is replaced by two changes'):
+            editor.apply_changes(texts[SHARED_ENV], [library_pair_change(), same_line])
 
     def test_api_level_keeps_everything_else_on_the_line(self) -> None:
         texts = repo_texts()

@@ -427,6 +427,15 @@ class RefusalTests(unittest.TestCase):
         move = runner_move(DEVICE_TESTS, 551, 'device_tests_ios', 'xcode-27', 'xcode-28', 'xcode', 'apple-label:')
         self.assert_refused(scenario_with([move]), 'validator')
 
+    def test_refuses_validator_for_a_pair_that_lowers_the_library_workload_set(self) -> None:
+        # Arrange
+        lowering = SafeChange(family='xcode', kind='set-workload-set-and-xcode', file=SHARED_ENV, line=22,
+                              old='11.0.100 with Xcode 27.2', new='11.0.099 with Xcode 27.3', inserted_lines=[],
+                              pin='env:CommunityToolkitLibrary_WorkloadSet_Version', description='', source='test')
+
+        # Act & Assert
+        self.assert_refused(scenario_with([lowering]), 'validator')
+
     def test_refuses_validator_for_a_move_of_a_job_in_dotnet_build(self) -> None:
         texts = dict(SHA_PINNED_TEXT)
         texts[DOTNET_BUILD] = texts[DOTNET_BUILD] + '\n    sign:\n        runs-on: windows-2025\n'

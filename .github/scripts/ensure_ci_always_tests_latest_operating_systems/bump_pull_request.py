@@ -204,14 +204,13 @@ def _rebuild_workload_set_and_xcode(pinned: PinnedVersions, change: Dict[str, An
     """Carried only while main still holds both old values, so a pair is never half applied."""
     key = pin.split(':', 1)[1] if pin.startswith('env:') else ''
     build = next((build for build in BUILDS if build.workload_set_key == key), None)
-    old_pair = parse_workload_set_with_xcode(old or '')
-    if build is None or old_pair is None or change['file'] != _SHARED_ENV_FILE:
+    if build is None or change['file'] != _SHARED_ENV_FILE:
         return None
-    current_set = pinned.shared_env.get(build.workload_set_key)
-    current_xcode = pinned.shared_env.get(build.xcode_key)
-    if current_set is None or current_xcode is None or (current_set.value, current_xcode.value) != old_pair:
+    current_set = pinned.shared_env[build.workload_set_key]
+    current_xcode = pinned.shared_env[build.xcode_key]
+    if (current_set.value, current_xcode.value) != parse_workload_set_with_xcode(old or ''):
         return None
-    new_set, new_xcode = parse_workload_set_with_xcode(new) or ('', '')
+    new_set, new_xcode = parse_workload_set_with_xcode(new)
     return _carried(change, current_set.line, old, new, [], pin,
                     'Use workload set %s with Xcode %s for the %s build' % (new_set, new_xcode, build.name))
 

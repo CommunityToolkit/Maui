@@ -223,6 +223,7 @@ class RejectedEditsTests(unittest.TestCase):
         self.assert_rejected(problems, 'only a workload set or Xcode value')
 
     def test_a_change_to_or_from_a_preview_workload_set(self) -> None:
+        # Arrange
         base = replaced_once(repo_texts()[SHARED_ENV], 'CommunityToolkitSample_WorkloadSet_Version=11.0.101.1',
                              'CommunityToolkitSample_WorkloadSet_Version=11.0.101-preview.1.25555.1')
         ga = repo_texts()[SHARED_ENV]
@@ -232,7 +233,19 @@ class RejectedEditsTests(unittest.TestCase):
                 problems = validator.validate_file_change(SHARED_ENV, before, after)
 
                 # Assert
-                self.assert_rejected(problems, 'preview')
+                self.assert_rejected(problems, 'a preview workload set is never changed')
+
+    def test_a_refused_edit_of_another_line_does_not_talk_about_previews(self) -> None:
+        # Arrange
+        before = repo_texts()[SHARED_ENV]
+        after = replaced_once(before, 'TOOLKIT_NET_VERSION=', 'TOOLKIT_NET_VERSION=9')
+
+        # Act
+        problems = validator.validate_file_change(SHARED_ENV, before, after)
+
+        # Assert
+        self.assert_rejected(problems, 'only a workload set or Xcode value may change in shared.env (an Xcode is X.Y)')
+        self.assertFalse(any('preview' in problem for problem in problems), problems)
 
     def test_a_workload_set_value_with_a_non_ascii_digit(self) -> None:
         # Arrange

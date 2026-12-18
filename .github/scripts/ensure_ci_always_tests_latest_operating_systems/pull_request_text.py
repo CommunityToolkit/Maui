@@ -66,8 +66,17 @@ def render_title(plan: Any) -> str:
             parts.append(part)
     if not parts:
         return TITLE_START
-    title = '%s: %s' % (TITLE_START, ', '.join(parts))
-    return title if len(title) <= MAX_TITLE else title[:MAX_TITLE - 3].rstrip() + '...'
+    return _fit_title(parts)
+
+
+def _fit_title(parts: List[str]) -> str:
+    """Whole trailing parts are dropped, never cut: the title becomes the squash commit message and a cut version is wrong."""
+    for count in range(len(parts), 0, -1):
+        ending = '' if count == len(parts) else ', ...'
+        title = '%s: %s%s' % (TITLE_START, ', '.join(parts[:count]), ending)
+        if len(title) <= MAX_TITLE:
+            return title
+    return TITLE_START
 
 
 def _commit_line(change: Any) -> str:

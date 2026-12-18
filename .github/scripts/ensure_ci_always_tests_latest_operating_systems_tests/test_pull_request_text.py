@@ -67,17 +67,16 @@ class RunnerLabelTextTests(unittest.TestCase):
         self.assertEqual(render_title(plan_with(self.MOVES)), TITLE_START + ': ubuntu-26.04 runners')
 
     def test_the_title_of_a_mixed_night_follows_the_family_order(self) -> None:
-        plan = plan_with([sixteen_kb_change(), sample_pair_change()] + self.MOVES)
+        plan = plan_with([sixteen_kb_change(), new_four_kb_leg(), sample_pair_change()] + self.MOVES)
         title = render_title(plan)
-        self.assertTrue(title.startswith(TITLE_START + ': Android API 37.3 (16 KB), sample 11.0.101.2 with Xcode 2'), title)
-        self.assertEqual(len(title), MAX_TITLE)
+        self.assertEqual(title, TITLE_START + ': Android API 37.3 (16 KB), Android API 38.0, ...')
 
-    def test_a_title_with_both_ubuntu_and_windows_moves_is_cut_at_120(self) -> None:
+    def test_a_title_with_both_ubuntu_and_windows_moves_drops_whole_parts_to_fit(self) -> None:
         plan = plan_with([sixteen_kb_change(), new_four_kb_leg(), sample_pair_change(), runner_move(),
                           runner_move('device_tests_windows', 'windows-2025', 'windows-2028')])
         title = render_title(plan)
-        self.assertEqual(len(title), MAX_TITLE)
-        self.assertTrue(title.endswith('...'))
+        self.assertLessEqual(len(title), MAX_TITLE)
+        self.assertTrue(title.endswith(', ...'))
 
     def test_the_commit_line_names_the_job_the_file_and_both_labels(self) -> None:
         self.assertIn('- Runner of job device_tests_android (device-tests.yml): ubuntu-24.04 -> ubuntu-26.04',
@@ -100,7 +99,7 @@ class TitleTests(unittest.TestCase):
         # Assert
         self.assertEqual(title, TITLE_START + ': library 11.0.100.1 with Xcode 27.3')
 
-    def test_a_title_with_both_builds_is_cut_at_120_with_the_library_first(self) -> None:
+    def test_a_title_with_both_builds_drops_the_part_that_does_not_fit_with_the_library_first(self) -> None:
         # Arrange
         plan = plan_with([library_pair_change(), sample_pair_change()])
 
@@ -108,8 +107,7 @@ class TitleTests(unittest.TestCase):
         title = render_title(plan)
 
         # Assert
-        self.assertTrue(title.startswith(TITLE_START + ': library 11.0.100.1 with Xcode 27.3, sample 11.0.101.2'), title)
-        self.assertEqual(len(title), MAX_TITLE)
+        self.assertEqual(title, TITLE_START + ': library 11.0.100.1 with Xcode 27.3, ...')
 
     def test_a_pair_change_and_an_android_change_make_a_title_that_is_not_cut(self) -> None:
         # Arrange
@@ -136,7 +134,7 @@ class TitleTests(unittest.TestCase):
     def test_a_new_leg_and_a_four_kb_change_read_plainly(self) -> None:
         self.assertEqual(render_title(plan_with([new_four_kb_leg()])), TITLE_START + ': Android API 38.0')
 
-    def test_the_title_is_cut_at_120_characters_with_dots(self) -> None:
+    def test_a_title_that_is_too_long_drops_whole_trailing_parts_and_ends_with_dots(self) -> None:
         changes = []
         for index in range(20):
             change = sixteen_kb_change(new='37.%d' % (index + 3))
@@ -144,9 +142,9 @@ class TitleTests(unittest.TestCase):
             changes.append(change)
         title = render_title(plan_with(changes))
         self.assertLessEqual(len(title), MAX_TITLE)
-        self.assertGreater(len(title), MAX_TITLE - 5)
-        self.assertTrue(title.endswith('...'))
-        self.assertTrue(title.startswith(TITLE_START + ': Android API 37.3 (16 KB)'))
+        self.assertTrue(title.endswith(', ...'))
+        self.assertTrue(title.startswith(TITLE_START + ': Android API 37.3 (16 KB), Android API 37.4 (16 KB)'))
+        self.assertRegex(title, r'\(16 KB\), \.\.\.$')
 
     def test_without_changes_the_title_has_no_list(self) -> None:
         self.assertEqual(render_title(plan_with([])), TITLE_START)

@@ -12,7 +12,8 @@ _SDK_VERSION = re.compile(r'(\d+)\.(\d+)\.(\d+)(?:[-+].*)?', re.ASCII | re.DOTAL
 _PACKAGE_VERSION = re.compile(r'(\d+)\.(\d+)\.(\d+)([-+].*)?', re.ASCII | re.DOTALL)
 _WORKLOAD_SET_VERSION = re.compile(
     r'(\d+)\.(\d+)\.(\d{3})(?:\.\d+)?(?:-(?:preview|rc)\.\d+(?:\.\d+)*)?', re.ASCII)
-_WORKLOAD_SET_WITH_XCODE = re.compile(r'([0-9]+\.[0-9]+\.[0-9]{3}(?:\.[0-9]+)?) with Xcode ([0-9]+\.[0-9]+)', re.ASCII)
+GA_WORKLOAD_SET_PATTERN = r'[0-9]+\.[0-9]+\.[0-9]{3}(?:\.[0-9]+)?'
+_WORKLOAD_SET_WITH_XCODE = re.compile(r'(%s) with Xcode ([0-9]+\.[0-9]+)' % GA_WORKLOAD_SET_PATTERN, re.ASCII)
 _CHANNEL = re.compile(r'(\d+)\.(\d+)\.x', re.ASCII)
 _UTC_TIMESTAMP = re.compile(
     r'(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,7}))?(Z|[+-]\d{2}:\d{2})?', re.ASCII)

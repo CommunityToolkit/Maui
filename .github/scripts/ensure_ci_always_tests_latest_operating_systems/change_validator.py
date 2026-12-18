@@ -15,14 +15,14 @@ from .pinned_versions import (ANDROID_RUNTIME_JOB, DEVICE_TESTS_FILE, MOVABLE_RU
                               SHARED_ENV_FILE, SIXTEEN_KB_TARGET, WORKLOAD_SET_KEYS, XCODE_VERSION_KEYS, is_a_newer_label_of_the_same_family,
                               parse_ubuntu_or_windows_label, read_android_legs, read_coverage_levels, read_movable_runs_on_lines,
                               split_into_lines)
-from .version_numbers import (feature_band, major_minor, numeric_key, parse_android_level,
+from .version_numbers import (GA_WORKLOAD_SET_PATTERN, feature_band, major_minor, numeric_key, parse_android_level,
                               parse_workload_set_band)
 
 # A busy night's Android and Xcode edits plus one block per moved runs-on line; every block is still checked on its own.
 MAX_CHANGED_BLOCKS = 16
 
 _XCODE_VERSION_LINE = re.compile(r'^(%s)=[0-9]+\.[0-9]+$' % '|'.join(XCODE_VERSION_KEYS), re.ASCII)
-_WORKLOAD_SET_LINE = re.compile(r'^(%s)=([0-9]+\.[0-9]+\.[0-9]{3}(?:\.[0-9]+)?)$' % '|'.join(WORKLOAD_SET_KEYS), re.ASCII)
+_WORKLOAD_SET_LINE = re.compile(r'^(%s)=(%s)$' % ('|'.join(WORKLOAD_SET_KEYS), GA_WORKLOAD_SET_PATTERN), re.ASCII)
 _ENV_LINE = re.compile(r'^([A-Za-z0-9_]+)=(.*)$', re.ASCII)
 _SHARED_ENV_EDIT_RULE = 'only a workload set or Xcode value may change in shared.env'
 _API_LEVEL_LINE = re.compile(r"^(\s+(?:-\s+)?)api-level: '(\d+(?:\.\d+)?)'$", re.ASCII)
@@ -85,7 +85,14 @@ def _shared_env_line_problem(base_line: str, head_line: str) -> Optional[str]:
         head_match = pattern.match(head_line)
         if base_match is not None and head_match is not None:
             return None if base_match.group(1) == head_match.group(1) else 'the line changed to another key'
-    return '%s (a preview workload set is never changed by the bot, and an Xcode is X.Y)' % _SHARED_ENV_EDIT_RULE
+    if any(_is_preview_workload_set_line(line) for line in (base_line, head_line)):
+        return '%s (a preview workload set is never changed by the bot)' % _SHARED_ENV_EDIT_RULE
+    return '%s (an Xcode is X.Y)' % _SHARED_ENV_EDIT_RULE
+
+
+def _is_preview_workload_set_line(line: str) -> bool:
+    key, _, value = line.partition('=')
+    return key in WORKLOAD_SET_KEYS and _WORKLOAD_SET_LINE.match(line) is None and value != ''
 
 
 def _env_values(text: str) -> Dict[str, str]:

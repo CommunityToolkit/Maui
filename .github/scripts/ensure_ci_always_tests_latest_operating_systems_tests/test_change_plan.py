@@ -423,15 +423,31 @@ class FamilyIsolationTests(unittest.TestCase):
         old_entry = listed_change('xcode', 'set-xcode-version', '.github/workflows/shared.env',
                                   'env:' + SAMPLE_KEY, '27.2', '27.3')
 
-        # Act
         deploying_build = with_ga_xcode(listing('xcode-27-20261119'), '27.3')
         night = Night(self, required=required_xcode('27.3', '27.3'), software_lists=listings(**{'xcode-27': deploying_build}))
+
+        # Act
         plan = night.plan(open_pull_request([old_entry]))
 
         # Assert
         dropped = [note for note in plan.notes if note.startswith('Dropped')]
         self.assertEqual(len(dropped), 1, plan.notes)
         self.assertIn(SAMPLE_KEY, dropped[0])
+
+    def test_a_dropped_pair_entry_shows_the_whole_pair_that_main_has_now(self) -> None:
+        # Arrange
+        pair_with_an_older_xcode = listed_change('xcode', 'set-workload-set-and-xcode', '.github/workflows/shared.env',
+                                                 SAMPLE_SET_PIN, '11.0.101.1 with Xcode 27.1', '11.0.101.2 with Xcode 27.3')
+        deploying_build = with_ga_xcode(listing('xcode-27-20261119'), '27.3')
+        night = Night(self, required=required_xcode('27.3', '27.3'), software_lists=listings(**{'xcode-27': deploying_build}))
+
+        # Act
+        plan = night.plan(open_pull_request([pair_with_an_older_xcode]))
+
+        # Assert
+        dropped = [note for note in plan.notes if note.startswith('Dropped')]
+        self.assertEqual(len(dropped), 1, plan.notes)
+        self.assertIn('main now has `11.0.101.1 with Xcode 27.2`', dropped[0])
 
     def test_the_dropped_note_for_an_entry_without_an_old_value_says_new_leg(self) -> None:
         ios_insert = listed_change('android', 'insert-ios-leg', '.github/workflows/device-tests.yml',

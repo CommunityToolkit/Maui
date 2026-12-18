@@ -20,7 +20,7 @@ from .data_types import (ChangeForAPerson, FamilyPlan, PinnedVersions, RunnerIma
 from .errors import PinnedVersionsFormatError, UnreadableSourceError
 from .line_editor import apply_changes_to_texts, unified_diff
 from .markdown_text import markdown_code
-from .pinned_versions import find_job_block, read_pinned_versions, split_into_lines
+from .pinned_versions import BUILDS, find_job_block, read_pinned_versions, split_into_lines
 from .required_checks import is_value_standing_alone_in, renamed_required_checks
 
 ANDROID_FAMILY = android_levels.FAMILY
@@ -158,7 +158,12 @@ def _add_once_by_key(existing: List[Any], additions: List[Any]) -> None:
 def _current_value_of(pinned: PinnedVersions, change: Mapping[str, Any]) -> Optional[str]:
     pin = str(change.get('pin') or '')
     if pin.startswith('env:'):
-        value = pinned.shared_env.get(pin[len('env:'):])
+        key = pin[len('env:'):]
+        build = next((build for build in BUILDS if build.workload_set_key == key), None)
+        if build is not None:
+            workload_set, xcode = pinned.shared_env.get(build.workload_set_key), pinned.shared_env.get(build.xcode_key)
+            return '%s with Xcode %s' % (workload_set.value, xcode.value) if workload_set is not None and xcode is not None else None
+        value = pinned.shared_env.get(key)
         return value.value if value is not None else None
     android_pin = bump_pull_request.parse_android_pin(pin)
     if android_pin is not None:
