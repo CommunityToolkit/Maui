@@ -54,8 +54,11 @@ def listed_change(family: str, kind: str, file: str, pin: str, old: Optional[str
 
 SIXTEEN_KB_37_3_IN_THE_PULL_REQUEST = listed_change(
     'android', 'replace-api-level', '.github/workflows/device-tests.yml', SIXTEEN_KB_PIN, '37.2', '37.3')
+SAMPLE_SET_PIN = 'env:CommunityToolkitSample_WorkloadSet_Version'
+SAMPLE_PAIR_BEFORE = '11.0.101.1 with Xcode 27.2'
+SAMPLE_PAIR_AFTER = '11.0.101.2 with Xcode 27.3'
 XCODE_27_3_IN_THE_PULL_REQUEST = listed_change(
-    'xcode', 'set-xcode-version', '.github/workflows/shared.env', 'env:' + SAMPLE_KEY, '27.2', '27.3')
+    'xcode', 'set-workload-set-and-xcode', '.github/workflows/shared.env', SAMPLE_SET_PIN, SAMPLE_PAIR_BEFORE, SAMPLE_PAIR_AFTER)
 
 
 def android_with_sixteen_kb_37_3() -> Dict[str, Any]:
@@ -242,7 +245,7 @@ class AndroidChangeTests(unittest.TestCase):
         self.assertEqual([(entry['pin'], entry['old'], entry['new']) for entry in markers.read_change_list(body)],
                          [(SIXTEEN_KB_PIN, '37.2', '37.3')])
         self.assertEqual(read_file(os.path.join(night.out, 'title.txt')),
-                         'Update the device tests to the latest operating systems: Android API 37.3 (16 KB)')
+                         'Update CI to the latest operating systems and workload sets: Android API 37.3 (16 KB)')
         commit_message = read_file(os.path.join(night.out, 'commit-message.txt'))
         self.assertTrue(commit_message.endswith('\n\n' + markers.COMMIT_TRAILER))
         self.assertIn('- Android API 37, 16 KB leg (device-tests.yml): 37.2 -> 37.3', commit_message)
@@ -311,7 +314,7 @@ class FamilyIsolationTests(unittest.TestCase):
                       software_lists=listings(**{'xcode-27': deploying_build}))
         plan = night.plan(open_pull_request([XCODE_27_3_IN_THE_PULL_REQUEST]))
         self.assertEqual(plan.families['xcode']['state'], 'deferred')
-        self.assertEqual(pairs(plan), [(SIXTEEN_KB_PIN, '37.2', '37.3'), ('env:' + SAMPLE_KEY, '27.2', '27.3')])
+        self.assertEqual(pairs(plan), [(SIXTEEN_KB_PIN, '37.2', '37.3'), (SAMPLE_SET_PIN, SAMPLE_PAIR_BEFORE, SAMPLE_PAIR_AFTER)])
         self.assertEqual(plan.pull_request_action, OPEN_OR_UPDATE)
 
     def test_a_readme_problem_does_not_stop_an_android_change(self) -> None:
@@ -330,7 +333,7 @@ class FamilyIsolationTests(unittest.TestCase):
                       rules={'status': 'error', 'error': 'no access', 'required_checks': []})
         carried = [SIXTEEN_KB_37_3_IN_THE_PULL_REQUEST, XCODE_27_3_IN_THE_PULL_REQUEST]
         plan = night.plan(open_pull_request(carried))
-        self.assertEqual(pairs(plan), [(SIXTEEN_KB_PIN, '37.2', '37.3'), ('env:' + SAMPLE_KEY, '27.2', '27.3')])
+        self.assertEqual(pairs(plan), [(SIXTEEN_KB_PIN, '37.2', '37.3'), (SAMPLE_SET_PIN, SAMPLE_PAIR_BEFORE, SAMPLE_PAIR_AFTER)])
         self.assertEqual({plan.families['android']['state'], plan.families['xcode']['state']}, {'frozen'})
         self.assertEqual(keys(plan.source_problems), ['source:branch-rules'])
         self.assertEqual(plan.pull_request_action, OPEN_OR_UPDATE)
@@ -408,12 +411,43 @@ class FamilyIsolationTests(unittest.TestCase):
         self.assertIn('(new leg `37.0`)', dropped[1])
 
     def test_the_dropped_note_for_a_pin_main_no_longer_has_does_not_invent_a_value(self) -> None:
-        unknown_pin = listed_change('android', 'set-xcode-version', '.github/workflows/shared.env', 'env:NoSuchKey', '27.2', '27.3')
+        unknown_pin = listed_change('android', 'set-workload-set-and-xcode', '.github/workflows/shared.env', 'env:NoSuchKey', '27.2', '27.3')
         plan = Night(self, android={'status': 'error', 'error': 'gone'}).plan(open_pull_request([unknown_pin]))
         dropped = [note for note in plan.notes if note.startswith('Dropped')]
         self.assertEqual(len(dropped), 1, plan.notes)
         self.assertIn('it no longer applies to main', dropped[0])
         self.assertNotIn('main now has', dropped[0])
+
+    def test_an_old_set_xcode_version_entry_in_the_open_pull_request_is_dropped_with_a_note(self) -> None:
+        # Arrange
+        old_entry = listed_change('xcode', 'set-xcode-version', '.github/workflows/shared.env',
+                                  'env:' + SAMPLE_KEY, '27.2', '27.3')
+
+        deploying_build = with_ga_xcode(listing('xcode-27-20261119'), '27.3')
+        night = Night(self, required=required_xcode('27.3', '27.3'), software_lists=listings(**{'xcode-27': deploying_build}))
+
+        # Act
+        plan = night.plan(open_pull_request([old_entry]))
+
+        # Assert
+        dropped = [note for note in plan.notes if note.startswith('Dropped')]
+        self.assertEqual(len(dropped), 1, plan.notes)
+        self.assertIn(SAMPLE_KEY, dropped[0])
+
+    def test_a_dropped_pair_entry_shows_the_whole_pair_that_main_has_now(self) -> None:
+        # Arrange
+        pair_with_an_older_xcode = listed_change('xcode', 'set-workload-set-and-xcode', '.github/workflows/shared.env',
+                                                 SAMPLE_SET_PIN, '11.0.101.1 with Xcode 27.1', '11.0.101.2 with Xcode 27.3')
+        deploying_build = with_ga_xcode(listing('xcode-27-20261119'), '27.3')
+        night = Night(self, required=required_xcode('27.3', '27.3'), software_lists=listings(**{'xcode-27': deploying_build}))
+
+        # Act
+        plan = night.plan(open_pull_request([pair_with_an_older_xcode]))
+
+        # Assert
+        dropped = [note for note in plan.notes if note.startswith('Dropped')]
+        self.assertEqual(len(dropped), 1, plan.notes)
+        self.assertIn('main now has `11.0.101.1 with Xcode 27.2`', dropped[0])
 
     def test_the_dropped_note_for_an_entry_without_an_old_value_says_new_leg(self) -> None:
         ios_insert = listed_change('android', 'insert-ios-leg', '.github/workflows/device-tests.yml',
@@ -438,7 +472,7 @@ class FamilyIsolationTests(unittest.TestCase):
         plan = night.plan()
         self.assertIn(('env:' + SAMPLE_KEY, '27.2', '27.3'), pairs(plan))
         body = pull_request_text.render_pull_request_body(plan)
-        row = [line for line in body.split('\n') if line.startswith('| `Sample Xcode')][0]
+        row = [line for line in body.split('\n') if 'Xcode 27.3 GA on' in line][0]
         self.assertRegex(row, r'workload set `[0-9.]+`; Xcode 27\.3 GA on `xcode-27` `[0-9.]+`')
 
     def test_an_android_problem_does_not_carry_the_xcode_change_of_the_open_pull_request(self) -> None:
@@ -454,7 +488,7 @@ class FamilyIsolationTests(unittest.TestCase):
         plan = Night(self, software_lists=lists).plan(open_pull_request([XCODE_27_3_IN_THE_PULL_REQUEST]))
         self.assertIn('source:macos-runner-image:xcode-27', keys(plan.source_problems))
         self.assertEqual(plan.families['xcode']['state'], 'problem')
-        self.assertEqual(pairs(plan), [('env:' + SAMPLE_KEY, '27.2', '27.3')])
+        self.assertEqual(pairs(plan), [(SAMPLE_SET_PIN, SAMPLE_PAIR_BEFORE, SAMPLE_PAIR_AFTER)])
 
     def test_unreadable_pinned_versions_leave_the_pull_request_alone_and_run_no_planner(self) -> None:
         night = Night(self, android=android_with_sixteen_kb_37_3())
@@ -632,9 +666,9 @@ class RunnerLabelMoveTests(unittest.TestCase):
 
     def test_a_body_entry_whose_family_does_not_match_its_kind_is_not_carried_forward(self) -> None:
         rules = {'status': 'error', 'error': 'no access', 'required_checks': []}
-        xcode_pin = 'env:CommunityToolkitSample_Xcode_Version'
+        xcode_pin = SAMPLE_SET_PIN
         entries = [
-            ('xcode', 'set-xcode-version', '.github/workflows/shared.env', xcode_pin, '27.2', '27.3'),
+            ('xcode', 'set-workload-set-and-xcode', '.github/workflows/shared.env', xcode_pin, SAMPLE_PAIR_BEFORE, SAMPLE_PAIR_AFTER),
             ('android', 'replace-api-level', '.github/workflows/device-tests.yml', SIXTEEN_KB_PIN, '37.2', '37.3'),
         ]
         for correct_family, kind, file, pin, old, new in entries:

@@ -7,12 +7,12 @@ from typing import Any, List, Optional
 from . import markers, runner_labels
 from .android_levels import SIXTEEN_KB_TARGET, SYSTEM_IMAGES_URL
 from .markdown_text import markdown_code
+from .pinned_versions import LIBRARY_BUILD, SAMPLE_BUILD
+from .version_numbers import parse_workload_set_with_xcode
 
 MAX_BODY = 60000
 MAX_TITLE = 120
-TITLE_START = 'Update the device tests to the latest operating systems'
-SAMPLE_XCODE_KEY = 'CommunityToolkitSample_Xcode_Version'
-LIBRARY_XCODE_KEY = 'CommunityToolkitLibrary_Xcode_Version'
+TITLE_START = 'Update CI to the latest operating systems and workload sets'
 _CUT_NOTE = '\n\n_The rest of this text was cut to fit GitHub\'s size limit; the run summary has all of it._\n'
 _BACKTICK_RUN = re.compile(r'`+')
 
@@ -26,10 +26,10 @@ def _android_pin_parts(pin: str) -> Optional[List[str]]:
 
 def describe_pin(change: Any) -> str:
     pin = change.pin
-    if pin == 'env:' + SAMPLE_XCODE_KEY:
-        return 'Sample Xcode'
-    if pin == 'env:' + LIBRARY_XCODE_KEY:
-        return 'Library Xcode'
+    if pin == 'env:' + SAMPLE_BUILD.workload_set_key:
+        return 'Sample workload set and Xcode'
+    if pin == 'env:' + LIBRARY_BUILD.workload_set_key:
+        return 'Library workload set and Xcode'
     android = _android_pin_parts(pin)
     if android is not None:
         target, major = android
@@ -50,8 +50,9 @@ def _title_part(change: Any) -> str:
         android = _android_pin_parts(change.pin)
         page_size = ' (16 KB)' if android is not None and android[0] == SIXTEEN_KB_TARGET else ''
         return 'Android API %s%s' % (change.new, page_size)
-    if change.kind == 'set-xcode-version':
-        return 'Xcode %s' % change.new
+    if change.kind == 'set-workload-set-and-xcode':
+        build_name = SAMPLE_BUILD.name if change.pin == 'env:' + SAMPLE_BUILD.workload_set_key else LIBRARY_BUILD.name
+        return '%s %s' % (build_name, change.new)
     if change.kind == 'insert-ios-leg':
         return 'iOS %s leg' % change.new
     return '%s runners' % change.new
@@ -65,8 +66,17 @@ def render_title(plan: Any) -> str:
             parts.append(part)
     if not parts:
         return TITLE_START
-    title = '%s: %s' % (TITLE_START, ', '.join(parts))
-    return title if len(title) <= MAX_TITLE else title[:MAX_TITLE - 3].rstrip() + '...'
+    return _fit_title(parts)
+
+
+def _fit_title(parts: List[str]) -> str:
+    """Whole trailing parts are dropped, never cut: the title becomes the squash commit message and a cut version is wrong."""
+    for count in range(len(parts), 0, -1):
+        ending = '' if count == len(parts) else ', ...'
+        title = '%s: %s%s' % (TITLE_START, ', '.join(parts[:count]), ending)
+        if len(title) <= MAX_TITLE:
+            return title
+    return TITLE_START
 
 
 def _commit_line(change: Any) -> str:
@@ -107,8 +117,10 @@ def _source_cell(change: Any) -> str:
     workload_set_and_image = _WORKLOAD_SET_AND_IMAGE_SOURCE.fullmatch(source)
     if workload_set_and_image is not None:
         set_version, label, image_version = workload_set_and_image.groups()
+        pair = parse_workload_set_with_xcode(change.new)
+        xcode = pair[1] if pair is not None else change.new
         return 'workload set %s; Xcode %s GA on %s %s' % (
-            markdown_code(set_version, in_table=True), change.new, markdown_code(label, in_table=True),
+            markdown_code(set_version, in_table=True), xcode, markdown_code(label, in_table=True),
             markdown_code(image_version, in_table=True))
     if source.startswith('workload-sets+macos-runner-image:'):
         return 'the .NET workload set and the %s runner image' % markdown_code(source.split(':', 1)[1], in_table=True)
