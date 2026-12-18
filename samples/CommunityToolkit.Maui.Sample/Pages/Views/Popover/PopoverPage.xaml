@@ -8,42 +8,34 @@
                 x:DataType="viewModels:PopoverViewModel"
                 Title="Popover">
 
-    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12" Padding="12">
-        <Label Text="A Popover appears next to the button you tap, with an arrow that points at it. Pick the preferred side, then tap a button at any edge: the popover moves to another side or shrinks when it doesn't fit. Switch on right-to-left to see Leading and Trailing follow the reading direction."
+    <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" ColumnDefinitions="*,*,*" RowSpacing="12" Padding="12">
+        <Label Grid.ColumnSpan="3" Text="A Popover appears next to the button you tap, with an arrow that points at it. Pick the preferred side, then tap a button at any edge: the popover moves to another side or shrinks when it doesn't fit. Switch on right-to-left to see Leading and Trailing follow the reading direction."
                TextColor="{StaticResource NormalLabelTextColor}" />
 
-        <Grid Grid.Row="1" RowDefinitions="*,*,*" ColumnDefinitions="*,*,*">
-            <Button x:Name="TopStartButton" Grid.Row="0" Grid.Column="0" Text="Top start" Clicked="OnAnchorButtonClicked" HorizontalOptions="Start" VerticalOptions="Start" />
-            <Button x:Name="TopButton" Grid.Row="0" Grid.Column="1" Text="Top" Clicked="OnAnchorButtonClicked" HorizontalOptions="Center" VerticalOptions="Start" />
-            <Button x:Name="TopEndButton" Grid.Row="0" Grid.Column="2" Text="Top end" Clicked="OnAnchorButtonClicked" HorizontalOptions="End" VerticalOptions="Start" />
-            <Button x:Name="StartButton" Grid.Row="1" Grid.Column="0" Text="Start" Clicked="OnAnchorButtonClicked" HorizontalOptions="Start" VerticalOptions="Center" />
-            <Button x:Name="CenterButton" Grid.Row="1" Grid.Column="1" Text="Center" Clicked="OnAnchorButtonClicked" HorizontalOptions="Center" VerticalOptions="Center" />
-            <Button x:Name="EndButton" Grid.Row="1" Grid.Column="2" Text="End" Clicked="OnAnchorButtonClicked" HorizontalOptions="End" VerticalOptions="Center" />
-            <Button x:Name="BottomStartButton" Grid.Row="2" Grid.Column="0" Text="Bottom start" Clicked="OnAnchorButtonClicked" HorizontalOptions="Start" VerticalOptions="End" />
-            <Button x:Name="BottomButton" Grid.Row="2" Grid.Column="1" Text="Bottom" Clicked="OnAnchorButtonClicked" HorizontalOptions="Center" VerticalOptions="End" />
-            <Button x:Name="BottomEndButton" Grid.Row="2" Grid.Column="2" Text="Bottom end" Clicked="OnAnchorButtonClicked" HorizontalOptions="End" VerticalOptions="End" />
+        <Button x:Name="TopStartButton" Grid.Row="1" Grid.Column="0" Text="Top start" Clicked="OnAnchorButtonClicked" HorizontalOptions="Start" />
+        <Button x:Name="TopButton" Grid.Row="1" Grid.Column="1" Text="Top" Clicked="OnAnchorButtonClicked" HorizontalOptions="Center" />
+        <Button x:Name="TopEndButton" Grid.Row="1" Grid.Column="2" Text="Top end" Clicked="OnAnchorButtonClicked" HorizontalOptions="End" />
+        <Button x:Name="StartButton" Grid.Row="2" Grid.Column="0" Text="Start" Clicked="OnAnchorButtonClicked" HorizontalOptions="Start" VerticalOptions="Center" />
+        <Button x:Name="CenterButton" Grid.Row="2" Grid.Column="1" Text="Center" Clicked="OnAnchorButtonClicked" HorizontalOptions="Center" VerticalOptions="Center" />
+        <Button x:Name="EndButton" Grid.Row="2" Grid.Column="2" Text="End" Clicked="OnAnchorButtonClicked" HorizontalOptions="End" VerticalOptions="Center" />
+
+        <Grid Grid.Row="3" Grid.ColumnSpan="3" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="8">
+            <Picker x:Name="PlacementPicker" />
+            <Label Grid.Column="1" Text="Preferred placement" VerticalOptions="Center" TextColor="{StaticResource NormalLabelTextColor}" />
+            <Switch x:Name="CanBeDismissedSwitch" Grid.Row="1" IsToggled="True" />
+            <Label Grid.Row="1" Grid.Column="1" Text="Can be dismissed by tapping outside" VerticalOptions="Center" TextColor="{StaticResource NormalLabelTextColor}" />
+            <Switch x:Name="RightToLeftSwitch" Grid.Row="2" Toggled="OnRightToLeftSwitchToggled" />
+            <Label Grid.Row="2" Grid.Column="1" Text="Right to left" VerticalOptions="Center" TextColor="{StaticResource NormalLabelTextColor}" />
+            <Switch x:Name="LongContentSwitch" Grid.Row="3" />
+            <Label Grid.Row="3" Grid.Column="1" Text="Long content (scrolls and shrinks to fit)" VerticalOptions="Center" TextColor="{StaticResource NormalLabelTextColor}" />
+            <Switch x:Name="UseShowAsyncSwitch" Grid.Row="4" />
+            <Label Grid.Row="4" Grid.Column="1" Text="Use ShowAsync (catches exceptions) instead of TryShowAsync" VerticalOptions="Center" TextColor="{StaticResource NormalLabelTextColor}" />
+            <Button Grid.Row="5" Grid.ColumnSpan="2" Text="Show all buttons" Clicked="OnShowAllButtonsClicked" />
+            <Label x:Name="ResultLabel" Grid.Row="6" Grid.ColumnSpan="2" Text="No popover was shown yet." TextColor="{StaticResource NormalLabelTextColor}" />
         </Grid>
 
-        <VerticalStackLayout Grid.Row="2" Spacing="8">
-            <Picker x:Name="PlacementPicker" Title="Preferred placement" />
-            <HorizontalStackLayout Spacing="8">
-                <Switch x:Name="CanBeDismissedSwitch" IsToggled="True" />
-                <Label Text="Can be dismissed by tapping outside" VerticalOptions="Center" TextColor="{StaticResource NormalLabelTextColor}" />
-            </HorizontalStackLayout>
-            <HorizontalStackLayout Spacing="8">
-                <Switch x:Name="RightToLeftSwitch" Toggled="OnRightToLeftSwitchToggled" />
-                <Label Text="Right to left" VerticalOptions="Center" TextColor="{StaticResource NormalLabelTextColor}" />
-            </HorizontalStackLayout>
-            <HorizontalStackLayout Spacing="8">
-                <Switch x:Name="LongContentSwitch" />
-                <Label Text="Long content (scrolls and shrinks to fit)" VerticalOptions="Center" TextColor="{StaticResource NormalLabelTextColor}" />
-            </HorizontalStackLayout>
-            <HorizontalStackLayout Spacing="8">
-                <Switch x:Name="UseShowAsyncSwitch" />
-                <Label Text="Use ShowAsync (catches exceptions) instead of TryShowAsync" VerticalOptions="Center" TextColor="{StaticResource NormalLabelTextColor}" />
-            </HorizontalStackLayout>
-            <Button Text="Show all buttons" Clicked="OnShowAllButtonsClicked" />
-            <Label x:Name="ResultLabel" Text="No popover was shown yet." TextColor="{StaticResource NormalLabelTextColor}" />
-        </VerticalStackLayout>
+        <Button x:Name="BottomStartButton" Grid.Row="4" Grid.Column="0" Text="Bottom start" Clicked="OnAnchorButtonClicked" HorizontalOptions="Start" />
+        <Button x:Name="BottomButton" Grid.Row="4" Grid.Column="1" Text="Bottom" Clicked="OnAnchorButtonClicked" HorizontalOptions="Center" />
+        <Button x:Name="BottomEndButton" Grid.Row="4" Grid.Column="2" Text="Bottom end" Clicked="OnAnchorButtonClicked" HorizontalOptions="End" />
     </Grid>
 </pages:BasePage>
