@@ -20,8 +20,8 @@ from ensure_ci_always_tests_latest_operating_systems.pinned_versions import find
 
 from .helpers import fixture
 from .test_android_levels import TODAY_RELEASED_FOUR_KB, TODAY_RELEASED_SIXTEEN_KB, android_json
-from .test_xcode_changes import (NOW, SAMPLE_KEY, branch_rules, listing, listings, required_xcode, runner_images,
-                                 with_ga_xcode, xcode_28_listing)
+from .test_xcode_changes import (NOW, SAMPLE_XCODE_KEY, branch_rules, listing, listings, required_xcode,
+                                 required_xcode_with_a_set_for_xcode_28, runner_images, with_ga_xcode, xcode_28_listing)
 
 BASE = 'main'
 BASE_SHA = '0123456789abcdef0123456789abcdef01234567'
@@ -310,12 +310,37 @@ class FamilyIsolationTests(unittest.TestCase):
 
     def test_an_xcode_deferral_does_not_stop_a_new_android_change(self) -> None:
         deploying_build = with_ga_xcode(listing('xcode-27-20261119'), '27.3')
-        night = Night(self, android=android_with_sixteen_kb_37_3(), required=required_xcode('27.3', '27.3'),
+        night = Night(self, android=android_with_sixteen_kb_37_3(),
                       software_lists=listings(**{'xcode-27': deploying_build}))
         plan = night.plan(open_pull_request([XCODE_27_3_IN_THE_PULL_REQUEST]))
         self.assertEqual(plan.families['xcode']['state'], 'deferred')
         self.assertEqual(pairs(plan), [(SIXTEEN_KB_PIN, '37.2', '37.3'), (SAMPLE_SET_PIN, SAMPLE_PAIR_BEFORE, SAMPLE_PAIR_AFTER)])
         self.assertEqual(plan.pull_request_action, OPEN_OR_UPDATE)
+
+    def night_with_a_set_only_move_and_a_library_xcode_that_its_set_does_not_need(self, rolling_out: bool) -> Night:
+        shared_env = fixture('repo/shared.env').decode('utf-8').replace(
+            'CommunityToolkitSample_WorkloadSet_Version=11.0.101.1', 'CommunityToolkitSample_WorkloadSet_Version=11.0.101')
+        if rolling_out:
+            shared_env = shared_env.replace('CommunityToolkitLibrary_Xcode_Version=27.2', 'CommunityToolkitLibrary_Xcode_Version=27.1')
+        night = Night(self, software_lists=listings(**{'xcode-27': listing('xcode-27-20261119' if rolling_out else 'xcode-27-20261104')}))
+        night.write_repo_file('shared.env', shared_env.encode('utf-8'))
+        return night
+
+    def test_a_set_only_move_goes_into_the_pull_request_when_nothing_in_the_xcode_family_is_deferred(self) -> None:
+        # Act
+        plan = self.night_with_a_set_only_move_and_a_library_xcode_that_its_set_does_not_need(rolling_out=False).plan()
+
+        # Assert
+        self.assertEqual(plan.families['xcode']['state'], 'planned')
+        self.assertEqual(pairs(plan), [(SAMPLE_SET_PIN, '11.0.101 with Xcode 27.2', '11.0.101.1 with Xcode 27.2')])
+
+    def test_a_set_only_move_waits_while_the_other_builds_xcode_move_is_deferred_for_a_rollout(self) -> None:
+        # Act
+        plan = self.night_with_a_set_only_move_and_a_library_xcode_that_its_set_does_not_need(rolling_out=True).plan()
+
+        # Assert
+        self.assertEqual(plan.families['xcode']['state'], 'deferred')
+        self.assertEqual(plan.safe_changes, [])
 
     def test_a_readme_problem_does_not_stop_an_android_change(self) -> None:
         night = Night(self, android=android_with_sixteen_kb_37_3(),
@@ -421,10 +446,10 @@ class FamilyIsolationTests(unittest.TestCase):
     def test_an_old_set_xcode_version_entry_in_the_open_pull_request_is_dropped_with_a_note(self) -> None:
         # Arrange
         old_entry = listed_change('xcode', 'set-xcode-version', '.github/workflows/shared.env',
-                                  'env:' + SAMPLE_KEY, '27.2', '27.3')
+                                  'env:' + SAMPLE_XCODE_KEY, '27.2', '27.3')
 
         deploying_build = with_ga_xcode(listing('xcode-27-20261119'), '27.3')
-        night = Night(self, required=required_xcode('27.3', '27.3'), software_lists=listings(**{'xcode-27': deploying_build}))
+        night = Night(self, software_lists=listings(**{'xcode-27': deploying_build}))
 
         # Act
         plan = night.plan(open_pull_request([old_entry]))
@@ -432,14 +457,14 @@ class FamilyIsolationTests(unittest.TestCase):
         # Assert
         dropped = [note for note in plan.notes if note.startswith('Dropped')]
         self.assertEqual(len(dropped), 1, plan.notes)
-        self.assertIn(SAMPLE_KEY, dropped[0])
+        self.assertIn(SAMPLE_XCODE_KEY, dropped[0])
 
     def test_a_dropped_pair_entry_shows_the_whole_pair_that_main_has_now(self) -> None:
         # Arrange
         pair_with_an_older_xcode = listed_change('xcode', 'set-workload-set-and-xcode', '.github/workflows/shared.env',
                                                  SAMPLE_SET_PIN, '11.0.101.1 with Xcode 27.1', '11.0.101.2 with Xcode 27.3')
         deploying_build = with_ga_xcode(listing('xcode-27-20261119'), '27.3')
-        night = Night(self, required=required_xcode('27.3', '27.3'), software_lists=listings(**{'xcode-27': deploying_build}))
+        night = Night(self, software_lists=listings(**{'xcode-27': deploying_build}))
 
         # Act
         plan = night.plan(open_pull_request([pair_with_an_older_xcode]))
@@ -468,9 +493,9 @@ class FamilyIsolationTests(unittest.TestCase):
 
     def test_the_body_of_a_real_xcode_bump_names_the_set_the_xcode_version_and_the_image_build(self) -> None:
         ready_build = with_ga_xcode(listing('xcode-27-20261104'), '27.3')
-        night = Night(self, required=required_xcode('27.3', '27.3'), software_lists=listings(**{'xcode-27': ready_build}))
+        night = Night(self, software_lists=listings(**{'xcode-27': ready_build}))
         plan = night.plan()
-        self.assertIn(('env:' + SAMPLE_KEY, '27.2', '27.3'), pairs(plan))
+        self.assertIn((SAMPLE_SET_PIN, SAMPLE_PAIR_BEFORE, SAMPLE_PAIR_AFTER), pairs(plan))
         body = pull_request_text.render_pull_request_body(plan)
         row = [line for line in body.split('\n') if 'Xcode 27.3 GA on' in line][0]
         self.assertRegex(row, r'workload set `[0-9.]+`; Xcode 27\.3 GA on `xcode-27` `[0-9.]+`')
@@ -826,7 +851,7 @@ class RequiredCheckRoutingTests(unittest.TestCase):
         old_image = listing('xcode-27-20261104')
         old_image['runtimes'].append({'platform': 'iOS', 'version': '27.3', 'name': 'iOS 27.3', 'identifier': 'x',
                                       'available': True})
-        night = Night(self, required=required_xcode('28.0', '28.0'), images=todays_runner_images(with_xcode_28=True, with_ubuntu_26_04=False),
+        night = Night(self, required=required_xcode_with_a_set_for_xcode_28(), images=todays_runner_images(with_xcode_28=True, with_ubuntu_26_04=False),
                       software_lists=listings(**{'xcode-27': old_image, 'xcode-28': xcode_28_listing()}),
                       labels_to_inspect=['xcode-27', 'xcode-28', 'macos-26', 'macos-15'])
         plan = night.plan()
@@ -905,6 +930,56 @@ class ActionTests(unittest.TestCase):
         state = open_pull_request([], things_to_check=[thing, thing])
         plan = Night(self).plan(state)
         self.assertEqual(keys(plan.things_to_check).count('pull-request-checks-failed:5'), 1)
+
+
+class FailedChecksItemTests(unittest.TestCase):
+    CHECKS_FAILED = {'key': 'pull-request-checks-failed:5', 'text': 'checks failed'}
+
+    def failing_pull_request(self, change_list: List[Dict[str, Any]], **extra: Any) -> Dict[str, Any]:
+        return open_pull_request(change_list, things_to_check=[self.CHECKS_FAILED], **extra)
+
+    def test_the_item_is_dropped_when_tonights_changes_replace_those_of_the_failing_pull_request(self) -> None:
+        # Arrange
+        night = Night(self, android=android_with_sixteen_kb_37_3())
+
+        # Act
+        plan = night.plan(self.failing_pull_request([XCODE_27_3_IN_THE_PULL_REQUEST]))
+
+        # Assert
+        self.assertEqual(plan.pull_request_action, OPEN_OR_UPDATE)
+        self.assertEqual(pairs(plan), [(SIXTEEN_KB_PIN, '37.2', '37.3')])
+        self.assertEqual(keys(plan.things_to_check), [])
+
+    def test_the_item_is_dropped_when_the_bot_closes_the_failing_pull_request_because_nothing_is_left_to_change(self) -> None:
+        # Act
+        plan = Night(self).plan(self.failing_pull_request([SIXTEEN_KB_37_3_IN_THE_PULL_REQUEST]))
+
+        # Assert
+        self.assertEqual(plan.pull_request_action, CLOSE)
+        self.assertEqual(keys(plan.things_to_check), [])
+
+    def test_the_item_comes_back_the_next_night_when_the_new_changes_fail_too(self) -> None:
+        # Arrange
+        night = Night(self, android=android_with_sixteen_kb_37_3())
+
+        # Act
+        plan = night.plan(self.failing_pull_request([SIXTEEN_KB_37_3_IN_THE_PULL_REQUEST]))
+
+        # Assert
+        self.assertEqual(plan.pull_request_action, OPEN_OR_UPDATE)
+        self.assertEqual(keys(plan.things_to_check), ['pull-request-checks-failed:5'])
+
+    def test_the_item_stays_when_a_person_commit_stops_the_bot_from_replacing_the_pull_request(self) -> None:
+        # Arrange
+        person_commit = {'sha': 'a' * 40, 'login': 'someone', 'subject': 'fix typo'}
+        night = Night(self, android=android_with_sixteen_kb_37_3())
+
+        # Act
+        plan = night.plan(self.failing_pull_request([XCODE_27_3_IN_THE_PULL_REQUEST], person_commits=[person_commit]))
+
+        # Assert
+        self.assertEqual(plan.pull_request_action, LEAVE_ALONE)
+        self.assertEqual(keys(plan.things_to_check), ['pull-request-checks-failed:5'])
 
 
 class WritePlanFilesTests(unittest.TestCase):

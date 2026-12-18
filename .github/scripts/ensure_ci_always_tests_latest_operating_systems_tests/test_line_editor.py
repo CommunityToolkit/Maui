@@ -146,6 +146,15 @@ class EachKindChangesOnlyTheIntendedLinesTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     editor.apply_changes(texts[SHARED_ENV], [bad])
 
+    def test_the_old_one_value_xcode_kind_is_refused_as_unknown(self) -> None:
+        # Arrange
+        texts = repo_texts()
+        old_kind = change('set-xcode-version', SHARED_ENV, 28, '27.2', '27.3', pin='env:CommunityToolkitSample_Xcode_Version')
+
+        # Act & Assert
+        with self.assertRaisesRegex(ValueError, "unknown change kind 'set-xcode-version'"):
+            editor.apply_changes(texts[SHARED_ENV], [old_kind])
+
     def test_a_pair_change_is_refused_when_its_new_value_is_not_a_pair(self) -> None:
         # Arrange
         texts = repo_texts()

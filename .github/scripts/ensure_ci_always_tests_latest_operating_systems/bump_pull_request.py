@@ -13,6 +13,7 @@ from .pinned_versions import BUILDS, is_a_newer_label_of_the_same_family
 from .version_numbers import parse_android_level, parse_workload_set_with_xcode
 
 SOURCE_KEY = 'source:bump-pull-request'
+CHECKS_FAILED_KEY_PREFIX = 'pull-request-checks-failed:'
 _ANDROID_FILE = markers.PIN_FILES[1]
 _SHARED_ENV_FILE = markers.PIN_FILES[0]
 _CARRIED_SOURCE = 'carried-forward-from-the-open-pull-request'
@@ -87,7 +88,7 @@ def _read_open_pull_request(github: Any, pull: Dict[str, Any]) -> Tuple[Dict[str
                       markdown_code(first['subject']), number, number)))
     if checks_failed:
         things.append(ThingToCheck(
-            key='pull-request-checks-failed:%d' % number,
+            key='%s%d' % (CHECKS_FAILED_KEY_PREFIX, number),
             text=('The checks on #%d failed, so it can\'t auto-merge. Fix the cause on the base branch and the bot '
                   'rebuilds #%d when it moves, or close #%d to skip these versions until a run with `reopen-rejected`.') % (number, number, number)))
     return state, things
