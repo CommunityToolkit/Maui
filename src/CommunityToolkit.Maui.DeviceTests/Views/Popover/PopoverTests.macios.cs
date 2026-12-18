@@ -3,6 +3,7 @@ using CommunityToolkit.Maui.Views;
 using CoreGraphics;
 using Microsoft.Maui.Platform;
 using UIKit;
+using Xunit.Sdk;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -172,13 +173,39 @@ public partial class PopoverTests
 			return;
 		}
 
+		// When a popover finishes dismissing, UIKit gives the first responder back to the view that had it, which can come after editing ended, so every check ends it again
+		await AssertionExtensions.AssertEventually(() =>
+		{
+			EndEditingInEveryWindowOfTheScene(page);
+			return !IsTheSoftwareKeyboardShown(page);
+		}, nativeStateTimeout, message: "Ending editing in every window of the scene did not hide the software keyboard.");
+	}
+
+	static void EndEditingInEveryWindowOfTheScene(ContentPage page)
+	{
 		var window = GetPlatformWindow(page);
 		foreach (var sceneWindow in window.WindowScene?.Windows ?? [window])
 		{
 			sceneWindow.EndEditing(true);
 		}
+	}
 
-		await AssertionExtensions.AssertEventually(() => !IsTheSoftwareKeyboardShown(page), nativeStateTimeout, message: "An earlier test left the software keyboard up, and ending editing in every window of the scene did not hide it.");
+	static async Task WaitUntilTheGuideShowsTheDockedInputViewAsync(ContentPage page, UITextField textField, Func<CGRect> getKeyboardFrameReportedByUIKit)
+	{
+		try
+		{
+			await AssertionExtensions.AssertEventually(() => IsTheSoftwareKeyboardShown(page), nativeStateTimeout);
+		}
+		catch (XunitException)
+		{
+			var rootView = GetPlatformWindow(page).RootViewController?.View ?? throw new InvalidOperationException("The window has no root view.");
+			var guideFrame = rootView.KeyboardLayoutGuide.LayoutFrame;
+			var keyboardFrame = getKeyboardFrameReportedByUIKit();
+
+			// The presenter then treats the keyboard as hidden (PopoverPlacementCalculator.CalculateUsableBoundsAboveTheKeyboard), and UIKit still keeps the popover clear of it
+			Skip.If(!OperatingSystem.IsIOSVersionAtLeast(16) && keyboardFrame.Height > 0, $"On iOS {UIDevice.CurrentDevice.SystemVersion}, UIKit docked the input view at {keyboardFrame}, but the keyboard layout guide of the window still reports {guideFrame}, so a popover can't see the keyboard.");
+			throw new XunitException($"The docked input view did not show: the keyboard layout guide reports {guideFrame} with a bottom safe area of {rootView.SafeAreaInsets.Bottom}, the text field {(textField.IsFirstResponder ? "is" : "is not")} the first responder, and UIKit's last keyboard frame is {keyboardFrame}.");
+		}
 	}
 
 	static bool IsTheSoftwareKeyboardShown(ContentPage page)
@@ -496,11 +523,18 @@ public partial class PopoverTests
 		{
 			// Arrange
 			const double clearance = 20;
+			const double dockedInputViewHeight = 260;
+			var textField = entry.Handler?.PlatformView as UITextField ?? throw new InvalidOperationException("The Entry has no native text field.");
+
+			// UIKit docks a custom input view like the keyboard, also with a hardware keyboard connected and without the system keyboard's slow first bring-up on CI simulators
+			textField.InputView = new UIView(new CGRect(0, 0, 0, dockedInputViewHeight));
+			var keyboardFrameReportedByUIKit = CGRect.Empty;
+			using var keyboardShownObserver = UIKeyboard.Notifications.ObserveDidShow((_, args) => keyboardFrameReportedByUIKit = args.FrameEnd);
 			entry.Focus();
 
 			try
 			{
-				await AssertionExtensions.AssertEventually(() => IsTheSoftwareKeyboardShown(page), nativeStateTimeout, message: "The software keyboard did not show. A hardware keyboard is probably connected.");
+				await WaitUntilTheGuideShowsTheDockedInputViewAsync(page, textField, () => keyboardFrameReportedByUIKit);
 				var window = GetPlatformWindow(page);
 				var rootView = window.RootViewController?.View ?? throw new InvalidOperationException("The window has no root view.");
 				var keyboardTop = rootView.ConvertRectToView(rootView.KeyboardLayoutGuide.LayoutFrame, null).Top;

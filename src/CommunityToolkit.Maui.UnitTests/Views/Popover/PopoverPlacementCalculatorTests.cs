@@ -11,6 +11,60 @@ public class PopoverPlacementCalculatorTests
 	static readonly PopoverPlacement[] placements = Enum.GetValues<PopoverPlacement>();
 
 	[Fact]
+	public void CalculateUsableBoundsAboveTheKeyboard_GuideWithoutAFrame_KeepsTheUsableBounds()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 375, 667);
+
+		// Act
+		var result = PopoverPlacementCalculator.CalculateUsableBoundsAboveTheKeyboard(usableBounds, Rect.Zero, 0, 0);
+
+		// Assert
+		Assert.Equal(usableBounds, result);
+	}
+
+	[Fact]
+	public void CalculateUsableBoundsAboveTheKeyboard_HiddenKeyboardAsTallAsTheBottomSafeArea_KeepsTheUsableBounds()
+	{
+		// Arrange
+		var usableBounds = new Rect(10, 69, 373, 739);
+
+		// Act
+		var result = PopoverPlacementCalculator.CalculateUsableBoundsAboveTheKeyboard(usableBounds, new Rect(0, 818, 393, 34), 34, 10);
+
+		// Assert
+		Assert.Equal(usableBounds, result);
+	}
+
+	[Fact]
+	public void CalculateUsableBoundsAboveTheKeyboard_DockedKeyboard_EndsTheMarginAboveTheKeyboard()
+	{
+		// Arrange
+		var usableBounds = new Rect(10, 69, 373, 739);
+
+		// Act
+		var result = PopoverPlacementCalculator.CalculateUsableBoundsAboveTheKeyboard(usableBounds, new Rect(0, 516, 393, 336), 34, 10);
+
+		// Assert
+		Assert.Equal(new Rect(10, 69, 373, 437), result);
+	}
+
+	[Fact]
+	public void CalculateLayout_LeadingBesideACenteredAnchorWithAFramelessKeyboardGuide_ChoosesASideThatFits()
+	{
+		// Arrange
+		var windowBounds = new Rect(0, 0, 375, 667);
+		var usableBounds = PopoverPlacementCalculator.CalculateUsableBoundsAboveTheKeyboard(windowBounds, Rect.Zero, 0, 0);
+		var anchorBounds = new Rect(157.5, 313.5, 60, 40);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, new Size(200, 100), usableBounds, PopoverPlacement.Leading, false, new PopoverArrow(13, 20));
+
+		// Assert
+		Assert.True(layout.Side is PopoverSide.Top or PopoverSide.Bottom, $"The side was {layout.Side}.");
+	}
+
+	[Fact]
 	public void CalculateLayout_CopilotGeometry_AnchorBelowUsableArea_StaysInside()
 	{
 		// Arrange

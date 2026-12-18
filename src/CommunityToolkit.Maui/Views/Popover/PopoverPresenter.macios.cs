@@ -285,9 +285,12 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 		// The guide is created on first use and has a frame only after a layout pass
 		rootView.LayoutIfNeeded();
-		var keyboardTop = rootView.ConvertRectToView(rootView.KeyboardLayoutGuide.LayoutFrame, null).Top;
-		var bottom = Math.Min(usableBounds.Bottom, keyboardTop - presentationController.PopoverLayoutMargins.Bottom);
-		return new Rect(usableBounds.X, usableBounds.Y, usableBounds.Width, Math.Max(0, bottom - usableBounds.Y));
+		var keyboardFrame = rootView.ConvertRectToView(rootView.KeyboardLayoutGuide.LayoutFrame, null);
+		return PopoverPlacementCalculator.CalculateUsableBoundsAboveTheKeyboard(
+			usableBounds,
+			new Rect(keyboardFrame.X, keyboardFrame.Y, keyboardFrame.Width, keyboardFrame.Height),
+			rootView.SafeAreaInsets.Bottom,
+			presentationController.PopoverLayoutMargins.Bottom);
 	}
 
 	// UIScrollView clips its content, so clipping is how an anchor scrolled out of view shows up here

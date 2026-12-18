@@ -36,6 +36,19 @@ static class PopoverPlacementCalculator
 		return CalculateLayoutOnSide(sideThatShowsTheMost, anchorBounds, contentSize, usableBounds, arrow);
 	}
 
+	// A docked keyboard is in another window, so the safe area of the window still includes the part it covers.
+	// A guide no taller than the bottom safe area is a hidden keyboard, or a guide without a frame yet (seen on iOS 15.5)
+	public static Rect CalculateUsableBoundsAboveTheKeyboard(Rect usableBounds, Rect keyboardBounds, double bottomSafeAreaInset, double bottomMargin)
+	{
+		if (keyboardBounds.Height <= bottomSafeAreaInset + 1)
+		{
+			return usableBounds;
+		}
+
+		var bottom = Math.Min(usableBounds.Bottom, keyboardBounds.Top - bottomMargin);
+		return new Rect(usableBounds.X, usableBounds.Y, usableBounds.Width, Math.Max(0, bottom - usableBounds.Y));
+	}
+
 	// Used while open when the side must not change
 	public static PopoverLayout CalculateLayoutOnSide(PopoverSide side, Rect anchorBounds, Size contentSize, Rect usableBounds, PopoverArrow arrow)
 	{
