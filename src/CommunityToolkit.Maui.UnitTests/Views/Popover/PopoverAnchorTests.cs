@@ -7,7 +7,7 @@ namespace CommunityToolkit.Maui.UnitTests.Views;
 
 public class PopoverAnchorTests : BasePopoverTest
 {
-	[Fact]
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task ShowAsync_AnchorNotInWindow_FaultsWithPopoverAnchorUnavailableException()
 	{
 		// Arrange
@@ -24,7 +24,7 @@ public class PopoverAnchorTests : BasePopoverTest
 		presenter.ShowCount.Should().Be(0);
 	}
 
-	[Fact]
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task ShowAsync_AnchorHidden_FaultsWithPopoverAnchorUnavailableException()
 	{
 		// Arrange
@@ -40,7 +40,7 @@ public class PopoverAnchorTests : BasePopoverTest
 		presenter.ShowCount.Should().Be(0);
 	}
 
-	[Fact]
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task ShowAsync_AncestorOfAnchorHidden_FaultsWithPopoverAnchorUnavailableException()
 	{
 		// Arrange
@@ -52,7 +52,7 @@ public class PopoverAnchorTests : BasePopoverTest
 		await Assert.ThrowsAsync<PopoverAnchorUnavailableException>(() => popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken));
 	}
 
-	[Fact]
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task ShowAsync_AnchorNotLaidOut_FaultsWithPopoverAnchorUnavailableException()
 	{
 		// Arrange
@@ -85,7 +85,7 @@ public class PopoverAnchorTests : BasePopoverTest
 		await showTask;
 	}
 
-	[Theory]
+	[Theory(Timeout = (int)TestDuration.Short)]
 	[InlineData(nameof(PopoverAnchorAvailability.NotInWindow), "The anchor is not in a window.")]
 	[InlineData(nameof(PopoverAnchorAvailability.NotLaidOut), "The anchor has not been laid out. Show the popover once the anchor has loaded.")]
 	[InlineData(nameof(PopoverAnchorAvailability.Hidden), "The anchor or one of its parents is hidden.")]

@@ -123,7 +123,7 @@ public partial class Popover : ContentView
 		return CloseAndWaitUntilClosedAsync(closeResult, token);
 	}
 
-	private protected async Task<PopoverResultOrException> TryCloseCoreAsync(object? closeResult, CancellationToken token)
+	async Task<PopoverResultOrException> TryCloseCoreAsync(object? closeResult, CancellationToken token)
 	{
 		try
 		{
@@ -499,14 +499,14 @@ public partial class Popover<T> : Popover
 	/// <param name="result">The value that <see cref="IPopoverResult{T}.Result"/> returns.</param>
 	/// <param name="token">Cancels the close only if it is canceled before the close starts; the popover then stays open.</param>
 	/// <returns>The <see cref="IPopoverResult{T}"/> of the closed popover, or the exception that the operation failed with.</returns>
-	public Task<PopoverResultOrException<T>> TryCloseAsync(T result, CancellationToken token = default) => TryCloseWithResultAsync(result, token);
+	public Task<PopoverResultOrException<T>> TryCloseAsync(T result, CancellationToken token = default) => TryCloseCoreAsync(result, token);
 
 	/// <summary>
 	/// Closes the <see cref="Popover{T}"/> without a value and returns a <see cref="PopoverResultOrException{T}"/> instead of throwing.
 	/// </summary>
 	/// <param name="token">Cancels the close only if it is canceled before the close starts; the popover then stays open.</param>
 	/// <returns>The <see cref="IPopoverResult{T}"/> of the closed popover, or the exception that the operation failed with.</returns>
-	public new Task<PopoverResultOrException<T>> TryCloseAsync(CancellationToken token = default) => TryCloseWithResultAsync(null, token);
+	public new Task<PopoverResultOrException<T>> TryCloseAsync(CancellationToken token = default) => TryCloseCoreAsync(null, token);
 
 	private protected override IPopoverResult CreateResult(PopoverCloseReason closeReason, object? closeResult) =>
 		new PopoverResult<T>(closeReason, closeResult is T value ? value : default);
@@ -525,7 +525,7 @@ public partial class Popover<T> : Popover
 		}
 	}
 
-	async Task<PopoverResultOrException<T>> TryCloseWithResultAsync(object? closeResult, CancellationToken token)
+	async Task<PopoverResultOrException<T>> TryCloseCoreAsync(object? closeResult, CancellationToken token)
 	{
 		try
 		{

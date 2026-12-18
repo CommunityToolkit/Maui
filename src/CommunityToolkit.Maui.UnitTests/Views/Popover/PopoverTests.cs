@@ -17,7 +17,7 @@ public class PopoverTests : BasePopoverTest
 		Assert.Throws<ArgumentNullException>(() => { _ = popover.ShowAsync(null!, token: TestContext.Current.CancellationToken); });
 	}
 
-	[Fact]
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task ShowAsync_PopoverHasParent_FaultsWithInvalidPopoverOperationException()
 	{
 		// Arrange
@@ -59,15 +59,18 @@ public class PopoverTests : BasePopoverTest
 		await showTask;
 	}
 
-	[Fact]
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task ShowAsync_CanceledToken_FaultsWithOperationCanceledExceptionWithoutShowing()
 	{
 		// Arrange
 		var presenter = new FakePopoverPresenter();
 		var popover = CreatePopover(presenter);
 
+		using var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+		await cancellationTokenSource.CancelAsync();
+
 		// Act & Assert
-		await Assert.ThrowsAsync<OperationCanceledException>(() => popover.ShowAsync(Anchor, token: new CancellationToken(true)));
+		await Assert.ThrowsAsync<OperationCanceledException>(() => popover.ShowAsync(Anchor, token: cancellationTokenSource.Token));
 		presenter.ShowCount.Should().Be(0);
 		popover.IsOpen.Should().BeFalse();
 	}
@@ -89,8 +92,8 @@ public class PopoverTests : BasePopoverTest
 		// Assert
 		popover.IsOpen.Should().BeTrue();
 		openedCount.Should().Be(1);
-		presenter.Request?.Anchor.Should().Be(Anchor);
-		presenter.Request?.Options.Should().Be(options);
+		(presenter.Request ?? throw new InvalidOperationException("The popover was not shown.")).Anchor.Should().Be(Anchor);
+		(presenter.Request ?? throw new InvalidOperationException("The popover was not shown.")).Options.Should().Be(options);
 		popover.Parent.Should().Be(Anchor);
 		popover.BindingContext.Should().Be("Anchor context");
 
@@ -109,7 +112,7 @@ public class PopoverTests : BasePopoverTest
 		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
 
 		// Assert
-		presenter.Request?.Options.Should().Be(new PopoverOptions());
+		(presenter.Request ?? throw new InvalidOperationException("The popover was not shown.")).Options.Should().Be(new PopoverOptions());
 
 		await popover.CloseAsync(TestContext.Current.CancellationToken);
 		await showTask;
@@ -244,7 +247,7 @@ public class PopoverTests : BasePopoverTest
 		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
 
 		// Assert
-		presenter.Request?.IsRightToLeft.Should().BeTrue();
+		(presenter.Request ?? throw new InvalidOperationException("The popover was not shown.")).IsRightToLeft.Should().BeTrue();
 
 		await popover.CloseAsync(TestContext.Current.CancellationToken);
 		await showTask;
@@ -264,7 +267,7 @@ public class PopoverTests : BasePopoverTest
 		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
 
 		// Assert
-		presenter.Request?.IsRightToLeft.Should().BeFalse();
+		(presenter.Request ?? throw new InvalidOperationException("The popover was not shown.")).IsRightToLeft.Should().BeFalse();
 
 		await popover.CloseAsync(TestContext.Current.CancellationToken);
 		await showTask;
@@ -361,7 +364,7 @@ public class PopoverTests : BasePopoverTest
 		popover.Parent.Should().BeNull();
 	}
 
-	[Fact]
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task CloseAsync_NotOpen_FaultsWithInvalidPopoverOperationException()
 	{
 		// Arrange
@@ -674,7 +677,8 @@ public class PopoverTests : BasePopoverTest
 		((IWindow)Window).Destroying();
 
 		// Assert
-		closedResult?.CloseReason.Should().Be(PopoverCloseReason.WindowDestroyed);
+		Assert.NotNull(closedResult);
+		closedResult!.CloseReason.Should().Be(PopoverCloseReason.WindowDestroyed);
 		popover.IsOpen.Should().BeFalse();
 		presenter.HideCount.Should().Be(0);
 
@@ -712,7 +716,8 @@ public class PopoverTests : BasePopoverTest
 		resultInWindowA.CloseReason.Should().Be(PopoverCloseReason.WindowDestroyed);
 		popover.IsOpen.Should().BeTrue();
 		presenterInWindowB.HideCount.Should().Be(0);
-		showTaskInWindowB?.IsCompleted.Should().BeFalse();
+		Assert.NotNull(showTaskInWindowB);
+		showTaskInWindowB.IsCompleted.Should().BeFalse();
 
 		await popover.CloseAsync(TestContext.Current.CancellationToken);
 		await (showTaskInWindowB ?? throw new InvalidOperationException("The popover was not shown in window B."));

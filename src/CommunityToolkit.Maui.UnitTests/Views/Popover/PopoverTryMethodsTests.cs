@@ -44,7 +44,7 @@ public class PopoverTryMethodsTests : BasePopoverTest
 		popoverResult.WasDismissedByTappingOutsideOfPopover.Should().BeFalse();
 	}
 
-	[Fact]
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task TryShowAsync_AnchorUnavailable_ReturnsPopoverAnchorUnavailableException()
 	{
 		// Arrange
@@ -74,14 +74,16 @@ public class PopoverTryMethodsTests : BasePopoverTest
 		await showTask;
 	}
 
-	[Fact]
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task TryShowAsync_CanceledToken_ReturnsOperationCanceledException()
 	{
 		// Arrange
 		var popover = CreatePopover(new FakePopoverPresenter());
+		using var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+		await cancellationTokenSource.CancelAsync();
 
 		// Act
-		var result = await popover.TryShowAsync(Anchor, token: new CancellationToken(true));
+		var result = await popover.TryShowAsync(Anchor, token: cancellationTokenSource.Token);
 
 		// Assert
 		Assert.IsType<OperationCanceledException>(result.Value, exactMatch: false);
@@ -106,7 +108,7 @@ public class PopoverTryMethodsTests : BasePopoverTest
 		popover.IsOpen.Should().BeFalse();
 	}
 
-	[Fact]
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task TryShowAsync_PresenterThrows_ReturnsTheSameException()
 	{
 		// Arrange
@@ -144,7 +146,7 @@ public class PopoverTryMethodsTests : BasePopoverTest
 		showResult.CloseReason.Should().Be(PopoverCloseReason.ClosedByApp);
 	}
 
-	[Fact]
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task TryCloseAsync_NotOpen_ReturnsInvalidPopoverOperationException()
 	{
 		// Arrange
