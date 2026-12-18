@@ -21,17 +21,20 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		var openedCount = 0;
 		popover.Opened += (_, _) => openedCount++;
 
-		// Act & Assert
+		// Act
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
-		await AssertNativePopoverIsShownAsync(getPresenter(), true);
 
+		// Assert
+		await AssertNativePopoverIsShownAsync(getPresenter(), true);
 		Assert.Equal(1, openedCount);
 		Assert.NotNull(label.Handler);
 
+		// Act
 		var presenter = getPresenter();
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		var result = await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 
+		// Assert
 		Assert.Equal(PopoverCloseReason.ClosedByApp, result.CloseReason);
 		await AssertNativePopoverIsShownAsync(presenter, false);
 		Assert.Null(label.Handler);
@@ -446,13 +449,21 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		// Arrange
 		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
 
-		// Act & Assert
 		for (var showCount = 0; showCount < 2; showCount++)
 		{
+			// Act
 			var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
+
+			// Assert
 			await AssertNativePopoverIsShownAsync(getPresenter(), true);
+
+			// Act
+			var presenter = getPresenter();
 			await WaitForStepAsync(popover.CloseAsync(), $"CloseAsync #{showCount + 1}");
 			await WaitForStepAsync(showTask, $"ShowAsync #{showCount + 1} after CloseAsync");
+
+			// Assert
+			await AssertNativePopoverIsShownAsync(presenter, false);
 		}
 	});
 
