@@ -31,8 +31,6 @@ sealed class PopoverPresenter : IPopoverPresenter
 	bool didReportAnchorUnavailable;
 	bool isAnchorCheckPending;
 	Size lastMeasuredUsableSize;
-	PopoverPlacement placement;
-	bool isRightToLeft;
 
 	internal UIViewController? ViewController => viewController;
 
@@ -66,7 +64,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 	public async Task ShowAsync(PopoverPresentationRequest request)
 	{
-		var (popover, anchor, options, isAnchorRightToLeft, handleNativePopoverClosed, handleAnchorUnavailable) = request;
+		var (popover, anchor, options, isRightToLeft, handleNativePopoverClosed, handleAnchorUnavailable) = request;
 
 		var mauiContext = anchor.Handler?.MauiContext ?? throw new InvalidOperationException("The anchor has no handler.");
 		if (anchor.Handler?.PlatformView is not UIView anchorView || anchorView.Window is not UIWindow platformWindow)
@@ -107,10 +105,8 @@ sealed class PopoverPresenter : IPopoverPresenter
 		var usableBounds = GetUsableBounds(platformWindow, presentationController);
 		var contentSize = ((IView)popover).Measure(usableBounds.Width, usableBounds.Height);
 		lastMeasuredUsableSize = usableBounds.Size;
-		var layout = PopoverPlacementCalculator.CalculateLayout(GetVisibleAnchorRect(anchorView, platformWindow), contentSize, usableBounds, options.Placement, isAnchorRightToLeft, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(GetVisibleAnchorRect(anchorView, platformWindow), contentSize, usableBounds, options.Placement, isRightToLeft, arrow);
 
-		placement = options.Placement;
-		isRightToLeft = isAnchorRightToLeft;
 		CurrentLayout = layout;
 		popoverViewController.PreferredContentSize = new CGSize(layout.Bounds.Width, layout.Bounds.Height);
 
@@ -365,6 +361,8 @@ sealed class PopoverPresenter : IPopoverPresenter
 			return;
 		}
 
+		// UIKit keeps an open popover on the side it opened on, even with UIPopoverArrowDirection.Any and room on another side, so it shrinks to the room left on that side
+		var side = GetSide(presentationController.ArrowDirection) ?? currentLayout.Side;
 		var usableBounds = GetUsableBounds(platformWindow, presentationController);
 		if (onlyIfUsableSizeChanged && usableBounds.Size == lastMeasuredUsableSize)
 		{
@@ -373,29 +371,13 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 		lastMeasuredUsableSize = usableBounds.Size;
 		var contentSize = ((IView)popover).Measure(usableBounds.Width, usableBounds.Height);
-		var anchorBounds = GetVisibleAnchorRect(anchorView, platformWindow);
-
-		// With Default, UIKit picks the side. Any other placement is a preference again, as on Android, so a rotation, a resized window or grown content can move the popover to a side with room
-		var layout = placement is PopoverPlacement.Default
-			? PopoverPlacementCalculator.CalculateLayoutOnSide(GetSide(presentationController.ArrowDirection) ?? currentLayout.Side, anchorBounds, contentSize, usableBounds, arrow)
-			: PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, placement, isRightToLeft, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(side, GetVisibleAnchorRect(anchorView, platformWindow), contentSize, usableBounds, arrow);
 		CurrentLayout = layout;
-
-		var hasSideChanged = placement is not PopoverPlacement.Default && layout.Side != currentLayout.Side;
-		if (hasSideChanged)
-		{
-			presentationController.PermittedArrowDirections = GetArrowDirection(layout.Side);
-		}
 
 		var currentSize = popoverViewController.PreferredContentSize;
 		if (Math.Abs(currentSize.Width - layout.Bounds.Width) > minimumPreferredContentSizeChange || Math.Abs(currentSize.Height - layout.Bounds.Height) > minimumPreferredContentSizeChange)
 		{
 			popoverViewController.PreferredContentSize = new CGSize(layout.Bounds.Width, layout.Bounds.Height);
-		}
-		else if (hasSideChanged)
-		{
-			// UIKit reads PermittedArrowDirections when it lays out the popover, and an unchanged PreferredContentSize doesn't lay it out
-			presentationController.ContainerView?.SetNeedsLayout();
 		}
 	}
 
