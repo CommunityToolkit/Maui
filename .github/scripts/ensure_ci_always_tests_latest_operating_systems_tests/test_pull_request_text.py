@@ -77,6 +77,17 @@ class RunnerLabelTextTests(unittest.TestCase):
         self.assertEqual(title, TITLE_START + ': sample 11.0.101.2 with Xcode 27.3, ubuntu-26.04 runners')
         self.assertEqual(len(title), 116)
 
+    def test_a_shared_xcode_part_that_would_be_dropped_is_replaced_by_the_two_separate_parts(self) -> None:
+        # Arrange
+        plan = plan_with([library_pair_change(), sample_pair_change(), runner_move()])
+
+        # Act
+        title = render_title(plan)
+
+        # Assert
+        self.assertEqual(title, TITLE_START + ': sample 11.0.101.2 with Xcode 27.3, ...')
+        self.assertLessEqual(len(title), MAX_TITLE)
+
     def test_a_title_with_both_ubuntu_and_windows_moves_drops_whole_parts_to_fit(self) -> None:
         # Arrange
         plan = plan_with([sixteen_kb_change(), new_four_kb_leg(), sample_pair_change(), runner_move(),
