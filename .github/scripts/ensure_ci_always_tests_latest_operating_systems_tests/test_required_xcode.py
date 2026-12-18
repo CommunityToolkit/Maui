@@ -9,7 +9,7 @@ from ensure_ci_always_tests_latest_operating_systems import required_xcode
 from ensure_ci_always_tests_latest_operating_systems.errors import NotFoundError, WorkloadSetError
 from ensure_ci_always_tests_latest_operating_systems.required_xcode import (
     NUGET_PACKAGES, NUGET_REGISTRATION, DOTNET_RELEASES_INDEX, latest_sdk_of_channel, manifest_reference,
-    list_listed_ga_versions, newest_listed_ga, read_recommended_xcode, read_registration, read_required_xcode, read_workload_set, resolve_band)
+    list_listed_ga_versions, read_recommended_xcode, read_registration, read_required_xcode, read_workload_set, resolve_band)
 
 from .helpers import FakeDownloader, fixture, nupkg
 
@@ -92,12 +92,12 @@ class LatestSdkOfChannelTests(unittest.TestCase):
 
 
 class NewestListedGaTests(unittest.TestCase):
-    def test_the_fixture_gives_11_101_2(self):
+    def test_the_newest_listed_ga_set_of_the_fixture_comes_first_with_its_publish_date(self):
         # Arrange
         pages = read_registration(FakeDownloader(downloads_for_band_11()), SET_11)
 
         # Act
-        version, published = newest_listed_ga(fixture('xcode/idx-microsoft.net.workloads.11.0.100.json'), pages)
+        version, published = list_listed_ga_versions(fixture('xcode/idx-microsoft.net.workloads.11.0.100.json'), pages)[0]
 
         # Assert
         self.assertEqual('11.101.2', version)
@@ -124,25 +124,25 @@ class NewestListedGaTests(unittest.TestCase):
         # Assert
         self.assertEqual(['11.100.1'], [version for version, _ in listed])
 
-    def test_an_unordered_index_with_a_prerelease_and_an_unlisted_version_gives_the_newest_listed_ga(self):
+    def test_an_unordered_index_with_a_prerelease_and_an_unlisted_version_lists_the_newest_listed_ga_first(self):
         pages = [{'items': [registration_item('11.100.2', listed=False), registration_item('11.100.1'),
                             registration_item('11.100.0'), registration_item('11.101.0-preview.1'),
                             registration_item('11.99.9')]}]
         index = index_of('11.100.1', '11.101.0-preview.1', '11.100.2', '11.99.9', '11.100.0')
-        self.assertEqual('11.100.1', newest_listed_ga(index, pages)[0])
+        self.assertEqual('11.100.1', list_listed_ga_versions(index, pages)[0][0])
 
     def test_numeric_order_beats_text_order(self):
         pages = [{'items': [registration_item('10.9.0'), registration_item('10.10.0')]}]
-        self.assertEqual('10.10.0', newest_listed_ga(index_of('10.10.0', '10.9.0'), pages)[0])
+        self.assertEqual('10.10.0', list_listed_ga_versions(index_of('10.10.0', '10.9.0'), pages)[0][0])
 
     def test_a_missing_listed_property_counts_as_listed(self):
         pages = [{'items': [registration_item('11.100.0', listed=None)]}]
-        self.assertEqual('11.100.0', newest_listed_ga(index_of('11.100.0'), pages)[0])
+        self.assertEqual('11.100.0', list_listed_ga_versions(index_of('11.100.0'), pages)[0][0])
 
     def test_no_listed_ga_version_is_an_error(self):
         pages = [{'items': [registration_item('11.100.0', listed=False)]}]
         with self.assertRaises(WorkloadSetError):
-            newest_listed_ga(index_of('11.100.0', '11.101.0-rc.1'), pages)
+            list_listed_ga_versions(index_of('11.100.0', '11.101.0-rc.1'), pages)
 
 
 class ReadRegistrationTests(unittest.TestCase):

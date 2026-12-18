@@ -96,10 +96,6 @@ def list_listed_ga_versions(index_json: bytes, registration_pages: List[Dict[str
     return [(version, published) for _, version, published in candidates]
 
 
-def newest_listed_ga(index_json: bytes, registration_pages: List[Dict[str, Any]]) -> Tuple[str, str]:
-    return list_listed_ga_versions(index_json, registration_pages)[0]
-
-
 def read_registration(downloader: Any, package_id: str) -> List[Dict[str, Any]]:
     root_url = '%s/%s/index.json' % (NUGET_REGISTRATION, package_id)
     root = parse_json_bytes(_gunzip_when_compressed(downloader.get(root_url), root_url), root_url)
