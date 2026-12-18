@@ -14,7 +14,7 @@ namespace CommunityToolkit.Maui.Views;
 /// A <see cref="Popover"/> uses the native anchored popover of each platform: a popover presentation on iOS and Mac Catalyst, a <c>PopupWindow</c> on Android and a <c>Flyout</c> on Windows.
 /// </para>
 /// <para>
-/// While it is open, the <see cref="Popover"/> is a logical child of its anchor, so it inherits the <see cref="BindableObject.BindingContext"/>, the resources and the styles of the anchor.
+/// While it is open, the <see cref="Popover"/> is a logical child of its anchor, so it inherits the <see cref="BindableObject.BindingContext"/>, the resources and the styles of the anchor, but not its <see cref="VisualElement.IsEnabled"/>: a disabled anchor, such as a Button whose command is running, doesn't disable the popover.
 /// Do not add a <see cref="Popover"/> to a layout.
 /// </para>
 /// <para>
@@ -32,6 +32,24 @@ public partial class Popover : ContentView
 	static readonly ConditionalWeakTable<Window, Popover> openPopoverByWindow = new();
 
 	Presentation? presentation;
+	bool isEnabledByApp = true;
+
+	/// <inheritdoc/>
+	protected override bool IsEnabledCore
+	{
+		get
+		{
+			// The anchor is the parent only to share its BindingContext, resources and styles: a disabled anchor, such as a Button whose command is running, must not disable the popover.
+			// MAUI keeps the app's own IsEnabled private; base.IsEnabledCore returns it whenever the parent is enabled or absent
+			if (Parent is VisualElement { IsEnabled: false })
+			{
+				return isEnabledByApp;
+			}
+
+			isEnabledByApp = base.IsEnabledCore;
+			return isEnabledByApp;
+		}
+	}
 
 	/// <summary>
 	/// Occurs when the <see cref="Popover"/> has appeared next to its anchor. Not raised when the popover closes before it finishes appearing.

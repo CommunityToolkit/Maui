@@ -166,6 +166,65 @@ public class PopoverTests : BasePopoverTest
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_AnchorDisabledWhileOpening_PopoverStaysEnabled()
+	{
+		// Arrange
+		var popover = CreatePopover(new FakePopoverPresenter());
+		Anchor.IsEnabled = false;
+
+		// Act
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+
+		// Assert
+		popover.IsEnabled.Should().BeTrue();
+
+		await popover.CloseAsync(TestContext.Current.CancellationToken);
+		await showTask;
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_AnchorDisabledWhileOpen_PopoverStaysEnabledAndLaterChangesStillApply()
+	{
+		// Arrange
+		var popover = CreatePopover(new FakePopoverPresenter());
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+
+		// Act
+		Anchor.IsEnabled = false;
+
+		// Assert
+		popover.IsEnabled.Should().BeTrue();
+
+		// Act
+		Anchor.IsEnabled = true;
+		popover.IsEnabled = false;
+
+		// Assert
+		popover.IsEnabled.Should().BeFalse();
+
+		await popover.CloseAsync(TestContext.Current.CancellationToken);
+		await showTask;
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_PopoverDisabledByAppBeforeShowing_StaysDisabledWhileTheAnchorIsDisabled()
+	{
+		// Arrange
+		var popover = CreatePopover(new FakePopoverPresenter());
+		popover.IsEnabled = false;
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+
+		// Act
+		Anchor.IsEnabled = false;
+
+		// Assert
+		popover.IsEnabled.Should().BeFalse();
+
+		await popover.CloseAsync(TestContext.Current.CancellationToken);
+		await showTask;
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task IsOpen_RaisesPropertyChangedWhenThePopoverOpensAndCloses()
 	{
 		// Arrange
