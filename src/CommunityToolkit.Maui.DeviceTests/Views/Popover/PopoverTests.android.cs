@@ -1,4 +1,5 @@
 using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.Core.Platform;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Maui.Platform;
 using ABitmap = Android.Graphics.Bitmap;
@@ -9,6 +10,7 @@ using AView = Android.Views.View;
 using Keycode = Android.Views.Keycode;
 using KeyEvent = Android.Views.KeyEvent;
 using KeyEventActions = Android.Views.KeyEventActions;
+using SoftInput = Android.Views.SoftInput;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -311,6 +313,129 @@ public partial class PopoverTests
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 	}, verticalOptions: LayoutOptions.Start);
 
+	[Fact]
+	public Task ThePopoverPointsAtTheAnchorWhileTheKeyboardPansThePage() => RunWithAnchorBesideABottomEntryAsync(async (entry, anchor) =>
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 60 });
+		popover.BackgroundColor = Colors.Red;
+		var anchorView = GetPlatformView(anchor);
+		var rootView = anchorView.RootView ?? anchorView;
+		var previousSoftInputMode = MakeTheRunnerWindowPanAboveTheKeyboard();
+
+		try
+		{
+			var frame = await VisibleFrame.RecordWithoutKeyboardAsync(anchorView);
+			Assert.True(await entry.ShowKeyboardAsync(), "ShowKeyboardAsync returned false.");
+			Assert.True(await frame.WaitUntilTheKeyboardShowsSteadilyAsync(SoftKeyboardHelpers.Timeout), $"The soft keyboard did not show steadily: {frame}.");
+			await AssertionExtensions.AssertEventually(() => GetLocationInWindow(rootView)[1] < 0, nativeStateTimeout, message: "The page did not pan above the keyboard.");
+
+			// Act
+			var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Top });
+			var chrome = GetChrome(getPresenter());
+
+			// Assert
+			await AssertionExtensions.AssertEventually(() => DoesTheArrowTouchTheAnchorOnScreen(chrome, anchorView), nativeStateTimeout, message: "The arrow does not touch the anchor where the panned page draws it.");
+			Assert.True(GetLocationInWindow(rootView)[1] < 0, "The page stopped panning when the popover took the window focus, so the placement during a pan was not tested.");
+			Assert.True(GetLocationOnScreen(chrome)[1] + chrome.Height <= GetVisibleFrameBottom(anchorView) + 1, "The keyboard covers the popover.");
+
+			await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+			await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+		}
+		finally
+		{
+			await CloseWhenOpenAsync(popover);
+			await SoftKeyboardHelpers.HideAsync();
+			RestoreTheRunnerWindowSoftInputMode(previousSoftInputMode);
+		}
+	});
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public Task ThePopoverFollowsTheAnchorWhenItsWindowContentIsShifted(bool isShiftedBeforeShowing) => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 60 });
+		popover.BackgroundColor = Colors.Red;
+		var anchorView = GetPlatformView(anchor);
+		var rootView = anchorView.RootView ?? anchorView;
+		var context = anchorView.Context ?? throw new InvalidOperationException("The anchor has no context.");
+
+		// Like the keyboard's pan, translating the root moves where the window's views are drawn but not the window, with no layout pass or
+		// scroll, and it needs no soft keyboard, so this also runs where none can show
+		var shift = -(int)context.ToPixels(100);
+
+		try
+		{
+			if (isShiftedBeforeShowing)
+			{
+				rootView.TranslationY = shift;
+			}
+
+			// Act
+			var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+			var chrome = GetChrome(getPresenter());
+			if (!isShiftedBeforeShowing)
+			{
+				rootView.TranslationY = shift;
+			}
+
+			// Assert
+			Assert.Equal(shift, GetLocationInWindow(rootView)[1]);
+			await AssertionExtensions.AssertEventually(() => DoesTheArrowTouchTheAnchorOnScreen(chrome, anchorView), nativeStateTimeout, message: "The arrow does not touch the anchor where its shifted window content draws it.");
+
+			await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+			await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+		}
+		finally
+		{
+			rootView.TranslationY = 0;
+		}
+	});
+
+	[Fact]
+	public Task ThePopoverMovesAboveTheKeyboardThatItsEntryShows() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		var entry = new Entry { Placeholder = "New name", WidthRequest = 200 };
+		var popover = CreatePopover(out var getPresenter, entry);
+		var anchorView = GetPlatformView(anchor);
+		var previousSoftInputMode = MakeTheRunnerWindowPanAboveTheKeyboard();
+
+		try
+		{
+			var frame = await VisibleFrame.RecordWithoutKeyboardAsync(anchorView);
+			var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Top });
+			var chrome = GetChrome(getPresenter());
+			var popoverBottomBeforeTheKeyboard = GetLocationOnScreen(chrome)[1] + chrome.Height;
+
+			// Act
+			Assert.True(await entry.ShowKeyboardAsync(), "ShowKeyboardAsync returned false.");
+			Assert.True(
+				await frame.WaitUntilTheKeyboardShowsSteadilyAsync(SoftKeyboardHelpers.Timeout),
+				$"The anchor's window does not report the soft keyboard of the popover's Entry ({frame}); the popover's window insets {(SoftKeyboardHelpers.InsetsShowKeyboard(chrome) ? "show" : "do not show")} it.");
+
+			// Assert
+			Assert.True(popoverBottomBeforeTheKeyboard > GetVisibleFrameBottom(anchorView), "The keyboard does not reach where the popover was, so this test proves nothing.");
+			await AssertionExtensions.AssertEventually(
+				() => GetLocationOnScreen(chrome)[1] + chrome.Height <= GetVisibleFrameBottom(anchorView) + 1 && GetLocationInWindow(chrome)[1] == 0,
+				nativeStateTimeout,
+				message: "The keyboard still covers the popover, or the popover's content is still panned inside its window.");
+
+			await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+			await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+		}
+		finally
+		{
+			await CloseWhenOpenAsync(popover);
+			await SoftKeyboardHelpers.HideAsync();
+			RestoreTheRunnerWindowSoftInputMode(previousSoftInputMode);
+		}
+	}, verticalOptions: LayoutOptions.End);
+
 	static bool IsNativePopoverShown(PopoverPresenter presenter) => presenter.NativePopupWindow?.IsShowing is true;
 
 	static object? GetNativePopover(PopoverPresenter presenter) => presenter.NativePopupWindow;
@@ -371,6 +496,62 @@ public partial class PopoverTests
 		return location;
 	}
 
+	static int[] GetLocationInWindow(AView view)
+	{
+		var location = new int[2];
+		view.GetLocationInWindow(location);
+		return location;
+	}
+
+	static int GetVisibleFrameBottom(AView view)
+	{
+		using var visibleFrame = new Android.Graphics.Rect();
+		view.GetWindowVisibleDisplayFrame(visibleFrame);
+		return visibleFrame.Bottom;
+	}
+
+	// On screen, because locations relative to the root include the keyboard's pan on both sides and would cancel it
+	static bool DoesTheArrowTouchTheAnchorOnScreen(PopoverChromeLayout chrome, AView anchorView)
+	{
+		if (GetDrawnArrowCenter(chrome) is not double drawnArrowCenter)
+		{
+			return false;
+		}
+
+		var chromeLocation = GetLocationOnScreen(chrome);
+		var anchorLocation = GetLocationOnScreen(anchorView);
+		var (arrowTip, anchorEdge, arrowCenter, anchorCenter) = chrome.ArrowSide switch
+		{
+			PopoverSide.Top => (chromeLocation[1] + chrome.Height, anchorLocation[1], chromeLocation[0] + drawnArrowCenter, anchorLocation[0] + (anchorView.Width / 2.0)),
+			PopoverSide.Bottom => (chromeLocation[1], anchorLocation[1] + anchorView.Height, chromeLocation[0] + drawnArrowCenter, anchorLocation[0] + (anchorView.Width / 2.0)),
+			PopoverSide.Left => (chromeLocation[0] + chrome.Width, anchorLocation[0], chromeLocation[1] + drawnArrowCenter, anchorLocation[1] + (anchorView.Height / 2.0)),
+			_ => (chromeLocation[0], anchorLocation[0] + anchorView.Width, chromeLocation[1] + drawnArrowCenter, anchorLocation[1] + (anchorView.Height / 2.0))
+		};
+
+		return Math.Abs(arrowTip - anchorEdge) <= 2 && Math.Abs(arrowCenter - anchorCenter) <= 2;
+	}
+
+	// A failed assertion leaves the popover open, and the keyboard can only be hidden from the activity's window once the popover is gone
+	static async Task CloseWhenOpenAsync(Popover popover)
+	{
+		if (popover.IsOpen)
+		{
+			await WaitForStepAsync(popover.TryCloseAsync(), "TryCloseAsync in the cleanup");
+		}
+	}
+
+	// Apps get MAUI's default WindowSoftInputModeAdjust.Pan from their Window's handler, which the test host's Window doesn't have
+	static SoftInput MakeTheRunnerWindowPanAboveTheKeyboard()
+	{
+		var window = SoftKeyboardHelpers.RunnerActivity.Window ?? throw new InvalidOperationException("The runner's window is not available.");
+		var previousSoftInputMode = window.Attributes?.SoftInputMode ?? throw new InvalidOperationException("The runner's window has no attributes.");
+		window.SetSoftInputMode((previousSoftInputMode & ~SoftInput.MaskAdjust) | SoftInput.AdjustPan);
+		return previousSoftInputMode;
+	}
+
+	static void RestoreTheRunnerWindowSoftInputMode(SoftInput softInputMode) =>
+		(SoftKeyboardHelpers.RunnerActivity.Window ?? throw new InvalidOperationException("The runner's window is not available.")).SetSoftInputMode(softInputMode);
+
 	static PopoverChromeLayout GetChrome(PopoverPresenter presenter) => presenter.Chrome ?? throw new InvalidOperationException("The popover has no chrome.");
 
 	static PopoverLayout GetLayout(PopoverPresenter presenter) => presenter.CurrentLayout ?? throw new InvalidOperationException("The popover has no layout.");
@@ -414,6 +595,16 @@ public partial class PopoverTests
 		}
 
 		return firstDrawnPixel < 0 ? null : (firstDrawnPixel + lastDrawnPixel + 1) / 2.0;
+	}
+
+	Task RunWithAnchorBesideABottomEntryAsync(Func<Entry, Button, Task> scenario)
+	{
+		SetupBuilder();
+		var entry = new Entry { Text = "Message", WidthRequest = 200, HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.End };
+		var anchor = new Button { Text = "+", WidthRequest = 60, HeightRequest = 40, HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.End };
+		var page = new ContentPage { Padding = 0, Content = new Grid { Children = { entry, anchor } } };
+
+		return RunInPageAsync(page, () => WaitForStepAsync(scenario(entry, anchor), "the test", scenarioTimeout));
 	}
 
 	// The ContentPage is attached to the activity the way a hosted Shell is, so the anchor has a platform view in a window
