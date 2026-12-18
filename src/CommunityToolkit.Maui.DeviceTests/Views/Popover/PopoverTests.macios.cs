@@ -73,7 +73,7 @@ public partial class PopoverTests
 		return coordinator is null ? "no transition" : $"the transition 0x{(nint)coordinator.Handle:x}";
 	}
 
-	// Puts in the failure message which page transitions the anchor's Loaded event and the popover's Opened event saw
+	// Mac Catalyst runs only on fork CI, so the failure message carries what Loaded and Opened saw
 	sealed class PageTransitionRecorder
 	{
 		IUIViewControllerTransitionCoordinator? transitionOfLoaded;
