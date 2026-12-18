@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Android.Content;
 using Android.Widget;
 using CommunityToolkit.Maui.Core;
@@ -23,6 +24,7 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 	const double windowMargin = 8;
 
 	static readonly PopoverArrow arrow = new(arrowLength, cornerRadius + arrowHalfBase);
+	static readonly TimeSpan firstLayoutTimeout = TimeSpan.FromSeconds(2);
 
 	PopoverPresentationRequest? request;
 	AnchoredPopupWindow? popupWindow;
@@ -79,7 +81,7 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 				throw new InvalidOperationException("The popover could not be placed because the anchor is not in a window.");
 			}
 
-			var (x, y, width, height) = GetWindowRectInPixels(context, CurrentLayout.Value);
+			var (x, y, width, height) = GetWindowRectInPixels(context, CurrentLayout.Value, chrome.ArrowLength);
 			var anchoredPopupWindow = new AnchoredPopupWindow(chrome, width, height, request.Options.CanBeDismissedByTappingOutsideOfPopover)
 			{
 				Elevation = (float)context.ToPixels(elevation),
@@ -111,11 +113,11 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 	{
 		try
 		{
-			await firstLayoutTask.WaitAsync(TimeSpan.FromSeconds(2));
+			await firstLayoutTask.WaitAsync(firstLayoutTimeout);
 		}
 		catch (TimeoutException)
 		{
-			System.Diagnostics.Trace.WriteLine("The popover window was not laid out within 2 seconds; continuing.");
+			Trace.WriteLine($"The popover window was not laid out in {firstLayoutTimeout.TotalSeconds} s; continuing.");
 		}
 	}
 
@@ -218,14 +220,13 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 
 		if (isShowing)
 		{
-			var (x, y, width, height) = GetWindowRectInPixels(context, layout);
+			var (x, y, width, height) = GetWindowRectInPixels(context, layout, chrome.ArrowLength);
 			popupWindow?.Update(x, y, width, height);
 		}
 	}
 
-	(int X, int Y, int Width, int Height) GetWindowRectInPixels(Context context, PopoverLayout layout)
+	static (int X, int Y, int Width, int Height) GetWindowRectInPixels(Context context, PopoverLayout layout, int arrowLengthInPixels)
 	{
-		var arrowLengthInPixels = chrome?.ArrowLength ?? (int)Math.Round(context.ToPixels(arrowLength));
 		var x = (int)Math.Round(context.ToPixels(layout.Bounds.X));
 		var y = (int)Math.Round(context.ToPixels(layout.Bounds.Y));
 		var width = (int)Math.Round(context.ToPixels(layout.Bounds.Width));

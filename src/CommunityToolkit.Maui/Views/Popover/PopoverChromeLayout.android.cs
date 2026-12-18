@@ -9,6 +9,7 @@ namespace CommunityToolkit.Maui.Views;
 sealed class PopoverChromeLayout : FrameLayout
 {
 	readonly PopoverBackgroundDrawable backgroundDrawable;
+	bool isArrowSet;
 
 	public PopoverChromeLayout(Context context, int arrowLength, float arrowHalfBase, float cornerRadius) : base(context)
 	{
@@ -22,8 +23,6 @@ sealed class PopoverChromeLayout : FrameLayout
 	public PopoverSide ArrowSide { get; private set; } = PopoverSide.Bottom;
 
 	public int ArrowOffset { get; private set; }
-
-	bool isArrowSet;
 
 	public void SetColor(AColor color) => backgroundDrawable.SetColor(color);
 

@@ -152,10 +152,11 @@ public partial class PopoverTests
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
 
 		// Act
-		PressBack(getPresenter());
+		var wasBackHandled = PressBack(getPresenter());
 		var result = await WaitForStepAsync(showTask, "ShowAsync after Back");
 
 		// Assert
+		Assert.True(wasBackHandled);
 		Assert.Equal(PopoverCloseReason.DismissedByUser, result.CloseReason);
 		Assert.False(popover.IsOpen);
 	});
@@ -169,9 +170,10 @@ public partial class PopoverTests
 		var presenter = getPresenter();
 
 		// Act
-		PressBack(presenter);
+		var wasBackHandled = PressBack(presenter);
 
 		// Assert
+		Assert.True(wasBackHandled);
 		Assert.True(IsNativePopoverShown(presenter));
 		Assert.True(popover.IsOpen);
 
@@ -282,11 +284,11 @@ public partial class PopoverTests
 
 	static PopoverLayout GetLayout(PopoverPresenter presenter) => presenter.CurrentLayout ?? throw new InvalidOperationException("The popover has no layout.");
 
-	static void PressBack(PopoverPresenter presenter)
+	static bool PressBack(PopoverPresenter presenter)
 	{
 		var rootView = presenter.NativePopupWindow?.ContentView?.RootView ?? throw new InvalidOperationException("The popover has no window.");
 		rootView.DispatchKeyEvent(new KeyEvent(KeyEventActions.Down, Keycode.Back));
-		rootView.DispatchKeyEvent(new KeyEvent(KeyEventActions.Up, Keycode.Back));
+		return rootView.DispatchKeyEvent(new KeyEvent(KeyEventActions.Up, Keycode.Back));
 	}
 
 	// The ContentPage is attached to the activity the way a hosted Shell is, so the anchor has a platform view in a window
