@@ -505,10 +505,9 @@ public partial class PopoverTests
 				// Assert
 				await AssertNativePopoverIsShownAsync(presenter, true);
 				Assert.Equal(anchorView.WindowToken, chrome.ApplicationWindowToken);
-				await AssertionExtensions.AssertEventually(
-					() => DoesTheArrowTouchTheAnchorOnScreen(chrome, anchorView),
-					nativeStateTimeout,
-					message: $"The arrow does not touch the anchor in the dialog window. {DescribeThePopoverAndTheAnchorOnScreen(chrome, anchorView)}");
+				Assert.True(
+					await AssertHelpers.Wait(() => DoesTheArrowTouchTheAnchorOnScreen(chrome, anchorView), nativeStateTimeout),
+					$"The arrow does not touch the anchor in the dialog window. {DescribeThePopoverAndTheAnchorOnScreen(chrome, anchorView)}");
 				Assert.Equal(placement is PopoverPlacement.Bottom ? PopoverSide.Bottom : PopoverSide.Top, chrome.ArrowSide);
 
 				await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");

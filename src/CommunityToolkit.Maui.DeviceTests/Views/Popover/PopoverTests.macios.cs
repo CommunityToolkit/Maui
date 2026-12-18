@@ -35,12 +35,12 @@ public partial class PopoverTests
 
 	static Rect GetWindowBounds(View anchor)
 	{
-		var window = (anchor.Handler?.PlatformView as UIView)?.Window ?? throw new InvalidOperationException("The anchor is not in a window.");
+		var window = GetPlatformWindow(anchor);
 		return new Rect(window.Bounds.X, window.Bounds.Y, window.Bounds.Width, window.Bounds.Height);
 	}
 
-	static UIWindow GetPlatformWindow(View anchor) =>
-		(anchor.Handler?.PlatformView as UIView)?.Window ?? throw new InvalidOperationException("The anchor is not in a window.");
+	static UIWindow GetPlatformWindow(VisualElement element) =>
+		(element.Handler?.PlatformView as UIView)?.Window ?? throw new InvalidOperationException("The element is not in a window.");
 
 	static UIViewController? GetViewControllerOf(View anchor)
 	{
@@ -154,7 +154,37 @@ public partial class PopoverTests
 	};
 
 	Task RunInPageAsync(ContentPage page, Func<Task> scenario) =>
-		RunInMauiWindowAsync(page, isPagePresentedModally: false, page, _ => scenario());
+		RunInMauiWindowAsync(page, isPagePresentedModally: false, page, async _ =>
+		{
+			await HideTheSoftwareKeyboardAsync(page);
+			await scenario();
+		});
+
+	// An earlier test of the full run can leave the keyboard up, and the popover then correctly keeps out of the area it covers, so the geometry tests would measure a shrunken window
+	static async Task HideTheSoftwareKeyboardAsync(ContentPage page)
+	{
+		if (OperatingSystem.IsMacCatalyst())
+		{
+			return;
+		}
+
+		var window = GetPlatformWindow(page);
+		foreach (var sceneWindow in window.WindowScene?.Windows ?? [window])
+		{
+			sceneWindow.EndEditing(true);
+		}
+
+		await AssertionExtensions.AssertEventually(() => !IsTheSoftwareKeyboardShown(page), nativeStateTimeout, message: "An earlier test left the software keyboard up, and ending editing in every window of the scene did not hide it.");
+	}
+
+	static bool IsTheSoftwareKeyboardShown(ContentPage page)
+	{
+		var window = GetPlatformWindow(page);
+		var rootView = window.RootViewController?.View ?? throw new InvalidOperationException("The window has no root view.");
+		// Each test's window is new, so the keyboard layout guide is created here and has a frame only after a layout pass
+		rootView.LayoutIfNeeded();
+		return rootView.KeyboardLayoutGuide.LayoutFrame.Height > rootView.SafeAreaInsets.Bottom + 1;
+	}
 
 	[Fact]
 	public Task SourceRectIsLeftUnset() => RunWithAnchorAsync(async (_, anchor) =>

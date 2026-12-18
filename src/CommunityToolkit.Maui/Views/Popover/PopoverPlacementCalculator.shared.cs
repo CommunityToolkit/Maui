@@ -16,6 +16,7 @@ readonly record struct PopoverArrow(double Length, double MinimumOffset);
 // ArrowOffset is measured from Bounds.Left (Top and Bottom) or Bounds.Top (Left and Right) to the centre line of the arrow
 readonly record struct PopoverLayout(PopoverSide Side, Rect Bounds, double ArrowOffset);
 
+// Callers pass DIPs in the coordinates of the window
 static class PopoverPlacementCalculator
 {
 	public static PopoverLayout CalculateLayout(Rect anchorBounds, Size contentSize, Rect usableBounds, PopoverPlacement requestedPlacement, bool isRightToLeft, PopoverArrow arrow)
