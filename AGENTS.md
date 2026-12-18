@@ -51,6 +51,10 @@ When a feature needs a newer OS version than the library's minimum for that plat
 
 * The PR title becomes the squash-merge commit message and the PR's line in the release notes. It must say what the PR actually changes, starting with a verb (`Find the Windows System Media Session Reliably in the Device Tests`), not repeat the bug report. When a PR's scope changes, update its title and description with it. When you review a PR, flag a title that doesn't describe the diff. Full rules: [CONTRIBUTING.md](CONTRIBUTING.md#pr-titles-say-what-the-pr-does).
 
+## Releases
+
+* To publish releases or write release notes, use the `maui-toolkit-release` skill in [.claude/skills/maui-toolkit-release/](.claude/skills/maui-toolkit-release/SKILL.md). The team process, with every repo-specific rule, is in [.github/release-profile.md](.github/release-profile.md). Never create a release, post or comment without the releasing maintainer's go-ahead.
+
 ## Instructions
 
 * [.github/copilot-instructions.md](.github/copilot-instructions.md): general rules for contributors and agents
