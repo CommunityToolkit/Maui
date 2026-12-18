@@ -81,7 +81,7 @@ public partial class PopoverTests
 		popoverDelegate.WillRepositionPopover(presentationController, ref targetRect, ref sourceView);
 	}
 
-	static async Task<bool> TryWaitUntilAsync(Func<bool> condition)
+	static async Task<bool> IsEventuallyTrueAsync(Func<bool> condition)
 	{
 		try
 		{
@@ -358,7 +358,7 @@ public partial class PopoverTests
 		await AssertionExtensions.AssertEventually(() => presenter.CurrentLayout?.Side == PopoverSide.Left, nativeStateTimeout, message: "The presenter did not move the popover to the left of the anchor.");
 		var side = presenter.CurrentLayout?.Side;
 		var permittedArrowDirections = presentationController.PermittedArrowDirections;
-		var isArrowOnTheRight = OperatingSystem.IsMacCatalyst() || await TryWaitUntilAsync(() => presentationController.ArrowDirection == UIPopoverArrowDirection.Right);
+		var isArrowOnTheRight = OperatingSystem.IsMacCatalyst() || await IsEventuallyTrueAsync(() => presentationController.ArrowDirection == UIPopoverArrowDirection.Right);
 		var arrowDirection = presentationController.ArrowDirection;
 		var bodyBounds = await GetLaidOutPopoverBoundsInWindowAsync(presenter);
 		await ClosePopoverAsync(popover, showTask);
@@ -400,7 +400,7 @@ public partial class PopoverTests
 		await AssertionExtensions.AssertEventually(() => presenter.CurrentLayout?.Side == PopoverSide.Left, nativeStateTimeout, message: "The presenter did not move the popover to the left of the anchor.");
 		var side = presenter.CurrentLayout?.Side;
 		var permittedArrowDirections = presentationController.PermittedArrowDirections;
-		var isArrowOnTheRight = OperatingSystem.IsMacCatalyst() || await TryWaitUntilAsync(() => presentationController.ArrowDirection == UIPopoverArrowDirection.Right);
+		var isArrowOnTheRight = OperatingSystem.IsMacCatalyst() || await IsEventuallyTrueAsync(() => presentationController.ArrowDirection == UIPopoverArrowDirection.Right);
 		var arrowDirection = presentationController.ArrowDirection;
 		var bodyBounds = await GetLaidOutPopoverBoundsInWindowAsync(presenter);
 		await ClosePopoverAsync(popover, showTask);
