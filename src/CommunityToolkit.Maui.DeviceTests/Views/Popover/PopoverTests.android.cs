@@ -427,7 +427,8 @@ public partial class PopoverTests
 			var popoverBottomBeforeTheKeyboard = GetLocationOnScreen(chrome)[1] + chrome.Height;
 
 			// Act
-			Assert.True(await entry.ShowKeyboardAsync(), "ShowKeyboardAsync returned false.");
+			await AssertionExtensions.AssertEventually(() => chrome.HasWindowFocus, nativeStateTimeout, message: "The popover's window never got the window focus, so its Entry can't get the soft keyboard.");
+			Assert.True(await SoftKeyboardHelpers.TryShowAsync(entry), $"ShowKeyboardAsync kept returning false for {SoftKeyboardHelpers.Timeout} ms although the popover's window has the focus.");
 			Assert.True(
 				await frame.WaitUntilTheKeyboardShowsSteadilyAsync(SoftKeyboardHelpers.Timeout),
 				$"The anchor's window does not report the soft keyboard of the popover's Entry ({frame}); the popover's window insets {(SoftKeyboardHelpers.InsetsShowKeyboard(chrome) ? "show" : "do not show")} it.");
@@ -455,6 +456,78 @@ public partial class PopoverTests
 			}
 		}
 	}, verticalOptions: LayoutOptions.End);
+
+	[Theory]
+	[InlineData(PopoverPlacement.Bottom)]
+	[InlineData(PopoverPlacement.Top)]
+	public Task ThePopoverPointsAtAnAnchorInTheDialogWindowOfAModalPage(PopoverPlacement placement)
+	{
+		SetupBuilder();
+		var anchor = new Button { Text = "Anchor", WidthRequest = 60, HeightRequest = 40, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
+		var modalPage = new ContentPage { Padding = 0, Content = new Grid { Children = { anchor } } };
+
+		// The page is the Window's page, so the anchor has a Window as on a pushed modal page; the dialog below is the window that the page shows in
+		return RunInWindowAsync(modalPage, modalPage, hostShell: false, async _ =>
+		{
+			// Arrange
+			var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 60 });
+			var activity = SoftKeyboardHelpers.RunnerActivity;
+			var density = activity.Resources?.DisplayMetrics?.Density ?? throw new InvalidOperationException("The display metrics are not available.");
+			var modalView = modalPage.ToPlatform(MauiContext);
+			using var dialog = new Android.App.Dialog(activity);
+
+			try
+			{
+				// MAUI shows a modal page in a dialog window of its own; this one is smaller than the screen and offset from the top, so the anchor's window origin is not the screen's
+				dialog.RequestWindowFeature((int)Android.Views.WindowFeatures.NoTitle);
+				dialog.SetContentView(modalView, new Android.Views.ViewGroup.LayoutParams((int)(320 * density), (int)(360 * density)));
+				var dialogWindow = dialog.Window ?? throw new InvalidOperationException("The dialog has no window.");
+				dialogWindow.SetGravity(Android.Views.GravityFlags.Top | Android.Views.GravityFlags.CenterHorizontal);
+				var attributes = dialogWindow.Attributes ?? throw new InvalidOperationException("The dialog window has no attributes.");
+				attributes.Y = (int)(120 * density);
+				dialogWindow.Attributes = attributes;
+				dialog.Show();
+
+				var anchorView = GetPlatformView(anchor);
+				await AssertionExtensions.AssertEventually(
+					() => anchorView.IsAttachedToWindow && anchorView.Width > 0 && anchorView.Height > 0,
+					nativeStateTimeout,
+					message: "The anchor in the dialog was never laid out.");
+				Assert.NotSame(activity.Window?.DecorView, anchorView.RootView);
+				var dialogRoot = anchorView.RootView ?? throw new InvalidOperationException("The anchor has no root view.");
+				Assert.True(GetLocationOnScreen(dialogRoot)[1] - GetLocationInWindow(dialogRoot)[1] > 0, "The dialog window is at the screen's origin, so this test can't tell its window from the activity's window.");
+
+				// Act
+				var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
+				var presenter = getPresenter();
+				var chrome = GetChrome(presenter);
+
+				// Assert
+				await AssertNativePopoverIsShownAsync(presenter, true);
+				Assert.Equal(anchorView.WindowToken, chrome.ApplicationWindowToken);
+				await AssertionExtensions.AssertEventually(
+					() => DoesTheArrowTouchTheAnchorOnScreen(chrome, anchorView),
+					nativeStateTimeout,
+					message: $"The arrow does not touch the anchor in the dialog window. {DescribeThePopoverAndTheAnchorOnScreen(chrome, anchorView)}");
+				Assert.Equal(placement is PopoverPlacement.Bottom ? PopoverSide.Bottom : PopoverSide.Top, chrome.ArrowSide);
+
+				await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+				await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+			}
+			finally
+			{
+				try
+				{
+					await CloseWhenOpenAsync(popover);
+				}
+				finally
+				{
+					dialog.Dismiss();
+					modalPage.DisconnectHandlers();
+				}
+			}
+		});
+	}
 
 	static bool IsNativePopoverShown(PopoverPresenter presenter) => presenter.NativePopupWindow?.IsShowing is true;
 
