@@ -60,7 +60,7 @@ def latest_sdk_of_channel(releases_index: bytes, channel: str) -> str:
     raise WorkloadSetError('the .NET releases index has no channel %s' % channel)
 
 
-def _index_versions(index_json: bytes) -> List[str]:
+def _read_index_versions(index_json: bytes) -> List[str]:
     index = parse_json_bytes(index_json, 'the package version index')
     versions = index.get('versions') if isinstance(index, dict) else None
     if not isinstance(versions, list):
@@ -68,7 +68,7 @@ def _index_versions(index_json: bytes) -> List[str]:
     return [version for version in versions if isinstance(version, str)]
 
 
-def _registration_entries(registration_pages: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+def _read_registration_entries(registration_pages: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
     entries: Dict[str, Dict[str, Any]] = {}
     for page in registration_pages:
         for item in page.get('items') or []:
@@ -80,9 +80,9 @@ def _registration_entries(registration_pages: List[Dict[str, Any]]) -> Dict[str,
 
 def list_listed_ga_versions(index_json: bytes, registration_pages: List[Dict[str, Any]]) -> List[Tuple[str, str]]:
     """Every listed GA version with its publish date, newest first; the flat container's order is undocumented and includes unlisted ones."""
-    entries = _registration_entries(registration_pages)
+    entries = _read_registration_entries(registration_pages)
     candidates = []
-    for version in _index_versions(index_json):
+    for version in _read_index_versions(index_json):
         entry = entries.get(version.lower())
         if '-' in version or entry is None or entry.get('listed') is False:
             continue
@@ -207,7 +207,7 @@ def _read_set(downloader: Any, manifest_packages: Dict[str, bytes], band: str, p
     }
 
 
-def _set_that_could_not_be_read(package_version: str, published: str, is_listed: bool, error: Exception) -> Dict[str, Any]:
+def _describe_unreadable_set(package_version: str, published: str, is_listed: bool, error: Exception) -> Dict[str, Any]:
     try:
         set_version = workload_set_version(package_version)
     except ValueError:
@@ -218,8 +218,8 @@ def _set_that_could_not_be_read(package_version: str, published: str, is_listed:
     }
 
 
-def _package_of_set_version(package_versions: Iterable[str], pinned_set_version: str) -> Optional[str]:
-    """Found by converting the package versions, so a preview package's own version format needs no guessing."""
+def _find_package_of_set_version(package_versions: Iterable[str], pinned_set_version: str) -> Optional[str]:
+    """Found by converting the package versions. Only GA sets are in a band's own package, so a preview pin finds nothing here."""
     for package_version in package_versions:
         try:
             if workload_set_version(package_version) == pinned_set_version:
@@ -238,18 +238,19 @@ def resolve_band(downloader: Any, band: str, library_pin_floor: Tuple[int, ...] 
     try:
         index_json = downloader.get(index_url)
     except NotFoundError:
-        return {'status': 'missing', 'band': band}
+        return {'status': 'missing', 'band': band, 'sets': []}
     registration = read_registration(downloader, package_id)
     listed_ga = list_listed_ga_versions(index_json, registration)
     newest_package_version = listed_ga[0][0]
-    entries = _registration_entries(registration)
+    entries = _read_registration_entries(registration)
     published_by_package: Dict[str, str] = {}
     for package_version, published in listed_ga:
         if package_version == newest_package_version or _is_at_or_above(package_version, library_pin_floor):
             published_by_package[package_version] = published
     pinned_sets_without_package: List[str] = []
+    index_versions = _read_index_versions(index_json)
     for pinned_set_version in pinned_set_versions:
-        package_version = _package_of_set_version(_index_versions(index_json), pinned_set_version)
+        package_version = _find_package_of_set_version(index_versions, pinned_set_version)
         if package_version is None:
             pinned_sets_without_package.append(pinned_set_version)
         elif package_version not in published_by_package:
@@ -265,7 +266,7 @@ def resolve_band(downloader: Any, band: str, library_pin_floor: Tuple[int, ...] 
         except UnreadableSourceError as error:
             if package_version == newest_package_version:
                 raise
-            sets.append(_set_that_could_not_be_read(
+            sets.append(_describe_unreadable_set(
                 package_version, published, package_version in listed_versions, error))
     for pinned_set_version in pinned_sets_without_package:
         sets.append({
@@ -306,7 +307,7 @@ def _required_env_value(pinned: Any, name: str) -> str:
     return value
 
 
-def _band_of_pinned_set(pinned_set_version: str) -> str:
+def _parse_pinned_set_band(pinned_set_version: str) -> str:
     try:
         return parse_workload_set_band(pinned_set_version)
     except ValueError as error:
@@ -328,7 +329,7 @@ def read_required_xcode(downloader: Any, pinned: Any) -> Dict[str, Any]:
         sample_band = _band_of_net_version(latest_net_version, 'LATEST_NET_VERSION')
     library_pinned_set = _required_env_value(pinned, LIBRARY_BUILD.workload_set_key)
     sample_pinned_set = _required_env_value(pinned, SAMPLE_BUILD.workload_set_key)
-    band_of_pinned_set = {version: _band_of_pinned_set(version) for version in (library_pinned_set, sample_pinned_set)}
+    band_of_pinned_set = {version: _parse_pinned_set_band(version) for version in (library_pinned_set, sample_pinned_set)}
     library_pin_floor = _set_order_key(library_pinned_set)[0]
     manifest_packages: Dict[str, bytes] = {}
     bands: Dict[str, Any] = {}
