@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from . import markers, runner_labels
 from .android_levels import SIXTEEN_KB_TARGET, SYSTEM_IMAGES_URL
@@ -50,23 +50,51 @@ def _title_part(change: Any) -> str:
         android = _android_pin_parts(change.pin)
         page_size = ' (16 KB)' if android is not None and android[0] == SIXTEEN_KB_TARGET else ''
         return 'Android API %s%s' % (change.new, page_size)
-    if change.kind == 'set-workload-set-and-xcode':
-        build_name = SAMPLE_BUILD.name if change.pin == 'env:' + SAMPLE_BUILD.workload_set_key else LIBRARY_BUILD.name
-        return '%s %s' % (build_name, change.new)
     if change.kind == 'insert-ios-leg':
         return 'iOS %s leg' % change.new
     return '%s runners' % change.new
 
 
-def render_title(plan: Any) -> str:
+def render_pair_title_parts(pair_changes: List[Any], may_share_xcode: bool) -> List[str]:
+    """The sample comes first because most of CI runs it; one shared part keeps both builds inside the 120-character title."""
+    pair_of_build: Dict[str, Tuple[str, str]] = {}
+    for change in pair_changes:
+        build = SAMPLE_BUILD if change.pin == 'env:' + SAMPLE_BUILD.workload_set_key else LIBRARY_BUILD
+        pair = parse_workload_set_with_xcode(change.new)
+        if pair is not None:
+            pair_of_build.setdefault(build.name, pair)
+    library_pair = pair_of_build.get(LIBRARY_BUILD.name)
+    sample_pair = pair_of_build.get(SAMPLE_BUILD.name)
+    if may_share_xcode and library_pair is not None and sample_pair is not None and library_pair[1] == sample_pair[1]:
+        return ['%s %s and %s %s with Xcode %s' % (LIBRARY_BUILD.name, library_pair[0], SAMPLE_BUILD.name, sample_pair[0], sample_pair[1])]
+    return ['%s %s with Xcode %s' % (name, pair[0], pair[1])
+            for name, pair in ((SAMPLE_BUILD.name, sample_pair), (LIBRARY_BUILD.name, library_pair)) if pair is not None]
+
+
+def _render_title_parts(plan: Any, may_share_xcode: bool) -> List[str]:
     parts: List[str] = []
+    pair_changes = [change for change in plan.safe_changes if change.kind == 'set-workload-set-and-xcode']
     for change in plan.safe_changes:
+        if change.kind == 'set-workload-set-and-xcode':
+            if change is pair_changes[0]:
+                parts.extend(render_pair_title_parts(pair_changes, may_share_xcode))
+            continue
         part = _title_part(change)
         if part not in parts:
             parts.append(part)
+    return parts
+
+
+def render_title(plan: Any) -> str:
+    parts = _render_title_parts(plan, may_share_xcode=True)
     if not parts:
         return TITLE_START
-    return _fit_title(parts)
+    title = _fit_title(parts)
+    separate_parts = _render_title_parts(plan, may_share_xcode=False)
+    shared_parts = [part for part in parts if part not in separate_parts]
+    if any(part not in title for part in shared_parts):
+        return _fit_title(separate_parts)
+    return title
 
 
 def _fit_title(parts: List[str]) -> str:

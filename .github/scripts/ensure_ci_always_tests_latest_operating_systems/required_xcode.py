@@ -335,7 +335,7 @@ def read_required_xcode(downloader: Any, pinned: Any) -> Dict[str, Any]:
     bands: Dict[str, Any] = {}
     for band in _bands_from_to(library_pinned_band, sample_band):
         result = resolve_band(
-            downloader, band, library_pin_floor, sorted(version for version, pin_band in band_of_pinned_set.items() if pin_band == band),
+            downloader, band, library_pin_floor, [version for version, pin_band in band_of_pinned_set.items() if pin_band == band],
             manifest_packages)
         if result['status'] == 'missing' and band == library_pinned_band:
             raise WorkloadSetError('there is no workload set package for the library band %s' % band)

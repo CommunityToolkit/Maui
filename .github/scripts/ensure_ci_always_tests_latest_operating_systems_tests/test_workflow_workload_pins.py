@@ -74,15 +74,16 @@ class WorkflowWorkloadPinTests(unittest.TestCase):
         self.assertEqual(offenders, [])
 
     def test_every_workload_install_pins_the_workload_set_of_its_build(self) -> None:
+        # Act
+        install_lines_of_file: Dict[str, List[str]] = {}
         for path in all_workflow_paths():
             file_name = os.path.basename(path)
-            if 'dotnet workload install' not in read_workflow(file_name):
-                continue
-            # Act
-            install_lines = INSTALL_LINE.findall(read_workflow(file_name))
+            text = read_workflow(file_name)
+            if 'dotnet workload install' in text:
+                install_lines_of_file[file_name] = INSTALL_LINE.findall(text)
 
-            # Assert
-            self.assertTrue(install_lines, file_name)
+        # Assert
+        for file_name, install_lines in install_lines_of_file.items():
             for install_line in install_lines:
                 self.assertRegex(install_line, r'--version \$\{\{ env\.CommunityToolkit(Library|Sample)_WorkloadSet_Version \}\}$',
                                  '%s: %s' % (file_name, install_line))

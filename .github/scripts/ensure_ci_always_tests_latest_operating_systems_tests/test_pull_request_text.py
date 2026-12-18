@@ -9,7 +9,7 @@ from ensure_ci_always_tests_latest_operating_systems.data_types import (
     ChangeForAPerson, SafeChange, SourceProblem, ThingToCheck)
 from ensure_ci_always_tests_latest_operating_systems.pull_request_text import (
     MAX_BODY, MAX_TITLE, TITLE_START, describe_pin, render_commit_message, render_pull_request_body, render_run_summary,
-    render_title)
+    render_pair_title_parts, render_title)
 
 DEVICE_TESTS = '.github/workflows/device-tests.yml'
 SHARED_ENV = '.github/workflows/shared.env'
@@ -77,6 +77,17 @@ class RunnerLabelTextTests(unittest.TestCase):
         self.assertEqual(title, TITLE_START + ': sample 11.0.101.2 with Xcode 27.3, ubuntu-26.04 runners')
         self.assertEqual(len(title), 116)
 
+    def test_a_shared_xcode_part_that_would_be_dropped_is_replaced_by_the_two_separate_parts(self) -> None:
+        # Arrange
+        plan = plan_with([library_pair_change(), sample_pair_change(), runner_move()])
+
+        # Act
+        title = render_title(plan)
+
+        # Assert
+        self.assertEqual(title, TITLE_START + ': sample 11.0.101.2 with Xcode 27.3, ...')
+        self.assertLessEqual(len(title), MAX_TITLE)
+
     def test_a_title_with_both_ubuntu_and_windows_moves_drops_whole_parts_to_fit(self) -> None:
         # Arrange
         plan = plan_with([sixteen_kb_change(), new_four_kb_leg(), sample_pair_change(), runner_move(),
@@ -110,7 +121,7 @@ class TitleTests(unittest.TestCase):
         # Assert
         self.assertEqual(title, TITLE_START + ': library 11.0.100.1 with Xcode 27.3')
 
-    def test_a_title_with_both_builds_drops_the_part_that_does_not_fit_with_the_library_first(self) -> None:
+    def test_both_builds_moving_to_the_same_xcode_make_one_part(self) -> None:
         # Arrange
         plan = plan_with([library_pair_change(), sample_pair_change()])
 
@@ -118,7 +129,29 @@ class TitleTests(unittest.TestCase):
         title = render_title(plan)
 
         # Assert
-        self.assertEqual(title, TITLE_START + ': library 11.0.100.1 with Xcode 27.3, ...')
+        self.assertEqual(title, TITLE_START + ': library 11.0.100.1 and sample 11.0.101.2 with Xcode 27.3')
+        self.assertEqual(len(title), 117)
+
+    def test_both_builds_moving_to_different_xcodes_make_two_parts_with_the_sample_first(self) -> None:
+        # Arrange
+        pair_changes = [library_pair_change('11.0.100.1 with Xcode 27.2'), sample_pair_change()]
+
+        # Act
+        parts = render_pair_title_parts(pair_changes, may_share_xcode=True)
+
+        # Assert
+        self.assertEqual(parts, ['sample 11.0.101.2 with Xcode 27.3', 'library 11.0.100.1 with Xcode 27.2'])
+
+    def test_a_title_with_two_pair_parts_drops_the_library_part_when_it_does_not_fit(self) -> None:
+        # Arrange
+        plan = plan_with([library_pair_change('11.0.100.1 with Xcode 27.2'), sample_pair_change()])
+
+        # Act
+        title = render_title(plan)
+
+        # Assert
+        self.assertEqual(title, TITLE_START + ': sample 11.0.101.2 with Xcode 27.3, ...')
+        self.assertLessEqual(len(title), MAX_TITLE)
 
     def test_a_pair_change_and_an_android_change_make_a_title_that_is_not_cut(self) -> None:
         # Arrange
