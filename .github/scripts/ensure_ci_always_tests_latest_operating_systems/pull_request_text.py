@@ -13,6 +13,8 @@ from .version_numbers import parse_workload_set_with_xcode
 MAX_BODY = 60000
 MAX_TITLE = 120
 TITLE_START = 'Update CI to the latest operating systems and workload sets'
+OPERATING_SYSTEMS_TITLE_START = 'Update CI to the latest operating systems'
+WORKLOAD_SETS_TITLE_START = 'Update CI to the latest workload sets'
 _CUT_NOTE = '\n\n_The rest of this text was cut to fit GitHub\'s size limit; the run summary has all of it._\n'
 _BACKTICK_RUN = re.compile(r'`+')
 
@@ -56,7 +58,7 @@ def _title_part(change: Any) -> str:
 
 
 def render_pair_title_parts(pair_changes: List[Any], may_share_xcode: bool) -> List[str]:
-    """The sample comes first because most of CI runs it; one shared part keeps both builds inside the 120-character title."""
+    """The sample comes first except in one shared part, which names the library first; sharing keeps both builds inside the 120-character title."""
     pair_of_build: Dict[str, Tuple[str, str]] = {}
     for change in pair_changes:
         build = SAMPLE_BUILD if change.pin == 'env:' + SAMPLE_BUILD.workload_set_key else LIBRARY_BUILD
@@ -85,26 +87,36 @@ def _render_title_parts(plan: Any, may_share_xcode: bool) -> List[str]:
     return parts
 
 
+def _title_start_of(plan: Any) -> str:
+    """The title becomes the squash commit message, so it names only the kinds of change the pull request holds."""
+    has_workload_sets = any(change.kind == 'set-workload-set-and-xcode' for change in plan.safe_changes)
+    has_operating_systems = any(change.kind != 'set-workload-set-and-xcode' for change in plan.safe_changes)
+    if has_workload_sets and has_operating_systems:
+        return TITLE_START
+    return WORKLOAD_SETS_TITLE_START if has_workload_sets else OPERATING_SYSTEMS_TITLE_START if has_operating_systems else TITLE_START
+
+
 def render_title(plan: Any) -> str:
     parts = _render_title_parts(plan, may_share_xcode=True)
     if not parts:
         return TITLE_START
-    title = _fit_title(parts)
+    title_start = _title_start_of(plan)
+    title = _fit_title(title_start, parts)
     separate_parts = _render_title_parts(plan, may_share_xcode=False)
     shared_parts = [part for part in parts if part not in separate_parts]
     if any(part not in title for part in shared_parts):
-        return _fit_title(separate_parts)
+        return _fit_title(title_start, separate_parts)
     return title
 
 
-def _fit_title(parts: List[str]) -> str:
+def _fit_title(title_start: str, parts: List[str]) -> str:
     """Whole trailing parts are dropped, never cut: the title becomes the squash commit message and a cut version is wrong."""
     for count in range(len(parts), 0, -1):
         ending = '' if count == len(parts) else ', ...'
-        title = '%s: %s%s' % (TITLE_START, ', '.join(parts[:count]), ending)
+        title = '%s: %s%s' % (title_start, ', '.join(parts[:count]), ending)
         if len(title) <= MAX_TITLE:
             return title
-    return TITLE_START
+    return title_start
 
 
 def _commit_line(change: Any) -> str:
@@ -115,7 +127,7 @@ def _commit_line(change: Any) -> str:
 
 
 def render_commit_message(plan: Any) -> str:
-    lines = [TITLE_START, '']
+    lines = [_title_start_of(plan), '']
     lines.extend(_commit_line(change) for change in plan.safe_changes)
     lines.extend(['', markers.COMMIT_TRAILER])
     return '\n'.join(lines)
@@ -184,7 +196,7 @@ def render_pull_request_body(plan: Any) -> str:
         '',
         '### Description of Change ###',
         '',
-        'The nightly %s found newer OS versions (%s). CI on this PR shows whether they work. GitHub Actions approves it '
+        'The nightly %s found newer OS versions or workload sets (%s). CI on this PR shows whether they work. GitHub Actions approves it '
         'after checking that it holds exactly these changes, and it merges itself when the required checks pass.'
         % (_workflow_link(plan), run_link),
         '',

@@ -8,7 +8,7 @@ from ensure_ci_always_tests_latest_operating_systems.change_plan import Plan
 from ensure_ci_always_tests_latest_operating_systems.data_types import (
     ChangeForAPerson, SafeChange, SourceProblem, ThingToCheck)
 from ensure_ci_always_tests_latest_operating_systems.pull_request_text import (
-    MAX_BODY, MAX_TITLE, TITLE_START, describe_pin, render_commit_message, render_pull_request_body, render_run_summary,
+    MAX_BODY, MAX_TITLE, OPERATING_SYSTEMS_TITLE_START, TITLE_START, WORKLOAD_SETS_TITLE_START, describe_pin, render_commit_message, render_pull_request_body, render_run_summary,
     render_pair_title_parts, render_title)
 
 DEVICE_TESTS = '.github/workflows/device-tests.yml'
@@ -64,7 +64,7 @@ class RunnerLabelTextTests(unittest.TestCase):
         self.assertEqual(describe_pin(runner_move()), 'Runner of job device_tests_android')
 
     def test_three_moves_make_one_title_part(self) -> None:
-        self.assertEqual(render_title(plan_with(self.MOVES)), TITLE_START + ': ubuntu-26.04 runners')
+        self.assertEqual(render_title(plan_with(self.MOVES)), OPERATING_SYSTEMS_TITLE_START + ': ubuntu-26.04 runners')
 
     def test_the_title_of_a_mixed_night_follows_the_family_order(self) -> None:
         # Arrange
@@ -119,7 +119,7 @@ class TitleTests(unittest.TestCase):
         title = render_title(plan)
 
         # Assert
-        self.assertEqual(title, TITLE_START + ': library 11.0.100.1 with Xcode 27.3')
+        self.assertEqual(title, WORKLOAD_SETS_TITLE_START + ': library 11.0.100.1 with Xcode 27.3')
 
     def test_both_builds_moving_to_the_same_xcode_make_one_part(self) -> None:
         # Arrange
@@ -129,7 +129,7 @@ class TitleTests(unittest.TestCase):
         title = render_title(plan)
 
         # Assert
-        self.assertEqual(title, TITLE_START + ': library 11.0.100.1 and sample 11.0.101.2 with Xcode 27.3')
+        self.assertEqual(title, WORKLOAD_SETS_TITLE_START + ': library 11.0.100.1 and sample 11.0.101.2 with Xcode 27.3')
         self.assertEqual(len(title), 117)
 
     def test_both_builds_moving_to_different_xcodes_make_two_parts_with_the_sample_first(self) -> None:
@@ -142,7 +142,7 @@ class TitleTests(unittest.TestCase):
         # Assert
         self.assertEqual(parts, ['sample 11.0.101.2 with Xcode 27.3', 'library 11.0.100.1 with Xcode 27.2'])
 
-    def test_a_title_with_two_pair_parts_drops_the_library_part_when_it_does_not_fit(self) -> None:
+    def test_a_title_with_two_pair_parts_names_both_builds_when_only_workload_sets_move(self) -> None:
         # Arrange
         plan = plan_with([library_pair_change('11.0.100.1 with Xcode 27.2'), sample_pair_change()])
 
@@ -150,7 +150,7 @@ class TitleTests(unittest.TestCase):
         title = render_title(plan)
 
         # Assert
-        self.assertEqual(title, TITLE_START + ': sample 11.0.101.2 with Xcode 27.3, ...')
+        self.assertEqual(title, WORKLOAD_SETS_TITLE_START + ': sample 11.0.101.2 with Xcode 27.3, library 11.0.100.1 with Xcode 27.2')
         self.assertLessEqual(len(title), MAX_TITLE)
 
     def test_a_pair_change_and_an_android_change_make_a_title_that_is_not_cut(self) -> None:
@@ -176,7 +176,7 @@ class TitleTests(unittest.TestCase):
         self.assertEqual(title, TITLE_START + ': Android API 37.3 (16 KB), sample 11.0.101.2 with Xcode 27.3')
 
     def test_a_new_leg_and_a_four_kb_change_read_plainly(self) -> None:
-        self.assertEqual(render_title(plan_with([new_four_kb_leg()])), TITLE_START + ': Android API 38.0')
+        self.assertEqual(render_title(plan_with([new_four_kb_leg()])), OPERATING_SYSTEMS_TITLE_START + ': Android API 38.0')
 
     def test_a_title_that_is_too_long_drops_whole_trailing_parts_and_ends_with_dots(self) -> None:
         # Arrange
@@ -192,7 +192,7 @@ class TitleTests(unittest.TestCase):
         # Assert
         self.assertLessEqual(len(title), MAX_TITLE)
         self.assertTrue(title.endswith(', ...'))
-        self.assertTrue(title.startswith(TITLE_START + ': Android API 37.3 (16 KB), Android API 37.4 (16 KB)'))
+        self.assertTrue(title.startswith(OPERATING_SYSTEMS_TITLE_START + ': Android API 37.3 (16 KB), Android API 37.4 (16 KB)'))
         self.assertRegex(title, r'\(16 KB\), \.\.\.$')
 
     def test_without_changes_the_title_has_no_list(self) -> None:

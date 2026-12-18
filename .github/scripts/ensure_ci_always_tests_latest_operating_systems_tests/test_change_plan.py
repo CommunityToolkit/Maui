@@ -179,7 +179,7 @@ class TodayTests(unittest.TestCase):
         self.assertTrue(plan.change_list_key)
         self.assertEqual({name: state['state'] for name, state in plan.families.items()},
                          {'android': 'planned', 'xcode': 'planned', 'runner-labels': 'planned', 'older-ios-legs': 'planned'})
-        self.assertEqual(plan.title, '%s: ubuntu-26.04 runners' % pull_request_text.TITLE_START)
+        self.assertEqual(plan.title, '%s: ubuntu-26.04 runners' % pull_request_text.OPERATING_SYSTEMS_TITLE_START)
         for job in UBUNTU_JOBS:
             self.assertIn('- Runner of job %s (device-tests.yml): ubuntu-24.04 -> ubuntu-26.04' % job, plan.commit_message)
 
@@ -245,7 +245,7 @@ class AndroidChangeTests(unittest.TestCase):
         self.assertEqual([(entry['pin'], entry['old'], entry['new']) for entry in markers.read_change_list(body)],
                          [(SIXTEEN_KB_PIN, '37.2', '37.3')])
         self.assertEqual(read_file(os.path.join(night.out, 'title.txt')),
-                         'Update CI to the latest operating systems and workload sets: Android API 37.3 (16 KB)')
+                         'Update CI to the latest operating systems: Android API 37.3 (16 KB)')
         commit_message = read_file(os.path.join(night.out, 'commit-message.txt'))
         self.assertTrue(commit_message.endswith('\n\n' + markers.COMMIT_TRAILER))
         self.assertIn('- Android API 37, 16 KB leg (device-tests.yml): 37.2 -> 37.3', commit_message)
@@ -741,7 +741,7 @@ class RunnerLabelMoveTests(unittest.TestCase):
     def test_the_moves_and_an_android_rise_share_one_pull_request_and_one_title(self) -> None:
         plan = Night(self, android=android_with_sixteen_kb_37_3(), images=todays_runner_images()).plan()
         self.assertEqual(len(plan.safe_changes), 4)
-        self.assertEqual(plan.title, '%s: Android API 37.3 (16 KB), ubuntu-26.04 runners' % pull_request_text.TITLE_START)
+        self.assertEqual(plan.title, '%s: Android API 37.3 (16 KB), ubuntu-26.04 runners' % pull_request_text.OPERATING_SYSTEMS_TITLE_START)
         self.assertEqual(plan.pull_request_action, OPEN_OR_UPDATE)
 
     def test_a_pull_request_with_a_person_commit_lists_the_moves_as_not_pushed_and_keeps_the_deprecated_item(self) -> None:
