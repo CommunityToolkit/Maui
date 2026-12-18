@@ -106,7 +106,10 @@ sealed class PopoverPresenter : IPopoverPresenter
 		var contentSize = ((IView)popover).Measure(usableBounds.Width, usableBounds.Height);
 		lastMeasuredUsableSize = usableBounds.Size;
 		var anchorBounds = GetVisibleAnchorRect(anchorView, platformWindow);
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, options.Placement, isRightToLeft, arrow);
+
+		// UIKit keeps the popover out of the area a docked keyboard covers and gives that area back when the keyboard hides, so the keyboard decides only the side
+		var side = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, GetUsableBoundsAboveTheKeyboard(platformWindow, presentationController), options.Placement, isRightToLeft, arrow).Side;
+		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(side, anchorBounds, contentSize, usableBounds, arrow);
 		layout = PopoverPlacementCalculator.CalculateLayoutAtTheNarrowedWidth(layout, anchorBounds, contentSize, usableBounds, arrow, width => ((IView)popover).Measure(width, usableBounds.Height));
 
 		CurrentLayout = layout;
@@ -266,6 +269,22 @@ sealed class PopoverPresenter : IPopoverPresenter
 		var safeArea = platformWindow.SafeAreaLayoutGuide.LayoutFrame;
 		var margins = presentationController.PopoverLayoutMargins;
 		return new Rect(safeArea.X + margins.Left, safeArea.Y + margins.Top, Math.Max(0, safeArea.Width - margins.Left - margins.Right), Math.Max(0, safeArea.Height - margins.Top - margins.Bottom));
+	}
+
+	// A docked software keyboard is in another window, so the safe area of the window still includes the part that it covers. With the keyboard hidden, the top of its guide is the bottom of the safe area
+	static Rect GetUsableBoundsAboveTheKeyboard(UIWindow platformWindow, UIPopoverPresentationController presentationController)
+	{
+		var usableBounds = GetUsableBounds(platformWindow, presentationController);
+		if (platformWindow.RootViewController?.View is not UIView rootView)
+		{
+			return usableBounds;
+		}
+
+		// The guide is created on first use and has a frame only after a layout pass
+		rootView.LayoutIfNeeded();
+		var keyboardTop = rootView.ConvertRectToView(rootView.KeyboardLayoutGuide.LayoutFrame, null).Top;
+		var bottom = Math.Min(usableBounds.Bottom, keyboardTop - presentationController.PopoverLayoutMargins.Bottom);
+		return new Rect(usableBounds.X, usableBounds.Y, usableBounds.Width, Math.Max(0, bottom - usableBounds.Y));
 	}
 
 	// UIScrollView clips its content, so clipping is how an anchor scrolled out of view shows up here

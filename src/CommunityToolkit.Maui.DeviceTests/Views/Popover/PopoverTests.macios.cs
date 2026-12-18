@@ -452,6 +452,82 @@ public partial class PopoverTests
 	});
 
 	[Fact]
+	public Task WrappingTextBesideTheAnchorGetsTheHeightItNeedsAtTheNarrowedWidth() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		const double roomRightOfAnchorAfterShrinking = 60;
+		var popover = CreatePopover(out var getPresenter, new Label { Text = "Wrapped text needs more lines when the room beside the anchor gets narrower than the window", LineBreakMode = LineBreakMode.WordWrap });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Trailing });
+		var presenter = getPresenter();
+		var presentationController = presenter.PresentationController ?? throw new InvalidOperationException("The native popover is not shown.");
+		Assert.Equal(PopoverSide.Right, presenter.CurrentLayout?.Side);
+		var heightAtTheFullWidth = presenter.CurrentLayout?.Bounds.Height ?? throw new InvalidOperationException("The presenter has no layout.");
+		var anchorBounds = GetAnchorBoundsInWindow(anchor);
+		var usableBounds = GetUsableBoundsInWindow(anchor, presentationController);
+
+		// Act
+		AddToMargins(presentationController, left: 0, right: usableBounds.Right - (anchorBounds.Right + arrowLength + roomRightOfAnchorAfterShrinking));
+		RepositionAsUIKitDoes(presentationController);
+		await AssertionExtensions.AssertEventually(() => presenter.CurrentLayout?.Bounds.Width <= roomRightOfAnchorAfterShrinking + 0.5, nativeStateTimeout, message: "The presenter did not narrow the popover to the room right of the anchor.");
+		var layout = presenter.CurrentLayout ?? throw new InvalidOperationException("The presenter has no layout.");
+		await ClosePopoverAsync(popover, showTask);
+
+		// Assert
+		Assert.True(layout.Bounds.Height > heightAtTheFullWidth + 0.5, $"The height {layout.Bounds.Height} is still the {heightAtTheFullWidth} measured at the full width.");
+	});
+
+	[Fact]
+	public Task APopoverShownWhileTheKeyboardIsUpOpensAboveTheAnchorWhenOnlyThatSideFits()
+	{
+		Skip.If(OperatingSystem.IsMacCatalyst(), "Mac Catalyst has no software keyboard.");
+
+		SetupBuilder();
+		var entry = new Entry { Text = "Anchor", WidthRequest = 200, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.End, Margin = new Thickness(0, 0, 0, 40) };
+		var page = new ContentPage { Padding = 0, Content = new Grid { Children = { entry } } };
+
+		return RunInPageAsync(page, () => WaitForStepAsync(RunScenarioAsync(), "the test", scenarioTimeout));
+
+		async Task RunScenarioAsync()
+		{
+			// Arrange
+			const double clearance = 20;
+			entry.Focus();
+
+			try
+			{
+				await AssertionExtensions.AssertEventually(() => IsTheSoftwareKeyboardShown(page), nativeStateTimeout, message: "The software keyboard did not show. A hardware keyboard is probably connected.");
+				var window = GetPlatformWindow(page);
+				var rootView = window.RootViewController?.View ?? throw new InvalidOperationException("The window has no root view.");
+				var keyboardTop = rootView.ConvertRectToView(rootView.KeyboardLayoutGuide.LayoutFrame, null).Top;
+				await AssertionExtensions.AssertEventually(() => GetAnchorBoundsInWindow(entry).Bottom <= keyboardTop, nativeStateTimeout, message: "The page did not scroll the Entry above the keyboard.");
+				var anchorBounds = GetAnchorBoundsInWindow(entry);
+				var safeArea = window.SafeAreaLayoutGuide.LayoutFrame;
+				var roomBelowAboveTheKeyboard = keyboardTop - anchorBounds.Bottom - arrowLength;
+				var roomBelowIgnoringTheKeyboard = safeArea.Bottom - anchorBounds.Bottom - arrowLength - clearance;
+				var roomAbove = anchorBounds.Top - safeArea.Top - arrowLength - clearance;
+				var contentHeight = Math.Min(roomAbove, roomBelowIgnoringTheKeyboard);
+				Skip.If(contentHeight <= roomBelowAboveTheKeyboard + 1, "On this screen no content height fits above the anchor, and below it only when the keyboard is ignored.");
+				var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = contentHeight });
+
+				// Act
+				var showTask = await ShowAndWaitUntilOpenedAsync(popover, entry, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+				var presenter = getPresenter();
+				var side = presenter.CurrentLayout?.Side;
+				var permittedArrowDirections = presenter.PresentationController?.PermittedArrowDirections;
+				await ClosePopoverAsync(popover, showTask);
+
+				// Assert
+				Assert.Equal(PopoverSide.Top, side);
+				Assert.Equal(UIPopoverArrowDirection.Down, permittedArrowDirections);
+			}
+			finally
+			{
+				await HideTheSoftwareKeyboardAsync(page);
+			}
+		}
+	}
+
+	[Fact]
 	public Task ContentThatOutgrowsItsSideKeepsTheSideAndShrinksThePopover() => RunWithAnchorAsync(async (_, anchor) =>
 	{
 		// Arrange
