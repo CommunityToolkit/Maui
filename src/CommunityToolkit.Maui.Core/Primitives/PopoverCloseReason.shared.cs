@@ -31,7 +31,7 @@ public enum PopoverCloseReason
 	WindowDestroyed = 4,
 
 	/// <summary>
-	/// The anchor is still in its window, but the popover can no longer point at it: the anchor or one of its parents was hidden, its size became zero, or it was scrolled or moved entirely out of the window.
+	/// The anchor is still in its window, but the popover can no longer point at it: the anchor or one of its parents was hidden, its size became zero, or it was scrolled or moved entirely out of the window. On Windows, also when the window changes size, because WinUI closes an open flyout then.
 	/// </summary>
 	AnchorUnavailable = 5
 }

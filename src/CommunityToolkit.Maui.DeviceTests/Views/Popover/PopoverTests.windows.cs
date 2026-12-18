@@ -91,75 +91,75 @@ public partial class PopoverTests
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	});
 
-	// WinUI decides what happens to an open flyout when its window shrinks, and no documentation says what: this test records it and asserts only that a flyout that stays open stays inside the window
-	[Fact]
-	public Task WindowResizeWhileOpenKeepsTheFlyoutInsideTheWindow() => RunWithAnchorAsync(async (_, anchor) =>
+	// Each test opens a window of the system's default size, and AppWindow.Resize sets the outer size, so the XamlRoot is smaller by the window frame
+	const double windowFrameTolerance = 60;
+
+	static async Task<Rect> ResizeWindowAsync(View anchor, double width, double height)
+	{
+		var window = anchor.Window ?? throw new InvalidOperationException("The anchor has no window.");
+		window.Width = width;
+		window.Height = height;
+
+		Rect? previousWindowBounds = null;
+		await AssertionExtensions.AssertEventually(() =>
+		{
+			var windowBounds = GetWindowBounds(anchor);
+			var isResizedAndStill = windowBounds.Width <= width && windowBounds.Width >= width - windowFrameTolerance
+				&& windowBounds.Height <= height && windowBounds.Height >= height - windowFrameTolerance
+				&& windowBounds == previousWindowBounds
+				&& IsInside(GetAnchorBoundsInWindow(anchor), windowBounds);
+			previousWindowBounds = windowBounds;
+			return isResizedAndStill;
+		}, nativeStateTimeout, interval: 100, message: $"The window was not resized to {width} x {height} DIPs and laid out.");
+
+		return GetWindowBounds(anchor);
+	}
+
+	// WinUI closes an open flyout whenever its window changes size, without raising Closing, so dismissal off can't keep it open
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public Task ResizingTheWindowClosesThePopoverWithAnchorUnavailable(bool canBeDismissedByTappingOutsideOfPopover) => RunWithAnchorAsync(async (_, anchor) =>
 	{
 		// Arrange
+		await ResizeWindowAsync(anchor, 800, 600);
 		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Red });
-		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
-		var window = anchor.Window ?? throw new InvalidOperationException("The anchor has no window.");
-		var windowBoundsBeforeResize = GetWindowBounds(anchor);
-		await GetLaidOutPopoverBoundsInWindowAsync(getPresenter());
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom, CanBeDismissedByTappingOutsideOfPopover = canBeDismissedByTappingOutsideOfPopover });
+		var presenter = getPresenter();
 
 		// Act
-		window.Width = windowBoundsBeforeResize.Width - 150;
-		window.Height = windowBoundsBeforeResize.Height - 150;
-		await AssertionExtensions.AssertEventually(
-			() => !popover.IsOpen || GetWindowBounds(anchor).Width < windowBoundsBeforeResize.Width,
-			nativeStateTimeout,
-			message: "The window was not resized.");
+		await ResizeWindowAsync(anchor, 600, 500);
+		var result = await WaitForStepAsync(showTask, "ShowAsync after the window was resized");
 
 		// Assert
-		if (!popover.IsOpen)
-		{
-			var result = await WaitForStepAsync(showTask, "ShowAsync after the resize");
-			Assert.NotEqual(PopoverCloseReason.AnchorUnavailable, result.CloseReason);
-			throw new SkipException($"WinUI closed the flyout when the window was resized ({result.CloseReason}).");
-		}
+		Assert.Equal(PopoverCloseReason.AnchorUnavailable, result.CloseReason);
+		Assert.Equal(PopoverAnchorAvailability.Available, presenter.GetAnchorAvailability(anchor));
+		Assert.False(popover.IsOpen);
+		await AssertNativePopoverIsShownAsync(presenter, false);
+	}, horizontalOptions: LayoutOptions.Start, verticalOptions: LayoutOptions.Start);
 
-		await GetLaidOutPopoverBoundsInWindowAsync(getPresenter());
+	[Fact]
+	public Task LongTextWrapsInsideTheWindow() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		const double tolerance = 1;
+		var oneLineLabel = new Label { Text = "One line" };
+		var longLabel = new Label { Text = string.Join(' ', Enumerable.Repeat("This popover explains a setting in a few short sentences.", 8)) };
+		var popover = CreatePopover(out var getPresenter, new VerticalStackLayout { Children = { oneLineLabel, longLabel } });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
+
+		// Act
+		var bodyBounds = await GetLaidOutPopoverBoundsInWindowAsync(getPresenter());
 		var windowBounds = GetWindowBounds(anchor);
-		var flyoutBounds = GetNativePopoverBoundsInWindow(getPresenter());
-		Assert.True(IsInside(flyoutBounds, windowBounds),
-			$"The flyout {flyoutBounds} is not inside the window {windowBounds}.");
-
+		var oneLineHeight = ((WFrameworkElement)oneLineLabel.Handler!.PlatformView!).ActualHeight;
+		var longLabelHeight = ((WFrameworkElement)longLabel.Handler!.PlatformView!).ActualHeight;
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+
+		// Assert
+		Assert.True(oneLineHeight > 0 && longLabelHeight > 1.5 * oneLineHeight, $"The long text is {longLabelHeight} DIPs high and one line is {oneLineHeight} DIPs, so it did not wrap.");
+		Assert.True(windowBounds.Inflate(tolerance, tolerance).Contains(bodyBounds), $"The popover {bodyBounds} is not inside the window {windowBounds}.");
 	});
-
-	[Fact]
-	public Task WindowShrinkWithTheAnchorAtTheBottomRightKeepsThePopoverOpen() => RunWithAnchorAsync(async (_, anchor) =>
-	{
-		// Arrange
-		var popover = CreatePopover(out var _, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Red });
-		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
-		var window = anchor.Window ?? throw new InvalidOperationException("The anchor has no window.");
-		var windowBoundsBeforeResize = GetWindowBounds(anchor);
-
-		// Act
-		window.Width = windowBoundsBeforeResize.Width - 300;
-		window.Height = windowBoundsBeforeResize.Height - 300;
-		await AssertionExtensions.AssertEventually(
-			() => GetWindowBounds(anchor).Width < windowBoundsBeforeResize.Width && IsInside(GetAnchorBoundsInWindow(anchor), GetWindowBounds(anchor)),
-			nativeStateTimeout,
-			message: "The window was not resized and laid out.");
-
-		// Assert
-		if (!popover.IsOpen)
-		{
-			var dismissedResult = await WaitForStepAsync(showTask, "ShowAsync after the resize");
-			Assert.NotEqual(PopoverCloseReason.AnchorUnavailable, dismissedResult.CloseReason);
-			throw new SkipException($"WinUI closed the flyout when the window was resized ({dismissedResult.CloseReason}).");
-		}
-
-		// Act
-		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
-		var result = await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
-
-		// Assert
-		Assert.Equal(PopoverCloseReason.ClosedByApp, result.CloseReason);
-	}, horizontalOptions: LayoutOptions.End, verticalOptions: LayoutOptions.End);
 
 	// Layout rounding and single-precision transforms put an edge that touches the window up to a fraction of a DIP outside it
 	static bool IsInside(Rect bounds, Rect windowBounds) =>

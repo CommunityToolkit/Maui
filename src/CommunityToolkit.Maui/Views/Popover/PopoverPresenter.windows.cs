@@ -11,8 +11,11 @@ using WFlyoutPresenter = Microsoft.UI.Xaml.Controls.FlyoutPresenter;
 using WFrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
 using WRect = Windows.Foundation.Rect;
 using WRoutedEventArgs = Microsoft.UI.Xaml.RoutedEventArgs;
+using WScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility;
+using WScrollMode = Microsoft.UI.Xaml.Controls.ScrollMode;
 using WScrollViewer = Microsoft.UI.Xaml.Controls.ScrollViewer;
 using WSetter = Microsoft.UI.Xaml.Setter;
+using WSize = Windows.Foundation.Size;
 using WStyle = Microsoft.UI.Xaml.Style;
 using WThickness = Microsoft.UI.Xaml.Thickness;
 using WUIElement = Microsoft.UI.Xaml.UIElement;
@@ -31,6 +34,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 	WFlyout? flyout;
 	WFrameworkElement? anchorElement;
 	WXamlRoot? anchorXamlRoot;
+	WSize windowSizeWhenShown;
 	TaskCompletionSource? flyoutClosedSource;
 	TaskCompletionSource? openedOrClosedSource;
 	bool isHiddenByApp;
@@ -67,13 +71,14 @@ sealed class PopoverPresenter : IPopoverPresenter
 		var anchoredFlyout = new WFlyout
 		{
 			Content = popover.ToPlatform(mauiContext),
-			FlyoutPresenterStyle = CreatePresenterStyle()
+			FlyoutPresenterStyle = CreatePresenterStyle(xamlRoot.Size)
 		};
 
 		var openedOrClosedTaskSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		flyout = anchoredFlyout;
 		anchorElement = anchorPlatformView;
 		anchorXamlRoot = xamlRoot;
+		windowSizeWhenShown = xamlRoot.Size;
 		flyoutClosedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		openedOrClosedSource = openedOrClosedTaskSource;
 		isHiddenByApp = false;
@@ -236,13 +241,17 @@ sealed class PopoverPresenter : IPopoverPresenter
 		return right > left && bottom > top;
 	}
 
-	static WStyle CreatePresenterStyle()
+	static WStyle CreatePresenterStyle(WSize windowSize)
 	{
-		// The default FlyoutPresenter limits its size and adds padding: the popover sizes to its content and has its own Padding
+		// The default FlyoutPresenter caps the popover's size and adds padding: the popover sizes to its content, up to the window, and has its own Padding
 		var style = new WStyle(typeof(WFlyoutPresenter));
-		style.Setters.Add(new WSetter(WFrameworkElement.MaxWidthProperty, double.PositiveInfinity));
-		style.Setters.Add(new WSetter(WFrameworkElement.MaxHeightProperty, double.PositiveInfinity));
+		style.Setters.Add(new WSetter(WFrameworkElement.MaxWidthProperty, windowSize.Width));
+		style.Setters.Add(new WSetter(WFrameworkElement.MaxHeightProperty, windowSize.Height));
 		style.Setters.Add(new WSetter(WControl.PaddingProperty, new WThickness(0)));
+
+		// A popup measures its content with an infinite width, and the default sideways scrolling passes that on, so text would never wrap
+		style.Setters.Add(new WSetter(WScrollViewer.HorizontalScrollModeProperty, WScrollMode.Disabled));
+		style.Setters.Add(new WSetter(WScrollViewer.HorizontalScrollBarVisibilityProperty, WScrollBarVisibility.Disabled));
 
 		return style;
 	}
@@ -352,6 +361,13 @@ sealed class PopoverPresenter : IPopoverPresenter
 	{
 		if (anchorElement is not WFrameworkElement element)
 		{
+			return;
+		}
+
+		// WinUI closes an open flyout whenever its window changes size (Popup::OnXamlRootChanged), without raising Closing, so the dismissal option can't keep it open
+		if (sender.Size.Width != windowSizeWhenShown.Width || sender.Size.Height != windowSizeWhenShown.Height)
+		{
+			ReportAnchorUnavailable();
 			return;
 		}
 
