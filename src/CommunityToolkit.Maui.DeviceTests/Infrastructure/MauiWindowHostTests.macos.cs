@@ -24,7 +24,7 @@ public class MauiWindowHostTests : MauiWindowHostTestBase
 	}
 
 	// A geometry request of the scene resolves asynchronously, so a change can show up after the host returned.
-	async Task AssertRunnerWindowGeometryStays(RunnerWindowGeometry geometryBefore)
+	static async Task AssertRunnerWindowGeometryStays(RunnerWindowGeometry geometryBefore)
 	{
 		var stopwatch = Stopwatch.StartNew();
 		do

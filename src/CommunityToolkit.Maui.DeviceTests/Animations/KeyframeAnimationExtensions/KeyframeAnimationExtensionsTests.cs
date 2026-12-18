@@ -1336,7 +1336,7 @@ public class KeyframeAnimationExtensionsTests : AnimationTestBase
 	};
 
 	// .NET MAUI itself skips the platform update of a write whose PropertyChanged handler threw, and the run writes that property no more
-	async Task AssertRestoredAfterTheThrowingPropertyAsync(IPlatformViewHandler handler, VisualElement view, string nativeStateAtRest, string moment)
+	static async Task AssertRestoredAfterTheThrowingPropertyAsync(IPlatformViewHandler handler, VisualElement view, string nativeStateAtRest, string moment)
 	{
 		Assert.True(Math.Abs(view.Rotation - originalRotation) <= valueTolerance, $"The view's Rotation is {view.Rotation} {moment}, expected the original {originalRotation}, which the run writes after the property whose handler threw.");
 		Assert.True(Math.Abs(view.Scale - originalScale) <= valueTolerance, $"The view's Scale is {view.Scale} {moment}, expected the original {originalScale}.");

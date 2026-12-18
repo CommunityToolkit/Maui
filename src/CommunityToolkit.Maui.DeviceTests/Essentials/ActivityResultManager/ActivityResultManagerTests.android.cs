@@ -1176,7 +1176,7 @@ public class ActivityResultManagerTests : FilesTestBase
 	static Task AssertNoPendingRequestsAsync() =>
 		AssertionExtensions.AssertEventually(() => FilesActivityResultManagerState.PendingCount is 0, timeout: 5000, message: "The manager still tracks a request.");
 
-	Task AssertRegistryReleasedAsync(ComponentActivity activity) =>
+	static Task AssertRegistryReleasedAsync(ComponentActivity activity) =>
 		AssertionExtensions.AssertEventuallyAsync(
 			() => InvokeOnMainThreadAsync(() => !FilesActivityResultRegistry.RegisteredKeys(activity).Any(IsToolkitKey)),
 			timeout: 5000,
