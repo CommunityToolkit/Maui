@@ -155,10 +155,19 @@ public class PopoverAnchorTests : BasePopoverTest
 		var openedCount = 0;
 		popover.Closed += (_, _) => closedCount++;
 		popover.Opened += (_, _) => openedCount++;
-		var showTask = popover.ShowAsync(unarrangedAnchor, token: TestContext.Current.CancellationToken);
+		var uiThread = new QueueingSynchronizationContext();
+		Task<IPopoverResult> showTask;
+		Task closeTask;
 
 		// Act
-		await popover.CloseAsync(TestContext.Current.CancellationToken);
+		using (new SynchronizationContextScope(uiThread))
+		{
+			showTask = popover.ShowAsync(unarrangedAnchor, token: TestContext.Current.CancellationToken);
+			closeTask = popover.CloseAsync(TestContext.Current.CancellationToken);
+			uiThread.RunQueuedPosts();
+		}
+
+		await closeTask;
 		var result = await showTask;
 
 		// Assert
@@ -168,6 +177,42 @@ public class PopoverAnchorTests : BasePopoverTest
 		presenter.ShowCount.Should().Be(0);
 		presenter.HideCount.Should().Be(0);
 		popover.IsOpen.Should().BeFalse();
+		popover.Parent.Should().BeNull();
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_CloseAsyncWhileWaitingForTheArrange_ShowResumesBeforeTheCloseReturns_CompletesWithClosedByApp()
+	{
+		// Arrange
+		var presenter = new FakePopoverPresenter();
+		var popover = CreatePopover(presenter);
+		var unarrangedAnchor = new Button();
+		Window.Page = new ContentPage { Content = unarrangedAnchor };
+		var closedCount = 0;
+		var openedCount = 0;
+		popover.Closed += (_, _) => closedCount++;
+		popover.Opened += (_, _) => openedCount++;
+		Task<IPopoverResult> showTask;
+		Task closeTask;
+
+		// Act
+		using (new SynchronizationContextScope(new InlineSynchronizationContext()))
+		{
+			showTask = popover.ShowAsync(unarrangedAnchor, token: TestContext.Current.CancellationToken);
+			closeTask = popover.CloseAsync(TestContext.Current.CancellationToken);
+		}
+
+		await closeTask;
+		var result = await showTask;
+
+		// Assert
+		result.CloseReason.Should().Be(PopoverCloseReason.ClosedByApp);
+		closedCount.Should().Be(1);
+		openedCount.Should().Be(0);
+		presenter.ShowCount.Should().Be(0);
+		presenter.HideCount.Should().Be(0);
+		popover.IsOpen.Should().BeFalse();
+		popover.Parent.Should().BeNull();
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
@@ -178,16 +223,58 @@ public class PopoverAnchorTests : BasePopoverTest
 		var popover = CreatePopover(presenter);
 		var unarrangedAnchor = new Button();
 		Window.Page = new ContentPage { Content = unarrangedAnchor };
-		var showTask = popover.ShowAsync(unarrangedAnchor, token: TestContext.Current.CancellationToken);
+		var closedCount = 0;
+		popover.Closed += (_, _) => closedCount++;
+		var uiThread = new QueueingSynchronizationContext();
+		Task<IPopoverResult> showTask;
 
 		// Act
-		((IWindow)Window).Destroying();
+		using (new SynchronizationContextScope(uiThread))
+		{
+			showTask = popover.ShowAsync(unarrangedAnchor, token: TestContext.Current.CancellationToken);
+			((IWindow)Window).Destroying();
+			uiThread.RunQueuedPosts();
+		}
+
 		var result = await showTask;
 
 		// Assert
 		result.CloseReason.Should().Be(PopoverCloseReason.WindowDestroyed);
+		closedCount.Should().Be(1);
 		presenter.ShowCount.Should().Be(0);
+		presenter.HideCount.Should().Be(0);
 		popover.IsOpen.Should().BeFalse();
+		popover.Parent.Should().BeNull();
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_WindowDestroyedWhileWaitingForTheArrange_ShowResumesBeforeTheDestroyingReturns_CompletesWithWindowDestroyed()
+	{
+		// Arrange
+		var presenter = new FakePopoverPresenter();
+		var popover = CreatePopover(presenter);
+		var unarrangedAnchor = new Button();
+		Window.Page = new ContentPage { Content = unarrangedAnchor };
+		var closedCount = 0;
+		popover.Closed += (_, _) => closedCount++;
+		Task<IPopoverResult> showTask;
+
+		// Act
+		using (new SynchronizationContextScope(new InlineSynchronizationContext()))
+		{
+			showTask = popover.ShowAsync(unarrangedAnchor, token: TestContext.Current.CancellationToken);
+			((IWindow)Window).Destroying();
+		}
+
+		var result = await showTask;
+
+		// Assert
+		result.CloseReason.Should().Be(PopoverCloseReason.WindowDestroyed);
+		closedCount.Should().Be(1);
+		presenter.ShowCount.Should().Be(0);
+		presenter.HideCount.Should().Be(0);
+		popover.IsOpen.Should().BeFalse();
+		popover.Parent.Should().BeNull();
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
@@ -199,22 +286,16 @@ public class PopoverAnchorTests : BasePopoverTest
 		var unarrangedAnchor = new Button();
 		Window.Page = new ContentPage { Content = unarrangedAnchor };
 		var uiThread = new QueueingSynchronizationContext();
-		var previousContext = SynchronizationContext.Current;
 		Task<IPopoverResult> showTask;
 		Task closeTask;
 
 		// Act
-		SynchronizationContext.SetSynchronizationContext(uiThread);
-		try
+		using (new SynchronizationContextScope(uiThread))
 		{
 			showTask = popover.ShowAsync(unarrangedAnchor, token: TestContext.Current.CancellationToken);
 			unarrangedAnchor.Arrange(new Rect(0, 0, 100, 40));
 			closeTask = popover.CloseAsync(TestContext.Current.CancellationToken);
 			uiThread.RunQueuedPosts();
-		}
-		finally
-		{
-			SynchronizationContext.SetSynchronizationContext(previousContext);
 		}
 
 		await closeTask;
@@ -441,5 +522,21 @@ public class PopoverAnchorTests : BasePopoverTest
 				post.Callback(post.State);
 			}
 		}
+	}
+
+	// Runs a continuation before the call that completed its task returns, the order a thread-pool continuation can take on a busy test runner
+	sealed class InlineSynchronizationContext : SynchronizationContext
+	{
+		public override void Post(SendOrPostCallback callback, object? state) => callback(state);
+	}
+
+	// Use a using block that ends before the test awaits: inside the scope, the test's own continuations would go to the context under test
+	sealed class SynchronizationContextScope : IDisposable
+	{
+		readonly SynchronizationContext? previousContext = SynchronizationContext.Current;
+
+		public SynchronizationContextScope(SynchronizationContext synchronizationContext) => SynchronizationContext.SetSynchronizationContext(synchronizationContext);
+
+		public void Dispose() => SynchronizationContext.SetSynchronizationContext(previousContext);
 	}
 }
