@@ -641,8 +641,11 @@ class LabelSwitchTests(unittest.TestCase):
         self.assertEqual(kinds, ['insert-ios-leg'] + ['replace-runner-label'] * 5 + ['set-workload-set-and-xcode'] * 2)
 
     def test_the_move_to_a_new_label_is_never_dismissed_by_a_close_and_does_not_turn_the_run_red(self) -> None:
+        # Act
         result = plan(required=required_xcode_with_a_set_for_xcode_28(), the_listings=self.switch_listings(),
                       images=runner_images(with_xcode_28=True))
+
+        # Assert
         key = result.changes_for_a_person[0].key
         self.assertTrue(key.startswith(issue_for_a_person.KEY_PREFIXES_A_CLOSE_NEVER_DISMISSES), key)
         self.assertFalse(key.startswith(issue_for_a_person.KEY_PREFIXES_THAT_TURN_THE_RUN_RED), key)
@@ -1114,8 +1117,14 @@ class SourceProblemTests(unittest.TestCase):
         self.assertEqual((result.source_problems, result.things_to_check, result.safe_changes), ([], [], []))
 
     def test_a_readme_problem_gives_no_label_move_and_no_item(self) -> None:
+        # Arrange
         images = {'status': 'error', 'error': 'bad readme', 'rows': [], 'rollout_states': {}, 'rollout_states_error': None}
-        result = plan(required=required_xcode_with_a_set_for_xcode_28(), images=images)
+
+        # Act
+        result = plan(required=required_xcode_with_a_set_for_xcode_28(),
+                      the_listings=listings(**{'xcode-28': xcode_28_listing()}), images=images)
+
+        # Assert
         self.assertEqual((result.changes_for_a_person, result.things_to_check), ([], []))
 
     def test_an_unreadable_readme_defers_a_needed_change_without_blaming_a_rollout_state(self) -> None:

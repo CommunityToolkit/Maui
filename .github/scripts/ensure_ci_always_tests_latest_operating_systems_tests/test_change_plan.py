@@ -317,18 +317,17 @@ class FamilyIsolationTests(unittest.TestCase):
         self.assertEqual(pairs(plan), [(SIXTEEN_KB_PIN, '37.2', '37.3'), (SAMPLE_SET_PIN, SAMPLE_PAIR_BEFORE, SAMPLE_PAIR_AFTER)])
         self.assertEqual(plan.pull_request_action, OPEN_OR_UPDATE)
 
-    def night_with_a_set_only_move_and_a_library_xcode_that_its_set_does_not_need(self, rolling_out: bool) -> Night:
+    def night_with_a_set_only_move_and_a_library_xcode_that_its_set_does_not_need(self, is_rolling_out: bool, library_xcode: str) -> Night:
         shared_env = fixture('repo/shared.env').decode('utf-8').replace(
             'CommunityToolkitSample_WorkloadSet_Version=11.0.101.1', 'CommunityToolkitSample_WorkloadSet_Version=11.0.101')
-        if rolling_out:
-            shared_env = shared_env.replace('CommunityToolkitLibrary_Xcode_Version=27.2', 'CommunityToolkitLibrary_Xcode_Version=27.1')
-        night = Night(self, software_lists=listings(**{'xcode-27': listing('xcode-27-20261119' if rolling_out else 'xcode-27-20261104')}))
+        shared_env = shared_env.replace('CommunityToolkitLibrary_Xcode_Version=27.2', 'CommunityToolkitLibrary_Xcode_Version=' + library_xcode)
+        night = Night(self, software_lists=listings(**{'xcode-27': listing('xcode-27-20261119' if is_rolling_out else 'xcode-27-20261104')}))
         night.write_repo_file('shared.env', shared_env.encode('utf-8'))
         return night
 
     def test_a_set_only_move_goes_into_the_pull_request_when_nothing_in_the_xcode_family_is_deferred(self) -> None:
         # Act
-        plan = self.night_with_a_set_only_move_and_a_library_xcode_that_its_set_does_not_need(rolling_out=False).plan()
+        plan = self.night_with_a_set_only_move_and_a_library_xcode_that_its_set_does_not_need(is_rolling_out=False, library_xcode='27.2').plan()
 
         # Assert
         self.assertEqual(plan.families['xcode']['state'], 'planned')
@@ -336,7 +335,7 @@ class FamilyIsolationTests(unittest.TestCase):
 
     def test_a_set_only_move_waits_while_the_other_builds_xcode_move_is_deferred_for_a_rollout(self) -> None:
         # Act
-        plan = self.night_with_a_set_only_move_and_a_library_xcode_that_its_set_does_not_need(rolling_out=True).plan()
+        plan = self.night_with_a_set_only_move_and_a_library_xcode_that_its_set_does_not_need(is_rolling_out=True, library_xcode='27.1').plan()
 
         # Assert
         self.assertEqual(plan.families['xcode']['state'], 'deferred')
