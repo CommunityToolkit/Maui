@@ -14,7 +14,7 @@ namespace CommunityToolkit.Maui.Views;
 /// A <see cref="Popover"/> uses the native anchored popover of each platform: a popover presentation on iOS and Mac Catalyst, a <c>PopupWindow</c> on Android and a <c>Flyout</c> on Windows.
 /// </para>
 /// <para>
-/// While it is open, the <see cref="Popover"/> is a logical child of its anchor, so it inherits the <see cref="BindableObject.BindingContext"/>, the resources and the styles of the anchor.
+/// While it is open, the <see cref="Popover"/> is a logical child of its anchor, so it inherits the <see cref="BindableObject.BindingContext"/>, the resources and the styles of the anchor, but not its <see cref="VisualElement.IsEnabled"/>: a disabled anchor, such as a Button whose command is running, doesn't disable the popover.
 /// Do not add a <see cref="Popover"/> to a layout.
 /// </para>
 /// <para>
@@ -32,6 +32,24 @@ public partial class Popover : ContentView
 	static readonly ConditionalWeakTable<Window, Popover> openPopoverByWindow = new();
 
 	Presentation? presentation;
+	bool isEnabledByApp = true;
+
+	/// <inheritdoc/>
+	protected override bool IsEnabledCore
+	{
+		get
+		{
+			// The anchor is the parent only to share its BindingContext, resources and styles: a disabled anchor, such as a Button whose command is running, must not disable the popover.
+			// MAUI keeps the app's own IsEnabled private; base.IsEnabledCore returns it whenever the parent is enabled or absent
+			if (Parent is VisualElement { IsEnabled: false })
+			{
+				return isEnabledByApp;
+			}
+
+			isEnabledByApp = base.IsEnabledCore;
+			return isEnabledByApp;
+		}
+	}
 
 	/// <summary>
 	/// Occurs when the <see cref="Popover"/> has appeared next to its anchor. Not raised when the popover closes before it finishes appearing.
@@ -55,7 +73,7 @@ public partial class Popover : ContentView
 	/// </summary>
 	/// <param name="anchor">The view the popover points at. It must be in a window, visible, with a width and height greater than zero, and at least partly inside the window. An anchor that has not been arranged yet, for example in its Loaded event, is waited for.</param>
 	/// <param name="options">How the <see cref="Popover"/> is shown, or <see langword="null"/> for the default <see cref="PopoverOptions"/>.</param>
-	/// <param name="token">Stops waiting for the <see cref="Popover"/> to close. Canceling it does not close the <see cref="Popover"/>.</param>
+	/// <param name="token">Stops waiting for the <see cref="Popover"/> to close, without closing it. Canceled before the popover starts to appear, for example while an anchor that has not been arranged yet is waited for, it also keeps the popover from showing. Canceled while the popover appears, the wait ends once the popover has appeared, and the popover stays open.</param>
 	/// <returns>The <see cref="IPopoverResult"/> that says why the <see cref="Popover"/> closed.</returns>
 	/// <exception cref="ArgumentNullException">Thrown at the call when <paramref name="anchor"/> is <see langword="null"/>.</exception>
 	/// <remarks>
@@ -82,7 +100,7 @@ public partial class Popover : ContentView
 	/// </summary>
 	/// <param name="anchor">The view the popover points at. It must be in a window, visible, with a width and height greater than zero, and at least partly inside the window. An anchor that has not been arranged yet, for example in its Loaded event, is waited for.</param>
 	/// <param name="options">How the <see cref="Popover"/> is shown, or <see langword="null"/> for the default <see cref="PopoverOptions"/>.</param>
-	/// <param name="token">Stops waiting for the <see cref="Popover"/> to close. Canceling it does not close the <see cref="Popover"/>.</param>
+	/// <param name="token">Stops waiting for the <see cref="Popover"/> to close, without closing it. Canceled before the popover starts to appear, for example while an anchor that has not been arranged yet is waited for, it also keeps the popover from showing. Canceled while the popover appears, the wait ends once the popover has appeared, and the popover stays open.</param>
 	/// <returns>The <see cref="IPopoverResult"/> that says why the <see cref="Popover"/> closed, or the exception that the operation failed with.</returns>
 	/// <exception cref="ArgumentNullException">Thrown at the call when <paramref name="anchor"/> is <see langword="null"/>. Invalid arguments still throw.</exception>
 	public Task<PopoverResultOrException> TryShowAsync(View anchor, PopoverOptions? options = null, CancellationToken token = default)
@@ -545,7 +563,7 @@ public partial class Popover<T> : Popover
 	/// </summary>
 	/// <param name="anchor">The view the popover points at. It must be in a window, visible, with a width and height greater than zero, and at least partly inside the window. An anchor that has not been arranged yet, for example in its Loaded event, is waited for.</param>
 	/// <param name="options">How the <see cref="Popover{T}"/> is shown, or <see langword="null"/> for the default <see cref="PopoverOptions"/>.</param>
-	/// <param name="token">Stops waiting for the <see cref="Popover{T}"/> to close. Canceling it does not close the <see cref="Popover{T}"/>.</param>
+	/// <param name="token">Stops waiting for the <see cref="Popover{T}"/> to close, without closing it. Canceled before the popover starts to appear, for example while an anchor that has not been arranged yet is waited for, it also keeps the popover from showing. Canceled while the popover appears, the wait ends once the popover has appeared, and the popover stays open.</param>
 	/// <returns>The <see cref="IPopoverResult{T}"/> that says why the <see cref="Popover{T}"/> closed, with the value passed to <c>CloseAsync(T result)</c>.</returns>
 	/// <exception cref="ArgumentNullException">Thrown at the call when <paramref name="anchor"/> is <see langword="null"/>.</exception>
 	/// <remarks>
@@ -564,7 +582,7 @@ public partial class Popover<T> : Popover
 	/// </summary>
 	/// <param name="anchor">The view the popover points at. It must be in a window, visible, with a width and height greater than zero, and at least partly inside the window. An anchor that has not been arranged yet, for example in its Loaded event, is waited for.</param>
 	/// <param name="options">How the <see cref="Popover{T}"/> is shown, or <see langword="null"/> for the default <see cref="PopoverOptions"/>.</param>
-	/// <param name="token">Stops waiting for the <see cref="Popover{T}"/> to close. Canceling it does not close the <see cref="Popover{T}"/>.</param>
+	/// <param name="token">Stops waiting for the <see cref="Popover{T}"/> to close, without closing it. Canceled before the popover starts to appear, for example while an anchor that has not been arranged yet is waited for, it also keeps the popover from showing. Canceled while the popover appears, the wait ends once the popover has appeared, and the popover stays open.</param>
 	/// <returns>The <see cref="IPopoverResult{T}"/> that says why the <see cref="Popover{T}"/> closed, or the exception that the operation failed with.</returns>
 	/// <exception cref="ArgumentNullException">Thrown at the call when <paramref name="anchor"/> is <see langword="null"/>. Invalid arguments still throw.</exception>
 	public new Task<PopoverResultOrException<T>> TryShowAsync(View anchor, PopoverOptions? options = null, CancellationToken token = default)

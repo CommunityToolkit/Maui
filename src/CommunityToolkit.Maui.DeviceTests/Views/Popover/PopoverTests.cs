@@ -288,6 +288,38 @@ public partial class PopoverTests : PopupWindowHostTestBase
 	}
 
 	[Fact]
+	public Task ADisabledAnchorDoesNotDisableThePopoverContent() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var button = new Button { Text = "Popover content" };
+		var popover = CreatePopover(out var _, button);
+		anchor.IsEnabled = false;
+
+		// Act
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
+
+		// Assert
+		Assert.True(popover.IsEnabled);
+		Assert.True(button.IsEnabled);
+		Assert.True(IsNativeViewEnabled(button));
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	});
+
+	static bool IsNativeViewEnabled(Button button) => button.Handler?.PlatformView switch
+	{
+#if ANDROID
+		Android.Views.View nativeView => nativeView.Enabled,
+#elif IOS || MACCATALYST
+		UIKit.UIControl nativeControl => nativeControl.Enabled,
+#elif WINDOWS
+		Microsoft.UI.Xaml.Controls.Control nativeControl => nativeControl.IsEnabled,
+#endif
+		_ => throw new InvalidOperationException("The button has no native view to check.")
+	};
+
+	[Fact]
 	public Task TryShowAsyncReturnsPopoverAnchorUnavailableExceptionForAHiddenAnchor() => RunWithAnchorAsync(async (_, anchor) =>
 	{
 		// Arrange

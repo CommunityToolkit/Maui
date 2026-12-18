@@ -20,15 +20,15 @@
         <Button x:Name="EndButton" Grid.Row="2" Grid.Column="2" Text="End" Clicked="OnAnchorButtonClicked" HorizontalOptions="End" VerticalOptions="Center" />
 
         <Grid Grid.Row="3" Grid.ColumnSpan="3" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="8">
-            <Picker x:Name="PlacementPicker" />
+            <Picker x:Name="PlacementPicker" SemanticProperties.Description="Preferred placement" />
             <Label Grid.Column="1" Text="Preferred placement" VerticalOptions="Center" TextColor="{StaticResource NormalLabelTextColor}" />
-            <Switch x:Name="CanBeDismissedSwitch" Grid.Row="1" IsToggled="True" />
+            <Switch x:Name="CanBeDismissedSwitch" SemanticProperties.Description="Can be dismissed by tapping outside" Grid.Row="1" IsToggled="True" />
             <Label Grid.Row="1" Grid.Column="1" Text="Can be dismissed by tapping outside" VerticalOptions="Center" TextColor="{StaticResource NormalLabelTextColor}" />
-            <Switch x:Name="RightToLeftSwitch" Grid.Row="2" Toggled="OnRightToLeftSwitchToggled" />
+            <Switch x:Name="RightToLeftSwitch" SemanticProperties.Description="Right to left" Grid.Row="2" Toggled="OnRightToLeftSwitchToggled" />
             <Label Grid.Row="2" Grid.Column="1" Text="Right to left" VerticalOptions="Center" TextColor="{StaticResource NormalLabelTextColor}" />
-            <Switch x:Name="LongContentSwitch" Grid.Row="3" />
+            <Switch x:Name="LongContentSwitch" SemanticProperties.Description="Long content (scrolls and shrinks to fit)" Grid.Row="3" />
             <Label Grid.Row="3" Grid.Column="1" Text="Long content (scrolls and shrinks to fit)" VerticalOptions="Center" TextColor="{StaticResource NormalLabelTextColor}" />
-            <Switch x:Name="UseShowAsyncSwitch" Grid.Row="4" />
+            <Switch x:Name="UseShowAsyncSwitch" SemanticProperties.Description="Use ShowAsync (catches exceptions) instead of TryShowAsync" Grid.Row="4" />
             <Label Grid.Row="4" Grid.Column="1" Text="Use ShowAsync (catches exceptions) instead of TryShowAsync" VerticalOptions="Center" TextColor="{StaticResource NormalLabelTextColor}" />
             <Button Grid.Row="5" Grid.ColumnSpan="2" Text="Show all buttons" Clicked="OnShowAllButtonsClicked" />
             <Label x:Name="ResultLabel" Grid.Row="6" Grid.ColumnSpan="2" Text="No popover was shown yet." TextColor="{StaticResource NormalLabelTextColor}" />
