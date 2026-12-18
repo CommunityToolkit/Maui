@@ -401,12 +401,6 @@ public partial class PopoverTests
 		Assert.Equal(PopoverSide.Right, presenter.CurrentLayout?.Side);
 		var anchorBounds = GetAnchorBoundsInWindow(anchor);
 		var usableBounds = GetUsableBoundsInWindow(anchor, presentationController);
-		var roomLeftOfAnchor = anchorBounds.Left - usableBounds.Left;
-		if (roomLeftOfAnchor < contentWidth + arrowLength)
-		{
-			await ClosePopoverAsync(popover, showTask);
-			Skip.If(true, $"The window leaves {roomLeftOfAnchor} DIPs left of the anchor, so no other side has room and staying on the side proves nothing.");
-		}
 
 		// Act
 		AddToMargins(presentationController, left: 0, right: usableBounds.Right - (anchorBounds.Right + arrowLength + roomRightOfAnchorAfterShrinking));
@@ -414,8 +408,8 @@ public partial class PopoverTests
 		await AssertionExtensions.AssertEventually(() => presenter.CurrentLayout?.Bounds.Width <= roomRightOfAnchorAfterShrinking + 0.5, nativeStateTimeout, message: "The presenter did not shrink the popover to the room right of the anchor.");
 		var side = presenter.CurrentLayout?.Side;
 		var permittedArrowDirections = presentationController.PermittedArrowDirections;
-		var arrowDirection = presentationController.ArrowDirection;
 		var bodyBounds = await GetLaidOutPopoverBoundsInWindowAsync(presenter);
+		var arrowDirection = presentationController.ArrowDirection;
 		await ClosePopoverAsync(popover, showTask);
 
 		// Assert
@@ -447,8 +441,8 @@ public partial class PopoverTests
 		await AssertionExtensions.AssertEventually(() => presenter.CurrentLayout?.Bounds.Height >= roomBelowAnchor - 0.5, nativeStateTimeout, message: "The presenter did not grow the popover to the room below the anchor.");
 		var layout = presenter.CurrentLayout ?? throw new InvalidOperationException("The presenter has no layout.");
 		var permittedArrowDirections = presentationController.PermittedArrowDirections;
-		var arrowDirection = presentationController.ArrowDirection;
 		var bodyBounds = await GetLaidOutPopoverBoundsInWindowAsync(presenter);
+		var arrowDirection = presentationController.ArrowDirection;
 		await ClosePopoverAsync(popover, showTask);
 
 		// Assert
