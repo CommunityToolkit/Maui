@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Callable, Collection, Iterable, List, Optional, Tuple
 
-from .version_numbers import numeric_key, parse_workload_set_band
+from .version_numbers import is_dotted_number, numeric_key, parse_workload_set_band
 
 # Seen on 2026-05-12: the newest workload set briefly asked for an older Xcode for 50 minutes before it was replaced.
 NEWEST_SET_WITH_OLDER_XCODE_WAIT = timedelta(hours=24)
@@ -26,6 +26,7 @@ SKIP_UNLISTED = 'unlisted'
 
 LEFT_ALONE_PIN_IS_NOT_A_GA_SET = 'pin-is-not-a-ga-set'
 LEFT_ALONE_PIN_IS_NOT_IN_THE_SETS = 'pin-is-not-in-the-sets'
+LEFT_ALONE_PIN_IS_UNREADABLE = 'pin-is-unreadable'
 
 
 @dataclass(frozen=True)
@@ -61,14 +62,6 @@ class SetChoice:
     left_alone_reason: Optional[str] = None
 
 
-def _is_ga_set_version(version: str) -> bool:
-    try:
-        numeric_key(version)
-    except ValueError:
-        return False
-    return True
-
-
 def _why_unusable(candidate: WorkloadSet, pinned: WorkloadSet, ga_xcodes: Collection[str], now: datetime) -> Optional[str]:
     if not candidate.is_listed and candidate.version != pinned.version:
         return SKIP_UNLISTED
@@ -93,16 +86,18 @@ def _is_older_xcode_still_settling(candidate: WorkloadSet, candidate_xcode: str,
 
 def _choose(sets: Iterable[WorkloadSet], pinned_version: str, ga_xcodes: Collection[str], now: datetime,
             is_in_range: Callable[[WorkloadSet, str], bool], prefers_lowest: bool) -> SetChoice:
-    if not _is_ga_set_version(pinned_version):
+    if not is_dotted_number(pinned_version):
         return SetChoice(LEFT_ALONE, None, (), LEFT_ALONE_PIN_IS_NOT_A_GA_SET)
     pinned = next((candidate for candidate in sets if candidate.version == pinned_version), None)
     if pinned is None:
         return SetChoice(LEFT_ALONE, None, (), LEFT_ALONE_PIN_IS_NOT_IN_THE_SETS)
+    if not pinned.is_readable:
+        return SetChoice(LEFT_ALONE, None, (), LEFT_ALONE_PIN_IS_UNREADABLE)
 
     skipped: List[SkippedSet] = []
     candidates: List[WorkloadSet] = []
     for candidate in sets:
-        if not _is_ga_set_version(candidate.version):
+        if not is_dotted_number(candidate.version):
             skipped.append(SkippedSet(candidate, SKIP_NOT_A_GA_SET))
         elif numeric_key(candidate.version) >= numeric_key(pinned_version) and is_in_range(candidate, pinned_version):
             candidates.append(candidate)
