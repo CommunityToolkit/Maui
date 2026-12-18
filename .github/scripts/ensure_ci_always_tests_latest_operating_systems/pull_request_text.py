@@ -117,8 +117,7 @@ def _source_cell(change: Any) -> str:
     workload_set_and_image = _WORKLOAD_SET_AND_IMAGE_SOURCE.fullmatch(source)
     if workload_set_and_image is not None:
         set_version, label, image_version = workload_set_and_image.groups()
-        pair = parse_workload_set_with_xcode(change.new)
-        xcode = pair[1] if pair is not None else change.new
+        xcode = parse_workload_set_with_xcode(change.new)[1]
         return 'workload set %s; Xcode %s GA on %s %s' % (
             markdown_code(set_version, in_table=True), xcode, markdown_code(label, in_table=True),
             markdown_code(image_version, in_table=True))

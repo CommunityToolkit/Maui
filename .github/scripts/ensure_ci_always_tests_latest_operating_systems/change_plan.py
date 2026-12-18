@@ -11,7 +11,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from . import android_levels, bump_pull_request, markers, older_ios_legs, pull_request_text, runner_labels, xcode_changes
 from .change_validator import validate_changes
@@ -319,11 +319,25 @@ def _drop_rejected(safe_changes: List[SafeChange], rejected: List[Mapping[str, A
     return staying
 
 
-def compute_change_list_key(safe_changes: List[SafeChange]) -> str:
-    if not safe_changes:
+def _key_of_pin_values(pin_values: Iterable[Tuple[Any, Any]]) -> str:
+    lines = sorted('%s=%s' % pin_value for pin_value in pin_values)
+    if not lines:
         return ''
-    lines = sorted('%s=%s' % (change.pin, change.new) for change in safe_changes)
     return hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()[:CHANGE_LIST_KEY_LENGTH]
+
+
+def compute_change_list_key(safe_changes: List[SafeChange]) -> str:
+    return _key_of_pin_values((change.pin, change.new) for change in safe_changes)
+
+
+def _drop_the_failed_checks_item_when_the_bot_replaces_the_change(plan: Plan, open_pull_request: Optional[Mapping[str, Any]]) -> None:
+    """The failed checks belong to the change the bot is replacing; if the new change fails too, the item comes back the next night."""
+    if not open_pull_request or plan.pull_request_action not in (OPEN_OR_UPDATE, CLOSE):
+        return
+    open_key = _key_of_pin_values((entry.get('pin'), entry.get('new')) for entry in open_pull_request.get('change_list') or [])
+    if compute_change_list_key(plan.safe_changes) != open_key:
+        plan.things_to_check = [thing for thing in plan.things_to_check
+                                if not thing.key.startswith(bump_pull_request.CHECKS_FAILED_KEY_PREFIX)]
 
 
 def _validate_safe_changes(base_texts: Mapping[str, str], safe_changes: List[SafeChange]) -> Optional[str]:
@@ -409,6 +423,7 @@ def build_plan(latest_versions_dir: str, macos_runner_images_dir: str, repo_root
 
     plan.open_pull_request = open_pull_request['number'] if open_pull_request else None
     plan.pull_request_action = _decide_action(plan, open_pull_request)
+    _drop_the_failed_checks_item_when_the_bot_replaces_the_change(plan, open_pull_request)
     changes_that_fix_items = plan.safe_changes
     if plan.pull_request_action == LEAVE_ALONE and plan.safe_changes:
         _note_findings_not_pushed(plan)
