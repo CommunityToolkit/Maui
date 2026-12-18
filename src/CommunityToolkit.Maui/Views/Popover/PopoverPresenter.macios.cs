@@ -29,6 +29,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 	readonly List<IDisposable> contentOffsetObservers = [];
 	bool isPreferredContentSizeUpdatePending;
 	bool didReportAnchorUnavailable;
+	bool isAnchorCheckPending;
 
 	internal UIViewController? ViewController => viewController;
 
@@ -86,7 +87,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 				ReleaseViewController();
 				handleNativePopoverClosed(PopoverCloseReason.DismissedByUser);
 			},
-			CheckAnchor);
+			ScheduleAnchorCheck);
 
 		var presentationController = popoverViewController.PopoverPresentationController ?? throw new InvalidOperationException("UIKit created no popover presentation controller.");
 
@@ -207,7 +208,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		return new Rect(safeArea.X + margins.Left, safeArea.Y + margins.Top, Math.Max(0, safeArea.Width - margins.Left - margins.Right), Math.Max(0, safeArea.Height - margins.Top - margins.Bottom));
 	}
 
-	// The part of the anchor that is inside the window and not clipped by a scrolling parent, in window coordinates
+	// UIScrollView clips its content, so clipping is how an anchor scrolled out of view shows up here
 	static Rect GetVisibleAnchorRect(UIView anchorView, UIWindow platformWindow)
 	{
 		var visibleRect = anchorView.ConvertRectToView(anchorView.Bounds, null);
@@ -231,12 +232,28 @@ sealed class PopoverPresenter : IPopoverPresenter
 		{
 			if (superview is UIScrollView scrollView)
 			{
-				contentOffsetObservers.Add(scrollView.AddObserver("contentOffset", NSKeyValueObservingOptions.New, _ => CheckAnchor()));
+				contentOffsetObservers.Add(scrollView.AddObserver("contentOffset", NSKeyValueObservingOptions.New, _ => ReportAnchorIfUnavailable()));
 			}
 		}
 	}
 
-	void CheckAnchor()
+	// UIKit calls WillRepositionPopover in the middle of a layout pass, so the anchor is checked on the next main-loop turn
+	void ScheduleAnchorCheck()
+	{
+		if (isAnchorCheckPending || popoverReference?.TryGetTarget(out var popover) is not true)
+		{
+			return;
+		}
+
+		isAnchorCheckPending = true;
+		popover.Dispatcher.Dispatch(() =>
+		{
+			isAnchorCheckPending = false;
+			ReportAnchorIfUnavailable();
+		});
+	}
+
+	void ReportAnchorIfUnavailable()
 	{
 		if (didReportAnchorUnavailable || anchorReference?.TryGetTarget(out var anchor) is not true)
 		{
@@ -319,6 +336,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		handleAnchorUnavailable = null;
 		CurrentLayout = null;
 		isPreferredContentSizeUpdatePending = false;
+		isAnchorCheckPending = false;
 	}
 
 	sealed class PopoverViewController(Popover popover, UIView contentView) : UIViewController
@@ -359,7 +377,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		}
 	}
 
-	sealed class PopoverPresentationDelegate(bool canBeDismissedByUser, Action handleDismissedByUser, Action checkAnchor) : UIPopoverPresentationControllerDelegate
+	sealed class PopoverPresentationDelegate(bool canBeDismissedByUser, Action handleDismissedByUser, Action reportAnchorIfUnavailable) : UIPopoverPresentationControllerDelegate
 	{
 		// Without this, a compact width (iPhone) presents the popover as a full-screen sheet
 		public override UIModalPresentationStyle GetAdaptivePresentationStyle(UIPresentationController forPresentationController) => UIModalPresentationStyle.None;
@@ -371,7 +389,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		// UIKit calls DidDismiss only when the user dismisses the popover
 		public override void DidDismiss(UIPresentationController presentationController) => handleDismissedByUser();
 
-		// UIKit calls this when the frame of the anchor changes, on rotation and for the keyboard
-		public override void WillRepositionPopover(UIPopoverPresentationController popoverPresentationController, ref CGRect targetRect, ref UIView inView) => checkAnchor();
+		// UIKit calls this for interface changes that need a new popover size, such as the keyboard
+		public override void WillRepositionPopover(UIPopoverPresentationController popoverPresentationController, ref CGRect targetRect, ref UIView inView) => reportAnchorIfUnavailable();
 	}
 }

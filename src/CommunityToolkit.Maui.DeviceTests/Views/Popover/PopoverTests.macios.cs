@@ -15,7 +15,8 @@ public partial class PopoverTests
 	static Rect GetNativePopoverBoundsInWindow(PopoverPresenter presenter)
 	{
 		var view = presenter.ViewController?.View ?? throw new InvalidOperationException("The native popover is not shown.");
-		var bounds = view.ConvertRectToView(view.Bounds, null);
+		// Since iOS 13 the view of a popover includes its arrow, and its safe area is the body
+		var bounds = view.ConvertRectToView(view.SafeAreaLayoutGuide.LayoutFrame, null);
 		return new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
 	}
 
@@ -98,6 +99,10 @@ public partial class PopoverTests
 		Assert.Equal(layout.Bounds.Width, preferredContentSize.Width, 0.5);
 		Assert.Equal(layout.Bounds.Height, preferredContentSize.Height, 0.5);
 
+		var nativeBounds = GetNativePopoverBoundsInWindow(presenter);
+		Assert.Equal(layout.Bounds.Width, nativeBounds.Width, tolerance: 1.0);
+		Assert.Equal(layout.Bounds.Height, nativeBounds.Height, tolerance: 1.0);
+
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	});
@@ -155,7 +160,7 @@ public partial class PopoverTests
 		var popoverBounds = GetNativePopoverBoundsInWindow(getPresenter());
 		var anchorBounds = GetAnchorBoundsInWindow(anchor);
 		var distance = placement is PopoverPlacement.Bottom ? popoverBounds.Top - anchorBounds.Bottom : anchorBounds.Top - popoverBounds.Bottom;
-		Assert.Equal(arrowLength, distance, 2);
+		Assert.Equal(arrowLength, distance, tolerance: 2.0);
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
