@@ -296,7 +296,7 @@ def _optional_env_value(pinned: Any, name: str) -> Optional[str]:
     return entry.value if entry is not None else None
 
 
-def _required_env_value(pinned: Any, name: str) -> str:
+def _read_required_env_value(pinned: Any, name: str) -> str:
     value = _optional_env_value(pinned, name)
     if value is None:
         raise WorkloadSetError('shared.env needs %s' % name)
@@ -323,8 +323,8 @@ def read_required_xcode(downloader: Any, pinned: Any) -> Dict[str, Any]:
         sample_band = _band_of_net_version(latest_sdk, 'latest-sdk')
     else:
         sample_band = _band_of_net_version(latest_net_version, 'LATEST_NET_VERSION')
-    library_pinned_set = _required_env_value(pinned, LIBRARY_BUILD.workload_set_key)
-    sample_pinned_set = _required_env_value(pinned, SAMPLE_BUILD.workload_set_key)
+    library_pinned_set = _read_required_env_value(pinned, LIBRARY_BUILD.workload_set_key)
+    sample_pinned_set = _read_required_env_value(pinned, SAMPLE_BUILD.workload_set_key)
     band_of_pinned_set = {version: _parse_pinned_set_band(version) for version in (library_pinned_set, sample_pinned_set)}
     library_pin_floor = _set_order_key(library_pinned_set)[0]
     manifest_packages: Dict[str, bytes] = {}

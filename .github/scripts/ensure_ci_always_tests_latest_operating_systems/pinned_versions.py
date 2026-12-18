@@ -510,7 +510,7 @@ def _read_shared_env(shared_env_text: str) -> Dict[str, EnvValue]:
     return values
 
 
-def _dotnet_channel_of(latest_net_version: str) -> Optional[str]:
+def _read_dotnet_channel(latest_net_version: str) -> Optional[str]:
     channel = channel_of(latest_net_version)
     if channel is not None:
         return channel
@@ -548,7 +548,7 @@ def _check_workload_sets(values: Dict[str, EnvValue]) -> None:
 
     latest = values['LATEST_NET_VERSION']
     sample_set = values[SAMPLE_BUILD.workload_set_key]
-    channel = _dotnet_channel_of(latest.value)
+    channel = _read_dotnet_channel(latest.value)
     if channel is None:
         raise PinnedVersionsFormatError(
             '%s line %d: LATEST_NET_VERSION must look like 11.0.x or 11.0.100, found %r' % (SHARED_ENV_FILE, latest.line, latest.value))

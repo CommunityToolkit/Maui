@@ -6,7 +6,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Set
 
-from ensure_ci_always_tests_latest_operating_systems import workload_set_choice as c
+from ensure_ci_always_tests_latest_operating_systems import workload_set_choice
 from ensure_ci_always_tests_latest_operating_systems.version_numbers import numeric_key
 from ensure_ci_always_tests_latest_operating_systems.workload_set_choice import WorkloadSet
 
@@ -31,51 +31,51 @@ class CaseTableTests(unittest.TestCase):
         sets = [make_set('11.0.100', '27.1'), make_set('11.0.101', '27.2')]
 
         # Act
-        library = c.choose_library_set(sets, '11.0.101', {'27.1', '27.2'}, NOW)
-        sample = c.choose_sample_set(sets, '11.0.101', {'27.1', '27.2'}, NOW)
+        library = workload_set_choice.choose_library_set(sets, '11.0.101', {'27.1', '27.2'}, NOW)
+        sample = workload_set_choice.choose_sample_set(sets, '11.0.101', {'27.1', '27.2'}, NOW)
 
         # Assert
-        self.assertEqual((library.kind, library.chosen.version, library.skipped), (c.KEEP, '11.0.101', ()))
-        self.assertEqual((sample.kind, sample.chosen.version, sample.skipped), (c.KEEP, '11.0.101', ()))
+        self.assertEqual((library.kind, library.chosen.version, library.skipped), (workload_set_choice.KEEP, '11.0.101', ()))
+        self.assertEqual((sample.kind, sample.chosen.version, sample.skipped), (workload_set_choice.KEEP, '11.0.101', ()))
 
     def test_library_stays_low_and_sample_takes_the_newest_usable_set(self) -> None:
         # Arrange
         sets = [make_set('11.0.100', '27.1'), make_set('11.0.101', '27.2'), make_set('11.0.101.1', '27.2')]
 
         # Act
-        library = c.choose_library_set(sets, '11.0.100', {'27.1', '27.2'}, NOW)
-        sample = c.choose_sample_set(sets, '11.0.100', {'27.1', '27.2'}, NOW)
+        library = workload_set_choice.choose_library_set(sets, '11.0.100', {'27.1', '27.2'}, NOW)
+        sample = workload_set_choice.choose_sample_set(sets, '11.0.100', {'27.1', '27.2'}, NOW)
 
         # Assert
-        self.assertEqual((library.kind, library.chosen.version), (c.KEEP, '11.0.100'))
-        self.assertEqual((sample.kind, sample.chosen.version), (c.MOVE, '11.0.101.1'))
+        self.assertEqual((library.kind, library.chosen.version), (workload_set_choice.KEEP, '11.0.100'))
+        self.assertEqual((sample.kind, sample.chosen.version), (workload_set_choice.MOVE, '11.0.101.1'))
 
     def test_both_builds_keep_their_sets_when_newer_sets_need_an_xcode_that_is_not_ga(self) -> None:
         # Arrange
         sets = [make_set('11.0.101', '27.2'), make_set('11.0.101.1', '27.2'), make_set('11.0.101.2', '27.3')]
 
         # Act
-        library = c.choose_library_set(sets, '11.0.101', {'27.2'}, NOW)
-        sample = c.choose_sample_set(sets, '11.0.101.1', {'27.2'}, NOW)
+        library = workload_set_choice.choose_library_set(sets, '11.0.101', {'27.2'}, NOW)
+        sample = workload_set_choice.choose_sample_set(sets, '11.0.101.1', {'27.2'}, NOW)
 
         # Assert
-        self.assertEqual((library.kind, library.chosen.version, library.skipped), (c.KEEP, '11.0.101', ()))
-        self.assertEqual((sample.kind, sample.chosen.version), (c.KEEP, '11.0.101.1'))
-        self.assertEqual(reasons_by_version(sample.skipped), {'11.0.101.2': c.SKIP_XCODE_NOT_GA})
+        self.assertEqual((library.kind, library.chosen.version, library.skipped), (workload_set_choice.KEEP, '11.0.101', ()))
+        self.assertEqual((sample.kind, sample.chosen.version), (workload_set_choice.KEEP, '11.0.101.1'))
+        self.assertEqual(reasons_by_version(sample.skipped), {'11.0.101.2': workload_set_choice.SKIP_XCODE_NOT_GA})
 
     def test_skips_a_set_whose_ios_and_maccatalyst_xcodes_differ_and_notes_it(self) -> None:
         # Arrange
         sets = [make_set('11.0.101', '27.2'), make_set('11.0.101.1', '27.2'), make_set('11.0.101.2', '27.3', maccatalyst_xcode='27.2')]
 
         # Act
-        sample = c.choose_sample_set(sets, '11.0.101', {'27.2', '27.3'}, NOW)
-        library = c.choose_library_set(sets, '11.0.101', {'27.3'}, NOW)
+        sample = workload_set_choice.choose_sample_set(sets, '11.0.101', {'27.2', '27.3'}, NOW)
+        library = workload_set_choice.choose_library_set(sets, '11.0.101', {'27.3'}, NOW)
 
         # Assert
-        self.assertEqual((sample.kind, sample.chosen.version), (c.MOVE, '11.0.101.1'))
-        self.assertEqual(reasons_by_version(sample.skipped), {'11.0.101.2': c.SKIP_IOS_AND_MACCATALYST_DIFFER})
-        self.assertEqual(library.kind, c.NO_USABLE_SET)
-        self.assertEqual(reasons_by_version(library.skipped)['11.0.101.2'], c.SKIP_IOS_AND_MACCATALYST_DIFFER)
+        self.assertEqual((sample.kind, sample.chosen.version), (workload_set_choice.MOVE, '11.0.101.1'))
+        self.assertEqual(reasons_by_version(sample.skipped), {'11.0.101.2': workload_set_choice.SKIP_IOS_AND_MACCATALYST_DIFFER})
+        self.assertEqual(library.kind, workload_set_choice.NO_USABLE_SET)
+        self.assertEqual(reasons_by_version(library.skipped)['11.0.101.2'], workload_set_choice.SKIP_IOS_AND_MACCATALYST_DIFFER)
 
     def test_skips_a_newer_set_with_an_older_xcode_until_it_is_24_hours_old(self) -> None:
         # Arrange
@@ -84,13 +84,13 @@ class CaseTableTests(unittest.TestCase):
         ga = {'27.2', '27.3'}
 
         # Act
-        waiting = c.choose_sample_set(sets, '11.0.101', ga, NOW)
-        settled = c.choose_sample_set(sets, '11.0.101', ga, NOW + timedelta(minutes=1))
+        waiting = workload_set_choice.choose_sample_set(sets, '11.0.101', ga, NOW)
+        settled = workload_set_choice.choose_sample_set(sets, '11.0.101', ga, NOW + timedelta(minutes=1))
 
         # Assert
-        self.assertEqual((waiting.kind, waiting.chosen.version), (c.KEEP, '11.0.101'))
-        self.assertEqual(reasons_by_version(waiting.skipped), {'11.0.101.1': c.SKIP_NEWER_SET_WITH_OLDER_XCODE})
-        self.assertEqual((settled.kind, settled.chosen.version), (c.MOVE, '11.0.101.1'))
+        self.assertEqual((waiting.kind, waiting.chosen.version), (workload_set_choice.KEEP, '11.0.101'))
+        self.assertEqual(reasons_by_version(waiting.skipped), {'11.0.101.1': workload_set_choice.SKIP_NEWER_SET_WITH_OLDER_XCODE})
+        self.assertEqual((settled.kind, settled.chosen.version), (workload_set_choice.MOVE, '11.0.101.1'))
 
     def test_the_24_hour_wait_does_not_apply_to_a_newer_set_with_the_same_or_a_newer_xcode(self) -> None:
         # Arrange
@@ -99,7 +99,7 @@ class CaseTableTests(unittest.TestCase):
                 make_set('11.0.101.2', '27.3', published=just_published)]
 
         # Act
-        sample = c.choose_sample_set(sets, '11.0.101', {'27.2', '27.3'}, NOW)
+        sample = workload_set_choice.choose_sample_set(sets, '11.0.101', {'27.2', '27.3'}, NOW)
 
         # Assert
         self.assertEqual(sample.chosen.version, '11.0.101.2')
@@ -110,7 +110,7 @@ class CaseTableTests(unittest.TestCase):
                 make_set('11.0.101.1', '27.2', published=NOW - timedelta(hours=25))]
 
         # Act
-        sample = c.choose_sample_set(sets, '11.0.101', {'27.2', '27.3'}, NOW)
+        sample = workload_set_choice.choose_sample_set(sets, '11.0.101', {'27.2', '27.3'}, NOW)
 
         # Assert
         self.assertEqual(sample.chosen.version, '11.0.101.1')
@@ -122,13 +122,13 @@ class CaseTableTests(unittest.TestCase):
         ga = {'27.3', '27.4'}
 
         # Act
-        library = c.choose_library_set(sets, '11.0.101', ga, NOW)
-        sample = c.choose_sample_set(sets, '11.0.101', ga, NOW)
+        library = workload_set_choice.choose_library_set(sets, '11.0.101', ga, NOW)
+        sample = workload_set_choice.choose_sample_set(sets, '11.0.101', ga, NOW)
 
         # Assert
-        self.assertEqual((library.kind, library.chosen.version), (c.MOVE, '11.0.101.1'))
-        self.assertEqual((sample.kind, sample.chosen.version), (c.MOVE, '11.0.102'))
-        self.assertEqual(reasons_by_version(library.skipped), {'11.0.101': c.SKIP_XCODE_NOT_GA})
+        self.assertEqual((library.kind, library.chosen.version), (workload_set_choice.MOVE, '11.0.101.1'))
+        self.assertEqual((sample.kind, sample.chosen.version), (workload_set_choice.MOVE, '11.0.102'))
+        self.assertEqual(reasons_by_version(library.skipped), {'11.0.101': workload_set_choice.SKIP_XCODE_NOT_GA})
 
     def test_the_sample_moves_into_a_newer_band_and_the_library_never_leaves_its_band(self) -> None:
         # Arrange
@@ -136,20 +136,20 @@ class CaseTableTests(unittest.TestCase):
         ga = {'27.2'}
 
         # Act
-        sample = c.choose_sample_set(sets, '11.0.101', ga, NOW)
-        library = c.choose_library_set(sets, '11.0.101', ga, NOW)
+        sample = workload_set_choice.choose_sample_set(sets, '11.0.101', ga, NOW)
+        library = workload_set_choice.choose_library_set(sets, '11.0.101', ga, NOW)
 
         # Assert
-        self.assertEqual((sample.kind, sample.chosen.version), (c.MOVE, '11.0.200'))
-        self.assertEqual(library.kind, c.NO_USABLE_SET)
+        self.assertEqual((sample.kind, sample.chosen.version), (workload_set_choice.MOVE, '11.0.200'))
+        self.assertEqual(library.kind, workload_set_choice.NO_USABLE_SET)
 
     def test_returns_the_chosen_sets_own_xcode_for_the_planner_to_pair_with_it(self) -> None:
         # Arrange
         sets = [make_set('11.0.101', '27.2'), make_set('11.0.101.1', '27.2')]
 
         # Act
-        library = c.choose_library_set(sets, '11.0.101', {'27.2'}, NOW)
-        sample = c.choose_sample_set(sets, '11.0.101', {'27.2'}, NOW)
+        library = workload_set_choice.choose_library_set(sets, '11.0.101', {'27.2'}, NOW)
+        sample = workload_set_choice.choose_sample_set(sets, '11.0.101', {'27.2'}, NOW)
 
         # Assert
         self.assertEqual((library.chosen.version, library.chosen.xcode), ('11.0.101', '27.2'))
@@ -160,47 +160,47 @@ class CaseTableTests(unittest.TestCase):
         sets = [make_set('11.0.101', '27.2'), make_set('11.0.101.1', '27.3')]
 
         # Act
-        library = c.choose_library_set(sets, '11.0.101', {'28.0'}, NOW)
-        sample = c.choose_sample_set(sets, '11.0.101', {'28.0'}, NOW)
+        library = workload_set_choice.choose_library_set(sets, '11.0.101', {'28.0'}, NOW)
+        sample = workload_set_choice.choose_sample_set(sets, '11.0.101', {'28.0'}, NOW)
 
         # Assert
         for choice in (library, sample):
-            self.assertEqual((choice.kind, choice.chosen), (c.NO_USABLE_SET, None))
-            self.assertEqual(reasons_by_version(choice.skipped), {'11.0.101': c.SKIP_XCODE_NOT_GA, '11.0.101.1': c.SKIP_XCODE_NOT_GA})
+            self.assertEqual((choice.kind, choice.chosen), (workload_set_choice.NO_USABLE_SET, None))
+            self.assertEqual(reasons_by_version(choice.skipped), {'11.0.101': workload_set_choice.SKIP_XCODE_NOT_GA, '11.0.101.1': workload_set_choice.SKIP_XCODE_NOT_GA})
 
     def test_leaves_a_build_alone_when_its_pin_is_a_preview_set(self) -> None:
         # Arrange
         sets = [make_set('12.0.100-preview.1.25555.1', '28.0', band='12.0.100'), make_set('12.0.100', '28.0', band='12.0.100')]
 
         # Act
-        library = c.choose_library_set(sets, '12.0.100-preview.1.25555.1', {'28.0'}, NOW)
-        sample = c.choose_sample_set(sets, '12.0.100-preview.1.25555.1', {'28.0'}, NOW)
+        library = workload_set_choice.choose_library_set(sets, '12.0.100-preview.1.25555.1', {'28.0'}, NOW)
+        sample = workload_set_choice.choose_sample_set(sets, '12.0.100-preview.1.25555.1', {'28.0'}, NOW)
 
         # Assert
         for choice in (library, sample):
-            self.assertEqual((choice.kind, choice.chosen, choice.left_alone_reason), (c.LEFT_ALONE, None, c.LEFT_ALONE_PIN_IS_NOT_A_GA_SET))
+            self.assertEqual((choice.kind, choice.chosen, choice.left_alone_reason), (workload_set_choice.LEFT_ALONE, None, workload_set_choice.LEFT_ALONE_PIN_IS_NOT_A_GA_SET))
 
     def test_leaves_a_build_alone_when_its_pin_is_unreadable_even_if_a_usable_set_is_above_it(self) -> None:
         # Arrange
         sets = [make_set('11.0.101', None, maccatalyst_xcode=None), make_set('11.0.101.1', '27.2')]
 
         # Act
-        library = c.choose_library_set(sets, '11.0.101', {'27.2'}, NOW)
-        sample = c.choose_sample_set(sets, '11.0.101', {'27.2'}, NOW)
+        library = workload_set_choice.choose_library_set(sets, '11.0.101', {'27.2'}, NOW)
+        sample = workload_set_choice.choose_sample_set(sets, '11.0.101', {'27.2'}, NOW)
 
         # Assert
         for choice in (library, sample):
-            self.assertEqual((choice.kind, choice.chosen, choice.left_alone_reason), (c.LEFT_ALONE, None, c.LEFT_ALONE_PIN_IS_UNREADABLE))
+            self.assertEqual((choice.kind, choice.chosen, choice.left_alone_reason), (workload_set_choice.LEFT_ALONE, None, workload_set_choice.LEFT_ALONE_PIN_IS_UNREADABLE))
 
     def test_leaves_a_build_alone_when_its_pin_is_not_among_the_sets(self) -> None:
         # Arrange
         sets = [make_set('11.0.101', '27.2')]
 
         # Act
-        choice = c.choose_sample_set(sets, '11.0.100', {'27.2'}, NOW)
+        choice = workload_set_choice.choose_sample_set(sets, '11.0.100', {'27.2'}, NOW)
 
         # Assert
-        self.assertEqual((choice.kind, choice.left_alone_reason), (c.LEFT_ALONE, c.LEFT_ALONE_PIN_IS_NOT_IN_THE_SETS))
+        self.assertEqual((choice.kind, choice.left_alone_reason), (workload_set_choice.LEFT_ALONE, workload_set_choice.LEFT_ALONE_PIN_IS_NOT_IN_THE_SETS))
 
 
 class OtherChoiceTests(unittest.TestCase):
@@ -210,12 +210,12 @@ class OtherChoiceTests(unittest.TestCase):
         ga = {'27.3'}
 
         # Act
-        library = c.choose_library_set(sets, '11.0.101.1', ga, NOW)
-        sample = c.choose_sample_set(sets, '11.0.101.1', ga, NOW)
+        library = workload_set_choice.choose_library_set(sets, '11.0.101.1', ga, NOW)
+        sample = workload_set_choice.choose_sample_set(sets, '11.0.101.1', ga, NOW)
 
         # Assert
         for choice in (library, sample):
-            self.assertEqual((choice.kind, choice.chosen), (c.NO_USABLE_SET, None))
+            self.assertEqual((choice.kind, choice.chosen), (workload_set_choice.NO_USABLE_SET, None))
             self.assertNotIn('11.0.100', reasons_by_version(choice.skipped))
 
     def test_compares_set_versions_numerically_not_as_text(self) -> None:
@@ -223,7 +223,7 @@ class OtherChoiceTests(unittest.TestCase):
         sets = [make_set('11.0.101', '27.2'), make_set('11.0.101.9', '27.2'), make_set('11.0.101.10', '27.2')]
 
         # Act
-        sample = c.choose_sample_set(sets, '11.0.101', {'27.2'}, NOW)
+        sample = workload_set_choice.choose_sample_set(sets, '11.0.101', {'27.2'}, NOW)
 
         # Assert
         self.assertEqual(sample.chosen.version, '11.0.101.10')
@@ -233,33 +233,33 @@ class OtherChoiceTests(unittest.TestCase):
         sets = [make_set('11.0.101', '27.2'), make_set('11.0.101.1', None, maccatalyst_xcode=None)]
 
         # Act
-        sample = c.choose_sample_set(sets, '11.0.101', {'27.2'}, NOW)
+        sample = workload_set_choice.choose_sample_set(sets, '11.0.101', {'27.2'}, NOW)
 
         # Assert
-        self.assertEqual((sample.kind, sample.chosen.version), (c.KEEP, '11.0.101'))
-        self.assertEqual(reasons_by_version(sample.skipped), {'11.0.101.1': c.SKIP_UNREADABLE})
+        self.assertEqual((sample.kind, sample.chosen.version), (workload_set_choice.KEEP, '11.0.101'))
+        self.assertEqual(reasons_by_version(sample.skipped), {'11.0.101.1': workload_set_choice.SKIP_UNREADABLE})
 
     def test_keeps_an_unlisted_pinned_set_but_never_moves_to_another_unlisted_set(self) -> None:
         # Arrange
         sets = [make_set('11.0.101', '27.2', is_listed=False), make_set('11.0.101.1', '27.2', is_listed=False)]
 
         # Act
-        sample = c.choose_sample_set(sets, '11.0.101', {'27.2'}, NOW)
+        sample = workload_set_choice.choose_sample_set(sets, '11.0.101', {'27.2'}, NOW)
 
         # Assert
-        self.assertEqual((sample.kind, sample.chosen.version), (c.KEEP, '11.0.101'))
-        self.assertEqual(reasons_by_version(sample.skipped), {'11.0.101.1': c.SKIP_UNLISTED})
+        self.assertEqual((sample.kind, sample.chosen.version), (workload_set_choice.KEEP, '11.0.101'))
+        self.assertEqual(reasons_by_version(sample.skipped), {'11.0.101.1': workload_set_choice.SKIP_UNLISTED})
 
     def test_never_returns_a_preview_set_when_a_ga_pin_has_preview_sets_beside_it(self) -> None:
         # Arrange
         sets = [make_set('11.0.101', '27.2'), make_set('11.0.101.5-preview.1.1', '27.2')]
 
         # Act
-        sample = c.choose_sample_set(sets, '11.0.101', {'27.2'}, NOW)
+        sample = workload_set_choice.choose_sample_set(sets, '11.0.101', {'27.2'}, NOW)
 
         # Assert
-        self.assertEqual((sample.kind, sample.chosen.version), (c.KEEP, '11.0.101'))
-        self.assertEqual(reasons_by_version(sample.skipped), {'11.0.101.5-preview.1.1': c.SKIP_NOT_A_GA_SET})
+        self.assertEqual((sample.kind, sample.chosen.version), (workload_set_choice.KEEP, '11.0.101'))
+        self.assertEqual(reasons_by_version(sample.skipped), {'11.0.101.5-preview.1.1': workload_set_choice.SKIP_NOT_A_GA_SET})
 
     def test_does_not_change_the_sets_it_is_given(self) -> None:
         # Arrange
@@ -267,8 +267,8 @@ class OtherChoiceTests(unittest.TestCase):
         before = list(sets)
 
         # Act
-        c.choose_sample_set(sets, '11.0.101', {'27.2'}, NOW)
-        c.choose_library_set(sets, '11.0.101', {'27.2'}, NOW)
+        workload_set_choice.choose_sample_set(sets, '11.0.101', {'27.2'}, NOW)
+        workload_set_choice.choose_library_set(sets, '11.0.101', {'27.2'}, NOW)
 
         # Assert
         self.assertEqual(sets, before)
@@ -333,26 +333,26 @@ class ReplayOverTheNet10YearTests(unittest.TestCase):
                         ga = xcodes_on_image(ga_dates, now, removes_old_majors)
 
                         # Act
-                        library = c.choose_library_set(visible, library_pin, ga, now)
-                        sample = c.choose_sample_set(visible, sample_pin, ga, now)
+                        library = workload_set_choice.choose_library_set(visible, library_pin, ga, now)
+                        sample = workload_set_choice.choose_sample_set(visible, sample_pin, ga, now)
 
                         # Assert
                         night = now.date().isoformat()
                         for name, choice, pin in (('library', library, library_pin), ('sample', sample, sample_pin)):
-                            self.assertNotEqual(choice.kind, c.LEFT_ALONE, night)
-                            if choice.kind == c.NO_USABLE_SET:
+                            self.assertNotEqual(choice.kind, workload_set_choice.LEFT_ALONE, night)
+                            if choice.kind == workload_set_choice.NO_USABLE_SET:
                                 self.assert_nothing_from_the_pin_up_is_usable(visible, pin, ga, now, night, self.band_of(visible, pin) if name == 'library' else None)
                                 continue
                             self.assertIn(choice.chosen.xcode, ga, '%s %s' % (night, name))
                             self.assertGreaterEqual(numeric_key(choice.chosen.version), numeric_key(pin), '%s %s' % (night, name))
                             self.assertLessEqual(choice.chosen.published, now)
-                        if library.kind == c.MOVE:
+                        if library.kind == workload_set_choice.MOVE:
                             moved_nights += 1
                             self.assertNotIn(self.xcode_of(sets, library_pin), ga, night)
                             self.assertEqual(library.chosen.band, '10.0.100', night)
-                        if library.kind == c.KEEP:
+                        if library.kind == workload_set_choice.KEEP:
                             self.assertEqual(library.chosen.version, library_pin, night)
-                        if sample.kind != c.NO_USABLE_SET:
+                        if sample.kind != workload_set_choice.NO_USABLE_SET:
                             self.assert_no_usable_set_is_newer(visible, sample.chosen, self.xcode_of(sets, sample_pin), ga, now, night)
 
                         library_pin = library.chosen.version if library.chosen else library_pin
@@ -369,7 +369,7 @@ class ReplayOverTheNet10YearTests(unittest.TestCase):
         now = datetime(2026, 12, 18, 2, 17, tzinfo=timezone.utc)
 
         # Act
-        sample = c.choose_sample_set(sets, '10.0.100', ga, now)
+        sample = workload_set_choice.choose_sample_set(sets, '10.0.100', ga, now)
 
         # Assert
         self.assertEqual(sample.chosen.version, '10.0.405.2')
@@ -388,7 +388,7 @@ class ReplayOverTheNet10YearTests(unittest.TestCase):
             if numeric_key(workload_set.version) <= numeric_key(chosen.version) or workload_set.xcode not in ga:
                 continue
             is_settling = (numeric_key(workload_set.xcode) < numeric_key(pinned_xcode)
-                           and now - workload_set.published < c.NEWEST_SET_WITH_OLDER_XCODE_WAIT)
+                           and now - workload_set.published < workload_set_choice.NEWEST_SET_WITH_OLDER_XCODE_WAIT)
             self.assertTrue(is_settling, '%s: %s is newer than the sample choice %s and usable' % (night, workload_set.version, chosen.version))
 
     def assert_nothing_from_the_pin_up_is_usable(self, visible: List[WorkloadSet], pin: str, ga: Set[str], now: datetime, night: str, band: Optional[str]) -> None:
@@ -398,7 +398,7 @@ class ReplayOverTheNet10YearTests(unittest.TestCase):
             if is_other_band or numeric_key(workload_set.version) < numeric_key(pin) or workload_set.xcode not in ga:
                 continue
             is_settling = (numeric_key(workload_set.xcode) < numeric_key(pinned_xcode)
-                           and now - workload_set.published < c.NEWEST_SET_WITH_OLDER_XCODE_WAIT)
+                           and now - workload_set.published < workload_set_choice.NEWEST_SET_WITH_OLDER_XCODE_WAIT)
             self.assertTrue(is_settling, '%s: %s is usable but nothing was chosen' % (night, workload_set.version))
 
 

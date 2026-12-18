@@ -11,7 +11,7 @@ from typing import Dict, List, Optional, Tuple
 
 from .errors import PinnedVersionsFormatError
 from .markers import PIN_FILES
-from .pinned_versions import (ANDROID_RUNTIME_JOB, DEVICE_TESTS_FILE, MOVABLE_RUNS_ON_LINE, REQUIRED_DEVICE_TESTS_JOB,
+from .pinned_versions import (ANDROID_RUNTIME_JOB, DEVICE_TESTS_FILE, LIBRARY_BUILD, MOVABLE_RUNS_ON_LINE, REQUIRED_DEVICE_TESTS_JOB,
                               SHARED_ENV_FILE, SIXTEEN_KB_TARGET, WORKLOAD_SET_KEYS, XCODE_VERSION_KEYS, is_a_newer_label_of_the_same_family,
                               parse_ubuntu_or_windows_label, read_android_legs, read_coverage_levels, read_movable_runs_on_lines,
                               split_into_lines)
@@ -78,7 +78,7 @@ def _changed_opcodes(base_lines: List[str], head_lines: List[str]) -> List[Tuple
     return [opcode for opcode in matcher.get_opcodes() if opcode[0] != 'equal']
 
 
-def _shared_env_line_problem(base_line: str, head_line: str) -> Optional[str]:
+def _find_shared_env_line_problem(base_line: str, head_line: str) -> Optional[str]:
     """Both sides must hold the same key; a preview set value on either side is a person's change."""
     for pattern in (_XCODE_VERSION_LINE, _WORKLOAD_SET_LINE):
         base_match = pattern.match(base_line)
@@ -95,7 +95,7 @@ def _is_preview_workload_set_line(line: str) -> bool:
     return key in WORKLOAD_SET_KEYS and ('-preview.' in value or '-rc.' in value)
 
 
-def _env_values(text: str) -> Dict[str, str]:
+def _read_env_values(text: str) -> Dict[str, str]:
     values: Dict[str, str] = {}
     for line in split_into_lines(text):
         match = _ENV_LINE.match(line)
@@ -104,10 +104,10 @@ def _env_values(text: str) -> Dict[str, str]:
     return values
 
 
-def _workload_set_rule_problems(path: str, base_text: str, head_text: str, line_of_key: Dict[str, int]) -> List[str]:
+def _find_workload_set_rule_problems(path: str, base_text: str, head_text: str, line_of_key: Dict[str, int]) -> List[str]:
     """The rules that need both files: a set only rises, stays in its .NET major.minor, and the library's stays in its SDK band."""
-    base_values = _env_values(base_text)
-    head_values = _env_values(head_text)
+    base_values = _read_env_values(base_text)
+    head_values = _read_env_values(head_text)
     problems = []
     for key in WORKLOAD_SET_KEYS:
         if key not in line_of_key:
@@ -118,7 +118,7 @@ def _workload_set_rule_problems(path: str, base_text: str, head_text: str, line_
         elif major_minor(new) != major_minor(old):
             problems.append(_problem(path, line_of_key[key], 'a workload set may not move to another .NET major.minor (%s to %s); '
                                                              'that is a person\'s change' % (old, new)))
-    library_key = WORKLOAD_SET_KEYS[0]
+    library_key = LIBRARY_BUILD.workload_set_key
     if library_key in line_of_key:
         try:
             toolkit_band = feature_band(head_values['TOOLKIT_NET_VERSION'])
@@ -288,7 +288,7 @@ def validate_file_change(path: str, base_text: str, head_text: str) -> List[str]
     for tag, base_start, base_end, head_start, head_end in opcodes:
         if path == SHARED_ENV_FILE and tag == 'replace' and base_end - base_start == head_end - head_start:
             for offset in range(base_end - base_start):
-                reason = _shared_env_line_problem(base_lines[base_start + offset], head_lines[head_start + offset])
+                reason = _find_shared_env_line_problem(base_lines[base_start + offset], head_lines[head_start + offset])
                 if reason is not None:
                     problems.append(_problem(path, base_start + offset + 1, reason))
                     continue
@@ -300,7 +300,7 @@ def validate_file_change(path: str, base_text: str, head_text: str) -> List[str]
                 'only a one-line replacement of a workload set or Xcode value is allowed')
             problems.append(_problem(path, base_start + 1, reason))
     if path == SHARED_ENV_FILE and not problems:
-        problems.extend(_workload_set_rule_problems(path, base_text, head_text, changed_set_lines))
+        problems.extend(_find_workload_set_rule_problems(path, base_text, head_text, changed_set_lines))
     return problems
 
 

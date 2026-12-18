@@ -37,9 +37,13 @@ def _ending_of(line: str) -> str:
     return '\n' if line.endswith('\n') else ''
 
 
-def _line_at(lines: List[str], change: SafeChange) -> str:
+def _check_the_line_is_inside_the_file(lines: List[str], change: SafeChange) -> None:
     if change.line < 1 or change.line > len(lines):
         raise ValueError('%s: line %d is outside the file (%d lines)' % (change.file, change.line, len(lines)))
+
+
+def _line_at(lines: List[str], change: SafeChange) -> str:
+    _check_the_line_is_inside_the_file(lines, change)
     return lines[change.line - 1]
 
 
@@ -60,7 +64,7 @@ def _read_pair_of(change: SafeChange) -> Tuple[str, str, str, str]:
     return old_pair + new_pair
 
 
-def _build_of(change: SafeChange) -> BuildPins:
+def _find_build_of(change: SafeChange) -> BuildPins:
     key = change.pin.split(':', 1)[1] if change.pin.startswith('env:') else ''
     build = next((build for build in BUILDS if build.workload_set_key == key), None)
     if build is None:
@@ -68,8 +72,8 @@ def _build_of(change: SafeChange) -> BuildPins:
     return build
 
 
-def _lines_replaced_by_workload_set_and_xcode(lines: List[str], change: SafeChange) -> List[int]:
-    return [change.line, _find_xcode_line_of_the_build(lines, change, _build_of(change).xcode_key)]
+def _list_lines_replaced_by_workload_set_and_xcode(lines: List[str], change: SafeChange) -> List[int]:
+    return [change.line, _find_xcode_line_of_the_build(lines, change, _find_build_of(change).xcode_key)]
 
 
 def _replace_one_line(lines: List[str], file: str, number: int, key: str, old: str, new: str) -> None:
@@ -81,8 +85,8 @@ def _replace_one_line(lines: List[str], file: str, number: int, key: str, old: s
 
 
 def _replace_workload_set_and_xcode(lines: List[str], change: SafeChange) -> None:
-    _line_at(lines, change)
-    build = _build_of(change)
+    _check_the_line_is_inside_the_file(lines, change)
+    build = _find_build_of(change)
     old_set, old_xcode, new_set, new_xcode = _read_pair_of(change)
     xcode_number = _find_xcode_line_of_the_build(lines, change, build.xcode_key)
     _replace_one_line(lines, change.file, change.line, build.workload_set_key, old_set, new_set)
@@ -133,9 +137,9 @@ _REPLACERS = {
 _INSERTERS = ('insert-android-leg', 'insert-ios-leg')
 
 
-def _lines_replaced_by(lines: List[str], change: SafeChange) -> List[int]:
+def _list_lines_replaced_by(lines: List[str], change: SafeChange) -> List[int]:
     if change.kind == 'set-workload-set-and-xcode':
-        return _lines_replaced_by_workload_set_and_xcode(lines, change)
+        return _list_lines_replaced_by_workload_set_and_xcode(lines, change)
     return [change.line]
 
 
@@ -146,7 +150,7 @@ def apply_changes(text: str, changes: Iterable[SafeChange]) -> str:
     replaced_lines: Dict[int, SafeChange] = {}
     for change in changes:
         if change.kind in _REPLACERS:
-            for number in _lines_replaced_by(lines, change):
+            for number in _list_lines_replaced_by(lines, change):
                 if number in replaced_lines:
                     raise ValueError('%s line %d is replaced by two changes (%s and %s)'
                                      % (change.file, number, replaced_lines[number].pin, change.pin))

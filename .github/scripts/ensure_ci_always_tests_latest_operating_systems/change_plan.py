@@ -161,6 +161,7 @@ def _current_value_of(pinned: PinnedVersions, change: Mapping[str, Any]) -> Opti
         key = pin[len('env:'):]
         build = next((build for build in BUILDS if build.workload_set_key == key), None)
         if build is not None:
+            # Not format_workload_set_with_xcode: that raises on a preview pin, and this only compares text.
             return '%s with Xcode %s' % (pinned.shared_env[build.workload_set_key].value, pinned.shared_env[build.xcode_key].value)
         value = pinned.shared_env.get(key)
         return value.value if value is not None else None
@@ -319,7 +320,7 @@ def _drop_rejected(safe_changes: List[SafeChange], rejected: List[Mapping[str, A
     return staying
 
 
-def _key_of_pin_values(pin_values: Iterable[Tuple[Any, Any]]) -> str:
+def _compute_key_of_pin_values(pin_values: Iterable[Tuple[Any, Any]]) -> str:
     lines = sorted('%s=%s' % pin_value for pin_value in pin_values)
     if not lines:
         return ''
@@ -327,14 +328,14 @@ def _key_of_pin_values(pin_values: Iterable[Tuple[Any, Any]]) -> str:
 
 
 def compute_change_list_key(safe_changes: List[SafeChange]) -> str:
-    return _key_of_pin_values((change.pin, change.new) for change in safe_changes)
+    return _compute_key_of_pin_values((change.pin, change.new) for change in safe_changes)
 
 
 def _drop_the_failed_checks_item_when_the_bot_replaces_the_change(plan: Plan, open_pull_request: Optional[Mapping[str, Any]]) -> None:
     """The failed checks belong to the change the bot is replacing; if the new change fails too, the item comes back the next night."""
     if not open_pull_request or plan.pull_request_action not in (OPEN_OR_UPDATE, CLOSE):
         return
-    open_key = _key_of_pin_values((entry.get('pin'), entry.get('new')) for entry in open_pull_request.get('change_list') or [])
+    open_key = _compute_key_of_pin_values((entry.get('pin'), entry.get('new')) for entry in open_pull_request.get('change_list') or [])
     if compute_change_list_key(plan.safe_changes) != open_key:
         plan.things_to_check = [thing for thing in plan.things_to_check
                                 if not thing.key.startswith(bump_pull_request.CHECKS_FAILED_KEY_PREFIX)]

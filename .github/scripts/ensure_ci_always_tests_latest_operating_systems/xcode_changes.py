@@ -231,7 +231,7 @@ def _label_switch_steps(old_label: str, new_label: str, renames: List[Tuple[str,
     ]
 
 
-def _as_workload_set(band: str, entry: Mapping[str, Any], now: datetime) -> WorkloadSet:
+def _convert_to_workload_set(band: str, entry: Mapping[str, Any], now: datetime) -> WorkloadSet:
     is_read = entry.get('status') == 'ok'
     return WorkloadSet(
         version=entry['set_version'], band=band,
@@ -241,12 +241,12 @@ def _as_workload_set(band: str, entry: Mapping[str, Any], now: datetime) -> Work
         ios_xcode=(entry.get('ios') or {}).get('xcode'), maccatalyst_xcode=(entry.get('maccatalyst') or {}).get('xcode'))
 
 
-def _workload_sets_of(required_xcode: Mapping[str, Any], now: datetime) -> List[WorkloadSet]:
-    return [_as_workload_set(band, entry, now)
+def _read_workload_sets(required_xcode: Mapping[str, Any], now: datetime) -> List[WorkloadSet]:
+    return [_convert_to_workload_set(band, entry, now)
             for band, result in (required_xcode.get('bands') or {}).items() for entry in result.get('sets') or []]
 
 
-def _pair_change(pinned: PinnedVersions, build: BuildPins, target: WorkloadSet, source_label: str,
+def _create_pair_change(pinned: PinnedVersions, build: BuildPins, target: WorkloadSet, source_label: str,
                  source_listing: Mapping[str, Any]) -> Optional[SafeChange]:
     """None when the build already holds this set with this Xcode."""
     set_value = pinned.shared_env[build.workload_set_key]
@@ -275,13 +275,13 @@ def _why_an_xcode_change_waits(apple_label: str, apple_image_name: str, duplicat
     return 'rollout of %s in progress; Xcode change waits' % markdown_code(apple_image_name)
 
 
-def _sentence_about_a_skipped_set(build: BuildPins, skipped: SkippedSet, pinned_xcode: str, listings: Mapping[str, Any],
+def _describe_the_skipped_set(build: BuildPins, skipped: SkippedSet, pinned_xcode: str, listings: Mapping[str, Any],
                                   apple_label: str) -> str:
     workload_set = skipped.workload_set
     name = markdown_code(workload_set.version)
     if skipped.reason == SKIP_XCODE_NOT_GA:
         xcode = workload_set.xcode
-        if major(xcode) > _label_number(apple_label):
+        if major(xcode) > _read_label_number(apple_label):
             return ("The newer set %s needs Xcode %s, which %s doesn't have. The %s can only take it once the Apple label moves to %s."
                     % (name, xcode, markdown_code(apple_label), build.name, markdown_code('xcode-%d' % major(xcode))))
         return ("The newer set %s needs Xcode %s, which %s doesn't have as a GA release.%s The %s moves to it when a GA Xcode %s is on the image."
@@ -295,7 +295,7 @@ def _sentence_about_a_skipped_set(build: BuildPins, skipped: SkippedSet, pinned_
             'the bot waits in case it is replaced.' % (name, workload_set.xcode, pinned_xcode))
 
 
-def _note_about_the_choice(build: BuildPins, choice: SetChoice, pinned: PinnedVersions, listings: Mapping[str, Any],
+def _describe_the_choice(build: BuildPins, choice: SetChoice, pinned: PinnedVersions, listings: Mapping[str, Any],
                            apple_label: str) -> Optional[str]:
     pinned_set = pinned.shared_env[build.workload_set_key].value
     pinned_xcode = pinned.shared_env[build.xcode_key].value
@@ -305,11 +305,11 @@ def _note_about_the_choice(build: BuildPins, choice: SetChoice, pinned: PinnedVe
     sentences = ['The %s stays on workload set %s with Xcode %s.' % (build.name, markdown_code(pinned_set), pinned_xcode)] if is_staying else []
     for skipped in choice.skipped:
         if skipped.reason in REASONS_WORTH_A_NOTE and numeric_key(skipped.workload_set.version) > numeric_key(choice.chosen.version):
-            sentences.append(_sentence_about_a_skipped_set(build, skipped, pinned_xcode, listings, apple_label))
+            sentences.append(_describe_the_skipped_set(build, skipped, pinned_xcode, listings, apple_label))
     return ' '.join(sentences) if len(sentences) > (1 if is_staying else 0) else None
 
 
-def _note_about_a_build_left_alone(build: BuildPins, choice: SetChoice, pinned_set: str) -> str:
+def _describe_a_build_left_alone(build: BuildPins, choice: SetChoice, pinned_set: str) -> str:
     reasons = {
         LEFT_ALONE_PIN_IS_NOT_A_GA_SET: 'is not a GA workload set version, so the bot leaves it to a person',
         LEFT_ALONE_PIN_IS_NOT_IN_THE_SETS: 'is not among the workload sets the bot read, so the bot leaves it alone',
@@ -318,13 +318,13 @@ def _note_about_a_build_left_alone(build: BuildPins, choice: SetChoice, pinned_s
     return 'The %s workload set %s %s.' % (build.name, markdown_code(pinned_set), reasons[choice.left_alone_reason])
 
 
-def _scope_of_a_missing_build(build: BuildPins, pinned_set: str) -> str:
+def _describe_the_scope_of_a_missing_build(build: BuildPins, pinned_set: str) -> str:
     if build is LIBRARY_BUILD:
         return 'library: band %s from %s up' % (parse_workload_set_band(pinned_set), markdown_code(pinned_set))
     return '%s: from %s up' % (build.name, markdown_code(pinned_set))
 
 
-def _things_for_builds_without_a_usable_set(missing: List[Tuple[BuildPins, str, str, SetChoice]], apple_label: str,
+def _report_builds_without_a_usable_set(missing: List[Tuple[BuildPins, str, str, SetChoice]], apple_label: str,
                                             listings: Mapping[str, Any]) -> List[ThingToCheck]:
     things = []
     for xcode in sorted({xcode for _, _, xcode, _ in missing}, key=numeric_key):
@@ -338,7 +338,7 @@ def _things_for_builds_without_a_usable_set(missing: List[Tuple[BuildPins, str, 
                  'Until then the Apple jobs fail at Set Xcode Version.' % (
                      markdown_code(apple_label), xcode, ' and the '.join(build.name for build, _, _ in builds),
                      's' if len(builds) == 1 else '',
-                     '; '.join(_scope_of_a_missing_build(build, pinned_set) for build, pinned_set, _ in builds),
+                     '; '.join(_describe_the_scope_of_a_missing_build(build, pinned_set) for build, pinned_set, _ in builds),
                      _ga_versions_on_each_image(listings), ''.join(_prerelease_suffix(listings, needed) for needed in needed_xcodes))))
     return things
 
@@ -371,7 +371,7 @@ def plan_xcode_changes(pinned: PinnedVersions, required_xcode: Mapping[str, Any]
     apple_image_name = (apple_listing.get('image') or {}).get('name') or apple_label
     duplicated_labels = set((runner_images or {}).get('duplicate_labels') or [])
 
-    workload_sets = _workload_sets_of(required_xcode, now)
+    workload_sets = _read_workload_sets(required_xcode, now)
     choose_set_for = {LIBRARY_BUILD: choose_library_set, SAMPLE_BUILD: choose_sample_set}
     choices = {build: choose_set_for[build](workload_sets, pinned.shared_env[build.workload_set_key].value, apple_ga, now)
                for build in BUILDS}
@@ -384,14 +384,14 @@ def plan_xcode_changes(pinned: PinnedVersions, required_xcode: Mapping[str, Any]
         pinned_set = pinned.shared_env[build.workload_set_key].value
         pinned_xcode = pinned.shared_env[build.xcode_key].value
         if choice.kind == LEFT_ALONE:
-            plan.notes.append(_note_about_a_build_left_alone(build, choice, pinned_set))
+            plan.notes.append(_describe_a_build_left_alone(build, choice, pinned_set))
         elif choice.kind == NO_USABLE_SET:
             missing.append((build, pinned_set, pinned_xcode, choice))
         else:
-            note = _note_about_the_choice(build, choice, pinned, listings, apple_label)
+            note = _describe_the_choice(build, choice, pinned, listings, apple_label)
             if note is not None:
                 plan.notes.append(note)
-            change = _pair_change(pinned, build, choice.chosen, apple_label, apple_listing)
+            change = _create_pair_change(pinned, build, choice.chosen, apple_label, apple_listing)
             if change is None:
                 continue
             reason = (_why_an_xcode_change_waits(apple_label, apple_image_name, duplicated_labels, apple_rollout, readme_rows)
@@ -411,7 +411,7 @@ def plan_xcode_changes(pinned: PinnedVersions, required_xcode: Mapping[str, Any]
     is_moving_to_a_new_label = _plan_label_move_for_a_person(
         plan, pinned, workload_sets, choices[SAMPLE_BUILD], listings, readme_rows, duplicated_labels, rollout_states, branch_rules, now)
     if not is_moving_to_a_new_label:
-        for thing in _things_for_builds_without_a_usable_set(missing, apple_label, listings):
+        for thing in _report_builds_without_a_usable_set(missing, apple_label, listings):
             _add_thing_once(plan, thing)
     plan.safe_changes.extend(changes)
     return plan
@@ -439,7 +439,7 @@ def _prerelease_suffix(listings: Mapping[str, Any], required: str) -> str:
     return ' Seen only as a beta or release candidate: %s.' % ', '.join(prerelease) if prerelease else ''
 
 
-def _label_number(label: str) -> int:
+def _read_label_number(label: str) -> int:
     return int(label.rsplit('-', 1)[1])
 
 
@@ -455,7 +455,7 @@ def _plan_label_move_for_a_person(plan: FamilyPlan, pinned: PinnedVersions, work
         return False
     newest_xcode = max(usable_sets, key=lambda workload_set: numeric_key(workload_set.version)).xcode
     target = 'xcode-%d' % major(newest_xcode)
-    if not APPLE_LABEL_PATTERN.fullmatch(apple_label) or _label_number(target) <= _label_number(apple_label):
+    if not APPLE_LABEL_PATTERN.fullmatch(apple_label) or _read_label_number(target) <= _read_label_number(apple_label):
         return False
     if target in duplicated_labels:
         reason = _ambiguous_rollout_reason(target)
@@ -497,8 +497,8 @@ def _plan_label_move_for_a_person(plan: FamilyPlan, pinned: PinnedVersions, work
 
     source = 'workload-sets+macos-runner-image:%s' % target
     changes = [change for change in (
-        _pair_change(pinned, LIBRARY_BUILD, library_choice.chosen, target, target_listing),
-        _pair_change(pinned, SAMPLE_BUILD, sample_choice.chosen, target, target_listing)) if change is not None]
+        _create_pair_change(pinned, LIBRARY_BUILD, library_choice.chosen, target, target_listing),
+        _create_pair_change(pinned, SAMPLE_BUILD, sample_choice.chosen, target, target_listing)) if change is not None]
     changes.extend(_apple_label_changes(pinned, apple_label, target, source))
     apple_listing = listings[apple_label]
     highest_ga = max(ga_xcode_versions(apple_listing), key=numeric_key, default=None)
