@@ -37,6 +37,7 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 	Microsoft.Maui.Graphics.Size lastMeasuredUsableSize;
 	bool isLayoutUpdatePosted;
 	bool hasReportedAnchorUnavailable;
+	(int X, int Y) anchorLocationInWindowAtLastDraw;
 	TaskCompletionSource? firstLayoutSource;
 
 	internal PopupWindow? NativePopupWindow => popupWindow;
@@ -202,10 +203,15 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		}
 
 		var context = anchorView.Context ?? throw new InvalidOperationException("The anchor is not in a window.");
-		var usableBounds = GetUsableBounds(anchorView, context);
+		var rootView = anchorView.RootView ?? anchorView;
+
+		// The keyboard's pan (MAUI's default WindowSoftInputModeAdjust.Pan) moves where the window's views are drawn, not the window frame that the
+		// PopupWindow is placed in. GetGlobalVisibleRect leaves the pan out, and the root's location in its window is the pan
+		var rootLocationInWindow = GetLocationInWindow(rootView);
+		var usableBounds = GetUsableBounds(rootView, rootLocationInWindow, context);
 		var anchorBounds = new Rect(
-			context.FromPixels(visibleRect.Left),
-			context.FromPixels(visibleRect.Top),
+			context.FromPixels(visibleRect.Left + rootLocationInWindow.X),
+			context.FromPixels(visibleRect.Top + rootLocationInWindow.Y),
 			context.FromPixels(visibleRect.Width()),
 			context.FromPixels(visibleRect.Height()));
 
@@ -252,10 +258,12 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 			return;
 		}
 
-		tracker = new PopoverAnchorTracker(() => UpdateLayout(isShowing: true));
+		tracker = new PopoverAnchorTracker(() => UpdateLayout(isShowing: true), PostLayoutUpdateWhenTheAnchorMoved);
 		observer = anchorView.ViewTreeObserver;
 		observer?.AddOnGlobalLayoutListener(tracker);
 		observer?.AddOnScrollChangedListener(tracker);
+		observer?.AddOnDrawListener(tracker);
+		anchorLocationInWindowAtLastDraw = GetLocationInWindow(anchorView);
 		request.Popover.MeasureInvalidated += OnPopoverMeasureInvalidated;
 	}
 
@@ -266,6 +274,7 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 			var currentObserver = observer?.IsAlive is true ? observer : anchorView?.ViewTreeObserver;
 			currentObserver?.RemoveOnGlobalLayoutListener(tracker);
 			currentObserver?.RemoveOnScrollChangedListener(tracker);
+			currentObserver?.RemoveOnDrawListener(tracker);
 			tracker.Dispose();
 			tracker = null;
 		}
@@ -278,15 +287,39 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		}
 	}
 
+	// The keyboard's pan and transform animations move the anchor in its window without a layout pass or a scroll. Posted, because a draw
+	// listener may change no view and may not remove itself
+	void PostLayoutUpdateWhenTheAnchorMoved()
+	{
+		if (anchorView is null)
+		{
+			return;
+		}
+
+		var anchorLocationInWindow = GetLocationInWindow(anchorView);
+		if (anchorLocationInWindow == anchorLocationInWindowAtLastDraw)
+		{
+			return;
+		}
+
+		anchorLocationInWindowAtLastDraw = anchorLocationInWindow;
+		PostLayoutUpdate();
+	}
+
 	void OnPopoverMeasureInvalidated(object? sender, EventArgs e)
 	{
 		isMeasureInvalidated = true;
+		PostLayoutUpdate();
+	}
+
+	void PostLayoutUpdate()
+	{
 		if (isLayoutUpdatePosted || chrome is null)
 		{
 			return;
 		}
 
-		// Many invalidations in a row become one update
+		// Many requests in a row become one update
 		isLayoutUpdatePosted = true;
 		chrome.Post(() =>
 		{
@@ -335,23 +368,38 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		isLayoutUpdatePosted = false;
 	}
 
-	// The visible display frame excludes the system bars and the keyboard. In the coordinates of the window of the anchor, in device-independent units
-	static Rect GetUsableBounds(AView anchorView, Context context)
+	// The visible display frame excludes the system bars and the keyboard. In the coordinates of the frame of the anchor's window, in device-independent units
+	static Rect GetUsableBounds(AView rootView, (int X, int Y) rootLocationInWindow, Context context)
 	{
-		var rootView = anchorView.RootView ?? anchorView;
 		using var visibleFrame = new ARect();
 		rootView.GetWindowVisibleDisplayFrame(visibleFrame);
 
-		var rootLocationOnScreen = new int[2];
-		rootView.GetLocationOnScreen(rootLocationOnScreen);
+		// Both locations include the keyboard's pan, so their difference is where the window frame starts on the screen
+		var rootLocationOnScreen = GetLocationOnScreen(rootView);
+		var windowLeft = rootLocationOnScreen.X - rootLocationInWindow.X;
+		var windowTop = rootLocationOnScreen.Y - rootLocationInWindow.Y;
 
 		var bounds = new Rect(
-			context.FromPixels(visibleFrame.Left - rootLocationOnScreen[0]),
-			context.FromPixels(visibleFrame.Top - rootLocationOnScreen[1]),
+			context.FromPixels(visibleFrame.Left - windowLeft),
+			context.FromPixels(visibleFrame.Top - windowTop),
 			context.FromPixels(visibleFrame.Width()),
 			context.FromPixels(visibleFrame.Height()));
 
 		return bounds.Inflate(-windowMargin, -windowMargin);
+	}
+
+	static (int X, int Y) GetLocationInWindow(AView view)
+	{
+		var location = new int[2];
+		view.GetLocationInWindow(location);
+		return (location[0], location[1]);
+	}
+
+	static (int X, int Y) GetLocationOnScreen(AView view)
+	{
+		var location = new int[2];
+		view.GetLocationOnScreen(location);
+		return (location[0], location[1]);
 	}
 
 	static AColor GetBackgroundColor(Popover popover, Context context)
