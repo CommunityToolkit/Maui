@@ -171,7 +171,7 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		// Assert
 		Assert.Equal(PopoverCloseReason.ClosedByApp, result.CloseReason);
 		await AssertNativePopoverIsShownAsync(getPresenter(), false);
-		Assert.Equal([true, true], isOpenChangedOnTheUIThread);
+		AotSafeAssert.SequenceEqual([true, true], isOpenChangedOnTheUIThread);
 	});
 
 	[Fact]
@@ -196,7 +196,7 @@ public partial class PopoverTests : PopupWindowHostTestBase
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
-		Assert.Equal([true, true], isOpenChangedOnTheUIThread);
+		AotSafeAssert.SequenceEqual([true, true], isOpenChangedOnTheUIThread);
 	});
 
 	[Fact]

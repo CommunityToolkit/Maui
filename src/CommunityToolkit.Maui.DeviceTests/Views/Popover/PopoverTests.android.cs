@@ -78,7 +78,7 @@ public partial class PopoverTests
 		popover.BackgroundColor = Colors.Red;
 
 		// Act
-		await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
 		var presenter = getPresenter();
 		var chrome = GetChrome(presenter);
 		var layout = GetLayout(presenter);
@@ -98,6 +98,7 @@ public partial class PopoverTests
 		Assert.NotNull(drawnArrowCenter);
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	});
 
 	[Theory]
@@ -110,7 +111,7 @@ public partial class PopoverTests
 		popover.BackgroundColor = Colors.Red;
 
 		// Act
-		await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
 		var presenter = getPresenter();
 		var chrome = GetChrome(presenter);
 		var anchorView = presenter.AnchorPlatformView ?? throw new InvalidOperationException("The popover has no anchor view.");
@@ -129,6 +130,7 @@ public partial class PopoverTests
 		}
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	});
 
 	[Fact]
@@ -139,7 +141,7 @@ public partial class PopoverTests
 		popover.BackgroundColor = Colors.Red;
 
 		// Act
-		await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
 		var chrome = GetChrome(getPresenter());
 		using var bitmap = ABitmap.CreateBitmap(chrome.Width, chrome.Height, ABitmap.Config.Argb8888!) ?? throw new InvalidOperationException("The bitmap could not be created.");
 		using var canvas = new ACanvas(bitmap);
@@ -154,6 +156,7 @@ public partial class PopoverTests
 		Assert.Equal(0, AColor.GetAlphaComponent(besideTheArrow));
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	});
 
 	[Fact]
@@ -230,7 +233,7 @@ public partial class PopoverTests
 		// Arrange
 		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 60 });
 		popover.BackgroundColor = Colors.Red;
-		await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
 		var presenter = getPresenter();
 		var chrome = GetChrome(presenter);
 		var xBeforeMoving = GetLocationOnScreen(chrome)[0];
@@ -247,6 +250,7 @@ public partial class PopoverTests
 			message: "The arrow does not point at the center of the moved anchor.");
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	}, verticalOptions: LayoutOptions.Start);
 
 	[Fact]
@@ -254,7 +258,7 @@ public partial class PopoverTests
 	{
 		// Arrange
 		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 100 });
-		await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
 		var presenter = getPresenter();
 		var windowHeight = GetWindowBounds(anchor).Height;
 
@@ -273,6 +277,7 @@ public partial class PopoverTests
 			message: "The popover window did not move above the anchor.");
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	}, verticalOptions: LayoutOptions.Start);
 
 	[Fact]
@@ -280,7 +285,7 @@ public partial class PopoverTests
 	{
 		// Arrange
 		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 60 });
-		await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
 		var chrome = GetChrome(getPresenter());
 		var background = chrome.Background ?? throw new InvalidOperationException("The chrome has no background.");
 		using var outline = new Android.Graphics.Outline();
@@ -311,6 +316,7 @@ public partial class PopoverTests
 		}
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	}, verticalOptions: LayoutOptions.Start);
 
 	[Fact]
