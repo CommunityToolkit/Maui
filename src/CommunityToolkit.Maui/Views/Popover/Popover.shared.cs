@@ -1,5 +1,8 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.Extensions;
 
 namespace CommunityToolkit.Maui.Views;
 
@@ -17,166 +20,316 @@ namespace CommunityToolkit.Maui.Views;
 /// <para>
 /// One <see cref="Popover"/> at a time can be open in a window.
 /// </para>
+/// <para>
+/// Calls from any thread run on the dispatcher of the anchor.
+/// </para>
+/// <para>
+/// Large content needs a ScrollView: when no side of the anchor has room, the popover shrinks.
+/// </para>
 /// </remarks>
 public partial class Popover : ContentView
 {
 	static readonly ConditionalWeakTable<Window, Popover> openPopoverByWindow = new();
 
-	TaskCompletionSource<PopoverResult>? closedSource;
-	IPopoverPresenter? presenter;
-	View? anchor;
-	Window? window;
-	bool isClosing;
+	Presentation? presentation;
 
 	/// <summary>
-	/// Occurs when the <see cref="Popover"/> has appeared next to its anchor.
+	/// Occurs when the <see cref="Popover"/> has appeared next to its anchor. Not raised when the popover closes before it finishes appearing.
 	/// </summary>
 	public event EventHandler? Opened;
 
 	/// <summary>
-	/// Occurs when the <see cref="Popover"/> has closed, before the <see cref="Task"/> returned by <see cref="ShowAsync(View, PopoverOptions?, CancellationToken)"/> completes.
+	/// Occurs when the <see cref="Popover"/> has closed, with the <see cref="IPopoverResult"/> that says why, before the <see cref="Task"/> returned by <see cref="ShowAsync(View, PopoverOptions?, CancellationToken)"/> or <see cref="TryShowAsync(View, PopoverOptions?, CancellationToken)"/> completes.
 	/// </summary>
-	public event EventHandler<PopoverResult>? Closed;
+	public event EventHandler<IPopoverResult>? Closed;
 
 	/// <summary>
-	/// Gets a value indicating whether the <see cref="Popover"/> is open.
+	/// Gets a value indicating whether the <see cref="Popover"/> is open: <see langword="true"/> from the call to <see cref="ShowAsync(View, PopoverOptions?, CancellationToken)"/> or <see cref="TryShowAsync(View, PopoverOptions?, CancellationToken)"/> until <see cref="Closed"/> is raised, including while it appears and while it closes.
 	/// </summary>
-	public bool IsOpen => closedSource is not null;
+	public bool IsOpen => presentation is not null;
 
 	internal Func<IPopoverPresenter> CreatePresenter { get; set; } = CreatePlatformPresenter;
 
 	/// <summary>
-	/// Shows the <see cref="Popover"/> next to <paramref name="anchor"/>, and returns when it has closed.
+	/// Shows the <see cref="Popover"/> next to <paramref name="anchor"/>, and returns why it closed once it has closed.
 	/// </summary>
-	/// <param name="anchor">The view next to which the <see cref="Popover"/> appears. It must be in a window.</param>
-	/// <param name="options">How the <see cref="Popover"/> is shown, or <see langword="null"/> to use the default <see cref="PopoverOptions"/>.</param>
+	/// <param name="anchor">The view the popover points at. It must be in a window, laid out, visible, and at least partly inside the window.</param>
+	/// <param name="options">How the <see cref="Popover"/> is shown, or <see langword="null"/> for the default <see cref="PopoverOptions"/>.</param>
 	/// <param name="token">Stops waiting for the <see cref="Popover"/> to close. Canceling it does not close the <see cref="Popover"/>.</param>
-	/// <returns>The <see cref="PopoverResult"/> that says why the <see cref="Popover"/> closed.</returns>
-	/// <exception cref="ArgumentNullException"><paramref name="anchor"/> is <see langword="null"/>.</exception>
-	/// <exception cref="InvalidOperationException">
-	/// The <see cref="Popover"/> is already open or has a parent, <paramref name="anchor"/> is not in a window, or another <see cref="Popover"/> is open in that window.
-	/// </exception>
-	public Task<PopoverResult> ShowAsync(View anchor, PopoverOptions? options = null, CancellationToken token = default)
+	/// <returns>The <see cref="IPopoverResult"/> that says why the <see cref="Popover"/> closed.</returns>
+	/// <exception cref="ArgumentNullException">Thrown at the call when <paramref name="anchor"/> is <see langword="null"/>.</exception>
+	/// <remarks>
+	/// The returned <see cref="Task"/> faults with <see cref="PopoverAnchorUnavailableException"/> when the anchor can't be used,
+	/// <see cref="InvalidPopoverOperationException"/> when the popover is already open, has a parent, or another popover is open in that window,
+	/// <see cref="OperationCanceledException"/> when <paramref name="token"/> is canceled, and <see cref="PlatformNotSupportedException"/> on platforms without a native popover.
+	/// </remarks>
+	public Task<IPopoverResult> ShowAsync(View anchor, PopoverOptions? options = null, CancellationToken token = default)
 	{
 		ArgumentNullException.ThrowIfNull(anchor);
+		var popoverOptions = options ?? new PopoverOptions();
+
+		// UIKit and WinUI throw when a native popover is shown off the UI thread
+		if (anchor.Dispatcher is IDispatcher dispatcher && dispatcher.IsDispatchRequired)
+		{
+			return dispatcher.DispatchAsync<IPopoverResult>(() => ShowAndWaitUntilClosedAsync(anchor, popoverOptions, token));
+		}
+
+		return ShowAndWaitUntilClosedAsync(anchor, popoverOptions, token);
+	}
+
+	/// <summary>
+	/// Shows the <see cref="Popover"/> next to <paramref name="anchor"/>, and returns a <see cref="PopoverResultOrException"/>: the <see cref="IPopoverResult"/> once it has closed, or the exception that kept it from showing, instead of throwing it.
+	/// </summary>
+	/// <param name="anchor">The view the popover points at. It must be in a window, laid out, visible, and at least partly inside the window.</param>
+	/// <param name="options">How the <see cref="Popover"/> is shown, or <see langword="null"/> for the default <see cref="PopoverOptions"/>.</param>
+	/// <param name="token">Stops waiting for the <see cref="Popover"/> to close. Canceling it does not close the <see cref="Popover"/>.</param>
+	/// <returns>The <see cref="IPopoverResult"/> that says why the <see cref="Popover"/> closed, or the exception that the operation failed with.</returns>
+	/// <exception cref="ArgumentNullException">Thrown at the call when <paramref name="anchor"/> is <see langword="null"/>. Invalid arguments still throw.</exception>
+	public Task<PopoverResultOrException> TryShowAsync(View anchor, PopoverOptions? options = null, CancellationToken token = default)
+	{
+		ArgumentNullException.ThrowIfNull(anchor);
+
+		return TryShowCoreAsync(anchor, options, token);
+	}
+
+	/// <summary>
+	/// Closes the <see cref="Popover"/>. The <see cref="Task"/> completes when the native popover has closed.
+	/// </summary>
+	/// <param name="token">Cancels the close only if it is canceled before the close starts; the popover then stays open.</param>
+	/// <returns>A <see cref="Task"/> that completes when the <see cref="Popover"/> has closed.</returns>
+	/// <remarks>
+	/// The <see cref="Task"/> faults with <see cref="InvalidPopoverOperationException"/> when the popover is not open or is already closing,
+	/// with <see cref="OperationCanceledException"/> when <paramref name="token"/> was canceled first,
+	/// and with the platform's exception when the native popover fails to close (the popover is closed anyway).
+	/// </remarks>
+	public Task CloseAsync(CancellationToken token = default) => CloseAndGetResultAsync(null, token);
+
+	/// <summary>
+	/// Closes the <see cref="Popover"/> and returns a <see cref="PopoverResultOrException"/>: the <see cref="IPopoverResult"/> of the closed popover, or the exception that kept it from closing, instead of throwing it.
+	/// </summary>
+	/// <param name="token">Cancels the close only if it is canceled before the close starts; the popover then stays open.</param>
+	/// <returns>The <see cref="IPopoverResult"/> of the closed popover, or the exception that the operation failed with.</returns>
+	public Task<PopoverResultOrException> TryCloseAsync(CancellationToken token = default) => TryCloseCoreAsync(null, token);
+
+	internal Color? GetSolidBackgroundColor() => Background is SolidColorBrush { Color: Color color } ? color : BackgroundColor;
+
+	private protected Task<IPopoverResult> CloseAndGetResultAsync(object? closeResult, CancellationToken token)
+	{
+		if (Dispatcher is IDispatcher dispatcher && dispatcher.IsDispatchRequired)
+		{
+			return dispatcher.DispatchAsync<IPopoverResult>(() => CloseAndWaitUntilClosedAsync(closeResult, token));
+		}
+
+		return CloseAndWaitUntilClosedAsync(closeResult, token);
+	}
+
+	private protected async Task<PopoverResultOrException> TryCloseCoreAsync(object? closeResult, CancellationToken token)
+	{
+		try
+		{
+			return await CloseAndGetResultAsync(closeResult, token);
+		}
+		catch (Exception exception)
+		{
+			return exception;
+		}
+	}
+
+	private protected virtual IPopoverResult CreateResult(PopoverCloseReason closeReason, object? closeResult) => new PopoverResult(closeReason);
+
+	static IPopoverPresenter CreatePlatformPresenter() => new PopoverPresenter();
+
+	static bool IsRightToLeft(View anchor) => ((IVisualElementController)anchor).EffectiveFlowDirection.HasFlag(EffectiveFlowDirection.RightToLeft);
+
+	static async Task HideAfterShowAsync(Presentation current)
+	{
+		try
+		{
+			await current.ShowTask;
+		}
+		catch (Exception)
+		{
+			// ShowAndWaitUntilClosedAsync reports the failed show; a popover that never appeared has nothing to hide
+			return;
+		}
+
+		await current.Presenter.HideAsync();
+	}
+
+	async Task<PopoverResultOrException> TryShowCoreAsync(View anchor, PopoverOptions? options, CancellationToken token)
+	{
+		try
+		{
+			return await ShowAsync(anchor, options, token);
+		}
+		catch (Exception exception)
+		{
+			return exception;
+		}
+	}
+
+	async Task<IPopoverResult> ShowAndWaitUntilClosedAsync(View anchor, PopoverOptions options, CancellationToken token)
+	{
 		token.ThrowIfCancellationRequested();
 
-		if (IsOpen)
+		if (presentation is not null)
 		{
-			throw new InvalidOperationException("The popover is already open.");
+			throw new InvalidPopoverOperationException("The popover is already open.");
 		}
 
 		if (Parent is not null)
 		{
-			throw new InvalidOperationException("A popover cannot be shown while it has a parent. Do not add a popover to a layout.");
+			throw new InvalidPopoverOperationException("A popover cannot be shown while it has a parent. Do not add a popover to a layout.");
 		}
 
-		var anchorWindow = anchor.Window ?? throw new InvalidOperationException("The anchor must be in a window.");
+		var sharedAvailability = PopoverAnchorAvailabilityExtensions.GetSharedAnchorAvailability(anchor);
+		if (sharedAvailability is not PopoverAnchorAvailability.Available)
+		{
+			throw sharedAvailability.CreateException();
+		}
+
+		var anchorWindow = anchor.Window ?? throw PopoverAnchorAvailability.NotInWindow.CreateException();
 		if (openPopoverByWindow.TryGetValue(anchorWindow, out _))
 		{
-			throw new InvalidOperationException("Another popover is already open in the window of the anchor.");
+			throw new InvalidPopoverOperationException("Another popover is already open in the window of the anchor.");
 		}
 
-		return ShowAndWaitUntilClosedAsync(anchor, anchorWindow, options ?? new PopoverOptions(), token);
-	}
-
-	/// <summary>
-	/// Closes the <see cref="Popover"/>.
-	/// </summary>
-	/// <param name="token">Cancels the close.</param>
-	/// <returns>A <see cref="Task"/> that completes when the <see cref="Popover"/> has closed.</returns>
-	/// <exception cref="InvalidOperationException">The <see cref="Popover"/> is not open, or is already closing.</exception>
-	public Task CloseAsync(CancellationToken token = default)
-	{
-		token.ThrowIfCancellationRequested();
-		ThrowIfNotOpenOrAlreadyClosing();
-
-		return HideAndCompleteAsync(PopoverCloseReason.ClosedByApp, token);
-	}
-
-	private protected virtual PopoverResult CreateResult(PopoverCloseReason closeReason) => new(closeReason);
-
-	private protected void ThrowIfNotOpenOrAlreadyClosing()
-	{
-		if (!IsOpen || isClosing)
-		{
-			throw new InvalidOperationException("The popover is not open.");
-		}
-	}
-
-	static IPopoverPresenter CreatePlatformPresenter() => new PopoverPresenter();
-
-	async Task<PopoverResult> ShowAndWaitUntilClosedAsync(View anchor, Window anchorWindow, PopoverOptions options, CancellationToken token)
-	{
 		var popoverPresenter = CreatePresenter();
-		var source = new TaskCompletionSource<PopoverResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var nativeAvailability = popoverPresenter.GetAnchorAvailability(anchor);
+		if (nativeAvailability is not PopoverAnchorAvailability.Available)
+		{
+			throw nativeAvailability.CreateException();
+		}
 
-		closedSource = source;
-		presenter = popoverPresenter;
-		this.anchor = anchor;
-		window = anchorWindow;
+		var current = new Presentation(anchor, anchorWindow, popoverPresenter);
+		presentation = current;
 		openPopoverByWindow.AddOrUpdate(anchorWindow, this);
-
-		// The anchor gives the popover its BindingContext, resources and styles, as a parent in a layout would
-		anchor.AddLogicalChild(this);
-		anchor.Unloaded += OnAnchorUnloaded;
-		anchorWindow.Destroying += OnWindowDestroying;
 
 		try
 		{
-			await popoverPresenter.ShowAsync(this, anchor, options, CompleteDismissedByUser, token);
+			// The anchor gives the popover its BindingContext, resources and styles, as a parent in a layout would
+			anchor.AddLogicalChild(this);
+			WatchAnchor(current);
+
+			// An app handler raised by AddLogicalChild can close the popover before the presenter starts
+			if (ReferenceEquals(presentation, current))
+			{
+				current.ShowTask = popoverPresenter.ShowAsync(new PopoverPresentationRequest(
+					this,
+					anchor,
+					options,
+					IsRightToLeft(anchor),
+					closeReason => CompleteAfterNativePopoverClosed(current, closeReason),
+					() => CloseAutomatically(current, PopoverCloseReason.AnchorUnavailable)));
+				await current.ShowTask;
+			}
+		}
+		catch (Exception exception) when (current.ClosedSource.Task.IsCompleted)
+		{
+			// The popover closed while it was being shown, for example because its window was destroyed: its result says how, so the failed show is only traced
+			Trace.WriteLine($"The popover closed while it was being shown: {exception}");
 		}
 		catch
 		{
-			ReleaseAnchorAndWindow();
-			closedSource = null;
+			ReleaseAnchorAndWindow(current);
 			throw;
 		}
 
-		if (closedSource == source)
+		if (ReferenceEquals(presentation, current) && current.CloseReason is null)
 		{
 			Opened?.Invoke(this, EventArgs.Empty);
 		}
 
 		// Like ShowPopupAsync, a canceled token stops the wait only: the popover stays open until it is closed
-		return await source.Task.WaitAsync(token);
+		return await current.ClosedSource.Task.WaitAsync(token);
 	}
 
-	async Task HideAndCompleteAsync(PopoverCloseReason closeReason, CancellationToken token)
+	async Task<IPopoverResult> CloseAndWaitUntilClosedAsync(object? closeResult, CancellationToken token)
 	{
-		if (presenter is not IPopoverPresenter popoverPresenter)
+		token.ThrowIfCancellationRequested();
+
+		if (presentation is not Presentation current)
 		{
-			return;
+			throw new InvalidPopoverOperationException("The popover is not open.");
 		}
 
-		isClosing = true;
+		if (current.CloseReason is not null)
+		{
+			throw new InvalidPopoverOperationException("The popover is already closing.");
+		}
+
+		current.CloseReason = PopoverCloseReason.ClosedByApp;
+		current.CloseResult = closeResult;
+		await HideAndCompleteAsync(current);
+
+		// ShowAndWaitUntilClosedAsync releases a popover whose show failed without completing it
+		if (!current.ClosedSource.Task.IsCompleted)
+		{
+			throw new InvalidPopoverOperationException("The popover closed because it could not be shown.");
+		}
+
+		return await current.ClosedSource.Task;
+	}
+
+	async Task HideAndCompleteAsync(Presentation current)
+	{
 		try
 		{
-			await popoverPresenter.HideAsync(token);
+			await GetOrStartHideAsync(current);
 		}
-		catch
+		finally
 		{
-			isClosing = false;
-			throw;
+			// A close that has started always ends closed: a failed native hide would otherwise keep the window slot taken
+			Complete(current, current.CloseReason ?? PopoverCloseReason.Unknown);
 		}
-
-		Complete(closeReason);
 	}
 
-	void CompleteDismissedByUser() => Complete(PopoverCloseReason.DismissedByUser);
+	Task GetOrStartHideAsync(Presentation current) => current.HideTask ??= HideAfterShowAsync(current);
 
-	void Complete(PopoverCloseReason closeReason)
+	void WatchAnchor(Presentation current)
 	{
-		if (closedSource is not TaskCompletionSource<PopoverResult> source)
+		current.Anchor.Unloaded += OnAnchorUnloaded;
+		current.Window.Destroying += OnWindowDestroying;
+
+		for (Element? element = current.Anchor; element is not null; element = element.Parent)
+		{
+			if (element is VisualElement visualElement)
+			{
+				visualElement.PropertyChanged += OnWatchedElementPropertyChanged;
+				current.WatchedElements.Add(visualElement);
+			}
+		}
+	}
+
+	void CloseAutomatically(Presentation current, PopoverCloseReason closeReason)
+	{
+		if (!ReferenceEquals(presentation, current) || current.CloseReason is not null)
 		{
 			return;
 		}
 
-		var result = CreateResult(closeReason);
+		current.CloseReason = closeReason;
+		HideAndCompleteAsync(current).SafeFireAndForget(exception => Trace.WriteLine($"The popover could not be hidden after it closed with {closeReason}: {exception}"));
+	}
 
-		closedSource = null;
-		isClosing = false;
-		ReleaseAnchorAndWindow();
+	void CompleteAfterNativePopoverClosed(Presentation current, PopoverCloseReason closeReason)
+	{
+		// A close that is already running completes with its own reason, and its hide succeeds on a native popover that is already gone
+		if (ReferenceEquals(presentation, current) && current.CloseReason is null)
+		{
+			Complete(current, closeReason);
+		}
+	}
+
+	void Complete(Presentation current, PopoverCloseReason closeReason)
+	{
+		if (!ReferenceEquals(presentation, current))
+		{
+			return;
+		}
+
+		var result = CreateResult(closeReason, closeReason is PopoverCloseReason.ClosedByApp ? current.CloseResult : null);
+		ReleaseAnchorAndWindow(current);
 
 		try
 		{
@@ -184,135 +337,215 @@ public partial class Popover : ContentView
 		}
 		finally
 		{
-			source.TrySetResult(result);
+			current.ClosedSource.TrySetResult(result);
 		}
 	}
 
-	void ReleaseAnchorAndWindow()
+	void ReleaseAnchorAndWindow(Presentation current)
 	{
-		if (window is Window anchorWindow)
+		if (ReferenceEquals(presentation, current))
 		{
-			anchorWindow.Destroying -= OnWindowDestroying;
-			if (openPopoverByWindow.TryGetValue(anchorWindow, out var openPopover) && openPopover == this)
-			{
-				openPopoverByWindow.Remove(anchorWindow);
-			}
+			presentation = null;
 		}
+
+		current.Window.Destroying -= OnWindowDestroying;
+		if (openPopoverByWindow.TryGetValue(current.Window, out var openPopover) && openPopover == this)
+		{
+			openPopoverByWindow.Remove(current.Window);
+		}
+
+		current.Anchor.Unloaded -= OnAnchorUnloaded;
+		foreach (var watchedElement in current.WatchedElements)
+		{
+			watchedElement.PropertyChanged -= OnWatchedElementPropertyChanged;
+		}
+
+		current.WatchedElements.Clear();
 
 		// The native popover holds the platform view of the content: without disconnecting, the handlers would keep the popover and the anchor alive
 		this.DisconnectHandlers();
 
-		if (anchor is View popoverAnchor)
-		{
-			popoverAnchor.Unloaded -= OnAnchorUnloaded;
-			popoverAnchor.RemoveLogicalChild(this);
-		}
-
-		anchor = null;
-		window = null;
-		presenter = null;
+		current.Anchor.RemoveLogicalChild(this);
 	}
 
-	async void OnAnchorUnloaded(object? sender, EventArgs e)
+	void OnAnchorUnloaded(object? sender, EventArgs e)
 	{
-		if (!IsOpen || isClosing)
+		if (presentation is Presentation current)
+		{
+			CloseAutomatically(current, PopoverCloseReason.AnchorUnloaded);
+		}
+	}
+
+	void OnWatchedElementPropertyChanged(object? sender, PropertyChangedEventArgs e)
+	{
+		if (presentation is not Presentation current)
 		{
 			return;
 		}
 
-		try
+		var isHidden = e.PropertyName == VisualElement.IsVisibleProperty.PropertyName && sender is VisualElement { IsVisible: false };
+		var isAnchorWithoutSize = ReferenceEquals(sender, current.Anchor)
+			&& (e.PropertyName == VisualElement.WidthProperty.PropertyName || e.PropertyName == VisualElement.HeightProperty.PropertyName)
+			&& (current.Anchor.Width <= 0 || current.Anchor.Height <= 0);
+
+		if (isHidden || isAnchorWithoutSize)
 		{
-			await HideAndCompleteAsync(PopoverCloseReason.AnchorUnloaded, CancellationToken.None);
-		}
-		catch (Exception exception)
-		{
-			Trace.WriteLine($"The popover could not be hidden after its anchor was unloaded: {exception}");
-			Complete(PopoverCloseReason.AnchorUnloaded);
+			CloseAutomatically(current, PopoverCloseReason.AnchorUnavailable);
 		}
 	}
 
-	async void OnWindowDestroying(object? sender, EventArgs e)
+	void OnWindowDestroying(object? sender, EventArgs e)
 	{
-		if (!IsOpen || presenter is not IPopoverPresenter popoverPresenter)
+		if (presentation is not Presentation current)
 		{
 			return;
 		}
+
+		var hideTask = GetOrStartHideAsync(current);
 
 		// The window is going away, so complete now rather than after a hide that the platform may never finish
-		var hideTask = popoverPresenter.HideAsync(CancellationToken.None);
-		Complete(PopoverCloseReason.WindowDestroyed);
+		Complete(current, PopoverCloseReason.WindowDestroyed);
 
-		try
-		{
-			await hideTask;
-		}
-		catch (Exception exception)
-		{
-			Trace.WriteLine($"The popover could not be hidden while its window was destroyed: {exception}");
-		}
+		hideTask.SafeFireAndForget(static exception => Trace.WriteLine($"The popover could not be hidden while its window was destroyed: {exception}"));
+	}
+
+	// One per ShowAsync call: comparing it with the current one is the generation guard
+	sealed class Presentation(View anchor, Window window, IPopoverPresenter presenter)
+	{
+		public View Anchor { get; } = anchor;
+
+		public Window Window { get; } = window;
+
+		public IPopoverPresenter Presenter { get; } = presenter;
+
+		public TaskCompletionSource<IPopoverResult> ClosedSource { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		public Task ShowTask { get; set; } = Task.CompletedTask;
+
+		public Task? HideTask { get; set; }
+
+		public PopoverCloseReason? CloseReason { get; set; }
+
+		public object? CloseResult { get; set; }
+
+		public List<VisualElement> WatchedElements { get; } = [];
 	}
 }
 
 /// <summary>
-/// A <see cref="Popover"/> that returns a result of type <typeparamref name="T"/> when it closes.
+/// A <see cref="Popover"/> that returns a value of type <typeparamref name="T"/> when the app closes it.
 /// </summary>
-/// <typeparam name="T">The type of the result.</typeparam>
+/// <typeparam name="T">The type of the value.</typeparam>
 public partial class Popover<T> : Popover
 {
-	T? result;
-
 	/// <summary>
-	/// Shows the <see cref="Popover{T}"/> next to <paramref name="anchor"/>, and returns when it has closed.
+	/// Shows the <see cref="Popover{T}"/> next to <paramref name="anchor"/>, and returns why it closed and its value once it has closed.
 	/// </summary>
-	/// <param name="anchor">The view next to which the <see cref="Popover{T}"/> appears. It must be in a window.</param>
-	/// <param name="options">How the <see cref="Popover{T}"/> is shown, or <see langword="null"/> to use the default <see cref="PopoverOptions"/>.</param>
+	/// <param name="anchor">The view the popover points at. It must be in a window, laid out, visible, and at least partly inside the window.</param>
+	/// <param name="options">How the <see cref="Popover{T}"/> is shown, or <see langword="null"/> for the default <see cref="PopoverOptions"/>.</param>
 	/// <param name="token">Stops waiting for the <see cref="Popover{T}"/> to close. Canceling it does not close the <see cref="Popover{T}"/>.</param>
-	/// <returns>The <see cref="PopoverResult{T}"/> that says why the <see cref="Popover{T}"/> closed, with the result passed to <see cref="CloseAsync(T, CancellationToken)"/>.</returns>
-	/// <exception cref="ArgumentNullException"><paramref name="anchor"/> is <see langword="null"/>.</exception>
-	/// <exception cref="InvalidOperationException">
-	/// The <see cref="Popover{T}"/> is already open or has a parent, <paramref name="anchor"/> is not in a window, or another <see cref="Popover"/> is open in that window.
-	/// </exception>
-	public new Task<PopoverResult<T>> ShowAsync(View anchor, PopoverOptions? options = null, CancellationToken token = default)
+	/// <returns>The <see cref="IPopoverResult{T}"/> that says why the <see cref="Popover{T}"/> closed, with the value passed to <c>CloseAsync(T result)</c>.</returns>
+	/// <exception cref="ArgumentNullException">Thrown at the call when <paramref name="anchor"/> is <see langword="null"/>.</exception>
+	/// <remarks>
+	/// The returned <see cref="Task"/> faults with <see cref="PopoverAnchorUnavailableException"/> when the anchor can't be used,
+	/// <see cref="InvalidPopoverOperationException"/> when the popover is already open, has a parent, or another popover is open in that window,
+	/// <see cref="OperationCanceledException"/> when <paramref name="token"/> is canceled, and <see cref="PlatformNotSupportedException"/> on platforms without a native popover.
+	/// </remarks>
+	public new Task<IPopoverResult<T>> ShowAsync(View anchor, PopoverOptions? options = null, CancellationToken token = default)
 	{
 		var resultTask = base.ShowAsync(anchor, options, token);
 		return CastResultAsync(resultTask);
 	}
 
 	/// <summary>
+	/// Shows the <see cref="Popover{T}"/> next to <paramref name="anchor"/>, and returns a <see cref="PopoverResultOrException{T}"/>: the <see cref="IPopoverResult{T}"/> once it has closed, or the exception that kept it from showing, instead of throwing it.
+	/// </summary>
+	/// <param name="anchor">The view the popover points at. It must be in a window, laid out, visible, and at least partly inside the window.</param>
+	/// <param name="options">How the <see cref="Popover{T}"/> is shown, or <see langword="null"/> for the default <see cref="PopoverOptions"/>.</param>
+	/// <param name="token">Stops waiting for the <see cref="Popover{T}"/> to close. Canceling it does not close the <see cref="Popover{T}"/>.</param>
+	/// <returns>The <see cref="IPopoverResult{T}"/> that says why the <see cref="Popover{T}"/> closed, or the exception that the operation failed with.</returns>
+	/// <exception cref="ArgumentNullException">Thrown at the call when <paramref name="anchor"/> is <see langword="null"/>. Invalid arguments still throw.</exception>
+	public new Task<PopoverResultOrException<T>> TryShowAsync(View anchor, PopoverOptions? options = null, CancellationToken token = default)
+	{
+		ArgumentNullException.ThrowIfNull(anchor);
+
+		return TryShowCoreAsync(anchor, options, token);
+	}
+
+	/// <summary>
 	/// Closes the <see cref="Popover{T}"/> with <paramref name="result"/>.
 	/// </summary>
-	/// <param name="result">The result returned in <see cref="PopoverResult{T}.Result"/>.</param>
-	/// <param name="token">Cancels the close.</param>
+	/// <param name="result">The value that <see cref="IPopoverResult{T}.Result"/> returns.</param>
+	/// <param name="token">Cancels the close only if it is canceled before the close starts; the popover then stays open.</param>
 	/// <returns>A <see cref="Task"/> that completes when the <see cref="Popover{T}"/> has closed.</returns>
-	/// <exception cref="InvalidOperationException">The <see cref="Popover{T}"/> is not open, or is already closing.</exception>
-	public Task CloseAsync(T result, CancellationToken token = default)
-	{
-		token.ThrowIfCancellationRequested();
-		ThrowIfNotOpenOrAlreadyClosing();
+	/// <remarks>
+	/// The <see cref="Task"/> faults with <see cref="InvalidPopoverOperationException"/> when the popover is not open or is already closing,
+	/// with <see cref="OperationCanceledException"/> when <paramref name="token"/> was canceled first,
+	/// and with the platform's exception when the native popover fails to close (the popover is closed anyway).
+	/// </remarks>
+	public Task CloseAsync(T result, CancellationToken token = default) => CloseAndGetResultAsync(result, token);
 
-		this.result = result;
-		return CloseWithResultAsync(token);
-	}
+	/// <summary>
+	/// Closes the <see cref="Popover{T}"/> without a value: <see cref="IPopoverResult{T}.Result"/> is <see langword="default"/>.
+	/// </summary>
+	/// <param name="token">Cancels the close only if it is canceled before the close starts; the popover then stays open.</param>
+	/// <returns>A <see cref="Task"/> that completes when the <see cref="Popover{T}"/> has closed.</returns>
+	/// <remarks>Declared on <see cref="Popover{T}"/> so that a call with only a <see cref="CancellationToken"/>, for example on a <c>Popover&lt;object&gt;</c>, uses it as the token, not as the result.</remarks>
+	public new Task CloseAsync(CancellationToken token = default) => base.CloseAsync(token);
 
-	private protected override PopoverResult CreateResult(PopoverCloseReason closeReason)
-	{
-		var popoverResult = new PopoverResult<T>(closeReason, result);
-		result = default;
-		return popoverResult;
-	}
+	/// <summary>
+	/// Closes the <see cref="Popover{T}"/> with <paramref name="result"/> and returns a <see cref="PopoverResultOrException{T}"/> instead of throwing.
+	/// </summary>
+	/// <param name="result">The value that <see cref="IPopoverResult{T}.Result"/> returns.</param>
+	/// <param name="token">Cancels the close only if it is canceled before the close starts; the popover then stays open.</param>
+	/// <returns>The <see cref="IPopoverResult{T}"/> of the closed popover, or the exception that the operation failed with.</returns>
+	public Task<PopoverResultOrException<T>> TryCloseAsync(T result, CancellationToken token = default) => TryCloseWithResultAsync(result, token);
 
-	static async Task<PopoverResult<T>> CastResultAsync(Task<PopoverResult> resultTask) => (PopoverResult<T>)await resultTask;
+	/// <summary>
+	/// Closes the <see cref="Popover{T}"/> without a value and returns a <see cref="PopoverResultOrException{T}"/> instead of throwing.
+	/// </summary>
+	/// <param name="token">Cancels the close only if it is canceled before the close starts; the popover then stays open.</param>
+	/// <returns>The <see cref="IPopoverResult{T}"/> of the closed popover, or the exception that the operation failed with.</returns>
+	public new Task<PopoverResultOrException<T>> TryCloseAsync(CancellationToken token = default) => TryCloseWithResultAsync(null, token);
 
-	async Task CloseWithResultAsync(CancellationToken token)
+	private protected override IPopoverResult CreateResult(PopoverCloseReason closeReason, object? closeResult) =>
+		new PopoverResult<T>(closeReason, closeResult is T value ? value : default);
+
+	static async Task<IPopoverResult<T>> CastResultAsync(Task<IPopoverResult> resultTask) => (IPopoverResult<T>)await resultTask;
+
+	async Task<PopoverResultOrException<T>> TryShowCoreAsync(View anchor, PopoverOptions? options, CancellationToken token)
 	{
 		try
 		{
-			await CloseAsync(token);
+			return await ShowAsync(anchor, options, token);
 		}
-		catch
+		catch (Exception exception)
 		{
-			result = default;
-			throw;
+			return exception;
+		}
+	}
+
+	async Task<PopoverResultOrException<T>> TryCloseWithResultAsync(object? closeResult, CancellationToken token)
+	{
+		try
+		{
+			return (IPopoverResult<T>)await CloseAndGetResultAsync(closeResult, token);
+		}
+		catch (Exception exception)
+		{
+			return exception;
 		}
 	}
 }
+
+/// <summary>
+/// An <see cref="InvalidOperationException"/> thrown when an operation is not valid for the current state of a <see cref="Popover"/>, for example showing a popover that is already open.
+/// </summary>
+/// <param name="message">The message that describes the error.</param>
+public class InvalidPopoverOperationException(in string message) : InvalidOperationException(message);
+
+/// <summary>
+/// Thrown when a <see cref="Popover"/> can't be shown because its anchor can't be used: it is not in a window, not laid out, hidden, or entirely outside its window.
+/// </summary>
+/// <param name="message">The message that describes the error.</param>
+public sealed class PopoverAnchorUnavailableException(in string message) : InvalidPopoverOperationException(message);

@@ -1,3 +1,4 @@
+using CommunityToolkit.Maui.Core;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using WControl = Microsoft.UI.Xaml.Controls.Control;
@@ -17,13 +18,15 @@ sealed class PopoverPresenter : IPopoverPresenter
 	TaskCompletionSource? flyoutClosedSource;
 	bool isHiddenByApp;
 	bool canBeDismissedByUser;
-	Action? handleDismissedByUser;
+	Action<PopoverCloseReason>? handleNativePopoverClosed;
 
 	internal WFlyout? NativeFlyout => flyout;
 
-	public Task ShowAsync(Popover popover, View anchor, PopoverOptions options, Action handleDismissedByUser, CancellationToken token)
+	public PopoverAnchorAvailability GetAnchorAvailability(View anchor) => PopoverAnchorAvailability.Available;
+
+	public Task ShowAsync(PopoverPresentationRequest request)
 	{
-		token.ThrowIfCancellationRequested();
+		var (popover, anchor, options, isRightToLeft, handleNativePopoverClosed, _) = request;
 
 		var mauiContext = anchor.Handler?.MauiContext ?? throw new InvalidOperationException("The anchor has no handler.");
 		if (anchor.Handler?.PlatformView is not WFrameworkElement anchorElement || anchorElement.XamlRoot is null)
@@ -43,20 +46,18 @@ sealed class PopoverPresenter : IPopoverPresenter
 		flyoutClosedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		isHiddenByApp = false;
 		canBeDismissedByUser = options.CanBeDismissedByTappingOutsideOfPopover;
-		this.handleDismissedByUser = handleDismissedByUser;
+		this.handleNativePopoverClosed = handleNativePopoverClosed;
 
 		anchoredFlyout.ShowAt(anchorElement, new FlyoutShowOptions
 		{
-			Placement = GetPlacementMode(options.Placement, IsRightToLeft(anchor))
+			Placement = GetPlacementMode(options.Placement, isRightToLeft)
 		});
 
 		return Task.CompletedTask;
 	}
 
-	public async Task HideAsync(CancellationToken token)
+	public async Task HideAsync()
 	{
-		token.ThrowIfCancellationRequested();
-
 		if (flyout is not WFlyout anchoredFlyout || flyoutClosedSource is not TaskCompletionSource closedSource)
 		{
 			return;
@@ -65,7 +66,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		isHiddenByApp = true;
 		anchoredFlyout.Hide();
 
-		await closedSource.Task.WaitAsync(token);
+		await closedSource.Task;
 	}
 
 	static WStyle CreatePresenterStyle()
@@ -88,8 +89,6 @@ sealed class PopoverPresenter : IPopoverPresenter
 		_ => FlyoutPlacementMode.Auto
 	};
 
-	static bool IsRightToLeft(IView anchor) => anchor.FlowDirection is FlowDirection.RightToLeft;
-
 	void OnFlyoutClosing(WFlyoutBase sender, FlyoutBaseClosingEventArgs args)
 	{
 		if (!canBeDismissedByUser && !isHiddenByApp)
@@ -110,16 +109,16 @@ sealed class PopoverPresenter : IPopoverPresenter
 		anchoredFlyout.Content = null;
 
 		var wasHiddenByApp = isHiddenByApp;
-		var handleDismissal = handleDismissedByUser;
+		var handleDismissal = handleNativePopoverClosed;
 
 		flyout = null;
-		handleDismissedByUser = null;
+		handleNativePopoverClosed = null;
 		flyoutClosedSource?.TrySetResult();
 		flyoutClosedSource = null;
 
 		if (!wasHiddenByApp)
 		{
-			handleDismissal?.Invoke();
+			handleDismissal?.Invoke(PopoverCloseReason.DismissedByUser);
 		}
 	}
 }

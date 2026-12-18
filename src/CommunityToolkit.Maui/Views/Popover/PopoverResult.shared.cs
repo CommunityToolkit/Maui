@@ -1,15 +1,22 @@
+using CommunityToolkit.Maui.Core;
+
 namespace CommunityToolkit.Maui.Views;
 
-/// <summary>
-/// The result of a <see cref="Popover"/> that has closed.
-/// </summary>
-/// <param name="CloseReason">Why the <see cref="Popover"/> closed.</param>
-public record PopoverResult(PopoverCloseReason CloseReason);
+record PopoverResult(PopoverCloseReason CloseReason) : IPopoverResult
+{
+	public bool WasDismissedByTappingOutsideOfPopover => CloseReason is not PopoverCloseReason.ClosedByApp;
+}
 
-/// <summary>
-/// The result of a <see cref="Popover{T}"/> that has closed.
-/// </summary>
-/// <typeparam name="T">The type of the result.</typeparam>
-/// <param name="CloseReason">Why the <see cref="Popover{T}"/> closed.</param>
-/// <param name="Result">The value passed to <see cref="Popover{T}.CloseAsync(T, CancellationToken)"/>, or <see langword="default"/> when the <see cref="Popover{T}"/> closed in any other way.</param>
-public sealed record PopoverResult<T>(PopoverCloseReason CloseReason, T? Result) : PopoverResult(CloseReason);
+sealed record PopoverResult<T> : PopoverResult, IPopoverResult<T>
+{
+	readonly T? result;
+
+	public PopoverResult(PopoverCloseReason closeReason, T? result) : base(closeReason) => this.result = result;
+
+	// Mirrors PopupResult<T>.Result: a dismissed popover has no value, and a non-nullable value type can't hold null
+	public T? Result => WasDismissedByTappingOutsideOfPopover && default(T) is not null
+		? throw new PopoverResultException($"{nameof(Result)} has no value because the popover closed with {nameof(CloseReason)} {CloseReason}, and {typeof(T)} cannot be null. Check {nameof(WasDismissedByTappingOutsideOfPopover)} before reading {nameof(Result)}.")
+		: result;
+}
+
+sealed class PopoverResultException(string message) : InvalidCastException(message);

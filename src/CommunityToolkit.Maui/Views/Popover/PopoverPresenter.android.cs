@@ -1,3 +1,4 @@
+using CommunityToolkit.Maui.Core;
 using Android.Content;
 using Android.Graphics.Drawables;
 using Android.Util;
@@ -20,11 +21,13 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 	internal PopupWindow? NativePopupWindow => popupWindow;
 
-	internal PopoverPlacement ActualPlacement { get; private set; }
+	internal PopoverSide ActualSide { get; private set; }
 
-	public Task ShowAsync(Popover popover, View anchor, PopoverOptions options, Action handleDismissedByUser, CancellationToken token)
+	public PopoverAnchorAvailability GetAnchorAvailability(View anchor) => PopoverAnchorAvailability.Available;
+
+	public Task ShowAsync(PopoverPresentationRequest request)
 	{
-		token.ThrowIfCancellationRequested();
+		var (popover, anchor, options, isRightToLeft, handleNativePopoverClosed, _) = request;
 
 		var mauiContext = anchor.Handler?.MauiContext ?? throw new InvalidOperationException("The anchor has no handler.");
 		if (anchor.Handler?.PlatformView is not AView anchorView || anchorView.Context is not Context context || !anchorView.IsAttachedToWindow)
@@ -37,7 +40,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 		var contentView = popover.ToPlatform(mauiContext);
 		var contentSize = ((IView)popover).Measure(windowBounds.Width, windowBounds.Height);
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, windowBounds, options.Placement, IsRightToLeft(anchor));
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, windowBounds, options.Placement, isRightToLeft, new PopoverArrow(0, 0));
 
 		var anchoredPopupWindow = new AnchoredPopupWindow(contentView, (int)context.ToPixels(layout.Bounds.Width), (int)context.ToPixels(layout.Bounds.Height), options.CanBeDismissedByTappingOutsideOfPopover)
 		{
@@ -53,21 +56,19 @@ sealed class PopoverPresenter : IPopoverPresenter
 			}
 
 			ReleasePopupWindow();
-			handleDismissedByUser();
+			handleNativePopoverClosed(PopoverCloseReason.DismissedByUser);
 		};
 
 		popupWindow = anchoredPopupWindow;
-		ActualPlacement = layout.Placement;
+		ActualSide = layout.Side;
 
 		anchoredPopupWindow.ShowAtLocation(anchorView, Android.Views.GravityFlags.Top | Android.Views.GravityFlags.Left, (int)context.ToPixels(layout.Bounds.X), (int)context.ToPixels(layout.Bounds.Y));
 
 		return Task.CompletedTask;
 	}
 
-	public Task HideAsync(CancellationToken token)
+	public Task HideAsync()
 	{
-		token.ThrowIfCancellationRequested();
-
 		popupWindow?.DismissByApp();
 		ReleasePopupWindow();
 
@@ -124,8 +125,6 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 		return typedValue.ResourceId is 0 ? new AColor(typedValue.Data) : new AColor(context.GetColor(typedValue.ResourceId));
 	}
-
-	static bool IsRightToLeft(IView anchor) => anchor.FlowDirection is FlowDirection.RightToLeft;
 
 	void ReleasePopupWindow()
 	{

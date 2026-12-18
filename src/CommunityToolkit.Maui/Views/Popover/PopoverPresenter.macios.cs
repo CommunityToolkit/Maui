@@ -1,3 +1,4 @@
+using CommunityToolkit.Maui.Core;
 using System.Diagnostics;
 using CoreGraphics;
 using Microsoft.Maui.Platform;
@@ -12,16 +13,16 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 	PopoverViewController? viewController;
 
-	Task presentationTask = Task.CompletedTask;
-
 	// UIKit holds the delegate of a presentation controller weakly
 	PopoverPresentationDelegate? presentationDelegate;
 
 	internal UIViewController? ViewController => viewController;
 
-	public async Task ShowAsync(Popover popover, View anchor, PopoverOptions options, Action handleDismissedByUser, CancellationToken token)
+	public PopoverAnchorAvailability GetAnchorAvailability(View anchor) => PopoverAnchorAvailability.Available;
+
+	public async Task ShowAsync(PopoverPresentationRequest request)
 	{
-		token.ThrowIfCancellationRequested();
+		var (popover, anchor, options, isRightToLeft, handleNativePopoverClosed, _) = request;
 
 		var mauiContext = anchor.Handler?.MauiContext ?? throw new InvalidOperationException("The anchor has no handler.");
 		if (anchor.Handler?.PlatformView is not UIView anchorView || anchorView.Window is not UIWindow platformWindow)
@@ -45,40 +46,34 @@ sealed class PopoverPresenter : IPopoverPresenter
 		var popoverDelegate = new PopoverPresentationDelegate(() =>
 		{
 			ReleaseViewController();
-			handleDismissedByUser();
+			handleNativePopoverClosed(PopoverCloseReason.DismissedByUser);
 		});
 
 		if (popoverViewController.PopoverPresentationController is UIPopoverPresentationController presentationController)
 		{
 			presentationController.SourceView = anchorView;
 			presentationController.SourceRect = anchorView.Bounds;
-			presentationController.PermittedArrowDirections = GetArrowDirection(options.Placement, IsRightToLeft(anchor));
+			presentationController.PermittedArrowDirections = GetArrowDirection(options.Placement, isRightToLeft);
 			presentationController.Delegate = popoverDelegate;
 		}
 
 		viewController = popoverViewController;
 		presentationDelegate = popoverDelegate;
 
-		presentationTask = WaitForTransitionAsync(completion => presentingViewController.PresentViewController(popoverViewController, true, completion), "presentation", token);
-		await presentationTask;
+		await WaitForTransitionAsync(completion => presentingViewController.PresentViewController(popoverViewController, true, completion), "presentation");
 	}
 
-	public async Task HideAsync(CancellationToken token)
+	public async Task HideAsync()
 	{
-		token.ThrowIfCancellationRequested();
-
 		if (viewController is not PopoverViewController popoverViewController)
 		{
 			return;
 		}
 
-		await presentationTask.WaitAsync(transitionTimeout, token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
-		token.ThrowIfCancellationRequested();
-
 		// A dismissal that the app starts does not call DidDismiss on the delegate, so handleDismissedByUser is not called
 		if (popoverViewController.PresentingViewController is not null)
 		{
-			await WaitForTransitionAsync(completion => popoverViewController.DismissViewController(true, completion), "dismissal", token);
+			await WaitForTransitionAsync(completion => popoverViewController.DismissViewController(true, completion), "dismissal");
 		}
 
 		if (popoverViewController.PresentingViewController is not null)
@@ -100,22 +95,20 @@ sealed class PopoverPresenter : IPopoverPresenter
 		return topmostViewController;
 	}
 
-	static async Task WaitForTransitionAsync(Action<Action> startTransition, string transitionName, CancellationToken token)
+	static async Task WaitForTransitionAsync(Action<Action> startTransition, string transitionName)
 	{
 		var transitionCompletedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		startTransition(() => transitionCompletedSource.TrySetResult());
 
 		try
 		{
-			await transitionCompletedSource.Task.WaitAsync(transitionTimeout, token);
+			await transitionCompletedSource.Task.WaitAsync(transitionTimeout);
 		}
 		catch (TimeoutException)
 		{
 			Trace.WriteLine($"UIKit did not complete the {transitionName} of the popover in {transitionTimeout.TotalSeconds} s.");
 		}
 	}
-
-	static bool IsRightToLeft(IView anchor) => anchor.FlowDirection is FlowDirection.RightToLeft;
 
 	// The arrow points from the popover to the anchor, so it is on the side of the popover that faces the anchor
 	static UIPopoverArrowDirection GetArrowDirection(PopoverPlacement placement, bool isRightToLeft) => placement switch

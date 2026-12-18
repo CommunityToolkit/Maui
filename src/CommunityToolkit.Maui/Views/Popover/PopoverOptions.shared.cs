@@ -1,3 +1,5 @@
+using CommunityToolkit.Maui.Core;
+
 namespace CommunityToolkit.Maui.Views;
 
 /// <summary>
@@ -9,17 +11,18 @@ public sealed record PopoverOptions
 	/// Gets the side of the anchor on which the <see cref="Popover"/> prefers to appear.
 	/// </summary>
 	/// <remarks>
-	/// The placement is a preference: when there is not enough space on that side inside the window, the <see cref="Popover"/> appears on another side.
+	/// It is a preference: when that side has no room, the popover uses another side, and when no side has room, the side where most of the popover fits, shrunk to fit.
+	/// Use a ScrollView for content that can be larger than the window.
 	/// The default value is <see cref="PopoverPlacement.Default"/>.
 	/// </remarks>
 	public PopoverPlacement Placement { get; init; } = PopoverPlacement.Default;
 
 	/// <summary>
-	/// Gets a value indicating whether the user can dismiss the <see cref="Popover"/> by tapping outside of it, pressing Escape or, on Android, pressing the back button.
+	/// Gets a value indicating whether the user can dismiss the <see cref="Popover"/> by tapping or clicking outside of it, by pressing the back button on Android, or by pressing Escape on Windows.
 	/// </summary>
 	/// <remarks>
-	/// While it is <see langword="false"/>, the <see cref="Popover"/> stays open until the app calls <see cref="Popover.CloseAsync(CancellationToken)"/>,
-	/// so its content must offer a way to close it. The default value is <see langword="true"/>.
+	/// While it is <see langword="false"/>, none of these close the popover, as with Popup's CanBeDismissedByTappingOutsideOfPopup, so its content must offer a way to close it.
+	/// The default value is <see langword="true"/>.
 	/// </remarks>
 	public bool CanBeDismissedByTappingOutsideOfPopover { get; init; } = true;
 }
