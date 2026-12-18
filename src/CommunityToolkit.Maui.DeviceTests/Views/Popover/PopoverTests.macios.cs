@@ -461,7 +461,6 @@ public partial class PopoverTests
 		var presenter = getPresenter();
 		var presentationController = presenter.PresentationController ?? throw new InvalidOperationException("The native popover is not shown.");
 		Assert.Equal(PopoverSide.Right, presenter.CurrentLayout?.Side);
-		var heightAtTheFullWidth = presenter.CurrentLayout?.Bounds.Height ?? throw new InvalidOperationException("The presenter has no layout.");
 		var anchorBounds = GetAnchorBoundsInWindow(anchor);
 		var usableBounds = GetUsableBoundsInWindow(anchor, presentationController);
 
@@ -470,10 +469,12 @@ public partial class PopoverTests
 		RepositionAsUIKitDoes(presentationController);
 		await AssertionExtensions.AssertEventually(() => presenter.CurrentLayout?.Bounds.Width <= roomRightOfAnchorAfterShrinking + 0.5, nativeStateTimeout, message: "The presenter did not narrow the popover to the room right of the anchor.");
 		var layout = presenter.CurrentLayout ?? throw new InvalidOperationException("The presenter has no layout.");
+		var usableBoundsAfterShrinking = GetUsableBoundsInWindow(anchor, presentationController);
+		var heightAtTheUsableWidth = ((IView)popover).Measure(usableBoundsAfterShrinking.Width, usableBoundsAfterShrinking.Height).Height;
 		await ClosePopoverAsync(popover, showTask);
 
 		// Assert
-		Assert.True(layout.Bounds.Height > heightAtTheFullWidth + 0.5, $"The height {layout.Bounds.Height} is still the {heightAtTheFullWidth} measured at the full width.");
+		Assert.True(layout.Bounds.Height > heightAtTheUsableWidth + 0.5, $"The height {layout.Bounds.Height} is still the {heightAtTheUsableWidth} measured at the usable width {usableBoundsAfterShrinking.Width}.");
 	});
 
 	[Fact]

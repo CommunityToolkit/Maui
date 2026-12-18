@@ -106,10 +106,11 @@ sealed class PopoverPresenter : IPopoverPresenter
 		var usableBounds = GetUsableBounds(platformWindow, presentationController);
 		var contentSize = ((IView)popover).Measure(usableBounds.Width, usableBounds.Height);
 		lastMeasuredUsableSize = usableBounds.Size;
+		var usableBoundsAboveTheKeyboard = GetUsableBoundsAboveTheKeyboard(platformWindow, presentationController);
 		var anchorBounds = GetVisibleAnchorRect(anchorView, platformWindow);
 
 		// UIKit keeps the popover out of the area a docked keyboard covers and gives that area back when the keyboard hides, so the keyboard decides only the side
-		var side = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, GetUsableBoundsAboveTheKeyboard(platformWindow, presentationController), options.Placement, isRightToLeft, arrow).Side;
+		var side = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBoundsAboveTheKeyboard, options.Placement, isRightToLeft, arrow).Side;
 		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(side, anchorBounds, contentSize, usableBounds, arrow);
 		layout = PopoverPlacementCalculator.CalculateLayoutAtTheNarrowedWidth(layout, anchorBounds, contentSize, usableBounds, arrow, width => ((IView)popover).Measure(width, usableBounds.Height));
 
