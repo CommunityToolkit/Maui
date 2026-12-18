@@ -20,7 +20,7 @@ def fake_github(answer) -> FakeGitHub:
 
 
 def change(old, new) -> SafeChange:
-    return SafeChange(family='xcode', kind='set-xcode-version', file='f', line=1, old=old, new=new,
+    return SafeChange(family='xcode', kind='set-workload-set-and-xcode', file='f', line=1, old=old, new=new,
                       inserted_lines=[], pin='p', description='d', source='s')
 
 
