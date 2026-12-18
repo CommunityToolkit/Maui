@@ -130,7 +130,7 @@ class TitleTests(unittest.TestCase):
 
         # Assert
         self.assertEqual(title, WORKLOAD_SETS_TITLE_START + ': library 11.0.100.1 and sample 11.0.101.2 with Xcode 27.3')
-        self.assertEqual(len(title), 117)
+        self.assertEqual(len(title), 95)
 
     def test_both_builds_moving_to_different_xcodes_make_two_parts_with_the_sample_first(self) -> None:
         # Arrange
