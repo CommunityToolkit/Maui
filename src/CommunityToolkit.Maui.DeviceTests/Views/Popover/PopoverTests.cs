@@ -493,13 +493,18 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		return popover;
 	}
 
+	// WinUI slides a flyout in by 50 DIP after Opened (FlyoutBase_partial.cpp:67, :2054-2080), so two reads 100 ms apart must agree
 	static async Task<Rect> GetLaidOutPopoverBoundsInWindowAsync(PopoverPresenter presenter)
 	{
+		Rect? previousBounds = null;
+
 		await AssertionExtensions.AssertEventually(() =>
 		{
 			var bounds = GetNativePopoverBoundsInWindow(presenter);
-			return bounds.Width > 0 && bounds.Height > 0;
-		}, nativeStateTimeout, message: "The native popover was not laid out.");
+			var isLaidOutAndStill = bounds.Width > 0 && bounds.Height > 0 && bounds == previousBounds;
+			previousBounds = bounds;
+			return isLaidOutAndStill;
+		}, nativeStateTimeout, interval: 100, message: "The native popover was not laid out and still.");
 
 		return GetNativePopoverBoundsInWindow(presenter);
 	}

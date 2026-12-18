@@ -56,7 +56,7 @@ public partial class PopoverTests
 
 		// Act
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Leading });
-		await WaitUntilTheFlyoutStopsMovingAsync(getPresenter());
+		await GetLaidOutPopoverBoundsInWindowAsync(getPresenter());
 		var requestedPlacementMode = getPresenter().RequestedPlacementMode;
 		var side = GetSideOfAnchor(GetNativePopoverBoundsInWindow(getPresenter()), GetAnchorBoundsInWindow(anchor));
 
@@ -95,7 +95,7 @@ public partial class PopoverTests
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
 		var window = anchor.Window ?? throw new InvalidOperationException("The anchor has no window.");
 		var windowBoundsBeforeResize = GetWindowBounds(anchor);
-		await WaitUntilTheFlyoutStopsMovingAsync(getPresenter());
+		await GetLaidOutPopoverBoundsInWindowAsync(getPresenter());
 
 		// Act
 		window.Width = windowBoundsBeforeResize.Width - 150;
@@ -113,7 +113,7 @@ public partial class PopoverTests
 			throw new SkipException($"WinUI closed the flyout when the window was resized ({result.CloseReason}).");
 		}
 
-		await WaitUntilTheFlyoutStopsMovingAsync(getPresenter());
+		await GetLaidOutPopoverBoundsInWindowAsync(getPresenter());
 		var windowBounds = GetWindowBounds(anchor);
 		var flyoutBounds = GetNativePopoverBoundsInWindow(getPresenter());
 		Assert.True(IsInside(flyoutBounds, windowBounds),
@@ -170,23 +170,6 @@ public partial class PopoverTests
 		// The FlyoutPresenter is the body of the flyout: its border and background surround the popover content
 		var body = FindFlyoutPresenter(content) ?? content;
 		return GetBoundsInWindow(body);
-	}
-
-	// The open transition slides the flyout in by 50 DIP, and TransformToVisual includes that offset
-	static Task WaitUntilTheFlyoutStopsMovingAsync(PopoverPresenter presenter)
-	{
-		Rect? previousBounds = null;
-
-		return AssertionExtensions.AssertEventually(
-			() =>
-			{
-				var bounds = GetNativePopoverBoundsInWindow(presenter);
-				var hasStopped = bounds == previousBounds;
-				previousBounds = bounds;
-				return hasStopped;
-			},
-			nativeStateTimeout,
-			message: "The flyout did not stop moving.");
 	}
 
 	static Rect GetAnchorBoundsInWindow(View anchor) =>
