@@ -117,6 +117,10 @@ sealed class PopoverPresenter : IPopoverPresenter
 		this.handleAnchorUnavailable = handleAnchorUnavailable;
 		didReportAnchorUnavailable = false;
 
+		// Tracking starts before the animation so a size change during it is not missed
+		popover.MeasureInvalidated += OnPopoverMeasureInvalidated;
+		ObserveScrollingOfAnchor(anchorView);
+
 		try
 		{
 			await WaitForTransitionAsync(completion => presentingViewController.PresentViewController(popoverViewController, true, completion), "presentation");
@@ -132,14 +136,6 @@ sealed class PopoverPresenter : IPopoverPresenter
 			ReleaseViewController();
 			throw new InvalidOperationException("UIKit did not present the popover.");
 		}
-
-		if (!ReferenceEquals(viewController, popoverViewController))
-		{
-			return;
-		}
-
-		popover.MeasureInvalidated += OnPopoverMeasureInvalidated;
-		ObserveScrollingOfAnchor(anchorView);
 	}
 
 	public async Task HideAsync()
