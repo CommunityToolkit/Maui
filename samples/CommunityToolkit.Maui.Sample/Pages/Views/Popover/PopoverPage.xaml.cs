@@ -1,3 +1,4 @@
+using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Sample.ViewModels.Views;
 using CommunityToolkit.Maui.Views;
 
@@ -15,7 +16,11 @@ public partial class PopoverPage : BasePage<PopoverViewModel>
 		var popover = new Popover<string> { Padding = 12 };
 		var entry = new Entry { Placeholder = "Your name", WidthRequest = 200 };
 		var okButton = new Button { Text = "OK" };
-		okButton.Clicked += async (_, _) => await popover.CloseAsync(entry.Text ?? string.Empty, CancellationToken.None);
+		okButton.Clicked += async (_, _) =>
+		{
+			okButton.IsEnabled = false;
+			await popover.TryCloseAsync(entry.Text ?? string.Empty, CancellationToken.None);
+		};
 
 		popover.Content = new VerticalStackLayout
 		{
@@ -54,10 +59,12 @@ public partial class PopoverPage : BasePage<PopoverViewModel>
 			CanBeDismissedByTappingOutsideOfPopover = CanBeDismissedSwitch.IsToggled
 		};
 
-		var result = await CreateNamePopover().ShowAsync(anchor, options, token);
-
-		ResultLabel.Text = result.CloseReason is PopoverCloseReason.ClosedByApp
-			? $"Hello, {result.Result}!"
-			: $"The popover closed: {result.CloseReason}.";
+		ResultLabel.Text = await CreateNamePopover().TryShowAsync(anchor, options, token) switch
+		{
+			IPopoverResult<string> { CloseReason: PopoverCloseReason.ClosedByApp } result => $"Hello, {result.Result}!",
+			IPopoverResult<string> result => $"The popover closed: {result.CloseReason}.",
+			PopoverAnchorUnavailableException exception => $"This button can't show a popover: {exception.Message}",
+			Exception exception => $"The popover could not be shown: {exception.Message}"
+		};
 	}
 }
