@@ -1046,6 +1046,18 @@ class LabelSwitchTests(unittest.TestCase):
         self.assertEqual((result.changes_for_a_person, result.things_to_check), ([], []))
         self.assertTrue(any('`11.0.102` needs Xcode 28.0' in note for note in result.notes), result.notes)
 
+    def test_a_new_label_that_has_the_xcode_only_as_a_release_candidate_gets_no_move_and_no_item(self) -> None:
+        # Arrange
+        new_image_with_a_candidate = dict(xcode_28_listing(), xcode_apps=[app('Xcode_28_Release_Candidate.app', '28.0', 'GM', ['Xcode_28.app'])])
+
+        # Act
+        result = plan(required=required_xcode_with_a_set_for_xcode_28(),
+                      the_listings=dict(self.switch_listings(), **{'xcode-28': new_image_with_a_candidate}),
+                      images=runner_images(with_xcode_28=True))
+
+        # Assert
+        self.assertEqual((result.changes_for_a_person, result.things_to_check, result.safe_changes), ([], [], []))
+
     def test_a_target_label_that_was_not_listed_gets_no_move_and_no_item(self) -> None:
         # Act
         result = plan(required=required_xcode_with_a_set_for_xcode_28(), the_listings=listings(),

@@ -21,7 +21,7 @@ FAMILY = 'xcode'
 GA_XCODE_APP_NAME = re.compile(r'^Xcode_\d+(\.\d+){0,2}\.app$')
 FIRST_IOS_MAJOR_NUMBERED_LIKE_ITS_XCODE = 26
 REASONS_WORTH_A_NOTE = (SKIP_XCODE_NOT_GA, SKIP_IOS_AND_MACCATALYST_DIFFER, SKIP_UNREADABLE, SKIP_NEWER_SET_WITH_OLDER_XCODE)
-APPLE_LABEL_PATTERN = re.compile(r'^(xcode|macos)-\d+$')
+APPLE_LABEL_PATTERN = re.compile(r'^(xcode|macos)-[0-9]+$', re.ASCII)
 
 
 def _is_ga_xcode_app(app: Mapping[str, Any]) -> bool:
@@ -368,8 +368,8 @@ def plan_xcode_changes(pinned: PinnedVersions, required_xcode: Mapping[str, Any]
     duplicated_labels = set((runner_images or {}).get('duplicate_labels') or [])
 
     workload_sets = _workload_sets_of(required_xcode, now)
-    choose = {LIBRARY_BUILD: choose_library_set, SAMPLE_BUILD: choose_sample_set}
-    choices = {build: choose[build](workload_sets, pinned.shared_env[build.workload_set_key].value, apple_ga, now)
+    choose_set_for = {LIBRARY_BUILD: choose_library_set, SAMPLE_BUILD: choose_sample_set}
+    choices = {build: choose_set_for[build](workload_sets, pinned.shared_env[build.workload_set_key].value, apple_ga, now)
                for build in BUILDS}
 
     waiting_reasons: List[str] = []
