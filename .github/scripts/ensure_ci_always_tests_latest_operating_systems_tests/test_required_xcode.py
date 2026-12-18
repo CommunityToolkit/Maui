@@ -125,11 +125,17 @@ class NewestListedGaTests(unittest.TestCase):
         self.assertEqual(['11.100.1'], [version for version, _ in listed])
 
     def test_an_unordered_index_with_a_prerelease_and_an_unlisted_version_lists_the_newest_listed_ga_first(self):
+        # Arrange
         pages = [{'items': [registration_item('11.100.2', listed=False), registration_item('11.100.1'),
                             registration_item('11.100.0'), registration_item('11.101.0-preview.1'),
                             registration_item('11.99.9')]}]
         index = index_of('11.100.1', '11.101.0-preview.1', '11.100.2', '11.99.9', '11.100.0')
-        self.assertEqual('11.100.1', list_listed_ga_versions(index, pages)[0][0])
+
+        # Act
+        newest_version = list_listed_ga_versions(index, pages)[0][0]
+
+        # Assert
+        self.assertEqual('11.100.1', newest_version)
 
     def test_numeric_order_beats_text_order(self):
         pages = [{'items': [registration_item('10.9.0'), registration_item('10.10.0')]}]

@@ -58,7 +58,7 @@ def _title_part(change: Any) -> str:
 
 
 def render_pair_title_parts(pair_changes: List[Any], may_share_xcode: bool) -> List[str]:
-    """The sample comes first except in one shared part, which names the library first; sharing keeps both builds inside the 120-character title."""
+    """The sample comes first because most of CI runs it; the one shared part names the library first and keeps both builds inside the 120-character title."""
     pair_of_build: Dict[str, Tuple[str, str]] = {}
     for change in pair_changes:
         build = SAMPLE_BUILD if change.pin == 'env:' + SAMPLE_BUILD.workload_set_key else LIBRARY_BUILD
@@ -87,20 +87,22 @@ def _render_title_parts(plan: Any, may_share_xcode: bool) -> List[str]:
     return parts
 
 
-def _title_start_of(plan: Any) -> str:
+def _choose_title_start(plan: Any) -> str:
     """The title becomes the squash commit message, so it names only the kinds of change the pull request holds."""
     has_workload_sets = any(change.kind == 'set-workload-set-and-xcode' for change in plan.safe_changes)
     has_operating_systems = any(change.kind != 'set-workload-set-and-xcode' for change in plan.safe_changes)
-    if has_workload_sets and has_operating_systems:
-        return TITLE_START
-    return WORKLOAD_SETS_TITLE_START if has_workload_sets else OPERATING_SYSTEMS_TITLE_START if has_operating_systems else TITLE_START
+    if has_workload_sets and not has_operating_systems:
+        return WORKLOAD_SETS_TITLE_START
+    if has_operating_systems and not has_workload_sets:
+        return OPERATING_SYSTEMS_TITLE_START
+    return TITLE_START
 
 
 def render_title(plan: Any) -> str:
     parts = _render_title_parts(plan, may_share_xcode=True)
     if not parts:
         return TITLE_START
-    title_start = _title_start_of(plan)
+    title_start = _choose_title_start(plan)
     title = _fit_title(title_start, parts)
     separate_parts = _render_title_parts(plan, may_share_xcode=False)
     shared_parts = [part for part in parts if part not in separate_parts]
@@ -127,7 +129,7 @@ def _commit_line(change: Any) -> str:
 
 
 def render_commit_message(plan: Any) -> str:
-    lines = [_title_start_of(plan), '']
+    lines = [_choose_title_start(plan), '']
     lines.extend(_commit_line(change) for change in plan.safe_changes)
     lines.extend(['', markers.COMMIT_TRAILER])
     return '\n'.join(lines)

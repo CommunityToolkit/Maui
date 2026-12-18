@@ -248,6 +248,7 @@ class AndroidChangeTests(unittest.TestCase):
                          'Update CI to the latest operating systems: Android API 37.3 (16 KB)')
         commit_message = read_file(os.path.join(night.out, 'commit-message.txt'))
         self.assertTrue(commit_message.endswith('\n\n' + markers.COMMIT_TRAILER))
+        self.assertTrue(commit_message.startswith(pull_request_text.OPERATING_SYSTEMS_TITLE_START + '\n\n'))
         self.assertIn('- Android API 37, 16 KB leg (device-tests.yml): 37.2 -> 37.3', commit_message)
         self.assertIn('Android API 37, 16 KB leg', read_file(os.path.join(night.out, 'summary.md')))
 
@@ -317,7 +318,7 @@ class FamilyIsolationTests(unittest.TestCase):
         self.assertEqual(pairs(plan), [(SIXTEEN_KB_PIN, '37.2', '37.3'), (SAMPLE_SET_PIN, SAMPLE_PAIR_BEFORE, SAMPLE_PAIR_AFTER)])
         self.assertEqual(plan.pull_request_action, OPEN_OR_UPDATE)
 
-    def night_with_a_set_only_move_and_a_library_xcode_that_its_set_does_not_need(self, is_rolling_out: bool, library_xcode: str) -> Night:
+    def night_with_a_set_only_move(self, is_rolling_out: bool, library_xcode: str) -> Night:
         shared_env = fixture('repo/shared.env').decode('utf-8').replace(
             'CommunityToolkitSample_WorkloadSet_Version=11.0.101.1', 'CommunityToolkitSample_WorkloadSet_Version=11.0.101')
         shared_env = shared_env.replace('CommunityToolkitLibrary_Xcode_Version=27.2', 'CommunityToolkitLibrary_Xcode_Version=' + library_xcode)
@@ -327,7 +328,7 @@ class FamilyIsolationTests(unittest.TestCase):
 
     def test_a_set_only_move_goes_into_the_pull_request_when_nothing_in_the_xcode_family_is_deferred(self) -> None:
         # Act
-        plan = self.night_with_a_set_only_move_and_a_library_xcode_that_its_set_does_not_need(is_rolling_out=False, library_xcode='27.2').plan()
+        plan = self.night_with_a_set_only_move(is_rolling_out=False, library_xcode='27.2').plan()
 
         # Assert
         self.assertEqual(plan.families['xcode']['state'], 'planned')
@@ -335,7 +336,7 @@ class FamilyIsolationTests(unittest.TestCase):
 
     def test_a_set_only_move_waits_while_the_other_builds_xcode_move_is_deferred_for_a_rollout(self) -> None:
         # Act
-        plan = self.night_with_a_set_only_move_and_a_library_xcode_that_its_set_does_not_need(is_rolling_out=True, library_xcode='27.1').plan()
+        plan = self.night_with_a_set_only_move(is_rolling_out=True, library_xcode='27.1').plan()
 
         # Assert
         self.assertEqual(plan.families['xcode']['state'], 'deferred')
