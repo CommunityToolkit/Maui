@@ -30,6 +30,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 	bool isPreferredContentSizeUpdatePending;
 	bool didReportAnchorUnavailable;
 	bool isAnchorCheckPending;
+	Size lastMeasuredUsableSize;
 
 	internal UIViewController? ViewController => viewController;
 
@@ -93,6 +94,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 		var usableBounds = GetUsableBounds(platformWindow, presentationController);
 		var contentSize = ((IView)popover).Measure(usableBounds.Width, usableBounds.Height);
+		lastMeasuredUsableSize = usableBounds.Size;
 		var layout = PopoverPlacementCalculator.CalculateLayout(GetVisibleAnchorRect(anchorView, platformWindow), contentSize, usableBounds, options.Placement, isRightToLeft, arrow);
 
 		CurrentLayout = layout;
@@ -256,6 +258,9 @@ sealed class PopoverPresenter : IPopoverPresenter
 		{
 			isAnchorCheckPending = false;
 			ReportAnchorIfUnavailable();
+
+			// A rotation or a resized window shrinks the usable width, and content measured at the old width, wrapped text for example, would be cut
+			ApplyPreferredContentSize(onlyIfUsableSizeChanged: true);
 		});
 	}
 
@@ -290,7 +295,11 @@ sealed class PopoverPresenter : IPopoverPresenter
 	void UpdatePreferredContentSize()
 	{
 		isPreferredContentSizeUpdatePending = false;
+		ApplyPreferredContentSize(onlyIfUsableSizeChanged: false);
+	}
 
+	void ApplyPreferredContentSize(bool onlyIfUsableSizeChanged)
+	{
 		if (viewController is not PopoverViewController popoverViewController
 			|| popoverViewController.PopoverPresentationController is not UIPopoverPresentationController presentationController
 			|| popoverReference?.TryGetTarget(out var popover) is not true
@@ -304,6 +313,12 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 		var side = GetSide(presentationController.ArrowDirection) ?? currentLayout.Side;
 		var usableBounds = GetUsableBounds(platformWindow, presentationController);
+		if (onlyIfUsableSizeChanged && usableBounds.Size == lastMeasuredUsableSize)
+		{
+			return;
+		}
+
+		lastMeasuredUsableSize = usableBounds.Size;
 		var contentSize = ((IView)popover).Measure(usableBounds.Width, usableBounds.Height);
 		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(side, GetVisibleAnchorRect(anchorView, platformWindow), contentSize, usableBounds, arrow);
 		CurrentLayout = layout;

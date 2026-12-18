@@ -34,6 +34,7 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 	ViewTreeObserver? observer;
 	Microsoft.Maui.Graphics.Size contentSize;
 	bool isMeasureInvalidated = true;
+	Microsoft.Maui.Graphics.Size lastMeasuredUsableSize;
 	bool isLayoutUpdatePosted;
 	bool hasReportedAnchorUnavailable;
 	TaskCompletionSource? firstLayoutSource;
@@ -207,10 +208,12 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 			context.FromPixels(visibleRect.Width()),
 			context.FromPixels(visibleRect.Height()));
 
-		// Measuring on every layout pass would loop, because the layout pass of the anchor's window raises this method
-		if (isMeasureInvalidated)
+		// Measuring on every layout pass would loop, because the layout pass of the anchor's window raises this method. The usable size does not depend on
+		// the popover's own window, so measuring again when it changes, after a rotation or in split screen, can't loop: wrapped text measured at the old width would be cut.
+		if (isMeasureInvalidated || usableBounds.Size != lastMeasuredUsableSize)
 		{
 			contentSize = ((IView)request.Popover).Measure(usableBounds.Width, usableBounds.Height);
+			lastMeasuredUsableSize = usableBounds.Size;
 			isMeasureInvalidated = false;
 		}
 
