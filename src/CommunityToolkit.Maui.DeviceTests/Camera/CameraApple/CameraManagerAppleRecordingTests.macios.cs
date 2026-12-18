@@ -482,7 +482,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 
 			var stop = recording.Scope.Manager.StopVideoRecording(CancellationToken.None);
 			Assert.False(stop.IsCompleted);
-			recording.Movies.Finish(Assert.Single(recording.Movies.Recordings));
+			AppleMovieRecordingStub.Finish(Assert.Single(recording.Movies.Recordings));
 			var result = await stop.WaitAsync(TimeSpan.FromSeconds(5));
 
 			Assert.Same(destination, result);
@@ -547,7 +547,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			var stop = recording.Scope.Manager.StopVideoRecording(CancellationToken.None);
 			Assert.False(stop.IsCompleted);
 
-			recording.Movies.Finish(Assert.Single(recording.Movies.Recordings), CreateUnfinishedRecordingError());
+			AppleMovieRecordingStub.Finish(Assert.Single(recording.Movies.Recordings), CreateUnfinishedRecordingError());
 
 			var exception = await Assert.ThrowsAsync<CameraException>(() => stop.WaitAsync(TimeSpan.FromSeconds(5)));
 			Assert.Contains("The recording could not be completed.", exception.Message);
@@ -570,7 +570,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			var movieFile = recording.Scope.Access.VideoRecordingFileName ?? throw new InvalidOperationException("No recording file.");
 			Assert.True(File.Exists(movieFile));
 
-			recording.Movies.Finish(Assert.Single(recording.Movies.Recordings), CreateInterruptedRecordingError());
+			AppleMovieRecordingStub.Finish(Assert.Single(recording.Movies.Recordings), CreateInterruptedRecordingError());
 
 			var result = await recording.Scope.Manager.StopVideoRecording(CancellationToken.None);
 
@@ -606,7 +606,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 				_ => CreateRecordingError(recordingSuccessfullyFinished: true)
 			};
 
-			recording.Movies.Finish(Assert.Single(recording.Movies.Recordings), error);
+			AppleMovieRecordingStub.Finish(Assert.Single(recording.Movies.Recordings), error);
 
 			var exception = await Assert.ThrowsAsync<CameraException>(() => recording.Scope.Manager.StopVideoRecording(CancellationToken.None));
 
@@ -623,7 +623,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 		await RunAsync(async recording =>
 		{
 			await recording.Scope.Manager.StartVideoRecording(new MemoryStream(), CancellationToken.None).WaitAsync(startTimeout);
-			recording.Movies.Finish(Assert.Single(recording.Movies.Recordings), CreateUnfinishedRecordingError());
+			AppleMovieRecordingStub.Finish(Assert.Single(recording.Movies.Recordings), CreateUnfinishedRecordingError());
 			await Assert.ThrowsAsync<CameraException>(() => recording.Scope.Manager.StopVideoRecording(CancellationToken.None));
 			using var destination = new MemoryStream();
 
@@ -781,7 +781,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			Assert.False(secondStart.IsCompleted, "StartVideoRecording did not wait for the StopVideoRecording that waits for AVFoundation.");
 			Assert.True(File.Exists(firstRecording.FilePath), "The movie of the recording that the stop ends was deleted.");
 
-			recording.Movies.Finish(firstRecording);
+			AppleMovieRecordingStub.Finish(firstRecording);
 
 			Assert.Same(first, await firstStop.WaitAsync(TimeSpan.FromSeconds(5)));
 			AotSafeAssert.SequenceEqual(recording.Movies.MovieBytes, first.ToArray());
@@ -1060,7 +1060,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			Assert.False(firstStart.IsCompleted);
 			Assert.False(secondStart.IsCompleted);
 
-			recording.Movies.Start(firstRecording);
+			AppleMovieRecordingStub.Start(firstRecording);
 			await firstStart.WaitAsync(startTimeout);
 			await secondStart.WaitAsync(startTimeout);
 
@@ -1087,7 +1087,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			Assert.False(firstStart.IsCompleted);
 			Assert.False(secondStart.IsCompleted, "The second StartVideoRecording completed before AVFoundation started the recording of the first one.");
 
-			recording.Movies.Start(firstRecording);
+			AppleMovieRecordingStub.Start(firstRecording);
 			await Task.WhenAll(firstStart, secondStart).WaitAsync(startTimeout);
 
 			Assert.Single(recording.Movies.Recordings);
@@ -1110,7 +1110,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			Assert.False(stop.IsCompleted, "StopVideoRecording did not wait for the start of the recording.");
 			Assert.Equal(0, movie.StopCount);
 
-			recording.Movies.Start(movie);
+			AppleMovieRecordingStub.Start(movie);
 			await start.WaitAsync(startTimeout);
 
 			Assert.Same(destination, await stop.WaitAsync(startTimeout));
@@ -1158,7 +1158,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => recording.Scope.Manager.StopVideoRecording(cancellationTokenSource.Token));
 			Assert.Equal(0, movie.StopCount);
 
-			recording.Movies.Start(movie);
+			AppleMovieRecordingStub.Start(movie);
 			await start.WaitAsync(startTimeout);
 			Assert.Same(destination, await recording.Scope.Manager.StopVideoRecording(CancellationToken.None).WaitAsync(startTimeout));
 			AotSafeAssert.SequenceEqual(recording.Movies.MovieBytes, destination.ToArray());
@@ -1189,7 +1189,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			var start = recording.Scope.Manager.StartVideoRecording(destination, CancellationToken.None);
 			var movie = Assert.Single(recording.Movies.Recordings);
 
-			recording.Movies.Finish(movie);
+			AppleMovieRecordingStub.Finish(movie);
 
 			var exception = await Assert.ThrowsAsync<CameraException>(() => start.WaitAsync(startTimeout));
 			Assert.Equal("Video recording finished before it started.", exception.Message);

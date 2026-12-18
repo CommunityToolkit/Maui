@@ -34,6 +34,8 @@ When a feature needs a newer OS version than the library's minimum for that plat
 * Never use the empty property pattern `is { }` to check for a non-null value, also not nested (`{ Parent: { } parent }`). Use a type pattern with the expression's exact type (`someColor is Color color`; for `Size?`, `is Size size`), or `is not null` when nothing is bound. Full rules: [.github/instructions/codestyle.instructions.md](.github/instructions/codestyle.instructions.md).
 * Await every `Task` and `ValueTask`, so that no task can fault without anyone knowing. Never discard one (`_ = Task.Run(...)`) or pass an `async` lambda where an `Action` is expected. Returning a task, or keeping it in a local and awaiting it later, is fine; from code that can't await, use `SafeFireAndForget`, in library code with a handler that takes `Exception`. Full rules, with the few exceptions: [CONTRIBUTING.md](CONTRIBUTING.md#await-every-task-and-valuetask).
 * Keep view hierarchies flat. Never add a layout or `ContentView` level only to wrap a view, for example to clip, animate or pad it: every level adds its own measure and arrange to each layout pass, which costs most in lists. Use the view or layout that is already there (its own properties, Grid rows, a custom `ILayoutManager`). Full rules: [CONTRIBUTING.md](CONTRIBUTING.md#keep-view-hierarchies-flat).
+* Comments say why, never what. Name things well, or extract a method, instead.
+* Use `Ordinal` or `Invariant` casing, comparison and formatting for machine strings, and test Turkish (`tr-TR`). Full rules: [.github/instructions/culture.instructions.md](.github/instructions/culture.instructions.md).
 
 ## Realistic scenarios
 
@@ -49,7 +51,17 @@ When a feature needs a newer OS version than the library's minimum for that plat
 
 ## Pull requests
 
-* The PR title becomes the squash-merge commit message and the PR's line in the release notes. It must say what the PR actually changes, starting with a verb (`Find the Windows System Media Session Reliably in the Device Tests`), not repeat the bug report. When a PR's scope changes, update its title and description with it. When you review a PR, flag a title that doesn't describe the diff. Full rules: [CONTRIBUTING.md](CONTRIBUTING.md#pr-titles-say-what-the-pr-does).
+* **Title.** The PR title becomes the squash-merge commit message and the PR's line in the release notes. It must say what the PR actually changes, starting with a verb (`Find the Windows System Media Session Reliably in the Device Tests`), not repeat the bug report. When a PR's scope changes, update its title and description with it. When you review a PR, flag a title that doesn't describe the diff. Full rules: [CONTRIBUTING.md](CONTRIBUTING.md#pr-titles-say-what-the-pr-does).
+* **Linked issues.** Scan the open issues and list every one the PR fixes as a `- Fixes #N` line in the PR template's issue section, so GitHub closes it on merge. A partial fix gets `Related to #N`, with no closing keyword.
+* **Documentation.** Every PR that changes public API or behavior gets a PR in [MicrosoftDocs/CommunityToolkit](https://github.com/MicrosoftDocs/CommunityToolkit) (pages under `docs/maui/`), opened as a draft and kept draft until the release ships. Check the PR template's documentation line and link the docs PR. Update the docs PR when the API changes. Docs: https://learn.microsoft.com/dotnet/communitytoolkit/maui/
+* **Breaking changes.** A PR that changes public API or behavior in a way that can break existing apps gets the `breaking change` label and a "Breaking changes and release notes" section in its body that says what breaks and how to migrate. It ships only in a new major version of the library.
+* **`[Obsolete]`.** An obsolete API names its replacement and says in the `[Obsolete]` message that it will be removed in the next .NET major release. Obsolete APIs are removed only in the .NET major upgrade, with their tests, sample usage and docs mentions, and listed under breaking changes. Never in a minor or patch release.
+
+## Proposals
+
+* A new feature or API change starts as a Discussion; once it's approved, open a Proposal issue with the form `.github/ISSUE_TEMPLATE/open-a-new-feature-proposal.yml`. Use its exact field headings, in order, and meet every required field and checkbox. The form sets the `new` and `proposal` labels and adds the issue to the [CommunityToolkit project 12](https://github.com/orgs/CommunityToolkit/projects/12); check both.
+* Blank issues are off. `gh issue create` skips the form, so a CLI-filed issue must still use the form's exact field headings in order, pass the form's labels (`--label new,proposal`), start the title with `[Proposal] `, and be added to project 12 (`gh project item-add 12 --owner CommunityToolkit --url <issue>`). Bugs use `bug_report_template.yml`.
+* Open a PR only after the Proposal is championed and approved (README, Submitting a New Feature). Link the Proposal with `Fixes #N`.
 
 ## Releases
 
