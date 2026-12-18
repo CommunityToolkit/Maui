@@ -11,7 +11,7 @@ public partial class PopoverTests : PopupWindowHostTestBase
 {
 	const int nativeStateTimeout = 5000;
 	const int scenarioTimeout = 30000;
-	const string macCatalystPopoverPositionSkipReason = "Mac Catalyst shows a popover in its own NSPopover window (WWDC20 session 10143), and UIKit gives no position for that window relative to the anchor's window.";
+	const string macCatalystPopoverPositionSkipReason = "Mac Catalyst shows a popover in its own NSPopover window (WWDC20 session 10143), and UIKit's window conversion leaves its frame in that window's coordinates, so it can't be compared with the anchor.";
 
 	[Fact]
 	public Task ShowAsyncShowsTheNativePopoverAndCloseAsyncHidesIt() => RunWithAnchorAsync(async (_, anchor) =>
@@ -404,10 +404,12 @@ public partial class PopoverTests : PopupWindowHostTestBase
 	[InlineData(FlowDirection.LeftToRight, FlowDirection.RightToLeft, true, PopoverPlacement.Trailing)]
 	[InlineData(FlowDirection.LeftToRight, FlowDirection.LeftToRight, false, PopoverPlacement.Leading)]
 	[InlineData(FlowDirection.LeftToRight, FlowDirection.LeftToRight, false, PopoverPlacement.Trailing)]
-	public Task LeadingAndTrailingFollowTheReadingDirection(FlowDirection pageFlowDirection, FlowDirection anchorFlowDirection, bool isRightToLeft, PopoverPlacement placement) => RunWithAnchorAsync(async (_, anchor) =>
+	public async Task LeadingAndTrailingFollowTheReadingDirection(FlowDirection pageFlowDirection, FlowDirection anchorFlowDirection, bool isRightToLeft, PopoverPlacement placement)
 	{
 		Skip.If(OperatingSystem.IsMacCatalyst(), macCatalystPopoverPositionSkipReason);
 
+		await RunWithAnchorAsync(async (_, anchor) =>
+	{
 		// Arrange
 		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Red });
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
@@ -422,6 +424,7 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	}, pageFlowDirection: pageFlowDirection, anchorFlowDirection: anchorFlowDirection);
+	}
 
 	[Fact]
 	public Task ContentThatGrowsWhileOpenGrowsThePopover() => RunWithAnchorAsync(async (_, anchor) =>

@@ -12,7 +12,7 @@ public partial class PopoverTests
 
 	static bool IsNativePopoverShown(PopoverPresenter presenter) => presenter.ViewController?.PresentingViewController is not null;
 
-	// Mac Catalyst shows a popover in its own NSPopover window, which UIKit can't place relative to the anchor's window, so there only the size compares
+	// On Mac Catalyst the popover is in its own NSPopover window, and UIKit's window conversion doesn't map it into the anchor's window, so only its size is comparable there
 	static Rect GetNativePopoverBoundsInWindow(PopoverPresenter presenter)
 	{
 		var view = presenter.ViewController?.View ?? throw new InvalidOperationException("The native popover is not shown.");
@@ -85,7 +85,7 @@ public partial class PopoverTests
 		Assert.Equal(expectedArrowDirections, permittedArrowDirections);
 		if (placement is not PopoverPlacement.Default)
 		{
-			Skip.If(OperatingSystem.IsMacCatalyst(), "On Mac Catalyst, UIPopoverPresentationController.ArrowDirection stays Unknown while the NSPopover is shown.");
+			Skip.If(OperatingSystem.IsMacCatalyst(), "On Mac Catalyst, UIPopoverPresentationController.ArrowDirection reads Unknown once the popover has opened, so the arrow AppKit draws can't be checked.");
 			Assert.Equal(expectedArrowDirections, arrowDirection);
 		}
 	});
@@ -155,10 +155,12 @@ public partial class PopoverTests
 	[Theory]
 	[InlineData(PopoverPlacement.Top)]
 	[InlineData(PopoverPlacement.Bottom)]
-	public Task MeasureTheArrowLength(PopoverPlacement placement) => RunWithAnchorAsync(async (_, anchor) =>
+	public async Task MeasureTheArrowLength(PopoverPlacement placement)
 	{
 		Skip.If(OperatingSystem.IsMacCatalyst(), macCatalystPopoverPositionSkipReason);
 
+		await RunWithAnchorAsync(async (_, anchor) =>
+	{
 		// Arrange
 		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 60 });
 
@@ -174,4 +176,5 @@ public partial class PopoverTests
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	});
+	}
 }
