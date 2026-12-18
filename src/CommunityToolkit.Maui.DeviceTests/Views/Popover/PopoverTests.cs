@@ -4,7 +4,6 @@ using CommunityToolkit.Maui.Views;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-// The platform files host the page in a Window, say whether the native popover is shown and measure it.
 [Category(TestCategory.Popover)]
 [Collection(TestCollections.DisableParallelization)]
 public partial class PopoverTests : PopupWindowHostTestBase
@@ -254,7 +253,7 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		void ShowPopover() => showTaskSource.TrySetResult(popover.ShowAsync(anchorAddedLater));
 	});
 
-	// The test host of Android can't raise Loaded, so there the test runs at the native attach from which .NET MAUI raises Loaded in an app
+	// Android: see RunWhenThePlatformViewIsAttached
 	static void RunWhenLoaded(View view, Action handleLoaded)
 	{
 #if ANDROID
