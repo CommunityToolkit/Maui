@@ -1,5 +1,6 @@
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
+using WControl = Microsoft.UI.Xaml.Controls.Control;
 using WFlyout = Microsoft.UI.Xaml.Controls.Flyout;
 using WFlyoutPresenter = Microsoft.UI.Xaml.Controls.FlyoutPresenter;
 using WFlyoutPlacementMode = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode;
@@ -167,6 +168,10 @@ public partial class PopoverTests
 		&& bounds.Right <= windowBounds.Right + 1 && bounds.Bottom <= windowBounds.Bottom + 1;
 
 	static bool IsNativePopoverShown(PopoverPresenter presenter) => presenter.NativeFlyout?.IsOpen is true;
+
+	static bool IsNativeViewEnabled(Button button) => button.Handler?.PlatformView is WControl nativeControl
+		? nativeControl.IsEnabled
+		: throw new InvalidOperationException("The button has no native control to check.");
 
 	static object? GetNativePopover(PopoverPresenter presenter) => presenter.NativeFlyout;
 

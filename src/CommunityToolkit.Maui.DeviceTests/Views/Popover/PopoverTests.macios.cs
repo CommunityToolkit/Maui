@@ -12,6 +12,10 @@ public partial class PopoverTests
 
 	static bool IsNativePopoverShown(PopoverPresenter presenter) => presenter.ViewController?.PresentingViewController is not null;
 
+	static bool IsNativeViewEnabled(Button button) => button.Handler?.PlatformView is UIControl nativeControl
+		? nativeControl.Enabled
+		: throw new InvalidOperationException("The button has no native control to check.");
+
 	static object? GetNativePopover(PopoverPresenter presenter) => presenter.ViewController;
 
 	static bool IsShown(object nativePopover) => nativePopover is UIViewController { PresentingViewController: not null };

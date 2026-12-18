@@ -591,6 +591,10 @@ public partial class PopoverTests
 
 	static bool IsNativePopoverShown(PopoverPresenter presenter) => presenter.NativePopupWindow?.IsShowing is true;
 
+	static bool IsNativeViewEnabled(Button button) => button.Handler?.PlatformView is AView nativeView
+		? nativeView.Enabled
+		: throw new InvalidOperationException("The button has no native view to check.");
+
 	static object? GetNativePopover(PopoverPresenter presenter) => presenter.NativePopupWindow;
 
 	static bool IsShown(object nativePopover) => nativePopover is APopupWindow { IsShowing: true };
