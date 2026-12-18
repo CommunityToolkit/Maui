@@ -337,7 +337,9 @@ public partial class PopoverTests
 			var chrome = GetChrome(getPresenter());
 
 			// Assert
-			await AssertionExtensions.AssertEventually(() => DoesTheArrowTouchTheAnchorOnScreen(chrome, anchorView), nativeStateTimeout, message: "The arrow does not touch the anchor where the panned page draws it.");
+			Assert.True(
+				await AssertHelpers.Wait(() => DoesTheArrowTouchTheAnchorOnScreen(chrome, anchorView), nativeStateTimeout),
+				$"The arrow does not touch the anchor where the panned page draws it. {DescribeThePopoverAndTheAnchorOnScreen(chrome, anchorView)}");
 			Assert.True(GetLocationInWindow(rootView)[1] < 0, "The page stopped panning when the popover took the window focus, so the placement during a pan was not tested.");
 			Assert.True(GetLocationOnScreen(chrome)[1] + chrome.Height <= GetVisibleFrameBottom(anchorView) + 1, "The keyboard covers the popover.");
 
@@ -350,6 +352,9 @@ public partial class PopoverTests
 			{
 				await CloseWhenOpenAsync(popover);
 				await SoftKeyboardHelpers.HideAsync();
+
+				// The activity's window pans back in a 250 ms animation, and the next test's page starts in that window
+				await AssertHelpers.Wait(() => GetLocationInWindow(rootView)[1] is 0, nativeStateTimeout);
 			}
 			finally
 			{
@@ -391,7 +396,9 @@ public partial class PopoverTests
 
 			// Assert
 			Assert.Equal(shift, GetLocationInWindow(rootView)[1]);
-			await AssertionExtensions.AssertEventually(() => DoesTheArrowTouchTheAnchorOnScreen(chrome, anchorView), nativeStateTimeout, message: "The arrow does not touch the anchor where its shifted window content draws it.");
+			Assert.True(
+				await AssertHelpers.Wait(() => DoesTheArrowTouchTheAnchorOnScreen(chrome, anchorView), nativeStateTimeout),
+				$"The arrow does not touch the anchor where its shifted window content draws it. {DescribeThePopoverAndTheAnchorOnScreen(chrome, anchorView)}");
 
 			await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 			await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
@@ -544,6 +551,18 @@ public partial class PopoverTests
 		return Math.Abs(arrowTip - anchorEdge) <= 2 && Math.Abs(arrowCenter - anchorCenter) <= 2;
 	}
 
+	static string DescribeThePopoverAndTheAnchorOnScreen(PopoverChromeLayout chrome, AView anchorView)
+	{
+		var chromeLocation = GetLocationOnScreen(chrome);
+		var anchorLocation = GetLocationOnScreen(anchorView);
+		var pageLocationInWindow = GetLocationInWindow(anchorView.RootView ?? anchorView);
+		var arrowDescription = GetDrawnArrowCenter(chrome) is double drawnArrowCenter
+			? FormattableString.Invariant($"its arrow on the {chrome.ArrowSide} edge, centered {drawnArrowCenter} px from the window's left or top")
+			: "no drawn arrow";
+
+		return FormattableString.Invariant($"On screen, the popover window is at ({chromeLocation[0]}, {chromeLocation[1]}), {chrome.Width} x {chrome.Height} px, with {arrowDescription}. The anchor is at ({anchorLocation[0]}, {anchorLocation[1]}), {anchorView.Width} x {anchorView.Height} px. The page is drawn {pageLocationInWindow[1]} px from its window's top.");
+	}
+
 	// A failed assertion leaves the popover open, and the keyboard can only be hidden from the activity's window once the popover is gone
 	static async Task CloseWhenOpenAsync(Popover popover)
 	{
@@ -614,7 +633,8 @@ public partial class PopoverTests
 	{
 		SetupBuilder();
 		var entry = new Entry { Text = "Message", WidthRequest = 200, HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.End };
-		var anchor = new Button { Text = "+", WidthRequest = 60, HeightRequest = 40, HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.End };
+		// Off the window edge, because the placement points the arrow at the part of the anchor inside the popover's 8 dp window margin
+		var anchor = new Button { Text = "+", WidthRequest = 60, HeightRequest = 40, Margin = new Thickness(0, 0, 16, 0), HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.End };
 		var page = new ContentPage { Padding = 0, Content = new Grid { Children = { entry, anchor } } };
 
 		return RunInPageAsync(page, () => WaitForStepAsync(scenario(entry, anchor), "the test", scenarioTimeout));
