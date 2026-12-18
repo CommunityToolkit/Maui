@@ -161,8 +161,7 @@ def _current_value_of(pinned: PinnedVersions, change: Mapping[str, Any]) -> Opti
         key = pin[len('env:'):]
         build = next((build for build in BUILDS if build.workload_set_key == key), None)
         if build is not None:
-            workload_set, xcode = pinned.shared_env.get(build.workload_set_key), pinned.shared_env.get(build.xcode_key)
-            return '%s with Xcode %s' % (workload_set.value, xcode.value) if workload_set is not None and xcode is not None else None
+            return '%s with Xcode %s' % (pinned.shared_env[build.workload_set_key].value, pinned.shared_env[build.xcode_key].value)
         value = pinned.shared_env.get(key)
         return value.value if value is not None else None
     android_pin = bump_pull_request.parse_android_pin(pin)

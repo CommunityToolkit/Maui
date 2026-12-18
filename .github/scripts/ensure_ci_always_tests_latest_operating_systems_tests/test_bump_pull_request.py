@@ -348,7 +348,7 @@ class RebuildChangeTests(unittest.TestCase):
         self.assertEqual((rebuilt.line, rebuilt.new), (27, '11.0.101.2 with Xcode 27.3'))
 
     def test_a_pair_is_dropped_when_main_changed_either_old_value(self) -> None:
-        for old in ('11.0.99 with Xcode 27.2', '11.0.100 with Xcode 27.1'):
+        for old in ('11.0.100.1 with Xcode 27.2', '11.0.100 with Xcode 27.1'):
             with self.subTest(old):
                 # Act & Assert
                 self.assertIsNone(module.rebuild_change(self.pinned, self.pair_change(old=old)))

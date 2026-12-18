@@ -92,7 +92,7 @@ def _shared_env_line_problem(base_line: str, head_line: str) -> Optional[str]:
 
 def _is_preview_workload_set_line(line: str) -> bool:
     key, _, value = line.partition('=')
-    return key in WORKLOAD_SET_KEYS and _WORKLOAD_SET_LINE.match(line) is None and value != ''
+    return key in WORKLOAD_SET_KEYS and ('-preview.' in value or '-rc.' in value)
 
 
 def _env_values(text: str) -> Dict[str, str]:

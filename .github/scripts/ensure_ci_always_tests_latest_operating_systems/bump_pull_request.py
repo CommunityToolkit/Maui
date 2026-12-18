@@ -208,7 +208,7 @@ def _rebuild_workload_set_and_xcode(pinned: PinnedVersions, change: Dict[str, An
         return None
     current_set = pinned.shared_env[build.workload_set_key]
     current_xcode = pinned.shared_env[build.xcode_key]
-    if (current_set.value, current_xcode.value) != parse_workload_set_with_xcode(old or ''):
+    if (current_set.value, current_xcode.value) != parse_workload_set_with_xcode(old):
         return None
     new_set, new_xcode = parse_workload_set_with_xcode(new)
     return _carried(change, current_set.line, old, new, [], pin,

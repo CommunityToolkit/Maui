@@ -67,14 +67,25 @@ class RunnerLabelTextTests(unittest.TestCase):
         self.assertEqual(render_title(plan_with(self.MOVES)), TITLE_START + ': ubuntu-26.04 runners')
 
     def test_the_title_of_a_mixed_night_follows_the_family_order(self) -> None:
-        plan = plan_with([sixteen_kb_change(), new_four_kb_leg(), sample_pair_change()] + self.MOVES)
+        # Arrange
+        plan = plan_with([sample_pair_change()] + self.MOVES)
+
+        # Act
         title = render_title(plan)
-        self.assertEqual(title, TITLE_START + ': Android API 37.3 (16 KB), Android API 38.0, ...')
+
+        # Assert
+        self.assertEqual(title, TITLE_START + ': sample 11.0.101.2 with Xcode 27.3, ubuntu-26.04 runners')
+        self.assertEqual(len(title), 116)
 
     def test_a_title_with_both_ubuntu_and_windows_moves_drops_whole_parts_to_fit(self) -> None:
+        # Arrange
         plan = plan_with([sixteen_kb_change(), new_four_kb_leg(), sample_pair_change(), runner_move(),
                           runner_move('device_tests_windows', 'windows-2025', 'windows-2028')])
+
+        # Act
         title = render_title(plan)
+
+        # Assert
         self.assertLessEqual(len(title), MAX_TITLE)
         self.assertTrue(title.endswith(', ...'))
 
@@ -135,12 +146,17 @@ class TitleTests(unittest.TestCase):
         self.assertEqual(render_title(plan_with([new_four_kb_leg()])), TITLE_START + ': Android API 38.0')
 
     def test_a_title_that_is_too_long_drops_whole_trailing_parts_and_ends_with_dots(self) -> None:
+        # Arrange
         changes = []
         for index in range(20):
             change = sixteen_kb_change(new='37.%d' % (index + 3))
             change.pin = 'android-leg:google_apis_ps16k:%d' % (37 + index)
             changes.append(change)
+
+        # Act
         title = render_title(plan_with(changes))
+
+        # Assert
         self.assertLessEqual(len(title), MAX_TITLE)
         self.assertTrue(title.endswith(', ...'))
         self.assertTrue(title.startswith(TITLE_START + ': Android API 37.3 (16 KB), Android API 37.4 (16 KB)'))

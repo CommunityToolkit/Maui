@@ -189,8 +189,7 @@ class EachKindChangesOnlyTheIntendedLinesTests(unittest.TestCase):
         # Arrange
         texts = repo_texts()
         xcode_line_number = texts[SHARED_ENV].split('\n').index('CommunityToolkitLibrary_Xcode_Version=27.2') + 1
-        xcode_only = change('set-xcode-version', SHARED_ENV, xcode_line_number, '27.2', '27.3',
-                            pin='env:CommunityToolkitLibrary_Xcode_Version')
+        xcode_only = change('replace-api-level', SHARED_ENV, xcode_line_number, '27.2', '27.3')
 
         # Act & Assert
         with self.assertRaisesRegex(ValueError, 'line %d is replaced by two changes' % xcode_line_number):
@@ -199,8 +198,7 @@ class EachKindChangesOnlyTheIntendedLinesTests(unittest.TestCase):
     def test_a_pair_change_is_refused_when_another_change_replaces_its_set_line(self) -> None:
         # Arrange
         texts = repo_texts()
-        same_line = change('set-xcode-version', SHARED_ENV, 22, '11.0.100', '11.0.100.1',
-                           pin='env:CommunityToolkitLibrary_Xcode_Version')
+        same_line = change('replace-api-level', SHARED_ENV, 22, '11.0.100', '11.0.100.1')
 
         # Act & Assert
         with self.assertRaisesRegex(ValueError, 'line 22 is replaced by two changes'):
