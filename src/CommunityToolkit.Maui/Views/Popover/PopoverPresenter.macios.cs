@@ -31,8 +31,6 @@ sealed class PopoverPresenter : IPopoverPresenter
 	bool didReportAnchorUnavailable;
 	bool isAnchorCheckPending;
 	Size lastMeasuredUsableSize;
-	PopoverPlacement placement;
-	bool isRightToLeft;
 
 	internal UIViewController? ViewController => viewController;
 
@@ -66,7 +64,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 	public async Task ShowAsync(PopoverPresentationRequest request)
 	{
-		var (popover, anchor, options, isAnchorRightToLeft, handleNativePopoverClosed, handleAnchorUnavailable) = request;
+		var (popover, anchor, options, isRightToLeft, handleNativePopoverClosed, handleAnchorUnavailable) = request;
 
 		var mauiContext = anchor.Handler?.MauiContext ?? throw new InvalidOperationException("The anchor has no handler.");
 		if (anchor.Handler?.PlatformView is not UIView anchorView || anchorView.Window is not UIWindow platformWindow)
@@ -107,10 +105,8 @@ sealed class PopoverPresenter : IPopoverPresenter
 		var usableBounds = GetUsableBounds(platformWindow, presentationController);
 		var contentSize = ((IView)popover).Measure(usableBounds.Width, usableBounds.Height);
 		lastMeasuredUsableSize = usableBounds.Size;
-		var layout = PopoverPlacementCalculator.CalculateLayout(GetVisibleAnchorRect(anchorView, platformWindow), contentSize, usableBounds, options.Placement, isAnchorRightToLeft, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(GetVisibleAnchorRect(anchorView, platformWindow), contentSize, usableBounds, options.Placement, isRightToLeft, arrow);
 
-		placement = options.Placement;
-		isRightToLeft = isAnchorRightToLeft;
 		CurrentLayout = layout;
 		popoverViewController.PreferredContentSize = new CGSize(layout.Bounds.Width, layout.Bounds.Height);
 
@@ -187,36 +183,31 @@ sealed class PopoverPresenter : IPopoverPresenter
 	}
 
 	// UIKit drops a presentation that starts while another presentation or dismissal animates ("Attempt to present ... while a presentation is in progress"),
-	// for example when the Loaded event of the anchor runs during an animated PushModalAsync. .NET MAUI's alerts wait the same way (dotnet/maui#41192)
-	static Task WaitForRunningTransitionAsync(UIView anchorView, UIWindow platformWindow)
+	// and on Mac Catalyst a popover shown during an animated PushAsync opens while the page still slides in. .NET MAUI's alerts wait the same way (dotnet/maui#41192)
+	static async Task WaitForRunningTransitionAsync(UIView anchorView, UIWindow platformWindow)
 	{
-		var coordinator = GetRunningTransitionCoordinator(anchorView, platformWindow);
+		// The wrapper retains the coordinator; its last release must come from the main thread, not the finalizer thread (dotnet/macios#27420)
+		using var coordinator = GetRunningTransitionCoordinator(anchorView, platformWindow);
 		if (coordinator is null)
 		{
-			return Task.CompletedTask;
+			return;
 		}
 
-		return WaitForTransitionAsync(completion =>
-		{
-			// UIKit can call the completion even when it doesn't queue the animation; the second call does nothing
-			if (!coordinator.AnimateAlongsideTransition(static _ => { }, _ => completion()))
-			{
-				completion();
-			}
-		}, "page transition");
+		var transitionEndedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		// Once the transition animates, for example when the anchor's Loaded event comes after the push started, UIKit refuses to queue the
+		// animation but can still call the completion when the transition ends (Apple's animate(alongsideTransition:completion:)); what is left of the transition is then at most its duration
+		var timeout = coordinator.AnimateAlongsideTransition(static _ => { }, _ => transitionEndedSource.TrySetResult())
+			? transitionTimeout
+			: TimeSpan.FromSeconds(Math.Min(coordinator.TransitionDuration, transitionTimeout.TotalSeconds));
+
+		await WaitForTransitionEndAsync(transitionEndedSource.Task, timeout, "page transition");
 	}
 
-	// The anchor's view controller also covers a page that is still sliding in after PushAsync: UIKit checks its ancestors, up to the navigation controller
-	static IUIViewControllerTransitionCoordinator? GetRunningTransitionCoordinator(UIView anchorView, UIWindow platformWindow)
-	{
-		var topmostCoordinator = GetTopmostViewController(platformWindow).GetTransitionCoordinator();
-		if (topmostCoordinator is not null)
-		{
-			return topmostCoordinator;
-		}
-
-		return GetViewControllerOf(anchorView)?.GetTransitionCoordinator();
-	}
+	// The anchor's own page transition first: UIKit also checks the ancestors of its view controller, up to the navigation controller and, on Mac Catalyst,
+	// .NET MAUI's WindowViewController around the page. The topmost view controller covers a presentation that isn't one of those ancestors
+	static IUIViewControllerTransitionCoordinator? GetRunningTransitionCoordinator(UIView anchorView, UIWindow platformWindow) =>
+		GetViewControllerOf(anchorView)?.GetTransitionCoordinator() ?? GetTopmostViewController(platformWindow).GetTransitionCoordinator();
 
 	static UIViewController? GetViewControllerOf(UIView view)
 	{
@@ -235,14 +226,18 @@ sealed class PopoverPresenter : IPopoverPresenter
 	{
 		var transitionCompletedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		startTransition(() => transitionCompletedSource.TrySetResult());
+		await WaitForTransitionEndAsync(transitionCompletedSource.Task, transitionTimeout, transitionName);
+	}
 
+	static async Task WaitForTransitionEndAsync(Task transitionEndedTask, TimeSpan timeout, string transitionName)
+	{
 		try
 		{
-			await transitionCompletedSource.Task.WaitAsync(transitionTimeout);
+			await transitionEndedTask.WaitAsync(timeout);
 		}
 		catch (TimeoutException)
 		{
-			Trace.WriteLine($"UIKit did not complete the {transitionName} of the popover in {transitionTimeout.TotalSeconds} s.");
+			Trace.WriteLine($"UIKit did not report the end of the {transitionName} in {timeout.TotalSeconds} s.");
 		}
 	}
 
@@ -366,6 +361,8 @@ sealed class PopoverPresenter : IPopoverPresenter
 			return;
 		}
 
+		// UIKit keeps an open popover on the side it opened on, even with UIPopoverArrowDirection.Any and room on another side, so it shrinks to the room left on that side
+		var side = GetSide(presentationController.ArrowDirection) ?? currentLayout.Side;
 		var usableBounds = GetUsableBounds(platformWindow, presentationController);
 		if (onlyIfUsableSizeChanged && usableBounds.Size == lastMeasuredUsableSize)
 		{
@@ -374,29 +371,13 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 		lastMeasuredUsableSize = usableBounds.Size;
 		var contentSize = ((IView)popover).Measure(usableBounds.Width, usableBounds.Height);
-		var anchorBounds = GetVisibleAnchorRect(anchorView, platformWindow);
-
-		// With Default, UIKit picks the side. Any other placement is a preference again, as on Android, so a rotation, a resized window or grown content can move the popover to a side with room
-		var layout = placement is PopoverPlacement.Default
-			? PopoverPlacementCalculator.CalculateLayoutOnSide(GetSide(presentationController.ArrowDirection) ?? currentLayout.Side, anchorBounds, contentSize, usableBounds, arrow)
-			: PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, placement, isRightToLeft, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(side, GetVisibleAnchorRect(anchorView, platformWindow), contentSize, usableBounds, arrow);
 		CurrentLayout = layout;
-
-		var hasSideChanged = placement is not PopoverPlacement.Default && layout.Side != currentLayout.Side;
-		if (hasSideChanged)
-		{
-			presentationController.PermittedArrowDirections = GetArrowDirection(layout.Side);
-		}
 
 		var currentSize = popoverViewController.PreferredContentSize;
 		if (Math.Abs(currentSize.Width - layout.Bounds.Width) > minimumPreferredContentSizeChange || Math.Abs(currentSize.Height - layout.Bounds.Height) > minimumPreferredContentSizeChange)
 		{
 			popoverViewController.PreferredContentSize = new CGSize(layout.Bounds.Width, layout.Bounds.Height);
-		}
-		else if (hasSideChanged)
-		{
-			// UIKit reads PermittedArrowDirections when it lays out the popover, and an unchanged PreferredContentSize doesn't lay it out
-			presentationController.ContainerView?.SetNeedsLayout();
 		}
 	}
 

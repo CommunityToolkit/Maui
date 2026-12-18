@@ -12,6 +12,7 @@ public sealed record PopoverOptions
 	/// </summary>
 	/// <remarks>
 	/// It is a preference: when that side has no room, the popover uses another side, and when no side has room, the side where most of the popover fits, shrunk to fit.
+	/// While the popover is open, Android moves it to another side when its side runs out of room. On iOS and Mac Catalyst it stays on the side it opened on and shrinks to the room left there, as UIKit's own popovers do.
 	/// Use a ScrollView for content that can be larger than the window.
 	/// The default value is <see cref="PopoverPlacement.Default"/>.
 	/// </remarks>

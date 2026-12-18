@@ -3,7 +3,6 @@ using CommunityToolkit.Maui.Views;
 using CoreGraphics;
 using Microsoft.Maui.Platform;
 using UIKit;
-using Xunit.Sdk;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -56,7 +55,65 @@ public partial class PopoverTests
 		return null;
 	}
 
-	static bool IsATransitionRunning(View anchor) => GetViewControllerOf(anchor)?.GetTransitionCoordinator() is not null;
+	// The wrapper retains the coordinator; its last release must come from the main thread, not the finalizer thread (dotnet/macios#27420)
+	static bool IsATransitionRunning(View anchor)
+	{
+		using var coordinator = GetViewControllerOf(anchor)?.GetTransitionCoordinator();
+		return coordinator is not null;
+	}
+
+	// On Mac Catalyst the root view controller is .NET MAUI's WindowViewController around the page, so it is an ancestor of the anchor's view controller
+	static string DescribeRunningTransitions(View anchor) =>
+		$"the anchor's view controller reports {DescribeRunningTransition(GetViewControllerOf(anchor))} and the root view controller reports {DescribeRunningTransition((anchor.Handler?.PlatformView as UIView)?.Window?.RootViewController)}";
+
+	static string DescribeRunningTransition(UIViewController? viewController)
+	{
+		using var coordinator = viewController?.GetTransitionCoordinator();
+		return coordinator is null ? "no transition" : $"the transition 0x{(nint)coordinator.Handle:x}";
+	}
+
+	sealed class PageTransitionRecorder
+	{
+		IUIViewControllerTransitionCoordinator? transitionOfLoaded;
+		bool hasTransitionOfLoadedEnded;
+		string reportWhenLoaded = "Loaded was not raised.";
+		string reportWhenOpened = "Opened was not raised.";
+
+		public bool WasTransitionRunningWhenLoaded { get; private set; }
+
+		public bool WasTransitionRunningWhenOpened { get; private set; }
+
+		public string Report => $"{reportWhenLoaded} {reportWhenOpened}";
+
+		public void RecordLoaded(View anchor)
+		{
+			var transitions = DescribeRunningTransitions(anchor);
+			transitionOfLoaded = GetViewControllerOf(anchor)?.GetTransitionCoordinator();
+			WasTransitionRunningWhenLoaded = transitionOfLoaded is not null;
+
+			// UIKit can call the completion after the transition ends even when it refuses to queue the animation
+			var didUIKitQueueAnimation = transitionOfLoaded?.AnimateAlongsideTransition(static _ => { }, _ => hasTransitionOfLoadedEnded = true) ?? false;
+			reportWhenLoaded = WasTransitionRunningWhenLoaded
+				? $"When Loaded was raised, {transitions}, and UIKit {(didUIKitQueueAnimation ? "queued" : "refused to queue")} an animation alongside the anchor's transition."
+				: $"When Loaded was raised, {transitions}.";
+		}
+
+		public void RecordOpened(View anchor)
+		{
+			WasTransitionRunningWhenOpened = IsATransitionRunning(anchor);
+			var transitions = DescribeRunningTransitions(anchor);
+			reportWhenOpened = WasTransitionRunningWhenLoaded
+				? $"When Opened was raised, {transitions}, and UIKit had {(hasTransitionOfLoadedEnded ? "" : "not ")}reported the end of the anchor's transition of Loaded."
+				: $"When Opened was raised, {transitions}.";
+		}
+
+		// Until this runs, the wrapper keeps the coordinator of Loaded alive, so no later transition reuses its address in the report
+		public void ReleaseTransitionOfLoaded()
+		{
+			transitionOfLoaded?.Dispose();
+			transitionOfLoaded = null;
+		}
+	}
 
 	// The presenter's rule: the safe area of the window, inset by the margins of the presentation controller
 	static Rect GetUsableBoundsInWindow(View anchor, UIPopoverPresentationController presentationController)
@@ -79,19 +136,6 @@ public partial class PopoverTests
 		var targetRect = presentationController.SourceRect;
 		var sourceView = presentationController.SourceView ?? throw new InvalidOperationException("The popover has no source view.");
 		popoverDelegate.WillRepositionPopover(presentationController, ref targetRect, ref sourceView);
-	}
-
-	static async Task<bool> IsEventuallyTrueAsync(Func<bool> condition)
-	{
-		try
-		{
-			await AssertionExtensions.AssertEventually(condition, nativeStateTimeout, message: "The condition did not become true.");
-			return true;
-		}
-		catch (XunitException)
-		{
-			return false;
-		}
 	}
 
 	static async Task ClosePopoverAsync(Popover popover, Task showTask)
@@ -244,42 +288,48 @@ public partial class PopoverTests
 		var modalPage = new ContentPage { Padding = 0, Content = new Grid { Children = { anchor } } };
 		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
 		var showTaskSource = new TaskCompletionSource<Task<IPopoverResult>>(TaskCreationOptions.RunContinuationsAsynchronously);
-		var wasTransitionRunningWhenLoaded = false;
-		var wasTransitionRunningWhenOpened = false;
+		var transitionRecorder = new PageTransitionRecorder();
 		anchor.Loaded += OnAnchorLoaded;
-		popover.Opened += (_, _) => wasTransitionRunningWhenOpened = IsATransitionRunning(anchor);
+		popover.Opened += (_, _) => transitionRecorder.RecordOpened(anchor);
 
 		// Act
 		await RunInMauiWindowAsync(rootPage, isPagePresentedModally: false, rootPage, host => WaitForStepAsync(RunScenarioAsync(host), "the test", scenarioTimeout));
 
 		// Assert
-		Assert.False(wasTransitionRunningWhenOpened);
-		Skip.If(!wasTransitionRunningWhenLoaded, ".NET MAUI raised Loaded after the animation of the modal page, so this run didn't show the popover during a transition.");
+		Assert.False(transitionRecorder.WasTransitionRunningWhenOpened, $"The popover opened during a page transition. {transitionRecorder.Report}");
+		Skip.If(!transitionRecorder.WasTransitionRunningWhenLoaded, $".NET MAUI raised Loaded after the animation of the modal page, so this run didn't show the popover during a transition. {transitionRecorder.Report}");
 
 		async Task RunScenarioAsync(HostedMauiWindow host)
 		{
-			Task? pushTask = null;
-			var showTask = await ShowAndWaitUntilOpenedAsync(popover, () =>
+			try
 			{
-				pushTask = host.Window.Navigation.PushModalAsync(modalPage, true);
-				return showTaskSource.Task.Unwrap();
-			});
+				Task? pushTask = null;
+				var showTask = await ShowAndWaitUntilOpenedAsync(popover, () =>
+				{
+					pushTask = host.Window.Navigation.PushModalAsync(modalPage, true);
+					return showTaskSource.Task.Unwrap();
+				});
 
-			var presenter = getPresenter();
-			await AssertNativePopoverIsShownAsync(presenter, true);
-			var presentingViewController = presenter.ViewController?.PresentingViewController;
-			Assert.Same(host.PlatformWindow.RootViewController?.PresentedViewController, presentingViewController);
+				var presenter = getPresenter();
+				await AssertNativePopoverIsShownAsync(presenter, true);
+				var presentingViewController = presenter.ViewController?.PresentingViewController;
+				Assert.Same(host.PlatformWindow.RootViewController?.PresentedViewController, presentingViewController);
 
-			await ClosePopoverAsync(popover, showTask);
-			await WaitForStepAsync(pushTask ?? throw new InvalidOperationException("The modal page was never pushed."), "PushModalAsync");
-			await WaitForStepAsync(host.Window.Navigation.PopModalAsync(false), "PopModalAsync");
-			modalPage.DisconnectHandlers();
+				await ClosePopoverAsync(popover, showTask);
+				await WaitForStepAsync(pushTask ?? throw new InvalidOperationException("The modal page was never pushed."), "PushModalAsync");
+				await WaitForStepAsync(host.Window.Navigation.PopModalAsync(false), "PopModalAsync");
+				modalPage.DisconnectHandlers();
+			}
+			finally
+			{
+				transitionRecorder.ReleaseTransitionOfLoaded();
+			}
 		}
 
 		void OnAnchorLoaded(object? sender, EventArgs e)
 		{
 			anchor.Loaded -= OnAnchorLoaded;
-			wasTransitionRunningWhenLoaded = IsATransitionRunning(anchor);
+			transitionRecorder.RecordLoaded(anchor);
 			showTaskSource.TrySetResult(popover.ShowAsync(anchor));
 		}
 	}
@@ -295,45 +345,51 @@ public partial class PopoverTests
 		var pushedPage = new ContentPage { Padding = 0, Content = new Grid { Children = { anchor } } };
 		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
 		var showTaskSource = new TaskCompletionSource<Task<IPopoverResult>>(TaskCreationOptions.RunContinuationsAsynchronously);
-		var wasTransitionRunningWhenLoaded = false;
-		var wasTransitionRunningWhenOpened = false;
+		var transitionRecorder = new PageTransitionRecorder();
 		anchor.Loaded += OnAnchorLoaded;
-		popover.Opened += (_, _) => wasTransitionRunningWhenOpened = IsATransitionRunning(anchor);
+		popover.Opened += (_, _) => transitionRecorder.RecordOpened(anchor);
 
 		// Act
 		await RunInMauiWindowAsync(navigationPage, isPagePresentedModally: false, rootPage, _ => WaitForStepAsync(RunScenarioAsync(), "the test", scenarioTimeout));
 
 		// Assert
-		Assert.False(wasTransitionRunningWhenOpened);
-		Skip.If(!wasTransitionRunningWhenLoaded, ".NET MAUI raised Loaded after the animation of the push, so this run didn't show the popover during a transition.");
+		Assert.False(transitionRecorder.WasTransitionRunningWhenOpened, $"The popover opened during a page transition. {transitionRecorder.Report}");
+		Skip.If(!transitionRecorder.WasTransitionRunningWhenLoaded, $".NET MAUI raised Loaded after the animation of the push, so this run didn't show the popover during a transition. {transitionRecorder.Report}");
 
 		async Task RunScenarioAsync()
 		{
-			Task? pushTask = null;
-			var showTask = await ShowAndWaitUntilOpenedAsync(popover, () =>
+			try
 			{
-				pushTask = navigationPage.PushAsync(pushedPage, true);
-				return showTaskSource.Task.Unwrap();
-			});
+				Task? pushTask = null;
+				var showTask = await ShowAndWaitUntilOpenedAsync(popover, () =>
+				{
+					pushTask = navigationPage.PushAsync(pushedPage, true);
+					return showTaskSource.Task.Unwrap();
+				});
 
-			await AssertNativePopoverIsShownAsync(getPresenter(), true);
+				await AssertNativePopoverIsShownAsync(getPresenter(), true);
 
-			await ClosePopoverAsync(popover, showTask);
-			await WaitForStepAsync(pushTask ?? throw new InvalidOperationException("The page was never pushed."), "PushAsync");
-			await WaitForStepAsync(navigationPage.PopAsync(false), "PopAsync");
-			pushedPage.DisconnectHandlers();
+				await ClosePopoverAsync(popover, showTask);
+				await WaitForStepAsync(pushTask ?? throw new InvalidOperationException("The page was never pushed."), "PushAsync");
+				await WaitForStepAsync(navigationPage.PopAsync(false), "PopAsync");
+				pushedPage.DisconnectHandlers();
+			}
+			finally
+			{
+				transitionRecorder.ReleaseTransitionOfLoaded();
+			}
 		}
 
 		void OnAnchorLoaded(object? sender, EventArgs e)
 		{
 			anchor.Loaded -= OnAnchorLoaded;
-			wasTransitionRunningWhenLoaded = IsATransitionRunning(anchor);
+			transitionRecorder.RecordLoaded(anchor);
 			showTaskSource.TrySetResult(popover.ShowAsync(anchor));
 		}
 	}
 
 	[Fact]
-	public Task ThePopoverMovesToASideWithRoomWhenTheUsableAreaShrinks() => RunWithAnchorAsync(async (_, anchor) =>
+	public Task ThePopoverKeepsItsSideAndShrinksWhenTheUsableAreaShrinks() => RunWithAnchorAsync(async (_, anchor) =>
 	{
 		// Arrange
 		const double contentWidth = 100;
@@ -345,39 +401,32 @@ public partial class PopoverTests
 		Assert.Equal(PopoverSide.Right, presenter.CurrentLayout?.Side);
 		var anchorBounds = GetAnchorBoundsInWindow(anchor);
 		var usableBounds = GetUsableBoundsInWindow(anchor, presentationController);
-		var roomLeftOfAnchor = anchorBounds.Left - usableBounds.Left;
-		if (roomLeftOfAnchor < contentWidth + arrowLength)
-		{
-			await ClosePopoverAsync(popover, showTask);
-			Skip.If(true, $"The window leaves {roomLeftOfAnchor} DIPs left of the anchor, not enough for the popover.");
-		}
 
 		// Act
 		AddToMargins(presentationController, left: 0, right: usableBounds.Right - (anchorBounds.Right + arrowLength + roomRightOfAnchorAfterShrinking));
 		RepositionAsUIKitDoes(presentationController);
-		await AssertionExtensions.AssertEventually(() => presenter.CurrentLayout?.Side == PopoverSide.Left, nativeStateTimeout, message: "The presenter did not move the popover to the left of the anchor.");
+		await AssertionExtensions.AssertEventually(() => presenter.CurrentLayout?.Bounds.Width <= roomRightOfAnchorAfterShrinking + 0.5, nativeStateTimeout, message: "The presenter did not shrink the popover to the room right of the anchor.");
 		var side = presenter.CurrentLayout?.Side;
 		var permittedArrowDirections = presentationController.PermittedArrowDirections;
-		var isArrowOnTheRight = OperatingSystem.IsMacCatalyst() || await IsEventuallyTrueAsync(() => presentationController.ArrowDirection == UIPopoverArrowDirection.Right);
-		var arrowDirection = presentationController.ArrowDirection;
 		var bodyBounds = await GetLaidOutPopoverBoundsInWindowAsync(presenter);
+		var arrowDirection = presentationController.ArrowDirection;
 		await ClosePopoverAsync(popover, showTask);
 
 		// Assert
-		Assert.Equal(PopoverSide.Left, side);
-		Assert.Equal(UIPopoverArrowDirection.Right, permittedArrowDirections);
+		Assert.Equal(PopoverSide.Right, side);
+		Assert.Equal(UIPopoverArrowDirection.Left, permittedArrowDirections);
 		Skip.If(OperatingSystem.IsMacCatalyst(), macCatalystPopoverPositionSkipReason);
-		Assert.True(isArrowOnTheRight, $"The arrow is {arrowDirection}.");
-		Assert.Equal(PopoverSide.Left, GetSideOfAnchor(bodyBounds, anchorBounds));
-		Assert.True(bodyBounds.Width >= contentWidth - 1, $"The popover {bodyBounds} was squeezed in width.");
+		Assert.Equal(UIPopoverArrowDirection.Left, arrowDirection);
+		Assert.Equal(PopoverSide.Right, GetSideOfAnchor(bodyBounds, anchorBounds));
+		Assert.True(bodyBounds.Width <= roomRightOfAnchorAfterShrinking + 1, $"The popover {bodyBounds} is wider than the {roomRightOfAnchorAfterShrinking} DIPs right of the anchor.");
 	});
 
 	[Fact]
-	public Task ContentThatOutgrowsItsSideMovesThePopoverToASideWithRoom() => RunWithAnchorAsync(async (_, anchor) =>
+	public Task ContentThatOutgrowsItsSideKeepsTheSideAndShrinksThePopover() => RunWithAnchorAsync(async (_, anchor) =>
 	{
 		// Arrange
-		const double contentWidth = 100;
-		var box = new BoxView { WidthRequest = contentWidth, HeightRequest = 60 };
+		const double heightBeforeGrowing = 60;
+		var box = new BoxView { WidthRequest = 100, HeightRequest = heightBeforeGrowing };
 		var popover = CreatePopover(out var getPresenter, box);
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
 		var presenter = getPresenter();
@@ -385,33 +434,26 @@ public partial class PopoverTests
 		Assert.Equal(PopoverSide.Bottom, presenter.CurrentLayout?.Side);
 		var anchorBounds = GetAnchorBoundsInWindow(anchor);
 		var usableBounds = GetUsableBoundsInWindow(anchor, presentationController);
-		var roomAboveAnchor = anchorBounds.Top - usableBounds.Top - arrowLength;
 		var roomBelowAnchor = usableBounds.Bottom - anchorBounds.Bottom - arrowLength;
-		var roomLeftOfAnchor = anchorBounds.Left - usableBounds.Left;
-		var heightNeedingTheSides = Math.Max(roomAboveAnchor, roomBelowAnchor) + 20;
-		if (heightNeedingTheSides > usableBounds.Height || roomLeftOfAnchor < contentWidth + arrowLength)
-		{
-			await ClosePopoverAsync(popover, showTask);
-			Skip.If(true, $"A content height of {heightNeedingTheSides} DIPs doesn't fit the usable height {usableBounds.Height}, or the room left of the anchor ({roomLeftOfAnchor}) is too small.");
-		}
 
 		// Act
-		box.HeightRequest = heightNeedingTheSides;
-		await AssertionExtensions.AssertEventually(() => presenter.CurrentLayout?.Side == PopoverSide.Left, nativeStateTimeout, message: "The presenter did not move the popover to the left of the anchor.");
-		var side = presenter.CurrentLayout?.Side;
+		box.HeightRequest = roomBelowAnchor + 20;
+		await AssertionExtensions.AssertEventually(() => presenter.CurrentLayout?.Bounds.Height >= roomBelowAnchor - 0.5, nativeStateTimeout, message: "The presenter did not grow the popover to the room below the anchor.");
+		var layout = presenter.CurrentLayout ?? throw new InvalidOperationException("The presenter has no layout.");
 		var permittedArrowDirections = presentationController.PermittedArrowDirections;
-		var isArrowOnTheRight = OperatingSystem.IsMacCatalyst() || await IsEventuallyTrueAsync(() => presentationController.ArrowDirection == UIPopoverArrowDirection.Right);
-		var arrowDirection = presentationController.ArrowDirection;
 		var bodyBounds = await GetLaidOutPopoverBoundsInWindowAsync(presenter);
+		var arrowDirection = presentationController.ArrowDirection;
 		await ClosePopoverAsync(popover, showTask);
 
 		// Assert
-		Assert.Equal(PopoverSide.Left, side);
-		Assert.Equal(UIPopoverArrowDirection.Right, permittedArrowDirections);
+		Assert.Equal(PopoverSide.Bottom, layout.Side);
+		Assert.Equal(roomBelowAnchor, layout.Bounds.Height, 0.5);
+		Assert.Equal(UIPopoverArrowDirection.Up, permittedArrowDirections);
 		Skip.If(OperatingSystem.IsMacCatalyst(), macCatalystPopoverPositionSkipReason);
-		Assert.True(isArrowOnTheRight, $"The arrow is {arrowDirection}.");
-		Assert.Equal(PopoverSide.Left, GetSideOfAnchor(bodyBounds, anchorBounds));
-		Assert.True(bodyBounds.Height >= heightNeedingTheSides - 1, $"The popover {bodyBounds} was squeezed in height.");
+		Assert.Equal(UIPopoverArrowDirection.Up, arrowDirection);
+		Assert.Equal(PopoverSide.Bottom, GetSideOfAnchor(bodyBounds, anchorBounds));
+		Assert.True(bodyBounds.Height > heightBeforeGrowing + 1, $"The popover {bodyBounds} did not grow.");
+		Assert.True(bodyBounds.Bottom <= usableBounds.Bottom + 1, $"The popover {bodyBounds} goes below the usable area {usableBounds}.");
 	});
 
 	[Fact]
