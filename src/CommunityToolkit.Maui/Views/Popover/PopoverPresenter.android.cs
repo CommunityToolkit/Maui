@@ -41,7 +41,6 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 	bool hasReportedAnchorUnavailable;
 	(int X, int Y) anchorLocationInWindowAtLastDraw;
 	TaskCompletionSource? firstLayoutSource;
-	Application? applicationWithThemeSubscription;
 
 	internal PopupWindow? NativePopupWindow => popupWindow;
 
@@ -284,11 +283,6 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		anchorLocationInWindowAtLastDraw = GetLocationInWindow(anchorView);
 		request.Popover.MeasureInvalidated += OnPopoverMeasureInvalidated;
 		request.Popover.PropertyChanged += OnPopoverPropertyChanged;
-		applicationWithThemeSubscription = Application.Current;
-		if (applicationWithThemeSubscription is not null)
-		{
-			applicationWithThemeSubscription.RequestedThemeChanged += OnRequestedThemeChanged;
-		}
 	}
 
 	void StopTracking()
@@ -309,12 +303,6 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		{
 			request.Popover.MeasureInvalidated -= OnPopoverMeasureInvalidated;
 			request.Popover.PropertyChanged -= OnPopoverPropertyChanged;
-		}
-
-		if (applicationWithThemeSubscription is not null)
-		{
-			applicationWithThemeSubscription.RequestedThemeChanged -= OnRequestedThemeChanged;
-			applicationWithThemeSubscription = null;
 		}
 	}
 
@@ -350,10 +338,6 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 			UpdateChromeColor();
 		}
 	}
-
-	// The default color was resolved when the popover opened, and the app handles a theme change in place instead of recreating the activity.
-	// MAUI raises RequestedThemeChanged before Android applies the new night mode to the theme, so the color is read on the next looper turn
-	void OnRequestedThemeChanged(object? sender, AppThemeChangedEventArgs e) => chrome?.Post(UpdateChromeColor);
 
 	void UpdateChromeColor()
 	{
