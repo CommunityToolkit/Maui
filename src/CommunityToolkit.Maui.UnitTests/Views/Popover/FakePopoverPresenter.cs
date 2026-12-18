@@ -1,55 +1,76 @@
+using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
 
 namespace CommunityToolkit.Maui.UnitTests.Views;
 
 sealed class FakePopoverPresenter : IPopoverPresenter
 {
-	Action? handleDismissedByUser;
+	readonly TaskCompletionSource hideStartedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-	public int ShowCount { get; private set; }
+	public PopoverAnchorAvailability AnchorAvailability { get; set; } = PopoverAnchorAvailability.Available;
 
-	public int HideCount { get; private set; }
+	public TaskCompletionSource? ShowCompletionSource { get; init; }
 
-	public PopoverOptions? Options { get; private set; }
-
-	public View? Anchor { get; private set; }
+	public TaskCompletionSource? HideCompletionSource { get; init; }
 
 	public Exception? ShowException { get; init; }
 
 	public Exception? HideException { get; init; }
 
-	public Task ShowAsync(Popover popover, View anchor, PopoverOptions options, Action handleDismissedByUser, CancellationToken token)
+	public bool ThrowsSynchronouslyFromHide { get; init; }
+
+	public int ShowCount { get; private set; }
+
+	public int HideCount { get; private set; }
+
+	public Task HideStartedTask => hideStartedSource.Task;
+
+	public PopoverPresentationRequest? Request { get; private set; }
+
+	public PopoverAnchorAvailability GetAnchorAvailability(View anchor) => AnchorAvailability;
+
+	public Task ShowAsync(PopoverPresentationRequest request)
 	{
 		ShowCount++;
-		Anchor = anchor;
-		Options = options;
+		Request = request;
 
 		if (ShowException is Exception exception)
 		{
 			return Task.FromException(exception);
 		}
 
-		this.handleDismissedByUser = handleDismissedByUser;
-		return Task.CompletedTask;
+		return ShowCompletionSource?.Task ?? Task.CompletedTask;
 	}
 
-	public Task HideAsync(CancellationToken token)
+	public Task HideAsync()
 	{
 		HideCount++;
+		hideStartedSource.TrySetResult();
+
+		if (ThrowsSynchronouslyFromHide)
+		{
+			throw HideException ?? new InvalidOperationException("Hide failed synchronously");
+		}
 
 		if (HideException is Exception exception)
 		{
 			return Task.FromException(exception);
 		}
 
-		handleDismissedByUser = null;
-		return Task.CompletedTask;
+		return HideCompletionSource?.Task ?? Task.CompletedTask;
 	}
 
-	public void DismissByUser()
+	public void DismissByUser() => CloseNatively(PopoverCloseReason.DismissedByUser);
+
+	public void CloseNatively(PopoverCloseReason closeReason)
 	{
-		var handleDismissal = handleDismissedByUser ?? throw new InvalidOperationException("The popover is not shown.");
-		handleDismissedByUser = null;
-		handleDismissal();
+		var request = Request ?? throw new InvalidOperationException("The popover is not shown.");
+		request.HandleNativePopoverClosed(closeReason);
+	}
+
+	public void ReportAnchorUnavailable()
+	{
+		var request = Request ?? throw new InvalidOperationException("The popover is not shown.");
+		request.HandleAnchorUnavailable();
 	}
 }
