@@ -219,7 +219,52 @@ public partial class PopoverTests
 		await AssertionExtensions.AssertEventually(() => presenter.CurrentLayout?.Side is PopoverSide.Top, nativeStateTimeout, message: "The popover did not move above the anchor.");
 
 		// Assert
-		Assert.Equal(PopoverSide.Top, GetChrome(presenter).ArrowSide);
+		var chrome = GetChrome(presenter);
+		Assert.Equal(PopoverSide.Top, chrome.ArrowSide);
+		Assert.Equal(chrome.ArrowLength, chrome.PaddingBottom);
+		Assert.Equal(0, chrome.PaddingTop);
+		await AssertionExtensions.AssertEventually(
+			() => GetNativePopoverBoundsInWindow(presenter).Bottom <= GetAnchorBoundsInWindow(anchor).Top + 1,
+			nativeStateTimeout,
+			message: "The popover window did not move above the anchor.");
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+	}, verticalOptions: LayoutOptions.Start);
+
+	[Fact]
+	public Task TheShadowOutlineIncludesTheArrowFromApi30() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 60 });
+		await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+		var chrome = GetChrome(getPresenter());
+		var background = chrome.Background ?? throw new InvalidOperationException("The chrome has no background.");
+		using var outline = new Android.Graphics.Outline();
+		using var outlineRect = new Android.Graphics.Rect();
+
+		// Act
+		// The view sets the bounds of the drawable at its first draw, one traversal after the first layout
+		await AssertionExtensions.AssertEventually(
+			() =>
+			{
+				background.GetOutline(outline);
+				return !outline.IsEmpty;
+			},
+			nativeStateTimeout,
+			message: "The chrome has no shadow outline.");
+		var isRoundRect = outline.GetRect(outlineRect);
+
+		// Assert
+		// Before API 30 a path outline must be convex, so only the body casts a shadow
+		if (OperatingSystem.IsAndroidVersionAtLeast(30))
+		{
+			Assert.False(isRoundRect);
+		}
+		else
+		{
+			Assert.True(isRoundRect);
+			Assert.Equal(chrome.ArrowLength, outlineRect.Top);
+		}
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 	}, verticalOptions: LayoutOptions.Start);

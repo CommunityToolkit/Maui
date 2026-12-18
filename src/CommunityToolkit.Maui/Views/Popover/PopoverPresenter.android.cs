@@ -83,13 +83,14 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 			}
 
 			var (x, y, width, height) = GetWindowRectInPixels(context, CurrentLayout.Value, chrome.ArrowLength);
+
+			// No background drawable on the window, so that the chrome is the background view that carries the elevation and the arrow-shaped outline
 			var anchoredPopupWindow = new AnchoredPopupWindow(chrome, width, height, request.Options.CanBeDismissedByTappingOutsideOfPopover)
 			{
 				Elevation = (float)context.ToPixels(elevation),
 				OutsideTouchable = request.Options.CanBeDismissedByTappingOutsideOfPopover
 			};
 
-			// No background drawable on the window, so that the chrome is the background view that carries the elevation and the arrow-shaped outline
 			anchoredPopupWindow.DismissEvent += OnPopupWindowDismissed;
 			popupWindow = anchoredPopupWindow;
 
