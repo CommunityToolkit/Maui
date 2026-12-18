@@ -3,7 +3,6 @@ using CommunityToolkit.Maui.Views;
 using CoreGraphics;
 using Microsoft.Maui.Platform;
 using UIKit;
-using Xunit.Sdk;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -73,7 +72,6 @@ public partial class PopoverTests
 		return coordinator is null ? "no transition" : $"the transition 0x{(nint)coordinator.Handle:x}";
 	}
 
-	// Mac Catalyst runs only on fork CI, so the failure message carries what Loaded and Opened saw
 	sealed class PageTransitionRecorder
 	{
 		IUIViewControllerTransitionCoordinator? transitionOfLoaded;
@@ -138,19 +136,6 @@ public partial class PopoverTests
 		var targetRect = presentationController.SourceRect;
 		var sourceView = presentationController.SourceView ?? throw new InvalidOperationException("The popover has no source view.");
 		popoverDelegate.WillRepositionPopover(presentationController, ref targetRect, ref sourceView);
-	}
-
-	static async Task<bool> IsEventuallyTrueAsync(Func<bool> condition)
-	{
-		try
-		{
-			await AssertionExtensions.AssertEventually(condition, nativeStateTimeout, message: "The condition did not become true.");
-			return true;
-		}
-		catch (XunitException)
-		{
-			return false;
-		}
 	}
 
 	static async Task ClosePopoverAsync(Popover popover, Task showTask)
@@ -404,7 +389,7 @@ public partial class PopoverTests
 	}
 
 	[Fact]
-	public Task ThePopoverMovesToASideWithRoomWhenTheUsableAreaShrinks() => RunWithAnchorAsync(async (_, anchor) =>
+	public Task ThePopoverKeepsItsSideAndShrinksWhenTheUsableAreaShrinks() => RunWithAnchorAsync(async (_, anchor) =>
 	{
 		// Arrange
 		const double contentWidth = 100;
@@ -420,35 +405,34 @@ public partial class PopoverTests
 		if (roomLeftOfAnchor < contentWidth + arrowLength)
 		{
 			await ClosePopoverAsync(popover, showTask);
-			Skip.If(true, $"The window leaves {roomLeftOfAnchor} DIPs left of the anchor, not enough for the popover.");
+			Skip.If(true, $"The window leaves {roomLeftOfAnchor} DIPs left of the anchor, so no other side has room and staying on the side proves nothing.");
 		}
 
 		// Act
 		AddToMargins(presentationController, left: 0, right: usableBounds.Right - (anchorBounds.Right + arrowLength + roomRightOfAnchorAfterShrinking));
 		RepositionAsUIKitDoes(presentationController);
-		await AssertionExtensions.AssertEventually(() => presenter.CurrentLayout?.Side == PopoverSide.Left, nativeStateTimeout, message: "The presenter did not move the popover to the left of the anchor.");
+		await AssertionExtensions.AssertEventually(() => presenter.CurrentLayout?.Bounds.Width <= roomRightOfAnchorAfterShrinking + 0.5, nativeStateTimeout, message: "The presenter did not shrink the popover to the room right of the anchor.");
 		var side = presenter.CurrentLayout?.Side;
 		var permittedArrowDirections = presentationController.PermittedArrowDirections;
-		var isArrowOnTheRight = OperatingSystem.IsMacCatalyst() || await IsEventuallyTrueAsync(() => presentationController.ArrowDirection == UIPopoverArrowDirection.Right);
 		var arrowDirection = presentationController.ArrowDirection;
 		var bodyBounds = await GetLaidOutPopoverBoundsInWindowAsync(presenter);
 		await ClosePopoverAsync(popover, showTask);
 
 		// Assert
-		Assert.Equal(PopoverSide.Left, side);
-		Assert.Equal(UIPopoverArrowDirection.Right, permittedArrowDirections);
+		Assert.Equal(PopoverSide.Right, side);
+		Assert.Equal(UIPopoverArrowDirection.Left, permittedArrowDirections);
 		Skip.If(OperatingSystem.IsMacCatalyst(), macCatalystPopoverPositionSkipReason);
-		Assert.True(isArrowOnTheRight, $"The arrow is {arrowDirection}.");
-		Assert.Equal(PopoverSide.Left, GetSideOfAnchor(bodyBounds, anchorBounds));
-		Assert.True(bodyBounds.Width >= contentWidth - 1, $"The popover {bodyBounds} was squeezed in width.");
+		Assert.Equal(UIPopoverArrowDirection.Left, arrowDirection);
+		Assert.Equal(PopoverSide.Right, GetSideOfAnchor(bodyBounds, anchorBounds));
+		Assert.True(bodyBounds.Width <= roomRightOfAnchorAfterShrinking + 1, $"The popover {bodyBounds} is wider than the {roomRightOfAnchorAfterShrinking} DIPs right of the anchor.");
 	});
 
 	[Fact]
-	public Task ContentThatOutgrowsItsSideMovesThePopoverToASideWithRoom() => RunWithAnchorAsync(async (_, anchor) =>
+	public Task ContentThatOutgrowsItsSideKeepsTheSideAndShrinksThePopover() => RunWithAnchorAsync(async (_, anchor) =>
 	{
 		// Arrange
-		const double contentWidth = 100;
-		var box = new BoxView { WidthRequest = contentWidth, HeightRequest = 60 };
+		const double heightBeforeGrowing = 60;
+		var box = new BoxView { WidthRequest = 100, HeightRequest = heightBeforeGrowing };
 		var popover = CreatePopover(out var getPresenter, box);
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
 		var presenter = getPresenter();
@@ -456,33 +440,26 @@ public partial class PopoverTests
 		Assert.Equal(PopoverSide.Bottom, presenter.CurrentLayout?.Side);
 		var anchorBounds = GetAnchorBoundsInWindow(anchor);
 		var usableBounds = GetUsableBoundsInWindow(anchor, presentationController);
-		var roomAboveAnchor = anchorBounds.Top - usableBounds.Top - arrowLength;
 		var roomBelowAnchor = usableBounds.Bottom - anchorBounds.Bottom - arrowLength;
-		var roomLeftOfAnchor = anchorBounds.Left - usableBounds.Left;
-		var heightNeedingTheSides = Math.Max(roomAboveAnchor, roomBelowAnchor) + 20;
-		if (heightNeedingTheSides > usableBounds.Height || roomLeftOfAnchor < contentWidth + arrowLength)
-		{
-			await ClosePopoverAsync(popover, showTask);
-			Skip.If(true, $"A content height of {heightNeedingTheSides} DIPs doesn't fit the usable height {usableBounds.Height}, or the room left of the anchor ({roomLeftOfAnchor}) is too small.");
-		}
 
 		// Act
-		box.HeightRequest = heightNeedingTheSides;
-		await AssertionExtensions.AssertEventually(() => presenter.CurrentLayout?.Side == PopoverSide.Left, nativeStateTimeout, message: "The presenter did not move the popover to the left of the anchor.");
-		var side = presenter.CurrentLayout?.Side;
+		box.HeightRequest = roomBelowAnchor + 20;
+		await AssertionExtensions.AssertEventually(() => presenter.CurrentLayout?.Bounds.Height >= roomBelowAnchor - 0.5, nativeStateTimeout, message: "The presenter did not grow the popover to the room below the anchor.");
+		var layout = presenter.CurrentLayout ?? throw new InvalidOperationException("The presenter has no layout.");
 		var permittedArrowDirections = presentationController.PermittedArrowDirections;
-		var isArrowOnTheRight = OperatingSystem.IsMacCatalyst() || await IsEventuallyTrueAsync(() => presentationController.ArrowDirection == UIPopoverArrowDirection.Right);
 		var arrowDirection = presentationController.ArrowDirection;
 		var bodyBounds = await GetLaidOutPopoverBoundsInWindowAsync(presenter);
 		await ClosePopoverAsync(popover, showTask);
 
 		// Assert
-		Assert.Equal(PopoverSide.Left, side);
-		Assert.Equal(UIPopoverArrowDirection.Right, permittedArrowDirections);
+		Assert.Equal(PopoverSide.Bottom, layout.Side);
+		Assert.Equal(roomBelowAnchor, layout.Bounds.Height, 0.5);
+		Assert.Equal(UIPopoverArrowDirection.Up, permittedArrowDirections);
 		Skip.If(OperatingSystem.IsMacCatalyst(), macCatalystPopoverPositionSkipReason);
-		Assert.True(isArrowOnTheRight, $"The arrow is {arrowDirection}.");
-		Assert.Equal(PopoverSide.Left, GetSideOfAnchor(bodyBounds, anchorBounds));
-		Assert.True(bodyBounds.Height >= heightNeedingTheSides - 1, $"The popover {bodyBounds} was squeezed in height.");
+		Assert.Equal(UIPopoverArrowDirection.Up, arrowDirection);
+		Assert.Equal(PopoverSide.Bottom, GetSideOfAnchor(bodyBounds, anchorBounds));
+		Assert.True(bodyBounds.Height > heightBeforeGrowing + 1, $"The popover {bodyBounds} did not grow.");
+		Assert.True(bodyBounds.Bottom <= usableBounds.Bottom + 1, $"The popover {bodyBounds} goes below the usable area {usableBounds}.");
 	});
 
 	[Fact]
