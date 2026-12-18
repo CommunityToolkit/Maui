@@ -72,12 +72,12 @@ class ReadLiveFixtureTests(unittest.TestCase):
 
     def test_shared_env_values_and_lines(self) -> None:
         env = self.pinned.shared_env
-        self.assertEqual((env['TOOLKIT_NET_VERSION'].value, env['TOOLKIT_NET_VERSION'].line), ('11.0.100', 9))
-        self.assertEqual((env['LATEST_NET_VERSION'].value, env['LATEST_NET_VERSION'].line), ('11.0.x', 12))
-        self.assertEqual((env['CommunityToolkitLibrary_Xcode_Version'].value,
-                          env['CommunityToolkitLibrary_Xcode_Version'].line), ('27.2', 18))
-        self.assertEqual((env['CommunityToolkitSample_Xcode_Version'].value,
-                          env['CommunityToolkitSample_Xcode_Version'].line), ('27.2', 21))
+        expected = {'TOOLKIT_NET_VERSION': ('11.0.100', 9), 'LATEST_NET_VERSION': ('11.0.x', 13),
+                    'CommunityToolkitLibrary_WorkloadSet_Version': ('11.0.100', 22),
+                    'CommunityToolkitLibrary_Xcode_Version': ('27.2', 23),
+                    'CommunityToolkitSample_WorkloadSet_Version': ('11.0.101.1', 27),
+                    'CommunityToolkitSample_Xcode_Version': ('27.2', 28)}
+        self.assertEqual({key: (env[key].value, env[key].line) for key in expected}, expected)
 
     def test_survives_a_json_round_trip(self) -> None:
         again = PinnedVersions.from_json(self.pinned.to_json())
@@ -169,6 +169,156 @@ class ErrorTests(unittest.TestCase):
         shared_env = replaced_once(repo_texts()[2], 'CommunityToolkitLibrary_Xcode_Version=27.2',
                                    'CommunityToolkitLibrary_Xcode_Version=27')
         self.assert_unreadable('must look like', shared_env=shared_env)
+
+    def assert_shared_env_error(self, shared_env: str, *fragments: str) -> None:
+        # Act
+        with self.assertRaises(PinnedVersionsFormatError) as caught:
+            read_with(shared_env=shared_env)
+
+        # Assert
+        message = str(caught.exception)
+        self.assertIn('.github/workflows/shared.env line ', message)
+        for fragment in fragments:
+            self.assertIn(fragment, message)
+
+    def test_each_workload_set_key_is_required(self) -> None:
+        for key in ('CommunityToolkitLibrary_WorkloadSet_Version', 'CommunityToolkitSample_WorkloadSet_Version'):
+            with self.subTest(key):
+                # Arrange
+                shared_env = '\n'.join(line for line in repo_texts()[2].split('\n') if not line.startswith(key + '='))
+
+                # Act & Assert
+                with self.assertRaises(PinnedVersionsFormatError) as caught:
+                    read_with(shared_env=shared_env)
+                self.assertEqual(str(caught.exception), '.github/workflows/shared.env has no ' + key)
+
+    def test_a_repeated_workload_set_key_names_both_lines(self) -> None:
+        # Arrange
+        shared_env = repo_texts()[2] + 'CommunityToolkitSample_WorkloadSet_Version=11.0.101.2\n'
+
+        # Act & Assert
+        self.assert_shared_env_error(shared_env, 'CommunityToolkitSample_WorkloadSet_Version appears twice', 'line 29', '(also on line 27)')
+
+    def test_workload_set_formats_that_are_accepted(self) -> None:
+        for text in ['11.0.101.1', '11.0.200', '11.0.100.12']:
+            with self.subTest(text):
+                # Arrange
+                shared_env = replaced_once(repo_texts()[2], 'CommunityToolkitSample_WorkloadSet_Version=11.0.101.1',
+                                           'CommunityToolkitSample_WorkloadSet_Version=' + text)
+
+                # Act
+                pinned = read_with(shared_env=shared_env)
+
+                # Assert
+                self.assertEqual(pinned.shared_env['CommunityToolkitSample_WorkloadSet_Version'].value, text)
+
+    def test_a_preview_workload_set_is_read_when_it_pairs_with_its_dotnet_version(self) -> None:
+        # Arrange
+        shared_env = repo_texts()[2]
+        shared_env = replaced_once(shared_env, 'TOOLKIT_NET_VERSION=11.0.100', 'TOOLKIT_NET_VERSION=12.0.100')
+        shared_env = replaced_once(shared_env, 'LATEST_NET_VERSION=11.0.x', 'LATEST_NET_VERSION=12.0.x')
+        shared_env = replaced_once(shared_env, 'CommunityToolkitLibrary_WorkloadSet_Version=11.0.100',
+                                   'CommunityToolkitLibrary_WorkloadSet_Version=12.0.100-preview.1.25555.1')
+        shared_env = replaced_once(shared_env, 'CommunityToolkitSample_WorkloadSet_Version=11.0.101.1',
+                                   'CommunityToolkitSample_WorkloadSet_Version=12.0.100-preview.1.25555.1')
+
+        # Act
+        pinned = read_with(shared_env=shared_env)
+
+        # Assert
+        self.assertEqual(pinned.shared_env['CommunityToolkitSample_WorkloadSet_Version'].value, '12.0.100-preview.1.25555.1')
+
+    def test_workload_set_formats_that_are_refused_name_the_line_and_key(self) -> None:
+        for text in ['11.0.1xx', '11.0.x', '11.0', '11.0.101.', '11.0.101-beta.1', '\u0661\u0661.0.101.1', '11.0.101.1 ']:
+            with self.subTest(repr(text)):
+                # Arrange
+                shared_env = replaced_once(repo_texts()[2], 'CommunityToolkitSample_WorkloadSet_Version=11.0.101.1',
+                                           'CommunityToolkitSample_WorkloadSet_Version=' + text)
+
+                # Act & Assert
+                self.assert_shared_env_error(shared_env, 'line 27', 'CommunityToolkitSample_WorkloadSet_Version must look like')
+
+    def test_a_library_workload_set_outside_the_toolkit_band_is_refused_loudly(self) -> None:
+        # Arrange
+        shared_env = replaced_once(repo_texts()[2], 'CommunityToolkitLibrary_WorkloadSet_Version=11.0.100',
+                                   'CommunityToolkitLibrary_WorkloadSet_Version=11.0.200')
+
+        # Act & Assert
+        self.assert_shared_env_error(shared_env, 'line 22', 'CommunityToolkitLibrary_WorkloadSet_Version 11.0.200',
+                                     'TOOLKIT_NET_VERSION 11.0.100 (line 9)', '11.0.200 band')
+
+    def test_a_library_workload_set_of_the_same_band_but_a_later_revision_is_read(self) -> None:
+        # Arrange
+        shared_env = replaced_once(repo_texts()[2], 'CommunityToolkitLibrary_WorkloadSet_Version=11.0.100',
+                                   'CommunityToolkitLibrary_WorkloadSet_Version=11.0.101.2')
+
+        # Act
+        pinned = read_with(shared_env=shared_env)
+
+        # Assert
+        self.assertEqual(pinned.shared_env['CommunityToolkitLibrary_WorkloadSet_Version'].value, '11.0.101.2')
+
+    def test_a_sample_workload_set_of_another_dotnet_major_minor_is_refused_loudly(self) -> None:
+        for text in ['12.0.100', '10.0.100.1', '11.1.100']:
+            with self.subTest(text):
+                # Arrange
+                shared_env = replaced_once(repo_texts()[2], 'CommunityToolkitSample_WorkloadSet_Version=11.0.101.1',
+                                           'CommunityToolkitSample_WorkloadSet_Version=' + text)
+
+                # Act & Assert
+                self.assert_shared_env_error(shared_env, 'line 27', 'CommunityToolkitSample_WorkloadSet_Version ' + text,
+                                             'LATEST_NET_VERSION 11.0.x (line 13)')
+
+    def test_a_sample_workload_set_may_move_to_a_newer_band_of_the_same_dotnet_version(self) -> None:
+        # Arrange
+        shared_env = replaced_once(repo_texts()[2], 'CommunityToolkitSample_WorkloadSet_Version=11.0.101.1',
+                                   'CommunityToolkitSample_WorkloadSet_Version=11.0.200')
+
+        # Act
+        pinned = read_with(shared_env=shared_env)
+
+        # Assert
+        self.assertEqual(pinned.shared_env['CommunityToolkitSample_WorkloadSet_Version'].value, '11.0.200')
+
+    def test_an_exact_latest_dotnet_sdk_version_is_read_by_its_major_and_minor(self) -> None:
+        # Arrange
+        shared_env = replaced_once(repo_texts()[2], 'LATEST_NET_VERSION=11.0.x', 'LATEST_NET_VERSION=11.0.100')
+
+        # Act
+        pinned = read_with(shared_env=shared_env)
+
+        # Assert
+        self.assertEqual(pinned.shared_env['LATEST_NET_VERSION'].value, '11.0.100')
+
+    def test_a_latest_dotnet_version_that_is_neither_a_channel_nor_an_sdk_version_is_refused_loudly(self) -> None:
+        # Arrange
+        shared_env = replaced_once(repo_texts()[2], 'LATEST_NET_VERSION=11.0.x', 'LATEST_NET_VERSION=11.0.1xx')
+
+        # Act & Assert
+        self.assert_shared_env_error(shared_env, 'line 13', 'LATEST_NET_VERSION must look like 11.0.x or 11.0.100')
+
+    def test_an_exact_latest_dotnet_version_of_another_major_minor_than_the_sample_set_is_refused_loudly(self) -> None:
+        # Arrange
+        shared_env = replaced_once(repo_texts()[2], 'LATEST_NET_VERSION=11.0.x', 'LATEST_NET_VERSION=12.0.100')
+
+        # Act & Assert
+        self.assert_shared_env_error(shared_env, 'line 27', 'LATEST_NET_VERSION 12.0.100 (line 13)')
+
+    def test_a_toolkit_dotnet_version_that_is_not_an_sdk_version_is_refused_loudly(self) -> None:
+        # Arrange
+        shared_env = replaced_once(repo_texts()[2], 'TOOLKIT_NET_VERSION=11.0.100', 'TOOLKIT_NET_VERSION=11.0.x')
+
+        # Act & Assert
+        self.assert_shared_env_error(shared_env, 'line 9', 'TOOLKIT_NET_VERSION must look like 11.0.100')
+
+    def test_the_builds_table_pairs_each_set_key_with_its_xcode_key(self) -> None:
+        # Act
+        pairs = [(build.name, build.workload_set_key, build.xcode_key) for build in pv.BUILDS]
+
+        # Assert
+        self.assertEqual(pairs, [
+            ('library', 'CommunityToolkitLibrary_WorkloadSet_Version', 'CommunityToolkitLibrary_Xcode_Version'),
+            ('sample', 'CommunityToolkitSample_WorkloadSet_Version', 'CommunityToolkitSample_Xcode_Version')])
 
     def test_install_runtime_that_is_not_a_boolean(self) -> None:
         device_tests = replaced_once(repo_texts()[0], '                        install-runtime: true\n'
