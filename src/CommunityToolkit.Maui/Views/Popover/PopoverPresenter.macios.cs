@@ -125,6 +125,12 @@ sealed class PopoverPresenter : IPopoverPresenter
 			throw;
 		}
 
+		if (ReferenceEquals(viewController, popoverViewController) && popoverViewController.PresentingViewController is null)
+		{
+			ReleaseViewController();
+			throw new InvalidOperationException("UIKit did not present the popover.");
+		}
+
 		if (!ReferenceEquals(viewController, popoverViewController))
 		{
 			return;

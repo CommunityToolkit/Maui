@@ -78,6 +78,10 @@ public partial class PopoverTests
 			_ => UIPopoverArrowDirection.Left
 		};
 		Assert.Equal(expectedArrowDirections, permittedArrowDirections);
+		if (placement is not PopoverPlacement.Default)
+		{
+			Assert.Equal(expectedArrowDirections, presenter.PresentationController?.ArrowDirection);
+		}
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
