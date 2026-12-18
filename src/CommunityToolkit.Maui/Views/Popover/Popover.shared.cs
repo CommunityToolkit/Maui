@@ -31,7 +31,21 @@ public partial class Popover : ContentView
 {
 	static readonly ConditionalWeakTable<Window, Popover> openPopoverByWindow = new();
 
-	Presentation? presentation;
+	// Raises PropertyChanged for IsOpen, so bindings follow the popover, on the thread that opens and closes it
+	Presentation? presentation
+	{
+		get;
+		set
+		{
+			if (ReferenceEquals(field, value))
+			{
+				return;
+			}
+
+			field = value;
+			OnPropertyChanged(nameof(IsOpen));
+		}
+	}
 
 	/// <summary>
 	/// Occurs when the <see cref="Popover"/> has appeared next to its anchor. Not raised when the popover closes before it finishes appearing.
@@ -61,7 +75,7 @@ public partial class Popover : ContentView
 	/// <remarks>
 	/// The returned <see cref="Task"/> faults with <see cref="PopoverAnchorUnavailableException"/> when the anchor can't be used,
 	/// <see cref="InvalidPopoverOperationException"/> when the popover is already open, has a parent, or another popover is open in that window,
-	/// <see cref="OperationCanceledException"/> when <paramref name="token"/> is canceled, and <see cref="PlatformNotSupportedException"/> on platforms without a native popover.
+	/// <see cref="OperationCanceledException"/> when <paramref name="token"/> is canceled, <see cref="PlatformNotSupportedException"/> on platforms without a native popover, and with the platform's exception when the native popover can't be shown.
 	/// </remarks>
 	public Task<IPopoverResult> ShowAsync(View anchor, PopoverOptions? options = null, CancellationToken token = default)
 	{
@@ -546,7 +560,7 @@ public partial class Popover<T> : Popover
 	/// <remarks>
 	/// The returned <see cref="Task"/> faults with <see cref="PopoverAnchorUnavailableException"/> when the anchor can't be used,
 	/// <see cref="InvalidPopoverOperationException"/> when the popover is already open, has a parent, or another popover is open in that window,
-	/// <see cref="OperationCanceledException"/> when <paramref name="token"/> is canceled, and <see cref="PlatformNotSupportedException"/> on platforms without a native popover.
+	/// <see cref="OperationCanceledException"/> when <paramref name="token"/> is canceled, <see cref="PlatformNotSupportedException"/> on platforms without a native popover, and with the platform's exception when the native popover can't be shown.
 	/// </remarks>
 	public new Task<IPopoverResult<T>> ShowAsync(View anchor, PopoverOptions? options = null, CancellationToken token = default)
 	{

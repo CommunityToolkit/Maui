@@ -95,6 +95,31 @@ public class PopoverAnchorTests : BasePopoverTest
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task IsOpen_RaisesPropertyChangedWhenThePopoverOpensAndCloses()
+	{
+		// Arrange
+		var presenter = new FakePopoverPresenter();
+		var popover = CreatePopover(presenter);
+		var isOpenWhenRaised = new List<bool>();
+		popover.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName is nameof(Popover.IsOpen))
+			{
+				isOpenWhenRaised.Add(popover.IsOpen);
+			}
+		};
+
+		// Act
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+		await presenter.ShownTask;
+		await popover.CloseAsync(TestContext.Current.CancellationToken);
+		await showTask;
+
+		// Assert
+		isOpenWhenRaised.Should().Equal(true, false);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task ShowAsync_AnchorUnloadedWhileWaitingForTheArrange_FaultsWithPopoverAnchorUnavailableException()
 	{
 		// Arrange
@@ -377,7 +402,7 @@ public class PopoverAnchorTests : BasePopoverTest
 	[Fact]
 	public void PopoverAnchorUnavailableException_IsAnInvalidPopoverOperationException()
 	{
-		// Arrange & Act
+		// Act
 		var exception = new PopoverAnchorUnavailableException("message");
 
 		// Assert
