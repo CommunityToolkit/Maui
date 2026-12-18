@@ -87,7 +87,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		anchoredFlyout.Closing += OnFlyoutClosing;
 		anchoredFlyout.Closed += OnFlyoutClosed;
 
-		// Subscribed before ShowAt so that it runs before the Unloaded handler WinUI attaches in ShowAt, which hides the flyout even when dismissal is off
+		// Subscribed before ShowAt so it runs before the Unloaded handler that WinUI attaches in ShowAt: that handler calls Hide(), which the Closing gate must not cancel when dismissal is off
 		anchorPlatformView.Unloaded += OnAnchorElementUnloaded;
 		anchorPlatformView.EffectiveViewportChanged += OnAnchorEffectiveViewportChanged;
 		xamlRoot.Changed += OnXamlRootChanged;
@@ -118,8 +118,15 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 			// WinUI silently does not open a flyout whose target is not in the live tree, and raises neither Opened nor Closed
 			isHiddenByApp = true;
-			anchoredFlyout.Hide();
-			ReleaseFlyout();
+			try
+			{
+				anchoredFlyout.Hide();
+			}
+			finally
+			{
+				ReleaseFlyout();
+			}
+
 			throw PopoverAnchorAvailability.NotInWindow.CreateException();
 		}
 	}
@@ -138,7 +145,15 @@ sealed class PopoverPresenter : IPopoverPresenter
 		}
 
 		isHiddenByApp = true;
-		anchoredFlyout.Hide();
+		try
+		{
+			anchoredFlyout.Hide();
+		}
+		catch
+		{
+			ReleaseFlyout();
+			throw;
+		}
 
 		try
 		{
@@ -170,7 +185,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		}
 
 		var visibleBounds = element.TransformToVisual(rootElement).TransformBounds(new WRect(0, 0, element.ActualWidth, element.ActualHeight));
-		var isInsideScrollViewers = TryIntersectWithScrollViewerViewports(element, rootElement, ref visibleBounds);
+		var isInsideScrollViewers = TryGetBoundsInsideScrollViewerViewports(element, rootElement, visibleBounds, out visibleBounds);
 		var isInsideWindow = TryIntersect(visibleBounds, new WRect(0, 0, xamlRoot.Size.Width, xamlRoot.Size.Height), out _);
 
 		return isInsideScrollViewers && isInsideWindow ? PopoverAnchorAvailability.Available : PopoverAnchorAvailability.OutsideWindow;
@@ -189,8 +204,10 @@ sealed class PopoverPresenter : IPopoverPresenter
 		return false;
 	}
 
-	static bool TryIntersectWithScrollViewerViewports(WFrameworkElement element, WUIElement rootElement, ref WRect visibleBounds)
+	static bool TryGetBoundsInsideScrollViewerViewports(WFrameworkElement element, WUIElement rootElement, WRect bounds, out WRect visibleBounds)
 	{
+		visibleBounds = bounds;
+
 		for (var current = WVisualTreeHelper.GetParent(element); current is not null; current = WVisualTreeHelper.GetParent(current))
 		{
 			if (current is not WScrollViewer scrollViewer)
@@ -254,6 +271,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		{
 			releasedAnchor.Unloaded -= OnAnchorElementUnloaded;
 			releasedAnchor.EffectiveViewportChanged -= OnAnchorEffectiveViewportChanged;
+			releasedAnchor.LayoutUpdated -= OnAnchorLayoutUpdatedAfterXamlRootChanged;
 		}
 
 		if (anchorXamlRoot is WXamlRoot releasedXamlRoot)
@@ -332,7 +350,26 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 	void OnXamlRootChanged(WXamlRoot sender, WXamlRootChangedEventArgs args)
 	{
-		if (anchorElement is WFrameworkElement element && GetAnchorAvailability(element) is not PopoverAnchorAvailability.Available)
+		if (anchorElement is not WFrameworkElement element)
+		{
+			return;
+		}
+
+		// Changed is raised before the layout pass that the resize starts, so the anchor's bounds are still the old ones here
+		element.LayoutUpdated -= OnAnchorLayoutUpdatedAfterXamlRootChanged;
+		element.LayoutUpdated += OnAnchorLayoutUpdatedAfterXamlRootChanged;
+	}
+
+	void OnAnchorLayoutUpdatedAfterXamlRootChanged(object? sender, object e)
+	{
+		if (anchorElement is not WFrameworkElement element)
+		{
+			return;
+		}
+
+		element.LayoutUpdated -= OnAnchorLayoutUpdatedAfterXamlRootChanged;
+
+		if (GetAnchorAvailability(element) is not PopoverAnchorAvailability.Available)
 		{
 			ReportAnchorUnavailable();
 		}

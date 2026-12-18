@@ -56,6 +56,7 @@ public partial class PopoverTests
 
 		// Act
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Leading });
+		await WaitUntilTheFlyoutStopsMovingAsync(getPresenter());
 		var requestedPlacementMode = getPresenter().RequestedPlacementMode;
 		var side = GetSideOfAnchor(GetNativePopoverBoundsInWindow(getPresenter()), GetAnchorBoundsInWindow(anchor));
 
@@ -94,6 +95,7 @@ public partial class PopoverTests
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
 		var window = anchor.Window ?? throw new InvalidOperationException("The anchor has no window.");
 		var windowBoundsBeforeResize = GetWindowBounds(anchor);
+		await WaitUntilTheFlyoutStopsMovingAsync(getPresenter());
 
 		// Act
 		window.Width = windowBoundsBeforeResize.Width - 150;
@@ -104,8 +106,14 @@ public partial class PopoverTests
 			message: "The window was not resized.");
 
 		// Assert
-		Skip.If(!popover.IsOpen, "WinUI closed the flyout when the window was resized.");
+		if (!popover.IsOpen)
+		{
+			var result = await WaitForStepAsync(showTask, "ShowAsync after the resize");
+			Assert.NotEqual(PopoverCloseReason.AnchorUnavailable, result.CloseReason);
+			Skip.If(true, $"WinUI closed the flyout when the window was resized ({result.CloseReason}).");
+		}
 
+		await WaitUntilTheFlyoutStopsMovingAsync(getPresenter());
 		var windowBounds = GetWindowBounds(anchor);
 		var flyoutBounds = GetNativePopoverBoundsInWindow(getPresenter());
 		Assert.True(flyoutBounds.Left >= windowBounds.Left - 1 && flyoutBounds.Top >= windowBounds.Top - 1
@@ -115,6 +123,30 @@ public partial class PopoverTests
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	});
+
+	[Fact]
+	public Task WindowShrinkWithTheAnchorAtTheBottomRightKeepsThePopoverOpen() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out _, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Red });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
+		var window = anchor.Window ?? throw new InvalidOperationException("The anchor has no window.");
+		var windowBoundsBeforeResize = GetWindowBounds(anchor);
+
+		// Act
+		window.Width = windowBoundsBeforeResize.Width - 300;
+		window.Height = windowBoundsBeforeResize.Height - 300;
+		await AssertionExtensions.AssertEventually(
+			() => GetWindowBounds(anchor).Width < windowBoundsBeforeResize.Width && GetWindowBounds(anchor).Contains(GetAnchorBoundsInWindow(anchor)),
+			nativeStateTimeout,
+			message: "The window was not resized and laid out.");
+
+		// Assert
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		var result = await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+		Skip.If(result.CloseReason is PopoverCloseReason.DismissedByUser, "WinUI closed the flyout when the window was resized.");
+		Assert.Equal(PopoverCloseReason.ClosedByApp, result.CloseReason);
+	}, horizontalOptions: LayoutOptions.End, verticalOptions: LayoutOptions.End);
 
 	static bool IsNativePopoverShown(PopoverPresenter presenter) => presenter.NativeFlyout?.IsOpen is true;
 
@@ -128,6 +160,23 @@ public partial class PopoverTests
 		// The FlyoutPresenter is the body of the flyout: its border and background surround the popover content
 		var body = FindFlyoutPresenter(content) ?? content;
 		return GetBoundsInWindow(body);
+	}
+
+	// The open transition slides the flyout in by 50 DIP, and TransformToVisual includes that offset
+	static Task WaitUntilTheFlyoutStopsMovingAsync(PopoverPresenter presenter)
+	{
+		Rect? previousBounds = null;
+
+		return AssertionExtensions.AssertEventually(
+			() =>
+			{
+				var bounds = GetNativePopoverBoundsInWindow(presenter);
+				var hasStopped = bounds == previousBounds;
+				previousBounds = bounds;
+				return hasStopped;
+			},
+			nativeStateTimeout,
+			message: "The flyout did not stop moving.");
 	}
 
 	static Rect GetAnchorBoundsInWindow(View anchor) =>
