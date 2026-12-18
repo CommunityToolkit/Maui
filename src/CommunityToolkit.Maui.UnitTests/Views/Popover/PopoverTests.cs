@@ -166,6 +166,116 @@ public class PopoverTests : BasePopoverTest
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task IsOpen_RaisesPropertyChangedWhenThePopoverOpensAndCloses()
+	{
+		// Arrange
+		var presenter = new FakePopoverPresenter();
+		var popover = CreatePopover(presenter);
+		var isOpenWhenRaised = new List<bool>();
+		popover.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName is nameof(Popover.IsOpen))
+			{
+				isOpenWhenRaised.Add(popover.IsOpen);
+			}
+		};
+
+		// Act
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+		await presenter.ShownTask;
+		await popover.CloseAsync(TestContext.Current.CancellationToken);
+		await showTask;
+
+		// Assert
+		isOpenWhenRaised.Should().Equal(true, false);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task IsOpenChangedHandler_ClosedPopover_CanShowAnotherPopoverInTheSameWindow()
+	{
+		// Arrange
+		var popover = CreatePopover(new FakePopoverPresenter());
+		var secondPopover = CreatePopover(new FakePopoverPresenter());
+		Task<IPopoverResult>? secondShowTask = null;
+		popover.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName is nameof(Popover.IsOpen) && !popover.IsOpen)
+			{
+				secondShowTask = secondPopover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+			}
+		};
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+
+		// Act
+		await popover.CloseAsync(TestContext.Current.CancellationToken);
+		await showTask;
+
+		// Assert
+		secondShowTask.Should().NotBeNull();
+		secondShowTask.IsFaulted.Should().BeFalse();
+		secondPopover.IsOpen.Should().BeTrue();
+
+		await secondPopover.CloseAsync(TestContext.Current.CancellationToken);
+		await secondShowTask;
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_IsOpenHandlerThrows_ReleasesTheWindow()
+	{
+		// Arrange
+		var popover = CreatePopover(new FakePopoverPresenter());
+		popover.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName is nameof(Popover.IsOpen))
+			{
+				throw new InvalidOperationException("IsOpen handler failed");
+			}
+		};
+
+		// Act
+		await Assert.ThrowsAsync<InvalidOperationException>(() => popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken));
+
+		// Assert
+		popover.IsOpen.Should().BeFalse();
+
+		var secondPopover = CreatePopover(new FakePopoverPresenter());
+		var showTask = secondPopover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+		secondPopover.IsOpen.Should().BeTrue();
+
+		await secondPopover.CloseAsync(TestContext.Current.CancellationToken);
+		await showTask;
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CloseAsync_IsOpenHandlerThrows_CompletesShowAsyncAndReleasesTheWindow()
+	{
+		// Arrange
+		var popover = CreatePopover(new FakePopoverPresenter());
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+		popover.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName is nameof(Popover.IsOpen))
+			{
+				throw new InvalidOperationException("IsOpen handler failed");
+			}
+		};
+
+		// Act
+		await Assert.ThrowsAnyAsync<InvalidOperationException>(() => popover.CloseAsync(TestContext.Current.CancellationToken));
+
+		// Assert
+		(await showTask).CloseReason.Should().Be(PopoverCloseReason.ClosedByApp);
+		popover.Parent.Should().BeNull();
+
+		var secondPopover = CreatePopover(new FakePopoverPresenter());
+		var secondShowTask = secondPopover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+		secondPopover.IsOpen.Should().BeTrue();
+
+		await secondPopover.CloseAsync(TestContext.Current.CancellationToken);
+		await secondShowTask;
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task ShowAsync_TokenCanceledWhileOpen_StopsWaitingAndKeepsPopoverOpen()
 	{
 		// Arrange

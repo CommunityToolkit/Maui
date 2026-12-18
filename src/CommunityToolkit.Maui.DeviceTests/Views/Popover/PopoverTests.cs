@@ -154,6 +154,14 @@ public partial class PopoverTests : PopupWindowHostTestBase
 	{
 		// Arrange
 		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
+		var isOpenChangedOnTheUIThread = new List<bool>();
+		popover.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName is nameof(Popover.IsOpen))
+			{
+				isOpenChangedOnTheUIThread.Add(MainThread.IsMainThread);
+			}
+		};
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
 
 		// Act
@@ -163,6 +171,7 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		// Assert
 		Assert.Equal(PopoverCloseReason.ClosedByApp, result.CloseReason);
 		await AssertNativePopoverIsShownAsync(getPresenter(), false);
+		Assert.Equal([true, true], isOpenChangedOnTheUIThread);
 	});
 
 	[Fact]
@@ -170,6 +179,14 @@ public partial class PopoverTests : PopupWindowHostTestBase
 	{
 		// Arrange
 		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
+		var isOpenChangedOnTheUIThread = new List<bool>();
+		popover.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName is nameof(Popover.IsOpen))
+			{
+				isOpenChangedOnTheUIThread.Add(MainThread.IsMainThread);
+			}
+		};
 
 		// Act
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, () => Task.Run(() => popover.ShowAsync(anchor)));
@@ -179,6 +196,7 @@ public partial class PopoverTests : PopupWindowHostTestBase
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+		Assert.Equal([true, true], isOpenChangedOnTheUIThread);
 	});
 
 	[Fact]

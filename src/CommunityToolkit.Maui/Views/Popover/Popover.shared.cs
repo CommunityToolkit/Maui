@@ -31,21 +31,7 @@ public partial class Popover : ContentView
 {
 	static readonly ConditionalWeakTable<Window, Popover> openPopoverByWindow = new();
 
-	// Raises PropertyChanged for IsOpen, so bindings follow the popover, on the thread that opens and closes it
-	Presentation? presentation
-	{
-		get;
-		set
-		{
-			if (ReferenceEquals(field, value))
-			{
-				return;
-			}
-
-			field = value;
-			OnPropertyChanged(nameof(IsOpen));
-		}
-	}
+	Presentation? presentation;
 
 	/// <summary>
 	/// Occurs when the <see cref="Popover"/> has appeared next to its anchor. Not raised when the popover closes before it finishes appearing.
@@ -58,7 +44,7 @@ public partial class Popover : ContentView
 	public event EventHandler<IPopoverResult>? Closed;
 
 	/// <summary>
-	/// Gets a value indicating whether the <see cref="Popover"/> is open: <see langword="true"/> from the call to <see cref="ShowAsync(View, PopoverOptions?, CancellationToken)"/> or <see cref="TryShowAsync(View, PopoverOptions?, CancellationToken)"/> until <see cref="Closed"/> is raised, or until the show fails, including while it appears and while it closes.
+	/// Gets a value indicating whether the <see cref="Popover"/> is open: <see langword="true"/> from the call to <see cref="ShowAsync(View, PopoverOptions?, CancellationToken)"/> or <see cref="TryShowAsync(View, PopoverOptions?, CancellationToken)"/> until <see cref="Closed"/> is raised, or until the show fails, including while it appears and while it closes. Raises <see cref="BindableObject.PropertyChanged"/> when it changes, so it can be the source of a binding.
 	/// </summary>
 	public bool IsOpen => presentation is not null;
 
@@ -223,6 +209,9 @@ public partial class Popover : ContentView
 		{
 			// The anchor gives the popover its BindingContext, resources and styles, as a parent in a layout would
 			anchor.AddLogicalChild(this);
+
+			// Raised once the window and the anchor are taken, inside this try, so a handler that throws or closes the popover leaves nothing taken
+			OnPropertyChanged(nameof(IsOpen));
 
 			// An app handler raised by AddLogicalChild can close the popover before the presenter starts, and a closed popover must not be watched
 			if (ReferenceEquals(presentation, current))
@@ -414,17 +403,16 @@ public partial class Popover : ContentView
 		}
 
 		var result = CreateResult(closeReason, closeReason is PopoverCloseReason.ClosedByApp ? current.CloseResult : null);
-		ReleaseAnchorAndWindow(current);
-
-		// Ends the wait without an error: the show finds the popover released and awaits this result, so it doesn't matter when its continuation runs
-		current.FirstArrangeSource?.TrySetResult();
 
 		try
 		{
+			ReleaseAnchorAndWindow(current);
 			Closed?.Invoke(this, result);
 		}
 		finally
 		{
+			// Ends the wait without an error: the show finds the popover released and awaits this result, so it doesn't matter when its continuation runs
+			current.FirstArrangeSource?.TrySetResult();
 			current.ClosedSource.TrySetResult(result);
 		}
 	}
@@ -454,6 +442,9 @@ public partial class Popover : ContentView
 		this.DisconnectHandlers();
 
 		current.Anchor.RemoveLogicalChild(this);
+
+		// Raised once everything is released, so a handler can show this or another popover in the window again
+		OnPropertyChanged(nameof(IsOpen));
 	}
 
 	void OnAnchorUnloaded(object? sender, EventArgs e)
