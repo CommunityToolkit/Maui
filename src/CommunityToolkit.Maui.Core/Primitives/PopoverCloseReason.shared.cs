@@ -16,7 +16,7 @@ public enum PopoverCloseReason
 	ClosedByApp = 1,
 
 	/// <summary>
-	/// The user tapped or clicked outside of the popover, pressed the back button on Android, or pressed Escape on Windows.
+	/// The user tapped or clicked outside of the popover, pressed the back button on Android, or pressed Escape on Windows or on Android 14 and later.
 	/// </summary>
 	DismissedByUser = 2,
 

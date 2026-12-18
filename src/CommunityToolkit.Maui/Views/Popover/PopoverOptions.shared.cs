@@ -18,7 +18,7 @@ public sealed record PopoverOptions
 	public PopoverPlacement Placement { get; init; } = PopoverPlacement.Default;
 
 	/// <summary>
-	/// Gets a value indicating whether the user can dismiss the <see cref="Popover"/> by tapping or clicking outside of it, by pressing the back button on Android, or by pressing Escape on Windows.
+	/// Gets a value indicating whether the user can dismiss the <see cref="Popover"/> by tapping or clicking outside of it, by pressing the back button on Android, or by pressing Escape on Windows or on Android 14 and later.
 	/// </summary>
 	/// <remarks>
 	/// While it is <see langword="false"/>, none of these close the popover, as with Popup's CanBeDismissedByTappingOutsideOfPopup, so its content must offer a way to close it.
