@@ -452,6 +452,83 @@ public partial class PopoverTests
 	});
 
 	[Fact]
+	public Task WrappingTextBesideTheAnchorGetsTheHeightItNeedsAtTheNarrowedWidth() => RunWithAnchorAsync(horizontalOptions: LayoutOptions.Start, scenario: async (_, anchor) =>
+	{
+		// Arrange
+		const double roomRightOfAnchorAfterShrinking = 60;
+		var popover = CreatePopover(out var getPresenter, new Label { Text = "Wraps at a narrow width", LineBreakMode = LineBreakMode.WordWrap });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Trailing });
+		var presenter = getPresenter();
+		var presentationController = presenter.PresentationController ?? throw new InvalidOperationException("The native popover is not shown.");
+		Assert.Equal(PopoverSide.Right, presenter.CurrentLayout?.Side);
+		var anchorBounds = GetAnchorBoundsInWindow(anchor);
+		var usableBounds = GetUsableBoundsInWindow(anchor, presentationController);
+
+		// Act
+		AddToMargins(presentationController, left: 0, right: usableBounds.Right - (anchorBounds.Right + arrowLength + roomRightOfAnchorAfterShrinking));
+		RepositionAsUIKitDoes(presentationController);
+		await AssertionExtensions.AssertEventually(() => presenter.CurrentLayout?.Bounds.Width <= roomRightOfAnchorAfterShrinking + 0.5, nativeStateTimeout, message: "The presenter did not narrow the popover to the room right of the anchor.");
+		var layout = presenter.CurrentLayout ?? throw new InvalidOperationException("The presenter has no layout.");
+		var usableBoundsAfterShrinking = GetUsableBoundsInWindow(anchor, presentationController);
+		var heightAtTheUsableWidth = ((IView)popover).Measure(usableBoundsAfterShrinking.Width, usableBoundsAfterShrinking.Height).Height;
+		await ClosePopoverAsync(popover, showTask);
+
+		// Assert
+		Assert.True(layout.Bounds.Height > heightAtTheUsableWidth + 0.5, $"The height {layout.Bounds.Height} is still the {heightAtTheUsableWidth} measured at the usable width {usableBoundsAfterShrinking.Width}.");
+	});
+
+	[Fact]
+	public Task APopoverShownWhileTheKeyboardIsUpOpensAboveTheAnchorWhenOnlyThatSideFits()
+	{
+		Skip.If(OperatingSystem.IsMacCatalyst(), "Mac Catalyst has no software keyboard.");
+
+		SetupBuilder();
+		var entry = new Entry { Text = "Anchor", WidthRequest = 200, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
+		var page = new ContentPage { Padding = 0, Content = new Grid { Children = { entry } } };
+
+		return RunInPageAsync(page, () => WaitForStepAsync(RunScenarioAsync(), "the test", scenarioTimeout));
+
+		async Task RunScenarioAsync()
+		{
+			// Arrange
+			const double clearance = 20;
+			entry.Focus();
+
+			try
+			{
+				await AssertionExtensions.AssertEventually(() => IsTheSoftwareKeyboardShown(page), nativeStateTimeout, message: "The software keyboard did not show. A hardware keyboard is probably connected.");
+				var window = GetPlatformWindow(page);
+				var rootView = window.RootViewController?.View ?? throw new InvalidOperationException("The window has no root view.");
+				var keyboardTop = rootView.ConvertRectToView(rootView.KeyboardLayoutGuide.LayoutFrame, null).Top;
+				var anchorBounds = GetAnchorBoundsInWindow(entry);
+				Skip.If(anchorBounds.Bottom > keyboardTop, "The software keyboard covers the centered Entry on this screen.");
+				var safeArea = window.SafeAreaLayoutGuide.LayoutFrame;
+				var roomBelowAboveTheKeyboard = keyboardTop - anchorBounds.Bottom - arrowLength;
+				var roomBelowIgnoringTheKeyboard = safeArea.Bottom - anchorBounds.Bottom - arrowLength - clearance;
+				var roomAbove = anchorBounds.Top - safeArea.Top - arrowLength - clearance;
+				var contentHeight = Math.Min(roomAbove, roomBelowIgnoringTheKeyboard);
+				Skip.If(contentHeight <= roomBelowAboveTheKeyboard + 1, "On this screen no content height fits above the anchor, and below it only when the keyboard is ignored.");
+				var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = contentHeight });
+
+				// Act
+				var showTask = await ShowAndWaitUntilOpenedAsync(popover, entry, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+				var presenter = getPresenter();
+				var side = presenter.CurrentLayout?.Side;
+				var permittedArrowDirections = presenter.PresentationController?.PermittedArrowDirections;
+				await ClosePopoverAsync(popover, showTask);
+
+				// Assert
+				Assert.Equal(PopoverSide.Top, side);
+				Assert.Equal(UIPopoverArrowDirection.Down, permittedArrowDirections);
+			}
+			finally
+			{
+				await HideTheSoftwareKeyboardAsync(page);
+			}
+		}
+	}
+
+	[Fact]
 	public Task ContentThatOutgrowsItsSideKeepsTheSideAndShrinksThePopover() => RunWithAnchorAsync(async (_, anchor) =>
 	{
 		// Arrange
@@ -603,6 +680,44 @@ public partial class PopoverTests
 		});
 	}
 
+	[Fact]
+	public Task TheArrowFollowsABackgroundColorChangeWhileOpen() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		const double distanceAboveBody = 4;
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 200, HeightRequest = 100, Color = Colors.Transparent });
+		popover.BackgroundColor = Colors.Red;
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+		var presenter = getPresenter();
+		var presentationController = presenter.PresentationController ?? throw new InvalidOperationException("The native popover is not shown.");
+		var bodyBounds = await GetLaidOutPopoverBoundsInWindowAsync(presenter);
+		var anchorBounds = GetAnchorBoundsInWindow(anchor);
+		var expectedColor = Colors.Blue.ToPlatform();
+
+		// Act
+		popover.BackgroundColor = Colors.Blue;
+
+		// Assert
+		await AssertionExtensions.AssertEventually(
+			() => presentationController.BackgroundColor?.IsEqual(expectedColor) is true && presenter.ViewController?.View?.BackgroundColor?.IsEqual(expectedColor) is true,
+			nativeStateTimeout,
+			message: "The popover did not take the new background color.");
+
+		if (!OperatingSystem.IsMacCatalyst())
+		{
+			var window = GetPlatformWindow(anchor);
+			await AssertionExtensions.AssertEventually(() =>
+			{
+				var image = new UIGraphicsImageRenderer(window.Bounds.Size, new UIGraphicsImageRendererFormat { Scale = 1, PreferredRange = UIGraphicsImageRendererFormatRange.Standard })
+					.CreateImage(_ => window.DrawViewHierarchy(window.Bounds, true));
+				var (pixels, width, _) = AlertsApple.ReadPixels(image);
+				return IsBlue(ReadColor(pixels, width, anchorBounds.Center.X, bodyBounds.Top - distanceAboveBody));
+			}, nativeStateTimeout, message: "The arrow did not turn blue.");
+		}
+
+		await ClosePopoverAsync(popover, showTask);
+	});
+
 	static (byte Red, byte Green, byte Blue) ReadColor(byte[] pixels, int width, double x, double y)
 	{
 		var index = (((int)y * width) + (int)x) * 4;
@@ -610,4 +725,6 @@ public partial class PopoverTests
 	}
 
 	static bool IsRed((byte Red, byte Green, byte Blue) color) => color.Red >= 200 && color.Green <= 60 && color.Blue <= 60;
+
+	static bool IsBlue((byte Red, byte Green, byte Blue) color) => color.Blue >= 200 && color.Red <= 60 && color.Green <= 60;
 }

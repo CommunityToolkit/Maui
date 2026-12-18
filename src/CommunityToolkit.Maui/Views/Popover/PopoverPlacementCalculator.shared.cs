@@ -70,6 +70,18 @@ static class PopoverPlacementCalculator
 		return new PopoverLayout(side, new Rect(x, y, width, height), offset);
 	}
 
+	// A side beside the anchor narrows the content, and text that wraps at the narrower width is taller than it was measured at the full width
+	public static PopoverLayout CalculateLayoutAtTheNarrowedWidth(PopoverLayout layout, Rect anchorBounds, Size contentSize, Rect usableBounds, PopoverArrow arrow, Func<double, Size> measureAtWidth)
+	{
+		if (IsVertical(layout.Side) || layout.Bounds.Width >= contentSize.Width)
+		{
+			return layout;
+		}
+
+		var narrowedContentSize = measureAtWidth(layout.Bounds.Width);
+		return CalculateLayoutOnSide(layout.Side, anchorBounds, narrowedContentSize, usableBounds, arrow);
+	}
+
 	static PopoverSide[] GetSidesByPreference(PopoverPlacement requestedPlacement, bool isRightToLeft)
 	{
 		var leading = isRightToLeft ? PopoverSide.Right : PopoverSide.Left;

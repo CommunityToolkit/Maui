@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using CommunityToolkit.Maui.Core;
 using CoreGraphics;
@@ -105,7 +106,13 @@ sealed class PopoverPresenter : IPopoverPresenter
 		var usableBounds = GetUsableBounds(platformWindow, presentationController);
 		var contentSize = ((IView)popover).Measure(usableBounds.Width, usableBounds.Height);
 		lastMeasuredUsableSize = usableBounds.Size;
-		var layout = PopoverPlacementCalculator.CalculateLayout(GetVisibleAnchorRect(anchorView, platformWindow), contentSize, usableBounds, options.Placement, isRightToLeft, arrow);
+		var usableBoundsAboveTheKeyboard = GetUsableBoundsAboveTheKeyboard(platformWindow, presentationController);
+		var anchorBounds = GetVisibleAnchorRect(anchorView, platformWindow);
+
+		// UIKit keeps the popover out of the area a docked keyboard covers and gives that area back when the keyboard hides, so the keyboard decides only the side
+		var side = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBoundsAboveTheKeyboard, options.Placement, isRightToLeft, arrow).Side;
+		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(side, anchorBounds, contentSize, usableBounds, arrow);
+		layout = PopoverPlacementCalculator.CalculateLayoutAtTheNarrowedWidth(layout, anchorBounds, contentSize, usableBounds, arrow, width => ((IView)popover).Measure(width, usableBounds.Height));
 
 		CurrentLayout = layout;
 		popoverViewController.PreferredContentSize = new CGSize(layout.Bounds.Width, layout.Bounds.Height);
@@ -129,6 +136,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 		// Tracking starts before the animation so a size change during it is not missed
 		popover.MeasureInvalidated += OnPopoverMeasureInvalidated;
+		popover.PropertyChanged += OnPopoverPropertyChanged;
 		ObserveScrollingOfAnchor(anchorView);
 
 		try
@@ -266,6 +274,22 @@ sealed class PopoverPresenter : IPopoverPresenter
 		return new Rect(safeArea.X + margins.Left, safeArea.Y + margins.Top, Math.Max(0, safeArea.Width - margins.Left - margins.Right), Math.Max(0, safeArea.Height - margins.Top - margins.Bottom));
 	}
 
+	// A docked software keyboard is in another window, so the safe area of the window still includes the part that it covers. With the keyboard hidden, the top of its guide is the bottom of the safe area
+	static Rect GetUsableBoundsAboveTheKeyboard(UIWindow platformWindow, UIPopoverPresentationController presentationController)
+	{
+		var usableBounds = GetUsableBounds(platformWindow, presentationController);
+		if (platformWindow.RootViewController?.View is not UIView rootView)
+		{
+			return usableBounds;
+		}
+
+		// The guide is created on first use and has a frame only after a layout pass
+		rootView.LayoutIfNeeded();
+		var keyboardTop = rootView.ConvertRectToView(rootView.KeyboardLayoutGuide.LayoutFrame, null).Top;
+		var bottom = Math.Min(usableBounds.Bottom, keyboardTop - presentationController.PopoverLayoutMargins.Bottom);
+		return new Rect(usableBounds.X, usableBounds.Y, usableBounds.Width, Math.Max(0, bottom - usableBounds.Y));
+	}
+
 	// UIScrollView clips its content, so clipping is how an anchor scrolled out of view shows up here
 	static Rect GetVisibleAnchorRect(UIView anchorView, UIWindow platformWindow)
 	{
@@ -342,6 +366,23 @@ sealed class PopoverPresenter : IPopoverPresenter
 		popover.Dispatcher.Dispatch(UpdatePreferredContentSize);
 	}
 
+	void OnPopoverPropertyChanged(object? sender, PropertyChangedEventArgs e)
+	{
+		if (e.PropertyName != VisualElement.BackgroundColorProperty.PropertyName && e.PropertyName != VisualElement.BackgroundProperty.PropertyName)
+		{
+			return;
+		}
+
+		if (sender is not Popover popover || viewController is not PopoverViewController popoverViewController || popoverViewController.PopoverPresentationController is not UIPopoverPresentationController presentationController)
+		{
+			return;
+		}
+
+		var color = popover.GetSolidBackgroundColor()?.ToPlatform();
+		presentationController.BackgroundColor = color;
+		popoverViewController.SetBackgroundColor(color);
+	}
+
 	void UpdatePreferredContentSize()
 	{
 		isPreferredContentSizeUpdatePending = false;
@@ -371,7 +412,9 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 		lastMeasuredUsableSize = usableBounds.Size;
 		var contentSize = ((IView)popover).Measure(usableBounds.Width, usableBounds.Height);
-		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(side, GetVisibleAnchorRect(anchorView, platformWindow), contentSize, usableBounds, arrow);
+		var anchorBounds = GetVisibleAnchorRect(anchorView, platformWindow);
+		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(side, anchorBounds, contentSize, usableBounds, arrow);
+		layout = PopoverPlacementCalculator.CalculateLayoutAtTheNarrowedWidth(layout, anchorBounds, contentSize, usableBounds, arrow, width => ((IView)popover).Measure(width, usableBounds.Height));
 		CurrentLayout = layout;
 
 		var currentSize = popoverViewController.PreferredContentSize;
@@ -386,6 +429,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		if (popoverReference?.TryGetTarget(out var popover) is true)
 		{
 			popover.MeasureInvalidated -= OnPopoverMeasureInvalidated;
+			popover.PropertyChanged -= OnPopoverPropertyChanged;
 		}
 
 		foreach (var observer in contentOffsetObservers)
@@ -411,12 +455,13 @@ sealed class PopoverPresenter : IPopoverPresenter
 		isAnchorCheckPending = false;
 	}
 
-	sealed class PopoverViewController(Popover popover, UIView contentView, UIColor? backgroundColor) : UIViewController
+	sealed class PopoverViewController(Popover popover, UIView contentView, UIColor? initialBackgroundColor) : UIViewController
 	{
 		// A weak reference, so the native view controller does not keep the popover, its content and its anchor alive
 		readonly WeakReference<Popover> popoverReference = new(popover);
 
 		UIView? content = contentView;
+		UIColor? backgroundColor = initialBackgroundColor;
 
 		public override void ViewDidLoad()
 		{
@@ -446,6 +491,15 @@ sealed class PopoverPresenter : IPopoverPresenter
 			var contentFrame = rootView.SafeAreaLayoutGuide.LayoutFrame;
 			((IView)popover).Measure(contentFrame.Width, contentFrame.Height);
 			((IView)popover).Arrange(new Rect(contentFrame.X, contentFrame.Y, contentFrame.Width, contentFrame.Height));
+		}
+
+		public void SetBackgroundColor(UIColor? color)
+		{
+			backgroundColor = color;
+			if (IsViewLoaded && View is UIView rootView)
+			{
+				rootView.BackgroundColor = color;
+			}
 		}
 
 		public void RemoveContent()

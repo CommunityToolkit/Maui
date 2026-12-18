@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using Android.Content;
 using Android.Widget;
@@ -35,10 +36,12 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 	Microsoft.Maui.Graphics.Size contentSize;
 	bool isMeasureInvalidated = true;
 	Microsoft.Maui.Graphics.Size lastMeasuredUsableSize;
+	(double Width, Microsoft.Maui.Graphics.Size ContentSize)? narrowedMeasure;
 	bool isLayoutUpdatePosted;
 	bool hasReportedAnchorUnavailable;
 	(int X, int Y) anchorLocationInWindowAtLastDraw;
 	TaskCompletionSource? firstLayoutSource;
+	Application? applicationWithThemeSubscription;
 
 	internal PopupWindow? NativePopupWindow => popupWindow;
 
@@ -221,10 +224,12 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		{
 			contentSize = ((IView)request.Popover).Measure(usableBounds.Width, usableBounds.Height);
 			lastMeasuredUsableSize = usableBounds.Size;
+			narrowedMeasure = null;
 			isMeasureInvalidated = false;
 		}
 
 		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, request.Options.Placement, request.IsRightToLeft, arrow);
+		layout = PopoverPlacementCalculator.CalculateLayoutAtTheNarrowedWidth(layout, anchorBounds, contentSize, usableBounds, arrow, width => MeasureAtNarrowedWidth(request.Popover, width, usableBounds.Height));
 		CurrentLayout = layout;
 		chrome.SetArrow(layout.Side, (int)Math.Round(context.ToPixels(layout.ArrowOffset)));
 
@@ -233,6 +238,19 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 			var (x, y, width, height) = GetWindowRectInPixels(context, layout, chrome.ArrowLength);
 			popupWindow?.Update(x, y, width, height);
 		}
+	}
+
+	// Remembered by width, because this runs on every layout pass of the anchor's window and measuring there on every pass would loop
+	Microsoft.Maui.Graphics.Size MeasureAtNarrowedWidth(Popover popover, double width, double height)
+	{
+		if (narrowedMeasure is (double cachedWidth, Microsoft.Maui.Graphics.Size cachedContentSize) && cachedWidth == width)
+		{
+			return cachedContentSize;
+		}
+
+		var narrowedContentSize = ((IView)popover).Measure(width, height);
+		narrowedMeasure = (width, narrowedContentSize);
+		return narrowedContentSize;
 	}
 
 	static (int X, int Y, int Width, int Height) GetWindowRectInPixels(Context context, PopoverLayout layout, int arrowLengthInPixels)
@@ -265,6 +283,12 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		observer?.AddOnDrawListener(tracker);
 		anchorLocationInWindowAtLastDraw = GetLocationInWindow(anchorView);
 		request.Popover.MeasureInvalidated += OnPopoverMeasureInvalidated;
+		request.Popover.PropertyChanged += OnPopoverPropertyChanged;
+		applicationWithThemeSubscription = Application.Current;
+		if (applicationWithThemeSubscription is not null)
+		{
+			applicationWithThemeSubscription.RequestedThemeChanged += OnRequestedThemeChanged;
+		}
 	}
 
 	void StopTracking()
@@ -284,6 +308,13 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		if (request is not null)
 		{
 			request.Popover.MeasureInvalidated -= OnPopoverMeasureInvalidated;
+			request.Popover.PropertyChanged -= OnPopoverPropertyChanged;
+		}
+
+		if (applicationWithThemeSubscription is not null)
+		{
+			applicationWithThemeSubscription.RequestedThemeChanged -= OnRequestedThemeChanged;
+			applicationWithThemeSubscription = null;
 		}
 	}
 
@@ -310,6 +341,27 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 	{
 		isMeasureInvalidated = true;
 		PostLayoutUpdate();
+	}
+
+	void OnPopoverPropertyChanged(object? sender, PropertyChangedEventArgs e)
+	{
+		if (e.PropertyName == VisualElement.BackgroundColorProperty.PropertyName || e.PropertyName == VisualElement.BackgroundProperty.PropertyName)
+		{
+			UpdateChromeColor();
+		}
+	}
+
+	// The default color was resolved when the popover opened, and the app handles a theme change in place instead of recreating the activity
+	void OnRequestedThemeChanged(object? sender, AppThemeChangedEventArgs e) => UpdateChromeColor();
+
+	void UpdateChromeColor()
+	{
+		if (request is null || chrome is null || anchorView?.Context is not Context context)
+		{
+			return;
+		}
+
+		chrome.SetColor(GetBackgroundColor(request.Popover, context));
 	}
 
 	void PostLayoutUpdate()
@@ -365,6 +417,7 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		CurrentLayout = null;
 		hasReportedAnchorUnavailable = false;
 		isMeasureInvalidated = true;
+		narrowedMeasure = null;
 		isLayoutUpdatePosted = false;
 	}
 
