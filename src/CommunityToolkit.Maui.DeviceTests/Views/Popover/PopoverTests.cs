@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
 
@@ -49,21 +50,348 @@ public partial class PopoverTests : PopupWindowHostTestBase
 	});
 
 	[Fact]
-	public Task UnloadingTheAnchorClosesThePopover() => RunWithAnchorAsync(async (page, anchor) =>
+	public Task ShowAsyncRaisesOpenedWhenTheNativePopoverIsShown() => RunWithAnchorAsync(async (_, anchor) =>
 	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
+		bool? wasNativePopoverShownWhenOpened = null;
+		popover.Opened += (_, _) => wasNativePopoverShownWhenOpened = IsNativePopoverShown(getPresenter());
+
+		// Act
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
+
+		// Assert
+		Assert.True(wasNativePopoverShownWhenOpened);
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	});
+
+	[Fact]
+	public Task TryShowAsyncReturnsTheResultOfTryCloseAsync() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = new Popover<string> { Content = new Label { Text = "Popover content" } };
+
+		// Act
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, () => popover.TryShowAsync(anchor));
+		var closeResultOrException = await WaitForStepAsync(popover.TryCloseAsync("Result"), "TryCloseAsync");
+		var showResultOrException = await WaitForStepAsync(showTask, "TryShowAsync after TryCloseAsync");
+
+		// Assert
+		var closeResult = Assert.IsType<IPopoverResult<string>>(closeResultOrException.Value, exactMatch: false);
+		Assert.Equal(PopoverCloseReason.ClosedByApp, closeResult.CloseReason);
+		var showResult = Assert.IsType<IPopoverResult<string>>(showResultOrException.Value, exactMatch: false);
+		Assert.Equal(PopoverCloseReason.ClosedByApp, showResult.CloseReason);
+		Assert.Equal("Result", showResult.Result);
+	});
+
+	[Fact]
+	public Task CloseAsyncRightAfterShowAsyncClosesThePopover() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
 		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
 
+		// Act
 		var showTask = popover.ShowAsync(anchor);
+		var closeTask = popover.CloseAsync();
+		await WaitForStepAsync(closeTask, "CloseAsync right after ShowAsync");
+		var result = await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+
+		// Assert
+		Assert.Equal(PopoverCloseReason.ClosedByApp, result.CloseReason);
+		Assert.False(popover.IsOpen);
+		await AssertNativePopoverIsShownAsync(getPresenter(), false);
+	});
+
+	[Fact]
+	public Task CloseAsyncWithTokenCanceledAfterTheCallStillClosesThePopover() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
+		using var cancellationTokenSource = new CancellationTokenSource();
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
+
+		// Act
+		var closeTask = popover.CloseAsync(cancellationTokenSource.Token);
+		await cancellationTokenSource.CancelAsync();
+		await WaitForStepAsync(closeTask, "CloseAsync with a token canceled after the call");
+		var result = await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+
+		// Assert
+		Assert.Equal(PopoverCloseReason.ClosedByApp, result.CloseReason);
+		await AssertNativePopoverIsShownAsync(getPresenter(), false);
+	});
+
+	[Fact]
+	public Task TryCloseAsyncTwiceReturnsInvalidPopoverOperationException() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var _, new Label { Text = "Popover content" });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
+
+		// Act
+		var firstResultOrException = await WaitForStepAsync(popover.TryCloseAsync(), "The first TryCloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after TryCloseAsync");
+		var secondResultOrException = await WaitForStepAsync(popover.TryCloseAsync(), "The second TryCloseAsync");
+
+		// Assert
+		Assert.IsType<IPopoverResult>(firstResultOrException.Value, exactMatch: false);
+		Assert.IsType<InvalidPopoverOperationException>(secondResultOrException.Value);
+	});
+
+	[Fact]
+	public Task CloseAsyncOffTheUIThreadClosesThePopover() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
+
+		// Act
+		await WaitForStepAsync(Task.Run(() => popover.CloseAsync()), "CloseAsync off the UI thread");
+		var result = await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+
+		// Assert
+		Assert.Equal(PopoverCloseReason.ClosedByApp, result.CloseReason);
+		await AssertNativePopoverIsShownAsync(getPresenter(), false);
+	});
+
+	[Fact]
+	public Task ShowAsyncOffTheUIThreadShowsThePopover() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
+
+		// Act
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, () => Task.Run(() => popover.ShowAsync(anchor)));
+
+		// Assert
 		await AssertNativePopoverIsShownAsync(getPresenter(), true);
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	});
+
+	[Fact]
+	public Task ThePopoverDoesNotLeak() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var (popoverReference, contentReference) = await ShowAndCloseWithoutKeepingReferencesAsync(anchor);
+
+		// Act + Assert
+		await VisualBehaviorHelpers.WaitForGCAsync(popoverReference, contentReference);
+	});
+
+	[Fact]
+	public Task ShowAsyncThrowsPopoverAnchorUnavailableExceptionForAHiddenAnchor() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var _, new Label { Text = "Popover content" });
+		anchor.IsVisible = false;
+
+		// Act + Assert
+		await Assert.ThrowsAsync<PopoverAnchorUnavailableException>(() => popover.ShowAsync(anchor));
+		Assert.False(popover.IsOpen);
+	});
+
+	[Fact]
+	public Task ShowAsyncThrowsPopoverAnchorUnavailableExceptionForAnAnchorThatIsNotInTheWindow() => RunWithAnchorAsync(async (_, _) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var _, new Label { Text = "Popover content" });
+		var anchorOutsideOfTheWindow = new Button { Text = "Not in the window" };
+
+		// Act + Assert
+		await Assert.ThrowsAsync<PopoverAnchorUnavailableException>(() => popover.ShowAsync(anchorOutsideOfTheWindow));
+		Assert.False(popover.IsOpen);
+	});
+
+	[Fact]
+	public Task TryShowAsyncReturnsPopoverAnchorUnavailableExceptionForAHiddenAnchor() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var _, new Label { Text = "Popover content" });
+		anchor.IsVisible = false;
+
+		// Act
+		var resultOrException = await WaitForStepAsync(popover.TryShowAsync(anchor), "TryShowAsync");
+
+		// Assert
+		Assert.IsType<PopoverAnchorUnavailableException>(resultOrException.Value);
+		Assert.False(popover.IsOpen);
+	});
+
+	[Fact]
+	public Task TryShowAsyncReturnsPopoverAnchorUnavailableExceptionForAnAnchorScrolledOutOfView() => RunWithAnchorInScrollViewAsync(async (_, _, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var _, new Label { Text = "Popover content" });
+		await AssertionExtensions.AssertEventually(() => anchor.Height > 0, nativeStateTimeout, message: "The anchor was not laid out.");
+
+		// Act
+		var resultOrException = await WaitForStepAsync(popover.TryShowAsync(anchor), "TryShowAsync");
+
+		// Assert
+		Assert.IsType<PopoverAnchorUnavailableException>(resultOrException.Value);
+		Assert.False(popover.IsOpen);
+	}, anchorY: 3000);
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task HidingTheAnchorClosesThePopoverWithAnchorUnavailable(bool hideTheParentOfTheAnchor) => RunWithAnchorAsync(async (page, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
 		var presenter = getPresenter();
+		var viewToHide = hideTheParentOfTheAnchor ? (VisualElement)page.Content : anchor;
 
-		page.Content = new Label { Text = "Another view" };
-		var result = await WaitForStepAsync(showTask, "ShowAsync after the anchor was unloaded");
+		// Act
+		viewToHide.IsVisible = false;
+		var result = await WaitForStepAsync(showTask, "ShowAsync after the anchor was hidden");
 
-		Assert.Equal(PopoverCloseReason.AnchorUnloaded, result.CloseReason);
+		// Assert
+		Assert.Equal(PopoverCloseReason.AnchorUnavailable, result.CloseReason);
+		Assert.False(popover.IsOpen);
 		await AssertNativePopoverIsShownAsync(presenter, false);
 	});
 
+	[Fact]
+	public Task ScrollingTheAnchorOutOfViewClosesThePopoverWithAnchorUnavailable() => RunWithAnchorInScrollViewAsync(async (_, scrollView, anchor) =>
+	{
+		// Arrange
+		var content = Assert.IsType<VerticalStackLayout>(scrollView.Content);
+		content.Add(new BoxView { HeightRequest = 5000, Color = Colors.Transparent });
+		await AssertionExtensions.AssertEventually(() => scrollView.ContentSize.Height > 3000 && anchor.Height > 0, nativeStateTimeout, message: "The ScrollView was not laid out.");
+
+		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
+		var presenter = getPresenter();
+
+		// Act
+		await scrollView.ScrollToAsync(0, 3000, false);
+		var result = await WaitForStepAsync(showTask, "ShowAsync after the anchor was scrolled out of view");
+
+		// Assert
+		Assert.Equal(PopoverCloseReason.AnchorUnavailable, result.CloseReason);
+		await AssertNativePopoverIsShownAsync(presenter, false);
+	}, anchorY: 100);
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public Task UnloadingTheAnchorClosesThePopoverWithAnchorUnloaded(bool canBeDismissedByTappingOutsideOfPopover) => RunWithAnchorAsync(async (page, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { CanBeDismissedByTappingOutsideOfPopover = canBeDismissedByTappingOutsideOfPopover });
+		var presenter = getPresenter();
+
+		// Act
+		page.Content = new Label { Text = "Another view" };
+		var result = await WaitForStepAsync(showTask, "ShowAsync after the anchor was unloaded");
+
+		// Assert
+		Assert.Equal(PopoverCloseReason.AnchorUnloaded, result.CloseReason);
+		Assert.False(popover.IsOpen);
+		await AssertNativePopoverIsShownAsync(presenter, false);
+	});
+
+	public static TheoryData<LayoutAlignment, LayoutAlignment, PopoverPlacement> AnchorPositionsAndPlacements
+	{
+		get
+		{
+			var data = new TheoryData<LayoutAlignment, LayoutAlignment, PopoverPlacement>();
+			LayoutAlignment[] alignments = [LayoutAlignment.Start, LayoutAlignment.Center, LayoutAlignment.End];
+
+			foreach (var horizontalAlignment in alignments)
+			{
+				foreach (var verticalAlignment in alignments)
+				{
+					foreach (var placement in Enum.GetValues<PopoverPlacement>())
+					{
+						data.Add(horizontalAlignment, verticalAlignment, placement);
+					}
+				}
+			}
+
+			return data;
+		}
+	}
+
+	[Theory]
+	[MemberData(nameof(AnchorPositionsAndPlacements))]
+	public Task ThePopoverStaysInsideTheWindowWithTheAnchorAtEachEdge(LayoutAlignment horizontalAlignment, LayoutAlignment verticalAlignment, PopoverPlacement placement) => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		const double tolerance = 1;
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 200, HeightRequest = 100, Color = Colors.Red });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
+
+		// Act
+		var presenter = getPresenter();
+		var bodyBounds = GetNativePopoverBoundsInWindow(presenter);
+		var anchorBounds = GetAnchorBoundsInWindow(anchor);
+		var windowBounds = GetWindowBounds(anchor);
+
+		// Assert
+		Assert.True(windowBounds.Inflate(tolerance, tolerance).Contains(bodyBounds), $"The popover {bodyBounds} is not inside the window {windowBounds}.");
+		var anchorWithoutTolerance = new Rect(anchorBounds.X + tolerance, anchorBounds.Y + tolerance, anchorBounds.Width - 2 * tolerance, anchorBounds.Height - 2 * tolerance);
+		Assert.False(bodyBounds.IntersectsWith(anchorWithoutTolerance), $"The popover {bodyBounds} covers the anchor {anchorBounds}.");
+		Assert.True(bodyBounds.Width >= 200 - tolerance, $"The popover {bodyBounds} was squeezed in width.");
+		Assert.True(bodyBounds.Height >= 100 - tolerance, $"The popover {bodyBounds} was squeezed in height.");
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	}, new LayoutOptions(horizontalAlignment, false), new LayoutOptions(verticalAlignment, false));
+
+	[Theory]
+	[InlineData(FlowDirection.RightToLeft, FlowDirection.MatchParent, true, PopoverPlacement.Leading)]
+	[InlineData(FlowDirection.RightToLeft, FlowDirection.MatchParent, true, PopoverPlacement.Trailing)]
+	[InlineData(FlowDirection.LeftToRight, FlowDirection.RightToLeft, true, PopoverPlacement.Leading)]
+	[InlineData(FlowDirection.LeftToRight, FlowDirection.RightToLeft, true, PopoverPlacement.Trailing)]
+	[InlineData(FlowDirection.LeftToRight, FlowDirection.LeftToRight, false, PopoverPlacement.Leading)]
+	[InlineData(FlowDirection.LeftToRight, FlowDirection.LeftToRight, false, PopoverPlacement.Trailing)]
+	public Task LeadingAndTrailingFollowTheReadingDirection(FlowDirection pageFlowDirection, FlowDirection anchorFlowDirection, bool isRightToLeft, PopoverPlacement placement) => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Red });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
+		var expectedSide = (placement == PopoverPlacement.Leading) == isRightToLeft ? PopoverSide.Right : PopoverSide.Left;
+
+		// Act
+		var side = GetSideOfAnchor(GetNativePopoverBoundsInWindow(getPresenter()), GetAnchorBoundsInWindow(anchor));
+
+		// Assert
+		Assert.Equal(expectedSide, side);
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	}, pageFlowDirection: pageFlowDirection, anchorFlowDirection: anchorFlowDirection);
+
+	[Fact]
+	public Task ContentThatGrowsWhileOpenGrowsThePopover() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var label = new Label { Text = "One line" };
+		var popover = CreatePopover(out var getPresenter, label);
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
+		var presenter = getPresenter();
+		var heightBeforeGrowing = GetNativePopoverBoundsInWindow(presenter).Height;
+
+		// Act
+		label.Text = string.Join('\n', Enumerable.Repeat("A line of text", 10));
+
+		// Assert
+		await AssertionExtensions.AssertEventually(
+			() => GetNativePopoverBoundsInWindow(presenter).Height > heightBeforeGrowing + 1,
+			nativeStateTimeout,
+			message: $"The popover did not grow from {heightBeforeGrowing} DIPs.");
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	});
 	[Fact]
 	public Task ThePopoverCanBeShownAgainAfterItClosed() => RunWithAnchorAsync(async (_, anchor) =>
 	{
@@ -71,12 +399,25 @@ public partial class PopoverTests : PopupWindowHostTestBase
 
 		for (var showCount = 0; showCount < 2; showCount++)
 		{
-			var showTask = popover.ShowAsync(anchor);
+			var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
 			await AssertNativePopoverIsShownAsync(getPresenter(), true);
 			await WaitForStepAsync(popover.CloseAsync(), $"CloseAsync #{showCount + 1}");
 			await WaitForStepAsync(showTask, $"ShowAsync #{showCount + 1} after CloseAsync");
 		}
 	});
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static async Task<(WeakReference Popover, WeakReference Content)> ShowAndCloseWithoutKeepingReferencesAsync(View anchor)
+	{
+		var content = new Label { Text = "Popover content" };
+		var popover = new Popover { Content = content };
+
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+
+		return (new WeakReference(popover), new WeakReference(content));
+	}
 
 	static Popover CreatePopover(out Func<PopoverPresenter> getPresenter, View content)
 	{
