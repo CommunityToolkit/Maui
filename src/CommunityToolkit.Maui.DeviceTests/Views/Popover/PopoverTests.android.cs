@@ -5,9 +5,9 @@ using ABitmap = Android.Graphics.Bitmap;
 using ACanvas = Android.Graphics.Canvas;
 using AColor = Android.Graphics.Color;
 using AView = Android.Views.View;
+using Keycode = Android.Views.Keycode;
 using KeyEvent = Android.Views.KeyEvent;
 using KeyEventActions = Android.Views.KeyEventActions;
-using Keycode = Android.Views.Keycode;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
