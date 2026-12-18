@@ -620,6 +620,30 @@ public partial class PopoverTests
 		return RunInPageAsync(page, () => WaitForStepAsync(scenario(entry, anchor), "the test", scenarioTimeout));
 	}
 
+	// The Window of the test host has no handler, so .NET MAUI never raises Loaded for a view added to the page.
+	// In an app, .NET MAUI subscribes to this native attach when the view gets its handler, and raises Loaded from it.
+	static void RunWhenThePlatformViewIsAttached(View view, Action handleAttached)
+	{
+		view.HandlerChanged += OnHandlerChanged;
+
+		void OnHandlerChanged(object? sender, EventArgs e)
+		{
+			view.HandlerChanged -= OnHandlerChanged;
+			RunWhenAttachedToTheWindow((AView)(view.Handler?.PlatformView ?? throw new InvalidOperationException("The view has no platform view.")), handleAttached);
+		}
+	}
+
+	static void RunWhenAttachedToTheWindow(AView platformView, Action handleAttached)
+	{
+		platformView.ViewAttachedToWindow += OnViewAttachedToWindow;
+
+		void OnViewAttachedToWindow(object? sender, AView.ViewAttachedToWindowEventArgs e)
+		{
+			platformView.ViewAttachedToWindow -= OnViewAttachedToWindow;
+			handleAttached();
+		}
+	}
+
 	// The ContentPage is attached to the activity the way a hosted Shell is, so the anchor has a platform view in a window
 	Task RunInPageAsync(ContentPage page, Func<Task> scenario) =>
 		RunInWindowAsync(page, page, hostShell: true, _ => scenario());

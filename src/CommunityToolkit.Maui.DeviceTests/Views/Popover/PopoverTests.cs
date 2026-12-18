@@ -236,7 +236,7 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
 		var anchorAddedLater = new Button { Text = "Added later", WidthRequest = 60, HeightRequest = 40, HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.Start };
 		var showTaskSource = new TaskCompletionSource<Task<IPopoverResult>>(TaskCreationOptions.RunContinuationsAsynchronously);
-		anchorAddedLater.Loaded += OnAnchorLoaded;
+		RunWhenLoaded(anchorAddedLater, ShowPopover);
 
 		// Act
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, () =>
@@ -251,12 +251,24 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 
-		void OnAnchorLoaded(object? sender, EventArgs e)
-		{
-			anchorAddedLater.Loaded -= OnAnchorLoaded;
-			showTaskSource.TrySetResult(popover.ShowAsync(anchorAddedLater));
-		}
+		void ShowPopover() => showTaskSource.TrySetResult(popover.ShowAsync(anchorAddedLater));
 	});
+
+	// The test host of Android can't raise Loaded, so there the test runs at the native attach from which .NET MAUI raises Loaded in an app
+	static void RunWhenLoaded(View view, Action handleLoaded)
+	{
+#if ANDROID
+		RunWhenThePlatformViewIsAttached(view, handleLoaded);
+#else
+		view.Loaded += OnLoaded;
+
+		void OnLoaded(object? sender, EventArgs e)
+		{
+			view.Loaded -= OnLoaded;
+			handleLoaded();
+		}
+#endif
+	}
 
 	[Fact]
 	public Task TryShowAsyncReturnsPopoverAnchorUnavailableExceptionForAHiddenAnchor() => RunWithAnchorAsync(async (_, anchor) =>
