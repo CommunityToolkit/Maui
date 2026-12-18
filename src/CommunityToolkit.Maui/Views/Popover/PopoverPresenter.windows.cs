@@ -8,6 +8,8 @@ using WEffectiveViewportChangedEventArgs = Microsoft.UI.Xaml.EffectiveViewportCh
 using WFlyout = Microsoft.UI.Xaml.Controls.Flyout;
 using WFlyoutBase = Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase;
 using WFlyoutPresenter = Microsoft.UI.Xaml.Controls.FlyoutPresenter;
+using WFocusManager = Microsoft.UI.Xaml.Input.FocusManager;
+using WFocusManagerGotFocusEventArgs = Microsoft.UI.Xaml.Input.FocusManagerGotFocusEventArgs;
 using WFrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
 using WRect = Windows.Foundation.Rect;
 using WRoutedEventArgs = Microsoft.UI.Xaml.RoutedEventArgs;
@@ -31,7 +33,14 @@ sealed class PopoverPresenter : IPopoverPresenter
 	static readonly TimeSpan showTimeout = TimeSpan.FromSeconds(2);
 	static readonly TimeSpan hideTimeout = TimeSpan.FromSeconds(2);
 
+	// .NET MAUI reads the element of every FocusManager.LostFocus, which WinUI raises after the flyout's Closed, and the read crashes the app (E_FAIL)
+	// once a full garbage collection found that element unreachable: the element that had focus in a closed flyout stays referenced until then
+	static readonly List<WDependencyObject> elementsWithQueuedLostFocus = [];
+	static readonly List<PopoverPresenter> presentersOfShownFlyouts = [];
+	static bool isSubscribedToFocusManagerGotFocus;
+
 	WFlyout? flyout;
+	WDependencyObject? lastFocusedElement;
 	WFrameworkElement? anchorElement;
 	WXamlRoot? anchorXamlRoot;
 	WSize windowSizeWhenShown;
@@ -99,6 +108,8 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 		var placementMode = GetPlacementMode(options.Placement);
 		RequestedPlacementMode = placementMode;
+
+		TrackFocusedElement();
 
 		try
 		{
@@ -266,6 +277,46 @@ sealed class PopoverPresenter : IPopoverPresenter
 		_ => FlyoutPlacementMode.Auto
 	};
 
+	void TrackFocusedElement()
+	{
+		if (!isSubscribedToFocusManagerGotFocus)
+		{
+			WFocusManager.GotFocus += OnFocusManagerGotFocus;
+			isSubscribedToFocusManagerGotFocus = true;
+		}
+
+		lastFocusedElement = null;
+		presentersOfShownFlyouts.Add(this);
+	}
+
+	void KeepLastFocusedElementUntilItsLostFocusIsRaised()
+	{
+		presentersOfShownFlyouts.Remove(this);
+
+		if (lastFocusedElement is WDependencyObject element)
+		{
+			elementsWithQueuedLostFocus.Add(element);
+			lastFocusedElement = null;
+		}
+	}
+
+	// WinUI raises LostFocus and then GotFocus for each focus move, in the order of the moves, so every LostFocus of the elements kept so far has been raised
+	static void OnFocusManagerGotFocus(object? sender, WFocusManagerGotFocusEventArgs e)
+	{
+		elementsWithQueuedLostFocus.Clear();
+
+		if (presentersOfShownFlyouts.Count is 0)
+		{
+			return;
+		}
+
+		var newFocusedElement = e.NewFocusedElement;
+		foreach (var presenter in presentersOfShownFlyouts)
+		{
+			presenter.lastFocusedElement = newFocusedElement;
+		}
+	}
+
 	void ReleaseFlyout()
 	{
 		if (flyout is WFlyout releasedFlyout)
@@ -275,6 +326,8 @@ sealed class PopoverPresenter : IPopoverPresenter
 			releasedFlyout.Closed -= OnFlyoutClosed;
 			releasedFlyout.Content = null;
 		}
+
+		KeepLastFocusedElementUntilItsLostFocusIsRaised();
 
 		if (anchorElement is WFrameworkElement releasedAnchor)
 		{
