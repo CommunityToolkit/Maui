@@ -86,7 +86,8 @@ sealed class PopoverPresenter : IPopoverPresenter
 		var presentingViewController = GetTopmostViewController(platformWindow);
 		var contentView = popover.ToPlatform(mauiContext);
 
-		var popoverViewController = new PopoverViewController(popover, contentView)
+		var backgroundColor = popover.GetSolidBackgroundColor()?.ToPlatform();
+		var popoverViewController = new PopoverViewController(popover, contentView, backgroundColor)
 		{
 			ModalPresentationStyle = UIModalPresentationStyle.Popover,
 			ModalInPresentation = !options.CanBeDismissedByTappingOutsideOfPopover
@@ -118,7 +119,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		presentationController.PermittedArrowDirections = options.Placement is PopoverPlacement.Default ? UIPopoverArrowDirection.Any : GetArrowDirection(layout.Side);
 		presentationController.Delegate = popoverDelegate;
 
-		if (popover.GetSolidBackgroundColor()?.ToPlatform() is UIColor backgroundColor)
+		if (backgroundColor is not null)
 		{
 			presentationController.BackgroundColor = backgroundColor;
 		}
@@ -429,7 +430,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		isAnchorCheckPending = false;
 	}
 
-	sealed class PopoverViewController(Popover popover, UIView contentView) : UIViewController
+	sealed class PopoverViewController(Popover popover, UIView contentView, UIColor? backgroundColor) : UIViewController
 	{
 		// A weak reference, so the native view controller does not keep the popover, its content and its anchor alive
 		readonly WeakReference<Popover> popoverReference = new(popover);
@@ -439,6 +440,12 @@ sealed class PopoverPresenter : IPopoverPresenter
 		public override void ViewDidLoad()
 		{
 			base.ViewDidLoad();
+
+			// With Liquid Glass (iOS 26 and later), UIKit ignores the BackgroundColor of the presentation controller (Apple Feedback FB20714325). This view spans the arrow, so its color colors the arrow too
+			if (backgroundColor is not null && View is UIView rootView)
+			{
+				rootView.BackgroundColor = backgroundColor;
+			}
 
 			if (content is UIView view)
 			{
