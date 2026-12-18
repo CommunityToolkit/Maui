@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <root>
   <resheader name="resmimetype">
     <value>text/microsoft-resx</value>
@@ -130,5 +130,8 @@
   <data name="RemoveCreatorOfAttachedPropertyTitle" xml:space="preserve">
     <value>Remove DefaultValueCreatorMethodName from the attached property '{0}' to use its DefaultValue</value>
     <comment>{0} is the name of the attached property.</comment>
+  </data>
+  <data name="PassCancellationTokenAsTokenArgumentTitle" xml:space="preserve">
+    <value>Pass it as the cancellation token (&apos;{0}:&apos;)</value>
   </data>
 </root>
