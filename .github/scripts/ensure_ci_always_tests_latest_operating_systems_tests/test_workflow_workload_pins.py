@@ -120,7 +120,9 @@ class WorkflowWorkloadPinTests(unittest.TestCase):
         for file_name in EXPECTED_JOBS_THAT_INSTALL_WORKLOADS:
             for job_id, text in jobs_that_install_workloads(file_name).items():
                 # Arrange
-                build = SET_REFERENCE.search(text).group(1)
+                set_reference = SET_REFERENCE.search(text)
+                self.assertIsNotNone(set_reference, '%s %s' % (file_name, job_id))
+                build = set_reference.group(1)
                 xcode_versions = re.findall(r'uses: maxim-lobanov/setup-xcode@[^\n]*\n\s+with:\n\s+xcode-version: ([^\n]+)', text)
                 expected = '${{ matrix.xcode }}' if job_id == JOB_WITH_ITS_OWN_XCODE_MATRIX else \
                     '${{ env.CommunityToolkit%s_Xcode_Version }}' % build
