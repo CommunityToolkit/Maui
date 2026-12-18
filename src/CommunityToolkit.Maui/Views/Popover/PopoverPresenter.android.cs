@@ -351,8 +351,9 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		}
 	}
 
-	// The default color was resolved when the popover opened, and the app handles a theme change in place instead of recreating the activity
-	void OnRequestedThemeChanged(object? sender, AppThemeChangedEventArgs e) => UpdateChromeColor();
+	// The default color was resolved when the popover opened, and the app handles a theme change in place instead of recreating the activity.
+	// MAUI raises RequestedThemeChanged before Android applies the new night mode to the theme, so the color is read on the next looper turn
+	void OnRequestedThemeChanged(object? sender, AppThemeChangedEventArgs e) => chrome?.Post(UpdateChromeColor);
 
 	void UpdateChromeColor()
 	{
