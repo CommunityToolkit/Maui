@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using CommunityToolkit.Maui.Core;
 using CoreGraphics;
@@ -134,6 +135,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 		// Tracking starts before the animation so a size change during it is not missed
 		popover.MeasureInvalidated += OnPopoverMeasureInvalidated;
+		popover.PropertyChanged += OnPopoverPropertyChanged;
 		ObserveScrollingOfAnchor(anchorView);
 
 		try
@@ -363,6 +365,23 @@ sealed class PopoverPresenter : IPopoverPresenter
 		popover.Dispatcher.Dispatch(UpdatePreferredContentSize);
 	}
 
+	void OnPopoverPropertyChanged(object? sender, PropertyChangedEventArgs e)
+	{
+		if (e.PropertyName != VisualElement.BackgroundColorProperty.PropertyName && e.PropertyName != VisualElement.BackgroundProperty.PropertyName)
+		{
+			return;
+		}
+
+		if (sender is not Popover popover || viewController is not PopoverViewController popoverViewController || popoverViewController.PopoverPresentationController is not UIPopoverPresentationController presentationController)
+		{
+			return;
+		}
+
+		var color = popover.GetSolidBackgroundColor()?.ToPlatform();
+		presentationController.BackgroundColor = color;
+		popoverViewController.SetBackgroundColor(color);
+	}
+
 	void UpdatePreferredContentSize()
 	{
 		isPreferredContentSizeUpdatePending = false;
@@ -409,6 +428,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		if (popoverReference?.TryGetTarget(out var popover) is true)
 		{
 			popover.MeasureInvalidated -= OnPopoverMeasureInvalidated;
+			popover.PropertyChanged -= OnPopoverPropertyChanged;
 		}
 
 		foreach (var observer in contentOffsetObservers)
@@ -434,12 +454,13 @@ sealed class PopoverPresenter : IPopoverPresenter
 		isAnchorCheckPending = false;
 	}
 
-	sealed class PopoverViewController(Popover popover, UIView contentView, UIColor? backgroundColor) : UIViewController
+	sealed class PopoverViewController(Popover popover, UIView contentView, UIColor? initialBackgroundColor) : UIViewController
 	{
 		// A weak reference, so the native view controller does not keep the popover, its content and its anchor alive
 		readonly WeakReference<Popover> popoverReference = new(popover);
 
 		UIView? content = contentView;
+		UIColor? backgroundColor = initialBackgroundColor;
 
 		public override void ViewDidLoad()
 		{
@@ -469,6 +490,15 @@ sealed class PopoverPresenter : IPopoverPresenter
 			var contentFrame = rootView.SafeAreaLayoutGuide.LayoutFrame;
 			((IView)popover).Measure(contentFrame.Width, contentFrame.Height);
 			((IView)popover).Arrange(new Rect(contentFrame.X, contentFrame.Y, contentFrame.Width, contentFrame.Height));
+		}
+
+		public void SetBackgroundColor(UIColor? color)
+		{
+			backgroundColor = color;
+			if (IsViewLoaded && View is UIView rootView)
+			{
+				rootView.BackgroundColor = color;
+			}
 		}
 
 		public void RemoveContent()

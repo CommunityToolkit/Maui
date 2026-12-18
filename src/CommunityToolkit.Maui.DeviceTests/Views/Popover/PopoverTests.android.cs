@@ -157,6 +157,61 @@ public partial class PopoverTests
 	});
 
 	[Fact]
+	public Task TheArrowFollowsABackgroundColorChangeWhileOpen() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 200, HeightRequest = 100, Color = Colors.Transparent });
+		popover.BackgroundColor = Colors.Red;
+		await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+		var chrome = GetChrome(getPresenter());
+
+		// Act
+		popover.BackgroundColor = Colors.Blue;
+
+		// Assert
+		await AssertionExtensions.AssertEventually(() => ReadColorInsideTheArrow(chrome) == Colors.Blue.ToPlatform().ToArgb(), nativeStateTimeout, message: "The arrow did not take the new background color.");
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+	});
+
+	[Fact]
+	public Task TheDefaultBackgroundFollowsTheAppThemeWhileOpen() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 200, HeightRequest = 100, Color = Colors.Transparent });
+		var userAppThemeBefore = Application.Current!.UserAppTheme;
+		Application.Current.UserAppTheme = AppTheme.Light;
+
+		try
+		{
+			await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+			var chrome = GetChrome(getPresenter());
+			var colorInLightTheme = ReadColorInsideTheArrow(chrome);
+
+			// Act
+			Application.Current.UserAppTheme = AppTheme.Dark;
+
+			// Assert
+			await AssertionExtensions.AssertEventually(() => ReadColorInsideTheArrow(chrome) != colorInLightTheme, nativeStateTimeout, message: "The arrow kept the color of the light theme after the app switched to the dark theme.");
+
+			await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		}
+		finally
+		{
+			Application.Current.UserAppTheme = userAppThemeBefore;
+		}
+	});
+
+	static int ReadColorInsideTheArrow(PopoverChromeLayout chrome)
+	{
+		using var bitmap = ABitmap.CreateBitmap(chrome.Width, chrome.Height, ABitmap.Config.Argb8888!) ?? throw new InvalidOperationException("The bitmap could not be created.");
+		using var canvas = new ACanvas(bitmap);
+		chrome.Draw(canvas);
+
+		return bitmap.GetPixel(chrome.ArrowOffset, chrome.ArrowLength / 2);
+	}
+
+	[Fact]
 	public Task BackButtonDismissesThePopoverWhenAllowed() => RunWithAnchorAsync(async (_, anchor) =>
 	{
 		// Arrange

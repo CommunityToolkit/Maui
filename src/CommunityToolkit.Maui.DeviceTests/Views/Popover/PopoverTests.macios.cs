@@ -679,6 +679,44 @@ public partial class PopoverTests
 		});
 	}
 
+	[Fact]
+	public Task TheArrowFollowsABackgroundColorChangeWhileOpen() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		const double distanceAboveBody = 4;
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 200, HeightRequest = 100, Color = Colors.Transparent });
+		popover.BackgroundColor = Colors.Red;
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+		var presenter = getPresenter();
+		var presentationController = presenter.PresentationController ?? throw new InvalidOperationException("The native popover is not shown.");
+		var bodyBounds = await GetLaidOutPopoverBoundsInWindowAsync(presenter);
+		var anchorBounds = GetAnchorBoundsInWindow(anchor);
+		var expectedColor = Colors.Blue.ToPlatform();
+
+		// Act
+		popover.BackgroundColor = Colors.Blue;
+
+		// Assert
+		await AssertionExtensions.AssertEventually(
+			() => presentationController.BackgroundColor?.IsEqual(expectedColor) is true && presenter.ViewController?.View?.BackgroundColor?.IsEqual(expectedColor) is true,
+			nativeStateTimeout,
+			message: "The popover did not take the new background color.");
+
+		if (!OperatingSystem.IsMacCatalyst())
+		{
+			var window = GetPlatformWindow(anchor);
+			await AssertionExtensions.AssertEventually(() =>
+			{
+				var image = new UIGraphicsImageRenderer(window.Bounds.Size, new UIGraphicsImageRendererFormat { Scale = 1, PreferredRange = UIGraphicsImageRendererFormatRange.Standard })
+					.CreateImage(_ => window.DrawViewHierarchy(window.Bounds, true));
+				var (pixels, width, _) = AlertsApple.ReadPixels(image);
+				return IsBlue(ReadColor(pixels, width, anchorBounds.Center.X, bodyBounds.Top - distanceAboveBody));
+			}, nativeStateTimeout, message: "The arrow did not turn blue.");
+		}
+
+		await ClosePopoverAsync(popover, showTask);
+	});
+
 	static (byte Red, byte Green, byte Blue) ReadColor(byte[] pixels, int width, double x, double y)
 	{
 		var index = (((int)y * width) + (int)x) * 4;
@@ -686,4 +724,6 @@ public partial class PopoverTests
 	}
 
 	static bool IsRed((byte Red, byte Green, byte Blue) color) => color.Red >= 200 && color.Green <= 60 && color.Blue <= 60;
+
+	static bool IsBlue((byte Red, byte Green, byte Blue) color) => color.Blue >= 200 && color.Red <= 60 && color.Green <= 60;
 }

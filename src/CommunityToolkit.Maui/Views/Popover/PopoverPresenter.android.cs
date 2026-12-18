@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using Android.Content;
 using Android.Widget;
@@ -40,6 +41,7 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 	bool hasReportedAnchorUnavailable;
 	(int X, int Y) anchorLocationInWindowAtLastDraw;
 	TaskCompletionSource? firstLayoutSource;
+	Application? applicationWithThemeSubscription;
 
 	internal PopupWindow? NativePopupWindow => popupWindow;
 
@@ -281,6 +283,12 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		observer?.AddOnDrawListener(tracker);
 		anchorLocationInWindowAtLastDraw = GetLocationInWindow(anchorView);
 		request.Popover.MeasureInvalidated += OnPopoverMeasureInvalidated;
+		request.Popover.PropertyChanged += OnPopoverPropertyChanged;
+		applicationWithThemeSubscription = Application.Current;
+		if (applicationWithThemeSubscription is not null)
+		{
+			applicationWithThemeSubscription.RequestedThemeChanged += OnRequestedThemeChanged;
+		}
 	}
 
 	void StopTracking()
@@ -300,6 +308,13 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		if (request is not null)
 		{
 			request.Popover.MeasureInvalidated -= OnPopoverMeasureInvalidated;
+			request.Popover.PropertyChanged -= OnPopoverPropertyChanged;
+		}
+
+		if (applicationWithThemeSubscription is not null)
+		{
+			applicationWithThemeSubscription.RequestedThemeChanged -= OnRequestedThemeChanged;
+			applicationWithThemeSubscription = null;
 		}
 	}
 
@@ -326,6 +341,27 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 	{
 		isMeasureInvalidated = true;
 		PostLayoutUpdate();
+	}
+
+	void OnPopoverPropertyChanged(object? sender, PropertyChangedEventArgs e)
+	{
+		if (e.PropertyName == VisualElement.BackgroundColorProperty.PropertyName || e.PropertyName == VisualElement.BackgroundProperty.PropertyName)
+		{
+			UpdateChromeColor();
+		}
+	}
+
+	// The default color was resolved when the popover opened, and the app handles a theme change in place instead of recreating the activity
+	void OnRequestedThemeChanged(object? sender, AppThemeChangedEventArgs e) => UpdateChromeColor();
+
+	void UpdateChromeColor()
+	{
+		if (request is null || chrome is null || anchorView?.Context is not Context context)
+		{
+			return;
+		}
+
+		chrome.SetColor(GetBackgroundColor(request.Popover, context));
 	}
 
 	void PostLayoutUpdate()
