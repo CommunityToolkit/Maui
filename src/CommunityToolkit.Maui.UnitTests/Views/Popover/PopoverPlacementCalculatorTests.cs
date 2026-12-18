@@ -560,6 +560,68 @@ public class PopoverPlacementCalculatorTests
 		return cases;
 	}
 
+	[Fact]
+	public void CalculateLayoutAtTheNarrowedWidth_SideBesideTheAnchor_UsesTheHeightMeasuredAtTheNarrowedWidth()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(250, 300, 100, 40);
+		var contentSize = new Size(300, 50);
+		var arrow = new PopoverArrow(10, 20);
+		var layoutAtTheFullWidth = PopoverPlacementCalculator.CalculateLayoutOnSide(PopoverSide.Left, anchorBounds, contentSize, usableBounds, arrow);
+		var measuredWidths = new List<double>();
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayoutAtTheNarrowedWidth(layoutAtTheFullWidth, anchorBounds, contentSize, usableBounds, arrow, MeasureWrappingText);
+
+		// Assert
+		Assert.Equal([240d], measuredWidths);
+		AssertLayout(layout, PopoverSide.Left, new Rect(0, 270, 240, 100), 50);
+
+		Size MeasureWrappingText(double width)
+		{
+			measuredWidths.Add(width);
+			return new Size(width, 50 * Math.Ceiling(300 / width));
+		}
+	}
+
+	[Fact]
+	public void CalculateLayoutAtTheNarrowedWidth_ContentThatFits_MeasuresNothingAndKeepsTheLayout()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(250, 300, 100, 40);
+		var contentSize = new Size(200, 50);
+		var arrow = new PopoverArrow(10, 20);
+		var layoutAtTheFullWidth = PopoverPlacementCalculator.CalculateLayoutOnSide(PopoverSide.Left, anchorBounds, contentSize, usableBounds, arrow);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayoutAtTheNarrowedWidth(layoutAtTheFullWidth, anchorBounds, contentSize, usableBounds, arrow, _ => throw new InvalidOperationException("The content fits, so nothing is measured again."));
+
+		// Assert
+		Assert.Equal(layoutAtTheFullWidth, layout);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void CalculateLayoutAtTheNarrowedWidth_VerticalSide_MeasuresNothingAndKeepsTheLayout(bool isTopSide)
+	{
+		// Arrange
+		var side = isTopSide ? PopoverSide.Top : PopoverSide.Bottom;
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(150, 300, 100, 40);
+		var contentSize = new Size(300, 50);
+		var arrow = new PopoverArrow(10, 20);
+		var layoutAtTheFullWidth = PopoverPlacementCalculator.CalculateLayoutOnSide(side, anchorBounds, contentSize, usableBounds, arrow);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayoutAtTheNarrowedWidth(layoutAtTheFullWidth, anchorBounds, contentSize, usableBounds, arrow, _ => throw new InvalidOperationException("A vertical side never narrows the content."));
+
+		// Assert
+		Assert.Equal(layoutAtTheFullWidth, layout);
+	}
+
 	static void AssertStaysInside(PopoverLayout layout, Rect usableBounds)
 	{
 		var bounds = layout.Bounds;

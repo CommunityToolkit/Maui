@@ -105,7 +105,9 @@ sealed class PopoverPresenter : IPopoverPresenter
 		var usableBounds = GetUsableBounds(platformWindow, presentationController);
 		var contentSize = ((IView)popover).Measure(usableBounds.Width, usableBounds.Height);
 		lastMeasuredUsableSize = usableBounds.Size;
-		var layout = PopoverPlacementCalculator.CalculateLayout(GetVisibleAnchorRect(anchorView, platformWindow), contentSize, usableBounds, options.Placement, isRightToLeft, arrow);
+		var anchorBounds = GetVisibleAnchorRect(anchorView, platformWindow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, options.Placement, isRightToLeft, arrow);
+		layout = PopoverPlacementCalculator.CalculateLayoutAtTheNarrowedWidth(layout, anchorBounds, contentSize, usableBounds, arrow, width => ((IView)popover).Measure(width, usableBounds.Height));
 
 		CurrentLayout = layout;
 		popoverViewController.PreferredContentSize = new CGSize(layout.Bounds.Width, layout.Bounds.Height);
@@ -371,7 +373,9 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 		lastMeasuredUsableSize = usableBounds.Size;
 		var contentSize = ((IView)popover).Measure(usableBounds.Width, usableBounds.Height);
-		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(side, GetVisibleAnchorRect(anchorView, platformWindow), contentSize, usableBounds, arrow);
+		var anchorBounds = GetVisibleAnchorRect(anchorView, platformWindow);
+		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(side, anchorBounds, contentSize, usableBounds, arrow);
+		layout = PopoverPlacementCalculator.CalculateLayoutAtTheNarrowedWidth(layout, anchorBounds, contentSize, usableBounds, arrow, width => ((IView)popover).Measure(width, usableBounds.Height));
 		CurrentLayout = layout;
 
 		var currentSize = popoverViewController.PreferredContentSize;
