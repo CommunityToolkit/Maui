@@ -295,7 +295,7 @@ class TheNightOfTheReleaseCandidateTests(unittest.TestCase):
         self.assertEqual(result.notes, [
             "The sample stays on workload set `11.0.101.1` with Xcode 27.2. The newer set `11.0.101.2` needs Xcode 27.3, which "
             "`xcode-27` doesn't have as a GA release. Seen only as a beta or release candidate: "
-            "`Xcode_27.3_Release_Candidate.app` on `xcode-27`. It moves when a GA Xcode 27.3 is on the image."])
+            "`Xcode_27.3_Release_Candidate.app` on `xcode-27`. The sample moves to it when a GA Xcode 27.3 is on the image."])
 
     def test_the_sample_moves_to_the_new_set_with_its_xcode_once_a_ga_folder_is_on_the_image(self) -> None:
         # Arrange
@@ -1045,6 +1045,7 @@ class LabelSwitchTests(unittest.TestCase):
         # Assert
         self.assertEqual((result.changes_for_a_person, result.things_to_check), ([], []))
         self.assertTrue(any('`11.0.102` needs Xcode 28.0' in note for note in result.notes), result.notes)
+        self.assertTrue(any('once the Apple label moves to `xcode-28`' in note for note in result.notes), result.notes)
 
     def test_a_new_label_that_has_the_xcode_only_as_a_release_candidate_gets_no_move_and_no_item(self) -> None:
         # Arrange

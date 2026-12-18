@@ -18,7 +18,7 @@ from .workload_set_choice import (LEFT_ALONE, LEFT_ALONE_PIN_IS_NOT_A_GA_SET, LE
                                   WorkloadSet, choose_library_set, choose_sample_set)
 
 FAMILY = 'xcode'
-GA_XCODE_APP_NAME = re.compile(r'^Xcode_\d+(\.\d+){0,2}\.app$')
+GA_XCODE_APP_NAME = re.compile(r'^Xcode_[0-9]+(\.[0-9]+){0,2}\.app$', re.ASCII)
 FIRST_IOS_MAJOR_NUMBERED_LIKE_ITS_XCODE = 26
 REASONS_WORTH_A_NOTE = (SKIP_XCODE_NOT_GA, SKIP_IOS_AND_MACCATALYST_DIFFER, SKIP_UNREADABLE, SKIP_NEWER_SET_WITH_OLDER_XCODE)
 APPLE_LABEL_PATTERN = re.compile(r'^(xcode|macos)-[0-9]+$', re.ASCII)
@@ -275,13 +275,17 @@ def _why_an_xcode_change_waits(apple_label: str, apple_image_name: str, duplicat
     return 'rollout of %s in progress; Xcode change waits' % markdown_code(apple_image_name)
 
 
-def _sentence_about_a_skipped_set(skipped: SkippedSet, pinned_xcode: str, listings: Mapping[str, Any], apple_label: str) -> str:
+def _sentence_about_a_skipped_set(build: BuildPins, skipped: SkippedSet, pinned_xcode: str, listings: Mapping[str, Any],
+                                  apple_label: str) -> str:
     workload_set = skipped.workload_set
     name = markdown_code(workload_set.version)
     if skipped.reason == SKIP_XCODE_NOT_GA:
         xcode = workload_set.xcode
-        return ("The newer set %s needs Xcode %s, which %s doesn't have as a GA release.%s It moves when a GA Xcode %s is on the image."
-                % (name, xcode, markdown_code(apple_label), _prerelease_suffix(listings, xcode), xcode))
+        if major(xcode) > _label_number(apple_label):
+            return ("The newer set %s needs Xcode %s, which %s doesn't have. The %s can only take it once the Apple label moves to %s."
+                    % (name, xcode, markdown_code(apple_label), build.name, markdown_code('xcode-%d' % major(xcode))))
+        return ("The newer set %s needs Xcode %s, which %s doesn't have as a GA release.%s The %s moves to it when a GA Xcode %s is on the image."
+                % (name, xcode, markdown_code(apple_label), _prerelease_suffix(listings, xcode), build.name, xcode))
     if skipped.reason == SKIP_IOS_AND_MACCATALYST_DIFFER:
         return ('The newer set %s needs Xcode %s for iOS but %s for Mac Catalyst, and one value drives both, so the bot skips it.'
                 % (name, workload_set.ios_xcode, workload_set.maccatalyst_xcode))
@@ -301,7 +305,7 @@ def _note_about_the_choice(build: BuildPins, choice: SetChoice, pinned: PinnedVe
     sentences = ['The %s stays on workload set %s with Xcode %s.' % (build.name, markdown_code(pinned_set), pinned_xcode)] if is_staying else []
     for skipped in choice.skipped:
         if skipped.reason in REASONS_WORTH_A_NOTE and numeric_key(skipped.workload_set.version) > numeric_key(choice.chosen.version):
-            sentences.append(_sentence_about_a_skipped_set(skipped, pinned_xcode, listings, apple_label))
+            sentences.append(_sentence_about_a_skipped_set(build, skipped, pinned_xcode, listings, apple_label))
     return ' '.join(sentences) if len(sentences) > (1 if is_staying else 0) else None
 
 
