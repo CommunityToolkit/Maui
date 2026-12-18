@@ -357,9 +357,10 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		await InvokeOnMainThreadAsync(view.Play);
 
 		var session = await WinMediaMediaSessions.FindAsync(token, timeoutMilliseconds: 10000);
+		var sessions = session is null ? await WinMediaMediaSessions.DescribeSessionsAsync() : null;
 
 		// RequireMediaSessionAsync saw the session of a plain MediaPlayer on this machine: a missing session is the toolkit's.
-		Assert.True(session is not null, "This machine shows the system media session of a plain MediaPlayer, but none for the playing MediaElement whose metadata the toolkit published.");
+		Assert.True(session is not null, $"This machine shows the system media session of a plain MediaPlayer, but none for the playing MediaElement whose metadata the toolkit published. A new session manager lists: {sessions}.");
 		Assert.Equal(token, (await WinMediaMediaSessions.Bounded(session.TryGetMediaPropertiesAsync())).Title);
 	}
 
@@ -444,7 +445,8 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		});
 
 		var session = await WinMediaMediaSessions.FindAsync(token, timeoutMilliseconds: 10000);
-		Assert.True(session is not null, "This machine shows the system media session of a plain MediaPlayer, but none for the playing MediaElement whose metadata the toolkit published.");
+		var sessions = session is null ? await WinMediaMediaSessions.DescribeSessionsAsync() : null;
+		Assert.True(session is not null, $"This machine shows the system media session of a plain MediaPlayer, but none for the playing MediaElement whose metadata the toolkit published. A new session manager lists: {sessions}.");
 		return new(view, await GetPlayerAsync(handler), session, token);
 	}
 
@@ -658,6 +660,27 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 
 		Assert.Equal(1, playRequests);
 		Assert.Equal(0, pauseRequests);
+	}
+
+	// PublishSystemMediaSessionAsync publishes the session again while it waits (CTM#3519): a title that the toolkit did not publish must still fail it.
+	[Fact]
+	public async Task PublishingTheSystemMediaSessionFailsForATitleThatTheToolkitDidNotPublish()
+	{
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		await RequireMediaSessionAsync();
+		var published = $"test-{Guid.NewGuid():N}";
+		var unpublished = $"test-{Guid.NewGuid():N}";
+		var fixture = await CreateManagerAsync(view =>
+		{
+			view.MetadataTitle = published;
+			view.MetadataArtist = published;
+		});
+
+		var failure = await Assert.ThrowsAsync<Xunit.Sdk.TrueException>(() => PublishSystemMediaSessionAsync(fixture, unpublished, timeoutMilliseconds: 6000));
+
+		Assert.StartsWith($"No system media session showed the title {unpublished} within 6000 ms", failure.Message, StringComparison.Ordinal);
+		Assert.Contains($"title: \"{published}\"", failure.Message, StringComparison.Ordinal);
 	}
 
 	// The same handlers with the real keys: nothing in the app can press them, so the tests below wait for a person. They run only when the app

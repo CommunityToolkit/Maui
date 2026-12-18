@@ -68,5 +68,311 @@ namespace CommunityToolkit.Maui.Analyzers {
                 return ResourceManager.GetString("Initialize .NET MAUI Community Toolkit Before UseMauiApp", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Make '{0}' partial.
+        /// </summary>
+        internal static string MakeBindablePropertyPartialTitle {
+            get {
+                return ResourceManager.GetString("MakeBindablePropertyPartialTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Add a getter to '{0}'.
+        /// </summary>
+        internal static string AddGetterToBindablePropertyTitle {
+            get {
+                return ResourceManager.GetString("AddGetterToBindablePropertyTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove 'static' from '{0}'.
+        /// </summary>
+        internal static string RemoveStaticFromBindablePropertyTitle {
+            get {
+                return ResourceManager.GetString("RemoveStaticFromBindablePropertyTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove 'static' from '{0}' and make it partial.
+        /// </summary>
+        internal static string RemoveStaticAndMakeBindablePropertyPartialTitle {
+            get {
+                return ResourceManager.GetString("RemoveStaticAndMakeBindablePropertyPartialTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove the initializer of '{0}'.
+        /// </summary>
+        internal static string RemoveInitializerOfBindablePropertyTitle {
+            get {
+                return ResourceManager.GetString("RemoveInitializerOfBindablePropertyTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove DefaultValueCreatorMethodName from '{0}' to use its initializer.
+        /// </summary>
+        internal static string RemoveCreatorOfBindablePropertyTitle {
+            get {
+                return ResourceManager.GetString("RemoveCreatorOfBindablePropertyTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Return a copy of '{0}'.
+        /// </summary>
+        internal static string ReturnCopyOfSharedStaticInstanceTitle {
+            get {
+                return ResourceManager.GetString("ReturnCopyOfSharedStaticInstanceTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove DefaultValue from the attached property '{0}'.
+        /// </summary>
+        internal static string RemoveDefaultValueOfAttachedPropertyTitle {
+            get {
+                return ResourceManager.GetString("RemoveDefaultValueOfAttachedPropertyTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove DefaultValueCreatorMethodName from the attached property '{0}' to use its DefaultValue.
+        /// </summary>
+        internal static string RemoveCreatorOfAttachedPropertyTitle {
+            get {
+                return ResourceManager.GetString("RemoveCreatorOfAttachedPropertyTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Make '{0}' {1}.
+        /// </summary>
+        internal static string MakeBindablePropertyAccessibleTitle {
+            get {
+                return ResourceManager.GetString("MakeBindablePropertyAccessibleTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Implement '{0}' implicitly.
+        /// </summary>
+        internal static string ImplementBindablePropertyImplicitlyTitle {
+            get {
+                return ResourceManager.GetString("ImplementBindablePropertyImplicitlyTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Call the base property from '{0}'.
+        /// </summary>
+        internal static string CallBaseFromBindablePropertyOverrideTitle {
+            get {
+                return ResourceManager.GetString("CallBaseFromBindablePropertyOverrideTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Use [ObservableProperty] for '{0}'.
+        /// </summary>
+        internal static string UseObservablePropertyTitle {
+            get {
+                return ResourceManager.GetString("UseObservablePropertyTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Rename the attached property to '{0}'.
+        /// </summary>
+        internal static string CapitalizeAttachedPropertyNameTitle {
+            get {
+                return ResourceManager.GetString("CapitalizeAttachedPropertyNameTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove {0} to use its default.
+        /// </summary>
+        internal static string RemoveInvalidAttachedPropertySettingTitle {
+            get {
+                return ResourceManager.GetString("RemoveInvalidAttachedPropertySettingTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Use the equivalent accessibility for a static class.
+        /// </summary>
+        internal static string UseEquivalentStaticHostAccessibilityTitle {
+            get {
+                return ResourceManager.GetString("UseEquivalentStaticHostAccessibilityTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove the duplicate attached property '{0}'.
+        /// </summary>
+        internal static string RemoveDuplicateAttachedPropertyTitle {
+            get {
+                return ResourceManager.GetString("RemoveDuplicateAttachedPropertyTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Make '{0}' partial.
+        /// </summary>
+        internal static string MakeAttachedPropertyRecordHostPartialTitle {
+            get {
+                return ResourceManager.GetString("MakeAttachedPropertyRecordHostPartialTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Set {0} to {1}.
+        /// </summary>
+        internal static string LowerAttachedAccessorAccessibilityTitle {
+            get {
+                return ResourceManager.GetString("LowerAttachedAccessorAccessibilityTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove 'file' from '{0}'.
+        /// </summary>
+        internal static string RemoveFileFromTypeTitle {
+            get {
+                return ResourceManager.GetString("RemoveFileFromTypeTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Make '{0}' public.
+        /// </summary>
+        internal static string MakeAttachedPropertyTypePublicTitle {
+            get {
+                return ResourceManager.GetString("MakeAttachedPropertyTypePublicTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Make '{0}' static readonly.
+        /// </summary>
+        internal static string MakeDeclaredFieldStaticReadonlyTitle {
+            get {
+                return ResourceManager.GetString("MakeDeclaredFieldStaticReadonlyTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Declare '{0}' with the signature the generator writes.
+        /// </summary>
+        internal static string UseGeneratedAccessorSignatureTitle {
+            get {
+                return ResourceManager.GetString("UseGeneratedAccessorSignatureTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Initialize '{0}' with '{1}()'.
+        /// </summary>
+        internal static string UseGeneratedFactoryTitle {
+            get {
+                return ResourceManager.GetString("UseGeneratedFactoryTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove the initializer of '{0}'.
+        /// </summary>
+        internal static string RemoveDeclaredFieldInitializerTitle {
+            get {
+                return ResourceManager.GetString("RemoveDeclaredFieldInitializerTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove '{0}' from the attribute.
+        /// </summary>
+        internal static string RemoveIgnoredAttributeSettingTitle {
+            get {
+                return ResourceManager.GetString("RemoveIgnoredAttributeSettingTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Move '{0}' to '{1}'.
+        /// </summary>
+        internal static string MoveAttributeSettingToDeclarationTitle {
+            get {
+                return ResourceManager.GetString("MoveAttributeSettingToDeclarationTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Remove '{0}'.
+        /// </summary>
+        internal static string RemoveReservedFactoryMemberTitle {
+            get {
+                return ResourceManager.GetString("RemoveReservedFactoryMemberTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Generate method '{0}'.
+        /// </summary>
+        internal static string GenerateCallbackMethodTitle {
+            get {
+                return ResourceManager.GetString("GenerateCallbackMethodTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Make '{0}' static.
+        /// </summary>
+        internal static string MakeCallbackStaticTitle {
+            get {
+                return ResourceManager.GetString("MakeCallbackStaticTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Make '{0}' static and read the instance from '{1}'.
+        /// </summary>
+        internal static string MakeCallbackStaticAndUseBindableTitle {
+            get {
+                return ResourceManager.GetString("MakeCallbackStaticAndUseBindableTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Change '{0}' to the signature of {1}.
+        /// </summary>
+        internal static string UseDelegateSignatureTitle {
+            get {
+                return ResourceManager.GetString("UseDelegateSignatureTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Implement '{0}'.
+        /// </summary>
+        internal static string ImplementPartialCallbackTitle {
+            get {
+                return ResourceManager.GetString("ImplementPartialCallbackTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Make '{0}' internal.
+        /// </summary>
+        internal static string MakeCallbackInternalTitle {
+            get {
+                return ResourceManager.GetString("MakeCallbackInternalTitle", resourceCulture);
+            }
+        }
     }
 }

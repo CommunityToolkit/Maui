@@ -17,6 +17,7 @@
     <ScrollView>
         <Grid>
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="220" />
                 <RowDefinition Height="50" />
                 <RowDefinition Height="Auto" />
@@ -26,9 +27,16 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
+            <Label
+                Grid.Row="0"
+                Padding="0,0,0,10"
+                TextColor="{StaticResource NormalLabelTextColor}"
+                Text="MediaElement plays video and audio, controlled by the buttons and switches below. To try full screen, turn on Show playback controls and use the player's full-screen button; the line under the playback state then shows the last full-screen change." />
             <toolkit:MediaElement
                 x:Name="MediaElement"
+                Grid.Row="1"
                 ShouldAutoPlay="True"
                 Source="{x:Static constants:StreamingUrls.BuckBunny}"
                 MetadataArtworkUrl="https://lh3.googleusercontent.com/pw/AP1GczNRrebWCJvfdIau1EbsyyYiwAfwHS0JXjbioXvHqEwYIIdCzuLodQCZmA57GADIo5iB3yMMx3t_vsefbfoHwSg0jfUjIXaI83xpiih6d-oT7qD_slR0VgNtfAwJhDBU09kS5V2T5ZML-WWZn8IrjD4J-g=w1792-h1024-s-no-gm"
@@ -39,8 +47,9 @@
                 MediaOpened="OnMediaOpened"
                 PositionChanged="OnPositionChanged"
                 StateChanged="OnStateChanged"
-                SeekCompleted="OnSeekCompleted"/>
-            <HorizontalStackLayout Grid.Row="1" Padding="0,0,0,15">
+                SeekCompleted="OnSeekCompleted"
+                FullScreenStateChanged="OnFullScreenStateChanged"/>
+            <HorizontalStackLayout Grid.Row="2" Padding="0,0,0,15">
                 <Label HorizontalOptions="Center" x:DataType="toolkit:MediaElement">
                     <Label.Text>
                         <MultiBinding StringFormat="{}Current State: {0} - Dimensions: {1}x{2}">
@@ -53,7 +62,9 @@
 
             </HorizontalStackLayout>
 
-            <Grid Grid.Row="2" Padding="0,10,0,10" ColumnDefinitions="*,*,*,*,*" ColumnSpacing="5">
+            <Label Grid.Row="3" x:Name="LastFullScreenChangeLabel" Text="Last full-screen change: none yet" />
+
+            <Grid Grid.Row="4" Padding="0,10,0,10" ColumnDefinitions="*,*,*,*,*" ColumnSpacing="5">
                 <Button Grid.Column="0" Text="Play" Clicked="OnPlayClicked" />
                 <Button Grid.Column="1" Text="Pause" Clicked="OnPauseClicked" />
                 <Button Grid.Column="2" Text="Stop" Clicked="OnStopClicked" />
@@ -78,17 +89,17 @@
 
             <Slider
                 x:Name="PositionSlider"
-                Grid.Row="3"
+                Grid.Row="5"
                 MinimumTrackColor="Gray"
                 DragStarted="Slider_DragStarted"
                 DragCompleted="Slider_DragCompleted"/>
 
-            <Grid Grid.Row="4" HorizontalOptions="Fill">
+            <Grid Grid.Row="6" HorizontalOptions="Fill">
                 <Label HorizontalOptions="Start" x:DataType="toolkit:MediaElement" Text="{Binding Position, Source={x:Reference MediaElement}, Converter={StaticResource SecondsToStringConverter}}" />
                 <Label HorizontalOptions="End" HorizontalTextAlignment="End" x:DataType="toolkit:MediaElement" Text="{Binding Duration, Source={x:Reference MediaElement}, Converter={StaticResource SecondsToStringConverter}}" />
             </Grid>
 
-            <VerticalStackLayout Padding="0,20,0,0" Grid.Row="5" Spacing="5">
+            <VerticalStackLayout Padding="0,20,0,0" Grid.Row="7" Spacing="5">
                 <Button Text="Change Source" Clicked="ChangeSourceClicked" />
 
                 <Grid ColumnDefinitions="*, 100" ColumnSpacing="5">
@@ -99,7 +110,7 @@
                 <Button Text="Change Aspect" Clicked="ChangeAspectClicked" />
             </VerticalStackLayout>
 
-            <HorizontalStackLayout Grid.Row="6" Padding="0,10,0,10" Spacing="5">
+            <HorizontalStackLayout Grid.Row="8" Padding="0,10,0,10" Spacing="5">
                 <Label Margin="20,10" x:DataType="toolkit:MediaElement">
                     <Label.FormattedText>
                         <FormattedString>
@@ -113,7 +124,7 @@
                 <Button Text="+" Clicked="OnSpeedPlusClicked" />
             </HorizontalStackLayout>
 
-            <HorizontalStackLayout Grid.Row="7" Padding="0,10,0,10" Spacing="5">
+            <HorizontalStackLayout Grid.Row="9" Padding="0,10,0,10" Spacing="5">
                 <Label Margin="20,10" x:DataType="toolkit:MediaElement">
                     <Label.FormattedText>
                         <FormattedString>
@@ -127,7 +138,7 @@
                 <Button Text="+" Clicked="OnVolumePlusClicked" />
             </HorizontalStackLayout>
         
-            <VerticalStackLayout Grid.Row="8">
+            <VerticalStackLayout Grid.Row="10">
                 <HorizontalStackLayout Padding="0,0,0,10">
                     <Switch
                         Margin="0,0,5,0"

@@ -1,8 +1,8 @@
 ﻿using System.ComponentModel;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using CommunityToolkit.Maui.Converters;
 using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.Core.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace CommunityToolkit.Maui.Views;
@@ -34,6 +34,15 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// Bindable property for the <see cref="Duration"/> property.
 	/// </summary>
 	public static readonly BindableProperty DurationProperty = durationPropertyKey.BindableProperty;
+
+	static readonly BindablePropertyKey fullScreenStatePropertyKey =
+		BindableProperty.CreateReadOnly(nameof(FullScreenState), typeof(MediaElementScreenState), typeof(MediaElement),
+			MediaElementScreenState.Default, propertyChanged: OnFullScreenStatePropertyChanged);
+
+	/// <summary>
+	/// Bindable property for the <see cref="FullScreenState"/> property.
+	/// </summary>
+	public static readonly BindableProperty FullScreenStateProperty = fullScreenStatePropertyKey.BindableProperty;
 
 	/// <summary>
 	/// Bindable property for the <see cref="ShouldAutoPlay"/> property.
@@ -168,6 +177,13 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		remove => eventManager.RemoveEventHandler(value);
 	}
 
+	/// <inheritdoc cref="IMediaElement.FullScreenStateChanged"/>
+	public event EventHandler<FullScreenStateChangedEventArgs> FullScreenStateChanged
+	{
+		add => eventManager.AddEventHandler(value);
+		remove => eventManager.RemoveEventHandler(value);
+	}
+
 	/// <inheritdoc cref="IMediaElement.StateChanged"/>
 	public event EventHandler<MediaStateChangedEventArgs> StateChanged
 	{
@@ -231,6 +247,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// <summary>
 	/// Gets the current <see cref="Position"/> of the media playback.
 	/// </summary>
+	/// <remarks>To change the position, call <see cref="SeekTo(TimeSpan, CancellationToken)"/>.</remarks>
 	public TimeSpan Position => (TimeSpan)GetValue(PositionProperty);
 
 	/// <summary>
@@ -296,6 +313,8 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// <summary>
 	/// Gets or sets the <see cref="ShouldShowPlaybackControls"/> indicating whether playback controls should be shown.
 	/// </summary>
+	/// <remarks>The default is <see langword="false"/>: the platform's playback controls, including their full-screen button (see
+	/// <see cref="FullScreenState"/>), are hidden until this is set to <see langword="true"/>.</remarks>
 	public bool ShouldShowPlaybackControls
 	{
 		get => (bool)GetValue(ShouldShowPlaybackControlsProperty);
@@ -316,14 +335,15 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// <para>
 	/// A source that cannot be applied or played is reported through <see cref="MediaFailed"/>. The change of the source raises events while it
 	/// applies the source: <see cref="StateChanged"/> (for example for <see cref="MediaElementState.Opening"/>), PropertyChanging and
-	/// PropertyChanged (for example of <see cref="Position"/> or <see cref="Duration"/>), <see cref="MediaFailed"/> for a source that cannot be
-	/// applied and, on Android, <see cref="MediaOpened"/>. An exception thrown by one of their handlers is not a failure of the source, and does not
-	/// reach the code that set the source, which is often MAUI's (XAML, a binding): it is caught and logged, the change goes on and applies the
-	/// source, and once the change has ended the first of these exceptions is reported through <see cref="MediaFailed"/>, without setting
-	/// <see cref="CurrentState"/> to <see cref="MediaElementState.Failed"/>. The events that the player raises afterwards, for example
-	/// <see cref="MediaOpened"/> on iOS, Mac Catalyst and Windows, are not part of the change. On Android, when the system refuses to start the
-	/// foreground service of the media notification (see <see cref="IsAndroidForegroundServiceEnabled"/>) while a source is applied, the
-	/// change reports it the same way: the media plays without the notification, and the next change of the source starts the service again.
+	/// PropertyChanged (for example of <see cref="Position"/> or <see cref="Duration"/>) and <see cref="MediaFailed"/> for a source that cannot be
+	/// applied. An exception thrown by one of their handlers is not a failure of the source, and does not reach the code that set the source, which
+	/// is often MAUI's (XAML, a binding): it is caught and logged, the change goes on and applies the source, and once the change has ended the
+	/// first of these exceptions is reported through <see cref="MediaFailed"/>, without setting <see cref="CurrentState"/> to
+	/// <see cref="MediaElementState.Failed"/>. The events that the player raises afterwards, for example <see cref="MediaOpened"/> once the media
+	/// is ready to play, are not part of the change. On Android, when the system refuses to start the
+	/// foreground service of the media notification (see <see cref="IsAndroidForegroundServiceEnabled"/>) while a source is applied, for example
+	/// on Android 12 and later while the app is in the background, the change reports it like an exception of an event handler, through
+	/// <see cref="MediaFailed"/>: the media plays without the notification, and the next change of the source tries to start the service again.
 	/// </para>
 	/// </remarks>
 	[TypeConverter(typeof(MediaSourceConverter))]
@@ -370,8 +390,10 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	}
 
 	/// <summary>
-	/// Gets or sets the <see cref="Volume"/> of the media.
+	/// Gets or sets the volume of the audio, from 0 (silence) to 1 (full volume).
 	/// </summary>
+	/// <remarks>The default is 1. Bindings to this property are two-way by default.</remarks>
+	/// <exception cref="ArgumentOutOfRangeException">The value is less than 0 or greater than 1.</exception>
 	public double Volume
 	{
 		get => (double)GetValue(VolumeProperty);
@@ -397,6 +419,13 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	{
 		get => (MediaElementState)GetValue(CurrentStateProperty);
 		private set => SetValue(currentStatePropertyKey, value);
+	}
+
+	/// <inheritdoc cref="IMediaElement.FullScreenState"/>
+	public MediaElementScreenState FullScreenState
+	{
+		get => (MediaElementScreenState)GetValue(FullScreenStateProperty);
+		private set => SetValue(fullScreenStatePropertyKey, value);
 	}
 
 	/// <inheritdoc/>
@@ -500,6 +529,8 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	void IMediaElement.SeekCompleted() => OnSeekCompleted();
 
 	void IMediaElement.CurrentStateChanged(MediaElementState newState) => CurrentState = newState;
+
+	void IMediaElement.ReportFullScreenState(MediaElementScreenState newState) => FullScreenState = newState;
 
 	// The code that sets the Source is often MAUI's (XAML, a binding), so the app cannot catch what its event handlers throw during the update. The
 	// exception is caught where the event is raised (RaiseEvent, OnPropertyChanging, OnPropertyChanged), before it can end the update or leave a
@@ -652,6 +683,15 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		oldMediaSource?.SourceChanged -= mediaElement.OnSourceChanged;
 	}
 
+	static void OnFullScreenStatePropertyChanged(BindableObject bindable, object oldValue, object newValue)
+	{
+		var mediaElement = (MediaElement)bindable;
+		var previousState = (MediaElementScreenState)oldValue;
+		var newState = (MediaElementScreenState)newValue;
+
+		mediaElement.OnFullScreenStateChanged(new FullScreenStateChangedEventArgs(previousState, newState));
+	}
+
 	static void OnCurrentStatePropertyChanged(BindableObject bindable, object oldValue, object newValue)
 	{
 		var mediaElement = (MediaElement)bindable;
@@ -713,6 +753,8 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 
 	void OnStateChanged(MediaStateChangedEventArgs mediaStateChangedEventArgs) => RaiseEvent(mediaStateChangedEventArgs, nameof(StateChanged));
 
+	void OnFullScreenStateChanged(FullScreenStateChangedEventArgs fullScreenStateChangedEventArgs) => RaiseEvent(fullScreenStateChangedEventArgs, nameof(FullScreenStateChanged));
+
 	void OnPauseRequested() => RaiseEvent(EventArgs.Empty, nameof(PauseRequested));
 
 	void OnPlayRequested() => RaiseEvent(EventArgs.Empty, nameof(PlayRequested));
@@ -748,7 +790,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 
 		public bool IsRunningFor(MediaElement element) => ReferenceEquals(Volatile.Read(ref runningFor), element);
 
-		public void Catch(Exception exception) => Report(Unwrap(exception), handlerExceptionMessage);
+		public void Catch(Exception exception) => Report(exception.UnwrapHandlerException(), handlerExceptionMessage);
 
 		public void Report(Exception exception, string failure)
 		{
@@ -774,7 +816,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 			catch (Exception mediaFailedException)
 			{
 				// Reported like the exceptions of the update, it would be reported again, and again.
-				logger.LogError(Unwrap(mediaFailedException), "{LogMessage}", $"A {nameof(MediaFailed)} handler threw an exception while this was reported: {failure}");
+				logger.LogError(mediaFailedException.UnwrapHandlerException(), "{LogMessage}", $"A {nameof(MediaFailed)} handler threw an exception while this was reported: {failure}");
 			}
 		}
 
@@ -789,8 +831,5 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 			return exception.Message;
 #endif
 		}
-
-		// MAUI's WeakEventManager invokes the handlers through reflection.
-		static Exception Unwrap(Exception exception) => exception is TargetInvocationException { InnerException: Exception innerException } ? innerException : exception;
 	}
 }

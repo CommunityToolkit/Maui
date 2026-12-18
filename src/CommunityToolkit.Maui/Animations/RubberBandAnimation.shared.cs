@@ -6,7 +6,7 @@ namespace CommunityToolkit.Maui.Animations;
 /// Animation that squashes the supplied view wide and flat, snaps it tall and thin, and then wobbles it back to its original size.
 /// </summary>
 /// <remarks>
-/// The view stretches relative to its original horizontal and vertical scale over <see cref="BaseAnimation{TAnimatable}.Length"/>, and then returns to them.
+/// The view stretches relative to its original horizontal and vertical scale over <see cref="BaseAnimation{TAnimatable}.Length"/> (default: 1000 milliseconds), and then returns to them.
 /// Starting it stops a running .NET MAUI ScaleXToAsync or ScaleYToAsync.
 /// Your own ScaleXToAsync or ScaleYToAsync that starts while it runs stops this animation, and the other axis returns to its original scale.
 /// A view plays only one of <see cref="BounceAnimation"/>, <see cref="HeartbeatAnimation"/>, <see cref="RubberBandAnimation"/>, <see cref="ShakeAnimation"/>, <see cref="SwingAnimation"/>, <see cref="TadaAnimation"/> and <see cref="WobbleAnimation"/> at a time.

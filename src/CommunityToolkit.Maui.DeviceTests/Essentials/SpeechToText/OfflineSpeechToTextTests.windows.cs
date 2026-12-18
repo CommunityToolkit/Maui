@@ -188,6 +188,40 @@ public sealed partial class OfflineSpeechToTextTests
 		Assert.Equal(SpeechToTextState.Stopped, speech.CurrentState);
 	}
 
+	// The state an awaited start leaves: the engine is stored, and its AudioState stays Stopped until the grammar has loaded and the audio stream
+	// has started, so the shared check alone lets a stream through right after StartListenAsync.
+	[Fact]
+	public async Task RecognizeAsyncFaultsWithInvalidOperationExceptionWhileTheStartedEngineIsStillStopped()
+	{
+		var speech = CreateSpeech();
+		SpeechInternals.SetField(speech, "offlineSpeechRecognizer", CreateIdleEngineOrSkip());
+		Assert.Equal(SpeechToTextState.Stopped, speech.CurrentState);
+		using var stream = new MemoryStream([1, 2, 3]);
+
+		var recognitionTask = speech.RecognizeAsync(stream, DefaultOptions);
+
+		Assert.True(recognitionTask.IsFaulted, "The refusal must come from the call, before any recognition work starts.");
+		await Assert.ThrowsAsync<InvalidOperationException>(() => recognitionTask);
+
+		await speech.DisposeAsync();
+	}
+
+	[Fact]
+	public async Task RecognizeAsyncIsNotBlockedByARecognitionThatCompleted()
+	{
+		var speech = CreateSpeech();
+		SpeechInternals.SetField(speech, "offlineSpeechRecognizer", CreateIdleEngineOrSkip());
+		SpeechInternals.Invoke(speech, "OnRecognizeCompleted", null, CreateRecognizeCompletedEventArgs(error: null, cancelled: false));
+		using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("This is text, not audio."));
+
+		var result = await speech.RecognizeAsync(stream, DefaultOptions);
+
+		Assert.False(result.IsSuccessful);
+		Assert.IsType<NotSupportedException>(result.Exception);
+
+		await speech.DisposeAsync();
+	}
+
 	// Mirrors the toolkit's start: System.Speech 11.0.0's SpeechRecognitionEngine(CultureInfo) takes a recognizer for exactly en-US or,
 	// failing that, one for the same language (en-GB, en-AU, en-IN, ...), and throws ArgumentException only when there is neither.
 	static bool CanCreateEnglishEngine()

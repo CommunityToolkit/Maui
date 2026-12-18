@@ -37,6 +37,210 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	// AVKit only calls the delegate methods the delegate answers: the other tests call the C# overrides directly, so only this proves AVKit can reach
+	// them, and that AVKit keeps the Picture in Picture and restore defaults it had before the toolkit set a delegate
+	[Fact]
+	public async Task FullScreenDelegateAnswersOnlyTheFullScreenPresentationSelectors()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			using var manager = CreateManager(CreateMediaElement());
+			var (_, controller) = manager.CreatePlatformView();
+			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
+
+			Assert.True(fullScreenDelegate.RespondsToSelector(new Selector("playerViewController:willBeginFullScreenPresentationWithAnimationCoordinator:")));
+			Assert.True(fullScreenDelegate.RespondsToSelector(new Selector("playerViewController:willEndFullScreenPresentationWithAnimationCoordinator:")));
+			Assert.False(fullScreenDelegate.RespondsToSelector(new Selector("playerViewControllerShouldAutomaticallyDismissAtPictureInPictureStart:")));
+			Assert.False(fullScreenDelegate.RespondsToSelector(new Selector("playerViewController:restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:")));
+			Assert.False(fullScreenDelegate.RespondsToSelector(new Selector("playerViewController:restoreUserInterfaceForFullScreenExitWithCompletionHandler:")));
+		});
+	}
+
+	// AVKit tells the delegate of the AVPlayerViewController about a full screen transition before the transition runs
+	[Fact]
+	public async Task FullScreenTransitionChangesTheFullScreenStateOfTheMediaElementOnceItHasEnded()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var mediaElement = CreateMediaElement();
+			List<FullScreenStateChangedEventArgs> fullScreenStateChanges = [];
+			mediaElement.FullScreenStateChanged += (_, e) => fullScreenStateChanges.Add(e);
+			using var manager = CreateManager(mediaElement);
+			var (_, controller) = manager.CreatePlatformView();
+			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
+			using var coordinator = new AppleFakeTransitionCoordinator();
+
+			fullScreenDelegate.WillBeginFullScreenPresentation(controller, coordinator);
+
+			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
+			coordinator.End(cancelled: false);
+			Assert.Equal(MediaElementScreenState.FullScreen, mediaElement.FullScreenState);
+			var entered = Assert.Single(fullScreenStateChanges);
+			Assert.Equal(MediaElementScreenState.Default, entered.PreviousState);
+			Assert.Equal(MediaElementScreenState.FullScreen, entered.NewState);
+
+			fullScreenDelegate.WillEndFullScreenPresentation(controller, coordinator);
+
+			Assert.Equal(MediaElementScreenState.FullScreen, mediaElement.FullScreenState);
+			coordinator.End(cancelled: false);
+			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
+			Assert.Equal(2, fullScreenStateChanges.Count);
+			Assert.Equal(MediaElementScreenState.FullScreen, fullScreenStateChanges[1].PreviousState);
+			Assert.Equal(MediaElementScreenState.Default, fullScreenStateChanges[1].NewState);
+		});
+	}
+
+	// The user can let go of the swipe that dismisses the full screen player before it is far enough: the player then stays full screen
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task CancelledFullScreenTransitionKeepsTheFullScreenStateOfTheMediaElement(bool isLeavingFullScreen)
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var mediaElement = CreateMediaElement();
+			using var manager = CreateManager(mediaElement);
+			var (_, controller) = manager.CreatePlatformView();
+			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
+			using var coordinator = new AppleFakeTransitionCoordinator();
+			if (isLeavingFullScreen)
+			{
+				fullScreenDelegate.WillBeginFullScreenPresentation(controller, coordinator);
+				coordinator.End(cancelled: false);
+			}
+
+			var fullScreenStateBefore = mediaElement.FullScreenState;
+			List<FullScreenStateChangedEventArgs> fullScreenStateChanges = [];
+			mediaElement.FullScreenStateChanged += (_, e) => fullScreenStateChanges.Add(e);
+
+			if (isLeavingFullScreen)
+			{
+				fullScreenDelegate.WillEndFullScreenPresentation(controller, coordinator);
+			}
+			else
+			{
+				fullScreenDelegate.WillBeginFullScreenPresentation(controller, coordinator);
+			}
+
+			coordinator.End(cancelled: true);
+
+			Assert.Equal(isLeavingFullScreen ? MediaElementScreenState.FullScreen : MediaElementScreenState.Default, fullScreenStateBefore);
+			Assert.Equal(fullScreenStateBefore, mediaElement.FullScreenState);
+			Assert.Empty(fullScreenStateChanges);
+		});
+	}
+
+	// AnimateAlongsideTransition answers false when it does not queue the animation block. UIKit can still run the completion then, so the state
+	// changes there, and not at all for a cancelled transition
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task FullScreenTransitionWhoseAnimationIsNotQueuedChangesTheFullScreenStateOnlyWhenItCompletes(bool cancelled)
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var mediaElement = CreateMediaElement();
+			List<FullScreenStateChangedEventArgs> fullScreenStateChanges = [];
+			mediaElement.FullScreenStateChanged += (_, e) => fullScreenStateChanges.Add(e);
+			using var manager = CreateManager(mediaElement);
+			var (_, controller) = manager.CreatePlatformView();
+			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
+			using var coordinator = new AppleFakeTransitionCoordinator { QueuesAnimations = false };
+
+			fullScreenDelegate.WillBeginFullScreenPresentation(controller, coordinator);
+
+			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
+			Assert.Empty(fullScreenStateChanges);
+
+			coordinator.End(cancelled);
+
+			Assert.Equal(cancelled ? MediaElementScreenState.Default : MediaElementScreenState.FullScreen, mediaElement.FullScreenState);
+			Assert.Equal(cancelled ? 0 : 1, fullScreenStateChanges.Count);
+		});
+	}
+
+	[Fact]
+	public async Task FullScreenTransitionThatEndsAfterTheManagerWasDisposedLeavesTheFullScreenStateOfTheMediaElement()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var mediaElement = CreateMediaElement();
+			using var manager = CreateManager(mediaElement);
+			var (_, controller) = manager.CreatePlatformView();
+			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
+			using var coordinator = new AppleFakeTransitionCoordinator();
+			fullScreenDelegate.WillBeginFullScreenPresentation(controller, coordinator);
+
+			manager.Dispose();
+			var failure = Record.Exception(() => coordinator.End(cancelled: false));
+
+			Assert.Null(failure);
+			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
+		});
+	}
+
+	// Calling CreatePlatformView again releases what the first call made: the first view controller must not report full screen anymore
+	[Fact]
+	public async Task CreatePlatformViewTwiceReleasesTheFullScreenDelegateOfTheFirstPlayerViewController()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var mediaElement = CreateMediaElement();
+			List<FullScreenStateChangedEventArgs> fullScreenStateChanges = [];
+			mediaElement.FullScreenStateChanged += (_, e) => fullScreenStateChanges.Add(e);
+			using var manager = CreateManager(mediaElement);
+
+			var (_, firstController) = manager.CreatePlatformView();
+			var firstDelegate = Assert.IsType<FullScreenPresentationDelegate>(firstController.Delegate);
+
+			var (_, secondController) = manager.CreatePlatformView();
+
+			Assert.Null(firstController.Delegate);
+			var secondDelegate = Assert.IsType<FullScreenPresentationDelegate>(secondController.Delegate);
+			Assert.NotSame(firstDelegate, secondDelegate);
+
+			using var coordinator = new AppleFakeTransitionCoordinator();
+			firstDelegate.WillBeginFullScreenPresentation(firstController, coordinator);
+			coordinator.End(cancelled: false);
+
+			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
+			Assert.Empty(fullScreenStateChanges);
+		});
+	}
+
+	// The native controller holds its delegate weakly and can outlive the manager, for example while a presentation animation still runs
+	[Fact]
+	public async Task DisposeDetachesTheFullScreenDelegateFromAPlayerViewControllerThatOutlivesTheManager()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			using var manager = CreateManager(CreateMediaElement());
+			var (_, controller) = manager.CreatePlatformView();
+			var fullScreenDelegate = Assert.IsType<FullScreenPresentationDelegate>(controller.Delegate);
+			using var nativeHolder = NSArray.FromNSObjects(controller, fullScreenDelegate);
+
+			manager.Dispose();
+
+			var heldController = nativeHolder.GetItem<AVKit.AVPlayerViewController>(0);
+			Assert.NotNull(heldController);
+			Assert.Null(heldController.Delegate);
+		});
+	}
+
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
@@ -127,6 +331,88 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			manager.CreatePlatformView();
 
 			Assert.Equal(AVAudioSessionCategory.Playback.GetConstant()!.ToString(), session.Category.ToString());
+		});
+	}
+
+	static readonly (bool Active, AVAudioSessionSetActiveOptions Options) activation = (true, default);
+	static readonly (bool Active, AVAudioSessionSetActiveOptions Options) deactivationNotifyingOthers = (false, AVAudioSessionSetActiveOptions.NotifyOthersOnDeactivation);
+
+	static int ManagersHoldingTheAudioSession => (int)typeof(MediaManager).GetField("managersHoldingTheAudioSession", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+
+	// A manager that an earlier test left undisposed would still hold the session, and the last manager of the test wouldn't deactivate it
+	static void AssertNoManagerHoldsTheAudioSession() =>
+		Assert.True(ManagersHoldingTheAudioSession is 0, $"{ManagersHoldingTheAudioSession} managers that earlier tests didn't dispose still hold the audio session.");
+
+	// AVAudioSession is shared by the whole app, so disposing one MediaElement mustn't deactivate it while another still holds it: only the
+	// last manager to be disposed deactivates it, once, with NotifyOthersOnDeactivation, which lets an app that it interrupted resume. A second
+	// CreatePlatformView doesn't count the manager again, and a second Dispose doesn't release it again.
+	[Fact]
+	public async Task OnlyTheLastManagerHoldingTheAudioSessionDeactivatesIt()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			AssertNoManagerHoldsTheAudioSession();
+			using var session = AppleAudioSessionRecorder.Install();
+			var first = CreateManager(CreateMediaElement());
+			var second = CreateManager(CreateMediaElement());
+			try
+			{
+				first.CreatePlatformView();
+				first.CreatePlatformView();
+				second.CreatePlatformView();
+				AotSafeAssert.SequenceEqual([activation, activation, activation], session.Calls);
+
+				first.Dispose();
+				first.Dispose();
+				AotSafeAssert.Empty(session.Deactivations);
+
+				second.Dispose();
+				AotSafeAssert.SequenceEqual([deactivationNotifyingOthers], session.Deactivations);
+			}
+			finally
+			{
+				first.Dispose();
+				second.Dispose();
+			}
+		});
+	}
+
+	// A manager whose activation failed interrupted no app, so it doesn't hold the session: the manager that did activate it deactivates it when
+	// it's disposed, and disposing the other one afterwards doesn't deactivate it again. The failure is logged.
+	[Fact]
+	public async Task ManagerWhoseActivationFailedDoesNotHoldTheAudioSession()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			AssertNoManagerHoldsTheAudioSession();
+			var activationError = new NSError(new NSString("CommunityToolkit.Maui.DeviceTests"), 1);
+			using var session = AppleAudioSessionRecorder.Install();
+			session.NextActivationError = activationError;
+			var failed = CreateManager(CreateMediaElement());
+			var holding = CreateManager(CreateMediaElement());
+			try
+			{
+				failed.CreatePlatformView();
+				holding.CreatePlatformView();
+				AotSafeAssert.SequenceEqual([activation, activation], session.Calls);
+				var warning = Assert.Single(Logs.Entries, entry => entry.Level is LogLevel.Warning);
+				Assert.Equal($"Failed to activate the audio session: {activationError.LocalizedDescription}", warning.Message);
+
+				holding.Dispose();
+				AotSafeAssert.SequenceEqual([deactivationNotifyingOthers], session.Deactivations);
+
+				failed.Dispose();
+				AotSafeAssert.SequenceEqual([deactivationNotifyingOthers], session.Deactivations);
+			}
+			finally
+			{
+				failed.Dispose();
+				holding.Dispose();
+			}
 		});
 	}
 

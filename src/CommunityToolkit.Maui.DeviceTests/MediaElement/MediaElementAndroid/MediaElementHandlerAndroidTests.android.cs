@@ -65,6 +65,7 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 	}
 
 	// The shutter color and the id come from Platforms/Android/Resources/layout/textureview.xml, which the handler inflates for a TextureView.
+	// The shutter, shown until the first frame, is black like SurfaceView's.
 	[Fact]
 	public async Task HandlerInflatesTextureViewLayoutWhenAndroidViewTypeIsTextureView()
 	{
@@ -77,7 +78,7 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 
 			Assert.IsType<TextureView>(playerView.VideoSurfaceView);
 			Assert.Equal(GetResourceId(playerView, "texture_view_media_element"), playerView.Id);
-			Assert.Equal(AColor.White, GetShutterColor(playerView));
+			Assert.Equal(AColor.Black, GetShutterColor(playerView));
 			Assert.False(playerView.UseController);
 			Assert.False(playerView.ControllerAutoShow);
 			AotSafeAssert.Equal((ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent), (playerView.LayoutParameters!.Width, playerView.LayoutParameters.Height));
@@ -299,6 +300,29 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 		{
 			playerReference?.Dispose();
 		}
+	}
+
+	// A handler that is disconnected while its view is shown full screen is not told when the view leaves it: without the reset the
+	// MediaElement would stay in FullScreen, and the first full screen of its next handler would raise no FullScreenStateChanged.
+	[Fact]
+	public async Task DisconnectHandlerSetsTheFullScreenStateOfTheMediaElementBackToDefault()
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync();
+		List<FullScreenStateChangedEventArgs> fullScreenStateChanges = [];
+		mediaElement.FullScreenStateChanged += (_, e) => fullScreenStateChanges.Add(e);
+
+		await HostAsync(mediaElement, _ =>
+		{
+			((IMediaElement)mediaElement).ReportFullScreenState(MediaElementScreenState.FullScreen);
+			Assert.Equal(MediaElementScreenState.FullScreen, mediaElement.FullScreenState);
+		});
+		// HostAsync disconnected the handler.
+
+		Assert.Equal(MediaElementScreenState.Default, await InvokeOnMainThreadAsync(() => mediaElement.FullScreenState));
+		Assert.Equal(2, fullScreenStateChanges.Count);
+		Assert.Equal(MediaElementScreenState.FullScreen, fullScreenStateChanges[1].PreviousState);
+		Assert.Equal(MediaElementScreenState.Default, fullScreenStateChanges[1].NewState);
 	}
 
 	// MAUI's IElementHandler.DisconnectHandler calls the toolkit's DisconnectHandler(platformView) only while the handler has a platform view,

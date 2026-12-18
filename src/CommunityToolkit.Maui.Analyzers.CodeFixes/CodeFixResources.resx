@@ -16,4 +16,119 @@
     <value>Add `.UseMauiCommunityToolkit()`</value>
     <comment>Add `.UseMauiCommunityToolkit()`</comment>
   </data>
+  <data name="MakeBindablePropertyPartialTitle" xml:space="preserve">
+    <value>Make '{0}' partial</value>
+    <comment>{0} is the name of the property.</comment>
+  </data>
+  <data name="AddGetterToBindablePropertyTitle" xml:space="preserve">
+    <value>Add a getter to '{0}'</value>
+    <comment>{0} is the name of the property.</comment>
+  </data>
+  <data name="RemoveStaticFromBindablePropertyTitle" xml:space="preserve">
+    <value>Remove 'static' from '{0}'</value>
+    <comment>{0} is the name of the property.</comment>
+  </data>
+  <data name="RemoveStaticAndMakeBindablePropertyPartialTitle" xml:space="preserve">
+    <value>Remove 'static' from '{0}' and make it partial</value>
+    <comment>{0} is the name of the property.</comment>
+  </data>
+  <data name="RemoveInitializerOfBindablePropertyTitle" xml:space="preserve">
+    <value>Remove the initializer of '{0}'</value>
+    <comment>{0} is the name of the property.</comment>
+  </data>
+  <data name="RemoveCreatorOfBindablePropertyTitle" xml:space="preserve">
+    <value>Remove DefaultValueCreatorMethodName from '{0}' to use its initializer</value>
+    <comment>{0} is the name of the property.</comment>
+  </data>
+  <data name="MakeBindablePropertyAccessibleTitle" xml:space="preserve">
+    <value>Make '{0}' {1}</value>
+    <comment>{0} is the name of the property; {1} is the accessibility keyword or keywords, such as 'internal' or 'protected internal'.</comment>
+  </data>
+  <data name="ImplementBindablePropertyImplicitlyTitle" xml:space="preserve">
+    <value>Implement '{0}' implicitly</value>
+    <comment>{0} is the name of the property.</comment>
+  </data>
+  <data name="CallBaseFromBindablePropertyOverrideTitle" xml:space="preserve">
+    <value>Call the base property from '{0}'</value>
+    <comment>{0} is the name of the property.</comment>
+  </data>
+  <data name="UseObservablePropertyTitle" xml:space="preserve">
+    <value>Use [ObservableProperty] for '{0}'</value>
+    <comment>{0} is the name of the property.</comment>
+  </data>
+  <data name="CapitalizeAttachedPropertyNameTitle" xml:space="preserve">
+    <value>Rename the attached property to '{0}'</value>
+  </data>
+  <data name="RemoveInvalidAttachedPropertySettingTitle" xml:space="preserve">
+    <value>Remove {0} to use its default</value>
+  </data>
+  <data name="UseEquivalentStaticHostAccessibilityTitle" xml:space="preserve">
+    <value>Use the equivalent accessibility for a static class</value>
+  </data>
+  <data name="RemoveDuplicateAttachedPropertyTitle" xml:space="preserve">
+    <value>Remove the duplicate attached property '{0}'</value>
+  </data>
+  <data name="MakeAttachedPropertyRecordHostPartialTitle" xml:space="preserve">
+    <value>Make '{0}' partial</value>
+  </data>
+  <data name="LowerAttachedAccessorAccessibilityTitle" xml:space="preserve">
+    <value>Set {0} to {1}</value>
+  </data>
+  <data name="MakeAttachedPropertyTypePublicTitle" xml:space="preserve">
+    <value>Make '{0}' public</value>
+  </data>
+  <data name="RemoveFileFromTypeTitle" xml:space="preserve">
+    <value>Remove 'file' from '{0}'</value>
+  </data>
+  <data name="MakeDeclaredFieldStaticReadonlyTitle" xml:space="preserve">
+    <value>Make '{0}' static readonly</value>
+  </data>
+  <data name="UseGeneratedAccessorSignatureTitle" xml:space="preserve">
+    <value>Declare '{0}' with the signature the generator writes</value>
+  </data>
+  <data name="UseGeneratedFactoryTitle" xml:space="preserve">
+    <value>Initialize '{0}' with '{1}()'</value>
+  </data>
+  <data name="RemoveDeclaredFieldInitializerTitle" xml:space="preserve">
+    <value>Remove the initializer of '{0}'</value>
+  </data>
+  <data name="RemoveIgnoredAttributeSettingTitle" xml:space="preserve">
+    <value>Remove '{0}' from the attribute</value>
+  </data>
+  <data name="MoveAttributeSettingToDeclarationTitle" xml:space="preserve">
+    <value>Move '{0}' to '{1}'</value>
+  </data>
+  <data name="RemoveReservedFactoryMemberTitle" xml:space="preserve">
+    <value>Remove '{0}'</value>
+  </data>
+  <data name="GenerateCallbackMethodTitle" xml:space="preserve">
+    <value>Generate method '{0}'</value>
+  </data>
+  <data name="MakeCallbackStaticTitle" xml:space="preserve">
+    <value>Make '{0}' static</value>
+  </data>
+  <data name="MakeCallbackStaticAndUseBindableTitle" xml:space="preserve">
+    <value>Make '{0}' static and read the instance from '{1}'</value>
+  </data>
+  <data name="UseDelegateSignatureTitle" xml:space="preserve">
+    <value>Change '{0}' to the signature of {1}</value>
+  </data>
+  <data name="ImplementPartialCallbackTitle" xml:space="preserve">
+    <value>Implement '{0}'</value>
+  </data>
+  <data name="MakeCallbackInternalTitle" xml:space="preserve">
+    <value>Make '{0}' internal</value>
+  </data>
+  <data name="ReturnCopyOfSharedStaticInstanceTitle" xml:space="preserve">
+    <value>Return a copy of '{0}'</value>
+    <comment>{0} is the static field or property that every object shares.</comment>
+  </data>
+  <data name="RemoveDefaultValueOfAttachedPropertyTitle" xml:space="preserve">
+    <value>Remove DefaultValue from the attached property '{0}'</value>
+    <comment>{0} is the name of the attached property.</comment>
+  </data>
+  <data name="RemoveCreatorOfAttachedPropertyTitle" xml:space="preserve">
+    <value>Remove DefaultValueCreatorMethodName from the attached property '{0}' to use its DefaultValue</value>
+    <comment>{0} is the name of the attached property.</comment>
+  </data>
 </root>

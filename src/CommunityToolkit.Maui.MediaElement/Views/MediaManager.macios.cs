@@ -21,7 +21,13 @@ public partial class MediaManager : IDisposable
 	StreamAssetResourceLoader? streamResourceLoader;
 	CancellationTokenSource? playerItemCancellationTokenSource;
 
+	FullScreenPresentationDelegate? fullScreenDelegate;
 	float? previousSpeed;
+
+	// AVAudioSession is shared by the whole app, so only the last manager that activated it may deactivate it: deactivating it earlier would
+	// let the app that it interrupted resume while another MediaElement still uses the session
+	static int managersHoldingTheAudioSession;
+	bool isHoldingTheAudioSession;
 
 	bool hasMediaOpened;
 	bool hasMediaFailed;
@@ -100,10 +106,16 @@ public partial class MediaManager : IDisposable
 	{
 		ReleasePreviousPlayer();
 
+		ReleaseFullScreenDelegate();
+
 		Player = new();
+		fullScreenDelegate = new FullScreenPresentationDelegate();
+		fullScreenDelegate.FullScreenStateChanged += OnFullScreenStateChanged;
+
 		PlayerViewController = new()
 		{
-			Player = Player
+			Player = Player,
+			Delegate = fullScreenDelegate,
 		};
 		PlayerViewController.ShowsPlaybackControls = MediaElement.ShouldShowPlaybackControls;
 
@@ -124,7 +136,17 @@ public partial class MediaManager : IDisposable
 #endif
 		var avSession = AVAudioSession.SharedInstance();
 		avSession.SetCategory(AVAudioSessionCategory.Playback);
-		avSession.SetActive(true);
+		var activationError = avSession.SetActive(true);
+		if (activationError is not null)
+		{
+			// The session wasn't activated, so this manager interrupted no app and mustn't count as holding the session
+			Logger.LogWarning("{LogMessage}: {Error}", "Failed to activate the audio session", activationError.LocalizedDescription);
+		}
+		else if (!isHoldingTheAudioSession)
+		{
+			isHoldingTheAudioSession = true;
+			Interlocked.Increment(ref managersHoldingTheAudioSession);
+		}
 
 		AddPlayerObservers(ValueObserverOptions);
 		RateObserver = AVPlayer.Notifications.ObserveRateDidChange(RateChanged);
@@ -464,8 +486,8 @@ public partial class MediaManager : IDisposable
 				Player.InvokeOnMainThread(() => { UIApplication.SharedApplication.EndReceivingRemoteControlEvents(); });
 				// disable the idle timer so screen turns off when media is not playing
 				UIApplication.SharedApplication.IdleTimerDisabled = false;
-				var audioSession = AVAudioSession.SharedInstance();
-				audioSession.SetActive(false);
+
+				ReleaseTheAudioSession();
 
 				DestroyErrorObservers();
 				DestroyPlayedToEndObserver();
@@ -490,6 +512,9 @@ public partial class MediaManager : IDisposable
 			// new Metadata
 			metaData?.Dispose();
 			metaData = null;
+
+			// Before the controller is disposed: the setter of a disposed wrapper silently does nothing
+			ReleaseFullScreenDelegate();
 
 			PlayerViewController?.Dispose();
 			PlayerViewController = null;
@@ -714,6 +739,28 @@ public partial class MediaManager : IDisposable
 		StatusObserver = null;
 		TimeControlStatusObserver?.Dispose();
 		TimeControlStatusObserver = null;
+	}
+
+	void ReleaseTheAudioSession()
+	{
+		if (!isHoldingTheAudioSession)
+		{
+			return;
+		}
+
+		isHoldingTheAudioSession = false;
+		if (Interlocked.Decrement(ref managersHoldingTheAudioSession) > 0)
+		{
+			return;
+		}
+
+		// The session interrupted other apps' audio when it was activated (CreatePlatformView): NotifyOthersOnDeactivation lets an app
+		// that paused for it, such as a music app, resume
+		var deactivationError = AVAudioSession.SharedInstance().SetActive(false, AVAudioSessionSetActiveOptions.NotifyOthersOnDeactivation);
+		if (deactivationError is not null)
+		{
+			Logger.LogWarning("{LogMessage}: {Error}", "Failed to deactivate the audio session", deactivationError.LocalizedDescription);
+		}
 	}
 
 	void ReleasePreviousPlayer()
@@ -1163,4 +1210,57 @@ public partial class MediaManager : IDisposable
 			Player.Rate = (float)MediaElement.Speed;
 		}
 	}
+
+	void OnFullScreenStateChanged(object? sender, FullScreenStateChangedEventArgs e)
+	{
+		ReportFullScreenState(e.NewState);
+	}
+
+	void ReleaseFullScreenDelegate()
+	{
+		if (fullScreenDelegate is null)
+		{
+			return;
+		}
+
+		// The controller can outlive this manager, so it must not keep pointing at a disposed delegate
+		PlayerViewController?.Delegate = null;
+		fullScreenDelegate.FullScreenStateChanged -= OnFullScreenStateChanged;
+		fullScreenDelegate.Dispose();
+		fullScreenDelegate = null;
+	}
+}
+
+sealed class FullScreenPresentationDelegate : AVPlayerViewControllerDelegate
+{
+	readonly WeakEventManager fullScreenEventManager = new();
+
+	internal event EventHandler<FullScreenStateChangedEventArgs> FullScreenStateChanged
+	{
+		add => fullScreenEventManager.AddEventHandler(value);
+		remove => fullScreenEventManager.RemoveEventHandler(value);
+	}
+
+	public override void WillBeginFullScreenPresentation(AVPlayerViewController playerViewController, IUIViewControllerTransitionCoordinator coordinator) =>
+		RaiseFullScreenStateChangedAfterTransition(coordinator, MediaElementScreenState.Default, MediaElementScreenState.FullScreen);
+
+	public override void WillEndFullScreenPresentation(AVPlayerViewController playerViewController, IUIViewControllerTransitionCoordinator coordinator) =>
+		RaiseFullScreenStateChangedAfterTransition(coordinator, MediaElementScreenState.FullScreen, MediaElementScreenState.Default);
+
+	// AVKit calls these before the transition runs, and the user can cancel an interactive one (a swipe down released early), so the state
+	// changes only in the completion, when the transition wasn't cancelled. The bool only says whether the animation block was queued; Apple
+	// says the completion can still run when it is false.
+	void RaiseFullScreenStateChangedAfterTransition(IUIViewControllerTransitionCoordinator coordinator, MediaElementScreenState previousState, MediaElementScreenState newState)
+	{
+		coordinator.AnimateAlongsideTransition(static _ => { }, context =>
+		{
+			if (!context.IsCancelled)
+			{
+				RaiseFullScreenStateChanged(previousState, newState);
+			}
+		});
+	}
+
+	void RaiseFullScreenStateChanged(MediaElementScreenState previousState, MediaElementScreenState newState) =>
+		fullScreenEventManager.HandleEvent(this, new FullScreenStateChangedEventArgs(previousState, newState), nameof(FullScreenStateChanged));
 }

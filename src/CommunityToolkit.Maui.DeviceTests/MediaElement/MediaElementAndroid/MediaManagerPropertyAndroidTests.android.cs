@@ -208,20 +208,43 @@ public class MediaManagerPropertyAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
-	// When the handler connects, Volume is mapped before ShouldMute, whose unmuted branch compares the player volume with volumeBeforeMute
-	// (which starts at 1): the volume was reset to 1 while AreFloatingPointNumbersEqual was inverted (#3327).
+	// A volume of 0 is a volume like any other: unmuting must not replace it with an earlier or default volume.
 	[Fact]
-	public async Task VolumeSetBeforeTheHandlerConnectsSurvivesTheConnection()
+	public async Task UnmutingAtAVolumeOfZeroKeepsThePlayerSilent()
 	{
 		SetupProbeBuilder();
-		var mediaElement = await CreateMediaElementAsync(element => element.Volume = 0.4);
+		var mediaElement = await CreateMediaElementAsync();
+
+		await WithHandlerAsync(mediaElement, handler =>
+		{
+			var player = GetPlayer(mediaElement);
+			mediaElement.Volume = 0.6;
+			mediaElement.Volume = 0;
+			mediaElement.ShouldMute = true;
+
+			mediaElement.ShouldMute = false;
+
+			Assert.Equal(0f, player.Volume, tolerance);
+			Assert.Equal(0, mediaElement.Volume, 3);
+		});
+	}
+
+	// When the handler connects, Volume is mapped before ShouldMute, whose unmuted branch sets the player's volume again: the volume was reset
+	// to 1 while that branch restored a stored volume that started at 1 (#3327, and for a volume of 0 until the stored volume was removed).
+	[Theory]
+	[InlineData(0.4)]
+	[InlineData(0)]
+	public async Task VolumeSetBeforeTheHandlerConnectsSurvivesTheConnection(double volume)
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.Volume = volume);
 
 		await WithHandlerAsync(mediaElement, handler =>
 		{
 			var player = GetPlayer(mediaElement);
 
-			Assert.Equal(0.4f, player.Volume, tolerance);
-			Assert.Equal(0.4, mediaElement.Volume, 3);
+			Assert.Equal((float)volume, player.Volume, tolerance);
+			Assert.Equal(volume, mediaElement.Volume, 3);
 		});
 	}
 

@@ -44,7 +44,7 @@ static class SoftKeyboardHelpers
 
 	// MAUI's Focus otherwise posts a keyboard show that can land after the test and break the next test's keyboard-free baseline.
 	public static void KeepFocusFromShowingTheKeyboard(InputView input) =>
-		((EditText)((input.Handler as IPlatformViewHandler)?.PlatformView ?? throw new InvalidOperationException("The view has no platform view."))).ShowSoftInputOnFocus = false;
+		EditTextHelpers.GetEditText(input).ShowSoftInputOnFocus = false;
 
 	// The same AndroidX call as the toolkit: used to prepare and clean up, never as the oracle of a toolkit result.
 	public static bool InsetsShowKeyboard(AView view) =>

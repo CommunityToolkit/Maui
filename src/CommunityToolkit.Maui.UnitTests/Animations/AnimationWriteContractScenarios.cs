@@ -1461,8 +1461,8 @@ static class MatrixScenarios
 		}
 	}
 
-	// .NET MAUI's SetBinding, also a Style's, VisualState's or Trigger's setter whose value is a binding, keeps the frame the view shows under the binding, where a later Style
-	// or ClearValue finds it (AnimationWriteContract.md L8). The later steps check every binding a run meets mid-run
+	// .NET MAUI's SetBinding, also a VisualState's or Trigger's setter whose value is a binding (and on .NET MAUI 11.0.10 a Style's), keeps the frame the view shows under the binding,
+	// where a later Style or ClearValue finds it (AnimationWriteContract.md L8). The later steps check every binding a run meets mid-run
 	static void AddBindingsThatKeepTheFrameUnderThemScenarios(List<MatrixScenario> scenarios)
 	{
 		StartingValueSource[] starts = [StartingValueSource.DefaultValue, StartingValueSource.LocalValue, StartingValueSource.OneWayBinding];

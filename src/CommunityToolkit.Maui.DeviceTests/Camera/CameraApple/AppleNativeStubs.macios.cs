@@ -231,6 +231,7 @@ sealed class AppleDeviceInputStub : IDisposable
 	readonly ObjCMethodReplacement replacement;
 	readonly List<AVCaptureDevice?> devices = [];
 	readonly List<IntPtr> createdInputs = [];
+	readonly Dictionary<IntPtr, AVCaptureDevice?> inputDevices = [];
 
 	public AppleDeviceInputStub()
 	{
@@ -266,6 +267,15 @@ sealed class AppleDeviceInputStub : IDisposable
 
 	public void Dispose() => replacement.Dispose();
 
+	// The created inputs are uninitialized native objects, so AVCaptureDeviceInput.Device must never be called on them
+	public AVCaptureDevice? GetDevice(AVCaptureInput input)
+	{
+		lock (devices)
+		{
+			return inputDevices.GetValueOrDefault(input.Handle.Handle);
+		}
+	}
+
 	IntPtr Initialize(IntPtr self, IntPtr selector, IntPtr device, IntPtr errorOut)
 	{
 		var captureDevice = Runtime.GetNSObject<AVCaptureDevice>(device);
@@ -288,6 +298,7 @@ sealed class AppleDeviceInputStub : IDisposable
 		lock (devices)
 		{
 			createdInputs.Add(self);
+			inputDevices[self] = captureDevice;
 		}
 
 		return self;

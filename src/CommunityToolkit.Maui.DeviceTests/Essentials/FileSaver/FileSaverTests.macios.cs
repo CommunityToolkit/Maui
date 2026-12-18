@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using CommunityToolkit.Maui.Storage;
@@ -607,7 +608,12 @@ public partial class FileSaverTests
 			var fileName = UniqueName("report", ".txt");
 			TrackTemporaryFolders(fileName);
 			using var cancellation = new CancellationTokenSource();
-			var operation = await StartOnMainThreadAsync(() => FileSaver.Default.SaveAsync(TemporaryRoot, fileName, new MemoryStream([1]), cancellation.Token));
+			var viewControllerPresentedBeforeTheStart = IntPtr.Zero;
+			var operation = await StartOnMainThreadAsync(() =>
+			{
+				viewControllerPresentedBeforeTheStart = FilesApplePicker.GetPresentedViewControllerHandle();
+				return FileSaver.Default.SaveAsync(TemporaryRoot, fileName, new MemoryStream([1]), cancellation.Token);
+			});
 
 			// The presentation has started once a view controller is presented; every second iteration also lets UIKit finish it
 			await FilesApplePicker.WaitUntilAnyViewControllerIsPresentedAsync();
@@ -616,9 +622,10 @@ public partial class FileSaverTests
 				await Task.Delay(viewServiceSettleTime);
 			}
 
+			var cancellationTimestamp = Stopwatch.GetTimestamp();
 			await cancellation.CancelAsync();
 			await operation.WaitAsync(operationTimeout);
-			await AssertionExtensions.AssertEventuallyAsync(async () => !await FilesApplePicker.IsAnyViewControllerPresentedWithoutWrapperAsync(), timeout: 5000, message: "The document picker is still on screen after the save was canceled.");
+			await FilesApplePicker.AssertNothingStaysPresentedAsync(FormattableString.Invariant($"The document picker is still on screen after the save was canceled. Iteration {i} of the canceled saves."), viewControllerPresentedBeforeTheStart, Stopwatch.GetElapsedTime(cancellationTimestamp));
 		}
 
 		// Lets the last pickers be released inside this test, where a crash is blamed on it: the library's settle time plus a 1 s margin

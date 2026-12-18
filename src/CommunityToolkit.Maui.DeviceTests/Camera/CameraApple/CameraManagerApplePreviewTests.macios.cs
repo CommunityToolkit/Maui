@@ -290,6 +290,7 @@ public class CameraManagerApplePreviewTests : CameraHandlerTestBase
 	[InlineData("noCaptureDevice")]
 	[InlineData("inputCannotBeCreated")]
 	[InlineData("sessionRejectsTheInput")]
+	[InlineData("sessionRefusesTheFormatOfTheCamera")]
 	public async Task UpdateCurrentCameraAfterASwitchThatFailedStartsTheNextSelectedCamera(string failure)
 	{
 		using var failingDevice = new FakeCaptureDevice { Identifier = "fake-preview-failing", DevicePosition = AVCaptureDevicePosition.Front };
@@ -304,9 +305,15 @@ public class CameraManagerApplePreviewTests : CameraHandlerTestBase
 			await preview.Scope.Manager.StartCameraPreview(CancellationToken.None);
 			preview.Inputs.FailureFor = device => failure is "inputCannotBeCreated" && ReferenceEquals(device, failingDevice) ? AppleDeviceInputStub.CreateError("Cannot use the camera") : null;
 			preview.Session.CanAddInputResult = failure is not "sessionRejectsTheInput";
+			preview.Session.RefusesTheFormatOf = input => failure is "sessionRefusesTheFormatOfTheCamera" && ReferenceEquals(preview.Inputs.GetDevice(input), failingDevice);
 			preview.Scope.View.SelectedCamera = failingCamera;
 
-			await Assert.ThrowsAsync<CameraException>(async () => await preview.Scope.Manager.UpdateCurrentCamera(failingCamera, CancellationToken.None));
+			var exception = await Assert.ThrowsAsync<CameraException>(async () => await preview.Scope.Manager.UpdateCurrentCamera(failingCamera, CancellationToken.None));
+
+			if (failure is "sessionRefusesTheFormatOfTheCamera")
+			{
+				Assert.IsType<ObjCException>(exception.InnerException);
+			}
 
 			Assert.True(preview.Scope.Access.IsInitialized);
 			Assert.False(preview.Session.IsRunning);
@@ -438,6 +445,7 @@ public class CameraManagerApplePreviewTests : CameraHandlerTestBase
 	[InlineData("noCaptureDevice")]
 	[InlineData("inputCannotBeCreated")]
 	[InlineData("sessionRejectsTheInput")]
+	[InlineData("sessionRefusesTheFormatOfTheCamera")]
 	public async Task StartCameraPreviewThatFailsBecauseOfTheCameraStartsTheNextSelectedCamera(string failure)
 	{
 		using var failingDevice = new FakeCaptureDevice { Identifier = "fake-first-start-failing", DevicePosition = AVCaptureDevicePosition.Front };
@@ -451,6 +459,7 @@ public class CameraManagerApplePreviewTests : CameraHandlerTestBase
 		{
 			preview.Inputs.FailureFor = device => failure is "inputCannotBeCreated" && ReferenceEquals(device, failingDevice) ? AppleDeviceInputStub.CreateError("Cannot use the camera") : null;
 			preview.Session.CanAddInputResult = failure is not "sessionRejectsTheInput";
+			preview.Session.RefusesTheFormatOf = input => failure is "sessionRefusesTheFormatOfTheCamera" && ReferenceEquals(preview.Inputs.GetDevice(input), failingDevice);
 			preview.Scope.View.SelectedCamera = failingCamera;
 
 			await CameraErrorRecorder.AssertReportsAsync<CameraException>(preview.Scope.View, () => preview.Scope.Manager.StartCameraPreview(CancellationToken.None));
@@ -471,6 +480,29 @@ public class CameraManagerApplePreviewTests : CameraHandlerTestBase
 			Assert.True(preview.Session.IsRunning);
 			Assert.True(preview.Scope.Access.IsInitialized);
 			Assert.Equal(1, preview.Scope.LoadedCount);
+		});
+	}
+
+	[Fact]
+	public async Task StartCameraPreviewWithACameraWhoseFormatTheSessionRefusesRaisesErrorOccurredAndRemovesItsInput()
+	{
+		await RunAsync(async preview =>
+		{
+			preview.Session.RefusesTheFormatOf = _ => true;
+
+			var exception = await CameraErrorRecorder.AssertReportsAsync<CameraException>(preview.Scope.View, () => preview.Scope.Manager.StartCameraPreview(CancellationToken.None));
+
+			Assert.Equal("Unable to add capture device input to capture session.", exception.Message);
+			Assert.Equal("NSInvalidArgumentException", Assert.IsType<ObjCException>(exception.InnerException).Name);
+			Assert.Equal(["begin", "add-input", "remove-input", "commit"], preview.Session.Calls);
+			Assert.False(preview.Session.IsConfiguring);
+			Assert.Empty(preview.Session.Inputs);
+			Assert.Null(preview.Scope.Access.CaptureInput);
+			Assert.Null(preview.Scope.Access.PhotoOutput);
+			Assert.False(preview.Session.IsRunning);
+			Assert.Equal(0, preview.Scope.LoadedCount);
+			Assert.True(preview.Scope.Access.IsInitialized);
+			Assert.Null(Record.Exception(preview.Scope.Manager.Dispose));
 		});
 	}
 

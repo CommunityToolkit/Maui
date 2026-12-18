@@ -261,7 +261,7 @@ class WorkedCaseTests(unittest.TestCase):
         plan = plan_with(LEGS_TODAY_AT_FIXTURE_LINES, extra_four_kb=['38.0'], extra_sixteen_kb=['38.0'])
         self.assert_plan(plan, [insertion('38.0', 417, FOUR_KB)], [])
         self.assertEqual(len(plan.notes), 1)
-        self.assertTrue(plan.notes[0].startswith('New Android major 38: the trimmed Android legs (`device_tests_android`) now boot 38.0.'))
+        self.assertTrue(plan.notes[0].startswith('New Android major 38: the trimmed and Material 3 Android legs (`device_tests_android`) now boot 38.0.'))
         self.assertIn('`case "$level" in 37|37.*`', plan.notes[0])
 
     def test_a08_a_sixteen_kb_only_minor_of_the_new_major_goes_after_the_new_major(self) -> None:

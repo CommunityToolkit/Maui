@@ -2,6 +2,7 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+    xmlns:globalization="clr-namespace:System.Globalization;assembly=System.Runtime"
     x:Class="CommunityToolkit.Maui.Sample.Pages.Converters.ColorsConverterPage"
     xmlns:pages="clr-namespace:CommunityToolkit.Maui.Sample.Pages"
     xmlns:vm="clr-namespace:CommunityToolkit.Maui.Sample.ViewModels.Converters"
@@ -41,6 +42,7 @@
     <pages:BasePage.Content>
         <ScrollView>
             <VerticalStackLayout x:DataType="{x:Type BoxView}" Spacing="10">
+                <Label Text="Pick a color to see what each color converter returns: RGB, RGBA, hex, CMYK and HSL strings, single channel values, and the black-or-white, text, grayscale and inverse colors. The two HSLa lines compare your device's language with the culture-invariant format." TextColor="{StaticResource NormalLabelTextColor}" />
                 <Picker x:Name="Picker" SelectedIndexChanged="HandleSelectedIndexChanged"/>
 
                 <BoxView x:Name="BoxView" HeightRequest="100" BackgroundColor="White" />
@@ -60,6 +62,8 @@
                 <Label TextColor="{StaticResource NormalLabelTextColor}" Text="{Binding Source={x:Reference BoxView}, Path=BackgroundColor, Converter={StaticResource ColorToHslStringConverter}, StringFormat='The HSL value of selected color is: {0}'}"/>
 
                 <Label TextColor="{StaticResource NormalLabelTextColor}" Text="{Binding Source={x:Reference BoxView}, Path=BackgroundColor, Converter={StaticResource ColorToHslaStringConverter}, StringFormat='The HSLa value of selected color is: {0}'}" />
+
+                <Label TextColor="{StaticResource NormalLabelTextColor}" Text="{Binding Source={x:Reference BoxView}, Path=BackgroundColor, Converter={StaticResource ColorToHslaStringConverter}, ConverterCulture={x:Static globalization:CultureInfo.InvariantCulture}, StringFormat='The culture-invariant HSLa value of selected color is: {0}'}" />
 
                 <Label TextColor="{StaticResource NormalLabelTextColor}" Text="{Binding Source={x:Reference BoxView}, Path=BackgroundColor, Converter={StaticResource ColorToPercentBlackKeyConverter}, StringFormat='The Black key value of selected color is: {0}'}"/>
 
