@@ -1,8 +1,8 @@
-using CommunityToolkit.Maui.Core;
 using Android.Content;
 using Android.Graphics.Drawables;
 using Android.Util;
 using Android.Widget;
+using CommunityToolkit.Maui.Core;
 using Microsoft.Maui.Platform;
 using AColor = Android.Graphics.Color;
 using AView = Android.Views.View;

@@ -1,5 +1,5 @@
-using CommunityToolkit.Maui.Core;
 using System.Diagnostics;
+using CommunityToolkit.Maui.Core;
 using CoreGraphics;
 using Microsoft.Maui.Platform;
 using UIKit;

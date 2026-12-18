@@ -1,5 +1,5 @@
-using CommunityToolkit.Maui.Core;
 using System.Diagnostics;
+using CommunityToolkit.Maui.Core;
 
 namespace CommunityToolkit.Maui.Views;
 
