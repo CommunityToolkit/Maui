@@ -220,7 +220,7 @@ public partial class Popover : ContentView
 					await WaitForFirstArrangeAsync(current, token);
 				}
 
-				// A close, or the destruction of the window, can complete the presentation between the anchor's arrange and this continuation
+				// A close, or the destruction of the window, can complete the presentation during the wait or between the anchor's arrange and this continuation
 				if (ReferenceEquals(presentation, current))
 				{
 					if (mustWaitForFirstArrange)
@@ -401,7 +401,9 @@ public partial class Popover : ContentView
 
 		var result = CreateResult(closeReason, closeReason is PopoverCloseReason.ClosedByApp ? current.CloseResult : null);
 		ReleaseAnchorAndWindow(current);
-		current.FirstArrangeSource?.TrySetException(new InvalidPopoverOperationException("The popover closed before the anchor was arranged."));
+
+		// Ends the wait without an error: the show finds the popover released and awaits this result, so it doesn't matter when its continuation runs
+		current.FirstArrangeSource?.TrySetResult();
 
 		try
 		{
