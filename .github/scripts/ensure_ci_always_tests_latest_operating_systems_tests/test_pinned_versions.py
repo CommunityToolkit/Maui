@@ -197,7 +197,7 @@ class ErrorTests(unittest.TestCase):
         shared_env = repo_texts()[2] + 'CommunityToolkitSample_WorkloadSet_Version=11.0.101.2\n'
 
         # Act & Assert
-        self.assert_shared_env_error(shared_env, 'CommunityToolkitSample_WorkloadSet_Version appears twice', '(also on line 27)')
+        self.assert_shared_env_error(shared_env, 'CommunityToolkitSample_WorkloadSet_Version appears twice', 'line 29', '(also on line 27)')
 
     def test_workload_set_formats_that_are_accepted(self) -> None:
         for text in ['11.0.101.1', '11.0.200', '11.0.100.12']:
@@ -280,12 +280,29 @@ class ErrorTests(unittest.TestCase):
         # Assert
         self.assertEqual(pinned.shared_env['CommunityToolkitSample_WorkloadSet_Version'].value, '11.0.200')
 
-    def test_a_latest_dotnet_version_that_is_not_a_channel_is_refused_loudly(self) -> None:
+    def test_an_exact_latest_dotnet_sdk_version_is_read_by_its_major_and_minor(self) -> None:
         # Arrange
         shared_env = replaced_once(repo_texts()[2], 'LATEST_NET_VERSION=11.0.x', 'LATEST_NET_VERSION=11.0.100')
 
+        # Act
+        pinned = read_with(shared_env=shared_env)
+
+        # Assert
+        self.assertEqual(pinned.shared_env['LATEST_NET_VERSION'].value, '11.0.100')
+
+    def test_a_latest_dotnet_version_that_is_neither_a_channel_nor_an_sdk_version_is_refused_loudly(self) -> None:
+        # Arrange
+        shared_env = replaced_once(repo_texts()[2], 'LATEST_NET_VERSION=11.0.x', 'LATEST_NET_VERSION=11.0.1xx')
+
         # Act & Assert
-        self.assert_shared_env_error(shared_env, 'line 13', 'LATEST_NET_VERSION must look like 11.0.x')
+        self.assert_shared_env_error(shared_env, 'line 13', 'LATEST_NET_VERSION must look like 11.0.x or 11.0.100')
+
+    def test_an_exact_latest_dotnet_version_of_another_major_minor_than_the_sample_set_is_refused_loudly(self) -> None:
+        # Arrange
+        shared_env = replaced_once(repo_texts()[2], 'LATEST_NET_VERSION=11.0.x', 'LATEST_NET_VERSION=12.0.100')
+
+        # Act & Assert
+        self.assert_shared_env_error(shared_env, 'line 27', 'LATEST_NET_VERSION 12.0.100 (line 13)')
 
     def test_a_toolkit_dotnet_version_that_is_not_an_sdk_version_is_refused_loudly(self) -> None:
         # Arrange

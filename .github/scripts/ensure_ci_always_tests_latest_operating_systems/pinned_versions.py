@@ -1,4 +1,4 @@
-"""Reads the OS and Xcode versions that the three pin files hold, line by line, without a YAML library.
+"""Reads the OS and Xcode versions and the workload sets that the three pin files hold, line by line, without a YAML library.
 
 The reader fails loudly (PinnedVersionsFormatError) instead of guessing: a layout it doesn't understand is a source problem a person
 fixes, never an input for an edit. Line numbers are 1-based everywhere, as in the editor and the validator.
@@ -57,7 +57,6 @@ _TRAILING_COMMENT = re.compile(r'\s+#.*$')
 _ANDROID_LEVEL_TEXT = re.compile(r'\d+(?:\.\d+)?', re.ASCII)
 _COVERAGE_LEVEL = re.compile(r'"api-level"\s*:\s*"(\d+(?:\.\d+)?)"', re.ASCII)
 _XCODE_VERSION = re.compile(r'\d+\.\d+', re.ASCII)
-_WORKLOAD_SET_VERSION = re.compile(r'\d+\.\d+\.\d{3}(?:\.\d+)?(?:-(?:preview|rc)\.\d+(?:\.\d+)*)?', re.ASCII)
 _APPLE_LABEL = re.compile(r'(?:xcode|macos)-\d+', re.ASCII)
 _RUNS_ON_VALUE = re.compile(r'^\s*runs-on:[ \t]*(.+?)\s*$')
 _RUNNER_VALUE = re.compile(r'^\s*(?:-\s+)?runner:[ \t]*(.+?)\s*$')
@@ -511,13 +510,27 @@ def _read_shared_env(shared_env_text: str) -> Dict[str, EnvValue]:
     return values
 
 
+def _dotnet_channel_of(latest_net_version: str) -> Optional[str]:
+    channel = channel_of(latest_net_version)
+    if channel is not None:
+        return channel
+    try:
+        feature_band(latest_net_version)
+    except ValueError:
+        return None
+    return major_minor(latest_net_version)
+
+
 def _check_workload_sets(values: Dict[str, EnvValue]) -> None:
+    bands: Dict[str, str] = {}
     for build in BUILDS:
         entry = values[build.workload_set_key]
-        if _WORKLOAD_SET_VERSION.fullmatch(entry.value) is None:
+        try:
+            bands[build.name] = parse_workload_set_band(entry.value)
+        except ValueError:
             raise PinnedVersionsFormatError(
                 '%s line %d: %s must look like 11.0.101.1 or 12.0.100-preview.1.25555.1, found %r'
-                % (SHARED_ENV_FILE, entry.line, build.workload_set_key, entry.value))
+                % (SHARED_ENV_FILE, entry.line, build.workload_set_key, entry.value)) from None
 
     toolkit = values['TOOLKIT_NET_VERSION']
     library_set = values[LIBRARY_BUILD.workload_set_key]
@@ -526,7 +539,7 @@ def _check_workload_sets(values: Dict[str, EnvValue]) -> None:
     except ValueError:
         raise PinnedVersionsFormatError(
             '%s line %d: TOOLKIT_NET_VERSION must look like 11.0.100, found %r' % (SHARED_ENV_FILE, toolkit.line, toolkit.value))
-    library_band = parse_workload_set_band(library_set.value)
+    library_band = bands[LIBRARY_BUILD.name]
     if library_band != toolkit_band:
         raise PinnedVersionsFormatError(
             '%s line %d: %s %s is in the %s band, but TOOLKIT_NET_VERSION %s (line %d) is in the %s band; the library builds with '
@@ -535,10 +548,10 @@ def _check_workload_sets(values: Dict[str, EnvValue]) -> None:
 
     latest = values['LATEST_NET_VERSION']
     sample_set = values[SAMPLE_BUILD.workload_set_key]
-    channel = channel_of(latest.value)
+    channel = _dotnet_channel_of(latest.value)
     if channel is None:
         raise PinnedVersionsFormatError(
-            '%s line %d: LATEST_NET_VERSION must look like 11.0.x, found %r' % (SHARED_ENV_FILE, latest.line, latest.value))
+            '%s line %d: LATEST_NET_VERSION must look like 11.0.x or 11.0.100, found %r' % (SHARED_ENV_FILE, latest.line, latest.value))
     sample_channel = major_minor(sample_set.value)
     if sample_channel != channel:
         raise PinnedVersionsFormatError(
