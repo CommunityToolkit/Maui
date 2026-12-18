@@ -1,7 +1,6 @@
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
 using CoreGraphics;
-using Foundation;
 using Microsoft.Maui.Platform;
 using UIKit;
 
@@ -164,35 +163,25 @@ public partial class PopoverTests
 	// An earlier test of the full run can leave the keyboard up, and the popover then correctly keeps out of the area it covers, so the geometry tests would measure a shrunken window
 	static async Task HideTheSoftwareKeyboardAsync(ContentPage page)
 	{
-		if (OperatingSystem.IsMacCatalyst() || !IsTheSoftwareKeyboardShown(page))
+		if (OperatingSystem.IsMacCatalyst())
 		{
 			return;
 		}
 
-		var keyboardHiddenSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-		using var observer = UIKeyboard.Notifications.ObserveDidHide((_, _) => keyboardHiddenSource.TrySetResult());
-
-		foreach (var window in UIApplication.SharedApplication.Windows)
+		var window = (page.Handler?.PlatformView as UIView)?.Window ?? throw new InvalidOperationException("The page is not in a window.");
+		foreach (var sceneWindow in window.WindowScene?.Windows ?? [window])
 		{
-			window.EndEditing(true);
+			sceneWindow.EndEditing(true);
 		}
 
-		try
-		{
-			await keyboardHiddenSource.Task.WaitAsync(TimeSpan.FromMilliseconds(nativeStateTimeout));
-		}
-		catch (TimeoutException)
-		{
-			// The notification can come before the layout guide settles, or never when the keyboard was already going away, so the state below decides
-		}
-
-		Skip.If(IsTheSoftwareKeyboardShown(page), "The software keyboard of an earlier test could not be hidden, and it shrinks the area a popover can use.");
+		await AssertionExtensions.AssertEventually(() => !IsTheSoftwareKeyboardShown(page), nativeStateTimeout, message: "An earlier test left the software keyboard up, and ending editing in every window of the scene did not hide it.");
 	}
 
 	static bool IsTheSoftwareKeyboardShown(ContentPage page)
 	{
 		var window = (page.Handler?.PlatformView as UIView)?.Window ?? throw new InvalidOperationException("The page is not in a window.");
 		var rootView = window.RootViewController?.View ?? throw new InvalidOperationException("The window has no root view.");
+		rootView.LayoutIfNeeded();
 		return rootView.KeyboardLayoutGuide.LayoutFrame.Height > rootView.SafeAreaInsets.Bottom + 1;
 	}
 
