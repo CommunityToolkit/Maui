@@ -462,11 +462,11 @@ public partial class PopoverTests
 	public Task ThePopoverPointsAtAnAnchorInTheDialogWindowOfAModalPage(PopoverPlacement placement)
 	{
 		SetupBuilder();
-		var rootPage = new ContentPage();
 		var anchor = new Button { Text = "Anchor", WidthRequest = 60, HeightRequest = 40, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
 		var modalPage = new ContentPage { Padding = 0, Content = new Grid { Children = { anchor } } };
 
-		return RunInPageAsync(rootPage, async () =>
+		// The page is the Window's page, so the anchor has a Window as on a pushed modal page; the dialog below is the window that the page shows in
+		return RunInWindowAsync(modalPage, modalPage, hostShell: false, async _ =>
 		{
 			// Arrange
 			var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 60 });
