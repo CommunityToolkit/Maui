@@ -102,16 +102,16 @@ class PinDotnetSdkBandTests(unittest.TestCase):
 
     def test_a_set_pins_the_first_sdk_of_its_band_and_reports_the_band(self) -> None:
         expectations = {
-            'first_patch_of_band': ('11.0.100', '11.0.1xx'),
-            'later_patch_with_revision': ('11.0.100', '11.0.1xx'),
-            'second_band_with_revision': ('11.0.200', '11.0.2xx'),
-            'preview_set': ('12.0.100', '12.0.1xx'),
-            'release_candidate_set': ('12.0.100', '12.0.1xx'),
-            'sdk_in_the_band_of_the_set': ('11.0.100', '11.0.1xx'),
-            'preview_sdk_in_the_band_of_a_preview_set': ('12.0.100', '12.0.1xx'),
+            'first_patch_of_band': ('11.0.100', '11.0.1xx', 'ga'),
+            'later_patch_with_revision': ('11.0.100', '11.0.1xx', 'ga'),
+            'second_band_with_revision': ('11.0.200', '11.0.2xx', 'ga'),
+            'preview_set': ('12.0.100-preview.1', '12.0.1xx', 'preview'),
+            'release_candidate_set': ('12.0.100-preview.1', '12.0.1xx', 'preview'),
+            'sdk_in_the_band_of_the_set': ('11.0.100', '11.0.1xx', 'ga'),
+            'preview_sdk_in_the_band_of_a_preview_set': ('12.0.100-preview.1', '12.0.1xx', 'preview'),
         }
         for culture, results in self.each_culture():
-            for case_name, (sdk_version, sdk_band) in expectations.items():
+            for case_name, (sdk_version, sdk_band, dotnet_quality) in expectations.items():
                 # Arrange
                 result = results[case_name]
 
@@ -123,7 +123,7 @@ class PinDotnetSdkBandTests(unittest.TestCase):
                 self.assertIsNone(result['failure'], where)
                 self.assertEqual(global_json['sdk']['version'], sdk_version, where)
                 self.assertEqual(global_json['sdk']['rollForward'], 'latestPatch', where)
-                self.assertEqual(result['output'].strip(), 'sdk-band=%s' % sdk_band, where)
+                self.assertEqual(result['output'].split(), ['sdk-band=%s' % sdk_band, 'dotnet-quality=%s' % dotnet_quality], where)
 
     def test_the_other_settings_of_global_json_are_kept(self) -> None:
         # Arrange
@@ -158,6 +158,10 @@ class PinDotnetSdkBandTests(unittest.TestCase):
                 self.assertEqual(result['output'], '', where)
 
     def test_an_sdk_outside_the_band_of_the_set_is_refused_and_changes_nothing(self) -> None:
+        # Arrange
+        with open(COMMITTED_GLOBAL_JSON, encoding='utf-8') as committed_file:
+            committed = json.load(committed_file)
+
         for culture, results in self.each_culture():
             for case_name in ('sdk_in_another_band', 'sdk_of_another_minor'):
                 # Arrange
@@ -169,6 +173,7 @@ class PinDotnetSdkBandTests(unittest.TestCase):
                 # Assert
                 where = '%s %s' % (culture, case_name)
                 self.assertIn('is not in the feature band of workload set', failure, where)
+                self.assertEqual(json.loads(result['globalJson']), committed, where)
                 self.assertEqual(result['output'], '', where)
 
 

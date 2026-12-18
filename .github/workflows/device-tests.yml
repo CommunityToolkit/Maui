@@ -119,7 +119,7 @@ jobs:
                 uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
                 with:
                     dotnet-version: ${{ steps.sdk-band.outputs.sdk-band }}
-                    dotnet-quality: 'ga'
+                    dotnet-quality: ${{ steps.sdk-band.outputs.dotnet-quality }}
 
             -   uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
                 with:
@@ -303,7 +303,7 @@ jobs:
                 uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
                 with:
                     dotnet-version: ${{ steps.sdk-band.outputs.sdk-band }}
-                    dotnet-quality: 'ga'
+                    dotnet-quality: ${{ steps.sdk-band.outputs.dotnet-quality }}
 
             -   uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
                 with:
@@ -469,7 +469,7 @@ jobs:
                 uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
                 with:
                     dotnet-version: ${{ steps.sdk-band.outputs.sdk-band }}
-                    dotnet-quality: 'ga'
+                    dotnet-quality: ${{ steps.sdk-band.outputs.dotnet-quality }}
 
             -   uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
                 with:
@@ -621,7 +621,7 @@ jobs:
                 uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
                 with:
                     dotnet-version: ${{ steps.sdk-band.outputs.sdk-band }}
-                    dotnet-quality: 'ga'
+                    dotnet-quality: ${{ steps.sdk-band.outputs.dotnet-quality }}
 
             -   name: Locate the .NET install
                 id: dotnet-root
@@ -737,7 +737,7 @@ jobs:
                 uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
                 with:
                     dotnet-version: ${{ steps.sdk-band.outputs.sdk-band }}
-                    dotnet-quality: 'ga'
+                    dotnet-quality: ${{ steps.sdk-band.outputs.dotnet-quality }}
 
             -   name: Locate the .NET install
                 id: dotnet-root
@@ -873,7 +873,7 @@ jobs:
                 uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
                 with:
                     dotnet-version: ${{ steps.sdk-band.outputs.sdk-band }}
-                    dotnet-quality: 'ga'
+                    dotnet-quality: ${{ steps.sdk-band.outputs.dotnet-quality }}
 
             -   name: Locate the .NET install
                 id: dotnet-root
@@ -993,7 +993,7 @@ jobs:
                 uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
                 with:
                     dotnet-version: ${{ steps.sdk-band.outputs.sdk-band }}
-                    dotnet-quality: 'ga'
+                    dotnet-quality: ${{ steps.sdk-band.outputs.dotnet-quality }}
 
             -   name: Locate the .NET install
                 id: dotnet-root
@@ -1175,7 +1175,7 @@ jobs:
                 uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
                 with:
                     dotnet-version: ${{ steps.sdk-band.outputs.sdk-band }}
-                    dotnet-quality: 'ga'
+                    dotnet-quality: ${{ steps.sdk-band.outputs.dotnet-quality }}
 
             # Keyed on the files that decide which packages a restore needs. A changed key restores from nuget.org (about 5 s for these projects
             # on the runners), and the job saves the cache when it succeeds.

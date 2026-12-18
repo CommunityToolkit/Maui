@@ -15,6 +15,9 @@ outputs:
     sdk-band:
         description: "The band in setup-dotnet's A.B.Cxx form, for example 11.0.1xx"
         value: ${{ steps.pin.outputs.sdk-band }}
+    dotnet-quality:
+        description: "The setup-dotnet quality of the set: 'preview' for a preview or release candidate set, otherwise 'ga'"
+        value: ${{ steps.pin.outputs.dotnet-quality }}
 runs:
     using: composite
     steps:

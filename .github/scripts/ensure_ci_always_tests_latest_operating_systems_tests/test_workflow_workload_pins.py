@@ -8,7 +8,6 @@ from typing import Dict, List, NamedTuple
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
 WORKFLOWS_FOLDER = os.environ.get('WORKFLOWS_FOLDER_UNDER_TEST', os.path.join(REPO_ROOT, '.github', 'workflows'))
-FILES_WITH_WORKLOAD_INSTALLS = ['dotnet-build.yml', 'device-tests.yml', 'benchmarks.yml', 'dotnet-format-daily.yml']
 EXPECTED_JOBS_THAT_INSTALL_WORKLOADS = {
     'dotnet-build.yml': ['build_sample', 'build_library'],
     'device-tests.yml': ['device_tests_android', 'device_tests_android_app', 'device_tests_android_runtime', 'device_tests_ios',
@@ -26,6 +25,10 @@ JOB_HEADER = re.compile(r'^( {2,4})([A-Za-z0-9_-]+):\s*$', re.ASCII)
 class Job(NamedTuple):
     job_id: str
     text: str
+
+
+def all_workflow_paths() -> List[str]:
+    return sorted(glob.glob(os.path.join(WORKFLOWS_FOLDER, '*.yml')) + glob.glob(os.path.join(WORKFLOWS_FOLDER, '*.yaml')))
 
 
 def read_workflow(file_name: str) -> str:
@@ -62,7 +65,7 @@ class WorkflowWorkloadPinTests(unittest.TestCase):
         offenders = []
 
         # Act
-        for path in glob.glob(os.path.join(WORKFLOWS_FOLDER, '*.yml')):
+        for path in all_workflow_paths():
             with open(path, encoding='utf-8') as workflow_file:
                 text = workflow_file.read()
             offenders += [os.path.basename(path) for phrase in ('dotnet workload update', 'workload search version') if phrase in text]
@@ -71,7 +74,10 @@ class WorkflowWorkloadPinTests(unittest.TestCase):
         self.assertEqual(offenders, [])
 
     def test_every_workload_install_pins_the_workload_set_of_its_build(self) -> None:
-        for file_name in FILES_WITH_WORKLOAD_INSTALLS:
+        for path in all_workflow_paths():
+            file_name = os.path.basename(path)
+            if 'dotnet workload install' not in read_workflow(file_name):
+                continue
             # Act
             install_lines = INSTALL_LINE.findall(read_workflow(file_name))
 
@@ -80,6 +86,14 @@ class WorkflowWorkloadPinTests(unittest.TestCase):
             for install_line in install_lines:
                 self.assertRegex(install_line, r'--version \$\{\{ env\.CommunityToolkit(Library|Sample)_WorkloadSet_Version \}\}$',
                                  '%s: %s' % (file_name, install_line))
+
+    def test_the_files_that_install_workloads_are_the_known_ones(self) -> None:
+        # Act
+        file_names = [os.path.basename(path) for path in all_workflow_paths() if 'dotnet workload install' in read_workflow(os.path.basename(path))]
+
+        # Assert
+        self.assertEqual(sorted(file_names), sorted(EXPECTED_JOBS_THAT_INSTALL_WORKLOADS),
+                         'Pin the workload set of a new workflow that installs workloads, then list it here.')
 
     def test_the_jobs_that_install_workloads_are_the_known_ones(self) -> None:
         for file_name, expected_job_ids in EXPECTED_JOBS_THAT_INSTALL_WORKLOADS.items():
@@ -94,7 +108,7 @@ class WorkflowWorkloadPinTests(unittest.TestCase):
         for file_name in EXPECTED_JOBS_THAT_INSTALL_WORKLOADS:
             for job_id, text in jobs_that_install_workloads(file_name).items():
                 where = '%s %s' % (file_name, job_id)
-                # Arrange
+                # Act
                 build = {match.group(1) for match in SET_REFERENCE.finditer('\n'.join(INSTALL_LINE.findall(text)))}
                 pin_at = text.find(PIN_ACTION)
                 setup_at = text.find('uses: actions/setup-dotnet@')
@@ -115,19 +129,20 @@ class WorkflowWorkloadPinTests(unittest.TestCase):
                 else:
                     self.assertNotIn('sdk-version:', pin_step, where)
                     self.assertIn('dotnet-version: ${{ steps.sdk-band.outputs.sdk-band }}', setup_step, where)
+                    self.assertIn('dotnet-quality: ${{ steps.sdk-band.outputs.dotnet-quality }}', text[setup_at:], where)
 
     def test_every_setup_xcode_uses_the_xcode_of_its_build(self) -> None:
         for file_name in EXPECTED_JOBS_THAT_INSTALL_WORKLOADS:
             for job_id, text in jobs_that_install_workloads(file_name).items():
-                # Arrange
+                # Act
                 set_reference = SET_REFERENCE.search(text)
-                self.assertIsNotNone(set_reference, '%s %s' % (file_name, job_id))
-                build = set_reference.group(1)
+                build = set_reference.group(1) if set_reference else None
                 xcode_versions = re.findall(r'uses: maxim-lobanov/setup-xcode@[^\n]*\n\s+with:\n\s+xcode-version: ([^\n]+)', text)
                 expected = '${{ matrix.xcode }}' if job_id == JOB_WITH_ITS_OWN_XCODE_MATRIX else \
                     '${{ env.CommunityToolkit%s_Xcode_Version }}' % build
 
                 # Assert
+                self.assertIsNotNone(set_reference, '%s %s' % (file_name, job_id))
                 self.assertEqual(set(xcode_versions) - {expected}, set(), '%s %s' % (file_name, job_id))
 
     def test_the_daily_format_job_undoes_the_global_json_pin_before_it_creates_the_pull_request(self) -> None:
