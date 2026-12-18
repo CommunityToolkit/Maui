@@ -11,8 +11,11 @@ using WFlyoutPresenter = Microsoft.UI.Xaml.Controls.FlyoutPresenter;
 using WFrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
 using WRect = Windows.Foundation.Rect;
 using WRoutedEventArgs = Microsoft.UI.Xaml.RoutedEventArgs;
+using WScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility;
+using WScrollMode = Microsoft.UI.Xaml.Controls.ScrollMode;
 using WScrollViewer = Microsoft.UI.Xaml.Controls.ScrollViewer;
 using WSetter = Microsoft.UI.Xaml.Setter;
+using WSize = Windows.Foundation.Size;
 using WStyle = Microsoft.UI.Xaml.Style;
 using WThickness = Microsoft.UI.Xaml.Thickness;
 using WUIElement = Microsoft.UI.Xaml.UIElement;
@@ -67,7 +70,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		var anchoredFlyout = new WFlyout
 		{
 			Content = popover.ToPlatform(mauiContext),
-			FlyoutPresenterStyle = CreatePresenterStyle()
+			FlyoutPresenterStyle = CreatePresenterStyle(xamlRoot.Size)
 		};
 
 		var openedOrClosedTaskSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -236,13 +239,17 @@ sealed class PopoverPresenter : IPopoverPresenter
 		return right > left && bottom > top;
 	}
 
-	static WStyle CreatePresenterStyle()
+	static WStyle CreatePresenterStyle(WSize windowSize)
 	{
-		// The default FlyoutPresenter limits its size and adds padding: the popover sizes to its content and has its own Padding
+		// The default FlyoutPresenter caps the popover's size and adds padding: the popover sizes to its content, up to the window, and has its own Padding
 		var style = new WStyle(typeof(WFlyoutPresenter));
-		style.Setters.Add(new WSetter(WFrameworkElement.MaxWidthProperty, double.PositiveInfinity));
-		style.Setters.Add(new WSetter(WFrameworkElement.MaxHeightProperty, double.PositiveInfinity));
+		style.Setters.Add(new WSetter(WFrameworkElement.MaxWidthProperty, windowSize.Width));
+		style.Setters.Add(new WSetter(WFrameworkElement.MaxHeightProperty, windowSize.Height));
 		style.Setters.Add(new WSetter(WControl.PaddingProperty, new WThickness(0)));
+
+		// A popup measures its content with an infinite width, and the default sideways scrolling passes that on, so text would never wrap
+		style.Setters.Add(new WSetter(WScrollViewer.HorizontalScrollModeProperty, WScrollMode.Disabled));
+		style.Setters.Add(new WSetter(WScrollViewer.HorizontalScrollBarVisibilityProperty, WScrollBarVisibility.Disabled));
 
 		return style;
 	}
