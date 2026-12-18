@@ -318,6 +318,7 @@ public partial class PopoverTests
 	{
 		// Arrange
 		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		Skip.If(OperatingSystem.IsAndroidVersionAtLeast(34), "From Android 14 (API 34) the soft keyboard hides when the popover takes the focus, so the page doesn't stay panned. ThePopoverFollowsTheAnchorWhenItsWindowContentIsShifted covers the placement in a shifted window on every API level.");
 		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 60 });
 		popover.BackgroundColor = Colors.Red;
 		var anchorView = GetPlatformView(anchor);
@@ -345,9 +346,15 @@ public partial class PopoverTests
 		}
 		finally
 		{
-			await CloseWhenOpenAsync(popover);
-			await SoftKeyboardHelpers.HideAsync();
-			RestoreTheRunnerWindowSoftInputMode(previousSoftInputMode);
+			try
+			{
+				await CloseWhenOpenAsync(popover);
+				await SoftKeyboardHelpers.HideAsync();
+			}
+			finally
+			{
+				RestoreTheRunnerWindowSoftInputMode(previousSoftInputMode);
+			}
 		}
 	});
 
@@ -430,9 +437,15 @@ public partial class PopoverTests
 		}
 		finally
 		{
-			await CloseWhenOpenAsync(popover);
-			await SoftKeyboardHelpers.HideAsync();
-			RestoreTheRunnerWindowSoftInputMode(previousSoftInputMode);
+			try
+			{
+				await CloseWhenOpenAsync(popover);
+				await SoftKeyboardHelpers.HideAsync();
+			}
+			finally
+			{
+				RestoreTheRunnerWindowSoftInputMode(previousSoftInputMode);
+			}
 		}
 	}, verticalOptions: LayoutOptions.End);
 
