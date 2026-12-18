@@ -427,7 +427,8 @@ public partial class PopoverTests
 			var popoverBottomBeforeTheKeyboard = GetLocationOnScreen(chrome)[1] + chrome.Height;
 
 			// Act
-			Skip.IfNot(await SoftKeyboardHelpers.TryShowAsync(entry), $"This runner's input method never served the popover's Entry within {SoftKeyboardHelpers.Timeout} ms, so the soft keyboard could not show for it (ShowKeyboardAsync kept returning false).");
+			await AssertionExtensions.AssertEventually(() => chrome.HasWindowFocus, nativeStateTimeout, message: "The popover's window never got the window focus, so its Entry can't get the soft keyboard.");
+			Assert.True(await SoftKeyboardHelpers.TryShowAsync(entry), $"ShowKeyboardAsync kept returning false for {SoftKeyboardHelpers.Timeout} ms although the popover's window has the focus.");
 			Assert.True(
 				await frame.WaitUntilTheKeyboardShowsSteadilyAsync(SoftKeyboardHelpers.Timeout),
 				$"The anchor's window does not report the soft keyboard of the popover's Entry ({frame}); the popover's window insets {(SoftKeyboardHelpers.InsetsShowKeyboard(chrome) ? "show" : "do not show")} it.");
@@ -493,6 +494,8 @@ public partial class PopoverTests
 					nativeStateTimeout,
 					message: "The anchor in the dialog was never laid out.");
 				Assert.NotSame(activity.Window?.DecorView, anchorView.RootView);
+				var dialogRoot = anchorView.RootView ?? throw new InvalidOperationException("The anchor has no root view.");
+				Assert.True(GetLocationOnScreen(dialogRoot)[1] - GetLocationInWindow(dialogRoot)[1] > 0, "The dialog window is at the screen's origin, so this test can't tell its window from the activity's window.");
 
 				// Act
 				var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
@@ -501,6 +504,7 @@ public partial class PopoverTests
 
 				// Assert
 				await AssertNativePopoverIsShownAsync(presenter, true);
+				Assert.Equal(anchorView.WindowToken, chrome.ApplicationWindowToken);
 				await AssertionExtensions.AssertEventually(
 					() => DoesTheArrowTouchTheAnchorOnScreen(chrome, anchorView),
 					nativeStateTimeout,
@@ -512,9 +516,15 @@ public partial class PopoverTests
 			}
 			finally
 			{
-				await CloseWhenOpenAsync(popover);
-				dialog.Dismiss();
-				modalPage.DisconnectHandlers();
+				try
+				{
+					await CloseWhenOpenAsync(popover);
+				}
+				finally
+				{
+					dialog.Dismiss();
+					modalPage.DisconnectHandlers();
+				}
 			}
 		});
 	}

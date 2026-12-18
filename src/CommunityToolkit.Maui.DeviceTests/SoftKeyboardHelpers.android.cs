@@ -5,7 +5,6 @@ using Android.OS;
 using Android.Views.InputMethods;
 using Android.Widget;
 using AndroidX.Core.View;
-using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Platform;
 using CommunityToolkit.Maui.DeviceTests.Runners;
 using Microsoft.Maui.Dispatching;
