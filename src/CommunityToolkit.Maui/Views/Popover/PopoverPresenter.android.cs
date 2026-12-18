@@ -1,85 +1,341 @@
+using System.Diagnostics;
 using Android.Content;
-using Android.Graphics.Drawables;
-using Android.Util;
 using Android.Widget;
 using CommunityToolkit.Maui.Core;
 using Microsoft.Maui.Platform;
 using AColor = Android.Graphics.Color;
+using ARect = Android.Graphics.Rect;
 using AView = Android.Views.View;
+using GravityFlags = Android.Views.GravityFlags;
+using TypedValue = Android.Util.TypedValue;
+using ViewGroup = Android.Views.ViewGroup;
+using ViewTreeObserver = Android.Views.ViewTreeObserver;
 
 namespace CommunityToolkit.Maui.Views;
 
-sealed class PopoverPresenter : IPopoverPresenter
+sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 {
 	const double elevation = 8;
 	const double cornerRadius = 8;
+	const double arrowLength = 13;
+	const double arrowHalfBase = 13;
 
 	// Keeps the popover off the edges of the window, as the native popovers of iOS and Windows do
 	const double windowMargin = 8;
 
+	static readonly PopoverArrow arrow = new(arrowLength, cornerRadius + arrowHalfBase);
+	static readonly TimeSpan firstLayoutTimeout = TimeSpan.FromSeconds(2);
+
+	PopoverPresentationRequest? request;
 	AnchoredPopupWindow? popupWindow;
+	PopoverChromeLayout? chrome;
+	AView? anchorView;
+	PopoverAnchorTracker? tracker;
+	ViewTreeObserver? observer;
+	Microsoft.Maui.Graphics.Size contentSize;
+	bool isMeasureInvalidated = true;
+	bool isLayoutUpdatePosted;
+	bool hasReportedAnchorUnavailable;
+	TaskCompletionSource? firstLayoutSource;
 
 	internal PopupWindow? NativePopupWindow => popupWindow;
 
-	internal PopoverSide ActualSide { get; private set; }
+	internal PopoverChromeLayout? Chrome => chrome;
 
-	public PopoverAnchorAvailability GetAnchorAvailability(View anchor) => PopoverAnchorAvailability.Available;
+	internal PopoverLayout? CurrentLayout { get; private set; }
 
-	public Task ShowAsync(PopoverPresentationRequest request)
+	internal AView? AnchorPlatformView => anchorView;
+
+	public PopoverAnchorAvailability GetAnchorAvailability(View anchor)
 	{
-		var (popover, anchor, options, isRightToLeft, handleNativePopoverClosed, _) = request;
+		using var visibleRect = new ARect();
+		return GetAnchorAvailability(anchor, visibleRect);
+	}
 
-		var mauiContext = anchor.Handler?.MauiContext ?? throw new InvalidOperationException("The anchor has no handler.");
-		if (anchor.Handler?.PlatformView is not AView anchorView || anchorView.Context is not Context context || !anchorView.IsAttachedToWindow)
+	public async Task ShowAsync(PopoverPresentationRequest request)
+	{
+		var mauiContext = request.Anchor.Handler?.MauiContext ?? throw new InvalidOperationException("The anchor has no handler.");
+
+		var availability = GetAnchorAvailability(request.Anchor);
+		if (availability is not PopoverAnchorAvailability.Available)
 		{
-			throw new InvalidOperationException("The anchor is not in a window.");
+			throw availability.CreateException();
 		}
 
-		var windowBounds = GetWindowBounds(anchorView, context);
-		var anchorBounds = GetAnchorBounds(anchorView, context);
+		var platformAnchor = (AView)request.Anchor.Handler.PlatformView!;
+		var context = platformAnchor.Context ?? throw new InvalidOperationException("The anchor is not in a window.");
 
-		var contentView = popover.ToPlatform(mauiContext);
-		var contentSize = ((IView)popover).Measure(windowBounds.Width, windowBounds.Height);
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, windowBounds, options.Placement, isRightToLeft, new PopoverArrow(0, 0));
+		this.request = request;
+		anchorView = platformAnchor;
 
-		var anchoredPopupWindow = new AnchoredPopupWindow(contentView, (int)context.ToPixels(layout.Bounds.Width), (int)context.ToPixels(layout.Bounds.Height), options.CanBeDismissedByTappingOutsideOfPopover)
+		try
 		{
-			Elevation = context.ToPixels(elevation),
-			OutsideTouchable = options.CanBeDismissedByTappingOutsideOfPopover
-		};
-		anchoredPopupWindow.SetBackgroundDrawable(CreateBackground(popover, context));
-		anchoredPopupWindow.DismissEvent += (_, _) =>
-		{
-			if (anchoredPopupWindow.IsDismissedByApp)
+			var arrowLengthInPixels = (int)Math.Round(context.ToPixels(arrowLength));
+			chrome = new PopoverChromeLayout(context, arrowLengthInPixels, (float)context.ToPixels(arrowHalfBase), (float)context.ToPixels(cornerRadius));
+			chrome.AddView(request.Popover.ToPlatform(mauiContext), ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent);
+			chrome.SetColor(GetBackgroundColor(request.Popover, context));
+
+			UpdateLayout(isShowing: false);
+			if (CurrentLayout is null)
 			{
-				return;
+				throw new InvalidOperationException("The popover could not be placed because the anchor is not in a window.");
 			}
 
-			ReleasePopupWindow();
-			handleNativePopoverClosed(PopoverCloseReason.DismissedByUser);
-		};
+			var (x, y, width, height) = GetWindowRectInPixels(context, CurrentLayout.Value, chrome.ArrowLength);
+			var anchoredPopupWindow = new AnchoredPopupWindow(chrome, width, height, request.Options.CanBeDismissedByTappingOutsideOfPopover)
+			{
+				Elevation = (float)context.ToPixels(elevation),
+				OutsideTouchable = request.Options.CanBeDismissedByTappingOutsideOfPopover
+			};
 
-		popupWindow = anchoredPopupWindow;
-		ActualSide = layout.Side;
+			// No background drawable on the window, so that the chrome is the background view that carries the elevation and the arrow-shaped outline
+			anchoredPopupWindow.DismissEvent += OnPopupWindowDismissed;
+			popupWindow = anchoredPopupWindow;
 
-		anchoredPopupWindow.ShowAtLocation(anchorView, Android.Views.GravityFlags.Top | Android.Views.GravityFlags.Left, (int)context.ToPixels(layout.Bounds.X), (int)context.ToPixels(layout.Bounds.Y));
+			anchoredPopupWindow.ShowAtLocation(platformAnchor, GravityFlags.Top | GravityFlags.Left, x, y);
+			StartTracking();
 
-		return Task.CompletedTask;
+			// ShowAtLocation only schedules the first layout pass of the window (ViewRootImpl.setView), so Opened must wait for it
+			var layoutSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			firstLayoutSource = layoutSource;
+			chrome.Post(() => layoutSource.TrySetResult());
+			await WaitForFirstLayoutAsync(layoutSource.Task);
+		}
+		catch
+		{
+			StopTracking();
+			ReleasePopupWindow(dismissWindow: true);
+			throw;
+		}
+	}
+
+	static async Task WaitForFirstLayoutAsync(Task firstLayoutTask)
+	{
+		try
+		{
+			await firstLayoutTask.WaitAsync(firstLayoutTimeout);
+		}
+		catch (TimeoutException)
+		{
+			Trace.WriteLine($"The popover window was not laid out in {firstLayoutTimeout.TotalSeconds} s; continuing.");
+		}
 	}
 
 	public Task HideAsync()
 	{
-		popupWindow?.DismissByApp();
-		ReleasePopupWindow();
+		if (popupWindow is null)
+		{
+			return Task.CompletedTask;
+		}
+
+		StopTracking();
+		try
+		{
+			popupWindow.DismissByApp();
+		}
+		finally
+		{
+			ReleasePopupWindow(dismissWindow: false);
+		}
 
 		return Task.CompletedTask;
 	}
 
-	// The visible display frame excludes the system bars and the keyboard. Both rectangles are in the coordinates of the window of the anchor, in device-independent units
-	static Rect GetWindowBounds(AView anchorView, Context context)
+	public void Dispose()
+	{
+		StopTracking();
+		ReleasePopupWindow(dismissWindow: true);
+	}
+
+	static PopoverAnchorAvailability GetAnchorAvailability(View anchor, ARect visibleRect)
+	{
+		if (anchor.Handler?.MauiContext is null || anchor.Handler.PlatformView is not AView anchorView || !anchorView.IsAttachedToWindow)
+		{
+			return PopoverAnchorAvailability.NotInWindow;
+		}
+
+		if (!anchorView.IsShown)
+		{
+			return PopoverAnchorAvailability.Hidden;
+		}
+
+		if (anchorView.Width is 0 || anchorView.Height is 0)
+		{
+			return PopoverAnchorAvailability.NotLaidOut;
+		}
+
+		// Clip-aware: false when a parent, a scroll container included, clips the whole anchor
+		return anchorView.GetGlobalVisibleRect(visibleRect) ? PopoverAnchorAvailability.Available : PopoverAnchorAvailability.OutsideWindow;
+	}
+
+	void UpdateLayout(bool isShowing)
+	{
+		if (request is null || anchorView is null || chrome is null)
+		{
+			return;
+		}
+
+		if (isShowing && popupWindow?.IsShowing is not true)
+		{
+			return;
+		}
+
+		using var visibleRect = new ARect();
+		var availability = GetAnchorAvailability(request.Anchor, visibleRect);
+		if (availability is PopoverAnchorAvailability.NotInWindow)
+		{
+			// MAUI's Unloaded closes the popover
+			return;
+		}
+
+		if (availability is not PopoverAnchorAvailability.Available)
+		{
+			if (!hasReportedAnchorUnavailable)
+			{
+				hasReportedAnchorUnavailable = true;
+				request.HandleAnchorUnavailable();
+			}
+
+			return;
+		}
+
+		var context = anchorView.Context ?? throw new InvalidOperationException("The anchor is not in a window.");
+		var usableBounds = GetUsableBounds(anchorView, context);
+		var anchorBounds = new Rect(
+			context.FromPixels(visibleRect.Left),
+			context.FromPixels(visibleRect.Top),
+			context.FromPixels(visibleRect.Width()),
+			context.FromPixels(visibleRect.Height()));
+
+		// Measuring on every layout pass would loop, because the layout pass of the anchor's window raises this method
+		if (isMeasureInvalidated)
+		{
+			contentSize = ((IView)request.Popover).Measure(usableBounds.Width, usableBounds.Height);
+			isMeasureInvalidated = false;
+		}
+
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, request.Options.Placement, request.IsRightToLeft, arrow);
+		CurrentLayout = layout;
+		chrome.SetArrow(layout.Side, (int)Math.Round(context.ToPixels(layout.ArrowOffset)));
+
+		if (isShowing)
+		{
+			var (x, y, width, height) = GetWindowRectInPixels(context, layout, chrome.ArrowLength);
+			popupWindow?.Update(x, y, width, height);
+		}
+	}
+
+	static (int X, int Y, int Width, int Height) GetWindowRectInPixels(Context context, PopoverLayout layout, int arrowLengthInPixels)
+	{
+		var x = (int)Math.Round(context.ToPixels(layout.Bounds.X));
+		var y = (int)Math.Round(context.ToPixels(layout.Bounds.Y));
+		var width = (int)Math.Round(context.ToPixels(layout.Bounds.Width));
+		var height = (int)Math.Round(context.ToPixels(layout.Bounds.Height));
+
+		return layout.Side switch
+		{
+			PopoverSide.Bottom => (x, y - arrowLengthInPixels, width, height + arrowLengthInPixels),
+			PopoverSide.Top => (x, y, width, height + arrowLengthInPixels),
+			PopoverSide.Right => (x - arrowLengthInPixels, y, width + arrowLengthInPixels, height),
+			_ => (x, y, width + arrowLengthInPixels, height)
+		};
+	}
+
+	void StartTracking()
+	{
+		if (anchorView is null || request is null)
+		{
+			return;
+		}
+
+		tracker = new PopoverAnchorTracker(() => UpdateLayout(isShowing: true));
+		observer = anchorView.ViewTreeObserver;
+		observer?.AddOnGlobalLayoutListener(tracker);
+		observer?.AddOnScrollChangedListener(tracker);
+		request.Popover.MeasureInvalidated += OnPopoverMeasureInvalidated;
+	}
+
+	void StopTracking()
+	{
+		if (tracker is not null)
+		{
+			var currentObserver = observer?.IsAlive is true ? observer : anchorView?.ViewTreeObserver;
+			currentObserver?.RemoveOnGlobalLayoutListener(tracker);
+			currentObserver?.RemoveOnScrollChangedListener(tracker);
+			tracker.Dispose();
+			tracker = null;
+		}
+
+		observer = null;
+
+		if (request is not null)
+		{
+			request.Popover.MeasureInvalidated -= OnPopoverMeasureInvalidated;
+		}
+	}
+
+	void OnPopoverMeasureInvalidated(object? sender, EventArgs e)
+	{
+		isMeasureInvalidated = true;
+		if (isLayoutUpdatePosted || chrome is null)
+		{
+			return;
+		}
+
+		// Many invalidations in a row become one update
+		isLayoutUpdatePosted = true;
+		chrome.Post(() =>
+		{
+			isLayoutUpdatePosted = false;
+			UpdateLayout(isShowing: true);
+		});
+	}
+
+	void OnPopupWindowDismissed(object? sender, EventArgs e)
+	{
+		if (sender is not AnchoredPopupWindow { IsDismissedByApp: false } || request is null)
+		{
+			return;
+		}
+
+		var handleNativePopoverClosed = request.HandleNativePopoverClosed;
+		StopTracking();
+		ReleasePopupWindow(dismissWindow: false);
+		handleNativePopoverClosed(PopoverCloseReason.DismissedByUser);
+	}
+
+	void ReleasePopupWindow(bool dismissWindow)
+	{
+		firstLayoutSource?.TrySetResult();
+		firstLayoutSource = null;
+
+		var releasedWindow = popupWindow;
+		popupWindow = null;
+
+		if (releasedWindow is not null)
+		{
+			releasedWindow.DismissEvent -= OnPopupWindowDismissed;
+			if (dismissWindow && releasedWindow.IsShowing)
+			{
+				releasedWindow.DismissByApp();
+			}
+		}
+
+		chrome?.RemoveAllViews();
+		chrome = null;
+		anchorView = null;
+		request = null;
+		CurrentLayout = null;
+		hasReportedAnchorUnavailable = false;
+		isMeasureInvalidated = true;
+		isLayoutUpdatePosted = false;
+	}
+
+	// The visible display frame excludes the system bars and the keyboard. In the coordinates of the window of the anchor, in device-independent units
+	static Rect GetUsableBounds(AView anchorView, Context context)
 	{
 		var rootView = anchorView.RootView ?? anchorView;
-		using var visibleFrame = new Android.Graphics.Rect();
+		using var visibleFrame = new ARect();
 		rootView.GetWindowVisibleDisplayFrame(visibleFrame);
 
 		var rootLocationOnScreen = new int[2];
@@ -94,25 +350,14 @@ sealed class PopoverPresenter : IPopoverPresenter
 		return bounds.Inflate(-windowMargin, -windowMargin);
 	}
 
-	static Rect GetAnchorBounds(AView anchorView, Context context)
+	static AColor GetBackgroundColor(Popover popover, Context context)
 	{
-		var anchorLocationInWindow = new int[2];
-		anchorView.GetLocationInWindow(anchorLocationInWindow);
+		if (popover.GetSolidBackgroundColor() is Color solidColor)
+		{
+			return solidColor.ToPlatform();
+		}
 
-		return new Rect(
-			context.FromPixels(anchorLocationInWindow[0]),
-			context.FromPixels(anchorLocationInWindow[1]),
-			context.FromPixels(anchorView.Width),
-			context.FromPixels(anchorView.Height));
-	}
-
-	static GradientDrawable CreateBackground(Popover popover, Context context)
-	{
-		var background = new GradientDrawable();
-		background.SetCornerRadius(context.ToPixels(cornerRadius));
-		background.SetColor(popover.BackgroundColor?.ToPlatform() ?? GetFloatingBackgroundColor(context));
-
-		return background;
+		return GetFloatingBackgroundColor(context);
 	}
 
 	static AColor GetFloatingBackgroundColor(Context context)
@@ -124,12 +369,6 @@ sealed class PopoverPresenter : IPopoverPresenter
 		}
 
 		return typedValue.ResourceId is 0 ? new AColor(typedValue.Data) : new AColor(context.GetColor(typedValue.ResourceId));
-	}
-
-	void ReleasePopupWindow()
-	{
-		popupWindow?.ContentView?.RemoveFromParent();
-		popupWindow = null;
 	}
 
 	// PopupWindow dismisses itself on an outside touch and on the back button. Overriding Dismiss is the only way to keep it open when the user may not dismiss it
