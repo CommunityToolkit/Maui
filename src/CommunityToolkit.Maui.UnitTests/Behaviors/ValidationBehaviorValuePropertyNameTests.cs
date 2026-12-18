@@ -309,42 +309,63 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 	}
 
 	[Fact]
-	public async Task Detached_StopsFollowing_AndReattachedFollowsAgain()
+	public void Detached_StopsFollowing_AndReattachedFollowsAgain()
 	{
-		var entry = new Entry { Text = "first" };
-		var behavior = new ValueCapturingBehavior();
+		RunOnUIThread(async () =>
+		{
+			// Arrange
+			var entry = new Entry { Text = "first" };
+			var behavior = new ValueCapturingBehavior();
+			entry.Behaviors.Add(behavior);
 
-		entry.Behaviors.Add(behavior);
-		entry.Behaviors.Remove(behavior);
-		entry.Text = "while detached";
-		Assert.Equal("first", behavior.Value);
+			// Act
+			entry.Behaviors.Remove(behavior);
+			entry.Text = "while detached";
 
-		entry.Behaviors.Add(behavior);
-		await WaitUntil(() => Equals(behavior.Value, "while detached"));
-		Assert.Equal("while detached", behavior.Value);
+			// Assert
+			Assert.Equal("first", behavior.Value);
 
-		entry.Text = "after reattach";
-		Assert.Equal("after reattach", behavior.Value);
+			// Act
+			entry.Behaviors.Add(behavior);
+			await WaitUntil(() => Equals(behavior.Value, "while detached"));
+
+			// Assert
+			Assert.Equal("while detached", behavior.Value);
+
+			// Act
+			entry.Text = "after reattach";
+
+			// Assert
+			Assert.Equal("after reattach", behavior.Value);
+		});
 	}
 
 	[Fact]
-	public async Task Reattached_ToDifferentView_FollowsNewViewOnly()
+	public void Reattached_ToDifferentView_FollowsNewViewOnly()
 	{
-		var firstEntry = new Entry { Text = "first" };
-		var secondEntry = new Entry { Text = "second" };
-		var behavior = new ValueCapturingBehavior();
+		RunOnUIThread(async () =>
+		{
+			// Arrange
+			var firstEntry = new Entry { Text = "first" };
+			var secondEntry = new Entry { Text = "second" };
+			var behavior = new ValueCapturingBehavior();
+			firstEntry.Behaviors.Add(behavior);
+			firstEntry.Behaviors.Remove(behavior);
 
-		firstEntry.Behaviors.Add(behavior);
-		firstEntry.Behaviors.Remove(behavior);
-		secondEntry.Behaviors.Add(behavior);
-		await WaitUntil(() => Equals(behavior.Value, "second"));
+			// Act
+			secondEntry.Behaviors.Add(behavior);
+			await WaitUntil(() => Equals(behavior.Value, "second"));
+			firstEntry.Text = "ignored";
 
-		firstEntry.Text = "ignored";
-		Assert.Equal("second", behavior.Value);
+			// Assert
+			Assert.Equal("second", behavior.Value);
 
-		secondEntry.Text = "changed";
+			// Act
+			secondEntry.Text = "changed";
 
-		Assert.Equal("changed", behavior.Value);
+			// Assert
+			Assert.Equal("changed", behavior.Value);
+		});
 	}
 
 	[Fact]
