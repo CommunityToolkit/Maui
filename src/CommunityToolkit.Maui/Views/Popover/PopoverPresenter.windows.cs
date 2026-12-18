@@ -31,9 +31,6 @@ sealed class PopoverPresenter : IPopoverPresenter
 	static readonly TimeSpan showTimeout = TimeSpan.FromSeconds(2);
 	static readonly TimeSpan hideTimeout = TimeSpan.FromSeconds(2);
 
-	// Layout rounding and single-precision transforms put an edge that touches the window up to a fraction of a DIP outside it
-	const double layoutRoundingTolerance = 1;
-
 	WFlyout? flyout;
 	WFrameworkElement? anchorElement;
 	WXamlRoot? anchorXamlRoot;
@@ -367,6 +364,13 @@ sealed class PopoverPresenter : IPopoverPresenter
 			return;
 		}
 
+		// WinUI closes an open flyout whenever its window changes size (Popup::OnXamlRootChanged), without raising Closing, so the dismissal option can't keep it open
+		if (sender.Size.Width != windowSizeWhenShown.Width || sender.Size.Height != windowSizeWhenShown.Height)
+		{
+			ReportAnchorUnavailable();
+			return;
+		}
+
 		// Changed is raised before the layout pass that the resize starts, so the anchor's bounds are still the old ones here
 		element.LayoutUpdated -= OnAnchorLayoutUpdatedAfterXamlRootChanged;
 		element.LayoutUpdated += OnAnchorLayoutUpdatedAfterXamlRootChanged;
@@ -381,47 +385,9 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 		element.LayoutUpdated -= OnAnchorLayoutUpdatedAfterXamlRootChanged;
 
-		if (GetAnchorAvailability(element) is not PopoverAnchorAvailability.Available || HasWindowShrunkPastTheFlyout())
+		if (GetAnchorAvailability(element) is not PopoverAnchorAvailability.Available)
 		{
 			ReportAnchorUnavailable();
 		}
-	}
-
-	// WinUI places a flyout only when it opens and arranges it at the same offsets afterwards, so a window that shrinks can leave it out of sight, still open and taking every click
-	bool HasWindowShrunkPastTheFlyout()
-	{
-		if (anchorXamlRoot is not WXamlRoot xamlRoot
-			|| xamlRoot.Content is not WUIElement rootElement
-			|| flyout?.Content is not WFrameworkElement content
-			|| FindFlyoutPresenter(content) is not WFlyoutPresenter flyoutPresenter)
-		{
-			return false;
-		}
-
-		var windowSize = xamlRoot.Size;
-		if (windowSize.Width >= windowSizeWhenShown.Width && windowSize.Height >= windowSizeWhenShown.Height)
-		{
-			return false;
-		}
-
-		var flyoutBounds = flyoutPresenter.TransformToVisual(rootElement).TransformBounds(new WRect(0, 0, flyoutPresenter.ActualWidth, flyoutPresenter.ActualHeight));
-
-		return flyoutBounds.Left < -layoutRoundingTolerance
-			|| flyoutBounds.Top < -layoutRoundingTolerance
-			|| flyoutBounds.Right > windowSize.Width + layoutRoundingTolerance
-			|| flyoutBounds.Bottom > windowSize.Height + layoutRoundingTolerance;
-	}
-
-	static WFlyoutPresenter? FindFlyoutPresenter(WFrameworkElement content)
-	{
-		for (var current = WVisualTreeHelper.GetParent(content); current is not null; current = WVisualTreeHelper.GetParent(current))
-		{
-			if (current is WFlyoutPresenter flyoutPresenter)
-			{
-				return flyoutPresenter;
-			}
-		}
-
-		return null;
 	}
 }

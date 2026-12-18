@@ -115,57 +115,27 @@ public partial class PopoverTests
 		return GetWindowBounds(anchor);
 	}
 
-	// With dismissal off, a popover left outside a shrunk window would take every click and ignore Escape until the window grew again
+	// WinUI closes an open flyout whenever its window changes size, without raising Closing, so dismissal off can't keep it open
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
-	public Task WindowShrinkThatLeavesThePopoverOutsideTheWindowClosesItWithAnchorUnavailable(bool canBeDismissedByTappingOutsideOfPopover) => RunWithAnchorAsync(async (_, anchor) =>
+	public Task ResizingTheWindowClosesThePopoverWithAnchorUnavailable(bool canBeDismissedByTappingOutsideOfPopover) => RunWithAnchorAsync(async (_, anchor) =>
 	{
 		// Arrange
 		await ResizeWindowAsync(anchor, 800, 600);
 		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Red });
-		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Top, CanBeDismissedByTappingOutsideOfPopover = canBeDismissedByTappingOutsideOfPopover });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom, CanBeDismissedByTappingOutsideOfPopover = canBeDismissedByTappingOutsideOfPopover });
 		var presenter = getPresenter();
-		var popoverBoundsBeforeResize = await GetLaidOutPopoverBoundsInWindowAsync(presenter);
 
 		// Act
-		var windowBoundsAfterResize = await ResizeWindowAsync(anchor, 500, 400);
-		var result = await WaitForStepAsync(showTask, "ShowAsync after the window shrank");
+		await ResizeWindowAsync(anchor, 600, 500);
+		var result = await WaitForStepAsync(showTask, "ShowAsync after the window was resized");
 
 		// Assert
-		Assert.False(IsInside(popoverBoundsBeforeResize, windowBoundsAfterResize), $"The popover {popoverBoundsBeforeResize} still fits in the window {windowBoundsAfterResize}, so the window did not shrink past it.");
-		Assert.Equal(PopoverAnchorAvailability.Available, presenter.GetAnchorAvailability(anchor));
 		Assert.Equal(PopoverCloseReason.AnchorUnavailable, result.CloseReason);
+		Assert.Equal(PopoverAnchorAvailability.Available, presenter.GetAnchorAvailability(anchor));
 		Assert.False(popover.IsOpen);
 		await AssertNativePopoverIsShownAsync(presenter, false);
-	}, horizontalOptions: LayoutOptions.End, verticalOptions: LayoutOptions.End);
-
-	[Fact]
-	public Task WindowShrinkThatKeepsThePopoverInsideTheWindowKeepsItOpenBesideTheAnchor() => RunWithAnchorAsync(async (_, anchor) =>
-	{
-		// Arrange
-		await ResizeWindowAsync(anchor, 800, 600);
-		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Red });
-		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom, CanBeDismissedByTappingOutsideOfPopover = false });
-		var presenter = getPresenter();
-		await GetLaidOutPopoverBoundsInWindowAsync(presenter);
-
-		// Act
-		var windowBoundsAfterResize = await ResizeWindowAsync(anchor, 500, 400);
-		var popoverBoundsAfterResize = await GetLaidOutPopoverBoundsInWindowAsync(presenter);
-
-		// Assert
-		Assert.True(popover.IsOpen);
-		Assert.True(IsNativePopoverShown(presenter));
-		Assert.True(IsInside(popoverBoundsAfterResize, windowBoundsAfterResize), $"The popover {popoverBoundsAfterResize} is not inside the window {windowBoundsAfterResize}.");
-		Assert.Equal(PopoverSide.Bottom, GetSideOfAnchor(popoverBoundsAfterResize, GetAnchorBoundsInWindow(anchor)));
-
-		// Act
-		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
-		var result = await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
-
-		// Assert
-		Assert.Equal(PopoverCloseReason.ClosedByApp, result.CloseReason);
 	}, horizontalOptions: LayoutOptions.Start, verticalOptions: LayoutOptions.Start);
 
 	[Fact]
@@ -181,8 +151,8 @@ public partial class PopoverTests
 		// Act
 		var bodyBounds = await GetLaidOutPopoverBoundsInWindowAsync(getPresenter());
 		var windowBounds = GetWindowBounds(anchor);
-		var oneLineHeight = oneLineLabel.Height;
-		var longLabelHeight = longLabel.Height;
+		var oneLineHeight = ((WFrameworkElement)oneLineLabel.Handler!.PlatformView!).ActualHeight;
+		var longLabelHeight = ((WFrameworkElement)longLabel.Handler!.PlatformView!).ActualHeight;
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 
