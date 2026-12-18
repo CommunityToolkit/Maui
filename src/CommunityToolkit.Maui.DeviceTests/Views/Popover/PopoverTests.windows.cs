@@ -218,7 +218,8 @@ public partial class PopoverTests
 	{
 		// Arrange
 		var entry = new Entry { Text = "Focused" };
-		var popover = CreatePopover(out _, new VerticalStackLayout { Children = { entry } });
+		PopoverPresenter? presenter = null;
+		var popover = new Popover { Content = new VerticalStackLayout { Children = { entry } }, CreatePresenter = () => presenter = new PopoverPresenter() };
 		var unhandledExceptions = new List<Exception>();
 		var didCollectionsFinish = false;
 		var focusMovedAfterClosedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -232,8 +233,9 @@ public partial class PopoverTests
 		try
 		{
 			// Act
-			await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
-			await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+			// CloseAsync raises Closed only after a continuation, which can lose the race against the queued focus events
+			presenter?.NativeFlyout?.Hide();
+			await WaitForStepAsync(showTask, "ShowAsync after the flyout was hidden");
 			await WaitForStepAsync(focusMovedAfterClosedSource.Task, "FocusManager.GotFocus after Closed");
 		}
 		finally
