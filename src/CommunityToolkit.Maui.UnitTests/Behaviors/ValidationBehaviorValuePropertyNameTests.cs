@@ -192,8 +192,10 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 		RunOnUIThread(() => view.Behaviors.Add(behavior));
 		Assert.Equal("text", behavior.Value);
 
-		// Act
+		// Act & Assert
 		var exception = Assert.Throws<ArgumentException>(() => behavior.ValuePropertyName = valuePropertyName);
+
+		// Act
 		view.Text = "changed";
 
 		// Assert
@@ -783,12 +785,12 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 		var behavior = new ObjectValueCapturingBehavior();
 		behavior.SetBinding(ValidationBehavior.ValuePropertyNameProperty, new Binding(nameof(NameViewModel.PropName)));
 
-		// Act
 		RunOnUIThread(() => picker.Behaviors.Add(behavior));
 
-		// Assert
+		// Act & Assert
 		var exception = Assert.Throws<ArgumentException>(() => behavior.BindingContext = new NameViewModel { PropName = "DoesNotExist" });
 
+		// Assert
 		Assert.Equal(nameof(ValidationBehavior.ValuePropertyName), exception.ParamName);
 	}
 
