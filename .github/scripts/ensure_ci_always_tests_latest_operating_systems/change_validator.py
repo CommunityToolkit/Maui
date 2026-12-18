@@ -87,7 +87,7 @@ def _shared_env_line_problem(base_line: str, head_line: str) -> Optional[str]:
             return None if base_match.group(1) == head_match.group(1) else 'the line changed to another key'
     if any(_is_preview_workload_set_line(line) for line in (base_line, head_line)):
         return '%s (a preview workload set is never changed by the bot)' % _SHARED_ENV_EDIT_RULE
-    return '%s (an Xcode is X.Y)' % _SHARED_ENV_EDIT_RULE
+    return '%s (a workload set is like 11.0.100 or 11.0.101.1; an Xcode is X.Y)' % _SHARED_ENV_EDIT_RULE
 
 
 def _is_preview_workload_set_line(line: str) -> bool:

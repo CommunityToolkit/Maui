@@ -244,7 +244,7 @@ class RejectedEditsTests(unittest.TestCase):
         problems = validator.validate_file_change(SHARED_ENV, before, after)
 
         # Assert
-        self.assert_rejected(problems, 'only a workload set or Xcode value may change in shared.env (an Xcode is X.Y)')
+        self.assert_rejected(problems, 'only a workload set or Xcode value may change in shared.env (a workload set is like 11.0.100 or 11.0.101.1; an Xcode is X.Y)')
         self.assertFalse(any('preview' in problem for problem in problems), problems)
 
     def test_a_workload_set_value_with_a_non_ascii_digit(self) -> None:
