@@ -60,7 +60,7 @@ public class CancellationTokenPassedAsPopupResultCodeFixProvider : CodeFixProvid
 
 		return argument
 			.WithoutTrivia()
-			.WithNameColon(NameColon(IdentifierName(tokenParameterName), Token(TriviaList(), Microsoft.CodeAnalysis.CSharp.SyntaxKind.ColonToken, TriviaList(Space))))
+			.WithNameColon(NameColon(IdentifierName(Identifier(TriviaList(), tokenParameterName, TriviaList())), Token(TriviaList(), Microsoft.CodeAnalysis.CSharp.SyntaxKind.ColonToken, TriviaList(Space))))
 			.WithLeadingTrivia(leadingTrivia)
 			.WithTrailingTrivia(trailingTrivia);
 	}

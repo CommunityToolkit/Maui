@@ -481,6 +481,37 @@ public class CancellationTokenPassedAsPopupResultAnalyzerTests
 		await VerifyPopupCodeFix(source, fixedSource, CreateExpectedDiagnostic("token", "token", location: 0), CreateExpectedDiagnostic("token", "token", location: 1));
 	}
 
+	[Fact]
+	public async Task PopupOfObject_TokenOnItsOwnTabIndentedLine_FixKeepsTheTabIndent()
+	{
+		// Arrange
+		var source = CreateSource(
+			"""
+			class Caller
+			{
+				public async Task Close(Popup<object> popup, CancellationToken token)
+				{
+					await popup.CloseAsync(
+						{|#0:token|});
+				}
+			}
+			""");
+		var fixedSource = CreateSource(
+			"""
+			class Caller
+			{
+				public async Task Close(Popup<object> popup, CancellationToken token)
+				{
+					await popup.CloseAsync(
+						token: token);
+				}
+			}
+			""");
+
+		// Act & Assert
+		await VerifyPopupCodeFix(source, fixedSource, CreateExpectedDiagnostic("token", "token", location: 0));
+	}
+
 	static string CreateSource(string body) =>
 		/* language=C#-test */
 		//lang=csharp
