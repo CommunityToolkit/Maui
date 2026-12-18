@@ -85,8 +85,8 @@ class EachKindChangesOnlyTheIntendedLinesTests(unittest.TestCase):
     def test_xcode_versions(self) -> None:
         texts = repo_texts()
         after = editor.apply_changes(texts[SHARED_ENV], [
-            xcode_change('CommunityToolkitLibrary_Xcode_Version', 18), xcode_change('CommunityToolkitSample_Xcode_Version', 21)])
-        self.assertEqual(changed_line_numbers(texts[SHARED_ENV], after), [18, 21])
+            xcode_change('CommunityToolkitLibrary_Xcode_Version', 23), xcode_change('CommunityToolkitSample_Xcode_Version', 28)])
+        self.assertEqual(changed_line_numbers(texts[SHARED_ENV], after), [23, 28])
         self.assertIn('CommunityToolkitLibrary_Xcode_Version=27.3\n', after)
         self.assertIn('CommunityToolkitSample_Xcode_Version=27.3\n', after)
 
@@ -232,7 +232,7 @@ class UnifiedDiffTests(unittest.TestCase):
                 file.write(text)
 
     def many_changes_patch(self) -> str:
-        changes = [xcode_change('CommunityToolkitLibrary_Xcode_Version', 18), xcode_change('CommunityToolkitSample_Xcode_Version', 21),
+        changes = [xcode_change('CommunityToolkitLibrary_Xcode_Version', 23), xcode_change('CommunityToolkitSample_Xcode_Version', 28),
                    api_level_change('36.1', '36.2', 406), insert_android_leg('38.0', 'google_apis', 417)] + label_changes('xcode-28')
         after = editor.apply_changes_to_texts(self.texts, changes)
         return ''.join(editor.unified_diff(path, self.texts[path], after[path]) for path in PIN_FILES)
@@ -251,8 +251,8 @@ class UnifiedDiffTests(unittest.TestCase):
         for path in PIN_FILES:
             with open(os.path.join(self.folder.name, *path.split('/')), encoding='utf-8', newline='') as file:
                 self.assertEqual(file.read(), editor.apply_changes_to_texts(self.texts, [
-                    xcode_change('CommunityToolkitLibrary_Xcode_Version', 18),
-                    xcode_change('CommunityToolkitSample_Xcode_Version', 21), api_level_change('36.1', '36.2', 406),
+                    xcode_change('CommunityToolkitLibrary_Xcode_Version', 23),
+                    xcode_change('CommunityToolkitSample_Xcode_Version', 28), api_level_change('36.1', '36.2', 406),
                     insert_android_leg('38.0', 'google_apis', 417)] + label_changes('xcode-28'))[path])
 
     def test_index_blob_ids_equal_git_hash_object(self) -> None:
@@ -284,7 +284,7 @@ class UnifiedDiffTests(unittest.TestCase):
         self.write_repo_copy(folder)
         run_git(folder, 'add', '-A')
         run_git(folder, 'commit', '-q', '-m', 'base')
-        after = editor.apply_changes(self.texts[SHARED_ENV], [xcode_change('CommunityToolkitSample_Xcode_Version', 21)])
+        after = editor.apply_changes(self.texts[SHARED_ENV], [xcode_change('CommunityToolkitSample_Xcode_Version', 28)])
         patch_folder = tempfile.TemporaryDirectory()
         self.addCleanup(patch_folder.cleanup)
         patch_path = os.path.join(patch_folder.name, 'sample-line.patch')
@@ -292,17 +292,16 @@ class UnifiedDiffTests(unittest.TestCase):
             file.write(editor.unified_diff(SHARED_ENV, self.texts[SHARED_ENV], after))
 
         env_path = os.path.join(folder, *SHARED_ENV.split('/'))
-        moved = self.texts[SHARED_ENV].replace('CommunityToolkitLibrary_Xcode_Version=27.2',
-                                               'CommunityToolkitLibrary_Xcode_Version=27.3')
+        moved = self.texts[SHARED_ENV].replace('# The newest workload set whose Xcode', '# The newest workload set with an Xcode')
         with open(env_path, 'w', encoding='utf-8', newline='') as file:
             file.write(moved)
-        run_git(folder, 'commit', '-q', '-am', 'library moved on')
+        run_git(folder, 'commit', '-q', '-am', 'comment moved on')
 
         self.assertNotEqual(run_git(folder, 'apply', '--check', patch_path, check=False).returncode, 0)
         run_git(folder, 'apply', '-3', patch_path)
         with open(env_path, encoding='utf-8', newline='') as file:
             result = file.read()
-        self.assertIn('CommunityToolkitLibrary_Xcode_Version=27.3', result)
+        self.assertIn('# The newest workload set with an Xcode', result)
         self.assertIn('CommunityToolkitSample_Xcode_Version=27.3', result)
 
 

@@ -40,7 +40,7 @@ class AcceptedEditsTests(unittest.TestCase):
             self.assertEqual(problems_after([], path), [])
 
     def test_both_xcode_versions(self) -> None:
-        changes = [xcode_change('CommunityToolkitLibrary_Xcode_Version', 18), xcode_change('CommunityToolkitSample_Xcode_Version', 21)]
+        changes = [xcode_change('CommunityToolkitLibrary_Xcode_Version', 23), xcode_change('CommunityToolkitSample_Xcode_Version', 28)]
         self.assertEqual(problems_after(changes, SHARED_ENV), [])
 
     def test_a_level_that_rises(self) -> None:
@@ -73,7 +73,7 @@ class AcceptedEditsTests(unittest.TestCase):
 
     def test_every_editor_output_with_many_changes_passes_the_whole_set_check(self) -> None:
         texts = repo_texts()
-        changes = [xcode_change('CommunityToolkitSample_Xcode_Version', 21), api_level_change('36.1', '36.2', 406),
+        changes = [xcode_change('CommunityToolkitSample_Xcode_Version', 28), api_level_change('36.1', '36.2', 406),
                    insert_android_leg('38.0', 'google_apis', 417)]
         self.assertEqual(validator.validate_changes(texts, editor.apply_changes_to_texts(texts, changes)), [])
 
@@ -91,8 +91,8 @@ class AcceptedEditsTests(unittest.TestCase):
 
     def test_a_busy_night_of_fourteen_blocks_stays_under_the_cap_of_sixteen(self) -> None:
         texts = repo_texts()
-        changes = runner_moves() + [xcode_change('CommunityToolkitLibrary_Xcode_Version', 18),
-                                    xcode_change('CommunityToolkitSample_Xcode_Version', 21),
+        changes = runner_moves() + [xcode_change('CommunityToolkitLibrary_Xcode_Version', 23),
+                                    xcode_change('CommunityToolkitSample_Xcode_Version', 28),
                                     api_level_change('27', '27.1', 387), api_level_change('28', '28.1', 396),
                                     api_level_change('29', '29.1', 398), api_level_change('32', '32.1', 401),
                                     api_level_change('34', '34.1', 403), api_level_change('36.1', '36.2', 406),
@@ -263,7 +263,7 @@ class RejectedEditsTests(unittest.TestCase):
 
     def test_blocks_are_counted_across_files(self) -> None:
         texts = repo_texts()
-        changes = [xcode_change('CommunityToolkitLibrary_Xcode_Version', 18), xcode_change('CommunityToolkitSample_Xcode_Version', 21),
+        changes = [xcode_change('CommunityToolkitLibrary_Xcode_Version', 23), xcode_change('CommunityToolkitSample_Xcode_Version', 28),
                    api_level_change('27', '27.1', 387), api_level_change('28', '28.1', 396), api_level_change('36.1', '36.2', 406)]
         head = editor.apply_changes_to_texts(texts, changes)
         self.assertEqual(validator.validate_changes(texts, head), [])

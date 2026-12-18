@@ -13,7 +13,7 @@ from typing import Dict, List, Mapping, NamedTuple, Optional, Tuple
 from .data_types import AndroidLeg, AppleLabel, EnvValue, IosLeg, LabelOccurrence, PinnedVersions, RunnerLabelOccurrence
 from .errors import PinnedVersionsFormatError
 from .markers import PIN_FILES
-from .version_numbers import AndroidLevel, parse_android_level
+from .version_numbers import AndroidLevel, channel_of, feature_band, major_minor, parse_android_level, parse_workload_set_band
 
 SHARED_ENV_FILE = PIN_FILES[0]
 DEVICE_TESTS_FILE = PIN_FILES[1]
@@ -30,8 +30,22 @@ REQUIRED_DEVICE_TESTS_JOB = 'device_tests'
 
 DEFAULT_ANDROID_TARGET = 'google_apis'
 SIXTEEN_KB_TARGET = 'google_apis_ps16k'
-XCODE_VERSION_KEYS = ('CommunityToolkitLibrary_Xcode_Version', 'CommunityToolkitSample_Xcode_Version')
-REQUIRED_ENV_KEYS = ('TOOLKIT_NET_VERSION', 'LATEST_NET_VERSION') + XCODE_VERSION_KEYS
+
+
+class BuildPins(NamedTuple):
+    name: str
+    workload_set_key: str
+    xcode_key: str
+
+
+BUILDS = (
+    BuildPins('library', 'CommunityToolkitLibrary_WorkloadSet_Version', 'CommunityToolkitLibrary_Xcode_Version'),
+    BuildPins('sample', 'CommunityToolkitSample_WorkloadSet_Version', 'CommunityToolkitSample_Xcode_Version'),
+)
+LIBRARY_BUILD, SAMPLE_BUILD = BUILDS
+WORKLOAD_SET_KEYS = tuple(build.workload_set_key for build in BUILDS)
+XCODE_VERSION_KEYS = tuple(build.xcode_key for build in BUILDS)
+REQUIRED_ENV_KEYS = ('TOOLKIT_NET_VERSION', 'LATEST_NET_VERSION') + WORKLOAD_SET_KEYS + XCODE_VERSION_KEYS
 
 _JOBS_HEADER = re.compile(r'^jobs:\s*$')
 _JOB_HEADER = re.compile(r'^    ([A-Za-z0-9_-]+):\s*$')
@@ -43,6 +57,7 @@ _TRAILING_COMMENT = re.compile(r'\s+#.*$')
 _ANDROID_LEVEL_TEXT = re.compile(r'\d+(?:\.\d+)?', re.ASCII)
 _COVERAGE_LEVEL = re.compile(r'"api-level"\s*:\s*"(\d+(?:\.\d+)?)"', re.ASCII)
 _XCODE_VERSION = re.compile(r'\d+\.\d+', re.ASCII)
+_WORKLOAD_SET_VERSION = re.compile(r'\d+\.\d+\.\d{3}(?:\.\d+)?(?:-(?:preview|rc)\.\d+(?:\.\d+)*)?', re.ASCII)
 _APPLE_LABEL = re.compile(r'(?:xcode|macos)-\d+', re.ASCII)
 _RUNS_ON_VALUE = re.compile(r'^\s*runs-on:[ \t]*(.+?)\s*$')
 _RUNNER_VALUE = re.compile(r'^\s*(?:-\s+)?runner:[ \t]*(.+?)\s*$')
@@ -492,7 +507,44 @@ def _read_shared_env(shared_env_text: str) -> Dict[str, EnvValue]:
         if _XCODE_VERSION.fullmatch(values[key].value) is None:
             raise PinnedVersionsFormatError(
                 '%s line %d: %s must look like 27.2' % (SHARED_ENV_FILE, values[key].line, key))
+    _check_workload_sets(values)
     return values
+
+
+def _check_workload_sets(values: Dict[str, EnvValue]) -> None:
+    for build in BUILDS:
+        entry = values[build.workload_set_key]
+        if _WORKLOAD_SET_VERSION.fullmatch(entry.value) is None:
+            raise PinnedVersionsFormatError(
+                '%s line %d: %s must look like 11.0.101.1 or 12.0.100-preview.1.25555.1, found %r'
+                % (SHARED_ENV_FILE, entry.line, build.workload_set_key, entry.value))
+
+    toolkit = values['TOOLKIT_NET_VERSION']
+    library_set = values[LIBRARY_BUILD.workload_set_key]
+    try:
+        toolkit_band = feature_band(toolkit.value)
+    except ValueError:
+        raise PinnedVersionsFormatError(
+            '%s line %d: TOOLKIT_NET_VERSION must look like 11.0.100, found %r' % (SHARED_ENV_FILE, toolkit.line, toolkit.value))
+    library_band = parse_workload_set_band(library_set.value)
+    if library_band != toolkit_band:
+        raise PinnedVersionsFormatError(
+            '%s line %d: %s %s is in the %s band, but TOOLKIT_NET_VERSION %s (line %d) is in the %s band; the library builds with '
+            'the SDK band of its workload set' % (SHARED_ENV_FILE, library_set.line, LIBRARY_BUILD.workload_set_key,
+                                                  library_set.value, library_band, toolkit.value, toolkit.line, toolkit_band))
+
+    latest = values['LATEST_NET_VERSION']
+    sample_set = values[SAMPLE_BUILD.workload_set_key]
+    channel = channel_of(latest.value)
+    if channel is None:
+        raise PinnedVersionsFormatError(
+            '%s line %d: LATEST_NET_VERSION must look like 11.0.x, found %r' % (SHARED_ENV_FILE, latest.line, latest.value))
+    sample_channel = major_minor(sample_set.value)
+    if sample_channel != channel:
+        raise PinnedVersionsFormatError(
+            '%s line %d: %s %s is of .NET %s, but LATEST_NET_VERSION %s (line %d) is .NET %s; a new .NET major or minor is a '
+            "person's change to both" % (SHARED_ENV_FILE, sample_set.line, SAMPLE_BUILD.workload_set_key, sample_set.value,
+                                         sample_channel, latest.value, latest.line, channel))
 
 
 def read_pinned_versions_from_texts(device_tests: str, dotnet_build: str, shared_env: str) -> PinnedVersions:

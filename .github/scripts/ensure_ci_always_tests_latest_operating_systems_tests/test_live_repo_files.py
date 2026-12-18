@@ -43,6 +43,10 @@ class LiveRepoFilesTests(unittest.TestCase):
     def test_ios_legs_are_found(self) -> None:
         self.assertGreaterEqual(len(self.pinned.ios_legs), 1)
 
+    def test_shared_env_holds_both_workload_sets(self) -> None:
+        self.assertIn('CommunityToolkitLibrary_WorkloadSet_Version', self.pinned.shared_env)
+        self.assertIn('CommunityToolkitSample_WorkloadSet_Version', self.pinned.shared_env)
+
     def test_shared_env_holds_both_xcode_versions(self) -> None:
         self.assertIn('CommunityToolkitLibrary_Xcode_Version', self.pinned.shared_env)
         self.assertIn('CommunityToolkitSample_Xcode_Version', self.pinned.shared_env)

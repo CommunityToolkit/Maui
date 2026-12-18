@@ -322,7 +322,7 @@ class RebuildChangeTests(unittest.TestCase):
         listed = change('env:CommunityToolkitLibrary_Xcode_Version', '27.3', '27.2', 'set-xcode-version', 'xcode',
                         '.github/workflows/shared.env')
         rebuilt = module.rebuild_change(self.pinned, listed)
-        self.assertEqual((rebuilt.line, rebuilt.old, rebuilt.new), (18, '27.2', '27.3'))
+        self.assertEqual((rebuilt.line, rebuilt.old, rebuilt.new), (23, '27.2', '27.3'))
         self.assertIsNone(module.rebuild_change(self.pinned, dict(listed, old='27.1')))
 
     def test_xcode_version_rejects_a_key_that_is_not_an_xcode_version(self) -> None:

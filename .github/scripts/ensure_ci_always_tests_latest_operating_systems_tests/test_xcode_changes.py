@@ -219,8 +219,8 @@ class SameLabelBumpTests(unittest.TestCase):
         self.assertEqual(result.deferred, [])
         change = result.safe_changes[0]
         self.assertEqual((change.family, change.kind, change.file, change.line, change.inserted_lines),
-                         ('xcode', 'set-xcode-version', '.github/workflows/shared.env', 18, []))
-        self.assertEqual(result.safe_changes[1].line, 21)
+                         ('xcode', 'set-xcode-version', '.github/workflows/shared.env', 23, []))
+        self.assertEqual(result.safe_changes[1].line, 28)
 
     def test_the_change_waits_when_the_listing_is_on_the_deploying_build(self) -> None:
         result = plan(required=required_xcode('27.3', '27.3'),
@@ -374,7 +374,7 @@ class LabelSwitchTests(unittest.TestCase):
                       images=runner_images(with_xcode_28=True))
         changes = result.changes_for_a_person[0].changes
         env_changes = [(c.pin, c.old, c.new, c.line) for c in changes if c.kind == 'set-xcode-version']
-        self.assertEqual(env_changes, [('env:' + LIBRARY_KEY, '27.2', '28.0', 18), ('env:' + SAMPLE_KEY, '27.2', '28.0', 21)])
+        self.assertEqual(env_changes, [('env:' + LIBRARY_KEY, '27.2', '28.0', 23), ('env:' + SAMPLE_KEY, '27.2', '28.0', 28)])
         label_changes = [(c.file.split('/')[-1], c.line, c.old, c.new) for c in changes if c.kind == 'replace-runner-label']
         self.assertEqual(sorted(label_changes), sorted([
             ('device-tests.yml', 551, 'xcode-27', 'xcode-28'), ('device-tests.yml', 673, 'xcode-27', 'xcode-28'),

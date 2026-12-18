@@ -10,6 +10,8 @@ _LEVEL = re.compile(r'(\d+)(?:\.(\d+))?', re.ASCII)
 _DOTTED_NUMBERS = re.compile(r'\d+(?:\.\d+)*', re.ASCII)
 _SDK_VERSION = re.compile(r'(\d+)\.(\d+)\.(\d+)(?:[-+].*)?', re.ASCII | re.DOTALL)
 _PACKAGE_VERSION = re.compile(r'(\d+)\.(\d+)\.(\d+)([-+].*)?', re.ASCII | re.DOTALL)
+_WORKLOAD_SET_VERSION = re.compile(
+    r'(\d+)\.(\d+)\.(\d{3})(?:\.\d+)?(?:-(?:preview|rc)\.\d+(?:\.\d+)*)?', re.ASCII)
 _CHANNEL = re.compile(r'(\d+)\.(\d+)\.x', re.ASCII)
 _UTC_TIMESTAMP = re.compile(
     r'(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,7}))?(Z|[+-]\d{2}:\d{2})?', re.ASCII)
@@ -72,6 +74,14 @@ def feature_band(sdk_version: str) -> str:
         raise ValueError('not an SDK version: %r' % (sdk_version,))
     patch_hundreds = int(match.group(3)) // 100 * 100
     return '%s.%s.%d' % (int(match.group(1)), int(match.group(2)), patch_hundreds)
+
+
+def parse_workload_set_band(workload_set_version: str) -> str:
+    """'11.0.101.1' -> '11.0.100'; a preview set such as '12.0.100-preview.1.25555.1' has the band of its first three numbers."""
+    match = _WORKLOAD_SET_VERSION.fullmatch(workload_set_version) if isinstance(workload_set_version, str) else None
+    if match is None:
+        raise ValueError('not a workload set version: %r' % (workload_set_version,))
+    return '%d.%d.%d' % (int(match.group(1)), int(match.group(2)), int(match.group(3)) // 100 * 100)
 
 
 def channel_of(latest_net_version: str) -> Optional[str]:
