@@ -31,6 +31,8 @@ sealed class PopoverPresenter : IPopoverPresenter
 	bool didReportAnchorUnavailable;
 	bool isAnchorCheckPending;
 	Size lastMeasuredUsableSize;
+	PopoverPlacement placement;
+	bool isRightToLeft;
 
 	internal UIViewController? ViewController => viewController;
 
@@ -64,7 +66,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 	public async Task ShowAsync(PopoverPresentationRequest request)
 	{
-		var (popover, anchor, options, isRightToLeft, handleNativePopoverClosed, handleAnchorUnavailable) = request;
+		var (popover, anchor, options, isAnchorRightToLeft, handleNativePopoverClosed, handleAnchorUnavailable) = request;
 
 		var mauiContext = anchor.Handler?.MauiContext ?? throw new InvalidOperationException("The anchor has no handler.");
 		if (anchor.Handler?.PlatformView is not UIView anchorView || anchorView.Window is not UIWindow platformWindow)
@@ -72,10 +74,20 @@ sealed class PopoverPresenter : IPopoverPresenter
 			throw new InvalidOperationException("The anchor is not in a window.");
 		}
 
+		await WaitForRunningTransitionAsync(anchorView, platformWindow);
+
+		// The anchor's page can leave during the transition, for example a modal page that is popped right after it was pushed
+		var availability = GetAnchorAvailability(anchor);
+		if (availability is not PopoverAnchorAvailability.Available)
+		{
+			throw availability.CreateException();
+		}
+
 		var presentingViewController = GetTopmostViewController(platformWindow);
 		var contentView = popover.ToPlatform(mauiContext);
 
-		var popoverViewController = new PopoverViewController(popover, contentView)
+		var backgroundColor = popover.GetSolidBackgroundColor()?.ToPlatform();
+		var popoverViewController = new PopoverViewController(popover, contentView, backgroundColor)
 		{
 			ModalPresentationStyle = UIModalPresentationStyle.Popover,
 			ModalInPresentation = !options.CanBeDismissedByTappingOutsideOfPopover
@@ -95,8 +107,10 @@ sealed class PopoverPresenter : IPopoverPresenter
 		var usableBounds = GetUsableBounds(platformWindow, presentationController);
 		var contentSize = ((IView)popover).Measure(usableBounds.Width, usableBounds.Height);
 		lastMeasuredUsableSize = usableBounds.Size;
-		var layout = PopoverPlacementCalculator.CalculateLayout(GetVisibleAnchorRect(anchorView, platformWindow), contentSize, usableBounds, options.Placement, isRightToLeft, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(GetVisibleAnchorRect(anchorView, platformWindow), contentSize, usableBounds, options.Placement, isAnchorRightToLeft, arrow);
 
+		placement = options.Placement;
+		isRightToLeft = isAnchorRightToLeft;
 		CurrentLayout = layout;
 		popoverViewController.PreferredContentSize = new CGSize(layout.Bounds.Width, layout.Bounds.Height);
 
@@ -105,7 +119,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		presentationController.PermittedArrowDirections = options.Placement is PopoverPlacement.Default ? UIPopoverArrowDirection.Any : GetArrowDirection(layout.Side);
 		presentationController.Delegate = popoverDelegate;
 
-		if (popover.GetSolidBackgroundColor()?.ToPlatform() is UIColor backgroundColor)
+		if (backgroundColor is not null)
 		{
 			presentationController.BackgroundColor = backgroundColor;
 		}
@@ -170,6 +184,51 @@ sealed class PopoverPresenter : IPopoverPresenter
 		}
 
 		return topmostViewController;
+	}
+
+	// UIKit drops a presentation that starts while another presentation or dismissal animates ("Attempt to present ... while a presentation is in progress"),
+	// for example when the Loaded event of the anchor runs during an animated PushModalAsync. .NET MAUI's alerts wait the same way (dotnet/maui#41192)
+	static Task WaitForRunningTransitionAsync(UIView anchorView, UIWindow platformWindow)
+	{
+		var coordinator = GetRunningTransitionCoordinator(anchorView, platformWindow);
+		if (coordinator is null)
+		{
+			return Task.CompletedTask;
+		}
+
+		return WaitForTransitionAsync(completion =>
+		{
+			// UIKit can call the completion even when it doesn't queue the animation; the second call does nothing
+			if (!coordinator.AnimateAlongsideTransition(static _ => { }, _ => completion()))
+			{
+				completion();
+			}
+		}, "page transition");
+	}
+
+	// The anchor's view controller also covers a page that is still sliding in after PushAsync: UIKit checks its ancestors, up to the navigation controller
+	static IUIViewControllerTransitionCoordinator? GetRunningTransitionCoordinator(UIView anchorView, UIWindow platformWindow)
+	{
+		var topmostCoordinator = GetTopmostViewController(platformWindow).GetTransitionCoordinator();
+		if (topmostCoordinator is not null)
+		{
+			return topmostCoordinator;
+		}
+
+		return GetViewControllerOf(anchorView)?.GetTransitionCoordinator();
+	}
+
+	static UIViewController? GetViewControllerOf(UIView view)
+	{
+		for (UIResponder? responder = view; responder is not null; responder = responder.NextResponder)
+		{
+			if (responder is UIViewController viewController)
+			{
+				return viewController;
+			}
+		}
+
+		return null;
 	}
 
 	static async Task WaitForTransitionAsync(Action<Action> startTransition, string transitionName)
@@ -307,7 +366,6 @@ sealed class PopoverPresenter : IPopoverPresenter
 			return;
 		}
 
-		var side = GetSide(presentationController.ArrowDirection) ?? currentLayout.Side;
 		var usableBounds = GetUsableBounds(platformWindow, presentationController);
 		if (onlyIfUsableSizeChanged && usableBounds.Size == lastMeasuredUsableSize)
 		{
@@ -316,13 +374,29 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 		lastMeasuredUsableSize = usableBounds.Size;
 		var contentSize = ((IView)popover).Measure(usableBounds.Width, usableBounds.Height);
-		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(side, GetVisibleAnchorRect(anchorView, platformWindow), contentSize, usableBounds, arrow);
+		var anchorBounds = GetVisibleAnchorRect(anchorView, platformWindow);
+
+		// With Default, UIKit picks the side. Any other placement is a preference again, as on Android, so a rotation, a resized window or grown content can move the popover to a side with room
+		var layout = placement is PopoverPlacement.Default
+			? PopoverPlacementCalculator.CalculateLayoutOnSide(GetSide(presentationController.ArrowDirection) ?? currentLayout.Side, anchorBounds, contentSize, usableBounds, arrow)
+			: PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, placement, isRightToLeft, arrow);
 		CurrentLayout = layout;
+
+		var hasSideChanged = placement is not PopoverPlacement.Default && layout.Side != currentLayout.Side;
+		if (hasSideChanged)
+		{
+			presentationController.PermittedArrowDirections = GetArrowDirection(layout.Side);
+		}
 
 		var currentSize = popoverViewController.PreferredContentSize;
 		if (Math.Abs(currentSize.Width - layout.Bounds.Width) > minimumPreferredContentSizeChange || Math.Abs(currentSize.Height - layout.Bounds.Height) > minimumPreferredContentSizeChange)
 		{
 			popoverViewController.PreferredContentSize = new CGSize(layout.Bounds.Width, layout.Bounds.Height);
+		}
+		else if (hasSideChanged)
+		{
+			// UIKit reads PermittedArrowDirections when it lays out the popover, and an unchanged PreferredContentSize doesn't lay it out
+			presentationController.ContainerView?.SetNeedsLayout();
 		}
 	}
 
@@ -356,7 +430,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		isAnchorCheckPending = false;
 	}
 
-	sealed class PopoverViewController(Popover popover, UIView contentView) : UIViewController
+	sealed class PopoverViewController(Popover popover, UIView contentView, UIColor? backgroundColor) : UIViewController
 	{
 		// A weak reference, so the native view controller does not keep the popover, its content and its anchor alive
 		readonly WeakReference<Popover> popoverReference = new(popover);
@@ -366,6 +440,12 @@ sealed class PopoverPresenter : IPopoverPresenter
 		public override void ViewDidLoad()
 		{
 			base.ViewDidLoad();
+
+			// With Liquid Glass (iOS 26 and later), UIKit ignores the BackgroundColor of the presentation controller (Apple Feedback FB20714325). This view spans the arrow, so its color colors the arrow too
+			if (backgroundColor is not null && View is UIView rootView)
+			{
+				rootView.BackgroundColor = backgroundColor;
+			}
 
 			if (content is UIView view)
 			{
