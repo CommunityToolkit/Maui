@@ -102,6 +102,7 @@ public partial class PopoverTests : PopupWindowHostTestBase
 
 		// Act
 		var showTask = popover.ShowAsync(anchor);
+		RememberNativePopover(getPresenter());
 		var closeTask = popover.CloseAsync();
 		await WaitForStepAsync(closeTask, "CloseAsync right after ShowAsync");
 		var result = await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
