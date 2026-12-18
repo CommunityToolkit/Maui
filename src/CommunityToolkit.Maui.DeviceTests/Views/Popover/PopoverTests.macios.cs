@@ -35,12 +35,12 @@ public partial class PopoverTests
 
 	static Rect GetWindowBounds(View anchor)
 	{
-		var window = (anchor.Handler?.PlatformView as UIView)?.Window ?? throw new InvalidOperationException("The anchor is not in a window.");
+		var window = GetPlatformWindow(anchor);
 		return new Rect(window.Bounds.X, window.Bounds.Y, window.Bounds.Width, window.Bounds.Height);
 	}
 
-	static UIWindow GetPlatformWindow(View anchor) =>
-		(anchor.Handler?.PlatformView as UIView)?.Window ?? throw new InvalidOperationException("The anchor is not in a window.");
+	static UIWindow GetPlatformWindow(VisualElement element) =>
+		(element.Handler?.PlatformView as UIView)?.Window ?? throw new InvalidOperationException("The element is not in a window.");
 
 	static UIViewController? GetViewControllerOf(View anchor)
 	{
@@ -168,7 +168,7 @@ public partial class PopoverTests
 			return;
 		}
 
-		var window = (page.Handler?.PlatformView as UIView)?.Window ?? throw new InvalidOperationException("The page is not in a window.");
+		var window = GetPlatformWindow(page);
 		foreach (var sceneWindow in window.WindowScene?.Windows ?? [window])
 		{
 			sceneWindow.EndEditing(true);
@@ -179,8 +179,9 @@ public partial class PopoverTests
 
 	static bool IsTheSoftwareKeyboardShown(ContentPage page)
 	{
-		var window = (page.Handler?.PlatformView as UIView)?.Window ?? throw new InvalidOperationException("The page is not in a window.");
+		var window = GetPlatformWindow(page);
 		var rootView = window.RootViewController?.View ?? throw new InvalidOperationException("The window has no root view.");
+		// Each test's window is new, so the keyboard layout guide is created here and has a frame only after a layout pass
 		rootView.LayoutIfNeeded();
 		return rootView.KeyboardLayoutGuide.LayoutFrame.Height > rootView.SafeAreaInsets.Bottom + 1;
 	}
@@ -325,7 +326,6 @@ public partial class PopoverTests
 		await RunInMauiWindowAsync(rootPage, isPagePresentedModally: false, rootPage, host => WaitForStepAsync(RunScenarioAsync(host), "the test", scenarioTimeout));
 
 		// Assert
-		Console.WriteLine($"PageTransitionRecorder: {transitionRecorder.Report}");
 		Assert.False(transitionRecorder.WasTransitionRunningWhenOpened, $"The popover opened during a page transition. {transitionRecorder.Report}");
 		Skip.If(!transitionRecorder.WasTransitionRunningWhenLoaded, $".NET MAUI raised Loaded after the animation of the modal page, so this run didn't show the popover during a transition. {transitionRecorder.Report}");
 
@@ -383,7 +383,6 @@ public partial class PopoverTests
 		await RunInMauiWindowAsync(navigationPage, isPagePresentedModally: false, rootPage, _ => WaitForStepAsync(RunScenarioAsync(), "the test", scenarioTimeout));
 
 		// Assert
-		Console.WriteLine($"PageTransitionRecorder: {transitionRecorder.Report}");
 		Assert.False(transitionRecorder.WasTransitionRunningWhenOpened, $"The popover opened during a page transition. {transitionRecorder.Report}");
 		Skip.If(!transitionRecorder.WasTransitionRunningWhenLoaded, $".NET MAUI raised Loaded after the animation of the push, so this run didn't show the popover during a transition. {transitionRecorder.Report}");
 

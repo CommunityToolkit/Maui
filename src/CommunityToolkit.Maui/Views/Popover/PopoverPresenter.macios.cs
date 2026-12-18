@@ -195,8 +195,8 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 		var transitionEndedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-		// Once the transition animates, for example when the anchor's Loaded event comes after the push started, UIKit refuses to queue the
-		// animation but can still call the completion when the transition ends (Apple's animate(alongsideTransition:completion:)); what is left of the transition is then at most its duration
+		// UIKit can refuse to queue the animation and still call the completion when the transition ends (Apple's animate(alongsideTransition:completion:));
+		// what is left of the transition is then at most its duration
 		var timeout = coordinator.AnimateAlongsideTransition(static _ => { }, _ => transitionEndedSource.TrySetResult())
 			? transitionTimeout
 			: TimeSpan.FromSeconds(Math.Min(coordinator.TransitionDuration, transitionTimeout.TotalSeconds));
