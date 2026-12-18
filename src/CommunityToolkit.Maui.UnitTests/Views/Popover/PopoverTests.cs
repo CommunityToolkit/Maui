@@ -166,7 +166,7 @@ public class PopoverTests : BasePopoverTest
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
-	public async Task ShowAsync_AnchorDisabledWhileOpening_PopoverStaysEnabled()
+	public async Task ShowAsync_AnchorAlreadyDisabled_PopoverStaysEnabled()
 	{
 		// Arrange
 		var popover = CreatePopover(new FakePopoverPresenter());
