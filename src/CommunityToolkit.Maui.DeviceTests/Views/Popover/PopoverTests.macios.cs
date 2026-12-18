@@ -325,6 +325,7 @@ public partial class PopoverTests
 		await RunInMauiWindowAsync(rootPage, isPagePresentedModally: false, rootPage, host => WaitForStepAsync(RunScenarioAsync(host), "the test", scenarioTimeout));
 
 		// Assert
+		Console.WriteLine($"PageTransitionRecorder: {transitionRecorder.Report}");
 		Assert.False(transitionRecorder.WasTransitionRunningWhenOpened, $"The popover opened during a page transition. {transitionRecorder.Report}");
 		Skip.If(!transitionRecorder.WasTransitionRunningWhenLoaded, $".NET MAUI raised Loaded after the animation of the modal page, so this run didn't show the popover during a transition. {transitionRecorder.Report}");
 
@@ -382,6 +383,7 @@ public partial class PopoverTests
 		await RunInMauiWindowAsync(navigationPage, isPagePresentedModally: false, rootPage, _ => WaitForStepAsync(RunScenarioAsync(), "the test", scenarioTimeout));
 
 		// Assert
+		Console.WriteLine($"PageTransitionRecorder: {transitionRecorder.Report}");
 		Assert.False(transitionRecorder.WasTransitionRunningWhenOpened, $"The popover opened during a page transition. {transitionRecorder.Report}");
 		Skip.If(!transitionRecorder.WasTransitionRunningWhenLoaded, $".NET MAUI raised Loaded after the animation of the push, so this run didn't show the popover during a transition. {transitionRecorder.Report}");
 

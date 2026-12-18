@@ -24,7 +24,7 @@ namespace CommunityToolkit.Maui.Views;
 /// Calls from any thread run on the dispatcher of the anchor.
 /// </para>
 /// <para>
-/// Large content needs a ScrollView: when no side of the anchor has room, the popover shrinks.
+/// Large content needs a ScrollView, because the popover shrinks when it doesn't fit; see <see cref="PopoverOptions.Placement"/>.
 /// </para>
 /// </remarks>
 public partial class Popover : ContentView
