@@ -33,8 +33,14 @@ def change(kind: str, file: str, line: int, old=None, new=None, inserted=None, p
                       inserted_lines=list(inserted or []), pin=pin, description='', source='test')
 
 
-def xcode_change(key: str, line: int, new: str = '27.3') -> SafeChange:
-    return change('set-xcode-version', SHARED_ENV, line, '27.2', new, pin='env:' + key)
+def library_pair_change(new: str = '11.0.100.1 with Xcode 27.3') -> SafeChange:
+    return change('set-workload-set-and-xcode', SHARED_ENV, 22, '11.0.100 with Xcode 27.2', new,
+                  pin='env:CommunityToolkitLibrary_WorkloadSet_Version')
+
+
+def sample_pair_change(new: str = '11.0.101.2 with Xcode 27.3') -> SafeChange:
+    return change('set-workload-set-and-xcode', SHARED_ENV, 27, '11.0.101.1 with Xcode 27.2', new,
+                  pin='env:CommunityToolkitSample_WorkloadSet_Version')
 
 
 def api_level_change(old: str, new: str, line: int) -> SafeChange:
@@ -82,13 +88,105 @@ def run_git(folder: str, *arguments: str, check: bool = True) -> subprocess.Comp
 
 
 class EachKindChangesOnlyTheIntendedLinesTests(unittest.TestCase):
-    def test_xcode_versions(self) -> None:
+    def test_a_pair_change_replaces_the_set_line_and_the_xcode_line_of_its_build(self) -> None:
+        # Arrange
         texts = repo_texts()
-        after = editor.apply_changes(texts[SHARED_ENV], [
-            xcode_change('CommunityToolkitLibrary_Xcode_Version', 23), xcode_change('CommunityToolkitSample_Xcode_Version', 28)])
-        self.assertEqual(changed_line_numbers(texts[SHARED_ENV], after), [23, 28])
-        self.assertIn('CommunityToolkitLibrary_Xcode_Version=27.3\n', after)
-        self.assertIn('CommunityToolkitSample_Xcode_Version=27.3\n', after)
+
+        # Act
+        after = editor.apply_changes(texts[SHARED_ENV], [library_pair_change(), sample_pair_change()])
+
+        # Assert
+        self.assertEqual(changed_line_numbers(texts[SHARED_ENV], after), [22, 23, 27, 28])
+        self.assertIn('CommunityToolkitLibrary_WorkloadSet_Version=11.0.100.1\nCommunityToolkitLibrary_Xcode_Version=27.3\n', after)
+        self.assertIn('CommunityToolkitSample_WorkloadSet_Version=11.0.101.2\nCommunityToolkitSample_Xcode_Version=27.3\n', after)
+
+    def test_a_pair_change_that_keeps_the_xcode_changes_only_the_set_line(self) -> None:
+        # Arrange
+        texts = repo_texts()
+
+        # Act
+        after = editor.apply_changes(texts[SHARED_ENV], [sample_pair_change('11.0.101.2 with Xcode 27.2')])
+
+        # Assert
+        self.assertEqual(changed_line_numbers(texts[SHARED_ENV], after), [27])
+
+    def test_a_pair_change_that_keeps_the_set_changes_only_the_xcode_line(self) -> None:
+        # Arrange
+        texts = repo_texts()
+
+        # Act
+        after = editor.apply_changes(texts[SHARED_ENV], [sample_pair_change('11.0.101.1 with Xcode 27.3')])
+
+        # Assert
+        self.assertEqual(changed_line_numbers(texts[SHARED_ENV], after), [28])
+
+    def test_the_xcode_line_is_found_by_its_key_wherever_it_is(self) -> None:
+        # Arrange
+        text = 'CommunityToolkitSample_Xcode_Version=27.2\nz\nCommunityToolkitSample_WorkloadSet_Version=11.0.101.1\n'
+        pair = change('set-workload-set-and-xcode', SHARED_ENV, 3, '11.0.101.1 with Xcode 27.2', '11.0.101.2 with Xcode 27.3',
+                      pin='env:CommunityToolkitSample_WorkloadSet_Version')
+
+        # Act
+        after = editor.apply_changes(text, [pair])
+
+        # Assert
+        self.assertEqual(after, 'CommunityToolkitSample_Xcode_Version=27.3\nz\nCommunityToolkitSample_WorkloadSet_Version=11.0.101.2\n')
+
+    def test_a_pair_change_is_refused_when_either_line_does_not_hold_its_old_value(self) -> None:
+        # Arrange
+        texts = repo_texts()
+        wrong_set = sample_pair_change()
+        wrong_set.old = '11.0.101.0 with Xcode 27.2'
+        wrong_xcode = sample_pair_change()
+        wrong_xcode.old = '11.0.101.1 with Xcode 27.1'
+        not_a_pair = sample_pair_change('27.3')
+
+        for bad in [wrong_set, wrong_xcode, not_a_pair]:
+            with self.subTest(bad.old + ' to ' + bad.new):
+                # Act & Assert
+                with self.assertRaises(ValueError):
+                    editor.apply_changes(texts[SHARED_ENV], [bad])
+
+    def test_a_pair_change_is_refused_when_the_xcode_line_is_missing_or_twice(self) -> None:
+        # Arrange
+        texts = repo_texts()
+        missing = texts[SHARED_ENV].replace('CommunityToolkitSample_Xcode_Version=27.2\n', '')
+        twice = texts[SHARED_ENV] + 'CommunityToolkitSample_Xcode_Version=27.2\n'
+
+        for text in [missing, twice]:
+            with self.subTest(text[-40:]):
+                # Act & Assert
+                with self.assertRaises(ValueError):
+                    editor.apply_changes(text, [sample_pair_change()])
+
+    def test_a_pair_change_is_refused_for_a_key_that_is_not_a_workload_set(self) -> None:
+        # Arrange
+        texts = repo_texts()
+        bad = change('set-workload-set-and-xcode', SHARED_ENV, 9, '11.0.100 with Xcode 27.2', '11.0.100.1 with Xcode 27.3',
+                     pin='env:TOOLKIT_NET_VERSION')
+
+        # Act & Assert
+        with self.assertRaises(ValueError):
+            editor.apply_changes(texts[SHARED_ENV], [bad])
+
+    def test_two_pair_changes_for_one_build_are_refused_even_with_different_set_lines(self) -> None:
+        # Arrange
+        texts = repo_texts()
+
+        # Act & Assert
+        with self.assertRaises(ValueError):
+            editor.apply_changes(texts[SHARED_ENV], [sample_pair_change(), sample_pair_change('11.0.101.3 with Xcode 27.3')])
+
+    def test_a_pair_change_and_an_xcode_only_edit_of_the_same_xcode_line_are_refused(self) -> None:
+        # Arrange
+        texts = repo_texts()
+        pair_of_library = library_pair_change()
+        other = change('set-workload-set-and-xcode', SHARED_ENV, 23, '11.0.100 with Xcode 27.2', '11.0.100.1 with Xcode 27.3',
+                       pin='env:CommunityToolkitLibrary_WorkloadSet_Version')
+
+        # Act & Assert
+        with self.assertRaises(ValueError):
+            editor.apply_changes(texts[SHARED_ENV], [pair_of_library, other])
 
     def test_api_level_keeps_everything_else_on_the_line(self) -> None:
         texts = repo_texts()
@@ -173,8 +271,10 @@ class SeveralChangesTests(unittest.TestCase):
 
     def test_a_line_that_is_not_what_the_planner_saw_is_refused(self) -> None:
         texts = repo_texts()
+        pair_on_the_wrong_key = change('set-workload-set-and-xcode', SHARED_ENV, 9, '11.0.100 with Xcode 27.2',
+                                       '11.0.100.1 with Xcode 27.3', pin='env:TOOLKIT_NET_VERSION')
         for bad in [api_level_change('36.0', '36.2', 406), api_level_change('36.1', '36.2', 405),
-                    api_level_change('36.1', '36.2', 99999), xcode_change('TOOLKIT_NET_VERSION', 9)]:
+                    api_level_change('36.1', '36.2', 99999), pair_on_the_wrong_key]:
             with self.subTest(bad.pin + str(bad.line)):
                 with self.assertRaises(ValueError):
                     editor.apply_changes(texts[DEVICE_TESTS] if bad.kind == 'replace-api-level' else texts[SHARED_ENV], [bad])
@@ -183,32 +283,40 @@ class SeveralChangesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             editor.apply_changes('a\n', [change('rename-file', 'f', 1)])
         with self.assertRaises(ValueError):
-            editor.apply_changes_to_texts({'a': 'x\n'}, [change('set-xcode-version', 'b', 1)])
+            editor.apply_changes_to_texts({'a': 'x\n'}, [change('set-workload-set-and-xcode', 'b', 1)])
 
 
 class BytesStayTests(unittest.TestCase):
     def test_a_missing_final_newline_stays_missing(self) -> None:
-        text = 'CommunityToolkitSample_Xcode_Version=27.2'
-        after = editor.apply_changes(text, [change('set-xcode-version', SHARED_ENV, 1, '27.2', '27.3',
-                                                   pin='env:CommunityToolkitSample_Xcode_Version')])
-        self.assertEqual(after, 'CommunityToolkitSample_Xcode_Version=27.3')
+        text = 'CommunityToolkitSample_WorkloadSet_Version=11.0.101.1\nCommunityToolkitSample_Xcode_Version=27.2'
+        after = editor.apply_changes(text, [change('set-workload-set-and-xcode', SHARED_ENV, 1, '11.0.101.1 with Xcode 27.2',
+                                                   '11.0.101.2 with Xcode 27.3', pin='env:CommunityToolkitSample_WorkloadSet_Version')])
+        self.assertEqual(after, 'CommunityToolkitSample_WorkloadSet_Version=11.0.101.2\nCommunityToolkitSample_Xcode_Version=27.3')
 
     def test_carriage_returns_are_kept_on_changed_and_inserted_lines(self) -> None:
-        text = '# note\r\nCommunityToolkitSample_Xcode_Version=27.2\r\nz\r\n'
+        text = '# note\r\nCommunityToolkitSample_WorkloadSet_Version=11.0.101.1\r\nCommunityToolkitSample_Xcode_Version=27.2\r\nz\r\n'
         after = editor.apply_changes(text, [
-            change('set-xcode-version', SHARED_ENV, 2, '27.2', '27.3', pin='env:CommunityToolkitSample_Xcode_Version'),
-            change('insert-ios-leg', SHARED_ENV, 3, inserted=['new'])])
-        self.assertEqual(after, '# note\r\nCommunityToolkitSample_Xcode_Version=27.3\r\nz\r\nnew\r\n')
+            change('set-workload-set-and-xcode', SHARED_ENV, 2, '11.0.101.1 with Xcode 27.2', '11.0.101.2 with Xcode 27.3',
+                   pin='env:CommunityToolkitSample_WorkloadSet_Version'),
+            change('insert-ios-leg', SHARED_ENV, 4, inserted=['new'])])
+        self.assertEqual(after, '# note\r\nCommunityToolkitSample_WorkloadSet_Version=11.0.101.2\r\n'
+                                'CommunityToolkitSample_Xcode_Version=27.3\r\nz\r\nnew\r\n')
 
     def test_an_insert_after_a_last_line_without_a_newline(self) -> None:
         after = editor.apply_changes('a', [change('insert-android-leg', 'f', 1, inserted=['b'])])
         self.assertEqual(after, 'a\nb\n')
 
     def test_non_ascii_comments_survive(self) -> None:
-        text = '# café ☃   ı\nCommunityToolkitSample_Xcode_Version=27.2\n'
-        after = editor.apply_changes(text, [change('set-xcode-version', SHARED_ENV, 2, '27.2', '27.3',
-                                                   pin='env:CommunityToolkitSample_Xcode_Version')])
-        self.assertEqual(after.split('\n')[0], '# café ☃   ı')
+        # Arrange
+        text = '# caf\u00e9 \u2603 \u0131\nCommunityToolkitSample_WorkloadSet_Version=11.0.101.1\nCommunityToolkitSample_Xcode_Version=27.2\n'
+        pair = change('set-workload-set-and-xcode', SHARED_ENV, 2, '11.0.101.1 with Xcode 27.2', '11.0.101.2 with Xcode 27.3',
+                      pin='env:CommunityToolkitSample_WorkloadSet_Version')
+
+        # Act
+        after = editor.apply_changes(text, [pair])
+
+        # Assert
+        self.assertEqual(after.split('\n')[0], '# caf\u00e9 \u2603 \u0131')
 
     def test_lines_helpers(self) -> None:
         self.assertEqual(editor.android_leg_lines('    -   ', parse_android_level('37.0'), 'google_apis'), ["    -   api-level: '37.0'"])
@@ -232,7 +340,7 @@ class UnifiedDiffTests(unittest.TestCase):
                 file.write(text)
 
     def many_changes_patch(self) -> str:
-        changes = [xcode_change('CommunityToolkitLibrary_Xcode_Version', 23), xcode_change('CommunityToolkitSample_Xcode_Version', 28),
+        changes = [library_pair_change(), sample_pair_change(),
                    api_level_change('36.1', '36.2', 406), insert_android_leg('38.0', 'google_apis', 417)] + label_changes('xcode-28')
         after = editor.apply_changes_to_texts(self.texts, changes)
         return ''.join(editor.unified_diff(path, self.texts[path], after[path]) for path in PIN_FILES)
@@ -251,8 +359,8 @@ class UnifiedDiffTests(unittest.TestCase):
         for path in PIN_FILES:
             with open(os.path.join(self.folder.name, *path.split('/')), encoding='utf-8', newline='') as file:
                 self.assertEqual(file.read(), editor.apply_changes_to_texts(self.texts, [
-                    xcode_change('CommunityToolkitLibrary_Xcode_Version', 23),
-                    xcode_change('CommunityToolkitSample_Xcode_Version', 28), api_level_change('36.1', '36.2', 406),
+                    library_pair_change(),
+                    sample_pair_change(), api_level_change('36.1', '36.2', 406),
                     insert_android_leg('38.0', 'google_apis', 417)] + label_changes('xcode-28'))[path])
 
     def test_index_blob_ids_equal_git_hash_object(self) -> None:
@@ -284,7 +392,7 @@ class UnifiedDiffTests(unittest.TestCase):
         self.write_repo_copy(folder)
         run_git(folder, 'add', '-A')
         run_git(folder, 'commit', '-q', '-m', 'base')
-        after = editor.apply_changes(self.texts[SHARED_ENV], [xcode_change('CommunityToolkitSample_Xcode_Version', 28)])
+        after = editor.apply_changes(self.texts[SHARED_ENV], [sample_pair_change()])
         patch_folder = tempfile.TemporaryDirectory()
         self.addCleanup(patch_folder.cleanup)
         patch_path = os.path.join(patch_folder.name, 'sample-line.patch')

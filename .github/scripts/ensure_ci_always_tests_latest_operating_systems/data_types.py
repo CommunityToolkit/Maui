@@ -196,7 +196,7 @@ class RolloutState:
 
 # The bot pushes these. The validator passes a runner label change only for an ubuntu or windows label; an iOS leg insert
 # and a move to a new xcode-NN label exist only inside a change for a person.
-PULL_REQUEST_CHANGE_KINDS = ('set-xcode-version', 'replace-api-level', 'insert-android-leg', 'replace-runner-label')
+PULL_REQUEST_CHANGE_KINDS = ('set-workload-set-and-xcode', 'replace-api-level', 'insert-android-leg', 'replace-runner-label')
 
 
 @dataclass
