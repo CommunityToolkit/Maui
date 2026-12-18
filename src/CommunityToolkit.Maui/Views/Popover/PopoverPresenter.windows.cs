@@ -265,6 +265,9 @@ sealed class PopoverPresenter : IPopoverPresenter
 		anchorElement = null;
 		anchorXamlRoot = null;
 		handleAnchorUnavailable = null;
+		handleNativePopoverClosed = null;
+		flyoutClosedSource = null;
+		openedOrClosedSource = null;
 	}
 
 	void ReportAnchorUnavailable()
@@ -305,9 +308,6 @@ sealed class PopoverPresenter : IPopoverPresenter
 		var openedOrClosedTaskSource = openedOrClosedSource;
 
 		ReleaseFlyout();
-		handleNativePopoverClosed = null;
-		flyoutClosedSource = null;
-		openedOrClosedSource = null;
 
 		closedSource?.TrySetResult();
 		openedOrClosedTaskSource?.TrySetResult();
@@ -322,7 +322,9 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 	void OnAnchorEffectiveViewportChanged(WFrameworkElement sender, WEffectiveViewportChangedEventArgs args)
 	{
-		if (!TryIntersect(args.EffectiveViewport, new WRect(0, 0, sender.ActualWidth, sender.ActualHeight), out _))
+		// The layout-based check must agree, so a viewport that is still being computed cannot close the popover
+		if (!TryIntersect(args.EffectiveViewport, new WRect(0, 0, sender.ActualWidth, sender.ActualHeight), out _)
+			&& GetAnchorAvailability(sender) is not PopoverAnchorAvailability.Available)
 		{
 			ReportAnchorUnavailable();
 		}
