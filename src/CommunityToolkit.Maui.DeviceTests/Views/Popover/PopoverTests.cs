@@ -409,21 +409,21 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		Skip.If(OperatingSystem.IsMacCatalyst(), macCatalystPopoverPositionSkipReason);
 
 		await RunWithAnchorAsync(async (_, anchor) =>
-	{
-		// Arrange
-		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Red });
-		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
-		var expectedSide = (placement == PopoverPlacement.Leading) == isRightToLeft ? PopoverSide.Right : PopoverSide.Left;
+		{
+			// Arrange
+			var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Red });
+			var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
+			var expectedSide = (placement == PopoverPlacement.Leading) == isRightToLeft ? PopoverSide.Right : PopoverSide.Left;
 
-		// Act
-		var side = GetSideOfAnchor(await GetLaidOutPopoverBoundsInWindowAsync(getPresenter()), GetAnchorBoundsInWindow(anchor));
+			// Act
+			var side = GetSideOfAnchor(await GetLaidOutPopoverBoundsInWindowAsync(getPresenter()), GetAnchorBoundsInWindow(anchor));
 
-		// Assert
-		Assert.Equal(expectedSide, side);
+			// Assert
+			Assert.Equal(expectedSide, side);
 
-		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
-		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
-	}, pageFlowDirection: pageFlowDirection, anchorFlowDirection: anchorFlowDirection);
+			await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+			await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+		}, pageFlowDirection: pageFlowDirection, anchorFlowDirection: anchorFlowDirection);
 	}
 
 	[Fact]

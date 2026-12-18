@@ -160,21 +160,21 @@ public partial class PopoverTests
 		Skip.If(OperatingSystem.IsMacCatalyst(), macCatalystPopoverPositionSkipReason);
 
 		await RunWithAnchorAsync(async (_, anchor) =>
-	{
-		// Arrange
-		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 60 });
+		{
+			// Arrange
+			var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 60 });
 
-		// Act
-		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
+			// Act
+			var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
 
-		// Assert
-		var popoverBounds = GetNativePopoverBoundsInWindow(getPresenter());
-		var anchorBounds = GetAnchorBoundsInWindow(anchor);
-		var distance = placement is PopoverPlacement.Bottom ? popoverBounds.Top - anchorBounds.Bottom : anchorBounds.Top - popoverBounds.Bottom;
-		Assert.Equal(arrowLength, distance, tolerance: 2.0);
+			// Assert
+			var popoverBounds = GetNativePopoverBoundsInWindow(getPresenter());
+			var anchorBounds = GetAnchorBoundsInWindow(anchor);
+			var distance = placement is PopoverPlacement.Bottom ? popoverBounds.Top - anchorBounds.Bottom : anchorBounds.Top - popoverBounds.Bottom;
+			Assert.Equal(arrowLength, distance, tolerance: 2.0);
 
-		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
-		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
-	});
+			await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+			await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+		});
 	}
 }
