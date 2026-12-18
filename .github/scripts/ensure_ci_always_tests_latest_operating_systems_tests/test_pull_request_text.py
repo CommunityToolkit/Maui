@@ -137,7 +137,7 @@ class TitleTests(unittest.TestCase):
         pair_changes = [library_pair_change('11.0.100.1 with Xcode 27.2'), sample_pair_change()]
 
         # Act
-        parts = render_pair_title_parts(pair_changes)
+        parts = render_pair_title_parts(pair_changes, may_share_xcode=True)
 
         # Assert
         self.assertEqual(parts, ['sample 11.0.101.2 with Xcode 27.3', 'library 11.0.100.1 with Xcode 27.2'])
