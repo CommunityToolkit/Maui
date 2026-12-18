@@ -489,6 +489,7 @@ public partial class PopoverTests : PopupWindowHostTestBase
 			CreatePresenter = () => presenter = new PopoverPresenter()
 		};
 
+		popover.Opened += (_, _) => RememberNativePopover(presenter ?? throw new InvalidOperationException("The popover was never shown."));
 		getPresenter = () => presenter ?? throw new InvalidOperationException("The popover was never shown.");
 		return popover;
 	}
@@ -509,9 +510,25 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		return GetNativePopoverBoundsInWindow(presenter);
 	}
 
+	// The presenter clears its native popover when it releases it, so a "gone" check on the presenter always passes: the native object is kept from the time the popover opened
+	static readonly ConditionalWeakTable<PopoverPresenter, object> openedNativePopovers = new();
+
+	static void RememberNativePopover(PopoverPresenter presenter)
+	{
+		if (GetNativePopover(presenter) is object nativePopover)
+		{
+			openedNativePopovers.AddOrUpdate(presenter, nativePopover);
+		}
+	}
+
 	static Task AssertNativePopoverIsShownAsync(PopoverPresenter presenter, bool isShown) =>
-		AssertionExtensions.AssertEventually(() => IsNativePopoverShown(presenter) == isShown, nativeStateTimeout,
+		AssertionExtensions.AssertEventually(() => IsNativePopoverObjectShown(presenter, isShown) == isShown, nativeStateTimeout,
 			message: isShown ? "The native popover is not shown." : "The native popover is still shown.");
+
+	static bool IsNativePopoverObjectShown(PopoverPresenter presenter, bool isShown) =>
+		!isShown && openedNativePopovers.TryGetValue(presenter, out var nativePopover)
+			? IsShown(nativePopover)
+			: IsNativePopoverShown(presenter);
 
 	// A popover that never finishes opening or closing fails the test with the step, instead of hanging the whole test run
 	static async Task WaitForStepAsync(Task step, string description, int timeout = nativeStateTimeout)

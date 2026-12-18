@@ -4,6 +4,7 @@ using Microsoft.Maui.Platform;
 using ABitmap = Android.Graphics.Bitmap;
 using ACanvas = Android.Graphics.Canvas;
 using AColor = Android.Graphics.Color;
+using APopupWindow = Android.Widget.PopupWindow;
 using AView = Android.Views.View;
 using Keycode = Android.Views.Keycode;
 using KeyEvent = Android.Views.KeyEvent;
@@ -307,6 +308,10 @@ public partial class PopoverTests
 	}, verticalOptions: LayoutOptions.Start);
 
 	static bool IsNativePopoverShown(PopoverPresenter presenter) => presenter.NativePopupWindow?.IsShowing is true;
+
+	static object? GetNativePopover(PopoverPresenter presenter) => presenter.NativePopupWindow;
+
+	static bool IsShown(object nativePopover) => nativePopover is APopupWindow { IsShowing: true };
 
 	static Rect GetNativePopoverBoundsInWindow(PopoverPresenter presenter)
 	{

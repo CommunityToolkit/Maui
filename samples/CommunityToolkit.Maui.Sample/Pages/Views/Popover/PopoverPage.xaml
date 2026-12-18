@@ -9,7 +9,7 @@
                 Title="Popover">
 
     <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" ColumnDefinitions="*,*,*" RowSpacing="12" Padding="12">
-        <Label Grid.ColumnSpan="3" Text="A Popover appears next to the button you tap, with an arrow that points at it. Pick the preferred side, then tap a button at any edge: the popover moves to another side or shrinks when it doesn't fit. Switch on right-to-left to see Leading and Trailing follow the reading direction."
+        <Label Grid.ColumnSpan="3" Text="A Popover appears next to the button you tap, with an arrow on Android, iOS and Mac Catalyst. Pick the preferred side, then tap a button at any edge: the popover moves to another side or shrinks when it doesn't fit. Switch on right-to-left to see Leading and Trailing follow the reading direction."
                TextColor="{StaticResource NormalLabelTextColor}" />
 
         <Button x:Name="TopStartButton" Grid.Row="1" Grid.Column="0" Text="Top start" Clicked="OnAnchorButtonClicked" HorizontalOptions="Start" />

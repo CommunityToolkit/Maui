@@ -12,6 +12,10 @@ public partial class PopoverTests
 
 	static bool IsNativePopoverShown(PopoverPresenter presenter) => presenter.ViewController?.PresentingViewController is not null;
 
+	static object? GetNativePopover(PopoverPresenter presenter) => presenter.ViewController;
+
+	static bool IsShown(object nativePopover) => nativePopover is UIViewController { PresentingViewController: not null };
+
 	static Rect GetNativePopoverBoundsInWindow(PopoverPresenter presenter)
 	{
 		var view = presenter.ViewController?.View ?? throw new InvalidOperationException("The native popover is not shown.");

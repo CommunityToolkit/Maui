@@ -1,5 +1,6 @@
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
+using WFlyout = Microsoft.UI.Xaml.Controls.Flyout;
 using WFlyoutPresenter = Microsoft.UI.Xaml.Controls.FlyoutPresenter;
 using WFlyoutPlacementMode = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode;
 using WFrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
@@ -42,8 +43,11 @@ public partial class PopoverTests
 		Assert.True(IsNativePopoverShown(presenter));
 		Assert.True(popover.IsOpen);
 
+		// Act
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		var result = await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+
+		// Assert
 		Assert.Equal(PopoverCloseReason.ClosedByApp, result.CloseReason);
 		await AssertNativePopoverIsShownAsync(presenter, false);
 	});
@@ -73,14 +77,15 @@ public partial class PopoverTests
 	{
 		// Arrange
 		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
-		var isFlyoutOpenInOpened = false;
-		popover.Opened += (_, _) => isFlyoutOpenInOpened = getPresenter().NativeFlyout?.IsOpen is true;
+		var isFlyoutPresenterLoadedInOpened = false;
+		// IsOpen is already true right after ShowAt, but WinUI raises its own Opened only once the FlyoutPresenter is loaded
+		popover.Opened += (_, _) => isFlyoutPresenterLoadedInOpened = getPresenter().NativeFlyout?.Content is WFrameworkElement content && FindFlyoutPresenter(content)?.IsLoaded is true;
 
 		// Act
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
 
 		// Assert
-		Assert.True(isFlyoutOpenInOpened);
+		Assert.True(isFlyoutPresenterLoadedInOpened);
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
@@ -148,8 +153,11 @@ public partial class PopoverTests
 			throw new SkipException($"WinUI closed the flyout when the window was resized ({dismissedResult.CloseReason}).");
 		}
 
+		// Act
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		var result = await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+
+		// Assert
 		Assert.Equal(PopoverCloseReason.ClosedByApp, result.CloseReason);
 	}, horizontalOptions: LayoutOptions.End, verticalOptions: LayoutOptions.End);
 
@@ -159,6 +167,10 @@ public partial class PopoverTests
 		&& bounds.Right <= windowBounds.Right + 1 && bounds.Bottom <= windowBounds.Bottom + 1;
 
 	static bool IsNativePopoverShown(PopoverPresenter presenter) => presenter.NativeFlyout?.IsOpen is true;
+
+	static object? GetNativePopover(PopoverPresenter presenter) => presenter.NativeFlyout;
+
+	static bool IsShown(object nativePopover) => nativePopover is WFlyout { IsOpen: true };
 
 	static Rect GetNativePopoverBoundsInWindow(PopoverPresenter presenter)
 	{
