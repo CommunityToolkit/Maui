@@ -7,6 +7,7 @@ import unittest
 
 from ensure_ci_always_tests_latest_operating_systems import change_validator as validator
 from ensure_ci_always_tests_latest_operating_systems import line_editor as editor
+from ensure_ci_always_tests_latest_operating_systems.data_types import SafeChange
 from ensure_ci_always_tests_latest_operating_systems.markers import PIN_FILES
 from ensure_ci_always_tests_latest_operating_systems.pinned_versions import read_pinned_versions
 from ensure_ci_always_tests_latest_operating_systems.runner_labels import build_runner_label_move
@@ -86,6 +87,32 @@ class LiveRepoFilesTests(unittest.TestCase):
                    for occurrence in self.pinned.ubuntu_and_windows_label_occurrences if occurrence.is_movable]
         self.assertTrue(changes)
         self.assertEqual(validator.validate_changes(texts, editor.apply_changes_to_texts(texts, changes)), [])
+
+    def test_a_sample_pair_change_applied_to_the_real_files_validates(self) -> None:
+        # Arrange
+        texts = {}
+        for path in PIN_FILES:
+            with open(os.path.join(REPO_ROOT, *path.split('/')), encoding='utf-8', newline='') as file:
+                texts[path] = file.read()
+        shared_env_file = PIN_FILES[0]
+        set_key = 'CommunityToolkitSample_WorkloadSet_Version'
+        xcode_key = 'CommunityToolkitSample_Xcode_Version'
+        sample_set = self.pinned.shared_env[set_key]
+        sample_xcode = self.pinned.shared_env[xcode_key]
+        pair_change = SafeChange(
+            family='xcode', kind='set-workload-set-and-xcode', file=shared_env_file, line=sample_set.line,
+            old='%s with Xcode %s' % (sample_set.value, sample_xcode.value), new='11.0.999 with Xcode 27.98',
+            inserted_lines=[], pin='env:%s' % set_key, description='', source='test')
+
+        # Act
+        changed_texts = editor.apply_changes_to_texts(texts, [pair_change])
+        problems = validator.validate_changes(texts, changed_texts)
+
+        # Assert
+        self.assertEqual(problems, [])
+        changed_values = dict(line.split('=', 1) for line in changed_texts[shared_env_file].splitlines()
+                              if line.startswith((set_key + '=', xcode_key + '=')))
+        self.assertEqual(changed_values, {set_key: '11.0.999', xcode_key: '27.98'})
 
     def test_the_trimmed_legs_script_agrees_with_the_newest_four_kb_leg(self) -> None:
         newest = max((leg for leg in self.pinned.android_legs if leg.target == 'google_apis'), key=lambda leg: leg.level)
