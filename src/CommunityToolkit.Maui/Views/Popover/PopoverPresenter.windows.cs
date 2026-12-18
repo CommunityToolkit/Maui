@@ -33,8 +33,8 @@ sealed class PopoverPresenter : IPopoverPresenter
 	static readonly TimeSpan showTimeout = TimeSpan.FromSeconds(2);
 	static readonly TimeSpan hideTimeout = TimeSpan.FromSeconds(2);
 
-	// .NET MAUI reads the element of every FocusManager.LostFocus, which WinUI raises after the flyout's Closed, and the read crashes the app (E_FAIL)
-	// once a full garbage collection found that element unreachable: the element that had focus in a closed flyout stays referenced until then
+	// Keeps the element that had focus in the flyout alive until focus moves on, so .NET MAUI's FocusManager.LostFocus handler never reads an element
+	// that a full collection already released
 	static readonly List<WDependencyObject> elementsWithQueuedLostFocus = [];
 	static readonly List<PopoverPresenter> presentersOfShownFlyouts = [];
 	static bool isSubscribedToFocusManagerGotFocus;

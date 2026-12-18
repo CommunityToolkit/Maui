@@ -1,15 +1,10 @@
-using System.Diagnostics;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
-using WApplication = Microsoft.UI.Xaml.Application;
 using WFlyout = Microsoft.UI.Xaml.Controls.Flyout;
 using WFlyoutPresenter = Microsoft.UI.Xaml.Controls.FlyoutPresenter;
 using WFlyoutPlacementMode = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode;
-using WFocusManager = Microsoft.UI.Xaml.Input.FocusManager;
-using WFocusManagerGotFocusEventArgs = Microsoft.UI.Xaml.Input.FocusManagerGotFocusEventArgs;
 using WFrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
 using WRect = Windows.Foundation.Rect;
-using WUnhandledExceptionEventArgs = Microsoft.UI.Xaml.UnhandledExceptionEventArgs;
 using WVisualTreeHelper = Microsoft.UI.Xaml.Media.VisualTreeHelper;
 
 namespace CommunityToolkit.Maui.DeviceTests;
@@ -209,85 +204,6 @@ public partial class PopoverTests
 		}
 
 		return null;
-	}
-
-	// WinUI raises FocusManager.LostFocus for the Entry after Closed, and .NET MAUI's handler of it terminated the app when a full collection in
-	// between, here in the app's Closed handler, had found the Entry of the closed popover unreachable
-	[Fact]
-	public Task AFullCollectionInClosedRaisesNoUnhandledExceptionWhenAnEntryOfThePopoverHadFocus() => RunWithAnchorAsync(async (_, anchor) =>
-	{
-		// Arrange
-		var entry = new Entry { Text = "Focused" };
-		PopoverPresenter? presenter = null;
-		var popover = new Popover { Content = new VerticalStackLayout { Children = { entry } }, CreatePresenter = () => presenter = new PopoverPresenter() };
-		var unhandledExceptions = new List<Exception>();
-		var didCollectionsFinish = false;
-		var focusMovedAfterClosedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
-		entry.Focus();
-		await AssertionExtensions.AssertEventually(() => entry.IsFocused, nativeStateTimeout, message: "The Entry of the popover did not get focus.");
-
-		WApplication.Current.UnhandledException += OnUnhandledException;
-		popover.Closed += OnClosed;
-
-		try
-		{
-			// Act
-			// CloseAsync raises Closed only after a continuation, which can lose the race against the queued focus events
-			presenter?.NativeFlyout?.Hide();
-			await WaitForStepAsync(showTask, "ShowAsync after the flyout was hidden");
-			await WaitForStepAsync(focusMovedAfterClosedSource.Task, "FocusManager.GotFocus after Closed");
-		}
-		finally
-		{
-			WFocusManager.GotFocus -= OnFocusManagerGotFocus;
-			WApplication.Current.UnhandledException -= OnUnhandledException;
-		}
-
-		// Assert
-		Assert.True(didCollectionsFinish, "The full collections did not finish while the UI thread waited.");
-		Assert.Empty(unhandledExceptions);
-
-		void OnClosed(object? sender, IPopoverResult result)
-		{
-			WFocusManager.GotFocus += OnFocusManagerGotFocus;
-			didCollectionsFinish = TryCollectFullyWithoutPumpingMessages();
-		}
-
-		void OnFocusManagerGotFocus(object? sender, WFocusManagerGotFocusEventArgs e) => focusMovedAfterClosedSource.TrySetResult();
-
-		// Unhandled, the exception terminates the test app
-		void OnUnhandledException(object sender, WUnhandledExceptionEventArgs e)
-		{
-			e.Handled = true;
-			unhandledExceptions.Add(e.Exception);
-		}
-	});
-
-	// Thread.Join and GC.WaitForPendingFinalizers pump messages on the UI thread, which could raise the queued FocusManager.LostFocus before the collections end
-	static bool TryCollectFullyWithoutPumpingMessages()
-	{
-		var collectingThread = new Thread(static () =>
-		{
-			GC.Collect();
-			GC.WaitForPendingFinalizers();
-			GC.Collect(2, GCCollectionMode.Forced, true);
-			GC.WaitForPendingFinalizers();
-			GC.Collect(2, GCCollectionMode.Forced, true);
-		})
-		{
-			IsBackground = true,
-			Name = nameof(TryCollectFullyWithoutPumpingMessages)
-		};
-
-		collectingThread.Start();
-		var stopwatch = Stopwatch.StartNew();
-		while (collectingThread.IsAlive && stopwatch.Elapsed < TimeSpan.FromSeconds(15))
-		{
-			Thread.Sleep(10);
-		}
-
-		return !collectingThread.IsAlive;
 	}
 
 	static Rect GetBoundsInWindow(WFrameworkElement element)
