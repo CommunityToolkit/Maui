@@ -16,15 +16,17 @@ public partial class PopoverTests
 	[Fact]
 	public Task DismissingThePopupWindowCompletesWithDismissedByUser() => RunWithAnchorAsync(async (_, anchor) =>
 	{
+		// Arrange
 		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
-
 		var showTask = popover.ShowAsync(anchor);
 		await AssertNativePopoverIsShownAsync(getPresenter(), true);
 		var presenter = getPresenter();
 
+		// Act
 		presenter.NativePopupWindow?.Dismiss();
 		var result = await showTask.WaitAsync(TimeSpan.FromMilliseconds(nativeStateTimeout));
 
+		// Assert
 		Assert.Equal(PopoverCloseReason.DismissedByUser, result.CloseReason);
 		Assert.False(popover.IsOpen);
 	});
@@ -32,14 +34,16 @@ public partial class PopoverTests
 	[Fact]
 	public Task APopoverThatCannotBeDismissedByTheUserStaysShown() => RunWithAnchorAsync(async (_, anchor) =>
 	{
+		// Arrange
 		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
-
 		var showTask = popover.ShowAsync(anchor, new PopoverOptions { CanBeDismissedByTappingOutsideOfPopover = false });
 		await AssertNativePopoverIsShownAsync(getPresenter(), true);
 		var presenter = getPresenter();
 
+		// Act
 		presenter.NativePopupWindow?.Dismiss();
 
+		// Assert
 		Assert.True(IsNativePopoverShown(presenter));
 		Assert.True(popover.IsOpen);
 
@@ -70,7 +74,7 @@ public partial class PopoverTests
 		var presenter = getPresenter();
 		var chrome = GetChrome(presenter);
 		var layout = GetLayout(presenter);
-		var arrowLength = (int)chrome.ArrowLength;
+		var arrowLength = chrome.ArrowLength;
 		var context = chrome.Context ?? throw new InvalidOperationException("The chrome has no context.");
 
 		// Assert
@@ -129,8 +133,8 @@ public partial class PopoverTests
 		using var canvas = new ACanvas(bitmap);
 		chrome.Draw(canvas);
 
-		var insideTheArrow = bitmap.GetPixel(chrome.ArrowOffset, (int)chrome.ArrowLength / 2);
-		var besideTheArrow = bitmap.GetPixel(chrome.ArrowOffset + (int)chrome.ArrowLength, 2);
+		var insideTheArrow = bitmap.GetPixel(chrome.ArrowOffset, chrome.ArrowLength / 2);
+		var besideTheArrow = bitmap.GetPixel(chrome.ArrowOffset + chrome.ArrowLength, 2);
 
 		// Assert
 		Assert.Equal(PopoverSide.Bottom, chrome.ArrowSide);

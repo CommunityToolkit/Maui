@@ -34,6 +34,7 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 	bool isMeasureInvalidated = true;
 	bool isLayoutUpdatePosted;
 	bool hasReportedAnchorUnavailable;
+	TaskCompletionSource? firstLayoutSource;
 
 	internal PopupWindow? NativePopupWindow => popupWindow;
 
@@ -49,7 +50,7 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		return GetAnchorAvailability(anchor, visibleRect);
 	}
 
-	public Task ShowAsync(PopoverPresentationRequest request)
+	public async Task ShowAsync(PopoverPresentationRequest request)
 	{
 		var mauiContext = request.Anchor.Handler?.MauiContext ?? throw new InvalidOperationException("The anchor has no handler.");
 
@@ -67,7 +68,8 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 
 		try
 		{
-			chrome = new PopoverChromeLayout(context, (float)context.ToPixels(arrowLength), (float)context.ToPixels(arrowHalfBase), (float)context.ToPixels(cornerRadius));
+			var arrowLengthInPixels = (int)Math.Round(context.ToPixels(arrowLength));
+			chrome = new PopoverChromeLayout(context, arrowLengthInPixels, (float)context.ToPixels(arrowHalfBase), (float)context.ToPixels(cornerRadius));
 			chrome.AddView(request.Popover.ToPlatform(mauiContext), ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent);
 			chrome.SetColor(GetBackgroundColor(request.Popover, context));
 
@@ -90,6 +92,12 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 
 			anchoredPopupWindow.ShowAtLocation(platformAnchor, GravityFlags.Top | GravityFlags.Left, x, y);
 			StartTracking();
+
+			// ShowAtLocation only schedules the first layout pass of the window (ViewRootImpl.setView), so Opened must wait for it
+			var layoutSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			firstLayoutSource = layoutSource;
+			chrome.Post(() => layoutSource.TrySetResult());
+			await WaitForFirstLayoutAsync(layoutSource.Task);
 		}
 		catch
 		{
@@ -97,8 +105,18 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 			ReleasePopupWindow(dismissWindow: true);
 			throw;
 		}
+	}
 
-		return Task.CompletedTask;
+	static async Task WaitForFirstLayoutAsync(Task firstLayoutTask)
+	{
+		try
+		{
+			await firstLayoutTask.WaitAsync(TimeSpan.FromSeconds(2));
+		}
+		catch (TimeoutException)
+		{
+			System.Diagnostics.Trace.WriteLine("The popover window was not laid out within 2 seconds; continuing.");
+		}
 	}
 
 	public Task HideAsync()
@@ -207,7 +225,7 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 
 	(int X, int Y, int Width, int Height) GetWindowRectInPixels(Context context, PopoverLayout layout)
 	{
-		var arrowLengthInPixels = (int)Math.Round(context.ToPixels(arrowLength));
+		var arrowLengthInPixels = chrome?.ArrowLength ?? (int)Math.Round(context.ToPixels(arrowLength));
 		var x = (int)Math.Round(context.ToPixels(layout.Bounds.X));
 		var y = (int)Math.Round(context.ToPixels(layout.Bounds.Y));
 		var width = (int)Math.Round(context.ToPixels(layout.Bounds.Width));
@@ -287,6 +305,9 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 
 	void ReleasePopupWindow(bool dismissWindow)
 	{
+		firstLayoutSource?.TrySetResult();
+		firstLayoutSource = null;
+
 		var releasedWindow = popupWindow;
 		popupWindow = null;
 

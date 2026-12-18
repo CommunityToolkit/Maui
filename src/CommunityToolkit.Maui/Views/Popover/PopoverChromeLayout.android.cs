@@ -10,27 +10,35 @@ sealed class PopoverChromeLayout : FrameLayout
 {
 	readonly PopoverBackgroundDrawable backgroundDrawable;
 
-	public PopoverChromeLayout(Context context, float arrowLength, float arrowHalfBase, float cornerRadius) : base(context)
+	public PopoverChromeLayout(Context context, int arrowLength, float arrowHalfBase, float cornerRadius) : base(context)
 	{
 		ArrowLength = arrowLength;
 		backgroundDrawable = new PopoverBackgroundDrawable(cornerRadius, arrowLength, arrowHalfBase);
 		Background = backgroundDrawable;
 	}
 
-	public float ArrowLength { get; }
+	public int ArrowLength { get; }
 
 	public PopoverSide ArrowSide { get; private set; } = PopoverSide.Bottom;
 
 	public int ArrowOffset { get; private set; }
 
+	bool isArrowSet;
+
 	public void SetColor(AColor color) => backgroundDrawable.SetColor(color);
 
 	public void SetArrow(PopoverSide side, int arrowOffset)
 	{
+		if (isArrowSet && side == ArrowSide && arrowOffset == ArrowOffset)
+		{
+			return;
+		}
+
+		isArrowSet = true;
 		ArrowSide = side;
 		ArrowOffset = arrowOffset;
 
-		var length = (int)ArrowLength;
+		var length = ArrowLength;
 		SetPadding(
 			side is PopoverSide.Right ? length : 0,
 			side is PopoverSide.Bottom ? length : 0,
