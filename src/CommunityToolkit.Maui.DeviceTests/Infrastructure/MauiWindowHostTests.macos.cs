@@ -30,7 +30,7 @@ public class MauiWindowHostTests : MauiWindowHostTestBase
 		do
 		{
 			var geometryNow = await InvokeOnMainThreadAsync(RunnerWindowGeometry.Capture);
-			Assert.True(geometryBefore == geometryNow, $"Hosting a window changed the window of the runner from {geometryBefore} to {geometryNow}.");
+			Assert.True(geometryBefore.IsUnchangedIn(geometryNow), $"Hosting a window changed the window of the runner from {geometryBefore} to {geometryNow}.");
 			await Task.Delay(50);
 		}
 		while (stopwatch.Elapsed < geometryRequestsSettleTime);
