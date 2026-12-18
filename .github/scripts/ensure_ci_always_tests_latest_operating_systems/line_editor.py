@@ -11,7 +11,7 @@ import re
 from typing import Dict, Iterable, List, Tuple, Union
 
 from .data_types import SafeChange
-from .pinned_versions import BUILDS, DEFAULT_ANDROID_TARGET, WORKLOAD_SET_KEYS
+from .pinned_versions import BUILDS, DEFAULT_ANDROID_TARGET, WORKLOAD_SET_KEYS, XCODE_VERSION_KEYS
 from .version_numbers import AndroidLevel, parse_android_level, parse_workload_set_with_xcode
 
 _API_LEVEL_IN_LINE = re.compile(r"api-level: '(\d+(?:\.\d+)?)'", re.ASCII)
@@ -41,6 +41,18 @@ def _line_at(lines: List[str], change: SafeChange) -> str:
     if change.line < 1 or change.line > len(lines):
         raise ValueError('%s: line %d is outside the file (%d lines)' % (change.file, change.line, len(lines)))
     return lines[change.line - 1]
+
+
+def _replace_xcode_version(lines: List[str], change: SafeChange) -> None:
+    line = _line_at(lines, change)
+    key = change.pin.split(':', 1)[1] if change.pin.startswith('env:') else ''
+    if key not in XCODE_VERSION_KEYS:
+        raise ValueError('%s line %d: %r is not one of the Xcode version keys' % (change.file, change.line, key))
+    expected = '%s=%s' % (key, change.old)
+    if _without_ending(line) != expected:
+        raise ValueError('%s line %d: expected %r but the line is %r' % (change.file, change.line, expected,
+                                                                      _without_ending(line)))
+    lines[change.line - 1] = '%s=%s%s' % (key, change.new, _ending_of(line))
 
 
 def _find_xcode_line_of_the_build(lines: List[str], change: SafeChange, set_key: str) -> int:
@@ -136,6 +148,7 @@ def _insert_after(lines: List[str], change: SafeChange) -> None:
 
 
 _REPLACERS = {
+    'set-xcode-version': _replace_xcode_version,
     'set-workload-set-and-xcode': _replace_workload_set_and_xcode,
     'replace-api-level': _replace_api_level,
     'replace-runner-label': _replace_runner_label,

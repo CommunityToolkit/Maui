@@ -23,18 +23,20 @@ def sixteen_kb_change(old: str = '37.2', new: str = '37.3') -> SafeChange:
                       description='Move the 16 KB Android leg from API %s to %s' % (old, new), source='android-system-images')
 
 
-def sample_xcode_change(new: str = '27.3') -> SafeChange:
-    return SafeChange(family='xcode', kind='set-xcode-version', file=SHARED_ENV, line=21, old='27.2', new=new,
-                      inserted_lines=[], pin='env:CommunityToolkitSample_Xcode_Version',
-                      description='Use Xcode %s for the sample build' % new,
-                      source='workload-sets+macos-runner-image:xcode-27')
+def sample_pair_change(new: str = '11.0.101.2 with Xcode 27.3') -> SafeChange:
+    return SafeChange(family='xcode', kind='set-workload-set-and-xcode', file=SHARED_ENV, line=27,
+                      old='11.0.101.1 with Xcode 27.2', new=new, inserted_lines=[],
+                      pin='env:CommunityToolkitSample_WorkloadSet_Version',
+                      description='Use workload set %s for the sample build' % new,
+                      source='workload-sets:11.0.101.2+macos-runner-image:xcode-27@20261204.0400')
 
 
-def library_xcode_change(new: str = '27.3') -> SafeChange:
-    change = sample_xcode_change(new)
-    change.pin = 'env:CommunityToolkitLibrary_Xcode_Version'
-    change.line = 18
-    return change
+def library_pair_change(new: str = '11.0.100.1 with Xcode 27.3') -> SafeChange:
+    return SafeChange(family='xcode', kind='set-workload-set-and-xcode', file=SHARED_ENV, line=22,
+                      old='11.0.100 with Xcode 27.2', new=new, inserted_lines=[],
+                      pin='env:CommunityToolkitLibrary_WorkloadSet_Version',
+                      description='Use workload set %s for the library build' % new,
+                      source='workload-sets:11.0.100.1+macos-runner-image:xcode-27@20261204.0400')
 
 
 def new_four_kb_leg() -> SafeChange:
@@ -65,11 +67,13 @@ class RunnerLabelTextTests(unittest.TestCase):
         self.assertEqual(render_title(plan_with(self.MOVES)), TITLE_START + ': ubuntu-26.04 runners')
 
     def test_the_title_of_a_mixed_night_follows_the_family_order(self) -> None:
-        plan = plan_with([sixteen_kb_change(), sample_xcode_change()] + self.MOVES)
-        self.assertEqual(render_title(plan), TITLE_START + ': Android API 37.3 (16 KB), Xcode 27.3, ubuntu-26.04 runners')
+        plan = plan_with([sixteen_kb_change(), sample_pair_change()] + self.MOVES)
+        title = render_title(plan)
+        self.assertTrue(title.startswith(TITLE_START + ': Android API 37.3 (16 KB), sample 11.0.101.2 with Xcode 2'), title)
+        self.assertEqual(len(title), MAX_TITLE)
 
     def test_a_title_with_both_ubuntu_and_windows_moves_is_cut_at_120(self) -> None:
-        plan = plan_with([sixteen_kb_change(), new_four_kb_leg(), sample_xcode_change(), runner_move(),
+        plan = plan_with([sixteen_kb_change(), new_four_kb_leg(), sample_pair_change(), runner_move(),
                           runner_move('device_tests_windows', 'windows-2025', 'windows-2028')])
         title = render_title(plan)
         self.assertEqual(len(title), MAX_TITLE)
@@ -86,9 +90,48 @@ class RunnerLabelTextTests(unittest.TestCase):
 
 
 class TitleTests(unittest.TestCase):
+    def test_the_title_names_the_library_build_with_its_workload_set_and_xcode(self) -> None:
+        # Arrange
+        plan = plan_with([library_pair_change()])
+
+        # Act
+        title = render_title(plan)
+
+        # Assert
+        self.assertEqual(title, TITLE_START + ': library 11.0.100.1 with Xcode 27.3')
+
+    def test_a_title_with_both_builds_is_cut_at_120_with_the_library_first(self) -> None:
+        # Arrange
+        plan = plan_with([library_pair_change(), sample_pair_change()])
+
+        # Act
+        title = render_title(plan)
+
+        # Assert
+        self.assertTrue(title.startswith(TITLE_START + ': library 11.0.100.1 with Xcode 27.3, sample 11.0.101.2'), title)
+        self.assertEqual(len(title), MAX_TITLE)
+
+    def test_a_pair_change_and_an_android_change_make_a_title_that_is_not_cut(self) -> None:
+        # Arrange
+        plan = plan_with([sample_pair_change(), sixteen_kb_change()])
+
+        # Act
+        title = render_title(plan)
+
+        # Assert
+        self.assertEqual(title, TITLE_START + ': sample 11.0.101.2 with Xcode 27.3, Android API 37.3 (16 KB)')
+        self.assertLessEqual(len(title), MAX_TITLE)
+        self.assertFalse(title.endswith('...'))
+
     def test_the_title_lists_each_change_once(self) -> None:
-        plan = plan_with([sixteen_kb_change(), library_xcode_change(), sample_xcode_change()])
-        self.assertEqual(render_title(plan), TITLE_START + ': Android API 37.3 (16 KB), Xcode 27.3')
+        # Arrange
+        plan = plan_with([sixteen_kb_change(), sample_pair_change(), sample_pair_change()])
+
+        # Act
+        title = render_title(plan)
+
+        # Assert
+        self.assertEqual(title, TITLE_START + ': Android API 37.3 (16 KB), sample 11.0.101.2 with Xcode 27.3')
 
     def test_a_new_leg_and_a_four_kb_change_read_plainly(self) -> None:
         self.assertEqual(render_title(plan_with([new_four_kb_leg()])), TITLE_START + ': Android API 38.0')
@@ -111,19 +154,19 @@ class TitleTests(unittest.TestCase):
 
 class CommitMessageTests(unittest.TestCase):
     def test_the_message_names_each_pin_and_ends_with_the_trailer(self) -> None:
-        message = render_commit_message(plan_with([sixteen_kb_change(), sample_xcode_change(), new_four_kb_leg()]))
+        message = render_commit_message(plan_with([sixteen_kb_change(), sample_pair_change(), new_four_kb_leg()]))
         self.assertEqual(message, '\n'.join([
             TITLE_START,
             '',
             '- Android API 37, 16 KB leg (device-tests.yml): 37.2 -> 37.3',
-            '- Sample Xcode (shared.env): 27.2 -> 27.3',
+            '- Sample workload set and Xcode (shared.env): 11.0.101.1 with Xcode 27.2 -> 11.0.101.2 with Xcode 27.3',
             '- Android API 38, 4 KB leg (device-tests.yml): added 38.0',
             '',
             markers.COMMIT_TRAILER]))
 
     def test_describe_pin_covers_every_kind_of_pin(self) -> None:
-        self.assertEqual(describe_pin(library_xcode_change()), 'Library Xcode')
-        self.assertEqual(describe_pin(sample_xcode_change()), 'Sample Xcode')
+        self.assertEqual(describe_pin(library_pair_change()), 'Library workload set and Xcode')
+        self.assertEqual(describe_pin(sample_pair_change()), 'Sample workload set and Xcode')
         ios_leg = SafeChange(family='xcode', kind='insert-ios-leg', file=DEVICE_TESTS, line=1, old=None, new='27.3',
                              inserted_lines=['x'], pin='ios-leg:27', description='', source='')
         self.assertEqual(describe_pin(ios_leg), 'iOS 27 leg')
@@ -135,7 +178,7 @@ class CommitMessageTests(unittest.TestCase):
 
 class BodyTests(unittest.TestCase):
     def test_the_change_list_round_trips_through_the_body(self) -> None:
-        changes = [sixteen_kb_change(), new_four_kb_leg(), sample_xcode_change()]
+        changes = [sixteen_kb_change(), new_four_kb_leg(), sample_pair_change()]
         body = render_pull_request_body(plan_with(changes))
         listed = markers.read_change_list(body)
         self.assertEqual([(entry['pin'], entry['old'], entry['new'], entry['inserted_lines']) for entry in listed],
@@ -170,11 +213,17 @@ class BodyTests(unittest.TestCase):
         self.assertIn('`x\\|y`', render_pull_request_body(plan_with([change])))
 
     def test_a_xcode_change_shows_the_workload_set_the_xcode_version_and_the_image_build(self) -> None:
-        change = sample_xcode_change()
-        change.source = 'workload-sets:11.0.100.2+macos-runner-image:xcode-27@20261204.0400'
+        # Arrange
+        change = sample_pair_change()
+        change.source = 'workload-sets:11.0.101.2+macos-runner-image:xcode-27@20261204.0400'
+
+        # Act
         row = [line for line in render_pull_request_body(plan_with([change])).split('\n')
-               if line.startswith('| `Sample Xcode')][0]
-        self.assertIn('workload set `11.0.100.2`; Xcode 27.3 GA on `xcode-27` `20261204.0400`', row)
+               if line.startswith('| `Sample workload set and Xcode')][0]
+
+        # Assert
+        self.assertIn('| `11.0.101.1 with Xcode 27.2` | `11.0.101.2 with Xcode 27.3` |', row)
+        self.assertIn('workload set `11.0.101.2`; Xcode 27.3 GA on `xcode-27` `20261204.0400`', row)
 
     def test_a_carried_change_says_where_it_came_from(self) -> None:
         change = sixteen_kb_change()
