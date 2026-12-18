@@ -53,7 +53,7 @@ public partial class Popover : ContentView
 	/// <summary>
 	/// Shows the <see cref="Popover"/> next to <paramref name="anchor"/>, and returns why it closed once it has closed.
 	/// </summary>
-	/// <param name="anchor">The view the popover points at. It must be in a window, laid out, visible, and at least partly inside the window.</param>
+	/// <param name="anchor">The view the popover points at. It must be in a window, visible, and at least partly inside the window. An anchor that has not been arranged yet, for example in its Loaded event, is waited for.</param>
 	/// <param name="options">How the <see cref="Popover"/> is shown, or <see langword="null"/> for the default <see cref="PopoverOptions"/>.</param>
 	/// <param name="token">Stops waiting for the <see cref="Popover"/> to close. Canceling it does not close the <see cref="Popover"/>.</param>
 	/// <returns>The <see cref="IPopoverResult"/> that says why the <see cref="Popover"/> closed.</returns>
@@ -80,7 +80,7 @@ public partial class Popover : ContentView
 	/// <summary>
 	/// Shows the <see cref="Popover"/> next to <paramref name="anchor"/>, and returns a <see cref="PopoverResultOrException"/>: the <see cref="IPopoverResult"/> once it has closed, or the exception that kept it from showing, instead of throwing it.
 	/// </summary>
-	/// <param name="anchor">The view the popover points at. It must be in a window, laid out, visible, and at least partly inside the window.</param>
+	/// <param name="anchor">The view the popover points at. It must be in a window, visible, and at least partly inside the window. An anchor that has not been arranged yet, for example in its Loaded event, is waited for.</param>
 	/// <param name="options">How the <see cref="Popover"/> is shown, or <see langword="null"/> for the default <see cref="PopoverOptions"/>.</param>
 	/// <param name="token">Stops waiting for the <see cref="Popover"/> to close. Canceling it does not close the <see cref="Popover"/>.</param>
 	/// <returns>The <see cref="IPopoverResult"/> that says why the <see cref="Popover"/> closed, or the exception that the operation failed with.</returns>
@@ -182,8 +182,9 @@ public partial class Popover : ContentView
 			throw new InvalidPopoverOperationException("A popover cannot be shown while it has a parent. Do not add a popover to a layout.");
 		}
 
+		var mustWaitForFirstArrange = PopoverAnchorAvailabilityExtensions.IsWaitingForFirstArrange(anchor);
 		var sharedAvailability = PopoverAnchorAvailabilityExtensions.GetSharedAnchorAvailability(anchor);
-		if (sharedAvailability is not PopoverAnchorAvailability.Available)
+		if (!mustWaitForFirstArrange && sharedAvailability is not PopoverAnchorAvailability.Available)
 		{
 			throw sharedAvailability.CreateException();
 		}
@@ -195,10 +196,9 @@ public partial class Popover : ContentView
 		}
 
 		var popoverPresenter = CreatePresenter();
-		var nativeAvailability = popoverPresenter.GetAnchorAvailability(anchor);
-		if (nativeAvailability is not PopoverAnchorAvailability.Available)
+		if (!mustWaitForFirstArrange)
 		{
-			throw nativeAvailability.CreateException();
+			ThrowIfAnchorUnavailable(anchor, popoverPresenter);
 		}
 
 		var current = new Presentation(anchor, anchorWindow, popoverPresenter);
@@ -209,11 +209,18 @@ public partial class Popover : ContentView
 		{
 			// The anchor gives the popover its BindingContext, resources and styles, as a parent in a layout would
 			anchor.AddLogicalChild(this);
-			WatchAnchor(current);
 
-			// An app handler raised by AddLogicalChild can close the popover before the presenter starts
+			// An app handler raised by AddLogicalChild can close the popover before the presenter starts, and a closed popover must not be watched
 			if (ReferenceEquals(presentation, current))
 			{
+				WatchAnchor(current);
+
+				if (mustWaitForFirstArrange)
+				{
+					await WaitForFirstArrangeAsync(current, token);
+					ThrowIfAnchorUnavailable(anchor, popoverPresenter);
+				}
+
 				current.ShowTask = popoverPresenter.ShowAsync(new PopoverPresentationRequest(
 					this,
 					anchor,
@@ -244,6 +251,50 @@ public partial class Popover : ContentView
 		return await current.ClosedSource.Task.WaitAsync(token);
 	}
 
+	static void ThrowIfAnchorUnavailable(View anchor, IPopoverPresenter popoverPresenter)
+	{
+		var sharedAvailability = PopoverAnchorAvailabilityExtensions.GetSharedAnchorAvailability(anchor);
+		if (sharedAvailability is not PopoverAnchorAvailability.Available)
+		{
+			throw sharedAvailability.CreateException();
+		}
+
+		var nativeAvailability = popoverPresenter.GetAnchorAvailability(anchor);
+		if (nativeAvailability is not PopoverAnchorAvailability.Available)
+		{
+			throw nativeAvailability.CreateException();
+		}
+	}
+
+	static async Task WaitForFirstArrangeAsync(Presentation current, CancellationToken token)
+	{
+		var arrangedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		current.FirstArrangeSource = arrangedSource;
+
+		void OnAnchorSizeChanged(object? sender, EventArgs e)
+		{
+			if (current.Anchor.Width >= 0 && current.Anchor.Height >= 0)
+			{
+				arrangedSource.TrySetResult();
+			}
+		}
+
+		current.Anchor.SizeChanged += OnAnchorSizeChanged;
+		using var tokenRegistration = token.Register(() => arrangedSource.TrySetCanceled(token));
+
+		try
+		{
+			// The arrange can finish between the availability check and the subscription
+			OnAnchorSizeChanged(current.Anchor, EventArgs.Empty);
+			await arrangedSource.Task;
+		}
+		finally
+		{
+			current.Anchor.SizeChanged -= OnAnchorSizeChanged;
+			current.FirstArrangeSource = null;
+		}
+	}
+
 	async Task<IPopoverResult> CloseAndWaitUntilClosedAsync(object? closeResult, CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
@@ -260,6 +311,14 @@ public partial class Popover : ContentView
 
 		current.CloseReason = PopoverCloseReason.ClosedByApp;
 		current.CloseResult = closeResult;
+
+		if (current.FirstArrangeSource is not null)
+		{
+			// Nothing is shown yet, so there is nothing to hide
+			Complete(current, PopoverCloseReason.ClosedByApp);
+			return await current.ClosedSource.Task;
+		}
+
 		await HideAndCompleteAsync(current);
 
 		// ShowAndWaitUntilClosedAsync releases a popover whose show failed without completing it
@@ -334,6 +393,7 @@ public partial class Popover : ContentView
 
 		var result = CreateResult(closeReason, closeReason is PopoverCloseReason.ClosedByApp ? current.CloseResult : null);
 		ReleaseAnchorAndWindow(current);
+		current.FirstArrangeSource?.TrySetException(new InvalidPopoverOperationException("The popover closed before the anchor was arranged."));
 
 		try
 		{
@@ -374,7 +434,16 @@ public partial class Popover : ContentView
 
 	void OnAnchorUnloaded(object? sender, EventArgs e)
 	{
-		if (presentation is Presentation current)
+		if (presentation is not Presentation current)
+		{
+			return;
+		}
+
+		if (current.FirstArrangeSource is TaskCompletionSource firstArrangeSource)
+		{
+			firstArrangeSource.TrySetException(PopoverAnchorAvailability.NotInWindow.CreateException());
+		}
+		else
 		{
 			CloseAutomatically(current, PopoverCloseReason.AnchorUnloaded);
 		}
@@ -382,7 +451,7 @@ public partial class Popover : ContentView
 
 	void OnWatchedElementPropertyChanged(object? sender, PropertyChangedEventArgs e)
 	{
-		if (presentation is not Presentation current)
+		if (presentation is not Presentation current || current.FirstArrangeSource is not null)
 		{
 			return;
 		}
@@ -405,7 +474,7 @@ public partial class Popover : ContentView
 			return;
 		}
 
-		var hideTask = GetOrStartHideAsync(current);
+		var hideTask = current.FirstArrangeSource is null ? GetOrStartHideAsync(current) : Task.CompletedTask;
 
 		// The window is going away, so complete now rather than after a hide that the platform may never finish
 		Complete(current, PopoverCloseReason.WindowDestroyed);
@@ -428,6 +497,8 @@ public partial class Popover : ContentView
 
 		public Task? HideTask { get; set; }
 
+		public TaskCompletionSource? FirstArrangeSource { get; set; }
+
 		public PopoverCloseReason? CloseReason { get; set; }
 
 		public object? CloseResult { get; set; }
@@ -445,7 +516,7 @@ public partial class Popover<T> : Popover
 	/// <summary>
 	/// Shows the <see cref="Popover{T}"/> next to <paramref name="anchor"/>, and returns why it closed and its value once it has closed.
 	/// </summary>
-	/// <param name="anchor">The view the popover points at. It must be in a window, laid out, visible, and at least partly inside the window.</param>
+	/// <param name="anchor">The view the popover points at. It must be in a window, visible, and at least partly inside the window. An anchor that has not been arranged yet, for example in its Loaded event, is waited for.</param>
 	/// <param name="options">How the <see cref="Popover{T}"/> is shown, or <see langword="null"/> for the default <see cref="PopoverOptions"/>.</param>
 	/// <param name="token">Stops waiting for the <see cref="Popover{T}"/> to close. Canceling it does not close the <see cref="Popover{T}"/>.</param>
 	/// <returns>The <see cref="IPopoverResult{T}"/> that says why the <see cref="Popover{T}"/> closed, with the value passed to <c>CloseAsync(T result)</c>.</returns>
@@ -464,7 +535,7 @@ public partial class Popover<T> : Popover
 	/// <summary>
 	/// Shows the <see cref="Popover{T}"/> next to <paramref name="anchor"/>, and returns a <see cref="PopoverResultOrException{T}"/>: the <see cref="IPopoverResult{T}"/> once it has closed, or the exception that kept it from showing, instead of throwing it.
 	/// </summary>
-	/// <param name="anchor">The view the popover points at. It must be in a window, laid out, visible, and at least partly inside the window.</param>
+	/// <param name="anchor">The view the popover points at. It must be in a window, visible, and at least partly inside the window. An anchor that has not been arranged yet, for example in its Loaded event, is waited for.</param>
 	/// <param name="options">How the <see cref="Popover{T}"/> is shown, or <see langword="null"/> for the default <see cref="PopoverOptions"/>.</param>
 	/// <param name="token">Stops waiting for the <see cref="Popover{T}"/> to close. Canceling it does not close the <see cref="Popover{T}"/>.</param>
 	/// <returns>The <see cref="IPopoverResult{T}"/> that says why the <see cref="Popover{T}"/> closed, or the exception that the operation failed with.</returns>
@@ -549,7 +620,7 @@ public partial class Popover<T> : Popover
 public class InvalidPopoverOperationException(in string message) : InvalidOperationException(message);
 
 /// <summary>
-/// Thrown when a <see cref="Popover"/> can't be shown because its anchor can't be used: it is not in a window, not laid out, hidden, or entirely outside its window.
+/// Thrown when a <see cref="Popover"/> can't be shown because its anchor can't be used: it is not in a window, without a size, hidden, or entirely outside its window.
 /// </summary>
 /// <param name="message">The message that describes the error.</param>
 public sealed class PopoverAnchorUnavailableException(in string message) : InvalidPopoverOperationException(message);

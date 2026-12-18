@@ -53,19 +53,94 @@ public class PopoverAnchorTests : BasePopoverTest
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
-	public async Task ShowAsync_AnchorNotLaidOut_FaultsWithPopoverAnchorUnavailableException()
+	public async Task ShowAsync_AnchorArrangedAtZeroSize_FaultsWithPopoverAnchorUnavailableException()
 	{
 		// Arrange
 		var popover = CreatePopover(new FakePopoverPresenter());
 		var notLaidOutAnchor = new Button();
 		Window.Page = new ContentPage { Content = notLaidOutAnchor };
+		notLaidOutAnchor.Arrange(new Rect(0, 0, 0, 0));
 
 		// Act
 		var exception = await Assert.ThrowsAsync<PopoverAnchorUnavailableException>(() => popover.ShowAsync(notLaidOutAnchor, token: TestContext.Current.CancellationToken));
 
 		// Assert
-		notLaidOutAnchor.Width.Should().BeLessThanOrEqualTo(0);
-		exception.Message.Should().Be("The anchor has not been laid out. Show the popover once the anchor has loaded.");
+		notLaidOutAnchor.Width.Should().Be(0);
+		exception.Message.Should().Be("The anchor has no size.");
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_AnchorNotArrangedYet_ShowsAfterTheAnchorIsArranged()
+	{
+		// Arrange
+		var presenter = new FakePopoverPresenter();
+		var popover = CreatePopover(presenter);
+		var unarrangedAnchor = new Button();
+		Window.Page = new ContentPage { Content = unarrangedAnchor };
+
+		// Act
+		var showTask = popover.ShowAsync(unarrangedAnchor, token: TestContext.Current.CancellationToken);
+		var isOpenWhileWaiting = popover.IsOpen;
+		var showCountWhileWaiting = presenter.ShowCount;
+		unarrangedAnchor.Arrange(new Rect(0, 0, 100, 40));
+		await presenter.ShownTask;
+
+		// Assert
+		isOpenWhileWaiting.Should().BeTrue();
+		showCountWhileWaiting.Should().Be(0);
+		presenter.ShowCount.Should().Be(1);
+
+		await popover.CloseAsync(TestContext.Current.CancellationToken);
+		(await showTask).CloseReason.Should().Be(PopoverCloseReason.ClosedByApp);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_AnchorUnloadedWhileWaitingForTheArrange_FaultsWithPopoverAnchorUnavailableException()
+	{
+		// Arrange
+		var presenter = new FakePopoverPresenter();
+		var popover = CreatePopover(presenter);
+		var unarrangedAnchor = new Button();
+		Window.Page = new ContentPage { Content = unarrangedAnchor };
+		var showTask = popover.ShowAsync(unarrangedAnchor, token: TestContext.Current.CancellationToken);
+
+		// Act
+		Window.Page = new ContentPage { Content = new Label() };
+		var exception = await Assert.ThrowsAsync<PopoverAnchorUnavailableException>(() => showTask);
+
+		// Assert
+		exception.Message.Should().Be("The anchor is not in a window.");
+		presenter.ShowCount.Should().Be(0);
+		presenter.HideCount.Should().Be(0);
+		popover.IsOpen.Should().BeFalse();
+		popover.Parent.Should().BeNull();
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_TokenCanceledWhileWaitingForTheArrange_FaultsAndReleasesTheWindow()
+	{
+		// Arrange
+		var presenter = new FakePopoverPresenter();
+		var popover = CreatePopover(presenter);
+		var unarrangedAnchor = new Button();
+		Window.Page = new ContentPage { Content = unarrangedAnchor };
+		using var cancellationTokenSource = new CancellationTokenSource();
+		var showTask = popover.ShowAsync(unarrangedAnchor, token: cancellationTokenSource.Token);
+
+		// Act
+		await cancellationTokenSource.CancelAsync();
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => showTask);
+
+		// Assert
+		popover.IsOpen.Should().BeFalse();
+		presenter.ShowCount.Should().Be(0);
+
+		var nextPopover = CreatePopover(new FakePopoverPresenter());
+		unarrangedAnchor.Arrange(new Rect(0, 0, 100, 40));
+		var nextShowTask = nextPopover.ShowAsync(unarrangedAnchor, token: TestContext.Current.CancellationToken);
+		nextPopover.IsOpen.Should().BeTrue();
+		await nextPopover.CloseAsync(TestContext.Current.CancellationToken);
+		await nextShowTask;
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
@@ -87,7 +162,7 @@ public class PopoverAnchorTests : BasePopoverTest
 
 	[Theory(Timeout = (int)TestDuration.Short)]
 	[InlineData(nameof(PopoverAnchorAvailability.NotInWindow), "The anchor is not in a window.")]
-	[InlineData(nameof(PopoverAnchorAvailability.NotLaidOut), "The anchor has not been laid out. Show the popover once the anchor has loaded.")]
+	[InlineData(nameof(PopoverAnchorAvailability.NotLaidOut), "The anchor has no size.")]
 	[InlineData(nameof(PopoverAnchorAvailability.Hidden), "The anchor or one of its parents is hidden.")]
 	[InlineData(nameof(PopoverAnchorAvailability.OutsideWindow), "The anchor is entirely outside its window, for example scrolled out of view.")]
 	public async Task ShowAsync_PresenterReportsAnchorUnavailable_FaultsWithPopoverAnchorUnavailableException(string availabilityName, string expectedMessage)

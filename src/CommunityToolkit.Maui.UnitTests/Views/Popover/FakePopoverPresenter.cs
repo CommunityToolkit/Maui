@@ -5,6 +5,7 @@ namespace CommunityToolkit.Maui.UnitTests.Views;
 
 sealed class FakePopoverPresenter : IPopoverPresenter
 {
+	readonly TaskCompletionSource shownSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 	readonly TaskCompletionSource hideStartedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 	public PopoverAnchorAvailability AnchorAvailability { get; set; } = PopoverAnchorAvailability.Available;
@@ -25,6 +26,8 @@ sealed class FakePopoverPresenter : IPopoverPresenter
 
 	public Task HideStartedTask => hideStartedSource.Task;
 
+	public Task ShownTask => shownSource.Task;
+
 	public PopoverPresentationRequest? Request { get; private set; }
 
 	public PopoverAnchorAvailability GetAnchorAvailability(View anchor) => AnchorAvailability;
@@ -33,6 +36,7 @@ sealed class FakePopoverPresenter : IPopoverPresenter
 	{
 		ShowCount++;
 		Request = request;
+		shownSource.TrySetResult();
 
 		if (ShowException is Exception exception)
 		{
