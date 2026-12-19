@@ -753,6 +753,34 @@ public partial class PopoverTests
 		await ClosePopoverAsync(popover, showTask);
 	});
 
+	[Fact]
+	public Task TheContentOfAPopoverWithASolidBackgroundPaintsNoBackgroundOfItsOwn() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 200, HeightRequest = 100, Color = Colors.Transparent });
+		popover.BackgroundColor = Colors.Red.WithAlpha(0.5f);
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+		var presenter = getPresenter();
+		var contentView = popover.Handler?.PlatformView as UIView ?? throw new InvalidOperationException("The popover has no native view.");
+
+		// Assert
+		Assert.True(HasNoBackground(contentView), "The content paints a background of its own.");
+		Assert.True(presenter.ViewController?.View?.BackgroundColor?.IsEqual(Colors.Red.WithAlpha(0.5f).ToPlatform()) is true, "The root view does not paint the background color.");
+
+		// Act
+		popover.BackgroundColor = Colors.Blue.WithAlpha(0.5f);
+
+		// Assert
+		await AssertionExtensions.AssertEventually(
+			() => HasNoBackground(contentView) && presenter.ViewController?.View?.BackgroundColor?.IsEqual(Colors.Blue.WithAlpha(0.5f).ToPlatform()) is true,
+			nativeStateTimeout,
+			message: "The content painted a background of its own, or the root view did not take the new color.");
+
+		await ClosePopoverAsync(popover, showTask);
+	});
+
+	static bool HasNoBackground(UIView view) => view.BackgroundColor is null || view.BackgroundColor.CGColor.Alpha is 0;
+
 	static (byte Red, byte Green, byte Blue) ReadColor(byte[] pixels, int width, double x, double y)
 	{
 		var index = (((int)y * width) + (int)x) * 4;
