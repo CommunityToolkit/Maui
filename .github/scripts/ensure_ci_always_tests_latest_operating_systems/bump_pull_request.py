@@ -18,6 +18,7 @@ _ANDROID_FILE = markers.PIN_FILES[1]
 _SHARED_ENV_FILE = markers.PIN_FILES[0]
 _CARRIED_SOURCE = 'carried-forward-from-the-open-pull-request'
 _ANDROID_LEVEL_KINDS = ('replace-api-level', 'insert-android-leg')
+_ANDROID_REMOVAL_KIND = 'remove-android-leg'
 _WORKLOAD_SET_AND_XCODE_KINDS = ('set-workload-set-and-xcode',)
 
 _READ_CHECKS_QUERY = """
@@ -166,6 +167,9 @@ def rebuild_change(pinned: PinnedVersions, change: Dict[str, Any]) -> Optional[S
     inserted_lines = list(change.get('inserted_lines') or [])
     if kind in _ANDROID_LEVEL_KINDS and not _parse_as_android_levels(new, old):
         return None
+    if kind == _ANDROID_REMOVAL_KIND and (old is None or new != android_levels.REMOVED_LEG_NEW_VALUE
+                                          or not _parse_as_android_levels(old)):
+        return None
     if kind in _WORKLOAD_SET_AND_XCODE_KINDS and not _is_workload_set_with_xcode_text(new, old):
         return None
     family_and_rebuilder = _FAMILY_AND_REBUILDER_OF_KIND.get(kind) if kind in PULL_REQUEST_CHANGE_KINDS else None
@@ -260,6 +264,21 @@ def _rebuild_android_leg_insert(pinned: PinnedVersions, change: Dict[str, Any], 
                     'Add an Android leg for API %s' % new)
 
 
+def _rebuild_android_leg_removal(pinned: PinnedVersions, change: Dict[str, Any], pin: str, old: Optional[str], new: str,
+                                 inserted_lines: List[str]) -> Optional[SafeChange]:
+    """Carried only while main still has that 16 KB leg at the level the change was planned on."""
+    parsed = parse_android_pin(pin)
+    if parsed is None or change['file'] != _ANDROID_FILE or old is None:
+        return None
+    target, major = parsed
+    if target != android_levels.SIXTEEN_KB_TARGET:
+        return None
+    for leg in pinned.android_legs:
+        if leg.target == target and leg.level.major == major and leg.level.text == old:
+            return _carried(change, leg.api_level_line, old, new, [], pin, 'Remove the 16 KB Android %s leg' % old)
+    return None
+
+
 def _rebuild_runner_label(pinned: PinnedVersions, change: Dict[str, Any], pin: str, old: Optional[str], new: str,
                           inserted_lines: List[str]) -> Optional[SafeChange]:
     """The change list comes from a body a person can edit, so only a rise of one job that device_tests needs is carried."""
@@ -282,5 +301,6 @@ _FAMILY_AND_REBUILDER_OF_KIND = {
     'set-workload-set-and-xcode': (xcode_changes.FAMILY, _rebuild_workload_set_and_xcode),
     'replace-api-level': (android_levels.FAMILY, _rebuild_api_level),
     'insert-android-leg': (android_levels.FAMILY, _rebuild_android_leg_insert),
+    'remove-android-leg': (android_levels.FAMILY, _rebuild_android_leg_removal),
     'replace-runner-label': (runner_labels.RUNNER_LABELS_FAMILY, _rebuild_runner_label),
 }
