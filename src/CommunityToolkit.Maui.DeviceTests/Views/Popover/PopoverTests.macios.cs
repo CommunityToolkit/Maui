@@ -534,39 +534,32 @@ public partial class PopoverTests
 			using var keyboardShownObserver = UIKeyboard.Notifications.ObserveDidShow((_, args) => keyboardFrameReportedByUIKit = args.FrameEnd);
 			entry.Focus();
 
-			try
-			{
-				await WaitUntilTheGuideShowsTheDockedInputViewAsync(page, textField, () => keyboardFrameReportedByUIKit);
-				var window = GetPlatformWindow(page);
-				var rootView = window.RootViewController?.View ?? throw new InvalidOperationException("The window has no root view.");
-				var keyboardTop = rootView.ConvertRectToView(rootView.KeyboardLayoutGuide.LayoutFrame, null).Top;
-				var anchorBounds = GetAnchorBoundsInWindow(entry);
-				Skip.If(anchorBounds.Bottom > keyboardTop, "The software keyboard covers the centered Entry on this screen.");
-				var safeArea = window.SafeAreaLayoutGuide.LayoutFrame;
-				var roomBelowAboveTheKeyboard = keyboardTop - anchorBounds.Bottom - arrowLength;
-				var roomBelowIgnoringTheKeyboard = safeArea.Bottom - anchorBounds.Bottom - arrowLength - clearance;
-				var roomAbove = anchorBounds.Top - safeArea.Top - arrowLength - clearance;
-				var contentHeight = Math.Min(roomAbove, roomBelowIgnoringTheKeyboard);
-				Skip.If(contentHeight <= roomBelowAboveTheKeyboard + 1, "On this screen no content height fits above the anchor, and below it only when the keyboard is ignored.");
-				var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = contentHeight });
+			// The keyboard stays up when the test ends: on iOS 26.5 the keyboard layout guide of this window kept the docked input view after editing ended,
+			// and the next test starts in a new window that hides the keyboard first
+			await WaitUntilTheGuideShowsTheDockedInputViewAsync(page, textField, () => keyboardFrameReportedByUIKit);
+			var window = GetPlatformWindow(page);
+			var rootView = window.RootViewController?.View ?? throw new InvalidOperationException("The window has no root view.");
+			var keyboardTop = rootView.ConvertRectToView(rootView.KeyboardLayoutGuide.LayoutFrame, null).Top;
+			var anchorBounds = GetAnchorBoundsInWindow(entry);
+			Skip.If(anchorBounds.Bottom > keyboardTop, "The software keyboard covers the centered Entry on this screen.");
+			var safeArea = window.SafeAreaLayoutGuide.LayoutFrame;
+			var roomBelowAboveTheKeyboard = keyboardTop - anchorBounds.Bottom - arrowLength;
+			var roomBelowIgnoringTheKeyboard = safeArea.Bottom - anchorBounds.Bottom - arrowLength - clearance;
+			var roomAbove = anchorBounds.Top - safeArea.Top - arrowLength - clearance;
+			var contentHeight = Math.Min(roomAbove, roomBelowIgnoringTheKeyboard);
+			Skip.If(contentHeight <= roomBelowAboveTheKeyboard + 1, "On this screen no content height fits above the anchor, and below it only when the keyboard is ignored.");
+			var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = contentHeight });
 
-				// Act
-				var showTask = await ShowAndWaitUntilOpenedAsync(popover, entry, new PopoverOptions { Placement = PopoverPlacement.Bottom });
-				var presenter = getPresenter();
-				var side = presenter.CurrentLayout?.Side;
-				var permittedArrowDirections = presenter.PresentationController?.PermittedArrowDirections;
-				await ClosePopoverAsync(popover, showTask);
+			// Act
+			var showTask = await ShowAndWaitUntilOpenedAsync(popover, entry, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+			var presenter = getPresenter();
+			var side = presenter.CurrentLayout?.Side;
+			var permittedArrowDirections = presenter.PresentationController?.PermittedArrowDirections;
+			await ClosePopoverAsync(popover, showTask);
 
-				// Assert
-				Assert.Equal(PopoverSide.Top, side);
-				Assert.Equal(UIPopoverArrowDirection.Down, permittedArrowDirections);
-			}
-			finally
-			{
-				// When the popover closes, UIKit gives the first responder back to the Entry, and on iOS 26.5 that kept the keyboard up through every EndEditing
-				page.Content = null;
-				await HideTheSoftwareKeyboardAsync(page);
-			}
+			// Assert
+			Assert.Equal(PopoverSide.Top, side);
+			Assert.Equal(UIPopoverArrowDirection.Down, permittedArrowDirections);
 		}
 	}
 
