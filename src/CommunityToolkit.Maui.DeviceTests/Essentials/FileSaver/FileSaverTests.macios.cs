@@ -653,7 +653,7 @@ public partial class FileSaverTests
 		return folders;
 	}
 
-	async Task<(Task<FileSaverResult> Operation, UIDocumentPickerViewController Picker, object PickerDelegate)> StartSaveAsync(string fileName, Stream stream, IProgress<double>? progress = null, string? initialPath = null, CancellationToken token = default)
+	static async Task<(Task<FileSaverResult> Operation, UIDocumentPickerViewController Picker, object PickerDelegate)> StartSaveAsync(string fileName, Stream stream, IProgress<double>? progress = null, string? initialPath = null, CancellationToken token = default)
 	{
 		var operation = await StartOnMainThreadAsync(() => (initialPath, progress) switch
 		{

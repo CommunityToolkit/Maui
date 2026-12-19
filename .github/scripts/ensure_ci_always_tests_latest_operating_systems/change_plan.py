@@ -11,7 +11,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from . import android_levels, bump_pull_request, markers, older_ios_legs, pull_request_text, runner_labels, xcode_changes
 from .change_validator import validate_changes
@@ -20,7 +20,7 @@ from .data_types import (ChangeForAPerson, FamilyPlan, PinnedVersions, RunnerIma
 from .errors import PinnedVersionsFormatError, UnreadableSourceError
 from .line_editor import apply_changes_to_texts, unified_diff
 from .markdown_text import markdown_code
-from .pinned_versions import find_job_block, read_pinned_versions, split_into_lines
+from .pinned_versions import BUILDS, find_job_block, read_pinned_versions, split_into_lines
 from .required_checks import is_value_standing_alone_in, renamed_required_checks
 
 ANDROID_FAMILY = android_levels.FAMILY
@@ -158,7 +158,12 @@ def _add_once_by_key(existing: List[Any], additions: List[Any]) -> None:
 def _current_value_of(pinned: PinnedVersions, change: Mapping[str, Any]) -> Optional[str]:
     pin = str(change.get('pin') or '')
     if pin.startswith('env:'):
-        value = pinned.shared_env.get(pin[len('env:'):])
+        key = pin[len('env:'):]
+        build = next((build for build in BUILDS if build.workload_set_key == key), None)
+        if build is not None:
+            # Not format_workload_set_with_xcode: that raises on a preview pin, and this only compares text.
+            return '%s with Xcode %s' % (pinned.shared_env[build.workload_set_key].value, pinned.shared_env[build.xcode_key].value)
+        value = pinned.shared_env.get(key)
         return value.value if value is not None else None
     android_pin = bump_pull_request.parse_android_pin(pin)
     if android_pin is not None:
@@ -315,11 +320,25 @@ def _drop_rejected(safe_changes: List[SafeChange], rejected: List[Mapping[str, A
     return staying
 
 
-def compute_change_list_key(safe_changes: List[SafeChange]) -> str:
-    if not safe_changes:
+def _compute_key_of_pin_values(pin_values: Iterable[Tuple[Any, Any]]) -> str:
+    lines = sorted('%s=%s' % pin_value for pin_value in pin_values)
+    if not lines:
         return ''
-    lines = sorted('%s=%s' % (change.pin, change.new) for change in safe_changes)
     return hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()[:CHANGE_LIST_KEY_LENGTH]
+
+
+def compute_change_list_key(safe_changes: List[SafeChange]) -> str:
+    return _compute_key_of_pin_values((change.pin, change.new) for change in safe_changes)
+
+
+def _drop_the_failed_checks_item_when_the_bot_replaces_the_change(plan: Plan, open_pull_request: Optional[Mapping[str, Any]]) -> None:
+    """The failed checks belong to the change the bot is replacing; if the new change fails too, the item comes back the next night."""
+    if not open_pull_request or plan.pull_request_action not in (OPEN_OR_UPDATE, CLOSE):
+        return
+    open_key = _compute_key_of_pin_values((entry.get('pin'), entry.get('new')) for entry in open_pull_request.get('change_list') or [])
+    if compute_change_list_key(plan.safe_changes) != open_key:
+        plan.things_to_check = [thing for thing in plan.things_to_check
+                                if not thing.key.startswith(bump_pull_request.CHECKS_FAILED_KEY_PREFIX)]
 
 
 def _validate_safe_changes(base_texts: Mapping[str, str], safe_changes: List[SafeChange]) -> Optional[str]:
@@ -405,6 +424,7 @@ def build_plan(latest_versions_dir: str, macos_runner_images_dir: str, repo_root
 
     plan.open_pull_request = open_pull_request['number'] if open_pull_request else None
     plan.pull_request_action = _decide_action(plan, open_pull_request)
+    _drop_the_failed_checks_item_when_the_bot_replaces_the_change(plan, open_pull_request)
     changes_that_fix_items = plan.safe_changes
     if plan.pull_request_action == LEAVE_ALONE and plan.safe_changes:
         _note_findings_not_pushed(plan)

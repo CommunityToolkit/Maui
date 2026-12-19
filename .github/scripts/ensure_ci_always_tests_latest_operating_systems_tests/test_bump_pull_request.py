@@ -184,8 +184,8 @@ class ChecksTests(unittest.TestCase):
 
 class RejectedChangesTests(unittest.TestCase):
     LEG = change('android-leg:google_apis_ps16k:37', '37.3', '37.2')
-    LABEL = change('env:CommunityToolkitLibrary_Xcode_Version', '27.3', '27.2', 'set-xcode-version', 'xcode',
-                   '.github/workflows/shared.env')
+    LABEL = change('env:CommunityToolkitLibrary_WorkloadSet_Version', '11.0.100.1 with Xcode 27.3', '11.0.100 with Xcode 27.2',
+                   'set-workload-set-and-xcode', 'xcode', '.github/workflows/shared.env')
 
     def rejected_by(self, closed: List[Dict[str, Any]], open_pulls: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
         commits = {pull_['number']: [bot_commit()] for pull_ in (open_pulls or [])}
@@ -195,7 +195,7 @@ class RejectedChangesTests(unittest.TestCase):
         closed = [pull(7, body_of(self.LEG, self.LABEL), state='closed')]
         self.assertEqual(self.rejected_by(closed), [
             {'pin': 'android-leg:google_apis_ps16k:37', 'new': '37.3', 'pull_request': 7},
-            {'pin': 'env:CommunityToolkitLibrary_Xcode_Version', 'new': '27.3', 'pull_request': 7}])
+            {'pin': 'env:CommunityToolkitLibrary_WorkloadSet_Version', 'new': '11.0.100.1 with Xcode 27.3', 'pull_request': 7}])
 
     def test_bot_closed_pull_request_rejects_nothing(self) -> None:
         self.assertEqual(self.rejected_by([pull(7, body_of(self.LEG, closed_by_bot=True), state='closed')]), [])
@@ -211,7 +211,7 @@ class RejectedChangesTests(unittest.TestCase):
         closed = [pull(7, body_of(self.LEG, self.LABEL), state='closed'),
                   pull(9, body_of(self.LEG, closed_by_bot=True), state='closed')]
         self.assertEqual(self.rejected_by(closed), [
-            {'pin': 'env:CommunityToolkitLibrary_Xcode_Version', 'new': '27.3', 'pull_request': 7}])
+            {'pin': 'env:CommunityToolkitLibrary_WorkloadSet_Version', 'new': '11.0.100.1 with Xcode 27.3', 'pull_request': 7}])
 
     def test_an_open_higher_numbered_pull_request_clears_it_too(self) -> None:
         closed = [pull(7, body_of(self.LEG), state='closed')]
@@ -300,9 +300,12 @@ class RebuildChangeTests(unittest.TestCase):
                                     ('insert-android-leg', 'android-leg:google_apis:38', '', '38.x')):
             with self.subTest(new=new):
                 self.assertIsNone(module.rebuild_change(self.pinned, change(pin, new, old, kind, inserted_lines=['x'])))
-        xcode = change('env:CommunityToolkitLibrary_Xcode_Version', '27.x', '27.2', 'set-xcode-version', 'xcode',
-                       '.github/workflows/shared.env')
-        self.assertIsNone(module.rebuild_change(self.pinned, xcode))
+        for new, old in (('11.0.100.x with Xcode 27.3', '11.0.100 with Xcode 27.2'), ('11.0.100.1 with Xcode 27.x', '11.0.100 with Xcode 27.2'),
+                         ('27.3', '27.2'), ('11.0.100.1 with Xcode 27.3', ''), ('11.0.100.1 with Xcode 27.3', '11.0.100')):
+            with self.subTest(new=new, old=old):
+                pair = change('env:CommunityToolkitLibrary_WorkloadSet_Version', new, old, 'set-workload-set-and-xcode', 'xcode',
+                              '.github/workflows/shared.env')
+                self.assertIsNone(module.rebuild_change(self.pinned, pair))
 
     def test_api_level_line_is_read_from_main_not_from_the_pull_request(self) -> None:
         listed = change('android-leg:google_apis:37', '37.1', '37.0')
@@ -318,17 +321,51 @@ class RebuildChangeTests(unittest.TestCase):
     def test_none_when_the_leg_is_gone(self) -> None:
         self.assertIsNone(module.rebuild_change(self.pinned, change('android-leg:google_apis_ps16k:99', '99.1', '99.0')))
 
-    def test_xcode_version_follows_its_line(self) -> None:
-        listed = change('env:CommunityToolkitLibrary_Xcode_Version', '27.3', '27.2', 'set-xcode-version', 'xcode',
-                        '.github/workflows/shared.env')
-        rebuilt = module.rebuild_change(self.pinned, listed)
-        self.assertEqual((rebuilt.line, rebuilt.old, rebuilt.new), (18, '27.2', '27.3'))
-        self.assertIsNone(module.rebuild_change(self.pinned, dict(listed, old='27.1')))
+    def pair_change(self, key: str = 'CommunityToolkitLibrary_WorkloadSet_Version', new: str = '11.0.100.1 with Xcode 27.3',
+                    old: str = '11.0.100 with Xcode 27.2') -> Dict[str, Any]:
+        return change('env:' + key, new, old, 'set-workload-set-and-xcode', 'xcode', '.github/workflows/shared.env')
 
-    def test_xcode_version_rejects_a_key_that_is_not_an_xcode_version(self) -> None:
-        listed = change('env:TOOLKIT_NET_VERSION', '11.0.100', '10.0.100', 'set-xcode-version', 'xcode',
-                        '.github/workflows/shared.env')
-        self.assertIsNone(module.rebuild_change(self.pinned, listed))
+    def test_a_pair_follows_the_line_of_its_set_on_main(self) -> None:
+        # Arrange
+        listed = self.pair_change()
+        listed['line'] = 1
+
+        # Act
+        rebuilt = module.rebuild_change(self.pinned, listed)
+
+        # Assert
+        self.assertEqual((rebuilt.line, rebuilt.old, rebuilt.new), (22, '11.0.100 with Xcode 27.2', '11.0.100.1 with Xcode 27.3'))
+        self.assertEqual(rebuilt.description, 'Use workload set 11.0.100.1 with Xcode 27.3 for the library build')
+
+    def test_a_pair_of_the_sample_is_carried_while_main_holds_both_old_values(self) -> None:
+        # Arrange
+        listed = self.pair_change('CommunityToolkitSample_WorkloadSet_Version', '11.0.101.2 with Xcode 27.3', '11.0.101.1 with Xcode 27.2')
+
+        # Act
+        rebuilt = module.rebuild_change(self.pinned, listed)
+
+        # Assert
+        self.assertEqual((rebuilt.line, rebuilt.new), (27, '11.0.101.2 with Xcode 27.3'))
+
+    def test_a_pair_is_dropped_when_main_changed_either_old_value(self) -> None:
+        for old in ('11.0.100.1 with Xcode 27.2', '11.0.100 with Xcode 27.1'):
+            with self.subTest(old):
+                # Act & Assert
+                self.assertIsNone(module.rebuild_change(self.pinned, self.pair_change(old=old)))
+
+    def test_a_pair_is_dropped_for_a_key_that_is_not_a_workload_set(self) -> None:
+        for key in ('TOOLKIT_NET_VERSION', 'CommunityToolkitLibrary_Xcode_Version'):
+            with self.subTest(key):
+                # Act & Assert
+                self.assertIsNone(module.rebuild_change(self.pinned, self.pair_change(key)))
+
+    def test_an_old_set_xcode_version_entry_is_dropped(self) -> None:
+        # Arrange
+        old_entry = change('env:CommunityToolkitLibrary_Xcode_Version', '27.3', '27.2', 'set-xcode-version', 'xcode',
+                           '.github/workflows/shared.env')
+
+        # Act & Assert
+        self.assertIsNone(module.rebuild_change(self.pinned, old_entry))
 
     def test_android_leg_insert_goes_after_the_highest_lower_leg(self) -> None:
         listed = change('android-leg:google_apis_ps16k:38', '38.0', '', 'insert-android-leg', inserted_lines=['stale'])
@@ -371,7 +408,8 @@ class RebuildChangeTests(unittest.TestCase):
 
     def test_an_entry_whose_family_does_not_match_its_kind_is_dropped(self) -> None:
         shared_env = '.github/workflows/shared.env'
-        xcode = change('env:CommunityToolkitLibrary_Xcode_Version', '27.3', '27.2', 'set-xcode-version', 'xcode', shared_env)
+        xcode = change('env:CommunityToolkitLibrary_WorkloadSet_Version', '11.0.100.1 with Xcode 27.3', '11.0.100 with Xcode 27.2',
+                       'set-workload-set-and-xcode', 'xcode', shared_env)
         api_level = change('android-leg:google_apis_ps16k:37', '37.3', '37.2')
         runner = self.runner_change()
         for correct in (xcode, api_level, runner):

@@ -981,7 +981,7 @@ public partial class ImageTouchBehaviorTests : CommunityToolkitHandlerTestBase
 		}
 	}
 
-	async Task EnterAsync(IPlatformViewHandler handler, TouchBehavior behavior, Interaction interaction)
+	static async Task EnterAsync(IPlatformViewHandler handler, TouchBehavior behavior, Interaction interaction)
 	{
 		if (interaction is Interaction.Hovered or Interaction.HoveredAndPressed)
 		{

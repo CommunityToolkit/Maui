@@ -205,7 +205,7 @@ partial class CameraManager
 		}
 	}
 
-	private partial void PlatformDisconnect()
+	private static partial void PlatformDisconnect()
 	{
 	}
 

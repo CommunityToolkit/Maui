@@ -8,11 +8,11 @@ from __future__ import annotations
 import difflib
 import hashlib
 import re
-from typing import Dict, Iterable, List, Union
+from typing import Dict, Iterable, List, Tuple, Union
 
 from .data_types import SafeChange
-from .pinned_versions import DEFAULT_ANDROID_TARGET, XCODE_VERSION_KEYS
-from .version_numbers import AndroidLevel, parse_android_level
+from .pinned_versions import BUILDS, DEFAULT_ANDROID_TARGET, BuildPins
+from .version_numbers import AndroidLevel, parse_android_level, parse_workload_set_with_xcode
 
 _API_LEVEL_IN_LINE = re.compile(r"api-level: '(\d+(?:\.\d+)?)'", re.ASCII)
 _NO_NEWLINE_NOTE = '\\ No newline at end of file\n'
@@ -37,22 +37,60 @@ def _ending_of(line: str) -> str:
     return '\n' if line.endswith('\n') else ''
 
 
-def _line_at(lines: List[str], change: SafeChange) -> str:
+def _check_the_line_is_inside_the_file(lines: List[str], change: SafeChange) -> None:
     if change.line < 1 or change.line > len(lines):
         raise ValueError('%s: line %d is outside the file (%d lines)' % (change.file, change.line, len(lines)))
+
+
+def _line_at(lines: List[str], change: SafeChange) -> str:
+    _check_the_line_is_inside_the_file(lines, change)
     return lines[change.line - 1]
 
 
-def _replace_xcode_version(lines: List[str], change: SafeChange) -> None:
-    line = _line_at(lines, change)
+def _find_xcode_line_of_the_build(lines: List[str], change: SafeChange, xcode_key: str) -> int:
+    """The Xcode line is found by its key, because only the set line's number is in the change."""
+    numbers = [number for number, line in enumerate(lines, start=1) if line.startswith(xcode_key + '=')]
+    if len(numbers) != 1:
+        raise ValueError('%s: expected exactly one %s line but found %d' % (change.file, xcode_key, len(numbers)))
+    return numbers[0]
+
+
+def _read_pair_of(change: SafeChange) -> Tuple[str, str, str, str]:
+    old_pair = parse_workload_set_with_xcode(change.old or '')
+    new_pair = parse_workload_set_with_xcode(change.new or '')
+    if old_pair is None or new_pair is None:
+        raise ValueError('%s line %d: %r to %r is not a workload set with its Xcode'
+                         % (change.file, change.line, change.old, change.new))
+    return old_pair + new_pair
+
+
+def _find_build_of(change: SafeChange) -> BuildPins:
     key = change.pin.split(':', 1)[1] if change.pin.startswith('env:') else ''
-    if key not in XCODE_VERSION_KEYS:
-        raise ValueError('%s line %d: %r is not one of the Xcode version keys' % (change.file, change.line, key))
-    expected = '%s=%s' % (key, change.old)
+    build = next((build for build in BUILDS if build.workload_set_key == key), None)
+    if build is None:
+        raise ValueError('%s line %d: %r is not one of the workload set keys' % (change.file, change.line, key))
+    return build
+
+
+def _list_lines_replaced_by_workload_set_and_xcode(lines: List[str], change: SafeChange) -> List[int]:
+    return [change.line, _find_xcode_line_of_the_build(lines, change, _find_build_of(change).xcode_key)]
+
+
+def _replace_one_line(lines: List[str], file: str, number: int, key: str, old: str, new: str) -> None:
+    line = lines[number - 1]
+    expected = '%s=%s' % (key, old)
     if _without_ending(line) != expected:
-        raise ValueError('%s line %d: expected %r but the line is %r' % (change.file, change.line, expected,
-                                                                      _without_ending(line)))
-    lines[change.line - 1] = '%s=%s%s' % (key, change.new, _ending_of(line))
+        raise ValueError('%s line %d: expected %r but the line is %r' % (file, number, expected, _without_ending(line)))
+    lines[number - 1] = '%s=%s%s' % (key, new, _ending_of(line))
+
+
+def _replace_workload_set_and_xcode(lines: List[str], change: SafeChange) -> None:
+    _check_the_line_is_inside_the_file(lines, change)
+    build = _find_build_of(change)
+    old_set, old_xcode, new_set, new_xcode = _read_pair_of(change)
+    xcode_number = _find_xcode_line_of_the_build(lines, change, build.xcode_key)
+    _replace_one_line(lines, change.file, change.line, build.workload_set_key, old_set, new_set)
+    _replace_one_line(lines, change.file, xcode_number, build.xcode_key, old_xcode, new_xcode)
 
 
 def _replace_api_level(lines: List[str], change: SafeChange) -> None:
@@ -92,11 +130,17 @@ def _insert_after(lines: List[str], change: SafeChange) -> None:
 
 
 _REPLACERS = {
-    'set-xcode-version': _replace_xcode_version,
+    'set-workload-set-and-xcode': _replace_workload_set_and_xcode,
     'replace-api-level': _replace_api_level,
     'replace-runner-label': _replace_runner_label,
 }
 _INSERTERS = ('insert-android-leg', 'insert-ios-leg')
+
+
+def _list_lines_replaced_by(lines: List[str], change: SafeChange) -> List[int]:
+    if change.kind == 'set-workload-set-and-xcode':
+        return _list_lines_replaced_by_workload_set_and_xcode(lines, change)
+    return [change.line]
 
 
 def apply_changes(text: str, changes: Iterable[SafeChange]) -> str:
@@ -106,10 +150,11 @@ def apply_changes(text: str, changes: Iterable[SafeChange]) -> str:
     replaced_lines: Dict[int, SafeChange] = {}
     for change in changes:
         if change.kind in _REPLACERS:
-            if change.line in replaced_lines:
-                raise ValueError('%s line %d is replaced by two changes (%s and %s)'
-                                 % (change.file, change.line, replaced_lines[change.line].pin, change.pin))
-            replaced_lines[change.line] = change
+            for number in _list_lines_replaced_by(lines, change):
+                if number in replaced_lines:
+                    raise ValueError('%s line %d is replaced by two changes (%s and %s)'
+                                     % (change.file, number, replaced_lines[number].pin, change.pin))
+                replaced_lines[number] = change
         elif change.kind not in _INSERTERS:
             raise ValueError('unknown change kind %r' % change.kind)
     for change in changes:

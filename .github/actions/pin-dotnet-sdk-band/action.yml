@@ -1,0 +1,29 @@
+name: Pin the .NET SDK to the feature band of a workload set
+description: >-
+    For this CI job only, points global.json at the feature band of a pinned workload set with rollForward latestPatch, so a newer band that
+    the runner image preinstalls can't run with that set. Developers keep the committed latestFeature. It edits global.json in the working
+    tree, so a job that commits its tree must undo it first (git checkout -- global.json).
+inputs:
+    workload-set:
+        description: 'A workload set version from shared.env, for example 11.0.101.1'
+        required: true
+    sdk-version:
+        description: 'Optional exact SDK version (TOOLKIT_NET_VERSION) that must be in the same feature band'
+        required: false
+        default: ''
+outputs:
+    sdk-band:
+        description: "The band in setup-dotnet's A.B.Cxx form, for example 11.0.1xx"
+        value: ${{ steps.pin.outputs.sdk-band }}
+    dotnet-quality:
+        description: "The setup-dotnet quality of the set: 'preview' for a preview or release candidate set, otherwise 'ga'"
+        value: ${{ steps.pin.outputs.dotnet-quality }}
+runs:
+    using: composite
+    steps:
+        -   id: pin
+            shell: pwsh
+            env:
+                WORKLOAD_SET: ${{ inputs.workload-set }}
+                SDK_VERSION: ${{ inputs.sdk-version }}
+            run: '& "$env:GITHUB_ACTION_PATH/pin-dotnet-sdk-band.ps1" -WorkloadSet $env:WORKLOAD_SET -SdkVersion $env:SDK_VERSION -GlobalJsonPath global.json -OutputPath $env:GITHUB_OUTPUT'
