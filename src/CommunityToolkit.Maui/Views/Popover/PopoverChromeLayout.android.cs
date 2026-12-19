@@ -50,7 +50,7 @@ sealed class PopoverChromeLayout : FrameLayout
 
 	protected override void DispatchDraw(Canvas canvas)
 	{
-		// The popover's own MAUI Background would otherwise paint square corners over the rounded body
+		// A gradient Background, or the content, would otherwise paint square corners over the rounded body
 		canvas.Save();
 		canvas.ClipPath(backgroundDrawable.BodyPath);
 		base.DispatchDraw(canvas);

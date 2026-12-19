@@ -14,6 +14,8 @@ sealed class FakePopoverPresenter : IPopoverPresenter
 
 	public TaskCompletionSource? HideCompletionSource { get; init; }
 
+	public bool StopsShowingWhenTheTokenIsCanceled { get; init; }
+
 	public Exception? ShowException { get; init; }
 
 	public Exception? HideException { get; init; }
@@ -43,7 +45,9 @@ sealed class FakePopoverPresenter : IPopoverPresenter
 			return Task.FromException(exception);
 		}
 
-		return ShowCompletionSource?.Task ?? Task.CompletedTask;
+		return StopsShowingWhenTheTokenIsCanceled && ShowCompletionSource is not null
+			? ShowCompletionSource.Task.WaitAsync(request.Token)
+			: ShowCompletionSource?.Task ?? Task.CompletedTask;
 	}
 
 	public Task HideAsync()

@@ -65,7 +65,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 	public async Task ShowAsync(PopoverPresentationRequest request)
 	{
-		var (popover, anchor, options, isRightToLeft, handleNativePopoverClosed, handleAnchorUnavailable) = request;
+		var (popover, anchor, options, isRightToLeft, handleNativePopoverClosed, handleAnchorUnavailable, token) = request;
 
 		var mauiContext = anchor.Handler?.MauiContext ?? throw new InvalidOperationException("The anchor has no handler.");
 		if (anchor.Handler?.PlatformView is not UIView anchorView || anchorView.Window is not UIWindow platformWindow)
@@ -73,7 +73,8 @@ sealed class PopoverPresenter : IPopoverPresenter
 			throw new InvalidOperationException("The anchor is not in a window.");
 		}
 
-		await WaitForRunningTransitionAsync(anchorView, platformWindow);
+		await WaitForRunningTransitionAsync(anchorView, platformWindow, token);
+		token.ThrowIfCancellationRequested();
 
 		// The anchor's page can leave during the transition, for example a modal page that is popped right after it was pushed
 		var availability = GetAnchorAvailability(anchor);
@@ -192,7 +193,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 	// UIKit drops a presentation that starts while another presentation or dismissal animates ("Attempt to present ... while a presentation is in progress"),
 	// and on Mac Catalyst a popover shown during an animated PushAsync opens while the page still slides in. .NET MAUI's alerts wait the same way (dotnet/maui#41192)
-	static async Task WaitForRunningTransitionAsync(UIView anchorView, UIWindow platformWindow)
+	static async Task WaitForRunningTransitionAsync(UIView anchorView, UIWindow platformWindow, CancellationToken token)
 	{
 		// The wrapper retains the coordinator; its last release must come from the main thread, not the finalizer thread (dotnet/macios#27420)
 		using var coordinator = GetRunningTransitionCoordinator(anchorView, platformWindow);
@@ -209,7 +210,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 			? transitionTimeout
 			: TimeSpan.FromSeconds(Math.Min(coordinator.TransitionDuration, transitionTimeout.TotalSeconds));
 
-		await WaitForTransitionEndAsync(transitionEndedSource.Task, timeout, "page transition");
+		await WaitForTransitionEndAsync(transitionEndedSource.Task, timeout, "page transition", token);
 	}
 
 	// The anchor's own page transition first: UIKit also checks the ancestors of its view controller, up to the navigation controller and, on Mac Catalyst,
@@ -234,14 +235,14 @@ sealed class PopoverPresenter : IPopoverPresenter
 	{
 		var transitionCompletedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		startTransition(() => transitionCompletedSource.TrySetResult());
-		await WaitForTransitionEndAsync(transitionCompletedSource.Task, transitionTimeout, transitionName);
+		await WaitForTransitionEndAsync(transitionCompletedSource.Task, transitionTimeout, transitionName, CancellationToken.None);
 	}
 
-	static async Task WaitForTransitionEndAsync(Task transitionEndedTask, TimeSpan timeout, string transitionName)
+	static async Task WaitForTransitionEndAsync(Task transitionEndedTask, TimeSpan timeout, string transitionName, CancellationToken token)
 	{
 		try
 		{
-			await transitionEndedTask.WaitAsync(timeout);
+			await transitionEndedTask.WaitAsync(timeout, token);
 		}
 		catch (TimeoutException)
 		{

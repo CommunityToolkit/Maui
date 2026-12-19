@@ -144,6 +144,31 @@ public class PopoverAnchorTests : BasePopoverTest
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_TokenCanceledWhilePresenterWaitsBeforePresenting_FaultsAndReleasesTheWindow()
+	{
+		// Arrange
+		var presenter = new FakePopoverPresenter { ShowCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously), StopsShowingWhenTheTokenIsCanceled = true };
+		var popover = CreatePopover(presenter);
+		using var cancellationTokenSource = new CancellationTokenSource();
+		var showTask = popover.ShowAsync(Anchor, token: cancellationTokenSource.Token);
+		await presenter.ShownTask;
+
+		// Act
+		await cancellationTokenSource.CancelAsync();
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => showTask);
+
+		// Assert
+		(presenter.Request ?? throw new InvalidOperationException("The popover was not shown.")).Token.Should().Be(cancellationTokenSource.Token);
+		popover.IsOpen.Should().BeFalse();
+
+		var nextPopover = CreatePopover(new FakePopoverPresenter());
+		var nextShowTask = nextPopover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+		nextPopover.IsOpen.Should().BeTrue();
+		await nextPopover.CloseAsync(TestContext.Current.CancellationToken);
+		await nextShowTask;
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task ShowAsync_CloseAsyncWhileWaitingForTheArrange_CompletesWithClosedByAppWithoutShowing()
 	{
 		// Arrange

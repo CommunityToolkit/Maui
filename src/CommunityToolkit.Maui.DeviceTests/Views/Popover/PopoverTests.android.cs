@@ -177,6 +177,59 @@ public partial class PopoverTests
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 	});
 
+	[Fact]
+	public Task TheBodyAndTheArrowOfATranslucentPopoverHaveTheSameColor() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 200, HeightRequest = 100, Color = Colors.Transparent });
+		popover.BackgroundColor = Colors.Red.WithAlpha(0.5f);
+
+		// Act
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+		var chrome = GetChrome(getPresenter());
+
+		// Assert
+		AssertBodyAndArrowHaveTheSameColor(chrome);
+
+		// Act
+		popover.BackgroundColor = Colors.Blue.WithAlpha(0.5f);
+
+		// Assert
+		await AssertionExtensions.AssertEventually(() => IsBodyColorEqualToArrowColor(chrome) && AColor.GetBlueComponent(ReadColorInsideTheArrow(chrome)) is 255, nativeStateTimeout, message: "The body and the arrow did not take the same new background color.");
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	});
+
+	static void AssertBodyAndArrowHaveTheSameColor(PopoverChromeLayout chrome)
+	{
+		var (insideTheArrow, insideTheBody) = ReadColorInsideTheArrowAndTheBody(chrome);
+
+		Assert.InRange(AColor.GetAlphaComponent(insideTheBody), AColor.GetAlphaComponent(insideTheArrow) - 2, AColor.GetAlphaComponent(insideTheArrow) + 2);
+		Assert.Equal(AColor.GetRedComponent(insideTheArrow), AColor.GetRedComponent(insideTheBody));
+		Assert.Equal(AColor.GetGreenComponent(insideTheArrow), AColor.GetGreenComponent(insideTheBody));
+		Assert.Equal(AColor.GetBlueComponent(insideTheArrow), AColor.GetBlueComponent(insideTheBody));
+	}
+
+	static bool IsBodyColorEqualToArrowColor(PopoverChromeLayout chrome)
+	{
+		var (insideTheArrow, insideTheBody) = ReadColorInsideTheArrowAndTheBody(chrome);
+
+		return Math.Abs(AColor.GetAlphaComponent(insideTheBody) - AColor.GetAlphaComponent(insideTheArrow)) <= 2
+			&& AColor.GetRedComponent(insideTheArrow) == AColor.GetRedComponent(insideTheBody)
+			&& AColor.GetGreenComponent(insideTheArrow) == AColor.GetGreenComponent(insideTheBody)
+			&& AColor.GetBlueComponent(insideTheArrow) == AColor.GetBlueComponent(insideTheBody);
+	}
+
+	static (int InsideTheArrow, int InsideTheBody) ReadColorInsideTheArrowAndTheBody(PopoverChromeLayout chrome)
+	{
+		using var bitmap = ABitmap.CreateBitmap(chrome.Width, chrome.Height, ABitmap.Config.Argb8888!) ?? throw new InvalidOperationException("The bitmap could not be created.");
+		using var canvas = new ACanvas(bitmap);
+		chrome.Draw(canvas);
+
+		return (bitmap.GetPixel(chrome.ArrowOffset, chrome.ArrowLength / 2), bitmap.GetPixel(chrome.Width / 2, chrome.ArrowLength + (chrome.Height - chrome.ArrowLength) / 2));
+	}
+
 	static int ReadColorInsideTheArrow(PopoverChromeLayout chrome)
 	{
 		using var bitmap = ABitmap.CreateBitmap(chrome.Width, chrome.Height, ABitmap.Config.Argb8888!) ?? throw new InvalidOperationException("The bitmap could not be created.");
