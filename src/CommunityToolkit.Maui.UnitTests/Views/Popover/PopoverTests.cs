@@ -76,7 +76,7 @@ public class PopoverTests : BasePopoverTest
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
-	public async Task ShowAsync_OpensPopoverWithOptionsAndAnchorAsLogicalParent()
+	public async Task ShowAsync_OpensPopoverWithOptionsInTheLogicalTreeOfTheAnchor()
 	{
 		// Arrange
 		var options = new PopoverOptions { Placement = PopoverPlacement.Top, CanBeDismissedByTappingOutsideOfPopover = false };
@@ -95,7 +95,8 @@ public class PopoverTests : BasePopoverTest
 		var request = presenter.Request ?? throw new InvalidOperationException("The popover was not shown.");
 		request.Anchor.Should().Be(Anchor);
 		request.Options.Should().Be(options);
-		popover.Parent.Should().Be(Anchor);
+		var logicalParent = popover.Parent ?? throw new InvalidOperationException("The popover has no parent while open.");
+		logicalParent.Parent.Should().Be(Anchor);
 		popover.BindingContext.Should().Be("Anchor context");
 
 		await popover.CloseAsync(TestContext.Current.CancellationToken);
@@ -219,6 +220,125 @@ public class PopoverTests : BasePopoverTest
 
 		// Assert
 		popover.IsEnabled.Should().BeFalse();
+
+		await popover.CloseAsync(TestContext.Current.CancellationToken);
+		await showTask;
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_AnchorDisabled_IsEnabledSetOnThePopoverWhileOpenApplies()
+	{
+		// Arrange
+		var entry = new Entry();
+		var popover = CreatePopover(new FakePopoverPresenter());
+		popover.Content = entry;
+		Anchor.IsEnabled = false;
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+
+		// Act
+		popover.IsEnabled = false;
+
+		// Assert
+		popover.IsEnabled.Should().BeFalse();
+		entry.IsEnabled.Should().BeFalse();
+
+		// Act
+		popover.IsEnabled = true;
+
+		// Assert
+		popover.IsEnabled.Should().BeTrue();
+		entry.IsEnabled.Should().BeTrue();
+
+		await popover.CloseAsync(TestContext.Current.CancellationToken);
+		await showTask;
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_PopoverDisabledByAppThenAnchorDisabled_EnablingThePopoverWhileOpenApplies()
+	{
+		// Arrange
+		var popover = CreatePopover(new FakePopoverPresenter());
+		popover.IsEnabled = false;
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+		Anchor.IsEnabled = false;
+
+		// Act
+		popover.IsEnabled = true;
+
+		// Assert
+		popover.IsEnabled.Should().BeTrue();
+
+		await popover.CloseAsync(TestContext.Current.CancellationToken);
+		await showTask;
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_AnchorInAPageWithResources_PopoverUsesThePageResourcesStylesAndWindow()
+	{
+		// Arrange
+		var page = new ContentPage { Content = Anchor };
+		page.Resources["PopoverBackground"] = Colors.Red;
+		page.Resources.Add(new Style(typeof(Popover)) { Setters = { new Setter { Property = Popover.PaddingProperty, Value = new Thickness(7) } } });
+		Window.Page = page;
+		Anchor.Arrange(new Rect(0, 0, 100, 40));
+		var popover = CreatePopover(new FakePopoverPresenter());
+		popover.SetDynamicResource(VisualElement.BackgroundColorProperty, "PopoverBackground");
+
+		// Act
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+
+		// Assert
+		popover.BackgroundColor.Should().Be(Colors.Red);
+		popover.Padding.Should().Be(new Thickness(7));
+		popover.Window.Should().Be(Window);
+
+		await popover.CloseAsync(TestContext.Current.CancellationToken);
+		await showTask;
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_AnchorIsAnInputTransparentLayout_PopoverAndItsContentStillReceiveInput()
+	{
+		// Arrange
+		var entry = new Entry();
+		var popover = CreatePopover(new FakePopoverPresenter());
+		popover.Content = entry;
+		var inputTransparentAnchor = new Grid { InputTransparent = true };
+		Window.Page = new ContentPage { Content = inputTransparentAnchor };
+		inputTransparentAnchor.Arrange(new Rect(0, 0, 100, 40));
+
+		// Act
+		var showTask = popover.ShowAsync(inputTransparentAnchor, token: TestContext.Current.CancellationToken);
+
+		// Assert
+		popover.InputTransparent.Should().BeFalse();
+		entry.InputTransparent.Should().BeFalse();
+
+		await popover.CloseAsync(TestContext.Current.CancellationToken);
+		await showTask;
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_AnchorLayoutMadeInputTransparentWhileOpen_PopoverStillReceivesInputAndKeepsItsOwnValue()
+	{
+		// Arrange
+		var popover = CreatePopover(new FakePopoverPresenter());
+		var layoutAnchor = new Grid();
+		Window.Page = new ContentPage { Content = layoutAnchor };
+		layoutAnchor.Arrange(new Rect(0, 0, 100, 40));
+		var showTask = popover.ShowAsync(layoutAnchor, token: TestContext.Current.CancellationToken);
+
+		// Act
+		layoutAnchor.InputTransparent = true;
+
+		// Assert
+		popover.InputTransparent.Should().BeFalse();
+
+		// Act
+		popover.InputTransparent = true;
+
+		// Assert
+		popover.InputTransparent.Should().BeTrue();
 
 		await popover.CloseAsync(TestContext.Current.CancellationToken);
 		await showTask;
@@ -961,5 +1081,80 @@ public class PopoverTests : BasePopoverTest
 		showResult.CloseReason.Should().Be(PopoverCloseReason.WindowDestroyed);
 		showResult.Result.Should().BeNull();
 		Assert.Same(showResult, closeResult.Value);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_AnchorDisabled_BindingOnThePopoverIsEnabledFollowsTheViewModel()
+	{
+		// Arrange
+		var viewModel = new BusyViewModel { IsNotBusy = false };
+		var popover = CreatePopover(new FakePopoverPresenter());
+		popover.SetBinding(VisualElement.IsEnabledProperty, static (BusyViewModel busyViewModel) => busyViewModel.IsNotBusy);
+		Anchor.BindingContext = viewModel;
+		Anchor.IsEnabled = false;
+
+		// Act
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+
+		// Assert
+		popover.IsEnabled.Should().BeFalse();
+
+		// Act
+		viewModel.IsNotBusy = true;
+
+		// Assert
+		popover.IsEnabled.Should().BeTrue();
+
+		// Act
+		viewModel.IsNotBusy = false;
+
+		// Assert
+		popover.IsEnabled.Should().BeFalse();
+
+		await popover.CloseAsync(TestContext.Current.CancellationToken);
+		await showTask;
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_RightToLeftAnchor_PopoverAndItsContentAreRightToLeft()
+	{
+		// Arrange
+		var popover = CreatePopover(new FakePopoverPresenter());
+		var label = new Label();
+		popover.Content = label;
+		Anchor.FlowDirection = FlowDirection.RightToLeft;
+
+		// Act
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+
+		// Assert
+		((IVisualElementController)popover).EffectiveFlowDirection.HasFlag(EffectiveFlowDirection.RightToLeft).Should().BeTrue();
+		((IVisualElementController)label).EffectiveFlowDirection.HasFlag(EffectiveFlowDirection.RightToLeft).Should().BeTrue();
+
+		// Act
+		Anchor.FlowDirection = FlowDirection.LeftToRight;
+
+		// Assert
+		((IVisualElementController)popover).EffectiveFlowDirection.HasFlag(EffectiveFlowDirection.RightToLeft).Should().BeFalse();
+
+		await popover.CloseAsync(TestContext.Current.CancellationToken);
+		await showTask;
+	}
+
+	internal sealed class BusyViewModel : System.ComponentModel.INotifyPropertyChanged
+	{
+		bool isNotBusy;
+
+		public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+		public bool IsNotBusy
+		{
+			get => isNotBusy;
+			set
+			{
+				isNotBusy = value;
+				PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsNotBusy)));
+			}
+		}
 	}
 }
