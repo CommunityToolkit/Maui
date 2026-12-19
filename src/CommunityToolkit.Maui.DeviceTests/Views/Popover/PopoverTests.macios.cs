@@ -342,6 +342,38 @@ public partial class PopoverTests
 	}
 
 	[Fact]
+	public Task ShowAsyncCanceledDuringAPageTransitionFaultsWithoutShowingThePopover() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var _, new Label { Text = "Popover content" });
+		using var cancellationTokenSource = new CancellationTokenSource();
+		var rootViewController = GetPlatformWindow(anchor).RootViewController ?? throw new InvalidOperationException("The window has no root view controller.");
+		var transitionViewController = new UIViewController();
+		rootViewController.PresentViewController(transitionViewController, true, null);
+
+		try
+		{
+			using var presentationCoordinator = transitionViewController.GetTransitionCoordinator();
+			var wasTransitionRunning = IsATransitionRunning(anchor) || presentationCoordinator is not null;
+
+			// Act
+			var resultOrException = popover.TryShowAsync(anchor, token: cancellationTokenSource.Token);
+			await cancellationTokenSource.CancelAsync();
+			var result = await WaitForStepAsync(resultOrException, "TryShowAsync");
+
+			// Assert
+			Skip.If(!wasTransitionRunning, "No page transition was running when the popover was shown, so the cancellation could not reach the wait for the transition.");
+			Assert.IsType<OperationCanceledException>(result.Value, exactMatch: false);
+			Assert.False(popover.IsOpen);
+			Assert.Null(transitionViewController.PresentedViewController);
+		}
+		finally
+		{
+			await transitionViewController.DismissViewControllerAsync(true);
+		}
+	});
+
+	[Fact]
 	public async Task ShowAsyncFromTheLoadedEventOfAnAnchorOnAnAnimatedModalPageShowsThePopover()
 	{
 		// Arrange
@@ -779,7 +811,7 @@ public partial class PopoverTests
 		await ClosePopoverAsync(popover, showTask);
 	});
 
-	static bool HasNoBackground(UIView view) => view.BackgroundColor is null || view.BackgroundColor.CGColor.Alpha is 0;
+	static bool HasNoBackground(UIView view) => view.BackgroundColor is null || view.BackgroundColor.CGColor.Alpha == 0;
 
 	static (byte Red, byte Green, byte Blue) ReadColor(byte[] pixels, int width, double x, double y)
 	{

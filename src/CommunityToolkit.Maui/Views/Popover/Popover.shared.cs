@@ -255,7 +255,8 @@ public partial class Popover : ContentView
 						options,
 						IsRightToLeft(anchor),
 						closeReason => CompleteAfterNativePopoverClosed(current, closeReason),
-						() => CloseAutomatically(current, PopoverCloseReason.AnchorUnavailable)));
+						() => CloseAutomatically(current, PopoverCloseReason.AnchorUnavailable),
+						token));
 					await current.ShowTask;
 				}
 			}

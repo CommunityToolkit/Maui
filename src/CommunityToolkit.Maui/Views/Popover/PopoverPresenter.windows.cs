@@ -69,7 +69,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 	public async Task ShowAsync(PopoverPresentationRequest request)
 	{
-		var (popover, anchor, options, _, handleNativePopoverClosed, handleAnchorUnavailable) = request;
+		var (popover, anchor, options, _, handleNativePopoverClosed, handleAnchorUnavailable, _) = request;
 
 		var mauiContext = anchor.Handler?.MauiContext ?? throw PopoverAnchorAvailability.NotInWindow.CreateException();
 		if (anchor.Handler?.PlatformView is not WFrameworkElement anchorPlatformView || anchorPlatformView.XamlRoot is not WXamlRoot xamlRoot)
