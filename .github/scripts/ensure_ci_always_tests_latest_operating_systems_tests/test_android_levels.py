@@ -489,6 +489,46 @@ class RealReaderTests(unittest.TestCase):
         self.assertEqual(plan.safe_changes, [insertion('38.0', 417, FOUR_KB)])
 
 
+class TheDayGoogleAddedTheFourKbAndroid372ImageTests(unittest.TestCase):
+    """CTM#3579: the index of 2026-12-18 lists android-37.2;google_apis while the 16 KB leg already runs 37.2."""
+
+    def plan_and_edit(self) -> tuple:
+        from ensure_ci_always_tests_latest_operating_systems import change_validator, line_editor
+        from ensure_ci_always_tests_latest_operating_systems.markers import PIN_FILES
+        from ensure_ci_always_tests_latest_operating_systems.pinned_versions import read_pinned_versions_from_texts
+        texts = {path: fixture('repo/' + path.rsplit('/', 1)[1]).decode('utf-8') for path in PIN_FILES}
+        pinned = read_pinned_versions_from_texts(texts[PIN_FILES[1]], texts[PIN_FILES[2]], texts[PIN_FILES[0]])
+        downloader = FakeDownloader({SYSTEM_IMAGES_URL: fixture('android/google_apis-sys-img2-4-2026-12-18.xml'),
+                                     PLATFORMS_URL: fixture('android/repository2-3-2026-12-18.xml')})
+        plan = plan_android_changes(pinned, read_android_index(downloader))
+        edited = line_editor.apply_changes_to_texts(texts, plan.safe_changes)
+        return plan, texts, edited, change_validator.validate_changes(texts, edited)
+
+    def test_the_four_kb_leg_moves_to_37_2_and_the_sixteen_kb_leg_goes_with_nothing_left_to_check(self) -> None:
+        # Act
+        plan, _, _, _ = self.plan_and_edit()
+
+        # Assert
+        self.assert_plan_is(plan)
+        self.assertEqual(plan.notes, [])
+
+    def assert_plan_is(self, plan: FamilyPlan) -> None:
+        self.assertEqual(plan.safe_changes, [replacement('37.0', '37.2', 411, FOUR_KB), removal('37.2', 415, '37.2')])
+        self.assertEqual(plan.things_to_check, [])
+        self.assertEqual(plan.source_problems, [])
+
+    def test_the_edited_file_runs_android_17_on_the_four_kb_image_only_and_passes_the_validator(self) -> None:
+        # Act
+        _, texts, edited, problems = self.plan_and_edit()
+
+        # Assert
+        self.assertEqual(problems, [])
+        expected = texts[DEVICE_TESTS].split('\n')
+        expected[410] = " " * 20 + "-   api-level: '37.2'"
+        del expected[412:417]
+        self.assertEqual(edited[DEVICE_TESTS].split('\n'), expected)
+
+
 class SourceStaysAsciiTests(unittest.TestCase):
     def test_module_has_no_locale_dependence(self) -> None:
         with open(android_levels.__file__, encoding='utf-8') as source:

@@ -210,6 +210,7 @@ def _carry_forward(pinned: PinnedVersions, base_texts: Mapping[str, str], family
     carried: List[SafeChange] = []
     if not open_pull_request:
         return carried
+    rebuilt_entries: List[Tuple[Mapping[str, Any], SafeChange]] = []
     for entry in open_pull_request.get('change_list') or []:
         if entry.get('family') != family:
             continue
@@ -217,6 +218,11 @@ def _carry_forward(pinned: PinnedVersions, base_texts: Mapping[str, str], family
         if rebuilt is None:
             notes.append(_dropped_note(pinned, entry, None))
             continue
+        rebuilt_entries.append((entry, rebuilt))
+    # A 16 KB leg removal and the 4 KB leg's move onto its level are only valid together, so the whole set is tried first.
+    if rebuilt_entries and _validate_safe_changes(base_texts, [rebuilt for _, rebuilt in rebuilt_entries]) is None:
+        return [rebuilt for _, rebuilt in rebuilt_entries]
+    for entry, rebuilt in rebuilt_entries:
         problem = _validate_safe_changes(base_texts, carried + [rebuilt])
         if problem is not None:
             notes.append(_dropped_note(pinned, entry, 'it no longer fits main (%s)' % problem))

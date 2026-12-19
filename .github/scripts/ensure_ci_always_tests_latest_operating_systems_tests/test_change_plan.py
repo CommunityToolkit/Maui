@@ -392,6 +392,30 @@ class FamilyIsolationTests(unittest.TestCase):
         self.assertEqual(plan.safe_changes, [])
         self.assertTrue(any('Dropped' in note for note in plan.notes), plan.notes)
 
+    def test_a_carried_leg_removal_stays_with_the_move_that_goes_with_it(self) -> None:
+        # Arrange
+        move = listed_change('android', 'replace-api-level', '.github/workflows/device-tests.yml', FOUR_KB_PIN, '37.0', '37.2')
+        removal = listed_change('android', 'remove-android-leg', '.github/workflows/device-tests.yml', SIXTEEN_KB_PIN, '37.2', 'removed')
+
+        # Act
+        plan = Night(self, android={'status': 'error', 'error': 'gone'}).plan(open_pull_request([move, removal]))
+
+        # Assert
+        self.assertEqual([(change.kind, change.old, change.new) for change in plan.safe_changes],
+                         [('replace-api-level', '37.0', '37.2'), ('remove-android-leg', '37.2', 'removed')])
+        self.assertNotIn('source:change-validator', keys(plan.source_problems))
+
+    def test_a_carried_leg_removal_without_the_move_that_goes_with_it_is_dropped(self) -> None:
+        # Arrange
+        removal = listed_change('android', 'remove-android-leg', '.github/workflows/device-tests.yml', SIXTEEN_KB_PIN, '37.2', 'removed')
+
+        # Act
+        plan = Night(self, android={'status': 'error', 'error': 'gone'}).plan(open_pull_request([removal]))
+
+        # Assert
+        self.assertEqual(plan.safe_changes, [])
+        self.assertTrue(any('Dropped' in note for note in plan.notes), plan.notes)
+
     def test_a_carried_change_whose_old_value_moved_on_main_is_dropped_with_a_note(self) -> None:
         moved = listed_change('android', 'replace-api-level', '.github/workflows/device-tests.yml', SIXTEEN_KB_PIN,
                               '37.1', '37.3')

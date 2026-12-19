@@ -281,16 +281,16 @@ def _device_tests_problems(path: str, base_text: str, base_lines: List[str], hea
                 continue
             remaining_opcodes = opcodes if not removed_legs else _changed_opcodes(remaining_lines, head_lines)
             problems = _device_tests_opcode_problems(path, remaining_lines, head_lines, remaining_opcodes, base)
-            if not problems:
-                problems = _problems_of_removed_legs(path, removed_legs, head_text) + _problems_after_the_edit(path, head_text)
-                if not problems:
-                    return []
+            if problems:
                 if not removed_legs:
-                    return problems
+                    failure_without_removal = problems
+                continue
+            problems = _problems_of_removed_legs(path, removed_legs, head_text) + _problems_after_the_edit(path, head_text)
+            if not problems:
+                return []
             if not removed_legs:
-                failure_without_removal = problems
-            elif failure_with_removal is None:
-                failure_with_removal = problems
+                return problems
+            failure_with_removal = failure_with_removal or problems
     return failure_with_removal or failure_without_removal or [_problem(path, 1, 'the file before the edit can\'t be read')]
 
 

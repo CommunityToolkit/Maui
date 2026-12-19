@@ -5,7 +5,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import android_levels, markers, runner_labels, xcode_changes
-from .data_types import PULL_REQUEST_CHANGE_KINDS, PinnedVersions, SafeChange, ThingToCheck
+from .data_types import PULL_REQUEST_CHANGE_KINDS, AndroidLeg, PinnedVersions, SafeChange, ThingToCheck
 from .errors import GitHubApiError
 from .line_editor import android_leg_lines
 from .markdown_text import markdown_code
@@ -229,6 +229,11 @@ def parse_android_pin(pin: str) -> Optional[Tuple[str, int]]:
     return target, int(major_text)
 
 
+def _is_a_sixteen_kb_leg_the_four_kb_leg_replaces(other: AndroidLeg, moving_leg: AndroidLeg) -> bool:
+    """The 4 KB leg may move onto the level of the 16 KB leg that the same pull request removes; the validator refuses it without the removal."""
+    return other.target == android_levels.SIXTEEN_KB_TARGET and moving_leg.target == android_levels.FOUR_KB_TARGET
+
+
 def _rebuild_api_level(pinned: PinnedVersions, change: Dict[str, Any], pin: str, old: Optional[str], new: str,
                        inserted_lines: List[str]) -> Optional[SafeChange]:
     parsed = parse_android_pin(pin)
@@ -240,7 +245,8 @@ def _rebuild_api_level(pinned: PinnedVersions, change: Dict[str, Any], pin: str,
         if leg.target == target and leg.level.major == major:
             if leg.level.text != old:
                 return None
-            if any(other is not leg and other.level == new_level for other in pinned.android_legs):
+            if any(other is not leg and other.level == new_level and not _is_a_sixteen_kb_leg_the_four_kb_leg_replaces(other, leg)
+                   for other in pinned.android_legs):
                 return None
             return _carried(change, leg.api_level_line, old, new, [], pin,
                             'Move the Android leg from API %s to %s' % (old, new))
