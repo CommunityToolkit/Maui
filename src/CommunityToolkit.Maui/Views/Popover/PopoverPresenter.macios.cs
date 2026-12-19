@@ -398,7 +398,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		popoverViewController.SetBackgroundColor(color);
 	}
 
-	// The container view holds the chrome, material and arrow that UIKit draws, which the content's own alpha does not reach
+	// On iOS the container view holds the chrome, material and arrow that UIKit draws (AppKit draws them on Mac Catalyst), which the content's own alpha does not reach
 	static void ApplyOpacity(UIPresentationController? presentationController, double opacity)
 	{
 		if (presentationController?.ContainerView is UIView containerView)

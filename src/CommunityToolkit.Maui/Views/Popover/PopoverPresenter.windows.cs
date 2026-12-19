@@ -264,7 +264,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		style.Setters.Add(new WSetter(WFrameworkElement.MaxHeightProperty, windowSize.Height));
 		style.Setters.Add(new WSetter(WControl.PaddingProperty, new WThickness(0)));
 
-		// The presenter draws the theme background, border and shadow, so fading it fades the whole popover, not only the content
+		// The presenter draws the theme background and border, so fading it fades the whole popover, not only the content
 		style.Setters.Add(new WSetter(WUIElement.OpacityProperty, opacity));
 
 		// A popup measures its content with an infinite width, and the default sideways scrolling passes that on, so text would never wrap
