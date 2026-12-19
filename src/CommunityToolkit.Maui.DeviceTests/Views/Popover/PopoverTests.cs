@@ -523,6 +523,31 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		}
 	});
 
+	[Fact]
+	public Task OpacityFadesTheWholePopoverOnceAndFollowsChangesWhileOpen() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		const double tolerance = 0.01;
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 200, HeightRequest = 100, Color = Colors.Blue });
+		popover.BackgroundColor = Colors.Red;
+		popover.Opacity = 0.5;
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
+
+		// Assert
+		await AssertionExtensions.AssertEventually(() => Math.Abs(GetNativePopoverOpacity(getPresenter()) - 0.5) < tolerance, nativeStateTimeout, message: "The native popover was not faded to the Opacity.");
+		Assert.Equal(1, GetContentOpacity(popover), tolerance);
+
+		// Act
+		popover.Opacity = 0.2;
+
+		// Assert
+		await AssertionExtensions.AssertEventually(() => Math.Abs(GetNativePopoverOpacity(getPresenter()) - 0.2) < tolerance, nativeStateTimeout, message: "The native popover did not follow the new Opacity.");
+		Assert.Equal(1, GetContentOpacity(popover), tolerance);
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	});
+
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	static async Task<(WeakReference Popover, WeakReference Content)> ShowAndCloseWithoutKeepingReferencesAsync(View anchor)
 	{

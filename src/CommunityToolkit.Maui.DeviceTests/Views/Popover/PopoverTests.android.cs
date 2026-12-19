@@ -624,6 +624,10 @@ public partial class PopoverTests
 
 	static object? GetNativePopover(PopoverPresenter presenter) => presenter.NativePopupWindow;
 
+	static double GetNativePopoverOpacity(PopoverPresenter presenter) => GetChrome(presenter).Alpha;
+
+	static double GetContentOpacity(Popover popover) => ((popover.Handler?.ContainerView ?? popover.Handler?.PlatformView) as AView)?.Alpha ?? throw new InvalidOperationException("The popover has no native view.");
+
 	static bool IsShown(object nativePopover) => nativePopover is APopupWindow { IsShowing: true };
 
 	static Rect GetNativePopoverBoundsInWindow(PopoverPresenter presenter)

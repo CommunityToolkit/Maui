@@ -143,6 +143,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		try
 		{
 			await WaitForTransitionAsync(completion => presentingViewController.PresentViewController(popoverViewController, true, completion), "presentation");
+			ApplyOpacity(popoverViewController.PresentationController, popover.Opacity);
 		}
 		catch
 		{
@@ -372,6 +373,16 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 	void OnPopoverPropertyChanged(object? sender, PropertyChangedEventArgs e)
 	{
+		if (e.PropertyName == VisualElement.OpacityProperty.PropertyName)
+		{
+			if (sender is Popover fadedPopover && viewController is not null)
+			{
+				ApplyOpacity(viewController.PresentationController, fadedPopover.Opacity);
+			}
+
+			return;
+		}
+
 		if (e.PropertyName != VisualElement.BackgroundColorProperty.PropertyName && e.PropertyName != VisualElement.BackgroundProperty.PropertyName)
 		{
 			return;
@@ -385,6 +396,15 @@ sealed class PopoverPresenter : IPopoverPresenter
 		var color = popover.GetSolidBackgroundColor()?.ToPlatform();
 		presentationController.BackgroundColor = color;
 		popoverViewController.SetBackgroundColor(color);
+	}
+
+	// The container view holds the chrome, material and arrow that UIKit draws, which the content's own alpha does not reach
+	static void ApplyOpacity(UIPresentationController? presentationController, double opacity)
+	{
+		if (presentationController?.ContainerView is UIView containerView)
+		{
+			containerView.Alpha = (nfloat)opacity;
+		}
 	}
 
 	void UpdatePreferredContentSize()
@@ -480,6 +500,17 @@ sealed class PopoverPresenter : IPopoverPresenter
 			if (content is UIView view)
 			{
 				View?.AddSubview(view);
+			}
+		}
+
+		public override void ViewWillAppear(bool animated)
+		{
+			base.ViewWillAppear(animated);
+
+			// Before the first frame, so that a popover with Opacity 0 never flashes
+			if (popoverReference.TryGetTarget(out var popover))
+			{
+				ApplyOpacity(PresentationController, popover.Opacity);
 			}
 		}
 

@@ -19,6 +19,10 @@ public partial class PopoverTests
 
 	static object? GetNativePopover(PopoverPresenter presenter) => presenter.ViewController;
 
+	static double GetNativePopoverOpacity(PopoverPresenter presenter) => presenter.PresentationController?.ContainerView?.Alpha ?? throw new InvalidOperationException("The popover has no container view.");
+
+	static double GetContentOpacity(Popover popover) => ((popover.Handler?.ContainerView ?? popover.Handler?.PlatformView) as UIView)?.Alpha ?? throw new InvalidOperationException("The popover has no native view.");
+
 	static bool IsShown(object nativePopover) => nativePopover is UIViewController { PresentingViewController: not null };
 
 	// On Mac Catalyst the popover is in its own NSPopover window, and UIKit's window conversion doesn't map it into the anchor's window, so only its size is comparable there

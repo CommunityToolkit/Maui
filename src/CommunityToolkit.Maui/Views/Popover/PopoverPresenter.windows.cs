@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using CommunityToolkit.Maui.Core;
 using Microsoft.Maui.Platform;
@@ -40,6 +41,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 	static bool isSubscribedToFocusManagerGotFocus;
 
 	WFlyout? flyout;
+	Popover? shownPopover;
 	WDependencyObject? lastFocusedElement;
 	WFrameworkElement? anchorElement;
 	WXamlRoot? anchorXamlRoot;
@@ -80,11 +82,13 @@ sealed class PopoverPresenter : IPopoverPresenter
 		var anchoredFlyout = new WFlyout
 		{
 			Content = popover.ToPlatform(mauiContext),
-			FlyoutPresenterStyle = CreatePresenterStyle(xamlRoot.Size)
+			FlyoutPresenterStyle = CreatePresenterStyle(xamlRoot.Size, popover.Opacity)
 		};
 
 		var openedOrClosedTaskSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		flyout = anchoredFlyout;
+		shownPopover = popover;
+		popover.PropertyChanged += OnPopoverPropertyChanged;
 		anchorElement = anchorPlatformView;
 		anchorXamlRoot = xamlRoot;
 		windowSizeWhenShown = xamlRoot.Size;
@@ -252,13 +256,16 @@ sealed class PopoverPresenter : IPopoverPresenter
 		return right > left && bottom > top;
 	}
 
-	static WStyle CreatePresenterStyle(WSize windowSize)
+	static WStyle CreatePresenterStyle(WSize windowSize, double opacity)
 	{
 		// The default FlyoutPresenter caps the popover's size and adds padding: the popover sizes to its content, up to the window, and has its own Padding
 		var style = new WStyle(typeof(WFlyoutPresenter));
 		style.Setters.Add(new WSetter(WFrameworkElement.MaxWidthProperty, windowSize.Width));
 		style.Setters.Add(new WSetter(WFrameworkElement.MaxHeightProperty, windowSize.Height));
 		style.Setters.Add(new WSetter(WControl.PaddingProperty, new WThickness(0)));
+
+		// The presenter draws the theme background, border and shadow, so fading it fades the whole popover, not only the content
+		style.Setters.Add(new WSetter(WUIElement.OpacityProperty, opacity));
 
 		// A popup measures its content with an infinite width, and the default sideways scrolling passes that on, so text would never wrap
 		style.Setters.Add(new WSetter(WScrollViewer.HorizontalScrollModeProperty, WScrollMode.Disabled));
@@ -317,8 +324,39 @@ sealed class PopoverPresenter : IPopoverPresenter
 		}
 	}
 
+	void OnPopoverPropertyChanged(object? sender, PropertyChangedEventArgs e)
+	{
+		if (e.PropertyName == VisualElement.OpacityProperty.PropertyName)
+		{
+			UpdatePresenterOpacity();
+		}
+	}
+
+	void UpdatePresenterOpacity()
+	{
+		if (shownPopover is not Popover popover || flyout?.Content is not WFrameworkElement content)
+		{
+			return;
+		}
+
+		for (var current = WVisualTreeHelper.GetParent(content); current is not null; current = WVisualTreeHelper.GetParent(current))
+		{
+			if (current is WFlyoutPresenter presenter)
+			{
+				presenter.Opacity = popover.Opacity;
+				return;
+			}
+		}
+	}
+
 	void ReleaseFlyout()
 	{
+		if (shownPopover is not null)
+		{
+			shownPopover.PropertyChanged -= OnPopoverPropertyChanged;
+			shownPopover = null;
+		}
+
 		if (flyout is WFlyout releasedFlyout)
 		{
 			releasedFlyout.Opened -= OnFlyoutOpened;
@@ -361,7 +399,11 @@ sealed class PopoverPresenter : IPopoverPresenter
 		handleUnavailable();
 	}
 
-	void OnFlyoutOpened(object? sender, object e) => openedOrClosedSource?.TrySetResult();
+	void OnFlyoutOpened(object? sender, object e)
+	{
+		UpdatePresenterOpacity();
+		openedOrClosedSource?.TrySetResult();
+	}
 
 	void OnFlyoutClosing(WFlyoutBase sender, FlyoutBaseClosingEventArgs args)
 	{

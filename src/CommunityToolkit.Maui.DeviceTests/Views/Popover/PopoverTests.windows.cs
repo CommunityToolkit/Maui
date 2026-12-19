@@ -175,6 +175,11 @@ public partial class PopoverTests
 
 	static object? GetNativePopover(PopoverPresenter presenter) => presenter.NativeFlyout;
 
+	static double GetNativePopoverOpacity(PopoverPresenter presenter) =>
+		(presenter.NativeFlyout?.Content is WFrameworkElement content ? FindFlyoutPresenter(content) : null)?.Opacity ?? throw new InvalidOperationException("The flyout has no presenter.");
+
+	static double GetContentOpacity(Popover popover) => ((popover.Handler?.ContainerView ?? popover.Handler?.PlatformView) as WFrameworkElement)?.Opacity ?? throw new InvalidOperationException("The popover has no native view.");
+
 	static bool IsShown(object nativePopover) => nativePopover is WFlyout { IsOpen: true };
 
 	static Rect GetNativePopoverBoundsInWindow(PopoverPresenter presenter)

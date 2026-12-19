@@ -675,3 +675,11 @@ public partial class Popover : IView
 	Paint? IView.Background => Background is not SolidColorBrush && !Brush.IsNullOrEmpty(Background) ? Background : null;
 }
 #endif
+
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+public partial class Popover : IView
+{
+	// The presenter fades the whole native popover, body and arrow included, so .NET MAUI fading the content too would fade it twice
+	double IView.Opacity => 1;
+}
+#endif

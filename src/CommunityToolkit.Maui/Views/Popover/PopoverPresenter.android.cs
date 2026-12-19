@@ -78,6 +78,7 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 			chrome = new PopoverChromeLayout(context, arrowLengthInPixels, (float)context.ToPixels(arrowHalfBase), (float)context.ToPixels(cornerRadius));
 			chrome.AddView(request.Popover.ToPlatform(mauiContext), ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent);
 			chrome.SetColor(GetBackgroundColor(request.Popover, context));
+			chrome.Alpha = (float)request.Popover.Opacity;
 
 			UpdateLayout(isShowing: false);
 			if (CurrentLayout is null)
@@ -336,6 +337,10 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		if (e.PropertyName == VisualElement.BackgroundColorProperty.PropertyName || e.PropertyName == VisualElement.BackgroundProperty.PropertyName)
 		{
 			UpdateChromeColor();
+		}
+		else if (e.PropertyName == VisualElement.OpacityProperty.PropertyName && request is not null && chrome is not null)
+		{
+			chrome.Alpha = (float)request.Popover.Opacity;
 		}
 	}
 
