@@ -37,15 +37,18 @@ class AndroidLeg:
     api_level_line: int
     entry_start: int
     entry_end: int
+    leading_comment_start: int  # the first comment line right above the entry, which describes this leg and goes with it
 
     def to_json(self) -> Dict[str, Any]:
         return {'level': _level_to_json(self.level), 'target': self.target, 'api_level_line': self.api_level_line,
-                'entry_start': self.entry_start, 'entry_end': self.entry_end}
+                'entry_start': self.entry_start, 'entry_end': self.entry_end,
+                'leading_comment_start': self.leading_comment_start}
 
     @classmethod
     def from_json(cls, data: Dict[str, Any]) -> 'AndroidLeg':
         return cls(level=_level_from_json(data['level']), target=data['target'],
-                   api_level_line=data['api_level_line'], entry_start=data['entry_start'], entry_end=data['entry_end'])
+                   api_level_line=data['api_level_line'], entry_start=data['entry_start'], entry_end=data['entry_end'],
+                   leading_comment_start=data['leading_comment_start'])
 
 
 @dataclass
@@ -196,7 +199,8 @@ class RolloutState:
 
 # The bot pushes these. The validator passes a runner label change only for an ubuntu or windows label; an iOS leg insert
 # and a move to a new xcode-NN label exist only inside a change for a person.
-PULL_REQUEST_CHANGE_KINDS = ('set-workload-set-and-xcode', 'replace-api-level', 'insert-android-leg', 'replace-runner-label')
+PULL_REQUEST_CHANGE_KINDS = ('set-workload-set-and-xcode', 'replace-api-level', 'insert-android-leg', 'remove-android-leg',
+                             'replace-runner-label')
 
 
 @dataclass
