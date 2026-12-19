@@ -102,10 +102,19 @@ public class PopoverAnchorTests : BasePopoverTest
 		var popover = CreatePopover(presenter);
 		var unarrangedAnchor = new Button();
 		Window.Page = new ContentPage { Content = unarrangedAnchor };
-		var showTask = popover.ShowAsync(unarrangedAnchor, token: TestContext.Current.CancellationToken);
+		var uiThread = new QueueingSynchronizationContext();
+		Task<IPopoverResult> showTask;
 
 		// Act
-		Window.Page = new ContentPage { Content = new Label() };
+		// The show releases the anchor in a continuation: an app's UI thread runs it after the navigation, but the thread pool can run it
+		// while Window.Page still walks the old page's logical tree, which fails with "Collection was modified"
+		using (new SynchronizationContextScope(uiThread))
+		{
+			showTask = popover.ShowAsync(unarrangedAnchor, token: TestContext.Current.CancellationToken);
+			Window.Page = new ContentPage { Content = new Label() };
+			uiThread.RunQueuedPosts();
+		}
+
 		var exception = await Assert.ThrowsAsync<PopoverAnchorUnavailableException>(() => showTask);
 
 		// Assert
