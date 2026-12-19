@@ -5,6 +5,7 @@ using Android.OS;
 using Android.Views.InputMethods;
 using Android.Widget;
 using AndroidX.Core.View;
+using CommunityToolkit.Maui.Core.Platform;
 using CommunityToolkit.Maui.DeviceTests.Runners;
 using Microsoft.Maui.Dispatching;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
@@ -21,6 +22,7 @@ static class SoftKeyboardHelpers
 	const int pollInterval = 50;
 	const int quietPollsBeforeItIsHidden = 2;
 	const int hideRequestInterval = 500;
+	const int showRequestInterval = 250;
 
 	public static AActivity RunnerActivity => MauiProgramDefaults.DefaultContext as AActivity
 		?? throw new InvalidOperationException("The runner's activity is not available.");
@@ -41,6 +43,27 @@ static class SoftKeyboardHelpers
 	// The window insets (what the toolkit reads) and the visible display frame (what the tests measure) are updated at different moments,
 	// so the keyboard only counts as hidden once both agree.
 	public static bool IsShowing() => InsetsShowKeyboard(DecorView) || VisibleFrame.KeyboardCoversTheBottomOf(DecorView);
+
+	// Android's ShowSoftInput answers false until the input method serves the view, and a view in a window that just opened (a popover) is only served
+	// once that window has the focus, which in a long run can come after the first request. Only the toolkit's own call counts as the result.
+	public static async Task<bool> TryShowAsync(ITextInput input, int timeout = Timeout)
+	{
+		var stopwatch = Stopwatch.StartNew();
+		while (true)
+		{
+			if (await input.ShowKeyboardAsync())
+			{
+				return true;
+			}
+
+			if (stopwatch.ElapsedMilliseconds >= timeout)
+			{
+				return false;
+			}
+
+			await Task.Delay(showRequestInterval);
+		}
+	}
 
 	// MAUI's Focus otherwise posts a keyboard show that can land after the test and break the next test's keyboard-free baseline.
 	public static void KeepFocusFromShowingTheKeyboard(InputView input) =>

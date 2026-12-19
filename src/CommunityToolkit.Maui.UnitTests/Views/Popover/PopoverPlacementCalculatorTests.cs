@@ -1,0 +1,702 @@
+using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.Views;
+using Xunit;
+
+namespace CommunityToolkit.Maui.UnitTests.Views;
+
+public class PopoverPlacementCalculatorTests
+{
+	const double tolerance = 1e-9;
+
+	static readonly PopoverPlacement[] placements = Enum.GetValues<PopoverPlacement>();
+
+	[Fact]
+	public void CalculateUsableBoundsAboveTheKeyboard_GuideWithoutAFrame_KeepsTheUsableBounds()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 375, 667);
+
+		// Act
+		var result = PopoverPlacementCalculator.CalculateUsableBoundsAboveTheKeyboard(usableBounds, Rect.Zero, 0, 0);
+
+		// Assert
+		Assert.Equal(usableBounds, result);
+	}
+
+	[Fact]
+	public void CalculateUsableBoundsAboveTheKeyboard_HiddenKeyboardAsTallAsTheBottomSafeArea_KeepsTheUsableBounds()
+	{
+		// Arrange
+		var usableBounds = new Rect(10, 69, 373, 739);
+
+		// Act
+		var result = PopoverPlacementCalculator.CalculateUsableBoundsAboveTheKeyboard(usableBounds, new Rect(0, 818, 393, 34), 34, 10);
+
+		// Assert
+		Assert.Equal(usableBounds, result);
+	}
+
+	[Fact]
+	public void CalculateUsableBoundsAboveTheKeyboard_DockedKeyboard_EndsTheMarginAboveTheKeyboard()
+	{
+		// Arrange
+		var usableBounds = new Rect(10, 69, 373, 739);
+
+		// Act
+		var result = PopoverPlacementCalculator.CalculateUsableBoundsAboveTheKeyboard(usableBounds, new Rect(0, 516, 393, 336), 34, 10);
+
+		// Assert
+		Assert.Equal(new Rect(10, 69, 373, 437), result);
+	}
+
+	[Fact]
+	public void CalculateLayout_LeadingBesideACenteredAnchorWithAFramelessKeyboardGuide_ChoosesASideThatFits()
+	{
+		// Arrange
+		var windowBounds = new Rect(0, 0, 375, 667);
+		var usableBounds = PopoverPlacementCalculator.CalculateUsableBoundsAboveTheKeyboard(windowBounds, Rect.Zero, 0, 0);
+		var anchorBounds = new Rect(157.5, 313.5, 60, 40);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, new Size(200, 100), usableBounds, PopoverPlacement.Leading, false, new PopoverArrow(13, 20));
+
+		// Assert
+		Assert.True(layout.Side is PopoverSide.Top or PopoverSide.Bottom, $"The side was {layout.Side}.");
+	}
+
+	[Fact]
+	public void CalculateLayout_CopilotGeometry_AnchorBelowUsableArea_StaysInside()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 500);
+		var anchorBounds = new Rect(150, 650, 100, 40);
+		var contentSize = new Size(200, 100);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Top, new Rect(100, 390, 200, 100), 100);
+	}
+
+	[Fact]
+	public void CalculateLayout_CopilotGeometry_NoArrow_StaysInside()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 500);
+		var anchorBounds = new Rect(150, 650, 100, 40);
+		var contentSize = new Size(200, 100);
+		var arrow = new PopoverArrow(0, 0);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Top, new Rect(100, 400, 200, 100), 100);
+	}
+
+	[Fact]
+	public void CalculateLayout_Default_FitsBelow_PlacesBelowCentered()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(150, 100, 100, 40);
+		var contentSize = new Size(200, 100);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Bottom, new Rect(100, 150, 200, 100), 100);
+	}
+
+	[Fact]
+	public void CalculateLayout_Top_FitsAbove_PlacesAbove()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(150, 300, 100, 40);
+		var contentSize = new Size(200, 100);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Top, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Top, new Rect(100, 190, 200, 100), 100);
+	}
+
+	[Fact]
+	public void CalculateLayout_Top_NoRoomAbove_FlipsBelow()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(150, 50, 100, 40);
+		var contentSize = new Size(200, 100);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Top, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Bottom, new Rect(100, 100, 200, 100), 100);
+	}
+
+	[Fact]
+	public void CalculateLayout_Bottom_NoRoomBelow_FlipsAbove()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(150, 700, 100, 40);
+		var contentSize = new Size(200, 100);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Bottom, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Top, new Rect(100, 590, 200, 100), 100);
+	}
+
+	[Fact]
+	public void CalculateLayout_Top_ArrowDoesNotFitAbove_FlipsBelow()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(150, 100, 100, 40);
+		var contentSize = new Size(200, 95);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Top, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Bottom, new Rect(100, 150, 200, 95), 100);
+	}
+
+	[Fact]
+	public void CalculateLayout_Top_NoArrow_FitsAbove()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(150, 100, 100, 40);
+		var contentSize = new Size(200, 95);
+		var arrow = new PopoverArrow(0, 0);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Top, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Top, new Rect(100, 5, 200, 95), 100);
+	}
+
+	[Fact]
+	public void CalculateLayout_AnchorAtLeftEdge_ClampsXAndArrowOffset()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(0, 300, 20, 40);
+		var contentSize = new Size(200, 100);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Bottom, new Rect(0, 350, 200, 100), 20);
+	}
+
+	[Fact]
+	public void CalculateLayout_AnchorAtRightEdge_ClampsXAndArrowOffset()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(380, 300, 20, 40);
+		var contentSize = new Size(200, 100);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Bottom, new Rect(200, 350, 200, 100), 180);
+	}
+
+	[Fact]
+	public void CalculateLayout_Leading_LeftToRight_IsLeft()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(150, 300, 100, 40);
+		var contentSize = new Size(120, 100);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Leading, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Left, new Rect(20, 270, 120, 100), 50);
+	}
+
+	[Fact]
+	public void CalculateLayout_Trailing_LeftToRight_IsRight()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(150, 300, 100, 40);
+		var contentSize = new Size(120, 100);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Trailing, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Right, new Rect(260, 270, 120, 100), 50);
+	}
+
+	[Fact]
+	public void CalculateLayout_Leading_RightToLeft_IsRight()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(150, 300, 100, 40);
+		var contentSize = new Size(120, 100);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Leading, true, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Right, new Rect(260, 270, 120, 100), 50);
+	}
+
+	[Fact]
+	public void CalculateLayout_Trailing_RightToLeft_IsLeft()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(150, 300, 100, 40);
+		var contentSize = new Size(120, 100);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Trailing, true, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Left, new Rect(20, 270, 120, 100), 50);
+	}
+
+	[Fact]
+	public void CalculateLayout_Leading_AtLeftEdge_FlipsToTrailing()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(10, 300, 40, 40);
+		var contentSize = new Size(200, 100);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Leading, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Right, new Rect(60, 270, 200, 100), 50);
+	}
+
+	[Fact]
+	public void CalculateLayout_CompactPhone_TrailingAtRightEdge_FlipsToLeading()
+	{
+		// Arrange
+		var usableBounds = new Rect(10, 50, 370, 700);
+		var anchorBounds = new Rect(330, 300, 60, 40);
+		var contentSize = new Size(200, 100);
+		var arrow = new PopoverArrow(13, 21);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Trailing, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Left, new Rect(117, 270, 200, 100), 50);
+	}
+
+	[Fact]
+	public void CalculateLayout_NarrowWindow_LeadingAtLeftEdge_FallsBackToTop()
+	{
+		// Arrange
+		var usableBounds = new Rect(10, 50, 200, 700);
+		var anchorBounds = new Rect(10, 300, 60, 40);
+		var contentSize = new Size(200, 100);
+		var arrow = new PopoverArrow(13, 21);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Leading, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Top, new Rect(10, 187, 200, 100), 30);
+	}
+
+	[Fact]
+	public void CalculateLayout_Default_VerticalSidesTooShort_UsesLeading()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 500);
+		var anchorBounds = new Rect(150, 380, 100, 40);
+		var contentSize = new Size(120, 400);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Left, new Rect(20, 100, 120, 400), 300);
+	}
+
+	[Fact]
+	public void CalculateLayout_Default_RightToLeft_VerticalSidesTooShort_UsesLeadingOnTheRight()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 500);
+		var anchorBounds = new Rect(150, 380, 100, 40);
+		var contentSize = new Size(120, 400);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, true, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Right, new Rect(260, 100, 120, 400), 300);
+	}
+
+	[Fact]
+	public void CalculateLayout_NoSideFits_ShrinksOnTheSideThatShowsTheMost()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 500);
+		var anchorBounds = new Rect(150, 200, 100, 40);
+		var contentSize = new Size(380, 480);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Bottom, new Rect(10, 250, 380, 250), 190);
+	}
+
+	[Fact]
+	public void CalculateLayout_NoSideFits_TieFollowsPreferenceOrder()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 500);
+		var anchorBounds = new Rect(150, 230, 100, 40);
+		var contentSize = new Size(380, 480);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Bottom, new Rect(10, 280, 380, 220), 190);
+	}
+
+	[Fact]
+	public void CalculateLayout_NoSideFits_HorizontalSideCanWin()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 500);
+		var anchorBounds = new Rect(10, 230, 40, 40);
+		var contentSize = new Size(360, 480);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Right, new Rect(60, 10, 340, 480), 240);
+	}
+
+	[Fact]
+	public void CalculateLayout_ContentWiderThanUsableArea_ShrinksWidth()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(150, 100, 100, 40);
+		var contentSize = new Size(450, 100);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Bottom, new Rect(0, 150, 400, 100), 200);
+	}
+
+	[Fact]
+	public void CalculateLayout_PhoneTallList_Default_KeepsFullWidthBelow()
+	{
+		// Arrange
+		var usableBounds = new Rect(10, 50, 370, 700);
+		var anchorBounds = new Rect(155, 330, 60, 40);
+		var contentSize = new Size(300, 1200);
+		var arrow = new PopoverArrow(13, 21);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Bottom, new Rect(35, 383, 300, 367), 150);
+	}
+
+	[Fact]
+	public void CalculateLayout_PhoneNarrowTallList_Default_UsesTheSideThatShowsMore()
+	{
+		// Arrange
+		var usableBounds = new Rect(10, 50, 370, 700);
+		var anchorBounds = new Rect(155, 330, 60, 40);
+		var contentSize = new Size(100, 1200);
+		var arrow = new PopoverArrow(13, 21);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Left, new Rect(42, 50, 100, 700), 300);
+	}
+
+	[Fact]
+	public void CalculateLayout_AnchorPartlyLeftOfUsableArea_UsesVisiblePart()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(-30, 300, 60, 40);
+		var contentSize = new Size(200, 100);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Bottom, new Rect(0, 350, 200, 100), 20);
+	}
+
+	[Fact]
+	public void CalculateLayout_AnchorPartlyAboveUsableArea_UsesVisiblePart()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(150, -20, 100, 40);
+		var contentSize = new Size(200, 100);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Top, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Bottom, new Rect(100, 30, 200, 100), 100);
+	}
+
+	[Fact]
+	public void CalculateLayout_NarrowContent_CentersTheArrow()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(150, 100, 100, 40);
+		var contentSize = new Size(30, 30);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Bottom, new Rect(185, 150, 30, 30), 15);
+	}
+
+	[Fact]
+	public void CalculateLayout_ZeroSizeContent_StaysInside()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(150, 100, 100, 40);
+		var contentSize = new Size(0, 0);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Bottom, new Rect(200, 150, 0, 0), 0);
+	}
+
+	[Fact]
+	public void CalculateLayoutOnSide_ShrinksInsteadOfChangingSide()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(150, 700, 100, 40);
+		var contentSize = new Size(200, 100);
+		var arrow = new PopoverArrow(10, 20);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(PopoverSide.Bottom, anchorBounds, contentSize, usableBounds, arrow);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Bottom, new Rect(100, 750, 200, 50), 100);
+	}
+
+	[Theory]
+	[MemberData(nameof(GetAnyGeometryCases))]
+	public void CalculateLayout_AnyGeometry_StaysInsideUsableArea(double anchorX, double anchorY, double contentWidth, double contentHeight, PopoverPlacement placement, bool isRightToLeft, double arrowLength, double arrowMinimumOffset)
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 500);
+		var anchorBounds = new Rect(anchorX, anchorY, 40, 40);
+		var contentSize = new Size(contentWidth, contentHeight);
+		var arrow = new PopoverArrow(arrowLength, arrowMinimumOffset);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, placement, isRightToLeft, arrow);
+
+		// Assert
+		AssertStaysInside(layout, usableBounds);
+	}
+
+	[Fact]
+	public void CalculateLayout_SeededRandomGeometries_StayInsideUsableArea()
+	{
+		// Arrange
+		var random = new Random(1234);
+
+		for (var caseNumber = 0; caseNumber < 200; caseNumber++)
+		{
+			var usableBounds = new Rect(random.NextDouble() * 50, random.NextDouble() * 50, 100 + (random.NextDouble() * 400), 100 + (random.NextDouble() * 800));
+			var anchorBounds = new Rect(-100 + (random.NextDouble() * 700), -100 + (random.NextDouble() * 1100), random.NextDouble() * 200, random.NextDouble() * 200);
+			var contentSize = new Size(random.NextDouble() * 700, random.NextDouble() * 1200);
+			var placement = placements[random.Next(placements.Length)];
+			var isRightToLeft = random.NextDouble() < 0.5;
+
+			// Act
+			var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, placement, isRightToLeft, new PopoverArrow(13, 21));
+
+			// Assert
+			AssertStaysInside(layout, usableBounds);
+		}
+	}
+
+	public static TheoryData<double, double, double, double, PopoverPlacement, bool, double, double> GetAnyGeometryCases()
+	{
+		var cases = new TheoryData<double, double, double, double, PopoverPlacement, bool, double, double>();
+		double[] anchorXs = [-100, 0, 150, 380, 500];
+		double[] anchorYs = [-100, 0, 230, 480, 650];
+		Size[] contentSizes = [new Size(30, 30), new Size(200, 100), new Size(450, 900)];
+		(double Length, double MinimumOffset)[] arrows = [(0, 0), (10, 20)];
+
+		foreach (var anchorX in anchorXs)
+		{
+			foreach (var anchorY in anchorYs)
+			{
+				foreach (var contentSize in contentSizes)
+				{
+					foreach (var placement in placements)
+					{
+						foreach (var isRightToLeft in new[] { false, true })
+						{
+							foreach (var (length, minimumOffset) in arrows)
+							{
+								cases.Add(anchorX, anchorY, contentSize.Width, contentSize.Height, placement, isRightToLeft, length, minimumOffset);
+							}
+						}
+					}
+				}
+			}
+		}
+
+		return cases;
+	}
+
+	[Fact]
+	public void CalculateLayoutAtTheNarrowedWidth_SideBesideTheAnchor_UsesTheHeightMeasuredAtTheNarrowedWidth()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(250, 300, 100, 40);
+		var contentSize = new Size(300, 50);
+		var arrow = new PopoverArrow(10, 20);
+		var layoutAtTheFullWidth = PopoverPlacementCalculator.CalculateLayoutOnSide(PopoverSide.Left, anchorBounds, contentSize, usableBounds, arrow);
+		var measuredWidths = new List<double>();
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayoutAtTheNarrowedWidth(layoutAtTheFullWidth, anchorBounds, contentSize, usableBounds, arrow, MeasureWrappingText);
+
+		// Assert
+		Assert.Equal([240d], measuredWidths);
+		AssertLayout(layout, PopoverSide.Left, new Rect(0, 270, 240, 100), 50);
+
+		Size MeasureWrappingText(double width)
+		{
+			measuredWidths.Add(width);
+			return new Size(width, 50 * Math.Ceiling(300 / width));
+		}
+	}
+
+	[Fact]
+	public void CalculateLayoutAtTheNarrowedWidth_ContentThatFits_MeasuresNothingAndKeepsTheLayout()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(250, 300, 100, 40);
+		var contentSize = new Size(200, 50);
+		var arrow = new PopoverArrow(10, 20);
+		var layoutAtTheFullWidth = PopoverPlacementCalculator.CalculateLayoutOnSide(PopoverSide.Left, anchorBounds, contentSize, usableBounds, arrow);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayoutAtTheNarrowedWidth(layoutAtTheFullWidth, anchorBounds, contentSize, usableBounds, arrow, _ => throw new InvalidOperationException("The content fits, so nothing is measured again."));
+
+		// Assert
+		Assert.Equal(layoutAtTheFullWidth, layout);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void CalculateLayoutAtTheNarrowedWidth_VerticalSide_MeasuresNothingAndKeepsTheLayout(bool isTopSide)
+	{
+		// Arrange
+		var side = isTopSide ? PopoverSide.Top : PopoverSide.Bottom;
+		var usableBounds = new Rect(0, 0, 400, 800);
+		var anchorBounds = new Rect(150, 300, 100, 40);
+		var contentSize = new Size(300, 50);
+		var arrow = new PopoverArrow(10, 20);
+		var layoutAtTheFullWidth = PopoverPlacementCalculator.CalculateLayoutOnSide(side, anchorBounds, contentSize, usableBounds, arrow);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayoutAtTheNarrowedWidth(layoutAtTheFullWidth, anchorBounds, contentSize, usableBounds, arrow, _ => throw new InvalidOperationException("A vertical side never narrows the content."));
+
+		// Assert
+		Assert.Equal(layoutAtTheFullWidth, layout);
+	}
+
+	static void AssertStaysInside(PopoverLayout layout, Rect usableBounds)
+	{
+		var bounds = layout.Bounds;
+		var isVertical = layout.Side is PopoverSide.Top or PopoverSide.Bottom;
+		var edge = isVertical ? bounds.Width : bounds.Height;
+
+		Assert.True(bounds.Left >= usableBounds.Left - tolerance, $"Left {bounds.Left} is outside {usableBounds}");
+		Assert.True(bounds.Top >= usableBounds.Top - tolerance, $"Top {bounds.Top} is outside {usableBounds}");
+		Assert.True(bounds.Right <= usableBounds.Right + tolerance, $"Right {bounds.Right} is outside {usableBounds}");
+		Assert.True(bounds.Bottom <= usableBounds.Bottom + tolerance, $"Bottom {bounds.Bottom} is outside {usableBounds}");
+		Assert.True(bounds.Width >= 0 && bounds.Height >= 0);
+		Assert.InRange(layout.ArrowOffset, -tolerance, edge + tolerance);
+	}
+
+	static void AssertLayout(PopoverLayout layout, PopoverSide expectedSide, Rect expectedBounds, double expectedArrowOffset)
+	{
+		Assert.Equal(expectedSide, layout.Side);
+		Assert.Equal(expectedBounds.X, layout.Bounds.X, tolerance);
+		Assert.Equal(expectedBounds.Y, layout.Bounds.Y, tolerance);
+		Assert.Equal(expectedBounds.Width, layout.Bounds.Width, tolerance);
+		Assert.Equal(expectedBounds.Height, layout.Bounds.Height, tolerance);
+		Assert.Equal(expectedArrowOffset, layout.ArrowOffset, tolerance);
+	}
+}
