@@ -875,6 +875,54 @@ class RetirementRejectionTests(unittest.TestCase):
         self.assertNotIn('source:change-validator', keys(plan.source_problems))
 
 
+class SixteenKbMoveUpWithAFourKbImageAtItsLevelTests(unittest.TestCase):
+    """The 4 KB leg waits a night for the 16 KB leg to leave its level, so no two changes depend on each other."""
+
+    FOUR_KB_IMAGES = TODAY_RELEASED_FOUR_KB | {'37.2', '36.2'}
+    SIXTEEN_KB_IMAGES = TODAY_RELEASED_SIXTEEN_KB | {'37.3'}
+
+    def test_a_rejected_sixteen_kb_move_leaves_no_validator_problem_and_keeps_the_other_safe_changes(self) -> None:
+        # Arrange
+        night = Night(self, android=android_json(self.FOUR_KB_IMAGES, self.SIXTEEN_KB_IMAGES))
+        state = copy.deepcopy(NO_PULL_REQUEST)
+        state['rejected'] = [{'pin': SIXTEEN_KB_PIN, 'new': '37.3', 'pull_request': 102}]
+
+        # Act
+        plan = night.plan(state)
+
+        # Assert
+        self.assertNotIn('source:change-validator', keys(plan.source_problems))
+        self.assertEqual(pairs(plan), [('android-leg:google_apis:36', '36.1', '36.2')])
+
+    def test_a_required_check_on_the_level_the_sixteen_kb_leg_leaves_leaves_no_validator_problem(self) -> None:
+        # Arrange
+        rules = branch_rules()
+        rules['required_checks'] = rules['required_checks'] + ['Device Tests / Device Tests (Android API 37.2)']
+        night = Night(self, android=android_json(self.FOUR_KB_IMAGES, self.SIXTEEN_KB_IMAGES), rules=rules)
+
+        # Act
+        plan = night.plan()
+
+        # Assert
+        self.assertNotIn('source:change-validator', keys(plan.source_problems))
+        self.assertEqual(pairs(plan), [('android-leg:google_apis:36', '36.1', '36.2')])
+        self.assertEqual(keys(plan.changes_for_a_person), ['required-check-rename:android-leg:google_apis_ps16k:37:37.3'])
+
+    def test_a_required_check_on_the_level_the_four_kb_leg_stays_on_leaves_no_validator_problem(self) -> None:
+        # Arrange
+        rules = branch_rules()
+        rules['required_checks'] = rules['required_checks'] + ['Device Tests / Device Tests (Android API 37.0)']
+        night = Night(self, android=android_json(self.FOUR_KB_IMAGES, self.SIXTEEN_KB_IMAGES), rules=rules)
+
+        # Act
+        plan = night.plan()
+
+        # Assert
+        self.assertNotIn('source:change-validator', keys(plan.source_problems))
+        self.assertEqual(pairs(plan), [('android-leg:google_apis:36', '36.1', '36.2'),
+                                       (SIXTEEN_KB_PIN, '37.2', '37.3')])
+
+
 class RequiredCheckRoutingTests(unittest.TestCase):
     def rules_requiring_android_37_2(self) -> Dict[str, Any]:
         rules = branch_rules()

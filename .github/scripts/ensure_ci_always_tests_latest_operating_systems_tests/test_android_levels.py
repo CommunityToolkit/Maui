@@ -273,9 +273,30 @@ class WorkedCaseTests(unittest.TestCase):
         plan = plan_with(LEGS_TODAY_AT_FIXTURE_LINES, extra_four_kb=['37.3'], extra_sixteen_kb=['37.4'])
         self.assert_plan(plan, [replacement('37.0', '37.3', 411, FOUR_KB), replacement('37.2', '37.4', 415, SIXTEEN_KB)], [])
 
-    def test_a06_a_newer_sixteen_kb_only_release_lets_the_four_kb_leg_take_the_level_the_sixteen_kb_leg_leaves(self) -> None:
-        plan = plan_with(LEGS_TODAY_AT_FIXTURE_LINES, extra_four_kb=['37.2'], extra_sixteen_kb=['37.3'])
-        self.assert_plan(plan, [replacement('37.0', '37.2', 411, FOUR_KB), replacement('37.2', '37.3', 415, SIXTEEN_KB)], [])
+    def test_a06_a_four_kb_image_at_the_level_a_moving_sixteen_kb_leg_leaves_waits_for_the_next_night(self) -> None:
+        # Arrange
+        legs_with_a_four_kb_image_at_the_sixteen_kb_level = LEGS_TODAY_AT_FIXTURE_LINES
+
+        # Act
+        plan = plan_with(legs_with_a_four_kb_image_at_the_sixteen_kb_level, extra_four_kb=['37.2'], extra_sixteen_kb=['37.3'])
+
+        # Assert
+        self.assert_plan(plan, [replacement('37.2', '37.3', 415, SIXTEEN_KB)], [])
+        self.assertEqual(plan.notes, ['Android 37.2 has a 4 KB image now: the 4 KB leg moves there the night after the 16 KB leg leaves it.'])
+
+    def test_a06_the_night_after_the_sixteen_kb_leg_moved_up_the_four_kb_leg_takes_its_old_level(self) -> None:
+        # Arrange
+        legs_after_the_sixteen_kb_leg_moved = [
+            leg('27', 'default', 387, 388), leg('37.0', FOUR_KB, 411, 412), leg('37.3', SIXTEEN_KB, 415, 417)]
+
+        # Act
+        plan = plan_android_changes(
+            pinned_versions(legs_after_the_sixteen_kb_leg_moved),
+            android_json(TODAY_RELEASED_FOUR_KB | {'37.2'}, TODAY_RELEASED_SIXTEEN_KB | {'37.3'}))
+
+        # Assert
+        self.assert_plan(plan, [replacement('37.0', '37.2', 411, FOUR_KB)], [])
+        self.assertEqual(plan.notes, [])
 
     def test_a06_a_four_kb_image_without_its_platforms_package_changes_nothing_and_says_so(self) -> None:
         plan = plan_android_changes(

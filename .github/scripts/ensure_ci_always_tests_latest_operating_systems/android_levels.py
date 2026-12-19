@@ -220,15 +220,22 @@ class _AndroidPlanner:
 
             retiring_sixteen_kb_leg = self._can_retire_sixteen_kb_leg(
                 four_kb_leg, sixteen_kb_leg, newest_four_kb, newest_sixteen_kb)
-            sixteen_kb_leg_moves_up = (sixteen_kb_leg is not None and not retiring_sixteen_kb_leg
-                                       and self._highest_free_level(SIXTEEN_KB_TARGET, major, sixteen_kb_leg.level) is not None)
-            if retiring_sixteen_kb_leg or sixteen_kb_leg_moves_up:
+            if retiring_sixteen_kb_leg:
                 # The 4 KB leg may take the level the 16 KB leg is leaving, so that level is free for it.
                 self.taken.discard(sixteen_kb_leg.level)
+            four_kb_waits_for_the_sixteen_kb_leg_to_move_up = (
+                not retiring_sixteen_kb_leg and sixteen_kb_leg is not None and newest_four_kb == sixteen_kb_leg.level
+                and self._highest_free_level(SIXTEEN_KB_TARGET, major, sixteen_kb_leg.level) is not None)
 
             if four_kb_leg is not None and newest_four_kb is not None and newest_four_kb > four_kb_leg.level:
                 level = self._highest_free_level(FOUR_KB_TARGET, major, four_kb_leg.level)
-                self._report_collision_when_not_newest(level, newest_four_kb)
+                if four_kb_waits_for_the_sixteen_kb_leg_to_move_up:
+                    # Moving both legs in one night would need two changes that rejection or a required check could split.
+                    self.plan.notes.append(
+                        'Android %s has a 4 KB image now: the 4 KB leg moves there the night after the 16 KB leg leaves it.'
+                        % newest_four_kb.text)
+                else:
+                    self._report_collision_when_not_newest(level, newest_four_kb)
                 if level is not None:
                     self._replace_level(four_kb_leg, level)
             elif four_kb_leg is None and newest_four_kb is not None:
