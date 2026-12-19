@@ -14,7 +14,7 @@ namespace CommunityToolkit.Maui.Views;
 /// A <see cref="Popover"/> uses the native anchored popover of each platform: a popover presentation on iOS and Mac Catalyst, a <c>PopupWindow</c> on Android and a <c>Flyout</c> on Windows.
 /// </para>
 /// <para>
-/// While it is open, the <see cref="Popover"/> is a logical child of its anchor, so it inherits the <see cref="BindableObject.BindingContext"/>, the resources and the styles of the anchor, but not its <see cref="VisualElement.IsEnabled"/>: a disabled anchor, such as a Button whose command is running, doesn't disable the popover.
+/// While it is open, the <see cref="Popover"/> is in the logical tree of its anchor, so it inherits the <see cref="BindableObject.BindingContext"/>, the resources and the styles of the anchor, but not its <see cref="VisualElement.IsEnabled"/> or <see cref="VisualElement.InputTransparent"/>: a disabled anchor, such as a Button whose command is running, doesn't disable the popover.
 /// Do not add a <see cref="Popover"/> to a layout.
 /// </para>
 /// <para>
@@ -32,24 +32,6 @@ public partial class Popover : ContentView
 	static readonly ConditionalWeakTable<Window, Popover> openPopoverByWindow = new();
 
 	Presentation? presentation;
-	bool isEnabledByApp = true;
-
-	/// <inheritdoc/>
-	protected override bool IsEnabledCore
-	{
-		get
-		{
-			// The anchor is the parent only to share its BindingContext, resources and styles: a disabled anchor, such as a Button whose command is running, must not disable the popover.
-			// MAUI keeps the app's own IsEnabled private; base.IsEnabledCore returns it whenever the parent is enabled or absent
-			if (Parent is VisualElement { IsEnabled: false })
-			{
-				return isEnabledByApp;
-			}
-
-			isEnabledByApp = base.IsEnabledCore;
-			return isEnabledByApp;
-		}
-	}
 
 	/// <summary>
 	/// Occurs when the <see cref="Popover"/> has appeared next to its anchor. Not raised when the popover closes before it finishes appearing.
@@ -226,7 +208,8 @@ public partial class Popover : ContentView
 		try
 		{
 			// The anchor gives the popover its BindingContext, resources and styles, as a parent in a layout would
-			anchor.AddLogicalChild(this);
+			anchor.AddLogicalChild(current.LogicalParent);
+			current.LogicalParent.AddLogicalChild(this);
 
 			// Raised once the window and the anchor are taken, inside this try, so a handler that throws or closes the popover leaves nothing taken
 			OnPropertyChanged(nameof(IsOpen));
@@ -244,6 +227,9 @@ public partial class Popover : ContentView
 				// A close, or the destruction of the window, can complete the presentation during the wait or between the anchor's arrange and this continuation
 				if (ReferenceEquals(presentation, current))
 				{
+					// The token can be canceled after the anchor's arrange ends the wait, or by an IsOpen handler, before the popover starts to appear
+					token.ThrowIfCancellationRequested();
+
 					if (mustWaitForFirstArrange)
 					{
 						ThrowIfAnchorUnavailable(anchor, popoverPresenter);
@@ -459,7 +445,8 @@ public partial class Popover : ContentView
 		// The native popover holds the platform view of the content: without disconnecting, the handlers would keep the popover and the anchor alive
 		this.DisconnectHandlers();
 
-		current.Anchor.RemoveLogicalChild(this);
+		current.LogicalParent.RemoveLogicalChild(this);
+		current.Anchor.RemoveLogicalChild(current.LogicalParent);
 
 		// Raised once everything is released, so a handler can show this or another popover in the window again
 		OnPropertyChanged(nameof(IsOpen));
@@ -549,6 +536,15 @@ public partial class Popover : ContentView
 		public object? CloseResult { get; set; }
 
 		public List<VisualElement> WatchedElements { get; } = [];
+
+		public PopoverLogicalParent LogicalParent { get; } = new();
+	}
+
+	// MAUI passes a disabled parent's IsEnabled, and a layout's cascading InputTransparent, to its children: this parent is always enabled and is not a layout.
+	// A VisualElement, because Window and FlowDirection pass only through VisualElements
+	sealed class PopoverLogicalParent : VisualElement
+	{
+		protected override bool IsEnabledCore => true;
 	}
 }
 
