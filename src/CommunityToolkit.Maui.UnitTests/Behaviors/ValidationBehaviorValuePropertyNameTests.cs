@@ -13,82 +13,118 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 	[Fact]
 	public void DefaultValuePropertyName_FollowsEntryText()
 	{
+		// Arrange
 		var entry = new Entry { Text = "first" };
 		var behavior = new ValueCapturingBehavior();
 
-		entry.Behaviors.Add(behavior);
+		// Act
+		RunOnUIThread(() => entry.Behaviors.Add(behavior));
+
+		// Assert
 		Assert.Equal("first", behavior.Value);
 
+		// Act
 		entry.Text = "second";
+
+		// Assert
 		Assert.Equal("second", behavior.Value);
 	}
 
 	[Fact]
 	public void DefaultValuePropertyName_FollowsEditorText()
 	{
+		// Arrange
 		var editor = new Editor { Text = "first" };
 		var behavior = new ValueCapturingBehavior();
 
-		editor.Behaviors.Add(behavior);
+		// Act
+		RunOnUIThread(() => editor.Behaviors.Add(behavior));
 		editor.Text = "second";
 
+		// Assert
 		Assert.Equal("second", behavior.Value);
 	}
 
 	[Fact]
 	public void DefaultValuePropertyName_FollowsSearchBarText()
 	{
+		// Arrange
 		var searchBar = new SearchBar { Text = "first" };
 		var behavior = new ValueCapturingBehavior();
 
-		searchBar.Behaviors.Add(behavior);
+		// Act
+		RunOnUIThread(() => searchBar.Behaviors.Add(behavior));
 		searchBar.Text = "second";
 
+		// Assert
 		Assert.Equal("second", behavior.Value);
 	}
 
 	[Fact]
 	public void ValuePropertyName_FollowsBindablePropertyOfCustomView()
 	{
+		// Arrange
 		var view = new CodeView { Code = "A1" };
 		var behavior = new ValueCapturingBehavior { ValuePropertyName = nameof(CodeView.Code) };
 
-		view.Behaviors.Add(behavior);
+		// Act
+		RunOnUIThread(() => view.Behaviors.Add(behavior));
+
+		// Assert
 		Assert.Equal("A1", behavior.Value);
 
+		// Act
 		view.Code = "B2";
+
+		// Assert
 		Assert.Equal("B2", behavior.Value);
 	}
 
 	[Fact]
 	public void ValuePropertyName_FollowsBindablePropertyDeclaredOnBaseClassOfCustomView()
 	{
+		// Arrange
 		var view = new DerivedCodeView { Code = "A1" };
 		var behavior = new ValueCapturingBehavior { ValuePropertyName = nameof(CodeView.Code) };
 
-		view.Behaviors.Add(behavior);
+		// Act
+		RunOnUIThread(() => view.Behaviors.Add(behavior));
 		view.Code = "B2";
 
+		// Assert
 		Assert.Equal("B2", behavior.Value);
 	}
 
 	[Fact]
 	public void ValuePropertyName_Switched_FollowsNewPropertyOnly()
 	{
+		// Arrange
 		var entry = new Entry { Text = "text", Placeholder = "placeholder" };
 		var behavior = new ValueCapturingBehavior();
-		entry.Behaviors.Add(behavior);
+		RunOnUIThread(() => entry.Behaviors.Add(behavior));
 
+		// Act
 		behavior.ValuePropertyName = nameof(Entry.Placeholder);
+
+		// Assert
 		Assert.Equal("placeholder", behavior.Value);
 
+		// Act
 		entry.Text = "changed text";
+
+		// Assert
 		Assert.Equal("placeholder", behavior.Value);
 
+		// Act
 		entry.Placeholder = "changed placeholder";
+
+		// Assert
 		Assert.Equal("changed placeholder", behavior.Value);
 
+		// Act
 		behavior.ValuePropertyName = nameof(Entry.Text);
+
+		// Assert
 		Assert.Equal("changed text", behavior.Value);
 	}
 
@@ -97,12 +133,15 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 	[InlineData(null)]
 	public void ValuePropertyName_NullOrEmpty_DoesNotThrowAndLeavesValueUnset(string? valuePropertyName)
 	{
+		// Arrange
 		var entry = new Entry { Text = "text" };
 		var behavior = new ObjectValueCapturingBehavior { ValuePropertyName = valuePropertyName };
 
-		entry.Behaviors.Add(behavior);
+		// Act
+		RunOnUIThread(() => entry.Behaviors.Add(behavior));
 		entry.Text = "changed";
 
+		// Assert
 		Assert.Null(behavior.Value);
 	}
 
@@ -128,13 +167,16 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 	[Fact]
 	public void ValuePropertyName_SetToBindablePropertyAfterAttachingWithNullName_Binds()
 	{
+		// Arrange
 		var view = new CodeView { Code = "A1" };
 		var behavior = new ValueCapturingBehavior { ValuePropertyName = null };
-		view.Behaviors.Add(behavior);
+		RunOnUIThread(() => view.Behaviors.Add(behavior));
 
+		// Act
 		behavior.ValuePropertyName = nameof(CodeView.Code);
 		view.Code = "B2";
 
+		// Assert
 		Assert.Equal("B2", behavior.Value);
 	}
 
@@ -144,14 +186,19 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 	[InlineData("Text.Length")]
 	public void ValuePropertyName_ChangedToBadNameWhileAttached_ThrowsAndStopsFollowingOldProperty(string valuePropertyName)
 	{
+		// Arrange
 		var view = new PlainPropertyView { Text = "text", Plain = "plain" };
 		var behavior = new ValueCapturingBehavior();
-		view.Behaviors.Add(behavior);
+		RunOnUIThread(() => view.Behaviors.Add(behavior));
 		Assert.Equal("text", behavior.Value);
 
+		// Act & Assert
 		var exception = Assert.Throws<ArgumentException>(() => behavior.ValuePropertyName = valuePropertyName);
+
+		// Act
 		view.Text = "changed";
 
+		// Assert
 		Assert.Equal(nameof(ValidationBehavior.ValuePropertyName), exception.ParamName);
 		Assert.Equal("text", behavior.Value);
 	}
@@ -176,13 +223,16 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 
 		try
 		{
+			// Arrange
 			new Options().SetShouldSuppressExceptionsInBehaviors(true);
 			var view = new PlainPropertyView { Text = "text", Plain = "plain" };
 			var behavior = new ValueCapturingBehavior { ValuePropertyName = nameof(PlainPropertyView.Plain) };
 
-			view.Behaviors.Add(behavior);
+			// Act
+			RunOnUIThread(() => view.Behaviors.Add(behavior));
 			view.Plain = "changed";
 
+			// Assert
 			Assert.Null(behavior.Value);
 			Assert.Contains(listener.Messages, message => message.Contains(nameof(PlainPropertyView.Plain), StringComparison.Ordinal) && message.Contains(nameof(PlainPropertyView), StringComparison.Ordinal));
 		}
@@ -202,14 +252,17 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 
 		try
 		{
+			// Arrange
 			new Options().SetShouldSuppressExceptionsInBehaviors(true);
 			var view = new PlainPropertyView { Text = "text", Plain = "plain" };
 			var behavior = new ValueCapturingBehavior();
-			view.Behaviors.Add(behavior);
 
+			// Act
+			RunOnUIThread(() => view.Behaviors.Add(behavior));
 			behavior.ValuePropertyName = "DoesNotExist";
 			view.Text = "changed";
 
+			// Assert
 			Assert.Equal("text", behavior.Value);
 			Assert.Contains(listener.Messages, message => message.Contains("DoesNotExist", StringComparison.Ordinal));
 		}
@@ -225,137 +278,210 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 	[InlineData("")]
 	public void NullOrEmptyValuePropertyName_KeepsCompiledBindingOnValueAcrossAttachDetachAndReattach(string? valuePropertyName)
 	{
+		// Arrange
 		var entry = new Entry { Text = "entry text" };
 		var source = new PlainPropertyView { Plain = "first" };
 		var behavior = new ValueCapturingBehavior { ValuePropertyName = valuePropertyName };
 		behavior.SetBinding(ValidationBehavior.ValueProperty, Binding.Create(static (PlainPropertyView view) => view.Plain, BindingMode.OneWay, source: source));
 
-		entry.Behaviors.Add(behavior);
+		// Act
+		RunOnUIThread(() => entry.Behaviors.Add(behavior));
+
+		// Assert
 		Assert.Equal("first", behavior.Value);
+
+		// Act
 		source.Plain = "second";
+
+		// Assert
 		Assert.Equal("second", behavior.Value);
 
+		// Act
 		entry.Behaviors.Remove(behavior);
 		source.Plain = "third";
+
+		// Assert
 		Assert.Equal("third", behavior.Value);
 
-		entry.Behaviors.Add(behavior);
+		// Act
+		RunOnUIThread(() => entry.Behaviors.Add(behavior));
 		source.Plain = "fourth";
+
+		// Assert
 		Assert.Equal("fourth", behavior.Value);
+
+		// Act
 		entry.Text = "ignored";
+
+		// Assert
 		Assert.Equal("fourth", behavior.Value);
 	}
 
 	[Fact]
 	public void ValuePropertyName_SwitchedFromTextToNullToText_KeepsUserBindingOnlyWhileNull()
 	{
+		// Arrange
 		var entry = new Entry { Text = "entry text" };
 		var source = new PlainPropertyView { Plain = "plain" };
 		var behavior = new ValueCapturingBehavior();
-		entry.Behaviors.Add(behavior);
+		RunOnUIThread(() => entry.Behaviors.Add(behavior));
 		Assert.Equal("entry text", behavior.Value);
 
+		// Act
 		behavior.ValuePropertyName = null;
 		entry.Text = "ignored";
+
+		// Assert
 		Assert.Equal("entry text", behavior.Value);
 
+		// Act
 		behavior.SetBinding(ValidationBehavior.ValueProperty, Binding.Create(static (PlainPropertyView view) => view.Plain, BindingMode.OneWay, source: source));
+
+		// Assert
 		Assert.Equal("plain", behavior.Value);
+
+		// Act
 		source.Plain = "changed plain";
+
+		// Assert
 		Assert.Equal("changed plain", behavior.Value);
 
+		// Act
 		behavior.ValuePropertyName = nameof(Entry.Text);
+
+		// Assert
 		Assert.Equal("ignored", behavior.Value);
+
+		// Act
 		entry.Text = "followed again";
+
+		// Assert
 		Assert.Equal("followed again", behavior.Value);
 	}
 
 	[Fact]
 	public void ValuePropertyName_SwitchedFromBindablePropertyToNull_RemovesOnlyTheBindingOfTheBehavior()
 	{
+		// Arrange
 		var entry = new Entry { Text = "text" };
 		var behavior = new ValueCapturingBehavior();
-		entry.Behaviors.Add(behavior);
 
+		// Act
+		RunOnUIThread(() => entry.Behaviors.Add(behavior));
 		behavior.ValuePropertyName = null;
 		entry.Text = "changed";
 
+		// Assert
 		Assert.Equal("text", behavior.Value);
 	}
 
 	[Fact]
 	public void DatePicker_Date_Binds()
 	{
+		// Arrange
 		var datePicker = new DatePicker { Date = new DateTime(2026, 1, 2) };
 		var behavior = new ObjectValueCapturingBehavior { ValuePropertyName = nameof(DatePicker.Date) };
 
-		datePicker.Behaviors.Add(behavior);
+		// Act
+		RunOnUIThread(() => datePicker.Behaviors.Add(behavior));
+
+		// Assert
 		Assert.Equal<object?>(new DateTime(2026, 1, 2), behavior.Value);
 
+		// Act
 		datePicker.Date = new DateTime(2026, 3, 4);
+
+		// Assert
 		Assert.Equal<object?>(new DateTime(2026, 3, 4), behavior.Value);
 	}
 
 	[Fact]
 	public void MultiValidationBehavior_ChildrenWithBindablePropertyNamesAttachWithoutThrowing()
 	{
+		// Arrange
 		var entry = new Entry { Text = "ab" };
 		var child = new TextValidationBehavior { MinimumLength = 1 };
 		var multiBehavior = new MultiValidationBehavior { Children = { child } };
 
-		entry.Behaviors.Add(multiBehavior);
+		// Act
+		RunOnUIThread(() => entry.Behaviors.Add(multiBehavior));
 
+		// Assert
 		Assert.Equal("ab", multiBehavior.Value);
 	}
 
 	[Fact]
-	public async Task Detached_StopsFollowing_AndReattachedFollowsAgain()
+	public void Detached_StopsFollowing_AndReattachedFollowsAgain()
 	{
-		var entry = new Entry { Text = "first" };
-		var behavior = new ValueCapturingBehavior();
+		RunOnUIThread(async () =>
+		{
+			// Arrange
+			var entry = new Entry { Text = "first" };
+			var behavior = new ValueCapturingBehavior();
+			entry.Behaviors.Add(behavior);
 
-		entry.Behaviors.Add(behavior);
-		entry.Behaviors.Remove(behavior);
-		entry.Text = "while detached";
-		Assert.Equal("first", behavior.Value);
+			// Act
+			entry.Behaviors.Remove(behavior);
+			entry.Text = "while detached";
 
-		entry.Behaviors.Add(behavior);
-		await WaitUntil(() => Equals(behavior.Value, "while detached"));
-		Assert.Equal("while detached", behavior.Value);
+			// Assert
+			Assert.Equal("first", behavior.Value);
 
-		entry.Text = "after reattach";
-		Assert.Equal("after reattach", behavior.Value);
+			// Act
+			entry.Behaviors.Add(behavior);
+			await WaitUntil(() => Equals(behavior.Value, "while detached"));
+
+			// Assert
+			Assert.Equal("while detached", behavior.Value);
+
+			// Act
+			entry.Text = "after reattach";
+
+			// Assert
+			Assert.Equal("after reattach", behavior.Value);
+		});
 	}
 
 	[Fact]
-	public async Task Reattached_ToDifferentView_FollowsNewViewOnly()
+	public void Reattached_ToDifferentView_FollowsNewViewOnly()
 	{
-		var firstEntry = new Entry { Text = "first" };
-		var secondEntry = new Entry { Text = "second" };
-		var behavior = new ValueCapturingBehavior();
+		RunOnUIThread(async () =>
+		{
+			// Arrange
+			var firstEntry = new Entry { Text = "first" };
+			var secondEntry = new Entry { Text = "second" };
+			var behavior = new ValueCapturingBehavior();
+			firstEntry.Behaviors.Add(behavior);
+			firstEntry.Behaviors.Remove(behavior);
 
-		firstEntry.Behaviors.Add(behavior);
-		firstEntry.Behaviors.Remove(behavior);
-		secondEntry.Behaviors.Add(behavior);
-		await WaitUntil(() => Equals(behavior.Value, "second"));
+			// Act
+			secondEntry.Behaviors.Add(behavior);
+			await WaitUntil(() => Equals(behavior.Value, "second"));
+			firstEntry.Text = "ignored";
 
-		firstEntry.Text = "ignored";
-		Assert.Equal("second", behavior.Value);
+			// Assert
+			Assert.Equal("second", behavior.Value);
 
-		secondEntry.Text = "changed";
+			// Act
+			secondEntry.Text = "changed";
 
-		Assert.Equal("changed", behavior.Value);
+			// Assert
+			Assert.Equal("changed", behavior.Value);
+		});
 	}
 
 	[Fact]
 	public void OverriddenDefaultValuePropertyName_IsUsed()
 	{
+		// Arrange
 		var view = new CodeView { Code = "A1" };
 		var behavior = new CodeValidationBehavior();
 
-		view.Behaviors.Add(behavior);
+		// Act
+		RunOnUIThread(() => view.Behaviors.Add(behavior));
 		view.Code = "B2";
 
+		// Assert
 		Assert.Equal(nameof(CodeView.Code), behavior.ValuePropertyName);
 		Assert.Equal("B2", behavior.Value);
 	}
@@ -363,15 +489,18 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 	[Fact]
 	public async Task MultiValidationBehavior_FollowsTextAndValidatesChildren()
 	{
+		// Arrange
 		var entry = new Entry { Text = "ab" };
 		var child = new ValueCapturingBehavior();
 		var lengthChild = new TextValidationBehavior { MinimumLength = 3 };
 		var multiBehavior = new MultiValidationBehavior { Children = { child, lengthChild } };
 
-		entry.Behaviors.Add(multiBehavior);
+		// Act
+		RunOnUIThread(() => entry.Behaviors.Add(multiBehavior));
 		entry.Text = "abc";
 		await multiBehavior.ForceValidate(TestContext.Current.CancellationToken);
 
+		// Assert
 		Assert.Equal("abc", multiBehavior.Value);
 		Assert.Equal("abc", child.Value);
 		Assert.True(lengthChild.IsValid);
@@ -388,14 +517,17 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 
 		try
 		{
+			// Arrange
 			CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = new CultureInfo(cultureName);
 
 			var view = new CodeView { Id2 = "I1" };
 			var behavior = new ValueCapturingBehavior { ValuePropertyName = nameof(CodeView.Id2) };
 
-			view.Behaviors.Add(behavior);
+			// Act
+			RunOnUIThread(() => view.Behaviors.Add(behavior));
 			view.Id2 = "ı2";
 
+			// Assert
 			Assert.Equal("ı2", behavior.Value);
 		}
 		finally
@@ -423,37 +555,50 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 	[Fact]
 	public void DefaultValuePropertyName_FollowsLabelText()
 	{
+		// Arrange
 		var label = new Label { Text = "first" };
 		var behavior = new ValueCapturingBehavior();
 
-		label.Behaviors.Add(behavior);
+		// Act
+		RunOnUIThread(() => label.Behaviors.Add(behavior));
 		label.Text = "second";
 
+		// Assert
 		Assert.Equal("second", behavior.Value);
 	}
 
 	[Fact]
 	public void DefaultValuePropertyName_FollowsButtonText()
 	{
+		// Arrange
 		var button = new Button { Text = "first" };
 		var behavior = new ValueCapturingBehavior();
 
-		button.Behaviors.Add(behavior);
+		// Act
+		RunOnUIThread(() => button.Behaviors.Add(behavior));
 		button.Text = "second";
 
+		// Assert
 		Assert.Equal("second", behavior.Value);
 	}
 
 	[Fact]
 	public void ValuePropertyName_FollowsBindablePropertyOfMauiViewThatIsNotText()
 	{
+		// Arrange
 		var checkBox = new CheckBox { IsChecked = false };
 		var behavior = new ObjectValueCapturingBehavior { ValuePropertyName = nameof(CheckBox.IsChecked) };
 
-		checkBox.Behaviors.Add(behavior);
+		// Act
+		RunOnUIThread(() => checkBox.Behaviors.Add(behavior));
+
+		// Assert
 		Assert.Equal<object?>(false, behavior.Value);
 
+		// Act
 		checkBox.IsChecked = true;
+
+		// Assert
 		Assert.Equal<object?>(true, behavior.Value);
 	}
 
@@ -474,17 +619,22 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 
 		try
 		{
+			// Arrange
 			CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = new CultureInfo(cultureName);
 			var checkBox = new CheckBox { IsChecked = true };
 			var behavior = new ObjectValueCapturingBehavior { ValuePropertyName = valuePropertyName };
 
 			if (isBound)
 			{
-				checkBox.Behaviors.Add(behavior);
+				// Act
+				RunOnUIThread(() => checkBox.Behaviors.Add(behavior));
+
+				// Assert
 				Assert.Equal<object?>(true, behavior.Value);
 			}
 			else
 			{
+				// Act & Assert
 				Assert.Throws<ArgumentException>(() => checkBox.Behaviors.Add(behavior));
 				Assert.Null(behavior.Value);
 			}
@@ -530,19 +680,24 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 
 		try
 		{
+			// Arrange
 			CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = new CultureInfo("tr-TR");
 			var entry = new Entry { Text = "3,5" };
 			var behavior = new NumericValidationBehavior { MinimumValue = 3, MaximumValue = 4, MaximumDecimalPlaces = 1 };
 
-			entry.Behaviors.Add(behavior);
+			// Act
+			RunOnUIThread(() => entry.Behaviors.Add(behavior));
 			await behavior.ForceValidate(TestContext.Current.CancellationToken);
 
+			// Assert
 			Assert.Equal("3,5", behavior.Value);
 			Assert.True(behavior.IsValid);
 
+			// Act
 			entry.Text = "35,5";
 			await behavior.ForceValidate(TestContext.Current.CancellationToken);
 
+			// Assert
 			Assert.False(behavior.IsValid);
 		}
 		finally
@@ -560,12 +715,15 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 
 		try
 		{
+			// Arrange
 			var view = new CodeView { Code = "A1" };
 			var behavior = new ValueCapturingBehavior();
 
-			view.Behaviors.Add(behavior);
+			// Act
+			RunOnUIThread(() => view.Behaviors.Add(behavior));
 			view.Code = "B2";
 
+			// Assert
 			Assert.Null(behavior.Value);
 			Assert.Contains(listener.Messages, message => message.Contains(nameof(ValueCapturingBehavior), StringComparison.Ordinal)
 				&& message.Contains(nameof(Entry.Text), StringComparison.Ordinal)
@@ -581,41 +739,58 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 	[Fact]
 	public void Attach_OfPickerWithTextValidationBehaviorAndNoValuePropertyName_DoesNotThrowAndLeavesValueUnbound()
 	{
+		// Arrange
 		var picker = new Picker { ItemsSource = new[] { "a", "b" }, SelectedIndex = 1 };
 		var behavior = new TextValidationBehavior { MinimumLength = 1 };
 
-		picker.Behaviors.Add(behavior);
+		// Act
+		RunOnUIThread(() => picker.Behaviors.Add(behavior));
 
+		// Assert
 		Assert.Null(behavior.Value);
 	}
 
 	[Fact]
 	public void Attach_OfPickerWithValuePropertyNameBoundToViewModelThatArrivesLater_BindsOnceTheNameArrives()
 	{
+		// Arrange
 		var picker = new Picker { ItemsSource = new[] { "a", "b" }, SelectedIndex = 0 };
 		var behavior = new ObjectValueCapturingBehavior();
 		behavior.SetBinding(ValidationBehavior.ValuePropertyNameProperty, new Binding(nameof(NameViewModel.PropName)));
 
-		picker.Behaviors.Add(behavior);
+		// Act
+		RunOnUIThread(() => picker.Behaviors.Add(behavior));
+
+		// Assert
 		Assert.Null(behavior.Value);
 
+		// Act
 		behavior.BindingContext = new NameViewModel { PropName = nameof(Picker.SelectedIndex) };
+
+		// Assert
 		Assert.Equal<object?>(0, behavior.Value);
 
+		// Act
 		picker.SelectedIndex = 1;
+
+		// Assert
 		Assert.Equal<object?>(1, behavior.Value);
 	}
 
 	[Fact]
 	public void ValuePropertyName_BoundNameThatArrivesInvalid_ThrowsAtThatChange()
 	{
+		// Arrange
 		var picker = new Picker();
 		var behavior = new ObjectValueCapturingBehavior();
 		behavior.SetBinding(ValidationBehavior.ValuePropertyNameProperty, new Binding(nameof(NameViewModel.PropName)));
-		picker.Behaviors.Add(behavior);
 
+		RunOnUIThread(() => picker.Behaviors.Add(behavior));
+
+		// Act & Assert
 		var exception = Assert.Throws<ArgumentException>(() => behavior.BindingContext = new NameViewModel { PropName = "DoesNotExist" });
 
+		// Assert
 		Assert.Equal(nameof(ValidationBehavior.ValuePropertyName), exception.ParamName);
 	}
 
@@ -628,14 +803,17 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 
 		try
 		{
+			// Arrange
 			new Options().SetShouldSuppressExceptionsInBehaviors(true);
 			var picker = new Picker();
 			var behavior = new ObjectValueCapturingBehavior();
 			behavior.SetBinding(ValidationBehavior.ValuePropertyNameProperty, new Binding(nameof(NameViewModel.PropName)));
-			picker.Behaviors.Add(behavior);
 
+			// Act
+			RunOnUIThread(() => picker.Behaviors.Add(behavior));
 			behavior.BindingContext = new NameViewModel { PropName = "DoesNotExist" };
 
+			// Assert
 			Assert.Null(behavior.Value);
 			Assert.Contains(listener.Messages, message => message.Contains("DoesNotExist", StringComparison.Ordinal));
 		}
@@ -665,12 +843,15 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 
 		try
 		{
+			// Arrange
 			var picker = new Picker();
 			var behavior = new ObjectValueCapturingBehavior { ValuePropertyName = nameof(Picker.Title) };
 			behavior.ValuePropertyName = nameof(Entry.Text);
 
-			picker.Behaviors.Add(behavior);
+			// Act
+			RunOnUIThread(() => picker.Behaviors.Add(behavior));
 
+			// Assert
 			Assert.Null(behavior.Value);
 			Assert.Contains(listener.Messages, message => message.Contains("has its default", StringComparison.Ordinal));
 		}
@@ -688,16 +869,19 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 
 		try
 		{
+			// Arrange
 			var picker = new Picker { ItemsSource = new[] { "a", "b" }, SelectedIndex = 0 };
 			var behavior = new ObjectValueCapturingBehavior();
 			behavior.SetBinding(ValidationBehavior.ValuePropertyNameProperty, new Binding(nameof(NameViewModel.PropName)));
-			picker.Behaviors.Add(behavior);
+			RunOnUIThread(() => picker.Behaviors.Add(behavior));
 			behavior.BindingContext = new NameViewModel { PropName = nameof(Picker.SelectedIndex) };
 			Assert.Equal<object?>(0, behavior.Value);
 
+			// Act
 			behavior.BindingContext = null;
 			picker.SelectedIndex = 1;
 
+			// Assert
 			Assert.Equal(nameof(Entry.Text), behavior.ValuePropertyName);
 			Assert.NotEqual<object?>(1, behavior.Value);
 			Assert.Contains(listener.Messages, message => message.Contains("has its default", StringComparison.Ordinal));
@@ -716,13 +900,16 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 
 		try
 		{
+			// Arrange
 			var picker = new Picker { ItemsSource = new[] { "a", "b" }, SelectedIndex = 0 };
 			var behavior = new ObjectValueCapturingBehavior { ValuePropertyName = nameof(Picker.SelectedIndex) };
-			picker.Behaviors.Add(behavior);
 
+			// Act
+			RunOnUIThread(() => picker.Behaviors.Add(behavior));
 			behavior.ClearValue(ValidationBehavior.ValuePropertyNameProperty);
 			picker.SelectedIndex = 1;
 
+			// Assert
 			Assert.Equal(nameof(Entry.Text), behavior.ValuePropertyName);
 			Assert.NotEqual<object?>(1, behavior.Value);
 			Assert.Contains(listener.Messages, message => message.Contains("has its default", StringComparison.Ordinal));
@@ -773,11 +960,14 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 
 		try
 		{
+			// Arrange
 			CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = new CultureInfo(cultureName);
 			var behavior = new IsCheckedDefaultBehavior { ValuePropertyName = nameof(CheckBox.IsChecked) };
 
-			new Entry().Behaviors.Add(behavior);
+			// Act
+			RunOnUIThread(() => new Entry().Behaviors.Add(behavior));
 
+			// Assert
 			Assert.Contains(listener.Messages, message => message.Contains("has its default", StringComparison.Ordinal));
 		}
 		finally
@@ -791,11 +981,14 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 	[Fact]
 	public void Attach_OfSubclassWhoseDefaultValuePropertyNameIsClrProperty_TracesWarningAndLeavesValueUnbound()
 	{
+		// Arrange
 		var view = new PlainPropertyView { Plain = "plain" };
 		var behavior = new PlainValidationBehavior();
 
-		view.Behaviors.Add(behavior);
+		// Act
+		RunOnUIThread(() => view.Behaviors.Add(behavior));
 
+		// Assert
 		Assert.Null(behavior.Value);
 	}
 

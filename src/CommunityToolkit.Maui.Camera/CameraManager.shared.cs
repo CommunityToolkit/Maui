@@ -243,7 +243,7 @@ sealed partial class CameraManager(
 	/// <summary>
 	/// Disconnects from the camera, at the platform-specific level.
 	/// </summary>
-	private partial void PlatformDisconnect();
+	private static partial void PlatformDisconnect();
 
 	/// <summary>
 	/// Stops the preview from the camera, at the platform-specific level.
@@ -289,7 +289,7 @@ sealed partial class CameraManager(
 	// The stop can also make the platform fail the operation (on Windows it releases the MediaCapture that the operation still uses): the caller
 	// gets the OperationCanceledException of a cancelled operation all the same. The exception of a cancellation of the caller's own token keeps
 	// its type and names that token instead of the linked token, as when the platform observed that token itself
-	async Task RunUntilStopped(Func<CancellationToken, Task> operation, CancellationToken stopCameraPreviewToken, CancellationToken token)
+	static async Task RunUntilStopped(Func<CancellationToken, Task> operation, CancellationToken stopCameraPreviewToken, CancellationToken token)
 	{
 		using var operationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token, stopCameraPreviewToken);
 
