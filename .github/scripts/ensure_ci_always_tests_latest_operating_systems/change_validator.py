@@ -11,16 +11,20 @@ from typing import Dict, List, Optional, Tuple
 
 from .errors import PinnedVersionsFormatError
 from .markers import PIN_FILES
-from .pinned_versions import (ANDROID_RUNTIME_JOB, DEVICE_TESTS_FILE, MOVABLE_RUNS_ON_LINE, REQUIRED_DEVICE_TESTS_JOB,
-                              SHARED_ENV_FILE, SIXTEEN_KB_TARGET, XCODE_VERSION_KEYS, is_a_newer_label_of_the_same_family,
+from .pinned_versions import (ANDROID_RUNTIME_JOB, DEVICE_TESTS_FILE, LIBRARY_BUILD, MOVABLE_RUNS_ON_LINE, REQUIRED_DEVICE_TESTS_JOB,
+                              SHARED_ENV_FILE, SIXTEEN_KB_TARGET, WORKLOAD_SET_KEYS, XCODE_VERSION_KEYS, is_a_newer_label_of_the_same_family,
                               parse_ubuntu_or_windows_label, read_android_legs, read_coverage_levels, read_movable_runs_on_lines,
                               split_into_lines)
-from .version_numbers import parse_android_level
+from .version_numbers import (GA_WORKLOAD_SET_PATTERN, feature_band, major_minor, numeric_key, parse_android_level,
+                              parse_workload_set_band)
 
 # A busy night's Android and Xcode edits plus one block per moved runs-on line; every block is still checked on its own.
 MAX_CHANGED_BLOCKS = 16
 
-_XCODE_VERSION_LINE = re.compile(r'^(%s)=\d+\.\d+$' % '|'.join(XCODE_VERSION_KEYS), re.ASCII)
+_XCODE_VERSION_LINE = re.compile(r'^(%s)=[0-9]+\.[0-9]+$' % '|'.join(XCODE_VERSION_KEYS), re.ASCII)
+_WORKLOAD_SET_LINE = re.compile(r'^(%s)=(%s)$' % ('|'.join(WORKLOAD_SET_KEYS), GA_WORKLOAD_SET_PATTERN), re.ASCII)
+_ENV_LINE = re.compile(r'^([A-Za-z0-9_]+)=(.*)$', re.ASCII)
+_SHARED_ENV_EDIT_RULE = 'only a workload set or Xcode value may change in shared.env'
 _API_LEVEL_LINE = re.compile(r"^(\s+(?:-\s+)?)api-level: '(\d+(?:\.\d+)?)'$", re.ASCII)
 _NEW_LEG_LEVEL_LINE = re.compile(r"^(\s+-\s+)api-level: '\d+(?:\.\d+)?'$", re.ASCII)
 _NEW_LEG_TARGET_LINE = re.compile(r'^( +)target: %s$' % SIXTEEN_KB_TARGET, re.ASCII)
@@ -74,14 +78,55 @@ def _changed_opcodes(base_lines: List[str], head_lines: List[str]) -> List[Tuple
     return [opcode for opcode in matcher.get_opcodes() if opcode[0] != 'equal']
 
 
-def _shared_env_pair_problem(base_line: str, head_line: str) -> Optional[str]:
-    base_match = _XCODE_VERSION_LINE.match(base_line)
-    head_match = _XCODE_VERSION_LINE.match(head_line)
-    if base_match is None or head_match is None:
-        return 'only the two Xcode version values (as X.Y) may change in shared.env'
-    if base_match.group(1) != head_match.group(1):
-        return 'the line changed to another key'
-    return None
+def _find_shared_env_line_problem(base_line: str, head_line: str) -> Optional[str]:
+    """Both sides must hold the same key; a preview set value on either side is a person's change."""
+    for pattern in (_XCODE_VERSION_LINE, _WORKLOAD_SET_LINE):
+        base_match = pattern.match(base_line)
+        head_match = pattern.match(head_line)
+        if base_match is not None and head_match is not None:
+            return None if base_match.group(1) == head_match.group(1) else 'the line changed to another key'
+    if any(_is_preview_workload_set_line(line) for line in (base_line, head_line)):
+        return '%s (a preview workload set is never changed by the bot)' % _SHARED_ENV_EDIT_RULE
+    return '%s (a workload set is like 11.0.100 or 11.0.101.1; an Xcode is X.Y)' % _SHARED_ENV_EDIT_RULE
+
+
+def _is_preview_workload_set_line(line: str) -> bool:
+    key, _, value = line.partition('=')
+    return key in WORKLOAD_SET_KEYS and ('-preview.' in value or '-rc.' in value)
+
+
+def _read_env_values(text: str) -> Dict[str, str]:
+    values: Dict[str, str] = {}
+    for line in split_into_lines(text):
+        match = _ENV_LINE.match(line)
+        if match is not None and match.group(1) not in values:
+            values[match.group(1)] = match.group(2)
+    return values
+
+
+def _find_workload_set_rule_problems(path: str, base_text: str, head_text: str, line_of_key: Dict[str, int]) -> List[str]:
+    """The rules that need both files: a set only rises, stays in its .NET major.minor, and the library's stays in its SDK band."""
+    base_values = _read_env_values(base_text)
+    head_values = _read_env_values(head_text)
+    problems = []
+    for key in WORKLOAD_SET_KEYS:
+        if key not in line_of_key:
+            continue
+        old, new = base_values[key], head_values[key]
+        if numeric_key(new) <= numeric_key(old):
+            problems.append(_problem(path, line_of_key[key], 'a workload set may only rise (%s to %s)' % (old, new)))
+        elif major_minor(new) != major_minor(old):
+            problems.append(_problem(path, line_of_key[key], 'a workload set may not move to another .NET major.minor (%s to %s); '
+                                                             'that is a person\'s change' % (old, new)))
+    library_key = LIBRARY_BUILD.workload_set_key
+    if library_key in line_of_key:
+        try:
+            toolkit_band = feature_band(head_values['TOOLKIT_NET_VERSION'])
+        except (KeyError, ValueError):
+            toolkit_band = None
+        if toolkit_band is None or parse_workload_set_band(head_values[library_key]) != toolkit_band:
+            problems.append(_problem(path, line_of_key[library_key], 'the library workload set must stay in the SDK band of TOOLKIT_NET_VERSION'))
+    return problems
 
 
 def _find_runner_label_move_problem(base_line: str, head_line: str) -> Optional[str]:
@@ -239,15 +284,23 @@ def validate_file_change(path: str, base_text: str, head_text: str) -> List[str]
         return problems if problems else _problems_after_the_edit(path, head_text)
 
     problems = []
+    changed_set_lines: Dict[str, int] = {}
     for tag, base_start, base_end, head_start, head_end in opcodes:
         if path == SHARED_ENV_FILE and tag == 'replace' and base_end - base_start == head_end - head_start:
             for offset in range(base_end - base_start):
-                reason = _shared_env_pair_problem(base_lines[base_start + offset], head_lines[head_start + offset])
+                reason = _find_shared_env_line_problem(base_lines[base_start + offset], head_lines[head_start + offset])
                 if reason is not None:
                     problems.append(_problem(path, base_start + offset + 1, reason))
+                    continue
+                set_match = _WORKLOAD_SET_LINE.match(head_lines[head_start + offset])
+                if set_match is not None:
+                    changed_set_lines[set_match.group(1)] = base_start + offset + 1
         else:
-            reason = 'a person must make this edit' if path != SHARED_ENV_FILE else 'only a one-line replacement of an Xcode version is allowed'
+            reason = 'a person must make this edit' if path != SHARED_ENV_FILE else (
+                'only a one-line replacement of a workload set or Xcode value is allowed')
             problems.append(_problem(path, base_start + 1, reason))
+    if path == SHARED_ENV_FILE and not problems:
+        problems.extend(_find_workload_set_rule_problems(path, base_text, head_text, changed_set_lines))
     return problems
 
 

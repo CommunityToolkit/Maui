@@ -11,7 +11,7 @@ from ensure_ci_always_tests_latest_operating_systems.runner_labels import make_r
 
 from .test_pinned_versions import replaced_once
 from .test_line_editor import (api_level_change, change, insert_android_leg, label_changes, pinned, repo_texts,
-                               xcode_change)
+                               library_pair_change, sample_pair_change)
 
 SHARED_ENV, DEVICE_TESTS, DOTNET_BUILD = PIN_FILES
 
@@ -39,9 +39,31 @@ class AcceptedEditsTests(unittest.TestCase):
         for path in PIN_FILES:
             self.assertEqual(problems_after([], path), [])
 
-    def test_both_xcode_versions(self) -> None:
-        changes = [xcode_change('CommunityToolkitLibrary_Xcode_Version', 18), xcode_change('CommunityToolkitSample_Xcode_Version', 21)]
-        self.assertEqual(problems_after(changes, SHARED_ENV), [])
+    def test_both_pair_changes(self) -> None:
+        # Arrange
+        changes = [library_pair_change(), sample_pair_change()]
+
+        # Act
+        problems = problems_after(changes, SHARED_ENV)
+
+        # Assert
+        self.assertEqual(problems, [])
+
+    def test_a_sample_move_to_the_next_sdk_band(self) -> None:
+        # Act
+        problems = problems_after([sample_pair_change('11.0.200 with Xcode 27.3')], SHARED_ENV)
+
+        # Assert
+        self.assertEqual(problems, [])
+
+    def test_a_set_that_moves_while_the_xcode_stays_or_the_xcode_goes_down(self) -> None:
+        for new in ['11.0.101.2 with Xcode 27.2', '11.0.101.2 with Xcode 27.1']:
+            with self.subTest(new):
+                # Act
+                problems = problems_after([sample_pair_change(new)], SHARED_ENV)
+
+                # Assert
+                self.assertEqual(problems, [])
 
     def test_a_level_that_rises(self) -> None:
         self.assertEqual(problems_after([api_level_change('36.1', '36.2', 406)], DEVICE_TESTS), [])
@@ -73,7 +95,7 @@ class AcceptedEditsTests(unittest.TestCase):
 
     def test_every_editor_output_with_many_changes_passes_the_whole_set_check(self) -> None:
         texts = repo_texts()
-        changes = [xcode_change('CommunityToolkitSample_Xcode_Version', 21), api_level_change('36.1', '36.2', 406),
+        changes = [sample_pair_change(), api_level_change('36.1', '36.2', 406),
                    insert_android_leg('38.0', 'google_apis', 417)]
         self.assertEqual(validator.validate_changes(texts, editor.apply_changes_to_texts(texts, changes)), [])
 
@@ -91,8 +113,8 @@ class AcceptedEditsTests(unittest.TestCase):
 
     def test_a_busy_night_of_fourteen_blocks_stays_under_the_cap_of_sixteen(self) -> None:
         texts = repo_texts()
-        changes = runner_moves() + [xcode_change('CommunityToolkitLibrary_Xcode_Version', 18),
-                                    xcode_change('CommunityToolkitSample_Xcode_Version', 21),
+        changes = runner_moves() + [library_pair_change(),
+                                    sample_pair_change(),
                                     api_level_change('27', '27.1', 387), api_level_change('28', '28.1', 396),
                                     api_level_change('29', '29.1', 398), api_level_change('32', '32.1', 401),
                                     api_level_change('34', '34.1', 403), api_level_change('36.1', '36.2', 406),
@@ -151,6 +173,101 @@ class RejectedEditsTests(unittest.TestCase):
     def test_another_shared_env_key(self) -> None:
         edited = replaced_once(repo_texts()[SHARED_ENV], 'TOOLKIT_NET_VERSION=11.0.100', 'TOOLKIT_NET_VERSION=11.0.101')
         self.assert_rejected(problems_of_edited_text(SHARED_ENV, edited), 'Xcode')
+
+    def test_a_workload_set_that_does_not_rise(self) -> None:
+        for edited_value in ['11.0.101', '11.0.100']:
+            with self.subTest(edited_value):
+                # Arrange
+                edited = replaced_once(repo_texts()[SHARED_ENV], 'CommunityToolkitSample_WorkloadSet_Version=11.0.101.1',
+                                       'CommunityToolkitSample_WorkloadSet_Version=' + edited_value)
+
+                # Act
+                problems = problems_of_edited_text(SHARED_ENV, edited)
+
+                # Assert
+                self.assert_rejected(problems, 'may only rise')
+
+    def test_a_workload_set_of_another_dotnet_major_or_minor(self) -> None:
+        for edited_value in ['12.0.100', '11.1.200']:
+            with self.subTest(edited_value):
+                # Arrange
+                edited = replaced_once(repo_texts()[SHARED_ENV], 'CommunityToolkitSample_WorkloadSet_Version=11.0.101.1',
+                                       'CommunityToolkitSample_WorkloadSet_Version=' + edited_value)
+
+                # Act
+                problems = problems_of_edited_text(SHARED_ENV, edited)
+
+                # Assert
+                self.assert_rejected(problems, 'major.minor')
+
+    def test_a_library_set_outside_the_sdk_band_of_toolkit_net_version(self) -> None:
+        # Arrange
+        edited = replaced_once(repo_texts()[SHARED_ENV], 'CommunityToolkitLibrary_WorkloadSet_Version=11.0.100',
+                               'CommunityToolkitLibrary_WorkloadSet_Version=11.0.200')
+
+        # Act
+        problems = problems_of_edited_text(SHARED_ENV, edited)
+
+        # Assert
+        self.assert_rejected(problems, 'SDK band')
+
+    def test_an_edit_of_toolkit_net_version_together_with_a_pair(self) -> None:
+        # Arrange
+        edited = replaced_once(repo_texts()[SHARED_ENV], 'TOOLKIT_NET_VERSION=11.0.100', 'TOOLKIT_NET_VERSION=11.0.200')
+        edited = replaced_once(edited, 'CommunityToolkitLibrary_WorkloadSet_Version=11.0.100', 'CommunityToolkitLibrary_WorkloadSet_Version=11.0.200')
+
+        # Act
+        problems = problems_of_edited_text(SHARED_ENV, edited)
+
+        # Assert
+        self.assert_rejected(problems, 'only a workload set or Xcode value')
+
+    def test_a_change_to_or_from_a_preview_workload_set(self) -> None:
+        # Arrange
+        base = replaced_once(repo_texts()[SHARED_ENV], 'CommunityToolkitSample_WorkloadSet_Version=11.0.101.1',
+                             'CommunityToolkitSample_WorkloadSet_Version=11.0.101-preview.1.25555.1')
+        ga = repo_texts()[SHARED_ENV]
+        for name, before, after in [('to a preview', ga, base), ('from a preview', base, ga)]:
+            with self.subTest(name):
+                # Act
+                problems = validator.validate_file_change(SHARED_ENV, before, after)
+
+                # Assert
+                self.assert_rejected(problems, 'a preview workload set is never changed')
+
+    def test_a_refused_edit_of_another_line_does_not_talk_about_previews(self) -> None:
+        # Arrange
+        before = repo_texts()[SHARED_ENV]
+        after = replaced_once(before, 'TOOLKIT_NET_VERSION=', 'TOOLKIT_NET_VERSION=9')
+
+        # Act
+        problems = validator.validate_file_change(SHARED_ENV, before, after)
+
+        # Assert
+        self.assert_rejected(problems, 'only a workload set or Xcode value may change in shared.env (a workload set is like 11.0.100 or 11.0.101.1; an Xcode is X.Y)')
+        self.assertFalse(any('preview' in problem for problem in problems), problems)
+
+    def test_a_workload_set_value_with_a_non_ascii_digit(self) -> None:
+        # Arrange
+        edited = replaced_once(repo_texts()[SHARED_ENV], 'CommunityToolkitSample_WorkloadSet_Version=11.0.101.1',
+                               'CommunityToolkitSample_WorkloadSet_Version=11.0.101.\u0662')
+
+        # Act
+        problems = problems_of_edited_text(SHARED_ENV, edited)
+
+        # Assert
+        self.assert_rejected(problems, 'only a workload set or Xcode value')
+
+    def test_a_set_value_moved_to_the_other_set_key(self) -> None:
+        # Arrange
+        edited = replaced_once(repo_texts()[SHARED_ENV], 'CommunityToolkitSample_WorkloadSet_Version=11.0.101.1',
+                               'CommunityToolkitLibrary_WorkloadSet_Version=11.0.101.2')
+
+        # Act
+        problems = problems_of_edited_text(SHARED_ENV, edited)
+
+        # Assert
+        self.assert_rejected(problems, 'another key')
 
     def test_an_xcode_value_that_is_not_major_minor(self) -> None:
         edited = replaced_once(repo_texts()[SHARED_ENV], 'CommunityToolkitSample_Xcode_Version=27.2',
@@ -263,7 +380,7 @@ class RejectedEditsTests(unittest.TestCase):
 
     def test_blocks_are_counted_across_files(self) -> None:
         texts = repo_texts()
-        changes = [xcode_change('CommunityToolkitLibrary_Xcode_Version', 18), xcode_change('CommunityToolkitSample_Xcode_Version', 21),
+        changes = [library_pair_change(), sample_pair_change(),
                    api_level_change('27', '27.1', 387), api_level_change('28', '28.1', 396), api_level_change('36.1', '36.2', 406)]
         head = editor.apply_changes_to_texts(texts, changes)
         self.assertEqual(validator.validate_changes(texts, head), [])

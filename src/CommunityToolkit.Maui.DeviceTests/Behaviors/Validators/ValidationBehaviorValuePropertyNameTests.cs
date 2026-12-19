@@ -362,7 +362,7 @@ public sealed class ValidationBehaviorValuePropertyNameTests : CommunityToolkitH
 		}
 	}
 
-	async Task AssertValueEventually(ValidationBehavior behavior, object? expected)
+	static async Task AssertValueEventually(ValidationBehavior behavior, object? expected)
 	{
 		await Wait(() => Equals(behavior.Value, expected), timeout: 3000);
 		Assert.Equal(expected, behavior.Value);

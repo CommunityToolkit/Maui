@@ -730,7 +730,7 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 
 	// Its own method, so that no local of the test keeps the popped page or its MediaElement alive while the garbage collector runs.
 	[MethodImpl(MethodImplOptions.NoInlining)]
-	async Task<WeakReference[]> PushPlayAndPopMediaPageAsync(NavigationPage navigation)
+	static async Task<WeakReference[]> PushPlayAndPopMediaPageAsync(NavigationPage navigation)
 	{
 		var mediaElement = CreateMediaElement();
 		var mediaPage = new ContentPage { Content = new VerticalStackLayout { mediaElement } };

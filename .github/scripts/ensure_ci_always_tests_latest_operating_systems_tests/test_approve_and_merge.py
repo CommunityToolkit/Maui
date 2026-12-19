@@ -32,11 +32,12 @@ SHA_PINNED_TEXT = {path: fixture('repo/' + os.path.basename(path)).decode('utf-8
 SHARED_ENV = '.github/workflows/shared.env'
 
 
-def xcode_change(base_text: str, new: str = '27.3') -> SafeChange:
+def workload_set_and_xcode_change(base_text: str, new: str = '11.0.100.1 with Xcode 27.3') -> SafeChange:
     line = next(number for number, text in enumerate(base_text.split('\n'), 1)
-                if text == 'CommunityToolkitLibrary_Xcode_Version=27.2')
-    return SafeChange(family='xcode', kind='set-xcode-version', file=SHARED_ENV, line=line, old='27.2', new=new,
-                      inserted_lines=[], pin='env:CommunityToolkitLibrary_Xcode_Version', description='', source='')
+                if text == 'CommunityToolkitLibrary_WorkloadSet_Version=11.0.100')
+    return SafeChange(family='xcode', kind='set-workload-set-and-xcode', file=SHARED_ENV, line=line,
+                      old='11.0.100 with Xcode 27.2', new=new, inserted_lines=[],
+                      pin='env:CommunityToolkitLibrary_WorkloadSet_Version', description='', source='')
 
 
 def encoded(text: str) -> Dict[str, str]:
@@ -56,9 +57,9 @@ def graphql_facts(merge_state: str = 'BLOCKED', enabled_at: Optional[str] = None
 class Scenario:
     """A pull request that passes every check; a test changes one thing and watches the refusal."""
 
-    def __init__(self, change_new: str = '27.3') -> None:
+    def __init__(self, change_new: str = '11.0.100.1 with Xcode 27.3') -> None:
         self.base_texts = dict(SHA_PINNED_TEXT)
-        self.change = xcode_change(self.base_texts[SHARED_ENV], change_new)
+        self.change = workload_set_and_xcode_change(self.base_texts[SHARED_ENV], change_new)
         self.plan = {'safe_changes': [self.change.to_json()]}
         self.head_texts = dict(self.base_texts)
         self.head_texts[SHARED_ENV] = apply_changes(self.base_texts[SHARED_ENV], [self.change])
@@ -425,6 +426,15 @@ class RefusalTests(unittest.TestCase):
     def test_refuses_validator_for_a_plan_with_an_apple_label_move_even_when_the_head_matches(self) -> None:
         move = runner_move(DEVICE_TESTS, 551, 'device_tests_ios', 'xcode-27', 'xcode-28', 'xcode', 'apple-label:')
         self.assert_refused(scenario_with([move]), 'validator')
+
+    def test_refuses_validator_for_a_pair_that_lowers_the_library_workload_set(self) -> None:
+        # Arrange
+        lowering = SafeChange(family='xcode', kind='set-workload-set-and-xcode', file=SHARED_ENV, line=22,
+                              old='11.0.100 with Xcode 27.2', new='11.0.099 with Xcode 27.3', inserted_lines=[],
+                              pin='env:CommunityToolkitLibrary_WorkloadSet_Version', description='', source='test')
+
+        # Act & Assert
+        self.assert_refused(scenario_with([lowering]), 'validator')
 
     def test_refuses_validator_for_a_move_of_a_job_in_dotnet_build(self) -> None:
         texts = dict(SHA_PINNED_TEXT)
