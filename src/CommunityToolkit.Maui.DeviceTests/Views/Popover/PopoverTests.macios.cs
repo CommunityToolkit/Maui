@@ -355,7 +355,7 @@ public partial class PopoverTests
 		{
 			using var presentationCoordinator = transitionViewController.GetTransitionCoordinator();
 			var wasTransitionRunning = IsATransitionRunning(anchor) || presentationCoordinator is not null;
-			Skip.If(!wasTransitionRunning, "No page transition was running when the popover was shown, so the cancellation could not reach the wait for the transition.");
+			Skip.If(!wasTransitionRunning, "No page transition was running before the show, so the cancellation could not reach the wait for the transition.");
 
 			// Act
 			var resultOrException = popover.TryShowAsync(anchor, token: cancellationTokenSource.Token);
