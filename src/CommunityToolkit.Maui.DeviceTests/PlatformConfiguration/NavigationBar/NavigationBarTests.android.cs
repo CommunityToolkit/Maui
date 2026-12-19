@@ -1055,7 +1055,7 @@ public partial class NavigationBarTests
 		return activity.Display?.Rotation ?? throw new InvalidOperationException("The activity has no display.");
 	}
 
-	Task AssertOwnNavigationBarAsync(int windowNavigationBarColor, TestDialogFragment? dialog = null) =>
+	static Task AssertOwnNavigationBarAsync(int windowNavigationBarColor, TestDialogFragment? dialog = null) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var window = dialog?.DialogWindow ?? AndroidSystemBars.ActivityWindow;

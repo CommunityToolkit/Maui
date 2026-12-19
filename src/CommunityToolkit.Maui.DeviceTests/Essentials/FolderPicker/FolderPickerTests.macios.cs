@@ -403,7 +403,7 @@ public partial class FolderPickerTests
 
 	static string TemporaryRoot => NSFileManager.DefaultManager.GetTemporaryDirectory().Path!;
 
-	async Task<(Task<FolderPickerResult> Operation, UIDocumentPickerViewController Picker, object PickerDelegate)> StartPickAsync(string? initialPath = null, CancellationToken token = default)
+	static async Task<(Task<FolderPickerResult> Operation, UIDocumentPickerViewController Picker, object PickerDelegate)> StartPickAsync(string? initialPath = null, CancellationToken token = default)
 	{
 		var operation = await StartOnMainThreadAsync(() => initialPath is null
 			? FolderPicker.Default.PickAsync(token)

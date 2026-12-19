@@ -34,7 +34,7 @@ public static class AppBuilderExtensions
 		// Update the default MediaElementOptions for MediaElement if Action is not null
 		var mediaElementOptions = new MediaElementOptions(builder);
 		options?.Invoke(mediaElementOptions);
-		mediaElementOptions.UpdateIsAndroidForegroundServiceEnabledWithUseMauiCommunityToolkitMediaElementParameter(isAndroidForegroundServiceEnabled);
+		MediaElementOptions.UpdateIsAndroidForegroundServiceEnabledWithUseMauiCommunityToolkitMediaElementParameter(isAndroidForegroundServiceEnabled);
 
 		// Perform Handler configuration
 		builder.ConfigureMauiHandlers(h =>

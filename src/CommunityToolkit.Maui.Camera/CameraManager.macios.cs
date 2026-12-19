@@ -809,7 +809,7 @@ partial class CameraManager
 		isInitialized = false;
 	}
 
-	private partial void PlatformDisconnect()
+	private static partial void PlatformDisconnect()
 	{
 	}
 

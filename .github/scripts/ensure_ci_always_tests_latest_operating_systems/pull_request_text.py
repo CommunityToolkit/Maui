@@ -2,17 +2,19 @@
 from __future__ import annotations
 
 import re
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from . import markers, runner_labels
 from .android_levels import SIXTEEN_KB_TARGET, SYSTEM_IMAGES_URL
 from .markdown_text import markdown_code
+from .pinned_versions import LIBRARY_BUILD, SAMPLE_BUILD
+from .version_numbers import parse_workload_set_with_xcode
 
 MAX_BODY = 60000
 MAX_TITLE = 120
-TITLE_START = 'Update the device tests to the latest operating systems'
-SAMPLE_XCODE_KEY = 'CommunityToolkitSample_Xcode_Version'
-LIBRARY_XCODE_KEY = 'CommunityToolkitLibrary_Xcode_Version'
+TITLE_START = 'Update CI to the latest operating systems and workload sets'
+OPERATING_SYSTEMS_TITLE_START = 'Update CI to the latest operating systems'
+WORKLOAD_SETS_TITLE_START = 'Update CI to the latest workload sets'
 _CUT_NOTE = '\n\n_The rest of this text was cut to fit GitHub\'s size limit; the run summary has all of it._\n'
 _BACKTICK_RUN = re.compile(r'`+')
 
@@ -26,10 +28,10 @@ def _android_pin_parts(pin: str) -> Optional[List[str]]:
 
 def describe_pin(change: Any) -> str:
     pin = change.pin
-    if pin == 'env:' + SAMPLE_XCODE_KEY:
-        return 'Sample Xcode'
-    if pin == 'env:' + LIBRARY_XCODE_KEY:
-        return 'Library Xcode'
+    if pin == 'env:' + SAMPLE_BUILD.workload_set_key:
+        return 'Sample workload set and Xcode'
+    if pin == 'env:' + LIBRARY_BUILD.workload_set_key:
+        return 'Library workload set and Xcode'
     android = _android_pin_parts(pin)
     if android is not None:
         target, major = android
@@ -50,23 +52,73 @@ def _title_part(change: Any) -> str:
         android = _android_pin_parts(change.pin)
         page_size = ' (16 KB)' if android is not None and android[0] == SIXTEEN_KB_TARGET else ''
         return 'Android API %s%s' % (change.new, page_size)
-    if change.kind == 'set-xcode-version':
-        return 'Xcode %s' % change.new
     if change.kind == 'insert-ios-leg':
         return 'iOS %s leg' % change.new
     return '%s runners' % change.new
 
 
-def render_title(plan: Any) -> str:
+def render_pair_title_parts(pair_changes: List[Any], may_share_xcode: bool) -> List[str]:
+    """The sample comes first because most of CI runs it; the one shared part names the library first and keeps both builds inside the 120-character title."""
+    pair_of_build: Dict[str, Tuple[str, str]] = {}
+    for change in pair_changes:
+        build = SAMPLE_BUILD if change.pin == 'env:' + SAMPLE_BUILD.workload_set_key else LIBRARY_BUILD
+        pair = parse_workload_set_with_xcode(change.new)
+        if pair is not None:
+            pair_of_build.setdefault(build.name, pair)
+    library_pair = pair_of_build.get(LIBRARY_BUILD.name)
+    sample_pair = pair_of_build.get(SAMPLE_BUILD.name)
+    if may_share_xcode and library_pair is not None and sample_pair is not None and library_pair[1] == sample_pair[1]:
+        return ['%s %s and %s %s with Xcode %s' % (LIBRARY_BUILD.name, library_pair[0], SAMPLE_BUILD.name, sample_pair[0], sample_pair[1])]
+    return ['%s %s with Xcode %s' % (name, pair[0], pair[1])
+            for name, pair in ((SAMPLE_BUILD.name, sample_pair), (LIBRARY_BUILD.name, library_pair)) if pair is not None]
+
+
+def _render_title_parts(plan: Any, may_share_xcode: bool) -> List[str]:
     parts: List[str] = []
+    pair_changes = [change for change in plan.safe_changes if change.kind == 'set-workload-set-and-xcode']
     for change in plan.safe_changes:
+        if change.kind == 'set-workload-set-and-xcode':
+            if change is pair_changes[0]:
+                parts.extend(render_pair_title_parts(pair_changes, may_share_xcode))
+            continue
         part = _title_part(change)
         if part not in parts:
             parts.append(part)
+    return parts
+
+
+def _choose_title_start(plan: Any) -> str:
+    """The title becomes the squash commit message, so it names only the kinds of change the pull request holds."""
+    has_workload_sets = any(change.kind == 'set-workload-set-and-xcode' for change in plan.safe_changes)
+    has_operating_systems = any(change.kind != 'set-workload-set-and-xcode' for change in plan.safe_changes)
+    if has_workload_sets and not has_operating_systems:
+        return WORKLOAD_SETS_TITLE_START
+    if has_operating_systems and not has_workload_sets:
+        return OPERATING_SYSTEMS_TITLE_START
+    return TITLE_START
+
+
+def render_title(plan: Any) -> str:
+    parts = _render_title_parts(plan, may_share_xcode=True)
     if not parts:
         return TITLE_START
-    title = '%s: %s' % (TITLE_START, ', '.join(parts))
-    return title if len(title) <= MAX_TITLE else title[:MAX_TITLE - 3].rstrip() + '...'
+    title_start = _choose_title_start(plan)
+    title = _fit_title(title_start, parts)
+    separate_parts = _render_title_parts(plan, may_share_xcode=False)
+    shared_parts = [part for part in parts if part not in separate_parts]
+    if any(part not in title for part in shared_parts):
+        return _fit_title(title_start, separate_parts)
+    return title
+
+
+def _fit_title(title_start: str, parts: List[str]) -> str:
+    """Whole trailing parts are dropped, never cut: the title becomes the squash commit message and a cut version is wrong."""
+    for count in range(len(parts), 0, -1):
+        ending = '' if count == len(parts) else ', ...'
+        title = '%s: %s%s' % (title_start, ', '.join(parts[:count]), ending)
+        if len(title) <= MAX_TITLE:
+            return title
+    return title_start
 
 
 def _commit_line(change: Any) -> str:
@@ -77,7 +129,7 @@ def _commit_line(change: Any) -> str:
 
 
 def render_commit_message(plan: Any) -> str:
-    lines = [TITLE_START, '']
+    lines = [_choose_title_start(plan), '']
     lines.extend(_commit_line(change) for change in plan.safe_changes)
     lines.extend(['', markers.COMMIT_TRAILER])
     return '\n'.join(lines)
@@ -107,8 +159,9 @@ def _source_cell(change: Any) -> str:
     workload_set_and_image = _WORKLOAD_SET_AND_IMAGE_SOURCE.fullmatch(source)
     if workload_set_and_image is not None:
         set_version, label, image_version = workload_set_and_image.groups()
+        xcode = parse_workload_set_with_xcode(change.new)[1]
         return 'workload set %s; Xcode %s GA on %s %s' % (
-            markdown_code(set_version, in_table=True), change.new, markdown_code(label, in_table=True),
+            markdown_code(set_version, in_table=True), xcode, markdown_code(label, in_table=True),
             markdown_code(image_version, in_table=True))
     if source.startswith('workload-sets+macos-runner-image:'):
         return 'the .NET workload set and the %s runner image' % markdown_code(source.split(':', 1)[1], in_table=True)
@@ -145,7 +198,7 @@ def render_pull_request_body(plan: Any) -> str:
         '',
         '### Description of Change ###',
         '',
-        'The nightly %s found newer OS versions (%s). CI on this PR shows whether they work. GitHub Actions approves it '
+        'The nightly %s found newer OS versions or workload sets (%s). CI on this PR shows whether they work. GitHub Actions approves it '
         'after checking that it holds exactly these changes, and it merges itself when the required checks pass.'
         % (_workflow_link(plan), run_link),
         '',

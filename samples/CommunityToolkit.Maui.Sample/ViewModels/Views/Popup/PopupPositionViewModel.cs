@@ -23,7 +23,7 @@ public partial class PopupPositionViewModel : BaseViewModel
 	static Page Page => Application.Current?.Windows[0].Page ?? throw new InvalidOperationException("MainPage cannot be null");
 
 	[RelayCommand]
-	void DisplayPopup(PopupPosition position)
+	static void DisplayPopup(PopupPosition position)
 	{
 		LayoutOptions verticalOptions, horizontalOptions;
 

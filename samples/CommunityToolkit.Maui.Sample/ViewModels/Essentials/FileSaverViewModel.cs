@@ -65,7 +65,7 @@ public partial class FileSaverViewModel(IFileSaver fileSaver) : BaseViewModel
 	}
 
 	[RelayCommand]
-	async Task SaveFileStatic(CancellationToken cancellationToken)
+	static async Task SaveFileStatic(CancellationToken cancellationToken)
 	{
 		if (!await ArePermissionsGranted())
 		{

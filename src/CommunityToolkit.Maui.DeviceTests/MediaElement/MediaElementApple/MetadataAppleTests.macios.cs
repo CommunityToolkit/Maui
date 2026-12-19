@@ -57,7 +57,7 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 	}
 
 	// The command center keeps the targets of every Metadata ever created.
-	async Task WithCleanRemoteCommandsAsync(Func<Task> action)
+	static async Task WithCleanRemoteCommandsAsync(Func<Task> action)
 	{
 		await InvokeOnMainThreadAsync(AppleRemoteCommands.RemoveAllTargets);
 		try
@@ -954,7 +954,7 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 		}));
 	}
 
-	async Task DispatchAsync(string commandName)
+	static async Task DispatchAsync(string commandName)
 	{
 		var before = await InvokeOnMainThreadAsync(() => AppleRemoteCommands.Dispatch(AppleRemoteCommands.Get(commandName)));
 		await WaitUntilAsync(() => AppleRemoteCommands.Completions > before, $"MediaPlayer did not report that the {commandName} command was handled.", timeout: 3000);

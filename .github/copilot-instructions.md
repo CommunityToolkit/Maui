@@ -25,6 +25,7 @@ This document provides guidelines for using GitHub Copilot to contribute to the 
 * The sample app builds with the latest .NET MAUI release in CI: its build step passes `-p:MauiPackageVersion="*"`. Don't pin the sample's `Microsoft.Maui.Controls` to a different version than the libraries: two .NET MAUI versions in one Windows app fail PRI generation (PRI277).
 * The device test app builds with the pinned `MauiPackageVersion`, so the device tests run on the .NET MAUI version that the packages declare.
 * The Build workflow runs the unit tests on the pinned `MauiPackageVersion` and again on the latest .NET MAUI release (`-p:MauiPackageVersion="*"`), because servicing releases change behavior (dotnet/maui#38063). A failure in either run stops the packages.
+* CI pins one .NET workload set per build in `.github/workflows/shared.env`, each with the exact Xcode it needs: the libraries the lowest set of their SDK band whose Xcode the runner image still has, the sample and device tests the newest set whose Xcode GitHub's runner image has as a GA release. The nightly bot moves them; never change a set without its Xcode.
 
 ### Trimming and NativeAOT
 * The four packages must stay fully trim-safe and NativeAOT-safe: every `IL2xxx`, `IL3xxx` and `IL4xxx` warning is a build error. Never add reflection on unannotated types, string-path bindings, or `[RequiresUnreferencedCode]`/`[RequiresDynamicCode]` on a public API. A trim or AOT (`IL`) warning suppression needs maintainer approval and proof; an `eng/trim-audit/allow.tsv` line needs maintainer approval and a reason that names the issue or upstream blocker.
@@ -60,13 +61,13 @@ Every new or changed Sample page starts with a header: a first `Label` that says
 * Add no CA1416 warnings or suppressions: guard callers with `#if ANDROID` and `if (!OperatingSystem.IsAndroidVersionAtLeast(33)) return;`. The early return `if (OperatingSystem.IsAndroid() && !OperatingSystem.IsAndroidVersionAtLeast(33)) return;` does not satisfy the analyzer.
 * Full rules: CONTRIBUTING.md, "Mark OS-version limits with [SupportedOSPlatform]".
 
-### Element Positioning (enforced as build warnings)
-StyleCop rules SA1201, SA1202, SA1204, SA1214, and SA1215 are reported as **build warnings** via `.editorconfig`. Always write new and modified C# code in the correct order so no warnings are introduced:
+### Element Positioning
+Follow this member order. `StyleCop.Analyzers` isn't referenced yet, so the build doesn't check it (rules SA1201, SA1202, SA1204, SA1214 and SA1215). Always write new and modified C# code in this order:
 * **Within a type, members appear in this order:** fields → constructors → finalizers/destructors → delegates → events → enums → interfaces → properties → indexers → methods.
 * **Within each member kind, order by access level:** public → internal → protected internal → protected → private protected → private.
 * **Within the same member kind and access level:** static members before instance members; readonly fields before non-readonly fields.
 * **Within a file:** usings → namespace → delegates → enums → interfaces → structs → classes; static classes before non-static classes of the same access level.
-* To fix violations, reorder the members to comply with these rules, or use the IDE code fix (lightbulb). When a `BindableProperty`/`BindablePropertyKey` static initializer depends on another field, initialization order takes precedence — suppress with a targeted `#pragma warning disable` and a comment explaining why.
+* To fix violations, reorder the members to comply with these rules, or use the IDE code fix (lightbulb). When a `BindableProperty`/`BindablePropertyKey` static initializer depends on another field, initialization order takes precedence; add a comment that says why.
 
 
 ### Debug Logging
@@ -303,7 +304,7 @@ Follow the style used by the [.NET Foundation](https://github.com/dotnet/runtime
 
 * We do **not** use the `private` keyword as it is the default accessibility level in C#.
 * We will **not** use `_` or `s_` as a prefix for internal or private field names
-* We will use `camelCaseFieldName` for naming internal or private fields in both instance and static implementations
+* We will use `camelCaseFieldName` for private and protected fields, both instance and static, and `PascalCaseFieldName` for public and internal fields, constants included
 
 Read and follow our [Pull Request template](https://github.com/CommunityToolkit/Maui/blob/main/.github/PULL_REQUEST_TEMPLATE.md)
 
@@ -332,10 +333,28 @@ Read and follow our [Pull Request template](https://github.com/CommunityToolkit/
 * When the scope of a pull request changes, update its title and description with it.
 * When reviewing a pull request, flag a title that doesn't describe the diff, such as one that still describes the original bug or misses the main change, and suggest a title that does.
 
+## Documentation and Samples in Every Pull Request
+* Every pull request that adds, changes or removes public API or behavior has a docs pull request in [MicrosoftDocs/CommunityToolkit](https://github.com/MicrosoftDocs/CommunityToolkit), under `docs/maui/` (published at https://learn.microsoft.com/dotnet/communitytoolkit/maui/).
+* Open the docs pull request as a **draft** and leave it a draft until the release ships. Link it in the PR template's checklist line ("Documentation created or updated").
+* Add or update the matching usage in the sample app (`samples/CommunityToolkit.Maui.Sample`) and tests for the change. If either is omitted, the description says why.
+* When reviewing, flag a change to public API or behavior that has no docs pull request link.
+
+## Breaking Changes, Release Notes and Obsolete APIs
+* A pull request that changes public API or behavior in a way that can break an app's build or run time gets the `breaking change` label and a "Breaking changes and release notes" section in its description: what changed, who is affected and how to migrate.
+* Breaking changes ship in a new major version of the library, which can come at any time of year. The yearly .NET major upgrade is always one such major version.
+* When obsoleting an API, name its replacement in the `[Obsolete]` message and say it will be removed in the next .NET major release.
+* Remove `[Obsolete]` APIs only in the .NET major upgrade, never in a minor or patch release. Delete each one together with its tests, sample usage and docs mentions, and list it under breaking changes in the pull request and release notes.
+* Link every open issue a pull request fixes, one `- Fixes #N` line per issue in the PR template's issue section. A partial fix gets "Related to #N" instead. Scan the open issues before opening the pull request and again after a push that changes its scope.
+
+## Proposals
+* A new feature or API change starts as a Discussion; once it's approved, open a Proposal issue with the repository's form, `.github/ISSUE_TEMPLATE/open-a-new-feature-proposal.yml`. Use its exact field headings in order, meet every required field and checkbox, and keep its labels (`new`, `proposal`) and its project (`CommunityToolkit/projects/12`). Blank issues are disabled; never bypass the form.
+* Bugs use `.github/ISSUE_TEMPLATE/bug_report_template.yml` the same way.
+* Open a PR only after the Proposal is championed and approved (README, Submitting a New Feature). A pull request for a feature links its Proposal; flag one without it.
+
 ## Submitting Contributions
 1.	Fork the repository and create a new branch for your changes.
 2.	Implement your changes using GitHub Copilot as needed.
-3.	Ensure your changes include tests, samples, and documentation.
+3.	Ensure your changes include tests, samples, and documentation (a draft docs pull request).
 4.	Open a pull request whose title says what it changes (see Pull Request Titles) and follow the [Pull Request template](https://github.com/CommunityToolkit/Maui/blob/main/.github/PULL_REQUEST_TEMPLATE.md).
 
 ## Additional Resources
