@@ -56,6 +56,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	bool isMediaOpenWaitingForPlayWhenReady;
 
 	double? previousSpeed;
+	bool hasAppliedAudioAttributes;
 
 	TaskCompletionSource? seekToTaskCompletionSource;
 	CancellationTokenSource? cancellationTokenSource;
@@ -804,10 +805,12 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		// While muted, the player stays silent: unmuting applies the MediaElement's volume (PlatformUpdateShouldMute)
 		if (MediaElement.ShouldMute)
 		{
+			UpdateAudioFocusForAudibility();
 			return;
 		}
 
 		Player.Volume = (float)MediaElement.Volume;
+		UpdateAudioFocusForAudibility();
 	}
 
 	protected virtual partial void PlatformUpdateShouldKeepScreenOn()
@@ -830,6 +833,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		// Unmuting restores the MediaElement's volume. It is the volume to restore, also a volume of 0: the player's volume changes reach it
 		// only while unmuted (OnVolumeChanged), and a volume set while muted is stored in it without reaching the player (PlatformUpdateVolume)
 		Player.Volume = MediaElement.ShouldMute ? 0 : (float)MediaElement.Volume;
+		UpdateAudioFocusForAudibility();
 	}
 
 	protected virtual partial void PlatformUpdateShouldLoopPlayback()
@@ -840,6 +844,70 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		}
 
 		Player.RepeatMode = MediaElement.ShouldLoopPlayback ? RepeatModeUtil.RepeatToggleModeOne : RepeatModeUtil.RepeatToggleModeNone;
+	}
+
+	protected virtual partial void PlatformUpdateAudioInterruptionMode()
+	{
+		if (Player is null)
+		{
+			return;
+		}
+
+		appliedAudibility = IsAudible;
+
+		// Default keeps ExoPlayer's own default of not handling audio focus, which MediaElement has always had on Android: requesting
+		// focus by default would start pausing other apps' audio in apps that never asked for it
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.Default)
+		{
+			if (hasAppliedAudioAttributes)
+			{
+				Player.SetAudioAttributes(AudioAttributes.Default, false);
+				Player.SetHandleAudioBecomingNoisy(false);
+				hasAppliedAudioAttributes = false;
+			}
+
+			return;
+		}
+
+		var handleAudioFocus = MediaElement.AudioInterruptionMode switch
+		{
+			Core.AudioInterruptionMode.InterruptWhenAudible => IsAudible,
+			Core.AudioInterruptionMode.MixWithOthers or Core.AudioInterruptionMode.NonInterrupting => false,
+			_ => true,
+		};
+
+		ApplyAudioAttributes(handleAudioFocus);
+	}
+
+	void ApplyAudioAttributes(bool handleAudioFocus)
+	{
+		if (Player is null)
+		{
+			return;
+		}
+
+		var builder = new AudioAttributes.Builder();
+		builder.SetContentType(C.AudioContentTypeMovie);
+		builder.SetUsage(C.UsageMedia);
+		var audioAttributes = builder.Build();
+
+		if (audioAttributes is not null)
+		{
+			Player.SetAudioAttributes(audioAttributes, handleAudioFocus);
+
+			// Android asks a media app that takes the audio focus to also pause when headphones are unplugged
+			// (https://developer.android.com/media/platform/output#becoming-noisy)
+			Player.SetHandleAudioBecomingNoisy(handleAudioFocus);
+			hasAppliedAudioAttributes = true;
+		}
+	}
+
+	void UpdateAudioFocusForAudibility()
+	{
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible && IsAudible != appliedAudibility)
+		{
+			PlatformUpdateAudioInterruptionMode();
+		}
 	}
 
 	protected override void Dispose(bool disposing)
