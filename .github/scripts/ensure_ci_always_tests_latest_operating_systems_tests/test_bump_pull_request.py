@@ -298,6 +298,33 @@ class RebuildChangeTests(unittest.TestCase):
         rebuilt = module.rebuild_change(self.pinned, change('android-leg:google_apis:37', '37.2', '37.0'))
         self.assertEqual((rebuilt.line, rebuilt.old, rebuilt.new), (411, '37.0', '37.2'))
 
+    def test_a_carried_four_kb_insert_onto_the_level_of_the_sixteen_kb_leg_is_rebuilt(self) -> None:
+        # Arrange
+        lines = fixture('repo/device-tests.yml').decode('utf-8').split('\n')
+        pinned = read_with('\n'.join(lines[:407] + lines[412:]))
+        listed = change('android-leg:google_apis:37', '37.2', '', 'insert-android-leg', inserted_lines=['x'])
+
+        # Act
+        rebuilt = module.rebuild_change(pinned, listed)
+
+        # Assert
+        self.assertEqual((rebuilt.kind, rebuilt.new), ('insert-android-leg', '37.2'))
+
+    def test_a_carried_sixteen_kb_insert_onto_the_level_of_another_sixteen_kb_leg_is_dropped(self) -> None:
+        listed = change('android-leg:google_apis_ps16k:38', '37.2', '', 'insert-android-leg', inserted_lines=['x'])
+        self.assertIsNone(module.rebuild_change(self.pinned, listed))
+
+    def test_a_closed_removal_is_rejected_for_its_own_level_only(self) -> None:
+        # Arrange
+        removal = change('android-leg:google_apis_ps16k:37', 'removed', '37.2', 'remove-android-leg')
+        closed = pull(100, body_of(removal), state='closed')
+
+        # Act
+        rejected = module._find_rejected_changes([], [closed])
+
+        # Assert
+        self.assertEqual(rejected, [{'pin': 'android-leg:google_apis_ps16k:37', 'new': 'removed-from-37.2', 'pull_request': 100}])
+
     def test_a_carried_sixteen_kb_move_onto_the_level_of_a_four_kb_leg_is_dropped(self) -> None:
         self.assertIsNone(module.rebuild_change(self.pinned, change('android-leg:google_apis_ps16k:37', '37.0', '37.2')))
 

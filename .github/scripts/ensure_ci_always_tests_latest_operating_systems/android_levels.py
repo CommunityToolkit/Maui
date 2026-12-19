@@ -25,12 +25,31 @@ SIXTEEN_KB_TARGET = 'google_apis_ps16k'
 DEVICE_TESTS_FILE = markers.PIN_FILES[1]
 # A change list entry has no empty `new` (the pull request body drops it), so a removed leg says so there.
 REMOVED_LEG_NEW_VALUE = 'removed'
+_REMOVAL_KIND = 'remove-android-leg'
 _PAGE_SIZE_LABEL = {FOUR_KB_TARGET: '4 KB', SIXTEEN_KB_TARGET: '16 KB'}
 _IMAGE_SIZE_LIMIT_IN_BYTES = 20_000_000
 
 _STABLE_IMAGE_PATH = re.compile(
     r'system-images;android-(\d+(?:\.\d+)?);(google_apis|google_apis_ps16k);x86_64', re.ASCII)
 _PLATFORM_PATH = re.compile(r'platforms;android-(\d+(?:\.\d+)?)', re.ASCII)
+
+
+def rejection_value_of(kind: Optional[str], old: Optional[str], new: str) -> str:
+    """Every removal in a major has the same `new`, so a person's no to one level must not reject the next level's removal."""
+    if kind == _REMOVAL_KIND and old:
+        return '%s-from-%s' % (new, old)
+    return new
+
+
+def is_a_four_kb_change(change: SafeChange) -> bool:
+    return change.kind in ('replace-api-level', 'insert-android-leg') and change.pin.startswith('android-leg:%s:' % FOUR_KB_TARGET)
+
+
+def is_removal_enabled_by(removal: SafeChange, four_kb_change: SafeChange) -> bool:
+    """The removal frees the level the 4 KB leg takes, in the same Android major."""
+    return (removal.kind == _REMOVAL_KIND and is_a_four_kb_change(four_kb_change)
+            and removal.pin.rpartition(':')[2] == four_kb_change.pin.rpartition(':')[2]
+            and removal.old == four_kb_change.new)
 
 
 def _local_name(tag: str) -> str:
@@ -201,7 +220,9 @@ class _AndroidPlanner:
 
             retiring_sixteen_kb_leg = self._can_retire_sixteen_kb_leg(
                 four_kb_leg, sixteen_kb_leg, newest_four_kb, newest_sixteen_kb)
-            if retiring_sixteen_kb_leg:
+            sixteen_kb_leg_moves_up = (sixteen_kb_leg is not None and not retiring_sixteen_kb_leg
+                                       and self._highest_free_level(SIXTEEN_KB_TARGET, major, sixteen_kb_leg.level) is not None)
+            if retiring_sixteen_kb_leg or sixteen_kb_leg_moves_up:
                 # The 4 KB leg may take the level the 16 KB leg is leaving, so that level is free for it.
                 self.taken.discard(sixteen_kb_leg.level)
 

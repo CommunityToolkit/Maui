@@ -256,11 +256,17 @@ def _problems_of_removed_legs(path: str, removed_legs: Tuple[AndroidLeg, ...], h
         head_legs, _, _ = read_android_legs(head_text)
     except PinnedVersionsFormatError as error:
         return [_problem(path, 1, 'the edited file can no longer be read: %s' % error)]
-    return [_problem(path, leg.api_level_line, 'the 16 KB leg %s may only be removed when its Android major keeps a 4 KB leg at or above it'
-                     % leg.level.text)
-            for leg in removed_legs
-            if not any(head_leg.target == DEFAULT_ANDROID_TARGET and head_leg.level.major == leg.level.major
-                       and head_leg.level >= leg.level for head_leg in head_legs)]
+    problems = [_problem(path, leg.api_level_line, 'the 16 KB leg %s may only be removed when its Android major keeps a 4 KB leg at or above it'
+                         % leg.level.text)
+                for leg in removed_legs
+                if not any(head_leg.target == DEFAULT_ANDROID_TARGET and head_leg.level.major == leg.level.major
+                           and head_leg.level >= leg.level for head_leg in head_legs)]
+    problems.extend(
+        _problem(path, head_leg.api_level_line, 'the 16 KB leg %s may not come back in the Android major whose 16 KB leg the edit removes'
+                 % head_leg.level.text)
+        for leg in removed_legs for head_leg in head_legs
+        if head_leg.target == SIXTEEN_KB_TARGET and head_leg.level.major == leg.level.major)
+    return problems
 
 
 def _device_tests_problems(path: str, base_text: str, base_lines: List[str], head_text: str, head_lines: List[str],

@@ -433,6 +433,17 @@ class RejectedEditsTests(unittest.TestCase):
         self.assert_rejected(problems_after([api_level_change('37.0', '37.1', 411), remove_android_leg('37.2', 415)], DEVICE_TESTS),
                              'keeps a 4 KB leg')
 
+    def test_a_removed_sixteen_kb_leg_that_comes_back_in_the_same_major(self) -> None:
+        # Arrange
+        changes = [api_level_change('37.0', '37.2', 411), remove_android_leg('37.2', 415),
+                   insert_android_leg('37.3', 'google_apis_ps16k', 417)]
+
+        # Act
+        problems = problems_after(changes, DEVICE_TESTS)
+
+        # Assert
+        self.assert_rejected(problems, 'may not come back')
+
     def test_a_level_moved_onto_the_level_of_a_sixteen_kb_leg_that_stays(self) -> None:
         self.assert_rejected(problems_after([api_level_change('37.0', '37.2', 411)], DEVICE_TESTS), 'no longer be read')
 

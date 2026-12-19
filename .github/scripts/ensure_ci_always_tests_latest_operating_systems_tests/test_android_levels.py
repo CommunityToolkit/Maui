@@ -273,6 +273,10 @@ class WorkedCaseTests(unittest.TestCase):
         plan = plan_with(LEGS_TODAY_AT_FIXTURE_LINES, extra_four_kb=['37.3'], extra_sixteen_kb=['37.4'])
         self.assert_plan(plan, [replacement('37.0', '37.3', 411, FOUR_KB), replacement('37.2', '37.4', 415, SIXTEEN_KB)], [])
 
+    def test_a06_a_newer_sixteen_kb_only_release_lets_the_four_kb_leg_take_the_level_the_sixteen_kb_leg_leaves(self) -> None:
+        plan = plan_with(LEGS_TODAY_AT_FIXTURE_LINES, extra_four_kb=['37.2'], extra_sixteen_kb=['37.3'])
+        self.assert_plan(plan, [replacement('37.0', '37.2', 411, FOUR_KB), replacement('37.2', '37.3', 415, SIXTEEN_KB)], [])
+
     def test_a06_a_four_kb_image_without_its_platforms_package_changes_nothing_and_says_so(self) -> None:
         plan = plan_android_changes(
             pinned_versions(LEGS_TODAY_AT_FIXTURE_LINES),

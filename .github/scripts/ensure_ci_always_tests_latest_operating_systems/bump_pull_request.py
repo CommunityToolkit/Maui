@@ -153,7 +153,9 @@ def _is_closed_by_a_person(pull: Dict[str, Any]) -> bool:
 
 def _change_pairs(pull: Dict[str, Any]) -> List[Tuple[str, str]]:
     changes = markers.read_change_list(pull.get('body')) or []
-    return [(str(change.get('pin', '')), str(change.get('new', ''))) for change in changes if change.get('pin')]
+    return [(str(change.get('pin', '')),
+             android_levels.rejection_value_of(change.get('kind'), change.get('old'), str(change.get('new', ''))))
+            for change in changes if change.get('pin')]
 
 
 def rebuild_change(pinned: PinnedVersions, change: Dict[str, Any]) -> Optional[SafeChange]:
@@ -260,8 +262,11 @@ def _rebuild_android_leg_insert(pinned: PinnedVersions, change: Dict[str, Any], 
         return None
     target, major = parsed
     new_level = parse_android_level(new)
-    main_already_has_the_leg = any(leg.level == new_level or (leg.target == target and leg.level.major == major)
-                                   for leg in pinned.android_legs)
+    main_already_has_the_leg = any(
+        (leg.level == new_level and not (leg.target == android_levels.SIXTEEN_KB_TARGET
+                                         and target == android_levels.FOUR_KB_TARGET))
+        or (leg.target == target and leg.level.major == major)
+        for leg in pinned.android_legs)
     if main_already_has_the_leg:
         return None
     lower_legs = [leg for leg in pinned.android_legs if leg.level < new_level]

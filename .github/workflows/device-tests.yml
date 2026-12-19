@@ -391,7 +391,7 @@ jobs:
     # The app of device_tests_android_app on the newest release of every Android major version from 8.1 (API 27), and, where that release
     # ships only as a 16 KB page-size image, also on the newest release of that major with 4 KB pages; device_tests_android adds API 36 and
     # API 25 (7.1). ensure-ci-always-tests-latest-operating-systems.yml edits these api-level values each night, adds an entry for a
-    # new major and removes a 16 KB entry (with the comment lines above it) once its major has a 4 KB image at that level or newer, so
+    # new major and removes a 16 KB entry (with the comment lines above it) once its major's newest release has a 4 KB image, so
     # keep one quoted api-level line per entry and each comment directly above the entry it describes.
     # Other levels, such as API 24 (the app's minimum), run only on a local AVD. Quoted api-level values: the emulator action passes them to
     # sdkmanager as they are, and YAML would turn 37.0 into 37.
