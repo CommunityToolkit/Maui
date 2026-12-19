@@ -165,7 +165,7 @@ public partial class PopoverTests
 		// Arrange
 		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 200, HeightRequest = 100, Color = Colors.Transparent });
 		popover.BackgroundColor = Colors.Red;
-		await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
 		var chrome = GetChrome(getPresenter());
 
 		// Act
@@ -175,6 +175,7 @@ public partial class PopoverTests
 		await AssertionExtensions.AssertEventually(() => ReadColorInsideTheArrow(chrome) == Colors.Blue.ToPlatform().ToArgb(), nativeStateTimeout, message: "The arrow did not take the new background color.");
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	});
 
 	[Fact]
