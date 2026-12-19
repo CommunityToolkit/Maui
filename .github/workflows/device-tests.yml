@@ -213,8 +213,8 @@ jobs:
                 if: ${{ env.DEVICE_TEST_COVERAGE != 'true' }}
                 run: pwsh ./eng/devices/run.ps1 -Platform android -Target buildOnly -Configuration "$DEVICE_TEST_CONFIGURATION" ${{ matrix.trimming != 'none' && format('-BuildArgs ''/p:CtmDeviceTestsTrimming={0}''', matrix.trimming) || (matrix.material3 == 'true' && '-BuildArgs ''/p:CtmDeviceTestsMaterial3=true''' || '') }}
 
-            # Google Play requires 16 KB page support from apps that target Android 15, and a library that is not 16 KB aligned fails to load on
-            # such a device. This checks every build, also while no emulator leg runs 16 KB pages (#3579).
+            # Google Play requires 16 KB page support from apps that target Android 15, and a library that is not 16 KB aligned may not load on
+            # a device with 16 KB pages. This checks every build, also while no emulator leg runs 16 KB pages (#3579).
             -   name: Check that the app's native libraries load with 16 KB pages
                 if: ${{ env.DEVICE_TEST_COVERAGE != 'true' }}
                 shell: bash
@@ -366,8 +366,8 @@ jobs:
             -   name: Build device test app
                 run: pwsh ./eng/devices/run.ps1 -Platform android -Target buildOnly -Configuration "$DEVICE_TEST_CONFIGURATION"
 
-            # Google Play requires 16 KB page support from apps that target Android 15, and a library that is not 16 KB aligned fails to load on
-            # such a device. This checks every build, also while no emulator leg runs 16 KB pages (#3579).
+            # Google Play requires 16 KB page support from apps that target Android 15, and a library that is not 16 KB aligned may not load on
+            # a device with 16 KB pages. This checks every build, also while no emulator leg runs 16 KB pages (#3579).
             -   name: Check that the app's native libraries load with 16 KB pages
                 shell: bash
                 run: |
@@ -453,7 +453,7 @@ jobs:
                     # The newest Android 17 release.
                     # The 37.0 image's goldfish Codec2 H.264 decoder (a HAL in the mediacodec domain) is denied the app's BufferPool memfd by SELinux,
                     # so every video fails to decode (ERROR_CODE_DECODING_FAILED); 36.1 runs the same decoder without a denial. The AOSP software
-                    # decoder does not need the memfd, so it decodes with SELinux still enforcing. Kept for 37.2, unprobed without it.
+                    # decoder does not need the memfd, so it decodes with SELinux still enforcing. Kept for later Android 17 releases; not yet tried without it.
                     -   api-level: '37.2'
                         emulator-features: -feature -HardwareDecoder
         env:

@@ -18,17 +18,19 @@ _SPEC.loader.exec_module(alignment_check)
 
 PT_LOAD = 1
 PT_DYNAMIC = 2
+PT_GNU_RELRO = 0x6474E552
 
 
-def elf_64(segments: Iterable[Tuple[int, int]]) -> bytes:
-    segments = list(segments)
+def elf_64(segments: Iterable[Tuple[int, ...]]) -> bytes:
+    """Each segment is (type, alignment) or (type, alignment, virtual address, memory size)."""
+    segments = [segment if len(segment) == 4 else (*segment, 0, 0) for segment in segments]
     header = bytearray(64)
     header[0:4] = b'\x7fELF'
     header[4], header[5] = 2, 1
     struct.pack_into('<Q', header, 0x20, 64)
     struct.pack_into('<HH', header, 0x36, 56, len(segments))
-    program_headers = b''.join(struct.pack('<IIQQQQQQ', segment_type, 0, 0, 0, 0, 0, 0, alignment)
-                               for segment_type, alignment in segments)
+    program_headers = b''.join(struct.pack('<IIQQQQQQ', segment_type, 0, 0, virtual_address, 0, 0, memory_size, alignment)
+                               for segment_type, alignment, virtual_address, memory_size in segments)
     return bytes(header) + program_headers
 
 
@@ -46,6 +48,11 @@ def elf_32(segments: Iterable[Tuple[int, int]]) -> bytes:
 
 ALIGNED_64 = elf_64([(PT_LOAD, 16384), (PT_DYNAMIC, 8), (PT_LOAD, 65536)])
 FOUR_KB_64 = elf_64([(PT_LOAD, 16384), (PT_LOAD, 4096)])
+# Examples 1 and 4 of the RELRO section of https://developer.android.com/guide/practices/page-sizes
+RELRO_WITH_WRITABLE_DATA_AFTER_IT_64 = elf_64([
+    (PT_LOAD, 16384, 0x0, 0xcfaf0), (PT_LOAD, 16384, 0xdfaf0, 0x4510), (PT_GNU_RELRO, 1, 0xdfaf0, 0x1510)])
+RELRO_FILLING_ITS_LOAD_SEGMENT_64 = elf_64([
+    (PT_LOAD, 16384, 0x0, 0x680), (PT_LOAD, 16384, 0x4680, 0x980), (PT_GNU_RELRO, 1, 0x4680, 0x980)])
 
 
 class CheckSixteenKbPageAlignmentTests(unittest.TestCase):
@@ -125,10 +132,31 @@ class CheckSixteenKbPageAlignmentTests(unittest.TestCase):
 
     def test_a_32_bit_elf_reads_its_load_alignment(self) -> None:
         # Act
-        alignment = alignment_check.smallest_load_alignment(elf_32([(PT_LOAD, 65536), (PT_LOAD, 4096)]))
+        alignment = alignment_check.smallest_load_alignment(
+            alignment_check.read_segments(elf_32([(PT_LOAD, 65536), (PT_LOAD, 4096)])))
 
         # Assert
         self.assertEqual(alignment, 4096)
+
+    def test_a_relro_segment_that_ends_before_writable_data_in_the_same_16_kb_page_fails(self) -> None:
+        # Arrange
+        apk = self.write_apk([('lib/arm64-v8a/librelro.so', RELRO_WITH_WRITABLE_DATA_AFTER_IT_64, zipfile.ZIP_DEFLATED, b'')])
+
+        # Act
+        problems = self.problems_of(apk)
+
+        # Assert
+        self.assertEqual(problems, ['lib/arm64-v8a/librelro.so has writable data in the 16 KB page where GNU_RELRO ends'])
+
+    def test_a_relro_segment_that_fills_its_load_segment_passes(self) -> None:
+        # Arrange
+        apk = self.write_apk([('lib/arm64-v8a/librelro.so', RELRO_FILLING_ITS_LOAD_SEGMENT_64, zipfile.ZIP_DEFLATED, b'')])
+
+        # Act
+        problems = self.problems_of(apk)
+
+        # Assert
+        self.assertEqual(problems, [])
 
     def test_a_library_that_is_not_elf_fails(self) -> None:
         # Arrange

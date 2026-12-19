@@ -456,6 +456,19 @@ class WorkedCaseTests(unittest.TestCase):
             android_json(TODAY_RELEASED_FOUR_KB | {'38.0'}, TODAY_RELEASED_SIXTEEN_KB | {'38.0'}))
         self.assert_plan(plan, [insertion('38.0', 417, FOUR_KB), removal('38.0', 418, '38.0')], [])
 
+    def test_a_four_kb_image_at_the_level_of_a_moving_sixteen_kb_only_major_leg_waits_for_the_next_night(self) -> None:
+        # Arrange
+        legs_of_a_major_that_arrived_with_a_sixteen_kb_image_only = AFTER_38_0_SIXTEEN_KB_MERGED
+
+        # Act
+        plan = plan_android_changes(
+            pinned_versions(legs_of_a_major_that_arrived_with_a_sixteen_kb_image_only),
+            android_json(TODAY_RELEASED_FOUR_KB | {'38.0'}, TODAY_RELEASED_SIXTEEN_KB | {'38.0', '38.1'}))
+
+        # Assert
+        self.assert_plan(plan, [replacement('38.0', '38.1', 418, SIXTEEN_KB)], [])
+        self.assertEqual(plan.notes, ['Android 38.0 has a 4 KB image now: the 4 KB leg moves there the night after the 16 KB leg leaves it.'])
+
     def test_both_new_levels_in_one_night_keep_the_order_the_editor_needs(self) -> None:
         plan = plan_with(LEGS_TODAY_AT_FIXTURE_LINES, extra_four_kb=['38.0'], extra_sixteen_kb=['38.0', '38.1'])
         self.assert_plan(plan, [insertion('38.0', 417, FOUR_KB), insertion('38.1', 417, SIXTEEN_KB)], [])

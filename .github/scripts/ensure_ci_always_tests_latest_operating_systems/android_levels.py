@@ -46,10 +46,10 @@ def is_a_four_kb_change(change: SafeChange) -> bool:
 
 
 def is_removal_enabled_by(removal: SafeChange, four_kb_change: SafeChange) -> bool:
-    """The removal frees the level the 4 KB leg takes, in the same Android major."""
-    return (removal.kind == _REMOVAL_KIND and is_a_four_kb_change(four_kb_change)
+    """The removal frees the level the 4 KB leg takes, or a lower one it moves past, in the same Android major."""
+    return (removal.kind == _REMOVAL_KIND and is_a_four_kb_change(four_kb_change) and removal.old is not None
             and removal.pin.rpartition(':')[2] == four_kb_change.pin.rpartition(':')[2]
-            and removal.old == four_kb_change.new)
+            and parse_android_level(four_kb_change.new) >= parse_android_level(removal.old))
 
 
 def _local_name(tag: str) -> str:
@@ -241,7 +241,12 @@ class _AndroidPlanner:
             elif four_kb_leg is None and newest_four_kb is not None:
                 # A major that arrived with a 16 KB image only gets its 4 KB leg once Google ships a 4 KB image of it.
                 level = self._highest_free_level(FOUR_KB_TARGET, major, None)
-                self._report_collision_when_not_newest(level, newest_four_kb)
+                if four_kb_waits_for_the_sixteen_kb_leg_to_move_up:
+                    self.plan.notes.append(
+                        'Android %s has a 4 KB image now: the 4 KB leg moves there the night after the 16 KB leg leaves it.'
+                        % newest_four_kb.text)
+                else:
+                    self._report_collision_when_not_newest(level, newest_four_kb)
                 if level is not None:
                     self._insert_leg(FOUR_KB_TARGET, level)
                     self.majors_needing_trimmed_leg_note.append(major)

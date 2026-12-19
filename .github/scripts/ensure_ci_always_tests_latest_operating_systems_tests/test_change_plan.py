@@ -874,6 +874,19 @@ class RetirementRejectionTests(unittest.TestCase):
         self.assertEqual(plan.safe_changes, [])
         self.assertNotIn('source:change-validator', keys(plan.source_problems))
 
+    def test_a_rejected_four_kb_move_past_the_removed_level_takes_the_removal_along(self) -> None:
+        # Arrange
+        night = Night(self, android=android_json(TODAY_RELEASED_FOUR_KB | {'37.3'}, TODAY_RELEASED_SIXTEEN_KB | {'37.3'}))
+        state = copy.deepcopy(NO_PULL_REQUEST)
+        state['rejected'] = [{'pin': FOUR_KB_PIN, 'new': '37.3', 'pull_request': 100}]
+
+        # Act
+        plan = night.plan(state)
+
+        # Assert
+        self.assertEqual(plan.safe_changes, [])
+        self.assertNotIn('source:change-validator', keys(plan.source_problems))
+
 
 class SixteenKbMoveUpWithAFourKbImageAtItsLevelTests(unittest.TestCase):
     """The 4 KB leg waits a night for the 16 KB leg to leave its level, so no two changes depend on each other."""
