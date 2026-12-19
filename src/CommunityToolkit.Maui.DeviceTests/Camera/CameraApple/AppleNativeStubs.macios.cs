@@ -555,7 +555,7 @@ sealed class AppleMovieRecordingStub : IDisposable
 	}
 
 	// AVFoundation tells the delegate that the recording started, which a start with AcknowledgeStart = false leaves to the test
-	public void Start(Recording recording)
+	public static void Start(Recording recording)
 	{
 		var startedDelegate = Runtime.GetNSObject<AVCaptureFileOutputRecordingDelegate>(recording.Delegate)
 			?? throw new InvalidOperationException("The recording delegate is gone.");
@@ -565,7 +565,7 @@ sealed class AppleMovieRecordingStub : IDisposable
 		startedDelegate.DidStartRecording(output, NSUrl.FromFilename(recording.FilePath), []);
 	}
 
-	public void Finish(Recording recording, NSError? error = null)
+	public static void Finish(Recording recording, NSError? error = null)
 	{
 		if (recording.IsFinished)
 		{

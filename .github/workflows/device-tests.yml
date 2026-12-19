@@ -109,11 +109,17 @@ jobs:
             -   name: Load shared environment variables
                 uses: ./.github/actions/load-shared-env
 
-            -   name: Install .NET SDK v${{ env.TOOLKIT_NET_VERSION }}
+            -   name: Pin the .NET SDK to the feature band of workload set v${{ env.CommunityToolkitSample_WorkloadSet_Version }}
+                id: sdk-band
+                uses: ./.github/actions/pin-dotnet-sdk-band
+                with:
+                    workload-set: ${{ env.CommunityToolkitSample_WorkloadSet_Version }}
+
+            -   name: Install the .NET SDK, v${{ steps.sdk-band.outputs.sdk-band }}
                 uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
                 with:
-                    dotnet-version: ${{ env.TOOLKIT_NET_VERSION }}
-                    dotnet-quality: 'ga'
+                    dotnet-version: ${{ steps.sdk-band.outputs.sdk-band }}
+                    dotnet-quality: ${{ steps.sdk-band.outputs.dotnet-quality }}
 
             -   uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
                 with:
@@ -126,11 +132,8 @@ jobs:
                 run: |
                     p=$(dirname "$(readlink -f "$(command -v dotnet)")"); echo "path=$p" | tee -a "$GITHUB_OUTPUT"
                     echo "sdk=$(dotnet --version)" | tee -a "$GITHUB_OUTPUT"
-                    wv=$(dotnet workload search version --take 1); test -n "$wv" || { echo '::error::No workload set found for this SDK band.'; exit 1; }; echo "workload-version=$wv" | tee -a "$GITHUB_OUTPUT"
 
-            # global.json rolls forward to the newest SDK on the runner, which can be newer than the one setup-dotnet installs (TOOLKIT_NET_VERSION),
-            # and the runners install workload sets, so the key names the SDK that runs and the newest workload set of its band, and the install
-            # pins that version: a new workload release starts a new cache instead of being hidden by an old one.
+            # The key names the pinned workload set, so a new set in shared.env never reuses the packs of the old one.
             -   name: Cache .NET workload packs
                 uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
                 with:
@@ -139,7 +142,7 @@ jobs:
                         ${{ steps.dotnet-root.outputs.path }}/sdk-manifests
                         ${{ steps.dotnet-root.outputs.path }}/metadata/workloads
                         ${{ steps.dotnet-root.outputs.path }}/template-packs
-                    key: dotnet-workload-maui-android-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet-root.outputs.sdk }}-${{ steps.dotnet-root.outputs.workload-version }}
+                    key: dotnet-workload-maui-android-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet-root.outputs.sdk }}-${{ env.CommunityToolkitSample_WorkloadSet_Version }}
 
             # Keyed on the files that decide which packages a restore needs. A changed key restores from nuget.org (about 5 s for these projects
             # on the runners), and the job saves the cache when it succeeds.
@@ -151,7 +154,7 @@ jobs:
 
             # Directory.Build.targets removes the iOS and Mac Catalyst target frameworks on Linux, so restore only needs Android.
             -   name: Install .NET MAUI Android Workload
-                run: dotnet workload install maui-android --version ${{ steps.dotnet-root.outputs.workload-version }}
+                run: dotnet workload install maui-android --version ${{ env.CommunityToolkitSample_WorkloadSet_Version }}
 
             -   name: Display dotnet info
                 run: dotnet --info
@@ -290,11 +293,17 @@ jobs:
             -   name: Load shared environment variables
                 uses: ./.github/actions/load-shared-env
 
-            -   name: Install .NET SDK v${{ env.TOOLKIT_NET_VERSION }}
+            -   name: Pin the .NET SDK to the feature band of workload set v${{ env.CommunityToolkitSample_WorkloadSet_Version }}
+                id: sdk-band
+                uses: ./.github/actions/pin-dotnet-sdk-band
+                with:
+                    workload-set: ${{ env.CommunityToolkitSample_WorkloadSet_Version }}
+
+            -   name: Install the .NET SDK, v${{ steps.sdk-band.outputs.sdk-band }}
                 uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
                 with:
-                    dotnet-version: ${{ env.TOOLKIT_NET_VERSION }}
-                    dotnet-quality: 'ga'
+                    dotnet-version: ${{ steps.sdk-band.outputs.sdk-band }}
+                    dotnet-quality: ${{ steps.sdk-band.outputs.dotnet-quality }}
 
             -   uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
                 with:
@@ -307,11 +316,8 @@ jobs:
                 run: |
                     p=$(dirname "$(readlink -f "$(command -v dotnet)")"); echo "path=$p" | tee -a "$GITHUB_OUTPUT"
                     echo "sdk=$(dotnet --version)" | tee -a "$GITHUB_OUTPUT"
-                    wv=$(dotnet workload search version --take 1); test -n "$wv" || { echo '::error::No workload set found for this SDK band.'; exit 1; }; echo "workload-version=$wv" | tee -a "$GITHUB_OUTPUT"
 
-            # global.json rolls forward to the newest SDK on the runner, which can be newer than the one setup-dotnet installs (TOOLKIT_NET_VERSION),
-            # and the runners install workload sets, so the key names the SDK that runs and the newest workload set of its band, and the install
-            # pins that version: a new workload release starts a new cache instead of being hidden by an old one.
+            # The key names the pinned workload set, so a new set in shared.env never reuses the packs of the old one.
             -   name: Cache .NET workload packs
                 uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
                 with:
@@ -320,7 +326,7 @@ jobs:
                         ${{ steps.dotnet-root.outputs.path }}/sdk-manifests
                         ${{ steps.dotnet-root.outputs.path }}/metadata/workloads
                         ${{ steps.dotnet-root.outputs.path }}/template-packs
-                    key: dotnet-workload-maui-android-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet-root.outputs.sdk }}-${{ steps.dotnet-root.outputs.workload-version }}
+                    key: dotnet-workload-maui-android-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet-root.outputs.sdk }}-${{ env.CommunityToolkitSample_WorkloadSet_Version }}
 
             # Keyed on the files that decide which packages a restore needs. A changed key restores from nuget.org (about 5 s for these projects
             # on the runners), and the job saves the cache when it succeeds.
@@ -332,7 +338,7 @@ jobs:
 
             # Directory.Build.targets removes the iOS and Mac Catalyst target frameworks on Linux, so restore only needs Android.
             -   name: Install .NET MAUI Android Workload
-                run: dotnet workload install maui-android --version ${{ steps.dotnet-root.outputs.workload-version }}
+                run: dotnet workload install maui-android --version ${{ env.CommunityToolkitSample_WorkloadSet_Version }}
 
             -   name: Display dotnet info
                 run: dotnet --info
@@ -453,11 +459,17 @@ jobs:
             -   name: Load shared environment variables
                 uses: ./.github/actions/load-shared-env
 
-            -   name: Install .NET SDK v${{ env.TOOLKIT_NET_VERSION }}
+            -   name: Pin the .NET SDK to the feature band of workload set v${{ env.CommunityToolkitSample_WorkloadSet_Version }}
+                id: sdk-band
+                uses: ./.github/actions/pin-dotnet-sdk-band
+                with:
+                    workload-set: ${{ env.CommunityToolkitSample_WorkloadSet_Version }}
+
+            -   name: Install the .NET SDK, v${{ steps.sdk-band.outputs.sdk-band }}
                 uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
                 with:
-                    dotnet-version: ${{ env.TOOLKIT_NET_VERSION }}
-                    dotnet-quality: 'ga'
+                    dotnet-version: ${{ steps.sdk-band.outputs.sdk-band }}
+                    dotnet-quality: ${{ steps.sdk-band.outputs.dotnet-quality }}
 
             -   uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
                 with:
@@ -470,11 +482,8 @@ jobs:
                 run: |
                     p=$(dirname "$(readlink -f "$(command -v dotnet)")"); echo "path=$p" | tee -a "$GITHUB_OUTPUT"
                     echo "sdk=$(dotnet --version)" | tee -a "$GITHUB_OUTPUT"
-                    wv=$(dotnet workload search version --take 1); test -n "$wv" || { echo '::error::No workload set found for this SDK band.'; exit 1; }; echo "workload-version=$wv" | tee -a "$GITHUB_OUTPUT"
 
-            # global.json rolls forward to the newest SDK on the runner, which can be newer than the one setup-dotnet installs (TOOLKIT_NET_VERSION),
-            # and the runners install workload sets, so the key names the SDK that runs and the newest workload set of its band, and the install
-            # pins that version: a new workload release starts a new cache instead of being hidden by an old one.
+            # The key names the pinned workload set, so a new set in shared.env never reuses the packs of the old one.
             -   name: Cache .NET workload packs
                 uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
                 with:
@@ -483,12 +492,12 @@ jobs:
                         ${{ steps.dotnet-root.outputs.path }}/sdk-manifests
                         ${{ steps.dotnet-root.outputs.path }}/metadata/workloads
                         ${{ steps.dotnet-root.outputs.path }}/template-packs
-                    key: dotnet-workload-maui-android-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet-root.outputs.sdk }}-${{ steps.dotnet-root.outputs.workload-version }}
+                    key: dotnet-workload-maui-android-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet-root.outputs.sdk }}-${{ env.CommunityToolkitSample_WorkloadSet_Version }}
 
             # No NuGet cache: this job restores no project, and a cache it saved would hold only the tools.
             # Directory.Build.targets removes the iOS and Mac Catalyst target frameworks on Linux, so restore only needs Android.
             -   name: Install .NET MAUI Android Workload
-                run: dotnet workload install maui-android --version ${{ steps.dotnet-root.outputs.workload-version }}
+                run: dotnet workload install maui-android --version ${{ env.CommunityToolkitSample_WorkloadSet_Version }}
 
             -   name: Display dotnet info
                 run: dotnet --info
@@ -601,12 +610,18 @@ jobs:
                 with:
                     xcode-version: ${{ env.CommunityToolkitSample_Xcode_Version }}
 
-            # The app builds against the SDK of the Xcode that the workload packs of the latest .NET SDK feature band require (as in build_sample).
-            -   name: Install Latest .NET SDK, v${{ env.LATEST_NET_VERSION }}
+            # The app builds against the SDK of the Xcode that the pinned sample workload set requires (as in build_sample).
+            -   name: Pin the .NET SDK to the feature band of workload set v${{ env.CommunityToolkitSample_WorkloadSet_Version }}
+                id: sdk-band
+                uses: ./.github/actions/pin-dotnet-sdk-band
+                with:
+                    workload-set: ${{ env.CommunityToolkitSample_WorkloadSet_Version }}
+
+            -   name: Install the .NET SDK, v${{ steps.sdk-band.outputs.sdk-band }}
                 uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
                 with:
-                    dotnet-version: ${{ env.LATEST_NET_VERSION }}
-                    dotnet-quality: 'ga'
+                    dotnet-version: ${{ steps.sdk-band.outputs.sdk-band }}
+                    dotnet-quality: ${{ steps.sdk-band.outputs.dotnet-quality }}
 
             -   name: Locate the .NET install
                 id: dotnet-root
@@ -614,11 +629,8 @@ jobs:
                 run: |
                     p=$(dirname "$(readlink -f "$(command -v dotnet)")"); echo "path=$p" | tee -a "$GITHUB_OUTPUT"
                     echo "sdk=$(dotnet --version)" | tee -a "$GITHUB_OUTPUT"
-                    wv=$(dotnet workload search version --take 1); test -n "$wv" || { echo '::error::No workload set found for this SDK band.'; exit 1; }; echo "workload-version=$wv" | tee -a "$GITHUB_OUTPUT"
 
-            # global.json rolls forward to the newest SDK on the runner, which can be newer than the one setup-dotnet installed, and the
-            # runners install workload sets, so the key names the SDK that runs and the newest workload set of its band, and the install
-            # pins that version: a new workload release starts a new cache instead of being hidden by an old one.
+            # The key names the pinned workload set, so a new set in shared.env never reuses the packs of the old one.
             -   name: Cache .NET workload packs
                 uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
                 with:
@@ -627,7 +639,7 @@ jobs:
                         ${{ steps.dotnet-root.outputs.path }}/sdk-manifests
                         ${{ steps.dotnet-root.outputs.path }}/metadata/workloads
                         ${{ steps.dotnet-root.outputs.path }}/template-packs
-                    key: dotnet-workload-maui-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet-root.outputs.sdk }}-${{ steps.dotnet-root.outputs.workload-version }}
+                    key: dotnet-workload-maui-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet-root.outputs.sdk }}-${{ env.CommunityToolkitSample_WorkloadSet_Version }}
 
             # Keyed on the files that decide which packages a restore needs. A changed key restores from nuget.org (about 5 s for these projects
             # on the runners), and the job saves the cache when it succeeds.
@@ -639,7 +651,7 @@ jobs:
 
             # Restore evaluates every target framework of the toolkit libraries, so Android and Mac Catalyst are needed too.
             -   name: Install .NET MAUI Workload
-                run: dotnet workload install maui --version ${{ steps.dotnet-root.outputs.workload-version }}
+                run: dotnet workload install maui --version ${{ env.CommunityToolkitSample_WorkloadSet_Version }}
 
             -   name: Display dotnet info
                 run: dotnet --info
@@ -715,11 +727,17 @@ jobs:
                 with:
                     xcode-version: ${{ env.CommunityToolkitSample_Xcode_Version }}
 
-            -   name: Install Latest .NET SDK, v${{ env.LATEST_NET_VERSION }}
+            -   name: Pin the .NET SDK to the feature band of workload set v${{ env.CommunityToolkitSample_WorkloadSet_Version }}
+                id: sdk-band
+                uses: ./.github/actions/pin-dotnet-sdk-band
+                with:
+                    workload-set: ${{ env.CommunityToolkitSample_WorkloadSet_Version }}
+
+            -   name: Install the .NET SDK, v${{ steps.sdk-band.outputs.sdk-band }}
                 uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
                 with:
-                    dotnet-version: ${{ env.LATEST_NET_VERSION }}
-                    dotnet-quality: 'ga'
+                    dotnet-version: ${{ steps.sdk-band.outputs.sdk-band }}
+                    dotnet-quality: ${{ steps.sdk-band.outputs.dotnet-quality }}
 
             -   name: Locate the .NET install
                 id: dotnet-root
@@ -727,7 +745,6 @@ jobs:
                 run: |
                     p=$(dirname "$(readlink -f "$(command -v dotnet)")"); echo "path=$p" | tee -a "$GITHUB_OUTPUT"
                     echo "sdk=$(dotnet --version)" | tee -a "$GITHUB_OUTPUT"
-                    wv=$(dotnet workload search version --take 1); test -n "$wv" || { echo '::error::No workload set found for this SDK band.'; exit 1; }; echo "workload-version=$wv" | tee -a "$GITHUB_OUTPUT"
 
             -   name: Cache .NET workload packs
                 uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -737,7 +754,7 @@ jobs:
                         ${{ steps.dotnet-root.outputs.path }}/sdk-manifests
                         ${{ steps.dotnet-root.outputs.path }}/metadata/workloads
                         ${{ steps.dotnet-root.outputs.path }}/template-packs
-                    key: dotnet-workload-maui-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet-root.outputs.sdk }}-${{ steps.dotnet-root.outputs.workload-version }}
+                    key: dotnet-workload-maui-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet-root.outputs.sdk }}-${{ env.CommunityToolkitSample_WorkloadSet_Version }}
 
             -   name: Cache NuGet packages
                 uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -746,7 +763,7 @@ jobs:
                     key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', 'NuGet.config', 'global.json', '.config/dotnet-tools.json') }}
 
             -   name: Install .NET MAUI Workload
-                run: dotnet workload install maui --version ${{ steps.dotnet-root.outputs.workload-version }}
+                run: dotnet workload install maui --version ${{ env.CommunityToolkitSample_WorkloadSet_Version }}
 
             -   name: Build device test app
                 run: pwsh ./eng/devices/run.ps1 -Platform ios -Target buildOnly -Configuration "$DEVICE_TEST_CONFIGURATION"
@@ -846,11 +863,17 @@ jobs:
             # The test step reads the app's properties with dotnet msbuild (ios.ps1), which evaluates the net*-ios target framework. An older Xcode
             # (16.4 or 26.x) is fine for that: the .NET 11 workload checks for its exact Xcode (E0191, see shared.env) only in a build, and this job
             # builds nothing.
-            -   name: Install Latest .NET SDK, v${{ env.LATEST_NET_VERSION }}
+            -   name: Pin the .NET SDK to the feature band of workload set v${{ env.CommunityToolkitSample_WorkloadSet_Version }}
+                id: sdk-band
+                uses: ./.github/actions/pin-dotnet-sdk-band
+                with:
+                    workload-set: ${{ env.CommunityToolkitSample_WorkloadSet_Version }}
+
+            -   name: Install the .NET SDK, v${{ steps.sdk-band.outputs.sdk-band }}
                 uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
                 with:
-                    dotnet-version: ${{ env.LATEST_NET_VERSION }}
-                    dotnet-quality: 'ga'
+                    dotnet-version: ${{ steps.sdk-band.outputs.sdk-band }}
+                    dotnet-quality: ${{ steps.sdk-band.outputs.dotnet-quality }}
 
             -   name: Locate the .NET install
                 id: dotnet-root
@@ -858,9 +881,8 @@ jobs:
                 run: |
                     p=$(dirname "$(readlink -f "$(command -v dotnet)")"); echo "path=$p" | tee -a "$GITHUB_OUTPUT"
                     echo "sdk=$(dotnet --version)" | tee -a "$GITHUB_OUTPUT"
-                    wv=$(dotnet workload search version --take 1); test -n "$wv" || { echo '::error::No workload set found for this SDK band.'; exit 1; }; echo "workload-version=$wv" | tee -a "$GITHUB_OUTPUT"
 
-            # Same key as the xcode-NN jobs, which run the LATEST_NET_VERSION SDK that setup-dotnet installs, as this job does: it restores their cache.
+            # Same key as the xcode-NN jobs, which pin the same workload set and SDK band as this job: it restores their cache.
             -   name: Cache .NET workload packs
                 uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
                 with:
@@ -869,11 +891,11 @@ jobs:
                         ${{ steps.dotnet-root.outputs.path }}/sdk-manifests
                         ${{ steps.dotnet-root.outputs.path }}/metadata/workloads
                         ${{ steps.dotnet-root.outputs.path }}/template-packs
-                    key: dotnet-workload-maui-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet-root.outputs.sdk }}-${{ steps.dotnet-root.outputs.workload-version }}
+                    key: dotnet-workload-maui-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet-root.outputs.sdk }}-${{ env.CommunityToolkitSample_WorkloadSet_Version }}
 
             # No NuGet cache: this job restores no project, and a cache it saved would hold only the tools.
             -   name: Install .NET MAUI Workload
-                run: dotnet workload install maui --version ${{ steps.dotnet-root.outputs.workload-version }}
+                run: dotnet workload install maui --version ${{ env.CommunityToolkitSample_WorkloadSet_Version }}
 
             -   name: Restore .NET tools
                 id: tools
@@ -960,12 +982,18 @@ jobs:
                 with:
                     xcode-version: ${{ env.CommunityToolkitSample_Xcode_Version }}
 
-            # The app builds against the SDK of the Xcode that the workload packs of the latest .NET SDK feature band require (as in build_sample).
-            -   name: Install Latest .NET SDK, v${{ env.LATEST_NET_VERSION }}
+            # The app builds against the SDK of the Xcode that the pinned sample workload set requires (as in build_sample).
+            -   name: Pin the .NET SDK to the feature band of workload set v${{ env.CommunityToolkitSample_WorkloadSet_Version }}
+                id: sdk-band
+                uses: ./.github/actions/pin-dotnet-sdk-band
+                with:
+                    workload-set: ${{ env.CommunityToolkitSample_WorkloadSet_Version }}
+
+            -   name: Install the .NET SDK, v${{ steps.sdk-band.outputs.sdk-band }}
                 uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
                 with:
-                    dotnet-version: ${{ env.LATEST_NET_VERSION }}
-                    dotnet-quality: 'ga'
+                    dotnet-version: ${{ steps.sdk-band.outputs.sdk-band }}
+                    dotnet-quality: ${{ steps.sdk-band.outputs.dotnet-quality }}
 
             -   name: Locate the .NET install
                 id: dotnet-root
@@ -973,11 +1001,8 @@ jobs:
                 run: |
                     p=$(dirname "$(readlink -f "$(command -v dotnet)")"); echo "path=$p" | tee -a "$GITHUB_OUTPUT"
                     echo "sdk=$(dotnet --version)" | tee -a "$GITHUB_OUTPUT"
-                    wv=$(dotnet workload search version --take 1); test -n "$wv" || { echo '::error::No workload set found for this SDK band.'; exit 1; }; echo "workload-version=$wv" | tee -a "$GITHUB_OUTPUT"
 
-            # global.json rolls forward to the newest SDK on the runner, which can be newer than the one setup-dotnet installed, and the
-            # runners install workload sets, so the key names the SDK that runs and the newest workload set of its band, and the install
-            # pins that version: a new workload release starts a new cache instead of being hidden by an old one.
+            # The key names the pinned workload set, so a new set in shared.env never reuses the packs of the old one.
             -   name: Cache .NET workload packs
                 uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
                 with:
@@ -986,7 +1011,7 @@ jobs:
                         ${{ steps.dotnet-root.outputs.path }}/sdk-manifests
                         ${{ steps.dotnet-root.outputs.path }}/metadata/workloads
                         ${{ steps.dotnet-root.outputs.path }}/template-packs
-                    key: dotnet-workload-maui-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet-root.outputs.sdk }}-${{ steps.dotnet-root.outputs.workload-version }}
+                    key: dotnet-workload-maui-${{ runner.os }}-${{ runner.arch }}-${{ steps.dotnet-root.outputs.sdk }}-${{ env.CommunityToolkitSample_WorkloadSet_Version }}
 
             # Keyed on the files that decide which packages a restore needs. A changed key restores from nuget.org (about 5 s for these projects
             # on the runners), and the job saves the cache when it succeeds.
@@ -998,7 +1023,7 @@ jobs:
 
             # Restore evaluates every target framework of the toolkit libraries, so Android and iOS are needed too.
             -   name: Install .NET MAUI Workload
-                run: dotnet workload install maui --version ${{ steps.dotnet-root.outputs.workload-version }}
+                run: dotnet workload install maui --version ${{ env.CommunityToolkitSample_WorkloadSet_Version }}
 
             -   name: Display dotnet info
                 run: dotnet --info
@@ -1140,11 +1165,17 @@ jobs:
                     }
                     Get-WindowsFeature -Name Server-Media-Foundation | Format-Table -AutoSize Name, InstallState
 
-            -   name: Install .NET SDK v${{ env.TOOLKIT_NET_VERSION }}
+            -   name: Pin the .NET SDK to the feature band of workload set v${{ env.CommunityToolkitSample_WorkloadSet_Version }}
+                id: sdk-band
+                uses: ./.github/actions/pin-dotnet-sdk-band
+                with:
+                    workload-set: ${{ env.CommunityToolkitSample_WorkloadSet_Version }}
+
+            -   name: Install the .NET SDK, v${{ steps.sdk-band.outputs.sdk-band }}
                 uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
                 with:
-                    dotnet-version: ${{ env.TOOLKIT_NET_VERSION }}
-                    dotnet-quality: 'ga'
+                    dotnet-version: ${{ steps.sdk-band.outputs.sdk-band }}
+                    dotnet-quality: ${{ steps.sdk-band.outputs.dotnet-quality }}
 
             # Keyed on the files that decide which packages a restore needs. A changed key restores from nuget.org (about 5 s for these projects
             # on the runners), and the job saves the cache when it succeeds.
@@ -1157,7 +1188,7 @@ jobs:
             # Restore evaluates every target framework of the toolkit libraries, so every MAUI platform is needed.
             -   name: Install .NET MAUI Workload
                 id: workload
-                run: dotnet workload install maui
+                run: dotnet workload install maui --version ${{ env.CommunityToolkitSample_WorkloadSet_Version }}
 
             -   name: Display dotnet info
                 run: dotnet --info
