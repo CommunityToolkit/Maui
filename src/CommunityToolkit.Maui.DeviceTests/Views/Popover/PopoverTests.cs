@@ -531,6 +531,8 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 200, HeightRequest = 100, Color = Colors.Blue });
 		popover.BackgroundColor = Colors.Red;
 		popover.Opacity = 0.5;
+
+		// Act
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
 
 		// Assert
