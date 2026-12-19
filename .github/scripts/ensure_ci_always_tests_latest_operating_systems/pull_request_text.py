@@ -48,6 +48,8 @@ def describe_pin(change: Any) -> str:
 
 
 def _title_part(change: Any) -> str:
+    if change.kind == 'remove-android-leg':
+        return 'remove the 16 KB Android API %s leg' % change.old
     if change.kind in ('replace-api-level', 'insert-android-leg'):
         android = _android_pin_parts(change.pin)
         page_size = ' (16 KB)' if android is not None and android[0] == SIXTEEN_KB_TARGET else ''
