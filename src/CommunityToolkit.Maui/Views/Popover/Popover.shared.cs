@@ -227,6 +227,9 @@ public partial class Popover : ContentView
 				// A close, or the destruction of the window, can complete the presentation during the wait or between the anchor's arrange and this continuation
 				if (ReferenceEquals(presentation, current))
 				{
+					// The token can be canceled after the anchor's arrange ends the wait, or by an IsOpen handler, before the popover starts to appear
+					token.ThrowIfCancellationRequested();
+
 					if (mustWaitForFirstArrange)
 					{
 						ThrowIfAnchorUnavailable(anchor, popoverPresenter);

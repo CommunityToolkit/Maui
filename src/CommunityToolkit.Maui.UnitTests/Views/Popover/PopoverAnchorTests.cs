@@ -309,6 +309,37 @@ public class PopoverAnchorTests : BasePopoverTest
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task ShowAsync_TokenCanceledBetweenTheArrangeAndTheContinuation_FaultsWithoutShowing()
+	{
+		// Arrange
+		var presenter = new FakePopoverPresenter();
+		var popover = CreatePopover(presenter);
+		var unarrangedAnchor = new Button();
+		Window.Page = new ContentPage { Content = unarrangedAnchor };
+		var uiThread = new QueueingSynchronizationContext();
+		using var cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+		Task<IPopoverResult> showTask;
+		Task cancelTask;
+
+		// Act
+		using (new SynchronizationContextScope(uiThread))
+		{
+			showTask = popover.ShowAsync(unarrangedAnchor, token: cancellationTokenSource.Token);
+			unarrangedAnchor.Arrange(new Rect(0, 0, 100, 40));
+			cancelTask = cancellationTokenSource.CancelAsync();
+			uiThread.RunQueuedPosts();
+		}
+
+		await cancelTask;
+
+		// Assert
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => showTask);
+		presenter.ShowCount.Should().Be(0);
+		popover.IsOpen.Should().BeFalse();
+		popover.Parent.Should().BeNull();
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task ShowAsync_AnchorHiddenWhileWaitingForTheArrange_FaultsAndReleasesTheWindow()
 	{
 		// Arrange
