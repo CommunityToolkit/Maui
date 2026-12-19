@@ -563,6 +563,8 @@ public partial class PopoverTests
 			}
 			finally
 			{
+				// When the popover closes, UIKit gives the first responder back to the Entry, and on iOS 26.5 that kept the keyboard up through every EndEditing
+				page.Content = null;
 				await HideTheSoftwareKeyboardAsync(page);
 			}
 		}
