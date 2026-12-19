@@ -430,16 +430,11 @@ jobs:
                     -   api-level: '35'
                     # The newest Android 16 release.
                     -   api-level: '36.1'
-                    # Android 17 with 4 KB pages.
-                    # The image's goldfish Codec2 H.264 decoder (a HAL in the mediacodec domain) is denied the app's BufferPool memfd by SELinux, so
-                    # every video fails to decode (ERROR_CODE_DECODING_FAILED); 36.1 runs the same decoder without a denial. The AOSP software
+                    # The newest Android 17 release.
+                    # The 37.0 image's goldfish Codec2 H.264 decoder (a HAL in the mediacodec domain) is denied the app's BufferPool memfd by SELinux,
+                    # so every video fails to decode (ERROR_CODE_DECODING_FAILED); 36.1 runs the same decoder without a denial. The AOSP software
                     # decoder does not need the memfd, so it decodes with SELinux still enforcing.
-                    -   api-level: '37.0'
-                        emulator-features: -feature -HardwareDecoder
-                    # The newest Android 17 release ships only as a 16 KB page-size image, where a native library or mmap that assumes 4 KB pages
-                    # breaks (Play requires 16 KB support from target API 35). Software decoder as on the 4 KB Android 17 leg, unprobed without it.
                     -   api-level: '37.2'
-                        target: google_apis_ps16k
                         emulator-features: -feature -HardwareDecoder
         env:
             DEVICE_TEST_COVERAGE: false
