@@ -1,3 +1,4 @@
+#pragma warning disable CS0618 // These tests pin the obsolete MetadataArtworkUrl, which keeps working
 using System.Reflection;
 using AVFoundation;
 using CommunityToolkit.Maui.Core;
@@ -33,7 +34,12 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 
 	const string noTracksToPlayMessage = "The media has no tracks to play.";
 
-	static UIView Overlay(AppleMediaElementHandler handler) => handler.Manager!.NativePlayerViewController!.ContentOverlayView!;
+	// The poster loads its image off the main thread: the overlay is read once the update of the poster has ended
+	static async Task<UIView> GetOverlayAsync(AppleMediaElementHandler handler)
+	{
+		await handler.Manager!.PosterUpdateTask;
+		return handler.Manager.NativePlayerViewController!.ContentOverlayView!;
+	}
 
 	static async Task WithFakePlayerAsync(AppleMediaManager manager, AppleFakeAVPlayer fake, Func<Task> action)
 	{
@@ -349,7 +355,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			await DrainMainQueueAsync();
 
 			Assert.Null(manager.NativePlayerItem);
-			Assert.Empty(Overlay(handler).Subviews);
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 			Assert.DoesNotContain(Logs.Entries, entry => entry.Level is LogLevel.Error);
 
 			void OnMediaOpened(object? sender, EventArgs args)
@@ -391,7 +397,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			Assert.Equal("Failed to load the video track; using the presentation size instead.", warning.Message);
 			Assert.Same(error, Assert.IsType<NSErrorException>(warning.Exception).Error);
 			Assert.NotEmpty(item.Asset.Tracks);
-			Assert.Empty(Overlay(handler).Subviews);
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 		});
 	}
 
@@ -417,7 +423,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			Assert.Equal(0, events.Opened);
 			Assert.Equal(noTracksToPlayMessage, Assert.Single(events.Failures));
 			Assert.Equal(MediaElementState.Failed, mediaElement.CurrentState);
-			Assert.Empty(Overlay(handler).Subviews);
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 			Assert.Contains(Logs.Entries, entry => entry.Level is LogLevel.Error && entry.Message == noTracksToPlayMessage);
 			Assert.DoesNotContain(Logs.Entries, entry => entry.Level is LogLevel.Warning);
 		});
