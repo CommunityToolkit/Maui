@@ -124,7 +124,7 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 		isTheNotificationRateSettled = true;
 	}
 
-	/// <summary>Creates the element on the UI thread: setting its Source off that thread would create its status timer there.</summary>
+	/// <summary>Creates the element on the UI thread, which its properties belong to.</summary>
 	protected static Task<MediaElement> CreateMediaElementAsync(Action<MediaElement>? configure = null) =>
 		CreateMediaElementAsync(() => new MediaElement { WidthRequest = 200, HeightRequest = 100 }, configure);
 
@@ -141,8 +141,8 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 		InvokeOnMainThreadAsync(() => mediaElement.Handler?.DisconnectHandler());
 
 	/// <summary>
-	/// For an element that is used without HostAsync/WithHandlerAsync: setting a Source starts its 200 ms status timer, which would otherwise
-	/// tick for the rest of the run.
+	/// For an element that is used without HostAsync/WithHandlerAsync: its handler is disconnected and the element is disposed when the
+	/// test ends, also when the test fails.
 	/// </summary>
 	protected void DisposeWhenTheTestEnds(MediaElement mediaElement) => hostedElements.Add(mediaElement);
 
@@ -364,7 +364,6 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 					// Already released by the test itself.
 				}
 
-				// The status timer that setting a Source started would otherwise tick (and keep the element alive) for the rest of the run.
 				await InvokeOnMainThreadAsync(() => mediaElement.Dispose());
 			}
 

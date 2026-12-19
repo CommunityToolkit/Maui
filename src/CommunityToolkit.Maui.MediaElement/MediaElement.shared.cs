@@ -141,7 +141,6 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	readonly SemaphoreSlim seekToSemaphoreSlim = new(1, 1);
 
 	bool isDisposed;
-	IDispatcherTimer? timer;
 	TaskCompletionSource seekCompletedTaskCompletionSource = new();
 
 	/// <summary>
@@ -198,11 +197,9 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		remove => eventManager.RemoveEventHandler(value);
 	}
 
-	internal event EventHandler StatusUpdated
-	{
-		add => eventManager.AddEventHandler(value);
-		remove => eventManager.RemoveEventHandler(value);
-	}
+	// The key of the handler's command that copies the platform's position into the MediaElement at once (MediaElementHandler.MapStatusUpdated).
+	// The platform's MediaManager reports the position itself, so the MediaElement no longer invokes it.
+	internal const string StatusUpdatedCommand = "StatusUpdated";
 
 	internal event EventHandler PlayRequested
 	{
@@ -211,12 +208,6 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	}
 
 	internal event EventHandler PauseRequested
-	{
-		add => eventManager.AddEventHandler(value);
-		remove => eventManager.RemoveEventHandler(value);
-	}
-
-	internal event EventHandler PositionRequested
 	{
 		add => eventManager.AddEventHandler(value);
 		remove => eventManager.RemoveEventHandler(value);
@@ -579,24 +570,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		RaiseEvent(args, nameof(MediaFailed));
 	}
 
-	internal void StopPositionTimer() => ClearTimer();
-
-	internal void OnMediaOpened()
-	{
-		// Windows raises MediaOpened on the player's worker thread, so an open that was already running when the handler disconnected arrives after
-		// StopPositionTimer. Starting the timer there would leave a root for the MediaElement that nothing stops again. Handler is checked on the
-		// UI thread, where DisconnectHandler clears it, so a disconnect cannot run between the check and the start.
-		if (Dispatcher.IsDispatchRequired)
-		{
-			Dispatcher.Dispatch(InitializeTimerWhileConnected);
-		}
-		else
-		{
-			InitializeTimerWhileConnected();
-		}
-
-		RaiseEvent(EventArgs.Empty, nameof(MediaOpened));
-	}
+	internal void OnMediaOpened() => RaiseEvent(EventArgs.Empty, nameof(MediaOpened));
 
 	/// <inheritdoc/>
 	/// <remarks>
@@ -651,7 +625,6 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 
 		if (disposing)
 		{
-			ClearTimer();
 			seekToSemaphoreSlim.Dispose();
 		}
 
@@ -663,8 +636,6 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		var mediaElement = (MediaElement)bindable;
 		var source = (MediaSource?)newValue;
 
-		mediaElement.ClearTimer();
-
 		if (source is not null)
 		{
 			source.SourceChanged += mediaElement.OnSourceChanged;
@@ -672,7 +643,6 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		}
 
 		mediaElement.InvalidateMeasure();
-		mediaElement.InitializeTimer();
 	}
 
 	static void OnSourcePropertyChanging(BindableObject bindable, object oldValue, object newValue)
@@ -701,48 +671,6 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		mediaElement.OnStateChanged(new MediaStateChangedEventArgs(previousState, newState));
 	}
 
-	void OnTimerTick(object? sender, EventArgs e)
-	{
-		OnPositionRequested();
-		OnUpdateStatus();
-		Handler?.Invoke(nameof(StatusUpdated));
-	}
-
-	void InitializeTimerWhileConnected()
-	{
-		if (Handler is null)
-		{
-			return;
-		}
-
-		InitializeTimer();
-	}
-
-	void InitializeTimer()
-	{
-		if (timer is not null)
-		{
-			return;
-		}
-
-		timer = Dispatcher.CreateTimer();
-		timer.Interval = TimeSpan.FromMilliseconds(200);
-		timer.Tick += OnTimerTick;
-		timer.Start();
-	}
-
-	void ClearTimer()
-	{
-		if (timer is null)
-		{
-			return;
-		}
-
-		timer.Tick -= OnTimerTick;
-		timer.Stop();
-		timer = null;
-	}
-
 	void OnSourceChanged(object? sender, EventArgs eventArgs)
 	{
 		OnPropertyChanged(SourceProperty.PropertyName);
@@ -762,10 +690,6 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	void OnStopRequested() => RaiseEvent(EventArgs.Empty, nameof(StopRequested));
 
 	void OnSeekCompleted() => RaiseEvent(EventArgs.Empty, nameof(SeekCompleted));
-
-	void OnPositionRequested() => RaiseEvent(EventArgs.Empty, nameof(PositionRequested));
-
-	void OnUpdateStatus() => RaiseEvent(EventArgs.Empty, nameof(StatusUpdated));
 
 	void RaiseEvent(object eventArgs, string eventName)
 	{

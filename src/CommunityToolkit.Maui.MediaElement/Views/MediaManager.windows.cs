@@ -110,6 +110,7 @@ partial class MediaManager : IDisposable
 		Player.MediaPlayer.PlaybackSession.NaturalVideoSizeChanged += OnNaturalVideoSizeChanged;
 		Player.MediaPlayer.PlaybackSession.PlaybackRateChanged += OnPlaybackSessionPlaybackRateChanged;
 		Player.MediaPlayer.PlaybackSession.PlaybackStateChanged += OnPlaybackSessionPlaybackStateChanged;
+		Player.MediaPlayer.PlaybackSession.PositionChanged += OnPlaybackSessionPositionChanged;
 		Player.MediaPlayer.PlaybackSession.SeekCompleted += OnPlaybackSessionSeekCompleted;
 		Player.MediaPlayer.MediaFailed += OnMediaElementMediaFailed;
 		Player.MediaPlayer.MediaEnded += OnMediaElementMediaEnded;
@@ -245,6 +246,9 @@ partial class MediaManager : IDisposable
 		if (CanSeekMedia(Player.MediaPlayer))
 		{
 			Player.MediaPlayer.Position = TimeSpan.Zero;
+
+			// The session raises no PositionChanged for the reset of the paused player, so the MediaElement is told here, as on Android
+			MediaElement.Position = TimeSpan.Zero;
 		}
 
 		MediaElement.CurrentStateChanged(MediaElementState.Stopped);
@@ -304,23 +308,24 @@ partial class MediaManager : IDisposable
 			MediaElement.ShouldShowPlaybackControls;
 	}
 
+	// UI thread only (MediaPlayerElement.MediaPlayer). Media that plays on while the app closes its window keeps raising PositionChanged: the update
+	// then does nothing, as it did for the status timer that kept ticking after the window closed (#2067).
 	protected virtual partial void PlatformUpdatePosition()
 	{
 		if (Application.Current?.Windows is null || Application.Current.Windows.Count == 0)
 		{
 			return;
 		}
+
 		if (!ParentWindow.Exists)
 		{
-			// Parent window is null, so we can't update the position
-			// This is a workaround for a bug where the timer keeps running after the window is closed
 			return;
 		}
 
-		if (Player is not null
+		if (GetPlayerInUse() is WindowsMediaElement player
 			&& allowUpdatePositionStates.Contains(MediaElement.CurrentState))
 		{
-			MediaElement.Position = Player.MediaPlayer.Position;
+			MediaElement.Position = player.Position;
 		}
 	}
 
@@ -615,6 +620,7 @@ partial class MediaManager : IDisposable
 					Player.MediaPlayer.PlaybackSession.NaturalVideoSizeChanged -= OnNaturalVideoSizeChanged;
 					Player.MediaPlayer.PlaybackSession.PlaybackRateChanged -= OnPlaybackSessionPlaybackRateChanged;
 					Player.MediaPlayer.PlaybackSession.PlaybackStateChanged -= OnPlaybackSessionPlaybackStateChanged;
+					Player.MediaPlayer.PlaybackSession.PositionChanged -= OnPlaybackSessionPositionChanged;
 					Player.MediaPlayer.PlaybackSession.SeekCompleted -= OnPlaybackSessionSeekCompleted;
 				}
 			}
@@ -1049,6 +1055,22 @@ partial class MediaManager : IDisposable
 				// A play started after the stop settled without Play() (the transport controls), or the media changes (Opening) or closes (None)
 				keepReportingStopped = isStopSettling = false;
 				return true;
+		}
+	}
+
+	// The session raises PositionChanged on a worker thread about every 250 ms while the media plays, and once more for a seek
+	// and for the end of the media. It does not raise it while the media is paused or stopped, so nothing runs then, and PlatformStop reports
+	// the reset to the start itself. The update runs on the UI
+	// thread, and one that was queued before Dispose finds no player in use (PlatformUpdatePosition).
+	void OnPlaybackSessionPositionChanged(MediaPlaybackSession sender, object args)
+	{
+		if (Dispatcher.IsDispatchRequired)
+		{
+			Dispatcher.Dispatch(PlatformUpdatePosition);
+		}
+		else
+		{
+			PlatformUpdatePosition();
 		}
 	}
 
