@@ -34,6 +34,7 @@ public partial class MediaElementHandler : ViewHandler<MediaElement, MauiMediaEl
 	{
 		platformView.FullScreenStateChanged += OnFullScreenStateChanged;
 		base.ConnectHandler(platformView);
+		platformView.ConnectMediaElement(VirtualView);
 	}
 
 	/// <inheritdoc/>
@@ -43,6 +44,7 @@ public partial class MediaElementHandler : ViewHandler<MediaElement, MauiMediaEl
 		ArgumentNullException.ThrowIfNull(platformView);
 
 		platformView.FullScreenStateChanged -= OnFullScreenStateChanged;
+		platformView.DisconnectMediaElement();
 
 		Dispose();
 		UnloadPlatformView(platformView);

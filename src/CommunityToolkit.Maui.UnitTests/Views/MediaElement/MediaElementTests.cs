@@ -34,6 +34,8 @@ public class MediaElementTests : BaseViewTest
 		Assert.Equal(MediaElementDefaults.ShouldLoopPlayback, mediaElement.ShouldLoopPlayback);
 		Assert.Equal(MediaElementDefaults.ShouldMute, mediaElement.ShouldMute);
 		Assert.Equal(MediaElementDefaults.ShouldShowPlaybackControls, mediaElement.ShouldShowPlaybackControls);
+		Assert.Equal(MediaElementDefaults.ShouldAllowPictureInPicture, mediaElement.ShouldAllowPictureInPicture);
+		Assert.True(mediaElement.ShouldAllowPictureInPicture);
 		Assert.Equal(MediaElementDefaults.Speed, mediaElement.Speed);
 		Assert.Equal(MediaElementDefaults.Volume, mediaElement.Volume);
 		Assert.Equal(MediaElementDefaults.MetadataTitle, mediaElement.MetadataTitle);
@@ -191,6 +193,7 @@ public class MediaElementTests : BaseViewTest
 	[Theory]
 	[InlineData(MediaElementScreenState.Default)]
 	[InlineData(MediaElementScreenState.FullScreen)]
+	[InlineData(MediaElementScreenState.PictureInPicture)]
 	public void FullScreenStateReportedAgainRaisesNoFullScreenStateChanged(MediaElementScreenState reportedState)
 	{
 		// Arrange
@@ -243,5 +246,127 @@ public class MediaElementTests : BaseViewTest
 		Assert.True(MediaElement.FullScreenStateProperty.IsReadOnly);
 		Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
 		Assert.Empty(raisedEvents);
+	}
+
+	// Apps compare with FullScreen and PictureInPicture, and the values are part of the public API: they must not move
+	[Fact]
+	public void ScreenStateValuesKeepTheirNumbers()
+	{
+		Assert.Equal(0, (int)MediaElementScreenState.Default);
+		Assert.Equal(1, (int)MediaElementScreenState.FullScreen);
+		Assert.Equal(2, (int)MediaElementScreenState.PictureInPicture);
+	}
+
+	[Theory]
+	[InlineData(MediaElementScreenState.Default)]
+	[InlineData(MediaElementScreenState.FullScreen)]
+	public void EnteringPictureInPictureRaisesOneFullScreenStateChangedFromWhereTheVideoWas(MediaElementScreenState stateBeforePictureInPicture)
+	{
+		// Arrange
+		MediaElement mediaElement = new();
+		((IMediaElement)mediaElement).ReportFullScreenState(stateBeforePictureInPicture);
+		List<(object? Sender, MediaElementScreenState StateDuringEvent, FullScreenStateChangedEventArgs EventArgs)> raisedEvents = [];
+		mediaElement.FullScreenStateChanged += (sender, e) => raisedEvents.Add((sender, mediaElement.FullScreenState, e));
+
+		// Act
+		((IMediaElement)mediaElement).ReportFullScreenState(MediaElementScreenState.PictureInPicture);
+
+		// Assert
+		Assert.Equal(MediaElementScreenState.PictureInPicture, mediaElement.FullScreenState);
+		var raisedEvent = Assert.Single(raisedEvents);
+		Assert.Same(mediaElement, raisedEvent.Sender);
+		Assert.Equal(MediaElementScreenState.PictureInPicture, raisedEvent.StateDuringEvent);
+		Assert.Equal(stateBeforePictureInPicture, raisedEvent.EventArgs.PreviousState);
+		Assert.Equal(MediaElementScreenState.PictureInPicture, raisedEvent.EventArgs.NewState);
+	}
+
+	[Fact]
+	public void FullScreenToPictureInPictureAndBackRaisesOneEventPerMove()
+	{
+		// Arrange
+		MediaElement mediaElement = new();
+		((IMediaElement)mediaElement).ReportFullScreenState(MediaElementScreenState.FullScreen);
+		List<FullScreenStateChangedEventArgs> raisedEvents = [];
+		mediaElement.FullScreenStateChanged += (_, e) => raisedEvents.Add(e);
+
+		// Act
+		((IMediaElement)mediaElement).ReportFullScreenState(MediaElementScreenState.PictureInPicture);
+		((IMediaElement)mediaElement).ReportFullScreenState(MediaElementScreenState.FullScreen);
+
+		// Assert
+		Assert.Equal(MediaElementScreenState.FullScreen, mediaElement.FullScreenState);
+		Assert.Equal(2, raisedEvents.Count);
+		Assert.Equal(MediaElementScreenState.FullScreen, raisedEvents[0].PreviousState);
+		Assert.Equal(MediaElementScreenState.PictureInPicture, raisedEvents[0].NewState);
+		Assert.Equal(MediaElementScreenState.PictureInPicture, raisedEvents[1].PreviousState);
+		Assert.Equal(MediaElementScreenState.FullScreen, raisedEvents[1].NewState);
+	}
+
+	[Fact]
+	public void LeavingPictureInPictureToThePageSetsFullScreenStateBackToDefault()
+	{
+		// Arrange
+		MediaElement mediaElement = new();
+		((IMediaElement)mediaElement).ReportFullScreenState(MediaElementScreenState.PictureInPicture);
+		List<(MediaElementScreenState StateDuringEvent, FullScreenStateChangedEventArgs EventArgs)> raisedEvents = [];
+		mediaElement.FullScreenStateChanged += (_, e) => raisedEvents.Add((mediaElement.FullScreenState, e));
+
+		// Act
+		((IMediaElement)mediaElement).ReportFullScreenState(MediaElementScreenState.Default);
+
+		// Assert
+		Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
+		var raisedEvent = Assert.Single(raisedEvents);
+		Assert.Equal(MediaElementScreenState.Default, raisedEvent.StateDuringEvent);
+		Assert.Equal(MediaElementScreenState.PictureInPicture, raisedEvent.EventArgs.PreviousState);
+		Assert.Equal(MediaElementScreenState.Default, raisedEvent.EventArgs.NewState);
+	}
+
+	[Fact]
+	public void ShouldAllowPictureInPicturePropertyNameMatchesTheProperty()
+	{
+		Assert.Equal(nameof(MediaElement.ShouldAllowPictureInPicture), MediaElement.ShouldAllowPictureInPictureProperty.PropertyName);
+		Assert.False(MediaElement.ShouldAllowPictureInPictureProperty.IsReadOnly);
+	}
+
+	[Fact]
+	public void ShouldAllowPictureInPictureCanBeBound()
+	{
+		// Arrange
+		var source = new PictureInPictureSettingSource { IsPictureInPictureAllowed = false };
+		MediaElement mediaElement = new() { BindingContext = source };
+
+		// Act
+		mediaElement.SetBinding(MediaElement.ShouldAllowPictureInPictureProperty, BindingBase.Create(static (PictureInPictureSettingSource s) => s.IsPictureInPictureAllowed));
+
+		// Assert
+		Assert.False(mediaElement.ShouldAllowPictureInPicture);
+	}
+
+	[Fact]
+	public void ShouldAllowPictureInPictureChangeRaisesPropertyChanged()
+	{
+		// Arrange
+		MediaElement mediaElement = new();
+		List<string?> changedProperties = [];
+		mediaElement.PropertyChanged += (_, e) => changedProperties.Add(e.PropertyName);
+
+		// Act
+		mediaElement.ShouldAllowPictureInPicture = false;
+
+		// Assert
+		Assert.False(mediaElement.ShouldAllowPictureInPicture);
+		Assert.Contains(nameof(MediaElement.ShouldAllowPictureInPicture), changedProperties);
+	}
+
+	[Fact]
+	public void PropertyMapperMapsShouldAllowPictureInPicture()
+	{
+		Assert.Contains(nameof(MediaElement.ShouldAllowPictureInPicture), CommunityToolkit.Maui.Core.Handlers.MediaElementHandler.PropertyMapper.GetKeys());
+	}
+
+	internal sealed class PictureInPictureSettingSource
+	{
+		public bool IsPictureInPictureAllowed { get; init; }
 	}
 }

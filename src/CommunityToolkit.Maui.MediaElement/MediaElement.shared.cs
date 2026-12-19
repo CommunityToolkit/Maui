@@ -83,6 +83,12 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		BindableProperty.Create(nameof(ShouldShowPlaybackControls), typeof(bool), typeof(MediaElement), MediaElementDefaults.ShouldShowPlaybackControls);
 
 	/// <summary>
+	/// Bindable property for the <see cref="ShouldAllowPictureInPicture"/> property.
+	/// </summary>
+	public static readonly BindableProperty ShouldAllowPictureInPictureProperty =
+		BindableProperty.Create(nameof(ShouldAllowPictureInPicture), typeof(bool), typeof(MediaElement), MediaElementDefaults.ShouldAllowPictureInPicture);
+
+	/// <summary>
 	/// Bindable property for the <see cref="Source"/> property.
 	/// </summary>
 	public static readonly BindableProperty SourceProperty =
@@ -313,12 +319,20 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// <summary>
 	/// Gets or sets the <see cref="ShouldShowPlaybackControls"/> indicating whether playback controls should be shown.
 	/// </summary>
-	/// <remarks>The default is <see langword="false"/>: the platform's playback controls, including their full-screen button (see
-	/// <see cref="FullScreenState"/>), are hidden until this is set to <see langword="true"/>.</remarks>
+	/// <remarks>The default is <see langword="false"/>: the platform's playback controls, including their full-screen and picture-in-picture
+	/// buttons (see <see cref="FullScreenState"/> and <see cref="ShouldAllowPictureInPicture"/>), are hidden until this is set to
+	/// <see langword="true"/>.</remarks>
 	public bool ShouldShowPlaybackControls
 	{
 		get => (bool)GetValue(ShouldShowPlaybackControlsProperty);
 		set => SetValue(ShouldShowPlaybackControlsProperty, value);
+	}
+
+	/// <inheritdoc cref="IMediaElement.ShouldAllowPictureInPicture"/>
+	public bool ShouldAllowPictureInPicture
+	{
+		get => (bool)GetValue(ShouldAllowPictureInPictureProperty);
+		set => SetValue(ShouldAllowPictureInPictureProperty, value);
 	}
 
 	/// <summary>

@@ -174,6 +174,14 @@ public partial class MediaManager
 	}
 
 	/// <summary>
+	/// Update whether the user can play the video in picture-in-picture.
+	/// </summary>
+	public void UpdateShouldAllowPictureInPicture()
+	{
+		PlatformUpdateShouldAllowPictureInPicture();
+	}
+
+	/// <summary>
 	/// Update the media player status.
 	/// </summary>
 	public void UpdateStatus()
@@ -257,6 +265,11 @@ public partial class MediaManager
 	protected virtual partial void PlatformUpdateShouldShowPlaybackControls();
 
 	/// <summary>
+	/// Invokes the platform functionality to allow or refuse picture-in-picture.
+	/// </summary>
+	protected virtual partial void PlatformUpdateShouldAllowPictureInPicture();
+
+	/// <summary>
 	/// Invokes the platform functionality to update the media playback position.
 	/// </summary>
 	protected virtual partial void PlatformUpdatePosition();
@@ -282,6 +295,7 @@ partial class MediaManager
 	protected virtual partial ValueTask PlatformUpdateSource() => ValueTask.CompletedTask;
 	protected virtual partial void PlatformUpdateSpeed() { }
 	protected virtual partial void PlatformUpdateShouldShowPlaybackControls() { }
+	protected virtual partial void PlatformUpdateShouldAllowPictureInPicture() { }
 	protected virtual partial void PlatformUpdatePosition() { }
 	protected virtual partial void PlatformUpdateVolume() { }
 	protected virtual partial void PlatformUpdateShouldKeepScreenOn() { }
