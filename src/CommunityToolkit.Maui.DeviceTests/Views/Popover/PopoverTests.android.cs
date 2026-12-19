@@ -189,6 +189,7 @@ public partial class PopoverTests
 		var chrome = GetChrome(getPresenter());
 
 		// Assert
+		Assert.Equal(PopoverSide.Bottom, chrome.ArrowSide);
 		AssertBodyAndArrowHaveTheSameColor(chrome);
 
 		// Act
