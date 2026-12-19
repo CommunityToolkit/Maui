@@ -349,12 +349,13 @@ public partial class PopoverTests
 		using var cancellationTokenSource = new CancellationTokenSource();
 		var rootViewController = GetPlatformWindow(anchor).RootViewController ?? throw new InvalidOperationException("The window has no root view controller.");
 		var transitionViewController = new UIViewController();
-		rootViewController.PresentViewController(transitionViewController, true, null);
+		var presentationTask = rootViewController.PresentViewControllerAsync(transitionViewController, true);
 
 		try
 		{
 			using var presentationCoordinator = transitionViewController.GetTransitionCoordinator();
 			var wasTransitionRunning = IsATransitionRunning(anchor) || presentationCoordinator is not null;
+			Skip.If(!wasTransitionRunning, "No page transition was running when the popover was shown, so the cancellation could not reach the wait for the transition.");
 
 			// Act
 			var resultOrException = popover.TryShowAsync(anchor, token: cancellationTokenSource.Token);
@@ -362,14 +363,18 @@ public partial class PopoverTests
 			var result = await WaitForStepAsync(resultOrException, "TryShowAsync");
 
 			// Assert
-			Skip.If(!wasTransitionRunning, "No page transition was running when the popover was shown, so the cancellation could not reach the wait for the transition.");
 			Assert.IsType<OperationCanceledException>(result.Value, exactMatch: false);
 			Assert.False(popover.IsOpen);
 			Assert.Null(transitionViewController.PresentedViewController);
 		}
 		finally
 		{
-			await transitionViewController.DismissViewControllerAsync(true);
+			// UIKit drops a dismissal requested while the presentation still animates and never calls its completion.
+			await WaitForStepAsync(presentationTask, "the presentation of the view controller");
+			if (transitionViewController.PresentingViewController is not null)
+			{
+				await WaitForStepAsync(transitionViewController.DismissViewControllerAsync(true), "the dismissal of the view controller");
+			}
 		}
 	});
 
@@ -791,6 +796,8 @@ public partial class PopoverTests
 		// Arrange
 		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 200, HeightRequest = 100, Color = Colors.Transparent });
 		popover.BackgroundColor = Colors.Red.WithAlpha(0.5f);
+
+		// Act
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
 		var presenter = getPresenter();
 		var contentView = popover.Handler?.PlatformView as UIView ?? throw new InvalidOperationException("The popover has no native view.");

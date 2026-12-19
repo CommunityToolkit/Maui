@@ -158,7 +158,7 @@ public class PopoverAnchorTests : BasePopoverTest
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => showTask);
 
 		// Assert
-		presenter.Request?.Token.Should().Be(cancellationTokenSource.Token);
+		(presenter.Request ?? throw new InvalidOperationException("The popover was not shown.")).Token.Should().Be(cancellationTokenSource.Token);
 		popover.IsOpen.Should().BeFalse();
 
 		var nextPopover = CreatePopover(new FakePopoverPresenter());
