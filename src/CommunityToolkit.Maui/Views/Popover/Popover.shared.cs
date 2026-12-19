@@ -543,7 +543,7 @@ public partial class Popover : ContentView
 
 	// MAUI passes a disabled parent's IsEnabled, and a layout's cascading InputTransparent, to its children: this parent is always enabled and is not a layout.
 	// A VisualElement, because Window and FlowDirection pass only through VisualElements
-	sealed class PopoverLogicalParent : VisualElement
+	sealed partial class PopoverLogicalParent : VisualElement
 	{
 		protected override bool IsEnabledCore => true;
 	}
