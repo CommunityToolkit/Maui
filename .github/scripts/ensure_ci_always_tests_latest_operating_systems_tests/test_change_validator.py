@@ -10,8 +10,8 @@ from ensure_ci_always_tests_latest_operating_systems.markers import PIN_FILES
 from ensure_ci_always_tests_latest_operating_systems.runner_labels import make_runner_label_pin
 
 from .test_pinned_versions import replaced_once
-from .test_line_editor import (api_level_change, change, insert_android_leg, label_changes, pinned, repo_texts,
-                               library_pair_change, sample_pair_change)
+from .test_line_editor import (api_level_change, change, insert_android_leg, label_changes, lines_without, pinned,
+                               remove_android_leg, repo_texts, library_pair_change, sample_pair_change)
 
 SHARED_ENV, DEVICE_TESTS, DOTNET_BUILD = PIN_FILES
 
@@ -91,6 +91,20 @@ class AcceptedEditsTests(unittest.TestCase):
 
     def test_a_rising_level_and_an_inserted_leg_in_one_edit(self) -> None:
         changes = [api_level_change('37.2', '37.3', 415), insert_android_leg('38.0', 'google_apis', 417)]
+        self.assertEqual(problems_after(changes, DEVICE_TESTS), [])
+
+    def test_a_sixteen_kb_leg_removed_while_the_four_kb_leg_takes_its_level(self) -> None:
+        changes = [api_level_change('37.0', '37.2', 411), remove_android_leg('37.2', 415)]
+        self.assertEqual(problems_after(changes, DEVICE_TESTS), [])
+
+    def test_a_removal_with_a_replacement_above_it_and_an_insert_of_a_new_major(self) -> None:
+        texts = repo_texts()
+        changes = [api_level_change('36.1', '36.2', 406), api_level_change('37.0', '37.3', 411), remove_android_leg('37.2', 415),
+                   insert_android_leg('38.0', 'google_apis', 417)]
+        self.assertEqual(validator.validate_changes(texts, editor.apply_changes_to_texts(texts, changes)), [])
+
+    def test_a_removal_after_the_four_kb_leg_took_a_newer_level(self) -> None:
+        changes = [api_level_change('37.0', '37.3', 411), remove_android_leg('37.2', 415)]
         self.assertEqual(problems_after(changes, DEVICE_TESTS), [])
 
     def test_every_editor_output_with_many_changes_passes_the_whole_set_check(self) -> None:
@@ -413,6 +427,56 @@ class RejectedEditsTests(unittest.TestCase):
         self.assert_rejected(validator.validate_file_change(DEVICE_TESTS, base, head), 'coverage job')
         head = editor.apply_changes_to_texts(texts, [insert_android_leg('36.0', 'google_apis_ps16k', 417)])
         self.assert_rejected(validator.validate_file_change(DEVICE_TESTS, texts[DEVICE_TESTS], head[DEVICE_TESTS]))
+
+    def test_a_removed_sixteen_kb_leg_whose_major_has_no_four_kb_leg_at_or_above_it(self) -> None:
+        self.assert_rejected(problems_after([remove_android_leg('37.2', 415)], DEVICE_TESTS), 'keeps a 4 KB leg')
+        self.assert_rejected(problems_after([api_level_change('37.0', '37.1', 411), remove_android_leg('37.2', 415)], DEVICE_TESTS),
+                             'keeps a 4 KB leg')
+
+    def test_a_removed_sixteen_kb_leg_that_comes_back_in_the_same_major(self) -> None:
+        # Arrange
+        changes = [api_level_change('37.0', '37.2', 411), remove_android_leg('37.2', 415),
+                   insert_android_leg('37.3', 'google_apis_ps16k', 417)]
+
+        # Act
+        problems = problems_after(changes, DEVICE_TESTS)
+
+        # Assert
+        self.assert_rejected(problems, 'may not come back')
+
+    def test_a_level_moved_onto_the_level_of_a_sixteen_kb_leg_that_stays(self) -> None:
+        self.assert_rejected(problems_after([api_level_change('37.0', '37.2', 411)], DEVICE_TESTS), 'no longer be read')
+
+    def test_a_removed_four_kb_leg(self) -> None:
+        texts = repo_texts()
+        head = '\n'.join(lines_without(texts[DEVICE_TESTS], 408, 412))
+        self.assert_rejected(validator.validate_file_change(DEVICE_TESTS, texts[DEVICE_TESTS], head), 'deleted')
+
+    def test_a_deleted_comment_line_of_another_leg(self) -> None:
+        texts = repo_texts()
+        lines = texts[DEVICE_TESTS].split('\n')
+        head = '\n'.join(lines[:412] + lines[413:])
+        self.assert_rejected(validator.validate_file_change(DEVICE_TESTS, texts[DEVICE_TESTS], head), 'deleted')
+
+    def test_a_removal_that_leaves_the_comment_lines_behind(self) -> None:
+        texts = repo_texts()
+        head = '\n'.join(lines_without(texts[DEVICE_TESTS], 415, 417))
+        self.assert_rejected(validator.validate_file_change(DEVICE_TESTS, texts[DEVICE_TESTS], head))
+
+    def test_a_removal_that_takes_a_line_of_another_entry_too(self) -> None:
+        texts = repo_texts()
+        head = '\n'.join(lines_without(texts[DEVICE_TESTS], 413, 418))
+        self.assert_rejected(validator.validate_file_change(DEVICE_TESTS, texts[DEVICE_TESTS], head))
+
+    def test_a_removal_that_leaves_part_of_the_entry_behind(self) -> None:
+        texts = repo_texts()
+        head = '\n'.join(lines_without(texts[DEVICE_TESTS], 413, 416))
+        self.assert_rejected(validator.validate_file_change(DEVICE_TESTS, texts[DEVICE_TESTS], head))
+
+    def test_a_removal_outside_the_device_tests_file(self) -> None:
+        texts = repo_texts()
+        lines = texts[SHARED_ENV].split('\n')
+        self.assert_rejected(validator.validate_file_change(SHARED_ENV, texts[SHARED_ENV], '\n'.join(lines[:3] + lines[4:])))
 
     def test_two_legs_of_one_major_and_target(self) -> None:
         self.assert_rejected(problems_after([insert_android_leg('37.1', 'google_apis', 417)], DEVICE_TESTS), 'target')

@@ -32,7 +32,8 @@ def level(text: str) -> AndroidLevel:
 
 def leg(text: str, target: str, api_level_line: int, entry_end: Optional[int] = None) -> AndroidLeg:
     return AndroidLeg(level=level(text), target=target, api_level_line=api_level_line,
-                      entry_start=api_level_line, entry_end=entry_end or api_level_line)
+                      entry_start=api_level_line, entry_end=entry_end or api_level_line,
+                      leading_comment_start=api_level_line)
 
 
 LEGS_TODAY_AT_FIXTURE_LINES = [
@@ -93,6 +94,15 @@ def insertion(new: str, after_line: int, target: str) -> SafeChange:
         family='android', kind='insert-android-leg', file=DEVICE_TESTS, line=after_line, old=None, new=new,
         inserted_lines=lines, pin='android-leg:%s:%d' % (target, level(new).major),
         description='Add a %s Android leg for API %s' % (page_size, new), source='android-system-images')
+
+
+def removal(old: str, line: int, four_kb_level: str) -> SafeChange:
+    return SafeChange(
+        family='android', kind='remove-android-leg', file=DEVICE_TESTS, line=line, old=old, new='removed',
+        inserted_lines=[], pin='android-leg:%s:%d' % (SIXTEEN_KB, level(old).major),
+        description='Remove the 16 KB Android %s leg: Android %s now ships a 4 KB image, which the 4 KB leg runs'
+                    % (old, four_kb_level),
+        source='android-system-images')
 
 
 def item_keys(plan: FamilyPlan) -> List[str]:
@@ -239,23 +249,72 @@ class WorkedCaseTests(unittest.TestCase):
         plan = plan_with(LEGS_TODAY_AT_FIXTURE_LINES, extra_four_kb=['37.1'])
         self.assert_plan(plan, [replacement('37.0', '37.1', 411, FOUR_KB)], [])
 
-    def test_a03_a_four_kb_image_at_the_sixteen_kb_level_is_a_collision(self) -> None:
+    def test_a03_a_four_kb_image_at_the_sixteen_kb_level_takes_the_leg_over_and_retires_the_sixteen_kb_leg(self) -> None:
         plan = plan_with(LEGS_TODAY_AT_FIXTURE_LINES, extra_four_kb=['37.2'])
-        self.assert_plan(plan, [], ['android-level-collision:37.2', 'android-16kb-leg-has-4kb-image:37.2:37.2'])
+        self.assert_plan(plan, [replacement('37.0', '37.2', 411, FOUR_KB), removal('37.2', 415, '37.2')], [])
 
-    def test_a04_the_four_kb_leg_falls_back_to_the_highest_free_level(self) -> None:
-        plan = plan_with(LEGS_TODAY_AT_FIXTURE_LINES, extra_four_kb=['37.1', '37.2'])
-        self.assert_plan(plan, [replacement('37.0', '37.1', 411, FOUR_KB)],
-                         ['android-level-collision:37.2', 'android-16kb-leg-has-4kb-image:37.2:37.2'])
+    def test_a04_a_four_kb_image_above_the_sixteen_kb_level_takes_the_leg_over_and_retires_the_sixteen_kb_leg(self) -> None:
+        plan = plan_with(LEGS_TODAY_AT_FIXTURE_LINES, extra_four_kb=['37.1', '37.3'])
+        self.assert_plan(plan, [replacement('37.0', '37.3', 411, FOUR_KB), removal('37.2', 415, '37.3')], [])
+
+    def test_a04_the_four_kb_leg_falls_back_to_the_highest_free_level_and_the_sixteen_kb_leg_stays(self) -> None:
+        plan = plan_with(LEGS_TODAY_AT_FIXTURE_LINES, extra_four_kb=['37.1', '37.3'], coverage=['37.3', '25'])
+        self.assert_plan(plan, [replacement('37.0', '37.1', 411, FOUR_KB)], ['android-level-collision:37.3'])
 
     def test_a05_a_newer_sixteen_kb_only_release_moves_the_sixteen_kb_leg(self) -> None:
         plan = plan_with(LEGS_TODAY_AT_FIXTURE_LINES, extra_sixteen_kb=['37.3'])
         self.assert_plan(plan, [replacement('37.2', '37.3', 415, SIXTEEN_KB)], [])
 
-    def test_a06_a_release_in_both_kinds_moves_the_four_kb_leg_and_warns_about_the_sixteen_kb_leg(self) -> None:
+    def test_a06_a_release_in_both_kinds_moves_the_four_kb_leg_and_retires_the_sixteen_kb_leg(self) -> None:
         plan = plan_with(LEGS_TODAY_AT_FIXTURE_LINES, extra_four_kb=['37.3'], extra_sixteen_kb=['37.3'])
-        self.assert_plan(plan, [replacement('37.0', '37.3', 411, FOUR_KB)],
-                         ['android-level-collision:37.3', 'android-16kb-leg-has-4kb-image:37.2:37.3'])
+        self.assert_plan(plan, [replacement('37.0', '37.3', 411, FOUR_KB), removal('37.2', 415, '37.3')], [])
+
+    def test_a06_a_newer_sixteen_kb_only_release_moves_both_legs_up_and_keeps_the_sixteen_kb_leg(self) -> None:
+        plan = plan_with(LEGS_TODAY_AT_FIXTURE_LINES, extra_four_kb=['37.3'], extra_sixteen_kb=['37.4'])
+        self.assert_plan(plan, [replacement('37.0', '37.3', 411, FOUR_KB), replacement('37.2', '37.4', 415, SIXTEEN_KB)], [])
+
+    def test_a06_a_four_kb_image_at_the_level_a_moving_sixteen_kb_leg_leaves_waits_for_the_next_night(self) -> None:
+        # Arrange
+        legs_with_a_four_kb_image_at_the_sixteen_kb_level = LEGS_TODAY_AT_FIXTURE_LINES
+
+        # Act
+        plan = plan_with(legs_with_a_four_kb_image_at_the_sixteen_kb_level, extra_four_kb=['37.2'], extra_sixteen_kb=['37.3'])
+
+        # Assert
+        self.assert_plan(plan, [replacement('37.2', '37.3', 415, SIXTEEN_KB)], [])
+        self.assertEqual(plan.notes, ['Android 37.2 has a 4 KB image now: the 4 KB leg moves there the night after the 16 KB leg leaves it.'])
+
+    def test_a06_the_night_after_the_sixteen_kb_leg_moved_up_the_four_kb_leg_takes_its_old_level(self) -> None:
+        # Arrange
+        legs_after_the_sixteen_kb_leg_moved = [
+            leg('27', 'default', 387, 388), leg('37.0', FOUR_KB, 411, 412), leg('37.3', SIXTEEN_KB, 415, 417)]
+
+        # Act
+        plan = plan_android_changes(
+            pinned_versions(legs_after_the_sixteen_kb_leg_moved),
+            android_json(TODAY_RELEASED_FOUR_KB | {'37.2'}, TODAY_RELEASED_SIXTEEN_KB | {'37.3'}))
+
+        # Assert
+        self.assert_plan(plan, [replacement('37.0', '37.2', 411, FOUR_KB)], [])
+        self.assertEqual(plan.notes, [])
+
+    def test_a06_a_four_kb_image_without_its_platforms_package_changes_nothing_and_says_so(self) -> None:
+        plan = plan_android_changes(
+            pinned_versions(LEGS_TODAY_AT_FIXTURE_LINES),
+            android_json(TODAY_RELEASED_FOUR_KB | {'37.2'}, TODAY_RELEASED_SIXTEEN_KB,
+                         four_kb_with_platform=TODAY_RELEASED_FOUR_KB))
+        self.assert_plan(plan, [], [])
+        self.assertEqual(plan.notes, ['Android 37.2 (google_apis) waits for its platforms package.'])
+
+    def test_a06_a_coverage_level_at_the_newest_four_kb_image_keeps_the_sixteen_kb_leg_and_reports_the_collision(self) -> None:
+        plan = plan_with(LEGS_TODAY_AT_FIXTURE_LINES, extra_four_kb=['37.3'], coverage=['37.3', '25'])
+        self.assert_plan(plan, [], ['android-level-collision:37.3'])
+
+    def test_a06_a_four_kb_leg_already_on_the_newest_four_kb_image_only_retires_the_sixteen_kb_leg(self) -> None:
+        plan = plan_android_changes(
+            pinned_versions([leg('27', 'default', 387, 388), leg('37.2', FOUR_KB, 411, 412), leg('37.0', SIXTEEN_KB, 415, 417)]),
+            android_json(TODAY_RELEASED_FOUR_KB | {'37.2'}, TODAY_RELEASED_SIXTEEN_KB))
+        self.assert_plan(plan, [removal('37.0', 415, '37.2')], [])
 
     def test_a07_a_new_major_in_both_kinds_adds_only_the_four_kb_leg(self) -> None:
         plan = plan_with(LEGS_TODAY_AT_FIXTURE_LINES, extra_four_kb=['38.0'], extra_sixteen_kb=['38.0'])
@@ -386,16 +445,29 @@ class WorkedCaseTests(unittest.TestCase):
         plan = plan_android_changes(
             pinned_versions(AFTER_38_0_SIXTEEN_KB_MERGED),
             android_json(TODAY_RELEASED_FOUR_KB | {'38.1'}, TODAY_RELEASED_SIXTEEN_KB | {'38.0'}))
-        self.assert_plan(plan, [insertion('38.1', 419, FOUR_KB)], ['android-16kb-leg-has-4kb-image:38.0:38.1'])
+        self.assert_plan(plan, [insertion('38.1', 419, FOUR_KB), removal('38.0', 418, '38.1')], [])
         self.assertEqual(len(plan.notes), 1)
         self.assertIn('Android major 38', plan.notes[0])
         self.assertIn('now boot 38.1', plan.notes[0])
 
-    def test_a20_a_four_kb_image_at_the_sixteen_kb_leg_level_is_a_collision(self) -> None:
+    def test_a20_a_four_kb_image_at_the_sixteen_kb_leg_level_takes_that_level_when_the_major_has_no_four_kb_leg(self) -> None:
         plan = plan_android_changes(
             pinned_versions(AFTER_38_0_SIXTEEN_KB_MERGED),
             android_json(TODAY_RELEASED_FOUR_KB | {'38.0'}, TODAY_RELEASED_SIXTEEN_KB | {'38.0'}))
-        self.assert_plan(plan, [], ['android-level-collision:38.0', 'android-16kb-leg-has-4kb-image:38.0:38.0'])
+        self.assert_plan(plan, [insertion('38.0', 417, FOUR_KB), removal('38.0', 418, '38.0')], [])
+
+    def test_a_four_kb_image_at_the_level_of_a_moving_sixteen_kb_only_major_leg_waits_for_the_next_night(self) -> None:
+        # Arrange
+        legs_of_a_major_that_arrived_with_a_sixteen_kb_image_only = AFTER_38_0_SIXTEEN_KB_MERGED
+
+        # Act
+        plan = plan_android_changes(
+            pinned_versions(legs_of_a_major_that_arrived_with_a_sixteen_kb_image_only),
+            android_json(TODAY_RELEASED_FOUR_KB | {'38.0'}, TODAY_RELEASED_SIXTEEN_KB | {'38.0', '38.1'}))
+
+        # Assert
+        self.assert_plan(plan, [replacement('38.0', '38.1', 418, SIXTEEN_KB)], [])
+        self.assertEqual(plan.notes, ['Android 38.0 has a 4 KB image now: the 4 KB leg moves there the night after the 16 KB leg leaves it.'])
 
     def test_both_new_levels_in_one_night_keep_the_order_the_editor_needs(self) -> None:
         plan = plan_with(LEGS_TODAY_AT_FIXTURE_LINES, extra_four_kb=['38.0'], extra_sixteen_kb=['38.0', '38.1'])
@@ -453,6 +525,46 @@ class RealReaderTests(unittest.TestCase):
         self.assertEqual(pinned.android_dash_prefix, DASH_PREFIX)
         plan = plan_android_changes(pinned, android_json(TODAY_RELEASED_FOUR_KB | {'38.0'}, TODAY_RELEASED_SIXTEEN_KB))
         self.assertEqual(plan.safe_changes, [insertion('38.0', 417, FOUR_KB)])
+
+
+class TheDayGoogleAddedTheFourKbAndroid372ImageTests(unittest.TestCase):
+    """CTM#3579: the index of 2026-12-18 lists android-37.2;google_apis while the 16 KB leg already runs 37.2."""
+
+    def plan_and_edit(self) -> tuple:
+        from ensure_ci_always_tests_latest_operating_systems import change_validator, line_editor
+        from ensure_ci_always_tests_latest_operating_systems.markers import PIN_FILES
+        from ensure_ci_always_tests_latest_operating_systems.pinned_versions import read_pinned_versions_from_texts
+        texts = {path: fixture('repo/' + path.rsplit('/', 1)[1]).decode('utf-8') for path in PIN_FILES}
+        pinned = read_pinned_versions_from_texts(texts[PIN_FILES[1]], texts[PIN_FILES[2]], texts[PIN_FILES[0]])
+        downloader = FakeDownloader({SYSTEM_IMAGES_URL: fixture('android/google_apis-sys-img2-4-2026-12-18.xml'),
+                                     PLATFORMS_URL: fixture('android/repository2-3-2026-12-18.xml')})
+        plan = plan_android_changes(pinned, read_android_index(downloader))
+        edited = line_editor.apply_changes_to_texts(texts, plan.safe_changes)
+        return plan, texts, edited, change_validator.validate_changes(texts, edited)
+
+    def test_the_four_kb_leg_moves_to_37_2_and_the_sixteen_kb_leg_goes_with_nothing_left_to_check(self) -> None:
+        # Act
+        plan, _, _, _ = self.plan_and_edit()
+
+        # Assert
+        self.assert_plan_is(plan)
+        self.assertEqual(plan.notes, [])
+
+    def assert_plan_is(self, plan: FamilyPlan) -> None:
+        self.assertEqual(plan.safe_changes, [replacement('37.0', '37.2', 411, FOUR_KB), removal('37.2', 415, '37.2')])
+        self.assertEqual(plan.things_to_check, [])
+        self.assertEqual(plan.source_problems, [])
+
+    def test_the_edited_file_runs_android_17_on_the_four_kb_image_only_and_passes_the_validator(self) -> None:
+        # Act
+        _, texts, edited, problems = self.plan_and_edit()
+
+        # Assert
+        self.assertEqual(problems, [])
+        expected = texts[DEVICE_TESTS].split('\n')
+        expected[410] = " " * 20 + "-   api-level: '37.2'"
+        del expected[412:417]
+        self.assertEqual(edited[DEVICE_TESTS].split('\n'), expected)
 
 
 class SourceStaysAsciiTests(unittest.TestCase):
