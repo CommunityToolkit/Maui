@@ -11,7 +11,8 @@ import re
 from typing import Dict, Iterable, List, Tuple, Union
 
 from .data_types import SafeChange
-from .pinned_versions import BUILDS, DEFAULT_ANDROID_TARGET, BuildPins
+from .errors import PinnedVersionsFormatError
+from .pinned_versions import BUILDS, DEFAULT_ANDROID_TARGET, SIXTEEN_KB_TARGET, BuildPins, read_android_legs
 from .version_numbers import AndroidLevel, parse_android_level, parse_workload_set_with_xcode
 
 _API_LEVEL_IN_LINE = re.compile(r"api-level: '(\d+(?:\.\d+)?)'", re.ASCII)
@@ -129,12 +130,29 @@ def _insert_after(lines: List[str], change: SafeChange) -> None:
     lines[change.line:change.line] = [text + ending for text in change.inserted_lines]
 
 
+def _find_lines_of_removed_leg(text: str, change: SafeChange) -> Tuple[int, int]:
+    """The first and last line of the leg's entry with the comment lines above it, read from the text the change was planned on."""
+    try:
+        legs = read_android_legs(text).legs
+    except PinnedVersionsFormatError as error:
+        raise ValueError('%s: the Android legs can not be read: %s' % (change.file, error))
+    for leg in legs:
+        if leg.api_level_line != change.line:
+            continue
+        if leg.level.text != change.old or leg.target != SIXTEEN_KB_TARGET:
+            raise ValueError('%s line %d: expected the 16 KB leg %s but the leg is %s (%s)'
+                             % (change.file, change.line, change.old, leg.level.text, leg.target))
+        return leg.leading_comment_start, leg.entry_end
+    raise ValueError('%s line %d: no Android leg has its api-level on this line' % (change.file, change.line))
+
+
 _REPLACERS = {
     'set-workload-set-and-xcode': _replace_workload_set_and_xcode,
     'replace-api-level': _replace_api_level,
     'replace-runner-label': _replace_runner_label,
 }
 _INSERTERS = ('insert-android-leg', 'insert-ios-leg')
+_REMOVER = 'remove-android-leg'
 
 
 def _list_lines_replaced_by(lines: List[str], change: SafeChange) -> List[int]:
@@ -155,17 +173,42 @@ def apply_changes(text: str, changes: Iterable[SafeChange]) -> str:
                     raise ValueError('%s line %d is replaced by two changes (%s and %s)'
                                      % (change.file, number, replaced_lines[number].pin, change.pin))
                 replaced_lines[number] = change
-        elif change.kind not in _INSERTERS:
+        elif change.kind not in _INSERTERS and change.kind != _REMOVER:
             raise ValueError('unknown change kind %r' % change.kind)
     for change in changes:
         if change.kind in _REPLACERS:
             _REPLACERS[change.kind](lines, change)
 
+    removals = [(change, *_find_lines_of_removed_leg(text, change)) for change in changes if change.kind == _REMOVER]
     inserts = [change for change in changes if change.kind in _INSERTERS]
-    inserts.sort(key=lambda change: (change.line, _insertion_order_key(change)), reverse=True)
-    for change in inserts:
-        _insert_after(lines, change)
+    _check_removals_leave_the_other_changes_alone(removals, replaced_lines, inserts)
+
+    # Edits go from the bottom up, so the line numbers of the ones still to apply stay those of the original text. An insert after
+    # the last line of a removed leg goes first, which leaves the removed lines where they were.
+    edits = sorted([(removed_end, 0, '', removal) for removal, _, removed_end in removals]
+                   + [(insert.line, 1, _insertion_order_key(insert), insert) for insert in inserts],
+                   key=lambda edit: edit[:3], reverse=True)
+    for _, _, _, edit in edits:
+        if edit.kind == _REMOVER:
+            first, last = next((first, last) for removal, first, last in removals if removal is edit)
+            del lines[first - 1:last]
+        else:
+            _insert_after(lines, edit)
     return ''.join(lines)
+
+
+def _check_removals_leave_the_other_changes_alone(removals: List[Tuple[SafeChange, int, int]],
+                                                  replaced_lines: Dict[int, SafeChange], inserts: List[SafeChange]) -> None:
+    for index, (removal, first, last) in enumerate(removals):
+        for number, replacing in replaced_lines.items():
+            if first <= number <= last:
+                raise ValueError('%s line %d is replaced by %s and removed by %s' % (removal.file, number, replacing.pin, removal.pin))
+        for insert in inserts:
+            if first <= insert.line < last:
+                raise ValueError('%s line %d: %s inserts inside the leg that %s removes' % (removal.file, insert.line, insert.pin, removal.pin))
+        for other, other_first, other_last in removals[index + 1:]:
+            if first <= other_last and other_first <= last:
+                raise ValueError('%s: %s and %s remove the same lines' % (removal.file, removal.pin, other.pin))
 
 
 def apply_changes_to_texts(texts: Dict[str, str], changes: Iterable[SafeChange]) -> Dict[str, str]:

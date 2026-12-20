@@ -213,6 +213,16 @@ jobs:
                 if: ${{ env.DEVICE_TEST_COVERAGE != 'true' }}
                 run: pwsh ./eng/devices/run.ps1 -Platform android -Target buildOnly -Configuration "$DEVICE_TEST_CONFIGURATION" ${{ matrix.trimming != 'none' && format('-BuildArgs ''/p:CtmDeviceTestsTrimming={0}''', matrix.trimming) || (matrix.material3 == 'true' && '-BuildArgs ''/p:CtmDeviceTestsMaterial3=true''' || '') }}
 
+            # Google Play requires 16 KB page support from apps that target Android 15, and a library that is not 16 KB aligned may not load on
+            # a device with 16 KB pages. This checks every build, also while no emulator leg runs 16 KB pages (#3579).
+            -   name: Check that the app's native libraries load with 16 KB pages
+                if: ${{ env.DEVICE_TEST_COVERAGE != 'true' }}
+                shell: bash
+                run: |
+                    mapfile -t apps < <(find src/CommunityToolkit.Maui.DeviceTests/bin -name '*-Signed.apk')
+                    if [ "${#apps[@]}" -eq 0 ]; then echo '::error::No signed Android app was built.'; exit 1; fi
+                    python3 -I .github/scripts/check-16kb-page-alignment.py "${apps[@]}"
+
             -   name: Check that the app is ${{ matrix.trimming == 'nativeaot' && 'compiled with NativeAOT' || 'fully trimmed' }}
                 id: check
                 if: ${{ matrix.trimming != 'none' }}
@@ -356,6 +366,15 @@ jobs:
             -   name: Build device test app
                 run: pwsh ./eng/devices/run.ps1 -Platform android -Target buildOnly -Configuration "$DEVICE_TEST_CONFIGURATION"
 
+            # Google Play requires 16 KB page support from apps that target Android 15, and a library that is not 16 KB aligned may not load on
+            # a device with 16 KB pages. This checks every build, also while no emulator leg runs 16 KB pages (#3579).
+            -   name: Check that the app's native libraries load with 16 KB pages
+                shell: bash
+                run: |
+                    mapfile -t apps < <(find src/CommunityToolkit.Maui.DeviceTests/bin -name '*-Signed.apk')
+                    if [ "${#apps[@]}" -eq 0 ]; then echo '::error::No signed Android app was built.'; exit 1; fi
+                    python3 -I .github/scripts/check-16kb-page-alignment.py "${apps[@]}"
+
             # The packed path keeps bin/<configuration>/<target framework>/ relative to the project, as device_tests_ios_app does, so
             # run.ps1 finds the app where a build puts it. The glob follows the repo's NetVersion.
             -   name: Pack the app
@@ -390,8 +409,9 @@ jobs:
 
     # The app of device_tests_android_app on the newest release of every Android major version from 8.1 (API 27), and, where that release
     # ships only as a 16 KB page-size image, also on the newest release of that major with 4 KB pages; device_tests_android adds API 36 and
-    # API 25 (7.1). ensure-ci-always-tests-latest-operating-systems.yml edits these api-level values each night and adds an entry for a
-    # new major, so keep one quoted api-level line per entry.
+    # API 25 (7.1). ensure-ci-always-tests-latest-operating-systems.yml edits these api-level values each night, adds an entry for a
+    # new major and removes a 16 KB entry (with the comment lines above it) once its major's newest release has a 4 KB image, so
+    # keep one quoted api-level line per entry and each comment directly above the entry it describes.
     # Other levels, such as API 24 (the app's minimum), run only on a local AVD. Quoted api-level values: the emulator action passes them to
     # sdkmanager as they are, and YAML would turn 37.0 into 37.
     # No coverage: device_tests_android collects the Android coverage.
@@ -430,16 +450,11 @@ jobs:
                     -   api-level: '35'
                     # The newest Android 16 release.
                     -   api-level: '36.1'
-                    # Android 17 with 4 KB pages.
-                    # The image's goldfish Codec2 H.264 decoder (a HAL in the mediacodec domain) is denied the app's BufferPool memfd by SELinux, so
-                    # every video fails to decode (ERROR_CODE_DECODING_FAILED); 36.1 runs the same decoder without a denial. The AOSP software
-                    # decoder does not need the memfd, so it decodes with SELinux still enforcing.
-                    -   api-level: '37.0'
-                        emulator-features: -feature -HardwareDecoder
-                    # The newest Android 17 release ships only as a 16 KB page-size image, where a native library or mmap that assumes 4 KB pages
-                    # breaks (Play requires 16 KB support from target API 35). Software decoder as on the 4 KB Android 17 leg, unprobed without it.
+                    # The newest Android 17 release.
+                    # The 37.0 image's goldfish Codec2 H.264 decoder (a HAL in the mediacodec domain) is denied the app's BufferPool memfd by SELinux,
+                    # so every video fails to decode (ERROR_CODE_DECODING_FAILED); 36.1 runs the same decoder without a denial. The AOSP software
+                    # decoder does not need the memfd, so it decodes with SELinux still enforcing. Kept for later Android 17 releases; not yet tried without it.
                     -   api-level: '37.2'
-                        target: google_apis_ps16k
                         emulator-features: -feature -HardwareDecoder
         env:
             DEVICE_TEST_COVERAGE: false

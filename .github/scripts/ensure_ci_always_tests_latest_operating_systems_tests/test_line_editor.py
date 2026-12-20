@@ -52,6 +52,15 @@ def insert_android_leg(level: str, target: str, after_line: int) -> SafeChange:
         pinned().android_dash_prefix, level, target), pin='android-leg:%s:%s' % (target, level.split('.')[0]))
 
 
+def remove_android_leg(level: str, line: int) -> SafeChange:
+    return change('remove-android-leg', DEVICE_TESTS, line, level, 'removed', pin='android-leg:google_apis_ps16k:%s' % level.split('.')[0])
+
+
+def lines_without(text: str, first: int, last: int) -> List[str]:
+    lines = text.split('\n')
+    return lines[:first - 1] + lines[last:]
+
+
 def label_changes(new: str) -> List[SafeChange]:
     return [change('replace-runner-label', file, line, 'xcode-27', new, pin='apple-label:%s:%s' % (file, job))
             for file, line, job in pinned().apple_label.occurrences]
@@ -288,6 +297,82 @@ class SeveralChangesTests(unittest.TestCase):
             insert_android_leg('38.1', 'google_apis_ps16k', 417)])
         legs = read_pinned_versions_from_texts(after, texts[DOTNET_BUILD], texts[SHARED_ENV]).android_legs
         self.assertEqual([leg.level.text for leg in legs][-5:], ['36.2', '37.0', '37.2', '38.0', '38.1'])
+
+    def test_a_removed_leg_goes_with_its_comment_lines_and_nothing_else(self) -> None:
+        # Arrange
+        texts = repo_texts()
+
+        # Act
+        after = editor.apply_changes(texts[DEVICE_TESTS], [remove_android_leg('37.2', 415)])
+
+        # Assert
+        self.assertEqual(after.split('\n'), lines_without(texts[DEVICE_TESTS], 413, 417))
+        read_pinned_versions_from_texts(after, texts[DOTNET_BUILD], texts[SHARED_ENV])
+
+    def test_a_removal_and_a_replacement_in_one_matrix(self) -> None:
+        # Arrange
+        texts = repo_texts()
+        expected = lines_without(texts[DEVICE_TESTS], 413, 417)
+        expected[410] = " " * 20 + "-   api-level: '37.2'"
+
+        # Act
+        after = editor.apply_changes(texts[DEVICE_TESTS], [remove_android_leg('37.2', 415), api_level_change('37.0', '37.2', 411)])
+
+        # Assert
+        self.assertEqual(after.split('\n'), expected)
+        legs = read_pinned_versions_from_texts(after, texts[DOTNET_BUILD], texts[SHARED_ENV]).android_legs
+        self.assertEqual([(leg.level.text, leg.target) for leg in legs][-2:], [('36.1', 'google_apis'), ('37.2', 'google_apis')])
+
+    def test_a_removal_and_the_insert_of_a_new_major_after_the_removed_leg(self) -> None:
+        # Arrange
+        texts = repo_texts()
+        inserted = [" " * 20 + "-   api-level: '38.0'"]
+        expected = lines_without(texts[DEVICE_TESTS], 413, 417)
+        expected[412:412] = inserted
+
+        # Act
+        for order in ([insert_android_leg('38.0', 'google_apis', 417), remove_android_leg('37.2', 415)],
+                      [remove_android_leg('37.2', 415), insert_android_leg('38.0', 'google_apis', 417)]):
+            with self.subTest([c.kind for c in order]):
+                after = editor.apply_changes(texts[DEVICE_TESTS], order)
+
+                # Assert
+                self.assertEqual(after.split('\n'), expected)
+
+    def test_a_removal_and_the_insert_of_a_new_major_before_the_removed_leg(self) -> None:
+        # Arrange
+        texts = repo_texts()
+        expected = lines_without(texts[DEVICE_TESTS], 413, 417)
+        expected[412:412] = [" " * 20 + "-   api-level: '37.1'"]
+
+        # Act
+        after = editor.apply_changes(texts[DEVICE_TESTS], [remove_android_leg('37.2', 415), insert_android_leg('37.1', 'google_apis', 412)])
+
+        # Assert
+        self.assertEqual(after.split('\n'), expected)
+
+    def test_a_removal_with_a_replacement_and_an_insert_together(self) -> None:
+        # Arrange
+        texts = repo_texts()
+
+        # Act
+        after = editor.apply_changes(texts[DEVICE_TESTS], [
+            insert_android_leg('38.0', 'google_apis', 417), remove_android_leg('37.2', 415), api_level_change('36.1', '36.2', 406)])
+
+        # Assert
+        legs = read_pinned_versions_from_texts(after, texts[DOTNET_BUILD], texts[SHARED_ENV]).android_legs
+        self.assertEqual([leg.level.text for leg in legs][-3:], ['36.2', '37.0', '38.0'])
+
+    def test_a_removal_the_planner_did_not_see_is_refused(self) -> None:
+        texts = repo_texts()
+        sixteen_kb_leg_with_replacement = [remove_android_leg('37.2', 415), api_level_change('37.2', '37.3', 415)]
+        insert_inside_the_removed_leg = [remove_android_leg('37.2', 415), insert_android_leg('37.3', 'google_apis', 416)]
+        for bad in ([remove_android_leg('37.0', 415)], [remove_android_leg('37.2', 414)], [remove_android_leg('37.2', 99999)],
+                    [remove_android_leg('37.0', 411)], sixteen_kb_leg_with_replacement, insert_inside_the_removed_leg,
+                    [remove_android_leg('37.2', 415), remove_android_leg('37.2', 415)]):
+            with self.subTest([(c.kind, c.line, c.old) for c in bad]):
+                with self.assertRaises(ValueError):
+                    editor.apply_changes(texts[DEVICE_TESTS], bad)
 
     def test_two_replacements_of_one_line_are_a_bug(self) -> None:
         texts = repo_texts()
