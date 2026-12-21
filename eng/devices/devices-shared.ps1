@@ -2266,7 +2266,7 @@ function Get-AndroidCameraWedgeDetail {
 
 function Find-AndroidBufferQueueDeadlock {
     # The process id keeps a trace that an earlier run left on the device from explaining this crash.
-    param([string]$Directory, [string]$ProcessId)
+    param([string]$Directory, [string]$ProcessId, [datetime]$DeadlineUtc)
 
     $ordinal = [System.StringComparison]::Ordinal
     $frames = $script:AndroidBufferQueueDeadlockFrames
@@ -2276,6 +2276,10 @@ function Find-AndroidBufferQueueDeadlock {
         $isCrashedProcess = $false
         foreach ($line in [System.IO.File]::ReadLines($trace.FullName)) {
             $number++
+            if (($number % $script:AndroidCrashDeadlineChecks) -eq 0 -and [datetime]::UtcNow -ge $DeadlineUtc) {
+                throw "the time budget for reading the ANR traces ran out at $($trace.Name) line $number"
+            }
+
             if ($line.StartsWith('----- pid ', $ordinal)) {
                 $isCrashedProcess = $line.StartsWith("----- pid $ProcessId at ", $ordinal)
             }
@@ -2339,7 +2343,7 @@ function Get-AndroidPlatformCrash {
                 return $null
             }
 
-            $deadlock = Find-AndroidBufferQueueDeadlock -Directory (Join-Path (Join-Path $Directory 'device-evidence') 'anr') -ProcessId $markers.FinalizerPid
+            $deadlock = Find-AndroidBufferQueueDeadlock -Directory (Join-Path (Join-Path $Directory 'device-evidence') 'anr') -ProcessId $markers.FinalizerPid -DeadlineUtc $deadline
             if (-not $deadlock) {
                 return $null
             }

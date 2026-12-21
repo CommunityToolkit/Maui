@@ -142,15 +142,26 @@ function Enable-AndroidRootShell {
     return $false
 }
 
+function Test-AndroidBluetoothOn {
+    param([string]$Adb, [string]$Serial)
+
+    $bluetoothState = Invoke-AndroidShell -Adb $Adb -Serial $Serial -Command @('dumpsys', 'bluetooth_manager') -TimeoutSeconds 20
+    return $bluetoothState -match '(?m)^\s*enabled: true\s*$'
+}
+
 function Stop-AndroidBluetooth {
     # Android 11's Bluetooth app can crash when a media session changes (MediaPlayerWrapper.isMetadataSynced). A second crash within a minute
     # opens "Bluetooth keeps stopping", which keeps the window focus for 5 minutes, and no soft keyboard shows meanwhile. No device test uses
     # Bluetooth. The shell user lacks BLUETOOTH_ADMIN, so 'svc bluetooth disable' only works once adbd runs as root.
     param([string]$Adb, [string]$Serial)
 
+    $wasOn = Test-AndroidBluetoothOn -Adb $Adb -Serial $Serial
     $isRooted = Enable-AndroidRootShell -Adb $Adb -Serial $Serial
     if ($isRooted) {
         [void](Invoke-AndroidShell -Adb $Adb -Serial $Serial -Command @('svc', 'bluetooth', 'disable'))
+        if ($wasOn) {
+            $script:AndroidBluetoothTurnedOffSerial = $Serial
+        }
     }
 
     $deadline = (Get-Date).AddSeconds(15)
@@ -641,6 +652,7 @@ function Restart-AndroidCameraStack {
 
 $exitCode = 71
 $script:AndroidRootedSerial = ''
+$script:AndroidBluetoothTurnedOffSerial = ''
 $emulatorInstance = $null
 $adbPath = ''
 $coverageSession = $null
@@ -778,6 +790,11 @@ finally {
 
     # Leaves a developer's emulator as it was; an emulator this script stops anyway needs no unroot.
     $stoppingEmulator = $null -ne $emulatorInstance -and $emulatorInstance.Started -and -not $KeepDevice
+    # 'svc bluetooth disable' saves the setting, so a developer's emulator would otherwise keep Bluetooth off.
+    if ($script:AndroidBluetoothTurnedOffSerial -and $adbPath -and -not $stoppingEmulator -and (Test-AndroidDeviceListed -Adb $adbPath -Serial $script:AndroidBluetoothTurnedOffSerial)) {
+        [void](Invoke-AndroidShell -Adb $adbPath -Serial $script:AndroidBluetoothTurnedOffSerial -Command @('svc', 'bluetooth', 'enable'))
+    }
+
     if ($script:AndroidRootedSerial -and $adbPath -and -not $stoppingEmulator -and (Test-AndroidDeviceListed -Adb $adbPath -Serial $script:AndroidRootedSerial)) {
         [void](Invoke-DeviceTestProcess -FilePath $adbPath -ArgumentList @('-s', $script:AndroidRootedSerial, 'unroot') -TimeoutSeconds 30)
     }
