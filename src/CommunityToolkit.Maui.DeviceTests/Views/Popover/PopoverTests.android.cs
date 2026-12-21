@@ -7,6 +7,9 @@ using ACanvas = Android.Graphics.Canvas;
 using AColor = Android.Graphics.Color;
 using APopupWindow = Android.Widget.PopupWindow;
 using AView = Android.Views.View;
+using MotionEvent = Android.Views.MotionEvent;
+using MotionEventActions = Android.Views.MotionEventActions;
+using SystemClock = Android.OS.SystemClock;
 using Keycode = Android.Views.Keycode;
 using KeyEvent = Android.Views.KeyEvent;
 using KeyEventActions = Android.Views.KeyEventActions;
@@ -17,7 +20,7 @@ namespace CommunityToolkit.Maui.DeviceTests;
 public partial class PopoverTests
 {
 	[Fact]
-	public Task DismissingThePopupWindowCompletesWithDismissedByUser() => RunWithAnchorAsync(async (_, anchor) =>
+	public Task TouchingOutsideOfThePopoverCompletesWithDismissedByUser() => RunWithAnchorAsync(async (_, anchor) =>
 	{
 		// Arrange
 		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
@@ -26,11 +29,12 @@ public partial class PopoverTests
 		var presenter = getPresenter();
 
 		// Act
-		presenter.NativePopupWindow?.Dismiss();
+		TouchOutsideOfThePopover(presenter);
 		var result = await showTask.WaitAsync(TimeSpan.FromMilliseconds(nativeStateTimeout));
 
 		// Assert
 		Assert.Equal(PopoverCloseReason.DismissedByUser, result.CloseReason);
+		Assert.True(result.WasDismissedByTappingOutsideOfPopover);
 		Assert.False(popover.IsOpen);
 	});
 
@@ -44,7 +48,7 @@ public partial class PopoverTests
 		var presenter = getPresenter();
 
 		// Act
-		presenter.NativePopupWindow?.Dismiss();
+		TouchOutsideOfThePopover(presenter);
 
 		// Assert
 		Assert.True(IsNativePopoverShown(presenter));
@@ -650,6 +654,15 @@ public partial class PopoverTests
 		: throw new InvalidOperationException("The button has no native view to check.");
 
 	static object? GetNativePopover(PopoverPresenter presenter) => presenter.NativePopupWindow;
+
+	// PopupWindow decides on the down event, which Android sends to the popover's own window with coordinates outside of it
+	static void TouchOutsideOfThePopover(PopoverPresenter presenter)
+	{
+		var rootView = presenter.NativePopupWindow?.ContentView?.RootView ?? throw new InvalidOperationException("The popover has no window.");
+		var touchTime = SystemClock.UptimeMillis();
+		using var touch = MotionEvent.Obtain(touchTime, touchTime, MotionEventActions.Down, rootView.Width + 1, rootView.Height + 1, 0) ?? throw new InvalidOperationException("MotionEvent.Obtain returned null.");
+		rootView.DispatchTouchEvent(touch);
+	}
 
 	static double GetNativePopoverOpacity(PopoverPresenter presenter) => GetChrome(presenter).Alpha;
 
