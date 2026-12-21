@@ -548,8 +548,10 @@ public class CameraViewAndroidTests : CameraAndroidTestBase
 
 			host.View.StopVideoRecordingCommand.Execute(CancellationToken.None);
 
-			// The command copies the recording into the stream and then rewinds it.
-			await WaitUntilAsync(() => stream.Length > 0 && stream.Position == 0, "The stop command never delivered the video.");
+			// The command returns no task to await, and the stream can't tell when the video is complete: MemoryStream sets its length before
+			// it copies the bytes, and its position is 0 before the rewind too. The manager clears its recording state after the rewind.
+			await WaitUntilAsync(() => host.Native<VideoRecordingState>("videoRecordingState") is null, "The stop command never ended the recording.");
+			Assert.Equal(0, stream.Position);
 			AssertIsAPlayableVideo(stream.ToArray());
 		}, includeRecordAudio: true);
 	}
