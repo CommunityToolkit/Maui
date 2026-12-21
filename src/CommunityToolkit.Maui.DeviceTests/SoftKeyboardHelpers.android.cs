@@ -21,6 +21,7 @@ static class SoftKeyboardHelpers
 	const int pollInterval = 50;
 	const int quietPollsBeforeItIsHidden = 2;
 	const int hideRequestInterval = 500;
+	const int windowFocusGracePeriod = 1000;
 
 	public static AActivity RunnerActivity => MauiProgramDefaults.DefaultContext as AActivity
 		?? throw new InvalidOperationException("The runner's activity is not available.");
@@ -36,6 +37,24 @@ static class SoftKeyboardHelpers
 		var showsImeWithHardwareKeyboard = Android.Provider.Settings.Secure.GetInt(RunnerActivity.ContentResolver, "show_ime_with_hard_keyboard", 0) == 1;
 
 		Skip.If(hasHardwareKeyboard && !showsImeWithHardwareKeyboard, "This Android device reports a hardware keyboard (AVD hw.keyboard=yes), so Android does not show the soft keyboard.");
+	}
+
+	// A system dialog keeps the window focus until somebody closes it (Android 11 shows "Bluetooth keeps stopping" for 5 minutes), and Android
+	// shows no soft keyboard for a window without the focus.
+	public static async Task EnsureWindowHasFocusAsync(AView view)
+	{
+		if (await Wait(() => view.HasWindowFocus, windowFocusGracePeriod, pollInterval))
+		{
+			return;
+		}
+
+		// From Android 12 (API 31) apps may not close system dialogs.
+		if (!OperatingSystem.IsAndroidVersionAtLeast(31))
+		{
+			RunnerActivity.SendBroadcast(new Intent(Intent.ActionCloseSystemDialogs));
+		}
+
+		Assert.True(await Wait(() => view.HasWindowFocus, Timeout, pollInterval), "Another window (for example a system crash dialog) keeps the window focus, so the soft keyboard can't show.");
 	}
 
 	// The window insets (what the toolkit reads) and the visible display frame (what the tests measure) are updated at different moments,

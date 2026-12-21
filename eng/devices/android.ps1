@@ -142,6 +142,34 @@ function Enable-AndroidRootShell {
     return $false
 }
 
+function Stop-AndroidBluetooth {
+    # Android 11's Bluetooth app can crash when a media session changes (MediaPlayerWrapper.isMetadataSynced). A second crash within a minute
+    # opens "Bluetooth keeps stopping", which keeps the window focus for 5 minutes, and no soft keyboard shows meanwhile. No device test uses
+    # Bluetooth. The shell user lacks BLUETOOTH_ADMIN, so 'svc bluetooth disable' only works once adbd runs as root.
+    param([string]$Adb, [string]$Serial)
+
+    $isRooted = Enable-AndroidRootShell -Adb $Adb -Serial $Serial
+    if ($isRooted) {
+        [void](Invoke-AndroidShell -Adb $Adb -Serial $Serial -Command @('svc', 'bluetooth', 'disable'))
+    }
+
+    $deadline = (Get-Date).AddSeconds(15)
+    do {
+        $bluetoothState = Invoke-AndroidShell -Adb $Adb -Serial $Serial -Command @('dumpsys', 'bluetooth_manager') -TimeoutSeconds 20
+        if ($bluetoothState -match '(?m)^\s*enabled: false\s*$') {
+            return
+        }
+
+        if (-not $isRooted) {
+            break
+        }
+
+        Start-Sleep -Seconds 1
+    } while ((Get-Date) -lt $deadline)
+
+    Write-DeviceTestWarning "Bluetooth is still on for $Serial (API 30), so its crash dialog may take the window focus from the keyboard tests (adbd root: $isRooted)."
+}
+
 function Start-AndroidEvidenceWatch {
     # A job and not a timer event: the main runspace is blocked in xharness's pipeline, which prints nothing while the app hangs.
     param([string]$Adb, [string]$Serial, [string]$PackageName, [string]$Directory, [datetime]$DeadlineUtc)
@@ -705,6 +733,10 @@ try {
             $apiLevelNumber = 0
             [void][int]::TryParse([string]$apiLevel, [System.Globalization.NumberStyles]::None, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$apiLevelNumber)
             $context.DeviceDescription = "$serial, API $apiLevel, $abi"
+
+            if ($serial -like 'emulator-*' -and $apiLevelNumber -eq 30) {
+                Stop-AndroidBluetooth -Adb $adbPath -Serial $serial
+            }
 
             # An emulator that this script did not boot may still use the goldfish video decoder (see Start-AndroidEmulator); CI chooses its
             # emulator's features itself, so only a local run is told.
