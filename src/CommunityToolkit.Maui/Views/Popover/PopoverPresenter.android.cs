@@ -33,6 +33,10 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 	AView? anchorView;
 	PopoverAnchorTracker? tracker;
 	ViewTreeObserver? observer;
+	PopoverWindowFrameListener? windowFrameListener;
+	ViewTreeObserver? windowObserver;
+	(int X, int Y, int Width, int Height)? requestedWindowRect;
+	bool hasRepairedWindowPosition;
 	Microsoft.Maui.Graphics.Size contentSize;
 	bool isMeasureInvalidated = true;
 	Microsoft.Maui.Graphics.Size lastMeasuredUsableSize;
@@ -98,6 +102,7 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 			anchoredPopupWindow.DismissEvent += OnPopupWindowDismissed;
 			popupWindow = anchoredPopupWindow;
 
+			requestedWindowRect = (x, y, width, height);
 			anchoredPopupWindow.ShowAtLocation(platformAnchor, GravityFlags.Top | GravityFlags.Left, x, y);
 			StartTracking();
 
@@ -235,8 +240,49 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		if (isShowing)
 		{
 			var (x, y, width, height) = GetWindowRectInPixels(context, layout, chrome.ArrowLength);
+			if (requestedWindowRect != (x, y, width, height))
+			{
+				requestedWindowRect = (x, y, width, height);
+				hasRepairedWindowPosition = false;
+			}
+
 			popupWindow?.Update(x, y, width, height);
 		}
+	}
+
+	// Android 14 and 15 can store an outdated window frame after a move, so the app has the popover's old coordinates, and PopupWindow.Update ignores a position that it already has.
+	// Forced once until the positions match again, because a position that Android adjusts on purpose would loop
+	void RepairWindowPositionAfterOutdatedFrame()
+	{
+		if (requestedWindowRect is null || popupWindow?.IsShowing is not true || chrome is null || !chrome.IsAttachedToWindow || anchorView is null)
+		{
+			return;
+		}
+
+		var requested = requestedWindowRect.Value;
+		var parentWindow = anchorView.RootView ?? anchorView;
+		var parentWindowOrigin = GetWindowOriginOnScreen(parentWindow, GetLocationInWindow(parentWindow));
+		var popoverWindowOrigin = GetWindowOriginOnScreen(chrome, GetLocationInWindow(chrome));
+		if (popoverWindowOrigin == (parentWindowOrigin.X + requested.X, parentWindowOrigin.Y + requested.Y))
+		{
+			hasRepairedWindowPosition = false;
+			return;
+		}
+
+		if (hasRepairedWindowPosition)
+		{
+			return;
+		}
+
+		hasRepairedWindowPosition = true;
+		popupWindow.Update(requested.X, requested.Y, requested.Width, requested.Height, true);
+	}
+
+	// Both locations include the keyboard's pan, so their difference is where the window frame starts on the screen
+	static (int X, int Y) GetWindowOriginOnScreen(AView view, (int X, int Y) locationInWindow)
+	{
+		var locationOnScreen = GetLocationOnScreen(view);
+		return (locationOnScreen.X - locationInWindow.X, locationOnScreen.Y - locationInWindow.Y);
 	}
 
 	// Remembered by width, because this runs on every layout pass of the anchor's window and measuring there on every pass would loop
@@ -286,6 +332,13 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		anchorLocationInWindowAtLastDraw = GetLocationInWindow(anchorView);
 		request.Popover.MeasureInvalidated += OnPopoverMeasureInvalidated;
 		request.Popover.PropertyChanged += OnPopoverPropertyChanged;
+
+		if (chrome is not null)
+		{
+			windowFrameListener = new PopoverWindowFrameListener(RepairWindowPositionAfterOutdatedFrame);
+			windowObserver = chrome.ViewTreeObserver;
+			windowObserver?.AddOnGlobalLayoutListener(windowFrameListener);
+		}
 	}
 
 	void StopTracking()
@@ -301,6 +354,16 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		}
 
 		observer = null;
+
+		if (windowFrameListener is not null)
+		{
+			var currentWindowObserver = windowObserver?.IsAlive is true ? windowObserver : chrome?.ViewTreeObserver;
+			currentWindowObserver?.RemoveOnGlobalLayoutListener(windowFrameListener);
+			windowFrameListener.Dispose();
+			windowFrameListener = null;
+		}
+
+		windowObserver = null;
 
 		if (request is not null)
 		{
@@ -411,6 +474,8 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		isMeasureInvalidated = true;
 		narrowedMeasures.Clear();
 		isLayoutUpdatePosted = false;
+		requestedWindowRect = null;
+		hasRepairedWindowPosition = false;
 	}
 
 	// The visible display frame excludes the system bars and the keyboard. In the coordinates of the frame of the anchor's window, in device-independent units
@@ -419,10 +484,7 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		using var visibleFrame = new ARect();
 		rootView.GetWindowVisibleDisplayFrame(visibleFrame);
 
-		// Both locations include the keyboard's pan, so their difference is where the window frame starts on the screen
-		var rootLocationOnScreen = GetLocationOnScreen(rootView);
-		var windowLeft = rootLocationOnScreen.X - rootLocationInWindow.X;
-		var windowTop = rootLocationOnScreen.Y - rootLocationInWindow.Y;
+		var (windowLeft, windowTop) = GetWindowOriginOnScreen(rootView, rootLocationInWindow);
 
 		var bounds = new Rect(
 			context.FromPixels(visibleFrame.Left - windowLeft),

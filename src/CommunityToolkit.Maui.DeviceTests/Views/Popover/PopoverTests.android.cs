@@ -400,6 +400,33 @@ public partial class PopoverTests
 	}, horizontalOptions: LayoutOptions.Start);
 
 	[Fact]
+	public Task ThePopoverWindowReturnsToWhereThePresenterPlacedIt() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 60 });
+		popover.BackgroundColor = Colors.Red;
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+		var presenter = getPresenter();
+		var chrome = GetChrome(presenter);
+		var anchorView = GetPlatformView(anchor);
+		var popupWindow = presenter.NativePopupWindow ?? throw new InvalidOperationException("The popover has no window.");
+		var (placedX, placedY) = GetRequestedWindowLocation(chrome);
+		var locationOnScreen = GetLocationOnScreen(chrome);
+
+		// Act
+		// The outdated frame of Android 14 and 15 can't be sent on demand; moving the window without the presenter leaves the same mismatch
+		popupWindow.Update(placedX, placedY + 50, popupWindow.Width, popupWindow.Height);
+
+		// Assert
+		Assert.True(
+			await AssertHelpers.Wait(() => GetRequestedWindowLocation(chrome) == (placedX, placedY) && GetLocationOnScreen(chrome).SequenceEqual(locationOnScreen), nativeStateTimeout),
+			$"The popover's window did not return to where the presenter placed it. {DescribeThePopoverAndTheAnchorOnScreen(chrome, anchorView)}");
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	}, verticalOptions: LayoutOptions.Start);
+
+	[Fact]
 	public Task ThePopoverMovesToAnotherSideWhenItsSideLosesRoom() => RunWithAnchorAsync(async (_, anchor) =>
 	{
 		// Arrange
@@ -589,7 +616,7 @@ public partial class PopoverTests
 			Assert.True(popoverBottomBeforeTheKeyboard > GetVisibleFrameBottom(anchorView), "The keyboard does not reach where the popover was, so this test proves nothing.");
 			Assert.True(
 				await AssertHelpers.Wait(() => GetLocationOnScreen(chrome)[1] + chrome.Height <= GetVisibleFrameBottom(anchorView) + 1 && GetLocationInWindow(chrome)[1] == 0, nativeStateTimeout),
-				$"The keyboard still covers the popover, or the popover's content is still panned inside its window. {DescribeThePopoverAndTheAnchorOnScreen(chrome, anchorView)} The visible frame ends {GetVisibleFrameBottom(anchorView)} px from the screen's top, the popover's content is panned {GetLocationInWindow(chrome)[1]} px inside its window, and the window was last asked to be {(chrome.RootView?.LayoutParameters as Android.Views.WindowManagerLayoutParams)?.Y.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"} px from the anchor window's top.");
+				$"The keyboard still covers the popover, or the popover's content is still panned inside its window. {DescribeThePopoverAndTheAnchorOnScreen(chrome, anchorView)} The visible frame ends {GetVisibleFrameBottom(anchorView)} px from the screen's top, the popover's content is panned {GetLocationInWindow(chrome)[1]} px inside its window, and the window was last asked to be {GetRequestedWindowLocation(chrome).Y.ToString(System.Globalization.CultureInfo.InvariantCulture)} px from the anchor window's top.");
 
 			await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 			await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
@@ -768,6 +795,12 @@ public partial class PopoverTests
 		using var visibleFrame = new Android.Graphics.Rect();
 		view.GetWindowVisibleDisplayFrame(visibleFrame);
 		return visibleFrame.Bottom;
+	}
+
+	static (int X, int Y) GetRequestedWindowLocation(PopoverChromeLayout chrome)
+	{
+		var layoutParameters = chrome.RootView?.LayoutParameters as Android.Views.WindowManagerLayoutParams ?? throw new InvalidOperationException("The popover's window has no window layout parameters.");
+		return (layoutParameters.X, layoutParameters.Y);
 	}
 
 	// On screen, because locations relative to the root include the keyboard's pan on both sides and would cancel it
