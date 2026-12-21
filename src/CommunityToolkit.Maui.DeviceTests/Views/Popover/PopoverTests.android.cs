@@ -10,14 +10,17 @@ using AView = Android.Views.View;
 using Keycode = Android.Views.Keycode;
 using KeyEvent = Android.Views.KeyEvent;
 using KeyEventActions = Android.Views.KeyEventActions;
+using MotionEvent = Android.Views.MotionEvent;
+using MotionEventActions = Android.Views.MotionEventActions;
 using SoftInput = Android.Views.SoftInput;
+using SystemClock = Android.OS.SystemClock;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class PopoverTests
 {
 	[Fact]
-	public Task DismissingThePopupWindowCompletesWithDismissedByUser() => RunWithAnchorAsync(async (_, anchor) =>
+	public Task TouchingOutsideOfThePopoverCompletesWithDismissedByUser() => RunWithAnchorAsync(async (_, anchor) =>
 	{
 		// Arrange
 		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
@@ -26,11 +29,12 @@ public partial class PopoverTests
 		var presenter = getPresenter();
 
 		// Act
-		presenter.NativePopupWindow?.Dismiss();
+		TouchOutsideOfThePopover(presenter);
 		var result = await showTask.WaitAsync(TimeSpan.FromMilliseconds(nativeStateTimeout));
 
 		// Assert
 		Assert.Equal(PopoverCloseReason.DismissedByUser, result.CloseReason);
+		Assert.True(result.WasDismissedByTappingOutsideOfPopover);
 		Assert.False(popover.IsOpen);
 	});
 
@@ -44,7 +48,7 @@ public partial class PopoverTests
 		var presenter = getPresenter();
 
 		// Act
-		presenter.NativePopupWindow?.Dismiss();
+		TouchOutsideOfThePopover(presenter);
 
 		// Assert
 		Assert.True(IsNativePopoverShown(presenter));
@@ -335,6 +339,36 @@ public partial class PopoverTests
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	}, verticalOptions: LayoutOptions.Start);
 
+	[Theory]
+	[InlineData(PopoverPlacement.Default)]
+	[InlineData(PopoverPlacement.Bottom)]
+	public Task WrappingContentThatOnlyFitsBesideTheAnchorOpensThereAtItsFullHeight(PopoverPlacement placement) => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var windowBounds = GetWindowBounds(anchor);
+		// Too tall for the room above and below the anchor, but complete in the room beside it
+		var contentArea = 0.55 * windowBounds.Width * windowBounds.Height;
+		var popover = CreatePopover(out var getPresenter, new WrappingAreaView(contentArea));
+
+		// Act
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
+		var presenter = getPresenter();
+		var layout = presenter.CurrentLayout ?? throw new InvalidOperationException("The presenter has no layout.");
+		var expectedHeight = contentArea / layout.Bounds.Width;
+
+		// Assert
+		Assert.Equal(PopoverSide.Right, layout.Side);
+		Assert.InRange(layout.Bounds.Height, expectedHeight - 1, expectedHeight + 1);
+		await AssertionExtensions.AssertEventually(
+			() => Math.Abs(GetNativePopoverBoundsInWindow(presenter).Height - layout.Bounds.Height) <= 1,
+			nativeStateTimeout,
+			message: "The popover window is not as tall as the wrapped content needs.");
+		Assert.Equal(PopoverSide.Right, GetSideOfAnchor(GetNativePopoverBoundsInWindow(presenter), GetAnchorBoundsInWindow(anchor)));
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	}, horizontalOptions: LayoutOptions.Start);
+
 	[Fact]
 	public Task ThePopoverMovesToAnotherSideWhenItsSideLosesRoom() => RunWithAnchorAsync(async (_, anchor) =>
 	{
@@ -623,6 +657,15 @@ public partial class PopoverTests
 		: throw new InvalidOperationException("The button has no native view to check.");
 
 	static object? GetNativePopover(PopoverPresenter presenter) => presenter.NativePopupWindow;
+
+	// PopupWindow decides on the down event, which Android sends to the popover's own window with coordinates outside of it
+	static void TouchOutsideOfThePopover(PopoverPresenter presenter)
+	{
+		var rootView = presenter.NativePopupWindow?.ContentView?.RootView ?? throw new InvalidOperationException("The popover has no window.");
+		var touchTime = SystemClock.UptimeMillis();
+		using var touch = MotionEvent.Obtain(touchTime, touchTime, MotionEventActions.Down, rootView.Width + 1, rootView.Height + 1, 0) ?? throw new InvalidOperationException("MotionEvent.Obtain returned null.");
+		rootView.DispatchTouchEvent(touch);
+	}
 
 	static double GetNativePopoverOpacity(PopoverPresenter presenter) => GetChrome(presenter).Alpha;
 

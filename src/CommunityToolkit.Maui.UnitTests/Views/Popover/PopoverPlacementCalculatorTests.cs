@@ -8,6 +8,8 @@ public class PopoverPlacementCalculatorTests
 {
 	const double tolerance = 1e-9;
 
+	static readonly PopoverArrow presenterArrow = new(13, 21);
+
 	static readonly PopoverPlacement[] placements = Enum.GetValues<PopoverPlacement>();
 
 	[Fact]
@@ -58,7 +60,7 @@ public class PopoverPlacementCalculatorTests
 		var anchorBounds = new Rect(157.5, 313.5, 60, 40);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, new Size(200, 100), usableBounds, PopoverPlacement.Leading, false, new PopoverArrow(13, 20));
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, new Size(200, 100), usableBounds, PopoverPlacement.Leading, false, new PopoverArrow(13, 20), MeasureContentThatNeverWraps(new Size(200, 100)));
 
 		// Assert
 		Assert.True(layout.Side is PopoverSide.Top or PopoverSide.Bottom, $"The side was {layout.Side}.");
@@ -74,7 +76,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Top, new Rect(100, 390, 200, 100), 100);
@@ -90,7 +92,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(0, 0);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Top, new Rect(100, 400, 200, 100), 100);
@@ -106,7 +108,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Bottom, new Rect(100, 150, 200, 100), 100);
@@ -122,7 +124,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Top, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Top, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Top, new Rect(100, 190, 200, 100), 100);
@@ -138,7 +140,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Top, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Top, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Bottom, new Rect(100, 100, 200, 100), 100);
@@ -154,7 +156,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Bottom, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Bottom, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Top, new Rect(100, 590, 200, 100), 100);
@@ -170,7 +172,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Top, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Top, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Bottom, new Rect(100, 150, 200, 95), 100);
@@ -186,7 +188,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(0, 0);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Top, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Top, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Top, new Rect(100, 5, 200, 95), 100);
@@ -202,7 +204,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Bottom, new Rect(0, 350, 200, 100), 20);
@@ -218,7 +220,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Bottom, new Rect(200, 350, 200, 100), 180);
@@ -234,7 +236,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Leading, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Leading, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Left, new Rect(20, 270, 120, 100), 50);
@@ -250,7 +252,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Trailing, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Trailing, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Right, new Rect(260, 270, 120, 100), 50);
@@ -266,7 +268,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Leading, true, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Leading, true, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Right, new Rect(260, 270, 120, 100), 50);
@@ -282,7 +284,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Trailing, true, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Trailing, true, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Left, new Rect(20, 270, 120, 100), 50);
@@ -298,7 +300,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Leading, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Leading, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Right, new Rect(60, 270, 200, 100), 50);
@@ -314,7 +316,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(13, 21);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Trailing, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Trailing, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Left, new Rect(117, 270, 200, 100), 50);
@@ -330,7 +332,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(13, 21);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Leading, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Leading, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Top, new Rect(10, 187, 200, 100), 30);
@@ -346,7 +348,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Left, new Rect(20, 100, 120, 400), 300);
@@ -362,7 +364,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, true, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, true, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Right, new Rect(260, 100, 120, 400), 300);
@@ -378,7 +380,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Bottom, new Rect(10, 250, 380, 250), 190);
@@ -394,7 +396,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Bottom, new Rect(10, 280, 380, 220), 190);
@@ -410,7 +412,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Right, new Rect(60, 10, 340, 480), 240);
@@ -426,7 +428,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Bottom, new Rect(0, 150, 400, 100), 200);
@@ -442,7 +444,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(13, 21);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Bottom, new Rect(35, 383, 300, 367), 150);
@@ -458,7 +460,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(13, 21);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Left, new Rect(42, 50, 100, 700), 300);
@@ -474,7 +476,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Bottom, new Rect(0, 350, 200, 100), 20);
@@ -490,7 +492,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Top, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Top, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Bottom, new Rect(100, 30, 200, 100), 100);
@@ -506,7 +508,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Bottom, new Rect(185, 150, 30, 30), 15);
@@ -522,7 +524,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Bottom, new Rect(200, 150, 0, 0), 0);
@@ -538,7 +540,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(10, 20);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(PopoverSide.Bottom, anchorBounds, contentSize, usableBounds, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(PopoverSide.Bottom, anchorBounds, contentSize, usableBounds, arrow, _ => throw new InvalidOperationException("A vertical side never narrows the content."));
 
 		// Assert
 		AssertLayout(layout, PopoverSide.Bottom, new Rect(100, 750, 200, 50), 100);
@@ -555,7 +557,7 @@ public class PopoverPlacementCalculatorTests
 		var arrow = new PopoverArrow(arrowLength, arrowMinimumOffset);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, placement, isRightToLeft, arrow);
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, placement, isRightToLeft, arrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
 		AssertStaysInside(layout, usableBounds);
@@ -576,7 +578,7 @@ public class PopoverPlacementCalculatorTests
 			var isRightToLeft = random.NextDouble() < 0.5;
 
 			// Act
-			var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, placement, isRightToLeft, new PopoverArrow(13, 21));
+			var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, placement, isRightToLeft, new PopoverArrow(13, 21), MeasureContentThatNeverWraps(contentSize));
 
 			// Assert
 			AssertStaysInside(layout, usableBounds);
@@ -615,18 +617,17 @@ public class PopoverPlacementCalculatorTests
 	}
 
 	[Fact]
-	public void CalculateLayoutAtTheNarrowedWidth_SideBesideTheAnchor_UsesTheHeightMeasuredAtTheNarrowedWidth()
+	public void CalculateLayoutOnSide_SideBesideTheAnchor_UsesTheHeightMeasuredAtTheNarrowedWidth()
 	{
 		// Arrange
 		var usableBounds = new Rect(0, 0, 400, 800);
 		var anchorBounds = new Rect(250, 300, 100, 40);
 		var contentSize = new Size(300, 50);
 		var arrow = new PopoverArrow(10, 20);
-		var layoutAtTheFullWidth = PopoverPlacementCalculator.CalculateLayoutOnSide(PopoverSide.Left, anchorBounds, contentSize, usableBounds, arrow);
 		var measuredWidths = new List<double>();
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayoutAtTheNarrowedWidth(layoutAtTheFullWidth, anchorBounds, contentSize, usableBounds, arrow, MeasureWrappingText);
+		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(PopoverSide.Left, anchorBounds, contentSize, usableBounds, arrow, MeasureWrappingText);
 
 		// Assert
 		Assert.Equal([240d], measuredWidths);
@@ -640,26 +641,26 @@ public class PopoverPlacementCalculatorTests
 	}
 
 	[Fact]
-	public void CalculateLayoutAtTheNarrowedWidth_ContentThatFits_MeasuresNothingAndKeepsTheLayout()
+	public void CalculateLayoutOnSide_ContentThatFits_MeasuresNothingAndKeepsTheLayout()
 	{
 		// Arrange
 		var usableBounds = new Rect(0, 0, 400, 800);
 		var anchorBounds = new Rect(250, 300, 100, 40);
 		var contentSize = new Size(200, 50);
 		var arrow = new PopoverArrow(10, 20);
-		var layoutAtTheFullWidth = PopoverPlacementCalculator.CalculateLayoutOnSide(PopoverSide.Left, anchorBounds, contentSize, usableBounds, arrow);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayoutAtTheNarrowedWidth(layoutAtTheFullWidth, anchorBounds, contentSize, usableBounds, arrow, _ => throw new InvalidOperationException("The content fits, so nothing is measured again."));
+		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(PopoverSide.Left, anchorBounds, contentSize, usableBounds, arrow, _ => throw new InvalidOperationException("The content fits, so nothing is measured again."));
 
 		// Assert
-		Assert.Equal(layoutAtTheFullWidth, layout);
+		Assert.Equal(contentSize.Height, layout.Bounds.Height);
+		Assert.Equal(contentSize.Width, layout.Bounds.Width);
 	}
 
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
-	public void CalculateLayoutAtTheNarrowedWidth_VerticalSide_MeasuresNothingAndKeepsTheLayout(bool isTopSide)
+	public void CalculateLayoutOnSide_VerticalSide_MeasuresNothingAndKeepsTheLayout(bool isTopSide)
 	{
 		// Arrange
 		var side = isTopSide ? PopoverSide.Top : PopoverSide.Bottom;
@@ -667,14 +668,156 @@ public class PopoverPlacementCalculatorTests
 		var anchorBounds = new Rect(150, 300, 100, 40);
 		var contentSize = new Size(300, 50);
 		var arrow = new PopoverArrow(10, 20);
-		var layoutAtTheFullWidth = PopoverPlacementCalculator.CalculateLayoutOnSide(side, anchorBounds, contentSize, usableBounds, arrow);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayoutAtTheNarrowedWidth(layoutAtTheFullWidth, anchorBounds, contentSize, usableBounds, arrow, _ => throw new InvalidOperationException("A vertical side never narrows the content."));
+		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(side, anchorBounds, contentSize, usableBounds, arrow, _ => throw new InvalidOperationException("A vertical side never narrows the content."));
 
 		// Assert
-		Assert.Equal(layoutAtTheFullWidth, layout);
+		Assert.Equal(contentSize.Height, layout.Bounds.Height);
+		Assert.Equal(contentSize.Width, layout.Bounds.Width);
 	}
+
+	[Fact]
+	public void CalculateLayout_WrappingTextThatOnlyFitsBesideTheAnchor_OpensBesideItAtItsFullHeight()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 200);
+		var anchorBounds = new Rect(190, 80, 20, 40);
+		var measuredWidths = new List<double>();
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, MeasureWrappingText(1410, 0, usableBounds.Width, usableBounds.Height), usableBounds, PopoverPlacement.Default, false, presenterArrow, MeasureAndRecord);
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Left, new Rect(0, 20, 177, 160), 80);
+		Assert.Equal([177d, 177d], measuredWidths);
+
+		Size MeasureAndRecord(double width)
+		{
+			measuredWidths.Add(width);
+			return MeasureWrappingText(1410, 0, width, usableBounds.Height);
+		}
+	}
+
+	[Theory]
+	[InlineData(PopoverPlacement.Default, false)]
+	[InlineData(PopoverPlacement.Bottom, false)]
+	[InlineData(PopoverPlacement.Trailing, true)]
+	public void CalculateLayout_LongTextOnAPhoneInLandscape_OpensBesideTheAnchorAtItsFullHeight(PopoverPlacement placement, bool isOpenedOnTheRight)
+	{
+		// Arrange
+		var usableBounds = new Rect(69, 10, 714, 352);
+		var anchorBounds = new Rect(396, 174, 60, 44);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, MeasureWrappingText(4200, 16, usableBounds.Width, usableBounds.Height), usableBounds, placement, false, presenterArrow, width => MeasureWrappingText(4200, 16, width, usableBounds.Height));
+
+		// Assert
+		Assert.Equal(isOpenedOnTheRight ? PopoverSide.Right : PopoverSide.Left, layout.Side);
+		Assert.Equal(332, layout.Bounds.Height, tolerance);
+	}
+
+	[Fact]
+	public void CalculateLayout_TallScrollingContent_StaysBelowTheAnchor()
+	{
+		// Arrange
+		var usableBounds = new Rect(10, 50, 370, 700);
+		var anchorBounds = new Rect(155, 330, 60, 40);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, new Size(300, 700), usableBounds, PopoverPlacement.Default, false, presenterArrow, width => new Size(Math.Min(300, width), 700));
+
+		// Assert
+		Assert.Equal(PopoverSide.Bottom, layout.Side);
+		Assert.Equal(new Rect(35, 383, 300, 367), layout.Bounds);
+	}
+
+	[Fact]
+	public void CalculateLayout_SqueezedFixedSizeContent_StaysBelowTheAnchor()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 200);
+		var anchorBounds = new Rect(190, 80, 20, 40);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, new Size(300, 80), usableBounds, PopoverPlacement.Default, false, presenterArrow, width => new Size(Math.Min(300, width), 80));
+
+		// Assert
+		Assert.Equal(PopoverSide.Bottom, layout.Side);
+	}
+
+	[Fact]
+	public void CalculateLayout_TextAFractionWiderThanTheUsableWidth_StaysBelowAndMeasuresNothing()
+	{
+		// Arrange
+		var usableBounds = new Rect(8, 32, 396.3, 820);
+		var anchorBounds = new Rect(180, 400, 48, 48);
+		var measuredWidths = new List<double>();
+		var contentSize = MeasureWrappingTextInWholePixels(usableBounds.Width, usableBounds.Height);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Default, false, presenterArrow, width =>
+		{
+			measuredWidths.Add(width);
+			return MeasureWrappingTextInWholePixels(width, usableBounds.Height);
+		});
+
+		// Assert
+		Assert.Equal(PopoverSide.Bottom, layout.Side);
+		Assert.Empty(measuredWidths);
+	}
+
+	[Theory]
+	[InlineData(4500)]
+	[InlineData(9000)]
+	public void CalculateLayout_TextTooLongForEverySide_UsesTheSideWithTheLargestArea(double textLength)
+	{
+		// Arrange
+		var usableBounds = new Rect(10, 69, 373, 300);
+		var anchorBounds = new Rect(166, 180, 60, 40);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, MeasureWrappingText(textLength, 0, usableBounds.Width, 739), usableBounds, PopoverPlacement.Bottom, false, presenterArrow, width => MeasureWrappingText(textLength, 0, width, 739));
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Bottom, new Rect(10, 233, 373, 136), 186);
+	}
+
+	[Fact]
+	public void CalculateLayout_NoRoomOnOneSideOfTheAnchor_MeasuresOnlyTheOtherSide()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 200);
+		var anchorBounds = new Rect(0, 80, 20, 40);
+		var measuredWidths = new List<double>();
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, MeasureWrappingText(1590, 0, usableBounds.Width, 200), usableBounds, PopoverPlacement.Default, false, presenterArrow, width =>
+		{
+			measuredWidths.Add(width);
+			return MeasureWrappingText(1590, 0, width, 200);
+		});
+
+		// Assert
+		AssertLayout(layout, PopoverSide.Right, new Rect(33, 50, 367, 100), 50);
+		Assert.Equal([367d], measuredWidths);
+	}
+
+	// Text of 20 units a line, limited to the space it is measured in as .NET MAUI does
+	static Size MeasureWrappingText(double textLength, double padding, double width, double height)
+	{
+		var lines = Math.Ceiling(textLength / Math.Max(1, width - (2 * padding)));
+		return new Size(Math.Min(width, lines > 1 ? width : textLength + (2 * padding)), Math.Min(height, (lines * 20) + (2 * padding)));
+	}
+
+	// Android measures in whole pixels
+	static Size MeasureWrappingTextInWholePixels(double width, double height)
+	{
+		var size = MeasureWrappingText(4200, 16, width, height);
+		return new Size(Math.Ceiling(size.Width), size.Height);
+	}
+
+	static Func<double, Size> MeasureContentThatNeverWraps(Size contentSize) => width => new Size(Math.Min(width, contentSize.Width), contentSize.Height);
 
 	static void AssertStaysInside(PopoverLayout layout, Rect usableBounds)
 	{

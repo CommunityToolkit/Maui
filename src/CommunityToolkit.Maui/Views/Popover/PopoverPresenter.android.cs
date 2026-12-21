@@ -36,7 +36,7 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 	Microsoft.Maui.Graphics.Size contentSize;
 	bool isMeasureInvalidated = true;
 	Microsoft.Maui.Graphics.Size lastMeasuredUsableSize;
-	(double Width, Microsoft.Maui.Graphics.Size ContentSize)? narrowedMeasure;
+	readonly Dictionary<double, Microsoft.Maui.Graphics.Size> narrowedMeasures = [];
 	bool isLayoutUpdatePosted;
 	bool hasReportedAnchorUnavailable;
 	(int X, int Y) anchorLocationInWindowAtLastDraw;
@@ -224,12 +224,11 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		{
 			contentSize = ((IView)request.Popover).Measure(usableBounds.Width, usableBounds.Height);
 			lastMeasuredUsableSize = usableBounds.Size;
-			narrowedMeasure = null;
+			narrowedMeasures.Clear();
 			isMeasureInvalidated = false;
 		}
 
-		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, request.Options.Placement, request.IsRightToLeft, arrow);
-		layout = PopoverPlacementCalculator.CalculateLayoutAtTheNarrowedWidth(layout, anchorBounds, contentSize, usableBounds, arrow, width => MeasureAtNarrowedWidth(request.Popover, width, usableBounds.Height));
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, request.Options.Placement, request.IsRightToLeft, arrow, width => MeasureAtNarrowedWidth(request.Popover, width, usableBounds.Height));
 		CurrentLayout = layout;
 		chrome.SetArrow(layout.Side, (int)Math.Round(context.ToPixels(layout.ArrowOffset)));
 
@@ -243,13 +242,16 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 	// Remembered by width, because this runs on every layout pass of the anchor's window and measuring there on every pass would loop
 	Microsoft.Maui.Graphics.Size MeasureAtNarrowedWidth(Popover popover, double width, double height)
 	{
-		if (narrowedMeasure is (double cachedWidth, Microsoft.Maui.Graphics.Size cachedContentSize) && cachedWidth == width)
+		if (narrowedMeasures.TryGetValue(width, out var cachedContentSize))
 		{
 			return cachedContentSize;
 		}
 
 		var narrowedContentSize = ((IView)popover).Measure(width, height);
-		narrowedMeasure = (width, narrowedContentSize);
+		narrowedMeasures[width] = narrowedContentSize;
+
+		// A TextView keeps the lines of its last measure, and the popover can open on a side with another width. Only the popover's own window is laid out again, so this can't loop
+		chrome?.RequestLayout();
 		return narrowedContentSize;
 	}
 
@@ -407,7 +409,7 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		CurrentLayout = null;
 		hasReportedAnchorUnavailable = false;
 		isMeasureInvalidated = true;
-		narrowedMeasure = null;
+		narrowedMeasures.Clear();
 		isLayoutUpdatePosted = false;
 	}
 

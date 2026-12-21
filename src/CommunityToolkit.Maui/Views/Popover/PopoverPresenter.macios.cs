@@ -111,9 +111,9 @@ sealed class PopoverPresenter : IPopoverPresenter
 		var anchorBounds = GetVisibleAnchorRect(anchorView, platformWindow);
 
 		// UIKit keeps the popover out of the area a docked keyboard covers and gives that area back when the keyboard hides, so the keyboard decides only the side
-		var side = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBoundsAboveTheKeyboard, options.Placement, isRightToLeft, arrow).Side;
-		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(side, anchorBounds, contentSize, usableBounds, arrow);
-		layout = PopoverPlacementCalculator.CalculateLayoutAtTheNarrowedWidth(layout, anchorBounds, contentSize, usableBounds, arrow, width => ((IView)popover).Measure(width, usableBounds.Height));
+		Size MeasureAtWidth(double width) => ((IView)popover).Measure(width, usableBounds.Height);
+		var side = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBoundsAboveTheKeyboard, options.Placement, isRightToLeft, arrow, MeasureAtWidth).Side;
+		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(side, anchorBounds, contentSize, usableBounds, arrow, MeasureAtWidth);
 
 		CurrentLayout = layout;
 		popoverViewController.PreferredContentSize = new CGSize(layout.Bounds.Width, layout.Bounds.Height);
@@ -121,6 +121,14 @@ sealed class PopoverPresenter : IPopoverPresenter
 		// SourceRect stays unset: since iOS 13.2 UIKit then follows the frame of the source view
 		presentationController.SourceView = anchorView;
 		presentationController.PermittedArrowDirections = options.Placement is PopoverPlacement.Default ? UIPopoverArrowDirection.Any : GetArrowDirection(layout.Side);
+
+		// UIKit itself knows where the keyboard is: between these two sides it opens below, or above when the keyboard covers the room below
+		var isSideAboveAllowedToo = options.Placement is not PopoverPlacement.Default && layout.Side is PopoverSide.Bottom && CanAnUnreportedKeyboardBeShown(platformWindow);
+		if (isSideAboveAllowedToo)
+		{
+			presentationController.PermittedArrowDirections |= GetArrowDirection(PopoverSide.Top);
+		}
+
 		presentationController.Delegate = popoverDelegate;
 
 		if (backgroundColor is not null)
@@ -144,6 +152,11 @@ sealed class PopoverPresenter : IPopoverPresenter
 		{
 			await WaitForTransitionAsync(completion => presentingViewController.PresentViewController(popoverViewController, true, completion), "presentation");
 			ApplyOpacity(popoverViewController.PresentationController, popover.Opacity);
+
+			if (isSideAboveAllowedToo)
+			{
+				UpdatePreferredContentSize();
+			}
 		}
 		catch
 		{
@@ -285,15 +298,27 @@ sealed class PopoverPresenter : IPopoverPresenter
 			return usableBounds;
 		}
 
-		// The guide is created on first use and has a frame only after a layout pass
+		// UIKit creates the guide on first use and gives it a frame only in a layout pass
+		var keyboardLayoutGuide = rootView.KeyboardLayoutGuide;
+		rootView.SetNeedsLayout();
 		rootView.LayoutIfNeeded();
-		var keyboardFrame = rootView.ConvertRectToView(rootView.KeyboardLayoutGuide.LayoutFrame, null);
+		var keyboardFrame = rootView.ConvertRectToView(keyboardLayoutGuide.LayoutFrame, null);
 		return PopoverPlacementCalculator.CalculateUsableBoundsAboveTheKeyboard(
 			usableBounds,
 			new Rect(keyboardFrame.X, keyboardFrame.Y, keyboardFrame.Width, keyboardFrame.Height),
 			rootView.SafeAreaInsets.Bottom,
 			presentationController.PopoverLayoutMargins.Bottom);
 	}
+
+	// On iOS 17 and 18 a keyboard layout guide that is created while the keyboard is up reports no keyboard until the keyboard changes, and the first popover
+	// of a window creates it. A keyboard needs a first responder
+	static bool CanAnUnreportedKeyboardBeShown(UIWindow platformWindow) =>
+		!OperatingSystem.IsMacCatalyst()
+		&& platformWindow.RootViewController?.View is UIView rootView
+		&& rootView.KeyboardLayoutGuide.LayoutFrame.Height <= rootView.SafeAreaInsets.Bottom + 1
+		&& ContainsFirstResponder(platformWindow);
+
+	static bool ContainsFirstResponder(UIView view) => view.IsFirstResponder || view.Subviews.Any(ContainsFirstResponder);
 
 	// UIScrollView clips its content, so clipping is how an anchor scrolled out of view shows up here
 	static Rect GetVisibleAnchorRect(UIView anchorView, UIWindow platformWindow)
@@ -437,8 +462,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		lastMeasuredUsableSize = usableBounds.Size;
 		var contentSize = ((IView)popover).Measure(usableBounds.Width, usableBounds.Height);
 		var anchorBounds = GetVisibleAnchorRect(anchorView, platformWindow);
-		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(side, anchorBounds, contentSize, usableBounds, arrow);
-		layout = PopoverPlacementCalculator.CalculateLayoutAtTheNarrowedWidth(layout, anchorBounds, contentSize, usableBounds, arrow, width => ((IView)popover).Measure(width, usableBounds.Height));
+		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(side, anchorBounds, contentSize, usableBounds, arrow, width => ((IView)popover).Measure(width, usableBounds.Height));
 		CurrentLayout = layout;
 
 		var currentSize = popoverViewController.PreferredContentSize;

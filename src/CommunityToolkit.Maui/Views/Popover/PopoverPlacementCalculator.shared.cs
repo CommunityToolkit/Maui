@@ -19,21 +19,43 @@ readonly record struct PopoverLayout(PopoverSide Side, Rect Bounds, double Arrow
 // Callers pass DIPs in the coordinates of the window
 static class PopoverPlacementCalculator
 {
-	public static PopoverLayout CalculateLayout(Rect anchorBounds, Size contentSize, Rect usableBounds, PopoverPlacement requestedPlacement, bool isRightToLeft, PopoverArrow arrow)
+	// Covers the rounding of a measured size to whole pixels
+	const double measureTolerance = 1;
+
+	// contentSize is measured at the usable width. measureAtWidth is called only when no side has room for that size, at most once for each side beside the anchor
+	public static PopoverLayout CalculateLayout(Rect anchorBounds, Size contentSize, Rect usableBounds, PopoverPlacement requestedPlacement, bool isRightToLeft, PopoverArrow arrow, Func<double, Size> measureAtWidth)
 	{
 		var sidesByPreference = GetSidesByPreference(requestedPlacement, isRightToLeft);
 		var visibleAnchor = GetVisibleAnchor(anchorBounds, usableBounds);
+
+		// Android measures in whole pixels, so content that wraps at the usable width can come out a fraction wider than it
+		contentSize = new Size(Math.Min(contentSize.Width, usableBounds.Width), Math.Min(contentSize.Height, usableBounds.Height));
 
 		foreach (var side in sidesByPreference)
 		{
 			if (Fits(side, visibleAnchor, contentSize, usableBounds, arrow))
 			{
-				return CalculateLayoutOnSide(side, anchorBounds, contentSize, usableBounds, arrow);
+				return CalculateLayoutForContentSize(side, visibleAnchor, contentSize, usableBounds, arrow);
 			}
 		}
 
-		var sideThatShowsTheMost = GetSideThatShowsTheMost(sidesByPreference, visibleAnchor, contentSize, usableBounds, arrow);
-		return CalculateLayoutOnSide(sideThatShowsTheMost, anchorBounds, contentSize, usableBounds, arrow);
+		var shrunkLayoutsByPreference = Array.ConvertAll(sidesByPreference, side => CalculateLayoutForContentSize(
+			side,
+			visibleAnchor,
+			GetContentSizeOnSide(side, visibleAnchor, contentSize, usableBounds, arrow, measureAtWidth),
+			usableBounds,
+			arrow));
+
+		foreach (var layout in shrunkLayoutsByPreference)
+		{
+			if (ShowsAllOfTheWrappedContent(layout, contentSize, usableBounds))
+			{
+				return layout;
+			}
+		}
+
+		// MaxBy keeps the first of equal areas, so ties keep the preference order
+		return shrunkLayoutsByPreference.MaxBy(static layout => layout.Bounds.Width * layout.Bounds.Height);
 	}
 
 	// A guide no taller than the bottom safe area is a hidden keyboard, or a guide without a frame yet (seen on iOS 15.5)
@@ -49,9 +71,26 @@ static class PopoverPlacementCalculator
 	}
 
 	// Used while open when the side must not change
-	public static PopoverLayout CalculateLayoutOnSide(PopoverSide side, Rect anchorBounds, Size contentSize, Rect usableBounds, PopoverArrow arrow)
+	public static PopoverLayout CalculateLayoutOnSide(PopoverSide side, Rect anchorBounds, Size contentSize, Rect usableBounds, PopoverArrow arrow, Func<double, Size> measureAtWidth)
 	{
 		var visibleAnchor = GetVisibleAnchor(anchorBounds, usableBounds);
+		var contentSizeOnSide = GetContentSizeOnSide(side, visibleAnchor, contentSize, usableBounds, arrow, measureAtWidth);
+		return CalculateLayoutForContentSize(side, visibleAnchor, contentSizeOnSide, usableBounds, arrow);
+	}
+
+	// A side beside the anchor can narrow the content, and text that wraps at the narrower width is taller than it was measured at the usable width
+	static Size GetContentSizeOnSide(PopoverSide side, Rect visibleAnchor, Size contentSize, Rect usableBounds, PopoverArrow arrow, Func<double, Size> measureAtWidth)
+	{
+		var room = GetRoom(side, visibleAnchor, usableBounds, arrow);
+		return IsVertical(side) || room <= 0 || room >= contentSize.Width ? contentSize : measureAtWidth(room);
+	}
+
+	// .NET MAUI limits a measured size to the space it was measured in. Content that got no taller was squeezed, not wrapped, and content as tall as the usable area can be cut
+	static bool ShowsAllOfTheWrappedContent(PopoverLayout layout, Size contentSize, Rect usableBounds) =>
+		layout.Bounds.Height > contentSize.Height + measureTolerance && layout.Bounds.Height < usableBounds.Height - measureTolerance;
+
+	static PopoverLayout CalculateLayoutForContentSize(PopoverSide side, Rect visibleAnchor, Size contentSize, Rect usableBounds, PopoverArrow arrow)
+	{
 		var isVertical = IsVertical(side);
 		var room = Math.Max(0, GetRoom(side, visibleAnchor, usableBounds, arrow));
 
@@ -80,18 +119,6 @@ static class PopoverPlacementCalculator
 		offset = edge < 2 * arrow.MinimumOffset ? edge / 2 : Clamp(offset, arrow.MinimumOffset, edge - arrow.MinimumOffset);
 
 		return new PopoverLayout(side, new Rect(x, y, width, height), offset);
-	}
-
-	// A side beside the anchor narrows the content, and text that wraps at the narrower width is taller than it was measured at the full width
-	public static PopoverLayout CalculateLayoutAtTheNarrowedWidth(PopoverLayout layout, Rect anchorBounds, Size contentSize, Rect usableBounds, PopoverArrow arrow, Func<double, Size> measureAtWidth)
-	{
-		if (IsVertical(layout.Side) || layout.Bounds.Width >= contentSize.Width)
-		{
-			return layout;
-		}
-
-		var narrowedContentSize = measureAtWidth(layout.Bounds.Width);
-		return CalculateLayoutOnSide(layout.Side, anchorBounds, narrowedContentSize, usableBounds, arrow);
 	}
 
 	static PopoverSide[] GetSidesByPreference(PopoverPlacement requestedPlacement, bool isRightToLeft)
@@ -130,30 +157,6 @@ static class PopoverPlacementCalculator
 		var usableCross = isVertical ? usableBounds.Width : usableBounds.Height;
 
 		return GetRoom(side, visibleAnchor, usableBounds, arrow) >= main && usableCross >= cross;
-	}
-
-	static PopoverSide GetSideThatShowsTheMost(PopoverSide[] sidesByPreference, Rect visibleAnchor, Size contentSize, Rect usableBounds, PopoverArrow arrow)
-	{
-		var bestSide = sidesByPreference[0];
-		var largestArea = double.NegativeInfinity;
-
-		foreach (var side in sidesByPreference)
-		{
-			var isVertical = IsVertical(side);
-			var main = isVertical ? contentSize.Height : contentSize.Width;
-			var cross = isVertical ? contentSize.Width : contentSize.Height;
-			var usableCross = isVertical ? usableBounds.Width : usableBounds.Height;
-			var shrunkArea = Math.Min(main, Math.Max(0, GetRoom(side, visibleAnchor, usableBounds, arrow))) * Math.Min(cross, usableCross);
-
-			// A later side must show more, so ties keep the preference order
-			if (shrunkArea > largestArea)
-			{
-				largestArea = shrunkArea;
-				bestSide = side;
-			}
-		}
-
-		return bestSide;
 	}
 
 	static bool IsVertical(PopoverSide side) => side is PopoverSide.Top or PopoverSide.Bottom;
