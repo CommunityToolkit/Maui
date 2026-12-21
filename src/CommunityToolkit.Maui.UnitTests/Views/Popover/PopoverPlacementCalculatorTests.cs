@@ -817,6 +817,67 @@ public class PopoverPlacementCalculatorTests
 		return new Size(Math.Ceiling(size.Width), size.Height);
 	}
 
+	[Theory]
+	[InlineData(300, 337, 200, 100, 370, 280, "Bottom", 100)]
+	[InlineData(300, 163, 200, 100, 370, 280, "Top", 100)]
+	[InlineData(153, 250, 200, 100, 370, 280, "Left", 50)]
+	[InlineData(447, 250, 200, 100, 370, 280, "Right", 50)]
+	[InlineData(13, 337, 200, 100, 0, 280, "Bottom", 21)]
+	[InlineData(587, 337, 200, 100, 740, 280, "Bottom", 179)]
+	[InlineData(13, 337, 30, 100, 0, 280, "Bottom", 15)]
+	[InlineData(300, 13, 200, 254, 370, 280, "Top", 100)]
+	[InlineData(300, 12.8, 200, 254.4, 370, 280, "Top", 100)]
+	public void TryCalculateLayoutOfPlacedPopover_PopoverBesideTheAnchor_FindsTheSideAndPointsTheArrowAtTheAnchor(double popoverX, double popoverY, double popoverWidth, double popoverHeight, double anchorX, double anchorY, string expectedSideName, double expectedArrowOffset)
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 800, 600);
+		var anchorBounds = new Rect(anchorX, anchorY, 60, 40);
+		var popoverBounds = new Rect(popoverX, popoverY, popoverWidth, popoverHeight);
+
+		// Act
+		var isPlacedBesideAnchor = PopoverPlacementCalculator.TryCalculateLayoutOfPlacedPopover(popoverBounds, anchorBounds, usableBounds, presenterArrow, out var layout);
+
+		// Assert
+		Assert.True(isPlacedBesideAnchor);
+		Assert.Equal(expectedSideName, layout.Side.ToString());
+		Assert.Equal(popoverBounds, layout.Bounds);
+		Assert.Equal(expectedArrowOffset, layout.ArrowOffset, tolerance);
+	}
+
+	[Fact]
+	public void TryCalculateLayoutOfPlacedPopover_AnchorCenterOfThePartInsideTheWindow_PointsTheArrowAtThatCenter()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 800, 600);
+		var anchorBounds = new Rect(-20, 280, 120, 40);
+		var popoverBounds = new Rect(13, 337, 300, 100);
+
+		// Act
+		var isPlacedBesideAnchor = PopoverPlacementCalculator.TryCalculateLayoutOfPlacedPopover(popoverBounds, anchorBounds, usableBounds, presenterArrow, out var layout);
+
+		// Assert
+		Assert.True(isPlacedBesideAnchor);
+		Assert.Equal(PopoverSide.Bottom, layout.Side);
+		Assert.Equal(37, layout.ArrowOffset, tolerance);
+	}
+
+	[Theory]
+	[InlineData(300, 250)]
+	[InlineData(300, 325)]
+	public void TryCalculateLayoutOfPlacedPopover_PopoverCoveringOrTooCloseToTheAnchor_HasNoRoomForAnArrow(double popoverX, double popoverY)
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 800, 600);
+		var anchorBounds = new Rect(370, 280, 60, 40);
+		var popoverBounds = new Rect(popoverX, popoverY, 200, 100);
+
+		// Act
+		var isPlacedBesideAnchor = PopoverPlacementCalculator.TryCalculateLayoutOfPlacedPopover(popoverBounds, anchorBounds, usableBounds, presenterArrow, out _);
+
+		// Assert
+		Assert.False(isPlacedBesideAnchor);
+	}
+
 	static Func<double, Size> MeasureContentThatNeverWraps(Size contentSize) => width => new Size(Math.Min(width, contentSize.Width), contentSize.Height);
 
 	static void AssertStaysInside(PopoverLayout layout, Rect usableBounds)

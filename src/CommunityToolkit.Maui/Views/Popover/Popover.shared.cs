@@ -667,18 +667,13 @@ public class InvalidPopoverOperationException(in string message) : InvalidOperat
 /// <param name="message">The message that describes the error.</param>
 public sealed class PopoverAnchorUnavailableException(in string message) : InvalidPopoverOperationException(message);
 
-#if ANDROID || IOS || MACCATALYST
+#if ANDROID || IOS || MACCATALYST || WINDOWS
 public partial class Popover : IView
 {
 	// The presenter paints a solid color under the body and the arrow, so .NET MAUI painting it on the content too would make a translucent body more opaque than the arrow.
 	// Gradients, which the presenter can't paint, stay with .NET MAUI
 	Paint? IView.Background => Background is not SolidColorBrush && !Brush.IsNullOrEmpty(Background) ? Background : null;
-}
-#endif
 
-#if ANDROID || IOS || MACCATALYST || WINDOWS
-public partial class Popover : IView
-{
 	// The presenter fades the whole native popover, body and arrow included, so .NET MAUI fading the content too would fade it twice
 	double IView.Opacity => 1;
 }

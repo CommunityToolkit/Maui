@@ -6,12 +6,15 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using WControl = Microsoft.UI.Xaml.Controls.Control;
 using WDependencyObject = Microsoft.UI.Xaml.DependencyObject;
 using WEffectiveViewportChangedEventArgs = Microsoft.UI.Xaml.EffectiveViewportChangedEventArgs;
+using WFlowDirection = Microsoft.UI.Xaml.FlowDirection;
 using WFlyout = Microsoft.UI.Xaml.Controls.Flyout;
 using WFlyoutBase = Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase;
 using WFlyoutPresenter = Microsoft.UI.Xaml.Controls.FlyoutPresenter;
 using WFocusManager = Microsoft.UI.Xaml.Input.FocusManager;
 using WFocusManagerGotFocusEventArgs = Microsoft.UI.Xaml.Input.FocusManagerGotFocusEventArgs;
 using WFrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
+using WPath = Microsoft.UI.Xaml.Shapes.Path;
+using WPopup = Microsoft.UI.Xaml.Controls.Primitives.Popup;
 using WRect = Windows.Foundation.Rect;
 using WRoutedEventArgs = Microsoft.UI.Xaml.RoutedEventArgs;
 using WScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility;
@@ -40,7 +43,13 @@ sealed class PopoverPresenter : IPopoverPresenter
 	static readonly List<PopoverPresenter> presentersOfShownFlyouts = [];
 	static bool isSubscribedToFocusManagerGotFocus;
 
+	// The smallest body of a WinUI flyout (FlyoutThemeMinWidth and FlyoutThemeMinHeight)
+	const double minimumBodyWidth = 96;
+	const double minimumBodyHeight = 40;
+
 	WFlyout? flyout;
+	ShownFlyout? shownFlyout;
+	PopoverOutlineShape? drawnShape;
 	Popover? shownPopover;
 	WDependencyObject? lastFocusedElement;
 	WFrameworkElement? anchorElement;
@@ -58,6 +67,8 @@ sealed class PopoverPresenter : IPopoverPresenter
 	internal WFlyout? NativeFlyout => flyout;
 
 	internal FlyoutPlacementMode? RequestedPlacementMode { get; private set; }
+
+	internal PopoverLayout? CurrentLayout { get; private set; }
 
 	public PopoverAnchorAvailability GetAnchorAvailability(View anchor)
 	{
@@ -82,7 +93,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		var anchoredFlyout = new WFlyout
 		{
 			Content = popover.ToPlatform(mauiContext),
-			FlyoutPresenterStyle = CreatePresenterStyle(xamlRoot.Size, popover.Opacity)
+			FlyoutPresenterStyle = CreatePresenterStyle(xamlRoot, popover.Opacity)
 		};
 
 		var openedOrClosedTaskSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -108,6 +119,9 @@ sealed class PopoverPresenter : IPopoverPresenter
 		// Subscribed before ShowAt so it runs before the Unloaded handler that WinUI attaches in ShowAt: that handler calls Hide(), which the Closing gate must not cancel when dismissal is off
 		anchorPlatformView.Unloaded += OnAnchorElementUnloaded;
 		anchorPlatformView.EffectiveViewportChanged += OnAnchorEffectiveViewportChanged;
+
+		// On the anchor, because WinUI registers a subscriber with the window that the element is in, and the content is not in a window yet
+		anchorPlatformView.LayoutUpdated += OnLayoutUpdated;
 		xamlRoot.Changed += OnXamlRootChanged;
 
 		var placementMode = GetPlacementMode(options.Placement);
@@ -256,13 +270,18 @@ sealed class PopoverPresenter : IPopoverPresenter
 		return right > left && bottom > top;
 	}
 
-	static WStyle CreatePresenterStyle(WSize windowSize, double opacity)
+	static WStyle CreatePresenterStyle(WXamlRoot xamlRoot, double opacity)
 	{
+		// The size of the popover must not depend on the side that WinUI picks after measuring it, so every side has room for the arrow
+		var arrowRoom = RoundToPixels(PopoverOutline.ArrowLength, xamlRoot.RasterizationScale);
+
 		// The default FlyoutPresenter caps the popover's size and adds padding: the popover sizes to its content, up to the window, and has its own Padding
-		var style = new WStyle(typeof(WFlyoutPresenter));
-		style.Setters.Add(new WSetter(WFrameworkElement.MaxWidthProperty, windowSize.Width));
-		style.Setters.Add(new WSetter(WFrameworkElement.MaxHeightProperty, windowSize.Height));
-		style.Setters.Add(new WSetter(WControl.PaddingProperty, new WThickness(0)));
+		var style = new WStyle(typeof(WFlyoutPresenter)) { BasedOn = PopoverOutline.CreatePresenterStyle() };
+		style.Setters.Add(new WSetter(WFrameworkElement.MinWidthProperty, minimumBodyWidth + (2 * arrowRoom)));
+		style.Setters.Add(new WSetter(WFrameworkElement.MinHeightProperty, minimumBodyHeight + (2 * arrowRoom)));
+		style.Setters.Add(new WSetter(WFrameworkElement.MaxWidthProperty, xamlRoot.Size.Width));
+		style.Setters.Add(new WSetter(WFrameworkElement.MaxHeightProperty, xamlRoot.Size.Height));
+		style.Setters.Add(new WSetter(WControl.PaddingProperty, new WThickness(arrowRoom)));
 
 		// The presenter draws the theme background and border, so fading it fades the whole popover, not only the content
 		style.Setters.Add(new WSetter(WUIElement.OpacityProperty, opacity));
@@ -272,6 +291,22 @@ sealed class PopoverPresenter : IPopoverPresenter
 		style.Setters.Add(new WSetter(WScrollViewer.HorizontalScrollBarVisibilityProperty, WScrollBarVisibility.Disabled));
 
 		return style;
+	}
+
+	static double RoundToPixels(double value, double rasterizationScale) => Math.Round(value * rasterizationScale) / rasterizationScale;
+
+	// Not TransformToVisual: WinUI's opening animation slides the presenter, and the arrow would be drawn for a place the popover only passes through
+	static Rect GetBodyBoundsInWindow(WPopup popup, WFlyoutPresenter presenter, bool isRightToLeft)
+	{
+		// In a right-to-left layout, WinUI sets the offset of the right edge
+		var left = isRightToLeft ? popup.HorizontalOffset - presenter.ActualWidth : popup.HorizontalOffset;
+		var arrowRoom = presenter.Padding;
+
+		return new Rect(
+			left + arrowRoom.Left,
+			popup.VerticalOffset + arrowRoom.Top,
+			Math.Max(0, presenter.ActualWidth - arrowRoom.Left - arrowRoom.Right),
+			Math.Max(0, presenter.ActualHeight - arrowRoom.Top - arrowRoom.Bottom));
 	}
 
 	// No right-to-left swap: WinUI mirrors Left and Right from the FlowDirection of the anchor, so swapping here would mirror twice
@@ -330,23 +365,100 @@ sealed class PopoverPresenter : IPopoverPresenter
 		{
 			UpdatePresenterOpacity();
 		}
+		else if (e.PropertyName == VisualElement.BackgroundColorProperty.PropertyName || e.PropertyName == VisualElement.BackgroundProperty.PropertyName)
+		{
+			UpdatePresenterBackground();
+		}
 	}
 
 	void UpdatePresenterOpacity()
 	{
-		if (shownPopover is not Popover popover || flyout?.Content is not WFrameworkElement content)
+		if (shownPopover is Popover popover && shownFlyout is ShownFlyout { Presenter: WFlyoutPresenter presenter })
+		{
+			presenter.Opacity = popover.Opacity;
+		}
+	}
+
+	void UpdatePresenterBackground()
+	{
+		if (shownPopover is not Popover popover || shownFlyout is not ShownFlyout { Presenter: WFlyoutPresenter presenter })
 		{
 			return;
 		}
 
-		for (var current = WVisualTreeHelper.GetParent(content); current is not null; current = WVisualTreeHelper.GetParent(current))
+		if (popover.GetSolidBackgroundColor() is Color color)
 		{
-			if (current is WFlyoutPresenter presenter)
+			presenter.Background = color.ToPlatform();
+		}
+		else
+		{
+			// Back to the theme brush of WinUI's own style
+			presenter.ClearValue(WControl.BackgroundProperty);
+		}
+	}
+
+	bool TryFindShownFlyout(out ShownFlyout foundFlyout)
+	{
+		foundFlyout = default;
+
+		if (flyout?.Content is not WUIElement content || anchorXamlRoot is not WXamlRoot xamlRoot)
+		{
+			return false;
+		}
+
+		foreach (var popup in WVisualTreeHelper.GetOpenPopupsForXamlRoot(xamlRoot))
+		{
+			if (popup.Child is WFlyoutPresenter presenter && Equals(presenter.Content, content) && PopoverOutline.TryFind(presenter, out var outline))
 			{
-				presenter.Opacity = popover.Opacity;
-				return;
+				foundFlyout = new ShownFlyout(popup, presenter, outline);
+				return true;
 			}
 		}
+
+		return false;
+	}
+
+	void UpdateOutline()
+	{
+		if (shownFlyout is not ShownFlyout shown || anchorElement is not WFrameworkElement { IsLoaded: true } anchor || anchorXamlRoot is not WXamlRoot xamlRoot)
+		{
+			return;
+		}
+
+		var (popup, presenter, outline) = shown;
+		var bodyBounds = GetBodyBoundsInWindow(popup, presenter, anchor.FlowDirection is WFlowDirection.RightToLeft);
+		if (bodyBounds.Width <= 0 || bodyBounds.Height <= 0)
+		{
+			return;
+		}
+
+		var anchorBounds = anchor.TransformToVisual(null).TransformBounds(new WRect(0, 0, anchor.ActualWidth, anchor.ActualHeight));
+		var cornerRadius = presenter.CornerRadius.TopLeft;
+
+		CurrentLayout = PopoverPlacementCalculator.TryCalculateLayoutOfPlacedPopover(
+			bodyBounds,
+			new Rect(anchorBounds.X, anchorBounds.Y, anchorBounds.Width, anchorBounds.Height),
+			new Rect(0, 0, xamlRoot.Size.Width, xamlRoot.Size.Height),
+			new PopoverArrow(PopoverOutline.ArrowLength, cornerRadius + PopoverOutline.ArrowHalfBase),
+			out var layout) ? layout : null;
+
+		var shape = new PopoverOutlineShape(
+			presenter.Padding.Left,
+			bodyBounds.Width,
+			bodyBounds.Height,
+			cornerRadius,
+			RoundToPixels(presenter.BorderThickness.Left, xamlRoot.RasterizationScale),
+			CurrentLayout?.Side,
+			CurrentLayout?.ArrowOffset ?? 0);
+
+		// Drawing starts another layout pass, which raises LayoutUpdated again
+		if (shape == drawnShape)
+		{
+			return;
+		}
+
+		drawnShape = shape;
+		PopoverOutline.Draw(outline, shape);
 	}
 
 	void ReleaseFlyout()
@@ -372,6 +484,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 			releasedAnchor.Unloaded -= OnAnchorElementUnloaded;
 			releasedAnchor.EffectiveViewportChanged -= OnAnchorEffectiveViewportChanged;
 			releasedAnchor.LayoutUpdated -= OnAnchorLayoutUpdatedAfterXamlRootChanged;
+			releasedAnchor.LayoutUpdated -= OnLayoutUpdated;
 		}
 
 		if (anchorXamlRoot is WXamlRoot releasedXamlRoot)
@@ -380,6 +493,9 @@ sealed class PopoverPresenter : IPopoverPresenter
 		}
 
 		flyout = null;
+		shownFlyout = null;
+		drawnShape = null;
+		CurrentLayout = null;
 		anchorElement = null;
 		anchorXamlRoot = null;
 		handleAnchorUnavailable = null;
@@ -401,8 +517,20 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 	void OnFlyoutOpened(object? sender, object e)
 	{
-		UpdatePresenterOpacity();
 		openedOrClosedSource?.TrySetResult();
+	}
+
+	// WinUI places the flyout in SizeChanged and raises LayoutUpdated after that and before it renders, so the first frame already has the arrow, and the arrow follows content that grows or shrinks
+	void OnLayoutUpdated(object? sender, object e)
+	{
+		if (shownFlyout is null && TryFindShownFlyout(out var foundFlyout))
+		{
+			shownFlyout = foundFlyout;
+			UpdatePresenterOpacity();
+			UpdatePresenterBackground();
+		}
+
+		UpdateOutline();
 	}
 
 	void OnFlyoutClosing(WFlyoutBase sender, FlyoutBaseClosingEventArgs args)
@@ -485,4 +613,6 @@ sealed class PopoverPresenter : IPopoverPresenter
 			ReportAnchorUnavailable();
 		}
 	}
+
+	readonly record struct ShownFlyout(WPopup Popup, WFlyoutPresenter Presenter, WPath Outline);
 }
