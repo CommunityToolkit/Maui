@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
@@ -122,6 +123,95 @@ public partial class PopoverTests
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	});
+
+	// Reads the pixels of the screen: the calculated outline can be right while the arrow is cut off, and a picture of the control alone leaves the arrow out
+	[Theory]
+	[InlineData(PopoverPlacement.Top)]
+	[InlineData(PopoverPlacement.Bottom)]
+	[InlineData(PopoverPlacement.Leading)]
+	[InlineData(PopoverPlacement.Trailing)]
+	public Task TheArrowShowsOnTheScreenInTheColorOfThePopover(PopoverPlacement placement) => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Transparent });
+		popover.BackgroundColor = Colors.Red;
+
+		// Act
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
+		var tip = await GetDrawnArrowTipAfterLayoutAsync(getPresenter());
+		var bodyBounds = GetNativePopoverBoundsInWindow(getPresenter());
+		var baseOfTheArrow = new Point(Math.Clamp(tip.X, bodyBounds.Left, bodyBounds.Right), Math.Clamp(tip.Y, bodyBounds.Top, bodyBounds.Bottom));
+		var middleOfTheArrow = new Point((tip.X + baseOfTheArrow.X) / 2, (tip.Y + baseOfTheArrow.Y) / 2);
+		var isArrowRed = await AssertHelpers.Wait(() => IsRedOnTheScreen(anchor, middleOfTheArrow), nativeStateTimeout);
+
+		// Assert
+		Assert.True(isArrowRed, $"The screen shows no arrow at {middleOfTheArrow}. The popover is at {bodyBounds}. Another window may cover it.");
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	});
+
+	[Fact]
+	public Task TheCornersOfThePopoverAreRoundedOnTheScreen() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Transparent });
+		popover.BackgroundColor = Colors.Red;
+
+		// Act
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+		await GetDrawnArrowTipAfterLayoutAsync(getPresenter());
+		var bodyBounds = GetNativePopoverBoundsInWindow(getPresenter());
+		var isBodyRed = await AssertHelpers.Wait(() => IsRedOnTheScreen(anchor, bodyBounds.Center), nativeStateTimeout);
+		var isCornerRed = IsRedOnTheScreen(anchor, new Point(bodyBounds.Left + 1, bodyBounds.Bottom - 1));
+
+		// Assert
+		Assert.True(isBodyRed, $"The screen shows no popover at {bodyBounds}. Another window may cover it.");
+		Assert.False(isCornerRed, "The corner of the popover is square.");
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	});
+
+	static bool IsRedOnTheScreen(View viewInTheWindow, Point pointInTheWindow)
+	{
+		var xamlRoot = (viewInTheWindow.Handler?.PlatformView as WFrameworkElement)?.XamlRoot ?? throw new InvalidOperationException("The view is not in a window.");
+		var windowHandle = Microsoft.UI.Win32Interop.GetWindowFromWindowId(xamlRoot.ContentIslandEnvironment.AppWindowId);
+		var pixel = new ScreenPoint { X = (int)Math.Round(pointInTheWindow.X * xamlRoot.RasterizationScale), Y = (int)Math.Round(pointInTheWindow.Y * xamlRoot.RasterizationScale) };
+		Assert.True(ClientToScreen(windowHandle, ref pixel), "The position of the window is unknown.");
+
+		var screen = GetDC(0);
+		try
+		{
+			var color = GetPixel(screen, pixel.X, pixel.Y);
+			var (red, green, blue) = (color & 0xFF, (color >> 8) & 0xFF, (color >> 16) & 0xFF);
+			return red > 200 && green < 60 && blue < 60;
+		}
+		finally
+		{
+			ReleaseDC(0, screen);
+		}
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	struct ScreenPoint
+	{
+		public int X;
+		public int Y;
+	}
+
+	[DllImport("user32.dll")]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	static extern bool ClientToScreen(nint window, ref ScreenPoint point);
+
+	[DllImport("user32.dll")]
+	static extern nint GetDC(nint window);
+
+	[DllImport("user32.dll")]
+	static extern int ReleaseDC(nint window, nint deviceContext);
+
+	[DllImport("gdi32.dll")]
+	static extern uint GetPixel(nint deviceContext, int x, int y);
 
 	[Theory]
 	[InlineData(PopoverPlacement.Bottom)]

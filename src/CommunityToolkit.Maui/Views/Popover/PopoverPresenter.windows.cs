@@ -3,7 +3,9 @@ using System.Diagnostics;
 using CommunityToolkit.Maui.Core;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using WApplication = Microsoft.UI.Xaml.Application;
 using WControl = Microsoft.UI.Xaml.Controls.Control;
+using WCornerRadius = Microsoft.UI.Xaml.CornerRadius;
 using WDependencyObject = Microsoft.UI.Xaml.DependencyObject;
 using WEffectiveViewportChangedEventArgs = Microsoft.UI.Xaml.EffectiveViewportChangedEventArgs;
 using WFlowDirection = Microsoft.UI.Xaml.FlowDirection;
@@ -44,6 +46,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 	static bool isSubscribedToFocusManagerGotFocus;
 
 	// The smallest body of a WinUI flyout (FlyoutThemeMinWidth and FlyoutThemeMinHeight)
+	const double defaultFlyoutCornerRadius = 8;
 	const double minimumBodyWidth = 96;
 	const double minimumBodyHeight = 40;
 
@@ -282,6 +285,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		style.Setters.Add(new WSetter(WFrameworkElement.MaxWidthProperty, xamlRoot.Size.Width));
 		style.Setters.Add(new WSetter(WFrameworkElement.MaxHeightProperty, xamlRoot.Size.Height));
 		style.Setters.Add(new WSetter(WControl.PaddingProperty, new WThickness(arrowRoom)));
+		style.Setters.Add(new WSetter(WControl.CornerRadiusProperty, GetFlyoutCornerRadius()));
 
 		// The presenter draws the theme background and border, so fading it fades the whole popover, not only the content
 		style.Setters.Add(new WSetter(WUIElement.OpacityProperty, opacity));
@@ -292,6 +296,12 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 		return style;
 	}
+
+	// WinUI rounds its flyouts with an implicit style, which a style of our own replaces
+	static WCornerRadius GetFlyoutCornerRadius() =>
+		WApplication.Current.Resources.TryGetValue("OverlayCornerRadius", out var resource) && resource is WCornerRadius cornerRadius
+			? cornerRadius
+			: new WCornerRadius(defaultFlyoutCornerRadius);
 
 	static double RoundToPixels(double value, double rasterizationScale) => Math.Round(value * rasterizationScale) / rasterizationScale;
 
