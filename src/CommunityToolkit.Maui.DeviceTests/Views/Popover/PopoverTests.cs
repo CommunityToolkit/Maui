@@ -10,6 +10,9 @@ public partial class PopoverTests : PopupWindowHostTestBase
 {
 	const int nativeStateTimeout = 5000;
 	const int scenarioTimeout = 30000;
+
+	// The first popover of a run can wait more than 5 s for a CI simulator that is still building its graphics pipelines
+	const int openingTimeout = 20000;
 	const string macCatalystPopoverPositionSkipReason = "Mac Catalyst shows a popover in its own NSPopover window (WWDC20 session 10143), and UIKit's window conversion leaves its frame in that window's coordinates, so it can't be compared with the anchor.";
 
 	[Fact]
@@ -647,7 +650,7 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		try
 		{
 			var showTask = showAsync();
-			var firstCompletedTask = await Task.WhenAny(openedSource.Task, showTask).WaitAsync(TimeSpan.FromMilliseconds(nativeStateTimeout));
+			var firstCompletedTask = await Task.WhenAny(openedSource.Task, showTask).WaitAsync(TimeSpan.FromMilliseconds(openingTimeout));
 			if (firstCompletedTask == showTask)
 			{
 				await showTask;
@@ -657,7 +660,7 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		}
 		catch (TimeoutException exception)
 		{
-			throw new TimeoutException($"The popover was not opened in {nativeStateTimeout} ms.", exception);
+			throw new TimeoutException($"The popover was not opened in {openingTimeout} ms.", exception);
 		}
 		finally
 		{
