@@ -280,13 +280,15 @@ public partial class PopoverTests
 	{
 		// Arrange
 		var windowBounds = GetWindowBounds(anchor);
-		var popover = CreatePopover(out var getPresenter, new WrappingAreaView(0.55 * windowBounds.Width * windowBounds.Height));
+		// Too tall for the room above and below the anchor, but complete in the room beside it
+		var contentArea = 0.55 * windowBounds.Width * windowBounds.Height;
+		var popover = CreatePopover(out var getPresenter, new WrappingAreaView(contentArea));
 
 		// Act
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
 		var presenter = getPresenter();
 		var layout = presenter.CurrentLayout ?? throw new InvalidOperationException("The presenter has no layout.");
-		var expectedHeight = 0.55 * windowBounds.Width * windowBounds.Height / layout.Bounds.Width;
+		var expectedHeight = contentArea / layout.Bounds.Width;
 		var arrowDirection = presenter.PresentationController?.ArrowDirection;
 		var nativeBounds = GetNativePopoverBoundsInWindow(presenter);
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
@@ -628,7 +630,7 @@ public partial class PopoverTests
 
 			// Assert
 			Skip.If(!OperatingSystem.IsIOSVersionAtLeast(16) && guideHeightOfTheWindow <= rootView.SafeAreaInsets.Bottom + 1, $"On iOS {UIDevice.CurrentDevice.SystemVersion}, UIKit docked the input view at {keyboardFrameReportedByUIKit}, but the keyboard layout guide of the window still reports a height of {guideHeightOfTheWindow}, so a popover can't see the keyboard.");
-			Assert.Equal(PopoverSide.Top, side);
+			Assert.True(side is PopoverSide.Top, $"The popover opened on {side}, not above the anchor. The keyboard layout guide of the window is {guideHeightOfTheWindow} high; UIKit reported the keyboard at {keyboardFrameReportedByUIKit}.");
 			Assert.Equal(UIPopoverArrowDirection.Down, permittedArrowDirections);
 		}
 	}
