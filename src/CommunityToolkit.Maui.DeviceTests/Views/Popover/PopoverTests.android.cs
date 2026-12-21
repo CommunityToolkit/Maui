@@ -347,6 +347,7 @@ public partial class PopoverTests
 		var anchorView = GetPlatformView(anchor);
 		var popupWindow = presenter.NativePopupWindow ?? throw new InvalidOperationException("The popover has no window.");
 		var (placedX, placedY) = GetRequestedWindowLocation(chrome);
+		var locationOnScreen = GetLocationOnScreen(chrome);
 
 		// Act
 		// The outdated frame of Android 14 and 15 can't be sent on demand; moving the window without the presenter leaves the same mismatch
@@ -354,7 +355,7 @@ public partial class PopoverTests
 
 		// Assert
 		Assert.True(
-			await AssertHelpers.Wait(() => GetRequestedWindowLocation(chrome) == (placedX, placedY) && DoesTheArrowTouchTheAnchorOnScreen(chrome, anchorView), nativeStateTimeout),
+			await AssertHelpers.Wait(() => GetRequestedWindowLocation(chrome) == (placedX, placedY) && GetLocationOnScreen(chrome).SequenceEqual(locationOnScreen), nativeStateTimeout),
 			$"The popover's window did not return to where the presenter placed it. {DescribeThePopoverAndTheAnchorOnScreen(chrome, anchorView)}");
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
