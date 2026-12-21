@@ -282,9 +282,8 @@ All of these are in the `CommunityToolkit.Maui.DeviceTests` namespace.
 - Main app only, `VisualBehaviorHelpers` (app root): `WaitForPixelsAsync`, the leak helper `WaitForGCAsync` and the other helpers of the
   visual behavior tests.
 - Main app, Android only, `SoftKeyboardHelpers` and `VisibleFrame` (app root), for a test that shows the soft keyboard or focuses an input:
-  `await VisibleFrame.RecordWithoutKeyboardAsync(platformView)` first makes sure that the view's window has the focus (before
-  Android 12 it closes a system dialog, such as Android 11's "Bluetooth keeps stopping", that holds it; from API 31 apps may not
-  close system dialogs, so it only fails with a clear message), then hides any soft keyboard and records the frame that
+  `await VisibleFrame.RecordWithoutKeyboardAsync(platformView)` first makes sure that the view's window has the focus (it closes a system dialog, such as Android 11's "Bluetooth keeps stopping", that holds it: from Android 12 only the
+  headless runner, which the shell instruments, may do so; the visual runner only fails with a clear message), then hides any soft keyboard and records the frame that
   `ShowsKeyboard` measures against; `frame.WaitUntilTheKeyboardShowsSteadilyAsync(timeout)` waits, before a test types, until the
   input method has laid the keyboard out (a keyboard that flashes and hides again fails the wait); `SoftKeyboardHelpers.HideAsync()` and `EnsureHiddenAsync()` hide a keyboard that the view which
   opened it can no longer hide, because it has left the window. A test that needs the focus but not the keyboard calls

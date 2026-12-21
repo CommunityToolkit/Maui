@@ -6,6 +6,7 @@ using Android.Views.InputMethods;
 using Android.Widget;
 using AndroidX.Core.View;
 using CommunityToolkit.Maui.DeviceTests.Runners;
+using CommunityToolkit.Maui.DeviceTests.Runners.HeadlessRunner;
 using Microsoft.Maui.Dispatching;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
 using AActivity = Android.App.Activity;
@@ -22,6 +23,9 @@ static class SoftKeyboardHelpers
 	const int quietPollsBeforeItIsHidden = 2;
 	const int hideRequestInterval = 500;
 	const int windowFocusGracePeriod = 1000;
+
+	// The text of Intent.ActionCloseSystemDialogs, which is deprecated from API 31 although the instrumented test process may still send it.
+	const string closeSystemDialogsAction = "android.intent.action.CLOSE_SYSTEM_DIALOGS";
 
 	public static AActivity RunnerActivity => MauiProgramDefaults.DefaultContext as AActivity
 		?? throw new InvalidOperationException("The runner's activity is not available.");
@@ -48,10 +52,10 @@ static class SoftKeyboardHelpers
 			return;
 		}
 
-		// From Android 12 (API 31) apps may not close system dialogs.
-		if (!OperatingSystem.IsAndroidVersionAtLeast(31))
+		// From Android 12 (API 31) only a test process that the shell instruments may close system dialogs, and the visual runner is not one.
+		if (MauiTestInstrumentation.Current is not null || !OperatingSystem.IsAndroidVersionAtLeast(31))
 		{
-			RunnerActivity.SendBroadcast(new Intent(Intent.ActionCloseSystemDialogs));
+			RunnerActivity.SendBroadcast(new Intent(closeSystemDialogsAction));
 		}
 
 		Assert.True(await Wait(() => view.HasWindowFocus, Timeout, pollInterval), "Another window (for example a system crash dialog) keeps the window focus, so the soft keyboard can't show.");
