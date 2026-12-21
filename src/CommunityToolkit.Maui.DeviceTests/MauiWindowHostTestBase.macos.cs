@@ -21,6 +21,10 @@ public abstract partial class MauiWindowHostTestBase
 			&& MaximumSize == later.MaximumSize
 			&& (MinimumSize == later.MinimumSize || MinimumSize == CGSize.Empty);
 
+		// The first minimum that appears becomes the one to compare with, so that a later change of it doesn't go unnoticed
+		public RunnerWindowGeometry WithFirstMinimumSizeFrom(RunnerWindowGeometry later) =>
+			MinimumSize == CGSize.Empty ? this with { MinimumSize = later.MinimumSize } : this;
+
 		public override string ToString() => $"frame {Frame}, minimum size {MinimumSize}, maximum size {MaximumSize}";
 	}
 
