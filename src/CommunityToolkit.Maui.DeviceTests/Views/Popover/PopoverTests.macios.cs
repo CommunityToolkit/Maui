@@ -186,19 +186,33 @@ public partial class PopoverTests
 			return !IsTheSoftwareKeyboardShown(page);
 		}, nativeStateTimeout, message: "Ending editing in every window of the scene did not hide the software keyboard.");
 
-		MakeUIKitForgetTheEarlierKeyboard(GetPlatformWindow(page));
+		await MakeUIKitForgetTheEarlierKeyboardAsync(GetPlatformWindow(page));
 	}
 
-	// On iOS 26.5, UIKit still kept a popover clear of a keyboard that an earlier suite had shown, although no keyboard was on the screen.
-	// Showing and hiding an input view of no height replaces what UIKit remembers
-	static void MakeUIKitForgetTheEarlierKeyboard(UIWindow window)
+	// On iOS 26.5 after the other suites, UIKit kept every popover out of the bottom 318 points, with no window, first responder or keyboard on the screen.
+	// UIKit forgets a keyboard only when one is shown and hidden again, and it posts the hiding only after the showing has finished
+	static async Task MakeUIKitForgetTheEarlierKeyboardAsync(UIWindow window)
 	{
-		using var inputView = new UIView();
+		const double inputViewHeight = 100;
+		var shownSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var hiddenSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		using var shownObserver = UIKeyboard.Notifications.ObserveDidShow((_, _) => shownSource.TrySetResult());
+		using var hiddenObserver = UIKeyboard.Notifications.ObserveDidHide((_, _) => hiddenSource.TrySetResult());
+		using var inputView = new UIView(new CGRect(0, 0, 0, inputViewHeight));
 		using var textField = new UITextField { InputView = inputView };
 		window.AddSubview(textField);
-		textField.BecomeFirstResponder();
-		textField.ResignFirstResponder();
-		textField.RemoveFromSuperview();
+
+		try
+		{
+			textField.BecomeFirstResponder();
+			await Task.WhenAny(shownSource.Task, Task.Delay(nativeStateTimeout));
+			textField.ResignFirstResponder();
+			await Task.WhenAny(hiddenSource.Task, Task.Delay(nativeStateTimeout));
+		}
+		finally
+		{
+			textField.RemoveFromSuperview();
+		}
 	}
 
 	// For a popover that UIKit makes smaller than the window allows: what else is on the screen, and what UIKit keeps the popover out of
