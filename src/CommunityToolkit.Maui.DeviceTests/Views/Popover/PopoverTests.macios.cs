@@ -290,16 +290,21 @@ public partial class PopoverTests
 		var layout = presenter.CurrentLayout ?? throw new InvalidOperationException("The presenter has no layout.");
 		var expectedHeight = contentArea / layout.Bounds.Width;
 		var arrowDirection = presenter.PresentationController?.ArrowDirection;
+
+		// UIKit keeps the popover clear of a keyboard that an earlier test left up, and gives it the full height only once that keyboard is gone
+		var isShownAtItsFullHeight = OperatingSystem.IsMacCatalyst()
+			|| await AssertHelpers.Wait(() => Math.Abs(GetNativePopoverBoundsInWindow(presenter).Height - layout.Bounds.Height) <= 1, nativeStateTimeout);
 		var nativeBounds = GetNativePopoverBoundsInWindow(presenter);
+		var keyboardGuideHeight = GetPlatformWindow(anchor).RootViewController?.View?.KeyboardLayoutGuide.LayoutFrame.Height;
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 
 		// Assert
 		Assert.Equal(PopoverSide.Right, layout.Side);
-		Assert.InRange(layout.Bounds.Height, expectedHeight - 1, expectedHeight + 1);
+		Assert.True(Math.Abs(layout.Bounds.Height - expectedHeight) <= 1, $"The presenter asked for a height of {layout.Bounds.Height}, not {expectedHeight}, in a window of {windowBounds}.");
 		Skip.If(OperatingSystem.IsMacCatalyst(), macCatalystPopoverPositionSkipReason);
 		AotSafeAssert.Equal(UIPopoverArrowDirection.Left, arrowDirection);
-		Assert.InRange(nativeBounds.Height, layout.Bounds.Height - 1, layout.Bounds.Height + 1);
+		Assert.True(isShownAtItsFullHeight, $"UIKit shows the popover at {nativeBounds}, not {layout.Bounds.Height} high, in a window of {windowBounds}. The keyboard layout guide is {keyboardGuideHeight} high.");
 	}, horizontalOptions: LayoutOptions.Start);
 
 	[Fact]
