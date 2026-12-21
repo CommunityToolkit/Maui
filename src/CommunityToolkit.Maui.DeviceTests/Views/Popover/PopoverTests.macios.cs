@@ -201,6 +201,17 @@ public partial class PopoverTests
 		textField.RemoveFromSuperview();
 	}
 
+	// For a popover that UIKit makes smaller than the window allows: what else is on the screen, and what UIKit keeps the popover out of
+	static string DescribeTheScreen(PopoverPresenter presenter)
+	{
+		var windows = UIApplication.SharedApplication.ConnectedScenes.OfType<UIWindowScene>().SelectMany(scene => scene.Windows).Select(window =>
+			$"{window.GetType().Name} {window.Frame} level {window.WindowLevel} {(window.IsKeyWindow ? "key " : string.Empty)}{(window.Hidden ? "hidden " : string.Empty)}first responder {FindFirstResponder(window)?.GetType().Name ?? "none"}");
+		var containerView = presenter.PresentationController?.ContainerView;
+		return $"UIKit's container is {containerView?.Frame} with safe area {containerView?.SafeAreaInsets} and margins {presenter.PresentationController?.PopoverLayoutMargins}. Windows: {string.Join("; ", windows)}.";
+	}
+
+	static UIView? FindFirstResponder(UIView view) => view.IsFirstResponder ? view : view.Subviews.Select(FindFirstResponder).FirstOrDefault(responder => responder is not null);
+
 	static void EndEditingInEveryWindowOfTheScene(ContentPage page)
 	{
 		var window = GetPlatformWindow(page);
@@ -310,6 +321,7 @@ public partial class PopoverTests
 			|| await AssertHelpers.Wait(() => Math.Abs(GetNativePopoverBoundsInWindow(presenter).Height - layout.Bounds.Height) <= 1, nativeStateTimeout);
 		var nativeBounds = GetNativePopoverBoundsInWindow(presenter);
 		var keyboardGuideHeight = GetPlatformWindow(anchor).RootViewController?.View?.KeyboardLayoutGuide.LayoutFrame.Height;
+		var screenDescription = DescribeTheScreen(presenter);
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 
@@ -318,7 +330,7 @@ public partial class PopoverTests
 		Assert.True(Math.Abs(layout.Bounds.Height - expectedHeight) <= 1, $"The presenter asked for a height of {layout.Bounds.Height}, not {expectedHeight}, in a window of {windowBounds}.");
 		Skip.If(OperatingSystem.IsMacCatalyst(), macCatalystPopoverPositionSkipReason);
 		AotSafeAssert.Equal(UIPopoverArrowDirection.Left, arrowDirection);
-		Assert.True(isShownAtItsFullHeight, $"UIKit shows the popover at {nativeBounds}, not {layout.Bounds.Height} high, in a window of {windowBounds}. The keyboard layout guide is {keyboardGuideHeight} high.");
+		Assert.True(isShownAtItsFullHeight, $"UIKit shows the popover at {nativeBounds}, not {layout.Bounds.Height} high, in a window of {windowBounds}. The keyboard layout guide is {keyboardGuideHeight} high. {screenDescription}");
 	}, horizontalOptions: LayoutOptions.Start);
 
 	[Fact]
