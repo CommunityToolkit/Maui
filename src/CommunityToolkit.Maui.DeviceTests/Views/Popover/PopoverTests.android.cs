@@ -557,10 +557,9 @@ public partial class PopoverTests
 
 			// Assert
 			Assert.True(popoverBottomBeforeTheKeyboard > GetVisibleFrameBottom(anchorView), "The keyboard does not reach where the popover was, so this test proves nothing.");
-			await AssertionExtensions.AssertEventually(
-				() => GetLocationOnScreen(chrome)[1] + chrome.Height <= GetVisibleFrameBottom(anchorView) + 1 && GetLocationInWindow(chrome)[1] == 0,
-				nativeStateTimeout,
-				message: "The keyboard still covers the popover, or the popover's content is still panned inside its window.");
+			Assert.True(
+				await AssertHelpers.Wait(() => GetLocationOnScreen(chrome)[1] + chrome.Height <= GetVisibleFrameBottom(anchorView) + 1 && GetLocationInWindow(chrome)[1] == 0, nativeStateTimeout),
+				$"The keyboard still covers the popover, or the popover's content is still panned inside its window. {DescribeThePopoverAndTheAnchorOnScreen(chrome, anchorView)} The visible frame ends {GetVisibleFrameBottom(anchorView)} px from the screen's top, the popover's content is panned {GetLocationInWindow(chrome)[1]} px inside its window, and the window was last asked to be {(chrome.RootView?.LayoutParameters as Android.Views.WindowManagerLayoutParams)?.Y.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"} px from the anchor window's top.");
 
 			await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 			await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
