@@ -163,15 +163,25 @@ public partial class PopoverTests
 		await GetDrawnArrowTipAfterLayoutAsync(getPresenter());
 		var bodyBounds = GetNativePopoverBoundsInWindow(getPresenter());
 		var isBodyRed = await AssertHelpers.Wait(() => IsRedOnTheScreen(anchor, bodyBounds.Center), nativeStateTimeout);
-		var isCornerRed = IsRedOnTheScreen(anchor, new Point(bodyBounds.Left + 1, bodyBounds.Bottom - 1));
+		var cornerRadius = GetFlyoutPresenter(getPresenter()).CornerRadius;
+		var squareCorners = new[]
+		{
+			(Name: "top left", Point: new Point(bodyBounds.Left + 1, bodyBounds.Top + 1)),
+			(Name: "top right", Point: new Point(bodyBounds.Right - 1, bodyBounds.Top + 1)),
+			(Name: "bottom right", Point: new Point(bodyBounds.Right - 1, bodyBounds.Bottom - 1)),
+			(Name: "bottom left", Point: new Point(bodyBounds.Left + 1, bodyBounds.Bottom - 1))
+		}.Where(corner => IsRedOnTheScreen(anchor, corner.Point)).Select(corner => corner.Name).ToList();
 
 		// Assert
 		Assert.True(isBodyRed, $"The screen shows no popover at {bodyBounds}. Another window may cover it.");
-		Assert.False(isCornerRed, "The corner of the popover is square.");
+		Assert.True(squareCorners.Count is 0, $"These corners of the popover are square: {string.Join(", ", squareCorners)}.");
+		Assert.Equal(GetCornerRadiusOfWinUIFlyouts(), cornerRadius);
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	});
+
+	static Microsoft.UI.Xaml.CornerRadius GetCornerRadiusOfWinUIFlyouts() => (Microsoft.UI.Xaml.CornerRadius)Microsoft.UI.Xaml.Application.Current.Resources["OverlayCornerRadius"];
 
 	static bool IsRedOnTheScreen(View viewInTheWindow, Point pointInTheWindow)
 	{
