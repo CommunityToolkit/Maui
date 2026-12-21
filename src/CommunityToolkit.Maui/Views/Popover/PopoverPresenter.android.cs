@@ -251,9 +251,8 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		}
 	}
 
-	// Android 14 and 15 can store an outdated frame that the window manager sends right after the keyboard shows, which puts the app's idea of the
-	// popover's position back at the old place, and PopupWindow.Update ignores a position that it already has. Android 16 drops such frames.
-	// At most one forced update per requested position, so that a position that Android adjusts on purpose can't loop.
+	// Android 14 and 15 can store an outdated window frame after a move, so the app has the popover's old coordinates, and PopupWindow.Update ignores a position that it already has.
+	// Forced once until the positions match again, because a position that Android adjusts on purpose would loop
 	void RepairWindowPositionAfterOutdatedFrame()
 	{
 		if (requestedWindowRect is null || popupWindow?.IsShowing is not true || chrome is null || !chrome.IsAttachedToWindow || anchorView is null)
@@ -262,8 +261,9 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		}
 
 		var requested = requestedWindowRect.Value;
-		var parentWindowOrigin = GetWindowOriginOnScreen(anchorView.RootView ?? anchorView);
-		var popoverWindowOrigin = GetWindowOriginOnScreen(chrome);
+		var parentWindow = anchorView.RootView ?? anchorView;
+		var parentWindowOrigin = GetWindowOriginOnScreen(parentWindow, GetLocationInWindow(parentWindow));
+		var popoverWindowOrigin = GetWindowOriginOnScreen(chrome, GetLocationInWindow(chrome));
 		if (popoverWindowOrigin == (parentWindowOrigin.X + requested.X, parentWindowOrigin.Y + requested.Y))
 		{
 			hasRepairedWindowPosition = false;
@@ -279,11 +279,10 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		popupWindow.Update(requested.X, requested.Y, requested.Width, requested.Height, true);
 	}
 
-	// Both locations include the pan of the keyboard, so their difference is where the window frame starts on the screen
-	static (int X, int Y) GetWindowOriginOnScreen(AView view)
+	// Both locations include the keyboard's pan, so their difference is where the window frame starts on the screen
+	static (int X, int Y) GetWindowOriginOnScreen(AView view, (int X, int Y) locationInWindow)
 	{
 		var locationOnScreen = GetLocationOnScreen(view);
-		var locationInWindow = GetLocationInWindow(view);
 		return (locationOnScreen.X - locationInWindow.X, locationOnScreen.Y - locationInWindow.Y);
 	}
 
@@ -483,10 +482,7 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		using var visibleFrame = new ARect();
 		rootView.GetWindowVisibleDisplayFrame(visibleFrame);
 
-		// Both locations include the keyboard's pan, so their difference is where the window frame starts on the screen
-		var rootLocationOnScreen = GetLocationOnScreen(rootView);
-		var windowLeft = rootLocationOnScreen.X - rootLocationInWindow.X;
-		var windowTop = rootLocationOnScreen.Y - rootLocationInWindow.Y;
+		var (windowLeft, windowTop) = GetWindowOriginOnScreen(rootView, rootLocationInWindow);
 
 		var bounds = new Rect(
 			context.FromPixels(visibleFrame.Left - windowLeft),
