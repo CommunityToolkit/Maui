@@ -1991,6 +1991,12 @@ $script:AndroidCameraWedgeOrigin = 'The camera stack of this process is wedged; 
 $script:AndroidCameraWedgeFailFast = 'An earlier camera test left the camera stack of this process wedged, so this camera test can not run. '
 $script:AndroidCameraWedgeDetectors = @('is still inside CameraDeviceImpl.close', 'CameraX lists no camera in two samples')
 
+# Android 12 and 13 can deadlock in the app when the surface of a SurfaceView is destroyed while the camera streams into it: dequeueBuffer calls its
+# consumer listener with the BufferQueue lock held, and releasing the last reference to that listener takes the same lock (fixed by AOSP 266f31ae0799).
+# The camera then never finishes closing, and Android ends the app when the finalizer of a capture session has waited 10 s for that close.
+$script:AndroidCameraFinalizerPattern = '^\S+ \S+\s+(\d+)\s+\d+ E AndroidRuntime: java\.util\.concurrent\.TimeoutException: android\.hardware\.camera2\.impl\.CameraCaptureSessionImpl\.finalize\(\) timed out'
+$script:AndroidBufferQueueDeadlockFrames = @('(android::BufferQueueConsumer::disconnect()', '(android::BufferQueue::ProxyConsumerListener::onFrameDequeued(', '(android::BufferQueueProducer::dequeueBuffer(')
+
 function Read-AndroidLogcatMarkers {
     # One streaming pass; the logcat of a long run has about 250,000 lines.
     param([string]$Path, [string]$PackageName, [datetime]$DeadlineUtc)
@@ -2009,6 +2015,8 @@ function Read-AndroidLogcatMarkers {
         TeardownLines   = New-Object System.Collections.Generic.List[int]
         WedgedLine      = 0
         WatchdogLine    = 0
+        FinalizerLine   = 0
+        FinalizerPid    = ''
     }
 
     if ([datetime]::UtcNow -ge $DeadlineUtc) {
@@ -2072,6 +2080,13 @@ function Read-AndroidLogcatMarkers {
         elseif ($line.IndexOf('CameraServiceWatchdog triggering abort', $ordinal) -ge 0) {
             if ($markers.WatchdogLine -eq 0) {
                 $markers.WatchdogLine = $number
+            }
+        }
+        elseif ($line.IndexOf('CameraCaptureSessionImpl.finalize() timed out', $ordinal) -ge 0) {
+            $finalizer = [regex]::Match($line, $script:AndroidCameraFinalizerPattern, [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+            if ($finalizer.Success) {
+                $markers.FinalizerLine = $number
+                $markers.FinalizerPid = $finalizer.Groups[1].Value
             }
         }
     }
@@ -2249,6 +2264,36 @@ function Get-AndroidCameraWedgeDetail {
     return "$detail $($Wedge.FailFastCount) more camera test(s) failed fast on the same reason."
 }
 
+function Find-AndroidBufferQueueDeadlock {
+    # The process id keeps a trace that an earlier run left on the device from explaining this crash.
+    param([string]$Directory, [string]$ProcessId)
+
+    $ordinal = [System.StringComparison]::Ordinal
+    $frames = $script:AndroidBufferQueueDeadlockFrames
+    foreach ($trace in @(Get-ChildItem -LiteralPath $Directory -File -ErrorAction SilentlyContinue)) {
+        $number = 0
+        $matchedFrames = 0
+        $isCrashedProcess = $false
+        foreach ($line in [System.IO.File]::ReadLines($trace.FullName)) {
+            $number++
+            if ($line.StartsWith('----- pid ', $ordinal)) {
+                $isCrashedProcess = $line.StartsWith("----- pid $ProcessId at ", $ordinal)
+            }
+            elseif ($line.StartsWith('"', $ordinal)) {
+                $matchedFrames = 0
+            }
+            elseif ($isCrashedProcess -and $line.IndexOf($frames[$matchedFrames], $ordinal) -ge 0) {
+                $matchedFrames++
+                if ($matchedFrames -eq $frames.Count) {
+                    return "$($trace.Name) line $number"
+                }
+            }
+        }
+    }
+
+    return ''
+}
+
 function Get-AndroidPlatformCrash {
     # Never throws and never changes the verdict: an error here must not turn into a retry or a pass.
     param($Verdict, [string]$Directory, [int]$ApiLevel, [string]$PackageName, [int]$TimeoutSeconds = 60)
@@ -2286,6 +2331,23 @@ function Get-AndroidPlatformCrash {
             }
 
             return $null
+        }
+
+        if (($ApiLevel -eq 32 -or $ApiLevel -eq 33) -and $exitCode -eq 80 -and $logcat.Count -gt 0) {
+            $markers = Read-AndroidLogcatMarkers -Path $logcat[0].FullName -PackageName $PackageName -DeadlineUtc $deadline
+            if ($markers.FinalizerLine -eq 0) {
+                return $null
+            }
+
+            $deadlock = Find-AndroidBufferQueueDeadlock -Directory (Join-Path (Join-Path $Directory 'device-evidence') 'anr') -ProcessId $markers.FinalizerPid
+            if (-not $deadlock) {
+                return $null
+            }
+
+            return New-AndroidPlatformCrash -Id 'camera-wedge-api32-33' `
+                -Title 'Android 12/13 emulator camera wedge (deadlock in BufferQueueProducer::dequeueBuffer; the image lacks AOSP 266f31ae0799)' `
+                -Blocker (Get-AndroidCrashBlocker -Markers $markers -Verdict $Verdict) `
+                -Evidence @("$($logcat[0].Name) line $($markers.FinalizerLine)", "device-evidence/anr/$deadlock")
         }
 
         if (($ApiLevel -eq 32 -or $ApiLevel -eq 33) -and $exitCode -eq 1) {
