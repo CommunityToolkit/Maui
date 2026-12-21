@@ -285,9 +285,11 @@ sealed class PopoverPresenter : IPopoverPresenter
 			return usableBounds;
 		}
 
-		// The guide is created on first use and has a frame only after a layout pass
+		// UIKit creates the guide on first use and gives it a frame only in a layout pass, so it must exist before the pass
+		var keyboardLayoutGuide = rootView.KeyboardLayoutGuide;
+		rootView.SetNeedsLayout();
 		rootView.LayoutIfNeeded();
-		var keyboardFrame = rootView.ConvertRectToView(rootView.KeyboardLayoutGuide.LayoutFrame, null);
+		var keyboardFrame = rootView.ConvertRectToView(keyboardLayoutGuide.LayoutFrame, null);
 		return PopoverPlacementCalculator.CalculateUsableBoundsAboveTheKeyboard(
 			usableBounds,
 			new Rect(keyboardFrame.X, keyboardFrame.Y, keyboardFrame.Width, keyboardFrame.Height),

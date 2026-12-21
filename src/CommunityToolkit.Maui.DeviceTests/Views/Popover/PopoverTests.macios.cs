@@ -196,21 +196,17 @@ public partial class PopoverTests
 		}
 	}
 
-	static async Task WaitUntilTheGuideShowsTheDockedInputViewAsync(ContentPage page, UITextField textField, Func<CGRect> getKeyboardFrameReportedByUIKit)
+	// Reads no keyboard layout guide: the first read creates the guide of the window, and the popover must be the one that creates it
+	static async Task WaitUntilUIKitShowsTheDockedInputViewAsync(ContentPage page, UITextField textField, Func<CGRect> getKeyboardFrameReportedByUIKit)
 	{
 		try
 		{
-			await AssertionExtensions.AssertEventually(() => IsTheSoftwareKeyboardShown(page), nativeStateTimeout);
+			await AssertionExtensions.AssertEventually(() => textField.InputView?.Window is not null && getKeyboardFrameReportedByUIKit().Height > 0, nativeStateTimeout);
 		}
 		catch (XunitException)
 		{
-			var rootView = GetPlatformWindow(page).RootViewController?.View ?? throw new InvalidOperationException("The window has no root view.");
-			var guideFrame = rootView.KeyboardLayoutGuide.LayoutFrame;
 			var keyboardFrame = getKeyboardFrameReportedByUIKit();
-
-			// The presenter then treats the keyboard as hidden (PopoverPlacementCalculator.CalculateUsableBoundsAboveTheKeyboard), and UIKit still keeps the popover clear of it
-			Skip.If(!OperatingSystem.IsIOSVersionAtLeast(16) && keyboardFrame.Height > 0, $"On iOS {UIDevice.CurrentDevice.SystemVersion}, UIKit docked the input view at {keyboardFrame}, but the keyboard layout guide of the window still reports {guideFrame}, so a popover can't see the keyboard.");
-			throw new XunitException($"The docked input view did not show: the keyboard layout guide reports {guideFrame} with a bottom safe area of {rootView.SafeAreaInsets.Bottom}, the text field {(textField.IsFirstResponder ? "is" : "is not")} the first responder, and UIKit's last keyboard frame is {keyboardFrame}.");
+			throw new XunitException($"The docked input view did not show: the text field {(textField.IsFirstResponder ? "is" : "is not")} the first responder, the input view {(textField.InputView?.Window is null ? "is not" : "is")} in a window, and UIKit's last keyboard frame is {keyboardFrame}.");
 		}
 	}
 
@@ -219,8 +215,10 @@ public partial class PopoverTests
 		var window = GetPlatformWindow(page);
 		var rootView = window.RootViewController?.View ?? throw new InvalidOperationException("The window has no root view.");
 		// Each test's window is new, so the keyboard layout guide is created here and has a frame only after a layout pass
+		var keyboardLayoutGuide = rootView.KeyboardLayoutGuide;
+		rootView.SetNeedsLayout();
 		rootView.LayoutIfNeeded();
-		return rootView.KeyboardLayoutGuide.LayoutFrame.Height > rootView.SafeAreaInsets.Bottom + 1;
+		return keyboardLayoutGuide.LayoutFrame.Height > rootView.SafeAreaInsets.Bottom + 1;
 	}
 
 	[Fact]
@@ -587,7 +585,8 @@ public partial class PopoverTests
 		var entry = new Entry { Text = "Anchor", WidthRequest = 200, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
 		var page = new ContentPage { Padding = 0, Content = new Grid { Children = { entry } } };
 
-		return RunInPageAsync(page, () => WaitForStepAsync(RunScenarioAsync(), "the test", scenarioTimeout));
+		// The popover must be the first to read the keyboard layout guide of its window, as in an app's first popover, so no helper that hides the keyboard reads it before
+		return RunInMauiWindowAsync(page, isPagePresentedModally: false, page, _ => WaitForStepAsync(RunScenarioAsync(), "the test", scenarioTimeout));
 
 		async Task RunScenarioAsync()
 		{
@@ -600,14 +599,15 @@ public partial class PopoverTests
 			textField.InputView = new UIView(new CGRect(0, 0, 0, dockedInputViewHeight));
 			var keyboardFrameReportedByUIKit = CGRect.Empty;
 			using var keyboardShownObserver = UIKeyboard.Notifications.ObserveDidShow((_, args) => keyboardFrameReportedByUIKit = args.FrameEnd);
+			EndEditingInEveryWindowOfTheScene(page);
 			entry.Focus();
 
 			// The keyboard stays up when the test ends: on iOS 26.5 the keyboard layout guide of this window kept the docked input view after editing ended,
 			// and the next test starts in a new window that hides the keyboard first
-			await WaitUntilTheGuideShowsTheDockedInputViewAsync(page, textField, () => keyboardFrameReportedByUIKit);
+			await WaitUntilUIKitShowsTheDockedInputViewAsync(page, textField, () => keyboardFrameReportedByUIKit);
 			var window = GetPlatformWindow(page);
 			var rootView = window.RootViewController?.View ?? throw new InvalidOperationException("The window has no root view.");
-			var keyboardTop = rootView.ConvertRectToView(rootView.KeyboardLayoutGuide.LayoutFrame, null).Top;
+			var keyboardTop = window.ConvertRectFromCoordinateSpace(keyboardFrameReportedByUIKit, window.Screen.CoordinateSpace).Top;
 			var anchorBounds = GetAnchorBoundsInWindow(entry);
 			Skip.If(anchorBounds.Bottom > keyboardTop, "The software keyboard covers the centered Entry on this screen.");
 			var safeArea = window.SafeAreaLayoutGuide.LayoutFrame;
@@ -623,9 +623,11 @@ public partial class PopoverTests
 			var presenter = getPresenter();
 			var side = presenter.CurrentLayout?.Side;
 			var permittedArrowDirections = presenter.PresentationController?.PermittedArrowDirections;
+			var guideHeightOfTheWindow = rootView.KeyboardLayoutGuide.LayoutFrame.Height;
 			await ClosePopoverAsync(popover, showTask);
 
 			// Assert
+			Skip.If(!OperatingSystem.IsIOSVersionAtLeast(16) && guideHeightOfTheWindow <= rootView.SafeAreaInsets.Bottom + 1, $"On iOS {UIDevice.CurrentDevice.SystemVersion}, UIKit docked the input view at {keyboardFrameReportedByUIKit}, but the keyboard layout guide of the window still reports a height of {guideHeightOfTheWindow}, so a popover can't see the keyboard.");
 			Assert.Equal(PopoverSide.Top, side);
 			Assert.Equal(UIPopoverArrowDirection.Down, permittedArrowDirections);
 		}
