@@ -164,12 +164,14 @@ public partial class PopoverTests
 		var bodyBounds = GetNativePopoverBoundsInWindow(getPresenter());
 		var isBodyRed = await AssertHelpers.Wait(() => IsRedOnTheScreen(anchor, bodyBounds.Center), nativeStateTimeout);
 		var cornerRadius = GetFlyoutPresenter(getPresenter()).CornerRadius;
+
+		// Each point is the first pixel inside the border, which has another color
 		var squareCorners = new[]
 		{
 			(Name: "top left", Point: new Point(bodyBounds.Left + 1, bodyBounds.Top + 1)),
-			(Name: "top right", Point: new Point(bodyBounds.Right - 1, bodyBounds.Top + 1)),
-			(Name: "bottom right", Point: new Point(bodyBounds.Right - 1, bodyBounds.Bottom - 1)),
-			(Name: "bottom left", Point: new Point(bodyBounds.Left + 1, bodyBounds.Bottom - 1))
+			(Name: "top right", Point: new Point(bodyBounds.Right - 2, bodyBounds.Top + 1)),
+			(Name: "bottom right", Point: new Point(bodyBounds.Right - 2, bodyBounds.Bottom - 2)),
+			(Name: "bottom left", Point: new Point(bodyBounds.Left + 1, bodyBounds.Bottom - 2))
 		}.Where(corner => IsRedOnTheScreen(anchor, corner.Point)).Select(corner => corner.Name).ToList();
 
 		// Assert
