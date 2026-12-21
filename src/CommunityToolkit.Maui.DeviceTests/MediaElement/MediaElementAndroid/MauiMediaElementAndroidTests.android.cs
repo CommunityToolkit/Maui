@@ -1232,7 +1232,7 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 				Assert.Equal(runnerActivity, MauiProgramDefaults.DefaultContext);
 
 				hostActivity.Recreate();
-				await hostActivity.Destroyed.WaitAsync(TimeSpan.FromMilliseconds(waitTimeout));
+				await hostActivity.Destroyed.WaitAsync(TimeSpan.FromMilliseconds(activityDestroyTimeout));
 				await WaitUntilAsync(() => MauiPlatform.CurrentActivity == runnerActivity, "The recreated activity never finished.");
 
 				Assert.Equal(runnerActivity, MauiProgramDefaults.DefaultContext);
@@ -1598,6 +1598,10 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		await WaitUntilAsync(() => MauiPlatform.CurrentActivity == activity, "The second activity never became the current activity.");
 	}
 
+	// Guards against a hang. Android 11 can freeze the UI thread for 4 s, twice in a row, while it waits for a graphics buffer, and an activity
+	// is destroyed on that thread. Android itself waits up to 10 s for an activity to become idle before it destroys a finished one.
+	const int activityDestroyTimeout = 30000;
+
 	static async Task FinishAsync(MediaElementHostActivity activity)
 	{
 		if (!activity.IsFinishing)
@@ -1605,7 +1609,7 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 			activity.Finish();
 		}
 
-		await activity.Destroyed.WaitAsync(TimeSpan.FromMilliseconds(waitTimeout));
+		await activity.Destroyed.WaitAsync(TimeSpan.FromMilliseconds(activityDestroyTimeout));
 	}
 
 	static AView GetFullscreenButton(MediaElement mediaElement) => GetFullscreenButton(GetPlayerView(mediaElement));
