@@ -185,6 +185,20 @@ public partial class PopoverTests
 			EndEditingInEveryWindowOfTheScene(page);
 			return !IsTheSoftwareKeyboardShown(page);
 		}, nativeStateTimeout, message: "Ending editing in every window of the scene did not hide the software keyboard.");
+
+		MakeUIKitForgetTheEarlierKeyboard(GetPlatformWindow(page));
+	}
+
+	// On iOS 26.5, UIKit still kept a popover clear of a keyboard that an earlier suite had shown, although no keyboard was on the screen.
+	// Showing and hiding an input view of no height replaces what UIKit remembers
+	static void MakeUIKitForgetTheEarlierKeyboard(UIWindow window)
+	{
+		using var inputView = new UIView();
+		using var textField = new UITextField { InputView = inputView };
+		window.AddSubview(textField);
+		textField.BecomeFirstResponder();
+		textField.ResignFirstResponder();
+		textField.RemoveFromSuperview();
 	}
 
 	static void EndEditingInEveryWindowOfTheScene(ContentPage page)
