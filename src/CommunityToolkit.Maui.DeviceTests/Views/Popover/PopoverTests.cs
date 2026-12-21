@@ -667,7 +667,7 @@ public partial class PopoverTests : PopupWindowHostTestBase
 		void OnOpened(object? sender, EventArgs e) => openedSource.TrySetResult();
 	}
 
-	// The side is measured by geometry, so it is the same on every platform, also where the native popover draws no arrow
+	// The side is measured by geometry, so it is the same on every platform, however a platform draws its arrow
 	static PopoverSide GetSideOfAnchor(Rect popoverBounds, Rect anchorBounds)
 	{
 		const double tolerance = 1;
