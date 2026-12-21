@@ -22,6 +22,8 @@ static class PopoverPlacementCalculator
 	// Covers the rounding of a measured size to whole pixels
 	const double measureTolerance = 1;
 
+	static readonly PopoverSide[] sides = [PopoverSide.Top, PopoverSide.Bottom, PopoverSide.Left, PopoverSide.Right];
+
 	// contentSize is measured at the usable width. measureAtWidth is called only when no side has room for that size, at most once for each side beside the anchor
 	public static PopoverLayout CalculateLayout(Rect anchorBounds, Size contentSize, Rect usableBounds, PopoverPlacement requestedPlacement, bool isRightToLeft, PopoverArrow arrow, Func<double, Size> measureAtWidth)
 	{
@@ -78,6 +80,24 @@ static class PopoverPlacementCalculator
 		return CalculateLayoutForContentSize(side, visibleAnchor, contentSizeOnSide, usableBounds, arrow);
 	}
 
+	// For a popover that the platform placed. False when no side of it faces the anchor with room for the arrow, for example when it covers the anchor
+	public static bool TryCalculateLayoutOfPlacedPopover(Rect popoverBounds, Rect anchorBounds, Rect usableBounds, PopoverArrow arrow, out PopoverLayout layout)
+	{
+		var visibleAnchor = GetVisibleAnchor(anchorBounds, usableBounds);
+
+		foreach (var side in sides)
+		{
+			if (GetDistanceToAnchor(side, popoverBounds, visibleAnchor) >= arrow.Length - measureTolerance)
+			{
+				layout = new PopoverLayout(side, popoverBounds, GetArrowOffset(side, visibleAnchor, popoverBounds, arrow));
+				return true;
+			}
+		}
+
+		layout = default;
+		return false;
+	}
+
 	// A side beside the anchor can narrow the content, and text that wraps at the narrower width is taller than it was measured at the usable width
 	static Size GetContentSizeOnSide(PopoverSide side, Rect visibleAnchor, Size contentSize, Rect usableBounds, PopoverArrow arrow, Func<double, Size> measureAtWidth)
 	{
@@ -114,12 +134,26 @@ static class PopoverPlacementCalculator
 		x = Clamp(x, usableBounds.Left, usableBounds.Right - width);
 		y = Clamp(y, usableBounds.Top, usableBounds.Bottom - height);
 
-		var edge = isVertical ? width : height;
-		var offset = isVertical ? visibleAnchor.Center.X - x : visibleAnchor.Center.Y - y;
-		offset = edge < 2 * arrow.MinimumOffset ? edge / 2 : Clamp(offset, arrow.MinimumOffset, edge - arrow.MinimumOffset);
-
-		return new PopoverLayout(side, new Rect(x, y, width, height), offset);
+		var bounds = new Rect(x, y, width, height);
+		return new PopoverLayout(side, bounds, GetArrowOffset(side, visibleAnchor, bounds, arrow));
 	}
+
+	static double GetArrowOffset(PopoverSide side, Rect visibleAnchor, Rect popoverBounds, PopoverArrow arrow)
+	{
+		var isVertical = IsVertical(side);
+		var edge = isVertical ? popoverBounds.Width : popoverBounds.Height;
+		var offset = isVertical ? visibleAnchor.Center.X - popoverBounds.X : visibleAnchor.Center.Y - popoverBounds.Y;
+
+		return edge < 2 * arrow.MinimumOffset ? edge / 2 : Clamp(offset, arrow.MinimumOffset, edge - arrow.MinimumOffset);
+	}
+
+	static double GetDistanceToAnchor(PopoverSide side, Rect popoverBounds, Rect visibleAnchor) => side switch
+	{
+		PopoverSide.Top => visibleAnchor.Top - popoverBounds.Bottom,
+		PopoverSide.Bottom => popoverBounds.Top - visibleAnchor.Bottom,
+		PopoverSide.Left => visibleAnchor.Left - popoverBounds.Right,
+		_ => popoverBounds.Left - visibleAnchor.Right
+	};
 
 	static PopoverSide[] GetSidesByPreference(PopoverPlacement requestedPlacement, bool isRightToLeft)
 	{

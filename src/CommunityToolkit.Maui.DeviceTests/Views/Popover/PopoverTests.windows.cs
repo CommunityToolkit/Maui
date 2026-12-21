@@ -1,11 +1,20 @@
+using System.Runtime.InteropServices.WindowsRuntime;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
+using WColor = Windows.UI.Color;
 using WControl = Microsoft.UI.Xaml.Controls.Control;
+using WDependencyProperty = Microsoft.UI.Xaml.DependencyProperty;
 using WFlyout = Microsoft.UI.Xaml.Controls.Flyout;
-using WFlyoutPresenter = Microsoft.UI.Xaml.Controls.FlyoutPresenter;
 using WFlyoutPlacementMode = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode;
+using WFlyoutPresenter = Microsoft.UI.Xaml.Controls.FlyoutPresenter;
 using WFrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
+using WLineSegment = Microsoft.UI.Xaml.Media.LineSegment;
+using WPanel = Microsoft.UI.Xaml.Controls.Panel;
+using WPath = Microsoft.UI.Xaml.Shapes.Path;
+using WPathGeometry = Microsoft.UI.Xaml.Media.PathGeometry;
 using WRect = Windows.Foundation.Rect;
+using WRenderTargetBitmap = Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap;
+using WSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
 using WVisualTreeHelper = Microsoft.UI.Xaml.Media.VisualTreeHelper;
 
 namespace CommunityToolkit.Maui.DeviceTests;
@@ -91,6 +100,231 @@ public partial class PopoverTests
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	});
+
+	[Theory]
+	[InlineData(PopoverPlacement.Top)]
+	[InlineData(PopoverPlacement.Bottom)]
+	[InlineData(PopoverPlacement.Leading)]
+	[InlineData(PopoverPlacement.Trailing)]
+	public Task TheArrowIsOnTheEdgeThatFacesTheAnchor(PopoverPlacement placement) => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Red });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
+
+		// Act
+		var tip = await GetDrawnArrowTipAfterLayoutAsync(getPresenter());
+		var bodyBounds = GetNativePopoverBoundsInWindow(getPresenter());
+
+		// Assert
+		AssertTheArrowPointsAtTheAnchor(tip, bodyBounds, GetAnchorBoundsInWindow(anchor));
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	});
+
+	[Theory]
+	[InlineData(PopoverPlacement.Bottom)]
+	[InlineData(PopoverPlacement.Leading)]
+	public Task TheArrowPointsAtTheAnchorCenter(PopoverPlacement placement) => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		const double tolerance = 1;
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Red });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
+
+		// Act
+		var tip = await GetDrawnArrowTipAfterLayoutAsync(getPresenter());
+		var anchorBounds = GetAnchorBoundsInWindow(anchor);
+
+		// Assert
+		var (tipAlongTheEdge, anchorCenter) = placement is PopoverPlacement.Bottom ? (tip.X, anchorBounds.Center.X) : (tip.Y, anchorBounds.Center.Y);
+		Assert.InRange(tipAlongTheEdge, anchorCenter - tolerance, anchorCenter + tolerance);
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	});
+
+	[Fact]
+	public Task TheArrowFollowsTheSideWinUIFallsBackTo() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Red });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Top });
+
+		// Act
+		var tip = await GetDrawnArrowTipAfterLayoutAsync(getPresenter());
+		var bodyBounds = GetNativePopoverBoundsInWindow(getPresenter());
+
+		// Assert
+		Assert.Equal(PopoverSide.Bottom, GetSideOfAnchor(bodyBounds, GetAnchorBoundsInWindow(anchor)));
+		Assert.True(tip.Y < bodyBounds.Top, $"The tip {tip} is not above the body {bodyBounds}.");
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	}, verticalOptions: LayoutOptions.Start);
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public Task TheArrowStaysOffTheCornerWithTheAnchorAtAWindowEdge(bool isAnchorAtTheLeftEdge) => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 200, HeightRequest = 50, Color = Colors.Red });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+
+		// Act
+		var tip = await GetDrawnArrowTipAfterLayoutAsync(getPresenter());
+		var bodyBounds = GetNativePopoverBoundsInWindow(getPresenter());
+		var distanceToTheNearestCorner = Math.Min(tip.X - bodyBounds.Left, bodyBounds.Right - tip.X);
+		var minimumDistanceToACorner = GetFlyoutPresenter(getPresenter()).CornerRadius.TopLeft + PopoverOutline.ArrowHalfBase;
+
+		// Assert
+		AssertTheArrowPointsAtTheAnchor(tip, bodyBounds, GetAnchorBoundsInWindow(anchor));
+		Assert.True(distanceToTheNearestCorner >= minimumDistanceToACorner - 1, $"The tip is {distanceToTheNearestCorner} from a corner and needs {minimumDistanceToACorner}.");
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	}, horizontalOptions: isAnchorAtTheLeftEdge ? LayoutOptions.Start : LayoutOptions.End);
+
+	[Theory]
+	[InlineData(PopoverPlacement.Leading)]
+	[InlineData(PopoverPlacement.Bottom)]
+	public Task TheArrowPointsAtTheAnchorInARightToLeftLayout(PopoverPlacement placement) => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Red });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
+
+		// Act
+		var tip = await GetDrawnArrowTipAfterLayoutAsync(getPresenter());
+		var bodyBounds = GetNativePopoverBoundsInWindow(getPresenter());
+
+		// Assert
+		AssertTheArrowPointsAtTheAnchor(tip, bodyBounds, GetAnchorBoundsInWindow(anchor));
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	}, horizontalOptions: LayoutOptions.Start, pageFlowDirection: FlowDirection.RightToLeft, anchorFlowDirection: FlowDirection.RightToLeft);
+
+	[Fact]
+	public Task TheBodyAndTheArrowHaveThePopoverColorAndFollowChanges() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var translucentBlue = Colors.Blue.WithAlpha(0.5f);
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Transparent });
+		popover.BackgroundColor = Colors.Red;
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+		var presenter = getPresenter();
+		await GetDrawnArrowTipAfterLayoutAsync(presenter);
+
+		// Act
+		var redFill = GetOutlineFillColor(presenter);
+
+		// Assert
+		AssertColorEquals(redFill, Colors.Red);
+		Assert.True(IsContentBackgroundTransparent(presenter), "The content paints its own background on top of the presenter's.");
+
+		// Act
+		popover.Background = new SolidColorBrush(translucentBlue);
+
+		// Assert
+		await AssertionExtensions.AssertEventually(() => GetOutlineFillColor(presenter).B > 0 && GetOutlineFillColor(presenter).R == 0, nativeStateTimeout, message: "The fill did not change to blue.");
+		AssertColorEquals(GetOutlineFillColor(presenter), translucentBlue);
+		Assert.True(IsContentBackgroundTransparent(presenter), "The content paints its own background on top of the presenter's.");
+
+		// Act
+		popover.Background = null;
+		popover.BackgroundColor = null;
+
+		// Assert
+		await AssertionExtensions.AssertEventually(
+			() => Equals(GetFlyoutPresenter(presenter).ReadLocalValue(WControl.BackgroundProperty), WDependencyProperty.UnsetValue),
+			nativeStateTimeout,
+			message: "The presenter kept a local background after the popover's background was cleared.");
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	});
+
+	[Fact]
+	public Task TheBodyAndTheArrowOfATranslucentPopoverHaveTheSameColor() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		const byte tolerance = 2;
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Transparent });
+		popover.BackgroundColor = Colors.Blue.WithAlpha(0.5f);
+		popover.Padding = 12;
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+		var presenter = getPresenter();
+		await GetDrawnArrowTipAfterLayoutAsync(presenter);
+		var flyoutPresenter = GetFlyoutPresenter(presenter);
+		var arrowRoom = flyoutPresenter.Padding.Top;
+		var arrowOffset = presenter.CurrentLayout?.ArrowOffset ?? throw new InvalidOperationException("The popover has no arrow.");
+
+		// Act
+		var arrowPixel = await ReadRenderedColorAsync(flyoutPresenter, arrowRoom + arrowOffset, 0.7 * arrowRoom);
+		var bodyPixel = await ReadRenderedColorAsync(flyoutPresenter, arrowRoom + 12, arrowRoom + 4);
+
+		// Assert
+		for (var channel = 0; channel < arrowPixel.Length; channel++)
+		{
+			Assert.True(Math.Abs(arrowPixel[channel] - bodyPixel[channel]) <= tolerance, $"The arrow is {string.Join(',', arrowPixel)} and the body {string.Join(',', bodyPixel)}.");
+		}
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	});
+
+	[Fact]
+	public Task ContentThatShrinksWhileOpenShrinksThePopover() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var label = new Label { Text = string.Join('\n', Enumerable.Repeat("A line of text", 10)) };
+		var popover = CreatePopover(out var getPresenter, label);
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
+		var presenter = getPresenter();
+		var heightBeforeShrinking = (await GetLaidOutPopoverBoundsInWindowAsync(presenter)).Height;
+
+		// Act
+		label.Text = "One line";
+
+		// Assert
+		await AssertionExtensions.AssertEventually(
+			() => GetNativePopoverBoundsInWindow(presenter).Height < heightBeforeShrinking - 1,
+			nativeStateTimeout,
+			message: $"The popover did not shrink from {heightBeforeShrinking} DIPs.");
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	});
+
+	[Fact]
+	public Task AnAnchorThatFillsTheWindowGetsNoArrow() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		anchor.WidthRequest = -1;
+		anchor.HeightRequest = -1;
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Red });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+		var presenter = getPresenter();
+
+		// Act
+		await GetLaidOutPopoverBoundsInWindowAsync(presenter);
+		var tip = GetDrawnArrowTipInWindow(presenter);
+
+		// Assert
+		Assert.NotNull(GetOutline(presenter).Data);
+		Assert.True(presenter.CurrentLayout is null, "The popover has a layout with an arrow.");
+		Assert.True(tip is null, $"The outline has a tip at {tip}.");
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	}, horizontalOptions: LayoutOptions.Fill, verticalOptions: LayoutOptions.Fill);
+
+	// .NET MAUI puts a transparent brush on the content so that it receives touches, which paints nothing
+	static bool IsContentBackgroundTransparent(PopoverPresenter presenter) =>
+		presenter.NativeFlyout?.Content is not WPanel { Background: WSolidColorBrush brush } || brush.Color.A is 0;
 
 	// Each test opens a window of the system's default size, and AppWindow.Resize sets the outer size, so the XamlRoot is smaller by the window frame
 	const double windowFrameTolerance = 60;
@@ -182,16 +416,104 @@ public partial class PopoverTests
 
 	static bool IsShown(object nativePopover) => nativePopover is WFlyout { IsOpen: true };
 
+	static WFlyoutPresenter GetFlyoutPresenter(PopoverPresenter presenter) =>
+		(presenter.NativeFlyout?.Content is WFrameworkElement content ? FindFlyoutPresenter(content) : null) ?? throw new InvalidOperationException("The flyout is not shown.");
+
+	static WPath GetOutline(PopoverPresenter presenter) =>
+		PopoverOutline.TryFind(GetFlyoutPresenter(presenter), out var outline) ? outline : throw new InvalidOperationException("The flyout has no outline.");
+
 	static Rect GetNativePopoverBoundsInWindow(PopoverPresenter presenter)
 	{
-		if (presenter.NativeFlyout?.Content is not WFrameworkElement content)
+		var flyoutPresenter = GetFlyoutPresenter(presenter);
+		var bounds = GetBoundsInWindow(flyoutPresenter);
+
+		// The padding of the FlyoutPresenter is the room for the arrow, which surrounds the body
+		var arrowRoom = flyoutPresenter.Padding;
+		return new Rect(bounds.X + arrowRoom.Left, bounds.Y + arrowRoom.Top, bounds.Width - arrowRoom.Left - arrowRoom.Right, bounds.Height - arrowRoom.Top - arrowRoom.Bottom);
+	}
+
+	// Reads what is drawn, not what the presenter calculated: the tip is the only point of the outline outside the body
+	static Point? GetDrawnArrowTipInWindow(PopoverPresenter presenter)
+	{
+		var outline = GetOutline(presenter);
+		var bodyBounds = GetNativePopoverBoundsInWindow(presenter).Inflate(1, 1);
+		var transform = outline.TransformToVisual(outline.XamlRoot.Content);
+
+		if (outline.Data is not WPathGeometry geometry)
 		{
-			throw new InvalidOperationException("The flyout is not shown.");
+			return null;
 		}
 
-		// The FlyoutPresenter is the body of the flyout: its border and background surround the popover content
-		var body = FindFlyoutPresenter(content) ?? content;
-		return GetBoundsInWindow(body);
+		foreach (var segment in geometry.Figures[0].Segments)
+		{
+			if (segment is WLineSegment line)
+			{
+				var point = transform.TransformPoint(line.Point);
+				if (!bodyBounds.Contains(new Point(point.X, point.Y)))
+				{
+					return new Point(point.X, point.Y);
+				}
+			}
+		}
+
+		return null;
+	}
+
+	static async Task<Point> GetDrawnArrowTipAfterLayoutAsync(PopoverPresenter presenter)
+	{
+		await GetLaidOutPopoverBoundsInWindowAsync(presenter);
+		await AssertionExtensions.AssertEventually(() => GetDrawnArrowTipInWindow(presenter) is not null, nativeStateTimeout, message: "The arrow was not drawn.");
+
+		return GetDrawnArrowTipInWindow(presenter) ?? throw new InvalidOperationException("The arrow was not drawn.");
+	}
+
+	// The tip lies between the body and the anchor and, along the edge, over the anchor
+	static void AssertTheArrowPointsAtTheAnchor(Point tip, Rect bodyBounds, Rect anchorBounds)
+	{
+		const double tolerance = 1;
+		var side = GetSideOfAnchor(bodyBounds, anchorBounds);
+
+		var isBetweenBodyAndAnchor = side switch
+		{
+			PopoverSide.Bottom => tip.Y >= anchorBounds.Bottom - tolerance && tip.Y <= bodyBounds.Top + tolerance,
+			PopoverSide.Top => tip.Y <= anchorBounds.Top + tolerance && tip.Y >= bodyBounds.Bottom - tolerance,
+			PopoverSide.Left => tip.X <= anchorBounds.Left + tolerance && tip.X >= bodyBounds.Right - tolerance,
+			_ => tip.X >= anchorBounds.Right - tolerance && tip.X <= bodyBounds.Left + tolerance
+		};
+
+		var isOverTheAnchor = side is PopoverSide.Top or PopoverSide.Bottom
+			? tip.X >= anchorBounds.Left - tolerance && tip.X <= anchorBounds.Right + tolerance
+			: tip.Y >= anchorBounds.Top - tolerance && tip.Y <= anchorBounds.Bottom + tolerance;
+
+		Assert.True(isBetweenBodyAndAnchor, $"The tip {tip} is not between the body {bodyBounds} and the anchor {anchorBounds}.");
+		Assert.True(isOverTheAnchor, $"The tip {tip} is not over the anchor {anchorBounds}.");
+	}
+
+	// MAUI may truncate where this rounds, so each channel may differ by one
+	static void AssertColorEquals(WColor actual, Color expected)
+	{
+		Assert.InRange((int)actual.A, ToByte(expected.Alpha) - 1, ToByte(expected.Alpha) + 1);
+		Assert.InRange((int)actual.R, ToByte(expected.Red) - 1, ToByte(expected.Red) + 1);
+		Assert.InRange((int)actual.G, ToByte(expected.Green) - 1, ToByte(expected.Green) + 1);
+		Assert.InRange((int)actual.B, ToByte(expected.Blue) - 1, ToByte(expected.Blue) + 1);
+
+		static int ToByte(float channel) => (int)Math.Round(channel * 255);
+	}
+
+	static WColor GetOutlineFillColor(PopoverPresenter presenter) =>
+		GetOutline(presenter).Fill is WSolidColorBrush brush ? brush.Color : throw new InvalidOperationException("The outline has no solid fill.");
+
+	// Coordinates are DIPs from the top left corner of the FlyoutPresenter. The bytes are blue, green, red and alpha, premultiplied
+	static async Task<byte[]> ReadRenderedColorAsync(WFlyoutPresenter flyoutPresenter, double x, double y)
+	{
+		var bitmap = new WRenderTargetBitmap();
+		await bitmap.RenderAsync(flyoutPresenter);
+		var pixels = (await bitmap.GetPixelsAsync()).ToArray();
+
+		var column = (int)(x * bitmap.PixelWidth / flyoutPresenter.ActualWidth);
+		var row = (int)(y * bitmap.PixelHeight / flyoutPresenter.ActualHeight);
+		var start = ((row * bitmap.PixelWidth) + column) * 4;
+		return pixels[start..(start + 4)];
 	}
 
 	static Rect GetAnchorBoundsInWindow(View anchor) =>
