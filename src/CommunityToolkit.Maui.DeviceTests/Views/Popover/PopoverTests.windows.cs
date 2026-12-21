@@ -492,10 +492,10 @@ public partial class PopoverTests
 	// MAUI may truncate where this rounds, so each channel may differ by one
 	static void AssertColorEquals(WColor actual, Color expected)
 	{
-		Assert.InRange(actual.A, ToByte(expected.Alpha) - 1, ToByte(expected.Alpha) + 1);
-		Assert.InRange(actual.R, ToByte(expected.Red) - 1, ToByte(expected.Red) + 1);
-		Assert.InRange(actual.G, ToByte(expected.Green) - 1, ToByte(expected.Green) + 1);
-		Assert.InRange(actual.B, ToByte(expected.Blue) - 1, ToByte(expected.Blue) + 1);
+		Assert.InRange((int)actual.A, ToByte(expected.Alpha) - 1, ToByte(expected.Alpha) + 1);
+		Assert.InRange((int)actual.R, ToByte(expected.Red) - 1, ToByte(expected.Red) + 1);
+		Assert.InRange((int)actual.G, ToByte(expected.Green) - 1, ToByte(expected.Green) + 1);
+		Assert.InRange((int)actual.B, ToByte(expected.Blue) - 1, ToByte(expected.Blue) + 1);
 
 		static int ToByte(float channel) => (int)Math.Round(channel * 255);
 	}
