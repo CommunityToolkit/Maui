@@ -11,7 +11,7 @@ public sealed record PopoverOptions
 	/// Gets the side of the anchor on which the <see cref="Popover"/> prefers to appear.
 	/// </summary>
 	/// <remarks>
-	/// It is a preference: when that side has no room, the popover uses another side, and when no side has room, it uses the first side beside the anchor where wrapped text still shows completely, or else the side where most of the popover fits, shrunk to fit.
+	/// It is a preference: when that side has no room, the popover uses another side, and when no side has room, it shrinks to fit. Android, iOS and Mac Catalyst then use the first side beside the anchor where wrapped text still shows completely, or else the side where most of the popover fits. Windows uses the preferred side, or the opposite one when that has more room.
 	/// While the popover is open, Android places it again by the same rules when its room changes, so it can move to another side. iOS keeps it on the side it opened on and shrinks it to the room left there, as UIKit's own popovers do. Windows keeps it where it opened when the anchor moves, and closes it with <see cref="PopoverCloseReason.AnchorUnavailable"/> when the window changes size.
 	/// Use a ScrollView for content that can be larger than the window.
 	/// The default value is <see cref="PopoverPlacement.Default"/>.
