@@ -727,4 +727,27 @@ public partial class PopoverTests : PopupWindowHostTestBase
 
 		return RunInPageAsync(page, () => WaitForStepAsync(scenario(page, scrollView, anchor), "the test", scenarioTimeout));
 	}
+
+	// A view's MeasureOverride is what IView.Measure calls even with a handler, so this wraps like text: the same area at any width
+	sealed partial class WrappingAreaView : ContentView
+	{
+		const double defaultWidth = 300;
+
+		readonly double area;
+
+		public WrappingAreaView(double area)
+		{
+			this.area = area;
+			BackgroundColor = Colors.Red;
+		}
+
+		protected override Size MeasureOverride(double widthConstraint, double heightConstraint)
+		{
+			var width = double.IsFinite(widthConstraint) ? widthConstraint : defaultWidth;
+			var height = Math.Min(area / width, heightConstraint);
+			DesiredSize = new Size(width, height);
+
+			return DesiredSize;
+		}
+	}
 }

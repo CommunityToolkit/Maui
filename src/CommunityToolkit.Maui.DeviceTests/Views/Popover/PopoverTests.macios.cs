@@ -275,6 +275,33 @@ public partial class PopoverTests
 		}
 	});
 
+	[Theory]
+	[InlineData(PopoverPlacement.Default)]
+	[InlineData(PopoverPlacement.Bottom)]
+	public Task WrappingContentThatOnlyFitsBesideTheAnchorOpensThereAtItsFullHeight(PopoverPlacement placement) => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var windowBounds = GetWindowBounds(anchor);
+		var popover = CreatePopover(out var getPresenter, new WrappingAreaView(0.55 * windowBounds.Width * windowBounds.Height));
+
+		// Act
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
+		var presenter = getPresenter();
+		var layout = presenter.CurrentLayout ?? throw new InvalidOperationException("The presenter has no layout.");
+		var expectedHeight = 0.55 * windowBounds.Width * windowBounds.Height / layout.Bounds.Width;
+		var arrowDirection = presenter.PresentationController?.ArrowDirection;
+		var nativeBounds = GetNativePopoverBoundsInWindow(presenter);
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+
+		// Assert
+		Assert.Equal(PopoverSide.Right, layout.Side);
+		Assert.InRange(layout.Bounds.Height, expectedHeight - 1, expectedHeight + 1);
+		Skip.If(OperatingSystem.IsMacCatalyst(), macCatalystPopoverPositionSkipReason);
+		AotSafeAssert.Equal(UIPopoverArrowDirection.Left, arrowDirection);
+		Assert.InRange(nativeBounds.Height, layout.Bounds.Height - 1, layout.Bounds.Height + 1);
+	}, horizontalOptions: LayoutOptions.Start);
+
 	[Fact]
 	public Task PreferredContentSizeMatchesTheCalculatedLayout() => RunWithAnchorAsync(async (_, anchor) =>
 	{

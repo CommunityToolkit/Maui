@@ -335,6 +335,33 @@ public partial class PopoverTests
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	}, verticalOptions: LayoutOptions.Start);
 
+	[Theory]
+	[InlineData(PopoverPlacement.Default)]
+	[InlineData(PopoverPlacement.Bottom)]
+	public Task WrappingContentThatOnlyFitsBesideTheAnchorOpensThereAtItsFullHeight(PopoverPlacement placement) => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var windowBounds = GetWindowBounds(anchor);
+		var popover = CreatePopover(out var getPresenter, new WrappingAreaView(0.55 * windowBounds.Width * windowBounds.Height));
+
+		// Act
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = placement });
+		var presenter = getPresenter();
+		var layout = presenter.CurrentLayout ?? throw new InvalidOperationException("The presenter has no layout.");
+		var expectedHeight = 0.55 * windowBounds.Width * windowBounds.Height / layout.Bounds.Width;
+
+		// Assert
+		Assert.Equal(PopoverSide.Right, layout.Side);
+		Assert.InRange(layout.Bounds.Height, expectedHeight - 1, expectedHeight + 1);
+		await AssertionExtensions.AssertEventually(
+			() => Math.Abs(GetNativePopoverBoundsInWindow(presenter).Height - layout.Bounds.Height) <= 1,
+			nativeStateTimeout,
+			message: "The popover window is not as tall as the wrapped content needs.");
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	}, horizontalOptions: LayoutOptions.Start);
+
 	[Fact]
 	public Task ThePopoverMovesToAnotherSideWhenItsSideLosesRoom() => RunWithAnchorAsync(async (_, anchor) =>
 	{
