@@ -1,20 +1,20 @@
-using CommunityToolkit.Maui.Core;
 using System.Runtime.InteropServices.WindowsRuntime;
+using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
 using WColor = Windows.UI.Color;
 using WControl = Microsoft.UI.Xaml.Controls.Control;
+using WDependencyProperty = Microsoft.UI.Xaml.DependencyProperty;
 using WFlyout = Microsoft.UI.Xaml.Controls.Flyout;
-using WFlyoutPresenter = Microsoft.UI.Xaml.Controls.FlyoutPresenter;
 using WFlyoutPlacementMode = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode;
+using WFlyoutPresenter = Microsoft.UI.Xaml.Controls.FlyoutPresenter;
 using WFrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
 using WLineSegment = Microsoft.UI.Xaml.Media.LineSegment;
 using WPanel = Microsoft.UI.Xaml.Controls.Panel;
 using WPath = Microsoft.UI.Xaml.Shapes.Path;
 using WPathGeometry = Microsoft.UI.Xaml.Media.PathGeometry;
-using WDependencyProperty = Microsoft.UI.Xaml.DependencyProperty;
+using WRect = Windows.Foundation.Rect;
 using WRenderTargetBitmap = Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap;
 using WSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
-using WRect = Windows.Foundation.Rect;
 using WVisualTreeHelper = Microsoft.UI.Xaml.Media.VisualTreeHelper;
 
 namespace CommunityToolkit.Maui.DeviceTests;
@@ -185,7 +185,7 @@ public partial class PopoverTests
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
-	}, horizontalOptions: LayoutOptions.Start);
+	}, horizontalOptions: isAnchorAtTheLeftEdge ? LayoutOptions.Start : LayoutOptions.End);
 
 	[Theory]
 	[InlineData(PopoverPlacement.Leading)]
