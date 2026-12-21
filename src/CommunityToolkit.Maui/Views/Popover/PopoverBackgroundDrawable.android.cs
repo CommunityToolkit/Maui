@@ -90,17 +90,20 @@ sealed class PopoverBackgroundDrawable(float cornerRadius, float arrowLength, fl
 
 		var isVerticalEdge = arrowSide is PopoverSide.Left or PopoverSide.Right;
 		var edgeLength = isVerticalEdge ? bodyRect.Height() : bodyRect.Width();
-		var minimumOffset = cornerRadius + arrowHalfBase;
+
+		// A base that is wider than the edge would be cut off at both sides, for example on a popover that shows only a small icon
+		var halfBase = Math.Min(arrowHalfBase, edgeLength / 2);
+		var minimumOffset = cornerRadius + halfBase;
 		var offset = edgeLength < 2 * minimumOffset ? edgeLength / 2 : Math.Max(minimumOffset, Math.Min(arrowOffset, edgeLength - minimumOffset));
 
 		// The base starts 1 px inside the body so that no seam shows between the arrow and the body
 		const float overlap = 1;
 		var (tipX, tipY, firstBaseX, firstBaseY, secondBaseX, secondBaseY) = arrowSide switch
 		{
-			PopoverSide.Bottom => (bodyRect.Left + offset, bodyRect.Top - arrowLength, bodyRect.Left + offset - arrowHalfBase, bodyRect.Top + overlap, bodyRect.Left + offset + arrowHalfBase, bodyRect.Top + overlap),
-			PopoverSide.Top => (bodyRect.Left + offset, bodyRect.Bottom + arrowLength, bodyRect.Left + offset + arrowHalfBase, bodyRect.Bottom - overlap, bodyRect.Left + offset - arrowHalfBase, bodyRect.Bottom - overlap),
-			PopoverSide.Right => (bodyRect.Left - arrowLength, bodyRect.Top + offset, bodyRect.Left + overlap, bodyRect.Top + offset + arrowHalfBase, bodyRect.Left + overlap, bodyRect.Top + offset - arrowHalfBase),
-			_ => (bodyRect.Right + arrowLength, bodyRect.Top + offset, bodyRect.Right - overlap, bodyRect.Top + offset - arrowHalfBase, bodyRect.Right - overlap, bodyRect.Top + offset + arrowHalfBase)
+			PopoverSide.Bottom => (bodyRect.Left + offset, bodyRect.Top - arrowLength, bodyRect.Left + offset - halfBase, bodyRect.Top + overlap, bodyRect.Left + offset + halfBase, bodyRect.Top + overlap),
+			PopoverSide.Top => (bodyRect.Left + offset, bodyRect.Bottom + arrowLength, bodyRect.Left + offset + halfBase, bodyRect.Bottom - overlap, bodyRect.Left + offset - halfBase, bodyRect.Bottom - overlap),
+			PopoverSide.Right => (bodyRect.Left - arrowLength, bodyRect.Top + offset, bodyRect.Left + overlap, bodyRect.Top + offset + halfBase, bodyRect.Left + overlap, bodyRect.Top + offset - halfBase),
+			_ => (bodyRect.Right + arrowLength, bodyRect.Top + offset, bodyRect.Right - overlap, bodyRect.Top + offset - halfBase, bodyRect.Right - overlap, bodyRect.Top + offset + halfBase)
 		};
 
 		// All three corners wind clockwise, as the body does, so that the overlap fills instead of cancelling out

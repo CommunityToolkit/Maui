@@ -236,6 +236,36 @@ public partial class PopoverTests
 		return (bitmap.GetPixel(chrome.ArrowOffset, chrome.ArrowLength / 2), bitmap.GetPixel(chrome.Width / 2, chrome.ArrowLength + (chrome.Height - chrome.ArrowLength) / 2));
 	}
 
+	[Fact]
+	public Task TheArrowOfANarrowPopoverIsNotCutOff() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 16, HeightRequest = 40, Color = Colors.Transparent });
+		popover.BackgroundColor = Colors.Red;
+
+		// Act
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+		var chrome = GetChrome(getPresenter());
+		var widthHalfwayUpTheArrow = CountRedPixelsHalfwayUpTheArrow(chrome);
+
+		// Assert
+		Assert.Equal(PopoverSide.Bottom, chrome.ArrowSide);
+		Assert.InRange(widthHalfwayUpTheArrow, (chrome.Width / 2) - 4, (chrome.Width / 2) + 4);
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	});
+
+	// A triangle is half as wide as its base there; a base that is wider than the popover leaves more, because only its sides are cut off
+	static int CountRedPixelsHalfwayUpTheArrow(PopoverChromeLayout chrome)
+	{
+		using var bitmap = ABitmap.CreateBitmap(chrome.Width, chrome.Height, ABitmap.Config.Argb8888!) ?? throw new InvalidOperationException("The bitmap could not be created.");
+		using var canvas = new ACanvas(bitmap);
+		chrome.Draw(canvas);
+
+		return Enumerable.Range(0, chrome.Width).Count(x => AColor.GetRedComponent(bitmap.GetPixel(x, chrome.ArrowLength / 2)) > 127);
+	}
+
 	static int ReadColorInsideTheArrow(PopoverChromeLayout chrome)
 	{
 		using var bitmap = ABitmap.CreateBitmap(chrome.Width, chrome.Height, ABitmap.Config.Argb8888!) ?? throw new InvalidOperationException("The bitmap could not be created.");
