@@ -18,6 +18,7 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task PictureInPictureFromTheInlinePlayerReportsPictureInPictureOnceItHasStartedAndDefaultOnceItHasStopped()
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -30,20 +31,26 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 			var (_, controller) = manager.CreatePlatformView();
 			var playerViewControllerDelegate = Assert.IsType<PlayerViewControllerDelegate>(controller.Delegate);
 
+			// Act
 			playerViewControllerDelegate.WillStartPictureInPicture(controller);
 
+			// Assert
 			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
 			Assert.Empty(changes);
 
+			// Act
 			playerViewControllerDelegate.DidStartPictureInPicture(controller);
 
+			// Assert
 			Assert.Equal(MediaElementScreenState.PictureInPicture, mediaElement.FullScreenState);
 			var started = Assert.Single(changes);
 			Assert.Equal(MediaElementScreenState.Default, started.PreviousState);
 			Assert.Equal(MediaElementScreenState.PictureInPicture, started.NewState);
 
+			// Act
 			playerViewControllerDelegate.DidStopPictureInPicture(controller);
 
+			// Assert
 			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
 			Assert.Equal(2, changes.Count);
 			Assert.Equal(MediaElementScreenState.PictureInPicture, changes[1].PreviousState);
@@ -56,6 +63,7 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task PictureInPictureFromFullScreenReportsOneChangeAndAbsorbsTheFullScreenEndThatFollowsDidStart()
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -71,19 +79,23 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 			List<FullScreenStateChangedEventArgs> changes = [];
 			mediaElement.FullScreenStateChanged += (_, e) => changes.Add(e);
 
+			// Act
 			playerViewControllerDelegate.WillStartPictureInPicture(controller);
 			playerViewControllerDelegate.DidStartPictureInPicture(controller);
 			playerViewControllerDelegate.WillEndFullScreenPresentation(controller, coordinator);
 			coordinator.End(cancelled: false);
 
+			// Assert
 			Assert.Equal(MediaElementScreenState.PictureInPicture, mediaElement.FullScreenState);
 			var moved = Assert.Single(changes);
 			Assert.Equal(MediaElementScreenState.FullScreen, moved.PreviousState);
 			Assert.Equal(MediaElementScreenState.PictureInPicture, moved.NewState);
 
+			// Act
 			// AVKit puts the video back on the page, not in full screen, and sends no full-screen callback
 			playerViewControllerDelegate.DidStopPictureInPicture(controller);
 
+			// Assert
 			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
 			Assert.Equal(2, changes.Count);
 			Assert.Equal(MediaElementScreenState.PictureInPicture, changes[1].PreviousState);
@@ -133,6 +145,7 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 	[InlineData(true)]
 	public async Task FailedToStartReportsWhereTheVideoIsThen(bool didFullScreenEndBeforeTheFailure)
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -147,17 +160,22 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 			List<FullScreenStateChangedEventArgs> changes = [];
 			mediaElement.FullScreenStateChanged += (_, e) => changes.Add(e);
 
+			// Act
 			playerViewControllerDelegate.WillStartPictureInPicture(controller);
 			if (didFullScreenEndBeforeTheFailure)
 			{
 				playerViewControllerDelegate.WillEndFullScreenPresentation(controller, coordinator);
 				coordinator.End(cancelled: false);
+
+				// Assert
 				Assert.Empty(changes);
 			}
 
+			// Act
 			using var error = new NSError(new NSString("CommunityToolkit.Maui.DeviceTests"), 1);
 			playerViewControllerDelegate.FailedToStartPictureInPicture(controller, error);
 
+			// Assert
 			if (didFullScreenEndBeforeTheFailure)
 			{
 				Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
@@ -176,6 +194,7 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task RepeatedDidStopRaisesNothingMore()
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -190,8 +209,10 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 			List<FullScreenStateChangedEventArgs> changes = [];
 			mediaElement.FullScreenStateChanged += (_, e) => changes.Add(e);
 
+			// Act
 			playerViewControllerDelegate.DidStopPictureInPicture(controller);
 
+			// Assert
 			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
 			Assert.Empty(changes);
 		});
@@ -202,6 +223,7 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 	[InlineData(false)]
 	public async Task AllowsPictureInPicturePlaybackFollowsShouldAllowPictureInPicture(bool shouldAllowPictureInPicture)
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -210,13 +232,17 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 			mediaElement.ShouldAllowPictureInPicture = shouldAllowPictureInPicture;
 			using var manager = CreateManager(mediaElement);
 
+			// Act
 			var (_, controller) = manager.CreatePlatformView();
 
+			// Assert
 			Assert.Equal(shouldAllowPictureInPicture, controller.AllowsPictureInPicturePlayback);
 
+			// Act
 			mediaElement.ShouldAllowPictureInPicture = !shouldAllowPictureInPicture;
 			manager.UpdateShouldAllowPictureInPicture();
 
+			// Assert
 			Assert.Equal(!shouldAllowPictureInPicture, controller.AllowsPictureInPicturePlayback);
 		});
 	}
@@ -226,6 +252,7 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task TurningShouldAllowPictureInPictureOffDuringPictureInPictureWaitsUntilItHasStopped()
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -237,14 +264,18 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 			playerViewControllerDelegate.WillStartPictureInPicture(controller);
 			playerViewControllerDelegate.DidStartPictureInPicture(controller);
 
+			// Act
 			mediaElement.ShouldAllowPictureInPicture = false;
 			manager.UpdateShouldAllowPictureInPicture();
 
+			// Assert
 			Assert.True(controller.AllowsPictureInPicturePlayback);
 			Assert.Equal(MediaElementScreenState.PictureInPicture, mediaElement.FullScreenState);
 
+			// Act
 			playerViewControllerDelegate.DidStopPictureInPicture(controller);
 
+			// Assert
 			Assert.False(controller.AllowsPictureInPicturePlayback);
 			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
 		});

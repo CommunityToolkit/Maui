@@ -252,6 +252,7 @@ public class MediaElementTests : BaseViewTest
 	[Fact]
 	public void ScreenStateValuesKeepTheirNumbers()
 	{
+		// Act & Assert
 		Assert.Equal(0, (int)MediaElementScreenState.Default);
 		Assert.Equal(1, (int)MediaElementScreenState.FullScreen);
 		Assert.Equal(2, (int)MediaElementScreenState.PictureInPicture);
@@ -325,6 +326,7 @@ public class MediaElementTests : BaseViewTest
 	[Fact]
 	public void ShouldAllowPictureInPicturePropertyNameMatchesTheProperty()
 	{
+		// Act & Assert
 		Assert.Equal(nameof(MediaElement.ShouldAllowPictureInPicture), MediaElement.ShouldAllowPictureInPictureProperty.PropertyName);
 		Assert.False(MediaElement.ShouldAllowPictureInPictureProperty.IsReadOnly);
 	}
@@ -362,6 +364,7 @@ public class MediaElementTests : BaseViewTest
 	[Fact]
 	public void PropertyMapperMapsShouldAllowPictureInPicture()
 	{
+		// Act & Assert
 		Assert.Contains(nameof(MediaElement.ShouldAllowPictureInPicture), CommunityToolkit.Maui.Core.Handlers.MediaElementHandler.PropertyMapper.GetKeys());
 	}
 
