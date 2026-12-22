@@ -286,7 +286,8 @@ def read_android_legs(device_tests_text: str) -> AndroidLegsRead:
         legs.append(AndroidLeg(level=_android_level_of(entry, where),
                                target=entry.values.get('target', DEFAULT_ANDROID_TARGET),
                                api_level_line=entry.value_lines['api-level'],
-                               entry_start=entry.start, entry_end=entry.end))
+                               entry_start=entry.start, entry_end=entry.end,
+                               leading_comment_start=entry.leading_comment_start))
     if not legs:
         raise PinnedVersionsFormatError('%s: the include list has no entries' % where)
     _reject_duplicate_legs(legs, where)

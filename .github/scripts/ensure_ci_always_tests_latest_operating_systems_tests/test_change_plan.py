@@ -392,6 +392,30 @@ class FamilyIsolationTests(unittest.TestCase):
         self.assertEqual(plan.safe_changes, [])
         self.assertTrue(any('Dropped' in note for note in plan.notes), plan.notes)
 
+    def test_a_carried_leg_removal_stays_with_the_move_that_goes_with_it(self) -> None:
+        # Arrange
+        move = listed_change('android', 'replace-api-level', '.github/workflows/device-tests.yml', FOUR_KB_PIN, '37.0', '37.2')
+        removal = listed_change('android', 'remove-android-leg', '.github/workflows/device-tests.yml', SIXTEEN_KB_PIN, '37.2', 'removed')
+
+        # Act
+        plan = Night(self, android={'status': 'error', 'error': 'gone'}).plan(open_pull_request([move, removal]))
+
+        # Assert
+        self.assertEqual([(change.kind, change.old, change.new) for change in plan.safe_changes],
+                         [('replace-api-level', '37.0', '37.2'), ('remove-android-leg', '37.2', 'removed')])
+        self.assertNotIn('source:change-validator', keys(plan.source_problems))
+
+    def test_a_carried_leg_removal_without_the_move_that_goes_with_it_is_dropped(self) -> None:
+        # Arrange
+        removal = listed_change('android', 'remove-android-leg', '.github/workflows/device-tests.yml', SIXTEEN_KB_PIN, '37.2', 'removed')
+
+        # Act
+        plan = Night(self, android={'status': 'error', 'error': 'gone'}).plan(open_pull_request([removal]))
+
+        # Assert
+        self.assertEqual(plan.safe_changes, [])
+        self.assertTrue(any('Dropped' in note for note in plan.notes), plan.notes)
+
     def test_a_carried_change_whose_old_value_moved_on_main_is_dropped_with_a_note(self) -> None:
         moved = listed_change('android', 'replace-api-level', '.github/workflows/device-tests.yml', SIXTEEN_KB_PIN,
                               '37.1', '37.3')
@@ -798,6 +822,120 @@ class RunnerLabelMoveTests(unittest.TestCase):
         self.assertTrue(any('`ubuntu-28.04` (`beta`)' in note for note in plan.notes), plan.notes)
 
 
+class RetirementRejectionTests(unittest.TestCase):
+    """A person closing one 16 KB leg removal must not decide the removal of the same major's next 16 KB leg."""
+
+    def night_with_the_sixteen_kb_leg_on_37_3(self) -> Night:
+        night = Night(self, android=android_json(TODAY_RELEASED_FOUR_KB | {'37.3'}, TODAY_RELEASED_SIXTEEN_KB | {'37.3'}))
+        path = os.path.join(night.repo, '.github', 'workflows', 'device-tests.yml')
+        text = read_file(path)
+        night.write_repo_file('device-tests.yml', text.replace(
+            "api-level: '37.2'\n                        target: google_apis_ps16k",
+            "api-level: '37.3'\n                        target: google_apis_ps16k").encode('utf-8'))
+        return night
+
+    def state_rejecting(self, removed_level: str, four_kb_level: str) -> Dict[str, Any]:
+        state = copy.deepcopy(NO_PULL_REQUEST)
+        state['rejected'] = [{'pin': SIXTEEN_KB_PIN, 'new': 'removed-from-' + removed_level, 'pull_request': 100},
+                             {'pin': FOUR_KB_PIN, 'new': four_kb_level, 'pull_request': 100}]
+        return state
+
+    def test_the_rejection_of_an_earlier_removal_does_not_reject_the_removal_of_the_next_leg(self) -> None:
+        # Arrange
+        night = self.night_with_the_sixteen_kb_leg_on_37_3()
+
+        # Act
+        plan = night.plan(self.state_rejecting('37.2', '37.2'))
+
+        # Assert
+        self.assertEqual(pairs(plan), [(FOUR_KB_PIN, '37.0', '37.3'), (SIXTEEN_KB_PIN, '37.3', 'removed')])
+        self.assertNotIn('source:change-validator', keys(plan.source_problems))
+
+    def test_a_rejected_removal_takes_the_four_kb_move_that_goes_with_it_along(self) -> None:
+        # Arrange
+        night = self.night_with_the_sixteen_kb_leg_on_37_3()
+
+        # Act
+        plan = night.plan(self.state_rejecting('37.3', '37.2'))
+
+        # Assert
+        self.assertEqual(plan.safe_changes, [])
+        self.assertNotIn('source:change-validator', keys(plan.source_problems))
+
+    def test_a_rejected_four_kb_move_takes_the_removal_that_goes_with_it_along(self) -> None:
+        # Arrange
+        night = self.night_with_the_sixteen_kb_leg_on_37_3()
+        state = self.state_rejecting('37.2', '37.3')
+
+        # Act
+        plan = night.plan(state)
+
+        # Assert
+        self.assertEqual(plan.safe_changes, [])
+        self.assertNotIn('source:change-validator', keys(plan.source_problems))
+
+    def test_a_rejected_four_kb_move_past_the_removed_level_takes_the_removal_along(self) -> None:
+        # Arrange
+        night = Night(self, android=android_json(TODAY_RELEASED_FOUR_KB | {'37.3'}, TODAY_RELEASED_SIXTEEN_KB | {'37.3'}))
+        state = copy.deepcopy(NO_PULL_REQUEST)
+        state['rejected'] = [{'pin': FOUR_KB_PIN, 'new': '37.3', 'pull_request': 100}]
+
+        # Act
+        plan = night.plan(state)
+
+        # Assert
+        self.assertEqual(plan.safe_changes, [])
+        self.assertNotIn('source:change-validator', keys(plan.source_problems))
+
+
+class SixteenKbMoveUpWithAFourKbImageAtItsLevelTests(unittest.TestCase):
+    """The 4 KB leg waits a night for the 16 KB leg to leave its level, so no two changes depend on each other."""
+
+    FOUR_KB_IMAGES = TODAY_RELEASED_FOUR_KB | {'37.2', '36.2'}
+    SIXTEEN_KB_IMAGES = TODAY_RELEASED_SIXTEEN_KB | {'37.3'}
+
+    def test_a_rejected_sixteen_kb_move_leaves_no_validator_problem_and_keeps_the_other_safe_changes(self) -> None:
+        # Arrange
+        night = Night(self, android=android_json(self.FOUR_KB_IMAGES, self.SIXTEEN_KB_IMAGES))
+        state = copy.deepcopy(NO_PULL_REQUEST)
+        state['rejected'] = [{'pin': SIXTEEN_KB_PIN, 'new': '37.3', 'pull_request': 102}]
+
+        # Act
+        plan = night.plan(state)
+
+        # Assert
+        self.assertNotIn('source:change-validator', keys(plan.source_problems))
+        self.assertEqual(pairs(plan), [('android-leg:google_apis:36', '36.1', '36.2')])
+
+    def test_a_required_check_on_the_level_the_sixteen_kb_leg_leaves_leaves_no_validator_problem(self) -> None:
+        # Arrange
+        rules = branch_rules()
+        rules['required_checks'] = rules['required_checks'] + ['Device Tests / Device Tests (Android API 37.2)']
+        night = Night(self, android=android_json(self.FOUR_KB_IMAGES, self.SIXTEEN_KB_IMAGES), rules=rules)
+
+        # Act
+        plan = night.plan()
+
+        # Assert
+        self.assertNotIn('source:change-validator', keys(plan.source_problems))
+        self.assertEqual(pairs(plan), [('android-leg:google_apis:36', '36.1', '36.2')])
+        self.assertEqual(keys(plan.changes_for_a_person), ['required-check-rename:android-leg:google_apis_ps16k:37:37.3'])
+
+    def test_a_required_check_on_the_level_the_four_kb_leg_stays_on_leaves_no_validator_problem(self) -> None:
+        # Arrange
+        rules = branch_rules()
+        rules['required_checks'] = rules['required_checks'] + ['Device Tests / Device Tests (Android API 37.0)']
+        night = Night(self, android=android_json(self.FOUR_KB_IMAGES, self.SIXTEEN_KB_IMAGES), rules=rules)
+
+        # Act
+        plan = night.plan()
+
+        # Assert
+        self.assertNotIn('source:change-validator', keys(plan.source_problems))
+        self.assertEqual(pairs(plan), [('android-leg:google_apis:36', '36.1', '36.2'),
+                                       (SIXTEEN_KB_PIN, '37.2', '37.3')])
+
+
 class RequiredCheckRoutingTests(unittest.TestCase):
     def rules_requiring_android_37_2(self) -> Dict[str, Any]:
         rules = branch_rules()
@@ -822,6 +960,25 @@ class RequiredCheckRoutingTests(unittest.TestCase):
         if not GIT_IS_MISSING:
             result = night.git_apply_check(patch_path)
             self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_retirement_goes_to_a_person_as_one_patch_when_the_four_kb_leg_level_it_leaves_is_a_required_check(self) -> None:
+        # Arrange
+        rules = branch_rules()
+        rules['required_checks'] = rules['required_checks'] + ['Device Tests / Device Tests (Android API 37.0)']
+        night = Night(self, android=android_json(TODAY_RELEASED_FOUR_KB | {'37.3'}, TODAY_RELEASED_SIXTEEN_KB | {'37.3'}), rules=rules)
+        path = os.path.join(night.repo, '.github', 'workflows', 'device-tests.yml')
+        night.write_repo_file('device-tests.yml', read_file(path).replace(
+            "api-level: '37.2'\n                        target: google_apis_ps16k",
+            "api-level: '37.3'\n                        target: google_apis_ps16k").encode('utf-8'))
+
+        # Act
+        plan = night.plan()
+
+        # Assert
+        self.assertEqual(plan.safe_changes, [])
+        self.assertNotIn('source:change-validator', keys(plan.source_problems))
+        self.assertEqual([[change.kind for change in item.changes] for item in plan.changes_for_a_person],
+                         [['replace-api-level', 'remove-android-leg']])
 
     def test_the_steps_apply_then_replace_the_check_right_before_merging_then_another_maintainer_approves(self) -> None:
         plan = Night(self, android=android_with_sixteen_kb_37_3(), rules=self.rules_requiring_android_37_2()).plan()
