@@ -631,7 +631,8 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 
 		await HostAsync(mediaElement, async _ =>
 		{
-			await WaitUntilAsync(() => server.HasRequest("HEAD", "/art.png"), "The artwork of the first source was never requested.");
+			await WaitUntilAsync(() => server.HasRequest("GET", "/art.png"), "The artwork of the first source was never requested.");
+			Assert.False(server.HasRequest("HEAD", "/art.png"));
 			Assert.Equal(0, recorder.OpenedCount);
 
 			// The second source has no artwork, so it loads at once.
@@ -672,7 +673,8 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 			mediaElement.ShouldAutoPlay = false;
 			mediaElement.MetadataArtworkUrl = server.GetUri("/art.png").ToString();
 			mediaElement.Source = MediaSource.FromResource(shortToneAsset);
-			await WaitUntilAsync(() => server.HasRequest("HEAD", "/art.png"), "The artwork of the new source was never requested.");
+			await WaitUntilAsync(() => server.HasRequest("GET", "/art.png"), "The artwork of the new source was never requested.");
+			Assert.False(server.HasRequest("HEAD", "/art.png"));
 
 			Assert.Equal(MediaElementState.Opening, mediaElement.CurrentState);
 			Assert.False(player.IsPlaying, $"The previous media still plays while the new source loads: {player.CurrentMediaItem?.MediaId}");
@@ -710,7 +712,8 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 
 		await HostAsync(mediaElement, async handler =>
 		{
-			await WaitUntilAsync(() => server.HasRequest("HEAD", "/art.png"), "The artwork of the first source was never requested.");
+			await WaitUntilAsync(() => server.HasRequest("GET", "/art.png"), "The artwork of the first source was never requested.");
+			Assert.False(server.HasRequest("HEAD", "/art.png"));
 
 			mediaElement.MetadataArtworkUrl = string.Empty;
 			mediaElement.Source = MediaSource.FromStream(shortTone);
@@ -759,7 +762,8 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 
 		await HostAsync(mediaElement, async _ =>
 		{
-			await WaitUntilAsync(() => isSourceReplaced && server.HasRequest("HEAD", "/art.png"), "The source set while Opening was raised never requested its artwork.");
+			await WaitUntilAsync(() => isSourceReplaced && server.HasRequest("GET", "/art.png"), "The source set while Opening was raised never requested its artwork.");
+			Assert.False(server.HasRequest("HEAD", "/art.png"));
 
 			// The latest source has no artwork, so it loads at once.
 			mediaElement.MetadataArtworkUrl = string.Empty;
@@ -1701,7 +1705,8 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 			mediaElement.MetadataArtworkUrl = server.GetUri("/art.png").ToString();
 			mediaElement.Source = MediaSource.FromResource(shortToneAsset);
 
-			await WaitUntilAsync(() => server.HasRequest("HEAD", "/art.png"), "The artwork of the second source was never requested.");
+			await WaitUntilAsync(() => server.HasRequest("GET", "/art.png"), "The artwork of the second source was never requested.");
+			Assert.False(server.HasRequest("HEAD", "/art.png"));
 			await WaitUntilAsync(() => player.PlaybackState == PlayerConsts.StateReady || player.MediaItemCount == 0, "The first media never became ready.");
 			await AssertHelpers.Wait(() => recorder.OpenedCount > 0, timeout: 1000);
 			Assert.Equal(0, recorder.OpenedCount);

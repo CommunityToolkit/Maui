@@ -73,7 +73,7 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
 			AotSafeAssert.SequenceEqual(artwork, GetArtwork(mediaElement));
-			Assert.True(server.HasRequest("HEAD", "/art.png"), "The content length is asked with a HEAD request first.");
+			Assert.False(server.HasRequest("HEAD", "/art.png"));
 			Assert.True(server.HasRequest("GET", "/art.png"));
 		});
 	}
@@ -98,7 +98,7 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
 			Assert.True(server.HasRequest("GET", "/missing.png"));
 			// The media loads without the artwork, and the failure is logged as a warning, as for artwork that cannot be loaded for any other reason
-			Assert.Contains(log.Entries, entry => entry.Level is LogLevel.Warning && entry.Message.Contains("Unable to retrieve", StringComparison.Ordinal));
+			Assert.Equal($"{unableToLoadArtwork} Uri: {server.GetUri("/missing.png")}", Assert.Single(GetArtworkWarnings(log)));
 			Assert.Empty(recorder.FailureMessages);
 		});
 	}
@@ -142,10 +142,10 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 		{
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
-			Assert.True(server.HasRequest("HEAD", "/empty.png"));
+			Assert.False(server.HasRequest("HEAD", "/empty.png"));
 			Assert.True(server.HasRequest("GET", "/empty.png"));
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.Contains(log.Entries, entry => entry.Level is LogLevel.Warning && entry.Message.Contains("Unable to retrieve", StringComparison.Ordinal));
+			Assert.Equal($"{unableToLoadArtwork} Uri: {server.GetUri("/empty.png")}", Assert.Single(GetArtworkWarnings(log)));
 			Assert.Empty(recorder.FailureMessages);
 		});
 	}
@@ -168,13 +168,13 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.Contains($"Unable to retrieve {nameof(MediaElement.MetadataArtworkUrl)} for {url}", log.Messages);
+			Assert.Equal($"{unableToLoadArtwork} Uri: {url}", Assert.Single(GetArtworkWarnings(log)));
 			Assert.Equal(toneDuration, mediaElement.Duration);
 		});
 	}
 
 	[Fact]
-	public async Task ArtworkWithAnUnsupportedSchemeIsLeftOutWithoutAnError()
+	public async Task ArtworkWithAnUnsupportedSchemeIsLeftOutWithOneWarning()
 	{
 		var log = new CapturingLoggerFactory();
 		SetupProbeBuilder(log);
@@ -190,7 +190,7 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.DoesNotContain(log.Messages, message => message.Contains("Unable to retrieve"));
+			Assert.Equal($"{unableToLoadArtwork} Uri: ftp://127.0.0.1/art.png", Assert.Single(GetArtworkWarnings(log)));
 			Assert.Empty(recorder.FailureMessages);
 		});
 	}
@@ -258,7 +258,7 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.Contains($"Unable to retrieve {nameof(MediaElement.MetadataArtworkUrl)} for {path}", log.Messages);
+			Assert.Equal($"{unableToLoadArtwork} File: {path}", Assert.Single(GetArtworkWarnings(log)));
 			Assert.Equal(toneDuration, mediaElement.Duration);
 		});
 	}
@@ -309,7 +309,7 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 	}
 
 	[Fact]
-	public async Task ArtworkFromAnEmptyAssetIsLeftOutWithoutAnError()
+	public async Task ArtworkFromAnEmptyAssetIsLeftOutWithOneWarning()
 	{
 		var log = new CapturingLoggerFactory();
 		SetupProbeBuilder(log);
@@ -325,7 +325,7 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.DoesNotContain(log.Messages, message => message.Contains("Unable to retrieve"));
+			Assert.Equal($"{unableToLoadArtwork} Resource: Assets/exoplayer/empty.png: it is not an image", Assert.Single(GetArtworkWarnings(log)));
 		});
 	}
 
@@ -346,7 +346,7 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.Contains($"Unable to retrieve {nameof(MediaElement.MetadataArtworkUrl)} for exoplayer/no_such_artwork.png", log.Messages);
+			Assert.Equal($"{unableToLoadArtwork} Resource: Assets/exoplayer/no_such_artwork.png", Assert.Single(GetArtworkWarnings(log)));
 			Assert.Equal(toneDuration, mediaElement.Duration);
 		});
 	}
@@ -370,7 +370,7 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.DoesNotContain(log.Messages, message => message.Contains("Unable to retrieve"));
+			Assert.Empty(GetArtworkWarnings(log));
 		});
 	}
 

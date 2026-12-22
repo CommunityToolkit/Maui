@@ -542,7 +542,8 @@ public class MediaManagerPlaybackAndroidTests : MediaElementAndroidTestBase
 
 		await HostAsync(mediaElement, async _ =>
 		{
-			await WaitUntilAsync(() => server.HasRequest("HEAD", "/art.png"), "The artwork of the source was never requested.");
+			await WaitUntilAsync(() => server.HasRequest("GET", "/art.png"), "The artwork of the source was never requested.");
+			Assert.False(server.HasRequest("HEAD", "/art.png"));
 			Assert.Equal(MediaElementState.Opening, mediaElement.CurrentState);
 
 			mediaElement.Play();

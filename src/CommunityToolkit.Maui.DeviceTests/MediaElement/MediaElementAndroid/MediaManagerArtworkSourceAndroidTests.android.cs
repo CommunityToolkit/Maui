@@ -12,8 +12,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public class MediaManagerArtworkSourceAndroidTests : MediaElementAndroidTestBase
 {
-	const string unableToRetrieveArtworkSource = $"Unable to retrieve {nameof(MediaElement.MetadataArtworkSource)} from ";
-
 	[Fact]
 	public async Task ArtworkSourceIsDownloadedFromAnHttpUri()
 	{
@@ -24,7 +22,7 @@ public class MediaManagerArtworkSourceAndroidTests : MediaElementAndroidTestBase
 		{
 			AotSafeAssert.SequenceEqual(artwork, GetArtwork(mediaElement));
 			Assert.True(server.HasRequest("GET", "/art.png"));
-			Assert.False(server.HasRequest("HEAD", "/art.png"), "The typed path takes the content length from the response of its one GET.");
+			Assert.False(server.HasRequest("HEAD", "/art.png"));
 		});
 	}
 
@@ -39,7 +37,7 @@ public class MediaManagerArtworkSourceAndroidTests : MediaElementAndroidTestBase
 		{
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
 			Assert.True(server.HasRequest("GET", "/missing.png"));
-			Assert.Contains(log.Entries, entry => entry.Level is LogLevel.Warning && entry.Message.Contains("Unable to retrieve", StringComparison.Ordinal));
+			Assert.Equal($"{unableToLoadArtwork} Uri: {server.GetUri("/missing.png")}", Assert.Single(GetArtworkWarnings(log)));
 		});
 	}
 
@@ -94,7 +92,7 @@ public class MediaManagerArtworkSourceAndroidTests : MediaElementAndroidTestBase
 		await AssertLoadedAsync(log, element => element.MetadataArtworkSource = MediaSource.FromFile(path), mediaElement =>
 		{
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.Contains($"{unableToRetrieveArtworkSource}File: {path}", log.Messages);
+			Assert.Equal($"{unableToLoadArtwork} File: {path}", Assert.Single(GetArtworkWarnings(log)));
 			Assert.Equal(toneDuration, mediaElement.Duration);
 		});
 	}
@@ -130,40 +128,105 @@ public class MediaManagerArtworkSourceAndroidTests : MediaElementAndroidTestBase
 		await AssertLoadedAsync(log, element => element.MetadataArtworkSource = MediaSource.FromResource("exoplayer/no_such_artwork.png"), mediaElement =>
 		{
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.Contains($"{unableToRetrieveArtworkSource}Resource: Assets/exoplayer/no_such_artwork.png", log.Messages);
+			Assert.Equal($"{unableToLoadArtwork} Resource: Assets/exoplayer/no_such_artwork.png", Assert.Single(GetArtworkWarnings(log)));
+			Assert.Equal(toneDuration, mediaElement.Duration);
+		});
+	}
+
+	[Theory]
+	[InlineData("ftp://127.0.0.1/art.png")]
+	[InlineData("content://media/external/images/media/1")]
+	// The prefix is for XAML: from C# it is the scheme of a URI
+	[InlineData("embed://exoplayer/art.png")]
+	public async Task ArtworkSourceWithAnUnsupportedSchemeIsLeftOutWithOneWarning(string uri)
+	{
+		// Arrange
+		var log = new CapturingLoggerFactory();
+		MediaSource artworkSource = uri;
+		var expectedWarning = $"{unableToLoadArtwork} {MetadataArtworkResolver.GetLogName(artworkSource)}";
+
+		// Act & Assert
+		await AssertLoadedAsync(log, element => element.MetadataArtworkSource = artworkSource, mediaElement =>
+		{
+			Assert.IsType<UriMediaSource>(artworkSource);
+			AotSafeAssert.Empty(GetArtwork(mediaElement));
+			Assert.Equal(expectedWarning, Assert.Single(GetArtworkWarnings(log)));
+			Assert.IsType<NotSupportedException>(Assert.Single(log.Exceptions.OfType<Exception>()));
 			Assert.Equal(toneDuration, mediaElement.Duration);
 		});
 	}
 
 	[Fact]
-	public async Task ArtworkSourceFromAnEmptyResourceIsLeftOutWithoutAnError()
+	public async Task ArtworkSourceWithABlankFilePathIsLeftOutWithoutAWarning()
 	{
+		// Arrange
 		var log = new CapturingLoggerFactory();
 
+		// Act & Assert
+		await AssertLoadedAsync(log, element => element.MetadataArtworkSource = MediaSource.FromFile("   "), mediaElement =>
+		{
+			AotSafeAssert.Empty(GetArtwork(mediaElement));
+			Assert.Empty(GetArtworkWarnings(log));
+			Assert.Equal(toneDuration, mediaElement.Duration);
+		});
+	}
+
+	[Fact]
+	public async Task ArtworkSourceFromAnEmptyResourceIsLeftOutWithOneWarning()
+	{
+		// Arrange
+		var log = new CapturingLoggerFactory();
+
+		// Act & Assert
 		await AssertLoadedAsync(log, element => element.MetadataArtworkSource = MediaSource.FromResource("exoplayer/empty.png"), mediaElement =>
 		{
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.DoesNotContain(log.Messages, message => message.Contains("Unable to retrieve", StringComparison.Ordinal));
+			Assert.Equal($"{unableToLoadArtwork} Resource: Assets/exoplayer/empty.png: it is not an image", Assert.Single(GetArtworkWarnings(log)));
+		});
+	}
+
+	[Fact]
+	public async Task ArtworkDataThatIsNotAnImageIsKeptWithOneWarning()
+	{
+		// Arrange
+		var log = new CapturingLoggerFactory();
+		byte[] data = [1, 2, 3, 4];
+
+		// Act & Assert
+		await AssertLoadedAsync(log, element => element.MetadataArtworkSource = MediaSource.FromStream(new MemoryStream(data)), mediaElement =>
+		{
+			AotSafeAssert.SequenceEqual(data, GetArtwork(mediaElement));
+			Assert.Equal($"{unableToLoadArtwork} Stream: {nameof(MemoryStream)}: it is not an image", Assert.Single(GetArtworkWarnings(log)));
 		});
 	}
 
 	[Theory]
-	[InlineData("ftp")]
-	[InlineData("blankFile")]
-	public async Task ArtworkSourceWithAnUnsupportedSchemeOrWithoutAFileIsIgnored(string kind)
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ASecretInTheQueryOfAnArtworkUrlStaysOutOfTheLog(bool isArtworkSource)
 	{
+		// Arrange
+		using var server = new LoopbackHttpServer(new Dictionary<string, (byte[], string)>());
+		var url = $"{server.GetUri("/missing.png")}?token=SECRET";
 		var log = new CapturingLoggerFactory();
-		MediaSource unsupportedSource = kind switch
-		{
-			"ftp" => MediaSource.FromUri("ftp://127.0.0.1/art.png"),
-			_ => MediaSource.FromFile("   ")
-		};
 
-		await AssertLoadedAsync(log, element => element.MetadataArtworkSource = unsupportedSource, mediaElement =>
+		// Act & Assert
+		await AssertLoadedAsync(log, element =>
 		{
-			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.DoesNotContain(log.Messages, message => message.Contains("Unable to retrieve", StringComparison.Ordinal));
-			Assert.Equal(toneDuration, mediaElement.Duration);
+			if (isArtworkSource)
+			{
+				element.MetadataArtworkSource = MediaSource.FromUri(url);
+			}
+			else
+			{
+				element.MetadataArtworkUrl = url;
+			}
+		}, _ =>
+		{
+			Assert.True(server.HasRequest("GET", "/missing.png?token=SECRET"));
+			Assert.Single(GetArtworkWarnings(log));
+			Assert.DoesNotContain(log.Messages, message => message.Contains("SECRET", StringComparison.Ordinal));
+			Assert.DoesNotContain(log.Exceptions.OfType<Exception>(), exception => exception.ToString().Contains("SECRET", StringComparison.Ordinal));
 		});
 	}
 
@@ -322,7 +385,7 @@ public class MediaManagerArtworkSourceAndroidTests : MediaElementAndroidTestBase
 	[InlineData("content://media/external/images/media/1")]
 	[InlineData("data")]
 	[InlineData("ms-appx:///art.png")]
-	public async Task MetadataArtworkUrlOfAnotherSchemeIsLeftOutWithoutALog(string metadataArtworkUrl)
+	public async Task MetadataArtworkUrlOfAnotherSchemeIsLeftOutWithOneWarning(string metadataArtworkUrl)
 	{
 		var log = new CapturingLoggerFactory();
 		var artwork = await ReadAssetAsync(artworkAsset);
@@ -331,21 +394,21 @@ public class MediaManagerArtworkSourceAndroidTests : MediaElementAndroidTestBase
 		await AssertLoadedAsync(log, element => element.MetadataArtworkUrl = url, mediaElement =>
 		{
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.DoesNotContain(log.Messages, message => message.Contains("Unable to retrieve", StringComparison.Ordinal));
+			Assert.Equal($"{unableToLoadArtwork} {MetadataArtworkResolver.GetLogName(MetadataArtworkResolver.FromMetadataArtworkUrl(url)!)}", Assert.Single(GetArtworkWarnings(log)));
 		});
 	}
 
 	[Theory]
 	[InlineData("http://")]
 	[InlineData("http://[not a host/art.png")]
-	public async Task MetadataArtworkUrlThatIsNeitherAbsoluteNorRelativeIsLeftOutWithoutALog(string metadataArtworkUrl)
+	public async Task MetadataArtworkUrlThatIsNeitherAbsoluteNorRelativeIsLeftOutWithOneWarning(string metadataArtworkUrl)
 	{
 		var log = new CapturingLoggerFactory();
 
 		await AssertLoadedAsync(log, element => element.MetadataArtworkUrl = metadataArtworkUrl, mediaElement =>
 		{
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.DoesNotContain(log.Messages, message => message.Contains("Unable to retrieve", StringComparison.Ordinal));
+			Assert.Equal($"{unableToLoadArtwork} {nameof(MediaElement.MetadataArtworkUrl)}: it is neither a URL nor a path", Assert.Single(GetArtworkWarnings(log)));
 		});
 	}
 
@@ -394,7 +457,7 @@ public class MediaManagerArtworkSourceAndroidTests : MediaElementAndroidTestBase
 			Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"The media opened after {stopwatch.Elapsed}.");
 			Assert.True(server.HasRequest("GET", "/stalled.png"));
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.Contains(log.Messages, message => message.StartsWith(unableToRetrieveArtworkSource, StringComparison.Ordinal));
+			Assert.Equal($"{unableToLoadArtwork} Uri: {server.GetUri("/stalled.png")}", Assert.Single(GetArtworkWarnings(log)));
 		});
 	}
 
@@ -582,8 +645,9 @@ public class MediaManagerArtworkSourceAndroidTests : MediaElementAndroidTestBase
 		{
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
-			// The change starts no update of the artwork; one that it started anyway would be the last update, which this waits for
+			// The change starts no update of the artwork; one that it started anyway would run on the next dispatcher turn, which this waits for
 			mediaElement.MetadataArtworkUrl = server.GetUri("/other.png").ToString();
+			await mediaElement.Dispatcher.DispatchAsync(static () => { });
 			await handler.Manager!.MetadataArtworkUpdateTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 			AotSafeAssert.SequenceEqual(artwork, GetArtwork(mediaElement));

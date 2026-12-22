@@ -226,13 +226,21 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 		return output.ToArray();
 	}
 
-	protected async Task<string> CopyAssetToCacheAsync(string asset, string? fileNamePrefix = null)
+	protected async Task<string> CopyAssetToCacheAsync(string asset, string? fileNamePrefix = null) =>
+		await WriteToCacheAsync(await ReadAssetAsync(asset), Path.GetFileName(asset), fileNamePrefix);
+
+	protected async Task<string> WriteToCacheAsync(byte[] content, string fileName, string? fileNamePrefix = null)
 	{
-		var path = Path.Combine(FileSystem.CacheDirectory, $"{fileNamePrefix ?? Guid.NewGuid().ToString("N")}_{Path.GetFileName(asset)}");
-		await File.WriteAllBytesAsync(path, await ReadAssetAsync(asset));
+		var path = Path.Combine(FileSystem.CacheDirectory, $"{fileNamePrefix ?? Guid.NewGuid().ToString("N")}_{fileName}");
+		await File.WriteAllBytesAsync(path, content);
 		temporaryFiles.Add(path);
 		return path;
 	}
+
+	protected const string unableToLoadArtwork = "Unable to load the metadata artwork";
+
+	protected static string[] GetArtworkWarnings(CapturingLoggerFactory log) =>
+		[.. log.Entries.Where(entry => entry is { Level: LogLevel.Warning, Category: nameof(MediaManager) }).Select(entry => entry.Message)];
 
 	protected static string[] GetOpenFileTargets() =>
 		Directory.GetFiles("/proc/self/fd")
