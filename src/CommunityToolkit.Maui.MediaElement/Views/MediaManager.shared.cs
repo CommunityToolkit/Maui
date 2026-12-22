@@ -264,6 +264,11 @@ public partial class MediaManager
 	/// <summary>
 	/// Invokes the platform functionality to update the media playback position.
 	/// </summary>
+	/// <remarks>
+	/// Follows the player that <c>CreatePlatformView</c> creates while its media plays; nothing polls while the media rests. A command that moves the media
+	/// (<see cref="PlatformSeek"/>, <see cref="PlatformStop"/>, a source that leaves the player) therefore ends with the position up to date: the manager
+	/// sets it, unless the player documents an event for that command.
+	/// </remarks>
 	protected virtual partial void PlatformUpdatePosition();
 
 	/// <summary>
