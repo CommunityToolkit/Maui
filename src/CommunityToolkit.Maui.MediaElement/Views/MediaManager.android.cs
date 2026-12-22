@@ -62,7 +62,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	TaskCompletionSource? seekToTaskCompletionSource;
 	CancellationTokenSource? cancellationTokenSource;
 
-	// Media3 raises no event while the position advances: like its own PlayerControlView, the manager reads the position on the player's looper
+	// Media3 raises no event while the position advances: the manager reads the position on the player's looper
 	// while the media plays (OnIsPlayingChanged). The looper holds the update only while it is posted, and Dispose removes it.
 	global::Android.OS.Handler? positionUpdateHandler;
 	Java.Lang.Runnable? positionUpdate;
@@ -364,7 +364,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	/// <remarks>
 	/// This is part of the <see cref="IPlayerListener"/> implementation.
 	/// While this method does not seem to have any references, it's invoked at runtime.
-	/// The position of the media is updated while it plays, and once more where it stopped.
+	/// The position of the media is updated while it plays, and once more where it paused or ended.
 	/// </remarks>
 	public void OnIsPlayingChanged(bool isPlaying)
 	{
@@ -380,7 +380,12 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		}
 
 		StopPositionUpdates();
-		PlatformUpdatePosition();
+
+		// Stop() and a new Source make the player idle and take the position back to the start themselves
+		if (Player?.PlaybackState is not idleState)
+		{
+			PlatformUpdatePosition();
+		}
 	}
 
 	/// <summary>
@@ -396,6 +401,12 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	/// </remarks>
 	public void OnPositionDiscontinuity(PlayerPositionInfo? oldPosition, PlayerPositionInfo? newPosition, int reason)
 	{
+		// While a source opens, the player drops the previous media: a handler that seeks then would seek a player without the new media
+		if (MediaElement.CurrentState is MediaElementState.Opening)
+		{
+			return;
+		}
+
 		PlatformUpdatePosition();
 	}
 
@@ -631,6 +642,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		{
 			Player.ClearMediaItems();
 			MediaElement.Duration = TimeSpan.Zero;
+			MediaElement.Position = TimeSpan.Zero;
 			MediaElement.CurrentStateChanged(MediaElementState.None);
 
 			currentStreamDataSourceFactory?.Dispose();
@@ -755,6 +767,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			// A source without data (a Uri, File, Resource or Stream source with nothing in it) loads nothing, like a null Source. The player
 			// has been idle and empty since Opening
 			MediaElement.Duration = TimeSpan.Zero;
+			MediaElement.Position = TimeSpan.Zero;
 			MediaElement.CurrentStateChanged(MediaElementState.None);
 
 			currentStreamDataSourceFactory?.Dispose();
@@ -767,6 +780,9 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		{
 			UpdateNotifications();
 		}
+
+		// Last, once the player has the new media: a handler that seeks on this report seeks that media
+		PlatformUpdatePosition();
 	}
 
 	protected virtual partial void PlatformUpdateAspect()
