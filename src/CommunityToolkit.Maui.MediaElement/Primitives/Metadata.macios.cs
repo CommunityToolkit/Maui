@@ -246,17 +246,29 @@ sealed class Metadata : IDisposable
 		if (!Equals(resolvedArtwork?.ConfiguredArtwork, configuredArtwork))
 		{
 			resolvedArtwork = (configuredArtwork, artworkSource is null || metadataArtworkUrl is not null
-				? ResolveMetadataArtworkUrl(mediaElement, artworkSource)
+				? ResolveMetadataArtworkUrl(mediaElement, artworkSource, metadataArtworkUrl)
 				: ResolveArtworkSource(artworkSource, mediaElement.Source));
 		}
 
 		return resolvedArtwork?.Artwork;
 	}
 
-	static ResolvedArtwork? ResolveMetadataArtworkUrl(IMediaElement mediaElement, MediaSource? artworkSource) =>
-		ResolveArtworkUrl(mediaElement) is NSUrl artworkUrl
-			? new ResolvedArtwork(artworkUrl, null, artworkSource is null ? "of MetadataArtworkUrl" : MetadataArtworkResolver.GetLogName(artworkSource))
-			: null;
+	ResolvedArtwork? ResolveMetadataArtworkUrl(IMediaElement mediaElement, MediaSource? artworkSource, string? metadataArtworkUrl)
+	{
+		var description = artworkSource is null ? "of MetadataArtworkUrl" : MetadataArtworkResolver.GetLogName(artworkSource);
+		if (ResolveArtworkUrl(mediaElement) is NSUrl artworkUrl)
+		{
+			return new ResolvedArtwork(artworkUrl, null, description);
+		}
+
+		// The string is left out, because it can hold a secret
+		if (!string.IsNullOrWhiteSpace(metadataArtworkUrl))
+		{
+			LogUnresolvedArtwork(description, artworkSource is null ? "it is neither a URL nor a path" : "it cannot be found");
+		}
+
+		return null;
+	}
 
 	ResolvedArtwork? ResolveArtworkSource(MediaSource artworkSource, MediaSource? mediaSource)
 	{
@@ -269,7 +281,7 @@ sealed class Metadata : IDisposable
 				return new ResolvedArtwork(null, token => Task.Run(async () => (byte[]?)await MetadataArtworkLoader.DownloadAsync(uri, httpHeaders, token).ConfigureAwait(false), token), MetadataArtworkResolver.GetLogName(artworkSource));
 
 			case StreamMediaSource { Stream: Stream stream } when MetadataArtworkLoader.IsStreamOfTheSource(stream, mediaSource):
-				LogUnresolvedArtwork(artworkSource, $"its stream is that of {nameof(IMediaElement.Source)}, which the player reads");
+				LogUnresolvedArtwork(MetadataArtworkResolver.GetLogName(artworkSource), $"its stream is that of {nameof(IMediaElement.Source)}, which the player reads");
 				return null;
 
 			case StreamMediaSource { Stream: not null } streamSource:
@@ -284,14 +296,14 @@ sealed class Metadata : IDisposable
 					return new ResolvedArtwork(artworkUrl, null, MetadataArtworkResolver.GetLogName(artworkSource));
 				}
 
-				LogUnresolvedArtwork(artworkSource, "it cannot be found");
+				LogUnresolvedArtwork(MetadataArtworkResolver.GetLogName(artworkSource), "it cannot be found");
 				return null;
 		}
 	}
 
-	// No artwork is silent; a MetadataArtworkSource that points to nothing (a misspelled resource, for example) is logged, as on the other platforms
-	void LogUnresolvedArtwork(MediaSource artworkSource, string reason) =>
-		logger?.LogWarning("Unable to load the metadata artwork {ArtworkSource}: {Reason}", MetadataArtworkResolver.GetLogName(artworkSource), reason);
+	// No artwork is silent; artwork that points to nothing (a misspelled resource, for example) is logged, as on the other platforms
+	void LogUnresolvedArtwork(string description, string reason) =>
+		logger?.LogWarning("Unable to load the metadata artwork {ArtworkSource}: {Reason}", description, reason);
 
 	/// <summary>
 	/// Loads the image of an artwork. It reads files and downloads on the calling thread, so the poster calls it off the main thread.

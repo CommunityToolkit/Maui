@@ -849,6 +849,50 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	[Fact]
+	public async Task AMetadataArtworkUrlThatIsNeitherAUrlNorAPathIsLoggedOnceWithoutItsQuery()
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = new MediaElement { MetadataArtworkUrl = "https://my host/cover.png?token=SECRET" };
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			using var player = new AVPlayer();
+			using var metadata = new Metadata(player, player.Play, Logs.CreateLogger(nameof(MediaManager)));
+
+			// Act
+			var firstArtwork = metadata.ResolveArtwork(mediaElement);
+			var secondArtwork = metadata.ResolveArtwork(mediaElement);
+
+			// Assert
+			Assert.Null(firstArtwork);
+			Assert.Null(secondArtwork);
+			Assert.DoesNotContain("SECRET", Assert.Single(GetArtworkWarnings()), StringComparison.Ordinal);
+		});
+	}
+
+	[Fact]
+	public async Task ABlankMetadataArtworkUrlIsNotLogged()
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = new MediaElement { MetadataArtworkUrl = "   " };
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			using var player = new AVPlayer();
+			using var metadata = new Metadata(player, player.Play, Logs.CreateLogger(nameof(MediaManager)));
+
+			// Act
+			var artwork = metadata.ResolveArtwork(mediaElement);
+
+			// Assert
+			Assert.Null(artwork);
+			Assert.Empty(GetArtworkWarnings());
+		});
+	}
+
 	public enum ArtworkUrlWithSecret
 	{
 		ArtworkSource,

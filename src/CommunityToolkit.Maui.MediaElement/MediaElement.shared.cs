@@ -419,7 +419,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// Artwork that cannot be loaded is left out, logged as a warning, and never makes the media fail.
 	/// </para>
 	/// <para>
-	/// The artwork is loaded with the media. On Android the media opens once its artwork has loaded.
+	/// The artwork is loaded with the media. On Android the media opens once its artwork has loaded or failed to load.
 	/// </para>
 	/// <para>
 	/// A change of this property, or of a property of its <see cref="MediaSource"/>, updates the loaded media, with its current title and
@@ -447,9 +447,8 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// <c>MediaSource.FromResource("images/cover.png")</c>, or <c>embed://images/cover.png</c> in XAML.
 	/// </para>
 	/// <para>
-	/// The URL is read as in earlier releases: an <c>http</c> or <c>https</c> URL, a file URI or the full path of a local file, a path
-	/// relative to the app package (<c>images/cover.png</c> for <c>Resources/Raw/images/cover.png</c>), and on Windows an <c>ms-appx</c>
-	/// or <c>ms-appdata</c> URI.
+	/// It takes an <c>http</c> or <c>https</c> URL, a file URI or the full path of a local file, a path relative to the app package
+	/// (<c>images/cover.png</c> for <c>Resources/Raw/images/cover.png</c>), and on Windows an <c>ms-appx</c> or <c>ms-appdata</c> URI.
 	/// </para>
 	/// <para>
 	/// A change of this property does not update loaded media. On iOS and Mac Catalyst, Now Playing reads it again at the next play or pause.

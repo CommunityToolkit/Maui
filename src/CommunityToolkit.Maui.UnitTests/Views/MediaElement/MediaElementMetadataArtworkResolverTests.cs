@@ -460,7 +460,8 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 			(new UriMediaSource { Uri = new Uri("FILE:///images/ICON.png") }, "Uri: file:///images/ICON.png"),
 			(new FileMediaSource { Path = filePath }, $"File: {filePath}"),
 			(new FileMediaSource { Path = "https://my host/ICON.png?token=SECRET" }, "File: https://my host/ICON.png"),
-			(new ResourceMediaSource { Path = "images/ICON.png" }, "Resource: images/ICON.png")
+			(new ResourceMediaSource { Path = "images/ICON.png" }, "Resource: images/ICON.png"),
+			(new ResourceMediaSource { Path = "cdn.example.com/ICON.png?token=SECRET" }, "Resource: cdn.example.com/ICON.png")
 		];
 
 		// Act

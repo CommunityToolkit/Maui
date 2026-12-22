@@ -36,18 +36,20 @@ public partial class MediaManager
 		}
 
 		var hasArtwork = data.Length > 0;
-		var mediaMetadata = (currentMediaItem.MediaMetadata ?? MediaMetadata.Empty)!.BuildUpon()!
-			.SetTitle(MediaElement.MetadataTitle)!
-			.SetArtist(MediaElement.MetadataArtist)!
-			.SetArtworkData(hasArtwork ? data : null, hasArtwork ? (Java.Lang.Integer)MediaMetadata.PictureTypeFrontCover : null)!
-			.Build();
+		var mediaMetadata = currentMediaItem.MediaMetadata?.BuildUpon() ?? new MediaMetadata.Builder();
+		mediaMetadata.SetTitle(MediaElement.MetadataTitle);
+		mediaMetadata.SetArtist(MediaElement.MetadataArtist);
+		mediaMetadata.SetArtworkData(hasArtwork ? data : null, hasArtwork ? (Java.Lang.Integer)MediaMetadata.PictureTypeFrontCover : null);
+
+		var mediaItem = currentMediaItem.BuildUpon() ?? throw new InvalidOperationException("The media item builder cannot be null");
+		mediaItem.SetMediaMetadata(mediaMetadata.Build());
 
 		// The new item has the URI and the configuration of the current one: Media3 updates it in place (MediaSource.canUpdateMediaItem), so the
 		// media goes on playing, and onMediaMetadataChanged updates the media notification
 		isApplyingArtworkChange = true;
 		try
 		{
-			Player.ReplaceMediaItem(Player.CurrentMediaItemIndex, currentMediaItem.BuildUpon()!.SetMediaMetadata(mediaMetadata)!.Build());
+			Player.ReplaceMediaItem(Player.CurrentMediaItemIndex, mediaItem.Build());
 		}
 		finally
 		{
