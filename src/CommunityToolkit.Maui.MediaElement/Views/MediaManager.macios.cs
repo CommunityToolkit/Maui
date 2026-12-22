@@ -305,8 +305,6 @@ public partial class MediaManager : IDisposable
 			PlayerItem = null;
 		}
 
-		// New media loads its artwork again: a stream artwork may hold another image now
-		metaData.ClearStreamArtwork();
 		metaData.SetMetadata(PlayerItem, MediaElement);
 		DestroyPlayerItemStatusObserver();
 
@@ -915,8 +913,6 @@ public partial class MediaManager : IDisposable
 		// The handler cannot observe a failure, which would end the app: it is logged, and the media keeps the artwork it has
 		try
 		{
-			// A changed artwork is loaded again: a stream artwork may hold another image now
-			metaData.ClearStreamArtwork();
 			metaData.SetMetadata(playerItem, MediaElement);
 
 			// The poster keeps the previous artwork until the new image has loaded, and the update logs its own failures: awaiting

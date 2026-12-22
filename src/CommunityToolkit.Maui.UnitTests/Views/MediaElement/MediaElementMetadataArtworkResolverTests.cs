@@ -392,6 +392,7 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 	[Fact]
 	public void MetadataArtworkUrlIsObsoleteAsAWarningWithOneMessage()
 	{
+		// Arrange
 		MemberInfo?[] obsoleteMembers =
 		[
 			typeof(MediaElement).GetProperty(nameof(MediaElement.MetadataArtworkUrl)),
@@ -399,14 +400,73 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 			typeof(IMediaElement).GetProperty(nameof(IMediaElement.MetadataArtworkUrl))
 		];
 
-		foreach (var member in obsoleteMembers)
-		{
-			var obsolete = member?.GetCustomAttribute<ObsoleteAttribute>();
+		// Act
+		var obsoleteAttributes = obsoleteMembers.Select(member => member?.GetCustomAttribute<ObsoleteAttribute>()).ToArray();
 
+		// Assert
+		obsoleteAttributes.Should().AllSatisfy(obsolete =>
+		{
 			obsolete.Should().NotBeNull();
 			obsolete?.IsError.Should().BeFalse();
 			obsolete?.Message.Should().Be(MetadataArtworkResolver.MetadataArtworkUrlObsoleteMessage);
-		}
+		});
+		MetadataArtworkResolver.MetadataArtworkUrlObsoleteMessage.Should()
+			.StartWith("Use MetadataArtworkSource instead.")
+			.And.Contain("MediaSource.FromResource(\"images/cover.png\")")
+			.And.Contain("\"embed://images/cover.png\" in XAML")
+			.And.Contain("will be removed in the next .NET major release (.NET 12)");
+	}
+
+	public static TheoryData<MediaSource> SourcesWithoutData { get; } =
+	[
+		new UriMediaSource(),
+		new FileMediaSource(),
+		new FileMediaSource { Path = "  " },
+		new ResourceMediaSource(),
+		new ResourceMediaSource { Path = "Assets/" },
+		new StreamMediaSource()
+	];
+
+	[Theory]
+	[MemberData(nameof(SourcesWithoutData), DisableDiscoveryEnumeration = true)]
+	public void SourceWithoutData_ResolvesToNoArtworkAndStillHidesMetadataArtworkUrl(MediaSource artworkSource)
+	{
+		// Arrange
+		MediaElement mediaElement = new()
+		{
+			MetadataArtworkSource = artworkSource,
+			MetadataArtworkUrl = "https://example.com/art.png"
+		};
+
+		// Act
+		var artwork = MetadataArtworkResolver.Resolve(mediaElement);
+
+		// Assert
+		artwork.Source.Should().BeNull();
+		artwork.MetadataArtworkUrl.Should().BeNull();
+	}
+
+	[Theory]
+	[MemberData(nameof(CultureNames))]
+	public void GetLogName_LeavesOutQueryUserInfoFragmentAndData(string cultureName)
+	{
+		// Arrange
+		SetCurrentCulture(cultureName);
+		var filePath = Path.Combine(Path.GetTempPath(), "ICON.png");
+		(MediaSource Source, string LogName)[] rows =
+		[
+			(new UriMediaSource { Uri = new Uri("HTTPS://user:password@Example.com:8443/Images/ICON.png?token=SECRET#SECRET") }, "Uri: https://example.com:8443/Images/ICON.png"),
+			(new UriMediaSource { Uri = new Uri("DATA:image/png;base64,SECRET") }, "Uri: data:"),
+			(new UriMediaSource { Uri = new Uri("FILE:///images/ICON.png") }, "Uri: file:///images/ICON.png"),
+			(new FileMediaSource { Path = filePath }, $"File: {filePath}"),
+			(new ResourceMediaSource { Path = "images/ICON.png" }, "Resource: images/ICON.png")
+		];
+
+		// Act
+		var logNames = rows.Select(row => MetadataArtworkResolver.GetLogName(row.Source)).ToArray();
+
+		// Assert
+		logNames.Should().Equal(rows.Select(row => row.LogName));
 	}
 
 	static void SetCurrentCulture(string cultureName)

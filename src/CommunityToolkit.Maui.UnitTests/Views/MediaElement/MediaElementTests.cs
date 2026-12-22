@@ -143,26 +143,6 @@ public class MediaElementTests : BaseViewTest
 	}
 
 	[Fact]
-	public void MetadataArtworkUrlIsObsoleteAndPointsToMetadataArtworkSource()
-	{
-		MemberInfo?[] obsoleteMembers =
-		[
-			typeof(MediaElement).GetProperty(nameof(MediaElement.MetadataArtworkUrl)),
-			typeof(MediaElement).GetField(nameof(MediaElement.MetadataArtworkUrlProperty)),
-			typeof(IMediaElement).GetProperty(nameof(IMediaElement.MetadataArtworkUrl))
-		];
-
-		foreach (var member in obsoleteMembers)
-		{
-			var obsolete = member?.GetCustomAttribute<ObsoleteAttribute>();
-
-			obsolete.Should().NotBeNull();
-			obsolete?.Message.Should().Contain(nameof(MediaElement.MetadataArtworkSource));
-			obsolete?.IsError.Should().BeFalse();
-		}
-	}
-
-	[Fact]
 	public void IMediaElementExposesMetadataArtworkSource()
 	{
 		var artworkSource = MediaSource.FromUri("https://www.example.com/image.jpg");

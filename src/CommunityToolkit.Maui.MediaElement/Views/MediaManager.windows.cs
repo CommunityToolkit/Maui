@@ -550,14 +550,8 @@ partial class MediaManager : IDisposable
 				return false;
 			}
 
-			// An artwork read of this stream that started before it became the source ends before the player reads it
-			await MetadataArtworkLoader.WaitForArtworkReadsAsync(streamMediaSource.Stream, CancellationToken.None);
-			if (IsCurrentSourceUpdate(version))
-			{
-				var randomAccessStream = streamMediaSource.Stream.AsRandomAccessStream();
-				player.Source = WinMediaSource.CreateFromStream(randomAccessStream, streamMediaSource.Stream.GetMimeType());
-			}
-
+			var randomAccessStream = streamMediaSource.Stream.AsRandomAccessStream();
+			player.Source = WinMediaSource.CreateFromStream(randomAccessStream, streamMediaSource.Stream.GetMimeType());
 			return true;
 		}
 
@@ -592,8 +586,6 @@ partial class MediaManager : IDisposable
 
 			headerHttpClient?.Dispose();
 			headerHttpClient = null;
-
-			DisposeArtworkHttpClient();
 
 			lock (metadataLock)
 			{

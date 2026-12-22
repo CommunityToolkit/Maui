@@ -1,3 +1,5 @@
+using CommunityToolkit.Maui.Core;
+
 namespace CommunityToolkit.Maui.Views;
 
 /// <summary>
@@ -5,6 +7,11 @@ namespace CommunityToolkit.Maui.Views;
 /// </summary>
 public sealed partial class StreamMediaSource : MediaSource
 {
+	readonly Lock bytesLock = new();
+
+	// The artwork of every media that uses this source is read once: a stream that cannot seek gives its contents only once
+	Task<byte[]>? bytesTask;
+
 	/// <summary>
 	/// Backing store for the <see cref="Stream"/> property.
 	/// </summary>
@@ -48,6 +55,31 @@ public sealed partial class StreamMediaSource : MediaSource
 	/// <inheritdoc/>
 	public override string ToString() => $"Stream: {Stream?.GetType().Name ?? "null"}";
 
-	static void OnStreamMediaSourceChanged(BindableObject bindable, object oldValue, object newValue) =>
-		((StreamMediaSource)bindable).OnSourceChanged();
+	/// <summary>
+	/// Gets the whole contents of <see cref="Stream"/>, for the artwork of a <see cref="MediaElement"/>. A read that failed is tried again.
+	/// </summary>
+	internal Task<byte[]> GetOrReadBytesAsync()
+	{
+		lock (bytesLock)
+		{
+			if (bytesTask is null or { IsFaulted: true })
+			{
+				// Off the UI thread, which loads artwork: a file or a download can be behind the stream
+				bytesTask = Stream is Stream stream ? Task.Run(() => MetadataArtworkLoader.ReadStreamAsync(stream)) : Task.FromResult<byte[]>([]);
+			}
+
+			return bytesTask;
+		}
+	}
+
+	static void OnStreamMediaSourceChanged(BindableObject bindable, object oldValue, object newValue)
+	{
+		var streamMediaSource = (StreamMediaSource)bindable;
+		lock (streamMediaSource.bytesLock)
+		{
+			streamMediaSource.bytesTask = null;
+		}
+
+		streamMediaSource.OnSourceChanged();
+	}
 }

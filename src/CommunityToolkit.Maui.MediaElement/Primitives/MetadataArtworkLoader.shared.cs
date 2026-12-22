@@ -5,12 +5,14 @@ namespace CommunityToolkit.Maui.Core;
 
 static class MetadataArtworkLoader
 {
-	// Two loads can read the same artwork stream at once (a load of the media and a change of the artwork, or Now Playing and the poster on
-	// iOS): each one moves the position of the stream, so the reads of one stream run one after the other. The reads of different streams do
-	// not wait for each other: a slow stream must not hold up the artwork of another MediaElement.
+	// The media can wait for its artwork, so a stream that stalls is given up on after as long as a download is (HttpClient.Timeout)
+	static readonly TimeSpan streamReadTimeout = TimeSpan.FromSeconds(100);
+
+	// Several sources can hold the same stream (one default cover for every song): each read moves its position, so they run one after the other
 	static readonly ConditionalWeakTable<Stream, SemaphoreSlim> streamReadLocks = new();
 
-	static SemaphoreSlim GetReadLock(Stream stream) => streamReadLocks.GetValue(stream, static _ => new SemaphoreSlim(1, 1));
+	// Shared and never disposed, as an HttpClient is meant to be used: the headers go with each request
+	static readonly Lazy<HttpClient> singletonHttpClientHolder = new();
 
 	/// <summary>
 	/// Whether <paramref name="artworkStream"/> is the stream that <paramref name="source"/> plays: the player reads that stream itself, so the
@@ -20,37 +22,22 @@ static class MetadataArtworkLoader
 		source is StreamMediaSource { Stream: Stream sourceStream } && ReferenceEquals(sourceStream, artworkStream);
 
 	/// <summary>
-	/// Waits until no artwork read of <paramref name="stream"/> is in progress. A source update calls it before it gives the stream to the player,
-	/// so that the player and an artwork read that started before never read the stream at the same time.
+	/// Gets the image that <paramref name="source"/> holds, which is read from its stream the first time only.
 	/// </summary>
-	public static async Task WaitForArtworkReadsAsync(Stream stream, CancellationToken token)
-	{
-		var readLock = GetReadLock(stream);
-		await readLock.WaitAsync(token).ConfigureAwait(false);
-		readLock.Release();
-	}
+	/// <param name="source">The artwork.</param>
+	/// <param name="token">Ends the wait, not the read: a later load needs the image, and a stream that cannot seek gives it once.</param>
+	public static Task<byte[]> GetStreamBytesAsync(StreamMediaSource source, CancellationToken token) =>
+		source.GetOrReadBytesAsync().WaitAsync(streamReadTimeout, token);
 
 	/// <summary>
-	/// Reads the whole artwork stream: from its start when it can seek, leaving its position as it was, else from its position to its end.
+	/// Reads the whole stream: from its start when it can seek, leaving its position as it was, else from its position to its end.
 	/// </summary>
-	/// <param name="stream">The artwork stream.</param>
-	/// <param name="isStreamOfTheSource">
-	/// Asked once no other read of the stream is in progress: a source update can have given the stream to the player while this read waited,
-	/// and then the stream is not read.
-	/// </param>
-	/// <param name="token">Cancels the read.</param>
-	/// <returns>The bytes, or <see langword="null"/> when the stream has become the one the player reads.</returns>
-	public static async Task<byte[]?> ReadStreamAsync(Stream stream, Func<bool> isStreamOfTheSource, CancellationToken token)
+	public static async Task<byte[]> ReadStreamAsync(Stream stream)
 	{
-		var readLock = GetReadLock(stream);
-		await readLock.WaitAsync(token).ConfigureAwait(false);
+		var readLock = streamReadLocks.GetValue(stream, static _ => new SemaphoreSlim(1, 1));
+		await readLock.WaitAsync().ConfigureAwait(false);
 		try
 		{
-			if (isStreamOfTheSource())
-			{
-				return null;
-			}
-
 			var position = stream.CanSeek ? stream.Position : 0;
 			try
 			{
@@ -60,7 +47,7 @@ static class MetadataArtworkLoader
 				}
 
 				using var memoryStream = new MemoryStream();
-				await stream.CopyToAsync(memoryStream, token).ConfigureAwait(false);
+				await stream.CopyToAsync(memoryStream).ConfigureAwait(false);
 				return memoryStream.ToArray();
 			}
 			finally
@@ -76,6 +63,10 @@ static class MetadataArtworkLoader
 			readLock.Release();
 		}
 	}
+
+	/// <inheritdoc cref="DownloadAsync(HttpClient, Uri, IEnumerable{KeyValuePair{string, string}}, CancellationToken)"/>
+	public static Task<byte[]> DownloadAsync(Uri uri, IEnumerable<KeyValuePair<string, string>> httpHeaders, CancellationToken token) =>
+		DownloadAsync(singletonHttpClientHolder.Value, uri, httpHeaders, token);
 
 	/// <summary>
 	/// Downloads the artwork with the <see cref="UriMediaSource.HttpHeaders"/> of its source, as the player sends them for <see cref="MediaElement.Source"/>.
@@ -95,11 +86,11 @@ static class MetadataArtworkLoader
 		response.EnsureSuccessStatusCode();
 
 		var data = await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
-		return data.Length > 0 ? data : throw new HttpRequestException($"The response from {uri} has no body.", null, response.StatusCode);
+		return data.Length > 0 ? data : throw new HttpRequestException("The response has no body.", null, response.StatusCode);
 	}
 
 	/// <summary>
-	/// Adds the <see cref="UriMediaSource.HttpHeaders"/> of an artwork source to a request.
+	/// Adds the <see cref="UriMediaSource.HttpHeaders"/> of an artwork source to a request. A header of content, such as Content-Type, is left out.
 	/// </summary>
 	/// <exception cref="InvalidOperationException">A header cannot be sent (its name is empty or not valid).</exception>
 	public static void AddHttpHeaders(HttpRequestMessage request, IEnumerable<KeyValuePair<string, string>> httpHeaders)
@@ -107,10 +98,17 @@ static class MetadataArtworkLoader
 		foreach (var (name, value) in httpHeaders)
 		{
 			// Same message as the Windows player gives for a header of Source that it cannot send
-			if (string.IsNullOrWhiteSpace(name) || !request.Headers.TryAddWithoutValidation(name, value))
+			if (string.IsNullOrWhiteSpace(name) || !(request.Headers.TryAddWithoutValidation(name, value) || IsContentHeader(name, value)))
 			{
 				throw new InvalidOperationException($"Failed to append HTTP header '{name}'. The header name may be empty or contain invalid characters.");
 			}
 		}
+	}
+
+	// A GET has no content to carry such a header, and apps that send one with Source must not lose the artwork for it
+	static bool IsContentHeader(string name, string value)
+	{
+		using var content = new ByteArrayContent([]);
+		return content.Headers.TryAddWithoutValidation(name, value);
 	}
 }

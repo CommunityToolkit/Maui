@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
@@ -9,27 +10,15 @@ namespace CommunityToolkit.Maui.UnitTests.Views;
 public class MediaElementMetadataArtworkLoaderTests : BaseTest
 {
 	static readonly byte[] artwork = [1, 2, 3, 4, 5, 6];
-	static readonly Func<bool> isNotTheSource = static () => false;
 
 	[Fact]
 	public async Task ReadStreamAsyncReadsASeekableStreamFromItsStartAndLeavesItsPosition()
 	{
 		using var stream = new MemoryStream(artwork) { Position = 4 };
 
-		var data = await MetadataArtworkLoader.ReadStreamAsync(stream, isNotTheSource, TestContext.Current.CancellationToken);
+		var data = await MetadataArtworkLoader.ReadStreamAsync(stream);
 
 		data.Should().Equal(artwork);
-		stream.Position.Should().Be(4);
-	}
-
-	[Fact]
-	public async Task ReadStreamAsyncDoesNotReadAStreamThatHasBecomeTheSource()
-	{
-		using var stream = new MemoryStream(artwork) { Position = 4 };
-
-		var data = await MetadataArtworkLoader.ReadStreamAsync(stream, static () => true, TestContext.Current.CancellationToken);
-
-		data.Should().BeNull();
 		stream.Position.Should().Be(4);
 	}
 
@@ -39,7 +28,7 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 		using var inner = new MemoryStream(artwork) { Position = 2 };
 		using var stream = new UnseekableStream(inner);
 
-		var data = await MetadataArtworkLoader.ReadStreamAsync(stream, isNotTheSource, TestContext.Current.CancellationToken);
+		var data = await MetadataArtworkLoader.ReadStreamAsync(stream);
 
 		data.Should().Equal(artwork[2..]);
 	}
@@ -50,10 +39,10 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 		using var stalled = new StalledStream();
 		using var other = new MemoryStream(artwork);
 
-		var stalledRead = MetadataArtworkLoader.ReadStreamAsync(stalled, isNotTheSource, TestContext.Current.CancellationToken);
+		var stalledRead = MetadataArtworkLoader.ReadStreamAsync(stalled);
 		await stalled.ReadStartedTask.WaitAsync(TestContext.Current.CancellationToken);
 
-		var data = await MetadataArtworkLoader.ReadStreamAsync(other, isNotTheSource, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+		var data = await MetadataArtworkLoader.ReadStreamAsync(other).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
 		data.Should().Equal(artwork);
 		stalledRead.IsCompleted.Should().BeFalse();
@@ -62,42 +51,144 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 	}
 
 	[Fact]
-	public async Task WaitForArtworkReadsAsyncWaitsForTheReadOfTheStream()
-	{
-		using var stalled = new StalledStream();
-
-		var stalledRead = MetadataArtworkLoader.ReadStreamAsync(stalled, isNotTheSource, TestContext.Current.CancellationToken);
-		await stalled.ReadStartedTask.WaitAsync(TestContext.Current.CancellationToken);
-		var waitForReads = MetadataArtworkLoader.WaitForArtworkReadsAsync(stalled, TestContext.Current.CancellationToken);
-
-		waitForReads.IsCompleted.Should().BeFalse();
-		stalled.Release();
-		await waitForReads.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-		stalledRead.IsCompletedSuccessfully.Should().BeTrue();
-	}
-
-	[Fact]
 	public async Task ReadStreamAsyncLeavesThePositionOfAStreamThatFails()
 	{
 		using var stream = new FailingReadStream(artwork) { Position = 3 };
 
-		var read = () => MetadataArtworkLoader.ReadStreamAsync(stream, isNotTheSource, TestContext.Current.CancellationToken);
+		var read = () => MetadataArtworkLoader.ReadStreamAsync(stream);
 
 		await read.Should().ThrowAsync<IOException>();
 		stream.Position.Should().Be(3);
 	}
 
-	[Fact]
-	public async Task ReadStreamAsyncCanReadAgainAfterItWasCancelled()
+	// The documented order for the next song: MetadataArtworkSource (which the loaded media reads at once), then Source (which ends that load)
+	[Theory]
+	[InlineData(40_000)]
+	[InlineData(300_000)]
+	public async Task StreamThatCannotSeek_GivesTheWholeImageToTheNextMedia(int length)
 	{
-		using var stream = new MemoryStream(artwork);
-		using var cancelled = new CancellationTokenSource();
-		await cancelled.CancelAsync();
+		// Arrange
+		var image = new byte[length];
+		Random.Shared.NextBytes(image);
+		var source = MediaSource.FromStream(new UnseekableStream(new MemoryStream(image)));
+		using var previousMedia = new CancellationTokenSource();
 
-		var cancelledRead = () => MetadataArtworkLoader.ReadStreamAsync(stream, isNotTheSource, cancelled.Token);
+		// Act
+		var updateOfThePreviousMedia = MetadataArtworkLoader.GetStreamBytesAsync(source, previousMedia.Token);
+		await previousMedia.CancelAsync();
+		var nextMedia = await MetadataArtworkLoader.GetStreamBytesAsync(source, TestContext.Current.CancellationToken);
+		var mediaAfterThat = await MetadataArtworkLoader.GetStreamBytesAsync(source, TestContext.Current.CancellationToken);
 
-		await cancelledRead.Should().ThrowAsync<OperationCanceledException>();
-		(await MetadataArtworkLoader.ReadStreamAsync(stream, isNotTheSource, TestContext.Current.CancellationToken)).Should().Equal(artwork);
+		// Assert
+		nextMedia.Should().Equal(image);
+		mediaAfterThat.Should().Equal(image);
+		_ = await Record.ExceptionAsync(() => updateOfThePreviousMedia);
+	}
+
+	[Fact]
+	public async Task CancelledWait_LeavesTheReadRunningForTheNextLoad()
+	{
+		// Arrange
+		using var stream = new StalledStream();
+		var source = MediaSource.FromStream(stream);
+		using var replacedLoad = new CancellationTokenSource();
+		var replacedWait = MetadataArtworkLoader.GetStreamBytesAsync(source, replacedLoad.Token);
+		await stream.ReadStartedTask.WaitAsync(TestContext.Current.CancellationToken);
+
+		// Act
+		await replacedLoad.CancelAsync();
+		Func<Task> awaitReplacedLoad = () => replacedWait;
+
+		// Assert
+		await awaitReplacedLoad.Should().ThrowAsync<OperationCanceledException>();
+
+		// Act
+		var nextLoad = MetadataArtworkLoader.GetStreamBytesAsync(source, TestContext.Current.CancellationToken);
+		stream.Release();
+
+		// Assert
+		(await nextLoad).Should().Equal(artwork);
+	}
+
+	[Fact]
+	public async Task StreamThatTheAppDisposedAfterTheFirstLoad_StillGivesTheImage()
+	{
+		// Arrange
+		var stream = new MemoryStream(artwork);
+		var source = MediaSource.FromStream(stream);
+		await MetadataArtworkLoader.GetStreamBytesAsync(source, TestContext.Current.CancellationToken);
+		await stream.DisposeAsync();
+
+		// Act
+		var image = await MetadataArtworkLoader.GetStreamBytesAsync(source, TestContext.Current.CancellationToken);
+
+		// Assert
+		image.Should().Equal(artwork);
+	}
+
+	[Fact]
+	public async Task NewSourceAroundAStreamWhoseContentsChanged_GivesTheNewImage()
+	{
+		// Arrange
+		using var stream = new MemoryStream();
+		stream.Write([9, 9]);
+		await MetadataArtworkLoader.GetStreamBytesAsync(MediaSource.FromStream(stream), TestContext.Current.CancellationToken);
+		stream.SetLength(0);
+		stream.Write(artwork);
+
+		// Act
+		var image = await MetadataArtworkLoader.GetStreamBytesAsync(MediaSource.FromStream(stream), TestContext.Current.CancellationToken);
+
+		// Assert
+		image.Should().Equal(artwork);
+	}
+
+	[Fact]
+	public async Task NewStreamOfTheSameSource_GivesTheNewImage()
+	{
+		// Arrange
+		var source = MediaSource.FromStream(new MemoryStream([9, 9]));
+		await MetadataArtworkLoader.GetStreamBytesAsync(source, TestContext.Current.CancellationToken);
+		source.Stream = new MemoryStream(artwork);
+
+		// Act
+		var image = await MetadataArtworkLoader.GetStreamBytesAsync(source, TestContext.Current.CancellationToken);
+
+		// Assert
+		image.Should().Equal(artwork);
+	}
+
+	[Fact]
+	public async Task ReadThatFailed_IsTriedAgainByTheNextLoad()
+	{
+		// Arrange
+		var source = MediaSource.FromStream(new FailingOnceStream(artwork));
+		Func<Task> loadArtwork = () => MetadataArtworkLoader.GetStreamBytesAsync(source, TestContext.Current.CancellationToken);
+
+		// Act & Assert
+		await loadArtwork.Should().ThrowAsync<IOException>();
+
+		// Act
+		var image = await MetadataArtworkLoader.GetStreamBytesAsync(source, TestContext.Current.CancellationToken);
+
+		// Assert
+		image.Should().Equal(artwork);
+	}
+
+	[Fact]
+	public async Task SourcesThatShareAStream_EachGetTheWholeImage()
+	{
+		// Arrange
+		var image = new byte[2_000_000];
+		Random.Shared.NextBytes(image);
+		using var stream = new MemoryStream(image);
+		var sources = Enumerable.Range(0, 32).Select(_ => MediaSource.FromStream(stream)).ToArray();
+
+		// Act
+		var images = await Task.WhenAll(sources.Select(source => MetadataArtworkLoader.GetStreamBytesAsync(source, TestContext.Current.CancellationToken)));
+
+		// Assert
+		images.Should().AllSatisfy(read => read.AsSpan().SequenceEqual(image).Should().BeTrue());
 	}
 
 	[Fact]
@@ -165,6 +256,41 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 		await download.Should().ThrowAsync<HttpRequestException>();
 	}
 
+	[Fact]
+	public async Task DownloadAsyncOfAResponseWithoutABody_KeepsTheUrlOutOfTheException()
+	{
+		// Arrange
+		using var client = new HttpClient(new RecordingHandler(HttpStatusCode.OK, []));
+
+		// Act
+		var download = () => MetadataArtworkLoader.DownloadAsync(client, new Uri("https://www.example.com/art.png?token=SECRET"), new Dictionary<string, string>(), TestContext.Current.CancellationToken);
+
+		// Assert
+		(await download.Should().ThrowAsync<HttpRequestException>()).Which.ToString().Should().NotContain("SECRET").And.NotContain("example.com");
+	}
+
+	[Theory]
+	[InlineData("Content-Type", "en-US")]
+	[InlineData("content-type", "tr-TR")]
+	[InlineData("CONTENT-DISPOSITION", "tr-TR")]
+	[InlineData("Content-Disposition", "az-Latn-AZ")]
+	public async Task DownloadAsyncWithAContentHeader_SendsTheOtherHeaders(string contentHeaderName, string cultureName)
+	{
+		// Arrange
+		CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultureName);
+		var handler = new RecordingHandler(HttpStatusCode.OK, artwork);
+		using var client = new HttpClient(handler);
+		var httpHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer token", [contentHeaderName] = "inline" };
+
+		// Act
+		var data = await MetadataArtworkLoader.DownloadAsync(client, new Uri("https://www.example.com/art.png"), httpHeaders, TestContext.Current.CancellationToken);
+
+		// Assert
+		data.Should().Equal(artwork);
+		handler.Request!.Headers.Should().ContainSingle();
+		handler.Request.Headers.GetValues("Authorization").Should().Equal("Bearer token");
+	}
+
 	[Theory]
 	[InlineData("")]
 	[InlineData(" ")]
@@ -221,6 +347,22 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 			readStartedSource.TrySetResult();
 			await releaseSource.Task.WaitAsync(cancellationToken);
 			await base.CopyToAsync(destination, bufferSize, cancellationToken);
+		}
+	}
+
+	sealed class FailingOnceStream(byte[] data) : MemoryStream(data)
+	{
+		bool hasFailed;
+
+		public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
+		{
+			if (!hasFailed)
+			{
+				hasFailed = true;
+				throw new IOException("The stream cannot be read.");
+			}
+
+			return base.CopyToAsync(destination, bufferSize, cancellationToken);
 		}
 	}
 
