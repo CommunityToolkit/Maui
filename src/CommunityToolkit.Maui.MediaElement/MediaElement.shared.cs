@@ -234,7 +234,10 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// <summary>
 	/// Gets the current <see cref="Position"/> of the media playback.
 	/// </summary>
-	/// <remarks>To change the position, call <see cref="SeekTo(TimeSpan, CancellationToken)"/>.</remarks>
+	/// <remarks>
+	/// <see cref="PositionChanged"/> reports each change, and says how often to expect one.
+	/// To change the position, call <see cref="SeekTo(TimeSpan, CancellationToken)"/>.
+	/// </remarks>
 	public TimeSpan Position => (TimeSpan)GetValue(PositionProperty);
 
 	/// <summary>

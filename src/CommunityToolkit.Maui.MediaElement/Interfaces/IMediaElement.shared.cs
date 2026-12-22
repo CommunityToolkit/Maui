@@ -15,8 +15,12 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	event EventHandler<MediaStateChangedEventArgs> StateChanged;
 
 	/// <summary>
-	/// Occurs when the <see cref="Position"/> changes;
+	/// Occurs when <see cref="Position"/> changes.
 	/// </summary>
+	/// <remarks>
+	/// Usually raised several times a second while the media plays, and when the position jumps (a seek, <see cref="Stop"/>, a new <see cref="Source"/>).
+	/// How often depends on the platform and on <see cref="Speed"/>: use it to show progress, not to measure time.
+	/// </remarks>
 	event EventHandler<MediaPositionChangedEventArgs> PositionChanged;
 
 	/// <summary>
@@ -86,8 +90,9 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	int MediaWidth { get; internal set; }
 
 	/// <summary>
-	/// The current position of the playing media.
+	/// The current position of the playing media, as a time from its start.
 	/// </summary>
+	/// <remarks><see cref="PositionChanged"/> reports each change, and says how often to expect one.</remarks>
 	TimeSpan Position { get; internal set; }
 
 	/// <summary>
