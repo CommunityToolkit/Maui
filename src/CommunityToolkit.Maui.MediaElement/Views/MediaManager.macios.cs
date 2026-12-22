@@ -254,6 +254,9 @@ public partial class MediaManager : IDisposable
 
 	protected virtual partial ValueTask PlatformUpdateSource()
 	{
+		// First, because the Pause() below already reads the artwork of the new media: an artwork that cannot be loaded is logged once
+		metaData?.ForgetResolvedArtwork();
+
 		// AVPlayer keeps its rate when its media is replaced, and would start this source without ShouldAutoPlay. It is paused before Opening is raised,
 		// so that Paused is reported for the previous media
 		if (!MediaElement.ShouldAutoPlay && Player is not null && Player.Rate is not 0)
@@ -316,7 +319,6 @@ public partial class MediaManager : IDisposable
 			PlayerItem = null;
 		}
 
-		metaData.ForgetResolvedArtwork();
 		metaData.SetMetadata(PlayerItem, MediaElement);
 		DestroyPlayerItemStatusObserver();
 

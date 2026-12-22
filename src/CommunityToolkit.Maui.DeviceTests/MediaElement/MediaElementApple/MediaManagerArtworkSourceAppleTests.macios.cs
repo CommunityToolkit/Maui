@@ -788,6 +788,31 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 	}
 
 	[Fact]
+	public async Task AMissingArtworkIsLoggedOnceWhenANewSourceReplacesPlayingMediaWithoutAutoPlay()
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+		mediaElement.ShouldAutoPlay = false;
+		mediaElement.ShouldMute = true;
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			await LoadAsync(mediaElement, handler, ResourceSource(longAudioResource));
+			mediaElement.Play();
+			await WaitUntilAsync(() => mediaElement.CurrentState is MediaElementState.Playing, "The MediaElement did not start playing.");
+
+			// Act
+			mediaElement.MetadataArtworkSource = MediaSource.FromResource("avplayer/does_not_exist.png");
+			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
+			await GetOverlayAsync(handler);
+
+			// Assert
+			Assert.Single(GetArtworkWarnings());
+		});
+	}
+
+	[Fact]
 	public async Task AStreamArtworkThatCouldNotBeReadIsReadAgainForTheNextMedia()
 	{
 		// Arrange
