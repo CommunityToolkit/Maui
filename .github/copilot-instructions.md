@@ -336,6 +336,7 @@ Read and follow our [Pull Request template](https://github.com/CommunityToolkit/
 ## Documentation and Samples in Every Pull Request
 * Every pull request that adds, changes or removes public API or behavior has a docs pull request in [MicrosoftDocs/CommunityToolkit](https://github.com/MicrosoftDocs/CommunityToolkit), under `docs/maui/` (published at https://learn.microsoft.com/dotnet/communitytoolkit/maui/).
 * Open the docs pull request as a **draft** and leave it a draft until the release ships. Link it in the PR template's checklist line ("Documentation created or updated").
+* Never use the null-forgiving operator (`!`) in documentation, except to show what not to do: docs pages, XML docs, the wiki, READMEs and release notes, code samples included. Developers copy our samples. Use the element's name (`SaveButton.IsEnabled = false`), a type pattern (`sender is Button button`) or a null check. When you review a pull request, flag it.
 * Add or update the matching usage in the sample app (`samples/CommunityToolkit.Maui.Sample`) and tests for the change. If either is omitted, the description says why.
 * When reviewing, flag a change to public API or behavior that has no docs pull request link.
 

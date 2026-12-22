@@ -111,6 +111,21 @@ Every PR that changes public API or behavior has a docs PR in [MicrosoftDocs/Com
 * Open the docs PR as a **draft** and leave it a draft until the release that ships the change is out.
 * Link the docs PR in the PR checklist of [the Pull Request template](.github/PULL_REQUEST_TEMPLATE.md).
 * When the API changes again, update the docs PR in the same round.
+* Never use the null-forgiving operator (`!`) in documentation, except to show what not to do. This covers every code sample we publish: docs pages, XML docs, the wiki, READMEs and release notes. Developers copy our samples, and the operator hides a warning instead of handling `null`. Use the element's name, a type pattern or a null check:
+
+```csharp
+// Don't
+((Button)sender!).IsEnabled = false;
+
+// Do - use the name of the element
+SaveButton.IsEnabled = false;
+
+// Do - use a type pattern
+if (sender is Button button)
+{
+    button.IsEnabled = false;
+}
+```
 
 #### Breaking changes and release notes
 
