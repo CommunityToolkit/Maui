@@ -996,20 +996,20 @@ public class PopoverPlacementCalculatorTests
 	}
 
 	[Fact]
-	public void CalculateLayoutOnSide_NoRoomOnThatSide_CoversTheAnchorLikeCalculateLayoutOverTheAnchor()
+	public void CalculateLayoutOnSide_LessThanTheMinimumBodyOnThatSide_KeepsTheSideAndTheArrow()
 	{
 		// Arrange
 		var usableBounds = new Rect(0, 0, 400, 500);
-		var anchorBounds = new Rect(0, 0, 400, 480);
+		var anchorBounds = new Rect(0, 0, 400, 500 - 13 - 30);
 		var contentSize = new Size(200, 100);
 
 		// Act
 		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(PopoverSide.Bottom, anchorBounds, contentSize, usableBounds, presenterArrow, MeasureContentThatNeverWraps(contentSize));
 
 		// Assert
-		var expected = PopoverPlacementCalculator.CalculateLayoutOverTheAnchor(anchorBounds, contentSize, usableBounds, PopoverSide.Bottom);
-		Assert.False(layout.HasArrow);
-		Assert.Equal(expected, layout);
+		Assert.True(layout.HasArrow);
+		Assert.Equal(PopoverSide.Bottom, layout.Side);
+		Assert.Equal(30, layout.Bounds.Height, tolerance);
 	}
 
 	static void AssertStaysInside(PopoverLayout layout, Rect usableBounds)

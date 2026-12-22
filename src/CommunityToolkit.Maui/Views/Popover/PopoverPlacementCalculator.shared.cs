@@ -95,14 +95,12 @@ static class PopoverPlacementCalculator
 		return new Rect(usableBounds.X, usableBounds.Y, usableBounds.Width, Math.Max(0, bottom - usableBounds.Y));
 	}
 
-	// Used while open when the side must not change
+	// Used while open when the side must not change: UIKit keeps an open popover on its side, so the body shrinks instead of covering the anchor
 	public static PopoverLayout CalculateLayoutOnSide(PopoverSide side, Rect anchorBounds, Size contentSize, Rect usableBounds, PopoverArrow arrow, Func<double, Size> measureAtWidth)
 	{
 		var visibleAnchor = GetVisibleAnchor(anchorBounds, usableBounds);
 		var contentSizeOnSide = GetContentSizeOnSide(side, visibleAnchor, contentSize, usableBounds, arrow, measureAtWidth);
-		var layout = CalculateLayoutForContentSize(side, visibleAnchor, contentSizeOnSide, usableBounds, arrow);
-
-		return HasMinimumBodyLength(layout, arrow) ? layout : CalculateLayoutOverTheAnchor(visibleAnchor, contentSize, usableBounds, side);
+		return CalculateLayoutForContentSize(side, visibleAnchor, contentSizeOnSide, usableBounds, arrow);
 	}
 
 	// For a popover that the platform placed. False when no side of it faces the anchor with room for the arrow, for example when it covers the anchor
