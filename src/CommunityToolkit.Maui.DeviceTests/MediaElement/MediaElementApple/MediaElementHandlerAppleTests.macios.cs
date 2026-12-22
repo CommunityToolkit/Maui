@@ -372,6 +372,29 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 	}
 
 	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ChangingShouldAllowPictureInPictureReachesThePlayerViewController(bool shouldAllowPictureInPicture)
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+		mediaElement.ShouldAllowPictureInPicture = !shouldAllowPictureInPicture;
+
+		await HostAsync(mediaElement, handler =>
+		{
+			var controller = handler.Manager?.NativePlayerViewController ?? throw new InvalidOperationException("The handler has no AVPlayerViewController.");
+
+			// Act
+			mediaElement.ShouldAllowPictureInPicture = shouldAllowPictureInPicture;
+
+			// Assert
+			Assert.Equal(shouldAllowPictureInPicture, controller.AllowsPictureInPicturePlayback);
+			return Task.CompletedTask;
+		});
+	}
+
+	[Theory]
 	[InlineData(nameof(MediaElementHandler.MapAspect))]
 	[InlineData(nameof(MediaElementHandler.MapShouldShowPlaybackControls))]
 	[InlineData(nameof(MediaElementHandler.MapSource))]

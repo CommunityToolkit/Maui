@@ -855,6 +855,53 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 		}));
 	}
 
+	// As above, for the picture-in-picture button. Invoking a collapsed button works too, so the test first waits until a user could see it.
+	[Fact]
+	public async Task PictureInPictureButtonChangesFullScreenStateOfTheMediaElementBothWays()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var mediaElement = NewMediaElement(element => element.ShouldShowPlaybackControls = true);
+		var handler = await ConnectAsync(mediaElement);
+		var platformView = await InvokeOnMainThreadAsync(() => handler.MauiView);
+
+		await HostAsync(platformView, window => RunAgainstTheRunnerPageAsync(async (_, _) =>
+		{
+			// Set after the handler connected, which sets the size of an element without a Source to 0
+			((IMediaElement)mediaElement).MediaWidth = 1280;
+			((IMediaElement)mediaElement).MediaHeight = 720;
+			var controls = Assert.IsType<CustomTransportControls>(handler.PlayerElement.TransportControls);
+			await AssertionExtensions.AssertEventually(
+				() => controls.PictureInPictureButton is { Name: "PictureInPictureButton", Visibility: Microsoft.UI.Xaml.Visibility.Visible },
+				5000, 50, "The picture-in-picture button of the template never showed.");
+			List<FullScreenStateChangedEventArgs> changes = [];
+			mediaElement.FullScreenStateChanged += (_, e) => changes.Add(e);
+
+			try
+			{
+				// Act
+				WinMediaAutomation.Invoke(controls.PictureInPictureButton);
+
+				// Assert
+				await AssertionExtensions.AssertEventually(() => mediaElement.FullScreenState is MediaElementScreenState.PictureInPicture, 5000, 50, "Pressing the button did not put the media element in picture-in-picture.");
+				Assert.Equal(MediaElementScreenState.Default, Assert.Single(changes).PreviousState);
+
+				// Act
+				WinMediaAutomation.Invoke(controls.PictureInPictureButton);
+
+				// Assert
+				await AssertionExtensions.AssertEventually(() => mediaElement.FullScreenState is MediaElementScreenState.Default, 5000, 50, "Pressing the button again did not end picture-in-picture.");
+				Assert.Equal(2, changes.Count);
+			}
+			finally
+			{
+				window.AppWindow.SetPresenter(AppWindowPresenterKind.Default);
+				WinMediaReflection.GetField<WinPopup>(platformView, "pictureInPicturePopup").IsOpen = false;
+			}
+		}));
+	}
+
 	// Dispose leaves the handler as the view's handler, so property changes still reach the toolkit's mappers, which must find no manager and do
 	// nothing. After DisconnectHandler, by contrast, MAUI has already cleared view.Handler, so a property change reaches no toolkit code at all.
 	[Fact]

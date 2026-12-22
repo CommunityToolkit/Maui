@@ -1,7 +1,5 @@
-using System.Runtime.CompilerServices;
 using Android.App;
 using Android.Content.PM;
-using Android.Util;
 using Android.Views;
 using AndroidX.AppCompat.App;
 using AndroidX.Core.App;
@@ -14,6 +12,7 @@ using CommunityToolkit.Maui.Core.Views;
 using CommunityToolkit.Maui.DeviceTests.Runners.HeadlessRunner;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Maui.Platform;
 using AView = Android.Views.View;
 using MauiPlatform = Microsoft.Maui.ApplicationModel.Platform;
 
@@ -162,7 +161,6 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			mediaElement.ShouldShowPlaybackControls = true;
 			playerView.UseController = true;
 			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
-			var coordinator = GetCoordinator(platformView);
 			var relativeLayout = GetLayout(platformView);
 			var player = GetPlayerOf(playerView);
 			List<FullScreenStateChangedEventArgs> changes = [];
@@ -172,7 +170,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			await WaitUntilAsync(() => hostActivity.IsInPictureInPictureMode && changes.Count > 0, "Picture-in-picture never started.", videoWaitTimeout);
 			player.PlayWhenReady = true;
 
-			coordinator.Accept(new PictureInPictureModeChangedInfo(false));
+			ReportPictureInPictureMode(hostActivity, isInPictureInPictureMode: false);
 
 			Assert.Equal(2, changes.Count);
 			Assert.Equal(MediaElementScreenState.PictureInPicture, changes[1].PreviousState);
@@ -183,34 +181,98 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		});
 	}
 
-	// Before Android 12 the app enters picture-in-picture itself when the user leaves it (the user-leave hint): only while the video plays full screen
+	// This presses the button a user presses and reads what an app reads, so a handler that doesn't give the view its media element fails here
 	[Fact]
-	public async Task LeavingTheAppDuringFullScreenPlaybackEntersPictureInPictureBeforeAndroid12()
+	public async Task PictureInPictureButtonChangesFullScreenStateOfTheMediaElement()
 	{
+		// Arrange
 		SkipWithoutPictureInPicture();
-		Skip.If(OperatingSystem.IsAndroidVersionAtLeast(31), "Android 12 and later enter picture-in-picture on their own (auto-enter).");
+		SetupProbeBuilder();
 
-		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		await WithMediaElementInPictureInPictureHostAsync(async (hostActivity, mediaElement) =>
 		{
-			var mediaElement = CreateMediaElementWithVideo();
-			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
-			var coordinator = GetCoordinator(platformView);
 			List<FullScreenStateChangedEventArgs> changes = [];
-			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
-			GetFullscreenButton(playerView).PerformClick();
+			mediaElement.FullScreenStateChanged += (_, e) => changes.Add(e);
+			var pictureInPictureButton = GetPictureInPictureButton(GetPlayerView(mediaElement));
 
-			SetCurrentState(mediaElement, MediaElementState.Paused);
-			coordinator.Run();
-			Assert.False(IsPictureInPictureStarting(platformView));
+			// Act
+			mediaElement.ShouldAllowPictureInPicture = false;
 
+			// Assert
+			Assert.Equal(ViewStates.Gone, pictureInPictureButton.Visibility);
+
+			// Act
+			mediaElement.ShouldAllowPictureInPicture = true;
+
+			// Assert
+			Assert.Equal(ViewStates.Visible, pictureInPictureButton.Visibility);
+
+			// Act
+			pictureInPictureButton.PerformClick();
+
+			// Assert
+			await WaitUntilAsync(() => mediaElement.FullScreenState is MediaElementScreenState.PictureInPicture, "The button never put the media element in picture-in-picture.", videoWaitTimeout);
+			Assert.True(hostActivity.IsInPictureInPictureMode);
+			var started = Assert.Single(changes);
+			Assert.Equal(MediaElementScreenState.Default, started.PreviousState);
+		});
+	}
+
+	// Only a real Home press shows Android 12's automatic start: the settings of an activity can't be read back. Before Android 12 the same press
+	// reaches the toolkit through the user-leave hint.
+	[Fact]
+	public async Task HomeDuringFullScreenPlaybackEntersPictureInPicture()
+	{
+		// Arrange
+		SkipWithoutPictureInPicture();
+		SkipWithoutAHomeButton();
+		SetupProbeBuilder();
+
+		await WithMediaElementInPictureInPictureHostAsync(async (hostActivity, mediaElement) =>
+		{
+			GetFullscreenButton(GetPlayerView(mediaElement)).PerformClick();
 			SetCurrentState(mediaElement, MediaElementState.Playing);
-			coordinator.Run();
 
-			await WaitUntilAsync(() => hostActivity.IsInPictureInPictureMode && changes.Count > 1, "Leaving the app never started picture-in-picture.", videoWaitTimeout);
-			Assert.Equal(2, changes.Count);
-			Assert.Equal(MediaElementScreenState.FullScreen, changes[1].PreviousState);
-			Assert.Equal(MediaElementScreenState.PictureInPicture, changes[1].NewState);
-			Assert.False(playerView.UseController);
+			// Act
+			await PressHomeAsync();
+
+			// Assert
+			await WaitUntilAsync(() => mediaElement.FullScreenState is MediaElementScreenState.PictureInPicture, "Home never started picture-in-picture.", videoWaitTimeout);
+			Assert.True(hostActivity.IsInPictureInPictureMode);
+		});
+	}
+
+	[Theory]
+	[InlineData(true, MediaElementState.Paused)]
+	[InlineData(false, MediaElementState.Playing)]
+	public async Task HomeLeavesAPausedOrInlineVideoWhereItIs(bool isFullScreen, MediaElementState stateWhenHomeIsPressed)
+	{
+		// Arrange
+		SkipWithoutPictureInPicture();
+		SkipWithoutAHomeButton();
+		SetupProbeBuilder();
+
+		await WithMediaElementInPictureInPictureHostAsync(async (hostActivity, mediaElement) =>
+		{
+			// The automatic start is on first, so that this also covers turning it off again
+			var fullScreenButton = GetFullscreenButton(GetPlayerView(mediaElement));
+			fullScreenButton.PerformClick();
+			SetCurrentState(mediaElement, MediaElementState.Playing);
+			if (!isFullScreen)
+			{
+				fullScreenButton.PerformClick();
+			}
+
+			SetCurrentState(mediaElement, stateWhenHomeIsPressed);
+			var fullScreenStateBeforeHome = mediaElement.FullScreenState;
+
+			// Act
+			await PressHomeAsync();
+
+			// Assert
+			await WaitUntilAsync(() => !IsStarted(hostActivity), "Home never sent the app to the background.", videoWaitTimeout);
+			Assert.False(hostActivity.IsInPictureInPictureMode);
+			Assert.Equal(fullScreenStateBeforeHome, mediaElement.FullScreenState);
 		});
 	}
 
@@ -218,25 +280,145 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 	[Fact]
 	public async Task NextVideoOfAnotherShapeDuringPictureInPictureUpdatesTheAspectRatio()
 	{
+		// Arrange
 		SkipWithoutPictureInPicture();
 
 		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
 		{
 			var mediaElement = CreateMediaElementWithVideo();
 			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
-			var coordinator = GetCoordinator(platformView);
 			List<FullScreenStateChangedEventArgs> changes = [];
 			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
+			var window = GetDecorView(hostActivity);
 
 			GetPictureInPictureButton(playerView).PerformClick();
 			await WaitUntilAsync(() => hostActivity.IsInPictureInPictureMode && changes.Count > 0, "Picture-in-picture never started.", videoWaitTimeout);
-			Assert.Equal(1.778, GetAppliedAspectRatio(coordinator).DoubleValue(), 3);
+			await WaitUntilAsync(() => IsShaped(window, videoWidth, videoHeight), "The window never took the shape of the video.", videoWaitTimeout);
+			hostActivity.AppliedPictureInPictureParams.Clear();
 
+			// Act
 			((IMediaElement)mediaElement).MediaWidth = videoHeight;
 			((IMediaElement)mediaElement).MediaHeight = videoWidth;
 
-			Assert.Equal(0.563, GetAppliedAspectRatio(coordinator).DoubleValue(), 3);
+			// Assert
+			await WaitUntilAsync(() => IsShaped(window, videoHeight, videoWidth), "The window never took the shape of the next video.", videoWaitTimeout);
 			Assert.Single(changes);
+
+			// A shape sent between the two changes would be one that neither video has
+			Assert.Single(hostActivity.AppliedPictureInPictureParams);
+		});
+	}
+
+	[Fact]
+	public async Task PictureInPictureTurnedOffFromTheStartNeverTouchesTheActivity()
+	{
+		// Arrange
+		SkipWithoutPictureInPicture();
+
+		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		{
+			var mediaElement = CreateMediaElementWithVideo();
+			mediaElement.ShouldAllowPictureInPicture = false;
+
+			// Act
+			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
+			SetCurrentState(mediaElement, MediaElementState.Playing);
+			GetFullscreenButton(playerView).PerformClick();
+			GetFullscreenButton(playerView).PerformClick();
+
+			// Assert
+			Assert.Empty(hostActivity.AppliedPictureInPictureParams);
+			Assert.Equal(ViewStates.Gone, GetPictureInPictureButton(playerView).Visibility);
+
+			await Task.CompletedTask;
+		});
+	}
+
+	// Android 12 and later report an automatic start only after its animation: the video can buffer, or the app can pause it, in between
+	[Fact]
+	public async Task FullScreenVideoThatPausesBeforeAndroidReportsTheAutomaticStart_ReportsPictureInPicture()
+	{
+		// Arrange
+		SkipWithoutPictureInPicture();
+
+		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		{
+			var mediaElement = CreateMediaElementWithVideo();
+			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
+			SetCurrentState(mediaElement, MediaElementState.Playing);
+			GetFullscreenButton(playerView).PerformClick();
+			List<FullScreenStateChangedEventArgs> changes = [];
+			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
+
+			// Act
+			SetCurrentState(mediaElement, MediaElementState.Paused);
+			ReportPictureInPictureMode(hostActivity, isInPictureInPictureMode: true);
+
+			// Assert
+			var started = Assert.Single(changes);
+			Assert.Equal(MediaElementScreenState.FullScreen, started.PreviousState);
+			Assert.Equal(MediaElementScreenState.PictureInPicture, started.NewState);
+
+			await Task.CompletedTask;
+		});
+	}
+
+	[Fact]
+	public async Task PictureInPictureThatTheAppStartedItself_LeavesAMediaElementOnThePageAlone()
+	{
+		// Arrange
+		SkipWithoutPictureInPicture();
+
+		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		{
+			var mediaElement = CreateMediaElementWithVideo();
+			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
+			SetCurrentState(mediaElement, MediaElementState.Playing);
+			List<FullScreenStateChangedEventArgs> changes = [];
+			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
+
+			// Act
+			ReportPictureInPictureMode(hostActivity, isInPictureInPictureMode: true);
+			ReportPictureInPictureMode(hostActivity, isInPictureInPictureMode: false);
+
+			// Assert
+			Assert.Empty(changes);
+			Assert.Equal(platformView.Handle, ParentHandle(GetLayout(platformView)));
+
+			await Task.CompletedTask;
+		});
+	}
+
+	[Fact]
+	public async Task AutomaticStartWithTwoPlayingVideos_GoesToTheOneThatIsFullScreen()
+	{
+		// Arrange
+		SkipWithoutPictureInPicture();
+
+		await WithPictureInPictureHostAsync(async (hostActivity, fullScreenView, fullScreenPlayerView) =>
+		{
+			using var otherView = CreateMauiMediaElementWithAPlayer(hostActivity, out _);
+			hostActivity.AddContentView(otherView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+			await WaitUntilAsync(() => otherView.IsAttachedToWindow, "The picture-in-picture activity never showed the second view.");
+			var fullScreenMediaElement = CreateMediaElementWithVideo();
+			var otherMediaElement = CreateMediaElementWithVideo();
+			fullScreenView.ConnectMediaElement(fullScreenMediaElement, NullLogger.Instance);
+			otherView.ConnectMediaElement(otherMediaElement, NullLogger.Instance);
+			SetCurrentState(fullScreenMediaElement, MediaElementState.Playing);
+			GetFullscreenButton(fullScreenPlayerView).PerformClick();
+			List<FullScreenStateChangedEventArgs> fullScreenViewChanges = [];
+			List<FullScreenStateChangedEventArgs> otherViewChanges = [];
+			fullScreenView.FullScreenStateChanged += (_, e) => fullScreenViewChanges.Add(e);
+			otherView.FullScreenStateChanged += (_, e) => otherViewChanges.Add(e);
+
+			// Act
+			SetCurrentState(otherMediaElement, MediaElementState.Playing);
+			SetCurrentState(otherMediaElement, MediaElementState.Paused);
+			ReportPictureInPictureMode(hostActivity, isInPictureInPictureMode: true);
+
+			// Assert
+			Assert.Equal(MediaElementScreenState.PictureInPicture, Assert.Single(fullScreenViewChanges).NewState);
+			Assert.Empty(otherViewChanges);
 		});
 	}
 
@@ -285,8 +467,12 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		{
 			var mediaElement = CreateMediaElementWithVideo();
 			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
+			var hasPictureInPictureStarted = false;
+			platformView.FullScreenStateChanged += (_, e) => hasPictureInPictureStarted |= e.NewState is MediaElementScreenState.PictureInPicture;
 			GetPictureInPictureButton(playerView).PerformClick();
-			await WaitUntilAsync(() => hostActivity.IsInPictureInPictureMode, "Picture-in-picture never started.", videoWaitTimeout);
+
+			// Not IsInPictureInPictureMode: Android sets it before the start, and finishing the activity then ends picture-in-picture before it shows
+			await WaitUntilAsync(() => hasPictureInPictureStarted, "Picture-in-picture never started.", videoWaitTimeout);
 
 			platformView.DisconnectMediaElement();
 			((ViewGroup?)platformView.Parent)?.RemoveView(platformView);
@@ -482,7 +668,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			}
 			finally
 			{
-				await hostActivity.FinishAndWaitAsync(waitTimeout);
+				await hostActivity.FinishAndWaitAsync(videoWaitTimeout);
 			}
 		});
 	}
@@ -493,38 +679,6 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 	public async Task NoAspectRatioWithoutAVideo(int mediaWidth, int mediaHeight)
 	{
 		await InvokeOnMainThreadAsync(() => Assert.Null(PictureInPictureCoordinator.CreateAspectRatio(mediaWidth, mediaHeight)));
-	}
-
-	// Android 12 and later start picture-in-picture on their own when the user leaves the app: only while the video plays full screen
-	[Fact]
-	public async Task AutoEnterIsOnOnlyWhileTheVideoPlaysFullScreen()
-	{
-		SkipWithoutPictureInPicture();
-		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(31), "Before Android 12 the user-leave hint enters picture-in-picture (LeavingTheAppDuringFullScreenPlaybackEntersPictureInPictureBeforeAndroid12).");
-
-		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
-		{
-			var mediaElement = CreateMediaElementWithVideo();
-			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
-			var coordinator = GetCoordinator(platformView);
-
-			SetCurrentState(mediaElement, MediaElementState.Playing);
-			Assert.False(IsAutoEnterApplied(coordinator));
-
-			GetFullscreenButton(playerView).PerformClick();
-			Assert.True(IsAutoEnterApplied(coordinator));
-
-			SetCurrentState(mediaElement, MediaElementState.Paused);
-			Assert.False(IsAutoEnterApplied(coordinator));
-
-			SetCurrentState(mediaElement, MediaElementState.Playing);
-			Assert.True(IsAutoEnterApplied(coordinator));
-
-			GetFullscreenButton(playerView).PerformClick();
-			Assert.False(IsAutoEnterApplied(coordinator));
-
-			await Task.CompletedTask;
-		});
 	}
 
 	static MediaElement CreateMediaElementWithVideo()
@@ -541,7 +695,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 	static void SkipWithoutPictureInPicture() =>
 		Skip.IfNot(HasPictureInPicture(), "The device has no picture-in-picture (FEATURE_PICTURE_IN_PICTURE).");
 
-	async Task WithPictureInPictureHostAsync(Func<PictureInPictureHostActivity, MauiMediaElement, PlayerView, Task> test)
+	async Task WithPictureInPictureHostAsync(Func<PictureInPictureHostActivity, MauiMediaElement, PlayerView, Task> runTest)
 	{
 		await InvokeOnMainThreadAsync(async () =>
 		{
@@ -551,7 +705,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			{
 				hostActivity.SetContentView(platformView);
 				await WaitUntilAsync(() => platformView.IsAttachedToWindow, "The picture-in-picture activity never showed the view.");
-				await test(hostActivity, platformView, playerView);
+				await runTest(hostActivity, platformView, playerView);
 			}
 			finally
 			{
@@ -561,28 +715,42 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		});
 	}
 
-	static PictureInPictureCoordinator GetCoordinator(MauiMediaElement platformView) =>
-		GetPictureInPictureCoordinatorField(platformView) ?? throw new InvalidOperationException("The view has no picture-in-picture coordinator.");
+	// Through the handler and in an activity that declares picture-in-picture, as in an app
+	async Task WithMediaElementInPictureInPictureHostAsync(Func<PictureInPictureHostActivity, MediaElement, Task> runTest)
+	{
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var hostActivity = await PictureInPictureHostActivity.StartAsync(GetRunnerActivity(), videoWaitTimeout);
+			var mediaElement = CreateMediaElementWithVideo();
+			try
+			{
+				var platformView = mediaElement.ToPlatform(new MauiContext(ApplicationServices, hostActivity));
+				hostActivity.SetContentView(platformView);
+				await WaitUntilAsync(() => platformView.IsAttachedToWindow, "The picture-in-picture activity never showed the view.");
+				await runTest(hostActivity, mediaElement);
+			}
+			finally
+			{
+				mediaElement.Handler?.DisconnectHandler();
+				await hostActivity.FinishAndWaitAsync(videoWaitTimeout);
+			}
+		});
+	}
 
-	static bool IsAutoEnterApplied(PictureInPictureCoordinator coordinator) => GetIsAutoEnterAppliedField(coordinator);
+	static void ReportPictureInPictureMode(PictureInPictureHostActivity hostActivity, bool isInPictureInPictureMode) =>
+		hostActivity.OnPictureInPictureModeChanged(isInPictureInPictureMode, hostActivity.Resources?.Configuration ?? throw new InvalidOperationException("Configuration cannot be null"));
 
-	static bool IsPictureInPictureStarting(MauiMediaElement platformView) => GetIsPictureInPictureStartingField(platformView);
+	static void SkipWithoutAHomeButton() =>
+		Skip.If(MauiTestInstrumentation.Current is null, "Pressing Home needs the shell of an instrumentation, which the visual runner doesn't have.");
 
-	static Rational GetAppliedAspectRatio(PictureInPictureCoordinator coordinator) =>
-		GetAppliedAspectRatioField(coordinator) ?? throw new InvalidOperationException("The coordinator has applied no aspect ratio.");
+	static Task PressHomeAsync() => Task.Run(() => AndroidRuntimePermissions.RunShellCommand("input keyevent KEYCODE_HOME"));
 
-	// UnsafeAccessor, not reflection over a field name passed in: NativeAOT keeps only the fields that it can see a test read
-	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "pictureInPictureCoordinator")]
-	static extern ref PictureInPictureCoordinator? GetPictureInPictureCoordinatorField(MauiMediaElement platformView);
+	static bool IsStarted(AppCompatActivity activity) =>
+		activity.Lifecycle.CurrentState.IsAtLeast(Lifecycle.State.Started ?? throw new InvalidOperationException("Lifecycle.State.Started cannot be null"));
 
-	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "isPictureInPictureStarting")]
-	static extern ref bool GetIsPictureInPictureStartingField(MauiMediaElement platformView);
-
-	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "isAutoEnterApplied")]
-	static extern ref bool GetIsAutoEnterAppliedField(PictureInPictureCoordinator coordinator);
-
-	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "appliedAspectRatio")]
-	static extern ref Rational? GetAppliedAspectRatioField(PictureInPictureCoordinator coordinator);
+	// The window's size is whole pixels, so its shape is close to the video's, not equal
+	static bool IsShaped(AView window, int width, int height) =>
+		window.Height > 0 && Math.Abs((double)window.Width / window.Height - (double)width / height) < 0.05;
 
 	static AView GetLayout(MauiMediaElement platformView) =>
 		platformView.GetChildAt(0) ?? throw new InvalidOperationException("The view has no layout.");
@@ -626,7 +794,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		var basicControls = playerView.FindViewById<ViewGroup>(GetId(playerView, "exo_basic_controls")) ?? throw new InvalidOperationException("The PlayerView has no basic controls.");
 		var fullScreenButton = GetFullscreenButton(playerView);
 		var index = basicControls.IndexOfChild(fullScreenButton) - 1;
-		return index >= 0 && basicControls.GetChildAt(index) is Android.Widget.ImageButton button && button.ContentDescription == "Picture-in-picture"
+		return index >= 0 && basicControls.GetChildAt(index) is Android.Widget.ImageButton button && button.ContentDescription == button.Context?.GetString(Microsoft.Maui.Controls.Resource.String.ctk_mediaelement_picture_in_picture)
 			? button
 			: throw new InvalidOperationException("The PlayerView has no picture-in-picture button before its full-screen button.");
 	}

@@ -10,15 +10,14 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 // The runner's activity doesn't declare SupportsPictureInPicture, and its attribute is generated, so the picture-in-picture tests show their
 // view in this AndroidX activity, which declares it like an app's MainActivity does (issue #3556).
-// It runs in its own task, as an app's MainActivity is the root of its task. In the runner's task, picture-in-picture moves it to a new task,
-// and when Android's window shell loses track of that move ("PipTransition did not find a PiP change", seen on the API 36.1 and 37 emulators)
-// it removes the task the request came from: the runner's, so every later test has no activity to show its views in.
+// It runs in its own task, as an app's MainActivity is the root of its task. When a picture-in-picture start fails late, Android's window shell
+// removes the task the request came from ("PipTransition did not find a PiP change"): in the runner's task, every later test would have no
+// activity to show its views in.
 [Activity(
 	Name = "com.communitytoolkit.maui.devicetests.mediaelement.PictureInPictureHostActivity",
 	Exported = false,
 	Theme = "@style/Maui.MainTheme.NoActionBar",
 	SupportsPictureInPicture = true,
-	LaunchMode = LaunchMode.SingleTop,
 	TaskAffinity = "com.communitytoolkit.maui.devicetests.pictureinpicture",
 	ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize)]
 public sealed class PictureInPictureHostActivity : AppCompatActivity
@@ -30,6 +29,7 @@ public sealed class PictureInPictureHostActivity : AppCompatActivity
 	readonly TaskCompletionSource destroyedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 	AppCompatActivity? runnerActivity;
+	bool isLaunchCompleted;
 
 	public PictureInPictureHostActivity()
 	{
@@ -42,6 +42,9 @@ public sealed class PictureInPictureHostActivity : AppCompatActivity
 
 	public Task DestroyedTask => destroyedSource.Task;
 
+	/// <summary>The settings the toolkit gave Android, in order. Android has no call that reads them back.</summary>
+	public List<PictureInPictureParams> AppliedPictureInPictureParams { get; } = [];
+
 	/// <summary>Starts the activity in a task in front of <paramref name="runnerActivity"/>'s and waits until it is resumed. Call on the UI thread.</summary>
 	public static async Task<PictureInPictureHostActivity> StartAsync(AppCompatActivity runnerActivity, int timeout)
 	{
@@ -49,8 +52,9 @@ public sealed class PictureInPictureHostActivity : AppCompatActivity
 		var resumedSource = new TaskCompletionSource<PictureInPictureHostActivity>(TaskCreationOptions.RunContinuationsAsynchronously);
 		launches.Add(launchId, resumedSource);
 
-		// Started from the runner's activity, the new task returns to the runner's when it ends
-		runnerActivity.StartActivity(new Intent(runnerActivity, typeof(PictureInPictureHostActivity)).AddFlags(ActivityFlags.NewTask).PutExtra(launchIdExtra, launchId));
+		// Started from the runner's activity, the new task returns to the runner's when it ends. MultipleTask: with NewTask alone, Android hands the
+		// start to an activity that a start that timed out left behind.
+		runnerActivity.StartActivity(new Intent(runnerActivity, typeof(PictureInPictureHostActivity)).AddFlags(ActivityFlags.NewTask | ActivityFlags.MultipleTask).PutExtra(launchIdExtra, launchId));
 		try
 		{
 			var hostActivity = await resumedSource.Task.WaitAsync(TimeSpan.FromMilliseconds(timeout));
@@ -60,10 +64,6 @@ public sealed class PictureInPictureHostActivity : AppCompatActivity
 		finally
 		{
 			launches.Remove(launchId);
-
-			// As in MediaElementHostActivity: the test app's OnCreate lifecycle event made this activity the context that every later test
-			// builds its views with, and it must stay the runner's activity, which outlives this one
-			AndroidHostContext.Restore(runnerActivity);
 		}
 	}
 
@@ -79,10 +79,22 @@ public sealed class PictureInPictureHostActivity : AppCompatActivity
 
 		if (runnerActivity is AppCompatActivity runner)
 		{
-			// Fails here, not in every later test, when the runner's activity isn't shown any more
+			// After a test pressed Home, the launcher is in front, not the runner's task. Android 10 and 11 ignore the request to change that,
+			// without an error, for 5 seconds after Home, so it's repeated. Fails here, not in every later test, when the runner's activity
+			// isn't shown any more.
 			await AssertHelpers.AssertEventually(
-				() => runner.Lifecycle.CurrentState.IsAtLeast(Lifecycle.State.Resumed ?? throw new InvalidOperationException("Lifecycle.State.Resumed cannot be null")),
+				() =>
+				{
+					var isRunnerInFront = runner.Lifecycle.CurrentState.IsAtLeast(Lifecycle.State.Resumed ?? throw new InvalidOperationException("Lifecycle.State.Resumed cannot be null"));
+					if (!isRunnerInFront)
+					{
+						GetTask(runner).MoveToFront();
+					}
+
+					return isRunnerInFront;
+				},
 				timeout,
+				interval: 500,
 				message: "The runner's activity never came back to the front.");
 
 			// The runner's activity resumed while this one was in picture-in-picture, so Android doesn't resume it again now, and
@@ -92,13 +104,36 @@ public sealed class PictureInPictureHostActivity : AppCompatActivity
 		}
 	}
 
+	public override void SetPictureInPictureParams(PictureInPictureParams @params)
+	{
+		base.SetPictureInPictureParams(@params);
+		AppliedPictureInPictureParams.Add(@params);
+	}
+
+	protected override void OnCreate(Bundle? savedInstanceState)
+	{
+		var contextBeforeCreate = MauiProgramDefaults.DefaultContext;
+		base.OnCreate(savedInstanceState);
+
+		// As in MediaElementHostActivity: the test app's OnCreate lifecycle event made this activity the context that every later test builds its
+		// views with, and it must stay the runner's activity, which outlives this one. Restored here, so that an activity created after its start
+		// timed out restores it too.
+		AndroidHostContext.Restore(contextBeforeCreate);
+	}
+
 	protected override void OnResume()
 	{
 		base.OnResume();
 
 		if (Intent?.GetStringExtra(launchIdExtra) is string launchId && launches.TryGetValue(launchId, out var resumedSource))
 		{
+			isLaunchCompleted = true;
 			resumedSource.TrySetResult(this);
+		}
+		else if (!isLaunchCompleted)
+		{
+			// Its StartAsync timed out, so no test finishes it: it must not stay in front of the runner
+			Finish();
 		}
 	}
 
@@ -107,4 +142,13 @@ public sealed class PictureInPictureHostActivity : AppCompatActivity
 		base.OnDestroy();
 		destroyedSource.TrySetResult();
 	}
+
+	static ActivityManager.AppTask GetTask(Activity activity)
+	{
+		var activityManager = activity.GetSystemService(ActivityService) as ActivityManager ?? throw new InvalidOperationException("ActivityManager cannot be null");
+		return activityManager.AppTasks?.FirstOrDefault(task => GetTaskId(task) == activity.TaskId) ?? throw new InvalidOperationException("The task of the activity is gone.");
+	}
+
+	static int? GetTaskId(ActivityManager.AppTask task) =>
+		OperatingSystem.IsAndroidVersionAtLeast(29) ? task.TaskInfo?.TaskId : task.TaskInfo?.Id;
 }

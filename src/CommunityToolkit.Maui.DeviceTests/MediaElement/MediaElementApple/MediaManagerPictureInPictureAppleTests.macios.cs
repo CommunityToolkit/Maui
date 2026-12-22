@@ -7,8 +7,8 @@ using Foundation;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-// The tests call the delegate's callbacks in the order AVKit calls them on an iPad and on Mac Catalyst (issue #3556), so they run on any
-// simulator: an iPhone simulator has no picture-in-picture (IsPictureInPictureSupported is false) and AVKit would never call them there.
+// The tests call the delegate's callbacks themselves, so they run on any simulator: an iPhone simulator has no picture-in-picture
+// (IsPictureInPictureSupported is false) and AVKit would never call them there.
 [Category(TestCategory.MediaElementApple)]
 [Collection(TestCollections.DisableParallelization)]
 public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
@@ -91,6 +91,43 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	[Fact]
+	public async Task FullScreenThatBeginsDuringPictureInPictureIsReportedOncePictureInPictureHasStopped()
+	{
+		// Arrange
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var mediaElement = CreateMediaElement();
+			using var manager = CreateManager(mediaElement);
+			var (_, controller) = manager.CreatePlatformView();
+			var playerViewControllerDelegate = Assert.IsType<PlayerViewControllerDelegate>(controller.Delegate);
+			using var coordinator = new AppleFakeTransitionCoordinator();
+			playerViewControllerDelegate.WillStartPictureInPicture(controller);
+			playerViewControllerDelegate.DidStartPictureInPicture(controller);
+			List<FullScreenStateChangedEventArgs> changes = [];
+			mediaElement.FullScreenStateChanged += (_, e) => changes.Add(e);
+
+			// Act
+			playerViewControllerDelegate.WillBeginFullScreenPresentation(controller, coordinator);
+			coordinator.End(cancelled: false);
+
+			// Assert
+			Assert.Equal(MediaElementScreenState.PictureInPicture, mediaElement.FullScreenState);
+			Assert.Empty(changes);
+
+			// Act
+			playerViewControllerDelegate.DidStopPictureInPicture(controller);
+
+			// Assert
+			Assert.Equal(MediaElementScreenState.FullScreen, mediaElement.FullScreenState);
+			var stopped = Assert.Single(changes);
+			Assert.Equal(MediaElementScreenState.PictureInPicture, stopped.PreviousState);
+			Assert.Equal(MediaElementScreenState.FullScreen, stopped.NewState);
+		});
+	}
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
@@ -136,7 +173,6 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	// Mac Catalyst raises DidStop twice when the user closes the picture-in-picture window
 	[Fact]
 	public async Task RepeatedDidStopRaisesNothingMore()
 	{
@@ -185,8 +221,8 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	// AVKit ends picture-in-picture at once when AllowsPictureInPicturePlayback turns false while it shows, and the setting must not end one that
-	// already shows: it reaches AVKit once picture-in-picture has stopped
+	// Turning AllowsPictureInPicturePlayback off could end a picture-in-picture that already shows, and the setting must not: it reaches AVKit once
+	// picture-in-picture has stopped
 	[Fact]
 	public async Task TurningShouldAllowPictureInPictureOffDuringPictureInPictureWaitsUntilItHasStopped()
 	{
@@ -215,10 +251,12 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 	}
 
 	// A page popped during picture-in-picture disconnects its handler before AVKit stops picture-in-picture: the late callbacks of the released
-	// delegate must change nothing, because the disconnect already reported Default
+	// delegate must change nothing, because the disconnect already reported Default. The video starts full screen because a delegate that
+	// still listened would then report FullScreen: another Default would change nothing and the test couldn't fail
 	[Fact]
 	public async Task DidStopAfterTheManagerWasDisposedChangesNothing()
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -227,15 +265,20 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 			using var manager = CreateManager(mediaElement);
 			var (_, controller) = manager.CreatePlatformView();
 			var playerViewControllerDelegate = Assert.IsType<PlayerViewControllerDelegate>(controller.Delegate);
+			using var coordinator = new AppleFakeTransitionCoordinator();
+			playerViewControllerDelegate.WillBeginFullScreenPresentation(controller, coordinator);
+			coordinator.End(cancelled: false);
 			playerViewControllerDelegate.WillStartPictureInPicture(controller);
 			playerViewControllerDelegate.DidStartPictureInPicture(controller);
 			((IMediaElement)mediaElement).ReportFullScreenState(MediaElementScreenState.Default);
-
 			manager.Dispose();
 			List<FullScreenStateChangedEventArgs> changes = [];
 			mediaElement.FullScreenStateChanged += (_, e) => changes.Add(e);
+
+			// Act
 			var failure = Record.Exception(() => playerViewControllerDelegate.DidStopPictureInPicture(controller));
 
+			// Assert
 			Assert.Null(failure);
 			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
 			Assert.Empty(changes);
