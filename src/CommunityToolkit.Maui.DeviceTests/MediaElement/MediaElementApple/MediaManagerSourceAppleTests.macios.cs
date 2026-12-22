@@ -878,7 +878,7 @@ public class MediaManagerSourceAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	// MediaFailed resets Duration before it raises the event, so the exception of the Duration handler must not stop the report of the failure. The
+	// The update resets Duration before it reports the failure, so the exception of the Duration handler must not stop that report. The
 	// Duration of the next source shows that the set whose handler threw has ended: MAUI applies no later change of a property whose setting threw.
 	[Fact]
 	public async Task ExceptionOfADurationHandlerWhileAFailedSourceResetsTheDurationIsReportedAfterTheFailure()

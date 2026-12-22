@@ -227,12 +227,8 @@ public class MediaManagerPositionAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	// The observer still owes its calls for the end of the playback: one that ran after the media was taken away would reset the values by itself
-	static async Task WaitUntilThePlayerRestsAsync(AVPlayer player)
-	{
-		await WaitUntilAsync(() => player.TimeControlStatus is AVPlayerTimeControlStatus.Paused, () => $"The player did not come to rest: {player.TimeControlStatus}.");
-		await Task.Delay(TimeSpan.FromMilliseconds(500));
-	}
+	static Task WaitUntilThePlayerRestsAsync(AVPlayer player) =>
+		WaitUntilAsync(() => player.TimeControlStatus is AVPlayerTimeControlStatus.Paused, () => $"The player did not come to rest: {player.TimeControlStatus}.");
 
 	static AVPlayer? GetPositionObserverPlayer(MediaManager manager)
 	{
