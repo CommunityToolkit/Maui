@@ -256,6 +256,52 @@ public partial class MauiMediaElementWindowsTests
 		});
 	}
 
+	// In a playlist, the Play() of the next source is repeated once that source has opened, which must not start a video the user closed meanwhile.
+	// Only the request is read, because CI's Windows runners play no video in a window: PauseAfterPlayOfALoadingSourceKeepsItPaused shows its effect.
+	[Fact]
+	public async Task CloseButtonDuringPictureInPictureWithdrawsThePlayRequest()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var mediaElement = NewMediaElement(element => element.ShouldShowPlaybackControls = true);
+		var handler = await ConnectAsync(mediaElement);
+		var platformView = await InvokeOnMainThreadAsync(() => handler.MauiView);
+		var manager = handler.Manager!;
+		bool IsPlayRequested() => WinMediaReflection.GetField<bool>(manager, "isPlayRequested");
+
+		await HostAsync(platformView, window => RunAgainstTheRunnerPageAsync(async (_, _) =>
+		{
+			// Set after the handler connected, which sets the size of an element without a Source to 0
+			((IMediaElement)mediaElement).MediaWidth = 1280;
+			((IMediaElement)mediaElement).MediaHeight = 720;
+			var controls = Assert.IsType<CustomTransportControls>(handler.PlayerElement.TransportControls);
+			await AssertionExtensions.AssertEventually(
+				() => controls.PictureInPictureButton is { Name: "PictureInPictureButton", Visibility: Visibility.Visible },
+				5000, 50, "The picture-in-picture button of the template never showed.");
+
+			try
+			{
+				WinMediaAutomation.Invoke(controls.PictureInPictureButton);
+				await AssertionExtensions.AssertEventually(() => mediaElement.FullScreenState is MediaElementScreenState.PictureInPicture, 5000, 50, "Pressing the button did not put the media element in picture-in-picture.");
+				mediaElement.Play();
+				Assert.True(IsPlayRequested());
+
+				// Act
+				PostMessage(Microsoft.UI.Win32Interop.GetWindowFromWindowId(window.AppWindow.Id), closeMessage, 0, 0);
+
+				// Assert
+				await AssertionExtensions.AssertEventually(() => mediaElement.FullScreenState is MediaElementScreenState.Default, 5000, 50, "The close button did not leave picture-in-picture.");
+				Assert.False(IsPlayRequested(), "The close button left the request to play, which starts the next source once it has opened.");
+			}
+			finally
+			{
+				window.AppWindow.SetPresenter(AppWindowPresenterKind.Default);
+				WinMediaReflection.GetField<Microsoft.UI.Xaml.Controls.Primitives.Popup>(platformView, "pictureInPicturePopup").IsOpen = false;
+			}
+		}));
+	}
+
 	// Leaving a picture-in-picture that started full screen for the page (the close button, or the page is popped) skips full screen: the
 	// window gets its presenter of before full screen back, and the navigation bar that full screen hid shows again
 	[Theory]

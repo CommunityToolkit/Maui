@@ -89,6 +89,15 @@ public partial class MauiMediaElement : Grid, IDisposable
 	}
 
 	/// <summary>
+	/// Occurs when the user closed the picture-in-picture window, which pauses the video.
+	/// </summary>
+	internal event EventHandler PictureInPictureClosed
+	{
+		add => fullScreenEventManager.AddEventHandler(value);
+		remove => fullScreenEventManager.RemoveEventHandler(value);
+	}
+
+	/// <summary>
 	/// Gets the presented page.
 	/// </summary>
 	protected static Page CurrentPage =>

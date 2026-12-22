@@ -253,5 +253,6 @@ public partial class MauiMediaElement
 		args.Cancel = true;
 		LeavePictureInPicture(sender, MediaElementScreenState.Default);
 		mediaPlayerElement.MediaPlayer?.Pause();
+		fullScreenEventManager.HandleEvent(this, EventArgs.Empty, nameof(PictureInPictureClosed));
 	}
 }
