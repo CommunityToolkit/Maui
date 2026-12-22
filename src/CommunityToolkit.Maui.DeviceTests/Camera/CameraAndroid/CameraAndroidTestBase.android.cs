@@ -454,6 +454,12 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 		Skip.If(IsAndroid9OrOlderEmulator,
 			"The software H.264 encoder of the Android 9 (and older) emulator images aborts (media.codec: Codec2BufferUtils.cpp:214 'Check failed: (src.width() & 1) == 0') as soon as a recording receives frames and takes the app down with it, so this device can not record a video.");
 
+	// Mirrors the toolkit's own check: Android 8.0 through 12 (API 26-31) get a TextureView, because removing a SurfaceView there can crash natively
+	protected static PreviewView.ImplementationMode ExpectedDefaultImplementationMode =>
+		OperatingSystem.IsAndroidVersionAtLeast(26) && !OperatingSystem.IsAndroidVersionAtLeast(32)
+			? PreviewView.ImplementationMode.Compatible ?? throw new InvalidOperationException("AndroidX has no Compatible mode.")
+			: PreviewView.ImplementationMode.Performance ?? throw new InvalidOperationException("AndroidX has no Performance mode.");
+
 	static bool IsAndroid9OrOlderEmulator => !OperatingSystem.IsAndroidVersionAtLeast(29) && Android.OS.Build.Hardware is "ranchu" or "goldfish";
 
 	protected static (int Width, int Height) GetJpegSize(byte[] jpeg)
