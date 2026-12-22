@@ -81,8 +81,8 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 	/// Creates a platform-specific view that will be rendered on that platform.
 	/// </summary>
 	/// <remarks>
-	/// On Android 8.0 and 8.1 (API 26 and 27), the <c>PreviewView</c> that this method creates draws through a <c>TextureView</c>
-	/// (<c>ImplementationMode.Compatible</c>), because removing a <c>SurfaceView</c> preview there can crash the app. To use a <c>SurfaceView</c> there anyway,
+	/// On Android 8.0 through 12 (API 26 through 31), the <c>PreviewView</c> that this method creates draws through a <c>TextureView</c>
+	/// (<c>ImplementationMode.Compatible</c>), because removing a <c>SurfaceView</c> preview there can crash the app (Android 12L and later fixed this). To use a <c>SurfaceView</c> there anyway,
 	/// return your own <c>PreviewView</c> from <c>CameraViewHandler.PlatformViewFactory</c>, which the handler then uses instead of this method.
 	/// </remarks>
 	protected override NativePlatformCameraPreviewView CreatePlatformView()
