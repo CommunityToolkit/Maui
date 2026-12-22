@@ -796,7 +796,7 @@ public partial class MauiMediaElementWindowsTests
 		return commandBar;
 	}
 
-	// WinUI shows collapsed buttons again highest DropoutOrder first, so once RepeatButton (1) is back, the picture-in-picture button (24) had its turn
+	// WinUI shows collapsed buttons again highest DropoutOrder first, so once RepeatButton (1) is back, every button with a higher order had its turn
 	static Task WaitForTheCommandBarToGrowAsync(Microsoft.UI.Xaml.Controls.CommandBar commandBar) =>
 		AssertionExtensions.AssertEventually(() => IsButtonShown(commandBar, "RepeatButton"), 5000, 50, "The command bar never used the wider room.");
 
