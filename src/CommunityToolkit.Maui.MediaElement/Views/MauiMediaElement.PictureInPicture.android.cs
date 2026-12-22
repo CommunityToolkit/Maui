@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using Android.App;
+using Android.Util;
 using Android.Views;
 using Android.Widget;
+using AndroidX.Media3.UI;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Extensions.Logging;
 using ImageButton = Android.Widget.ImageButton;
@@ -16,6 +18,9 @@ public partial class MauiMediaElement
 	ILogger? pictureInPictureLogger;
 	ImageButton? pictureInPictureButton;
 	PictureInPictureCoordinator? pictureInPictureCoordinator;
+
+	// The video's own frame, not the whole PlayerView, which has the letterbox around the video
+	global::Android.Views.View? videoFrame;
 
 	MediaElementScreenState screenStateBeforePictureInPicture = MediaElementScreenState.Default;
 
@@ -71,8 +76,7 @@ public partial class MauiMediaElement
 
 		isPictureInPictureStarting = false;
 
-		// Android 12's automatic start gives the app no call before it begins (before Android 15), so controls that showed when the user pressed
-		// Home would stay in the picture-in-picture window until they time out
+		// The pause of the activity hid the controls already, but the player would show them again in the small window when it pauses or ends
 		HideControlsForPictureInPicture();
 
 		ReportScreenState(MediaElementScreenState.PictureInPicture);
@@ -115,6 +119,7 @@ public partial class MauiMediaElement
 		{
 			// The picture-in-picture window can bring the system bars back: full screen hides them again, and still restores them when it's left
 			SetSystemBarsVisibility(CurrentPlatformContext.GetWindow(activity), saveSystemBarsVisibility: false);
+			RequestVideoFrameLayout();
 			ReportScreenState(MediaElementScreenState.FullScreen);
 		}
 		else
@@ -181,6 +186,25 @@ public partial class MauiMediaElement
 		basicControls.AddView(pictureInPictureButton, basicControls.IndexOfChild(fullScreenButton));
 	}
 
+	void WatchVideoFrameLayout()
+	{
+		videoFrame = playerView.FindViewById(Resource.Id.exo_content_frame) ?? playerView;
+		videoFrame.LayoutChange += OnVideoFrameLayoutChange;
+	}
+
+	// Full screen and the end of picture-in-picture change the window before Android lays it out again. The request makes GetSourceRectHint wait
+	// for that layout, and makes it reach OnVideoFrameLayoutChange even when the frame ends up with the bounds it had.
+	void RequestVideoFrameLayout() => videoFrame?.RequestLayout();
+
+	void OnVideoFrameLayoutChange(object? sender, global::Android.Views.View.LayoutChangeEventArgs e)
+	{
+		if (screenState is MediaElementScreenState.FullScreen)
+		{
+			// Posted, because the frame still counts as waiting for its layout while its listeners run
+			playerView.Post(RefreshPictureInPicture);
+		}
+	}
+
 	void OnMediaElementPropertyChanged(object? sender, PropertyChangedEventArgs e)
 	{
 		if (e.PropertyName is nameof(MediaElement.ShouldAllowPictureInPicture)
@@ -228,9 +252,9 @@ public partial class MauiMediaElement
 		var isPlaying = element?.CurrentState is MediaElementState.Playing
 			|| (element?.CurrentState is MediaElementState.Buffering && playerView.Player?.PlayWhenReady is true);
 
-		// No source rect hint for the automatic start: the layout has only just moved over the window, so its bounds aren't laid out yet, and a
-		// stale hint would make Android's animation start from the wrong part of the window. Without one, Android uses its own animation.
-		pictureInPictureCoordinator?.UpdateAutoEnter(this, canStartFromFullScreen, isPlaying, element?.MediaWidth ?? 0, element?.MediaHeight ?? 0);
+		// Without a source rect hint, Android covers the start of the automatic picture-in-picture with a card, from Android 14 with the app's icon
+		var sourceRectHint = canStartFromFullScreen && isPlaying ? GetSourceRectHint() : null;
+		pictureInPictureCoordinator?.UpdateAutoEnter(this, canStartFromFullScreen, isPlaying, element?.MediaWidth ?? 0, element?.MediaHeight ?? 0, sourceRectHint);
 		pictureInPictureCoordinator?.UpdatePictureInPictureAspectRatio(this, element?.MediaWidth ?? 0, element?.MediaHeight ?? 0);
 	}
 
@@ -376,7 +400,12 @@ public partial class MauiMediaElement
 		{
 			pictureInPictureButton.Click -= OnPictureInPictureButtonClick;
 		}
+
+		videoFrame?.LayoutChange -= OnVideoFrameLayoutChange;
 	}
+
+	// PlayerView.HideController fades the controls out, which takes longer than Android 12L needs to shrink the window: they would show in it
+	internal void HideControlsImmediately() => playerView.FindViewById<PlayerControlView>(Resource.Id.exo_controller)?.HideImmediately();
 
 	void HideControlsForPictureInPicture()
 	{
@@ -404,12 +433,24 @@ public partial class MauiMediaElement
 		playerView.UseController = mediaElement?.ShouldShowPlaybackControls ?? wasControllerUsedBeforePictureInPicture;
 	}
 
-	// The video's own frame, not the whole PlayerView: Android ignores a hint whose aspect ratio differs from the picture-in-picture window's,
-	// and the PlayerView has the letterbox around the video
+	// None while the frame waits for its layout: it still has the bounds of the page or of the small window, and Android's animation would start
+	// from a place where the video isn't
 	Rect? GetSourceRectHint()
 	{
-		var videoFrame = playerView.FindViewById(Resource.Id.exo_content_frame) ?? playerView;
 		var bounds = new Rect();
-		return videoFrame.GetGlobalVisibleRect(bounds) ? bounds : null;
+		if (videoFrame is not { IsLayoutRequested: false }
+			|| !videoFrame.GetGlobalVisibleRect(bounds)
+			|| mediaElement is not MediaElement element
+			|| PictureInPictureCoordinator.CreateAspectRatio(element.MediaWidth, element.MediaHeight) is not Rational aspectRatio)
+		{
+			return null;
+		}
+
+		// Android ignores a hint that doesn't have the shape of the small window, and Aspect AspectFill and Fill stretch the frame over the whole
+		// window: the middle of the frame is then where the video starts from
+		var width = Math.Min(bounds.Width(), (int)Math.Round(bounds.Height() * aspectRatio.DoubleValue()));
+		var height = Math.Min(bounds.Height(), (int)Math.Round(bounds.Width() / aspectRatio.DoubleValue()));
+		bounds.Inset((bounds.Width() - width) / 2, (bounds.Height() - height) / 2);
+		return bounds;
 	}
 }

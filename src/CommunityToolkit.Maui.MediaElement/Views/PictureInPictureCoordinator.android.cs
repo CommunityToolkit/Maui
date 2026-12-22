@@ -13,7 +13,7 @@ namespace CommunityToolkit.Maui.Core.Views;
 // Picture-in-picture belongs to the activity: its listeners, its settings (PictureInPictureParams) and its window. One coordinator per activity
 // decides which media element they serve: the one whose button was pressed, or the one that is full screen, which enters picture-in-picture
 // when the user leaves the app while it plays.
-sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.IConsumer, Java.Lang.IRunnable
+sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.IConsumer, Java.Lang.IRunnable, IDefaultLifecycleObserver
 {
 	// Android refuses aspect ratios outside 1:2.39 to 2.39:1 (config_pictureInPictureMinAspectRatio and MaxAspectRatio). The lower limit is
 	// rounded up: Rational(418, 1000) is just below 1 / 2.39 and would throw.
@@ -34,6 +34,9 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 	bool isAutoEnterApplied;
 	Rational? appliedAspectRatio;
 
+	// None once other params were set: from Android 14, every set moves the hint that Android holds by the window's position
+	Rect? appliedSourceRectHint;
+
 	PictureInPictureCoordinator(Activity activity, ILogger logger)
 	{
 		this.activity = activity;
@@ -41,6 +44,7 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 
 		((IOnPictureInPictureModeChangedProvider)activity).AddOnPictureInPictureModeChangedListener(this);
 		((IOnUserLeaveHintProvider)activity).AddOnUserLeaveHintListener(this);
+		((ILifecycleOwner)activity).Lifecycle.AddObserver(this);
 	}
 
 	public Activity Activity => activity;
@@ -137,7 +141,7 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 	}
 
 	// Android 12 and later start picture-in-picture on their own when auto-enter is on, so it's on only while an element can use it.
-	public void UpdateAutoEnter(MauiMediaElement element, bool canStartFromFullScreen, bool isPlaying, int mediaWidth, int mediaHeight)
+	public void UpdateAutoEnter(MauiMediaElement element, bool canStartFromFullScreen, bool isPlaying, int mediaWidth, int mediaHeight, Rect? sourceRectHint)
 	{
 		if (canStartFromFullScreen)
 		{
@@ -161,8 +165,11 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 
 		var aspectRatio = IsAutoEnterWanted ? CreateAspectRatio(mediaWidth, mediaHeight) : appliedAspectRatio;
 
-		// Android limits how often the aspect ratio may change, so the params are set only when they change
-		if (IsAutoEnterWanted == isAutoEnterApplied && IsSameAspectRatio(aspectRatio, appliedAspectRatio))
+		// Android limits how often the aspect ratio may change, so the params are set only when they change. No hint means that the video waits for
+		// its layout, which brings one.
+		if (IsAutoEnterWanted == isAutoEnterApplied
+			&& IsSameAspectRatio(aspectRatio, appliedAspectRatio)
+			&& (sourceRectHint is null || sourceRectHint.Equals(appliedSourceRectHint)))
 		{
 			return;
 		}
@@ -176,9 +183,15 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 				builder.SetAspectRatio(aspectRatio);
 			}
 
+			if (sourceRectHint is not null)
+			{
+				builder.SetSourceRectHint(sourceRectHint);
+			}
+
 			activity.SetPictureInPictureParams(builder.Build() ?? throw new InvalidOperationException("PictureInPictureParams cannot be null"));
 			isAutoEnterApplied = IsAutoEnterWanted;
 			appliedAspectRatio = aspectRatio;
+			appliedSourceRectHint = sourceRectHint;
 		}
 		catch (Java.Lang.IllegalStateException exception)
 		{
@@ -198,7 +211,8 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 
 		try
 		{
-			// Android keeps the settings that these params don't set, such as auto-enter and the source rect hint
+			// Android keeps the settings that these params don't set, such as auto-enter. The hint that it keeps doesn't stay right (see
+			// appliedSourceRectHint), so full screen sends a new one after picture-in-picture.
 			activity.SetPictureInPictureParams(new PictureInPictureParams.Builder().SetAspectRatio(aspectRatio)?.Build() ?? throw new InvalidOperationException("PictureInPictureParams cannot be null"));
 			appliedAspectRatio = aspectRatio;
 		}
@@ -226,7 +240,7 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 
 		if (FullScreenElement == element)
 		{
-			UpdateAutoEnter(element, canStartFromFullScreen: false, isPlaying: false, 0, 0);
+			UpdateAutoEnter(element, canStartFromFullScreen: false, isPlaying: false, 0, 0, sourceRectHint: null);
 		}
 	}
 
@@ -262,6 +276,16 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 		if (!OperatingSystem.IsAndroidVersionAtLeast(31) && IsAutoEnterWanted && FullScreenElement is MauiMediaElement element)
 		{
 			element.EnterPictureInPictureAutomatically();
+		}
+	}
+
+	// IDefaultLifecycleObserver: Android pauses the activity as the automatic start begins, and tells the app nothing else until the small window
+	// has settled (the user-leave hint doesn't come). Android 12.0 doesn't pause it: the controls then stay until OnPictureInPictureStarted.
+	public void OnPause(ILifecycleOwner owner)
+	{
+		if (IsAutoEnterWanted)
+		{
+			FullScreenElement?.HideControlsImmediately();
 		}
 	}
 

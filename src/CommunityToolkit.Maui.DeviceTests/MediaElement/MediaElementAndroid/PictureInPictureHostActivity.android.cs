@@ -1,6 +1,7 @@
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
+using Android.Content.Res;
 using Android.OS;
 using Android.Runtime;
 using AndroidX.AppCompat.App;
@@ -85,6 +86,9 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 	/// <summary>Runs in OnDestroy, where the window of the activity is still whole.</summary>
 	public Action? HandleDestroy { get; set; }
 
+	/// <summary>Runs when Android reports that the activity is in picture-in-picture, or no longer is, before any other listener.</summary>
+	public Action<bool>? HandlePictureInPictureModeChange { get; set; }
+
 	/// <summary>The settings the toolkit gave Android, in order. Android has no call that reads them back.</summary>
 	public List<PictureInPictureParams> AppliedPictureInPictureParams { get; } = [];
 
@@ -157,6 +161,19 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 	{
 		base.SetPictureInPictureParams(@params);
 		AppliedPictureInPictureParams.Add(@params);
+	}
+
+	public override bool EnterPictureInPictureMode(PictureInPictureParams @params)
+	{
+		AppliedPictureInPictureParams.Add(@params);
+		return base.EnterPictureInPictureMode(@params);
+	}
+
+	public override void OnPictureInPictureModeChanged(bool isInPictureInPictureMode, Configuration? newConfig)
+	{
+		// Before the base class, which tells the listeners of the library
+		HandlePictureInPictureModeChange?.Invoke(isInPictureInPictureMode);
+		base.OnPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
 	}
 
 	protected override void OnCreate(Bundle? savedInstanceState)

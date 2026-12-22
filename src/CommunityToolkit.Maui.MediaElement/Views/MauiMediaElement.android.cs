@@ -88,6 +88,7 @@ public partial class MauiMediaElement : CoordinatorLayout
 		AddView(relativeLayout);
 
 		AddPictureInPictureButton();
+		WatchVideoFrameLayout();
 	}
 
 	/// <summary>
@@ -225,6 +226,7 @@ public partial class MauiMediaElement : CoordinatorLayout
 		fullScreenActivity = activity;
 		fullScreenWindowRemovalWatcher = new WindowRemovalWatcher(window.DecorView, LeaveFullScreenOfTheRemovedWindow);
 		MoveLayoutOverWindow(window);
+		RequestVideoFrameLayout();
 
 		SetSystemBarsVisibility(window, saveSystemBarsVisibility: true);
 

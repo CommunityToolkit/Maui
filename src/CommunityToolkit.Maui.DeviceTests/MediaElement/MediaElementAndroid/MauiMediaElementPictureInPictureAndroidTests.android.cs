@@ -18,6 +18,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Maui.Platform;
 using AView = Android.Views.View;
 using MauiPlatform = Microsoft.Maui.ApplicationModel.Platform;
+using Rect = Android.Graphics.Rect;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -900,7 +901,9 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			SetCurrentState(mediaElement, MediaElementState.Playing);
 			hostActivity.AppliedPictureInPictureParams.Clear();
 			GetFullscreenButton(playerView).PerformClick();
-			Assert.NotEmpty(hostActivity.AppliedPictureInPictureParams);
+
+			// The automatic start turns on at once, and the source rect hint follows the layout
+			await WaitUntilAsync(() => hostActivity.AppliedPictureInPictureParams.Count > 1, "The source rect hint never followed the layout.", videoWaitTimeout);
 			hostActivity.AppliedPictureInPictureParams.Clear();
 
 			// Act
@@ -909,8 +912,145 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 
 			// Assert
 			Assert.Empty(hostActivity.AppliedPictureInPictureParams);
+		});
+	}
 
-			await Task.CompletedTask;
+	// Without the video's own frame as the source rect hint, Android covers the start of the small window with a card.
+	// The frame of the page would be as wrong: Android's animation would start from a place where the video no longer is.
+	[Fact]
+	public async Task FullScreenPlaybackGivesAndroidOnlyTheFullScreenFrameOfTheVideoAsSourceRectHint()
+	{
+		// Arrange
+		SkipWithoutReadableSourceRectHint();
+
+		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		{
+			var mediaElement = await ShowPlayingVideoOnThePageAsync(hostActivity, platformView, playerView);
+			var frameOnThePage = GetVisibleBounds(GetVideoFrame(playerView));
+
+			// Act
+			GetFullscreenButton(playerView).PerformClick();
+
+			// Assert
+			await WaitForSourceRectHintOfTheVideoFrameAsync(hostActivity, playerView);
+			var frameInFullScreen = GetVisibleBounds(GetVideoFrame(playerView));
+			Assert.False(IsCloseTo(frameOnThePage, frameInFullScreen), "The frame on the page must differ from the one in full screen, or this test checks nothing.");
+			Assert.All(GetSourceRectHints(hostActivity), hint => AssertCloseTo(frameInFullScreen, hint));
+
+			// Act
+			hostActivity.AppliedPictureInPictureParams.Clear();
+			hostActivity.RequestedOrientation = ScreenOrientation.Landscape;
+
+			// Assert
+			await WaitUntilAsync(() => GetDecorView(hostActivity) is { Width: var width, Height: var height } && width > height, "The activity never rotated.", videoWaitTimeout);
+			await WaitForSourceRectHintOfTheVideoFrameAsync(hostActivity, playerView);
+
+			// Act
+			hostActivity.AppliedPictureInPictureParams.Clear();
+			((IMediaElement)mediaElement).MediaWidth = videoHeight;
+			((IMediaElement)mediaElement).MediaHeight = videoWidth;
+			GetVideoFrame(playerView).SetAspectRatio((float)videoHeight / videoWidth);
+
+			// Assert
+			await WaitUntilAsync(() => IsShaped(GetVideoFrame(playerView), videoHeight, videoWidth), "The video's frame never took the shape of the next video.", videoWaitTimeout);
+			await WaitForSourceRectHintOfTheVideoFrameAsync(hostActivity, playerView);
+		});
+	}
+
+	// Android moves the hint that it holds while the activity is in the small window, so the next automatic start needs a new one
+	[Fact]
+	public async Task ExpandingPictureInPictureToFullScreenGivesAndroidTheSourceRectHintAgain()
+	{
+		// Arrange
+		SkipWithoutReadableSourceRectHint();
+
+		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		{
+			await ShowPlayingVideoOnThePageAsync(hostActivity, platformView, playerView);
+			List<FullScreenStateChangedEventArgs> changes = [];
+			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
+			GetFullscreenButton(playerView).PerformClick();
+			await WaitForSourceRectHintOfTheVideoFrameAsync(hostActivity, playerView);
+			var frameInFullScreen = GetVisibleBounds(GetVideoFrame(playerView));
+			GetPictureInPictureButton(playerView).PerformClick();
+			await WaitUntilAsync(() => changes is [.., { NewState: MediaElementScreenState.PictureInPicture }], "Picture-in-picture never started.", videoWaitTimeout);
+			await WaitUntilAsync(() => GetVisibleBounds(GetVideoFrame(playerView)).Width() < frameInFullScreen.Width(), "The video never took the size of the small window.", videoWaitTimeout);
+			hostActivity.AppliedPictureInPictureParams.Clear();
+
+			// Act
+			hostActivity.StartActivity(new Android.Content.Intent(hostActivity, typeof(PictureInPictureHostActivity)).AddFlags(Android.Content.ActivityFlags.NewTask | Android.Content.ActivityFlags.SingleTop));
+
+			// Assert
+			await WaitUntilAsync(() => changes is [.., { NewState: MediaElementScreenState.FullScreen }], "Picture-in-picture never expanded.", videoWaitTimeout);
+			await WaitUntilAsync(() => GetSourceRectHints(hostActivity).Count > 0, "Android never got a source rect hint after picture-in-picture.", videoWaitTimeout);
+			AssertCloseTo(frameInFullScreen, Assert.Single(GetSourceRectHints(hostActivity)));
+		});
+	}
+
+	// Aspect AspectFill and Fill: the frame covers the window, and Android ignores a hint that doesn't have the shape of the small window
+	[Theory]
+	[InlineData(AspectRatioFrameLayout.ResizeModeZoom)]
+	[InlineData(AspectRatioFrameLayout.ResizeModeFill)]
+	public async Task VideoThatCoversTheWindowGivesAndroidASourceRectHintOfItsOwnShape(int resizeMode)
+	{
+		// Arrange
+		SkipWithoutReadableSourceRectHint();
+
+		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		{
+			playerView.ResizeMode = resizeMode;
+			await ShowPlayingVideoOnThePageAsync(hostActivity, platformView, playerView);
+			List<FullScreenStateChangedEventArgs> changes = [];
+			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
+			var window = GetDecorView(hostActivity);
+			var expectedHeight = window.Width * videoHeight / videoWidth;
+			var expectedTop = (window.Height - expectedHeight) / 2;
+			var expectedHint = new Rect(0, expectedTop, window.Width, expectedTop + expectedHeight);
+
+			// Act
+			GetFullscreenButton(playerView).PerformClick();
+
+			// Assert
+			await WaitUntilAsync(() => GetSourceRectHints(hostActivity).Count > 0, "Full screen never gave Android a source rect hint.", videoWaitTimeout);
+			AssertCloseTo(expectedHint, Assert.Single(GetSourceRectHints(hostActivity)));
+
+			// Act
+			hostActivity.AppliedPictureInPictureParams.Clear();
+			GetPictureInPictureButton(playerView).PerformClick();
+
+			// Assert
+			await WaitUntilAsync(() => changes is [.., { NewState: MediaElementScreenState.PictureInPicture }], "Picture-in-picture never started.", videoWaitTimeout);
+			AssertCloseTo(expectedHint, Assert.Single(GetSourceRectHints(hostActivity)));
+		});
+	}
+
+	// Android reports the automatic start only once the small window has settled: controls that hide no earlier show in it
+	[Fact]
+	public async Task HomeWhileTheControlsShowHidesThemBeforeAndroidReportsPictureInPicture()
+	{
+		// Arrange
+		SkipWithoutPictureInPicture();
+		SkipWithoutAShell();
+		Skip.If(Android.OS.Build.VERSION.SdkInt is Android.OS.BuildVersionCodes.S, "Android 12.0 never pauses an activity whose picture-in-picture it starts on its own, so the app isn't told in time.");
+
+		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		{
+			bool? wereControlsShowingWhenReported = null;
+			hostActivity.HandlePictureInPictureModeChange = _ => wereControlsShowingWhenReported ??= playerView.IsControllerFullyVisible;
+			var mediaElement = await ShowPlayingVideoOnThePageAsync(hostActivity, platformView, playerView);
+			mediaElement.ShouldShowPlaybackControls = true;
+			playerView.UseController = true;
+			playerView.ControllerShowTimeoutMs = 0;
+			GetFullscreenButton(playerView).PerformClick();
+			playerView.ShowController();
+			await WaitUntilAsync(() => playerView.IsControllerFullyVisible, "The controls never showed.", videoWaitTimeout);
+
+			// Act
+			await PressHomeAsync();
+
+			// Assert
+			await WaitUntilAsync(() => wereControlsShowingWhenReported is not null, "Home never started picture-in-picture.", videoWaitTimeout);
+			Assert.False(wereControlsShowingWhenReported);
 		});
 	}
 
@@ -1322,6 +1462,48 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 
 	static void SkipWithoutPictureInPicture() =>
 		Skip.IfNot(HasPictureInPicture(), "The device has no picture-in-picture (FEATURE_PICTURE_IN_PICTURE).");
+
+	static void SkipWithoutReadableSourceRectHint()
+	{
+		SkipWithoutPictureInPicture();
+		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(33), "An app can read the source rect hint of PictureInPictureParams from Android 13.");
+	}
+
+	// In the upper part of the window, so that the video is somewhere else, and smaller, than in full screen
+	static async Task<MediaElement> ShowPlayingVideoOnThePageAsync(Activity activity, MauiMediaElement platformView, PlayerView playerView)
+	{
+		var mediaElement = CreateMediaElementWithVideo();
+		platformView.LayoutParameters = new Android.Widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, GetDecorView(activity).Height / 5);
+		platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
+
+		// The player has no media, so nothing else gives the frame the shape of the video
+		GetVideoFrame(playerView).SetAspectRatio((float)videoWidth / videoHeight);
+		await WaitUntilAsync(() => !playerView.IsLayoutRequested && platformView.Height == GetDecorView(activity).Height / 5, "The view never took its place on the page.", videoWaitTimeout);
+		SetCurrentState(mediaElement, MediaElementState.Playing);
+		return mediaElement;
+	}
+
+	static async Task WaitForSourceRectHintOfTheVideoFrameAsync(PictureInPictureTestActivity activity, PlayerView playerView) =>
+		await WaitUntilAsync(
+			() => GetSourceRectHints(activity) is [.., Rect hint] && IsCloseTo(GetVisibleBounds(GetVideoFrame(playerView)), hint),
+			() => $"The last source rect hint is {GetSourceRectHints(activity).LastOrDefault()?.ToShortString() ?? "none"}, and the video is at {GetVisibleBounds(GetVideoFrame(playerView)).ToShortString()}.",
+			videoWaitTimeout);
+
+	static List<Rect> GetSourceRectHints(PictureInPictureTestActivity activity) =>
+		[.. activity.AppliedPictureInPictureParams.Select(static pictureInPictureParams => OperatingSystem.IsAndroidVersionAtLeast(33) ? pictureInPictureParams.SourceRectHint : null).OfType<Rect>()];
+
+	static Rect GetVisibleBounds(AView view)
+	{
+		var bounds = new Rect();
+		return view.GetGlobalVisibleRect(bounds) ? bounds : throw new InvalidOperationException("The view isn't visible.");
+	}
+
+	// The shape of the small window is rounded to 1/1000, which can move an edge of the hint by a pixel or two
+	static bool IsCloseTo(Rect expected, Rect actual) =>
+		Math.Abs(expected.Left - actual.Left) <= 2 && Math.Abs(expected.Top - actual.Top) <= 2 && Math.Abs(expected.Right - actual.Right) <= 2 && Math.Abs(expected.Bottom - actual.Bottom) <= 2;
+
+	static void AssertCloseTo(Rect expected, Rect actual) =>
+		Assert.True(IsCloseTo(expected, actual), $"Expected {expected.ToShortString()}, actual {actual.ToShortString()}");
 
 	async Task WithPictureInPictureHostAsync(Func<PictureInPictureHostActivity, MauiMediaElement, PlayerView, Task> runTest)
 	{
