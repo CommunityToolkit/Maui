@@ -350,7 +350,7 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 		var loggerFactory = new WinMediaLoggerFactory();
 		SetupWindowsBuilder(loggerFactory);
 		await RequireMediaPlayerAsync();
-		var view = NewMediaElement(view => ((IMediaElement)view).Duration = TimeSpan.FromSeconds(5));
+		var view = NewMediaElement();
 		await ConnectAsync(view);
 		var failures = RecordFailures(view);
 		var reported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -359,7 +359,7 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 		var hasThrown = false;
 		view.PropertyChanged += (_, e) =>
 		{
-			if (e.PropertyName == nameof(MediaElement.Duration) && !hasThrown)
+			if (e.PropertyName == nameof(MediaElement.Duration) && view.Duration == TimeSpan.Zero && !hasThrown)
 			{
 				hasThrown = true;
 				throw handlerException;
@@ -371,6 +371,8 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 		{
 			using var capture = new WinMediaAsyncVoidCapture();
 			dispatcherExceptions = capture.Exceptions;
+			// Connecting without a source resets the duration, so the source needs a duration to reset
+			((IMediaElement)view).Duration = TimeSpan.FromSeconds(5);
 			view.Source = new FileMediaSource { Path = " " };
 		});
 		await reported.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
