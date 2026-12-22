@@ -881,14 +881,16 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		});
 	}
 
-	// The native MediaOpened arrives on a worker thread, so the handler queues SetDuration. If the MediaElement's handler is disconnected before
-	// the queue runs (the user leaves the page while the media is opening; an unloaded MauiMediaElement is disposed at once: MediaPlayer.Dispose,
-	// SetMediaPlayer(null)), the queued read finds no player. The manager and the platform view are built as MediaElementHandler builds them,
+	// The native MediaOpened arrives on a worker thread, so the handler queues what it applies to the opened media: the duration, and a Play() that
+	// came while the source was loading. If the MediaElement's handler is disconnected before the queue runs (the user leaves the page while the
+	// media is opening; an unloaded MauiMediaElement is disposed at once: MediaPlayer.Dispose, SetMediaPlayer(null)), the queued update finds no
+	// player. The manager and the platform view are built as MediaElementHandler builds them,
 	// around a dispatcher that reports a worker thread and hands the queued update to the test, which runs it inside Record.Exception: on the
 	// real dispatcher queue an exception ends the app (microsoft-ui-xaml#8940). No media is decoded: the handler is called as the event would.
 	[Fact]
-	public async Task QueuedDurationUpdateThatRunsAfterThePlatformViewWasDisposedDoesNothing()
+	public async Task QueuedUpdateOfOpenedMediaThatRunsAfterThePlatformViewWasDisposedDoesNothing()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
@@ -905,19 +907,25 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 				view.Dispose();
 			});
 
-			// The rest of the handler (MediaOpened on the view, the metadata) runs to its end right here; only SetDuration is queued.
+			manager.Play();
+
+			// The rest of the handler (MediaOpened on the view, the metadata) runs to its end right here; only the update of the opened media is queued.
 			using (var capture = new WinMediaAsyncVoidCapture())
 			{
 				WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", manager.PlayerElement!.MediaPlayer, null);
 				Assert.Empty(capture.Exceptions);
 			}
 
-			var queuedDurationUpdate = Assert.Single(dispatcher.TakeQueued());
+			var queuedUpdate = Assert.Single(dispatcher.TakeQueued(), IsNotPositionUpdate);
 
 			manager.Dispose();
 			platformView.Dispose();
 
-			Assert.Null(Record.Exception(queuedDurationUpdate));
+			// Act
+			var exception = Record.Exception(queuedUpdate);
+
+			// Assert
+			Assert.Null(exception);
 			Assert.Equal(TimeSpan.Zero, view.Duration);
 		});
 	}
