@@ -12,7 +12,13 @@ namespace CommunityToolkit.Maui.Core;
 /// What the image of an artwork is loaded from: a URL, or the bytes of a stream or of a download with the <see cref="UriMediaSource.HttpHeaders"/>
 /// of its source.
 /// </summary>
-sealed record ResolvedArtwork(NSUrl? Url, Func<Task<byte[]?>>? GetBytesAsync, string Description);
+sealed record ResolvedArtwork(NSUrl? Url, Func<CancellationToken, Task<byte[]?>>? GetBytesAsync, string Description)
+{
+	int hasLoggedFailure;
+
+	// Now Playing and the poster both load the image, and Now Playing loads it again at later playback changes
+	public bool TryClaimFailureLog() => Interlocked.Exchange(ref hasLoggedFailure, 1) is 0;
+}
 
 sealed class Metadata : IDisposable
 {
@@ -36,8 +42,8 @@ sealed class Metadata : IDisposable
 	readonly ILogger? logger;
 	readonly List<(MPRemoteCommand Command, NSObject Target)> remoteCommandTargets = [];
 
-	// The configured artwork that could not be resolved, so that SetMetadata, which runs at every change of the playback status, logs it once
-	MediaSource? unresolvedArtworkSource;
+	// SetMetadata runs at every change of the playback status: resolved once for the media, an artwork that cannot be loaded is logged once
+	(MediaSource ArtworkSource, ResolvedArtwork? Artwork)? resolvedArtworkSource;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="Metadata"/> class.
@@ -101,6 +107,34 @@ sealed class Metadata : IDisposable
 			return;
 		}
 
+		RefreshNowPlayingInfo(playerItem, mediaElement);
+		PublishNowPlayingInfo();
+	}
+
+	/// <summary>
+	/// Sets the data of loaded media whose artwork has changed, and shows it unless Now Playing belongs to another media element.
+	/// </summary>
+	public void SetMetadataOfChangedArtwork(AVPlayerItem playerItem, IMediaElement mediaElement)
+	{
+		ForgetResolvedArtwork();
+		RefreshNowPlayingInfo(playerItem, mediaElement);
+
+		// Every MediaElement shares Now Playing: a change to one that the user is not listening to must not take it over
+		if (player.TimeControlStatus is AVPlayerTimeControlStatus.Playing
+			|| nowPlayingInfoPublisher is null
+			|| ReferenceEquals(nowPlayingInfoPublisher, this))
+		{
+			PublishNowPlayingInfo();
+		}
+	}
+
+	/// <summary>
+	/// Makes the next use of the artwork resolve it again, for new media or a change of the artwork.
+	/// </summary>
+	public void ForgetResolvedArtwork() => resolvedArtworkSource = null;
+
+	void RefreshNowPlayingInfo(AVPlayerItem? playerItem, IMediaElement mediaElement)
+	{
 		NowPlayingInfo.Title = mediaElement.MetadataTitle;
 		NowPlayingInfo.Artist = mediaElement.MetadataArtist;
 		NowPlayingInfo.PlaybackDuration = playerItem?.Duration.Seconds ?? 0;
@@ -109,7 +143,6 @@ sealed class Metadata : IDisposable
 		NowPlayingInfo.ElapsedPlaybackTime = playerItem?.CurrentTime.Seconds ?? 0;
 
 		NowPlayingInfo.Artwork = CreateArtwork(ResolveArtwork(mediaElement), logger);
-		PublishNowPlayingInfo();
 	}
 
 	public void PublishNowPlayingInfo()
@@ -162,7 +195,7 @@ sealed class Metadata : IDisposable
 			return artworkUrl;
 		}
 
-		// 17.0.0 gave MetadataArtworkUrl to NSURL as written, and its poster showed any URL that NSData reads (a data: URL, for example)
+		// Earlier releases gave MetadataArtworkUrl to NSURL as written, and their poster showed any URL that NSData reads (a data: URL, for example)
 		return string.IsNullOrWhiteSpace(metadataArtworkUrl) ? null : NSUrl.FromString(metadataArtworkUrl);
 	}
 
@@ -203,60 +236,71 @@ sealed class Metadata : IDisposable
 	internal ResolvedArtwork? ResolveArtwork(IMediaElement mediaElement)
 	{
 		var (artworkSource, metadataArtworkUrl) = MetadataArtworkResolver.Resolve(mediaElement);
+
+		// A MetadataArtworkUrl is read again each time, as in earlier releases
+		if (artworkSource is null || metadataArtworkUrl is not null)
+		{
+			return ResolveArtworkUrl(mediaElement) is NSUrl artworkUrl
+				? new ResolvedArtwork(artworkUrl, null, artworkSource is null ? "of MetadataArtworkUrl" : MetadataArtworkResolver.GetLogName(artworkSource))
+				: null;
+		}
+
+		if (!ReferenceEquals(resolvedArtworkSource?.ArtworkSource, artworkSource))
+		{
+			resolvedArtworkSource = (artworkSource, ResolveArtworkSource(artworkSource, mediaElement.Source));
+		}
+
+		return resolvedArtworkSource?.Artwork;
+	}
+
+	ResolvedArtwork? ResolveArtworkSource(MediaSource artworkSource, MediaSource? mediaSource)
+	{
 		switch (artworkSource)
 		{
 			// NSData cannot send headers: the artwork is downloaded with them, as AVURLAsset downloads Source with them
 			case UriMediaSource { Uri: Uri uri, HttpHeaders.Count: > 0 } uriSource when MetadataArtworkPaths.IsHttpUri(uri):
 				KeyValuePair<string, string>[] httpHeaders = [.. uriSource.HttpHeaders];
 				// LoadImage blocks its thread, which can be the main thread: no part of the download may need that thread
-				return new ResolvedArtwork(null, () => Task.Run(async () => (byte[]?)await MetadataArtworkLoader.DownloadAsync(uri, httpHeaders, CancellationToken.None).ConfigureAwait(false)), uri.AbsoluteUri);
+				return new ResolvedArtwork(null, token => Task.Run(async () => (byte[]?)await MetadataArtworkLoader.DownloadAsync(uri, httpHeaders, token).ConfigureAwait(false), token), MetadataArtworkResolver.GetLogName(artworkSource));
 
-			case StreamMediaSource { Stream: Stream stream } when MetadataArtworkLoader.IsStreamOfTheSource(stream, mediaElement.Source):
-				LogUnresolvedArtwork(artworkSource, metadataArtworkUrl, $"its stream is that of {nameof(IMediaElement.Source)}, which the player reads");
+			case StreamMediaSource { Stream: Stream stream } when MetadataArtworkLoader.IsStreamOfTheSource(stream, mediaSource):
+				LogUnresolvedArtwork(artworkSource, $"its stream is that of {nameof(IMediaElement.Source)}, which the player reads");
 				return null;
 
 			case StreamMediaSource { Stream: not null } streamSource:
 				// The read is captured, not the source: Now Playing outlives the media element and the view model that the source is bound to.
 				// Nothing may ask for the image, so the read reports its own failure
 				var bytesTask = MetadataArtworkLoader.GetStreamBytesOrLogFailureAsync(streamSource, logger);
-				return new ResolvedArtwork(null, () => bytesTask, "from a stream");
+				return new ResolvedArtwork(null, bytesTask.WaitAsync, "from a stream");
 
 			default:
-				if (ResolveArtworkUrl(mediaElement) is NSUrl artworkUrl)
+				if (GetArtworkUrl(artworkSource) is NSUrl artworkUrl)
 				{
-					return new ResolvedArtwork(artworkUrl, null, artworkUrl.AbsoluteString ?? string.Empty);
+					return new ResolvedArtwork(artworkUrl, null, MetadataArtworkResolver.GetLogName(artworkSource));
 				}
 
-				LogUnresolvedArtwork(artworkSource, metadataArtworkUrl, "it cannot be found");
+				LogUnresolvedArtwork(artworkSource, "it cannot be found");
 				return null;
 		}
 	}
 
 	// No artwork is silent; a MetadataArtworkSource that points to nothing (a misspelled resource, for example) is logged, as on the other platforms
-	void LogUnresolvedArtwork(MediaSource? artworkSource, string? metadataArtworkUrl, string reason)
-	{
-		if (artworkSource is null || metadataArtworkUrl is not null || ReferenceEquals(artworkSource, unresolvedArtworkSource))
-		{
-			return;
-		}
-
-		unresolvedArtworkSource = artworkSource;
-		logger?.LogWarning("Unable to load the metadata artwork {ArtworkSource}: {Reason}", artworkSource, reason);
-	}
+	void LogUnresolvedArtwork(MediaSource artworkSource, string reason) =>
+		logger?.LogWarning("Unable to load the metadata artwork {ArtworkSource}: {Reason}", MetadataArtworkResolver.GetLogName(artworkSource), reason);
 
 	/// <summary>
 	/// Loads the image of an artwork. It reads files and downloads on the calling thread, so the poster calls it off the main thread.
 	/// </summary>
-	/// <returns>The image, or <see langword="null"/> when the artwork cannot be read or is not an image, which is logged.</returns>
-	internal static UIImage? LoadImage(ResolvedArtwork artwork, ILogger? logger)
+	/// <returns>The image, or <see langword="null"/> when the load was canceled, or when the artwork cannot be read or is not an image, which is logged.</returns>
+	internal static UIImage? LoadImage(ResolvedArtwork artwork, ILogger? logger, CancellationToken token)
 	{
 		try
 		{
 			NSData? data;
-			if (artwork.GetBytesAsync is Func<Task<byte[]?>> getBytesAsync)
+			if (artwork.GetBytesAsync is Func<CancellationToken, Task<byte[]?>> getBytesAsync)
 			{
 				// Now Playing takes the image itself from its request handler, so this waits, as NSData.FromUrl does
-				if (getBytesAsync().GetAwaiter().GetResult() is not byte[] bytes)
+				if (getBytesAsync(token).GetAwaiter().GetResult() is not byte[] bytes)
 				{
 					return null;
 				}
@@ -265,6 +309,7 @@ sealed class Metadata : IDisposable
 			}
 			else
 			{
+				// NSData.FromUrl cannot be canceled: a replaced load runs to its end, and its result is dropped
 				data = artwork.Url is NSUrl url ? NSData.FromUrl(url) : null;
 			}
 
@@ -273,7 +318,7 @@ sealed class Metadata : IDisposable
 			// An image without a size has no aspect ratio, which Now Playing and the poster need to scale it
 			if (image is null || image.Size.Width <= 0 || image.Size.Height <= 0)
 			{
-				logger?.LogWarning("Unable to load the metadata artwork {ArtworkUrl}: it cannot be read or is not an image", artwork.Description);
+				LogFailure("it cannot be read or is not an image");
 				return null;
 			}
 
@@ -282,19 +327,28 @@ sealed class Metadata : IDisposable
 		catch (Exception ex)
 		{
 			// On Apple the inner exception of a failed download holds the full URL, secrets in its query included
-			logger?.LogWarning("Unable to load the metadata artwork {ArtworkUrl}: {ErrorMessage}", artwork.Description, ex.Message);
+			LogFailure(ex.Message);
 			return null;
+		}
+
+		// A load that was canceled has nothing to report
+		void LogFailure(string errorMessage)
+		{
+			if (!token.IsCancellationRequested && artwork.TryClaimFailureLog())
+			{
+				logger?.LogWarning("Unable to load the metadata artwork {ArtworkUrl}: {ErrorMessage}", artwork.Description, errorMessage);
+			}
 		}
 	}
 
 	/// <summary>
 	/// Loads the image of an artwork, logging to the logger of this instance when it cannot be loaded.
 	/// </summary>
-	internal UIImage? LoadImage(ResolvedArtwork artwork) => LoadImage(artwork, logger);
+	internal UIImage? LoadImage(ResolvedArtwork artwork, CancellationToken token = default) => LoadImage(artwork, logger, token);
 
 	// The artwork is resolved on the calling thread and captured alone: Now Playing outlives the media element, so the handler must not hold it
 	static MPMediaItemArtwork CreateArtwork(ResolvedArtwork? artwork, ILogger? logger) =>
-		new(boundsSize: new(320, 240), requestHandler: _ => (artwork is null ? null : LoadImage(artwork, logger)) ?? defaultUIImage);
+		new(boundsSize: new(320, 240), requestHandler: _ => (artwork is null ? null : LoadImage(artwork, logger, CancellationToken.None)) ?? defaultUIImage);
 
 	void AddTarget(MPRemoteCommand command, Func<MPRemoteCommandEvent, MPRemoteCommandHandlerStatus> handler) =>
 		remoteCommandTargets.Add((command, command.AddTarget(handler)));
