@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Media.Services;
 
@@ -68,11 +69,23 @@ public sealed partial class StreamMediaSource : MediaSource
 				// Off the UI thread, which loads artwork: a file or a download can be behind the stream
 				bytesTask = Stream is Stream stream ? Task.Run(() => MetadataArtworkLoader.ReadStreamAsync(stream)) : Task.FromResult<byte[]>([]);
 
-				// Every load can stop waiting before the read fails; a load that still waits reports the failure
-				bytesTask.SafeFireAndForget(static (Exception _) => { });
+				WaitForReadToEndAsync(bytesTask).SafeFireAndForget(static exception => Trace.WriteLine(exception));
 			}
 
 			return bytesTask;
+		}
+	}
+
+	static async Task WaitForReadToEndAsync(Task readTask)
+	{
+		try
+		{
+			await readTask.ConfigureAwait(false);
+		}
+		catch (Exception)
+		{
+			// Every load can stop waiting before the read fails; a load that still waits reports the failure.
+			// Not left to SafeFireAndForget, which can't catch it on iOS when this library is built in Debug (dotnet/runtime#137632)
 		}
 	}
 
