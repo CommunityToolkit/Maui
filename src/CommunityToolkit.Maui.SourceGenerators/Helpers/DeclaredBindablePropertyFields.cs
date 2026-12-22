@@ -160,7 +160,7 @@ static class DeclaredBindablePropertyFields
 			return false;
 		}
 
-		return BindablePropertyRules.GetBlockingDiagnostic(property, propertyDeclaration, cancellationToken) is null
+		return BindablePropertyRules.CanBeGenerated(property, propertyDeclaration, cancellationToken)
 			&& CallbackMethodResolver.ResolveAll(semanticModel.Compilation.GetSemanticModel(propertyDeclaration.SyntaxTree), attributeData, property.ContainingType.Name, null, needsExpressions: true, cancellationToken).CanBeGenerated;
 	}
 
