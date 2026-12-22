@@ -82,6 +82,62 @@ public class MediaManagerPlaybackAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task SourceAfterPlayWithoutASourceWaitsForPlay(bool isPreviousSourceCleared)
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			var player = handler.Manager!.NativePlayer!;
+			if (isPreviousSourceCleared)
+			{
+				await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
+				mediaElement.Source = null;
+			}
+
+			await handler.Manager.TakeSourceUpdates();
+
+			// Act
+			mediaElement.Play();
+			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
+
+			// Assert
+			Assert.Equal(0f, player.Rate);
+			Assert.Equal(MediaElementState.Paused, mediaElement.CurrentState);
+
+			// Act
+			mediaElement.Play();
+
+			// Assert
+			await WaitUntilAsync(() => mediaElement.CurrentState is MediaElementState.Playing, "Play() did not start the source.");
+		});
+	}
+
+	[Fact]
+	public async Task PlayWhileTheSourceLoadsStartsIt()
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			await handler.Manager!.TakeSourceUpdates();
+
+			// Act
+			mediaElement.Source = ResourceSource(VideoResource);
+			mediaElement.Play();
+
+			// Assert
+			await WaitUntilAsync(() => mediaElement.CurrentState is MediaElementState.Playing, "Play() did not start the source that was still loading.");
+		});
+	}
+
 	[Fact]
 	public async Task PlayAndPauseWithoutPlayerDoNothing()
 	{

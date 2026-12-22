@@ -1310,6 +1310,47 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		}
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task SourceAfterPlayWithoutASourceWaitsForPlay(bool isPreviousSourceCleared)
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var clip = await FindClipThatPlaysAsync();
+		var fixture = await CreateManagerAsync(view => view.ShouldLoopPlayback = true);
+		await InvokeOnMainThreadAsync(() =>
+		{
+			// A frame-server player needs no video renderer
+			fixture.Player!.IsVideoFrameServerEnabled = true;
+			fixture.Manager.UpdateShouldLoopPlayback();
+		});
+		if (isPreviousSourceCleared)
+		{
+			await OpenAsync(fixture.View, MediaSource.FromFile(clip), fixture.Manager);
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				fixture.View.Source = null;
+				await fixture.Manager.UpdateSource();
+			});
+		}
+
+		// Act
+		await InvokeOnMainThreadAsync(() => fixture.Manager.Play());
+		await OpenAsync(fixture.View, MediaSource.FromFile(clip), fixture.Manager);
+
+		// Assert
+		Assert.False(
+			await AssertHelpers.Wait(() => fixture.Player!.PlaybackSession.Position > TimeSpan.Zero, 2000, 50),
+			"The source started by itself, without ShouldAutoPlay.");
+
+		// Act
+		await InvokeOnMainThreadAsync(() => fixture.Manager.Play());
+
+		// Assert
+		await WaitUntilAsync(() => fixture.View.Position > TimeSpan.FromSeconds(0.3), () => $"MediaElement.Position is {fixture.View.Position} after Play().");
+	}
+
 	// Only plain players say which clip this machine plays, so that a toolkit regression cannot turn into a skip
 	static async Task<string> FindClipThatPlaysAsync()
 	{

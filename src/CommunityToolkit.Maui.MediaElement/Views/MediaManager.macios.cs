@@ -1217,7 +1217,8 @@ public partial class MediaManager : IDisposable
 
 	void PlayAtSpeed()
 	{
-		if (Player is null)
+		// A player without media keeps the rate it is given and starts the next source at that rate, also without ShouldAutoPlay
+		if (Player is null || PlayerItem is null)
 		{
 			return;
 		}
