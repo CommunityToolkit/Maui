@@ -2409,22 +2409,22 @@ function Get-AndroidPlatformCrash {
                 -Evidence @("$($logcat[0].Name) line $($markers.FinalizerLine)", "device-evidence/anr/$deadlock")
         }
 
-        if ($ApiLevel -eq 33 -and $exitCode -eq 1 -and $logcat.Count -gt 0) {
-            $markers = Read-AndroidLogcatMarkers -Path $logcat[0].FullName -PackageName $PackageName -DeadlineUtc $deadline
-            if ($markers.SystemUiEndLine -gt 0) {
-                $deadlock = Find-AndroidBufferQueueDeadlock -Directory (Join-Path (Join-Path $Directory 'device-evidence') 'anr') -ProcessId $markers.SystemUiPid -Frames $script:AndroidSystemUiDeadlockFrames -DeadlineUtc $deadline
-                if ($deadlock) {
-                    return New-AndroidPlatformCrash -Id 'systemui-pip-deadlock-api33' `
-                        -Title 'Android 13 System UI deadlock in BLASTBufferQueue::onFrameAvailable while it resized the picture-in-picture menu' `
-                        -Blocker (Get-AndroidSystemUiDeadlockBlocker -Markers $markers -Verdict $Verdict) `
-                        -Evidence @("$($logcat[0].Name) line $($markers.SystemUiEndLine)", "device-evidence/anr/$deadlock")
-                }
-            }
-        }
-
         if (($ApiLevel -eq 32 -or $ApiLevel -eq 33) -and $exitCode -eq 1) {
             $wedge = Test-AndroidCameraWedge -Verdict $Verdict
             if ($null -eq $wedge) {
+                if ($ApiLevel -eq 33 -and $logcat.Count -gt 0) {
+                    $markers = Read-AndroidLogcatMarkers -Path $logcat[0].FullName -PackageName $PackageName -DeadlineUtc $deadline
+                    if ($markers.SystemUiEndLine -gt 0) {
+                        $deadlock = Find-AndroidBufferQueueDeadlock -Directory (Join-Path (Join-Path $Directory 'device-evidence') 'anr') -ProcessId $markers.SystemUiPid -Frames $script:AndroidSystemUiDeadlockFrames -DeadlineUtc $deadline
+                        if ($deadlock) {
+                            return New-AndroidPlatformCrash -Id 'systemui-pip-deadlock-api33' `
+                                -Title 'Android 13 System UI deadlock in BLASTBufferQueue::onFrameAvailable while it resized the picture-in-picture menu' `
+                                -Blocker (Get-AndroidSystemUiDeadlockBlocker -Markers $markers -Verdict $Verdict) `
+                                -Evidence @("$($logcat[0].Name) line $($markers.SystemUiEndLine)", "device-evidence/anr/$deadlock")
+                        }
+                    }
+                }
+
                 return $null
             }
 
