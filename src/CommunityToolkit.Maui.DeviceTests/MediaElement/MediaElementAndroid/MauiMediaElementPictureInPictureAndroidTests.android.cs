@@ -717,26 +717,41 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		});
 	}
 
-	// The handler disconnects during picture-in-picture (the page is popped): the view leaves it once, and its layout is no longer over the window
-	[Fact]
-	public async Task DetachingAndDisposingTheViewDuringPictureInPictureReportsDefaultOnce()
+	// A closed page first takes the view out of the window, which alone doesn't end picture-in-picture, and then disconnects the handler, which does
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task DetachingThenDisconnectingTheHandlerDuringPictureInPictureReportsDefaultOnce(bool didStartFullScreen)
 	{
 		// Arrange
-		await InvokeOnMainThreadAsync(async () =>
+		SkipWithoutPictureInPicture();
+		SetupProbeBuilder();
+
+		await WithMediaElementInPictureInPictureHostAsync(async (hostActivity, mediaElement) =>
 		{
-			var runnerActivity = GetRunnerActivity();
-			var platformView = CreateMauiMediaElementWithAPlayer(runnerActivity, out var playerView);
-			await ShowInActivityAsync(runnerActivity, platformView);
+			var platformView = GetMauiMediaElement(mediaElement);
+			var playerView = GetPlayerView(mediaElement);
 			var relativeLayout = GetLayout(platformView);
-			var decorView = GetDecorView(runnerActivity);
-			GetFullscreenButton(playerView).PerformClick();
-			platformView.OnPictureInPictureStarted();
+			var decorView = GetDecorView(hostActivity);
+			if (didStartFullScreen)
+			{
+				GetFullscreenButton(playerView).PerformClick();
+			}
+
+			GetPictureInPictureButton(playerView).PerformClick();
+			await WaitUntilAsync(() => hostActivity.IsInPictureInPictureMode && mediaElement.FullScreenState is MediaElementScreenState.PictureInPicture, "Picture-in-picture never started.", videoWaitTimeout);
 			List<FullScreenStateChangedEventArgs> changes = [];
-			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
+			mediaElement.FullScreenStateChanged += (_, e) => changes.Add(e);
 
 			// Act
 			((ViewGroup?)platformView.Parent)?.RemoveView(platformView);
-			platformView.Dispose();
+
+			// Assert
+			Assert.Empty(changes);
+			Assert.Equal(decorView.Handle, ParentHandle(relativeLayout));
+
+			// Act
+			mediaElement.Handler?.DisconnectHandler();
 
 			// Assert
 			var left = Assert.Single(changes);
@@ -1117,21 +1132,21 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		// Arrange
 		SkipWithoutPictureInPicture();
 		PictureInPictureHostActivity? hostActivity = null;
-		WeakReference platformViewReference = null!, mediaElementReference = null!;
 		var hasPictureInPictureStarted = new StrongBox<bool>();
 
 		try
 		{
-			await InvokeOnMainThreadAsync(async () =>
+			var (platformViewReference, mediaElementReference) = await InvokeOnMainThreadAsync(async () =>
 			{
 				hostActivity = await PictureInPictureHostActivity.StartAsync(GetRunnerActivity(), waitTimeout);
-				(platformViewReference, mediaElementReference) = ShowViewThatReportsPictureInPicture(hostActivity, hasPictureInPictureStarted);
-				await WaitUntilAsync(() => IsAttached(platformViewReference), "The picture-in-picture activity never showed the view.");
-				ClickPictureInPictureButton(platformViewReference);
+				var references = ShowViewThatReportsPictureInPicture(hostActivity, hasPictureInPictureStarted);
+				await WaitUntilAsync(() => IsAttached(references.PlatformView), "The picture-in-picture activity never showed the view.");
+				ClickPictureInPictureButton(references.PlatformView);
 				await WaitUntilAsync(() => hasPictureInPictureStarted.Value, "Picture-in-picture never started.", videoWaitTimeout);
 
 				// Act
-				DisconnectRemoveAndDispose(platformViewReference);
+				DisconnectRemoveAndDispose(references.PlatformView);
+				return references;
 			});
 
 			// Assert
