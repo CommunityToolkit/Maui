@@ -730,7 +730,12 @@ public partial class PopoverTests
 				}
 				finally
 				{
-					dialog.Dismiss();
+					// Dismiss throws when the dialog's window is already gone, which would hide the exception that ended the test
+					if (dialog.Window?.DecorView.IsAttachedToWindow is true)
+					{
+						dialog.Dismiss();
+					}
+
 					modalPage.DisconnectHandlers();
 				}
 			}
