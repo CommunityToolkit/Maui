@@ -256,7 +256,7 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 
 				await WaitUntilAsync(() => secondPlayer.CurrentTime.Seconds > 0.3, "The playhead of the new player did not advance.");
 				Assert.True(secondPlayer.Rate > 0);
-				await WaitUntilAsync(() => mediaElement.Position > TimeSpan.FromSeconds(0.3), "Position did not follow the new player: the status timer did not start again.");
+				await WaitUntilAsync(() => mediaElement.Position > TimeSpan.FromSeconds(0.3), "Position did not follow the new player: its position observer was not added.");
 			});
 		}
 		finally
@@ -730,7 +730,7 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 
 	// Its own method, so that no local of the test keeps the popped page or its MediaElement alive while the garbage collector runs.
 	[MethodImpl(MethodImplOptions.NoInlining)]
-	async Task<WeakReference[]> PushPlayAndPopMediaPageAsync(NavigationPage navigation)
+	static async Task<WeakReference[]> PushPlayAndPopMediaPageAsync(NavigationPage navigation)
 	{
 		var mediaElement = CreateMediaElement();
 		var mediaPage = new ContentPage { Content = new VerticalStackLayout { mediaElement } };

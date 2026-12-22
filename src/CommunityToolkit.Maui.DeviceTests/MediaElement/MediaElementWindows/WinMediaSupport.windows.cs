@@ -36,6 +36,9 @@ static class WinMediaAssets
 
 	public const string SegmentRelativePath = "mediaplayer/segment.ts";
 
+	/// <summary>A 3 s tone, shared with the Android tests.</summary>
+	public const string ToneRelativePath = "exoplayer/tone.wav";
+
 	public const int VideoWidth = 128;
 	public const int VideoHeight = 96;
 
@@ -46,6 +49,8 @@ static class WinMediaAssets
 	public static string CorruptPath => FullPath(CorruptRelativePath);
 
 	public static string ArtworkPath => FullPath(ArtworkRelativePath);
+
+	public static string TonePath => FullPath(ToneRelativePath);
 
 	public static Uri VideoUri => new(VideoPath);
 
@@ -497,8 +502,9 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 	public bool IsDispatchRequired => isDispatchRequired ?? inner.IsDispatchRequired;
 
 	/// <summary>
-	/// Excludes the updates that the player's VolumeChanged and IsMutedChanged events queue (<see cref="PlayerEventDispatchCount"/>): the player
-	/// raises those events on a worker thread, also for a volume or mute that the manager wrote inline or applied when it connected, so they
+	/// Excludes the updates that the player's VolumeChanged and IsMutedChanged events and the position updates of its session's events queue
+	/// (<see cref="PlayerEventDispatchCount"/>): the player raises those events on a worker thread, also for a volume or mute that the manager
+	/// wrote inline or applied when it connected, and for seeks and state changes, so they
 	/// arrive at any time (one arrived between an inline volume write and the test's count in CI run 38106699644).
 	/// </summary>
 	public int DispatchCount => Volatile.Read(ref dispatchCount);
@@ -507,7 +513,8 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 
 	/// <summary>
 	/// Runs on the calling thread right before an action is queued, so a test can act at the moment the manager hands work to the UI thread
-	/// (for example, subscribe to the AdaptiveMediaSource the manager has just created, before the player can request anything from it).
+	/// (for example, subscribe to the AdaptiveMediaSource the manager has just created, before the player can request anything from it). Not run for
+	/// the updates that player events queue, which arrive at any time.
 	/// </summary>
 	public Action? BeforeDispatch { get; set; }
 
@@ -520,9 +527,9 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 		else
 		{
 			Interlocked.Increment(ref dispatchCount);
+			BeforeDispatch?.Invoke();
 		}
 
-		BeforeDispatch?.Invoke();
 		return inner.Dispatch(action);
 	}
 
@@ -531,11 +538,13 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 	public Microsoft.Maui.Dispatching.IDispatcherTimer CreateTimer() => inner.CreateTimer();
 
 	// The compiler names a lambda after the method that contains it (<OnMediaElementVolumeChanged>b__…), and MediaManager's handlers of the
-	// player's VolumeChanged and IsMutedChanged events each queue one. MediaManagerPropertyWindowsTests.PlayerVolumeAndMuteEventsAreCountedApart
-	// fails if these names stop matching.
+	// player's VolumeChanged and IsMutedChanged events each queue one. The handlers of the session's events queue PlatformUpdatePosition
+	// itself. MediaManagerPropertyWindowsTests.PlayerVolumeAndMuteEventsAreCountedApart and
+	// MediaManagerPlaybackWindowsTests.SeekOnTheUiThreadMovesTheNativePositionWithoutDispatching fail if these names stop matching.
 	static bool IsPlayerEventUpdate(Action action) =>
 		action.Method.Name.Contains("OnMediaElementVolumeChanged", StringComparison.Ordinal)
-		|| action.Method.Name.Contains("OnMediaElementIsMutedChanged", StringComparison.Ordinal);
+		|| action.Method.Name.Contains("OnMediaElementIsMutedChanged", StringComparison.Ordinal)
+		|| action.Method.Name is "PlatformUpdatePosition";
 }
 
 /// <summary>

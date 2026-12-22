@@ -211,7 +211,7 @@ public class CameraViewCommandAppleTests : CameraHandlerTestBase
 			using var movies = new AppleMovieRecordingStub { MovieBytes = null };
 			using var destination = new MemoryStream();
 			await view.StartVideoRecording(destination, CancellationToken.None);
-			movies.Finish(Assert.Single(movies.Recordings), CreateDiskFullError());
+			AppleMovieRecordingStub.Finish(Assert.Single(movies.Recordings), CreateDiskFullError());
 
 			using (context.Install())
 			{

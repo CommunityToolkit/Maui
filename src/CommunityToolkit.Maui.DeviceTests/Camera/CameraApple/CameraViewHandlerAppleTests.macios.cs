@@ -1171,7 +1171,7 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 
 	// AttachAndRun looks for the key window of a ForegroundActive scene. A system alert that covers the app (for example a permission
 	// prompt that another test app left unanswered on a shared simulator) makes the scene ForegroundInactive.
-	async Task SkipIfTheWindowSceneIsNotActiveAsync()
+	static async Task SkipIfTheWindowSceneIsNotActiveAsync()
 	{
 		var activationState = await InvokeOnMainThreadAsync(() =>
 		{

@@ -563,7 +563,11 @@ public class PopupExtensionsTests : BaseViewTest
 		Assert.Equal(popup.VerticalOptions, border.VerticalOptions);
 
 		// Verify Border Bindings to PopupOptions
-		Assert.Equal(options.Shadow, border.Shadow);
+		Assert.NotSame(options.Shadow, border.Shadow);
+		Assert.Equal(options.Shadow?.Brush, border.Shadow.Brush);
+		Assert.Equal(options.Shadow?.Offset, border.Shadow.Offset);
+		Assert.Equal(options.Shadow?.Radius, border.Shadow.Radius);
+		Assert.Equal(options.Shadow?.Opacity, border.Shadow.Opacity);
 		Assert.Equal(options.Shape.Stroke, border.Stroke);
 		Assert.Equal(options.Shape, border.StrokeShape);
 
@@ -636,7 +640,11 @@ public class PopupExtensionsTests : BaseViewTest
 		Assert.Equal(popup.VerticalOptions, border.VerticalOptions);
 
 		// Verify Border Bindings to PopupOptions
-		Assert.Equal(options.Shadow, border.Shadow);
+		Assert.NotSame(options.Shadow, border.Shadow);
+		Assert.Equal(options.Shadow?.Brush, border.Shadow.Brush);
+		Assert.Equal(options.Shadow?.Offset, border.Shadow.Offset);
+		Assert.Equal(options.Shadow?.Radius, border.Shadow.Radius);
+		Assert.Equal(options.Shadow?.Opacity, border.Shadow.Opacity);
 		Assert.Equal(options.Shape.Stroke, border.Stroke);
 		Assert.Equal(options.Shape, border.StrokeShape);
 
@@ -711,7 +719,11 @@ public class PopupExtensionsTests : BaseViewTest
 		Assert.Equal(popup.VerticalOptions, border.VerticalOptions);
 
 		// Verify Border Bindings to PopupOptions
-		Assert.Equal(options.Shadow, border.Shadow);
+		Assert.NotSame(options.Shadow, border.Shadow);
+		Assert.Equal(options.Shadow?.Brush, border.Shadow.Brush);
+		Assert.Equal(options.Shadow?.Offset, border.Shadow.Offset);
+		Assert.Equal(options.Shadow?.Radius, border.Shadow.Radius);
+		Assert.Equal(options.Shadow?.Opacity, border.Shadow.Opacity);
 		Assert.Equal(options.Shape.Stroke, border.Stroke);
 		Assert.Equal(options.Shape, border.StrokeShape);
 
@@ -788,7 +800,11 @@ public class PopupExtensionsTests : BaseViewTest
 		Assert.Equal(popup.VerticalOptions, border.VerticalOptions);
 
 		// Verify Border Bindings to PopupOptions
-		Assert.Equal(options.Shadow, border.Shadow);
+		Assert.NotSame(options.Shadow, border.Shadow);
+		Assert.Equal(options.Shadow?.Brush, border.Shadow.Brush);
+		Assert.Equal(options.Shadow?.Offset, border.Shadow.Offset);
+		Assert.Equal(options.Shadow?.Radius, border.Shadow.Radius);
+		Assert.Equal(options.Shadow?.Opacity, border.Shadow.Opacity);
 		Assert.Equal(options.Shape.Stroke, border.Stroke);
 		Assert.Equal(options.Shape, border.StrokeShape);
 

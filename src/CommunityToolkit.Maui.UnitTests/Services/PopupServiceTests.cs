@@ -1075,7 +1075,7 @@ public class PopupServiceTests : BaseViewTest
 		return await resultOrExceptionTask;
 	}
 
-	(object Target, INavigation Navigation) GetTarget(TryShowPopupMethod tryShowPopupMethod)
+	static (object Target, INavigation Navigation) GetTarget(TryShowPopupMethod tryShowPopupMethod)
 	{
 		if (tryShowPopupMethod is TryShowPopupMethod.Shell or TryShowPopupMethod.ShellWithResult)
 		{

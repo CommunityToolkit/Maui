@@ -56,7 +56,7 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 	}
 
 	[Fact]
-	public async Task StreamingPreviewHoldsATextureViewAndNoSurfaceViewOnlyOnAndroid8()
+	public async Task StreamingPreviewHoldsATextureViewAndNoSurfaceViewOnlyOnAndroid8Through12()
 	{
 		SetupBuilder();
 		EnsureCameraPermissions();
@@ -67,10 +67,10 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 			await WaitUntilCameraIsStreamingAsync(session);
 
 			var previewView = session.PreviewView!;
-			var isAndroid8 = OperatingSystem.IsAndroidVersionAtLeast(26) && !OperatingSystem.IsAndroidVersionAtLeast(28);
+			var expectsATextureView = ExpectedDefaultImplementationMode == PreviewView.ImplementationMode.Compatible;
 			var (surfaceViewCount, textureViewCount) = await InvokeOnMainThreadAsync(() => (CountDescendants<Android.Views.SurfaceView>(previewView), CountDescendants<Android.Views.TextureView>(previewView)));
 
-			if (isAndroid8)
+			if (expectsATextureView)
 			{
 				Assert.Equal(0, surfaceViewCount);
 				Assert.Equal(1, textureViewCount);

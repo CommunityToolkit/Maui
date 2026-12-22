@@ -104,6 +104,42 @@ Every test method (unit and device) is split into three parts marked with the co
 
 In addition, we would want a new feature or change to be as clear as possible for other developers. Please add a sample to the sample app as part of your PR and also provide a PR to our [documentation repository](https://github.com/MicrosoftDocs/CommunityToolkit).
 
+#### Documentation
+
+Every PR that changes public API or behavior has a docs PR in [MicrosoftDocs/CommunityToolkit](https://github.com/MicrosoftDocs/CommunityToolkit), under `docs/maui/`.
+
+* Open the docs PR as a **draft** and leave it a draft until the release that ships the change is out.
+* Link the docs PR in the PR checklist of [the Pull Request template](.github/PULL_REQUEST_TEMPLATE.md).
+* When the API changes again, update the docs PR in the same round.
+* Never use the null-forgiving operator (`!`) in documentation, except to show what not to do. This covers every code sample we publish: docs pages, XML docs, the wiki, READMEs and release notes. Developers copy our samples, and the operator hides a warning instead of handling `null`. Use the element's name, a type pattern or a null check:
+
+```csharp
+// Don't
+((Button)sender!).IsEnabled = false;
+
+// Do - use the name of the element
+SaveButton.IsEnabled = false;
+
+// Do - use a type pattern
+if (sender is Button button)
+{
+    button.IsEnabled = false;
+}
+```
+
+#### Breaking changes and release notes
+
+A PR that changes public API or behavior in a way that can break existing apps:
+
+* gets the `breaking change` label, and
+* has a "Breaking changes and release notes" section in its description that says what breaks, who is affected and how to migrate.
+
+Breaking changes ship in a new major version of the library, which can come at any time of the year.
+
+#### Link every issue the PR fixes
+
+List each open issue that your PR fixes in the PR description, one `- Fixes #N` line per issue. GitHub then links the issue and closes it when the PR merges. A partial fix gets `Related to #N`, without a closing keyword. An issue in another repository is `Fixes <owner>/<repo>#N`.
+
 #### Sample pages
 
 Every new or changed Sample page starts with a header: a first `Label` that says in one to three short sentences what the page demonstrates and how to use it, with `TextColor="{StaticResource NormalLabelTextColor}"` like the other Sample pages. A page that only lists other pages describes that list. See [.github/instructions/sample-pages.instructions.md](.github/instructions/sample-pages.instructions.md).
@@ -423,6 +459,22 @@ Every layout level costs a measure and an arrange pass each time the layout chan
 * When a stock layout can't do it, subclass that layout or give it its own `ILayoutManager`, instead of adding a level.
 * Changing the depth of a shipped control is a behavior change: app code that walks `Parent` sees it. List it in the PR description.
 
+### Culture
+
+Always test Turkish (`tr-TR`), Azerbaijani (`az-Latn-AZ`) and a comma-decimal culture. Turkish case-maps `i`/`I` to `İ`/`ı`, so culture-default casing and comparison corrupt ASCII keywords, and its comma decimal turns `"3.5"` into 35.
+
+* Machine strings (keywords, enum names, binding paths, URLs, generated code, dictionary keys) use `Ordinal`/`OrdinalIgnoreCase`, `ToLowerInvariant`/`ToUpperInvariant`, `CultureInfo.InvariantCulture` and `FormattableString.Invariant`. Only user-visible text uses the current culture.
+* The source generators run in the developer's culture, so everything they emit must be invariant.
+* Every culture-taking API gets tr-TR test cases (xUnit `[InlineData("tr-TR")]`), both with a passed culture and with `CurrentCulture`/`CurrentUICulture` set and restored (`BaseTest` restores both cultures).
+* Before every push that touches strings, numbers or cultures, run the whole unit-test suite once more under Turkish: `dotnet test --project src/CommunityToolkit.Maui.UnitTests -c Release -- --culture tr-TR`, or on macOS and Linux `LANG=tr_TR.UTF-8 LC_ALL=tr_TR.UTF-8 dotnet test --project src/CommunityToolkit.Maui.UnitTests -c Release`.
+* See [.github/instructions/culture.instructions.md](.github/instructions/culture.instructions.md).
+
+### Obsolete APIs
+
+* When you obsolete an API, name its replacement in the `[Obsolete]` message and say that it will be removed in the next .NET major release.
+* Remove `[Obsolete]` APIs only in the .NET major upgrade (for example the move to .NET 12), together with their tests, Sample usage and docs. Never in a minor or patch release.
+* List every removed API under "Breaking changes and release notes" in the PR description.
+
 ### File Scoped Namespaces
 
 * Use [file scoped namespaces](https://docs.microsoft.com/en-us/dotnet/csharp/language-reference/proposals/csharp-10.0/file-scoped-namespaces) to help reduce code verbosity.
@@ -466,13 +518,17 @@ Follow the style used by the [.NET Foundation](https://github.com/dotnet/runtime
 
 * We do not use the `private` keyword as it is the default accessibility level in C#.
 * We will **not** use `_` or `s_` as a prefix for internal or private field names
-* We will use `camelCaseFieldName` for naming internal or private fields in both instance and static implementations
+* We will use `camelCaseFieldName` for private and protected fields, both instance and static, and `PascalCaseFieldName` for public and internal fields, constants included
 
 Read and follow our [Pull Request template](https://github.com/CommunityToolkit/Maui/blob/main/.github/PULL_REQUEST_TEMPLATE.md)
 
 ### Proposals
 
 To propose a change or new feature, review the guidance on [Submitting a New Feature](https://github.com/CommunityToolkit/Maui#submitting-a-new-feature).
+
+* A new feature or API change starts as a Discussion; once it's approved, open a Proposal issue with the [feature proposal issue form](.github/ISSUE_TEMPLATE/open-a-new-feature-proposal.yml) and fill in every field, in the form's order. Blank issues are disabled.
+* The form adds the `new` and `proposal` labels and puts the issue on the [CommunityToolkit project board](https://github.com/orgs/CommunityToolkit/projects/12). Keep both.
+* Open a PR only after the Proposal is championed and approved (README, Submitting a New Feature).
 
 #### Non-Starter Topics
 

@@ -975,7 +975,7 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 		{
 			var created = new MediaElement { Source = source };
 
-			// Resolve the view's dispatcher here, on the UI thread: MediaElement creates its status timer from it.
+			// Resolve the view's dispatcher here, on the UI thread: the events of the media reach the view on native threads.
 			_ = created.Dispatcher;
 			return created;
 		});
