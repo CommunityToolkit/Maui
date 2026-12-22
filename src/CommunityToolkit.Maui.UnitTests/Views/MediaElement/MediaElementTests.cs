@@ -70,6 +70,7 @@ public class MediaElementTests : BaseViewTest
 	[InlineData("resource")]
 	public void MetadataArtworkSourceTakesEachMediaSourceType(string kind)
 	{
+		// Arrange
 		MediaElement mediaElement = new();
 		MediaSource artworkSource = kind switch
 		{
@@ -78,8 +79,10 @@ public class MediaElementTests : BaseViewTest
 			_ => MediaSource.FromResource("image.jpg")
 		};
 
+		// Act
 		mediaElement.MetadataArtworkSource = artworkSource;
 
+		// Assert
 		mediaElement.MetadataArtworkSource.Should().BeSameAs(artworkSource);
 	}
 
@@ -95,22 +98,27 @@ public class MediaElementTests : BaseViewTest
 	[InlineData("az-Latn-AZ", "image.png", typeof(FileMediaSource))]
 	public void MetadataArtworkSourceConvertsAStringLikeSource(string cultureName, string text, Type expectedSourceType)
 	{
+		// Arrange
 		SetCurrentCulture(cultureName);
 		var rootedPath = Path.Combine(Path.GetTempPath(), "image.png");
 		var textToConvert = text is "FILE" ? new Uri(rootedPath).AbsoluteUri : text;
 		MediaElement mediaElement = new();
 
+		// Act
 		mediaElement.MetadataArtworkSource = textToConvert;
 
+		// Assert
 		mediaElement.MetadataArtworkSource.Should().BeOfType(expectedSourceType);
 	}
 
 	[Fact]
 	public void MetadataArtworkSourceAndMetadataArtworkUrlAreIndependent()
 	{
+		// Act
 		MediaElement artworkSourceSet = new() { MetadataArtworkSource = MediaSource.FromUri("https://www.example.com/image.jpg") };
 		MediaElement artworkUrlSet = new() { MetadataArtworkUrl = "https://www.example.com/image.jpg" };
 
+		// Assert
 		artworkSourceSet.MetadataArtworkUrl.Should().Be(MediaElementDefaults.MetadataArtworkUrl);
 		artworkUrlSet.MetadataArtworkSource.Should().BeNull();
 	}
@@ -118,26 +126,36 @@ public class MediaElementTests : BaseViewTest
 	[Fact]
 	public void MetadataArtworkSourceGetsTheBindingContext()
 	{
+		// Arrange
 		object context = new();
 		MediaElement mediaElement = new();
 		FileMediaSource artworkSourceSetBeforeTheContext = new();
 		FileMediaSource artworkSourceSetAfterTheContext = new();
 
+		// Act
 		mediaElement.MetadataArtworkSource = artworkSourceSetBeforeTheContext;
 		mediaElement.BindingContext = context;
+
+		// Assert
 		artworkSourceSetBeforeTheContext.BindingContext.Should().Be(context);
 
+		// Act
 		mediaElement.MetadataArtworkSource = artworkSourceSetAfterTheContext;
+
+		// Assert
 		artworkSourceSetAfterTheContext.BindingContext.Should().Be(context);
 	}
 
 	[Fact]
 	public void MetadataArtworkSourceHasTheMediaSourceConverter()
 	{
+		// Arrange
 		var property = typeof(MediaElement).GetProperty(nameof(MediaElement.MetadataArtworkSource));
 
+		// Act
 		var converter = property?.GetCustomAttribute<TypeConverterAttribute>();
 
+		// Assert
 		converter.Should().NotBeNull();
 		converter?.ConverterTypeName.Should().Be(typeof(MediaSourceConverter).AssemblyQualifiedName);
 	}
@@ -145,12 +163,15 @@ public class MediaElementTests : BaseViewTest
 	[Fact]
 	public void IMediaElementExposesMetadataArtworkSource()
 	{
+		// Arrange
 		var artworkSource = MediaSource.FromUri("https://www.example.com/image.jpg");
 		MediaElement mediaElement = new();
 		IMediaElement mediaElementInterface = mediaElement;
 
+		// Act
 		mediaElementInterface.MetadataArtworkSource = artworkSource;
 
+		// Assert
 		mediaElementInterface.MetadataArtworkSource.Should().BeSameAs(artworkSource);
 		mediaElement.MetadataArtworkSource.Should().BeSameAs(artworkSource);
 	}

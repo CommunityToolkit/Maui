@@ -18,8 +18,10 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 	[MemberData(nameof(CultureNames))]
 	public void BlankMetadataArtworkUrlHasNoArtwork(string cultureName)
 	{
+		// Arrange
 		SetCurrentCulture(cultureName);
 
+		// Act & Assert
 		MetadataArtworkResolver.FromMetadataArtworkUrl(null).Should().BeNull();
 		MetadataArtworkResolver.FromMetadataArtworkUrl(string.Empty).Should().BeNull();
 		MetadataArtworkResolver.FromMetadataArtworkUrl("   ").Should().BeNull();
@@ -30,6 +32,7 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 	[MemberData(nameof(CultureNames))]
 	public void HttpMetadataArtworkUrlBecomesAUriSource(string cultureName)
 	{
+		// Arrange
 		SetCurrentCulture(cultureName);
 
 		(string Url, string TrimmedUrl, string Scheme)[] rows =
@@ -42,6 +45,7 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 			("https://example.com/art.png  ", "https://example.com/art.png", "https")
 		];
 
+		// Act & Assert
 		foreach (var (url, trimmedUrl, scheme) in rows)
 		{
 			var source = MetadataArtworkResolver.FromMetadataArtworkUrl(url).Should().BeOfType<UriMediaSource>().Subject;
@@ -55,6 +59,7 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 	[MemberData(nameof(CultureNames))]
 	public void FileUriMetadataArtworkUrlBecomesAFileUriSource(string cultureName)
 	{
+		// Arrange
 		SetCurrentCulture(cultureName);
 		var path = Path.Combine(Path.GetTempPath(), "art.png");
 		var fileUri = new Uri(path).AbsoluteUri;
@@ -72,6 +77,7 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 			(new Uri(hashPath).AbsoluteUri, hashPath)
 		];
 
+		// Act & Assert
 		foreach (var (url, expectedLocalPath) in rows)
 		{
 			var source = MetadataArtworkResolver.FromMetadataArtworkUrl(url).Should().BeOfType<UriMediaSource>().Subject;
@@ -85,6 +91,7 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 	[MemberData(nameof(CultureNames))]
 	public void AbsolutePathMetadataArtworkUrlKeepsThePathAsWritten(string cultureName)
 	{
+		// Arrange
 		Assert.SkipWhen(OperatingSystem.IsWindows(), "A rooted path is relative on Windows");
 		SetCurrentCulture(cultureName);
 
@@ -99,6 +106,7 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 			("/data/art.png  ", "/data/art.png")
 		];
 
+		// Act & Assert
 		foreach (var (url, expectedPath) in rows)
 		{
 			var source = MetadataArtworkResolver.FromMetadataArtworkUrl(url).Should().BeOfType<FileMediaSource>().Subject;
@@ -111,10 +119,12 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 	[MemberData(nameof(CultureNames))]
 	public void DosAndUncPathMetadataArtworkUrlBecomesAFileSource(string cultureName)
 	{
+		// Arrange
 		SetCurrentCulture(cultureName);
 
 		string[] urls = [@"C:\Users\Public\art.png", "C:/Users/art.png", @"\\server\share\art.png"];
 
+		// Act & Assert
 		foreach (var url in urls)
 		{
 			var source = MetadataArtworkResolver.FromMetadataArtworkUrl(url).Should().BeOfType<FileMediaSource>().Subject;
@@ -127,8 +137,10 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 	[MemberData(nameof(CultureNames))]
 	public void PaddedDosPathMetadataArtworkUrlBecomesAFileSourceOfThePathWithoutThePadding(string cultureName)
 	{
+		// Arrange
 		SetCurrentCulture(cultureName);
 
+		// Act & Assert
 		var source = MetadataArtworkResolver.FromMetadataArtworkUrl(@"  C:\Users\Public\art.png").Should().BeOfType<FileMediaSource>().Subject;
 
 		source.Path.Should().Be(@"C:\Users\Public\art.png".Replace('\\', Path.DirectorySeparatorChar));
@@ -138,9 +150,11 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 	[MemberData(nameof(CultureNames))]
 	public void RootedPathMetadataArtworkUrlIsAnAppPackagePathOnWindows(string cultureName)
 	{
+		// Arrange
 		Assert.SkipUnless(OperatingSystem.IsWindows(), "A rooted path is an absolute file path outside of Windows");
 		SetCurrentCulture(cultureName);
 
+		// Act & Assert
 		MetadataArtworkResolver.FromMetadataArtworkUrl("/art.png").Should().BeOfType<ResourceMediaSource>().Which.Path.Should().Be("/art.png");
 	}
 
@@ -148,6 +162,7 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 	[MemberData(nameof(CultureNames))]
 	public void MetadataArtworkUrlOfAnotherSchemeBecomesAUriSource(string cultureName)
 	{
+		// Arrange
 		SetCurrentCulture(cultureName);
 		var longDataUri = "data:image/png;base64," + new string('A', 70_000);
 
@@ -162,6 +177,7 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 			("ht://127.0.0.1/art.png", "ht")
 		];
 
+		// Act & Assert
 		foreach (var (url, scheme) in rows)
 		{
 			var source = MetadataArtworkResolver.FromMetadataArtworkUrl(url).Should().BeOfType<UriMediaSource>().Subject;
@@ -175,6 +191,7 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 	[MemberData(nameof(CultureNames))]
 	public void RelativeMetadataArtworkUrlBecomesAnAppPackageSource(string cultureName)
 	{
+		// Arrange
 		SetCurrentCulture(cultureName);
 
 		(string Url, string TrimmedUrl)[] rows =
@@ -193,6 +210,7 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 			("art.png  ", "art.png")
 		];
 
+		// Act & Assert
 		foreach (var (url, trimmedUrl) in rows)
 		{
 			var source = MetadataArtworkResolver.FromMetadataArtworkUrl(url).Should().BeOfType<ResourceMediaSource>().Subject;
@@ -206,8 +224,10 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 	[MemberData(nameof(CultureNames))]
 	public void MetadataArtworkUrlThatIsNeitherAbsoluteNorRelativeHasNoArtwork(string cultureName)
 	{
+		// Arrange
 		SetCurrentCulture(cultureName);
 
+		// Act & Assert
 		MetadataArtworkResolver.FromMetadataArtworkUrl("http://").Should().BeNull();
 		MetadataArtworkResolver.FromMetadataArtworkUrl("http://[not a host/art.png").Should().BeNull();
 	}
@@ -215,10 +235,13 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 	[Fact]
 	public void ResolveWithoutArtworkHasNoSource()
 	{
+		// Arrange
 		MediaElement mediaElement = new();
 
+		// Act
 		var resolved = MetadataArtworkResolver.Resolve(mediaElement);
 
+		// Assert
 		resolved.Source.Should().BeNull();
 		resolved.MetadataArtworkUrl.Should().BeEmpty();
 	}
@@ -226,10 +249,13 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 	[Fact]
 	public void ResolveUsesMetadataArtworkUrlWhileMetadataArtworkSourceIsNull()
 	{
+		// Arrange
 		MediaElement mediaElement = new() { MetadataArtworkUrl = "https://example.com/art.png" };
 
+		// Act
 		var resolved = MetadataArtworkResolver.Resolve(mediaElement);
 
+		// Assert
 		resolved.Source.Should().BeOfType<UriMediaSource>().Which.Uri.Should().Be(new Uri("https://example.com/art.png"));
 		resolved.MetadataArtworkUrl.Should().Be("https://example.com/art.png");
 	}
@@ -237,10 +263,13 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 	[Fact]
 	public void ResolveKeepsTheRawMetadataArtworkUrlOfAPaddedString()
 	{
+		// Arrange
 		MediaElement mediaElement = new() { MetadataArtworkUrl = "  https://example.com/art.png  " };
 
+		// Act
 		var resolved = MetadataArtworkResolver.Resolve(mediaElement);
 
+		// Assert
 		resolved.Source.Should().BeOfType<UriMediaSource>();
 		resolved.MetadataArtworkUrl.Should().Be("  https://example.com/art.png  ");
 	}
@@ -250,6 +279,7 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 	[InlineData(false)]
 	public void ResolveUsesMetadataArtworkSourceWhicheverWasSetFirst(bool sourceFirst)
 	{
+		// Arrange
 		MediaElement mediaElement = new();
 		var artworkSource = MediaSource.FromFile(Path.Combine(Path.GetTempPath(), "art.png"));
 
@@ -264,8 +294,10 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 			mediaElement.MetadataArtworkSource = artworkSource;
 		}
 
+		// Act
 		var resolved = MetadataArtworkResolver.Resolve(mediaElement);
 
+		// Assert
 		resolved.Source.Should().BeSameAs(artworkSource);
 		resolved.MetadataArtworkUrl.Should().BeNull();
 	}
@@ -273,16 +305,19 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 	[Fact]
 	public void ClearingMetadataArtworkSourceFallsBackToMetadataArtworkUrl()
 	{
+		// Arrange
 		MediaElement mediaElement = new()
 		{
 			MetadataArtworkUrl = "https://example.com/art.png",
 			MetadataArtworkSource = MediaSource.FromFile(Path.Combine(Path.GetTempPath(), "art.png"))
 		};
 
+		// Act
 		mediaElement.MetadataArtworkSource = null;
 
 		var resolved = MetadataArtworkResolver.Resolve(mediaElement);
 
+		// Assert
 		resolved.Source.Should().BeOfType<UriMediaSource>();
 		resolved.MetadataArtworkUrl.Should().Be("https://example.com/art.png");
 	}
@@ -293,12 +328,15 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 	[InlineData("   ")]
 	public void ClearingMetadataArtworkUrlLeavesNoArtwork(string? clearedUrl)
 	{
+		// Arrange
 		MediaElement mediaElement = new() { MetadataArtworkUrl = "https://example.com/art.png" };
 
+		// Act
 		mediaElement.MetadataArtworkUrl = clearedUrl!;
 
 		var resolved = MetadataArtworkResolver.Resolve(mediaElement);
 
+		// Assert
 		resolved.Source.Should().BeNull();
 		resolved.MetadataArtworkUrl.Should().Be(clearedUrl);
 	}
@@ -306,22 +344,36 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 	[Fact]
 	public void SettingOneArtworkPropertyNeverChangesTheOther()
 	{
+		// Arrange
 		MediaElement mediaElement = new();
 		List<string?> changedProperties = [];
 		mediaElement.PropertyChanged += (_, e) => changedProperties.Add(e.PropertyName);
 		var artworkSource = MediaSource.FromUri("https://example.com/source.png");
 
+		// Act
 		mediaElement.MetadataArtworkUrl = "https://example.com/url.png";
+
+		// Assert
 		mediaElement.MetadataArtworkSource.Should().BeNull();
 		changedProperties.Should().OnlyContain(name => name == nameof(MediaElement.MetadataArtworkUrl));
 
+		// Arrange
 		changedProperties.Clear();
+
+		// Act
 		mediaElement.MetadataArtworkSource = artworkSource;
+
+		// Assert
 		mediaElement.MetadataArtworkUrl.Should().Be("https://example.com/url.png");
 		changedProperties.Should().OnlyContain(name => name == nameof(MediaElement.MetadataArtworkSource));
 
+		// Arrange
 		changedProperties.Clear();
+
+		// Act
 		mediaElement.MetadataArtworkSource = null;
+
+		// Assert
 		mediaElement.MetadataArtworkUrl.Should().Be("https://example.com/url.png");
 		changedProperties.Should().OnlyContain(name => name == nameof(MediaElement.MetadataArtworkSource));
 	}
@@ -329,11 +381,14 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 	[Fact]
 	public void MappedMetadataArtworkUrlIsANewUnparentedSourceOnEachRead()
 	{
+		// Arrange
 		MediaElement mediaElement = new() { MetadataArtworkUrl = "https://example.com/art.png", BindingContext = new object() };
 
+		// Act
 		var first = MetadataArtworkResolver.Resolve(mediaElement).Source;
 		var second = MetadataArtworkResolver.Resolve(mediaElement).Source;
 
+		// Assert
 		first.Should().NotBeNull();
 		second.Should().NotBeNull();
 		first.Should().NotBeSameAs(second);
@@ -344,33 +399,51 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 	[Fact]
 	public void BindingsOnBothArtworkPropertiesStayIndependent()
 	{
+		// Arrange
 		var viewModel = new ArtworkViewModel { Url = "https://example.com/bound.png" };
 		MediaElement mediaElement = new();
 		mediaElement.SetBinding(MediaElement.MetadataArtworkUrlProperty, nameof(ArtworkViewModel.Url), BindingMode.OneWay);
 		mediaElement.SetBinding(MediaElement.MetadataArtworkSourceProperty, nameof(ArtworkViewModel.Artwork), BindingMode.OneWay);
 		mediaElement.BindingContext = viewModel;
 
+		// Act
 		var urlOnly = MetadataArtworkResolver.Resolve(mediaElement);
+
+		// Assert
 		urlOnly.Source.Should().BeOfType<UriMediaSource>().Which.Uri.Should().Be(new Uri("https://example.com/bound.png"));
 
+		// Arrange
 		var boundSource = MediaSource.FromFile(Path.Combine(Path.GetTempPath(), "art.png"));
+
+		// Act
 		viewModel.Artwork = boundSource;
+
+		// Assert
 		MetadataArtworkResolver.Resolve(mediaElement).Source.Should().BeSameAs(boundSource);
 		mediaElement.MetadataArtworkUrl.Should().Be("https://example.com/bound.png");
 
+		// Act
 		viewModel.Artwork = null;
+
+		// Assert
 		MetadataArtworkResolver.Resolve(mediaElement).Source.Should().BeOfType<UriMediaSource>();
 
+		// Arrange
 		viewModel.Artwork = boundSource;
 		mediaElement.MetadataArtworkUrl = "https://example.com/code.png";
 		var laterSource = MediaSource.FromFile(Path.Combine(Path.GetTempPath(), "later.png"));
+
+		// Act
 		viewModel.Artwork = laterSource;
+
+		// Assert
 		MetadataArtworkResolver.Resolve(mediaElement).Source.Should().BeSameAs(laterSource);
 	}
 
 	[Fact]
 	public void StyleArtworkUrlIsUsedUntilAnArtworkSourceIsSet()
 	{
+		// Arrange
 		Style style = new(typeof(MediaElement))
 		{
 			Setters = { new Setter { Property = MediaElement.MetadataArtworkUrlProperty, Value = "https://example.com/style.png" } }
@@ -378,13 +451,20 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 		MediaElement mediaElement = new() { Style = style };
 		var artworkSource = MediaSource.FromFile(Path.Combine(Path.GetTempPath(), "art.png"));
 
+		// Act & Assert
 		MetadataArtworkResolver.Resolve(mediaElement).Source.Should().BeOfType<UriMediaSource>().Which.Uri.Should().Be(new Uri("https://example.com/style.png"));
 
+		// Act
 		mediaElement.MetadataArtworkSource = artworkSource;
+
+		// Assert
 		MetadataArtworkResolver.Resolve(mediaElement).Source.Should().BeSameAs(artworkSource);
 		mediaElement.MetadataArtworkUrl.Should().Be("https://example.com/style.png");
 
+		// Act
 		mediaElement.MetadataArtworkSource = null;
+
+		// Assert
 		MetadataArtworkResolver.Resolve(mediaElement).Source.Should().BeOfType<UriMediaSource>().Which.Uri.Should().Be(new Uri("https://example.com/style.png"));
 		mediaElement.MetadataArtworkUrl.Should().Be("https://example.com/style.png");
 	}

@@ -16,10 +16,13 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 	[Fact]
 	public async Task ReadStreamAsyncReadsASeekableStreamFromItsStartAndLeavesItsPosition()
 	{
+		// Arrange
 		using var stream = new MemoryStream(artwork) { Position = 4 };
 
+		// Act
 		var data = await MetadataArtworkLoader.ReadStreamAsync(stream);
 
+		// Assert
 		data.Should().Equal(artwork);
 		stream.Position.Should().Be(4);
 	}
@@ -27,39 +30,53 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 	[Fact]
 	public async Task ReadStreamAsyncReadsAStreamThatCannotSeekFromItsPosition()
 	{
+		// Arrange
 		using var inner = new MemoryStream(artwork) { Position = 2 };
 		using var stream = new UnseekableStream(inner);
 
+		// Act
 		var data = await MetadataArtworkLoader.ReadStreamAsync(stream);
 
+		// Assert
 		data.Should().Equal(artwork[2..]);
 	}
 
 	[Fact]
 	public async Task ReadStreamAsyncOfAStalledStreamDoesNotHoldUpTheReadOfAnotherStream()
 	{
+		// Arrange
 		using var stalled = new StalledStream();
 		using var other = new MemoryStream(artwork);
 
+		// Act
 		var stalledRead = MetadataArtworkLoader.ReadStreamAsync(stalled);
 		await stalled.ReadStartedTask.WaitAsync(TestContext.Current.CancellationToken);
 
 		var data = await MetadataArtworkLoader.ReadStreamAsync(other).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
+		// Assert
 		data.Should().Equal(artwork);
 		stalledRead.IsCompleted.Should().BeFalse();
+
+		// Act
 		stalled.Release();
+
+		// Assert
 		(await stalledRead).Should().Equal(artwork);
 	}
 
 	[Fact]
 	public async Task ReadStreamAsyncLeavesThePositionOfAStreamThatFails()
 	{
+		// Arrange
 		using var stream = new FailingReadStream(artwork) { Position = 3 };
 
 		var read = () => MetadataArtworkLoader.ReadStreamAsync(stream);
 
+		// Act & Assert
 		await read.Should().ThrowAsync<IOException>();
+
+		// Assert
 		stream.Position.Should().Be(3);
 	}
 
@@ -275,9 +292,11 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 	[Fact]
 	public void IsStreamOfTheSourceIsTrueOnlyForTheStreamThatTheSourcePlays()
 	{
+		// Arrange
 		using var played = new MemoryStream(artwork);
 		using var other = new MemoryStream(artwork);
 
+		// Act & Assert
 		MetadataArtworkLoader.IsStreamOfTheSource(played, MediaSource.FromStream(played)).Should().BeTrue();
 		MetadataArtworkLoader.IsStreamOfTheSource(other, MediaSource.FromStream(played)).Should().BeFalse();
 		MetadataArtworkLoader.IsStreamOfTheSource(played, MediaSource.FromUri("https://www.example.com/video.mp4")).Should().BeFalse();
@@ -287,14 +306,17 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 	[Fact]
 	public async Task DownloadAsyncSendsTheHttpHeadersOfTheSource()
 	{
+		// Arrange
 		var handler = new RecordingHandler(HttpStatusCode.OK, artwork);
 		using var client = new HttpClient(handler);
 		var source = (UriMediaSource)MediaSource.FromUri("https://www.example.com/art.png");
 		source.HttpHeaders["Authorization"] = "Bearer token";
 		source.HttpHeaders["X-Custom"] = "value";
 
+		// Act
 		var data = await MetadataArtworkLoader.DownloadAsync(client, source.Uri!, source.HttpHeaders, TestContext.Current.CancellationToken);
 
+		// Assert
 		data.Should().Equal(artwork);
 		handler.Request.Should().NotBeNull();
 		handler.Request!.Method.Should().Be(HttpMethod.Get);
@@ -306,11 +328,14 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 	[Fact]
 	public async Task DownloadAsyncWithoutHeadersSendsNone()
 	{
+		// Arrange
 		var handler = new RecordingHandler(HttpStatusCode.OK, artwork);
 		using var client = new HttpClient(handler);
 
+		// Act
 		await MetadataArtworkLoader.DownloadAsync(client, new Uri("https://www.example.com/art.png"), new Dictionary<string, string>(), TestContext.Current.CancellationToken);
 
+		// Assert
 		handler.Request!.Headers.Should().BeEmpty();
 	}
 
@@ -320,20 +345,24 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 	[InlineData(HttpStatusCode.InternalServerError)]
 	public async Task DownloadAsyncOfAFailedResponseThrowsSoThatTheCallerLogsIt(HttpStatusCode statusCode)
 	{
+		// Arrange
 		using var client = new HttpClient(new RecordingHandler(statusCode, artwork));
 
 		var download = () => MetadataArtworkLoader.DownloadAsync(client, new Uri("https://www.example.com/art.png"), new Dictionary<string, string>(), TestContext.Current.CancellationToken);
 
+		// Act & Assert
 		(await download.Should().ThrowAsync<HttpRequestException>()).Which.StatusCode.Should().Be(statusCode);
 	}
 
 	[Fact]
 	public async Task DownloadAsyncOfAResponseWithoutABodyThrowsSoThatTheCallerLogsIt()
 	{
+		// Arrange
 		using var client = new HttpClient(new RecordingHandler(HttpStatusCode.OK, []));
 
 		var download = () => MetadataArtworkLoader.DownloadAsync(client, new Uri("https://www.example.com/art.png"), new Dictionary<string, string>(), TestContext.Current.CancellationToken);
 
+		// Act & Assert
 		await download.Should().ThrowAsync<HttpRequestException>();
 	}
 
@@ -378,13 +407,17 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 	[InlineData("Bad Header")]
 	public async Task DownloadAsyncThrowsForAHeaderThatCannotBeSent(string headerName)
 	{
+		// Arrange
 		var handler = new RecordingHandler(HttpStatusCode.OK, artwork);
 		using var client = new HttpClient(handler);
 
 		var download = () => MetadataArtworkLoader.DownloadAsync(client, new Uri("https://www.example.com/art.png"),
 			new Dictionary<string, string> { [headerName] = "value" }, TestContext.Current.CancellationToken);
 
+		// Act & Assert
 		await download.Should().ThrowAsync<InvalidOperationException>();
+
+		// Assert
 		handler.Request.Should().BeNull();
 	}
 
