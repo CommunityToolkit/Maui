@@ -272,6 +272,7 @@ public class MediaManagerSourceAppleTests : AppleMediaElementTestBase
 	[InlineData("a stream source without stream")]
 	public async Task SourceWithoutDataAfterAValidSourceEmptiesThePlayerAndReportsNone(string source)
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		var events = new MediaElementEvents(mediaElement);
@@ -282,6 +283,7 @@ public class MediaManagerSourceAppleTests : AppleMediaElementTestBase
 			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
 			Assert.NotNull(manager.NativePlayer!.CurrentItem);
 
+			// Act
 			mediaElement.Source = source switch
 			{
 				"a Uri source without Uri" => new UriMediaSource(),
@@ -294,9 +296,11 @@ public class MediaManagerSourceAppleTests : AppleMediaElementTestBase
 			await manager.TakeSourceUpdates();
 			await DrainMainQueueAsync();
 
+			// Assert
 			Assert.Null(manager.NativePlayer.CurrentItem);
 			Assert.Null(manager.NativePlayerItem);
 			AotSafeAssert.Equal((0, 0), (mediaElement.MediaWidth, mediaElement.MediaHeight));
+			AotSafeAssert.Equal((TimeSpan.Zero, TimeSpan.Zero), (mediaElement.Position, mediaElement.Duration));
 			Assert.Equal(MediaElementState.None, mediaElement.CurrentState);
 			Assert.Empty(events.Failures);
 		});
