@@ -206,6 +206,10 @@ public partial class Popup<T> : Popup
 	/// <param name="result">Popup result</param>
 	/// <param name="token"><see cref="CancellationToken"/></param>
 	/// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is canceled, or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler. The popup stays open.</exception>
+	/// <remarks>
+	/// When a <see cref="CancellationToken"/> converts to <typeparamref name="T"/>, for example in a <c>Popup&lt;object&gt;</c>, <c>CloseAsync(token)</c> calls this method: the popup closes with the token as its result, and the token does not cancel the close.
+	/// To close without a result and cancel with the token, name the argument: <c>CloseAsync(token: token)</c>. Analyzer MCT005 reports this call.
+	/// </remarks>
 	public virtual Task CloseAsync(T result, CancellationToken token = default) => GetPopupPage().CloseAsync(new PopupResult<T>(result, false), token);
 }
 
