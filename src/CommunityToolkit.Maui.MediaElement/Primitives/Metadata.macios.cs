@@ -108,7 +108,6 @@ sealed class Metadata : IDisposable
 		NowPlayingInfo.PlaybackRate = GetPlaybackRate(mediaElement.Speed);
 		NowPlayingInfo.ElapsedPlaybackTime = playerItem?.CurrentTime.Seconds ?? 0;
 
-		// The artwork is only loaded when Now Playing asks for its image
 		NowPlayingInfo.Artwork = CreateArtwork(ResolveArtwork(mediaElement), logger);
 		PublishNowPlayingInfo();
 	}
