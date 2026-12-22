@@ -523,7 +523,7 @@ public class CameraManagerControlAndroidTests : CameraAndroidTestBase
 		});
 	}
 
-	// A TextureView viewfinder (the Compatible mode, which Android 8.x always uses) follows the screen, not the device
+	// A TextureView viewfinder (the Compatible mode, which Android 8.0 through 12 use by default) follows the screen, not the device
 	static int GetExpectedPreviewRotation(PreviewView previewView, int deviceRotation) =>
 		previewView.GetImplementationMode() == PreviewView.ImplementationMode.Compatible
 			? (int)(previewView.Display ?? throw new InvalidOperationException("The viewfinder is not on a screen.")).Rotation

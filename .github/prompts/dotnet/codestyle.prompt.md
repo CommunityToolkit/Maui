@@ -274,8 +274,6 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
 		
 		public AvatarModel()
 		{
-			BackgroundColor = null!; // Will be set by required property
-			BorderColor = null!; // Will be set by required property
 		}
 		
 		private AvatarModel(Color backgroundColor, Color borderColor)
