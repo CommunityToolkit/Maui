@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using CommunityToolkit.Maui.Views;
+using Microsoft.Extensions.Logging;
 
 namespace CommunityToolkit.Maui.Core;
 
@@ -28,6 +29,25 @@ static class MetadataArtworkLoader
 	/// <param name="token">Ends the wait, not the read: a later load needs the image, and a stream that cannot seek gives it once.</param>
 	public static Task<byte[]> GetStreamBytesAsync(StreamMediaSource source, CancellationToken token) =>
 		source.GetOrReadBytesAsync().WaitAsync(streamReadTimeout, token);
+
+	/// <summary>
+	/// Gets the image that <paramref name="source"/> holds, as <see cref="GetStreamBytesAsync"/> does, and logs why when it cannot.
+	/// </summary>
+	/// <returns>The image, or <see langword="null"/> when the stream cannot be read.</returns>
+	public static async Task<byte[]?> GetStreamBytesOrLogFailureAsync(StreamMediaSource source, ILogger? logger)
+	{
+		try
+		{
+			// The caller can block the main thread until this ends, so no continuation may need that thread
+			return await GetStreamBytesAsync(source, CancellationToken.None).ConfigureAwait(false);
+		}
+		catch (Exception ex)
+		{
+			// The exception of an app's network stream can hold its URL, secrets included, so only its message is logged
+			logger?.LogWarning("Unable to load the metadata artwork from a stream: {ErrorMessage}", ex.Message);
+			return null;
+		}
+	}
 
 	/// <summary>
 	/// Reads the whole stream: from its start when it can seek, leaving its position as it was, else from its position to its end.

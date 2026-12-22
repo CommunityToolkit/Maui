@@ -3,6 +3,7 @@ using System.Net;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Views;
@@ -108,6 +109,7 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 
 		// Assert
 		(await nextLoad).Should().Equal(artwork);
+		stream.Reads.Should().Be(1);
 	}
 
 	[Fact]
@@ -173,6 +175,54 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 
 		// Assert
 		image.Should().Equal(artwork);
+	}
+
+	[Fact]
+	public async Task ReadThatEndedAsCanceled_IsTriedAgainByTheNextLoad()
+	{
+		// Arrange
+		var source = MediaSource.FromStream(new FailingOnceStream(artwork, new TaskCanceledException("The read timed out.")));
+		Func<Task> loadArtwork = () => MetadataArtworkLoader.GetStreamBytesAsync(source, TestContext.Current.CancellationToken);
+
+		// Act & Assert
+		await loadArtwork.Should().ThrowAsync<OperationCanceledException>();
+
+		// Act
+		var image = await MetadataArtworkLoader.GetStreamBytesAsync(source, TestContext.Current.CancellationToken);
+
+		// Assert
+		image.Should().Equal(artwork);
+	}
+
+	[Fact]
+	public async Task StreamThatCannotBeRead_GivesNoImageAndLogsOnlyTheMessage()
+	{
+		// Arrange
+		var failure = new IOException("The stream cannot be read.", new InvalidOperationException("https://www.example.com/art.png?token=SECRET"));
+		var source = MediaSource.FromStream(new FailingOnceStream(artwork, failure));
+		var logger = new RecordingLogger();
+
+		// Act
+		var image = await MetadataArtworkLoader.GetStreamBytesOrLogFailureAsync(source, logger);
+
+		// Assert
+		image.Should().BeNull();
+		logger.Entries.Should().ContainSingle().Which.Should().Be((LogLevel.Warning, "Unable to load the metadata artwork from a stream: The stream cannot be read.", null));
+	}
+
+	[Fact]
+	public async Task StreamThatCanBeRead_GivesItsImageAndLogsNothing()
+	{
+		// Arrange
+		var source = MediaSource.FromStream(new MemoryStream(artwork));
+		var logger = new RecordingLogger();
+
+		// Act
+		var image = await MetadataArtworkLoader.GetStreamBytesOrLogFailureAsync(source, logger);
+
+		// Assert
+		image.Should().Equal(artwork);
+		logger.Entries.Should().BeEmpty();
 	}
 
 	[Fact]
@@ -339,10 +389,13 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 
 		public Task ReadStartedTask => readStartedSource.Task;
 
+		public int Reads { get; private set; }
+
 		public void Release() => releaseSource.TrySetResult();
 
 		public override async Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
 		{
+			Reads++;
 			readStartedSource.TrySetResult();
 			await releaseSource.Task.WaitAsync(cancellationToken);
 			await base.CopyToAsync(destination, bufferSize, cancellationToken);
@@ -366,7 +419,19 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 		}
 	}
 
-	sealed class FailingOnceStream(byte[] data) : MemoryStream(data)
+	sealed class RecordingLogger : ILogger
+	{
+		public List<(LogLevel Level, string Message, Exception? Exception)> Entries { get; } = [];
+
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+		public bool IsEnabled(LogLevel logLevel) => true;
+
+		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+			Entries.Add((logLevel, formatter(state, exception), exception));
+	}
+
+	sealed class FailingOnceStream(byte[] data, Exception? failure = null) : MemoryStream(data)
 	{
 		bool hasFailed;
 
@@ -375,7 +440,7 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 			if (!hasFailed)
 			{
 				hasFailed = true;
-				throw new IOException("The stream cannot be read.");
+				throw failure ?? new IOException("The stream cannot be read.");
 			}
 
 			return base.CopyToAsync(destination, bufferSize, cancellationToken);

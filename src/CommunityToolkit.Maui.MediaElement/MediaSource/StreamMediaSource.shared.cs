@@ -62,7 +62,7 @@ public sealed partial class StreamMediaSource : MediaSource
 	{
 		lock (bytesLock)
 		{
-			if (bytesTask is null or { IsFaulted: true })
+			if (bytesTask is null or { IsCompleted: true, IsCompletedSuccessfully: false })
 			{
 				// Off the UI thread, which loads artwork: a file or a download can be behind the stream
 				bytesTask = Stream is Stream stream ? Task.Run(() => MetadataArtworkLoader.ReadStreamAsync(stream)) : Task.FromResult<byte[]>([]);

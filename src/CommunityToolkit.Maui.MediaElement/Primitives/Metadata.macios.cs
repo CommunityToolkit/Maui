@@ -12,7 +12,7 @@ namespace CommunityToolkit.Maui.Core;
 /// What the image of an artwork is loaded from: a URL, or the bytes of a stream or of a download with the <see cref="UriMediaSource.HttpHeaders"/>
 /// of its source.
 /// </summary>
-sealed record ResolvedArtwork(NSUrl? Url, Func<Task<byte[]>>? GetBytesAsync, string Description);
+sealed record ResolvedArtwork(NSUrl? Url, Func<Task<byte[]?>>? GetBytesAsync, string Description);
 
 sealed class Metadata : IDisposable
 {
@@ -209,15 +209,16 @@ sealed class Metadata : IDisposable
 			case UriMediaSource { Uri: Uri uri, HttpHeaders.Count: > 0 } uriSource when MetadataArtworkPaths.IsHttpUri(uri):
 				KeyValuePair<string, string>[] httpHeaders = [.. uriSource.HttpHeaders];
 				// LoadImage blocks its thread, which can be the main thread: no part of the download may need that thread
-				return new ResolvedArtwork(null, () => Task.Run(() => MetadataArtworkLoader.DownloadAsync(uri, httpHeaders, CancellationToken.None)), uri.AbsoluteUri);
+				return new ResolvedArtwork(null, () => Task.Run(async () => (byte[]?)await MetadataArtworkLoader.DownloadAsync(uri, httpHeaders, CancellationToken.None).ConfigureAwait(false)), uri.AbsoluteUri);
 
 			case StreamMediaSource { Stream: Stream stream } when MetadataArtworkLoader.IsStreamOfTheSource(stream, mediaElement.Source):
 				LogUnresolvedArtwork(artworkSource, metadataArtworkUrl, $"its stream is that of {nameof(IMediaElement.Source)}, which the player reads");
 				return null;
 
 			case StreamMediaSource { Stream: not null } streamSource:
-				// The read is captured, not the source: Now Playing outlives the media element and the view model that the source is bound to
-				var bytesTask = MetadataArtworkLoader.GetStreamBytesAsync(streamSource, CancellationToken.None);
+				// The read is captured, not the source: Now Playing outlives the media element and the view model that the source is bound to.
+				// Nothing may ask for the image, so the read reports its own failure
+				var bytesTask = MetadataArtworkLoader.GetStreamBytesOrLogFailureAsync(streamSource, logger);
 				return new ResolvedArtwork(null, () => bytesTask, "from a stream");
 
 			default:
@@ -251,13 +252,21 @@ sealed class Metadata : IDisposable
 	{
 		try
 		{
-			var data = artwork switch
+			NSData? data;
+			if (artwork.GetBytesAsync is Func<Task<byte[]?>> getBytesAsync)
 			{
 				// Now Playing takes the image itself from its request handler, so this waits, as NSData.FromUrl does
-				{ GetBytesAsync: Func<Task<byte[]>> getBytesAsync } => NSData.FromArray(getBytesAsync().GetAwaiter().GetResult()),
-				{ Url: NSUrl url } => NSData.FromUrl(url),
-				_ => null
-			};
+				if (getBytesAsync().GetAwaiter().GetResult() is not byte[] bytes)
+				{
+					return null;
+				}
+
+				data = NSData.FromArray(bytes);
+			}
+			else
+			{
+				data = artwork.Url is NSUrl url ? NSData.FromUrl(url) : null;
+			}
 
 			var image = data is null ? null : UIImage.LoadFromData(data);
 
@@ -272,7 +281,8 @@ sealed class Metadata : IDisposable
 		}
 		catch (Exception ex)
 		{
-			logger?.LogWarning(ex, "Unable to load the metadata artwork {ArtworkUrl}", artwork.Description);
+			// On Apple the inner exception of a failed download holds the full URL, secrets in its query included
+			logger?.LogWarning("Unable to load the metadata artwork {ArtworkUrl}: {ErrorMessage}", artwork.Description, ex.Message);
 			return null;
 		}
 	}

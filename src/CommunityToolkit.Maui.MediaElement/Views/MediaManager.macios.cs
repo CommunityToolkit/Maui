@@ -836,7 +836,7 @@ public partial class MediaManager : IDisposable
 		return PosterUpdateTask = UpdatePoster(playerItem, posterCancellationTokenSource.Token);
 	}
 
-	// Runs on the main thread, except the load of the image: a download (up to the 60 second timeout of the request) or a large file would block it
+	// Runs on the main thread, except the load of the image: a download (up to its timeout) or a large file would block it
 	async Task UpdatePoster(AVPlayerItem playerItem, CancellationToken token)
 	{
 		try
