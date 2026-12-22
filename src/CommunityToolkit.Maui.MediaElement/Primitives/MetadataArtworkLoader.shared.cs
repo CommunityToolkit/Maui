@@ -113,7 +113,7 @@ static class MetadataArtworkLoader
 	/// Adds the <see cref="UriMediaSource.HttpHeaders"/> of an artwork source to a request. A header of content, such as Content-Type, is left out.
 	/// </summary>
 	/// <exception cref="InvalidOperationException">A header cannot be sent (its name is empty or not valid).</exception>
-	public static void AddHttpHeaders(HttpRequestMessage request, IEnumerable<KeyValuePair<string, string>> httpHeaders)
+	static void AddHttpHeaders(HttpRequestMessage request, IEnumerable<KeyValuePair<string, string>> httpHeaders)
 	{
 		foreach (var (name, value) in httpHeaders)
 		{
