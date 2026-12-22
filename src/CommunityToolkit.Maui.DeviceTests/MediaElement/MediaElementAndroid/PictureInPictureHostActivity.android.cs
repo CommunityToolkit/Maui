@@ -4,6 +4,7 @@ using Android.Content.PM;
 using Android.Content.Res;
 using Android.OS;
 using Android.Runtime;
+using Android.Views;
 using AndroidX.AppCompat.App;
 using AndroidX.Lifecycle;
 using CommunityToolkit.Maui.DeviceTests.Runners.HeadlessRunner;
@@ -186,6 +187,14 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 	{
 		var contextBeforeCreate = MauiProgramDefaults.DefaultContext;
 		base.OnCreate(savedInstanceState);
+
+		// Before Android 15, a window without system bars is laid out below the display cutout, so full screen would change the window's height. The
+		// tests expect the full-screen video in the middle of the window that the page had.
+		if (OperatingSystem.IsAndroidVersionAtLeast(30) && Window?.Attributes is WindowManagerLayoutParams windowAttributes)
+		{
+			windowAttributes.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.Always;
+			Window.Attributes = windowAttributes;
+		}
 
 		// As in MediaElementHostActivity: the test app's OnCreate lifecycle event made this activity the context that every later test builds its
 		// views with, and it must stay the runner's activity, which outlives this one. Restored here, so that an activity created after its start

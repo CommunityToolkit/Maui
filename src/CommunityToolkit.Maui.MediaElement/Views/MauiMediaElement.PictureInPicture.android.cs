@@ -69,7 +69,8 @@ public partial class MauiMediaElement
 
 		isPictureInPictureStarting = false;
 
-		// The pause of the activity hid the controls already, but the player would show them again in the small window when it pauses or ends
+		// Android 12.0 starts picture-in-picture without pausing the activity, so the controls can still show here. From 12.1 the pause only hid them:
+		// the player would show them again in the small window when it pauses or ends.
 		HideControlsForPictureInPicture();
 
 		ReportScreenState(MediaElementScreenState.PictureInPicture);

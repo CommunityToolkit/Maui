@@ -158,7 +158,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			Assert.Equal(platformView.Handle, ParentHandle(relativeLayout));
 			Assert.True(playerView.UseController);
 
-			// Up to Android 13, the activity can stop only after Android reported the end, on Android 12.0 up to 10 seconds later
+			// Up to Android 13, the activity can stop only after Android reported the end, on Android 12.0 up to about 14 seconds later
 			await WaitUntilAsync(() => !player.PlayWhenReady, "The video played on after its small window was closed.", videoWaitTimeout);
 		});
 	}
@@ -1241,13 +1241,13 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		});
 	}
 
-	// Before Android 12 the library starts picture-in-picture itself, so a pause, such as a permission dialog's, says nothing about a start
+	// Before Android 12 the library starts picture-in-picture itself, so a pause, such as the screen turning off, says nothing about a start
 	[Fact]
 	public async Task PauseBeforeAndroid12LeavesTheControlsOfTheFullScreenVideo()
 	{
 		// Arrange
 		SkipWithoutPictureInPicture();
-		Skip.If(OperatingSystem.IsAndroidVersionAtLeast(31), "Android 12 and later start picture-in-picture on their own as they pause the activity, so the controls hide then.");
+		Skip.If(OperatingSystem.IsAndroidVersionAtLeast(31), "From Android 12, Android starts picture-in-picture on its own, so the library hides the controls at a pause.");
 
 		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
 		{
