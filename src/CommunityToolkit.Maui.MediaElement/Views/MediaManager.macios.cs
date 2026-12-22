@@ -398,7 +398,7 @@ public partial class MediaManager : IDisposable
 
 	protected virtual partial void PlatformUpdateShouldAllowPictureInPicture()
 	{
-		// Turning AVKit's property off could end a picture-in-picture that already shows (Apple doesn't say), and the setting must not:
+		// Turning AVKit's property off ends a picture-in-picture that already shows (seen on iPadOS 18, 26 and 27), and the setting must not:
 		// PictureInPictureEnded applies it once picture-in-picture has ended
 		if (PlayerViewController is null || (!MediaElement.ShouldAllowPictureInPicture && playerViewControllerDelegate?.IsPictureInPictureActive is true))
 		{

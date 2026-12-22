@@ -159,9 +159,10 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// picture-in-picture shows, and doesn't close the window.
 	/// </para>
 	/// <para>
-	/// On iOS and Mac Catalyst, AVKit decides where the video goes when picture-in-picture ends, normally back on the page, and whether closing the
-	/// picture-in-picture window pauses it. The user can open another page of the app while picture-in-picture shows, and the media element doesn't
-	/// navigate back to its page when picture-in-picture ends.
+	/// On iOS and Mac Catalyst, AVKit decides what happens when picture-in-picture ends. Normally, the video goes back on the page, also when it was
+	/// full screen before. It pauses when the user closes the picture-in-picture window, and plays on when the user returns it to the app with the
+	/// window's button. On iOS, it pauses in both cases while another page hides its page. The user can open another page of the app while
+	/// picture-in-picture shows, and the media element doesn't navigate back to its page when picture-in-picture ends.
 	/// </para>
 	/// <para>
 	/// Setting it to <see langword="false"/> hides the button and stops the automatic start, but doesn't end a picture-in-picture that is already
