@@ -119,11 +119,10 @@ public partial class MauiMediaElement
 			MoveWindowToBottomRightCornerOfDisplay(appWindow);
 		}
 
-		pictureInPictureGrid.Children.Add(mediaPlayerElement);
 		pictureInPicturePopup.XamlRoot = XamlRoot;
 		pictureInPicturePopup.HorizontalOffset = 0;
 		pictureInPicturePopup.VerticalOffset = 0;
-		pictureInPicturePopup.Child = pictureInPictureGrid;
+		pictureInPicturePopup.Child = mediaPlayerElement;
 		pictureInPicturePopup.IsOpen = true;
 
 		// Sized from the window, not from the display as in full screen: a popup the size of the display would cover the whole screen.
@@ -237,7 +236,6 @@ public partial class MauiMediaElement
 
 		pictureInPicturePopup.IsOpen = false;
 		pictureInPicturePopup.Child = null;
-		pictureInPictureGrid.Children.Clear();
 
 		customTransportControls?.UpdatePictureInPictureButtonIcon(isElementShownInPictureInPicture: false);
 	}

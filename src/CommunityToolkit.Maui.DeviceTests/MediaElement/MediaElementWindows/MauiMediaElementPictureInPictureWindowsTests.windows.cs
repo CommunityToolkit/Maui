@@ -13,7 +13,6 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.DirectX;
 using Application = Microsoft.Maui.Controls.Application;
 using Visibility = Microsoft.UI.Xaml.Visibility;
-using WinGrid = Microsoft.UI.Xaml.Controls.Grid;
 using Window = Microsoft.Maui.Controls.Window;
 
 namespace CommunityToolkit.Maui.DeviceTests;
@@ -48,7 +47,7 @@ public partial class MauiMediaElementWindowsTests
 		Assert.False(context.Popup.IsOpen);
 		Assert.True(context.PictureInPicturePopup.IsOpen);
 		Assert.True(context.PictureInPicturePopup.ShouldConstrainToRootBounds);
-		Assert.Contains(context.Element, Assert.IsType<WinGrid>(context.PictureInPicturePopup.Child).Children);
+		Assert.Same(context.Element, context.PictureInPicturePopup.Child);
 	}
 
 	Task WaitForTheElementToFitTheWindowAsync(FullScreenContext context) =>

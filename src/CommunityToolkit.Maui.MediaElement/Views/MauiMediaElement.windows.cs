@@ -29,7 +29,6 @@ public partial class MauiMediaElement : Grid, IDisposable
 	// becomes a separate always-on-top window over the title bar, which then can't be dragged and whose close button can't be clicked. WinUI
 	// refuses to change ShouldConstrainToRootBounds on a popup that was ever opened, so the full-screen popup can't be reused (issue #3556).
 	readonly Popup pictureInPicturePopup = new() { ShouldConstrainToRootBounds = true };
-	readonly Grid pictureInPictureGrid = new();
 	readonly MediaPlayerElement mediaPlayerElement;
 	readonly CustomTransportControls? customTransportControls;
 	bool doesNavigationBarExistBeforeFullScreen;
