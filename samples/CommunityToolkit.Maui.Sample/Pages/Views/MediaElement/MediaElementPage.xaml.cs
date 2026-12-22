@@ -24,8 +24,7 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 	readonly IDeviceInfo deviceInfo;
 	readonly IFileSystem fileSystem;
 
-	// The copy of the last picked artwork in the app's cache (PickArtworkFileAsync)
-	string? pickedArtworkFilePath;
+	string? cachedPickedArtworkFilePath;
 
 	public MediaElementPage(MediaElementViewModel viewModel, IFileSystem fileSystem, IDeviceInfo deviceInfo, ILogger<MediaElementPage> logger) : base(viewModel)
 	{
@@ -375,18 +374,25 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 				await pickedStream.CopyToAsync(artworkStream);
 			}
 
-			if (pickedArtworkFilePath is not null && pickedArtworkFilePath != artworkFilePath)
+			if (cachedPickedArtworkFilePath is not null && cachedPickedArtworkFilePath != artworkFilePath)
 			{
-				File.Delete(pickedArtworkFilePath);
+				File.Delete(cachedPickedArtworkFilePath);
 			}
 
-			return pickedArtworkFilePath = artworkFilePath;
+			return cachedPickedArtworkFilePath = artworkFilePath;
 		}
 		catch (Exception ex)
 		{
 			logger.LogError(ex, "Unable to pick the artwork file");
 			return null;
 		}
+	}
+
+	void ChangeArtworkClicked(object? sender, EventArgs? e)
+	{
+		MediaElement.MetadataArtworkSource = MediaElement.MetadataArtworkSource is UriMediaSource
+			? MediaSource.FromResource("dotnet_bot.png")
+			: MediaSource.FromUri(botImageUrl);
 	}
 
 	async void ChangeAspectClicked(object? sender, EventArgs? e)
