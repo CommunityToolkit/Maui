@@ -31,7 +31,8 @@ public partial class MediaElementHandler
 	/// </summary>
 	public static CommandMapper<MediaElement, MediaElementHandler> CommandMapper = new(ViewCommandMapper)
 	{
-		[MediaElement.StatusUpdatedCommand] = MapStatusUpdated,
+		// A released name: custom handlers map it and apps can invoke it. The toolkit no longer does
+		["StatusUpdated"] = MapStatusUpdated,
 		[nameof(MediaElement.PlayRequested)] = MapPlayRequested,
 		[nameof(MediaElement.PauseRequested)] = MapPauseRequested,
 		[nameof(MediaElement.SeekRequested)] = MapSeekRequested,
@@ -135,15 +136,13 @@ public partial class MediaElementHandler
 	}
 
 	/// <summary>
-	/// Maps the status update between the abstract <see cref="MediaElement"/> and platform counterpart: copies the position of the platform's
-	/// player into the <see cref="MediaElement"/> at once.
+	/// Copies the current position of the platform's player into the <see cref="MediaElement"/> (<see cref="Views.MediaManager.UpdateStatus"/>).
 	/// </summary>
 	/// <param name="handler">The associated handler.</param>
 	/// <param name="mediaElement">The associated <see cref="MediaElement"/> instance.</param>
 	/// <param name="args">The associated event arguments for this request.</param>
 	/// <remarks>
-	/// <paramref name="args"/> is not used. The platform's <see cref="Views.MediaManager"/> reports the position by itself while the media plays,
-	/// and when it seeks or stops, so nothing needs to invoke this command for <see cref="MediaElement.Position"/> to follow the media.
+	/// <paramref name="args"/> is not used. The toolkit does not invoke this command. To follow the position, handle <see cref="MediaElement.PositionChanged"/>.
 	/// </remarks>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="handler"/> is <see langword="null"/>.</exception>
 	public static void MapStatusUpdated(MediaElementHandler handler, MediaElement mediaElement, object? args)

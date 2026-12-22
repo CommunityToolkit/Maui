@@ -197,10 +197,6 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		remove => eventManager.RemoveEventHandler(value);
 	}
 
-	// The key of the handler's command that copies the platform's position into the MediaElement at once (MediaElementHandler.MapStatusUpdated).
-	// The platform's MediaManager reports the position itself, so the MediaElement no longer invokes it.
-	internal const string StatusUpdatedCommand = "StatusUpdated";
-
 	internal event EventHandler PlayRequested
 	{
 		add => eventManager.AddEventHandler(value);

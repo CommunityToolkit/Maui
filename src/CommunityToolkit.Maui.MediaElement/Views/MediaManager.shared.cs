@@ -174,8 +174,13 @@ public partial class MediaManager
 	}
 
 	/// <summary>
-	/// Update the media player status.
+	/// Copies the current position of the platform's player into <see cref="IMediaElement.Position"/>.
 	/// </summary>
+	/// <remarks>
+	/// The player that <c>CreatePlatformView</c> creates reports its position by itself. A handler or <see cref="MediaManager"/> that creates its own player
+	/// calls this method on the UI thread, several times a second while the media plays, to keep the position up to date.
+	/// On iOS and Mac Catalyst it also sets <see cref="IMediaElement.Duration"/>; a player without media is paused, and both become zero.
+	/// </remarks>
 	public void UpdateStatus()
 	{
 		PlatformUpdatePosition();
