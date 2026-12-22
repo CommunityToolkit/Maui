@@ -47,7 +47,7 @@ partial class MediaManager
 						await MetadataArtworkLoader.DownloadAsync(artworkUri, uriSource.HttpHeaders, token), artworkSource, token);
 
 				case UriMediaSource uriSource when uriSource.Uri is Uri artworkUri && Metadata.IsSupportedThumbnailUri(artworkUri):
-					return new MetadataArtwork(RandomAccessStreamReference.CreateFromUri(artworkUri), _ => Task.FromResult(CreatePosterFromUri(artworkUri)));
+					return new MetadataArtwork(RandomAccessStreamReference.CreateFromUri(artworkUri), _ => Task.FromResult(CreatePosterFromUri(artworkUri, artworkSource)));
 
 				case FileMediaSource fileSource when MetadataArtworkPaths.GetLocalFilePath(fileSource.Path) is string localFilePath:
 					return await LoadMetadataArtworkFromFile(localFilePath, token);
@@ -64,9 +64,9 @@ partial class MediaManager
 				case StreamMediaSource { Stream: not null } streamSource:
 					return await LoadMetadataArtworkFromBytes(await MetadataArtworkLoader.GetStreamBytesAsync(streamSource, token), artworkSource, token);
 
-				// 17.0.0 set the poster from any absolute MetadataArtworkUrl; the system media controls take only the schemes above
+				// Earlier releases set the poster from any absolute MetadataArtworkUrl; the system media controls take only the schemes above
 				case UriMediaSource uriSource when uriSource.Uri is Uri artworkUri && artworkUri.IsAbsoluteUri:
-					return new MetadataArtwork(null, _ => Task.FromResult(CreatePosterFromUri(artworkUri)));
+					return new MetadataArtwork(null, _ => Task.FromResult(CreatePosterFromUri(artworkUri, artworkSource)));
 
 				default:
 					return null;
@@ -79,14 +79,15 @@ partial class MediaManager
 		}
 		catch (Exception ex)
 		{
-			Logger.LogWarning(ex, "Unable to load the metadata artwork {ArtworkSource}", artworkSource);
+			Logger.LogWarning(ex, "Unable to load the metadata artwork {ArtworkSource}", MetadataArtworkResolver.GetLogName(artworkSource));
 			return null;
 		}
 	}
 
 	static async Task<MetadataArtwork> LoadMetadataArtworkFromFile(string path, CancellationToken token)
 	{
-		var file = await StorageFile.GetFileFromPathAsync(path).AsTask(token);
+		// StorageFile does not accept forward slashes
+		var file = await StorageFile.GetFileFromPathAsync(path.Replace('/', Path.DirectorySeparatorChar)).AsTask(token);
 		return new MetadataArtwork(RandomAccessStreamReference.CreateFromFile(file), posterToken => CreatePosterFromFile(file, posterToken));
 	}
 
@@ -94,7 +95,7 @@ partial class MediaManager
 	{
 		if (data.Length is 0)
 		{
-			Logger.LogWarning("Unable to load the metadata artwork {ArtworkSource}: it has no data", artworkSource);
+			Logger.LogWarning("Unable to load the metadata artwork {ArtworkSource}: it has no data", MetadataArtworkResolver.GetLogName(artworkSource));
 			return null;
 		}
 
@@ -122,10 +123,10 @@ partial class MediaManager
 
 	// BitmapImage downloads and decodes the image of a URI after it becomes the poster, so a failure (a 404, data that is not an image) only shows
 	// in ImageFailed
-	BitmapImage CreatePosterFromUri(Uri artworkUri)
+	BitmapImage CreatePosterFromUri(Uri artworkUri, MediaSource artworkSource)
 	{
 		var poster = new BitmapImage(artworkUri);
-		poster.ImageFailed += (_, e) => Logger.LogWarning("Unable to load the metadata artwork {ArtworkUri}: {ErrorMessage}", artworkUri, e.ErrorMessage);
+		poster.ImageFailed += (_, e) => Logger.LogWarning("Unable to load the metadata artwork {ArtworkSource}: {ErrorMessage}", MetadataArtworkResolver.GetLogName(artworkSource), e.ErrorMessage);
 		return poster;
 	}
 

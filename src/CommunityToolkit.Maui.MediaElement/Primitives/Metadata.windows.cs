@@ -73,7 +73,8 @@ sealed partial class Metadata : IDisposable
 	static bool HasMetadata(IMediaElement mediaElement) =>
 		!string.IsNullOrWhiteSpace(mediaElement.MetadataTitle)
 		|| !string.IsNullOrWhiteSpace(mediaElement.MetadataArtist)
-		|| mediaElement.MetadataArtworkSource is not null
+		// Not the artwork being published: new media publishes none until its artwork has loaded
+		|| MetadataArtworkResolver.Resolve(mediaElement).Source is not null
 		|| HasArtworkUrl(mediaElement);
 
 	static bool HasArtworkUrl(IMediaElement mediaElement)
