@@ -769,7 +769,8 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 				var started = Assert.Single(changes);
 				Assert.Equal(MediaElementScreenState.Default, started.PreviousState);
 				Assert.Equal(MediaElementScreenState.PictureInPicture, started.NewState);
-				Assert.Equal(dialog.Window?.DecorView.Handle, relativeLayout.RootView?.Handle);
+				var dialogDecorView = dialog.Window?.DecorView ?? throw new InvalidOperationException("The dialog has no window.");
+				Assert.Equal(dialogDecorView.Handle, ParentHandle(relativeLayout));
 			}
 			finally
 			{
@@ -927,11 +928,11 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			}
 
 			// Assert
-			var returnsToFullScreen = didStartFullScreen && !isClosed;
+			var isExpectedInFullScreen = didStartFullScreen && !isClosed;
 			var left = Assert.Single(changes);
 			Assert.Equal(MediaElementScreenState.PictureInPicture, left.PreviousState);
-			Assert.Equal(returnsToFullScreen ? MediaElementScreenState.FullScreen : MediaElementScreenState.Default, left.NewState);
-			Assert.Equal(returnsToFullScreen ? decorView.Handle : platformView.Handle, ParentHandle(relativeLayout));
+			Assert.Equal(isExpectedInFullScreen ? MediaElementScreenState.FullScreen : MediaElementScreenState.Default, left.NewState);
+			Assert.Equal(isExpectedInFullScreen ? decorView.Handle : platformView.Handle, ParentHandle(relativeLayout));
 			Assert.Equal(!isClosed, player.PlayWhenReady);
 		});
 	}
