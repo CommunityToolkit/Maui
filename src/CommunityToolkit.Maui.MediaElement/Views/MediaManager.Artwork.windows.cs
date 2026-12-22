@@ -86,8 +86,8 @@ partial class MediaManager
 
 	static async Task<MetadataArtwork> LoadMetadataArtworkFromFile(string path, CancellationToken token)
 	{
-		// StorageFile does not accept forward slashes
-		var file = await StorageFile.GetFileFromPathAsync(path.Replace('/', Path.DirectorySeparatorChar)).AsTask(token);
+		// StorageFile refuses forward slashes, and may refuse "..", which the Uri of earlier releases resolved
+		var file = await StorageFile.GetFileFromPathAsync(Path.IsPathFullyQualified(path) ? Path.GetFullPath(path) : path).AsTask(token);
 		return new MetadataArtwork(RandomAccessStreamReference.CreateFromFile(file), posterToken => CreatePosterFromFile(file, posterToken));
 	}
 

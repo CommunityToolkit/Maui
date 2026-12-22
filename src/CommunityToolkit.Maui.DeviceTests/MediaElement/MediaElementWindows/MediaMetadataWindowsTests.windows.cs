@@ -1046,6 +1046,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[InlineData("a path with forward slashes")]
 	[InlineData("a file URI")]
 	[InlineData("a path with a parent folder segment")]
+	[InlineData("a path with a doubled separator")]
 	public async Task UpdateMetadataWithAMetadataArtworkUrlFilePathSetsTheThumbnailAndThePoster(string form)
 	{
 		// Arrange
@@ -1059,6 +1060,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			"a path with forward slashes" => path.Replace('\\', '/'),
 			"a file URI" => new Uri(path).AbsoluteUri,
 			"a path with a parent folder segment" => Path.Combine(Path.GetDirectoryName(path)!, "..", Path.GetFileName(Path.GetDirectoryName(path)!), Path.GetFileName(path)),
+			"a path with a doubled separator" => Path.GetDirectoryName(path) + @"\\" + Path.GetFileName(path),
 			_ => throw new ArgumentOutOfRangeException(nameof(form), form, null),
 		};
 		var fixture = await CreateManagerAsync(view => view.MetadataArtworkUrl = artworkUrl);
@@ -1240,6 +1242,26 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		// Assert
 		Assert.Null(exception);
 		await AssertNoArtworkAsync(fixture);
+	}
+
+	[Fact]
+	public async Task UpdateMetadataWithAMetadataArtworkUrlThatIsNeitherAUrlNorAPathWarnsOnceWithoutTheString()
+	{
+		// Arrange
+		var loggerFactory = new WinMediaLoggerFactory();
+		SetupWindowsBuilder(loggerFactory);
+		await RequireMediaPlayerAsync();
+		await RequireDisplayUpdaterAsync();
+		var fixture = await CreateManagerAsync(view => view.MetadataArtworkUrl = "https://my host/cover.png?token=SECRET");
+
+		// Act
+		var exception = await Record.ExceptionAsync(() => UpdateMetadataAsync(fixture));
+
+		// Assert
+		Assert.Null(exception);
+		await AssertNoArtworkAsync(fixture);
+		var warning = Assert.Single(GetArtworkWarnings(loggerFactory));
+		Assert.DoesNotContain("SECRET", $"{warning.Message} {warning.Exception}", StringComparison.Ordinal);
 	}
 
 	[Fact]
