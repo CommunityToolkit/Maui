@@ -176,19 +176,18 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 	}
 
 	[Fact]
-	public async Task SourcesThatShareAStream_EachGetTheWholeImage()
+	public async Task SourcesThatShareAStream_ReadItOneAtATime()
 	{
 		// Arrange
-		var image = new byte[2_000_000];
-		Random.Shared.NextBytes(image);
-		using var stream = new MemoryStream(image);
-		var sources = Enumerable.Range(0, 32).Select(_ => MediaSource.FromStream(stream)).ToArray();
+		using var stream = new OverlapRecordingStream();
+		var sources = Enumerable.Range(0, 4).Select(_ => MediaSource.FromStream(stream)).ToArray();
 
 		// Act
 		var images = await Task.WhenAll(sources.Select(source => MetadataArtworkLoader.GetStreamBytesAsync(source, TestContext.Current.CancellationToken)));
 
 		// Assert
-		images.Should().AllSatisfy(read => read.AsSpan().SequenceEqual(image).Should().BeTrue());
+		stream.MostReadsAtOnce.Should().Be(1);
+		images.Should().AllSatisfy(image => image.Should().Equal(artwork));
 	}
 
 	[Fact]
@@ -347,6 +346,23 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 			readStartedSource.TrySetResult();
 			await releaseSource.Task.WaitAsync(cancellationToken);
 			await base.CopyToAsync(destination, bufferSize, cancellationToken);
+		}
+	}
+
+	// A read that takes a while, so that reads which are not run one after the other overlap
+	sealed class OverlapRecordingStream() : MemoryStream(artwork)
+	{
+		int readsInProgress;
+
+		public int MostReadsAtOnce { get; private set; }
+
+		public override async Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
+		{
+			var reads = Interlocked.Increment(ref readsInProgress);
+			MostReadsAtOnce = Math.Max(MostReadsAtOnce, reads);
+			await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
+			await base.CopyToAsync(destination, bufferSize, cancellationToken);
+			Interlocked.Decrement(ref readsInProgress);
 		}
 	}
 
