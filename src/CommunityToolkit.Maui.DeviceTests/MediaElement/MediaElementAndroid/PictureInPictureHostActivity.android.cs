@@ -110,7 +110,7 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 		}
 	}
 
-	/// <summary>Finishes the activity, waits until it is destroyed and the runner's activity is back in front, and makes the runner's activity the current one again.</summary>
+	/// <summary>Finishes the activity, brings the runner's activity back to the front, waits until this one is destroyed, and makes the runner's activity the current one again.</summary>
 	public async Task FinishAndWaitAsync(int timeout)
 	{
 		if (!IsFinishing)
@@ -118,8 +118,9 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 			Finish();
 		}
 
-		await DestroyedTask.WaitAsync(TimeSpan.FromMilliseconds(timeout));
-
+		// Before the wait for OnDestroy: when API 31 starts picture-in-picture on its own, it never pauses the activity, and then it destroys the
+		// finished activity only after another one resumed, up to 10 seconds later. API 32 fixed that:
+		// https://github.com/aosp-mirror/platform_frameworks_base/commit/e84bd0d141b31d9504edf2d73591b2b8266f02e3
 		// After a test pressed Home, the launcher is in front, not the runner's task. Android 10 and 11 ignore the request to change that,
 		// without an error, for 5 seconds after Home, so it's repeated. Fails here, not in every later test, when the runner's activity
 		// isn't shown any more.
@@ -139,10 +140,17 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 			interval: 500,
 			message: "The runner's activity never came back to the front.");
 
-		// The runner's activity resumed while this one was in picture-in-picture, so Android doesn't resume it again now, and
-		// Platform.CurrentActivity can still name this destroyed activity (seen on API 27, where the next test started its activity from it
-		// as from a context that isn't an activity): the library code of later tests uses the current activity
-		Microsoft.Maui.ApplicationModel.Platform.OnResume(GetRunnerActivity());
+		try
+		{
+			await AssertHelpers.AssertEventually(() => DestroyedTask.IsCompleted, timeout, message: "Android never destroyed the picture-in-picture activity.");
+		}
+		finally
+		{
+			// The runner's activity resumed before this one was destroyed, and Android doesn't resume it again now, so Platform.CurrentActivity
+			// can still name this activity (seen on API 27, where the next test started its activity from it as from a context that isn't an
+			// activity). The library code of later tests uses the current activity, so it's restored even when this wait failed.
+			Microsoft.Maui.ApplicationModel.Platform.OnResume(GetRunnerActivity());
+		}
 	}
 
 	public override void SetPictureInPictureParams(PictureInPictureParams @params)
