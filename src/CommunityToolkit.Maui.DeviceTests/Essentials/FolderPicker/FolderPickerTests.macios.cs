@@ -348,7 +348,6 @@ public partial class FolderPickerTests
 		await VisualBehaviorHelpers.WaitForGCAsync(references);
 	}
 
-
 	// iOS 18 and earlier crash the app when the view service of a picker messages the picker after it was released
 	[Fact]
 	public async Task PickersClosedRightAfterTheyAppearDoNotCrashTheApp()
