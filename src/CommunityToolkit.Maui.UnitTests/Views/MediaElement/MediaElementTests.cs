@@ -158,13 +158,16 @@ public class MediaElementTests : BaseViewTest
 	[Fact]
 	public void SettingMetadataArtworkSourceRaisesPropertyChangedForEveryChange()
 	{
+		// Arrange
 		MediaElement mediaElement = new();
 		var changes = CountArtworkSourceChanges(mediaElement);
 
+		// Act
 		mediaElement.MetadataArtworkSource = MediaSource.FromUri("https://www.example.com/image.jpg");
 		mediaElement.MetadataArtworkSource = MediaSource.FromResource("image.jpg");
 		mediaElement.MetadataArtworkSource = null;
 
+		// Assert
 		changes().Should().Be(3);
 	}
 
@@ -176,6 +179,7 @@ public class MediaElementTests : BaseViewTest
 	[InlineData("stream")]
 	public void ChangingThePropertyOfTheArtworkSourceRaisesPropertyChangedOnce(string kind)
 	{
+		// Arrange
 		using var stream = new MemoryStream();
 		MediaElement mediaElement = new();
 		MediaSource artworkSource = kind switch
@@ -188,6 +192,7 @@ public class MediaElementTests : BaseViewTest
 		mediaElement.MetadataArtworkSource = artworkSource;
 		var changes = CountArtworkSourceChanges(mediaElement);
 
+		// Act
 		switch (artworkSource)
 		{
 			case UriMediaSource uriSource when kind is "headers":
@@ -207,31 +212,38 @@ public class MediaElementTests : BaseViewTest
 				break;
 		}
 
+		// Assert
 		changes().Should().Be(1);
 	}
 
 	[Fact]
 	public void ChangingAReplacedArtworkSourceRaisesNoPropertyChanged()
 	{
+		// Arrange
 		MediaElement mediaElement = new();
 		var replaced = (UriMediaSource)MediaSource.FromUri("https://www.example.com/image.jpg");
 		mediaElement.MetadataArtworkSource = replaced;
 		mediaElement.MetadataArtworkSource = MediaSource.FromUri("https://www.example.com/other.jpg");
 		var changes = CountArtworkSourceChanges(mediaElement);
 
+		// Act
 		replaced.Uri = new Uri("https://www.example.com/changed.jpg");
 
+		// Assert
 		changes().Should().Be(0);
 	}
 
 	[Fact]
 	public void SettingMetadataArtworkUrlRaisesNoArtworkSourcePropertyChanged()
 	{
+		// Arrange
 		MediaElement mediaElement = new();
 		var changes = CountArtworkSourceChanges(mediaElement);
 
+		// Act
 		mediaElement.MetadataArtworkUrl = "https://www.example.com/image.jpg";
 
+		// Assert
 		changes().Should().Be(0);
 	}
 
