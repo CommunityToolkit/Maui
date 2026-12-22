@@ -60,7 +60,7 @@ static class CallbackMethodResolver
 			}
 		}
 
-		// A generator never sees another generator's output, which may still declare a missing callback, add a static or matching overload, or implement a partial one; 17.0.0 emitted such names and they worked.
+		// A generator never sees another generator's output, which may still declare a missing callback, add a static or matching overload, implement a partial one, or add the base class that a callback needs; 17.0.0 emitted such callbacks and they worked.
 		// The analyzer sees that output and reports only what is still wrong. Every other problem is fixed only in the user's code, so the declaration is skipped instead of breaking the generated file.
 		return new CallbackResolution(expressions.ToImmutable(), diagnostics.ToImmutable(), canBeGenerated);
 	}
