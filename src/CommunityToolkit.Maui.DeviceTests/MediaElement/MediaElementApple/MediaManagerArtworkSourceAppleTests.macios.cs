@@ -435,7 +435,7 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 		SingleSlashFileUrl
 	}
 
-	// 17.0.0 showed the poster of any URL that NSData reads, so each form that worked then has to keep working
+	// Earlier releases showed the poster of any URL that NSData reads, so each form that worked then has to keep working
 	[Theory]
 	[InlineData(PosterUrlForm.AbsolutePath)]
 	[InlineData(PosterUrlForm.AppPackagePath)]

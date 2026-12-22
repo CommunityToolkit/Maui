@@ -363,7 +363,7 @@ public class MediaManagerArtworkSourceAndroidTests : MediaElementAndroidTestBase
 		Assert.Equal(expectedAssetPath, MetadataArtworkPaths.GetAndroidAssetPath(resourceSource.Path));
 	}
 
-	// 17.0.0 asked the asset manager for "/exoplayer/art.png" and found nothing: only the shared loader trims the slash
+	// Earlier releases asked the asset manager for "/exoplayer/art.png" and found nothing: only the shared loader trims the slash
 	[Fact]
 	public async Task MetadataArtworkUrlWithALeadingBackslashOpensTheAsset()
 	{
@@ -479,7 +479,7 @@ public class MediaManagerArtworkSourceAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
-	// 17.0.0 read the whole body inside HttpClient.Timeout and opened the media without artwork when the server stalled halfway
+	// Earlier releases read the whole body inside HttpClient.Timeout and opened the media without artwork when the server stalled halfway
 	[Fact]
 	public async Task ArtworkThatStallsHalfwayIsGivenUpOnAfterTheTimeoutAndTheMediaOpens()
 	{
@@ -696,7 +696,7 @@ public class MediaManagerArtworkSourceAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
-	// 17.0.0 read MetadataArtworkUrl when the media loaded only, which it still does
+	// Earlier releases read MetadataArtworkUrl when the media loaded only, which it still does
 	[Fact]
 	public async Task ChangingMetadataArtworkUrlOfTheLoadedMediaKeepsItsArtwork()
 	{

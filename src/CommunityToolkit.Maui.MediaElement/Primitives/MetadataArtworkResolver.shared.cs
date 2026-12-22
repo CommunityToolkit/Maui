@@ -50,11 +50,13 @@ static class MetadataArtworkResolver
 			: null;
 	}
 
-	// A query can hold an access token (a presigned URL), user info a password, and a data: URI is the whole image: a log gets none of them
+	// A query can hold an access token (a presigned URL), user info a password, and a data: URI is the whole image: a log gets none of them.
+	// A URL that Uri cannot parse, or one without a scheme, ends up as a file source: its query stays out too.
 	public static string GetLogName(MediaSource artworkSource) => artworkSource switch
 	{
 		UriMediaSource { Uri: Uri { Scheme: "data" } } => "Uri: data:",
 		UriMediaSource { Uri: Uri uri } => $"Uri: {uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped)}",
+		FileMediaSource { Path: string path } => $"File: {path.Split('?')[0]}",
 		_ => artworkSource.ToString() ?? string.Empty
 	};
 

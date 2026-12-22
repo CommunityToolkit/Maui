@@ -402,7 +402,7 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 		Assert.Same(DefaultImage, image);
 	}
 
-	// 17.0.0 loaded only http(s) artwork in Now Playing: a local file now loads like it does through MetadataArtworkSource
+	// Earlier releases loaded only http(s) artwork in Now Playing: a local file now loads like it does through MetadataArtworkSource
 	[Fact]
 	public async Task ArtworkOfALoadableFileUrlIsLoaded()
 	{

@@ -37,7 +37,7 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 			("https://example.com/art.png", "https://example.com/art.png", "https"),
 			("http://example.com/a%20b.png?size=2", "http://example.com/a%20b.png?size=2", "http"),
 			("HTTPS://Example.COM/Art.png", "HTTPS://Example.COM/Art.png", "https"),
-			// Uri.TryCreate trimmed the string in 17.0.0, so padded URLs kept working
+			// Uri.TryCreate trimmed the string in earlier releases, so padded URLs kept working
 			("  https://example.com/art.png", "https://example.com/art.png", "https"),
 			("https://example.com/art.png  ", "https://example.com/art.png", "https")
 		];
@@ -188,7 +188,7 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 			("not a uri at all", "not a uri at all"),
 			("file:foo.png", "file:foo.png"),
 			("http:/host/x.png", "http:/host/x.png"),
-			// Uri.TryCreate trimmed the string in 17.0.0, so padded paths kept working
+			// Uri.TryCreate trimmed the string in earlier releases, so padded paths kept working
 			("  exoplayer/art.png", "exoplayer/art.png"),
 			("art.png  ", "art.png")
 		];
@@ -459,6 +459,7 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 			(new UriMediaSource { Uri = new Uri("DATA:image/png;base64,SECRET") }, "Uri: data:"),
 			(new UriMediaSource { Uri = new Uri("FILE:///images/ICON.png") }, "Uri: file:///images/ICON.png"),
 			(new FileMediaSource { Path = filePath }, $"File: {filePath}"),
+			(new FileMediaSource { Path = "https://my host/ICON.png?token=SECRET" }, "File: https://my host/ICON.png"),
 			(new ResourceMediaSource { Path = "images/ICON.png" }, "Resource: images/ICON.png")
 		];
 

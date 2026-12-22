@@ -1040,7 +1040,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		await InvokeOnMainThreadAsync(() => Assert.Null(fixture.Element!.PosterSource));
 	}
 
-	// 17.0.0 showed a poster for a local file but no thumbnail: the same artwork now reaches the system media controls too
+	// Earlier releases showed a poster for a local file but no thumbnail: the same artwork now reaches the system media controls too
 	[Theory]
 	[InlineData("a path")]
 	[InlineData("a path with forward slashes")]
@@ -1073,7 +1073,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		await AssertPosterIsTheDecodedArtworkAsync(fixture);
 	}
 
-	// 17.0.0 trimmed the string with Uri.TryCreate before it built the poster, so a padded path or file URI kept its poster
+	// Earlier releases trimmed the string with Uri.TryCreate before it built the poster, so a padded path or file URI kept its poster
 	[Theory]
 	[InlineData("a path")]
 	[InlineData("a file URI")]
@@ -1171,7 +1171,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		});
 	}
 
-	// The system media controls take only http, https, ms-appx and ms-appdata, but 17.0.0 set the poster from any absolute URI, best effort
+	// The system media controls take only http, https, ms-appx and ms-appdata, but earlier releases set the poster from any absolute URI, best effort
 	[Theory]
 	[InlineData("a data URI in MetadataArtworkUrl")]
 	[InlineData("an ftp URI in MetadataArtworkUrl")]
