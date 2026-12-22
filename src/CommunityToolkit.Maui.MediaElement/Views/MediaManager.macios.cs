@@ -885,7 +885,7 @@ public partial class MediaManager : IDisposable
 		}
 		catch (Exception exception)
 		{
-			// Nothing awaits the update of a change of the artwork, and a failure would end the app: the media keeps the poster it has
+			// A poster that cannot be shown is no failure of the media, which keeps the poster it has
 			Logger.LogWarning(exception, "Unable to set the poster from the metadata artwork");
 		}
 	}
