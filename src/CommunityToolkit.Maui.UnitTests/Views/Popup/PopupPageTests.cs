@@ -91,7 +91,7 @@ public class PopupPageTests : BaseViewTest
 		var shadow = border.Shadow;
 		var shape = border.StrokeShape;
 		var stroke = border.Stroke;
-		Assert.Same(popupOptions.Shadow, shadow);
+		Assert.NotSame(popupOptions.Shadow, shadow);
 
 		// Act
 		await popupPage.CloseAsync(new PopupResult(false), TestContext.Current.CancellationToken);

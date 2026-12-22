@@ -374,5 +374,14 @@ namespace CommunityToolkit.Maui.Analyzers {
                 return ResourceManager.GetString("MakeCallbackInternalTitle", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Pass it as the cancellation token (&apos;{0}:&apos;).
+        /// </summary>
+        internal static string PassCancellationTokenAsTokenArgumentTitle {
+            get {
+                return ResourceManager.GetString("PassCancellationTokenAsTokenArgumentTitle", resourceCulture);
+            }
+        }
     }
 }

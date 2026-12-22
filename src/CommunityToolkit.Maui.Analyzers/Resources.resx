@@ -21,4 +21,13 @@
   <data name="InitializationErrorTitle" xml:space="preserve">
     <value>`.UseMauiCommunityToolkit()` Not Found on MauiAppBuilder</value>
   </data>
+  <data name="CancellationTokenPassedAsPopupResultTitle" xml:space="preserve">
+    <value>CancellationToken passed as the popup result</value>
+  </data>
+  <data name="CancellationTokenPassedAsPopupResultMessageFormat" xml:space="preserve">
+    <value>CloseAsync passes &apos;{0}&apos; as the popup&apos;s result, not as a cancellation token. To close the popup without a result, call CloseAsync({1}: {0}).</value>
+  </data>
+  <data name="CancellationTokenPassedAsPopupResultDescription" xml:space="preserve">
+    <value>C# picks Popup&lt;T&gt;.CloseAsync(T result, CancellationToken token = default) over Popup.CloseAsync(CancellationToken token = default) whenever a CancellationToken converts to T, for example in a Popup&lt;object&gt;. CloseAsync(token) then closes the popup with the token as its result, and the token does not cancel the close. Name the token argument to call Popup.CloseAsync(CancellationToken) instead.</value>
+  </data>
 </root>

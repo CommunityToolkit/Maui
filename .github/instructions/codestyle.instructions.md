@@ -235,7 +235,7 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
 		ArgumentNullException.ThrowIfNull(order);
 	}
 	```
-- Never use null-forgiving operator:
+- Never use null-forgiving operator, also not in documentation (docs pages, XML docs, the wiki, READMEs, release notes and their code samples):
 	```csharp
 	public class OrderValidator
 	{
