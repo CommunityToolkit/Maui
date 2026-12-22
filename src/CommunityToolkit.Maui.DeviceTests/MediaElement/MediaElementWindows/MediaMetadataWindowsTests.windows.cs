@@ -343,7 +343,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		Assert.Null(WinMediaReflection.GetField<object?>(fixture.Manager, "metadata"));
 	}
 
-	static UriMediaSource ArtworkWithHeaders(Uri artworkUri)
+	static UriMediaSource CreateArtworkWithHeaders(Uri artworkUri)
 	{
 		var artworkSource = (UriMediaSource)MediaSource.FromUri(artworkUri);
 		artworkSource.HttpHeaders[artworkTokenHeader] = "7";
@@ -377,7 +377,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			await fixture.Manager.UpdateMetadataArtwork();
 		});
 
-	static (LogLevel Level, string Message, Exception? Exception)[] ArtworkWarnings(WinMediaLoggerFactory loggerFactory) =>
+	static (LogLevel Level, string Message, Exception? Exception)[] GetArtworkWarnings(WinMediaLoggerFactory loggerFactory) =>
 		[.. loggerFactory.Entries.Where(entry => entry.Level is LogLevel.Warning && entry.Message.Contains("artwork", StringComparison.OrdinalIgnoreCase))];
 
 	// The artwork file lives in the cache folder, as a file the user picked would: not in the app package, where the resource source reads.
@@ -504,7 +504,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		{
 			"a missing file" => MediaSource.FromFile(missingFile),
 			"a missing resource" => MediaSource.FromResource("mediaplayer/missing.png"),
-			"a download with headers that the server refuses" => ArtworkWithHeaders(server.UriFor("missing.png?token=SECRET")),
+			"a download with headers that the server refuses" => CreateArtworkWithHeaders(server.UriFor("missing.png?token=SECRET")),
 			_ => throw new ArgumentOutOfRangeException(nameof(missing), missing, null),
 		});
 
@@ -515,7 +515,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		Assert.Null(exception);
 		await AssertNoArtworkAsync(fixture);
 		await InvokeOnMainThreadAsync(() => Assert.True(fixture.Player!.SystemMediaTransportControls.IsEnabled, "An artwork source counts as metadata, loaded or not."));
-		var warning = Assert.Single(ArtworkWarnings(loggerFactory));
+		var warning = Assert.Single(GetArtworkWarnings(loggerFactory));
 		Assert.DoesNotContain("SECRET", $"{warning.Message} {warning.Exception}", StringComparison.Ordinal);
 	}
 
@@ -546,7 +546,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		// Assert
 		await AssertNoArtworkAsync(fixture);
 		await InvokeOnMainThreadAsync(() => Assert.False(fixture.Player!.SystemMediaTransportControls.IsEnabled));
-		Assert.Empty(ArtworkWarnings(loggerFactory));
+		Assert.Empty(GetArtworkWarnings(loggerFactory));
 	}
 
 	[Fact]
@@ -770,12 +770,16 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		await RequireDisplayUpdaterAsync();
 		var downloadReleaseSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		await using var server = StartServerThatHoldsDownloadsWithHeaders(downloadReleaseSource.Task);
-		var fixture = await CreateManagerAsync(view => view.MetadataArtworkSource = ArtworkWithHeaders(ArtworkUri(server)));
+		var fixture = await CreateManagerAsync(view => view.MetadataArtworkSource = CreateArtworkWithHeaders(ArtworkUri(server)));
 		object? replacementPoster = null;
+
+		// Act
 		var updateTask = UpdateMetadataAsync(fixture);
 		try
 		{
 			await WaitForDownloadAsync(server);
+
+			// Assert
 			await InvokeOnMainThreadAsync(() => Assert.True(fixture.Player!.SystemMediaTransportControls.IsEnabled, "Media with artwork alone has its controls while the artwork downloads."));
 
 			// Act
@@ -806,7 +810,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		var fixture = await CreateManagerAsync(view =>
 		{
 			view.MetadataTitle = title;
-			view.MetadataArtworkSource = ArtworkWithHeaders(ArtworkUri(server));
+			view.MetadataArtworkSource = CreateArtworkWithHeaders(ArtworkUri(server));
 		});
 		var updateTask = UpdateMetadataAsync(fixture);
 		try
@@ -852,7 +856,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		await InvokeOnMainThreadAsync(() =>
 		{
 			fixture.View.MetadataTitle = "Another Title";
-			fixture.View.MetadataArtworkSource = ArtworkWithHeaders(server.UriFor(replacementArtworkServerPath));
+			fixture.View.MetadataArtworkSource = CreateArtworkWithHeaders(server.UriFor(replacementArtworkServerPath));
 		});
 
 		// Act
@@ -901,7 +905,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			var poster = Assert.IsType<BitmapImage>(fixture.Element!.PosterSource);
 			Assert.Equal(0, poster.PixelWidth);
 		});
-		Assert.Contains(ArtworkWarnings(loggerFactory), warning => warning.Message.StartsWith("Unable to set the poster", StringComparison.Ordinal));
+		Assert.Contains(GetArtworkWarnings(loggerFactory), warning => warning.Message.StartsWith("Unable to set the poster", StringComparison.Ordinal));
 	}
 
 	[Fact]
@@ -913,7 +917,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		await RequireMediaPlayerAsync();
 		var downloadReleaseSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		await using var server = StartServerThatHoldsDownloadsWithHeaders(downloadReleaseSource.Task);
-		var fixture = await CreateManagerAsync(view => view.MetadataArtworkSource = ArtworkWithHeaders(ArtworkUri(server)));
+		var fixture = await CreateManagerAsync(view => view.MetadataArtworkSource = CreateArtworkWithHeaders(ArtworkUri(server)));
 		var updateTask = UpdateMetadataAsync(fixture);
 		try
 		{
@@ -924,7 +928,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 
 			// Assert
 			await updateTask.WaitAsync(TimeSpan.FromSeconds(15));
-			Assert.Empty(ArtworkWarnings(loggerFactory));
+			Assert.Empty(GetArtworkWarnings(loggerFactory));
 		}
 		finally
 		{
