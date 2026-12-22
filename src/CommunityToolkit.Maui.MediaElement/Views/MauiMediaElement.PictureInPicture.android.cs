@@ -84,9 +84,11 @@ public partial class MauiMediaElement
 	/// </summary>
 	internal void OnPictureInPictureEnded(bool wasClosed)
 	{
+		// When the user comes back to the app before the start animation has ended, Android 8.1 to 10 report only the end, never the start
+		var wasPictureInPictureStarting = isPictureInPictureStarting;
 		isPictureInPictureStarting = false;
 
-		if (isPictureInPictureDisposed || screenState is not MediaElementScreenState.PictureInPicture)
+		if (isPictureInPictureDisposed || (screenState is not MediaElementScreenState.PictureInPicture && !wasPictureInPictureStarting))
 		{
 			return;
 		}

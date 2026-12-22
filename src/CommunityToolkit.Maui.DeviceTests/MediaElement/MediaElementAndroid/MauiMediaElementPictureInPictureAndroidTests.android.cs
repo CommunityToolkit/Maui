@@ -718,6 +718,53 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		});
 	}
 
+	// Android 8.1 to 10 report only the end, never the start, when the user comes back to the app before the start animation has ended
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task PictureInPictureEndBeforeItsStartIsReported_PutsThePlayerAndTheControlsBackWhereTheyWere(bool didStartFullScreen)
+	{
+		// Arrange
+		SkipWithoutPictureInPicture();
+
+		await WithPictureInPictureHostAsync((hostActivity, platformView, playerView) =>
+		{
+			var mediaElement = CreateMediaElementWithVideo();
+			mediaElement.ShouldShowPlaybackControls = true;
+			playerView.UseController = true;
+			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
+			var relativeLayout = GetLayout(platformView);
+			var decorView = GetDecorView(hostActivity);
+			var player = GetPlayerOf(playerView);
+			player.PlayWhenReady = true;
+			if (didStartFullScreen)
+			{
+				GetFullscreenButton(playerView).PerformClick();
+			}
+
+			List<FullScreenStateChangedEventArgs> changes = [];
+			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
+
+			// Act
+			GetPictureInPictureButton(playerView).PerformClick();
+
+			// Assert
+			Assert.Equal(decorView.Handle, ParentHandle(relativeLayout));
+			Assert.False(playerView.UseController);
+
+			// Act
+			// Right after the click, which only posts the start, so that Android never starts picture-in-picture in this test
+			platformView.OnPictureInPictureEnded(wasClosed: false);
+
+			// Assert
+			Assert.Equal(didStartFullScreen ? decorView.Handle : platformView.Handle, ParentHandle(relativeLayout));
+			Assert.True(playerView.UseController);
+			Assert.True(player.PlayWhenReady);
+			Assert.Empty(changes);
+			return Task.CompletedTask;
+		});
+	}
+
 	// A closed page first takes the view out of the window, which alone keeps the media element in picture-in-picture, and then disconnects the
 	// handler, which takes the media element out of picture-in-picture (Android's small window stays open)
 	[Theory]
