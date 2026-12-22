@@ -436,15 +436,18 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 		await AssertionExtensions.WaitForGC(references);
 	}
 
-	// While the media plays, the manager's position update is posted on the Looper, which roots it, and it references the manager and through it the
-	// MediaElement. Nothing disposes the MediaElement here (a page only disconnects its handler), so only Dispose removing the update lets them be collected.
+	// An update left on the main Looper would keep the manager, and through it the MediaElement, alive. Nothing disposes the MediaElement here: a page
+	// only disconnects its handler.
 	[Fact]
 	public async Task MediaElementWithPlayingMediaIsCollectedAfterItsHandlerDisconnectsWithoutDisposingIt()
 	{
+		// Arrange
 		SetupProbeBuilder();
 
-		var references = await OpenAndDisconnectWithoutDisposingAsync(play: true);
+		// Act
+		var references = await OpenAndDisconnectWithoutDisposingAsync(shouldPlay: true);
 
+		// Assert
 		await AssertionExtensions.WaitForGC(references);
 	}
 
@@ -550,6 +553,7 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task SeekOfThePlayerItselfUpdatesThePositionAtOnce()
 	{
+		// Arrange
 		SetupProbeBuilder();
 		var mediaElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(toneAsset));
 		using var recorder = new MediaElementRecorder(mediaElement);
@@ -559,8 +563,10 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 			var player = GetPlayer(mediaElement);
 
+			// Act
 			player.SeekTo(1200);
 
+			// Assert
 			Assert.Equal(TimeSpan.FromMilliseconds(1200), mediaElement.Position);
 		});
 	}
@@ -570,6 +576,7 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task PositionFollowsThePlayingMediaAndStopsWherePauseStopsIt()
 	{
+		// Arrange
 		SetupProbeBuilder();
 		var mediaElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(toneAsset));
 		using var recorder = new MediaElementRecorder(mediaElement);
@@ -579,13 +586,43 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 			var player = GetPlayer(mediaElement);
 
+			// Act
 			mediaElement.Play();
 			await WaitUntilAsync(() => mediaElement.Position > TimeSpan.FromSeconds(0.3), "MediaElement.Position did not follow the playing media.");
 
 			mediaElement.Pause();
 
+			// Assert
 			Assert.False(player.IsPlaying);
 			Assert.Equal(TimeSpan.FromMilliseconds(player.CurrentPosition), mediaElement.Position);
+		});
+	}
+
+	// Pause() stops the manager's position updates, and Play() has to start them again.
+	[Fact]
+	public async Task PositionFollowsTheMediaAgainAfterPauseAndPlay()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(toneAsset));
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			await WaitUntilLoadedAsync(mediaElement, recorder);
+			mediaElement.Play();
+			await WaitUntilPlayingPositionPassesAsync(mediaElement, TimeSpan.FromSeconds(0.3));
+			mediaElement.Pause();
+			var pausedPosition = mediaElement.Position;
+			var positionChangedCount = 0;
+			mediaElement.PositionChanged += (_, _) => positionChangedCount++;
+
+			// Act
+			mediaElement.Play();
+
+			// Assert
+			await WaitUntilPlayingPositionPassesAsync(mediaElement, pausedPosition + TimeSpan.FromSeconds(0.3));
+			Assert.True(positionChangedCount > 0, "PositionChanged was not raised after Play().");
 		});
 	}
 
@@ -761,7 +798,7 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 
 	// Its own method, so that no local of the test keeps the MediaElement alive while the garbage collector runs, and without HostAsync, which keeps the element in a field until the teardown.
 	[MethodImpl(MethodImplOptions.NoInlining)]
-	async Task<WeakReference[]> OpenAndDisconnectWithoutDisposingAsync(bool play = false)
+	async Task<WeakReference[]> OpenAndDisconnectWithoutDisposingAsync(bool shouldPlay = false)
 	{
 		var mediaElement = await CreateMediaElementAsync();
 		using var recorder = new MediaElementRecorder(mediaElement);
@@ -769,7 +806,7 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 		await InvokeOnMainThreadAsync(() => mediaElement.Source = MediaSource.FromResource(toneAsset));
 		await WaitUntilLoadedAsync(mediaElement, recorder);
 
-		if (play)
+		if (shouldPlay)
 		{
 			await InvokeOnMainThreadAsync(mediaElement.Play);
 			await WaitUntilAsync(() => mediaElement.Position > TimeSpan.Zero, "Precondition: the media did not start to play.");

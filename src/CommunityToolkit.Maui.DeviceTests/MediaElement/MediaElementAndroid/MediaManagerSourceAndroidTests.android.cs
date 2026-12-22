@@ -382,6 +382,7 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task ClearingTheSourceEmptiesThePlayerAndResetsDurationAndState()
 	{
+		// Arrange
 		SetupProbeBuilder();
 		var mediaElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(toneAsset));
 		using var recorder = new MediaElementRecorder(mediaElement);
@@ -391,12 +392,51 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 			var player = GetPlayer(mediaElement);
 			Assert.Equal(1, player.MediaItemCount);
+			await mediaElement.SeekTo(TimeSpan.FromSeconds(1));
 
+			// Act
 			mediaElement.Source = null;
 
+			// Assert
 			Assert.Equal(0, player.MediaItemCount);
 			Assert.Equal(TimeSpan.Zero, mediaElement.Duration);
+			Assert.Equal(TimeSpan.Zero, mediaElement.Position);
 			Assert.Equal(MediaElementState.None, mediaElement.CurrentState);
+		});
+	}
+
+	// Media3 holds back the callbacks of a change that a listener callback makes, so the emptied player reports its position only after the
+	// duration is already zero: the manager has to reset the position itself.
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ClearingTheSourceFromAMediaEndedHandlerResetsDurationAndPosition(bool isClearedByASourceWithoutData)
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(shortToneAsset));
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			await WaitUntilLoadedAsync(mediaElement, recorder);
+			await mediaElement.SeekTo(TimeSpan.FromSeconds(0.4));
+			var positionWhenEndedSource = new TaskCompletionSource<TimeSpan>(TaskCreationOptions.RunContinuationsAsynchronously);
+			mediaElement.MediaEnded += (_, _) =>
+			{
+				var positionWhenEnded = mediaElement.Position;
+				mediaElement.Source = isClearedByASourceWithoutData ? new UriMediaSource() : null;
+				positionWhenEndedSource.TrySetResult(positionWhenEnded);
+			};
+
+			// Act
+			mediaElement.Play();
+			var positionWhenEnded = await positionWhenEndedSource.Task.WaitAsync(TimeSpan.FromMilliseconds(waitTimeout));
+
+			// Assert
+			Assert.True(positionWhenEnded > TimeSpan.Zero, "Precondition: the media ended at position zero.");
+			Assert.Equal(TimeSpan.Zero, mediaElement.Duration);
+			Assert.Equal(TimeSpan.Zero, mediaElement.Position);
 		});
 	}
 
@@ -518,6 +558,7 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 	[InlineData(EmptySourceKind.StreamWithoutStream)]
 	public async Task SourceWithoutDataAfterAValidSourceEmptiesThePlayer(EmptySourceKind kind)
 	{
+		// Arrange
 		SetupProbeBuilder();
 		var mediaElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(toneAsset));
 		using var recorder = new MediaElementRecorder(mediaElement);
@@ -526,12 +567,16 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 		{
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 			var player = GetPlayer(mediaElement);
+			await mediaElement.SeekTo(TimeSpan.FromSeconds(1));
 
+			// Act
 			mediaElement.Source = CreateEmptySource(kind);
 
+			// Assert
 			Assert.Equal(0, player.MediaItemCount);
 			Assert.Equal(PlayerConsts.StateIdle, player.PlaybackState);
 			Assert.Equal(TimeSpan.Zero, mediaElement.Duration);
+			Assert.Equal(TimeSpan.Zero, mediaElement.Position);
 			Assert.Equal(MediaElementState.None, mediaElement.CurrentState);
 			Assert.Equal(0, recorder.EndedCount);
 			Assert.Empty(recorder.FailureMessages);

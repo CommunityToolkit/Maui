@@ -261,6 +261,11 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 
 	static string? GetNotificationExtra(Notification? notification, string key) => notification?.Extras?.GetCharSequence(key)?.ToString();
 
+	// IsPlaying, because media that ends reports its end position even when the position never followed the playback.
+	protected static Task WaitUntilPlayingPositionPassesAsync(MediaElement mediaElement, TimeSpan position) =>
+		WaitUntilAsync(() => GetPlayer(mediaElement).IsPlaying && mediaElement.Position > position,
+			() => FormattableString.Invariant($"MediaElement.Position did not pass {position} while the media played: it is {mediaElement.Position} ({DescribePlayback(mediaElement)})."));
+
 	protected static Task WaitForStateAsync(MediaElement mediaElement, MediaElementState state, int timeout = waitTimeout) =>
 		WaitUntilAsync(() => mediaElement.CurrentState == state, $"The MediaElement never reached {state}.", timeout);
 
