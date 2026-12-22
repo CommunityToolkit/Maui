@@ -405,8 +405,8 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
-	// Media3 holds back the callbacks of a change that a listener callback makes, so the emptied player reports its position only after the
-	// duration is already zero: the manager has to reset the position itself.
+	// The manager ignores the position of an emptied player, so only its own reset takes the position back to the start, also when Media3 holds back
+	// the callbacks of a change that a listener callback makes.
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]

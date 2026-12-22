@@ -225,11 +225,11 @@ public abstract class AppleMediaElementTestBase : MediaElementHandlerTestBase
 	protected static Task WaitUntilAsync(Func<bool> condition, string message, int timeout = 5000) =>
 		AssertionExtensions.AssertEventually(condition, timeout: timeout, interval: 20, message: message);
 
-	protected static async Task WaitUntilAsync(Func<bool> condition, Func<string> failureMessage, int timeout = 5000)
+	protected static async Task WaitUntilAsync(Func<bool> condition, Func<string> describeFailure, int timeout = 5000)
 	{
 		if (!await AssertHelpers.Wait(condition, timeout: timeout, interval: 20))
 		{
-			Assert.Fail(failureMessage());
+			Assert.Fail(describeFailure());
 		}
 	}
 

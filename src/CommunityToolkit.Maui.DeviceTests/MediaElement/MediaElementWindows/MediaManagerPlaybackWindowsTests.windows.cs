@@ -1219,7 +1219,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 
 			fixture.Manager.UpdateStatus();
 
-			// The workaround for the timer that outlives its window: ParentWindow.Exists is false because the window of the current page has no handler.
+			// Media can play on while the app closes its window (#2067): ParentWindow.Exists is false because the window of the current page has no handler.
 			Assert.Equal(TimeSpan.Zero, fixture.View.Position);
 		});
 	}

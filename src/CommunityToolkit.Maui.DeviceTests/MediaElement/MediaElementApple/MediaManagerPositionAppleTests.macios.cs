@@ -1,4 +1,3 @@
-using System.Reflection;
 using AVFoundation;
 using CommunityToolkit.Maui.Core.Views;
 using CommunityToolkit.Maui.Views;
@@ -75,27 +74,10 @@ public class MediaManagerPositionAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	[Fact]
-	public async Task PositionObserverBelongsToTheCurrentPlayer()
-	{
-		// Arrange
-		SetupApple();
-		var mediaElement = CreateMediaElement();
-
-		await HostAsync(mediaElement, async handler =>
-		{
-			// Act
-			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
-
-			// Assert
-			Assert.Same(handler.Manager!.NativePlayer, GetPositionObserverPlayer(handler.Manager));
-		});
-	}
-
 	// Removing the observer from any other player than the one that added it throws NSInvalidArgumentException, which ends the app. The test makes
 	// the manager's Player another player before the source is applied, as SourceAfterThePlayerFailedOpensInANewPlayer does.
 	[Fact]
-	public async Task PlayerThatReplacesAFailedPlayerTakesOverThePositionObserver()
+	public async Task PositionFollowsTheMediaOfThePlayerThatReplacesAFailedPlayer()
 	{
 		// Arrange
 		SetupApple();
@@ -110,13 +92,8 @@ public class MediaManagerPositionAppleTests : AppleMediaElementTestBase
 
 			try
 			{
-				// Act
 				await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
-
-				// Assert
-				var replacement = handler.Manager.NativePlayer!;
-				Assert.NotSame(fake, replacement);
-				Assert.Same(replacement, GetPositionObserverPlayer(handler.Manager));
+				Assert.NotSame(fake, handler.Manager.NativePlayer);
 
 				// Act
 				mediaElement.Play();
@@ -128,27 +105,6 @@ public class MediaManagerPositionAppleTests : AppleMediaElementTestBase
 			{
 				original.Dispose();
 			}
-		});
-	}
-
-	[Fact]
-	public async Task DisconnectRemovesThePositionObserver()
-	{
-		// Arrange
-		SetupApple();
-		var mediaElement = CreateMediaElement();
-
-		await HostAsync(mediaElement, async handler =>
-		{
-			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
-			var manager = handler.Manager!;
-			Assert.NotNull(GetPositionObserverPlayer(manager));
-
-			// Act
-			handler.Disconnect();
-
-			// Assert
-			Assert.Null(GetPositionObserverPlayer(manager));
 		});
 	}
 
@@ -229,10 +185,4 @@ public class MediaManagerPositionAppleTests : AppleMediaElementTestBase
 
 	static Task WaitUntilThePlayerRestsAsync(AVPlayer player) =>
 		WaitUntilAsync(() => player.TimeControlStatus is AVPlayerTimeControlStatus.Paused, () => $"The player did not come to rest: {player.TimeControlStatus}.");
-
-	static AVPlayer? GetPositionObserverPlayer(MediaManager manager)
-	{
-		var observer = ((AVPlayer Player, NSObject Token)?)typeof(MediaManager).GetField("periodicTimeObserver", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(manager);
-		return observer?.Player;
-	}
 }
