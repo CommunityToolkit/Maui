@@ -55,8 +55,9 @@ partial class MediaManager : IDisposable
 	// MediaPlayer.Source stays null for File, Uri and Resource sources, so it cannot tell whether the player was given media
 	bool playerWasGivenMedia;
 
-	// Whether Play() was called since the latest source update started. Such a Play() is meant for the new source, but until that source is loaded it
-	// plays the previous media, and the player comes to rest when that media is replaced: the update repeats it. UI thread only.
+	// Whether a Play() that came after the latest source update started still stands (a pause or a stop withdraws it). It is meant for the new
+	// source, but until that source is loaded it plays the previous media, and the player comes to rest when that media is replaced: the update
+	// repeats it. UI thread only.
 	bool isPlayRequested;
 
 	// The requests to keep display active are cumulative, this bool makes sure it only gets requested once
@@ -302,6 +303,7 @@ partial class MediaManager : IDisposable
 		// Only trigger once when going to the paused state
 		if (IsZero<double>(MediaElement.Speed) && previousSpeed > 0)
 		{
+			isPlayRequested = false;
 			Player.MediaPlayer.Pause();
 		}
 		// Only trigger once when we move from the paused state

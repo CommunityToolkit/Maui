@@ -1427,19 +1427,22 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 
 	// Without ShouldAutoPlay the update pauses the player, which must not report Paused for a MediaElement that never had a source
 	[Fact]
-	public async Task ManagerWithoutASourceReportsNone()
+	public async Task ManagerWithoutASourceReportsNoState()
 	{
 		// Arrange
 		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
 		var fixture = await CreateFrameServerManagerAsync();
+		var reportedStates = new ConcurrentQueue<MediaElementState>();
+		fixture.View.StateChanged += (_, e) => reportedStates.Enqueue(e.NewState);
 
 		// Act
 		await SetSourceAsync(fixture.View, null, fixture.Manager);
 
 		// Assert
 		Assert.False(
-			await AssertHelpers.Wait(() => fixture.View.CurrentState is not MediaElementState.None, 1000, 50),
-			$"{fixture.View.CurrentState} was reported without a source.");
+			await AssertHelpers.Wait(() => !reportedStates.IsEmpty, 1000, 50),
+			$"Reported without a source: {string.Join(", ", reportedStates)}.");
 	}
 
 	static async Task OpenAndPlayAsync(WinMediaManagerFixture fixture, string clip)
