@@ -22,7 +22,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	const string globalAliasPrefix = "global::";
 	const string bindablePropertyFullName = "global::Microsoft.Maui.Controls.BindableProperty";
 
-	// The casts through object compile for every base class, so a host that turns out to be no BindableObject gets MCTSG037 alone, without errors in the generated file.
+	// The casts through object compile for every base class, so they add no error of their own when the host turns out to be no BindableObject and MCTSG037 reports it.
 	const string bindableObjectReceiverForUnknownBaseClass = "((global::Microsoft.Maui.Controls.BindableObject)(object)this).";
 	const string objectCastForUnknownBaseClass = "(object)";
 

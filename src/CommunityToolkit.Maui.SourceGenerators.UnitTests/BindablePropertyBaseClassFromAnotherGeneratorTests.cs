@@ -22,11 +22,15 @@ public class BindablePropertyBaseClassFromAnotherGeneratorTests
 
 	const string contentViewPart = "namespace Probe; partial class Card : global::Microsoft.Maui.Controls.ContentView { }";
 
+	const string cardBasePart = "namespace Probe; partial class Card : CardBase { }";
+
 	const string cardBaseSource =
 		"""
 		public class CardBase : ContentView
 		{
 			protected static void OnCaptionChanged(BindableObject bindable, object oldValue, object newValue) { }
+
+			protected static object CreateCaption(BindableObject bindable) => "text";
 		}
 
 		""";
@@ -38,16 +42,23 @@ public class BindablePropertyBaseClassFromAnotherGeneratorTests
 		["InitializerPerInstance"] = ("public partial class Card { [BindableProperty] public partial System.Collections.Generic.List<string> Caption { get; set; } = new(); }", contentViewPart),
 		["VirtualInitializerPerInstance"] = ("public partial class Card { [BindableProperty] public virtual partial System.Collections.Generic.List<string> Caption { get; set; } = new(); }", contentViewPart),
 		["PrivateSetter"] = ("public partial class Card { [BindableProperty] public partial string Caption { get; private set; } }", contentViewPart),
+		["InitOnlySetter"] = ("public partial class Card { [BindableProperty] public partial string Caption { get; init; } }", contentViewPart),
 		["GetOnly"] = ("public partial class Card { [BindableProperty] public partial string Caption { get; } }", contentViewPart),
 		["Dynamic"] = ("public partial class Card { [BindableProperty] public partial dynamic Caption { get; set; } }", contentViewPart),
 		["DeclaredField"] = ("public partial class Card { public static readonly BindableProperty CaptionProperty; [BindableProperty] public partial string Caption { get; set; } }", contentViewPart),
 		["DeclaredFieldWithFactory"] = ("public partial class Card { public static readonly BindableProperty CaptionProperty = CreateCaptionProperty(); [BindableProperty] public partial string Caption { get; set; } }", contentViewPart),
 		["DeclaredFieldsOfBothGenerators"] = ("[AttachedBindableProperty<int>(\"Rank\")] public partial class Card { public static readonly BindableProperty CaptionProperty; public static readonly BindableProperty RankProperty; [BindableProperty] public partial string Caption { get; set; } }", contentViewPart),
 		["OnlyAnInterfaceInTheBaseList"] = ("public interface ICard { string Caption { get; } } public partial class Card : ICard { [BindableProperty] public partial string Caption { get; set; } }", contentViewPart),
-		["CallbackInTheBaseClass"] = (cardBaseSource + "public partial class Card { [BindableProperty(PropertyChangedMethodName = \"OnCaptionChanged\")] public partial string Caption { get; set; } }", "namespace Probe; partial class Card : CardBase { }"),
-		["CallbackInTheBaseClassNamedWithNameof"] = (cardBaseSource + "public partial class Card { [BindableProperty(PropertyChangedMethodName = nameof(OnCaptionChanged))] public partial string Caption { get; set; } }", "namespace Probe; partial class Card : CardBase { }"),
+		["CallbackInTheBaseClass"] = (cardBaseSource + "public partial class Card { [BindableProperty(PropertyChangedMethodName = \"OnCaptionChanged\")] public partial string Caption { get; set; } }", cardBasePart),
+		["CallbackInTheBaseClassNamedWithNameof"] = (cardBaseSource + "public partial class Card { [BindableProperty(PropertyChangedMethodName = nameof(OnCaptionChanged))] public partial string Caption { get; set; } }", cardBasePart),
+		["CallbackQualifiedWithTheBaseClassAndNamedWithNameof"] = (cardBaseSource + "public partial class Card { [BindableProperty(PropertyChangedMethodName = nameof(CardBase.OnCaptionChanged))] public partial string Caption { get; set; } }", cardBasePart),
+		["CallbackQualifiedWithTheBaseClass"] = (cardBaseSource + "public partial class Card { [BindableProperty(PropertyChangedMethodName = \"CardBase.OnCaptionChanged\")] public partial string Caption { get; set; } }", cardBasePart),
+		["DefaultValueCreatorQualifiedWithTheBaseClass"] = (cardBaseSource + "public partial class Card { [BindableProperty(DefaultValueCreatorMethodName = nameof(CardBase.CreateCaption))] public partial string Caption { get; set; } }", cardBasePart),
+		["CallbackLambdaThatPassesTheHostToAMethod"] = ("public partial class Card { [BindableProperty(PropertyChangedMethodName = \"(bindable, oldValue, newValue) => Refresh((Card)bindable)\")] public partial string Caption { get; set; } static void Refresh(Card card) { } }", contentViewPart),
+		["CallbackLambdaThatCastsToTheHost"] = ("public partial class Card { [BindableProperty(PropertyChangedMethodName = \"(bindable, oldValue, newValue) => ((Card)bindable).Refresh()\")] public partial string Caption { get; set; } void Refresh() { } }", contentViewPart),
 		["GenericHost"] = ("public partial class Card<T> { [BindableProperty] public partial T Caption { get; set; } }", "namespace Probe; partial class Card<T> : global::Microsoft.Maui.Controls.ContentView { }"),
 		["DerivedFromAHostWhoseBaseClassIsGenerated"] = ("public partial class CardRoot { } public partial class Card : CardRoot { [BindableProperty] public partial string Caption { get; set; } }", "namespace Probe; partial class CardRoot : global::Microsoft.Maui.Controls.ContentView { }"),
+		["DerivedThroughAClassThatIsNotPartial"] = ("public partial class CardRoot { } public class CardMiddle : CardRoot { } public partial class Card : CardMiddle { [BindableProperty] public partial string Caption { get; set; } }", "namespace Probe; partial class CardRoot : global::Microsoft.Maui.Controls.ContentView { }"),
 		["NestedHost"] = ("public partial class Outer { public partial class Card { [BindableProperty] public partial string Caption { get; set; } } }", "namespace Probe; partial class Outer { partial class Card : global::Microsoft.Maui.Controls.ContentView { } }"),
 	};
 
@@ -73,12 +84,54 @@ public class BindablePropertyBaseClassFromAnotherGeneratorTests
 		Assert.DoesNotContain(shipped.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
 	}
 
+	static readonly Dictionary<string, (string Source, string OtherGeneratorSource)> attachedPropertyHostsWhoseBaseClassIsGenerated = new(StringComparer.Ordinal)
+	{
+		["CallbackQualifiedWithTheBaseClass"] = (cardBaseSource + "[AttachedBindableProperty<int>(\"Rank\", PropertyChangedMethodName = nameof(CardBase.OnCaptionChanged))] public partial class Card { }", cardBasePart),
+		["CallbackLambdaThatCastsToTheHost"] = ("[AttachedBindableProperty<int>(\"Rank\", PropertyChangedMethodName = \"(bindable, oldValue, newValue) => ((Card)bindable).Refresh()\")] public partial class Card { void Refresh() { } }", contentViewPart),
+	};
+
+	public static TheoryData<string> AttachedPropertyHostShapesWhoseBaseClassIsGenerated => [.. attachedPropertyHostsWhoseBaseClassIsGenerated.Keys];
+
+	[Theory]
+	[CultureMemberData(nameof(AttachedPropertyHostShapesWhoseBaseClassIsGenerated))]
+	public void AttachedPropertyCallbackThatNeedsTheGeneratedBaseClass_GeneratesTheAttachedPropertyWithoutDiagnostics(string cultureName, string hostShape)
+	{
+		// Arrange
+		var (hostSource, otherGeneratorSource) = attachedPropertyHostsWhoseBaseClassIsGenerated[hostShape];
+
+		// Act
+		var result = Run(hostSource, otherGeneratorSource, cultureName);
+
+		// Assert
+		Assert.Contains(result.Sources.Values, static source => source.Contains("BindableProperty.CreateAttached", StringComparison.Ordinal));
+		Assert.Empty(result.Diagnostics);
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void StaticAttachedPropertyHostWithAnInaccessibleCallback_ReportsOnlyMCTSG039(string cultureName)
+	{
+		// Arrange
+		const string hostSource = cardBaseSource + "[AttachedBindableProperty<int>(\"Rank\", PropertyChangedMethodName = \"CardBase.OnCaptionChanged\")] public static partial class Card { }";
+
+		// Act
+		var result = Run(hostSource, "namespace Probe; class Unrelated { }", cultureName);
+
+		// Assert
+		var error = Assert.Single(result.CommandLineBuildDiagnostics, static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error);
+		Assert.Equal("MCTSG039", error.Id);
+	}
+
 	static readonly Dictionary<string, (string Source, string OtherGeneratorSource)> hostsThatNeverBecomeABindableObject = new(StringComparer.Ordinal)
 	{
 		["NoGeneratedBaseClass"] = ("public partial class Card { [BindableProperty] public partial string Caption { get; set; } }", "namespace Probe; partial class Card { }"),
 		["AnotherGeneratedBaseClass"] = ("public partial class Card { [BindableProperty] public partial string Caption { get; set; } }", "namespace Probe; partial class Card : global::System.Collections.ArrayList { }"),
 		["SealedWithInitializerPerInstance"] = ("public sealed partial class Card { [BindableProperty] public partial System.Collections.Generic.List<string> Caption { get; set; } = new(); }", "namespace Probe; partial class Card { }"),
 		["PrivateSetter"] = ("public partial class Card { [BindableProperty] public partial string Caption { get; private set; } }", "namespace Probe; partial class Card { }"),
+		["InitOnlySetter"] = ("public partial class Card { [BindableProperty] public partial string Caption { get; init; } }", "namespace Probe; partial class Card { }"),
 		["ImplementedByTheUser"] = ("public partial class Card { [BindableProperty] public partial string Caption { get; set; } } partial class Card { public partial string Caption { get => string.Empty; set { } } }", "namespace Probe; partial class Card { }"),
 		["DerivedFromAPartialClass"] = ("public partial class CardRoot { } public partial class Card : CardRoot { [BindableProperty] public partial string Caption { get; set; } }", "namespace Probe; partial class CardRoot { }"),
 	};

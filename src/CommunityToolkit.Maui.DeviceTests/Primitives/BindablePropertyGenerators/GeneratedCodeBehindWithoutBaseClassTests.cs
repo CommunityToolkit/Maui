@@ -4,8 +4,9 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Category(TestCategory.BindablePropertyGenerators)]
 public sealed class GeneratedCodeBehindWithoutBaseClassTests : CommunityToolkitHandlerTestBase
 {
+	// MAUI dispatches a binding update to the UI thread, so the label is only up to date at once when the property is set there.
 	[Fact]
-	public void PropertySetInCSharp_UpdatesTheXamlBinding()
+	public Task PropertySetInCSharp_UpdatesTheXamlBinding() => InvokeOnMainThreadAsync(static () =>
 	{
 		// Arrange
 		var card = new GeneratedCodeBehindWithoutBaseClassCard();
@@ -17,7 +18,7 @@ public sealed class GeneratedCodeBehindWithoutBaseClassTests : CommunityToolkitH
 		Assert.Equal("from C#", card.Caption);
 		Assert.Equal("from C#", card.GetValue(GeneratedCodeBehindWithoutBaseClassCard.CaptionProperty));
 		Assert.Equal("from C#", card.CaptionLabel.Text);
-	}
+	});
 
 	[Fact]
 	public void InitializerThatCreatesAnObject_RunsOncePerInstance()

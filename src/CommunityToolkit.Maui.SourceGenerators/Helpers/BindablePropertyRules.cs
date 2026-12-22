@@ -40,8 +40,8 @@ static class BindablePropertyRules
 			rootClass = baseClass;
 		}
 
-		// A record can only derive from another record, so it never becomes a BindableObject.
-		return rootClass is { TypeKind: TypeKind.Class, IsRecord: false } && GeneratedTypeNames.CanOtherCodeAddMembers(rootClass, cancellationToken);
+		// A record can only derive from another record and a static class from nothing, so neither becomes a BindableObject.
+		return rootClass is { TypeKind: TypeKind.Class, IsRecord: false, IsStatic: false } && GeneratedTypeNames.CanOtherCodeAddMembers(rootClass, cancellationToken);
 	}
 
 	/// <summary>
