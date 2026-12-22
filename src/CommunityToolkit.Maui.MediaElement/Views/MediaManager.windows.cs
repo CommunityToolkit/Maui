@@ -832,7 +832,14 @@ partial class MediaManager : IDisposable
 
 		var token = ReplaceMetadataArtworkUpdate();
 		hasUnreadMetadataArtworkChange = false;
-		var artworkSource = MetadataArtworkResolver.Resolve(MediaElement).Source;
+		var (artworkSource, metadataArtworkUrl) = MetadataArtworkResolver.Resolve(MediaElement);
+		if (artworkSource is null && !string.IsNullOrWhiteSpace(metadataArtworkUrl))
+		{
+			// The string is left out, because it can hold a secret
+#pragma warning disable CS0618 // MetadataArtworkUrl stays supported: it is used while MetadataArtworkSource is null
+			Logger.LogWarning("Unable to load the metadata artwork {ArtworkSource}: it is neither a URL nor a path", nameof(MediaElement.MetadataArtworkUrl));
+#pragma warning restore CS0618
+		}
 
 		// New media shows its title, its artist and the state of the controls at once, without the thumbnail of the previous media: its artwork can
 		// take long to load (a download, a slow stream), and it follows once loaded. A change of the artwork keeps the previous one until then.

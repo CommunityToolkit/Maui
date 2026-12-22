@@ -27,6 +27,9 @@ sealed class WinMediaResponse
 
 	public TimeSpan Delay { get; init; }
 
+	// The response is sent once this task completes, so that a test can act while a download is running
+	public Task? ReleaseTask { get; init; }
+
 	public static WinMediaResponse NotFound() => new() { StatusCode = 404, ReasonPhrase = "Not Found" };
 
 	public static WinMediaResponse ServerError() => new() { StatusCode = 500, ReasonPhrase = "Internal Server Error" };
@@ -178,6 +181,11 @@ sealed class WinMediaHttpServer : IAsyncDisposable
 				if (response.Delay > TimeSpan.Zero)
 				{
 					await Task.Delay(response.Delay, cancellation.Token);
+				}
+
+				if (response.ReleaseTask is Task releaseTask)
+				{
+					await releaseTask.WaitAsync(cancellation.Token);
 				}
 
 				await WriteResponseAsync(stream, request, response, cancellation.Token);

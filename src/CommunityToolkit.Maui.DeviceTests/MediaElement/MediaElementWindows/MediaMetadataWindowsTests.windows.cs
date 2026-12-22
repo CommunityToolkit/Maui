@@ -18,12 +18,17 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 {
 	const string title = "A Title";
 	const string artist = "An Artist";
+	const string artworkTokenHeader = "X-Artwork-Token";
+	const string replacementArtworkServerPath = "replacement.png";
 
 	static Task UpdateMetadataAsync(WinMediaManagerFixture fixture) =>
 		InvokeOnMainThreadAsync(async () => await WinMediaReflection.UpdateMetadataOfTheOpenedSource(fixture.Manager));
 
 	static Metadata CreateMetadata(WinMediaManagerFixture fixture) =>
 		new(fixture.Player!.SystemMediaTransportControls, fixture.View, TestDispatcher.Current);
+
+	static void PublishMetadata(WinMediaManagerFixture fixture) =>
+		CreateMetadata(fixture).SetMetadata(fixture.View, MetadataArtworkResolver.Resolve(fixture.View).Source, loadedThumbnail: null);
 
 	static Uri ArtworkUri(WinMediaHttpServer server) => server.UriFor(WinMediaAssets.ArtworkServerPath);
 
@@ -33,12 +38,14 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		Assert.Contains(server.Requests, request => request.Method is "GET" && request.Path == "/" + WinMediaAssets.ArtworkServerPath);
 	}
 
-	static async Task AssertThumbnailIsAsync(WinMediaManagerFixture fixture, byte[] expectedBytes)
+	static Task AssertThumbnailIsAsync(WinMediaManagerFixture fixture, byte[] expectedBytes) => AssertThumbnailIsAsync(fixture.Player!, expectedBytes);
+
+	static async Task AssertThumbnailIsAsync(MediaPlayer player, byte[] expectedBytes)
 	{
 		byte[] bytes;
 		try
 		{
-			bytes = await WinMediaAssets.ReadThumbnailAsync(() => ReadThumbnailOnceAsync(fixture));
+			bytes = await WinMediaAssets.ReadThumbnailAsync(() => ReadThumbnailOnceAsync(player));
 		}
 		catch (Exception ex) when (WinMediaAssets.IsOutOfProcessServerGone(ex))
 		{
@@ -47,11 +54,11 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			throw new SkipException($"The system process that serves this machine's media overlay thumbnails went away (HRESULT 0x{ex.HResult:X8}), so the thumbnail the toolkit published cannot be read back.");
 		}
 
-		Assert.Equal(expectedBytes, bytes);
+		AotSafeAssert.SequenceEqual(expectedBytes, bytes);
 
-		static async Task<byte[]> ReadThumbnailOnceAsync(WinMediaManagerFixture fixture)
+		static async Task<byte[]> ReadThumbnailOnceAsync(MediaPlayer player)
 		{
-			var thumbnail = await InvokeOnMainThreadAsync(() => fixture.Player!.SystemMediaTransportControls.DisplayUpdater.Thumbnail);
+			var thumbnail = await InvokeOnMainThreadAsync(() => player.SystemMediaTransportControls.DisplayUpdater.Thumbnail);
 			Assert.NotNull(thumbnail);
 			return await WinMediaAssets.ReadThumbnailOnceAsync(thumbnail);
 		}
@@ -60,6 +67,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task SetMetadataPublishesMusicWithBothTextsToTheDisplayUpdater()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -71,8 +79,10 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 
 		await InvokeOnMainThreadAsync(() =>
 		{
-			CreateMetadata(fixture).SetMetadata(fixture.View);
+			// Act
+			PublishMetadata(fixture);
 
+			// Assert
 			var updater = fixture.Player!.SystemMediaTransportControls.DisplayUpdater;
 			Assert.Equal(MediaPlaybackType.Music, updater.Type);
 			// Which property holds which text is the next test. Both sides are sorted the same way, so the comparison holds for either assignment
@@ -84,6 +94,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task SetMetadataMapsTheTitleToTheTitleAndTheArtistToTheArtist()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -95,8 +106,10 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 
 		await InvokeOnMainThreadAsync(() =>
 		{
-			CreateMetadata(fixture).SetMetadata(fixture.View);
+			// Act
+			PublishMetadata(fixture);
 
+			// Assert
 			var music = fixture.Player!.SystemMediaTransportControls.DisplayUpdater.MusicProperties;
 			Assert.Equal(title, music.Title);
 			Assert.Equal(artist, music.Artist);
@@ -106,28 +119,33 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task SetMetadataWithAnAbsoluteArtworkUrlSetsTheThumbnail()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
 		await using var server = WinMediaAssets.StartArtworkServer();
 		var fixture = await CreateManagerAsync(view => view.MetadataArtworkUrl = ArtworkUri(server).AbsoluteUri);
 
-		await InvokeOnMainThreadAsync(() => CreateMetadata(fixture).SetMetadata(fixture.View));
+		// Act
+		await InvokeOnMainThreadAsync(() => PublishMetadata(fixture));
 
+		// Assert
 		await AssertThumbnailIsTheArtworkAsync(fixture, server);
 	}
 
 	[Fact]
 	public async Task SetMetadataWithoutArtworkHasNoThumbnail()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
 		var fixture = await CreateManagerAsync();
 
+		// Act & Assert
 		await InvokeOnMainThreadAsync(() =>
 		{
-			CreateMetadata(fixture).SetMetadata(fixture.View);
+			PublishMetadata(fixture);
 
 			Assert.Null(fixture.Player!.SystemMediaTransportControls.DisplayUpdater.Thumbnail);
 		});
@@ -141,6 +159,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[InlineData("ftp://localhost/cover.png")]
 	public async Task SetMetadataWithAnArtworkUrlOfAnUnsupportedSchemeHasNoThumbnail(string artworkUrl)
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -150,9 +169,10 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			view.MetadataArtworkUrl = artworkUrl;
 		});
 
+		// Act & Assert
 		await InvokeOnMainThreadAsync(() =>
 		{
-			var exception = Record.Exception(() => CreateMetadata(fixture).SetMetadata(fixture.View));
+			var exception = Record.Exception(() => PublishMetadata(fixture));
 
 			Assert.Null(exception);
 			var updater = fixture.Player!.SystemMediaTransportControls.DisplayUpdater;
@@ -166,6 +186,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task MetadataWithoutAMediaElementPublishesNothingAndIgnoresTheMediaKeys()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -181,13 +202,16 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			Assert.Equal(MediaPlaybackType.Unknown, controls.DisplayUpdater.Type);
 			var metadata = new Metadata(controls, null!, TestDispatcher.Current);
 
+			// Act
 			// The element passed to SetMetadata has texts to publish; the guard on the stored element must stop it first.
-			metadata.SetMetadata(fixture.View);
+			metadata.SetMetadata(fixture.View, artworkSource: null, loadedThumbnail: null);
 
+			// Assert
 			Assert.Equal(MediaPlaybackType.Unknown, controls.DisplayUpdater.Type);
 			Assert.Null(controls.DisplayUpdater.Thumbnail);
 			Assert.False(controls.IsEnabled);
 
+			// Act & Assert
 			// The handler returns before it reads its arguments: without the guard, args.Button would throw NullReferenceException.
 			Assert.Null(Record.Exception(() => WinMediaReflection.Invoke(metadata, "OnSystemMediaControlsButtonPressed", controls, null)));
 		});
@@ -261,14 +285,17 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task UpdateMetadataFromABackgroundThreadDispatchesThePosterUpdate()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await using var server = WinMediaAssets.StartArtworkServer();
 		var fixture = await CreateManagerAsync(view => view.MetadataArtworkUrl = ArtworkUri(server).AbsoluteUri);
 
+		// Act
 		// BitmapImage is a XAML object, so only the dispatched arm can create it.
 		await Task.Run(async () => await WinMediaReflection.UpdateMetadataOfTheOpenedSource(fixture.Manager));
 
+		// Assert
 		await WaitUntilOnUiAsync(() => fixture.Element!.PosterSource is BitmapImage { UriSource: not null }, "The poster was never set from the background-thread UpdateMetadataOfTheOpenedSource.");
 		await InvokeOnMainThreadAsync(() => Assert.Equal(ArtworkUri(server).AbsoluteUri, ((BitmapImage)fixture.Element!.PosterSource).UriSource.AbsoluteUri, ignoreCase: true));
 	}
@@ -294,12 +321,15 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task UpdateMetadataWithoutPlatformViewDoesNothing()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		var fixture = await CreateManagerAsync(view => view.MetadataTitle = title, createPlatformView: false);
 
+		// Act
 		await UpdateMetadataAsync(fixture);
 
+		// Assert
 		Assert.Null(WinMediaReflection.GetField<object?>(fixture.Manager, "metadata"));
 	}
 
@@ -322,6 +352,43 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 
 		Assert.Null(WinMediaReflection.GetField<object?>(fixture.Manager, "metadata"));
 	}
+
+	static UriMediaSource CreateArtworkWithHeaders(Uri artworkUri)
+	{
+		var artworkSource = (UriMediaSource)MediaSource.FromUri(artworkUri);
+		artworkSource.HttpHeaders[artworkTokenHeader] = "7";
+		return artworkSource;
+	}
+
+	static byte[] ReadReplacementArtworkBytes() => [.. WinMediaAssets.ReadArtworkBytes(), 0];
+
+	// Only the toolkit's own download sends the header: the system reads the artwork of a URI without headers itself, and is not held
+	static WinMediaHttpServer StartServerThatHoldsDownloadsWithHeaders(Task releaseTask)
+	{
+		var artwork = WinMediaAssets.ReadArtworkBytes();
+		var replacementArtwork = ReadReplacementArtworkBytes();
+		return new WinMediaHttpServer
+		{
+			Handler = request => new WinMediaResponse
+			{
+				Headers = [("Content-Type", "image/png")],
+				Body = request.Path == "/" + replacementArtworkServerPath ? replacementArtwork : artwork,
+				ReleaseTask = request.Header(artworkTokenHeader) is null ? null : releaseTask,
+			},
+		}.Start();
+	}
+
+	static Task WaitForDownloadAsync(WinMediaHttpServer server) => WaitUntilAsync(() => server.Requests.Count > 0, "The artwork was never requested.");
+
+	static Task ChangeArtworkAsync(WinMediaManagerFixture fixture, MediaSource? artworkSource) =>
+		InvokeOnMainThreadAsync(async () =>
+		{
+			fixture.View.MetadataArtworkSource = artworkSource;
+			await fixture.Manager.UpdateMetadataArtwork();
+		});
+
+	static (LogLevel Level, string Message, Exception? Exception)[] GetArtworkWarnings(WinMediaLoggerFactory loggerFactory) =>
+		[.. loggerFactory.Entries.Where(entry => entry.Level is LogLevel.Warning && entry.Message.Contains("artwork", StringComparison.OrdinalIgnoreCase))];
 
 	// The artwork file lives in the cache folder, as a file the user picked would: not in the app package, where the resource source reads.
 	string CopyArtworkToCacheFolder(string fileName = "artwork.png")
@@ -348,14 +415,17 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task UpdateMetadataWithAUriArtworkSourceSetsTheThumbnailAndThePoster()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
 		await using var server = WinMediaAssets.StartArtworkServer();
 		var fixture = await CreateManagerAsync(view => view.MetadataArtworkSource = MediaSource.FromUri(ArtworkUri(server)));
 
+		// Act
 		await UpdateMetadataAsync(fixture);
 
+		// Assert
 		await AssertThumbnailIsTheArtworkAsync(fixture, server);
 		await InvokeOnMainThreadAsync(() =>
 		{
@@ -364,17 +434,22 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		});
 	}
 
-	[Fact]
-	public async Task UpdateMetadataWithAFileArtworkSourceSetsTheThumbnailAndThePoster()
+	[Theory]
+	[InlineData(@"\")]
+	[InlineData("/")]
+	public async Task UpdateMetadataWithAFileArtworkSourceSetsTheThumbnailAndThePoster(string separator)
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
-		var path = CopyArtworkToCacheFolder();
+		var path = CopyArtworkToCacheFolder().Replace(@"\", separator, StringComparison.Ordinal);
 		var fixture = await CreateManagerAsync(view => view.MetadataArtworkSource = MediaSource.FromFile(path));
 
+		// Act
 		await UpdateMetadataAsync(fixture);
 
+		// Assert
 		await AssertThumbnailIsAsync(fixture, WinMediaAssets.ReadArtworkBytes());
 		await AssertPosterIsTheDecodedArtworkAsync(fixture);
 	}
@@ -384,6 +459,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[InlineData("a File source")]
 	public async Task UpdateMetadataWithAFileUriArtworkSourceSetsTheThumbnail(string sourceType)
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -395,8 +471,10 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			_ => throw new ArgumentOutOfRangeException(nameof(sourceType), sourceType, null),
 		});
 
+		// Act
 		await UpdateMetadataAsync(fixture);
 
+		// Assert
 		await AssertThumbnailIsAsync(fixture, WinMediaAssets.ReadArtworkBytes());
 		await AssertPosterIsTheDecodedArtworkAsync(fixture);
 	}
@@ -404,13 +482,16 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task UpdateMetadataWithAResourceArtworkSourceSetsTheThumbnailAndThePoster()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
 		var fixture = await CreateManagerAsync(view => view.MetadataArtworkSource = MediaSource.FromResource(WinMediaAssets.ArtworkRelativePath));
 
+		// Act
 		await UpdateMetadataAsync(fixture);
 
+		// Assert
 		await AssertThumbnailIsAsync(fixture, WinMediaAssets.ReadArtworkBytes());
 		await AssertPosterIsTheDecodedArtworkAsync(fixture);
 	}
@@ -419,29 +500,69 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[Theory]
 	[InlineData("a missing file")]
 	[InlineData("a missing resource")]
-	public async Task UpdateMetadataWithAMissingArtworkSourceHasNoThumbnailAndKeepsTheEmptyPosterWithoutThrowing(string missing)
+	[InlineData("a download with headers that the server refuses")]
+	public async Task UpdateMetadataWithAMissingArtworkSourceWarnsOnceAndHasNoArtwork(string missing)
 	{
-		SetupWindowsBuilder();
+		// Arrange
+		var loggerFactory = new WinMediaLoggerFactory();
+		SetupWindowsBuilder(loggerFactory);
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
+		await using var server = WinMediaAssets.StartArtworkServer();
 		var missingFile = Path.Combine(FileSystem.CacheDirectory, $"missing_{Guid.NewGuid():N}.png");
 		var fixture = await CreateManagerAsync(view => view.MetadataArtworkSource = missing switch
 		{
 			"a missing file" => MediaSource.FromFile(missingFile),
 			"a missing resource" => MediaSource.FromResource("mediaplayer/missing.png"),
+			"a download with headers that the server refuses" => CreateArtworkWithHeaders(server.UriFor("missing.png?token=SECRET")),
 			_ => throw new ArgumentOutOfRangeException(nameof(missing), missing, null),
 		});
 
+		// Act
 		var exception = await Record.ExceptionAsync(() => UpdateMetadataAsync(fixture));
 
+		// Assert
 		Assert.Null(exception);
 		await AssertNoArtworkAsync(fixture);
 		await InvokeOnMainThreadAsync(() => Assert.True(fixture.Player!.SystemMediaTransportControls.IsEnabled, "An artwork source counts as metadata, loaded or not."));
+		var warning = Assert.Single(GetArtworkWarnings(loggerFactory));
+		Assert.DoesNotContain("SECRET", $"{warning.Message} {warning.Exception}", StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("a Uri source without a Uri")]
+	[InlineData("a File source with an empty path")]
+	[InlineData("a Resource source with an empty path")]
+	[InlineData("a Stream source without a stream")]
+	public async Task UpdateMetadataWithAnEmptyArtworkSourceWarnsNothingAndLeavesTheControlsOff(string emptySource)
+	{
+		// Arrange
+		var loggerFactory = new WinMediaLoggerFactory();
+		SetupWindowsBuilder(loggerFactory);
+		await RequireMediaPlayerAsync();
+		await RequireDisplayUpdaterAsync();
+		var fixture = await CreateManagerAsync(view => view.MetadataArtworkSource = emptySource switch
+		{
+			"a Uri source without a Uri" => new UriMediaSource(),
+			"a File source with an empty path" => new FileMediaSource { Path = string.Empty },
+			"a Resource source with an empty path" => new ResourceMediaSource { Path = string.Empty },
+			"a Stream source without a stream" => new StreamMediaSource(),
+			_ => throw new ArgumentOutOfRangeException(nameof(emptySource), emptySource, null),
+		});
+
+		// Act
+		await UpdateMetadataAsync(fixture);
+
+		// Assert
+		await AssertNoArtworkAsync(fixture);
+		await InvokeOnMainThreadAsync(() => Assert.False(fixture.Player!.SystemMediaTransportControls.IsEnabled));
+		Assert.Empty(GetArtworkWarnings(loggerFactory));
 	}
 
 	[Fact]
 	public async Task UpdateMetadataWithAStreamArtworkSourceSetsTheThumbnailAndThePosterAndKeepsThePositionOfTheStream()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -449,8 +570,10 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		using var stream = new MemoryStream(artwork) { Position = 3 };
 		var fixture = await CreateManagerAsync(view => view.MetadataArtworkSource = MediaSource.FromStream(stream));
 
+		// Act
 		await UpdateMetadataAsync(fixture);
 
+		// Assert
 		await AssertThumbnailIsAsync(fixture, artwork);
 		await AssertPosterIsTheDecodedArtworkAsync(fixture);
 		Assert.Equal(3, stream.Position);
@@ -460,6 +583,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task UpdateMetadataLeavesOutAnArtworkSourceWithTheStreamOfTheSource()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -467,8 +591,10 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		var fixture = await CreateManagerAsync(view => view.MetadataArtworkSource = MediaSource.FromStream(stream));
 		await InvokeOnMainThreadAsync(() => fixture.View.Source = MediaSource.FromStream(stream));
 
+		// Act
 		var exception = await Record.ExceptionAsync(() => UpdateMetadataAsync(fixture));
 
+		// Assert
 		Assert.Null(exception);
 		await InvokeOnMainThreadAsync(() => Assert.Null(fixture.Player!.SystemMediaTransportControls.DisplayUpdater.Thumbnail));
 	}
@@ -477,6 +603,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task UpdateMetadataDownloadsAUriArtworkSourceWithItsHttpHeaders()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -485,8 +612,10 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		artworkSource.HttpHeaders["X-Artwork-Token"] = "7";
 		var fixture = await CreateManagerAsync(view => view.MetadataArtworkSource = artworkSource);
 
+		// Act
 		await UpdateMetadataAsync(fixture);
 
+		// Assert
 		await AssertThumbnailIsAsync(fixture, WinMediaAssets.ReadArtworkBytes());
 		await AssertPosterIsTheDecodedArtworkAsync(fixture);
 		Assert.NotEmpty(server.Requests);
@@ -496,6 +625,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task UpdateMetadataArtworkReplacesTheThumbnailAndThePosterOfTheOpenedMedia()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -509,12 +639,14 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		await UpdateMetadataAsync(fixture);
 		await AssertThumbnailIsAsync(fixture, WinMediaAssets.ReadArtworkBytes());
 
+		// Act
 		await InvokeOnMainThreadAsync(async () =>
 		{
 			fixture.View.MetadataArtworkSource = MediaSource.FromStream(new MemoryStream(newArtwork));
 			await fixture.Manager.UpdateMetadataArtwork();
 		});
 
+		// Assert
 		await AssertThumbnailIsAsync(fixture, newArtwork);
 		await AssertPosterIsTheDecodedArtworkAsync(fixture);
 		await InvokeOnMainThreadAsync(() => Assert.Equal(title, fixture.Player!.SystemMediaTransportControls.DisplayUpdater.MusicProperties.Title));
@@ -523,6 +655,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task UpdateMetadataArtworkWithoutArtworkClearsTheThumbnailAndThePosterOfTheOpenedMedia()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -535,12 +668,14 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		await UpdateMetadataAsync(fixture);
 		await AssertPosterIsTheDecodedArtworkAsync(fixture);
 
+		// Act
 		await InvokeOnMainThreadAsync(async () =>
 		{
 			fixture.View.MetadataArtworkSource = null;
 			await fixture.Manager.UpdateMetadataArtwork();
 		});
 
+		// Assert
 		await InvokeOnMainThreadAsync(() => Assert.Null(fixture.Player!.SystemMediaTransportControls.DisplayUpdater.Thumbnail));
 		await WaitUntilOnUiAsync(() => fixture.Element!.PosterSource is BitmapImage { PixelWidth: 0, UriSource: null }, "The poster kept the artwork that was cleared.");
 	}
@@ -549,13 +684,16 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task UpdateMetadataArtworkBeforeTheMediaOpensDoesNothing()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		var path = CopyArtworkToCacheFolder();
 		var fixture = await CreateManagerAsync(view => view.MetadataArtworkSource = MediaSource.FromFile(path));
 
+		// Act
 		await InvokeOnMainThreadAsync(async () => await fixture.Manager.UpdateMetadataArtwork());
 
+		// Assert
 		Assert.Null(WinMediaReflection.GetField<object?>(fixture.Manager, "metadata"));
 		await InvokeOnMainThreadAsync(() => Assert.Null(fixture.Element!.PosterSource));
 	}
@@ -564,6 +702,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task ArtworkSourceReplacesMetadataArtworkUrl()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -575,8 +714,10 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			view.MetadataArtworkSource = MediaSource.FromFile(path);
 		});
 
+		// Act
 		await UpdateMetadataAsync(fixture);
 
+		// Assert
 		await AssertThumbnailIsAsync(fixture, WinMediaAssets.ReadArtworkBytes());
 		await AssertPosterIsTheDecodedArtworkAsync(fixture);
 		await InvokeOnMainThreadAsync(() => Assert.Null(((BitmapImage)fixture.Element!.PosterSource).UriSource));
@@ -589,6 +730,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[InlineData("a MetadataArtworkSource")]
 	public async Task MediaWithoutArtworkAfterMediaWithArtworkClearsTheThumbnail(string firstArtwork)
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -612,6 +754,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		await UpdateMetadataAsync(fixture);
 		await InvokeOnMainThreadAsync(() => Assert.NotNull(fixture.Player!.SystemMediaTransportControls.DisplayUpdater.Thumbnail));
 
+		// Act
 		await InvokeOnMainThreadAsync(() =>
 		{
 			fixture.View.MetadataArtworkUrl = string.Empty;
@@ -619,6 +762,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		});
 		await UpdateMetadataAsync(fixture);
 
+		// Assert
 		await InvokeOnMainThreadAsync(() =>
 		{
 			var updater = fixture.Player!.SystemMediaTransportControls.DisplayUpdater;
@@ -627,31 +771,256 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		});
 	}
 
-	// A newer source update (or Dispose) changes sourceUpdateVersion while the artwork loads: the artwork of the superseded update must not be
-	// applied. The superseded update is started with the version before the current one, so that nothing depends on the timing of the load.
 	[Fact]
-	public async Task ArtworkThatLoadsWhileANewerSourceStartsIsNotApplied()
+	public async Task AnArtworkReplacedWhileItDownloadsIsNotApplied()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
+		var downloadReleaseSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		await using var server = StartServerThatHoldsDownloadsWithHeaders(downloadReleaseSource.Task);
+		var fixture = await CreateManagerAsync(view => view.MetadataArtworkSource = CreateArtworkWithHeaders(ArtworkUri(server)));
+		object? replacementPoster = null;
+
+		// Act
+		var updateTask = UpdateMetadataAsync(fixture);
+		try
+		{
+			await WaitForDownloadAsync(server);
+
+			// Assert
+			await InvokeOnMainThreadAsync(() => Assert.True(fixture.Player!.SystemMediaTransportControls.IsEnabled, "Media with artwork alone has its controls while the artwork downloads."));
+
+			// Act
+			// Artwork from an http URI without headers is applied at once, so the replaced download ends after it
+			await ChangeArtworkAsync(fixture, MediaSource.FromUri(server.UriFor(replacementArtworkServerPath)));
+			replacementPoster = await InvokeOnMainThreadAsync(() => fixture.Element!.PosterSource);
+		}
+		finally
+		{
+			downloadReleaseSource.TrySetResult();
+			await updateTask;
+		}
+
+		// Assert
+		await AssertThumbnailIsAsync(fixture, ReadReplacementArtworkBytes());
+		await InvokeOnMainThreadAsync(() => Assert.Same(replacementPoster, fixture.Element!.PosterSource));
+	}
+
+	[Fact]
+	public async Task ArtworkThatDownloadsWhileANewerSourceStartsIsNotApplied()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		await RequireDisplayUpdaterAsync();
+		var downloadReleaseSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		await using var server = StartServerThatHoldsDownloadsWithHeaders(downloadReleaseSource.Task);
+		var fixture = await CreateManagerAsync(view =>
+		{
+			view.MetadataTitle = title;
+			view.MetadataArtworkSource = CreateArtworkWithHeaders(ArtworkUri(server));
+		});
+		var updateTask = UpdateMetadataAsync(fixture);
+		try
+		{
+			await WaitForDownloadAsync(server);
+
+			// Act
+			// Without the cancellation of UpdateSource, as when MediaOpened starts its update just after it: only the source version tells then
+			await InvokeOnMainThreadAsync(async () => await fixture.Manager.CallPlatformUpdateSource());
+		}
+		finally
+		{
+			downloadReleaseSource.TrySetResult();
+			await updateTask;
+		}
+
+		// Assert
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Null(fixture.Player!.SystemMediaTransportControls.DisplayUpdater.Thumbnail);
+			var poster = Assert.IsType<BitmapImage>(fixture.Element!.PosterSource);
+			Assert.Equal(0, poster.PixelWidth);
+		});
+	}
+
+	// The artwork can take long to load, and the media must not look like the previous one meanwhile
+	[Fact]
+	public async Task NewMediaShowsItsTitleWithoutThePreviousThumbnailWhileItsArtworkDownloads()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		await RequireDisplayUpdaterAsync();
+		var downloadReleaseSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		await using var server = StartServerThatHoldsDownloadsWithHeaders(downloadReleaseSource.Task);
 		var path = CopyArtworkToCacheFolder();
 		var fixture = await CreateManagerAsync(view =>
 		{
 			view.MetadataTitle = title;
 			view.MetadataArtworkSource = MediaSource.FromFile(path);
 		});
-		var supersededVersion = WinMediaReflection.GetField<int>(fixture.Manager, "sourceUpdateVersion") - 1;
+		await UpdateMetadataAsync(fixture);
+		await InvokeOnMainThreadAsync(() =>
+		{
+			fixture.View.MetadataTitle = "Another Title";
+			fixture.View.MetadataArtworkSource = CreateArtworkWithHeaders(server.UriFor(replacementArtworkServerPath));
+		});
 
-		await InvokeOnMainThreadAsync(async () => await (ValueTask)WinMediaReflection.Invoke(fixture.Manager, "UpdateMetadataForSourceUpdate", supersededVersion, CancellationToken.None)!);
+		// Act
+		var updateTask = UpdateMetadataAsync(fixture);
+		try
+		{
+			await WaitForDownloadAsync(server);
 
-		await AssertNoArtworkAsync(fixture);
-		Assert.Null(WinMediaReflection.GetField<object?>(fixture.Manager, "metadata"));
+			// Assert
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var updater = fixture.Player!.SystemMediaTransportControls.DisplayUpdater;
+				Assert.Equal("Another Title", updater.MusicProperties.Title);
+				Assert.Null(updater.Thumbnail);
+			});
+		}
+		finally
+		{
+			downloadReleaseSource.TrySetResult();
+			await updateTask;
+		}
+
+		// Assert
+		await AssertThumbnailIsAsync(fixture, ReadReplacementArtworkBytes());
+	}
+
+	[Fact]
+	public async Task ArtworkThatIsNotAnImageEmptiesThePosterAndWarns()
+	{
+		// Arrange
+		var loggerFactory = new WinMediaLoggerFactory();
+		SetupWindowsBuilder(loggerFactory);
+		await RequireMediaPlayerAsync();
+		await RequireDisplayUpdaterAsync();
+		var path = CopyArtworkToCacheFolder();
+		var fixture = await CreateManagerAsync(view => view.MetadataArtworkSource = MediaSource.FromFile(path));
+		await UpdateMetadataAsync(fixture);
+		await AssertPosterIsTheDecodedArtworkAsync(fixture);
+
+		// Act
+		await ChangeArtworkAsync(fixture, MediaSource.FromStream(new MemoryStream("not an image"u8.ToArray())));
+
+		// Assert
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var poster = Assert.IsType<BitmapImage>(fixture.Element!.PosterSource);
+			Assert.Equal(0, poster.PixelWidth);
+		});
+		var warning = Assert.Single(GetArtworkWarnings(loggerFactory));
+		Assert.StartsWith("Unable to set the poster", warning.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task DisposingWhileTheArtworkDownloadsEndsTheDownloadWithoutAWarning()
+	{
+		// Arrange
+		var loggerFactory = new WinMediaLoggerFactory();
+		SetupWindowsBuilder(loggerFactory);
+		await RequireMediaPlayerAsync();
+		var downloadReleaseSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		await using var server = StartServerThatHoldsDownloadsWithHeaders(downloadReleaseSource.Task);
+		var fixture = await CreateManagerAsync(view => view.MetadataArtworkSource = CreateArtworkWithHeaders(ArtworkUri(server)));
+		var updateTask = UpdateMetadataAsync(fixture);
+		try
+		{
+			await WaitForDownloadAsync(server);
+
+			// Act
+			await InvokeOnMainThreadAsync(() => fixture.Manager.Dispose());
+
+			// Assert
+			await updateTask.WaitAsync(TimeSpan.FromSeconds(15));
+			Assert.Empty(GetArtworkWarnings(loggerFactory));
+		}
+		finally
+		{
+			downloadReleaseSource.TrySetResult();
+			await updateTask;
+		}
+	}
+
+	[Fact]
+	public async Task ChangingTheArtworkSourceOfTheElementUpdatesTheSystemMediaControls()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireDecoderAsync();
+		await RequireDisplayUpdaterAsync();
+		var path = CopyArtworkToCacheFolder();
+		var view = NewMediaElement(view => view.MetadataTitle = title);
+		var player = await GetPlayerAsync(await ConnectAsync(view));
+		await OpenAsync(view, MediaSource.FromFile(WinMediaAssets.VideoPath));
+		await WaitUntilOnUiAsync(() => player.SystemMediaTransportControls.DisplayUpdater is { Type: MediaPlaybackType.Music, MusicProperties.Title: title }, "The opened media never published its title.");
+
+		// Act
+		await InvokeOnMainThreadAsync(() =>
+		{
+			view.MetadataArtworkSource = MediaSource.FromFile(path);
+		});
+
+		// Assert
+		await WaitUntilOnUiAsync(() => player.SystemMediaTransportControls.DisplayUpdater.Thumbnail is not null, "The system media controls never got the new artwork.");
+		await AssertThumbnailIsAsync(player, WinMediaAssets.ReadArtworkBytes());
+	}
+
+	// The stream gives its image only once: the media it was set for, and the next media with the same artwork source, must both show it
+	[Fact]
+	public async Task AStreamThatCannotSeekIsTheArtworkOfTheMediaItWasSetForAndOfTheNextOne()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireDecoderAsync();
+		await RequireDisplayUpdaterAsync();
+		using var stream = new WinMediaNonSeekableStream(WinMediaAssets.ReadArtworkBytes());
+		var view = NewMediaElement(view => view.MetadataTitle = title);
+		var player = await GetPlayerAsync(await ConnectAsync(view));
+		await OpenAsync(view, MediaSource.FromFile(WinMediaAssets.VideoPath));
+		await WaitUntilOnUiAsync(() => player.SystemMediaTransportControls.DisplayUpdater is { Type: MediaPlaybackType.Music, MusicProperties.Title: title }, "The opened media never published its title.");
+
+		// Act
+		await InvokeOnMainThreadAsync(() =>
+		{
+			view.MetadataTitle = "Second Title";
+			view.MetadataArtworkSource = MediaSource.FromStream(stream);
+			view.Source = MediaSource.FromFile(WinMediaAssets.VideoPath);
+		});
+
+		// Assert
+		await WaitForArtworkOfAsync("Second Title");
+		await AssertThumbnailIsAsync(player, WinMediaAssets.ReadArtworkBytes());
+
+		// Act
+		await InvokeOnMainThreadAsync(() =>
+		{
+			view.MetadataTitle = "Third Title";
+			view.Source = MediaSource.FromFile(WinMediaAssets.VideoPath);
+		});
+
+		// Assert
+		await WaitForArtworkOfAsync("Third Title");
+		await AssertThumbnailIsAsync(player, WinMediaAssets.ReadArtworkBytes());
+
+		// New media publishes its title before its artwork, without the thumbnail of the previous media
+		Task WaitForArtworkOfAsync(string mediaTitle) => WaitUntilOnUiAsync(() =>
+		{
+			var updater = player.SystemMediaTransportControls.DisplayUpdater;
+			return updater.MusicProperties.Title == mediaTitle && updater.Thumbnail is not null;
+		}, $"The system media controls never showed artwork for \"{mediaTitle}\".");
 	}
 
 	[Fact]
 	public async Task UpdateMetadataWithAnArtworkSourceAfterDisposeDoesNothing()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		var path = CopyArtworkToCacheFolder();
@@ -662,8 +1031,10 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		});
 		await InvokeOnMainThreadAsync(() => fixture.Manager.Dispose());
 
+		// Act
 		var exception = await Record.ExceptionAsync(() => UpdateMetadataAsync(fixture));
 
+		// Assert
 		Assert.Null(exception);
 		Assert.Null(WinMediaReflection.GetField<object?>(fixture.Manager, "metadata"));
 		await InvokeOnMainThreadAsync(() => Assert.Null(fixture.Element!.PosterSource));
@@ -674,8 +1045,11 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[InlineData("a path")]
 	[InlineData("a path with forward slashes")]
 	[InlineData("a file URI")]
+	[InlineData("a path with a parent folder segment")]
+	[InlineData("a path with a doubled separator")]
 	public async Task UpdateMetadataWithAMetadataArtworkUrlFilePathSetsTheThumbnailAndThePoster(string form)
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -685,12 +1059,16 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			"a path" => path,
 			"a path with forward slashes" => path.Replace('\\', '/'),
 			"a file URI" => new Uri(path).AbsoluteUri,
+			"a path with a parent folder segment" => Path.Combine(Path.GetDirectoryName(path)!, "..", Path.GetFileName(Path.GetDirectoryName(path)!), Path.GetFileName(path)),
+			"a path with a doubled separator" => Path.GetDirectoryName(path) + @"\\" + Path.GetFileName(path),
 			_ => throw new ArgumentOutOfRangeException(nameof(form), form, null),
 		};
 		var fixture = await CreateManagerAsync(view => view.MetadataArtworkUrl = artworkUrl);
 
+		// Act
 		await UpdateMetadataAsync(fixture);
 
+		// Assert
 		await AssertThumbnailIsAsync(fixture, WinMediaAssets.ReadArtworkBytes());
 		await AssertPosterIsTheDecodedArtworkAsync(fixture);
 	}
@@ -701,6 +1079,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[InlineData("a file URI")]
 	public async Task UpdateMetadataWithAWhitespacePaddedMetadataArtworkUrlFileKeepsThe17Poster(string form)
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -713,8 +1092,10 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		};
 		var fixture = await CreateManagerAsync(view => view.MetadataArtworkUrl = artworkUrl);
 
+		// Act
 		await UpdateMetadataAsync(fixture);
 
+		// Assert
 		await AssertPosterIsTheDecodedArtworkAsync(fixture);
 	}
 
@@ -723,13 +1104,16 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[InlineData(@"mediaplayer\artwork.png")]
 	public async Task UpdateMetadataWithARelativeMetadataArtworkUrlLoadsTheAppPackageFile(string artworkUrl)
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
 		var fixture = await CreateManagerAsync(view => view.MetadataArtworkUrl = artworkUrl);
 
+		// Act
 		await UpdateMetadataAsync(fixture);
 
+		// Assert
 		await AssertThumbnailIsAsync(fixture, WinMediaAssets.ReadArtworkBytes());
 		await AssertPosterIsTheDecodedArtworkAsync(fixture);
 	}
@@ -741,6 +1125,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[InlineData("resource", "/mediaplayer/artwork.png")]
 	public async Task UpdateMetadataWithAnArtworkPathThatStartsWithASeparatorLoadsTheAppPackageFile(string kind, string artworkPath)
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -756,8 +1141,10 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			}
 		});
 
+		// Act
 		await UpdateMetadataAsync(fixture);
 
+		// Assert
 		await AssertThumbnailIsAsync(fixture, WinMediaAssets.ReadArtworkBytes());
 		await AssertPosterIsTheDecodedArtworkAsync(fixture);
 	}
@@ -765,14 +1152,17 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task UpdateMetadataWithAnMsAppxMetadataArtworkUrlKeepsThe17ThumbnailAndPoster()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
 		var artworkUri = new Uri($"ms-appx:///{WinMediaAssets.ArtworkRelativePath}");
 		var fixture = await CreateManagerAsync(view => view.MetadataArtworkUrl = artworkUri.AbsoluteUri);
 
+		// Act
 		await UpdateMetadataAsync(fixture);
 
+		// Assert
 		await InvokeOnMainThreadAsync(() =>
 		{
 			Assert.NotNull(fixture.Player!.SystemMediaTransportControls.DisplayUpdater.Thumbnail);
@@ -788,6 +1178,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[InlineData("a data URI in MetadataArtworkSource")]
 	public async Task UpdateMetadataWithAnArtworkOfAnotherSchemeSetsOnlyThePoster(string form)
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -812,8 +1203,10 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		});
 		var expectedUri = form.StartsWith("an ftp", StringComparison.Ordinal) ? ftpUri : dataUri;
 
+		// Act
 		var exception = await Record.ExceptionAsync(() => UpdateMetadataAsync(fixture));
 
+		// Assert
 		Assert.Null(exception);
 		await InvokeOnMainThreadAsync(() =>
 		{
@@ -831,6 +1224,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[InlineData("a missing app package path")]
 	public async Task UpdateMetadataWithAMissingMetadataArtworkUrlFileHasNoThumbnailWithoutThrowing(string form)
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -842,15 +1236,38 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		};
 		var fixture = await CreateManagerAsync(view => view.MetadataArtworkUrl = artworkUrl);
 
+		// Act
 		var exception = await Record.ExceptionAsync(() => UpdateMetadataAsync(fixture));
 
+		// Assert
 		Assert.Null(exception);
 		await AssertNoArtworkAsync(fixture);
 	}
 
 	[Fact]
+	public async Task UpdateMetadataWithAMetadataArtworkUrlThatIsNeitherAUrlNorAPathWarnsOnceWithoutTheString()
+	{
+		// Arrange
+		var loggerFactory = new WinMediaLoggerFactory();
+		SetupWindowsBuilder(loggerFactory);
+		await RequireMediaPlayerAsync();
+		await RequireDisplayUpdaterAsync();
+		var fixture = await CreateManagerAsync(view => view.MetadataArtworkUrl = "https://my host/cover.png?token=SECRET");
+
+		// Act
+		var exception = await Record.ExceptionAsync(() => UpdateMetadataAsync(fixture));
+
+		// Assert
+		Assert.Null(exception);
+		await AssertNoArtworkAsync(fixture);
+		var warning = Assert.Single(GetArtworkWarnings(loggerFactory));
+		Assert.DoesNotContain("SECRET", $"{warning.Message} {warning.Exception}", StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public async Task ClearingTheArtworkSourceFallsBackToMetadataArtworkUrl()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -863,8 +1280,10 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			view.MetadataArtworkSource = null;
 		});
 
+		// Act
 		await UpdateMetadataAsync(fixture);
 
+		// Assert
 		await AssertThumbnailIsTheArtworkAsync(fixture, server);
 	}
 
@@ -872,20 +1291,24 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task SetMetadataWithAnArtworkSourceUsesThatSourceForTheThumbnail()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
 		await using var server = WinMediaAssets.StartArtworkServer();
 		var fixture = await CreateManagerAsync();
 
+		// Act
 		await InvokeOnMainThreadAsync(() => CreateMetadata(fixture).SetMetadata(fixture.View, MediaSource.FromUri(ArtworkUri(server)), loadedThumbnail: null));
 
+		// Assert
 		await AssertThumbnailIsTheArtworkAsync(fixture, server);
 	}
 
 	[Fact]
 	public async Task OpeningMediaPublishesTheMetadata()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireDecoderAsync();
 		await RequireDisplayUpdaterAsync();
@@ -895,8 +1318,10 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			view.MetadataArtist = artist;
 		});
 
+		// Act
 		await OpenAsync(fixture.View, MediaSource.FromFile(WinMediaAssets.VideoPath), fixture.Manager);
 
+		// Assert
 		// OnMediaElementMediaOpened awaits UpdateMetadataOfTheOpenedSource after raising MediaOpened.
 		await WaitUntilAsync(() => WinMediaReflection.GetField<object?>(fixture.Manager, "metadata") is not null, "MediaOpened never created the Metadata helper.");
 		Assert.Equal(MediaPlaybackType.Music, fixture.Player!.SystemMediaTransportControls.DisplayUpdater.Type);
@@ -1023,6 +1448,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[InlineData(false)]
 	public async Task OpeningMediaSwitchesTheSystemMediaControlsOnOnlyForMediaWithMetadata(bool hasMetadata)
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireDecoderAsync();
 		await RequireDisplayUpdaterAsync();
@@ -1035,8 +1461,10 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			}
 		});
 
+		// Act
 		await OpenAsync(fixture.View, MediaSource.FromFile(WinMediaAssets.VideoPath), fixture.Manager);
 
+		// Assert
 		// SetMetadata runs on the thread that raised MediaOpened, and sets the display type after the state of the controls.
 		var controls = fixture.Player!.SystemMediaTransportControls;
 		await WaitUntilAsync(() => controls.DisplayUpdater.Type is MediaPlaybackType.Music, "MediaOpened never published the metadata.");
@@ -1050,6 +1478,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[InlineData(nameof(MediaElement.MetadataArtworkSource))]
 	public async Task SetMetadataWithMetadataSwitchesTheSystemMediaControlsOn(string metadata)
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await using var server = WinMediaAssets.StartArtworkServer();
@@ -1074,12 +1503,13 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			}
 		});
 
+		// Act & Assert
 		await InvokeOnMainThreadAsync(() =>
 		{
 			var controls = fixture.Player!.SystemMediaTransportControls;
 			Assert.False(controls.IsEnabled);
 
-			CreateMetadata(fixture).SetMetadata(fixture.View);
+			PublishMetadata(fixture);
 
 			Assert.True(controls.IsEnabled);
 		});
@@ -1090,6 +1520,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[InlineData("   ")]
 	public async Task SetMetadataWithoutMetadataSwitchesTheSystemMediaControlsOff(string blank)
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		var fixture = await CreateManagerAsync(view =>
@@ -1104,8 +1535,10 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			var controls = fixture.Player!.SystemMediaTransportControls;
 			controls.IsEnabled = true;
 
-			CreateMetadata(fixture).SetMetadata(fixture.View);
+			// Act
+			PublishMetadata(fixture);
 
+			// Assert
 			Assert.False(controls.IsEnabled);
 		});
 	}
