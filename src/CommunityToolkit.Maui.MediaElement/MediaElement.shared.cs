@@ -232,7 +232,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	public int MediaWidth => (int)GetValue(MediaWidthProperty);
 
 	/// <summary>
-	/// Gets the current <see cref="Position"/> of the media playback.
+	/// Gets the current position of the media, as a time from its start.
 	/// </summary>
 	/// <remarks>
 	/// <see cref="PositionChanged"/> reports each change, and says how often to expect one.
