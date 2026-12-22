@@ -1328,11 +1328,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		if (isPreviousSourceCleared)
 		{
 			await OpenAsync(fixture.View, MediaSource.FromFile(clip), fixture.Manager);
-			await InvokeOnMainThreadAsync(async () =>
-			{
-				fixture.View.Source = null;
-				await fixture.Manager.UpdateSource();
-			});
+			await SetSourceAsync(fixture.View, null, fixture.Manager);
 		}
 
 		// Act
