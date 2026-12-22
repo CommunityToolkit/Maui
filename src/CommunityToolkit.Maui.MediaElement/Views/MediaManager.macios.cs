@@ -302,6 +302,7 @@ public partial class MediaManager : IDisposable
 			PlayerItem = null;
 		}
 
+		metaData.ForgetResolvedArtwork();
 		metaData.SetMetadata(PlayerItem, MediaElement);
 		DestroyPlayerItemStatusObserver();
 
@@ -843,7 +844,7 @@ public partial class MediaManager : IDisposable
 				return;
 			}
 
-			var image = await Task.Run(() => metadata.LoadImage(artwork), token);
+			var image = await Task.Run(() => metadata.LoadImage(artwork, token), token);
 
 			// A newer source or artwork has replaced this update while the image loaded: showing it would bring back the previous artwork
 			if (token.IsCancellationRequested || !ReferenceEquals(PlayerItem, playerItem) || PlayerViewController?.ContentOverlayView is not UIView overlay)
@@ -900,7 +901,7 @@ public partial class MediaManager : IDisposable
 			return ValueTask.CompletedTask;
 		}
 
-		metaData.SetMetadata(playerItem, MediaElement);
+		metaData.SetMetadataOfChangedArtwork(playerItem, MediaElement);
 
 		// The poster keeps the previous artwork until the new image has loaded: awaiting UpdateMetadataArtwork waits for it
 		return showsArtworkPoster ? new ValueTask(SetPoster(playerItem)) : ValueTask.CompletedTask;

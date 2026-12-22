@@ -338,6 +338,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task ReplacingTheSourceFromMediaOpenedLeavesNoPosterOfTheReplacedItem()
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		mediaElement.MetadataArtworkUrl = BundleFileUrl("poster", "png");
@@ -349,11 +350,13 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			mediaElement.MediaOpened += OnMediaOpened;
 
+			// Act
 			mediaElement.Source = ResourceSource(AudioResource);
 			await manager.TakeSourceUpdates();
 			await WaitAsync(opened.Task, "MediaOpened was not raised.");
 			await DrainMainQueueAsync();
 
+			// Assert
 			Assert.Null(manager.NativePlayerItem);
 			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 			Assert.DoesNotContain(Logs.Entries, entry => entry.Level is LogLevel.Error);
@@ -370,6 +373,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task VideoTrackLoadFailureIsLoggedAndTheMediaStillOpensWithThePresentationSizeAndWithoutPoster()
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		mediaElement.MetadataArtworkUrl = BundleFileUrl("poster", "png");
@@ -385,11 +389,15 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			var item = new AppleFakeAVPlayerItem(asset) { StatusOverride = AVPlayerItemStatus.ReadyToPlay, PresentationSizeOverride = new CoreGraphics.CGSize(320, 180) };
 			var error = ItemError("The tracks cannot be loaded.");
 
+			// Act
 			var opening = manager.RunItemStatusHandler(item, CancellationToken.None);
+			// Assert
 			Assert.Equal(1, asset.TrackLoads);
+			// Act
 			asset.FailTrackLoad(error);
 			await opening;
 
+			// Assert
 			Assert.Equal(1, events.Opened);
 			Assert.Empty(events.Failures);
 			AotSafeAssert.Equal((320, 180), (mediaElement.MediaWidth, mediaElement.MediaHeight));
@@ -404,6 +412,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task ReadyItemWithoutTracksIsReportedAsFailedWithoutAPoster()
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		mediaElement.MetadataArtworkUrl = BundleFileUrl("poster", "png");
@@ -417,8 +426,10 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			// iOS 16.4 can make such an item ReadyToPlay, though there is nothing to play.
 			var item = new AppleFakeAVPlayerItem(AVAsset.FromUrl(NSUrl.FromFilename(BundlePath("trackless", "mp4")))) { StatusOverride = AVPlayerItemStatus.ReadyToPlay };
 
+			// Act
 			await manager.RunItemStatusHandler(item, CancellationToken.None);
 
+			// Assert
 			Assert.Empty(item.Asset.Tracks);
 			Assert.Equal(0, events.Opened);
 			Assert.Equal(noTracksToPlayMessage, Assert.Single(events.Failures));
