@@ -20,17 +20,8 @@ namespace CommunityToolkit.Maui.DeviceTests;
 	SupportsPictureInPicture = true,
 	TaskAffinity = "com.communitytoolkit.maui.devicetests.pictureinpicture",
 	ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize)]
-public sealed class PictureInPictureHostActivity : AppCompatActivity
+public sealed class PictureInPictureHostActivity : PictureInPictureTestActivity
 {
-	const string launchIdExtra = "com.communitytoolkit.maui.devicetests.mediaelement.PictureInPictureLaunchId";
-
-	static readonly Dictionary<string, TaskCompletionSource<PictureInPictureHostActivity>> launches = [];
-
-	readonly TaskCompletionSource destroyedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-	AppCompatActivity? runnerActivity;
-	bool isLaunchCompleted;
-
 	public PictureInPictureHostActivity()
 	{
 	}
@@ -40,24 +31,75 @@ public sealed class PictureInPictureHostActivity : AppCompatActivity
 	{
 	}
 
+	/// <summary>Starts the activity in a task in front of <paramref name="runnerActivity"/>'s and waits until it is resumed. Call on the UI thread.</summary>
+	public static Task<PictureInPictureHostActivity> StartAsync(AppCompatActivity runnerActivity, int timeout) =>
+		StartInOwnTaskAsync<PictureInPictureHostActivity>(runnerActivity, timeout);
+}
+
+// An app that declares SupportsPictureInPicture and forgets the ConfigurationChanges that keep Android from restarting the activity
+[Activity(
+	Name = "com.communitytoolkit.maui.devicetests.mediaelement.PictureInPictureHostActivityWithoutConfigurationChanges",
+	Exported = false,
+	Theme = "@style/Maui.MainTheme.NoActionBar",
+	SupportsPictureInPicture = true,
+	TaskAffinity = "com.communitytoolkit.maui.devicetests.pictureinpicture")]
+public sealed class PictureInPictureHostActivityWithoutConfigurationChanges : PictureInPictureTestActivity
+{
+	public PictureInPictureHostActivityWithoutConfigurationChanges()
+	{
+	}
+
+	public PictureInPictureHostActivityWithoutConfigurationChanges(IntPtr handle, JniHandleOwnership transfer)
+		: base(handle, transfer)
+	{
+	}
+
+	/// <summary>Starts the activity in a task in front of <paramref name="runnerActivity"/>'s and waits until it is resumed. Call on the UI thread.</summary>
+	public static Task<PictureInPictureHostActivityWithoutConfigurationChanges> StartAsync(AppCompatActivity runnerActivity, int timeout) =>
+		StartInOwnTaskAsync<PictureInPictureHostActivityWithoutConfigurationChanges>(runnerActivity, timeout);
+}
+
+public abstract class PictureInPictureTestActivity : AppCompatActivity
+{
+	const string launchIdExtra = "com.communitytoolkit.maui.devicetests.mediaelement.PictureInPictureLaunchId";
+
+	static readonly Dictionary<string, TaskCompletionSource<PictureInPictureTestActivity>> launches = [];
+
+	readonly TaskCompletionSource destroyedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+	AppCompatActivity? runnerActivity;
+	bool isLaunchCompleted;
+
+	protected PictureInPictureTestActivity()
+	{
+	}
+
+	protected PictureInPictureTestActivity(IntPtr handle, JniHandleOwnership transfer)
+		: base(handle, transfer)
+	{
+	}
+
 	public Task DestroyedTask => destroyedSource.Task;
+
+	/// <summary>Runs in OnDestroy, where the window of the activity is still whole.</summary>
+	public Action? HandleDestroy { get; set; }
 
 	/// <summary>The settings the toolkit gave Android, in order. Android has no call that reads them back.</summary>
 	public List<PictureInPictureParams> AppliedPictureInPictureParams { get; } = [];
 
-	/// <summary>Starts the activity in a task in front of <paramref name="runnerActivity"/>'s and waits until it is resumed. Call on the UI thread.</summary>
-	public static async Task<PictureInPictureHostActivity> StartAsync(AppCompatActivity runnerActivity, int timeout)
+	protected static async Task<TActivity> StartInOwnTaskAsync<TActivity>(AppCompatActivity runnerActivity, int timeout)
+		where TActivity : PictureInPictureTestActivity
 	{
 		var launchId = Guid.NewGuid().ToString("N");
-		var resumedSource = new TaskCompletionSource<PictureInPictureHostActivity>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var resumedSource = new TaskCompletionSource<PictureInPictureTestActivity>(TaskCreationOptions.RunContinuationsAsynchronously);
 		launches.Add(launchId, resumedSource);
 
 		// Started from the runner's activity, the new task returns to the runner's when it ends. MultipleTask: with NewTask alone, Android hands the
 		// start to an activity that a start that timed out left behind.
-		runnerActivity.StartActivity(new Intent(runnerActivity, typeof(PictureInPictureHostActivity)).AddFlags(ActivityFlags.NewTask | ActivityFlags.MultipleTask).PutExtra(launchIdExtra, launchId));
+		runnerActivity.StartActivity(new Intent(runnerActivity, typeof(TActivity)).AddFlags(ActivityFlags.NewTask | ActivityFlags.MultipleTask).PutExtra(launchIdExtra, launchId));
 		try
 		{
-			var hostActivity = await resumedSource.Task.WaitAsync(TimeSpan.FromMilliseconds(timeout));
+			var hostActivity = (TActivity)await resumedSource.Task.WaitAsync(TimeSpan.FromMilliseconds(timeout));
 			hostActivity.runnerActivity = runnerActivity;
 			return hostActivity;
 		}
@@ -139,6 +181,7 @@ public sealed class PictureInPictureHostActivity : AppCompatActivity
 
 	protected override void OnDestroy()
 	{
+		HandleDestroy?.Invoke();
 		base.OnDestroy();
 		destroyedSource.TrySetResult();
 	}

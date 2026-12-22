@@ -1559,21 +1559,6 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		Assert.Equal(2, fullScreenStateChanges.Count);
 	}
 
-	// A view that was in a window is collected later than one that never was. On the API 36 emulator the view and its player view were collected
-	// about 1.9 s after their removal, whether or not they had been in full screen, and the shared collection loop gives up before that. The
-	// window listener was collected after about 150 ms. A listener the window still referenced would keep the view alive as long as the window.
-	static async Task AssertCollectedWithinAsync(TimeSpan timeout, params (string Name, WeakReference Reference)[] references)
-	{
-		var stopwatch = Stopwatch.StartNew();
-		while (stopwatch.Elapsed < timeout && references.Any(reference => reference.Reference.IsAlive))
-		{
-			await AssertionExtensions.Collect();
-			await Task.Delay(100);
-		}
-
-		await AssertCollectedAsync(references);
-	}
-
 	static AWindow GetActivityWindow() =>
 		MauiPlatform.CurrentActivity?.Window ?? throw new InvalidOperationException("The runner has no activity window.");
 

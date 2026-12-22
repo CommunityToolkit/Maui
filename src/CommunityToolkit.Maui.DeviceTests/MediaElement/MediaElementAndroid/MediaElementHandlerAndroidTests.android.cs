@@ -224,6 +224,7 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 				[nameof(MediaElementHandler.MapStatusUpdated)] = () => MediaElementHandler.MapStatusUpdated(handler, mediaElement, null),
 				[nameof(MediaElementHandler.MapVolume)] = () => MediaElementHandler.MapVolume(handler, mediaElement),
 				[nameof(MediaElementHandler.MapShouldKeepScreenOn)] = () => MediaElementHandler.MapShouldKeepScreenOn(handler, mediaElement),
+				[nameof(MediaElementHandler.MapShouldAllowPictureInPicture)] = () => MediaElementHandler.MapShouldAllowPictureInPicture(handler, mediaElement),
 				[nameof(MediaElementHandler.MapShouldMute)] = () => MediaElementHandler.MapShouldMute(handler, mediaElement),
 				[nameof(MediaElementHandler.MapPlayRequested)] = () => MediaElementHandler.MapPlayRequested(handler, mediaElement, null),
 				[nameof(MediaElementHandler.MapPauseRequested)] = () => MediaElementHandler.MapPauseRequested(handler, mediaElement, null),
