@@ -16,6 +16,9 @@ sealed class PopoverPresenter : IPopoverPresenter
 	// UIKit draws the arrow, and Apple documents no size for it. The device tests measure it
 	static readonly PopoverArrow arrow = new(13, 0);
 
+	// UIKit centres a popover that may not point in any direction on its source view
+	const UIPopoverArrowDirection noArrowDirection = 0;
+
 	// UIKit resizes an animated popover for a change smaller than this, which is only measurement noise
 	const double minimumPreferredContentSizeChange = 0.5;
 
@@ -123,7 +126,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		// SourceRect stays unset: since iOS 13.2 UIKit then follows the frame of the source view
 		presentationController.SourceView = anchorView;
 		presentationController.PermittedArrowDirections = !layout.HasArrow
-			? (UIPopoverArrowDirection)0
+			? noArrowDirection
 			: options.Placement is PopoverPlacement.Default ? UIPopoverArrowDirection.Any : GetArrowDirection(layout.Side);
 
 		// UIKit itself knows where the keyboard is: between these two sides it opens below, or above when the keyboard covers the room below

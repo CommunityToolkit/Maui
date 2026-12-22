@@ -919,7 +919,7 @@ public class PopoverPlacementCalculatorTests
 	{
 		// Arrange
 		var usableBounds = new Rect(0, 0, 400, 500);
-		var anchorBounds = new Rect(0, 0, 400, 500 - 13 - 42);
+		var anchorBounds = new Rect(0, 0, 400, 500 - 13 - 44);
 		var contentSize = new Size(200, 100);
 
 		// Act
@@ -928,7 +928,7 @@ public class PopoverPlacementCalculatorTests
 		// Assert
 		Assert.True(layout.HasArrow);
 		Assert.Equal(PopoverSide.Bottom, layout.Side);
-		Assert.Equal(42, layout.Bounds.Height, tolerance);
+		Assert.Equal(44, layout.Bounds.Height, tolerance);
 	}
 
 	[Fact]
@@ -947,20 +947,52 @@ public class PopoverPlacementCalculatorTests
 	}
 
 	[Fact]
-	public void CalculateLayout_FullAnchorNearACorner_ClampsTheCoveringBodyInsideTheUsableBounds()
+	public void CalculateLayoutOverTheAnchor_AnchorPartlyOutsideACorner_ClampsTheBodyInsideTheUsableBounds()
 	{
 		// Arrange
 		var usableBounds = new Rect(0, 0, 400, 500);
-		var anchorBounds = new Rect(0, 0, 400, 500);
+		var anchorBounds = new Rect(-50, -50, 80, 80);
 		var contentSize = new Size(300, 400);
 
 		// Act
-		var layout = PopoverPlacementCalculator.CalculateLayoutOverTheAnchor(new Rect(-50, -50, 80, 80), contentSize, usableBounds, PopoverSide.Top);
+		var layout = PopoverPlacementCalculator.CalculateLayoutOverTheAnchor(anchorBounds, contentSize, usableBounds, PopoverSide.Top);
 
 		// Assert
 		Assert.False(layout.HasArrow);
 		Assert.Equal(new Rect(0, 0, 300, 400), layout.Bounds);
-		Assert.True(usableBounds.Contains(PopoverPlacementCalculator.CalculateLayoutOverTheAnchor(anchorBounds, contentSize, usableBounds, PopoverSide.Top).Bounds));
+	}
+
+	[Fact]
+	public void CalculateLayout_AnchorThatFillsTheUsableBoundsWithAnArrowThatUIKitPlaces_CentersABodyWithoutAnArrowOverTheAnchor()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 500);
+		var contentSize = new Size(200, 100);
+		var arrowThatUIKitPlaces = new PopoverArrow(13, 0);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(usableBounds, contentSize, usableBounds, PopoverPlacement.Bottom, false, arrowThatUIKitPlaces, MeasureContentThatNeverWraps(contentSize));
+
+		// Assert
+		Assert.False(layout.HasArrow);
+		Assert.Equal(new Rect(100, 200, 200, 100), layout.Bounds);
+	}
+
+	[Fact]
+	public void CalculateLayout_WrappingContentWithOnlyASliverBesideTheAnchor_CoversTheAnchorWithoutAnArrow()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 500);
+		var anchorBounds = new Rect(0, 0, 380, 500);
+		var contentSize = new Size(200, 100);
+		Func<double, Size> measureTextThatWrapsAtEveryWidth = width => new Size(width, contentSize.Width * contentSize.Height / width);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Trailing, false, presenterArrow, measureTextThatWrapsAtEveryWidth);
+
+		// Assert
+		Assert.False(layout.HasArrow);
+		Assert.Equal(contentSize, layout.Bounds.Size);
 	}
 
 	[Fact]

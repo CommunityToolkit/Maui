@@ -23,6 +23,9 @@ static class PopoverPlacementCalculator
 	// Covers the rounding of a measured size to whole pixels
 	const double measureTolerance = 1;
 
+	// The smallest touch target on iOS: a shorter body can't show one row that a user can tap
+	const double minimumBodyLength = 44;
+
 	static readonly PopoverSide[] sides = [PopoverSide.Top, PopoverSide.Bottom, PopoverSide.Left, PopoverSide.Right];
 
 	// contentSize is measured at the usable width. measureAtWidth is called only when no side has room for that size, at most once for each side beside the anchor
@@ -51,7 +54,7 @@ static class PopoverPlacementCalculator
 
 		foreach (var layout in shrunkLayoutsByPreference)
 		{
-			if (ShowsAllOfTheWrappedContent(layout, contentSize, usableBounds))
+			if (HasMinimumBodyLength(layout, arrow) && ShowsAllOfTheWrappedContent(layout, contentSize, usableBounds))
 			{
 				return layout;
 			}
@@ -131,11 +134,11 @@ static class PopoverPlacementCalculator
 	static bool ShowsAllOfTheWrappedContent(PopoverLayout layout, Size contentSize, Rect usableBounds) =>
 		layout.Bounds.Height > contentSize.Height + measureTolerance && layout.Bounds.Height < usableBounds.Height - measureTolerance;
 
-	// A shorter body can't draw its rounded corners beside the arrow
+	// A body shorter than two arrow offsets also can't draw its rounded corners beside the arrow
 	static bool HasMinimumBodyLength(PopoverLayout layout, PopoverArrow arrow)
 	{
 		var bodyLength = IsVertical(layout.Side) ? layout.Bounds.Height : layout.Bounds.Width;
-		return bodyLength >= 2 * arrow.MinimumOffset;
+		return bodyLength >= Math.Max(minimumBodyLength, 2 * arrow.MinimumOffset);
 	}
 
 	static PopoverLayout CalculateLayoutForContentSize(PopoverSide side, Rect visibleAnchor, Size contentSize, Rect usableBounds, PopoverArrow arrow)
