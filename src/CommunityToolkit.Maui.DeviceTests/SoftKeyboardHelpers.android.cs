@@ -45,7 +45,7 @@ static class SoftKeyboardHelpers
 
 	// A system dialog keeps the window focus until somebody closes it (Android 11 shows "Bluetooth keeps stopping" for 5 minutes), and Android
 	// shows no soft keyboard for a window without the focus.
-	public static async Task EnsureWindowHasFocusAsync(AView view)
+	public static async Task EnsureWindowHasFocusAsync(AView view, int timeout = Timeout)
 	{
 		if (await Wait(() => view.HasWindowFocus, windowFocusGracePeriod, pollInterval))
 		{
@@ -58,7 +58,7 @@ static class SoftKeyboardHelpers
 			RunnerActivity.SendBroadcast(new Intent(closeSystemDialogsAction));
 		}
 
-		Assert.True(await Wait(() => view.HasWindowFocus, Timeout, pollInterval), "Another window (for example a system crash dialog) keeps the window focus, so the soft keyboard can't show.");
+		Assert.True(await Wait(() => view.HasWindowFocus, timeout, pollInterval), "The window never got the focus: another window (for example a system crash dialog) may be in front.");
 	}
 
 	// The window insets (what the toolkit reads) and the visible display frame (what the tests measure) are updated at different moments,

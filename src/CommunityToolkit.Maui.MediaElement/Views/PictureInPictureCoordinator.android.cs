@@ -52,19 +52,22 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 	// The element that is in picture-in-picture, or whose start the coordinator has asked for
 	MauiMediaElement? PictureInPictureElement { get; set; }
 
+	// The element whose picture-in-picture ended while the activity still ran: expanded, unless the activity stops before the user has it back
+	MauiMediaElement? PresumablyExpandedElement { get; set; }
+
 	// The element whose video covers the window: the one that shows when Android starts picture-in-picture on its own
 	MauiMediaElement? FullScreenElement { get; set; }
 
 	bool IsAutoEnterWanted { get; set; }
 
-	bool IsActivityStarted => activity is ILifecycleOwner lifecycleOwner
-		&& lifecycleOwner.Lifecycle.CurrentState.IsAtLeast(Lifecycle.State.Started ?? throw new InvalidOperationException("Lifecycle.State.Started cannot be null"));
+	bool IsActivityStarted => ((ILifecycleOwner)activity).Lifecycle.CurrentState.IsAtLeast(Lifecycle.State.Started ?? throw new InvalidOperationException("Lifecycle.State.Started cannot be null"));
 
 	public static bool TryGetOrCreate(Context? context, ILogger logger, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out PictureInPictureCoordinator? coordinator)
 	{
-		// MAUI's MauiAppCompatActivity is an AndroidX ComponentActivity, which has both listeners; an activity that isn't has no picture-in-picture
+		// MAUI's MauiAppCompatActivity is an AndroidX ComponentActivity, which has both listeners and a lifecycle; an activity that isn't has no
+		// picture-in-picture
 		if (GetActivity(context) is not Activity activity
-			|| activity is not (IOnPictureInPictureModeChangedProvider and IOnUserLeaveHintProvider))
+			|| activity is not (IOnPictureInPictureModeChangedProvider and IOnUserLeaveHintProvider and ILifecycleOwner))
 		{
 			coordinator = null;
 			return false;
@@ -238,6 +241,11 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 			PictureInPictureElement = null;
 		}
 
+		if (PresumablyExpandedElement == element)
+		{
+			PresumablyExpandedElement = null;
+		}
+
 		if (FullScreenElement == element)
 		{
 			UpdateAutoEnter(element, canStartFromFullScreen: false, isPlaying: false, 0, 0, sourceRectHint: null);
@@ -254,6 +262,8 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 
 		if (info.IsInPictureInPictureMode)
 		{
+			PresumablyExpandedElement = null;
+
 			// The automatic start tells the app nothing before it happens (before Android 15), so the element learns about it only here.
 			// The video can pause or buffer between the start and this call, so what counts is that it covers the window, not that it plays.
 			// Picture-in-picture that the app started with its own code while no video covers the window belongs to no element.
@@ -262,11 +272,19 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 			return;
 		}
 
-		// Closing the window stops the activity before this listener runs, and expanding it keeps the activity started: the lifecycle tells
-		// them apart without a timer, on every API level from 26 to 36 (issue #3556)
-		var element = PictureInPictureElement;
+		if (PictureInPictureElement is not MauiMediaElement element)
+		{
+			return;
+		}
+
+		// A closed window's activity normally stops before this call. Up to Android 13 it can stop seconds later, while the Home screen
+		// isn't drawn yet: OnStop finds that out.
+		var wasClosed = !IsActivityStarted;
 		PictureInPictureElement = null;
-		element?.OnPictureInPictureEnded(wasClosed: !IsActivityStarted);
+
+		// Set before the call: an app that disposes the element in its event handler removes it here again
+		PresumablyExpandedElement = wasClosed ? null : element;
+		element.OnPictureInPictureEnded(wasClosed);
 	}
 
 	// IRunnable: the user leaves the app (the Home button or the recent apps). Android 12 and later enter picture-in-picture on their own
@@ -286,6 +304,31 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 		if (IsAutoEnterWanted)
 		{
 			FullScreenElement?.HideControlsImmediately();
+		}
+	}
+
+	// Android resumes the activity after an expand, never after a close
+	public void OnResume(ILifecycleOwner owner) => PresumablyExpandedElement = null;
+
+	// The activity stops before the user had it back: the window was closed. During picture-in-picture a stop is only a locked screen, and no
+	// element is presumed expanded then.
+	public void OnStop(ILifecycleOwner owner)
+	{
+		var element = PresumablyExpandedElement;
+		PresumablyExpandedElement = null;
+		element?.PauseAndLeaveFullScreen();
+	}
+
+	// A picture-in-picture window never has the focus, so the user has the app back. Android 12.0 doesn't resume the activity after its automatic
+	// start, and Android 11 can report nothing when the user comes back before the start animation has ended.
+	public void ConfirmExpansion()
+	{
+		PresumablyExpandedElement = null;
+
+		if (PictureInPictureElement is MauiMediaElement element)
+		{
+			PictureInPictureElement = null;
+			element.OnPictureInPictureEnded(wasClosed: false);
 		}
 	}
 

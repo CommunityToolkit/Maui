@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Android.App;
 using Android.Content.PM;
 using Android.Graphics.Drawables;
+using Android.Runtime;
 using Android.Views;
 using AndroidX.AppCompat.App;
 using AndroidX.Core.App;
@@ -115,7 +116,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 	}
 
 	// The real path: the button moves the player over the window, hides the controls and enters picture-in-picture; Android's listener then
-	// reports it. MoveTaskToBack leaves picture-in-picture: the video goes back on the page and Default is reported once.
+	// reports it. MoveTaskToBack closes the small window: the video goes back on the page, Default is reported once, and the video pauses.
 	[Fact]
 	public async Task PictureInPictureButtonEntersPictureInPictureWithThePlayerOverTheWindowAndTheControlsHidden()
 	{
@@ -127,15 +128,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			var mediaElement = CreateMediaElementWithVideo();
 			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
 			List<FullScreenStateChangedEventArgs> changes = [];
-			bool? wasStartedAtTheEnd = null;
-			platformView.FullScreenStateChanged += (_, e) =>
-			{
-				changes.Add(e);
-				if (e.NewState is MediaElementScreenState.Default)
-				{
-					wasStartedAtTheEnd = hostActivity.Lifecycle.CurrentState.IsAtLeast(Lifecycle.State.Started ?? throw new InvalidOperationException("Lifecycle.State.Started cannot be null"));
-				}
-			};
+			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
 			var relativeLayout = GetLayout(platformView);
 			var player = GetPlayerOf(playerView);
 			mediaElement.ShouldShowPlaybackControls = true;
@@ -165,17 +158,13 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			Assert.Equal(platformView.Handle, ParentHandle(relativeLayout));
 			Assert.True(playerView.UseController);
 
-			// An end that Android reports after it stopped the activity is a close, as with the window's close button, and the video pauses; one
-			// while the activity is still started is an expand, and the video keeps playing. Whether MoveTaskToBack stops the activity first
-			// differs between Android versions, so the test checks the outcome against the state Android reported the end in:
-			// ClosingPictureInPicturePausesAndPutsThePlayerBackOnThePage covers the close on every version.
-			var wasStarted = wasStartedAtTheEnd ?? throw new InvalidOperationException("The end of picture-in-picture was never reported.");
-			Assert.Equal(wasStarted, player.PlayWhenReady);
+			// Up to Android 13, the activity can stop only after Android reported the end, on Android 12.0 up to 10 seconds later
+			await WaitUntilAsync(() => !player.PlayWhenReady, "The video played on after its small window was closed.", videoWaitTimeout);
 		});
 	}
 
-	// Android's listener reports the end of picture-in-picture: while the activity is still started, the user expanded it, so the video goes
-	// back where it was and keeps playing (closing it stops the activity first, see the test above)
+	// Android's listener reports the end of picture-in-picture while the activity is still started: the user expanded it, unless the activity stops
+	// next (ActivityThatStopsAfterTheReportedEnd_PausesAndPutsThePlayerBackOnThePage), so the video goes back where it was and keeps playing
 	[Fact]
 	public async Task EndOfPictureInPictureWhileTheActivityIsStartedExpandsIt()
 	{
@@ -766,6 +755,204 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		});
 	}
 
+	// Up to Android 13, a closed window's activity can stop after Android reported the end. Android 12.0 doesn't pause it before the end either.
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public async Task ActivityThatStopsAfterTheReportedEnd_PausesAndPutsThePlayerBackOnThePage(bool didStartFullScreen, bool isResumedAtTheEnd)
+	{
+		// Arrange
+		SkipWithoutPictureInPicture();
+
+		await WithRequestedPictureInPictureAsync(didStartFullScreen, request =>
+		{
+			// Act
+			if (!isResumedAtTheEnd)
+			{
+				ReportLifecycleEvent(request.HostActivity, Lifecycle.Event.OnPause);
+			}
+
+			ReportPictureInPictureMode(request.HostActivity, isInPictureInPictureMode: true);
+			ReportPictureInPictureMode(request.HostActivity, isInPictureInPictureMode: false);
+
+			if (isResumedAtTheEnd)
+			{
+				ReportLifecycleEvent(request.HostActivity, Lifecycle.Event.OnPause);
+			}
+
+			ReportLifecycleEvent(request.HostActivity, Lifecycle.Event.OnStop);
+
+			// Assert
+			Assert.False(GetPlayerOf(request.PlayerView).PlayWhenReady);
+			Assert.Equal(request.PlatformView.Handle, ParentHandle(request.Layout));
+			Assert.True(request.PlayerView.UseController);
+			AotSafeAssert.SequenceEqual(
+				didStartFullScreen
+					? [MediaElementScreenState.PictureInPicture, MediaElementScreenState.FullScreen, MediaElementScreenState.Default]
+					: [MediaElementScreenState.PictureInPicture, MediaElementScreenState.Default],
+				request.Changes.Select(change => change.NewState));
+			return Task.CompletedTask;
+		});
+	}
+
+	// Android 12.0 doesn't resume the activity after the expand of a picture-in-picture that it started on its own: only the focus comes
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ExpandedVideoPlaysOnWhenTheActivityStopsLater(bool isConfirmedByFocusOnly)
+	{
+		// Arrange
+		SkipWithoutPictureInPicture();
+
+		await WithRequestedPictureInPictureAsync(isFullScreen: true, async request =>
+		{
+			// Act
+			if (isConfirmedByFocusOnly)
+			{
+				ReportPictureInPictureMode(request.HostActivity, isInPictureInPictureMode: true);
+				ReportPictureInPictureMode(request.HostActivity, isInPictureInPictureMode: false);
+				await ReportWindowFocusAsync(request.HostActivity);
+			}
+			else
+			{
+				ReportLifecycleEvent(request.HostActivity, Lifecycle.Event.OnPause);
+				ReportPictureInPictureMode(request.HostActivity, isInPictureInPictureMode: true);
+				ReportPictureInPictureMode(request.HostActivity, isInPictureInPictureMode: false);
+				ReportLifecycleEvent(request.HostActivity, Lifecycle.Event.OnResume);
+			}
+
+			ReportLifecycleEvent(request.HostActivity, Lifecycle.Event.OnPause);
+			ReportLifecycleEvent(request.HostActivity, Lifecycle.Event.OnStop);
+
+			// Assert
+			Assert.True(GetPlayerOf(request.PlayerView).PlayWhenReady);
+			Assert.Equal(GetDecorView(request.HostActivity).Handle, ParentHandle(request.Layout));
+			AotSafeAssert.SequenceEqual([MediaElementScreenState.PictureInPicture, MediaElementScreenState.FullScreen], request.Changes.Select(change => change.NewState));
+		});
+	}
+
+	// A locked screen stops the activity too, and the small window is still there when the user unlocks it
+	[Fact]
+	public async Task LockedScreenDuringPictureInPictureChangesNothing_AndACloseStillPauses()
+	{
+		// Arrange
+		SkipWithoutPictureInPicture();
+
+		await WithRequestedPictureInPictureAsync(isFullScreen: false, request =>
+		{
+			ReportLifecycleEvent(request.HostActivity, Lifecycle.Event.OnPause);
+			ReportPictureInPictureMode(request.HostActivity, isInPictureInPictureMode: true);
+
+			// Act
+			ReportLifecycleEvent(request.HostActivity, Lifecycle.Event.OnStop);
+			ReportLifecycleEvent(request.HostActivity, Lifecycle.Event.OnStart);
+			ReportLifecycleEvent(request.HostActivity, Lifecycle.Event.OnResume);
+			ReportLifecycleEvent(request.HostActivity, Lifecycle.Event.OnPause);
+
+			// Assert
+			Assert.Equal(MediaElementScreenState.PictureInPicture, Assert.Single(request.Changes).NewState);
+			Assert.True(GetPlayerOf(request.PlayerView).PlayWhenReady);
+			Assert.Equal(GetDecorView(request.HostActivity).Handle, ParentHandle(request.Layout));
+			Assert.False(request.PlayerView.UseController);
+
+			// Act
+			ReportLifecycleEvent(request.HostActivity, Lifecycle.Event.OnStop);
+			ReportPictureInPictureMode(request.HostActivity, isInPictureInPictureMode: false);
+
+			// Assert
+			AotSafeAssert.SequenceEqual([MediaElementScreenState.PictureInPicture, MediaElementScreenState.Default], request.Changes.Select(change => change.NewState));
+			Assert.False(GetPlayerOf(request.PlayerView).PlayWhenReady);
+			Assert.Equal(request.PlatformView.Handle, ParentHandle(request.Layout));
+			return Task.CompletedTask;
+		});
+	}
+
+	// Android 11 can report neither the start nor the end when the user comes back to the app before the start animation has ended
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ReturnBeforeAndroidReportsTheStart_PutsTheVideoAndTheControlsBack(bool didStartFullScreen)
+	{
+		// Arrange
+		SkipWithoutPictureInPicture();
+
+		await WithRequestedPictureInPictureAsync(didStartFullScreen, async request =>
+		{
+			// Act
+			ReportLifecycleEvent(request.HostActivity, Lifecycle.Event.OnPause);
+			ReportLifecycleEvent(request.HostActivity, Lifecycle.Event.OnResume);
+			await ReportWindowFocusAsync(request.HostActivity);
+
+			// Assert
+			Assert.Equal(didStartFullScreen ? GetDecorView(request.HostActivity).Handle : request.PlatformView.Handle, ParentHandle(request.Layout));
+			Assert.True(request.PlayerView.UseController);
+			Assert.True(GetPlayerOf(request.PlayerView).PlayWhenReady);
+			Assert.Empty(request.Changes);
+
+			// Act
+			GetPictureInPictureButton(request.PlayerView).PerformClick();
+
+			// Assert
+			await WaitUntilAsync(() => request.HostActivity.PictureInPictureRequestCount is 2, "The button never asked Android for picture-in-picture again.", videoWaitTimeout);
+		});
+	}
+
+	// Android 8.1 resumes and pauses the activity while the start animation runs, and then reports the start as usual
+	[Fact]
+	public async Task ResumeDuringTheStartAnimation_StillEntersPictureInPicture()
+	{
+		// Arrange
+		SkipWithoutPictureInPicture();
+
+		await WithRequestedPictureInPictureAsync(isFullScreen: false, request =>
+		{
+			// Act
+			ReportLifecycleEvent(request.HostActivity, Lifecycle.Event.OnPause);
+			ReportLifecycleEvent(request.HostActivity, Lifecycle.Event.OnResume);
+			ReportLifecycleEvent(request.HostActivity, Lifecycle.Event.OnPause);
+			ReportPictureInPictureMode(request.HostActivity, isInPictureInPictureMode: true);
+
+			// Assert
+			Assert.Equal(MediaElementScreenState.PictureInPicture, Assert.Single(request.Changes).NewState);
+			Assert.False(request.PlayerView.UseController);
+			Assert.Equal(GetDecorView(request.HostActivity).Handle, ParentHandle(request.Layout));
+			return Task.CompletedTask;
+		});
+	}
+
+	// The real path of an expand: the user has the video back, so a later stop of the activity is the user leaving the app, not a closed window
+	[Fact]
+	public async Task ExpandedPictureInPictureKeepsPlayingWhenTheUserLeavesTheApp()
+	{
+		// Arrange
+		SkipWithoutPictureInPicture();
+
+		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		{
+			var mediaElement = CreateMediaElementWithVideo();
+			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
+			var player = GetPlayerOf(playerView);
+			player.PlayWhenReady = true;
+			List<FullScreenStateChangedEventArgs> changes = [];
+			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
+			GetPictureInPictureButton(playerView).PerformClick();
+			await WaitUntilAsync(() => changes is [.., { NewState: MediaElementScreenState.PictureInPicture }], "Picture-in-picture never started.", videoWaitTimeout);
+			ExpandPictureInPicture(hostActivity);
+			await WaitUntilAsync(() => changes is [.., { NewState: MediaElementScreenState.Default }], "Picture-in-picture never expanded.", videoWaitTimeout);
+			await WaitUntilAsync(() => IsResumed(hostActivity) && platformView.HasWindowFocus, "The user never had the expanded activity back.", videoWaitTimeout);
+
+			// Act
+			hostActivity.MoveTaskToBack(true);
+
+			// Assert
+			await WaitUntilAsync(() => !IsStarted(hostActivity), "The activity never went to the back.", videoWaitTimeout);
+			Assert.True(player.PlayWhenReady);
+			Assert.Equal(2, changes.Count);
+		});
+	}
+
 	// A closed page first takes the view out of the window, which alone keeps the media element in picture-in-picture, and then disconnects the
 	// handler, which takes the media element out of picture-in-picture (Android's small window stays open)
 	[Theory]
@@ -978,7 +1165,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			hostActivity.AppliedPictureInPictureParams.Clear();
 
 			// Act
-			hostActivity.StartActivity(new Android.Content.Intent(hostActivity, typeof(PictureInPictureHostActivity)).AddFlags(Android.Content.ActivityFlags.NewTask | Android.Content.ActivityFlags.SingleTop));
+			ExpandPictureInPicture(hostActivity);
 
 			// Assert
 			await WaitUntilAsync(() => changes is [.., { NewState: MediaElementScreenState.FullScreen }], "Picture-in-picture never expanded.", videoWaitTimeout);
@@ -1319,9 +1506,12 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		});
 	}
 
-	// The activity's coordinator lives as long as the activity: a view that is disposed during picture-in-picture must not stay in it
-	[Fact]
-	public async Task DisposedViewIsCollectedWhileThePictureInPictureActivityLivesOn()
+	// The activity's coordinator lives as long as the activity: a view that is disposed during picture-in-picture, or right after its end, must not
+	// stay in it
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task DisposedViewIsCollectedWhileThePictureInPictureActivityLivesOn(bool isEndReportedBeforeTheDispose)
 	{
 		// Arrange
 		SkipWithoutPictureInPicture();
@@ -1334,9 +1524,13 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			{
 				hostActivity = await PictureInPictureHostActivity.StartAsync(GetRunnerActivity(), waitTimeout);
 				var references = ShowViewThatReportsPictureInPicture(hostActivity, hasPictureInPictureStarted);
-				await WaitUntilAsync(() => IsAttached(references.PlatformView), "The picture-in-picture activity never showed the view.");
+				await WaitUntilAsync(() => IsAttachedWithFocus(references.PlatformView), "The picture-in-picture activity never showed the view, or its window never got the focus: another window may be in front.", videoWaitTimeout);
 				ClickPictureInPictureButton(references.PlatformView);
 				await WaitUntilAsync(() => hasPictureInPictureStarted.Value, "Picture-in-picture never started.", videoWaitTimeout);
+				if (isEndReportedBeforeTheDispose)
+				{
+					ReportPictureInPictureMode(hostActivity, isInPictureInPictureMode: false);
+				}
 
 				// Act
 				DisconnectRemoveAndDispose(references.PlatformView);
@@ -1370,7 +1564,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 	}
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
-	static bool IsAttached(WeakReference platformViewReference) => platformViewReference.Target is MauiMediaElement { IsAttachedToWindow: true };
+	static bool IsAttachedWithFocus(WeakReference platformViewReference) => platformViewReference.Target is MauiMediaElement { IsAttachedToWindow: true, HasWindowFocus: true };
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	static void ClickPictureInPictureButton(WeakReference platformViewReference)
@@ -1515,12 +1709,50 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			{
 				hostActivity.SetContentView(platformView);
 				await WaitUntilAsync(() => platformView.IsAttachedToWindow, "The picture-in-picture activity never showed the view.");
+				await WaitForWindowFocusAsync(platformView);
 				await runTest(hostActivity, platformView, playerView);
 			}
 			finally
 			{
 				platformView.Dispose();
 				await hostActivity.FinishAndWaitAsync(videoWaitTimeout);
+			}
+		});
+	}
+
+	// The button was pressed and Android accepted the start, but hasn't reported it. The test makes every later call of Android itself: Android's own
+	// timing plays no part, and every API level goes through the order of calls of each version.
+	async Task WithRequestedPictureInPictureAsync(bool isFullScreen, Func<PictureInPictureRequest, Task> runTest)
+	{
+		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		{
+			hostActivity.ShouldOnlyAcceptPictureInPicture = true;
+			var mediaElement = CreateMediaElementWithVideo();
+			mediaElement.ShouldShowPlaybackControls = true;
+			playerView.UseController = true;
+			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
+			var layout = GetLayout(platformView);
+
+			// Not the state of the media element: Android would start picture-in-picture on its own then
+			GetPlayerOf(playerView).PlayWhenReady = true;
+			if (isFullScreen)
+			{
+				GetFullscreenButton(playerView).PerformClick();
+			}
+
+			List<FullScreenStateChangedEventArgs> changes = [];
+			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
+			GetPictureInPictureButton(playerView).PerformClick();
+			await WaitUntilAsync(() => hostActivity.PictureInPictureRequestCount is 1, "The button never asked Android for picture-in-picture.", videoWaitTimeout);
+
+			try
+			{
+				await runTest(new(hostActivity, platformView, playerView, layout, changes));
+			}
+			finally
+			{
+				// Android never paused or stopped the activity, so it doesn't resume it either
+				ReportLifecycleEvent(hostActivity, Lifecycle.Event.OnResume);
 			}
 		});
 	}
@@ -1537,6 +1769,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 				var platformView = mediaElement.ToPlatform(new MauiContext(ApplicationServices, hostActivity));
 				hostActivity.SetContentView(platformView);
 				await WaitUntilAsync(() => platformView.IsAttachedToWindow, "The picture-in-picture activity never showed the view.");
+				await WaitForWindowFocusAsync(platformView);
 				await runTest(hostActivity, mediaElement);
 			}
 			finally
@@ -1549,6 +1782,30 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 
 	static void ReportPictureInPictureMode(PictureInPictureHostActivity hostActivity, bool isInPictureInPictureMode) =>
 		hostActivity.OnPictureInPictureModeChanged(isInPictureInPictureMode, hostActivity.Resources?.Configuration ?? throw new InvalidOperationException("Configuration cannot be null"));
+
+	// A user can't press a button before the window has the focus. The focus that ends the launch would come after the press otherwise, and look like
+	// the user's return from picture-in-picture.
+	static Task WaitForWindowFocusAsync(AView view) => SoftKeyboardHelpers.EnsureWindowHasFocusAsync(view, videoWaitTimeout);
+
+	static void ReportLifecycleEvent(AppCompatActivity activity, Lifecycle.Event? lifecycleEvent)
+	{
+		var lifecycleRegistry = activity.Lifecycle.JavaCast<LifecycleRegistry>() ?? throw new InvalidOperationException("The lifecycle of an AndroidX activity is a LifecycleRegistry.");
+		lifecycleRegistry.HandleLifecycleEvent(lifecycleEvent ?? throw new ArgumentNullException(nameof(lifecycleEvent)));
+	}
+
+	// Through the whole window, as Android does, and until everything that the views posted has run
+	static async Task ReportWindowFocusAsync(PictureInPictureHostActivity hostActivity)
+	{
+		var decorView = GetDecorView(hostActivity);
+		var postedWorkSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		decorView.DispatchWindowFocusChanged(true);
+		decorView.Post(postedWorkSource.SetResult);
+		await postedWorkSource.Task.WaitAsync(TimeSpan.FromMilliseconds(videoWaitTimeout));
+	}
+
+	// The intent of the launcher's icon, which brings the activity back out of the small window
+	static void ExpandPictureInPicture(PictureInPictureHostActivity hostActivity) =>
+		hostActivity.StartActivity(new Android.Content.Intent(hostActivity, typeof(PictureInPictureHostActivity)).AddFlags(Android.Content.ActivityFlags.NewTask | Android.Content.ActivityFlags.SingleTop));
 
 	static void SkipWithoutAShell() =>
 		Skip.If(MauiTestInstrumentation.Current is null, "Shell commands need an instrumentation, which the visual runner doesn't have.");
@@ -1576,6 +1833,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		dialog.Show();
 		dialog.Window?.SetLayout(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent);
 		await WaitUntilAsync(() => platformView.IsAttachedToWindow, "The dialog never showed the view.");
+		await WaitForWindowFocusAsync(platformView);
 		return dialog;
 	}
 
@@ -1596,6 +1854,9 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 
 	static bool IsStarted(AppCompatActivity activity) =>
 		activity.Lifecycle.CurrentState.IsAtLeast(Lifecycle.State.Started ?? throw new InvalidOperationException("Lifecycle.State.Started cannot be null"));
+
+	static bool IsResumed(AppCompatActivity activity) =>
+		activity.Lifecycle.CurrentState.IsAtLeast(Lifecycle.State.Resumed ?? throw new InvalidOperationException("Lifecycle.State.Resumed cannot be null"));
 
 	// The window's size is whole pixels, so its shape is close to the video's, not equal
 	static bool IsShaped(AView window, int width, int height) =>
@@ -1654,6 +1915,9 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 
 	static IntPtr ParentHandle(AView view) =>
 		view.Parent is Java.Lang.Object parent ? parent.Handle : throw new InvalidOperationException("The view has no parent.");
+
+	// The layout is the parent of the PlayerView, which moves between the view and the window
+	sealed record PictureInPictureRequest(PictureInPictureHostActivity HostActivity, MauiMediaElement PlatformView, PlayerView PlayerView, AView Layout, List<FullScreenStateChangedEventArgs> Changes);
 
 	sealed class VideoInSecondRowAdapter(AView videoView, int rowHeight) : RecyclerView.Adapter
 	{

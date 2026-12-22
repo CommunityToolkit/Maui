@@ -92,6 +92,11 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 	/// <summary>The settings the toolkit gave Android, in order. Android has no call that reads them back.</summary>
 	public List<PictureInPictureParams> AppliedPictureInPictureParams { get; } = [];
 
+	/// <summary>Whether a request to enter picture-in-picture is accepted without reaching Android, so that the test makes every call that Android would make next.</summary>
+	public bool ShouldOnlyAcceptPictureInPicture { get; set; }
+
+	public int PictureInPictureRequestCount { get; private set; }
+
 	protected static async Task<TActivity> StartInOwnTaskAsync<TActivity>(AppCompatActivity runnerActivity, int timeout)
 		where TActivity : PictureInPictureTestActivity
 	{
@@ -165,8 +170,9 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 
 	public override bool EnterPictureInPictureMode(PictureInPictureParams @params)
 	{
+		PictureInPictureRequestCount++;
 		AppliedPictureInPictureParams.Add(@params);
-		return base.EnterPictureInPictureMode(@params);
+		return ShouldOnlyAcceptPictureInPicture || base.EnterPictureInPictureMode(@params);
 	}
 
 	public override void OnPictureInPictureModeChanged(bool isInPictureInPictureMode, Configuration? newConfig)

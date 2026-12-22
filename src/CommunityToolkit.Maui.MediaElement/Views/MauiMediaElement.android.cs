@@ -136,6 +136,18 @@ public partial class MauiMediaElement : CoordinatorLayout
 		RefreshPictureInPicture();
 	}
 
+	/// <inheritdoc/>
+	public override void OnWindowFocusChanged(bool hasWindowFocus)
+	{
+		base.OnWindowFocusChanged(hasWindowFocus);
+
+		if (hasWindowFocus)
+		{
+			// Posted, because it can take the video out of the decor view: Android crashes while it still tells the decor view's children about the focus
+			Post(() => pictureInPictureCoordinator?.ConfirmExpansion());
+		}
+	}
+
 	/// <summary>
 	/// Checks the visibility of the view
 	/// </summary>

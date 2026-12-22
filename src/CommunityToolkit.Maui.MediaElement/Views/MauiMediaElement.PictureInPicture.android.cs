@@ -22,8 +22,6 @@ public partial class MauiMediaElement
 	// The video's own frame, not the whole PlayerView, which has the letterbox around the video
 	global::Android.Views.View? videoFrame;
 
-	MediaElementScreenState screenStateBeforePictureInPicture = MediaElementScreenState.Default;
-
 	// From the press of the button, or the user leaving the app, until Android reports that picture-in-picture started
 	bool isPictureInPictureStarting;
 
@@ -69,11 +67,6 @@ public partial class MauiMediaElement
 			return;
 		}
 
-		if (!isPictureInPictureStarting)
-		{
-			screenStateBeforePictureInPicture = screenState;
-		}
-
 		isPictureInPictureStarting = false;
 
 		// The pause of the activity hid the controls already, but the player would show them again in the small window when it pauses or ends
@@ -101,21 +94,10 @@ public partial class MauiMediaElement
 
 		if (wasClosed)
 		{
-			// Android's guide pauses when the user closes the window; the video then waits on the page, also when it started from full screen
-			playerView.Player?.Pause();
-
-			if (fullScreenActivity is Activity activity)
-			{
-				LeaveFullScreen(activity);
-				playerView.SetFullscreenButtonState(false);
-			}
-			else
-			{
-				MoveLayoutBackFromPictureInPicture();
-				ReportScreenState(MediaElementScreenState.Default);
-			}
+			PauseAndLeaveFullScreen();
 		}
-		else if (screenStateBeforePictureInPicture is MediaElementScreenState.FullScreen && fullScreenActivity is Activity activity)
+
+		if (fullScreenActivity is Activity activity)
 		{
 			// The picture-in-picture window can bring the system bars back: full screen hides them again, and still restores them when it's left
 			SetSystemBarsVisibility(CurrentPlatformContext.GetWindow(activity), saveSystemBarsVisibility: false);
@@ -129,6 +111,18 @@ public partial class MauiMediaElement
 		}
 
 		RefreshPictureInPicture();
+	}
+
+	// Android's guide pauses when the user closes the window; the video then waits on the page, also when it started from full screen
+	internal void PauseAndLeaveFullScreen()
+	{
+		playerView.Player?.Pause();
+
+		if (fullScreenActivity is Activity activity)
+		{
+			LeaveFullScreen(activity);
+			playerView.SetFullscreenButtonState(false);
+		}
 	}
 
 	/// <summary>
@@ -145,7 +139,6 @@ public partial class MauiMediaElement
 			return;
 		}
 
-		screenStateBeforePictureInPicture = MediaElementScreenState.FullScreen;
 		isPictureInPictureStarting = true;
 		HideControlsForPictureInPicture();
 
@@ -292,7 +285,6 @@ public partial class MauiMediaElement
 			return;
 		}
 
-		screenStateBeforePictureInPicture = screenState;
 		isPictureInPictureStarting = true;
 
 		// Picture-in-picture shrinks the whole activity into its window, so the video first covers the window, as in full screen
