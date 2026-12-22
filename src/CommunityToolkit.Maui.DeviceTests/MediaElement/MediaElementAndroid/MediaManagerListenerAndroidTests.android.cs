@@ -213,7 +213,7 @@ public class MediaManagerListenerAndroidTests : MediaElementAndroidTestBase
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
 			// Assert
-			Assert.All(reports, report => AotSafeAssert.Equal((TimeSpan.Zero, 1), report));
+			AotSafeAssert.All(reports, report => AotSafeAssert.Equal((TimeSpan.Zero, 1), report));
 		});
 	}
 
@@ -254,16 +254,16 @@ public class MediaManagerListenerAndroidTests : MediaElementAndroidTestBase
 			await WaitUntilAsync(() => server.HasRequest("HEAD", "/art.png"), "The artwork of the next source was never requested.");
 
 			// Assert
-			Assert.Empty(reports);
+			AotSafeAssert.Empty(reports);
 
 			// Act
 			heldArtworkResponse.SetResult();
 			await WaitUntilAsync(() => recorder.OpenedCount > 1, "The source that the MediaEnded handler set never opened.");
 
 			// Assert
-			Assert.NotEmpty(reports);
+			AotSafeAssert.NotEmpty(reports);
 			AotSafeAssert.Equal((TimeSpan.Zero, 1), reports[0]);
-			Assert.All(reports, report => Assert.Equal(1, report.MediaItemCount));
+			AotSafeAssert.All(reports, report => Assert.Equal(1, report.MediaItemCount));
 		});
 	}
 
