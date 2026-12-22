@@ -55,6 +55,11 @@ partial class MediaManager : IDisposable
 	// MediaPlayer.Source stays null for File, Uri and Resource sources, so it cannot tell whether the player was given media
 	bool playerWasGivenMedia;
 
+	// Whether a Play() that came after the latest source update started still stands (a pause or a stop withdraws it). It is meant for the new
+	// source, but the player comes to rest when a source replaces its media, and forgets a Play() that came before that: the Play() is repeated
+	// once the new media has opened. UI thread only.
+	bool isPlayRequested;
+
 	// The requests to keep display active are cumulative, this bool makes sure it only gets requested once
 	bool displayActiveRequested;
 
@@ -90,8 +95,9 @@ partial class MediaManager : IDisposable
 	/// </para>
 	/// <para>
 	/// Play() makes the request while <see cref="MediaElement.ShouldKeepScreenOn"/> is set, as does turning it on while the media is playing, paused
-	/// or stopped. Pause(), Stop(), turning it off, disposing the manager, and a source update that takes the media out of the player (a
-	/// <see langword="null"/> source, a source without data, or a source that cannot be applied) end the request.
+	/// or stopped. Pause(), Stop(), turning it off, disposing the manager, a new source while <see cref="MediaElement.ShouldAutoPlay"/> is off, and a
+	/// source update that takes the media out of the player (a <see langword="null"/> source, a source without data, or a source that cannot be
+	/// applied) end the request.
 	/// </para>
 	/// </remarks>
 	protected DisplayRequest DisplayRequest { get; } = new();
@@ -110,6 +116,7 @@ partial class MediaManager : IDisposable
 		Player.MediaPlayer.PlaybackSession.NaturalVideoSizeChanged += OnNaturalVideoSizeChanged;
 		Player.MediaPlayer.PlaybackSession.PlaybackRateChanged += OnPlaybackSessionPlaybackRateChanged;
 		Player.MediaPlayer.PlaybackSession.PlaybackStateChanged += OnPlaybackSessionPlaybackStateChanged;
+		Player.MediaPlayer.PlaybackSession.PositionChanged += OnPlaybackSessionPositionChanged;
 		Player.MediaPlayer.PlaybackSession.SeekCompleted += OnPlaybackSessionSeekCompleted;
 		Player.MediaPlayer.MediaFailed += OnMediaElementMediaFailed;
 		Player.MediaPlayer.MediaEnded += OnMediaElementMediaEnded;
@@ -141,6 +148,7 @@ partial class MediaManager : IDisposable
 			keepReportingStopped = isStopSettling = false;
 		}
 
+		isPlayRequested = true;
 		Player?.MediaPlayer.Play();
 
 		if (MediaElement.ShouldKeepScreenOn
@@ -153,6 +161,7 @@ partial class MediaManager : IDisposable
 
 	protected virtual partial void PlatformPause()
 	{
+		isPlayRequested = false;
 		Player?.MediaPlayer.Pause();
 
 		if (displayActiveRequested)
@@ -190,12 +199,13 @@ partial class MediaManager : IDisposable
 			}
 		}
 
-		static void UpdatePosition(in MediaPlayerElement? mediaPlayerElement, in TimeSpan position)
+		void UpdatePosition(in MediaPlayerElement? mediaPlayerElement, in TimeSpan position)
 		{
 			// A queued update can run after the platform view was disposed, which detached the player (SetMediaPlayer(null))
 			if (mediaPlayerElement?.MediaPlayer is WindowsMediaElement player)
 			{
 				player.Position = position;
+				MediaElement.Position = position;
 			}
 		}
 	}
@@ -238,16 +248,25 @@ partial class MediaManager : IDisposable
 			isStopSettling = nativeState is MediaPlaybackState.Opening or MediaPlaybackState.Buffering or MediaPlaybackState.Playing;
 		}
 
+		isPlayRequested = false;
+
 		// There's no Stop method so pause the video and reset its position
 		Player.MediaPlayer.Pause();
 
 		// Without media that can seek there is no position to reset, and the platform may refuse to set one
-		if (CanSeekMedia(Player.MediaPlayer))
+		var canSeek = CanSeekMedia(Player.MediaPlayer);
+		if (canSeek)
 		{
 			Player.MediaPlayer.Position = TimeSpan.Zero;
 		}
 
 		MediaElement.CurrentStateChanged(MediaElementState.Stopped);
+
+		if (canSeek)
+		{
+			// The session may raise no PositionChanged for the reset of the paused player. Set after Stopped, whose handlers read where the media stopped.
+			MediaElement.Position = TimeSpan.Zero;
+		}
 
 		if (displayActiveRequested)
 		{
@@ -284,6 +303,7 @@ partial class MediaManager : IDisposable
 		// Only trigger once when going to the paused state
 		if (IsZero<double>(MediaElement.Speed) && previousSpeed > 0)
 		{
+			isPlayRequested = false;
 			Player.MediaPlayer.Pause();
 		}
 		// Only trigger once when we move from the paused state
@@ -309,23 +329,23 @@ partial class MediaManager : IDisposable
 			MediaElement.ShouldShowPlaybackControls;
 	}
 
+	// UI thread only (MediaPlayerElement.MediaPlayer). PositionChanged keeps firing for media that plays on while the app closes its window (#2067).
 	protected virtual partial void PlatformUpdatePosition()
 	{
 		if (Application.Current?.Windows is null || Application.Current.Windows.Count == 0)
 		{
 			return;
 		}
+
 		if (!ParentWindow.Exists)
 		{
-			// Parent window is null, so we can't update the position
-			// This is a workaround for a bug where the timer keeps running after the window is closed
 			return;
 		}
 
-		if (Player is not null
+		if (GetPlayerInUse() is WindowsMediaElement player
 			&& allowUpdatePositionStates.Contains(MediaElement.CurrentState))
 		{
-			MediaElement.Position = Player.MediaPlayer.Position;
+			MediaElement.Position = player.Position;
 		}
 	}
 
@@ -410,6 +430,15 @@ partial class MediaManager : IDisposable
 		{
 			return;
 		}
+
+		// A player that was told to play while it had no media would start this source without ShouldAutoPlay. It is paused before the first await,
+		// because a Play() that directly follows the new Source is meant for that source
+		if (!MediaElement.ShouldAutoPlay)
+		{
+			PlatformPause();
+		}
+
+		isPlayRequested = false;
 
 		// The native states of a new source are reported as they come
 		lock (playbackStateLock)
@@ -620,6 +649,7 @@ partial class MediaManager : IDisposable
 					Player.MediaPlayer.PlaybackSession.NaturalVideoSizeChanged -= OnNaturalVideoSizeChanged;
 					Player.MediaPlayer.PlaybackSession.PlaybackRateChanged -= OnPlaybackSessionPlaybackRateChanged;
 					Player.MediaPlayer.PlaybackSession.PlaybackStateChanged -= OnPlaybackSessionPlaybackStateChanged;
+					Player.MediaPlayer.PlaybackSession.PositionChanged -= OnPlaybackSessionPositionChanged;
 					Player.MediaPlayer.PlaybackSession.SeekCompleted -= OnPlaybackSessionSeekCompleted;
 				}
 			}
@@ -763,6 +793,8 @@ partial class MediaManager : IDisposable
 		}
 
 		MediaElement.MediaWidth = MediaElement.MediaHeight = 0;
+		MediaElement.Position = TimeSpan.Zero;
+		MediaElement.Duration = TimeSpan.Zero;
 
 		lock (metadataLock)
 		{
@@ -864,18 +896,29 @@ partial class MediaManager : IDisposable
 			return;
 		}
 
+		// Before MediaOpened is raised, so that a Pause() or Stop() in its handlers has the last word
 		if (Dispatcher.IsDispatchRequired)
 		{
-			Dispatcher.Dispatch(() => SetDuration(MediaElement, Player));
+			Dispatcher.Dispatch(ApplyOpenedMedia);
 		}
 		else
 		{
-			SetDuration(MediaElement, Player);
+			ApplyOpenedMedia();
 		}
 
 		MediaElement.MediaOpened();
 
 		await UpdateMetadata();
+
+		void ApplyOpenedMedia()
+		{
+			SetDuration(MediaElement, Player);
+
+			if (isPlayRequested)
+			{
+				Player?.MediaPlayer?.Play();
+			}
+		}
 
 		static void SetDuration(in IMediaElement mediaElement, in MediaPlayerElement? mediaPlayerElement)
 		{
@@ -1017,6 +1060,9 @@ partial class MediaManager : IDisposable
 			MediaElement?.CurrentStateChanged(newState);
 		}
 
+		// An update that came while the media opened or buffered was dropped, and a player at rest raises no other
+		Dispatcher.Dispatch(PlatformUpdatePosition);
+
 		if (sender.PlaybackState == MediaPlaybackState.Playing && IsZero<double>(sender.PlaybackRate))
 		{
 			Dispatcher.Dispatch(() =>
@@ -1057,8 +1103,14 @@ partial class MediaManager : IDisposable
 		}
 	}
 
+	// Raised on a worker thread, at a pace that Windows chooses and does not document. Not every seek of a paused player raises it, so SeekTo and
+	// Stop set Position themselves.
+	void OnPlaybackSessionPositionChanged(MediaPlaybackSession sender, object args) => Dispatcher.Dispatch(PlatformUpdatePosition);
+
 	void OnPlaybackSessionSeekCompleted(MediaPlaybackSession sender, object args)
 	{
+		// SeekTo wrote the position it asked for, and the player can settle elsewhere
+		Dispatcher.Dispatch(PlatformUpdatePosition);
 		MediaElement?.SeekCompleted();
 	}
 }

@@ -147,7 +147,6 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	readonly SemaphoreSlim seekToSemaphoreSlim = new(1, 1);
 
 	bool isDisposed;
-	IDispatcherTimer? timer;
 	TaskCompletionSource seekCompletedTaskCompletionSource = new();
 
 	/// <summary>
@@ -204,12 +203,6 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		remove => eventManager.RemoveEventHandler(value);
 	}
 
-	internal event EventHandler StatusUpdated
-	{
-		add => eventManager.AddEventHandler(value);
-		remove => eventManager.RemoveEventHandler(value);
-	}
-
 	internal event EventHandler PlayRequested
 	{
 		add => eventManager.AddEventHandler(value);
@@ -217,12 +210,6 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	}
 
 	internal event EventHandler PauseRequested
-	{
-		add => eventManager.AddEventHandler(value);
-		remove => eventManager.RemoveEventHandler(value);
-	}
-
-	internal event EventHandler PositionRequested
 	{
 		add => eventManager.AddEventHandler(value);
 		remove => eventManager.RemoveEventHandler(value);
@@ -251,9 +238,12 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	public int MediaWidth => (int)GetValue(MediaWidthProperty);
 
 	/// <summary>
-	/// Gets the current <see cref="Position"/> of the media playback.
+	/// Gets the current position of the media, as a time from its start.
 	/// </summary>
-	/// <remarks>To change the position, call <see cref="SeekTo(TimeSpan, CancellationToken)"/>.</remarks>
+	/// <remarks>
+	/// <see cref="PositionChanged"/> reports each change, and says how often to expect one.
+	/// To change the position, call <see cref="SeekTo(TimeSpan, CancellationToken)"/>.
+	/// </remarks>
 	public TimeSpan Position => (TimeSpan)GetValue(PositionProperty);
 
 	/// <summary>
@@ -283,6 +273,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// <summary>
 	/// Gets or sets the <see cref="ShouldAutoPlay"/> indicating whether the media should play automatically.
 	/// </summary>
+	/// <remarks>When this is <see langword="false"/>, a new <see cref="Source"/> does not start by itself, even when it replaces media that is playing. Call <see cref="Play"/> after you set the <see cref="Source"/>.</remarks>
 	public bool ShouldAutoPlay
 	{
 		get => (bool)GetValue(ShouldAutoPlayProperty);
@@ -593,24 +584,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		RaiseEvent(args, nameof(MediaFailed));
 	}
 
-	internal void StopPositionTimer() => ClearTimer();
-
-	internal void OnMediaOpened()
-	{
-		// Windows raises MediaOpened on the player's worker thread, so an open that was already running when the handler disconnected arrives after
-		// StopPositionTimer. Starting the timer there would leave a root for the MediaElement that nothing stops again. Handler is checked on the
-		// UI thread, where DisconnectHandler clears it, so a disconnect cannot run between the check and the start.
-		if (Dispatcher.IsDispatchRequired)
-		{
-			Dispatcher.Dispatch(InitializeTimerWhileConnected);
-		}
-		else
-		{
-			InitializeTimerWhileConnected();
-		}
-
-		RaiseEvent(EventArgs.Empty, nameof(MediaOpened));
-	}
+	internal void OnMediaOpened() => RaiseEvent(EventArgs.Empty, nameof(MediaOpened));
 
 	/// <inheritdoc/>
 	/// <remarks>
@@ -665,7 +639,6 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 
 		if (disposing)
 		{
-			ClearTimer();
 			seekToSemaphoreSlim.Dispose();
 		}
 
@@ -677,8 +650,6 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		var mediaElement = (MediaElement)bindable;
 		var source = (MediaSource?)newValue;
 
-		mediaElement.ClearTimer();
-
 		if (source is not null)
 		{
 			source.SourceChanged += mediaElement.OnSourceChanged;
@@ -686,7 +657,6 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		}
 
 		mediaElement.InvalidateMeasure();
-		mediaElement.InitializeTimer();
 	}
 
 	static void OnSourcePropertyChanging(BindableObject bindable, object oldValue, object newValue)
@@ -715,48 +685,6 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		mediaElement.OnStateChanged(new MediaStateChangedEventArgs(previousState, newState));
 	}
 
-	void OnTimerTick(object? sender, EventArgs e)
-	{
-		OnPositionRequested();
-		OnUpdateStatus();
-		Handler?.Invoke(nameof(StatusUpdated));
-	}
-
-	void InitializeTimerWhileConnected()
-	{
-		if (Handler is null)
-		{
-			return;
-		}
-
-		InitializeTimer();
-	}
-
-	void InitializeTimer()
-	{
-		if (timer is not null)
-		{
-			return;
-		}
-
-		timer = Dispatcher.CreateTimer();
-		timer.Interval = TimeSpan.FromMilliseconds(200);
-		timer.Tick += OnTimerTick;
-		timer.Start();
-	}
-
-	void ClearTimer()
-	{
-		if (timer is null)
-		{
-			return;
-		}
-
-		timer.Tick -= OnTimerTick;
-		timer.Stop();
-		timer = null;
-	}
-
 	void OnSourceChanged(object? sender, EventArgs eventArgs)
 	{
 		OnPropertyChanged(SourceProperty.PropertyName);
@@ -776,10 +704,6 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	void OnStopRequested() => RaiseEvent(EventArgs.Empty, nameof(StopRequested));
 
 	void OnSeekCompleted() => RaiseEvent(EventArgs.Empty, nameof(SeekCompleted));
-
-	void OnPositionRequested() => RaiseEvent(EventArgs.Empty, nameof(PositionRequested));
-
-	void OnUpdateStatus() => RaiseEvent(EventArgs.Empty, nameof(StatusUpdated));
 
 	void RaiseEvent(object eventArgs, string eventName)
 	{

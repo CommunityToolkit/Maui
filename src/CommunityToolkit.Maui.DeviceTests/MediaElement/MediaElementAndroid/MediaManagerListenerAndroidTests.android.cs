@@ -178,6 +178,152 @@ public class MediaManagerListenerAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	// An app that resumes where the user left off seeks on the first PositionChanged of its new source, so no position may come from the replaced
+	// media or from the emptied player.
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ReplacingThePlayingSourceReportsNoPositionBeforeThePlayerHasTheNewMedia(bool isReplacedSourcePaused)
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreatePlayingMediaElementAsync();
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			await WaitUntilPlayingPositionPassesAsync(mediaElement, TimeSpan.FromSeconds(0.3));
+			if (isReplacedSourcePaused)
+			{
+				mediaElement.Pause();
+			}
+
+			var player = GetPlayer(mediaElement);
+			List<(TimeSpan Position, int MediaItemCount)> reports = [];
+			mediaElement.PositionChanged += (_, e) => reports.Add((e.Position, player.MediaItemCount));
+			using var recorder = new MediaElementRecorder(mediaElement);
+
+			// Act
+			mediaElement.ShouldAutoPlay = false;
+			mediaElement.Source = MediaSource.FromResource(toneAsset);
+
+			// Assert
+			AotSafeAssert.SequenceEqual(new[] { (TimeSpan.Zero, 1) }, reports);
+
+			// Act
+			await WaitUntilLoadedAsync(mediaElement, recorder);
+
+			// Assert
+			AotSafeAssert.All(reports, report => AotSafeAssert.Equal((TimeSpan.Zero, 1), report));
+		});
+	}
+
+	// A playlist advances from MediaEnded. While the next item's artwork downloads, the player is empty, and the callbacks of emptying it arrive
+	// only after the handler returned, when the ended state has already replaced Opening.
+	[Fact]
+	public async Task SourceWithArtworkSetByAMediaEndedHandlerReportsNoPositionUntilThePlayerHasItsMedia()
+	{
+		// Arrange
+		var artwork = await ReadAssetAsync(artworkAsset);
+		using var server = new LoopbackHttpServer(new Dictionary<string, (byte[], string)> { ["/art.png"] = (artwork, "image/png") });
+		var heldArtworkResponse = server.HoldResponses("/art.png");
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(shortToneAsset));
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			await WaitUntilLoadedAsync(mediaElement, recorder);
+			var player = GetPlayer(mediaElement);
+			List<(TimeSpan Position, int MediaItemCount)> reports = [];
+			var hasSetTheNextSource = false;
+			mediaElement.MediaEnded += (_, _) =>
+			{
+				if (hasSetTheNextSource)
+				{
+					return;
+				}
+
+				hasSetTheNextSource = true;
+				mediaElement.PositionChanged += (_, e) => reports.Add((e.Position, player.MediaItemCount));
+				mediaElement.MetadataArtworkUrl = server.GetUri("/art.png").ToString();
+				mediaElement.Source = MediaSource.FromResource(toneAsset);
+			};
+
+			// Act
+			mediaElement.Play();
+			await WaitUntilAsync(() => server.HasRequest("HEAD", "/art.png"), "The artwork of the next source was never requested.");
+
+			// Assert
+			AotSafeAssert.Empty(reports);
+
+			// Act
+			heldArtworkResponse.SetResult();
+			await WaitUntilAsync(() => recorder.OpenedCount > 1, "The source that the MediaEnded handler set never opened.");
+
+			// Assert
+			AotSafeAssert.NotEmpty(reports);
+			AotSafeAssert.Equal((TimeSpan.Zero, 1), reports[0]);
+			AotSafeAssert.All(reports, report => Assert.Equal(1, report.MediaItemCount));
+		});
+	}
+
+	[Fact]
+	public async Task SeekFromTheFirstPositionChangedOfAReplacingSourceOpensItAtThatPosition()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreatePlayingMediaElementAsync();
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			await WaitUntilPlayingPositionPassesAsync(mediaElement, TimeSpan.FromSeconds(0.3));
+			var resumePosition = TimeSpan.FromSeconds(1);
+			Task? seekTask = null;
+			var hasSought = false;
+			mediaElement.PositionChanged += (_, _) =>
+			{
+				if (!hasSought)
+				{
+					hasSought = true;
+					seekTask = mediaElement.SeekTo(resumePosition);
+				}
+			};
+			using var recorder = new MediaElementRecorder(mediaElement);
+
+			// Act
+			mediaElement.ShouldAutoPlay = false;
+			mediaElement.Source = MediaSource.FromResource(toneAsset);
+			await WaitUntilLoadedAsync(mediaElement, recorder);
+
+			// Assert
+			Assert.NotNull(seekTask);
+			await seekTask.WaitAsync(TimeSpan.FromSeconds(5));
+			var openedPosition = TimeSpan.FromMilliseconds(GetPlayer(mediaElement).CurrentPosition);
+			Assert.True(openedPosition >= resumePosition, FormattableString.Invariant($"The new media is at {openedPosition}."));
+		});
+	}
+
+	[Fact]
+	public async Task PositionFollowsTheNewSourceThatReplacesPlayingMedia()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreatePlayingMediaElementAsync();
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			await WaitUntilPlayingPositionPassesAsync(mediaElement, TimeSpan.FromSeconds(0.3));
+			using var recorder = new MediaElementRecorder(mediaElement);
+
+			// Act
+			mediaElement.Source = MediaSource.FromResource(toneAsset);
+			await WaitUntilLoadedAsync(mediaElement, recorder);
+
+			// Assert
+			await WaitUntilPlayingPositionPassesAsync(mediaElement, TimeSpan.FromSeconds(0.3));
+		});
+	}
+
 	// The same for media that has ended (ExoPlayer's ended state) or was stopped (its idle state): the new source opens, buffers and is ready.
 	[Theory]
 	[InlineData(true)]
@@ -666,14 +812,12 @@ public class MediaManagerListenerAndroidTests : MediaElementAndroidTestBase
 			manager.OnDeviceVolumeChanged(3, true);
 			manager.OnEvents(player, null);
 			manager.OnIsLoadingChanged(true);
-			manager.OnIsPlayingChanged(true);
 			manager.OnLoadingChanged(true);
 			manager.OnMaxSeekToPreviousPositionChanged(3000);
 			manager.OnMediaItemTransition(null, 1);
 			manager.OnMediaMetadataChanged(null);
 			manager.OnMetadata(null);
 			manager.OnPlayWhenReadyChanged(true, 1);
-			manager.OnPositionDiscontinuity(null, null, 1);
 			manager.OnPlaybackSuppressionReasonChanged(1);
 			manager.OnPlayerErrorChanged(null);
 			manager.OnPlaylistMetadataChanged(null);
@@ -695,6 +839,14 @@ public class MediaManagerListenerAndroidTests : MediaElementAndroidTestBase
 					player.Volume, player.PlayWhenReady, player.PlaybackState, player.RepeatMode);
 		});
 	}
+
+	static Task<MediaElement> CreatePlayingMediaElementAsync() =>
+		CreateMediaElementAsync(element =>
+		{
+			element.ShouldAutoPlay = true;
+			element.ShouldLoopPlayback = true;
+			element.Source = MediaSource.FromResource(toneAsset);
+		});
 
 	static Task<MediaElement> CreateQuietMediaElementAsync() =>
 		CreateMediaElementAsync(element => element.Source = new UriMediaSource());
