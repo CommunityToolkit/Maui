@@ -5,6 +5,7 @@ using Android.OS;
 using Android.Runtime;
 using AndroidX.AppCompat.App;
 using AndroidX.Lifecycle;
+using CommunityToolkit.Maui.DeviceTests.Runners.HeadlessRunner;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -119,31 +120,29 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 
 		await DestroyedTask.WaitAsync(TimeSpan.FromMilliseconds(timeout));
 
-		if (runnerActivity is AppCompatActivity runner)
-		{
-			// After a test pressed Home, the launcher is in front, not the runner's task. Android 10 and 11 ignore the request to change that,
-			// without an error, for 5 seconds after Home, so it's repeated. Fails here, not in every later test, when the runner's activity
-			// isn't shown any more.
-			await AssertHelpers.AssertEventually(
-				() =>
+		// After a test pressed Home, the launcher is in front, not the runner's task. Android 10 and 11 ignore the request to change that,
+		// without an error, for 5 seconds after Home, so it's repeated. Fails here, not in every later test, when the runner's activity
+		// isn't shown any more.
+		await AssertHelpers.AssertEventually(
+			() =>
+			{
+				var runner = GetRunnerActivity();
+				var isRunnerInFront = runner.Lifecycle.CurrentState.IsAtLeast(Lifecycle.State.Resumed ?? throw new InvalidOperationException("Lifecycle.State.Resumed cannot be null"));
+				if (!isRunnerInFront)
 				{
-					var isRunnerInFront = runner.Lifecycle.CurrentState.IsAtLeast(Lifecycle.State.Resumed ?? throw new InvalidOperationException("Lifecycle.State.Resumed cannot be null"));
-					if (!isRunnerInFront)
-					{
-						GetTask(runner).MoveToFront();
-					}
+					GetTask(runner).MoveToFront();
+				}
 
-					return isRunnerInFront;
-				},
-				timeout,
-				interval: 500,
-				message: "The runner's activity never came back to the front.");
+				return isRunnerInFront;
+			},
+			timeout,
+			interval: 500,
+			message: "The runner's activity never came back to the front.");
 
-			// The runner's activity resumed while this one was in picture-in-picture, so Android doesn't resume it again now, and
-			// Platform.CurrentActivity can still name this destroyed activity (seen on API 27, where the next test started its activity from it
-			// as from a context that isn't an activity): the library code of later tests uses the current activity
-			Microsoft.Maui.ApplicationModel.Platform.OnResume(runner);
-		}
+		// The runner's activity resumed while this one was in picture-in-picture, so Android doesn't resume it again now, and
+		// Platform.CurrentActivity can still name this destroyed activity (seen on API 27, where the next test started its activity from it
+		// as from a context that isn't an activity): the library code of later tests uses the current activity
+		Microsoft.Maui.ApplicationModel.Platform.OnResume(GetRunnerActivity());
 	}
 
 	public override void SetPictureInPictureParams(PictureInPictureParams @params)
@@ -185,6 +184,13 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 		base.OnDestroy();
 		destroyedSource.TrySetResult();
 	}
+
+	// Not always the activity that started this one: when Android's System UI crashes, its restart recreates the runner's activity (seen on
+	// API 33), and the old one, destroyed for good, never comes back to the front
+	AppCompatActivity GetRunnerActivity() =>
+		MauiTestInstrumentation.Current is MauiTestInstrumentation instrumentation && instrumentation.CurrentExecutionContext is AppCompatActivity currentRunnerActivity
+			? currentRunnerActivity
+			: runnerActivity ?? throw new InvalidOperationException("The runner has no activity.");
 
 	static ActivityManager.AppTask GetTask(Activity activity)
 	{
