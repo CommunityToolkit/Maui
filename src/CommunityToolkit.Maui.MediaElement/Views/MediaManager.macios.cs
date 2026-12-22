@@ -32,9 +32,11 @@ public partial class MediaManager : IDisposable
 	bool hasMediaOpened;
 	bool hasMediaFailed;
 
-	// The player calls the observer every 200 ms while the media plays, and when its time jumps (a seek, Stop()) or playback starts or stops. Only the
-	// player that added it can remove it, so it is kept with that player.
+	// Media time, not real time: about every 200 ms at a Speed of 1, 100 ms at 2 and 400 ms at 0.5. The player also calls the observer when its time jumps
+	// (a seek, Stop()) and when playback starts or stops, so SeekTo and Stop don't update the Position themselves.
 	static readonly CMTime positionUpdateInterval = CMTime.FromSeconds(0.2, 1000);
+
+	// Only the player that added the observer can remove it (any other throws, which ends the app), so the token is kept with its player
 	(AVPlayer Player, NSObject Token)? periodicTimeObserver;
 
 	/// <summary>
@@ -306,6 +308,12 @@ public partial class MediaManager : IDisposable
 
 		var playerItem = PlayerItem;
 		Player.ReplaceCurrentItemWithPlayerItem(playerItem);
+
+		// A resting player doesn't call the position observer when its media is taken away
+		if (playerItem is null)
+		{
+			PlatformUpdatePosition();
+		}
 
 		// A StateChanged handler raised during the `ReplaceCurrentItemWithPlayerItem` can change the source or disconnect the handler
 		if (Player is null || !ReferenceEquals(PlayerItem, playerItem))
@@ -732,6 +740,7 @@ public partial class MediaManager : IDisposable
 		VolumeObserver = Player.AddObserver("volume", options, VolumeChanged);
 		StatusObserver = Player.AddObserver("status", options, StatusChanged);
 		TimeControlStatusObserver = Player.AddObserver("timeControlStatus", options, TimeControlStatusChanged);
+		// The time passed to the block can be older than a seek made in the same turn, so PlatformUpdatePosition reads the player
 		periodicTimeObserver = (Player, Player.AddPeriodicTimeObserver(positionUpdateInterval, DispatchQueue.MainQueue, _ => PlatformUpdatePosition()));
 	}
 
