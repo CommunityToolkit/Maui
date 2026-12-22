@@ -104,6 +104,7 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// <summary>
 	/// Gets or sets whether the media should start playing as soon as it's loaded.
 	/// </summary>
+	/// <remarks>While this is <see langword="false"/>, a new <see cref="Source"/> waits for <see cref="Play"/>, also when it replaces media that is playing.</remarks>
 	bool ShouldAutoPlay { get; set; }
 
 	/// <summary>

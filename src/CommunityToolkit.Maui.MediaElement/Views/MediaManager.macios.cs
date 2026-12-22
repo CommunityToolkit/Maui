@@ -246,6 +246,13 @@ public partial class MediaManager : IDisposable
 
 	protected virtual partial ValueTask PlatformUpdateSource()
 	{
+		// AVPlayer keeps its rate when its media is replaced, and would start this source without ShouldAutoPlay. It is paused before Opening is raised,
+		// so that Paused is reported for the previous media
+		if (!MediaElement.ShouldAutoPlay && Player is not null && Player.Rate is not 0)
+		{
+			Player.Pause();
+		}
+
 		MediaElement.CurrentStateChanged(MediaElementState.Opening);
 
 		if (Player is null)

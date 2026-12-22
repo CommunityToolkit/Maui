@@ -415,6 +415,13 @@ partial class MediaManager : IDisposable
 			return;
 		}
 
+		// The player stays told to play when its media is replaced, also when it had none, and would start this source without ShouldAutoPlay. It is
+		// paused before the first await, because a Play() that directly follows the new Source is meant for that source
+		if (!MediaElement.ShouldAutoPlay)
+		{
+			PlatformPause();
+		}
+
 		// The native states of a new source are reported as they come
 		lock (playbackStateLock)
 		{

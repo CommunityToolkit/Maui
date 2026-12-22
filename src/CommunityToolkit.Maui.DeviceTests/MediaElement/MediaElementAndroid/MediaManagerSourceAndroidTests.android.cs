@@ -435,6 +435,36 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task SourceThatReplacesPlayingMediaStartsOnlyWithShouldAutoPlay(bool shouldAutoPlay)
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element =>
+		{
+			element.ShouldAutoPlay = shouldAutoPlay;
+			element.Source = MediaSource.FromResource(toneAsset);
+		});
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			await WaitUntilLoadedAsync(mediaElement, recorder);
+			mediaElement.Play();
+			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
+
+			// Act
+			mediaElement.Source = MediaSource.FromResource(toneAsset);
+
+			// Assert
+			await WaitUntilAsync(() => recorder.OpenedCount is 2, "The new source never opened.");
+			Assert.Equal(shouldAutoPlay, GetPlayer(mediaElement).PlayWhenReady);
+			Assert.Empty(recorder.FailureMessages);
+		});
+	}
+
 	// The manager ignores the position of an emptied player, so only its own reset takes the position back to the start, also when Media3 holds back
 	// the callbacks of a change that a listener callback makes.
 	[Theory]

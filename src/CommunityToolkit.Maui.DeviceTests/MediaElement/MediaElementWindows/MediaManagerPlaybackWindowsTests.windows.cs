@@ -1282,13 +1282,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		// Arrange
 		SetupWindowsBuilder();
 		var clip = await FindClipThatPlaysAsync();
-		var fixture = await CreateManagerAsync(view => view.ShouldLoopPlayback = true);
-		await InvokeOnMainThreadAsync(() =>
-		{
-			// A frame-server player needs no video renderer
-			fixture.Player!.IsVideoFrameServerEnabled = true;
-			fixture.Manager.UpdateShouldLoopPlayback();
-		});
+		var fixture = await CreateFrameServerManagerAsync();
 		await OpenAsync(fixture.View, MediaSource.FromFile(clip), fixture.Manager);
 		var changeTimestamps = new ConcurrentQueue<long>();
 		fixture.View.PositionChanged += (_, _) => changeTimestamps.Enqueue(Stopwatch.GetTimestamp());
@@ -1318,13 +1312,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		// Arrange
 		SetupWindowsBuilder();
 		var clip = await FindClipThatPlaysAsync();
-		var fixture = await CreateManagerAsync(view => view.ShouldLoopPlayback = true);
-		await InvokeOnMainThreadAsync(() =>
-		{
-			// A frame-server player needs no video renderer
-			fixture.Player!.IsVideoFrameServerEnabled = true;
-			fixture.Manager.UpdateShouldLoopPlayback();
-		});
+		var fixture = await CreateFrameServerManagerAsync();
 		if (isPreviousSourceCleared)
 		{
 			await OpenAsync(fixture.View, MediaSource.FromFile(clip), fixture.Manager);
@@ -1336,9 +1324,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		await OpenAsync(fixture.View, MediaSource.FromFile(clip), fixture.Manager);
 
 		// Assert
-		Assert.False(
-			await AssertHelpers.Wait(() => fixture.Player!.PlaybackSession.Position > TimeSpan.Zero, 2000, 50),
-			"The source started by itself, without ShouldAutoPlay.");
+		await AssertStaysAtTheStartAsync(fixture);
 
 		// Act
 		await InvokeOnMainThreadAsync(() => fixture.Manager.Play());
@@ -1346,6 +1332,62 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		// Assert
 		await WaitUntilAsync(() => fixture.View.Position > TimeSpan.FromSeconds(0.3), () => $"MediaElement.Position is {fixture.View.Position} after Play().");
 	}
+
+	[Fact]
+	public async Task SourceThatReplacesPlayingMediaWaitsForPlay()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var clip = await FindClipThatPlaysAsync();
+		var fixture = await CreateFrameServerManagerAsync();
+		await OpenAsync(fixture.View, MediaSource.FromFile(clip), fixture.Manager);
+		await InvokeOnMainThreadAsync(() => fixture.Manager.Play());
+		await WaitUntilAsync(() => fixture.View.Position > TimeSpan.FromSeconds(0.3), "Precondition: the first source did not play.");
+
+		// Act
+		await OpenAsync(fixture.View, MediaSource.FromFile(clip), fixture.Manager);
+
+		// Assert
+		await AssertStaysAtTheStartAsync(fixture);
+	}
+
+	[Fact]
+	public async Task PlayRightAfterTheSourceIsSetStartsIt()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var clip = await FindClipThatPlaysAsync();
+		var fixture = await CreateFrameServerManagerAsync();
+
+		// Act
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			fixture.View.Source = MediaSource.FromFile(clip);
+			var sourceUpdateTask = fixture.Manager.UpdateSource();
+			fixture.Manager.Play();
+			await sourceUpdateTask;
+		});
+
+		// Assert
+		await WaitUntilAsync(() => fixture.View.Position > TimeSpan.FromSeconds(0.3), () => $"MediaElement.Position is {fixture.View.Position} after Play().");
+	}
+
+	// A frame-server player needs no video renderer
+	async Task<WinMediaManagerFixture> CreateFrameServerManagerAsync()
+	{
+		var fixture = await CreateManagerAsync(view => view.ShouldLoopPlayback = true);
+		await InvokeOnMainThreadAsync(() =>
+		{
+			fixture.Player!.IsVideoFrameServerEnabled = true;
+			fixture.Manager.UpdateShouldLoopPlayback();
+		});
+		return fixture;
+	}
+
+	static async Task AssertStaysAtTheStartAsync(WinMediaManagerFixture fixture) =>
+		Assert.False(
+			await AssertHelpers.Wait(() => fixture.Player!.PlaybackSession.Position > TimeSpan.Zero, 2000, 50),
+			"The source started by itself, without ShouldAutoPlay.");
 
 	// Only plain players say which clip this machine plays, so that a toolkit regression cannot turn into a skip
 	static async Task<string> FindClipThatPlaysAsync()

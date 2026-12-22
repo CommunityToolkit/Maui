@@ -118,6 +118,52 @@ public class MediaManagerPlaybackAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task SourceThatReplacesPlayingMediaStartsOnlyWithShouldAutoPlay(bool shouldAutoPlay)
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+		mediaElement.ShouldAutoPlay = shouldAutoPlay;
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
+			mediaElement.Play();
+			await WaitUntilAsync(() => mediaElement.CurrentState is MediaElementState.Playing, "Precondition: the first source did not play.");
+
+			// Act
+			await LoadAsync(mediaElement, handler, ResourceSource(NtscVideoResource));
+
+			// Assert
+			Assert.Equal(shouldAutoPlay ? 1f : 0f, handler.Manager!.NativePlayer!.Rate);
+		});
+	}
+
+	[Fact]
+	public async Task SourceAfterPlayOfAFailedSourceWaitsForPlay()
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			await SetSourceAsync(mediaElement, handler, MediaSource.FromFile("/does/not/exist.mp4"));
+			Assert.Equal(MediaElementState.Failed, mediaElement.CurrentState);
+			mediaElement.Play();
+
+			// Act
+			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
+
+			// Assert
+			Assert.Equal(0f, handler.Manager!.NativePlayer!.Rate);
+			Assert.Equal(MediaElementState.Paused, mediaElement.CurrentState);
+		});
+	}
+
 	[Fact]
 	public async Task PlayWhileTheSourceLoadsStartsIt()
 	{
