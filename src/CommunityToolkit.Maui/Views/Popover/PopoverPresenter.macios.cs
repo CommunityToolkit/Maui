@@ -31,6 +31,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 	WeakReference<View>? anchorReference;
 	Action? handleAnchorUnavailable;
 	readonly List<IDisposable> contentOffsetObservers = [];
+	readonly List<VisualElement> elementsAroundTheAnchor = [];
 	bool isPreferredContentSizeUpdatePending;
 	bool didReportAnchorUnavailable;
 	bool isAnchorCheckPending;
@@ -156,6 +157,7 @@ sealed class PopoverPresenter : IPopoverPresenter
 		popover.MeasureInvalidated += OnPopoverMeasureInvalidated;
 		popover.PropertyChanged += OnPopoverPropertyChanged;
 		ObserveScrollingOfAnchor(anchorView);
+		ObserveLayoutOfAnchor(anchor);
 
 		try
 		{
@@ -358,6 +360,28 @@ sealed class PopoverPresenter : IPopoverPresenter
 		}
 	}
 
+	// UIKit doesn't report an anchor that a layout pass moves, so the frames of the anchor and of the elements around it are watched.
+	// Key-value observing of their layers crashed the iOS 16.4 simulator
+	void ObserveLayoutOfAnchor(View anchor)
+	{
+		for (Element? element = anchor; element is not null; element = element.Parent)
+		{
+			if (element is VisualElement visualElement)
+			{
+				visualElement.PropertyChanged += OnFrameOfElementAroundTheAnchorChanged;
+				elementsAroundTheAnchor.Add(visualElement);
+			}
+		}
+	}
+
+	void OnFrameOfElementAroundTheAnchorChanged(object? sender, PropertyChangedEventArgs e)
+	{
+		if (e.PropertyName is nameof(VisualElement.X) or nameof(VisualElement.Y) or nameof(VisualElement.Width) or nameof(VisualElement.Height))
+		{
+			ScheduleAnchorCheck();
+		}
+	}
+
 	// UIKit calls WillRepositionPopover in the middle of a layout pass, so the anchor is checked on the next main-loop turn
 	void ScheduleAnchorCheck()
 	{
@@ -498,6 +522,13 @@ sealed class PopoverPresenter : IPopoverPresenter
 		}
 
 		contentOffsetObservers.Clear();
+
+		foreach (var element in elementsAroundTheAnchor)
+		{
+			element.PropertyChanged -= OnFrameOfElementAroundTheAnchorChanged;
+		}
+
+		elementsAroundTheAnchor.Clear();
 	}
 
 	void ReleaseViewController()
