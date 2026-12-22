@@ -101,7 +101,7 @@ public partial class MauiMediaElement
 		{
 			// The picture-in-picture window can bring the system bars back: full screen hides them again, and still restores them when it's left
 			SetSystemBarsVisibility(CurrentPlatformContext.GetWindow(activity), saveSystemBarsVisibility: false);
-			// After an early return, Android 8.1 clears the flags that hide the bars once more, shortly before the window gets the focus
+			// After an early return, Android 8.1 clears the flags that hide the bars again, shortly before the window gets the focus
 			shouldHideSystemBarsOnWindowFocus = !HasWindowFocus;
 			RequestVideoFrameLayout();
 			ReportScreenState(MediaElementScreenState.FullScreen);

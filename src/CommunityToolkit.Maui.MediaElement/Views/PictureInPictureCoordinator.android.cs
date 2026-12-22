@@ -297,11 +297,11 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 		}
 	}
 
-	// IDefaultLifecycleObserver: Android pauses the activity as the automatic start begins, and tells the app nothing else until the small window
-	// has settled (the user-leave hint doesn't come). Android 12.0 doesn't pause it: the controls then stay until OnPictureInPictureStarted.
+	// IDefaultLifecycleObserver: Android 12 and later pause the activity as their automatic start begins. Before Android 15 they tell the app nothing
+	// else until the small window has settled. Android 12.0 doesn't pause it: the controls then stay until OnPictureInPictureStarted.
 	public void OnPause(ILifecycleOwner owner)
 	{
-		if (IsAutoEnterWanted)
+		if (OperatingSystem.IsAndroidVersionAtLeast(31) && IsAutoEnterWanted)
 		{
 			FullScreenElement?.HideControlsImmediately();
 		}

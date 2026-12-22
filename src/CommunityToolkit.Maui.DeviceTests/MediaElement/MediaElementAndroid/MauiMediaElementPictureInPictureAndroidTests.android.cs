@@ -1241,6 +1241,33 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		});
 	}
 
+	// Before Android 12 the library starts picture-in-picture itself, so a pause, such as a permission dialog's, says nothing about a start
+	[Fact]
+	public async Task PauseBeforeAndroid12LeavesTheControlsOfTheFullScreenVideo()
+	{
+		// Arrange
+		SkipWithoutPictureInPicture();
+		Skip.If(OperatingSystem.IsAndroidVersionAtLeast(31), "Android 12 and later start picture-in-picture on their own as they pause the activity, so the controls hide then.");
+
+		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		{
+			var mediaElement = await ShowPlayingVideoOnThePageAsync(hostActivity, platformView, playerView);
+			mediaElement.ShouldShowPlaybackControls = true;
+			playerView.UseController = true;
+			playerView.ControllerShowTimeoutMs = 0;
+			GetFullscreenButton(playerView).PerformClick();
+			playerView.ShowController();
+			await WaitUntilAsync(() => playerView.IsControllerFullyVisible, "The controls never showed.", videoWaitTimeout);
+
+			// Act
+			ReportLifecycleEvent(hostActivity, Lifecycle.Event.OnPause);
+
+			// Assert
+			Assert.True(playerView.IsControllerFullyVisible);
+			ReportLifecycleEvent(hostActivity, Lifecycle.Event.OnResume);
+		});
+	}
+
 	// Android would restart such an activity when picture-in-picture starts, and the video would be gone
 	[Fact]
 	public async Task PictureInPictureButtonStaysHiddenWithoutTheConfigurationChanges()
