@@ -155,6 +155,7 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 			var (_, controller) = manager.CreatePlatformView();
 			var playerViewControllerDelegate = Assert.IsType<PlayerViewControllerDelegate>(controller.Delegate);
 			using var coordinator = new AppleFakeTransitionCoordinator();
+			using var error = new NSError(new NSString("CommunityToolkit.Maui.DeviceTests"), 1);
 			playerViewControllerDelegate.WillBeginFullScreenPresentation(controller, coordinator);
 			coordinator.End(cancelled: false);
 			List<FullScreenStateChangedEventArgs> changes = [];
@@ -172,7 +173,6 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 			}
 
 			// Act
-			using var error = new NSError(new NSString("CommunityToolkit.Maui.DeviceTests"), 1);
 			playerViewControllerDelegate.FailedToStartPictureInPicture(controller, error);
 
 			// Assert
@@ -281,9 +281,8 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	// A page popped during picture-in-picture disconnects its handler before AVKit stops picture-in-picture: the late callbacks of the released
-	// delegate must change nothing, because the disconnect already reported Default. The video starts full screen because a delegate that
-	// still listened would then report FullScreen: another Default would change nothing and the test couldn't fail
+	// A page popped during picture-in-picture disconnects its handler before AVKit stops picture-in-picture. The video starts full screen, so that
+	// a manager that still listened to the released delegate would report FullScreen: another Default would change nothing, and the test couldn't fail
 	[Fact]
 	public async Task DidStopAfterTheManagerWasDisposedChangesNothing()
 	{

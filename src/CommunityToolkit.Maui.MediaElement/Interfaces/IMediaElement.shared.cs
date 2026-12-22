@@ -139,7 +139,7 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// </summary>
 	/// <remarks>
 	/// <para>
-	/// Only the user starts picture-in-picture, with the picture-in-picture button of the playback controls: AVKit's own button on iOS and Mac
+	/// The user starts picture-in-picture with the picture-in-picture button of the playback controls: AVKit's own button on iOS and Mac
 	/// Catalyst, a button next to the full-screen button on Android and Windows. On iOS and Android it also starts when the user leaves the app
 	/// while the video plays full screen. Both need <see cref="ShouldShowPlaybackControls"/> set to <see langword="true"/>. On Android and Windows
 	/// the button shows only for media with a video (<see cref="MediaWidth"/> and <see cref="MediaHeight"/> above 0). On Android it also hides

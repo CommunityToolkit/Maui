@@ -829,6 +829,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
 			GetPlayerOf(playerView).PlayWhenReady = true;
 			SetCurrentState(mediaElement, MediaElementState.Playing);
+			hostActivity.AppliedPictureInPictureParams.Clear();
 			GetFullscreenButton(playerView).PerformClick();
 			Assert.NotEmpty(hostActivity.AppliedPictureInPictureParams);
 			hostActivity.AppliedPictureInPictureParams.Clear();
