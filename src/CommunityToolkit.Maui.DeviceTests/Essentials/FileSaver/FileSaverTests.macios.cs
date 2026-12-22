@@ -3,7 +3,6 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using CommunityToolkit.Maui.Storage;
 using Foundation;
-using ObjCRuntime;
 using UIKit;
 
 namespace CommunityToolkit.Maui.DeviceTests;
@@ -557,40 +556,33 @@ public partial class FileSaverTests
 	}
 
 	[Fact]
-	public async Task ThePickerAndItsDelegateAreNotKeptAliveOnceTheSaveIsDone()
+	public async Task AClosedPickerIsKeptForAWhileAndThenReleasedWithItsDelegate()
 	{
+		// Arrange
 		var fileName = UniqueName("report", ".txt");
 		TrackTemporaryFolders(fileName);
 		var (operation, picker, pickerDelegate) = await StartSaveAsync(fileName, new MemoryStream([1]));
 		var references = new[] { new WeakReference(picker), new WeakReference(pickerDelegate) };
+
+		// Act
 		await FilesApplePicker.SimulateUserCancelsAsync(picker);
 		await operation.WaitAsync(operationTimeout);
 		await InvokeOnMainThreadAsync(FilesApplePicker.DismissAnyPickerAsync);
 		picker = null!;
 		pickerDelegate = null!;
 		operation = null!;
-
-		await FilesApplePicker.WaitUntilReleasedAsync(references[0]);
-		await VisualBehaviorHelpers.WaitForGCAsync(references);
-	}
-
-	[Fact]
-	public async Task ThePickerIsKeptUntilItHasBeenOffScreenForAWhile()
-	{
-		// Arrange
-		var fileName = UniqueName("report", ".txt");
-		TrackTemporaryFolders(fileName);
-		var (operation, picker, _) = await StartSaveAsync(fileName, new MemoryStream([1]));
-
-		// Act
-		await FilesApplePicker.SimulateUserCancelsAsync(picker);
-		await operation.WaitAsync(operationTimeout);
 		await Task.Delay(FilesApplePicker.TimeAPickerIsKept - TimeSpan.FromSeconds(5));
 
 		// Assert
-		Assert.NotEqual(NativeHandle.Zero, picker.Handle);
-		await FilesApplePicker.WaitUntilReleasedAsync(new WeakReference(picker));
+		Assert.True(FilesApplePicker.IsKept(references[0]), "The picker was released too early.");
+
+		// Act
+		await FilesApplePicker.WaitUntilReleasedAsync(references[0]);
+
+		// Assert
+		await VisualBehaviorHelpers.WaitForGCAsync(references);
 	}
+
 
 	// iOS 18 and earlier crash the app when the view service of a picker messages the picker after it was released
 	[Fact]

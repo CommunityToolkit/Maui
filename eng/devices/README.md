@@ -346,7 +346,7 @@ The platform script runs in the process of `run.ps1`, so a step gets the script'
 ```bash
 export DEVICE_TEST_CONFIGURATION=Release DEVICE_TEST_SKIP_CAPABILITIES=Camera,OnlineSpeechRecognition
 pwsh eng/devices/run.ps1 -Platform maccatalyst -Target buildOnly -Configuration "$DEVICE_TEST_CONFIGURATION"
-pwsh eng/devices/run.ps1 -Platform maccatalyst -Target testOnly -Configuration "$DEVICE_TEST_CONFIGURATION" -Timeout 00:30:00
+pwsh eng/devices/run.ps1 -Platform maccatalyst -Target testOnly -Configuration "$DEVICE_TEST_CONFIGURATION" -Timeout 00:45:00
 ```
 
 The jobs build and run the app in `Release` (`DEVICE_TEST_CONFIGURATION`), the configuration that apps ship in; a manual run can choose `Debug` (the `configuration` input) for readable BCL exception messages and line numbers in stack traces. Debug runs every assembly in the Mono interpreter on Android, iOS and Mac Catalyst (MAUI sets `UseInterpreter` for Debug) and trims nothing, which no shipped app does, so it cannot show what only a Release build does:

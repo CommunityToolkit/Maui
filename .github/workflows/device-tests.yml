@@ -1101,10 +1101,10 @@ jobs:
                 if: ${{ env.DEVICE_TEST_COVERAGE != 'true' }}
                 run: pwsh ./eng/devices/run.ps1 -Platform maccatalyst -Target buildOnly -Configuration "$DEVICE_TEST_CONFIGURATION"
 
-            # 30 minutes: the tests of every package took 7.6 minutes on this runner.
+            # 45 minutes: the tests of every package took 28 to 29 minutes on this runner in December 2026.
             -   name: Run device tests
                 if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
-                run: pwsh ./eng/devices/run.ps1 -Platform maccatalyst -Target ${{ env.DEVICE_TEST_COVERAGE == 'true' && 'buildAndTest' || 'testOnly' }} -Configuration "$DEVICE_TEST_CONFIGURATION" -Timeout 00:30:00
+                run: pwsh ./eng/devices/run.ps1 -Platform maccatalyst -Target ${{ env.DEVICE_TEST_COVERAGE == 'true' && 'buildAndTest' || 'testOnly' }} -Configuration "$DEVICE_TEST_CONFIGURATION" -Timeout 00:45:00
 
             -   name: Upload device test results
                 if: always()

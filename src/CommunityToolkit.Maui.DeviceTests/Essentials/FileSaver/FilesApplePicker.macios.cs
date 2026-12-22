@@ -81,10 +81,12 @@ public static class FilesApplePicker
 		return onTop!;
 	}
 
+	public static bool IsKept(WeakReference picker) => picker.Target is NSObject keptPicker && keptPicker.Handle != NativeHandle.Zero;
+
 	// The library keeps the picker until it has been off screen for a while (DocumentPickerRelease). Waiting for that release before
 	// WaitForGCAsync keeps the parked collection passes, which slow down every delayed check, out of the GC budget.
 	public static Task WaitUntilReleasedAsync(WeakReference picker) =>
-		AssertionExtensions.AssertEventuallyAsync(() => Task.FromResult(picker.Target is not NSObject releasedPicker || releasedPicker.Handle == NativeHandle.Zero), timeout: (int)releaseTimeout.TotalMilliseconds, message: "The picker was never released.");
+		AssertionExtensions.AssertEventuallyAsync(() => Task.FromResult(!IsKept(picker)), timeout: (int)releaseTimeout.TotalMilliseconds, message: "The picker was never released.");
 
 	// Lets the last pickers of a test be released inside that test, where a crash is blamed on it
 	public static Task WaitUntilEveryClosedPickerIsReleasedAsync()
