@@ -307,7 +307,7 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 		}
 	}
 
-	// Android resumes the activity after an expand, never after a close
+	// Only an expand resumes the activity, never a close
 	public void OnResume(ILifecycleOwner owner) => PresumablyExpandedElement = null;
 
 	// The activity stops before the user had it back: the window was closed. During picture-in-picture a stop is only a locked screen, and no

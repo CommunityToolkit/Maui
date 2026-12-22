@@ -22,7 +22,7 @@ public partial class MauiMediaElement
 	// The video's own frame, not the whole PlayerView, which has the letterbox around the video
 	global::Android.Views.View? videoFrame;
 
-	// From the press of the button, or the user leaving the app, until Android reports that picture-in-picture started
+	// From the press of the button, or the user leaving the app, until Android reports a start or an end, or the window gets the focus back
 	bool isPictureInPictureStarting;
 
 	bool areControlsHiddenForPictureInPicture;
@@ -77,7 +77,7 @@ public partial class MauiMediaElement
 	}
 
 	/// <summary>
-	/// Android reports that picture-in-picture ended: the user expanded it back to the app, or closed it.
+	/// Picture-in-picture ended: the user expanded it back to the app, or closed it. Android reports it, or the window focus shows that the user is back.
 	/// </summary>
 	internal void OnPictureInPictureEnded(bool wasClosed)
 	{

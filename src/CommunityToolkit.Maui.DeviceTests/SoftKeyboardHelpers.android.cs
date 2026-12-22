@@ -14,7 +14,7 @@ using AView = Android.Views.View;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-// At the app root because the tests of Behaviors and of Extensions/KeyboardExtensions share them.
+// At the app root because the tests of Behaviors, Extensions/KeyboardExtensions and picture-in-picture share them.
 static class SoftKeyboardHelpers
 {
 	public const int Timeout = 5000;
@@ -43,8 +43,8 @@ static class SoftKeyboardHelpers
 		Skip.If(hasHardwareKeyboard && !showsImeWithHardwareKeyboard, "This Android device reports a hardware keyboard (AVD hw.keyboard=yes), so Android does not show the soft keyboard.");
 	}
 
-	// A system dialog keeps the window focus until somebody closes it (Android 11 shows "Bluetooth keeps stopping" for 5 minutes), and Android
-	// shows no soft keyboard for a window without the focus.
+	// A system dialog keeps the window focus until somebody closes it (Android 11 shows "Bluetooth keeps stopping" for 5 minutes). Android shows no
+	// soft keyboard without the focus, and a focus that comes late looks to picture-in-picture like the user's return.
 	public static async Task EnsureWindowHasFocusAsync(AView view, int timeout = Timeout)
 	{
 		if (await Wait(() => view.HasWindowFocus, windowFocusGracePeriod, pollInterval))

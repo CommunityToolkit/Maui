@@ -1516,17 +1516,17 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		// Arrange
 		SkipWithoutPictureInPicture();
 		PictureInPictureHostActivity? hostActivity = null;
-		var hasPictureInPictureStarted = new StrongBox<bool>();
+		var recorder = new PictureInPictureStartRecorder();
 
 		try
 		{
 			var (platformViewReference, mediaElementReference) = await InvokeOnMainThreadAsync(async () =>
 			{
 				hostActivity = await PictureInPictureHostActivity.StartAsync(GetRunnerActivity(), waitTimeout);
-				var references = ShowViewThatReportsPictureInPicture(hostActivity, hasPictureInPictureStarted);
+				var references = ShowViewThatReportsPictureInPicture(hostActivity, recorder);
 				await WaitUntilAsync(() => IsAttachedWithFocus(references.PlatformView), "The picture-in-picture activity never showed the view, or its window never got the focus: another window may be in front.", videoWaitTimeout);
 				ClickPictureInPictureButton(references.PlatformView);
-				await WaitUntilAsync(() => hasPictureInPictureStarted.Value, "Picture-in-picture never started.", videoWaitTimeout);
+				await WaitUntilAsync(() => recorder.HasPictureInPictureStarted, "Picture-in-picture never started.", videoWaitTimeout);
 				if (isEndReportedBeforeTheDispose)
 				{
 					ReportPictureInPictureMode(hostActivity, isInPictureInPictureMode: false);
@@ -1553,13 +1553,13 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 
 	// Not inlined, and the steps on the view too: a local or an async state machine of the test would keep the view alive
 	[MethodImpl(MethodImplOptions.NoInlining)]
-	static (WeakReference PlatformView, WeakReference MediaElement) ShowViewThatReportsPictureInPicture(PictureInPictureHostActivity hostActivity, StrongBox<bool> hasPictureInPictureStarted)
+	static (WeakReference PlatformView, WeakReference MediaElement) ShowViewThatReportsPictureInPicture(PictureInPictureHostActivity hostActivity, PictureInPictureStartRecorder recorder)
 	{
 		var platformView = CreateMauiMediaElementWithAPlayer(hostActivity, out _);
 		var mediaElement = CreateMediaElementWithVideo();
 		hostActivity.SetContentView(platformView);
 		platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
-		platformView.FullScreenStateChanged += (_, e) => hasPictureInPictureStarted.Value |= e.NewState is MediaElementScreenState.PictureInPicture;
+		platformView.FullScreenStateChanged += recorder.OnFullScreenStateChanged;
 		return (new WeakReference(platformView), new WeakReference(mediaElement));
 	}
 
@@ -1918,6 +1918,15 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 
 	// The layout is the parent of the PlayerView, which moves between the view and the window
 	sealed record PictureInPictureRequest(PictureInPictureHostActivity HostActivity, MauiMediaElement PlatformView, PlayerView PlayerView, AView Layout, List<FullScreenStateChangedEventArgs> Changes);
+
+	// FullScreenStateChanged holds its handlers weakly: the test holds this object, so its handler survives a garbage collection
+	sealed class PictureInPictureStartRecorder
+	{
+		public bool HasPictureInPictureStarted { get; private set; }
+
+		public void OnFullScreenStateChanged(object? sender, FullScreenStateChangedEventArgs e) =>
+			HasPictureInPictureStarted |= e.NewState is MediaElementScreenState.PictureInPicture;
+	}
 
 	sealed class VideoInSecondRowAdapter(AView videoView, int rowHeight) : RecyclerView.Adapter
 	{

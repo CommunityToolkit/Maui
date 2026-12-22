@@ -290,8 +290,8 @@ public partial class MauiMediaElement : CoordinatorLayout
 	}
 
 	// Every way into and out of full screen (the button, a detach, a window that is removed, the view's disposal) goes through EnterFullScreen and
-	// LeaveFullScreen, and every way into and out of picture-in-picture through the coordinator's listener, a window that is removed, an activity
-	// that goes away and the view's disposal
+	// LeaveFullScreen, and every way into and out of picture-in-picture through the coordinator's listener, the window focus, a window that is
+	// removed, an activity that goes away and the view's disposal
 	void ReportScreenState(MediaElementScreenState newState)
 	{
 		if (newState == screenState)
