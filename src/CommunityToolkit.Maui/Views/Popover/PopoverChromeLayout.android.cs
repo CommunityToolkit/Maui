@@ -24,16 +24,19 @@ sealed class PopoverChromeLayout : FrameLayout
 
 	public int ArrowOffset { get; private set; }
 
+	public bool HasArrow { get; private set; } = true;
+
 	public void SetColor(AColor color) => backgroundDrawable.SetColor(color);
 
 	public void SetArrow(PopoverSide side, int arrowOffset)
 	{
-		if (isArrowSet && side == ArrowSide && arrowOffset == ArrowOffset)
+		if (isArrowSet && HasArrow && side == ArrowSide && arrowOffset == ArrowOffset)
 		{
 			return;
 		}
 
 		isArrowSet = true;
+		HasArrow = true;
 		ArrowSide = side;
 		ArrowOffset = arrowOffset;
 
@@ -45,6 +48,20 @@ sealed class PopoverChromeLayout : FrameLayout
 			side is PopoverSide.Top ? length : 0);
 
 		backgroundDrawable.SetArrow(side, arrowOffset);
+		InvalidateOutline();
+	}
+
+	public void HideArrow()
+	{
+		if (isArrowSet && !HasArrow)
+		{
+			return;
+		}
+
+		isArrowSet = true;
+		HasArrow = false;
+		SetPadding(0, 0, 0, 0);
+		backgroundDrawable.HideArrow();
 		InvalidateOutline();
 	}
 

@@ -14,7 +14,8 @@ enum PopoverSide
 readonly record struct PopoverArrow(double Length, double MinimumOffset);
 
 // ArrowOffset is measured from Bounds.Left (Top and Bottom) or Bounds.Top (Left and Right) to the centre line of the arrow
-readonly record struct PopoverLayout(PopoverSide Side, Rect Bounds, double ArrowOffset);
+// When HasArrow is false the popover covers the anchor, and Side is only the preferred side
+readonly record struct PopoverLayout(PopoverSide Side, Rect Bounds, double ArrowOffset, bool HasArrow = true);
 
 // Callers pass DIPs in the coordinates of the window
 static class PopoverPlacementCalculator
@@ -56,8 +57,27 @@ static class PopoverPlacementCalculator
 			}
 		}
 
+		var layoutsWithRoomForTheArrow = shrunkLayoutsByPreference.Where(layout => HasMinimumBodyLength(layout, arrow)).ToArray();
+		if (layoutsWithRoomForTheArrow.Length == 0)
+		{
+			return CalculateLayoutOverTheAnchor(visibleAnchor, contentSize, usableBounds, sidesByPreference[0]);
+		}
+
 		// MaxBy keeps the first of equal areas, so ties keep the preference order
-		return shrunkLayoutsByPreference.MaxBy(static layout => layout.Bounds.Width * layout.Bounds.Height);
+		return layoutsWithRoomForTheArrow.MaxBy(static layout => layout.Bounds.Width * layout.Bounds.Height);
+	}
+
+	// For an anchor that leaves no side with room for the arrow, such as one that fills the window
+	public static PopoverLayout CalculateLayoutOverTheAnchor(Rect anchorBounds, Size contentSize, Rect usableBounds, PopoverSide preferredSide)
+	{
+		var visibleAnchor = GetVisibleAnchor(anchorBounds, usableBounds);
+		var width = Math.Min(contentSize.Width, usableBounds.Width);
+		var height = Math.Min(contentSize.Height, usableBounds.Height);
+
+		var x = Clamp(visibleAnchor.Center.X - (width / 2), usableBounds.Left, usableBounds.Right - width);
+		var y = Clamp(visibleAnchor.Center.Y - (height / 2), usableBounds.Top, usableBounds.Bottom - height);
+
+		return new PopoverLayout(preferredSide, new Rect(x, y, width, height), 0, HasArrow: false);
 	}
 
 	// A guide no taller than the bottom safe area is a hidden keyboard, or a guide without a frame yet (seen on iOS 15.5)
@@ -77,7 +97,9 @@ static class PopoverPlacementCalculator
 	{
 		var visibleAnchor = GetVisibleAnchor(anchorBounds, usableBounds);
 		var contentSizeOnSide = GetContentSizeOnSide(side, visibleAnchor, contentSize, usableBounds, arrow, measureAtWidth);
-		return CalculateLayoutForContentSize(side, visibleAnchor, contentSizeOnSide, usableBounds, arrow);
+		var layout = CalculateLayoutForContentSize(side, visibleAnchor, contentSizeOnSide, usableBounds, arrow);
+
+		return HasMinimumBodyLength(layout, arrow) ? layout : CalculateLayoutOverTheAnchor(visibleAnchor, contentSize, usableBounds, side);
 	}
 
 	// For a popover that the platform placed. False when no side of it faces the anchor with room for the arrow, for example when it covers the anchor
@@ -108,6 +130,13 @@ static class PopoverPlacementCalculator
 	// .NET MAUI limits a measured size to the space it was measured in. Content that got no taller was squeezed, not wrapped, and content as tall as the usable area can be cut
 	static bool ShowsAllOfTheWrappedContent(PopoverLayout layout, Size contentSize, Rect usableBounds) =>
 		layout.Bounds.Height > contentSize.Height + measureTolerance && layout.Bounds.Height < usableBounds.Height - measureTolerance;
+
+	// A shorter body can't draw its rounded corners beside the arrow
+	static bool HasMinimumBodyLength(PopoverLayout layout, PopoverArrow arrow)
+	{
+		var bodyLength = IsVertical(layout.Side) ? layout.Bounds.Height : layout.Bounds.Width;
+		return bodyLength >= 2 * arrow.MinimumOffset;
+	}
 
 	static PopoverLayout CalculateLayoutForContentSize(PopoverSide side, Rect visibleAnchor, Size contentSize, Rect usableBounds, PopoverArrow arrow)
 	{

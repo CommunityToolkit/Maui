@@ -105,6 +105,37 @@ public partial class PopoverTests
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	});
 
+	[Fact]
+	public Task AnAnchorThatFillsTheWindowGetsNoArrow() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		anchor.WidthRequest = -1;
+		anchor.HeightRequest = -1;
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Red });
+
+		// Act
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+		var presenter = getPresenter();
+		var chrome = GetChrome(presenter);
+		var context = chrome.Context ?? throw new InvalidOperationException("The chrome has no context.");
+		var windowView = (anchor.Handler?.PlatformView as AView)?.RootView ?? throw new InvalidOperationException("The anchor is not in a window.");
+		var chromeLocation = GetLocationOnScreen(chrome);
+		var windowLocation = GetLocationOnScreen(windowView);
+
+		// Assert
+		Assert.False(GetLayout(presenter).HasArrow, "The popover has a layout with an arrow.");
+		Assert.False(chrome.HasArrow, "The chrome shows an arrow.");
+		Assert.Equal(0, chrome.PaddingLeft + chrome.PaddingTop + chrome.PaddingRight + chrome.PaddingBottom);
+		Assert.True(context.FromPixels(chrome.Height) >= 49, $"The popover is {context.FromPixels(chrome.Height)} DIPs high, less than its 50 DIPs of content.");
+		Assert.True(chromeLocation[0] >= windowLocation[0] && chromeLocation[1] >= windowLocation[1]
+			&& chromeLocation[0] + chrome.Width <= windowLocation[0] + windowView.Width + 1
+			&& chromeLocation[1] + chrome.Height <= windowLocation[1] + windowView.Height + 1,
+			$"The popover at ({chromeLocation[0]}, {chromeLocation[1]}), {chrome.Width} x {chrome.Height} px is outside the window at ({windowLocation[0]}, {windowLocation[1]}), {windowView.Width} x {windowView.Height} px.");
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	}, horizontalOptions: LayoutOptions.Fill, verticalOptions: LayoutOptions.Fill);
+
 	[Theory]
 	[InlineData(PopoverPlacement.Bottom)]
 	[InlineData(PopoverPlacement.Leading)]

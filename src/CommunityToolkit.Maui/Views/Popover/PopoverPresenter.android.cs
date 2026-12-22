@@ -235,7 +235,14 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 
 		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, request.Options.Placement, request.IsRightToLeft, arrow, width => MeasureAtNarrowedWidth(request.Popover, width, usableBounds.Height));
 		CurrentLayout = layout;
-		chrome.SetArrow(layout.Side, (int)Math.Round(context.ToPixels(layout.ArrowOffset)));
+		if (layout.HasArrow)
+		{
+			chrome.SetArrow(layout.Side, (int)Math.Round(context.ToPixels(layout.ArrowOffset)));
+		}
+		else
+		{
+			chrome.HideArrow();
+		}
 
 		if (isShowing)
 		{
@@ -307,6 +314,11 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		var y = (int)Math.Round(context.ToPixels(layout.Bounds.Y));
 		var width = (int)Math.Round(context.ToPixels(layout.Bounds.Width));
 		var height = (int)Math.Round(context.ToPixels(layout.Bounds.Height));
+
+		if (!layout.HasArrow)
+		{
+			return (x, y, width, height);
+		}
 
 		return layout.Side switch
 		{

@@ -17,6 +17,7 @@ sealed class PopoverBackgroundDrawable(float cornerRadius, float arrowLength, fl
 
 	PopoverSide arrowSide = PopoverSide.Bottom;
 	float arrowOffset;
+	bool hasArrow = true;
 	ARectF bodyRect = new();
 
 	public APath BodyPath => bodyPath;
@@ -33,6 +34,14 @@ sealed class PopoverBackgroundDrawable(float cornerRadius, float arrowLength, fl
 	{
 		arrowSide = side;
 		arrowOffset = offset;
+		hasArrow = true;
+		RebuildPaths();
+		InvalidateSelf();
+	}
+
+	public void HideArrow()
+	{
+		hasArrow = false;
 		RebuildPaths();
 		InvalidateSelf();
 	}
@@ -68,10 +77,10 @@ sealed class PopoverBackgroundDrawable(float cornerRadius, float arrowLength, fl
 	{
 		var bounds = Bounds;
 		bodyRect = new ARectF(
-			bounds.Left + (arrowSide is PopoverSide.Right ? arrowLength : 0),
-			bounds.Top + (arrowSide is PopoverSide.Bottom ? arrowLength : 0),
-			bounds.Right - (arrowSide is PopoverSide.Left ? arrowLength : 0),
-			bounds.Bottom - (arrowSide is PopoverSide.Top ? arrowLength : 0));
+			bounds.Left + (hasArrow && arrowSide is PopoverSide.Right ? arrowLength : 0),
+			bounds.Top + (hasArrow && arrowSide is PopoverSide.Bottom ? arrowLength : 0),
+			bounds.Right - (hasArrow && arrowSide is PopoverSide.Left ? arrowLength : 0),
+			bounds.Bottom - (hasArrow && arrowSide is PopoverSide.Top ? arrowLength : 0));
 
 		bodyPath.Reset();
 		bodyPath.AddRoundRect(bodyRect, cornerRadius, cornerRadius, APath.Direction.Cw!);
@@ -83,7 +92,7 @@ sealed class PopoverBackgroundDrawable(float cornerRadius, float arrowLength, fl
 
 	void AddArrow()
 	{
-		if (arrowLength <= 0)
+		if (!hasArrow || arrowLength <= 0)
 		{
 			return;
 		}

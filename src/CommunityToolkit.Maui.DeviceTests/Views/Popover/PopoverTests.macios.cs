@@ -348,6 +348,41 @@ public partial class PopoverTests
 	}, horizontalOptions: LayoutOptions.Start);
 
 	[Fact]
+	public Task AnAnchorThatFillsTheWindowGetsNoArrow() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		anchor.WidthRequest = -1;
+		anchor.HeightRequest = -1;
+		var popover = CreatePopover(out var getPresenter, new BoxView { WidthRequest = 100, HeightRequest = 50, Color = Colors.Red });
+
+		// Act
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Bottom });
+		var presenter = getPresenter();
+		var layout = presenter.CurrentLayout ?? throw new InvalidOperationException("The presenter has no layout.");
+		var permittedArrowDirections = presenter.PresentationController?.PermittedArrowDirections;
+		var arrowDirection = presenter.PresentationController?.ArrowDirection;
+		var preferredContentSize = presenter.ViewController?.PreferredContentSize ?? throw new InvalidOperationException("The native popover is not shown.");
+		var nativeBounds = GetNativePopoverBoundsInWindow(presenter);
+		var windowBounds = GetWindowBounds(anchor);
+
+		// Assert
+		Assert.False(layout.HasArrow, "The popover has a layout with an arrow.");
+		AotSafeAssert.Equal((UIPopoverArrowDirection)0, permittedArrowDirections);
+		Assert.True(preferredContentSize.Height >= 49, $"The preferred content size is {preferredContentSize.Height} DIPs high, less than its 50 DIPs of content.");
+		Assert.True(arrowDirection is null or UIPopoverArrowDirection.Unknown or (UIPopoverArrowDirection)0, $"UIKit reports the arrow direction {arrowDirection} for a popover without an arrow.");
+		Assert.True(nativeBounds.Height >= 49, $"UIKit shows the popover {nativeBounds.Height} DIPs high, less than its 50 DIPs of content.");
+
+		// On Mac Catalyst the popover is in its own window, which UIKit can't map into the anchor's
+		if (!OperatingSystem.IsMacCatalyst())
+		{
+			Assert.True(windowBounds.Contains(nativeBounds), $"The popover at {nativeBounds} is outside the window at {windowBounds}.");
+		}
+
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	}, horizontalOptions: LayoutOptions.Fill, verticalOptions: LayoutOptions.Fill);
+
+	[Fact]
 	public Task PreferredContentSizeMatchesTheCalculatedLayout() => RunWithAnchorAsync(async (_, anchor) =>
 	{
 		// Arrange

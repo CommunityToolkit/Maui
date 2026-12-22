@@ -112,18 +112,22 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 		// UIKit keeps the popover out of the area a docked keyboard covers and gives that area back when the keyboard hides, so the keyboard decides only the side
 		Size MeasureAtWidth(double width) => ((IView)popover).Measure(width, usableBounds.Height);
-		var side = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBoundsAboveTheKeyboard, options.Placement, isRightToLeft, arrow, MeasureAtWidth).Side;
-		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(side, anchorBounds, contentSize, usableBounds, arrow, MeasureAtWidth);
+		var layoutAboveTheKeyboard = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBoundsAboveTheKeyboard, options.Placement, isRightToLeft, arrow, MeasureAtWidth);
+		var layout = layoutAboveTheKeyboard.HasArrow
+			? PopoverPlacementCalculator.CalculateLayoutOnSide(layoutAboveTheKeyboard.Side, anchorBounds, contentSize, usableBounds, arrow, MeasureAtWidth)
+			: layoutAboveTheKeyboard;
 
 		CurrentLayout = layout;
 		popoverViewController.PreferredContentSize = new CGSize(layout.Bounds.Width, layout.Bounds.Height);
 
 		// SourceRect stays unset: since iOS 13.2 UIKit then follows the frame of the source view
 		presentationController.SourceView = anchorView;
-		presentationController.PermittedArrowDirections = options.Placement is PopoverPlacement.Default ? UIPopoverArrowDirection.Any : GetArrowDirection(layout.Side);
+		presentationController.PermittedArrowDirections = !layout.HasArrow
+			? (UIPopoverArrowDirection)0
+			: options.Placement is PopoverPlacement.Default ? UIPopoverArrowDirection.Any : GetArrowDirection(layout.Side);
 
 		// UIKit itself knows where the keyboard is: between these two sides it opens below, or above when the keyboard covers the room below
-		var isSideAboveAllowedToo = options.Placement is not PopoverPlacement.Default && layout.Side is PopoverSide.Bottom && CanAnUnreportedKeyboardBeShown(platformWindow);
+		var isSideAboveAllowedToo = layout.HasArrow && options.Placement is not PopoverPlacement.Default && layout.Side is PopoverSide.Bottom && CanAnUnreportedKeyboardBeShown(platformWindow);
 		if (isSideAboveAllowedToo)
 		{
 			presentationController.PermittedArrowDirections |= GetArrowDirection(PopoverSide.Top);
@@ -462,7 +466,9 @@ sealed class PopoverPresenter : IPopoverPresenter
 		lastMeasuredUsableSize = usableBounds.Size;
 		var contentSize = ((IView)popover).Measure(usableBounds.Width, usableBounds.Height);
 		var anchorBounds = GetVisibleAnchorRect(anchorView, platformWindow);
-		var layout = PopoverPlacementCalculator.CalculateLayoutOnSide(side, anchorBounds, contentSize, usableBounds, arrow, width => ((IView)popover).Measure(width, usableBounds.Height));
+		var layout = currentLayout.HasArrow
+			? PopoverPlacementCalculator.CalculateLayoutOnSide(side, anchorBounds, contentSize, usableBounds, arrow, width => ((IView)popover).Measure(width, usableBounds.Height))
+			: PopoverPlacementCalculator.CalculateLayoutOverTheAnchor(anchorBounds, contentSize, usableBounds, currentLayout.Side);
 		CurrentLayout = layout;
 
 		var currentSize = popoverViewController.PreferredContentSize;
