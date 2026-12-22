@@ -398,8 +398,8 @@ public partial class MediaManager : IDisposable
 
 	protected virtual partial void PlatformUpdateShouldAllowPictureInPicture()
 	{
-		// Turning the setting off during picture-in-picture would end it at once (AVKit calls WillStop inside the setter), and the setting only
-		// hides the button and stops the automatic start: PictureInPictureEnded applies it once picture-in-picture has ended
+		// Turning AVKit's property off could end a picture-in-picture that already shows (Apple doesn't say), and the setting must not:
+		// PictureInPictureEnded applies it once picture-in-picture has ended
 		if (PlayerViewController is null || (!MediaElement.ShouldAllowPictureInPicture && playerViewControllerDelegate?.IsPictureInPictureActive is true))
 		{
 			return;
@@ -1298,7 +1298,7 @@ sealed class PlayerViewControllerDelegate(ILogger logger) : AVPlayerViewControll
 		EndPictureInPicture();
 	}
 
-	// Mac Catalyst calls it twice when the user closes the picture-in-picture window: the second call finds the state already reported
+	// AVKit can call it more than once: a second call finds the state already reported
 	public override void DidStopPictureInPicture(AVPlayerViewController playerViewController) => EndPictureInPicture();
 
 	// AVKit calls these before the transition runs, and the user can cancel an interactive one (a swipe down released early), so the state

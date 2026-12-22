@@ -778,9 +778,10 @@
                                                     <FontIcon Glyph="&#xEC15;" />
                                                 </AppBarButton.Icon>
                                             </AppBarButton>
+                                            <!-- Negative, because WinUI's command bar shows any other collapsed button it doesn't know as soon as there is room -->
                                             <AppBarButton x:Name='PictureInPictureButton'
                                                   Style='{StaticResource AppBarButtonStyle}'
-                                                  MediaTransportControlsHelper.DropoutOrder='24'
+                                                  MediaTransportControlsHelper.DropoutOrder='-1'
                                                   Visibility='Collapsed'>
                                                 <AppBarButton.Icon>
                                                     <FontIcon x:Name="PictureInPictureSymbol" Glyph="&#xE8B9;" />

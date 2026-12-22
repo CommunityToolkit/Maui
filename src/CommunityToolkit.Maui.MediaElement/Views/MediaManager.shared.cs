@@ -267,6 +267,11 @@ public partial class MediaManager
 	/// <summary>
 	/// Invokes the platform functionality to allow or refuse picture-in-picture.
 	/// </summary>
+	/// <remarks>
+	/// On iOS and Mac Catalyst it sets whether AVKit's player offers picture-in-picture. On Android and Windows it does nothing: the platform view
+	/// follows <see cref="IMediaElement.ShouldAllowPictureInPicture"/> itself, so an override can't refuse picture-in-picture there. To refuse it on
+	/// every platform, set <see cref="IMediaElement.ShouldAllowPictureInPicture"/> to <see langword="false"/>.
+	/// </remarks>
 	protected virtual partial void PlatformUpdateShouldAllowPictureInPicture();
 
 	/// <summary>

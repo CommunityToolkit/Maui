@@ -24,7 +24,9 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// </summary>
 	/// <remarks>
 	/// It is raised on the UI thread, once <see cref="FullScreenState"/> has the new value, and once per move: from full screen to
-	/// picture-in-picture it is raised once, with no <see cref="MediaElementScreenState.Default"/> in between. It is also raised, with
+	/// picture-in-picture it is raised once, with no <see cref="MediaElementScreenState.Default"/> in between. Moves between the page and
+	/// picture-in-picture raise it too: to react only when full screen ends, check that
+	/// <see cref="FullScreenStateChangedEventArgs.PreviousState"/> is <see cref="MediaElementScreenState.FullScreen"/>. It is also raised, with
 	/// <see cref="FullScreenStateChangedEventArgs.NewState"/> set to <see cref="MediaElementScreenState.Default"/>, while the handler of a media
 	/// element that is shown full screen or in picture-in-picture disconnects. See <see cref="FullScreenState"/> for when each platform changes it.
 	/// </remarks>
@@ -66,13 +68,15 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// </para>
 	/// <para>
 	/// On Android and Windows it changes as soon as the media element has moved into or out of full screen. On iOS and Mac Catalyst it changes
-	/// once AVKit's full-screen animation has ended, and not when the user cancels it, for example a swipe down released early. On Android it
-	/// also changes to <see cref="MediaElementScreenState.Default"/> when the media element leaves its window, for example when its page is closed.
+	/// once AVKit's full-screen animation has ended, and not when the user cancels it, for example a swipe down released early. On Android, full
+	/// screen also ends when the media element leaves its window, for example when its page is closed.
 	/// </para>
 	/// <para>
-	/// Picture-in-picture changes it once the platform reports that picture-in-picture has started or ended, never when the user only asks for
-	/// it: a start that the platform refuses or that fails changes nothing. Only the media element's own picture-in-picture counts: a window that
-	/// the app itself put in picture-in-picture or in compact overlay leaves it where it was.
+	/// Picture-in-picture changes it once picture-in-picture has started or ended, never when the user only asks for it: a start that the platform
+	/// refuses or that fails changes nothing. Only the media element's own picture-in-picture counts: a window that the app itself put in
+	/// picture-in-picture or in compact overlay leaves it where it was. The one exception is Android, while the video is full screen and
+	/// <see cref="ShouldAllowPictureInPicture"/> is <see langword="true"/>: the window then shows only that video, so it changes to
+	/// <see cref="MediaElementScreenState.PictureInPicture"/>, also when the app started picture-in-picture itself.
 	/// </para>
 	/// <para>
 	/// It is <see cref="MediaElementScreenState.Default"/> while the media element has no handler. If the handler disconnects while the media
@@ -142,19 +146,30 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// while the user has turned picture-in-picture off for the app in the device's settings.
 	/// </para>
 	/// <para>
-	/// Apps need setup: on Android, <c>SupportsPictureInPicture = true</c> on the <c>[Activity]</c> attribute of MainActivity; on iOS and Mac
-	/// Catalyst, the <c>audio</c> background mode. Without it, picture-in-picture isn't available and <see cref="FullScreenState"/> never becomes
-	/// <see cref="MediaElementScreenState.PictureInPicture"/>. On Windows the app's whole window becomes the picture-in-picture window.
+	/// Apps need setup: on Android, <c>SupportsPictureInPicture = true</c> on the <c>[Activity]</c> attribute of MainActivity, whose
+	/// <c>ConfigurationChanges</c> must include <c>ScreenSize</c>, <c>SmallestScreenSize</c>, <c>ScreenLayout</c> and <c>Orientation</c>, as in the
+	/// .NET MAUI template; on iOS and Mac Catalyst, the <c>audio</c> background mode. Without it, picture-in-picture isn't available and
+	/// <see cref="FullScreenState"/> never becomes <see cref="MediaElementScreenState.PictureInPicture"/>. On Windows the app's whole window becomes
+	/// the picture-in-picture window.
 	/// </para>
 	/// <para>
-	/// Leaving picture-in-picture puts the video back where it was on Android and Windows (on the page or full screen), and on iOS and Mac
-	/// Catalyst where AVKit puts it, on the page. Closing the picture-in-picture window pauses the video and puts it back on the page; on Windows,
-	/// the window's close button does that while picture-in-picture shows, and doesn't close the window.
+	/// On Android and Windows, leaving picture-in-picture puts the video back where it was (on the page or full screen), and closing the
+	/// picture-in-picture window pauses the video and puts it back on the page. On Windows, the window's close button does that while
+	/// picture-in-picture shows, and doesn't close the window.
+	/// </para>
+	/// <para>
+	/// On iOS and Mac Catalyst, AVKit decides where the video goes when picture-in-picture ends, normally back on the page, and whether closing the
+	/// picture-in-picture window pauses it. The user can open another page of the app while picture-in-picture shows, and the media element doesn't
+	/// navigate back to its page when picture-in-picture ends.
 	/// </para>
 	/// <para>
 	/// Setting it to <see langword="false"/> hides the button and stops the automatic start, but doesn't end a picture-in-picture that is already
-	/// showing: on Windows the button stays while picture-in-picture shows, so that the user can leave it. On Android, the toolkit's
-	/// picture-in-picture settings replace the activity's own: an app with its own picture-in-picture code sets it to <see langword="false"/>.
+	/// showing: on Windows the button stays while picture-in-picture shows, so that the user can leave it.
+	/// </para>
+	/// <para>
+	/// On Android, the media element sets the aspect ratio, the source rectangle and the automatic start of the activity's picture-in-picture, and
+	/// turns the automatic start off when full-screen playback ends, also when the app had turned it on. An app with its own picture-in-picture code
+	/// sets this property to <see langword="false"/> on Android only, so that its iOS users keep picture-in-picture.
 	/// </para>
 	/// </remarks>
 	bool ShouldAllowPictureInPicture { get; set; }

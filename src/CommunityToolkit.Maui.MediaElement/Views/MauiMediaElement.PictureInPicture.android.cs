@@ -12,8 +12,6 @@ namespace CommunityToolkit.Maui.Core.Views;
 
 public partial class MauiMediaElement
 {
-	const string pictureInPictureButtonDescription = "Picture-in-picture";
-
 	MediaElement? mediaElement;
 	ILogger? pictureInPictureLogger;
 	ImageButton? pictureInPictureButton;
@@ -30,7 +28,6 @@ public partial class MauiMediaElement
 
 	// Set while the layout is over the window for a picture-in-picture that started on the page: the picture-in-picture window shows the whole
 	// activity, so only the video may be in it. Full screen has the layout over the window already (fullScreenActivity).
-	Activity? pictureInPictureActivity;
 	WindowRemovalWatcher? pictureInPictureWindowRemovalWatcher;
 
 	/// <summary>
@@ -161,6 +158,8 @@ public partial class MauiMediaElement
 			return;
 		}
 
+		var pictureInPictureButtonDescription = Context.GetString(Resource.String.ctk_mediaelement_picture_in_picture);
+
 		// Media3's layout manager moves any child of the bar into the overflow row when the controls get narrow, and back when they widen
 		pictureInPictureButton = new ImageButton(Context)
 		{
@@ -187,14 +186,17 @@ public partial class MauiMediaElement
 			or nameof(MediaElement.MediaHeight)
 			or nameof(MediaElement.CurrentState))
 		{
-			// The button and the activity's parameters are main-thread objects, and a property can be set from another thread
-			if (Android.OS.Looper.MainLooper?.IsCurrentThread is true)
+			// MediaWidth and MediaHeight change one after the other: a refresh between them would resize the picture-in-picture window to a shape
+			// that the video doesn't have. A property can also be set from another thread, and the button and the params need the main thread.
+			// Posted on playerView: during picture-in-picture it stays in the window, while this view can be detached, which would hold the post back.
+			if (e.PropertyName is not (nameof(MediaElement.MediaWidth) or nameof(MediaElement.MediaHeight))
+				&& Android.OS.Looper.MainLooper?.IsCurrentThread is true)
 			{
 				RefreshPictureInPicture();
 			}
 			else
 			{
-				Post(RefreshPictureInPicture);
+				playerView.Post(RefreshPictureInPicture);
 			}
 		}
 	}
@@ -219,15 +221,20 @@ public partial class MauiMediaElement
 
 		pictureInPictureButton?.Visibility = isPictureInPictureAvailable ? ViewStates.Visible : ViewStates.Gone;
 
-		var canAutoEnter = isPictureInPictureAvailable
+		var canStartFromFullScreen = isPictureInPictureAvailable
 			&& screenState is MediaElementScreenState.FullScreen
-			&& element?.CurrentState is MediaElementState.Playing;
+			&& IsLayoutInTheWindowOfThisView();
+		var isPlaying = element?.CurrentState is MediaElementState.Playing;
 
 		// No source rect hint for the automatic start: the layout has only just moved over the window, so its bounds aren't laid out yet, and a
 		// stale hint would make Android's animation start from the wrong part of the window. Without one, Android uses its own animation.
-		pictureInPictureCoordinator?.UpdateAutoEnter(this, canAutoEnter, element?.MediaWidth ?? 0, element?.MediaHeight ?? 0, null);
+		pictureInPictureCoordinator?.UpdateAutoEnter(this, canStartFromFullScreen, isPlaying, element?.MediaWidth ?? 0, element?.MediaHeight ?? 0);
 		pictureInPictureCoordinator?.UpdatePictureInPictureAspectRatio(this, element?.MediaWidth ?? 0, element?.MediaHeight ?? 0);
 	}
+
+	// Full screen covers the activity's window. From a modal page or a Popup, which have a window in front of it, the picture-in-picture window
+	// would show that page instead of the video: https://github.com/CommunityToolkit/Maui/issues/3178
+	bool IsLayoutInTheWindowOfThisView() => relativeLayout.RootView?.Equals(RootView) is true;
 
 	bool TryGetPictureInPictureCoordinator([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out PictureInPictureCoordinator? coordinator)
 	{
@@ -265,7 +272,7 @@ public partial class MauiMediaElement
 		// Picture-in-picture shrinks the whole activity into its window, so the video first covers the window, as in full screen
 		if (fullScreenActivity is null)
 		{
-			MoveLayoutOverWindowForPictureInPicture(coordinator.Activity);
+			MoveLayoutOverWindowForPictureInPicture();
 		}
 
 		HideControlsForPictureInPicture();
@@ -276,7 +283,7 @@ public partial class MauiMediaElement
 
 	void StartPictureInPictureFromTheButton(PictureInPictureCoordinator coordinator, MediaElement element)
 	{
-		// The view was detached or disposed, which already put the video back
+		// The view was disposed, or its activity went away, which already put the video back
 		if (!isPictureInPictureStarting || isPictureInPictureDisposed)
 		{
 			return;
@@ -290,24 +297,25 @@ public partial class MauiMediaElement
 		}
 	}
 
-	void MoveLayoutOverWindowForPictureInPicture(Activity activity)
+	// Over the window that shows this view, not always the activity's: a modal page or a Popup has its own window in front of the activity's,
+	// which would cover the video
+	void MoveLayoutOverWindowForPictureInPicture()
 	{
-		var window = CurrentPlatformContext.GetWindow(activity);
+		var windowRootView = RootView as ViewGroup ?? throw new InvalidOperationException("The view must be attached to a window to enter picture-in-picture");
 
-		pictureInPictureActivity = activity;
-		pictureInPictureWindowRemovalWatcher = new WindowRemovalWatcher(window.DecorView, LeavePictureInPictureOfTheRemovedWindow);
-		MoveLayoutOverWindow(window);
+		pictureInPictureWindowRemovalWatcher = new WindowRemovalWatcher(windowRootView, LeavePictureInPictureOfTheRemovedWindow);
+		RemoveView(relativeLayout);
+		windowRootView.AddView(relativeLayout);
 	}
 
 	void MoveLayoutBackFromPictureInPicture()
 	{
-		if (pictureInPictureActivity is null)
+		if (pictureInPictureWindowRemovalWatcher is null)
 		{
 			return;
 		}
 
-		pictureInPictureActivity = null;
-		pictureInPictureWindowRemovalWatcher?.Stop();
+		pictureInPictureWindowRemovalWatcher.Stop();
 		pictureInPictureWindowRemovalWatcher = null;
 
 		MoveLayoutBackIntoThisView();
@@ -315,6 +323,14 @@ public partial class MauiMediaElement
 
 	// See LeaveFullScreenOfTheRemovedWindow: the layout must leave the decor view before the window detaches its children
 	void LeavePictureInPictureOfTheRemovedWindow() => LeavePictureInPictureWithoutAndroid();
+
+	// The picture-in-picture window shows the video over the window of this view, not in it. Android lays the whole activity out at the size of
+	// that small window, so a CollectionView drops the rows that no longer fit: such a detach runs inside the decor view's own layout loop, and
+	// taking the video out of the decor view there crashes the app. An activity that goes away can hand its decor view to the next one, so the
+	// video still leaves it then.
+	bool ShouldStayInPictureInPictureWhenDetached() =>
+		(isPictureInPictureStarting || screenState is MediaElementScreenState.PictureInPicture)
+		&& pictureInPictureCoordinator?.Activity is Activity { IsFinishing: false, IsDestroyed: false, IsChangingConfigurations: false };
 
 	void LeavePictureInPictureOnDetach()
 	{
@@ -331,8 +347,8 @@ public partial class MauiMediaElement
 		pictureInPictureCoordinator?.Remove(this);
 	}
 
-	// The view leaves picture-in-picture without Android telling it: its window is removed, the view detaches, or it is disposed. The window may
-	// stay in picture-in-picture, but it no longer shows this video.
+	// The view leaves picture-in-picture without Android telling it: its window is removed, its activity goes away, or it is disposed. The window
+	// may stay in picture-in-picture, but it no longer shows this video.
 	void LeavePictureInPictureWithoutAndroid()
 	{
 		isPictureInPictureStarting = false;

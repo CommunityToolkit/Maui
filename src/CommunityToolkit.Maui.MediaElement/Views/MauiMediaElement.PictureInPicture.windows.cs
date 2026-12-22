@@ -1,8 +1,8 @@
 using System.ComponentModel;
 using CommunityToolkit.Maui.Views;
+using Microsoft.Maui.Platform;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
-using Visibility = Microsoft.UI.Xaml.Visibility;
 
 namespace CommunityToolkit.Maui.Core.Views;
 
@@ -66,7 +66,7 @@ public partial class MauiMediaElement
 				&& element.MediaHeight > 0
 				&& GetAppWindowOfThisElement() is not null);
 
-		customTransportControls.PictureInPictureButton.Visibility = isButtonVisible ? Visibility.Visible : Visibility.Collapsed;
+		customTransportControls.UpdatePictureInPictureButtonVisibility(isButtonVisible);
 	}
 
 	void OnPictureInPictureButtonClick(object sender, RoutedEventArgs e)
@@ -112,9 +112,11 @@ public partial class MauiMediaElement
 		else
 		{
 			windowPresenterBeforePictureInPicture = appWindow.Presenter;
+			LiftMinimumSizeOfWindow(appWindow);
 			var compactOverlayPresenter = CompactOverlayPresenter.Create();
 			compactOverlayPresenter.InitialSize = CompactOverlaySize.Medium;
 			appWindow.SetPresenter(compactOverlayPresenter);
+			MoveWindowToBottomRightCornerOfDisplay(appWindow);
 		}
 
 		pictureInPictureGrid.Children.Add(mediaPlayerElement);
@@ -125,7 +127,7 @@ public partial class MauiMediaElement
 		pictureInPicturePopup.IsOpen = true;
 
 		// Sized from the window, not from the display as in full screen: a popup the size of the display would cover the whole screen.
-		// XamlRoot.Changed follows the user resizing the small window.
+		// XamlRoot.Changed follows the app resizing the small window (the user can't), and a move to a display with another scale.
 		pictureInPictureXamlRoot = XamlRoot;
 		if (pictureInPictureXamlRoot is not null)
 		{
@@ -165,6 +167,7 @@ public partial class MauiMediaElement
 		}
 
 		windowPresenterBeforePictureInPicture = null;
+		RestoreMinimumSizeOfWindow();
 
 		switch (destination, screenStateBeforePictureInPicture)
 		{
@@ -182,6 +185,40 @@ public partial class MauiMediaElement
 				MoveElementOutOfFullScreen();
 				break;
 		}
+	}
+
+	// MAUI enforces the app's Window.MinimumWidth and MinimumHeight whatever the presenter is, so the small window would stay that large. Only the
+	// limit of the platform window is lifted: the app's own properties, and their bindings, keep their values.
+	void LiftMinimumSizeOfWindow(AppWindow appWindow)
+	{
+		if (GetMauiWindow(appWindow) is Microsoft.Maui.Controls.Window window
+			&& (window.MinimumWidth > 0 || window.MinimumHeight > 0)
+			&& window.Handler?.PlatformView is Microsoft.UI.Xaml.Window platformWindow)
+		{
+			platformWindow.UpdateMinimumSize(new Microsoft.Maui.Controls.Window());
+			windowWithLiftedMinimumSize = window;
+		}
+	}
+
+	// Only after the window has its presenter back: UpdateMinimumSize also enlarges a window that is smaller than the minimum
+	void RestoreMinimumSizeOfWindow()
+	{
+		if (windowWithLiftedMinimumSize?.Handler?.PlatformView is Microsoft.UI.Xaml.Window platformWindow)
+		{
+			platformWindow.UpdateMinimumSize(windowWithLiftedMinimumSize);
+		}
+
+		windowWithLiftedMinimumSize = null;
+	}
+
+	// Compact overlay keeps the window's top-left corner, which is the corner of the screen when picture-in-picture starts from full screen
+	static void MoveWindowToBottomRightCornerOfDisplay(AppWindow appWindow)
+	{
+		var workArea = DisplayArea.GetFromWindowId(appWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+
+		appWindow.Move(new Windows.Graphics.PointInt32(
+			workArea.X + workArea.Width - appWindow.Size.Width,
+			workArea.Y + workArea.Height - appWindow.Size.Height));
 	}
 
 	void MoveElementOutOfPictureInPicture()

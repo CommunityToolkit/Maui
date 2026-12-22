@@ -45,6 +45,9 @@ public partial class MauiMediaElement : Grid, IDisposable
 	// screen, the presenter itself is kept, so that the window returns to its size and position.
 	AppWindowPresenter? windowPresenterBeforePictureInPicture;
 
+	// Null unless the app gave its window a minimum size, which picture-in-picture lifts
+	Microsoft.Maui.Controls.Window? windowWithLiftedMinimumSize;
+
 	// Set while picture-in-picture shows: the window whose close button and size the element follows
 	AppWindow? pictureInPictureAppWindow;
 	XamlRoot? pictureInPictureXamlRoot;
@@ -183,8 +186,11 @@ public partial class MauiMediaElement : Grid, IDisposable
 			? AppWindow.GetFromWindowId(environment.AppWindowId)
 			: null;
 
+	static Microsoft.Maui.Controls.Window? GetMauiWindow(AppWindow appWindow) =>
+		Application.Current?.Windows.FirstOrDefault(window => window.Handler?.PlatformView is Microsoft.UI.Xaml.Window platformWindow && platformWindow.AppWindow.Id == appWindow.Id);
+
 	static Page GetCurrentPageOfWindow(AppWindow appWindow) =>
-		Application.Current?.Windows.FirstOrDefault(window => window.Handler?.PlatformView is Microsoft.UI.Xaml.Window platformWindow && platformWindow.AppWindow.Id == appWindow.Id)?.Page is Page page
+		GetMauiWindow(appWindow)?.Page is Page page
 			? PageExtensions.GetCurrentPage(page)
 			: CurrentPage;
 

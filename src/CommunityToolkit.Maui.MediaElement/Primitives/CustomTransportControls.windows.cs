@@ -47,6 +47,18 @@ sealed partial class CustomTransportControls : MediaTransportControls
 		SetPictureInPictureButtonAutomationNameAndToolTip(isElementShownInPictureInPicture);
 	}
 
+	public void UpdatePictureInPictureButtonVisibility(bool isButtonVisible)
+	{
+		var visibility = isButtonVisible ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+		if (PictureInPictureButton.Visibility == visibility)
+		{
+			return;
+		}
+
+		PictureInPictureButton.Visibility = visibility;
+		RemeasureCommandBar();
+	}
+
 	internal static string LoadEnterPictureInPictureText() => LoadStringOrDefault(winUIModuleName, enterPictureInPictureStringId, "Enter MiniView");
 
 	internal static string LoadExitPictureInPictureText() => LoadStringOrDefault(winUIModuleName, exitPictureInPictureStringId, "Exit MiniView");
@@ -87,6 +99,14 @@ sealed partial class CustomTransportControls : MediaTransportControls
 			SetFullScreenButtonAutomationNameAndToolTip(isElementShownFullScreen: false);
 			OnTemplateLoaded?.Invoke(this, EventArgs.Empty);
 		}
+	}
+
+	// WinUI spreads the buttons over the whole bar and measures it again only when its size, its tracks or IsCompact change: without this, a
+	// button that appears once the video opens pushes the full-screen button out of the bar
+	void RemeasureCommandBar()
+	{
+		IsCompact = !IsCompact;
+		IsCompact = !IsCompact;
 	}
 
 	// An AppBarButton's automation name is AutomationProperties.Name, else its Label; a tooltip never becomes the name, so both are set.

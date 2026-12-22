@@ -75,6 +75,7 @@
     <Folder Include="Platforms\Android\Resources\layout\" />
     <AndroidResource Include="Platforms\Android\Resources\layout\textureview.xml" />
     <AndroidResource Include="Platforms\Android\Resources\drawable\ctk_mediaelement_picture_in_picture.xml" />
+    <AndroidResource Include="Platforms\Android\Resources\values\strings.xml" />
   </ItemGroup>
   
   <ItemGroup>
