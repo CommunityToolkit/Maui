@@ -104,6 +104,11 @@ public class MediaManagerPlaybackAppleTests : AppleMediaElementTestBase
 
 			// Act
 			mediaElement.Play();
+
+			// Assert
+			Assert.Equal(0f, player.Rate);
+
+			// Act
 			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
 
 			// Assert
@@ -164,8 +169,10 @@ public class MediaManagerPlaybackAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	[Fact]
-	public async Task PlayWhileTheSourceLoadsStartsIt()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task PlayRightAfterTheSourceIsSetStartsIt(bool isReplacingPlayingMedia)
 	{
 		// Arrange
 		SetupApple();
@@ -173,14 +180,24 @@ public class MediaManagerPlaybackAppleTests : AppleMediaElementTestBase
 
 		await HostAsync(mediaElement, async handler =>
 		{
-			await handler.Manager!.TakeSourceUpdates();
+			var manager = handler.Manager!;
+			var player = manager.NativePlayer!;
+			await manager.TakeSourceUpdates();
+			if (isReplacingPlayingMedia)
+			{
+				await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
+				mediaElement.Play();
+				await WaitUntilAsync(() => mediaElement.CurrentState is MediaElementState.Playing, "Precondition: the first source did not play.");
+			}
 
 			// Act
-			mediaElement.Source = ResourceSource(VideoResource);
+			mediaElement.Source = ResourceSource(NtscVideoResource);
+			var newItem = player.CurrentItem!;
 			mediaElement.Play();
 
 			// Assert
-			await WaitUntilAsync(() => mediaElement.CurrentState is MediaElementState.Playing, "Play() did not start the source that was still loading.");
+			await WaitUntilAsync(() => newItem.CurrentTime.Seconds > 0.2 && mediaElement.CurrentState is MediaElementState.Playing, "Play() did not start the source that was still loading.");
+			Assert.Equal(1f, player.Rate);
 		});
 	}
 

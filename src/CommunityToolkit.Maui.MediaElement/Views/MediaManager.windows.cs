@@ -55,6 +55,10 @@ partial class MediaManager : IDisposable
 	// MediaPlayer.Source stays null for File, Uri and Resource sources, so it cannot tell whether the player was given media
 	bool playerWasGivenMedia;
 
+	// Whether Play() was called since the latest source update started. Such a Play() is meant for the new source, but until that source is loaded it
+	// plays the previous media, and the player comes to rest when that media is replaced: the update repeats it. UI thread only.
+	bool isPlayRequested;
+
 	// The requests to keep display active are cumulative, this bool makes sure it only gets requested once
 	bool displayActiveRequested;
 
@@ -90,8 +94,9 @@ partial class MediaManager : IDisposable
 	/// </para>
 	/// <para>
 	/// Play() makes the request while <see cref="MediaElement.ShouldKeepScreenOn"/> is set, as does turning it on while the media is playing, paused
-	/// or stopped. Pause(), Stop(), turning it off, disposing the manager, and a source update that takes the media out of the player (a
-	/// <see langword="null"/> source, a source without data, or a source that cannot be applied) end the request.
+	/// or stopped. Pause(), Stop(), turning it off, disposing the manager, a new source while <see cref="MediaElement.ShouldAutoPlay"/> is off, and a
+	/// source update that takes the media out of the player (a <see langword="null"/> source, a source without data, or a source that cannot be
+	/// applied) end the request.
 	/// </para>
 	/// </remarks>
 	protected DisplayRequest DisplayRequest { get; } = new();
@@ -142,6 +147,7 @@ partial class MediaManager : IDisposable
 			keepReportingStopped = isStopSettling = false;
 		}
 
+		isPlayRequested = true;
 		Player?.MediaPlayer.Play();
 
 		if (MediaElement.ShouldKeepScreenOn
@@ -154,6 +160,7 @@ partial class MediaManager : IDisposable
 
 	protected virtual partial void PlatformPause()
 	{
+		isPlayRequested = false;
 		Player?.MediaPlayer.Pause();
 
 		if (displayActiveRequested)
@@ -239,6 +246,8 @@ partial class MediaManager : IDisposable
 
 			isStopSettling = nativeState is MediaPlaybackState.Opening or MediaPlaybackState.Buffering or MediaPlaybackState.Playing;
 		}
+
+		isPlayRequested = false;
 
 		// There's no Stop method so pause the video and reset its position
 		Player.MediaPlayer.Pause();
@@ -415,12 +424,14 @@ partial class MediaManager : IDisposable
 			return;
 		}
 
-		// The player stays told to play when its media is replaced, also when it had none, and would start this source without ShouldAutoPlay. It is
-		// paused before the first await, because a Play() that directly follows the new Source is meant for that source
+		// A player that was told to play while it had no media would start this source without ShouldAutoPlay. It is paused before the first await,
+		// because a Play() that directly follows the new Source is meant for that source
 		if (!MediaElement.ShouldAutoPlay)
 		{
 			PlatformPause();
 		}
+
+		isPlayRequested = false;
 
 		// The native states of a new source are reported as they come
 		lock (playbackStateLock)
@@ -490,12 +501,24 @@ partial class MediaManager : IDisposable
 			return;
 		}
 
+		if (!IsCurrentSourceUpdate(version))
+		{
+			return;
+		}
+
 		// A source without data behaves like a null Source: the previous media leaves the player
-		if (!hasMedia && IsCurrentSourceUpdate(version))
+		if (!hasMedia)
 		{
 			ClearSource(Player);
 
 			MediaElement.CurrentStateChanged(MediaElementState.None);
+
+			return;
+		}
+
+		if (isPlayRequested)
+		{
+			Player.MediaPlayer.Play();
 		}
 	}
 

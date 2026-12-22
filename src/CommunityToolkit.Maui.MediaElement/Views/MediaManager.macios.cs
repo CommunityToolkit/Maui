@@ -1224,7 +1224,7 @@ public partial class MediaManager : IDisposable
 
 	void PlayAtSpeed()
 	{
-		// A player without media keeps the rate it is given and starts the next source at that rate, also without ShouldAutoPlay
+		// A player without media that is told to play waits for media, which would be reported as Buffering although there is no Source
 		if (Player is null || PlayerItem is null)
 		{
 			return;

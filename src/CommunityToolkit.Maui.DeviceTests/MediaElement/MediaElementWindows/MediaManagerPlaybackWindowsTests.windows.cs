@@ -1333,6 +1333,25 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		await WaitUntilAsync(() => fixture.View.Position > TimeSpan.FromSeconds(0.3), () => $"MediaElement.Position is {fixture.View.Position} after Play().");
 	}
 
+	// ShouldAutoPlayStartsPlaybackWhenTheMediaOpens needs a machine that renders video: this one proves everywhere that ShouldAutoPlay keeps the update
+	// from pausing the player
+	[Fact]
+	public async Task SourceAfterPlayWithoutASourceStartsWithShouldAutoPlay()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var clip = await FindClipThatPlaysAsync();
+		var fixture = await CreateFrameServerManagerAsync();
+		await InvokeOnMainThreadAsync(() => fixture.View.ShouldAutoPlay = true);
+
+		// Act
+		await InvokeOnMainThreadAsync(() => fixture.Manager.Play());
+		await OpenAsync(fixture.View, MediaSource.FromFile(clip), fixture.Manager);
+
+		// Assert
+		await WaitUntilAsync(() => fixture.Player!.PlaybackSession.Position > TimeSpan.FromSeconds(0.3), () => $"The source is at {fixture.Player!.PlaybackSession.Position} with ShouldAutoPlay.");
+	}
+
 	[Fact]
 	public async Task SourceThatReplacesPlayingMediaWaitsForPlay()
 	{
@@ -1340,9 +1359,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		SetupWindowsBuilder();
 		var clip = await FindClipThatPlaysAsync();
 		var fixture = await CreateFrameServerManagerAsync();
-		await OpenAsync(fixture.View, MediaSource.FromFile(clip), fixture.Manager);
-		await InvokeOnMainThreadAsync(() => fixture.Manager.Play());
-		await WaitUntilAsync(() => fixture.View.Position > TimeSpan.FromSeconds(0.3), "Precondition: the first source did not play.");
+		await OpenAndPlayAsync(fixture, clip);
 
 		// Act
 		await OpenAsync(fixture.View, MediaSource.FromFile(clip), fixture.Manager);
@@ -1351,13 +1368,22 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		await AssertStaysAtTheStartAsync(fixture);
 	}
 
-	[Fact]
-	public async Task PlayRightAfterTheSourceIsSetStartsIt()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task PlayRightAfterTheSourceIsSetStartsIt(bool isReplacingPlayingMedia)
 	{
 		// Arrange
 		SetupWindowsBuilder();
 		var clip = await FindClipThatPlaysAsync();
 		var fixture = await CreateFrameServerManagerAsync();
+		if (isReplacingPlayingMedia)
+		{
+			await OpenAndPlayAsync(fixture, clip);
+		}
+
+		var openedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		fixture.View.MediaOpened += (_, _) => openedSource.TrySetResult();
 
 		// Act
 		await InvokeOnMainThreadAsync(async () =>
@@ -1369,7 +1395,58 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		});
 
 		// Assert
-		await WaitUntilAsync(() => fixture.View.Position > TimeSpan.FromSeconds(0.3), () => $"MediaElement.Position is {fixture.View.Position} after Play().");
+		await openedSource.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+		await WaitUntilAsync(() => fixture.Player!.PlaybackSession.Position > TimeSpan.FromSeconds(0.3), () => $"The new source is at {fixture.Player!.PlaybackSession.Position} after Play().");
+	}
+
+	[Fact]
+	public async Task PauseAfterPlayOfALoadingSourceKeepsItPaused()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var clip = await FindClipThatPlaysAsync();
+		var fixture = await CreateFrameServerManagerAsync();
+		await OpenAndPlayAsync(fixture, clip);
+		var openedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		fixture.View.MediaOpened += (_, _) => openedSource.TrySetResult();
+
+		// Act
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			fixture.View.Source = MediaSource.FromFile(clip);
+			var sourceUpdateTask = fixture.Manager.UpdateSource();
+			fixture.Manager.Play();
+			fixture.Manager.Pause();
+			await sourceUpdateTask;
+		});
+
+		// Assert
+		await openedSource.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+		await AssertStaysAtTheStartAsync(fixture);
+	}
+
+	// Without ShouldAutoPlay the update pauses the player, which must not report Paused for a MediaElement that never had a source
+	[Fact]
+	public async Task ManagerWithoutASourceReportsNone()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var fixture = await CreateFrameServerManagerAsync();
+
+		// Act
+		await SetSourceAsync(fixture.View, null, fixture.Manager);
+
+		// Assert
+		Assert.False(
+			await AssertHelpers.Wait(() => fixture.View.CurrentState is not MediaElementState.None, 1000, 50),
+			$"{fixture.View.CurrentState} was reported without a source.");
+	}
+
+	static async Task OpenAndPlayAsync(WinMediaManagerFixture fixture, string clip)
+	{
+		await OpenAsync(fixture.View, MediaSource.FromFile(clip), fixture.Manager);
+		await InvokeOnMainThreadAsync(() => fixture.Manager.Play());
+		await WaitUntilAsync(() => fixture.View.Position > TimeSpan.FromSeconds(0.3), "Precondition: the first source did not play.");
 	}
 
 	// A frame-server player needs no video renderer

@@ -157,13 +157,14 @@ public class MediaManagerPositionAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	// A player that is left playing without media starts the next source by itself, even without ShouldAutoPlay
+	// With ShouldAutoPlay a source update does not pause the player, so clearing the source has to: left playing without media, it would report Buffering
 	[Fact]
 	public async Task ClearingTheSourceRightAfterPlayLeavesThePlayerPaused()
 	{
 		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
+		mediaElement.ShouldAutoPlay = true;
 
 		await HostAsync(mediaElement, async handler =>
 		{
