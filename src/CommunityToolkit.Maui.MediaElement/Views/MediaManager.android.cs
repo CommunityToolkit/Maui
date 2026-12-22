@@ -401,8 +401,9 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 	public void OnMediaMetadataChanged(MediaMetadata? mediaMetadata)
 	{
-		// An element that is not playing must not take the notification from another one, for example when its artwork arrives late
-		if (Player?.IsPlaying is not true && session is not null && connection?.Binder?.Service.IsShowingAnotherSession(session) is true)
+		// The artwork of an element that is not playing can arrive late: it must not take the notification from another element. The tags of
+		// media that loads still do: they arrive before the media plays, and another element can have connected to the service since.
+		if (isApplyingArtworkChange && Player?.IsPlaying is not true && session is not null && connection?.Binder?.Service.IsShowingAnotherSession(session) is true)
 		{
 			return;
 		}

@@ -14,6 +14,7 @@ using AColor = Android.Graphics.Color;
 using ABitmap = Android.Graphics.Bitmap;
 using AMediaController = Android.Media.Session.MediaController;
 using AMediaMetadata = Android.Media.MediaMetadata;
+using PlayerConsts = AndroidX.Media3.Common.BasePlayer.InterfaceConsts;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -261,6 +262,41 @@ public class MediaManagerArtworkUpdateAndroidTests : MediaElementAndroidTestBase
 				var notification = ((NotificationCompat.Builder)notificationBuilderField.GetValue(service)!).Build()!;
 				Assert.Equal("Playing title", notification.Extras!.GetCharSequence(Notification.ExtraTitle)?.ToString());
 				Assert.True(HasColor(GetLargeIconBitmap(notification), AColor.Red), "The notification lost the artwork of the playing media.");
+			});
+		});
+	}
+
+	// Media3 reports the tags of the media while the player still buffers: the element that connected to the service last must not keep the
+	// notification from the one whose media then plays
+	[Fact]
+	public async Task TheTagsOfLoadingMediaTakeTheNotificationFromAnIdleElement()
+	{
+		// Arrange
+		SetupProbeBuilder(isAndroidForegroundServiceEnabled: true);
+		var loadingElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(toneAsset));
+		var idleElement = await CreateMediaElementAsync();
+
+		await WithHandlerAsync(loadingElement, async loadingHandler =>
+		{
+			var loadingConnection = GetServiceConnection(loadingHandler.Manager!)!;
+			await WaitUntilAsync(() => loadingConnection.IsConnected, "The loading MediaManager never connected to MediaControlsService.");
+
+			// Nothing of the loading itself may post a notification after the idle element has connected
+			var loadingPlayer = GetPlayer(loadingElement);
+			await WaitUntilAsync(() => loadingPlayer.PlaybackState == PlayerConsts.StateReady, "The tone never became ready.");
+
+			await WithHandlerAsync(idleElement, async idleHandler =>
+			{
+				var idleConnection = GetServiceConnection(idleHandler.Manager!)!;
+				await WaitUntilAsync(() => idleConnection.IsConnected, "The idle MediaManager never connected to MediaControlsService.");
+				var service = idleConnection.Binder!.Service;
+				Assert.Same(GetMediaSession(idleHandler.Manager!), notificationSessionField.GetValue(service));
+
+				// Act
+				loadingHandler.Manager!.OnMediaMetadataChanged(null);
+
+				// Assert
+				Assert.Same(GetMediaSession(loadingHandler.Manager!), notificationSessionField.GetValue(service));
 			});
 		});
 	}

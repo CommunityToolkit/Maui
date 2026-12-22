@@ -10,6 +10,9 @@ public partial class MediaManager
 	// A source reads its artwork when its load starts: a change that comes while it loads is applied once it has loaded (PlatformUpdateSource)
 	bool isSourceLoaded;
 
+	// Media3 calls OnMediaMetadataChanged before ReplaceMediaItem returns
+	bool isApplyingArtworkChange;
+
 	private protected virtual partial ValueTask PlatformUpdateMetadataArtwork()
 	{
 		if (isSourceLoaded)
@@ -41,7 +44,16 @@ public partial class MediaManager
 
 		// The new item has the URI and the configuration of the current one: Media3 updates it in place (MediaSource.canUpdateMediaItem), so the
 		// media goes on playing, and onMediaMetadataChanged updates the media notification
-		Player.ReplaceMediaItem(Player.CurrentMediaItemIndex, currentMediaItem.BuildUpon()!.SetMediaMetadata(mediaMetadata)!.Build());
+		isApplyingArtworkChange = true;
+		try
+		{
+			Player.ReplaceMediaItem(Player.CurrentMediaItemIndex, currentMediaItem.BuildUpon()!.SetMediaMetadata(mediaMetadata)!.Build());
+		}
+		finally
+		{
+			isApplyingArtworkChange = false;
+		}
+
 		RedrawPoster();
 	}
 

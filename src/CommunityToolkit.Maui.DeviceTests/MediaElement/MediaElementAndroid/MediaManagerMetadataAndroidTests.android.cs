@@ -213,6 +213,7 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task ArtworkIsReadFromAnAbsoluteFilePath()
 	{
+		// Arrange
 		var artwork = await ReadAssetAsync(artworkAsset);
 		var path = await CopyAssetToCacheAsync(artworkAsset);
 		SetupProbeBuilder();
@@ -225,8 +226,10 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 
 		await HostAsync(mediaElement, async _ =>
 		{
+			// Act
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
+			// Assert
 			AotSafeAssert.SequenceEqual(artwork, GetArtwork(mediaElement));
 			// An open file would show up as a file descriptor of the process.
 			Assert.DoesNotContain(GetOpenFileTargets(), target => target.EndsWith(Path.GetFileName(path), StringComparison.Ordinal));

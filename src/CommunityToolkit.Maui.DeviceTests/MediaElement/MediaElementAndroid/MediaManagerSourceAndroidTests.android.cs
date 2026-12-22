@@ -788,8 +788,6 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 			mediaElement.MetadataArtworkUrl = string.Empty;
 			mediaElement.Source = MediaSource.FromResource(toneAsset);
 			await WaitUntilAsync(() => GetPlayer(mediaElement).CurrentMediaItem?.MediaId?.EndsWith(toneAsset, StringComparison.Ordinal) == true, "The latest source was never loaded.");
-
-			// Act
 			heldArtworkResponse.SetResult();
 			await AssertHelpers.Wait(() => GetPlayer(mediaElement).CurrentMediaItem?.MediaId?.EndsWith(toneAsset, StringComparison.Ordinal) != true, timeout: 3000);
 
