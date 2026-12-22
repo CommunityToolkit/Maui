@@ -529,6 +529,7 @@ public class MediaManagerPlaybackAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task PlayWhileTheSourceIsLoadingStartsPlaybackOnceItIsLoaded()
 	{
+		// Arrange
 		var artwork = await ReadAssetAsync(artworkAsset);
 		using var server = new LoopbackHttpServer(new Dictionary<string, (byte[], string)> { ["/art.png"] = (artwork, "image/png") });
 		var heldArtworkResponse = server.HoldResponses("/art.png");
@@ -546,12 +547,17 @@ public class MediaManagerPlaybackAndroidTests : MediaElementAndroidTestBase
 			Assert.False(server.HasRequest("HEAD", "/art.png"));
 			Assert.Equal(MediaElementState.Opening, mediaElement.CurrentState);
 
+			// Act
 			mediaElement.Play();
 
+			// Assert
 			Assert.Equal(0, recorder.EndedCount);
 			Assert.Equal(MediaElementState.Opening, mediaElement.CurrentState);
 
+			// Act
 			heldArtworkResponse.SetResult();
+
+			// Assert
 			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
 			Assert.Equal(0, recorder.EndedCount);
 		});

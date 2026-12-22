@@ -473,6 +473,7 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task ServiceNotificationShowsTheArtworkOfTheMediaAsItsLargeIcon()
 	{
+		// Arrange
 		SetupProbeBuilder(isAndroidForegroundServiceEnabled: true);
 		var mediaElement = await CreateMediaElementAsync(element =>
 		{
@@ -485,9 +486,11 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 
 		await HostBoundAsync(mediaElement, async (handler, connection) =>
 		{
+			// Act
 			await WaitUntilAsync(() => GetServiceNotificationTitle() == "A notification title" && FindServiceNotification()?.GetLargeIcon() is not null,
 				() => $"The notification never showed the media's artwork as its large icon ({DescribeServiceNotification()}).");
 
+			// Assert
 			Assert.True(IsMediaStyle(FindServiceNotification()));
 		});
 	}
@@ -1200,6 +1203,7 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task ElementDisconnectingClearsTheTitleArtistAndArtworkItPosted()
 	{
+		// Arrange
 		SetupProbeBuilder(isAndroidForegroundServiceEnabled: true);
 		var remainingElement = await CreateMediaElementAsync();
 		DisposeWhenTheTestEnds(remainingElement);
@@ -1218,8 +1222,10 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 		await WaitUntilAsync(() => GetServiceNotificationTitle() == "A notification title" && FindServiceNotification()?.GetLargeIcon() is not null,
 			"The notification never showed the media's title and artwork.");
 
+		// Act
 		await DisconnectAsync(disconnectingElement);
 
+		// Assert
 		await InvokeOnMainThreadAsync(() =>
 		{
 			var notification = ((NotificationCompat.Builder)notificationBuilderField.GetValue(remainingConnection.Binder!.Service)!).Build();
