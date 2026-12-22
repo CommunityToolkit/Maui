@@ -160,7 +160,7 @@ public class MediaElementTests : BaseViewTest
 	{
 		// Arrange
 		MediaElement mediaElement = new();
-		var changes = CountArtworkSourceChanges(mediaElement);
+		var getChangeCount = CreateArtworkSourceChangeCounter(mediaElement);
 
 		// Act
 		mediaElement.MetadataArtworkSource = MediaSource.FromUri("https://www.example.com/image.jpg");
@@ -168,7 +168,7 @@ public class MediaElementTests : BaseViewTest
 		mediaElement.MetadataArtworkSource = null;
 
 		// Assert
-		changes().Should().Be(3);
+		getChangeCount().Should().Be(3);
 	}
 
 	[Theory]
@@ -190,7 +190,7 @@ public class MediaElementTests : BaseViewTest
 			_ => MediaSource.FromStream(new MemoryStream())
 		};
 		mediaElement.MetadataArtworkSource = artworkSource;
-		var changes = CountArtworkSourceChanges(mediaElement);
+		var getChangeCount = CreateArtworkSourceChangeCounter(mediaElement);
 
 		// Act
 		switch (artworkSource)
@@ -213,7 +213,7 @@ public class MediaElementTests : BaseViewTest
 		}
 
 		// Assert
-		changes().Should().Be(1);
+		getChangeCount().Should().Be(1);
 	}
 
 	[Fact]
@@ -224,13 +224,13 @@ public class MediaElementTests : BaseViewTest
 		var replaced = (UriMediaSource)MediaSource.FromUri("https://www.example.com/image.jpg");
 		mediaElement.MetadataArtworkSource = replaced;
 		mediaElement.MetadataArtworkSource = MediaSource.FromUri("https://www.example.com/other.jpg");
-		var changes = CountArtworkSourceChanges(mediaElement);
+		var getChangeCount = CreateArtworkSourceChangeCounter(mediaElement);
 
 		// Act
 		replaced.Uri = new Uri("https://www.example.com/changed.jpg");
 
 		// Assert
-		changes().Should().Be(0);
+		getChangeCount().Should().Be(0);
 	}
 
 	[Fact]
@@ -238,13 +238,13 @@ public class MediaElementTests : BaseViewTest
 	{
 		// Arrange
 		MediaElement mediaElement = new();
-		var changes = CountArtworkSourceChanges(mediaElement);
+		var getChangeCount = CreateArtworkSourceChangeCounter(mediaElement);
 
 		// Act
 		mediaElement.MetadataArtworkUrl = "https://www.example.com/image.jpg";
 
 		// Assert
-		changes().Should().Be(0);
+		getChangeCount().Should().Be(0);
 	}
 
 	[Fact]
@@ -268,17 +268,17 @@ public class MediaElementTests : BaseViewTest
 		var artworkSource = new StreamMediaSource();
 		artworkSource.SetBinding(StreamMediaSource.StreamProperty, static (ArtworkViewModel viewModel) => viewModel.Artwork);
 		MediaElement mediaElement = new() { MetadataArtworkSource = artworkSource };
-		var changes = CountArtworkSourceChanges(mediaElement);
+		var getChangeCount = CreateArtworkSourceChangeCounter(mediaElement);
 
 		// Act
 		mediaElement.BindingContext = new ArtworkViewModel(stream);
 
 		// Assert
 		artworkSource.Stream.Should().BeSameAs(stream);
-		changes().Should().Be(1);
+		getChangeCount().Should().Be(1);
 	}
 
-	static Func<int> CountArtworkSourceChanges(MediaElement mediaElement)
+	static Func<int> CreateArtworkSourceChangeCounter(MediaElement mediaElement)
 	{
 		var count = 0;
 		mediaElement.PropertyChanged += (_, e) => count += e.PropertyName == nameof(MediaElement.MetadataArtworkSource) ? 1 : 0;
