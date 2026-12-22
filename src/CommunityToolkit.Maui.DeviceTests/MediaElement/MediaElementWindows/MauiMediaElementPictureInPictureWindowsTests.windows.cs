@@ -1,12 +1,20 @@
 using System.Runtime.InteropServices;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Views;
+using CommunityToolkit.Maui.DeviceTests.Runners.HeadlessRunner;
 using CommunityToolkit.Maui.Primitives;
 using CommunityToolkit.Maui.Views;
+using Microsoft.Graphics.Canvas;
+using Microsoft.Maui.Platform;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics.DirectX;
+using Application = Microsoft.Maui.Controls.Application;
 using Visibility = Microsoft.UI.Xaml.Visibility;
 using WinGrid = Microsoft.UI.Xaml.Controls.Grid;
+using Window = Microsoft.Maui.Controls.Window;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -14,6 +22,17 @@ namespace CommunityToolkit.Maui.DeviceTests;
 public partial class MauiMediaElementWindowsTests
 {
 	const uint closeMessage = 0x0010;
+
+	// Room for every button of the template, Cast and picture-in-picture included, and below the 720 at which WinUI caps the controls
+	const double widthWithRoomForEveryButton = 700;
+
+	public enum PictureInPictureRoute
+	{
+		FromThePageAndBack,
+		FromThePageToFullScreen,
+		FromFullScreenAndBack,
+		FromFullScreenToThePage
+	}
 
 	static MediaElement CreateMediaElementWithVideo(bool shouldAllowPictureInPicture = true)
 	{
@@ -42,12 +61,15 @@ public partial class MauiMediaElementWindowsTests
 	{
 		await RunFullScreenScenarioAsync(async context =>
 		{
+			// Arrange
 			var windowedKind = context.AppWindow.Presenter.Kind;
 			List<FullScreenStateChangedEventArgs> changes = [];
 			context.View.FullScreenStateChanged += (_, e) => changes.Add(e);
 
+			// Act
 			context.ClickPictureInPicture();
 
+			// Assert
 			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.CompactOverlay, "The window did not enter compact overlay.");
 			var entered = Assert.Single(changes);
 			Assert.Equal(MediaElementScreenState.Default, entered.PreviousState);
@@ -56,8 +78,10 @@ public partial class MauiMediaElementWindowsTests
 			Assert.Equal(CompactOverlaySize.Medium, Assert.IsType<CompactOverlayPresenter>(context.AppWindow.Presenter).InitialSize);
 			await WaitForTheElementToFitTheWindowAsync(context);
 
+			// Act
 			context.ClickPictureInPicture();
 
+			// Assert
 			await context.WaitForPresenterAsync(kind => kind == windowedKind, "The window did not leave compact overlay.");
 			Assert.Equal(2, changes.Count);
 			Assert.Equal(MediaElementScreenState.PictureInPicture, changes[1].PreviousState);
@@ -69,19 +93,22 @@ public partial class MauiMediaElementWindowsTests
 		});
 	}
 
-	// The small window can be resized: the element follows it through XamlRoot.Changed
+	// The app can resize the small window, the user can't: the element follows it through XamlRoot.Changed
 	[Fact]
 	public async Task PictureInPictureElementFollowsTheSizeOfTheWindow()
 	{
 		await RunFullScreenScenarioAsync(async context =>
 		{
+			// Arrange
 			context.ClickPictureInPicture();
 			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.CompactOverlay, "The window did not enter compact overlay.");
 			await WaitForTheElementToFitTheWindowAsync(context);
 			var widthBefore = context.Element.Width;
 
+			// Act
 			context.AppWindow.Resize(new Windows.Graphics.SizeInt32(context.AppWindow.Size.Width + 120, context.AppWindow.Size.Height + 60));
 
+			// Assert
 			await AssertionExtensions.AssertEventually(() => context.Element.Width > widthBefore, 5000, 50, "The element did not grow with the window.");
 			await WaitForTheElementToFitTheWindowAsync(context);
 
@@ -94,6 +121,7 @@ public partial class MauiMediaElementWindowsTests
 	{
 		await RunFullScreenScenarioAsync(async context =>
 		{
+			// Arrange
 			var windowedKind = context.AppWindow.Presenter.Kind;
 			Shell.SetNavBarIsVisible(context.Page, true);
 			context.Click();
@@ -101,8 +129,10 @@ public partial class MauiMediaElementWindowsTests
 			List<FullScreenStateChangedEventArgs> changes = [];
 			context.View.FullScreenStateChanged += (_, e) => changes.Add(e);
 
+			// Act
 			context.ClickPictureInPicture();
 
+			// Assert
 			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.CompactOverlay, "The window did not enter compact overlay.");
 			var entered = Assert.Single(changes);
 			Assert.Equal(MediaElementScreenState.FullScreen, entered.PreviousState);
@@ -110,8 +140,10 @@ public partial class MauiMediaElementWindowsTests
 			AssertTheElementIsInThePictureInPicturePopup(context);
 			Assert.False(Shell.GetNavBarIsVisible(context.Page));
 
+			// Act
 			context.ClickPictureInPicture();
 
+			// Assert
 			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not return to full screen.");
 			Assert.Equal(2, changes.Count);
 			Assert.Equal(MediaElementScreenState.FullScreen, changes[1].NewState);
@@ -120,8 +152,10 @@ public partial class MauiMediaElementWindowsTests
 			var display = DeviceDisplay.Current.MainDisplayInfo;
 			Assert.Equal(display.Width / display.Density, context.Element.Width, 1);
 
+			// Act
 			context.Click();
 
+			// Assert
 			await context.WaitForPresenterAsync(kind => kind == windowedKind, "The window did not leave full screen.");
 			Assert.Equal(MediaElementScreenState.Default, changes[^1].NewState);
 			Assert.True(Shell.GetNavBarIsVisible(context.Page));
@@ -135,14 +169,17 @@ public partial class MauiMediaElementWindowsTests
 	{
 		await RunFullScreenScenarioAsync(async context =>
 		{
+			// Arrange
 			var windowedKind = context.AppWindow.Presenter.Kind;
 			context.ClickPictureInPicture();
 			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.CompactOverlay, "The window did not enter compact overlay.");
 			List<FullScreenStateChangedEventArgs> changes = [];
 			context.View.FullScreenStateChanged += (_, e) => changes.Add(e);
 
+			// Act
 			context.Click();
 
+			// Assert
 			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
 			var moved = Assert.Single(changes);
 			Assert.Equal(MediaElementScreenState.PictureInPicture, moved.PreviousState);
@@ -150,9 +187,11 @@ public partial class MauiMediaElementWindowsTests
 			Assert.False(context.PictureInPicturePopup.IsOpen);
 			await context.WaitForTheElementInThePopupAsync("The element did not move into the full-screen popup.");
 
+			// Act
 			// Full screen remembers the windowed presenter, not the compact overlay one
 			context.Click();
 
+			// Assert
 			await context.WaitForPresenterAsync(kind => kind == windowedKind, "The window did not return to its presenter of before picture-in-picture.");
 			Assert.Equal(MediaElementScreenState.Default, changes[^1].NewState);
 		});
@@ -164,14 +203,17 @@ public partial class MauiMediaElementWindowsTests
 	{
 		await RunFullScreenScenarioAsync(async context =>
 		{
+			// Arrange
 			var windowedKind = context.AppWindow.Presenter.Kind;
 			context.ClickPictureInPicture();
 			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.CompactOverlay, "The window did not enter compact overlay.");
 			List<FullScreenStateChangedEventArgs> changes = [];
 			context.View.FullScreenStateChanged += (_, e) => changes.Add(e);
 
+			// Act
 			context.View.Dispose();
 
+			// Assert
 			await context.WaitForPresenterAsync(kind => kind == windowedKind, "Dispose did not restore the window's presenter.");
 			var left = Assert.Single(changes);
 			Assert.Equal(MediaElementScreenState.Default, left.NewState);
@@ -187,9 +229,12 @@ public partial class MauiMediaElementWindowsTests
 
 		await RunFullScreenScenarioAsync(async context =>
 		{
+			// Arrange
 			var windowedKind = context.AppWindow.Presenter.Kind;
 			var mediaPlayer = context.Element.MediaPlayer;
 			mediaPlayer.IsMuted = true;
+			// A clip that ends also settles in Paused
+			mediaPlayer.IsLoopingEnabled = true;
 			mediaPlayer.Source = Windows.Media.Core.MediaSource.CreateFromUri(WinMediaAssets.VideoUri);
 			mediaPlayer.Play();
 			await AssertionExtensions.AssertEventually(() => mediaPlayer.PlaybackSession.PlaybackState is Windows.Media.Playback.MediaPlaybackState.Playing,
@@ -199,14 +244,16 @@ public partial class MauiMediaElementWindowsTests
 			List<FullScreenStateChangedEventArgs> changes = [];
 			context.View.FullScreenStateChanged += (_, e) => changes.Add(e);
 
+			// Act
 			PostMessage(Microsoft.UI.Win32Interop.GetWindowFromWindowId(context.AppWindow.Id), closeMessage, 0, 0);
 
+			// Assert
 			await context.WaitForPresenterAsync(kind => kind == windowedKind, "The close button did not leave picture-in-picture.");
 			Assert.True(context.AppWindow.IsVisible);
 			var left = Assert.Single(changes);
 			Assert.Equal(MediaElementScreenState.Default, left.NewState);
 			Assert.Same(context.Element, Assert.Single(context.View.Children));
-			Assert.Equal(Windows.Media.Playback.MediaPlaybackState.Paused, mediaPlayer.PlaybackSession.PlaybackState);
+			await WaitUntilAsync(() => mediaPlayer.PlaybackSession.PlaybackState is Windows.Media.Playback.MediaPlaybackState.Paused, "The close button did not pause the video.");
 		});
 	}
 
@@ -219,6 +266,7 @@ public partial class MauiMediaElementWindowsTests
 	{
 		await RunFullScreenScenarioAsync(async context =>
 		{
+			// Arrange
 			var windowedKind = context.AppWindow.Presenter.Kind;
 			Shell.SetNavBarIsVisible(context.Page, true);
 			context.Click();
@@ -228,6 +276,7 @@ public partial class MauiMediaElementWindowsTests
 			List<FullScreenStateChangedEventArgs> changes = [];
 			context.View.FullScreenStateChanged += (_, e) => changes.Add(e);
 
+			// Act
 			if (isLeftByTheCloseButton)
 			{
 				PostMessage(Microsoft.UI.Win32Interop.GetWindowFromWindowId(context.AppWindow.Id), closeMessage, 0, 0);
@@ -237,6 +286,7 @@ public partial class MauiMediaElementWindowsTests
 				context.View.Dispose();
 			}
 
+			// Assert
 			await context.WaitForPresenterAsync(kind => kind == windowedKind, "Leaving picture-in-picture did not restore the windowed presenter.");
 			var left = Assert.Single(changes);
 			Assert.Equal(MediaElementScreenState.PictureInPicture, left.PreviousState);
@@ -262,16 +312,22 @@ public partial class MauiMediaElementWindowsTests
 	{
 		await RunFullScreenScenarioAsync(async context =>
 		{
+			// Arrange
 			List<FullScreenStateChangedEventArgs> changes = [];
 			context.View.FullScreenStateChanged += (_, e) => changes.Add(e);
 
+			// Act
 			context.AppWindow.SetPresenter(AppWindowPresenterKind.CompactOverlay);
+
+			// Assert
 			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.CompactOverlay, "The app could not apply compact overlay.");
 			Assert.Empty(changes);
 
+			// Act
 			context.ClickPictureInPicture();
 			context.ClickPictureInPicture();
 
+			// Assert
 			Assert.Equal(2, changes.Count);
 			Assert.Equal(MediaElementScreenState.Default, changes[1].NewState);
 			Assert.Equal(AppWindowPresenterKind.CompactOverlay, context.AppWindow.Presenter.Kind);
@@ -286,16 +342,22 @@ public partial class MauiMediaElementWindowsTests
 	{
 		await RunFullScreenScenarioAsync(async context =>
 		{
+			// Arrange
 			await context.ShowTheFullWindowButtonAsync();
 			var mediaElement = CreateMediaElementWithVideo(shouldAllowPictureInPicture);
 			((IMediaElement)mediaElement).MediaWidth = mediaWidth;
 
+			// Act
 			context.View.ConnectMediaElement(mediaElement);
 
+			// Assert
 			await AssertionExtensions.AssertEventually(() => context.Controls.PictureInPictureButton.Name == "PictureInPictureButton", 5000, 50, "The PictureInPictureButton of the template was never found.");
 			Assert.Equal(isButtonVisible ? Visibility.Visible : Visibility.Collapsed, context.Controls.PictureInPictureButton.Visibility);
 
+			// Act
 			context.View.DisconnectMediaElement();
+
+			// Assert
 			Assert.Equal(Visibility.Collapsed, context.Controls.PictureInPictureButton.Visibility);
 		});
 	}
@@ -306,18 +368,21 @@ public partial class MauiMediaElementWindowsTests
 	{
 		await RunFullScreenScenarioAsync(async context =>
 		{
+			// Arrange
 			await context.ShowTheFullWindowButtonAsync();
 			var mediaElement = new MediaElement();
 			context.View.ConnectMediaElement(mediaElement);
 			await AssertionExtensions.AssertEventually(() => context.Controls.PictureInPictureButton.Name == "PictureInPictureButton", 5000, 50, "The PictureInPictureButton of the template was never found.");
 			Assert.Equal(Visibility.Collapsed, context.Controls.PictureInPictureButton.Visibility);
 
+			// Act
 			await Task.Run(() =>
 			{
 				((IMediaElement)mediaElement).MediaWidth = 1280;
 				((IMediaElement)mediaElement).MediaHeight = 720;
 			});
 
+			// Assert
 			Assert.Equal(1280, mediaElement.MediaWidth);
 			Assert.Equal(720, mediaElement.MediaHeight);
 			await AssertionExtensions.AssertEventually(() => context.Controls.PictureInPictureButton.Visibility is Visibility.Visible, 5000, 50, "The button never showed for the video.");
@@ -331,18 +396,23 @@ public partial class MauiMediaElementWindowsTests
 	{
 		await RunFullScreenScenarioAsync(async context =>
 		{
+			// Arrange
 			await context.ShowTheFullWindowButtonAsync();
 			var mediaElement = CreateMediaElementWithVideo();
 			context.View.ConnectMediaElement(mediaElement);
 			context.ClickPictureInPicture();
 			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.CompactOverlay, "The window did not enter compact overlay.");
 
+			// Act
 			mediaElement.ShouldAllowPictureInPicture = false;
 
+			// Assert
 			Assert.Equal(Visibility.Visible, context.Controls.PictureInPictureButton.Visibility);
 
+			// Act
 			context.ClickPictureInPicture();
 
+			// Assert
 			Assert.Equal(Visibility.Collapsed, context.Controls.PictureInPictureButton.Visibility);
 			context.View.DisconnectMediaElement();
 		});
@@ -354,17 +424,23 @@ public partial class MauiMediaElementWindowsTests
 	{
 		await RunFullScreenScenarioAsync(async context =>
 		{
+			// Arrange
 			await context.ShowTheFullWindowButtonAsync();
-			context.View.ConnectMediaElement(CreateMediaElementWithVideo());
-			await AssertionExtensions.AssertEventually(() => context.Controls.PictureInPictureButton.Name == "PictureInPictureButton", 5000, 50, "The PictureInPictureButton of the template was never found.");
 
+			// Act
+			context.View.ConnectMediaElement(CreateMediaElementWithVideo());
+
+			// Assert
+			await AssertionExtensions.AssertEventually(() => context.Controls.PictureInPictureButton.Name == "PictureInPictureButton", 5000, 50, "The PictureInPictureButton of the template was never found.");
 			Assert.Equal(CustomTransportControls.LoadEnterPictureInPictureText(), WinMediaAutomation.GetName(context.Controls.PictureInPictureButton));
 			Assert.Equal(CustomTransportControls.LoadEnterPictureInPictureText(), WinMediaAutomation.GetToolTipText(context.Controls.PictureInPictureButton));
 			Assert.NotEqual(CustomTransportControls.LoadEnterPictureInPictureText(), CustomTransportControls.LoadExitPictureInPictureText());
 
+			// Act
 			context.ClickPictureInPicture();
-			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.CompactOverlay, "The window did not enter compact overlay.");
 
+			// Assert
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.CompactOverlay, "The window did not enter compact overlay.");
 			Assert.Equal(CustomTransportControls.LoadExitPictureInPictureText(), WinMediaAutomation.GetName(context.Controls.PictureInPictureButton));
 
 			context.ClickPictureInPicture();
@@ -376,6 +452,7 @@ public partial class MauiMediaElementWindowsTests
 	[Fact]
 	public async Task DisposeAfterTheWindowClosedDuringPictureInPictureReportsDefaultWithoutThrowing()
 	{
+		// Arrange
 		MauiMediaElement? view = null;
 		List<FullScreenStateChangedEventArgs> changes = [];
 
@@ -388,11 +465,347 @@ public partial class MauiMediaElementWindowsTests
 		});
 
 		Assert.NotNull(view);
+
+		// Act
 		await InvokeOnMainThreadAsync(view.Dispose);
 
+		// Assert
 		Assert.Equal(2, changes.Count);
 		Assert.Equal(MediaElementScreenState.PictureInPicture, changes[1].PreviousState);
 		Assert.Equal(MediaElementScreenState.Default, changes[1].NewState);
+	}
+
+	// WinUI shows collapsed buttons again as soon as the bar has room, so the toolkit's hidden button must be one it never shows
+	[Theory]
+	[InlineData(true, 1280, true)]
+	[InlineData(false, 1280, false)]
+	[InlineData(true, 0, false)]
+	public async Task PictureInPictureButtonFollowsTheSettingAndTheVideoAfterThePlayerGetsWider(bool shouldAllowPictureInPicture, int mediaWidth, bool isButtonShown)
+	{
+		await RunFullScreenScenarioAsync(async context =>
+		{
+			// Arrange
+			var mediaElement = CreateMediaElementWithVideo(shouldAllowPictureInPicture);
+			((IMediaElement)mediaElement).MediaWidth = mediaWidth;
+			var commandBar = await ShowNarrowCommandBarAsync(context, mediaElement);
+
+			// Act
+			context.View.Width = widthWithRoomForEveryButton;
+			await WaitForTheCommandBarToGrowAsync(commandBar);
+
+			// Assert
+			Assert.Equal(isButtonShown, IsButtonShown(commandBar, "PictureInPictureButton"));
+
+			context.View.DisconnectMediaElement();
+		});
+	}
+
+	[Fact]
+	public async Task PictureInPictureButtonStaysHiddenInFullScreenWhenTheSettingIsOff()
+	{
+		await RunFullScreenScenarioAsync(async context =>
+		{
+			// Arrange
+			var commandBar = await ShowNarrowCommandBarAsync(context, CreateMediaElementWithVideo(shouldAllowPictureInPicture: false));
+
+			// Act
+			context.Click();
+			await context.WaitForTheElementInThePopupAsync("The element did not move into the full-screen popup.");
+			await WaitForTheCommandBarToGrowAsync(commandBar);
+
+			// Assert
+			Assert.False(IsButtonShown(commandBar, "PictureInPictureButton"));
+
+			context.Click();
+			context.View.DisconnectMediaElement();
+		});
+	}
+
+	// The button appears once the video opens, after WinUI has spread the other buttons over the bar
+	[Theory]
+	[InlineData(320)]
+	[InlineData(400)]
+	[InlineData(640)]
+	public async Task FullScreenButtonStaysInTheBarWhenTheVideoOpensLate(int viewWidth)
+	{
+		await RunFullScreenScenarioAsync(async context =>
+		{
+			// Arrange
+			await context.ShowTheFullWindowButtonAsync();
+			context.Controls.ShowAndHideAutomatically = false;
+			var mediaElement = new MediaElement();
+			context.View.ConnectMediaElement(mediaElement);
+			var fullScreenButton = context.Controls.FullScreenButton;
+			await AssertionExtensions.AssertEventually(() => fullScreenButton.ActualWidth > 0, 5000, 50, "The command bar was never laid out.");
+			await WaitForTheQueuedMeasuresOfTheCommandBarAsync(context);
+			await SavePictureAsync(context.View, $"windows-command-bar-{viewWidth}-without-video.png");
+
+			// Act
+			((IMediaElement)mediaElement).MediaWidth = 1280;
+			((IMediaElement)mediaElement).MediaHeight = 720;
+
+			// Assert
+			Assert.Equal(Visibility.Visible, context.Controls.PictureInPictureButton.Visibility);
+			await AssertionExtensions.AssertEventually(() => context.Controls.PictureInPictureButton.ActualWidth > 0, 5000, 50, "The picture-in-picture button was never laid out.");
+			await WaitForTheQueuedMeasuresOfTheCommandBarAsync(context);
+			await SavePictureAsync(context.View, $"windows-command-bar-{viewWidth}-with-video.png");
+			await AssertionExtensions.AssertEventually(
+				() => fullScreenButton.TransformToVisual(context.Controls).TransformPoint(new Windows.Foundation.Point(fullScreenButton.ActualWidth, 0)).X <= context.Controls.ActualWidth + 1,
+				5000, 50, "The full-screen button was pushed out of the command bar.");
+
+			context.View.DisconnectMediaElement();
+		}, viewWidth);
+	}
+
+	// MAUI enforces the app's minimum window size through the window's messages, which only a MauiWinUIWindow handles
+	[Fact]
+	public async Task PictureInPictureWindowIsSmallerThanTheMinimumSizeOfTheApp()
+	{
+		const int minimumWidth = 800;
+		const int minimumHeight = 600;
+
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var fixture = await CreateViewAsync();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var platformWindow = new Microsoft.Maui.MauiWinUIWindow { Content = fixture.View };
+			var isClosed = false;
+			platformWindow.Closed += (_, _) => isClosed = true;
+			try
+			{
+				var mauiWindow = new Window(new ContentPage())
+				{
+					MinimumWidth = minimumWidth,
+					MinimumHeight = minimumHeight,
+					Handler = new PlatformWindowHandler(platformWindow)
+				};
+				WinMediaFakeApplication application;
+				using (new WinMediaApplicationScope())
+				{
+					application = new WinMediaFakeApplication(() => mauiWindow);
+					application.AddWindow();
+				}
+
+				void ClickPictureInPicture()
+				{
+					using var scope = new WinMediaApplicationScope();
+					Application.Current = application;
+					WinMediaReflection.Invoke(fixture.View, "OnPictureInPictureButtonClick", null, null);
+				}
+
+				platformWindow.Activate();
+				await AssertionExtensions.AssertEventually(() => fixture.View.IsLoaded, 5000, 50, "The element was never loaded in its window.");
+				platformWindow.UpdateMinimumSize(mauiWindow);
+				var appWindow = platformWindow.AppWindow;
+				var minimumWidthInPixels = (int)(minimumWidth * fixture.View.XamlRoot.RasterizationScale);
+
+				void AssertTheWindowCannotShrinkBelowTheMinimum()
+				{
+					appWindow.Resize(new Windows.Graphics.SizeInt32(400, 300));
+					Assert.True(appWindow.Size.Width >= minimumWidthInPixels - 1, $"The window shrank to {appWindow.Size.Width} pixels, below the minimum of {minimumWidthInPixels}.");
+				}
+
+				AssertTheWindowCannotShrinkBelowTheMinimum();
+
+				// Act
+				ClickPictureInPicture();
+
+				// Assert
+				await AssertionExtensions.AssertEventually(() => appWindow.Presenter.Kind is AppWindowPresenterKind.CompactOverlay && appWindow.Size.Width < minimumWidthInPixels,
+					5000, 50, "The picture-in-picture window stayed as large as the minimum size of the app.");
+
+				// Act
+				ClickPictureInPicture();
+
+				// Assert
+				await AssertionExtensions.AssertEventually(() => appWindow.Presenter.Kind is not AppWindowPresenterKind.CompactOverlay, 5000, 50, "The window did not leave compact overlay.");
+				AssertTheWindowCannotShrinkBelowTheMinimum();
+
+				// Act
+				ClickPictureInPicture();
+				fixture.View.Dispose();
+
+				// Assert
+				await AssertionExtensions.AssertEventually(() => appWindow.Presenter.Kind is not AppWindowPresenterKind.CompactOverlay, 5000, 50, "Dispose did not leave compact overlay.");
+				AssertTheWindowCannotShrinkBelowTheMinimum();
+			}
+			finally
+			{
+				platformWindow.Close();
+				await AssertionExtensions.AssertEventually(() => isClosed, 5000, 50, "The window did not close.");
+			}
+		});
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task PictureInPictureWindowOpensInTheBottomRightCornerOfItsDisplay(bool isShownFullScreenFirst)
+	{
+		await RunFullScreenScenarioAsync(async context =>
+		{
+			// Arrange
+			var appWindow = context.AppWindow;
+			MoveWindowAwayFromTheCorner(appWindow);
+			if (isShownFullScreenFirst)
+			{
+				context.Click();
+				await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
+			}
+
+			// Act
+			context.ClickPictureInPicture();
+
+			// Assert
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.CompactOverlay, "The window did not enter compact overlay.");
+			var workArea = DisplayArea.GetFromWindowId(appWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+			await AssertionExtensions.AssertEventually(
+				() => Math.Abs(appWindow.Position.X + appWindow.Size.Width - (workArea.X + workArea.Width)) <= 1
+					&& Math.Abs(appWindow.Position.Y + appWindow.Size.Height - (workArea.Y + workArea.Height)) <= 1,
+				5000, 50, "The picture-in-picture window is not in the bottom-right corner of its display.");
+
+			context.ClickPictureInPicture();
+		});
+	}
+
+	// Picture-in-picture moves the window to the corner, which must not change where the window returns to
+	[Theory]
+	[InlineData(PictureInPictureRoute.FromThePageAndBack, false)]
+	[InlineData(PictureInPictureRoute.FromThePageToFullScreen, false)]
+	[InlineData(PictureInPictureRoute.FromFullScreenAndBack, false)]
+	[InlineData(PictureInPictureRoute.FromFullScreenToThePage, false)]
+	[InlineData(PictureInPictureRoute.FromThePageAndBack, true)]
+	[InlineData(PictureInPictureRoute.FromFullScreenAndBack, true)]
+	[InlineData(PictureInPictureRoute.FromThePageToFullScreen, true)]
+	[InlineData(PictureInPictureRoute.FromFullScreenToThePage, true)]
+	public async Task WindowReturnsToItsPositionAndSizeAfterPictureInPicture(PictureInPictureRoute route, bool isMaximized)
+	{
+		await RunFullScreenScenarioAsync(async context =>
+		{
+			// Arrange
+			var appWindow = context.AppWindow;
+			MoveWindowAwayFromTheCorner(appWindow);
+			var overlappedPresenter = Assert.IsType<OverlappedPresenter>(appWindow.Presenter);
+			if (isMaximized)
+			{
+				overlappedPresenter.Maximize();
+				await AssertionExtensions.AssertEventually(() => overlappedPresenter.State is OverlappedPresenterState.Maximized, 5000, 50, "The window was never maximized.");
+			}
+
+			var positionBefore = appWindow.Position;
+			var sizeBefore = appWindow.Size;
+			var isShownFullScreenFirst = route is PictureInPictureRoute.FromFullScreenAndBack or PictureInPictureRoute.FromFullScreenToThePage;
+			if (isShownFullScreenFirst)
+			{
+				context.Click();
+				await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
+			}
+
+			// Act
+			context.ClickPictureInPicture();
+			await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.CompactOverlay, "The window did not enter compact overlay.");
+
+			switch (route)
+			{
+				case PictureInPictureRoute.FromThePageAndBack:
+					context.ClickPictureInPicture();
+					break;
+
+				case PictureInPictureRoute.FromThePageToFullScreen:
+					context.Click();
+					await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
+					context.Click();
+					break;
+
+				case PictureInPictureRoute.FromFullScreenAndBack:
+					context.ClickPictureInPicture();
+					await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not return to full screen.");
+					context.Click();
+					break;
+
+				case PictureInPictureRoute.FromFullScreenToThePage:
+					PostMessage(Microsoft.UI.Win32Interop.GetWindowFromWindowId(appWindow.Id), closeMessage, 0, 0);
+					break;
+
+				default:
+					throw new ArgumentOutOfRangeException(nameof(route), route, null);
+			}
+
+			// Assert
+			await AssertionExtensions.AssertEventually(
+				() => appWindow.Presenter.Kind is AppWindowPresenterKind.Overlapped
+					&& appWindow.Position.X == positionBefore.X && appWindow.Position.Y == positionBefore.Y
+					&& appWindow.Size.Width == sizeBefore.Width && appWindow.Size.Height == sizeBefore.Height,
+				5000, 50, $"The window did not return to {positionBefore.X},{positionBefore.Y} {sizeBefore.Width}x{sizeBefore.Height}.");
+			AotSafeAssert.Equal(
+				isMaximized ? OverlappedPresenterState.Maximized : OverlappedPresenterState.Restored,
+				Assert.IsType<OverlappedPresenter>(appWindow.Presenter).State);
+		});
+	}
+
+	static void MoveWindowAwayFromTheCorner(AppWindow appWindow)
+	{
+		var workArea = DisplayArea.GetFromWindowId(appWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+		appWindow.MoveAndResize(new Windows.Graphics.RectInt32(workArea.X + 40, workArea.Y + 40, 640, 480));
+	}
+
+	static Microsoft.UI.Xaml.Controls.CommandBar FindCommandBar(FullScreenContext context)
+	{
+		for (var current = VisualTreeHelper.GetParent(context.Controls.FullScreenButton); current is not null; current = VisualTreeHelper.GetParent(current))
+		{
+			if (current is Microsoft.UI.Xaml.Controls.CommandBar commandBar)
+			{
+				return commandBar;
+			}
+		}
+
+		throw new InvalidOperationException("The full-screen button is not in a command bar.");
+	}
+
+	static bool IsButtonShown(Microsoft.UI.Xaml.Controls.CommandBar commandBar, string name) =>
+		commandBar.PrimaryCommands.OfType<FrameworkElement>().Any(button => button.Name == name && button.Visibility is Visibility.Visible);
+
+	static async Task<Microsoft.UI.Xaml.Controls.CommandBar> ShowNarrowCommandBarAsync(FullScreenContext context, MediaElement mediaElement)
+	{
+		await context.ShowTheFullWindowButtonAsync();
+		context.View.ConnectMediaElement(mediaElement);
+		var commandBar = FindCommandBar(context);
+		await AssertionExtensions.AssertEventually(() => !IsButtonShown(commandBar, "RepeatButton"), 5000, 50, "The command bar never dropped a button at 320.");
+		return commandBar;
+	}
+
+	// WinUI shows collapsed buttons again highest DropoutOrder first and RepeatButton has the lowest, so once it is back every other button had its turn
+	static Task WaitForTheCommandBarToGrowAsync(Microsoft.UI.Xaml.Controls.CommandBar commandBar) =>
+		AssertionExtensions.AssertEventually(() => IsButtonShown(commandBar, "RepeatButton"), 5000, 50, "The command bar never used the wider room.");
+
+	// WinUI queues its measures of the bar, and a measure can change the size of the controls, which queues one more
+	static async Task WaitForTheQueuedMeasuresOfTheCommandBarAsync(FullScreenContext context)
+	{
+		for (var measure = 0; measure < 2; measure++)
+		{
+			TaskCompletionSource queueDrainedSource = new();
+			Assert.True(context.View.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => queueDrainedSource.SetResult()));
+			await queueDrainedSource.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		}
+	}
+
+	// CI uploads the folder of the results file. The visual runner has no results file, so it saves no pictures.
+	static async Task SavePictureAsync(FrameworkElement element, string fileName)
+	{
+		var folder = Path.GetDirectoryName(HeadlessTestRunner.TestResultsFile);
+		if (string.IsNullOrEmpty(folder))
+		{
+			return;
+		}
+
+		var renderedElement = new RenderTargetBitmap();
+		await renderedElement.RenderAsync(element);
+		var pixels = await renderedElement.GetPixelsAsync();
+		using var picture = CanvasBitmap.CreateFromBytes(CanvasDevice.GetSharedDevice(), pixels, renderedElement.PixelWidth, renderedElement.PixelHeight, DirectXPixelFormat.B8G8R8A8UIntNormalized);
+		await picture.SaveAsync(Path.Combine(folder, fileName), CanvasBitmapFileFormat.Png);
 	}
 
 	[DllImport("user32.dll", EntryPoint = "PostMessageW")]

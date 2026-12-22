@@ -530,8 +530,10 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 	[InlineData(nameof(MediaElementHandler.MapSeekRequested))]
 	[InlineData(nameof(MediaElementHandler.MapStopRequested))]
 	[InlineData(nameof(MediaElementHandler.ShouldLoopPlayback))]
+	[InlineData(nameof(MediaElementHandler.MapShouldAllowPictureInPicture))]
 	public async Task MappersDoNothingAfterTheHandlerWasDisposed(string mapper)
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		var view = NewMediaElement();
@@ -544,8 +546,11 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 
 			// MapSeekRequested is async void: its exceptions would otherwise reach the UI thread.
 			using var capture = new WinMediaAsyncVoidCapture();
+
+			// Act
 			InvokeMapper(mapper, handler, view);
 
+			// Assert
 			Assert.Empty(capture.Exceptions);
 		});
 	}
@@ -592,6 +597,9 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 				break;
 			case nameof(MediaElementHandler.ShouldLoopPlayback):
 				MediaElementHandler.ShouldLoopPlayback(handler, view);
+				break;
+			case nameof(MediaElementHandler.MapShouldAllowPictureInPicture):
+				MediaElementHandler.MapShouldAllowPictureInPicture(handler, view);
 				break;
 			default:
 				throw new ArgumentOutOfRangeException(nameof(mapper), mapper, null);

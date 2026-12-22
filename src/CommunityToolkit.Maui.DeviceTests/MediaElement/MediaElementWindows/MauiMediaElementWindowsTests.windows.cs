@@ -531,14 +531,14 @@ public partial class MauiMediaElementWindowsTests : WinMediaTestBase
 		public void DisconnectHandler() => VirtualView = null;
 	}
 
-	async Task RunFullScreenScenarioAsync(Func<FullScreenContext, Task> scenario)
+	async Task RunFullScreenScenarioAsync(Func<FullScreenContext, Task> scenario, double viewWidth = 320)
 	{
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		var fixture = await CreateViewAsync();
 		await InvokeOnMainThreadAsync(() =>
 		{
-			fixture.View.Width = 320;
+			fixture.View.Width = viewWidth;
 			fixture.View.Height = 180;
 		});
 
