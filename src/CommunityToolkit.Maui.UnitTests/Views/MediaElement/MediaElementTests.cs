@@ -46,6 +46,7 @@ public class MediaElementTests : BaseViewTest
 	[Fact]
 	public void MediaElementWithASourceAndNoHandlerCanBeCollected()
 	{
+		// Act
 		var mediaElementReference = CreateMediaElementWithASource();
 
 		for (var attempt = 0; attempt < 10 && mediaElementReference.IsAlive; attempt++)
@@ -54,6 +55,7 @@ public class MediaElementTests : BaseViewTest
 			GC.WaitForPendingFinalizers();
 		}
 
+		// Assert
 		Assert.False(mediaElementReference.IsAlive);
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
