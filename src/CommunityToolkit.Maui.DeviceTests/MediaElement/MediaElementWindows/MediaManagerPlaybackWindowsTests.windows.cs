@@ -1382,6 +1382,24 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		Assert.True(IsNear(positionWhenStopped, 1), $"MediaElement.Position was {positionWhenStopped} when Stopped was reported.");
 	}
 
+	[Fact]
+	public async Task ClearingTheSourceResetsPositionAndDuration()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var fixture = await OpenVideoAsync();
+		await SeekNativeAsync(fixture, 1);
+		await WaitUntilAsync(() => IsNear(fixture.View.Position, 1) && fixture.View.Duration > TimeSpan.Zero,
+			() => $"Precondition: MediaElement.Position is {fixture.View.Position} and Duration is {fixture.View.Duration}.");
+
+		// Act
+		await SetSourceAsync(fixture.View, null, fixture.Manager);
+
+		// Assert
+		Assert.Equal(TimeSpan.Zero, fixture.View.Position);
+		Assert.Equal(TimeSpan.Zero, fixture.View.Duration);
+	}
+
 	// The native player is not paused by Dispose and its platform view is still there, so only the unsubscription and GetPlayerInUse keep the
 	// position from moving. Paused, which allows position updates, stays reported.
 	[Fact]

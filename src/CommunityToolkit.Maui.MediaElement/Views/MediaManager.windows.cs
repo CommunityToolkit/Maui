@@ -768,6 +768,8 @@ partial class MediaManager : IDisposable
 		}
 
 		MediaElement.MediaWidth = MediaElement.MediaHeight = 0;
+		MediaElement.Position = TimeSpan.Zero;
+		MediaElement.Duration = TimeSpan.Zero;
 
 		lock (metadataLock)
 		{
