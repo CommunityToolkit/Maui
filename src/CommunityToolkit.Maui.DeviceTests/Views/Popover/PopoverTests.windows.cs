@@ -177,7 +177,7 @@ public partial class PopoverTests
 		// Assert
 		Assert.True(isBodyRed, $"The screen shows no popover at {bodyBounds}. Another window may cover it.");
 		Assert.True(squareCorners.Count is 0, $"These corners of the popover are square: {string.Join(", ", squareCorners)}.");
-		Assert.Equal(GetCornerRadiusOfWinUIFlyouts(), cornerRadius);
+		AotSafeAssert.Equal(GetCornerRadiusOfWinUIFlyouts(), cornerRadius);
 
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");

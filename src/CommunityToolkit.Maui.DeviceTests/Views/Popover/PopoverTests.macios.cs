@@ -641,7 +641,7 @@ public partial class PopoverTests
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Trailing });
 		var presenter = getPresenter();
 		var presentationController = presenter.PresentationController ?? throw new InvalidOperationException("The native popover is not shown.");
-		Assert.Equal(PopoverSide.Right, presenter.CurrentLayout?.Side);
+		AotSafeAssert.Equal(PopoverSide.Right, presenter.CurrentLayout?.Side);
 		var anchorBounds = GetAnchorBoundsInWindow(anchor);
 		var usableBounds = GetUsableBoundsInWindow(anchor, presentationController);
 
@@ -656,6 +656,33 @@ public partial class PopoverTests
 
 		// Assert
 		Assert.True(layout.Bounds.Height > heightAtTheUsableWidth + 0.5, $"The height {layout.Bounds.Height} is still the {heightAtTheUsableWidth} measured at the usable width {usableBoundsAfterShrinking.Width}.");
+	});
+
+	[Fact]
+	public Task WrappingTextBesideAnAnchorThatMovesGetsTheHeightItNeedsAtTheNarrowedWidth() => RunWithAnchorAsync(horizontalOptions: LayoutOptions.Start, scenario: async (_, anchor) =>
+	{
+		// Arrange
+		const double roomRightOfAnchorAfterMoving = 60;
+		var popover = CreatePopover(out var getPresenter, new Label { Text = "Wraps at a narrow width", LineBreakMode = LineBreakMode.WordWrap });
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor, new PopoverOptions { Placement = PopoverPlacement.Trailing });
+		var presenter = getPresenter();
+		var presentationController = presenter.PresentationController ?? throw new InvalidOperationException("The native popover is not shown.");
+		AotSafeAssert.Equal(PopoverSide.Right, presenter.CurrentLayout?.Side);
+		var anchorBounds = GetAnchorBoundsInWindow(anchor);
+		var usableBounds = GetUsableBoundsInWindow(anchor, presentationController);
+		var distanceToMove = usableBounds.Right - (anchorBounds.Right + arrowLength + roomRightOfAnchorAfterMoving);
+
+		// Act
+		anchor.Margin = new Thickness(anchor.Margin.Left + distanceToMove, anchor.Margin.Top, anchor.Margin.Right, anchor.Margin.Bottom);
+		await AssertionExtensions.AssertEventually(() => GetAnchorBoundsInWindow(anchor).Right >= anchorBounds.Right + distanceToMove - 0.5, nativeStateTimeout, message: "The anchor did not move.");
+		RepositionAsUIKitDoes(presentationController);
+		await AssertionExtensions.AssertEventually(() => presenter.CurrentLayout?.Bounds.Width <= roomRightOfAnchorAfterMoving + 0.5, nativeStateTimeout, message: "The presenter did not narrow the popover to the room right of the anchor after the anchor moved.");
+		var layout = presenter.CurrentLayout ?? throw new InvalidOperationException("The presenter has no layout.");
+		var heightAtTheUsableWidth = ((IView)popover).Measure(usableBounds.Width, usableBounds.Height).Height;
+		await ClosePopoverAsync(popover, showTask);
+
+		// Assert
+		Assert.True(layout.Bounds.Height > heightAtTheUsableWidth + 0.5, $"The height {layout.Bounds.Height} is still the {heightAtTheUsableWidth} measured at the usable width {usableBounds.Width}.");
 	});
 
 	[Fact]
@@ -711,7 +738,7 @@ public partial class PopoverTests
 			// Assert
 			Skip.If(!OperatingSystem.IsIOSVersionAtLeast(16) && guideHeightOfTheWindow <= rootView.SafeAreaInsets.Bottom + 1, $"On iOS {UIDevice.CurrentDevice.SystemVersion}, UIKit docked the input view at {keyboardFrameReportedByUIKit}, but the keyboard layout guide of the window still reports a height of {guideHeightOfTheWindow}, so a popover can't see the keyboard.");
 			Assert.True(side is PopoverSide.Top, $"The popover opened on {side}, not above the anchor. The keyboard layout guide of the window is {guideHeightOfTheWindow} high; UIKit reported the keyboard at {keyboardFrameReportedByUIKit}.");
-			Assert.Equal(UIPopoverArrowDirection.Down, arrowDirection);
+			AotSafeAssert.Equal(UIPopoverArrowDirection.Down, arrowDirection);
 		}
 	}
 
