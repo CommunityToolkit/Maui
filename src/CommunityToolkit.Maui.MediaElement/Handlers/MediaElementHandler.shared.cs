@@ -16,6 +16,8 @@ public partial class MediaElementHandler
 	{
 		[nameof(IMediaElement.Aspect)] = MapAspect,
 		[nameof(IMediaElement.ShouldShowPlaybackControls)] = MapShouldShowPlaybackControls,
+		// Before Source: no media is loaded yet when the handler connects, so only the media that Source then loads reads the artwork
+		[nameof(IMediaElement.MetadataArtworkSource)] = MapMetadataArtworkSource,
 		[nameof(IMediaElement.Source)] = MapSource,
 		[nameof(IMediaElement.Speed)] = MapSpeed,
 		[nameof(IMediaElement.Volume)] = MapVolume,
@@ -35,8 +37,7 @@ public partial class MediaElementHandler
 		[nameof(MediaElement.PlayRequested)] = MapPlayRequested,
 		[nameof(MediaElement.PauseRequested)] = MapPauseRequested,
 		[nameof(MediaElement.SeekRequested)] = MapSeekRequested,
-		[nameof(MediaElement.StopRequested)] = MapStopRequested,
-		[nameof(MediaElement.MetadataArtworkUpdateRequested)] = MapMetadataArtworkUpdateRequested
+		[nameof(MediaElement.StopRequested)] = MapStopRequested
 	};
 
 	/// <summary>
@@ -115,7 +116,7 @@ public partial class MediaElementHandler
 
 		if (handler.MediaManager is not null)
 		{
-			UpdateSource(handler.MediaManager.UpdateSource());
+			AwaitUpdate(handler.MediaManager.UpdateSource());
 		}
 	}
 
@@ -279,16 +280,15 @@ public partial class MediaElementHandler
 	/// </summary>
 	/// <param name="handler">The associated handler.</param>
 	/// <param name="mediaElement">The associated <see cref="MediaElement"/> instance.</param>
-	/// <param name="args">The associated event arguments for this request.</param>
-	/// <remarks><paramref name="args"/> is not used. Artwork that cannot be loaded is logged and left out, so the update throws nothing.</remarks>
+	/// <remarks>Artwork that cannot be loaded is logged and left out, so the update throws nothing.</remarks>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="handler"/> is <see langword="null"/>.</exception>
-	public static void MapMetadataArtworkUpdateRequested(MediaElementHandler handler, MediaElement mediaElement, object? args)
+	public static void MapMetadataArtworkSource(MediaElementHandler handler, MediaElement mediaElement)
 	{
 		ArgumentNullException.ThrowIfNull(handler);
 
 		if (handler.MediaManager is not null)
 		{
-			UpdateSource(handler.MediaManager.UpdateMetadataArtwork());
+			AwaitUpdate(handler.MediaManager.UpdateMetadataArtwork());
 		}
 	}
 
@@ -296,7 +296,7 @@ public partial class MediaElementHandler
 	// handlers that it raises, through MediaFailed, so any other exception propagates: to the code that set the Source while the update runs
 	// synchronously (the whole update on iOS and Mac Catalyst), and on the dispatcher once the update has awaited.
 	// An update that a newer one replaced (OperationCanceledException) has nothing left to report.
-	static void UpdateSource(ValueTask update)
+	static void AwaitUpdate(ValueTask update)
 	{
 		if (update.IsCompleted)
 		{
@@ -304,9 +304,9 @@ public partial class MediaElementHandler
 			return;
 		}
 
-		AwaitSourceUpdate(update);
+		AwaitRunningUpdate(update);
 
-		static async void AwaitSourceUpdate(ValueTask update)
+		static async void AwaitRunningUpdate(ValueTask update)
 		{
 			try
 			{

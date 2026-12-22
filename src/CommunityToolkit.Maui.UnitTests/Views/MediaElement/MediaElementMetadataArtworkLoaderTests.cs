@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Runtime.CompilerServices;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
 using FluentAssertions;
@@ -75,7 +76,7 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 		using var previousMedia = new CancellationTokenSource();
 
 		// Act
-		var updateOfThePreviousMedia = MetadataArtworkLoader.GetStreamBytesAsync(source, previousMedia.Token);
+		var updateOfThePreviousMediaTask = MetadataArtworkLoader.GetStreamBytesAsync(source, previousMedia.Token);
 		await previousMedia.CancelAsync();
 		var nextMedia = await MetadataArtworkLoader.GetStreamBytesAsync(source, TestContext.Current.CancellationToken);
 		var mediaAfterThat = await MetadataArtworkLoader.GetStreamBytesAsync(source, TestContext.Current.CancellationToken);
@@ -83,7 +84,7 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 		// Assert
 		nextMedia.Should().Equal(image);
 		mediaAfterThat.Should().Equal(image);
-		_ = await Record.ExceptionAsync(() => updateOfThePreviousMedia);
+		_ = await Record.ExceptionAsync(() => updateOfThePreviousMediaTask);
 	}
 
 	[Fact]
@@ -93,23 +94,54 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 		using var stream = new StalledStream();
 		var source = MediaSource.FromStream(stream);
 		using var replacedLoad = new CancellationTokenSource();
-		var replacedWait = MetadataArtworkLoader.GetStreamBytesAsync(source, replacedLoad.Token);
+		var replacedWaitTask = MetadataArtworkLoader.GetStreamBytesAsync(source, replacedLoad.Token);
 		await stream.ReadStartedTask.WaitAsync(TestContext.Current.CancellationToken);
 
 		// Act
 		await replacedLoad.CancelAsync();
-		Func<Task> awaitReplacedLoad = () => replacedWait;
+		Func<Task> awaitReplacedLoad = () => replacedWaitTask;
 
 		// Assert
 		await awaitReplacedLoad.Should().ThrowAsync<OperationCanceledException>();
 
 		// Act
-		var nextLoad = MetadataArtworkLoader.GetStreamBytesAsync(source, TestContext.Current.CancellationToken);
+		var nextLoadTask = MetadataArtworkLoader.GetStreamBytesAsync(source, TestContext.Current.CancellationToken);
 		stream.Release();
 
 		// Assert
-		(await nextLoad).Should().Equal(artwork);
+		(await nextLoadTask).Should().Equal(artwork);
 		stream.Reads.Should().Be(1);
+	}
+
+	[Fact]
+	public async Task ReadThatFailsAfterEveryLoadStoppedWaiting_IsObserved()
+	{
+		// Arrange
+		var failure = new ObjectDisposedException("The app disposed the replaced stream.");
+		var isUnobserved = false;
+		void RecordUnobservedException(object? sender, UnobservedTaskExceptionEventArgs e) => isUnobserved |= e.Exception.InnerExceptions.Contains(failure);
+		TaskScheduler.UnobservedTaskException += RecordUnobservedException;
+
+		try
+		{
+			// Act
+			await FailTheReadOfAReplacedLoad(failure);
+
+			// The finalizer of a task that faulted reports it, so it has to be collected, which takes a few collections after the read has failed
+			for (var attempt = 0; attempt < 20 && !isUnobserved; attempt++)
+			{
+				await Task.Delay(TimeSpan.FromMilliseconds(50), TestContext.Current.CancellationToken);
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+			}
+
+			// Assert
+			isUnobserved.Should().BeFalse();
+		}
+		finally
+		{
+			TaskScheduler.UnobservedTaskException -= RecordUnobservedException;
+		}
 	}
 
 	[Fact]
@@ -356,6 +388,20 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 		handler.Request.Should().BeNull();
 	}
 
+	// Not inlined, so that nothing keeps the source and its read reachable once this returns
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static async Task FailTheReadOfAReplacedLoad(Exception failure)
+	{
+		var stream = new StalledStream();
+		var source = MediaSource.FromStream(stream);
+		using var replacedLoad = new CancellationTokenSource();
+		var replacedWaitTask = MetadataArtworkLoader.GetStreamBytesAsync(source, replacedLoad.Token);
+		await stream.ReadStartedTask.WaitAsync(TestContext.Current.CancellationToken);
+		await replacedLoad.CancelAsync();
+		_ = await Record.ExceptionAsync(() => replacedWaitTask);
+		stream.Fail(failure);
+	}
+
 	sealed class RecordingHandler(HttpStatusCode statusCode, byte[] body) : HttpMessageHandler
 	{
 		public HttpRequestMessage? Request { get; private set; }
@@ -392,6 +438,8 @@ public class MediaElementMetadataArtworkLoaderTests : BaseTest
 		public int Reads { get; private set; }
 
 		public void Release() => releaseSource.TrySetResult();
+
+		public void Fail(Exception failure) => releaseSource.TrySetException(failure);
 
 		public override async Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
 		{

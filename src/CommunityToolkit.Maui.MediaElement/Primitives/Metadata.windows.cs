@@ -22,13 +22,6 @@ sealed partial class Metadata : IDisposable
 	}
 
 	/// <summary>
-	/// Sets the metadata for the given MediaElement.
-	/// </summary>
-	/// <param name="mp">The MediaElement whose metadata is published.</param>
-	public void SetMetadata(IMediaElement mp) =>
-		SetMetadata(mp, MetadataArtworkResolver.Resolve(mp).Source, loadedThumbnail: null);
-
-	/// <summary>
 	/// Sets the metadata for the given MediaElement, with the artwork the caller resolved.
 	/// </summary>
 	/// <param name="mp">The MediaElement whose metadata is published.</param>

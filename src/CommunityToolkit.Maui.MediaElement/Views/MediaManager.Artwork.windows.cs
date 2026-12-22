@@ -10,9 +10,6 @@ namespace CommunityToolkit.Maui.Core.Views;
 
 partial class MediaManager
 {
-	// Every load of the artwork changes it: a load that a newer one (of a newer change of the artwork) replaced while it awaited applies nothing
-	int metadataArtworkVersion;
-
 	// The source update whose media has opened: a change of the artwork before then needs no update, the opening media reads its artwork itself
 	int openedSourceUpdateVersion = -1;
 
@@ -20,7 +17,7 @@ partial class MediaManager
 	// on the UI thread.
 	sealed record MetadataArtwork(RandomAccessStreamReference? Thumbnail, Func<CancellationToken, Task<BitmapImage>> CreatePoster);
 
-	protected virtual async partial ValueTask PlatformUpdateMetadataArtwork()
+	private protected virtual async partial ValueTask PlatformUpdateMetadataArtwork()
 	{
 		var version = Volatile.Read(ref sourceUpdateVersion);
 		if (Player is null || Volatile.Read(ref openedSourceUpdateVersion) != version)
@@ -28,18 +25,11 @@ partial class MediaManager
 			return;
 		}
 
-		// The handler cannot observe a failure, which would end the app: it is logged, and the media keeps the artwork it has
-		try
-		{
-			await UpdateMetadataOfTheOpenedMedia(version, isArtworkChange: true, CancellationToken.None);
-		}
-		catch (Exception exception)
-		{
-			Logger.LogWarning(exception, "Unable to update the artwork of the opened media");
-		}
+		await UpdateMetadataOfTheOpenedMedia(version, isArtworkChange: true);
 	}
 
-	bool IsCurrentMetadataArtwork(int artworkVersion) => Volatile.Read(ref metadataArtworkVersion) == artworkVersion;
+	// The token alone is not enough: MediaOpened can start its update on the player's thread just after a newer source cancelled the previous one
+	bool IsCurrentMetadataUpdate(int version, CancellationToken token) => IsCurrentSourceUpdate(version) && !token.IsCancellationRequested;
 
 	// Runs inside the async void MediaOpened handler, where an exception would end the app: every failure is logged and means "no artwork".
 	async Task<MetadataArtwork?> LoadMetadataArtwork(MediaSource artworkSource, CancellationToken token)
@@ -81,6 +71,11 @@ partial class MediaManager
 				default:
 					return null;
 			}
+		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
+		{
+			// A newer source or artwork, or Dispose, replaced this one: there is nothing to report
+			return null;
 		}
 		catch (Exception ex)
 		{
@@ -150,19 +145,19 @@ partial class MediaManager
 		return poster;
 	}
 
-	async Task SetPoster(MetadataArtwork? artwork, int version, int artworkVersion, CancellationToken token)
+	async Task SetPoster(MetadataArtwork? artwork, int version, CancellationToken token)
 	{
 		if (Dispatcher.IsDispatchRequired)
 		{
-			await Dispatcher.DispatchAsync(() => SetPosterOnUiThread(artwork, version, artworkVersion, token));
+			await Dispatcher.DispatchAsync(() => SetPosterOnUiThread(artwork, version, token));
 		}
 		else
 		{
-			await SetPosterOnUiThread(artwork, version, artworkVersion, token);
+			await SetPosterOnUiThread(artwork, version, token);
 		}
 	}
 
-	async Task SetPosterOnUiThread(MetadataArtwork? artwork, int version, int artworkVersion, CancellationToken token)
+	async Task SetPosterOnUiThread(MetadataArtwork? artwork, int version, CancellationToken token)
 	{
 		try
 		{
@@ -171,10 +166,14 @@ partial class MediaManager
 
 			// Loading the poster awaits: a newer source update has reset the poster meanwhile, or a newer artwork set it, and this one would bring
 			// the previous one back.
-			if (IsCurrentSourceUpdate(version) && IsCurrentMetadataArtwork(artworkVersion) && Player is not null)
+			if (IsCurrentMetadataUpdate(version, token) && Player is not null)
 			{
 				Player.PosterSource = poster;
 			}
+		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
+		{
+			// The update that replaced this one sets the poster
 		}
 		catch (Exception ex)
 		{
@@ -182,7 +181,7 @@ partial class MediaManager
 
 			// The artwork that replaced the shown one cannot be decoded: the previous artwork must not stay as if it were this one, as a missing
 			// replacement file leaves an empty poster too
-			if (IsCurrentSourceUpdate(version) && IsCurrentMetadataArtwork(artworkVersion) && Player is not null)
+			if (IsCurrentMetadataUpdate(version, token) && Player is not null)
 			{
 				Player.PosterSource = new BitmapImage();
 			}

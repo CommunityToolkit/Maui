@@ -176,14 +176,10 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// </summary>
 	string MetadataArtist { get; set; }
 
-	/// <summary>
-	/// Gets or sets the artwork of the media (see <see cref="MediaElement.MetadataArtworkSource"/>).
-	/// </summary>
+	/// <inheritdoc cref="MediaElement.MetadataArtworkSource"/>
 	MediaSource? MetadataArtworkSource { get; set; }
 
-	/// <summary>
-	/// Gets or sets the URL of the artwork of the media (see <see cref="MediaElement.MetadataArtworkUrl"/>).
-	/// </summary>
+	/// <inheritdoc cref="MediaElement.MetadataArtworkUrl"/>
 	[Obsolete(MetadataArtworkResolver.MetadataArtworkUrlObsoleteMessage)]
 	string MetadataArtworkUrl { get; set; }
 

@@ -579,7 +579,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		cancellationTokenSource?.Cancel();
 		cancellationTokenSource?.Dispose();
 		cancellationTokenSource = null;
-		CancelMetadataArtworkUpdate();
+		isSourceLoaded = false;
 
 		// The media of the previous source no longer opens. The player is emptied once Opening is raised, before that media can become ready, so
 		// this only guards against that order changing
@@ -606,7 +606,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		}
 
 		// The load has its token before Opening is raised: a StateChanged handler can set another Source then, whose update replaces this one
-		var sourceCancellationTokenSource = cancellationTokenSource = new();
+		cancellationTokenSource = new();
 		var token = cancellationTokenSource.Token;
 		MediaElement.CurrentStateChanged(MediaElementState.Opening);
 		if (token.IsCancellationRequested)
@@ -728,9 +728,15 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		}
 
 		// A MediaOpened handler can set another Source, whose update replaces this one
-		if (!token.IsCancellationRequested)
+		if (token.IsCancellationRequested)
 		{
-			await OnSourceLoaded(sourceCancellationTokenSource).ConfigureAwait(true);
+			return;
+		}
+
+		isSourceLoaded = true;
+		if (hasUnreadMetadataArtworkChange)
+		{
+			await UpdateMetadataArtwork().ConfigureAwait(true);
 		}
 	}
 
@@ -879,6 +885,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			cancellationTokenSource?.Dispose();
 			cancellationTokenSource = null;
 			CancelMetadataArtworkUpdate();
+			isSourceLoaded = false;
 			isWaitingForMediaToOpen = false;
 			isMediaOpenWaitingForPlayWhenReady = false;
 

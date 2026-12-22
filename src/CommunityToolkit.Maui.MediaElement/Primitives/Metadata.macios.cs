@@ -296,10 +296,6 @@ sealed class Metadata : IDisposable
 	static MPMediaItemArtwork CreateArtwork(ResolvedArtwork? artwork, ILogger? logger) =>
 		new(boundsSize: new(320, 240), requestHandler: _ => (artwork is null ? null : LoadImage(artwork, logger)) ?? defaultUIImage);
 
-	// The image that Now Playing shows for the artwork at this URL (the device tests compare with it)
-	internal static UIImage LoadArtworkImage(NSUrl? artworkUrl) =>
-		(artworkUrl is null ? null : LoadImage(new ResolvedArtwork(artworkUrl, null, string.Empty), logger: null)) ?? defaultUIImage;
-
 	void AddTarget(MPRemoteCommand command, Func<MPRemoteCommandEvent, MPRemoteCommandHandlerStatus> handler) =>
 		remoteCommandTargets.Add((command, command.AddTarget(handler)));
 

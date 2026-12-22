@@ -35,9 +35,6 @@ public partial class MediaManager : IDisposable
 	// Opened media without a video track shows its artwork as the poster, so a change of the artwork replaces the poster
 	bool showsArtworkPoster;
 
-	// The poster's image is loaded off the main thread: a newer source or artwork cancels the load, which then shows nothing
-	CancellationTokenSource? posterCancellationTokenSource;
-
 	/// <summary>
 	/// The update of the poster that the last opened media or change of its artwork started. It never fails: a failure is logged.
 	/// </summary>
@@ -827,14 +824,7 @@ public partial class MediaManager : IDisposable
 	}
 
 	// Starts the update of the poster, which replaces an update that is still loading its image
-	Task SetPoster(AVPlayerItem playerItem)
-	{
-		posterCancellationTokenSource?.Cancel();
-		posterCancellationTokenSource?.Dispose();
-		posterCancellationTokenSource = new();
-
-		return PosterUpdateTask = UpdatePoster(playerItem, posterCancellationTokenSource.Token);
-	}
+	Task SetPoster(AVPlayerItem playerItem) => PosterUpdateTask = UpdatePoster(playerItem, ReplaceMetadataArtworkUpdate());
 
 	// Runs on the main thread, except the load of the image: a download (up to its timeout) or a large file would block it
 	async Task UpdatePoster(AVPlayerItem playerItem, CancellationToken token)
@@ -902,7 +892,7 @@ public partial class MediaManager : IDisposable
 
 	void RemovePoster() => PlayerViewController?.ContentOverlayView?.Subviews.FirstOrDefault()?.RemoveFromSuperview();
 
-	protected virtual partial ValueTask PlatformUpdateMetadataArtwork()
+	private protected virtual partial ValueTask PlatformUpdateMetadataArtwork()
 	{
 		// Without an item there is no media: the media that is loaded later reads its artwork itself
 		if (Player is null || metaData is null || PlayerItem is not AVPlayerItem playerItem)
@@ -910,24 +900,10 @@ public partial class MediaManager : IDisposable
 			return ValueTask.CompletedTask;
 		}
 
-		// The handler cannot observe a failure, which would end the app: it is logged, and the media keeps the artwork it has
-		try
-		{
-			metaData.SetMetadata(playerItem, MediaElement);
+		metaData.SetMetadata(playerItem, MediaElement);
 
-			// The poster keeps the previous artwork until the new image has loaded, and the update logs its own failures: awaiting
-			// UpdateMetadataArtwork waits for it
-			if (showsArtworkPoster)
-			{
-				return new ValueTask(SetPoster(playerItem));
-			}
-		}
-		catch (Exception exception)
-		{
-			Logger.LogWarning(exception, "Unable to update the artwork of the loaded media");
-		}
-
-		return ValueTask.CompletedTask;
+		// The poster keeps the previous artwork until the new image has loaded: awaiting UpdateMetadataArtwork waits for it
+		return showsArtworkPoster ? new ValueTask(SetPoster(playerItem)) : ValueTask.CompletedTask;
 	}
 
 	void VolumeChanged(NSObservedChange e)
@@ -992,9 +968,7 @@ public partial class MediaManager : IDisposable
 		playerItemCancellationTokenSource?.Dispose();
 		playerItemCancellationTokenSource = null;
 
-		posterCancellationTokenSource?.Cancel();
-		posterCancellationTokenSource?.Dispose();
-		posterCancellationTokenSource = null;
+		CancelMetadataArtworkUpdate();
 	}
 
 

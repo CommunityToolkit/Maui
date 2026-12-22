@@ -7,65 +7,23 @@ namespace CommunityToolkit.Maui.Core.Views;
 
 public partial class MediaManager
 {
-	// The artwork of the loaded media is updated in place: the source load that it belongs to, and the update that a newer change replaces
-	CancellationTokenSource? metadataArtworkCancellationTokenSource;
+	// A source reads its artwork when its load starts: a change that comes while it loads is applied once it has loaded (PlatformUpdateSource)
+	bool isSourceLoaded;
 
-	// The source load whose media item the player has: an artwork change that comes while a source loads is applied once it has loaded
-	CancellationTokenSource? loadedSourceCancellationTokenSource;
-	bool hasMetadataArtworkChangedWhileLoading;
-
-	protected virtual async partial ValueTask PlatformUpdateMetadataArtwork()
+	private protected virtual partial ValueTask PlatformUpdateMetadataArtwork()
 	{
-		if (Player is null || cancellationTokenSource is not CancellationTokenSource sourceCancellationTokenSource)
+		if (isSourceLoaded)
 		{
-			return;
+			return new ValueTask(UpdateArtworkOfTheLoadedMedia());
 		}
 
-		// The source that is loading read its artwork when its load started
-		if (!ReferenceEquals(sourceCancellationTokenSource, loadedSourceCancellationTokenSource))
-		{
-			hasMetadataArtworkChangedWhileLoading = true;
-			return;
-		}
-
-		await (MetadataArtworkUpdateTask = UpdateArtworkOfTheLoadedMedia(sourceCancellationTokenSource.Token)).ConfigureAwait(true);
+		hasUnreadMetadataArtworkChange = true;
+		return ValueTask.CompletedTask;
 	}
 
-	/// <summary>
-	/// The update of the artwork of the loaded media that started last. A test that replaces an update while it loads awaits the replaced update,
-	/// to know that it has ended before it checks that the update applied nothing.
-	/// </summary>
-	internal Task MetadataArtworkUpdateTask { get; private set; } = Task.CompletedTask;
-
-	// Called by PlatformUpdateSource once the media item of its source is in the player
-	async Task OnSourceLoaded(CancellationTokenSource sourceCancellationTokenSource)
+	async Task UpdateArtworkOfTheLoadedMedia()
 	{
-		loadedSourceCancellationTokenSource = sourceCancellationTokenSource;
-
-		if (hasMetadataArtworkChangedWhileLoading)
-		{
-			hasMetadataArtworkChangedWhileLoading = false;
-			await (MetadataArtworkUpdateTask = UpdateArtworkOfTheLoadedMedia(sourceCancellationTokenSource.Token)).ConfigureAwait(true);
-		}
-	}
-
-	// Called by PlatformUpdateSource and Dispose: the artwork of the media that is replaced must not be applied to the next one
-	void CancelMetadataArtworkUpdate()
-	{
-		metadataArtworkCancellationTokenSource?.Cancel();
-		metadataArtworkCancellationTokenSource?.Dispose();
-		metadataArtworkCancellationTokenSource = null;
-
-		loadedSourceCancellationTokenSource = null;
-		hasMetadataArtworkChangedWhileLoading = false;
-	}
-
-	async Task UpdateArtworkOfTheLoadedMedia(CancellationToken sourceToken)
-	{
-		metadataArtworkCancellationTokenSource?.Cancel();
-		metadataArtworkCancellationTokenSource?.Dispose();
-		metadataArtworkCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(sourceToken);
-		var token = metadataArtworkCancellationTokenSource.Token;
+		var token = ReplaceMetadataArtworkUpdate();
 
 		// The player is used on the main thread only
 		var data = await GetMetadataArtworkBytes(token).ConfigureAwait(true);
@@ -80,23 +38,15 @@ public partial class MediaManager
 			.Build();
 
 		// The new item has the URI and the configuration of the current one: Media3 updates it in place (MediaSource.canUpdateMediaItem), so the
-		// media goes on playing, and onMediaMetadataChanged updates the media notification. The handler cannot observe a failure, which would end
-		// the app: it is logged, and the media keeps its artwork.
-		try
-		{
-			Player.ReplaceMediaItem(Player.CurrentMediaItemIndex, currentMediaItem.BuildUpon()!.SetMediaMetadata(mediaMetadata)!.Build());
-		}
-		catch (Exception exception)
-		{
-			Logger.LogWarning(exception, "Unable to update the artwork of the loaded media");
-		}
+		// media goes on playing, and onMediaMetadataChanged updates the media notification
+		Player.ReplaceMediaItem(Player.CurrentMediaItemIndex, currentMediaItem.BuildUpon()!.SetMediaMetadata(mediaMetadata)!.Build());
 	}
 
 	Task<byte[]> GetMetadataArtworkBytes(CancellationToken token)
 	{
 		// The artwork is captured now: a change before this point is in what is read, so only a later change makes the loading source read it
-		// again once it has loaded (OnSourceLoaded)
-		hasMetadataArtworkChangedWhileLoading = false;
+		// again once it has loaded.
+		hasUnreadMetadataArtworkChange = false;
 
 		var (artworkSource, metadataArtworkUrl) = MetadataArtworkResolver.Resolve(MediaElement);
 		if (artworkSource is null)

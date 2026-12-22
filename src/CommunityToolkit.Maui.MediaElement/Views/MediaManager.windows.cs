@@ -587,6 +587,8 @@ partial class MediaManager : IDisposable
 			headerHttpClient?.Dispose();
 			headerHttpClient = null;
 
+			CancelMetadataArtworkUpdate();
+
 			lock (metadataLock)
 			{
 				metadata?.Dispose();
@@ -818,34 +820,29 @@ partial class MediaManager : IDisposable
 
 		// From now on a change of the artwork updates this media (PlatformUpdateMetadataArtwork)
 		Volatile.Write(ref openedSourceUpdateVersion, version);
-		await UpdateMetadataForSourceUpdate(version, CancellationToken.None);
+		await UpdateMetadataOfTheOpenedMedia(version, isArtworkChange: false);
 	}
 
-	// A separate method with its own name: device tests find UpdateMetadataOfTheOpenedSource by name, and call this one with a superseded version.
-	// Both are used by MediaOpened, so a trimmed build keeps them for the tests.
-	ValueTask UpdateMetadataForSourceUpdate(int version, CancellationToken token) =>
-		UpdateMetadataOfTheOpenedMedia(version, isArtworkChange: false, token);
-
-	async ValueTask UpdateMetadataOfTheOpenedMedia(int version, bool isArtworkChange, CancellationToken token)
+	async ValueTask UpdateMetadataOfTheOpenedMedia(int version, bool isArtworkChange)
 	{
 		if (Player is null)
 		{
 			return;
 		}
 
-		var artworkVersion = Interlocked.Increment(ref metadataArtworkVersion);
+		var token = ReplaceMetadataArtworkUpdate();
+		hasUnreadMetadataArtworkChange = false;
 		var artworkSource = MetadataArtworkResolver.Resolve(MediaElement).Source;
 
 		// New media shows its title, its artist and the state of the controls at once, without the thumbnail of the previous media: its artwork can
 		// take long to load (a download, a slow stream), and it follows once loaded. A change of the artwork keeps the previous one until then.
-		if (!isArtworkChange && artworkSource is not null && !TryPublishMetadata(version, artworkVersion, artworkSource: null, thumbnail: null))
+		if (!isArtworkChange && artworkSource is not null && !TryPublishMetadata(version, artworkSource: null, thumbnail: null, token))
 		{
 			return;
 		}
 
-		// The versions, not a token, tell whether this artwork is still wanted: a newer source update, a newer artwork or Dispose changes them
 		var artwork = artworkSource is null ? null : await LoadMetadataArtwork(artworkSource, token);
-		if (!TryPublishMetadata(version, artworkVersion, artworkSource, artwork?.Thumbnail))
+		if (!TryPublishMetadata(version, artworkSource, artwork?.Thumbnail, token))
 		{
 			return;
 		}
@@ -853,18 +850,18 @@ partial class MediaManager : IDisposable
 		// The poster of opening media starts empty (PlatformUpdateSource); a change of the artwork replaces the poster of the previous artwork
 		if (artwork is not null || isArtworkChange)
 		{
-			await SetPoster(artwork, version, artworkVersion, token);
+			await SetPoster(artwork, version, token);
 		}
 	}
 
-	// The versions are checked under the lock, right before the metadata is published: an older update that passed them before it awaited must not
-	// overwrite what a newer update published meanwhile
-	bool TryPublishMetadata(int version, int artworkVersion, MediaSource? artworkSource, RandomAccessStreamReference? thumbnail)
+	// Checked under the lock, right before the metadata is published: an older update that was current before it awaited must not overwrite what a
+	// newer update published meanwhile
+	bool TryPublishMetadata(int version, MediaSource? artworkSource, RandomAccessStreamReference? thumbnail, CancellationToken token)
 	{
 		lock (metadataLock)
 		{
 			// No controls: there was no platform view, or the manager was disposed while a MediaOpened was still being handled
-			if (systemMediaControls is null || !IsCurrentSourceUpdate(version) || !IsCurrentMetadataArtwork(artworkVersion))
+			if (systemMediaControls is null || !IsCurrentMetadataUpdate(version, token))
 			{
 				return false;
 			}

@@ -156,16 +156,16 @@ public class MediaElementTests : BaseViewTest
 	}
 
 	[Fact]
-	public void SettingMetadataArtworkSourceRequestsAnArtworkUpdate()
+	public void SettingMetadataArtworkSourceRaisesPropertyChangedForEveryChange()
 	{
 		MediaElement mediaElement = new();
-		var requests = CountArtworkUpdateRequests(mediaElement);
+		var changes = CountArtworkSourceChanges(mediaElement);
 
 		mediaElement.MetadataArtworkSource = MediaSource.FromUri("https://www.example.com/image.jpg");
 		mediaElement.MetadataArtworkSource = MediaSource.FromResource("image.jpg");
 		mediaElement.MetadataArtworkSource = null;
 
-		requests().Should().Be(3);
+		changes().Should().Be(3);
 	}
 
 	[Theory]
@@ -174,7 +174,7 @@ public class MediaElementTests : BaseViewTest
 	[InlineData("file")]
 	[InlineData("resource")]
 	[InlineData("stream")]
-	public void ChangingThePropertyOfTheArtworkSourceRequestsAnArtworkUpdate(string kind)
+	public void ChangingThePropertyOfTheArtworkSourceRaisesPropertyChangedOnce(string kind)
 	{
 		using var stream = new MemoryStream();
 		MediaElement mediaElement = new();
@@ -186,7 +186,7 @@ public class MediaElementTests : BaseViewTest
 			_ => MediaSource.FromStream(new MemoryStream())
 		};
 		mediaElement.MetadataArtworkSource = artworkSource;
-		var requests = CountArtworkUpdateRequests(mediaElement);
+		var changes = CountArtworkSourceChanges(mediaElement);
 
 		switch (artworkSource)
 		{
@@ -207,46 +207,73 @@ public class MediaElementTests : BaseViewTest
 				break;
 		}
 
-		requests().Should().Be(1);
+		changes().Should().Be(1);
 	}
 
 	[Fact]
-	public void AReplacedArtworkSourceRequestsNoArtworkUpdate()
+	public void ChangingAReplacedArtworkSourceRaisesNoPropertyChanged()
 	{
 		MediaElement mediaElement = new();
 		var replaced = (UriMediaSource)MediaSource.FromUri("https://www.example.com/image.jpg");
 		mediaElement.MetadataArtworkSource = replaced;
 		mediaElement.MetadataArtworkSource = MediaSource.FromUri("https://www.example.com/other.jpg");
-		var requests = CountArtworkUpdateRequests(mediaElement);
+		var changes = CountArtworkSourceChanges(mediaElement);
 
 		replaced.Uri = new Uri("https://www.example.com/changed.jpg");
 
-		requests().Should().Be(0);
+		changes().Should().Be(0);
 	}
 
 	[Fact]
-	public void SettingMetadataArtworkUrlRequestsNoArtworkUpdate()
+	public void SettingMetadataArtworkUrlRaisesNoArtworkSourcePropertyChanged()
 	{
 		MediaElement mediaElement = new();
-		var requests = CountArtworkUpdateRequests(mediaElement);
+		var changes = CountArtworkSourceChanges(mediaElement);
 
 		mediaElement.MetadataArtworkUrl = "https://www.example.com/image.jpg";
 
-		requests().Should().Be(0);
+		changes().Should().Be(0);
 	}
 
 	[Fact]
-	public void ArtworkUpdateRequestsGoToTheMetadataArtworkCommandOfTheHandler()
+	public void MetadataArtworkSourceIsMappedDirectlyBeforeSource()
 	{
-		Core.Handlers.MediaElementHandler.CommandMapper.GetCommand(nameof(MediaElement.MetadataArtworkUpdateRequested)).Should().NotBeNull();
+		// Arrange
+		string[] mappedProperties = [.. Core.Handlers.MediaElementHandler.PropertyMapper.GetKeys()];
+
+		// Act
+		var indexOfSource = Array.IndexOf(mappedProperties, nameof(MediaElement.Source));
+
+		// Assert
+		mappedProperties[indexOfSource - 1].Should().Be(nameof(MediaElement.MetadataArtworkSource));
 	}
 
-	static Func<int> CountArtworkUpdateRequests(MediaElement mediaElement)
+	[Fact]
+	public void BoundStreamArtworkWhoseBindingContextArrivesRaisesPropertyChangedOnce()
+	{
+		// Arrange
+		using var stream = new MemoryStream();
+		var artworkSource = new StreamMediaSource();
+		artworkSource.SetBinding(StreamMediaSource.StreamProperty, static (ArtworkViewModel viewModel) => viewModel.Artwork);
+		MediaElement mediaElement = new() { MetadataArtworkSource = artworkSource };
+		var changes = CountArtworkSourceChanges(mediaElement);
+
+		// Act
+		mediaElement.BindingContext = new ArtworkViewModel(stream);
+
+		// Assert
+		artworkSource.Stream.Should().BeSameAs(stream);
+		changes().Should().Be(1);
+	}
+
+	static Func<int> CountArtworkSourceChanges(MediaElement mediaElement)
 	{
 		var count = 0;
-		mediaElement.MetadataArtworkUpdateRequested += (_, _) => count++;
+		mediaElement.PropertyChanged += (_, e) => count += e.PropertyName == nameof(MediaElement.MetadataArtworkSource) ? 1 : 0;
 		return () => count;
 	}
+
+	internal sealed record ArtworkViewModel(Stream Artwork);
 
 	static void SetCurrentCulture(string cultureName)
 	{

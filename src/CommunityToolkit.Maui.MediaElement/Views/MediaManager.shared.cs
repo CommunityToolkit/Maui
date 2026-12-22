@@ -69,6 +69,28 @@ public partial class MediaManager
 	protected PlatformMediaElement? Player { get; set; }
 #endif
 
+	// A change of the artwork that nothing has read yet. Volatile: on Windows MediaOpened reads the artwork on the player's thread
+	volatile bool hasUnreadMetadataArtworkChange;
+
+	// Exchanged atomically: on Windows MediaOpened replaces it on the player's thread while the UI thread can cancel it
+	CancellationTokenSource? metadataArtworkCancellationTokenSource;
+
+	// A newer artwork, a newer source and Dispose cancel the artwork update that started last, which then applies nothing
+	CancellationToken ReplaceMetadataArtworkUpdate()
+	{
+		var replacement = new CancellationTokenSource();
+		var token = replacement.Token;
+		CancelMetadataArtworkUpdate(replacement);
+		return token;
+	}
+
+	void CancelMetadataArtworkUpdate(CancellationTokenSource? replacement = null)
+	{
+		var replaced = Interlocked.Exchange(ref metadataArtworkCancellationTokenSource, replacement);
+		replaced?.Cancel();
+		replaced?.Dispose();
+	}
+
 	/// <summary>
 	/// A helper method to determine if two floating-point numbers are equal.
 	/// </summary>
@@ -132,33 +154,44 @@ public partial class MediaManager
 	/// <returns>A task that completes when the update has ended.</returns>
 	public ValueTask UpdateSource()
 	{
-		var sourceUpdate = MediaElement.RunSourceUpdate(PlatformUpdateSource, Logger);
-		if (sourceUpdate.IsCompletedSuccessfully)
-		{
-			SourceUpdateTask = Task.CompletedTask;
-			return sourceUpdate;
-		}
+		// The new media reads the artwork itself
+		hasUnreadMetadataArtworkChange = false;
+		CancelMetadataArtworkUpdate();
 
-		var sourceUpdateTask = sourceUpdate.AsTask();
-		SourceUpdateTask = sourceUpdateTask;
-		return new ValueTask(sourceUpdateTask);
+		return MediaElement.RunSourceUpdate(PlatformUpdateSource, Logger);
 	}
-
-	/// <summary>
-	/// The update that <see cref="UpdateSource"/> started last. A test that replaces a source while it loads awaits the replaced update, to know
-	/// that it has ended before it checks that the update applied nothing.
-	/// </summary>
-	internal Task SourceUpdateTask { get; private set; } = Task.CompletedTask;
 
 	/// <summary>
 	/// Update the artwork of the loaded media from <see cref="IMediaElement.MetadataArtworkSource"/> (or, while it is <see langword="null"/>,
 	/// <see cref="IMediaElement.MetadataArtworkUrl"/>).
 	/// </summary>
 	/// <remarks>
-	/// Without loaded media it does nothing: media that is loaded later reads its artwork itself. Artwork that cannot be loaded is logged and left out.
+	/// The update starts on the next dispatcher turn, and a new source before then withdraws it. Without loaded media it changes nothing: media
+	/// that is loaded later reads its artwork itself. Artwork that cannot be loaded is logged and left out.
 	/// </remarks>
-	/// <returns>A task that completes when the artwork has been updated.</returns>
-	public ValueTask UpdateMetadataArtwork() => PlatformUpdateMetadataArtwork();
+	/// <returns>A task that completes when the update has ended or was withdrawn.</returns>
+	internal async ValueTask UpdateMetadataArtwork()
+	{
+		hasUnreadMetadataArtworkChange = true;
+
+		// The handler cannot observe a failure, which would end the app: it is logged, and the media keeps the artwork it has
+		try
+		{
+			// On the next turn, artwork that is set together with a new Source is read by that Source only
+			await Dispatcher.DispatchAsync(async () =>
+			{
+				if (hasUnreadMetadataArtworkChange)
+				{
+					hasUnreadMetadataArtworkChange = false;
+					await PlatformUpdateMetadataArtwork();
+				}
+			});
+		}
+		catch (Exception exception)
+		{
+			Logger.LogWarning(exception, "Unable to update the artwork of the loaded media");
+		}
+	}
 
 	/// <summary>
 	/// Update the media playback speed.
@@ -261,7 +294,7 @@ public partial class MediaManager
 	/// <summary>
 	/// Invokes the platform functionality to update the artwork of the loaded media.
 	/// </summary>
-	protected virtual partial ValueTask PlatformUpdateMetadataArtwork();
+	private protected virtual partial ValueTask PlatformUpdateMetadataArtwork();
 
 	/// <summary>
 	/// Invokes the platform functionality to update the media playback speed.
@@ -313,7 +346,7 @@ partial class MediaManager
 	protected virtual partial void PlatformStop() { }
 	protected virtual partial void PlatformUpdateAspect() { }
 	protected virtual partial ValueTask PlatformUpdateSource() => ValueTask.CompletedTask;
-	protected virtual partial ValueTask PlatformUpdateMetadataArtwork() => ValueTask.CompletedTask;
+	private protected virtual partial ValueTask PlatformUpdateMetadataArtwork() => ValueTask.CompletedTask;
 	protected virtual partial void PlatformUpdateSpeed() { }
 	protected virtual partial void PlatformUpdateShouldShowPlaybackControls() { }
 	protected virtual partial void PlatformUpdatePosition() { }

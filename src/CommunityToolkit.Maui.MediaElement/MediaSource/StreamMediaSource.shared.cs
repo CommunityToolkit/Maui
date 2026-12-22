@@ -1,4 +1,5 @@
 using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.Media.Services;
 
 namespace CommunityToolkit.Maui.Views;
 
@@ -66,6 +67,9 @@ public sealed partial class StreamMediaSource : MediaSource
 			{
 				// Off the UI thread, which loads artwork: a file or a download can be behind the stream
 				bytesTask = Stream is Stream stream ? Task.Run(() => MetadataArtworkLoader.ReadStreamAsync(stream)) : Task.FromResult<byte[]>([]);
+
+				// Every load can stop waiting before the read fails; a load that still waits reports the failure
+				bytesTask.SafeFireAndForget(static (Exception _) => { });
 			}
 
 			return bytesTask;
