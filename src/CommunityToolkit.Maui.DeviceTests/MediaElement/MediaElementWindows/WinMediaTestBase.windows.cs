@@ -46,6 +46,8 @@ public sealed class WinMediaManager(IMauiContext context, IMediaElement mediaEle
 	public Windows.System.Display.DisplayRequest NativeDisplayRequest => DisplayRequest;
 
 	public void CallDispose(bool disposing) => Dispose(disposing);
+
+	public ValueTask CallPlatformUpdateSource() => PlatformUpdateSource();
 }
 
 public sealed class WinMediaView(MediaPlayerElement mediaPlayerElement) : MauiMediaElement(mediaPlayerElement)

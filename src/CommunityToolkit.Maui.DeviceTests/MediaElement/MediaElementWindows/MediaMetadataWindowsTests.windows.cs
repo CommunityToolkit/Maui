@@ -67,6 +67,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task SetMetadataPublishesMusicWithBothTextsToTheDisplayUpdater()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -78,8 +79,10 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 
 		await InvokeOnMainThreadAsync(() =>
 		{
+			// Act
 			PublishMetadata(fixture);
 
+			// Assert
 			var updater = fixture.Player!.SystemMediaTransportControls.DisplayUpdater;
 			Assert.Equal(MediaPlaybackType.Music, updater.Type);
 			// Which property holds which text is the next test. Both sides are sorted the same way, so the comparison holds for either assignment
@@ -91,6 +94,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task SetMetadataMapsTheTitleToTheTitleAndTheArtistToTheArtist()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -102,8 +106,10 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 
 		await InvokeOnMainThreadAsync(() =>
 		{
+			// Act
 			PublishMetadata(fixture);
 
+			// Assert
 			var music = fixture.Player!.SystemMediaTransportControls.DisplayUpdater.MusicProperties;
 			Assert.Equal(title, music.Title);
 			Assert.Equal(artist, music.Artist);
@@ -180,6 +186,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task MetadataWithoutAMediaElementPublishesNothingAndIgnoresTheMediaKeys()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await RequireDisplayUpdaterAsync();
@@ -195,13 +202,16 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			Assert.Equal(MediaPlaybackType.Unknown, controls.DisplayUpdater.Type);
 			var metadata = new Metadata(controls, null!, TestDispatcher.Current);
 
+			// Act
 			// The element passed to SetMetadata has texts to publish; the guard on the stored element must stop it first.
 			metadata.SetMetadata(fixture.View, artworkSource: null, loadedThumbnail: null);
 
+			// Assert
 			Assert.Equal(MediaPlaybackType.Unknown, controls.DisplayUpdater.Type);
 			Assert.Null(controls.DisplayUpdater.Thumbnail);
 			Assert.False(controls.IsEnabled);
 
+			// Act & Assert
 			// The handler returns before it reads its arguments: without the guard, args.Button would throw NullReferenceException.
 			Assert.Null(Record.Exception(() => WinMediaReflection.Invoke(metadata, "OnSystemMediaControlsButtonPressed", controls, null)));
 		});
@@ -819,7 +829,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 
 			// Act
 			// Without the cancellation of UpdateSource, as when MediaOpened starts its update just after it: only the source version tells then
-			await InvokeOnMainThreadAsync(async () => await (ValueTask)WinMediaReflection.Invoke(fixture.Manager, "PlatformUpdateSource")!);
+			await InvokeOnMainThreadAsync(async () => await fixture.Manager.CallPlatformUpdateSource());
 		}
 		finally
 		{
@@ -905,7 +915,8 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			var poster = Assert.IsType<BitmapImage>(fixture.Element!.PosterSource);
 			Assert.Equal(0, poster.PixelWidth);
 		});
-		Assert.Contains(GetArtworkWarnings(loggerFactory), warning => warning.Message.StartsWith("Unable to set the poster", StringComparison.Ordinal));
+		var warning = Assert.Single(GetArtworkWarnings(loggerFactory));
+		Assert.StartsWith("Unable to set the poster", warning.Message, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -948,7 +959,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		var view = NewMediaElement(view => view.MetadataTitle = title);
 		var player = await GetPlayerAsync(await ConnectAsync(view));
 		await OpenAsync(view, MediaSource.FromFile(WinMediaAssets.VideoPath));
-		await WaitUntilOnUiAsync(() => player.SystemMediaTransportControls.DisplayUpdater.MusicProperties.Title is title, "The opened media never published its title.");
+		await WaitUntilOnUiAsync(() => player.SystemMediaTransportControls.DisplayUpdater is { Type: MediaPlaybackType.Music, MusicProperties.Title: title }, "The opened media never published its title.");
 
 		// Act
 		await InvokeOnMainThreadAsync(() =>
@@ -973,7 +984,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		var view = NewMediaElement(view => view.MetadataTitle = title);
 		var player = await GetPlayerAsync(await ConnectAsync(view));
 		await OpenAsync(view, MediaSource.FromFile(WinMediaAssets.VideoPath));
-		await WaitUntilOnUiAsync(() => player.SystemMediaTransportControls.DisplayUpdater.MusicProperties.Title is title, "The opened media never published its title.");
+		await WaitUntilOnUiAsync(() => player.SystemMediaTransportControls.DisplayUpdater is { Type: MediaPlaybackType.Music, MusicProperties.Title: title }, "The opened media never published its title.");
 
 		// Act
 		await InvokeOnMainThreadAsync(() =>
@@ -1034,6 +1045,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[InlineData("a path")]
 	[InlineData("a path with forward slashes")]
 	[InlineData("a file URI")]
+	[InlineData("a path with a parent folder segment")]
 	public async Task UpdateMetadataWithAMetadataArtworkUrlFilePathSetsTheThumbnailAndThePoster(string form)
 	{
 		// Arrange
@@ -1046,6 +1058,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			"a path" => path,
 			"a path with forward slashes" => path.Replace('\\', '/'),
 			"a file URI" => new Uri(path).AbsoluteUri,
+			"a path with a parent folder segment" => Path.Combine(Path.GetDirectoryName(path)!, "..", Path.GetFileName(Path.GetDirectoryName(path)!), Path.GetFileName(path)),
 			_ => throw new ArgumentOutOfRangeException(nameof(form), form, null),
 		};
 		var fixture = await CreateManagerAsync(view => view.MetadataArtworkUrl = artworkUrl);
@@ -1485,6 +1498,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	[InlineData("   ")]
 	public async Task SetMetadataWithoutMetadataSwitchesTheSystemMediaControlsOff(string blank)
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		var fixture = await CreateManagerAsync(view =>
@@ -1499,8 +1513,10 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			var controls = fixture.Player!.SystemMediaTransportControls;
 			controls.IsEnabled = true;
 
+			// Act
 			PublishMetadata(fixture);
 
+			// Assert
 			Assert.False(controls.IsEnabled);
 		});
 	}
