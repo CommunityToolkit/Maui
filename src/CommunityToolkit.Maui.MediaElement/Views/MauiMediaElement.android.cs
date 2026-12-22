@@ -26,6 +26,7 @@ public partial class MauiMediaElement : CoordinatorLayout
 	bool isStatusBarVisible;
 	bool isNavigationBarVisible;
 	bool isDetachingFromWindow;
+	bool shouldHideSystemBarsOnWindowFocus;
 	MediaElementScreenState screenState = MediaElementScreenState.Default;
 
 	// Full screen is left in the window of the activity it was entered in, never in Platform.CurrentActivity's: when that activity finishes,
@@ -144,7 +145,21 @@ public partial class MauiMediaElement : CoordinatorLayout
 		if (hasWindowFocus)
 		{
 			// Posted, because it can take the video out of the decor view: Android crashes while it still tells the decor view's children about the focus
-			Post(() => pictureInPictureCoordinator?.ConfirmExpansion());
+			Post(() =>
+			{
+				pictureInPictureCoordinator?.ConfirmExpansion();
+				HideSystemBarsAfterPictureInPicture();
+			});
+		}
+	}
+
+	// Only after picture-in-picture: at any other return of the focus, bars that the app or the user has shown in full screen stay
+	void HideSystemBarsAfterPictureInPicture()
+	{
+		if (shouldHideSystemBarsOnWindowFocus && fullScreenActivity is Activity activity)
+		{
+			shouldHideSystemBarsOnWindowFocus = false;
+			SetSystemBarsVisibility(CurrentPlatformContext.GetWindow(activity), saveSystemBarsVisibility: false);
 		}
 	}
 
