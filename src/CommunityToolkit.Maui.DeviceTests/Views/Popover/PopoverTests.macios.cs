@@ -675,15 +675,30 @@ public partial class PopoverTests
 		// Act
 		anchor.Margin = new Thickness(anchor.Margin.Left + distanceToMove, anchor.Margin.Top, anchor.Margin.Right, anchor.Margin.Bottom);
 		await AssertionExtensions.AssertEventually(() => GetAnchorBoundsInWindow(anchor).Right >= anchorBounds.Right + distanceToMove - 0.5, nativeStateTimeout, message: "The anchor did not move.");
-		RepositionAsUIKitDoes(presentationController);
-		await AssertionExtensions.AssertEventually(() => presenter.CurrentLayout?.Bounds.Width <= roomRightOfAnchorAfterMoving + 0.5, nativeStateTimeout, message: "The presenter did not narrow the popover to the room right of the anchor after the anchor moved.");
-		var layout = presenter.CurrentLayout ?? throw new InvalidOperationException("The presenter has no layout.");
 		var heightAtTheUsableWidth = ((IView)popover).Measure(usableBounds.Width, usableBounds.Height).Height;
+		var isShownNarrowerAndTaller = await AssertHelpers.Wait(() =>
+		{
+			var shownSize = GetShownSize(presenter);
+			return shownSize.Width <= roomRightOfAnchorAfterMoving + 1 && shownSize.Height > heightAtTheUsableWidth + 0.5;
+		}, nativeStateTimeout);
+		var shownSizeAfterMoving = GetShownSize(presenter);
 		await ClosePopoverAsync(popover, showTask);
 
 		// Assert
-		Assert.True(layout.Bounds.Height > heightAtTheUsableWidth + 0.5, $"The height {layout.Bounds.Height} is still the {heightAtTheUsableWidth} measured at the usable width {usableBounds.Width}.");
+		Assert.True(isShownNarrowerAndTaller, $"The popover is shown at {shownSizeAfterMoving}, not at most {roomRightOfAnchorAfterMoving} wide and taller than the {heightAtTheUsableWidth} measured at the usable width {usableBounds.Width}.");
 	});
+
+	// Mac Catalyst shows the popover in its own NSPopover window, whose frame UIKit doesn't map, so there the size handed to AppKit is read
+	static Size GetShownSize(PopoverPresenter presenter)
+	{
+		if (!OperatingSystem.IsMacCatalyst())
+		{
+			return GetNativePopoverBoundsInWindow(presenter).Size;
+		}
+
+		var preferredContentSize = presenter.ViewController?.PreferredContentSize ?? CGSize.Empty;
+		return new Size(preferredContentSize.Width, preferredContentSize.Height);
+	}
 
 	[Fact]
 	public Task APopoverShownWhileTheKeyboardIsUpOpensAboveTheAnchorWhenOnlyThatSideFits()
