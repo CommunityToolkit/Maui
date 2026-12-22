@@ -30,6 +30,7 @@ public sealed class VisibleFrame
 	// A test cannot rely on the one before it for the baseline: a soft keyboard that one asked for can still come up after this test started.
 	public static async Task<VisibleFrame> RecordWithoutKeyboardAsync(AView view)
 	{
+		await SoftKeyboardHelpers.EnsureWindowHasFocusAsync(view);
 		Assert.True(await SoftKeyboardHelpers.HideWhenShowingAsync(), $"The soft keyboard was still showing {SoftKeyboardHelpers.Timeout} ms after it was asked to hide, so no visible frame without keyboard can be recorded: {SoftKeyboardHelpers.Describe()}.");
 
 		return new VisibleFrame(view);
