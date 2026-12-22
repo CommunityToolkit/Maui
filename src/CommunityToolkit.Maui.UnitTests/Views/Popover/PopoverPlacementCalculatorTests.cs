@@ -932,6 +932,23 @@ public class PopoverPlacementCalculatorTests
 	}
 
 	[Fact]
+	public void CalculateLayout_SmallContentThatFitsInLessThanTheMinimumBody_StaysBesideTheAnchorWithItsArrow()
+	{
+		// Arrange
+		var usableBounds = new Rect(0, 0, 400, 500);
+		var anchorBounds = new Rect(0, 0, 400, 500 - 13 - 20);
+		var contentSize = new Size(16, 16);
+
+		// Act
+		var layout = PopoverPlacementCalculator.CalculateLayout(anchorBounds, contentSize, usableBounds, PopoverPlacement.Bottom, false, presenterArrow, MeasureContentThatNeverWraps(contentSize));
+
+		// Assert
+		Assert.True(layout.HasArrow);
+		Assert.Equal(PopoverSide.Bottom, layout.Side);
+		Assert.Equal(contentSize, layout.Bounds.Size);
+	}
+
+	[Fact]
 	public void CalculateLayout_ContentLargerThanTheUsableBoundsOverAFullAnchor_FillsTheUsableBounds()
 	{
 		// Arrange

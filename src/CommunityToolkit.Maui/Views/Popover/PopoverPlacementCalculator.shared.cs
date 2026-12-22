@@ -23,7 +23,8 @@ static class PopoverPlacementCalculator
 	// Covers the rounding of a measured size to whole pixels
 	const double measureTolerance = 1;
 
-	// The smallest touch target on iOS: a shorter body can't show one row that a user can tap
+	// The smallest touch target on iOS: content that must shrink to a shorter body can't show one row that a user can tap.
+	// Content that fits beside the anchor keeps its own size, however small
 	const double minimumBodyLength = 44;
 
 	static readonly PopoverSide[] sides = [PopoverSide.Top, PopoverSide.Bottom, PopoverSide.Left, PopoverSide.Right];
@@ -54,20 +55,20 @@ static class PopoverPlacementCalculator
 
 		foreach (var layout in shrunkLayoutsByPreference)
 		{
-			if (HasMinimumBodyLength(layout, arrow) && ShowsAllOfTheWrappedContent(layout, contentSize, usableBounds))
+			if (HasMinimumBodyLength(layout) && ShowsAllOfTheWrappedContent(layout, contentSize, usableBounds))
 			{
 				return layout;
 			}
 		}
 
-		var layoutsWithRoomForTheArrow = shrunkLayoutsByPreference.Where(layout => HasMinimumBodyLength(layout, arrow)).ToArray();
-		if (layoutsWithRoomForTheArrow.Length == 0)
+		var layoutsWithTheMinimumBodyLength = shrunkLayoutsByPreference.Where(HasMinimumBodyLength).ToArray();
+		if (layoutsWithTheMinimumBodyLength.Length == 0)
 		{
 			return CalculateLayoutOverTheAnchor(visibleAnchor, contentSize, usableBounds, sidesByPreference[0]);
 		}
 
 		// MaxBy keeps the first of equal areas, so ties keep the preference order
-		return layoutsWithRoomForTheArrow.MaxBy(static layout => layout.Bounds.Width * layout.Bounds.Height);
+		return layoutsWithTheMinimumBodyLength.MaxBy(static layout => layout.Bounds.Width * layout.Bounds.Height);
 	}
 
 	// For an anchor that leaves no side with room for the arrow, such as one that fills the window
@@ -132,12 +133,8 @@ static class PopoverPlacementCalculator
 	static bool ShowsAllOfTheWrappedContent(PopoverLayout layout, Size contentSize, Rect usableBounds) =>
 		layout.Bounds.Height > contentSize.Height + measureTolerance && layout.Bounds.Height < usableBounds.Height - measureTolerance;
 
-	// A body shorter than two arrow offsets also can't draw its rounded corners beside the arrow
-	static bool HasMinimumBodyLength(PopoverLayout layout, PopoverArrow arrow)
-	{
-		var bodyLength = IsVertical(layout.Side) ? layout.Bounds.Height : layout.Bounds.Width;
-		return bodyLength >= Math.Max(minimumBodyLength, 2 * arrow.MinimumOffset);
-	}
+	static bool HasMinimumBodyLength(PopoverLayout layout) =>
+		(IsVertical(layout.Side) ? layout.Bounds.Height : layout.Bounds.Width) >= minimumBodyLength;
 
 	static PopoverLayout CalculateLayoutForContentSize(PopoverSide side, Rect visibleAnchor, Size contentSize, Rect usableBounds, PopoverArrow arrow)
 	{
