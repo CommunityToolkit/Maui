@@ -162,7 +162,7 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 		var aspectRatio = IsAutoEnterWanted ? CreateAspectRatio(mediaWidth, mediaHeight) : appliedAspectRatio;
 
 		// Android limits how often the aspect ratio may change, so the params are set only when they change
-		if (IsAutoEnterWanted == isAutoEnterApplied && Equals(aspectRatio, appliedAspectRatio))
+		if (IsAutoEnterWanted == isAutoEnterApplied && IsSameAspectRatio(aspectRatio, appliedAspectRatio))
 		{
 			return;
 		}
@@ -191,7 +191,7 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 	{
 		if (PictureInPictureElement != element
 			|| CreateAspectRatio(mediaWidth, mediaHeight) is not Rational aspectRatio
-			|| Equals(aspectRatio, appliedAspectRatio))
+			|| IsSameAspectRatio(aspectRatio, appliedAspectRatio))
 		{
 			return;
 		}
@@ -275,6 +275,9 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 		var numerator = (long)Math.Round((double)mediaWidth / mediaHeight * aspectRatioDenominator, MidpointRounding.AwayFromZero);
 		return new Rational((int)Math.Clamp(numerator, minimumAspectRatioNumerator, maximumAspectRatioNumerator), aspectRatioDenominator);
 	}
+
+	// Equals(object, object) compares Java references, and CreateAspectRatio returns a new Rational every time
+	static bool IsSameAspectRatio(Rational? first, Rational? second) => first is null ? second is null : first.Equals(second);
 
 	// Android keeps the settings that params leave out, so the activity's automatic start stays as it is
 	static PictureInPictureParams CreateParams(int mediaWidth, int mediaHeight, Rect? sourceRectHint)

@@ -26,6 +26,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 {
 	const int videoWidth = 1280;
 	const int videoHeight = 720;
+	const string screenshotFolder = "/sdcard/Download/ctk-picture-in-picture";
 
 	// The runner's activity doesn't declare SupportsPictureInPicture: the button stays hidden, and nothing throws
 	[Fact]
@@ -259,8 +260,11 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 
 		await WithMediaElementInPictureInPictureHostAsync(async (hostActivity, mediaElement) =>
 		{
-			GetFullscreenButton(GetPlayerView(mediaElement)).PerformClick();
-			GetPlayerOf(GetPlayerView(mediaElement)).PlayWhenReady = true;
+			// Full screen moves the PlayerView out of the platform view, where GetPlayerView looks for it
+			var playerView = GetPlayerView(mediaElement);
+			var player = GetPlayerOf(playerView);
+			GetFullscreenButton(playerView).PerformClick();
+			player.PlayWhenReady = true;
 			SetCurrentState(mediaElement, stateWhenHomeIsPressed);
 
 			// Act
@@ -317,8 +321,9 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 
 		await WithMediaElementInPictureInPictureHostAsync(async (hostActivity, mediaElement) =>
 		{
-			GetFullscreenButton(GetPlayerView(mediaElement)).PerformClick();
-			var player = GetPlayerOf(GetPlayerView(mediaElement));
+			var playerView = GetPlayerView(mediaElement);
+			var player = GetPlayerOf(playerView);
+			GetFullscreenButton(playerView).PerformClick();
 			player.PlayWhenReady = true;
 			SetCurrentState(mediaElement, MediaElementState.Buffering);
 			player.PlayWhenReady = false;
@@ -333,9 +338,8 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		});
 	}
 
-	// Android shrinks the activity to the size of the picture-in-picture window, so the list drops the row of the view while its video covers the
-	// window. Without the fix, taking the video out of the decor view during that layout crashes the whole test app: leave this test out of a run
-	// that must survive.
+	// The small window makes the list drop the row while its video covers the window. Taking the video out of the decor view during that layout
+	// would crash the whole test app, not only fail this test.
 	[Fact]
 	public async Task HomeFromAFullScreenVideoInAListRowThatTheSmallWindowDrops_EntersPictureInPictureWithoutCrashing()
 	{
@@ -765,7 +769,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 
 				// Assert
 				await WaitUntilAsync(() => hostActivity.IsInPictureInPictureMode && changes.Count > 0, "Picture-in-picture never started.", videoWaitTimeout);
-				await SaveScreenshotAsync("ctk-picture-in-picture-from-a-dialog.png");
+				await SaveScreenshotAsync("from-a-dialog.png");
 				var started = Assert.Single(changes);
 				Assert.Equal(MediaElementScreenState.Default, started.PreviousState);
 				Assert.Equal(MediaElementScreenState.PictureInPicture, started.NewState);
@@ -809,6 +813,34 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			{
 				dialog.Dismiss();
 			}
+		});
+	}
+
+	[Fact]
+	public async Task StateChangesThatLeaveTheSettingsAsTheyAreSendThemOnlyOnce()
+	{
+		// Arrange
+		SkipWithoutPictureInPicture();
+		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(31), "Android starts picture-in-picture on its own from Android 12.");
+
+		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		{
+			var mediaElement = CreateMediaElementWithVideo();
+			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
+			GetPlayerOf(playerView).PlayWhenReady = true;
+			SetCurrentState(mediaElement, MediaElementState.Playing);
+			GetFullscreenButton(playerView).PerformClick();
+			Assert.NotEmpty(hostActivity.AppliedPictureInPictureParams);
+			hostActivity.AppliedPictureInPictureParams.Clear();
+
+			// Act
+			SetCurrentState(mediaElement, MediaElementState.Buffering);
+			SetCurrentState(mediaElement, MediaElementState.Playing);
+
+			// Assert
+			Assert.Empty(hostActivity.AppliedPictureInPictureParams);
+
+			await Task.CompletedTask;
 		});
 	}
 
@@ -1272,10 +1304,15 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 	static Task SetPictureInPicturePermissionAsync(string mode) =>
 		Task.Run(() => AndroidRuntimePermissions.RunShellCommand($"appops set {Android.App.Application.Context.PackageName} PICTURE_IN_PICTURE {mode}"));
 
-	// For a person to look at: nothing asserts on it, so the visual runner, which has no shell, takes none
+	// For a person to look at: nothing asserts on it, so the visual runner, which has no shell, takes none.
+	// A folder of its own, so that a run can pull it with XHarness's --device-out-folder
 	static Task SaveScreenshotAsync(string fileName) => MauiTestInstrumentation.Current is null
 		? Task.CompletedTask
-		: Task.Run(() => AndroidRuntimePermissions.RunShellCommand($"screencap -p /sdcard/Download/{fileName}"));
+		: Task.Run(() =>
+		{
+			AndroidRuntimePermissions.RunShellCommand($"mkdir -p {screenshotFolder}");
+			AndroidRuntimePermissions.RunShellCommand($"screencap -p {screenshotFolder}/{fileName}");
+		});
 
 	static async Task<Dialog> ShowInDialogAsync(Activity activity, MauiMediaElement platformView)
 	{
