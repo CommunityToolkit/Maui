@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Android.App;
 using Android.Content.PM;
+using Android.Graphics.Drawables;
 using Android.Views;
 using AndroidX.AppCompat.App;
 using AndroidX.Core.App;
@@ -717,7 +718,8 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		});
 	}
 
-	// A closed page first takes the view out of the window, which alone doesn't end picture-in-picture, and then disconnects the handler, which does
+	// A closed page first takes the view out of the window, which alone keeps the media element in picture-in-picture, and then disconnects the
+	// handler, which takes the media element out of picture-in-picture (Android's small window stays open)
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
@@ -778,6 +780,11 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 				var relativeLayout = GetLayout(platformView);
 				List<FullScreenStateChangedEventArgs> changes = [];
 				platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
+
+				// Without media the video's frame fills the player: Android covers the small window with the app's icon when the frame has another shape
+				var videoFrame = GetVideoFrame(playerView);
+				videoFrame.SetAspectRatio((float)videoWidth / videoHeight);
+				await WaitUntilAsync(() => IsShaped(videoFrame, videoWidth, videoHeight), "The video's frame never took the shape of the video.");
 
 				// Act
 				GetPictureInPictureButton(playerView).PerformClick();
@@ -1330,10 +1337,12 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			AndroidRuntimePermissions.RunShellCommand($"screencap -p {screenshotFolder}/{fileName}");
 		});
 
+	// The theme and background of MAUI's dialog for a modal page: Android's own dialog theme would put a frame into the picture-in-picture window
 	static async Task<Dialog> ShowInDialogAsync(Activity activity, MauiMediaElement platformView)
 	{
 		((ViewGroup?)platformView.Parent)?.RemoveView(platformView);
-		var dialog = new Dialog(activity);
+		var dialog = new Dialog(activity, Microsoft.Maui.Controls.Resource.Style.Maui_MainTheme_NoActionBar);
+		dialog.Window?.SetBackgroundDrawable(new ColorDrawable(Android.Graphics.Color.Transparent));
 		dialog.SetContentView(platformView);
 		dialog.Show();
 		dialog.Window?.SetLayout(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent);
@@ -1400,6 +1409,9 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 
 	static AView GetFullscreenButton(PlayerView playerView) =>
 		playerView.FindViewById(GetId(playerView, "exo_fullscreen")) ?? throw new InvalidOperationException("The PlayerView has no full-screen button.");
+
+	static AspectRatioFrameLayout GetVideoFrame(PlayerView playerView) =>
+		playerView.FindViewById<AspectRatioFrameLayout>(GetId(playerView, "exo_content_frame")) ?? throw new InvalidOperationException("The PlayerView has no video frame.");
 
 	static Android.Widget.ImageButton GetPictureInPictureButton(PlayerView playerView)
 	{
