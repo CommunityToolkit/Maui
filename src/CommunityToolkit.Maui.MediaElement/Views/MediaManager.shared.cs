@@ -69,6 +69,14 @@ public partial class MediaManager
 	protected PlatformMediaElement? Player { get; set; }
 #endif
 
+#if ANDROID || IOS || MACCATALYST
+	// What IsAudible was when the mode was last applied: InterruptWhenAudible reapplies it only when that changes, so dragging a volume
+	// slider doesn't set the audio session or the audio attributes many times a second
+	bool? appliedAudibility;
+
+	bool IsAudible => MediaElement.Volume > 0 && !MediaElement.ShouldMute;
+#endif
+
 	/// <summary>
 	/// A helper method to determine if two floating-point numbers are equal.
 	/// </summary>
@@ -190,6 +198,14 @@ public partial class MediaManager
 	}
 
 	/// <summary>
+	/// Update the audio interruption mode.
+	/// </summary>
+	public void UpdateAudioInterruptionMode()
+	{
+		PlatformUpdateAudioInterruptionMode();
+	}
+
+	/// <summary>
 	/// Passes on to the <see cref="IMediaElement"/> whether the platform view is now shown full screen.
 	/// </summary>
 	/// <param name="newState">The screen state that the platform view entered.</param>
@@ -265,6 +281,11 @@ public partial class MediaManager
 	/// Invokes the platform functionality to update the media playback volume.
 	/// </summary>
 	protected virtual partial void PlatformUpdateVolume();
+
+	/// <summary>
+	/// Invokes the platform functionality to update the audio interruption mode.
+	/// </summary>
+	protected virtual partial void PlatformUpdateAudioInterruptionMode();
 }
 
 #if !(WINDOWS || ANDROID || IOS || MACCATALYST)
@@ -287,5 +308,6 @@ partial class MediaManager
 	protected virtual partial void PlatformUpdateShouldKeepScreenOn() { }
 	protected virtual partial void PlatformUpdateShouldMute() { }
 	protected virtual partial void PlatformUpdateShouldLoopPlayback() { }
+	protected virtual partial void PlatformUpdateAudioInterruptionMode() { }
 }
 #endif

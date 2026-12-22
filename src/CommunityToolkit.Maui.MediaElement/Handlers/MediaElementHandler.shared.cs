@@ -15,6 +15,7 @@ public partial class MediaElementHandler
 	public static IPropertyMapper<MediaElement, MediaElementHandler> PropertyMapper = new PropertyMapper<MediaElement, MediaElementHandler>(ViewMapper)
 	{
 		[nameof(IMediaElement.Aspect)] = MapAspect,
+		[nameof(IMediaElement.AudioInterruptionMode)] = MapAudioInterruptionMode,
 		[nameof(IMediaElement.ShouldShowPlaybackControls)] = MapShouldShowPlaybackControls,
 		[nameof(IMediaElement.Source)] = MapSource,
 		[nameof(IMediaElement.Speed)] = MapSpeed,
@@ -76,6 +77,17 @@ public partial class MediaElementHandler
 		ArgumentNullException.ThrowIfNull(handler);
 
 		handler.MediaManager?.UpdateAspect();
+	}
+
+	/// <summary>
+	/// Maps the <see cref="IMediaElement.AudioInterruptionMode"/> property between the abstract
+	/// <see cref="MediaElement"/> and platform counterpart.
+	/// </summary>
+	/// <param name="handler">The associated handler.</param>
+	/// <param name="mediaElement">The associated <see cref="MediaElement"/> instance.</param>
+	public static void MapAudioInterruptionMode(MediaElementHandler handler, MediaElement mediaElement)
+	{
+		handler.MediaManager?.UpdateAudioInterruptionMode();
 	}
 
 	/// <summary>
