@@ -56,8 +56,8 @@ partial class MediaManager : IDisposable
 	bool playerWasGivenMedia;
 
 	// Whether a Play() that came after the latest source update started still stands (a pause or a stop withdraws it). It is meant for the new
-	// source, but until that source is loaded it plays the previous media, and the player comes to rest when that media is replaced: the update
-	// repeats it. UI thread only.
+	// source, but the player comes to rest when a source replaces its media, and forgets a Play() that came before that: the Play() is repeated
+	// once the new media has opened. UI thread only.
 	bool isPlayRequested;
 
 	// The requests to keep display active are cumulative, this bool makes sure it only gets requested once
@@ -503,24 +503,12 @@ partial class MediaManager : IDisposable
 			return;
 		}
 
-		if (!IsCurrentSourceUpdate(version))
-		{
-			return;
-		}
-
 		// A source without data behaves like a null Source: the previous media leaves the player
-		if (!hasMedia)
+		if (!hasMedia && IsCurrentSourceUpdate(version))
 		{
 			ClearSource(Player);
 
 			MediaElement.CurrentStateChanged(MediaElementState.None);
-
-			return;
-		}
-
-		if (isPlayRequested)
-		{
-			Player.MediaPlayer.Play();
 		}
 	}
 
@@ -903,18 +891,29 @@ partial class MediaManager : IDisposable
 			return;
 		}
 
+		// Before MediaOpened is raised, so that a Pause() or Stop() in its handlers has the last word
 		if (Dispatcher.IsDispatchRequired)
 		{
-			Dispatcher.Dispatch(() => SetDuration(MediaElement, Player));
+			Dispatcher.Dispatch(ApplyOpenedMedia);
 		}
 		else
 		{
-			SetDuration(MediaElement, Player);
+			ApplyOpenedMedia();
 		}
 
 		MediaElement.MediaOpened();
 
 		await UpdateMetadata();
+
+		void ApplyOpenedMedia()
+		{
+			SetDuration(MediaElement, Player);
+
+			if (isPlayRequested)
+			{
+				Player?.MediaPlayer?.Play();
+			}
+		}
 
 		static void SetDuration(in IMediaElement mediaElement, in MediaPlayerElement? mediaPlayerElement)
 		{
