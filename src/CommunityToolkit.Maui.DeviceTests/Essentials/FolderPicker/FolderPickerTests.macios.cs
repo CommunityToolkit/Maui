@@ -342,12 +342,17 @@ public partial class FolderPickerTests
 	[Fact]
 	public async Task ThePickerIsKeptUntilItHasBeenOffScreenForAWhile()
 	{
+		// Arrange
 		var (operation, picker, _) = await StartPickAsync();
+
+		// Act
 		await FilesApplePicker.SimulateUserCancelsAsync(picker);
 		await operation.WaitAsync(operationTimeout);
+		await Task.Delay(FilesApplePicker.TimeAPickerIsKept - TimeSpan.FromSeconds(5));
 
+		// Assert
 		Assert.NotEqual(NativeHandle.Zero, picker.Handle);
-		await AssertionExtensions.AssertEventuallyAsync(() => Task.FromResult(picker.Handle == NativeHandle.Zero), timeout: 10000, message: "The picker was never released.");
+		await FilesApplePicker.WaitUntilReleasedAsync(new WeakReference(picker));
 	}
 
 	// iOS 18 and earlier crash the app when the view service of a picker messages the picker after it was released
@@ -378,7 +383,7 @@ public partial class FolderPickerTests
 			await FilesApplePicker.WaitUntilAnyViewControllerIsPresentedAsync();
 			if (i % 2 is 0)
 			{
-				await Task.Delay(viewServiceSettleTime);
+				await Task.Delay(timeToFinishPresenting);
 			}
 
 			var cancellationTimestamp = Stopwatch.GetTimestamp();
@@ -387,14 +392,10 @@ public partial class FolderPickerTests
 			await FilesApplePicker.AssertNothingStaysPresentedAsync(FormattableString.Invariant($"The document picker is still on screen after the pick was canceled. Iteration {i} of the canceled picks."), viewControllerPresentedBeforeTheStart, Stopwatch.GetElapsedTime(cancellationTimestamp));
 		}
 
-		// Lets the last pickers be released inside this test, where a crash is blamed on it: the library's settle time plus a 1 s margin
-		// (two 500 ms check intervals)
-		GC.Collect();
-		GC.WaitForPendingFinalizers();
-		await Task.Delay(viewServiceSettleTime + TimeSpan.FromSeconds(1));
+		await FilesApplePicker.WaitUntilEveryClosedPickerIsReleasedAsync();
 	}
 
-	static readonly TimeSpan viewServiceSettleTime = TimeSpan.FromSeconds(3);
+	static readonly TimeSpan timeToFinishPresenting = TimeSpan.FromSeconds(3);
 
 	Task PrepareHostAsync() => Task.CompletedTask;
 
