@@ -118,9 +118,10 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 			Finish();
 		}
 
-		// Before the wait for OnDestroy: when API 31 starts picture-in-picture on its own, it never pauses the activity, and then it destroys the
-		// finished activity only after another one resumed, up to 10 seconds later. API 32 fixed that:
+		// The runner comes back before the wait for OnDestroy: API 31 never pauses an activity whose picture-in-picture it starts on its own, and may
+		// destroy it only 10 seconds after another activity resumed. Fixed in API 32:
 		// https://github.com/aosp-mirror/platform_frameworks_base/commit/e84bd0d141b31d9504edf2d73591b2b8266f02e3
+
 		// After a test pressed Home, the launcher is in front, not the runner's task. Android 10 and 11 ignore the request to change that,
 		// without an error, for 5 seconds after Home, so it's repeated. Fails here, not in every later test, when the runner's activity
 		// isn't shown any more.
@@ -146,10 +147,9 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 		}
 		finally
 		{
-			// The runner's activity resumed before this one was destroyed, and Android doesn't resume it again now, so Platform.CurrentActivity
-			// can still name this activity (seen on API 27, where the next test started its activity from it as from a context that isn't an
-			// activity). The library code of later tests uses the current activity, so it's restored even when this wait failed.
-			Microsoft.Maui.ApplicationModel.Platform.OnResume(GetRunnerActivity());
+			// Essentials also makes an activity current when it pauses, which this one can do after the runner resumed, and nothing resumes the runner
+			// again. Restored even after a failed wait, because the library code of later tests uses Platform.CurrentActivity.
+			CurrentActivityScope.Set(GetRunnerActivity());
 		}
 	}
 
