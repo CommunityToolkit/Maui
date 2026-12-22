@@ -261,7 +261,8 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 
 	static string? GetNotificationExtra(Notification? notification, string key) => notification?.Extras?.GetCharSequence(key)?.ToString();
 
-	// IsPlaying, because media that ends reports its end position even when the position never followed the playback.
+	// IsPlaying, because media that ends reports its end position even when the position never followed the playback. The media has to loop, so that
+	// a stalled UI thread cannot let the short tone end before the wait is met.
 	protected static Task WaitUntilPlayingPositionPassesAsync(MediaElement mediaElement, TimeSpan position) =>
 		WaitUntilAsync(() => GetPlayer(mediaElement).IsPlaying && mediaElement.Position > position,
 			() => FormattableString.Invariant($"MediaElement.Position did not pass {position} while the media played: it is {mediaElement.Position} ({DescribePlayback(mediaElement)})."));

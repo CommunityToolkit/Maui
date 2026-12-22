@@ -401,8 +401,8 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	/// </remarks>
 	public void OnPositionDiscontinuity(PlayerPositionInfo? oldPosition, PlayerPositionInfo? newPosition, int reason)
 	{
-		// While a source opens, the player drops the previous media: a handler that seeks then would seek a player without the new media
-		if (MediaElement.CurrentState is MediaElementState.Opening)
+		// An emptied player waits for its new media: a handler that seeks on this report would seek a player without that media
+		if (Player?.MediaItemCount is 0)
 		{
 			return;
 		}

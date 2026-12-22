@@ -205,11 +205,65 @@ public class MediaManagerListenerAndroidTests : MediaElementAndroidTestBase
 			// Act
 			mediaElement.ShouldAutoPlay = false;
 			mediaElement.Source = MediaSource.FromResource(toneAsset);
+
+			// Assert
+			AotSafeAssert.SequenceEqual(new[] { (TimeSpan.Zero, 1) }, reports);
+
+			// Act
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
 			// Assert
-			Assert.NotEmpty(reports);
 			Assert.All(reports, report => AotSafeAssert.Equal((TimeSpan.Zero, 1), report));
+		});
+	}
+
+	// A playlist advances from MediaEnded. While the next item's artwork downloads, the player is empty, and the callbacks of emptying it arrive
+	// only after the handler returned, when the ended state has already replaced Opening.
+	[Fact]
+	public async Task SourceWithArtworkSetByAMediaEndedHandlerReportsNoPositionUntilThePlayerHasItsMedia()
+	{
+		// Arrange
+		var artwork = await ReadAssetAsync(artworkAsset);
+		using var server = new LoopbackHttpServer(new Dictionary<string, (byte[], string)> { ["/art.png"] = (artwork, "image/png") });
+		var heldArtworkResponse = server.HoldResponses("/art.png");
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(shortToneAsset));
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			await WaitUntilLoadedAsync(mediaElement, recorder);
+			var player = GetPlayer(mediaElement);
+			List<(TimeSpan Position, int MediaItemCount)> reports = [];
+			var hasSetTheNextSource = false;
+			mediaElement.MediaEnded += (_, _) =>
+			{
+				if (hasSetTheNextSource)
+				{
+					return;
+				}
+
+				hasSetTheNextSource = true;
+				mediaElement.PositionChanged += (_, e) => reports.Add((e.Position, player.MediaItemCount));
+				mediaElement.MetadataArtworkUrl = server.GetUri("/art.png").ToString();
+				mediaElement.Source = MediaSource.FromResource(toneAsset);
+			};
+
+			// Act
+			mediaElement.Play();
+			await WaitUntilAsync(() => server.HasRequest("HEAD", "/art.png"), "The artwork of the next source was never requested.");
+
+			// Assert
+			Assert.Empty(reports);
+
+			// Act
+			heldArtworkResponse.SetResult();
+			await WaitUntilAsync(() => recorder.OpenedCount > 1, "The source that the MediaEnded handler set never opened.");
+
+			// Assert
+			Assert.NotEmpty(reports);
+			AotSafeAssert.Equal((TimeSpan.Zero, 1), reports[0]);
+			Assert.All(reports, report => Assert.Equal(1, report.MediaItemCount));
 		});
 	}
 
@@ -790,6 +844,7 @@ public class MediaManagerListenerAndroidTests : MediaElementAndroidTestBase
 		CreateMediaElementAsync(element =>
 		{
 			element.ShouldAutoPlay = true;
+			element.ShouldLoopPlayback = true;
 			element.Source = MediaSource.FromResource(toneAsset);
 		});
 

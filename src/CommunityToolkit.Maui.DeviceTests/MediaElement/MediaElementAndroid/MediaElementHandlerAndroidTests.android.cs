@@ -604,7 +604,11 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 	{
 		// Arrange
 		SetupProbeBuilder();
-		var mediaElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(toneAsset));
+		var mediaElement = await CreateMediaElementAsync(element =>
+		{
+			element.ShouldLoopPlayback = true;
+			element.Source = MediaSource.FromResource(toneAsset);
+		});
 		using var recorder = new MediaElementRecorder(mediaElement);
 
 		await HostAsync(mediaElement, async _ =>
@@ -613,6 +617,8 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 			mediaElement.Play();
 			await WaitUntilPlayingPositionPassesAsync(mediaElement, TimeSpan.FromSeconds(0.3));
 			mediaElement.Pause();
+			// The paused position must not use up the short tone
+			await mediaElement.SeekTo(TimeSpan.Zero);
 			var pausedPosition = mediaElement.Position;
 			var positionChangedCount = 0;
 			mediaElement.PositionChanged += (_, _) => positionChangedCount++;

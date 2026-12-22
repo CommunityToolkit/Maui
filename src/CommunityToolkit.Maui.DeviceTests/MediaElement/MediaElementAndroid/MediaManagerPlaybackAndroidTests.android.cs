@@ -359,6 +359,7 @@ public class MediaManagerPlaybackAndroidTests : MediaElementAndroidTestBase
 		var mediaElement = await CreateMediaElementAsync(element =>
 		{
 			element.ShouldAutoPlay = true;
+			element.ShouldLoopPlayback = true;
 			element.Source = MediaSource.FromResource(toneAsset);
 		});
 
