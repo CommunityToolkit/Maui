@@ -1097,13 +1097,16 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task HandlerOfAMediaElementWithOpenedMediaIsCollectedWithoutDisposingIt()
 	{
+		// Arrange
 		SetupWindowsBuilder();
-		await RequireVideoRenderingAsync();
+		await RequireDecoderAsync();
 
+		// Act
 		var (viewReference, handlerReference, platformViewReference, managerReference) = await OpenAndDisconnectAsync();
 
-		// The MediaElement is not disposed (a page only disconnects its handler). The media plays, so the session raises PositionChanged, whose
-		// handler references the manager and through it the MediaElement: only MediaManager.Dispose removing it lets them be collected.
+		// Assert
+		// The MediaElement is not disposed (a page only disconnects its handler). The session of the opened media holds the handler of its
+		// PositionChanged, which references the manager and through it the MediaElement: only MediaManager.Dispose removing it lets them be collected.
 		if (!await AssertionExtensions.WaitForCollect(viewReference, handlerReference, platformViewReference, managerReference))
 		{
 			Assert.Fail($"Still alive after 40 collections: MediaElement {viewReference.IsAlive}, handler {handlerReference.IsAlive}, platform view {platformViewReference.IsAlive}, manager {managerReference.IsAlive}.");
@@ -1120,8 +1123,10 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 			await WaitUntilAsync(() => openedManager.Target is MediaManager manager && WinMediaReflection.GetField<object?>(manager, "metadata") is not null,
 				"Opening the media did not finish (no Metadata helper).");
 
-			await InvokeOnMainThreadAsync(view.Play);
-			await WaitUntilAsync(() => view.Position > TimeSpan.Zero, "Precondition: the media did not start to play.");
+			// A seek of the paused player raises PositionChanged also on a machine that renders no video
+			var player = await GetPlayerAsync(handler);
+			player.PlaybackSession.Position = TimeSpan.FromSeconds(1);
+			await WaitUntilAsync(() => view.Position > TimeSpan.Zero, "Precondition: MediaElement.Position did not follow a seek of the player.");
 
 			return await InvokeOnMainThreadAsync(() =>
 			{
@@ -1140,11 +1145,14 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task MediaElementThatOpensMediaAfterItsHandlerDisconnectedIsCollected()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 
+		// Act
 		var viewReference = await ConnectDisconnectAndOpenAsync();
 
+		// Assert
 		await AssertionExtensions.WaitForGC(viewReference);
 
 		async Task<WeakReference> ConnectDisconnectAndOpenAsync()

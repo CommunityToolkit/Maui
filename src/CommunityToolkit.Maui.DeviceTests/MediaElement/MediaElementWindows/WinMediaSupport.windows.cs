@@ -36,6 +36,9 @@ static class WinMediaAssets
 
 	public const string SegmentRelativePath = "mediaplayer/segment.ts";
 
+	/// <summary>A 3 s tone, shared with the Android tests.</summary>
+	public const string ToneRelativePath = "exoplayer/tone.wav";
+
 	public const int VideoWidth = 128;
 	public const int VideoHeight = 96;
 
@@ -46,6 +49,8 @@ static class WinMediaAssets
 	public static string CorruptPath => FullPath(CorruptRelativePath);
 
 	public static string ArtworkPath => FullPath(ArtworkRelativePath);
+
+	public static string TonePath => FullPath(ToneRelativePath);
 
 	public static Uri VideoUri => new(VideoPath);
 

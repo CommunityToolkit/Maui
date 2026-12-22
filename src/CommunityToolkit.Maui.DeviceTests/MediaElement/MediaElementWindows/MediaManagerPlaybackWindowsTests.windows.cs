@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using System.Reflection;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
@@ -1082,6 +1083,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	[InlineData(MediaElementState.Stopped)]
 	public async Task UpdateStatusCopiesTheNativePositionInPlaybackStates(MediaElementState state)
 	{
+		// Arrange
 		SetupWindowsBuilder();
 
 		var fixture = await OpenVideoAsync();
@@ -1090,9 +1092,12 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		await InvokeOnMainThreadAsync(() =>
 		{
 			((IMediaElement)fixture.View).CurrentStateChanged(state);
+			ResetPosition(fixture);
 
+			// Act
 			fixture.Manager.UpdateStatus();
 
+			// Assert
 			// The player is paused at about 1 s, so it does not move between the manager's read and ours.
 			var nativePosition = fixture.Player!.PlaybackSession.Position;
 			Assert.True(nativePosition > TimeSpan.Zero, "Precondition: the native player is not at the start.");
@@ -1264,16 +1269,66 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		await WaitUntilAsync(() => IsNear(fixture.View.Position, 1), () => $"MediaElement.Position is {fixture.View.Position} after the state changed.");
 	}
 
-	// The fixture's MediaElement has no handler, so nothing asks the manager for its status: only the session's PositionChanged moves the position.
+	// The fixture's MediaElement has no handler, so nothing asks the manager for its status: only the session's events move the position. The
+	// times between the changes are logged, not asserted: Windows chooses the pace.
 	[Fact]
 	public async Task PositionFollowsThePlayingMedia()
 	{
+		// Arrange
 		SetupWindowsBuilder();
+		var clip = await FindClipThatPlaysAsync();
+		var fixture = await CreateManagerAsync(view => view.ShouldLoopPlayback = true);
+		await InvokeOnMainThreadAsync(() =>
+		{
+			// A frame-server player needs no video renderer
+			fixture.Player!.IsVideoFrameServerEnabled = true;
+			fixture.Manager.UpdateShouldLoopPlayback();
+		});
+		await OpenAsync(fixture.View, MediaSource.FromFile(clip), fixture.Manager);
+		var changeTimestamps = new ConcurrentQueue<long>();
+		fixture.View.PositionChanged += (_, _) => changeTimestamps.Enqueue(Stopwatch.GetTimestamp());
 
-		var fixture = await OpenVideoAsync();
-		await PlayAsync(fixture);
+		// Act
+		await InvokeOnMainThreadAsync(() => fixture.Manager.Play());
 
-		await WaitUntilAsync(() => fixture.View.Position > TimeSpan.FromSeconds(0.3), "MediaElement.Position did not follow the playing media.");
+		// Assert
+		await WaitUntilAsync(() => fixture.View.Position > TimeSpan.FromSeconds(0.3), () => $"MediaElement.Position is {fixture.View.Position} while {Path.GetFileName(clip)} plays.");
+
+		foreach (var speed in (double[])[1, 2])
+		{
+			await SetSpeedAsync(fixture, speed);
+			changeTimestamps.Clear();
+			await Task.Delay(1500);
+			var timestamps = changeTimestamps.ToArray();
+			var millisecondsBetweenChanges = timestamps.Zip(timestamps.Skip(1), static (earlier, later) => Stopwatch.GetElapsedTime(earlier, later).TotalMilliseconds.ToString("0", CultureInfo.InvariantCulture));
+			Console.WriteLine($"[PositionFollowsThePlayingMedia] {Path.GetFileName(clip)} at Speed {speed.ToString(CultureInfo.InvariantCulture)}, milliseconds between PositionChanged events: {string.Join(", ", millisecondsBetweenChanges)}");
+		}
+	}
+
+	// Only plain players say which clip this machine plays, so that a toolkit regression cannot turn into a skip
+	static async Task<string> FindClipThatPlaysAsync()
+	{
+		await RequireDecoderAsync();
+
+		foreach (var path in (string[])[WinMediaAssets.VideoPath, WinMediaAssets.TonePath])
+		{
+			var (plain, failure) = await WinMediaPlainPlayer.OpenAsync(new Uri(path), TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds), static player => player.IsVideoFrameServerEnabled = true);
+			await using (plain)
+			{
+				if (failure is not null)
+				{
+					continue;
+				}
+
+				plain.Player.Play();
+				if (await AssertHelpers.Wait(() => plain.Player.PlaybackSession.Position > TimeSpan.FromSeconds(0.3), 5000, 50))
+				{
+					return path;
+				}
+			}
+		}
+
+		throw new SkipException("This machine plays neither the test clip with a frame-server player nor the test tone, so no position moves.");
 	}
 
 	// A seek that does not go through MediaElement.SeekTo, as the transport controls make one. The session raises PositionChanged on a worker
@@ -1281,14 +1336,17 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task PositionFollowsASeekOfThePausedPlayerOnTheUiThread()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 
 		var fixture = await OpenVideoAsync(recordDispatches: true);
 		var positionUpdatesBefore = fixture.Dispatcher!.PlayerEventDispatchCount;
 
+		// Act
 		await SeekNativeAsync(fixture, 1);
 
-		await WaitUntilAsync(() => IsNear(fixture.View.Position, 1), $"MediaElement.Position is {fixture.View.Position} after a seek of the paused player to 1 s.");
+		// Assert
+		await WaitUntilAsync(() => IsNear(fixture.View.Position, 1), () => $"MediaElement.Position is {fixture.View.Position} after a seek of the paused player to 1 s.");
 		Assert.True(fixture.Dispatcher.PlayerEventDispatchCount > positionUpdatesBefore, "The position update was not queued on the dispatcher.");
 	}
 
@@ -1319,34 +1377,79 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		Assert.True(IsNear(positionWhenStopped, 1), $"MediaElement.Position was {positionWhenStopped} when Stopped was reported.");
 	}
 
+	// The native player is not paused by Dispose and its platform view is still there, so only the unsubscription and GetPlayerInUse keep the
+	// position from moving. Paused, which allows position updates, stays reported.
 	[Fact]
 	public async Task DisposedManagerNoLongerUpdatesThePosition()
 	{
+		// Arrange
 		SetupWindowsBuilder();
-
-		var fixture = await OpenVideoAsync();
-		await PlayAsync(fixture);
-		await WaitUntilAsync(() => fixture.View.Position > TimeSpan.FromSeconds(0.3), "Precondition: MediaElement.Position did not follow the playing media.");
-
-		var positionChanges = 0;
-		var nativePositionChanges = 0;
+		var fixture = await OpenVideoAsync(recordDispatches: true);
+		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Paused, "Paused was never reported after opening.");
 		var session = fixture.Player!.PlaybackSession;
+		var nativePositionChanges = 0;
 		session.PositionChanged += (_, _) => Interlocked.Increment(ref nativePositionChanges);
+		await InvokeOnMainThreadAsync(() => fixture.Manager.Dispose());
+		await FlushDispatcherAsync();
+		var positionUpdatesBefore = fixture.Dispatcher!.PlayerEventDispatchCount;
+
+		// Act
+		await SeekNativeAsync(fixture, 1);
+		await WaitUntilAsync(() => Volatile.Read(ref nativePositionChanges) > 0, "The seek raised no PositionChanged.");
+
+		// Assert
+		Assert.Equal(positionUpdatesBefore, fixture.Dispatcher.PlayerEventDispatchCount);
+
+		// Act
+		// An update that PositionChanged queued before Dispose runs after it
+		await InvokeOnMainThreadAsync(() => WinMediaReflection.Invoke(fixture.Manager, "OnPlaybackSessionPositionChanged", session, null));
+		await FlushDispatcherAsync();
+
+		// Assert
+		Assert.Equal(TimeSpan.Zero, fixture.View.Position);
+	}
+
+	// The update is run once before the disposal, to show that it reaches the position
+	[Fact]
+	public async Task QueuedPositionUpdateThatRunsAfterThePlatformViewWasDisposedDoesNothing()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var dispatcher = new WinMediaCapturingDispatcher();
 
 		await InvokeOnMainThreadAsync(() =>
 		{
-			fixture.Manager.Dispose();
-			fixture.View.PositionChanged += (_, _) => Interlocked.Increment(ref positionChanges);
+			var view = new MediaElement();
+			var manager = new WinMediaManager(MauiContext, view, dispatcher);
+			var platformView = new WinMediaView(manager.CreatePlatformView());
+			RegisterCleanup(() =>
+			{
+				manager.Dispose();
+				platformView.Dispose();
+				view.Dispose();
+			});
 
-			// An update that PositionChanged queued before Dispose runs after it
-			WinMediaReflection.Invoke(fixture.Manager, "OnPlaybackSessionPositionChanged", session, null);
+			var session = manager.PlayerElement?.MediaPlayer.PlaybackSession ?? throw new InvalidOperationException("The manager created no player.");
+			((IMediaElement)view).CurrentStateChanged(MediaElementState.Playing);
+
+			((IMediaElement)view).Position = TimeSpan.FromSeconds(5);
+			WinMediaReflection.Invoke(manager, "OnPlaybackSessionPositionChanged", session, null);
+			Assert.Single(dispatcher.TakeQueued())();
+			Assert.Equal(TimeSpan.Zero, view.Position);
+
+			((IMediaElement)view).Position = TimeSpan.FromSeconds(5);
+			WinMediaReflection.Invoke(manager, "OnPlaybackSessionPositionChanged", session, null);
+			var queuedUpdate = Assert.Single(dispatcher.TakeQueued());
+
+			// Act
+			manager.Dispose();
+			platformView.Dispose();
+
+			// Assert
+			Assert.Null(Record.Exception(queuedUpdate));
+			Assert.Equal(TimeSpan.FromSeconds(5), view.Position);
 		});
-
-		// Dispose does not pause the native player, whose session goes on raising PositionChanged
-		await WaitUntilAsync(() => Volatile.Read(ref nativePositionChanges) >= 3, "The native player stopped raising PositionChanged.");
-		await FlushDispatcherAsync();
-
-		Assert.Equal(0, Volatile.Read(ref positionChanges));
 	}
 
 	// The seek raised PositionChanged, whose update copied the native position already. Taken back to the start in the same turn of the UI thread as
