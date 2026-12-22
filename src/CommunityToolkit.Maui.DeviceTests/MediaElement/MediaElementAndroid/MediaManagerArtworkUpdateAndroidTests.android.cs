@@ -1,10 +1,14 @@
+using System.Reflection;
 using System.Text;
 using Android.App;
 using Android.Graphics.Drawables;
 using Android.Views;
 using Android.Widget;
+using AndroidX.Core.App;
 using AndroidX.Media3.UI;
 using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.Media.Services;
+using CommunityToolkit.Maui.Services;
 using CommunityToolkit.Maui.Views;
 using AColor = Android.Graphics.Color;
 using ABitmap = Android.Graphics.Bitmap;
@@ -20,6 +24,9 @@ public class MediaManagerArtworkUpdateAndroidTests : MediaElementAndroidTestBase
 {
 	// Longer than any of these tests: a loop or an end of the media could redraw the poster by itself
 	const int longAudioSeconds = 60;
+
+	static readonly FieldInfo notificationBuilderField = typeof(MediaControlsService).GetField("notificationBuilder", BindingFlags.Instance | BindingFlags.NonPublic)!;
+	static readonly FieldInfo notificationSessionField = typeof(MediaControlsService).GetField("notificationSession", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
 	[Fact]
 	public async Task TheAudioPosterFollowsEveryChangeOfTheArtwork()
@@ -192,7 +199,7 @@ public class MediaManagerArtworkUpdateAndroidTests : MediaElementAndroidTestBase
 		await HostAsync(mediaElement, async _ =>
 		{
 			await WaitUntilLoadedAsync(mediaElement, recorder);
-			await WaitUntilAsync(() => NotificationShows("First title", "First artist", AColor.Red),
+			await WaitUntilAsync(() => IsNotificationShowing("First title", "First artist", AColor.Red),
 				() => $"The notification never showed the media ({DescribeServiceNotification()}).");
 			await PauseForTheNotificationRateAsync();
 
@@ -202,8 +209,59 @@ public class MediaManagerArtworkUpdateAndroidTests : MediaElementAndroidTestBase
 			mediaElement.MetadataArtworkSource = MediaSource.FromStream(new MemoryStream(CreatePng(16, 16, AColor.Blue)));
 
 			// Assert
-			await WaitUntilAsync(() => NotificationShows("Second title", "Second artist", AColor.Blue),
+			await WaitUntilAsync(() => IsNotificationShowing("Second title", "Second artist", AColor.Blue),
 				() => $"The notification never showed the change ({DescribeServiceNotification()}).");
+		});
+	}
+
+	[Fact]
+	public async Task AnArtworkChangeOfAnIdleElementLeavesTheNotificationOnThePlayingElement()
+	{
+		// Arrange
+		var audioPath = await WriteToCacheAsync(CreateSilentWav(longAudioSeconds), "silence.wav");
+		SetupProbeBuilder(isAndroidForegroundServiceEnabled: true);
+		var idleElement = await CreateMediaElementAsync(element =>
+		{
+			element.MetadataTitle = "Idle title";
+			element.Source = MediaSource.FromResource(toneAsset);
+		});
+		var playingElement = await CreateMediaElementAsync(element =>
+		{
+			element.ShouldAutoPlay = true;
+			element.MetadataTitle = "Playing title";
+			element.MetadataArtworkSource = MediaSource.FromStream(new MemoryStream(CreatePng(16, 16, AColor.Red)));
+			element.Source = MediaSource.FromFile(audioPath);
+		});
+		using var idleRecorder = new MediaElementRecorder(idleElement);
+		using var playingRecorder = new MediaElementRecorder(playingElement);
+
+		await WithHandlerAsync(idleElement, async idleHandler =>
+		{
+			var idleConnection = GetServiceConnection(idleHandler.Manager!)!;
+			await WaitUntilAsync(() => idleConnection.IsConnected, "The idle MediaManager never connected to MediaControlsService.");
+			await WaitUntilLoadedAsync(idleElement, idleRecorder);
+
+			await WithHandlerAsync(playingElement, async playingHandler =>
+			{
+				var playingConnection = GetServiceConnection(playingHandler.Manager!)!;
+				await WaitUntilAsync(() => playingConnection.IsConnected, "The playing MediaManager never connected to MediaControlsService.");
+				await WaitUntilLoadedAsync(playingElement, playingRecorder);
+				await WaitForStateAsync(playingElement, MediaElementState.Playing);
+				var newArtwork = CreatePng(16, 16, AColor.Blue);
+
+				// Act
+				idleElement.MetadataArtworkSource = MediaSource.FromStream(new MemoryStream(newArtwork));
+				await WaitUntilAsync(() => GetArtwork(idleElement).SequenceEqual(newArtwork), "The idle media never got the artwork.");
+				await idleHandler.Manager!.MetadataArtworkUpdateTask.WaitAsync(TimeSpan.FromSeconds(30));
+
+				// Assert
+				// What the service built is read, as Android shows a post later, or sheds it
+				var service = playingConnection.Binder!.Service;
+				Assert.Same(GetMediaSession(playingHandler.Manager!), notificationSessionField.GetValue(service));
+				var notification = ((NotificationCompat.Builder)notificationBuilderField.GetValue(service)!).Build()!;
+				Assert.Equal("Playing title", notification.Extras!.GetCharSequence(Notification.ExtraTitle)?.ToString());
+				Assert.True(HasColor(GetLargeIconBitmap(notification), AColor.Red), "The notification lost the artwork of the playing media.");
+			});
 		});
 	}
 
@@ -330,14 +388,16 @@ public class MediaManagerArtworkUpdateAndroidTests : MediaElementAndroidTestBase
 				&& HasColor(bitmap, color),
 			FormattableString.Invariant($"The player view never showed the {width}x{height} poster."));
 
-	static bool NotificationShows(string title, string artist, AColor artworkColor)
+	static bool IsNotificationShowing(string title, string artist, AColor artworkColor)
 	{
 		var notification = FindServiceNotification();
 		return notification?.Extras?.GetCharSequence(Notification.ExtraTitle)?.ToString() == title
 			&& notification.Extras.GetCharSequence(Notification.ExtraText)?.ToString() == artist
-			&& notification.GetLargeIcon()?.LoadDrawable(Microsoft.Maui.ApplicationModel.Platform.AppContext) is BitmapDrawable { Bitmap: ABitmap bitmap }
-			&& HasColor(bitmap, artworkColor);
+			&& HasColor(GetLargeIconBitmap(notification), artworkColor);
 	}
+
+	static ABitmap? GetLargeIconBitmap(Notification notification) =>
+		(notification.GetLargeIcon()?.LoadDrawable(Microsoft.Maui.ApplicationModel.Platform.AppContext) as BitmapDrawable)?.Bitmap;
 
 	static byte[] CreatePng(int width, int height, AColor color)
 	{

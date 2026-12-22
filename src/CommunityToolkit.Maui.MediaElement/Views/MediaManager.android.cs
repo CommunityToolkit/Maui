@@ -401,6 +401,12 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 	public void OnMediaMetadataChanged(MediaMetadata? mediaMetadata)
 	{
+		// An element that is not playing must not take the notification from another one, for example when its artwork arrives late
+		if (Player?.IsPlaying is not true && session is not null && connection?.Binder?.Service.IsShowingAnotherSession(session) is true)
+		{
+			return;
+		}
+
 		// The notification carries the title and artist (MediaControlsService.UpdateNotifications), so it must follow every later change of the metadata
 		UpdateNotifications();
 	}

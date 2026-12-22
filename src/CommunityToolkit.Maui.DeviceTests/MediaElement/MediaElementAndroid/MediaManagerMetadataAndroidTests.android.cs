@@ -228,7 +228,7 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
 			AotSafeAssert.SequenceEqual(artwork, GetArtwork(mediaElement));
-			// The finally block closes the file again: no file descriptor of the process still points to it.
+			// An open file would show up as a file descriptor of the process.
 			Assert.DoesNotContain(GetOpenFileTargets(), target => target.EndsWith(Path.GetFileName(path), StringComparison.Ordinal));
 		});
 	}
