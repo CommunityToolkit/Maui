@@ -1014,7 +1014,8 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 		// Arrange
 		SetupApple();
 		var path = CopyToCache("noise.png", CreateNoisePng(50));
-		var artworkSource = new FileMediaSource { Path = CopyPosterToCache() };
+		var posterPath = CopyPosterToCache();
+		var artworkSource = new FileMediaSource { Path = posterPath };
 		var mediaElement = CreateMediaElement();
 		mediaElement.MetadataArtworkSource = artworkSource;
 		try
@@ -1035,6 +1036,7 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 		finally
 		{
 			File.Delete(path);
+			File.Delete(posterPath);
 		}
 	}
 
