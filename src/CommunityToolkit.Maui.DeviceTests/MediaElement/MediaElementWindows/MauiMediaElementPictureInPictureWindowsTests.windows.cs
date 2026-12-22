@@ -551,6 +551,7 @@ public partial class MauiMediaElementWindowsTests
 			await AssertionExtensions.AssertEventually(
 				() => fullScreenButton.TransformToVisual(context.Controls).TransformPoint(new Windows.Foundation.Point(fullScreenButton.ActualWidth, 0)).X <= context.Controls.ActualWidth + 1,
 				5000, 50, "The full-screen button was pushed out of the command bar.");
+			Assert.Equal(Visibility.Visible, fullScreenButton.Visibility);
 
 			context.View.DisconnectMediaElement();
 		}, viewWidth);
@@ -570,9 +571,9 @@ public partial class MauiMediaElementWindowsTests
 
 		await InvokeOnMainThreadAsync(async () =>
 		{
+			// A MauiWinUIWindow makes itself Essentials' active window, which DeviceDisplay reads, and closing it doesn't undo that
+			var activeWindowBefore = WindowStateManager.Default.GetActiveWindow();
 			var platformWindow = new Microsoft.Maui.MauiWinUIWindow { Content = fixture.View };
-			var isClosed = false;
-			platformWindow.Closed += (_, _) => isClosed = true;
 			try
 			{
 				var mauiWindow = new Window(new ContentPage())
@@ -625,6 +626,11 @@ public partial class MauiMediaElementWindowsTests
 
 				// Act
 				ClickPictureInPicture();
+
+				// Assert
+				await AssertionExtensions.AssertEventually(() => appWindow.Presenter.Kind is AppWindowPresenterKind.CompactOverlay, 5000, 50, "The window did not enter compact overlay again.");
+
+				// Act
 				fixture.View.Dispose();
 
 				// Assert
@@ -634,7 +640,10 @@ public partial class MauiMediaElementWindowsTests
 			finally
 			{
 				platformWindow.Close();
-				await AssertionExtensions.AssertEventually(() => isClosed, 5000, 50, "The window did not close.");
+				if (activeWindowBefore is not null)
+				{
+					WindowStateManager.Default.OnPlatformWindowInitialized(activeWindowBefore);
+				}
 			}
 		});
 	}
@@ -716,12 +725,14 @@ public partial class MauiMediaElementWindowsTests
 				case PictureInPictureRoute.FromThePageToFullScreen:
 					context.Click();
 					await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not enter full screen.");
+					await WaitForTheWindowToCoverItsDisplayAsync(appWindow);
 					context.Click();
 					break;
 
 				case PictureInPictureRoute.FromFullScreenAndBack:
 					context.ClickPictureInPicture();
 					await context.WaitForPresenterAsync(kind => kind is AppWindowPresenterKind.FullScreen, "The window did not return to full screen.");
+					await WaitForTheWindowToCoverItsDisplayAsync(appWindow);
 					context.Click();
 					break;
 
@@ -743,6 +754,15 @@ public partial class MauiMediaElementWindowsTests
 				isMaximized ? OverlappedPresenterState.Maximized : OverlappedPresenterState.Restored,
 				Assert.IsType<OverlappedPresenter>(appWindow.Presenter).State);
 		});
+	}
+
+	static Task WaitForTheWindowToCoverItsDisplayAsync(AppWindow appWindow)
+	{
+		var displayBounds = DisplayArea.GetFromWindowId(appWindow.Id, DisplayAreaFallback.Nearest).OuterBounds;
+		return AssertionExtensions.AssertEventually(
+			() => appWindow.Position.X == displayBounds.X && appWindow.Position.Y == displayBounds.Y
+				&& appWindow.Size.Width == displayBounds.Width && appWindow.Size.Height == displayBounds.Height,
+			5000, 50, "The full-screen window does not cover its display.");
 	}
 
 	static void MoveWindowAwayFromTheCorner(AppWindow appWindow)
@@ -776,11 +796,11 @@ public partial class MauiMediaElementWindowsTests
 		return commandBar;
 	}
 
-	// WinUI shows collapsed buttons again highest DropoutOrder first and RepeatButton has the lowest, so once it is back every other button had its turn
+	// WinUI shows collapsed buttons again highest DropoutOrder first, so once RepeatButton (1) is back, the picture-in-picture button (24) had its turn
 	static Task WaitForTheCommandBarToGrowAsync(Microsoft.UI.Xaml.Controls.CommandBar commandBar) =>
 		AssertionExtensions.AssertEventually(() => IsButtonShown(commandBar, "RepeatButton"), 5000, 50, "The command bar never used the wider room.");
 
-	// WinUI queues its measures of the bar, and a measure can change the size of the controls, which queues one more
+	// WinUI queues its measures of the bar, so a second pass covers one that was queued during the first
 	static async Task WaitForTheQueuedMeasuresOfTheCommandBarAsync(FullScreenContext context)
 	{
 		for (var measure = 0; measure < 2; measure++)
