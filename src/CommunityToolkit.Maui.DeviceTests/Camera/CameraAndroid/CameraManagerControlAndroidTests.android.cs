@@ -178,6 +178,7 @@ public class CameraManagerControlAndroidTests : CameraAndroidTestBase
 	[Fact]
 	public async Task UpdateZoomSetsTheNativeZoomRatio()
 	{
+		// Arrange
 		SetupBuilder();
 		var camera = await GetCameraAsync(camera => camera.MaximumZoomFactor > 1f, "No camera of this device can zoom in.");
 		var ratio = Math.Min(2f, camera.MaximumZoomFactor);
@@ -186,12 +187,26 @@ public class CameraManagerControlAndroidTests : CameraAndroidTestBase
 		{
 			await WaitForNativeZoomAsync(camera.DeviceId, 1f);
 
-			session.Manager.UpdateZoom(ratio);
+			// Act
+			UpdateZoomOfViewAndManager(session, ratio);
+
+			// Assert
 			await WaitForNativeZoomAsync(camera.DeviceId, ratio);
 
-			session.Manager.UpdateZoom(1f);
+			// Act
+			UpdateZoomOfViewAndManager(session, 1f);
+
+			// Assert
 			await WaitForNativeZoomAsync(camera.DeviceId, 1f);
 		}, view: new CameraView { SelectedCamera = camera });
+
+		// After it binds the camera, the manager requests the ZoomFactor of the view a second time. That request can come after this one, and would undo
+		// a zoom that the view doesn't have.
+		static void UpdateZoomOfViewAndManager(ManagerSession session, float zoomFactor)
+		{
+			session.View.ZoomFactor = zoomFactor;
+			session.Manager.UpdateZoom(zoomFactor);
+		}
 	}
 
 	[Theory]
