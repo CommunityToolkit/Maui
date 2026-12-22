@@ -244,15 +244,19 @@ partial class MediaManager : IDisposable
 		Player.MediaPlayer.Pause();
 
 		// Without media that can seek there is no position to reset, and the platform may refuse to set one
-		if (CanSeekMedia(Player.MediaPlayer))
+		var canSeek = CanSeekMedia(Player.MediaPlayer);
+		if (canSeek)
 		{
 			Player.MediaPlayer.Position = TimeSpan.Zero;
-
-			// The session raises no PositionChanged for the reset of the paused player, so the MediaElement is told here, as on Android
-			MediaElement.Position = TimeSpan.Zero;
 		}
 
 		MediaElement.CurrentStateChanged(MediaElementState.Stopped);
+
+		if (canSeek)
+		{
+			// The session may raise no PositionChanged for the reset of the paused player. Set after Stopped, whose handlers read where the media stopped.
+			MediaElement.Position = TimeSpan.Zero;
+		}
 
 		if (displayActiveRequested)
 		{

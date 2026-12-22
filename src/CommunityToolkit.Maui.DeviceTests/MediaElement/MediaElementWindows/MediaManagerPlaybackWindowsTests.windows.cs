@@ -1295,16 +1295,28 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task StopTakesThePositionBackToTheStart()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 
 		var fixture = await OpenVideoAsync();
 		await SeekNativeAsync(fixture, 1);
-		await WaitUntilAsync(() => IsNear(fixture.View.Position, 1), "Precondition: MediaElement.Position did not follow the seek to 1 s.");
+		await WaitUntilAsync(() => IsNear(fixture.View.Position, 1), () => $"Precondition: MediaElement.Position is {fixture.View.Position} after a seek to 1 s.");
+		var positionWhenStopped = TimeSpan.Zero;
+		fixture.View.StateChanged += (_, e) =>
+		{
+			if (e.NewState is MediaElementState.Stopped)
+			{
+				positionWhenStopped = fixture.View.Position;
+			}
+		};
 
+		// Act
 		await InvokeOnMainThreadAsync(() => fixture.Manager.Stop());
 
-		await WaitUntilAsync(() => fixture.View.Position == TimeSpan.Zero, $"MediaElement.Position is {fixture.View.Position} after Stop().");
+		// Assert
+		await WaitUntilAsync(() => fixture.View.Position == TimeSpan.Zero, () => $"MediaElement.Position is {fixture.View.Position} after Stop().");
 		Assert.Equal(MediaElementState.Stopped, fixture.View.CurrentState);
+		Assert.True(IsNear(positionWhenStopped, 1), $"MediaElement.Position was {positionWhenStopped} when Stopped was reported.");
 	}
 
 	[Fact]
