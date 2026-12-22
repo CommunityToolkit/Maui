@@ -22,6 +22,10 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	const string globalAliasPrefix = "global::";
 	const string bindablePropertyFullName = "global::Microsoft.Maui.Controls.BindableProperty";
 
+	// The casts through object compile for every base class, so a host that turns out to be no BindableObject gets MCTSG037 alone, without errors in the generated file.
+	const string bindableObjectReceiverForUnknownBaseClass = "((global::Microsoft.Maui.Controls.BindableObject)(object)this).";
+	const string objectCastForUnknownBaseClass = "(object)";
+
 	static readonly SymbolDisplayFormat returnTypeFormat = SymbolDisplayFormat.CSharpErrorMessageFormat.RemoveMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.UseAsterisksInMultiDimensionalArrays).WithGlobalNamespaceStyle(SymbolDisplayGlobalNamespaceStyle.Included);
 
 	public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -410,9 +414,12 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			sb.Append(" ? field : ");
 		}
 
+		var bindableObjectReceiver = info.IsBaseClassUnknown ? bindableObjectReceiverForUnknownBaseClass : string.Empty;
 		sb.Append("(")
 			.Append(formattedReturnType)
-			.Append(")GetValue(")
+			.Append(")")
+			.Append(bindableObjectReceiver)
+			.Append("GetValue(")
 			.Append(bindablePropertyExpression)
 			.Append(");\n");
 
@@ -420,7 +427,9 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		{
 			// A dynamic argument would bind SetValue through the C# runtime binder, which is not trim-safe or NativeAOT-safe.
 			sb.Append(info.SetterAccessibility)
-				.Append(info.IsInitOnly ? "init => SetValue(" : "set => SetValue(")
+				.Append(info.IsInitOnly ? "init => " : "set => ")
+				.Append(bindableObjectReceiver)
+				.Append("SetValue(")
 				.Append(info.IsReadOnlyBindableProperty ? info.BindablePropertyKeyName : bindablePropertyExpression)
 				.Append(info.IsDynamicReturnType ? ", (object?)value);\n" : ", value);\n");
 		}
@@ -454,7 +463,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 		var propertyInfo = new ClassInformation(className, classAccessibility, @namespace, containingTypes, genericTypeParameters, GeneratedTypeNames.GetContainingTypeKeywords(propertySymbol.ContainingType), GeneratedTypeNames.GetTypeIdentity(propertySymbol.ContainingType), GeneratedTypeNames.GetKeyword(propertySymbol.ContainingType));
 
-		if (BindablePropertyRules.GetBlockingDiagnostic(propertySymbol, propertyDeclarationSyntax, cancellationToken) is not null)
+		if (!BindablePropertyRules.CanBeGenerated(propertySymbol, propertyDeclarationSyntax, cancellationToken))
 		{
 			return CreateSkippedValues(propertyInfo, propertySymbol, propertyDeclarationSyntax);
 		}
@@ -483,7 +492,11 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		}
 
 		var bindablePropertyModel = CreateBindablePropertyModel(callbacks, attributeData, propertySymbol, propertyDeclarationSyntax, doesContainNewKeyword, isReadOnlyBindableProperty, setterAccessibility, hasInitializer, propertyAccessibility, resolvedInitializer);
-		bindablePropertyModel = bindablePropertyModel with { AttachedFieldNamesAssignedByStaticConstructor = ImmutableArray<string>.Empty };
+		bindablePropertyModel = bindablePropertyModel with
+		{
+			AttachedFieldNamesAssignedByStaticConstructor = ImmutableArray<string>.Empty,
+			IsBaseClassUnknown = CanAnotherGeneratorAddBaseClass(propertySymbol.ContainingType, cancellationToken)
+		};
 		if (declaredField is not null)
 		{
 			var isInitialized = DeclaredBindablePropertyFields.IsInitialized(declaredField, cancellationToken);
@@ -727,7 +740,9 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			.Append("{\n")
 			.Append("var host = (")
 			.Append(info.DeclaringTypeName)
-			.Append(")bindable;\n")
+			.Append(")")
+			.Append(info.IsBaseClassUnknown ? objectCastForUnknownBaseClass : string.Empty)
+			.Append("bindable;\n")
 			.Append(GetReentrancyGuard(info))
 			.Append("host.")
 			.Append(info.InitializingPropertyName)

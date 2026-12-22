@@ -8,23 +8,52 @@ namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 
 /// <summary>
 /// The [BindableProperty] rules, shared by the generator and the analyzer.
-/// The generator skips a property for which <see cref="GetBlockingDiagnostic"/> returns a diagnostic; the analyzer reports it.
+/// The generator skips a property for which <see cref="CanBeGenerated"/> is false; the analyzer reports what <see cref="GetBlockingDiagnostic(IPropertySymbol, PropertyDeclarationSyntax, CancellationToken)"/> returns for it.
 /// </summary>
 static class BindablePropertyRules
 {
 	public static Diagnostic? GetBlockingDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, CancellationToken cancellationToken) =>
-		GetBlockingDiagnostic(propertySymbol, propertyDeclarationSyntax, includeAccessModifierChecks: true, cancellationToken);
+		GetBlockingDiagnostic(propertySymbol, propertyDeclarationSyntax, includeAccessModifierChecks: true, includeBaseClassCheck: true, cancellationToken);
+
+	/// <summary>
+	/// Whether the generator writes the property. A base class that another generator may still add does not block it: the analyzer sees that generator's output and reports MCTSG037 when the class is still no BindableObject.
+	/// </summary>
+	public static bool CanBeGenerated(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, CancellationToken cancellationToken)
+	{
+		// Next to an implementation part of the user, a generated one is CS9251, a declaration error that hides MCTSG037 from `dotnet build`.
+		var isImplementedByUser = propertySymbol.PartialImplementationPart is not null;
+		var includeBaseClassCheck = isImplementedByUser || !CanAnotherGeneratorAddBaseClass(propertySymbol.ContainingType, cancellationToken);
+		return GetBlockingDiagnostic(propertySymbol, propertyDeclarationSyntax, includeAccessModifierChecks: true, includeBaseClassCheck, cancellationToken) is null;
+	}
+
+	// XAML code-behind may leave out its base class, because the XAML source generator writes it in another part of the class, which no other generator sees.
+	public static bool CanAnotherGeneratorAddBaseClass(INamedTypeSymbol host, CancellationToken cancellationToken)
+	{
+		if (DerivesFromBindableObject(host))
+		{
+			return false;
+		}
+
+		var rootClass = host;
+		while (rootClass.BaseType is INamedTypeSymbol baseClass && baseClass.SpecialType is not SpecialType.System_Object)
+		{
+			rootClass = baseClass;
+		}
+
+		// A record can only derive from another record, so it never becomes a BindableObject.
+		return rootClass is { TypeKind: TypeKind.Class, IsRecord: false } && GeneratedTypeNames.CanOtherCodeAddMembers(rootClass, cancellationToken);
+	}
 
 	/// <summary>
 	/// What would still block the property once the explicit interface specifier and the accessibility are fixed, so a code fix for MCTSG005 or MCTSG006 is only offered when its result is clean.
 	/// </summary>
 	internal static Diagnostic? GetBlockingDiagnosticIgnoringAccessModifiers(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, CancellationToken cancellationToken) =>
-		GetBlockingDiagnostic(propertySymbol, propertyDeclarationSyntax, includeAccessModifierChecks: false, cancellationToken);
+		GetBlockingDiagnostic(propertySymbol, propertyDeclarationSyntax, includeAccessModifierChecks: false, includeBaseClassCheck: true, cancellationToken);
 
-	static Diagnostic? GetBlockingDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, bool includeAccessModifierChecks, CancellationToken cancellationToken)
+	static Diagnostic? GetBlockingDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, bool includeAccessModifierChecks, bool includeBaseClassCheck, CancellationToken cancellationToken)
 	{
 		var hasInitializer = propertyDeclarationSyntax.Initializer is not null;
-		var declarationDiagnostic = GetDeclarationDiagnostic(propertySymbol, propertyDeclarationSyntax, hasInitializer, includeAccessModifierChecks);
+		var declarationDiagnostic = GetDeclarationDiagnostic(propertySymbol, propertyDeclarationSyntax, hasInitializer, includeAccessModifierChecks, includeBaseClassCheck);
 		if (declarationDiagnostic is not null)
 		{
 			return declarationDiagnostic;
@@ -162,7 +191,7 @@ static class BindablePropertyRules
 		return pathComparison < 0 || (pathComparison is 0 && otherReference.Span.Start < propertyDeclarationSyntax.Span.Start);
 	}
 
-	static Diagnostic? GetDeclarationDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, bool hasInitializer, bool includeAccessModifierChecks)
+	static Diagnostic? GetDeclarationDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, bool hasInitializer, bool includeAccessModifierChecks, bool includeBaseClassCheck)
 	{
 		var location = propertyDeclarationSyntax.Identifier.GetLocation();
 
@@ -187,7 +216,7 @@ static class BindablePropertyRules
 			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.FileLocalBindablePropertyHost, location, GeneratedTypeNames.GetDeclarationLocations(fileLocalHost), properties: null, propertySymbol.Name, fileLocalHost.Name);
 		}
 
-		if (!DerivesFromBindableObject(propertySymbol.ContainingType))
+		if (includeBaseClassCheck && !DerivesFromBindableObject(propertySymbol.ContainingType))
 		{
 			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.BindablePropertyHostIsNotBindableObject, location, propertySymbol.Name, propertySymbol.ContainingType.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat));
 		}
