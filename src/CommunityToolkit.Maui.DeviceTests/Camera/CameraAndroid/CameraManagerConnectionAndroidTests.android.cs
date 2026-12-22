@@ -56,7 +56,7 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 	}
 
 	[Fact]
-	public async Task StreamingPreviewHoldsATextureViewAndNoSurfaceViewOnlyOnAndroid8()
+	public async Task StreamingPreviewHoldsATextureViewAndNoSurfaceViewOnlyOnAndroid8Through12()
 	{
 		SetupBuilder();
 		EnsureCameraPermissions();
