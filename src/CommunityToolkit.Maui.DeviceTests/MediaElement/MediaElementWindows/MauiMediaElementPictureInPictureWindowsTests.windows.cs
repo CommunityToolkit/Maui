@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Views;
@@ -8,7 +9,6 @@ using Microsoft.Graphics.Canvas;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.DirectX;
 using Application = Microsoft.Maui.Controls.Application;
@@ -486,14 +486,14 @@ public partial class MauiMediaElementWindowsTests
 			// Arrange
 			var mediaElement = CreateMediaElementWithVideo(shouldAllowPictureInPicture);
 			((IMediaElement)mediaElement).MediaWidth = mediaWidth;
-			var commandBar = await ShowNarrowCommandBarAsync(context, mediaElement);
+			await ShowNarrowCommandBarAsync(context, mediaElement);
 
 			// Act
 			context.View.Width = widthWithRoomForEveryButton;
-			await WaitForTheCommandBarToGrowAsync(commandBar);
+			await WaitForTheCommandBarToGrowAsync(context);
 
 			// Assert
-			Assert.Equal(isButtonShown, IsButtonShown(commandBar, "PictureInPictureButton"));
+			Assert.Equal(isButtonShown, IsButtonShown(context, "PictureInPictureButton"));
 
 			context.View.DisconnectMediaElement();
 		});
@@ -505,15 +505,15 @@ public partial class MauiMediaElementWindowsTests
 		await RunFullScreenScenarioAsync(async context =>
 		{
 			// Arrange
-			var commandBar = await ShowNarrowCommandBarAsync(context, CreateMediaElementWithVideo(shouldAllowPictureInPicture: false));
+			await ShowNarrowCommandBarAsync(context, CreateMediaElementWithVideo(shouldAllowPictureInPicture: false));
 
 			// Act
 			context.Click();
 			await context.WaitForTheElementInThePopupAsync("The element did not move into the full-screen popup.");
-			await WaitForTheCommandBarToGrowAsync(commandBar);
+			await WaitForTheCommandBarToGrowAsync(context);
 
 			// Assert
-			Assert.False(IsButtonShown(commandBar, "PictureInPictureButton"));
+			Assert.False(IsButtonShown(context, "PictureInPictureButton"));
 
 			context.Click();
 			context.View.DisconnectMediaElement();
@@ -771,34 +771,22 @@ public partial class MauiMediaElementWindowsTests
 		appWindow.MoveAndResize(new Windows.Graphics.RectInt32(workArea.X + 40, workArea.Y + 40, 640, 480));
 	}
 
-	static Microsoft.UI.Xaml.Controls.CommandBar FindCommandBar(FullScreenContext context)
-	{
-		for (var current = VisualTreeHelper.GetParent(context.Controls.FullScreenButton); current is not null; current = VisualTreeHelper.GetParent(current))
-		{
-			if (current is Microsoft.UI.Xaml.Controls.CommandBar commandBar)
-			{
-				return commandBar;
-			}
-		}
+	// Not CommandBar.PrimaryCommands: no C# code names the type of RepeatButton, so in a trimmed app it is only an ICommandBarElement there, not a UIElement
+	static bool IsButtonShown(FullScreenContext context, string name) =>
+		GetTemplateChild(context.Controls, name) is UIElement button
+			? button.Visibility is Visibility.Visible
+			: throw new InvalidOperationException($"The template has no button named {name}.");
 
-		throw new InvalidOperationException("The full-screen button is not in a command bar.");
-	}
-
-	static bool IsButtonShown(Microsoft.UI.Xaml.Controls.CommandBar commandBar, string name) =>
-		commandBar.PrimaryCommands.OfType<FrameworkElement>().Any(button => button.Name == name && button.Visibility is Visibility.Visible);
-
-	static async Task<Microsoft.UI.Xaml.Controls.CommandBar> ShowNarrowCommandBarAsync(FullScreenContext context, MediaElement mediaElement)
+	static async Task ShowNarrowCommandBarAsync(FullScreenContext context, MediaElement mediaElement)
 	{
 		await context.ShowTheFullWindowButtonAsync();
 		context.View.ConnectMediaElement(mediaElement);
-		var commandBar = FindCommandBar(context);
-		await AssertionExtensions.AssertEventually(() => !IsButtonShown(commandBar, "RepeatButton"), 5000, 50, "The command bar never dropped a button at 320.");
-		return commandBar;
+		await AssertionExtensions.AssertEventually(() => !IsButtonShown(context, "RepeatButton"), 5000, 50, "The command bar never dropped a button at 320.");
 	}
 
 	// WinUI shows collapsed buttons again highest DropoutOrder first, so once RepeatButton (1) is back, every button with a higher order had its turn
-	static Task WaitForTheCommandBarToGrowAsync(Microsoft.UI.Xaml.Controls.CommandBar commandBar) =>
-		AssertionExtensions.AssertEventually(() => IsButtonShown(commandBar, "RepeatButton"), 5000, 50, "The command bar never used the wider room.");
+	static Task WaitForTheCommandBarToGrowAsync(FullScreenContext context) =>
+		AssertionExtensions.AssertEventually(() => IsButtonShown(context, "RepeatButton"), 5000, 50, "The command bar never used the wider room.");
 
 	// WinUI queues its measures of the bar, so a second pass covers one that was queued during the first
 	static async Task WaitForTheQueuedMeasuresOfTheCommandBarAsync(FullScreenContext context)
@@ -826,6 +814,9 @@ public partial class MauiMediaElementWindowsTests
 		using var picture = CanvasBitmap.CreateFromBytes(CanvasDevice.GetSharedDevice(), pixels, renderedElement.PixelWidth, renderedElement.PixelHeight, DirectXPixelFormat.B8G8R8A8UIntNormalized);
 		await picture.SaveAsync(Path.Combine(folder, fileName), CanvasBitmapFileFormat.Png);
 	}
+
+	[UnsafeAccessor(UnsafeAccessorKind.Method)]
+	static extern DependencyObject? GetTemplateChild(Microsoft.UI.Xaml.Controls.Control control, string childName);
 
 	[DllImport("user32.dll", EntryPoint = "PostMessageW")]
 	[return: MarshalAs(UnmanagedType.Bool)]
