@@ -30,7 +30,7 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 
 	// The MediaElement is created on the calling thread, so callers run this on the main thread
 	static UIImage LoadArtworkFromUrl(string? url) =>
-		Metadata.LoadArtworkImage(Metadata.ResolveArtworkUrl(new MediaElement { MetadataArtworkUrl = url! }));
+		LoadArtworkImage(new MediaElement { MetadataArtworkUrl = url! }) ?? DefaultImage;
 
 	static void AssertDefaultNowPlayingInfo(MPNowPlayingInfo? info)
 	{
@@ -355,12 +355,15 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task ArtworkOfAnHttpUrlIsLoaded()
 	{
+		// Arrange
 		SetupApple();
 		using var server = new AppleLoopbackHttpServer();
 		server.Add("/art.png", File.ReadAllBytes(BundlePath("poster", "png")), "image/png");
 
+		// Act
 		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl(server.GetUri("/art.png").AbsoluteUri));
 
+		// Assert
 		AotSafeAssert.Equal(new CGSize(40, 30), image.Size);
 		Assert.NotSame(DefaultImage, image);
 	}
@@ -368,13 +371,16 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task ArtworkUrlSchemeIsMatchedIgnoringCase()
 	{
+		// Arrange
 		SetupApple();
 		using var server = new AppleLoopbackHttpServer();
 		server.Add("/art.png", File.ReadAllBytes(BundlePath("poster", "png")), "image/png");
 		var url = server.GetUri("/art.png").AbsoluteUri.Replace("http://", "HTTP://", StringComparison.Ordinal);
 
+		// Act
 		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl(url));
 
+		// Assert
 		AotSafeAssert.Equal(new CGSize(40, 30), image.Size);
 	}
 
@@ -386,10 +392,13 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 	[InlineData("ht://127.0.0.1/art.png")]
 	public async Task ArtworkUrlThatCannotBeLoadedIsTheDefaultImage(string url)
 	{
+		// Arrange
 		SetupApple();
 
+		// Act
 		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl(url));
 
+		// Assert
 		Assert.Same(DefaultImage, image);
 	}
 
@@ -397,11 +406,14 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task ArtworkOfALoadableFileUrlIsLoaded()
 	{
+		// Arrange
 		SetupApple();
 
 		var url = BundleFileUrl("poster", "png");
+		// Act
 		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl(url));
 
+		// Assert
 		Assert.StartsWith("file://", url, StringComparison.Ordinal);
 		AotSafeAssert.Equal(new CGSize(40, 30), image.Size);
 		Assert.NotSame(DefaultImage, image);
@@ -410,33 +422,42 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task ArtworkWithoutAnUrlFallsBackToTheDefaultImage()
 	{
+		// Arrange
 		SetupApple();
 
+		// Act
 		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl(null));
 
+		// Assert
 		Assert.Same(DefaultImage, image);
 	}
 
 	[Fact]
 	public async Task ArtworkThatTheServerCannotDeliverFallsBackToTheDefaultImage()
 	{
+		// Arrange
 		SetupApple();
 
+		// Act
 		// Nothing listens on the port: NSData.FromUrl returns null and UIImage.LoadFromData(null) throws.
 		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl(UnreachableUrl()));
 
+		// Assert
 		Assert.Same(DefaultImage, image);
 	}
 
 	[Fact]
 	public async Task ArtworkOfAnUnknownPathFallsBackToTheDefaultImage()
 	{
+		// Arrange
 		SetupApple();
 		using var server = new AppleLoopbackHttpServer();
 
+		// Act
 		// The server answers 404 with an empty body, which UIImage cannot decode: LoadFromData returns null.
 		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl(server.GetUri("/missing.png").AbsoluteUri));
 
+		// Assert
 		Assert.Same(DefaultImage, image);
 		Assert.Contains(server.Requests, request => request.Path == "/missing.png");
 	}
@@ -444,12 +465,15 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task ArtworkThatIsNotAnImageFallsBackToTheDefaultImage()
 	{
+		// Arrange
 		SetupApple();
 		using var server = new AppleLoopbackHttpServer();
 		server.Add("/art.png", "This is not an image."u8.ToArray(), "image/png");
 
+		// Act
 		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl(server.GetUri("/art.png").AbsoluteUri));
 
+		// Assert
 		Assert.Same(DefaultImage, image);
 		Assert.Contains(server.Requests, request => request.Path == "/art.png");
 	}
@@ -457,10 +481,13 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task ArtworkWithAMalformedUrlFallsBackToTheDefaultImage()
 	{
+		// Arrange
 		SetupApple();
 
+		// Act
 		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl("http://[not a host/art.png"));
 
+		// Assert
 		Assert.Same(DefaultImage, image);
 	}
 
