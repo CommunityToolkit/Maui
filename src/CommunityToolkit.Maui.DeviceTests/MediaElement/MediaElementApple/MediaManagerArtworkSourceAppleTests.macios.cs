@@ -232,8 +232,10 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 
 		// Assert
 		Assert.Equal(posterSize, image!.Size);
-		var request = Assert.Single(server.Requests, request => request.Method is "GET" && request.Path == "/art.png");
-		Assert.Equal("7", request.Headers.Single(header => string.Equals(header.Key, "X-Artwork-Token", StringComparison.OrdinalIgnoreCase)).Value);
+		// The system can ask Now Playing for the image too, so the artwork can be downloaded more than once
+		var artworkRequests = server.Requests.Where(request => request.Method is "GET" && request.Path == "/art.png").ToList();
+		Assert.NotEmpty(artworkRequests);
+		Assert.All(artworkRequests, request => Assert.Equal("7", request.Headers["X-Artwork-Token"]));
 	}
 
 	[Fact]
