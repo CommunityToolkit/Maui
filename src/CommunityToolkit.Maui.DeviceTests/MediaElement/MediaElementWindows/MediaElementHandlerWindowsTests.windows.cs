@@ -428,6 +428,7 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task SeekToCompletesAndMovesTheNativePlayer()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireDecoderAsync();
 		var view = NewMediaElement(view => view.ShouldLoopPlayback = true);
@@ -435,12 +436,35 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 		await OpenAsync(view, VideoSource);
 		var session = (await GetPlayerAsync(handler)).PlaybackSession;
 
+		// Act
 		// The waits are bounded: a SeekTo that never completes must fail this test, not hang the run.
-		await InvokeOnMainThreadAsync(async () => await view.SeekTo(TimeSpan.FromSeconds(1)).WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds)));
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			await view.SeekTo(TimeSpan.FromSeconds(1)).WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+
+			// Assert
+			Assert.True(Math.Abs(view.Position.TotalSeconds - 1) <= 0.35, $"MediaElement.Position is {view.Position} right after SeekTo(1 s).");
+		});
 		await WaitUntilAsync(() => Math.Abs(session.Position.TotalSeconds - 1) <= 0.35, "SeekTo(1 s) on the UI thread did not move the native position.");
 
-		await InvokeOnMainThreadAsync(async () => await view.SeekTo(TimeSpan.FromSeconds(0.5)).WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds)));
+		// Act
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			await view.SeekTo(TimeSpan.FromSeconds(0.5)).WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+
+			// Assert
+			Assert.True(Math.Abs(view.Position.TotalSeconds - 0.5) <= 0.35, $"MediaElement.Position is {view.Position} right after a second SeekTo(0.5 s).");
+		});
 		await WaitUntilAsync(() => Math.Abs(session.Position.TotalSeconds - 0.5) <= 0.35, "A second SeekTo(0.5 s) did not move the native position (the seek task of the first one was not renewed).");
+
+		// Act
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			await view.SeekTo(TimeSpan.Zero).WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+
+			// Assert
+			Assert.Equal(TimeSpan.Zero, view.Position);
+		});
 	}
 
 	[Fact]

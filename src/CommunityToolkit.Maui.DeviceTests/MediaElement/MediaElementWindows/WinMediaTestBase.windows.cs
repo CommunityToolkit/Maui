@@ -316,6 +316,15 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 	protected static Task WaitUntilAsync(Func<bool> condition, string message, int timeoutMilliseconds = decodeTimeoutMilliseconds) =>
 		AssertionExtensions.AssertEventually(condition, timeoutMilliseconds, 50, message);
 
+	// For a message that shows the values at the time of the failure
+	protected static async Task WaitUntilAsync(Func<bool> condition, Func<string> describeFailure, int timeoutMilliseconds = decodeTimeoutMilliseconds)
+	{
+		if (!await AssertHelpers.Wait(condition, timeoutMilliseconds, 50))
+		{
+			Assert.Fail(describeFailure());
+		}
+	}
+
 	// Only a fixture that opens no media may pass dispatchRequired: false, because native media events arrive on other threads and must be dispatched.
 	protected Task<WinMediaManagerFixture> CreateManagerAsync(Action<MediaElement>? configure = null, bool createPlatformView = true, bool? dispatchRequired = null, bool recordDispatches = false) =>
 		InvokeOnMainThreadAsync(() =>

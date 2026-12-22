@@ -191,12 +191,13 @@ partial class MediaManager : IDisposable
 			}
 		}
 
-		static void UpdatePosition(in MediaPlayerElement? mediaPlayerElement, in TimeSpan position)
+		void UpdatePosition(in MediaPlayerElement? mediaPlayerElement, in TimeSpan position)
 		{
 			// A queued update can run after the platform view was disposed, which detached the player (SetMediaPlayer(null))
 			if (mediaPlayerElement?.MediaPlayer is WindowsMediaElement player)
 			{
 				player.Position = position;
+				MediaElement.Position = position;
 			}
 		}
 	}
@@ -308,8 +309,7 @@ partial class MediaManager : IDisposable
 			MediaElement.ShouldShowPlaybackControls;
 	}
 
-	// UI thread only (MediaPlayerElement.MediaPlayer). Media that plays on while the app closes its window keeps raising PositionChanged: the update
-	// then does nothing, as it did for the status timer that kept ticking after the window closed (#2067).
+	// UI thread only (MediaPlayerElement.MediaPlayer). PositionChanged keeps firing for media that plays on while the app closes its window (#2067).
 	protected virtual partial void PlatformUpdatePosition()
 	{
 		if (Application.Current?.Windows is null || Application.Current.Windows.Count == 0)
@@ -1018,6 +1018,9 @@ partial class MediaManager : IDisposable
 			MediaElement?.CurrentStateChanged(newState);
 		}
 
+		// An update that came while the media opened or buffered was dropped, and a player at rest raises no other
+		Dispatcher.Dispatch(PlatformUpdatePosition);
+
 		if (sender.PlaybackState == MediaPlaybackState.Playing && IsZero<double>(sender.PlaybackRate))
 		{
 			Dispatcher.Dispatch(() =>
@@ -1058,24 +1061,14 @@ partial class MediaManager : IDisposable
 		}
 	}
 
-	// The session raises PositionChanged on a worker thread about every 250 ms while the media plays, and once more for a seek
-	// and for the end of the media. It does not raise it while the media is paused or stopped, so nothing runs then, and PlatformStop reports
-	// the reset to the start itself. The update runs on the UI
-	// thread, and one that was queued before Dispose finds no player in use (PlatformUpdatePosition).
-	void OnPlaybackSessionPositionChanged(MediaPlaybackSession sender, object args)
-	{
-		if (Dispatcher.IsDispatchRequired)
-		{
-			Dispatcher.Dispatch(PlatformUpdatePosition);
-		}
-		else
-		{
-			PlatformUpdatePosition();
-		}
-	}
+	// Raised on a worker thread, at a pace that Windows chooses and does not document. Not every seek of a paused player raises it, so SeekTo and
+	// Stop set Position themselves.
+	void OnPlaybackSessionPositionChanged(MediaPlaybackSession sender, object args) => Dispatcher.Dispatch(PlatformUpdatePosition);
 
 	void OnPlaybackSessionSeekCompleted(MediaPlaybackSession sender, object args)
 	{
+		// SeekTo wrote the position it asked for, and the player can settle elsewhere
+		Dispatcher.Dispatch(PlatformUpdatePosition);
 		MediaElement?.SeekCompleted();
 	}
 }

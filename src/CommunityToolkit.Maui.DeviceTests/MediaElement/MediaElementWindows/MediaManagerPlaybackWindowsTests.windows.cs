@@ -17,6 +17,9 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 
 	static MediaSource VideoSource => MediaSource.FromFile(WinMediaAssets.VideoPath);
 
+	// The player's state changes queue position updates of their own, at any time
+	static bool IsNotPositionUpdate(Action action) => action.Method.Name is not "PlatformUpdatePosition";
+
 	// Loops by default so that a slow machine cannot run into the end of the 2 s clip while a test waits.
 	async Task<WinMediaManagerFixture> OpenVideoAsync(bool loop = true, Action<MediaElement>? configure = null, bool? dispatchRequired = null, bool recordDispatches = false)
 	{
@@ -915,6 +918,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task QueuedSeekUpdateThatRunsAfterThePlatformViewWasDisposedDoesNothing()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireDecoderAsync();
 		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
@@ -952,13 +956,15 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 			// What the open queued (SetDuration) is not part of this test.
 			_ = dispatcher.TakeQueued();
 
+			// Act
 			var seek = manager.Seek(TimeSpan.FromSeconds(1));
-			var queuedUpdate = Assert.Single(dispatcher.TakeQueued());
+			var queuedUpdate = Assert.Single(dispatcher.TakeQueued(), IsNotPositionUpdate);
 
 			// MediaElementHandler.DisconnectHandler disposes the manager and the unloaded platform view.
 			manager.Dispose();
 			platformView.Dispose();
 
+			// Assert
 			Assert.Null(Record.Exception(queuedUpdate));
 			await seek.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
 		});
@@ -969,6 +975,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task QueuedRateWriteThatRunsAfterThePlatformViewWasDisposedDoesNothing()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequirePlayAtZeroRateAsync();
 		var (plain, failure) = await WinMediaPlainPlayer.OpenAsync(WinMediaAssets.VideoUri, TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
@@ -995,13 +1002,15 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 				});
 				Assert.Equal(0, session.PlaybackRate);
 
+				// Act
 				WinMediaReflection.Invoke(manager, "OnPlaybackSessionPlaybackStateChanged", session, null);
-				var queuedWrite = Assert.Single(dispatcher.TakeQueued());
+				var queuedWrite = Assert.Single(dispatcher.TakeQueued(), IsNotPositionUpdate);
 
 				// MediaElementHandler.DisconnectHandler disposes the manager and the unloaded platform view.
 				manager.Dispose();
 				platformView.Dispose();
 
+				// Assert
 				Assert.Null(Record.Exception(queuedWrite));
 				Assert.Equal(0, session.PlaybackRate);
 			});
@@ -1220,6 +1229,39 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 			Assert.Null(Record.Exception(() => fixture.Manager.UpdateStatus()));
 			Assert.Equal(TimeSpan.Zero, fixture.View.Position);
 		});
+	}
+
+	// The seek's own updates come while Buffering is reported and are dropped, as those of media that opens or buffers are. The manager's handler is
+	// detached so that only the test reports a native state.
+	[Fact]
+	public async Task PositionIsReadAgainWhenTheStateChangesAfterADroppedUpdate()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var fixture = await OpenVideoAsync();
+		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Paused, "Paused was never reported after opening.");
+		var session = fixture.Player!.PlaybackSession;
+		var nativePositionChanges = 0;
+		session.PositionChanged += (_, _) => Interlocked.Increment(ref nativePositionChanges);
+		await InvokeOnMainThreadAsync(() =>
+		{
+			DetachNativeStateHandler(fixture);
+			((IMediaElement)fixture.View).CurrentStateChanged(MediaElementState.Buffering);
+		});
+
+		await SeekNativeAsync(fixture, 1);
+		await WaitUntilAsync(() => Volatile.Read(ref nativePositionChanges) > 0, "The seek raised no PositionChanged.");
+
+		// SeekCompleted, which also queues an update, can follow PositionChanged
+		await Task.Delay(500);
+		await FlushDispatcherAsync();
+		Assert.Equal(TimeSpan.Zero, fixture.View.Position);
+
+		// Act
+		await InvokeOnMainThreadAsync(() => WinMediaReflection.Invoke(fixture.Manager, "OnPlaybackSessionPlaybackStateChanged", session, null));
+
+		// Assert
+		await WaitUntilAsync(() => IsNear(fixture.View.Position, 1), () => $"MediaElement.Position is {fixture.View.Position} after the state changed.");
 	}
 
 	// The fixture's MediaElement has no handler, so nothing asks the manager for its status: only the session's PositionChanged moves the position.
