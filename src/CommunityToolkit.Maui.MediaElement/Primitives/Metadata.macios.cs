@@ -43,7 +43,7 @@ sealed class Metadata : IDisposable
 	readonly List<(MPRemoteCommand Command, NSObject Target)> remoteCommandTargets = [];
 
 	// SetMetadata runs at every change of the playback status: resolved once for the media, an artwork that cannot be loaded is logged once
-	(MediaSource ArtworkSource, ResolvedArtwork? Artwork)? resolvedArtworkSource;
+	(object ConfiguredArtwork, ResolvedArtwork? Artwork)? resolvedArtwork;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="Metadata"/> class.
@@ -131,7 +131,7 @@ sealed class Metadata : IDisposable
 	/// <summary>
 	/// Makes the next use of the artwork resolve it again, for new media or a change of the artwork.
 	/// </summary>
-	public void ForgetResolvedArtwork() => resolvedArtworkSource = null;
+	public void ForgetResolvedArtwork() => resolvedArtwork = null;
 
 	void RefreshNowPlayingInfo(AVPlayerItem? playerItem, IMediaElement mediaElement)
 	{
@@ -237,21 +237,26 @@ sealed class Metadata : IDisposable
 	{
 		var (artworkSource, metadataArtworkUrl) = MetadataArtworkResolver.Resolve(mediaElement);
 
-		// A MetadataArtworkUrl is read again each time, as in earlier releases
-		if (artworkSource is null || metadataArtworkUrl is not null)
+		// Nothing tells of a change of MetadataArtworkUrl, which earlier releases also read at each playback change: its value is compared
+		if ((metadataArtworkUrl ?? (object?)artworkSource) is not object configuredArtwork)
 		{
-			return ResolveArtworkUrl(mediaElement) is NSUrl artworkUrl
-				? new ResolvedArtwork(artworkUrl, null, artworkSource is null ? "of MetadataArtworkUrl" : MetadataArtworkResolver.GetLogName(artworkSource))
-				: null;
+			return null;
 		}
 
-		if (!ReferenceEquals(resolvedArtworkSource?.ArtworkSource, artworkSource))
+		if (!Equals(resolvedArtwork?.ConfiguredArtwork, configuredArtwork))
 		{
-			resolvedArtworkSource = (artworkSource, ResolveArtworkSource(artworkSource, mediaElement.Source));
+			resolvedArtwork = (configuredArtwork, artworkSource is null || metadataArtworkUrl is not null
+				? ResolveMetadataArtworkUrl(mediaElement, artworkSource)
+				: ResolveArtworkSource(artworkSource, mediaElement.Source));
 		}
 
-		return resolvedArtworkSource?.Artwork;
+		return resolvedArtwork?.Artwork;
 	}
+
+	static ResolvedArtwork? ResolveMetadataArtworkUrl(IMediaElement mediaElement, MediaSource? artworkSource) =>
+		ResolveArtworkUrl(mediaElement) is NSUrl artworkUrl
+			? new ResolvedArtwork(artworkUrl, null, artworkSource is null ? "of MetadataArtworkUrl" : MetadataArtworkResolver.GetLogName(artworkSource))
+			: null;
 
 	ResolvedArtwork? ResolveArtworkSource(MediaSource artworkSource, MediaSource? mediaSource)
 	{

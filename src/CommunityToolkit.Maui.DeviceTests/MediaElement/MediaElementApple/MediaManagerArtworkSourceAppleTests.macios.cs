@@ -613,7 +613,7 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	// A stream that can seek is read from its start each time the artwork is loaded (MetadataArtworkSource), as on Android and Windows
+	// The image stays with its StreamMediaSource, so a new source around the same stream shows what the stream holds now, as on Android and Windows
 	[Fact]
 	public async Task SettingTheArtworkSourceAgainWithAStreamWhoseContentsChangedShowsTheNewImage()
 	{
@@ -809,22 +809,38 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	[Fact]
-	public async Task ArtworkThatCannotBeLoadedIsLoggedOnceHoweverOftenItsImageIsAskedFor()
+	public enum ArtworkProperty
+	{
+		MetadataArtworkSource,
+		MetadataArtworkUrl
+	}
+
+	[Theory]
+	[InlineData(ArtworkProperty.MetadataArtworkSource)]
+	[InlineData(ArtworkProperty.MetadataArtworkUrl)]
+	public async Task ArtworkThatCannotBeLoadedIsLoggedOnceHoweverOftenItsImageIsAskedFor(ArtworkProperty artworkProperty)
 	{
 		// Arrange
 		SetupApple();
-		var mediaElement = new MediaElement { MetadataArtworkSource = MediaSource.FromFile(Path.Combine(FileSystem.CacheDirectory, $"missing_{Guid.NewGuid():N}.png")) };
+		var missingPath = Path.Combine(FileSystem.CacheDirectory, $"missing_{Guid.NewGuid():N}.png");
+		var mediaElement = new MediaElement();
+		if (artworkProperty is ArtworkProperty.MetadataArtworkUrl)
+		{
+			mediaElement.MetadataArtworkUrl = missingPath;
+		}
+		else
+		{
+			mediaElement.MetadataArtworkSource = MediaSource.FromFile(missingPath);
+		}
 
 		await InvokeOnMainThreadAsync(() =>
 		{
 			using var player = new AVPlayer();
 			using var metadata = new Metadata(player, player.Play, Logs.CreateLogger(nameof(MediaManager)));
-			var artwork = metadata.ResolveArtwork(mediaElement)!;
 
 			// Act
-			var firstImage = metadata.LoadImage(artwork);
-			var secondImage = metadata.LoadImage(artwork);
+			var firstImage = metadata.LoadImage(metadata.ResolveArtwork(mediaElement)!);
+			var secondImage = metadata.LoadImage(metadata.ResolveArtwork(mediaElement)!);
 
 			// Assert
 			Assert.Null(firstImage);
