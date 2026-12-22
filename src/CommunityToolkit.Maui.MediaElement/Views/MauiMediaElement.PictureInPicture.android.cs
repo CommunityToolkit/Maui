@@ -201,8 +201,7 @@ public partial class MauiMediaElement
 		}
 	}
 
-	// Shows the button and updates the automatic start: both need the setting, a video, a device and an activity that support picture-in-picture
-	void RefreshPictureInPicture()
+	internal void RefreshPictureInPicture()
 	{
 		if (isPictureInPictureDisposed)
 		{
@@ -224,7 +223,8 @@ public partial class MauiMediaElement
 		var canStartFromFullScreen = isPictureInPictureAvailable
 			&& screenState is MediaElementScreenState.FullScreen
 			&& IsLayoutInTheWindowOfThisView();
-		var isPlaying = element?.CurrentState is MediaElementState.Playing;
+		var isPlaying = element?.CurrentState is MediaElementState.Playing
+			|| (element?.CurrentState is MediaElementState.Buffering && playerView.Player?.PlayWhenReady is true);
 
 		// No source rect hint for the automatic start: the layout has only just moved over the window, so its bounds aren't laid out yet, and a
 		// stale hint would make Android's animation start from the wrong part of the window. Without one, Android uses its own animation.

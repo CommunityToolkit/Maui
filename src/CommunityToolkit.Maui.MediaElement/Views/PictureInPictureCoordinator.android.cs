@@ -136,7 +136,6 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 		return false;
 	}
 
-	// Called whenever what decides the automatic start changes: the element's full screen, its playback, the setting or the size of its video.
 	// Android 12 and later start picture-in-picture on their own when auto-enter is on, so it's on only while an element can use it.
 	public void UpdateAutoEnter(MauiMediaElement element, bool canStartFromFullScreen, bool isPlaying, int mediaWidth, int mediaHeight)
 	{

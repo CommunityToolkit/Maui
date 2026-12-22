@@ -411,6 +411,11 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 	public void OnPlayWhenReadyChanged(bool playWhenReady, int reason)
 	{
+		// Pausing a video that buffers leaves CurrentState at Buffering, and a paused video must not enter picture-in-picture by itself
+		if (MediaElement.Handler?.PlatformView is MauiMediaElement platformView)
+		{
+			platformView.RefreshPictureInPicture();
+		}
 	}
 
 	public void OnPositionDiscontinuity(PlayerPositionInfo? oldPosition, PlayerPositionInfo? newPosition, int reason)
