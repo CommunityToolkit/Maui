@@ -49,13 +49,6 @@ public class BindablePropertyBaseClassFromAnotherGeneratorTests
 		["DeclaredFieldWithFactory"] = ("public partial class Card { public static readonly BindableProperty CaptionProperty = CreateCaptionProperty(); [BindableProperty] public partial string Caption { get; set; } }", contentViewPart),
 		["DeclaredFieldsOfBothGenerators"] = ("[AttachedBindableProperty<int>(\"Rank\")] public partial class Card { public static readonly BindableProperty CaptionProperty; public static readonly BindableProperty RankProperty; [BindableProperty] public partial string Caption { get; set; } }", contentViewPart),
 		["OnlyAnInterfaceInTheBaseList"] = ("public interface ICard { string Caption { get; } } public partial class Card : ICard { [BindableProperty] public partial string Caption { get; set; } }", contentViewPart),
-		["CallbackInTheBaseClass"] = (cardBaseSource + "public partial class Card { [BindableProperty(PropertyChangedMethodName = \"OnCaptionChanged\")] public partial string Caption { get; set; } }", cardBasePart),
-		["CallbackInTheBaseClassNamedWithNameof"] = (cardBaseSource + "public partial class Card { [BindableProperty(PropertyChangedMethodName = nameof(OnCaptionChanged))] public partial string Caption { get; set; } }", cardBasePart),
-		["CallbackQualifiedWithTheBaseClassAndNamedWithNameof"] = (cardBaseSource + "public partial class Card { [BindableProperty(PropertyChangedMethodName = nameof(CardBase.OnCaptionChanged))] public partial string Caption { get; set; } }", cardBasePart),
-		["CallbackQualifiedWithTheBaseClass"] = (cardBaseSource + "public partial class Card { [BindableProperty(PropertyChangedMethodName = \"CardBase.OnCaptionChanged\")] public partial string Caption { get; set; } }", cardBasePart),
-		["DefaultValueCreatorQualifiedWithTheBaseClass"] = (cardBaseSource + "public partial class Card { [BindableProperty(DefaultValueCreatorMethodName = nameof(CardBase.CreateCaption))] public partial string Caption { get; set; } }", cardBasePart),
-		["CallbackLambdaThatPassesTheHostToAMethod"] = ("public partial class Card { [BindableProperty(PropertyChangedMethodName = \"(bindable, oldValue, newValue) => Refresh((Card)bindable)\")] public partial string Caption { get; set; } static void Refresh(Card card) { } }", contentViewPart),
-		["CallbackLambdaThatCastsToTheHost"] = ("public partial class Card { [BindableProperty(PropertyChangedMethodName = \"(bindable, oldValue, newValue) => ((Card)bindable).Refresh()\")] public partial string Caption { get; set; } void Refresh() { } }", contentViewPart),
 		["GenericHost"] = ("public partial class Card<T> { [BindableProperty] public partial T Caption { get; set; } }", "namespace Probe; partial class Card<T> : global::Microsoft.Maui.Controls.ContentView { }"),
 		["DerivedFromAHostWhoseBaseClassIsGenerated"] = ("public partial class CardRoot { } public partial class Card : CardRoot { [BindableProperty] public partial string Caption { get; set; } }", "namespace Probe; partial class CardRoot : global::Microsoft.Maui.Controls.ContentView { }"),
 		["DerivedThroughAClassThatIsNotPartial"] = ("public partial class CardRoot { } public class CardMiddle : CardRoot { } public partial class Card : CardMiddle { [BindableProperty] public partial string Caption { get; set; } }", "namespace Probe; partial class CardRoot : global::Microsoft.Maui.Controls.ContentView { }"),
@@ -84,28 +77,40 @@ public class BindablePropertyBaseClassFromAnotherGeneratorTests
 		Assert.DoesNotContain(shipped.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
 	}
 
-	static readonly Dictionary<string, (string Source, string OtherGeneratorSource)> attachedPropertyHostsWhoseBaseClassIsGenerated = new(StringComparer.Ordinal)
+	static readonly Dictionary<string, (string Source, string OtherGeneratorSource, string ExpectedCallback)> callbacksThatNeedTheGeneratedBaseClass = new(StringComparer.Ordinal)
 	{
-		["CallbackQualifiedWithTheBaseClass"] = (cardBaseSource + "[AttachedBindableProperty<int>(\"Rank\", PropertyChangedMethodName = nameof(CardBase.OnCaptionChanged))] public partial class Card { }", cardBasePart),
-		["CallbackLambdaThatCastsToTheHost"] = ("[AttachedBindableProperty<int>(\"Rank\", PropertyChangedMethodName = \"(bindable, oldValue, newValue) => ((Card)bindable).Refresh()\")] public partial class Card { void Refresh() { } }", contentViewPart),
+		["CallbackInTheBaseClass"] = (cardBaseSource + "public partial class Card { [BindableProperty(PropertyChangedMethodName = \"OnCaptionChanged\")] public partial string Caption { get; set; } }", cardBasePart, "OnCaptionChanged"),
+		["CallbackInTheBaseClassNamedWithNameof"] = (cardBaseSource + "public partial class Card { [BindableProperty(PropertyChangedMethodName = nameof(OnCaptionChanged))] public partial string Caption { get; set; } }", cardBasePart, "OnCaptionChanged"),
+		["CallbackQualifiedWithTheBaseClass"] = (cardBaseSource + "public partial class Card { [BindableProperty(PropertyChangedMethodName = \"CardBase.OnCaptionChanged\")] public partial string Caption { get; set; } }", cardBasePart, "CardBase.OnCaptionChanged"),
+		["CallbackQualifiedWithTheBaseClassAndNamedWithNameof"] = (cardBaseSource + "public partial class Card { [BindableProperty(PropertyChangedMethodName = nameof(CardBase.OnCaptionChanged))] public partial string Caption { get; set; } }", cardBasePart, "global::Probe.CardBase.OnCaptionChanged"),
+		["CallbackQualifiedWithAnImportedName"] = ("using ImportedCardBase = Probe.CardBase;\n" + cardBaseSource + "public partial class Card { [BindableProperty(PropertyChangedMethodName = \"ImportedCardBase.OnCaptionChanged\")] public partial string Caption { get; set; } }", cardBasePart, "global::Probe.CardBase.OnCaptionChanged"),
+		["DefaultValueCreatorQualifiedWithTheBaseClass"] = (cardBaseSource + "public partial class Card { [BindableProperty(DefaultValueCreatorMethodName = nameof(CardBase.CreateCaption))] public partial string Caption { get; set; } }", cardBasePart, "global::Probe.CardBase.CreateCaption"),
+		["LambdaThatCastsToTheHost"] = ("public partial class Card { [BindableProperty(PropertyChangedMethodName = \"(bindable, oldValue, newValue) => ((Card)bindable).Refresh()\")] public partial string Caption { get; set; } void Refresh() { } }", contentViewPart, "(bindable, oldValue, newValue) => ((Card)bindable).Refresh()"),
+		["LambdaThatPassesTheHostToAMethod"] = ("public partial class Card { [BindableProperty(PropertyChangedMethodName = \"(bindable, oldValue, newValue) => Refresh((Card)bindable)\")] public partial string Caption { get; set; } static void Refresh(Card card) { } }", contentViewPart, "(bindable, oldValue, newValue) => Refresh((Card)bindable)"),
+		["LambdaThatCallsAnImportedType"] = ("public partial class Card { [BindableProperty(PropertyChangedMethodName = \"(bindable, oldValue, newValue) => Grid.SetRow((Card)bindable, 1)\")] public partial string Caption { get; set; } }", contentViewPart, "(bindable, oldValue, newValue) => global::Microsoft.Maui.Controls.Grid.SetRow((Card)bindable, 1)"),
+		["LambdaThatCastsToAnImportedType"] = ("public partial class Card { [BindableProperty(PropertyChangedMethodName = \"(bindable, oldValue, newValue) => Refresh((Card)(View)bindable)\")] public partial string Caption { get; set; } static void Refresh(Card card) { } }", contentViewPart, "(bindable, oldValue, newValue) => Refresh((Card)(global::Microsoft.Maui.Controls.View)bindable)"),
+		["AttachedPropertyCallbackQualifiedWithTheBaseClass"] = (cardBaseSource + "[AttachedBindableProperty<int>(\"Rank\", PropertyChangedMethodName = nameof(CardBase.OnCaptionChanged))] public partial class Card { }", cardBasePart, "global::Probe.CardBase.OnCaptionChanged"),
+		["AttachedPropertyLambdaThatCastsToTheHost"] = ("[AttachedBindableProperty<int>(\"Rank\", PropertyChangedMethodName = \"(bindable, oldValue, newValue) => ((Card)bindable).Refresh()\")] public partial class Card { void Refresh() { } }", contentViewPart, "(bindable, oldValue, newValue) => ((Card)bindable).Refresh()"),
 	};
 
-	public static TheoryData<string> AttachedPropertyHostShapesWhoseBaseClassIsGenerated => [.. attachedPropertyHostsWhoseBaseClassIsGenerated.Keys];
+	public static TheoryData<string> CallbackShapesThatNeedTheGeneratedBaseClass => [.. callbacksThatNeedTheGeneratedBaseClass.Keys];
 
 	[Theory]
-	[CultureMemberData(nameof(AttachedPropertyHostShapesWhoseBaseClassIsGenerated))]
-	public void AttachedPropertyCallbackThatNeedsTheGeneratedBaseClass_GeneratesTheAttachedPropertyWithoutDiagnostics(string cultureName, string hostShape)
+	[CultureMemberData(nameof(CallbackShapesThatNeedTheGeneratedBaseClass))]
+	public void CallbackThatNeedsTheGeneratedBaseClass_IsPassedToTheGeneratedProperty(string cultureName, string callbackShape)
 	{
 		// Arrange
-		var (hostSource, otherGeneratorSource) = attachedPropertyHostsWhoseBaseClassIsGenerated[hostShape];
+		var (hostSource, otherGeneratorSource, expectedCallback) = callbacksThatNeedTheGeneratedBaseClass[callbackShape];
 
 		// Act
-		var result = Run(hostSource, otherGeneratorSource, cultureName);
+		var shipped = Run(hostSource, otherGeneratorSource, cultureName);
+		var strict = Run(hostSource, otherGeneratorSource, cultureName, isStrict: true);
 
 		// Assert
-		Assert.Contains(result.Sources.Values, static source => source.Contains("BindableProperty.CreateAttached", StringComparison.Ordinal));
-		Assert.Empty(result.Diagnostics);
-		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
+		Assert.Single(shipped.Sources.Values, source => source.Contains($", {expectedCallback}", StringComparison.Ordinal) && source.Contains("BindableProperty.Create", StringComparison.Ordinal));
+		Assert.Empty(shipped.Diagnostics);
+		Assert.Empty(strict.Findings.Where(static finding => finding.Id is not ("CS0108" or "CS0109" or "CS9258")).Select(static finding => finding.Text));
+		Assert.DoesNotContain(shipped.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
 	}
 
 	[Theory]
