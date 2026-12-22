@@ -765,8 +765,8 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 			service.StopForeground(StopForegroundFlags.Remove);
 			await WaitUntilAsync(() => FindServiceNotification() is null, "The service never took its notification away.");
 
-			// UpdateNotifications decides synchronously whether to post: the missing piece is put back right after the call, so the status timer and
-			// ExoPlayer's callbacks (which also run on this thread) never see the manager without its player or session.
+			// UpdateNotifications decides synchronously whether to post: the missing piece is put back right after the call, so the manager's position
+			// updates and ExoPlayer's callbacks (which also run on this thread) never see the manager without its player or session.
 			var restore = TakeAway(manager, missing);
 			Exception? exception;
 			try

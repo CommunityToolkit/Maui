@@ -32,6 +32,13 @@ public partial class MediaManager : IDisposable
 	bool hasMediaOpened;
 	bool hasMediaFailed;
 
+	// Media time, not real time: about every 200 ms at a Speed of 1, 100 ms at 2 and 400 ms at 0.5. The player also calls the observer when its time jumps
+	// (a seek, Stop()) and when playback starts or stops, so SeekTo and Stop don't update the Position themselves.
+	static readonly CMTime positionUpdateInterval = CMTime.FromSeconds(0.2, 1000);
+
+	// Only the player that added the observer can remove it (any other throws, which ends the app), so the token is kept with its player
+	(AVPlayer Player, NSObject Token)? periodicTimeObserver;
+
 	/// <summary>
 	/// The default <see cref="NSKeyValueObservingOptions"/> flags used in the iOS and macOS observers.
 	/// </summary>
@@ -239,6 +246,13 @@ public partial class MediaManager : IDisposable
 
 	protected virtual partial ValueTask PlatformUpdateSource()
 	{
+		// AVPlayer keeps its rate when its media is replaced, and would start this source without ShouldAutoPlay. It is paused before Opening is raised,
+		// so that Paused is reported for the previous media
+		if (!MediaElement.ShouldAutoPlay && Player is not null && Player.Rate is not 0)
+		{
+			Player.Pause();
+		}
+
 		MediaElement.CurrentStateChanged(MediaElementState.Opening);
 
 		if (Player is null)
@@ -301,6 +315,12 @@ public partial class MediaManager : IDisposable
 
 		var playerItem = PlayerItem;
 		Player.ReplaceCurrentItemWithPlayerItem(playerItem);
+
+		// A resting player doesn't call the position observer when its media is taken away
+		if (playerItem is null)
+		{
+			PlatformUpdatePosition();
+		}
 
 		// A StateChanged handler raised during the `ReplaceCurrentItemWithPlayerItem` can change the source or disconnect the handler
 		if (Player is null || !ReferenceEquals(PlayerItem, playerItem))
@@ -727,10 +747,19 @@ public partial class MediaManager : IDisposable
 		VolumeObserver = Player.AddObserver("volume", options, VolumeChanged);
 		StatusObserver = Player.AddObserver("status", options, StatusChanged);
 		TimeControlStatusObserver = Player.AddObserver("timeControlStatus", options, TimeControlStatusChanged);
+		// The time passed to the block can be older than a seek made in the same turn, so PlatformUpdatePosition reads the player
+		periodicTimeObserver = (Player, Player.AddPeriodicTimeObserver(positionUpdateInterval, DispatchQueue.MainQueue, _ => PlatformUpdatePosition()));
 	}
 
 	void RemovePlayerObservers()
 	{
+		if (periodicTimeObserver is (AVPlayer observedPlayer, NSObject token))
+		{
+			observedPlayer.RemoveTimeObserver(token);
+			token.Dispose();
+			periodicTimeObserver = null;
+		}
+
 		MutedObserver?.Dispose();
 		MutedObserver = null;
 		VolumeObserver?.Dispose();
@@ -1195,7 +1224,8 @@ public partial class MediaManager : IDisposable
 
 	void PlayAtSpeed()
 	{
-		if (Player is null)
+		// A player without media that is told to play waits for media, which would be reported as Buffering although there is no Source
+		if (Player is null || PlayerItem is null)
 		{
 			return;
 		}

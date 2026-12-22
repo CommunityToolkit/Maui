@@ -37,6 +37,8 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 	const string serviceStartFailure = $"Android refused to start {nameof(MediaControlsService)}, the foreground service of the media notification, so the media plays without the notification";
 
+	const long positionUpdateIntervalMilliseconds = 200;
+
 	// Device tests swap in a context whose start or bind of the service fails, which the application context never does for the declared service
 	internal static Context? ServiceContextOverride { get; set; }
 
@@ -59,6 +61,12 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 	TaskCompletionSource? seekToTaskCompletionSource;
 	CancellationTokenSource? cancellationTokenSource;
+
+	// Media3 raises no event while the position advances: the manager reads the position on the player's looper
+	// while the media plays (OnIsPlayingChanged). The looper holds the update only while it is posted, and Dispose removes it.
+	global::Android.OS.Handler? positionUpdateHandler;
+	Java.Lang.Runnable? positionUpdate;
+
 	MediaSession? session;
 	BoundServiceConnection? connection;
 	StreamDataSourceFactory? currentStreamDataSourceFactory;
@@ -349,6 +357,59 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		MediaElement.Volume = volume;
 	}
 
+	/// <summary>
+	/// Occurs when ExoPlayer starts or stops playing the media.
+	/// </summary>
+	/// <param name="isPlaying">Whether the player is playing.</param>
+	/// <remarks>
+	/// This is part of the <see cref="IPlayerListener"/> implementation.
+	/// While this method does not seem to have any references, it's invoked at runtime.
+	/// The position of the media is updated while it plays, and once more where it paused or ended.
+	/// </remarks>
+	public void OnIsPlayingChanged(bool isPlaying)
+	{
+		if (isDisposed)
+		{
+			return;
+		}
+
+		if (isPlaying)
+		{
+			StartPositionUpdates();
+			return;
+		}
+
+		StopPositionUpdates();
+
+		// Stop() and a new Source make the player idle and take the position back to the start themselves
+		if (Player?.PlaybackState is not idleState)
+		{
+			PlatformUpdatePosition();
+		}
+	}
+
+	/// <summary>
+	/// Occurs when the position of the media jumps: a seek (also one that did not go through <see cref="MediaElement.SeekTo"/>), or the
+	/// start of the next loop.
+	/// </summary>
+	/// <param name="oldPosition">The position before the jump.</param>
+	/// <param name="newPosition">The position after the jump.</param>
+	/// <param name="reason">Why the position jumped.</param>
+	/// <remarks>
+	/// This is part of the <see cref="IPlayerListener"/> implementation.
+	/// While this method does not seem to have any references, it's invoked at runtime.
+	/// </remarks>
+	public void OnPositionDiscontinuity(PlayerPositionInfo? oldPosition, PlayerPositionInfo? newPosition, int reason)
+	{
+		// An emptied player waits for its new media: a handler that seeks on this report would seek a player without that media
+		if (Player?.MediaItemCount is 0)
+		{
+			return;
+		}
+
+		PlatformUpdatePosition();
+	}
+
 	#region PlayerListener implementation method stubs
 
 	public void OnAudioAttributesChanged(AudioAttributes? audioAttributes)
@@ -383,10 +444,6 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	{
 	}
 
-	public void OnIsPlayingChanged(bool isPlaying)
-	{
-	}
-
 	public void OnLoadingChanged(bool isLoading)
 	{
 	}
@@ -410,10 +467,6 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	}
 
 	public void OnPlayWhenReadyChanged(bool playWhenReady, int reason)
-	{
-	}
-
-	public void OnPositionDiscontinuity(PlayerPositionInfo? oldPosition, PlayerPositionInfo? newPosition, int reason)
 	{
 	}
 
@@ -589,6 +642,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		{
 			Player.ClearMediaItems();
 			MediaElement.Duration = TimeSpan.Zero;
+			MediaElement.Position = TimeSpan.Zero;
 			MediaElement.CurrentStateChanged(MediaElementState.None);
 
 			currentStreamDataSourceFactory?.Dispose();
@@ -713,6 +767,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			// A source without data (a Uri, File, Resource or Stream source with nothing in it) loads nothing, like a null Source. The player
 			// has been idle and empty since Opening
 			MediaElement.Duration = TimeSpan.Zero;
+			MediaElement.Position = TimeSpan.Zero;
 			MediaElement.CurrentStateChanged(MediaElementState.None);
 
 			currentStreamDataSourceFactory?.Dispose();
@@ -725,6 +780,9 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		{
 			UpdateNotifications();
 		}
+
+		// Last, once the player has the new media: a handler that seeks on this report seeks that media
+		PlatformUpdatePosition();
 	}
 
 	protected virtual partial void PlatformUpdateAspect()
@@ -850,6 +908,10 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		{
 			isDisposed = true;
 
+			StopPositionUpdates();
+			positionUpdateHandler?.Dispose();
+			positionUpdateHandler = null;
+
 			// A seek that waits for the ready state of the released player would only end after its two minute timeout. It ends like a cancelled
 			// seek, once the handler has finished disconnecting: no continuation of SeekTo may run in the middle of the disconnection
 			if (seekToTaskCompletionSource is { Task.IsCompleted: false } pendingSeek)
@@ -953,6 +1015,41 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		catch (Exception exception)
 		{
 			Logger.LogError(exception.UnwrapHandlerException(), "{LogMessage}", mediaOpenedHandlerFailure);
+		}
+	}
+
+	void StartPositionUpdates()
+	{
+		if (isDisposed || positionUpdate is not null)
+		{
+			return;
+		}
+
+		positionUpdateHandler ??= new(global::Android.OS.Looper.MainLooper ?? throw new InvalidOperationException($"{nameof(global::Android.OS.Looper.MainLooper)} cannot be null"));
+		positionUpdate = new(UpdatePositionWhilePlaying);
+		positionUpdateHandler.PostDelayed(positionUpdate, positionUpdateIntervalMilliseconds);
+	}
+
+	void StopPositionUpdates()
+	{
+		if (positionUpdate is null)
+		{
+			return;
+		}
+
+		positionUpdateHandler?.RemoveCallbacks(positionUpdate);
+		positionUpdate.Dispose();
+		positionUpdate = null;
+	}
+
+	void UpdatePositionWhilePlaying()
+	{
+		PlatformUpdatePosition();
+
+		// A PositionChanged handler can pause or stop the media, or disconnect the handler, which stops the updates
+		if (positionUpdate is Java.Lang.Runnable update && positionUpdateHandler is global::Android.OS.Handler handler)
+		{
+			handler.PostDelayed(update, positionUpdateIntervalMilliseconds);
 		}
 	}
 
