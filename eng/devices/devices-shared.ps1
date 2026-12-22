@@ -1999,6 +1999,15 @@ $script:AndroidCameraWedgeDetectors = @('is still inside CameraDeviceImpl.close'
 $script:AndroidCameraFinalizerPattern = '^\S+ \S+\s+(\d+)\s+\d+ E AndroidRuntime: java\.util\.concurrent\.TimeoutException: android\.hardware\.camera2\.impl\.CameraCaptureSessionImpl\.finalize\(\) timed out'
 $script:AndroidBufferQueueDeadlockFrames = @('(android::BufferQueueConsumer::disconnect()', '(android::BufferQueue::ProxyConsumerListener::onFrameDequeued(', '(android::BufferQueueProducer::dequeueBuffer(')
 
+# Android 13's System UI can deadlock while it resizes the menu of a picture-in-picture window that opened with the system bars hidden:
+# BLASTBufferQueue::onFrameAvailable waits without a timeout for a buffer that the stuck System UI would have to free. Picture-in-picture
+# may then not start until Android ends System UI, one to two minutes later. The app's code has no part in it.
+$script:AndroidSystemUiDeadlockPattern = '^(\S+ \S+)\s+(\d+)\s+\d+ D BLASTBufferQueue: \[VRI\[PipMenuView\]#\d+\].* waiting until no queued buffers'
+$script:AndroidSystemUiKilledPattern = '^(\S+ \S+)\s+(\d+)\s+\d+ E AndroidRuntime: Process: com\.android\.systemui, PID: \d+'
+$script:AndroidSystemUiDeadlockFrames = @('(android::BLASTBufferQueue::onFrameAvailable(')
+# A test that began during the deadlock waits up to 30 s for picture-in-picture and up to 30 s more in its cleanup
+$script:AndroidSystemUiRecoverySeconds = 60
+
 function Read-AndroidLogcatMarkers {
     # One streaming pass; the logcat of a long run has about 250,000 lines.
     param([string]$Path, [string]$PackageName, [datetime]$DeadlineUtc)
@@ -2010,6 +2019,7 @@ function Read-AndroidLogcatMarkers {
         LineCount       = 0
         RunnerStartLine = 0
         FailedTests     = New-Object System.Collections.Generic.List[string]
+        FailedTestTimes = New-Object System.Collections.Generic.List[string]
         Signals         = New-Object System.Collections.Generic.List[object]
         DebugHeaders    = New-Object System.Collections.Generic.List[object]
         FrameLines      = New-Object System.Collections.Generic.List[int]
@@ -2019,6 +2029,10 @@ function Read-AndroidLogcatMarkers {
         WatchdogLine    = 0
         FinalizerLine   = 0
         FinalizerPid    = ''
+        SystemUiHungAt  = ''
+        SystemUiPid     = ''
+        SystemUiEndedAt = ''
+        SystemUiEndLine = 0
     }
 
     if ([datetime]::UtcNow -ge $DeadlineUtc) {
@@ -2041,6 +2055,7 @@ function Read-AndroidLogcatMarkers {
                 $failed = [regex]::Match($line, $script:AndroidFailedTestPattern, [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
                 if ($failed.Success) {
                     $markers.FailedTests.Add($failed.Groups[2].Value)
+                    $markers.FailedTestTimes.Add($failed.Groups[1].Value)
                 }
             }
         }
@@ -2091,6 +2106,20 @@ function Read-AndroidLogcatMarkers {
                 $markers.FinalizerPid = $finalizer.Groups[1].Value
             }
         }
+        elseif ($markers.SystemUiEndLine -eq 0 -and $line.IndexOf('PipMenuView', $ordinal) -ge 0) {
+            $deadlock = [regex]::Match($line, $script:AndroidSystemUiDeadlockPattern, [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+            if ($deadlock.Success) {
+                $markers.SystemUiHungAt = $deadlock.Groups[1].Value
+                $markers.SystemUiPid = $deadlock.Groups[2].Value
+            }
+        }
+        elseif ($markers.SystemUiEndLine -eq 0 -and $line.IndexOf('Process: com.android.systemui', $ordinal) -ge 0) {
+            $killed = [regex]::Match($line, $script:AndroidSystemUiKilledPattern, [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+            if ($killed.Success -and $killed.Groups[2].Value -ceq $markers.SystemUiPid) {
+                $markers.SystemUiEndedAt = $killed.Groups[1].Value
+                $markers.SystemUiEndLine = $number
+            }
+        }
     }
 
     $markers.LineCount = $number
@@ -2111,6 +2140,31 @@ function Get-AndroidCrashBlocker {
 
     if (($Verdict.Failed + $Verdict.Errors) -gt 0) {
         return "the results file reports $($Verdict.Failed + $Verdict.Errors) failed test(s)"
+    }
+
+    return ''
+}
+
+function Get-AndroidSystemUiDeadlockBlocker {
+    # The failed tests don't name the deadlock, so it explains only those that ended while System UI was stuck or restarting.
+    param($Markers, $Verdict)
+
+    $failedCount = $Verdict.Failed + $Verdict.Errors
+    if ($Markers.FailedTests.Count -ne $failedCount) {
+        return "the results report $failedCount failed test(s), but the logcat lists $($Markers.FailedTests.Count)"
+    }
+
+    $readTime = { param([string]$Time) [datetime]::ParseExact($Time, 'MM-dd HH:mm:ss.fff', [System.Globalization.CultureInfo]::InvariantCulture) }
+    $deadlockStart = & $readTime $Markers.SystemUiHungAt
+    $recoveryEnd = (& $readTime $Markers.SystemUiEndedAt).AddSeconds($script:AndroidSystemUiRecoverySeconds)
+    $others = @(for ($index = 0; $index -lt $failedCount; $index++) {
+            $failedAt = & $readTime $Markers.FailedTestTimes[$index]
+            if ($failedAt -lt $deadlockStart -or $failedAt -gt $recoveryEnd) {
+                $Markers.FailedTests[$index]
+            }
+        })
+    if ($others.Count -gt 0) {
+        return "$($others.Count) test(s) failed before or after the deadlock and are not explained by it (first: $(@($others | Select-Object -First 5) -join ', '))"
     }
 
     return ''
@@ -2268,10 +2322,9 @@ function Get-AndroidCameraWedgeDetail {
 
 function Find-AndroidBufferQueueDeadlock {
     # The process id keeps a trace that an earlier run left on the device from explaining this crash.
-    param([string]$Directory, [string]$ProcessId, [datetime]$DeadlineUtc)
+    param([string]$Directory, [string]$ProcessId, [string[]]$Frames, [datetime]$DeadlineUtc)
 
     $ordinal = [System.StringComparison]::Ordinal
-    $frames = $script:AndroidBufferQueueDeadlockFrames
     foreach ($trace in @(Get-ChildItem -LiteralPath $Directory -File -ErrorAction SilentlyContinue)) {
         $number = 0
         $matchedFrames = 0
@@ -2288,9 +2341,9 @@ function Find-AndroidBufferQueueDeadlock {
             elseif ($line.StartsWith('"', $ordinal)) {
                 $matchedFrames = 0
             }
-            elseif ($isCrashedProcess -and $line.IndexOf($frames[$matchedFrames], $ordinal) -ge 0) {
+            elseif ($isCrashedProcess -and $line.IndexOf($Frames[$matchedFrames], $ordinal) -ge 0) {
                 $matchedFrames++
-                if ($matchedFrames -eq $frames.Count) {
+                if ($matchedFrames -eq $Frames.Count) {
                     return "$($trace.Name) line $number"
                 }
             }
@@ -2345,7 +2398,7 @@ function Get-AndroidPlatformCrash {
                 return $null
             }
 
-            $deadlock = Find-AndroidBufferQueueDeadlock -Directory (Join-Path (Join-Path $Directory 'device-evidence') 'anr') -ProcessId $markers.FinalizerPid -DeadlineUtc $deadline
+            $deadlock = Find-AndroidBufferQueueDeadlock -Directory (Join-Path (Join-Path $Directory 'device-evidence') 'anr') -ProcessId $markers.FinalizerPid -Frames $script:AndroidBufferQueueDeadlockFrames -DeadlineUtc $deadline
             if (-not $deadlock) {
                 return $null
             }
@@ -2354,6 +2407,19 @@ function Get-AndroidPlatformCrash {
                 -Title 'Android 12/13 emulator camera wedge (deadlock in BufferQueueProducer::dequeueBuffer; the image lacks AOSP 266f31ae0799)' `
                 -Blocker (Get-AndroidCrashBlocker -Markers $markers -Verdict $Verdict) `
                 -Evidence @("$($logcat[0].Name) line $($markers.FinalizerLine)", "device-evidence/anr/$deadlock")
+        }
+
+        if ($ApiLevel -eq 33 -and $exitCode -eq 1 -and $logcat.Count -gt 0) {
+            $markers = Read-AndroidLogcatMarkers -Path $logcat[0].FullName -PackageName $PackageName -DeadlineUtc $deadline
+            if ($markers.SystemUiEndLine -gt 0) {
+                $deadlock = Find-AndroidBufferQueueDeadlock -Directory (Join-Path (Join-Path $Directory 'device-evidence') 'anr') -ProcessId $markers.SystemUiPid -Frames $script:AndroidSystemUiDeadlockFrames -DeadlineUtc $deadline
+                if ($deadlock) {
+                    return New-AndroidPlatformCrash -Id 'systemui-pip-deadlock-api33' `
+                        -Title 'Android 13 System UI deadlock in BLASTBufferQueue::onFrameAvailable while it resized the picture-in-picture menu' `
+                        -Blocker (Get-AndroidSystemUiDeadlockBlocker -Markers $markers -Verdict $Verdict) `
+                        -Evidence @("$($logcat[0].Name) line $($markers.SystemUiEndLine)", "device-evidence/anr/$deadlock")
+                }
+            }
         }
 
         if (($ApiLevel -eq 32 -or $ApiLevel -eq 33) -and $exitCode -eq 1) {
