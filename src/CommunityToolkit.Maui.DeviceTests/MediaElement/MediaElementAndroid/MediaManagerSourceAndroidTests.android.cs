@@ -383,6 +383,7 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task ClearingTheSourceEmptiesThePlayerAndResetsDurationAndState()
 	{
+		// Arrange
 		SetupProbeBuilder();
 		var mediaElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(toneAsset));
 		using var recorder = new MediaElementRecorder(mediaElement);
@@ -392,12 +393,136 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 			var player = GetPlayer(mediaElement);
 			Assert.Equal(1, player.MediaItemCount);
+			await mediaElement.SeekTo(TimeSpan.FromSeconds(1));
 
+			// Act
 			mediaElement.Source = null;
 
+			// Assert
 			Assert.Equal(0, player.MediaItemCount);
 			Assert.Equal(TimeSpan.Zero, mediaElement.Duration);
+			Assert.Equal(TimeSpan.Zero, mediaElement.Position);
 			Assert.Equal(MediaElementState.None, mediaElement.CurrentState);
+		});
+	}
+
+	[Fact]
+	public async Task SourceAfterPlayWithoutASourceWaitsForPlay()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(toneAsset));
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			await WaitUntilLoadedAsync(mediaElement, recorder);
+			mediaElement.Source = null;
+
+			// Act
+			mediaElement.Play();
+			mediaElement.Source = MediaSource.FromResource(toneAsset);
+
+			// Assert
+			await WaitForStateAsync(mediaElement, MediaElementState.Paused);
+			Assert.False(GetPlayer(mediaElement).PlayWhenReady);
+
+			// Act
+			mediaElement.Play();
+
+			// Assert
+			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
+			Assert.Empty(recorder.FailureMessages);
+		});
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task SourceThatReplacesPlayingMediaStartsOnlyWithShouldAutoPlay(bool shouldAutoPlay)
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element =>
+		{
+			element.ShouldAutoPlay = shouldAutoPlay;
+			element.Source = MediaSource.FromResource(toneAsset);
+		});
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			await WaitUntilLoadedAsync(mediaElement, recorder);
+			mediaElement.Play();
+			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
+
+			// Act
+			mediaElement.Source = MediaSource.FromResource(toneAsset);
+
+			// Assert
+			await WaitUntilAsync(() => recorder.OpenedCount is 2, "The new source never opened.");
+			Assert.Equal(shouldAutoPlay, GetPlayer(mediaElement).PlayWhenReady);
+			Assert.Empty(recorder.FailureMessages);
+		});
+	}
+
+	[Fact]
+	public async Task PlayRightAfterASourceReplacesPlayingMediaStartsIt()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(toneAsset));
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			await WaitUntilLoadedAsync(mediaElement, recorder);
+			mediaElement.Play();
+			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
+
+			// Act
+			mediaElement.Source = MediaSource.FromResource(toneAsset);
+			mediaElement.Play();
+
+			// Assert
+			await WaitUntilAsync(() => recorder.OpenedCount is 2, "The new source never opened.");
+			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
+			Assert.Empty(recorder.FailureMessages);
+		});
+	}
+
+	// The manager ignores the position of an emptied player, so only its own reset takes the position back to the start, also when Media3 holds back
+	// the callbacks of a change that a listener callback makes.
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ClearingTheSourceFromAMediaEndedHandlerResetsDurationAndPosition(bool isClearedByASourceWithoutData)
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(shortToneAsset));
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			await WaitUntilLoadedAsync(mediaElement, recorder);
+			await mediaElement.SeekTo(TimeSpan.FromSeconds(0.4));
+			var positionWhenEndedSource = new TaskCompletionSource<TimeSpan>(TaskCreationOptions.RunContinuationsAsynchronously);
+			mediaElement.MediaEnded += (_, _) =>
+			{
+				var positionWhenEnded = mediaElement.Position;
+				mediaElement.Source = isClearedByASourceWithoutData ? new UriMediaSource() : null;
+				positionWhenEndedSource.TrySetResult(positionWhenEnded);
+			};
+
+			// Act
+			mediaElement.Play();
+			var positionWhenEnded = await positionWhenEndedSource.Task.WaitAsync(TimeSpan.FromMilliseconds(waitTimeout));
+
+			// Assert
+			Assert.True(positionWhenEnded > TimeSpan.Zero, "Precondition: the media ended at position zero.");
+			Assert.Equal(TimeSpan.Zero, mediaElement.Duration);
+			Assert.Equal(TimeSpan.Zero, mediaElement.Position);
 		});
 	}
 
@@ -519,6 +644,7 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 	[InlineData(EmptySourceKind.StreamWithoutStream)]
 	public async Task SourceWithoutDataAfterAValidSourceEmptiesThePlayer(EmptySourceKind kind)
 	{
+		// Arrange
 		SetupProbeBuilder();
 		var mediaElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(toneAsset));
 		using var recorder = new MediaElementRecorder(mediaElement);
@@ -527,12 +653,16 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 		{
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 			var player = GetPlayer(mediaElement);
+			await mediaElement.SeekTo(TimeSpan.FromSeconds(1));
 
+			// Act
 			mediaElement.Source = CreateEmptySource(kind);
 
+			// Assert
 			Assert.Equal(0, player.MediaItemCount);
 			Assert.Equal(PlayerConsts.StateIdle, player.PlaybackState);
 			Assert.Equal(TimeSpan.Zero, mediaElement.Duration);
+			Assert.Equal(TimeSpan.Zero, mediaElement.Position);
 			Assert.Equal(MediaElementState.None, mediaElement.CurrentState);
 			Assert.Equal(0, recorder.EndedCount);
 			Assert.Empty(recorder.FailureMessages);

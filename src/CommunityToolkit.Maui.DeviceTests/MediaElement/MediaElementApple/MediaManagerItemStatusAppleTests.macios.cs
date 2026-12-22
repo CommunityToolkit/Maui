@@ -224,6 +224,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			await WithFakePlayerAsync(manager, fake, async () =>
 			{
 				var item = new AppleFakeAVPlayerItem(VideoAsset()) { StatusOverride = AVPlayerItemStatus.ReadyToPlay };
+				manager.NativePlayerItem = item;
 
 				await manager.RunItemStatusHandler(item, CancellationToken.None);
 
@@ -258,6 +259,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			await WithFakePlayerAsync(manager, fake, async () =>
 			{
 				var item = new AppleFakeAVPlayerItem(VideoAsset()) { StatusOverride = AVPlayerItemStatus.ReadyToPlay };
+				manager.NativePlayerItem = item;
 
 				await manager.RunItemStatusHandler(item, CancellationToken.None);
 
@@ -481,6 +483,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			await WithFakePlayerAsync(manager, fake, async () =>
 			{
 				var item = new AppleFakeAVPlayerItem(AVAsset.FromUrl(NSUrl.FromFilename(BundlePath("trackless", "mp4")))) { StatusOverride = AVPlayerItemStatus.ReadyToPlay };
+				manager.NativePlayerItem = item;
 
 				await manager.RunItemStatusHandler(item, CancellationToken.None);
 

@@ -60,7 +60,7 @@ static class CallbackMethodResolver
 			}
 		}
 
-		// A generator never sees another generator's output, which may still declare a missing callback, add a static or matching overload, or implement a partial one; 17.0.0 emitted such names and they worked.
+		// A generator never sees another generator's output, which may still declare a missing callback, add a static or matching overload, implement a partial one, or add the base class that a callback needs; 17.0.0 emitted such callbacks and they worked.
 		// The analyzer sees that output and reports only what is still wrong. Every other problem is fixed only in the user's code, so the declaration is skipped instead of breaking the generated file.
 		return new CallbackResolution(expressions.ToImmutable(), diagnostics.ToImmutable(), canBeGenerated);
 	}
@@ -134,7 +134,7 @@ static class CallbackMethodResolver
 				return ResolvePassThroughExpression(semanticModel, argumentSyntax, lookupPosition, name, parsedName, needsExpressions, keywordConversion.MethodSymbol, argumentLocation, argumentDisplayName, declaringTypeName, callbackKind.SignatureText, fileLocalHost, cancellationToken);
 			}
 
-			var canAnotherGeneratorFix = isIdentifier || IsMemberName(parsedName);
+			var canAnotherGeneratorFix = isIdentifier || IsMemberName(parsedName) || CanGeneratedBaseClassFixCallback(semanticModel, argumentSyntax, parsedName, candidateSymbols, delegateType, cancellationToken);
 			var inaccessibleCallbacks = FindInaccessibleCallbacks(semanticModel, lookupPosition, parsedName);
 			if (!inaccessibleCallbacks.IsEmpty)
 			{
@@ -178,7 +178,7 @@ static class CallbackMethodResolver
 
 			if (!conversion.Exists)
 			{
-				return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch, argumentLocation, argumentDisplayName, name, callbackKind.DelegateTypeName, callbackKind.SignatureText).AddDeclarationLocationOf(GetSingleSymbol(candidateSymbols)), CanAnotherGeneratorAddMethod(receivingType, name, cancellationToken));
+				return new(expression, DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodSignatureMismatch, argumentLocation, argumentDisplayName, name, callbackKind.DelegateTypeName, callbackKind.SignatureText).AddDeclarationLocationOf(GetSingleSymbol(candidateSymbols)), CanAnotherGeneratorAddMethod(receivingType, name, cancellationToken) || CanGeneratedBaseClassFixCallback(semanticModel, argumentSyntax, parsedName, candidateSymbols, delegateType, cancellationToken));
 			}
 
 			return CallbackStep.From(expression, CheckConvertedMethod(conversion.MethodSymbol, receivingType, argumentLocation, argumentDisplayName, name, declaringTypeName, fileLocalHost: null, cancellationToken));
@@ -301,7 +301,7 @@ static class CallbackMethodResolver
 			var unresolvedDiagnostic = inaccessibleCallbacks.IsEmpty
 				? DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName, callbackKind.SignatureText)
 				: DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackIsInaccessible, argumentLocation, argumentDisplayName, name, declaringTypeName, callbackKind.SignatureText).AddDeclarationLocationOf(GetSingleSymbol(inaccessibleCallbacks));
-			return new(name, unresolvedDiagnostic, canAnotherGeneratorFix);
+			return new(name, unresolvedDiagnostic, canAnotherGeneratorFix || CanGeneratedBaseClassFixCallback(semanticModel, argumentSyntax, parsedExpression, inaccessibleCallbacks, delegateType, cancellationToken));
 		}
 
 		var instanceMethod = parsedExpression is MemberAccessExpressionSyntax memberAccess && BindsToType(semanticModel, lookupPosition, memberAccess.Expression)
@@ -354,6 +354,20 @@ static class CallbackMethodResolver
 		receivingType is not null
 		&& GeneratedTypeNames.CanOtherCodeAddMembers(receivingType, cancellationToken)
 		&& receivingType.GetMembers(methodName).All(static member => member is IMethodSymbol);
+
+	// Until another generator adds the base class of the host, a protected callback of that base class is inaccessible, and a lambda that casts to the host does not compile.
+	static bool CanGeneratedBaseClassFixCallback(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, ExpressionSyntax parsedExpression, ImmutableArray<ISymbol> callbacks, INamedTypeSymbol? delegateType, CancellationToken cancellationToken)
+	{
+		var canDependOnBaseClass = parsedExpression is LambdaExpressionSyntax
+			|| (delegateType is not null && callbacks.OfType<IMethodSymbol>().Any(method => IsProtectedStaticMethod(method) && HasShapeOfDelegate(semanticModel.Compilation, method, delegateType)));
+
+		return canDependOnBaseClass
+			&& GetHostType(semanticModel, argumentSyntax, cancellationToken) is INamedTypeSymbol hostType
+			&& BindablePropertyRules.CanAnotherGeneratorAddBaseClass(hostType, cancellationToken);
+	}
+
+	static bool IsProtectedStaticMethod(IMethodSymbol method) =>
+		method is { IsStatic: true, DeclaredAccessibility: Accessibility.Protected or Accessibility.ProtectedOrInternal or Accessibility.ProtectedAndInternal };
 
 	// A receiver that does not bind may itself come from another generator; one that binds is a namespace (which holds no methods), a type, or a value of some type.
 	static bool CanAnotherGeneratorAddMethodToReceiver(SemanticModel semanticModel, int lookupPosition, ExpressionSyntax parsedExpression, CancellationToken cancellationToken)

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:CommunityToolkit.Maui.UnitTests.Primitives.BindablePropertyGenerators.CodeBehindWithoutBaseClass"
+             x:Class="CommunityToolkit.Maui.UnitTests.Primitives.BindablePropertyGenerators.CodeBehindWithoutBaseClass.CodeBehindWithoutBaseClassPage">
+    <VerticalStackLayout>
+        <local:CodeBehindWithoutBaseClassCard x:Name="LiteralCard" x:FieldModifier="public" Caption="literal" />
+        <local:CodeBehindWithoutBaseClassCard x:Name="BindingCard" x:FieldModifier="public" x:DataType="Label" Caption="{Binding Text}" />
+        <local:CodeBehindWithoutBaseClassDerivedCard x:Name="DerivedCard" x:FieldModifier="public" Caption="derived" Level="4" />
+    </VerticalStackLayout>
+</ContentPage>
