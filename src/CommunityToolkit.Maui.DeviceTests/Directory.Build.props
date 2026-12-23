@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- CtmDeviceTestsTrimming=full|nativeaot builds this app fully trimmed or with NativeAOT (eng/devices/README.md). A global PublishAot or
      TrimMode would reach every referenced project (PublishAot breaks the netstandard2.0 source generators), and the Apple SDK props read
-     PublishAot and _IsPublishing before the project file, hence a props file. -->
+     PublishAot and _IsPublishing before the project file, hence a props file. CtmDeviceTestsMaterial3=true builds this Android app with
+     UseMaterial3 (eng/devices/README.md, "Material 3 run"). -->
 <Project>
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
 
@@ -59,5 +60,24 @@
            Text="CtmDeviceTestsTrimming=full: a global BuiltInComInteropSupport='$(BuiltInComInteropSupport)' would turn built-in COM off and skip the offline speech-to-text tests." />
     <!-- Proves to .github/scripts/check-trimmed-device-test-app.sh that this guard ran; Android's default Release build also leaves a linked/ folder. -->
     <WriteLinesToFile File="$(IntermediateOutputPath)ctm-device-tests-trimming.txt" Lines="$(CtmDeviceTestsTrimming)" Overwrite="true" />
+  </Target>
+
+  <!-- UseMaterial3 only sets MAUI's IsMaterial3Enabled runtime switch (Microsoft.Maui.Controls.targets), so the app stamps what it was built
+       for, and the Material 3 infrastructure test compares the stamp with the switch it runs with. -->
+  <PropertyGroup Condition="'$(CtmDeviceTestsMaterial3)' == 'true'">
+    <UseMaterial3>true</UseMaterial3>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(CtmDeviceTestsMaterial3)' == 'true'">
+    <AssemblyMetadata Include="CtmDeviceTestsMaterial3" Value="true" />
+  </ItemGroup>
+
+  <!-- A leg that asked for Material 3 but built the default handlers would pass every test and prove nothing. -->
+  <Target Name="_CtmDeviceTestsCheckMaterial3" BeforeTargets="CoreCompile" Condition="'$(CtmDeviceTestsMaterial3)' != '' and '$(CtmDeviceTestsMaterial3)' != 'false'">
+    <!-- MSBuild's == and != read yes and on as true, so the value is compared as a string. -->
+    <Error Condition="!$([System.String]::Equals('$(CtmDeviceTestsMaterial3)', 'true', System.StringComparison.Ordinal))" Text="CtmDeviceTestsMaterial3='$(CtmDeviceTestsMaterial3)' is not true or false." />
+    <Error Condition="'$(_CtmDeviceTestsPlatform)' != 'android'" Text="CtmDeviceTestsMaterial3=true: Material 3 handlers exist only on Android, not on $(TargetFramework)." />
+    <Error Condition="'$(UseMaterial3)' != 'true'" Text="CtmDeviceTestsMaterial3=true: $(TargetFramework) would build with UseMaterial3='$(UseMaterial3)'. A global UseMaterial3 overrides this app's." />
+    <!-- Proves to .github/scripts/check-material3-device-test-app.sh that this guard ran. -->
+    <WriteLinesToFile File="$(IntermediateOutputPath)ctm-device-tests-material3.txt" Lines="true" Overwrite="true" />
   </Target>
 </Project>

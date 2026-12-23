@@ -6,6 +6,7 @@ using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Extensions;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
+using AEditText = Android.Widget.EditText;
 using AView = Android.Views.View;
 using MColor = Microsoft.Maui.Graphics.Color;
 using Trace = System.Diagnostics.Trace;
@@ -53,21 +54,23 @@ public partial class TouchBehavior
 
 		base.OnAttachedTo(bindable, platformView);
 
+		var touchedView = GetTouchedView(platformView);
+
 		// The attach makes the view clickable (also through the click listener): the detach gives the view these values back. Another
 		// TouchBehavior of the element that is attached already made the view clickable: it read the view's own values.
 		var otherAttachedBehavior = GetOtherAttachedTouchBehavior(bindable, this);
-		wasClickable = otherAttachedBehavior?.wasClickable ?? platformView.Clickable;
-		wasLongClickable = otherAttachedBehavior?.wasLongClickable ?? platformView.LongClickable;
+		wasClickable = otherAttachedBehavior?.wasClickable ?? touchedView.Clickable;
+		wasLongClickable = otherAttachedBehavior?.wasLongClickable ?? touchedView.LongClickable;
 
 		Element = bindable;
-		view = platformView;
+		view = touchedView;
 
-		platformView.Touch += OnTouch;
-		AddButtonTouchHandler(bindable, platformView);
-		platformView.GenericMotion += OnGenericMotion;
-		platformView.KeyPress += OnKeyPressed;
+		touchedView.Touch += OnTouch;
+		AddButtonTouchHandler(bindable, touchedView);
+		touchedView.GenericMotion += OnGenericMotion;
+		touchedView.KeyPress += OnKeyPressed;
 		SetElementClickedHandler(bindable, true);
-		accessibilityManager = platformView.Context?.GetSystemService(Context.AccessibilityService) as AccessibilityManager;
+		accessibilityManager = touchedView.Context?.GetSystemService(Context.AccessibilityService) as AccessibilityManager;
 
 		if (accessibilityManager is not null)
 		{
@@ -79,8 +82,8 @@ public partial class TouchBehavior
 		// Once the accessibility manager is known: the click listener depends on touch exploration
 		UpdateClickHandler();
 
-		platformView.Clickable = true;
-		platformView.LongClickable = true;
+		touchedView.Clickable = true;
+		touchedView.LongClickable = true;
 	}
 
 	/// <summary>
@@ -99,12 +102,14 @@ public partial class TouchBehavior
 		Element = null;
 		base.OnDetachedFrom(bindable, platformView);
 
-		view = platformView;
 		SetElementClickedHandler(bindable, false);
 
 		try
 		{
 			RemoveAccessibilityListener();
+
+			// Only PlatformDispose drops the view the attach hooked; reading a layout's EditText is a JNI call that fails on a disposed wrapper.
+			view ??= GetTouchedView(platformView);
 
 			if (view is not null)
 			{
@@ -129,6 +134,15 @@ public partial class TouchBehavior
 
 		isHoverSupported = false;
 	}
+
+	// The EditText of MAUI's Material 3 Entry, SearchBar and Picker takes the touches (a ViewGroup's own touch listener hears only those no child
+	// took), and the attach makes a DatePicker's or TimePicker's read-only field clickable. Another layout's field may own its touch listener.
+	static AView GetTouchedView(AView platformView) => platformView switch
+	{
+		MauiMaterialTextInputLayout { EditText: AEditText editText } => editText,
+		MauiMaterialSearchBarTextInputLayout { EditText: AEditText editText } => editText,
+		_ => platformView
+	};
 
 	// A Button keeps the press and release handling that the attach gave it (AddButtonTouchHandler)
 	void RemoveListeners(AView platformView)

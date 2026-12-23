@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -35,6 +36,9 @@ static class WinMediaAssets
 
 	public const string SegmentRelativePath = "mediaplayer/segment.ts";
 
+	/// <summary>A 3 s tone, shared with the Android tests.</summary>
+	public const string ToneRelativePath = "exoplayer/tone.wav";
+
 	public const int VideoWidth = 128;
 	public const int VideoHeight = 96;
 
@@ -45,6 +49,8 @@ static class WinMediaAssets
 	public static string CorruptPath => FullPath(CorruptRelativePath);
 
 	public static string ArtworkPath => FullPath(ArtworkRelativePath);
+
+	public static string TonePath => FullPath(ToneRelativePath);
 
 	public static Uri VideoUri => new(VideoPath);
 
@@ -163,11 +169,14 @@ static class WinMediaSeeks
 }
 
 /// <summary>
-/// MauiMediaElement toggles the window that hosts the element and falls back to GetForegroundWindow when it cannot resolve that window, so the
-/// full-screen tests bring their own window to the front first (Windows may refuse; the tests then skip visibly).
+/// MauiMediaElement toggles the window that hosts the element, whichever window is in front. A test that checks this puts another window in
+/// front first (Windows may refuse; the test then skips visibly).
 /// </summary>
 static class WinMediaWindowing
 {
+	[DllImport("user32.dll")]
+	static extern IntPtr GetForegroundWindow();
+
 	[DllImport("user32.dll")]
 	[return: MarshalAs(UnmanagedType.Bool)]
 	static extern bool SetForegroundWindow(IntPtr hWnd);
@@ -184,12 +193,14 @@ static class WinMediaWindowing
 
 	public static IntPtr GetHandle(Microsoft.UI.Xaml.Window window) => WinRT.Interop.WindowNative.GetWindowHandle(window);
 
+	static IntPtr? FindForegroundWindow() => GetForegroundWindow() is var handle && handle != IntPtr.Zero ? handle : null;
+
 	/// <summary>Call it on the thread of the window.</summary>
 	public static async Task<bool> TryBringToForegroundAsync(IntPtr handle)
 	{
 		for (var attempt = 0; attempt < 20; attempt++)
 		{
-			var foreground = Maui.Core.Views.MauiMediaElement.TryGetForegroundWindow();
+			var foreground = FindForegroundWindow();
 			if (foreground == handle)
 			{
 				return true;
@@ -216,12 +227,12 @@ static class WinMediaWindowing
 			await Task.Delay(100);
 		}
 
-		return Maui.Core.Views.MauiMediaElement.TryGetForegroundWindow() == handle;
+		return FindForegroundWindow() == handle;
 	}
 
 	public static string DescribeForegroundWindow()
 	{
-		if (Maui.Core.Views.MauiMediaElement.TryGetForegroundWindow() is not IntPtr foreground)
+		if (FindForegroundWindow() is not IntPtr foreground)
 		{
 			return "there is no foreground window";
 		}
@@ -246,50 +257,146 @@ static class WinMediaWindowing
 /// </summary>
 static class WinMediaMediaSessions
 {
+	const int roundMilliseconds = 2500;
+	const int sessionReadTimeoutMilliseconds = 2000;
+
 	/// <summary>
 	/// The system media session service runs out of process: an answer that never comes must end the test (or the lookup), not hang the whole run.
 	/// </summary>
 	public static Task<T> Bounded<T>(Windows.Foundation.IAsyncOperation<T> operation, int timeoutMilliseconds = 15000) =>
 		operation.AsTask().WaitAsync(TimeSpan.FromMilliseconds(timeoutMilliseconds));
 
-	public static async Task<GlobalSystemMediaTransportControlsSession?> FindAsync(string title, int timeoutMilliseconds = 15000)
+	// A lookup cannot tell a session that the service never showed from one that its session manager missed (CTM#3519), so each round asks for a
+	// new manager and, when the caller passes publishAgain, publishes the session again first.
+	public static async Task<GlobalSystemMediaTransportControlsSession?> FindAsync(string title, int timeoutMilliseconds = 15000, Func<Task>? publishAgain = null)
+	{
+		var stopwatch = Stopwatch.StartNew();
+		for (var round = 0; stopwatch.ElapsedMilliseconds < timeoutMilliseconds; round++)
+		{
+			if (round > 0 && publishAgain is not null)
+			{
+				await publishAgain();
+			}
+
+			var roundEndMilliseconds = Math.Min(stopwatch.ElapsedMilliseconds + roundMilliseconds, timeoutMilliseconds);
+			var manager = await RequestManagerAsync((int)Math.Max(1, timeoutMilliseconds - stopwatch.ElapsedMilliseconds));
+			if (manager is null)
+			{
+				await Task.Delay(250);
+				continue;
+			}
+
+			do
+			{
+				if (await FindInAsync(manager, title) is GlobalSystemMediaTransportControlsSession session)
+				{
+					if (round > 0)
+					{
+						// A session found only in a later round is the platform miss of CTM#3519: logged so that CI shows how often it still happens.
+						Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[WinMediaMediaSessions] Found the session titled {title} in round {round + 1}, after {stopwatch.ElapsedMilliseconds} ms."));
+					}
+
+					return session;
+				}
+
+				await Task.Delay(100);
+			}
+			while (stopwatch.ElapsedMilliseconds < roundEndMilliseconds);
+		}
+
+		return null;
+	}
+
+	// For a failure message: what a new session manager lists now, so that a missing session, a session with another title and a service that does
+	// not answer can be told apart.
+	public static async Task<string> DescribeSessionsAsync()
 	{
 		GlobalSystemMediaTransportControlsSessionManager manager;
 		try
 		{
-			manager = await Bounded(GlobalSystemMediaTransportControlsSessionManager.RequestAsync(), timeoutMilliseconds);
+			manager = await Bounded(GlobalSystemMediaTransportControlsSessionManager.RequestAsync(), 5000);
 		}
-		catch (Exception)
+		catch (Exception ex)
 		{
-			// The media session service is not part of this Windows installation or this session, or it did not answer in time.
+			return $"no session manager ({Describe(ex)})";
+		}
+
+		var descriptions = new List<string>();
+		foreach (var session in manager.GetSessions())
+		{
+			descriptions.Add(await DescribeAsync(session));
+		}
+
+		return descriptions.Count is 0 ? "no sessions" : string.Join("; ", descriptions);
+	}
+
+	static async Task<GlobalSystemMediaTransportControlsSessionManager?> RequestManagerAsync(int timeoutMilliseconds)
+	{
+		try
+		{
+			return await Bounded(GlobalSystemMediaTransportControlsSessionManager.RequestAsync(), timeoutMilliseconds);
+		}
+		catch (Exception ex)
+		{
+			Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[WinMediaMediaSessions] A session manager request failed: {Describe(ex)}."));
+
+			// The media session service is not part of this Windows installation or this session, it did not answer in time, or one request failed
+			// (a NullReferenceException with E_POINTER in a packaged CI run, CTM#3519): the next round asks again.
 			return null;
 		}
+	}
 
-		var stopwatch = Stopwatch.StartNew();
-		do
+	static async Task<GlobalSystemMediaTransportControlsSession?> FindInAsync(GlobalSystemMediaTransportControlsSessionManager manager, string title)
+	{
+		foreach (var session in manager.GetSessions())
 		{
-			foreach (var session in manager.GetSessions())
+			try
 			{
-				try
+				var properties = await Bounded(session.TryGetMediaPropertiesAsync(), sessionReadTimeoutMilliseconds);
+				if (properties.Title == title)
 				{
-					var properties = await Bounded(session.TryGetMediaPropertiesAsync(), 5000);
-					if (properties.Title == title)
-					{
-						return session;
-					}
-				}
-				catch (Exception)
-				{
-					// A session of another app that went away (or did not answer) while it was being read.
+					return session;
 				}
 			}
-
-			await Task.Delay(100);
+			catch (Exception)
+			{
+				// A session that went away (or did not answer) while it was being read.
+			}
 		}
-		while (stopwatch.ElapsedMilliseconds < timeoutMilliseconds);
 
 		return null;
 	}
+
+	static async Task<string> DescribeAsync(GlobalSystemMediaTransportControlsSession session)
+	{
+		var app = Read(() => session.SourceAppUserModelId);
+		string title;
+		try
+		{
+			title = $"title \"{(await Bounded(session.TryGetMediaPropertiesAsync(), sessionReadTimeoutMilliseconds)).Title}\"";
+		}
+		catch (Exception ex)
+		{
+			title = $"title unreadable ({Describe(ex)})";
+		}
+
+		var status = Read(() => session.GetPlaybackInfo().PlaybackStatus.ToString());
+		return $"{app}: {title}, {status}";
+
+		static string Read(Func<string> read)
+		{
+			try
+			{
+				return read();
+			}
+			catch (Exception ex)
+			{
+				return $"unreadable ({Describe(ex)})";
+			}
+		}
+	}
+
+	static string Describe(Exception ex) => $"{ex.GetType().Name}, HRESULT 0x{ex.HResult:X8}";
 }
 
 static class WinMediaAutomation
@@ -300,6 +407,63 @@ static class WinMediaAutomation
 		var invoker = (Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke);
 		invoker.Invoke();
 	}
+
+	// What UI Automation, and so Narrator, reads as the element's name
+	public static string GetName(Microsoft.UI.Xaml.UIElement element) =>
+		Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(element).GetName();
+
+	// WinUI's MediaTransportControls stores a ToolTip whose Content is the text; a text set from code stays a string
+	public static string? GetToolTipText(Microsoft.UI.Xaml.DependencyObject element) =>
+		Microsoft.UI.Xaml.Controls.ToolTipService.GetToolTip(element) switch
+		{
+			string text => text,
+			Microsoft.UI.Xaml.Controls.ToolTip { Content: string text } => text,
+			_ => null
+		};
+}
+
+/// <summary>
+/// Changes the preferred UI language of one new thread only, so that Win32 string resources load in that language while the app keeps its own.
+/// </summary>
+static partial class WinMediaUILanguages
+{
+	const uint muiLanguageName = 0x8;
+
+	public static string LoadInLanguage(string languageName, Func<string> loadText)
+	{
+		string? text = null;
+		Exception? failure = null;
+		var thread = new Thread(() =>
+		{
+			try
+			{
+				// A multi-string: the marshaller's terminator after this one ends the list
+				if (!SetThreadPreferredUILanguages(muiLanguageName, languageName + "\0", out _))
+				{
+					throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError());
+				}
+
+				text = loadText();
+			}
+			catch (Exception ex)
+			{
+				failure = ex;
+			}
+		});
+		thread.Start();
+		thread.Join();
+
+		if (failure is not null)
+		{
+			ExceptionDispatchInfo.Throw(failure);
+		}
+
+		return text ?? throw new InvalidOperationException($"Loading the text in {languageName} returned nothing.");
+	}
+
+	[LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	private static partial bool SetThreadPreferredUILanguages(uint flags, string languages, out uint languageCount);
 }
 
 /// <summary>
@@ -338,8 +502,9 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 	public bool IsDispatchRequired => isDispatchRequired ?? inner.IsDispatchRequired;
 
 	/// <summary>
-	/// Excludes the updates that the player's VolumeChanged and IsMutedChanged events queue (<see cref="PlayerEventDispatchCount"/>): the player
-	/// raises those events on a worker thread, also for a volume or mute that the manager wrote inline or applied when it connected, so they
+	/// Excludes the updates that the player's VolumeChanged and IsMutedChanged events and the position updates of its session's events queue
+	/// (<see cref="PlayerEventDispatchCount"/>): the player raises those events on a worker thread, also for a volume or mute that the manager
+	/// wrote inline or applied when it connected, and for seeks and state changes, so they
 	/// arrive at any time (one arrived between an inline volume write and the test's count in CI run 38106699644).
 	/// </summary>
 	public int DispatchCount => Volatile.Read(ref dispatchCount);
@@ -348,7 +513,8 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 
 	/// <summary>
 	/// Runs on the calling thread right before an action is queued, so a test can act at the moment the manager hands work to the UI thread
-	/// (for example, subscribe to the AdaptiveMediaSource the manager has just created, before the player can request anything from it).
+	/// (for example, subscribe to the AdaptiveMediaSource the manager has just created, before the player can request anything from it). Not run for
+	/// the updates that player events queue, which arrive at any time.
 	/// </summary>
 	public Action? BeforeDispatch { get; set; }
 
@@ -361,9 +527,9 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 		else
 		{
 			Interlocked.Increment(ref dispatchCount);
+			BeforeDispatch?.Invoke();
 		}
 
-		BeforeDispatch?.Invoke();
 		return inner.Dispatch(action);
 	}
 
@@ -372,11 +538,13 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 	public Microsoft.Maui.Dispatching.IDispatcherTimer CreateTimer() => inner.CreateTimer();
 
 	// The compiler names a lambda after the method that contains it (<OnMediaElementVolumeChanged>b__…), and MediaManager's handlers of the
-	// player's VolumeChanged and IsMutedChanged events each queue one. MediaManagerPropertyWindowsTests.PlayerVolumeAndMuteEventsAreCountedApart
-	// fails if these names stop matching.
+	// player's VolumeChanged and IsMutedChanged events each queue one. The handlers of the session's events queue PlatformUpdatePosition
+	// itself. MediaManagerPropertyWindowsTests.PlayerVolumeAndMuteEventsAreCountedApart and
+	// MediaManagerPlaybackWindowsTests.SeekOnTheUiThreadMovesTheNativePositionWithoutDispatching fail if these names stop matching.
 	static bool IsPlayerEventUpdate(Action action) =>
 		action.Method.Name.Contains("OnMediaElementVolumeChanged", StringComparison.Ordinal)
-		|| action.Method.Name.Contains("OnMediaElementIsMutedChanged", StringComparison.Ordinal);
+		|| action.Method.Name.Contains("OnMediaElementIsMutedChanged", StringComparison.Ordinal)
+		|| action.Method.Name is "PlatformUpdatePosition";
 }
 
 /// <summary>
@@ -591,6 +759,11 @@ static class WinMediaReflection
 
 	public static object? Invoke(object target, string name, params object?[] arguments) =>
 		InvokeCore(target.GetType(), target, name, arguments);
+
+	// What MediaOpened runs once the media has opened (OnMediaElementMediaOpened), for the source update that is current. The manager uses the
+	// method itself, so a trimmed build keeps it.
+	public static ValueTask UpdateMetadataOfTheOpenedSource(object manager) =>
+		(ValueTask)Invoke(manager, "UpdateMetadataOfTheOpenedSource", GetField<int>(manager, "sourceUpdateVersion"))!;
 
 	public static object? InvokeStatic(Type type, string name, params object?[] arguments) =>
 		InvokeCore(type, null, name, arguments);

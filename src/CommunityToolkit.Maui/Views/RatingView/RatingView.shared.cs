@@ -113,10 +113,12 @@ public partial class RatingView : TemplatedView, IRatingView
 	public partial int MaximumRating { get; set; } = RatingViewDefaults.MaximumRating;
 
 	/// <summary>
-	/// Gets or sets the fill behavior to apply when the rating view is tapped.
+	/// Obsolete: use <see cref="FillOption"/> instead. Setting this property does not change how the rating is drawn.
 	/// </summary>
-	/// <remarks>Use this property to control how the rating view visually responds to user interaction. The
-	/// selected fill option determines the appearance of the rating elements when tapped.</remarks>
+	/// <remarks>
+	/// <see cref="FillOption"/> alone decides which element is filled.
+	/// <c>FillWhenTappedProperty</c> is obsolete too: use <c>FillOptionProperty</c>.
+	/// </remarks>
 	[Obsolete($"Use {nameof(FillOption)} instead")]
 	[BindableProperty(PropertyChangedMethodName = nameof(OnRatingColorChanged))]
 	public partial RatingViewFillOption FillWhenTapped { get; set; } = RatingViewDefaults.FillWhenTapped;

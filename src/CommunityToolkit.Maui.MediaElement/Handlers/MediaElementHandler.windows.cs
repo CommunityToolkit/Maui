@@ -30,10 +30,23 @@ public partial class MediaElementHandler : ViewHandler<MediaElement, MauiMediaEl
 	}
 
 	/// <inheritdoc/>
+	protected override void ConnectHandler(MauiMediaElement platformView)
+	{
+		platformView.FullScreenStateChanged += OnFullScreenStateChanged;
+		platformView.PictureInPictureClosed += OnPictureInPictureClosed;
+		base.ConnectHandler(platformView);
+		platformView.ConnectMediaElement(VirtualView);
+	}
+
+	/// <inheritdoc/>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="platformView"/> is <see langword="null"/>.</exception>
 	protected override void DisconnectHandler(MauiMediaElement platformView)
 	{
 		ArgumentNullException.ThrowIfNull(platformView);
+
+		platformView.FullScreenStateChanged -= OnFullScreenStateChanged;
+		platformView.PictureInPictureClosed -= OnPictureInPictureClosed;
+		platformView.DisconnectMediaElement();
 
 		Dispose();
 		UnloadPlatformView(platformView);
@@ -59,4 +72,11 @@ public partial class MediaElementHandler : ViewHandler<MediaElement, MauiMediaEl
 			mediaElement.Dispose();
 		}
 	}
+
+	void OnFullScreenStateChanged(object? sender, FullScreenStateChangedEventArgs e)
+	{
+		MediaManager?.ReportFullScreenState(e.NewState);
+	}
+
+	void OnPictureInPictureClosed(object? sender, EventArgs e) => MediaManager?.WithdrawPlayRequest();
 }

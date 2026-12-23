@@ -7,6 +7,7 @@ using Android.Runtime;
 using Android.Speech;
 using CommunityToolkit.Maui.Media;
 using Microsoft.Maui.ApplicationModel;
+using Microsoft.Maui.Storage;
 using Bundle = Android.OS.Bundle;
 
 namespace CommunityToolkit.Maui.DeviceTests;
@@ -355,6 +356,23 @@ public abstract partial class SpeechImplementationTestsBase
 		events.AssertEntries("StateChanged:Listening");
 		Assert.Null(SpeechInternals.GetField<SpeechRecognizer>(speech, "speechRecognizer"));
 		Assert.Null(SpeechInternals.GetField<Java.Lang.Object>(speech, "listener"));
+
+		await speech.DisposeAsync();
+	}
+
+	// No version skip: the listening guard runs before Android's version check, so it also runs below API 33
+	[Fact]
+	public async Task RecognizeAsyncFaultsWithInvalidOperationExceptionWhileTheInstanceIsListening()
+	{
+		var speech = CreateSpeech();
+		using var scope = new ListenerScope(speech);
+		scope.Listener.OnBeginningOfSpeech();
+		Assert.Equal(SpeechToTextState.Listening, speech.CurrentState);
+		await using var stream = await FileSystem.OpenAppPackageFileAsync("speech/short-speech-16k-mono.wav");
+
+		var recognitionTask = speech.RecognizeAsync(stream, DefaultOptions);
+
+		await Assert.ThrowsAsync<InvalidOperationException>(() => recognitionTask);
 
 		await speech.DisposeAsync();
 	}

@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Concurrent;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Handlers;
@@ -45,6 +46,8 @@ public sealed class WinMediaManager(IMauiContext context, IMediaElement mediaEle
 	public Windows.System.Display.DisplayRequest NativeDisplayRequest => DisplayRequest;
 
 	public void CallDispose(bool disposing) => Dispose(disposing);
+
+	public ValueTask CallPlatformUpdateSource() => PlatformUpdateSource();
 }
 
 public sealed class WinMediaView(MediaPlayerElement mediaPlayerElement) : MauiMediaElement(mediaPlayerElement)
@@ -74,6 +77,20 @@ public sealed class WinMediaFinalizerProbeView(MediaPlayerElement mediaPlayerEle
 
 public sealed record WinMediaManagerFixture(WinMediaManager Manager, MediaElement View, MediaPlayerElement? Element, MediaPlayer? Player, WinMediaDispatcher? Dispatcher = null);
 
+// MediaElement holds its handlers' targets weakly (WeakEventManager), so a lambda only the event references can be collected before MediaFailed.
+public sealed class WinMediaFailureRecorder : IEnumerable<MediaFailedEventArgs>
+{
+	readonly ConcurrentQueue<MediaFailedEventArgs> failures = new();
+
+	public WinMediaFailureRecorder(MediaElement view) => view.MediaFailed += OnMediaFailed;
+
+	public IEnumerator<MediaFailedEventArgs> GetEnumerator() => failures.GetEnumerator();
+
+	IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+	void OnMediaFailed(object? sender, MediaFailedEventArgs e) => failures.Enqueue(e);
+}
+
 public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 {
 	protected const int decodeTimeoutMilliseconds = 20000;
@@ -94,6 +111,31 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 				builder.Services.AddSingleton<ILoggerFactory>(loggerFactory);
 			}
 		});
+
+	// The click runs against the real application, so the toolkit hides and restores the navigation bar of the runner's own page: its value is
+	// captured first and put back afterwards, whatever happens in between.
+	protected static async Task RunAgainstTheRunnerPageAsync(Func<Page, bool, Task> scenario)
+	{
+		Page runnerPage;
+		try
+		{
+			runnerPage = WinMediaView.GetCurrentPage();
+		}
+		catch (Exception ex) when (ex is InvalidOperationException or ArgumentOutOfRangeException)
+		{
+			throw new SkipException($"The runner app has no current page ({ex.Message}), so the toolkit's full-screen click cannot run against the real application.");
+		}
+
+		var runnerNavigationBarVisible = Shell.GetNavBarIsVisible(runnerPage);
+		try
+		{
+			await scenario(runnerPage, runnerNavigationBarVisible);
+		}
+		finally
+		{
+			Shell.SetNavBarIsVisible(runnerPage, runnerNavigationBarVisible);
+		}
+	}
 
 	// A run that requires DeviceTestCapabilities.MediaPlayback (the Windows CI jobs, which install Media Foundation) fails here instead of skipping,
 	// so that a runner without media support cannot turn most of the area into skips.
@@ -193,12 +235,25 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 	}
 
 	// The title and the artist of fixture's MediaElement must both be token.
-	protected static async Task<GlobalSystemMediaTransportControlsSession> PublishSystemMediaSessionAsync(WinMediaManagerFixture fixture, string token)
+	protected static async Task<GlobalSystemMediaTransportControlsSession> PublishSystemMediaSessionAsync(WinMediaManagerFixture fixture, string token, int timeoutMilliseconds = 15000)
 	{
 		await RequireMediaSessionAsync();
 
-		await InvokeOnMainThreadAsync(async () =>
+		var publications = 0;
+		await PublishAsync();
+
+		var session = await WinMediaMediaSessions.FindAsync(token, timeoutMilliseconds, PublishAgainAsync);
+		var failure = session is null
+			? $"No system media session showed the title {token} within {timeoutMilliseconds} ms ({publications} publications). "
+				+ $"A new session manager lists: {await WinMediaMediaSessions.DescribeSessionsAsync()}. "
+				+ $"The player's system media transport controls: {await DescribeSystemMediaControlsAsync(fixture.Player!)}."
+			: null;
+		Assert.True(session is not null, failure);
+		return session;
+
+		Task PublishAsync() => InvokeOnMainThreadAsync(async () =>
 		{
+			publications++;
 			var player = fixture.Player!;
 
 			// The system media controls are driven by hand: the player's command manager would otherwise own them.
@@ -212,13 +267,29 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 
 			// Called directly because the manager runs it only on MediaOpened: it creates the Metadata helper (which subscribes to ButtonPressed) and
 			// publishes the title.
-			await (ValueTask)WinMediaReflection.Invoke(fixture.Manager, "UpdateMetadata")!;
+			await WinMediaReflection.UpdateMetadataOfTheOpenedSource(fixture.Manager);
 		});
 
-		var session = await WinMediaMediaSessions.FindAsync(token);
-		Assert.True(session is not null, "This machine shows the system media session of a plain MediaPlayer, but not the one whose metadata the toolkit published.");
-		return session;
+		// A single publication sometimes never shows up in a lookup (CTM#3519). A moment with the controls off ends the session, so that switching them
+		// on registers it again; the title still comes only from the toolkit's UpdateMetadata.
+		async Task PublishAgainAsync()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				fixture.Player!.SystemMediaTransportControls.IsEnabled = false;
+			});
+			await Task.Delay(250);
+			await PublishAsync();
+		}
 	}
+
+	static Task<string> DescribeSystemMediaControlsAsync(MediaPlayer player) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var controls = player.SystemMediaTransportControls;
+			return $"enabled: {controls.IsEnabled}, playback status: {controls.PlaybackStatus}, display type: {controls.DisplayUpdater.Type}, "
+				+ $"title: \"{controls.DisplayUpdater.MusicProperties.Title}\", command manager enabled: {player.CommandManager.IsEnabled}";
+		});
 
 	protected void RegisterCleanup(Action cleanup)
 	{
@@ -230,12 +301,7 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 
 	protected static Task FlushDispatcherAsync() => InvokeOnMainThreadAsync(static () => { });
 
-	protected static ConcurrentQueue<MediaFailedEventArgs> RecordFailures(MediaElement view)
-	{
-		var failures = new ConcurrentQueue<MediaFailedEventArgs>();
-		view.MediaFailed += (_, e) => failures.Enqueue(e);
-		return failures;
-	}
+	protected static WinMediaFailureRecorder RecordFailures(MediaElement view) => new(view);
 
 	protected static void AssertReportsTheExceptionOfTheHandler(IEnumerable<MediaFailedEventArgs> failures, WinMediaLoggerFactory loggerFactory, Exception handlerException)
 	{
@@ -252,6 +318,15 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 	protected static Task WaitUntilAsync(Func<bool> condition, string message, int timeoutMilliseconds = decodeTimeoutMilliseconds) =>
 		AssertionExtensions.AssertEventually(condition, timeoutMilliseconds, 50, message);
 
+	// For a message that shows the values at the time of the failure
+	protected static async Task WaitUntilAsync(Func<bool> condition, Func<string> describeFailure, int timeoutMilliseconds = decodeTimeoutMilliseconds)
+	{
+		if (!await AssertHelpers.Wait(condition, timeoutMilliseconds, 50))
+		{
+			Assert.Fail(describeFailure());
+		}
+	}
+
 	// Only a fixture that opens no media may pass dispatchRequired: false, because native media events arrive on other threads and must be dispatched.
 	protected Task<WinMediaManagerFixture> CreateManagerAsync(Action<MediaElement>? configure = null, bool createPlatformView = true, bool? dispatchRequired = null, bool recordDispatches = false) =>
 		InvokeOnMainThreadAsync(() =>
@@ -259,7 +334,7 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 			var view = new MediaElement();
 			configure?.Invoke(view);
 
-			// Resolve the view's dispatcher here, on the UI thread: MediaElement creates its status timer when the media opens, from a native thread.
+			// Resolve the view's dispatcher here, on the UI thread: the events of the media reach the view on native threads.
 			_ = view.Dispatcher;
 
 			var countingDispatcher = dispatchRequired is not null || recordDispatches ? new WinMediaDispatcher(TestDispatcher.Current, dispatchRequired) : null;
@@ -333,7 +408,7 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 		}
 	}
 
-	// Runs on the UI thread because a Source change starts and stops the MediaElement's status timer, which belongs there. A view without a handler
+	// Runs on the UI thread, where the handler's mapper applies a Source change. A view without a handler
 	// has no mapper, so pass its manager to apply the source; the exceptions of the manager's UpdateSource then reach the caller.
 	protected static Task SetSourceAsync(MediaElement view, CommunityToolkit.Maui.Views.MediaSource? source, MediaManager? manager = null) =>
 		InvokeOnMainThreadAsync(async () =>

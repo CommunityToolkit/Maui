@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:BasePage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                x:Class="CommunityToolkit.Maui.Sample.Pages.Views.SegmentedControlPage"
+                xmlns:pages="clr-namespace:CommunityToolkit.Maui.Sample.Pages"
+                Title="SegmentedControl"
+                xmlns:viewModels="clr-namespace:CommunityToolkit.Maui.Sample.ViewModels.Views"
+                x:TypeArguments="viewModels:SegmentedControlPageViewModel"
+                x:DataType="viewModels:SegmentedControlPageViewModel">
+    <ScrollView>
+        <VerticalStackLayout Margin="20" Spacing="12">
+            <Label Text="SegmentedControl shows a row of mutually exclusive segments: a UISegmentedControl on iOS and Mac Catalyst, Material segmented buttons on Android and toggle buttons on Windows." />
+
+            <Label Text="Segments set in XAML" FontAttributes="Bold" />
+            <mct:SegmentedControl SelectedIndex="0">
+                <mct:SegmentedControl.Segments>
+                    <x:Array Type="{x:Type x:String}">
+                        <x:String>Day</x:String>
+                        <x:String>Week</x:String>
+                        <x:String>Month</x:String>
+                    </x:Array>
+                </mct:SegmentedControl.Segments>
+            </mct:SegmentedControl>
+
+            <Label Text="Segments bound to an ObservableCollection" FontAttributes="Bold" />
+            <mct:SegmentedControl Segments="{Binding Days}"
+                                  SelectedIndex="{Binding SelectedDayIndex}" />
+            <Label Text="{Binding SelectedDay, StringFormat='Selected day: {0}'}" />
+            <HorizontalStackLayout Spacing="8">
+                <Button Text="Add a day" Command="{Binding AddDayCommand}" />
+                <Button Text="Remove a day" Command="{Binding RemoveDayCommand}" />
+                <Button Text="Clear selection" Command="{Binding ClearSelectionCommand}" />
+            </HorizontalStackLayout>
+
+            <Label Text="Custom colors" FontAttributes="Bold" />
+            <mct:SegmentedControl SelectedIndex="1"
+                                  TextColor="DarkSlateGray"
+                                  SelectedTextColor="White"
+                                  SelectedSegmentColor="MediumPurple">
+                <mct:SegmentedControl.Segments>
+                    <x:Array Type="{x:Type x:String}">
+                        <x:String>List</x:String>
+                        <x:String>Grid</x:String>
+                        <x:String>Map</x:String>
+                    </x:Array>
+                </mct:SegmentedControl.Segments>
+            </mct:SegmentedControl>
+
+            <Label Text="Disabled" FontAttributes="Bold" />
+            <mct:SegmentedControl SelectedIndex="0" IsEnabled="False">
+                <mct:SegmentedControl.Segments>
+                    <x:Array Type="{x:Type x:String}">
+                        <x:String>On</x:String>
+                        <x:String>Off</x:String>
+                    </x:Array>
+                </mct:SegmentedControl.Segments>
+            </mct:SegmentedControl>
+        </VerticalStackLayout>
+    </ScrollView>
+</pages:BasePage>

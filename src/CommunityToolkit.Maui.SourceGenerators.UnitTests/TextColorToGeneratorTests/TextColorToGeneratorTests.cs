@@ -107,7 +107,7 @@ public class TextColorToGeneratorTests : BaseTest
 			}
 			""";
 
-		var coreRef = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
+		var coreRef = SharedMetadataReferences.CoreLibrary;
 
 		var mauiCompilation = CSharpCompilation.Create(
 			"Microsoft.Maui.Controls",

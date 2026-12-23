@@ -102,7 +102,7 @@ public partial class CameraManagerVideoAndroidTests : CameraAndroidTestBase
 
 	// CameraX finalizes a recording whose VideoCapture was unbound within about half a second, so a recording that is still running after
 	// this window of two seconds was kept.
-	static async Task AssertTheRecordingKeepsRunningAsync(VideoRecordingState recordingState, string cause)
+	internal static async Task AssertTheRecordingKeepsRunningAsync(VideoRecordingState recordingState, string cause)
 	{
 		var window = Stopwatch.StartNew();
 		await AssertionExtensions.AssertEventually(() => recordingState.Finalized.IsCompleted || window.ElapsedMilliseconds >= 2000, 30000, 50, "The observation window did not end.");
@@ -238,16 +238,17 @@ public partial class CameraManagerVideoAndroidTests : CameraAndroidTestBase
 			var listener = GetPrivateField<OrientationEventListener>(session.Manager, "orientationListener")!;
 			listener.Disable();
 			listener.OnOrientationChanged(90);
-			var expectedRotation = session.CameraPreview.TargetRotation;
 			var preview = session.CameraPreview;
 			var imageCapture = session.ImageCapture;
+			var expectedPreviewRotation = preview.TargetRotation;
+			var expectedCaptureRotation = imageCapture.TargetRotation;
 
 			await session.Manager.UpdateCaptureResolution(SmallResolution, CancellationToken.None).AsTask().WaitAsync(CameraTimeout);
 
 			Assert.NotSame(preview, session.CameraPreview);
 			Assert.NotSame(imageCapture, session.ImageCapture);
-			Assert.Equal(expectedRotation, session.CameraPreview.TargetRotation);
-			Assert.Equal(expectedRotation, session.ImageCapture.TargetRotation);
+			Assert.Equal(expectedPreviewRotation, session.CameraPreview.TargetRotation);
+			Assert.Equal(expectedCaptureRotation, session.ImageCapture.TargetRotation);
 		});
 	}
 

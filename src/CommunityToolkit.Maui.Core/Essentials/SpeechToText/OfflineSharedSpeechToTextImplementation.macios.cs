@@ -119,6 +119,9 @@ public sealed partial class OfflineSpeechToTextImplementation
 		OnSpeechToTextStateChanged(state);
 	}
 
+	Task<SpeechToTextResult> InternalRecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken) =>
+		AppleFileSpeechRecognition.RecognizeAsync(stream, options, shouldRecognizeOnDevice: true, OnRecognitionResultUpdated, cancellationToken);
+
 	void OnSilenceTimerTick(object? sender, EventArgs e)
 	{
 		InternalStopListening();

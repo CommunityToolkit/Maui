@@ -11,6 +11,24 @@ public class CameraClosedCheckDecisionAndroidTests
 
 	static CameraAvailabilitySample InUse(string id) => new(id, false, TimeSpan.FromSeconds(10));
 
+	[Theory]
+	[InlineData("Settling", 410)]
+	[InlineData("InUse", 100)]
+	[InlineData("Unknown", 100)]
+	public void TheNextCheckWaitsForTheEndOfTheWindowOnlyWhileACameraIsSettling(string expectedVerdictName, int expectedDelayMilliseconds)
+	{
+		var samples = expectedVerdictName switch
+		{
+			"Settling" => new[] { Free("0", 0.2) },
+			"InUse" => new[] { InUse("0") },
+			_ => Array.Empty<CameraAvailabilitySample>(),
+		};
+		var result = CameraClosedCheck.Evaluate(["0"], samples, window);
+
+		Assert.Equal(expectedVerdictName, result.Verdict.ToString());
+		Assert.Equal(TimeSpan.FromMilliseconds(expectedDelayMilliseconds), CameraClosedCheck.GetDelayBeforeTheNextCheck(result, TimeSpan.FromMilliseconds(100)));
+	}
+
 	[Fact]
 	public void EveryCameraThatHasBeenFreeForTheWindowIsClosed()
 	{

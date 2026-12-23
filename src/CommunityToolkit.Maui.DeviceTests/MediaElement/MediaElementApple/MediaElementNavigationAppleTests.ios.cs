@@ -88,6 +88,84 @@ public class MediaElementNavigationAppleTests : MauiWindowHostTestBase
 		});
 	}
 
+	// On iOS 17, 18 and 26, a MediaElement in a layout got no playback controls on a page in a navigation or tab bar controller: the player view
+	// controller joined the page after the page's viewWillAppear and missed its own.
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public Task PushingAPageWithAMediaElementInALayoutLoadsThePlaybackControls(bool isAnimated)
+	{
+		// Arrange
+		SetupBuilder(static builder => builder.UseMauiCommunityToolkitMediaElement(isAndroidForegroundServiceEnabled: false));
+		var mediaElement = new MediaElement
+		{
+			WidthRequest = 300,
+			HeightRequest = 200,
+			ShouldShowPlaybackControls = true,
+			Source = MediaSource.FromResource(AppleMediaElementTestBase.VideoResource)
+		};
+		var mediaPage = new ContentPage { Content = new VerticalStackLayout { mediaElement } };
+		var homePage = new ContentPage();
+		var navigationPage = new NavigationPage(homePage);
+
+		return RunInMauiWindowAsync(navigationPage, isPagePresentedModally: false, homePage, async _ =>
+		{
+			// Act
+			await navigationPage.PushAsync(mediaPage, isAnimated);
+
+			// Assert
+			var view = Assert.IsType<MauiMediaElement>(mediaElement.Handler?.PlatformView);
+			await AssertionExtensions.AssertEventually(() => HasPlaybackControls(view), timeout: 10000, message: "AVKit did not load its playback controls.");
+		});
+	}
+
+	// An app can show a view controller of its own over the video. UIKit tells it that it appears and disappears only while the player view controller
+	// has no unfinished appearance transition.
+	[Fact]
+	public Task AViewControllerOverTheVideoOfAPushedPageAppearsAndDisappearsWithTheVideo()
+	{
+		// Arrange
+		SetupBuilder(static builder => builder.UseMauiCommunityToolkitMediaElement(isAndroidForegroundServiceEnabled: false));
+		var mediaElement = new MediaElement { WidthRequest = 300, HeightRequest = 200, ShouldShowPlaybackControls = true };
+		var layout = new VerticalStackLayout { mediaElement };
+		var mediaPage = new ContentPage { Content = layout };
+		var homePage = new ContentPage();
+		var navigationPage = new NavigationPage(homePage);
+
+		return RunInMauiWindowAsync(navigationPage, isPagePresentedModally: false, homePage, async _ =>
+		{
+			await navigationPage.PushAsync(mediaPage, false);
+			var playerViewController = PlayerViewController(Assert.IsType<MauiMediaElement>(mediaElement.Handler?.PlatformView));
+			var overlay = new OverlayViewController();
+
+			try
+			{
+				// Act
+				playerViewController.AddChildViewController(overlay);
+				playerViewController.ContentOverlayView!.AddSubview(overlay.View!);
+				overlay.DidMoveToParentViewController(playerViewController);
+
+				// Assert
+				await AssertionExtensions.AssertEventually(() => overlay.IsShown, timeout: 5000, message: "The view controller over the video did not appear.");
+
+				// Act
+				layout.Remove(mediaElement);
+
+				// Assert
+				await AssertionExtensions.AssertEventually(() => !overlay.IsShown, timeout: 5000, message: "The view controller over the video did not disappear.");
+			}
+			finally
+			{
+				mediaElement.DisconnectHandlers();
+			}
+		});
+	}
+
+	// By the names of AVKit's own views (AVMobileGlassControlsView): AVKit also adds the buttons of its text recognition to a paused video, so any
+	// UIControl would not do.
+	static bool HasPlaybackControls(UIView view) =>
+		view.Subviews.Any(static subview => subview.Class.Name?.EndsWith("ControlsView", StringComparison.Ordinal) is true || HasPlaybackControls(subview));
+
 	static MauiMediaElement? ShownMediaElementView(IEnumerable<MediaElement> mediaElements) =>
 		mediaElements.Select(static mediaElement => mediaElement.Handler?.PlatformView).OfType<MauiMediaElement>().FirstOrDefault(static view => view.Window is not null);
 
@@ -107,5 +185,22 @@ public class MediaElementNavigationAppleTests : MauiWindowHostTestBase
 		}
 
 		return null;
+	}
+
+	sealed class OverlayViewController : UIViewController
+	{
+		public bool IsShown { get; private set; }
+
+		public override void ViewDidAppear(bool animated)
+		{
+			base.ViewDidAppear(animated);
+			IsShown = true;
+		}
+
+		public override void ViewDidDisappear(bool animated)
+		{
+			base.ViewDidDisappear(animated);
+			IsShown = false;
+		}
 	}
 }

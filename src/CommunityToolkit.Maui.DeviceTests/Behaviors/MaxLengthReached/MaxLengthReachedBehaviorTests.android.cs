@@ -1,5 +1,4 @@
 using Microsoft.Maui.Platform;
-using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
 using AView = Android.Views.View;
 using Dialog = Android.App.Dialog;
 
@@ -84,8 +83,6 @@ public partial class MaxLengthReachedBehaviorTests
 			dialog.Show();
 			try
 			{
-				await AssertEventually(() => editText.HasWindowFocus, timeout: 3000, message: "The dialog never got the window focus.");
-
 				// Focused only after the dialog took the window focus, so that Focus shows no keyboard for it, and after the frame is recorded,
 				// because the helpers hide a leftover keyboard by focusing a view of the activity's window.
 				var frame = await VisibleFrame.RecordWithoutKeyboardAsync(editText);

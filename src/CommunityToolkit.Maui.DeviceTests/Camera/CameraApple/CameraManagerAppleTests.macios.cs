@@ -1116,7 +1116,7 @@ public class CameraManagerAppleTests : CameraHandlerTestBase
 		};
 	}
 
-	async Task RotateWindowSceneAsync(UIInterfaceOrientationMask requestedMask, UIInterfaceOrientation expectedInterfaceOrientation)
+	static async Task RotateWindowSceneAsync(UIInterfaceOrientationMask requestedMask, UIInterfaceOrientation expectedInterfaceOrientation)
 	{
 		await InvokeOnMainThreadAsync(() =>
 		{

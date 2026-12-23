@@ -17,4 +17,6 @@ public static partial class TestCategory
 	public const string SpeechToText = nameof(SpeechToText);
 
 	public const string OfflineSpeechToText = nameof(OfflineSpeechToText);
+
+	public const string SpeechToTextFromStream = nameof(SpeechToTextFromStream);
 }

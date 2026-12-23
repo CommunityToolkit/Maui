@@ -1,3 +1,4 @@
+#pragma warning disable CS0618 // These tests pin the obsolete MetadataArtworkUrl, which keeps working
 using System.Reflection;
 using AVFoundation;
 using CommunityToolkit.Maui.Core.Views;
@@ -14,7 +15,12 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 {
 	static long OrderingKey((NSLayoutAttribute Attribute, NSLayoutRelation Relation) constraint) => ((long)constraint.Attribute * 1000) + (long)constraint.Relation;
 
-	static UIView Overlay(AppleMediaElementHandler handler) => handler.Manager!.NativePlayerViewController!.ContentOverlayView!;
+	// The poster loads its image off the main thread: the overlay is read once the update of the poster has ended
+	static async Task<UIView> GetOverlayAsync(AppleMediaElementHandler handler)
+	{
+		await handler.Manager!.PosterUpdateTask;
+		return handler.Manager.NativePlayerViewController!.ContentOverlayView!;
+	}
 
 	// Before #3281 SetPoster() reads PlayerItem; since #3281 it is SetPoster(in AVPlayerItem).
 	static async Task SetPosterAsync(MediaManager manager, AVPlayerItem item)
@@ -31,15 +37,18 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task AudioWithArtworkShowsAPosterInTheContentOverlay()
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		mediaElement.MetadataArtworkUrl = BundleFileUrl("poster", "png");
 
 		await HostAsync(mediaElement, async handler =>
 		{
+			// Act
 			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
 
-			var overlay = Overlay(handler);
+			// Assert
+			var overlay = await GetOverlayAsync(handler);
 			var poster = Assert.IsType<UIImageView>(Assert.Single(overlay.Subviews));
 			AotSafeAssert.Equal((40, 30), (poster.Image!.Size.Width, poster.Image.Size.Height));
 			Assert.Equal(UIViewContentMode.ScaleAspectFit, poster.ContentMode);
@@ -67,51 +76,61 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task VideoWithArtworkShowsNoPoster()
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		mediaElement.MetadataArtworkUrl = BundleFileUrl("poster", "png");
 
 		await HostAsync(mediaElement, async handler =>
 		{
+			// Act
 			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
 
-			Assert.Empty(Overlay(handler).Subviews);
+			// Assert
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 		});
 	}
 
 	[Fact]
 	public async Task AudioWithEmptyArtworkUrlShowsNoPoster()
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		mediaElement.MetadataArtworkUrl = string.Empty;
 
 		await HostAsync(mediaElement, async handler =>
 		{
+			// Act
 			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
 
-			Assert.Empty(Overlay(handler).Subviews);
+			// Assert
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 		});
 	}
 
 	[Fact]
 	public async Task AudioWithoutArtworkUrlShowsNoPoster()
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		mediaElement.MetadataArtworkUrl = null!;
 
 		await HostAsync(mediaElement, async handler =>
 		{
+			// Act
 			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
 
-			Assert.Empty(Overlay(handler).Subviews);
+			// Assert
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 		});
 	}
 
 	[Fact]
 	public async Task ChangingTheSourceRemovesThePreviousPoster()
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		mediaElement.MetadataArtworkUrl = BundleFileUrl("poster", "png");
@@ -119,17 +138,20 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 		await HostAsync(mediaElement, async handler =>
 		{
 			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
-			Assert.Single(Overlay(handler).Subviews);
+			Assert.Single((await GetOverlayAsync(handler)).Subviews);
 
+			// Act
 			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
 
-			Assert.Empty(Overlay(handler).Subviews);
+			// Assert
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 		});
 	}
 
 	[Fact]
 	public async Task ReloadingTheSameAudioKeepsASinglePoster()
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		mediaElement.MetadataArtworkUrl = BundleFileUrl("poster", "png");
@@ -137,11 +159,13 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 		await HostAsync(mediaElement, async handler =>
 		{
 			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
-			var firstPoster = Assert.Single(Overlay(handler).Subviews);
+			var firstPoster = Assert.Single((await GetOverlayAsync(handler)).Subviews);
 
+			// Act
 			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
 
-			var poster = Assert.Single(Overlay(handler).Subviews);
+			// Assert
+			var poster = Assert.Single((await GetOverlayAsync(handler)).Subviews);
 			Assert.NotSame(firstPoster, poster);
 		});
 	}
@@ -221,6 +245,7 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task PosterIsSkippedWhileThereIsNoMetadata()
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		mediaElement.MetadataArtworkUrl = BundleFileUrl("poster", "png");
@@ -229,13 +254,15 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 		{
 			var manager = handler.Manager!;
 			await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
-			Overlay(handler).Subviews.Single().RemoveFromSuperview();
+			(await GetOverlayAsync(handler)).Subviews.Single().RemoveFromSuperview();
 			typeof(MediaManager).GetField("metaData", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(manager, null);
 
+			// Act
 			// An update creates the Metadata before it asks for the poster; calling SetPoster alone has none.
 			await SetPosterAsync(manager, manager.NativePlayerItem!);
 
-			Assert.Empty(Overlay(handler).Subviews);
+			// Assert
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 		});
 	}
 
@@ -270,6 +297,7 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task PosterIsSkippedWhenTheSourceIsClearedWhileTheAudioIsStillLoading()
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		mediaElement.MetadataArtworkUrl = BundleFileUrl("poster", "png");
@@ -279,20 +307,23 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 			var manager = handler.Manager!;
 			await manager.TakeSourceUpdates();
 
+			// Act
 			// The first update suspends while it loads the tracks; the second one removes the item before it resumes.
 			mediaElement.Source = ResourceSource(AudioResource);
 			mediaElement.Source = null;
 			await manager.TakeSourceUpdates();
 			await DrainMainQueueAsync();
 
+			// Assert
 			Assert.Null(manager.NativePlayerItem);
-			Assert.Empty(Overlay(handler).Subviews);
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 		});
 	}
 
 	[Fact]
 	public async Task QuickSourceChangesLeaveNoStalePoster()
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		mediaElement.MetadataArtworkUrl = BundleFileUrl("poster", "png");
@@ -301,6 +332,7 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 		{
 			await handler.Manager!.TakeSourceUpdates();
 
+			// Act
 			// Two audio sources in one main-thread turn: the first update is still loading the tracks when the second one starts.
 			var opened = WhenOpenedOrFailedAsync(mediaElement);
 			mediaElement.Source = ResourceSource(AudioResource);
@@ -309,11 +341,14 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 			await WaitAsync(opened, "MediaOpened was not raised.");
 			await DrainMainQueueAsync();
 
-			Assert.Single(Overlay(handler).Subviews);
+			// Assert
+			Assert.Single((await GetOverlayAsync(handler)).Subviews);
 
+			// Act
 			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
 
-			Assert.Empty(Overlay(handler).Subviews);
+			// Assert
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 		});
 	}
 
@@ -363,6 +398,7 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 	[InlineData(true)]
 	public async Task UnusableArtworkShowsNoPoster(bool artworkFileExists)
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		var path = Path.Combine(Path.GetTempPath(), $"not_an_image_{Guid.NewGuid():N}.png");
@@ -377,10 +413,12 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 		{
 			await HostAsync(mediaElement, async handler =>
 			{
+				// Act
 				await LoadAsync(mediaElement, handler, ResourceSource(AudioResource));
 				await DrainMainQueueAsync();
 
-				Assert.Empty(Overlay(handler).Subviews);
+				// Assert
+				Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 			});
 		}
 		finally

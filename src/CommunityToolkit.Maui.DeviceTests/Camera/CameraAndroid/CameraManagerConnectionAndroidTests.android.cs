@@ -56,7 +56,7 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 	}
 
 	[Fact]
-	public async Task StreamingPreviewHoldsATextureViewAndNoSurfaceViewOnlyOnAndroid8()
+	public async Task StreamingPreviewHoldsATextureViewAndNoSurfaceViewOnlyOnAndroid8Through12()
 	{
 		SetupBuilder();
 		EnsureCameraPermissions();
@@ -67,10 +67,10 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 			await WaitUntilCameraIsStreamingAsync(session);
 
 			var previewView = session.PreviewView!;
-			var isAndroid8 = OperatingSystem.IsAndroidVersionAtLeast(26) && !OperatingSystem.IsAndroidVersionAtLeast(28);
+			var expectsATextureView = ExpectedDefaultImplementationMode == PreviewView.ImplementationMode.Compatible;
 			var (surfaceViewCount, textureViewCount) = await InvokeOnMainThreadAsync(() => (CountDescendants<Android.Views.SurfaceView>(previewView), CountDescendants<Android.Views.TextureView>(previewView)));
 
-			if (isAndroid8)
+			if (expectsATextureView)
 			{
 				Assert.Equal(0, surfaceViewCount);
 				Assert.Equal(1, textureViewCount);
@@ -101,7 +101,7 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 		Assert.Equal(PreviewView.ImplementationMode.Performance, mode);
 	}
 
-	static int CountDescendants<TView>(Android.Views.View view) where TView : Android.Views.View
+	internal static int CountDescendants<TView>(Android.Views.View view) where TView : Android.Views.View
 	{
 		var count = view is TView ? 1 : 0;
 		if (view is Android.Views.ViewGroup group)
@@ -1369,19 +1369,6 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 	}
 
 	internal static bool IsSharedCameraXObject(string field) => field is "processCameraProvider" or "camera" or "cameraControl";
-
-	static bool IsExecutorShutdown(IntPtr executor)
-	{
-		var type = JNIEnv.GetObjectClass(executor);
-		try
-		{
-			return JNIEnv.CallBooleanMethod(executor, JNIEnv.GetMethodID(type, "isShutdown", "()Z"));
-		}
-		finally
-		{
-			JNIEnv.DeleteLocalRef(type);
-		}
-	}
 
 	[Fact]
 	public async Task ManagerViewAndPreviewViewAreCollectedAfterDispose()

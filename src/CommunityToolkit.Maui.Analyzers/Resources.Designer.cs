@@ -86,5 +86,32 @@ namespace CommunityToolkit.Maui.Analyzers {
                 return ResourceManager.GetString("InitializationErrorTitle", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to CancellationToken passed as the popup result.
+        /// </summary>
+        internal static string CancellationTokenPassedAsPopupResultTitle {
+            get {
+                return ResourceManager.GetString("CancellationTokenPassedAsPopupResultTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to CloseAsync passes &apos;{0}&apos; as the popup&apos;s result, not as a cancellation token. To close the popup without a result, call CloseAsync({1}: {0})..
+        /// </summary>
+        internal static string CancellationTokenPassedAsPopupResultMessageFormat {
+            get {
+                return ResourceManager.GetString("CancellationTokenPassedAsPopupResultMessageFormat", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to C# picks Popup&lt;T&gt;.CloseAsync(T result, CancellationToken token = default) over Popup.CloseAsync(CancellationToken token = default) whenever a CancellationToken converts to T, for example in a Popup&lt;object&gt;. CloseAsync(token) then closes the popup with the token as its result, and the token does not cancel the close. Name the token argument to call Popup.CloseAsync(CancellationToken) instead..
+        /// </summary>
+        internal static string CancellationTokenPassedAsPopupResultDescription {
+            get {
+                return ResourceManager.GetString("CancellationTokenPassedAsPopupResultDescription", resourceCulture);
+            }
+        }
     }
 }

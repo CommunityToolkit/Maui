@@ -1,23 +1,32 @@
 """Decides whether a pull request's edit of a pin file is one the bot is allowed to make on its own.
 
 The bot checks its own plan with this, and the approval step checks the pushed commit with it again, so a hand edit or a bug in the
-editor can't get approved. Only safe changes pass; labels, iOS legs and anything else go to a person.
+editor can't get approved. Only safe changes pass; Apple labels, iOS legs and anything else go to a person.
 """
 from __future__ import annotations
 
 import difflib
+import itertools
 import re
 from typing import Dict, List, Optional, Tuple
 
+from .data_types import AndroidLeg
 from .errors import PinnedVersionsFormatError
 from .markers import PIN_FILES
-from .pinned_versions import (ANDROID_RUNTIME_JOB, DEVICE_TESTS_FILE, SHARED_ENV_FILE, SIXTEEN_KB_TARGET, XCODE_VERSION_KEYS,
-                              read_android_legs, read_coverage_levels, split_into_lines)
-from .version_numbers import parse_android_level
+from .pinned_versions import (ANDROID_RUNTIME_JOB, DEFAULT_ANDROID_TARGET, DEVICE_TESTS_FILE, LIBRARY_BUILD, MOVABLE_RUNS_ON_LINE, REQUIRED_DEVICE_TESTS_JOB,
+                              SHARED_ENV_FILE, SIXTEEN_KB_TARGET, WORKLOAD_SET_KEYS, XCODE_VERSION_KEYS, is_a_newer_label_of_the_same_family,
+                              parse_ubuntu_or_windows_label, read_android_legs, read_coverage_levels, read_movable_runs_on_lines,
+                              split_into_lines)
+from .version_numbers import (GA_WORKLOAD_SET_PATTERN, feature_band, major_minor, numeric_key, parse_android_level,
+                              parse_workload_set_band)
 
-MAX_CHANGED_BLOCKS = 12
+# A busy night's Android and Xcode edits plus one block per moved runs-on line; every block is still checked on its own.
+MAX_CHANGED_BLOCKS = 16
 
-_XCODE_VERSION_LINE = re.compile(r'^(%s)=\d+\.\d+$' % '|'.join(XCODE_VERSION_KEYS), re.ASCII)
+_XCODE_VERSION_LINE = re.compile(r'^(%s)=[0-9]+\.[0-9]+$' % '|'.join(XCODE_VERSION_KEYS), re.ASCII)
+_WORKLOAD_SET_LINE = re.compile(r'^(%s)=(%s)$' % ('|'.join(WORKLOAD_SET_KEYS), GA_WORKLOAD_SET_PATTERN), re.ASCII)
+_ENV_LINE = re.compile(r'^([A-Za-z0-9_]+)=(.*)$', re.ASCII)
+_SHARED_ENV_EDIT_RULE = 'only a workload set or Xcode value may change in shared.env'
 _API_LEVEL_LINE = re.compile(r"^(\s+(?:-\s+)?)api-level: '(\d+(?:\.\d+)?)'$", re.ASCII)
 _NEW_LEG_LEVEL_LINE = re.compile(r"^(\s+-\s+)api-level: '\d+(?:\.\d+)?'$", re.ASCII)
 _NEW_LEG_TARGET_LINE = re.compile(r'^( +)target: %s$' % SIXTEEN_KB_TARGET, re.ASCII)
@@ -71,18 +80,79 @@ def _changed_opcodes(base_lines: List[str], head_lines: List[str]) -> List[Tuple
     return [opcode for opcode in matcher.get_opcodes() if opcode[0] != 'equal']
 
 
-def _shared_env_pair_problem(base_line: str, head_line: str) -> Optional[str]:
-    base_match = _XCODE_VERSION_LINE.match(base_line)
-    head_match = _XCODE_VERSION_LINE.match(head_line)
-    if base_match is None or head_match is None:
-        return 'only the two Xcode version values (as X.Y) may change in shared.env'
-    if base_match.group(1) != head_match.group(1):
-        return 'the line changed to another key'
+def _find_shared_env_line_problem(base_line: str, head_line: str) -> Optional[str]:
+    """Both sides must hold the same key; a preview set value on either side is a person's change."""
+    for pattern in (_XCODE_VERSION_LINE, _WORKLOAD_SET_LINE):
+        base_match = pattern.match(base_line)
+        head_match = pattern.match(head_line)
+        if base_match is not None and head_match is not None:
+            return None if base_match.group(1) == head_match.group(1) else 'the line changed to another key'
+    if any(_is_preview_workload_set_line(line) for line in (base_line, head_line)):
+        return '%s (a preview workload set is never changed by the bot)' % _SHARED_ENV_EDIT_RULE
+    return '%s (a workload set is like 11.0.100 or 11.0.101.1; an Xcode is X.Y)' % _SHARED_ENV_EDIT_RULE
+
+
+def _is_preview_workload_set_line(line: str) -> bool:
+    key, _, value = line.partition('=')
+    return key in WORKLOAD_SET_KEYS and ('-preview.' in value or '-rc.' in value)
+
+
+def _read_env_values(text: str) -> Dict[str, str]:
+    values: Dict[str, str] = {}
+    for line in split_into_lines(text):
+        match = _ENV_LINE.match(line)
+        if match is not None and match.group(1) not in values:
+            values[match.group(1)] = match.group(2)
+    return values
+
+
+def _find_workload_set_rule_problems(path: str, base_text: str, head_text: str, line_of_key: Dict[str, int]) -> List[str]:
+    """The rules that need both files: a set only rises, stays in its .NET major.minor, and the library's stays in its SDK band."""
+    base_values = _read_env_values(base_text)
+    head_values = _read_env_values(head_text)
+    problems = []
+    for key in WORKLOAD_SET_KEYS:
+        if key not in line_of_key:
+            continue
+        old, new = base_values[key], head_values[key]
+        if numeric_key(new) <= numeric_key(old):
+            problems.append(_problem(path, line_of_key[key], 'a workload set may only rise (%s to %s)' % (old, new)))
+        elif major_minor(new) != major_minor(old):
+            problems.append(_problem(path, line_of_key[key], 'a workload set may not move to another .NET major.minor (%s to %s); '
+                                                             'that is a person\'s change' % (old, new)))
+    library_key = LIBRARY_BUILD.workload_set_key
+    if library_key in line_of_key:
+        try:
+            toolkit_band = feature_band(head_values['TOOLKIT_NET_VERSION'])
+        except (KeyError, ValueError):
+            toolkit_band = None
+        if toolkit_band is None or parse_workload_set_band(head_values[library_key]) != toolkit_band:
+            problems.append(_problem(path, line_of_key[library_key], 'the library workload set must stay in the SDK band of TOOLKIT_NET_VERSION'))
+    return problems
+
+
+def _find_runner_label_move_problem(base_line: str, head_line: str) -> Optional[str]:
+    base_match = MOVABLE_RUNS_ON_LINE.fullmatch(base_line)
+    head_match = MOVABLE_RUNS_ON_LINE.fullmatch(head_line)
+    if base_match is None or head_match is None or base_match.group('key') != head_match.group('key') \
+            or base_match.group('rest') != head_match.group('rest'):
+        return 'a runs-on line may change only its label'
+    base_label = base_match.group('label')
+    head_label = head_match.group('label')
+    parsed_head = parse_ubuntu_or_windows_label(head_label)
+    if parsed_head is None:
+        return '%s is not an ubuntu-NN.NN or windows-NNNN label' % head_label
+    parsed_base = parse_ubuntu_or_windows_label(base_label)
+    if parsed_base is None or parsed_base.family != parsed_head.family:
+        return 'a runner label may not move to another family (%s to %s)' % (base_label, head_label)
+    if not is_a_newer_label_of_the_same_family(base_label, head_label):
+        return 'a runner label may only move to a newer one (%s to %s)' % (base_label, head_label)
     return None
 
 
-class _AndroidLegsOfBase:
+class _EditableLinesOfBase:
     def __init__(self, base_text: str) -> None:
+        self.movable_runs_on_lines = read_movable_runs_on_lines(base_text)
         legs, include_line, dash_prefix = read_android_legs(base_text)
         self.api_level_lines = {leg.api_level_line: leg for leg in legs}
         self.include_line = include_line
@@ -90,8 +160,11 @@ class _AndroidLegsOfBase:
         self.insertion_points = {leg.entry_end for leg in legs} | {include_line}
 
     def replacement_problem(self, base_number: int, base_line: str, head_line: str) -> Optional[str]:
+        if base_number in self.movable_runs_on_lines:
+            return _find_runner_label_move_problem(base_line, head_line)
         if base_number not in self.api_level_lines:
-            return 'only an api-level line of an Android leg in %s may change' % ANDROID_RUNTIME_JOB
+            return 'only an api-level line of an Android leg in %s, or the runs-on label of a job that %s needs, may change' % (
+                ANDROID_RUNTIME_JOB, REQUIRED_DEVICE_TESTS_JOB)
         base_match = _API_LEVEL_LINE.match(base_line)
         head_match = _API_LEVEL_LINE.match(head_line)
         if base_match is None or head_match is None:
@@ -132,7 +205,7 @@ class _AndroidLegsOfBase:
 
 
 def _device_tests_opcode_problems(path: str, base_lines: List[str], head_lines: List[str],
-                                  opcodes: List[Tuple[str, int, int, int, int]], base: _AndroidLegsOfBase) -> List[str]:
+                                  opcodes: List[Tuple[str, int, int, int, int]], base: _EditableLinesOfBase) -> List[str]:
     problems = []
     for tag, base_start, base_end, head_start, head_end in opcodes:
         base_count = base_end - base_start
@@ -148,7 +221,7 @@ def _device_tests_opcode_problems(path: str, base_lines: List[str], head_lines: 
 
 
 def _replace_block_problems(path: str, base_lines: List[str], head_lines: List[str], base_start: int, base_end: int,
-                            head_start: int, head_end: int, base: _AndroidLegsOfBase) -> List[str]:
+                            head_start: int, head_end: int, base: _EditableLinesOfBase) -> List[str]:
     """A replaced level next to an inserted leg is one block for difflib; try each split point of the inserted lines."""
     base_count = base_end - base_start
     inserted_count = (head_end - head_start) - base_count
@@ -170,6 +243,61 @@ def _replace_block_problems(path: str, base_lines: List[str], head_lines: List[s
         if not failures:
             failures = attempt
     return failures
+
+
+def _lines_without_removed_legs(base_lines: List[str], removed_legs: Tuple[AndroidLeg, ...]) -> List[str]:
+    removed_numbers = {number for leg in removed_legs for number in range(leg.leading_comment_start, leg.entry_end + 1)}
+    return [line for number, line in enumerate(base_lines, start=1) if number not in removed_numbers]
+
+
+def _problems_of_removed_legs(path: str, removed_legs: Tuple[AndroidLeg, ...], head_text: str) -> List[str]:
+    """A 16 KB leg may go only because the same Android major keeps a 4 KB leg at or above its level."""
+    try:
+        head_legs, _, _ = read_android_legs(head_text)
+    except PinnedVersionsFormatError as error:
+        return [_problem(path, 1, 'the edited file can no longer be read: %s' % error)]
+    problems = [_problem(path, leg.api_level_line, 'the 16 KB leg %s may only be removed when its Android major keeps a 4 KB leg at or above it'
+                         % leg.level.text)
+                for leg in removed_legs
+                if not any(head_leg.target == DEFAULT_ANDROID_TARGET and head_leg.level.major == leg.level.major
+                           and head_leg.level >= leg.level for head_leg in head_legs)]
+    problems.extend(
+        _problem(path, head_leg.api_level_line, 'the 16 KB leg %s may not come back in the Android major whose 16 KB leg the edit removes'
+                 % head_leg.level.text)
+        for leg in removed_legs for head_leg in head_legs
+        if head_leg.target == SIXTEEN_KB_TARGET and head_leg.level.major == leg.level.major)
+    return problems
+
+
+def _device_tests_problems(path: str, base_text: str, base_lines: List[str], head_text: str, head_lines: List[str],
+                           opcodes: List[Tuple[str, int, int, int, int]]) -> List[str]:
+    """The edit passes when the base, without some whole 16 KB legs (each with its comment lines), differs from the head only by the allowed edits."""
+    try:
+        sixteen_kb_legs = tuple(leg for leg in read_android_legs(base_text).legs if leg.target == SIXTEEN_KB_TARGET)
+    except PinnedVersionsFormatError as error:
+        return [_problem(path, 1, 'the file before the edit can\'t be read: %s' % error)]
+    failure_without_removal: Optional[List[str]] = None
+    failure_with_removal: Optional[List[str]] = None
+    for count in range(len(sixteen_kb_legs) + 1):
+        for removed_legs in itertools.combinations(sixteen_kb_legs, count):
+            remaining_lines = _lines_without_removed_legs(base_lines, removed_legs)
+            try:
+                base = _EditableLinesOfBase('\n'.join(remaining_lines))
+            except PinnedVersionsFormatError:
+                continue
+            remaining_opcodes = opcodes if not removed_legs else _changed_opcodes(remaining_lines, head_lines)
+            problems = _device_tests_opcode_problems(path, remaining_lines, head_lines, remaining_opcodes, base)
+            if problems:
+                if not removed_legs:
+                    failure_without_removal = problems
+                continue
+            problems = _problems_of_removed_legs(path, removed_legs, head_text) + _problems_after_the_edit(path, head_text)
+            if not problems:
+                return []
+            if not removed_legs:
+                return problems
+            failure_with_removal = failure_with_removal or problems
+    return failure_with_removal or failure_without_removal or [_problem(path, 1, 'the file before the edit can\'t be read')]
 
 
 def _problems_after_the_edit(path: str, head_text: str) -> List[str]:
@@ -205,23 +333,26 @@ def validate_file_change(path: str, base_text: str, head_text: str) -> List[str]
         return ending_problems
 
     if path == DEVICE_TESTS_FILE:
-        try:
-            base = _AndroidLegsOfBase(base_text)
-        except PinnedVersionsFormatError as error:
-            return [_problem(path, 1, 'the file before the edit can\'t be read: %s' % error)]
-        problems = _device_tests_opcode_problems(path, base_lines, head_lines, opcodes, base)
-        return problems if problems else _problems_after_the_edit(path, head_text)
+        return _device_tests_problems(path, base_text, base_lines, head_text, head_lines, opcodes)
 
     problems = []
+    changed_set_lines: Dict[str, int] = {}
     for tag, base_start, base_end, head_start, head_end in opcodes:
         if path == SHARED_ENV_FILE and tag == 'replace' and base_end - base_start == head_end - head_start:
             for offset in range(base_end - base_start):
-                reason = _shared_env_pair_problem(base_lines[base_start + offset], head_lines[head_start + offset])
+                reason = _find_shared_env_line_problem(base_lines[base_start + offset], head_lines[head_start + offset])
                 if reason is not None:
                     problems.append(_problem(path, base_start + offset + 1, reason))
+                    continue
+                set_match = _WORKLOAD_SET_LINE.match(head_lines[head_start + offset])
+                if set_match is not None:
+                    changed_set_lines[set_match.group(1)] = base_start + offset + 1
         else:
-            reason = 'a person must make this edit' if path != SHARED_ENV_FILE else 'only a one-line replacement of an Xcode version is allowed'
+            reason = 'a person must make this edit' if path != SHARED_ENV_FILE else (
+                'only a one-line replacement of a workload set or Xcode value is allowed')
             problems.append(_problem(path, base_start + 1, reason))
+    if path == SHARED_ENV_FILE and not problems:
+        problems.extend(_find_workload_set_rule_problems(path, base_text, head_text, changed_set_lines))
     return problems
 
 
