@@ -87,6 +87,9 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 	/// <summary>Runs in OnDestroy, where the window of the activity is still whole.</summary>
 	public Action? HandleDestroy { get; set; }
 
+	/// <summary>Runs when Android pauses the activity, after the lifecycle observers of the library.</summary>
+	public Action? HandlePause { get; set; }
+
 	/// <summary>Runs when Android reports that the activity is in picture-in-picture, or no longer is, before any other listener.</summary>
 	public Action<bool>? HandlePictureInPictureModeChange { get; set; }
 
@@ -216,6 +219,12 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 			// Its StartAsync timed out, so no test finishes it: it must not stay in front of the runner
 			Finish();
 		}
+	}
+
+	protected override void OnPause()
+	{
+		base.OnPause();
+		HandlePause?.Invoke();
 	}
 
 	protected override void OnDestroy()
