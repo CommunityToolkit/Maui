@@ -29,7 +29,7 @@ Fix a warning in this order, and stop at the first step that works:
 Never:
 
 * Use reflection on a type that is not annotated (`GetType().GetProperty(...)`, `Activator.CreateInstance(Type)`, `Type.GetType(string)`, `MakeGenericType`, `Enum.GetValues(Type)`).
-* Use string-path bindings (`new Binding("Path")`, `SetBinding(property, "Path")`). They reflect over the source at run time. Use `BindingBase.Create(static (T s) => s.Path, ...)`, the `SetBinding` lambda overloads, or `TypedBinding`.
+* Use string-path bindings (`new Binding("Path")`, `SetBinding(property, "Path")`). They reflect over the source at run time. Use `BindingBase.Create(static (T s) => s.Path, ...)`, the `SetBinding` lambda overloads, or `TypedBinding`. `Binding.DoNothing` is out too: `Binding` is `[RequiresUnreferencedCode]`, so reading it is an `IL2026` warning.
 * Add `[RequiresUnreferencedCode]` or `[RequiresDynamicCode]` to a public API.
 * Add `[UnconditionalSuppressMessage]`, `[SuppressMessage]` or `#pragma warning disable` for an `IL` code without maintainer approval and proof that the code is safe (a trimmed and a NativeAOT run).
 * Serialize JSON with reflection. Use `System.Text.Json` with a source-generated `JsonSerializerContext`.

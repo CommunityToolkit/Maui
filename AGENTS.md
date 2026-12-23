@@ -7,6 +7,8 @@ This is the .NET MAUI Community Toolkit: four NuGet packages (`CommunityToolkit.
 * Solution: `src/CommunityToolkit.Maui.slnx`. Pinned SDK: `global.json`.
 * Build a library: `dotnet build src/CommunityToolkit.Maui/CommunityToolkit.Maui.csproj -c Release`
 * Unit tests: `dotnet test --project src/CommunityToolkit.Maui.UnitTests -c Release`. For code that touches strings, numbers or cultures also run `-- --culture tr-TR`.
+* Analyzer, code fix and source generator tests: the unit test command above with `--project src/CommunityToolkit.Maui.Analyzers.UnitTests`, `src/CommunityToolkit.Maui.SourceGenerators.UnitTests` or `src/CommunityToolkit.Maui.MediaElement.SourceGenerators.UnitTests`. Run them when you change an analyzer, a code fix or a source generator.
+* Code coverage: `dotnet test --project src/CommunityToolkit.Maui.UnitTests -c Release --coverage --coverage-output-format cobertura --coverage-output "$PWD/artifacts/coverage/unit-tests.cobertura.xml"`, then `pwsh eng/coverage-report.ps1 -Report artifacts/coverage` writes `artifacts/coverage-report/summary.md` and `artifacts/coverage-report/report/index.html`. CI's `Code Coverage` job publishes one report of the unit and device tests together (job summary and the `code-coverage-report` artifact). Device test coverage: see [eng/devices/README.md](eng/devices/README.md#code-coverage).
 * Format: `pwsh eng/format.ps1`
 * Device tests: see `eng/devices/README.md`.
 
