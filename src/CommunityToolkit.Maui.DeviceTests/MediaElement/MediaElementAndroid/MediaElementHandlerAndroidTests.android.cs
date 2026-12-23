@@ -47,17 +47,40 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	// Catches: a SurfaceView by default on Android 8.0 through 10, where removing it can crash the app natively (#3591).
 	[Fact]
-	public async Task HandlerUsesSurfaceViewByDefault()
+	public async Task HandlerUsesATextureViewByDefaultOnlyOnAndroid8Through10()
 	{
+		// Arrange
 		SetupProbeBuilder();
+		var isAndroid8Through10 = OperatingSystem.IsAndroidVersionAtLeast(26) && !OperatingSystem.IsAndroidVersionAtLeast(30);
+		var expectedViewType = isAndroid8Through10 ? AndroidViewType.TextureView : AndroidViewType.SurfaceView;
+
+		// Act
 		var mediaElement = await CreateMediaElementAsync();
 
-		await HostAsync(mediaElement, handler =>
+		// Assert
+		await HostAsync(mediaElement, _ =>
+		{
+			Assert.Equal(expectedViewType, mediaElement.AndroidViewType);
+			AssertShowsTheVideoIn(expectedViewType, GetPlayerView(mediaElement));
+		});
+	}
+
+	[Fact]
+	public async Task HandlerUsesASurfaceViewWhenAndroidViewTypeIsSurfaceView()
+	{
+		// Arrange
+		SetupProbeBuilder();
+
+		// Act
+		var mediaElement = await CreateMediaElementAsync(() => new MediaElement { AndroidViewType = AndroidViewType.SurfaceView, WidthRequest = 200, HeightRequest = 100 });
+
+		// Assert
+		await HostAsync(mediaElement, _ =>
 		{
 			var playerView = GetPlayerView(mediaElement);
 
-			Assert.Equal(AndroidViewType.SurfaceView, mediaElement.AndroidViewType);
 			Assert.IsType<SurfaceView>(playerView.VideoSurfaceView);
 			Assert.NotEqual(GetResourceId(playerView, "texture_view_media_element"), playerView.Id);
 			Assert.Equal(AColor.Black, GetShutterColor(playerView));
@@ -86,17 +109,35 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
-	[Fact]
-	public async Task ConfiguredDefaultAndroidViewTypeDecidesTheViewTypeOfNewMediaElements()
+	[Theory]
+	[InlineData(AndroidViewType.SurfaceView)]
+	[InlineData(AndroidViewType.TextureView)]
+	public async Task ConfiguredDefaultAndroidViewTypeDecidesTheViewTypeOfNewMediaElements(AndroidViewType configuredViewType)
 	{
-		SetupProbeBuilder(configureMediaElementOptions: options => options.SetDefaultAndroidViewType(AndroidViewType.TextureView));
+		// Arrange
+		SetupProbeBuilder(configureMediaElementOptions: options => options.SetDefaultAndroidViewType(configuredViewType));
+
+		// Act
 		var mediaElement = await CreateMediaElementAsync();
 
-		await HostAsync(mediaElement, handler =>
+		// Assert
+		await HostAsync(mediaElement, _ =>
 		{
-			Assert.Equal(AndroidViewType.TextureView, mediaElement.AndroidViewType);
-			Assert.IsType<TextureView>(GetPlayerView(mediaElement).VideoSurfaceView);
+			Assert.Equal(configuredViewType, mediaElement.AndroidViewType);
+			AssertShowsTheVideoIn(configuredViewType, GetPlayerView(mediaElement));
 		});
+	}
+
+	static void AssertShowsTheVideoIn(AndroidViewType viewType, PlayerView playerView)
+	{
+		if (viewType is AndroidViewType.TextureView)
+		{
+			Assert.IsType<TextureView>(playerView.VideoSurfaceView);
+		}
+		else
+		{
+			Assert.IsType<SurfaceView>(playerView.VideoSurfaceView);
+		}
 	}
 
 	[Fact]

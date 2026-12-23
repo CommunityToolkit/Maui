@@ -261,6 +261,10 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// <summary>
 	/// Gets or sets the <see cref="AndroidViewType"/> of the media.
 	/// </summary>
+	/// <remarks>
+	/// The default is the type that <see cref="MediaElementOptions.SetDefaultAndroidViewType"/> sets. Without it, the default is <see cref="AndroidViewType.TextureView"/> on
+	/// Android 8.0 through 10 (API 26 through 29) and <see cref="AndroidViewType.SurfaceView"/> on Android 11 (API 30) and later.
+	/// </remarks>
 	public AndroidViewType AndroidViewType { get; init; } = MediaElementOptions.DefaultAndroidViewType;
 
 	/// <summary>
