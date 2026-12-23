@@ -24,7 +24,6 @@ public partial class MauiRangeSlider : UIControl
 
 	RangeSliderValues values = new(RangeSliderDefaults.Minimum, RangeSliderDefaults.Maximum, null, RangeSliderDefaults.Minimum, RangeSliderDefaults.Maximum);
 	RangeSliderDrag? drag;
-	ThumbSlider? trackedSlider;
 	RangeSliderThumb focusedThumb;
 
 	UIColor? trackColor;
@@ -209,7 +208,7 @@ public partial class MauiRangeSlider : UIControl
 		{
 			foreach (var press in presses.ToArray<UIPress>())
 			{
-				isHandled |= press.Key is UIKey key && HandleKey(key.KeyCode, key.Characters, key.ModifierFlags);
+				isHandled |= press.Key is UIKey key && TryHandleKey(key.KeyCode, key.Characters, key.ModifierFlags);
 			}
 		}
 
@@ -221,7 +220,7 @@ public partial class MauiRangeSlider : UIControl
 
 	internal UISlider GetSlider(RangeSliderThumb thumb) => thumb is RangeSliderThumb.Lower ? lowerSlider : upperSlider;
 
-	internal bool HandleKey(UIKeyboardHidUsage keyCode, string characters, UIKeyModifierFlags modifiers)
+	internal bool TryHandleKey(UIKeyboardHidUsage keyCode, string characters, UIKeyModifierFlags modifiers)
 	{
 		if ((modifiers & (UIKeyModifierFlags.Command | UIKeyModifierFlags.Control | UIKeyModifierFlags.Alternate)) is not 0)
 		{
@@ -287,11 +286,7 @@ public partial class MauiRangeSlider : UIControl
 	}
 
 	// Without reporting it, so that whatever UIKit still sends for its touch changes nothing
-	internal void ForgetDrag()
-	{
-		drag = null;
-		trackedSlider = null;
-	}
+	internal void ForgetDrag() => drag = null;
 
 	static bool IsGlassThumb(CGRect thumb) => thumb.Width > thumb.Height;
 
@@ -417,58 +412,6 @@ public partial class MauiRangeSlider : UIControl
 		return slider is not null;
 	}
 
-	void OnThumbTouchDown(ThumbSlider slider)
-	{
-		if (!Enabled || values.IsRangeEmpty || drag is not null)
-		{
-			return;
-		}
-
-		trackedSlider = slider;
-		drag = CreateDrag(GetPosition(slider.Thumb));
-		ThumbDragStarted?.Invoke(this, EventArgs.Empty);
-	}
-
-	void OnThumbValueChanged(ThumbSlider slider)
-	{
-		if (slider == trackedSlider)
-		{
-			MoveDragToSlider(slider);
-		}
-
-		// UIKit also sends this after the touch ended, with the value before it was rounded to a step
-		ShowThumbPositions();
-	}
-
-	void OnThumbTouchUp(ThumbSlider slider)
-	{
-		if (slider != trackedSlider)
-		{
-			return;
-		}
-
-		MoveDragToSlider(slider);
-		ForgetDrag();
-		ThumbDragCompleted?.Invoke(this, EventArgs.Empty);
-	}
-
-	void OnThumbTouchCancel(ThumbSlider slider)
-	{
-		if (slider == trackedSlider)
-		{
-			CancelDrag();
-		}
-	}
-
-	void MoveDragToSlider(ThumbSlider slider)
-	{
-		// The float of an unmoved thumb isn't its exact value, which a tap would otherwise write
-		if (slider.Value != (float)GetPosition(slider.Thumb))
-		{
-			MoveDrag(slider.Value);
-		}
-	}
-
 	void ShowThumbPositions()
 	{
 		lowerSlider.Value = (float)values.LowerPosition;
@@ -542,6 +485,8 @@ public partial class MauiRangeSlider : UIControl
 	// It reaches the container through Superview and subscribes without captures: a reference from a child to its parent would leak both
 	sealed class ThumbSlider : UISlider
 	{
+		bool isDragged;
+
 		public ThumbSlider(RangeSliderThumb thumb)
 		{
 			Thumb = thumb;
@@ -558,11 +503,11 @@ public partial class MauiRangeSlider : UIControl
 			MinimumTrackTintColor = UIColor.Clear;
 			MaximumTrackTintColor = UIColor.Clear;
 
-			TouchDown += static (sender, _) => Report(sender, static (container, slider) => container.OnThumbTouchDown(slider));
-			ValueChanged += static (sender, _) => Report(sender, static (container, slider) => container.OnThumbValueChanged(slider));
-			TouchUpInside += static (sender, _) => Report(sender, static (container, slider) => container.OnThumbTouchUp(slider));
-			TouchUpOutside += static (sender, _) => Report(sender, static (container, slider) => container.OnThumbTouchUp(slider));
-			TouchCancel += static (sender, _) => Report(sender, static (container, slider) => container.OnThumbTouchCancel(slider));
+			// While UIKit tracks a touch, and for a while after it, it moves the slider to places the thumb can't have
+			ValueChanged += static (sender, _) => ((sender as ThumbSlider)?.Superview as MauiRangeSlider)?.ShowThumbPositions();
+
+			// Also without TouchesCancelled, when the control leaves the window during a drag
+			TouchCancel += static (sender, _) => (sender as ThumbSlider)?.CancelDrag();
 		}
 
 		public RangeSliderThumb Thumb { get; }
@@ -597,11 +542,46 @@ public partial class MauiRangeSlider : UIControl
 
 		public override void AccessibilityDecrement() => (Superview as MauiRangeSlider)?.MoveThumb(Thumb, RangeSliderMove.DecreaseByLargeStep);
 
-		static void Report(object? sender, Action<MauiRangeSlider, ThumbSlider> report)
+		// Not UIKit's touch events: in a scroll view it reports the end of a tap before its start, and nothing after that
+		public override void TouchesBegan(NSSet touches, UIEvent? evt)
 		{
-			if (sender is ThumbSlider { Superview: MauiRangeSlider container } slider)
+			base.TouchesBegan(touches, evt);
+			isDragged = touches.AnyObject is UITouch touch && Superview is MauiRangeSlider container && container.BeginTracking(touch, evt);
+		}
+
+		public override void TouchesMoved(NSSet touches, UIEvent? evt)
+		{
+			base.TouchesMoved(touches, evt);
+
+			if (isDragged && touches.AnyObject is UITouch touch)
 			{
-				report(container, slider);
+				(Superview as MauiRangeSlider)?.ContinueTracking(touch, evt);
+			}
+		}
+
+		public override void TouchesEnded(NSSet touches, UIEvent? evt)
+		{
+			base.TouchesEnded(touches, evt);
+
+			if (isDragged)
+			{
+				isDragged = false;
+				(Superview as MauiRangeSlider)?.EndTracking(touches.AnyObject as UITouch, evt);
+			}
+		}
+
+		public override void TouchesCancelled(NSSet touches, UIEvent? evt)
+		{
+			base.TouchesCancelled(touches, evt);
+			CancelDrag();
+		}
+
+		void CancelDrag()
+		{
+			if (isDragged)
+			{
+				isDragged = false;
+				(Superview as MauiRangeSlider)?.CancelDrag();
 			}
 		}
 	}

@@ -85,7 +85,7 @@ public partial class RangeSliderTests
 			var upperThumb = GetThumbRectangle(upperSlider, upperSlider.Value);
 
 			// Assert
-			Assert.Equal(lowerThumb, upperThumb);
+			AotSafeAssert.Equal(lowerThumb, upperThumb);
 		});
 	}
 
@@ -127,19 +127,51 @@ public partial class RangeSliderTests
 		await AttachAsync(view, handler =>
 		{
 			var slider = handler.PlatformView.GetSlider(RangeSliderThumb.Upper);
-			slider.SendActionForControlEvents(UIControlEvent.TouchDown);
-			slider.Value = 0.88f;
-			slider.SendActionForControlEvents(UIControlEvent.ValueChanged);
-			slider.SendActionForControlEvents(UIControlEvent.TouchUpInside);
+			SendTouch(slider.TouchesBegan, GetPoint(handler.PlatformView, 0.7));
+			SendTouch(slider.TouchesMoved, GetPoint(handler.PlatformView, 0.88));
+			SendTouch(slider.TouchesEnded, GetPoint(handler.PlatformView, 0.88));
 
 			// Act
 			slider.Value = 0.33f;
 			slider.SendActionForControlEvents(UIControlEvent.ValueChanged);
 
 			// Assert
-			Assert.Equal((20, 90), (view.LowerValue, view.UpperValue));
+			AotSafeAssert.Equal((20, 90), (view.LowerValue, view.UpperValue));
 			Assert.Equal(0.9f, slider.Value);
-			Assert.Equal((1, 1), (events.Started, events.Completed));
+			AotSafeAssert.Equal((1, 1), (events.Started, events.Completed));
+		});
+	}
+
+	// In a scroll view, UIKit reports the end of a tap on a glass thumb before its start, and nothing after that
+	[Fact]
+	public async Task TapInAScrollView_CompletesTheDrag()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75 };
+		var events = CountDragEvents(view);
+
+		await AttachAsync(view, handler =>
+		{
+			var slider = handler.PlatformView.GetSlider(RangeSliderThumb.Lower);
+			var point = GetPoint(handler.PlatformView, 0.25);
+
+			// Act
+			slider.SendActionForControlEvents(UIControlEvent.TouchUpInside);
+			slider.SendActionForControlEvents(UIControlEvent.ValueChanged);
+			SendTouch(slider.TouchesBegan, point);
+			SendTouch(slider.TouchesEnded, point);
+
+			// Assert
+			AotSafeAssert.Equal((25, 75), (view.LowerValue, view.UpperValue));
+			AotSafeAssert.Equal((1, 1), (events.Started, events.Completed));
+
+			// Act
+			Drag(handler, 0.75, 0.6);
+
+			// Assert
+			Assert.Equal(60, view.UpperValue, 0.5);
+			AotSafeAssert.Equal((2, 2), (events.Started, events.Completed));
 		});
 	}
 
@@ -161,9 +193,8 @@ public partial class RangeSliderTests
 			// Act
 			if (isTrackedByTheSlider)
 			{
-				slider.SendActionForControlEvents(UIControlEvent.TouchDown);
-				slider.Value = 0.4f;
-				slider.SendActionForControlEvents(UIControlEvent.ValueChanged);
+				SendTouch(slider.TouchesBegan, GetPoint(platformView, 0.25));
+				SendTouch(slider.TouchesMoved, GetPoint(platformView, 0.4));
 				slider.SendActionForControlEvents(UIControlEvent.TouchCancel);
 			}
 			else
@@ -176,9 +207,9 @@ public partial class RangeSliderTests
 			}
 
 			// Assert
-			Assert.Equal((25, 400), (view.LowerValue, view.UpperValue));
+			AotSafeAssert.Equal((25, 400), (view.LowerValue, view.UpperValue));
 			Assert.Equal(0.25f, slider.Value);
-			Assert.Equal((1, 1), (events.Started, events.Completed));
+			AotSafeAssert.Equal((1, 1), (events.Started, events.Completed));
 		});
 	}
 
@@ -194,19 +225,19 @@ public partial class RangeSliderTests
 			var platformView = handler.PlatformView;
 
 			// Act
-			var isTabToUpperHandled = platformView.HandleKey(UIKeyboardHidUsage.KeyboardTab, "\t", 0);
-			platformView.HandleKey(UIKeyboardHidUsage.KeyboardRightArrow, string.Empty, 0);
-			var isTabOutHandled = platformView.HandleKey(UIKeyboardHidUsage.KeyboardTab, "\t", 0);
-			var isShiftTabToLowerHandled = platformView.HandleKey(UIKeyboardHidUsage.KeyboardTab, "\t", UIKeyModifierFlags.Shift);
-			platformView.HandleKey(UIKeyboardHidUsage.KeyboardRightArrow, string.Empty, 0);
-			var isShiftTabOutHandled = platformView.HandleKey(UIKeyboardHidUsage.KeyboardTab, "\t", UIKeyModifierFlags.Shift);
+			var isTabToUpperHandled = platformView.TryHandleKey(UIKeyboardHidUsage.KeyboardTab, "\t", 0);
+			platformView.TryHandleKey(UIKeyboardHidUsage.KeyboardRightArrow, string.Empty, 0);
+			var isTabOutHandled = platformView.TryHandleKey(UIKeyboardHidUsage.KeyboardTab, "\t", 0);
+			var isShiftTabToLowerHandled = platformView.TryHandleKey(UIKeyboardHidUsage.KeyboardTab, "\t", UIKeyModifierFlags.Shift);
+			platformView.TryHandleKey(UIKeyboardHidUsage.KeyboardRightArrow, string.Empty, 0);
+			var isShiftTabOutHandled = platformView.TryHandleKey(UIKeyboardHidUsage.KeyboardTab, "\t", UIKeyModifierFlags.Shift);
 
 			// Assert
 			Assert.True(isTabToUpperHandled);
 			Assert.False(isTabOutHandled);
 			Assert.True(isShiftTabToLowerHandled);
 			Assert.False(isShiftTabOutHandled);
-			Assert.Equal((21, 51), (view.LowerValue, view.UpperValue));
+			AotSafeAssert.Equal((21, 51), (view.LowerValue, view.UpperValue));
 		});
 	}
 
@@ -324,7 +355,7 @@ public partial class RangeSliderTests
 	private static partial (double Lower, double Upper) GetThumbPositions(RangeSliderHandler handler) =>
 		(handler.PlatformView.GetSlider(RangeSliderThumb.Lower).Value, handler.PlatformView.GetSlider(RangeSliderThumb.Upper).Value);
 
-	// UIKit asks the control which view a new touch belongs to, and tracks a slider's touch itself
+	// UIKit asks the control which view a new touch belongs to, and sends the touch there
 	private static partial void Press(RangeSliderHandler handler, double position)
 	{
 		var platformView = handler.PlatformView;
@@ -335,7 +366,7 @@ public partial class RangeSliderTests
 
 		if (touchedSlider is not null)
 		{
-			touchedSlider.SendActionForControlEvents(UIControlEvent.TouchDown);
+			SendTouch(touchedSlider.TouchesBegan, point);
 		}
 		else
 		{
@@ -346,38 +377,47 @@ public partial class RangeSliderTests
 
 	private static partial void DragTo(RangeSliderHandler handler, double position)
 	{
-		if (touchedSlider is null)
+		var point = GetPoint(handler.PlatformView, position);
+		touchedPosition = position;
+
+		if (touchedSlider is not null)
 		{
-			using var touch = new FingerTouch(GetPoint(handler.PlatformView, position));
+			SendTouch(touchedSlider.TouchesMoved, point);
+		}
+		else
+		{
+			using var touch = new FingerTouch(point);
 			handler.PlatformView.ContinueTracking(touch, null);
 		}
-		else if (position != touchedPosition)
-		{
-			touchedSlider.Value = (float)position;
-			touchedSlider.SendActionForControlEvents(UIControlEvent.ValueChanged);
-		}
-
-		touchedPosition = position;
 	}
 
 	private static partial void Release(RangeSliderHandler handler)
 	{
-		if (touchedSlider is null)
+		var point = GetPoint(handler.PlatformView, touchedPosition);
+
+		if (touchedSlider is not null)
 		{
-			using var touch = new FingerTouch(GetPoint(handler.PlatformView, touchedPosition));
-			handler.PlatformView.EndTracking(touch, null);
+			SendTouch(touchedSlider.TouchesEnded, point);
+			touchedSlider = null;
 		}
 		else
 		{
-			touchedSlider.SendActionForControlEvents(UIControlEvent.TouchUpInside);
-			touchedSlider = null;
+			using var touch = new FingerTouch(point);
+			handler.PlatformView.EndTracking(touch, null);
 		}
+	}
+
+	static void SendTouch(Action<NSSet, UIEvent?> sendTouches, CGPoint point)
+	{
+		using var touch = new FingerTouch(point);
+		using var touches = new NSSet(touch);
+		sendTouches(touches, null);
 	}
 
 	private static partial void PressKey(RangeSliderHandler handler, bool isLowerThumb, TestKey key)
 	{
 		var platformView = handler.PlatformView;
-		platformView.HandleKey(UIKeyboardHidUsage.KeyboardTab, "\t", isLowerThumb ? UIKeyModifierFlags.Shift : 0);
+		platformView.TryHandleKey(UIKeyboardHidUsage.KeyboardTab, "\t", isLowerThumb ? UIKeyModifierFlags.Shift : 0);
 
 		var (keyCode, characters) = key switch
 		{
@@ -394,7 +434,7 @@ public partial class RangeSliderTests
 			_ => throw new ArgumentOutOfRangeException(nameof(key))
 		};
 
-		Assert.True(platformView.HandleKey(keyCode, characters, 0));
+		Assert.True(platformView.TryHandleKey(keyCode, characters, 0));
 	}
 
 	private static partial (string Name, string Value, string Hint) GetScreenReaderText(RangeSliderHandler handler, bool isLowerThumb)
