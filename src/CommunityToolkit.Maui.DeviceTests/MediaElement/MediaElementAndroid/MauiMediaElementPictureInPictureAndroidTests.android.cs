@@ -1212,9 +1212,10 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		});
 	}
 
-	// Android reports the automatic start only once the small window has settled: controls that hide no earlier show in it
+	// Android reports the automatic start only once the small window has settled, so the controls must hide at the pause. Rarely, with Android's
+	// animations off, the app gets the report before the pause: the controls are then checked only at the pause.
 	[Fact]
-	public async Task HomeWhileTheControlsShowHidesThemBeforeAndroidReportsPictureInPicture()
+	public async Task HomeWhileTheControlsShowHidesThemWhenAndroidPausesTheActivity()
 	{
 		// Arrange
 		SkipWithoutPictureInPicture();
@@ -1223,8 +1224,19 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 
 		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
 		{
-			bool? wereControlsShowingWhenReported = null;
-			hostActivity.HandlePictureInPictureModeChange = _ => wereControlsShowingWhenReported ??= playerView.IsControllerFullyVisible;
+			var isPaused = false;
+			var isPictureInPictureReported = false;
+			var didControlsShowAfterThePause = false;
+			hostActivity.HandlePause = () =>
+			{
+				isPaused = true;
+				didControlsShowAfterThePause |= playerView.IsControllerFullyVisible;
+			};
+			hostActivity.HandlePictureInPictureModeChange = _ =>
+			{
+				isPictureInPictureReported = true;
+				didControlsShowAfterThePause |= isPaused && playerView.IsControllerFullyVisible;
+			};
 			var mediaElement = await ShowPlayingVideoOnThePageAsync(hostActivity, platformView, playerView);
 			mediaElement.ShouldShowPlaybackControls = true;
 			playerView.UseController = true;
@@ -1237,8 +1249,35 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			await PressHomeAsync();
 
 			// Assert
-			await WaitUntilAsync(() => wereControlsShowingWhenReported is not null, "Home never started picture-in-picture.", videoWaitTimeout);
-			Assert.False(wereControlsShowingWhenReported);
+			await WaitUntilAsync(() => isPictureInPictureReported, "Home never started picture-in-picture.", videoWaitTimeout);
+			await WaitUntilAsync(() => isPaused, "Home never paused the activity.", videoWaitTimeout);
+			Assert.False(didControlsShowAfterThePause);
+		});
+	}
+
+	[Fact]
+	public async Task PauseFromAndroid12HidesTheControlsOfTheFullScreenVideoAtOnce()
+	{
+		// Arrange
+		SkipWithoutPictureInPicture();
+		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(31), "Before Android 12, the library starts picture-in-picture itself, so a pause says nothing about a start.");
+
+		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		{
+			var mediaElement = await ShowPlayingVideoOnThePageAsync(hostActivity, platformView, playerView);
+			mediaElement.ShouldShowPlaybackControls = true;
+			playerView.UseController = true;
+			playerView.ControllerShowTimeoutMs = 0;
+			GetFullscreenButton(playerView).PerformClick();
+			playerView.ShowController();
+			await WaitUntilAsync(() => playerView.IsControllerFullyVisible, "The controls never showed.", videoWaitTimeout);
+
+			// Act
+			ReportLifecycleEvent(hostActivity, Lifecycle.Event.OnPause);
+
+			// Assert
+			Assert.False(playerView.FindViewById<PlayerControlView>(GetId(playerView, "exo_controller"))?.IsVisible);
+			ReportLifecycleEvent(hostActivity, Lifecycle.Event.OnResume);
 		});
 	}
 
@@ -1742,6 +1781,8 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			}
 			finally
 			{
+				hostActivity.HandlePause = null;
+				hostActivity.HandlePictureInPictureModeChange = null;
 				platformView.Dispose();
 				await hostActivity.FinishAndWaitAsync(videoWaitTimeout);
 			}

@@ -126,6 +126,74 @@ public class CameraViewHandlerWindowsConnectTests : CameraHandlerTestBase
 		});
 	}
 
+	// The camera discovery waits for Media Foundation, so a page can close before it ends: the connection must not open a camera that nobody
+	// releases, nor report anything on a view that is gone
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task DisconnectingTheHandlerDuringTheCameraDiscoveryOpensNoCameraAndRaisesNoErrorOccurred(bool isACameraFound)
+	{
+		// Arrange
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var discoverySource = new TaskCompletionSource();
+			var provider = new WindowsFakeCameraProvider
+			{
+				CamerasAfterRefresh = isACameraFound ? [CameraStartStopWindowsTests.CreateCamera("fake-connect-closed-page-device")] : [],
+				Discovery = discoverySource.Task
+			};
+			using var view = new CameraView();
+			using var errors = new CameraErrorRecorder(view);
+			var context = new WindowsRecordingSynchronizationContext();
+			var mediaFoundation = new WindowsScriptedMediaFoundation();
+			var handler = CreateConnectingHandler(view, provider, context, mediaFoundation);
+			Assert.Equal(1, provider.RefreshCount);
+
+			// Act
+			DisconnectAsOnTheUIThreadOfAnApp(handler, context);
+			discoverySource.SetResult();
+			var unhandled = context.Drain();
+
+			// Assert
+			Assert.Empty(unhandled);
+			Assert.Empty(mediaFoundation.Initializations);
+			Assert.Null(view.SelectedCamera);
+			Assert.Empty(errors.Errors);
+		});
+	}
+
+	[Fact]
+	public async Task DisconnectingTheHandlerWhileMediaFoundationOpensTheCameraReleasesItAndRaisesNoErrorOccurred()
+	{
+		// Arrange
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var discoverySource = new TaskCompletionSource();
+			var provider = new WindowsFakeCameraProvider { CamerasAfterRefresh = [CameraStartStopWindowsTests.CreateCamera("fake-connect-opening-device")], Discovery = discoverySource.Task };
+			using var view = new CameraView();
+			using var errors = new CameraErrorRecorder(view);
+			var context = new WindowsRecordingSynchronizationContext();
+			var mediaFoundation = new WindowsScriptedMediaFoundation { ObservesCancellation = true };
+			var handler = CreateConnectingHandler(view, provider, context, mediaFoundation);
+			discoverySource.SetResult();
+			Assert.Empty(context.Drain());
+			var initialization = Assert.Single(mediaFoundation.Initializations);
+
+			// Act
+			DisconnectAsOnTheUIThreadOfAnApp(handler, context);
+			var unhandled = context.Drain();
+
+			// Assert
+			Assert.Empty(unhandled);
+			Assert.Empty(errors.Errors);
+			Assert.True(await WindowsCameraEnvironment.IsClosedAsync(initialization.MediaCapture), "The MediaCapture of the closed page was not released.");
+		});
+	}
+
 	// An app's CameraViewHandler.PlatformViewFactory creates the platform view in place of CreatePlatformView, which was the only place that
 	// created the CameraManager: the first mapper that needed it threw, so the page with the CameraView could not be shown
 	[Fact]
@@ -437,6 +505,31 @@ public class CameraViewHandlerWindowsConnectTests : CameraHandlerTestBase
 		view.Handler?.DisconnectHandler();
 		view.Handler = null;
 		view.Dispose();
+	}
+
+	CameraViewHandler CreateConnectingHandler(CameraView view, ICameraProvider provider, WindowsRecordingSynchronizationContext context, WindowsScriptedMediaFoundation mediaFoundation)
+	{
+		CameraViewHandler handler;
+
+		using (new WindowsCameraProviderOverride(provider))
+		using (context.Install())
+		{
+			handler = CreateHandler<CameraViewHandler>(view);
+		}
+
+		mediaFoundation.ReplaceTheMediaFoundationOf(new WindowsCameraManagerAccessor(handler.CameraManager));
+
+		return handler;
+	}
+
+	// With the context of the connection installed, the cancellation resumes the connection inline, before the handler has released its
+	// CameraManager. Without it, ReportError would hide a missing catch
+	static void DisconnectAsOnTheUIThreadOfAnApp(CameraViewHandler handler, WindowsRecordingSynchronizationContext context)
+	{
+		using (context.Install())
+		{
+			((IElementHandler)handler).DisconnectHandler();
+		}
 	}
 
 	async Task ConnectAsync(ICameraProvider provider, Action<CameraView, CameraViewHandler, IReadOnlyList<Exception>, IReadOnlyList<Exception>> test)
