@@ -30,6 +30,8 @@ public partial class MauiRangeSlider : UIControl
 	UIColor? selectedRangeColor;
 	UIColor? lowerThumbColor;
 	UIColor? upperThumbColor;
+	UIColor? shownLowerThumbColor;
+	UIColor? shownUpperThumbColor;
 	double? trackThickness;
 	double? selectedRangeThickness;
 	double? trackCornerRadius;
@@ -254,8 +256,9 @@ public partial class MauiRangeSlider : UIControl
 
 	internal void UpdateThumbColors(UIColor? newLowerThumbColor, UIColor? newUpperThumbColor)
 	{
-		SetThumbColor(lowerSlider, newLowerThumbColor, ref lowerThumbColor);
-		SetThumbColor(upperSlider, newUpperThumbColor, ref upperThumbColor);
+		lowerThumbColor = newLowerThumbColor;
+		upperThumbColor = newUpperThumbColor;
+		ShowThumbColors();
 	}
 
 	internal void UpdateThumbSemantics(RangeSliderThumb thumb, string label, string? hint)
@@ -275,6 +278,7 @@ public partial class MauiRangeSlider : UIControl
 
 		Enabled = lowerSlider.Enabled = upperSlider.Enabled = isEnabled;
 		track.Alpha = isEnabled ? 1 : 0.5f;
+		ShowThumbColors();
 		SetNeedsLayout();
 	}
 
@@ -292,6 +296,13 @@ public partial class MauiRangeSlider : UIControl
 		{
 			slider.ThumbTintColor = currentColor = color;
 		}
+	}
+
+	void ShowThumbColors()
+	{
+		// iOS 15 keeps an app's color on a disabled thumb, later versions drop it
+		SetThumbColor(lowerSlider, Enabled ? lowerThumbColor : null, ref shownLowerThumbColor);
+		SetThumbColor(upperSlider, Enabled ? upperThumbColor : null, ref shownUpperThumbColor);
 	}
 
 	double GetPosition(RangeSliderThumb thumb) => thumb is RangeSliderThumb.Lower ? values.LowerPosition : values.UpperPosition;
