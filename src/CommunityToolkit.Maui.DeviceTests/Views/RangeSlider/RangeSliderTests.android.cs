@@ -54,6 +54,8 @@ public partial class RangeSliderTests
 		// Act & Assert
 		await RunInScrollViewAsync(async (view, events, scrollView, getPoint) =>
 		{
+			var valuesBeforeScrolling = (view.LowerValue, view.UpperValue);
+
 			// Act
 			var (x, y) = getPoint(0.5);
 			await SendGestureAsync(scrollView, [(x, y), (x, y - 50), (x, y - 100), (x, y - 150), (x, y - 200)]);
@@ -61,7 +63,7 @@ public partial class RangeSliderTests
 			// Assert
 			Assert.True(scrollView.ScrollY > 0, "The page did not scroll, so the gesture proves nothing.");
 			Assert.Equal((0, 0), (events.Started, events.Completed));
-			Assert.Equal((30, 75), (view.LowerValue, view.UpperValue));
+			Assert.Equal(valuesBeforeScrolling, (view.LowerValue, view.UpperValue));
 		});
 
 		await RunInScrollViewAsync(async (view, events, scrollView, getPoint) =>
