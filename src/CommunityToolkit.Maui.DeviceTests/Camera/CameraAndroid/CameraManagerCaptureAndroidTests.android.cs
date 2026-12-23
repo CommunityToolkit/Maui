@@ -65,14 +65,11 @@ public class CameraManagerCaptureAndroidTests : CameraAndroidTestBase
 		return (IResolutionFilter)Activator.CreateInstance(type, new Android.Util.Size(width, height))!;
 	}
 
-	static IResolutionFilter CreatePreviewResolutionFilter(int width, int height, params Size[] photoSizes) =>
-		CreatePreviewResolutionFilter(true, width, height, photoSizes);
-
-	static IResolutionFilter CreatePreviewResolutionFilter(bool isCapturePhotoSession, int width, int height, params Size[] photoSizes)
+	static IResolutionFilter CreatePreviewResolutionFilter(int width, int height, params Size[] photoSizes)
 	{
 		var type = typeof(CameraManager).GetNestedType("PreviewResolutionFilter", BindingFlags.NonPublic) ?? throw new MissingMemberException("CameraManager.PreviewResolutionFilter");
 		var view = new CameraView { SelectedCamera = new CameraInfo("Test Camera", "test-camera", CameraPosition.Rear, false, 1, 1, photoSizes, null!) };
-		return (IResolutionFilter)Activator.CreateInstance(type, CreateResolutionFilter(width, height), view, (Func<bool>)(() => isCapturePhotoSession))!;
+		return (IResolutionFilter)Activator.CreateInstance(type, CreateResolutionFilter(width, height), view)!;
 	}
 
 	static byte[] ReadPlane(AImage image)
@@ -788,20 +785,5 @@ public class CameraManagerCaptureAndroidTests : CameraAndroidTestBase
 		// Assert
 		Assert.Same(supported, filtered);
 		AotSafeAssert.SequenceEqual(new[] { (1440, 1080), (1920, 1080) }, Dimensions(filtered));
-	}
-
-	[Fact]
-	public void ThePreviewOfAVideoSessionKeepsTheLargestSizeFirst()
-	{
-		// Arrange
-		SetupBuilder();
-		var filter = CreatePreviewResolutionFilter(false, 3264, 2448, new Size(3264, 2448));
-		var supported = Sizes((1440, 1080), (1920, 1080));
-
-		// Act
-		var filtered = filter.Filter(supported, 0)!;
-
-		// Assert
-		AotSafeAssert.SequenceEqual(new[] { (1920, 1080), (1440, 1080) }, Dimensions(filtered));
 	}
 }
