@@ -148,6 +148,35 @@ public class RangeSliderMinimumAboveMaximumAnalyzerTests
 		await VerifyAnalyzerAsync(source, []);
 	}
 
+	// The other tests use a stand-in, which would still pass after the toolkit renamed the control or its properties
+	[Fact]
+	public async Task ToolkitsRangeSliderInXaml_ReportsOnMinimum()
+	{
+		// Arrange
+		const string xaml = """<ContentPage><toolkit:RangeSlider {|#0:Minimum|}="100" Maximum="0" /></ContentPage>""";
+
+		// Act & Assert
+		await VerifyAnalyzerAsync("", [typeof(Views.RangeSlider), typeof(Core.IRangeSlider)], [("Page.xaml", xaml)], CreateExpectedDiagnostic("100", "0"));
+	}
+
+	[Fact]
+	public async Task ToolkitsRangeSliderInAnObjectInitializer_ReportsOnMinimum()
+	{
+		// Arrange
+		const string source =
+			"""
+			using CommunityToolkit.Maui.Views;
+
+			class Caller
+			{
+				RangeSlider Create() => new() { {|#0:Minimum = 100|}, Maximum = 0 };
+			}
+			""";
+
+		// Act & Assert
+		await VerifyAnalyzerAsync(source, [typeof(Views.RangeSlider), typeof(Core.IRangeSlider)], CreateExpectedDiagnostic("100", "0"));
+	}
+
 	static string CreateSource(string statements) =>
 		$$"""
 		using CommunityToolkit.Maui.Views;

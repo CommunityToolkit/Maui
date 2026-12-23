@@ -2,23 +2,26 @@ namespace CommunityToolkit.Maui.Core.Views;
 
 sealed record RangeSliderTrackShapes
 {
-	public RangeSliderTrackShapes(double? trackThickness, double? selectedTrackThickness, double? trackCornerRadius, double? selectedTrackCornerRadius, double nativeTrackThickness, double? nativeSelectedTrackCornerRadius = null)
+	public RangeSliderTrackShapes(double? trackThickness, double? selectedRangeThickness, double? trackCornerRadius, double? selectedRangeCornerRadius, double nativeTrackThickness, double? nativeSelectedRangeCornerRadius = null)
 	{
 		TrackThickness = trackThickness ?? nativeTrackThickness;
-		SelectedTrackThickness = selectedTrackThickness ?? TrackThickness;
+		SelectedRangeThickness = selectedRangeThickness ?? TrackThickness;
 		TrackCornerRadius = GetCornerRadius(trackCornerRadius, TrackThickness);
-		SelectedTrackCornerRadius = GetCornerRadius(selectedTrackCornerRadius ?? trackCornerRadius ?? nativeSelectedTrackCornerRadius, SelectedTrackThickness);
+		SelectedRangeCornerRadius = GetCornerRadius(selectedRangeCornerRadius ?? trackCornerRadius ?? nativeSelectedRangeCornerRadius, SelectedRangeThickness);
 	}
 
 	public double TrackThickness { get; }
 
-	public double SelectedTrackThickness { get; }
+	public double SelectedRangeThickness { get; }
 
-	public double LargestThickness => Math.Max(TrackThickness, SelectedTrackThickness);
+	public double LargestThickness => Math.Max(TrackThickness, SelectedRangeThickness);
 
 	public double TrackCornerRadius { get; }
 
-	public double SelectedTrackCornerRadius { get; }
+	public double SelectedRangeCornerRadius { get; }
+
+	public static RangeSliderTrackShapes Create(IRangeSlider rangeSlider, double nativeTrackThickness, double? nativeSelectedRangeCornerRadius = null) =>
+		new(rangeSlider.TrackThickness, rangeSlider.SelectedRangeThickness, rangeSlider.TrackCornerRadius, rangeSlider.SelectedRangeCornerRadius, nativeTrackThickness, nativeSelectedRangeCornerRadius);
 
 	// A larger radius draws pointed ends on Windows and breaks the shape on Apple platforms
 	static double GetCornerRadius(double? cornerRadius, double thickness) => Math.Min(cornerRadius ?? double.PositiveInfinity, thickness / 2);

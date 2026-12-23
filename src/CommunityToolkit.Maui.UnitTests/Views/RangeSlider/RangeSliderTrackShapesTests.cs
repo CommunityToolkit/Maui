@@ -1,4 +1,5 @@
 using CommunityToolkit.Maui.Core.Views;
+using CommunityToolkit.Maui.Views;
 using FluentAssertions;
 using Xunit;
 
@@ -17,18 +18,47 @@ public class RangeSliderTrackShapesTests : BaseTest
 	[InlineData(14d, 10d, 7d, null, 16, 2d, 14, 10, 7, 5)]
 	[InlineData(14d, 10d, null, 3d, 4, null, 14, 10, 7, 3)]
 	public void MissingSizes_FallBackToTheTrackThenToThePlatform(
-		double? trackThickness, double? selectedTrackThickness, double? trackCornerRadius, double? selectedTrackCornerRadius, double nativeTrackThickness, double? nativeSelectedTrackCornerRadius,
-		double expectedTrackThickness, double expectedSelectedTrackThickness, double expectedTrackCornerRadius, double expectedSelectedTrackCornerRadius)
+		double? trackThickness, double? selectedRangeThickness, double? trackCornerRadius, double? selectedRangeCornerRadius, double nativeTrackThickness, double? nativeSelectedRangeCornerRadius,
+		double expectedTrackThickness, double expectedSelectedRangeThickness, double expectedTrackCornerRadius, double expectedSelectedRangeCornerRadius)
 	{
 		// Act
-		var shapes = new RangeSliderTrackShapes(trackThickness, selectedTrackThickness, trackCornerRadius, selectedTrackCornerRadius, nativeTrackThickness, nativeSelectedTrackCornerRadius);
+		var shapes = new RangeSliderTrackShapes(trackThickness, selectedRangeThickness, trackCornerRadius, selectedRangeCornerRadius, nativeTrackThickness, nativeSelectedRangeCornerRadius);
 
 		// Assert
 		shapes.TrackThickness.Should().Be(expectedTrackThickness);
-		shapes.SelectedTrackThickness.Should().Be(expectedSelectedTrackThickness);
-		shapes.LargestThickness.Should().Be(Math.Max(expectedTrackThickness, expectedSelectedTrackThickness));
+		shapes.SelectedRangeThickness.Should().Be(expectedSelectedRangeThickness);
+		shapes.LargestThickness.Should().Be(Math.Max(expectedTrackThickness, expectedSelectedRangeThickness));
 		shapes.TrackCornerRadius.Should().Be(expectedTrackCornerRadius);
-		shapes.SelectedTrackCornerRadius.Should().Be(expectedSelectedTrackCornerRadius);
+		shapes.SelectedRangeCornerRadius.Should().Be(expectedSelectedRangeCornerRadius);
+	}
+
+	[Fact]
+	public void Create_ReadsEachSizeFromTheRangeSlider()
+	{
+		// Arrange
+		var rangeSlider = new RangeSlider
+		{
+			TrackThickness = 14,
+			SelectedRangeThickness = 10,
+			TrackCornerRadius = 6,
+			SelectedRangeCornerRadius = 3,
+		};
+
+		// Act
+		var shapes = RangeSliderTrackShapes.Create(rangeSlider, nativeTrackThickness: 4);
+
+		// Assert
+		shapes.Should().Be(new RangeSliderTrackShapes(14, 10, 6, 3, nativeTrackThickness: 4));
+	}
+
+	[Fact]
+	public void Create_WithoutSizes_KeepsThePlatformsSizes()
+	{
+		// Act
+		var shapes = RangeSliderTrackShapes.Create(new RangeSlider(), nativeTrackThickness: 16, nativeSelectedRangeCornerRadius: 2);
+
+		// Assert
+		shapes.Should().Be(new RangeSliderTrackShapes(null, null, null, null, nativeTrackThickness: 16, nativeSelectedRangeCornerRadius: 2));
 	}
 
 	[Theory]
@@ -38,16 +68,16 @@ public class RangeSliderTrackShapesTests : BaseTest
 	[InlineData(0d, 6d, null, null, 4, 0d, 0, 6, 0, 0)]
 	[InlineData(0d, null, null, null, 4, null, 0, 0, 0, 0)]
 	public void CornerRadius_IsAtMostHalfOfTheThickness(
-		double? trackThickness, double? selectedTrackThickness, double? trackCornerRadius, double? selectedTrackCornerRadius, double nativeTrackThickness, double? nativeSelectedTrackCornerRadius,
-		double expectedTrackThickness, double expectedSelectedTrackThickness, double expectedTrackCornerRadius, double expectedSelectedTrackCornerRadius)
+		double? trackThickness, double? selectedRangeThickness, double? trackCornerRadius, double? selectedRangeCornerRadius, double nativeTrackThickness, double? nativeSelectedRangeCornerRadius,
+		double expectedTrackThickness, double expectedSelectedRangeThickness, double expectedTrackCornerRadius, double expectedSelectedRangeCornerRadius)
 	{
 		// Act
-		var shapes = new RangeSliderTrackShapes(trackThickness, selectedTrackThickness, trackCornerRadius, selectedTrackCornerRadius, nativeTrackThickness, nativeSelectedTrackCornerRadius);
+		var shapes = new RangeSliderTrackShapes(trackThickness, selectedRangeThickness, trackCornerRadius, selectedRangeCornerRadius, nativeTrackThickness, nativeSelectedRangeCornerRadius);
 
 		// Assert
 		shapes.TrackThickness.Should().Be(expectedTrackThickness);
-		shapes.SelectedTrackThickness.Should().Be(expectedSelectedTrackThickness);
+		shapes.SelectedRangeThickness.Should().Be(expectedSelectedRangeThickness);
 		shapes.TrackCornerRadius.Should().Be(expectedTrackCornerRadius);
-		shapes.SelectedTrackCornerRadius.Should().Be(expectedSelectedTrackCornerRadius);
+		shapes.SelectedRangeCornerRadius.Should().Be(expectedSelectedRangeCornerRadius);
 	}
 }

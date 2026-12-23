@@ -24,13 +24,13 @@ public partial class RangeSliderHandler : ViewHandler<IRangeSlider, PlatformView
 		[nameof(IRangeSlider.LowerValue)] = MapRange,
 		[nameof(IRangeSlider.UpperValue)] = MapRange,
 		[nameof(IRangeSlider.TrackColor)] = MapTrackColor,
-		[nameof(IRangeSlider.SelectedTrackColor)] = MapSelectedTrackColor,
+		[nameof(IRangeSlider.SelectedRangeColor)] = MapSelectedRangeColor,
 		[nameof(IRangeSlider.LowerThumbColor)] = MapThumbColors,
 		[nameof(IRangeSlider.UpperThumbColor)] = MapThumbColors,
 		[nameof(IRangeSlider.TrackThickness)] = MapTrackShapes,
-		[nameof(IRangeSlider.SelectedTrackThickness)] = MapTrackShapes,
+		[nameof(IRangeSlider.SelectedRangeThickness)] = MapTrackShapes,
 		[nameof(IRangeSlider.TrackCornerRadius)] = MapTrackShapes,
-		[nameof(IRangeSlider.SelectedTrackCornerRadius)] = MapTrackShapes,
+		[nameof(IRangeSlider.SelectedRangeCornerRadius)] = MapTrackShapes,
 		[nameof(IRangeSlider.LowerThumbDescription)] = MapThumbDescriptions,
 		[nameof(IRangeSlider.UpperThumbDescription)] = MapThumbDescriptions,
 		[nameof(IView.Semantics)] = MapSemantics,
@@ -99,12 +99,12 @@ public partial class RangeSliderHandler : ViewHandler<IRangeSlider, PlatformView
 	}
 
 	/// <summary>
-	/// Applies <see cref="IRangeSlider.SelectedTrackColor"/> to the platform view.
+	/// Applies <see cref="IRangeSlider.SelectedRangeColor"/> to the platform view.
 	/// </summary>
 	/// <param name="handler">An instance of <see cref="RangeSliderHandler"/>.</param>
 	/// <param name="view">An instance of <see cref="IRangeSlider"/>.</param>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="handler"/> or <paramref name="view"/> is <see langword="null"/>.</exception>
-	public static void MapSelectedTrackColor(RangeSliderHandler handler, IRangeSlider view)
+	public static void MapSelectedRangeColor(RangeSliderHandler handler, IRangeSlider view)
 	{
 		ArgumentNullException.ThrowIfNull(handler);
 		ArgumentNullException.ThrowIfNull(view);

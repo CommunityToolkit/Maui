@@ -575,7 +575,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 	[InlineData(20d, 50d, FlowDirection.RightToLeft, new[] { 0.65 }, new[] { 0.35 })]
 	[InlineData(0d, 0d, FlowDirection.LeftToRight, new double[0], new[] { 0.5 })]
 	[InlineData(100d, 100d, FlowDirection.LeftToRight, new double[0], new[] { 0.5 })]
-	public async Task Pixels_ShowTheSelectedTrackBetweenTheThumbs(double lowerValue, double upperValue, FlowDirection flowDirection, double[] selectedColumns, double[] otherColumns)
+	public async Task Pixels_ShowTheSelectedRangeBetweenTheThumbs(double lowerValue, double upperValue, FlowDirection flowDirection, double[] selectedColumns, double[] otherColumns)
 	{
 		// Arrange
 		SetupBuilder();
@@ -586,10 +586,10 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 			UpperValue = upperValue,
 			FlowDirection = flowDirection,
 			TrackColor = Colors.Blue,
-			SelectedTrackColor = Colors.Red
+			SelectedRangeColor = Colors.Red
 		};
 
-		// Material 3 draws a dot in the selected track's color at each end of the track
+		// Material 3 draws a dot in the selected range's color at each end of the track
 		var betweenTheEnds = new RectF(0.1f, 0, 0.8f, 1);
 
 		await AttachAsync(view, async handler =>
@@ -599,7 +599,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 				image => selectedColumns.All(column => image.ShowsOnly(Colors.Red, GetMiddleOfTrack(column)))
 					&& otherColumns.All(column => image.ShowsOnly(Colors.Blue, GetMiddleOfTrack(column)))
 					&& (selectedColumns.Length > 0 || !image.Contains(Colors.Red, betweenTheEnds)),
-				"The selected track is not between the thumbs.");
+				"The selected range is not between the thumbs.");
 		});
 	}
 
@@ -629,7 +629,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 				{
 					return true;
 				}
-			}, timeout: 10000, message: "The disabled control still shows the app's selected track color.");
+			}, timeout: 10000, message: "The disabled control still shows the app's selected range color.");
 		});
 	}
 
@@ -698,7 +698,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 	[InlineData(8d, 16d, 0d, 25d, 75d, FlowDirection.LeftToRight, 0.5)]
 	[InlineData(14d, 10d, null!, 20d, 50d, FlowDirection.RightToLeft, 0.65)]
 	[InlineData(14d, 10d, null!, 0d, 100d, FlowDirection.LeftToRight, 0.5)]
-	public async Task Pixels_ShowBothTrackThicknessesAndCorners(double trackThickness, double selectedTrackThickness, double? cornerRadius, double lowerValue, double upperValue, FlowDirection flowDirection, double selectedColumn)
+	public async Task Pixels_ShowBothTrackThicknessesAndCorners(double trackThickness, double selectedRangeThickness, double? cornerRadius, double lowerValue, double upperValue, FlowDirection flowDirection, double selectedColumn)
 	{
 		// Arrange
 		SetupBuilder();
@@ -707,7 +707,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		view.UpperValue = upperValue;
 		view.FlowDirection = flowDirection;
 		view.TrackThickness = trackThickness;
-		view.SelectedTrackThickness = selectedTrackThickness;
+		view.SelectedRangeThickness = selectedRangeThickness;
 		view.TrackCornerRadius = cornerRadius;
 
 		// Thumbs at both ends leave no track beside the selected one
@@ -717,7 +717,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		{
 			// Act & Assert
 			await VisualBehaviorHelpers.WaitForImageAsync(handler.PlatformView, MauiContext,
-				image => IsAbout(selectedTrackThickness, image.GetColumnHeight(selectedColumn, Colors.Red))
+				image => IsAbout(selectedRangeThickness, image.GetColumnHeight(selectedColumn, Colors.Red))
 					&& (!isTrackVisible || (IsAbout(trackThickness, image.GetColumnHeight(0.1, Colors.Blue))
 						// A straight end is as high as the track from its first column, a round one is clearly lower there
 						&& (cornerRadius is 0 ? IsAbout(trackThickness, image.GetEndHeight(Colors.Blue)) : image.GetEndHeight(Colors.Blue) < trackThickness - 3))),
@@ -732,7 +732,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		SetupBuilder();
 		var view = CreateColoredRangeSlider();
 		view.TrackThickness = 8;
-		view.SelectedTrackThickness = 16;
+		view.SelectedRangeThickness = 16;
 		view.IsEnabled = false;
 
 		await AttachAsync(view, async handler =>
@@ -754,9 +754,9 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		reset.LowerThumbColor = Colors.Lime;
 		reset.UpperThumbColor = Colors.Yellow;
 		reset.TrackThickness = 14;
-		reset.SelectedTrackThickness = 10;
+		reset.SelectedRangeThickness = 10;
 		reset.TrackCornerRadius = 0;
-		reset.SelectedTrackCornerRadius = 0;
+		reset.SelectedRangeCornerRadius = 0;
 		var layout = new VerticalStackLayout { WidthRequest = 300, Children = { untouched, reset } };
 
 		await AttachAndRun(layout, async _ =>
@@ -768,13 +768,13 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 
 			// Act
 			reset.TrackColor = null;
-			reset.SelectedTrackColor = null;
+			reset.SelectedRangeColor = null;
 			reset.LowerThumbColor = null;
 			reset.UpperThumbColor = null;
 			reset.TrackThickness = null;
-			reset.SelectedTrackThickness = null;
+			reset.SelectedRangeThickness = null;
 			reset.TrackCornerRadius = null;
-			reset.SelectedTrackCornerRadius = null;
+			reset.SelectedRangeCornerRadius = null;
 
 			// Assert
 			await AssertEventually(async () =>
@@ -809,7 +809,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 					var image = await VisualBehaviorHelpers.GetImageAsync(rangeSliderView, MauiContext);
 					var expectedImage = await VisualBehaviorHelpers.GetImageAsync(sliderView, MauiContext);
 
-					// The selected track, the thumb and the rest of the track
+					// The selected range, the thumb and the rest of the track
 					return new[] { 0.25, 0.5, 0.75 }.All(column => image.HasSameMiddlePixel(expectedImage, column))
 						&& !image.HasSameColor(0.25, 0.75);
 				}, timeout: 5000, message: $"The colors in the {theme} theme are not the platform slider's.");
@@ -915,7 +915,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		LowerValue = 25,
 		UpperValue = 75,
 		TrackColor = Colors.Blue,
-		SelectedTrackColor = Colors.Red
+		SelectedRangeColor = Colors.Red
 	};
 
 	static RangeSlider CreateRangeSliderWithColoredThumbs(double lowerValue, double upperValue) => new()

@@ -84,7 +84,7 @@ public partial class RangeSlider : View, IRangeSlider
 	/// Gets or sets the color of the track between the two thumbs, or <see langword="null"/>, the default, for the platform's color. This is a bindable property.
 	/// </summary>
 	[BindableProperty]
-	public partial Color? SelectedTrackColor { get; set; }
+	public partial Color? SelectedRangeColor { get; set; }
 
 	/// <summary>
 	/// Gets or sets the color of the lower thumb, or <see langword="null"/>, the default, for the platform's color. This is a bindable property.
@@ -103,7 +103,7 @@ public partial class RangeSlider : View, IRangeSlider
 	/// This is a bindable property.
 	/// </summary>
 	/// <remarks>
-	/// The track between the two thumbs has the same thickness, unless <see cref="SelectedTrackThickness"/> is set. The thumbs keep their size, and the
+	/// The track between the two thumbs has the same thickness, unless <see cref="SelectedRangeThickness"/> is set. The thumbs keep their size, and the
 	/// control grows when the track needs more height. A negative or non-finite value is ignored, and .NET MAUI logs a warning.
 	/// </remarks>
 	[BindableProperty(ValidateValueMethodName = nameof(IsNullOrNotNegative))]
@@ -115,7 +115,7 @@ public partial class RangeSlider : View, IRangeSlider
 	/// </summary>
 	/// <remarks>A negative or non-finite value is ignored, and .NET MAUI logs a warning.</remarks>
 	[BindableProperty(ValidateValueMethodName = nameof(IsNullOrNotNegative))]
-	public partial double? SelectedTrackThickness { get; set; }
+	public partial double? SelectedRangeThickness { get; set; }
 
 	/// <summary>
 	/// Gets or sets the radius of the corners at both ends of the track, in device-independent units, or <see langword="null"/>, the default, for the
@@ -139,7 +139,7 @@ public partial class RangeSlider : View, IRangeSlider
 	/// A negative or non-finite value is ignored, and .NET MAUI logs a warning.
 	/// </remarks>
 	[BindableProperty(ValidateValueMethodName = nameof(IsNullOrNotNegative))]
-	public partial double? SelectedTrackCornerRadius { get; set; }
+	public partial double? SelectedRangeCornerRadius { get; set; }
 
 	/// <summary>
 	/// Gets or sets what a screen reader calls the lower thumb, such as "Lowest price". This is a bindable property.

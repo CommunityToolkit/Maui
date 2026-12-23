@@ -22,7 +22,7 @@ public interface IRangeSlider : IView
 	Color? TrackColor { get; }
 
 	/// <summary>Gets the color of the track between the two thumbs, or <see langword="null"/> for the platform's color.</summary>
-	Color? SelectedTrackColor { get; }
+	Color? SelectedRangeColor { get; }
 
 	/// <summary>Gets the color of the lower thumb, or <see langword="null"/> for the platform's color.</summary>
 	Color? LowerThumbColor { get; }
@@ -34,13 +34,13 @@ public interface IRangeSlider : IView
 	double? TrackThickness { get; }
 
 	/// <summary>Gets the thickness of the track between the two thumbs in device-independent units, or <see langword="null"/> for the thickness of the rest of the track.</summary>
-	double? SelectedTrackThickness { get; }
+	double? SelectedRangeThickness { get; }
 
 	/// <summary>Gets the radius of the corners at both ends of the track in device-independent units, or <see langword="null"/> for the platform's shape, which is fully round.</summary>
 	double? TrackCornerRadius { get; }
 
 	/// <summary>Gets the radius of the corners at both ends of the track between the two thumbs in device-independent units, or <see langword="null"/> for <see cref="TrackCornerRadius"/>, or the platform's shape when that is <see langword="null"/> too.</summary>
-	double? SelectedTrackCornerRadius { get; }
+	double? SelectedRangeCornerRadius { get; }
 
 	/// <summary>Gets what a screen reader calls the lower thumb, or <see langword="null"/> for "Range start".</summary>
 	string? LowerThumbDescription { get; }

@@ -35,13 +35,13 @@ public class RangeSliderTests : BaseViewTest
 		rangeSlider.UpperValue.Should().Be(1);
 		rangeSlider.StepSize.Should().BeNull();
 		rangeSlider.TrackColor.Should().BeNull();
-		rangeSlider.SelectedTrackColor.Should().BeNull();
+		rangeSlider.SelectedRangeColor.Should().BeNull();
 		rangeSlider.LowerThumbColor.Should().BeNull();
 		rangeSlider.UpperThumbColor.Should().BeNull();
 		rangeSlider.TrackThickness.Should().BeNull();
-		rangeSlider.SelectedTrackThickness.Should().BeNull();
+		rangeSlider.SelectedRangeThickness.Should().BeNull();
 		rangeSlider.TrackCornerRadius.Should().BeNull();
-		rangeSlider.SelectedTrackCornerRadius.Should().BeNull();
+		rangeSlider.SelectedRangeCornerRadius.Should().BeNull();
 		rangeSlider.LowerThumbDescription.Should().BeNull();
 		rangeSlider.UpperThumbDescription.Should().BeNull();
 		rangeSlider.DragStartedCommand.Should().BeNull();
@@ -513,22 +513,22 @@ public class RangeSliderTests : BaseViewTest
 	public void InvalidTrackSizes_AreIgnored(double size)
 	{
 		// Arrange
-		var rangeSlider = new RangeSlider { TrackThickness = 0, SelectedTrackThickness = 0, TrackCornerRadius = 0, SelectedTrackCornerRadius = 0 };
+		var rangeSlider = new RangeSlider { TrackThickness = 0, SelectedRangeThickness = 0, TrackCornerRadius = 0, SelectedRangeCornerRadius = 0 };
 
 		// Act
 		rangeSlider.TrackThickness = size;
-		rangeSlider.SelectedTrackThickness = size;
+		rangeSlider.SelectedRangeThickness = size;
 		rangeSlider.TrackCornerRadius = size;
-		rangeSlider.SelectedTrackCornerRadius = size;
-		var sizesAfterInvalidValue = (rangeSlider.TrackThickness, rangeSlider.SelectedTrackThickness, rangeSlider.TrackCornerRadius, rangeSlider.SelectedTrackCornerRadius);
+		rangeSlider.SelectedRangeCornerRadius = size;
+		var sizesAfterInvalidValue = (rangeSlider.TrackThickness, rangeSlider.SelectedRangeThickness, rangeSlider.TrackCornerRadius, rangeSlider.SelectedRangeCornerRadius);
 		rangeSlider.TrackThickness = null;
-		rangeSlider.SelectedTrackThickness = null;
+		rangeSlider.SelectedRangeThickness = null;
 		rangeSlider.TrackCornerRadius = null;
-		rangeSlider.SelectedTrackCornerRadius = null;
+		rangeSlider.SelectedRangeCornerRadius = null;
 
 		// Assert
 		sizesAfterInvalidValue.Should().Be((0d, 0d, 0d, 0d));
-		(rangeSlider.TrackThickness, rangeSlider.SelectedTrackThickness, rangeSlider.TrackCornerRadius, rangeSlider.SelectedTrackCornerRadius).Should().Be((null, null, null, null));
+		(rangeSlider.TrackThickness, rangeSlider.SelectedRangeThickness, rangeSlider.TrackCornerRadius, rangeSlider.SelectedRangeCornerRadius).Should().Be((null, null, null, null));
 	}
 
 	[Fact]
@@ -559,13 +559,13 @@ public class RangeSliderTests : BaseViewTest
 			(nameof(IRangeSlider.LowerValue), () => rangeSlider.LowerValue = 10),
 			(nameof(IRangeSlider.UpperValue), () => rangeSlider.UpperValue = 20),
 			(nameof(IRangeSlider.TrackColor), () => rangeSlider.TrackColor = Colors.Red),
-			(nameof(IRangeSlider.SelectedTrackColor), () => rangeSlider.SelectedTrackColor = Colors.Red),
+			(nameof(IRangeSlider.SelectedRangeColor), () => rangeSlider.SelectedRangeColor = Colors.Red),
 			(nameof(IRangeSlider.LowerThumbColor), () => rangeSlider.LowerThumbColor = Colors.Red),
 			(nameof(IRangeSlider.UpperThumbColor), () => rangeSlider.UpperThumbColor = Colors.Red),
 			(nameof(IRangeSlider.TrackThickness), () => rangeSlider.TrackThickness = 14),
-			(nameof(IRangeSlider.SelectedTrackThickness), () => rangeSlider.SelectedTrackThickness = 10),
+			(nameof(IRangeSlider.SelectedRangeThickness), () => rangeSlider.SelectedRangeThickness = 10),
 			(nameof(IRangeSlider.TrackCornerRadius), () => rangeSlider.TrackCornerRadius = 7),
-			(nameof(IRangeSlider.SelectedTrackCornerRadius), () => rangeSlider.SelectedTrackCornerRadius = 5),
+			(nameof(IRangeSlider.SelectedRangeCornerRadius), () => rangeSlider.SelectedRangeCornerRadius = 5),
 			(nameof(IRangeSlider.LowerThumbDescription), () => rangeSlider.LowerThumbDescription = "Lowest price"),
 			(nameof(IRangeSlider.UpperThumbDescription), () => rangeSlider.UpperThumbDescription = "Highest price"),
 			(nameof(IView.IsEnabled), () => rangeSlider.IsEnabled = false)
@@ -604,9 +604,9 @@ public class RangeSliderTests : BaseViewTest
 
 	[Theory]
 	[InlineData(nameof(RangeSlider.TrackThickness))]
-	[InlineData(nameof(RangeSlider.SelectedTrackThickness))]
+	[InlineData(nameof(RangeSlider.SelectedRangeThickness))]
 	[InlineData(nameof(RangeSlider.TrackCornerRadius))]
-	[InlineData(nameof(RangeSlider.SelectedTrackCornerRadius))]
+	[InlineData(nameof(RangeSlider.SelectedRangeCornerRadius))]
 	public void TrackSizeChange_InvalidatesTheMeasure(string propertyName)
 	{
 		// Arrange
@@ -620,14 +620,14 @@ public class RangeSliderTests : BaseViewTest
 			case nameof(RangeSlider.TrackThickness):
 				rangeSlider.TrackThickness = 60;
 				break;
-			case nameof(RangeSlider.SelectedTrackThickness):
-				rangeSlider.SelectedTrackThickness = 60;
+			case nameof(RangeSlider.SelectedRangeThickness):
+				rangeSlider.SelectedRangeThickness = 60;
 				break;
 			case nameof(RangeSlider.TrackCornerRadius):
 				rangeSlider.TrackCornerRadius = 7;
 				break;
 			default:
-				rangeSlider.SelectedTrackCornerRadius = 7;
+				rangeSlider.SelectedRangeCornerRadius = 7;
 				break;
 		}
 
