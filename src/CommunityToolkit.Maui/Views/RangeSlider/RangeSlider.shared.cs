@@ -274,12 +274,12 @@ public partial class RangeSlider : ContentView
 			UpdateFocusedSliderLayout();
 		}
 
-		if (e.PropertyName.Is(LowerValueProperty))
+		if (e.PropertyName == LowerValueProperty.PropertyName)
 		{
 			UpdateLowerSliderValue();
 		}
 
-		if (e.PropertyName.Is(UpperValueProperty))
+		if (e.PropertyName == UpperValueProperty.PropertyName)
 		{
 			UpdateUpperSliderValue();
 		}
@@ -333,7 +333,7 @@ public partial class RangeSlider : ContentView
 			return;
 		}
 
-		if (e.PropertyName.Is(Slider.ValueProperty))
+		if (e.PropertyName == Slider.ValueProperty.PropertyName)
 		{
 			LowerValue = CalculateValueFromSliderValue(lowerSlider.Value);
 			SetFocusMode(RangeSliderFocusMode.Lower);
@@ -366,7 +366,7 @@ public partial class RangeSlider : ContentView
 			return;
 		}
 
-		if (e.PropertyName.Is(Slider.ValueProperty))
+		if (e.PropertyName == Slider.ValueProperty.PropertyName)
 		{
 			UpperValue = CalculateValueFromSliderValue(upperSlider.Value);
 			SetFocusMode(RangeSliderFocusMode.Upper);
