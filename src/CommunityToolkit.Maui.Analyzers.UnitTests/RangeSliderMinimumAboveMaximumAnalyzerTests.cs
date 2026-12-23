@@ -86,6 +86,7 @@ public class RangeSliderMinimumAboveMaximumAnalyzerTests
 	[InlineData("""<ContentPage><!-- <toolkit:RangeSlider Minimum="100" Maximum="0" /> --></ContentPage>""")]
 	[InlineData("""<ContentPage><toolkit:RangeSlider Minimum="100" Maxim""")]
 	[InlineData("""<ContentPage><Slider Minimum="100" Maximum="0" /><Label Text="RangeSlider" /></ContentPage>""")]
+	[InlineData("""<ContentPage><sliders:SfRangeSlider Minimum="100" Maximum="0" /></ContentPage>""")]
 	public async Task XamlWithoutTwoReversedNumbers_ReportsNothing(string xaml)
 	{
 		// Act & Assert
