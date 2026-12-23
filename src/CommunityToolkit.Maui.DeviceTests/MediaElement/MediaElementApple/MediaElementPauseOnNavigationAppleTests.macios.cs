@@ -33,6 +33,37 @@ public class MediaElementPauseOnNavigationAppleTests : MauiWindowHostTestBase
 		await StaysPausedAsync(mediaElement);
 	});
 
+	[Theory]
+	[InlineData(ShellDestination.FlyoutItem)]
+	[InlineData(ShellDestination.FlyoutItemNotVisitedYet)]
+	[InlineData(ShellDestination.Tab)]
+	public Task CurrentItemSetByTheAppPausesTheVideoAndComingBackDoesNotResumeIt(ShellDestination destination)
+	{
+		// Arrange
+		SetupMediaElementBuilder();
+		var mediaElement = CreateVideo();
+		var shell = MediaElementShellScenarios.CreateShell(out var firstPage);
+		firstPage.Content = mediaElement;
+
+		return RunInMauiWindowAsync(shell, isPagePresentedModally: false, firstPage, async _ =>
+		{
+			await WaitUntilPlayingAsync(mediaElement);
+
+			// Act
+			MediaElementShellScenarios.SetCurrentItem(shell, destination);
+
+			// Assert
+			await AssertEventuallyAsync(() => mediaElement.CurrentState is MediaElementState.Paused, "The video did not pause.");
+
+			// Act
+			MediaElementShellScenarios.SetCurrentItemBack(shell, destination);
+			await firstPage.OnLoadedAsync();
+
+			// Assert
+			await StaysPausedAsync(mediaElement);
+		});
+	}
+
 	// iOS starts ShouldAutoPlay after it has reported the size of the video
 	[Fact]
 	public Task NextVideoThatOpensOnACoveredPageDoesNotKeepPlaying() => RunAsync(async (navigationPage, mediaElement) =>
@@ -78,13 +109,15 @@ public class MediaElementPauseOnNavigationAppleTests : MauiWindowHostTestBase
 
 	Task RunAsync(Func<NavigationPage, MediaElement, Task> runScenario)
 	{
-		SetupBuilder(static builder => builder.UseMauiCommunityToolkitMediaElement(isAndroidForegroundServiceEnabled: false));
+		SetupMediaElementBuilder();
 		var mediaElement = CreateVideo();
 		var mediaPage = new ContentPage { Content = mediaElement };
 		var navigationPage = new NavigationPage(mediaPage);
 
 		return RunInMauiWindowAsync(navigationPage, isPagePresentedModally: false, mediaPage, _ => runScenario(navigationPage, mediaElement));
 	}
+
+	void SetupMediaElementBuilder() => SetupBuilder(static builder => builder.UseMauiCommunityToolkitMediaElement(isAndroidForegroundServiceEnabled: false));
 
 	static MediaElement CreateVideo() => new()
 	{

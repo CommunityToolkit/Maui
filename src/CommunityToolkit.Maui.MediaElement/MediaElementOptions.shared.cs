@@ -63,9 +63,9 @@ public class MediaElementOptions
 	/// disconnects its handlers, unless the MediaElement sets <c>HandlerProperties.DisconnectPolicy</c> to <c>Manual</c>.</para>
 	/// <para>With both values, full screen ends when the page is covered, hidden or popped, except on iOS and Mac Catalyst, where only the user
 	/// can leave full screen.</para>
-	/// <para>Known limit: when a Shell switches to another flyout item, .NET MAUI removes a page that <c>ContentTemplate</c> created from the
-	/// app's services (for example with <c>AddTransient</c> or <c>AddSingleton</c>). The MediaElement can't tell that from a popped page, so all its
-	/// media stops, audio included, even when the same singleton page is shown again later.</para>
+	/// <para>Known limit when <see langword="true"/>: when a Shell switches to another flyout item or TabBar, .NET MAUI removes a page that
+	/// <c>ContentTemplate</c> created from the app's services (for example with <c>AddTransient</c> or <c>AddSingleton</c>). The MediaElement can't
+	/// tell that from a popped page, so all its media stops, audio included, even when the same singleton page is shown again later.</para>
 	/// </remarks>
 	/// <param name="shouldPauseOnNavigation"><see langword="false"/> to keep playing when the page of the MediaElement is covered or hidden.</param>
 	public void SetShouldPauseOnNavigation(bool shouldPauseOnNavigation) => ShouldPauseOnNavigation = shouldPauseOnNavigation;

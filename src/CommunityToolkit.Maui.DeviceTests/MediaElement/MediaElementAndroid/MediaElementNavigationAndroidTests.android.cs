@@ -123,16 +123,27 @@ public class MediaElementNavigationAndroidTests : PopupWindowHostTestBase
 		await StaysTrueAsync(() => mediaElement.CurrentState is not MediaElementState.Paused, "The covered page paused the audio.");
 	});
 
-	// .NET MAUI doesn't always raise NavigatedFrom when an app sets CurrentItem
+	[Fact]
+	public Task PushedShellPagePausesTheVideoAndLeavesFullScreen() =>
+		LeavingAShellPagePausesTheVideoAndLeavesFullScreenAsync(static shell => shell.Navigation.PushAsync(new ContentPage(), false));
+
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task CoveringOrHidingAShellPagePausesTheVideoAndLeavesFullScreen(bool isCurrentItemSetByTheApp)
+	[InlineData(ShellDestination.FlyoutItem)]
+	[InlineData(ShellDestination.FlyoutItemNotVisitedYet)]
+	[InlineData(ShellDestination.Tab)]
+	public Task CurrentItemSetByTheAppPausesTheVideoAndLeavesFullScreen(ShellDestination destination) =>
+		LeavingAShellPagePausesTheVideoAndLeavesFullScreenAsync(shell =>
+		{
+			MediaElementShellScenarios.SetCurrentItem(shell, destination);
+			return Task.CompletedTask;
+		});
+
+	Task LeavingAShellPagePausesTheVideoAndLeavesFullScreenAsync(Func<Shell, Task> leavePageAsync)
 	{
 		// Arrange
 		SetupMediaElementBuilder();
 		var mediaElement = CreateVideo();
-		var shell = PopupDismissedByNavigationScenarios.CreateShell(out var firstPage);
+		var shell = MediaElementShellScenarios.CreateShell(out var firstPage);
 		firstPage.Content = mediaElement;
 
 		return RunInWindowAsync(shell, firstPage, hostShell: true, async _ =>
@@ -141,16 +152,10 @@ public class MediaElementNavigationAndroidTests : PopupWindowHostTestBase
 			{
 				await WaitUntilPlayingAsync(mediaElement);
 				GetFullscreenButton(mediaElement).PerformClick();
+				Assert.Equal(MediaElementScreenState.FullScreen, mediaElement.FullScreenState);
 
 				// Act
-				if (isCurrentItemSetByTheApp)
-				{
-					shell.CurrentItem = shell.Items[1];
-				}
-				else
-				{
-					await shell.Navigation.PushAsync(new ContentPage(), false);
-				}
+				await leavePageAsync(shell);
 
 				// Assert
 				await AssertEventuallyAsync(() => mediaElement is { CurrentState: MediaElementState.Paused, FullScreenState: MediaElementScreenState.Default }, "The video did not pause or leave full screen.");

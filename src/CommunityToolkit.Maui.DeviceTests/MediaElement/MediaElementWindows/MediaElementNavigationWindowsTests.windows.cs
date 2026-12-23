@@ -21,18 +21,34 @@ public class MediaElementNavigationWindowsTests : PopupWindowHostTestBase
 	{
 		Push,
 		PushModal,
-		SwitchTab,
-
-		// Unlike GoToAsync, .NET MAUI doesn't always raise NavigatedFrom for it
-		SetCurrentItem
+		GoToFlyoutItem
 	}
 
 	[Theory]
 	[InlineData(Navigation.Push)]
 	[InlineData(Navigation.PushModal)]
-	[InlineData(Navigation.SwitchTab)]
-	[InlineData(Navigation.SetCurrentItem)]
-	public Task CoveringOrHidingThePagePausesTheVideoAndLeavesFullScreen(Navigation navigation) => RunWithPlayingVideoAsync(async (window, shell, mediaElement) =>
+	[InlineData(Navigation.GoToFlyoutItem)]
+	public Task CoveringOrHidingThePagePausesTheVideoAndLeavesFullScreen(Navigation navigation) =>
+		LeavingThePagePausesTheVideoAndLeavesFullScreenAsync(shell => NavigateAsync(shell, navigation), shell => NavigateBackAsync(shell, navigation));
+
+	[Theory]
+	[InlineData(ShellDestination.FlyoutItem)]
+	[InlineData(ShellDestination.FlyoutItemNotVisitedYet)]
+	[InlineData(ShellDestination.Tab)]
+	public Task CurrentItemSetByTheAppPausesTheVideoAndLeavesFullScreen(ShellDestination destination) =>
+		LeavingThePagePausesTheVideoAndLeavesFullScreenAsync(
+			shell =>
+			{
+				MediaElementShellScenarios.SetCurrentItem(shell, destination);
+				return Task.CompletedTask;
+			},
+			shell =>
+			{
+				MediaElementShellScenarios.SetCurrentItemBack(shell, destination);
+				return Task.CompletedTask;
+			});
+
+	Task LeavingThePagePausesTheVideoAndLeavesFullScreenAsync(Func<Shell, Task> leavePageAsync, Func<Shell, Task> comeBackAsync) => RunWithPlayingVideoAsync(async (window, shell, mediaElement) =>
 	{
 		// Arrange
 		var windowedKind = GetAppWindow(window).Presenter.Kind;
@@ -40,7 +56,7 @@ public class MediaElementNavigationWindowsTests : PopupWindowHostTestBase
 		await AssertEventuallyAsync(() => mediaElement.FullScreenState is MediaElementScreenState.FullScreen, "The video did not enter full screen.");
 
 		// Act
-		await NavigateAsync(shell, navigation);
+		await leavePageAsync(shell);
 
 		// Assert
 		await AssertEventuallyAsync(() => mediaElement.CurrentState is MediaElementState.Paused, "The video did not pause.");
@@ -48,7 +64,7 @@ public class MediaElementNavigationWindowsTests : PopupWindowHostTestBase
 		Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
 
 		// Act
-		await NavigateBackAsync(shell, navigation);
+		await comeBackAsync(shell);
 
 		// Assert
 		await StaysTrueAsync(() => mediaElement.CurrentState is MediaElementState.Paused && mediaElement.FullScreenState is MediaElementScreenState.Default, "Coming back resumed the video or its full screen.");
@@ -150,7 +166,7 @@ public class MediaElementNavigationWindowsTests : PopupWindowHostTestBase
 	{
 		// Arrange
 		SetupMediaElementBuilder();
-		var shell = PopupDismissedByNavigationScenarios.CreateShell(out var firstPage);
+		var shell = MediaElementShellScenarios.CreateShell(out var firstPage);
 		var mediaElement = new MediaElement { ShouldShowPlaybackControls = true };
 		firstPage.Content = mediaElement;
 
@@ -181,7 +197,7 @@ public class MediaElementNavigationWindowsTests : PopupWindowHostTestBase
 	Task RunWithPlayingVideoAsync(Func<Window, Shell, MediaElement, Task> runScenario)
 	{
 		SetupMediaElementBuilder();
-		var shell = PopupDismissedByNavigationScenarios.CreateShell(out var firstPage);
+		var shell = MediaElementShellScenarios.CreateShell(out var firstPage);
 		var mediaElement = CreateVideo();
 		firstPage.Content = mediaElement;
 
@@ -204,7 +220,7 @@ public class MediaElementNavigationWindowsTests : PopupWindowHostTestBase
 	Task RunInShellWithMediaElementAsync(Func<Shell, Task> runScenario)
 	{
 		SetupMediaElementBuilder();
-		var shell = PopupDismissedByNavigationScenarios.CreateShell(out var firstPage);
+		var shell = MediaElementShellScenarios.CreateShell(out var firstPage);
 		return RunInWindowAsync(shell, firstPage, _ => runScenario(shell));
 	}
 
@@ -228,12 +244,6 @@ public class MediaElementNavigationWindowsTests : PopupWindowHostTestBase
 
 	static async Task NavigateAsync(Shell shell, Navigation navigation)
 	{
-		if (navigation is Navigation.SetCurrentItem)
-		{
-			shell.CurrentItem = shell.Items[1];
-			return;
-		}
-
 		var page = new ContentPage { Content = new Label { Text = "Another page" } };
 
 		await (navigation switch
@@ -244,21 +254,12 @@ public class MediaElementNavigationWindowsTests : PopupWindowHostTestBase
 		});
 	}
 
-	static async Task NavigateBackAsync(Shell shell, Navigation navigation)
+	static Task NavigateBackAsync(Shell shell, Navigation navigation) => navigation switch
 	{
-		if (navigation is Navigation.SetCurrentItem)
-		{
-			shell.CurrentItem = shell.Items[0];
-			return;
-		}
-
-		await (navigation switch
-		{
-			Navigation.Push => shell.Navigation.PopAsync(false),
-			Navigation.PushModal => shell.Navigation.PopModalAsync(false),
-			_ => shell.GoToAsync("//first", false)
-		});
-	}
+		Navigation.Push => shell.Navigation.PopAsync(false),
+		Navigation.PushModal => shell.Navigation.PopModalAsync(false),
+		_ => shell.GoToAsync("//first", false)
+	};
 
 	static async Task PressFullScreenButtonAsync(MediaElement mediaElement)
 	{

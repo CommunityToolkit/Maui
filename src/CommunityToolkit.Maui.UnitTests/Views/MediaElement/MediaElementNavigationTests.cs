@@ -203,6 +203,56 @@ public class MediaElementNavigationTests : BaseViewTest
 		player.AssertUntouched();
 	}
 
+	[Theory]
+	[InlineData(ShellLevel.Item)]
+	[InlineData(ShellLevel.Section)]
+	[InlineData(ShellLevel.Content)]
+	public void CurrentItemSetByTheApp_ToAPageThatShellHasNotCreatedYet_PausesVideoOnce(ShellLevel level)
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		var shell = CreateShellWithEveryLevel(player.Page, areOtherPagesCreated: false);
+
+		// Act
+		SetCurrentItem(shell, level, index: 1);
+		var otherPage = ((IShellContentController)shell.CurrentItem.CurrentItem.CurrentItem).GetOrCreateContent();
+
+		// Assert
+		Assert.Same(otherPage, shell.CurrentPage);
+		Assert.Equal(1, player.PauseCount);
+		Assert.Equal(0, player.StopCount);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ShellTabSwitchWhileAToolkitPopupIsOpen_PausesTheVideoBelowThePopupOnce(bool isCurrentItemSetByTheApp)
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		var shell = CreateShellWithEveryLevel(player.Page);
+		var popupTask = shell.ShowPopupAsync(new Popup(), PopupOptions.Empty, token: TestContext.Current.CancellationToken);
+		player.AssertUntouched();
+
+		// Act
+		if (isCurrentItemSetByTheApp)
+		{
+			SetCurrentItem(shell, ShellLevel.Section, index: 1);
+			await shell.ClosePopupAsync(TestContext.Current.CancellationToken);
+		}
+		else
+		{
+			await shell.GoToAsync("//otherTab", false);
+		}
+
+		await popupTask;
+
+		// Assert
+		Assert.NotSame(player.Page, shell.CurrentPage);
+		Assert.Equal(1, player.PauseCount);
+		Assert.Equal(0, player.StopCount);
+	}
+
 	[Fact]
 	public void CurrentItemSetByTheApp_WhenPausingIsOff_OnlyLeavesFullScreen()
 	{
@@ -881,6 +931,56 @@ public class MediaElementNavigationTests : BaseViewTest
 		GC.KeepAlive(page);
 	}
 
+	[Fact]
+	public async Task PageThatAShellRemovesAfterItLeftTheWindow_IsNotKeptAliveByTheShell()
+	{
+		// Arrange
+		var shellContent = new ShellContent { Route = "player" };
+		var shell = new Shell { Items = { new TabBar { Items = { shellContent } } } };
+		var mediaElementReference = ShowMediaElement(shellContent, shell);
+
+		// Act
+		AppWindow.Page = new ContentPage();
+		shellContent.Content = new ContentPage();
+
+		for (var attempt = 0; attempt < 10 && mediaElementReference.IsAlive; attempt++)
+		{
+			await Task.Yield();
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+		}
+
+		// Assert
+		Assert.False(mediaElementReference.IsAlive);
+		GC.KeepAlive(shell);
+	}
+
+	[Fact]
+	public void ShellThatIsShownAgain_StillPausesVideoWhenTheAppSetsCurrentItem()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		var shell = CreateShellWithEveryLevel(player.Page);
+		AppWindow.Page = new ContentPage();
+		AppWindow.Page = shell;
+		var pauseCountBeforeSwitch = player.PauseCount;
+
+		// Act
+		SetCurrentItem(shell, ShellLevel.Section, index: 1);
+
+		// Assert
+		Assert.Equal(pauseCountBeforeSwitch + 1, player.PauseCount);
+	}
+
+	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+	static WeakReference ShowMediaElement(ShellContent shellContent, Shell shell)
+	{
+		var mediaElement = new MediaElement();
+		shellContent.Content = new ContentPage { Content = mediaElement };
+		AppWindow.Page = shell;
+		return new WeakReference(mediaElement);
+	}
+
 	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
 	static WeakReference AddAndRemoveMediaElement(ContentPage page)
 	{
@@ -930,22 +1030,26 @@ public class MediaElementNavigationTests : BaseViewTest
 		return shell;
 	}
 
-	static Shell CreateShellWithEveryLevel(ContentPage firstPage)
+	static Shell CreateShellWithEveryLevel(ContentPage firstPage, bool areOtherPagesCreated = true)
 	{
 		var firstTab = new Tab
 		{
 			Items =
 			{
 				new ShellContent { Route = "firstContent", Content = firstPage },
-				new ShellContent { Route = "otherContent", Content = new ContentPage() }
+				CreateOtherContent("otherContent")
 			}
 		};
-		var otherTab = new Tab { Items = { new ShellContent { Route = "otherTab", Content = new ContentPage() } } };
-		var otherItem = new FlyoutItem { Items = { new ShellContent { Route = "otherItem", Content = new ContentPage() } } };
+		var otherTab = new Tab { Items = { CreateOtherContent("otherTab") } };
+		var otherItem = new FlyoutItem { Items = { CreateOtherContent("otherItem") } };
 
 		var shell = new Shell { Items = { new TabBar { Items = { firstTab, otherTab } }, otherItem } };
 		AppWindow.Page = shell;
 		return shell;
+
+		ShellContent CreateOtherContent(string route) => areOtherPagesCreated
+			? new ShellContent { Route = route, Content = new ContentPage() }
+			: new ShellContent { Route = route, ContentTemplate = new DataTemplate(static () => new ContentPage()) };
 	}
 
 	static void SetCurrentItem(Shell shell, ShellLevel level, int index)

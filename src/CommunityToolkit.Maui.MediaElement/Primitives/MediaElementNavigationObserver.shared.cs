@@ -149,7 +149,13 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 	{
 		var containingPage = observedPages.FirstOrDefault();
 		Shell? shell = null;
-		containingPage?.TryFindParent(out shell);
+
+		// An app can keep a Shell that it takes out of the window. That Shell can remove the page later, which changes neither the Parent nor the
+		// Window of the MediaElement, so a subscription that is still there then would never end.
+		if (containingPage?.Window is not null)
+		{
+			containingPage.TryFindParent(out shell);
+		}
 
 		if (ReferenceEquals(shell, observedShell))
 		{
