@@ -134,7 +134,13 @@ static class CallbackMethodResolver
 				return ResolvePassThroughExpression(semanticModel, argumentSyntax, lookupPosition, name, parsedName, needsExpressions, keywordConversion.MethodSymbol, argumentLocation, argumentDisplayName, declaringTypeName, callbackKind.SignatureText, fileLocalHost, cancellationToken);
 			}
 
-			var canAnotherGeneratorFix = isIdentifier || IsMemberName(parsedName) || CanGeneratedBaseClassFixCallback(semanticModel, argumentSyntax, parsedName, candidateSymbols, delegateType, cancellationToken);
+			var canGeneratedBaseClassFix = CanGeneratedBaseClassFixCallback(semanticModel, argumentSyntax, parsedName, candidateSymbols, delegateType, cancellationToken);
+			if (canGeneratedBaseClassFix)
+			{
+				expression = QualifyCallbackThatNeedsTheBaseClass(semanticModel, argumentSyntax, lookupPosition, expression, parsedName, argumentLocation, argumentDisplayName, declaringTypeName, callbackKind.SignatureText, cancellationToken);
+			}
+
+			var canAnotherGeneratorFix = canGeneratedBaseClassFix || isIdentifier || IsMemberName(parsedName);
 			var inaccessibleCallbacks = FindInaccessibleCallbacks(semanticModel, lookupPosition, parsedName);
 			if (!inaccessibleCallbacks.IsEmpty)
 			{
@@ -301,7 +307,9 @@ static class CallbackMethodResolver
 			var unresolvedDiagnostic = inaccessibleCallbacks.IsEmpty
 				? DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound, argumentLocation, argumentDisplayName, name, declaringTypeName, callbackKind.SignatureText)
 				: DiagnosticInfo.Create(BindablePropertyGeneratorDiagnostics.CallbackIsInaccessible, argumentLocation, argumentDisplayName, name, declaringTypeName, callbackKind.SignatureText).AddDeclarationLocationOf(GetSingleSymbol(inaccessibleCallbacks));
-			return new(name, unresolvedDiagnostic, canAnotherGeneratorFix || CanGeneratedBaseClassFixCallback(semanticModel, argumentSyntax, parsedExpression, inaccessibleCallbacks, delegateType, cancellationToken));
+			return CanGeneratedBaseClassFixCallback(semanticModel, argumentSyntax, parsedExpression, inaccessibleCallbacks, delegateType, cancellationToken)
+				? new(QualifyCallbackThatNeedsTheBaseClass(semanticModel, argumentSyntax, lookupPosition, name, parsedExpression, argumentLocation, argumentDisplayName, declaringTypeName, callbackKind.SignatureText, cancellationToken), unresolvedDiagnostic, CanAnotherGeneratorFix: true)
+				: new(name, unresolvedDiagnostic, canAnotherGeneratorFix);
 		}
 
 		var instanceMethod = parsedExpression is MemberAccessExpressionSyntax memberAccess && BindsToType(semanticModel, lookupPosition, memberAccess.Expression)
@@ -365,6 +373,10 @@ static class CallbackMethodResolver
 			&& GetHostType(semanticModel, argumentSyntax, cancellationToken) is INamedTypeSymbol hostType
 			&& BindablePropertyRules.CanAnotherGeneratorAddBaseClass(hostType, cancellationToken);
 	}
+
+	// The missing base class does not hide the types the callback names, so they are qualified as in a callback that already compiles.
+	static string QualifyCallbackThatNeedsTheBaseClass(SemanticModel semanticModel, AttributeArgumentSyntax? argumentSyntax, int lookupPosition, string name, ExpressionSyntax parsedExpression, Location? argumentLocation, string argumentDisplayName, string declaringTypeName, string callbackSignature, CancellationToken cancellationToken) =>
+		QualifyNamesTheGeneratedFileCannotSee(semanticModel, GetHostType(semanticModel, argumentSyntax, cancellationToken), lookupPosition, name, parsedExpression, argumentLocation, argumentDisplayName, declaringTypeName, callbackSignature, cancellationToken).Expression;
 
 	static bool IsProtectedStaticMethod(IMethodSymbol method) =>
 		method is { IsStatic: true, DeclaredAccessibility: Accessibility.Protected or Accessibility.ProtectedOrInternal or Accessibility.ProtectedAndInternal };
