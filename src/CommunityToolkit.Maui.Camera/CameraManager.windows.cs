@@ -13,7 +13,6 @@ namespace CommunityToolkit.Maui.Core;
 partial class CameraManager
 {
 	MediaPlayerElement? mediaElement;
-	bool isMediaElementOfTheApp;
 	MediaCapture? mediaCapture;
 	MediaFrameSource? frameSource;
 	LowLagMediaRecording? mediaRecording;
@@ -79,14 +78,13 @@ partial class CameraManager
 	}
 
 	// Only a MediaPlayerElement can show the preview, so a MediaPlayerElement of an app's CameraViewHandler.PlatformViewFactory shows it with the
-	// settings that the app gave it, its Stretch until the app sets PreviewAspect. Any other element has no place for it: the camera works all the
-	// same, with a MediaPlayerElement that is not shown
+	// settings that the app gave it. Any other element has no place for it: the camera works all the same, with a MediaPlayerElement that is not
+	// shown
 	public void AdoptPlatformView(NativePlatformCameraPreviewView platformView)
 	{
 		if (platformView is MediaPlayerElement mediaPlayerElement)
 		{
 			mediaElement = mediaPlayerElement;
-			isMediaElementOfTheApp = true;
 			return;
 		}
 
@@ -185,14 +183,9 @@ partial class CameraManager
 		mediaCapture.VideoDeviceController.ZoomControl.Value = zoomLevel;
 	}
 
-	public partial void UpdatePreviewAspect()
+	private partial void PlatformUpdatePreviewAspect()
 	{
-		if (mediaElement is null || (isMediaElementOfTheApp && !IsPreviewAspectSet))
-		{
-			return;
-		}
-
-		mediaElement.Stretch = IsPreviewCropped
+		mediaElement?.Stretch = IsPreviewCropped
 			? Microsoft.UI.Xaml.Media.Stretch.UniformToFill
 			: Microsoft.UI.Xaml.Media.Stretch.Uniform;
 	}

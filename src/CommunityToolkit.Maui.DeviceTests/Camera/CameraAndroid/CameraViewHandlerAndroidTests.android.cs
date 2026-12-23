@@ -247,6 +247,48 @@ public class CameraViewHandlerAndroidTests : CameraAndroidTestBase
 		}, view, disconnectWhenDone: false);
 	}
 
+	// Apps filled the view this way before PreviewAspect existed (#2095)
+	[Fact]
+	public async Task ScaleTypeThatTheHandlerOfTheAppSetsStaysUntilTheAppSetsPreviewAspect()
+	{
+		// Arrange
+		SetupBuilder();
+		EnsureCameraPermissions();
+		var view = new CameraView();
+
+		// Act
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var handler = new HandlerThatFillsTheView();
+			handler.SetMauiContext(MauiContext);
+			handler.SetVirtualView(view);
+		});
+
+		await RunWithCameraViewAsync(host =>
+		{
+			// Assert
+			Assert.IsType<HandlerThatFillsTheView>(host.Handler);
+			Assert.Equal(PreviewView.ScaleType.FillCenter, host.PreviewView.GetScaleType());
+
+			// Act
+			host.View.PreviewAspect = Aspect.AspectFill;
+			host.View.ClearValue(CameraView.PreviewAspectProperty);
+
+			// Assert
+			Assert.Equal(PreviewView.ScaleType.FitCenter, host.PreviewView.GetScaleType());
+			return Task.CompletedTask;
+		}, view);
+	}
+
+	sealed class HandlerThatFillsTheView : CameraViewHandler
+	{
+		protected override void ConnectHandler(PreviewView platformView)
+		{
+			base.ConnectHandler(platformView);
+			platformView.SetScaleType(PreviewView.ScaleType.FillCenter!);
+		}
+	}
+
 	[Fact]
 	public async Task HandlerUsesTheMappersItWasGiven()
 	{

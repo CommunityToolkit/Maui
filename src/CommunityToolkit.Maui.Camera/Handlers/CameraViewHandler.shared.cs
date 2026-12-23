@@ -13,7 +13,9 @@ namespace CommunityToolkit.Maui.Core.Handlers;
 /// <list type="bullet">
 /// <item><description>Android: the <c>PreviewView</c> keeps what your app set on it, such as its implementation mode, and its scale type until you set
 /// <see cref="Views.CameraView.PreviewAspect"/>. One exception: while <see cref="Views.CameraView.PreviewEffect"/> is set, the toolkit switches it to
-/// <c>ImplementationMode.Compatible</c> and restores your mode when the preview session ends.</description></item>
+/// <c>ImplementationMode.Compatible</c> and restores your mode when the preview session ends. The toolkit doesn't clip your <c>PreviewView</c>: when it fills the view
+/// (the CameraX default, or <c>AspectFill</c>), set its <c>OutlineProvider</c> to <c>ViewOutlineProvider.Bounds</c> and <c>ClipToOutline</c> to <see langword="true"/>, so that the picture
+/// doesn't draw over the views around it.</description></item>
 /// <item><description>iOS and Mac Catalyst: the toolkit adds its preview to your <c>UIView</c>, behind your subviews and sized to follow your view, and removes it when the handler disconnects.
 /// <see cref="Views.CameraView.PreviewAspect"/> scales that preview, and its bars are black.</description></item>
 /// <item><description>Windows: only a <c>MediaPlayerElement</c> can show the preview. It keeps what your app set on it, and its <c>Stretch</c> until you set <see cref="Views.CameraView.PreviewAspect"/>.

@@ -210,7 +210,7 @@ partial class CameraManager
 		captureDevice.UnlockForConfiguration();
 	}
 
-	public partial void UpdatePreviewAspect()
+	private partial void PlatformUpdatePreviewAspect()
 	{
 		previewView?.PreviewLayer.VideoGravity = IsPreviewCropped ? AVLayerVideoGravity.ResizeAspectFill : AVLayerVideoGravity.ResizeAspect;
 	}

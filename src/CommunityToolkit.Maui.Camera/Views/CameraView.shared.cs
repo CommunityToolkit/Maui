@@ -290,11 +290,12 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// contains more than the preview shows. A change applies at once, also while the preview runs, without restarting the camera.</para>
 	/// <para>The preview is never stretched out of shape, because Android can't do that: <see cref="Aspect.Fill"/> works like <see cref="Aspect.AspectFill"/>,
 	/// and <see cref="Aspect.Center"/> works like <see cref="Aspect.AspectFit"/>.</para>
-	/// <para>On Android, iOS and Mac Catalyst the bars are black, or have this view's <see cref="VisualElement.BackgroundColor"/> when you set it.</para>
+	/// <para>On Android, iOS and Mac Catalyst the bars are black, or have this view's <see cref="VisualElement.BackgroundColor"/> when you set it. While a
+	/// <see cref="PreviewEffect"/> runs on iOS or Mac Catalyst, a transparent or gradient background shows as black bars.</para>
 	/// <para>On Windows, some cameras use different shapes for the preview and for photos. A photo can then contain more than the preview shows, also with
 	/// <see cref="Aspect.AspectFit"/>.</para>
-	/// <para>On Android and Windows, a <c>PreviewView</c> or <c>MediaPlayerElement</c> that your app creates with <c>CameraViewHandler.PlatformViewFactory</c>
-	/// keeps its own scaling until you set this property.</para>
+	/// <para>Scaling that your app sets on the native preview itself, for example in its own <c>CameraViewHandler</c> or in <c>CameraViewHandler.PlatformViewFactory</c>,
+	/// stays until you set this property.</para>
 	/// </remarks>
 	public Aspect PreviewAspect
 	{

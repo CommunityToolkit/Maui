@@ -283,8 +283,8 @@ partial class CameraManager
 		return platformView;
 	}
 
-	// The PreviewView of an app's CameraViewHandler.PlatformViewFactory keeps the scale type that the app gave it until the app sets PreviewAspect, and stays the
-	// app's: Dispose leaves its managed peer alone, through which the app may still use the view
+	// The PreviewView of an app's CameraViewHandler.PlatformViewFactory keeps the scale type that the app gave it, and stays the app's: Dispose
+	// leaves its managed peer alone, through which the app may still use the view
 	public void AdoptPlatformView(NativePlatformCameraPreviewView platformView)
 	{
 		isPreviewViewOfTheApp = true;
@@ -316,19 +316,14 @@ partial class CameraManager
 		cameraControl?.SetZoomRatio(zoomLevel);
 	}
 
-	public partial void UpdatePreviewAspect()
+	private partial void PlatformUpdatePreviewAspect()
 	{
-		if (previewView is null || (isPreviewViewOfTheApp && !IsPreviewAspectSet))
-		{
-			return;
-		}
-
 		var scaleType = IsPreviewCropped
 			? NativePlatformCameraPreviewView.ScaleType.FillCenter
 			: NativePlatformCameraPreviewView.ScaleType.FitCenter;
 		if (scaleType is not null)
 		{
-			previewView.SetScaleType(scaleType);
+			previewView?.SetScaleType(scaleType);
 		}
 	}
 

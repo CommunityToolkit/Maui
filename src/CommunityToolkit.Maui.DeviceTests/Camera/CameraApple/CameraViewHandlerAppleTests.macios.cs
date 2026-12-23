@@ -199,6 +199,34 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 	}
 
 	[Fact]
+	public async Task VideoGravityThatTheHandlerOfTheAppSetsStaysUntilTheAppSetsPreviewAspect()
+	{
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			// Arrange
+			var view = new CameraView();
+
+			// Act
+			var handler = CreateHandler<AppleFillCameraViewHandler>(view);
+
+			// Assert
+			var previewLayer = Assert.IsType<AVCaptureVideoPreviewLayer>(handler.PlatformView.Layer, exactMatch: false);
+			Assert.Equal(AVLayerVideoGravity.ResizeAspectFill, previewLayer.VideoGravity);
+
+			// Act
+			view.PreviewAspect = Aspect.AspectFill;
+			view.ClearValue(CameraView.PreviewAspectProperty);
+
+			// Assert
+			Assert.Equal(AVLayerVideoGravity.ResizeAspect, previewLayer.VideoGravity);
+
+			DisconnectAndRelease(view);
+		});
+	}
+
+	[Fact]
 	public async Task PreviewBarsAreBlackUntilTheAppSetsABackgroundColor()
 	{
 		SetupBuilder();
