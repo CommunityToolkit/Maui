@@ -25,4 +25,6 @@ public partial class MediaElementHandler : ViewHandler<MediaElement, PlatformMed
 	/// <inheritdoc/>
 	protected override PlatformMediaElement CreatePlatformView() => throw new NotImplementedException();
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member
+
+	internal static void MapReturnToPageRequested(MediaElementHandler handler, MediaElement MediaElement, object? args) => throw new NotImplementedException();
 }

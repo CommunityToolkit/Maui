@@ -13,6 +13,20 @@ public class MediaElementOptionsTests : BaseViewTest
 		// Assert defaults on the options class
 		MediaElementOptions.DefaultAndroidViewType.Should().Be(AndroidViewType.SurfaceView);
 		MediaElementOptions.IsAndroidForegroundServiceEnabled.Should().BeFalse();
+		MediaElementOptions.ShouldPauseOnNavigation.Should().BeTrue();
+	}
+
+	[Fact]
+	public void SetShouldPauseOnNavigation_UpdatesTheStaticDefault()
+	{
+		// Arrange
+		var options = new MediaElementOptions();
+
+		// Act
+		options.SetShouldPauseOnNavigation(false);
+
+		// Assert
+		MediaElementOptions.ShouldPauseOnNavigation.Should().BeFalse();
 	}
 
 	[Fact]

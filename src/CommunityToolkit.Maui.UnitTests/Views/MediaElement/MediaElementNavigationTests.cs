@@ -1,0 +1,683 @@
+using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.Extensions;
+using CommunityToolkit.Maui.UnitTests.Mocks;
+using CommunityToolkit.Maui.Views;
+using Xunit;
+
+namespace CommunityToolkit.Maui.UnitTests.Views;
+
+public class MediaElementNavigationTests : BaseViewTest
+{
+	static Window AppWindow => Application.Current?.Windows[0] ?? throw new InvalidOperationException("Unable to locate Window");
+
+	[Theory]
+	[InlineData(true, 1)]
+	[InlineData(false, 0)]
+	public async Task PushedPage_PausesOnlyVideo(bool hasVideo, int expectedPauseCount)
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo);
+		AppWindow.Page = CreateNavigationPage(player.Page);
+
+		// Act
+		await player.Page.Navigation.PushAsync(new ContentPage(), false);
+
+		// Assert
+		Assert.Equal(expectedPauseCount, player.PauseCount);
+		Assert.Equal(0, player.StopCount);
+	}
+
+	[Theory]
+	[InlineData(RootPageType.ContentPage)]
+	[InlineData(RootPageType.NavigationPage)]
+	[InlineData(RootPageType.Shell)]
+	public async Task ModalPage_PausesVideo(RootPageType rootPageType)
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		ShowAsRoot(player.Page, rootPageType);
+
+		// Act
+		await player.Page.Navigation.PushModalAsync(new ContentPage(), false);
+
+		// Assert
+		Assert.Equal(1, player.PauseCount);
+		Assert.Equal(0, player.StopCount);
+	}
+
+	[Theory]
+	[InlineData(RootPageType.ContentPage)]
+	[InlineData(RootPageType.NavigationPage)]
+	[InlineData(RootPageType.Shell)]
+	public async Task ToolkitPopup_KeepsVideoPlayingFullScreen(RootPageType rootPageType)
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		ShowAsRoot(player.Page, rootPageType);
+		player.ReportScreenState(MediaElementScreenState.FullScreen);
+
+		// Act
+		var popupTask = rootPageType is RootPageType.Shell
+			? Shell.Current.ShowPopupAsync(new Popup(), PopupOptions.Empty, token: TestContext.Current.CancellationToken)
+			: player.Page.Navigation.ShowPopupAsync(new Popup(), PopupOptions.Empty, TestContext.Current.CancellationToken);
+
+		// Assert
+		Assert.Single(player.Page.Navigation.ModalStack);
+		player.AssertUntouched();
+
+		// Act
+		await player.Page.Navigation.ClosePopupAsync(TestContext.Current.CancellationToken);
+		await popupTask;
+
+		// Assert
+		player.AssertUntouched();
+	}
+
+	[Fact]
+	public async Task ToolkitPopupOfAResult_KeepsVideoPlaying()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		ShowAsRoot(player.Page, RootPageType.ContentPage);
+
+		// Act
+		await player.Page.Navigation.PushModalAsync(new PopupPage<string>(new Popup<string>(), PopupOptions.Empty), false);
+
+		// Assert
+		player.AssertUntouched();
+	}
+
+	[Fact]
+	public void PopupPage_HasTheNameThatMediaElementRecognizes()
+	{
+		// Act
+		var popupPageTypeName = typeof(PopupPage).FullName;
+
+		// Assert
+		Assert.Equal(MediaElementNavigationObserver.PopupPageTypeName, popupPageTypeName);
+	}
+
+	[Theory]
+	[InlineData(true, 1)]
+	[InlineData(false, 0)]
+	public void TabbedPageTabSwitch_PausesOnlyVideo(bool hasVideo, int expectedPauseCount)
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo);
+		var otherTab = new ContentPage();
+		var tabbedPage = new TabbedPage { Children = { player.Page, otherTab } };
+		AppWindow.Page = tabbedPage;
+
+		// Act
+		tabbedPage.CurrentPage = otherTab;
+
+		// Assert
+		Assert.Equal(expectedPauseCount, player.PauseCount);
+		Assert.Equal(0, player.StopCount);
+	}
+
+	[Theory]
+	[InlineData(true, 1)]
+	[InlineData(false, 0)]
+	public async Task ShellTabSwitch_PausesOnlyVideo(bool hasVideo, int expectedPauseCount)
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo);
+		var shell = CreateShell(player.Page, new ContentPage());
+
+		// Act
+		await shell.GoToAsync("//tab1", false);
+
+		// Assert
+		Assert.NotSame(player.Page, shell.CurrentPage);
+		Assert.Equal(expectedPauseCount, player.PauseCount);
+		Assert.Equal(0, player.StopCount);
+	}
+
+	[Fact]
+	public async Task ShellPush_PausesVideo()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		CreateShell(player.Page);
+
+		// Act
+		await player.Page.Navigation.PushAsync(new ContentPage(), false);
+
+		// Assert
+		Assert.Equal(1, player.PauseCount);
+		Assert.Equal(0, player.StopCount);
+	}
+
+	[Fact]
+	public async Task ShellPageInsertedAndRemovedBelow_KeepsVideoPlaying()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		var pageBelow = new ContentPage();
+		var shell = CreateShell(new ContentPage());
+		await shell.Navigation.PushAsync(player.Page, false);
+
+		// Act
+		shell.Navigation.InsertPageBefore(pageBelow, player.Page);
+		shell.Navigation.RemovePage(pageBelow);
+
+		// Assert
+		Assert.Same(player.Page, shell.CurrentPage);
+		player.AssertUntouched();
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task PoppedPage_StopsVideoAndAudioOnce(bool hasVideo)
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo);
+		var navigationPage = CreateNavigationPage(new ContentPage());
+		AppWindow.Page = navigationPage;
+		await navigationPage.PushAsync(player.Page, false);
+
+		// Act
+		await navigationPage.PopAsync(false);
+
+		// Assert
+		Assert.Equal(1, player.StopCount);
+		Assert.Equal(0, player.PauseCount);
+	}
+
+	[Theory]
+	[InlineData(RootPageType.ContentPage)]
+	[InlineData(RootPageType.Shell)]
+	public async Task PoppedModalPage_StopsMediaOnce(RootPageType rootPageType)
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		var navigation = ShowAsRoot(new ContentPage(), rootPageType);
+		await navigation.PushModalAsync(player.Page, false);
+
+		// Act
+		await navigation.PopModalAsync(false);
+
+		// Assert
+		Assert.Equal(1, player.StopCount);
+	}
+
+	[Fact]
+	public async Task PoppedShellPage_StopsMediaOnce()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: false);
+		var shell = CreateShell(new ContentPage());
+		await shell.Navigation.PushAsync(player.Page, false);
+
+		// Act
+		await shell.Navigation.PopAsync(false);
+
+		// Assert
+		Assert.Equal(1, player.StopCount);
+	}
+
+	[Theory]
+	[InlineData(RootPageType.NavigationPage)]
+	[InlineData(RootPageType.Shell)]
+	public async Task PopToRoot_StopsAudioOfACoveredPage(RootPageType rootPageType)
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: false);
+		var navigation = ShowAsRoot(new ContentPage(), rootPageType);
+		await navigation.PushAsync(player.Page, false);
+		await navigation.PushAsync(new ContentPage(), false);
+
+		// Act
+		await navigation.PopToRootAsync(false);
+
+		// Assert
+		Assert.Equal(1, player.StopCount);
+	}
+
+	[Theory]
+	[InlineData(RootPageType.NavigationPage)]
+	[InlineData(RootPageType.Shell)]
+	public async Task RemovedCoveredPage_StopsAudio(RootPageType rootPageType)
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: false);
+		var navigation = ShowAsRoot(new ContentPage(), rootPageType);
+		await navigation.PushAsync(player.Page, false);
+		await navigation.PushAsync(new ContentPage(), false);
+
+		// Act
+		navigation.RemovePage(player.Page);
+
+		// Assert
+		Assert.Equal(1, player.StopCount);
+	}
+
+	[Fact]
+	public async Task PageThatIsShownAgainAfterAPop_StopsAgainAtItsNextPop()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		var navigation = ShowAsRoot(new ContentPage(), RootPageType.NavigationPage);
+
+		// Act
+		await navigation.PushAsync(player.Page, false);
+		await navigation.PopAsync(false);
+		await navigation.PushAsync(player.Page, false);
+		await navigation.PopAsync(false);
+
+		// Assert
+		Assert.Equal(2, player.StopCount);
+	}
+
+	[Fact]
+	public async Task ModalPageOverAFlyoutPage_PausesVideoOfTheDetail()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		var flyoutPage = CreateFlyoutPage(CreateNavigationPage(player.Page));
+
+		// Act
+		await flyoutPage.Navigation.PushModalAsync(new ContentPage(), false);
+
+		// Assert
+		Assert.Equal(1, player.PauseCount);
+		Assert.Equal(0, player.StopCount);
+	}
+
+	[Fact]
+	public void TabSwitchAwayFromAFlyoutPage_PausesVideoOfTheDetail()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		var otherTab = new ContentPage();
+		var flyoutPage = new FlyoutPage { Flyout = new ContentPage { Title = "Flyout" }, Detail = CreateNavigationPage(player.Page) };
+		var tabbedPage = new TabbedPage { Children = { flyoutPage, otherTab } };
+		AppWindow.Page = tabbedPage;
+
+		// Act
+		tabbedPage.CurrentPage = otherTab;
+
+		// Assert
+		Assert.Equal(1, player.PauseCount);
+	}
+
+	[Fact]
+	public async Task PageCoveredInsideAFlyoutPage_IsStillCoveredAfterAModalPageCloses()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: false);
+		var flyoutPage = CreateFlyoutPage(CreateNavigationPage(player.Page));
+		await player.Page.Navigation.PushAsync(new ContentPage(), false);
+		await flyoutPage.Navigation.PushModalAsync(new ContentPage(), false);
+		await flyoutPage.Navigation.PopModalAsync(false);
+
+		// Act
+		player.OpenVideo();
+		player.ReportState(MediaElementState.Playing);
+
+		// Assert
+		Assert.Equal(1, player.PauseCount);
+	}
+
+	[Fact]
+	public async Task PushInsideAFlyoutPage_PausesVideoAndDoesNotStopIt()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		CreateFlyoutPage(CreateNavigationPage(player.Page));
+
+		// Act
+		await player.Page.Navigation.PushAsync(new ContentPage(), false);
+
+		// Assert
+		Assert.Equal(1, player.PauseCount);
+		Assert.Equal(0, player.StopCount);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void ReplacedFlyoutPageDetail_StopsMediaOnce(bool isDetailANavigationPage)
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: false);
+		var flyoutPage = CreateFlyoutPage(isDetailANavigationPage ? CreateNavigationPage(player.Page) : player.Page);
+
+		// Act
+		flyoutPage.Detail = new ContentPage();
+
+		// Assert
+		Assert.Equal(1, player.StopCount);
+		Assert.Equal(0, player.PauseCount);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task PushedPage_LeavesFullScreenWhateverTheOptionSays(bool shouldPauseOnNavigation)
+	{
+		// Arrange
+		new MediaElementOptions().SetShouldPauseOnNavigation(shouldPauseOnNavigation);
+		var player = new PlayerProbe(hasVideo: true);
+		AppWindow.Page = CreateNavigationPage(player.Page);
+		player.ReportScreenState(MediaElementScreenState.FullScreen);
+
+		// Act
+		await player.Page.Navigation.PushAsync(new ContentPage(), false);
+
+		// Assert
+		Assert.Equal(1, player.ReturnToPageCount);
+	}
+
+	[Fact]
+	public async Task OptionTurnedOff_KeepsMediaPlayingOnCoveredAndPoppedPages()
+	{
+		// Arrange
+		new MediaElementOptions().SetShouldPauseOnNavigation(false);
+		var player = new PlayerProbe(hasVideo: true);
+		var navigation = ShowAsRoot(new ContentPage(), RootPageType.NavigationPage);
+		await navigation.PushAsync(player.Page, false);
+
+		// Act
+		await navigation.PushAsync(new ContentPage(), false);
+		await navigation.PopToRootAsync(false);
+
+		// Assert
+		player.AssertUntouched();
+	}
+
+	[Fact]
+	public async Task VideoInPictureInPicture_KeepsPlayingUntilPictureInPictureEndsOnTheCoveredPage()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		AppWindow.Page = CreateNavigationPage(player.Page);
+		player.ReportScreenState(MediaElementScreenState.PictureInPicture);
+
+		// Act
+		await player.Page.Navigation.PushAsync(new ContentPage(), false);
+
+		// Assert
+		player.AssertUntouched();
+
+		// Act
+		player.ReportScreenState(MediaElementScreenState.Default);
+
+		// Assert
+		Assert.Equal(1, player.PauseCount);
+	}
+
+	[Fact]
+	public async Task PictureInPictureThatReturnsToFullScreenOnACoveredPage_PausesAndLeavesFullScreen()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		AppWindow.Page = CreateNavigationPage(player.Page);
+		player.ReportScreenState(MediaElementScreenState.PictureInPicture);
+		await player.Page.Navigation.PushAsync(new ContentPage(), false);
+
+		// Act
+		player.ReportScreenState(MediaElementScreenState.FullScreen);
+
+		// Assert
+		Assert.Equal(1, player.PauseCount);
+		Assert.Equal(1, player.ReturnToPageCount);
+	}
+
+	[Fact]
+	public void PictureInPictureThatEndsOnTheShownPage_KeepsPlaying()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		AppWindow.Page = CreateNavigationPage(player.Page);
+		player.ReportScreenState(MediaElementScreenState.PictureInPicture);
+
+		// Act
+		player.ReportScreenState(MediaElementScreenState.Default);
+
+		// Assert
+		player.AssertUntouched();
+	}
+
+	[Fact]
+	public async Task PoppedPageInPictureInPicture_StopsAndLeavesPictureInPicture()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		var navigation = ShowAsRoot(new ContentPage(), RootPageType.NavigationPage);
+		await navigation.PushAsync(player.Page, false);
+		player.ReportScreenState(MediaElementScreenState.PictureInPicture);
+
+		// Act
+		await navigation.PopAsync(false);
+
+		// Assert
+		Assert.Equal(1, player.StopCount);
+		Assert.Equal(1, player.ReturnToPageCount);
+	}
+
+	// Windows and Android can report Playing before the size of the video, and iOS starts ShouldAutoPlay after it
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task VideoThatOpensOnACoveredPage_PausesOnceItPlays(bool isSizeReportedFirst)
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: false);
+		AppWindow.Page = CreateNavigationPage(player.Page);
+		await player.Page.Navigation.PushAsync(new ContentPage(), false);
+
+		// Act
+		if (isSizeReportedFirst)
+		{
+			player.OpenVideo();
+			player.ReportState(MediaElementState.Playing);
+		}
+		else
+		{
+			player.ReportState(MediaElementState.Playing);
+			player.OpenVideo();
+		}
+
+		// Assert
+		Assert.Equal(1, player.PauseCount);
+	}
+
+	[Fact]
+	public async Task AudioThatOpensOnACoveredPage_KeepsPlaying()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: false);
+		AppWindow.Page = CreateNavigationPage(player.Page);
+		await player.Page.Navigation.PushAsync(new ContentPage(), false);
+
+		// Act
+		player.ReportState(MediaElementState.Opening);
+		player.ReportState(MediaElementState.Playing);
+
+		// Assert
+		player.AssertUntouched();
+	}
+
+	[Fact]
+	public async Task VideoThatTheAppPlaysOnACoveredPage_KeepsPlaying()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		AppWindow.Page = CreateNavigationPage(player.Page);
+		await player.Page.Navigation.PushAsync(new ContentPage(), false);
+		player.ReportState(MediaElementState.Paused);
+
+		// Act
+		player.MediaElement.Play();
+		player.ReportState(MediaElementState.Playing);
+
+		// Assert
+		Assert.Equal(1, player.PauseCount);
+	}
+
+	[Fact]
+	public async Task PageThatIsShownAgain_NeitherResumesNorPausesItsVideo()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		var navigationPage = CreateNavigationPage(player.Page);
+		AppWindow.Page = navigationPage;
+		await navigationPage.PushAsync(new ContentPage(), false);
+
+		// Act
+		await navigationPage.PopAsync(false);
+		player.ReportState(MediaElementState.Playing);
+
+		// Assert
+		Assert.Equal(0, player.PlayCount);
+		Assert.Equal(1, player.PauseCount);
+	}
+
+	[Fact]
+	public async Task MediaElementThatMovedToAnotherPage_IgnoresItsPreviousPage()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		var otherTab = new ContentPage();
+		AppWindow.Page = new TabbedPage { Children = { CreateNavigationPage(player.Page), otherTab } };
+		var layout = Assert.IsType<Grid>(player.Page.Content);
+
+		// Act
+		player.Page.Content = null;
+		otherTab.Content = layout;
+		await player.Page.Navigation.PushAsync(new ContentPage(), false);
+
+		// Assert
+		player.AssertUntouched();
+	}
+
+	[Fact]
+	public async Task MediaElementRemovedFromItsPage_IsNotKeptAliveByThePage()
+	{
+		// Arrange
+		var page = new ContentPage();
+		AppWindow.Page = CreateNavigationPage(page);
+		var mediaElementReference = AddAndRemoveMediaElement(page);
+
+		// Act
+		for (var attempt = 0; attempt < 10 && mediaElementReference.IsAlive; attempt++)
+		{
+			await Task.Yield();
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+		}
+
+		// Assert
+		Assert.False(mediaElementReference.IsAlive);
+		GC.KeepAlive(page);
+	}
+
+	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+	static WeakReference AddAndRemoveMediaElement(ContentPage page)
+	{
+		var mediaElement = new MediaElement();
+		page.Content = new Grid { Children = { mediaElement } };
+		page.Content = null;
+		return new WeakReference(mediaElement);
+	}
+
+	static INavigation ShowAsRoot(ContentPage page, RootPageType rootPageType)
+	{
+		switch (rootPageType)
+		{
+			case RootPageType.Shell:
+				CreateShell(page);
+				break;
+
+			case RootPageType.NavigationPage:
+				AppWindow.Page = CreateNavigationPage(page);
+				break;
+
+			default:
+				AppWindow.Page = page;
+				break;
+		}
+
+		return page.Navigation;
+	}
+
+	static NavigationPage CreateNavigationPage(ContentPage root)
+	{
+		var navigationPage = new NavigationPage(root);
+		CreateViewHandler<MockNavigationPageHandler>(navigationPage);
+		return navigationPage;
+	}
+
+	static Shell CreateShell(params ContentPage[] tabs)
+	{
+		var tabBar = new TabBar();
+		for (var index = 0; index < tabs.Length; index++)
+		{
+			tabBar.Items.Add(new Tab { Items = { new ShellContent { Route = $"tab{index}", Content = tabs[index] } } });
+		}
+
+		var shell = new Shell { Items = { tabBar } };
+		AppWindow.Page = shell;
+		return shell;
+	}
+
+	static FlyoutPage CreateFlyoutPage(Page detail)
+	{
+		var flyoutPage = new FlyoutPage { Flyout = new ContentPage { Title = "Flyout" }, Detail = detail };
+		AppWindow.Page = flyoutPage;
+		return flyoutPage;
+	}
+
+	sealed class PlayerProbe
+	{
+		public PlayerProbe(bool hasVideo)
+		{
+			MediaElement.PlayRequested += (_, _) => PlayCount++;
+			MediaElement.PauseRequested += (_, _) => PauseCount++;
+			MediaElement.StopRequested += (_, _) => StopCount++;
+			MediaElement.ReturnToPageRequested += (_, _) =>
+			{
+				ReturnToPageCount++;
+				ReportScreenState(MediaElementScreenState.Default);
+			};
+			Page = new ContentPage { Content = new Grid { Children = { MediaElement } } };
+
+			if (hasVideo)
+			{
+				OpenVideo();
+			}
+		}
+
+		public MediaElement MediaElement { get; } = new();
+
+		public ContentPage Page { get; }
+
+		public int PlayCount { get; private set; }
+
+		public int PauseCount { get; private set; }
+
+		public int StopCount { get; private set; }
+
+		public int ReturnToPageCount { get; private set; }
+
+		public void OpenVideo()
+		{
+			((IMediaElement)MediaElement).MediaWidth = 1280;
+			((IMediaElement)MediaElement).MediaHeight = 720;
+		}
+
+		public void ReportState(MediaElementState state) => ((IMediaElement)MediaElement).CurrentStateChanged(state);
+
+		public void ReportScreenState(MediaElementScreenState state) => ((IMediaElement)MediaElement).ReportFullScreenState(state);
+
+		public void AssertUntouched()
+		{
+			Assert.Equal(0, PauseCount);
+			Assert.Equal(0, StopCount);
+			Assert.Equal(0, ReturnToPageCount);
+		}
+	}
+}

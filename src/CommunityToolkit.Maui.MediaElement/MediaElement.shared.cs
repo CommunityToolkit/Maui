@@ -147,6 +147,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	readonly SemaphoreSlim seekToSemaphoreSlim = new(1, 1);
 
 	bool isDisposed;
+	MediaElementNavigationObserver? navigationObserver;
 	TaskCompletionSource seekCompletedTaskCompletionSource = new();
 
 	/// <summary>
@@ -210,6 +211,12 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	}
 
 	internal event EventHandler PauseRequested
+	{
+		add => eventManager.AddEventHandler(value);
+		remove => eventManager.RemoveEventHandler(value);
+	}
+
+	internal event EventHandler ReturnToPageRequested
 	{
 		add => eventManager.AddEventHandler(value);
 		remove => eventManager.RemoveEventHandler(value);
@@ -586,6 +593,15 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 
 	internal void OnMediaOpened() => RaiseEvent(EventArgs.Empty, nameof(MediaOpened));
 
+	/// <summary>
+	/// Shows the media on its page again when it's full screen or in picture-in-picture. iOS and Mac Catalyst have no public API for it.
+	/// </summary>
+	internal void ReturnToPage()
+	{
+		OnReturnToPageRequested();
+		Handler?.Invoke(nameof(ReturnToPageRequested));
+	}
+
 	/// <inheritdoc/>
 	/// <remarks>
 	/// While the change of <see cref="Source"/> applies the source, an exception thrown by a PropertyChanged handler is caught (see <see cref="Source"/>).
@@ -595,6 +611,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		try
 		{
 			base.OnPropertyChanged(propertyName);
+			UpdateNavigationObserver(propertyName);
 		}
 		catch (Exception exception) when (RunningSourceUpdate is SourceUpdate sourceUpdate)
 		{
@@ -616,6 +633,13 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		{
 			sourceUpdate.Catch(exception);
 		}
+	}
+
+	/// <inheritdoc/>
+	protected override void OnParentChanged()
+	{
+		base.OnParentChanged();
+		ObservePagesOfThisElement();
 	}
 
 	/// <inheritdoc/>
@@ -674,6 +698,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		var newState = (MediaElementScreenState)newValue;
 
 		mediaElement.OnFullScreenStateChanged(new FullScreenStateChangedEventArgs(previousState, newState));
+		mediaElement.navigationObserver?.OnFullScreenStateChanged(previousState, newState);
 	}
 
 	static void OnCurrentStatePropertyChanged(BindableObject bindable, object oldValue, object newValue)
@@ -683,6 +708,23 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		var newState = (MediaElementState)newValue;
 
 		mediaElement.OnStateChanged(new MediaStateChangedEventArgs(previousState, newState));
+	}
+
+	void ObservePagesOfThisElement() => (navigationObserver ??= new MediaElementNavigationObserver(this)).UpdateObservedPages();
+
+	void UpdateNavigationObserver(string? propertyName)
+	{
+		switch (propertyName)
+		{
+			// An ancestor that joins or leaves a page changes the window, but not the parent, of this element
+			case nameof(Window):
+				ObservePagesOfThisElement();
+				break;
+
+			case nameof(MediaWidth) or nameof(MediaHeight) or nameof(CurrentState):
+				navigationObserver?.OnMediaChanged();
+				break;
+		}
 	}
 
 	void OnSourceChanged(object? sender, EventArgs eventArgs)
@@ -700,6 +742,8 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	void OnPauseRequested() => RaiseEvent(EventArgs.Empty, nameof(PauseRequested));
 
 	void OnPlayRequested() => RaiseEvent(EventArgs.Empty, nameof(PlayRequested));
+
+	void OnReturnToPageRequested() => RaiseEvent(EventArgs.Empty, nameof(ReturnToPageRequested));
 
 	void OnStopRequested() => RaiseEvent(EventArgs.Empty, nameof(StopRequested));
 
