@@ -476,7 +476,7 @@ public partial class RangeSliderTests
 
 	private static partial View CreatePlatformSlider(double maximum, double value) => new Microsoft.Maui.Controls.Slider { Maximum = maximum, Value = value };
 
-	static WSlider GetSlider(RangeSliderHandler handler, bool isLowerThumb) => Assert.IsAssignableFrom<WSlider>(handler.PlatformView.Children[isLowerThumb ? 0 : 1]);
+	static WSlider GetSlider(RangeSliderHandler handler, bool isLowerThumb) => Assert.IsType<WSlider>(handler.PlatformView.Children[isLowerThumb ? 0 : 1], exactMatch: false);
 
 	// Null when the template has no part with that name
 	static T? FindPart<T>(Microsoft.UI.Xaml.DependencyObject parent, string name) where T : WFrameworkElement
@@ -499,7 +499,7 @@ public partial class RangeSliderTests
 	}
 
 	static IRangeValueProvider GetRangeValue(WSlider slider) =>
-		Assert.IsAssignableFrom<IRangeValueProvider>(FrameworkElementAutomationPeer.CreatePeerForElement(slider).GetPattern(PatternInterface.RangeValue));
+		Assert.IsType<IRangeValueProvider>(FrameworkElementAutomationPeer.CreatePeerForElement(slider).GetPattern(PatternInterface.RangeValue), exactMatch: false);
 
 	static bool IsFocused(WSlider slider) => ReferenceEquals(WFocusManager.GetFocusedElement(slider.XamlRoot), slider);
 
