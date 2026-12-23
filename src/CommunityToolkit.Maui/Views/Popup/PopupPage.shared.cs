@@ -47,7 +47,6 @@ partial class PopupPage : ContentPage, IQueryAttributable
 	readonly Command tapOutsideOfPopupCommand;
 	readonly TaskCompletionSource<IPopupResult> closedResultSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-	NavigationPage? navigationPageObservedForDismissal;
 	Window? windowObservedForDismissal;
 	bool hasNotifiedPopupIsOpened;
 
@@ -163,13 +162,11 @@ partial class PopupPage : ContentPage, IQueryAttributable
 
 	public async Task<IPopupResult> CloseAsync(PopupResult result, CancellationToken token = default)
 	{
-		// We first call `.ThrowIfCancellationRequested()` to ensure we don't throw one of the `InvalidOperationException`s (below) if the `CancellationToken` has already been canceled.
-		// This ensures we throw the correct `OperationCanceledException` in the rare scenario where a developer cancels the token, then manually calls `Navigation.PopModalAsync()` before calling `Popup.CloseAsync()`
-		// It may feel a bit redundant, given that we again call `ThrowIfCancellationRequested` later in this method, however, this ensures we propagate the correct Exception to the developer.
+		// Checked first, so that a canceled token throws OperationCanceledException, even if the popup is already closed or one of the checks below would throw
 		token.ThrowIfCancellationRequested();
 
 		// Closing a popup again is not an error: users tap a button twice, or tap outside right before the app closes the popup, and an exception would crash an async void caller
-		if (closedResultSource.Task.IsCompleted || IsBeingRemovedByNavigation())
+		if (IsClosedOrBeingRemovedByNavigation())
 		{
 			return await closedResultSource.Task.WaitAsync(token);
 		}
@@ -180,17 +177,18 @@ partial class PopupPage : ContentPage, IQueryAttributable
 
 		await navigationSemaphoreSlim.WaitAsync(token);
 
+		// An earlier CloseAsync or navigation closed the popup, or started to remove it, while this CloseAsync waited for the semaphore: continuing would throw, because the popup is no longer on the ModalStack.
+		// The semaphore is released first, because waiting for the removal must not block the other popups of the app
+		if (IsClosedOrBeingRemovedByNavigation())
+		{
+			navigationSemaphoreSlim.Release();
+			return await closedResultSource.Task.WaitAsync(token);
+		}
+
 		try
 		{
-			// An earlier CloseAsync or navigation closed the popup while this CloseAsync waited for the semaphore.
-			// Continuing would pop whichever page is on top of the navigation stack now.
-			if (closedResultSource.Task.IsCompleted)
-			{
-				return await closedResultSource.Task;
-			}
-
 			// Another page (e.g. a popup whose ShowAsync waited for the semaphore before this CloseAsync) may have been pushed above this PopupPage while CloseAsync waited.
-			// Popping now would remove that page, and the confirmation that this PopupPage was popped would never come, leaving the semaphore held.
+			// Popping now would remove that page instead of this popup.
 			navigationPageOnModalStackContainingPopupPage = GetContainerAndThrowIfNotOnTopOfModalStack();
 
 			var parentWindow = GetParentWindow();
@@ -427,7 +425,8 @@ partial class PopupPage : ContentPage, IQueryAttributable
 	}
 
 	// Shell.GoToAsync or PopModalAsync called by the app also takes the PopupPage off the ModalStack before the platform has dismissed it
-	bool IsBeingRemovedByNavigation() => popupPageBeingClosed != this && windowObservedForDismissal is Window window && !IsOnModalStack(window);
+	bool IsClosedOrBeingRemovedByNavigation() => closedResultSource.Task.IsCompleted
+		|| (popupPageBeingClosed != this && windowObservedForDismissal is Window window && !IsOnModalStack(window));
 
 	// Static PopupOptions (e.g. PopupOptions.Empty) outlive the PopupPage, so every path that closes the popup must unsubscribe from them; the -= calls are idempotent
 	void ReleasePopupResources()
@@ -498,27 +497,20 @@ partial class PopupPage : ContentPage, IQueryAttributable
 		DisconnectHandlersWhenWindowIsDestroyed(windowObservedForDismissal);
 #endif
 
-		// Removing a page from a NavigationPage (PopAsync, PopToRootAsync, RemovePage, or Shell popping it) raises neither ModalPopped nor PropertyChanged of the Window
-		if (Parent is NavigationPage containingNavigationPage)
-		{
-			navigationPageObservedForDismissal = containingNavigationPage;
-			containingNavigationPage.ChildRemoved += HandleChildRemovedWithoutCloseAsync;
-		}
+		// Two removals raise neither ModalPopped nor PropertyChanged of the Window: a NavigationPage that loses the page (PopAsync, PopToRootAsync, RemovePage, or Shell popping it),
+		// and .NET MAUI dropping a popup that the app showed in OnAppearing while a modal page above that page was closing
+		ParentChanged += HandleParentChangedWithoutCloseAsync;
 	}
 
 	void StopObservingDismissalByNavigation()
 	{
+		ParentChanged -= HandleParentChangedWithoutCloseAsync;
+
 		if (windowObservedForDismissal is not null)
 		{
 			windowObservedForDismissal.ModalPopped -= HandleModalPoppedWithoutCloseAsync;
 			windowObservedForDismissal.PropertyChanged -= HandleWindowPropertyChangedWithoutCloseAsync;
 			windowObservedForDismissal = null;
-		}
-
-		if (navigationPageObservedForDismissal is not null)
-		{
-			navigationPageObservedForDismissal.ChildRemoved -= HandleChildRemovedWithoutCloseAsync;
-			navigationPageObservedForDismissal = null;
 		}
 	}
 
@@ -540,9 +532,9 @@ partial class PopupPage : ContentPage, IQueryAttributable
 		}
 	}
 
-	void HandleChildRemovedWithoutCloseAsync(object? sender, ElementEventArgs e)
+	void HandleParentChangedWithoutCloseAsync(object? sender, EventArgs e)
 	{
-		if (popupPageBeingClosed != this && e.Element == this)
+		if (popupPageBeingClosed != this && Parent is null)
 		{
 			RaisePopupClosedForDismissalByNavigation();
 		}

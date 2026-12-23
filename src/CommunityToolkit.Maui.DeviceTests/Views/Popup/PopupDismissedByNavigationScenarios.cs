@@ -264,6 +264,40 @@ static class PopupDismissedByNavigationScenarios
 		Assert.Equal(1, GetNavigationSemaphore().CurrentCount);
 	}
 
+	// .NET MAUI (dotnet/maui#41256) drops a page that the app pushes in Appearing while a modal page closes: the page leaves the ModalStack without ModalPopped.
+	// The .NET MAUI release that fixes it keeps the popup open until CloseAsync, so the scenario doesn't assert which of the two closed the popup
+	public static async Task CloseOfAPopupShownInAppearingWhileAModalPageClosesCompletes(ContentPage page, bool closeWhenOpened)
+	{
+		// Arrange
+		var modalPage = new ContentPage { Title = "Modal", Content = new Label { Text = "Modal" } };
+		await page.Navigation.PushModalAsync(modalPage, false);
+		await modalPage.OnLoadedAsync(TimeSpan.FromMilliseconds(timeout));
+		var popup = CreatePopup("Busy");
+		var closedCount = 0;
+		popup.Closed += (_, _) => closedCount++;
+		Task<IPopupResult>? showPopupTask = null;
+		Task? closeTask = null;
+		page.Appearing += (_, _) => showPopupTask ??= page.ShowPopupAsync(popup, CreateOptions(), CancellationToken.None);
+		popup.Opened += (_, _) => closeTask ??= closeWhenOpened ? popup.CloseAsync() : CloseOnceThePopupHadTimeToLoadAsync(popup);
+
+		// Act
+		await page.Navigation.PopModalAsync(false);
+		await AssertionExtensions.AssertEventually(() => closeTask is not null, timeout: timeout, message: "The popup was never opened.");
+		await (closeTask ?? Task.CompletedTask).WaitAsync(TimeSpan.FromMilliseconds(timeout));
+		await (showPopupTask ?? throw new InvalidOperationException("The page never appeared.")).WaitAsync(TimeSpan.FromMilliseconds(timeout));
+
+		// Assert
+		Assert.Equal(1, closedCount);
+		Assert.Empty(page.Navigation.ModalStack);
+		Assert.Equal(1, GetNavigationSemaphore().CurrentCount);
+
+		static async Task CloseOnceThePopupHadTimeToLoadAsync(Popup popup)
+		{
+			await Task.Delay(1000);
+			await popup.CloseAsync();
+		}
+	}
+
 	// Reflection, because the semaphore is private to PopupPage; it throws so that a trimmed build fails loudly instead of passing for the wrong reason
 	internal static SemaphoreSlim GetNavigationSemaphore() =>
 		(SemaphoreSlim?)typeof(PopupPage).GetField("navigationSemaphoreSlim", BindingFlags.Static | BindingFlags.NonPublic)?.GetValue(null)

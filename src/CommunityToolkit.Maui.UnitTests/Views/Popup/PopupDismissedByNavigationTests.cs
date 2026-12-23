@@ -5,6 +5,7 @@ using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Extensions;
 using CommunityToolkit.Maui.UnitTests.Mocks;
 using CommunityToolkit.Maui.Views;
+using Microsoft.Maui.Controls.Platform;
 using Xunit;
 using Application = Microsoft.Maui.Controls.Application;
 using NavigationPage = Microsoft.Maui.Controls.NavigationPage;
@@ -20,6 +21,13 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 		PopToRootAsync
 	}
 
+	public enum CloseAsyncTurn
+	{
+		AfterTheRemoval,
+		DuringTheRemoval,
+		AfterWaitingThroughTheRemoval
+	}
+
 	public enum NavigationCancellation
 	{
 		WindowModalPopping,
@@ -33,22 +41,27 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 	[InlineData(RootPageType.NavigationPage)]
 	public async Task ShowPopupAsync_ShouldCompleteAsDismissedAndRaiseClosedOnce_WhenModalIsPoppedWithoutCloseAsync(RootPageType rootPageType)
 	{
+		// Arrange
 		var navigation = SetRootPage(rootPageType);
 		var popup = new Popup();
 		var closedCount = 0;
 		popup.Closed += (_, _) => closedCount++;
-
 		var showPopupTask = navigation.ShowPopupAsync(popup, PopupOptions.Empty, TestContext.Current.CancellationToken);
 		var popupPage = Assert.IsType<PopupPage>(Assert.Single(navigation.ModalStack));
 
+		// Act
 		await navigation.PopModalAsync(false);
 		var result = await showPopupTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
+		// Assert
 		Assert.True(result.WasDismissedByTappingOutsideOfPopup);
 		Assert.Equal(1, closedCount);
 
-		// CloseAsync of a PopupPage that navigation already removed must not report the result a second time
-		Assert.Same(result, await popupPage.CloseAsync(new PopupResult(false), TestContext.Current.CancellationToken));
+		// Act
+		var closeResult = await popupPage.CloseAsync(new PopupResult(false), TestContext.Current.CancellationToken);
+
+		// Assert
+		Assert.Same(result, closeResult);
 		Assert.Equal(1, closedCount);
 	}
 
@@ -308,10 +321,88 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 		Assert.Single(navigation.ModalStack.OfType<PopupPage>());
 	}
 
+	// .NET MAUI (dotnet/maui#41256) drops a page that the app pushes in Appearing while a modal page closes: once the platform is ready again, the page leaves the ModalStack without ModalPopped.
+	// The .NET MAUI release that fixes it keeps the popup open until CloseAsync, so the test doesn't assert which of the two closed the popup
+	[Theory(Timeout = (int)TestDuration.Long)]
+	[InlineData(RootPageType.Shell, CloseAsyncTurn.AfterTheRemoval)]
+	[InlineData(RootPageType.Shell, CloseAsyncTurn.DuringTheRemoval)]
+	[InlineData(RootPageType.Shell, CloseAsyncTurn.AfterWaitingThroughTheRemoval)]
+	[InlineData(RootPageType.ContentPage, CloseAsyncTurn.AfterTheRemoval)]
+	[InlineData(RootPageType.ContentPage, CloseAsyncTurn.DuringTheRemoval)]
+	[InlineData(RootPageType.ContentPage, CloseAsyncTurn.AfterWaitingThroughTheRemoval)]
+	[InlineData(RootPageType.NavigationPage, CloseAsyncTurn.AfterTheRemoval)]
+	[InlineData(RootPageType.NavigationPage, CloseAsyncTurn.DuringTheRemoval)]
+	[InlineData(RootPageType.NavigationPage, CloseAsyncTurn.AfterWaitingThroughTheRemoval)]
+	public Task CloseAsync_ShouldCompleteAndRaiseClosedOnce_WhenThePopupIsShownInAppearingWhileAModalPageCloses(RootPageType rootPageType, CloseAsyncTurn closeAsyncTurn) =>
+		RunOnUIThreadAsync(async () =>
+		{
+			// Arrange
+			var navigation = SetRootPage(rootPageType);
+			var window = GetFirstWindow();
+			var platform = UsePlatformThatPresentsModalPagesSlowly(window);
+			var visiblePage = window.Page switch
+			{
+				Shell shell => shell.CurrentPage,
+				NavigationPage navigationPage => navigationPage.CurrentPage,
+				_ => Assert.IsType<ContentPage>(window.Page)
+			};
+			var popup = new Popup();
+			var closedCount = 0;
+			popup.Closed += (_, _) => closedCount++;
+			await navigation.PushModalAsync(new ContentPage(), false);
+			platform.FinishPresenting();
+			Task<IPopupResult>? showPopupTask = null;
+			visiblePage.Appearing += (_, _) => showPopupTask ??= navigation.ShowPopupAsync(popup, PopupOptions.Empty, TestContext.Current.CancellationToken);
+			var navigationSemaphore = GetNavigationSemaphore();
+			await navigation.PopModalAsync(false);
+			await WaitForSinglePopupPageAsync(navigation);
+
+			// Act
+			Task closeTask;
+			var canOtherPopupsNavigate = true;
+			if (closeAsyncTurn is CloseAsyncTurn.AfterTheRemoval)
+			{
+				platform.FinishPresenting();
+				closeTask = popup.CloseAsync(TestContext.Current.CancellationToken);
+			}
+			else
+			{
+				await navigationSemaphore.WaitAsync(TestContext.Current.CancellationToken);
+				closeTask = popup.CloseAsync(TestContext.Current.CancellationToken);
+				var dismissalSource = closeAsyncTurn is CloseAsyncTurn.DuringTheRemoval ? platform.HoldDismissals() : null;
+				platform.FinishPresenting();
+				var didDotNetMauiDropThePopup = navigation.ModalStack.Count == 0;
+				navigationSemaphore.Release();
+
+				// The semaphore is handed to its waiters in order, so this gets it only once CloseAsync had its turn and gave it back.
+				// A CloseAsync that closes the popup itself, because .NET MAUI kept it open, rightly keeps the semaphore until the dismissal
+				if (didDotNetMauiDropThePopup)
+				{
+					canOtherPopupsNavigate = await navigationSemaphore.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+					if (canOtherPopupsNavigate)
+					{
+						navigationSemaphore.Release();
+					}
+				}
+
+				dismissalSource?.SetResult();
+			}
+
+			await closeTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+			await (showPopupTask ?? throw new InvalidOperationException("The visible page never appeared.")).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+			// Assert
+			Assert.True(canOtherPopupsNavigate);
+			Assert.Equal(1, closedCount);
+			Assert.Empty(navigation.ModalStack);
+			Assert.Equal(1, navigationSemaphore.CurrentCount);
+		});
+
 	// A CloseAsync that waited while navigation removed its PopupPage must not pop the page that is on top of the navigation stack by then
 	[Fact(Timeout = (int)TestDuration.Long)]
 	public async Task CloseAsync_ShouldPopNothingAndReturnTheDismissedResult_WhenNavigationRemovesThePopupPageWhileItWaitsForOtherNavigation()
 	{
+		// Arrange
 		var navigation = SetRootPage(RootPageType.ContentPage);
 		var popup = new Popup();
 		var closedCount = 0;
@@ -321,6 +412,7 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 		var navigationSemaphore = GetNavigationSemaphore();
 		var otherPage = new ContentPage();
 
+		// Act
 		await navigationSemaphore.WaitAsync(TestContext.Current.CancellationToken);
 		Task<IPopupResult> closeTask;
 		try
@@ -337,6 +429,7 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 		var closeResult = await closeTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 		var result = await showPopupTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
+		// Assert
 		Assert.Same(result, closeResult);
 		Assert.True(result.WasDismissedByTappingOutsideOfPopup);
 		Assert.Equal(1, closedCount);
@@ -1591,6 +1684,18 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 	// The async void command lambda captures the SynchronizationContext that is current when the command executes
 	static void TapOutsideOfPopupOn(SynchronizationContext uiThread, PopupPage popupPage) => RunOn(uiThread, () => Assert.True(popupPage.TryExecuteTapOutsideOfPopupCommand()));
 
+	// .NET MAUI's modal navigation is not thread-safe: without a UI thread, its continuations would run on several threads at once.
+	// RunOnUIThread would never return, because it waits for every async void method, and a NavigationPage with a mocked handler starts one that never ends
+	static async Task RunOnUIThreadAsync(Func<Task> runTest)
+	{
+		var uiThread = new SingleThreadedSynchronizationContext();
+		var startedSource = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+		uiThread.Post(_ => startedSource.SetResult(runTest()), null);
+
+		await startedSource.Task.Unwrap();
+		Assert.Empty(uiThread.UnhandledExceptions);
+	}
+
 	// An async void method captures the SynchronizationContext that is current when it starts, and posts its exception there
 	static void RunOn(SynchronizationContext uiThread, Action action)
 	{
@@ -1604,6 +1709,14 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 		{
 			SynchronizationContext.SetSynchronizationContext(originalSynchronizationContext);
 		}
+	}
+
+	PlatformThatPresentsModalPagesSlowly UsePlatformThatPresentsModalPagesSlowly(Window window)
+	{
+		var platform = new PlatformThatPresentsModalPagesSlowly();
+		CreateViewHandler<MockPageHandler>(window.Page ?? throw new InvalidOperationException("The Window has no page"));
+		window.Handler = new WindowHandlerWithModalNavigationPlatform(ServiceProvider, platform);
+		return platform;
 	}
 
 	static Window GetFirstWindow() => Application.Current?.Windows[0] ?? throw new InvalidOperationException("Unable to locate Window");
@@ -1819,6 +1932,83 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 		static void CancelPop(object? sender, ModalPoppingEventArgs e) => e.Cancel = true;
 
 		static void CancelShellNavigation(object? sender, ShellNavigatingEventArgs e) => e.Cancel();
+	}
+
+	// Android and Windows report that they are ready for the next modal navigation only once the page they present has loaded, and .NET MAUI synchronizes its ModalStack with the platform then
+	sealed class PlatformThatPresentsModalPagesSlowly : IModalNavigationPlatformFactory, IModalNavigationPlatform
+	{
+		IModalNavigationHost? host;
+		Task dismissalTask = Task.CompletedTask;
+
+		public bool IsReady { get; private set; } = true;
+
+		public IModalNavigationPlatform CreateModalNavigationPlatform(IModalNavigationHost host)
+		{
+			this.host = host;
+			return this;
+		}
+
+		public Task PushModalAsync(Page modal, bool animated)
+		{
+			IsReady = false;
+			return Task.CompletedTask;
+		}
+
+		public Task PopModalAsync(Page modal, bool animated) => dismissalTask;
+
+		public TaskCompletionSource HoldDismissals()
+		{
+			var dismissalSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			dismissalTask = dismissalSource.Task;
+			return dismissalSource;
+		}
+
+		public void FinishPresenting()
+		{
+			IsReady = true;
+			(host ?? throw new InvalidOperationException(".NET MAUI never asked for the platform")).RequestSync();
+		}
+
+		public void PageAttached()
+		{
+		}
+
+		public void Dispose()
+		{
+		}
+	}
+
+	sealed class WindowHandlerWithModalNavigationPlatform(IServiceProvider services, IModalNavigationPlatformFactory modalNavigationPlatformFactory) : IElementHandler, IMauiContext, IServiceProvider
+	{
+		public object? PlatformView => null;
+
+		public IElement? VirtualView { get; private set; }
+
+		public IMauiContext MauiContext => this;
+
+		public IServiceProvider Services => this;
+
+		public IMauiHandlersFactory Handlers { get; } = services.GetRequiredService<IMauiHandlersFactory>();
+
+		public object? GetService(Type serviceType) => serviceType == typeof(IModalNavigationPlatformFactory) ? modalNavigationPlatformFactory : services.GetService(serviceType);
+
+		public void SetVirtualView(IElement view) => VirtualView = view;
+
+		public void SetMauiContext(IMauiContext mauiContext)
+		{
+		}
+
+		public void UpdateValue(string property)
+		{
+		}
+
+		public void Invoke(string command, object? args = null)
+		{
+		}
+
+		public void DisconnectHandler()
+		{
+		}
 	}
 
 	// Runs the posted callbacks one at a time, in order, like a UI thread: a continuation that is queued by a Release of the semaphore cannot run before the code that called Release has finished
