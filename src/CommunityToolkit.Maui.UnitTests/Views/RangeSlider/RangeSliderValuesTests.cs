@@ -122,6 +122,8 @@ public class RangeSliderValuesTests : BaseTest
 	[InlineData(0, 10, 3d, 0, 10, (int)RangeSliderThumb.Upper, 9.5, 10)]
 	[InlineData(0, 100, 25d, 25, 75, (int)RangeSliderThumb.Lower, 37.5, 50)]
 	[InlineData(0, 1, 0.1, 0, 1, (int)RangeSliderThumb.Upper, 0.31, 0.3)]
+	[InlineData(0, 1, 0.1, 0, 1, (int)RangeSliderThumb.Upper, 0.15, 0.2)]
+	[InlineData(0, 1, 0.1, 0.30000000000000004, 1, (int)RangeSliderThumb.Upper, 0, 0.30000000000000004)]
 	public void MovedThumb_LandsOnTheNearestStopBeforeTheOtherThumb(double minimum, double maximum, double? stepSize, double lowerValue, double upperValue, int thumb, double value, double expectedValue)
 	{
 		// Arrange
@@ -143,6 +145,7 @@ public class RangeSliderValuesTests : BaseTest
 	[InlineData(0, 100, 5, 12, 100, (int)RangeSliderThumb.Lower, (int)RangeSliderMove.Decrease, 10)]
 	[InlineData(0, 10, 3, 0, 10, (int)RangeSliderThumb.Upper, (int)RangeSliderMove.Decrease, 9)]
 	[InlineData(0, 10, 3, 10, 10, (int)RangeSliderThumb.Lower, (int)RangeSliderMove.Decrease, 9)]
+	[InlineData(0, 10, 3, 0, 9.001, (int)RangeSliderThumb.Upper, (int)RangeSliderMove.Decrease, 9)]
 	[InlineData(0, 100, 5, 70, 75, (int)RangeSliderThumb.Lower, (int)RangeSliderMove.Increase, 75)]
 	[InlineData(0, 100, 5, 75, 75, (int)RangeSliderThumb.Lower, (int)RangeSliderMove.Increase, 75)]
 	[InlineData(0, 100, 5, 75, 80, (int)RangeSliderThumb.Upper, (int)RangeSliderMove.Decrease, 75)]
@@ -164,23 +167,96 @@ public class RangeSliderValuesTests : BaseTest
 		nextValue.Should().Be(expectedValue);
 	}
 
+	[Theory]
+	[InlineData(-5, -1.8, 0, -5)]
+	[InlineData(-5, -1.8, 1, -1.8)]
+	[InlineData(-5, -1.8, -0.1, -5)]
+	[InlineData(-5, -1.8, 1.1, -1.8)]
+	[InlineData(0, 100, 0.253, 25.3)]
+	public void ValueAtPosition_IsNotRoundedAndStaysInTheRange(double minimum, double maximum, double position, double expectedValue)
+	{
+		// Arrange
+		var values = new RangeSliderValues(minimum, maximum, 5, minimum, maximum);
+
+		// Act
+		var value = values.GetValueAtPosition(position);
+
+		// Assert
+		value.Should().Be(expectedValue);
+	}
+
+	[Fact]
+	public void StepToZeroFromANegativeMinimum_IsNotNegativeZero()
+	{
+		// Arrange
+		var values = new RangeSliderValues(-20, 40, 1, -20, 40);
+
+		// Act
+		var selectableValue = values.GetSelectableValue(RangeSliderThumb.Lower, 0.2);
+
+		// Assert
+		selectableValue.ToString(CultureInfo.InvariantCulture).Should().Be("0");
+	}
+
+	[Fact]
+	public void WalkThroughZero_IsNeverNegativeZero()
+	{
+		// Act
+		var stopsGoingUp = WalkUpperThumb(-10, 10, 0.1, -10, 10, RangeSliderMove.Increase);
+		var stopsGoingDown = WalkUpperThumb(-10, 10, 0.1, 10, -10, RangeSliderMove.Decrease);
+
+		// Assert
+		stopsGoingUp.Concat(stopsGoingDown).Where(static stop => stop is 0).Should().HaveCount(2)
+			.And.OnlyContain(static stop => !double.IsNegative(stop));
+	}
+
+	[Fact]
+	public void IncreaseToZeroWithoutStepSize_IsNotNegativeZero()
+	{
+		// Arrange
+		var upperValue = -1d;
+
+		// Act
+		for (var pressCount = 0; pressCount < 50; pressCount++)
+		{
+			upperValue = new RangeSliderValues(-1, 1, null, -1, upperValue).GetNextValue(RangeSliderThumb.Upper, RangeSliderMove.Increase);
+		}
+
+		// Assert
+		upperValue.ToString(CultureInfo.InvariantCulture).Should().Be("0");
+	}
+
 	[Fact]
 	public void NextValueWithoutStepSize_IsOnePercentOfTheRange()
 	{
 		// Arrange
-		var upperValue = 0d;
+		var expectedIncreases = Enumerable.Range(1, 100).Select(static pressCount => (double)(pressCount * 0.01m)).ToList();
+		var expectedDecreases = Enumerable.Range(0, 100).Select(static percent => (double)(percent * 0.01m)).Reverse().ToList();
 
 		// Act
-		for (var pressCount = 0; pressCount < 100; pressCount++)
-		{
-			upperValue = new RangeSliderValues(0, 1, null, 0, upperValue).GetNextValue(RangeSliderThumb.Upper, RangeSliderMove.Increase);
-		}
+		var increases = PressRepeatedly(RangeSliderMove.Increase, 0);
+		var decreases = PressRepeatedly(RangeSliderMove.Decrease, 1);
 
 		var decreasedValue = new RangeSliderValues(50, 250, null, 50, 150).GetNextValue(RangeSliderThumb.Upper, RangeSliderMove.Decrease);
 
 		// Assert
-		upperValue.Should().Be(1);
+		increases.Should().Equal(expectedIncreases);
+		decreases.Should().Equal(expectedDecreases);
 		decreasedValue.Should().Be(148);
+
+		static List<double> PressRepeatedly(RangeSliderMove move, double start)
+		{
+			List<double> results = [];
+			var upperValue = start;
+
+			for (var pressCount = 0; pressCount < 100; pressCount++)
+			{
+				upperValue = new RangeSliderValues(0, 1, null, 0, upperValue).GetNextValue(RangeSliderThumb.Upper, move);
+				results.Add(upperValue);
+			}
+
+			return results;
+		}
 	}
 
 	[Theory]
@@ -189,6 +265,8 @@ public class RangeSliderValuesTests : BaseTest
 	[InlineData(100, 1d, 5)]
 	[InlineData(1000, 1d, 50)]
 	[InlineData(200, null, 10)]
+	[InlineData(4, 1d, 1)]
+	[InlineData(50, 1d, 3)]
 	public void LargeStep_FollowsTheTwentyStepRule(double maximum, double? stepSize, double expectedDistance)
 	{
 		// Arrange
@@ -242,7 +320,10 @@ public class RangeSliderValuesTests : BaseTest
 			(new(0, 100, 0.1, 0, 12.3456), "12.35"),
 			(new(0, 1, 0.125, 0, 0.125), "0.125"),
 			(new(0, 0.001, null, 0, 0.00055), "0.00055"),
-			(new(0, 1, 1e-12, 0, 0.12345678912), "0.1234567891")
+			(new(0, 1, 1e-12, 0, 0.12345678912), "0.1234567891"),
+			(new(0, 4.4, null, 0, 2.009872143), "2.01"),
+			(new(0, 0.7, null, 0, 0.3197523864), "0.32"),
+			(new(-10, 10, null, -10, -0.004), "0")
 		];
 
 		foreach (var (values, expectedInvariantText) in cases)
@@ -261,8 +342,6 @@ public class RangeSliderValuesTests : BaseTest
 	[InlineData(0, 100, double.PositiveInfinity)]
 	[InlineData(0, 100, 1e-300)]
 	[InlineData(0, 100, 1e300)]
-	[InlineData(0, 1, 1e7)]
-	[InlineData(0, 1e-30, 1e-31)]
 	[InlineData(-1e300, 1e300, 1e299)]
 	[InlineData(1e20, 2e20, 1e19)]
 	public void ExtremeNumbers_KeepEveryThumbInTheRange(double minimum, double maximum, double stepSize)

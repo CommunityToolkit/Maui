@@ -37,7 +37,7 @@ sealed class RangeSliderDrag
 			return;
 		}
 
-		Thumb = distanceToLower <= distanceToUpper ? RangeSliderThumb.Lower : RangeSliderThumb.Upper;
+		Thumb = distanceToLower <= distanceToUpper + samePlaceTolerance ? RangeSliderThumb.Lower : RangeSliderThumb.Upper;
 
 		if (isOnThumb)
 		{

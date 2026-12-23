@@ -7,9 +7,6 @@ sealed record RangeSliderValues
 	// Above this, a double can't tell neighboring stops apart, and decimal arithmetic can overflow
 	const double largestExactNumber = 1e15;
 
-	// Smaller numbers lose digits, or become zero, as a decimal
-	const double smallestDecimalNumber = 1e-15;
-
 	const double wholeStepTolerance = 1e-6;
 	const int mostSpokenDecimals = 10;
 
@@ -48,6 +45,8 @@ sealed record RangeSliderValues
 
 	public double UpperPosition => IsRangeEmpty ? 1 : (UpperValue - Minimum) / (Maximum - Minimum);
 
+	bool IsRangeExactInDecimal => Math.Abs(Minimum) < largestExactNumber && Math.Abs(Maximum) < largestExactNumber;
+
 	public double GetValue(RangeSliderThumb thumb) => thumb is RangeSliderThumb.Lower ? LowerValue : UpperValue;
 
 	public double GetValueAtPosition(double position) => position switch
@@ -77,8 +76,8 @@ sealed record RangeSliderValues
 		if (isPastOtherThumb)
 		{
 			nearestStop = thumb is RangeSliderThumb.Lower
-				? GetStop(GetStopIndexAtOrBelow(UpperValue, stepCount), stepCount)
-				: GetStop(GetStopIndexAtOrAbove(LowerValue, stepCount), stepCount);
+				? GetStop(GetStopIndexAtOrBelow(UpperValue), stepCount)
+				: GetStop(GetStopIndexAtOrAbove(LowerValue), stepCount);
 		}
 
 		// The tolerance for whole steps can put a stop a few bits past a thumb that the app placed
@@ -107,9 +106,12 @@ sealed record RangeSliderValues
 
 	public string GetSpokenValue(RangeSliderThumb thumb, CultureInfo culture)
 	{
-		var decimalCount = Math.Max(2, Math.Max(CountDecimals(StepSize ?? 0), CountDecimals((Maximum - Minimum) / 100)));
+		var decimalCount = Math.Max(2, Math.Max(CountDecimals(StepSize ?? 0), CountDecimals(GetPercentOfRange(1))));
 
-		return GetValue(thumb).ToString($"0.{new string('#', decimalCount)}", culture);
+		// Adding zero turns negative zero into zero, which a screen reader would read as "minus zero"
+		var spokenNumber = Math.Round(GetValue(thumb), decimalCount, MidpointRounding.AwayFromZero) + 0d;
+
+		return spokenNumber.ToString($"0.{new string('#', decimalCount)}", culture);
 	}
 
 	static int CountDecimals(double number)
@@ -126,16 +128,16 @@ sealed record RangeSliderValues
 			decimalCount++;
 		}
 
-		// A number too small for ten decimals rounds to zero above, although it needs all of them
-		return number is not 0 && decimalNumber is 0 ? mostSpokenDecimals : decimalCount;
+		return decimalCount;
 	}
-
-	static bool FitsInDecimal(double number) => number is 0 || Math.Abs(number) is >= smallestDecimalNumber and < largestExactNumber;
 
 	// .NET 11 converts every binary digit of a double to decimal (0.1 becomes 0.1000000000000000055511151231).
 	// The shortest text that reads back as the same double is the number that was written.
 	static decimal ToDecimal(double number) =>
 		decimal.Parse(number.ToString("R", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture);
+
+	// In decimal, -10 + 10.0 is negative zero, which an app would show as "-0". Adding zero makes it zero.
+	static double ToDouble(decimal number) => (double)number + 0d;
 
 	static double SnapToWholeStep(double quotient)
 	{
@@ -149,8 +151,7 @@ sealed record RangeSliderValues
 	bool TryGetStepCount(out double stepCount)
 	{
 		stepCount = StepSize is double stepSize && double.IsFinite(stepSize) && stepSize > 0
-			// A step longer than the range still leaves two stops, even when the quotient is within the tolerance of zero
-			? Math.Max(1, SnapToWholeStep((Maximum - Minimum) / stepSize))
+			? SnapToWholeStep((Maximum - Minimum) / stepSize)
 			: double.NaN;
 
 		return stepCount < largestExactNumber;
@@ -171,31 +172,31 @@ sealed record RangeSliderValues
 
 		var stepSize = StepSize.GetValueOrDefault();
 
-		return FitsInDecimal(Minimum) && FitsInDecimal(Maximum) && FitsInDecimal(stepSize)
-			? (double)(ToDecimal(Minimum) + (ToDecimal(index) * ToDecimal(stepSize)))
+		return IsRangeExactInDecimal
+			? ToDouble(ToDecimal(Minimum) + (ToDecimal(index) * ToDecimal(stepSize)))
 			: Minimum + (index * stepSize);
 	}
 
-	double GetStopIndexAtOrBelow(double value, double stepCount) => value >= Maximum
-		? Math.Ceiling(stepCount)
-		: Math.Floor(SnapToWholeStep((value - Minimum) / StepSize.GetValueOrDefault()));
+	double GetStopIndexAtOrBelow(double value) => Math.Floor(SnapToWholeStep((value - Minimum) / StepSize.GetValueOrDefault()));
 
-	double GetStopIndexAtOrAbove(double value, double stepCount) => value >= Maximum
-		? Math.Ceiling(stepCount)
-		: Math.Min(Math.Ceiling(SnapToWholeStep((value - Minimum) / StepSize.GetValueOrDefault())), Math.Ceiling(stepCount));
+	double GetStopIndexAtOrAbove(double value) => Math.Ceiling(SnapToWholeStep((value - Minimum) / StepSize.GetValueOrDefault()));
 
 	double GetNearestStop(double value, double stepCount)
 	{
-		var stopBelow = GetStop(GetStopIndexAtOrBelow(value, stepCount), stepCount);
-		var stopAbove = GetStop(GetStopIndexAtOrAbove(value, stepCount), stepCount);
+		var stopBelow = GetStop(GetStopIndexAtOrBelow(value), stepCount);
+		var stopAbove = GetStop(GetStopIndexAtOrAbove(value), stepCount);
 
 		// In double, a value exactly between two stops can look nearer to the lower one
-		var isAtLeastHalfway = FitsInDecimal(value) && FitsInDecimal(stopBelow) && FitsInDecimal(stopAbove)
+		var isAtLeastHalfway = IsRangeExactInDecimal
 			? ToDecimal(value) - ToDecimal(stopBelow) >= ToDecimal(stopAbove) - ToDecimal(value)
 			: value - stopBelow >= stopAbove - value;
 
 		return isAtLeastHalfway ? stopAbove : stopBelow;
 	}
+
+	double GetPercentOfRange(int percent) => IsRangeExactInDecimal
+		? ToDouble((ToDecimal(Maximum) - ToDecimal(Minimum)) * percent / 100)
+		: (Maximum - Minimum) * percent / 100;
 
 	double GetValueOneMoveAway(double currentValue, RangeSliderMove move, bool isIncrease)
 	{
@@ -204,20 +205,18 @@ sealed record RangeSliderValues
 		if (TryGetStepCount(out var stepCount))
 		{
 			// Material's rule for its large step
-			var stepsPerMove = isLargeStep && stepCount > 20 ? Math.Round(stepCount / 20, MidpointRounding.AwayFromZero) : 1;
+			var stepsPerMove = isLargeStep ? Math.Max(1, Math.Round(stepCount / 20, MidpointRounding.AwayFromZero)) : 1;
 			var index = isIncrease
-				? GetStopIndexAtOrBelow(currentValue, stepCount) + stepsPerMove
-				: GetStopIndexAtOrAbove(currentValue, stepCount) - stepsPerMove;
+				? GetStopIndexAtOrBelow(currentValue) + stepsPerMove
+				: GetStopIndexAtOrAbove(currentValue) - stepsPerMove;
 
 			return GetStop(index, stepCount);
 		}
 
-		var percentOfRange = isLargeStep ? 5 : 1;
-		var direction = isIncrease ? 1 : -1;
-		var distance = (Maximum - Minimum) * percentOfRange / 100;
+		var distance = GetPercentOfRange(isLargeStep ? 5 : 1) * (isIncrease ? 1 : -1);
 
-		return FitsInDecimal(Minimum) && FitsInDecimal(Maximum) && FitsInDecimal(currentValue) && FitsInDecimal(distance)
-			? (double)(ToDecimal(currentValue) + (direction * (ToDecimal(Maximum) - ToDecimal(Minimum)) * percentOfRange / 100))
-			: currentValue + (direction * distance);
+		return IsRangeExactInDecimal
+			? ToDouble(ToDecimal(currentValue) + ToDecimal(distance))
+			: currentValue + distance;
 	}
 }

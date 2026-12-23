@@ -16,6 +16,7 @@ public class RangeSliderDragTests : BaseTest
 	[InlineData(0.25, 0.75, 0.5, (int)RangeSliderThumb.Lower)]
 	[InlineData(0.25, 0.75, 0.6, (int)RangeSliderThumb.Upper)]
 	[InlineData(0.25, 0.75, 0.9, (int)RangeSliderThumb.Upper)]
+	[InlineData(0.3, 0.7, 0.5, (int)RangeSliderThumb.Lower)]
 	[InlineData(0.5, 0.5, 0.2, (int)RangeSliderThumb.Lower)]
 	[InlineData(0.5, 0.5, 0.8, (int)RangeSliderThumb.Upper)]
 	public void PressOnTheTrack_MovesTheNearestThumbThere(double lowerPosition, double upperPosition, double pressedPosition, int expectedThumb)
@@ -83,6 +84,20 @@ public class RangeSliderDragTests : BaseTest
 		drag.Thumb.Should().Be((RangeSliderThumb)expectedThumb);
 		thumbPosition.Thumb.Should().Be((RangeSliderThumb)expectedThumb);
 		thumbPosition.Position.Should().BeApproximately(expectedPosition, precision);
+	}
+
+	[Fact]
+	public void PressOnThumbsLessThanTheToleranceApart_PicksNoThumbUntilThePointerMoves()
+	{
+		// Arrange
+		var drag = new RangeSliderDrag(0.5, 0.5, 0.5000001, thumbRadius);
+
+		// Act
+		var isMovingAtPress = drag.TryGetThumbPosition(0.5, out _);
+
+		// Assert
+		isMovingAtPress.Should().BeFalse();
+		drag.Thumb.Should().BeNull();
 	}
 
 	[Theory]
