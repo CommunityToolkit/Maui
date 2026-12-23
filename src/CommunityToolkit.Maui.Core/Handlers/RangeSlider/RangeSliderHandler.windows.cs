@@ -16,6 +16,8 @@ public partial class RangeSliderHandler
 		platformView.ThumbMoved += OnPlatformThumbMoved;
 		platformView.DragCompleted += OnPlatformDragCompleted;
 		platformView.DragCanceled += OnPlatformDragCanceled;
+		platformView.GotFocus += OnPlatformFocusChanged;
+		platformView.LostFocus += OnPlatformFocusChanged;
 	}
 
 	/// <inheritdoc/>
@@ -28,6 +30,8 @@ public partial class RangeSliderHandler
 		platformView.ThumbMoved -= OnPlatformThumbMoved;
 		platformView.DragCompleted -= OnPlatformDragCompleted;
 		platformView.DragCanceled -= OnPlatformDragCanceled;
+		platformView.GotFocus -= OnPlatformFocusChanged;
+		platformView.LostFocus -= OnPlatformFocusChanged;
 
 		base.DisconnectHandler(platformView);
 	}
@@ -36,7 +40,10 @@ public partial class RangeSliderHandler
 	static void MapFocus(RangeSliderHandler handler, IRangeSlider view, object? args) => (args as FocusRequest)?.TrySetResult(handler.PlatformView.FocusLowerThumb());
 
 	static string GetThumbName(string? description, string thumbDescription) =>
-		string.IsNullOrEmpty(description) ? thumbDescription : $"{description}, {thumbDescription}";
+		string.Join(", ", new[] { description, thumbDescription }.Where(static text => !string.IsNullOrEmpty(text)));
+
+	// .NET MAUI follows only the focus of the platform view itself, and here a native slider inside it has the focus
+	void OnPlatformFocusChanged(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => VirtualView.IsFocused = PlatformView.IsAnyThumbFocused;
 
 	void OnPlatformDragStarted(object? sender, EventArgs e) => UserInput.StartDrag(VirtualView);
 

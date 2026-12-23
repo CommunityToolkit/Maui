@@ -135,8 +135,13 @@ public partial class MauiRangeSlider : WGrid
 
 			lowerSlider.IsEnabled = value;
 			upperSlider.IsEnabled = value;
+
+			// Touch on a disabled native slider scrolls the page
+			ManipulationMode = value ? ManipulationModes.None : ManipulationModes.System;
 		}
 	}
+
+	internal bool IsAnyThumbFocused => lowerSlider.FocusState is not FocusState.Unfocused || upperSlider.FocusState is not FocusState.Unfocused;
 
 	double ThumbWidth => lowerSlider.HorizontalThumb is WThumb { ActualWidth: > 0 } thumb ? thumb.ActualWidth : templateThumbWidth;
 
@@ -360,12 +365,12 @@ public partial class MauiRangeSlider : WGrid
 		slider.IsThumbToolTipEnabled = false;
 
 		slider.TryHandleKey = key => TryPressKey(isLowerThumb, key);
-		slider.ValueChanged += (_, e) =>
+		slider.HandleValueChange = newValue =>
 		{
 			// Screen readers set the value of the native slider
 			if (!isUpdatingSliders)
 			{
-				ThumbMoved?.Invoke(this, new(isLowerThumb ? RangeSliderThumb.Lower : RangeSliderThumb.Upper, e.NewValue));
+				ThumbMoved?.Invoke(this, new(isLowerThumb ? RangeSliderThumb.Lower : RangeSliderThumb.Upper, newValue));
 			}
 		};
 	}
@@ -556,6 +561,8 @@ public partial class MauiRangeSlider : WGrid
 
 		public Func<VirtualKey, bool>? TryHandleKey { get; set; }
 
+		public Action<double>? HandleValueChange { get; set; }
+
 		protected override void OnApplyTemplate()
 		{
 			base.OnApplyTemplate();
@@ -573,13 +580,33 @@ public partial class MauiRangeSlider : WGrid
 			// Alt+Left, for example, goes back a page
 			var isShortcut = IsDown(VirtualKey.Control) || IsDown(VirtualKey.Menu) || IsDown(VirtualKey.LeftWindows) || IsDown(VirtualKey.RightWindows);
 
-			if (!isShortcut && TryHandleKey?.Invoke(e.Key) is true)
+			// The native slider moves its thumb without looking at these keys
+			if (isShortcut)
+			{
+				return;
+			}
+
+			if (TryHandleKey?.Invoke(e.Key) is true)
 			{
 				e.Handled = true;
+
+				// Like the native slider: shows the focus ring after a click
+				if (FocusState is not FocusState.Keyboard)
+				{
+					Focus(FocusState.Keyboard);
+				}
+
 				return;
 			}
 
 			base.OnKeyDown(e);
+		}
+
+		protected override void OnValueChanged(double oldValue, double newValue)
+		{
+			// First: the native slider draws its thumb at newValue in here, also when a change handler has set another value
+			base.OnValueChanged(oldValue, newValue);
+			HandleValueChange?.Invoke(newValue);
 		}
 
 		static bool IsDown(VirtualKey key) => InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);

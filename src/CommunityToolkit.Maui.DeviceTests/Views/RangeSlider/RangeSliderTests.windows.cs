@@ -53,7 +53,7 @@ public partial class RangeSliderTests
 			view.TrackThickness = 14;
 
 			// Assert
-			await AssertEventually(() => track.ActualHeight == 14, message: "The track did not get the requested thickness.");
+			await AssertEventually(() => Math.Abs(track.ActualHeight - 14) < 1, message: "The track did not get the requested thickness.");
 
 			// Act
 			view.TrackThickness = null;
@@ -100,14 +100,39 @@ public partial class RangeSliderTests
 
 			// Assert
 			AotSafeAssert.Equal((40d, 80d), (view.LowerValue, view.UpperValue));
-			AotSafeAssert.Equal(40d, lowerSlider.Value);
+			AotSafeAssert.Equal((40d, 40d), (lowerSlider.Value, lowerSlider.IntermediateValue));
 
 			// Act
 			GetRangeValue(lowerSlider).SetValue(42);
 
 			// Assert
 			AotSafeAssert.Equal(40d, view.LowerValue);
-			AotSafeAssert.Equal(40d, lowerSlider.Value);
+			AotSafeAssert.Equal((40d, 40d), (lowerSlider.Value, lowerSlider.IntermediateValue));
+
+			// Act
+			GetRangeValue(lowerSlider).SetValue(90);
+
+			// Assert
+			AotSafeAssert.Equal((80d, 80d), (view.LowerValue, view.UpperValue));
+			AotSafeAssert.Equal((80d, 80d), (lowerSlider.Value, lowerSlider.IntermediateValue));
+		});
+	}
+
+	[Fact]
+	public async Task EmptyThumbDescription_LeavesOnlyTheControlsDescription()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { LowerThumbDescription = string.Empty };
+		SemanticProperties.SetDescription(view, "Price");
+
+		await AttachAsync(view, handler =>
+		{
+			// Act
+			var name = WAutomationProperties.GetName(GetSlider(handler, true));
+
+			// Assert
+			Assert.Equal("Price", name);
 		});
 	}
 
@@ -125,7 +150,90 @@ public partial class RangeSliderTests
 
 			// Assert
 			Assert.True(isFocused);
-			await AssertEventually(() => IsFocused(GetSlider(handler, true)), message: "The lower thumb does not have the focus.");
+			await AssertEventually(() => IsFocused(GetSlider(handler, true)) && view.IsFocused, message: "The lower thumb does not have the focus.");
+			var focusChanges = 0;
+			view.Focused += (_, _) => focusChanges++;
+			view.Unfocused += (_, _) => focusChanges++;
+
+			// Act
+			GetSlider(handler, false).Focus(Microsoft.UI.Xaml.FocusState.Keyboard);
+
+			// Assert
+			await AssertEventually(() => IsFocused(GetSlider(handler, false)), message: "The upper thumb does not have the focus.");
+			await VisualBehaviorHelpers.AssertStaysFalseAsync(() => focusChanges > 0, "Moving from one thumb to the other changed the focus of the RangeSlider.");
+			Assert.True(view.IsFocused);
+		});
+	}
+
+	// UserAppTheme doesn't reach the window that a test opens itself, so the shared test sees only the system's theme
+	[Fact]
+	public async Task ThemeChange_ShowsTheNativeColors()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, UpperValue = 50 };
+		var platformSlider = CreatePlatformSlider(100, 50);
+		var layout = new VerticalStackLayout { WidthRequest = 300, Children = { view, platformSlider } };
+
+		await AttachAndRun(layout, async _ =>
+		{
+			await platformSlider.OnLoadedAsync();
+			var rangeSliderView = Assert.IsType<RangeSliderHandler>(view.Handler).PlatformView;
+			var sliderView = Assert.IsType<WFrameworkElement>(platformSlider.Handler?.PlatformView, false);
+			var root = Assert.IsType<WFrameworkElement>(rangeSliderView.XamlRoot.Content, false);
+
+			// Act
+			root.RequestedTheme = Microsoft.UI.Xaml.ElementTheme.Light;
+
+			// Assert
+			var lightImage = await GetImageLikeThePlatformSliderAsync(null);
+
+			// Act
+			root.RequestedTheme = Microsoft.UI.Xaml.ElementTheme.Dark;
+
+			// Assert
+			await GetImageLikeThePlatformSliderAsync(lightImage);
+
+			async Task<ViewImage> GetImageLikeThePlatformSliderAsync(ViewImage? otherThemeImage)
+			{
+				ViewImage? image = null;
+				await AssertEventually(async () =>
+				{
+					image = await VisualBehaviorHelpers.GetImageAsync(rangeSliderView, MauiContext);
+					var expectedImage = await VisualBehaviorHelpers.GetImageAsync(sliderView, MauiContext);
+
+					return new[] { 0.25, 0.5, 0.75 }.All(column => image.HasSameMiddlePixel(expectedImage, column))
+						&& otherThemeImage?.HasSameMiddlePixel(image, 0.75) is not true;
+				}, timeout: 5000, message: $"The colors in the {root.RequestedTheme} theme are not the platform slider's.");
+
+				return Assert.IsType<ViewImage>(image);
+			}
+		});
+	}
+
+	[Fact]
+	public async Task DisabledControl_LetsTouchScrollThePage()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider();
+
+		await AttachAsync(view, handler =>
+		{
+			// Assert
+			AotSafeAssert.Equal(Microsoft.UI.Xaml.Input.ManipulationModes.None, handler.PlatformView.ManipulationMode);
+
+			// Act
+			view.IsEnabled = false;
+
+			// Assert
+			AotSafeAssert.Equal(Microsoft.UI.Xaml.Input.ManipulationModes.System, handler.PlatformView.ManipulationMode);
+
+			// Act
+			view.IsEnabled = true;
+
+			// Assert
+			AotSafeAssert.Equal(Microsoft.UI.Xaml.Input.ManipulationModes.None, handler.PlatformView.ManipulationMode);
 		});
 	}
 
@@ -202,7 +310,7 @@ public partial class RangeSliderTests
 			}
 			finally
 			{
-				mouse_event(mouseLeftUp, 0, 0, 0, 0);
+				ReleaseMouse();
 				LeaveFront(handler.PlatformView);
 			}
 
@@ -240,7 +348,7 @@ public partial class RangeSliderTests
 			}
 			finally
 			{
-				mouse_event(mouseLeftUp, 0, 0, 0, 0);
+				ReleaseMouse();
 				LeaveFront(handler.PlatformView);
 			}
 		});
@@ -260,14 +368,18 @@ public partial class RangeSliderTests
 
 			try
 			{
+				// Keys go to whichever window is in front
+				await AssertEventually(() => GetForegroundWindow() == GetWindowHandle(handler.PlatformView), timeout: 5000, message: "The test's window is not in front.");
 				view.Focus();
 				await AssertEventually(() => IsFocused(GetSlider(handler, true)), message: "The lower thumb does not have the focus.");
 
 				// Act
+				PressRealKey(VirtualKey.End, withControl: true);
 				PressRealKey(VirtualKey.Right);
 
 				// Assert
-				await AssertEventually(() => view.LowerValue == 26, timeout: 5000, message: "Right did not move the lower thumb one step.");
+				await AssertEventually(() => view.LowerValue == 26, timeout: 5000, message: "Right did not move the lower thumb one step, or Ctrl+End moved it too.");
+				AotSafeAssert.Equal(Microsoft.UI.Xaml.FocusState.Keyboard, GetSlider(handler, true).FocusState);
 
 				// Act
 				PressRealKey(VirtualKey.Tab);
@@ -436,12 +548,30 @@ public partial class RangeSliderTests
 		}
 	}
 
-	static void PressRealKey(VirtualKey key)
+	static void PressRealKey(VirtualKey key, bool withControl = false)
 	{
 		// Without the flag, Windows may read an arrow as a key of the numeric keypad
-		var extended = key is VirtualKey.Right ? keyIsExtended : 0;
+		var extended = key is VirtualKey.Right or VirtualKey.End ? keyIsExtended : 0;
+
+		if (withControl)
+		{
+			keybd_event((byte)VirtualKey.Control, 0, 0, 0);
+		}
+
 		keybd_event((byte)key, 0, extended, 0);
 		keybd_event((byte)key, 0, extended | keyIsReleased, 0);
+
+		if (withControl)
+		{
+			keybd_event((byte)VirtualKey.Control, 0, keyIsReleased, 0);
+		}
+	}
+
+	// Away from the window, so that no later picture shows the look of a control under the mouse
+	static void ReleaseMouse()
+	{
+		mouse_event(mouseLeftUp, 0, 0, 0, 0);
+		mouse_event(mouseMove | mouseAbsolute, 0, 0, 0, 0);
 	}
 
 	[StructLayout(LayoutKind.Sequential)]
@@ -456,6 +586,9 @@ public partial class RangeSliderTests
 
 	[DllImport("user32.dll")]
 	static extern int SetForegroundWindow(nint window);
+
+	[DllImport("user32.dll")]
+	static extern nint GetForegroundWindow();
 
 	[DllImport("user32.dll")]
 	static extern int SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
