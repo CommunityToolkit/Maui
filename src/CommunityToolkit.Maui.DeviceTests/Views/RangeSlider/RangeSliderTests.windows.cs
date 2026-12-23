@@ -148,7 +148,7 @@ public partial class RangeSliderTests
 	}
 
 	[Theory]
-	[InlineData(null, false)]
+	[InlineData(null!, false)]
 	[InlineData("Price", true)]
 	public async Task AutomationPeer_IsAControlOnlyWithAnAutomationId(string? automationId, bool expectedIsControlElement)
 	{
