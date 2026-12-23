@@ -139,7 +139,38 @@ public class CameraViewTests : BaseViewTest
 		Assert.Equal(CameraViewDefaults.ZoomFactor, cameraView.ZoomFactor);
 		Assert.Equal(CameraViewDefaults.ImageCaptureResolution, cameraView.ImageCaptureResolution);
 		Assert.Equal(CameraViewDefaults.CameraFlashMode, cameraView.CameraFlashMode);
+		Assert.Equal(CameraViewDefaults.PreviewAspect, cameraView.PreviewAspect);
 		Assert.Null(mockCameraProvider.AvailableCameras);
+	}
+
+	[Fact]
+	public void PreviewAspectShowsTheWholePictureByDefault()
+	{
+		// Arrange
+		var view = new CameraView();
+
+		// Act
+		var previewAspect = view.PreviewAspect;
+
+		// Assert
+		Assert.Equal(Aspect.AspectFit, previewAspect);
+		Assert.False(view.IsSet(CameraView.PreviewAspectProperty));
+	}
+
+	[Fact]
+	public void PreviewAspectFollowsItsBinding()
+	{
+		// Arrange
+		var source = new PreviewAspectSource(Aspect.AspectFill);
+		var binding = Binding.Create(static (PreviewAspectSource viewModel) => viewModel.PreviewAspect, source: source);
+
+		// Act
+		cameraView.SetBinding(CameraView.PreviewAspectProperty, binding);
+
+		// Assert
+		Assert.Equal(Aspect.AspectFill, cameraView.PreviewAspect);
+		Assert.Equal(Aspect.AspectFill, ((ICameraView)cameraView).PreviewAspect);
+		Assert.True(cameraView.IsSet(CameraView.PreviewAspectProperty));
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
@@ -1004,6 +1035,8 @@ public class CameraViewTests : BaseViewTest
 
 		internal override ValueTask TakePlatformPicture(CancellationToken token) => PictureDelivery?.Invoke(token) ?? ValueTask.CompletedTask;
 	}
+
+	internal sealed record PreviewAspectSource(Aspect PreviewAspect);
 
 	sealed class NoOpScenario : FrameAnalysisCameraScenario
 	{

@@ -1,4 +1,6 @@
-﻿namespace CommunityToolkit.Maui.Core;
+﻿using CommunityToolkit.Maui.Views;
+
+namespace CommunityToolkit.Maui.Core;
 
 /// <summary>
 /// A class that manages the camera functionality.
@@ -212,6 +214,11 @@ sealed partial class CameraManager(
 	public partial void UpdatePreviewEffect();
 
 	/// <summary>
+	/// Scales the preview the way the view's <see cref="ICameraView.PreviewAspect"/> asks for now, also while the preview runs.
+	/// </summary>
+	public partial void UpdatePreviewAspect();
+
+	/// <summary>
 	/// Updates the capture resolution of the camera.
 	/// </summary>
 	/// <param name="resolution">The <see cref="Size" /> resolution to use when capturing an image from the current camera.</param>
@@ -270,6 +277,12 @@ sealed partial class CameraManager(
 	/// <param name="token">A cancellation token that can be used to cancel the stop operation.</param>
 	/// <returns>A task that represents the asynchronous stop operation.</returns>
 	private partial Task<Stream> PlatformStopVideoRecording(CancellationToken token);
+
+	// CameraX's PreviewView can't stretch the picture out of shape, so Fill crops like AspectFill on every platform
+	bool IsPreviewCropped => cameraView.PreviewAspect is Aspect.AspectFill or Aspect.Fill;
+
+	// The default must not replace the scaling that an app gave the view of its CameraViewHandler.PlatformViewFactory
+	bool IsPreviewAspectSet => cameraView is BindableObject view && view.IsSet(CameraView.PreviewAspectProperty);
 
 	// The handler restarts the preview for a camera switch, and on Android for a new capture resolution, in an async void mapper that reports
 	// every exception through ErrorOccurred: a restart that StopCameraPreview cancelled ends quietly instead

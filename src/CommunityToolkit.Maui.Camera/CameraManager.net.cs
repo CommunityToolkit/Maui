@@ -20,6 +20,8 @@ sealed partial class CameraManager
 	{
 	}
 
+	public partial void UpdatePreviewAspect() => throw new NotSupportedException(notSupportedMessage);
+
 	public partial ValueTask UpdateCaptureResolution(Size resolution, CancellationToken token) => throw new NotSupportedException(notSupportedMessage);
 
 	private partial Task PlatformStartVideoRecording(Stream stream, CancellationToken token) => throw new NotSupportedException(notSupportedMessage);

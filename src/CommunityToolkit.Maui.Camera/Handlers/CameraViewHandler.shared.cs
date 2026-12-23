@@ -11,10 +11,12 @@ namespace CommunityToolkit.Maui.Core.Handlers;
 /// <para>To show the camera in a platform view that your app creates, set <c>CameraViewHandler.PlatformViewFactory</c>. The view stays your app's:
 /// when the handler disconnects, the toolkit releases the camera but doesn't dispose your view.</para>
 /// <list type="bullet">
-/// <item><description>Android: the <c>PreviewView</c> keeps what your app set on it, such as its scale type and implementation mode. One exception: while
-/// <see cref="Views.CameraView.PreviewEffect"/> is set, the toolkit switches it to <c>ImplementationMode.Compatible</c> and restores your mode when the preview session ends.</description></item>
-/// <item><description>iOS and Mac Catalyst: the toolkit adds its preview to your <c>UIView</c>, behind your subviews and sized to follow your view, and removes it when the handler disconnects.</description></item>
-/// <item><description>Windows: only a <c>MediaPlayerElement</c> can show the preview, and it keeps settings such as its <c>Stretch</c>.
+/// <item><description>Android: the <c>PreviewView</c> keeps what your app set on it, such as its implementation mode, and its scale type until you set
+/// <see cref="Views.CameraView.PreviewAspect"/>. One exception: while <see cref="Views.CameraView.PreviewEffect"/> is set, the toolkit switches it to
+/// <c>ImplementationMode.Compatible</c> and restores your mode when the preview session ends.</description></item>
+/// <item><description>iOS and Mac Catalyst: the toolkit adds its preview to your <c>UIView</c>, behind your subviews and sized to follow your view, and removes it when the handler disconnects.
+/// <see cref="Views.CameraView.PreviewAspect"/> scales that preview, and its bars are black.</description></item>
+/// <item><description>Windows: only a <c>MediaPlayerElement</c> can show the preview. It keeps what your app set on it, and its <c>Stretch</c> until you set <see cref="Views.CameraView.PreviewAspect"/>.
 /// With any other element the camera works without a visible preview, and a warning is written to the trace output.</description></item>
 /// </list>
 /// </remarks>
@@ -32,7 +34,8 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 		[nameof(ICameraView.ZoomFactor)] = MapZoomFactor,
 		[nameof(ICameraView.ImageCaptureResolution)] = MapImageCaptureResolution,
 		[nameof(ICameraView.SelectedCamera)] = MapSelectedCamera,
-		[nameof(ICameraView.PreviewEffect)] = MapPreviewEffect
+		[nameof(ICameraView.PreviewEffect)] = MapPreviewEffect,
+		[nameof(ICameraView.PreviewAspect)] = MapPreviewAspect
 	};
 
 	/// <summary>
@@ -208,6 +211,11 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 	static void MapPreviewEffect(CameraViewHandler handler, ICameraView view)
 	{
 		handler.CameraManager.UpdatePreviewEffect();
+	}
+
+	static void MapPreviewAspect(CameraViewHandler handler, ICameraView view)
+	{
+		handler.CameraManager.UpdatePreviewAspect();
 	}
 
 	void CancelPhotoCaptures()

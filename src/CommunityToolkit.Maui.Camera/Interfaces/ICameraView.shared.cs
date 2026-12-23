@@ -18,6 +18,8 @@ public interface ICameraView : IView
 	/// default <see cref="Size.Zero"/>, the camera keeps its current format. Until a resolution that fits one of its formats has been applied,
 	/// that is the format that the photo session preset (AVCaptureSessionPresetPhoto) chose. Once a format has been applied, the camera keeps
 	/// the last applied format, and a camera selected later keeps its own current format.
+	/// On Android the photo and the preview each use a camera size that fits within this resolution, and the preview prefers the sizes with the photo's
+	/// aspect ratio, so that it shows the same part of the scene. When no size fits, for example with the default, CameraX picks both sizes.
 	/// </remarks>
 	Size ImageCaptureResolution { get; }
 
@@ -75,6 +77,9 @@ public interface ICameraView : IView
 
 	/// <summary>Gets the effect that changes what the live preview shows. See <see cref="Views.CameraView.PreviewEffect"/>.</summary>
 	CameraPreviewEffect? PreviewEffect { get; }
+
+	/// <summary>Gets how the live preview fits the view. See <see cref="Views.CameraView.PreviewAspect"/>.</summary>
+	Aspect PreviewAspect { get; }
 
 	/// <summary>
 	/// Triggers the camera to capture an image.
