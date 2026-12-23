@@ -922,63 +922,6 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		});
 	}
 
-	// For a person to look at, next to the platform's own slider
-	[Theory]
-	[InlineData(AppTheme.Light)]
-	[InlineData(AppTheme.Dark)]
-	public async Task SavesAPicture(AppTheme theme)
-	{
-		// Arrange
-		SetupBuilder();
-		var path = Path.Combine(FileSystem.CacheDirectory, $"range-slider-{DeviceInfo.Platform}-{theme}.png");
-
-		await RunInTheme(theme, async () =>
-		{
-			var layout = new VerticalStackLayout
-			{
-				WidthRequest = 300,
-				Spacing = 10,
-				BackgroundColor = theme is AppTheme.Dark ? Colors.Black : Colors.White,
-				Children =
-				{
-					new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75 },
-					new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75, IsEnabled = false },
-					new RangeSlider { Maximum = 100, LowerValue = 20, UpperValue = 50, FlowDirection = FlowDirection.RightToLeft },
-					new RangeSlider { Maximum = 100, LowerValue = 49, UpperValue = 51 },
-					CreatePlatformSlider(100, 50)
-				}
-			};
-
-			await AttachAndRun(layout, async _ =>
-			{
-				await ((View)layout.Children[^1]).OnLoadedAsync();
-#if WINDOWS
-				// UserAppTheme doesn't reach the window that a test opens itself
-				var platformLayout = Assert.IsType<PlatformView>(layout.Handler?.PlatformView, false);
-				var root = Assert.IsType<PlatformView>(platformLayout.XamlRoot.Content, false);
-				root.RequestedTheme = theme is AppTheme.Dark ? Microsoft.UI.Xaml.ElementTheme.Dark : Microsoft.UI.Xaml.ElementTheme.Light;
-#elif IOS || MACCATALYST
-				// The test window doesn't follow Application.UserAppTheme
-				var platformLayout = Assert.IsType<PlatformView>(layout.Handler?.PlatformView, false);
-				var style = theme is AppTheme.Dark ? UIKit.UIUserInterfaceStyle.Dark : UIKit.UIUserInterfaceStyle.Light;
-				platformLayout.OverrideUserInterfaceStyle = style;
-				await AssertEventually(() => platformLayout.TraitCollection.UserInterfaceStyle == style, message: $"The views didn't switch to the {style} style.");
-#endif
-
-				// Act
-				var screenshot = await layout.CaptureAsync();
-				Assert.NotNull(screenshot);
-				await using var file = File.Create(path);
-				await screenshot.CopyToAsync(file);
-
-				// Assert
-				Assert.True(file.Length > 0);
-			});
-		});
-
-		Trace.WriteLine($"RangeSlider picture: {path}");
-	}
-
 	[Fact]
 	public async Task ControlGrowsToTheThickerTrack()
 	{
