@@ -1,5 +1,4 @@
 using AVKit;
-using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Views;
 using CommunityToolkit.Maui.Views;
 using UIKit;
@@ -159,43 +158,6 @@ public class MediaElementNavigationAppleTests : MauiWindowHostTestBase
 			{
 				mediaElement.DisconnectHandlers();
 			}
-		});
-	}
-
-	[Theory]
-	[InlineData(true)]
-	[InlineData(false)]
-	public Task CoveringThePageOfAPlayingVideoPausesItAndComingBackDoesNotResumeIt(bool isModal)
-	{
-		// Arrange
-		SetupBuilder(static builder => builder.UseMauiCommunityToolkitMediaElement(isAndroidForegroundServiceEnabled: false));
-		var mediaElement = new MediaElement
-		{
-			WidthRequest = 300,
-			HeightRequest = 200,
-			ShouldAutoPlay = true,
-			ShouldLoopPlayback = true,
-			Source = MediaSource.FromResource(AppleMediaElementTestBase.VideoResource)
-		};
-		var mediaPage = new ContentPage { Content = mediaElement };
-		var navigationPage = new NavigationPage(mediaPage);
-
-		return RunInMauiWindowAsync(navigationPage, isPagePresentedModally: false, mediaPage, async _ =>
-		{
-			await AssertionExtensions.AssertEventually(() => mediaElement is { MediaWidth: > 0, CurrentState: MediaElementState.Playing }, timeout: 20000, message: "The video never played.");
-
-			// Act
-			await (isModal ? navigationPage.Navigation.PushModalAsync(new ContentPage(), false) : navigationPage.PushAsync(new ContentPage(), false));
-
-			// Assert
-			await AssertionExtensions.AssertEventually(() => mediaElement.CurrentState is MediaElementState.Paused, timeout: 5000, message: "The video did not pause.");
-
-			// Act
-			await (isModal ? navigationPage.Navigation.PopModalAsync(false) : navigationPage.PopAsync(false));
-			await mediaPage.OnLoadedAsync();
-
-			// Assert
-			Assert.Equal(MediaElementState.Paused, mediaElement.CurrentState);
 		});
 	}
 

@@ -93,7 +93,7 @@ public class MediaElementNavigationWindowsTests : PopupWindowHostTestBase
 	public Task PoppingAPageWithTheManualDisconnectPolicyStopsTheVideo() => RunInShellWithMediaElementAsync(async shell =>
 	{
 		// Arrange
-		await RequireDecoderAsync();
+		await RequireVideoRenderingAsync();
 		var mediaElement = CreateVideo();
 		HandlerProperties.SetDisconnectPolicy(mediaElement, HandlerDisconnectPolicy.Manual);
 		var page = new ContentPage { Content = mediaElement };
@@ -119,36 +119,53 @@ public class MediaElementNavigationWindowsTests : PopupWindowHostTestBase
 	public Task VideoThatOpensOnACoveredPageDoesNotKeepPlaying() => RunInShellWithMediaElementAsync(async shell =>
 	{
 		// Arrange
-		await RequireDecoderAsync();
+		await RequireVideoRenderingAsync();
 		var mediaElement = new MediaElement { ShouldAutoPlay = true, ShouldLoopPlayback = true };
 		var page = new ContentPage { Content = mediaElement };
 		await shell.Navigation.PushAsync(page, false);
 		await page.OnLoadedAsync();
 		await NavigateAsync(shell, Navigation.Push);
 
+		var pauseCount = 0;
+		mediaElement.PauseRequested += (_, _) => pauseCount++;
+
 		// Act
 		mediaElement.Source = MediaSource.FromResource("mediaplayer/video.mp4");
 
+		// Windows can leave the video of a page that isn't shown paused, although AutoPlay is on
+		mediaElement.Play();
+
 		// Assert
-		await AssertEventuallyAsync(() => mediaElement is { MediaWidth: > 0, CurrentState: MediaElementState.Paused }, "The video that opened on the covered page did not pause.");
+		await AssertEventuallyAsync(() => pauseCount is 1 && mediaElement is { MediaWidth: > 0, CurrentState: MediaElementState.Paused }, "The video that opened on the covered page did not pause.");
 		await StaysTrueAsync(() => mediaElement.CurrentState is MediaElementState.Paused, "The video that opened on the covered page played on.");
 	});
 
-	Task RunWithPlayingVideoAsync(Func<Window, Shell, MediaElement, Task> scenario)
+	// Runs in CI too: it needs no video that renders
+	[Fact]
+	public Task CoveringThePageLeavesFullScreenWithoutMedia()
 	{
+		// Arrange
 		SetupMediaElementBuilder();
 		var shell = PopupDismissedByNavigationScenarios.CreateShell(out var firstPage);
-		var mediaElement = CreateVideo();
+		var mediaElement = new MediaElement { ShouldShowPlaybackControls = true };
 		firstPage.Content = mediaElement;
 
 		return RunInWindowAsync(shell, firstPage, async window =>
 		{
-			await RequireDecoderAsync();
-			await PlayAsync(mediaElement);
+			DeviceTestCapabilities.Require(DeviceTestCapabilities.MediaPlayback, await WinMediaProbe.PlayerUnavailableReason);
+			var windowedKind = GetAppWindow(window).Presenter.Kind;
 
 			try
 			{
-				await scenario(window, shell, mediaElement);
+				await PressFullScreenButtonAsync(mediaElement);
+				await AssertEventuallyAsync(() => mediaElement.FullScreenState is MediaElementScreenState.FullScreen, "The media element did not enter full screen.");
+
+				// Act
+				await NavigateAsync(shell, Navigation.Push);
+
+				// Assert
+				await AssertEventuallyAsync(() => GetAppWindow(window).Presenter.Kind == windowedKind, "The window did not leave full screen.");
+				Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
 			}
 			finally
 			{
@@ -157,11 +174,34 @@ public class MediaElementNavigationWindowsTests : PopupWindowHostTestBase
 		});
 	}
 
-	Task RunInShellWithMediaElementAsync(Func<Shell, Task> scenario)
+	Task RunWithPlayingVideoAsync(Func<Window, Shell, MediaElement, Task> runScenario)
 	{
 		SetupMediaElementBuilder();
 		var shell = PopupDismissedByNavigationScenarios.CreateShell(out var firstPage);
-		return RunInWindowAsync(shell, firstPage, _ => scenario(shell));
+		var mediaElement = CreateVideo();
+		firstPage.Content = mediaElement;
+
+		return RunInWindowAsync(shell, firstPage, async window =>
+		{
+			await RequireVideoRenderingAsync();
+			await PlayAsync(mediaElement);
+
+			try
+			{
+				await runScenario(window, shell, mediaElement);
+			}
+			finally
+			{
+				mediaElement.ReturnToPage();
+			}
+		});
+	}
+
+	Task RunInShellWithMediaElementAsync(Func<Shell, Task> runScenario)
+	{
+		SetupMediaElementBuilder();
+		var shell = PopupDismissedByNavigationScenarios.CreateShell(out var firstPage);
+		return RunInWindowAsync(shell, firstPage, _ => runScenario(shell));
 	}
 
 	void SetupMediaElementBuilder() => SetupBuilder(static builder => builder.ConfigureMauiHandlers(static handlers => handlers.AddHandler<MediaElement, MediaElementHandler>()));
@@ -174,7 +214,13 @@ public class MediaElementNavigationWindowsTests : PopupWindowHostTestBase
 		Source = MediaSource.FromResource("mediaplayer/video.mp4")
 	};
 
-	static async Task RequireDecoderAsync() => DeviceTestCapabilities.Require(DeviceTestCapabilities.MediaPlayback, await WinMediaProbe.DecoderUnavailableReason);
+	// As WinMediaTestBase: the Windows CI jobs declare VideoRendering missing, because a runner without a GPU never reports the size of a video
+	static async Task RequireVideoRenderingAsync()
+	{
+		DeviceTestCapabilities.SkipIfDeclaredMissing(DeviceTestCapabilities.VideoRendering);
+		DeviceTestCapabilities.Require(DeviceTestCapabilities.MediaPlayback, await WinMediaProbe.DecoderUnavailableReason);
+		DeviceTestCapabilities.Require(DeviceTestCapabilities.VideoRendering, await WinMediaProbe.VideoRenderingUnavailableReason);
+	}
 
 	static async Task NavigateAsync(Shell shell, Navigation navigation)
 	{

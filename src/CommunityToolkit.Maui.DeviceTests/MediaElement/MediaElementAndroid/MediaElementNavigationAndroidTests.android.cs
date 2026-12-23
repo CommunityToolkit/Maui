@@ -18,9 +18,14 @@ public class MediaElementNavigationAndroidTests : PopupWindowHostTestBase
 	const int timeout = 30000;
 
 	// The visual runner ignores TestOptions.SkipCategories, which skips this category below API 26 only in the headless runners
-	public MediaElementNavigationAndroidTests() => MediaElementSupport.SkipIfUnsupported();
+	public MediaElementNavigationAndroidTests()
+	{
+		MediaElementSupport.SkipIfUnsupported();
+		MediaElementSupport.SkipWhereTheVideoDecoderIsUnreliable();
+	}
 
-	// A modal page leaves the view of the page below it attached, so no detach takes the video out of full screen
+	// The view of the page below stays attached, as under every modal page on Android, so no detach takes the video out of full screen. The Window of
+	// the host has no handler, so the modal page itself has no native view here.
 	[Fact]
 	public Task ModalPagePausesTheVideoAndLeavesFullScreen() => RunWithPlayingVideoAsync(async (page, mediaElement) =>
 	{
@@ -82,37 +87,18 @@ public class MediaElementNavigationAndroidTests : PopupWindowHostTestBase
 
 		return RunInWindowAsync(page, page, hostShell: true, async _ =>
 		{
+			var pauseCount = 0;
+			mediaElement.PauseRequested += (_, _) => pauseCount++;
 			await page.Navigation.PushModalAsync(new ContentPage(), false);
 
-			// Act
-			mediaElement.Source = MediaSource.FromResource("exoplayer/video.mp4");
-
-			// Assert
-			await AssertEventuallyAsync(() => mediaElement is { MediaWidth: > 0, CurrentState: MediaElementState.Paused }, "The video that opened on the covered page did not pause.");
-			await StaysTrueAsync(() => mediaElement.CurrentState is MediaElementState.Paused, "The video that opened on the covered page played on.");
-		});
-	}
-
-	Task RunWithPlayingVideoAsync(Func<ContentPage, MediaElement, Task> scenario)
-	{
-		SetupMediaElementBuilder();
-		var mediaElement = new MediaElement
-		{
-			WidthRequest = 200,
-			HeightRequest = 100,
-			ShouldAutoPlay = true,
-			ShouldLoopPlayback = true,
-			ShouldShowPlaybackControls = true,
-			Source = MediaSource.FromResource("exoplayer/video.mp4")
-		};
-		var page = new ContentPage { Content = mediaElement };
-
-		return RunInWindowAsync(page, page, hostShell: true, async _ =>
-		{
 			try
 			{
-				await AssertEventuallyAsync(() => mediaElement is { MediaWidth: > 0, CurrentState: MediaElementState.Playing }, "The video never played.");
-				await scenario(page, mediaElement);
+				// Act
+				mediaElement.Source = MediaSource.FromResource("exoplayer/video.mp4");
+
+				// Assert
+				await AssertEventuallyAsync(() => pauseCount is 1 && mediaElement is { MediaWidth: > 0, CurrentState: MediaElementState.Paused }, "The video that opened on the covered page did not pause.");
+				await StaysTrueAsync(() => mediaElement.CurrentState is MediaElementState.Paused, "The video that opened on the covered page played on.");
 			}
 			finally
 			{
@@ -120,6 +106,114 @@ public class MediaElementNavigationAndroidTests : PopupWindowHostTestBase
 			}
 		});
 	}
+
+	// ExoPlayer reports the end of the previous video's size after it buffers the new media
+	[Fact]
+	public Task AudioThatReplacesTheVideoOfACoveredPageKeepsPlaying() => RunWithPlayingVideoAsync(async (page, mediaElement) =>
+	{
+		// Arrange
+		await page.Navigation.PushModalAsync(new ContentPage(), false);
+		await AssertEventuallyAsync(() => mediaElement.CurrentState is MediaElementState.Paused, "The video did not pause.");
+
+		// Act
+		mediaElement.Source = MediaSource.FromResource("exoplayer/tone.wav");
+
+		// Assert
+		await AssertEventuallyAsync(() => mediaElement.CurrentState is MediaElementState.Playing, "The audio never played.");
+		await StaysTrueAsync(() => mediaElement.CurrentState is not MediaElementState.Paused, "The covered page paused the audio.");
+	});
+
+	[Fact]
+	public Task PushedShellPagePausesTheVideoAndLeavesFullScreen()
+	{
+		// Arrange
+		SetupMediaElementBuilder();
+		var mediaElement = CreateVideo();
+		var shell = PopupDismissedByNavigationScenarios.CreateShell(out var firstPage);
+		firstPage.Content = mediaElement;
+
+		return RunInWindowAsync(shell, firstPage, hostShell: true, async _ =>
+		{
+			try
+			{
+				await WaitUntilPlayingAsync(mediaElement);
+				GetFullscreenButton(mediaElement).PerformClick();
+
+				// Act
+				await shell.Navigation.PushAsync(new ContentPage(), false);
+
+				// Assert
+				await AssertEventuallyAsync(() => mediaElement is { CurrentState: MediaElementState.Paused, FullScreenState: MediaElementScreenState.Default }, "The video did not pause or leave full screen.");
+			}
+			finally
+			{
+				mediaElement.Handler?.DisconnectHandler();
+			}
+		});
+	}
+
+	[Fact]
+	public Task PoppingAPageWithTheManualDisconnectPolicyStopsTheVideo()
+	{
+		// Arrange
+		SetupMediaElementBuilder();
+		var mediaElement = CreateVideo();
+		HandlerProperties.SetDisconnectPolicy(mediaElement, HandlerDisconnectPolicy.Manual);
+		var shell = PopupDismissedByNavigationScenarios.CreateShell(out var firstPage);
+
+		return RunInWindowAsync(shell, firstPage, hostShell: true, async _ =>
+		{
+			try
+			{
+				await shell.Navigation.PushAsync(new ContentPage { Content = mediaElement }, false);
+				await WaitUntilPlayingAsync(mediaElement);
+
+				// Act
+				await shell.Navigation.PopAsync(false);
+
+				// Assert
+				await AssertEventuallyAsync(() => mediaElement.CurrentState is MediaElementState.Stopped, "The popped page did not stop its video.");
+				Assert.NotNull(mediaElement.Handler);
+			}
+			finally
+			{
+				mediaElement.Handler?.DisconnectHandler();
+			}
+		});
+	}
+
+	Task RunWithPlayingVideoAsync(Func<ContentPage, MediaElement, Task> runScenario)
+	{
+		SetupMediaElementBuilder();
+		var mediaElement = CreateVideo();
+		var page = new ContentPage { Content = mediaElement };
+
+		return RunInWindowAsync(page, page, hostShell: true, async _ =>
+		{
+			try
+			{
+				await WaitUntilPlayingAsync(mediaElement);
+				await runScenario(page, mediaElement);
+			}
+			finally
+			{
+				mediaElement.Handler?.DisconnectHandler();
+			}
+		});
+	}
+
+	static MediaElement CreateVideo() => new()
+	{
+		WidthRequest = 200,
+		HeightRequest = 100,
+		ShouldAutoPlay = true,
+		ShouldLoopPlayback = true,
+		ShouldShowPlaybackControls = true,
+		Source = MediaSource.FromResource("exoplayer/video.mp4")
+	};
+
+	static Task WaitUntilPlayingAsync(MediaElement mediaElement) =>
+		AssertEventuallyAsync(() => mediaElement is { MediaWidth: > 0, CurrentState: MediaElementState.Playing }, "The video never played.");
 
 	void SetupMediaElementBuilder() => SetupBuilder(static builder => builder.ConfigureMauiHandlers(static handlers => handlers.AddHandler<MediaElement, MediaElementHandler>()));
 

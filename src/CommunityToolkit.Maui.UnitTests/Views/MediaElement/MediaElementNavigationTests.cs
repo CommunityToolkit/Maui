@@ -389,6 +389,43 @@ public class MediaElementNavigationTests : BaseViewTest
 	}
 
 	[Fact]
+	public async Task OptionTurnedOff_KeepsVideoThatOpensOnACoveredPagePlaying()
+	{
+		// Arrange
+		new MediaElementOptions().SetShouldPauseOnNavigation(false);
+		var player = new PlayerProbe(hasVideo: false);
+		AppWindow.Page = CreateNavigationPage(player.Page);
+		await player.Page.Navigation.PushAsync(new ContentPage(), false);
+
+		// Act
+		player.ReportState(MediaElementState.Opening);
+		player.OpenVideo();
+		player.ReportState(MediaElementState.Playing);
+
+		// Assert
+		player.AssertUntouched();
+	}
+
+	[Fact]
+	public async Task OptionTurnedOff_PoppedPageOnlyLeavesFullScreen()
+	{
+		// Arrange
+		new MediaElementOptions().SetShouldPauseOnNavigation(false);
+		var player = new PlayerProbe(hasVideo: true);
+		var navigation = ShowAsRoot(new ContentPage(), RootPageType.NavigationPage);
+		await navigation.PushAsync(player.Page, false);
+		player.ReportScreenState(MediaElementScreenState.FullScreen);
+
+		// Act
+		await navigation.PopAsync(false);
+
+		// Assert
+		Assert.Equal(1, player.ReturnToPageCount);
+		Assert.Equal(0, player.PauseCount);
+		Assert.Equal(0, player.StopCount);
+	}
+
+	[Fact]
 	public async Task VideoInPictureInPicture_KeepsPlayingUntilPictureInPictureEndsOnTheCoveredPage()
 	{
 		// Arrange
@@ -483,6 +520,147 @@ public class MediaElementNavigationTests : BaseViewTest
 
 		// Assert
 		Assert.Equal(1, player.PauseCount);
+	}
+
+	// Windows can still have the size of the previous video while the next one opens
+	[Fact]
+	public async Task NextVideoThatOpensOnACoveredPage_PausesOnceItPlays()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		AppWindow.Page = CreateNavigationPage(player.Page);
+		await player.Page.Navigation.PushAsync(new ContentPage(), false);
+		player.ReportState(MediaElementState.Paused);
+
+		// Act
+		player.ReportState(MediaElementState.Opening);
+		player.ReportState(MediaElementState.Playing);
+
+		// Assert
+		Assert.Equal(2, player.PauseCount);
+	}
+
+	[Fact]
+	public async Task PageCoveredWhileItsNextVideoOpens_PausesTheVideoOnceItPlays()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		AppWindow.Page = CreateNavigationPage(player.Page);
+		player.ReportState(MediaElementState.Opening);
+
+		// Act
+		await player.Page.Navigation.PushAsync(new ContentPage(), false);
+
+		// Assert
+		Assert.Equal(0, player.PauseCount);
+
+		// Act
+		player.ReportState(MediaElementState.Playing);
+
+		// Assert
+		Assert.Equal(1, player.PauseCount);
+	}
+
+	// Android and iOS would start media that is still opening after a Stop()
+	[Fact]
+	public async Task PageThatIsPoppedWhileItsMediaOpens_PausesAndStopsIt()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: false);
+		var navigation = ShowAsRoot(new ContentPage(), RootPageType.NavigationPage);
+		await navigation.PushAsync(player.Page, false);
+		player.ReportState(MediaElementState.Opening);
+
+		// Act
+		await navigation.PopAsync(false);
+
+		// Assert
+		Assert.Equal(1, player.PauseCount);
+		Assert.Equal(1, player.StopCount);
+	}
+
+	[Fact]
+	public async Task VideoThatTheAppPlaysAfterItsPageWasPopped_KeepsPlaying()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		var navigation = ShowAsRoot(new ContentPage(), RootPageType.NavigationPage);
+		await navigation.PushAsync(player.Page, false);
+		await navigation.PopAsync(false);
+		player.ReportState(MediaElementState.Stopped);
+
+		// Act
+		player.ReportState(MediaElementState.Opening);
+		player.ReportState(MediaElementState.Playing);
+
+		// Assert
+		Assert.Equal(0, player.PauseCount);
+		Assert.Equal(1, player.StopCount);
+	}
+
+	// Stopped video has no size on Android
+	[Fact]
+	public async Task StoppedVideoThatTheAppPlaysOnACoveredPage_KeepsPlaying()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: false);
+		player.ReportState(MediaElementState.Stopped);
+		AppWindow.Page = CreateNavigationPage(player.Page);
+		await player.Page.Navigation.PushAsync(new ContentPage(), false);
+
+		// Act
+		player.OpenVideo();
+		player.ReportState(MediaElementState.Playing);
+
+		// Assert
+		player.AssertUntouched();
+	}
+
+	[Theory]
+	[InlineData(RootPageType.ContentPage)]
+	[InlineData(RootPageType.NavigationPage)]
+	[InlineData(RootPageType.Shell)]
+	public async Task VideoThatStartsInOnAppearing_KeepsPlayingWhenTheUserComesBack(RootPageType rootPageType)
+	{
+		// Arrange
+		var dispatcher = new QueuingDispatcher();
+		DispatcherProvider.SetCurrent(dispatcher);
+		var page = new PageThatStartsMediaWhenItAppears();
+		var player = new PlayerProbe(hasVideo: false, page);
+		var navigation = ShowAsRoot(page, rootPageType);
+		await navigation.PushModalAsync(new ContentPage(), false);
+		page.StartMedia = () =>
+		{
+			player.ReportState(MediaElementState.Opening);
+			player.OpenVideo();
+			player.ReportState(MediaElementState.Playing);
+		};
+
+		// Act
+		await navigation.PopModalAsync(false);
+		dispatcher.RunQueuedActions();
+
+		// Assert
+		Assert.Equal(MediaElementState.Playing, player.MediaElement.CurrentState);
+		player.AssertUntouched();
+	}
+
+	[Fact]
+	public async Task VideoThatOpensAfterTheUserCameBack_KeepsPlaying()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: false);
+		var navigationPage = CreateNavigationPage(player.Page);
+		AppWindow.Page = navigationPage;
+		await navigationPage.PushAsync(new ContentPage(), false);
+		await navigationPage.PopAsync(false);
+
+		// Act
+		player.OpenVideo();
+		player.ReportState(MediaElementState.Playing);
+
+		// Assert
+		player.AssertUntouched();
 	}
 
 	[Fact]
@@ -631,9 +809,48 @@ public class MediaElementNavigationTests : BaseViewTest
 		return flyoutPage;
 	}
 
+	sealed class PageThatStartsMediaWhenItAppears : ContentPage
+	{
+		public Action? StartMedia { get; set; }
+
+		protected override void OnAppearing()
+		{
+			base.OnAppearing();
+			StartMedia?.Invoke();
+		}
+	}
+
+	// Like the platforms, and unlike MockDispatcher, it runs an action only after the code that dispatched it
+	sealed class QueuingDispatcher : IDispatcher, IDispatcherProvider
+	{
+		readonly Queue<Action> queuedActions = [];
+
+		public bool IsDispatchRequired => false;
+
+		public IDispatcher GetForCurrentThread() => this;
+
+		public bool Dispatch(Action action)
+		{
+			queuedActions.Enqueue(action);
+			return true;
+		}
+
+		public bool DispatchDelayed(TimeSpan delay, Action action) => Dispatch(action);
+
+		public IDispatcherTimer CreateTimer() => throw new NotSupportedException();
+
+		public void RunQueuedActions()
+		{
+			while (queuedActions.TryDequeue(out var runAction))
+			{
+				runAction();
+			}
+		}
+	}
+
 	sealed class PlayerProbe
 	{
-		public PlayerProbe(bool hasVideo)
+		public PlayerProbe(bool hasVideo, ContentPage? page = null)
 		{
 			MediaElement.PlayRequested += (_, _) => PlayCount++;
 			MediaElement.PauseRequested += (_, _) => PauseCount++;
@@ -643,7 +860,8 @@ public class MediaElementNavigationTests : BaseViewTest
 				ReturnToPageCount++;
 				ReportScreenState(MediaElementScreenState.Default);
 			};
-			Page = new ContentPage { Content = new Grid { Children = { MediaElement } } };
+			Page = page ?? new ContentPage();
+			Page.Content = new Grid { Children = { MediaElement } };
 
 			if (hasVideo)
 			{

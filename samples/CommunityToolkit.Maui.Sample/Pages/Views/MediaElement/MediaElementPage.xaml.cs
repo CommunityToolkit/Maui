@@ -341,6 +341,7 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 
 	async void DisplayPopup(object? sender, EventArgs? e)
 	{
+		// A Popup doesn't pause the media of the page below it: both would play at the same time
 		MediaElement.Pause();
 
 		MediaSource source;
@@ -370,9 +371,6 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 			ShouldAutoPlay = true,
 			ShouldShowPlaybackControls = true,
 		};
-
-		// A Popup doesn't pause the media of the page below it: both would play at the same time
-		MediaElement.Pause();
 
 		await this.ShowPopupAsync(popupMediaElement);
 

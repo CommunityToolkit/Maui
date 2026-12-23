@@ -667,6 +667,10 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		// The load has its token before Opening is raised: a StateChanged handler can set another Source then, whose update replaces this one
 		cancellationTokenSource = new();
 		var token = cancellationTokenSource.Token;
+
+		// ExoPlayer posts the end of the previous video's size, which can arrive after the new media has reported Buffering
+		MediaElement.MediaWidth = MediaElement.MediaHeight = 0;
+
 		MediaElement.CurrentStateChanged(MediaElementState.Opening);
 		if (token.IsCancellationRequested)
 		{

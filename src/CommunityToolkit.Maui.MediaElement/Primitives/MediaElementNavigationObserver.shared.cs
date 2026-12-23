@@ -36,14 +36,18 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 			foreach (var page in observedPages.Except(pages).ToList())
 			{
 				page.NavigatedFrom -= OnPageNavigatedFrom;
-				page.NavigatedTo -= OnPageNavigatedTo;
+				page.NavigatedTo -= OnPageShown;
+				page.Appearing -= OnPageShown;
 				coveredOrHiddenPages.Remove(page);
 			}
 
 			foreach (var page in pages.Except(observedPages).ToList())
 			{
 				page.NavigatedFrom += OnPageNavigatedFrom;
-				page.NavigatedTo += OnPageNavigatedTo;
+				page.NavigatedTo += OnPageShown;
+
+				// MAUI raises Appearing before NavigatedTo when the user comes back, and apps start media in OnAppearing
+				page.Appearing += OnPageShown;
 			}
 
 			observedPages.Clear();
@@ -74,15 +78,11 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 			return;
 		}
 
-		// Windows reports the size of the video on a worker thread
-		if (mediaElement.Dispatcher.IsDispatchRequired)
-		{
-			mediaElement.Dispatcher.Dispatch(PauseVideoThatStarts);
-		}
-		else
-		{
-			PauseVideoThatStarts();
-		}
+		var state = mediaElement.CurrentState;
+
+		// Always dispatched: MAUI calls the OnAppearing() override of a page, where apps start media, before it raises Appearing. Windows also reports
+		// the size and the states of a video on a worker thread. The next state can replace this one before the dispatch runs.
+		mediaElement.Dispatcher.Dispatch(() => PauseVideoThatStarts(state));
 	}
 
 	static bool IsToolkitPopup(Page? page)
@@ -130,7 +130,7 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 		ApplyNavigation();
 	}
 
-	void OnPageNavigatedTo(object? sender, NavigatedToEventArgs e)
+	void OnPageShown(object? sender, EventArgs e)
 	{
 		if (sender is Page page)
 		{
@@ -164,10 +164,12 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 
 		if (MediaElementOptions.ShouldPauseOnNavigation)
 		{
-			// Whether media that is still opening has video isn't known yet
-			shouldPauseWhenVideoStarts = !HasVideo;
+			// Whether media that is still opening has video isn't known yet: on Windows it can still have the size of the previous media.
+			// Stopped media has nothing to open, and Android gives it no size.
+			shouldPauseWhenVideoStarts = mediaElement.CurrentState is MediaElementState.Opening
+				|| (!HasVideo && mediaElement.CurrentState is not MediaElementState.Stopped);
 
-			if (HasVideo)
+			if (!shouldPauseWhenVideoStarts && HasVideo)
 			{
 				mediaElement.Pause();
 			}
@@ -187,7 +189,14 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 
 		if (MediaElementOptions.ShouldPauseOnNavigation)
 		{
-			shouldPauseWhenVideoStarts = !HasVideo;
+			shouldPauseWhenVideoStarts = false;
+
+			// Android starts media that is still loading after a Stop(), but not after a Pause()
+			if (mediaElement.CurrentState is MediaElementState.Opening)
+			{
+				mediaElement.Pause();
+			}
+
 			mediaElement.Stop();
 		}
 
@@ -202,21 +211,21 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 		}
 	}
 
-	void PauseVideoThatStarts()
+	void PauseVideoThatStarts(MediaElementState state)
 	{
-		if (!IsPageCoveredOrHidden || !MediaElementOptions.ShouldPauseOnNavigation || mediaElement.FullScreenState is MediaElementScreenState.PictureInPicture)
+		// Popped media has been stopped: an app that starts it again reuses it on purpose
+		if (!IsPageCoveredOrHidden || IsPagePopped || !MediaElementOptions.ShouldPauseOnNavigation || mediaElement.FullScreenState is MediaElementScreenState.PictureInPicture)
 		{
 			return;
 		}
 
-		if (!HasVideo)
+		if (state is MediaElementState.Opening)
 		{
 			shouldPauseWhenVideoStarts = true;
 			return;
 		}
 
-		// Not when the size arrives: iOS starts ShouldAutoPlay after it has reported the size, which would undo an earlier pause
-		if (shouldPauseWhenVideoStarts && mediaElement.CurrentState is (MediaElementState.Playing or MediaElementState.Buffering))
+		if (shouldPauseWhenVideoStarts && HasVideo && state is (MediaElementState.Playing or MediaElementState.Buffering))
 		{
 			shouldPauseWhenVideoStarts = false;
 			mediaElement.Pause();
