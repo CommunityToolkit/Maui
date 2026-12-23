@@ -120,6 +120,7 @@ function ConvertTo-FileCobertura {
 
     $packages = [ordered]@{}
     $unmapped = New-Object System.Collections.Generic.HashSet[string]
+    $originalNames = @{}
     foreach ($package in $document.SelectNodes('/coverage/packages/package')) {
         $name = $package.GetAttribute('name')
         if (-not $packages.Contains($name)) {
@@ -138,6 +139,14 @@ function ConvertTo-FileCobertura {
                 continue
             }
 
+            # One input comes from one checkout folder, so two names for one file there are two bindings that the report counts as one.
+            # A pair that is never built together, such as an .android.cs and a .windows.cs binding, shares no input and still merges silently.
+            $originalName = ($class.GetAttribute('filename') -split '[\\/]')[-1]
+            if ($originalNames.ContainsKey($file) -and $originalNames[$file] -cne $originalName) {
+                Write-Warning "$($Path): $($originalNames[$file]) and $originalName are different bindings but count as one file, $file."
+            }
+
+            $originalNames[$file] = $originalName
             if (-not $files.ContainsKey($file)) {
                 $files[$file] = @{}
             }
