@@ -793,6 +793,29 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 				"A disabled thumb still shows the app's color.");
 		});
 	}
+	[Fact]
+	public async Task Pixels_ControlThatGetsEnabled_ShowsItsLatestThumbColors()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = CreateRangeSliderWithColoredThumbs(20, 50);
+		view.IsEnabled = false;
+		var lowerThumbArea = GetThumbArea(0.2, FlowDirection.LeftToRight, 0.04);
+		var upperThumbArea = GetThumbArea(0.5, FlowDirection.LeftToRight, 0.04);
+
+		await AttachAsync(view, async handler =>
+		{
+			// Act
+			view.UpperThumbColor = Colors.Red;
+			view.IsEnabled = true;
+
+			// Assert
+			await VisualBehaviorHelpers.WaitForImageAsync(handler.PlatformView, MauiContext,
+				image => image.Contains(Colors.Red, lowerThumbArea) && image.Contains(Colors.Red, upperThumbArea) && !image.Contains(Colors.Lime),
+				"The enabled control does not show the latest color of each thumb.");
+		});
+	}
+
 
 	[Theory]
 	[InlineData(14d, 10d, null!, 25d, 75d, FlowDirection.LeftToRight, 0.5)]

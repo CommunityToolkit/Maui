@@ -68,9 +68,9 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 		nativeColors = new(TrackInactiveTintList, TrackActiveTintList, TickInactiveTintList, ThumbTintList, HaloTintList);
 		(nativeTrackHeight, nativeTrackStopIndicatorSize) = (TrackHeight, TrackStopIndicatorSize);
 
-		Change += HandleNativeChange;
-		StartTrackingTouch += HandleStartTrackingTouch;
-		StopTrackingTouch += HandleStopTrackingTouch;
+		Change += OnNativeChange;
+		StartTrackingTouch += OnNativeStartTrackingTouch;
+		StopTrackingTouch += OnNativeStopTrackingTouch;
 	}
 
 	internal event EventHandler<RangeSliderThumbMovedEventArgs>? ThumbMoved;
@@ -354,7 +354,7 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 		}
 	}
 
-	void HandleNativeChange(object? sender, ChangeEventArgs e)
+	void OnNativeChange(object? sender, ChangeEventArgs e)
 	{
 		// P1 is the new position and P2 is whether the user changed it
 		if (!e.P2 || isIgnoringNativeEvents)
@@ -372,13 +372,13 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 		ThumbMoved?.Invoke(this, new RangeSliderThumbMovedEventArgs(thumb, value));
 	}
 
-	void HandleStartTrackingTouch(object? sender, StartTrackingTouchEventArgs e)
+	void OnNativeStartTrackingTouch(object? sender, StartTrackingTouchEventArgs e)
 	{
 		isTracking = true;
 		DragStarted?.Invoke(this, EventArgs.Empty);
 	}
 
-	void HandleStopTrackingTouch(object? sender, StopTrackingTouchEventArgs e)
+	void OnNativeStopTrackingTouch(object? sender, StopTrackingTouchEventArgs e)
 	{
 		if (isIgnoringNativeEvents)
 		{

@@ -52,19 +52,19 @@ public partial class RangeSliderHandler
 	{
 		base.ConnectHandler(platformView);
 
-		platformView.ThumbMoved += HandleThumbMoved;
-		platformView.DragStarted += HandleDragStarted;
-		platformView.DragCompleted += HandleDragCompleted;
-		platformView.DragCanceled += HandleDragCanceled;
+		platformView.ThumbMoved += OnPlatformThumbMoved;
+		platformView.DragStarted += OnPlatformDragStarted;
+		platformView.DragCompleted += OnPlatformDragCompleted;
+		platformView.DragCanceled += OnPlatformDragCanceled;
 	}
 
 	/// <inheritdoc/>
 	protected override void DisconnectHandler(MauiRangeSlider platformView)
 	{
-		platformView.ThumbMoved -= HandleThumbMoved;
-		platformView.DragStarted -= HandleDragStarted;
-		platformView.DragCompleted -= HandleDragCompleted;
-		platformView.DragCanceled -= HandleDragCanceled;
+		platformView.ThumbMoved -= OnPlatformThumbMoved;
+		platformView.DragStarted -= OnPlatformDragStarted;
+		platformView.DragCompleted -= OnPlatformDragCompleted;
+		platformView.DragCanceled -= OnPlatformDragCanceled;
 
 		UserInput.CompleteDrag(VirtualView);
 
@@ -96,7 +96,7 @@ public partial class RangeSliderHandler
 		UpdateRange(view);
 	}
 
-	void HandleThumbMoved(object? sender, RangeSliderThumbMovedEventArgs e)
+	void OnPlatformThumbMoved(object? sender, RangeSliderThumbMovedEventArgs e)
 	{
 		if (sender is MauiRangeSlider platformView)
 		{
@@ -108,11 +108,11 @@ public partial class RangeSliderHandler
 		}
 	}
 
-	void HandleDragStarted(object? sender, EventArgs e) => UserInput.StartDrag(VirtualView);
+	void OnPlatformDragStarted(object? sender, EventArgs e) => UserInput.StartDrag(VirtualView);
 
-	void HandleDragCompleted(object? sender, EventArgs e) => UserInput.CompleteDrag(VirtualView);
+	void OnPlatformDragCompleted(object? sender, EventArgs e) => UserInput.CompleteDrag(VirtualView);
 
-	void HandleDragCanceled(object? sender, EventArgs e)
+	void OnPlatformDragCanceled(object? sender, EventArgs e)
 	{
 		if (sender is MauiRangeSlider platformView)
 		{
