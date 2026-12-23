@@ -71,7 +71,9 @@ static class VisualBehaviorHelpers
 			return Task.FromResult(new ViewImage(0, 0, [], 0));
 		}
 
-		using var renderer = new UIGraphicsImageRenderer(platformView.Bounds.Size);
+		// The default range on a wide-color screen changes pure colors on Mac Catalyst: 255 reads as 249
+		using var format = new UIGraphicsImageRendererFormat { PreferredRange = UIGraphicsImageRendererFormatRange.Standard };
+		using var renderer = new UIGraphicsImageRenderer(platformView.Bounds.Size, format);
 		using var bitmap = renderer.CreateImage(_ => platformView.DrawViewHierarchy(platformView.Bounds, true));
 		if (bitmap.CGImage is not CGImage cgImage)
 		{

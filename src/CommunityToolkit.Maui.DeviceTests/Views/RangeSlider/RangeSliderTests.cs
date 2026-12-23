@@ -696,6 +696,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 	[Theory]
 	[InlineData(14d, 10d, null!, 25d, 75d, FlowDirection.LeftToRight, 0.5)]
 	[InlineData(8d, 16d, 0d, 25d, 75d, FlowDirection.LeftToRight, 0.5)]
+	[InlineData(30d, 30d, null!, 25d, 75d, FlowDirection.LeftToRight, 0.5)]
 	[InlineData(14d, 10d, null!, 20d, 50d, FlowDirection.RightToLeft, 0.65)]
 	[InlineData(14d, 10d, null!, 0d, 100d, FlowDirection.LeftToRight, 0.5)]
 	public async Task Pixels_ShowBothTrackThicknessesAndCorners(double trackThickness, double selectedRangeThickness, double? cornerRadius, double lowerValue, double upperValue, FlowDirection flowDirection, double selectedColumn)
@@ -865,14 +866,13 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 	[Fact]
 	public async Task ControlGrowsToTheThickerTrack()
 	{
+		// Arrange
 #if WINDOWS
 		// WinUI's template keeps 14 above and below the track
 		const double expectedHeight = 88;
 #else
 		const double expectedHeight = 60;
 #endif
-
-		// Arrange
 		SetupBuilder();
 		var thick = CreateRangeSliderWithColoredThumbs(25, 75);
 		thick.TrackThickness = 60;
