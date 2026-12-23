@@ -63,7 +63,7 @@ Two independent passes: the judgment role writes the record, the independent che
 
 ## Versions
 
-- Any breaking change gives a major, else any feature a minor, else a patch. The profile can say that a change of behavior alone needs no major; the notes still list it as breaking (kind: Behavior).
+- Any breaking change gives a major, else any feature a minor, else a patch. For a change of behavior alone, the profile can leave the decision to a maintainer; the notes list it either way (kind: Behavior).
 - Packages in one version group move together: a break in one makes the group major.
 - Pre-1.0 rules come from the profile.
 - Where the new version goes: with `version source: tag`, only the tag. With `version source: files`, the release PR bumps every file the profile lists (and the changelog) before the tag, so CI does not publish the old version.

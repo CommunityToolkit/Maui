@@ -342,7 +342,7 @@ Read and follow our [Pull Request template](https://github.com/CommunityToolkit/
 * When reviewing, flag a change to public API or behavior that has no docs pull request link.
 
 ## Breaking Changes, Release Notes and Obsolete APIs
-* A pull request that breaks the public API gets the `breaking change` label. One that changes only behavior gets no label and doesn't need a major version. Both have a "Breaking changes and release notes" section in their description: what changed, who is affected and how to migrate.
+* A pull request that breaks the public API gets the `breaking change` label. One that changes only behavior may need the label too: a maintainer decides, based on the impact on existing apps and on whether it is a bug fix that only affects apps that used the library incorrectly. When reviewing, point out the behavior change and leave the decision to the maintainer. Both kinds have a "Breaking changes and release notes" section in their description: what changed, who is affected and how to migrate.
 * Breaking changes ship in a new major version of the library, which can come at any time of year. The yearly .NET major upgrade is always one such major version.
 * When obsoleting an API, name its replacement in the `[Obsolete]` message and say it will be removed in the next .NET major release.
 * Remove `[Obsolete]` APIs only in the .NET major upgrade, never in a minor or patch release. Delete each one together with its tests, sample usage and docs mentions, and list it under breaking changes in the pull request and release notes.

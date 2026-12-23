@@ -21,7 +21,7 @@
  - Fixes #
 
  ### Breaking changes and release notes ###
- <!-- Required when the PR breaks the public API (also add the `breaking change` label) or changes behavior that apps can notice (no label): list each change, who is affected and how to migrate. Otherwise write None. -->
+ <!-- Required when the PR breaks the public API (also add the `breaking change` label) or changes behavior that apps can notice (a maintainer decides on the label): list each change, who is affected and how to migrate. Otherwise write None. -->
 
  None
 
@@ -38,7 +38,7 @@
  - [ ] Changes adhere to [coding standard](https://github.com/CommunityToolkit/Maui/blob/main/CONTRIBUTING.md#contributing-code---best-practices)
  - [ ] Trim and NativeAOT safe: no new IL warnings, no new RequiresUnreferencedCode/RequiresDynamicCode/suppressions (see [.github/instructions/trimming-aot.instructions.md](https://github.com/CommunityToolkit/Maui/blob/main/.github/instructions/trimming-aot.instructions.md))
  - [ ] PR title says what the PR does, starts with a verb, and matches the diff
- - [ ] Breaking change to the public API: `breaking change` label added and the "Breaking changes and release notes" section filled in (a behavior change needs only the section)
+ - [ ] Breaking change to the public API: `breaking change` label added and the "Breaking changes and release notes" section filled in (for a behavior change: section filled in, and a maintainer decides on the label)
  - [ ] Documentation created or updated: https://github.com/MicrosoftDocs/CommunityToolkit/pulls <!-- Replace this link to the direct link to your Pull Request in the MicrosoftDocs/CommunityToolkit repo  -->
 
 
