@@ -103,7 +103,7 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 		}
 
 		// The generator emits nothing for a property whose callbacks cannot be generated, so these rules are only true when it does.
-		var callbacks = CallbackMethodResolver.ResolveAll(context.SemanticModel, attributeData, propertySymbol.ContainingType.Name, fileLocalHost: null, needsExpressions: true, context.CancellationToken);
+		var callbacks = CallbackMethodResolver.ResolveAll(context.SemanticModel, attributeData, propertySymbol.ContainingType.Name, fileLocalHost: null, context.CancellationToken);
 		if (!callbacks.CanBeGenerated)
 		{
 			return;
@@ -227,7 +227,7 @@ public sealed class BindablePropertyDeclarationAnalyzer : DiagnosticAnalyzer
 
 			bool ResolveCallbacksAndCheckTheyCanBeGenerated()
 			{
-				callbacks = CallbackMethodResolver.ResolveAll(context.SemanticModel, attributeData, hostSymbol.Name, GeneratedTypeNames.FindFileLocalType(hostSymbol), needsExpressions: true, context.CancellationToken);
+				callbacks = CallbackMethodResolver.ResolveAll(context.SemanticModel, attributeData, hostSymbol.Name, GeneratedTypeNames.FindFileLocalType(hostSymbol), context.CancellationToken);
 				return callbacks.CanBeGenerated;
 			}
 		}

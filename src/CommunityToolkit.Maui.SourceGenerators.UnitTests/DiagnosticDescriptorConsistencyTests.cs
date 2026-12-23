@@ -67,6 +67,7 @@ public class DiagnosticDescriptorConsistencyTests
 		{ "MCTSG041", "https://learn.microsoft.com/dotnet/communitytoolkit/maui/source-generators/diagnostics#mctsg041" },
 		{ "MCTSG042", "https://learn.microsoft.com/dotnet/communitytoolkit/maui/source-generators/diagnostics#mctsg042" },
 		{ "MCTSG043", "https://learn.microsoft.com/dotnet/communitytoolkit/maui/source-generators/diagnostics#mctsg043" },
+		{ "MCTSG044", "https://learn.microsoft.com/dotnet/communitytoolkit/maui/source-generators/diagnostics#mctsg044" },
 	};
 
 	[Fact]

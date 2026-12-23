@@ -118,6 +118,9 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		var source = GenerateSource(typeOutput.SemanticValues);
 		SourceStringService.FormatText(ref source);
 		context.AddSource($"{typeOutput.HintName}.g.cs", SourceText.From(source, Encoding.UTF8));
+
+		var inlineCallbacks = typeOutput.SemanticValues.BindableProperties.SelectMany(static info => info.InlineCallbacks);
+		InlineCallbackSources.AddSources(context, nameof(AttachedBindablePropertyAttributeSourceGenerator), typeOutput.HintName, typeOutput.SemanticValues.ClassInformation, inlineCallbacks);
 	}
 
 	static string GenerateSource(AttachedBindablePropertySemanticValues value)
@@ -546,6 +549,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		var isDeclaringTypeNullable = (bool)(attributeData.NamedArguments.FirstOrDefault(kvp => kvp.Key == "IsNullable").Value.Value ?? false);
 		var declaredField = DeclaredBindablePropertyFields.Find(hostSymbol, propertyName);
+		var isDeclaredFieldObsolete = declaredField is not null && DeclaredBindablePropertyFields.IsObsolete(declaredField);
 
 		Func<IMethodSymbol, bool> getterMatches = method => IsGetterSignatureValid(method, typeArg, isDeclaringTypeNullable);
 		Func<IMethodSymbol, bool> setterMatches = method => IsSetterSignatureValid(method, typeArg, isDeclaringTypeNullable);
@@ -556,11 +560,11 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		var defaultValue = GetDefaultValueString(attributeData, typeArg, shouldPostpendNullable);
 		var isReadOnly = GetIsReadOnlyBindableProperty(attributeData);
 		var defaultBindingMode = attributeData.GetNamedTypeArgumentsAttributeValueForDefaultBindingMode("DefaultBindingMode", isReadOnly ? AttributeExtensions.ReadOnlyDefaultBindingMode : AttributeExtensions.WritableDefaultBindingMode);
-		var validateValueMethodName = callbacks.GetExpression("ValidateValueMethodName");
-		var propertyChangedMethodName = callbacks.GetExpression("PropertyChangedMethodName");
-		var propertyChangingMethodName = callbacks.GetExpression("PropertyChangingMethodName");
-		var coerceValueMethodName = callbacks.GetExpression("CoerceValueMethodName");
-		var defaultValueCreatorMethodName = callbacks.GetExpression("DefaultValueCreatorMethodName");
+		var validateValueMethodName = callbacks.GetCreateArgument("ValidateValueMethodName", propertyName);
+		var propertyChangedMethodName = callbacks.GetCreateArgument("PropertyChangedMethodName", propertyName);
+		var propertyChangingMethodName = callbacks.GetCreateArgument("PropertyChangingMethodName", propertyName);
+		var coerceValueMethodName = callbacks.GetCreateArgument("CoerceValueMethodName", propertyName);
+		var defaultValueCreatorMethodName = callbacks.GetCreateArgument("DefaultValueCreatorMethodName", propertyName);
 		if (defaultValueCreatorMethodName is "null" && HasNonEmptyArrayDefaultValue(attributeData))
 		{
 			// An array is mutable, so targets must not share the one instance that DefaultValue holds.
@@ -611,14 +615,15 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			declaredSetter?.TypeName ?? string.Empty,
 			declaredGetter?.NewKeywordText ?? string.Empty,
 			declaredSetter?.NewKeywordText ?? string.Empty,
-			declaredField is not null && DeclaredBindablePropertyFields.IsObsolete(declaredField)
+			isDeclaredFieldObsolete,
+			InlineCallbackSources.CreateCallbacks(callbacks, semanticModel, attributeData, propertyName, isDeclaredFieldObsolete, cancellationToken)
 		);
 
 		return true;
 
 		bool ResolveCallbacksAndCheckTheyCanBeGenerated()
 		{
-			callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, hostSymbol.Name, fileLocalHostType, needsExpressions: true, cancellationToken);
+			callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, hostSymbol.Name, fileLocalHostType, cancellationToken);
 			return callbacks.CanBeGenerated;
 		}
 	}

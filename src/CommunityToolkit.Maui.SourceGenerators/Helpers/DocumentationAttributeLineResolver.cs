@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Diagnostics.CodeAnalysis;
 using CommunityToolkit.Maui.SourceGenerators.Models;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -13,8 +12,6 @@ namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 /// </summary>
 static class DocumentationAttributeLineResolver
 {
-	const string attributeSuffix = "Attribute";
-
 	public static ImmutableArray<string> OptionNames { get; } = ["GetterMethodXmlDocumentation", "SetterMethodXmlDocumentation", "BindablePropertyXmlDocumentation"];
 
 	public static string QualifyNames(string attributeList, SemanticModel semanticModel, AttributeData attributeData, INamedTypeSymbol hostType, string optionName, ImmutableArray<DiagnosticInfo>.Builder? diagnostics, CancellationToken cancellationToken)
@@ -31,17 +28,26 @@ static class DocumentationAttributeLineResolver
 			var replacements = new List<(int Start, int End, string Text)>();
 			foreach (var attribute in method.AttributeLists.SelectMany(static list => list.Attributes))
 			{
-				var unreachableName = AddNameReplacementOrFindUnreachableName(semanticModel, hostType, lookupPosition, attribute, replacements, cancellationToken)
-					?? AddArgumentReplacementsOrFindUnreachableName(semanticModel, hostType, lookupPosition, attribute, replacements, cancellationToken);
-				if (unreachableName is not null)
+				// Bound as a whole, each name means what C# makes of it there: a host property named like its type, a named argument and the "Attribute" suffix need no rules of their own.
+				if (!semanticModel.TryGetSpeculativeSemanticModel(lookupPosition, attribute, out var attributeModel))
 				{
-					ReportUnreachableName(diagnostics, attributeSyntax, optionName, unreachableName);
-					return string.Empty;
+					return attributeList;
 				}
+
+				foreach (var name in attribute.DescendantNodes().OfType<SimpleNameSyntax>())
+				{
+					if (!TryMakeNameReachable(attributeModel, name, hostType, replacements, cancellationToken))
+					{
+						ReportUnreachableName(diagnostics, attributeSyntax, optionName, name.ToString());
+						return string.Empty;
+					}
+				}
+
+				AddParenthesesAroundQualifiedInterpolations(attribute, replacements);
 			}
 
 			var qualifiedLine = attributeList;
-			foreach (var (start, end, text) in replacements.OrderByDescending(static replacement => replacement.Start))
+			foreach (var (start, end, text) in replacements.OrderByDescending(static replacement => replacement.Start).ThenByDescending(static replacement => replacement.End))
 			{
 				qualifiedLine = string.Concat(qualifiedLine.Substring(0, start), text, qualifiedLine.Substring(end));
 			}
@@ -55,115 +61,86 @@ static class DocumentationAttributeLineResolver
 		}
 	}
 
-	static string? AddNameReplacementOrFindUnreachableName(SemanticModel semanticModel, INamedTypeSymbol hostType, int lookupPosition, AttributeSyntax attribute, List<(int Start, int End, string Text)> replacements, CancellationToken cancellationToken)
+	// Returns false when no spelling of the name can reach what it means from the generated file.
+	static bool TryMakeNameReachable(SemanticModel attributeModel, SimpleNameSyntax name, INamedTypeSymbol hostType, List<(int Start, int End, string Text)> replacements, CancellationToken cancellationToken)
 	{
-		if (GetFirstName(attribute.Name) is not IdentifierNameSyntax firstName)
+		var alias = name is IdentifierNameSyntax identifierName ? attributeModel.GetAliasInfo(identifierName, cancellationToken) : null;
+		if (IsFoundThroughItsReceiver(name) || (alias is not null && CallbackMethodResolver.IsGlobalAlias(alias, cancellationToken)))
 		{
-			return null;
-		}
-
-		var isWholeName = firstName == attribute.Name;
-		var candidates = isWholeName ? new[] { firstName.Identifier.ValueText, firstName.Identifier.ValueText + attributeSuffix } : [firstName.Identifier.ValueText];
-		foreach (var candidate in candidates)
-		{
-			var candidateName = SyntaxFactory.ParseName(candidate);
-			if (candidateName is not IdentifierNameSyntax candidateIdentifier)
-			{
-				continue;
-			}
-
-			var alias = semanticModel.GetSpeculativeAliasInfo(lookupPosition, candidateIdentifier, SpeculativeBindingOption.BindAsTypeOrNamespace);
-			var symbol = alias?.Target ?? semanticModel.GetSpeculativeSymbolInfo(lookupPosition, candidateIdentifier, SpeculativeBindingOption.BindAsTypeOrNamespace).Symbol;
-			// C# attribute lookup skips a visible type that is not an attribute and binds the suffixed name instead.
-			if (symbol is null || (isWholeName && !IsAttributeType(semanticModel.Compilation, symbol)))
-			{
-				continue;
-			}
-
-			if (!TryQualify(semanticModel, hostType, symbol, firstName.ToString(), isNonGlobalAlias: alias is not null && !CallbackMethodResolver.IsGlobalAlias(alias, cancellationToken), cancellationToken, out var qualifiedName))
-			{
-				return attribute.Name.ToString();
-			}
-
-			AddReplacementWhenChanged(replacements, firstName, qualifiedName);
-			return null;
-		}
-
-		return null;
-	}
-
-	static bool IsAttributeType(Compilation compilation, ISymbol symbol)
-	{
-		var attributeBaseType = compilation.GetTypeByMetadataName("System.Attribute");
-		for (var current = (symbol as INamedTypeSymbol)?.BaseType; current is not null; current = current.BaseType)
-		{
-			if (SymbolEqualityComparer.Default.Equals(current, attributeBaseType))
-			{
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	static bool TryQualify(SemanticModel semanticModel, INamedTypeSymbol hostType, ISymbol symbol, string writtenName, bool isNonGlobalAlias, CancellationToken cancellationToken, [NotNullWhen(true)] out string? qualifiedName)
-	{
-		qualifiedName = null;
-		if (symbol is INamespaceSymbol && !isNonGlobalAlias)
-		{
-			qualifiedName = writtenName;
 			return true;
 		}
 
-		if (symbol is INamedTypeSymbol type && GeneratedTypeNames.FindFileLocalType(type) is not null)
+		// The value of nameof(alias) is the name of the alias, not the name of what it stands for.
+		if (alias is not null && name.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax nameofCall })
+		{
+			replacements.Add((nameofCall.SpanStart, nameofCall.Span.End, SymbolDisplay.FormatLiteral(alias.Name, quote: true)));
+			return true;
+		}
+
+		var symbolInfo = attributeModel.GetSymbolInfo(name, cancellationToken);
+
+		// A file-scoped and a global using can both provide the name; the generated file sees only the global one, so the name is left as written.
+		if (symbolInfo.CandidateReason is CandidateReason.Ambiguous)
+		{
+			return true;
+		}
+
+		var symbol = alias?.Target ?? symbolInfo.Symbol ?? symbolInfo.CandidateSymbols.FirstOrDefault();
+		symbol = symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor ? constructor.ContainingType : symbol;
+
+		// No other file can name a file-local type, or use an extern alias of this file.
+		if (GeneratedTypeNames.FindFileLocalType(symbol as INamedTypeSymbol ?? symbol?.ContainingType) is not null || symbol is INamespaceSymbol { IsGlobalNamespace: true })
 		{
 			return false;
 		}
 
-		if (symbol is ITypeParameterSymbol || (!isNonGlobalAlias && CallbackMethodResolver.IsVisibleToGeneratedCode(semanticModel.Compilation, symbol, hostType, cancellationToken)))
+		if (alias is not null)
 		{
-			qualifiedName = writtenName;
+			replacements.Add(name.Parent is AliasQualifiedNameSyntax aliasQualifiedName
+				? (name.SpanStart, aliasQualifiedName.ColonColonToken.Span.End, $"{GetFullName(alias.Target)}.")
+				: (name.SpanStart, name.Span.End, GetFullName(alias.Target)));
 			return true;
 		}
 
-		qualifiedName = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+		if (symbol is INamedTypeSymbol or { IsStatic: true, ContainingType: not null }
+			&& !CallbackMethodResolver.IsVisibleToGeneratedCode(attributeModel.Compilation, symbol, hostType, cancellationToken))
+		{
+			replacements.Add((name.Identifier.SpanStart, name.Identifier.Span.End, GetFullNameWithoutTypeArguments(symbol)));
+		}
+
 		return true;
 	}
 
-	static void AddReplacementWhenChanged(List<(int Start, int End, string Text)> replacements, SyntaxNode node, string qualifiedName)
+	static bool IsFoundThroughItsReceiver(SimpleNameSyntax name) => name.Parent switch
 	{
-		if (!string.Equals(node.ToString(), qualifiedName, StringComparison.Ordinal))
-		{
-			replacements.Add((node.SpanStart, node.Span.End, qualifiedName));
-		}
-	}
-
-	static string? AddArgumentReplacementsOrFindUnreachableName(SemanticModel semanticModel, INamedTypeSymbol hostType, int lookupPosition, AttributeSyntax attribute, List<(int Start, int End, string Text)> replacements, CancellationToken cancellationToken)
-	{
-		foreach (var argument in attribute.ArgumentList?.Arguments ?? default)
-		{
-			var expressionText = argument.Expression.ToString();
-			var qualifiedExpression = CallbackMethodResolver.QualifyNamesInExpression(semanticModel, hostType, lookupPosition, expressionText, cancellationToken);
-			if (qualifiedExpression is null)
-			{
-				return expressionText;
-			}
-
-			if (!string.Equals(qualifiedExpression, expressionText, StringComparison.Ordinal))
-			{
-				replacements.Add((argument.Expression.SpanStart, argument.Expression.Span.End, qualifiedExpression));
-			}
-		}
-
-		return null;
-	}
-
-	static NameSyntax? GetFirstName(NameSyntax name) => name switch
-	{
-		QualifiedNameSyntax qualifiedName => GetFirstName(qualifiedName.Left),
-		IdentifierNameSyntax => name,
-		_ => null,
+		MemberAccessExpressionSyntax memberAccess => memberAccess.Name == name,
+		QualifiedNameSyntax qualifiedName => qualifiedName.Right == name,
+		AliasQualifiedNameSyntax aliasQualifiedName => aliasQualifiedName.Name == name,
+		_ => false,
 	};
+
+	static string GetFullName(ISymbol symbol) => symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+	static string GetFullNameWithoutTypeArguments(ISymbol symbol)
+	{
+		var container = symbol.ContainingType ?? (ISymbol)symbol.ContainingNamespace;
+		return container is INamespaceSymbol { IsGlobalNamespace: true }
+			? $"global::{GeneratedTypeNames.EscapeIdentifier(symbol.Name)}"
+			: $"{GetFullName(container)}.{GeneratedTypeNames.EscapeIdentifier(symbol.Name)}";
+	}
+
+	// Without the parentheses, the colons of a "global::" inside an interpolation would start its format.
+	static void AddParenthesesAroundQualifiedInterpolations(AttributeSyntax attribute, List<(int Start, int End, string Text)> replacements)
+	{
+		foreach (var value in attribute.DescendantNodes().OfType<InterpolationSyntax>().Select(static interpolation => interpolation.Expression))
+		{
+			if (replacements.Any(replacement => replacement.Start >= value.SpanStart && replacement.End <= value.Span.End))
+			{
+				replacements.Add((value.SpanStart, value.SpanStart, "("));
+				replacements.Add((value.Span.End, value.Span.End, ")"));
+			}
+		}
+	}
 
 	static void ReportUnreachableName(ImmutableArray<DiagnosticInfo>.Builder? diagnostics, AttributeSyntax? attributeSyntax, string optionName, string unreachableName)
 	{

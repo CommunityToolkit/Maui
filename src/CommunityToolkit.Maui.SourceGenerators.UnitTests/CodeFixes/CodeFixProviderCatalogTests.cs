@@ -24,6 +24,7 @@ public class CodeFixProviderCatalogTests
 		["MCTSG035"] = "the developer must choose a new name",
 		["MCTSG038"] = "the developer must choose another type",
 		["MCTSG040"] = "the value can be any constant string expression, so no edit is safe",
+		["MCTSG044"] = "only the developer knows what the wrong code should do",
 	};
 
 	static readonly string[] idsWithCodeFix =

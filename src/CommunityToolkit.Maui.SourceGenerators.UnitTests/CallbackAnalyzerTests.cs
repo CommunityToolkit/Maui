@@ -193,8 +193,10 @@ public class CallbackAnalyzerTests
 
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal) || diagnostic.Id is "AD0001");
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error);
-		Assert.Matches(CreatePropertyChangedArgumentPattern("OnTextChanged<int>"), GetGeneratedSources(result, nameof(BindablePropertyAttributeSourceGenerator)));
-		Assert.Matches(CreatePropertyChangedArgumentPattern("OnCountChanged<int>"), GetGeneratedSources(result, nameof(AttachedBindablePropertyAttributeSourceGenerator)));
+		Assert.Matches(CreatePropertyChangedArgumentPattern("__GetTextPropertyChangedCallback()"), GetGeneratedSources(result, nameof(BindablePropertyAttributeSourceGenerator)));
+		Assert.Contains("\tOnTextChanged<int>\n", GetGeneratedSources(result, nameof(BindablePropertyAttributeSourceGenerator)), StringComparison.Ordinal);
+		Assert.Matches(CreatePropertyChangedArgumentPattern("__GetCountPropertyChangedCallback()"), GetGeneratedSources(result, nameof(AttachedBindablePropertyAttributeSourceGenerator)));
+		Assert.Contains("\tOnCountChanged<int>\n", GetGeneratedSources(result, nameof(AttachedBindablePropertyAttributeSourceGenerator)), StringComparison.Ordinal);
 	}
 
 	public static TheoryData<string> ExplicitGenericCallbackFromGeneratorSources => [explicitGenericCallbackFromGeneratorSource];

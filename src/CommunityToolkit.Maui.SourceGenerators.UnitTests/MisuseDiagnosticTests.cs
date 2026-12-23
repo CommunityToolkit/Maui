@@ -239,14 +239,14 @@ public class MisuseDiagnosticTests
 	[InlineData("")]
 	[InlineData("tr-TR")]
 	[InlineData("az-Latn-AZ")]
-	public void ExplicitGenericCallbackFromUsingStaticImport_IsCalledThroughItsDeclaringType(string cultureName)
+	public void ExplicitGenericCallbackFromUsingStaticImport_IsWrittenNextToTheUsingDirective(string cultureName)
 	{
 		foreach (var createSource in callbackSourceFactories)
 		{
 			var source = createSource("PropertyChangedMethodName", "\"Callback<int>\"", string.Empty, string.Empty, string.Empty, genericCallbacksType, "using static Misuse.Callbacks.GenericCallbacks;");
 
 			AssertSilentAndCompiles(cultureName, source);
-			AssertGeneratedCodeContains(cultureName, source, "global::Misuse.Callbacks.GenericCallbacks.Callback<int>");
+			AssertGeneratedCodeContains(cultureName, source, "\tCallback<int>\n");
 		}
 	}
 
@@ -379,7 +379,7 @@ public class MisuseDiagnosticTests
 	[InlineData("")]
 	[InlineData("tr-TR")]
 	[InlineData("az-Latn-AZ")]
-	public void ExplicitGenericCallbackWithTypeArgumentFromFileScopedUsing_QualifiesTheTypeArgument(string cultureName)
+	public void ExplicitGenericCallbackWithTypeArgumentFromFileScopedUsing_IsWrittenNextToTheUsingDirectives(string cultureName)
 	{
 		const string types = """
 			namespace Models
@@ -401,7 +401,7 @@ public class MisuseDiagnosticTests
 			var source = createSource("PropertyChangedMethodName", "\"Callback<Item>\"", string.Empty, string.Empty, string.Empty, types, "using Misuse.Models;\nusing static Misuse.Callbacks.GenericCallbacks;");
 
 			AssertSilentAndCompiles(cultureName, source);
-			AssertGeneratedCodeContains(cultureName, source, "global::Misuse.Callbacks.GenericCallbacks.Callback<global::Misuse.Models.Item>");
+			AssertGeneratedCodeContains(cultureName, source, "\tCallback<Item>\n");
 		}
 	}
 
@@ -504,7 +504,6 @@ public class MisuseDiagnosticTests
 	public static TheoryData<string, string> DottedCallbackStringsThatBuild { get; } = new()
 	{
 		{ "\"OtherCallbacks.Callback\"", "public static class OtherCallbacks { public static void Callback(BindableObject bindable, object oldValue, object newValue) { } }" },
-		{ "\"OtherCallbacks.Callback<int>\"", "public static class OtherCallbacks { public static void Callback<T>(BindableObject bindable, object oldValue, object newValue) { } }" },
 		{ "\"Singleton.Instance.Callback\"", "public static class Singleton { public static Instances Instance { get; } = new(); } public sealed class Instances { public void Callback(BindableObject bindable, object oldValue, object newValue) { } }" },
 	};
 
@@ -520,6 +519,23 @@ public class MisuseDiagnosticTests
 			AssertGeneratedCodeContains(cultureName, source, $", {expression.Trim('"')},");
 			AssertGeneratedCodeDoesNotContain(cultureName, [new UserSourceFile(GeneratedCodeCompilation.DefaultSourceFilePath, source)], "global::Misuse.OtherCallbacks");
 			AssertGeneratedCodeDoesNotContain(cultureName, [new UserSourceFile(GeneratedCodeCompilation.DefaultSourceFilePath, source)], "global::Misuse.Singleton");
+		}
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void DottedCallbackStringWithTypeArguments_StaysSilentAndIsPastedAsWritten(string cultureName)
+	{
+		foreach (var createSource in callbackSourceFactories)
+		{
+			// Arrange
+			var source = createSource("PropertyChangedMethodName", "\"OtherCallbacks.Callback<int>\"", string.Empty, string.Empty, string.Empty, "public static class OtherCallbacks { public static void Callback<T>(BindableObject bindable, object oldValue, object newValue) { } }", string.Empty);
+
+			// Act & Assert
+			AssertSilentAndCompiles(cultureName, source);
+			AssertGeneratedCodeContains(cultureName, source, "\tOtherCallbacks.Callback<int>\n");
 		}
 	}
 
@@ -604,7 +620,7 @@ public class MisuseDiagnosticTests
 			var source = createSource("PropertyChangedMethodName", expression, membersUsedByCallbackStringsThatCannotBeBoundSpeculatively, string.Empty, string.Empty, string.Empty, string.Empty);
 
 			AssertSilentAndCompiles(cultureName, source);
-			AssertGeneratedCodeContainsIgnoringWhitespace(cultureName, source, $", {expression.Trim('"')},");
+			AssertGeneratedCodeContains(cultureName, source, $"\t{expression.Trim('"')}\n");
 		}
 	}
 
@@ -1581,6 +1597,7 @@ public class MisuseDiagnosticTests
 		["QualifiedNameof"] = new("PropertyChangedMethodName", "nameof(OtherCallbacks.Callback)", string.Empty, OtherTypes: otherCallbacksInNestedNamespaceType, Usings: "using Misuse.Callbacks;"),
 		["StaticFieldLikeEvent"] = new("PropertyChangedMethodName", "nameof(Changed)", "static event BindableProperty.BindingPropertyChangedDelegate? Changed;"),
 		["KeywordNamedCallback"] = new("PropertyChangedMethodName", "nameof(@event)", "static void @event(BindableObject bindable, object oldValue, object newValue) { }"),
+		["KeywordNamedDelegateFieldString"] = new("PropertyChangedMethodName", "\"@event\"", "static readonly BindableProperty.BindingPropertyChangedDelegate @event = static (bindable, oldValue, newValue) => { };"),
 		["NullLiteral"] = new("PropertyChangedMethodName", "null", string.Empty),
 	};
 
@@ -1803,17 +1820,6 @@ public class MisuseDiagnosticTests
 
 		Assert.Contains(result.Sources.Values, generated => generated.Contains(expectedText, StringComparison.Ordinal));
 	}
-
-	// The generators normalize the whitespace of the generated file, which spreads a switch expression or a property pattern over several lines.
-	static void AssertGeneratedCodeContainsIgnoringWhitespace(string cultureName, string source, string expectedText)
-	{
-		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
-		var expectedTextWithoutWhitespace = RemoveWhitespace(expectedText);
-
-		Assert.Contains(result.Sources.Values, generated => RemoveWhitespace(generated).Contains(expectedTextWithoutWhitespace, StringComparison.Ordinal));
-	}
-
-	static string RemoveWhitespace(string text) => string.Concat(text.Where(static character => !char.IsWhiteSpace(character)));
 
 	static void AssertGeneratedCodeContains(string cultureName, IReadOnlyList<UserSourceFile> sourceFiles, string expectedText, IReadOnlyList<MetadataReference>? extraReferences = null)
 	{
